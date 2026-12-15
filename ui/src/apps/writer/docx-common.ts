@@ -1,0 +1,165 @@
+/* =====================================================================
+   DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
+   đơn vị đo, bảng màu tô sáng, kiểu đánh số.
+   ===================================================================== */
+import type { PageSetup } from './layout';
+import type { NumFmt } from './textfmt';
+
+export type Slots = [string, string, string];
+export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
+export type HFAll = { def: HF; first: HF; even: HF };
+export type DocComment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
+
+/** Mô hình tài liệu trao đổi giữa Writer và bộ đọc/ghi DOCX */
+export interface DocxModel {
+  html: string; // HTML thân tài liệu theo quy ước của Writer
+  cover?: string; // HTML trang bìa (nếu có)
+  setup: PageSetup;
+  hf: HFAll;
+  comments: DocComment[];
+  footnotes: string[];
+  numFmts?: NumFmt[]; // kiểu đánh số tùy chỉnh (data-nf)
+  track?: boolean;
+  title?: string;
+  /** Phần giữ nguyên khi lưu lại tệp đã mở */
+  keep?: Uint8Array;
+  objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
+  hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
+  hfRefs?: string; // XML các headerReference/footerReference gốc
+  lastSect?: string; // sectPr cuối gốc (giữ nguyên nếu không đổi thiết lập trang)
+  setupOrig?: PageSetup;
+  fnOrig?: string[];
+  cmtOrig?: DocComment[];
+}
+
+export interface DocxFile extends DocxModel {
+  unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
+  defaults: { font: string; size: number; before: number; after: number; lh: number };
+  hasCover: boolean;
+  numFmts: NumFmt[];
+}
+
+/* ---------- XML ---------- */
+export const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
+export const kids = (el: Element | null | undefined, name: string): Element[] => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
+export const kid = (el: Element | null | undefined, name: string): Element | null => kids(el, name)[0] ?? null;
+export const at = (el: Element | null | undefined, name: string): string | undefined => {
+  if (!el) return undefined;
+  // thuộc tính có tiền tố (w:val, r:id…) – tìm theo tên cục bộ
+  for (const a of Array.from(el.attributes)) if (a.localName === name) return a.value;
+  return undefined;
+};
+export const atn = (el: Element | null | undefined, name: string): number | undefined => { const v = at(el, name); return v === undefined || v === '' || isNaN(+v) ? undefined : +v; };
+export const onOff = (el: Element | null | undefined): boolean | undefined => {
+  if (!el) return undefined;
+  const v = at(el, 'val');
+  return v === undefined || v === '1' || v === 'true' || v === 'on';
+};
+export const ser = (el: Element) => new XMLSerializer().serializeToString(el);
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const escT = (s: string) => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+export const xmlSpace = (s: string) => (/^\s|\s$|\s\s/.test(s) ? ' xml:space="preserve"' : '');
+export const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export const joinPath = (base: string, target: string) => {
+  if (target.startsWith('/')) return target.slice(1);
+  const parts = base.split('/'); parts.pop();
+  for (const t of target.split('/')) { if (t === '..') parts.pop(); else if (t !== '.') parts.push(t); }
+  return parts.join('/');
+};
+export const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
+export const relsPath = (part: string) => dirOf(part) + '_rels/' + part.slice(part.lastIndexOf('/') + 1) + '.rels';
+export const REL = (t: string) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${t}`;
+export type Rel = { id: string; type: string; target: string; mode?: string };
+export const readRels = (xml?: string): Rel[] => {
+  if (!xml) return [];
+  const d = parseXml(xml);
+  return Array.from(d.getElementsByTagName('Relationship')).map((r) => ({ id: r.getAttribute('Id') ?? '', type: r.getAttribute('Type') ?? '', target: r.getAttribute('Target') ?? '', mode: r.getAttribute('TargetMode') ?? undefined }));
+};
+export const writeRels = (rels: Rel[]) =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.map((r) => `<Relationship Id="${esc(r.id)}" Type="${esc(r.type)}" Target="${esc(r.target)}"${r.mode ? ` TargetMode="${r.mode}"` : ''}/>`).join('')}</Relationships>`;
+
+/* ---------- đơn vị ---------- */
+export const TW_PT = 20; // twips trên 1 pt
+export const twToPt = (tw: number) => tw / TW_PT;
+export const twToMm = (tw: number) => (tw * 25.4) / 1440;
+export const mmToTw = (mm: number) => Math.round((mm * 1440) / 25.4);
+export const ptToTw = (pt: number) => Math.round(pt * TW_PT);
+export const pxToPt = (px: number) => (px * 72) / 96;
+export const ptToPx = (pt: number) => (pt * 96) / 72;
+export const emuToPx = (emu: number) => emu / 9525;
+export const pxToEmu = (px: number) => Math.round(px * 9525);
+/** Độ dài CSS (px/pt/cm/mm/in/em) → pt */
+export function cssLenPt(v: string | null | undefined, basePt = 13): number | undefined {
+  if (!v) return undefined;
+  const m = v.trim().match(/^(-?[\d.]+)\s*(px|pt|cm|mm|in|em|rem|%)?$/);
+  if (!m) return undefined;
+  const n = parseFloat(m[1]);
+  switch (m[2]) {
+    case 'pt': return n;
+    case 'cm': return (n * 72) / 2.54;
+    case 'mm': return (n * 72) / 25.4;
+    case 'in': return n * 72;
+    case 'em': case 'rem': return n * basePt;
+    case '%': return undefined;
+    default: return pxToPt(n);
+  }
+}
+/** Màu CSS (#rgb, #rrggbb, rgb(), tên cơ bản) → RRGGBB hoa, hoặc undefined */
+export function cssColorHex(v: string | null | undefined): string | undefined {
+  if (!v) return undefined;
+  v = v.trim().toLowerCase();
+  if (v === 'transparent' || v === 'inherit' || v === 'initial' || v === 'none') return undefined;
+  let m = v.match(/^#([0-9a-f]{3})$/);
+  if (m) return m[1].split('').map((c) => c + c).join('').toUpperCase();
+  m = v.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/);
+  if (m) return m[1].toUpperCase();
+  m = v.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+  if (m) return [m[1], m[2], m[3]].map((x) => (+x).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const named: Record<string, string> = { black: '000000', white: 'FFFFFF', red: 'FF0000', green: '008000', blue: '0000FF', yellow: 'FFFF00', gray: '808080', grey: '808080', orange: 'FFA500', purple: '800080', navy: '000080', silver: 'C0C0C0', maroon: '800000', teal: '008080', olive: '808000', lime: '00FF00', aqua: '00FFFF', cyan: '00FFFF', fuchsia: 'FF00FF', magenta: 'FF00FF' };
+  return named[v];
+}
+
+export const HIGHLIGHTS: Record<string, string> = {
+  yellow: 'FFFF00', green: '00FF00', cyan: '00FFFF', magenta: 'FF00FF', blue: '0000FF', red: 'FF0000', darkBlue: '000080', darkCyan: '008080', darkGreen: '008000',
+  darkMagenta: '800080', darkRed: '800000', darkYellow: '808000', darkGray: '808080', lightGray: 'C0C0C0', black: '000000', white: 'FFFFFF',
+};
+export const nearestHighlight = (hex: string): string => {
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  let best = 'yellow', bd = 1e9;
+  for (const [k, v] of Object.entries(HIGHLIGHTS)) {
+    const [r2, g2, b2] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16));
+    const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best;
+};
+
+/* ---------- kiểu đánh số ---------- */
+export const NUMFMT_TO_CSS: Record<string, string> = { decimal: 'decimal', lowerLetter: 'lower-alpha', upperLetter: 'upper-alpha', lowerRoman: 'lower-roman', upperRoman: 'upper-roman', decimalZero: 'decimal-leading-zero', bullet: 'disc', none: 'none' };
+export const CSS_TO_NUMFMT: Record<string, string> = { decimal: 'decimal', 'lower-alpha': 'lowerLetter', 'upper-alpha': 'upperLetter', 'lower-roman': 'lowerRoman', 'upper-roman': 'upperRoman', 'decimal-leading-zero': 'decimalZero' };
+
+export const BORDER_VAL_TO_CSS: Record<string, string> = { single: 'solid', thick: 'solid', double: 'double', dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', nil: 'none', none: 'none' };
+export const CSS_TO_BORDER_VAL: Record<string, string> = { solid: 'single', double: 'double', dashed: 'dashed', dotted: 'dotted', none: 'nil', hidden: 'nil' };
+
+export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const NS_DECL = `xmlns:w="${W_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" mc:Ignorable="w14 w15"`;
+
+/** Kích thước ảnh từ dữ liệu base64 (PNG, JPEG, GIF) → px, hoặc undefined */
+export function imageSize(bytes: Uint8Array): [number, number] | undefined {
+  if (bytes.length > 24 && bytes[0] === 0x89 && bytes[1] === 0x50) { const v = new DataView(bytes.buffer, bytes.byteOffset); return [v.getUint32(16), v.getUint32(20)]; }
+  if (bytes.length > 10 && bytes[0] === 0x47 && bytes[1] === 0x49) return [bytes[6] | (bytes[7] << 8), bytes[8] | (bytes[9] << 8)];
+  if (bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) { i++; continue; }
+      const m = bytes[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [(bytes[i + 7] << 8) | bytes[i + 8], (bytes[i + 5] << 8) | bytes[i + 6]];
+      i += 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
+    }
+  }
+  return undefined;
+}
+export const b64ToBytes = (b64: string): Uint8Array => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+export const bytesToB64 = (u: Uint8Array): string => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+export const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };

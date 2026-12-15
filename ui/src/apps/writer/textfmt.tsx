@@ -407,7 +407,7 @@ export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: strin
     const v = cfg.lv[r.l - 1];
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
-    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
   }).join('');
   return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${head}${body || '<div class="muted">Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).</div>'}</div>`;
 }

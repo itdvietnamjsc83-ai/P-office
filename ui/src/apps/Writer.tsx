@@ -18,15 +18,19 @@ import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
-import type { OpenedFile } from '../shell/files';
+import { FT, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { addRecent } from '../shell/recent';
+import { readDocx } from './writer/docx-read';
+import { writeDocx } from './writer/docx-write';
+import type { DocxModel } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
-  GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret,
+  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret, setComposing,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, fontCss, headNumCss, headNumbers, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
@@ -156,10 +160,7 @@ ${P('<mark class="cmt" data-cid="c-seed">Khung mẫu gồm khung hành chính n�
 <h1>5. Kết luận</h1>
 ${P('Bấm vào bảng để thấy các tab ngữ cảnh <b>Thiết kế bảng</b> và <b>Bố cục bảng</b>. Chọn một đoạn chữ rồi bấm <b>Xem lại › Nhận xét mới</b> để thêm nhận xét.')}`;
 
-const DEFAULT_SETUP: PageSetup = {
-  paper: 'A4', custom: [210, 297], landscape: false, m: { ...MARGIN_PRESETS[0].m }, hdrDist: 10, ftrDist: 10,
-  diffFirst: false, diffOddEven: false, coverVAlign: 'center', start: 1, numFmt: '1', lineNums: 'none', hyphen: false,
-};
+const DEFAULT_SETUP: PageSetup = DEFAULT_SETUP_BASE;
 const DEFAULT_HF: HFAll = {
   def: { hdr: ['', '', 'P.OFFICE | {TITLE}'], ftr: ['', 'Trang {PAGE}/{PAGES}', ''], hs: 'line', fs: 'plain' },
   first: { hdr: ['', '', ''], ftr: ['', '{PAGE}', ''], hs: 'plain', fs: 'plain' },
@@ -188,9 +189,9 @@ const Editable = memo(function Editable(props: { html: string; className: string
 });
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
-function slotHtml(text: string, page: string, pages: string) {
+function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) {
   const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: DOC_TITLE };
+  const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: title };
   return text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
     const m = part.match(/^\{(\w+)\}$/);
     return m ? `<span class="fld" data-f="${m[1]}" contenteditable="false">${esc(val[m[1]])}</span>` : esc(part);
@@ -206,7 +207,7 @@ function slotText(el: HTMLElement): string {
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
 
-export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) {
+export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
   const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
@@ -262,6 +263,18 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
   const [selObjs, setSelObjs] = useState<HTMLElement[]>([]);
   const [lastClr, setLastClr] = useState({ hl: '#FFFF00', fg: '#C00000', bg: '#DEEBF7' });
   const [numFmts, setNumFmts] = useState<NumFmt[]>([]);
+  /* ---------- tệp DOCX ---------- */
+  const [fileRef, setFileRef] = useState<FileRef | null>(null);
+  const [docKeep, setDocKeep] = useState<Partial<DocxModel>>({});
+  const [unsupported, setUnsupported] = useState<string[]>([]);
+  const [hasCover, setHasCover] = useState(true);
+  const [docTitle, setDocTitle] = useState(DOC_TITLE);
+  const [changeTick, setChangeTick] = useState(0);
+  const [savedTick, setSavedTick] = useState(0);
+  const [loadStamp, setLoadStamp] = useState(0);
+  const changeTickRef = useRef(0);
+  const savedMeta = useRef('');
+  const bumpChange = () => { changeTickRef.current++; setChangeTick(changeTickRef.current); };
   const [recentNum, setRecentNum] = useState<string[]>(['n1']);
   const [numDlg, setNumDlg] = useState<null | 'new' | 'value'>(null);
   const [tabsDlg, setTabsDlg] = useState(false);
@@ -328,7 +341,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
   const analyse = useCallback(() => {
     const b = bodyRef.current;
     if (!b) return;
-    setHeads(Array.from(b.querySelectorAll<HTMLElement>('h1,h2,h3,[data-outline]')).map((h, idx) => ({ level: /^H\d$/.test(h.tagName) ? +h.tagName[1] : Math.min(3, +(h.dataset.outline ?? 1)), text: h.textContent ?? '', idx })));
+    setHeads(Array.from(b.querySelectorAll<HTMLElement>('h1:not(.title),h2,h3,[data-outline]')).map((h, idx) => ({ level: /^H\d$/.test(h.tagName) ? +h.tagName[1] : Math.min(3, +(h.dataset.outline ?? 1)), text: h.textContent ?? '', idx })));
     const txt = (coverRef.current?.innerText ?? '') + ' ' + b.innerText;
     setWords(txt.split(/\s+/).filter(Boolean).length);
     setRevTick((t) => t + 1);
@@ -375,21 +388,73 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     document.execCommand('styleWithCSS', false, 'true');
     document.addEventListener('selectionchange', refresh);
     let t = 0;
-    const onInput = () => {
+    const onInput = (e: Event) => {
+      if (bodyRef.current?.contains(e.target as Node) || coverRef.current?.contains(e.target as Node) || (e.target as HTMLElement)?.closest?.('.hf-block')) bumpChange();
       clearTimeout(t);
       t = window.setTimeout(() => { relayoutRef.current(); analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
+    const cs = () => setComposing(true), ce = () => setComposing(false);
+    document.addEventListener('compositionstart', cs); document.addEventListener('compositionend', ce);
     analyse();
     document.fonts?.ready.then(() => relayoutRef.current());
     return () => {
       document.removeEventListener('selectionchange', refresh);
       document.removeEventListener('input', onInput);
+      document.removeEventListener('compositionstart', cs); document.removeEventListener('compositionend', ce);
     };
   }, [refresh, analyse]);
   const afterChange = () => {
+    bumpChange();
     requestAnimationFrame(() => { relayoutRef.current(); analyse(); refresh(); });
   };
+  /* ---------- mở / lưu DOCX ---------- */
+  const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
+  const metaJson = JSON.stringify({ setup, hf, footnotes, track, comments });
+  const dirty = changeTick !== savedTick || (savedMeta.current !== '' && savedMeta.current !== metaJson);
+  useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (loadStamp) { savedMeta.current = metaJson; setSavedTick(changeTickRef.current); } }, [loadStamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cleanHtml = (el: HTMLElement | null) => {
+    if (!el) return '';
+    const c = el.cloneNode(true) as HTMLElement;
+    clearPagination(c);
+    c.querySelectorAll('.pg-gap, .obj-layer, .ln-layer').forEach((x) => x.remove());
+    c.querySelectorAll<HTMLElement>('[style]').forEach((x) => { if (!x.getAttribute('style')) x.removeAttribute('style'); });
+    return c.innerHTML;
+  };
+  const loadFile = async (f: OpenedFile) => {
+    try {
+      const d = await readDocx(f.data);
+      if (bodyRef.current) bodyRef.current.innerHTML = d.html;
+      if (coverRef.current) coverRef.current.innerHTML = '<p><br></p>';
+      setHasCover(false);
+      setSetup(d.setup); setHf(d.hf); setComments(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track);
+      setNumFmts((p) => [...p.filter((n) => !d.numFmts.some((x) => x.id === n.id)), ...d.numFmts]);
+      setDocFont({ family: d.defaults.font, size: d.defaults.size });
+      setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh });
+      setDocKeep({ keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig });
+      setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
+      const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'writer', f.path);
+      setLoadStamp((x) => x + 1);
+      requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
+      if (d.unsupported.length) notify(`Đã mở ${f.name}. Có ${d.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+    } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
+  };
+  useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const doSave = async (forceDialog = false) => {
+    try {
+      const model: DocxModel = { html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep };
+      const bytes = await writeDocx(model);
+      const ref = await saveFile(bytes, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog);
+      if (!ref) return;
+      setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
+      // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
+      setDocKeep({ keep: bytes, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)) });
+      savedMeta.current = metaJson; setSavedTick(changeTickRef.current);
+      notify(`Đã lưu ${ref.name}`);
+    } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
+  };
+  const doOpen = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
   /* ---------- thực thi lệnh ---------- */
   const restore = () => {
@@ -769,7 +834,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     ls.el.focus();
     const sel = window.getSelection()!;
     if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
-    document.execCommand('insertHTML', false, slotHtml(`{${f}}`, '#', '#') + '&nbsp;');
+    document.execCommand('insertHTML', false, slotHtml(`{${f}}`, '#', '#', docTitle) + '&nbsp;');
     saveSlot(ls.v, ls.part, ls.i, ls.el);
   };
   useEffect(() => {
@@ -881,7 +946,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     if (!ed) return false;
     const tocs = ed.querySelectorAll<HTMLElement>('.toc[data-toc]');
     if (!tocs.length) return false;
-    const hs = Array.from(ed.querySelectorAll<HTMLElement>('h1,h2,h3,[data-outline]'));
+    const hs = Array.from(ed.querySelectorAll<HTMLElement>('h1:not(.title),h2,h3,[data-outline]'));
     const lv = (h: HTMLElement) => (/^H\d$/.test(h.tagName) ? +h.tagName[1] : Math.min(3, +(h.dataset.outline ?? 1)));
     const nums = headNumbers(hs.map(lv), headNum);
     let changed = false;
@@ -1002,7 +1067,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     if (tc) {
       items.push({ header: true, label: 'Mục lục' });
       items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
-      items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll('h1:not(.title),h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
       items.push({ sep: true });
     }
@@ -1207,6 +1272,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
           big({ id: 'cover', label: 'Trang bìa', icon: LayoutTemplate, menuCols: 2, menu: () => [
             ...COVERS.map((c) => ({ label: c.name, preview: c.frame >= 0 ? <FrameThumb b={FRAME_PRESETS[c.frame].b} w={60} h={80} /> : <span className="frame-thumb" style={{ width: 60, height: 80, display: 'inline-block', background: '#fff', border: '1px solid #cbd5e1' }} />, onClick: () => {
               if (coverRef.current) coverRef.current.innerHTML = c.html;
+              setHasCover(true);
               applyBorder(c.frame >= 0 ? FRAME_PRESETS[c.frame].b : NO_BORDER, 'cover');
               document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' });
               afterChange();
@@ -1214,6 +1280,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
             { sep: true },
             { label: 'Đi tới trang bìa', onClick: () => document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' }) },
             { label: 'Xóa nội dung trang bìa', onClick: () => { if (coverRef.current) coverRef.current.innerHTML = '<p><br></p>'; afterChange(); } },
+            { label: hasCover ? 'Bỏ trang bìa' : 'Thêm trang bìa trống', onClick: () => { setHasCover(!hasCover); afterChange(); } },
           ] }),
           big({ id: 'blank', label: 'Trang trắng', icon: FilePlus2, onClick: () => { doBreak('page')(); doBreak('page')(); } }),
           big({ id: 'pbreak', label: 'Ngắt trang', icon: ScanLine, shortcut: 'Ctrl+Enter', onClick: doBreak('page'), menu: breakMenu }),
@@ -1595,7 +1662,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
             data-ph={hfEdit ? '[Nhập văn bản]' : ''}
             onFocus={(e) => (lastSlot.current = { v, part, i, el: e.currentTarget })}
             onBlur={(e) => saveSlot(v, part, i, e.currentTarget)}
-            dangerouslySetInnerHTML={{ __html: slotHtml(t, fmtNum(num, setup.numFmt), String(pagesN)) }}
+            dangerouslySetInnerHTML={{ __html: slotHtml(t, fmtNum(num, setup.numFmt), String(pagesN), docTitle) }}
           />
         ))}
         {hfEdit && <span className="hf-tag">{label}</span>}
@@ -1615,7 +1682,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     <div className={docClass} style={docVars}>
       {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
       <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum)}</style>
-      {view !== 'web' && view !== 'outline' && view !== 'draft' && (
+      {view !== 'web' && view !== 'outline' && view !== 'draft' && hasCover && (
         <section className="page cover" style={{ width: pw, height: view === 'read' ? undefined : ph, padding: `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor, justifyContent: vAlign }}>
           {view === 'print' && sheetDecor(true)}
           <Editable html={INITIAL_COVER} className="ed cover-ed" innerRef={(el) => (coverRef.current = el)} label="Trang bìa" />
@@ -1673,7 +1740,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
       <input className="pane-search" placeholder="Tìm trong tài liệu" onKeyDown={(e) => e.key === 'Enter' && (window as unknown as { find: (s: string) => boolean }).find((e.target as HTMLInputElement).value)} />
       <div className="nav-list">
         {heads.map((h) => (
-          <button key={h.idx} className={'lvl' + h.level} onClick={() => bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[h.idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
+          <button key={h.idx} className={'lvl' + h.level} onClick={() => bodyRef.current?.querySelectorAll('h1:not(.title),h2,h3,[data-outline]')[h.idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
         ))}
       </div>
     </aside>
@@ -1778,7 +1845,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
         big({ id: 'ppprint', label: 'In', icon: Printer, shortcut: 'Ctrl+P', onClick: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true })) }),
         big({ id: 'ppsetup', label: 'Thiết lập trang', icon: SlidersHorizontal, onClick: () => setDialog('setup') }),
       ] },
-      { id: 'ppnav', label: 'Trang', items: [stack([sm({ id: 'ppprev', label: 'Trang trước', icon: ChevronUp, shortcut: 'PgUp', onClick: () => goPage(-1) })], [sm({ id: 'ppnext', label: 'Trang sau', icon: ChevronDown, shortcut: 'PgDn', onClick: () => goPage(1) })], [sm({ id: 'ppcnt', label: `Trang ${curPage + 1}/${pagesN + 1}`, icon: FileText, onClick: () => undefined })])] },
+      { id: 'ppnav', label: 'Trang', items: [stack([sm({ id: 'ppprev', label: 'Trang trước', icon: ChevronUp, shortcut: 'PgUp', onClick: () => goPage(-1) })], [sm({ id: 'ppnext', label: 'Trang sau', icon: ChevronDown, shortcut: 'PgDn', onClick: () => goPage(1) })], [sm({ id: 'ppcnt', label: `Trang ${curPage + (hasCover ? 1 : 0)}/${pagesN + (hasCover ? 1 : 0)}`, icon: FileText, onClick: () => undefined })])] },
       { id: 'ppzoom', label: 'Thu phóng', items: [
         big({ id: 'ppz', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
         stack([sm({ id: 'pp1', label: 'Một trang', icon: FileText, onClick: fitOne })], [sm({ id: 'ppw', label: 'Độ rộng trang', icon: Columns2, onClick: fitWidth })], [sm({ id: 'pp100', label: '100%', icon: Search, onClick: () => setZoom(100) })]),
@@ -1813,7 +1880,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
   const hideChrome = view === 'read' || focusMode;
   const status = (
     <>
-      <span>{curPage > 0 ? `Trang ${fmtNum(curPage - 1 + setup.start, setup.numFmt)} / ${pagesN}` : 'Trang bìa'} (tổng {pagesN + 1})</span>
+      <span>{curPage > 0 ? `Trang ${fmtNum(curPage - 1 + setup.start, setup.numFmt)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
       <span>Section {curPage > 0 ? 2 : 1}</span>
       <span>{words.toLocaleString('vi-VN')} từ</span>
       <span>Tiếng Việt</span>
@@ -1837,7 +1904,18 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
     <>
       <Shell
         meta={APPS.writer}
-        fileName={fileName ?? "Ke_hoach_2026.docx"}
+        fileName={displayName}
+        onOpen={doOpen}
+        onSave={() => void doSave(false)}
+        onSaveAs={() => void doSave(true)}
+        onNew={newDoc}
+        dirty={dirty}
+        belowRibbon={unsupported.length > 0 ? (
+          <div className="info-bar" role="status">
+            <Info size={14} /> Tệp có thành phần P.Office chưa chỉnh sửa được: {unsupported.join(', ')}. Các phần này được giữ nguyên khi lưu.
+            <button className="link-btn" onClick={() => setUnsupported([])}>Đóng</button>
+          </div>
+        ) : undefined}
         tabs={ppMode ? ppTabs : tabs}
         leftPane={navPane}
         rightPane={rightPane}
@@ -1860,7 +1938,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
           className={'writer-scroll' + (ppMode ? ' pp-mode' : '')}
           ref={setScrollEl}
           onContextMenu={onContext}
-          onClick={(e) => { const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null; if (r && (e.ctrlKey || e.metaKey || ppMode || view === 'read')) bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          onClick={(e) => { const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null; if (r && (e.ctrlKey || e.metaKey || ppMode || view === 'read')) bodyRef.current?.querySelectorAll('h1:not(.title),h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
           onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
@@ -1925,7 +2003,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
       {dialog === 'words' && (
         <Dialog title="Đếm từ" onClose={() => setDialog(null)} width={340} footer={<button className="btn primary" onClick={() => setDialog(null)}>Đóng</button>}>
           <dl className="props">
-            <dt>Trang</dt><dd>{pagesN + 1}</dd>
+            <dt>Trang</dt><dd>{pagesN + (hasCover ? 1 : 0)}</dd>
             <dt>Từ</dt><dd>{words.toLocaleString('vi-VN')}</dd>
             <dt>Ký tự (có dấu cách)</dt><dd>{((coverRef.current?.innerText.length ?? 0) + (bodyRef.current?.innerText.length ?? 0)).toLocaleString('vi-VN')}</dd>
             <dt>Đoạn</dt><dd>{bodyRef.current?.querySelectorAll('p,h1,h2,h3,li').length}</dd>

@@ -15,10 +15,10 @@ Tệp này là sổ tiến độ: cập nhật sau mỗi đợt. Ô `[x]` = xong
 - [ ] Kiểm thử tương thích XLSX (mới có 1 tệp mẫu `ui/tests/fixtures/sample1.xlsx`; bộ 30 tệp làm ở Đợt 5): bộ tệp mẫu sinh bằng openpyxl/LibreOffice; vòng tròn mở – sửa – lưu – mở lại; kiểm tra bằng openpyxl và LibreOffice.
 
 ## Đợt 2 – Writer đọc/ghi DOCX và chia trang thật
-- [ ] Bộ đọc/ghi DOCX riêng: đoạn, run, kiểu (styles.xml), đánh số (numbering.xml), bảng, ảnh, đầu/chân trang, section và thiết lập trang, chú thích chân trang/cuối, mục lục (trường TOC), nhận xét, theo dõi thay đổi (ins/del cơ bản), siêu liên kết, dấu trang, trường số trang.
-- [ ] Giữ nguyên phần chưa hỗ trợ khi lưu lại (giống Sheet).
-- [ ] Chia trang theo dòng thật (đo chiều cao dòng), ngắt trang/ngắt mục, widow/orphan cơ bản.
-- [ ] Chế độ tương thích Word (Mục 4.31) và kiểm thử tương thích DOCX bằng python-docx/LibreOffice.
+- [x] Bộ đọc/ghi DOCX riêng: đoạn, run, kiểu (styles.xml), đánh số (numbering.xml), bảng, ảnh, đầu/chân trang, section và thiết lập trang, chú thích chân trang/cuối, mục lục (trường TOC), nhận xét, theo dõi thay đổi (ins/del cơ bản), siêu liên kết, dấu trang, trường số trang.
+- [x] Giữ nguyên phần chưa hỗ trợ khi lưu lại (giống Sheet).
+- [x] Chia trang theo dòng thật (đo chiều cao dòng), ngắt trang/ngắt mục, widow/orphan cơ bản. *(Chia bảng theo hàng và vùng nhiều cột: Đợt 4.)*
+- [ ] Chế độ tương thích Word (Mục 4.31) đầy đủ *(chuyển Đợt 4)*; kiểm thử tương thích DOCX bằng python-docx/LibreOffice: [x] bộ cơ bản (sample1.docx), [ ] bộ 30 tệp (Đợt 5).
 
 ## Đợt 3 – Slide đọc/ghi PPTX
 - [ ] Bộ đọc/ghi PPTX riêng: master/layout/theme, slide, hình khối, hộp văn bản, ảnh, bảng, chuyển tiếp, hiệu ứng cơ bản, ghi chú, phần, đầu/chân trang, kích thước slide.
@@ -43,6 +43,7 @@ Tệp này là sổ tiến độ: cập nhật sau mỗi đợt. Ô `[x]` = xong
 ## Nhật ký đợt
 - 15/12/2026: lập kế hoạch triển khai; bắt đầu Đợt 1.
 - 15/12/2026 (tối): xong lõi Đợt 1. Mã: `ui/src/shell/files.ts`, `recent.ts`, `apps/sheet/model.ts`, `apps/sheet/xlsx.ts`, Sheet nối Tệp › Mở/Lưu/Lưu thành (Ctrl+O/S/Shift+S, F12), App.tsx mở tệp theo đuôi, kéo thả, trạng thái chưa lưu và hỏi khi đóng tab. Kiểm thử: `npm test` = Vitest 5/5 (`ui/tests/unit/xlsx.test.ts`) + Playwright 2/2 (`ui/tests/e2e/*.spec.cjs`, bộ chạy `tests/e2e/run.cjs`). Kế hoạch dự thảo 3.4 ghi công nghệ đã chọn (Mục 8) và lộ trình đợt (Mục 10.1). Tiếp theo: Đợt 2 (Writer DOCX).
+- 15/12/2026 (đêm): xong Đợt 2. Mã: `ui/src/apps/writer/docx-common.ts`, `docx-read.ts`, `docx-write.ts`; Writer nối Tệp › Mở/Lưu/Lưu thành, trạng thái chưa lưu, thanh thông tin, ẩn trang bìa khi mở DOCX (menu Trang bìa › Thêm/Bỏ); `writer/layout.ts` phân trang theo dòng (pg-gap float, giữ con trỏ, bỏ qua khi IME). Kiểm thử: Vitest 9/9 (`tests/unit/docx.test.ts` 4), Playwright 4/4 (`writer-file`, `writer-pagination`). Kế hoạch dự thảo 3.5 (Mục 4.32, 4.33, 10.1). Ghi chú kỹ thuật: ảnh mới chèn được nhúng lại thành media mới ở mỗi lần lưu (chưa khử trùng lặp); đổi đầu/chân trang của tài liệu nhiều section chỉ ghi vào section cuối. Tiếp theo: Đợt 3 (Slide PPTX).
 
 ## Cách chạy kiểm thử (cho phiên sau)
 ```bash

@@ -39,6 +39,11 @@ export interface PageSetup {
   vAlignBody?: 'top' | 'center' | 'justify' | 'bottom';
 }
 
+export const DEFAULT_SETUP_BASE: PageSetup = {
+  paper: 'A4', custom: [210, 297], landscape: false, m: { ...MARGIN_PRESETS[0].m }, hdrDist: 10, ftrDist: 10,
+  diffFirst: false, diffOddEven: false, coverVAlign: 'center', start: 1, numFmt: '1', lineNums: 'none', hyphen: false,
+};
+
 export const pageSize = (s: PageSetup): [number, number] => {
   const [w, h] = s.paper === 'Tùy chỉnh' ? s.custom : PAPERS[s.paper] ?? PAPERS.A4;
   return s.landscape ? [h, w] : [w, h];
@@ -70,6 +75,10 @@ export interface PaginateOpts {
   bottom: number; // lề dưới px
   startNum: number;
 }
+let composing = false;
+/** Đang gõ bộ gõ (IME): không chèn/xóa nút trong đoạn để không làm hỏng ký tự đang ghép */
+export const setComposing = (v: boolean) => { composing = v; };
+
 export function clearPagination(ed: HTMLElement) {
   ed.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => {
     b.style.marginTop = b.dataset.omt ?? '';
@@ -77,9 +86,120 @@ export function clearPagination(ed: HTMLElement) {
     delete b.dataset.omt;
   });
   ed.querySelectorAll<HTMLElement>(':scope > .brk').forEach((b) => (b.style.height = ''));
+  const gaps = ed.querySelectorAll<HTMLElement>('.pg-gap');
+  if (gaps.length) {
+    const parents = new Set<Node>();
+    gaps.forEach((g) => { if (g.parentNode) parents.add(g.parentNode); g.remove(); });
+    parents.forEach((p) => p.normalize());
+  }
 }
 
+/* ---------- vùng chọn: lưu/khôi phục theo vị trí ký tự để tách/gộp nút chữ không làm mất con trỏ ---------- */
+const textOffset = (ed: HTMLElement, node: Node, off: number): number => { const r = document.createRange(); r.setStart(ed, 0); try { r.setEnd(node, off); } catch { return -1; } return r.toString().length; };
+const posAt = (ed: HTMLElement, off: number): [Node, number] | null => {
+  const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+  let acc = 0, last: Text | null = null;
+  for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) { const l = t.data.length; if (acc + l >= off) return [t, off - acc]; acc += l; last = t; }
+  return last ? [last, last.data.length] : null;
+};
+function saveSel(ed: HTMLElement): { a: number; f: number } | null {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.anchorNode || !ed.contains(s.anchorNode) || !s.focusNode || !ed.contains(s.focusNode)) return null;
+  return { a: textOffset(ed, s.anchorNode, s.anchorOffset), f: textOffset(ed, s.focusNode, s.focusOffset) };
+}
+function restoreSel(ed: HTMLElement, sv: { a: number; f: number } | null) {
+  if (!sv || sv.a < 0 || sv.f < 0) return;
+  const s = window.getSelection(); if (!s) return;
+  // chỉ khôi phục khi vùng chọn đã bị đẩy ra khỏi nút chữ (nút bị tách/gộp) hoặc vị trí ký tự lệch
+  const cur = s.anchorNode && ed.contains(s.anchorNode) ? textOffset(ed, s.anchorNode, s.anchorOffset) : -1;
+  const curF = s.focusNode && ed.contains(s.focusNode) ? textOffset(ed, s.focusNode, s.focusOffset) : -1;
+  if (cur === sv.a && curF === sv.f && s.anchorNode?.nodeType === 3) return;
+  const a = posAt(ed, sv.a), f = sv.f === sv.a ? a : posAt(ed, sv.f);
+  if (!a || !f) return;
+  try { s.setBaseAndExtent(a[0], a[1], f[0], f[1]); } catch { /* bỏ qua */ }
+}
+
+/* ---------- đo dòng ---------- */
+type Line = { top: number; bottom: number };
+const INLINE_OBJ = 'img, .kobj, .shape, .chart, .tabst';
+/** Các dòng chữ (tọa độ theo flow) của một khối, gồm cả khối con; bỏ qua ô trống */
+function linesOf(el: HTMLElement, fr: DOMRect, z: number): Line[] {
+  const rects: { top: number; bottom: number }[] = [];
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (n) => {
+      if (n.nodeType === 3) return (n.textContent ?? '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      const e = n as HTMLElement;
+      if (e.matches(INLINE_OBJ)) return NodeFilter.FILTER_ACCEPT;
+      if (e.classList.contains('pg-gap') || e.classList.contains('obj-layer')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+  const r = document.createRange();
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    let list: DOMRectList | DOMRect[];
+    if (n.nodeType === 3) { r.selectNodeContents(n); list = r.getClientRects(); } else list = [(n as HTMLElement).getBoundingClientRect()];
+    for (const rc of Array.from(list)) if (rc.height >= 1) rects.push({ top: (rc.top - fr.top) / z, bottom: (rc.bottom - fr.top) / z });
+  }
+  rects.sort((a, b) => a.top - b.top);
+  const lines: Line[] = [];
+  for (const rc of rects) {
+    const L = lines[lines.length - 1];
+    if (L && rc.top < L.bottom - 2) { L.bottom = Math.max(L.bottom, rc.bottom); L.top = Math.min(L.top, rc.top); }
+    else lines.push({ top: rc.top, bottom: rc.bottom });
+  }
+  return lines;
+}
+/** Vị trí DOM bắt đầu dòng có mép trên ≈ lineTop */
+function positionOfLine(el: HTMLElement, lineTop: number, fr: DOMRect, z: number): { node: Node; offset: number } | null {
+  const y0 = lineTop - 0.5;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (n) => {
+      if (n.nodeType === 3) return (n.textContent ?? '').length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      const e = n as HTMLElement;
+      if (e.matches(INLINE_OBJ)) return NodeFilter.FILTER_ACCEPT;
+      if (e.classList.contains('pg-gap') || e.classList.contains('obj-layer') || e.getAttribute('contenteditable') === 'false') return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+  const r = document.createRange();
+  const topOf = (t: Text, o: number): number | null => { r.setStart(t, o); r.setEnd(t, Math.min(t.data.length, o + 1)); const rc = r.getClientRects()[0]; return rc && rc.height >= 1 ? (rc.top - fr.top) / z : null; };
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType === 1) {
+      const rc = (n as HTMLElement).getBoundingClientRect();
+      if ((rc.top - fr.top) / z >= y0 && rc.height >= 1) return { node: n, offset: -1 };
+      continue;
+    }
+    const t = n as Text;
+    r.selectNodeContents(t);
+    const rcs = Array.from(r.getClientRects()).filter((x) => x.height >= 1);
+    if (!rcs.length) continue;
+    const last = Math.max(...rcs.map((x) => (x.bottom - fr.top) / z));
+    if (last <= lineTop + 0.5) continue; // cả nút nằm trên dòng cần tìm
+    const firstTop = Math.min(...rcs.map((x) => (x.top - fr.top) / z));
+    if (firstTop >= y0) return { node: t, offset: 0 };
+    // tìm nhị phân ký tự đầu tiên có mép trên ≥ lineTop
+    let lo = 0, hi = t.data.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      let tp = topOf(t, mid);
+      let k = mid;
+      while (tp === null && k < hi) { k++; tp = topOf(t, k); }
+      if (tp === null) { hi = mid - 1; continue; }
+      if (tp >= y0) { ans = k; hi = mid - 1; } else lo = k + 1;
+    }
+    if (ans >= 0) return { node: t, offset: ans };
+  }
+  return null;
+}
+const BLOCK_OWNER = 'p, li, h1, h2, h3, h4, h5, h6, td, th, .toc-row, .toc-h, blockquote, pre, figure, .caption';
+
+/* ---------- phân trang ----------
+   Khối không chia được (bảng, vùng nhiều cột, biểu đồ) đẩy nguyên sang trang sau nếu vừa một trang.
+   Đoạn văn, đề mục, danh sách, mục lục được chia theo dòng: chèn khoảng trống (float toàn chiều rộng)
+   ngay trước dòng đầu tiên vắt qua lề dưới để phần còn lại chạy tiếp ở đầu trang sau; giữ tối thiểu
+   2 dòng ở lại và 2 dòng sang trang (widow/orphan). Đề mục luôn đi cùng đoạn sau. */
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
+  const sel = saveSel(ed);
   clearPagination(ed);
   const P = o.pageH + GAP;
   const usable = o.pageH - o.top - o.bottom;
@@ -99,6 +219,38 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     if (Math.abs(d) > 0.5) el.style.marginTop = parseFloat(el.style.marginTop) + d + 'px';
   };
   const isHeading = (el: HTMLElement) => /^H[1-6]$/.test(el.tagName) || el.dataset.keep === '1';
+  const splittable = (el: HTMLElement) => !composing && !(el.tagName === 'TABLE' || el.classList.contains('cols') || el.classList.contains('brk') || el.classList.contains('chart') || el.querySelector('table'));
+  /** Chèn khoảng trống trước dòng lines[k] để phần còn lại sang đầu trang sau; false nếu không chèn được */
+  const splitAt = (el: HTMLElement, lines: Line[], k: number): boolean => {
+    const L = lines[k];
+    const pgL = Math.floor(L.top / P);
+    const target = (pgL + 1) * P + o.top;
+    const pos = positionOfLine(el, L.top, fr, z);
+    if (!pos) return false;
+    const node = pos.node;
+    const ownerEl = (node.nodeType === 3 ? node.parentElement : (node as HTMLElement).parentElement)?.closest(BLOCK_OWNER) as HTMLElement | null;
+    const owner = ownerEl && el.contains(ownerEl) && ownerEl !== el ? ownerEl : el;
+    const ol = linesOf(owner, fr, z);
+    const kOwner = ol.findIndex((x) => Math.abs(x.top - L.top) < 1);
+    if (kOwner <= 1) {
+      // dòng đầu của đoạn con (hoặc chỉ 1 dòng ở lại) → đẩy cả đoạn con; nếu đoạn con là chính khối thì vòng ngoài xử lý
+      if (owner === el) return false;
+      pushTo(owner, target);
+      return true;
+    }
+    if (ol.length - kOwner === 1 && kOwner >= 3) return splitAt(el, lines, k - 1);
+    const gap = document.createElement('span');
+    gap.className = 'pg-gap';
+    gap.contentEditable = 'false';
+    gap.setAttribute('aria-hidden', 'true');
+    gap.style.cssText = `float:left;width:100%;height:${Math.max(0, target - L.top).toFixed(2)}px;clear:both;pointer-events:none`;
+    if (pos.offset < 0 || pos.offset === 0) node.parentNode?.insertBefore(gap, node);
+    else { const rest = (node as Text).splitText(pos.offset); rest.parentNode?.insertBefore(gap, rest); }
+    // hiệu chỉnh: dòng vừa đẩy phải bắt đầu đúng lề trên trang sau
+    const l2 = linesOf(el, fr, z).find((x) => x.top >= target - o.pageH / 2 && x.bottom > target - o.pageH / 2);
+    if (l2) { const d = target - l2.top; if (Math.abs(d) > 0.5) gap.style.height = Math.max(0, parseFloat(gap.style.height) + d).toFixed(2) + 'px'; }
+    return true;
+  };
   let guard = 0;
   for (let i = 0; i < blocks.length && guard++ < 5000; i++) {
     const el = blocks[i];
@@ -125,20 +277,44 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     const h = Hh(el);
     const atTop = y <= pageTop + o.top + 1;
     const pbb = el.dataset.pbb === '1' && !atTop;
-    const overflow = y + h > limit + 0.5 && !atTop && (h <= usable || y > pageTop + o.top + usable * 0.6);
     const inGap = y > pageTop + o.pageH - o.bottom;
-    if (pbb || overflow || inGap) {
-      // giữ tiêu đề đi cùng đoạn sau
+    const overflows = y + h > limit + 0.5;
+    if (!pbb && !inGap && !overflows) continue;
+    const pushWhole = () => {
       const prev = blocks[i - 1];
-      if (!pbb && prev && isHeading(prev) && Math.floor(Y(prev) / P) === pg && Y(prev) > pageTop + o.top + 1) {
-        pushTo(prev, (pg + 1) * P + o.top);
-        continue;
-      }
+      if (!pbb && prev && isHeading(prev) && Math.floor(Y(prev) / P) === pg && Y(prev) > pageTop + o.top + 1) { pushTo(prev, (pg + 1) * P + o.top); return; }
       pushTo(el, (pg + 1) * P + o.top);
+    };
+    if (pbb || inGap) { pushWhole(); continue; }
+    if (!splittable(el)) {
+      if (!atTop && (h <= usable || y > pageTop + o.top + usable * 0.6)) pushWhole();
+      continue;
+    }
+    // chia theo dòng, lặp tới khi không còn dòng vắt qua lề dưới (khối dài nhiều trang)
+    let guard2 = 0;
+    while (guard2++ < 60) {
+      const lines = linesOf(el, fr, z);
+      let k = -1;
+      for (let j = 0; j < lines.length; j++) {
+        const L = lines[j];
+        const pgL = Math.floor(L.top / P);
+        const lim = pgL * P + o.pageH - o.bottom;
+        if (L.bottom > lim + 0.5 || L.top > lim) { k = j; break; }
+      }
+      if (k < 0) {
+        if (!lines.length && !atTop && h <= usable) pushWhole(); // khối không có chữ (ảnh lớn)
+        break;
+      }
+      const atTopNow = Y(el) <= Math.floor(lines[k].top / P) * P + o.top + 1;
+      if (k === 0) { if (atTopNow) break; pushWhole(); continue; }
+      if (k === 1 && !atTopNow) { pushWhole(); continue; } // tránh 1 dòng mồ côi ở cuối trang
+      const kk = lines.length - k === 1 && k >= 3 ? k - 1 : k; // tránh 1 dòng góa ở đầu trang
+      if (!splitAt(el, lines, kk)) { if (!atTopNow) pushWhole(); break; }
     }
   }
   const last = blocks[blocks.length - 1];
   const end = last ? Y(last) + Hh(last) : 0;
+  restoreSel(ed, sel);
   return Math.max(1, Math.floor(Math.max(0, end - 1) / P) + 1);
 }
 
