@@ -14,7 +14,13 @@ export type Master = {
   showBar: boolean; logo: string; showLogo: boolean;
 };
 
-export type Shape = { id: string; kind: 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text'; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string };
+export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep';
+export type Shape = {
+  id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string;
+  /** ảnh: data URL; keep: nhãn hiển thị; prst: tên hình PPTX gốc (giữ khi ghi lại); kobj: khóa XML gốc giữ nguyên; rot: góc xoay */
+  src?: string; label?: string; prst?: string; kobj?: string; rot?: number; textColor?: string; textSize?: number; textAlign?: 'left' | 'center' | 'right';
+  font?: string; bold?: boolean; italic?: boolean;
+};
 
 export type AnimClass = 'in' | 'em' | 'out';
 export type Anim = {
@@ -30,6 +36,8 @@ export type SlideT = {
   title: string; body: string; body2: string;
   notes: string; shapes: Shape[]; anims: Anim[]; transition: Transition;
   hidden?: boolean; section?: string; ink?: Stroke[];
+  /** tệp PPTX đã mở: đường dẫn phần gốc, XML chuyển tiếp/hiệu ứng gốc (giữ nếu không sửa) và bản chụp để so sánh */
+  part?: string; trRaw?: string; timingRaw?: string; trOrig?: string; animsOrig?: string; bgRaw?: string;
 };
 export type HF = { date: boolean; dateAuto: boolean; dateFixed: string; num: boolean; footer: boolean; footerText: string; notOnTitle: boolean };
 export type ShowSetup = { loop: boolean; useTimings: boolean; showHidden: boolean; mode: 'full' | 'window' };

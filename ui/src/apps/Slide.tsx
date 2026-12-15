@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
   Type, Omega, Monitor, Play, Presentation, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
   Grid2x2, StickyNote, BookOpen, Search, Replace, MousePointer2, Film, Music, MessageSquarePlus, SpellCheck, Eye,
   FolderPlus, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Settings2, X, Calendar, Hash,
-  PanelRight, Wand2, Pencil, LayoutPanelTop, Heading, SquareDashed, Palette, Clock, MousePointerClick, Repeat, Brush,
+  PanelRight, Wand2, Pencil, LayoutPanelTop, Heading, SquareDashed, Palette, Clock, MousePointerClick, Repeat, Brush, Info,
 } from 'lucide-react';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
@@ -22,6 +22,14 @@ import {
 import { SlideView, type Deck } from './slide/SlideView';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
+import { readPptx, type PptxFile } from './slide/pptx-read';
+import { writePptx } from './slide/pptx-write';
+import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { addRecent } from '../shell/recent';
+
+/** phần giữ lại của tệp đã mở để ghi lại không mất dữ liệu */
+type DocKeep = Pick<PptxFile, 'keep' | 'objs' | 'layoutParts' | 'masterPart' | 'size' | 'scale' | 'offX' | 'offY'>;
+const blankDeck = (): SlideT[] => [{ id: uid(), layout: 'title', title: 'Bấm để thêm tiêu đề', body: 'Bấm để thêm phụ đề', body2: '', notes: '', shapes: [], anims: [], transition: newTransition() }];
 
 const S = (p: Partial<SlideT> & { title: string }): SlideT => ({ id: uid(), layout: 'content', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition(), ...p });
 const initial = (): SlideT[] => {
@@ -48,9 +56,9 @@ const AFTERS = ['Không', '2', '3', '5', '10', '15', '30'];
 const THEME_COLORS = ['#9D174D', '#3C81B5', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
 const TR_CLASS = (t: SlideT['transition']) => ({ 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + t.dir, 'Quét': 'tr-wipe-' + t.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + t.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' } as Record<string, string>)[t.type];
 
-export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: AppProps) {
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
   const activeRef = useActiveRef();
-  const [slides, setSlides] = useState<SlideT[]>(initial);
+  const [slides, setSlides] = useState<SlideT[]>(() => (initialFile ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
   const [objSel, setObjSel] = useState<string | null>(null);
@@ -74,6 +82,61 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: Ap
   const [trKey, setTrKey] = useState(0);
   const [requestTab, setRequestTab] = useState<{ id: string; n: number }>();
   const [dragFrom, setDragFrom] = useState<number | null>(null);
+  /* ---------- tệp ---------- */
+  const [fileRef, setFileRef] = useState<FileRef | null>(null);
+  const [docKeep, setDocKeep] = useState<DocKeep | null>(null);
+  const [unsupported, setUnsupported] = useState<string[]>([]);
+  const [docTitle, setDocTitle] = useState<string | undefined>();
+  const snapshot = useMemo(() => JSON.stringify({ slides, master, layouts, hf }), [slides, master, layouts, hf]);
+  const [savedSnap, setSavedSnap] = useState<string | null>(null);
+  useEffect(() => { if (savedSnap === null && !initialFile) setSavedSnap(snapshot); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = savedSnap !== null && snapshot !== savedSnap;
+  useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const displayName = fileRef?.name ?? fileName ?? 'Bao_cao_tong_ket.pptx';
+  const picInput = useRef<HTMLInputElement>(null);
+  const loadFile = async (f: OpenedFile) => {
+    try {
+      const x = await readPptx(f.data);
+      setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf);
+      setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
+      setDocKeep({ keep: x.keep, objs: x.objs, layoutParts: x.layoutParts, masterPart: x.masterPart, size: x.size, scale: x.scale, offX: x.offX, offY: x.offY });
+      setUnsupported(x.unsupported); setDocTitle(x.title);
+      setSavedSnap(JSON.stringify({ slides: x.slides, master: x.master, layouts: x.layouts, hf: x.hf }));
+      const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'slide', f.path);
+      if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+    } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
+  };
+  useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const doSave = async (forceDialog = false) => {
+    try {
+      const bytes = await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}) });
+      const ref = await saveFile(bytes, withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog);
+      if (!ref) return;
+      setFileRef(ref); setSavedSnap(snapshot);
+      // lần lưu sau ghi lại trên chính tệp vừa ghi (master/bố cục/ảnh đã nằm trong đó)
+      const again = await readPptx(bytes);
+      setDocKeep({ keep: again.keep, objs: again.objs, layoutParts: again.layoutParts, masterPart: again.masterPart, size: again.size, scale: again.scale, offX: again.offX, offY: again.offY });
+      setSlides((ss) => ss.map((x, i) => ({ ...x, part: again.slides[i]?.part, trRaw: undefined, timingRaw: undefined })));
+      onFileName?.(ref.name); addRecent(ref.name, 'slide', ref.path);
+      notify(`Đã lưu ${ref.name}`);
+    } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
+  };
+  const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+  const insertPicture = (file: File) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const src = String(r.result);
+      const img = new window.Image();
+      img.onload = () => {
+        const maxW = 400, maxH = 300; const k = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+        const sh: Shape = { id: uid(), kind: 'image', x: Math.round((960 - w) / 2), y: Math.round((540 - h) / 2), w, h, fill: 'transparent', stroke: 'transparent', src, name: file.name };
+        patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
+      };
+      img.src = src;
+    };
+    r.readAsDataURL(file);
+  };
 
   const deck: Deck = { master, layouts, hf };
   const s = slides[cur];
@@ -312,7 +375,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: Ap
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
       { id: 'sl', label: 'Trang chiếu', items: [big({ id: 'new2', label: 'Trang mới', icon: Plus, onClick: () => newSlide(), menu: newMenu })] },
       { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: soon('Bảng') })] },
-      { id: 'img', label: 'Hình ảnh', items: [big({ id: 'pic', label: 'Ảnh', icon: Image, onClick: soon('Ảnh') })] },
+      { id: 'img', label: 'Hình ảnh', items: [big({ id: 'pic', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
       { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, onClick: addShape('rect') })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: soon('Biểu đồ') })])] },
       { id: 'txt', label: 'Văn bản', items: [big({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: addShape('text') }), stack(
         [sm({ id: 'hf', label: 'Đầu trang và chân trang', icon: Frame, onClick: () => setDlg('hf') })],
@@ -530,8 +593,18 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: Ap
     <>
       <Shell
         meta={APPS.slide}
-        fileName={fileName ?? "Bao_cao_tong_ket.pptx"}
+        fileName={displayName}
         titleNote={view === 'master' ? 'Slide Master' : undefined}
+        onOpen={doOpen}
+        onSave={() => void doSave(false)}
+        onSaveAs={() => void doSave(true)}
+        onNew={newDoc}
+        dirty={dirty}
+        belowRibbon={unsupported.length > 0 && (
+          <div className="info-bar" role="status">
+            <Info size={14} /> Tệp có thành phần P.Office chưa chỉnh sửa được: {unsupported.join(', ')}. Các phần này được giữ nguyên khi lưu.
+          </div>
+        )}
         tabs={tabs}
         requestTab={requestTab}
         leftPane={view === 'master' ? masterPane : view !== 'sorter' && thumbs}
@@ -555,6 +628,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: Ap
       >
         {center}
       </Shell>
+      <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
       {symbol && <SymbolDialog onClose={() => setSymbol(false)} onInsert={(c) => { document.execCommand('insertText', false, c); setSymbol(false); }} />}
       {dlg === 'hf' && <HFDialog hf={hf} onClose={() => setDlg(null)} onApply={(h) => { setHf(h); setDlg(null); }} />}
       {dlg === 'setup' && <SetupDialog setup={setup} onClose={() => setDlg(null)} onApply={(x) => { setSetup(x); setDlg(null); }} />}

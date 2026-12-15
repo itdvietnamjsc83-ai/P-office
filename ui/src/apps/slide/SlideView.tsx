@@ -14,6 +14,9 @@ export function ShapeSvg({ sh, selected }: { sh: Shape; selected?: boolean }) {
       {sh.kind === 'triangle' && <polygon points={`${sh.w / 2},3 ${sh.w - 3},${sh.h - 3} 3,${sh.h - 3}`} fill={sh.fill} stroke={sh.stroke} strokeWidth="2.5" />}
       {sh.kind === 'arrow' && <polygon points={`2,${sh.h * 0.3} ${sh.w * 0.65},${sh.h * 0.3} ${sh.w * 0.65},2 ${sh.w - 2},${sh.h / 2} ${sh.w * 0.65},${sh.h - 2} ${sh.w * 0.65},${sh.h * 0.7} 2,${sh.h * 0.7}`} fill={sh.fill} stroke={sh.stroke} strokeWidth="2.5" />}
       {sh.kind === 'star' && <polygon points={Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.4 : 1; const a = (Math.PI / 5) * i - Math.PI / 2; return `${sh.w / 2 + Math.cos(a) * r * (sh.w / 2 - 3)},${sh.h / 2 + Math.sin(a) * r * (sh.h / 2 - 3)}`; }).join(' ')} fill={sh.fill} stroke={sh.stroke} strokeWidth="2.5" />}
+      {sh.kind === 'line' && <line x1="0" y1={sh.h / 2} x2={sh.w} y2={sh.h / 2} stroke={sh.stroke === 'transparent' ? '#334155' : sh.stroke} strokeWidth="2.5" />}
+      {sh.kind === 'image' && (sh.src ? <image href={sh.src} width={sh.w} height={sh.h} preserveAspectRatio="none" /> : <rect width={sh.w} height={sh.h} fill="#e2e8f0" />)}
+      {sh.kind === 'keep' && <rect x="1" y="1" width={sh.w - 2} height={sh.h - 2} fill="rgba(241,245,249,.7)" stroke="#94a3b8" strokeDasharray="6 4" />}
     </svg>
   );
 }
@@ -47,6 +50,14 @@ export function MasterDecor({ deck, layout, num, slideIsTitle, hf }: { deck: Dec
       )}
     </>
   );
+}
+
+/** Kiểu chữ trong hình khối (đọc từ tệp hoặc mặc định) */
+export function shapeTextStyle(sh: Shape): CSSProperties {
+  return {
+    color: sh.textColor, fontSize: sh.textSize ? sh.textSize * (96 / 72) : undefined, fontFamily: sh.font, fontWeight: sh.bold ? 700 : undefined, fontStyle: sh.italic ? 'italic' : undefined,
+    textAlign: sh.textAlign, justifyContent: sh.textAlign === 'left' ? 'flex-start' : sh.textAlign === 'right' ? 'flex-end' : undefined,
+  };
 }
 
 export function phStyle(ph: Ph, m: Master): CSSProperties {
@@ -114,9 +125,10 @@ export function SlideView(p: {
           ? <div key="pic" className="sl-pic" style={{ left: ph.x, top: ph.y, width: ph.w, height: ph.h }}><ImageIcon size={48} /><span>Ảnh</span></div>
           : text(ph)))}
         {s.shapes.map((sh) => (
-          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '')} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, ...st(sh.id) }} onMouseDown={(e) => drag(e, sh, 'move')}>
+          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} onMouseDown={(e) => drag(e, sh, 'move')}>
             <ShapeSvg sh={sh} selected={p.selected === sh.id} />
-            {sh.text && <span className="sl-shape-text">{sh.text}</span>}
+            {sh.text && <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{sh.text}</span>}
+            {sh.kind === 'keep' && <span className="sl-shape-text keep-label">{sh.label ?? 'Đối tượng'}</span>}
             {badge(sh.id)}
             {p.editable && p.selected === sh.id && <i className="handle" onMouseDown={(e) => drag(e, sh, 'size')} />}
           </div>
