@@ -79,7 +79,7 @@ T(['Số','Thành phần','Mô tả và yêu cầu'],[
  ['12','Vùng làm việc','Trang giấy, lưới bảng tính hoặc slide; thước ngang/dọc; menu chuột phải và thanh công cụ nhỏ khi chọn văn bản.'],
  ['13','Ngăn tác vụ phải','Nhận xét, theo dõi thay đổi, định dạng hình, ngăn hiệu ứng, ngăn chọn đối tượng; đóng/mở và kéo đổi độ rộng.'],
  ['14','Thanh trạng thái (trái)','Trang/số từ (Writer), tổng/trung bình/đếm (Sheet), số slide (Slide); ngôn ngữ; trạng thái tự lưu.'],
- ['15','Thanh trạng thái (phải)','Chuyển chế độ xem; thanh trượt thu phóng và tỷ lệ %.'],
+ ['15','Thanh trạng thái (phải)','Chuyển chế độ xem; thanh trượt thu phóng và tỷ lệ %; bấm tỷ lệ để về 100%. Ở cả ba ứng dụng: Ctrl + con lăn chuột (hoặc Ctrl + vuốt hai ngón trên bàn di) thu phóng vùng làm việc theo bước 10% trong khoảng 25–300%, Ctrl+0 về 100%; con lăn không giữ Ctrl thì cuộn như bình thường.'],
 ],[600,2300,6892])
 H2('3.2. Thành phần giao diện dùng chung')
 BL([
@@ -459,7 +459,8 @@ T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
 H2('5.2. Bảng tính và chỉnh sửa')
 BL([
  'Workbook nhiều Worksheet; tạo, mở, lưu, đóng; thêm, xóa, đổi tên, tô màu tab, ẩn/hiện, sao chép và di chuyển Sheet.',
- 'Chọn ô/vùng ô/hàng/cột; thêm/xóa ô, hàng, cột; ẩn/hiện hàng cột; thay đổi độ rộng cột và chiều cao hàng, tự vừa nội dung.',
+ 'Chọn ô/vùng ô/hàng/cột; thêm/xóa ô, hàng, cột; ẩn/hiện hàng cột.',
+ 'Kéo giãn linh hoạt độ rộng cột và chiều cao hàng: kéo biên tiêu đề cột/hàng (hiện số đo khi kéo), bấm đúp biên để tự vừa nội dung, kéo một biên khi đang chọn nhiều hàng/cột thì áp dụng cho cả vùng; hộp thoại Độ rộng cột… và Chiều cao hàng… nhập số áp dụng cho vùng chọn; hàng tự giãn theo ô có Xuống dòng; nhập 0 để ẩn; độ rộng/chiều cao giữ nguyên khi chèn, xóa hàng cột và lưu vào XLSX.',
  'Định dạng font, cỡ chữ, màu chữ, màu nền, đường viền; căn ngang/dọc; Wrap Text, Orientation, Indent; kiểu ô (Cell Styles).',
  'Gộp ô; định dạng số, tiền tệ, kế toán, ngày, giờ, phần trăm, phân số, khoa học, văn bản và định dạng tùy chỉnh.',
  'Dán đặc biệt (Paste Special): chỉ giá trị, công thức, định dạng, độ rộng cột, phép tính, chuyển vị (Transpose); dán liên kết.',

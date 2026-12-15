@@ -938,3 +938,10 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 .recent-act { width: 60px; text-align: right; white-space: nowrap; }
 .recent-act .icon-btn { opacity: 0; }
 .recent tr:hover .recent-act .icon-btn { opacity: 1; }
+/* Kéo giãn cột/hàng (kế hoạch 2.9+, Mục 5.2) */
+.cells tbody tr { height: 24px; }
+.cells tbody td, .cells tbody th { height: auto; }
+.cells tbody th { position: sticky; left: 0; }
+.row-rsz { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; cursor: row-resize; z-index: 4; }
+.row-rsz:hover { background: var(--acc); opacity: .5; }
+.size-hint { position: fixed; left: 50%; top: 120px; transform: translateX(-50%); background: #1e293b; color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 6px; z-index: 90; pointer-events: none; }

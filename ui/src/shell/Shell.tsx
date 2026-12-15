@@ -58,6 +58,24 @@ export function Shell(p: ShellProps) {
     ? all.filter((x) => (x.cmd.label + ' ' + (x.cmd.tip ?? '')).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
     : [];
 
+  // Ctrl + con lăn chuột: thu phóng vùng làm việc (bước 10%, 25–300%). Cần listener không passive để chặn thu phóng của trình duyệt.
+  const wsRef = useRef<HTMLElement>(null);
+  const zoomRef = useRef(p.zoom);
+  zoomRef.current = p.zoom;
+  useEffect(() => {
+    const el = wsRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 10 : -10;
+      p.setZoom(Math.max(25, Math.min(300, Math.round((zoomRef.current + step) / 10) * 10)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Phím tắt chung và KeyTips
   useEffect(() => {
     let altAlone = false;
@@ -68,6 +86,7 @@ export function Shell(p: ShellProps) {
         return;
       }
       altAlone = false;
+      if ((e.ctrlKey || e.metaKey) && (e.key === '0' || e.key === ')')) { e.preventDefault(); p.setZoom(100); return; }
       if (keytips) {
         e.preventDefault();
         setKeytips(false);
@@ -238,7 +257,7 @@ export function Shell(p: ShellProps) {
         </>
       )}
 
-      <main className="workspace">
+      <main className="workspace" ref={wsRef}>
         {!p.hideChrome && p.leftPane}
         <div className="work-center">{p.children}</div>
         {!p.hideChrome && p.rightPane}
