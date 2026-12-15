@@ -4,8 +4,8 @@ Bộ phần mềm văn phòng thương hiệu riêng: **P.Office Writer**, **P.O
 
 | Thư mục | Nội dung |
 |---|---|
-| `ui/` | Mã nguồn giao diện (React 18 + TypeScript + Vite 5). Bản hiện tại: 0.5 |
-| `ke-hoach/` | Kế hoạch xây dựng (dự thảo mới nhất: 2.9). Không ghi đè, mỗi lần sửa lưu dự thảo mới |
+| `ui/` | Mã nguồn giao diện (React 18 + TypeScript + Vite 5). Bản hiện tại: 0.5 (đang bổ sung theo góp ý 15/12) |
+| `ke-hoach/` | Kế hoạch xây dựng (dự thảo mới nhất: 3.0). Không ghi đè, mỗi lần sửa lưu dự thảo mới |
 | `cong-cu-ke-hoach/` | Script sinh file kế hoạch Word (`build.py`, `content.py`) |
 | `BAN_GIAO.md` | Tài liệu bàn giao, quy ước và việc còn lại |
 

@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='1F4E79',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 2.9 (cập nhật 15/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.0 (cập nhật 15/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.0: bổ sung theo yêu cầu khi dùng thử giao diện 0.5 và đối chiếu ảnh Ribbon Excel (Trang đầu, Chèn, Vẽ, menu chuột phải tab trang tính): Center xóa/ghim mục Gần đây (Mục 7); Sheet kéo giãn linh hoạt hàng/cột và hộp thoại kích thước (Mục 5.2); menu chuột phải tab trang tính đầy đủ như Excel (Mục 5.2); Ctrl + con lăn chuột thu phóng ở cả ba ứng dụng (Mục 3.2); tab Vẽ cho Sheet dùng chung bộ bút với Writer và Slide, nút tăng/giảm cỡ chữ và thập phân, rà soát các lệnh còn thiếu trên Ribbon Excel (Mục 5.14).',
  'Dự thảo 2.9: CHỐT tên ứng dụng con là P.Office Writer, P.Office Sheet, P.Office Slide và màu nhấn Writer 1F4E79, Sheet 0F766E, Slide 9D174D (Mục 3.6, Mục 13); nâng P.Office Slide lên mức chi tiết tương đương Writer và Sheet: Slide Master và bố cục tùy chỉnh, Phần (Section), chuyển tiếp có tùy chọn và tự chuyển, hiệu ứng có thời điểm bắt đầu/thời lượng/độ trễ và ngăn hiệu ứng sắp xếp được, Chép hiệu ứng, công cụ khi trình chiếu, thiết lập trình chiếu, đầu/chân trang (Mục 6.7–6.13).',
 ])
 P('Quy ước mức ưu tiên dùng trong toàn bộ tài liệu:',b=True)
@@ -448,7 +449,8 @@ CAP('Hình 4. Minh họa giao diện P.Office Sheet – Ribbon, thanh công th�
 H2('5.1. Bố cục Ribbon')
 T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
  ['Trang đầu','Bộ nhớ tạm; Phông chữ; Căn chỉnh (wrap, gộp ô, hướng chữ); Số; Kiểu (định dạng có điều kiện, định dạng thành bảng, kiểu ô); Ô (chèn, xóa, định dạng); Chỉnh sửa (tổng tự động, điền, xóa, sắp xếp và lọc, tìm và chọn).','P1'],
- ['Chèn','Bảng; PivotTable (P2); ảnh, hình khối, biểu tượng; biểu đồ; sparkline (P2); liên kết; hộp văn bản, đầu/chân trang; ký hiệu.','P1/P2'],
+ ['Chèn','Bảng; PivotTable (P2); ảnh, hình khối, biểu tượng, ảnh chụp màn hình (P2); hộp kiểm; biểu đồ, biểu đồ đề xuất, PivotChart (P2); sparkline (P2); slicer, timeline (P3); liên kết; nhận xét mới; hộp văn bản, đầu/chân trang, WordArt; phương trình, ký hiệu.','P1/P2'],
+ ['Vẽ','Vẽ, Tẩy, Chọn khoanh vùng (Lasso); bộ bút (bút mực, bút chì, bút tô sáng) chọn màu và độ dày, thêm bút; vẽ bằng bàn di chuột; nét vẽ thành hình (P2). Dùng chung bộ máy bút với Writer và Slide (Mục 4.13, 6.11).','P1 (nét thành hình: P2)'],
  ['Bố cục trang','Chủ đề; Thiết lập trang (lề, hướng, khổ giấy, vùng in, ngắt trang, nền, in tiêu đề); Co giãn vừa trang (rộng, cao, tỷ lệ); Tùy chọn trang tính (xem/in đường lưới, xem/in tiêu đề hàng cột); Sắp xếp đối tượng. Áp dụng cho tất cả trang tính đang chọn (Mục 5.9).','P1'],
  ['Công thức','Chèn hàm; thư viện hàm theo nhóm; tổng tự động; quản lý tên (Name Manager); truy vết ô tham chiếu/phụ thuộc, hiển thị công thức, kiểm tra lỗi; tính từng bước (P2); tùy chọn tính toán.','P1/P2'],
  ['Dữ liệu','Nhập từ CSV/TXT; sắp xếp, lọc, lọc nâng cao (P2); tách cột (Text to Columns); xóa trùng lặp; xác thực dữ liệu; hợp nhất (P3); Goal Seek (P2); nhóm, bỏ nhóm, tổng phụ (Subtotal).','P1/P2'],
@@ -458,9 +460,9 @@ T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
 ],[1500,6892,1400])
 H2('5.2. Bảng tính và chỉnh sửa')
 BL([
- 'Workbook nhiều Worksheet; tạo, mở, lưu, đóng; thêm, xóa, đổi tên, tô màu tab, ẩn/hiện, sao chép và di chuyển Sheet.',
+ 'Workbook nhiều Worksheet; tạo, mở, lưu, đóng. Menu chuột phải trên tab trang tính như Excel: Chèn trang tính (Shift+F11), Xóa (hỏi lại khi có dữ liệu), Đổi tên (hoặc bấm đúp tab), Di chuyển hoặc sao chép… (chọn vị trí, tạo bản sao), Bảo vệ/Bỏ bảo vệ trang tính, Màu tab (bảng màu), Ẩn, Hiện…, Chọn tất cả trang tính, Bỏ nhóm. Không có Xem mã (VBA) vì ngoài phạm vi (Mục 5.13).',
  'Chọn ô/vùng ô/hàng/cột; thêm/xóa ô, hàng, cột; ẩn/hiện hàng cột.',
- 'Kéo giãn linh hoạt độ rộng cột và chiều cao hàng: kéo biên tiêu đề cột/hàng (hiện số đo khi kéo), bấm đúp biên để tự vừa nội dung, kéo một biên khi đang chọn nhiều hàng/cột thì áp dụng cho cả vùng; hộp thoại Độ rộng cột… và Chiều cao hàng… nhập số áp dụng cho vùng chọn; hàng tự giãn theo ô có Xuống dòng; nhập 0 để ẩn; độ rộng/chiều cao giữ nguyên khi chèn, xóa hàng cột và lưu vào XLSX.',
+ 'Kéo giãn linh hoạt độ rộng cột và chiều cao hàng: kéo biên tiêu đề cột/hàng (hiện số đo khi kéo), bấm đúp biên để tự vừa nội dung, kéo một biên khi đang chọn nhiều hàng/cột thì áp dụng cho cả vùng; hộp thoại Độ rộng cột… và Chiều cao hàng… nhập số áp dụng cho vùng chọn; hàng tự giãn theo ô có Xuống dòng; nhập 0 để ẩn; chế độ Tự vừa kích thước (bật/tắt trong Định dạng > Kích thước ô, mặc định bật): khi kéo rộng cột thì các hàng có ô xuống dòng tự thu thấp lại, khi kéo cao hàng thì cột tự thu hẹp vừa đủ, luôn tính theo ô có nhiều nội dung nhất trong hàng hoặc cột đó; nhập hoặc bật xuống dòng cũng tự vừa hàng; độ rộng/chiều cao giữ nguyên khi chèn, xóa hàng cột và lưu vào XLSX.',
  'Định dạng font, cỡ chữ, màu chữ, màu nền, đường viền; căn ngang/dọc; Wrap Text, Orientation, Indent; kiểu ô (Cell Styles).',
  'Gộp ô; định dạng số, tiền tệ, kế toán, ngày, giờ, phần trăm, phân số, khoa học, văn bản và định dạng tùy chỉnh.',
  'Dán đặc biệt (Paste Special): chỉ giá trị, công thức, định dạng, độ rộng cột, phép tính, chuyển vị (Transpose); dán liên kết.',
@@ -596,6 +598,25 @@ T(['Nhóm (tab)','Làm trong bản 1.0 (P1)','Để sau (P2/P3) hoặc bỏ qua'
  ['Phím tắt','Ctrl+T, Ctrl+Shift+L, Ctrl+1, Ctrl+;, Ctrl+mũi tên, Ctrl+Shift+mũi tên, Ctrl+PageUp/PageDown, Ctrl+D, Ctrl+R, Alt+=, F4, Alt+Enter, Ctrl+`, F2, Ctrl+Alt+V (Dán đặc biệt), Ctrl+G (Đi tới).','P3: Ctrl+E (Flash Fill).'],
 ],[1500,4646,3646])
 P('Kết quả lọc: khoảng 85% lệnh trong cẩm nang nằm trong bản 1.0; các mục để sau chủ yếu là công cụ phân tích chuyên sâu (PivotTable, kịch bản, dự báo); các mục bỏ qua gắn với dịch vụ, máy chủ hoặc VBA của Microsoft và không cần cho người dùng cá nhân.')
+H2('5.14. Rà soát theo ảnh Ribbon Excel (dự thảo 3.0)')
+P('Đối chiếu ảnh các tab Trang đầu, Chèn, Vẽ và menu chuột phải tab trang tính của Excel (người dùng gửi 15/12/2026) với kế hoạch; các lệnh chưa có được bổ sung và phân mức như sau.')
+T(['Lệnh trên Ribbon Excel','Xử lý trong P.Office Sheet','Mức'],[
+ ['Tab Vẽ: Vẽ, Tẩy, Chọn khoanh vùng, bộ bút, Thêm bút, Vẽ bằng bàn di','Thêm tab Vẽ (Mục 5.1); nét vẽ là đối tượng nổi trên lưới, lưu vào XLSX dạng ink; dùng chung bộ bút với Writer và bút khi trình chiếu của Slide.','P1'],
+ ['Tăng/giảm cỡ chữ (A^ A˅)','Hai nút cạnh ô cỡ chữ, bước theo dãy cỡ chuẩn 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28…','P1'],
+ ['Tăng/giảm số thập phân','Hai nút trong nhóm Số, áp dụng cho vùng chọn, giữ định dạng tiền tệ/phần trăm.','P1'],
+ ['Hộp kiểm (Checkbox)','Chèn hộp kiểm vào ô, giá trị TRUE/FALSE dùng được trong công thức.','P1'],
+ ['Menu chuột phải tab trang tính','Chèn, Xóa, Đổi tên, Di chuyển hoặc sao chép, Bảo vệ, Màu tab, Ẩn, Hiện, Chọn tất cả (Mục 5.2).','P1'],
+ ['Menu chuột phải trên ô','Cắt, Sao chép, Dán, Dán đặc biệt ▸ (giá trị, công thức, định dạng, chuyển vị, hộp thoại); Chèn… (dịch ô sang phải/xuống dưới, cả hàng, cả cột); Xóa… (dịch ô sang trái/lên trên, cả hàng, cả cột); Xóa nội dung; Lọc ▸ (theo giá trị ô, theo màu ô, bật/tắt, xóa lọc); Sắp xếp ▸ (A→Z, Z→A, màu ô lên đầu, tùy chỉnh); Nhận xét mới, Ghi chú mới; Định dạng ô… (Ctrl+1); Chọn từ danh sách thả xuống… (các giá trị đã có trong cột); Định nghĩa tên…; Liên kết… (Ctrl+K), Mở liên kết; Cố định ngăn tại ô. Không có Từ điển đồng nghĩa và Writing Tools (Mục 5.13).','P1'],
+ ['Tự lưu (AutoSave) trên thanh tiêu đề','Công tắc bật/tắt tự lưu ở thanh truy cập nhanh của cả ba ứng dụng; cơ chế tự lưu theo Mục 7.','P1'],
+ ['Biểu đồ đề xuất','Gợi ý 3–4 kiểu biểu đồ theo hình dạng dữ liệu chọn.','P2'],
+ ['Biểu đồ thác nước, chứng khoán, phễu, hộp râu','Bổ sung vào bộ biểu đồ mở rộng.','P2'],
+ ['Ảnh chụp màn hình','Chèn ảnh chụp cửa sổ hoặc vùng màn hình.','P2'],
+ ['PivotChart, PivotTable đề xuất','Theo PivotTable (Mục 5.13).','P2'],
+ ['Dữ liệu từ ảnh (From Picture)','Nhận dạng bảng trong ảnh thành ô; cần OCR.','P3'],
+ ['Bản đồ (Maps), Mô hình 3D, Đối tượng nhúng (Object)','Ít dùng trong văn phòng; xem xét theo phản hồi.','P3'],
+ ['Biểu mẫu (Forms), tab Tự động hóa (Office Scripts), Writing Tools','Gắn với dịch vụ Microsoft hoặc hệ điều hành; không làm (cùng nhóm Macro/VBA, Add-in ở Mục 5.13).','Bỏ qua'],
+],[2900,5392,1400])
+
 H1('6. P.Office Slide – yêu cầu chức năng')
 IMG('rId12','slide_ui_mockup.png',CY)
 CAP('Hình 5. Minh họa giao diện P.Office Slide – Ribbon, danh sách slide, vùng soạn, ghi chú và ngăn hiệu ứng')
