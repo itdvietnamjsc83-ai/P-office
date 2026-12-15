@@ -7,7 +7,7 @@ import JSZip from 'jszip';
 import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import { newTransition, uid, type Anim, type AnimClass, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Shape, type SlideT, type Transition } from './model';
-import type { ChartSpec, ChartType } from '../writer/chart';
+import { readChart } from '../ooxml/chart-xml';
 
 export const CANVAS_W = 960, CANVAS_H = 540;
 export interface PptxFile {
@@ -249,33 +249,6 @@ function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows
   const n = Math.max(...rows.map((r) => r.length));
   const colW = (grid.length === n ? grid : Array(n).fill(1)).map((w) => w / (grid.length === n ? tot : n));
   return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke };
-}
-function readChart(xml: string): ChartSpec | null {
-  try {
-    const d = parseXml(xml).documentElement;
-    const plot = d.getElementsByTagNameNS('*', 'plotArea')[0]; if (!plot) return null;
-    const KINDS: [string, ChartType][] = [['barChart', 'col'], ['bar3DChart', 'col'], ['lineChart', 'line'], ['line3DChart', 'line'], ['pieChart', 'pie'], ['pie3DChart', 'pie'], ['doughnutChart', 'donut'], ['areaChart', 'area'], ['area3DChart', 'area'], ['scatterChart', 'scatter']];
-    let el: Element | null = null, type: ChartType = 'col';
-    for (const [tag, t] of KINDS) { const e = kid(plot, tag); if (e) { el = e; type = t; break; } }
-    if (!el) return null;
-    if (type === 'col') { if (at(kid(el, 'barDir'), 'val') === 'bar') type = 'bar'; else if (/stacked/.test(at(kid(el, 'grouping'), 'val') ?? '')) type = 'colStack'; }
-    const pts = (e: Element | null): string[] => { if (!e) return []; const lst = e.getElementsByTagNameNS('*', 'pt'); const out: string[] = []; for (const p of Array.from(lst)) { const i = atn(p, 'idx') ?? out.length; out[i] = kid(p, 'v')?.textContent ?? ''; } return Array.from(out, (v) => v ?? ''); };
-    let cats: string[] = [];
-    const series = kids(el, 'ser').map((ser, i) => {
-      const name = pts(kid(ser, 'tx'))[0] ?? kid(ser, 'tx')?.textContent?.trim() ?? `Chuỗi ${i + 1}`;
-      const c = pts(kid(ser, 'cat') ?? kid(ser, 'xVal')); if (c.length > cats.length) cats = c;
-      const values = pts(kid(ser, 'val') ?? kid(ser, 'yVal')).map((v) => +String(v).replace(',', '.') || 0);
-      return { name, values };
-    }).filter((s) => s.values.length);
-    if (!series.length) return null;
-    if (!cats.length) cats = series[0].values.map((_, i) => String(i + 1));
-    const chartEl = d.getElementsByTagNameNS('*', 'chart')[0];
-    const title = Array.from(kid(chartEl, 'title')?.getElementsByTagNameNS('*', 't') ?? []).map((t) => t.textContent ?? '').join('');
-    const legend = kid(chartEl, 'legend');
-    const pos = at(kid(legend, 'legendPos'), 'val');
-    const spec: ChartSpec = { type, title, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
-    return spec;
-  } catch { return null; }
 }
 function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   let trEl: Element | null = kid(sld, 'transition');

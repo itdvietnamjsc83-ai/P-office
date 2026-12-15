@@ -1,0 +1,92 @@
+/* Đợt 4d: in và xuất PDF thật – Writer, Sheet, Slide (phát tay 6 trang/tờ). Tài liệu in dựng ở window.__poPrint; bộ kiểm thử tự dựng PDF và đối chiếu số trang/nội dung. */
+const { join } = require('node:path');
+const { execFileSync } = require('node:child_process');
+module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
+  const pdfOf = async (html, file) => {
+    const ctx = await browser.newContext(); const p = await ctx.newPage();
+    await p.setContent(html, { waitUntil: 'load' });
+    await p.evaluate(() => document.fonts.ready);
+    const path = join(out, file);
+    await p.pdf({ path, preferCSSPageSize: true, printBackground: true });
+    await ctx.close();
+    const info = execFileSync('pdfinfo', [path]).toString();
+    const pages = +(/Pages:\s+(\d+)/.exec(info)?.[1] ?? 0);
+    const size = /Page size:\s+([\d.]+) x ([\d.]+)/.exec(info);
+    const text = execFileSync('pdftotext', ['-layout', path, '-']).toString();
+    return { pages, w: +size[1], h: +size[2], text };
+  };
+  const printNow = async () => {
+    await page.keyboard.press('Control+p');
+    await page.waitForSelector('.print-page .big-print');
+    await page.waitForSelector('.pp-pages .po-page');
+    await page.click('.print-page .big-print');
+    await page.waitForFunction(() => !!window.__poPrint);
+    const r = await page.evaluate(() => { const x = window.__poPrint; window.__poPrint = undefined; return x; });
+    return r;
+  };
+
+  step('Writer: Tệp › In › In → số trang = trang bìa + các trang nội dung; PDF A4 đúng số trang và có chữ');
+  await page.goto(baseURL + '#writer');
+  await page.waitForSelector('.writer-scroll .body-sec > .sheet');
+  const expected = await page.evaluate(() => document.querySelectorAll('.writer-scroll .body-sec > .sheet').length + (document.querySelector('.writer-scroll .page.cover') ? 1 : 0));
+  const w = await printNow();
+  expect.equal(w.mode, 'print');
+  expect.equal(w.pages, expected);
+  expect.ok(Math.abs(w.wMm - 210) < 0.5 && Math.abs(w.hMm - 297) < 0.5, 'khổ A4');
+  const wp = await pdfOf(w.html, 'print-writer.pdf');
+  expect.equal(wp.pages, expected);
+  expect.ok(Math.abs(wp.w - 595.3) < 2 && Math.abs(wp.h - 841.9) < 2, 'PDF A4: ' + wp.w + 'x' + wp.h);
+  expect.ok(/Mục tiêu/.test(wp.text), 'PDF có nội dung');
+  expect.ok(!/Section 2/.test(wp.text), 'không in nhãn section');
+
+  step('Writer: Tệp › Xuất › Xuất PDF → cùng tài liệu in, chế độ pdf');
+  await page.keyboard.press('Escape');
+  await page.click('.tabs button:has-text("Tệp")');
+  await page.click('.backstage aside button:has-text("Xuất")');
+  await page.click('.backstage .info-card button:has-text("Xuất PDF")');
+  await page.waitForFunction(() => window.__poPrint?.mode === 'pdf');
+  await page.evaluate(() => { window.__poPrint = undefined; });
+
+  step('Sheet: in trang tính đang chọn → PDF có dữ liệu bảng, hướng/khổ theo thiết lập (đổi sang ngang)');
+  await page.goto(baseURL + '#sheet'); await page.reload();
+  await page.waitForSelector('td[data-a="A1"]');
+  await page.keyboard.press('Control+p');
+  await page.waitForSelector('.print-page .big-print');
+  await page.selectOption('.print-settings label:has-text("Hướng") select', 'landscape');
+  await page.waitForFunction(() => { const pg = document.querySelector('.pp-pages .po-page'); return pg && parseFloat(pg.style.width) > parseFloat(pg.style.height); });
+  await page.click('.print-page .big-print');
+  await page.waitForFunction(() => !!window.__poPrint);
+  const s = await page.evaluate(() => { const x = window.__poPrint; window.__poPrint = undefined; return x; });
+  expect.ok(s.pages >= 1 && s.wMm > s.hMm, 'trang ngang');
+  const sp = await pdfOf(s.html, 'print-sheet.pdf');
+  expect.equal(sp.pages, s.pages);
+  expect.ok(sp.w > sp.h, 'PDF ngang');
+  expect.ok(/Hạng mục/.test(sp.text) && /Máy tính/.test(sp.text), 'PDF có dữ liệu');
+
+  step('Slide: phát tay 6 trang/tờ → số tờ = ceil(số trang chiếu / 6); toàn trang → A4 ngang, mỗi trang chiếu một tờ');
+  await page.goto(baseURL + '#slide'); await page.reload();
+  await page.waitForSelector('.slide-stage .slide');
+  const n = await page.$$eval('.thumbs .thumb, .thumb', (t) => t.length);
+  await page.keyboard.press('Control+p');
+  await page.waitForSelector('.print-page .big-print');
+  await page.selectOption('.print-settings label:has-text("Bố cục in") select', 'h6');
+  await page.waitForFunction((k) => document.querySelectorAll('.pp-pages .po-page').length === k, Math.ceil(n / 6));
+  await page.click('.print-page .big-print');
+  await page.waitForFunction(() => !!window.__poPrint);
+  const h = await page.evaluate(() => { const x = window.__poPrint; window.__poPrint = undefined; return x; });
+  expect.equal(h.pages, Math.ceil(n / 6));
+  const hp = await pdfOf(h.html, 'print-slide-handout.pdf');
+  expect.equal(hp.pages, Math.ceil(n / 6));
+  expect.ok(hp.h > hp.w, 'phát tay in dọc');
+  await page.keyboard.press('Control+p');
+  await page.waitForSelector('.print-page .big-print');
+  await page.selectOption('.print-settings label:has-text("Bố cục in") select', 'full');
+  await page.waitForFunction((k) => document.querySelectorAll('.pp-pages .po-page').length === k, n);
+  await page.click('.print-page .big-print');
+  await page.waitForFunction(() => !!window.__poPrint);
+  const f = await page.evaluate(() => { const x = window.__poPrint; window.__poPrint = undefined; return x; });
+  expect.equal(f.pages, n);
+  expect.ok(f.wMm > f.hMm, 'toàn trang in ngang');
+  const fp = await pdfOf(f.html, 'print-slide-full.pdf');
+  expect.equal(fp.pages, n);
+};

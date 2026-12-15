@@ -8,6 +8,8 @@ import JSZip from 'jszip';
 import { pageSize } from './layout';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
+import { CHART_CT, CHART_REL, CHART_URI, chartXml } from '../ooxml/chart-xml';
+import { decodeSpec } from './chart';
 import {
   type DocxModel, type HF, type Rel, type Slots,
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
@@ -132,6 +134,19 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
   return `<w:r>${rPrXml({ ...f, href: undefined })}<w:drawing>${drawing}</w:drawing></w:r>`;
 }
 
+/* ---------- biểu đồ P.Office → phần chart (c:chartSpace) + w:drawing nội dòng; chưa sửa → giữ XML gốc ---------- */
+function chartRunXml(c: Ctx, el: Element, f: RunFmt): string {
+  const enc = el.getAttribute('data-chart') ?? ''; const kobj = el.getAttribute('data-kobj');
+  if (kobj && c.m.objs?.[kobj] && el.getAttribute('data-orig') === enc) return `<w:r>${rPrXml({ ...f, href: undefined })}${c.m.objs[kobj]}</w:r>`;
+  const spec = decodeSpec(enc); if (!spec) return '';
+  const path = `charts/chart_po${Math.random().toString(36).slice(2, 8)}.xml`;
+  c.parts['word/' + path] = chartXml(spec, '#3C81B5');
+  const rid = addRel(c, CHART_REL, path);
+  const id = 900 + Object.keys(c.parts).length;
+  const cx = pxToEmu(spec.w || 480), cy = pxToEmu(spec.h || 300);
+  return `<w:r>${rPrXml({ ...f, href: undefined })}<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${esc(spec.title || 'Biểu đồ')}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="${rid}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
 /* ---------- nội dung dòng (inline) của một đoạn ---------- */
 type Inline = { xml: string[]; hasText: boolean };
 function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: boolean }) {
@@ -178,7 +193,8 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       out.hasText ||= sub.hasText; continue;
     }
     if (tag === 'a' && el.id && !el.getAttribute('href')) { const id = c.bookmarkId++; out.xml.push(`<w:bookmarkStart w:id="${id}" w:name="${esc(el.id)}"/><w:bookmarkEnd w:id="${id}"/>`); continue; }
-    if (cls.contains('shape') || cls.contains('chart') || tag === 'svg') { out.xml.push(runXml(cls.contains('chart') ? '[Biểu đồ]' : '', f)); continue; }
+    if (cls.contains('chart')) { out.xml.push(chartRunXml(c, el, f)); continue; }
+    if (cls.contains('shape') || tag === 'svg') { out.xml.push(''); continue; }
     if (isBlockTag(tag)) { // khối lồng trong dòng (hiếm) → nội dung nối tiếp
       inlineXml(c, Array.from(el.childNodes), f, out, rev); continue;
     }
@@ -652,6 +668,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
   ov('word/numbering.xml', CT_OVR.numbering); ov('word/footnotes.xml', CT_OVR.footnotes); ov('word/comments.xml', CT_OVR.comments); ov('word/commentsExtended.xml', CT_OVR.commentsExtended);
   ov('docProps/core.xml', CT_OVR.core); ov('docProps/app.xml', CT_OVR.app);
   zip.forEach((p) => { if (/^word\/header[^/]*\.xml$/.test(p)) overrides.set('/' + p, CT_OVR.header); if (/^word\/footer[^/]*\.xml$/.test(p)) overrides.set('/' + p, CT_OVR.footer); });
+  zip.forEach((p) => { if (/^word\/charts\/[^/]*\.xml$/.test(p) && !overrides.has('/' + p)) overrides.set('/' + p, CHART_CT); });
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });

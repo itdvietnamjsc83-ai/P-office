@@ -33,10 +33,11 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
     const s = f.book[0];
     expect(s.name).toBe('Báo cáo');
     const pics = s.pics ?? [];
-    expect(pics).toHaveLength(2);
+    expect(pics).toHaveLength(1);
     const img = pics.find((p) => p.src)!; expect(img.src).toMatch(/^data:image\/png;base64,/); expect(img.w).toBeGreaterThan(100); expect(img.x).toBeGreaterThan(300); // từ cột H
-    const chart = pics.find((p) => p.raw)!; expect(chart.label).toBe('Biểu đồ'); expect(chart.raw).toContain('graphicFrame');
-    expect(f.unsupported).toContain('Biểu đồ');
+    // Đợt 4d: biểu đồ Excel đọc thành biểu đồ P.Office sửa được (giữ XML gốc để ghi lại nguyên vẹn khi chưa sửa)
+    const chart = s.charts![0]; expect(chart.spec.type).toBe('col'); expect(chart.raw).toContain('graphicFrame'); expect(chart.spec.series[0].values.length).toBeGreaterThan(1);
+    expect(f.unsupported).not.toContain('Biểu đồ');
     expect(s.split).toEqual({ r: 2, c: 2 });
     expect(s.colGroups).toEqual([{ r0: 1, r1: 2, collapsed: false }]);
     expect(s.cells.F2.v).toBe('TRUE'); expect(s.cells.F3.v).toBe('FALSE');
@@ -44,7 +45,7 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
   it('ghi lại: giữ biểu đồ và ảnh gốc, thêm ảnh mới, hộp kiểm, nét vẽ, chia cửa sổ; openpyxl + LibreOffice mở được; P.Office đọc lại đủ', async () => {
     const f = await readXlsx(readFileSync(join(FIX, 'sample2.xlsx')).buffer.slice(0) as ArrayBuffer);
     const s = f.book[0];
-    const chart = s.pics!.find((p) => p.raw)!; chart.x += 100; chart.y += 50; // di chuyển biểu đồ Excel
+    const chart = s.charts![0]; chart.x += 100; chart.y += 50; // di chuyển biểu đồ Excel (không sửa số liệu → giữ phần gốc)
     s.pics!.push({ id: 'new1', x: 500, y: 300, w: 60, h: 60, src: DOT, name: 'cham.png' });
     s.cells.G2 = { v: 'TRUE', s: { fmt: 'checkbox', align: 'center' } };
     s.cells.G3 = { v: 'FALSE', s: { fmt: 'checkbox', align: 'center' } };
@@ -65,9 +66,9 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
     // đọc lại
     const again = await readXlsx(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     const t = again.book[0];
-    expect(t.pics).toHaveLength(3);
+    expect(t.pics).toHaveLength(2);
     expect(t.pics!.find((p) => p.name === 'cham.png')?.src).toBe(DOT);
-    expect(t.pics!.find((p) => p.raw)!.x).toBe(chart.x);
+    expect(Math.abs(t.charts![0].x - chart.x)).toBeLessThan(2); expect(t.charts![0].raw).toBeTruthy();
     expect(t.ink).toHaveLength(1); expect(t.cells.G2.s?.fmt).toBe('checkbox'); expect(t.cells.G3.v).toBe('FALSE');
     expect(t.split).toEqual({ r: 3, c: 1 });
   });

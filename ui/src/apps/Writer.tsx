@@ -21,6 +21,10 @@ import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { FT, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { runPrint, type PrintJob } from '../shell/print';
+import { TEMPLATES, templateById } from './writer/templates';
+import { PrintPreview } from '../shell/PrintPreview';
+import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
@@ -53,8 +57,12 @@ export interface AppProps {
   onDirty?: (dirty: boolean) => void;
   /** mở một tệp khác (khung ứng dụng chọn ứng dụng theo đuôi tệp, mở ở tab mới) */
   openExternal?: (f: OpenedFile) => void;
-  /** tạo tài liệu mới cùng loại ở tab mới */
-  newDoc?: () => void;
+  /** tạo tài liệu mới cùng loại ở tab mới (template: id mẫu văn bản, chỉ Writer) */
+  newDoc?: (template?: string) => void;
+  /** mở tài liệu mới từ mẫu văn bản (writer/templates.ts) */
+  template?: string;
+  /** mã tài liệu trong khung ứng dụng (khóa tự lưu phục hồi) */
+  docId?: number;
 }
 
 const FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Tahoma', 'Verdana', 'Georgia', 'Courier New'];
@@ -209,7 +217,7 @@ function slotText(el: HTMLElement): string {
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
 
-export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
+export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId }: AppProps) {
   const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
@@ -486,10 +494,26 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* mẫu văn bản hành chính (NĐ 30/2020): nạp nội dung, bỏ trang bìa, phông Times New Roman 14, lề hành chính */
+  useEffect(() => {
+    const t = templateById(template);
+    if (!t || initialFile) return;
+    if (bodyRef.current) bodyRef.current.innerHTML = t.html;
+    if (coverRef.current) coverRef.current.innerHTML = '<p><br></p>';
+    setHasCover(false);
+    setSetup((x) => ({ ...x, paper: 'A4', landscape: false, m: { ...MARGIN_PRESETS[0].m }, start: 1, numFmt: '1' }));
+    setHf({ def: { hdr: ['', '{PAGE}', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' }, first: { hdr: ['', '', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' }, even: { hdr: ['', '{PAGE}', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' } });
+    setDocFont({ family: 'Times New Roman', size: 14 });
+    setParaDef(null);
+    setComments([]); setFootnotes([]); setTrack(false);
+    setDocTitle(t.name);
+    setLoadStamp((x) => x + 1);
+    requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const buildModel = (): DocxModel => ({ html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep });
   const doSave = async (forceDialog = false) => {
     try {
-      const model: DocxModel = { html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep };
-      const bytes = await writeDocx(model);
+      const bytes = await writeDocx(buildModel());
       const ref = await saveFile(bytes, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
@@ -501,6 +525,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const doOpen = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
+  /* ---------- tự lưu phục hồi (AutoRecover): chụp DOCX định kỳ khi có thay đổi chưa lưu ---------- */
+  useRecovery({ docId, app: 'writer', name: displayName, dirty, tick: changeTick, getBytes: () => writeDocx(buildModel()) });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1883,18 +1909,32 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- bản xem trước khi in: chụp đúng bố cục đang hiển thị ---------- */
   const [ppKey, setPpKey] = useState(0);
-  const preview = (
-    <PrintPreview key={ppKey} getHtml={() => {
-      const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
-      if (!d) return '';
-      return d.outerHTML.replace(/contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
-    }} />
-  );
   useEffect(() => {
     const h = () => setPpKey((k) => k + 1);
     window.addEventListener('poffice:print', h);
     return () => window.removeEventListener('poffice:print', h);
   }, []);
+  /* ---------- tài liệu in thật: từng trang theo bố cục đang hiển thị (trang bìa + các trang nội dung) ---------- */
+  const buildPrintJob = (): PrintJob => {
+    const title = displayName.replace(/\.[^.]+$/, '');
+    const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
+    if (!d) return { title, wMm: pwMm, hMm: phMm, pages: [] };
+    const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
+    const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
+    const open = `<div class="${d.className} po-print-doc" style="${d.getAttribute('style') ?? ''}">${styles}`;
+    const pages: string[] = [];
+    const cover = d.querySelector(':scope > .page.cover');
+    if (cover) pages.push(open + clean(cover.outerHTML) + '</div>');
+    const body = d.querySelector(':scope > .body-sec') as HTMLElement | null;
+    if (body) {
+      const n = paged ? Math.max(1, body.querySelectorAll(':scope > .sheet').length) : 1;
+      const bh = clean(body.outerHTML);
+      for (let k = 0; k < n; k++) pages.push(open + `<div class="po-shift" style="transform:translateY(${-k * PITCH}px)">${bh}</div></div>`);
+    }
+    return { title, wMm: pwMm, hMm: phMm, pages };
+  };
+  const doPrint = (mode: 'print' | 'pdf') => runPrint(buildPrintJob(), mode);
+  const preview = <PrintPreview key={ppKey} build={() => { const j = buildPrintJob(); return { pages: j.pages, pw: j.wMm, ph: j.hMm }; }} />;
   const printSettings = (
     <>
       <label className="field">Phạm vi <select><option>In tất cả các trang</option><option>Trang hiện tại</option><option>Vùng chọn</option><option>Phạm vi tùy chỉnh</option><option>Chỉ trang lẻ</option><option>Chỉ trang chẵn</option></select></label>
@@ -1980,7 +2020,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
-        onNew={newDoc}
+        onNew={newDoc ? () => newDoc() : undefined}
+        templates={TEMPLATES.map((t) => ({ id: t.id, name: t.name }))}
+        onNewTemplate={newDoc ? (id) => newDoc(id) : undefined}
         dirty={dirty}
         autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}
         belowRibbon={unsupported.length > 0 ? (
@@ -1999,6 +2041,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         hideChrome={hideChrome}
         printPreview={preview}
         printSettings={printSettings}
+        onPrint={doPrint}
         theme={theme}
         setTheme={setTheme}
         onHome={onHome}
@@ -2107,11 +2150,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 }
 
 /* ================= hộp thoại và thành phần phụ ================= */
-
-function PrintPreview(p: { getHtml: () => string }) {
-  const [html] = useState(p.getHtml);
-  return <div className="pp-clone" dangerouslySetInnerHTML={{ __html: html }} />;
-}
 
 function DiagramDialog(p: { color: string; onClose: () => void; onInsert: (svg: string) => void }) {
   const [kind, setKind] = useState<DiagramKind>('process');

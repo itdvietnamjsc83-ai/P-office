@@ -11,6 +11,7 @@ import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition }
 import type { ChartSpec } from '../writer/chart';
 import { timeline } from './model';
 import { CANVAS_H, CANVAS_W } from './pptx-read';
+import { chartXml } from '../ooxml/chart-xml';
 
 export interface PptxModel {
   slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; title?: string;
@@ -118,42 +119,6 @@ function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: num
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${sh.hdr ? ' firstRow="1"' : ''} bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr><a:tblGrid>${ws.map((cw) => `<a:gridCol w="${cw}"/>`).join('')}</a:tblGrid>${trs}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }
 /* ---------- biểu đồ (c:chartSpace, dữ liệu ghi trực tiếp strLit/numLit) ---------- */
-const CHART_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
-function chartXml(spec: ChartSpec, accent: string): string {
-  const cats = spec.cats;
-  const pie = spec.type === 'pie' || spec.type === 'donut';
-  const lineLike = spec.type === 'line' || spec.type === 'scatter';
-  const series = pie ? spec.series.slice(0, 1) : spec.series;
-  const col = (i: number) => (spec.palette === 'theme' ? [accent, '#3C81B5', '#0F766E', '#b45309', '#6a4ce2', '#ec4647'][i % 6] : spec.palette === 'mono' ? ['#1e3a5f', '#2f5f8f', '#4a83b8', '#79a8d6', '#a9c9ea', '#d3e4f5'][i % 6] : CHART_COLORS[i % CHART_COLORS.length]);
-  const strLit = (arr: string[]) => `<c:strLit><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${escT(v)}</c:v></c:pt>`).join('')}</c:strLit>`;
-  const numLit = (arr: number[]) => `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numLit>`;
-  const dLbls = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${spec.labels ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`;
-  const ser = (s: { name: string; values: number[] }, i: number) => {
-    const dPts = pie ? cats.map((_, k) => `<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr>${solid(col(k))}</c:spPr></c:dPt>`).join('') : '';
-    const spPr = lineLike ? `<c:spPr><a:ln w="28575" cap="rnd">${solid(col(i))}<a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/></c:marker>` : `<c:spPr>${solid(col(i))}</c:spPr>`;
-    const inv = spec.type === 'col' || spec.type === 'colStack' || spec.type === 'bar' ? '<c:invertIfNegative val="0"/>' : '';
-    const catTag = spec.type === 'scatter' ? 'xVal' : 'cat', valTag = spec.type === 'scatter' ? 'yVal' : 'val';
-    const catData = spec.type === 'scatter' ? numLit(cats.map((c2) => +String(c2).replace(',', '.') || 0)) : strLit(cats);
-    return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx>${strLit([s.name])}</c:tx>${spPr}${inv}${dPts}<c:${catTag}>${catData}</c:${catTag}><c:${valTag}>${numLit(s.values)}</c:${valTag}>${lineLike ? '<c:smooth val="0"/>' : ''}</c:ser>`;
-  };
-  const sers = series.map(ser).join('');
-  const axIds = '<c:axId val="111111111"/><c:axId val="222222222"/>';
-  let plot = '';
-  if (spec.type === 'col' || spec.type === 'colStack' || spec.type === 'bar') plot = `<c:barChart><c:barDir val="${spec.type === 'bar' ? 'bar' : 'col'}"/><c:grouping val="${spec.type === 'colStack' ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/>${sers}${dLbls}<c:gapWidth val="150"/>${spec.type === 'colStack' ? '<c:overlap val="100"/>' : ''}${axIds}</c:barChart>`;
-  else if (spec.type === 'line') plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${sers}${dLbls}<c:marker val="1"/>${axIds}</c:lineChart>`;
-  else if (spec.type === 'area') plot = `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${sers}${dLbls}${axIds}</c:areaChart>`;
-  else if (spec.type === 'scatter') plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${sers}${dLbls}${axIds}</c:scatterChart>`;
-  else if (spec.type === 'pie') plot = `<c:pieChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/></c:pieChart>`;
-  else plot = `<c:doughnutChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/><c:holeSize val="50"/></c:doughnutChart>`;
-  const grid = spec.grid ? '<c:majorGridlines/>' : '';
-  const valAx = (axId: string, crossId: string, pos: string, between: string) => `<c:valAx><c:axId val="${axId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${pos === 'l' ? grid : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${crossId}"/><c:crosses val="autoZero"/><c:crossBetween val="${between}"/></c:valAx>`;
-  const axes = pie ? '' : spec.type === 'scatter'
-    ? valAx('111111111', '222222222', 'b', 'midCat') + valAx('222222222', '111111111', 'l', 'midCat')
-    : `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${spec.type === 'bar' ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` + valAx('222222222', '111111111', spec.type === 'bar' ? 'b' : 'l', 'between');
-  const title = spec.title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="1400" b="1"/><a:t>${escT(spec.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>';
-  const legend = spec.legend === 'none' ? '' : `<c:legend><c:legendPos val="${spec.legend === 'right' ? 'r' : spec.legend === 'top' ? 't' : 'b'}"/><c:overlay val="0"/></c:legend>`;
-  return `${XML}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:lang val="vi-VN"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr></c:chartSpace>`;
-}
 /* ---------- nhận xét (p:cmLst kiểu cũ – PowerPoint và LibreOffice đều đọc) ---------- */
 function commentsXml(cms: Comment[], authorId: (name: string) => number, startIdx: { n: number }): string {
   const one = (author: string, text: string, time: string, x: number, y: number) => `<p:cm authorId="${authorId(author)}" dt="${esc(time.replace(/Z$/, ''))}" idx="${++startIdx.n}"><p:pos x="${Math.round(((x * 72) / 96) * 8)}" y="${Math.round(((y * 72) / 96) * 8)}"/><p:text>${escT(text)}</p:text></p:cm>`;

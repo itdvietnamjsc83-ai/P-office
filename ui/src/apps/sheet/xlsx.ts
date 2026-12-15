@@ -5,7 +5,8 @@ import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, Valid, Outline, Setup, BorderK } from './model';
 import { defaultSetup } from './model';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
-import { buildDrawing, drawingRelsXml, geomOf, readDrawing } from './drawing';
+import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
+import { CHART_CT } from '../ooxml/chart-xml';
 import type { Rel } from '../writer/docx-common';
 import type { Stroke } from './model';
 
@@ -433,7 +434,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (drEl) {
       const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
       const drRel = sRels[drid];
-      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd); if (dr.pics.length) sd.pics = dr.pics; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
+      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
     if (kid(ws, 'picture')) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); }
     if (kid(ws, 'oleObjects') || kid(ws, 'controls')) { extra.push('Đối tượng nhúng/điều khiển'); unsupported.add('Đối tượng nhúng, điều khiển biểu mẫu'); }
@@ -449,6 +450,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
+  resolveChartRefs(book);
   return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf };
 }
 
@@ -763,9 +765,11 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const dRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('drawing'));
     const dPath = dRelId ? joinPath(path, sRels[dRelId].target) : freshPath(xlDir + 'drawings/', 'drawing', 'xml');
     const dRelsOrig: Rel[] = dRelId ? Object.entries(readRels(await text(relsPath(dPath)))).map(([id, r]) => ({ id, type: r.type, target: r.target })) : [];
-    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext));
+    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext), () => freshPath(xlDir + 'charts/', 'chart', 'xml'));
     if (built) {
       put(dPath, built.xml); put(relsPath(dPath), drawingRelsXml(built.rels)); ensureOverride(dPath, CT.drawing);
+      built.charts.forEach((c) => { put(c.path, c.xml); ensureOverride(c.path, CHART_CT); });
+      built.removeParts.forEach((rp) => { zip.remove(rp); removeOverride(rp); });
       built.media.forEach((m) => { zip.file(m.path, m.data); const ext = m.path.slice(m.path.lastIndexOf('.') + 1); ensureDefault(ext, MEDIA_CT[ext] ?? 'image/' + ext); });
       let id = dRelId; if (!id) { id = `rId${nextSRid++}`; sRels[id] = { type: REL('drawing'), target: relTarget(path, dPath) }; }
       preserved.drawing = [`<drawing r:id="${id}"/>`];

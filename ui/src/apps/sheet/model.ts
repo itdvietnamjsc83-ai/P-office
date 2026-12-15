@@ -1,4 +1,5 @@
 import type { ChartSpec } from '../writer/chart';
+import type { ChartRefs } from '../ooxml/chart-xml';
 
 /* Mô hình dữ liệu bảng tính của P.Office Sheet (dùng chung cho giao diện và bộ đọc/ghi XLSX) */
 export type BorderK = 'thin' | 'thick' | 'double';
@@ -19,7 +20,8 @@ export type Valid = Rect & {
   op?: string; f1?: string; f2?: string; allowBlank?: boolean;
   promptTitle?: string; prompt?: string; errorTitle?: string; error?: string; errorStyle?: 'stop' | 'warning' | 'information';
 };
-export type SChart = { spec: ChartSpec; x: number; y: number };
+/** Biểu đồ trên lưới (x, y px kể cả tiêu đề 40×24). refs: công thức vùng nguồn; raw/orig/rid/part: anchor XML, bản chụp spec và phần biểu đồ gốc trong XLSX (giữ nguyên khi chưa sửa) */
+export type SChart = { spec: ChartSpec; x: number; y: number; refs?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string };
 /** Ảnh hoặc đối tượng vẽ nổi trên lưới (px theo lưới 100%). raw: XML anchor gốc của đối tượng P.Office chưa hiểu (biểu đồ Excel, hình vẽ…) */
 export type Pic = { id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string };
 /** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */

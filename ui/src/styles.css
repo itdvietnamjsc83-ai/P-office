@@ -1085,3 +1085,48 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 
 .qat .autosave { width: auto; min-width: 0; flex: none; }
 .sl-ph .fx-badge { user-select: none; }
+
+/* ---- tài liệu in / PDF (shell/print.ts) và bản xem trước dùng chung ---- */
+.pp-pages .po-page { position: relative; overflow: hidden; background: #fff; color: #111; }
+.pp-scaled { margin: 0 auto 12px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
+.po-print .doc { display: block; zoom: 1 !important; }
+.po-print .page, .po-print .page-text, .po-print .body-sec, .po-print .body-sec.paged .sheet, .po-print .sheet { box-shadow: none !important; }
+.po-print .sec-tag, .po-print .hf-tag, .po-print .crop, .po-print .bounds, .po-print .ruled, .po-print .brk span, .po-print .brk::before, .po-print .ln-layer, .po-print .fx-badge, .po-print .handle, .po-print .tt-layer, .po-print .obj-tools { display: none !important; }
+.po-print .ed p::after, .po-print .ed h1::after, .po-print .ed h2::after, .po-print .ed h3::after, .po-print .ed li::after { content: none !important; }
+.po-print .hf, .po-print .focus, .po-print .ed * { outline: none !important; } .po-print .tsel { background: none !important; }
+.po-print .hf:hover { outline: none !important; }
+.po-sheet { position: absolute; inset: 0; box-sizing: border-box; font: 11pt Calibri, Arial, sans-serif; color: #000; }
+.po-sheet-body { height: 100%; display: flex; overflow: hidden; }
+.po-grid-wrap { position: relative; }
+.po-grid { border-collapse: collapse; table-layout: fixed; }
+.po-grid td { padding: 0 3px; white-space: nowrap; overflow: hidden; box-sizing: border-box; vertical-align: bottom; }
+.po-grid.lines td { border: 1px solid #c0c0c0; }
+.po-grid th { background: #f1f5f9; border: 1px solid #c0c0c0; font-weight: 400; color: #555; font-size: 9pt; text-align: center; }
+.po-hf { position: absolute; left: var(--ml, 1.8cm); right: var(--mr, 1.8cm); display: grid; grid-template-columns: 1fr auto 1fr; font-size: 9pt; color: #444; }
+.po-hf.hdr { top: 0.76cm; } .po-hf.ftr { bottom: 0.76cm; }
+.po-hf span:nth-child(2) { text-align: center; } .po-hf span:last-child { text-align: right; }
+.po-slide-page { position: absolute; inset: 0; box-sizing: border-box; font: 10pt Arial, sans-serif; color: #111; }
+.po-slide-page .po-sl-hf { position: absolute; left: 12mm; right: 12mm; display: flex; justify-content: space-between; font-size: 9pt; color: #555; }
+.po-slide-page .po-sl-hf.top { top: 7mm; } .po-slide-page .po-sl-hf.bottom { bottom: 7mm; }
+.po-slide-page .po-sl-grid { position: absolute; display: grid; }
+.po-slide-page .po-sl-cell { display: flex; align-items: flex-start; justify-content: center; gap: 6mm; }
+.po-slide-page .po-sl { position: relative; overflow: hidden; background: #fff; flex: none; }
+.po-slide-page .po-sl.frame { outline: 1px solid #94a3b8; }
+.po-slide-page .po-sl > * { transform-origin: 0 0; }
+.po-slide-page .po-sl .sl-move, .po-slide-page .po-sl .fx-badge, .po-slide-page .po-sl .handle, .po-slide-page .po-sl .sl-cmt, .po-slide-page .po-sl .sl-grid, .po-slide-page .po-sl .sl-guide { display: none !important; }
+.po-slide-page .po-sl-lines { flex: 1; align-self: stretch; background: repeating-linear-gradient(to bottom, transparent 0, transparent 7.5mm, #94a3b8 7.5mm, #94a3b8 calc(7.5mm + 1px)); }
+.po-slide-page .po-sl-notes { white-space: pre-wrap; font: 11pt 'Times New Roman', serif; line-height: 1.5; }
+.po-slide-page .po-sl-outline h2 { font: 700 13pt Arial, sans-serif; margin: 8mm 0 2mm; }
+.po-slide-page .po-sl-outline p { margin: 0 0 1mm 8mm; white-space: pre-wrap; }
+/* bảng không viền (khối thể thức văn bản hành chính) */
+.tbl.t-plain td, .tbl.t-plain th { border: none; }
+.tbl.hdr-nd30 td, .tbl.ky-nd30 td { padding: 0 4px; }
+/* phục hồi tài liệu (Center) */
+.recover-box { border: 1px solid #f59e0b; background: #fffbeb; color: #1f2937; border-radius: 10px; padding: 10px 14px; margin-bottom: 20px; }
+[data-theme="dark"] .recover-box { background: #3b2f12; color: #fde68a; }
+.recover-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recover-head .link-btn { margin-left: auto; }
+.recover-box ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.recover-box li { display: flex; align-items: center; gap: 8px; }
+.recover-box .recover-name { font-weight: 600; }
+.recover-box .btn.sm { padding: 2px 10px; font-size: 12px; }

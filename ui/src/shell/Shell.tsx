@@ -41,6 +41,11 @@ export interface ShellProps {
   dirty?: boolean;
   /** công tắc Tự lưu trên thanh truy cập nhanh */
   autoSave?: { on: boolean; toggle: () => void; ready: boolean };
+  /** in thật / xuất PDF theo bố cục trang (khi không truyền thì chỉ mô phỏng) */
+  onPrint?: (mode: 'print' | 'pdf') => void | Promise<unknown>;
+  /** mẫu tài liệu ở trang Mới (id → tên); onNewTemplate tạo tài liệu mới từ mẫu */
+  templates?: { id: string; name: string }[];
+  onNewTemplate?: (id: string) => void;
 }
 
 type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
@@ -310,6 +315,9 @@ export function Shell(p: ShellProps) {
           fileName={p.fileName}
           printPreview={p.printPreview}
           printSettings={p.printSettings}
+          onPrint={p.onPrint}
+          templates={p.templates}
+          onNewTemplate={p.onNewTemplate}
           onHome={p.onHome}
           theme={p.theme}
           setTheme={p.setTheme}
@@ -336,8 +344,12 @@ function Backstage(props: {
   onOpen?: () => void;
   onOpenRecent?: (r: Recent) => void;
   onSaveAs?: () => void;
+  onPrint?: (mode: 'print' | 'pdf') => void | Promise<unknown>;
+  templates?: { id: string; name: string }[];
+  onNewTemplate?: (id: string) => void;
 }) {
   const recentList = loadRecent();
+  const [printer, setPrinter] = useState('default');
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
@@ -372,10 +384,10 @@ function Backstage(props: {
           <>
             <h1>{props.page === 'home' ? 'Chào buổi tối' : 'Mới'}</h1>
             <div className="tpl-row">
-              {['Tài liệu trống', 'Mẫu công văn (NĐ 30)', 'Tờ trình', 'Báo cáo', 'Biên bản'].map((t, i) => (
-                <button key={t} className="tpl" onClick={() => { props.close(); if (i === 0 && props.onNew) props.onNew(); else notify(`Tạo mới: ${t}`); }}>
+              {[{ id: '', name: 'Tài liệu trống' }, ...(props.templates ?? [])].map((t, i) => (
+                <button key={t.id || 'blank'} className="tpl" data-tpl={t.id} onClick={() => { props.close(); if (i === 0) { if (props.onNew) props.onNew(); else notify('Tạo mới: Tài liệu trống'); } else if (props.onNewTemplate) props.onNewTemplate(t.id); else notify(`Tạo mới: ${t.name}`); }}>
                   <div className={'tpl-thumb' + (i === 0 ? ' blank' : '')}>{i > 0 && <><i /><i /><i /></>}</div>
-                  {t}
+                  {t.name}
                 </button>
               ))}
             </div>
@@ -434,14 +446,12 @@ function Backstage(props: {
           <div className="print-page">
             <div className="print-settings">
               <h1>In</h1>
-              <button className="btn primary big-print" onClick={() => notify('Đã gửi lệnh in tới máy in mặc định')}>
+              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(printer === 'pdf' ? 'pdf' : 'print'); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
                 <Printer size={18} /> In
               </button>
-              <label className="field">Số bản <input type="number" defaultValue={1} min={1} style={{ width: 70 }} /></label>
-              <label className="field">Máy in <select><option>Máy in mặc định</option><option>Xuất ra PDF</option></select></label>
+              <label className="field">Máy in <select value={printer} onChange={(e) => setPrinter(e.target.value)}><option value="default">Máy in hệ thống (chọn trong hộp thoại in)</option><option value="pdf">Lưu thành PDF</option></select></label>
+              <p className="muted small">Số bản, in hai mặt, theo bộ: chọn trong hộp thoại in của hệ điều hành.</p>
               {props.printSettings}
-              <label className="field">In hai mặt <select><option>In một mặt</option><option>Hai mặt – lật cạnh dài</option><option>Hai mặt – lật cạnh ngắn</option><option>Hai mặt thủ công</option></select></label>
-              <label className="field">Theo bộ <select><option>Theo bộ 1,2,3 1,2,3</option><option>Không theo bộ 1,1 2,2 3,3</option></select></label>
             </div>
             <div className="print-preview">{props.printPreview}</div>
           </div>
@@ -451,8 +461,8 @@ function Backstage(props: {
             <h1>Xuất</h1>
             <div className="info-card wide">
               <b>Tạo tài liệu PDF</b>
-              <p>Giữ phông chữ, liên kết và dấu trang theo tiêu đề.</p>
-              <button className="btn primary" onClick={() => notify('Đã xuất PDF (bản dựng giao diện)')}>Xuất PDF</button>
+              <p>Dựng PDF từ đúng bố cục trang đang hiển thị (khổ giấy, lề, đầu/chân trang). Hộp thoại in của hệ thống mở ra: chọn “Lưu thành PDF” rồi đặt tên tệp.</p>
+              <button className="btn primary" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint('pdf'); } else notify('Đã xuất PDF (bản dựng giao diện)'); }}>Xuất PDF</button>
             </div>
             <div className="info-card wide"><b>Đổi định dạng tệp</b><p>DOCX, DOTX, RTF, TXT · XLSX, CSV · PPTX, PNG/JPG.</p></div>
           </>

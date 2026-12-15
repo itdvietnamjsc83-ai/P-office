@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Pic, Stroke } from './sheet/model';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
+import type { ChartRefs } from './ooxml/chart-xml';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
@@ -22,6 +23,10 @@ import { addr, adjustRefs, colName, display, getValue, parseAddr, shiftFormula, 
 import type { AppProps } from './Writer';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { readXlsx, writeXlsx } from './sheet/xlsx';
+import { layoutPages, sheetPrintPages } from './sheet/print';
+import { runPrint } from '../shell/print';
+import { PrintPreview } from '../shell/PrintPreview';
+import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { type BorderK, type Style, type Cell, type Rect, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup } from './sheet/model';
 
@@ -63,7 +68,7 @@ function initialBook(): SheetData[] {
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v));
 const inRect = (r: number, c: number, x: Rect) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
 
-export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
+export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId }: AppProps) {
   const [book, setBook] = useState<SheetData[]>(() => (initialFile ? [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }] : initialBook()));
   /* ---------- tệp thật ---------- */
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
@@ -183,6 +188,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }) });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
     if (!autoSave || !dirty || !canAutoSave || editing) return;
@@ -988,24 +994,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     Object.keys(sheet.cells).forEach((a) => { if (!sheet.cells[a].v) return; const p = parseAddr(a)!; mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); });
     return { rows: mr + 1, cols: mc + 1 };
   }, [sheet]);
-  const pagesOf = (s: SheetData) => {
-    const [w, h] = PAPER_MM[s.setup.paper];
-    const [pw, ph] = s.setup.orient === 'landscape' ? [h, w] : [w, h];
-    const pxPerMm = 96 / 25.4;
-    const usableW = (pw - (s.setup.margins[1] + s.setup.margins[3]) * 10) * pxPerMm;
-    const usableH = (ph - (s.setup.margins[0] + s.setup.margins[2]) * 10) * pxPerMm;
-    let mr = 0, mc = 0;
-    Object.keys(s.cells).forEach((a) => { if (s.cells[a].v) { const p = parseAddr(a)!; mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); } });
-    const rows = mr + 1, cols = mc + 1;
-    let cpp = Math.max(1, Math.floor(usableW / CW)), rpp = Math.max(1, Math.floor(usableH / RH));
-    if (s.setup.scale === 'fitSheet') { cpp = cols; rpp = rows; }
-    if (s.setup.scale === 'fitCols') cpp = cols;
-    if (s.setup.scale === 'fitRows') rpp = rows;
-    const pages: { r: number; c: number; rows: number; cols: number }[] = [];
-    for (let c = 0; c < cols; c += cpp) for (let r = 0; r < rows; r += rpp) pages.push({ r, c, rows: Math.min(rpp, rows - r), cols: Math.min(cpp, cols - c) });
-    return { pages, cpp, rpp, pw, ph };
-  };
-  const curPages = pagesOf(sheet);
+  /* chia trang in theo thiết lập trang thật (sheet/print.ts) */
+  const curPages = useMemo(() => layoutPages(sheet, hiddenRows), [sheet, hiddenRows]);
 
   const formatAsTable = () => {
     const x = dataRect();
@@ -1039,15 +1029,28 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       cats.push(lab); rows.push(r);
     }
     const series: ChartSpec['series'] = [];
+    const serCols: number[] = [];
     for (let c = catC >= 0 ? x.c0 + 1 : x.c0; c <= x.c1 && series.length < 6; c++) {
       const vals = rows.map((r) => safeVal(r, c));
       if (!vals.some((v) => typeof v === 'number')) continue;
       series.push({ name: head ? String(safeVal(x.r0, c)) : `Chuỗi ${series.length + 1}`, values: vals.map((v) => (typeof v === 'number' ? v : 0)) });
+      serCols.push(c);
     }
+    selRefs.current = undefined;
     if (!series.length || !cats.length) return { ...DEFAULT_CHART };
+    // công thức vùng nguồn (ghi vào XLSX để Excel liên kết dữ liệu) – chỉ khi các hàng liền nhau
+    const rws = rows.slice(0, 24);
+    if (rws.every((r, i) => r === rws[0] + i)) {
+      const q = `'${sheet.name.replace(/'/g, "''")}'!`;
+      const rng = (c: number) => `${q}$${colName(c)}$${rws[0] + 1}:$${colName(c)}$${rws[rws.length - 1] + 1}`;
+      selRefs.current = { cat: catC >= 0 ? rng(catC) : undefined, ser: serCols.map((c) => ({ name: head ? `${q}$${colName(c)}$${x.r0 + 1}` : undefined, vals: rng(c) })) };
+    }
     const many = cats.length > 8;
     return { ...DEFAULT_CHART, type: many ? 'bar' : DEFAULT_CHART.type, title: series.length === 1 ? series[0].name : sheet.name, cats: cats.slice(0, 24), series: series.map((q) => ({ ...q, values: q.values.slice(0, 24) })), w: 560, h: many ? Math.min(560, 90 + Math.min(24, cats.length) * 24) : 300 };
   };
+  const selRefs = useRef<ChartRefs | undefined>(undefined);
+  const chartInit = useRef<ChartSpec | null>(null);
+  const sameData = (a: ChartSpec, b: ChartSpec) => JSON.stringify([a.cats, a.series]) === JSON.stringify([b.cats, b.series]);
   const moveChart = (k: number, e: React.MouseEvent) => {
     e.stopPropagation(); e.preventDefault();
     setSelChart(k);
@@ -1464,8 +1467,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   });
   const breakCols = new Set<number>(), breakRows = new Set<number>();
   if (view !== 'normal') {
-    for (let c = curPages.cpp; c < used.cols; c += curPages.cpp) breakCols.add(c);
-    for (let r = curPages.rpp; r < used.rows; r += curPages.rpp) breakRows.add(r);
+    curPages.colChunks.slice(1).forEach((cc) => breakCols.add(cc[0]));
+    curPages.rowChunks.slice(1).forEach((rr) => breakRows.add(rr[0]));
   }
   const sticky = (r: number, c: number): CSSProperties => {
     const st: CSSProperties = {};
@@ -1674,29 +1677,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     </div>
   );
 
-  /* ---------- xem trước khi in (nhiều trang tính) ---------- */
+  /* ---------- xem trước khi in / in thật (nhiều trang tính) ---------- */
   const printSheets = printScope === 'book' ? book.map((_, i) => i) : group;
-  let pageNo = 0;
-  const allPages = printSheets.flatMap((si) => pagesOf(book[si]).pages.map((pg) => ({ si, pg })));
-  const preview = (
-    <div className="pp-pages">
-      <div className="muted">{allPages.length} trang · {printSheets.length} trang tính: {printSheets.map((i) => book[i].name).join(', ')}</div>
-      {allPages.map(({ si, pg }, k) => {
-        const s = book[si];
-        const P = pagesOf(s);
-        pageNo++;
-        return (
-          <div key={k} className="pp-page sheet" style={{ aspectRatio: `${P.pw}/${P.ph}` }}>
-            <div className="pp-hdr">{s.setup.header.replace('&[Tab]', s.name)}</div>
-            <div style={{ display: 'flex', justifyContent: s.setup.centerH ? 'center' : 'flex-start' }}>
-              <MiniTable book={bookApi} sheetIdx={si} data={s} pg={pg} withTitles={pg.r > 0} small grid={s.setup.gridlines} headings={s.setup.headings} />
-            </div>
-            <div className="pp-num">{s.setup.footer.replace('&[Page]', String(pageNo)).replace('&[Pages]', String(allPages.length))}</div>
-          </div>
-        );
-      })}
-    </div>
-  );
+  const hiddenOf = (si: number) => (si === active ? hiddenRows : new Set<number>());
+  const buildPrint = () => sheetPrintPages(bookApi, book, printSheets, hiddenOf, displayName);
+  const previewKey = `${printScope}|${printSheets.join(',')}|${JSON.stringify(book.map((b) => b.setup))}|${book.length}`;
+  const preview = <PrintPreview key={previewKey} build={buildPrint} note={`${printSheets.length} trang tính: ${printSheets.map((i) => book[i].name).join(', ')}`} />;
+  const doPrint = (mode: 'print' | 'pdf') => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode); };
   const printSettings = (
     <>
       <label className="field">Phạm vi
@@ -1791,6 +1778,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         setZoom={setZoom}
         printPreview={preview}
         printSettings={printSettings}
+        onPrint={doPrint}
         theme={theme}
         setTheme={setTheme}
         onHome={onHome}
@@ -1864,10 +1852,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         setDialog(null);
         commit((b) => { targets().forEach((si) => { const c = b[si].cells[curAddr] ?? { v: '' }; if (text) c.v = text; if (link) c.link = link; else delete c.link; b[si].cells[curAddr] = c; }); return b; });
       }} />}
-      {dialog === 'chart' && <ChartDialog init={chartEdit !== null ? sheet.charts?.[chartEdit]?.spec : specFromSel()} edit={chartEdit !== null} theme={[]} onClose={() => setDialog(null)} onDone={(spec) => {
+      {dialog === 'chart' && <ChartDialog init={chartEdit !== null ? sheet.charts?.[chartEdit]?.spec : (chartInit.current = specFromSel())} edit={chartEdit !== null} theme={[]} onClose={() => setDialog(null)} onDone={(spec) => {
         setDialog(null);
-        if (chartEdit !== null) setSheet((S) => { S.charts![chartEdit] = { ...S.charts![chartEdit], spec }; }, false);
-        else { let x = 40; for (let c = 0; c <= c1 + 1; c++) x += colW(c); setSheet((S) => (S.charts = [...(S.charts ?? []), { spec, x, y: 24 + r0 * RH }]), false); setSelChart(sheet.charts?.length ?? 0); notify('Đã chèn biểu đồ: kéo để di chuyển, bấm đúp để sửa, Delete để xóa.'); }
+        // sửa số liệu trong hộp thoại → bỏ liên kết vùng nguồn và XML gốc; chỉ đổi kiểu/tiêu đề → giữ liên kết
+        if (chartEdit !== null) setSheet((S) => { const old = S.charts![chartEdit]; S.charts![chartEdit] = { spec, x: old.x, y: old.y, refs: sameData(old.spec, spec) ? old.refs : undefined }; }, false);
+        else { let x = 40; for (let c = 0; c <= c1 + 1; c++) x += colW(c); const refs = chartInit.current && sameData(chartInit.current, spec) ? selRefs.current : undefined; setSheet((S) => (S.charts = [...(S.charts ?? []), { spec, x, y: 24 + r0 * RH, refs }]), false); setSelChart(sheet.charts?.length ?? 0); notify('Đã chèn biểu đồ: kéo để di chuyển, bấm đúp để sửa, Delete để xóa.'); }
       }} />}
       {vpop && <PopupMenu x={vpop.x} y={vpop.y} minWidth={140} items={vpop.list.map((v) => ({ label: v, checked: (curCell?.v ?? '') === v, onClick: () => { setCell(curAddr, v); gridRef.current?.focus(); } }))} onClose={() => setVpop(null)} />}
     </>

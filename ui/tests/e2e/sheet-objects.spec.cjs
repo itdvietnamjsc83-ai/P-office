@@ -9,7 +9,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForSelector('.doc-tab:has-text("sample2.xlsx")');
   await page.waitForSelector('.split-wrap .sheet-scroll.main .sh-pic img', { timeout: 10000 });
   expect.ok(await page.$eval('.sheet-scroll.main .sh-pic img', (i) => i.naturalWidth > 0), 'ảnh chưa tải');
-  expect.match(await page.$eval('.sheet-scroll.main .sh-pic.keep', (e) => e.textContent), /Biểu đồ/);
+  expect.ok(await page.$('.sheet-scroll.main .sh-chart svg'), 'biểu đồ Excel phải hiện thành biểu đồ P.Office');
   expect.equal(await page.$$eval('.split-wrap .sheet-scroll', (els) => els.length), 4);
   expect.equal(await page.$eval('.sheet-scroll.main thead .ol-btn.col', (b) => b.textContent), '−');
   step('thu gọn nhóm cột → cột B, C rộng 0; mở lại');

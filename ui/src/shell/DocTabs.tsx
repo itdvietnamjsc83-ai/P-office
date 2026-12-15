@@ -6,7 +6,7 @@ import { getWinMode, setWinMode } from './docs';
 import { soon } from './ui';
 
 export type DocApp = Exclude<AppId, 'center'>;
-export interface OpenDoc { id: number; app: DocApp; name: string; file?: import('./files').OpenedFile; dirty?: boolean }
+export interface OpenDoc { id: number; app: DocApp; name: string; file?: import('./files').OpenedFile; dirty?: boolean; template?: string }
 
 /** Thanh tab tệp trên cùng (giống phần mềm chỉnh sửa PDF): tab Trang chủ + mỗi tệp một tab, nút + mở thêm. */
 export function DocTabs(p: {

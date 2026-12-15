@@ -6,21 +6,29 @@ import { loadRecent, saveRecent, DEFAULT_RECENT, type Recent } from '../shell/re
 import { openFile, FT, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
+import { TEMPLATES as DOC_TEMPLATES } from './writer/templates';
+import { listRecoverable, removeEntry, type RecoveryEntry } from '../shell/recovery';
+import { LifeBuoy } from 'lucide-react';
 
 
-const TEMPLATES: { name: string; app: Exclude<AppId, 'center'> }[] = [
-  { name: 'Công văn (NĐ 30/2020)', app: 'writer' },
-  { name: 'Tờ trình', app: 'writer' },
-  { name: 'Bìa thuyết minh dự án', app: 'writer' },
+/* mẫu văn bản hành chính theo NĐ 30/2020 (Writer) + mẫu bảng tính/trình chiếu */
+const TEMPLATES: { name: string; app: Exclude<AppId, 'center'>; tpl?: string }[] = [
+  ...DOC_TEMPLATES.map((t) => ({ name: `${t.name} (NĐ 30)`, app: 'writer' as const, tpl: t.id })),
   { name: 'Bảng dự toán', app: 'sheet' },
-  { name: 'Bảng lương', app: 'sheet' },
   { name: 'Báo cáo trình chiếu', app: 'slide' },
 ];
 const ICON = { writer: FileText, sheet: SheetIcon, slide: Presentation };
 
-export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: string) => void; openExternal?: (f: OpenedFile) => void; openRecent?: (r: Recent) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
+export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: string, file?: OpenedFile, template?: string) => void; openExternal?: (f: OpenedFile) => void; openRecent?: (r: Recent) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
   const [recent, setRecent] = useState<Recent[]>(loadRecent);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /* bản chụp tự lưu của phiên trước (đóng đột ngột) */
+  const [recov, setRecov] = useState<RecoveryEntry[]>([]);
+  const refreshRecov = () => { void listRecoverable().then(setRecov); };
+  useEffect(() => { refreshRecov(); const t = setInterval(refreshRecov, 5000); return () => clearInterval(t); }, []);
+  const restoreEntry = (e: RecoveryEntry) => { p.openExternal?.({ name: e.name, data: e.bytes.buffer.slice(e.bytes.byteOffset, e.bytes.byteOffset + e.bytes.byteLength) as ArrayBuffer }); void removeEntry(e.key).then(refreshRecov); };
+  const dropEntry = (e: RecoveryEntry) => { void removeEntry(e.key).then(refreshRecov); };
+  const fmtTime = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
   useEffect(() => { saveRecent(recent); }, [recent]);
   useEffect(() => { const on = () => setRecent(loadRecent()); window.addEventListener('poffice-recent', on); return () => window.removeEventListener('poffice-recent', on); }, []);
   const browse = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (f) p.openExternal?.(f); };
@@ -68,10 +76,22 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             <small>DOCX, XLSX, PPTX, PDF</small>
           </button>
         </div>
+        {recov.length > 0 && (
+          <section className="recover-box" role="status">
+            <div className="recover-head"><LifeBuoy size={16} /> <b>Phục hồi tài liệu</b> <span className="muted">P.Office đã tự lưu {recov.length} tài liệu chưa kịp lưu ở phiên trước.</span>
+              <button className="link-btn" onClick={() => { recov.forEach((e) => void removeEntry(e.key)); setRecov([]); }}>Bỏ tất cả</button></div>
+            <ul>
+              {recov.map((e) => { const I = ICON[e.app]; return (
+                <li key={e.key}><I size={15} color={APPS[e.app].accent} /> <span className="recover-name">{e.name}</span> <span className="muted">tự lưu lúc {fmtTime(e.time)}</span>
+                  <button className="btn primary sm" onClick={() => restoreEntry(e)}>Mở</button><button className="btn sm" onClick={() => dropEntry(e)}>Bỏ</button></li>
+              ); })}
+            </ul>
+          </section>
+        )}
         <h3>Mẫu tiếng Việt</h3>
         <div className="tpl-row">
           {TEMPLATES.map((t) => (
-            <button key={t.name} className="tpl" onClick={() => p.open(t.app)}>
+            <button key={t.name} className="tpl" data-tpl={t.tpl} onClick={() => p.open(t.app, undefined, undefined, t.tpl)}>
               <div className="tpl-thumb" style={{ borderTopColor: APPS[t.app].accent }}><i /><i /><i /></div>
               {t.name}
             </button>
@@ -104,7 +124,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </tbody>
           </table>
         )}
-        <p className="muted small">Bản dựng giao diện 0.5 · Dữ liệu mẫu · Không cần Internet</p>
+        <p className="muted small">Bản dựng 0.7 · Dữ liệu mẫu · Không cần Internet</p>
       </main>
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

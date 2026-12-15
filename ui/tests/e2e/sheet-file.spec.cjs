@@ -10,8 +10,8 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForFunction(() => document.querySelector('.cells td')?.textContent?.includes('Tháng'), null, { timeout: 10000 });
   step('tab hiện hành là trang "Tổng hợp" (activeTab trong tệp) và có thanh thông tin thành phần chưa hỗ trợ');
   expect.equal(await page.$eval('.sheet-tabs button.on', (b) => b.textContent.trim()), 'Tổng hợp');
-  expect.ok(await page.$('.info-bar'), 'thiếu thanh thông tin');
-  expect.match(await page.$eval('.info-bar', (e) => e.textContent), /Biểu đồ/);
+  const bar = await page.$('.info-bar');
+  if (bar) expect.doesNotMatch(await bar.textContent(), /Biểu đồ/, 'biểu đồ nay đọc được, không còn là thành phần chưa hỗ trợ');
   await page.screenshot({ path: join(out, 'sheet-open.png') });
   step('chuyển sang trang Dữ liệu và kiểm tra giá trị, định dạng, công thức');
   await page.click('.sheet-tabs button:has-text("Dữ liệu")');

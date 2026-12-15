@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import Center from './apps/Center';
+import { templateById } from './apps/writer/templates';
+import { purgeOld, startHeartbeat } from './shell/recovery';
 import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
@@ -31,6 +33,7 @@ export default function App() {
   const [docs, setDocs] = useState<OpenDoc[]>(init.docs);
   const [active, setActive] = useState<number | 'center'>(init.active);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return (localStorage.getItem('po-theme') as 'light' | 'dark') || 'light'; } catch { return 'light'; } });
+  useEffect(() => { startHeartbeat(); void purgeOld(); }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('po-theme', theme); } catch { /* bỏ qua */ }
@@ -41,16 +44,18 @@ export default function App() {
     document.title = cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center';
   }, [cur]);
 
-  const nextName = (app: DocApp) => {
-    if (!docs.some((d) => d.app === app && d.name === DEMO[app])) return DEMO[app];
-    let n = 1; while (docs.some((d) => d.name === `Tai_lieu_${n}${EXT[app]}`)) n++;
-    return `Tai_lieu_${n}${EXT[app]}`;
+  const nextName = (app: DocApp, baseName?: string) => {
+    if (!baseName && !docs.some((d) => d.app === app && d.name === DEMO[app])) return DEMO[app];
+    const base = baseName ? baseName.replace(/\.[^.]+$/, '') : 'Tai_lieu';
+    let n = 1; while (docs.some((d) => d.name === `${base}_${n}${EXT[app]}`)) n++;
+    return `${base}_${n}${EXT[app]}`;
   };
   const openInWindow = (d: OpenDoc) => window.open(urlFor(d), '_blank', 'popup=yes,width=1280,height=820');
-  const openDoc = (app: DocApp, name?: string, file?: OpenedFile) => {
+  const openDoc = (app: DocApp, name?: string, file?: OpenedFile, template?: string) => {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
     if (existing) { setActive(existing.id); return; }
-    const d: OpenDoc = { id: newId(), app, name: name ?? nextName(app), file };
+    const tpl = template ? templateById(template) : undefined;
+    const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template };
     if (getWinMode() === 'windows' && docs.length > 0 && !file) { openInWindow(d); return; }
     setDocs((x) => [...x, d]);
     setActive(d.id);
@@ -122,7 +127,7 @@ export default function App() {
       <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
-        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: () => openDoc(d.app) };
+        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id };
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
       <ToastHost />

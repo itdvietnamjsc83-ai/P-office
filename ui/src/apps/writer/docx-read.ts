@@ -7,6 +7,8 @@ import JSZip from 'jszip';
 import { DEFAULT_SETUP_BASE, PAPERS } from './layout';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
+import { CHART_REL, readChart } from '../ooxml/chart-xml';
+import { chartSvg, encodeSpec } from './chart';
 import {
   type DocComment, type DocxFile, type HF, type HFAll, type Rel, type Slots,
   BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
@@ -24,6 +26,7 @@ type Ctx = {
   objs: Record<string, string>; unsupported: Map<string, number>;
   numFmts: Map<string, NumFmt>;
   images: Map<string, string>; // rId → data URL
+  charts: Map<string, string>; // rId → XML phần biểu đồ
   normal: { font: string; size: number; before: number; after: number; lh: number };
   fnCounter: number;
 };
@@ -333,7 +336,17 @@ function drawingHtml(c: Ctx, d: Element): string {
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
   const style = ` style="display:inline-block;width:${Math.max(40, Math.round(w))}px;height:${Math.max(20, Math.round(h))}px;${floatCss}"`;
-  if (uri.endsWith('/chart')) return keepObj(c, d, 'Biểu đồ', 'Biểu đồ', style);
+  if (uri.endsWith('/chart')) {
+    // biểu đồ Word → biểu đồ P.Office sửa được; giữ XML gốc để ghi lại nguyên vẹn khi không sửa
+    const cEl = gd!.getElementsByTagNameNS('*', 'chart')[0]; const rid = cEl ? at(cEl, 'id') : undefined;
+    const xml = rid ? c.charts.get(rid) : undefined; const spec = xml ? readChart(xml) : null;
+    if (spec) {
+      const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(d);
+      const sp = { ...spec, w: Math.max(120, Math.round(w)), h: Math.max(80, Math.round(h)) }; const enc = encodeSpec(sp);
+      return `<span class="chart" contenteditable="false" data-chart="${enc}" data-kobj="${id}" data-orig="${enc}" title="Bấm đúp để sửa biểu đồ" style="${floatCss}">${chartSvg(sp)}</span>`;
+    }
+    return keepObj(c, d, 'Biểu đồ', 'Biểu đồ', style);
+  }
   if (uri.includes('/diagram')) return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
   if (uri.includes('wordprocessingShape') || uri.includes('wordprocessingGroup') || uri.includes('wordprocessingCanvas')) {
     const txt = Array.from(gd!.getElementsByTagNameNS('*', 'p')).map((p) => p.textContent ?? '').filter(Boolean);
@@ -613,7 +626,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const c: Ctx = {
     zip, rels, partDir, styles: new Map(), defRPr: null, defPPr: null, theme: { major: 'Calibri Light', minor: 'Calibri' }, nums: new Map(),
     footnotes: new Map(), endnotes: new Map(), fnOrder: [], comments: new Map(), openCmts: new Set(), cmtQuote: new Map(), authors: new Map(), objs: {}, unsupported: new Map(),
-    numFmts: new Map(), images: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0,
+    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0,
   };
   // theme fonts
   const themeXml = await text(findPart('theme') ?? '');
@@ -628,6 +641,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const settings = settingsXml ? parseXml(settingsXml).documentElement : null;
   // ảnh → data URL
   for (const r of rels) {
+    if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); continue; }
     if (r.type !== REL('image') || r.mode === 'External') continue;
     const p = joinPath(docPart, r.target);
     const f = zip.file(p); if (!f) continue;

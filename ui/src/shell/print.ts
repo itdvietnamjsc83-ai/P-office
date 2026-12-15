@@ -1,0 +1,115 @@
+/* =====================================================================
+   In và xuất PDF dùng chung: dựng một tài liệu HTML gồm các trang có kích
+   thước giấy thật (mm), kèm toàn bộ CSS của ứng dụng, nạp vào iframe ẩn và
+   gọi bộ máy in của trình duyệt/WebView. Xuất PDF dùng cùng đường này
+   (chọn “Lưu thành PDF” trong hộp thoại in); bản đóng gói máy tính sẽ nối
+   thẳng vào in-ra-PDF của WebView ở Đợt 6.
+   Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
+   dựng PDF và đối chiếu số trang/nội dung.
+   ===================================================================== */
+import { notify } from './ui';
+
+export const PX_PER_MM = 96 / 25.4;
+export type PrintMode = 'print' | 'pdf';
+export interface PrintJob {
+  title: string;
+  /** khổ trang (mm) */
+  wMm: number; hMm: number;
+  /** HTML bên trong mỗi trang, theo thứ tự in */
+  pages: string[];
+  /** CSS bổ sung riêng cho tài liệu in */
+  css?: string;
+}
+declare global { interface Window { __poPrint?: { html: string; mode: PrintMode; pages: number; title: string; wMm: number; hMm: number } } }
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
+/** CSS đang dùng của ứng dụng (style nội tuyến + liên kết) để tài liệu in giống màn hình */
+function appStyles(): string {
+  const out: string[] = [];
+  for (const sh of Array.from(document.styleSheets)) {
+    try {
+      // chép nguyên các quy tắc (không phụ thuộc CORS/đường dẫn của <link>)
+      out.push('<style>' + Array.from(sh.cssRules).map((r) => r.cssText).join('\n') + '</style>');
+    } catch {
+      const el = sh.ownerNode as Element | null;
+      if (el) out.push(el.outerHTML.replace(/\s+crossorigin(="[^"]*")?/g, ''));
+    }
+  }
+  return out.join('\n');
+}
+
+/** Dựng HTML hoàn chỉnh của tài liệu in */
+export function printDocument(job: PrintJob): string {
+  const w = fmt(job.wMm), h = fmt(job.hMm);
+  const base = typeof location !== 'undefined' ? `<base href="${esc(location.href.split('#')[0])}">` : '';
+  const css = `
+@page { size: ${w}mm ${h}mm; margin: 0; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body { width: ${w}mm; }
+.po-page { width: ${w}mm; height: ${h}mm; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-after: always; break-after: page; page-break-inside: avoid; }
+.po-page:last-child { page-break-after: auto; break-after: auto; }
+@media screen { body { background: #e5e7eb; width: auto; padding: 16px 0; } .po-page { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); } }
+${job.css ?? ''}`;
+  return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}</style></head><body>${job.pages.map((p) => `<div class="po-page">${p}</div>`).join('\n')}</body></html>`;
+}
+
+const settle = async (doc: Document) => {
+  try { await (doc as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* bỏ qua */ }
+  const imgs = Array.from(doc.images).filter((i) => !i.complete);
+  await Promise.all(imgs.map((i) => new Promise<void>((r) => { i.onload = i.onerror = () => r(); })));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+};
+
+let current: HTMLIFrameElement | null = null;
+/** Nạp tài liệu in vào iframe ẩn rồi gọi hộp thoại in (hoặc Lưu thành PDF). Trả về số trang. */
+export async function runPrint(job: PrintJob, mode: PrintMode): Promise<number> {
+  const html = printDocument(job);
+  window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm };
+  if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
+  if (current) { current.remove(); current = null; }
+  const f = document.createElement('iframe');
+  f.setAttribute('aria-hidden', 'true'); f.title = 'In: ' + job.title;
+  f.style.cssText = `position:fixed;left:-20000px;top:0;width:${fmt(job.wMm)}mm;height:${fmt(job.hMm)}mm;border:0;opacity:0;pointer-events:none`;
+  document.body.appendChild(f); current = f;
+  await new Promise<void>((res) => { f.onload = () => res(); f.srcdoc = html; });
+  const win = f.contentWindow!;
+  await settle(win.document);
+  const cleanup = () => { setTimeout(() => { if (current === f) { f.remove(); current = null; } }, 500); };
+  win.addEventListener('afterprint', cleanup, { once: true });
+  setTimeout(cleanup, 120000);
+  if (mode === 'pdf') notify('Trong hộp thoại in, chọn máy in “Lưu thành PDF” (Save as PDF) rồi bấm Lưu.');
+  // Trong kiểm thử tự động (webdriver) không mở hộp thoại in – bộ kiểm thử tự dựng PDF từ window.__poPrint
+  if (!navigator.webdriver) { try { win.focus(); win.print(); } catch { window.print(); } }
+  return job.pages.length;
+}
+
+/** Mở tài liệu in ở cửa sổ mới để xem toàn trang (hữu ích khi không in ngay) */
+export function openPrintWindow(job: PrintJob) {
+  const html = printDocument(job);
+  const w = window.open('', '_blank');
+  if (!w) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+/** Thay mã đầu trang/chân trang kiểu Excel/Word: &[Page] &[Pages] &[Tab] &[Date] &[Time] &[File] và &P &N &A &D &T &F */
+export function expandHfCodes(s: string, v: { page: number; pages: number; tab?: string; file?: string }): string {
+  const d = new Date();
+  const date = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return s
+    .replace(/&\[Page\]/gi, String(v.page)).replace(/&\[Pages\]/gi, String(v.pages)).replace(/&\[Tab\]/gi, v.tab ?? '')
+    .replace(/&\[Date\]/gi, date).replace(/&\[Time\]/gi, time).replace(/&\[File\]/gi, v.file ?? '').replace(/&\[Path\]/gi, v.file ?? '')
+    .replace(/&P/g, String(v.page)).replace(/&N/g, String(v.pages)).replace(/&A/g, v.tab ?? '').replace(/&D/g, date).replace(/&T/g, time).replace(/&F/g, v.file ?? '').replace(/&Z/g, '')
+    .replace(/&"[^"]*"/g, '').replace(/&\d+/g, '').replace(/&[BIU]/g, '');
+}
+/** Tách chuỗi đầu/chân trang theo &L &C &R; không có mã → đặt giữa */
+export function splitHf(s: string): [string, string, string] {
+  if (!/&[LCR]/.test(s)) return ['', s, ''];
+  const out: [string, string, string] = ['', '', ''];
+  const parts = s.split(/(&[LCR])/);
+  let k = 1;
+  for (const p of parts) { if (p === '&L') k = 0; else if (p === '&C') k = 1; else if (p === '&R') k = 2; else out[k] += p; }
+  return out;
+}

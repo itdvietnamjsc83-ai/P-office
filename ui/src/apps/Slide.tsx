@@ -23,6 +23,10 @@ import {
   type Shape, type ShowSetup, type SlideT, type SlideSize, type Comment, DEFAULT_SIZE, SIZE_PRESETS,
 } from './slide/model';
 import { SlideView, chartTheme, type Deck } from './slide/SlideView';
+import { slidePrintPages, SLIDE_PRINT_LAYOUTS, type SlidePrintLayout } from './slide/print';
+import { runPrint } from '../shell/print';
+import { PrintPreview } from '../shell/PrintPreview';
+import { useRecovery } from '../shell/recovery';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
 import { readPptx, type PptxFile } from './slide/pptx-read';
@@ -59,7 +63,7 @@ const AFTERS = ['Không', '2', '3', '5', '10', '15', '30'];
 const THEME_COLORS = ['#9D174D', '#3C81B5', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
 const TR_CLASS = (t: SlideT['transition']) => ({ 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + t.dir, 'Quét': 'tr-wipe-' + t.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + t.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' } as Record<string, string>)[t.type];
 
-export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc , docId }: AppProps) {
   const activeRef = useActiveRef();
   const [slides, setSlides] = useState<SlideT[]>(() => (initialFile ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
@@ -136,6 +140,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
+  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: () => writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }) });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -164,6 +169,21 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
 
   const deck: Deck = { master, layouts, hf, size: slideSize };
+  /* ---------- in: toàn trang, ghi chú, dàn ý, phát tay ---------- */
+  const [printLayout, setPrintLayout] = useState<SlidePrintLayout>('full');
+  const [printHidden, setPrintHidden] = useState(false);
+  const [printFrame, setPrintFrame] = useState(false);
+  const buildPrint = () => slidePrintPages(slides, deck, printLayout, { title: displayName.replace(/\.[^.]+$/, ''), hidden: printHidden, frame: printFrame });
+  const previewKey = `${printLayout}|${printHidden}|${printFrame}|${slides.length}|${slideSize.w}x${slideSize.h}`;
+  const printPreview = <PrintPreview key={previewKey} build={buildPrint} />;
+  const printSettings = (
+    <>
+      <label className="field">Bố cục in<select value={printLayout} onChange={(e) => setPrintLayout(e.target.value as SlidePrintLayout)}>{SLIDE_PRINT_LAYOUTS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+      <label className="check"><input type="checkbox" checked={printFrame} onChange={(e) => setPrintFrame(e.target.checked)} /> Đóng khung trang chiếu</label>
+      <label className="check"><input type="checkbox" checked={printHidden} onChange={(e) => setPrintHidden(e.target.checked)} /> In cả trang chiếu ẩn</label>
+    </>
+  );
+  const doPrint = (mode: 'print' | 'pdf') => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode); };
   const s = slides[cur];
   const layoutOf = (x: SlideT) => layouts.find((l) => l.id === x.layout) ?? layouts[0];
 
@@ -811,8 +831,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         </>}
         zoom={zoom}
         setZoom={setZoom}
-        printPreview={<div className="pp-pages">{slides.map((x, i) => <div key={x.id} className="pp-slide"><SlideView s={x} deck={deck} scale={0.4} num={i + 1} /></div>)}</div>}
-        printSettings={<label className="field">Bố cục in<select><option>Trang chiếu toàn trang</option><option>Trang ghi chú</option><option>Tài liệu phát tay: 3 trang/tờ</option><option>Tài liệu phát tay: 6 trang/tờ</option></select></label>}
+        printPreview={printPreview}
+        printSettings={printSettings}
+        onPrint={doPrint}
         theme={uiTheme}
         setTheme={setTheme}
         onHome={onHome}
