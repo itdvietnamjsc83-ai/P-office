@@ -2,11 +2,11 @@
 W=[1900,6492,1400]
 # ---------------- BÌA ----------------
 P('KẾ HOẠCH XÂY DỰNG',jc='center',b=True,color='64748B',sz=28)
-P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='1F4E79',sz=56)
+P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='283593',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.1 (cập nhật 15/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.2 (cập nhật 15/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.2: đổi màu nhấn P.Office Writer sang xanh tím than 283593 (thay 1F4E79) theo yêu cầu 15/12/2026; Sheet và Slide giữ nguyên (Mục 3.6).',
  'Dự thảo 3.1: mở nhiều tệp trong một cửa sổ theo tab hoặc mỗi tệp một cửa sổ riêng, giống phần mềm chỉnh sửa PDF (Mục 3.2, 3.7); bảng chọn màu dùng chung giống nhau ở ba ứng dụng (Mục 3.6).',
  'Dự thảo 3.0: bổ sung theo yêu cầu khi dùng thử giao diện 0.5 và đối chiếu ảnh Ribbon Excel (Trang đầu, Chèn, Vẽ, menu chuột phải tab trang tính): Center xóa/ghim mục Gần đây (Mục 7); Sheet kéo giãn linh hoạt hàng/cột và hộp thoại kích thước (Mục 5.2); menu chuột phải tab trang tính đầy đủ như Excel (Mục 5.2); Ctrl + con lăn chuột thu phóng ở cả ba ứng dụng (Mục 3.2); tab Vẽ cho Sheet dùng chung bộ bút với Writer và Slide, nút tăng/giảm cỡ chữ và thập phân, rà soát các lệnh còn thiếu trên Ribbon Excel (Mục 5.14); menu lệnh có biểu tượng minh họa như Excel (Mục 5.15); bảng ánh xạ lệnh Sheet ↔ cấu trúc XLSX để mở tệp Excel không lỗi (Mục 5.16).',
  'Dự thảo 2.9: CHỐT tên ứng dụng con là P.Office Writer, P.Office Sheet, P.Office Slide và màu nhấn Writer 1F4E79, Sheet 0F766E, Slide 9D174D (Mục 3.6, Mục 13); nâng P.Office Slide lên mức chi tiết tương đương Writer và Sheet: Slide Master và bố cục tùy chỉnh, Phần (Section), chuyển tiếp có tùy chọn và tự chuyển, hiệu ứng có thời điểm bắt đầu/thời lượng/độ trễ và ngăn hiệu ứng sắp xếp được, Chép hiệu ứng, công cụ khi trình chiếu, thiết lập trình chiếu, đầu/chân trang (Mục 6.7–6.13).',
@@ -126,7 +127,7 @@ BL([
  'Bố cục và cách tổ chức lệnh tương tự Microsoft Office, nhưng không sao chép biểu tượng, logo, hình ảnh, âm thanh hay tài liệu của Microsoft.',
  'Bộ biểu tượng tự thiết kế hoặc dùng bộ biểu tượng mã nguồn mở có giấy phép cho phép dùng thương mại; thống nhất phong cách và màu nhận diện P.OFFICE.',
  'Tên ứng dụng con đã chốt (dự thảo 2.9): P.Office Writer (soạn thảo), P.Office Sheet (bảng tính), P.Office Slide (trình chiếu), cùng P.Office Center.',
- 'Màu nhấn đã chốt cho từng ứng dụng: Writer xanh đậm 1F4E79, Sheet xanh ngọc 0F766E, Slide đỏ mận 9D174D; dùng cho thanh tiêu đề, tab đang chọn, nút chính và biểu tượng ứng dụng; khác bảng màu đặc trưng của Microsoft.',
+ 'Màu nhấn đã chốt cho từng ứng dụng: Writer xanh tím than 283593 (đổi từ xanh đậm 1F4E79 ở dự thảo 3.2), Sheet xanh ngọc 0F766E, Slide đỏ mận 9D174D; dùng cho thanh tiêu đề, tab đang chọn, nút chính và biểu tượng ứng dụng; khác bảng màu đặc trưng của Microsoft.',
  'Bảng chọn màu (màu chữ, tô sáng, tô nền, viền, màu trang, màu tab) là một bảng dùng chung, giống nhau ở cả ba ứng dụng và trình bày như Excel: 10 cột màu chủ đề với 5 sắc độ sáng/tối, hàng màu chuẩn, mục Không màu/Tự động và Màu khác… (bổ sung dự thảo 3.1 theo góp ý 15/12/2026). Bộ màu chủ đề của tài liệu Writer chỉ áp dụng cho kiểu đề mục, không làm đổi bảng chọn màu.',
  'Không dùng “Microsoft”, “Office”, “Word”, “Excel”, “PowerPoint” trong tên sản phẩm, logo, quảng cáo; chỉ dùng khi mô tả khả năng tương thích (ví dụ “mở và lưu tệp DOCX, XLSX, PPTX”).',
  'Không đóng gói font thuộc bản quyền Microsoft; dùng font của hệ điều hành và font mã nguồn mở cho giao diện.',

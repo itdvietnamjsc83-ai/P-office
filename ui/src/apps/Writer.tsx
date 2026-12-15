@@ -74,7 +74,7 @@ const SHAPES: { name: string; svg: string }[] = [
   ['Đường thẳng', '<line x1="4" y1="56" x2="116" y2="4" stroke="#334155" stroke-width="2.5"/>'],
   ['Mũi tên', '<path d="M4 30h96M86 16l18 14-18 14" fill="none" stroke="#334155" stroke-width="3"/>'],
   ['Mũi tên hai đầu', '<path d="M18 30h84M30 16 14 30l16 14M90 16l16 14-16 14" fill="none" stroke="#334155" stroke-width="3"/>'],
-  ['Hình chữ nhật', '<rect x="3" y="3" width="114" height="54" fill="#dbeafe" stroke="#1F4E79" stroke-width="2"/>'],
+  ['Hình chữ nhật', '<rect x="3" y="3" width="114" height="54" fill="#dbeafe" stroke="#283593" stroke-width="2"/>'],
   ['Chữ nhật bo góc', '<rect x="3" y="3" width="114" height="54" rx="12" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>'],
   ['Elip', '<ellipse cx="60" cy="30" rx="56" ry="26" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>'],
   ['Tam giác', '<path d="M60 3 117 57H3Z" fill="#fce7f3" stroke="#9D174D" stroke-width="2"/>'],
@@ -1501,7 +1501,7 @@ export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) 
       { id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
         { id: 'tstyles', label: 'Kiểu bảng', items: [{ type: 'gallery', width: 260, entries: [
           { label: 'Lưới', style: { fontSize: 11 }, onClick: tableStyle('t-grid') },
-          { label: 'Tiêu đề xanh', style: { fontSize: 11, color: '#1F4E79', fontWeight: 700 }, onClick: tableStyle('t-blue') },
+          { label: 'Tiêu đề xanh', style: { fontSize: 11, color: '#283593', fontWeight: 700 }, onClick: tableStyle('t-blue') },
           { label: 'Dải màu', style: { fontSize: 11, color: '#0F766E', fontWeight: 700 }, onClick: tableStyle('t-band') },
         ] }] },
       ] },

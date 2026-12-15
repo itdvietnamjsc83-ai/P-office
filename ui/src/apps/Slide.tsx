@@ -45,7 +45,7 @@ const parse = (v: string) => +v.replace(',', '.');
 const DURS = ['0,01', '0,25', '0,50', '0,60', '0,75', '1,00', '1,50', '2,00', '3,00'];
 const DELAYS = ['0,00', '0,25', '0,50', '1,00', '1,50', '2,00', '3,00'];
 const AFTERS = ['Không', '2', '3', '5', '10', '15', '30'];
-const THEME_COLORS = ['#9D174D', '#1F4E79', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
+const THEME_COLORS = ['#9D174D', '#283593', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
 const TR_CLASS = (t: SlideT['transition']) => ({ 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + t.dir, 'Quét': 'tr-wipe-' + t.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + t.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' } as Record<string, string>)[t.type];
 
 export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: AppProps) {
@@ -385,7 +385,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: Ap
   if (shape && view !== 'master') {
     tabs.push({ id: 'shapefmt', label: 'Định dạng hình', keytip: 'JD', contextual: true, groups: [
       { id: 'ins', label: 'Chèn hình', items: [stack([ic({ id: 'r2', label: 'Hình chữ nhật', icon: RectangleHorizontal, onClick: addShape('rect') }), ic({ id: 'e2', label: 'Elip', icon: Circle, onClick: addShape('ellipse') }), ic({ id: 'a2', label: 'Mũi tên', icon: ArrowRight, onClick: addShape('arrow') })])] },
-      { id: 'styles', label: 'Kiểu hình', items: [{ type: 'gallery', width: 300, entries: [['#fbeaf1', '#9D174D'], ['#e8f0f8', '#1F4E79'], ['#e6f4f1', '#0F766E'], ['#fef3c7', '#b45309'], ['#1e293b', '#1e293b']].map(([f, st]) => ({ label: 'Abc', style: { background: f, color: st, border: `2px solid ${st}`, padding: '8px 6px', display: 'block' }, onClick: () => patchShape(shape.id, { fill: f, stroke: st }) })) }] },
+      { id: 'styles', label: 'Kiểu hình', items: [{ type: 'gallery', width: 300, entries: [['#fbeaf1', '#9D174D'], ['#e8eaf6', '#283593'], ['#e6f4f1', '#0F766E'], ['#fef3c7', '#b45309'], ['#1e293b', '#1e293b']].map(([f, st]) => ({ label: 'Abc', style: { background: f, color: st, border: `2px solid ${st}`, padding: '8px 6px', display: 'block' }, onClick: () => patchShape(shape.id, { fill: f, stroke: st }) })) }] },
       { id: 'fill', label: 'Tô và viền', items: [stack([sm({ id: 'fillc', label: 'Màu tô', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchShape(shape.id, { fill: c || 'transparent' }), shape.fill), menuCols: 10 })], [sm({ id: 'line', label: 'Đường viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchShape(shape.id, { stroke: c || 'transparent' }), shape.stroke), menuCols: 10 })])] },
       { id: 'arrange', label: 'Sắp xếp', items: [stack([sm({ id: 'front', label: 'Đưa lên trước', icon: Layers, onClick: () => patch({ shapes: [...s.shapes.filter((x) => x.id !== shape.id), shape] }) })], [sm({ id: 'back', label: 'Đưa ra sau', icon: Layers, onClick: () => patch({ shapes: [shape, ...s.shapes.filter((x) => x.id !== shape.id)] }) })], [sm({ id: 'delshape', label: 'Xóa hình', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id) }); setObjSel(null); } })])] },
       { id: 'size', label: 'Kích thước', items: [stack([sel({ id: 'h', label: 'Cao', options: [String(shape.h)], value: String(shape.h), width: 70 })], [sel({ id: 'w', label: 'Rộng', options: [String(shape.w)], value: String(shape.w), width: 70 })])] },

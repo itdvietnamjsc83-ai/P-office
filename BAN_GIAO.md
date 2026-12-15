@@ -34,7 +34,7 @@ npm run dev        # hoặc: npx tsc -p . && npx vite build && npx vite preview
 - Lộ trình hiện tại: khoảng 12–15 tháng cho bản 1.0, cộng thêm 3–4 tháng cho phần P2.
 - Giao diện bố cục giống Microsoft Office: Ribbon, tab, trang Tệp, thanh trạng thái, tab ngữ cảnh. Thương hiệu là riêng, không dùng logo hay tên của Microsoft.
 - **ĐÃ CHỐT (15/12/2026):** tên ứng dụng P.Office Writer, Sheet và Slide. Màu nhấn:
-  - Writer: #1F4E79;
+  - Writer: #283593 (xanh tím than, đổi 15/12/2026; trước là #1F4E79);
   - Sheet: #0F766E;
   - Slide: #9D174D.
 - Tham khảo thêm ý tưởng của Google Docs và Google Sheets.

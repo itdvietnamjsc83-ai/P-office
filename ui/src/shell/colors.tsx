@@ -16,7 +16,7 @@ const recent = (): string[] => { try { return JSON.parse(localStorage.getItem(RE
 const remember = (c: string) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([c, ...recent().filter((x) => x !== c)].slice(0, 10))); } catch { /* bỏ qua */ } };
 
 /** Mở hộp chọn màu của hệ điều hành để chọn màu bất kỳ. */
-export function pickCustomColor(apply: (c: string) => void, initial = '#1F4E79') {
+export function pickCustomColor(apply: (c: string) => void, initial = '#283593') {
   const inp = document.createElement('input');
   inp.type = 'color';
   inp.value = initial;
@@ -42,6 +42,6 @@ export function colorItems(apply: (c: string) => void, opts: { theme?: string[];
   if (rc.length) items.push({ header: true, label: 'Màu gần đây' }, ...rc.map((c) => it(c, 'Màu đã dùng')));
   items.push({ sep: true });
   if (opts.none) items.push({ label: opts.none, onClick: () => apply('') });
-  items.push({ label: 'Màu khác… (tự chọn bất kỳ màu nào)', onClick: () => pickCustomColor(apply, opts.current || '#1F4E79') });
+  items.push({ label: 'Màu khác… (tự chọn bất kỳ màu nào)', onClick: () => pickCustomColor(apply, opts.current || '#283593') });
   return items;
 }
