@@ -1,0 +1,126 @@
+import type { ReactNode } from 'react';
+import {
+  ClipboardPaste, Paintbrush, ArrowRightLeft, ClipboardList, FilePlus, Palette, Settings2, Sigma, Hash, ChevronsUp, ChevronsDown,
+  ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
+  ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
+  MessageSquare, Settings, Lock, LockOpen, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal,
+  type LucideIcon,
+} from 'lucide-react';
+
+/** Icon lucide cỡ menu */
+const L = (C: LucideIcon) => <C size={16} strokeWidth={1.8} />;
+
+/* ---------- Biểu tượng lưới vẽ tay (phong cách Excel) ---------- */
+const S = 16; // kích thước icon dòng menu
+const ACC = 'var(--acc)';
+const GRAY = '#8b95a1';
+const DARK = '#1f2937';
+
+/** Lưới n×n, tô các ô được chọn, tùy chọn ẩn một số đường kẻ trong */
+function Grid(p: { rows?: number; cols?: number; on?: (r: number, c: number) => boolean; mergeRows?: number[]; mergeAll?: boolean; size?: number; children?: ReactNode }) {
+  const n = p.size ?? S, R = p.rows ?? 3, C = p.cols ?? 3, w = (n - 2) / C, h = (n - 2) / R;
+  const cells: ReactNode[] = [];
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (p.on?.(r, c)) cells.push(<rect key={`${r}${c}`} x={1 + c * w} y={1 + r * h} width={w} height={h} fill={ACC} opacity={0.8} />);
+  const lines: ReactNode[] = [];
+  if (!p.mergeAll) {
+    for (let r = 1; r < R; r++) lines.push(<line key={'h' + r} x1={1} y1={1 + r * h} x2={n - 1} y2={1 + r * h} stroke={GRAY} strokeWidth={0.8} />);
+    for (let c = 1; c < C; c++) for (let r = 0; r < R; r++) if (!p.mergeRows?.includes(r)) lines.push(<line key={`v${c}${r}`} x1={1 + c * w} y1={1 + r * h} x2={1 + c * w} y2={1 + (r + 1) * h} stroke={GRAY} strokeWidth={0.8} />);
+  }
+  return (
+    <svg width={n} height={n} viewBox={`0 0 ${n} ${n}`} aria-hidden>
+      {cells}{lines}
+      <rect x={1} y={1} width={n - 2} height={n - 2} fill="none" stroke={DARK} strokeWidth={1} />
+      {p.children}
+    </svg>
+  );
+}
+/** Ô vuông có viền theo cạnh (menu Viền ô) */
+function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?: boolean; thick?: boolean; dbl?: boolean }) {
+  const n = S, a = 2, z = n - 2, m = n / 2, sw = p.thick ? 2.4 : 1.6;
+  const dash = { stroke: '#c3c9d1', strokeWidth: 0.8, strokeDasharray: '1.5 1.5' } as const;
+  return (
+    <svg width={n} height={n} viewBox={`0 0 ${n} ${n}`} aria-hidden>
+      <rect x={a} y={a} width={z - a} height={z - a} fill="none" {...dash} />
+      <line x1={m} y1={a} x2={m} y2={z} {...(p.inner ? { stroke: DARK, strokeWidth: 1.4 } : dash)} />
+      <line x1={a} y1={m} x2={z} y2={m} {...(p.inner ? { stroke: DARK, strokeWidth: 1.4 } : dash)} />
+      {p.t && <line x1={a} y1={a} x2={z} y2={a} stroke={DARK} strokeWidth={sw} />}
+      {p.b && <line x1={a} y1={z} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
+      {p.dbl && <line x1={a} y1={z - 2.5} x2={z} y2={z - 2.5} stroke={DARK} strokeWidth={1.2} />}
+      {p.l && <line x1={a} y1={a} x2={a} y2={z} stroke={DARK} strokeWidth={sw} />}
+      {p.r && <line x1={z} y1={a} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
+    </svg>
+  );
+}
+const Txt = (t: string, x = 8, y = 11.5, size = 7, bold = true) => <text x={x} y={y} fontSize={size} fontWeight={bold ? 700 : 400} textAnchor="middle" fill={DARK} fontFamily="Arial">{t}</text>;
+const HLine = (x1: number, x2: number, y: number, w = 1.6, color = DARK) => <line x1={x1} x2={x2} y1={y} y2={y} stroke={color} strokeWidth={w} strokeLinecap="round" />;
+const Arrow = (d: string, color = DARK) => <path d={d} fill="none" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />;
+
+/** Biểu tượng lớn cho menu Cố định ngăn */
+export function FreezeIcon(p: { rows?: number; cols?: number; off?: boolean }) {
+  const N = 4, Z = 32, c = Z / N;
+  const rows = p.rows ?? 0, cols = p.cols ?? 0;
+  const cells: ReactNode[] = [];
+  for (let r = 0; r < N; r++)
+    for (let k = 0; k < N; k++) {
+      const frozen = !p.off && (r < rows || k < cols);
+      cells.push(<rect key={r * N + k} x={k * c + 0.5} y={r * c + 0.5} width={c - 1} height={c - 1} fill={frozen ? ACC : '#fff'} opacity={frozen ? 0.85 : 1} stroke="#9aa5b1" strokeWidth={0.6} />);
+    }
+  return (
+    <svg width={Z} height={Z} viewBox={`0 0 ${Z} ${Z}`} aria-hidden>
+      <rect x={0.5} y={0.5} width={Z - 1} height={Z - 1} fill="#fff" stroke="#6b7280" />
+      {cells}
+      {!p.off && rows > 0 && <line x1={0} y1={rows * c} x2={Z} y2={rows * c} stroke={DARK} strokeWidth={1.6} />}
+      {!p.off && cols > 0 && <line x1={cols * c} y1={0} x2={cols * c} y2={Z} stroke={DARK} strokeWidth={1.6} />}
+      {p.off && <line x1={6} y1={6} x2={Z - 6} y2={Z - 6} stroke="#dc2626" strokeWidth={2} />}
+    </svg>
+  );
+}
+
+/** Bộ biểu tượng dùng trong các menu thả xuống / menu chuột phải của Sheet */
+export const MI: Record<string, ReactNode> = {
+  // Gộp ô
+  mergeCenter: <Grid mergeRows={[0]} on={(r) => r === 0}>{HLine(5, 11, 3.4, 1.2, '#fff')}</Grid>,
+  mergeAcross: <Grid mergeRows={[0, 1, 2]}>{HLine(4, 12, 3.4, 1.2)}{HLine(4, 12, 8, 1.2)}{HLine(4, 12, 12.6, 1.2)}</Grid>,
+  merge: <Grid mergeAll on={() => true}>{HLine(4.5, 11.5, 8, 1.4, '#fff')}</Grid>,
+  unmerge: <Grid rows={2} cols={2}>{Arrow('M8 4.5v7M4.5 8h7', ACC)}</Grid>,
+  centerAcross: <Grid rows={1} cols={3}>{HLine(4, 12, 8, 1.6, ACC)}</Grid>,
+  // Viền
+  bBottom: <Border b />, bTop: <Border t />, bLeft: <Border l />, bRight: <Border r />, bNone: <Border />,
+  bAll: <Border t b l r inner />, bOutside: <Border t b l r />, bThick: <Border t b l r thick />, bDBottom: <Border b dbl />,
+  // Dán
+  paste: L(ClipboardPaste), pasteValues: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('123', 8, 10.8, 6.2)}</svg>,
+  pasteFormulas: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('fx', 8, 11.3, 7.5)}</svg>,
+  pasteFormats: L(Paintbrush), transpose: L(ArrowRightLeft), pasteSpecial: L(ClipboardList),
+  // Chèn / xóa
+  insRow: <Grid on={(r) => r === 1} />, insCol: <Grid on={(_, c) => c === 1} />, insSheet: L(FilePlus),
+  delRow: <Grid on={(r) => r === 1}>{Arrow('M3.5 5.5l9 5M12.5 5.5l-9 5', '#dc2626')}</Grid>,
+  delCol: <Grid on={(_, c) => c === 1}>{Arrow('M5.5 3.5l5 9M10.5 3.5l-5 9', '#dc2626')}</Grid>,
+  insCells: <Grid on={(r, c) => r === 1 && c === 1} />, delCells: <Grid on={(r, c) => r === 1 && c === 1}>{Arrow('M6 6l4 4M10 6l-4 4', '#dc2626')}</Grid>,
+  // Kích thước
+  rowH: <Grid rows={3} cols={1}>{Arrow('M13 3v10M11 5l2-2 2 2M11 11l2 2 2-2')}</Grid>,
+  rowFit: <Grid rows={3} cols={1} on={(r) => r === 1}>{Arrow('M13 3v10M11 5l2-2 2 2M11 11l2 2 2-2', ACC)}</Grid>,
+  colW: <Grid rows={1} cols={3}>{Arrow('M3 13h10M5 11l-2 2 2 2M11 11l2 2-2 2')}</Grid>,
+  colFit: <Grid rows={1} cols={3} on={(_, c) => c === 1}>{Arrow('M3 13h10M5 11l-2 2 2 2M11 11l2 2-2 2', ACC)}</Grid>,
+  colDefault: <Grid rows={1} cols={3} />, autoFit: <Grid rows={2} cols={2} on={() => true}>{Arrow('M4 4l-2-2M12 4l2-2M4 12l-2 2M12 12l2 2', DARK)}</Grid>,
+  tabColor: L(Palette), formatCells: L(Settings2),
+  // Tự tính
+  sum: L(Sigma), avg: L(Divide), count: L(Hash), max: L(ChevronsUp), min: L(ChevronsDown),
+  fillDown: L(ArrowDownToLine), fillRight: L(ArrowRightToLine),
+  clearAll: L(Eraser), clearFormat: L(Brush), clearContent: L(Type), clearNotes: L(StickyNote),
+  // Sắp xếp & lọc & tìm
+  az: L(ArrowDownAZ), za: L(ArrowUpZA), filter: L(Filter), filterOff: L(FunnelX), filterValue: <Grid on={(r, c) => r === 1 && c === 1}>{Arrow('M11 10.5l4 0-1.5 2v2.5l-1 0v-2.5z', DARK)}</Grid>,
+  filterColor: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1} fill="#fde68a" stroke={DARK} /><path d="M4 5h8l-3 4v3l-2 0v-3z" fill={DARK} /></svg>,
+  sortColor: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={6} height={5} fill="#fde68a" stroke={DARK} strokeWidth={0.8} /><rect x={2} y={9} width={6} height={5} fill="#fff" stroke={DARK} strokeWidth={0.8} />{Arrow('M12 3v10M10 11l2 2 2-2')}</svg>,
+  sortCustom: L(Settings), find: L(Search), replace: L(Replace), goTo: L(Locate), special: L(ListChecks), fx: L(Calculator), blank: L(Square), note: L(StickyNote), region: L(SquareDashed),
+  // Định dạng có điều kiện
+  cfGt: <Grid on={(r, c) => r + c >= 3}>{Txt('>', 8, 11.6, 9)}</Grid>, cfLt: <Grid on={(r, c) => r + c <= 1}>{Txt('<', 8, 11.6, 9)}</Grid>,
+  cfBar: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={1} y={1} width={14} height={14} fill="none" stroke={DARK} /><rect x={2} y={2.5} width={10} height={3} fill="#60a5fa" /><rect x={2} y={6.5} width={5} height={3} fill="#60a5fa" /><rect x={2} y={10.5} width={8} height={3} fill="#60a5fa" /></svg>,
+  cfScale: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={1} y={1} width={14} height={4.6} fill="#ef4444" /><rect x={1} y={5.7} width={14} height={4.6} fill="#facc15" /><rect x={1} y={10.4} width={14} height={4.6} fill="#22c55e" /><rect x={1} y={1} width={14} height={14} fill="none" stroke={DARK} /></svg>,
+  cfDup: <Grid rows={3} cols={1} on={(r) => r !== 1}>{Txt('=', 8, 11.8, 9)}</Grid>,
+  cfIcons: <svg width={S} height={S} viewBox="0 0 16 16"><path d="M3 11l2.5-6L8 11z" fill="#22c55e" /><path d="M8.5 6l3 2.5-3 2.5z" fill="#facc15" /><path d="M11 5l2.5 6L16 5z" fill="#ef4444" transform="translate(-2.5 0)" /></svg>,
+  cfClear: L(Eraser),
+  // Khác
+  calcAuto: L(RefreshCw), calcManual: L(Hand), goal: L(Target), scenario: L(Layers), dataTable: L(Table2), name: L(Tag),
+  cut: L(Scissors), copy: L(Copy), del: L(Trash2), link: L(Link2), unlink: L(Unlink), comment: L(MessageSquare), pick: L(ListChecks),
+  protect: L(Lock), unprotect: L(LockOpen), hide: L(EyeOff), show: L(Eye), rename: L(Pencil), move: L(CopyPlus), setup: L(Printer), selectAll: L(CheckSquare), ungroup: L(Ungroup), freeze: L(Snowflake), eq: L(Equal),
+};

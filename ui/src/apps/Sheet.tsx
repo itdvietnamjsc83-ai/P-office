@@ -12,6 +12,7 @@ import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/c
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
+import { FreezeIcon, MI } from './sheet-icons';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { addr, adjustRefs, colName, display, getValue, parseAddr, shiftFormula, FN_CATALOG, FN_CATS, formatCode, type Book } from './formula';
@@ -189,20 +190,20 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
     if (!group.includes(i) || !grouped) { setActive(i); setGroup([i]); }
     const s0 = book[i];
     const items: MenuItem[] = [
-      { label: 'Chèn trang tính', shortcut: 'Shift+F11', onClick: () => insertSheet(i) },
-      { label: grouped ? `Xóa ${group.length} trang tính` : 'Xóa', onClick: () => { const has = targets().some((k) => Object.keys(book[k].cells).length); if (has) setDialog('shdelete'); else deleteSheets(); } },
-      { label: 'Đổi tên', onClick: () => setDialog('shrename') },
-      { label: 'Di chuyển hoặc sao chép…', onClick: () => setDialog('shmove') },
-      { label: s0.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính…', onClick: toggleProtect },
-      { label: 'Màu tab ▸', onClick: () => setMenu({ x: e.clientX + 20, y: e.clientY - 60, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { theme: ['#9D174D', '#1F4E79', '#0F766E', '#C00000', '#B45309', '#7030A0'], none: 'Không màu', current: s0.color }) }) },
+      { label: 'Chèn trang tính', icon: MI.insSheet, shortcut: 'Shift+F11', onClick: () => insertSheet(i) },
+      { label: grouped ? `Xóa ${group.length} trang tính` : 'Xóa', icon: MI.del,  onClick: () => { const has = targets().some((k) => Object.keys(book[k].cells).length); if (has) setDialog('shdelete'); else deleteSheets(); } },
+      { label: 'Đổi tên', icon: MI.rename, onClick: () => setDialog('shrename') },
+      { label: 'Di chuyển hoặc sao chép…', icon: MI.move, onClick: () => setDialog('shmove') },
+      { label: s0.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính…', icon: s0.protected ? MI.unprotect : MI.protect,  onClick: toggleProtect },
+      { label: 'Màu tab ▸', icon: MI.tabColor, onClick: () => setMenu({ x: e.clientX + 20, y: e.clientY - 60, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { theme: ['#9D174D', '#1F4E79', '#0F766E', '#C00000', '#B45309', '#7030A0'], none: 'Không màu', current: s0.color }) }) },
       { sep: true },
-      { label: 'Ẩn', onClick: hideSheets },
-      { label: 'Hiện…', disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
+      { label: 'Ẩn', icon: MI.hide, onClick: hideSheets },
+      { label: 'Hiện…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
       { sep: true },
-      { label: 'Chọn tất cả trang tính', onClick: () => { setGroup(book.map((_, k) => k).filter((k) => !book[k].hidden)); setActive(i); } },
-      { label: 'Bỏ nhóm trang tính', disabled: !grouped, onClick: () => setGroup([active]) },
+      { label: 'Chọn tất cả trang tính', icon: MI.selectAll, onClick: () => { setGroup(book.map((_, k) => k).filter((k) => !book[k].hidden)); setActive(i); } },
+      { label: 'Bỏ nhóm trang tính', icon: MI.ungroup, disabled: !grouped, onClick: () => setGroup([active]) },
       { sep: true },
-      { label: 'Thiết lập trang…', onClick: () => setDialog('setup') },
+      { label: 'Thiết lập trang…', icon: MI.setup, onClick: () => setDialog('setup') },
     ];
     setMenu({ x: e.clientX, y: e.clientY - 150, items });
   };
@@ -904,22 +905,24 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
   const nameMenu = (): MenuItem[] => Object.keys(defs).length ? Object.keys(defs).map((n) => ({ label: `${n}  (${defs[n]})`, onClick: () => { setEditing(curAddr); setDraft((editing ? draft : '=') + n); } })) : [{ label: 'Chưa có tên nào', disabled: true }];
   const tbl = sheet.tableStyle && inRect(focus[0], focus[1], sheet.tableStyle) ? sheet.tableStyle : null;
   const freezeMenu: MenuItem[] = [
-    ...(fr.r || fr.c ? [{ label: 'Bỏ cố định ngăn', onClick: () => freezeAt(0, 0) }] : [{ label: `Cố định ngăn tại ${curAddr} — giữ ${focus[0]} hàng trên và ${focus[1]} cột trái`, onClick: () => (focus[0] || focus[1] ? freezeAt(focus[0], focus[1]) : notify('Chọn ô không phải A1: các hàng phía trên và cột bên trái ô đó sẽ được cố định.')) }]),
-    { label: 'Cố định hàng trên cùng', onClick: () => freezeAt(1, 0) },
-    { label: 'Cố định cột đầu tiên', onClick: () => freezeAt(0, 1) },
+    ...(fr.r || fr.c
+      ? [{ label: 'Bỏ cố định ngăn', desc: 'Mở khóa toàn bộ hàng và cột để cuộn cả trang tính.', icon: <FreezeIcon off />, onClick: () => freezeAt(0, 0) }]
+      : [{ label: 'Cố định ngăn', desc: `Giữ ${focus[0]} hàng trên và ${focus[1]} cột trái ô ${curAddr} khi cuộn.`, icon: <FreezeIcon rows={Math.min(2, focus[0])} cols={Math.min(2, focus[1])} />, onClick: () => (focus[0] || focus[1] ? freezeAt(focus[0], focus[1]) : notify('Chọn ô không phải A1: các hàng phía trên và cột bên trái ô đó sẽ được cố định.')) }]),
+    { label: 'Cố định hàng trên cùng', desc: 'Hàng 1 luôn hiện khi cuộn xuống.', icon: <FreezeIcon rows={1} />, onClick: () => freezeAt(1, 0) },
+    { label: 'Cố định cột đầu tiên', desc: 'Cột A luôn hiện khi cuộn ngang.', icon: <FreezeIcon cols={1} />, onClick: () => freezeAt(0, 1) },
     { sep: true },
-    { label: `Cố định đến hết hàng ${r1 + 1} (các hàng đang chọn)`, onClick: () => freezeAt(r1 + 1, 0) },
-    { label: `Cố định đến hết cột ${colName(c1)} (các cột đang chọn)`, onClick: () => freezeAt(0, c1 + 1) },
+    { label: `Cố định đến hàng ${r1 + 1}`, desc: 'Giữ các hàng từ trên xuống hết vùng đang chọn.', icon: <FreezeIcon rows={2} />, onClick: () => freezeAt(r1 + 1, 0) },
+    { label: `Cố định đến cột ${colName(c1)}`, desc: 'Giữ các cột từ trái sang hết vùng đang chọn.', icon: <FreezeIcon cols={2} />, onClick: () => freezeAt(0, c1 + 1) },
   ];
-  const autoMenu: MenuItem[] = [['SUM', 'Tổng'], ['AVERAGE', 'Trung bình'], ['COUNT', 'Đếm số'], ['MAX', 'Lớn nhất'], ['MIN', 'Nhỏ nhất']].map(([f, l]) => ({ label: l, onClick: autoFn(f) }));
+  const autoMenu: MenuItem[] = [['SUM', 'Tổng', MI.sum], ['AVERAGE', 'Trung bình', MI.avg], ['COUNT', 'Đếm số', MI.count], ['MAX', 'Lớn nhất', MI.max], ['MIN', 'Nhỏ nhất', MI.min]].map(([f, l, i]) => ({ label: l as string, icon: i, onClick: autoFn(f as string) }));
   const borderMenu: MenuItem[] = [
-    { label: 'Viền dưới', onClick: borders('bottom') }, { label: 'Viền trên', onClick: borders('top') }, { label: 'Viền trái', onClick: borders('left') }, { label: 'Viền phải', onClick: borders('right') },
-    { sep: true }, { label: 'Không viền', onClick: borders('none') }, { label: 'Tất cả viền', onClick: borders('all') }, { label: 'Viền ngoài', onClick: borders('outside') }, { label: 'Viền ngoài đậm', onClick: borders('thick') }, { label: 'Viền dưới kép', onClick: borders('dbottom') },
+    { label: 'Viền dưới', icon: MI.bBottom, onClick: borders('bottom') }, { label: 'Viền trên', icon: MI.bTop, onClick: borders('top') }, { label: 'Viền trái', icon: MI.bLeft, onClick: borders('left') }, { label: 'Viền phải', icon: MI.bRight, onClick: borders('right') },
+    { sep: true }, { label: 'Không viền', icon: MI.bNone, onClick: borders('none') }, { label: 'Tất cả viền', icon: MI.bAll, onClick: borders('all') }, { label: 'Viền ngoài', icon: MI.bOutside, onClick: borders('outside') }, { label: 'Viền ngoài đậm', icon: MI.bThick, onClick: borders('thick') }, { label: 'Viền dưới kép', icon: MI.bDBottom, onClick: borders('dbottom') },
   ];
   const tabs: Tab[] = [
     { id: 'home', label: 'Trang đầu', keytip: 'H', groups: [
       { id: 'clip', label: 'Bộ nhớ tạm', items: [
-        big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', onClick: () => paste(), menu: [{ label: 'Dán', onClick: () => paste() }, { label: 'Dán giá trị', onClick: () => paste('values') }, { label: 'Dán công thức', onClick: () => pasteSpecial({ what: 'formulas', op: 'none', skipBlanks: false, transpose: false }) }, { label: 'Dán định dạng', onClick: () => paste('formats') }, { label: 'Chuyển vị (hàng ↔ cột)', onClick: () => pasteSpecial({ what: 'all', op: 'none', skipBlanks: false, transpose: true }) }, { sep: true }, { label: 'Dán đặc biệt…', shortcut: 'Ctrl+Alt+V', onClick: () => setDialog('pspecial') }] }),
+        big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', onClick: () => paste(), menu: [{ label: 'Dán', icon: MI.paste, onClick: () => paste() }, { label: 'Dán giá trị', icon: MI.pasteValues, onClick: () => paste('values') }, { label: 'Dán công thức', icon: MI.pasteFormulas, onClick: () => pasteSpecial({ what: 'formulas', op: 'none', skipBlanks: false, transpose: false }) }, { label: 'Dán định dạng', icon: MI.pasteFormats, onClick: () => paste('formats') }, { label: 'Chuyển vị (hàng ↔ cột)', icon: MI.transpose, onClick: () => pasteSpecial({ what: 'all', op: 'none', skipBlanks: false, transpose: true }) }, { sep: true }, { label: 'Dán đặc biệt…', icon: MI.pasteSpecial, shortcut: 'Ctrl+Alt+V', onClick: () => setDialog('pspecial') }] }),
         stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: () => copySel(true) })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: () => copySel(false) })], [sm({ id: 'painter', label: 'Chép định dạng', icon: Paintbrush, onClick: () => { copySel(false); notify('Chọn vùng đích rồi bấm Dán › Dán định dạng.'); } })]),
       ] },
       { id: 'font', label: 'Phông chữ', launcher: () => setDialog('format'), items: [stack(
@@ -932,7 +935,7 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
       { id: 'align', label: 'Căn chỉnh', launcher: () => setDialog('format'), items: [stack(
         [ic({ id: 'vt', label: 'Căn trên', icon: ArrowDownToLine, active: curCell?.s?.valign === 'top', onClick: () => styleSel({ valign: 'top' }) }), ic({ id: 'vm', label: 'Căn giữa dọc', icon: AlignVerticalJustifyCenter, active: curCell?.s?.valign === 'middle', onClick: () => styleSel({ valign: 'middle' }) }),
          ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: () => styleSel({ align: 'left' }) }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: () => styleSel({ align: 'center' }) }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: () => styleSel({ align: 'right' }) })],
-        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: Merge, onClick: doMerge('center'), menu: [{ label: 'Gộp và căn giữa', onClick: doMerge('center') }, { label: 'Gộp theo hàng', onClick: doMerge('across') }, { label: 'Gộp ô', onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', onClick: () => styleSel({ align: 'ca' }) }] })],
+        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: Merge, onClick: doMerge('center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
       )] },
       { id: 'num', label: 'Số', launcher: () => setDialog('format'), items: [stack(
         [sel({ id: 'nf', label: 'Định dạng số', options: Object.values(fmtLabel), value: curFmt.startsWith('c:') ? 'Tùy chỉnh…' : fmtLabel[curFmt.replace(/\d$/, '')] ?? 'Chung', width: 130, onChange: (v) => { const k = Object.keys(fmtLabel).find((x) => fmtLabel[x] === v); if (k === 'custom') setDialog('format'); else styleSel({ fmt: k }); } })],
@@ -941,39 +944,39 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
       { id: 'styles', label: 'Kiểu', items: [stack(
         [sm({ id: 'cond', label: 'Định dạng có điều kiện', icon: Sparkles, menu: () => [
           { header: true, label: 'Quy tắc tô ô' },
-          { label: 'Lớn hơn…', onClick: () => { setCfKind('gt'); setDialog('cf'); } },
-          { label: 'Nhỏ hơn…', onClick: () => { setCfKind('lt'); setDialog('cf'); } },
-          { label: 'Thanh dữ liệu', onClick: () => addCf('bar') },
-          { label: 'Thang màu (đỏ – vàng – xanh)', onClick: () => addCf('scale') },
-          { label: 'Giá trị trùng lặp', onClick: () => addCf('dup') },
-          { label: 'Bộ biểu tượng (▲ ▶ ▼)', onClick: () => addCf('icons') },
+          { label: 'Lớn hơn…', icon: MI.cfGt, onClick: () => { setCfKind('gt'); setDialog('cf'); } },
+          { label: 'Nhỏ hơn…', icon: MI.cfLt, onClick: () => { setCfKind('lt'); setDialog('cf'); } },
+          { label: 'Thanh dữ liệu', icon: MI.cfBar, onClick: () => addCf('bar') },
+          { label: 'Thang màu (đỏ – vàng – xanh)', icon: MI.cfScale, onClick: () => addCf('scale') },
+          { label: 'Giá trị trùng lặp', icon: MI.cfDup, onClick: () => addCf('dup') },
+          { label: 'Bộ biểu tượng (▲ ▶ ▼)', icon: MI.cfIcons, onClick: () => addCf('icons') },
           { sep: true },
-          { label: 'Xóa quy tắc của vùng chọn', onClick: () => setSheet((s) => (s.cf = (s.cf ?? []).filter((x) => !inRect(focus[0], focus[1], x))), false) },
-          { label: 'Xóa mọi quy tắc trên trang tính', onClick: () => setSheet((s) => (s.cf = []), false) },
+          { label: 'Xóa quy tắc của vùng chọn', icon: MI.cfClear, onClick: () => setSheet((s) => (s.cf = (s.cf ?? []).filter((x) => !inRect(focus[0], focus[1], x))), false) },
+          { label: 'Xóa mọi quy tắc trên trang tính', icon: MI.cfClear, onClick: () => setSheet((s) => (s.cf = []), false) },
         ] })],
         [sm({ id: 'fat', label: 'Định dạng thành bảng', icon: Table, shortcut: 'Ctrl+T', onClick: formatAsTable })],
       )] },
       { id: 'cells', label: 'Ô', items: [stack(
-        [sm({ id: 'ins', label: 'Chèn', icon: BetweenHorizontalStart, menu: [{ label: 'Chèn hàng phía trên', onClick: () => insertRows(true) }, { label: 'Chèn cột bên trái', onClick: () => insertCols(true) }, { label: 'Chèn trang tính', onClick: () => commit((b) => [...b, { name: `Trang ${b.length + 1}`, cells: {}, setup: defaultSetup() }]) }] })],
-        [sm({ id: 'del', label: 'Xóa', icon: Trash2, menu: [{ label: 'Xóa hàng', onClick: deleteRows }, { label: 'Xóa cột', onClick: deleteCols }] })],
+        [sm({ id: 'ins', label: 'Chèn', icon: BetweenHorizontalStart, menu: [{ label: 'Chèn hàng phía trên', icon: MI.insRow, onClick: () => insertRows(true) }, { label: 'Chèn cột bên trái', icon: MI.insCol, onClick: () => insertCols(true) }, { label: 'Chèn trang tính', icon: MI.insSheet, onClick: () => commit((b) => [...b, { name: `Trang ${b.length + 1}`, cells: {}, setup: defaultSetup() }]) }] })],
+        [sm({ id: 'del', label: 'Xóa', icon: Trash2, menu: [{ label: 'Xóa hàng', icon: MI.delRow, onClick: deleteRows }, { label: 'Xóa cột', icon: MI.delCol, onClick: deleteCols }] })],
         [sm({ id: 'fmtc', label: 'Định dạng', icon: Type, menu: () => [
           { header: true, label: 'Kích thước ô' },
-          { label: 'Tự vừa kích thước khi kéo (hàng ↔ cột)', checked: autoFit, onClick: () => setSheet((s) => (s.autoFit = !autoFit), false) },
-          { label: 'Chiều cao hàng…', onClick: () => setDialog('rowh') },
-          { label: 'Tự vừa chiều cao hàng', onClick: () => autofitRows(r0, r1) },
-          { label: 'Độ rộng cột…', onClick: () => setDialog('colw') },
-          { label: 'Tự vừa độ rộng cột', onClick: () => autofit(c0, c1) },
-          { label: 'Độ rộng cột mặc định', onClick: () => setSheet((s) => { for (let c = c0; c <= c1; c++) delete s.colW?.[c]; }) },
+          { label: 'Tự vừa kích thước khi kéo (hàng ↔ cột)', icon: MI.autoFit, checked: autoFit, onClick: () => setSheet((s) => (s.autoFit = !autoFit), false) },
+          { label: 'Chiều cao hàng…', icon: MI.rowH, onClick: () => setDialog('rowh') },
+          { label: 'Tự vừa chiều cao hàng', icon: MI.rowFit, onClick: () => autofitRows(r0, r1) },
+          { label: 'Độ rộng cột…', icon: MI.colW, onClick: () => setDialog('colw') },
+          { label: 'Tự vừa độ rộng cột', icon: MI.colFit, onClick: () => autofit(c0, c1) },
+          { label: 'Độ rộng cột mặc định', icon: MI.colDefault, onClick: () => setSheet((s) => { for (let c = c0; c <= c1; c++) delete s.colW?.[c]; }) },
           { header: true, label: 'Tổ chức trang tính' },
-          { label: 'Màu tab', onClick: () => setSheet((s) => (s.color = s.color ? undefined : '#B45309'), false) },
+          { label: 'Màu tab', icon: MI.tabColor, onClick: () => setSheet((s) => (s.color = s.color ? undefined : '#B45309'), false) },
           { sep: true },
-          { label: 'Định dạng ô…', shortcut: 'Ctrl+1', onClick: () => setDialog('format') },
+          { label: 'Định dạng ô…', icon: MI.formatCells, shortcut: 'Ctrl+1', onClick: () => setDialog('format') },
         ] })],
       )] },
       { id: 'edit', label: 'Chỉnh sửa', items: [stack(
         [sm({ id: 'sum', label: 'Tự tính tổng', icon: Sigma, shortcut: 'Alt+=', onClick: autoFn('SUM'), menu: autoMenu })],
-        [sm({ id: 'filld', label: 'Điền', icon: ArrowDownToLine, menu: [{ label: 'Xuống', shortcut: 'Ctrl+D', onClick: fillDown }, { label: 'Sang phải', shortcut: 'Ctrl+R', onClick: fillRight }] }), sm({ id: 'clr', label: 'Xóa', icon: Eraser, menu: [{ label: 'Xóa tất cả', onClick: () => clearSel('all') }, { label: 'Xóa định dạng', onClick: () => clearSel('format') }, { label: 'Xóa nội dung', onClick: () => clearSel('content') }, { label: 'Xóa ghi chú', onClick: () => clearSel('note') }] })],
-        [sm({ id: 'sort', label: 'Sắp xếp & Lọc', icon: ArrowDownAZ, menu: () => [{ label: 'Sắp xếp A → Z', onClick: () => sortBy(false) }, { label: 'Sắp xếp Z → A', onClick: () => sortBy(true) }, { sep: true }, { label: sheet.filter ? 'Tắt Lọc' : 'Lọc', shortcut: 'Ctrl+Shift+L', onClick: toggleFilter }, { label: 'Xóa điều kiện lọc', onClick: () => setSheet((s) => s.filter && (s.filter.hide = {}), false) }] }), sm({ id: 'find', label: 'Tìm & Chọn', icon: Search, menu: [{ label: 'Tìm…', shortcut: 'Ctrl+F', onClick: () => setDialog('find') }, { label: 'Thay thế…', shortcut: 'Ctrl+H', onClick: () => setDialog('find') }, { label: 'Đi tới…', shortcut: 'Ctrl+G', onClick: () => setDialog('goto') }, { label: 'Đi tới đặc biệt…', onClick: () => setDialog('gspecial') }, { sep: true }, { label: 'Ô công thức', onClick: () => goSpecial('formulas') }, { label: 'Ô trống', onClick: () => goSpecial('blanks') }, { label: 'Ô có ghi chú', onClick: () => goSpecial('notes') }, { sep: true }, { label: 'Chọn vùng dữ liệu hiện hành', onClick: () => selectRect(currentRegion(focus[0], focus[1])) }] })],
+        [sm({ id: 'filld', label: 'Điền', icon: ArrowDownToLine, menu: [{ label: 'Xuống', icon: MI.fillDown, shortcut: 'Ctrl+D', onClick: fillDown }, { label: 'Sang phải', icon: MI.fillRight, shortcut: 'Ctrl+R', onClick: fillRight }] }), sm({ id: 'clr', label: 'Xóa', icon: Eraser, menu: [{ label: 'Xóa tất cả', icon: MI.clearAll, onClick: () => clearSel('all') }, { label: 'Xóa định dạng', icon: MI.clearFormat, onClick: () => clearSel('format') }, { label: 'Xóa nội dung', icon: MI.clearContent, onClick: () => clearSel('content') }, { label: 'Xóa ghi chú', icon: MI.clearNotes, onClick: () => clearSel('note') }] })],
+        [sm({ id: 'sort', label: 'Sắp xếp & Lọc', icon: ArrowDownAZ, menu: () => [{ label: 'Sắp xếp A → Z', icon: MI.az, onClick: () => sortBy(false) }, { label: 'Sắp xếp Z → A', icon: MI.za, onClick: () => sortBy(true) }, { sep: true }, { label: sheet.filter ? 'Tắt Lọc' : 'Lọc', icon: MI.filter,  shortcut: 'Ctrl+Shift+L', onClick: toggleFilter }, { label: 'Xóa điều kiện lọc', icon: MI.filterOff, onClick: () => setSheet((s) => s.filter && (s.filter.hide = {}), false) }] }), sm({ id: 'find', label: 'Tìm & Chọn', icon: Search, menu: [{ label: 'Tìm…', icon: MI.find, shortcut: 'Ctrl+F', onClick: () => setDialog('find') }, { label: 'Thay thế…', icon: MI.replace, shortcut: 'Ctrl+H', onClick: () => setDialog('find') }, { label: 'Đi tới…', icon: MI.goTo, shortcut: 'Ctrl+G', onClick: () => setDialog('goto') }, { label: 'Đi tới đặc biệt…', icon: MI.special, onClick: () => setDialog('gspecial') }, { sep: true }, { label: 'Ô công thức', icon: MI.fx, onClick: () => goSpecial('formulas') }, { label: 'Ô trống', icon: MI.blank, onClick: () => goSpecial('blanks') }, { label: 'Ô có ghi chú', icon: MI.note, onClick: () => goSpecial('notes') }, { sep: true }, { label: 'Chọn vùng dữ liệu hiện hành', icon: MI.region, onClick: () => selectRect(currentRegion(focus[0], focus[1])) }] })],
       )] },
     ] },
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
@@ -1012,7 +1015,7 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
         stack([sm({ id: 'showf', label: 'Hiện công thức', icon: Eye, active: showFormulas, shortcut: 'Ctrl+`', onClick: () => setShowFormulas((v) => !v) })], [sm({ id: 'errchk', label: 'Kiểm tra lỗi', icon: ListChecks, onClick: () => goSpecial('errors') })]),
       ] },
       { id: 'calc', label: 'Tính toán', items: [
-        big({ id: 'calcopt', label: calcMode === 'auto' ? 'Tính tự động' : 'Tính thủ công', icon: Calculator, menu: [{ label: 'Tự động', checked: calcMode === 'auto', onClick: () => { setCalcMode('auto'); setFrozen(null); } }, { label: 'Thủ công (F9 để tính lại)', checked: calcMode === 'manual', onClick: () => { setCalcMode('manual'); setFrozen(book); } }] }),
+        big({ id: 'calcopt', label: calcMode === 'auto' ? 'Tính tự động' : 'Tính thủ công', icon: Calculator, menu: [{ label: 'Tự động', icon: MI.calcAuto, checked: calcMode === 'auto', onClick: () => { setCalcMode('auto'); setFrozen(null); } }, { label: 'Thủ công (F9 để tính lại)', icon: MI.calcManual, checked: calcMode === 'manual', onClick: () => { setCalcMode('manual'); setFrozen(book); } }] }),
         stack([sm({ id: 'calcnow', label: 'Tính ngay', icon: RefreshCw, shortcut: 'F9', onClick: recalc })]),
       ] },
     ] },
@@ -1032,7 +1035,7 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
         big({ id: 'ungrp', label: 'Bỏ nhóm', icon: Ungroup, onClick: ungroupRows }),
         stack([sm({ id: 'olshow', label: 'Hiện chi tiết', icon: Plus, onClick: () => setSheet((S) => S.groups?.forEach((g) => (g.collapsed = false)), false) })], [sm({ id: 'olhide', label: 'Ẩn chi tiết', icon: Rows2, onClick: () => setSheet((S) => S.groups?.forEach((g) => (g.collapsed = true)), false) })], [sm({ id: 'subt', label: 'Tổng phụ', icon: Sigma, onClick: soon('Tổng phụ (P2)') })]),
       ] },
-      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Goal Seek… (P2)', onClick: soon('Goal Seek (P2)') }, { label: 'Scenario Manager (P3)', disabled: true }, { label: 'Data Table (P3)', disabled: true }] })] },
+      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Goal Seek… (P2)', icon: MI.goal, onClick: soon('Goal Seek (P2)') }, { label: 'Scenario Manager (P3)', icon: MI.scenario, disabled: true }, { label: 'Data Table (P3)', icon: MI.dataTable, disabled: true }] })] },
     ] },
     { id: 'review', label: 'Xem lại', keytip: 'R', groups: [
       { id: 'proof', label: 'Soát lỗi', items: [big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, onClick: soon('Chính tả') })] },
@@ -1111,54 +1114,54 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
     e.preventDefault();
     const sub = (items: MenuItem[], cols?: number) => () => setMenu({ x: e.clientX + 160, y: e.clientY, items, cols });
     const items: MenuItem[] = [
-      { label: 'Cắt', shortcut: 'Ctrl+X', onClick: () => copySel(true) },
-      { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: () => copySel(false) },
-      { label: 'Dán', shortcut: 'Ctrl+V', disabled: !clip, onClick: () => paste() },
-      { label: 'Dán đặc biệt ▸', disabled: !clip, onClick: sub([
-        { label: 'Dán giá trị', onClick: () => paste('values') },
-        { label: 'Dán công thức', onClick: () => pasteSpecial({ what: 'formulas', op: 'none', skipBlanks: false, transpose: false }) },
-        { label: 'Dán định dạng', onClick: () => paste('formats') },
-        { label: 'Chuyển vị (hàng ↔ cột)', onClick: () => pasteSpecial({ what: 'all', op: 'none', skipBlanks: false, transpose: true }) },
+      { label: 'Cắt', icon: MI.cut, shortcut: 'Ctrl+X', onClick: () => copySel(true) },
+      { label: 'Sao chép', icon: MI.copy, shortcut: 'Ctrl+C', onClick: () => copySel(false) },
+      { label: 'Dán', icon: MI.paste, shortcut: 'Ctrl+V', disabled: !clip, onClick: () => paste() },
+      { label: 'Dán đặc biệt ▸', icon: MI.pasteSpecial, disabled: !clip, onClick: sub([
+        { label: 'Dán giá trị', icon: MI.pasteValues, onClick: () => paste('values') },
+        { label: 'Dán công thức', icon: MI.pasteFormulas, onClick: () => pasteSpecial({ what: 'formulas', op: 'none', skipBlanks: false, transpose: false }) },
+        { label: 'Dán định dạng', icon: MI.pasteFormats, onClick: () => paste('formats') },
+        { label: 'Chuyển vị (hàng ↔ cột)', icon: MI.transpose, onClick: () => pasteSpecial({ what: 'all', op: 'none', skipBlanks: false, transpose: true }) },
         { sep: true },
-        { label: 'Dán đặc biệt…', shortcut: 'Ctrl+Alt+V', onClick: () => setDialog('pspecial') },
+        { label: 'Dán đặc biệt…', icon: MI.pasteSpecial, shortcut: 'Ctrl+Alt+V', onClick: () => setDialog('pspecial') },
       ]) },
       { sep: true },
     ];
-    if (kind === 'cell') items.push({ label: 'Chèn…', onClick: () => setDialog('inscells') }, { label: 'Xóa…', onClick: () => setDialog('delcells') });
-    if (kind === 'row') items.push({ label: 'Chèn hàng', onClick: () => insertRows(true) }, { label: 'Xóa hàng', onClick: deleteRows });
-    if (kind === 'col') items.push({ label: 'Chèn cột', onClick: () => insertCols(true) }, { label: 'Xóa cột', onClick: deleteCols });
-    items.push({ label: 'Xóa nội dung', shortcut: 'Delete', onClick: () => clearSel('content') }, { sep: true });
-    if (kind === 'col') items.push({ label: 'Độ rộng cột…', onClick: () => setDialog('colw') }, { label: 'Tự vừa độ rộng cột', onClick: () => autofit(c0, c1) }, { label: 'Ẩn cột', onClick: () => setColWidth(0) }, { label: 'Hiện cột', onClick: () => setSheet((s) => { for (let c = Math.max(0, c0 - 1); c <= Math.min(COLS - 1, c1 + 1); c++) if (s.colW?.[c] === 0) delete s.colW[c]; }) }, { label: 'Cố định đến cột này', onClick: () => freezeAt(0, c1 + 1) });
-    if (kind === 'row') items.push({ label: 'Chiều cao hàng…', onClick: () => setDialog('rowh') }, { label: 'Tự vừa chiều cao hàng', onClick: () => autofitRows(r0, r1) }, { label: 'Ẩn hàng', onClick: () => setRowHeight(0) }, { label: 'Hiện hàng', onClick: () => setSheet((s) => { for (let r = Math.max(0, r0 - 1); r <= Math.min(ROWS - 1, r1 + 1); r++) if (s.rowH?.[r] === 0) delete s.rowH[r]; }) }, { label: 'Cố định đến hàng này', onClick: () => freezeAt(r1 + 1, 0) });
+    if (kind === 'cell') items.push({ label: 'Chèn…', icon: MI.insCells, onClick: () => setDialog('inscells') }, { label: 'Xóa…', icon: MI.delCells, onClick: () => setDialog('delcells') });
+    if (kind === 'row') items.push({ label: 'Chèn hàng', icon: MI.insRow, onClick: () => insertRows(true) }, { label: 'Xóa hàng', icon: MI.delRow, onClick: deleteRows });
+    if (kind === 'col') items.push({ label: 'Chèn cột', icon: MI.insCol, onClick: () => insertCols(true) }, { label: 'Xóa cột', icon: MI.delCol, onClick: deleteCols });
+    items.push({ label: 'Xóa nội dung', icon: MI.clearContent, shortcut: 'Delete', onClick: () => clearSel('content') }, { sep: true });
+    if (kind === 'col') items.push({ label: 'Độ rộng cột…', icon: MI.colW, onClick: () => setDialog('colw') }, { label: 'Tự vừa độ rộng cột', icon: MI.colFit, onClick: () => autofit(c0, c1) }, { label: 'Ẩn cột', icon: MI.hide, onClick: () => setColWidth(0) }, { label: 'Hiện cột', icon: MI.show, onClick: () => setSheet((s) => { for (let c = Math.max(0, c0 - 1); c <= Math.min(COLS - 1, c1 + 1); c++) if (s.colW?.[c] === 0) delete s.colW[c]; }) }, { label: 'Cố định đến cột này', icon: MI.freeze, onClick: () => freezeAt(0, c1 + 1) });
+    if (kind === 'row') items.push({ label: 'Chiều cao hàng…', icon: MI.rowH, onClick: () => setDialog('rowh') }, { label: 'Tự vừa chiều cao hàng', icon: MI.rowFit, onClick: () => autofitRows(r0, r1) }, { label: 'Ẩn hàng', icon: MI.hide, onClick: () => setRowHeight(0) }, { label: 'Hiện hàng', icon: MI.show, onClick: () => setSheet((s) => { for (let r = Math.max(0, r0 - 1); r <= Math.min(ROWS - 1, r1 + 1); r++) if (s.rowH?.[r] === 0) delete s.rowH[r]; }) }, { label: 'Cố định đến hàng này', icon: MI.freeze, onClick: () => freezeAt(r1 + 1, 0) });
     if (kind === 'cell') items.push(
-      { label: 'Lọc ▸', onClick: sub([
-        { label: 'Lọc theo giá trị ô này', onClick: () => { const x = sheet.filter ?? { ...dataRect(), hide: {} }; const val = display(bookApi, active, curAddr, curCell?.s?.fmt).text; const vals = new Set<string>(); for (let r = x.r0 + 1; r <= x.r1; r++) vals.add(display(bookApi, active, addr(r, focus[1]), sheet.cells[addr(r, focus[1])]?.s?.fmt).text); setSheet((s) => (s.filter = { ...x, hide: { ...x.hide, [focus[1]]: [...vals].filter((v) => v !== val) } }), false); } },
-        { label: 'Lọc theo màu ô này', onClick: filterByColor },
+      { label: 'Lọc ▸', icon: MI.filter, onClick: sub([
+        { label: 'Lọc theo giá trị ô này', icon: MI.filterValue, onClick: () => { const x = sheet.filter ?? { ...dataRect(), hide: {} }; const val = display(bookApi, active, curAddr, curCell?.s?.fmt).text; const vals = new Set<string>(); for (let r = x.r0 + 1; r <= x.r1; r++) vals.add(display(bookApi, active, addr(r, focus[1]), sheet.cells[addr(r, focus[1])]?.s?.fmt).text); setSheet((s) => (s.filter = { ...x, hide: { ...x.hide, [focus[1]]: [...vals].filter((v) => v !== val) } }), false); } },
+        { label: 'Lọc theo màu ô này', icon: MI.filterColor, onClick: filterByColor },
         { sep: true },
-        { label: sheet.filter ? 'Tắt Lọc' : 'Bật Lọc', onClick: toggleFilter },
-        { label: 'Xóa điều kiện lọc', disabled: !sheet.filter, onClick: () => setSheet((s) => { if (s.filter) s.filter.hide = {}; }, false) },
+        { label: sheet.filter ? 'Tắt Lọc' : 'Bật Lọc', icon: MI.filter,  onClick: toggleFilter },
+        { label: 'Xóa điều kiện lọc', icon: MI.filterOff, disabled: !sheet.filter, onClick: () => setSheet((s) => { if (s.filter) s.filter.hide = {}; }, false) },
       ]) },
-      { label: 'Sắp xếp ▸', onClick: sub([
-        { label: 'Sắp xếp A → Z', onClick: () => sortBy(false) },
-        { label: 'Sắp xếp Z → A', onClick: () => sortBy(true) },
-        { label: 'Đưa màu ô đang chọn lên đầu', onClick: sortByColor },
+      { label: 'Sắp xếp ▸', icon: MI.az, onClick: sub([
+        { label: 'Sắp xếp A → Z', icon: MI.az, onClick: () => sortBy(false) },
+        { label: 'Sắp xếp Z → A', icon: MI.za, onClick: () => sortBy(true) },
+        { label: 'Đưa màu ô đang chọn lên đầu', icon: MI.sortColor, onClick: sortByColor },
         { sep: true },
-        { label: 'Sắp xếp tùy chỉnh…', onClick: soon('Sắp xếp tùy chỉnh nhiều cấp') },
+        { label: 'Sắp xếp tùy chỉnh…', icon: MI.sortCustom, onClick: soon('Sắp xếp tùy chỉnh nhiều cấp') },
       ]) },
       { sep: true },
-      { label: 'Nhận xét mới', onClick: soon('Nhận xét luồng (trả lời, giải quyết) – P2; dùng Ghi chú mới') },
-      { label: curCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', onClick: () => setDialog('note') },
+      { label: 'Nhận xét mới', icon: MI.comment, onClick: soon('Nhận xét luồng (trả lời, giải quyết) – P2; dùng Ghi chú mới') },
+      { label: curCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note,  onClick: () => setDialog('note') },
       { sep: true },
-      { label: 'Định dạng ô…', shortcut: 'Ctrl+1', onClick: () => setDialog('format') },
-      { label: 'Chọn từ danh sách thả xuống…', onClick: () => pickFromList(e) },
-      { label: 'Định nghĩa tên…', onClick: () => setDialog('defname') },
+      { label: 'Định dạng ô…', icon: MI.formatCells, shortcut: 'Ctrl+1', onClick: () => setDialog('format') },
+      { label: 'Chọn từ danh sách thả xuống…', icon: MI.pick, onClick: () => pickFromList(e) },
+      { label: 'Định nghĩa tên…', icon: MI.name, onClick: () => setDialog('defname') },
       { sep: true },
-      { label: curCell?.link ? 'Sửa liên kết…' : 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
-      { label: 'Mở liên kết', disabled: !curCell?.link, onClick: openLink },
+      { label: curCell?.link ? 'Sửa liên kết…' : 'Liên kết…', icon: MI.link,  shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
+      { label: 'Mở liên kết', icon: MI.link, disabled: !curCell?.link, onClick: openLink },
       { sep: true },
-      { label: 'Cố định ngăn tại ô này', onClick: () => freezeAt(focus[0], focus[1]) },
+      { label: 'Cố định ngăn tại ô này', icon: MI.freeze, onClick: () => freezeAt(focus[0], focus[1]) },
     );
-    else items.push({ sep: true }, { label: 'Định dạng ô…', shortcut: 'Ctrl+1', onClick: () => setDialog('format') });
+    else items.push({ sep: true }, { label: 'Định dạng ô…', icon: MI.formatCells, shortcut: 'Ctrl+1', onClick: () => setDialog('format') });
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
 

@@ -16,6 +16,10 @@ export interface MenuItem {
   preview?: ReactNode;
   /** ô màu gọn (không chú thích, tên màu hiện khi rê chuột) */
   swatch?: string;
+  /** biểu tượng minh họa bên trái (mục kiểu Excel: hình + tiêu đề + mô tả) */
+  icon?: ReactNode;
+  /** dòng mô tả ngắn dưới tiêu đề */
+  desc?: string;
 }
 
 /** Menu nổi đặt tại tọa độ màn hình; tự đóng khi bấm ra ngoài hoặc Esc */
@@ -66,7 +70,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
           <button
             key={i}
             role="menuitem"
-            className={'pm-item' + (it.preview ? ' has-prev' : '')}
+            className={'pm-item' + (it.preview ? ' has-prev' : '') + (it.desc ? ' rich' : '')}
             disabled={it.disabled}
             onClick={() => {
               p.onClose();
@@ -78,11 +82,21 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
                 <span className="pm-prev">{it.preview}</span>
                 <span className="pm-cap">{it.label}</span>
               </>
+            ) : it.desc ? (
+              <>
+                <span className="pm-ico">{it.icon}</span>
+                <span className="pm-rich">
+                  <span className="pm-title">{it.label}</span>
+                  {it.desc && <span className="pm-desc">{it.desc}</span>}
+                </span>
+                {it.checked && <span className="pm-check"><Check size={13} /></span>}
+              </>
             ) : (
               <>
-                <span className="pm-check">{it.checked && <Check size={13} />}</span>
+                <span className={'pm-check' + (it.icon ? ' has-ico' : '')}>{it.icon ?? (it.checked && <Check size={13} />)}</span>
                 <span className="pm-label">{it.label}</span>
                 {it.shortcut && <span className="pm-key">{it.shortcut}</span>}
+                {it.icon && it.checked && <span className="pm-on"><Check size={13} /></span>}
               </>
             )}
           </button>

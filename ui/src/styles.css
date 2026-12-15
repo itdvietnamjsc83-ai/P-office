@@ -953,3 +953,13 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 .list-item:hover { background: var(--hover); }
 .list-item.on { background: var(--soft); color: var(--acc); font-weight: 600; }
 .list-item:disabled { color: var(--muted); }
+
+/* Mục menu kiểu Excel: biểu tượng + tiêu đề + mô tả */
+.pm-item.rich { align-items: flex-start; gap: 10px; padding: 6px 12px 6px 8px; max-width: 340px; }
+.pm-ico { flex: 0 0 32px; line-height: 0; margin-top: 1px; }
+.pm-rich { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.pm-title { font-weight: 600; white-space: nowrap; }
+.pm-desc { font-size: 11px; color: var(--muted); line-height: 1.3; white-space: normal; }
+.pm-check.has-ico { width: 22px; color: var(--ink); }
+.pm-on { color: var(--acc); display: grid; place-items: center; margin-left: 10px; }
+.pop-menu:has(.pm-check.has-ico) .pm-check { width: 22px; }
