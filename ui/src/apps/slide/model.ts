@@ -1,5 +1,6 @@
 /* Mô hình dữ liệu P.Office Slide 0.5: Slide Master, bố cục, phần, chuyển tiếp, hiệu ứng (kế hoạch dự thảo 2.9, Mục 6.7–6.12). */
 import type { CSSProperties } from 'react';
+import type { ChartSpec } from '../writer/chart';
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -14,13 +15,23 @@ export type Master = {
   showBar: boolean; logo: string; showLogo: boolean;
 };
 
-export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep';
+export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep' | 'table' | 'chart';
 export type Shape = {
   id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string;
   /** ảnh: data URL; keep: nhãn hiển thị; prst: tên hình PPTX gốc (giữ khi ghi lại); kobj: khóa XML gốc giữ nguyên; rot: góc xoay */
   src?: string; label?: string; prst?: string; kobj?: string; rot?: number; textColor?: string; textSize?: number; textAlign?: 'left' | 'center' | 'right';
   font?: string; bold?: boolean; italic?: boolean;
+  /** bảng: ô theo hàng, độ rộng cột (tỷ lệ, tổng 1), hàng đầu là tiêu đề; biểu đồ: đặc tả dùng chung với Writer */
+  rows?: string[][]; colW?: number[]; hdr?: boolean; chart?: ChartSpec;
+  /** ẩn (ngăn Chọn); liên kết: URL hoặc "slide:N" / "next" / "prev" / "first" / "last"; orig: bản chụp nội dung lúc đọc để biết có sửa không (giữ XML gốc nếu không sửa) */
+  hidden?: boolean; href?: string; orig?: string;
 };
+export type SlideSize = { w: number; h: number };
+export const DEFAULT_SIZE: SlideSize = { w: 960, h: 540 };
+export const SIZE_PRESETS: { name: string; w: number; h: number }[] = [
+  { name: 'Màn hình rộng (16:9)', w: 960, h: 540 }, { name: 'Chuẩn (4:3)', w: 960, h: 720 }, { name: 'Màn hình rộng (16:10)', w: 960, h: 600 }, { name: 'Khổ A4 ngang', w: 960, h: 679 },
+];
+export type Comment = { id: string; author: string; text: string; time: string; x: number; y: number; replies?: { author: string; text: string; time: string }[] };
 
 export type AnimClass = 'in' | 'em' | 'out';
 export type Anim = {
@@ -35,9 +46,9 @@ export type SlideT = {
   id: string; layout: string;
   title: string; body: string; body2: string;
   notes: string; shapes: Shape[]; anims: Anim[]; transition: Transition;
-  hidden?: boolean; section?: string; ink?: Stroke[];
+  hidden?: boolean; section?: string; ink?: Stroke[]; comments?: Comment[];
   /** tệp PPTX đã mở: đường dẫn phần gốc, XML chuyển tiếp/hiệu ứng gốc (giữ nếu không sửa) và bản chụp để so sánh */
-  part?: string; trRaw?: string; timingRaw?: string; trOrig?: string; animsOrig?: string; bgRaw?: string;
+  part?: string; trRaw?: string; timingRaw?: string; trOrig?: string; animsOrig?: string; bgRaw?: string; cmtOrig?: string;
 };
 export type HF = { date: boolean; dateAuto: boolean; dateFixed: string; num: boolean; footer: boolean; footerText: string; notOnTitle: boolean };
 export type ShowSetup = { loop: boolean; useTimings: boolean; showHidden: boolean; mode: 'full' | 'window' };

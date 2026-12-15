@@ -70,12 +70,13 @@ describe('PPTX đọc', () => {
     expect(s3.body2).toContain('Khoảng 120 hàm'); expect(s3.body).toContain('Mục lục tự cập nhật');
     const img = s3.shapes.find((x) => x.kind === 'image')!;
     expect(img.src).toMatch(/^data:image\/png;base64,/);
-    const tbl = s3.shapes.find((x) => x.kind === 'keep')!;
-    expect(tbl.label).toContain('Bảng'); expect(tbl.kobj).toBeTruthy(); expect(f.objs[tbl.kobj!]).toContain('a:tbl');
-    // biểu đồ giữ nguyên
-    const chart = s4.shapes.find((x) => x.kind === 'keep')!;
-    expect(chart.label).toContain('Biểu đồ'); expect(f.objs[chart.kobj!]).toContain('graphicFrame');
-    expect(f.unsupported.length).toBeGreaterThan(0);
+    // bảng đọc thành bảng sửa được (3.9), vẫn giữ XML gốc để ghi lại nếu không sửa
+    const tbl = s3.shapes.find((x) => x.kind === 'table')!;
+    expect(tbl.rows).toEqual([['Hạng mục', 'Kế hoạch', 'Thực hiện'], ['Writer', '100', '95'], ['Sheet', '100', '90']]); expect(tbl.hdr).toBe(true); expect(tbl.kobj).toBeTruthy(); expect(f.objs[tbl.kobj!]).toContain('a:tbl');
+    // biểu đồ đọc thành biểu đồ P.Office
+    const chart = s4.shapes.find((x) => x.kind === 'chart')!;
+    expect(chart.chart?.type).toBe('col'); expect(chart.chart?.cats).toEqual(['Q1', 'Q2', 'Q3', 'Q4']); expect(chart.chart?.series[0]).toEqual({ name: 'Tiến độ', values: [20, 45, 70, 95] }); expect(f.objs[chart.kobj!]).toContain('graphicFrame');
+    expect(f.unsupported.some((u) => /Bảng|Biểu đồ/.test(u))).toBe(false);
     // ghi chú, ẩn, phần
         expect(s5.hidden).toBe(true);
     expect(f.layouts.find((l) => l.id === s6.layout)?.kind).toBe('section');
@@ -115,7 +116,7 @@ describe('PPTX ghi', () => {
     // đọc lại bằng P.Office
     const again = await readPptx(bytes);
     expect(again.slides).toHaveLength(7);
-    expect(again.slides[3].shapes.find((x) => x.kind === 'keep')?.label).toContain('Biểu đồ');
+    expect(again.slides[3].shapes.find((x) => x.kind === 'chart')?.chart?.series[0].values).toEqual([20, 45, 70, 95]);
     // LibreOffice
     execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', OUT, out], { timeout: 120000 });
     const txt = execFileSync('pdftotext', [join(OUT, 'sample1-resaved.pdf'), '-']).toString();

@@ -1,9 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
-import type { HF, Layout, Master, Ph, Shape, SlideT, Stroke } from './model';
-import { today } from './model';
+import type { HF, Layout, Master, Ph, Shape, SlideSize, SlideT, Stroke } from './model';
+import { DEFAULT_SIZE, today } from './model';
+import { chartSvg } from '../writer/chart';
+import { Link2, MessageSquare } from 'lucide-react';
 
-export type Deck = { master: Master; layouts: Layout[]; hf: HF };
+export type Deck = { master: Master; layouts: Layout[]; hf: HF; size?: SlideSize };
+export const sizeOf = (d: Deck) => d.size ?? DEFAULT_SIZE;
+export const chartTheme = (m: Master) => [m.accent, '#3C81B5', '#0F766E', '#b45309', '#6a4ce2', '#ec4647'];
 
 export function ShapeSvg({ sh, selected }: { sh: Shape; selected?: boolean }) {
   return (
@@ -21,9 +25,9 @@ export function ShapeSvg({ sh, selected }: { sh: Shape; selected?: boolean }) {
   );
 }
 
-export function InkLayer({ strokes }: { strokes: Stroke[] }) {
+export function InkLayer({ strokes, size = DEFAULT_SIZE }: { strokes: Stroke[]; size?: SlideSize }) {
   return (
-    <svg className="ink" width="960" height="540" viewBox="0 0 960 540">
+    <svg className="ink" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
       {strokes.map((s, i) => (
         <polyline key={i} points={s.pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={s.color} strokeWidth={s.tool === 'hl' ? 18 : 3} strokeOpacity={s.tool === 'hl' ? 0.4 : 1} strokeLinecap="round" strokeLinejoin="round" />
       ))}
@@ -76,8 +80,17 @@ export function SlideView(p: {
   animOf?: (target: string) => CSSProperties | undefined;
   badges?: Record<string, number[]>;
   overlay?: ReactNode;
+  /** ô bảng: sửa xong một ô; chọn ô; bấm đúp đối tượng (biểu đồ → hộp thoại); hiện cả đối tượng ẩn; nhận xét */
+  onCell?: (shapeId: string, r: number, c: number, text: string) => void;
+  onCellFocus?: (shapeId: string, r: number, c: number) => void;
+  onShapeDblClick?: (id: string) => void;
+  showHidden?: boolean;
+  showComments?: boolean; onCommentClick?: (id: string) => void;
+  grid?: boolean; guides?: boolean;
+  onShapeClick?: (sh: Shape) => void;
 }) {
   const { s, deck, scale } = p;
+  const size = sizeOf(deck);
   const layout = deck.layouts.find((l) => l.id === s.layout) ?? deck.layouts[0];
   const m = deck.master;
   const st = (id: string) => p.animOf?.(id);
@@ -110,7 +123,7 @@ export function SlideView(p: {
         suppressContentEditableWarning
         onFocus={() => p.onSelect?.(key)}
         onMouseDown={(e) => { if (p.editable) { e.stopPropagation(); p.onSelect?.(key); } }}
-        onBlur={(e) => p.onEdit?.({ [key]: e.currentTarget.innerText } as Partial<SlideT>)}
+        onBlur={(e) => { const el = e.currentTarget; const b = el.querySelector<HTMLElement>('.fx-badge'); if (b) b.style.display = 'none'; const t = el.innerText.replace(/\n$/, ''); if (b) b.style.display = ''; p.onEdit?.({ [key]: t } as Partial<SlideT>); }}
       >
         {perPara ? lines.map((l, i) => <div key={i} style={st(`${key}#${i}`)}>{l || ' '}</div>) : val}
         {badge(key)}
@@ -118,22 +131,46 @@ export function SlideView(p: {
     );
   };
   return (
-    <div className="slide-box" style={{ width: 960 * scale, height: 540 * scale }}>
-      <div className="slide" style={{ transform: `scale(${scale})`, background: m.bg, color: m.textColor }} onMouseDown={() => p.onSelect?.(null)}>
+    <div className="slide-box" style={{ width: size.w * scale, height: size.h * scale }}>
+      <div className="slide" style={{ transform: `scale(${scale})`, width: size.w, height: size.h, background: m.bg, color: m.textColor }} onMouseDown={() => p.onSelect?.(null)}>
         <MasterDecor deck={deck} layout={layout} num={p.num} slideIsTitle={layout.kind === 'title'} />
         {layout.ph.map((ph) => (ph.type === 'pic'
           ? <div key="pic" className="sl-pic" style={{ left: ph.x, top: ph.y, width: ph.w, height: ph.h }}><ImageIcon size={48} /><span>Ảnh</span></div>
           : text(ph)))}
-        {s.shapes.map((sh) => (
-          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} onMouseDown={(e) => drag(e, sh, 'move')}>
-            <ShapeSvg sh={sh} selected={p.selected === sh.id} />
+        {s.shapes.filter((sh) => !sh.hidden || p.showHidden).map((sh) => (
+          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + sh.href : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} onMouseDown={(e) => drag(e, sh, 'move')} onDoubleClick={() => p.onShapeDblClick?.(sh.id)} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
+            {sh.kind === 'table' && sh.rows ? (
+              <>
+                {p.editable && p.selected === sh.id && <i className="sl-move" title="Kéo để di chuyển bảng" />}
+                <table className="sl-tbl" style={{ width: sh.w, height: sh.h, borderColor: sh.stroke, fontFamily: sh.font ?? m.bodyFont, fontSize: sh.textSize ? sh.textSize * (96 / 72) : 18, color: sh.textColor ?? m.textColor }}>
+                  <colgroup>{(sh.colW ?? sh.rows[0].map(() => 1 / sh.rows![0].length)).map((f, i) => <col key={i} style={{ width: `${f * 100}%` }} />)}</colgroup>
+                  <tbody>
+                    {sh.rows.map((row, ri) => (
+                      <tr key={ri} className={ri === 0 && sh.hdr ? 'hdr' : ''} style={ri === 0 && sh.hdr ? { background: sh.fill, color: '#fff' } : undefined}>
+                        {row.map((cell, ci) => (
+                          <td key={ci} style={{ borderColor: sh.stroke }} contentEditable={p.editable} suppressContentEditableWarning
+                            onMouseDown={(e) => { e.stopPropagation(); p.onSelect?.(sh.id); }} onFocus={() => p.onCellFocus?.(sh.id, ri, ci)}
+                            onBlur={(e) => { const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== cell) p.onCell?.(sh.id, ri, ci, t); }}>{cell}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            ) : sh.kind === 'chart' && sh.chart ? (
+              <div className="sl-chart" dangerouslySetInnerHTML={{ __html: chartSvg({ ...sh.chart, w: sh.w, h: sh.h }, chartTheme(m)) }} />
+            ) : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+            {sh.href && <span className="sl-link"><Link2 size={12} /></span>}
             {sh.text && <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{sh.text}</span>}
             {sh.kind === 'keep' && <span className="sl-shape-text keep-label">{sh.label ?? 'Đối tượng'}</span>}
             {badge(sh.id)}
             {p.editable && p.selected === sh.id && <i className="handle" onMouseDown={(e) => drag(e, sh, 'size')} />}
           </div>
         ))}
-        {s.ink && s.ink.length > 0 && <InkLayer strokes={s.ink} />}
+        {s.ink && s.ink.length > 0 && <InkLayer strokes={s.ink} size={size} />}
+        {p.grid && <div className="sl-grid" />}
+        {p.guides && <><div className="sl-guide v" style={{ left: size.w / 2 }} /><div className="sl-guide h" style={{ top: size.h / 2 }} /></>}
+        {p.showComments && s.comments?.map((cm, i) => <button key={cm.id} className="sl-cmt" style={{ left: cm.x, top: cm.y }} title={`${cm.author}: ${cm.text}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onCommentClick?.(cm.id)}><MessageSquare size={12} /> {i + 1}</button>)}
         {p.overlay}
       </div>
     </div>

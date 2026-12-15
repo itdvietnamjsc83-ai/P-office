@@ -4,16 +4,17 @@
    và giữ nguyên XML khi lưu lại.
    ===================================================================== */
 import JSZip from 'jszip';
-import { MIME, REL, at, atn, bytesToB64, emuToPx, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
+import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import { newTransition, uid, type Anim, type AnimClass, type HF, type Layout, type LayoutKind, type Master, type Ph, type Shape, type SlideT, type Transition } from './model';
+import { newTransition, uid, type Anim, type AnimClass, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Shape, type SlideT, type Transition } from './model';
+import type { ChartSpec, ChartType } from '../writer/chart';
 
 export const CANVAS_W = 960, CANVAS_H = 540;
 export interface PptxFile {
   slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF;
   size: { cx: number; cy: number }; // EMU gốc
   scale: number; offX: number; offY: number; // EMU → px canvas
-  keep: Uint8Array; objs: Record<string, string>; unsupported: string[]; title?: string;
+  keep: Uint8Array; objs: Record<string, string>; unsupported: string[]; title?: string; canvas: { w: number; h: number };
   layoutParts: Record<string, string>; // id bố cục → đường dẫn phần
   masterPart: string;
 }
@@ -24,6 +25,7 @@ type Ctx = {
   zip: JSZip; theme: Theme; scale: number; offX: number; offY: number;
   objs: Record<string, string>; unsupported: Map<string, number>; images: Map<string, Map<string, string>>; // part → (rId → dataURL)
   shapeIds: Map<string, string>; // slide part → map spid → shape id
+  charts: Map<string, Map<string, string>>; // part → (rId → XML biểu đồ)
 };
 
 const unsup = (c: Ctx, k: string) => c.unsupported.set(k, (c.unsupported.get(k) ?? 0) + 1);
@@ -180,6 +182,20 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     const g = xfrmOf(ln === 'grpSp' ? kid(n, 'grpSpPr') : n) ?? xfrmOf(kid(n, 'spPr'));
     const k = 'k' + (Object.keys(c.objs).length + 1);
     c.objs[k] = ser(n);
+    if (ln === 'graphicFrame' && g) {
+      const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
+      if (uri0.endsWith('/table')) {
+        const t = readTable(n, c, clrMap);
+        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, name, kobj: k, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
+      }
+      if (uri0.endsWith('/chart')) {
+        const ch = n.getElementsByTagNameNS('*', 'chart')[0];
+        const rid = ch ? at(ch, 'id') : undefined;
+        const xml = rid ? c.charts.get(part)?.get(rid) : undefined;
+        const spec = xml ? readChart(xml) : null;
+        if (spec) { const id = uid(); s.shapes.push({ id, kind: 'chart', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', chart: spec, name, kobj: k, orig: JSON.stringify(spec) }); idMap.set(spid, id); continue; }
+      }
+    }
     let label = 'Đối tượng';
     if (ln === 'graphicFrame') {
       const uri = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
@@ -196,6 +212,18 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     s.shapes.push({ id, kind: ln === 'cxnSp' ? 'line' : 'keep', ...(g ? toCanvas(c, g) : { x: 40, y: 40, w: 200, h: 60 }), fill: 'transparent', stroke: ln === 'cxnSp' ? (lineOf(kid(n, 'spPr'), c.theme, clrMap) ?? '#475569') : 'transparent', label, kobj: k, name });
     idMap.set(spid, id);
   }
+  // ẩn, liên kết/hành động trên cNvPr của mọi đối tượng
+  for (const n of Array.from(spTree.children)) {
+    const cNvPr = n.getElementsByTagNameNS('*', 'cNvPr')[0]; if (!cNvPr) continue;
+    const sid = idMap.get(at(cNvPr, 'id') ?? ''); const sh = sid ? s.shapes.find((x) => x.id === sid) : undefined; if (!sh) continue;
+    if (at(cNvPr, 'hidden') === '1') sh.hidden = true;
+    const hl = kid(cNvPr, 'hlinkClick'); if (!hl) continue;
+    const action = at(hl, 'action') ?? ''; const rid = at(hl, 'id');
+    const jump = /jump=(\w+)/.exec(action)?.[1];
+    if (jump) sh.href = ({ nextslide: 'next', previousslide: 'prev', firstslide: 'first', lastslide: 'last' } as Record<string, string>)[jump];
+    else if (action.includes('hlinksldjump') && rid) { const r = rels.find((x) => x.id === rid); if (r) sh.href = 'part:' + joinPath(part, r.target); }
+    else if (rid) { const r = rels.find((x) => x.id === rid); if (r && r.type === REL('hyperlink')) sh.href = r.target; }
+  }
   c.shapeIds.set(part, idMap as unknown as string);
   return idMap;
 }
@@ -203,6 +231,52 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
 /* ---------- chuyển tiếp, hiệu ứng ---------- */
 const TR_MAP: Record<string, string> = { fade: 'Mờ dần', push: 'Đẩy', wipe: 'Quét', split: 'Tách', cover: 'Che', pull: 'Che', reveal: 'Hiện ra', zoom: 'Thu phóng', warp: 'Thu phóng', cut: 'Không', dissolve: 'Mờ dần', blinds: 'Quét', checker: 'Tách', comb: 'Quét', wedge: 'Hiện ra', wheel: 'Hiện ra', newsflash: 'Thu phóng', plus: 'Tách', diamond: 'Tách', circle: 'Tách', random: 'Mờ dần', strips: 'Quét', randomBar: 'Quét' };
 const DIR_MAP: Record<string, Transition['dir']> = { l: 'right', r: 'left', u: 'bottom', d: 'top', lu: 'right', ru: 'left', ld: 'right', rd: 'left' };
+/* ---------- bảng, biểu đồ ---------- */
+function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string } | null {
+  const tbl = gf.getElementsByTagNameNS('*', 'tbl')[0]; if (!tbl) return null;
+  const hdr = at(kid(tbl, 'tblPr'), 'firstRow') === '1';
+  const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 1);
+  const tot = grid.reduce((a, b) => a + b, 0) || 1;
+  let size: number | undefined, fill: string | undefined, stroke: string | undefined;
+  const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc) => {
+    const t = textOf(kid(tc, 'txBody')); if (!size && t.size) size = t.size;
+    const tcPr = kid(tc, 'tcPr');
+    if (ri === 0 && !fill) { const f = fillOf(tcPr, c.theme, clrMap); if (f && f !== 'transparent') fill = f; }
+    if (!stroke) { const ln = kid(tcPr, 'lnB') ?? kid(tcPr, 'lnL'); const sf = kid(ln, 'solidFill'); if (sf) stroke = colorOf(sf, c.theme, clrMap); }
+    return t.text;
+  }));
+  if (!rows.length || !rows[0].length) return null;
+  const n = Math.max(...rows.map((r) => r.length));
+  const colW = (grid.length === n ? grid : Array(n).fill(1)).map((w) => w / (grid.length === n ? tot : n));
+  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke };
+}
+function readChart(xml: string): ChartSpec | null {
+  try {
+    const d = parseXml(xml).documentElement;
+    const plot = d.getElementsByTagNameNS('*', 'plotArea')[0]; if (!plot) return null;
+    const KINDS: [string, ChartType][] = [['barChart', 'col'], ['bar3DChart', 'col'], ['lineChart', 'line'], ['line3DChart', 'line'], ['pieChart', 'pie'], ['pie3DChart', 'pie'], ['doughnutChart', 'donut'], ['areaChart', 'area'], ['area3DChart', 'area'], ['scatterChart', 'scatter']];
+    let el: Element | null = null, type: ChartType = 'col';
+    for (const [tag, t] of KINDS) { const e = kid(plot, tag); if (e) { el = e; type = t; break; } }
+    if (!el) return null;
+    if (type === 'col') { if (at(kid(el, 'barDir'), 'val') === 'bar') type = 'bar'; else if (/stacked/.test(at(kid(el, 'grouping'), 'val') ?? '')) type = 'colStack'; }
+    const pts = (e: Element | null): string[] => { if (!e) return []; const lst = e.getElementsByTagNameNS('*', 'pt'); const out: string[] = []; for (const p of Array.from(lst)) { const i = atn(p, 'idx') ?? out.length; out[i] = kid(p, 'v')?.textContent ?? ''; } return Array.from(out, (v) => v ?? ''); };
+    let cats: string[] = [];
+    const series = kids(el, 'ser').map((ser, i) => {
+      const name = pts(kid(ser, 'tx'))[0] ?? kid(ser, 'tx')?.textContent?.trim() ?? `Chuỗi ${i + 1}`;
+      const c = pts(kid(ser, 'cat') ?? kid(ser, 'xVal')); if (c.length > cats.length) cats = c;
+      const values = pts(kid(ser, 'val') ?? kid(ser, 'yVal')).map((v) => +String(v).replace(',', '.') || 0);
+      return { name, values };
+    }).filter((s) => s.values.length);
+    if (!series.length) return null;
+    if (!cats.length) cats = series[0].values.map((_, i) => String(i + 1));
+    const chartEl = d.getElementsByTagNameNS('*', 'chart')[0];
+    const title = Array.from(kid(chartEl, 'title')?.getElementsByTagNameNS('*', 't') ?? []).map((t) => t.textContent ?? '').join('');
+    const legend = kid(chartEl, 'legend');
+    const pos = at(kid(legend, 'legendPos'), 'val');
+    const spec: ChartSpec = { type, title, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
+    return spec;
+  } catch { return null; }
+}
 function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   let trEl: Element | null = kid(sld, 'transition');
   let raw: string | undefined;
@@ -268,15 +342,51 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const presRels = readRels(await text(relsPath(presPart)));
   const sz = kid(pres, 'sldSz');
   const cx = atn(sz, 'cx') ?? 12192000, cy = atn(sz, 'cy') ?? 6858000;
-  const scale = Math.min(CANVAS_W / emuToPx(cx), CANVAS_H / emuToPx(cy)) / 9525; // EMU → px canvas
-  const offX = Math.round((CANVAS_W - cx * scale) / 2), offY = Math.round((CANVAS_H - cy * scale) / 2);
+  // canvas rộng 960, cao theo tỷ lệ thật của tệp (16:9 → 540, 4:3 → 720)
+  const scale = CANVAS_W / cx; // EMU → px canvas
+  const offX = 0, offY = 0;
+  const canvas = { w: CANVAS_W, h: Math.round((CANVAS_W * cy) / cx) };
+  void CANVAS_H;
   const masterRel = presRels.find((r) => r.type === REL('slideMaster'));
   const masterPart = masterRel ? joinPath(presPart, masterRel.target) : 'ppt/slideMasters/slideMaster1.xml';
   const masterRels = readRels(await text(relsPath(masterPart)));
   const themeRel = masterRels.find((r) => r.type === REL('theme'));
   const theme = loadTheme(themeRel ? await text(joinPath(masterPart, themeRel.target)) : undefined);
   THEME_REF.current = theme;
-  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), shapeIds: new Map() };
+  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), shapeIds: new Map(), charts: new Map() };
+  const loadCharts = async (part: string, rels: Rel[]) => {
+    const m = new Map<string, string>();
+    for (const r of rels) { if (r.type !== REL('chart')) continue; const x = await text(joinPath(part, r.target)); if (x) m.set(r.id, x); }
+    c.charts.set(part, m);
+  };
+  // tác giả nhận xét (kiểu cũ p:cmAuthorLst và kiểu mới p188:authorLst)
+  const authors = new Map<string, string>();
+  for (const r of presRels) {
+    if (!/\/(commentAuthors|authors)$/.test(r.type)) continue;
+    const x = await text(joinPath(presPart, r.target)); if (!x) continue;
+    const d = parseXml(x);
+    for (const a of Array.from(d.getElementsByTagNameNS('*', 'author'))) authors.set(at(a, 'id') ?? '', at(a, 'name') ?? 'Người dùng');
+    for (const a of Array.from(d.getElementsByTagNameNS('*', 'cmAuthor'))) authors.set(at(a, 'id') ?? '', at(a, 'name') ?? 'Người dùng');
+  }
+  const commentsOf = async (part: string, rels: Rel[]): Promise<Comment[]> => {
+    const out: Comment[] = [];
+    for (const r of rels) {
+      if (!/\/comments$/.test(r.type)) continue;
+      const x = await text(joinPath(part, r.target)); if (!x) continue;
+      const d = parseXml(x);
+      for (const cm of Array.from(d.getElementsByTagNameNS('*', 'cm'))) {
+        const author = authors.get(at(cm, 'authorId') ?? '') ?? 'Người dùng';
+        const time = at(cm, 'dt') ?? at(cm, 'created') ?? new Date().toISOString();
+        const textEl = kid(cm, 'text'); const txt = textEl ? textEl.textContent ?? '' : Array.from(cm.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('');
+        const pos = kid(cm, 'pos'); const px0 = atn(pos, 'x') ?? 0, py0 = atn(pos, 'y') ?? 0;
+        // p:pos của nhận xét kiểu cũ tính theo 1/8 pt; kiểu mới theo EMU
+        const big = px0 > 100000 || py0 > 100000;
+        const x1 = big ? px(c, px0) : (px0 / 8) * (96 / 72), y1 = big ? px(c, py0) : (py0 / 8) * (96 / 72);
+        out.push({ id: uid(), author, text: txt.trim(), time, x: Math.max(0, Math.min(CANVAS_W - 40, Math.round(x1))), y: Math.max(0, Math.min(canvas.h - 24, Math.round(y1))) });
+      }
+    }
+    return out;
+  };
   const loadImages = async (part: string, rels: Rel[]) => {
     const m = new Map<string, string>();
     for (const r of rels) {
@@ -361,6 +471,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     const xml = await text(part); if (!xml) continue;
     const rels = readRels(await text(relsPath(part)));
     await loadImages(part, rels);
+    await loadCharts(part, rels);
     const el = parseXml(xml).documentElement;
     const lrel = rels.find((r) => r.type === REL('slideLayout'));
     const layoutId = lrel ? joinPath(part, lrel.target).replace(/^.*\//, '').replace(/\.xml$/, '') : layouts[0]?.id ?? 'content';
@@ -374,8 +485,11 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     const { anims, raw: tRaw } = animsOf(el, idMap); s.anims = anims; s.timingRaw = tRaw; s.animsOrig = JSON.stringify(anims.map((a) => ({ ...a, id: '' })));
     const bgS = kid(kid(el, 'cSld'), 'bg'); if (bgS) s.bgRaw = ser(bgS);
     s.notes = await noteOf(part, rels);
+    const cms = await commentsOf(part, rels); if (cms.length) { s.comments = cms; s.cmtOrig = JSON.stringify(cms); }
     slides.push(s); idToSlide.set(at(sid, 'id') ?? '', s);
   }
+  // liên kết tới trang chiếu: đổi phần → số thứ tự
+  for (const sl of slides) for (const sh of sl.shapes) if (sh.href?.startsWith('part:')) { const i = slides.findIndex((x) => x.part === sh.href!.slice(5)); sh.href = i >= 0 ? `slide:${i + 1}` : undefined; }
   // phần (section)
   const secLst = pres.getElementsByTagNameNS('*', 'sectionLst')[0];
   if (secLst) for (const sec of kids(secLst, 'section')) { const first = kids(kid(sec, 'sldIdLst'), 'sldId')[0]; const s = first ? idToSlide.get(at(first, 'id') ?? '') : undefined; if (s) s.section = at(sec, 'name') ?? 'Phần'; }
@@ -385,6 +499,6 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   if (!slides.length) slides.push({ id: uid(), layout: layouts[0]?.id ?? 'content', title: '', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition() });
   const title = await text('docProps/core.xml').then((x) => (x ? parseXml(x).getElementsByTagNameNS('*', 'title')[0]?.textContent ?? undefined : undefined));
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  return { slides, master, layouts, hf, size: { cx, cy }, scale, offX, offY, keep: bytes, objs: c.objs, unsupported: Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k)), title, layoutParts, masterPart };
+  return { slides, master, layouts, hf, size: { cx, cy }, canvas, scale, offX, offY, keep: bytes, objs: c.objs, unsupported: Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k)), title, layoutParts, masterPart };
 }
 const LAYOUT_NAMES: Record<string, string> = { title: 'Trang tiêu đề', content: 'Tiêu đề và nội dung', section: 'Đầu mục phần', two: 'Hai nội dung', compare: 'So sánh', titleOnly: 'Chỉ tiêu đề', blank: 'Trống', picture: 'Ảnh có chú thích', custom: 'Bố cục' };

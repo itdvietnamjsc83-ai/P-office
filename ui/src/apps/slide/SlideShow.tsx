@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2 } from 'lucide-react';
 import { animStyle, autoFirst, expand, timeline, type ShowSetup, type SlideT, type Stroke } from './model';
-import { InkLayer, SlideView, type Deck } from './SlideView';
+import { InkLayer, SlideView, sizeOf, type Deck } from './SlideView';
 
 type Tool = 'none' | 'pen' | 'hl' | 'laser' | 'eraser';
 const PEN_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#facc15', '#000000', '#ffffff'];
@@ -87,7 +87,8 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
     return () => window.removeEventListener('keydown', k);
   });
 
-  const scale = presenter ? Math.min((w * 0.6) / 960, (h - 140) / 540) : setup.mode === 'window' ? Math.min((w * 0.8) / 960, (h * 0.8) / 540) : Math.min(w / 960, h / 540);
+  const SW = sizeOf(deck).w, SH = sizeOf(deck).h;
+  const scale = presenter ? Math.min((w * 0.6) / SW, (h - 140) / SH) : setup.mode === 'window' ? Math.min((w * 0.8) / SW, (h * 0.8) / SH) : Math.min(w / SW, h / SH);
   const mm = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
   const tr = cur.s.transition;
   const trName = { 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + tr.dir, 'Quét': 'tr-wipe-' + tr.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + tr.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' }[tr.type];
@@ -121,11 +122,11 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
   const onClick = () => { if (tool === 'none' && !laser) next(); };
 
   const main = ended ? (
-    <div className="show-end" style={{ width: 960 * scale, height: 540 * scale }} onClick={finish}>Kết thúc trình chiếu. Bấm để thoát.</div>
+    <div className="show-end" style={{ width: SW * scale, height: SH * scale }} onClick={finish}>Kết thúc trình chiếu. Bấm để thoát.</div>
   ) : (
     <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
       onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
-      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
+      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) window.open(h, '_blank', 'noopener'); else if (h === 'next') go(pos + 1); else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const p = visible.findIndex((x) => x.i === +h.slice(6) - 1); if (p >= 0) go(p); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
         overlay={<>
           <InkLayer strokes={strokes} />
           {laser && <i className="laser" style={{ left: laser[0], top: laser[1] }} />}

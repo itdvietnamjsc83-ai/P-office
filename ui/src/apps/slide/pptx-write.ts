@@ -7,16 +7,19 @@
 import JSZip from 'jszip';
 import { REL, at, b64ToBytes, esc, escT, imageSize, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import type { Anim, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
+import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
+import type { ChartSpec } from '../writer/chart';
 import { timeline } from './model';
 import { CANVAS_H, CANVAS_W } from './pptx-read';
 
 export interface PptxModel {
   slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; title?: string;
   size?: { cx: number; cy: number }; scale?: number; offX?: number; offY?: number;
+  /** kích thước canvas P.Office (px); khi khác tỷ lệ tệp gốc thì sldSz được ghi lại */
+  canvas?: { w: number; h: number };
   keep?: Uint8Array; objs?: Record<string, string>; layoutParts?: Record<string, string>; masterPart?: string;
 }
-type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' | 'h') => number; pt: (px: number) => number; media: { path: string; data: Uint8Array }[]; mediaN: number; ctDefaults: Set<string>; layoutRef: (id: string) => string };
+type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' | 'h') => number; pt: (px: number) => number; media: { path: string; data: Uint8Array }[]; mediaN: number; ctDefaults: Set<string>; layoutRef: (id: string) => string; extra: Record<string, string>; chartN: number; slidePart: (n: number) => string | undefined };
 
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 const hex = (c: string) => { const m = c.trim().match(/^#?([0-9a-f]{6})/i); if (m) return m[1].toUpperCase(); const m3 = c.trim().match(/^#([0-9a-f]{3})$/i); if (m3) return m3[1].split('').map((x) => x + x).join('').toUpperCase(); const r = c.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/); return r ? [r[1], r[2], r[3]].map((x) => (+x).toString(16).padStart(2, '0')).join('').toUpperCase() : undefined; };
@@ -36,14 +39,39 @@ function paraXml(line: string, o: { size?: number; color?: string; align?: strin
 const txBody = (text: string, o: Parameters<typeof paraXml>[1], bodyPr = '<a:bodyPr wrap="square" rtlCol="0"><a:normAutofit/></a:bodyPr>') => `<p:txBody>${bodyPr}<a:lstStyle/>${(text || '').split('\n').map((l) => paraXml(l, o)).join('')}</p:txBody>`;
 
 /* ---------- hình ---------- */
+/** Thay khung vị trí trong XML gốc (a:xfrm của hình hoặc p:xfrm của graphicFrame) */
+const withXfrm = (xml: string, xfrm: string) => (/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/.test(xml) ? xml.replace(/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/, xfrm) : xml.replace(/<p:xfrm[^>]*>[\s\S]*?<\/p:xfrm>/, xfrm.replace(/^<a:xfrm[^>]*>/, '<p:xfrm>').replace(/<\/a:xfrm>$/, '</p:xfrm>')));
 function shapeXml(c: Ctx, sh: Shape, id: number, slideRels: Rel[], nextRel: () => string): string {
+  const name = esc(sh.name ?? `Hình ${id}`);
+  const xml = shapeXmlInner(c, sh, id, name, slideRels, nextRel);
+  if (!sh.href && !sh.hidden) return xml;
+  // ẩn / liên kết: bổ sung vào cNvPr (chỉ với XML do P.Office sinh)
+  let hl = '';
+  if (sh.href) {
+    const h = sh.href;
+    if (/^https?:|^mailto:|^file:/i.test(h)) { const rid = nextRel(); slideRels.push({ id: rid, type: REL('hyperlink'), target: h, mode: 'External' }); hl = `<a:hlinkClick r:id="${rid}"/>`; }
+    else if (h === 'next' || h === 'prev' || h === 'first' || h === 'last') hl = `<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=${({ next: 'nextslide', prev: 'previousslide', first: 'firstslide', last: 'lastslide' } as Record<string, string>)[h]}"/>`;
+    else if (h.startsWith('slide:')) { const p = c.slidePart(+h.slice(6)); if (p) { const rid = nextRel(); slideRels.push({ id: rid, type: REL('slide'), target: '../slides/' + p.replace(/^.*\//, '') }); hl = `<a:hlinkClick r:id="${rid}" action="ppaction://hlinksldjump"/>`; } }
+  }
+  const open = `<p:cNvPr id="${id}" name="${name}"/>`;
+  return xml.includes(open) ? xml.replace(open, `<p:cNvPr id="${id}" name="${name}"${sh.hidden ? ' hidden="1"' : ''}>${hl}</p:cNvPr>`) : xml;
+}
+function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: Rel[], nextRel: () => string): string {
   const x = c.emu(sh.x, 'x'), y = c.emu(sh.y, 'y'), w = c.emu(sh.w, 'w'), h = c.emu(sh.h, 'h');
   const xfrm = `<a:xfrm${sh.rot ? ` rot="${Math.round(sh.rot * 60000)}"` : ''}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
-  const name = esc(sh.name ?? `Hình ${id}`);
   if (sh.kind === 'keep' && sh.kobj && c.m.objs?.[sh.kobj] && c.m.keep) return c.m.objs[sh.kobj];
-  if (sh.kobj && c.m.objs?.[sh.kobj] && c.m.keep && sh.kind !== 'keep') {
-    // hình dạng gốc chưa hỗ trợ vẽ đúng: giữ XML, chỉ cập nhật vị trí/kích thước
-    return c.m.objs[sh.kobj].replace(/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/, xfrm);
+  const unchanged = sh.kind === 'table' ? sh.orig === JSON.stringify({ rows: sh.rows, colW: sh.colW, hdr: sh.hdr }) : sh.kind === 'chart' ? sh.orig === JSON.stringify(sh.chart) : true;
+  if (sh.kobj && c.m.objs?.[sh.kobj] && c.m.keep && sh.kind !== 'keep' && unchanged) {
+    // đối tượng gốc không sửa nội dung (hoặc hình dạng chưa vẽ đúng): giữ XML, chỉ cập nhật vị trí/kích thước
+    return withXfrm(c.m.objs[sh.kobj], xfrm);
+  }
+  if (sh.kind === 'table' && sh.rows) return tableXml(c, sh, id, name, x, y, w, h);
+  if (sh.kind === 'chart' && sh.chart) {
+    const path = `ppt/charts/chart${++c.chartN}.xml`;
+    c.extra[path] = chartXml(sh.chart, c.m.master.accent);
+    const rid = nextRel();
+    slideRels.push({ id: rid, type: REL('chart'), target: `../charts/chart${c.chartN}.xml` });
+    return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${rid}"/></a:graphicData></a:graphic></p:graphicFrame>`;
   }
   if (sh.kind === 'image' && sh.src) {
     const m = sh.src.match(/^data:(image\/[a-z+]+);base64,(.*)$/s);
@@ -65,6 +93,72 @@ function shapeXml(c: Ctx, sh: Shape, id: number, slideRels: Rel[], nextRel: () =
   const ln = isText || !sh.stroke || sh.stroke === 'transparent' ? '<a:ln><a:noFill/></a:ln>' : `<a:ln w="25400">${solid(sh.stroke)}</a:ln>`;
   const txt = sh.text ? txBody(sh.text, { size: sh.textSize ?? (isText ? 18 : 14), color: sh.textColor ?? (isText ? undefined : '#1e293b'), align: sh.textAlign ?? (isText ? 'left' : 'center'), bold: sh.bold, italic: sh.italic, font: sh.font, bullet: false }, `<a:bodyPr wrap="square" rtlCol="0" anchor="${isText ? 't' : 'ctr'}"><a:normAutofit/></a:bodyPr>`) : '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="vi-VN"/></a:p></p:txBody>';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}"><a:avLst/></a:prstGeom>${fill}${ln}</p:spPr>${txt}</p:sp>`;
+}
+
+/* ---------- bảng ---------- */
+function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: number, w: number, h: number): string {
+  void c;
+  const rows = sh.rows!; const n = rows[0].length;
+  const colW = sh.colW && sh.colW.length === n ? sh.colW : Array(n).fill(1 / n);
+  const ws = colW.map((f) => Math.max(1, Math.round(w * f)));
+  ws[ws.length - 1] += w - ws.reduce((a, b) => a + b, 0);
+  const rh = Math.max(1, Math.round(h / rows.length));
+  const sz = Math.round((sh.textSize ?? 14) * 100);
+  const hasBd = !!sh.stroke && sh.stroke !== 'transparent';
+  const border = ['lnL', 'lnR', 'lnT', 'lnB'].map((k) => (hasBd ? `<a:${k} w="12700">${solid(sh.stroke)}</a:${k}>` : `<a:${k}><a:noFill/></a:${k}>`)).join('');
+  const trs = rows.map((r, ri) => {
+    const hdr = ri === 0 && !!sh.hdr;
+    const tcs = r.map((cell) => {
+      const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#1e293b')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
+      const ps = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rPr}<a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
+      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
+    }).join('');
+    return `<a:tr h="${rh}">${tcs}</a:tr>`;
+  }).join('');
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${sh.hdr ? ' firstRow="1"' : ''} bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr><a:tblGrid>${ws.map((cw) => `<a:gridCol w="${cw}"/>`).join('')}</a:tblGrid>${trs}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+}
+/* ---------- biểu đồ (c:chartSpace, dữ liệu ghi trực tiếp strLit/numLit) ---------- */
+const CHART_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+function chartXml(spec: ChartSpec, accent: string): string {
+  const cats = spec.cats;
+  const pie = spec.type === 'pie' || spec.type === 'donut';
+  const lineLike = spec.type === 'line' || spec.type === 'scatter';
+  const series = pie ? spec.series.slice(0, 1) : spec.series;
+  const col = (i: number) => (spec.palette === 'theme' ? [accent, '#3C81B5', '#0F766E', '#b45309', '#6a4ce2', '#ec4647'][i % 6] : spec.palette === 'mono' ? ['#1e3a5f', '#2f5f8f', '#4a83b8', '#79a8d6', '#a9c9ea', '#d3e4f5'][i % 6] : CHART_COLORS[i % CHART_COLORS.length]);
+  const strLit = (arr: string[]) => `<c:strLit><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${escT(v)}</c:v></c:pt>`).join('')}</c:strLit>`;
+  const numLit = (arr: number[]) => `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numLit>`;
+  const dLbls = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${spec.labels ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`;
+  const ser = (s: { name: string; values: number[] }, i: number) => {
+    const dPts = pie ? cats.map((_, k) => `<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr>${solid(col(k))}</c:spPr></c:dPt>`).join('') : '';
+    const spPr = lineLike ? `<c:spPr><a:ln w="28575" cap="rnd">${solid(col(i))}<a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/></c:marker>` : `<c:spPr>${solid(col(i))}</c:spPr>`;
+    const inv = spec.type === 'col' || spec.type === 'colStack' || spec.type === 'bar' ? '<c:invertIfNegative val="0"/>' : '';
+    const catTag = spec.type === 'scatter' ? 'xVal' : 'cat', valTag = spec.type === 'scatter' ? 'yVal' : 'val';
+    const catData = spec.type === 'scatter' ? numLit(cats.map((c2) => +String(c2).replace(',', '.') || 0)) : strLit(cats);
+    return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx>${strLit([s.name])}</c:tx>${spPr}${inv}${dPts}<c:${catTag}>${catData}</c:${catTag}><c:${valTag}>${numLit(s.values)}</c:${valTag}>${lineLike ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+  };
+  const sers = series.map(ser).join('');
+  const axIds = '<c:axId val="111111111"/><c:axId val="222222222"/>';
+  let plot = '';
+  if (spec.type === 'col' || spec.type === 'colStack' || spec.type === 'bar') plot = `<c:barChart><c:barDir val="${spec.type === 'bar' ? 'bar' : 'col'}"/><c:grouping val="${spec.type === 'colStack' ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/>${sers}${dLbls}<c:gapWidth val="150"/>${spec.type === 'colStack' ? '<c:overlap val="100"/>' : ''}${axIds}</c:barChart>`;
+  else if (spec.type === 'line') plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${sers}${dLbls}<c:marker val="1"/>${axIds}</c:lineChart>`;
+  else if (spec.type === 'area') plot = `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${sers}${dLbls}${axIds}</c:areaChart>`;
+  else if (spec.type === 'scatter') plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${sers}${dLbls}${axIds}</c:scatterChart>`;
+  else if (spec.type === 'pie') plot = `<c:pieChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/></c:pieChart>`;
+  else plot = `<c:doughnutChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/><c:holeSize val="50"/></c:doughnutChart>`;
+  const grid = spec.grid ? '<c:majorGridlines/>' : '';
+  const valAx = (axId: string, crossId: string, pos: string, between: string) => `<c:valAx><c:axId val="${axId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${pos === 'l' ? grid : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${crossId}"/><c:crosses val="autoZero"/><c:crossBetween val="${between}"/></c:valAx>`;
+  const axes = pie ? '' : spec.type === 'scatter'
+    ? valAx('111111111', '222222222', 'b', 'midCat') + valAx('222222222', '111111111', 'l', 'midCat')
+    : `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${spec.type === 'bar' ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` + valAx('222222222', '111111111', spec.type === 'bar' ? 'b' : 'l', 'between');
+  const title = spec.title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="1400" b="1"/><a:t>${escT(spec.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>';
+  const legend = spec.legend === 'none' ? '' : `<c:legend><c:legendPos val="${spec.legend === 'right' ? 'r' : spec.legend === 'top' ? 't' : 'b'}"/><c:overlay val="0"/></c:legend>`;
+  return `${XML}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:lang val="vi-VN"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr></c:chartSpace>`;
+}
+/* ---------- nhận xét (p:cmLst kiểu cũ – PowerPoint và LibreOffice đều đọc) ---------- */
+function commentsXml(cms: Comment[], authorId: (name: string) => number, startIdx: { n: number }): string {
+  const one = (author: string, text: string, time: string, x: number, y: number) => `<p:cm authorId="${authorId(author)}" dt="${esc(time.replace(/Z$/, ''))}" idx="${++startIdx.n}"><p:pos x="${Math.round(((x * 72) / 96) * 8)}" y="${Math.round(((y * 72) / 96) * 8)}"/><p:text>${escT(text)}</p:text></p:cm>`;
+  const body = cms.map((cm) => one(cm.author, cm.text, cm.time, cm.x, cm.y) + (cm.replies ?? []).map((r) => one(r.author, '↳ ' + r.text, r.time, cm.x, cm.y)).join('')).join('');
+  return `${XML}<p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">${body}</p:cmLst>`;
 }
 
 /* ---------- chuyển tiếp, hiệu ứng ---------- */
@@ -236,14 +330,21 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   const zip = m.keep ? await JSZip.loadAsync(m.keep) : new JSZip();
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const keep = !!m.keep;
-  const cx = m.size?.cx ?? 12192000, cy = m.size?.cy ?? 6858000;
-  const scale = m.scale ?? Math.min(CANVAS_W / (cx / 12700), CANVAS_H / (cy / 12700)) / 12700;
-  const offX = m.offX ?? Math.round((CANVAS_W - cx * scale) / 2), offY = m.offY ?? Math.round((CANVAS_H - cy * scale) / 2);
+  const cw = m.canvas?.w ?? CANVAS_W, ch = m.canvas?.h ?? CANVAS_H;
+  const cx = m.size?.cx ?? 12192000;
+  const cy = Math.round((cx * ch) / cw);
+  const sizeChanged = !!m.size && Math.abs(cy - m.size.cy) > 2;
+  const scale = cw / cx; // px canvas → EMU: v / scale
+  const offX = 0, offY = 0;
+  void m.scale; void m.offX; void m.offY;
   const emu = (v: number, axis: 'x' | 'y' | 'w' | 'h') => Math.round((v - (axis === 'x' ? offX : axis === 'y' ? offY : 0)) / scale);
   const pt = (px: number) => px / (scale * 12700);
   let mediaN = 0;
   zip.forEach((p) => { const mm = p.match(/^ppt\/media\/image(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); });
-  const c: Ctx = { m, zip, emu, pt, media: [], mediaN, ctDefaults: new Set(), layoutRef: (id) => m.layoutParts?.[id] ?? '' };
+  let chartN = 0;
+  zip.forEach((p) => { const mm = p.match(/^ppt\/charts\/chart(\d+)\.xml$/); if (mm) chartN = Math.max(chartN, +mm[1]); });
+  const partFor: string[] = [];
+  const c: Ctx = { m, zip, emu, pt, media: [], mediaN, ctDefaults: new Set(), layoutRef: (id) => m.layoutParts?.[id] ?? '', extra: {}, chartN, slidePart: (n) => partFor[n - 1] };
   const parts: Record<string, string> = {};
   const presPart = 'ppt/presentation.xml';
   const presRels: Rel[] = keep ? readRels(await text(relsPath(presPart))) : [];
@@ -295,15 +396,20 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   const slideParts: string[] = [];
   const lphCache = new Map<string, LayoutPh>();
   const keptParts = new Set<string>();
+  for (const s of m.slides) { const part = keep && s.part && zip.file(s.part) && !keptParts.has(s.part) ? s.part : freshSlidePart(); keptParts.add(part); partFor.push(part); }
+  // tác giả nhận xét
+  const authorIds = new Map<string, number>();
+  const authorId = (name: string) => { if (!authorIds.has(name)) authorIds.set(name, authorIds.size); return authorIds.get(name)!; };
+  const cmtIdx = { n: 0 };
   for (let i = 0; i < m.slides.length; i++) {
     const s = m.slides[i];
-    const part = keep && s.part && zip.file(s.part) && !keptParts.has(s.part) ? s.part : freshSlidePart();
-    keptParts.add(part);
+    const part = partFor[i];
     slideParts.push(part);
     const lp = layoutPart(s.layout);
     const layout = m.layouts.find((l) => l.id === s.layout) ?? m.layouts[0];
     if (!lphCache.has(lp)) lphCache.set(lp, keep ? await layoutPhOf(zip, lp) : { bodies: [] });
-    const rels: Rel[] = keep && part === s.part ? readRels(await text(relsPath(part))).filter((r) => r.type !== REL('notesSlide')) : [];
+    const cmtSame = keep && part === s.part && s.cmtOrig !== undefined && s.cmtOrig === JSON.stringify(s.comments ?? []);
+    const rels: Rel[] = keep && part === s.part ? readRels(await text(relsPath(part))).filter((r) => r.type !== REL('notesSlide') && (cmtSame || !/\/comments$/.test(r.type))) : [];
     if (!rels.some((r) => r.type === REL('slideLayout'))) rels.push({ id: 'rId1', type: REL('slideLayout'), target: '../' + lp.replace(/^ppt\//, '') });
     let n = rels.length + 1;
     const nextRel = () => { let id = 'rId' + n++; while (rels.some((r) => r.id === id)) id = 'rId' + n++; return id; };
@@ -315,6 +421,12 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
       parts[np] = notesXml(s.notes, nrid);
       parts[relsPath(np)] = writeRels([{ id: 'rId1', type: REL('notesMaster'), target: '../notesMasters/' + notesMasterPart.replace(/^.*\//, '') }, { id: 'rId2', type: REL('slide'), target: '../slides/' + part.replace(/^.*\//, '') }]);
     } else if (keep) { const np = part.replace('/slides/', '/notesSlides/').replace(/slide(\d+)\.xml$/, 'notesSlide$1.xml'); if (zip.file(np)) { zip.remove(np); zip.remove(relsPath(np)); } }
+    // nhận xét
+    const cp = part.replace('/slides/', '/comments/').replace(/slide(\d+)\.xml$/, 'comment$1.xml');
+    if (!cmtSame) {
+      if (s.comments?.length) { rels.push({ id: nextRel(), type: REL('comments'), target: '../comments/' + cp.replace(/^.*\//, '') }); parts[cp] = commentsXml(s.comments, authorId, cmtIdx); }
+      else if (keep && zip.file(cp)) zip.remove(cp);
+    } else (s.comments ?? []).forEach((cm) => authorId(cm.author));
     parts[part] = slideXml(c, s, layout, lphCache.get(lp)!, rels, nextRel, i + 1);
     parts[relsPath(part)] = writeRels(rels);
   }
@@ -336,10 +448,16 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
     x = x.replace(/<p:ext uri="\{521415D9-36F7-43E2-AB2F-B90AF26B5E84\}">[\s\S]*?<\/p:ext>/, '');
     if (secXml) { if (/<p:extLst>/.test(x)) x = x.replace('<p:extLst>', '<p:extLst>' + secXml); else x = x.replace(/<\/p:presentation>\s*$/, `<p:extLst>${secXml}</p:extLst></p:presentation>`); }
     x = x.replace(/<p:extLst>\s*<\/p:extLst>/, '');
+    if (sizeChanged) x = x.replace(/<p:sldSz[^>]*\/>/, `<p:sldSz cx="${cx}" cy="${cy}"/>`);
     parts[presPart] = x;
   } else {
     const mRid = presRels.find((r) => r.type === REL('slideMaster'))!.id, nmRid = presRels.find((r) => r.type === REL('notesMaster'))!.id;
     parts[presPart] = `${XML}<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="${mRid}"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="${nmRid}"/></p:notesMasterIdLst>${sldIdLst}<p:sldSz cx="${cx}" cy="${cy}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle>${secXml ? `<p:extLst>${secXml}</p:extLst>` : ''}</p:presentation>`;
+  }
+  if (authorIds.size) {
+    const exist = presRels.find((r) => r.type === REL('commentAuthors'));
+    if (!exist) presRels.push({ id: nextPresRel(), type: REL('commentAuthors'), target: 'commentAuthors.xml' });
+    parts[exist ? joinPath(presPart, exist.target) : 'ppt/commentAuthors.xml'] = `${XML}<p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">${Array.from(authorIds).map(([name, id]) => `<p:cmAuthor id="${id}" name="${esc(name)}" initials="${esc(name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 3).toUpperCase() || 'ND')}" lastIdx="${cmtIdx.n}" clrIdx="${id % 8}"/>`).join('')}</p:cmAuthorLst>`;
   }
   parts[relsPath(presPart)] = writeRels(presRels);
   // docProps
@@ -350,10 +468,11 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
     : `${XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escT(title)}</dc:title><dc:creator>P.Office Slide</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
   if (!zip.file('docProps/app.xml')) parts['docProps/app.xml'] = `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>P.Office Slide</Application><Slides>${m.slides.length}</Slides></Properties>`;
   if (!zip.file('_rels/.rels')) parts['_rels/.rels'] = writeRels([{ id: 'rId1', type: REL('officeDocument'), target: 'ppt/presentation.xml' }, { id: 'rId2', type: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', target: 'docProps/core.xml' }, { id: 'rId3', type: REL('extended-properties'), target: 'docProps/app.xml' }]);
+  Object.assign(parts, c.extra);
   for (const [p, x] of Object.entries(parts)) zip.file(p, x);
   for (const md of c.media) zip.file(md.path, md.data);
   // content types
-  const CT: Record<string, string> = { presentation: 'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml', slide: 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml', slideLayout: 'application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml', slideMaster: 'application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml', notesSlide: 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml', notesMaster: 'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml', theme: 'application/vnd.openxmlformats-officedocument.theme+xml', presProps: 'application/vnd.openxmlformats-officedocument.presentationml.presProps+xml', viewProps: 'application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml', tableStyles: 'application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml', core: 'application/vnd.openxmlformats-package.core-properties+xml', app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml' };
+  const CT: Record<string, string> = { chart: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', comments: 'application/vnd.openxmlformats-officedocument.presentationml.comments+xml', commentAuthors: 'application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml', presentation: 'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml', slide: 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml', slideLayout: 'application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml', slideMaster: 'application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml', notesSlide: 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml', notesMaster: 'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml', theme: 'application/vnd.openxmlformats-officedocument.theme+xml', presProps: 'application/vnd.openxmlformats-officedocument.presentationml.presProps+xml', viewProps: 'application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml', tableStyles: 'application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml', core: 'application/vnd.openxmlformats-package.core-properties+xml', app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml' };
   const DEF: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', xml: 'application/xml', rels: 'application/vnd.openxmlformats-package.relationships+xml' };
   const ctOrig = await text('[Content_Types].xml');
   const defaults = new Map<string, string>(); const overrides = new Map<string, string>();
@@ -364,7 +483,8 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
     if (p.startsWith('ppt/media/') && DEF[ext] && !defaults.has(ext)) defaults.set(ext, DEF[ext]);
     const set = (t: string) => overrides.set('/' + p, t);
-    if (/^ppt\/slides\/slide\d+\.xml$/.test(p)) set(CT.slide); else if (/^ppt\/slideLayouts\//.test(p) && p.endsWith('.xml')) set(CT.slideLayout); else if (/^ppt\/slideMasters\//.test(p) && p.endsWith('.xml')) set(CT.slideMaster);
+    if (/^ppt\/charts\/chart\d+\.xml$/.test(p)) set(CT.chart); else if (/^ppt\/comments\/comment\d+\.xml$/.test(p)) set(CT.comments); else if (p === 'ppt/commentAuthors.xml') set(CT.commentAuthors);
+    else if (/^ppt\/slides\/slide\d+\.xml$/.test(p)) set(CT.slide); else if (/^ppt\/slideLayouts\//.test(p) && p.endsWith('.xml')) set(CT.slideLayout); else if (/^ppt\/slideMasters\//.test(p) && p.endsWith('.xml')) set(CT.slideMaster);
     else if (/^ppt\/notesSlides\//.test(p) && p.endsWith('.xml')) set(CT.notesSlide); else if (/^ppt\/notesMasters\//.test(p) && p.endsWith('.xml')) set(CT.notesMaster); else if (/^ppt\/theme\//.test(p) && p.endsWith('.xml')) set(CT.theme);
     else if (p === 'ppt/presentation.xml') set(CT.presentation); else if (p === 'ppt/presProps.xml') set(CT.presProps); else if (p === 'ppt/viewProps.xml') set(CT.viewProps); else if (p === 'ppt/tableStyles.xml') set(CT.tableStyles); else if (p === 'docProps/core.xml') set(CT.core); else if (p === 'docProps/app.xml') set(CT.app);
   });

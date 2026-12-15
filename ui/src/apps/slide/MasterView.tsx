@@ -1,6 +1,6 @@
 import { ImageIcon } from 'lucide-react';
 import type { Layout, Ph } from './model';
-import { MasterDecor, phStyle, type Deck } from './SlideView';
+import { MasterDecor, phStyle, sizeOf, type Deck } from './SlideView';
 
 const SAMPLE: Record<Ph['type'], string> = {
   title: 'Bấm để sửa kiểu tiêu đề mẫu',
@@ -30,8 +30,8 @@ export function MasterCanvas({ deck, layout, scale, sel, onSel, onPh, editable }
     window.addEventListener('mouseup', up);
   };
   return (
-    <div className="slide-box" style={{ width: 960 * scale, height: 540 * scale }}>
-      <div className="slide master" style={{ transform: `scale(${scale})`, background: deck.master.bg }} onMouseDown={() => onSel?.(null)}>
+    <div className="slide-box" style={{ width: sizeOf(deck).w * scale, height: sizeOf(deck).h * scale }}>
+      <div className="slide master" style={{ transform: `scale(${scale})`, width: sizeOf(deck).w, height: sizeOf(deck).h, background: deck.master.bg }} onMouseDown={() => onSel?.(null)}>
         <MasterDecor deck={deck} layout={layout} />
         {layout.ph.map((ph, i) => (
           <div key={i} className={'mph' + (sel === i ? ' sel' : '')} style={{ ...phStyle(ph, deck.master), fontSize: ph.type === 'title' ? ph.size : ph.size * 0.85 }} onMouseDown={(e) => drag(e, i, 'move')}>

@@ -9,15 +9,15 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForSelector('.doc-tab:has-text("sample1.pptx")');
   await page.waitForFunction(() => document.querySelectorAll('.thumbs .thumb').length === 6, null, { timeout: 10000 });
   expect.ok(/Slide/.test(await page.title()), 'tiêu đề: ' + (await page.title()));
-  step('6 trang chiếu, tiêu đề trang 1, thanh thông tin báo bảng/biểu đồ, trang 5 ẩn, có 3 phần');
-  expect.match(await page.$eval('.info-bar', (e) => e.textContent), /Bảng|Biểu đồ/);
+  step('6 trang chiếu, tiêu đề trang 1, không còn thanh thông tin (bảng/biểu đồ đã sửa được), trang 5 ẩn, có 3 phần');
+  expect.equal(await page.$('.info-bar'), null);
   expect.equal(await page.$eval('.thumb.hidden .num', (e) => e.textContent), '5');
   const titles = await page.$$eval('.thumbs .thumb .sl-ph', (els) => els.map((e) => e.textContent.trim()).filter(Boolean));
   expect.ok(titles.includes('BÁO CÁO TỔNG KẾT 2026'), 'thiếu tiêu đề trang 1: ' + titles.slice(0, 4).join(' | '));
   expect.ok(titles.includes('Kết quả chính'), 'thiếu tiêu đề trang 2');
   const secs = await page.$$eval('.thumbs .sec-h', (els) => els.map((e) => e.textContent));
   expect.ok(secs.some((t) => /Mở đầu/.test(t)) && secs.some((t) => /Định hướng/.test(t)), 'phần: ' + secs.join(' | '));
-  step('trang 2: hình khối, hộp văn bản, chuyển tiếp Đẩy; trang 3: ảnh + bảng giữ nguyên');
+  step('trang 2: hình khối, hộp văn bản, chuyển tiếp Đẩy; trang 3: ảnh + bảng sửa được');
   await page.click('.thumbs .thumb >> nth=1');
   await page.waitForFunction(() => /Trang chiếu 2\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
   const kinds = await page.$$eval('.slide-stage .sl-shape svg > *', (els) => els.map((e) => e.tagName));
@@ -26,7 +26,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.click('.thumbs .thumb >> nth=2');
   await page.waitForFunction(() => /Trang chiếu 3\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
   expect.ok(await page.$('.slide-stage .sl-shape image'), 'thiếu ảnh');
-  expect.match(await page.$eval('.slide-stage .sl-shape.keep .keep-label', (e) => e.textContent), /Bảng/);
+  expect.deepEqual(await page.$$eval('.slide-stage .sl-shape.tbl tr:first-child td', (els) => els.map((e) => e.textContent)), ['Hạng mục', 'Kế hoạch', 'Thực hiện']);
   step('sửa tiêu đề trang 1 → Chưa lưu; Ctrl+S tải xuống; python-pptx đọc lại');
   await page.click('.thumbs .thumb >> nth=0');
   await page.waitForFunction(() => /Trang chiếu 1\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
