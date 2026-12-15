@@ -122,6 +122,18 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+
+  /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
+  const [autoSave, setAutoSave] = useState(false);
+  const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canAutoSave = !!(fileRef?.handle || fileRef?.path);
+  useEffect(() => {
+    if (!autoSave || !dirty || !canAutoSave) return;
+    if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    autoSaveRef.current = setTimeout(() => { void doSave(false); }, 2000);
+    return () => { if (autoSaveRef.current) clearTimeout(autoSaveRef.current); };
+  }, [autoSave, dirty, snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleAutoSave = () => { const v = !autoSave; setAutoSave(v); notify(v ? (canAutoSave ? 'Tự lưu: Bật' : 'Tự lưu đã bật: sẽ tự ghi sau khi tệp được lưu lên máy lần đầu (Ctrl+S).') : 'Tự lưu: Tắt'); };
   const insertPicture = (file: File) => {
     const r = new FileReader();
     r.onload = () => {
@@ -600,6 +612,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onSaveAs={() => void doSave(true)}
         onNew={newDoc}
         dirty={dirty}
+        autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}
         belowRibbon={unsupported.length > 0 && (
           <div className="info-bar" role="status">
             <Info size={14} /> Tệp có thành phần P.Office chưa chỉnh sửa được: {unsupported.join(', ')}. Các phần này được giữ nguyên khi lưu.

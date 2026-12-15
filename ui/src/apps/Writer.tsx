@@ -456,6 +456,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const doOpen = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
+  /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
+  const [autoSave, setAutoSave] = useState(false);
+  const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canAutoSave = !!(fileRef?.handle || fileRef?.path);
+  useEffect(() => {
+    if (!autoSave || !dirty || !canAutoSave) return;
+    if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    autoSaveRef.current = setTimeout(() => { void doSave(false); }, 2000);
+    return () => { if (autoSaveRef.current) clearTimeout(autoSaveRef.current); };
+  }, [autoSave, dirty, changeTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleAutoSave = () => { const v = !autoSave; setAutoSave(v); notify(v ? (canAutoSave ? 'Tự lưu: Bật' : 'Tự lưu đã bật: sẽ tự ghi sau khi tệp được lưu lên máy lần đầu (Ctrl+S).') : 'Tự lưu: Tắt'); };
+
   /* ---------- thực thi lệnh ---------- */
   const restore = () => {
     const r = savedRange.current;
@@ -1910,6 +1922,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         onSaveAs={() => void doSave(true)}
         onNew={newDoc}
         dirty={dirty}
+        autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}
         belowRibbon={unsupported.length > 0 ? (
           <div className="info-bar" role="status">
             <Info size={14} /> Tệp có thành phần P.Office chưa chỉnh sửa được: {unsupported.join(', ')}. Các phần này được giữ nguyên khi lưu.

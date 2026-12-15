@@ -39,6 +39,8 @@ export interface ShellProps {
   onSave?: () => void;
   onSaveAs?: () => void;
   dirty?: boolean;
+  /** công tắc Tự lưu trên thanh truy cập nhanh */
+  autoSave?: { on: boolean; toggle: () => void; ready: boolean };
 }
 
 type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
@@ -165,6 +167,11 @@ export function Shell(p: ShellProps) {
           {p.meta.short}
         </button>
         <div className="qat">
+          {p.autoSave && (
+            <button className={'autosave' + (p.autoSave.on ? ' on' : '')} title={p.autoSave.on ? (p.autoSave.ready ? 'Tự lưu: Bật – tự ghi sau mỗi thay đổi' : 'Tự lưu: Bật – sẽ hoạt động sau khi tệp được lưu lên máy') : 'Tự lưu: Tắt'} onClick={p.autoSave.toggle} aria-pressed={p.autoSave.on}>
+              <span className="sw"><i /></span> Tự lưu
+            </button>
+          )}
           <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
             <Save size={15} />
           </button>

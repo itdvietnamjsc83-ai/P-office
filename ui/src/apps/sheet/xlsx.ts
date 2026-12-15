@@ -5,6 +5,9 @@ import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, Valid, Outline, Setup, BorderK } from './model';
 import { defaultSetup } from './model';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
+import { buildDrawing, drawingRelsXml, geomOf, readDrawing } from './drawing';
+import type { Rel } from '../writer/docx-common';
+import type { Stroke } from './model';
 
 /* ---------- tiện ích XML ---------- */
 const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
@@ -25,8 +28,12 @@ const joinPath = (base: string, target: string) => {
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+/** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
+const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
 const REL = (t: string) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${t}`;
+const MEDIA_CT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp', bmp: 'image/bmp' };
 const CT = {
+  drawing: 'application/vnd.openxmlformats-officedocument.drawing+xml',
   sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',
   wb: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
   styles: 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml',
@@ -238,13 +245,18 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const tab = colorOf(kid(pr, 'tabColor'), theme); if (tab) sd.color = tab;
     if (at(kid(pr, 'pageSetUpPr'), 'fitToPage') === '1') sd.setup.scale = 'fitSheet';
     // sheetViews
+    let splitRaw: { xs: number; ys: number } | null = null;
     const sv = kid(kid(ws, 'sheetViews'), 'sheetView');
     if (sv) {
       const grid = at(sv, 'showGridLines'); const zm = atn(sv, 'zoomScale');
       if (grid === '0' || grid === 'false' || zm) sd.view = { ...(grid === '0' || grid === 'false' ? { gridlines: false } : {}), ...(zm ? { zoom: zm } : {}) };
       const pane = kid(sv, 'pane');
       if (pane && (at(pane, 'state') === 'frozen' || at(pane, 'state') === 'frozenSplit')) { const r = atn(pane, 'ySplit') ?? 0, c = atn(pane, 'xSplit') ?? 0; if (r || c) sd.freeze = { r, c }; }
-      else if (pane) unsupported.add('Chia cửa sổ');
+      else if (pane && at(pane, 'state') === 'split') {
+        const tl = parseAddr(at(pane, 'topLeftCell') ?? '');
+        if (tl && (tl[0] || tl[1])) sd.split = { r: atn(pane, 'ySplit') ? tl[0] : 0, c: atn(pane, 'xSplit') ? tl[1] : 0 }; // ô trên-trái của ngăn dưới-phải là vị trí chia
+        else splitRaw = { xs: (atn(pane, 'xSplit') ?? 0) / 15 - 40, ys: (atn(pane, 'ySplit') ?? 0) / 15 - 24 }; // 1/20 pt từ mép cửa sổ, kể cả tiêu đề 40×24 px
+      }
     }
     // định dạng mặc định
     const fp = kid(ws, 'sheetFormatPr');
@@ -416,12 +428,26 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (printTitles[si]) { const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`; }
     // thành phần chưa hỗ trợ của trang
     const extra: string[] = [];
-    if (kid(ws, 'drawing')) { extra.push('Biểu đồ/ảnh/hình vẽ'); unsupported.add('Biểu đồ, ảnh, hình vẽ'); }
+    if (splitRaw && (splitRaw.xs > 0 || splitRaw.ys > 0)) { const a = geomOf(sd).toAnchor(Math.max(0, splitRaw.xs), Math.max(0, splitRaw.ys)); sd.split = { r: splitRaw.ys > 0 ? a.row : 0, c: splitRaw.xs > 0 ? a.col : 0 }; }
+    const drEl = kid(ws, 'drawing');
+    if (drEl) {
+      const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
+      const drRel = sRels[drid];
+      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd); if (dr.pics.length) sd.pics = dr.pics; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
+    }
     if (kid(ws, 'picture')) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); }
     if (kid(ws, 'oleObjects') || kid(ws, 'controls')) { extra.push('Đối tượng nhúng/điều khiển'); unsupported.add('Đối tượng nhúng, điều khiển biểu mẫu'); }
     if (ws.getElementsByTagNameNS('*', 'sparklineGroups').length) { extra.push('Sparkline'); unsupported.add('Sparkline'); }
     if (kid(ws, 'sortState')) extra.push('Trạng thái sắp xếp');
     if (extra.length) sd.extra = extra;
+  }
+  // siêu dữ liệu riêng của P.Office (nét vẽ tay, hộp kiểm) – không ảnh hưởng Excel
+  const metaRel = Object.values(wbRels).find((r) => r.type === PO_REL);
+  if (metaRel) {
+    try {
+      const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, { ink?: Stroke[]; checks?: string[] }> };
+      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
+    } catch { /* bỏ qua */ }
   }
   return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf };
 }
@@ -589,7 +615,11 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     parts.dimension = `<dimension ref="${rows.size ? `A1:${addr(mr, mc)}` : 'A1'}"/>`;
     // --- sheetViews
     const fr = sd.freeze ?? { r: 0, c: 0 };
-    const pane = fr.r || fr.c ? `<pane${fr.c ? ` xSplit="${fr.c}"` : ''}${fr.r ? ` ySplit="${fr.r}"` : ''} topLeftCell="${addr(fr.r, fr.c)}" activePane="${fr.r && fr.c ? 'bottomRight' : fr.r ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
+    let pane = fr.r || fr.c ? `<pane${fr.c ? ` xSplit="${fr.c}"` : ''}${fr.r ? ` ySplit="${fr.r}"` : ''} topLeftCell="${addr(fr.r, fr.c)}" activePane="${fr.r && fr.c ? 'bottomRight' : fr.r ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
+    if (!pane && sd.split && (sd.split.r || sd.split.c)) {
+      const g = geomOf(sd); let xs = 0, ys = 0; for (let c = 0; c < sd.split.c; c++) xs += g.cw(c); for (let r = 0; r < sd.split.r; r++) ys += g.rh(r);
+      pane = `<pane${sd.split.c ? ` xSplit="${Math.round((xs + 40) * 15)}"` : ''}${sd.split.r ? ` ySplit="${Math.round((ys + 24) * 15)}"` : ''} topLeftCell="${addr(sd.split.r, sd.split.c)}" activePane="${sd.split.r && sd.split.c ? 'bottomRight' : sd.split.r ? 'bottomLeft' : 'topRight'}" state="split"/>`;
+    }
     parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${sd.view?.gridlines === false ? ' showGridLines="0"' : ''}${sd.view?.zoom ? ` zoomScale="${sd.view.zoom}"` : ''} workbookViewId="0">${pane}</sheetView></sheetViews>`;
     const defW = px2w(sd.defColW ?? 96), defH = px2pt(sd.defRowH ?? 24);
     parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="1"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
@@ -629,6 +659,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         const n = Number(v);
         if (v.trim() !== '' && !isNaN(n) && isFinite(n)) return `<c r="${a}"${sAttr}><v>${n}</v></c>`;
         const u = v.toUpperCase(); if (u === 'TRUE' || u === 'FALSE') return `<c r="${a}"${sAttr} t="b"><v>${u === 'TRUE' ? 1 : 0}</v></c>`;
+        if (cell.s?.fmt === 'checkbox') return `<c r="${a}"${sAttr} t="b"><v>${/^(1|true|x|✓)$/i.test(v) ? 1 : 0}</v></c>`;
         if (/^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(v)) return `<c r="${a}"${sAttr} t="e"><v>${v}</v></c>`;
         const d = parseDate(v);
         if (d !== null && !cell.s?.fmt) { const s2 = styles.xfFor({ ...(cell.s ?? {}), fmt: 'date' }); return `<c r="${a}" s="${s2}"><v>${d}</v></c>`; }
@@ -728,6 +759,17 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       put(tPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${tid}" name="${esc(name)}" displayName="${esc(name)}" ref="${refOf(t)}"${t.total ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}><autoFilter ref="${refOf({ ...t, r1: t.total ? t.r1 - 1 : t.r1 })}"/><tableColumns count="${colsT.length}">${colsT.join('')}</tableColumns><tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="${t.banded === false ? 0 : 1}" showColumnStripes="0"/></table>`);
       ensureOverride(tPath, CT.table);
     }
+    // --- phần vẽ: ảnh, nét vẽ tay (PNG), đối tượng giữ nguyên
+    const dRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('drawing'));
+    const dPath = dRelId ? joinPath(path, sRels[dRelId].target) : freshPath(xlDir + 'drawings/', 'drawing', 'xml');
+    const dRelsOrig: Rel[] = dRelId ? Object.entries(readRels(await text(relsPath(dPath)))).map(([id, r]) => ({ id, type: r.type, target: r.target })) : [];
+    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext));
+    if (built) {
+      put(dPath, built.xml); put(relsPath(dPath), drawingRelsXml(built.rels)); ensureOverride(dPath, CT.drawing);
+      built.media.forEach((m) => { zip.file(m.path, m.data); const ext = m.path.slice(m.path.lastIndexOf('.') + 1); ensureDefault(ext, MEDIA_CT[ext] ?? 'image/' + ext); });
+      let id = dRelId; if (!id) { id = `rId${nextSRid++}`; sRels[id] = { type: REL('drawing'), target: relTarget(path, dPath) }; }
+      preserved.drawing = [`<drawing r:id="${id}"/>`];
+    } else if (dRelId) { zip.remove(dPath); zip.remove(relsPath(dPath)); removeOverride(dPath); delete sRels[dRelId]; delete preserved.drawing; }
     // --- ghép worksheet
     const chunks: string[] = [];
     for (const name of SHEET_ORDER) { if (parts[name]) chunks.push(parts[name]); if (preserved[name]) chunks.push(...preserved[name]); }
@@ -738,6 +780,13 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   }
   // --- xóa trang tính gốc không còn
   for (const o of origSheets) if (!usedOrig.has(o.rid) && wbRels[o.rid]) { const p = joinPath(wbPath, wbRels[o.rid].target); zip.remove(p); zip.remove(relsPath(p)); removeOverride(p); delete wbRels[o.rid]; }
+  // --- siêu dữ liệu riêng P.Office (nét vẽ tay, hộp kiểm)
+  const metaSheets: Record<string, { ink?: Stroke[]; checks?: string[] }> = {};
+  for (const sd of book) { const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a); if (sd.ink?.length || checks.length) metaSheets[sd.name] = { ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}) }; }
+  const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
+  const metaPath = xlDir + 'poffice.json';
+  if (Object.keys(metaSheets).length) { put(metaPath, JSON.stringify({ app: 'P.Office Sheet', sheets: metaSheets })); ensureOverride(metaPath, 'application/json'); if (!metaKey) wbRels[`rId${nextRid++}`] = { type: PO_REL, target: relTarget(wbPath, metaPath) }; }
+  else if (metaKey) { zip.remove(metaPath); removeOverride(metaPath); delete wbRels[metaKey]; }
   // --- workbook.xml
   Object.entries(wbRels).forEach(([id, r]) => { if (r.type !== REL('worksheet') && r.type !== REL('sharedStrings') && r.type !== REL('styles')) wbRelLines.push(`<Relationship Id="${id}" Type="${r.type}" Target="${esc(r.target)}"${r.mode ? ` TargetMode="${r.mode}"` : ''}/>`); });
   const stylesRid = Object.keys(wbRels).find((k) => wbRels[k].type === REL('styles')) ?? `rId${nextRid++}`;

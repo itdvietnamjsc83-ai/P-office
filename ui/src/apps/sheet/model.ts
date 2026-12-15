@@ -11,7 +11,7 @@ export type Style = {
 export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string };
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
 export type CF = Rect & { type: 'gt' | 'lt' | 'bar' | 'scale' | 'dup' | 'icons'; v?: number };
-export type Outline = { r0: number; r1: number; collapsed?: boolean };
+export type Outline = { r0: number; r1: number; collapsed?: boolean; /** độ rộng cột trước khi thu gọn (nhóm cột) */ saved?: Record<number, number> };
 export type Valid = Rect & {
   list: string[];
   /** kiểu xác thực XLSX; mặc định 'list' */
@@ -20,6 +20,10 @@ export type Valid = Rect & {
   promptTitle?: string; prompt?: string; errorTitle?: string; error?: string; errorStyle?: 'stop' | 'warning' | 'information';
 };
 export type SChart = { spec: ChartSpec; x: number; y: number };
+/** Ảnh hoặc đối tượng vẽ nổi trên lưới (px theo lưới 100%). raw: XML anchor gốc của đối tượng P.Office chưa hiểu (biểu đồ Excel, hình vẽ…) */
+export type Pic = { id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string };
+/** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */
+export type Stroke = { tool: 'pen' | 'hl'; color: string; width?: number; pts: [number, number][] };
 export type Setup = {
   orient: 'portrait' | 'landscape';
   paper: 'A4' | 'A3' | 'A5' | 'Letter';
@@ -33,6 +37,8 @@ export type SheetData = {
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[]; tableStyle?: Rect & { total?: boolean; banded?: boolean; name?: string };
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];
+  /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
+  pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */
   breaks?: { rows: number[]; cols: number[] };
   /** độ rộng cột / chiều cao hàng mặc định của trang (px), nếu khác CW/RH */

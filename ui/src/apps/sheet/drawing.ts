@@ -1,0 +1,144 @@
+/* Phần vẽ (xl/drawings/drawingN.xml) của trang tính: ảnh, nét vẽ tay (ghi thành PNG) và đối tượng giữ nguyên.
+   Dùng chung tiện ích XML với bộ đọc/ghi DOCX. */
+import type JSZip from 'jszip';
+import { at, atn, b64ToBytes, bytesToB64, esc, joinPath, kid, kids, parseXml, readRels, relsPath, ser, writeRels, REL } from '../writer/docx-common';
+import type { Rel } from '../writer/docx-common';
+import type { Pic, SheetData, Stroke } from './model';
+import { CW, RH } from './model';
+
+export const EMU_PX = 9525;
+const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MIME_EXT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff' };
+export const INK_NAME = 'P.Office Ink';
+
+/** Hình học lưới: px cộng dồn theo cột/hàng (lưới 100%, kể cả tiêu đề 40×24 không tính) */
+export const geomOf = (sd: SheetData) => {
+  const cw = (c: number) => sd.colW?.[c] ?? sd.defColW ?? CW;
+  const rh = (r: number) => sd.rowH?.[r] ?? sd.defRowH ?? RH;
+  const toPx = (col: number, colOff: number, row: number, rowOff: number) => {
+    let x = 0; for (let c = 0; c < col; c++) x += cw(c);
+    let y = 0; for (let r = 0; r < row; r++) y += rh(r);
+    return { x: x + colOff / EMU_PX, y: y + rowOff / EMU_PX };
+  };
+  const toAnchor = (x: number, y: number) => {
+    let c = 0, acc = 0; while (c < 16000 && acc + cw(c) <= x) { acc += cw(c); c++; }
+    const colOff = Math.round((x - acc) * EMU_PX);
+    let r = 0, accY = 0; while (r < 1000000 && accY + rh(r) <= y) { accY += rh(r); r++; }
+    const rowOff = Math.round((y - accY) * EMU_PX);
+    return { col: c, colOff, row: r, rowOff };
+  };
+  return { cw, rh, toPx, toAnchor };
+};
+
+const markerOf = (el: Element | null) => ({ col: atn(el, 'col') ?? +(kid(el, 'col')?.textContent ?? 0), colOff: +(kid(el, 'colOff')?.textContent ?? 0), row: atn(el, 'row') ?? +(kid(el, 'row')?.textContent ?? 0), rowOff: +(kid(el, 'rowOff')?.textContent ?? 0) });
+
+/** Đọc phần vẽ của một trang tính → ảnh + đối tượng giữ nguyên; kèm danh sách nhãn chưa hỗ trợ */
+export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData): Promise<{ pics: Pic[]; unsupported: string[] }> {
+  const pics: Pic[] = []; const unsupported: string[] = [];
+  const f = zip.file(drawingPath); if (!f) return { pics, unsupported };
+  const doc = parseXml(await f.async('string')).documentElement;
+  const rels = readRels(await zip.file(relsPath(drawingPath))?.async('string'));
+  const g = geomOf(sd);
+  let n = 0;
+  for (const anc of Array.from(doc.children)) {
+    const kind = anc.localName; // twoCellAnchor | oneCellAnchor | absoluteAnchor
+    if (!/Anchor$/.test(kind)) continue;
+    n++;
+    let x = 0, y = 0, w = 0, h = 0;
+    if (kind === 'absoluteAnchor') { const pos = kid(anc, 'pos'), ext = kid(anc, 'ext'); x = (atn(pos, 'x') ?? 0) / EMU_PX; y = (atn(pos, 'y') ?? 0) / EMU_PX; w = (atn(ext, 'cx') ?? 0) / EMU_PX; h = (atn(ext, 'cy') ?? 0) / EMU_PX; }
+    else {
+      const fm = markerOf(kid(anc, 'from')); const p0 = g.toPx(fm.col, fm.colOff, fm.row, fm.rowOff); x = p0.x; y = p0.y;
+      if (kind === 'twoCellAnchor') { const to = markerOf(kid(anc, 'to')); const p1 = g.toPx(to.col, to.colOff, to.row, to.rowOff); w = p1.x - x; h = p1.y - y; }
+      else { const ext = kid(anc, 'ext'); w = (atn(ext, 'cx') ?? 0) / EMU_PX; h = (atn(ext, 'cy') ?? 0) / EMU_PX; }
+    }
+    const pic = kid(anc, 'pic');
+    const base: Pic = { id: `d${n}`, x: Math.round(x), y: Math.round(y), w: Math.max(4, Math.round(w)), h: Math.max(4, Math.round(h)) };
+    if (pic) {
+      const name = at(kid(kid(pic, 'nvPicPr'), 'cNvPr'), 'name') ?? '';
+      const blip = kid(kid(pic, 'blipFill'), 'blip');
+      const rid = blip?.getAttributeNS(R, 'embed') ?? blip?.getAttribute('r:embed') ?? '';
+      const rel = rels.find((r) => r.id === rid);
+      const mediaPath = rel ? joinPath(drawingPath, rel.target) : '';
+      const mf = mediaPath ? zip.file(mediaPath) : null;
+      const ext = mediaPath.slice(mediaPath.lastIndexOf('.') + 1).toLowerCase();
+      if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await mf.async('uint8array'))}` });
+      else { pics.push({ ...base, name, raw: ser(anc), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
+      continue;
+    }
+    const gf = kid(anc, 'graphicFrame'); const sp = kid(anc, 'sp'); const grp = kid(anc, 'grpSp'); const cxn = kid(anc, 'cxnSp'); const alt = kid(anc, 'AlternateContent') ?? kid(anc, 'contentPart');
+    let label = 'Đối tượng vẽ';
+    if (gf) { const uri = kid(kid(kid(gf, 'graphic'), 'graphicData'), '*' as never) as Element | null; const u = at(kid(kid(gf, 'graphic'), 'graphicData'), 'uri') ?? ''; label = /chart/.test(u) ? 'Biểu đồ' : /diagram/.test(u) ? 'SmartArt' : /ole/.test(u) ? 'Đối tượng nhúng' : 'Khung đồ họa'; void uri; }
+    else if (sp) { label = kid(sp, 'txBody') ? 'Hộp văn bản / hình có chữ' : 'Hình vẽ'; }
+    else if (grp) label = 'Nhóm hình';
+    else if (cxn) label = 'Đường nối';
+    else if (alt) label = 'Nét vẽ / đối tượng mở rộng';
+    const nm = at(anc.getElementsByTagNameNS('*', 'cNvPr')[0], 'name');
+    pics.push({ ...base, name: nm, raw: ser(anc), label });
+    unsupported.push(label);
+  }
+  return { pics, unsupported };
+}
+
+/** Vẽ các nét tay ra PNG (chỉ khi có canvas – trình duyệt); trả null nếu không vẽ được */
+export async function rasterInk(strokes: Stroke[]): Promise<{ png: Uint8Array; x: number; y: number; w: number; h: number } | null> {
+  if (!strokes.length || typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of strokes) for (const [x, y] of s.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const pad = 12; x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad)); x1 = Math.ceil(x1 + pad); y1 = Math.ceil(y1 + pad);
+  const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2;
+  let ctx: CanvasRenderingContext2D | null = null; try { ctx = cv.getContext('2d'); } catch { return null; } if (!ctx) return null;
+  ctx.scale(2, 2); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    ctx.strokeStyle = s.color; ctx.globalAlpha = s.tool === 'hl' ? 0.4 : 1; ctx.lineWidth = s.width ?? (s.tool === 'hl' ? 18 : 3);
+    ctx.beginPath(); s.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x - x0, y - y0) : ctx.moveTo(x - x0, y - y0))); ctx.stroke();
+  }
+  const url = cv.toDataURL('image/png');
+  return { png: b64ToBytes(url.split(',')[1]), x: x0, y: y0, w, h };
+}
+
+export interface DrawingWrite { path: string; xml: string; rels: Rel[]; media: { path: string; data: Uint8Array }[]; }
+
+/** Dựng XML phần vẽ từ ảnh/đối tượng của trang. origRels: quan hệ gốc của phần vẽ (giữ cho ảnh đã có và đối tượng raw). */
+export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string): Promise<DrawingWrite | null> {
+  const g = geomOf(sd);
+  const rels: Rel[] = origRels.slice();
+  const media: DrawingWrite['media'] = [];
+  const parts: string[] = [];
+  let relN = rels.length + 1, id = 1;
+  const nextRel = () => { let r = 'rId' + relN++; while (rels.some((x) => x.id === r)) r = 'rId' + relN++; return r; };
+  const anchorXml = (p: { x: number; y: number; w: number; h: number }) => { const a = g.toAnchor(p.x, p.y), b = g.toAnchor(p.x + p.w, p.y + p.h); return `<xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.colOff}</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>${a.rowOff}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${b.col}</xdr:col><xdr:colOff>${b.colOff}</xdr:colOff><xdr:row>${b.row}</xdr:row><xdr:rowOff>${b.rowOff}</xdr:rowOff></xdr:to>`; };
+  const picXml = (p: { x: number; y: number; w: number; h: number; name?: string }, rid: string) => `<xdr:twoCellAnchor editAs="oneCell">${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
+  const addMedia = (src: string) => {
+    const m = src.match(/^data:(image\/[a-z+.-]+);base64,(.*)$/s); if (!m) return null;
+    const ext = m[1] === 'image/jpeg' ? 'jpeg' : m[1] === 'image/gif' ? 'gif' : m[1] === 'image/svg+xml' ? 'svg' : m[1] === 'image/webp' ? 'webp' : 'png';
+    const path = nextMedia(ext); media.push({ path, data: b64ToBytes(m[2]) });
+    const rid = nextRel(); rels.push({ id: rid, type: REL('image'), target: '../media/' + path.slice(path.lastIndexOf('/') + 1) });
+    return rid;
+  };
+  for (const p of sd.pics ?? []) {
+    if (p.raw) {
+      // đối tượng giữ nguyên – cập nhật vị trí nếu đã di chuyển
+      let raw = p.raw.replace(/\s+xmlns(:\w+)?="[^"]*"/g, (m) => (/xmlns:(xdr|a|r|mc|c|p14|a14|x14|cx|cx1|cx2|cx3|cx4|cx5|cx6|cx7|cx8|cx9)=/.test(m) ? '' : m));
+      const pre = /<(\w+:)?from>/.exec(raw)?.[1] ?? '';
+      const ax = anchorXml(p).replace(/xdr:/g, pre);
+      if (new RegExp(`<${pre}to>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}to>`), ax);
+      else if (pre !== null && new RegExp(`<${pre}from>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}from>`), ax.slice(0, ax.indexOf(`<${pre}to>`)));
+      parts.push(raw); continue;
+    }
+    if (!p.src) continue;
+    const rid = p.rid && origRels.some((r) => r.id === p.rid) ? p.rid : addMedia(p.src);
+    if (rid) parts.push(picXml(p, rid));
+  }
+  if (sd.ink?.length) {
+    const r = await rasterInk(sd.ink);
+    if (r) { const rid = addMedia(`data:image/png;base64,${bytesToB64(r.png)}`); if (rid) parts.push(picXml({ x: r.x, y: r.y, w: r.w, h: r.h, name: INK_NAME }, rid)); }
+  }
+  if (!parts.length) return null;
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="${XDR}" xmlns:a="${A}" xmlns:r="${R}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">${parts.join('')}</xdr:wsDr>`;
+  return { path: drawingPath, xml, rels, media };
+}
+export const drawingRelsXml = (rels: Rel[]) => writeRels(rels);
+export { kids };

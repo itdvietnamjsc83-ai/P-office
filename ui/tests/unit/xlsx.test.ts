@@ -81,8 +81,8 @@ describe('XLSX đọc', () => {
     expect(f.names.Don_gia).toBe("'Dữ liệu'!$C$2:$C$5");
     const t = f.book[1];
     expect(t.tableStyle).toMatchObject({ r0: 0, c0: 0, r1: 6, c1: 2, name: 'BangDoanhThu', banded: true });
-    expect(t.extra).toContain('Biểu đồ/ảnh/hình vẽ');
-    expect(f.unsupported).toContain('Biểu đồ, ảnh, hình vẽ');
+    expect(t.extra).toContain('Đối tượng vẽ: Biểu đồ');
+    expect(f.unsupported).toContain('Biểu đồ');
     expect(f.book[2].hidden).toBe(true);
   });
   it('tính được công thức đọc vào; hàm chưa hỗ trợ dùng giá trị đã tính', async () => {
@@ -125,7 +125,7 @@ describe('XLSX ghi', () => {
     expect(again.book[0].cells.H1.s).toMatchObject({ b: true, fill: '#FDE68A' });
     expect(again.book[0].cells.A1.s).toEqual(f.book[0].cells.A1.s);
     expect(again.book[1].tableStyle?.name).toBe('BangDoanhThu');
-    expect(again.unsupported).toContain('Biểu đồ, ảnh, hình vẽ');
+    expect(again.unsupported).toContain('Biểu đồ');
   });
   it('ghi sổ mới từ đầu: kiểu, gộp, cố định, lọc, ghi chú, liên kết, bảng, ĐK, xác thực, in ấn', async () => {
     const s: SheetData = { name: 'Báo cáo', cells: {}, setup: { ...defaultSetup(), orient: 'landscape', printArea: 'A1:D10', header: 'Công ty ABC', footer: 'Trang &[Page]' }, color: '#3C81B5', freeze: { r: 1, c: 0 }, colW: { 0: 200, 2: 0 }, rowH: { 0: 36 } };
