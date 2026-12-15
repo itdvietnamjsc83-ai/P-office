@@ -52,7 +52,7 @@ const defaultSetup = (): Setup => ({
   orient: 'portrait', paper: 'A4', scale: 'none', margins: [1.9, 1.8, 1.9, 1.8], centerH: false, centerV: false,
   header: '&[Tab]', footer: 'Trang &[Page] / &[Pages]', gridlines: false, headings: false, printArea: '', titleRows: '$1:$1', firstPage: 'Tự động',
 });
-const FILLS = ['#ffffff', '#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e6f4f1', '#0F766E', '#283593', '#9D174D', '#f1f5f9', '#cbd5e1'];
+const FILLS = ['#ffffff', '#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e6f4f1', '#0F766E', '#3C81B5', '#9D174D', '#f1f5f9', '#cbd5e1'];
 
 function monthSheet(name: string, k: number): SheetData {
   const cells: Record<string, Cell> = {};
@@ -836,7 +836,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
       for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) {
         const a = addr(r, c);
         const cell = S.cells[a] ?? { v: '' };
-        cell.s = { ...(cell.s ?? {}), ...(r === x.r0 ? { b: true, fill: '#283593', color: '#ffffff' } : { fill: (r - x.r0) % 2 ? '#ffffff' : '#e8eaf6' }), bb: 'thin' };
+        cell.s = { ...(cell.s ?? {}), ...(r === x.r0 ? { b: true, fill: '#3C81B5', color: '#ffffff' } : { fill: (r - x.r0) % 2 ? '#ffffff' : '#e3f0f9' }), bb: 'thin' };
         S.cells[a] = cell;
       }
       S.filter = { ...x, hide: {} };
@@ -1080,7 +1080,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
       t.r1 = r; t.total = true;
       return b;
     });
-    const band = (on: boolean) => commit((b) => { const t = b[active].tableStyle!; t.banded = !on; for (let r = t.r0 + 1; r <= t.r1 - (t.total ? 1 : 0); r++) for (let c = t.c0; c <= t.c1; c++) { const a = addr(r, c); const cell = b[active].cells[a] ?? { v: '' }; cell.s = { ...(cell.s ?? {}), fill: on ? undefined : (r - t.r0) % 2 ? '#ffffff' : '#e8eaf6' }; b[active].cells[a] = cell; } return b; });
+    const band = (on: boolean) => commit((b) => { const t = b[active].tableStyle!; t.banded = !on; for (let r = t.r0 + 1; r <= t.r1 - (t.total ? 1 : 0); r++) for (let c = t.c0; c <= t.c1; c++) { const a = addr(r, c); const cell = b[active].cells[a] ?? { v: '' }; cell.s = { ...(cell.s ?? {}), fill: on ? undefined : (r - t.r0) % 2 ? '#ffffff' : '#e3f0f9' }; b[active].cells[a] = cell; } return b; });
     tabs.push({ id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
       { id: 'tprops', label: 'Thuộc tính', items: [stack([sm({ id: 'tname', label: `Tên bảng: ${tbl.name ?? 'Bảng1'}`, icon: Tag, onClick: () => notify('Đổi tên bảng: dùng Quản lý tên (bản sau cho sửa trực tiếp).') })], [sm({ id: 'tsel', label: `Vùng: ${addr(tbl.r0, tbl.c0)}:${addr(tbl.r1, tbl.c1)}`, icon: Table, onClick: () => selectRect(tbl) })])] },
       { id: 'ttools', label: 'Công cụ', items: [stack([sm({ id: 'tdup', label: 'Xóa trùng lặp', icon: Trash2, onClick: () => { selectRect(tbl); notify('Chọn Dữ liệu › Xóa trùng lặp để xử lý bảng.'); } })], [sm({ id: 'tconv', label: 'Chuyển về vùng thường', icon: ArrowRightLeft, onClick: () => { setSheet((S) => { delete S.tableStyle; delete S.filter; }, false); notify('Đã chuyển bảng về vùng dữ liệu thường (giữ định dạng).'); } })])] },

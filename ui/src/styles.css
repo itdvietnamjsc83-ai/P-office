@@ -1,7 +1,7 @@
 /* ===== Biến giao diện ===== */
 :root {
-  --acc: #283593;
-  --soft: #e8eaf6;
+  --acc: #3C81B5;
+  --soft: #e3f0f9;
   --bg: #f3f5f8;
   --panel: #ffffff;
   --panel2: #f8fafc;
@@ -138,16 +138,16 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .cover-ed { text-align: center; }
 .cv-agency { font-size: 12pt; }
 .cv-kicker { margin-top: 30mm; font-size: 15pt; font-weight: 700; letter-spacing: 2px; }
-.ed h1.title { font-size: 22pt; color: var(--a1, #283593); line-height: 1.3; }
+.ed h1.title { font-size: 22pt; color: var(--a1, #3C81B5); line-height: 1.3; }
 .cv-sub { font-size: 14pt; font-style: italic; }
 .cv-place { margin-top: 40mm; font-style: italic; }
-.ed h1 { font-size: 15pt; color: var(--a1, #283593); margin: 14px 0 6px; font-family: var(--hfont, inherit), serif; }
+.ed h1 { font-size: 15pt; color: var(--a1, #3C81B5); margin: 14px 0 6px; font-family: var(--hfont, inherit), serif; }
 .ed h2 { font-size: 13.5pt; margin: 10px 0 4px; font-family: var(--hfont, inherit), serif; }
 .ed h3 { font-size: 13pt; font-style: italic; margin: 8px 0 4px; }
 .ed p { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
 .tbl { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12pt; }
 .tbl td, .tbl th { border: 1px solid #64748b; padding: 3px 6px; text-align: left; vertical-align: top; }
-.tbl.t-blue th { background: #283593; color: #fff; }
+.tbl.t-blue th { background: #3C81B5; color: #fff; }
 .tbl.t-band th { background: #0f766e; color: #fff; }
 .tbl.t-band tr:nth-child(odd) td { background: #e6f4f1; }
 .textbox { border: 1px solid #64748b; padding: 6px 10px; display: inline-block; min-width: 140px; }
@@ -343,7 +343,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .pp-page { position: relative; width: 360px; background: #fff; color: #1e293b; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); overflow: hidden; padding: 7% 9%; }
 .pp-page.sheet { width: 420px; padding: 5%; }
 .pp-content { zoom: 0.42; display: block; font-family: 'Times New Roman', serif; font-size: 13pt; }
-.pp-content h1 { font-size: 15pt; color: #283593; }
+.pp-content h1 { font-size: 15pt; color: #3C81B5; }
 .pp-num, .pp-hdr { position: absolute; left: 0; right: 0; text-align: center; font-size: 9px; color: #64748b; }
 .pp-num { bottom: 8px; }
 .pp-hdr { top: 6px; }
@@ -398,7 +398,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .center-top { height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; padding: 0 24px; }
 .brand { font-weight: 800; font-size: 16px; display: flex; align-items: center; gap: 10px; }
 .brand small { font-weight: 400; color: var(--muted); }
-.brand-mark { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #283593, #0f766e 55%, #9d174d); color: #fff; display: grid; place-items: center; }
+.brand-mark { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #3C81B5, #0f766e 55%, #9d174d); color: #fff; display: grid; place-items: center; }
 .center-search { flex: 1; max-width: 520px; margin: 0 auto; display: flex; gap: 6px; align-items: center; border: 1px solid var(--line2); border-radius: 8px; padding: 0 10px; height: 34px; background: var(--panel2); }
 .center-search input { flex: 1; border: 0; background: transparent; outline: none; }
 .po-center-main { max-width: 1080px; margin: 0 auto; padding: 24px; }

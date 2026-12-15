@@ -65,7 +65,7 @@ export interface AppMeta {
 }
 
 export const APPS: Record<Exclude<AppId, 'center'>, AppMeta> = {
-  writer: { id: 'writer', name: 'P.Office Writer', short: 'W', accent: '#283593', soft: '#e8eaf6' },
+  writer: { id: 'writer', name: 'P.Office Writer', short: 'W', accent: '#3C81B5', soft: '#e3f0f9' },
   sheet: { id: 'sheet', name: 'P.Office Sheet', short: 'S', accent: '#0F766E', soft: '#e6f4f1' },
   slide: { id: 'slide', name: 'P.Office Slide', short: 'P', accent: '#9D174D', soft: '#fbeaf1' },
 };

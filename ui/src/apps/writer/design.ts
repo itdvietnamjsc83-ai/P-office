@@ -2,7 +2,7 @@
 
 export interface Palette { id: string; name: string; c: string[] } // 6 màu nhấn
 export const PALETTES: Palette[] = [
-  { id: 'poffice', name: 'P.Office', c: ['#283593', '#0F766E', '#9D174D', '#B45309', '#475569', '#7C3AED'] },
+  { id: 'poffice', name: 'P.Office', c: ['#3C81B5', '#0F766E', '#9D174D', '#B45309', '#475569', '#7C3AED'] },
   { id: 'hanhchinh', name: 'Hành chính', c: ['#111827', '#1F2937', '#374151', '#7F1D1D', '#1E3A8A', '#4B5563'] },
   { id: 'xanhbien', name: 'Xanh biển', c: ['#0369A1', '#0E7490', '#1D4ED8', '#0891B2', '#2563EB', '#155E75'] },
   { id: 'xanhla', name: 'Xanh lá', c: ['#15803D', '#4D7C0F', '#047857', '#65A30D', '#166534', '#0F766E'] },
@@ -59,7 +59,7 @@ export const WATERMARKS: { name: string; w: Watermark }[] = [
   { name: 'KHẨN', w: { text: 'KHẨN', color: '#dc2626', opacity: 0.25, diagonal: false, font: 'Times New Roman' } },
   { name: 'MẪU', w: { text: 'MẪU', color: '#64748b', opacity: 0.3, diagonal: true, font: 'Arial' } },
   { name: 'KHÔNG SAO CHÉP', w: { text: 'KHÔNG SAO CHÉP', color: '#94a3b8', opacity: 0.3, diagonal: true, font: 'Arial' } },
-  { name: 'TÀI LIỆU NỘI BỘ', w: { text: 'TÀI LIỆU NỘI BỘ', color: '#283593', opacity: 0.2, diagonal: true, font: 'Arial' } },
+  { name: 'TÀI LIỆU NỘI BỘ', w: { text: 'TÀI LIỆU NỘI BỘ', color: '#3C81B5', opacity: 0.2, diagonal: true, font: 'Arial' } },
 ];
 
 export const PAGE_COLORS = [

@@ -57,7 +57,7 @@ export interface PageBorder {
 }
 
 export const NO_BORDER: PageBorder = {
-  setting: 'none', line: 'single', color: '#283593', width: 1.5, art: null, artWidth: 16, corner: null,
+  setting: 'none', line: 'single', color: '#3C81B5', width: 1.5, art: null, artWidth: 16, corner: null,
   sides: { t: true, r: true, b: true, l: true }, measure: 'edge', offset: 24,
 };
 
@@ -156,9 +156,9 @@ export const CORNERS: CornerDef[] = [
 /* ---------- Khung mẫu ---------- */
 const mk = (p: Partial<PageBorder>): PageBorder => ({ ...NO_BORDER, setting: 'box', ...p });
 export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
-  { name: 'Hành chính – nét đôi', b: mk({ line: 'double', color: '#283593', width: 0.75 }) },
+  { name: 'Hành chính – nét đôi', b: mk({ line: 'double', color: '#3C81B5', width: 0.75 }) },
   { name: 'Luận văn – đậm ngoài mảnh trong', b: mk({ line: 'thickThinM', color: '#111827', width: 1.5 }) },
-  { name: 'Báo cáo – mảnh ngoài đậm trong', b: mk({ line: 'thinThickM', color: '#283593', width: 1.5 }) },
+  { name: 'Báo cáo – mảnh ngoài đậm trong', b: mk({ line: 'thinThickM', color: '#3C81B5', width: 1.5 }) },
   { name: 'Mảnh – đậm – mảnh', b: mk({ line: 'thinThickThinS', color: '#0F766E', width: 1.5 }) },
   { name: 'Giấy khen – hoa văn góc', b: mk({ line: 'double', color: '#b45309', width: 1, corner: 'hoavan' }) },
   { name: 'Trang trọng – góc vuông kép', b: mk({ line: 'single', color: '#7f1d1d', width: 1, corner: 'vuongkep' }) },
@@ -173,7 +173,7 @@ export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
   { name: 'Bóng đổ', b: mk({ setting: 'shadow', line: 'single', color: '#334155', width: 1.5 }) },
   { name: 'Nổi 3-D', b: mk({ setting: '3d', line: 'emboss3d', color: '#64748b', width: 2.25 }) },
   { name: 'Hiện đại – cạnh trái', b: mk({ setting: 'custom', line: 'single', color: '#9D174D', width: 6, sides: { t: false, r: false, b: false, l: true } }) },
-  { name: 'Đầu – cuối trang', b: mk({ setting: 'custom', line: 'thickThinS', color: '#283593', width: 1.5, sides: { t: true, r: false, b: true, l: false } }) },
+  { name: 'Đầu – cuối trang', b: mk({ setting: 'custom', line: 'thickThinS', color: '#3C81B5', width: 1.5, sides: { t: true, r: false, b: true, l: false } }) },
 ];
 
 /* ---------- Vẽ ---------- */

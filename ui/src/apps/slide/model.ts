@@ -40,7 +40,7 @@ export const THEMES: { name: string; m: Partial<Master> }[] = [
   { name: 'Trắng', m: { bg: '#ffffff', titleColor: '#1e293b', textColor: '#334155', accent: '#9D174D', titleFont: 'Arial', bodyFont: 'Arial' } },
   { name: 'Đại dương', m: { bg: '#0f2a43', titleColor: '#ffffff', textColor: '#cbd5e1', accent: '#38bdf8', titleFont: 'Segoe UI', bodyFont: 'Segoe UI' } },
   { name: 'Giấy kem', m: { bg: '#fbf7ef', titleColor: '#3f2d20', textColor: '#5b4636', accent: '#b45309', titleFont: 'Georgia', bodyFont: 'Georgia' } },
-  { name: 'Hành chính', m: { bg: '#ffffff', titleColor: '#283593', textColor: '#1e293b', accent: '#C00000', titleFont: 'Times New Roman', bodyFont: 'Times New Roman' } },
+  { name: 'Hành chính', m: { bg: '#ffffff', titleColor: '#3C81B5', textColor: '#1e293b', accent: '#C00000', titleFont: 'Times New Roman', bodyFont: 'Times New Roman' } },
   { name: 'Ngọc', m: { bg: '#f0fdfa', titleColor: '#0F766E', textColor: '#134e4a', accent: '#0F766E', titleFont: 'Tahoma', bodyFont: 'Tahoma' } },
 ];
 

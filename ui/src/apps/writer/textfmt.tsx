@@ -13,7 +13,7 @@ export type FontSpec = {
 export const defaultFontSpec = (family: string, size: number): FontSpec => ({
   family, style: 'r', size, color: '#000000', ul: 'none', ulColor: '#000000', strike: false, dstrike: false, sup: false, sub: false, smallCaps: false, allCaps: false, hidden: false,
   scale: 100, spacing: 'normal', spacingBy: 1, position: 'normal', positionBy: 3, kern: false, kernFrom: 12, liga: 'standard', numSpacing: 'default', numForms: 'default', ss: 0,
-  fx: { shadow: false, outline: false, outlineColor: '#283593', glow: false, glowColor: '#fde047', reflect: false },
+  fx: { shadow: false, outline: false, outlineColor: '#3C81B5', glow: false, glowColor: '#fde047', reflect: false },
 });
 
 /** Chuyển thông số phông thành CSS áp lên đoạn chữ đã chọn. */
