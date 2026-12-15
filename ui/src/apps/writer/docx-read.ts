@@ -254,7 +254,7 @@ function fieldHtml(instr: string, result: string): string {
   const key = instr.split(/\s+/)[0]?.toUpperCase() ?? '';
   if (key === 'HYPERLINK') { const m = instr.match(/HYPERLINK\s+(?:\\l\s+)?"([^"]+)"/i); return `<a href="${escHtml(m ? (instr.includes('\\l') ? '#' : '') + m[1] : '#')}">${result}</a>`; }
   if (key === 'PAGE' || key === 'NUMPAGES' || key === 'DATE' || key === 'TITLE' || key === 'TIME' || key === 'AUTHOR') return `<span class="fld" data-f="${key === 'NUMPAGES' ? 'PAGES' : key}" data-instr="${escHtml(instr)}" contenteditable="false">${result || '#'}</span>`;
-  if (key === 'TOC') return `<div class="toc" contenteditable="false" data-toc="3" data-instr="${escHtml(instr)}"></div>`;
+  if (key === 'TOC') { const tof = /\\c\s+"([^"]+)"/.exec(instr); return `<div class="toc${tof ? ' tof' : ''}" contenteditable="false" data-toc="3"${tof ? ` data-tof="${escHtml(tof[1])}"` : ''} data-instr="${escHtml(instr)}"></div>`; }
   return `<span class="fld" data-instr="${escHtml(instr)}">${result}</span>`;
 }
 function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss, flow: Flow, state: { fld: null | { instr: string; depth: number; result: string[] }; ins: Element | null; del: Element | null }) {

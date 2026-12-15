@@ -13,6 +13,7 @@ import type { MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
+import { SpellDialog } from '../shell/SpellDialog';
 import type { AppProps } from './Writer';
 import {
   CLS_COLOR, CLS_LABEL, DIRS, EFFECTS, FONTS, LAYOUT_PRESETS, START_LABEL, THEMES, TRANSITIONS, animStyle, defaultMaster, expand,
@@ -72,7 +73,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [show, setShow] = useState<null | { i: number; presenter: boolean }>(null);
   const [setup, setSetup] = useState<ShowSetup>({ loop: false, useTimings: true, showHidden: false, mode: 'full' });
-  const [dlg, setDlg] = useState<null | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename'>(null);
+  const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename'>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
   const [animPane, setAnimPane] = useState(true);
@@ -444,7 +445,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'mon', label: 'Màn hình', items: [big({ id: 'presenter', label: 'Chế độ người thuyết trình', icon: Monitor, onClick: () => setShow({ i: cur, presenter: true }) })] },
     ] },
     { id: 'review', label: 'Xem lại', keytip: 'R', groups: [
-      { id: 'p', label: 'Soát lỗi', items: [big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, onClick: soon('Chính tả') })] },
+      { id: 'p', label: 'Soát lỗi', items: [big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, shortcut: 'F7', onClick: () => setDlg('spell') })] },
       { id: 'c', label: 'Nhận xét', items: [big({ id: 'nc', label: 'Nhận xét mới', icon: MessageSquarePlus, onClick: soon('Nhận xét') })] },
     ] },
     { id: 'view', label: 'Xem', keytip: 'W', groups: [
@@ -643,6 +644,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       </Shell>
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
       {symbol && <SymbolDialog onClose={() => setSymbol(false)} onInsert={(c) => { document.execCommand('insertText', false, c); setSymbol(false); }} />}
+      {dlg === 'spell' && <SpellDialog title="Chính tả – toàn bộ bài trình chiếu" onClose={() => setDlg(null)}
+        segments={slides.flatMap((x, i) => [
+          { id: `${i}:title`, text: x.title, label: `Trang ${i + 1} · tiêu đề` }, { id: `${i}:body`, text: x.body, label: `Trang ${i + 1} · nội dung` }, { id: `${i}:body2`, text: x.body2, label: `Trang ${i + 1} · nội dung 2` },
+          ...x.shapes.filter((sh) => sh.text).map((sh) => ({ id: `${i}:shape:${sh.id}`, text: sh.text!, label: `Trang ${i + 1} · ${sh.name ?? 'hình'}` })),
+          { id: `${i}:notes`, text: x.notes, label: `Trang ${i + 1} · ghi chú` },
+        ]).filter((sg) => sg.text)}
+        onReplace={(id, m, to) => { const [si, kind, shId] = id.split(':'); const i = +si; const fix = (t: string) => t.slice(0, m.start) + to + t.slice(m.end);
+          setSlides((ss) => ss.map((x, k) => k !== i ? x : kind === 'shape' ? { ...x, shapes: x.shapes.map((sh) => (sh.id === shId ? { ...sh, text: fix(sh.text ?? '') } : sh)) } : { ...x, [kind]: fix(x[kind as 'title' | 'body' | 'body2' | 'notes']) })); }} />}
       {dlg === 'hf' && <HFDialog hf={hf} onClose={() => setDlg(null)} onApply={(h) => { setHf(h); setDlg(null); }} />}
       {dlg === 'setup' && <SetupDialog setup={setup} onClose={() => setDlg(null)} onApply={(x) => { setSetup(x); setDlg(null); }} />}
       {(dlg === 'secAdd' || dlg === 'secRename' || dlg === 'layoutRename') && (

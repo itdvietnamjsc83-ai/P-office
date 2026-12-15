@@ -227,7 +227,9 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
 function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: RunFmt = {}): string {
   const inl: Inline = { xml: [], hasText: false };
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
-  return `<w:p>${pPrXml(c, el, o)}${inl.xml.join('')}</w:p>`;
+  // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
+  const bm = el?.id && el.tagName !== 'A' ? c.bookmarkId++ : -1;
+  return `<w:p>${pPrXml(c, el, o)}${bm >= 0 ? `<w:bookmarkStart w:id="${bm}" w:name="${esc(el!.id)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? `<w:bookmarkEnd w:id="${bm}"/>` : ''}</w:p>`;
 }
 const styleOfBlock = (el: HTMLElement): string | undefined => {
   const t = el.tagName.toLowerCase();
