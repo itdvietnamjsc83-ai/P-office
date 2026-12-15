@@ -1,0 +1,5 @@
+
+# tệp đo hiệu năng sinh tự động (tests/fixtures/perf/make_perf.py)
+tests/fixtures/perf/*.xlsx
+tests/fixtures/perf/*.docx
+tests/fixtures/perf/*.pptx

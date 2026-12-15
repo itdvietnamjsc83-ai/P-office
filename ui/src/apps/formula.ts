@@ -881,6 +881,11 @@ function formatDateCode(v: number, code: string): string {
 }
 
 const DATE_FN = /^=\s*(TODAY|DATE|EDATE|EOMONTH|WORKDAY)\s*\(/i;
+/* Bộ định dạng số dùng lại: toLocaleString(tùy chọn) tạo Intl.NumberFormat mới mỗi lần gọi – với 2.000 ô hiện trên màn
+   hình mỗi lần vẽ lại tốn ~1 giây; dùng lại theo (min, max) chữ số thập phân nhanh hơn ~50 lần. */
+const NF_CACHE = new Map<string, Intl.NumberFormat>();
+const nf = (min: number, max: number) => { const k = min + ':' + max; let f = NF_CACHE.get(k); if (!f) { f = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: min, maximumFractionDigits: Math.max(min, max) }); NF_CACHE.set(k, f); } return f; };
+const NF_PLAIN = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 10, useGrouping: false });
 export function display(book: Book, sheet: number, a: string, fmt?: string): { text: string; num: boolean; err: boolean } {
   try {
     if (fmt === 'text') return { text: book.raw(sheet, a), num: false, err: false };
@@ -894,12 +899,12 @@ export function display(book: Book, sheet: number, a: string, fmt?: string): { t
       const d = dec ? +dec[2] : undefined;
       const kind = dec ? dec[1] : fmt;
       if (kind?.startsWith('c:')) text = formatCode(v, kind.slice(2));
-      else if (kind === 'percent') text = (v * 100).toLocaleString('vi-VN', { minimumFractionDigits: d ?? 0, maximumFractionDigits: d ?? 2 }) + '%';
-      else if (kind === 'currency') text = v.toLocaleString('vi-VN', { minimumFractionDigits: d ?? 0, maximumFractionDigits: d ?? 0 }) + ' ₫';
-      else if (kind === 'number') text = v.toLocaleString('vi-VN', { minimumFractionDigits: d ?? 2, maximumFractionDigits: d ?? 2 });
-      else if (kind === 'int') text = v.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+      else if (kind === 'percent') text = nf(d ?? 0, d ?? 2).format(v * 100) + '%';
+      else if (kind === 'currency') text = nf(d ?? 0, d ?? 0).format(v) + ' ₫';
+      else if (kind === 'number') text = nf(d ?? 2, d ?? 2).format(v);
+      else if (kind === 'int') text = nf(0, 0).format(v);
       else if (kind === 'date') text = formatDateCode(v, 'dd/mm/yyyy');
-      else text = v.toLocaleString('vi-VN', { maximumFractionDigits: 10, useGrouping: false });
+      else text = NF_PLAIN.format(v);
       return { text, num: true, err: false };
     }
     if (typeof v === 'boolean') return { text: v ? 'TRUE' : 'FALSE', num: false, err: false };

@@ -1130,3 +1130,6 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 .recover-box li { display: flex; align-items: center; gap: 8px; }
 .recover-box .recover-name { font-weight: 600; }
 .recover-box .btn.sm { padding: 2px 10px; font-size: 12px; }
+
+/* Writer › Xem › Chia đôi: ngăn thứ hai của cùng tài liệu */
+.writer-split-pane { flex: none; height: 45%; width: 100%; border: 0; border-top: 4px solid var(--line); background: var(--work); }

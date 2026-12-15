@@ -5,7 +5,7 @@
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
 import JSZip from 'jszip';
-import { REL, at, b64ToBytes, esc, escT, imageSize, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
+import { REL, at, dropNs, b64ToBytes, esc, escT, imageSize, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
 import type { ChartSpec } from '../writer/chart';
@@ -131,7 +131,7 @@ const TR_EL: Record<string, string> = { 'Mờ dần': 'fade', 'Đẩy': 'push', 
 const DIR_OUT: Record<string, string> = { right: 'l', left: 'r', bottom: 'u', top: 'd' };
 function transitionXml(s: SlideT): string {
   const t: Transition = s.transition;
-  if (s.trRaw && s.trOrig === JSON.stringify(t)) return s.trRaw.replace(/\s+xmlns:\w+="[^"]*"/g, '');
+  if (s.trRaw && s.trOrig === JSON.stringify(t)) return dropNs(s.trRaw, NS);
   if (t.type === 'Không' && t.after === null) return '';
   const el = TR_EL[t.type];
   const dirAttr = ['push', 'wipe', 'cover'].includes(el ?? '') ? ` dir="${DIR_OUT[t.dir] ?? 'l'}"` : el === 'split' ? ' orient="vert" dir="out"' : el === 'zoom' ? ' dir="in"' : '';
@@ -175,7 +175,7 @@ function behaviors(a: Anim, spid: number, idRef: { n: number }, master: Master):
 }
 function timingXml(s: SlideT, spidOf: (target: string) => number | undefined, master: Master): string {
   if (!s.anims.length) return '';
-  if (s.timingRaw && s.animsOrig === JSON.stringify(s.anims.map((a) => ({ ...a, id: '' })))) return s.timingRaw.replace(/\s+xmlns:\w+="[^"]*"/g, '');
+  if (s.timingRaw && s.animsOrig === JSON.stringify(s.anims.map((a) => ({ ...a, id: '' })))) return dropNs(s.timingRaw, NS);
   const { items, groups } = timeline(s.anims);
   const idRef = { n: 2 };
   const groupsXml: string[] = [];
@@ -243,7 +243,7 @@ function slideXml(c: Ctx, s: SlideT, layout: Layout, lph: LayoutPh, slideRels: R
     if (hf.num && (lph.num || !c.m.keep)) foot('sldNum', lph.num, `<a:fld id="{8F1A4C2E-0C5B-4D7A-9E3F-2B6C1D0A5E71}" type="slidenum"><a:rPr lang="vi-VN" sz="1200"/><a:t>${num}</a:t></a:fld>`, [660, 500, 260, 30]);
   }
   for (const sh of s.shapes) { const sid = ++id; spid.set(sh.id, sid); const x = shapeXml(c, sh, sid, slideRels, nextRel); if (x) tree.push(x); }
-  const bg = s.bgRaw ? s.bgRaw.replace(/\s+xmlns:\w+="[^"]*"/g, '') : '';
+  const bg = s.bgRaw ? dropNs(s.bgRaw, NS) : '';
   const spTree = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm></p:grpSpPr>${tree.join('')}</p:spTree>`;
   return `${XML}<p:sld ${NS}${s.hidden ? ' show="0"' : ''}><p:cSld>${bg}${spTree}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transitionXml(s)}${timingXml(s, (t) => spid.get(t), m)}</p:sld>`;
 }
@@ -298,7 +298,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   const cw = m.canvas?.w ?? CANVAS_W, ch = m.canvas?.h ?? CANVAS_H;
   const cx = m.size?.cx ?? 12192000;
   const cy = Math.round((cx * ch) / cw);
-  const sizeChanged = !!m.size && Math.abs(cy - m.size.cy) > 2;
+  const sizeChanged = !!m.size && Math.abs(ch - Math.round((cw * m.size.cy) / m.size.cx)) > 0.5;
   const scale = cw / cx; // px canvas → EMU: v / scale
   const offX = 0, offY = 0;
   void m.scale; void m.offX; void m.offY;

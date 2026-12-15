@@ -235,7 +235,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const rel = wbRels[rid];
     const path = rel ? joinPath(wbPath, rel.target) : undefined;
     const sd: SheetData = { name: at(sEl, 'name') ?? `Trang ${si + 1}`, cells: {}, setup: defaultSetup() };
-    if (at(sEl, 'state') === 'hidden' || at(sEl, 'state') === 'veryHidden') sd.hidden = true;
+    if (at(sEl, 'state') === 'hidden' || at(sEl, 'state') === 'veryHidden') { sd.hidden = true; if (at(sEl, 'state') === 'veryHidden') sd.veryHidden = true; }
     book.push(sd);
     const xml = await text(path);
     if (!xml || !path) { if (rel?.type !== REL('worksheet')) unsupported.add('Trang biểu đồ/macro'); continue; }
@@ -310,7 +310,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
         else if (t === 'e' || t === 'str') value = vtxt;
         else value = vtxt;
         if (formula !== undefined && formula !== '') { cell.v = '=' + formula; if (value !== '') cell.cv = value; }
-        else cell.v = t === 'n' || t === 'b' ? value : /^[=+\-@']/.test(value) && t !== 'e' ? "'" + value : value;
+        else cell.v = t === 'n' || t === 'b' ? value : (/^[=+\-@']/.test(value) || ((t === 's' || t === 'str' || t === 'inlineStr') && (/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(value) || /^(TRUE|FALSE)$/i.test(value)))) && t !== 'e' ? "'" + value : value;
         if (xf && Object.keys(xf.style).length) cell.s = { ...xf.style };
         if (cell.v === '' && !cell.s) return;
         sd.cells[addr(p[0], p[1])] = cell;
@@ -426,7 +426,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const cb = kids(kid(ws, 'colBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     if (rb.length || cb.length) sd.breaks = { rows: rb, cols: cb };
     if (printAreas[si]) sd.setup.printArea = printAreas[si].replace(/^.*!/, '').replace(/\$/g, '');
-    if (printTitles[si]) { const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`; }
+    sd.setup.titleRows = ''; if (printTitles[si]) { const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`; }
     // thành phần chưa hỗ trợ của trang
     const extra: string[] = [];
     if (splitRaw && (splitRaw.xs > 0 || splitRaw.ys > 0)) { const a = geomOf(sd).toAnchor(Math.max(0, splitRaw.xs), Math.max(0, splitRaw.ys)); sd.split = { r: splitRaw.ys > 0 ? a.row : 0, c: splitRaw.xs > 0 ? a.col : 0 }; }
@@ -592,7 +592,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (orig) { usedOrig.add(orig.rid); rid = orig.rid; sheetId = orig.sheetId; path = joinPath(wbPath, wbRels[rid].target); }
     else { rid = `rId${nextRid++}`; sheetId = nextSheetId++; path = freshPath(xlDir + 'worksheets/', 'sheet', 'xml'); }
     wbRelLines.push(`<Relationship Id="${rid}" Type="${REL('worksheet')}" Target="${path.startsWith(xlDir) ? path.slice(xlDir.length) : '/' + path}"/>`);
-    sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.hidden ? ' state="hidden"' : ''}/>`);
+    sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.veryHidden ? ' state="veryHidden"' : sd.hidden ? ' state="hidden"' : ''}/>`);
     ensureOverride(path, CT.sheet);
     const origWs = orig ? parseXml((await text(path)) ?? '<worksheet/>').documentElement : null;
     const sRelsPath = relsPath(path);
@@ -657,7 +657,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         }
         if (v === '') return `<c r="${a}"${sAttr}/>`;
         if (v.startsWith("'")) return `<c r="${a}"${sAttr} t="s"><v>${sstId(v.slice(1))}</v></c>`;
-        if (cell.s?.fmt === 'text') return `<c r="${a}"${sAttr} t="s"><v>${sstId(v)}</v></c>`;
+        if (cell.s?.fmt === 'text' && isNaN(+v)) return `<c r="${a}"${sAttr} t="s"><v>${sstId(v)}</v></c>`;
         const n = Number(v);
         if (v.trim() !== '' && !isNaN(n) && isFinite(n)) return `<c r="${a}"${sAttr}><v>${n}</v></c>`;
         const u = v.toUpperCase(); if (u === 'TRUE' || u === 'FALSE') return `<c r="${a}"${sAttr} t="b"><v>${u === 'TRUE' ? 1 : 0}</v></c>`;

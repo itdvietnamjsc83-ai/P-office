@@ -35,7 +35,7 @@ export type Setup = {
   printArea: string; titleRows: string; firstPage: string;
 };
 export type SheetData = {
-  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; protected?: boolean; autoFit?: boolean;
+  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[]; tableStyle?: Rect & { total?: boolean; banded?: boolean; name?: string };
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];

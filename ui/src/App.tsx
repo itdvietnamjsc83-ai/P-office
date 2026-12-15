@@ -66,6 +66,7 @@ export default function App() {
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
     openDoc(app, f.name, f);
   };
+  const openAny = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f); };
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
@@ -124,7 +125,7 @@ export default function App() {
   );
   return (
     <div className="frame">
-      <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
+      <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id };

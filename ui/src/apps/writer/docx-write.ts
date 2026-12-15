@@ -12,7 +12,7 @@ import { CHART_CT, CHART_REL, CHART_URI, chartXml } from '../ooxml/chart-xml';
 import { decodeSpec } from './chart';
 import {
   type DocxModel, type HF, type Rel, type Slots,
-  CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
+  CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
 type RunFmt = { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean };
@@ -571,9 +571,9 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
   if (!body.length) body.push('<w:p/>');
 
   // --- đầu/chân trang ---
-  const hfChanged = !m.hfRefs || JSON.stringify(m.hf) !== JSON.stringify(m.hfOrig);
+  const hfChanged = m.hfRefs === undefined || JSON.stringify(m.hf) !== JSON.stringify(m.hfOrig);
   let hfRefs = '';
-  if (!hfChanged && m.hfRefs) hfRefs = m.hfRefs.replace(/\s+xmlns:\w+="[^"]*"/g, '');
+  if (!hfChanged && m.hfRefs) hfRefs = dropNs(m.hfRefs, NS_DECL);
   else {
     const mk = (type: 'default' | 'first' | 'even', hf: HF) => {
       const suf = type === 'default' ? '1' : type === 'first' ? '2' : '3';
@@ -588,7 +588,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
   }
   const setupSame = !!m.setupOrig && JSON.stringify(m.setup) === JSON.stringify(m.setupOrig);
   if (m.lastSect && setupSame) {
-    let raw = m.lastSect.replace(/\s+xmlns:\w+="[^"]*"/g, '');
+    let raw = dropNs(m.lastSect, NS_DECL);
     if (hfChanged) raw = raw.replace(/<w:(headerReference|footerReference)[^>]*\/>/g, '').replace(/^(<w:sectPr[^>]*>)/, `$1${hfRefs}`);
     body.push(raw);
   } else body.push(`<w:sectPr>${sectBody(c, m.setup, true, hfRefs)}</w:sectPr>`);

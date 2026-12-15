@@ -3,7 +3,7 @@ import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen } f
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
 import { getWinMode, setWinMode } from './docs';
-import { soon } from './ui';
+import { notify, soon } from './ui';
 
 export type DocApp = Exclude<AppId, 'center'>;
 export interface OpenDoc { id: number; app: DocApp; name: string; file?: import('./files').OpenedFile; dirty?: boolean; template?: string }
@@ -13,6 +13,8 @@ export function DocTabs(p: {
   docs: OpenDoc[]; active: number | 'center';
   setActive: (id: number | 'center') => void;
   openDoc: (app: DocApp, name?: string) => void;
+  /** Mở tệp từ máy (hộp thoại chọn tệp) */
+  openAny?: () => void;
   closeDoc: (id: number) => void; closeOthers: (id: number) => void; closeAll: () => void;
   detach: (id: number) => void; reorder: (from: number, to: number) => void;
 }) {
@@ -38,7 +40,7 @@ export function DocTabs(p: {
       { label: 'Bảng tính Sheet', icon: <Table size={16} color={APPS.sheet.accent} />, onClick: () => p.openDoc('sheet') },
       { label: 'Trình chiếu Slide', icon: <Presentation size={16} color={APPS.slide.accent} />, onClick: () => p.openDoc('slide') },
       { sep: true },
-      { label: 'Mở tệp…', shortcut: 'Ctrl+O', icon: <FolderOpen size={16} />, onClick: soon('Hộp thoại mở tệp') },
+      { label: 'Mở tệp…', shortcut: 'Ctrl+O', icon: <FolderOpen size={16} />, onClick: () => p.openAny ? p.openAny() : notify('Hộp thoại mở tệp') },
       { sep: true },
       { label: 'Mỗi tệp một cửa sổ riêng', checked: mode === 'windows', icon: <AppWindow size={16} />, onClick: () => { const m = mode === 'windows' ? 'tabs' : 'windows'; setWinMode(m); setMode(m); } },
     ] });

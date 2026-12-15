@@ -198,6 +198,8 @@ const Editable = memo(function Editable(props: { html: string; className: string
   return <div ref={props.innerRef} className={props.className} contentEditable suppressContentEditableWarning spellCheck aria-label={props.label} dangerouslySetInnerHTML={{ __html: props.html }} />;
 });
 
+/** Gói đồng bộ giữa các cửa sổ/ngăn của cùng một tài liệu */
+interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) {
   const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -220,6 +222,13 @@ const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\}
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId }: AppProps) {
   const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  /* cửa sổ mới / chia đôi: cùng tài liệu, đồng bộ qua BroadcastChannel (#writer:Ten;sync=id[;pane=1]) */
+  const syncId = useMemo(() => /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []);
+  const paneMode = useMemo(() => /[;&]pane=1/.test(location.hash), []);
+  const chanRef = useRef<BroadcastChannel | null>(null);
+  const fromPeer = useRef(false);
+  const pendingDoc = useRef<DocSync | null>(null);
+  const [split, setSplit] = useState<string | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -510,6 +519,44 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setLoadStamp((x) => x + 1);
     requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const snapshot = (): DocSync => ({ t: 'doc', html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, track, title: docTitle });
+  const applyPeer = (m: DocSync) => {
+    fromPeer.current = true;
+    if (bodyRef.current) bodyRef.current.innerHTML = m.html;
+    if (coverRef.current) coverRef.current.innerHTML = m.cover ?? '<p><br></p>';
+    setHasCover(!!m.cover); setSetup(m.setup); setHf(m.hf); setComments(m.comments); setFootnotes(m.footnotes); setTrack(m.track); setDocTitle(m.title);
+    afterChange();
+  };
+  const syncUrl = (id: string, pane: boolean) => `${location.pathname}${location.search}#writer:${encodeURIComponent(displayName)};sync=${id}${pane ? ';pane=1' : ''}`;
+  const ensureChan = () => {
+    const id = syncId ?? split ?? Math.random().toString(36).slice(2, 10);
+    if (!chanRef.current) chanRef.current = new BroadcastChannel('poffice-writer-' + id);
+    return id;
+  };
+  const openNewWindow = () => {
+    const id = ensureChan();
+    const w = window.open(syncUrl(id, false), '_blank', 'popup=yes,width=1200,height=800');
+    if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
+    notify('Đã mở cửa sổ thứ hai của tài liệu này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
+  };
+  const toggleSplit = () => { if (split) { setSplit(null); return; } setSplit(ensureChan()); };
+  useEffect(() => {
+    if (!syncId && !chanRef.current) return;
+    const ch = chanRef.current ?? (chanRef.current = new BroadcastChannel('poffice-writer-' + syncId));
+    const onMsg = (ev: MessageEvent) => {
+      const m = ev.data as { t: 'hello' } | DocSync;
+      if (m.t === 'hello') ch.postMessage(snapshot());
+      else if (m.t === 'doc') {
+        // đang gõ ở cửa sổ này thì chờ mất tiêu điểm mới áp dụng, tránh mất con trỏ
+        if (document.hasFocus() && bodyRef.current?.contains(document.activeElement)) pendingDoc.current = m; else applyPeer(m);
+      }
+    };
+    ch.addEventListener('message', onMsg);
+    if (syncId) ch.postMessage({ t: 'hello' });
+    return () => ch.removeEventListener('message', onMsg);
+  }, [syncId, changeTick, metaJson, split]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!chanRef.current) return; if (fromPeer.current) { fromPeer.current = false; return; } chanRef.current.postMessage(snapshot()); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({ html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep });
   const doSave = async (forceDialog = false) => {
     try {
@@ -1388,7 +1435,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
           big({ id: 'smart', label: 'Sơ đồ', icon: Workflow, onClick: () => { setDiagram(true); } }),
           big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit({ el: null }); } }),
-          big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: soon('Chụp màn hình (cần bản cài đặt Tauri)') }),
+          big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: soon('Chụp màn hình (bản cài đặt – Đợt 6)') }),
         ] },
         { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
         { id: 'hf', label: 'Đầu & chân trang', items: [stack(
@@ -1491,7 +1538,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     {
       id: 'mail', label: 'Thư tín', keytip: 'M',
       groups: [
-        { id: 'mm', label: 'Trộn thư (P2)', items: [big({ id: 'start', label: 'Bắt đầu trộn thư', icon: Mail, onClick: soon('Trộn thư (P2)') }), big({ id: 'recip', label: 'Chọn người nhận', icon: Rows3, onClick: soon('Chọn người nhận') }), big({ id: 'finish', label: 'Hoàn tất', icon: Check, onClick: soon('Hoàn tất trộn thư') })] },
+        { id: 'mm', label: 'Trộn thư (P2)', items: [big({ id: 'start', label: 'Bắt đầu trộn thư', icon: Mail, onClick: soon('Trộn thư (P2)') }), big({ id: 'recip', label: 'Chọn người nhận', icon: Rows3, onClick: soon('Chọn người nhận (P2)') }), big({ id: 'finish', label: 'Hoàn tất', icon: Check, onClick: soon('Hoàn tất trộn thư (P2)') })] },
       ],
     },
     {
@@ -1596,7 +1643,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'z100', label: '100%', icon: Search, onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, onClick: () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); } })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
-        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: soon('Cửa sổ mới') })], [sm({ id: 'split', label: 'Chia đôi', icon: Rows3, onClick: soon('Chia đôi cửa sổ') })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, onClick: soon('Xem song song (P2)') })])] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, onClick: soon('Xem song song (P2)') })])] },
       ],
     },
   ];
@@ -1989,7 +2036,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ] },
   ];
 
-  const hideChrome = view === 'read' || focusMode;
+  const hideChrome = view === 'read' || focusMode || paneMode;
   const status = (
     <>
       <span>{curPage > 0 ? `Trang ${fmtNum(curPage - 1 + setup.start, setup.numFmt)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
@@ -2073,6 +2120,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} onChange={objChanged} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments'} />}
         </div>
+        {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}
         {view === 'read' && (
           <div className="read-bar">

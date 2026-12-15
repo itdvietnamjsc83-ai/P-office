@@ -1,0 +1,44 @@
+# Bộ tệp tương thích – kết quả
+
+- lo_x02_dinh_dang.xlsx: 1 trang tính, 78 ô, PDF 2 trang, chưa hỗ trợ: không
+- lo_x04_bang_va_loc.xlsx: 2 trang tính, 229 ô, PDF 3 trang, chưa hỗ trợ: không
+- lo_x06_bieu_do.xlsx: 2 trang tính, 73 ô, PDF 5 trang, chưa hỗ trợ: không
+- lo_x09_thiet_lap_in.xlsx: 2 trang tính, 477 ô, PDF 7 trang, chưa hỗ trợ: không
+- x01_kieu_du_lieu.xlsx: 1 trang tính, 197 ô, PDF 2 trang, chưa hỗ trợ: không
+- x02_dinh_dang.xlsx: 1 trang tính, 78 ô, PDF 2 trang, chưa hỗ trợ: không
+- x03_nhieu_trang_tinh.xlsx: 7 trang tính, 89 ô, PDF 5 trang, chưa hỗ trợ: không
+- x04_bang_va_loc.xlsx: 2 trang tính, 229 ô, PDF 3 trang, chưa hỗ trợ: không
+- x05_dieu_kien_kiem_tra.xlsx: 1 trang tính, 66 ô, PDF 1 trang, chưa hỗ trợ: không
+- x06_bieu_do.xlsx: 2 trang tính, 73 ô, PDF 5 trang, chưa hỗ trợ: không
+- x07_anh_ghi_chu_lien_ket.xlsx: 1 trang tính, 17 ô, PDF 1 trang, chưa hỗ trợ: không
+- x08_nhieu_cong_thuc.xlsx: 1 trang tính, 16026 ô, PDF 54 trang, chưa hỗ trợ: không
+- x09_thiet_lap_in.xlsx: 2 trang tính, 477 ô, PDF 7 trang, chưa hỗ trợ: không
+- x10_bao_ve_nhom.xlsx: 2 trang tính, 64 ô, PDF 2 trang, chưa hỗ trợ: không
+- x11_tieng_viet_rong.xlsx: 3 trang tính, 214 ô, PDF 32 trang, chưa hỗ trợ: không
+- x12_trang_trong_bat_thuong.xlsx: 4 trang tính, 8 ô, PDF 3 trang, chưa hỗ trợ: không
+- d01_co_ban.docx: 22 đoạn, 0 bảng, 0 ảnh, PDF 3 trang, chưa hỗ trợ: không
+- d02_bang.docx: 3 đoạn, 3 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- d03_anh_chu_thich.docx: 5 đoạn, 0 bảng, 3 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- d04_section_dau_chan_trang.docx: 21 đoạn, 0 bảng, 0 ảnh, PDF 4 trang, chưa hỗ trợ: không
+- d05_muc_luc_lien_ket.docx: 18 đoạn, 0 bảng, 0 ảnh, PDF 2 trang, chưa hỗ trợ: không
+- d06_kieu_danh_so.docx: 22 đoạn, 0 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- d07_van_ban_dai.docx: 601 đoạn, 0 bảng, 0 ảnh, PDF 85 trang, chưa hỗ trợ: không
+- d08_cong_van_nd30.docx: 6 đoạn, 2 bảng, 0 ảnh, PDF 2 trang, chưa hỗ trợ: không
+- d09_nhan_xet_hop_van_ban.docx: 5 đoạn, 0 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: Hộp văn bản / hình vẽ
+- d10_theo_doi_thay_doi.docx: 5 đoạn, 0 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- lo_d01_co_ban.docx: 22 đoạn, 0 bảng, 0 ảnh, PDF 3 trang, chưa hỗ trợ: không
+- lo_d02_bang.docx: 3 đoạn, 3 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- lo_d04_section_dau_chan_trang.docx: 21 đoạn, 0 bảng, 0 ảnh, PDF 4 trang, chưa hỗ trợ: không
+- lo_d06_kieu_danh_so.docx: 22 đoạn, 0 bảng, 0 ảnh, PDF 1 trang, chưa hỗ trợ: không
+- lo_p01_co_ban.pptx: 7 trang, PDF 7 trang, chưa hỗ trợ: không
+- lo_p02_hinh_khoi.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: Hình dạng “diamond” (hiển thị gần đúng); Hình dạng “hexagon” (hiển thị gần đúng); Đường nối; Nhóm hình
+- lo_p04_bang_bieu_do.pptx: 3 trang, PDF 3 trang, chưa hỗ trợ: không
+- lo_p07_tieng_viet_lien_ket.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: không
+- p01_co_ban.pptx: 7 trang, PDF 7 trang, chưa hỗ trợ: không
+- p02_hinh_khoi.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: Hình dạng “diamond” (hiển thị gần đúng); Hình dạng “hexagon” (hiển thị gần đúng); Đường nối; Nhóm hình
+- p03_anh.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: không
+- p04_bang_bieu_do.pptx: 3 trang, PDF 3 trang, chưa hỗ trợ: không
+- p05_ghi_chu_trang_an.pptx: 6 trang, PDF 4 trang, chưa hỗ trợ: không
+- p06_4x3_nhieu_trang.pptx: 60 trang, PDF 60 trang, chưa hỗ trợ: không
+- p07_tieng_viet_lien_ket.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: không
+- p08_so_do.pptx: 2 trang, PDF 2 trang, chưa hỗ trợ: Hình dạng “homePlate” (hiển thị gần đúng); Hình dạng “chevron” (hiển thị gần đúng) (3); Đường nối (6)

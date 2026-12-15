@@ -11,7 +11,7 @@ import {
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
-import type { MenuItem } from '../shell/Menu';
+import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
@@ -69,6 +69,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
   const [objSel, setObjSel] = useState<string | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [master, setMaster] = useState<Master>(defaultMaster);
   const [layouts, setLayouts] = useState<Layout[]>(makeLayouts);
   const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: 'P.OFFICE – Báo cáo tổng kết', notOnTitle: true });
@@ -459,6 +460,42 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   });
 
   /* ---------- Ribbon ---------- */
+  /* ---------- menu chuột phải: hình thu nhỏ và vùng trang chiếu ---------- */
+  const thumbMenu = (e: React.MouseEvent, i: number) => {
+    e.preventDefault(); e.stopPropagation();
+    if (i !== cur && !multi.has(i)) select(i);
+    const sl = slides[i];
+    setCtxMenu({ x: e.clientX, y: e.clientY, items: [
+      { label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }, { label: 'Dán', shortcut: 'Ctrl+V', disabled: !clip, onClick: paste },
+      { sep: true },
+      { label: 'Trang mới', shortcut: 'Ctrl+M', onClick: () => newSlide() }, { label: 'Nhân bản trang chiếu', shortcut: 'Ctrl+D', onClick: dup }, { label: 'Xóa trang chiếu', onClick: del },
+      { sep: true },
+      { label: 'Thêm phần', onClick: () => { setNameInput('Phần không tên'); setDlg('secAdd'); } },
+      { label: sl.hidden ? 'Hiện trang chiếu' : 'Ẩn trang chiếu', onClick: () => patch({ hidden: !sl.hidden }, i) },
+    ] });
+  };
+  const stageMenu = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('textarea, input, [contenteditable="true"]') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
+    e.preventDefault();
+    const sh = s.shapes.find((x) => x.id === objSel);
+    const items: MenuItem[] = [
+      { label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }, { label: 'Dán', shortcut: 'Ctrl+V', disabled: !clip, onClick: paste },
+      { sep: true },
+    ];
+    if (sh) items.push(
+      { label: 'Đưa lên trước', onClick: () => patch({ shapes: [...s.shapes.filter((x) => x.id !== sh.id), sh] }) },
+      { label: 'Đưa ra sau', onClick: () => patch({ shapes: [sh, ...s.shapes.filter((x) => x.id !== sh.id)] }) },
+      { label: sh.hidden ? 'Hiện hình' : 'Ẩn hình', onClick: () => patchShape(sh.id, { hidden: !sh.hidden }) },
+      { label: 'Xóa hình', shortcut: 'Delete', onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== sh.id) }); setObjSel(null); } },
+    );
+    else items.push(
+      { label: 'Trang mới', shortcut: 'Ctrl+M', onClick: () => newSlide() }, { label: 'Nhân bản trang chiếu', shortcut: 'Ctrl+D', onClick: dup }, { label: 'Xóa trang chiếu', onClick: del },
+      { sep: true },
+      { label: 'Lưới', checked: grid, onClick: () => setGrid((v) => !v) }, { label: 'Đường căn', checked: guides, onClick: () => setGuides((v) => !v) },
+    );
+    setCtxMenu({ x: e.clientX, y: e.clientY, items });
+  };
   const shape = s.shapes.find((x) => x.id === objSel);
   const layoutMenu = (): MenuItem[] => layouts.map((l) => ({ label: l.name, checked: l.id === s.layout, onClick: () => patchSel(() => ({ layout: l.id })) }));
   const newMenu = (): MenuItem[] => [{ header: true, label: 'Chọn bố cục' }, ...layouts.map((l) => ({ label: l.name, onClick: () => newSlide(l.id) }))];
@@ -663,7 +700,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         <div key={x.id}>
           {sectionHeader(i)}
           {!isHiddenBySection(i) && (
-            <div className={'thumb' + (i === cur ? ' on' : '') + (multi.has(i) ? ' multi' : '') + (x.hidden ? ' hidden' : '')} onClick={(e) => select(i, e)} {...dnd(i)}>
+            <div className={'thumb' + (i === cur ? ' on' : '') + (multi.has(i) ? ' multi' : '') + (x.hidden ? ' hidden' : '')} onClick={(e) => select(i, e)} onContextMenu={(e) => thumbMenu(e, i)} {...dnd(i)}>
               <span className="num">{x.hidden ? <s>{i + 1}</s> : i + 1}</span>
               <SlideView s={x} deck={deck} scale={0.17} num={i + 1} />
               {x.anims.length > 0 && <span className="star" title="Có hiệu ứng">★</span>}
@@ -784,7 +821,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   } else {
     center = (
-      <div className={'slide-stage' + (painter ? ' painter' : '')}>
+      <div className={'slide-stage' + (painter ? ' painter' : '')} onContextMenu={stageMenu}>
         {painter && <div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div>}
         <div key={trKey} style={trStyle}>
           {preview && previewTl ? (
@@ -872,6 +909,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {dlg === 'secAdd' && <div className="muted">Phần mới bắt đầu từ trang chiếu {cur + 1}.</div>}
         </Dialog>
       )}
+      {ctxMenu && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.items} onClose={() => setCtxMenu(null)} />}
       {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} onExit={(i, ink) => {
         if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, ink: [...(x.ink ?? []), ...ink[x.id]] } : x)));
         setShow(null); setCur(i); if (setup.mode === 'window') setSetup((x) => ({ ...x, mode: 'full' }));

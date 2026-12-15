@@ -163,3 +163,10 @@ export function imageSize(bytes: Uint8Array): [number, number] | undefined {
 export const b64ToBytes = (b64: string): Uint8Array => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 export const bytesToB64 = (u: Uint8Array): string => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 export const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
+
+/** Bỏ các khai báo xmlns trong đoạn XML gốc TRÙNG với khai báo ở gốc tài liệu đích (decl); giữ lại các khai báo khác
+ * (vd. tiền tố riêng của LibreOffice hoặc tiền tố ns1 do XMLSerializer sinh) để XML vẫn hợp lệ. */
+export function dropNs(xml: string, decl: string): string {
+  const known = new Map(Array.from(decl.matchAll(/xmlns:(\w+)="([^"]*)"/g)).map((m) => [m[1], m[2]]));
+  return xml.replace(/\s+xmlns:(\w+)="([^"]*)"/g, (m, p: string, u: string) => (known.get(p) === u ? '' : m));
+}
