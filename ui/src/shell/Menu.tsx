@@ -1,0 +1,105 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
+
+/** Một mục trong menu thả xuống / menu chuột phải */
+export interface MenuItem {
+  label?: string;
+  onClick?: () => void;
+  checked?: boolean;
+  disabled?: boolean;
+  shortcut?: string;
+  /** dòng tiêu đề nhóm (không bấm được) */
+  header?: boolean;
+  /** đường phân cách */
+  sep?: boolean;
+  /** hình xem trước (dùng cho thư viện mẫu) */
+  preview?: ReactNode;
+  /** ô màu gọn (không chú thích, tên màu hiện khi rê chuột) */
+  swatch?: string;
+}
+
+/** Menu nổi đặt tại tọa độ màn hình; tự đóng khi bấm ra ngoài hoặc Esc */
+export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x: p.x, y: p.y });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    let { x, y } = { x: p.x, y: p.y };
+    if (x + r.width > window.innerWidth - 4) x = Math.max(4, window.innerWidth - r.width - 4);
+    if (y + r.height > window.innerHeight - 4) y = Math.max(4, window.innerHeight - r.height - 4);
+    setPos({ x, y });
+  }, [p.x, p.y]);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) p.onClose();
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && p.onClose();
+    const t = setTimeout(() => {
+      window.addEventListener('mousedown', down);
+      window.addEventListener('keydown', key);
+    });
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('mousedown', down);
+      window.removeEventListener('keydown', key);
+    };
+  }, [p]);
+  const gridded = !!p.cols;
+  return (
+    <div
+      ref={ref}
+      className={'pop-menu' + (gridded ? ' gridded' : '')}
+      style={{ left: pos.x, top: pos.y, minWidth: p.minWidth, gridTemplateColumns: gridded ? `repeat(${p.cols}, auto)` : undefined }}
+      onMouseDown={(e) => e.preventDefault()}
+      role="menu"
+    >
+      {p.items.map((it, i) => {
+        if (it.sep) return <div key={i} className="pm-sep" />;
+        if (it.header) return <div key={i} className="pm-head">{it.label}</div>;
+        if (it.swatch) return (
+          <button key={i} role="menuitem" className={'pm-sw' + (it.checked ? ' on' : '')} title={it.label} aria-label={it.label} style={{ background: it.swatch }}
+            onClick={() => { p.onClose(); it.onClick?.(); }} />
+        );
+        return (
+          <button
+            key={i}
+            role="menuitem"
+            className={'pm-item' + (it.preview ? ' has-prev' : '')}
+            disabled={it.disabled}
+            onClick={() => {
+              p.onClose();
+              it.onClick?.();
+            }}
+          >
+            {it.preview ? (
+              <>
+                <span className="pm-prev">{it.preview}</span>
+                <span className="pm-cap">{it.label}</span>
+              </>
+            ) : (
+              <>
+                <span className="pm-check">{it.checked && <Check size={13} />}</span>
+                <span className="pm-label">{it.label}</span>
+                {it.shortcut && <span className="pm-key">{it.shortcut}</span>}
+              </>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Tiện ích: mở menu dưới một phần tử */
+export function useMenu() {
+  const [m, setM] = useState<null | { x: number; y: number; items: MenuItem[]; cols?: number }>(null);
+  const openAt = (x: number, y: number, items: MenuItem[], cols?: number) => setM({ x, y, items, cols });
+  const openBelow = (el: HTMLElement, items: MenuItem[], cols?: number) => {
+    const r = el.getBoundingClientRect();
+    setM({ x: r.left, y: r.bottom + 2, items, cols });
+  };
+  const node = m && <PopupMenu x={m.x} y={m.y} items={m.items} cols={m.cols} onClose={() => setM(null)} />;
+  return { openAt, openBelow, node, close: () => setM(null) };
+}

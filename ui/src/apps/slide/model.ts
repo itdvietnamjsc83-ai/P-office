@@ -1,0 +1,146 @@
+/* Mô hình dữ liệu P.Office Slide 0.5: Slide Master, bố cục, phần, chuyển tiếp, hiệu ứng (kế hoạch dự thảo 2.9, Mục 6.7–6.12). */
+import type { CSSProperties } from 'react';
+
+export const uid = () => Math.random().toString(36).slice(2, 9);
+
+export type PhType = 'title' | 'body' | 'body2' | 'pic';
+export type Ph = { type: PhType; x: number; y: number; w: number; h: number; size: number; align?: 'left' | 'center' };
+export type LayoutKind = 'title' | 'content' | 'section' | 'two' | 'compare' | 'titleOnly' | 'blank' | 'picture' | 'custom';
+export type Layout = { id: string; name: string; kind: LayoutKind; ph: Ph[]; hideBg?: boolean; showFooter: boolean };
+
+export type Master = {
+  bg: string; titleColor: string; textColor: string; accent: string;
+  titleFont: string; bodyFont: string;
+  showBar: boolean; logo: string; showLogo: boolean;
+};
+
+export type Shape = { id: string; kind: 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text'; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string };
+
+export type AnimClass = 'in' | 'em' | 'out';
+export type Anim = {
+  id: string; target: string; cls: AnimClass; effect: string;
+  start: 'click' | 'with' | 'after'; dur: number; delay: number; dir: Dir; byPara?: boolean;
+};
+export type Dir = 'left' | 'right' | 'top' | 'bottom';
+export type Transition = { type: string; dir: Dir; dur: number; onClick: boolean; after: number | null };
+export type Stroke = { tool: 'pen' | 'hl'; color: string; pts: [number, number][] };
+
+export type SlideT = {
+  id: string; layout: string;
+  title: string; body: string; body2: string;
+  notes: string; shapes: Shape[]; anims: Anim[]; transition: Transition;
+  hidden?: boolean; section?: string; ink?: Stroke[];
+};
+export type HF = { date: boolean; dateAuto: boolean; dateFixed: string; num: boolean; footer: boolean; footerText: string; notOnTitle: boolean };
+export type ShowSetup = { loop: boolean; useTimings: boolean; showHidden: boolean; mode: 'full' | 'window' };
+
+export const FONTS = ['Arial', 'Calibri', 'Segoe UI', 'Times New Roman', 'Tahoma', 'Georgia', 'Verdana'];
+
+export const THEMES: { name: string; m: Partial<Master> }[] = [
+  { name: 'Trắng', m: { bg: '#ffffff', titleColor: '#1e293b', textColor: '#334155', accent: '#9D174D', titleFont: 'Arial', bodyFont: 'Arial' } },
+  { name: 'Đại dương', m: { bg: '#0f2a43', titleColor: '#ffffff', textColor: '#cbd5e1', accent: '#38bdf8', titleFont: 'Segoe UI', bodyFont: 'Segoe UI' } },
+  { name: 'Giấy kem', m: { bg: '#fbf7ef', titleColor: '#3f2d20', textColor: '#5b4636', accent: '#b45309', titleFont: 'Georgia', bodyFont: 'Georgia' } },
+  { name: 'Hành chính', m: { bg: '#ffffff', titleColor: '#1F4E79', textColor: '#1e293b', accent: '#C00000', titleFont: 'Times New Roman', bodyFont: 'Times New Roman' } },
+  { name: 'Ngọc', m: { bg: '#f0fdfa', titleColor: '#0F766E', textColor: '#134e4a', accent: '#0F766E', titleFont: 'Tahoma', bodyFont: 'Tahoma' } },
+];
+
+export const defaultMaster: Master = { bg: '#ffffff', titleColor: '#1e293b', textColor: '#334155', accent: '#9D174D', titleFont: 'Arial', bodyFont: 'Arial', showBar: true, logo: 'P.OFFICE', showLogo: true };
+
+const T = (y: number, h = 80, size = 38): Ph => ({ type: 'title', x: 70, y, w: 820, h, size });
+export const LAYOUT_PRESETS: Record<Exclude<LayoutKind, 'custom'>, { name: string; ph: Ph[] }> = {
+  title: { name: 'Trang tiêu đề', ph: [{ type: 'title', x: 70, y: 150, w: 820, h: 100, size: 48, align: 'left' }, { type: 'body', x: 70, y: 265, w: 820, h: 60, size: 26 }] },
+  content: { name: 'Tiêu đề và nội dung', ph: [T(85), { type: 'body', x: 70, y: 175, w: 820, h: 300, size: 24 }] },
+  section: { name: 'Đầu mục phần', ph: [{ type: 'title', x: 70, y: 230, w: 820, h: 80, size: 44 }, { type: 'body', x: 70, y: 320, w: 820, h: 50, size: 22 }] },
+  two: { name: 'Hai nội dung', ph: [T(85), { type: 'body', x: 70, y: 175, w: 395, h: 300, size: 22 }, { type: 'body2', x: 495, y: 175, w: 395, h: 300, size: 22 }] },
+  compare: { name: 'So sánh', ph: [T(85), { type: 'body', x: 70, y: 175, w: 395, h: 300, size: 20 }, { type: 'body2', x: 495, y: 175, w: 395, h: 300, size: 20 }] },
+  titleOnly: { name: 'Chỉ tiêu đề', ph: [T(85)] },
+  blank: { name: 'Trống', ph: [] },
+  picture: { name: 'Ảnh có chú thích', ph: [{ type: 'pic', x: 430, y: 70, w: 460, h: 400, size: 18 }, { type: 'title', x: 70, y: 90, w: 330, h: 110, size: 30 }, { type: 'body', x: 70, y: 215, w: 330, h: 250, size: 18 }] },
+};
+export const makeLayouts = (): Layout[] =>
+  (Object.keys(LAYOUT_PRESETS) as (keyof typeof LAYOUT_PRESETS)[]).map((k) => ({ id: k, name: LAYOUT_PRESETS[k].name, kind: k, ph: structuredClone(LAYOUT_PRESETS[k].ph), showFooter: k !== 'blank', hideBg: k === 'section' ? false : undefined }));
+
+export const TRANSITIONS = ['Không', 'Mờ dần', 'Đẩy', 'Quét', 'Tách', 'Che', 'Hiện ra', 'Thu phóng'];
+export const DIRS: [Dir, string][] = [['right', 'Từ phải'], ['left', 'Từ trái'], ['bottom', 'Từ dưới'], ['top', 'Từ trên']];
+export const EFFECTS: Record<AnimClass, string[]> = {
+  in: ['Xuất hiện', 'Mờ dần', 'Bay vào', 'Thu phóng', 'Nảy lên'],
+  em: ['Phóng to', 'Nhấp nháy', 'Đổi màu chữ'],
+  out: ['Biến mất', 'Mờ dần ra', 'Bay ra'],
+};
+export const CLS_LABEL: Record<AnimClass, string> = { in: 'Xuất hiện', em: 'Nhấn mạnh', out: 'Biến mất' };
+export const CLS_COLOR: Record<AnimClass, string> = { in: '#16a34a', em: '#ca8a04', out: '#dc2626' };
+export const START_LABEL = { click: 'Khi bấm', with: 'Cùng hiệu ứng trước', after: 'Sau hiệu ứng trước' } as const;
+
+export const newTransition = (type = 'Không'): Transition => ({ type, dir: 'right', dur: 0.6, onClick: true, after: null });
+export const newAnim = (target: string, cls: AnimClass, effect: string): Anim => ({ id: uid(), target, cls, effect, start: 'click', dur: effect === 'Xuất hiện' || effect === 'Biến mất' ? 0.01 : 0.6, delay: 0, dir: 'bottom' });
+
+/** Tách hiệu ứng "theo từng đoạn" thành hiệu ứng riêng cho mỗi đoạn (đích body#i / body2#i) */
+export function expand(s: SlideT): Anim[] {
+  const out: Anim[] = [];
+  for (const a of s.anims) {
+    if (a.byPara && (a.target === 'body' || a.target === 'body2')) {
+      const lines = (a.target === 'body' ? s.body : s.body2).split('\n');
+      lines.forEach((_, i) => out.push({ ...a, id: a.id + '#' + i, target: `${a.target}#${i}`, start: i === 0 ? a.start : 'click' }));
+    } else out.push(a);
+  }
+  return out;
+}
+
+/** Tính dòng thời gian: mỗi hiệu ứng thuộc nhóm bấm thứ g, bắt đầu sau t ms tính từ lúc bấm */
+export type Timed = Anim & { g: number; t: number };
+export function timeline(anims: Anim[]): { items: Timed[]; groups: number; groupLen: number[] } {
+  const items: Timed[] = [];
+  let g = -1, prevStart = 0, prevEnd = 0;
+  const groupLen: number[] = [];
+  anims.forEach((a, i) => {
+    const d = a.dur * 1000, dl = a.delay * 1000;
+    let t: number;
+    if (a.start === 'click' || g < 0) {
+      // hiệu ứng đầu tiên "Cùng/Sau" chạy ngay khi vào slide → nhóm 0 tự chạy
+      if (a.start === 'click' || i > 0) g++;
+      else g = 0;
+      t = dl;
+    } else if (a.start === 'with') t = prevStart + dl;
+    else t = prevEnd + dl;
+    prevStart = t; prevEnd = t + d;
+    groupLen[g] = Math.max(groupLen[g] ?? 0, prevEnd);
+    items.push({ ...a, g, t });
+  });
+  return { items, groups: g + 1, groupLen };
+}
+/** Nhóm 0 tự chạy khi hiệu ứng đầu tiên không phải "Khi bấm" */
+export const autoFirst = (anims: Anim[]) => anims.length > 0 && anims[0].start !== 'click';
+
+export function keyframe(a: Anim): string {
+  const d = a.dir;
+  switch (a.effect) {
+    case 'Xuất hiện': return 'fx-appear';
+    case 'Mờ dần': return 'fx-fade';
+    case 'Bay vào': return 'fx-fly-' + d;
+    case 'Thu phóng': return 'fx-zoom';
+    case 'Nảy lên': return 'fx-bounce';
+    case 'Phóng to': return 'fx-grow';
+    case 'Nhấp nháy': return 'fx-blink';
+    case 'Đổi màu chữ': return 'fx-color';
+    case 'Biến mất': return 'fx-out';
+    case 'Mờ dần ra': return 'fx-fadeout';
+    case 'Bay ra': return 'fx-flyout-' + d;
+  }
+  return 'fx-fade';
+}
+
+/** Kiểu CSS cho một đối tượng tại thời điểm "đã chạy đến nhóm played" (played = số nhóm đã kích hoạt).
+ *  absolute: cộng dồn thời gian các nhóm (dùng cho Phát thử trong ngăn hiệu ứng). */
+export function animStyle(items: Timed[], target: string, played: number, groupLen: number[], absolute = false): CSSProperties | undefined {
+  const mine = items.filter((x) => x.target === target);
+  if (!mine.length) return undefined;
+  const run = mine.filter((x) => x.g < played);
+  const offs = (g: number) => (absolute ? groupLen.slice(0, g).reduce((s, v) => s + v + 300, 0) : 0);
+  const firstIn = mine[0].cls === 'in';
+  if (!run.length) return firstIn ? { opacity: 0 } : undefined;
+  return {
+    animation: run.map((x) => `${keyframe(x)} ${Math.max(10, x.dur * 1000)}ms ease ${absolute || x.g === played - 1 ? x.t + offs(x.g) : 0}ms both`).join(', '),
+  };
+}
+
+export const today = () => new Date().toLocaleDateString('vi-VN');

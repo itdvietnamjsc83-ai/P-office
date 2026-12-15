@@ -1,0 +1,215 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2 } from 'lucide-react';
+import { animStyle, autoFirst, expand, timeline, type ShowSetup, type SlideT, type Stroke } from './model';
+import { InkLayer, SlideView, type Deck } from './SlideView';
+
+type Tool = 'none' | 'pen' | 'hl' | 'laser' | 'eraser';
+const PEN_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#facc15', '#000000', '#ffffff'];
+
+export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
+  slides: SlideT[]; deck: Deck; start: number; presenter: boolean; setup: ShowSetup;
+  onExit: (i: number, ink: Record<string, Stroke[]> | null) => void;
+}) {
+  const visible = useMemo(() => slides.map((s, i) => ({ s, i })).filter((x) => setup.showHidden || !x.s.hidden || x.i === start), [slides, setup.showHidden, start]);
+  const [pos, setPos] = useState(Math.max(0, visible.findIndex((x) => x.i === start)));
+  const [screen, setScreen] = useState<'' | 'black' | 'white'>('');
+  const [ended, setEnded] = useState(false);
+  const [grid, setGrid] = useState(false);
+  const [tool, setTool] = useState<Tool>('none');
+  const [color, setColor] = useState('#dc2626');
+  const [menu, setMenu] = useState<'' | 'pen' | 'more'>('');
+  const [ink, setInk] = useState<Record<string, Stroke[]>>({});
+  const [laser, setLaser] = useState<[number, number] | null>(null);
+  const [askInk, setAskInk] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [w, setW] = useState(window.innerWidth);
+  const [h, setH] = useState(window.innerHeight);
+  const typed = useRef('');
+  const drawing = useRef<Stroke | null>(null);
+  const cur = visible[pos];
+  const anims = useMemo(() => expand(cur.s), [cur.s]);
+  const tl = useMemo(() => timeline(anims), [anims]);
+  const [played, setPlayed] = useState(autoFirst(anims) ? 1 : 0);
+
+  const go = (p: number) => { setPos(p); const a = expand(visible[p].s); setPlayed(autoFirst(a) ? 1 : 0); setEnded(false); };
+  const finish = () => {
+    const has = Object.values(ink).some((x) => x.length);
+    if (has) setAskInk(true);
+    else onExit(cur.i, null);
+  };
+  const next = () => {
+    if (ended) return finish();
+    if (played < tl.groups) setPlayed(played + 1);
+    else if (pos < visible.length - 1) go(pos + 1);
+    else if (setup.loop) go(0);
+    else setEnded(true);
+  };
+  const prev = () => { if (ended) setEnded(false); else if (pos > 0) go(pos - 1); };
+
+  useEffect(() => {
+    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
+    const r = () => { setW(window.innerWidth); setH(window.innerHeight); };
+    window.addEventListener('resize', r);
+    return () => { clearInterval(t); window.removeEventListener('resize', r); };
+  }, []);
+  // Tự chuyển trang theo thời gian đặt ở Chuyển tiếp (nếu thiết lập dùng thời gian)
+  useEffect(() => {
+    const a = cur.s.transition.after;
+    if (!setup.useTimings || a == null || ended) return;
+    const t = setTimeout(() => { if (pos < visible.length - 1) go(pos + 1); else if (setup.loop) go(0); else setEnded(true); }, a * 1000 + tl.groupLen.reduce((s, v) => s + v, 0));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos, ended, setup.useTimings, setup.loop, cur.s.transition.after]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (askInk) return;
+      e.preventDefault();
+      if (screen && e.key !== 'Escape') { setScreen(''); return; }
+      if (grid) { if (e.key === 'Escape' || e.key.toLowerCase() === 'g') setGrid(false); return; }
+      if (/^\d$/.test(e.key)) { typed.current += e.key; return; }
+      if (e.key === 'Enter' && typed.current) { const n = +typed.current - 1; typed.current = ''; const p = visible.findIndex((x) => x.i === n); if (p >= 0) go(p); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === 'p') setTool('pen');
+      else if (e.ctrlKey && e.key.toLowerCase() === 'i') setTool('hl');
+      else if (e.ctrlKey && e.key.toLowerCase() === 'l') setTool('laser');
+      else if (e.ctrlKey && e.key.toLowerCase() === 'e') setTool('eraser');
+      else if (e.ctrlKey || e.altKey || e.metaKey) return;
+      else if (['ArrowRight', 'ArrowDown', ' ', 'Enter', 'PageDown', 'n', 'N'].includes(e.key)) next();
+      else if (['ArrowLeft', 'ArrowUp', 'Backspace', 'PageUp', 'p', 'P'].includes(e.key)) prev();
+      else if (e.key === 'Home') go(0);
+      else if (e.key === 'End') go(visible.length - 1);
+      else if (e.key.toLowerCase() === 'b' || e.key === '.') setScreen('black');
+      else if (e.key.toLowerCase() === 'w' || e.key === ',') setScreen('white');
+      else if (e.key.toLowerCase() === 'g' || e.key === '-') setGrid(true);
+      else if (e.key.toLowerCase() === 'e') setInk((x) => ({ ...x, [cur.s.id]: [] }));
+      else if (e.key === 'Escape') { if (tool !== 'none') setTool('none'); else finish(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const scale = presenter ? Math.min((w * 0.6) / 960, (h - 140) / 540) : setup.mode === 'window' ? Math.min((w * 0.8) / 960, (h * 0.8) / 540) : Math.min(w / 960, h / 540);
+  const mm = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
+  const tr = cur.s.transition;
+  const trName = { 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + tr.dir, 'Quét': 'tr-wipe-' + tr.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + tr.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' }[tr.type];
+  const strokes = ink[cur.s.id] ?? [];
+
+  const toSlide = (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return [Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale)] as [number, number];
+  };
+  const onDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if (tool === 'pen' || tool === 'hl') {
+      e.stopPropagation();
+      drawing.current = { tool, color: tool === 'hl' && color === '#dc2626' ? '#facc15' : color, pts: [toSlide(e)] };
+      setInk((x) => ({ ...x, [cur.s.id]: [...strokes, drawing.current!] }));
+    } else if (tool === 'eraser') {
+      e.stopPropagation();
+      const [x, y] = toSlide(e);
+      setInk((k) => ({ ...k, [cur.s.id]: strokes.filter((s) => !s.pts.some(([a, b]) => Math.hypot(a - x, b - y) < 14)) }));
+    }
+  };
+  const onMove = (e: React.MouseEvent) => {
+    if (tool === 'laser' || (e.ctrlKey && e.buttons === 1)) setLaser(toSlide(e));
+    else if (laser) setLaser(null);
+    if (drawing.current && e.buttons === 1) {
+      drawing.current.pts.push(toSlide(e));
+      setInk((x) => ({ ...x, [cur.s.id]: [...strokes.slice(0, -1), { ...drawing.current! }] }));
+    }
+  };
+  const onUp = () => { drawing.current = null; };
+  const onClick = () => { if (tool === 'none' && !laser) next(); };
+
+  const main = ended ? (
+    <div className="show-end" style={{ width: 960 * scale, height: 540 * scale }} onClick={finish}>Kết thúc trình chiếu. Bấm để thoát.</div>
+  ) : (
+    <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
+      onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
+      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
+        overlay={<>
+          <InkLayer strokes={strokes} />
+          {laser && <i className="laser" style={{ left: laser[0], top: laser[1] }} />}
+        </>} />
+    </div>
+  );
+  const toolbar = (
+    <div className={'show-tools' + (presenter ? ' pv-tools' : '')} onClick={(e) => e.stopPropagation()}>
+      <button title="Trước" onClick={prev}><ChevronLeft size={16} /></button>
+      <button title="Tiếp" onClick={next}><ChevronRight size={16} /></button>
+      <span className="st-wrap">
+        <button title="Bút và con trỏ laser" className={tool !== 'none' ? 'on' : ''} onClick={() => setMenu(menu === 'pen' ? '' : 'pen')}><Pen size={16} /></button>
+        {menu === 'pen' && (
+          <div className="show-menu">
+            <button onClick={() => { setTool('laser'); setMenu(''); }}><Crosshair size={14} /> Con trỏ laser <small>Ctrl+L</small></button>
+            <button onClick={() => { setTool('pen'); setMenu(''); }}><Pen size={14} /> Bút <small>Ctrl+P</small></button>
+            <button onClick={() => { setTool('hl'); setMenu(''); }}><Highlighter size={14} /> Bút tô sáng <small>Ctrl+I</small></button>
+            <button onClick={() => { setTool('eraser'); setMenu(''); }}><Eraser size={14} /> Tẩy <small>Ctrl+E</small></button>
+            <button onClick={() => { setInk((x) => ({ ...x, [cur.s.id]: [] })); setMenu(''); }}><Trash2 size={14} /> Xóa mọi nét trên trang <small>E</small></button>
+            <button onClick={() => { setTool('none'); setMenu(''); }}>Mũi tên (thôi vẽ) <small>Esc</small></button>
+            <div className="show-colors">{PEN_COLORS.map((c) => <i key={c} title={c} style={{ background: c, outline: c === color ? '2px solid #fff' : undefined }} onClick={() => setColor(c)} />)}</div>
+          </div>
+        )}
+      </span>
+      <button title="Xem mọi trang chiếu (G)" onClick={() => setGrid(true)}><Grid3x3 size={16} /></button>
+      <span className="st-wrap">
+        <button title="Thêm" onClick={() => setMenu(menu === 'more' ? '' : 'more')}><MoreHorizontal size={16} /></button>
+        {menu === 'more' && (
+          <div className="show-menu">
+            <button onClick={() => { setScreen('black'); setMenu(''); }}>Màn hình đen <small>B</small></button>
+            <button onClick={() => { setScreen('white'); setMenu(''); }}>Màn hình trắng <small>W</small></button>
+            <button onClick={() => { setMenu(''); finish(); }}>Kết thúc trình chiếu <small>Esc</small></button>
+          </div>
+        )}
+      </span>
+    </div>
+  );
+  const nextSlide = visible[pos + 1];
+  return (
+    <div className={'show' + (presenter ? ' presenter' : '') + (setup.mode === 'window' && !presenter ? ' windowed' : '')} onClick={() => setMenu('')}>
+      {presenter ? (
+        <div className="pv">
+          <div className="pv-main">
+            <div className="pv-top"><Timer size={14} /> {mm} · Trang {cur.i + 1}/{slides.length} · Hiệu ứng {played}/{tl.groups}</div>
+            {main}
+            {toolbar}
+          </div>
+          <div className="pv-side">
+            <div className="muted">Tiếp theo</div>
+            {played < tl.groups ? <div className="pv-end">Còn {tl.groups - played} hiệu ứng trên trang này</div> : nextSlide ? <SlideView s={nextSlide.s} deck={deck} scale={0.32} num={nextSlide.i + 1} /> : <div className="pv-end">Kết thúc trình chiếu</div>}
+            <div className="muted">Ghi chú</div>
+            <div className="pv-notes">{cur.s.notes || '(Không có ghi chú)'}</div>
+          </div>
+        </div>
+      ) : (
+        <div className="show-center">{main}{toolbar}</div>
+      )}
+      {grid && (
+        <div className="show-grid" onClick={(e) => e.stopPropagation()}>
+          <div className="show-grid-h">Chọn trang chiếu để chuyển đến · Esc để quay lại</div>
+          <div className="show-grid-list">
+            {visible.map((x, k) => (
+              <div key={x.s.id} className={'sg-item' + (k === pos ? ' on' : '')} onClick={() => { go(k); setGrid(false); }}>
+                <SlideView s={x.s} deck={deck} scale={0.22} num={x.i + 1} />
+                <span>{x.i + 1}{x.s.section ? ' · ' + x.s.section : ''}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {screen && <div className={'show-screen ' + screen} onClick={(e) => { e.stopPropagation(); setScreen(''); }} />}
+      {askInk && (
+        <div className="show-ask" onClick={(e) => e.stopPropagation()}>
+          <div className="dlg" style={{ width: 380 }}>
+            <div className="dlg-head">P.Office Slide</div>
+            <div className="dlg-body">Bạn có muốn giữ các chú thích bằng bút trên trang chiếu không?</div>
+            <div className="dlg-foot">
+              <button className="btn primary" onClick={() => onExit(cur.i, ink)}>Giữ</button>
+              <button className="btn" onClick={() => onExit(cur.i, null)}>Bỏ</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {!presenter && !ended && <div className="show-hint">← → chuyển · G lưới trang · Ctrl+P bút · Ctrl+L laser · B/W màn hình · số + Enter · Esc thoát</div>}
+    </div>
+  );
+}

@@ -1,0 +1,449 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Dialog } from '../../shell/ui';
+
+/* =====================================================================
+   Viền trang: kiểu nét, viền họa tiết, họa tiết góc, khung mẫu
+   Vẽ bằng SVG theo kích thước thật của trang (px)
+   ===================================================================== */
+
+export type LineStyle =
+  | 'single' | 'dotted' | 'dashed' | 'dashSmall' | 'dashDot' | 'dashDotDot' | 'double' | 'triple'
+  | 'thickThinS' | 'thinThickS' | 'thinThickThinS'
+  | 'thickThinM' | 'thinThickM' | 'thinThickThinM'
+  | 'thickThinL' | 'thinThickL' | 'thinThickThinL'
+  | 'wave' | 'doubleWave' | 'dashStroked' | 'emboss3d' | 'engrave3d' | 'outset' | 'inset';
+
+export const LINE_STYLES: { id: LineStyle; label: string }[] = [
+  { id: 'single', label: 'Nét đơn' },
+  { id: 'dotted', label: 'Chấm' },
+  { id: 'dashSmall', label: 'Gạch ngắn' },
+  { id: 'dashed', label: 'Gạch dài' },
+  { id: 'dashDot', label: 'Gạch – chấm' },
+  { id: 'dashDotDot', label: 'Gạch – chấm – chấm' },
+  { id: 'double', label: 'Nét đôi' },
+  { id: 'triple', label: 'Nét ba' },
+  { id: 'thickThinS', label: 'Đậm ngoài, mảnh trong (hở nhỏ)' },
+  { id: 'thinThickS', label: 'Mảnh ngoài, đậm trong (hở nhỏ)' },
+  { id: 'thinThickThinS', label: 'Mảnh – đậm – mảnh (hở nhỏ)' },
+  { id: 'thickThinM', label: 'Đậm ngoài, mảnh trong (hở vừa)' },
+  { id: 'thinThickM', label: 'Mảnh ngoài, đậm trong (hở vừa)' },
+  { id: 'thinThickThinM', label: 'Mảnh – đậm – mảnh (hở vừa)' },
+  { id: 'thickThinL', label: 'Đậm ngoài, mảnh trong (hở lớn)' },
+  { id: 'thinThickL', label: 'Mảnh ngoài, đậm trong (hở lớn)' },
+  { id: 'thinThickThinL', label: 'Mảnh – đậm – mảnh (hở lớn)' },
+  { id: 'wave', label: 'Gợn sóng' },
+  { id: 'doubleWave', label: 'Gợn sóng đôi' },
+  { id: 'dashStroked', label: 'Gạch xiên' },
+  { id: 'emboss3d', label: 'Nổi 3-D' },
+  { id: 'engrave3d', label: 'Chìm 3-D' },
+  { id: 'outset', label: 'Lồi' },
+  { id: 'inset', label: 'Lõm' },
+];
+
+export const WIDTHS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6];
+
+export type Setting = 'none' | 'box' | 'shadow' | '3d' | 'custom';
+export interface PageBorder {
+  setting: Setting;
+  line: LineStyle;
+  color: string;
+  width: number; // pt
+  art: string | null; // viền họa tiết thay cho nét
+  artWidth: number; // pt
+  corner: string | null; // họa tiết ở 4 góc
+  sides: { t: boolean; r: boolean; b: boolean; l: boolean };
+  measure: 'edge' | 'text';
+  offset: number; // pt – khoảng cách tới mép giấy hoặc tới chữ
+}
+
+export const NO_BORDER: PageBorder = {
+  setting: 'none', line: 'single', color: '#1F4E79', width: 1.5, art: null, artWidth: 16, corner: null,
+  sides: { t: true, r: true, b: true, l: true }, measure: 'edge', offset: 24,
+};
+
+const PT = 96 / 72;
+
+/* ---------- Kiểu nét: danh sách nét song song, tính từ mép ngoài vào trong ---------- */
+type Stroke = { d: number; w: number; dash?: string; cap?: 'butt' | 'round' | 'square'; tone?: 'light' | 'dark' | 'outer' | 'inner'; wave?: boolean };
+function strokesFor(style: LineStyle, wPt: number): { list: Stroke[]; total: number } {
+  const w = Math.max(0.6, wPt * PT);
+  const thin = Math.max(0.8, w * 0.45);
+  const thick = Math.max(2.4, w * 1.6);
+  const gap = (k: number) => Math.max(1.2, thin * k);
+  const stack = (ws: number[], gaps: number[]): Stroke[] => {
+    let d = 0;
+    return ws.map((x, i) => {
+      const s = { d: d + x / 2, w: x, cap: 'square' as const };
+      d += x + (gaps[i] ?? 0);
+      return s;
+    });
+  };
+  const sum = (l: Stroke[]) => (l.length ? l[l.length - 1].d + l[l.length - 1].w / 2 : 0);
+  let list: Stroke[];
+  switch (style) {
+    case 'dotted': list = [{ d: w / 2, w, dash: `0 ${w * 2.2}`, cap: 'round' }]; break;
+    case 'dashSmall': list = [{ d: w / 2, w, dash: `${w * 3 + 2} ${w * 2 + 2}`, cap: 'butt' }]; break;
+    case 'dashed': list = [{ d: w / 2, w, dash: `${w * 6 + 5} ${w * 3 + 3}`, cap: 'butt' }]; break;
+    case 'dashDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
+    case 'dashDotDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
+    case 'double': list = stack([w, w], [Math.max(2, w * 1.5)]); break;
+    case 'triple': list = stack([w, w, w], [Math.max(1.6, w), Math.max(1.6, w)]); break;
+    case 'thickThinS': list = stack([thick, thin], [gap(1)]); break;
+    case 'thinThickS': list = stack([thin, thick], [gap(1)]); break;
+    case 'thinThickThinS': list = stack([thin, thick, thin], [gap(1), gap(1)]); break;
+    case 'thickThinM': list = stack([thick, thin], [gap(2.6)]); break;
+    case 'thinThickM': list = stack([thin, thick], [gap(2.6)]); break;
+    case 'thinThickThinM': list = stack([thin, thick, thin], [gap(2.6), gap(2.6)]); break;
+    case 'thickThinL': list = stack([thick, thin], [gap(5)]); break;
+    case 'thinThickL': list = stack([thin, thick], [gap(5)]); break;
+    case 'thinThickThinL': list = stack([thin, thick, thin], [gap(5), gap(5)]); break;
+    case 'wave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.7), wave: true }]; break;
+    case 'doubleWave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.6), wave: true }, { d: w * 1.5 + 2 + Math.max(3, w * 2.2), w: Math.max(0.8, w * 0.6), wave: true }]; break;
+    case 'dashStroked': list = [{ d: w, w: w * 2, dash: `${w * 1.2 + 1} ${w * 1.2 + 1}`, cap: 'butt' }]; break;
+    case 'emboss3d': list = [{ ...stack([w * 1.2], [])[0], tone: 'light' }, { d: w * 1.2 + w * 0.6, w: w * 1.2, cap: 'square', tone: 'dark' }]; break;
+    case 'engrave3d': list = [{ ...stack([w * 1.2], [])[0], tone: 'dark' }, { d: w * 1.2 + w * 0.6, w: w * 1.2, cap: 'square', tone: 'light' }]; break;
+    case 'outset': list = [{ d: w, w: w * 2, cap: 'square', tone: 'outer' }]; break;
+    case 'inset': list = [{ d: w, w: w * 2, cap: 'square', tone: 'inner' }]; break;
+    default: list = [{ d: w / 2, w, cap: 'square' }];
+  }
+  return { list, total: style === 'wave' || style === 'doubleWave' ? sum(list) + w * 1.5 + 2 : sum(list) };
+}
+
+/* ---------- Màu sáng/tối cho kiểu 3-D ---------- */
+function shade(hex: string, k: number) {
+  const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.round(k > 0 ? c + (255 - c) * k : c * (1 + k)));
+  return '#' + ch.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
+/* ---------- Viền họa tiết (Art) ---------- */
+type ArtDef = { id: string; label: string; multi?: boolean; draw: (s: number, c: string) => ReactNode };
+const star = (cx: number, cy: number, R: number, r: number, n = 5) =>
+  Array.from({ length: n * 2 }, (_, i) => {
+    const a = (Math.PI / n) * i - Math.PI / 2;
+    const rr = i % 2 ? r : R;
+    return `${(cx + Math.cos(a) * rr).toFixed(2)},${(cy + Math.sin(a) * rr).toFixed(2)}`;
+  }).join(' ');
+export const ARTS: ArtDef[] = [
+  { id: 'trongdong', label: 'Mặt trời trống đồng', draw: (s, c) => (<g><polygon points={star(s / 2, s / 2, s * 0.46, s * 0.2, 8)} fill={c} /><circle cx={s / 2} cy={s / 2} r={s * 0.13} fill="#fff" /><circle cx={s / 2} cy={s / 2} r={s * 0.07} fill={c} /></g>) },
+  { id: 'sen', label: 'Hoa sen', draw: (s, c) => (<g fill={c}><path d={`M${s / 2} ${s * 0.12} C${s * 0.66} ${s * 0.35} ${s * 0.62} ${s * 0.68} ${s / 2} ${s * 0.82} C${s * 0.38} ${s * 0.68} ${s * 0.34} ${s * 0.35} ${s / 2} ${s * 0.12}Z`} /><path d={`M${s * 0.12} ${s * 0.45} C${s * 0.3} ${s * 0.42} ${s * 0.45} ${s * 0.6} ${s * 0.5} ${s * 0.84} C${s * 0.3} ${s * 0.78} ${s * 0.16} ${s * 0.62} ${s * 0.12} ${s * 0.45}Z`} opacity={0.75} /><path d={`M${s * 0.88} ${s * 0.45} C${s * 0.7} ${s * 0.42} ${s * 0.55} ${s * 0.6} ${s * 0.5} ${s * 0.84} C${s * 0.7} ${s * 0.78} ${s * 0.84} ${s * 0.62} ${s * 0.88} ${s * 0.45}Z`} opacity={0.75} /></g>) },
+  { id: 'hoamai', label: 'Hoa mai (nhiều màu)', multi: true, draw: (s) => (<g>{[0, 1, 2, 3, 4].map((k) => { const a = (k * 72 - 90) * (Math.PI / 180); return <circle key={k} cx={s / 2 + Math.cos(a) * s * 0.22} cy={s / 2 + Math.sin(a) * s * 0.22} r={s * 0.17} fill="#facc15" stroke="#ca8a04" strokeWidth={0.6} />; })}<circle cx={s / 2} cy={s / 2} r={s * 0.1} fill="#dc2626" /></g>) },
+  { id: 'hoa', label: 'Hoa năm cánh', draw: (s, c) => (<g>{[0, 1, 2, 3, 4].map((k) => { const a = (k * 72 - 90) * (Math.PI / 180); return <ellipse key={k} cx={s / 2 + Math.cos(a) * s * 0.22} cy={s / 2 + Math.sin(a) * s * 0.22} rx={s * 0.14} ry={s * 0.2} transform={`rotate(${k * 72} ${s / 2 + Math.cos(a) * s * 0.22} ${s / 2 + Math.sin(a) * s * 0.22})`} fill={c} opacity={0.85} />; })}<circle cx={s / 2} cy={s / 2} r={s * 0.09} fill="#fff" /></g>) },
+  { id: 'la', label: 'Lá xanh', draw: (s, c) => (<g><path d={`M${s * 0.1} ${s * 0.85} C${s * 0.15} ${s * 0.3} ${s * 0.55} ${s * 0.1} ${s * 0.92} ${s * 0.1} C${s * 0.9} ${s * 0.5} ${s * 0.6} ${s * 0.85} ${s * 0.1} ${s * 0.85}Z`} fill={c} /><path d={`M${s * 0.12} ${s * 0.83} L${s * 0.8} ${s * 0.22}`} stroke="#fff" strokeWidth={Math.max(0.6, s * 0.04)} /></g>) },
+  { id: 'sao', label: 'Sao năm cánh', draw: (s, c) => <polygon points={star(s / 2, s / 2, s * 0.46, s * 0.19)} fill={c} /> },
+  { id: 'cham', label: 'Chấm bi', draw: (s, c) => (<g fill={c}><circle cx={s / 2} cy={s / 2} r={s * 0.28} /><circle cx={0} cy={s / 2} r={s * 0.08} /></g>) },
+  { id: 'thoi', label: 'Hình thoi', draw: (s, c) => (<g><polygon points={`${s / 2},${s * 0.08} ${s * 0.92},${s / 2} ${s / 2},${s * 0.92} ${s * 0.08},${s / 2}`} fill="none" stroke={c} strokeWidth={Math.max(0.8, s * 0.07)} /><polygon points={`${s / 2},${s * 0.32} ${s * 0.68},${s / 2} ${s / 2},${s * 0.68} ${s * 0.32},${s / 2}`} fill={c} /></g>) },
+  { id: 'song', label: 'Sóng nước', draw: (s, c) => (<g fill="none" stroke={c} strokeWidth={Math.max(0.8, s * 0.08)}><path d={`M0 ${s * 0.7} Q${s * 0.25} ${s * 0.2} ${s / 2} ${s * 0.7} T${s} ${s * 0.7}`} /><path d={`M${s * 0.3} ${s * 0.45} a${s * 0.16} ${s * 0.16} 0 1 1 ${s * 0.3} 0`} /></g>) },
+  { id: 'may', label: 'Mây cuộn', draw: (s, c) => (<g fill="none" stroke={c} strokeWidth={Math.max(0.8, s * 0.08)} strokeLinecap="round"><path d={`M${s * 0.1} ${s * 0.7} C${s * 0.1} ${s * 0.3} ${s * 0.55} ${s * 0.25} ${s * 0.55} ${s * 0.5} C${s * 0.55} ${s * 0.66} ${s * 0.35} ${s * 0.66} ${s * 0.36} ${s * 0.52}`} /><path d={`M${s * 0.55} ${s * 0.5} C${s * 0.6} ${s * 0.2} ${s * 0.95} ${s * 0.3} ${s * 0.9} ${s * 0.62}`} /></g>) },
+  { id: 'tim', label: 'Trái tim', draw: (s, c) => <path d={`M${s / 2} ${s * 0.85} C${s * 0.1} ${s * 0.55} ${s * 0.05} ${s * 0.2} ${s * 0.3} ${s * 0.18} C${s * 0.42} ${s * 0.17} ${s * 0.48} ${s * 0.25} ${s / 2} ${s * 0.32} C${s * 0.52} ${s * 0.25} ${s * 0.58} ${s * 0.17} ${s * 0.7} ${s * 0.18} C${s * 0.95} ${s * 0.2} ${s * 0.9} ${s * 0.55} ${s / 2} ${s * 0.85}Z`} fill={c} /> },
+  { id: 'xich', label: 'Mắt xích', draw: (s, c) => <rect x={s * 0.05} y={s * 0.3} width={s * 0.9} height={s * 0.4} rx={s * 0.2} fill="none" stroke={c} strokeWidth={Math.max(0.8, s * 0.09)} /> },
+  { id: 'rangcua', label: 'Răng cưa', draw: (s, c) => <polygon points={`0,${s * 0.85} ${s / 2},${s * 0.2} ${s},${s * 0.85}`} fill={c} /> },
+  { id: 'meander', label: 'Hồi văn (chữ triện)', draw: (s, c) => <path d={`M0 ${s * 0.85} H${s * 0.85} V${s * 0.15} H${s * 0.25} V${s * 0.6} H${s * 0.6} V${s * 0.4}`} fill="none" stroke={c} strokeWidth={Math.max(0.8, s * 0.09)} /> },
+  { id: 'banhxe', label: 'Bánh xe', draw: (s, c) => (<g fill="none" stroke={c} strokeWidth={Math.max(0.7, s * 0.06)}><circle cx={s / 2} cy={s / 2} r={s * 0.36} />{[0, 45, 90, 135].map((a) => <line key={a} x1={s / 2} y1={s * 0.14} x2={s / 2} y2={s * 0.86} transform={`rotate(${a} ${s / 2} ${s / 2})`} />)}</g>) },
+];
+
+/* ---------- Họa tiết góc ---------- */
+type CornerDef = { id: string; label: string; draw: (s: number, c: string, sw: number) => ReactNode };
+export const CORNERS: CornerDef[] = [
+  { id: 'hoavan', label: 'Hoa văn cuộn', draw: (s, c, sw) => (<g fill="none" stroke={c} strokeWidth={sw} strokeLinecap="round"><path d={`M0 ${s} C0 ${s * 0.35} ${s * 0.35} 0 ${s} 0`} /><path d={`M${s * 0.18} ${s * 0.18} C${s * 0.5} ${s * 0.05} ${s * 0.7} ${s * 0.35} ${s * 0.45} ${s * 0.45} C${s * 0.3} ${s * 0.5} ${s * 0.3} ${s * 0.3} ${s * 0.4} ${s * 0.3}`} /><path d={`M${s * 0.18} ${s * 0.18} C${s * 0.05} ${s * 0.5} ${s * 0.35} ${s * 0.7} ${s * 0.45} ${s * 0.45}`} /><circle cx={s * 0.18} cy={s * 0.18} r={sw * 1.6} fill={c} /></g>) },
+  { id: 'vuongkep', label: 'Góc vuông kép', draw: (s, c, sw) => (<g fill="none" stroke={c} strokeWidth={sw}><path d={`M0 ${s} V0 H${s}`} /><path d={`M${s * 0.22} ${s * 0.8} V${s * 0.22} H${s * 0.8}`} /><rect x={s * 0.08} y={s * 0.08} width={s * 0.22} height={s * 0.22} fill={c} /></g>) },
+  { id: 'luon', label: 'Góc lượn tròn', draw: (s, c, sw) => (<g fill="none" stroke={c} strokeWidth={sw}><path d={`M0 ${s * 0.55} A${s * 0.55} ${s * 0.55} 0 0 1 ${s * 0.55} 0`} /><path d={`M${s * 0.2} ${s} V${s * 0.55} A${s * 0.35} ${s * 0.35} 0 0 1 ${s * 0.55} ${s * 0.2} H${s}`} /><circle cx={s * 0.3} cy={s * 0.3} r={sw * 2} fill={c} /></g>) },
+  { id: 'sao', label: 'Sao trong ô', draw: (s, c, sw) => (<g><rect x={0} y={0} width={s * 0.42} height={s * 0.42} fill="#fff" stroke={c} strokeWidth={sw} /><polygon points={star(s * 0.21, s * 0.21, s * 0.17, s * 0.07)} fill={c} /></g>) },
+  { id: 'la', label: 'Cành lá', draw: (s, c, sw) => (<g fill={c}><path d={`M${s * 0.05} ${s * 0.05} Q${s * 0.6} ${s * 0.1} ${s * 0.95} ${s * 0.05}`} fill="none" stroke={c} strokeWidth={sw} /><path d={`M${s * 0.05} ${s * 0.05} Q${s * 0.1} ${s * 0.6} ${s * 0.05} ${s * 0.95}`} fill="none" stroke={c} strokeWidth={sw} />{[0.3, 0.55, 0.8].map((k) => <ellipse key={'a' + k} cx={s * k} cy={s * 0.14} rx={s * 0.09} ry={s * 0.04} transform={`rotate(25 ${s * k} ${s * 0.14})`} />)}{[0.3, 0.55, 0.8].map((k) => <ellipse key={'b' + k} cx={s * 0.14} cy={s * k} rx={s * 0.04} ry={s * 0.09} transform={`rotate(-25 ${s * 0.14} ${s * k})`} />)}</g>) },
+  { id: 'tamgiac', label: 'Tam giác', draw: (s, c) => <polygon points={`0,0 ${s * 0.45},0 0,${s * 0.45}`} fill={c} /> },
+];
+
+/* ---------- Khung mẫu ---------- */
+const mk = (p: Partial<PageBorder>): PageBorder => ({ ...NO_BORDER, setting: 'box', ...p });
+export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
+  { name: 'Hành chính – nét đôi', b: mk({ line: 'double', color: '#1F4E79', width: 0.75 }) },
+  { name: 'Luận văn – đậm ngoài mảnh trong', b: mk({ line: 'thickThinM', color: '#111827', width: 1.5 }) },
+  { name: 'Báo cáo – mảnh ngoài đậm trong', b: mk({ line: 'thinThickM', color: '#1F4E79', width: 1.5 }) },
+  { name: 'Mảnh – đậm – mảnh', b: mk({ line: 'thinThickThinS', color: '#0F766E', width: 1.5 }) },
+  { name: 'Giấy khen – hoa văn góc', b: mk({ line: 'double', color: '#b45309', width: 1, corner: 'hoavan' }) },
+  { name: 'Trang trọng – góc vuông kép', b: mk({ line: 'single', color: '#7f1d1d', width: 1, corner: 'vuongkep' }) },
+  { name: 'Góc lượn tròn', b: mk({ line: 'thinThickS', color: '#1e3a8a', width: 1, corner: 'luon' }) },
+  { name: 'Trống đồng', b: mk({ art: 'trongdong', color: '#92400e', artWidth: 14 }) },
+  { name: 'Hoa sen', b: mk({ art: 'sen', color: '#db2777', artWidth: 14 }) },
+  { name: 'Hoa mai ngày Tết', b: mk({ art: 'hoamai', artWidth: 15 }) },
+  { name: 'Hồi văn', b: mk({ art: 'meander', color: '#7c2d12', artWidth: 12 }) },
+  { name: 'Sóng nước', b: mk({ art: 'song', color: '#0369a1', artWidth: 14 }) },
+  { name: 'Lá xanh', b: mk({ art: 'la', color: '#15803d', artWidth: 13 }) },
+  { name: 'Gợn sóng', b: mk({ line: 'wave', color: '#0e7490', width: 1.5 }) },
+  { name: 'Bóng đổ', b: mk({ setting: 'shadow', line: 'single', color: '#334155', width: 1.5 }) },
+  { name: 'Nổi 3-D', b: mk({ setting: '3d', line: 'emboss3d', color: '#64748b', width: 2.25 }) },
+  { name: 'Hiện đại – cạnh trái', b: mk({ setting: 'custom', line: 'single', color: '#9D174D', width: 6, sides: { t: false, r: false, b: false, l: true } }) },
+  { name: 'Đầu – cuối trang', b: mk({ setting: 'custom', line: 'thickThinS', color: '#1F4E79', width: 1.5, sides: { t: true, r: false, b: true, l: false } }) },
+];
+
+/* ---------- Vẽ ---------- */
+export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t: number; r: number; b: number; l: number }; scale?: number }) {
+  const { b, w: W, h: H } = p;
+  if (b.setting === 'none') return null;
+  const k = p.scale ?? 1; // dùng cho hình thu nhỏ
+  const offPx = b.offset * PT * k;
+  const sides = b.setting === 'custom' ? b.sides : { t: true, r: true, b: true, l: true };
+  // mép ngoài của khung
+  const ins =
+    b.measure === 'edge'
+      ? { t: offPx, r: offPx, b: offPx, l: offPx }
+      : { t: p.margins.t - offPx, r: p.margins.r - offPx, b: p.margins.b - offPx, l: p.margins.l - offPx };
+  const out: ReactNode[] = [];
+  const x0 = ins.l, y0 = ins.t, x1 = W - ins.r, y1 = H - ins.b;
+  const col = b.color;
+
+  if (b.art) {
+    const art = ARTS.find((a) => a.id === b.art);
+    if (art) {
+      const s = Math.max(6, b.artWidth * PT * k);
+      const along = (len: number) => Math.max(1, Math.round(len / s));
+      const place = (side: 't' | 'r' | 'b' | 'l') => {
+        const horiz = side === 't' || side === 'b';
+        const len = horiz ? x1 - x0 - 2 * s : y1 - y0 - 2 * s;
+        const n = along(len);
+        const step = len / n;
+        const rot = { t: 0, r: 90, b: 180, l: 270 }[side];
+        for (let i = 0; i < n; i++) {
+          const cx = horiz ? x0 + s + step * (i + 0.5) : side === 'r' ? x1 - s / 2 : x0 + s / 2;
+          const cy = horiz ? (side === 't' ? y0 + s / 2 : y1 - s / 2) : y0 + s + step * (i + 0.5);
+          out.push(<g key={`${side}${i}`} transform={`translate(${cx - s / 2} ${cy - s / 2}) rotate(${rot} ${s / 2} ${s / 2})`}>{art.draw(s, col)}</g>);
+        }
+      };
+      (['t', 'r', 'b', 'l'] as const).forEach((sd) => sides[sd] && place(sd));
+      // góc
+      ([[x0, y0, 0], [x1 - s, y0, 90], [x1 - s, y1 - s, 180], [x0, y1 - s, 270]] as const).forEach(([x, y, r], i) =>
+        out.push(<g key={'c' + i} transform={`translate(${x} ${y}) rotate(${r} ${s / 2} ${s / 2})`}>{art.draw(s, col)}</g>),
+      );
+    }
+  } else {
+    const { list, total } = strokesFor(b.line, b.width * k);
+    const light = shade(col, 0.55), dark = shade(col, -0.35);
+    list.forEach((st, i) => {
+      const toneCol = (side: 't' | 'r' | 'b' | 'l') => {
+        if (st.tone === 'light') return light;
+        if (st.tone === 'dark') return dark;
+        if (st.tone === 'outer') return side === 't' || side === 'l' ? light : dark;
+        if (st.tone === 'inner') return side === 't' || side === 'l' ? dark : light;
+        if (b.setting === '3d') return side === 't' || side === 'l' ? light : dark;
+        return col;
+      };
+      const d = st.d;
+      const seg = {
+        t: [x0 + d, y0 + d, x1 - d, y0 + d],
+        r: [x1 - d, y0 + d, x1 - d, y1 - d],
+        b: [x0 + d, y1 - d, x1 - d, y1 - d],
+        l: [x0 + d, y0 + d, x0 + d, y1 - d],
+      } as const;
+      (['t', 'r', 'b', 'l'] as const).forEach((sd) => {
+        if (!sides[sd]) return;
+        const [ax, ay, bx, by] = seg[sd];
+        if (st.wave) {
+          const amp = Math.max(1.5, b.width * PT * k * 1.2);
+          const horiz = ay === by;
+          const len = horiz ? bx - ax : by - ay;
+          const n = Math.max(2, Math.round(len / (amp * 4)));
+          const step = len / n;
+          let dd = `M${ax} ${ay}`;
+          for (let j = 0; j < n; j++) {
+            const sgn = j % 2 ? 1 : -1;
+            dd += horiz ? ` q${step / 2} ${sgn * amp * 2} ${step} 0` : ` q${sgn * amp * 2} ${step / 2} 0 ${step}`;
+          }
+          out.push(<path key={`${i}${sd}`} d={dd} fill="none" stroke={toneCol(sd)} strokeWidth={st.w} />);
+        } else {
+          out.push(<line key={`${i}${sd}`} x1={ax} y1={ay} x2={bx} y2={by} stroke={toneCol(sd)} strokeWidth={st.w} strokeDasharray={st.dash} strokeLinecap={st.cap ?? 'square'} />);
+        }
+      });
+    });
+    if (b.setting === 'shadow') {
+      const sw = Math.max(3, b.width * PT * k * 2.5);
+      out.push(<rect key="shr" x={x1} y={y0 + sw} width={sw} height={y1 - y0} fill={col} />);
+      out.push(<rect key="shb" x={x0 + sw} y={y1} width={x1 - x0} height={sw} fill={col} />);
+    }
+    void total;
+  }
+  if (b.corner) {
+    const cd = CORNERS.find((c) => c.id === b.corner);
+    if (cd) {
+      const s = (28 + b.width * 6) * k;
+      const sw = Math.max(0.8, b.width * PT * k * 0.9);
+      const inset = 3 * k;
+      ([[x0 + inset, y0 + inset, 0], [x1 - inset, y0 + inset, 90], [x1 - inset, y1 - inset, 180], [x0 + inset, y1 - inset, 270]] as const).forEach(([x, y, r], i) =>
+        out.push(<g key={'k' + i} transform={`translate(${x} ${y}) rotate(${r})`}>{cd.draw(s, b.color, sw)}</g>),
+      );
+    }
+  }
+  return (
+    <svg className="frame-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      {out}
+    </svg>
+  );
+}
+
+/** Khung vẽ theo kích thước thật của phần tử cha */
+export function PageFrame(p: { b: PageBorder; margins: { t: number; r: number; b: number; l: number } }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [sz, setSz] = useState<[number, number]>([0, 0]);
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSz([el.offsetWidth, el.offsetHeight]));
+    ro.observe(el);
+    setSz([el.offsetWidth, el.offsetHeight]);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="page-frame-layer">
+      {sz[0] > 0 && <FrameSvg b={p.b} w={sz[0]} h={sz[1]} margins={p.margins} />}
+    </div>
+  );
+}
+
+/** Hình thu nhỏ trang có khung (dùng cho thư viện mẫu và xem trước) */
+export function FrameThumb(p: { b: PageBorder; w?: number; h?: number; lines?: boolean }) {
+  const w = p.w ?? 74, h = p.h ?? 100;
+  const scale = w / 794; // trang A4 rộng ~794px
+  const m = { t: 76 * scale * 1.0, r: 57 * scale, b: 76 * scale, l: 113 * scale };
+  return (
+    <span className="frame-thumb" style={{ width: w, height: h }}>
+      <FrameSvg b={{ ...p.b, offset: p.b.offset }} w={w} h={h} margins={m} scale={scale * 1.6} />
+      {p.lines !== false && (
+        <svg className="thumb-lines" width={w} height={h}>
+          {Array.from({ length: 6 }, (_, i) => <rect key={i} x={w * 0.28} y={h * 0.3 + i * h * 0.08} width={w * (i % 3 === 2 ? 0.3 : 0.44)} height={1.5} fill="#cbd5e1" />)}
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function LineSample({ style, color, width }: { style: LineStyle; color: string; width: number }) {
+  const W = 150;
+  const { list } = strokesFor(style, width);
+  const H = 22;
+  return (
+    <svg width={W} height={H}>
+      {list.map((st, i) => {
+        const y = Math.min(H - 2, 4 + st.d);
+        const c = st.tone === 'light' || st.tone === 'outer' ? shade(color, 0.55) : st.tone === 'dark' || st.tone === 'inner' ? shade(color, -0.35) : color;
+        if (st.wave) {
+          let d = `M4 ${y}`;
+          for (let j = 0; j < 14; j++) d += ` q5 ${j % 2 ? 4 : -4} 10 0`;
+          return <path key={i} d={d} fill="none" stroke={c} strokeWidth={st.w} />;
+        }
+        return <line key={i} x1={4} x2={W - 4} y1={y} y2={y} stroke={c} strokeWidth={st.w} strokeDasharray={st.dash} strokeLinecap={st.cap ?? 'butt'} />;
+      })}
+    </svg>
+  );
+}
+
+export type BorderScope = 'all' | 'cover' | 'body';
+
+/* ---------- Hộp thoại Viền trang ---------- */
+export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
+  const [b, setB] = useState<PageBorder>(p.value.setting === 'none' ? { ...p.value } : p.value);
+  const [scope, setScope] = useState<BorderScope>(p.scope);
+  const [tab, setTab] = useState<'border' | 'gallery'>('border');
+  const [opts, setOpts] = useState(false);
+  const set = (patch: Partial<PageBorder>) => setB((x) => ({ ...x, ...patch, setting: patch.setting ?? (x.setting === 'none' ? 'box' : x.setting) }));
+  const settings: [Setting, string][] = [['none', 'Không'], ['box', 'Hộp'], ['shadow', 'Bóng'], ['3d', '3-D'], ['custom', 'Tùy chỉnh']];
+  const toggleSide = (s: 't' | 'r' | 'b' | 'l') => setB((x) => ({ ...x, setting: 'custom', sides: { ...x.sides, [s]: !x.sides[s] } }));
+  return (
+    <Dialog
+      title="Viền và tô nền – Viền trang"
+      onClose={p.onClose}
+      width={760}
+      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(b, scope)}>OK</button></>}
+    >
+      <div className="seg">
+        <button className={tab === 'border' ? 'on' : ''} onClick={() => setTab('border')}>Viền trang</button>
+        <button className={tab === 'gallery' ? 'on' : ''} onClick={() => setTab('gallery')}>Khung mẫu</button>
+      </div>
+      {tab === 'gallery' ? (
+        <div className="frame-gallery">
+          {FRAME_PRESETS.map((f) => (
+            <button key={f.name} className={JSON.stringify(f.b) === JSON.stringify(b) ? 'on' : ''} onClick={() => { setB(f.b); setTab('border'); }}>
+              <FrameThumb b={f.b} />
+              <span>{f.name}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="bd-grid">
+          <div className="bd-col">
+            <div className="bd-lab">Thiết lập</div>
+            {settings.map(([v, l]) => (
+              <button key={v} className={'bd-set' + (b.setting === v ? ' on' : '')} onClick={() => setB((x) => ({ ...x, setting: v, sides: v === 'custom' ? x.sides : { t: true, r: true, b: true, l: true } }))}>
+                <FrameThumb b={v === 'none' ? NO_BORDER : { ...NO_BORDER, setting: v, line: v === '3d' ? 'emboss3d' : 'single', color: '#475569', width: 1.5 }} w={30} h={38} lines={false} />
+                {l}
+              </button>
+            ))}
+          </div>
+          <div className="bd-col mid">
+            <div className="bd-lab">Kiểu nét</div>
+            <div className="bd-styles">
+              {LINE_STYLES.map((s) => (
+                <button key={s.id} title={s.label} className={!b.art && b.line === s.id ? 'on' : ''} onClick={() => set({ line: s.id, art: null })}>
+                  <LineSample style={s.id} color={b.color} width={Math.min(b.width, 3)} />
+                </button>
+              ))}
+            </div>
+            <div className="bd-row">
+              <label className="field">Màu<input type="color" value={b.color} onChange={(e) => set({ color: e.target.value })} /></label>
+              <label className="field">Độ dày
+                <select value={b.width} onChange={(e) => set({ width: +e.target.value })}>
+                  {WIDTHS.map((w) => <option key={w} value={w}>{w.toLocaleString('vi-VN')} pt</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="field">Viền họa tiết
+              <select value={b.art ?? ''} onChange={(e) => set({ art: e.target.value || null })}>
+                <option value="">(không)</option>
+                {ARTS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+              </select>
+            </label>
+            {b.art && (
+              <label className="field">Cỡ họa tiết
+                <input type="number" min={6} max={31} value={b.artWidth} onChange={(e) => set({ artWidth: +e.target.value })} style={{ width: 70 }} /> pt
+              </label>
+            )}
+            <label className="field">Họa tiết ở góc
+              <select value={b.corner ?? ''} onChange={(e) => set({ corner: e.target.value || null })}>
+                <option value="">(không)</option>
+                {CORNERS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="bd-col">
+            <div className="bd-lab">Xem trước</div>
+            <div className="muted small">Bấm vào sơ đồ hoặc dùng các nút để bật/tắt từng cạnh.</div>
+            <div className="bd-prev">
+              <button className="side t" onClick={() => toggleSide('t')} title="Cạnh trên">▔</button>
+              <button className="side l" onClick={() => toggleSide('l')} title="Cạnh trái">▏</button>
+              <FrameThumb b={b} w={150} h={200} />
+              <button className="side r" onClick={() => toggleSide('r')} title="Cạnh phải">▕</button>
+              <button className="side b" onClick={() => toggleSide('b')} title="Cạnh dưới">▁</button>
+            </div>
+            <label className="field">Áp dụng cho
+              <select value={scope} onChange={(e) => setScope(e.target.value as BorderScope)}>
+                <option value="all">Toàn bộ tài liệu</option>
+                <option value="cover">Section 1 – Trang bìa (chỉ trang đầu)</option>
+                <option value="body">Section 2 – Nội dung (mọi trang trừ trang bìa)</option>
+              </select>
+            </label>
+            <button className="link-btn" onClick={() => setOpts((v) => !v)}>Tùy chọn…</button>
+            {opts && (
+              <div className="bd-opts">
+                <label className="field">Đo từ
+                  <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4 })}>
+                    <option value="edge">Mép giấy</option>
+                    <option value="text">Chữ (lề)</option>
+                  </select>
+                </label>
+                <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value })} style={{ width: 70 }} /></label>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}

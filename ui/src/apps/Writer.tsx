@@ -1,0 +1,2142 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
+  Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
+  AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
+  Bookmark, FileText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Eraser, CaseSensitive, Frame,
+  RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
+  MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, ListChecks, Eye, Palette,
+  PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
+  CalendarDays, Mail, FileStack, ZoomIn, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, SeparatorHorizontal, Stamp, SquareDashed,
+  Focus, PanelRight, ArrowUpDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
+  RemoveFormatting, Users, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, SlidersHorizontal,
+  Box, Camera, Smile, Workflow, FilePlus2, Star, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
+} from 'lucide-react';
+import { Shell } from '../shell/Shell';
+import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
+import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
+import { PopupMenu, type MenuItem } from '../shell/Menu';
+import { colorItems } from '../shell/colors';
+import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
+import {
+  GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret,
+  type CaseMode, type Margins, type PageSetup,
+} from './writer/layout';
+import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, fontCss, headNumCss, headNumbers, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
+import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
+import {
+  TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
+  selectCol, selectRow, selectTable, selectedCells, splitCell,
+} from './writer/TableTools';
+
+export interface AppProps {
+  theme: 'light' | 'dark';
+  setTheme: (t: 'light' | 'dark') => void;
+  onHome: () => void;
+}
+
+const FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Tahoma', 'Verdana', 'Georgia', 'Courier New'];
+const SIZES = ['8', '9', '10', '11', '12', '13', '14', '16', '18', '20', '24', '28', '36', '48', '72'];
+const ME = 'Bạn';
+const AUTHORS = [ME, 'Nguyễn An', 'Trần Bình', 'Lê Chi'];
+const auClass = (a: string) => 'au-' + Math.max(0, AUTHORS.indexOf(a));
+const DOC_TITLE = 'Kế hoạch triển khai P.OFFICE';
+
+type Comment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
+type View = 'print' | 'web' | 'read' | 'outline' | 'draft';
+type Slots = [string, string, string];
+type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
+type HFAll = { def: HF; first: HF; even: HF };
+type Variant = keyof HFAll;
+type Rev = { el: HTMLElement; id: string; kind: 'ins' | 'del' | 'cmt'; author: string; time: string; text: string };
+
+const INITIAL_COVER = `
+<p class="cv-agency">ỦY BAN NHÂN DÂN TỈNH ABC<br/><b>SỞ KHOA HỌC VÀ CÔNG NGHỆ</b></p>
+<p class="cv-kicker">THUYẾT MINH</p>
+<h1 class="title">KẾ HOẠCH TRIỂN KHAI<br/>PHẦN MỀM VĂN PHÒNG P.OFFICE</h1>
+<p class="cv-sub">Giai đoạn 2026 – 2028</p>
+<p class="cv-place">Hà Nội, tháng 12 năm 2026</p>`;
+
+const COVERS: { name: string; frame: number; html: string }[] = [
+  { name: 'Hành chính', frame: 0, html: INITIAL_COVER },
+  { name: 'Luận văn', frame: 1, html: `<p class="cv-agency">BỘ GIÁO DỤC VÀ ĐÀO TẠO<br/><b>TRƯỜNG ĐẠI HỌC ABC</b></p><p class="cv-kicker">LUẬN VĂN THẠC SĨ</p><h1 class="title">TÊN ĐỀ TÀI<br/>NGHIÊN CỨU</h1><p class="cv-sub">Chuyên ngành: …… · Mã số: ……</p><p class="cv-place">Hà Nội – 2026</p>` },
+  { name: 'Báo cáo hiện đại', frame: 16, html: `<p class="cv-kicker" style="text-align:left">BÁO CÁO</p><h1 class="title" style="text-align:left">Tổng kết năm 2026</h1><p class="cv-sub" style="text-align:left">Đơn vị · Người lập · Ngày</p>` },
+  { name: 'Giấy khen', frame: 4, html: `<p class="cv-agency"><b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br/>Độc lập – Tự do – Hạnh phúc</p><h1 class="title">GIẤY KHEN</h1><p class="cv-sub">Tặng ông/bà: ……………………</p><p class="cv-place">Đã có thành tích xuất sắc trong năm 2026</p>` },
+  { name: 'Đơn giản', frame: -1, html: `<h1 class="title">Tiêu đề tài liệu</h1><p class="cv-sub">Phụ đề</p><p class="cv-place">Tác giả · Ngày</p>` },
+];
+const SHAPES: { name: string; svg: string }[] = [
+  ['Đường thẳng', '<line x1="4" y1="56" x2="116" y2="4" stroke="#334155" stroke-width="2.5"/>'],
+  ['Mũi tên', '<path d="M4 30h96M86 16l18 14-18 14" fill="none" stroke="#334155" stroke-width="3"/>'],
+  ['Mũi tên hai đầu', '<path d="M18 30h84M30 16 14 30l16 14M90 16l16 14-16 14" fill="none" stroke="#334155" stroke-width="3"/>'],
+  ['Hình chữ nhật', '<rect x="3" y="3" width="114" height="54" fill="#dbeafe" stroke="#1F4E79" stroke-width="2"/>'],
+  ['Chữ nhật bo góc', '<rect x="3" y="3" width="114" height="54" rx="12" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>'],
+  ['Elip', '<ellipse cx="60" cy="30" rx="56" ry="26" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>'],
+  ['Tam giác', '<path d="M60 3 117 57H3Z" fill="#fce7f3" stroke="#9D174D" stroke-width="2"/>'],
+  ['Hình thoi', '<path d="M60 3 117 30 60 57 3 30Z" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>'],
+  ['Lục giác', '<path d="M30 3h60l27 27-27 27H30L3 30Z" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>'],
+  ['Ngôi sao', '<path d="M60 2l8 19h20l-16 12 6 20-18-12-18 12 6-20-16-12h20z" fill="#fde68a" stroke="#b45309" stroke-width="2"/>'],
+  ['Mũi tên khối', '<path d="M3 18h74V4l40 26-40 26V42H3Z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="2"/>'],
+  ['Chú thích', '<path d="M3 3h114v38H44l-18 16 4-16H3Z" fill="#fff" stroke="#334155" stroke-width="2"/>'],
+  ['Hình trụ', '<path d="M20 12v36c0 6 18 9 40 9s40-3 40-9V12" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><ellipse cx="60" cy="12" rx="40" ry="9" fill="#bae6fd" stroke="#0369a1" stroke-width="2"/>'],
+  ['Trái tim', '<path d="M60 56C20 32 14 14 30 6s30 6 30 14C60 12 74 -2 90 6s10 26-30 50Z" fill="#fecaca" stroke="#b91c1c" stroke-width="2"/>'],
+  ['Mũi tên cong', '<path d="M10 52C10 18 50 10 92 22" fill="none" stroke="#334155" stroke-width="3"/><path d="M84 8l14 16-20 8" fill="none" stroke="#334155" stroke-width="3"/>'],
+  ['Biểu ngữ', '<path d="M3 10h114l-12 20 12 20H3l12-20Z" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>'],
+].map(([name, svg]) => ({ name, svg }));
+const ICONS: Record<string, typeof Star> = { 'Ngôi sao': Star, 'Nhà': HomeIc, 'Điện thoại': Phone, 'Thư': Mail, 'Địa điểm': MapPin, 'Đồng hồ': Clock, 'Lịch': Calendar, 'Hoàn thành': CircleCheck, 'Cảnh báo': TriangleAlert, 'Thông tin': Info, 'Ý tưởng': Lightbulb, 'Mục tiêu': Target, 'Giải thưởng': Award, 'Công việc': Briefcase, 'Cơ quan': Building2, 'Cờ': Flag, 'Trái tim': Heart, 'Lá': Leaf, 'Bảo vệ': Shield, 'Tăng trưởng': TrendingUp, 'Nhóm': UsersIc, 'Năng lượng': Zap, 'Cài đặt': Settings, 'Máy ảnh': Camera };
+type DiagramKind = 'process' | 'cycle' | 'hierarchy' | 'list';
+function diagramSvg(kind: DiagramKind, items: string[], color: string) {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const n = Math.max(1, items.length);
+  if (kind === 'process') {
+    const bw = 110, gap = 34, W = n * bw + (n - 1) * gap + 8;
+    return `<svg width="${W}" height="70" font-family="Arial" font-size="12">${items.map((t, i) => { const x = 4 + i * (bw + gap); return `<rect x="${x}" y="8" width="${bw}" height="54" rx="8" fill="${color}"/><text x="${x + bw / 2}" y="40" text-anchor="middle" fill="#fff" font-weight="700">${esc(t)}</text>` + (i < n - 1 ? `<path d="M${x + bw + 6} 35h${gap - 14}m-8 -7 8 7-8 7" fill="none" stroke="#64748b" stroke-width="2.5"/>` : ''); }).join('')}</svg>`;
+  }
+  if (kind === 'cycle') {
+    const R = 90, cx = 150, cy = 120;
+    return `<svg width="300" height="240" font-family="Arial" font-size="12"><circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="8 6"/>${items.map((t, i) => { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a); return `<rect x="${x - 48}" y="${y - 18}" width="96" height="36" rx="18" fill="${color}"/><text x="${x}" y="${y + 4}" text-anchor="middle" fill="#fff" font-weight="700">${esc(t)}</text>`; }).join('')}</svg>`;
+  }
+  if (kind === 'hierarchy') {
+    const kids = items.slice(1), bw = 104, gap = 14, W = Math.max(bw + 8, kids.length * (bw + gap)), mid = W / 2;
+    return `<svg width="${W}" height="150" font-family="Arial" font-size="12"><rect x="${mid - 70}" y="6" width="140" height="40" rx="6" fill="${color}"/><text x="${mid}" y="31" text-anchor="middle" fill="#fff" font-weight="700">${esc(items[0] ?? '')}</text>${kids.map((t, i) => { const x = gap / 2 + i * (bw + gap); return `<path d="M${mid} 46V70H${x + bw / 2}V96" fill="none" stroke="#94a3b8" stroke-width="2"/><rect x="${x}" y="96" width="${bw}" height="40" rx="6" fill="#fff" stroke="${color}" stroke-width="2"/><text x="${x + bw / 2}" y="121" text-anchor="middle" fill="#1e293b">${esc(t)}</text>`; }).join('')}</svg>`;
+  }
+  return `<svg width="360" height="${n * 44 + 4}" font-family="Arial" font-size="12.5">${items.map((t, i) => `<rect x="2" y="${4 + i * 44}" width="40" height="36" rx="6" fill="${color}"/><text x="22" y="${27 + i * 44}" text-anchor="middle" fill="#fff" font-weight="700">${i + 1}</text><rect x="48" y="${4 + i * 44}" width="308" height="36" rx="6" fill="#f1f5f9"/><text x="60" y="${27 + i * 44}" fill="#1e293b">${esc(t)}</text>`).join('')}</svg>`;
+}
+
+const P = (t: string) => `<p>${t}</p>`;
+const INITIAL_BODY = `
+<h1>1. Mục tiêu</h1>
+<p>Xây dựng bộ phần mềm văn phòng gồm <b>P.Office Writer</b>, <b>P.Office Sheet</b> và <b>P.Office Slide</b>, giao diện Ribbon quen thuộc, làm việc ngoại tuyến và trao đổi tài liệu hai chiều với các định dạng DOCX, XLSX, PPTX<ins class="tc au-1" data-author="Nguyễn An" data-time="2026-12-14T09:20">, bảo đảm hiển thị đúng tiếng Việt</ins>.</p>
+<h2>1.1. Phạm vi</h2>
+<p>Tập trung các chức năng văn phòng thông dụng, phân kỳ theo mức ưu tiên P1, P2, P3. Bản dựng này là <i>bản giao diện</i>: các lệnh định dạng cơ bản đã hoạt động, <del class="tc au-2" data-author="Trần Bình" data-time="2026-12-14T10:05">một số </del>các lệnh còn lại hiển thị thông báo.</p>
+<h2>1.2. Định hướng</h2>
+<ul><li>Giao diện tiếng Việt, gõ tiếng Việt ổn định.</li><li>Lưu trữ cục bộ, không bắt buộc tài khoản.</li><li>Nhận diện thương hiệu riêng.</li></ul>
+<h1>2. Bảng số liệu</h1>
+<p>Bảng dưới đây tổng hợp thời gian dự kiến. Rê chuột vào bảng để thấy nút chọn cả bảng ở góc trên trái, dấu <b>+</b> ở đầu các đường kẻ để chèn cột/hàng; rê lên mép trên một cột hoặc mép trái một hàng để chọn cả cột/hàng; bấm chuột phải để chèn hoặc xóa.</p>
+<table class="tbl t-blue"><tbody>
+<tr><th>STT</th><th>Hạng mục</th><th>Thời gian</th></tr>
+<tr><td>1</td><td>Khảo sát và thiết kế</td><td>4–6 tuần</td></tr>
+<tr><td>2</td><td>Nền tảng dùng chung</td><td><del class="tc au-1" data-author="Nguyễn An" data-time="2026-12-14T09:31">5–7</del><ins class="tc au-1" data-author="Nguyễn An" data-time="2026-12-14T09:31">6–8</ins> tuần</td></tr>
+<tr><td>3</td><td>P.Office Writer</td><td>14–16 tuần</td></tr>
+</tbody></table>
+<h1>3. Giải pháp</h1>
+${P('Ứng dụng dùng chung một khung giao diện Ribbon, ô tìm lệnh, trang Tệp và thanh trạng thái. Mỗi ứng dụng có các tab ngữ cảnh xuất hiện khi chọn đối tượng tương ứng như bảng, hình, ảnh hoặc đầu trang và chân trang.')}
+${P('Bố cục trang được tính theo khổ giấy và lề thực tế: nội dung tự chia trang, mỗi trang có đầu trang, chân trang, số trang và viền trang riêng. Nhấp đúp vào vùng đầu trang hoặc chân trang để sửa, khi đó tab <b>Đầu trang &amp; Chân trang</b> xuất hiện.')}
+<h2>3.1. Soạn thảo</h2>
+${P('Các định dạng chữ, đoạn văn, kiểu tiêu đề, danh sách, bảng và ký hiệu đặc biệt dùng chung bộ máy với Sheet và Slide. Lệnh <b>Đổi kiểu chữ</b> có đủ năm chiều: viết hoa đầu câu, chữ thường, CHỮ HOA, Viết Hoa Mỗi Từ và đảo hoa/thường; Shift+F3 xoay vòng.')}
+${P('Theo dõi thay đổi ghi lại người sửa và thời điểm sửa; tab Xem lại cho phép đi lần lượt từng thay đổi, chấp nhận hoặc từ chối từng mục, hoặc xử lý tất cả thay đổi đang hiển thị theo người rà soát.')}
+<h2>3.2. Trình bày</h2>
+${P('Tab Thiết kế cung cấp chủ đề, bộ kiểu, bảng màu, cặp phông, giãn đoạn, hình mờ, màu trang và viền trang. Viền trang có hơn hai mươi kiểu nét như đậm ngoài mảnh trong, mảnh ngoài đậm trong, nét ba, gợn sóng, nổi 3-D, cùng các viền họa tiết và họa tiết ở góc.')}
+${P('Viền trang áp dụng theo section: trang bìa có khung riêng, phần nội dung có thể không viền hoặc dùng một khung khác. Hộp thoại Viền trang có thẻ Khung mẫu để chọn nhanh.')}
+<h2>3.3. Xem và in</h2>
+${P('Tab Xem có các chế độ Bố cục in, Đọc, Bố cục web, Dàn ý, Bản nháp và chế độ Tập trung; hiện thước, đường lưới kẻ dòng, ranh giới văn bản, vạch góc lề và ký tự định dạng; thu phóng một trang hoặc theo độ rộng trang.')}
+${P('Bản xem trước khi in dùng đúng bố cục trang đang hiển thị, kể cả viền trang, hình mờ, đầu trang, chân trang và số trang.')}
+<h1>4. Tiến độ</h1>
+${P('Giai đoạn 1 khảo sát và thiết kế; giai đoạn 2 xây dựng nền tảng dùng chung; các giai đoạn 3 đến 5 phát triển song song ba ứng dụng; giai đoạn 6 tích hợp, kiểm thử và phát hành bản 1.0.')}
+${P('Mỗi giai đoạn kết thúc bằng một bản dựng chạy được, có danh sách chức năng đã hoàn thành, lỗi còn tồn tại và kế hoạch cho giai đoạn sau.')}
+<div class="brk" data-brk="page" contenteditable="false"><span>Ngắt trang</span></div>
+<h1>Phụ lục. Danh mục khung viền mẫu</h1>
+${P('Trang này bắt đầu sau một <b>ngắt trang</b>. Bật nút ¶ trên tab Trang đầu để thấy dấu ngắt. Vào <b>Bố cục › Ngắt</b> để chèn ngắt trang, ngắt cột, ngắt dòng bao quanh hoặc ngắt section (trang kế tiếp, liên tục, trang chẵn, trang lẻ).')}
+${P('<mark class="cmt" data-cid="c-seed">Khung mẫu gồm khung hành chính nét đôi, khung luận văn, khung giấy khen có hoa văn góc, khung trống đồng, hoa sen, hoa mai</mark> và nhiều mẫu khác.')}
+<h1>5. Kết luận</h1>
+${P('Bấm vào bảng để thấy các tab ngữ cảnh <b>Thiết kế bảng</b> và <b>Bố cục bảng</b>. Chọn một đoạn chữ rồi bấm <b>Xem lại › Nhận xét mới</b> để thêm nhận xét.')}`;
+
+const DEFAULT_SETUP: PageSetup = {
+  paper: 'A4', custom: [210, 297], landscape: false, m: { ...MARGIN_PRESETS[0].m }, hdrDist: 10, ftrDist: 10,
+  diffFirst: false, diffOddEven: false, coverVAlign: 'center', start: 1, numFmt: '1', lineNums: 'none', hyphen: false,
+};
+const DEFAULT_HF: HFAll = {
+  def: { hdr: ['', '', 'P.OFFICE | {TITLE}'], ftr: ['', 'Trang {PAGE}/{PAGES}', ''], hs: 'line', fs: 'plain' },
+  first: { hdr: ['', '', ''], ftr: ['', '{PAGE}', ''], hs: 'plain', fs: 'plain' },
+  even: { hdr: ['P.OFFICE | {TITLE}', '', ''], ftr: ['', 'Trang {PAGE}/{PAGES}', ''], hs: 'line', fs: 'plain' },
+};
+const HDR_PRESETS: { name: string; s: Slots; st: HF['hs'] }[] = [
+  { name: 'Trống', s: ['', '', ''], st: 'plain' },
+  { name: 'Trống (ba cột)', s: ['[Nhập văn bản]', '[Nhập văn bản]', '[Nhập văn bản]'], st: 'plain' },
+  { name: 'Tên tài liệu – căn phải, có đường kẻ', s: ['', '', 'P.OFFICE | {TITLE}'], st: 'line' },
+  { name: 'Tên tài liệu – căn giữa', s: ['', '{TITLE}', ''], st: 'plain' },
+  { name: 'Cơ quan – ngày', s: ['SỞ KHOA HỌC VÀ CÔNG NGHỆ', '', '{DATE}'], st: 'line' },
+  { name: 'Dải màu', s: ['{TITLE}', '', 'Trang {PAGE}'], st: 'band' },
+];
+const FTR_PRESETS: { name: string; s: Slots; st: HF['fs'] }[] = [
+  { name: 'Trống', s: ['', '', ''], st: 'plain' },
+  { name: 'Số trang ở giữa', s: ['', '{PAGE}', ''], st: 'plain' },
+  { name: 'Trang X/Y – ở giữa', s: ['', 'Trang {PAGE}/{PAGES}', ''], st: 'plain' },
+  { name: 'Tên tài liệu và số trang, có đường kẻ', s: ['{TITLE}', '', 'Trang {PAGE}'], st: 'line' },
+  { name: 'Ba cột', s: ['{DATE}', '{TITLE}', '{PAGE}'], st: 'line' },
+  { name: 'Dải màu', s: ['', 'Trang {PAGE} / {PAGES}', ''], st: 'band' },
+];
+
+/** Vùng soạn thảo chỉ render một lần, React không ghi đè nội dung người dùng gõ */
+const Editable = memo(function Editable(props: { html: string; className: string; innerRef: (el: HTMLDivElement | null) => void; label: string }) {
+  return <div ref={props.innerRef} className={props.className} contentEditable suppressContentEditableWarning spellCheck aria-label={props.label} dangerouslySetInnerHTML={{ __html: props.html }} />;
+});
+
+const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+function slotHtml(text: string, page: string, pages: string) {
+  const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: DOC_TITLE };
+  return text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
+    const m = part.match(/^\{(\w+)\}$/);
+    return m ? `<span class="fld" data-f="${m[1]}" contenteditable="false">${esc(val[m[1]])}</span>` : esc(part);
+  }).join('');
+}
+function slotText(el: HTMLElement): string {
+  let s = '';
+  el.childNodes.forEach((n) => {
+    if (n.nodeType === 3) s += n.textContent;
+    else if (n instanceof HTMLElement) s += n.classList.contains('fld') ? `{${n.dataset.f}}` : n.tagName === 'BR' ? ' ' : slotText(n);
+  });
+  return s.replace(/ /g, ' ').trim();
+}
+const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
+
+export default function Writer({ theme, setTheme, onHome }: AppProps) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const coverRef = useRef<HTMLDivElement | null>(null);
+  const flowRef = useRef<HTMLDivElement | null>(null);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const [view, setView] = useState<View>('print');
+  const [focusMode, setFocusMode] = useState(false);
+  const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
+  const [showRuler, setShowRuler] = useState(true);
+  const [showNav, setShowNav] = useState(true);
+  const [grid, setGrid] = useState<{ on: boolean; mode: 'lines' | 'grid'; pitch: 'line' | '5' | '10' }>({ on: false, mode: 'lines', pitch: 'line' });
+  const [showMarks, setShowMarks] = useState(false);
+  const [showBounds, setShowBounds] = useState(false);
+  const [showCrop, setShowCrop] = useState(true);
+  const [showComments, setShowComments] = useState(true);
+  const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ul: false, ol: false });
+  const [inTable, setInTable] = useState(false);
+  const [heads, setHeads] = useState<{ level: number; text: string; idx: number }[]>([]);
+  const [words, setWords] = useState(0);
+  const [pagesN, setPagesN] = useState(2);
+  const [curPage, setCurPage] = useState(1);
+  const [lineNos, setLineNos] = useState<{ y: number; n: number }[]>([]);
+  const [comments, setComments] = useState<Comment[]>([{ id: 'c-seed', quote: 'Khung mẫu gồm khung hành chính nét đôi…', text: 'Đề nghị bổ sung hình minh họa cho từng khung mẫu.', resolved: false, author: 'Lê Chi', time: '2026-12-14T11:02' }]);
+  const [track, setTrack] = useState(false);
+  const [trackLocked, setTrackLocked] = useState(false);
+  const [trackFor, setTrackFor] = useState<'all' | 'me'>('all');
+  const [markup, setMarkup] = useState('all');
+  const [showInsDel, setShowInsDel] = useState(true);
+  const [showCmtMarks, setShowCmtMarks] = useState(true);
+  const [hiddenAuthors, setHiddenAuthors] = useState<string[]>([]);
+  const [reviewPane, setReviewPane] = useState(false);
+  const [curRev, setCurRev] = useState<string | null>(null);
+  const [revTick, setRevTick] = useState(0);
+  const [protect, setProtect] = useState<'none' | 'readonly' | 'comments' | 'tracked'>('none');
+  const [chartEdit, setChartEdit] = useState<{ el: HTMLElement | null; spec?: ChartSpec } | null>(null);
+  const [diagram, setDiagram] = useState(false);
+  const [dialog, setDialog] = useState<null | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'wm'>(null);
+  const [setup, setSetup] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
+  const [hf, setHf] = useState<HFAll>(DEFAULT_HF);
+  const [hfEdit, setHfEdit] = useState<null | { k: number; part: 'hdr' | 'ftr' }>(null);
+  const [borders, setBorders] = useState<{ cover: PageBorder; body: PageBorder }>({ cover: { ...FRAME_PRESETS[1].b }, body: { ...NO_BORDER } });
+  const [borderScope, setBorderScope] = useState<BorderScope>('cover');
+  const [pageColor, setPageColor] = useState('#ffffff');
+  const [watermark, setWatermark] = useState<Watermark | null>(null);
+  const [palette, setPalette] = useState('poffice');
+  const [fonts, setFonts] = useState('tnr');
+  const [spacing, setSpacing] = useState('default');
+  const [styleSet, setStyleSet] = useState('basic');
+  const [painter, setPainter] = useState<null | { b: boolean; i: boolean; u: boolean; color: string; font: string }>(null);
+  const [footnotes, setFootnotes] = useState<string[]>([]);
+  const [requestTab, setRequestTab] = useState<{ id: string; n: number }>();
+  const [selObjs, setSelObjs] = useState<HTMLElement[]>([]);
+  const [lastClr, setLastClr] = useState({ hl: '#FFFF00', fg: '#C00000', bg: '#DEEBF7' });
+  const [numFmts, setNumFmts] = useState<NumFmt[]>([]);
+  const [recentNum, setRecentNum] = useState<string[]>(['n1']);
+  const [numDlg, setNumDlg] = useState<null | 'new' | 'value'>(null);
+  const [tabsDlg, setTabsDlg] = useState(false);
+  const [tocDlg, setTocDlg] = useState<HTMLElement | 'new' | null>(null);
+  const [headNum, setHeadNum] = useState<string | null>(null);
+  const [docFont, setDocFont] = useState<{ family: string; size: number } | null>(() => { try { const v = localStorage.getItem('poffice.writer.font'); return v ? JSON.parse(v) : null; } catch { return null; } });
+  const [paraDef, setParaDef] = useState<ParaSpec | null>(() => { try { const v = localStorage.getItem('poffice.writer.para'); return v ? JSON.parse(v) : null; } catch { return null; } });
+  const [objTick, setObjTick] = useState(0);
+  const [selPane, setSelPane] = useState(false);
+  const [objDlg, setObjDlg] = useState<HTMLElement | null>(null);
+  const [alignRel, setAlignRel] = useState<AlignRel>('margin');
+  const [ctx, setCtx] = useState<null | { x: number; y: number; items: MenuItem[] }>(null);
+  const savedRange = useRef<Range | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const colorInput = useRef<HTMLInputElement>(null);
+  const lastSlot = useRef<null | { v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
+
+  const [pwMm, phMm] = pageSize(setup);
+  const pw = pwMm * MM, ph = phMm * MM;
+  const gTop = setup.gutterPos === 'top';
+  const mt = (setup.m.t + (gTop ? setup.m.gutter : 0)) * MM, mb = setup.m.b * MM, ml = (setup.m.l + (gTop ? 0 : setup.m.gutter)) * MM, mr = setup.m.r * MM;
+  const mirror = setup.multi === 'mirror' || setup.multi === 'book';
+  const PITCH = ph + GAP;
+  const paged = view === 'print';
+  const pal = PALETTES.find((p) => p.id === palette)!;
+  const fp = FONT_PAIRS.find((f) => f.id === fonts)!;
+  const sp = SPACINGS.find((s) => s.id === spacing)!;
+  const ss = STYLE_SETS.find((s) => s.id === styleSet)!;
+
+  /* ---------- trạng thái theo vùng chọn ---------- */
+  const editorOf = (n: Node | null) => {
+    while (n) {
+      if (n === bodyRef.current || n === coverRef.current) return n as HTMLElement;
+      n = n.parentNode;
+    }
+    return null;
+  };
+  const refresh = useCallback(() => {
+    const s = window.getSelection();
+    if (!s || !s.rangeCount || !editorOf(s.anchorNode)) return;
+    savedRange.current = s.getRangeAt(0).cloneRange();
+    const el = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) as HTMLElement;
+    const cs = getComputedStyle(el);
+    const block = el.closest('h1,h2,h3,p,li,td,th')?.tagName.toLowerCase() ?? 'p';
+    setFmt({
+      b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: document.queryCommandState('underline'),
+      s: document.queryCommandState('strikeThrough'), sub: document.queryCommandState('subscript'), sup: document.queryCommandState('superscript'),
+      ul: document.queryCommandState('insertUnorderedList'), ol: document.queryCommandState('insertOrderedList'),
+      align: document.queryCommandState('justifyCenter') ? 'center' : document.queryCommandState('justifyRight') ? 'right' : document.queryCommandState('justifyFull') ? 'justify' : 'left',
+      font: cs.fontFamily.split(',')[0].replace(/["']/g, ''),
+      size: String(Math.round((parseFloat(cs.fontSize) * 72) / 96)),
+      block: el.closest('h1.title') ? 'title' : block,
+    });
+    setInTable(!!el.closest('table'));
+    const flow = flowRef.current;
+    if (flow && bodyRef.current?.contains(el)) {
+      const fr = flow.getBoundingClientRect();
+      const z = fr.height / (flow.offsetHeight || 1) || 1;
+      const y = (el.getBoundingClientRect().top - fr.top) / z;
+      setCurPage(Math.floor(y / PITCH) + 1);
+    } else setCurPage(0);
+  }, [PITCH]);
+
+  const analyse = useCallback(() => {
+    const b = bodyRef.current;
+    if (!b) return;
+    setHeads(Array.from(b.querySelectorAll<HTMLElement>('h1,h2,h3,[data-outline]')).map((h, idx) => ({ level: /^H\d$/.test(h.tagName) ? +h.tagName[1] : Math.min(3, +(h.dataset.outline ?? 1)), text: h.textContent ?? '', idx })));
+    const txt = (coverRef.current?.innerText ?? '') + ' ' + b.innerText;
+    setWords(txt.split(/\s+/).filter(Boolean).length);
+    setRevTick((t) => t + 1);
+  }, []);
+
+  /* ---------- phân trang ---------- */
+  const relayout = useCallback(() => {
+    const flow = flowRef.current, ed = bodyRef.current;
+    if (!flow || !ed) return;
+    if (!paged) {
+      clearPagination(ed);
+      setLineNos([]);
+      return;
+    }
+    fillTocRef.current();
+    let n = paginate(flow, ed, { pageH: ph, top: mt, bottom: mb, startNum: setup.start });
+    if (fillTocRef.current()) n = paginate(flow, ed, { pageH: ph, top: mt, bottom: mb, startNum: setup.start });
+    setPagesN(n);
+    // Lề đối xứng: trang chẵn (trang bìa là trang 1) lề trong nằm bên phải → dịch khối chữ sang
+    Array.from(ed.children).forEach((c) => {
+      const el = c as HTMLElement;
+      const k = Math.floor(el.offsetTop / (ph + GAP));
+      el.style.translate = mirror && (k + 2) % 2 === 0 ? `${mr - ml}px 0` : '';
+    });
+    if (setup.lineNums !== 'none') {
+      const tops = lineTops(flow, ed);
+      const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop);
+      let n2 = 0, lastPage = -1, lastSec = -1;
+      setLineNos(tops.map((y) => {
+        const pg = Math.floor(y / PITCH);
+        const sec = secYs.filter((s) => s < y).length;
+        if ((setup.lineNums === 'page' && pg !== lastPage) || (setup.lineNums === 'section' && sec !== lastSec)) n2 = 0;
+        lastPage = pg; lastSec = sec;
+        return { y, n: ++n2 };
+      }));
+    } else setLineNos([]);
+  }, [paged, ph, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
+  const relayoutRef = useRef(relayout);
+  const fillTocRef = useRef<() => boolean>(() => false);
+  relayoutRef.current = relayout;
+  useLayoutEffect(() => { relayout(); }, [relayout, fonts, spacing, styleSet, pw, ml, mr]);
+
+  useEffect(() => {
+    document.execCommand('styleWithCSS', false, 'true');
+    document.addEventListener('selectionchange', refresh);
+    let t = 0;
+    const onInput = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => { relayoutRef.current(); analyse(); }, 120);
+    };
+    document.addEventListener('input', onInput);
+    analyse();
+    document.fonts?.ready.then(() => relayoutRef.current());
+    return () => {
+      document.removeEventListener('selectionchange', refresh);
+      document.removeEventListener('input', onInput);
+    };
+  }, [refresh, analyse]);
+  const afterChange = () => {
+    requestAnimationFrame(() => { relayoutRef.current(); analyse(); refresh(); });
+  };
+
+  /* ---------- thực thi lệnh ---------- */
+  const restore = () => {
+    const r = savedRange.current;
+    if (!r) { bodyRef.current?.focus(); return; }
+    const s = window.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  };
+  const exec = (cmd: string, val?: string) => () => {
+    restore();
+    document.execCommand(cmd, false, val);
+    refresh();
+    afterChange();
+  };
+  const insertHTML = (html: string) => {
+    restore();
+    document.execCommand('insertHTML', false, html);
+    afterChange();
+  };
+  /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
+  const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
+    restore();
+    const root = editorOf(window.getSelection()?.anchorNode ?? null);
+    if (!root) return notify('Hãy chọn đoạn chữ.');
+    document.execCommand('fontName', false, 'pofmark');
+    root.querySelectorAll<HTMLElement>('[style*="pofmark"], font[face="pofmark"]').forEach((el) => {
+      if (el.tagName === 'FONT') {
+        const span = document.createElement('span');
+        span.innerHTML = el.innerHTML;
+        el.replaceWith(span);
+        Object.assign(span.style, css);
+        if (cls) span.classList.add(cls);
+      } else {
+        el.style.fontFamily = '';
+        Object.assign(el.style, css);
+        if (cls) el.classList.add(cls);
+      }
+    });
+    refresh();
+    afterChange();
+  };
+  const setBlock = (tag: string) => () => {
+    restore();
+    document.execCommand('formatBlock', false, tag === 'title' ? 'H1' : tag.toUpperCase());
+    const s = window.getSelection();
+    const el = (s?.anchorNode?.nodeType === 1 ? s.anchorNode : s?.anchorNode?.parentElement) as HTMLElement | undefined;
+    el?.closest('h1,h2,h3,p')?.classList.toggle('title', tag === 'title');
+    refresh();
+    afterChange();
+  };
+  const fontSize = (pt: string) => styleSelection({ fontSize: pt + 'pt' });
+  const changeCase = (mode: CaseMode | 'cycle') => () => {
+    restore();
+    if (!changeCaseInSelection(mode)) notify('Hãy chọn đoạn chữ cần đổi kiểu chữ.');
+    refresh();
+  };
+  const startPainter = () => {
+    restore();
+    setPainter({ b: fmt.b, i: fmt.i, u: fmt.u, color: document.queryCommandValue('foreColor'), font: fmt.font });
+    notify('Chép định dạng: hãy bôi đen đoạn chữ cần áp dụng.');
+  };
+  useEffect(() => {
+    if (!painter) return;
+    const up = () => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !editorOf(s.anchorNode)) return;
+      (['bold', 'italic', 'underline'] as const).forEach((c, i) => {
+        if (document.queryCommandState(c) !== [painter.b, painter.i, painter.u][i]) document.execCommand(c);
+      });
+      document.execCommand('foreColor', false, painter.color);
+      document.execCommand('fontName', false, painter.font);
+      setPainter(null);
+      refresh();
+    };
+    document.addEventListener('mouseup', up);
+    return () => document.removeEventListener('mouseup', up);
+  }, [painter, refresh]);
+
+  /** Các khối đoạn văn trong vùng chọn */
+  const selBlocks = (): HTMLElement[] => {
+    restore();
+    const s = window.getSelection();
+    if (!s || !s.rangeCount) return [];
+    const r = s.getRangeAt(0);
+    const root = editorOf(r.startContainer);
+    if (!root) return [];
+    const all = Array.from(root.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,li,blockquote'));
+    const hit = all.filter((b) => r.intersectsNode(b));
+    if (hit.length) return hit.filter((b) => !hit.some((o) => o !== b && o.contains(b)));
+    const el = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as HTMLElement;
+    const b = el.closest<HTMLElement>('p,h1,h2,h3,h4,li');
+    return b ? [b] : [];
+  };
+  const blockStyle = (css: Partial<CSSStyleDeclaration>) => () => {
+    const bs = selBlocks();
+    if (!bs.length) return notify('Đặt con trỏ vào đoạn văn.');
+    bs.forEach((b) => Object.assign(b.style, css));
+    afterChange();
+  };
+
+  /* ---------- ngắt trang / section / cột ---------- */
+  const doBreak = (kind: string) => () => {
+    restore();
+    const ed = editorOf(window.getSelection()?.anchorNode ?? null);
+    if (!ed || ed !== bodyRef.current) return notify('Đặt con trỏ trong phần nội dung để chèn ngắt.');
+    if (kind === 'wrap') {
+      document.execCommand('insertHTML', false, '<br class="brk-wrap" style="clear:both">');
+    } else if (kind === 'col' && !(window.getSelection()?.anchorNode?.parentElement?.closest('.cols'))) {
+      notify('Ngắt cột dùng trong vùng nhiều cột. Hãy chọn đoạn văn rồi vào Bố cục › Cột trước.');
+      return;
+    } else insertBreak(ed, kind);
+    afterChange();
+  };
+  const applyCols = (n: number, rule?: boolean) => () => {
+    restore();
+    const s = window.getSelection();
+    const ed = bodyRef.current!;
+    if (!s || !s.rangeCount || !ed.contains(s.anchorNode)) return notify('Chọn đoạn văn cần chia cột.');
+    const anchorEl = (s.anchorNode!.nodeType === 1 ? s.anchorNode : s.anchorNode!.parentElement) as HTMLElement;
+    const existing = anchorEl.closest<HTMLElement>('.cols');
+    if (existing) {
+      if (n === 1) existing.replaceWith(...Array.from(existing.childNodes));
+      else {
+        existing.style.columnCount = String(n);
+        if (rule !== undefined) existing.style.columnRule = rule ? '1px solid #94a3b8' : '';
+      }
+      return afterChange();
+    }
+    if (n === 1) return;
+    const r = s.getRangeAt(0);
+    const tops = Array.from(ed.children).filter((c) => r.intersectsNode(c) && !c.classList.contains('brk')) as HTMLElement[];
+    if (!tops.length) return;
+    const box = document.createElement('div');
+    box.className = 'cols';
+    box.style.columnCount = String(n);
+    if (rule) box.style.columnRule = '1px solid #94a3b8';
+    ed.insertBefore(box, tops[0]);
+    tops.forEach((t) => box.appendChild(t));
+    notify(`Đã chia ${n} cột cho văn bản đã chọn (tạo section liên tục trước và sau).`);
+    afterChange();
+  };
+
+  /* ---------- bảng ---------- */
+  const curCell = () => {
+    const s = window.getSelection();
+    const el = (s?.anchorNode?.nodeType === 1 ? s.anchorNode : s?.anchorNode?.parentElement) as HTMLElement | undefined;
+    return el?.closest('td,th') as HTMLTableCellElement | null;
+  };
+  const tableAction = (kind: string, cellArg?: HTMLTableCellElement | null) => () => {
+    const selC = selectedCells();
+    if (!cellArg && !selC.length) restore();
+    const c = cellArg ?? selC[0] ?? curCell();
+    if (!c) return notify('Đặt con trỏ trong bảng.');
+    const t = c.closest('table')!;
+    const cells = selC.length ? selC : [c];
+    const rIdx = cells.map((x) => (x.parentElement as HTMLTableRowElement).rowIndex);
+    const cStart = cells.map(colIndex);
+    const cEnd = cells.map((x) => colIndex(x) + (x.colSpan || 1) - 1);
+    const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+    switch (kind) {
+      case 'rowAbove': insertRowAt(t, Math.min(...rIdx)); break;
+      case 'rowBelow': insertRowAt(t, Math.max(...rIdx) + 1); break;
+      case 'colLeft': insertColAt(t, Math.min(...cStart)); break;
+      case 'colRight': insertColAt(t, Math.max(...cEnd) + 1); break;
+      case 'delRow': deleteRows(t, rIdx); break;
+      case 'delCol': deleteCols(t, range(Math.min(...cStart), Math.max(...cEnd))); break;
+      case 'delTable': t.remove(); break;
+      case 'clear': cells.forEach((x) => (x.innerHTML = '<br>')); break;
+      case 'selCell': markCells([c]); return;
+      case 'selRow': selectRow(t, Math.min(...rIdx), Math.max(...rIdx)); return;
+      case 'selCol': selectCol(t, Math.min(...cStart), Math.max(...cEnd)); return;
+      case 'selTable': selectTable(t); return;
+      case 'merge': if (!mergeCells(selC)) return notify('Chọn từ 2 ô liền nhau trở lên (rê mép trên cột hoặc mép trái hàng, hoặc giữ Shift).'); break;
+      case 'split': if (!splitCell(c)) return notify('Ô này chưa gộp, không cần tách.'); break;
+      case 'dist': distributeCols(t); break;
+      case 'fit': autofit(t); break;
+      case 'repeat': t.classList.toggle('rep-head'); notify(t.classList.contains('rep-head') ? 'Lặp hàng tiêu đề khi bảng sang trang mới: Bật' : 'Lặp hàng tiêu đề: Tắt'); break;
+    }
+    clearCellSel();
+    afterChange();
+  };
+  const tableStyle = (cls: string) => () => {
+    restore();
+    const t = (selectedCells()[0] ?? curCell())?.closest('table');
+    if (t) t.className = 'tbl ' + cls + (t.classList.contains('rep-head') ? ' rep-head' : '');
+  };
+
+  /* ---------- nhận xét, theo dõi thay đổi ---------- */
+  const nowIso = () => new Date().toISOString().slice(0, 16);
+  const addComment = () => {
+    restore();
+    const s = window.getSelection();
+    if (!s || s.isCollapsed || !editorOf(s.anchorNode)) return notify('Hãy chọn đoạn chữ cần nhận xét.');
+    const r = s.getRangeAt(0);
+    const id = 'c' + Date.now();
+    const mark = document.createElement('mark');
+    mark.className = 'cmt';
+    mark.dataset.cid = id;
+    mark.appendChild(r.extractContents());
+    r.insertNode(mark);
+    setComments((cs) => [...cs, { id, quote: mark.textContent ?? '', text: '', resolved: false, author: ME, time: nowIso() }]);
+    setShowComments(true);
+    analyse();
+  };
+  const curCmtId = () => revs.find((x) => x.id === curRev && x.kind === 'cmt')?.el.dataset.cid;
+  const resolveCmt = () => {
+    const id = curCmtId();
+    if (!id) return notify('Chọn một nhận xét bằng nút Trước/Tiếp.');
+    setComments((cs) => cs.map((x) => (x.id === id ? { ...x, resolved: !x.resolved } : x)));
+  };
+  const removeComment = (id: string) => {
+    document.querySelectorAll(`mark[data-cid="${id}"]`).forEach((m) => m.replaceWith(...Array.from(m.childNodes)));
+    setComments((cs) => cs.filter((c) => c.id !== id));
+    analyse();
+  };
+  // Theo dõi thay đổi: chữ gõ thêm bọc <ins>, chữ xóa bọc <del>, ghi người sửa và thời gian
+  useEffect(() => {
+    if (!track) return;
+    const stamp = (el: HTMLElement) => {
+      el.className = 'tc ' + auClass(ME);
+      el.dataset.author = ME;
+      el.dataset.time = nowIso();
+    };
+    const wrapDel = (r: Range) => {
+      const del = document.createElement('del');
+      stamp(del);
+      del.appendChild(r.extractContents());
+      r.insertNode(del);
+      r.setStartBefore(del);
+      r.collapse(true);
+    };
+    const handler = (e: Event) => {
+      const ev = e as InputEvent;
+      const s = window.getSelection();
+      if (!s || !s.rangeCount || !editorOf(s.anchorNode)) return;
+      const parent = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) as HTMLElement;
+      if (ev.inputType === 'insertText' && ev.data) {
+        const mine = parent.closest('ins.tc');
+        if (mine && (mine as HTMLElement).dataset.author === ME) return;
+        e.preventDefault();
+        const r = s.getRangeAt(0);
+        if (!r.collapsed) wrapDel(r);
+        const ins = document.createElement('ins');
+        stamp(ins);
+        ins.textContent = ev.data === ' ' ? ' ' : ev.data;
+        r.insertNode(ins);
+        r.setStart(ins.firstChild!, ev.data.length);
+        r.collapse(true);
+        s.removeAllRanges();
+        s.addRange(r);
+      } else if (ev.inputType.startsWith('delete')) {
+        e.preventDefault();
+        if (s.isCollapsed) (s as unknown as { modify: (a: string, b: string, c: string) => void }).modify('extend', ev.inputType.includes('Backward') ? 'backward' : 'forward', 'character');
+        const r = s.getRangeAt(0);
+        if (r.toString()) {
+          const anc = (r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement) as HTMLElement;
+          const ins = anc.closest('ins.tc') as HTMLElement | null;
+          if (ins && ins.dataset.author === ME) r.deleteContents();
+          else wrapDel(r);
+        }
+        s.collapseToStart();
+      }
+    };
+    document.addEventListener('beforeinput', handler);
+    return () => document.removeEventListener('beforeinput', handler);
+  }, [track]);
+
+  const revs: Rev[] = useMemo(() => {
+    void revTick;
+    const out: Rev[] = [];
+    document.querySelectorAll<HTMLElement>('.doc .ed ins.tc, .doc .ed del.tc, .doc .ed mark.cmt').forEach((el, i) => {
+      if (!el.dataset.rid) el.dataset.rid = 'r' + Date.now().toString(36) + i;
+      const kind = el.tagName === 'INS' ? 'ins' : el.tagName === 'DEL' ? 'del' : 'cmt';
+      const cm = kind === 'cmt' ? comments.find((c) => c.id === el.dataset.cid) : undefined;
+      out.push({ el, id: el.dataset.rid, kind, author: cm?.author ?? el.dataset.author ?? ME, time: cm?.time ?? el.dataset.time ?? '', text: el.textContent ?? '' });
+    });
+    return out;
+  }, [revTick, comments]);
+  const authors = useMemo(() => [...new Set(revs.map((r) => r.author))], [revs]);
+  const visible = (r: Rev) => !hiddenAuthors.includes(r.author) && (r.kind === 'cmt' ? showCmtMarks : showInsDel);
+  const changes = revs.filter((r) => r.kind !== 'cmt');
+  const focusRev = (r: Rev | undefined) => {
+    document.querySelectorAll('.doc .focus').forEach((x) => x.classList.remove('focus'));
+    if (!r) { setCurRev(null); return; }
+    r.el.classList.add('focus');
+    r.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setCurRev(r.id);
+  };
+  const navRev = (dir: 1 | -1, kinds: Rev['kind'][] = ['ins', 'del']) => () => {
+    const list = revs.filter((r) => kinds.includes(r.kind) && visible(r));
+    if (!list.length) return notify(kinds.includes('cmt') ? 'Không có nhận xét.' : 'Không còn thay đổi nào cần xem lại.');
+    const i = list.findIndex((r) => r.id === curRev);
+    focusRev(list[i < 0 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length]);
+  };
+  const resolveEl = (el: HTMLElement, accept: boolean) => {
+    if (el.tagName === 'INS') accept ? el.replaceWith(...Array.from(el.childNodes)) : el.remove();
+    else if (el.tagName === 'DEL') accept ? el.remove() : el.replaceWith(...Array.from(el.childNodes));
+  };
+  const resolveCurrent = (accept: boolean, moveNext: boolean) => () => {
+    const list = changes.filter(visible);
+    let i = list.findIndex((r) => r.id === curRev);
+    if (i < 0) {
+      // thay đổi tại con trỏ
+      restore();
+      const a = window.getSelection()?.anchorNode;
+      const el = (a?.nodeType === 1 ? a : a?.parentElement) as HTMLElement | undefined;
+      const hit = el?.closest('ins.tc, del.tc') as HTMLElement | null;
+      i = hit ? list.findIndex((r) => r.el === hit) : -1;
+    }
+    if (i < 0) return navRev(1)();
+    resolveEl(list[i].el, accept);
+    const rest = list.filter((_, k) => k !== i);
+    setRevTick((t) => t + 1);
+    if (moveNext && rest.length) focusRev(rest[i % rest.length]);
+    else setCurRev(null);
+    afterChange();
+  };
+  const resolveAll = (accept: boolean, onlyShown: boolean, stop = false) => () => {
+    const list = changes.filter((r) => !onlyShown || visible(r));
+    list.forEach((r) => resolveEl(r.el, accept));
+    if (stop) { if (trackLocked) notify('Theo dõi thay đổi đang bị khóa.'); else setTrack(false); }
+    setCurRev(null);
+    notify(`${accept ? 'Đã chấp nhận' : 'Đã từ chối'} ${list.length} thay đổi${onlyShown ? ' đang hiển thị' : ''}${stop && !trackLocked ? ' và dừng theo dõi' : ''}.`);
+    afterChange();
+  };
+  const toggleTrack = () => {
+    if (track && trackLocked) return notify('Theo dõi thay đổi đang bị khóa. Mở khóa trong menu Theo dõi thay đổi.');
+    setTrack((v) => !v);
+  };
+  useEffect(() => {
+    if (protect === 'tracked') { setTrack(true); setTrackLocked(true); }
+  }, [protect]);
+
+  /* ---------- đầu trang, chân trang ---------- */
+  const variantOf = (k: number, num: number): Variant => (k === 0 && setup.diffFirst ? 'first' : setup.diffOddEven && num % 2 === 0 ? 'even' : 'def');
+  const saveSlot = (v: Variant, part: 'hdr' | 'ftr', i: number, el: HTMLElement) => {
+    const text = slotText(el);
+    setHf((h) => {
+      if (h[v][part][i] === text) return h;
+      const n = structuredClone(h);
+      n[v][part][i] = text;
+      return n;
+    });
+  };
+  const applyHfPreset = (part: 'hdr' | 'ftr', s: Slots, st: HF['hs']) => () => {
+    const v = hfEdit ? variantOf(hfEdit.k, hfEdit.k + setup.start) : 'def';
+    setHf((h) => {
+      const n = structuredClone(h);
+      const targets: Variant[] = hfEdit ? [v] : ['def', 'even'];
+      targets.forEach((t) => {
+        n[t][part] = [...s] as Slots;
+        if (part === 'hdr') n[t].hs = st; else n[t].fs = st;
+      });
+      return n;
+    });
+  };
+  const placePageNo = (part: 'hdr' | 'ftr', i: number, tpl = '{PAGE}') => () => {
+    setHf((h) => {
+      const n = structuredClone(h);
+      (['def', 'first', 'even'] as Variant[]).forEach((v) => {
+        (['hdr', 'ftr'] as const).forEach((pp) => (n[v][pp] = n[v][pp].map(stripPageNo) as Slots));
+        const cur = n[v][part][i];
+        n[v][part][i] = cur ? `${cur}  ${tpl}` : tpl;
+      });
+      return n;
+    });
+  };
+  const removePageNo = () => setHf((h) => {
+    const n = structuredClone(h);
+    (['def', 'first', 'even'] as Variant[]).forEach((v) => (['hdr', 'ftr'] as const).forEach((pp) => (n[v][pp] = n[v][pp].map(stripPageNo) as Slots)));
+    return n;
+  });
+  const insertField = (f: string) => () => {
+    const ls = lastSlot.current;
+    if (!hfEdit || !ls) return notify('Nhấp đúp vào đầu trang hoặc chân trang trước.');
+    ls.el.focus();
+    const sel = window.getSelection()!;
+    if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
+    document.execCommand('insertHTML', false, slotHtml(`{${f}}`, '#', '#') + '&nbsp;');
+    saveSlot(ls.v, ls.part, ls.i, ls.el);
+  };
+  useEffect(() => {
+    if (!hfEdit) return;
+    const down = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('.hf') || t.closest('.ribbon-wrap, .ribbon, .tabs, .pop-menu, .dlg')) return;
+      if (t.closest('.body-flow, .writer-scroll')) setHfEdit(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setHfEdit(null);
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('mousedown', down); window.removeEventListener('keydown', esc); };
+  }, [hfEdit]);
+  useEffect(() => { if (hfEdit) setRequestTab({ id: 'hftab', n: Date.now() }); }, [hfEdit]);
+
+  /* ---------- chế độ Xem trước khi in (giống Word: xem đúng trang in, vẫn nhận xét và duyệt thay đổi) ---------- */
+  const openPp = () => { setView('print'); setFocusMode(false); setHfEdit(null); setPpMode(true); setTimeout(() => setRequestTab({ id: 'ppv', n: Date.now() }), 0); };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'F2') { e.preventDefault(); setPpMode((v) => !v); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'd' || e.key === 'D') && editorOf(window.getSelection()?.anchorNode ?? null)) { e.preventDefault(); savedRange.current = window.getSelection()!.getRangeAt(0).cloneRange(); setDialog('font'); }
+      else if (e.key === 'Escape' && ppMode && !document.querySelector('.dlg, .pop-menu')) setPpMode(false);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [ppMode]);
+  useEffect(() => {
+    const ro = ppMode || protect === 'readonly' || protect === 'comments';
+    [bodyRef.current, coverRef.current].forEach((e) => e && (e.contentEditable = ro ? 'false' : 'true'));
+  }, [ppMode, protect]);
+  const goPage = (d: number) => {
+    if (!scrollEl) return;
+    const step = (ph + GAP) * (zoom / 100);
+    scrollEl.scrollTo({ top: Math.max(0, Math.round(scrollEl.scrollTop / step + d) * step), behavior: 'smooth' });
+  };
+  const fitOne = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); };
+  const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
+
+  /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
+  const curOl = (): HTMLOListElement | null => {
+    const s = window.getSelection();
+    const n = s?.anchorNode;
+    return ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest('ol') ?? null;
+  };
+  const applyNum = (f: NumFmt | null) => {
+    restore();
+    const cells = selectedCells();
+    if (cells.length) { // đánh số cột STT trong bảng
+      const on = !cells.every((c) => c.classList.contains('td-num'));
+      cells.forEach((c) => { c.classList.toggle('td-num', on); if (on) c.textContent = ''; });
+      afterChange();
+      return;
+    }
+    let ol = curOl();
+    if (!f) { if (ol) document.execCommand('insertOrderedList'); afterChange(); return; }
+    if (!ol) { document.execCommand('insertOrderedList'); ol = curOl(); }
+    if (ol) { ol.dataset.nf = f.id; ol.classList.remove('ml-dec'); }
+    setRecentNum((r) => [f.id, ...r.filter((x) => x !== f.id)].slice(0, 3));
+    afterChange();
+  };
+  const setNumValue = (mode: 'new' | 'continue', v: number) => {
+    restore();
+    const ol = curOl();
+    if (!ol) return notify('Đặt con trỏ vào danh sách đánh số.');
+    if (mode === 'new') { ol.style.setProperty('--start', String(v - 1)); ol.start = v; }
+    else {
+      const all = Array.from(bodyRef.current?.querySelectorAll('ol') ?? []).filter((o) => !o.parentElement?.closest('ol'));
+      const prev = all[all.indexOf(ol) - 1];
+      if (!prev) return notify('Không có danh sách nào phía trên để nối tiếp.');
+      const st = +(prev.style.getPropertyValue('--start') || 0) + prev.querySelectorAll(':scope > li').length;
+      ol.style.setProperty('--start', String(st)); ol.start = st + 1;
+      if (prev.dataset.nf) ol.dataset.nf = prev.dataset.nf;
+    }
+    afterChange();
+  };
+  const allNumFmts = [...NUM_LIB, ...numFmts];
+  const numMenu = (): MenuItem[] => [
+    { header: true, label: 'Định dạng số dùng gần đây' },
+    ...recentNum.map((id) => allNumFmts.find((x) => x.id === id)).filter(Boolean).map((f) => ({ label: `${numLabel(f!, 1)} ${numLabel(f!, 2)} …`, preview: <NumberPreview f={f!} />, onClick: () => applyNum(f!) })),
+    { header: true, label: 'Thư viện đánh số' },
+    { label: 'Không', preview: <span className="num-prev none">Không</span>, onClick: () => applyNum(null) },
+    ...allNumFmts.map((f) => ({ label: `${numLabel(f, 1)} ${numLabel(f, 2)} …`, preview: <NumberPreview f={f} />, onClick: () => applyNum(f) })),
+    { sep: true },
+    { label: 'Tăng cấp danh sách (Tab)', onClick: exec('indent') },
+    { label: 'Giảm cấp danh sách (Shift+Tab)', onClick: exec('outdent') },
+    { label: 'Định dạng số mới…', onClick: () => setNumDlg('new') },
+    { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') },
+    { label: 'Đánh số cột STT trong bảng (chọn các ô rồi bấm)', onClick: () => applyNum(NUM_LIB[0]) },
+  ];
+  const toggleHeadNum = (id: string | null) => {
+    if (id && !headNum && bodyRef.current) stripManualNumbers(bodyRef.current);
+    setHeadNum(id);
+    afterChange();
+  };
+  const multiMenu = (): MenuItem[] => [
+    { header: true, label: 'Đánh số đề mục tự động (Đề mục 1, 2, 3)' },
+    ...HEAD_NUMS.map((h) => ({ label: h.name, checked: headNum === h.id, preview: <span className="hn-prev">{h.sample.map((x, i) => <span key={i} style={{ paddingLeft: i * 8 }}>{x} ——</span>)}</span>, onClick: () => toggleHeadNum(h.id) })),
+    { label: 'Tắt đánh số đề mục', checked: !headNum, onClick: () => toggleHeadNum(null) },
+    { header: true, label: 'Danh sách nhiều cấp' },
+    { label: '1. – 1.1. – 1.1.1. (Tab để xuống cấp)', onClick: () => { restore(); let ol = curOl(); if (!ol) { document.execCommand('insertOrderedList'); ol = curOl(); } if (ol) { let top = ol; while (top.parentElement?.closest('ol')) top = top.parentElement.closest('ol')!; top.classList.add('ml-dec'); delete top.dataset.nf; } afterChange(); } },
+    { sep: true },
+    { label: 'Mẹo: Ctrl+Alt+1/2/3 đặt cấp đề mục; Tab / Shift+Tab ở đầu đề mục để hạ/nâng cấp', disabled: true },
+  ];
+  /** Mục lục tự động: tự cập nhật đề mục và số trang mỗi khi tài liệu thay đổi. */
+  const fillToc = () => {
+    const ed = bodyRef.current;
+    if (!ed) return false;
+    const tocs = ed.querySelectorAll<HTMLElement>('.toc[data-toc]');
+    if (!tocs.length) return false;
+    const hs = Array.from(ed.querySelectorAll<HTMLElement>('h1,h2,h3,[data-outline]'));
+    const lv = (h: HTMLElement) => (/^H\d$/.test(h.tagName) ? +h.tagName[1] : Math.min(3, +(h.dataset.outline ?? 1)));
+    const nums = headNumbers(hs.map(lv), headNum);
+    let changed = false;
+    tocs.forEach((t) => {
+      const cfg = readTocCfg(t);
+      const rows = hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: fmtNum(paged ? Math.floor((h.offsetTop + mt) / PITCH) + setup.start : 1, setup.numFmt), i }));
+      const html = tocHtml(cfg, rows);
+      if (t.innerHTML !== html) { t.innerHTML = html; changed = true; }
+    });
+    return changed;
+  };
+
+  fillTocRef.current = fillToc;
+  useEffect(() => { relayoutRef.current(); }, [headNum]);
+
+  /* ---------- đối tượng: Sắp xếp ---------- */
+  const objChanged = () => { setObjTick((t) => t + 1); afterChange(); };
+  const objGeo = (): ObjGeo => ({ pitch: PITCH, H: ph - mt - mb, ml, mr, mt, mb, zoom: zoom / 100 });
+  const onObjs = (f: (els: HTMLElement[]) => void) => () => { if (!selObjs.length) return notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'); f(selObjs); objChanged(); };
+  useEffect(() => {
+    if (!selObjs.length) return;
+    const k = (e: KeyboardEvent) => {
+      const s = window.getSelection();
+      if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (!s || s.isCollapsed)) { e.preventDefault(); selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); }
+      else if (e.key.startsWith('Arrow') && selObjs.every(isFloating)) {
+        e.preventDefault();
+        const d = e.ctrlKey ? 1 : 8;
+        selObjs.forEach((o) => {
+          if (e.key === 'ArrowLeft') o.style.left = (parseFloat(o.style.left) || 0) - d + 'px';
+          if (e.key === 'ArrowRight') o.style.left = (parseFloat(o.style.left) || 0) + d + 'px';
+          if (e.key === 'ArrowUp') o.style.top = (parseFloat(o.style.top) || 0) - d + 'px';
+          if (e.key === 'ArrowDown') o.style.top = (parseFloat(o.style.top) || 0) + d + 'px';
+        });
+        setObjTick((t) => t + 1);
+      } else if (e.key === 'Escape') setSelObjs([]);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [selObjs]);
+
+  /* ---------- bàn phím ---------- */
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const s = window.getSelection();
+      const inEd = !!(s && editorOf(s.anchorNode));
+      if (!inEd) return;
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        savedRange.current = s!.getRangeAt(0).cloneRange();
+        doBreak(e.shiftKey ? 'col' : 'page')();
+      } else if (e.key === 'F3' && e.shiftKey) {
+        e.preventDefault();
+        changeCaseInSelection('cycle');
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && ['1', '2', '3'].includes(e.key)) {
+        e.preventDefault();
+        setBlock('h' + e.key)();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'N' || e.key === 'n')) {
+        e.preventDefault();
+        setBlock('p')();
+      } else if (e.key === 'Tab' && !curCell()) {
+        const n = s!.anchorNode;
+        const blk = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest('h1,h2,h3,li,p') as HTMLElement | null;
+        if (!blk) return;
+        e.preventDefault();
+        if (/^H[123]$/.test(blk.tagName)) { // đổi cấp đề mục: Tab hạ cấp, Shift+Tab nâng cấp
+          const lvl = Math.min(3, Math.max(1, +blk.tagName[1] + (e.shiftKey ? -1 : 1)));
+          savedRange.current = s!.getRangeAt(0).cloneRange();
+          setBlock('h' + lvl)();
+          return;
+        }
+        if (blk.tagName === 'LI') { document.execCommand(e.shiftKey ? 'outdent' : 'indent'); afterChange(); return; }
+        // điểm dừng tab có dấu dẫn
+        let stops: TabStop[] = [];
+        try { stops = JSON.parse(blk.dataset.tabs ?? '[]'); } catch { /* không có */ }
+        const r = s!.getRangeAt(0);
+        const zf = zoom / 100;
+        const caretX = ((r.getClientRects()[0] ?? r.getBoundingClientRect()).left - blk.getBoundingClientRect().left) / zf;
+        const cmPx = MM * 10;
+        const st = stops.find((t) => t.pos * cmPx > caretX + 2) ?? { pos: (Math.floor(caretX / (1.27 * cmPx)) + 1) * 1.27, align: 'left', leader: 'none' as const };
+        const w = Math.max(4, st.pos * cmPx - caretX);
+        document.execCommand('insertHTML', false, `<span class="tabst ${st.leader}" contenteditable="false" style="width:${w.toFixed(1)}px">\u00a0</span>`);
+        afterChange();
+      } else if (e.key === 'Tab') {
+        const c = curCell();
+        if (!c) return;
+        e.preventDefault();
+        const t = c.closest('table')!;
+        const all = Array.from(t.querySelectorAll('td,th')) as HTMLElement[];
+        let i = all.indexOf(c) + (e.shiftKey ? -1 : 1);
+        if (i >= all.length) { insertRowAt(t, t.rows.length); i = all.length; afterChange(); }
+        const next = (Array.from(t.querySelectorAll('td,th')) as HTMLElement[])[Math.max(0, i)];
+        const r = document.createRange();
+        r.selectNodeContents(next);
+        s!.removeAllRanges();
+        s!.addRange(r);
+      } else if (e.key === 'Delete' && selectedCells().length > 1) {
+        e.preventDefault();
+        selectedCells().forEach((x) => (x.innerHTML = '<br>'));
+      } else if (e.key === 'Backspace' && selectedCells().length > 1) {
+        e.preventDefault();
+        tableAction('delRow')();
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    return () => document.removeEventListener('keydown', key, true);
+  });
+
+  /* ---------- menu chuột phải ---------- */
+  const onContext = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    if (!t.closest('.ed')) return;
+    e.preventDefault();
+    const items: MenuItem[] = [];
+    const tc = t.closest('.toc[data-toc]') as HTMLElement | null;
+    if (tc) {
+      items.push({ header: true, label: 'Mục lục' });
+      items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
+      items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const ob = objOf(t);
+    if (ob) {
+      items.push({ header: true, label: 'Đối tượng' });
+      items.push({ label: 'Bố trí và kích thước…', onClick: () => setObjDlg(ob) });
+      items.push({ label: 'Đưa lên trên cùng', onClick: () => { order(ob, 'front', zoom / 100); objChanged(); } });
+      items.push({ label: 'Đưa xuống dưới cùng', onClick: () => { order(ob, 'back', zoom / 100); objChanged(); } });
+      items.push({ label: 'Trước văn bản', onClick: () => { setWrap(ob, 'front', zoom / 100); objChanged(); } });
+      items.push({ label: 'Sau văn bản', onClick: () => { setWrap(ob, 'behind', zoom / 100); objChanged(); } });
+      items.push({ label: 'Xóa đối tượng', onClick: () => { ob.remove(); setSelObjs([]); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const chEl = t.closest('.chart') as HTMLElement | null;
+    if (chEl) {
+      items.push({ header: true, label: 'Biểu đồ' });
+      items.push({ label: 'Sửa dữ liệu và kiểu biểu đồ…', onClick: () => { const sp = decodeSpec(chEl.dataset.chart ?? ''); if (sp) setChartEdit({ el: chEl, spec: sp }); } });
+      items.push({ label: 'Xóa biểu đồ', onClick: () => { chEl.remove(); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const chg = t.closest('ins.tc, del.tc') as HTMLElement | null;
+    if (chg) {
+      items.push({ header: true, label: `${chg.tagName === 'INS' ? 'Chèn' : 'Xóa'} · ${chg.dataset.author ?? ME}` });
+      items.push({ label: 'Chấp nhận thay đổi', onClick: () => { resolveEl(chg, true); afterChange(); } });
+      items.push({ label: 'Từ chối thay đổi', onClick: () => { resolveEl(chg, false); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const cm = t.closest('mark.cmt') as HTMLElement | null;
+    if (cm) {
+      items.push({ label: 'Xóa nhận xét', onClick: () => removeComment(cm.dataset.cid!) });
+      items.push({ label: 'Giải quyết nhận xét', onClick: () => setComments((cs) => cs.map((x) => (x.id === cm.dataset.cid ? { ...x, resolved: true } : x))) });
+      items.push({ sep: true });
+    }
+    const cell = t.closest('td,th') as HTMLTableCellElement | null;
+    if (cell) {
+      const many = selectedCells().length > 1;
+      items.push(
+        { header: true, label: 'Bảng' },
+        { label: 'Chèn cột bên trái', onClick: tableAction('colLeft', cell) },
+        { label: 'Chèn cột bên phải', onClick: tableAction('colRight', cell) },
+        { label: 'Chèn hàng phía trên', onClick: tableAction('rowAbove', cell) },
+        { label: 'Chèn hàng phía dưới', onClick: tableAction('rowBelow', cell) },
+        { sep: true },
+        { label: many ? 'Xóa các hàng đã chọn' : 'Xóa hàng', onClick: tableAction('delRow', cell) },
+        { label: many ? 'Xóa các cột đã chọn' : 'Xóa cột', onClick: tableAction('delCol', cell) },
+        { label: 'Xóa nội dung ô', onClick: tableAction('clear', cell) },
+        { label: 'Xóa bảng', onClick: tableAction('delTable', cell) },
+        { sep: true },
+        { label: 'Chọn hàng', onClick: tableAction('selRow', cell) },
+        { label: 'Chọn cột', onClick: tableAction('selCol', cell) },
+        { label: 'Chọn bảng', onClick: tableAction('selTable', cell) },
+        { sep: true },
+        { label: 'Gộp ô', disabled: !many, onClick: tableAction('merge', cell) },
+        { label: 'Tách ô', disabled: (cell.colSpan || 1) < 2 && (cell.rowSpan || 1) < 2, onClick: tableAction('split', cell) },
+        { label: 'Phân phối đều các cột', onClick: tableAction('dist', cell) },
+        { label: 'Tự vừa nội dung', onClick: tableAction('fit', cell) },
+        { sep: true },
+      );
+    }
+    items.push(
+      { label: 'Cắt', shortcut: 'Ctrl+X', onClick: exec('cut') },
+      { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: exec('copy') },
+      { label: 'Dán', shortcut: 'Ctrl+V', onClick: () => notify('Dán: dùng Ctrl+V.') },
+      { sep: true },
+      { label: 'Phông chữ…', shortcut: 'Ctrl+D', onClick: () => setDialog('font') },
+      { label: 'Đoạn văn…', onClick: () => setDialog('para') },
+      { label: 'Nhận xét mới', onClick: addComment },
+      { label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
+    );
+    const s = window.getSelection();
+    if (s?.rangeCount) savedRange.current = s.getRangeAt(0).cloneRange();
+    setCtx({ x: e.clientX, y: e.clientY, items });
+  };
+
+  /* ---------- Ribbon ---------- */
+  const H = (label: string, style: React.CSSProperties, tag: string) => ({ label, style, active: fmt.block === tag, onClick: setBlock(tag) });
+  const caseMenu: MenuItem[] = [
+    { label: 'Viết hoa đầu câu.', onClick: changeCase('sentence') },
+    { label: 'chữ thường', onClick: changeCase('lower') },
+    { label: 'CHỮ HOA', onClick: changeCase('upper') },
+    { label: 'Viết Hoa Mỗi Từ', onClick: changeCase('title') },
+    { label: 'đẢO hOA/tHƯỜNG', onClick: changeCase('toggle') },
+    { sep: true },
+    { label: 'Xoay vòng kiểu chữ', shortcut: 'Shift+F3', onClick: changeCase('cycle') },
+  ];
+  const marginMenu: MenuItem[] = [
+    ...MARGIN_PRESETS.map((p) => ({ label: `${p.name} — ${p.desc}`, checked: JSON.stringify(p.m) === JSON.stringify(setup.m), onClick: () => setSetup((s) => ({ ...s, m: { ...p.m } })) })),
+    { sep: true },
+    { label: 'Lề tùy chỉnh…', onClick: () => setDialog('setup') },
+  ];
+  const breakMenu: MenuItem[] = [
+    { header: true, label: 'Ngắt trang' },
+    { label: 'Trang — sang trang mới', shortcut: 'Ctrl+Enter', onClick: doBreak('page') },
+    { label: 'Cột — sang cột kế tiếp', shortcut: 'Ctrl+Shift+Enter', onClick: doBreak('col') },
+    { label: 'Ngắt dòng bao quanh — xuống dưới ảnh/hình', onClick: doBreak('wrap') },
+    { header: true, label: 'Ngắt section' },
+    { label: 'Trang kế tiếp — section mới ở trang sau', onClick: doBreak('sec-next') },
+    { label: 'Liên tục — section mới ngay trên trang này', onClick: doBreak('sec-cont') },
+    { label: 'Trang chẵn — section mới ở trang chẵn kế tiếp', onClick: doBreak('sec-even') },
+    { label: 'Trang lẻ — section mới ở trang lẻ kế tiếp', onClick: doBreak('sec-odd') },
+  ];
+  const pnumMenu: MenuItem[] = [
+    { header: true, label: 'Đầu trang' },
+    { label: 'Số đơn – trái', onClick: placePageNo('hdr', 0) },
+    { label: 'Số đơn – giữa', onClick: placePageNo('hdr', 1) },
+    { label: 'Số đơn – phải', onClick: placePageNo('hdr', 2) },
+    { header: true, label: 'Cuối trang' },
+    { label: 'Số đơn – trái', onClick: placePageNo('ftr', 0) },
+    { label: 'Số đơn – giữa', onClick: placePageNo('ftr', 1) },
+    { label: 'Số đơn – phải', onClick: placePageNo('ftr', 2) },
+    { label: '“Trang X” – giữa', onClick: placePageNo('ftr', 1, 'Trang {PAGE}') },
+    { label: '“Trang X/Y” – phải', onClick: placePageNo('ftr', 2, 'Trang {PAGE}/{PAGES}') },
+    { label: '“– X –” – giữa', onClick: placePageNo('ftr', 1, '– {PAGE} –') },
+    { sep: true },
+    { label: 'Định dạng số trang…', onClick: () => setDialog('pnum') },
+    { label: 'Xóa số trang', onClick: removePageNo },
+  ];
+  const lineSpacingMenu: MenuItem[] = [
+    ...['1.0', '1.15', '1.5', '2.0', '2.5', '3.0'].map((v) => ({ label: v.replace('.', ','), onClick: blockStyle({ lineHeight: v }) })),
+    { sep: true },
+    { label: 'Thêm khoảng trước đoạn', onClick: blockStyle({ marginTop: '12pt' }) },
+    { label: 'Bỏ khoảng sau đoạn', onClick: blockStyle({ marginBottom: '0' }) },
+    { label: 'Tùy chọn giãn dòng…', onClick: () => setDialog('para') },
+  ];
+  const paraBorderMenu: MenuItem[] = [
+    { label: 'Viền dưới', onClick: blockStyle({ borderBottom: '1px solid #334155', paddingBottom: '2pt' }) },
+    { label: 'Viền trên', onClick: blockStyle({ borderTop: '1px solid #334155', paddingTop: '2pt' }) },
+    { label: 'Viền ngoài', onClick: blockStyle({ border: '1px solid #334155', padding: '4pt 6pt' }) },
+    { label: 'Viền ngoài – nét đôi', onClick: blockStyle({ border: '3px double #334155', padding: '4pt 6pt' }) },
+    { label: 'Không viền', onClick: blockStyle({ border: '', padding: '' }) },
+    { sep: true },
+    { label: 'Đường kẻ ngang', onClick: () => insertHTML('<hr class="hr-line"><p><br></p>') },
+    { label: 'Viền trang…', onClick: () => { setBorderScope('all'); setDialog('border'); } },
+  ];
+  const colorMenu = (apply: (c: string) => void, none?: string): MenuItem[] => colorItems(apply, { theme: pal.c, none });
+  const curBorder = borders[borderScope === 'all' ? 'body' : borderScope];
+  const applyBorder = (b: PageBorder, scope: BorderScope) => {
+    setBorders((x) => (scope === 'all' ? { cover: b, body: b } : { ...x, [scope]: b }));
+    setBorderScope(scope);
+  };
+
+  const tabs: Tab[] = [
+    {
+      id: 'home', label: 'Trang đầu', keytip: 'H',
+      groups: [
+        { id: 'clip', label: 'Bộ nhớ tạm', items: [
+          big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', onClick: () => notify('Dán: dùng Ctrl+V (trình duyệt chặn đọc bộ nhớ tạm từ nút bấm).') }),
+          stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: exec('cut') })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: exec('copy') })], [sm({ id: 'painter', label: 'Chép định dạng', icon: Paintbrush, active: !!painter, shortcut: 'Ctrl+Shift+C', onClick: startPainter })]),
+        ] },
+        { id: 'font', label: 'Phông chữ', launcher: () => setDialog('font'), items: [
+          stack(
+            [sel({ id: 'fontname', label: 'Phông chữ', options: FONTS.includes(fmt.font) ? FONTS : [fmt.font, ...FONTS], value: fmt.font, width: 150, onChange: (v) => exec('fontName', v)() }),
+             sel({ id: 'fontsize', label: 'Cỡ chữ', options: SIZES.includes(fmt.size) ? SIZES : [fmt.size, ...SIZES], value: fmt.size, width: 56, onChange: fontSize }),
+             ic({ id: 'case', label: 'Đổi kiểu chữ', tip: 'Đổi kiểu chữ hoa/thường', icon: CaseSensitive, menu: caseMenu }),
+             ic({ id: 'clear', label: 'Xóa định dạng', icon: RemoveFormatting, onClick: exec('removeFormat') })],
+            [ic({ id: 'b', label: 'Đậm', icon: Bold, active: fmt.b, shortcut: 'Ctrl+B', onClick: exec('bold') }),
+             ic({ id: 'i', label: 'Nghiêng', icon: Italic, active: fmt.i, shortcut: 'Ctrl+I', onClick: exec('italic') }),
+             ic({ id: 'u', label: 'Gạch chân', icon: Underline, active: fmt.u, shortcut: 'Ctrl+U', onClick: exec('underline') }),
+             ic({ id: 's', label: 'Gạch ngang', icon: Strikethrough, active: fmt.s, onClick: exec('strikeThrough') }),
+             ic({ id: 'sub', label: 'Chỉ số dưới', icon: Subscript, active: fmt.sub, shortcut: 'Ctrl+=', onClick: exec('subscript') }),
+             ic({ id: 'sup', label: 'Chỉ số trên', icon: Superscript, active: fmt.sup, shortcut: 'Ctrl+Shift+=', onClick: exec('superscript') }),
+             ic({ id: 'hl', label: 'Tô sáng', icon: Highlighter, swatch: lastClr.hl, onClick: exec('hiliteColor', lastClr.hl), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, hl: c })); exec('hiliteColor', c || 'transparent')(); }, 'Không màu'), menuCols: 10 }),
+             ic({ id: 'color', label: 'Màu chữ', icon: Baseline, swatch: lastClr.fg, onClick: exec('foreColor', lastClr.fg), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, fg: c })); exec('foreColor', c || '#000000')(); }, 'Tự động (đen)'), menuCols: 10 })],
+          ),
+        ] },
+        { id: 'para', label: 'Đoạn văn', launcher: () => setDialog('para'), items: [
+          stack(
+            [ic({ id: 'ul', label: 'Danh sách dấu đầu dòng', icon: List, active: fmt.ul, onClick: exec('insertUnorderedList') }),
+             ic({ id: 'ol', label: 'Danh sách đánh số', icon: ListOrdered, active: fmt.ol, onClick: () => applyNum(allNumFmts.find((x) => x.id === recentNum[0]) ?? NUM_LIB[0]), menu: numMenu, menuCols: 3 }),
+             ic({ id: 'ml', label: 'Danh sách nhiều cấp, đánh số đề mục', icon: ListTree, active: !!headNum, menu: multiMenu }),
+             ic({ id: 'outdent', label: 'Giảm thụt lề', icon: IndentDecrease, onClick: exec('outdent') }),
+             ic({ id: 'indent', label: 'Tăng thụt lề', icon: IndentIncrease, onClick: exec('indent') }),
+             ic({ id: 'marks', label: 'Hiện/ẩn ký tự định dạng ¶', icon: Pilcrow, active: showMarks, shortcut: 'Ctrl+*', onClick: () => setShowMarks((v) => !v) })],
+            [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: fmt.align === 'left', shortcut: 'Ctrl+L', onClick: exec('justifyLeft') }),
+             ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: fmt.align === 'center', shortcut: 'Ctrl+E', onClick: exec('justifyCenter') }),
+             ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: fmt.align === 'right', shortcut: 'Ctrl+R', onClick: exec('justifyRight') }),
+             ic({ id: 'aj', label: 'Căn đều hai bên', icon: AlignJustify, active: fmt.align === 'justify', shortcut: 'Ctrl+J', onClick: exec('justifyFull') }),
+             ic({ id: 'lsp', label: 'Giãn dòng và đoạn', icon: ArrowUpDown, menu: lineSpacingMenu }),
+             ic({ id: 'shade', label: 'Tô nền đoạn', icon: PaintBucket, swatch: lastClr.bg, onClick: blockStyle({ background: lastClr.bg }), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, bg: c })); blockStyle({ background: c })(); }, 'Không màu'), menuCols: 10 }),
+             ic({ id: 'pborder', label: 'Viền đoạn', icon: Frame, menu: paraBorderMenu })],
+          ),
+        ] },
+        { id: 'styles', label: 'Kiểu', launcher: soon('Ngăn Kiểu'), items: [
+          { type: 'gallery', width: 330, entries: [
+            H('Normal', { fontSize: 12 }, 'p'),
+            H('Heading 1', { fontSize: 14, fontWeight: 700, color: pal.c[0] }, 'h1'),
+            H('Heading 2', { fontSize: 13, fontWeight: 700 }, 'h2'),
+            H('Heading 3', { fontSize: 12, fontWeight: 700, fontStyle: 'italic' }, 'h3'),
+            H('Title', { fontSize: 16 }, 'title'),
+          ] },
+        ] },
+        { id: 'edit', label: 'Chỉnh sửa', items: [
+          stack([sm({ id: 'find', label: 'Tìm', icon: Search, shortcut: 'Ctrl+F', onClick: () => setDialog('find') })], [sm({ id: 'replace', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => setDialog('find') })], [sm({ id: 'selall', label: 'Chọn tất cả', icon: MousePointer2, shortcut: 'Ctrl+A', onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); } })]),
+        ] },
+      ],
+    },
+    {
+      id: 'insert', label: 'Chèn', keytip: 'N',
+      groups: [
+        { id: 'pages', label: 'Trang', items: [
+          big({ id: 'cover', label: 'Trang bìa', icon: LayoutTemplate, menuCols: 2, menu: () => [
+            ...COVERS.map((c) => ({ label: c.name, preview: c.frame >= 0 ? <FrameThumb b={FRAME_PRESETS[c.frame].b} w={60} h={80} /> : <span className="frame-thumb" style={{ width: 60, height: 80, display: 'inline-block', background: '#fff', border: '1px solid #cbd5e1' }} />, onClick: () => {
+              if (coverRef.current) coverRef.current.innerHTML = c.html;
+              applyBorder(c.frame >= 0 ? FRAME_PRESETS[c.frame].b : NO_BORDER, 'cover');
+              document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' });
+              afterChange();
+            } })),
+            { sep: true },
+            { label: 'Đi tới trang bìa', onClick: () => document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' }) },
+            { label: 'Xóa nội dung trang bìa', onClick: () => { if (coverRef.current) coverRef.current.innerHTML = '<p><br></p>'; afterChange(); } },
+          ] }),
+          big({ id: 'blank', label: 'Trang trắng', icon: FilePlus2, onClick: () => { doBreak('page')(); doBreak('page')(); } }),
+          big({ id: 'pbreak', label: 'Ngắt trang', icon: ScanLine, shortcut: 'Ctrl+Enter', onClick: doBreak('page'), menu: breakMenu }),
+        ] },
+        { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: () => setDialog('table'), menu: () => [
+          ...([[2, 2], [3, 3], [4, 3], [5, 4], [6, 5]] as const).map(([r, c]) => ({ label: `Bảng ${c} cột × ${r} hàng`, onClick: () => insertHTML(makeTable(r, c)) })),
+          { sep: true },
+          { label: 'Chèn bảng…', onClick: () => setDialog('table') },
+          { label: 'Bảng nhanh: Dự toán (STT, Nội dung, ĐVT, SL, Đơn giá, Thành tiền)', onClick: () => insertHTML('<table class="t-blue"><tr><th>STT</th><th>Nội dung</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>' + '<tr><td>1</td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td></tr>'.repeat(3) + '</table><p><br></p>') },
+          { label: 'Bảng nhanh: Lịch tháng', onClick: () => insertHTML('<table class="t-grid"><tr>' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<th>${d}</th>`).join('') + '</tr>' + Array.from({ length: 5 }, (_, w) => '<tr>' + Array.from({ length: 7 }, (_, d) => `<td>${w * 7 + d + 1 <= 31 ? w * 7 + d + 1 : ''}</td>`).join('') + '</tr>').join('') + '</table><p><br></p>') },
+          { label: 'Vẽ bảng', onClick: soon('Vẽ bảng bằng bút (P2)') },
+          { label: 'Chuyển văn bản thành bảng…', onClick: soon('Chuyển văn bản thành bảng (P2)') },
+        ] })] },
+        { id: 'illus', label: 'Minh họa', items: [
+          big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: soon('Thư viện ảnh mẫu ngoại tuyến (P2)') }] }),
+          big({ id: 'shapes', label: 'Hình dạng', icon: Shapes, menuCols: 4, menu: () => SHAPES.map((sh) => ({ label: sh.name, preview: <span className="shape-prev" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 120 60" width="54" height="28">${sh.svg}</svg>` }} />, onClick: () => insertHTML(`<span class="shape" contenteditable="false"><svg width="120" height="60" viewBox="0 0 120 60">${sh.svg}</svg></span>&nbsp;`) })) }),
+          big({ id: 'icons', label: 'Biểu tượng', icon: Smile, menuCols: 6, menu: () => Object.entries(ICONS).map(([k, Ic]) => ({ label: k, preview: <Ic size={20} />, onClick: () => insertHTML(`<span class="shape icon" contenteditable="false">${renderToStaticMarkup(<Ic size={32} color={pal.c[0]} strokeWidth={1.75} />)}</span>&nbsp;`) })) }),
+          big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
+          big({ id: 'smart', label: 'Sơ đồ', icon: Workflow, onClick: () => { setDiagram(true); } }),
+          big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit({ el: null }); } }),
+          big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: soon('Chụp màn hình (cần bản cài đặt Tauri)') }),
+        ] },
+        { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: soon('Dấu trang') })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: soon('Tham chiếu chéo') })])] },
+        { id: 'hf', label: 'Đầu & chân trang', items: [stack(
+          [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => [...HDR_PRESETS.map((p) => ({ label: p.name, onClick: applyHfPreset('hdr', p.s, p.st) })), { sep: true }, { label: 'Sửa đầu trang', onClick: () => setHfEdit({ k: 0, part: 'hdr' }) }, { label: 'Xóa đầu trang', onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }] })],
+          [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => [...FTR_PRESETS.map((p) => ({ label: p.name, onClick: applyHfPreset('ftr', p.s, p.st) })), { sep: true }, { label: 'Sửa chân trang', onClick: () => setHfEdit({ k: 0, part: 'ftr' }) }, { label: 'Xóa chân trang', onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }] })],
+          [sm({ id: 'pnum', label: 'Số trang', icon: Hash, menu: pnumMenu })],
+        )] },
+        { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertHTML('<div class="textbox">Hộp văn bản</div><p><br></p>') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
+        { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'eq', label: 'Phương trình', icon: Sigma, onClick: soon('Phương trình (P2)') }), big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setDialog('symbol') })] },
+      ],
+    },
+    {
+      id: 'design', label: 'Thiết kế', keytip: 'G',
+      groups: [
+        { id: 'themes', label: 'Định dạng tài liệu', items: [
+          big({ id: 'theme', label: 'Chủ đề', icon: Palette, menuCols: 3, menu: () => [
+            ...THEMES.map((t) => {
+              const p = PALETTES.find((x) => x.id === t.palette)!;
+              const f = FONT_PAIRS.find((x) => x.id === t.fonts)!;
+              return { label: t.name, preview: <span className="theme-prev"><b style={{ fontFamily: f.head, color: p.c[0] }}>Aa</b><span>{p.c.slice(0, 4).map((c) => <i key={c} style={{ background: c }} />)}</span></span>, onClick: () => { setPalette(t.palette); setFonts(t.fonts); setStyleSet(t.styleSet); } };
+            }),
+            { sep: true },
+            { label: 'Đặt lại chủ đề mẫu', onClick: () => { setPalette('poffice'); setFonts('tnr'); setStyleSet('basic'); setSpacing('default'); } },
+          ] }),
+          { type: 'gallery', width: 300, entries: STYLE_SETS.map((s) => ({
+            label: s.name, active: s.id === styleSet, onClick: () => setStyleSet(s.id),
+            preview: <span className={'ss-prev ' + s.cls} style={{ ['--a1' as string]: pal.c[0], fontFamily: fp.body }}><b style={{ fontFamily: fp.head }}>Tiêu đề</b><i>Heading 1</i><s /><s /><em>{s.name}</em></span>,
+          })) },
+          stack(
+            [sm({ id: 'colors', label: 'Màu', icon: Palette, menuCols: 2, menu: () => PALETTES.map((p) => ({ label: p.name, preview: <span className="pal-prev">{p.c.map((c) => <i key={c} style={{ background: c }} />)}</span>, onClick: () => setPalette(p.id) })) }),
+             sm({ id: 'fonts', label: 'Phông', icon: Type, menu: () => FONT_PAIRS.map((f) => ({ label: `${f.head} / ${f.body}`, checked: f.id === fonts, onClick: () => setFonts(f.id) })) })],
+            [sm({ id: 'pspace', label: 'Giãn đoạn', icon: ArrowUpDown, menu: () => SPACINGS.map((s) => ({ label: `${s.name} — trước ${s.before} pt, sau ${s.after} pt, dòng ${String(s.lh).replace('.', ',')}`, checked: s.id === spacing, onClick: () => setSpacing(s.id) })) })],
+            [sm({ id: 'setdef', label: 'Đặt làm mặc định', icon: Check, onClick: () => { try { localStorage.setItem('poffice.writer.design', JSON.stringify({ palette, fonts, spacing, styleSet })); } catch { /* bỏ qua */ } notify('Đã đặt chủ đề, bộ kiểu, màu, phông và giãn đoạn hiện tại làm mặc định cho tài liệu mới.'); } })],
+          ),
+        ] },
+        { id: 'pbg', label: 'Nền trang', items: [
+          big({ id: 'wm', label: 'Hình mờ', icon: Stamp, menuCols: 3, menu: () => [
+            ...WATERMARKS.map((w) => ({ label: w.name, preview: <span className="wm-prev"><span style={{ color: w.w.color, transform: w.w.diagonal ? 'rotate(-40deg)' : undefined, fontFamily: w.w.font }}>{w.w.text}</span></span>, onClick: () => setWatermark(w.w) })),
+            { sep: true },
+            { label: 'Hình mờ tùy chỉnh…', onClick: () => setDialog('wm') },
+            { label: 'Xóa hình mờ', onClick: () => setWatermark(null) },
+          ] }),
+          big({ id: 'pcolor', label: 'Màu trang', icon: PaintBucket, swatch: pageColor, menuCols: 10, menu: () => colorItems((c) => setPageColor(c || '#ffffff'), { theme: pal.c, none: 'Không màu', current: pageColor }) }),
+          big({ id: 'pborder', label: 'Viền trang', icon: Frame, onClick: () => setDialog('border') }),
+          big({ id: 'frames', label: 'Khung mẫu', icon: SquareDashed, menuCols: 4, menu: () => [
+            { header: true, label: 'Áp dụng cho trang bìa' },
+            ...FRAME_PRESETS.slice(0, 8).map((f) => ({ label: f.name, preview: <FrameThumb b={f.b} w={60} h={80} />, onClick: () => applyBorder(f.b, 'cover') })),
+            { header: true, label: 'Áp dụng cho toàn bộ tài liệu' },
+            ...FRAME_PRESETS.slice(8).map((f) => ({ label: f.name, preview: <FrameThumb b={f.b} w={60} h={80} />, onClick: () => applyBorder(f.b, 'all') })),
+            { sep: true },
+            { label: 'Bỏ viền phần nội dung', onClick: () => applyBorder({ ...NO_BORDER }, 'body') },
+            { label: 'Bỏ toàn bộ viền trang', onClick: () => applyBorder({ ...NO_BORDER }, 'all') },
+          ] }),
+        ] },
+      ],
+    },
+    {
+      id: 'layout', label: 'Bố cục', keytip: 'P',
+      groups: [
+        { id: 'setup', label: 'Thiết lập trang', launcher: () => setDialog('setup'), items: [
+          big({ id: 'margins', label: 'Lề', icon: SquareDashed, menu: marginMenu }),
+          big({ id: 'orient', label: 'Hướng', icon: RectangleHorizontal, menu: [{ label: 'Dọc', checked: !setup.landscape, onClick: () => setSetup((s) => ({ ...s, landscape: false })) }, { label: 'Ngang', checked: setup.landscape, onClick: () => setSetup((s) => ({ ...s, landscape: true })) }] }),
+          big({ id: 'size', label: 'Khổ giấy', icon: FileText, menu: () => [...Object.keys(PAPERS).map((k) => ({ label: `${k} — ${PAPERS[k][0].toLocaleString('vi-VN')} × ${PAPERS[k][1].toLocaleString('vi-VN')} mm`, checked: setup.paper === k, onClick: () => setSetup((s) => ({ ...s, paper: k })) })), { sep: true }, { label: 'Khổ giấy tùy chỉnh…', onClick: () => setDialog('setup') }] }),
+          big({ id: 'cols', label: 'Cột', icon: Columns3, menu: [
+            { label: 'Một', onClick: applyCols(1) }, { label: 'Hai', onClick: applyCols(2) }, { label: 'Ba', onClick: applyCols(3) }, { label: 'Bốn', onClick: applyCols(4) },
+            { sep: true }, { label: 'Hai cột có đường phân cách', onClick: applyCols(2, true) }, { label: 'Ba cột có đường phân cách', onClick: applyCols(3, true) },
+          ] }),
+          stack(
+            [sm({ id: 'breaks', label: 'Ngắt', icon: ScanLine, menu: breakMenu })],
+            [sm({ id: 'lnum', label: 'Số dòng', icon: ListOrdered, menu: () => ([['none', 'Không'], ['continuous', 'Liên tục'], ['page', 'Bắt đầu lại mỗi trang'], ['section', 'Bắt đầu lại mỗi section']] as const).map(([v, l]) => ({ label: l, checked: setup.lineNums === v, onClick: () => setSetup((s) => ({ ...s, lineNums: v })) })) })],
+            [sm({ id: 'hyph', label: 'Gạch nối', icon: WrapText, menu: () => [{ label: 'Không', checked: !setup.hyphen, onClick: () => setSetup((s) => ({ ...s, hyphen: false })) }, { label: 'Tự động', checked: setup.hyphen, onClick: () => setSetup((s) => ({ ...s, hyphen: true })) }] })],
+          ),
+        ] },
+        { id: 'para2', label: 'Đoạn văn', launcher: () => setDialog('para'), items: [stack(
+          [sel({ id: 'indL', label: 'Thụt trái', options: ['Thụt trái: 0 cm', 'Thụt trái: 0,5 cm', 'Thụt trái: 1 cm', 'Thụt trái: 1,5 cm', 'Thụt trái: 2 cm'], value: 'Thụt trái: 0 cm', width: 120, onChange: (v) => blockStyle({ marginLeft: v.split(': ')[1].replace(',', '.').replace(' cm', 'cm') })() })],
+          [sel({ id: 'spB', label: 'Giãn trước', options: ['Trước: 0 pt', 'Trước: 6 pt', 'Trước: 12 pt', 'Trước: 18 pt'], value: 'Trước: 0 pt', width: 120, onChange: (v) => blockStyle({ marginTop: v.split(': ')[1].replace(' ', '') })() })],
+          [sel({ id: 'spA', label: 'Giãn sau', options: ['Sau: 0 pt', 'Sau: 6 pt', 'Sau: 12 pt', 'Sau: 18 pt'], value: 'Sau: 6 pt', width: 120, onChange: (v) => blockStyle({ marginBottom: v.split(': ')[1].replace(' ', '') })() })],
+        )] },
+        { id: 'arrange', label: 'Sắp xếp', items: [stack([sm({ id: 'wrap', label: 'Bao quanh văn bản', icon: Columns2, onClick: soon('Bao quanh văn bản') })], [sm({ id: 'align', label: 'Căn đối tượng', icon: AlignCenter, onClick: soon('Căn đối tượng') })])] },
+      ],
+    },
+    {
+      id: 'refs', label: 'Tham chiếu', keytip: 'S',
+      groups: [
+        { id: 'toc', label: 'Mục lục', items: [big({ id: 'toc', label: 'Mục lục', icon: ListChecks, tip: 'Chèn mục lục tự cập nhật', onClick: () => { insertHTML('<div class="toc" contenteditable="false" data-toc="3"></div><p><br></p>'); setTimeout(() => relayoutRef.current(), 0); }, menu: () => [
+          { label: 'Tùy chỉnh mục lục…', onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setTocDlg(bodyRef.current?.querySelector<HTMLElement>('.toc[data-toc]') ?? 'new'); } },
+          { sep: true },
+          { label: 'Mục lục tự động – 3 cấp', onClick: () => { insertHTML('<div class="toc" contenteditable="false" data-toc="3"></div><p><br></p>'); setTimeout(() => relayoutRef.current(), 0); } },
+          { label: 'Mục lục tự động – 2 cấp', onClick: () => { insertHTML('<div class="toc" contenteditable="false" data-toc="2"></div><p><br></p>'); setTimeout(() => relayoutRef.current(), 0); } },
+          { label: 'Mục lục tự động – chỉ cấp 1', onClick: () => { insertHTML('<div class="toc" contenteditable="false" data-toc="1"></div><p><br></p>'); setTimeout(() => relayoutRef.current(), 0); } },
+          { sep: true },
+          { label: 'Xóa mục lục', onClick: () => { bodyRef.current?.querySelectorAll('.toc').forEach((t) => t.remove()); afterChange(); } },
+          { label: 'Mục lục tự cập nhật khi sửa đề mục hoặc khi số trang thay đổi', disabled: true },
+        ] })] },
+        { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
+        { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, onClick: () => insertHTML('<p class="caption">Bảng 1. Mô tả</p>') })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, onClick: soon('Danh mục hình, bảng') })])] },
+        { id: 'cite', label: 'Trích dẫn', items: [stack([sm({ id: 'cite', label: 'Chèn trích dẫn', icon: BookOpen, onClick: soon('Trích dẫn (P2)') })], [sm({ id: 'biblio', label: 'Tài liệu tham khảo', icon: FileStack, onClick: soon('Tài liệu tham khảo (P2)') })])] },
+      ],
+    },
+    {
+      id: 'mail', label: 'Thư tín', keytip: 'M',
+      groups: [
+        { id: 'mm', label: 'Trộn thư (P2)', items: [big({ id: 'start', label: 'Bắt đầu trộn thư', icon: Mail, onClick: soon('Trộn thư (P2)') }), big({ id: 'recip', label: 'Chọn người nhận', icon: Rows3, onClick: soon('Chọn người nhận') }), big({ id: 'finish', label: 'Hoàn tất', icon: Check, onClick: soon('Hoàn tất trộn thư') })] },
+      ],
+    },
+    {
+      id: 'review', label: 'Xem lại', keytip: 'R',
+      groups: [
+        { id: 'proof', label: 'Soát lỗi', items: [
+          big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, shortcut: 'F7', onClick: () => notify('Kiểm tra chính tả đang bật: từ sai được gạch đỏ.') }),
+          stack([sm({ id: 'wc', label: 'Đếm từ', icon: Hash, onClick: () => setDialog('words') })], [sm({ id: 'thes', label: 'Từ đồng nghĩa', icon: BookA, onClick: soon('Từ đồng nghĩa (P3)') })], [sm({ id: 'a11y', label: 'Kiểm tra trợ năng', icon: Accessibility, onClick: () => {
+            const ed = bodyRef.current!;
+            const imgs = ed.querySelectorAll('img:not([alt])').length;
+            const tbs = Array.from(ed.querySelectorAll('table')).filter((t) => !t.querySelector('th')).length;
+            notify(imgs + tbs ? `Phát hiện ${imgs} ảnh thiếu văn bản thay thế, ${tbs} bảng thiếu hàng tiêu đề.` : 'Không phát hiện vấn đề trợ năng.');
+          } })]),
+        ] },
+        { id: 'cmts', label: 'Nhận xét', items: [
+          big({ id: 'newc', label: 'Nhận xét mới', icon: MessageSquarePlus, shortcut: 'Ctrl+Alt+M', onClick: addComment }),
+          stack(
+            [sm({ id: 'delc', label: 'Xóa', icon: MessageSquareX, onClick: () => { const r = revs.find((x) => x.id === curRev && x.kind === 'cmt'); if (r) removeComment(r.el.dataset.cid!); else notify('Chọn một nhận xét bằng nút Trước/Tiếp.'); }, menu: () => [
+              { label: 'Xóa nhận xét đang chọn', onClick: () => { const r = revs.find((x) => x.id === curRev && x.kind === 'cmt'); if (r) removeComment(r.el.dataset.cid!); } },
+              { label: 'Xóa tất cả nhận xét đang hiển thị', onClick: () => revs.filter((r) => r.kind === 'cmt' && visible(r)).forEach((r) => removeComment(r.el.dataset.cid!)) },
+              { label: 'Xóa tất cả nhận xét trong tài liệu', onClick: () => comments.forEach((c) => removeComment(c.id)) },
+            ] }), sm({ id: 'resc', label: 'Giải quyết', icon: MessageSquareCheck, onClick: resolveCmt })],
+            [sm({ id: 'prevc', label: 'Trước', icon: ChevronLeft, onClick: navRev(-1, ['cmt']) }), sm({ id: 'nextc', label: 'Tiếp', icon: ChevronRight, onClick: navRev(1, ['cmt']) })],
+            [sm({ id: 'showc', label: 'Hiện nhận xét', icon: Eye, active: showComments, onClick: () => setShowComments((v) => !v) })],
+          ),
+        ] },
+        { id: 'track', label: 'Theo dõi', items: [
+          big({ id: 'track', label: 'Theo dõi thay đổi', icon: GitCompare, active: track, shortcut: 'Ctrl+Shift+E', onClick: toggleTrack, menu: () => [
+            { label: 'Cho mọi người', checked: trackFor === 'all', onClick: () => { setTrackFor('all'); if (!track) setTrack(true); } },
+            { label: 'Chỉ của tôi', checked: trackFor === 'me', onClick: () => { setTrackFor('me'); if (!track) setTrack(true); } },
+            { sep: true },
+            { label: trackLocked ? 'Mở khóa theo dõi' : 'Khóa theo dõi (không cho tắt)', onClick: () => { setTrackLocked((v) => !v); if (!track) setTrack(true); notify(trackLocked ? 'Đã mở khóa theo dõi thay đổi.' : 'Đã khóa theo dõi thay đổi.'); } },
+          ] }),
+          stack(
+            [sel({ id: 'markup', label: 'Hiển thị đánh dấu', options: ['Tất cả đánh dấu', 'Đánh dấu đơn giản', 'Không đánh dấu', 'Bản gốc'], value: { all: 'Tất cả đánh dấu', simple: 'Đánh dấu đơn giản', none: 'Không đánh dấu', orig: 'Bản gốc' }[markup], width: 150, onChange: (v) => setMarkup({ 'Tất cả đánh dấu': 'all', 'Đánh dấu đơn giản': 'simple', 'Không đánh dấu': 'none', 'Bản gốc': 'orig' }[v] ?? 'all') })],
+            [sm({ id: 'showm', label: 'Hiện đánh dấu', icon: Eye, menu: () => [
+              { label: 'Chèn và xóa', checked: showInsDel, onClick: () => setShowInsDel((v) => !v) },
+              { label: 'Nhận xét', checked: showCmtMarks, onClick: () => setShowCmtMarks((v) => !v) },
+              { header: true, label: 'Người rà soát' },
+              { label: 'Tất cả người rà soát', checked: !hiddenAuthors.length, onClick: () => setHiddenAuthors([]) },
+              ...authors.map((a) => ({ label: a, checked: !hiddenAuthors.includes(a), onClick: () => setHiddenAuthors((h) => (h.includes(a) ? h.filter((x) => x !== a) : [...h, a])) })),
+            ] })],
+            [sm({ id: 'rpane', label: 'Ngăn Xem lại', icon: PanelRight, active: reviewPane, onClick: () => setReviewPane((v) => !v) })],
+          ),
+        ] },
+        { id: 'changes', label: 'Thay đổi', items: [
+          big({ id: 'accept', label: 'Chấp nhận', icon: Check, tip: 'Chấp nhận và chuyển tới thay đổi tiếp', onClick: resolveCurrent(true, true), menu: () => [
+            { label: 'Chấp nhận và chuyển tới thay đổi tiếp', onClick: resolveCurrent(true, true) },
+            { label: 'Chấp nhận thay đổi này', onClick: resolveCurrent(true, false) },
+            { label: 'Chấp nhận tất cả thay đổi đang hiển thị', onClick: resolveAll(true, true) },
+            { label: 'Chấp nhận tất cả thay đổi', onClick: resolveAll(true, false) },
+            { label: 'Chấp nhận tất cả và dừng theo dõi', onClick: resolveAll(true, false, true) },
+          ] }),
+          big({ id: 'reject', label: 'Từ chối', icon: XCircle, tip: 'Từ chối và chuyển tới thay đổi tiếp', onClick: resolveCurrent(false, true), menu: () => [
+            { label: 'Từ chối và chuyển tới thay đổi tiếp', onClick: resolveCurrent(false, true) },
+            { label: 'Từ chối thay đổi này', onClick: resolveCurrent(false, false) },
+            { label: 'Từ chối tất cả thay đổi đang hiển thị', onClick: resolveAll(false, true) },
+            { label: 'Từ chối tất cả thay đổi', onClick: resolveAll(false, false) },
+            { label: 'Từ chối tất cả và dừng theo dõi', onClick: resolveAll(false, false, true) },
+          ] }),
+          stack([sm({ id: 'prevch', label: 'Trước', icon: ChevronUp, onClick: navRev(-1) })], [sm({ id: 'nextch', label: 'Tiếp', icon: ChevronDown, onClick: navRev(1) })], [sm({ id: 'cnt', label: `${changes.length} thay đổi`, icon: CheckCheck, onClick: () => setReviewPane(true) })]),
+        ] },
+        { id: 'compare', label: 'So sánh', items: [big({ id: 'cmp', label: 'So sánh', icon: GitCompare, menu: [{ label: 'So sánh hai phiên bản…', onClick: soon('So sánh tài liệu (P2)') }, { label: 'Kết hợp bản rà soát của nhiều người…', onClick: soon('Kết hợp tài liệu (P2)') }] })] },
+        { id: 'protect', label: 'Bảo vệ', items: [
+          big({ id: 'restrict', label: 'Hạn chế chỉnh sửa', icon: protect === 'none' ? Lock : ShieldCheck, active: protect !== 'none', menu: () => ([['none', 'Không hạn chế'], ['readonly', 'Chỉ đọc'], ['comments', 'Chỉ nhận xét'], ['tracked', 'Chỉ sửa có theo dõi thay đổi']] as const).map(([v, l]) => ({ label: l, checked: protect === v, onClick: () => { setProtect(v); if (v === 'none') setTrackLocked(false); notify(v === 'none' ? 'Đã bỏ hạn chế chỉnh sửa.' : `Đã bật bảo vệ: ${l}.`); } })) }),
+          big({ id: 'block', label: 'Chặn tác giả', icon: Users, onClick: soon('Chặn tác giả (P2)') }),
+        ] },
+      ],
+    },
+    {
+      id: 'view', label: 'Xem', keytip: 'W',
+      groups: [
+        { id: 'views', label: 'Chế độ xem', items: [
+          big({ id: 'read', label: 'Chế độ đọc', icon: BookOpen, onClick: () => setView('read') }),
+          big({ id: 'print', label: 'Bố cục in', icon: Printer, active: view === 'print', onClick: () => setView('print') }),
+          big({ id: 'web', label: 'Bố cục web', icon: Globe, active: view === 'web', onClick: () => setView('web') }),
+          stack([sm({ id: 'outline', label: 'Dàn ý', icon: ListTree, active: view === 'outline', onClick: () => setView('outline') })], [sm({ id: 'draft', label: 'Bản nháp', icon: FileText, active: view === 'draft', onClick: () => setView('draft') })]),
+        ] },
+        { id: 'ppg', label: 'Xem trước', items: [big({ id: 'ppmode', label: 'Xem trước khi in', icon: FileSearch, shortcut: 'Ctrl+F2', active: ppMode, onClick: () => openPp() })] },
+        { id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, onClick: () => { setView('print'); setFocusMode(true); } })] },
+        { id: 'show', label: 'Hiển thị', items: [
+          stack(
+            [sm({ id: 'ruler', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
+            [sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid.on, onClick: () => setGrid((g) => ({ ...g, on: !g.on })), menu: () => [
+              { label: 'Kẻ dòng ngang (như giấy kẻ)', checked: grid.mode === 'lines', onClick: () => setGrid({ ...grid, on: true, mode: 'lines' }) },
+              { label: 'Lưới ô vuông (ngang + dọc)', checked: grid.mode === 'grid', onClick: () => setGrid({ ...grid, on: true, mode: 'grid' }) },
+              { header: true, label: 'Khoảng cách' },
+              { label: 'Theo dòng chữ', checked: grid.pitch === 'line', onClick: () => setGrid({ ...grid, on: true, pitch: 'line' }) },
+              { label: '5 mm', checked: grid.pitch === '5', onClick: () => setGrid({ ...grid, on: true, pitch: '5' }) },
+              { label: '1 cm', checked: grid.pitch === '10', onClick: () => setGrid({ ...grid, on: true, pitch: '10' }) },
+            ] })],
+            [sm({ id: 'nav', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: () => setShowNav((v) => !v) })],
+          ),
+          stack(
+            [sm({ id: 'bounds', label: 'Ranh giới văn bản', icon: SquareDashed, active: showBounds, onClick: () => setShowBounds((v) => !v) })],
+            [sm({ id: 'crop', label: 'Vạch góc lề', icon: Maximize, active: showCrop, onClick: () => setShowCrop((v) => !v) })],
+            [sm({ id: 'marks2', label: 'Ký tự định dạng', icon: Pilcrow, active: showMarks, onClick: () => setShowMarks((v) => !v) })],
+          ),
+        ] },
+        { id: 'zoom', label: 'Thu phóng', items: [
+          big({ id: 'zoomdlg', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
+          big({ id: 'z100', label: '100%', icon: Search, onClick: () => setZoom(100) }),
+          stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, onClick: () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); } })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
+        ] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: soon('Cửa sổ mới') })], [sm({ id: 'split', label: 'Chia đôi', icon: Rows3, onClick: soon('Chia đôi cửa sổ') })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, onClick: soon('Xem song song (P2)') })])] },
+      ],
+    },
+  ];
+  const arrangeGroup = { id: 'arrange', label: 'Sắp xếp', items: [
+    big({ id: 'opos', label: 'Vị trí', icon: LayoutGrid, menuCols: 3, menu: () => [
+      ...POSITIONS.map((l, i) => ({ label: l, preview: <span className="pos-prev"><i style={{ left: ['8%', '38%', '68%'][i % 3], top: ['8%', '40%', '72%'][Math.floor(i / 3)] }} /></span>, onClick: onObjs((els) => els.forEach((o) => placeAt(o, i, objGeo()))) })),
+      { label: 'Cùng dòng với văn bản', onClick: onObjs((els) => els.forEach((o) => setWrap(o, 'inline', zoom / 100))) },
+      { label: 'Tùy chọn bố trí khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+    ] }),
+    big({ id: 'owrap', label: 'Ngắt chữ', icon: TextWrap, menu: () => [
+      ...WRAPS.map((w) => ({ label: w.label, checked: selObjs.length > 0 && wrapOf(selObjs[0]) === w.id, onClick: onObjs((els) => els.forEach((o) => setWrap(o, w.id, zoom / 100))) })),
+      { sep: true },
+      { label: 'Đối tượng nằm bên phải (chữ bao bên trái)', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'right'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
+      { label: 'Đối tượng nằm bên trái (chữ bao bên phải)', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'left'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
+      { label: 'Tùy chọn bố trí khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+    ] }),
+    stack(
+      [sm({ id: 'ofwd', label: 'Đưa lên trước', icon: BringToFront, onClick: onObjs((els) => els.forEach((o) => order(o, 'fwd', zoom / 100))), menu: [
+        { label: 'Đưa lên một lớp', onClick: onObjs((els) => els.forEach((o) => order(o, 'fwd', zoom / 100))) },
+        { label: 'Đưa lên trên cùng', onClick: onObjs((els) => els.forEach((o) => order(o, 'front', zoom / 100))) },
+        { label: 'Đưa lên trước văn bản', onClick: onObjs((els) => els.forEach((o) => order(o, 'aboveText', zoom / 100))) },
+      ] })],
+      [sm({ id: 'obwd', label: 'Đưa xuống dưới', icon: SendToBack, onClick: onObjs((els) => els.forEach((o) => order(o, 'bwd', zoom / 100))), menu: [
+        { label: 'Đưa xuống một lớp', onClick: onObjs((els) => els.forEach((o) => order(o, 'bwd', zoom / 100))) },
+        { label: 'Đưa xuống dưới cùng', onClick: onObjs((els) => els.forEach((o) => order(o, 'back', zoom / 100))) },
+        { label: 'Đưa ra sau văn bản', onClick: onObjs((els) => els.forEach((o) => order(o, 'belowText', zoom / 100))) },
+      ] })],
+      [sm({ id: 'oselpane', label: 'Ngăn Lựa chọn', icon: Layers, active: selPane, onClick: () => setSelPane((v) => !v) })],
+    ),
+    stack(
+      [sm({ id: 'oalign', label: 'Căn chỉnh', icon: AlignCenterHorizontal, menu: () => [
+        ...([['l', 'Căn trái'], ['c', 'Căn giữa'], ['r', 'Căn phải'], ['t', 'Căn trên'], ['m', 'Căn giữa theo chiều dọc'], ['b', 'Căn dưới']] as const).map(([k, l]) => ({ label: l, onClick: onObjs((els) => align(els, k, alignRel, objGeo())) })),
+        { sep: true },
+        { label: 'Dàn đều theo chiều ngang', disabled: selObjs.length < 3 && alignRel === 'sel', onClick: onObjs((els) => align(els, 'dh', alignRel, objGeo())) },
+        { label: 'Dàn đều theo chiều dọc', disabled: selObjs.length < 3 && alignRel === 'sel', onClick: onObjs((els) => align(els, 'dv', alignRel, objGeo())) },
+        { sep: true },
+        { label: 'Căn theo trang', checked: alignRel === 'page', onClick: () => setAlignRel('page') },
+        { label: 'Căn theo lề', checked: alignRel === 'margin', onClick: () => setAlignRel('margin') },
+        { label: 'Căn các đối tượng đã chọn', checked: alignRel === 'sel', onClick: () => setAlignRel('sel') },
+      ] })],
+      [sm({ id: 'ogroup', label: 'Nhóm', icon: Group, menu: () => [
+        { label: 'Nhóm', shortcut: 'Ctrl+G', disabled: selObjs.length < 2, onClick: () => { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } },
+        { label: 'Bỏ nhóm', disabled: !selObjs.some((o) => o.classList.contains('obj-group')), onClick: () => { setSelObjs(selObjs.flatMap((o) => ungroup(o))); objChanged(); } },
+      ] })],
+      [sm({ id: 'orot', label: 'Xoay', icon: RotateCw, menu: () => [
+        { label: 'Xoay phải 90°', onClick: onObjs((els) => els.forEach((o) => rotate(o, 90))) },
+        { label: 'Xoay trái 90°', onClick: onObjs((els) => els.forEach((o) => rotate(o, -90))) },
+        { label: 'Lật dọc', onClick: onObjs((els) => els.forEach((o) => flip(o, 'v'))) },
+        { label: 'Lật ngang', onClick: onObjs((els) => els.forEach((o) => flip(o, 'h'))) },
+        { label: 'Tùy chọn xoay khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+      ] })],
+    ),
+  ] };
+  { const lt = tabs.find((t) => t.id === 'layout'); if (lt) lt.groups = lt.groups.map((g) => (g.id === 'arrange' ? arrangeGroup : g)); }
+  if (selObjs.length && !ppMode) {
+    tabs.push({ id: 'objfmt', label: 'Định dạng hình', keytip: 'JP', contextual: true, groups: [
+      arrangeGroup,
+      { id: 'osize', label: 'Kích thước', launcher: () => selObjs[0] && setObjDlg(selObjs[0]), items: [
+        big({ id: 'olayout', label: 'Bố trí', icon: Scaling, onClick: () => selObjs[0] && setObjDlg(selObjs[0]) }),
+        big({ id: 'odel', label: 'Xóa', icon: Trash2, shortcut: 'Delete', onClick: () => { selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); } }),
+      ] },
+    ] });
+  }
+  if (inTable) {
+    tabs.push(
+      { id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
+        { id: 'tstyles', label: 'Kiểu bảng', items: [{ type: 'gallery', width: 260, entries: [
+          { label: 'Lưới', style: { fontSize: 11 }, onClick: tableStyle('t-grid') },
+          { label: 'Tiêu đề xanh', style: { fontSize: 11, color: '#1F4E79', fontWeight: 700 }, onClick: tableStyle('t-blue') },
+          { label: 'Dải màu', style: { fontSize: 11, color: '#0F766E', fontWeight: 700 }, onClick: tableStyle('t-band') },
+        ] }] },
+      ] },
+      { id: 'tlayout', label: 'Bố cục bảng', keytip: 'JL', contextual: true, groups: [
+        { id: 'tsel', label: 'Bảng', items: [big({ id: 'tselect', label: 'Chọn', icon: MousePointer2, menu: [
+          { label: 'Chọn ô', onClick: tableAction('selCell') }, { label: 'Chọn cột', onClick: tableAction('selCol') }, { label: 'Chọn hàng', onClick: tableAction('selRow') }, { label: 'Chọn bảng', onClick: tableAction('selTable') },
+        ] })] },
+        { id: 'rc', label: 'Hàng và cột', items: [
+          big({ id: 'tdel', label: 'Xóa', icon: Trash2, menu: [
+            { label: 'Xóa nội dung ô', onClick: tableAction('clear') }, { label: 'Xóa cột', onClick: tableAction('delCol') }, { label: 'Xóa hàng', onClick: tableAction('delRow') }, { label: 'Xóa bảng', onClick: tableAction('delTable') },
+          ] }),
+          stack([sm({ id: 'ra', label: 'Chèn phía trên', icon: BetweenHorizontalStart, onClick: tableAction('rowAbove') })], [sm({ id: 'rb', label: 'Chèn phía dưới', icon: BetweenHorizontalStart, onClick: tableAction('rowBelow') })]),
+          stack([sm({ id: 'cl', label: 'Chèn bên trái', icon: BetweenVerticalStart, onClick: tableAction('colLeft') })], [sm({ id: 'cr', label: 'Chèn bên phải', icon: BetweenVerticalStart, onClick: tableAction('colRight') })]),
+        ] },
+        { id: 'mg', label: 'Gộp', items: [stack([sm({ id: 'merge', label: 'Gộp ô', icon: Merge, onClick: tableAction('merge') })], [sm({ id: 'split', label: 'Tách ô', icon: Split, onClick: tableAction('split') })])] },
+        { id: 'sz', label: 'Kích thước ô', items: [stack([sm({ id: 'dist', label: 'Phân phối đều cột', icon: Columns3, onClick: tableAction('dist') })], [sm({ id: 'fit', label: 'Tự vừa nội dung', icon: Table2, onClick: tableAction('fit') })])] },
+        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp hàng tiêu đề', icon: Rows3, onClick: tableAction('repeat') })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
+      ] },
+    );
+  }
+  if (hfEdit) {
+    const v = variantOf(hfEdit.k, hfEdit.k + setup.start);
+    tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, groups: [
+      { id: 'hfg', label: 'Đầu & chân trang', items: [
+        big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: HDR_PRESETS.map((p) => ({ label: p.name, onClick: applyHfPreset('hdr', p.s, p.st) })) }),
+        big({ id: 'ftrp', label: 'Chân trang', icon: PanelBottom, menu: FTR_PRESETS.map((p) => ({ label: p.name, onClick: applyHfPreset('ftr', p.s, p.st) })) }),
+        big({ id: 'pn2', label: 'Số trang', icon: Hash, menu: pnumMenu }),
+      ] },
+      { id: 'hfins', label: 'Chèn', items: [stack([sm({ id: 'fpage', label: 'Số trang tại con trỏ', icon: Hash, onClick: insertField('PAGE') })], [sm({ id: 'fpages', label: 'Tổng số trang', icon: Hash, onClick: insertField('PAGES') })], [sm({ id: 'fdate', label: 'Ngày', icon: CalendarDays, onClick: insertField('DATE') }), sm({ id: 'ftitle', label: 'Tên tài liệu', icon: FileText, onClick: insertField('TITLE') })])] },
+      { id: 'hfopt', label: 'Tùy chọn', items: [stack(
+        [sm({ id: 'dfirst', label: 'Trang đầu khác', icon: setup.diffFirst ? SquareCheck : Square, active: setup.diffFirst, onClick: () => setSetup((s) => ({ ...s, diffFirst: !s.diffFirst })) })],
+        [sm({ id: 'doe', label: 'Trang chẵn và lẻ khác', icon: setup.diffOddEven ? SquareCheck : Square, active: setup.diffOddEven, onClick: () => setSetup((s) => ({ ...s, diffOddEven: !s.diffOddEven })) })],
+        [sm({ id: 'vlab', label: `Đang sửa: ${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
+      )] },
+      { id: 'hfpos', label: 'Vị trí', items: [stack(
+        [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, hdrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
+        [sel({ id: 'fd', label: 'Chân trang cách mép dưới', options: ['Chân trang: 5 mm', 'Chân trang: 8 mm', 'Chân trang: 10 mm', 'Chân trang: 12,5 mm', 'Chân trang: 15 mm'], value: `Chân trang: ${String(setup.ftrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, ftrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
+      )] },
+      { id: 'hfclose', label: 'Đóng', items: [big({ id: 'hfx', label: 'Đóng', tip: 'Đóng đầu trang và chân trang (Esc)', icon: X, onClick: () => setHfEdit(null) })] },
+    ] });
+  }
+
+  /* ---------- trang ---------- */
+  const vAlign = { top: 'flex-start', center: 'center', justify: 'space-between', bottom: 'flex-end' }[setup.coverVAlign];
+  const marginsPx = { t: mt, r: mr, b: mb, l: ml };
+  const gridPitch = grid.pitch === 'line' ? (13 * sp.lh * 96) / 72 : +grid.pitch * MM;
+  const sheetDecor = (cover: boolean) => (
+    <>
+      {watermark && <div className="wm" style={{ color: watermark.color, opacity: watermark.opacity, fontFamily: watermark.font }}><span style={{ transform: watermark.diagonal ? 'rotate(-40deg)' : undefined, fontSize: Math.min(140, (pw * 1.1) / Math.max(4, watermark.text.length)) }}>{watermark.text}</span></div>}
+      {!cover && grid.on && <div className="ruled" style={{ top: mt, left: ml, right: mr, bottom: mb, backgroundSize: grid.mode === 'grid' ? `${gridPitch}px ${gridPitch}px` : `100% ${gridPitch}px`, backgroundImage: grid.mode === 'grid' ? 'linear-gradient(to bottom, var(--rule) 1px, transparent 1px), linear-gradient(to right, var(--rule) 1px, transparent 1px)' : 'linear-gradient(to top, var(--rule) 1px, transparent 1px)' }} />}
+      {showBounds && !cover && <div className="bounds hfb" style={{ top: setup.hdrDist * MM, left: ml, right: mr, height: mt - setup.hdrDist * MM - 6 }} />}
+      {showBounds && !cover && <div className="bounds hfb" style={{ bottom: setup.ftrDist * MM, left: ml, right: mr, height: mb - setup.ftrDist * MM - 6 }} />}
+      {showCrop && !showBounds && (
+        <>
+          <i className="crop tl" style={{ top: mt, left: ml }} /><i className="crop tr" style={{ top: mt, right: mr }} />
+          <i className="crop bl" style={{ bottom: mb, left: ml }} /><i className="crop br" style={{ bottom: mb, right: mr }} />
+        </>
+      )}
+    </>
+  );
+  const hfBlock = (k: number, part: 'hdr' | 'ftr') => {
+    const num = k + setup.start;
+    const v = variantOf(k, num);
+    const data = hf[v];
+    const editing = hfEdit?.k === k && hfEdit.part === part;
+    const st = part === 'hdr' ? data.hs : data.fs;
+    const label = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} – Section 2${v === 'first' ? ' (trang đầu)' : v === 'even' ? ' (trang chẵn)' : setup.diffOddEven ? ' (trang lẻ)' : ''}`;
+    return (
+      <div
+        className={`hf ${part} st-${st}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
+        style={part === 'hdr' ? { top: setup.hdrDist * MM, left: ml, right: mr, ['--bandc' as string]: pal.c[0] } : { bottom: setup.ftrDist * MM, left: ml, right: mr, ['--bandc' as string]: pal.c[0] }}
+        onDoubleClick={() => setHfEdit({ k, part })}
+        title={hfEdit ? undefined : 'Nhấp đúp để sửa ' + (part === 'hdr' ? 'đầu trang' : 'chân trang')}
+      >
+        {data[part].map((t, i) => (
+          <div
+            key={i}
+            className={'slot s' + i}
+            contentEditable={!!hfEdit}
+            suppressContentEditableWarning
+            data-ph={hfEdit ? '[Nhập văn bản]' : ''}
+            onFocus={(e) => (lastSlot.current = { v, part, i, el: e.currentTarget })}
+            onBlur={(e) => saveSlot(v, part, i, e.currentTarget)}
+            dangerouslySetInnerHTML={{ __html: slotHtml(t, fmtNum(num, setup.numFmt), String(pagesN)) }}
+          />
+        ))}
+        {hfEdit && <span className="hf-tag">{label}</span>}
+      </div>
+    );
+  };
+  const docClass = `doc view-${view} markup-${markup} ${ss.cls}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds ? ' show-bounds' : ''}`;
+  const docVars = {
+    zoom: zoom / 100, '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
+    '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(paraDef && paraDef.ls === 'multiple' ? paraDef.at : paraDef?.ls === '1.5' ? 1.5 : paraDef?.ls === 'single' ? 1 : paraDef?.ls === 'double' ? 2 : sp.lh),
+    ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
+    ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt' } : {}),
+  } as React.CSSProperties;
+  const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}`).join('');
+
+  const docPages = (
+    <div className={docClass} style={docVars}>
+      {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
+      <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum)}</style>
+      {view !== 'web' && view !== 'outline' && view !== 'draft' && (
+        <section className="page cover" style={{ width: pw, height: view === 'read' ? undefined : ph, padding: `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor, justifyContent: vAlign }}>
+          {view === 'print' && sheetDecor(true)}
+          <Editable html={INITIAL_COVER} className="ed cover-ed" innerRef={(el) => (coverRef.current = el)} label="Trang bìa" />
+          {view === 'print' && <PageFrame b={borders.cover} margins={marginsPx} />}
+          <div className="sec-tag">Section 1 · Trang bìa · căn dọc: {{ top: 'trên', center: 'giữa', justify: 'đều', bottom: 'dưới' }[setup.coverVAlign]}</div>
+        </section>
+      )}
+      <section
+        className={'body-sec' + (paged ? ' paged' : ' page flat')}
+        style={paged ? { width: pw, height: pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor }}
+      >
+        {paged && Array.from({ length: pagesN }, (_, k) => (
+          <div key={'s' + k} className="sheet" style={{ top: k * PITCH, width: pw, height: ph, background: pageColor }}>
+            {sheetDecor(false)}
+          </div>
+        ))}
+        <div className="body-flow page-text" ref={flowRef} style={paged ? { padding: `${mt}px ${mr}px ${mb}px ${ml}px` } : undefined}>
+          <Editable html={INITIAL_BODY} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
+          {footnotes.length > 0 && (
+            <div className="footnotes">
+              {footnotes.map((f, i) => <div key={i} contentEditable suppressContentEditableWarning><sup>{i + 1}</sup> {f}</div>)}
+            </div>
+          )}
+        </div>
+        {paged && Array.from({ length: pagesN }, (_, k) => (
+          <div key={'o' + k} className="sheet-ov" style={{ top: k * PITCH, width: pw, height: ph }}>
+            <PageFrame b={borders.body} margins={marginsPx} />
+            {hfBlock(k, 'hdr')}
+            {hfBlock(k, 'ftr')}
+            <span className="sec-tag">Section 2 · Trang {fmtNum(k + setup.start, setup.numFmt)}</span>
+          </div>
+        ))}
+        {paged && lineNos.length > 0 && (
+          <div className="ln-layer">
+            {lineNos.map((l, i) => <span key={i} style={{ top: l.y - 15, left: ml - 34 }}>{l.n}</span>)}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
+  const ruler = showRuler && view === 'print' && (
+    <div className="ruler sticky" style={{ zoom: zoom / 100 }}>
+      <div className="ruler-in" style={{ width: pw }}>
+        <div className="ruler-margin" style={{ width: ml }} />
+        {Array.from({ length: Math.floor(pwMm / 10) }, (_, i) => <span key={i} style={{ left: `${i * 10}mm` }}>{i ? i : ''}</span>)}
+        <div className="ruler-margin r" style={{ width: mr }} />
+      </div>
+    </div>
+  );
+
+  const navPane = showNav && (
+    <aside className="pane left">
+      <div className="pane-h">Dẫn hướng</div>
+      <input className="pane-search" placeholder="Tìm trong tài liệu" onKeyDown={(e) => e.key === 'Enter' && (window as unknown as { find: (s: string) => boolean }).find((e.target as HTMLInputElement).value)} />
+      <div className="nav-list">
+        {heads.map((h) => (
+          <button key={h.idx} className={'lvl' + h.level} onClick={() => bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[h.idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
+        ))}
+      </div>
+    </aside>
+  );
+
+  const fmtTime = (t: string) => (t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'vừa xong');
+  const counts = { ins: revs.filter((r) => r.kind === 'ins').length, del: revs.filter((r) => r.kind === 'del').length, cmt: revs.filter((r) => r.kind === 'cmt').length };
+  const commentCard = (c: Comment) => (
+    <div key={c.id} className={'cmt-card' + (c.resolved ? ' resolved' : '') + (revs.find((r) => r.id === curRev)?.el.dataset.cid === c.id ? ' cur' : '')} onClick={() => focusRev(revs.find((r) => r.el.dataset.cid === c.id))}>
+      <b className={auClass(c.author)}>{c.author}</b> <small className="muted">{fmtTime(c.time)}</small>
+      <div className="quote">“{c.quote}”</div>
+      <textarea placeholder="Nhập nhận xét…" value={c.text} onChange={(e) => setComments((cs) => cs.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)))} autoFocus={!c.text} />
+      <div className="cmt-actions">
+        <button onClick={() => setComments((cs) => cs.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x)))}>{c.resolved ? 'Mở lại' : 'Giải quyết'}</button>
+        <button onClick={() => removeComment(c.id)}>Xóa</button>
+      </div>
+    </div>
+  );
+  const rightPane = selPane && !ppMode ? (
+    <SelectionPane ed={bodyRef.current} sel={selObjs} tick={objTick} zoom={zoom} onClose={() => setSelPane(false)} onChange={objChanged}
+      onSelect={(els, add) => { setSelObjs((cur) => (add ? [...cur.filter((x) => !els.includes(x)), ...els] : els)); els[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' }); setRequestTab({ id: 'objfmt', n: Date.now() }); }} />
+  ) : reviewPane ? (
+    <aside className="pane right review-pane">
+      <div className="pane-h">Ngăn Xem lại <button className="icon-btn" onClick={() => setReviewPane(false)}><X size={14} /></button></div>
+      <div className="rv-sum">
+        <b>{counts.ins + counts.del + counts.cmt} bản sửa đổi</b>
+        <span>{counts.ins} chèn · {counts.del} xóa · {counts.cmt} nhận xét</span>
+      </div>
+      {track && <div className="track-banner">Đang theo dõi thay đổi{trackLocked ? ' (đã khóa)' : ''}</div>}
+      {revs.filter(visible).map((r) => {
+        if (r.kind === 'cmt') { const c = comments.find((x) => x.id === r.el.dataset.cid); return c ? commentCard(c) : null; }
+        return (
+          <div key={r.id} className={'rv-item' + (r.id === curRev ? ' cur' : '')} onClick={() => focusRev(r)}>
+            <div><b className={auClass(r.author)}>{r.author}</b> <span className={'rv-kind ' + r.kind}>{r.kind === 'ins' ? 'Đã chèn' : 'Đã xóa'}</span> <small className="muted">{fmtTime(r.time)}</small></div>
+            <div className={'rv-text ' + r.kind}>{r.text || '(khoảng trắng)'}</div>
+            <div className="rv-act">
+              <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); resolveEl(r.el, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
+              <button title="Từ chối" onClick={(e) => { e.stopPropagation(); resolveEl(r.el, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
+            </div>
+          </div>
+        );
+      })}
+      {!revs.length && <div className="muted">Không có bản sửa đổi nào.</div>}
+    </aside>
+  ) : showComments && (comments.length > 0 || track) ? (
+    <aside className="pane right">
+      <div className="pane-h">Nhận xét</div>
+      {track && <div className="track-banner">Đang theo dõi thay đổi{trackLocked ? ' (đã khóa)' : ''}</div>}
+      {comments.map(commentCard)}
+    </aside>
+  ) : null;
+
+  const cur = revs.find((r) => r.id === curRev);
+  const curList = cur ? revs.filter((r) => (cur.kind === 'cmt' ? r.kind === 'cmt' : r.kind !== 'cmt') && visible(r)) : [];
+  const changeBar = cur && (
+    <div className="change-bar">
+      <b>{cur.kind === 'cmt' ? 'Nhận xét' : 'Thay đổi'} {curList.findIndex((r) => r.id === cur.id) + 1}/{curList.length}</b>
+      <span className={'rv-kind ' + cur.kind}>{cur.kind === 'ins' ? 'Chèn' : cur.kind === 'del' ? 'Xóa' : 'Nhận xét'}</span>
+      <span className={auClass(cur.author)}>{cur.author}</span>
+      <small className="muted">{fmtTime(cur.time)}</small>
+      <span className="cb-text">“{cur.text.slice(0, 40)}{cur.text.length > 40 ? '…' : ''}”</span>
+      {cur.kind !== 'cmt' && <><button onClick={resolveCurrent(true, true)}><Check size={13} /> Chấp nhận</button><button onClick={resolveCurrent(false, true)}><XCircle size={13} /> Từ chối</button></>}
+      <button title="Trước" onClick={navRev(-1, cur.kind === 'cmt' ? ['cmt'] : ['ins', 'del'])}><ChevronUp size={14} /></button>
+      <button title="Tiếp" onClick={navRev(1, cur.kind === 'cmt' ? ['cmt'] : ['ins', 'del'])}><ChevronDown size={14} /></button>
+      <button title="Đóng" onClick={() => focusRev(undefined)}><X size={14} /></button>
+    </div>
+  );
+
+  /* ---------- bản xem trước khi in: chụp đúng bố cục đang hiển thị ---------- */
+  const [ppKey, setPpKey] = useState(0);
+  const preview = (
+    <PrintPreview key={ppKey} getHtml={() => {
+      const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
+      if (!d) return '';
+      return d.outerHTML.replace(/contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
+    }} />
+  );
+  useEffect(() => {
+    const h = () => setPpKey((k) => k + 1);
+    window.addEventListener('poffice:print', h);
+    return () => window.removeEventListener('poffice:print', h);
+  }, []);
+  const printSettings = (
+    <>
+      <label className="field">Phạm vi <select><option>In tất cả các trang</option><option>Trang hiện tại</option><option>Vùng chọn</option><option>Phạm vi tùy chỉnh</option><option>Chỉ trang lẻ</option><option>Chỉ trang chẵn</option></select></label>
+      <label className="field">Trang <input placeholder="vd: 1-3, 5, p1s2-p3s2" style={{ width: 180 }} /></label>
+      <label className="field">Hướng <select value={setup.landscape ? 'n' : 'd'} onChange={(e) => setSetup((s) => ({ ...s, landscape: e.target.value === 'n' }))}><option value="d">Hướng dọc</option><option value="n">Hướng ngang</option></select></label>
+      <label className="field">Khổ giấy <select value={setup.paper} onChange={(e) => setSetup((s) => ({ ...s, paper: e.target.value }))}>{Object.keys(PAPERS).map((k) => <option key={k}>{k}</option>)}</select></label>
+      <label className="field">Số trang/tờ <select><option>1 trang/tờ</option><option>2 trang/tờ</option><option>4 trang/tờ</option></select></label>
+      <label className="field">Đánh dấu <select value={markup} onChange={(e) => setMarkup(e.target.value)}><option value="all">In kèm đánh dấu</option><option value="none">Không in đánh dấu</option></select></label>
+      <button className="link-btn" onClick={() => setPpKey((k) => k + 1)}>Cập nhật bản xem trước</button>
+      <button className="link-btn" onClick={() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); openPp(); }}>Mở toàn màn hình để nhận xét, duyệt thay đổi (Ctrl+F2)</button>
+      <button className="link-btn" onClick={() => setDialog('setup')}>Thiết lập trang…</button>
+    </>
+  );
+
+  /* Ribbon riêng của chế độ Xem trước khi in: Xem trước · Xem lại · Xem (như Word) */
+  const reviewTab = tabs.find((t) => t.id === 'review')!;
+  const ppTabs: Tab[] = [
+    { id: 'ppv', label: 'Xem trước khi in', keytip: 'P', groups: [
+      { id: 'pprint', label: 'In', items: [
+        big({ id: 'ppprint', label: 'In', icon: Printer, shortcut: 'Ctrl+P', onClick: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true })) }),
+        big({ id: 'ppsetup', label: 'Thiết lập trang', icon: SlidersHorizontal, onClick: () => setDialog('setup') }),
+      ] },
+      { id: 'ppnav', label: 'Trang', items: [stack([sm({ id: 'ppprev', label: 'Trang trước', icon: ChevronUp, shortcut: 'PgUp', onClick: () => goPage(-1) })], [sm({ id: 'ppnext', label: 'Trang sau', icon: ChevronDown, shortcut: 'PgDn', onClick: () => goPage(1) })], [sm({ id: 'ppcnt', label: `Trang ${curPage + 1}/${pagesN + 1}`, icon: FileText, onClick: () => undefined })])] },
+      { id: 'ppzoom', label: 'Thu phóng', items: [
+        big({ id: 'ppz', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
+        stack([sm({ id: 'pp1', label: 'Một trang', icon: FileText, onClick: fitOne })], [sm({ id: 'ppw', label: 'Độ rộng trang', icon: Columns2, onClick: fitWidth })], [sm({ id: 'pp100', label: '100%', icon: Search, onClick: () => setZoom(100) })]),
+      ] },
+      { id: 'ppshow', label: 'Hiển thị', items: [stack(
+        [sm({ id: 'ppruler', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
+        [sm({ id: 'ppmark', label: 'Hiện đánh dấu khi in', icon: Eye, active: markup === 'all', onClick: () => setMarkup((m) => (m === 'all' ? 'none' : 'all')) })],
+        [sm({ id: 'ppcm', label: 'Hiện nhận xét', icon: MessageSquarePlus, active: showComments, onClick: () => setShowComments((v) => !v) })],
+      )] },
+      { id: 'ppclose', label: 'Xem trước', items: [big({ id: 'ppx', label: 'Đóng xem trước', icon: X, shortcut: 'Esc', onClick: () => setPpMode(false) })] },
+    ] },
+    { ...reviewTab, groups: reviewTab.groups.filter((g) => g.id !== 'proof' && g.id !== 'protect').map((g) => (g.id === 'track' ? { ...g, items: [...g.items, big({ id: 'pprpane', label: 'Ngăn Xem lại', icon: PanelRight, active: reviewPane, onClick: () => setReviewPane((v) => !v) })] } : g)) },
+    { id: 'view', label: 'Xem', keytip: 'W', groups: [
+      { id: 'ppviews', label: 'Chế độ xem', items: [
+        big({ id: 'ppread', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setPpMode(false); setView('read'); } }),
+        big({ id: 'ppedit', label: 'Bố cục in (sửa)', icon: Printer, onClick: () => setPpMode(false) }),
+        big({ id: 'ppcur', label: 'Xem trước khi in', icon: FileSearch, active: true, onClick: () => undefined }),
+      ] },
+      { id: 'ppshow2', label: 'Hiển thị', items: [stack(
+        [sm({ id: 'ppruler2', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
+        [sm({ id: 'ppnav2', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: () => setShowNav((v) => !v) })],
+        [sm({ id: 'ppcm2', label: 'Ngăn Nhận xét', icon: MessageSquarePlus, active: showComments, onClick: () => setShowComments((v) => !v) })],
+      )] },
+      { id: 'ppzoom2', label: 'Thu phóng', items: [
+        big({ id: 'ppz2', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
+        big({ id: 'pp1002', label: '100%', icon: Search, onClick: () => setZoom(100) }),
+        stack([sm({ id: 'pp12', label: 'Một trang', icon: FileText, onClick: fitOne })], [sm({ id: 'ppw2', label: 'Độ rộng trang', icon: Columns2, onClick: fitWidth })]),
+      ] },
+    ] },
+  ];
+
+  const hideChrome = view === 'read' || focusMode;
+  const status = (
+    <>
+      <span>{curPage > 0 ? `Trang ${fmtNum(curPage - 1 + setup.start, setup.numFmt)} / ${pagesN}` : 'Trang bìa'} (tổng {pagesN + 1})</span>
+      <span>Section {curPage > 0 ? 2 : 1}</span>
+      <span>{words.toLocaleString('vi-VN')} từ</span>
+      <span>Tiếng Việt</span>
+      {ppMode && <span className="st-badge">Xem trước khi in · Esc để đóng</span>}
+      {track && <span className="st-badge">Theo dõi thay đổi: Bật{trackLocked ? ' (khóa)' : ''}</span>}
+      {protect !== 'none' && <span className="st-badge warn">Đang hạn chế chỉnh sửa</span>}
+      {painter && <span className="st-badge">Chép định dạng…</span>}
+    </>
+  );
+  const statusRight = (
+    <>
+      <button className={'st-view' + (view === 'read' ? ' on' : '')} title="Chế độ đọc" onClick={() => setView('read')}><BookOpen size={14} /></button>
+      <button className={'st-view' + (view === 'print' ? ' on' : '')} title="Bố cục in" onClick={() => setView('print')}><Printer size={14} /></button>
+      <button className={'st-view' + (view === 'web' ? ' on' : '')} title="Bố cục web" onClick={() => setView('web')}><Globe size={14} /></button>
+      <button className={'st-view' + (ppMode ? ' on' : '')} title="Xem trước khi in (Ctrl+F2)" onClick={() => (ppMode ? setPpMode(false) : openPp())}><FileSearch size={14} /></button>
+      <button className={'st-view' + (focusMode ? ' on' : '')} title="Tập trung" onClick={() => setFocusMode((v) => !v)}><Focus size={14} /></button>
+    </>
+  );
+
+  return (
+    <>
+      <Shell
+        meta={APPS.writer}
+        fileName="Ke_hoach_2026.docx"
+        tabs={ppMode ? ppTabs : tabs}
+        leftPane={navPane}
+        rightPane={rightPane}
+        statusLeft={status}
+        statusRight={statusRight}
+        zoom={zoom}
+        setZoom={setZoom}
+        hideChrome={hideChrome}
+        printPreview={preview}
+        printSettings={printSettings}
+        theme={theme}
+        setTheme={setTheme}
+        onHome={onHome}
+        onUndo={exec('undo')}
+        onRedo={exec('redo')}
+        onComments={() => setShowComments((v) => !v)}
+        requestTab={requestTab}
+      >
+        <div
+          className={'writer-scroll' + (ppMode ? ' pp-mode' : '')}
+          ref={setScrollEl}
+          onContextMenu={onContext}
+          onClick={(e) => { const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null; if (r && (e.ctrlKey || e.metaKey || ppMode || view === 'read')) bodyRef.current?.querySelectorAll('h1,h2,h3,[data-outline]')[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
+          onMouseDown={(e) => {
+            const t = e.target as HTMLElement;
+            if (!e.shiftKey && !t.closest('.tt-layer')) clearCellSel();
+            if (t.closest('.obj-layer')) return;
+            const o = ppMode ? null : objOf(t);
+            if (o) {
+              const add = e.ctrlKey || e.metaKey || e.shiftKey;
+              setSelObjs((cur) => (add ? (cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o]) : [o]));
+              if (!selObjs.length) setRequestTab({ id: 'objfmt', n: Date.now() });
+            } else if (selObjs.length) setSelObjs([]);
+          }}
+        >
+          {ruler}
+          {docPages}
+          {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} onChange={objChanged} />}
+          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments'} />}
+        </div>
+        {changeBar}
+        {view === 'read' && (
+          <div className="read-bar">
+            <b>Chế độ đọc</b>
+            <span className="muted">Rà soát ngay khi đọc:</span>
+            <button onMouseDown={(e) => e.preventDefault()} onClick={addComment}><MessageSquarePlus size={14} /> Nhận xét</button>
+            <button className={track ? 'on' : ''} onClick={toggleTrack}><GitCompare size={14} /> Theo dõi</button>
+            <button onClick={navRev(-1)}><ChevronUp size={14} /></button>
+            <button onClick={navRev(1)}><ChevronDown size={14} /> Thay đổi tiếp</button>
+            <button onClick={resolveCurrent(true, true)}><Check size={14} /> Chấp nhận</button>
+            <button onClick={resolveCurrent(false, true)}><XCircle size={14} /> Từ chối</button>
+            <button onClick={() => setView('print')}>Thoát (Esc)</button>
+          </div>
+        )}
+        {focusMode && view !== 'read' && (
+          <div className="read-bar"><b>Chế độ tập trung</b><span className="muted">Chỉ còn trang soạn thảo</span><button onClick={() => setFocusMode(false)}><X size={14} /> Thoát</button></div>
+        )}
+      </Shell>
+      {ctx && <PopupMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
+      <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => insertHTML(`<img src="${r.result}" style="max-width:100%" />`);
+        r.readAsDataURL(f);
+        e.target.value = '';
+      }} />
+      <input ref={colorInput} type="color" hidden onChange={(e) => setPageColor(e.target.value)} />
+      {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
+      {dialog === 'find' && <FindDialog root={() => bodyRef.current} onClose={() => setDialog(null)} />}
+      {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
+      {chartEdit && <ChartDialog init={chartEdit.spec} theme={pal.c} onClose={() => setChartEdit(null)} onDone={(spec) => {
+        if (chartEdit.el) { chartEdit.el.dataset.chart = encodeSpec(spec); chartEdit.el.innerHTML = chartSvg(spec, pal.c); afterChange(); }
+        else insertHTML(chartHtml(spec, pal.c) + '&nbsp;');
+        setChartEdit(null);
+      }} />}
+      {diagram && <DiagramDialog color={pal.c[0]} onClose={() => setDiagram(false)} onInsert={(svg) => { setDiagram(false); insertHTML(`<span class="shape diagram" contenteditable="false">${svg}</span>&nbsp;`); }} />}
+      {dialog === 'table' && <TableDialog onClose={() => setDialog(null)} onInsert={(r, c) => { setDialog(null); insertHTML(makeTable(r, c)); }} />}
+      {dialog === 'link' && <LinkDialog onClose={() => setDialog(null)} onInsert={(url, text) => { setDialog(null); insertHTML(`<a href="${encodeURI(url)}">${text || url}</a>`); }} />}
+      {dialog === 'border' && <BorderDialog value={curBorder} scope={borderScope} onClose={() => setDialog(null)} onApply={(b, s) => { applyBorder(b, s); setDialog(null); }} />}
+      {dialog === 'setup' && <PageSetupDialog value={setup} onClose={() => setDialog(null)} onApply={(s) => { setSetup(s); setDialog(null); }} onBorders={() => setDialog('border')} />}
+      {dialog === 'pnum' && <PnumDialog value={setup} onClose={() => setDialog(null)} onApply={(f, st) => { setSetup((s) => ({ ...s, numFmt: f, start: st })); setDialog(null); }} />}
+      {dialog === 'wm' && <WatermarkDialog value={watermark} onClose={() => setDialog(null)} onApply={(w) => { setWatermark(w); setDialog(null); }} />}
+      {dialog === 'words' && (
+        <Dialog title="Đếm từ" onClose={() => setDialog(null)} width={340} footer={<button className="btn primary" onClick={() => setDialog(null)}>Đóng</button>}>
+          <dl className="props">
+            <dt>Trang</dt><dd>{pagesN + 1}</dd>
+            <dt>Từ</dt><dd>{words.toLocaleString('vi-VN')}</dd>
+            <dt>Ký tự (có dấu cách)</dt><dd>{((coverRef.current?.innerText.length ?? 0) + (bodyRef.current?.innerText.length ?? 0)).toLocaleString('vi-VN')}</dd>
+            <dt>Đoạn</dt><dd>{bodyRef.current?.querySelectorAll('p,h1,h2,h3,li').length}</dd>
+          </dl>
+        </Dialog>
+      )}
+      {dialog === 'font' && <FontDialog fonts={FONTS} init={{ ...defaultFontSpec(fmt.font, +fmt.size || 13), style: fmt.b && fmt.i ? 'bi' : fmt.b ? 'b' : fmt.i ? 'i' : 'r', sup: fmt.sup, sub: fmt.sub, strike: fmt.s, ul: fmt.u ? 'single' : 'none' }}
+        onClose={() => setDialog(null)}
+        onApply={(f) => { setDialog(null); styleSelection(fontCss(f) as Partial<CSSStyleDeclaration>, f.hidden ? 'hid' : undefined); }}
+        onDefault={(f, scope) => { const v = { family: f.family, size: f.size }; setDocFont(v); if (scope === 'all') { try { localStorage.setItem('poffice.writer.font', JSON.stringify(v)); } catch { /* bỏ qua */ } } notify(`Phông mặc định: ${f.family}, ${String(f.size).replace('.', ',')} pt${scope === 'all' ? ' (mọi tài liệu mới)' : ' (tài liệu này)'}.`); }} />}
+      {dialog === 'para' && <ParaDialog blocks={selBlocks()} MM={MM} onClose={() => setDialog(null)} onDone={() => { setDialog(null); afterChange(); }} onTabs={() => setTabsDlg(true)}
+        onDefault={(st, scope) => { setParaDef(st); if (scope === 'all') { try { localStorage.setItem('poffice.writer.para', JSON.stringify(st)); } catch { /* bỏ qua */ } } notify('Đã đặt thụt lề và giãn cách mặc định cho đoạn văn thường.'); }} />}
+      {tabsDlg && <TabsDialog init={(() => { try { return JSON.parse(selBlocks()[0]?.dataset.tabs ?? '[]'); } catch { return []; } })()} onClose={() => setTabsDlg(false)} onApply={(t) => { selBlocks().forEach((b) => (b.dataset.tabs = JSON.stringify(t))); setTabsDlg(false); notify(t.length ? `Đã đặt ${t.length} điểm dừng tab.` : 'Đã xóa điểm dừng tab.'); }} />}
+      {tocDlg && <TocDialog fonts={FONTS} init={tocDlg === 'new' ? DEFAULT_TOC : readTocCfg(tocDlg)} onClose={() => setTocDlg(null)} onApply={(c: TocCfg) => {
+        const json = JSON.stringify(c).replace(/'/g, '&#39;');
+        if (tocDlg === 'new') insertHTML(`<div class="toc" contenteditable="false" data-toc="${c.levels}" data-cfg='${json}'></div><p><br></p>`);
+        else { tocDlg.dataset.cfg = JSON.stringify(c); tocDlg.dataset.toc = String(c.levels); }
+        setTocDlg(null);
+        setTimeout(() => relayoutRef.current(), 0);
+      }} />}
+      {numDlg === 'new' && <NumFormatDialog onClose={() => setNumDlg(null)} onApply={(f) => { setNumDlg(null); setNumFmts((x) => [...x, f]); applyNum(f); }} />}
+      {numDlg === 'value' && <SetValueDialog onClose={() => setNumDlg(null)} onApply={(mode, v) => { setNumDlg(null); setNumValue(mode, v); }} />}
+    </>
+  );
+}
+
+/* ================= hộp thoại và thành phần phụ ================= */
+
+function PrintPreview(p: { getHtml: () => string }) {
+  const [html] = useState(p.getHtml);
+  return <div className="pp-clone" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function DiagramDialog(p: { color: string; onClose: () => void; onInsert: (svg: string) => void }) {
+  const [kind, setKind] = useState<DiagramKind>('process');
+  const [text, setText] = useState('Lập kế hoạch\nThiết kế\nXây dựng\nKiểm thử');
+  const items = text.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 8);
+  const svg = diagramSvg(kind, items, p.color);
+  const kinds: [DiagramKind, string][] = [['process', 'Quy trình'], ['cycle', 'Chu trình'], ['hierarchy', 'Phân cấp (dòng đầu là gốc)'], ['list', 'Danh sách đánh số']];
+  return (
+    <Dialog title="Chèn sơ đồ" onClose={p.onClose} width={760} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onInsert(svg)}>Chèn</button></>}>
+      <div className="ch-dlg" style={{ gridTemplateColumns: '170px 1fr' }}>
+        <div className="ch-types">{kinds.map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
+        <div>
+          <label className="field">Nội dung (mỗi dòng một ô, tối đa 8)<textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} /></label>
+          <div className="ch-prev" style={{ overflow: 'auto' }} dangerouslySetInnerHTML={{ __html: svg }} />
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function makeTable(r: number, c: number) {
+  const head = '<tr>' + Array.from({ length: c }, (_, i) => `<th>Cột ${i + 1}</th>`).join('') + '</tr>';
+  const rows = Array.from({ length: r - 1 }, () => '<tr>' + '<td><br></td>'.repeat(c) + '</tr>').join('');
+  return `<table class="tbl t-blue"><tbody>${head}${rows}</tbody></table><p><br></p>`;
+}
+
+function TableDialog(p: { onClose: () => void; onInsert: (r: number, c: number) => void }) {
+  const [hover, setHover] = useState([3, 3]);
+  return (
+    <Dialog title="Chèn bảng" onClose={p.onClose} width={300}>
+      <div className="tgrid" onMouseLeave={() => setHover([3, 3])}>
+        {Array.from({ length: 8 }, (_, r) => Array.from({ length: 10 }, (_, c) => (
+          <i key={`${r}-${c}`} className={r < hover[0] && c < hover[1] ? 'on' : ''} onMouseEnter={() => setHover([r + 1, c + 1])} onClick={() => p.onInsert(r + 1, c + 1)} />
+        )))}
+      </div>
+      <div className="muted center">Bảng {hover[1]} × {hover[0]}</div>
+    </Dialog>
+  );
+}
+
+function LinkDialog(p: { onClose: () => void; onInsert: (url: string, text: string) => void }) {
+  const [url, setUrl] = useState('https://');
+  const [text, setText] = useState('');
+  return (
+    <Dialog title="Chèn liên kết" onClose={p.onClose} width={420} footer={<button className="btn primary" onClick={() => p.onInsert(url, text)}>Chèn</button>}>
+      <label className="field">Văn bản hiển thị<input value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <label className="field">Địa chỉ<input value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+    </Dialog>
+  );
+}
+
+function FindDialog(p: { root: () => HTMLElement | null; onClose: () => void }) {
+  const [f, setF] = useState('');
+  const [r, setR] = useState('');
+  const [msg, setMsg] = useState('');
+  const replaceAll = () => {
+    const root = p.root();
+    if (!root || !f) return;
+    let n = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    nodes.forEach((t) => {
+      const parts = t.data.split(f);
+      if (parts.length > 1) { n += parts.length - 1; t.data = parts.join(r); }
+    });
+    setMsg(`Đã thay ${n} chỗ.`);
+  };
+  const findMarks = (kind: string) => {
+    const root = p.root();
+    const el = root?.querySelector(kind === 'm' ? '.brk[data-brk="page"]' : '.brk[data-brk^="sec"]');
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); (el as HTMLElement).classList.add('focus'); setTimeout(() => el.classList.remove('focus'), 1500); setMsg('Đã tìm thấy.'); } else setMsg('Không tìm thấy.');
+  };
+  return (
+    <Dialog title="Tìm và Thay thế" onClose={p.onClose} width={460} footer={<><button className="btn" onClick={() => (f === '^m' || f === '^b' ? findMarks(f[1]) : setMsg((window as unknown as { find: (s: string) => boolean }).find(f) ? 'Đã tìm thấy.' : 'Không tìm thấy.'))}>Tìm tiếp</button><button className="btn primary" onClick={replaceAll}>Thay tất cả</button></>}>
+      <label className="field">Tìm<input value={f} onChange={(e) => setF(e.target.value)} autoFocus /></label>
+      <label className="field">Thay bằng<input value={r} onChange={(e) => setR(e.target.value)} /></label>
+      <div className="muted">Đặc biệt: ^m ngắt trang, ^b ngắt section. {msg}</div>
+    </Dialog>
+  );
+}
+
+function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s: PageSetup) => void; onBorders: () => void }) {
+  const [s, setS] = useState(p.value);
+  const [tab, setTab] = useState<'m' | 'p' | 'l'>('m');
+  const [unit, setUnit] = useState<'cm' | 'mm'>('mm');
+  const f = unit === 'cm' ? 10 : 1;
+  const ustep = unit === 'cm' ? 0.05 : 0.5;
+  const m = (k: keyof Margins, v: number) => setS({ ...s, m: { ...s.m, [k]: Math.max(0, v * f) } });
+  const uv = (v: number) => +(v / f).toFixed(2);
+  const mir = s.multi === 'mirror' || s.multi === 'book';
+  const [applyTo, setApplyTo] = useState('all');
+  const [w, h] = pageSize(s);
+  const sc = 120 / Math.max(w, h);
+  return (
+    <Dialog title="Thiết lập trang" onClose={p.onClose} width={600} footer={<><button className="btn" onClick={() => { try { localStorage.setItem('poffice.writer.setup', JSON.stringify(s)); } catch { /* bỏ qua */ } notify('Đã đặt làm mặc định cho tài liệu mới.'); }}>Đặt làm mặc định</button><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(s)}>OK</button></>}>
+      <div className="seg">
+        <button className={tab === 'm' ? 'on' : ''} onClick={() => setTab('m')}>Lề</button>
+        <button className={tab === 'p' ? 'on' : ''} onClick={() => setTab('p')}>Giấy</button>
+        <button className={tab === 'l' ? 'on' : ''} onClick={() => setTab('l')}>Bố cục</button>
+      </div>
+      <div className="ps-grid">
+        <div>
+          {tab === 'm' && (
+            <div className="form-grid">
+              <label className="field">Đơn vị<select value={unit} onChange={(e) => setUnit(e.target.value as 'cm' | 'mm')}><option value="mm">milimét (mm)</option><option value="cm">xentimét (cm)</option></select></label>
+              <span />
+              <label className="field">Trên ({unit})<input type="number" step={ustep} value={uv(s.m.t)} onChange={(e) => m('t', +e.target.value)} /></label>
+              <label className="field">Dưới ({unit})<input type="number" step={ustep} value={uv(s.m.b)} onChange={(e) => m('b', +e.target.value)} /></label>
+              <label className="field">{mir ? 'Trong' : 'Trái'} ({unit})<input type="number" step={ustep} value={uv(s.m.l)} onChange={(e) => m('l', +e.target.value)} /></label>
+              <label className="field">{mir ? 'Ngoài' : 'Phải'} ({unit})<input type="number" step={ustep} value={uv(s.m.r)} onChange={(e) => m('r', +e.target.value)} /></label>
+              <label className="field">Lề đóng gáy ({unit})<input type="number" step={ustep} value={uv(s.m.gutter)} onChange={(e) => m('gutter', +e.target.value)} /></label>
+              <label className="field">Vị trí gáy<select value={s.gutterPos ?? 'left'} disabled={mir} onChange={(e) => setS({ ...s, gutterPos: e.target.value as 'left' | 'top' })}><option value="left">Trái</option><option value="top">Trên</option></select></label>
+              <label className="field">Hướng<select value={s.landscape ? 'n' : 'd'} onChange={(e) => setS({ ...s, landscape: e.target.value === 'n' })}><option value="d">Dọc</option><option value="n">Ngang</option></select></label>
+              <label className="field">Nhiều trang<select value={s.multi ?? 'normal'} onChange={(e) => { const v = e.target.value as NonNullable<PageSetup['multi']>; setS({ ...s, multi: v, gutterPos: v === 'normal' ? s.gutterPos : 'left', landscape: v === 'book' ? true : s.landscape }); }}><option value="normal">Bình thường</option><option value="mirror">Lề đối xứng (in 2 mặt)</option><option value="two">2 trang trên một tờ</option><option value="book">Gấp sách</option></select></label>
+              {s.multi === 'book' && <div className="muted small" style={{ gridColumn: '1 / -1' }}>Gấp sách: khổ ngang, mỗi tờ in 2 trang, gấp đôi ở giữa; lề trong/ngoài đối xứng.</div>}
+            </div>
+          )}
+          {tab === 'p' && (
+            <div className="form-grid">
+              <label className="field">Khổ giấy<select value={s.paper} onChange={(e) => setS({ ...s, paper: e.target.value })}>{Object.keys(PAPERS).map((k) => <option key={k}>{k}</option>)}<option>Tùy chỉnh</option></select></label>
+              <span />
+              <label className="field">Rộng (mm)<input type="number" value={s.paper === 'Tùy chỉnh' ? s.custom[0] : PAPERS[s.paper][0]} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [+e.target.value, s.custom[1]] })} /></label>
+              <label className="field">Cao (mm)<input type="number" value={s.paper === 'Tùy chỉnh' ? s.custom[1] : PAPERS[s.paper][1]} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [s.custom[0], +e.target.value] })} /></label>
+              <label className="field">Nguồn giấy – trang đầu<select><option>Khay mặc định</option><option>Khay 1</option><option>Nạp tay</option></select></label>
+              <label className="field">Các trang khác<select><option>Khay mặc định</option><option>Khay 1</option></select></label>
+            </div>
+          )}
+          {tab === 'l' && (
+            <div className="form-grid">
+              <label className="field">Section bắt đầu<select><option>Trang mới</option><option>Liên tục</option><option>Trang chẵn</option><option>Trang lẻ</option></select></label>
+              <span />
+              <label className="check"><input type="checkbox" checked={s.diffOddEven} onChange={(e) => setS({ ...s, diffOddEven: e.target.checked })} /> Đầu/chân trang khác ở trang chẵn và lẻ</label>
+              <label className="check"><input type="checkbox" checked={s.diffFirst} onChange={(e) => setS({ ...s, diffFirst: e.target.checked })} /> Trang đầu khác</label>
+              <label className="field">Đầu trang cách mép (mm)<input type="number" value={s.hdrDist} onChange={(e) => setS({ ...s, hdrDist: +e.target.value })} /></label>
+              <label className="field">Chân trang cách mép (mm)<input type="number" value={s.ftrDist} onChange={(e) => setS({ ...s, ftrDist: +e.target.value })} /></label>
+              <label className="field">Căn dọc (section 1 – trang bìa)<select value={s.coverVAlign} onChange={(e) => setS({ ...s, coverVAlign: e.target.value as PageSetup['coverVAlign'] })}><option value="top">Trên</option><option value="center">Giữa</option><option value="justify">Đều</option><option value="bottom">Dưới</option></select></label>
+              <label className="field">Số dòng<select value={s.lineNums} onChange={(e) => setS({ ...s, lineNums: e.target.value as PageSetup['lineNums'] })}><option value="none">Không</option><option value="continuous">Liên tục</option><option value="page">Bắt đầu lại mỗi trang</option><option value="section">Bắt đầu lại mỗi section</option></select></label>
+              <button className="btn" onClick={p.onBorders}>Viền trang…</button>
+            </div>
+          )}
+          <label className="field" style={{ marginTop: 10 }}>Áp dụng cho<select value={applyTo} onChange={(e) => setApplyTo(e.target.value)}><option value="all">Toàn bộ tài liệu</option><option value="sec">Section này</option><option value="fwd">Từ điểm này trở đi (tạo section mới)</option></select></label>
+        </div>
+        <div className="ps-prev">
+          <div className="muted small">Xem trước</div>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {(mir || s.multi === 'two' ? [0, 1] : [0]).map((i) => {
+              const gt = s.gutterPos === 'top' && !mir;
+              const flip = mir && i === 0; // trang trái (chẵn) của cặp đối xứng
+              const sc2 = mir || s.multi === 'two' ? sc * 0.75 : sc;
+              const L = (flip ? s.m.r : s.m.l + (gt ? 0 : s.m.gutter)), R = (flip ? s.m.l + s.m.gutter : s.m.r);
+              return (
+                <div key={i} className="ps-page" style={{ width: w * sc2, height: h * sc2 }}>
+                  <div className="ps-text" style={{ top: (s.m.t + (gt ? s.m.gutter : 0)) * sc2, bottom: s.m.b * sc2, left: L * sc2, right: R * sc2 }} />
+                  {s.m.gutter > 0 && <div className="ps-gutter" style={gt ? { width: '100%', height: s.m.gutter * sc2, bottom: 'auto' } : flip ? { width: s.m.gutter * sc2, left: 'auto', right: 0 } : { width: s.m.gutter * sc2 }} />}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function PnumDialog(p: { value: PageSetup; onClose: () => void; onApply: (f: PageSetup['numFmt'], start: number) => void }) {
+  const [f, setF] = useState(p.value.numFmt);
+  const [st, setSt] = useState(p.value.start);
+  return (
+    <Dialog title="Định dạng số trang" onClose={p.onClose} width={380} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f, st)}>OK</button></>}>
+      <label className="field">Định dạng số
+        <select value={f} onChange={(e) => setF(e.target.value as PageSetup['numFmt'])}>
+          <option value="1">1, 2, 3, …</option><option value="i">i, ii, iii, …</option><option value="I">I, II, III, …</option><option value="a">a, b, c, …</option><option value="A">A, B, C, …</option>
+        </select>
+      </label>
+      <label className="check"><input type="checkbox" disabled /> Kèm số chương (P2)</label>
+      <label className="field">Bắt đầu từ<input type="number" min={0} value={st} onChange={(e) => setSt(+e.target.value)} style={{ width: 80 }} /></label>
+      <div className="muted small">Áp dụng cho section 2 (phần nội dung). Trang bìa (section 1) không đánh số.</div>
+    </Dialog>
+  );
+}
+
+function WatermarkDialog(p: { value: Watermark | null; onClose: () => void; onApply: (w: Watermark | null) => void }) {
+  const [w, setW] = useState<Watermark>(p.value ?? { text: 'BẢN NHÁP', color: '#94a3b8', opacity: 0.35, diagonal: true, font: 'Arial' });
+  return (
+    <Dialog title="Hình mờ" onClose={p.onClose} width={440} footer={<><button className="btn" onClick={() => p.onApply(null)}>Không có hình mờ</button><button className="btn primary" onClick={() => p.onApply(w)}>OK</button></>}>
+      <label className="field">Văn bản<input value={w.text} onChange={(e) => setW({ ...w, text: e.target.value })} /></label>
+      <div className="form-grid">
+        <label className="field">Phông<select value={w.font} onChange={(e) => setW({ ...w, font: e.target.value })}>{FONTS.map((f) => <option key={f}>{f}</option>)}</select></label>
+        <label className="field">Màu<input type="color" value={w.color} onChange={(e) => setW({ ...w, color: e.target.value })} /></label>
+        <label className="field">Độ trong suốt<input type="range" min={0.05} max={0.8} step={0.05} value={w.opacity} onChange={(e) => setW({ ...w, opacity: +e.target.value })} /></label>
+        <label className="field">Bố trí<select value={w.diagonal ? 'd' : 'h'} onChange={(e) => setW({ ...w, diagonal: e.target.value === 'd' })}><option value="d">Chéo</option><option value="h">Ngang</option></select></label>
+      </div>
+      <div className="wm-prev big"><span style={{ color: w.color, opacity: w.opacity * 2, fontFamily: w.font, transform: w.diagonal ? 'rotate(-35deg)' : undefined }}>{w.text}</span></div>
+    </Dialog>
+  );
+}
+
+export type { ReactNode };

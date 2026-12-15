@@ -1,0 +1,810 @@
+# -*- coding: utf-8 -*-
+W=[1900,6492,1400]
+# ---------------- BÌA ----------------
+P('KẾ HOẠCH XÂY DỰNG',jc='center',b=True,color='64748B',sz=28)
+P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='1F4E79',sz=56)
+P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
+IMG('rId9','personal_office_architecture.png',3188880)
+CAP('Hình 1. Kiến trúc tổng thể định hướng')
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 2.9 (cập nhật 15/12/2026)',jc='center',i=True)
+P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
+PB()
+
+# ---------------- ĐIỂM MỚI ----------------
+H1('Những điểm mới của dự thảo 2.x')
+P('So với dự thảo 1.0, kế hoạch được cập nhật theo yêu cầu: bổ sung các chức năng thông dụng của Microsoft Office (Word, Excel, PowerPoint) và bố cục lại giao diện tương tự Microsoft Office, nhưng dùng nhận diện thương hiệu riêng. Các thay đổi chính:')
+BL([
+ 'Thêm Mục 3 “Giao diện người dùng và bố cục”: mô hình Ribbon, trang Tệp (Backstage), thanh truy cập nhanh, tab ngữ cảnh, ngăn tác vụ, thanh trạng thái, phím tắt và nguyên tắc nhận diện thương hiệu riêng.',
+ 'Mỗi ứng dụng có bản đồ tab Ribbon và nhóm lệnh; hình minh họa giao diện được vẽ lại theo bố cục mới.',
+ 'Writer: bổ sung tham chiếu (mục lục, chú thích, trích dẫn, caption), trộn thư, theo dõi thay đổi đầy đủ, so sánh tài liệu, bảo vệ tài liệu, thiết kế trang (hình mờ, viền trang).',
+ 'Sheet: mở rộng thư viện hàm (khoảng 130 hàm), thêm PivotTable, công cụ dữ liệu, kiểm tra công thức, bảo vệ trang tính, biểu đồ mở rộng và sparkline.',
+ 'Slide: thêm Slide Master, hiệu ứng động và ngăn hiệu ứng, chế độ người thuyết trình, căn chỉnh đối tượng, sơ đồ, chèn âm thanh/video, xuất ảnh.',
+ 'Toàn bộ chức năng được phân mức ưu tiên P1/P2/P3; lộ trình được tính lại theo phạm vi mới.',
+ 'Dự thảo 2.1: bổ sung đầy đủ chức năng Xem trước khi in và tab Xem của Writer (Mục 4.10, 4.11); viền trang áp dụng theo từng section, trang bìa và căn dọc trang (Mục 4.5) – chuyển lên mức P1.',
+ 'Dự thảo 2.2: cho phép rà soát ngay trong Xem trước khi in và Chế độ đọc – chèn nhận xét, theo dõi thay đổi, chấp nhận/từ chối (Mục 4.12).',
+ 'Dự thảo 2.3: vẽ hình như Word – thư viện hình khối, đường nối, vẽ tự do, sửa điểm, khung vẽ, tab Định dạng hình (Mục 4.13), dùng chung cho Sheet và Slide.',
+ 'Dự thảo 2.4: bổ sung các chức năng Word thông dụng còn thiếu (Mục 4.14); Sheet có đủ chế độ xem trang in, thiết lập trang in đầy đủ, in nhiều trang tính cùng lúc và áp dụng thiết lập trang/định dạng cho nhóm trang tính đã chọn (Mục 5.6–5.9).',
+ 'Dự thảo 2.5: Ký hiệu và ký tự đặc biệt tương tự Word – hộp thoại Ký hiệu, thẻ Ký tự đặc biệt, phím tắt, tự sửa thành ký hiệu, mã Unicode (Mục 4.15), dùng chung cho Sheet và Slide.',
+ 'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
+ 'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
+ 'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 2.9: CHỐT tên ứng dụng con là P.Office Writer, P.Office Sheet, P.Office Slide và màu nhấn Writer 1F4E79, Sheet 0F766E, Slide 9D174D (Mục 3.6, Mục 13); nâng P.Office Slide lên mức chi tiết tương đương Writer và Sheet: Slide Master và bố cục tùy chỉnh, Phần (Section), chuyển tiếp có tùy chọn và tự chuyển, hiệu ứng có thời điểm bắt đầu/thời lượng/độ trễ và ngăn hiệu ứng sắp xếp được, Chép hiệu ứng, công cụ khi trình chiếu, thiết lập trình chiếu, đầu/chân trang (Mục 6.7–6.13).',
+])
+P('Quy ước mức ưu tiên dùng trong toàn bộ tài liệu:',b=True)
+T(['Mức','Ý nghĩa','Thời điểm'],[
+ ['P1','Bắt buộc, là các chức năng người dùng văn phòng dùng hằng ngày.','Bản phát hành đầu 1.0 (MVP)'],
+ ['P2','Quan trọng, dùng thường xuyên ở một số nhóm người dùng.','Các bản 1.x sau MVP'],
+ ['P3','Mở rộng, xem xét theo nhu cầu thực tế và phản hồi.','Bản 2.x trở đi'],
+],[1200,5400,3192])
+
+# ---------------- 1 ----------------
+H1('1. Mục tiêu và định hướng')
+P('Xây dựng bộ phần mềm văn phòng mang thương hiệu cá nhân P.OFFICE, gồm ba ứng dụng: P.Office Writer (soạn thảo văn bản, trước đây gọi là Personal Word), P.Office Sheet (bảng tính) và P.Office Slide (trình chiếu), cùng ứng dụng trung tâm P.Office Center. Sản phẩm tập trung vào nghiệp vụ văn phòng phổ biến; ưu tiên dễ sử dụng, tốc độ, ổn định, làm việc ngoại tuyến và khả năng trao đổi tài liệu hai chiều với Microsoft Office.')
+BL([
+ 'Không đặt mục tiêu sao chép toàn bộ Microsoft Office; bao phủ các chức năng thông dụng mà đa số người dùng văn phòng sử dụng, phân kỳ theo mức ưu tiên.',
+ 'Giao diện bố cục tương tự Microsoft Office (Ribbon, tab, nhóm lệnh, trang Tệp, thanh trạng thái) để người dùng chuyển sang không phải học lại; đồng thời dùng tên, logo, biểu tượng và màu sắc riêng.',
+ 'Tên lệnh, vị trí lệnh và phím tắt thông dụng giữ theo thói quen người dùng Office để giảm thời gian làm quen.',
+ 'Hỗ trợ font chữ cài trên hệ điều hành; giữ tên font và thuộc tính định dạng khi trao đổi tài liệu.',
+ 'Ưu tiên lưu trữ cục bộ, không bắt buộc tài khoản hoặc kết nối Internet cho tác vụ cơ bản.',
+ 'Tối ưu cho người dùng Việt Nam: giao diện tiếng Việt, gõ tiếng Việt ổn định với các bộ gõ phổ biến, kiểm tra chính tả tiếng Việt, mẫu văn bản hành chính.',
+])
+
+# ---------------- 2 ----------------
+H1('2. Phạm vi sản phẩm')
+T(['Thành phần','Phạm vi chính','Định dạng'],[
+ ['P.Office Writer','Soạn thảo; định dạng chữ và đoạn; kiểu (Styles); bảng; bố cục trang; tham chiếu (mục lục, chú thích); rà soát và theo dõi thay đổi; trộn thư; in và xuất PDF.','DOCX, DOTX, RTF, TXT, PDF; mở ODT, DOC (P2)'],
+ ['P.Office Sheet','Bảng tính; công thức và hàm văn phòng; định dạng ô; sắp xếp, lọc, công cụ dữ liệu; PivotTable; biểu đồ; bảo vệ; in và xuất PDF.','XLSX, XLTX, CSV, PDF; mở XLS, ODS (P2)'],
+ ['P.Office Slide','Tạo và sắp xếp slide; Slide Master; văn bản; ảnh, hình khối, bảng, biểu đồ, sơ đồ; chuyển tiếp và hiệu ứng; trình chiếu và chế độ người thuyết trình.','PPTX, POTX, PDF, PNG/JPG; mở PPT, ODP (P2)'],
+ ['P.Office Center','Khởi chạy ứng dụng; tài liệu gần đây; thư viện mẫu; tìm kiếm; thiết lập chung; font; tự lưu và phục hồi.','Quản lý tệp cục bộ'],
+],[1800,6000,1992])
+
+# ---------------- 3 GIAO DIỆN ----------------
+H1('3. Giao diện người dùng và bố cục')
+P('Cả ba ứng dụng dùng chung một khung giao diện theo mô hình Ribbon, bố cục tương tự Microsoft Office: thanh tiêu đề có thanh truy cập nhanh, hàng tab lệnh, dải Ribbon chia nhóm, vùng làm việc ở giữa, các ngăn tác vụ hai bên và thanh trạng thái phía dưới. Khung này được xây dựng một lần dưới dạng thư viện thành phần dùng chung, mỗi ứng dụng chỉ khai báo danh sách tab, nhóm và lệnh của mình.')
+IMG('rId20','ui_layout_anatomy.png',CY)
+CAP('Hình 2. Bố cục giao diện chung (minh họa trên P.Office Writer) – các số tương ứng bảng dưới')
+H2('3.1. Các vùng giao diện')
+T(['Số','Thành phần','Mô tả và yêu cầu'],[
+ ['1','Thanh truy cập nhanh','Lưu, Hoàn tác, Làm lại; người dùng tự thêm/bớt lệnh; hiển thị trên thanh tiêu đề.'],
+ ['2','Thanh tiêu đề','Tên tệp, tên ứng dụng, trạng thái lưu; nút thu nhỏ, phóng to, đóng.'],
+ ['3','Ô tìm lệnh (Alt+Q)','Gõ tên lệnh để tìm và thực hiện ngay (ví dụ “ngắt trang”, “gộp ô”); gợi ý lệnh gần đây.'],
+ ['4','Tab Tệp','Mở trang Tệp toàn màn hình (Backstage): Mới, Mở, Thông tin, Lưu, In, Xuất, Tùy chọn.'],
+ ['5','Hàng tab Ribbon','Các tab cố định theo ứng dụng (Trang đầu, Chèn, Bố cục, Xem lại, Xem…).'],
+ ['6','Tab ngữ cảnh','Chỉ hiện khi chọn đối tượng: bảng, ảnh, hình khối, biểu đồ, đầu/chân trang; có màu nhấn riêng.'],
+ ['7','Nút tác vụ nhanh','Nhận xét, Xuất PDF, Thu gọn Ribbon; chuyển chế độ hiển thị Ribbon (đầy đủ, chỉ tab, ẩn).'],
+ ['8','Nhóm lệnh','Mỗi tab chia nhóm có nhãn; nút lớn cho lệnh chính, nút nhỏ và danh sách thả xuống cho lệnh phụ.'],
+ ['9','Nút mở hộp thoại','Góc dưới phải mỗi nhóm; mở hộp thoại đầy đủ (Phông chữ, Đoạn văn, Định dạng ô…).'],
+ ['10','Bộ sưu tập (Gallery)','Kiểu, kiểu bảng, hình khối, chủ đề; có xem trước trực tiếp khi rê chuột (Live Preview).'],
+ ['11','Ngăn trái','Writer: Dẫn hướng theo Heading; Slide: danh sách hình thu nhỏ; Sheet: không dùng (để rộng lưới).'],
+ ['12','Vùng làm việc','Trang giấy, lưới bảng tính hoặc slide; thước ngang/dọc; menu chuột phải và thanh công cụ nhỏ khi chọn văn bản.'],
+ ['13','Ngăn tác vụ phải','Nhận xét, theo dõi thay đổi, định dạng hình, ngăn hiệu ứng, ngăn chọn đối tượng; đóng/mở và kéo đổi độ rộng.'],
+ ['14','Thanh trạng thái (trái)','Trang/số từ (Writer), tổng/trung bình/đếm (Sheet), số slide (Slide); ngôn ngữ; trạng thái tự lưu.'],
+ ['15','Thanh trạng thái (phải)','Chuyển chế độ xem; thanh trượt thu phóng và tỷ lệ %.'],
+],[600,2300,6892])
+H2('3.2. Thành phần giao diện dùng chung')
+BL([
+ 'Ribbon thích ứng: khi cửa sổ hẹp, nhóm lệnh tự thu gọn thành nút thả xuống theo thứ tự ưu tiên; hỗ trợ màn hình từ 1024 px và tỷ lệ hiển thị 100–200%.',
+ 'KeyTips: nhấn Alt hiện chữ cái tắt trên từng tab và lệnh để thao tác hoàn toàn bằng bàn phím.',
+ 'Thanh công cụ nhỏ (Mini Toolbar) khi bôi đen văn bản; menu chuột phải theo ngữ cảnh đối tượng.',
+ 'Tùy chọn dán (Paste Options) sau khi dán: giữ định dạng nguồn, hợp nhất định dạng, chỉ giữ văn bản, ảnh.',
+ 'Xem trước trực tiếp (Live Preview) khi rê chuột qua font, kiểu, màu, chủ đề.',
+ 'Giao diện sáng/tối, màu nhấn theo ứng dụng; chế độ tương phản cao; có thể tùy biến Ribbon (thêm tab/nhóm riêng – P2).',
+ 'Hộp thoại dùng chung: Phông chữ, Đoạn văn, Ký hiệu, Chèn ảnh, Tìm và Thay thế, In, Tùy chọn.',
+ 'Nhiều cửa sổ tài liệu; chia đôi cửa sổ, xem song song (P2).',
+])
+H2('3.3. Trang Tệp (Backstage)')
+T(['Mục','Chức năng','Ưu tiên'],[
+ ['Trang chủ / Mới','Tạo tài liệu trống hoặc từ mẫu; danh sách tài liệu gần đây, đã ghim.','P1'],
+ ['Mở','Mở từ máy, thư mục gần đây, thư mục mạng; mở tệp được bảo vệ bằng mật khẩu.','P1'],
+ ['Thông tin','Thuộc tính tài liệu (tác giả, tiêu đề, từ khóa); bảo vệ tài liệu; kiểm tra tài liệu trước khi chia sẻ (P2); quản lý phiên bản tự lưu.','P1/P2'],
+ ['Lưu / Lưu thành','Lưu, lưu thành định dạng khác, lưu thành mẫu; cảnh báo khi định dạng đích làm mất tính năng.','P1'],
+ ['In','Xem trước khi in cùng trang thiết lập: máy in, số bản, phạm vi trang, in hai mặt, khổ giấy, lề, số trang/tờ.','P1'],
+ ['Xuất','Xuất PDF (có mục lục bookmark), xuất ảnh (Slide), đổi định dạng.','P1'],
+ ['Chia sẻ','Gửi tệp qua ứng dụng thư mặc định dưới dạng đính kèm hoặc PDF.','P2'],
+ ['Tùy chọn','Chung, hiển thị, chính tả, lưu, ngôn ngữ, tùy biến Ribbon và thanh truy cập nhanh, nâng cao.','P1'],
+],[1900,6692,1200])
+H2('3.4. Phím tắt thông dụng')
+P('Giữ các phím tắt quen thuộc để người dùng chuyển sang không phải học lại. Danh sách đầy đủ được chốt trong SRS và cho phép xem trong Tùy chọn.')
+T(['Nhóm','Phím tắt'],[
+ ['Chung','Ctrl+N mới; Ctrl+O mở; Ctrl+S lưu; F12 lưu thành; Ctrl+P in; Ctrl+Z / Ctrl+Y hoàn tác / làm lại; Ctrl+C / X / V; Ctrl+A chọn tất cả; Ctrl+F tìm; Ctrl+H thay thế; Ctrl+K chèn liên kết; Alt+Q tìm lệnh.'],
+ ['Định dạng','Ctrl+B / I / U đậm / nghiêng / gạch chân; Ctrl+L / E / R / J căn trái / giữa / phải / đều; Ctrl+Shift+> / < tăng / giảm cỡ chữ; Ctrl+Shift+C / V sao chép / dán định dạng; Ctrl+Space xóa định dạng ký tự.'],
+ ['Writer','Ctrl+Enter ngắt trang; Ctrl+1 / 2 / 5 giãn dòng; Ctrl+Alt+1..3 Heading 1–3; Ctrl+Shift+E bật/tắt theo dõi thay đổi; F7 kiểm tra chính tả.'],
+ ['Sheet','F2 sửa ô; F4 đổi kiểu tham chiếu $; Alt+= tổng tự động; Ctrl+; ngày hiện tại; Ctrl+Shift+L bật lọc; Ctrl+T định dạng bảng; Ctrl+1 định dạng ô; Ctrl+mũi tên di chuyển đến cuối vùng dữ liệu.'],
+ ['Slide','Ctrl+M slide mới; Ctrl+D nhân bản; F5 trình chiếu từ đầu; Shift+F5 từ slide hiện tại; B/W màn hình đen/trắng; số + Enter đến slide; Ctrl+G nhóm đối tượng.'],
+],[1500,8292])
+H2('3.5. Ngôn ngữ và bản địa hóa')
+BL([
+ 'Giao diện tiếng Việt mặc định, có tiếng Anh; tên lệnh tiếng Việt kèm chú giải tên tiếng Anh tương đương trong tooltip để người dùng tra cứu tài liệu hướng dẫn Office.',
+ 'Tên hàm bảng tính giữ nguyên tiếng Anh (SUM, VLOOKUP…) để tương thích tệp và tài liệu tham khảo.',
+ 'Định dạng số, ngày, tiền tệ theo vùng (dấu phẩy thập phân, dấu chấm phân cách hàng nghìn, đồng ₫); dấu phân cách đối số hàm “;” hoặc “,” theo thiết lập vùng.',
+ 'Gõ tiếng Việt ổn định với các bộ gõ phổ biến (Telex, VNI; Unikey, EVKey, bộ gõ hệ điều hành), kể cả khi gõ trong ô bảng tính, hộp văn bản và ô tìm kiếm.',
+])
+H2('3.6. Nhận diện thương hiệu và lưu ý sở hữu trí tuệ')
+BL([
+ 'Bố cục và cách tổ chức lệnh tương tự Microsoft Office, nhưng không sao chép biểu tượng, logo, hình ảnh, âm thanh hay tài liệu của Microsoft.',
+ 'Bộ biểu tượng tự thiết kế hoặc dùng bộ biểu tượng mã nguồn mở có giấy phép cho phép dùng thương mại; thống nhất phong cách và màu nhận diện P.OFFICE.',
+ 'Tên ứng dụng con đã chốt (dự thảo 2.9): P.Office Writer (soạn thảo), P.Office Sheet (bảng tính), P.Office Slide (trình chiếu), cùng P.Office Center.',
+ 'Màu nhấn đã chốt cho từng ứng dụng: Writer xanh đậm 1F4E79, Sheet xanh ngọc 0F766E, Slide đỏ mận 9D174D; dùng cho thanh tiêu đề, tab đang chọn, nút chính và biểu tượng ứng dụng; khác bảng màu đặc trưng của Microsoft.',
+ 'Không dùng “Microsoft”, “Office”, “Word”, “Excel”, “PowerPoint” trong tên sản phẩm, logo, quảng cáo; chỉ dùng khi mô tả khả năng tương thích (ví dụ “mở và lưu tệp DOCX, XLSX, PPTX”).',
+ 'Không đóng gói font thuộc bản quyền Microsoft; dùng font của hệ điều hành và font mã nguồn mở cho giao diện.',
+ 'Trước khi phát hành thương mại cần rà soát pháp lý về nhãn hiệu (tên P.OFFICE và tên ứng dụng con) và thiết kế giao diện.',
+])
+
+# ---------------- 4 WRITER ----------------
+H1('4. P.Office Writer – yêu cầu chức năng')
+IMG('rId10','writer_ui_mockup.png',CY)
+CAP('Hình 3. Minh họa giao diện P.Office Writer – bố cục Ribbon, ngăn Dẫn hướng, ngăn Nhận xét, thanh trạng thái')
+H2('4.1. Bố cục Ribbon')
+T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
+ ['Trang đầu','Bộ nhớ tạm (Dán, Cắt, Sao chép, Chép định dạng); Phông chữ; Đoạn văn; Kiểu; Chỉnh sửa (Tìm, Thay thế, Chọn).','P1'],
+ ['Chèn','Trang (trang bìa, trang trắng, ngắt trang); Bảng; Minh họa (ảnh, hình khối, biểu tượng, biểu đồ, sơ đồ); Liên kết (siêu liên kết, dấu trang, tham chiếu chéo); Đầu trang, chân trang, số trang; Văn bản (hộp văn bản, chữ nghệ thuật, chữ hoa lớn đầu đoạn, ngày giờ); Ký hiệu, phương trình.','P1 (sơ đồ, phương trình: P2)'],
+ ['Thiết kế','Chủ đề; bộ kiểu tài liệu; màu, phông, khoảng cách đoạn; hình mờ; màu trang; viền trang theo từng section.','P1 (viền trang); P2 (còn lại)'],
+ ['Bố cục','Lề, hướng, khổ giấy, cột, ngắt trang/section; căn dọc trang theo section; số dòng, ngắt từ (P3); thụt lề và khoảng cách đoạn; sắp xếp đối tượng (bao quanh văn bản, căn, xoay, nhóm).','P1'],
+ ['Tham chiếu','Mục lục; chú thích cuối trang và cuối tài liệu; trích dẫn và danh mục tài liệu tham khảo; chú thích hình/bảng và danh mục hình, bảng; chỉ mục.','P1 (trích dẫn, chỉ mục: P2)'],
+ ['Thư tín','Trộn thư từ danh sách Sheet/CSV; chèn trường; xem trước kết quả; xuất từng văn bản hoặc gộp; phong bì, nhãn.','P2'],
+ ['Xem lại','Chính tả và ngữ pháp; đếm từ; nhận xét; theo dõi thay đổi; chấp nhận/từ chối; so sánh tài liệu; hạn chế chỉnh sửa.','P1 (so sánh: P2)'],
+ ['Xem','Chế độ xem (đọc, bố cục in, bố cục web, dàn ý, bản nháp); chế độ tập trung; di chuyển trang (dọc, lật ngang); hiển thị (thước, đường lưới, ngăn Dẫn hướng); thu phóng (100%, một trang, nhiều trang, độ rộng trang); cửa sổ (mới, sắp xếp, chia đôi, xem song song, cuộn đồng bộ, chuyển cửa sổ). Chi tiết ở Mục 4.11.','P1 (xem song song, chế độ tập trung: P2)'],
+ ['Tab ngữ cảnh','Thiết kế bảng, Bố cục bảng; Định dạng ảnh; Định dạng hình; Đầu trang và chân trang; Phương trình.','P1'],
+],[1500,6892,1400])
+H2('4.2. Soạn thảo và định dạng chữ')
+BL([
+ 'Nhập, sửa, xóa, chọn, sao chép, cắt, dán; hoàn tác và làm lại nhiều bước; tìm kiếm và thay thế.',
+ 'Tìm nâng cao: phân biệt hoa/thường, cả từ, ký tự đại diện, tìm theo định dạng và ký tự đặc biệt (ngắt đoạn, tab); Đi tới trang/heading/bảng.',
+ 'Font, cỡ chữ, đậm, nghiêng, gạch chân (nhiều kiểu), gạch ngang, chỉ số trên/dưới, màu chữ, tô sáng, giãn cách ký tự, hiệu ứng chữ cơ bản.',
+ 'Đổi kiểu chữ hoa/thường; xóa định dạng; sao chép định dạng (Format Painter); tùy chọn dán.',
+ 'Styles: Normal, Title, Subtitle, Heading 1–9, Quote, Caption…; tạo, sửa, cập nhật kiểu theo vùng chọn; ngăn Kiểu; danh sách Bullet, Numbering, Multilevel List gắn với Heading.',
+ 'Tự động sửa (AutoCorrect) và tự định dạng khi gõ: viết hoa đầu câu, danh sách tự động, thay thế cụm từ do người dùng định nghĩa.',
+ 'Chèn ký hiệu, ký tự đặc biệt; chèn ngày giờ tự cập nhật.',
+])
+H2('4.3. Paragraph – định dạng đoạn văn')
+BL([
+ 'Căn trái, giữa, phải, đều hai bên; thụt lề trái/phải; First line và Hanging.',
+ 'Khoảng cách Before/After; giãn dòng Single, 1.5, Double, At least, Exactly, Multiple.',
+ 'Tab Stops: trái, phải, giữa, thập phân và dấu dẫn; Borders và Shading.',
+ 'Các tùy chọn phân trang: Widow/Orphan Control, Keep with next, Keep lines together, Page break before.',
+ 'Hiển thị ký tự định dạng; thước đo; hỗ trợ đơn vị cm, inch và pt.',
+])
+H2('4.4. Table – bảng và nội dung trong bảng')
+BL([
+ 'Tạo bảng (lưới chọn nhanh, hộp thoại, vẽ bảng); thêm/xóa ô, hàng, cột; gộp/tách ô; tách bảng; chuyển văn bản thành bảng và ngược lại.',
+ 'Điều chỉnh chiều cao hàng, độ rộng cột; AutoFit Contents/Window; phân phối đều hàng/cột.',
+ 'Căn chỉnh ngang/dọc; hướng chữ; lề ô; đường viền, màu viền và tô nền; bộ sưu tập kiểu bảng (Table Styles) với tùy chọn hàng tiêu đề, hàng tổng, dải màu.',
+ 'Lặp hàng tiêu đề khi bảng qua trang; cho phép/không cho phép hàng ngắt qua trang; thuộc tính bảng; sắp xếp dữ liệu trong bảng.',
+ 'Mỗi ô hỗ trợ nhiều đoạn văn và định dạng chữ/Paragraph như vùng văn bản thông thường: font, cỡ chữ, màu, căn lề, giãn dòng, danh sách và thụt đầu dòng.',
+ 'Công thức đơn giản trong bảng (SUM, AVERAGE theo hàng/cột) – P2.',
+])
+H2('4.5. Trang, chèn nội dung và đối tượng')
+BL([
+ 'Khổ giấy A4/A3/A5/Letter và tùy chỉnh; lề (có mẫu lề văn bản hành chính); hướng dọc/ngang theo từng section; ngắt trang, ngắt section; chia cột.',
+ 'Header, Footer khác nhau cho trang đầu, trang chẵn/lẻ và từng section; số trang với nhiều định dạng, bắt đầu lại số trang.',
+ 'Ảnh (chèn, cắt, đổi kích thước, xoay, viền, bao quanh văn bản), hình khối, biểu tượng, hộp văn bản, chữ nghệ thuật, chữ hoa lớn đầu đoạn.',
+ 'Biểu đồ dùng chung bộ máy với P.Office Sheet; sơ đồ (danh sách, quy trình, phân cấp) – P2; phương trình – P2.',
+ 'Siêu liên kết, dấu trang, tham chiếu chéo đến Heading, hình, bảng.',
+ 'Hình mờ (watermark) chữ/ảnh, màu trang – P2.',
+])
+P('Viền trang (Page Borders) và trang bìa – P1:',b=True)
+BL([
+ 'Hộp thoại Viền trang: kiểu Không, Hộp, Bóng, 3-D, Tùy chỉnh (từng cạnh riêng); kiểu nét (đơn, đôi, ba, nét đứt, dày–mỏng…), màu, độ dày; viền họa tiết (Art) dùng bộ họa tiết tự thiết kế – P2.',
+ 'Phạm vi áp dụng: toàn bộ tài liệu; section hiện hành; chỉ trang đầu của section; mọi trang trừ trang đầu của section. Mỗi section giữ thiết lập viền riêng.',
+ 'Tùy chọn: đo từ mép giấy hoặc từ lề chữ; khoảng cách trên/dưới/trái/phải; bao quanh đầu trang và chân trang; luôn hiển thị phía trước; căn viền đoạn văn và bảng theo viền trang.',
+ 'Tạo trang bìa: chèn ngắt section trang mới sau trang bìa; viền trang chỉ áp dụng cho section bìa; căn dọc trang (trên, giữa, đều, dưới) theo section; trang đầu khác (không đầu/chân trang, không đánh số); bắt đầu lại số trang từ section nội dung.',
+ 'Bộ sưu tập Trang bìa (Chèn > Trang bìa) gồm mẫu tự thiết kế: bìa báo cáo, bìa thuyết minh dự án viền đôi, bìa hồ sơ, bìa luận văn; lưu trang bìa tự tạo vào bộ sưu tập.',
+ 'Bảo toàn khi trao đổi DOCX: viền trang, phạm vi áp dụng theo section, căn dọc trang và thiết lập trang đầu khác phải mở đúng trong Microsoft Word và xuất PDF đúng.',
+])
+H2('4.6. Tham chiếu và tài liệu dài')
+BL([
+ 'Mục lục tự động từ Heading, nhiều mẫu, cập nhật toàn bộ hoặc chỉ số trang; liên kết bấm được trong tài liệu và PDF.',
+ 'Chú thích cuối trang và cuối tài liệu; đổi định dạng số chú thích.',
+ 'Caption tự đánh số cho hình, bảng; danh mục hình, danh mục bảng.',
+ 'Ngăn Dẫn hướng: xem cấu trúc Heading, kéo thả để di chuyển cả mục; chế độ Dàn ý.',
+ 'Trích dẫn và danh mục tài liệu tham khảo (APA, IEEE…), chỉ mục – P2.',
+])
+H2('4.7. Rà soát, cộng tác và bảo vệ')
+BL([
+ 'Đếm từ/ký tự/đoạn/trang; kiểm tra chính tả tiếng Việt và tiếng Anh khi gõ; từ điển người dùng.',
+ 'Nhận xét: thêm, trả lời, đánh dấu đã giải quyết, xóa; ngăn Nhận xét.',
+ 'Theo dõi thay đổi đầy đủ: ghi nhận chèn/xóa/định dạng theo tác giả; chế độ hiển thị (tất cả đánh dấu, đơn giản, không đánh dấu, bản gốc); chấp nhận/từ chối từng thay đổi hoặc tất cả.',
+ 'So sánh hai phiên bản tài liệu và sinh bản có đánh dấu thay đổi – P2.',
+ 'Bảo vệ: mã hóa tệp bằng mật khẩu mở; hạn chế chỉnh sửa (chỉ đọc, chỉ nhận xét, chỉ theo dõi thay đổi); đánh dấu bản cuối cùng.',
+])
+H2('4.8. Trộn thư (P2)')
+BL([
+ 'Nguồn dữ liệu: tệp XLSX/CSV hoặc danh sách nhập tay; chọn, lọc người nhận.',
+ 'Chèn trường trộn, quy tắc điều kiện đơn giản (If…Then…Else); xem trước từng bản ghi.',
+ 'Kết quả: một tài liệu gộp, từng tệp riêng hoặc PDF riêng; in phong bì và nhãn.',
+])
+H2('4.9. Xuất tài liệu')
+BL([
+ 'Xuất PDF giữ font, liên kết và bookmark theo Heading; tùy chọn phạm vi trang, có/không kèm đánh dấu thay đổi, chất lượng chuẩn hoặc tối thiểu; xuất PDF/A – P2.',
+ 'Lưu thành DOCX, DOTX, RTF, TXT.',
+])
+H2('4.10. Xem trước khi in và In (P1)')
+P('Trang In nằm trong trang Tệp (Ctrl+P), gồm cột thiết lập bên trái và vùng xem trước bên phải; mọi thay đổi thiết lập cập nhật ngay vào bản xem trước.')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Vùng xem trước','Hiển thị đúng như bản in (viền trang, đầu/chân trang, hình mờ, màu nền nếu chọn in); chuyển trang trước/sau, nhập số trang; thanh thu phóng; xem một trang, hai trang, nhiều trang; vừa trang.','P1'],
+ ['Máy in','Chọn máy in hệ thống, trạng thái máy in, thuộc tính máy in; in ra tệp PDF.','P1'],
+ ['Số bản và thứ tự','Số bản in; in theo bộ (collated) hoặc không theo bộ; in đảo thứ tự trang.','P1'],
+ ['Phạm vi in','Tất cả; trang hiện tại; vùng chọn; phạm vi tùy chỉnh (1-3, 5, 8-10); theo section (ví dụ p1s2-p3s2); chỉ trang lẻ, chỉ trang chẵn.','P1'],
+ ['Nội dung in','In tài liệu; in kèm/không kèm đánh dấu và nhận xét; in danh sách nhận xét, thuộc tính tài liệu, danh sách kiểu – P2.','P1/P2'],
+ ['In hai mặt','In một mặt; hai mặt tự động lật cạnh dài/cạnh ngắn; hai mặt thủ công (in trang lẻ, nhắc lật giấy rồi in trang chẵn).','P1'],
+ ['Trang giấy','Hướng dọc/ngang; khổ giấy; lề (dùng thiết lập Bố cục hoặc chỉnh nhanh); liên kết sang hộp thoại Thiết lập trang.','P1'],
+ ['Co giãn','Số trang trên một tờ (1, 2, 4, 6, 8, 16); co theo khổ giấy (ví dụ tài liệu A4 in ra A5).','P1'],
+ ['Tùy chọn in','In màu nền và ảnh nền; in văn bản ẩn; cập nhật trường và mục lục trước khi in; in bản nháp chất lượng thấp – P2.','P1/P2'],
+],[1900,6492,1400])
+H2('4.11. Chế độ xem và tab Xem (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Bố cục in','Chế độ mặc định, hiển thị trang giấy đúng bản in: lề, đầu/chân trang, viền trang, cột, đối tượng; ẩn/hiện khoảng trắng giữa các trang.','P1'],
+ ['Chế độ đọc','Toàn màn hình, ẩn Ribbon; lật trang bằng phím/chuột; độ rộng cột chữ (hẹp, mặc định, rộng); màu trang (trắng, nâu nhạt, đảo màu tối); phóng to ảnh, bảng khi bấm.','P1'],
+ ['Bố cục web','Hiển thị không ngắt trang, chữ tự xuống dòng theo cửa sổ; nền và ảnh như trang web.','P1'],
+ ['Dàn ý','Hiển thị theo cấp Heading; chọn số cấp hiển thị; nâng/hạ cấp, chuyển lên/xuống cả mục; thu gọn/mở rộng; chỉ hiện dòng đầu; ẩn/hiện định dạng.','P1'],
+ ['Bản nháp','Chỉ văn bản, không hiển thị đầu/chân trang và đối tượng nổi; hiện ngắt trang, ngắt section dạng đường kẻ để chỉnh nhanh.','P1'],
+ ['Chế độ tập trung','Ẩn Ribbon và thanh công cụ, chỉ còn trang soạn thảo; trình đọc nâng cao (giãn chữ, tô dòng đang đọc, đọc to) – P3.','P2/P3'],
+ ['Di chuyển trang','Cuộn dọc; lật ngang từng trang (side to side) kèm hình thu nhỏ.','P1/P2'],
+ ['Hiển thị','Thước ngang/dọc; đường lưới; ngăn Dẫn hướng (Heading, hình thu nhỏ trang, kết quả tìm kiếm); hiện/ẩn ký tự định dạng (¶), ranh giới văn bản, vùng cắt.','P1'],
+ ['Thu phóng','Hộp thoại thu phóng; 100%; một trang; nhiều trang; độ rộng trang; độ rộng văn bản; thanh trượt trên thanh trạng thái; Ctrl + con lăn chuột.','P1'],
+ ['Cửa sổ','Cửa sổ mới cho cùng tài liệu; sắp xếp tất cả; chia đôi cửa sổ; xem song song hai tài liệu, cuộn đồng bộ, đặt lại vị trí; chuyển cửa sổ.','P1 (xem song song: P2)'],
+ ['Thanh trạng thái','Nút chuyển nhanh Chế độ đọc, Bố cục in, Bố cục web; số trang, số section, số từ; người dùng chọn mục hiển thị.','P1'],
+],[1900,6492,1400])
+H2('4.12. Rà soát trong Xem trước khi in và Chế độ đọc (P1)')
+P('Người rà soát thường đọc tài liệu ở dạng trang hoàn chỉnh. Vì vậy, ngoài tab Xem lại, các lệnh rà soát chính được đưa vào thanh công cụ Rà soát nổi trong vùng Xem trước khi in, Chế độ đọc và chế độ tập trung, để không phải quay lại chế độ soạn thảo.')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Nhận xét','Bôi đen văn bản hoặc bấm vào vị trí trên trang xem trước để chèn nhận xét; trả lời, sửa, xóa, đánh dấu đã giải quyết; đi tới nhận xét trước/sau; ngăn Nhận xét mở bên phải bản xem trước; @ nhắc tên người rà soát – P3.','P1'],
+ ['Theo dõi thay đổi','Bật/tắt theo dõi thay đổi (Ctrl+Shift+E) ngay trong xem trước; sửa nhanh văn bản tại chỗ (chèn, xóa, thay từ) được ghi nhận là thay đổi có tên tác giả và thời gian; khóa theo dõi bằng mật khẩu.','P1'],
+ ['Chấp nhận/Từ chối','Đi tới thay đổi trước/sau; chấp nhận hoặc từ chối từng thay đổi, tất cả thay đổi hiển thị, tất cả thay đổi của một người, hoặc chấp nhận tất cả và tắt theo dõi; ngăn Danh sách sửa đổi tóm tắt số lượng chèn/xóa/định dạng/nhận xét.','P1'],
+ ['Hiển thị đánh dấu','Chọn chế độ: Đánh dấu đơn giản, Tất cả đánh dấu, Không đánh dấu (bản cuối), Bản gốc; hiển thị sửa đổi trong bóng chú thích lề phải hoặc ngay trong dòng; lọc theo loại (chèn/xóa, định dạng, nhận xét) và theo người rà soát; mỗi người một màu.','P1'],
+ ['Tô sáng và ghi chú nhanh','Tô sáng văn bản, đánh dấu cần xem lại; ghi chú tay bằng bút/chuột trên trang (lưu như nhận xét) – P3.','P2/P3'],
+ ['In và xuất kèm rà soát','Bản xem trước phản ánh đúng chế độ đánh dấu đang chọn; in/xuất PDF kèm hoặc không kèm đánh dấu và nhận xét; in riêng danh sách đánh dấu; bóng chú thích tự thu nhỏ trang để vừa lề khi in.','P1'],
+ ['Bảo vệ khi rà soát','Khi tài liệu ở chế độ hạn chế “chỉ nhận xét” hoặc “chỉ theo dõi thay đổi”, thanh Rà soát chỉ bật đúng các lệnh được phép.','P1'],
+],[1900,6492,1400])
+H2('4.13. Vẽ hình và đối tượng đồ họa (P1)')
+P('Writer cho phép vẽ hình trực tiếp trên trang như trong Word (Chèn > Hình khối). Bộ máy vẽ hình là thành phần dùng chung, nên Sheet và Slide có cùng thư viện hình và cùng tab Định dạng hình. Hình được lưu dạng DrawingML để mở, sửa đúng trong Microsoft Office.')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Thư viện hình','Hình dùng gần đây; Đường kẻ (thẳng, mũi tên, hai đầu mũi tên, đường cong, đường nối gấp khúc/cong, tự do, vẽ nguệch ngoạc); Hình chữ nhật (thường, bo góc, cắt góc); Hình cơ bản (tròn, elip, tam giác, hình thoi, ngũ giác, lục giác, hình trụ, khối lập phương, trái tim, mặt trăng, ngoặc…); Mũi tên khối; Hình phương trình (+, −, ×, ÷, =); Lưu đồ (Flowchart); Sao và băng rôn; Chú thích (Callout).','P1'],
+ ['Vẽ và chỉnh dáng','Kéo để vẽ; giữ Shift vẽ đúng tỷ lệ (vuông, tròn, đường 45°); Ctrl vẽ từ tâm; điểm điều chỉnh màu vàng để đổi dáng hình (bo góc, đầu mũi tên…); xoay tự do và theo bước 15°; lật ngang/dọc; đổi hình sang hình khác giữ nguyên định dạng.','P1'],
+ ['Sửa điểm (Edit Points)','Thêm, xóa, kéo điểm; điểm góc, điểm trơn, điểm thẳng; mở/đóng đường; chuyển hình bất kỳ thành hình tự do.','P2'],
+ ['Đường nối','Đường nối thẳng, gấp khúc, cong gắn vào điểm nối của hình; tự bám theo khi di chuyển hình – dùng để vẽ sơ đồ, lưu đồ.','P1'],
+ ['Khung vẽ (Drawing Canvas)','Gom nhiều hình trong một khung, di chuyển và bao quanh văn bản như một đối tượng; tùy chọn tự tạo khung vẽ khi chèn hình.','P2'],
+ ['Văn bản trong hình','Thêm/sửa chữ trong hình và hộp văn bản; căn ngang/dọc, hướng chữ, lề trong; tự co hình theo chữ hoặc chữ tràn; liên kết hộp văn bản để chữ chảy tiếp – P2.','P1'],
+ ['Kiểu và tô màu','Bộ sưu tập kiểu hình nhanh; tô màu đơn, chuyển sắc, ảnh, họa tiết, độ trong suốt; đường viền (màu, độ dày, nét đứt, kiểu đầu mũi tên); công cụ chọn màu; đặt làm kiểu hình mặc định.','P1'],
+ ['Hiệu ứng hình','Bóng đổ, phản chiếu, phát sáng, viền mềm – P1; vát cạnh, xoay 3-D – P2.','P1/P2'],
+ ['Chữ nghệ thuật','Kiểu chữ nghệ thuật (WordArt) cho chữ trong hình: tô chữ, viền chữ, hiệu ứng, uốn cong chữ (Transform) – P2.','P1/P2'],
+ ['Sắp xếp và bố trí','Vị trí trên trang; kiểu bao quanh văn bản (cùng dòng, hình vuông, sát, xuyên qua, trên–dưới, sau chữ, trước chữ); neo vào đoạn, khóa neo; đưa lên trước/ra sau; ngăn Chọn (ẩn/hiện, đổi tên, sắp thứ tự); căn và phân bố đều; nhóm/bỏ nhóm; lưới và đường căn thông minh.','P1'],
+ ['Kích thước','Nhập chiều cao, chiều rộng chính xác (cm), khóa tỷ lệ; kích thước tương đối theo trang hoặc lề.','P1'],
+ ['Gộp hình','Hợp nhất, kết hợp, phân mảnh, giao, trừ hình (Merge Shapes).','P2'],
+ ['Vẽ tay (tab Vẽ)','Bút, bút chì, bút tô sáng, tẩy bằng chuột/bút cảm ứng; chuyển nét vẽ tay thành hình chuẩn – P3.','P2/P3'],
+],[1900,6492,1400])
+H2('4.14. Các chức năng thông dụng khác của trình soạn thảo')
+P('Đối chiếu với các tab lệnh của Microsoft Word, bổ sung các chức năng người dùng văn phòng thường dùng chưa nêu ở các mục trên:')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Trang đầu','Ngăn Bộ nhớ tạm lưu nhiều mục (tới 24 mục) để dán lần lượt; Dán đặc biệt (văn bản không định dạng, HTML, ảnh); sắp xếp đoạn văn/danh sách theo A–Z, số, ngày; chọn văn bản có định dạng tương tự; chữ hoa nhỏ (Small Caps), chữ ẩn, giãn cách ký tự; đổi chữ hoa/thường đủ chiều (xem Mục 4.17).','P1'],
+ ['Ngắt và đánh số trang','Các loại ngắt: trang, cột, ngắt dòng bao quanh đối tượng, section (trang mới, liên tục, trang chẵn, trang lẻ); định dạng số trang theo section (i, ii, iii / 1, 2, 3 / a, b, c), “Trang x/y”, số trang gồm số chương.','P1'],
+ ['Trường (Field)','Chèn trường: số trang, tổng số trang, ngày tạo/ngày lưu/ngày in, tên tệp và đường dẫn, tác giả, thuộc tính tài liệu, số từ; cập nhật trường (F9); khóa trường; xem mã trường.','P1'],
+ ['Phần nhanh và văn bản tự động','Lưu đoạn văn, bảng, logo, khối chữ ký thành Phần nhanh (Quick Parts/AutoText) để chèn lại; chèn văn bản từ tệp khác (gộp tài liệu).','P2'],
+ ['Ảnh chụp màn hình','Chèn ảnh chụp một cửa sổ đang mở hoặc vùng màn hình.','P2'],
+ ['Biểu mẫu','Điều khiển nội dung: ô đánh dấu, danh sách thả xuống, chọn ngày, ô văn bản có chữ gợi ý; khóa biểu mẫu chỉ cho điền.','P2'],
+ ['Đánh số dòng','Đánh số dòng liên tục, theo trang hoặc theo section; bỏ đánh số cho đoạn chọn (văn bản pháp lý, hợp đồng).','P2'],
+ ['Nhúng font','Nhúng font vào tệp DOCX khi lưu (chỉ ký tự đã dùng) để mở trên máy khác không thiếu font, tôn trọng quyền nhúng của font.','P2'],
+ ['Ngôn ngữ và trợ năng','Đặt ngôn ngữ kiểm tra chính tả cho đoạn chọn; kiểm tra trợ năng (thiếu văn bản thay thế cho ảnh, bảng thiếu hàng tiêu đề); văn bản thay thế (Alt Text) cho ảnh, hình.','P2'],
+ ['Kiểm tra trước chia sẻ','Kiểm tra tài liệu: tìm và xóa nhận xét, thay đổi chưa xử lý, thuộc tính cá nhân, văn bản ẩn; kiểm tra tương thích với định dạng cũ.','P2'],
+ ['Phục hồi','Khôi phục tài liệu chưa lưu; khoảng thời gian tự phục hồi cấu hình được; lịch sử phiên bản cục bộ xem và khôi phục.','P1'],
+ ['Gộp tài liệu rà soát','Gộp (Combine) nhận xét và thay đổi từ nhiều bản rà soát của nhiều người vào một tài liệu.','P2'],
+ ['Đọc to, từ điển, dịch','Đọc to văn bản (giọng tiếng Việt của hệ điều hành); từ đồng nghĩa; dịch văn bản (cần Internet, tùy chọn).','P3'],
+ ['Chữ ký','Dòng chữ ký; chèn ảnh chữ ký; ký số tài liệu bằng chứng thư số – cần đánh giá riêng.','P3'],
+],[1900,6492,1400])
+H2('4.15. Ký hiệu và ký tự đặc biệt (P1)')
+P('Lệnh Chèn > Ký hiệu hoạt động như Word: nút thả xuống hiện 20 ký hiệu dùng gần đây để chèn nhanh, và mục “Ký hiệu khác…” mở hộp thoại Ký hiệu gồm hai thẻ. Thành phần này dùng chung cho Writer, Sheet (chèn vào ô, thanh công thức) và Slide.')
+T(['Thành phần','Chức năng','Ưu tiên'],[
+ ['Thẻ Ký hiệu','Lưới ký hiệu theo phông; chọn phông (mọi phông cài trên máy, kể cả phông ký hiệu); chọn nhóm con Unicode (Latin, Hy Lạp, Kirin, Mũi tên, Toán học, Hình học, Ký hiệu tiền tệ, Dấu câu tổng quát, Hình hộp, Dingbats…); danh sách ký hiệu dùng gần đây; ô tìm theo tên ký hiệu (ví dụ “mũi tên”, “độ”, “đánh dấu”) – P2.','P1'],
+ ['Mã ký tự','Hiển thị tên và mã của ký hiệu đang chọn; nhập mã để nhảy đến ký hiệu; chọn hệ mã Unicode (hex) hoặc ASCII (thập phân); trong văn bản gõ mã hex rồi nhấn Alt+X để đổi thành ký tự và ngược lại.','P1'],
+ ['Thẻ Ký tự đặc biệt','Gạch ngang dài (—), gạch ngang ngắn (–), gạch nối không ngắt, gạch nối tùy chọn, khoảng trắng dài, khoảng trắng ngắn, khoảng trắng 1/4, khoảng trắng không ngắt, bản quyền ©, đã đăng ký ®, nhãn hiệu ™, mục §, đoạn ¶, dấu ba chấm …, ngoặc kép/ngoặc đơn mở–đóng, ngắt tùy chọn độ rộng 0, không ngắt độ rộng 0; mỗi dòng hiển thị phím tắt tương ứng.','P1'],
+ ['Gán phím tắt và tự sửa','Từ hộp thoại: gán phím tắt riêng cho ký hiệu; tạo mục Tự sửa (AutoCorrect) để gõ chuỗi thay bằng ký hiệu.','P1'],
+ ['Tự sửa mặc định','(c) → ©, (r) → ®, (tm) → ™, ... → …, -- → –, --> → →, <-- → ←, ==> → ⇒, <== → ⇐, <=> → ⇔, 1/2 → ½, 1/4 → ¼, 3/4 → ¾, ngoặc kép thẳng → ngoặc kép cong (tùy chọn); người dùng thêm/bớt được.','P1'],
+ ['Phím tắt sẵn có','Ctrl+Alt+C ©, Ctrl+Alt+R ®, Ctrl+Alt+T ™, Ctrl+Alt+. …, Ctrl+Alt+dấu trừ (bàn phím số) —, Ctrl+dấu trừ (bàn phím số) –, Ctrl+Shift+Space khoảng trắng không ngắt, Ctrl+Shift+dấu gạch nối gạch nối không ngắt, Shift+Enter ngắt dòng, Ctrl+Enter ngắt trang.','P1'],
+ ['Bộ ký hiệu thông dụng','Toán: ± × ÷ ≤ ≥ ≠ ≈ ∞ √ ∑ ∏ ∫ π ° ‰ µ Ω Δ; tiền tệ: ₫ $ € £ ¥; đánh dấu: ☐ ☑ ☒ ✓ ✔ ✗ ✘; mũi tên: ← → ↑ ↓ ↔ ⇒ ⇔; đầu dòng: • ◦ ▪ ■ □ ► ◆ ★ ☆; chỉ số: ² ³ ¹ ₁ ₂; phân số ½ ⅓ ¼ ¾; số La Mã dạng ký tự Unicode (U+2160–U+217F); khác: № © ® ™ § ¶ † ‡. Trình bày thành bảng chọn nhanh “Ký hiệu thường dùng” bên cạnh danh sách gần đây.','P1'],
+ ['Ký tự đặc biệt trong Tìm/Thay thế','Menu “Đặc biệt” chèn mã tìm: dấu đoạn (^p), tab (^t), ngắt dòng (^l), ngắt trang (^m), ngắt section (^b), khoảng trắng không ngắt (^s), gạch ngang dài/ngắn (^+ / ^=), bất kỳ ký tự (^?), bất kỳ chữ số (^#), bất kỳ chữ cái (^$), dấu chú thích, trường, ảnh.','P1'],
+ ['Hiển thị ký tự ẩn','Nút ¶ hiện/ẩn dấu đoạn, tab (→), khoảng trắng (·), khoảng trắng không ngắt (°), gạch nối tùy chọn, ngắt trang/section, văn bản ẩn; tùy chọn chọn loại ký tự luôn hiển thị.','P1'],
+ ['Phông dự phòng và tương thích','Khi phông hiện hành không có ký hiệu, tự dùng phông dự phòng mã nguồn mở (ví dụ họ Noto Symbols) để hiển thị và xuất PDF; lưu DOCX giữ đúng ký hiệu theo Unicode và ký hiệu theo phông (w:sym) để mở đúng trong Microsoft Word.','P1'],
+ ['Phương trình và ký hiệu toán','Ký hiệu toán học dùng trong trình soạn phương trình (phân số, căn, tích phân, ma trận) – xem phương trình ở Mục 4.5.','P2'],
+],[1900,6492,1400])
+
+# ---------------- 5 SHEET ----------------
+H2('4.16. Viền trang, khung mẫu và trang bìa nâng cao (P1)')
+P('Mở rộng Mục 4.5 theo hộp thoại Viền và tô nền của Word: người dùng có nhiều kiểu đường viền, khung mẫu và họa tiết để làm trang bìa, khung văn bản hành chính, giấy khen, thiệp.')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Kiểu thiết lập','Không viền; Hộp; Bóng; 3-D (nổi/chìm); Tùy chỉnh – bật/tắt riêng cạnh trên, dưới, trái, phải bằng sơ đồ xem trước bấm được.','P1'],
+ ['Kiểu nét (khoảng 24 kiểu)','Đơn; chấm; gạch; gạch–chấm; gạch–chấm–chấm; đôi; ba; đậm ngoài mảnh trong và mảnh ngoài đậm trong (khoảng hở nhỏ, vừa, lớn); mảnh–đậm–mảnh; gợn sóng; gợn sóng đôi; gạch xiên; nổi 3-D; chìm 3-D; lồi; lõm.','P1'],
+ ['Màu và độ dày','Màu theo bảng màu chủ đề và màu tùy chọn; độ dày 1/4 – 6 pt cho nét, 1 – 31 pt cho viền họa tiết.','P1'],
+ ['Viền họa tiết (Art)','Thư viện viền họa tiết tự thiết kế: hoa văn trống đồng, hoa sen, mây, sóng nước, lá, dây leo, sao, ngôi sao năm cánh, hình học, chấm bi; họa tiết ở bốn góc (góc hoa văn, góc vuông kép, góc lượn); mỗi họa tiết đơn sắc đổi được màu hoặc nhiều màu.','P1 (bộ cơ bản 20 mẫu), P2 (mở rộng)'],
+ ['Khung mẫu (gallery)','Bộ khung dựng sẵn chọn nhanh: khung hành chính viền đôi, khung luận văn đậm ngoài mảnh trong, khung giấy khen hoa văn góc, khung báo cáo mảnh ngoài đậm trong, khung hiện đại một cạnh trái đậm; xem trước thu nhỏ; lưu khung tự tạo thành mẫu.','P1'],
+ ['Phạm vi và vị trí','Toàn tài liệu; section hiện hành; chỉ trang đầu section; mọi trang trừ trang đầu; đo từ mép giấy hoặc từ chữ, lề từng cạnh (pt); bao đầu/chân trang; luôn hiển thị phía trước.','P1'],
+ ['Viền đoạn văn và ô','Cùng bộ kiểu nét áp dụng cho đoạn văn, vùng chữ, ô bảng; đường kẻ ngang nhanh (gõ --- , === , ___ rồi Enter).','P1'],
+ ['Trang bìa mẫu','Bộ trang bìa tự thiết kế kết hợp khung, họa tiết góc, khối màu và ô nhập (tên cơ quan, tiêu đề, tác giả, ngày); thay mẫu không mất nội dung đã nhập.','P1'],
+],[1900,6492,1400])
+H2('4.17. Đổi kiểu chữ hoa/thường (P1)')
+BL([
+ 'Đủ 5 chiều chuyển đổi như Word: Viết hoa đầu câu; chữ thường; CHỮ HOA; Viết Hoa Mỗi Từ; đảo hoa/thường.',
+ 'Shift+F3 xoay vòng: chữ thường → CHỮ HOA → Viết Hoa Mỗi Từ → chữ thường; giữ nguyên vùng chọn sau khi đổi để đổi tiếp.',
+ 'Xử lý đúng tiếng Việt có dấu (ví dụ “đường” ↔ “ĐƯỜNG”), không làm mất định dạng, nhận xét và theo dõi thay đổi trong vùng chọn.',
+ 'Định dạng hiển thị không đổi dữ liệu: Small Caps, All Caps trong hộp thoại Phông chữ; dùng chung cho ô Sheet và hộp văn bản Slide.',
+])
+H2('4.18. Bố cục trang đầy đủ (tab Bố cục) (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Lề','Mẫu lề: Thông thường, Hẹp, Vừa, Rộng, Đối xứng (gương), Văn bản hành chính (trên 2 cm, dưới 2 cm, trái 3 cm, phải 1,5 cm); lề tùy chỉnh; lề đóng gáy và vị trí gáy (trái/trên); dùng làm mặc định.','P1'],
+ ['Hướng và khổ giấy','Dọc/ngang theo section; A4, A3, A5, B5, Letter, Legal và khổ tùy chỉnh; nguồn giấy cho trang đầu/trang khác.','P1'],
+ ['Nhiều trang','Bình thường; lề đối xứng; 2 trang trên một tờ; gấp sách (book fold) với số trang mỗi tập.','P1/P2'],
+ ['Cột','Một, hai, ba cột, cột trái/phải hẹp; số cột tùy chọn, độ rộng và khoảng cách từng cột, đường phân cách giữa cột; áp dụng từ vị trí con trỏ trở đi.','P1'],
+ ['Ngắt','Trang, cột, dòng bao quanh; section trang mới, liên tục, trang chẵn, trang lẻ.','P1'],
+ ['Bố cục section','Section bắt đầu (liên tục/trang mới/chẵn/lẻ); căn dọc trang (trên, giữa, đều, dưới); đánh số dòng; viền trang theo section.','P1'],
+ ['Đầu/chân trang','Bộ mẫu đầu trang, chân trang (trống, ba cột, có đường kẻ, có tên tài liệu và số trang); khác trang đầu; khác trang chẵn/lẻ; liên kết với section trước; khoảng cách đầu trang/chân trang từ mép giấy; tab căn trái–giữa–phải trong đầu/chân trang.','P1'],
+ ['Số trang','Vị trí: đầu trang, cuối trang, lề trang, vị trí con trỏ; căn trái/giữa/phải; mẫu: số đơn, “Trang X”, “Trang X/Y”, số có đường kẻ; định dạng 1,2,3 / i,ii,iii / I,II,III / a,b,c; kèm số chương; bắt đầu từ số bất kỳ hoặc nối tiếp section trước; bỏ số trang trang bìa.','P1'],
+ ['Đoạn văn','Thụt lề trái/phải và giãn trước/sau ngay trên tab Bố cục.','P1'],
+ ['Sắp xếp đối tượng','Vị trí trên trang (9 vị trí mẫu), kiểu bao quanh văn bản, đưa lên trước/ra sau, căn chỉnh, nhóm, xoay.','P1'],
+ ['Gạch nối','Tự động/thủ công ngắt từ cuối dòng – chủ yếu cho tiếng Anh.','P3'],
+ ['Hộp thoại Thiết lập trang','Ba thẻ Lề, Giấy, Bố cục giống Word, có ô Áp dụng cho: toàn tài liệu / section này / từ điểm này trở đi; xem trước trang.','P1'],
+],[1900,6492,1400])
+H2('4.19. Tab Xem lại mở rộng – duyệt và xử lý thay đổi (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Hiệu đính','Chính tả và ngữ pháp; từ đồng nghĩa; đếm từ; kiểm tra trợ năng.','P1/P2'],
+ ['Nhận xét','Mới; xóa (một/tất cả/tất cả đang hiển thị); trước; sau; hiện nhận xét (theo bóng chú/danh sách); trả lời; đánh dấu đã giải quyết.','P1'],
+ ['Theo dõi','Bật/tắt theo dõi (cho mọi người/chỉ của tôi); khóa theo dõi bằng mật khẩu; hiển thị: Đánh dấu đơn giản, Tất cả, Không đánh dấu, Bản gốc; Hiện đánh dấu: chèn và xóa, định dạng, nhận xét, theo từng người rà soát; bóng chú hoặc trong dòng.','P1'],
+ ['Ngăn Xem lại','Ngăn dọc/ngang liệt kê toàn bộ thay đổi và nhận xét theo thứ tự, có tổng số theo loại (chèn, xóa, định dạng, nhận xét), người sửa, thời gian; bấm để nhảy tới vị trí.','P1'],
+ ['Duyệt từng thay đổi','Nút Trước/Sau đi lần lượt qua thay đổi đang chờ, tô sáng vị trí hiện hành, thanh thông tin “Thay đổi 3/12 – Chèn – tên người – thời gian”.','P1'],
+ ['Chấp nhận','Chấp nhận thay đổi này; chấp nhận và chuyển tới thay đổi tiếp; chấp nhận tất cả thay đổi đang hiển thị (lọc theo người/loại); chấp nhận tất cả; chấp nhận tất cả và dừng theo dõi.','P1'],
+ ['Từ chối','Tương tự chấp nhận: từ chối thay đổi này; từ chối và chuyển tiếp; tất cả đang hiển thị; tất cả; tất cả và dừng theo dõi.','P1'],
+ ['Menu chuột phải','Trên thay đổi: Chấp nhận/Từ chối; trên nhận xét: Trả lời, Giải quyết, Xóa.','P1'],
+ ['So sánh và gộp','So sánh hai phiên bản thành tài liệu có đánh dấu; gộp bản rà soát của nhiều người.','P2'],
+ ['Bảo vệ','Chặn tác giả khác; giới hạn chỉnh sửa (chỉ đọc, chỉ nhận xét, chỉ theo dõi thay đổi, chỉ điền biểu mẫu); vùng ngoại lệ.','P1/P2'],
+ ['Tham khảo Google Docs','Chế độ Gợi ý (Suggesting) tương đương theo dõi thay đổi; lịch sử phiên bản có tên; gán nhận xét cho người khác (@tên) – P2/P3 khi có cộng tác.','P2/P3'],
+],[1900,6492,1400])
+H2('4.20. Tab Xem – hiển thị hỗ trợ soạn thảo (bổ sung 4.11) (P1)')
+BL([
+ 'Ranh giới văn bản (Text Boundaries): hiện khung mờ vùng chữ trong lề, vùng đầu/chân trang; hiện viền mép trang (Page Border hint) để căn chỉnh nội dung.',
+ 'Đường lưới dòng (Gridlines): kẻ các dòng ngang mờ như giấy kẻ ô ly, khoảng cách theo giãn dòng hoặc cấu hình (Lưới vẽ: ngang, dọc, khoảng cách, bám lưới).',
+ 'Vạch cắt góc lề (crop marks); hiện vùng trắng giữa các trang hoặc gộp liền (bấm đúp giữa hai trang).',
+ 'Ký tự định dạng: ¶, dấu cách, tab, ngắt trang, ngắt section, văn bản ẩn; chọn từng loại trong Tùy chọn.',
+ 'Thu phóng nhanh: Một trang, Nhiều trang, Độ rộng trang; chia cửa sổ; cửa sổ mới; xem song song.',
+])
+H2('4.21. Thao tác bảng trực quan bằng chuột (P1)')
+BL([
+ 'Nút chọn bảng: rê chuột vào bảng hiện ô vuông có dấu bốn mũi tên ở góc trên bên trái; bấm để chọn toàn bảng, kéo để di chuyển bảng; ô vuông nhỏ ở góc dưới phải để co giãn cả bảng.',
+ 'Dấu cộng chèn nhanh: rê chuột lên đầu đường kẻ giữa hai cột (phía trên bảng) hoặc đầu đường kẻ giữa hai hàng (bên trái bảng) hiện vòng tròn dấu +; bấm để chèn cột/hàng tại vị trí đó.',
+ 'Chọn cả cột/hàng: rê lên mép trên của cột hiện mũi tên đen chỉ xuống, bấm chọn cả cột (kéo để chọn nhiều cột); rê ra mép trái hàng hiện mũi tên chéo, bấm chọn cả hàng.',
+ 'Kéo đường kẻ để đổi độ rộng cột, chiều cao hàng; bấm đúp đường kẻ cột để tự vừa nội dung.',
+ 'Menu chuột phải trong bảng: Chèn cột bên trái/bên phải, hàng bên trên/bên dưới, chèn ô; Xóa ô/hàng/cột/bảng; Chọn ô/hàng/cột/bảng; Gộp ô, Tách ô; Phân phối đều; Viền; Thuộc tính bảng.',
+ 'Phím: Tab ở ô cuối tự thêm hàng; Alt+Shift+↑/↓ di chuyển hàng; Ctrl+Shift+Enter tách bảng.',
+])
+H2('4.22. Ngắt trang, ngắt section và phân trang (P1)')
+T(['Loại','Hành vi như Word','Ưu tiên'],[
+ ['Ngắt trang (Ctrl+Enter)','Nội dung sau điểm ngắt sang đầu trang kế; hiện dấu “Ngắt trang” khi bật ¶ và trong chế độ Bản nháp; chọn dấu rồi Delete để xóa.','P1'],
+ ['Ngắt cột (Ctrl+Shift+Enter)','Trong vùng nhiều cột, nội dung sau điểm ngắt sang đầu cột kế.','P1'],
+ ['Ngắt dòng bao quanh','Kết thúc dòng hiện tại, chữ tiếp theo xuống dưới ảnh/hình đang bao quanh.','P1'],
+ ['Section – Trang kế tiếp','Bắt đầu section mới ở trang mới: đổi hướng giấy, lề, đầu/chân trang, đánh số trang riêng.','P1'],
+ ['Section – Liên tục','Section mới ngay trên cùng trang, dùng để đổi số cột giữa trang.','P1'],
+ ['Section – Trang chẵn / Trang lẻ','Section mới bắt đầu ở trang chẵn/lẻ kế tiếp, tự chèn trang trống nếu cần (in sách, chương mới luôn ở trang lẻ).','P1'],
+ ['Tùy chọn phân trang của đoạn','Kiểm soát dòng mồ côi/góa; Giữ với đoạn sau (mặc định cho Heading); Giữ các dòng cùng nhau; Ngắt trang trước đoạn; Không cho hàng bảng ngắt qua trang; Lặp hàng tiêu đề.','P1'],
+ ['Phân trang tự động','Tự chia trang theo khổ giấy và lề; mỗi trang có đầu trang, chân trang, số trang, viền trang và số dòng riêng; cập nhật khi gõ.','P1'],
+ ['Hiển thị','Ngắt hiện dạng đường kẻ có nhãn (Ngắt trang, Ngắt section (Trang kế tiếp)…) khi bật ¶; Ẩn khoảng trắng giữa các trang; tìm/thay ^m (ngắt trang), ^b (ngắt section).','P1'],
+],[2400,5992,1400])
+H2('4.23. Tab Thiết kế (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Chủ đề (Themes)','Bộ chủ đề tự thiết kế gồm bộ màu, cặp phông tiêu đề/nội dung và hiệu ứng; đổi chủ đề cập nhật toàn bộ Heading, bảng, hình; đặt lại về chủ đề mẫu.','P1'],
+ ['Bộ kiểu (Style Set)','Thư viện định dạng tài liệu xem trước thu nhỏ (Cơ bản, Hành chính, Trang trọng, Hiện đại, Tối giản…) áp dụng đồng loạt cho Title, Heading, Normal; di chuột xem trước trực tiếp.','P1'],
+ ['Màu','Bảng màu chủ đề (6 màu nhấn, màu chữ/nền tối–sáng, siêu liên kết); tạo bộ màu tùy chỉnh.','P1'],
+ ['Phông','Cặp phông Tiêu đề/Nội dung (Times New Roman, Arial, Cambria/Calibri…); tạo cặp phông tùy chỉnh.','P1'],
+ ['Giãn đoạn (Paragraph Spacing)','Mẫu nhanh: Không giãn đoạn, Gọn, Chặt, Mở, Thoáng, Giãn dòng đôi; tùy chỉnh khoảng trước/sau và giãn dòng của kiểu Normal.','P1'],
+ ['Đặt làm mặc định','Lưu chủ đề, bộ kiểu, màu, phông, giãn đoạn hiện tại làm mặc định cho tài liệu mới.','P1'],
+ ['Hình mờ (Watermark)','Mẫu: BẢN NHÁP, MẬT, KHẨN, MẪU, KHÔNG SAO CHÉP; chữ tùy chỉnh (phông, cỡ, màu, bán trong suốt, chéo/ngang); hình mờ ảnh có tỷ lệ và làm mờ; xóa hình mờ; theo section.','P1'],
+ ['Màu trang','Bảng màu chủ đề, màu tùy chỉnh, không màu; hiệu ứng tô (chuyển sắc, họa tiết) – P2; tùy chọn in màu nền.','P1'],
+ ['Viền trang','Mở hộp thoại Viền trang và Khung mẫu (Mục 4.16).','P1'],
+],[1900,6492,1400])
+H2('4.24. Xem trước khi in toàn màn hình (P1)')
+BL(['Mở bằng Ctrl+F2, nút Xem trước trên tab Xem, thanh trạng thái hoặc trang In: tài liệu hiển thị đúng như khi in (ẩn ¶, vạch góc lề, ranh giới, nhãn ngắt), không sửa được chữ.',
+ 'Ribbon riêng gồm 3 tab: Xem trước khi in (In, Thiết lập trang, trang trước/sau, thu phóng Một trang/Độ rộng trang, hiện đánh dấu khi in, Đóng – Esc); Xem lại (Nhận xét mới, Xóa, Giải quyết, Trước/Tiếp, Hiện nhận xét, Theo dõi thay đổi, Hiển thị đánh dấu, Ngăn Xem lại, Chấp nhận/Từ chối, Thay đổi trước/sau, So sánh); Xem (chế độ xem, Thước, Ngăn Dẫn hướng, Ngăn Nhận xét, thu phóng).'])
+H2('4.25. Tab Chèn bổ sung (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Trang','Trang bìa (thư viện mẫu: Hành chính, Luận văn, Báo cáo hiện đại, Giấy khen, Đơn giản – kèm khung viền); Trang trắng; Ngắt trang (menu đủ loại ngắt trang/cột/section).','P1'],
+ ['Bảng','Lưới chọn nhanh, Chèn bảng…, Bảng nhanh (Dự toán, Lịch tháng), Vẽ bảng (P2), Chuyển văn bản thành bảng (P2).','P1'],
+ ['Minh họa','Ảnh (từ máy, thư viện ngoại tuyến – P2); Hình dạng (thư viện hình); Biểu tượng (bộ biểu tượng giấy phép mở, đổi màu theo chủ đề); Sơ đồ (Quy trình, Chu trình, Phân cấp, Danh sách); Biểu đồ; Chụp màn hình (bản cài đặt); Mô hình 3D (P3).','P1'],
+ ['Biểu đồ','Loại: Cột, Cột chồng, Thanh ngang, Đường, Vùng, Tròn, Vành khuyên, Phân tán; bảng dữ liệu sửa trực tiếp (thêm/bớt hàng, chuỗi); tiêu đề, chú giải, nhãn dữ liệu, đường lưới; màu mặc định phân biệt được với người mù màu, màu theo chủ đề hoặc một màu; bấm đúp để sửa lại; dữ liệu lưu cùng biểu đồ; lấy dữ liệu từ Sheet (P2).','P1'],
+],[1900,6492,1400])
+H2('4.26. Sắp xếp đối tượng (P1)')
+T(['Lệnh','Mô tả','Ưu tiên'],[
+ ['Vị trí','Đặt nhanh theo lưới 3×3 trong vùng lề của trang (trên/giữa/dưới × trái/giữa/phải); Cùng dòng với văn bản; Tùy chọn bố trí khác.','P1'],
+ ['Ngắt chữ','Cùng dòng, Hình vuông, Khít, Xuyên qua, Trên và dưới, Sau văn bản, Trước văn bản; chọn phía chữ bao.','P1'],
+ ['Lớp','Đưa lên/xuống một lớp, lên trên cùng/xuống dưới cùng, trước/sau văn bản.','P1'],
+ ['Ngăn Lựa chọn','Danh sách mọi đối tượng: chọn nhanh, Ctrl+chọn nhiều, đổi tên, ẩn/hiện từng đối tượng hoặc tất cả, đổi lớp.','P1'],
+ ['Căn chỉnh','Trái, giữa, phải, trên, giữa dọc, dưới; dàn đều ngang/dọc; căn theo trang, theo lề hoặc theo các đối tượng đã chọn.','P1'],
+ ['Nhóm / Xoay','Nhóm, bỏ nhóm; xoay 90° trái/phải, lật ngang/dọc, xoay góc tùy ý (tay cầm xoay, giữ Shift bước 15°).','P1'],
+ ['Kích thước','Kéo tay cầm đổi cỡ (Shift giữ tỉ lệ); hộp thoại Bố trí (vị trí mm, ngắt chữ, rộng/cao, khóa tỉ lệ, góc xoay); phím mũi tên dịch chuyển, Delete xóa.','P1'],
+],[1900,6492,1400])
+H2('4.27. Hộp thoại Phông chữ (Ctrl+D) (P1)')
+BL(['Thẻ Phông: phông, kiểu chữ (Thường/Nghiêng/Đậm/Đậm nghiêng), cỡ nhập số lẻ (13,5 pt); màu chữ; kiểu gạch chân (đơn, chỉ dưới từ, đôi, đậm, chấm, nét đứt, gợn sóng) và màu gạch chân; hiệu ứng: gạch ngang, gạch ngang đôi, chỉ số trên/dưới, chữ hoa nhỏ, tất cả chữ hoa (không đổi dữ liệu gốc), chữ ẩn (chỉ thấy khi bật ¶, không in).',
+ 'Thẻ Nâng cao: tỉ lệ ngang %, giãn rộng/thu hẹp theo pt, nâng/hạ theo pt, kerning từ cỡ chữ; OpenType: chữ ghép, độ rộng và kiểu chữ số, bộ kiểu dáng.',
+ 'Xem trước trực tiếp; Đặt làm mặc định (chỉ tài liệu này / mọi tài liệu mới); Hiệu ứng văn bản (đổ bóng, viền chữ, phát sáng, phản chiếu).'])
+H2('4.28. Hộp thoại Đoạn văn và Tab (P1)')
+BL(['Chung: căn lề; cấp dàn ý (Văn bản thường, Cấp 1–9) để hiện trên Ngăn Dẫn hướng và vào mục lục mà không cần kiểu Heading; thu gọn khi mở.',
+ 'Thụt lề: trái/phải, đặc biệt Dòng đầu/Treo và ô Bằng; Thụt lề đối xứng (Trong/Ngoài) khi in hai mặt.',
+ 'Giãn cách: trước/sau (pt); giãn dòng Một dòng, 1,5, Hai dòng, Ít nhất, Chính xác, Bội số; không thêm khoảng cách giữa các đoạn cùng kiểu; khung xem trước.',
+ 'Ngắt dòng và trang: kiểm soát dòng mồ côi/góa, giữ với đoạn sau, giữ các dòng cùng nhau, ngắt trang trước đoạn; ngoại lệ: không đánh số dòng, không gạch nối.',
+ 'Nút Tab…: điểm dừng (vị trí cm, căn trái/giữa/phải, dẫn chấm/gạch/gạch liền) cho mẫu đơn; nút Đặt làm mặc định (tài liệu này / mọi tài liệu mới).',
+ 'Thiết lập trang bổ sung: nhập lề theo mm hoặc cm, vị trí gáy trái/trên, Lề đối xứng, 2 trang/tờ, Gấp sách, xem trước hai trang, Áp dụng cho toàn bộ/section/từ đây trở đi, Đặt làm mặc định.'])
+H2('4.29. Đánh số và danh sách nhiều cấp (P1)')
+BL(['Nút Đánh số có menu: định dạng dùng gần đây; thư viện (1. 1) I. A. a) a. i. 01. Điều 1. Câu 1:); Không; tăng/giảm cấp (Tab, Shift+Tab); Định dạng số mới (kiểu số, chữ trước/sau số, số in đậm/màu, căn số); Đặt giá trị (bắt đầu danh sách mới từ số bất kỳ hoặc tiếp tục danh sách phía trên).',
+ 'Đánh số cột STT trong bảng: chọn các ô của cột rồi bấm Đánh số, số tự tăng khi chèn/xóa hàng.',
+ 'Danh sách nhiều cấp 1. – 1.1. – 1.1.1. cho danh sách lồng nhau.'])
+H2('4.30. Đánh số đề mục và mục lục tự động – cách làm đơn giản (P1)')
+BL(['Đề mục: chỉ 3 cấp; đặt cấp bằng nút kiểu, Ctrl+Alt+1/2/3 hoặc Tab/Shift+Tab ở đầu dòng đề mục để hạ/nâng cấp; Ctrl+Shift+N trở về văn bản thường.',
+ 'Đánh số đề mục: một nút bật/tắt với 3 mẫu (1. – 1.1. – 1.1.1.; I. – 1. – a); Chương 1 – 1.1 – 1.1.1). Khi bật lần đầu, số gõ tay ở đầu đề mục được gỡ để không trùng.',
+ 'Mục lục: chèn bằng một lần bấm; tự cập nhật đề mục và số trang mỗi khi tài liệu thay đổi, không cần lệnh Cập nhật; Ctrl+bấm một dòng để tới đề mục.',
+ 'Tùy chỉnh mục lục: mẫu nhanh (Hành chính, Luận văn, Hiện đại, Gạch liền, Không số trang); tiêu đề và căn tiêu đề; số cấp hiển thị; hiện số đề mục, số trang, số trang sát lề phải, kiểu dẫn; từng cấp có phông chữ, cỡ, màu, đậm, nghiêng, HOA, thụt lề, khoảng cách trên riêng.',
+ 'Định dạng của mục lục lưu ngay trong mục lục, không dùng chung kiểu với đề mục nội dung, nên khi tự cập nhật không bị đổi hay nhảy kiểu như các kiểu TOC 1–9 của Word.'])
+H2('4.31. Mở tệp tạo bằng Microsoft Word – chế độ tương thích (P1)')
+BL(['Tệp DOCX tạo bằng Word (kiểu, đánh số, mục lục dạng trường TOC, khung, section) được hiển thị đầy đủ, đúng định dạng gốc; thanh tiêu đề báo Chế độ tương thích.',
+ 'Khi người dùng sửa phần mà P.Office làm khác Word (mục lục, đánh số đề mục, danh sách nhiều cấp, kiểu đề mục), hệ thống hỏi có chuyển phần đó sang cách làm của P.Office hay không; chỉ phần được chuyển mới đổi, phần còn lại giữ nguyên.',
+ 'Lưu lại DOCX vẫn mở đúng trong Word: mục lục P.Office ghi kèm trường TOC, số đề mục ghi bằng danh sách nhiều cấp chuẩn.'])
+H1('5. P.Office Sheet – yêu cầu chức năng')
+IMG('rId11','sheet_ui_mockup.png',CY)
+CAP('Hình 4. Minh họa giao diện P.Office Sheet – Ribbon, thanh công thức, lưới, biểu đồ, tab trang tính và thanh trạng thái')
+H2('5.1. Bố cục Ribbon')
+T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
+ ['Trang đầu','Bộ nhớ tạm; Phông chữ; Căn chỉnh (wrap, gộp ô, hướng chữ); Số; Kiểu (định dạng có điều kiện, định dạng thành bảng, kiểu ô); Ô (chèn, xóa, định dạng); Chỉnh sửa (tổng tự động, điền, xóa, sắp xếp và lọc, tìm và chọn).','P1'],
+ ['Chèn','Bảng; PivotTable (P2); ảnh, hình khối, biểu tượng; biểu đồ; sparkline (P2); liên kết; hộp văn bản, đầu/chân trang; ký hiệu.','P1/P2'],
+ ['Bố cục trang','Chủ đề; Thiết lập trang (lề, hướng, khổ giấy, vùng in, ngắt trang, nền, in tiêu đề); Co giãn vừa trang (rộng, cao, tỷ lệ); Tùy chọn trang tính (xem/in đường lưới, xem/in tiêu đề hàng cột); Sắp xếp đối tượng. Áp dụng cho tất cả trang tính đang chọn (Mục 5.9).','P1'],
+ ['Công thức','Chèn hàm; thư viện hàm theo nhóm; tổng tự động; quản lý tên (Name Manager); truy vết ô tham chiếu/phụ thuộc, hiển thị công thức, kiểm tra lỗi; tính từng bước (P2); tùy chọn tính toán.','P1/P2'],
+ ['Dữ liệu','Nhập từ CSV/TXT; sắp xếp, lọc, lọc nâng cao (P2); tách cột (Text to Columns); xóa trùng lặp; xác thực dữ liệu; hợp nhất (P3); Goal Seek (P2); nhóm, bỏ nhóm, tổng phụ (Subtotal).','P1/P2'],
+ ['Xem lại','Chính tả; nhận xét và ghi chú; bảo vệ trang tính, bảo vệ sổ làm việc, cho phép sửa vùng.','P1'],
+ ['Xem','Chế độ xem sổ làm việc: Thường, Xem ngắt trang, Bố cục trang, Dạng xem tùy chỉnh (P2); Hiển thị: thước, đường lưới, thanh công thức, tiêu đề; Thu phóng: thu phóng, 100%, vừa vùng chọn; Cửa sổ: cửa sổ mới, sắp xếp tất cả, cố định ô (Freeze Panes), chia, ẩn/hiện cửa sổ, xem song song, cuộn đồng bộ, chuyển cửa sổ.','P1'],
+ ['Tab ngữ cảnh','Thiết kế bảng; Biểu đồ (thiết kế, định dạng); PivotTable (phân tích, thiết kế); Định dạng ảnh/hình.','P1/P2'],
+],[1500,6892,1400])
+H2('5.2. Bảng tính và chỉnh sửa')
+BL([
+ 'Workbook nhiều Worksheet; tạo, mở, lưu, đóng; thêm, xóa, đổi tên, tô màu tab, ẩn/hiện, sao chép và di chuyển Sheet.',
+ 'Chọn ô/vùng ô/hàng/cột; thêm/xóa ô, hàng, cột; ẩn/hiện hàng cột; thay đổi độ rộng cột và chiều cao hàng, tự vừa nội dung.',
+ 'Định dạng font, cỡ chữ, màu chữ, màu nền, đường viền; căn ngang/dọc; Wrap Text, Orientation, Indent; kiểu ô (Cell Styles).',
+ 'Gộp ô; định dạng số, tiền tệ, kế toán, ngày, giờ, phần trăm, phân số, khoa học, văn bản và định dạng tùy chỉnh.',
+ 'Dán đặc biệt (Paste Special): chỉ giá trị, công thức, định dạng, độ rộng cột, phép tính, chuyển vị (Transpose); dán liên kết.',
+ 'Format Painter, Clear Formatting, Conditional Formatting (tô ô theo quy tắc, thanh dữ liệu, thang màu, bộ biểu tượng), Freeze Panes, Split, Zoom, Gridlines.',
+ 'Sort, Filter, Remove Duplicates, Data Validation (danh sách thả xuống, khoảng số, ngày, thông báo lỗi), AutoFill (chuỗi số, ngày, tháng, danh sách tùy chỉnh), Find/Replace.',
+ 'Nhận xét và ghi chú trên ô; siêu liên kết; chèn ảnh, hình khối nổi trên lưới.',
+ 'Đi tới đặc biệt (Go To Special): chọn ô trống, ô công thức, hằng số, ô hiển thị, ô khác biệt; ẩn/hiện trang tính; điền chuỗi (Fill Series) theo bước, đến giá trị dừng.',
+ 'Phân tích nhanh (Quick Analysis) khi chọn vùng: gợi ý định dạng, biểu đồ, tổng – P2. Tự điền theo mẫu (Flash Fill) – P3.',
+])
+H2('5.3. Công thức và hàm thông dụng')
+T(['Nhóm','Hàm/phép tính đề xuất','Ưu tiên'],[
+ ['Phép toán','Cộng (+), trừ (-), nhân (*), chia (/), lũy thừa (^), phần trăm (%), nối chuỗi (&), so sánh (=, <>, >, <, >=, <=).','P1'],
+ ['Tổng hợp','SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTBLANK, SUMPRODUCT, SUBTOTAL, PRODUCT, LARGE, SMALL, RANK.EQ, MEDIAN.','P1'],
+ ['Điều kiện, logic','IF, IFS, AND, OR, NOT, IFERROR, IFNA, SWITCH.','P1'],
+ ['Tổng/đếm có điều kiện','SUMIF, SUMIFS, COUNTIF, COUNTIFS, AVERAGEIF, AVERAGEIFS, MAXIFS, MINIFS.','P1'],
+ ['Văn bản','LEFT, RIGHT, MID, LEN, TRIM, CONCAT, TEXTJOIN, UPPER, LOWER, PROPER, TEXT, VALUE, SUBSTITUTE, REPLACE, FIND, SEARCH, REPT, EXACT.','P1'],
+ ['Ngày tháng','TODAY, NOW, DATE, DAY, MONTH, YEAR, DATEDIF, WEEKDAY, WEEKNUM, EDATE, EOMONTH, NETWORKDAYS, WORKDAY, TIME, HOUR, MINUTE.','P1'],
+ ['Làm tròn/số học','ROUND, ROUNDUP, ROUNDDOWN, INT, TRUNC, CEILING, FLOOR, MROUND, ABS, MOD, SQRT, POWER, RAND, RANDBETWEEN.','P1'],
+ ['Tra cứu, tham chiếu','VLOOKUP, HLOOKUP, INDEX, MATCH, XLOOKUP, XMATCH, CHOOSE, ROW, COLUMN, ROWS, COLUMNS, INDIRECT, OFFSET.','P1'],
+ ['Thông tin','ISBLANK, ISNUMBER, ISTEXT, ISERROR, ISNA, NA.','P1'],
+ ['Mảng động','FILTER, SORT, SORTBY, UNIQUE, SEQUENCE; vùng tràn kết quả (spill).','P2'],
+ ['Tài chính','PMT, PV, FV, NPV, IRR, RATE, NPER.','P1 (từ dự thảo 2.8)'],
+ ['Thống kê','STDEV.S, STDEV.P, VAR.S, MODE, PERCENTILE, QUARTILE, CORREL, FORECAST.','P2'],
+],[1900,6492,1400])
+BL([
+ 'Hỗ trợ tham chiếu tương đối, tuyệt đối và hỗn hợp (F4); tham chiếu giữa các Sheet; tên vùng (Named Range) và Name Manager.',
+ 'Tham chiếu có cấu trúc trong bảng (ví dụ Bảng1[Thành tiền]) – P2.',
+ 'Tính toán phụ thuộc giữa các ô và tự động tính lại khi dữ liệu thay đổi; chế độ tính thủ công; cảnh báo tham chiếu vòng.',
+ 'Thông báo lỗi chuẩn (#DIV/0!, #N/A, #NAME?, #REF!, #VALUE!, #NUM!) kèm gợi ý nguyên nhân.',
+ 'Gợi ý hàm khi gõ (tự hoàn thành), chú giải tham số; hộp thoại Chèn hàm có tìm kiếm và mô tả tiếng Việt.',
+ 'Truy vết ô tham chiếu/phụ thuộc bằng mũi tên; tính từng bước (Evaluate Formula) – P2.',
+ 'Thanh công thức (Formula Bar) mở rộng nhiều dòng, Name Box, hiển thị công thức/kết quả và tổng nhanh (Tổng, Trung bình, Đếm, Min, Max) trên thanh trạng thái.',
+])
+H2('5.4. Dữ liệu và phân tích')
+BL([
+ 'Sắp xếp nhiều cấp theo giá trị, màu ô, màu chữ; danh sách sắp xếp tùy chỉnh.',
+ 'Lọc tự động theo giá trị, điều kiện số/ngày/văn bản, theo màu; lọc nâng cao – P2.',
+ 'Tách cột theo ký tự phân cách hoặc độ rộng cố định; xóa trùng lặp; xác thực dữ liệu có danh sách thả xuống.',
+ 'Nhóm/bỏ nhóm hàng cột (Outline) và tổng phụ tự động (Subtotal).',
+ 'Nhập CSV/TXT có chọn bảng mã (UTF-8, Unicode) và ký tự phân cách.',
+ 'PivotTable cơ bản – P2: kéo thả trường vào Hàng, Cột, Giá trị, Bộ lọc; tổng/đếm/trung bình/min/max; nhóm theo ngày; làm mới dữ liệu; kiểu PivotTable.',
+ 'Goal Seek – P2; Hợp nhất dữ liệu (Consolidate), Slicer – P3.',
+])
+H2('5.5. Bảng dữ liệu và biểu đồ')
+BL([
+ 'Format as Table: kiểu bảng, hàng tổng, nút lọc ở tiêu đề; tự mở rộng vùng bảng khi nhập dữ liệu mới.',
+ 'Biểu đồ cột, thanh, đường, tròn, vành khuyên, miền, phân tán (XY) và biểu đồ kết hợp có trục phụ.',
+ 'Chỉnh thành phần biểu đồ: tiêu đề, trục, chú giải, nhãn dữ liệu, đường lưới; kiểu và màu biểu đồ; đổi loại biểu đồ; chọn lại dữ liệu; chuyển hàng/cột.',
+ 'Sparkline (đường, cột, thắng/thua) trong ô – P2.',
+])
+H2('5.6. Chế độ xem trang in (P1)')
+P('Chuyển nhanh bằng tab Xem hoặc ba nút ở thanh trạng thái (Thường, Bố cục trang, Xem ngắt trang). Chế độ xem được lưu riêng cho từng trang tính trong tệp XLSX.')
+T(['Chế độ','Chức năng','Ưu tiên'],[
+ ['Thường','Lưới ô liên tục; sau khi xem trước hoặc in hiển thị đường nét đứt đánh dấu ranh giới trang (có thể tắt).','P1'],
+ ['Xem ngắt trang','Vùng in hiển thị sáng, ngoài vùng in tô xám; nhãn mờ “Trang 1, Trang 2…” trên từng trang; ngắt tự động nét đứt, ngắt thủ công nét liền; kéo đường ngắt để đổi trang (tự đổi tỷ lệ co giãn tương ứng); kéo viền để đổi vùng in; chuột phải chèn/xóa ngắt trang, đặt lại tất cả ngắt trang, đặt/xóa vùng in.','P1'],
+ ['Bố cục trang','Hiển thị từng trang giấy với lề, thước cm; nhập và sửa dữ liệu trực tiếp; bấm vào vùng đầu/chân trang để gõ (trái, giữa, phải) và mở tab ngữ cảnh Đầu trang & Chân trang; kéo lề trên thước; ẩn/hiện khoảng trắng giữa các trang; nhập độ rộng cột, chiều cao hàng theo cm.','P1'],
+ ['Dạng xem tùy chỉnh','Lưu và gọi lại tổ hợp thu phóng, hàng/cột ẩn, bộ lọc, thiết lập in theo tên (ví dụ “In tổng hợp”, “Xem chi tiết”).','P2'],
+ ['Toàn màn hình','Ẩn Ribbon và thanh trạng thái để xem tối đa vùng dữ liệu.','P2'],
+],W)
+H2('5.7. Thiết lập trang in (Page Setup) (P1)')
+P('Hộp thoại Thiết lập trang mở từ tab Bố cục trang, từ trang In hoặc từ chế độ Bố cục trang; gồm bốn thẻ như sau. Các thiết lập được lưu theo từng trang tính trong tệp XLSX.')
+T(['Thẻ','Tùy chọn','Ưu tiên'],[
+ ['Trang','Hướng dọc/ngang; co giãn theo tỷ lệ % (10–400%) hoặc vừa N trang rộng × M trang cao; khổ giấy (A4, A3, A5, Letter, Legal, tùy chỉnh); chất lượng in (dpi); số trang bắt đầu (Tự động hoặc số cụ thể).','P1'],
+ ['Lề','Lề trên, dưới, trái, phải; khoảng cách đầu trang và chân trang đến mép giấy; căn giữa trang theo chiều ngang và/hoặc chiều dọc; xem trước sơ đồ lề.','P1'],
+ ['Đầu trang/Chân trang','Mẫu dựng sẵn; đầu/chân trang tùy chỉnh ba vùng trái–giữa–phải với mã: số trang, tổng số trang, ngày, giờ, đường dẫn, tên tệp, tên trang tính, ảnh (logo); định dạng phông; trang chẵn lẻ khác nhau; trang đầu khác; co giãn theo tài liệu; căn theo lề trang.','P1'],
+ ['Trang tính','Vùng in (nhiều vùng); hàng lặp lại ở đầu mỗi trang, cột lặp lại bên trái; in đường lưới; in đen trắng; chất lượng nháp; in tiêu đề hàng và cột; in nhận xét/ghi chú (không in, cuối trang tính, như hiển thị); hiển thị lỗi ô khi in (như hiển thị, trống, “--”, #N/A); thứ tự trang (xuống rồi sang, sang rồi xuống).','P1'],
+ ['Nút chung','Xem trước khi in, Tùy chọn máy in; khi nhiều trang tính đang được chọn, mọi thay đổi áp dụng cho tất cả trang tính đó (Mục 5.9).','P1'],
+],W)
+H2('5.8. Xem trước khi in và In (P1)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Xem trước','Mở bằng Tệp > In hoặc Ctrl+P / Ctrl+F2; xem từng trang của mọi trang tính sẽ in, chuyển trang trước/sau, nhập số trang; thu phóng trang; hiển thị lề và kéo trực tiếp lề, đầu/chân trang và độ rộng cột ngay trên bản xem trước.','P1'],
+ ['Phạm vi in','In trang tính đang chọn (một hoặc nhiều); in toàn bộ sổ làm việc; in vùng chọn; in bảng đang chọn; bỏ qua vùng in; in từ trang … đến trang ….','P1'],
+ ['Máy in và bản in','Chọn máy in, thuộc tính máy in, số bản, in theo bộ, in một mặt/hai mặt (lật cạnh dài/ngắn, thủ công).','P1'],
+ ['Trang giấy nhanh','Hướng; khổ giấy; lề (Thường, Rộng, Hẹp, Tùy chỉnh lần cuối); co giãn: Không co giãn, Vừa trang tính trên một trang, Vừa tất cả cột trên một trang, Vừa tất cả hàng trên một trang, Tùy chỉnh.','P1'],
+ ['In nhiều trang tính','Các trang tính được chọn hoặc toàn bộ sổ in trong một lệnh in, đúng thiết lập riêng của từng trang tính; số trang liên tục qua các trang tính khi “Số trang bắt đầu” để Tự động, hoặc đánh số lại từ 1 cho từng trang tính (tùy chọn).','P1'],
+ ['Xuất PDF nhiều trang tính','Xuất các trang tính đang chọn/toàn bộ sổ thành một tệp PDF; tùy chọn mỗi trang tính một tệp PDF riêng đặt tên theo tên trang tính.','P1 (tệp riêng: P2)'],
+],W)
+H2('5.9. Làm việc với nhóm trang tính đã chọn (P1)')
+BL([
+ 'Chọn nhiều trang tính: bấm Shift để chọn liên tiếp, Ctrl để chọn rời; chuột phải > Chọn tất cả trang tính; thanh tiêu đề hiển thị “[Nhóm]”, các tab được chọn tô sáng; bấm một tab ngoài nhóm hoặc chuột phải > Bỏ nhóm để thoát.',
+ 'Thiết lập trang theo nhóm: khi đang chọn nhiều trang tính, mọi thay đổi ở tab Bố cục trang, hộp thoại Thiết lập trang và trang In (hướng, khổ giấy, lề, co giãn, đầu/chân trang, căn giữa trang, in đường lưới, in đen trắng…) áp dụng đồng thời cho tất cả trang tính trong nhóm.',
+ 'Vùng in và hàng/cột lặp tiêu đề theo nhóm: cho phép đặt cùng một địa chỉ (ví dụ $1:$3) cho tất cả trang tính trong nhóm – đây là cải tiến so với Excel, vốn chỉ cho đặt từng trang tính; lưu tệp XLSX vẫn ghi riêng cho từng trang tính nên tương thích.',
+ 'Định dạng và nhập liệu theo nhóm: nhập dữ liệu, công thức, định dạng ô, độ rộng cột, chiều cao hàng, chèn/xóa hàng cột tại một trang tính được áp dụng vào cùng vị trí ở mọi trang tính trong nhóm (phù hợp các trang tính cùng mẫu như Tháng 1…Tháng 12).',
+ 'Điền qua các trang tính: sao chép một vùng từ trang tính hiện hành sang các trang tính trong nhóm với lựa chọn Tất cả / Chỉ nội dung / Chỉ định dạng.',
+ 'Sao chép thiết lập trang: lệnh “Áp dụng thiết lập trang cho…” chọn trang tính nguồn và các trang tính đích, chọn nhóm thiết lập cần chép (trang, lề, đầu/chân trang, tùy chọn trang tính) – P2.',
+ 'In và xuất theo nhóm: in hoặc xuất PDF tất cả trang tính trong nhóm bằng một lệnh; bản xem trước hiển thị liên tục trang của mọi trang tính.',
+ 'An toàn: khi đang ở chế độ nhóm, thanh trạng thái hiển thị cảnh báo màu “Đang chỉnh sửa N trang tính”; lệnh Hoàn tác khôi phục thay đổi trên toàn bộ nhóm; tự bỏ nhóm khi lưu nếu người dùng chọn tùy chọn này.',
+ 'Công thức 3-D tham chiếu cùng ô qua nhiều trang tính, ví dụ =SUM(\'Tháng 1:Tháng 12\'!D10).',
+])
+H2('5.10. Bảo vệ')
+BL([
+ 'Khóa/mở khóa ô, ẩn công thức; bảo vệ trang tính có mật khẩu với các quyền được phép (chọn ô, định dạng, chèn hàng…).',
+ 'Bảo vệ cấu trúc sổ làm việc; mã hóa tệp bằng mật khẩu mở.',
+])
+
+# ---------------- 6 SLIDE ----------------
+H2('5.11. Cố định ngăn (Freeze Panes) và chia cửa sổ (P1)')
+T(['Lệnh','Hành vi','Ưu tiên'],[
+ ['Cố định tại ô','Cố định đồng thời các hàng phía trên và các cột bên trái ô đang chọn (chọn C3 → cố định hàng 1–2 và cột A–B); đường kẻ đậm đánh dấu ranh giới.','P1'],
+ ['Cố định hàng trên cùng','Giữ hàng 1 khi cuộn dọc.','P1'],
+ ['Cố định cột đầu tiên','Giữ cột A khi cuộn ngang.','P1'],
+ ['Cố định nhiều hàng/cột','Chọn cả hàng (hoặc cả cột) rồi Cố định để giữ các hàng phía trên (cột bên trái) đó.','P1'],
+ ['Bỏ cố định','Trả lại cuộn bình thường; lệnh đổi tên thành “Bỏ cố định ngăn” khi đang cố định.','P1'],
+ ['Chia cửa sổ (Split)','Chia thành 2 hoặc 4 vùng cuộn độc lập tại ô chọn; kéo thanh chia; bấm đúp để bỏ.','P1'],
+ ['Lưu và in','Lưu trạng thái cố định vào XLSX; khi in dùng “Hàng lặp lại ở đầu trang/Cột lặp lại bên trái” (Mục 5.7).','P1'],
+],[2400,5992,1400])
+H2('5.12. Các chức năng Excel thông dụng bổ sung (theo hướng dẫn sử dụng)')
+T(['Nhóm','Chức năng','Ưu tiên'],[
+ ['Trang đầu – Ô','Chèn/xóa ô (dịch phải/xuống), hàng, cột, trang tính; Định dạng: chiều cao hàng, độ rộng cột, tự vừa, ẩn/hiện, đổi tên, màu tab, khóa ô.','P1'],
+ ['Trang đầu – Sửa','Tự tính tổng (AutoSum ▾: Tổng, Trung bình, Đếm, Lớn nhất, Nhỏ nhất); Điền (xuống, phải, chuỗi); Xóa (tất cả, định dạng, nội dung, nhận xét); Sắp xếp và lọc; Tìm và chọn (Tìm, Thay, Đi tới, Đi tới đặc biệt).','P1'],
+ ['Hộp thoại Định dạng ô','Sáu thẻ: Số, Căn lề (ngang, dọc, xuống dòng, co cho vừa, gộp ô, hướng chữ), Phông, Viền, Tô màu, Bảo vệ.','P1'],
+ ['Tay cầm điền','Kéo góc ô để sao chép hoặc điền chuỗi (1,2,3; Thứ 2…; Tháng 1…; ngày); bấm đúp để điền xuống hết vùng dữ liệu; nút tùy chọn sau khi điền.','P1'],
+ ['Bảng dữ liệu','Định dạng như bảng (Ctrl+T), hàng tổng, nút lọc tiêu đề, tham chiếu có cấu trúc.','P1'],
+ ['Tab Xem','Thường/Xem ngắt trang/Bố cục trang; dạng xem tùy chỉnh; hiện đường lưới, tiêu đề hàng cột, thanh công thức; thu phóng, 100%, thu phóng theo vùng chọn; cửa sổ mới, sắp xếp, cố định ngăn, chia, ẩn/hiện cửa sổ.','P1'],
+ ['Công thức','Hiện công thức (Ctrl+`); truy vết ô tham chiếu và ô phụ thuộc; kiểm tra lỗi; định nghĩa tên, quản lý tên; tính toán tự động/thủ công.','P1'],
+ ['Dữ liệu','Văn bản thành cột; xóa trùng lặp; xác thực dữ liệu; hợp nhất; nhóm/bỏ nhóm và tổng phụ (Subtotal); phân tích What-If (Goal Seek) – P2.','P1/P2'],
+ ['Phím thông dụng','Ctrl+mũi tên, Ctrl+Shift+mũi tên, Ctrl+Space/Shift+Space chọn cột/hàng, Ctrl+; ngày hôm nay, F2 sửa ô, F4 đổi tham chiếu tuyệt đối, Alt+= tự tính tổng, Ctrl+D/Ctrl+R điền, Alt+Enter xuống dòng trong ô.','P1'],
+ ['Tham khảo Google Sheets','Gợi ý tự điền thông minh; lọc theo giá trị nhanh trên tiêu đề; ô đánh dấu (checkbox) trong ô; danh sách thả xuống có màu – P2.','P2'],
+],[1900,6492,1400])
+H2('5.13. Rà soát danh sách tính năng Excel – làm, để sau, bỏ qua (P1/P2/P3)')
+P('Đối chiếu “Cẩm nang tra cứu tính năng Microsoft Excel” (Excel 2019/2021/365) do người dùng cung cấp. Nguyên tắc lọc: giữ các chức năng người dùng văn phòng dùng hằng ngày và làm được gọn trong ứng dụng cục bộ; để sau các chức năng phân tích chuyên sâu tốn nhiều công sức; bỏ qua các chức năng gắn với hệ sinh thái, máy chủ hoặc ngôn ngữ lập trình riêng của Microsoft.')
+T(['Nhóm (tab)','Làm trong bản 1.0 (P1)','Để sau (P2/P3) hoặc bỏ qua'],[
+ ['Giao diện chung','Thanh truy cập nhanh (Lưu, Hoàn tác, Làm lại, tùy thêm nút); Name Box gõ địa chỉ để nhảy tới và đặt tên vùng; thanh công thức; tay cầm điền; tab trang tính; thanh trạng thái tự tính Tổng, Trung bình, Đếm, Lớn nhất, Nhỏ nhất.','–'],
+ ['Tệp','Mới, mở, gần đây, mẫu cục bộ; Lưu XLSX, CSV, xuất PDF; In và xem trước; Tùy chọn: phông mặc định, tính tự động/thủ công, danh sách điền tùy chỉnh; đặt mật khẩu bảo vệ sổ.','P2: mã hóa mật khẩu mở tệp, Đánh dấu hoàn tất, Kiểm tra tài liệu (xóa thông tin ẩn), lưu XLSM giữ nguyên macro. Bỏ qua: OneDrive/SharePoint, xuất XPS, Add-in Solver và Analysis ToolPak, tab Developer.'],
+ ['Trang đầu','Dán đặc biệt (giá trị, công thức, định dạng, chuyển vị); chép định dạng; phông, viền, tô màu; căn lề, xoay chữ, thụt lề, xuống dòng, gộp ô, Căn giữa qua vùng chọn, Co cho vừa ô; định dạng số và mã tùy chỉnh (#,##0 "VNĐ", dd/mm/yyyy, 0000); định dạng có điều kiện (ngưỡng, trùng lặp, thanh dữ liệu, thang màu, bộ biểu tượng); Định dạng thành bảng; kiểu ô; chèn/xóa, tự vừa hàng cột, đổi tên và tô màu tab; Tự tính tổng, Điền, Xóa, Sắp xếp và lọc, Tìm và chọn, Đi tới đặc biệt (ô trống, công thức, lỗi, hằng số).','–'],
+ ['Chèn','Bảng (Ctrl+T); ảnh, hình khối, biểu tượng (dùng chung Writer); biểu đồ cột, thanh, đường, tròn, vành khuyên, vùng, phân tán; liên kết (Ctrl+K) tới ô/trang tính/web; hộp văn bản, đầu/chân trang, ký hiệu.','P2: PivotTable cơ bản, biểu đồ kết hợp có trục phụ, Biểu đồ đề xuất, Sparkline, sơ đồ (SmartArt), phương trình, chụp màn hình. P3: PivotChart, Slicer, Timeline, WordArt.'],
+ ['Bố cục trang','Lề, hướng, khổ, vùng in, ngắt trang, in tiêu đề; Co giãn vừa trang (rộng 1 trang, cao tự động); in/xem đường lưới và tiêu đề hàng cột; sắp xếp đối tượng.','P2: Chủ đề (màu, phông) và ảnh nền trang tính.'],
+ ['Công thức','Khoảng 130 hàm theo Mục 5.3, trong đó đưa nhóm Tài chính (PMT, PV, FV, NPV, IRR, RATE, NPER) lên P1 vì dùng nhiều trong thẩm định dự án; Chèn hàm có mô tả tiếng Việt; Định nghĩa tên và Quản lý tên; Truy vết ô tham chiếu/phụ thuộc; Hiện công thức (Ctrl+`); Tính tự động/thủ công (F9).','P2: mảng động FILTER, UNIQUE, SORT (vùng tràn), OFFSET, AGGREGATE, Tính từng bước (Evaluate Formula), thống kê nâng cao.'],
+ ['Dữ liệu','Sắp xếp nhiều cấp (giá trị, màu); Lọc (Ctrl+Shift+L); Văn bản thành cột; Xóa trùng lặp; Xác thực dữ liệu (danh sách thả xuống, khoảng số, ngày); Nhóm/Bỏ nhóm hàng cột với nút +/−; Nhập CSV/TXT.','P2: Goal Seek, Tổng phụ (Subtotal), Lọc nâng cao. P3: Flash Fill (Ctrl+E), Hợp nhất (Consolidate), Scenario Manager, Data Table, Forecast Sheet. Bỏ qua: Power Query (Get Data từ Web/SQL/thư mục, Refresh All), kết nối dữ liệu ngoài.'],
+ ['Xem lại','Chính tả (F7) có tiếng Việt; ghi chú ô (Notes) và nhận xét có trả lời; Bảo vệ trang tính, Cho phép sửa vùng, Bảo vệ cấu trúc sổ.','P2: Kiểm tra trợ năng. Bỏ qua: @nhắc tên người dùng (cần máy chủ cộng tác), Dịch, Từ điển đồng nghĩa.'],
+ ['Xem','Thường, Xem ngắt trang (kéo đường ngắt), Bố cục trang; thước, đường lưới, thanh công thức, tiêu đề; thu phóng, 100%, vừa vùng chọn; Cố định ngăn, Chia, Cửa sổ mới, Sắp xếp tất cả, Xem song song.','P2: Dạng xem tùy chỉnh. Bỏ qua: Macro (ghi và chạy VBA).'],
+ ['Tab ngữ cảnh','Thiết kế bảng (hàng tổng, tên bảng, chuyển về vùng thường, kiểu bảng); Biểu đồ (thành phần, đổi loại, chọn dữ liệu); Định dạng ảnh/hình (cắt, căn, nhóm, kích thước).','P2: Phân tích và Thiết kế PivotTable, trường tính toán.'],
+ ['Phím tắt','Ctrl+T, Ctrl+Shift+L, Ctrl+1, Ctrl+;, Ctrl+mũi tên, Ctrl+Shift+mũi tên, Ctrl+PageUp/PageDown, Ctrl+D, Ctrl+R, Alt+=, F4, Alt+Enter, Ctrl+`, F2, Ctrl+Alt+V (Dán đặc biệt), Ctrl+G (Đi tới).','P3: Ctrl+E (Flash Fill).'],
+],[1500,4646,3646])
+P('Kết quả lọc: khoảng 85% lệnh trong cẩm nang nằm trong bản 1.0; các mục để sau chủ yếu là công cụ phân tích chuyên sâu (PivotTable, kịch bản, dự báo); các mục bỏ qua gắn với dịch vụ, máy chủ hoặc VBA của Microsoft và không cần cho người dùng cá nhân.')
+H1('6. P.Office Slide – yêu cầu chức năng')
+IMG('rId12','slide_ui_mockup.png',CY)
+CAP('Hình 5. Minh họa giao diện P.Office Slide – Ribbon, danh sách slide, vùng soạn, ghi chú và ngăn hiệu ứng')
+H2('6.1. Bố cục Ribbon')
+T(['Tab','Nhóm lệnh chính','Ưu tiên'],[
+ ['Trang đầu','Bộ nhớ tạm; Trang chiếu (trang mới, bố cục, đặt lại, phần); Phông chữ; Đoạn văn; Vẽ (hình khối, sắp xếp, kiểu nhanh, tô/viền); Chỉnh sửa.','P1'],
+ ['Chèn','Trang mới; bảng; ảnh, hình khối, biểu tượng; sơ đồ (P2); biểu đồ; hộp văn bản, đầu/chân trang, số trang, ngày giờ; ký hiệu; liên kết và hành động; âm thanh, video (P2).','P1/P2'],
+ ['Thiết kế','Chủ đề và biến thể màu/phông; kích thước slide (16:9, 4:3, tùy chỉnh); định dạng nền.','P1'],
+ ['Chuyển tiếp','Bộ hiệu ứng chuyển trang; tùy chọn hướng; thời lượng; âm thanh; chuyển khi bấm hoặc sau thời gian; áp dụng cho tất cả.','P1'],
+ ['Hiệu ứng','Hiệu ứng xuất hiện, nhấn mạnh, biến mất; đường chuyển động (P2); tùy chọn hiệu ứng; bắt đầu, thời lượng, độ trễ; ngăn hiệu ứng; sao chép hiệu ứng.','P1/P2'],
+ ['Trình chiếu','Từ đầu, từ slide hiện tại; chế độ người thuyết trình; ẩn slide; trình chiếu tùy chỉnh, diễn tập thời gian (P2); thiết lập trình chiếu, chọn màn hình.','P1/P2'],
+ ['Xem lại','Chính tả; nhận xét; so sánh bản trình bày (P3).','P1'],
+ ['Xem','Thường, dàn ý, sắp xếp slide, trang ghi chú, chế độ đọc; Slide Master; thước, lưới, đường căn; thu phóng.','P1'],
+ ['Tab ngữ cảnh','Định dạng hình; Định dạng ảnh; Thiết kế bảng, Bố cục bảng; Biểu đồ; Phát lại âm thanh/video (P2).','P1'],
+],[1500,6892,1400])
+H2('6.2. Slide, bố cục và mẫu')
+BL([
+ 'Tạo, nhân bản, xóa, ẩn, sắp xếp slide (kéo thả ở danh sách và chế độ sắp xếp); chia slide thành Phần (Section).',
+ 'Bố cục: tiêu đề, tiêu đề và nội dung, hai cột, so sánh, chỉ tiêu đề, trống, ảnh có chú thích.',
+ 'Slide Master và bố cục tùy chỉnh: sửa phông, màu, logo, chỗ giữ chỗ (placeholder) áp dụng cho toàn bộ bài.',
+ 'Theme, màu chủ đạo, nền (màu, chuyển sắc, ảnh); tỷ lệ 16:9, 4:3 và tùy chỉnh; tái sử dụng slide từ tệp khác – P2.',
+ 'Đầu/chân trang, số slide, ngày; không hiện trên slide tiêu đề.',
+])
+H2('6.3. Văn bản và đối tượng')
+BL([
+ 'Định dạng văn bản, danh sách, căn chỉnh; tự co chữ vừa khung (AutoFit); chia cột trong hộp văn bản.',
+ 'Chèn ảnh (cắt, đổi kích thước, chỉnh độ sáng/tương phản cơ bản, viền, bóng), hình khối có tô/viền/bóng, đường kẻ, mũi tên, biểu tượng.',
+ 'Bảng và biểu đồ dùng chung bộ máy với Writer và Sheet.',
+ 'Căn chỉnh, phân bố đều, nhóm/bỏ nhóm, đưa lên trước/ra sau, xoay, lật; đường căn thông minh khi kéo; ngăn Chọn để ẩn/hiện, đổi tên đối tượng.',
+ 'Chép định dạng; công cụ chọn màu từ màn hình (Eyedropper) – P2; sơ đồ (danh sách, quy trình, chu trình, phân cấp) – P2.',
+ 'Chèn âm thanh, video từ tệp; cắt đoạn phát cơ bản – P2.',
+])
+H2('6.4. Chuyển tiếp và hiệu ứng động')
+BL([
+ 'Hiệu ứng chuyển trang cơ bản: mờ dần, đẩy, quét, tách, che, hiện ra, thu phóng; tùy chọn hướng và thời lượng.',
+ 'Hiệu ứng đối tượng: xuất hiện, mờ dần, bay vào, thu phóng, nhấn mạnh (phóng to, đổi màu, nhấp nháy), biến mất; hiệu ứng theo từng đoạn văn.',
+ 'Bắt đầu khi bấm, cùng hiệu ứng trước, sau hiệu ứng trước; thời lượng; độ trễ; ngăn hiệu ứng để sắp xếp thứ tự và phát thử.',
+ 'Đường chuyển động – P2; kích hoạt hiệu ứng khi bấm vào đối tượng – P3.',
+])
+H2('6.5. Trình chiếu và thuyết trình')
+BL([
+ 'Ghi chú thuyết trình; trình chiếu toàn màn hình; điều khiển bằng bàn phím, chuột và bút trình chiếu (clicker).',
+ 'Màn hình đen/trắng (B/W), nhảy đến slide bằng số + Enter, thanh điều khiển khi trình chiếu.',
+ 'Chế độ người thuyết trình trên màn hình thứ hai: slide hiện tại, slide kế tiếp, ghi chú, đồng hồ và thời gian đã trình bày – P1.',
+ 'Con trỏ laser, bút và bút tô sáng để ghi chú trên slide – P2; diễn tập và ghi thời gian – P2; trình chiếu lặp tự động – P3.',
+])
+H2('6.6. Lưu và xuất')
+BL([
+ 'Mở/lưu PPTX, POTX; xuất PDF (slide, trang ghi chú, tài liệu phát tay nhiều slide/trang); xuất từng slide thành PNG/JPG.',
+ 'Kiểm thử bảo toàn bố cục và đối tượng khi trao đổi với Microsoft PowerPoint; xuất video – P3.',
+])
+
+H2('6.7. Slide Master và bố cục tùy chỉnh (P1)')
+P('Slide Master là nơi đặt định dạng dùng chung cho cả bài; người dùng không phải sửa từng slide. Cách làm giữ đơn giản hơn PowerPoint: một Master cho mỗi bài (nhiều Master là P2), các bố cục con kế thừa Master.')
+BL([
+ 'Xem > Slide Master mở chế độ sửa mẫu, có tab ngữ cảnh Slide Master; ngăn trái hiện Master ở trên cùng và các bố cục con thụt vào bên dưới, ghi số slide đang dùng mỗi bố cục.',
+ 'Sửa trên Master: màu nền, phông tiêu đề và phông nội dung, màu chữ, dải màu nhấn, logo, chân trang; thay đổi áp dụng ngay cho mọi bố cục và mọi slide.',
+ 'Bố cục dựng sẵn: Tiêu đề; Tiêu đề và nội dung; Đầu mục phần; Hai nội dung; So sánh; Chỉ tiêu đề; Trống; Ảnh có chú thích.',
+ 'Chỉ có ở bố cục con: ẩn đồ họa nền của Master, bật/tắt tiêu đề và chân trang, chèn chỗ giữ chỗ (nội dung, văn bản, ảnh, bảng, biểu đồ); thêm, nhân bản, đổi tên, xóa bố cục không dùng.',
+ 'Trên slide thường: đổi bố cục (Trang đầu > Bố cục) và Đặt lại để đưa chỗ giữ chỗ về vị trí, định dạng của bố cục; nội dung đã nhập được giữ.',
+ 'Lưu thành mẫu POTX; nhiều Master trong một bài, áp dụng Master của bài khác – P2.',
+])
+H2('6.8. Phần (Section) và sắp xếp slide (P1)')
+BL([
+ 'Thêm phần tại slide đang chọn; đổi tên, thu gọn/mở rộng, xóa phần (giữ hoặc xóa slide trong phần); di chuyển cả phần lên/xuống.',
+ 'Kéo thả để sắp xếp slide ở ngăn hình thu nhỏ và chế độ Sắp xếp trang; chọn nhiều slide bằng Ctrl/Shift để di chuyển, xóa, ẩn, áp dụng chuyển tiếp cùng lúc.',
+ 'Ngăn hình thu nhỏ đánh số slide, hiện ký hiệu có hiệu ứng (★) và slide ẩn (mờ, số gạch chéo).',
+])
+H2('6.9. Chuyển tiếp có tùy chọn (P1)')
+BL([
+ 'Bộ chuyển tiếp P1: Không, Mờ dần, Đẩy, Quét, Tách, Che, Hiện ra, Thu phóng; xem trước ngay khi chọn.',
+ 'Tùy chọn hiệu ứng theo hướng (từ phải, trái, trên, dưới); thời lượng (giây, bước 0,25).',
+ 'Chuyển trang: khi bấm chuột và/hoặc tự động sau thời gian đặt sẵn; Áp dụng cho tất cả.',
+ 'Âm thanh khi chuyển trang và chuyển tiếp 3D (Morph, Cube) – P3.',
+])
+H2('6.10. Hiệu ứng động và ngăn hiệu ứng (P1)')
+BL([
+ 'Ba nhóm hiệu ứng: Xuất hiện (Xuất hiện, Mờ dần, Bay vào, Thu phóng, Nảy lên), Nhấn mạnh (Phóng to/thu nhỏ, Nhấp nháy, Đổi màu chữ), Biến mất (Biến mất, Mờ dần ra, Bay ra); mỗi nhóm có màu riêng trong ngăn hiệu ứng (xanh, vàng, đỏ).',
+ 'Một đối tượng có nhiều hiệu ứng (nút Thêm hiệu ứng); hiệu ứng cho tiêu đề, nội dung, hình, ảnh, bảng, biểu đồ; nội dung danh sách có thể xuất hiện lần lượt theo từng đoạn.',
+ 'Thời điểm bắt đầu: Khi bấm, Cùng với hiệu ứng trước, Sau hiệu ứng trước; thời lượng; độ trễ; tùy chọn hướng (bay từ trái, phải, trên, dưới).',
+ 'Ngăn hiệu ứng: danh sách đánh số theo lần bấm, kéo hoặc mũi tên lên/xuống để đổi thứ tự, sửa thời điểm/thời lượng/độ trễ ngay trên từng dòng, Phát từ dòng đang chọn, Phát tất cả.',
+ 'Trên slide, đối tượng có hiệu ứng hiện thẻ số thứ tự khi đang ở tab Hiệu ứng.',
+ 'Chép hiệu ứng (Animation Painter): chép toàn bộ hiệu ứng của đối tượng nguồn sang đối tượng khác.',
+ 'Đường chuyển động – P2; kích hoạt khi bấm vào đối tượng (Trigger) – P3.',
+])
+H2('6.11. Trình chiếu và công cụ khi trình chiếu (P1)')
+BL([
+ 'Thanh điều khiển mờ ở góc dưới bên trái: Trước, Tiếp, Bút, Xem mọi slide, Thu phóng (P2), Thêm (màn hình đen/trắng, kết thúc).',
+ 'Bút vẽ và bút tô sáng trên slide trong lúc trình chiếu, chọn màu, Tẩy, Xóa tất cả nét; hỏi giữ hay bỏ nét khi kết thúc (giữ nét là P2). Con trỏ laser (Ctrl + giữ chuột) – P1.',
+ 'Lưới “Xem mọi slide” (phím G hoặc dấu −) để nhảy nhanh đến slide bất kỳ; số + Enter; Home/End.',
+ 'Thiết lập trình chiếu: toàn màn hình hoặc cửa sổ; lặp liên tục đến khi nhấn Esc; bỏ qua slide ẩn; dùng hoặc bỏ thời gian tự chuyển; chọn màn hình trình chiếu.',
+ 'Chế độ người thuyết trình như Mục 6.5, có thêm bút/laser và lưới slide; kết thúc trình chiếu bằng màn hình đen “Kết thúc trình chiếu, bấm để thoát”.',
+ 'Diễn tập và ghi thời gian, trình chiếu tùy chỉnh (chọn một tập slide) – P2.',
+])
+H2('6.12. Đầu/chân trang, số slide và ngày (P1)')
+BL([
+ 'Hộp thoại Đầu trang và chân trang: ngày giờ (tự cập nhật hoặc cố định), số slide, văn bản chân trang; Không hiện trên slide tiêu đề; Áp dụng cho slide này hoặc tất cả.',
+ 'Vị trí và định dạng chân trang lấy từ Slide Master.',
+])
+H2('6.13. Phạm vi giao diện bản dựng 0.5')
+P('Bản dựng giao diện 0.5 (đi kèm dự thảo này) minh họa phần Slide ở mức tương đương Writer và Sheet: chế độ Slide Master có tab ngữ cảnh và các bố cục, Phần (Section), chuyển tiếp có hướng/thời lượng/tự chuyển, hiệu ứng nhiều nhóm có Bắt đầu/Thời lượng/Độ trễ và ngăn hiệu ứng sắp xếp được, Chép hiệu ứng, bút/tô sáng/laser và lưới slide khi trình chiếu, Thiết lập trình chiếu và đầu/chân trang. Đọc/ghi PPTX thật chưa có trong bản dựng này.')
+
+# ---------------- 7 CENTER ----------------
+H1('7. P.Office Center và dịch vụ dùng chung')
+BL([
+ 'Trang chủ khởi chạy Writer, Sheet, Slide; tạo nhanh tài liệu mới; mở tệp bằng kéo thả.',
+ 'Tài liệu gần đây, ghim, yêu thích; tìm kiếm tài liệu theo tên và nội dung (P2); quản lý mẫu.',
+ 'Thư viện mẫu tiếng Việt: văn bản hành chính theo thể thức Nghị định 30/2020/NĐ-CP (công văn, tờ trình, quyết định, báo cáo), biên bản, hợp đồng, bảng dự toán, bảng lương, kế hoạch, mẫu trình chiếu.',
+ 'Thiết lập thư mục mặc định, ngôn ngữ, giao diện sáng/tối, màu nhấn, tự động lưu.',
+ 'Dùng chung hộp thoại mở/lưu, in ấn, xuất PDF, clipboard, kiểm tra chính tả, bộ máy biểu đồ và hình khối, thư viện biểu tượng.',
+ 'Tự lưu và phục hồi: bản nháp khi sự cố, danh sách tệp phục hồi khi mở lại, lịch sử phiên bản cục bộ trong một khoảng thời gian cấu hình được.',
+ 'Tích hợp font hệ thống: nhận diện font Windows/macOS; làm mới danh sách font; cảnh báo và thay thế có kiểm soát khi thiếu font.',
+ 'Cập nhật phần mềm có thông báo, cho phép tắt; không gửi dữ liệu tài liệu ra ngoài.',
+])
+
+# ---------------- 8 KIẾN TRÚC ----------------
+H1('8. Kiến trúc và công nghệ định hướng')
+IMG('rId9','personal_office_architecture.png',3188880)
+CAP('Hình 6. Sơ đồ kiến trúc logic')
+T(['Lớp','Công nghệ/giải pháp định hướng','Ghi chú'],[
+ ['Desktop','Tauri 2','Đóng gói đa nền tảng; cần kiểm chứng tích hợp hệ điều hành.'],
+ ['UI','React + TypeScript','Giao diện Ribbon và các vùng biên tập.'],
+ ['Khung Ribbon dùng chung','Thư viện thành phần riêng; khai báo tab/nhóm/lệnh bằng cấu hình','Một nguồn lệnh cho Ribbon, menu, phím tắt, KeyTips và ô tìm lệnh.'],
+ ['Biểu tượng, thiết kế','Hệ thống thiết kế (design system) + bộ biểu tượng SVG riêng','Kiểm tra giấy phép nếu dùng bộ biểu tượng mã nguồn mở.'],
+ ['Native/System','Rust','File system, font, clipboard, in ấn, mã hóa tệp và tác vụ hệ thống.'],
+ ['Writer','TipTap/ProseMirror + xử lý OOXML','Cần kiểm chứng bảng, phân trang, theo dõi thay đổi, DOCX hai chiều.'],
+ ['Sheet','Univer hoặc engine riêng + OOXML','Đánh giá giấy phép, độ phủ hàm, PivotTable và XLSX.'],
+ ['Slide','React + SVG/Canvas + OOXML','Đánh giá đọc/ghi PPTX, hiệu ứng động và bố cục.'],
+ ['Biểu đồ dùng chung','Bộ máy biểu đồ chung cho ba ứng dụng','Đọc/ghi biểu đồ OOXML (DrawingML Chart).'],
+ ['Chính tả','Hunspell + từ điển tiếng Việt/tiếng Anh','Kiểm tra giấy phép từ điển.'],
+ ['PDF','Bộ máy xuất PDF','Đảm bảo font, phân trang, bookmark và liên kết.'],
+],[1900,3800,4092])
+P('Lưu ý lựa chọn công nghệ: đây là phương án sơ bộ. Trước khi khóa công nghệ phải làm thử nghiệm kỹ thuật (proof of concept) với bộ tài liệu DOCX/XLSX/PPTX thực tế; đánh giá giấy phép thương mại, khả năng nhập/xuất hai chiều, mức độ bảo toàn định dạng và hiệu năng của khung Ribbon khi có nhiều lệnh.')
+
+# ---------------- 9 PHI CHỨC NĂNG ----------------
+H1('9. Yêu cầu phi chức năng và tiêu chí chất lượng')
+T(['Tiêu chí','Mục tiêu sơ bộ/điều kiện kiểm thử'],[
+ ['Khởi động','Mục tiêu ≤ 3 giây trên cấu hình tham chiếu; đo từ lúc mở đến khi sẵn sàng.'],
+ ['Mở tài liệu','Mục tiêu ≤ 2 giây với tài liệu chuẩn kích thước vừa phải; quy định rõ bộ dữ liệu kiểm thử.'],
+ ['Phản hồi giao diện','Chuyển tab Ribbon, mở menu, hộp thoại ≤ 100 ms; gõ phím không trễ nhận thấy trên tài liệu 100 trang.'],
+ ['Lưu và tự lưu','Không khóa giao diện; mặc định tự lưu mỗi 30 giây, cho phép cấu hình.'],
+ ['Phục hồi','Có bản nháp/khôi phục sau sự cố; không ghi đè âm thầm lên bản gốc.'],
+ ['Offline','Các chức năng tạo, sửa, lưu, in cơ bản không cần Internet.'],
+ ['Font','Dùng font hệ thống; giữ tên font và thuộc tính; cảnh báo nếu thiếu font.'],
+ ['Gõ tiếng Việt','Không lỗi mất dấu, lặp ký tự với Telex/VNI qua các bộ gõ phổ biến trong mọi vùng nhập.'],
+ ['Khả năng truy cập','Thao tác đầy đủ bằng bàn phím (KeyTips, Tab), tương phản đủ, hỗ trợ trình đọc màn hình ở mức cơ bản.'],
+ ['Hiển thị','Ribbon thích ứng từ 1024 px; tỷ lệ hiển thị 100–200%; giao diện sáng/tối.'],
+ ['Bảo mật','Mã hóa tệp tương thích chuẩn OOXML; không thực thi macro VBA (giữ nguyên trong tệp nếu có thể và cảnh báo người dùng).'],
+ ['Tương thích','Đối chiếu mở–sửa–lưu qua lại với Microsoft Office; ghi nhận sai lệch bố cục.'],
+ ['Ổn định','Kiểm thử tài liệu dài, bảng nhiều trang, workbook nhiều sheet và slide nhiều đối tượng.'],
+],[2400,7392])
+P('Các con số hiệu năng là mục tiêu ban đầu, cần xác nhận bằng kiểm thử trên cấu hình máy tham chiếu và bộ tài liệu chuẩn; không áp dụng tuyệt đối cho mọi máy.')
+
+# ---------------- 10 LỘ TRÌNH ----------------
+H1('10. Lộ trình triển khai')
+T(['Giai đoạn','Công việc chính','Ước tính'],[
+ ['1. Khảo sát & thiết kế','Chốt SRS và danh sách P1/P2/P3; thiết kế UI/UX Ribbon, hệ thống thiết kế, bộ biểu tượng; kiến trúc; thử nghiệm đọc/ghi DOCX, XLSX, PPTX.','4–6 tuần'],
+ ['2. Nền tảng dùng chung','Khung Ribbon, trang Tệp, thanh truy cập nhanh, ô tìm lệnh, phím tắt, hộp thoại chung; Office Center lõi; font, clipboard, tự lưu, chính tả; bộ máy biểu đồ.','6–8 tuần'],
+ ['3. P.Office Writer (P1)','Soạn thảo; Paragraph; Styles; bảng; bố cục trang, viền trang; tham chiếu; vẽ hình; chế độ xem, xem trước và in; nhận xét và theo dõi thay đổi; DOCX/PDF; kiểm thử.','16–18 tuần'],
+ ['4. P.Office Sheet (P1)','Lưới bảng tính; công thức và thư viện hàm P1; định dạng; dữ liệu; biểu đồ; chế độ xem trang in, thiết lập trang, in nhiều trang tính, nhóm trang tính; cố định ngăn; bảo vệ; XLSX/PDF.','12–14 tuần'],
+ ['5. P.Office Slide (P1)','Slide; Slide Master và bố cục; Phần; đối tượng; theme; chuyển tiếp có tùy chọn; hiệu ứng và ngăn hiệu ứng; trình chiếu, công cụ khi trình chiếu, người thuyết trình; đầu/chân trang; PPTX/PDF (Mục 6.7–6.12).','10–12 tuần'],
+ ['6. Tích hợp & phát hành 1.0','Office Center; mẫu; hiệu năng; bảo mật; kiểm thử tương thích; cài đặt; nghiệm thu.','4–6 tuần'],
+ ['7. Các bản 1.x (P2)','Trộn thư, so sánh tài liệu; PivotTable, mảng động, sparkline; sơ đồ, đường chuyển động, âm thanh/video; tùy biến Ribbon.','12–16 tuần'],
+],[2300,5992,1500])
+P('Tổng tiến độ sơ bộ: khoảng 12–15 tháng cho bản 1.0 (phạm vi P1) với nhóm phát triển nhỏ có kinh nghiệm, trong đó giai đoạn 3, 4, 5 chạy song song một phần sau khi hoàn thành nền tảng dùng chung; thêm khoảng 3–4 tháng cho các chức năng P2. Dự thảo 2.9 tăng giai đoạn 5 (Slide) thêm khoảng 2 tuần do chi tiết hóa Slide Master, hiệu ứng và công cụ trình chiếu; phần tăng này nằm trong khoảng chạy song song nên tổng tiến độ giữ nguyên. So với dự thảo 1.0 (7–10 tháng), thời gian tăng do phạm vi chức năng và khung giao diện được mở rộng. Thời gian có thể tăng nếu yêu cầu tương thích DOCX/XLSX/PPTX ở mức cao.')
+
+# ---------------- 11 KIỂM THỬ ----------------
+H1('11. Kiểm thử và nghiệm thu')
+BL([
+ 'Giao diện: đủ tab, nhóm, lệnh theo bản đồ Ribbon; tab ngữ cảnh hiện đúng đối tượng; KeyTips và phím tắt; thu gọn Ribbon khi đổi kích thước cửa sổ; giao diện tối; tỷ lệ hiển thị 100–200%.',
+ 'Ký hiệu: chèn ký hiệu từ mọi nhóm Unicode và phông ký hiệu; Alt+X; tự sửa và phím tắt; ký hiệu hiển thị và xuất PDF đúng khi thiếu phông; lưu DOCX/XLSX/PPTX mở lại đúng trong Microsoft Office.',
+ 'Writer – vẽ hình: vẽ đủ các nhóm hình, đường nối bám hình, chữ trong hình, kiểu bao quanh văn bản, nhóm hình; lưu DOCX mở lại trong Word đúng vị trí, kích thước, màu và hiệu ứng.',
+ 'Writer – rà soát trong xem trước: chèn/trả lời/giải quyết nhận xét, sửa có theo dõi thay đổi, chấp nhận/từ chối ngay trong Xem trước khi in và Chế độ đọc; các thay đổi và nhận xét mở lại đúng trong Microsoft Word.',
+ 'Writer – xem và in: đối chiếu từng chế độ xem; bản xem trước khớp bản in và bản PDF; in phạm vi theo section, in hai mặt thủ công, nhiều trang/tờ, co theo khổ giấy; viền trang theo section (chỉ trang đầu, trừ trang đầu), trang bìa căn giữa dọc, mở lại đúng trong Microsoft Word.',
+ 'Writer – dự thảo 2.6: đủ 24 kiểu nét viền và bộ viền họa tiết, khung mẫu mở lại đúng trong Word; đổi chữ 5 chiều với tiếng Việt có dấu; mẫu lề, đầu/chân trang, số trang theo section; duyệt Trước/Sau, chấp nhận/từ chối từng thay đổi và theo bộ lọc; nút chọn bảng, dấu cộng chèn hàng/cột; Sheet cố định tại ô, hàng, cột và lưu vào XLSX.',
+ 'Writer – dự thảo 2.7: xem trước khi in vẫn nhận xét và duyệt thay đổi; biểu đồ, sơ đồ chèn và sửa lại được; sắp xếp đối tượng (ngắt chữ, lớp, căn, nhóm, xoay); hộp thoại Phông chữ, Đoạn văn, Tab; đánh số và mục lục tự cập nhật đúng số trang; mở DOCX của Word hiển thị đúng ở chế độ tương thích.',
+ 'Writer: font, Paragraph, tab stops, Styles, bảng nhiều trang, lặp hàng tiêu đề, header/footer theo section, số trang, ảnh, ngắt section, mục lục, chú thích, theo dõi thay đổi, trộn thư.',
+ 'Sheet – xem và in: ba chế độ xem; kéo ngắt trang; đủ tùy chọn bốn thẻ Thiết lập trang; chọn nhóm trang tính, đổi thiết lập trang/định dạng và kiểm tra áp dụng đúng cho mọi trang tính trong nhóm; in và xuất một PDF nhiều trang tính, số trang liên tục; mở lại trong Microsoft Excel giữ đúng thiết lập.',
+ 'Sheet – dự thảo 2.8: Name Box đi tới và đặt tên vùng; Dán đặc biệt có chuyển vị; Căn giữa qua vùng chọn, Co cho vừa ô; mã định dạng số tùy chỉnh; Đi tới đặc biệt; Bảng (Ctrl+T) có hàng tổng; nhóm hàng/cột thu gọn được; hàm tài chính cho kết quả khớp Excel; trạng thái tính tự động/thủ công.',
+ 'Sheet: kiểm tra từng hàm so với kết quả Microsoft Excel trên cùng bộ dữ liệu; tham chiếu ô; tính lại phụ thuộc; định dạng số; lọc/sắp xếp; định dạng có điều kiện; PivotTable; biểu đồ; bảo vệ; in nhiều trang.',
+ 'Slide: bố cục, Slide Master, font, ảnh, bảng, biểu đồ, theme, tỷ lệ slide, chuyển tiếp, hiệu ứng, trình chiếu và chế độ người thuyết trình hai màn hình.',
+ 'Slide – dự thảo 2.9: sửa Slide Master và bố cục, kiểm tra thay đổi áp dụng cho mọi slide dùng bố cục đó và mở lại đúng trong Microsoft PowerPoint; Phần (Section) thu gọn/đổi tên/di chuyển; chuyển tiếp với hướng, thời lượng, tự chuyển sau thời gian; hiệu ứng Khi bấm/Cùng lúc/Sau hiệu ứng trước, độ trễ, thứ tự trong ngăn hiệu ứng khớp khi trình chiếu; Chép hiệu ứng; bút, laser, lưới slide khi trình chiếu; trình chiếu lặp, ẩn slide; số slide và chân trang không hiện ở slide tiêu đề.',
+ 'Gõ tiếng Việt: Telex/VNI với các bộ gõ phổ biến trong văn bản, ô bảng tính, hộp văn bản, ô tìm kiếm và hộp thoại.',
+ 'Trao đổi định dạng: mở tệp mẫu bằng sản phẩm, chỉnh sửa, lưu lại rồi mở bằng Microsoft Office để đối chiếu.',
+ 'Kiểm thử sự cố: mất điện/đóng ứng dụng bất thường, file lớn, thiếu font, đường dẫn mạng gián đoạn và quyền truy cập tệp.',
+ 'Nghiệm thu theo từng chức năng trong SRS; mỗi tiêu chí có mã, mô tả, mức ưu tiên, bước kiểm thử, kết quả mong đợi và bằng chứng.',
+])
+
+# ---------------- 12 BÀN GIAO ----------------
+H1('12. Sản phẩm bàn giao')
+T(['STT','Sản phẩm','Nội dung'],[
+ ['1','SRS','Đặc tả chức năng và phi chức năng chi tiết cho bốn thành phần, có mức ưu tiên P1/P2/P3.'],
+ ['2','Thiết kế UI/UX','Wireframe, giao diện, bản đồ Ribbon và quy tắc tương tác của từng ứng dụng.'],
+ ['3','Hệ thống thiết kế','Thành phần giao diện, màu, kiểu chữ, bộ biểu tượng SVG và hướng dẫn nhận diện thương hiệu.'],
+ ['4','Tài liệu kiến trúc','Kiến trúc, module, công nghệ, luồng dữ liệu và bảo mật.'],
+ ['5','Mã nguồn','Mã nguồn có hướng dẫn build, cấu hình và quản lý phiên bản.'],
+ ['6','Bộ kiểm thử','Test case, dữ liệu mẫu, kết quả và lỗi còn tồn tại.'],
+ ['7','Bộ mẫu tài liệu','Mẫu văn bản hành chính, bảng tính và trình chiếu tiếng Việt.'],
+ ['8','Bộ cài đặt','Gói cài cho Windows và macOS theo phạm vi đã chốt.'],
+ ['9','Hướng dẫn sử dụng','Tài liệu tiếng Việt cho Writer, Sheet, Slide và Office Center; bảng phím tắt.'],
+],[800,2400,6592])
+
+# ---------------- 13 QUYẾT ĐỊNH ----------------
+H1('13. Các quyết định cần chốt trước khi lập SRS chi tiết')
+BL([
+ 'Nền tảng phát hành: Windows và macOS đồng thời, hay ưu tiên một nền tảng trước; có hỗ trợ Linux không.',
+ 'Mức tương thích Microsoft Office: ưu tiên bảo toàn bố cục cao hay hỗ trợ các nội dung văn phòng thông dụng.',
+ 'Logo chính thức của P.OFFICE. (Đã chốt ở dự thảo 2.9: tên ứng dụng con P.Office Writer, P.Office Sheet, P.Office Slide thay cho Personal Word, Personal Sheet, Personal Slide; màu nhấn 1F4E79, 0F766E, 9D174D.)',
+ 'Danh sách chức năng P1 cuối cùng cho bản 1.0, đặc biệt: chế độ người thuyết trình, theo dõi thay đổi đầy đủ, XLOOKUP và các hàm mới.',
+ 'Chính sách với macro VBA trong tệp (đề xuất: không thực thi, giữ nguyên khi lưu nếu được, cảnh báo người dùng).',
+ 'Quy mô nhóm phát triển, ngân sách và cấu hình máy tham chiếu để xác lập tiêu chí hiệu năng.',
+])
+P('Phạm vi đã cập nhật theo thống nhất: P.Office Writer có các chức năng chỉnh sửa chữ, Paragraph, Table và nội dung trong ô bảng tương tự Word, bổ sung tham chiếu, rà soát và trộn thư; P.Office Sheet có các thao tác bảng tính, thư viện hàm văn phòng mở rộng, công cụ dữ liệu và PivotTable tương tự Excel; P.Office Slide có Slide Master, hiệu ứng và chế độ người thuyết trình tương tự PowerPoint. Giao diện cả ba ứng dụng bố cục theo mô hình Ribbon quen thuộc, dùng nhận diện thương hiệu riêng. Mục VIII trước đây về các tính năng chưa cần phát triển không được đưa vào kế hoạch này; các chức năng mở rộng được quản lý bằng mức ưu tiên P2/P3.')

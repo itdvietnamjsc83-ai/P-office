@@ -1,0 +1,163 @@
+import { ChevronDown } from 'lucide-react';
+import type { Cmd, Group, GroupItem, Tab } from './types';
+import { useMenu } from './Menu';
+
+function CmdView({ c }: { c: Cmd }) {
+  const title = [c.tip ?? c.label, c.shortcut && `(${c.shortcut})`].filter(Boolean).join(' ');
+  if (c.size === 'select') {
+    return (
+      <select
+        className="rb-select"
+        style={{ width: c.width ?? 120 }}
+        value={c.value}
+        title={title}
+        onChange={(e) => c.onChange?.(e.target.value)}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {c.options?.map((o) => (
+          <option key={o}>{o}</option>
+        ))}
+      </select>
+    );
+  }
+  const Icon = c.icon;
+  const cls = ['rb-btn', c.size ?? 'small', c.active ? 'active' : '', c.disabled ? 'disabled' : ''].join(' ');
+  if (c.menu) return <MenuCmd c={c} cls={cls} title={title} />;
+  return (
+    <button
+      className={cls}
+      title={title}
+      disabled={c.disabled}
+      // giữ vùng chọn trong trang soạn thảo khi bấm lệnh
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={c.onClick}
+    >
+      {Icon && (
+        <span className="rb-ic">
+          <Icon size={c.size === 'big' ? 26 : 16} strokeWidth={1.75} />
+          {c.swatch && <i className="swatch" style={{ background: c.swatch }} />}
+        </span>
+      )}
+      {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
+    </button>
+  );
+}
+
+function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
+  const m = useMenu();
+  const Icon = c.icon;
+  const items = () => (typeof c.menu === 'function' ? c.menu() : c.menu ?? []);
+  const open = (e: React.MouseEvent) => m.openBelow((e.currentTarget as HTMLElement).closest('.rb-split, .rb-btn') as HTMLElement, items(), c.menuCols);
+  const icon = Icon && (
+    <span className="rb-ic">
+      <Icon size={c.size === 'big' ? 26 : 16} strokeWidth={1.75} />
+      {c.swatch && <i className="swatch" style={{ background: c.swatch }} />}
+    </span>
+  );
+  if (c.onClick) {
+    // nút tách: phần chính + mũi tên
+    return (
+      <span className={'rb-split ' + (c.size ?? 'small') + (c.active ? ' active' : '')}>
+        <button className={cls} title={title} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={c.onClick}>
+          {icon}
+          {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
+        </button>
+        <button className="rb-caret" title={title + ' – tùy chọn'} onMouseDown={(e) => e.preventDefault()} onClick={open}>
+          <ChevronDown size={11} />
+        </button>
+        {m.node}
+      </span>
+    );
+  }
+  return (
+    <>
+      <button className={cls + ' has-menu'} title={title} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={open}>
+        {icon}
+        {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
+        <ChevronDown size={11} className="rb-dd" />
+      </button>
+      {m.node}
+    </>
+  );
+}
+
+function ItemView({ it }: { it: GroupItem }) {
+  if (it.type === 'big') return <CmdView c={it.cmd} />;
+  if (it.type === 'gallery')
+    return (
+      <div className="rb-gallery" style={{ width: it.width }}>
+        {it.entries.map((e) => (
+          <button
+            key={e.label}
+            className={'gal-item' + (e.active ? ' on' : '')}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={e.onClick}
+          >
+            {e.preview ?? <span style={e.style}>{e.label}</span>}
+          </button>
+        ))}
+      </div>
+    );
+  return (
+    <div className="rb-stack">
+      {it.rows.map((row, i) => (
+        <div className="rb-row" key={i}>
+          {row.map((c) => (
+            <CmdView key={c.id} c={c} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GroupView({ g }: { g: Group }) {
+  return (
+    <div className="rb-group">
+      <div className="rb-gbody">
+        {g.items.map((it, i) => (
+          <ItemView key={i} it={it} />
+        ))}
+      </div>
+      <div className="rb-glabel">
+        {g.label}
+        {g.launcher && (
+          <button className="rb-launch" title={`Mở hộp thoại ${g.label}`} onMouseDown={(e) => e.preventDefault()} onClick={g.launcher}>
+            <svg width="9" height="9" viewBox="0 0 9 9">
+              <path d="M1 1h7v7M8 8L2.5 2.5M8 4.5V8H4.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function RibbonBody({ tab }: { tab: Tab }) {
+  return (
+    <div className="ribbon" role="toolbar" aria-label={tab.label}>
+      {tab.groups.map((g) => (
+        <GroupView key={g.id} g={g} />
+      ))}
+    </div>
+  );
+}
+
+/** Gom tất cả lệnh để phục vụ ô tìm lệnh */
+export function flattenCommands(tabs: Tab[]): { cmd: Cmd; tab: Tab; group: Group }[] {
+  const out: { cmd: Cmd; tab: Tab; group: Group }[] = [];
+  for (const tab of tabs)
+    for (const group of tab.groups)
+      for (const it of group.items) {
+        const add = (cmd: Cmd) => {
+          if (cmd.size === 'select') return;
+          if (cmd.onClick || !cmd.menu) out.push({ cmd, tab, group });
+          // các mục trong menu cũng tìm được bằng ô tìm lệnh
+          if (cmd.menu && typeof cmd.menu !== 'function')
+            cmd.menu.forEach((m, i) => m.label && !m.header && !m.sep && m.onClick && out.push({ cmd: { id: `${cmd.id}-${i}`, label: `${cmd.label} › ${m.label}`, icon: cmd.icon, onClick: m.onClick }, tab, group }));
+        };
+        if (it.type === 'big') add(it.cmd);
+        if (it.type === 'stack') it.rows.flat().forEach(add);
+      }
+  return out;
+}
