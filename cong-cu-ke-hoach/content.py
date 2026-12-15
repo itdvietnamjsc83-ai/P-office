@@ -701,7 +701,7 @@ P('Bản dựng giao diện 0.5 (đi kèm dự thảo này) minh họa phần Sl
 H1('7. P.Office Center và dịch vụ dùng chung')
 BL([
  'Trang chủ khởi chạy Writer, Sheet, Slide; tạo nhanh tài liệu mới; mở tệp bằng kéo thả.',
- 'Tài liệu gần đây, ghim, yêu thích; tìm kiếm tài liệu theo tên và nội dung (P2); quản lý mẫu.',
+ 'Tài liệu gần đây: ghim, yêu thích; xóa từng mục khỏi danh sách (nút × hoặc menu chuột phải) và xóa toàn bộ danh sách, chỉ bỏ khỏi danh sách chứ không xóa tệp trên đĩa; danh sách được lưu lại giữa các lần mở; tìm kiếm tài liệu theo tên và nội dung (P2); quản lý mẫu.',
  'Thư viện mẫu tiếng Việt: văn bản hành chính theo thể thức Nghị định 30/2020/NĐ-CP (công văn, tờ trình, quyết định, báo cáo), biên bản, hợp đồng, bảng dự toán, bảng lương, kế hoạch, mẫu trình chiếu.',
  'Thiết lập thư mục mặc định, ngôn ngữ, giao diện sáng/tối, màu nhấn, tự động lưu.',
  'Dùng chung hộp thoại mở/lưu, in ấn, xuất PDF, clipboard, kiểm tra chính tả, bộ máy biểu đồ và hình khối, thư viện biểu tượng.',

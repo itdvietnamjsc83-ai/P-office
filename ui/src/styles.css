@@ -932,3 +932,9 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 .show-ask { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); z-index: 5; color: var(--text); }
 .thumb.big .num { width: auto; white-space: nowrap; }
 .rb-gallery .entry, .gallery-entry { white-space: nowrap; }
+.recent-head { display: flex; align-items: baseline; gap: 14px; }
+.recent-head h3 { margin-right: auto; }
+.link-btn { color: var(--acc); font-size: 12px; text-decoration: underline; background: none; }
+.recent-act { width: 60px; text-align: right; white-space: nowrap; }
+.recent-act .icon-btn { opacity: 0; }
+.recent tr:hover .recent-act .icon-btn { opacity: 1; }
