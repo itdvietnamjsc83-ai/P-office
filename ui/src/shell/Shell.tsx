@@ -7,6 +7,7 @@ import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
 import { useActiveRef, WinModeOpt } from './docs';
+import { loadRecent, type Recent } from './recent';
 
 export interface ShellProps {
   meta: AppMeta;
@@ -31,6 +32,13 @@ export interface ShellProps {
   onRedo?: () => void;
   onComments?: () => void;
   requestTab?: { id: string; n: number };
+  /* thao tác tệp thật (khi không truyền thì chỉ mô phỏng) */
+  onNew?: () => void;
+  onOpen?: () => void;
+  onOpenRecent?: (r: Recent) => void;
+  onSave?: () => void;
+  onSaveAs?: () => void;
+  dirty?: boolean;
 }
 
 type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
@@ -107,8 +115,16 @@ export function Shell(p: ShellProps) {
         setSearchOpen(true);
       } else if ((e.ctrlKey || e.metaKey) && k === 's') {
         e.preventDefault();
-        setSaved(true);
-        notify(`Đã lưu ${p.fileName}`);
+        if (e.shiftKey && p.onSaveAs) p.onSaveAs(); else if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); }
+      } else if ((e.ctrlKey || e.metaKey) && k === 'o' && p.onOpen) {
+        e.preventDefault();
+        p.onOpen();
+      } else if ((e.ctrlKey || e.metaKey) && k === 'n' && p.onNew) {
+        e.preventDefault();
+        p.onNew();
+      } else if (e.key === 'F12' && p.onSaveAs) {
+        e.preventDefault();
+        p.onSaveAs();
       } else if ((e.ctrlKey || e.metaKey) && k === 'p') {
         e.preventDefault();
         setBackstage('print');
@@ -149,7 +165,7 @@ export function Shell(p: ShellProps) {
           {p.meta.short}
         </button>
         <div className="qat">
-          <button title="Lưu (Ctrl+S)" onClick={() => { setSaved(true); notify(`Đã lưu ${p.fileName}`); }}>
+          <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
             <Save size={15} />
           </button>
           <button title="Hoàn tác (Ctrl+Z)" onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
@@ -162,7 +178,7 @@ export function Shell(p: ShellProps) {
         <div className="doc-title">
           {p.fileName}
           {p.titleNote && <b className="title-note"> {p.titleNote}</b>} – {p.meta.name}
-          <span className="save-state">{saved ? '· Đã lưu' : '· Chưa lưu'}</span>
+          <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
         </div>
         <div className="cmd-search">
           <Search size={14} />
@@ -290,6 +306,7 @@ export function Shell(p: ShellProps) {
           onHome={p.onHome}
           theme={p.theme}
           setTheme={p.setTheme}
+          onNew={p.onNew} onOpen={p.onOpen} onOpenRecent={p.onOpenRecent} onSaveAs={p.onSaveAs}
         />
       )}
     </div>
@@ -308,7 +325,12 @@ function Backstage(props: {
   onHome: () => void;
   theme: 'light' | 'dark';
   setTheme: (t: 'light' | 'dark') => void;
+  onNew?: () => void;
+  onOpen?: () => void;
+  onOpenRecent?: (r: Recent) => void;
+  onSaveAs?: () => void;
 }) {
+  const recentList = loadRecent();
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
@@ -319,7 +341,6 @@ function Backstage(props: {
     ['export', 'Xuất', FileDown],
     ['share', 'Chia sẻ', Share2],
   ];
-  const recent = ['Ke_hoach_2026.docx', 'Du_toan_2026.xlsx', 'Bao_cao_tong_ket.pptx', 'To_trinh_so_12.docx'];
   return (
     <div className="backstage">
       <aside className="bs-nav">
@@ -345,7 +366,7 @@ function Backstage(props: {
             <h1>{props.page === 'home' ? 'Chào buổi tối' : 'Mới'}</h1>
             <div className="tpl-row">
               {['Tài liệu trống', 'Mẫu công văn (NĐ 30)', 'Tờ trình', 'Báo cáo', 'Biên bản'].map((t, i) => (
-                <button key={t} className="tpl" onClick={() => { props.close(); notify(`Tạo mới: ${t}`); }}>
+                <button key={t} className="tpl" onClick={() => { props.close(); if (i === 0 && props.onNew) props.onNew(); else notify(`Tạo mới: ${t}`); }}>
                   <div className={'tpl-thumb' + (i === 0 ? ' blank' : '')}>{i > 0 && <><i /><i /><i /></>}</div>
                   {t}
                 </button>
@@ -354,11 +375,11 @@ function Backstage(props: {
             <h3>Gần đây</h3>
             <table className="recent">
               <tbody>
-                {recent.map((r) => (
-                  <tr key={r}>
-                    <td>{r}</td>
-                    <td className="muted">D:\Tai lieu\2026</td>
-                    <td className="muted">Hôm nay</td>
+                {recentList.slice(0, 8).map((r) => (
+                  <tr key={r.app + r.name} onClick={() => props.onOpenRecent?.(r)} style={{ cursor: props.onOpenRecent ? 'pointer' : undefined }}>
+                    <td>{r.name}</td>
+                    <td className="muted">{r.path}</td>
+                    <td className="muted">{r.when}</td>
                   </tr>
                 ))}
               </tbody>
@@ -371,13 +392,13 @@ function Backstage(props: {
             <div className="bs-cols">
               <div className="bs-list">
                 <button className="on">Gần đây</button>
-                <button>Máy tính này</button>
-                <button>Duyệt…</button>
+                <button onClick={() => props.onOpen ? props.onOpen() : notify('Hộp thoại mở tệp (bản dựng sau)')}>Máy tính này</button>
+                <button onClick={() => props.onOpen ? props.onOpen() : notify('Hộp thoại mở tệp (bản dựng sau)')}>Duyệt… (Ctrl+O)</button>
               </div>
               <table className="recent">
                 <tbody>
-                  {recent.map((r) => (
-                    <tr key={r}><td>{r}</td><td className="muted">Hôm nay</td></tr>
+                  {recentList.map((r) => (
+                    <tr key={r.app + r.name} onClick={() => props.onOpenRecent?.(r)} style={{ cursor: props.onOpenRecent ? 'pointer' : undefined }}><td>{r.name}</td><td className="muted">{r.path}</td><td className="muted">{r.when}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -432,8 +453,8 @@ function Backstage(props: {
         {props.page === 'saveas' && (
           <>
             <h1>Lưu thành</h1>
-            <label className="field">Tên tệp <input defaultValue={props.fileName} style={{ width: 320 }} /></label>
-            <button className="btn primary" onClick={() => { props.close(); notify('Đã lưu'); }}>Lưu</button>
+            <p className="muted">Chọn nơi lưu và tên tệp trong hộp thoại của hệ điều hành.</p>
+            <button className="btn primary" onClick={() => { props.close(); if (props.onSaveAs) props.onSaveAs(); else notify('Đã lưu'); }}>Lưu thành… (F12)</button>
           </>
         )}
         {props.page === 'share' && (

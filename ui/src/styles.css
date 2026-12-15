@@ -967,7 +967,8 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 /* Thanh tab tệp (nhiều tệp trong một cửa sổ, giống phần mềm chỉnh sửa PDF) */
 .frame { height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
 .frame .app { height: auto; flex: 1; min-height: 0; }
-.doc-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.doc-host { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.doc-host .po-center { min-height: 100%; flex: 1; }
 .doc-host[hidden] { display: none; }
 .doc-host > * { flex: 1; min-height: 0; }
 .doc-tabs { height: 36px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 5px 8px 0; background: var(--line); border-bottom: 1px solid var(--line); user-select: none; overflow: hidden; }
@@ -987,3 +988,7 @@ td.tsel, th.tsel { background-color: rgba(37, 99, 235, 0.2) !important; }
 .doc-tabs .spacer { flex: 1; }
 .doc-mode { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; padding: 0 6px; white-space: nowrap; }
 [data-theme='dark'] .doc-tab:hover, [data-theme='dark'] .doc-add:hover { background: rgba(255,255,255,.08); }
+.cells tr.v-spacer td { padding: 0; border: 0; height: inherit; }
+
+.info-bar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; background: #fef3c7; color: #78350f; border-bottom: 1px solid #fcd34d; font-size: 12.5px; }
+.info-bar .link-btn { margin-left: auto; }

@@ -1,4 +1,4 @@
-name: Build giao diện P.OFFICE
+name: Build và kiểm thử P.OFFICE
 
 on:
   push:
@@ -28,9 +28,29 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cài công cụ kiểm tra tệp (openpyxl, LibreOffice)
+        run: |
+          pip install openpyxl python-docx python-pptx
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc libreoffice-writer libreoffice-impress >/dev/null
       - run: npm ci
       - run: npx tsc -p .
       - run: npx vite build --base ./
+      - name: Kiểm thử đơn vị (Vitest)
+        run: npm run test:unit
+      - name: Kiểm thử giao diện (Playwright)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Lưu ảnh và tệp kiểm thử
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ket-qua-kiem-thu
+          path: ui/tests/out
+          if-no-files-found: ignore
       - name: Đóng gói bản build
         uses: actions/upload-artifact@v4
         with:

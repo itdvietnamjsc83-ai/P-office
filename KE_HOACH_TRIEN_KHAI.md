@@ -1,0 +1,52 @@
+# Kế hoạch triển khai xây dựng P.OFFICE bản 1.0
+
+Quyết định 15/12/2026: xây dựng toàn bộ phạm vi bản 1.0 (các mục P1 trong Kế hoạch dự thảo 3.x),
+kiểm thử toàn bộ chức năng, **rồi mới đóng gói** file chạy thử (macOS, Windows, Linux).
+Tệp này là sổ tiến độ: cập nhật sau mỗi đợt. Ô `[x]` = xong và có kiểm thử.
+
+## Đợt 1 – Nền tảng tệp, kiểm thử và Sheet đọc/ghi XLSX
+- [x] Lớp tệp dùng chung `ui/src/shell/files.ts`: mở/lưu/lưu như, hộp thoại hệ điều hành (trình duyệt: File System Access API, dự phòng tải xuống; ứng dụng máy tính: Tauri dialog + fs), trạng thái chưa lưu, hỏi lưu khi đóng tab.
+- [x] Bộ kiểm thử: Vitest (đơn vị) + Playwright (giao diện), lệnh `npm test`, chạy trong GitHub Actions.
+- [x] Sheet: lưới ảo (chỉ vẽ ô nhìn thấy), kích thước động theo dữ liệu (tối thiểu 200 hàng × 52 cột, tự mở rộng khi cuộn).
+- [x] Sheet: bộ đọc/ghi XLSX riêng (JSZip + XML) theo bảng ánh xạ Mục 5.16: ô, chuỗi dùng chung, công thức + giá trị đã tính, kiểu (phông, màu, nền, viền, căn, xuống dòng, định dạng số), gộp ô, độ rộng cột/chiều cao hàng/ẩn, cố định ngăn, lọc, định dạng có điều kiện, xác thực, liên kết, ghi chú, bảo vệ, màu tab/ẩn trang, tên vùng, thiết lập trang, ngắt trang, nhóm hàng/cột, bảng.
+- [x] Sheet: thành phần chưa hỗ trợ (biểu đồ, ảnh, PivotTable, macro…) giữ nguyên khi lưu lại; thanh thông tin vàng báo số thành phần chưa hiển thị.
+- [ ] Sheet: định dạng số theo mã Excel đầy đủ (numFmt tùy chỉnh), hàm còn thiếu trong danh mục P1. *(chuyển sang Đợt 4)*
+- [x] Center: Mở tệp thật, danh sách Gần đây theo tệp đã mở thật, kéo thả tệp vào cửa sổ.
+- [ ] Kiểm thử tương thích XLSX (mới có 1 tệp mẫu `ui/tests/fixtures/sample1.xlsx`; bộ 30 tệp làm ở Đợt 5): bộ tệp mẫu sinh bằng openpyxl/LibreOffice; vòng tròn mở – sửa – lưu – mở lại; kiểm tra bằng openpyxl và LibreOffice.
+
+## Đợt 2 – Writer đọc/ghi DOCX và chia trang thật
+- [ ] Bộ đọc/ghi DOCX riêng: đoạn, run, kiểu (styles.xml), đánh số (numbering.xml), bảng, ảnh, đầu/chân trang, section và thiết lập trang, chú thích chân trang/cuối, mục lục (trường TOC), nhận xét, theo dõi thay đổi (ins/del cơ bản), siêu liên kết, dấu trang, trường số trang.
+- [ ] Giữ nguyên phần chưa hỗ trợ khi lưu lại (giống Sheet).
+- [ ] Chia trang theo dòng thật (đo chiều cao dòng), ngắt trang/ngắt mục, widow/orphan cơ bản.
+- [ ] Chế độ tương thích Word (Mục 4.31) và kiểm thử tương thích DOCX bằng python-docx/LibreOffice.
+
+## Đợt 3 – Slide đọc/ghi PPTX
+- [ ] Bộ đọc/ghi PPTX riêng: master/layout/theme, slide, hình khối, hộp văn bản, ảnh, bảng, chuyển tiếp, hiệu ứng cơ bản, ghi chú, phần, đầu/chân trang, kích thước slide.
+- [ ] Giữ nguyên phần chưa hỗ trợ; kiểm thử tương thích bằng python-pptx/LibreOffice.
+
+## Đợt 4 – Hoàn thiện các mục P1 còn lại
+- [ ] Sheet: chia cửa sổ, cửa sổ mới, nhóm cột, tab Vẽ, tăng/giảm cỡ chữ, hộp kiểm, AutoSave, sắp xếp tùy chỉnh nhiều cấp, nhận xét luồng (nếu còn P1), Goal Seek (P2 – bỏ qua).
+- [ ] Writer: các lệnh còn báo "sẽ có trong bản dựng sau" thuộc P1; thư tín (Mail Merge) P1; chính tả tiếng Việt (từ điển Hunspell vi).
+- [ ] Slide: chế độ người thuyết trình hoàn chỉnh, xuất PDF trang chiếu, in handout.
+- [ ] Dùng chung: in và xuất PDF thật (từ bố cục trang), ký hiệu, biểu đồ đầy đủ, mẫu tiếng Việt theo NĐ 30/2020, tự lưu và phục hồi, cửa sổ riêng thật.
+
+## Đợt 5 – Kiểm thử toàn bộ
+- [ ] Playwright đi qua mọi lệnh trên Ribbon, menu chuột phải, hộp thoại của ba ứng dụng; không còn lệnh "sẽ có trong bản dựng sau" ở phạm vi P1.
+- [ ] Bộ 30+ tệp tương thích (Excel/Word/PowerPoint 2016–365, Google, LibreOffice) mở không lỗi, lưu lại mở được bằng LibreOffice/openpyxl/python-docx/python-pptx.
+- [ ] Hiệu năng: bảng 100.000 ô, văn bản 100 trang, bài 100 slide theo tiêu chí Mục 9.
+
+## Đợt 6 – Đóng gói và bàn giao
+- [ ] Tauri 2: cửa sổ hệ điều hành thật, menu, liên kết đuôi tệp, kéo thả, nhiều cửa sổ.
+- [ ] GitHub Actions dựng gói macOS (.dmg), Windows (.msi/.exe), Linux (.AppImage/.deb).
+- [ ] Hướng dẫn sử dụng, bảng phím tắt; cấp phép bản quyền chỉ làm khi chốt bản cuối (theo quyết định 15/12).
+
+## Nhật ký đợt
+- 15/12/2026: lập kế hoạch triển khai; bắt đầu Đợt 1.
+- 15/12/2026 (tối): xong lõi Đợt 1. Mã: `ui/src/shell/files.ts`, `recent.ts`, `apps/sheet/model.ts`, `apps/sheet/xlsx.ts`, Sheet nối Tệp › Mở/Lưu/Lưu thành (Ctrl+O/S/Shift+S, F12), App.tsx mở tệp theo đuôi, kéo thả, trạng thái chưa lưu và hỏi khi đóng tab. Kiểm thử: `npm test` = Vitest 5/5 (`ui/tests/unit/xlsx.test.ts`) + Playwright 2/2 (`ui/tests/e2e/*.spec.cjs`, bộ chạy `tests/e2e/run.cjs`). Kế hoạch dự thảo 3.4 ghi công nghệ đã chọn (Mục 8) và lộ trình đợt (Mục 10.1). Tiếp theo: Đợt 2 (Writer DOCX).
+
+## Cách chạy kiểm thử (cho phiên sau)
+```bash
+cd ui && npm ci
+npm run test:unit          # Vitest; cần python3 + openpyxl (pip install openpyxl); LibreOffice (soffice) nếu có
+npx vite build && npm run test:e2e   # Playwright dùng gói playwright trong devDependencies (npx playwright install chromium)
+```

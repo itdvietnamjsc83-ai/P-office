@@ -17,41 +17,13 @@ import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { addr, adjustRefs, colName, display, getValue, parseAddr, shiftFormula, FN_CATALOG, FN_CATS, formatCode, type Book } from './formula';
 import type { AppProps } from './Writer';
+import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { readXlsx, writeXlsx } from './sheet/xlsx';
+import { addRecent } from '../shell/recent';
+import { type BorderK, type Style, type Cell, type Rect, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup } from './sheet/model';
 
-type BorderK = 'thin' | 'thick' | 'double';
-type Style = {
-  b?: boolean; i?: boolean; u?: boolean; align?: 'left' | 'center' | 'right' | 'ca'; valign?: 'top' | 'middle' | 'bottom'; shrink?: boolean; indent?: number;
-  fill?: string; color?: string; fmt?: string; wrap?: boolean; font?: string; size?: number;
-  bt?: BorderK; bb?: BorderK; bl?: BorderK; br?: BorderK;
-};
-type Cell = { v: string; s?: Style; note?: string; link?: string };
-type Rect = { r0: number; c0: number; r1: number; c1: number };
-type CF = Rect & { type: 'gt' | 'lt' | 'bar' | 'scale' | 'dup' | 'icons'; v?: number };
-type Outline = { r0: number; r1: number; collapsed?: boolean };
-type Valid = Rect & { list: string[] };
-type SChart = { spec: ChartSpec; x: number; y: number };
-type Setup = {
-  orient: 'portrait' | 'landscape';
-  paper: 'A4' | 'A3' | 'A5' | 'Letter';
-  scale: 'none' | 'fitSheet' | 'fitCols' | 'fitRows';
-  margins: [number, number, number, number];
-  centerH: boolean; centerV: boolean; header: string; footer: string; gridlines: boolean; headings: boolean;
-  printArea: string; titleRows: string; firstPage: string;
-};
-type SheetData = {
-  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; protected?: boolean; autoFit?: boolean;
-  freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
-  filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[]; tableStyle?: Rect & { total?: boolean; banded?: boolean; name?: string };
-  groups?: Outline[]; valid?: Valid[]; charts?: SChart[];
-};
 type View = 'normal' | 'layout' | 'break';
 
-const ROWS = 100, COLS = 26, CW = 96, RH = 24;
-const PAPER_MM: Record<Setup['paper'], [number, number]> = { A4: [210, 297], A3: [297, 420], A5: [148, 210], Letter: [216, 279] };
-const defaultSetup = (): Setup => ({
-  orient: 'portrait', paper: 'A4', scale: 'none', margins: [1.9, 1.8, 1.9, 1.8], centerH: false, centerV: false,
-  header: '&[Tab]', footer: 'Trang &[Page] / &[Pages]', gridlines: false, headings: false, printArea: '', titleRows: '$1:$1', firstPage: 'Tự động',
-});
 const FILLS = ['#ffffff', '#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e6f4f1', '#0F766E', '#3C81B5', '#9D174D', '#f1f5f9', '#cbd5e1'];
 
 function monthSheet(name: string, k: number): SheetData {
@@ -88,8 +60,16 @@ function initialBook(): SheetData[] {
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v));
 const inRect = (r: number, c: number, x: Rect) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
 
-export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
-  const [book, setBook] = useState<SheetData[]>(initialBook);
+export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc }: AppProps) {
+  const [book, setBook] = useState<SheetData[]>(() => (initialFile ? [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }] : initialBook()));
+  /* ---------- tệp thật ---------- */
+  const [fileRef, setFileRef] = useState<FileRef | null>(null);
+  const [keep, setKeep] = useState<ArrayBuffer | undefined>();
+  const [unsupported, setUnsupported] = useState<string[]>([]);
+  const [loading, setLoading] = useState(!!initialFile);
+  const [savedBook, setSavedBook] = useState<SheetData[] | null>(null);
+  useEffect(() => { if (savedBook === null && !initialFile) setSavedBook(book); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = savedBook !== null && book !== savedBook;
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
   const [anchor, setAnchor] = useState<[number, number]>([0, 0]);
@@ -129,8 +109,67 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
   const tableRef = useRef<HTMLTableElement>(null);
 
   const sheet = book[active];
+  /* ---------- kích thước lưới động: theo vùng có dữ liệu, tối thiểu MIN_ROWS × MIN_COLS, tự mở rộng khi cuộn ---------- */
+  const [extraRows, setExtraRows] = useState(0);
+  const [extraCols, setExtraCols] = useState(0);
+  const ext = useMemo(() => {
+    let mr = 0, mc = 0;
+    for (const a in sheet.cells) { const p = parseAddr(a); if (p) { if (p[0] > mr) mr = p[0]; if (p[1] > mc) mc = p[1]; } }
+    sheet.merges?.forEach((m) => { mr = Math.max(mr, m.r1); mc = Math.max(mc, m.c1); });
+    Object.keys(sheet.rowH ?? {}).forEach((k) => (mr = Math.max(mr, +k)));
+    Object.keys(sheet.colW ?? {}).forEach((k) => (mc = Math.max(mc, +k)));
+    return { mr, mc };
+  }, [sheet]);
+  const ROWS = Math.max(MIN_ROWS, ext.mr + 50, extraRows);
+  const COLS = Math.max(MIN_COLS, ext.mc + 10, extraCols);
+  /* vùng nhìn thấy của khung cuộn (để chỉ vẽ các hàng trong tầm nhìn) */
+  const [vp, setVp] = useState({ top: 0, left: 0, h: 800, w: 1200 });
+  useEffect(() => {
+    const el = gridRef.current?.parentElement;
+    if (!el) return;
+    let raf = 0;
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setVp({ top: el.scrollTop, left: el.scrollLeft, h: el.clientHeight, w: el.clientWidth })); };
+    on();
+    el.addEventListener('scroll', on, { passive: true });
+    const ro = new ResizeObserver(on); ro.observe(el);
+    return () => { cancelAnimationFrame(raf); el.removeEventListener('scroll', on); ro.disconnect(); };
+  }, []);
   const grouped = group.length > 1;
-  const bookApi: Book = useMemo(() => ({ names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs }), [book, defs]);
+  const bookApi: Book = useMemo(() => ({ names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv }), [book, defs]);
+  /* ---------- mở / lưu tệp XLSX ---------- */
+  const displayName = fileRef?.name ?? fileName ?? 'Du_toan_2026.xlsx';
+  useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadFile = async (f: OpenedFile) => {
+    setLoading(true);
+    try {
+      const x = await readXlsx(f.data);
+      const b = x.book.length ? x.book : [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }];
+      setBook(b); setSavedBook(b);
+      setDefs(x.names); setActive(Math.min(x.active, b.length - 1)); setGroup([Math.min(x.active, b.length - 1)]);
+      setHistory([]); setFuture([]); setAnchor([0, 0]); setFocus([0, 0]);
+      setKeep(x.keep); setUnsupported(x.unsupported);
+      const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'sheet', f.path);
+      const v = b[Math.min(x.active, b.length - 1)].view; if (v?.gridlines === false) setShowGrid(false); if (v?.zoom) setZoom(Math.max(25, Math.min(400, v.zoom)));
+      if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+    } catch (e) {
+      notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`);
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const cellValue = (i: number, a: string) => { try { const v = getValue(bookApi, i, a); return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined; } catch (e) { return { err: (e as Error).message }; } };
+  const doSave = async (forceDialog = false) => {
+    try {
+      const bytes = await writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') });
+      const ref = await saveFile(bytes, withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog);
+      if (!ref) return;
+      setFileRef(ref); setSavedBook(book);
+      setKeep(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      onFileName?.(ref.name); addRecent(ref.name, 'sheet', ref.path);
+      notify(`Đã lưu ${ref.name}`);
+    } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
+  };
+  const doOpen = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+
   const frozenApi: Book | null = useMemo(() => (frozen ? { names: frozen.map((s) => s.name), raw: (s, a) => frozen[s]?.cells[a]?.v ?? '', defs } : null), [frozen, defs]);
   /** Hiển thị ô: ở chế độ tính thủ công, công thức giữ kết quả lần tính gần nhất (F9 để tính lại) */
   const show = (si: number, a: string, fmt?: string) => {
@@ -138,15 +177,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
     if (frozenApi && raw.startsWith('=') && frozenApi.raw(si, a) === raw) return display(frozenApi, si, a, fmt);
     return display(bookApi, si, a, fmt);
   };
-  const dirty = calcMode === 'manual' && frozen !== book;
+  const calcDirty = calcMode === 'manual' && frozen !== book;
   const r0 = Math.min(anchor[0], focus[0]), r1 = Math.max(anchor[0], focus[0]);
   const c0 = Math.min(anchor[1], focus[1]), c1 = Math.max(anchor[1], focus[1]);
   const selRect: Rect = { r0, c0, r1, c1 };
   const nameOfSel = (() => { const ref = `$${colName(c0)}$${r0 + 1}${r1 > r0 || c1 > c0 ? `:$${colName(c1)}$${r1 + 1}` : ''}`; return Object.keys(defs).find((k) => { const d = defs[k]; return d.endsWith('!' + ref) && d.replace(/'/g, '').startsWith(sheet.name + '!'); }); })();
   const curAddr = addr(focus[0], focus[1]);
   const curCell = sheet.cells[curAddr];
-  const colW = (c: number) => sheet.colW?.[c] ?? CW;
-  const rowH = (r: number) => sheet.rowH?.[r] ?? RH;
+  const colW = (c: number) => sheet.colW?.[c] ?? sheet.defColW ?? CW;
+  const rowH = (r: number) => sheet.rowH?.[r] ?? sheet.defRowH ?? RH;
   const autoFit = sheet.autoFit !== false;
   const fr = sheet.freeze ?? { r: 0, c: 0 };
 
@@ -1210,7 +1249,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
     Object.keys(s.cells).forEach((a) => { const p = parseAddr(a); if (p && cols.includes(p[1]) && s.cells[a].s?.wrap) rows.add(p[0]); });
     rows.forEach((r) => {
       let h = RH;
-      for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; const lh = Math.round(x.pt * 1.45); const lines = x.wrap ? linesFor(x.t, x.pt, s.colW?.[c] ?? CW) : 1; h = Math.max(h, lines * lh + 6); }
+      for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; const lh = Math.round(x.pt * 1.45); const lines = x.wrap ? linesFor(x.t, x.pt, s.colW?.[c] ?? s.defColW ?? CW) : 1; h = Math.max(h, lines * lh + 6); }
       if (h === RH) delete s.rowH![r]; else s.rowH![r] = Math.min(400, h);
     });
   };
@@ -1223,7 +1262,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
       let need = 20;
       for (let r = 0; r < ROWS; r++) {
         const x = textOf(s, r, c); if (!x?.t) continue;
-        const h = s.rowH?.[r] ?? RH, lh = Math.round(x.pt * 1.45);
+        const h = s.rowH?.[r] ?? s.defRowH ?? RH, lh = Math.round(x.pt * 1.45);
         const maxLines = Math.max(1, Math.floor((h - 6) / lh));
         const longest = Math.max(...x.t.split('\n').map((ln) => ln.length));
         const w = x.wrap ? Math.ceil((longest * x.pt * 0.62) / maxLines) + 12 : longest * x.pt * 0.62 + 12;
@@ -1235,7 +1274,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
   const refitRowsForIn = (s: SheetData, r: number) => {
     s.rowH = { ...(s.rowH ?? {}) };
     let h = RH;
-    for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; const lh = Math.round(x.pt * 1.45); const lines = x.wrap ? linesFor(x.t, x.pt, s.colW?.[c] ?? CW) : 1; h = Math.max(h, lines * lh + 6); }
+    for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; const lh = Math.round(x.pt * 1.45); const lines = x.wrap ? linesFor(x.t, x.pt, s.colW?.[c] ?? s.defColW ?? CW) : 1; h = Math.max(h, lines * lh + 6); }
     if (h === RH) delete s.rowH[r]; else s.rowH[r] = Math.min(400, h);
   };
   /* Tự vừa chiều cao: theo số dòng của ô xuống dòng (ước lượng 7,4 px/ký tự) và cỡ chữ */
@@ -1281,6 +1320,28 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
   };
   const clip0 = clip && clip.sheet === active ? clip.rect : null;
   const visibleRows = Array.from({ length: ROWS }, (_, r) => r).filter((r) => !hiddenRows.has(r));
+  /* Ảo hóa hàng: chỉ vẽ hàng cố định và các hàng trong tầm nhìn (± đệm); khoảng bỏ qua thay bằng một hàng đệm có chiều cao tương ứng (mã hóa: số âm = -px·1e6) */
+  const vrows = useMemo(() => {
+    const z = zoom / 100, top = vp.top / z, bottom = (vp.top + vp.h) / z, pad = 600;
+    const out: (number | { pad: number; key: string })[] = []; let cum = 24 /* tiêu đề cột */, skipped = 0, from = 0;
+    const flush = () => { if (skipped > 0) { out.push({ pad: skipped, key: `p${from}` }); skipped = 0; } };
+    for (const r of visibleRows) {
+      const h = rowH(r);
+      const show = r < fr.r || (cum + h >= top - pad && cum <= bottom + pad);
+      if (show) { flush(); out.push(r); } else { if (!skipped) from = r; skipped += h; }
+      cum += h;
+    }
+    flush();
+    return out;
+  }, [visibleRows, vp, zoom, fr.r, sheet.rowH]);
+  /* Mở rộng lưới khi cuộn gần cuối */
+  useEffect(() => {
+    const z = zoom / 100;
+    const total = visibleRows.reduce((a, r) => a + rowH(r), 24);
+    if ((vp.top + vp.h) / z > total - 300) setExtraRows(ROWS + 100);
+    let w = 40; for (let c = 0; c < COLS; c++) w += colW(c);
+    if ((vp.left + vp.w) / z > w - 300) setExtraCols(COLS + 10);
+  }, [vp]); // eslint-disable-line react-hooks/exhaustive-deps
   const grid = (
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${fillDrag ? ' filling' : ''}`} ref={gridRef} tabIndex={0} onKeyDown={onGridKey} style={{ zoom: zoom / 100 }}>
       <table className="cells" ref={tableRef}>
@@ -1307,7 +1368,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
           </tr>
         </thead>
         <tbody>
-          {visibleRows.map((r) => (
+          {vrows.map((r) => typeof r !== 'number' ? <tr key={r.key} className="v-spacer" style={{ height: r.pad }} aria-hidden><td colSpan={COLS + 1} /></tr> : (
             <tr key={r} className={breakRows.has(r) ? 'brk-row' : ''} style={sheet.rowH?.[r] !== undefined ? { height: rowH(r) } : undefined}>
               <th
                 className={(r >= r0 && r <= r1 ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '')}
@@ -1470,7 +1531,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
       {sheet.filter && <span className="st-badge">Đang lọc: hiện {sheet.filter.r1 - sheet.filter.r0 - hiddenRows.size}/{sheet.filter.r1 - sheet.filter.r0} hàng</span>}
       {grouped && <span className="st-badge warn">[Nhóm] Đang chỉnh sửa {group.length} trang tính</span>}
       {marks && <span className="st-badge">Đã chọn {marks.size} ô (Đi tới đặc biệt)</span>}
-      {calcMode === 'manual' && <span className={'st-badge' + (dirty ? ' warn' : '')}>{dirty ? 'Tính toán (nhấn F9)' : 'Tính thủ công'}</span>}
+      {calcMode === 'manual' && <span className={'st-badge' + (calcDirty ? ' warn' : '')}>{calcDirty ? 'Tính toán (nhấn F9)' : 'Tính thủ công'}</span>}
     </>
   );
   const statusRight = (
@@ -1503,10 +1564,22 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
     <>
       <Shell
         meta={APPS.sheet}
-        fileName={fileName ?? "Du_toan_2026.xlsx"}
-        titleNote={grouped ? '[Nhóm]' : undefined}
+        fileName={displayName}
+        titleNote={grouped ? '[Nhóm]' : loading ? '(đang mở…)' : undefined}
         tabs={tabs}
-        belowRibbon={showFbar && (
+        onOpen={doOpen}
+        onSave={() => void doSave(false)}
+        onSaveAs={() => void doSave(true)}
+        onNew={newDoc}
+        dirty={dirty}
+        belowRibbon={<>
+          {unsupported.length > 0 && (
+            <div className="info-bar" role="status">
+              <Info size={14} /> Tệp có thành phần P.Office chưa chỉnh sửa được: {unsupported.join(', ')}. Các phần này được giữ nguyên khi lưu.
+              <button className="link-btn" onClick={() => setUnsupported([])}>Đóng</button>
+            </div>
+          )}
+          {showFbar && (
           <div className="formula-bar">
             <input className="namebox" key={`${active}-${r0}-${c0}-${r1}-${c1}`} defaultValue={nameOfSel ?? `${addr(r0, c0)}${r1 > r0 || c1 > c0 ? ':' + addr(r1, c1) : ''}`} list="poffice-names" onKeyDown={(e) => { if (e.key === 'Enter') nameBoxEnter((e.target as HTMLInputElement).value); if (e.key === 'Escape') gridRef.current?.focus(); }} aria-label="Ô tên" title="Gõ địa chỉ hoặc tên vùng rồi Enter để đi tới; gõ tên mới để đặt tên cho vùng đang chọn" />
             <datalist id="poffice-names">{Object.keys(defs).map((n) => <option key={n} value={n} />)}</datalist>
@@ -1520,7 +1593,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
               aria-label="Thanh công thức"
             />
           </div>
-        )}
+        )}</>}
         statusLeft={status}
         statusRight={statusRight}
         zoom={zoom}

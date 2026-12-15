@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.3 (cập nhật 15/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.4 (cập nhật 15/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.4: bắt đầu xây dựng phần mềm thật theo quyết định 15/12/2026 (làm toàn bộ phạm vi bản 1.0, kiểm thử toàn bộ, rồi mới đóng gói). Chốt công nghệ đã thử nghiệm ở Đợt 1 (Mục 8): bộ đọc/ghi OOXML riêng (JSZip + XML), lưới ảo Sheet, lớp tệp dùng chung, bộ kiểm thử tự động Vitest + Playwright. Ghi lộ trình 6 đợt và tiến độ Đợt 1 (Mục 10); bổ sung tiêu chí kiểm thử tự động (Mục 11).',
  'Dự thảo 3.3: màu nhấn P.Office Writer chốt lại là xanh dương 3C81B5 theo mẫu màu người dùng gửi 15/12/2026 (thay 283593 của dự thảo 3.2); Sheet và Slide giữ nguyên (Mục 3.6).',
  'Dự thảo 3.2: đổi màu nhấn P.Office Writer sang xanh tím than 283593 (thay 1F4E79) theo yêu cầu 15/12/2026; Sheet và Slide giữ nguyên (Mục 3.6).',
  'Dự thảo 3.1: mở nhiều tệp trong một cửa sổ theo tab hoặc mỗi tệp một cửa sổ riêng, giống phần mềm chỉnh sửa PDF (Mục 3.2, 3.7); bảng chọn màu dùng chung giống nhau ở ba ứng dụng (Mục 3.6).',
@@ -793,14 +794,16 @@ T(['Lớp','Công nghệ/giải pháp định hướng','Ghi chú'],[
  ['Khung Ribbon dùng chung','Thư viện thành phần riêng; khai báo tab/nhóm/lệnh bằng cấu hình','Một nguồn lệnh cho Ribbon, menu, phím tắt, KeyTips và ô tìm lệnh.'],
  ['Biểu tượng, thiết kế','Hệ thống thiết kế (design system) + bộ biểu tượng SVG riêng','Kiểm tra giấy phép nếu dùng bộ biểu tượng mã nguồn mở.'],
  ['Native/System','Rust','File system, font, clipboard, in ấn, mã hóa tệp và tác vụ hệ thống.'],
- ['Writer','TipTap/ProseMirror + xử lý OOXML','Cần kiểm chứng bảng, phân trang, theo dõi thay đổi, DOCX hai chiều.'],
- ['Sheet','Univer hoặc engine riêng + OOXML','Đánh giá giấy phép, độ phủ hàm, PivotTable và XLSX.'],
- ['Slide','React + SVG/Canvas + OOXML','Đánh giá đọc/ghi PPTX, hiệu ứng động và bố cục.'],
+ ['Writer','Bộ máy soạn thảo riêng (React) + bộ đọc/ghi DOCX riêng (JSZip + XML)','Đã chọn (3.4): không dùng TipTap/ProseMirror để chủ động bảng, phân trang, theo dõi thay đổi và giữ nguyên phần DOCX chưa hỗ trợ. Làm ở Đợt 2.'],
+ ['Sheet','Bộ máy lưới riêng (lưới ảo, kích thước động) + bộ đọc/ghi XLSX riêng (JSZip + XML)','Đã chọn và chạy thử ở Đợt 1 (3.4): không dùng Univer (giấy phép, kích thước); đọc/ghi theo bảng ánh xạ Mục 5.16; phần chưa hỗ trợ giữ nguyên khi lưu.'],
+ ['Slide','React + SVG/Canvas + bộ đọc/ghi PPTX riêng (JSZip + XML)','Đã chọn (3.4); làm ở Đợt 3.'],
+ ['Lớp tệp dùng chung','files.ts: hộp thoại mở/lưu của hệ điều hành (Tauri dialog + fs khi đóng gói; File System Access API hoặc tải xuống khi chạy trên trình duyệt), danh sách Gần đây, kéo thả tệp','Đã làm ở Đợt 1 (3.4); Writer/Slide nối vào ở Đợt 2–3.'],
+ ['Kiểm thử tự động','Vitest (đơn vị, jsdom) + Playwright (giao diện, Chromium); kiểm tra tệp ghi ra bằng openpyxl/python-docx/python-pptx và LibreOffice; chạy trong GitHub Actions mỗi lần đẩy mã','Đã làm ở Đợt 1 (3.4); mọi đợt sau phải kèm kiểm thử trước khi đánh dấu xong.'],
  ['Biểu đồ dùng chung','Bộ máy biểu đồ chung cho ba ứng dụng','Đọc/ghi biểu đồ OOXML (DrawingML Chart).'],
  ['Chính tả','Hunspell + từ điển tiếng Việt/tiếng Anh','Kiểm tra giấy phép từ điển.'],
  ['PDF','Bộ máy xuất PDF','Đảm bảo font, phân trang, bookmark và liên kết.'],
 ],[1900,3800,4092])
-P('Lưu ý lựa chọn công nghệ: đây là phương án sơ bộ. Trước khi khóa công nghệ phải làm thử nghiệm kỹ thuật (proof of concept) với bộ tài liệu DOCX/XLSX/PPTX thực tế; đánh giá giấy phép thương mại, khả năng nhập/xuất hai chiều, mức độ bảo toàn định dạng và hiệu năng của khung Ribbon khi có nhiều lệnh.')
+P('Tình trạng lựa chọn công nghệ (dự thảo 3.4): các dòng ghi "Đã chọn" đã được thử nghiệm bằng mã thật trong Đợt 1 (Mục 10) với tệp XLSX mẫu nhiều thành phần (kiểu, công thức, gộp ô, cố định ngăn, lọc, định dạng có điều kiện, xác thực, ghi chú, liên kết, bảo vệ, bảng, biểu đồ, thiết lập in) và vòng tròn mở – sửa – lưu – mở lại bằng openpyxl và LibreOffice không lỗi. Tauri 2 vẫn là phương án đóng gói, chỉ thực hiện ở Đợt 6 sau khi kiểm thử toàn bộ theo quyết định 15/12/2026. Các dòng còn lại (biểu đồ, chính tả, PDF) giữ nguyên là định hướng, chốt khi làm đến.')
 
 # ---------------- 9 PHI CHỨC NĂNG ----------------
 H1('9. Yêu cầu phi chức năng và tiêu chí chất lượng')
@@ -834,6 +837,17 @@ T(['Giai đoạn','Công việc chính','Ước tính'],[
 ],[2300,5992,1500])
 P('Tổng tiến độ sơ bộ: khoảng 12–15 tháng cho bản 1.0 (phạm vi P1) với nhóm phát triển nhỏ có kinh nghiệm, trong đó giai đoạn 3, 4, 5 chạy song song một phần sau khi hoàn thành nền tảng dùng chung; thêm khoảng 3–4 tháng cho các chức năng P2. Dự thảo 2.9 tăng giai đoạn 5 (Slide) thêm khoảng 2 tuần do chi tiết hóa Slide Master, hiệu ứng và công cụ trình chiếu; phần tăng này nằm trong khoảng chạy song song nên tổng tiến độ giữ nguyên. So với dự thảo 1.0 (7–10 tháng), thời gian tăng do phạm vi chức năng và khung giao diện được mở rộng. Thời gian có thể tăng nếu yêu cầu tương thích DOCX/XLSX/PPTX ở mức cao.')
 
+H2('10.1. Kế hoạch triển khai theo đợt (quyết định 15/12/2026)')
+P('Người dùng quyết định ngày 15/12/2026: xây dựng toàn bộ phạm vi bản 1.0 (các mục P1), kiểm thử toàn bộ chức năng bằng bộ kiểm thử tự động, rồi mới đóng gói file chạy thử; cấp phép bản quyền chỉ làm khi chốt bản cuối cùng. Lộ trình chia 6 đợt, tiến độ ghi trong tệp KE_HOACH_TRIEN_KHAI.md trên kho mã và cập nhật vào kế hoạch này sau mỗi đợt.')
+T(['Đợt','Nội dung chính','Trạng thái (15/12/2026)'],[
+ ['1. Nền tảng tệp, kiểm thử, Sheet XLSX','Lớp tệp dùng chung (mở/lưu/lưu thành, Gần đây theo tệp thật, kéo thả, trạng thái chưa lưu, hỏi khi đóng tab); bộ kiểm thử Vitest + Playwright chạy trong GitHub Actions; Sheet lưới ảo và kích thước động; bộ đọc/ghi XLSX riêng theo Mục 5.16; thanh thông tin thành phần chưa hỗ trợ; giữ nguyên biểu đồ, bảng, phần chưa hỗ trợ khi lưu lại.','Xong phần lõi: 5 kiểm thử đơn vị XLSX và 2 kịch bản giao diện đạt. Còn lại chuyển sang Đợt 4: định dạng số tùy chỉnh đầy đủ, hàm P1 còn thiếu, bộ 30 tệp tương thích.'],
+ ['2. Writer DOCX và chia trang thật','Bộ đọc/ghi DOCX riêng (đoạn, run, kiểu, đánh số, bảng, ảnh, đầu/chân trang, section, chú thích, mục lục, nhận xét, theo dõi thay đổi, liên kết, dấu trang, trường); giữ nguyên phần chưa hỗ trợ; chia trang theo dòng; chế độ tương thích Word (Mục 4.31); kiểm thử bằng python-docx/LibreOffice.','Chưa bắt đầu'],
+ ['3. Slide PPTX','Bộ đọc/ghi PPTX riêng (master/layout/theme, hình, hộp văn bản, ảnh, bảng, chuyển tiếp, hiệu ứng cơ bản, ghi chú, phần, kích thước slide); kiểm thử bằng python-pptx/LibreOffice.','Chưa bắt đầu'],
+ ['4. Các mục P1 còn lại','Sheet: chia cửa sổ, nhóm cột, tab Vẽ, AutoSave, sắp xếp nhiều cấp; Writer: trộn thư, chính tả tiếng Việt, các lệnh còn báo "sẽ có trong bản dựng sau"; Slide: người thuyết trình, xuất PDF; dùng chung: in/xuất PDF thật, biểu đồ, mẫu NĐ 30/2020, tự lưu và phục hồi.','Chưa bắt đầu'],
+ ['5. Kiểm thử toàn bộ','Playwright đi qua mọi lệnh Ribbon, menu chuột phải, hộp thoại của ba ứng dụng; bộ 30+ tệp tương thích; hiệu năng theo Mục 9.','Chưa bắt đầu'],
+ ['6. Đóng gói và bàn giao','Tauri 2 (cửa sổ thật, menu, liên kết đuôi tệp, nhiều cửa sổ); GitHub Actions dựng gói macOS, Windows, Linux; hướng dẫn sử dụng; cấp phép bản quyền chỉ khi chốt bản cuối.','Chưa bắt đầu (chỉ làm sau Đợt 5)'],
+],[2200,5192,2400])
+
 # ---------------- 11 KIỂM THỬ ----------------
 H1('11. Kiểm thử và nghiệm thu')
 BL([
@@ -853,6 +867,7 @@ BL([
  'Gõ tiếng Việt: Telex/VNI với các bộ gõ phổ biến trong văn bản, ô bảng tính, hộp văn bản, ô tìm kiếm và hộp thoại.',
  'Trao đổi định dạng: mở tệp mẫu bằng sản phẩm, chỉnh sửa, lưu lại rồi mở bằng Microsoft Office để đối chiếu.',
  'Kiểm thử sự cố: mất điện/đóng ứng dụng bất thường, file lớn, thiếu font, đường dẫn mạng gián đoạn và quyền truy cập tệp.',
+ 'Kiểm thử tự động (dự thảo 3.4): mỗi chức năng khi đánh dấu xong phải có kiểm thử đơn vị (Vitest) hoặc kịch bản giao diện (Playwright) chạy đạt trên GitHub Actions; tệp ghi ra được mở lại bằng openpyxl/python-docx/python-pptx và LibreOffice; không được tắt hay bỏ qua kiểm thử để đạt kết quả xanh.',
  'Nghiệm thu theo từng chức năng trong SRS; mỗi tiêu chí có mã, mô tả, mức ưu tiên, bước kiểm thử, kết quả mong đợi và bằng chứng.',
 ])
 

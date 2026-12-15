@@ -15,6 +15,8 @@ export interface Book {
   raw: (sheet: number, addr: string) => string;
   /** Tên vùng: tên → tham chiếu, ví dụ Don_gia → 'Tháng 1'!$D$2:$D$13 */
   defs?: Record<string, string>;
+  /** Giá trị đã tính đọc từ tệp (dùng khi công thức có hàm chưa hỗ trợ) */
+  cached?: (sheet: number, addr: string) => string | undefined;
 }
 
 export const colName = (c: number) => {
@@ -771,6 +773,13 @@ export function getValue(book: Book, sheet: number, a: string, visiting = new Se
   visiting.add(key);
   try {
     return evaluate(raw.slice(1), book, sheet, visiting, a);
+  } catch (e) {
+    // Hàm chưa hỗ trợ: dùng giá trị đã tính đọc từ tệp (Mục 5.16), để ô và các ô phụ thuộc vẫn hiển thị đúng
+    if (e instanceof FErr && e.message === '#NAME?' && book.cached) {
+      const cv = book.cached(sheet, a);
+      if (cv !== undefined) { const n = Number(cv); return cv.trim() !== '' && !isNaN(n) ? n : cv.toUpperCase() === 'TRUE' ? true : cv.toUpperCase() === 'FALSE' ? false : cv; }
+    }
+    throw e;
   } finally {
     visiting.delete(key);
   }

@@ -18,6 +18,7 @@ import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
+import type { OpenedFile } from '../shell/files';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
   GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret,
@@ -39,6 +40,15 @@ export interface AppProps {
   onHome: () => void;
   /** tên tệp hiển thị trên thanh tiêu đề và tab tệp */
   fileName?: string;
+  /** tệp cần mở ngay khi tạo tab */
+  initialFile?: OpenedFile;
+  /** báo cho khung ứng dụng khi tên tệp / trạng thái chưa lưu đổi */
+  onFileName?: (name: string) => void;
+  onDirty?: (dirty: boolean) => void;
+  /** mở một tệp khác (khung ứng dụng chọn ứng dụng theo đuôi tệp, mở ở tab mới) */
+  openExternal?: (f: OpenedFile) => void;
+  /** tạo tài liệu mới cùng loại ở tab mới */
+  newDoc?: () => void;
 }
 
 const FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Tahoma', 'Verdana', 'Georgia', 'Courier New'];

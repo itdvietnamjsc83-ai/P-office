@@ -6,7 +6,7 @@ import { getWinMode, setWinMode } from './docs';
 import { soon } from './ui';
 
 export type DocApp = Exclude<AppId, 'center'>;
-export interface OpenDoc { id: number; app: DocApp; name: string }
+export interface OpenDoc { id: number; app: DocApp; name: string; file?: import('./files').OpenedFile; dirty?: boolean }
 
 /** Thanh tab tệp trên cùng (giống phần mềm chỉnh sửa PDF): tab Trang chủ + mỗi tệp một tab, nút + mở thêm. */
 export function DocTabs(p: {
@@ -64,7 +64,7 @@ export function DocTabs(p: {
           onDragEnd={() => { setDrag(null); setOver(null); }}
         >
           <span className="dt-badge" style={{ background: APPS[d.app].accent }}>{APPS[d.app].short}</span>
-          <span className="dt-name">{d.name}</span>
+          <span className="dt-name">{d.name}{d.dirty ? ' •' : ''}</span>
           <span className="dt-x" role="button" aria-label={`Đóng ${d.name}`} title="Đóng (Ctrl+W)" onClick={(e) => { e.stopPropagation(); p.closeDoc(d.id); }}><X size={12} /></span>
         </button>
       ))}

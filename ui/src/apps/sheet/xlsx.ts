@@ -1,0 +1,787 @@
+/* Bộ đọc/ghi XLSX (SpreadsheetML, ECMA-376) của P.Office Sheet – không dùng thư viện ngoài trừ JSZip.
+   Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
+   (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
+import JSZip from 'jszip';
+import type { SheetData, Cell, Style, Rect, CF, Valid, Outline, Setup, BorderK } from './model';
+import { defaultSetup } from './model';
+import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
+
+/* ---------- tiện ích XML ---------- */
+const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
+const kids = (el: Element | null | undefined, name: string): Element[] => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
+const kid = (el: Element | null | undefined, name: string): Element | null => kids(el, name)[0] ?? null;
+const at = (el: Element | null | undefined, name: string): string | undefined => (el?.getAttribute(name) ?? undefined);
+const atn = (el: Element | null | undefined, name: string): number | undefined => { const v = at(el, name); return v === undefined ? undefined : +v; };
+const ser = (el: Element) => new XMLSerializer().serializeToString(el);
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escT = (s: string) => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+const xmlSpace = (s: string) => (/^\s|\s$|\n/.test(s) ? ' xml:space="preserve"' : '');
+const joinPath = (base: string, target: string) => {
+  if (target.startsWith('/')) return target.slice(1);
+  const parts = base.split('/').slice(0, -1);
+  for (const seg of target.split('/')) { if (seg === '..') parts.pop(); else if (seg !== '.') parts.push(seg); }
+  return parts.join('/');
+};
+const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
+
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const REL = (t: string) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${t}`;
+const CT = {
+  sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',
+  wb: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+  styles: 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml',
+  sst: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml',
+  comments: 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml',
+  table: 'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml',
+  core: 'application/vnd.openxmlformats-package.core-properties+xml',
+  app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
+};
+
+type Rels = Record<string, { type: string; target: string; mode?: string }>;
+const readRels = (xml?: string): Rels => {
+  const out: Rels = {};
+  if (!xml) return out;
+  kids(parseXml(xml).documentElement, 'Relationship').forEach((r) => { out[at(r, 'Id')!] = { type: at(r, 'Type')!, target: at(r, 'Target')!, mode: at(r, 'TargetMode') }; });
+  return out;
+};
+const relsPath = (part: string) => dirOf(part) + '_rels/' + part.slice(part.lastIndexOf('/') + 1) + '.rels';
+
+/* ---------- màu ---------- */
+const INDEXED = ['000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+  '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080', '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF',
+  '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF', '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99',
+  '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696', '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'];
+const DEFAULT_THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47', '0563C1', '954F72'];
+function applyTint(hex: string, tint: number): string {
+  const r = parseInt(hex.slice(0, 2), 16) / 255, g = parseInt(hex.slice(2, 4), 16) / 255, b = parseInt(hex.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b); let h = 0, s = 0; let l = (max + min) / 2;
+  if (max !== min) { const d = max - min; s = l > 0.5 ? d / (2 - max - min) : d / (max + min); h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  l = tint < 0 ? l * (1 + tint) : l * (1 - tint) + tint;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = (t: number) => { if (t < 0) t += 1; if (t > 1) t -= 1; if (t < 1 / 6) return p + (q - p) * 6 * t; if (t < 1 / 2) return q; if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6; return p; };
+  const to = (x: number) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0').toUpperCase();
+  return s === 0 ? to(l) + to(l) + to(l) : to(f(h + 1 / 3)) + to(f(h)) + to(f(h - 1 / 3));
+}
+function colorOf(el: Element | null, theme: string[]): string | undefined {
+  if (!el) return undefined;
+  const rgb = at(el, 'rgb'), idx = atn(el, 'indexed'), th = atn(el, 'theme'), tint = atn(el, 'tint') ?? 0;
+  let hex: string | undefined;
+  if (rgb) hex = rgb.length === 8 ? rgb.slice(2) : rgb;
+  else if (idx !== undefined) hex = INDEXED[idx] ?? (idx === 64 ? undefined : '000000');
+  else if (th !== undefined) hex = theme[th] ?? DEFAULT_THEME[th];
+  if (!hex) return undefined;
+  if (tint) hex = applyTint(hex, tint);
+  return '#' + hex.toUpperCase();
+}
+const hex6 = (c: string) => (c.startsWith('#') ? c.slice(1) : c).toUpperCase().padStart(6, '0').slice(-6);
+const argb = (c: string) => 'FF' + hex6(c);
+
+function readTheme(xml?: string): string[] {
+  if (!xml) return DEFAULT_THEME;
+  const doc = parseXml(xml);
+  const scheme = doc.getElementsByTagNameNS('*', 'clrScheme')[0];
+  if (!scheme) return DEFAULT_THEME;
+  const get = (name: string) => { const e = Array.from(scheme.children).find((k) => k.localName === name); const c = e?.firstElementChild; if (!c) return undefined; return c.localName === 'sysClr' ? at(c, 'lastClr') : at(c, 'val'); };
+  const names = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+  return names.map((n, i) => (get(n) ?? DEFAULT_THEME[i]).toUpperCase());
+}
+
+/* ---------- định dạng số ---------- */
+const BUILTIN_FMT: Record<number, string> = { 0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'dd/mm/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'dd/mm/yyyy h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@' };
+/** mã numFmt → fmt của P.Office */
+export function fmtFromCode(code: string): string | undefined {
+  const c = code.trim();
+  if (!c || /^general$/i.test(c)) return undefined;
+  if (c === '@') return 'text';
+  const pct = /^0(?:\.(0+))?%$/.exec(c); if (pct) return 'percent' + (pct[1]?.length ?? 0);
+  if (c === '0') return 'int';
+  if (c === 'dd/mm/yyyy' || c === 'd/m/yyyy' || c === 'dd/mm/yy') return 'date';
+  const cur = /^#,##0(?:\.(0+))?\s*(?:"₫"|\[\$₫-42A\]|"đ"|\\₫)$/.exec(c); if (cur) return 'currency' + (cur[1]?.length ?? 0);
+  return 'c:' + c;
+}
+/** fmt của P.Office → mã numFmt */
+export function codeFromFmt(fmt?: string): string {
+  if (!fmt) return 'General';
+  if (fmt === 'text') return '@';
+  if (fmt === 'int') return '0';
+  if (fmt === 'date') return 'dd/mm/yyyy';
+  if (fmt.startsWith('c:')) return fmt.slice(2);
+  const m = /^(number|currency|percent)(\d)?$/.exec(fmt);
+  if (!m) return 'General';
+  const d = m[2] !== undefined ? +m[2] : m[1] === 'number' ? 2 : 0;
+  const dec = d ? '.' + '0'.repeat(d) : '';
+  if (m[1] === 'percent') return `0${dec}%`;
+  if (m[1] === 'currency') return `#,##0${dec} "₫"`;
+  return `#,##0${dec}`;
+}
+/** id dựng sẵn cho mã số (không dùng id ngày giờ 14–22, 45–47 vì phụ thuộc ngôn ngữ của Excel) */
+const builtinIdOf = (code: string): number | undefined => { for (const k in BUILTIN_FMT) if (BUILTIN_FMT[k] === code && !((+k >= 14 && +k <= 22) || (+k >= 45 && +k <= 47))) return +k; return undefined; };
+
+/* ---------- kiểu ô ---------- */
+interface XfInfo { style: Style; numFmt?: string }
+function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfFills: (string | undefined)[] } {
+  if (!xml) return { xfs: [{ style: {} }], dxfFills: [] };
+  const root = parseXml(xml).documentElement;
+  const numFmts: Record<number, string> = { ...BUILTIN_FMT };
+  kids(kid(root, 'numFmts'), 'numFmt').forEach((n) => { numFmts[atn(n, 'numFmtId')!] = at(n, 'formatCode') ?? 'General'; });
+  const fonts = kids(kid(root, 'fonts'), 'font').map((f) => ({
+    b: !!kid(f, 'b') && at(kid(f, 'b'), 'val') !== '0', i: !!kid(f, 'i') && at(kid(f, 'i'), 'val') !== '0', u: !!kid(f, 'u') && at(kid(f, 'u'), 'val') !== 'none',
+    name: at(kid(f, 'name'), 'val'), size: atn(kid(f, 'sz'), 'val'), color: colorOf(kid(f, 'color'), theme),
+  }));
+  const fills = kids(kid(root, 'fills'), 'fill').map((f) => { const p = kid(f, 'patternFill'); const t = at(p, 'patternType'); if (!p || t === 'none') return undefined; return colorOf(kid(p, 'fgColor'), theme) ?? (t === 'solid' ? undefined : colorOf(kid(p, 'bgColor'), theme)); });
+  const bk = (e: Element | null): BorderK | undefined => { const s = at(e, 'style'); if (!s || s === 'none') return undefined; if (s === 'double') return 'double'; if (s === 'thick' || s === 'medium' || s === 'mediumDashed' || s === 'mediumDashDot' || s === 'mediumDashDotDot') return 'thick'; return 'thin'; };
+  const borders = kids(kid(root, 'borders'), 'border').map((b) => ({ bl: bk(kid(b, 'left')), br: bk(kid(b, 'right')), bt: bk(kid(b, 'top')), bb: bk(kid(b, 'bottom')) }));
+  const xfs = kids(kid(root, 'cellXfs'), 'xf').map((x): XfInfo => {
+    const st: Style = {};
+    const f = fonts[atn(x, 'fontId') ?? 0];
+    if (f) { if (f.b) st.b = true; if (f.i) st.i = true; if (f.u) st.u = true; if (f.name && f.name !== 'Calibri') st.font = f.name; if (f.size && f.size !== 11) st.size = f.size; if (f.color && f.color !== '#000000') st.color = f.color; }
+    const fill = fills[atn(x, 'fillId') ?? 0]; if (fill) st.fill = fill;
+    const bd = borders[atn(x, 'borderId') ?? 0]; if (bd) Object.assign(st, Object.fromEntries(Object.entries(bd).filter(([, v]) => v)));
+    const al = kid(x, 'alignment');
+    if (al) {
+      const h = at(al, 'horizontal'); if (h === 'left' || h === 'center' || h === 'right') st.align = h; else if (h === 'centerContinuous') st.align = 'ca';
+      const v = at(al, 'vertical'); if (v === 'top') st.valign = 'top'; else if (v === 'center') st.valign = 'middle'; else if (v === 'bottom') st.valign = 'bottom';
+      if (at(al, 'wrapText') === '1' || at(al, 'wrapText') === 'true') st.wrap = true;
+      if (at(al, 'shrinkToFit') === '1' || at(al, 'shrinkToFit') === 'true') st.shrink = true;
+      const ind = atn(al, 'indent'); if (ind) st.indent = ind;
+    }
+    const code = numFmts[atn(x, 'numFmtId') ?? 0];
+    const fmt = fmtFromCode(code ?? 'General');
+    if (fmt) st.fmt = fmt;
+    return { style: st, numFmt: code };
+  });
+  const dxfFills = kids(kid(root, 'dxfs'), 'dxf').map((d) => colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'bgColor'), theme) ?? colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'fgColor'), theme));
+  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfFills };
+}
+
+/* ---------- chuỗi dùng chung ---------- */
+function readSst(xml?: string): string[] {
+  if (!xml) return [];
+  return kids(parseXml(xml).documentElement, 'si').map((si) => Array.from(si.getElementsByTagNameNS('*', 't')).filter((t) => t.parentElement?.localName !== 'rPh').map((t) => t.textContent ?? '').join(''));
+}
+
+/* ---------- đầu/chân trang ---------- */
+const hfToP = (s: string) => s.replace(/&\[Tab\]/gi, '&A').replace(/&\[Page\]/gi, '&P').replace(/&\[Pages\]/gi, '&N').replace(/&\[Date\]/gi, '&D').replace(/&\[Time\]/gi, '&T').replace(/&\[File\]/gi, '&F').replace(/&\[Path\]/gi, '&Z');
+const hfFromX = (s: string | undefined) => {
+  if (!s) return '';
+  const secs: Record<string, string> = { L: '', C: '', R: '' };
+  let cur = 'C';
+  for (const part of s.split(/(&[LCR])/)) { if (/^&[LCR]$/.test(part)) cur = part[1]; else secs[cur] += part; }
+  const clean = (t: string) => t.replace(/&"[^"]*"/g, '').replace(/&\d+/g, '').replace(/&[KBIUSEXY]/g, '').replace(/&A/g, '&[Tab]').replace(/&P/g, '&[Page]').replace(/&N/g, '&[Pages]').replace(/&D/g, '&[Date]').replace(/&T/g, '&[Time]').replace(/&F/g, '&[File]').replace(/&Z/g, '&[Path]').replace(/&&/g, '&');
+  return [secs.L, secs.C, secs.R].map(clean).filter(Boolean).join('  ');
+};
+const PAPER_ID: Record<Setup['paper'], number> = { Letter: 1, A3: 8, A4: 9, A5: 11 };
+
+/* ---------- kết quả đọc ---------- */
+export interface XlsxFile {
+  book: SheetData[];
+  names: Record<string, string>;
+  active: number;
+  /** tên các thành phần chưa hỗ trợ (hiện trên thanh thông tin) */
+  unsupported: string[];
+  /** gói gốc để giữ nguyên các phần chưa hỗ trợ khi lưu lại */
+  keep?: ArrayBuffer;
+}
+
+const px2w = (px: number) => Math.round(((px - 5) / 7) * 100) / 100;
+const w2px = (w: number) => Math.round(w * 7 + 5);
+const pt2px = (pt: number) => Math.round((pt * 96) / 72);
+const px2pt = (px: number) => Math.round(((px * 72) / 96) * 100) / 100;
+
+/** Đọc tệp .xlsx / .xlsm */
+export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
+  const zip = await JSZip.loadAsync(buf);
+  const text = async (p?: string) => (p && zip.file(p) ? zip.file(p)!.async('string') : undefined);
+  const rootRels = readRels(await text('_rels/.rels'));
+  const wbPath = Object.values(rootRels).find((r) => r.type === REL('officeDocument'))?.target.replace(/^\//, '') ?? 'xl/workbook.xml';
+  const wbXml = await text(wbPath);
+  if (!wbXml) throw new Error('Không tìm thấy workbook.xml – tệp không phải định dạng XLSX.');
+  const wbRels = readRels(await text(relsPath(wbPath)));
+  const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
+  const theme = readTheme(await text(partOf('theme')));
+  const { xfs, dxfFills } = readStyles(await text(partOf('styles')), theme);
+  const sst = readSst(await text(partOf('sharedStrings')));
+  const unsupported = new Set<string>();
+  if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
+  if (Object.keys(zip.files).some((f) => /^xl\/pivotTables\//.test(f))) unsupported.add('PivotTable');
+  if (Object.keys(zip.files).some((f) => /^xl\/slicers\//.test(f))) unsupported.add('Slicer');
+  if (Object.keys(zip.files).some((f) => /^xl\/externalLinks\//.test(f))) unsupported.add('Liên kết ngoài');
+  if (Object.keys(zip.files).some((f) => /^xl\/threadedComments\//.test(f))) unsupported.add('Nhận xét luồng');
+
+  const wb = parseXml(wbXml).documentElement;
+  const sheetsEl = kids(kid(wb, 'sheets'), 'sheet');
+  const active = atn(kid(kid(wb, 'bookViews'), 'workbookView'), 'activeTab') ?? 0;
+  const names: Record<string, string> = {};
+  const printAreas: Record<number, string> = {}, printTitles: Record<number, string> = {};
+  kids(kid(wb, 'definedNames'), 'definedName').forEach((d) => {
+    const n = at(d, 'name') ?? '', v = d.textContent ?? '', lid = atn(d, 'localSheetId');
+    if (n === '_xlnm.Print_Area' && lid !== undefined) printAreas[lid] = v;
+    else if (n === '_xlnm.Print_Titles' && lid !== undefined) printTitles[lid] = v;
+    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1') names[n] = v.replace(/^=/, '');
+  });
+
+  const book: SheetData[] = [];
+  for (let si = 0; si < sheetsEl.length; si++) {
+    const sEl = sheetsEl[si];
+    const rid = sEl.getAttributeNS(R_NS, 'id') ?? at(sEl, 'r:id') ?? '';
+    const rel = wbRels[rid];
+    const path = rel ? joinPath(wbPath, rel.target) : undefined;
+    const sd: SheetData = { name: at(sEl, 'name') ?? `Trang ${si + 1}`, cells: {}, setup: defaultSetup() };
+    if (at(sEl, 'state') === 'hidden' || at(sEl, 'state') === 'veryHidden') sd.hidden = true;
+    book.push(sd);
+    const xml = await text(path);
+    if (!xml || !path) { if (rel?.type !== REL('worksheet')) unsupported.add('Trang biểu đồ/macro'); continue; }
+    const sRels = readRels(await text(relsPath(path)));
+    const ws = parseXml(xml).documentElement;
+    // sheetPr
+    const pr = kid(ws, 'sheetPr');
+    const tab = colorOf(kid(pr, 'tabColor'), theme); if (tab) sd.color = tab;
+    if (at(kid(pr, 'pageSetUpPr'), 'fitToPage') === '1') sd.setup.scale = 'fitSheet';
+    // sheetViews
+    const sv = kid(kid(ws, 'sheetViews'), 'sheetView');
+    if (sv) {
+      const grid = at(sv, 'showGridLines'); const zm = atn(sv, 'zoomScale');
+      if (grid === '0' || grid === 'false' || zm) sd.view = { ...(grid === '0' || grid === 'false' ? { gridlines: false } : {}), ...(zm ? { zoom: zm } : {}) };
+      const pane = kid(sv, 'pane');
+      if (pane && (at(pane, 'state') === 'frozen' || at(pane, 'state') === 'frozenSplit')) { const r = atn(pane, 'ySplit') ?? 0, c = atn(pane, 'xSplit') ?? 0; if (r || c) sd.freeze = { r, c }; }
+      else if (pane) unsupported.add('Chia cửa sổ');
+    }
+    // định dạng mặc định
+    const fp = kid(ws, 'sheetFormatPr');
+    const defW = atn(fp, 'defaultColWidth') ?? (atn(fp, 'baseColWidth') !== undefined ? atn(fp, 'baseColWidth')! + 0.71 : undefined);
+    if (defW !== undefined) sd.defColW = w2px(defW);
+    const defH = atn(fp, 'defaultRowHeight'); if (defH !== undefined && at(fp, 'customHeight') === '1') sd.defRowH = pt2px(defH);
+    // cột
+    const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null;
+    kids(kid(ws, 'cols'), 'col').forEach((c) => {
+      const min = (atn(c, 'min') ?? 1) - 1, max = Math.min((atn(c, 'max') ?? 1) - 1, min + 2000);
+      const hidden = at(c, 'hidden') === '1' || at(c, 'hidden') === 'true';
+      const w = atn(c, 'width'); const lvl = atn(c, 'outlineLevel') ?? 0;
+      for (let k = min; k <= max; k++) {
+        if (hidden) colW[k] = 0; else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
+        if (lvl > 0) { if (cg && cg.r1 === k - 1) cg.r1 = k; else { cg = { r0: k, r1: k, collapsed: hidden }; colGroups.push(cg); } }
+      }
+    });
+    if (Object.keys(colW).length) sd.colW = colW;
+    if (colGroups.length) sd.colGroups = colGroups;
+    // ô
+    const rowH: Record<number, number> = {}; const groups: Outline[] = []; let rg: Outline | null = null;
+    const shared: Record<string, { f: string; r: number; c: number }> = {};
+    kids(kid(ws, 'sheetData'), 'row').forEach((row) => {
+      const r = (atn(row, 'r') ?? 0) - 1;
+      if (at(row, 'hidden') === '1' || at(row, 'hidden') === 'true') rowH[r] = 0;
+      else if (atn(row, 'ht') !== undefined && (at(row, 'customHeight') === '1' || at(row, 'customHeight') === 'true')) rowH[r] = pt2px(atn(row, 'ht')!);
+      const lvl = atn(row, 'outlineLevel') ?? 0;
+      if (lvl > 0) { if (rg && rg.r1 === r - 1) rg.r1 = r; else { rg = { r0: r, r1: r, collapsed: rowH[r] === 0 }; groups.push(rg); } }
+      const rowS = at(row, 's');
+      kids(row, 'c').forEach((c) => {
+        const ref = at(c, 'r'); if (!ref) return;
+        const p = parseAddr(ref); if (!p) return;
+        const t = at(c, 't') ?? 'n', sIdx = atn(c, 's') ?? (at(row, 'customFormat') === '1' && rowS ? +rowS : 0);
+        const fEl = kid(c, 'f'), vEl = kid(c, 'v');
+        const xf = xfs[sIdx];
+        const cell: Cell = { v: '' };
+        let formula: string | undefined;
+        if (fEl) {
+          const ft = at(fEl, 't'), si2 = at(fEl, 'si'), ftxt = fEl.textContent ?? '';
+          if (ft === 'shared' && si2 !== undefined) {
+            if (ftxt) { shared[si2] = { f: ftxt, r: p[0], c: p[1] }; formula = ftxt; }
+            else if (shared[si2]) formula = shiftFormula(shared[si2].f, p[0] - shared[si2].r, p[1] - shared[si2].c);
+          } else formula = ftxt;
+        }
+        const vtxt = vEl?.textContent ?? '';
+        let value: string;
+        if (t === 's') value = sst[+vtxt] ?? '';
+        else if (t === 'inlineStr') value = Array.from(c.getElementsByTagNameNS('*', 't')).map((x) => x.textContent ?? '').join('');
+        else if (t === 'b') value = vtxt === '1' ? 'TRUE' : 'FALSE';
+        else if (t === 'e' || t === 'str') value = vtxt;
+        else value = vtxt;
+        if (formula !== undefined && formula !== '') { cell.v = '=' + formula; if (value !== '') cell.cv = value; }
+        else cell.v = t === 'n' || t === 'b' ? value : /^[=+\-@']/.test(value) && t !== 'e' ? "'" + value : value;
+        if (xf && Object.keys(xf.style).length) cell.s = { ...xf.style };
+        if (cell.v === '' && !cell.s) return;
+        sd.cells[addr(p[0], p[1])] = cell;
+      });
+    });
+    if (Object.keys(rowH).length) sd.rowH = rowH;
+    if (groups.length) sd.groups = groups;
+    // bảo vệ, gộp ô
+    if (kid(ws, 'sheetProtection') && at(kid(ws, 'sheetProtection'), 'sheet') !== '0') sd.protected = true;
+    const merges = kids(kid(ws, 'mergeCells'), 'mergeCell').map((m) => rectOf(at(m, 'ref') ?? '')).filter((x): x is Rect => !!x);
+    if (merges.length) sd.merges = merges;
+    // lọc
+    const af = kid(ws, 'autoFilter');
+    if (af) {
+      const rect = rectOf(at(af, 'ref') ?? '');
+      if (rect) {
+        const hide: Record<number, string[]> = {};
+        kids(af, 'filterColumn').forEach((fc) => {
+          const col = rect.c0 + (atn(fc, 'colId') ?? 0);
+          const shown = kids(kid(fc, 'filters'), 'filter').map((f) => at(f, 'val') ?? '');
+          if (shown.length) {
+            const all = new Set<string>();
+            for (let r = rect.r0 + 1; r <= rect.r1; r++) all.add(sd.cells[addr(r, col)]?.v ?? '');
+            hide[col] = Array.from(all).filter((v) => !shown.includes(v));
+          } else if (fc.children.length) unsupported.add('Điều kiện lọc nâng cao');
+        });
+        sd.filter = { ...rect, hide };
+      }
+    }
+    // định dạng có điều kiện
+    const cfs: CF[] = []; const rawCf: string[] = [];
+    kids(ws, 'conditionalFormatting').forEach((cfe) => {
+      const sq = (at(cfe, 'sqref') ?? '').split(' ')[0]; const rect = rectOf(sq); if (!rect) return;
+      let mapped = false;
+      kids(cfe, 'cfRule').forEach((rule) => {
+        const type = at(rule, 'type'), op = at(rule, 'operator');
+        const f1 = kid(rule, 'formula')?.textContent ?? '';
+        if (type === 'cellIs' && (op === 'greaterThan' || op === 'lessThan') && !isNaN(+f1)) { cfs.push({ ...rect, type: op === 'greaterThan' ? 'gt' : 'lt', v: +f1 }); mapped = true; }
+        else if (type === 'dataBar') { cfs.push({ ...rect, type: 'bar' }); mapped = true; }
+        else if (type === 'colorScale') { cfs.push({ ...rect, type: 'scale' }); mapped = true; }
+        else if (type === 'duplicateValues') { cfs.push({ ...rect, type: 'dup' }); mapped = true; }
+        else if (type === 'iconSet') { cfs.push({ ...rect, type: 'icons' }); mapped = true; }
+      });
+      if (!mapped) rawCf.push(ser(cfe));
+    });
+    if (cfs.length) sd.cf = cfs;
+    void dxfFills;
+    // xác thực dữ liệu
+    const valids: Valid[] = []; const rawDv: string[] = [];
+    kids(kid(ws, 'dataValidations'), 'dataValidation').forEach((dv) => {
+      const sq = (at(dv, 'sqref') ?? '').split(' ')[0]; const rect = rectOf(sq); if (!rect) { rawDv.push(ser(dv)); return; }
+      const type = (at(dv, 'type') ?? 'list') as Valid['type'];
+      const f1 = kid(dv, 'formula1')?.textContent ?? '', f2 = kid(dv, 'formula2')?.textContent ?? '';
+      let list: string[] = [];
+      if (type === 'list') {
+        const q = /^"(.*)"$/.exec(f1.trim());
+        if (q) list = q[1].split(',').map((x) => x.trim());
+        else { const rr = rectOf(f1.replace(/^.*!/, '').replace(/\$/g, '')); if (rr) for (let r = rr.r0; r <= rr.r1; r++) for (let c = rr.c0; c <= rr.c1; c++) { const v = sd.cells[addr(r, c)]?.v; if (v) list.push(v); } }
+      }
+      const v: Valid = { ...rect, list, type, f1, f2 };
+      const op = at(dv, 'operator'); if (op) v.op = op;
+      if (at(dv, 'allowBlank') === '1') v.allowBlank = true;
+      ['promptTitle', 'prompt', 'errorTitle', 'error'].forEach((k) => { const x = at(dv, k); if (x) (v as unknown as Record<string, string>)[k] = x; });
+      const es = at(dv, 'errorStyle'); if (es === 'warning' || es === 'information') v.errorStyle = es;
+      valids.push(v);
+    });
+    if (valids.length) sd.valid = valids;
+    if (rawCf.length || rawDv.length) sd.raw = { ...(rawCf.length ? { cf: rawCf } : {}), ...(rawDv.length ? { dv: rawDv } : {}) };
+    // liên kết
+    kids(kid(ws, 'hyperlinks'), 'hyperlink').forEach((h) => {
+      const ref = at(h, 'ref') ?? ''; const p = parseAddr(ref.split(':')[0]); if (!p) return;
+      const rid2 = h.getAttributeNS(R_NS, 'id') ?? at(h, 'r:id');
+      const target = rid2 && sRels[rid2] ? sRels[rid2].target : at(h, 'location') ? '#' + at(h, 'location') : undefined;
+      if (!target) return;
+      const a = addr(p[0], p[1]);
+      sd.cells[a] = { ...(sd.cells[a] ?? { v: at(h, 'display') ?? target }), link: target };
+    });
+    // ghi chú
+    const cRel = Object.values(sRels).find((r) => r.type === REL('comments'));
+    if (cRel) {
+      const cx = await text(joinPath(path, cRel.target));
+      if (cx) kids(kid(parseXml(cx).documentElement, 'commentList'), 'comment').forEach((cm) => {
+        const p = parseAddr(at(cm, 'ref') ?? ''); if (!p) return;
+        const note = Array.from(cm.getElementsByTagNameNS('*', 't')).map((x) => x.textContent ?? '').join('').trim();
+        const a = addr(p[0], p[1]); sd.cells[a] = { ...(sd.cells[a] ?? { v: '' }), note };
+      });
+    }
+    // bảng
+    const tParts = kids(kid(ws, 'tableParts'), 'tablePart');
+    for (const tp of tParts) {
+      const rid2 = tp.getAttributeNS(R_NS, 'id') ?? at(tp, 'r:id') ?? '';
+      const tx = sRels[rid2] ? await text(joinPath(path, sRels[rid2].target)) : undefined;
+      if (!tx) continue;
+      const te = parseXml(tx).documentElement; const rect = rectOf(at(te, 'ref') ?? '');
+      if (rect && !sd.tableStyle) { const tsi = kid(te, 'tableStyleInfo'); sd.tableStyle = { ...rect, name: at(te, 'displayName') ?? at(te, 'name'), banded: at(tsi, 'showRowStripes') !== '0', total: (atn(te, 'totalsRowCount') ?? 0) > 0 }; }
+      else if (rect) unsupported.add('Bảng thứ hai trở đi');
+    }
+    // in ấn
+    const po = kid(ws, 'printOptions');
+    if (po) { if (at(po, 'gridLines') === '1' || at(po, 'gridLines') === 'true') sd.setup.gridlines = true; if (at(po, 'headings') === '1' || at(po, 'headings') === 'true') sd.setup.headings = true; if (at(po, 'horizontalCentered') === '1') sd.setup.centerH = true; if (at(po, 'verticalCentered') === '1') sd.setup.centerV = true; }
+    const pm = kid(ws, 'pageMargins');
+    if (pm) sd.setup.margins = [atn(pm, 'top') ?? 0.75, atn(pm, 'right') ?? 0.7, atn(pm, 'bottom') ?? 0.75, atn(pm, 'left') ?? 0.7].map((x) => Math.round(x * 2.54 * 100) / 100) as Setup['margins'];
+    const ps = kid(ws, 'pageSetup');
+    if (ps) {
+      if (at(ps, 'orientation') === 'landscape') sd.setup.orient = 'landscape';
+      const pid = atn(ps, 'paperSize'); const paper = (Object.keys(PAPER_ID) as Setup['paper'][]).find((k) => PAPER_ID[k] === pid); if (paper) sd.setup.paper = paper;
+      if (sd.setup.scale === 'fitSheet') { const fw = atn(ps, 'fitToWidth') ?? 1, fh = atn(ps, 'fitToHeight') ?? 1; if (fw === 1 && fh === 0) sd.setup.scale = 'fitCols'; else if (fw === 0 && fh === 1) sd.setup.scale = 'fitRows'; }
+      const fpn = at(ps, 'firstPageNumber'); if (fpn && at(ps, 'useFirstPageNumber') === '1') sd.setup.firstPage = fpn;
+    }
+    const hf = kid(ws, 'headerFooter');
+    if (hf) { sd.setup.header = hfFromX(kid(hf, 'oddHeader')?.textContent ?? undefined); sd.setup.footer = hfFromX(kid(hf, 'oddFooter')?.textContent ?? undefined); }
+    const rb = kids(kid(ws, 'rowBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
+    const cb = kids(kid(ws, 'colBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
+    if (rb.length || cb.length) sd.breaks = { rows: rb, cols: cb };
+    if (printAreas[si]) sd.setup.printArea = printAreas[si].replace(/^.*!/, '').replace(/\$/g, '');
+    if (printTitles[si]) { const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`; }
+    // thành phần chưa hỗ trợ của trang
+    const extra: string[] = [];
+    if (kid(ws, 'drawing')) { extra.push('Biểu đồ/ảnh/hình vẽ'); unsupported.add('Biểu đồ, ảnh, hình vẽ'); }
+    if (kid(ws, 'picture')) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); }
+    if (kid(ws, 'oleObjects') || kid(ws, 'controls')) { extra.push('Đối tượng nhúng/điều khiển'); unsupported.add('Đối tượng nhúng, điều khiển biểu mẫu'); }
+    if (ws.getElementsByTagNameNS('*', 'sparklineGroups').length) { extra.push('Sparkline'); unsupported.add('Sparkline'); }
+    if (kid(ws, 'sortState')) extra.push('Trạng thái sắp xếp');
+    if (extra.length) sd.extra = extra;
+  }
+  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf };
+}
+
+export function rectOf(ref: string): Rect | null {
+  const [a, b] = ref.replace(/\$/g, '').split(':');
+  const p = parseAddr(a); if (!p) return null;
+  const q = b ? parseAddr(b) : p; if (!q) return null;
+  return { r0: Math.min(p[0], q[0]), c0: Math.min(p[1], q[1]), r1: Math.max(p[0], q[0]), c1: Math.max(p[1], q[1]) };
+}
+const refOf = (x: Rect) => `${addr(x.r0, x.c0)}:${addr(x.r1, x.c1)}`;
+const quoteSheet = (n: string) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
+
+/* =====================================================================
+   GHI
+   ===================================================================== */
+export type CellVal = string | number | boolean | { err: string } | undefined;
+export type ValueOf = (sheet: number, a: string) => CellVal;
+
+/** Bảng kiểu: gom phông/nền/viền/numFmt/xf không trùng; có thể nối tiếp vào styles.xml gốc để giữ chỉ số cũ. */
+class StyleTable {
+  fonts: string[] = []; fills: string[] = []; borders: string[] = []; numFmts = new Map<string, number>(); xfs: string[] = []; dxfs: string[] = [];
+  private fontIdx = new Map<string, number>(); private fillIdx = new Map<string, number>(); private borderIdx = new Map<string, number>(); private xfIdx = new Map<string, number>();
+  private nextFmt = 164;
+  orig?: { xml: string };
+  constructor(origXml?: string) {
+    if (origXml) {
+      this.orig = { xml: origXml };
+      const cnt = (tag: string) => { const m = new RegExp(`<${tag}[^>]*count="(\\d+)"`).exec(origXml); if (m) return +m[1]; const n = (origXml.match(new RegExp(`<${tag.replace(/s$/, '')}[\\s>/]`, 'g')) ?? []).length; return n; };
+      // giữ chỗ cho các mục gốc (không tái sử dụng để tránh sai lệch)
+      this.fonts = new Array(cnt('fonts')).fill(''); this.fills = new Array(cnt('fills')).fill(''); this.borders = new Array(cnt('borders')).fill(''); this.xfs = new Array(cnt('cellXfs')).fill(''); this.dxfs = new Array(cnt('dxfs')).fill('');
+      const ids = Array.from(origXml.matchAll(/<numFmt\s+numFmtId="(\d+)"/g)).map((m) => +m[1]);
+      this.nextFmt = Math.max(164, ...ids.map((x) => x + 1));
+      Array.from(origXml.matchAll(/<numFmt\s+numFmtId="(\d+)"\s+formatCode="([^"]*)"/g)).forEach((m) => this.numFmts.set(m[2].replace(/&quot;/g, '"').replace(/&amp;/g, '&'), +m[1]));
+    } else {
+      this.fonts.push('<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>');
+      this.fills.push('<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>');
+      this.borders.push('<border><left/><right/><top/><bottom/><diagonal/></border>');
+      this.xfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>');
+    }
+  }
+  private add(list: string[], idx: Map<string, number>, xml: string) { let i = idx.get(xml); if (i === undefined) { i = list.length; list.push(xml); idx.set(xml, i); } return i; }
+  numFmtId(code: string) {
+    if (code === 'General') return 0;
+    const b = builtinIdOf(code); if (b !== undefined) return b;
+    let id = this.numFmts.get(code); if (id === undefined) { id = this.nextFmt++; this.numFmts.set(code, id); } return id;
+  }
+  xfFor(s?: Style): number {
+    if (!s || !Object.keys(s).length) return 0;
+    const key = JSON.stringify(s); const got = this.xfIdx.get(key); if (got !== undefined) return got;
+    const fontXml = `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? 11}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? 'Calibri')}"/><family val="2"/></font>`;
+    const fontId = this.add(this.fonts, this.fontIdx, fontXml);
+    const fillId = s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    const bs = (k?: BorderK) => (k === 'thick' ? 'medium' : k === 'double' ? 'double' : k ? 'thin' : undefined);
+    const side = (n: string, k?: BorderK) => (bs(k) ? `<${n} style="${bs(k)}"><color auto="1"/></${n}>` : `<${n}/>`);
+    const borderId = s.bl || s.br || s.bt || s.bb ? this.add(this.borders, this.borderIdx, `<border>${side('left', s.bl)}${side('right', s.br)}${side('top', s.bt)}${side('bottom', s.bb)}<diagonal/></border>`) : 0;
+    const numFmtId = this.numFmtId(codeFromFmt(s.fmt));
+    const al: string[] = [];
+    if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align}"`);
+    if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign}"`);
+    if (s.wrap) al.push('wrapText="1"'); if (s.shrink) al.push('shrinkToFit="1"'); if (s.indent) al.push(`indent="${s.indent}"`);
+    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al.length ? ` applyAlignment="1"><alignment ${al.join(' ')}/></xf>` : '/>'}`;
+    const id = this.xfs.length; this.xfs.push(xml); this.xfIdx.set(key, id); return id;
+  }
+  dxf(xml: string) { const i = this.dxfs.length; this.dxfs.push(xml); return i; }
+  toXml(): string {
+    const nf = Array.from(this.numFmts.entries()).filter(([, id]) => id >= 164).map(([c, id]) => `<numFmt numFmtId="${id}" formatCode="${esc(c)}"/>`);
+    if (this.orig) {
+      // nối các mục mới vào từng danh sách của styles.xml gốc
+      let xml = this.orig.xml;
+      const append = (tag: string, items: string[], origCount: number) => {
+        const news = items.slice(origCount).join('');
+        if (!news) return;
+        const open = new RegExp(`<${tag}(\\s[^>]*)?>`); const m = open.exec(xml);
+        if (m) {
+          xml = xml.replace(new RegExp(`(<${tag}(?:\\s[^>]*)?>)([\\s\\S]*?)(</${tag}>)`), (_, o: string, body: string, c: string) => o.replace(/count="\d+"/, `count="${items.length}"`) + body + news + c);
+        } else {
+          const after = tag === 'numFmts' ? /<fonts/ : tag === 'dxfs' ? /<tableStyles|<colors|<extLst|<\/styleSheet>/ : /<cellStyles|<dxfs|<tableStyles|<\/styleSheet>/;
+          xml = xml.replace(after, (s) => `<${tag} count="${items.length}">${news}</${tag}>` + s);
+        }
+      };
+      const origFmtCount = (xml.match(/<numFmt\s/g) ?? []).length;
+      append('numFmts', [...new Array(origFmtCount).fill(''), ...nf], origFmtCount);
+      const origCounts = { fonts: this.fonts.filter((x) => x === '').length, fills: this.fills.filter((x) => x === '').length, borders: this.borders.filter((x) => x === '').length, cellXfs: this.xfs.filter((x) => x === '').length, dxfs: this.dxfs.filter((x) => x === '').length };
+      append('fonts', this.fonts, origCounts.fonts); append('fills', this.fills, origCounts.fills); append('borders', this.borders, origCounts.borders); append('cellXfs', this.xfs, origCounts.cellXfs); append('dxfs', this.dxfs, origCounts.dxfs);
+      return xml;
+    }
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${nf.length ? `<numFmts count="${nf.length}">${nf.join('')}</numFmts>` : ''}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`;
+  }
+}
+
+const SHEET_ORDER = ['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetCalcPr', 'sheetProtection', 'protectedRanges', 'scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
+const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
+
+export interface WriteOpts { names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string }
+
+/** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
+export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promise<Uint8Array> {
+  const zip = opts.keep ? await JSZip.loadAsync(opts.keep) : new JSZip();
+  const text = async (p?: string) => (p && zip.file(p) ? zip.file(p)!.async('string') : undefined);
+  const put = (p: string, xml: string) => zip.file(p, xml);
+  // --- vị trí các phần
+  const rootRels = readRels(await text('_rels/.rels'));
+  const wbPath = Object.values(rootRels).find((r) => r.type === REL('officeDocument'))?.target.replace(/^\//, '') ?? 'xl/workbook.xml';
+  const xlDir = dirOf(wbPath);
+  const wbRels = readRels(await text(relsPath(wbPath)));
+  const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
+  const origWb = opts.keep ? parseXml((await text(wbPath)) ?? '<workbook/>').documentElement : null;
+  // content types
+  let ctXml = (await text('[Content_Types].xml')) ?? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>`;
+  const ensureDefault = (ext: string, ct: string) => { if (!new RegExp(`Extension="${ext}"`).test(ctXml)) ctXml = ctXml.replace('</Types>', `<Default Extension="${ext}" ContentType="${ct}"/></Types>`); };
+  const ensureOverride = (part: string, ct: string) => { const pn = '/' + part; if (!ctXml.includes(`PartName="${pn}"`)) ctXml = ctXml.replace('</Types>', `<Override PartName="${pn}" ContentType="${ct}"/></Types>`); };
+  const removeOverride = (part: string) => { ctXml = ctXml.replace(new RegExp(`<Override PartName="/${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`), ''); };
+  ensureDefault('rels', 'application/vnd.openxmlformats-package.relationships+xml'); ensureDefault('xml', 'application/xml');
+  // --- kiểu & chuỗi
+  const stylesPath = partOf('styles') ?? xlDir + 'styles.xml';
+  const styles = new StyleTable(await text(stylesPath));
+  const sstPath = partOf('sharedStrings') ?? xlDir + 'sharedStrings.xml';
+  const sst: string[] = []; const sstIdx = new Map<string, number>();
+  const sstId = (s: string) => { let i = sstIdx.get(s); if (i === undefined) { i = sst.length; sst.push(s); sstIdx.set(s, i); } return i; };
+  // --- bỏ calcChain (Excel tự dựng lại)
+  const ccRel = Object.entries(wbRels).find(([, r]) => r.type === REL('calcChain'));
+  if (ccRel) { const p = joinPath(wbPath, ccRel[1].target); zip.remove(p); removeOverride(p); delete wbRels[ccRel[0]]; }
+  // --- trang tính: ánh xạ sang phần gốc theo tên (giữ r:id/sheetId nếu còn)
+  const origSheets = origWb ? kids(kid(origWb, 'sheets'), 'sheet').map((s) => ({ name: at(s, 'name') ?? '', sheetId: atn(s, 'sheetId') ?? 0, rid: s.getAttributeNS(R_NS, 'id') ?? at(s, 'r:id') ?? '' })) : [];
+  const usedOrig = new Set<string>();
+  let nextSheetId = Math.max(0, ...origSheets.map((s) => s.sheetId)) + 1;
+  let nextRid = Math.max(0, ...Object.keys(wbRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;
+  const wbRelLines: string[] = [];
+  const sheetLines: string[] = []; const definedNames: string[] = [];
+  const takenPaths = new Set(Object.keys(zip.files));
+  const freshPath = (dir: string, base: string, ext: string) => { let i = 1; while (takenPaths.has(`${dir}${base}${i}.${ext}`)) i++; const p = `${dir}${base}${i}.${ext}`; takenPaths.add(p); return p; };
+  let commentsN = 0, tableN = 0;
+  Object.keys(zip.files).forEach((f) => { const m = /xl\/comments(\d+)\.xml$/.exec(f); if (m) commentsN = Math.max(commentsN, +m[1]); const t = /xl\/tables\/table(\d+)\.xml$/.exec(f); if (t) tableN = Math.max(tableN, +t[1]); });
+
+  for (let si = 0; si < book.length; si++) {
+    const sd = book[si];
+    const orig = origSheets.find((o) => o.name === sd.name && !usedOrig.has(o.rid) && wbRels[o.rid]?.type === REL('worksheet'));
+    let path: string, rid: string, sheetId: number;
+    if (orig) { usedOrig.add(orig.rid); rid = orig.rid; sheetId = orig.sheetId; path = joinPath(wbPath, wbRels[rid].target); }
+    else { rid = `rId${nextRid++}`; sheetId = nextSheetId++; path = freshPath(xlDir + 'worksheets/', 'sheet', 'xml'); }
+    wbRelLines.push(`<Relationship Id="${rid}" Type="${REL('worksheet')}" Target="${path.startsWith(xlDir) ? path.slice(xlDir.length) : '/' + path}"/>`);
+    sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.hidden ? ' state="hidden"' : ''}/>`);
+    ensureOverride(path, CT.sheet);
+    const origWs = orig ? parseXml((await text(path)) ?? '<worksheet/>').documentElement : null;
+    const sRelsPath = relsPath(path);
+    const sRels = readRels(await text(sRelsPath));
+    let nextSRid = Math.max(0, ...Object.keys(sRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;
+    // bỏ các quan hệ liên kết cũ (sẽ ghi lại)
+    for (const [k, r] of Object.entries(sRels)) if (r.type === REL('hyperlink')) delete sRels[k];
+    const parts: Record<string, string> = {};
+    const preserved: Record<string, string[]> = {};
+    if (origWs) Array.from(origWs.children).forEach((ch) => { if (!GENERATED.has(ch.localName)) (preserved[ch.localName] ??= []).push(ser(ch)); });
+    // --- sheetPr
+    const prChildren: string[] = [];
+    if (sd.color) prChildren.push(`<tabColor rgb="${argb(sd.color)}"/>`);
+    if (origWs) kids(kid(origWs, 'sheetPr'), 'outlinePr').forEach((e) => prChildren.push(ser(e)));
+    if (sd.setup.scale !== 'none') prChildren.push('<pageSetUpPr fitToPage="1"/>');
+    const prAttrs = (origWs && kid(origWs, 'sheetPr')) ? Array.from(kid(origWs, 'sheetPr')!.attributes).filter((a) => a.name !== 'xmlns').map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : '';
+    const prAttrs2 = sd.filter && !/filterMode/.test(prAttrs) ? prAttrs + ' filterMode="1"' : prAttrs;
+    if (prChildren.length || prAttrs2) parts.sheetPr = `<sheetPr${prAttrs2}>${prChildren.join('')}</sheetPr>`;
+    // --- phạm vi
+    let mr = 0, mc = 0; const rows = new Map<number, [number, Cell][]>();
+    for (const a in sd.cells) { const p = parseAddr(a); if (!p) continue; const cell = sd.cells[a]; if (!cell.v && !cell.s && !cell.note && !cell.link) continue; mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); (rows.get(p[0]) ?? rows.set(p[0], []).get(p[0])!).push([p[1], cell]); }
+    parts.dimension = `<dimension ref="${rows.size ? `A1:${addr(mr, mc)}` : 'A1'}"/>`;
+    // --- sheetViews
+    const fr = sd.freeze ?? { r: 0, c: 0 };
+    const pane = fr.r || fr.c ? `<pane${fr.c ? ` xSplit="${fr.c}"` : ''}${fr.r ? ` ySplit="${fr.r}"` : ''} topLeftCell="${addr(fr.r, fr.c)}" activePane="${fr.r && fr.c ? 'bottomRight' : fr.r ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
+    parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${sd.view?.gridlines === false ? ' showGridLines="0"' : ''}${sd.view?.zoom ? ` zoomScale="${sd.view.zoom}"` : ''} workbookViewId="0">${pane}</sheetView></sheetViews>`;
+    const defW = px2w(sd.defColW ?? 96), defH = px2pt(sd.defRowH ?? 24);
+    parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="1"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
+    // --- cols
+    const colLines: string[] = [];
+    const colKeys = new Set<number>(Object.keys(sd.colW ?? {}).map(Number)); sd.colGroups?.forEach((g) => { for (let c = g.r0; c <= g.r1; c++) colKeys.add(c); });
+    Array.from(colKeys).sort((a, b) => a - b).forEach((c) => {
+      const w = sd.colW?.[c]; const lvl = sd.colGroups?.some((g) => c >= g.r0 && c <= g.r1) ? 1 : 0;
+      const attrs = [`min="${c + 1}"`, `max="${c + 1}"`];
+      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else attrs.push(`width="${px2w(w ?? sd.defColW ?? 96)}"`, 'customWidth="1"');
+      if (lvl) attrs.push(`outlineLevel="${lvl}"`);
+      colLines.push(`<col ${attrs.join(' ')}/>`);
+    });
+    if (colLines.length) parts.cols = `<cols>${colLines.join('')}</cols>`;
+    // --- sheetData
+    const rowKeys = new Set<number>(Array.from(rows.keys())); Object.keys(sd.rowH ?? {}).forEach((k) => rowKeys.add(+k)); sd.groups?.forEach((g) => { for (let r = g.r0; r <= g.r1; r++) rowKeys.add(r); });
+    const rowXml: string[] = [];
+    Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
+      const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
+      if (h === 0) attrs.push('hidden="1"'); else if (h !== undefined) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"');
+      if (sd.groups?.some((g) => r >= g.r0 && r <= g.r1)) attrs.push('outlineLevel="1"');
+      const cellsXml = (rows.get(r) ?? []).sort((a, b) => a[0] - b[0]).map(([c, cell]) => {
+        const a = addr(r, c); const s = styles.xfFor(cell.s); const sAttr = s ? ` s="${s}"` : '';
+        const v = cell.v;
+        if (v.startsWith('=')) {
+          const f = esc(v.slice(1)); const val = opts.cellValue?.(si, a);
+          if (typeof val === 'number' && isFinite(val)) return `<c r="${a}"${sAttr}><f>${f}</f><v>${val}</v></c>`;
+          if (typeof val === 'boolean') return `<c r="${a}"${sAttr} t="b"><f>${f}</f><v>${val ? 1 : 0}</v></c>`;
+          if (val && typeof val === 'object') return `<c r="${a}"${sAttr} t="e"><f>${f}</f><v>${esc(val.err)}</v></c>`;
+          if (typeof val === 'string' && val !== '') return `<c r="${a}"${sAttr} t="str"><f>${f}</f><v>${escT(val)}</v></c>`;
+          if (cell.cv !== undefined) return `<c r="${a}"${sAttr}${isNaN(+cell.cv) ? ' t="str"' : ''}><f>${f}</f><v>${escT(cell.cv)}</v></c>`;
+          return `<c r="${a}"${sAttr}><f>${f}</f></c>`;
+        }
+        if (v === '') return `<c r="${a}"${sAttr}/>`;
+        if (v.startsWith("'")) return `<c r="${a}"${sAttr} t="s"><v>${sstId(v.slice(1))}</v></c>`;
+        if (cell.s?.fmt === 'text') return `<c r="${a}"${sAttr} t="s"><v>${sstId(v)}</v></c>`;
+        const n = Number(v);
+        if (v.trim() !== '' && !isNaN(n) && isFinite(n)) return `<c r="${a}"${sAttr}><v>${n}</v></c>`;
+        const u = v.toUpperCase(); if (u === 'TRUE' || u === 'FALSE') return `<c r="${a}"${sAttr} t="b"><v>${u === 'TRUE' ? 1 : 0}</v></c>`;
+        if (/^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(v)) return `<c r="${a}"${sAttr} t="e"><v>${v}</v></c>`;
+        const d = parseDate(v);
+        if (d !== null && !cell.s?.fmt) { const s2 = styles.xfFor({ ...(cell.s ?? {}), fmt: 'date' }); return `<c r="${a}" s="${s2}"><v>${d}</v></c>`; }
+        return `<c r="${a}"${sAttr} t="s"><v>${sstId(v)}</v></c>`;
+      }).join('');
+      rowXml.push(`<row ${attrs.join(' ')}>${cellsXml}</row>`);
+    });
+    parts.sheetData = `<sheetData>${rowXml.join('')}</sheetData>`;
+    if (sd.protected) parts.sheetProtection = (preserved.sheetProtection?.[0]) ?? '<sheetProtection sheet="1" objects="1" scenarios="1"/>';
+    delete preserved.sheetProtection;
+    // --- lọc
+    if (sd.filter && !sd.tableStyle) {
+      const f = sd.filter; const cols: string[] = [];
+      Object.entries(f.hide).forEach(([c, hidden]) => {
+        if (!hidden.length) return;
+        const all = new Set<string>(); for (let r = f.r0 + 1; r <= f.r1; r++) all.add(sd.cells[addr(r, +c)]?.v ?? '');
+        const shown = Array.from(all).filter((v) => !hidden.includes(v));
+        cols.push(`<filterColumn colId="${+c - f.c0}"><filters${shown.includes('') ? ' blank="1"' : ''}>${shown.filter(Boolean).map((v) => `<filter val="${esc(v)}"/>`).join('')}</filters></filterColumn>`);
+      });
+      parts.autoFilter = `<autoFilter ref="${refOf(f)}">${cols.join('')}</autoFilter>`;
+      definedNames.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${si}" hidden="1">${esc(quoteSheet(sd.name))}!$${colName(f.c0)}$${f.r0 + 1}:$${colName(f.c1)}$${f.r1 + 1}</definedName>`);
+    }
+    if (sd.merges?.length) parts.mergeCells = `<mergeCells count="${sd.merges.length}">${sd.merges.map((m) => `<mergeCell ref="${refOf(m)}"/>`).join('')}</mergeCells>`;
+    // --- định dạng có điều kiện
+    const cfXml: string[] = []; let prio = 1;
+    (sd.cf ?? []).forEach((x) => {
+      const sq = refOf(x);
+      if (x.type === 'gt' || x.type === 'lt') { const d = styles.dxf('<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="cellIs" dxfId="${d}" priority="${prio++}" operator="${x.type === 'gt' ? 'greaterThan' : 'lessThan'}"><formula>${x.v ?? 0}</formula></cfRule></conditionalFormatting>`); }
+      else if (x.type === 'bar') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="dataBar" priority="${prio++}"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>`);
+      else if (x.type === 'scale') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="colorScale" priority="${prio++}"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>`);
+      else if (x.type === 'dup') { const d = styles.dxf('<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="duplicateValues" dxfId="${d}" priority="${prio++}"/></conditionalFormatting>`); }
+      else if (x.type === 'icons') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="iconSet" priority="${prio++}"><iconSet iconSet="3Arrows"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule></conditionalFormatting>`);
+    });
+    (sd.raw?.cf ?? []).forEach((x) => cfXml.push(x.replace(/priority="\d+"/g, () => `priority="${prio++}"`)));
+    if (cfXml.length) parts.conditionalFormatting = cfXml.join('');
+    // --- xác thực
+    const dvXml: string[] = [];
+    (sd.valid ?? []).forEach((v) => {
+      const type = v.type ?? 'list';
+      const f1 = type === 'list' && !v.f1 ? `"${v.list.join(',')}"` : v.f1 ?? '';
+      const attrs = [`type="${type}"`, `sqref="${refOf(v)}"`, 'allowBlank="1"', 'showInputMessage="1"', 'showErrorMessage="1"'];
+      if (v.op) attrs.push(`operator="${v.op}"`); if (v.errorStyle) attrs.push(`errorStyle="${v.errorStyle}"`);
+      (['promptTitle', 'prompt', 'errorTitle', 'error'] as const).forEach((k) => { if (v[k]) attrs.push(`${k}="${esc(v[k]!)}"`); });
+      dvXml.push(`<dataValidation ${attrs.join(' ')}><formula1>${esc(f1)}</formula1>${v.f2 ? `<formula2>${esc(v.f2)}</formula2>` : ''}</dataValidation>`);
+    });
+    (sd.raw?.dv ?? []).forEach((x) => dvXml.push(x));
+    if (dvXml.length) parts.dataValidations = `<dataValidations count="${dvXml.length}">${dvXml.join('')}</dataValidations>`;
+    // --- liên kết
+    const hl: string[] = [];
+    for (const a in sd.cells) {
+      const link = sd.cells[a].link; if (!link) continue;
+      if (link.startsWith('#')) hl.push(`<hyperlink ref="${a}" location="${esc(link.slice(1))}" display="${esc(sd.cells[a].v)}"/>`);
+      else { const id = `rId${nextSRid++}`; sRels[id] = { type: REL('hyperlink'), target: link, mode: 'External' }; hl.push(`<hyperlink ref="${a}" r:id="${id}"/>`); }
+    }
+    if (hl.length) parts.hyperlinks = `<hyperlinks>${hl.join('')}</hyperlinks>`;
+    // --- in
+    const st = sd.setup;
+    const poAttrs = [st.gridlines ? 'gridLines="1"' : '', st.headings ? 'headings="1"' : '', st.centerH ? 'horizontalCentered="1"' : '', st.centerV ? 'verticalCentered="1"' : ''].filter(Boolean);
+    if (poAttrs.length) parts.printOptions = `<printOptions ${poAttrs.join(' ')}/>`;
+    const cm = (x: number) => Math.round((x / 2.54) * 1000) / 1000;
+    parts.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="0.3" footer="0.3"/>`;
+    const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
+    if (st.scale === 'fitCols') psAttrs.push('fitToWidth="1"', 'fitToHeight="0"'); else if (st.scale === 'fitRows') psAttrs.push('fitToWidth="0"', 'fitToHeight="1"'); else if (st.scale === 'fitSheet') psAttrs.push('fitToWidth="1"', 'fitToHeight="1"');
+    if (st.firstPage && st.firstPage !== 'Tự động' && !isNaN(+st.firstPage)) psAttrs.push(`firstPageNumber="${+st.firstPage}"`, 'useFirstPageNumber="1"');
+    parts.pageSetup = `<pageSetup ${psAttrs.join(' ')}/>`;
+    if (st.header || st.footer) parts.headerFooter = `<headerFooter>${st.header ? `<oddHeader>&amp;C${esc(hfToP(st.header))}</oddHeader>` : ''}${st.footer ? `<oddFooter>&amp;C${esc(hfToP(st.footer))}</oddFooter>` : ''}</headerFooter>`;
+    if (sd.breaks?.rows.length) parts.rowBreaks = `<rowBreaks count="${sd.breaks.rows.length}" manualBreakCount="${sd.breaks.rows.length}">${sd.breaks.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
+    if (sd.breaks?.cols.length) parts.colBreaks = `<colBreaks count="${sd.breaks.cols.length}" manualBreakCount="${sd.breaks.cols.length}">${sd.breaks.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
+    if (st.printArea) definedNames.push(`<definedName name="_xlnm.Print_Area" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(absRef(st.printArea))}</definedName>`);
+    if (st.titleRows && /^\$?\d+:\$?\d+$/.test(st.titleRows)) definedNames.push(`<definedName name="_xlnm.Print_Titles" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(st.titleRows.replace(/\$?(\d+):\$?(\d+)/, '$$$1:$$$2'))}</definedName>`);
+    // --- ghi chú (comments + vmlDrawing)
+    const notes = Object.entries(sd.cells).filter(([, c]) => c.note).map(([a, c]) => [a, c.note!] as const);
+    const cRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('comments'));
+    const vRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('vmlDrawing'));
+    if (notes.length) {
+      let cPath = cRelId ? joinPath(path, sRels[cRelId].target) : `${xlDir}comments${++commentsN}.xml`;
+      let vPath = vRelId ? joinPath(path, sRels[vRelId].target) : freshPath(xlDir + 'drawings/', 'vmlDrawing', 'vml');
+      if (!cRelId) { const id = `rId${nextSRid++}`; sRels[id] = { type: REL('comments'), target: relTarget(path, cPath) }; cPath = cPath; }
+      if (!vRelId) { const id = `rId${nextSRid++}`; sRels[id] = { type: REL('vmlDrawing'), target: relTarget(path, vPath) }; preserved.legacyDrawing = [`<legacyDrawing r:id="${id}"/>`]; vPath = vPath; }
+      put(cPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>P.Office</author></authors><commentList>${notes.map(([a, n]) => `<comment ref="${a}" authorId="0"><text><r><rPr><sz val="9"/><rFont val="Tahoma"/></rPr><t${xmlSpace(n)}>${escT(n)}</t></r></text></comment>`).join('')}</commentList></comments>`);
+      put(vPath, vmlFor(notes.map(([a]) => parseAddr(a)!)));
+      ensureOverride(cPath, CT.comments); ensureDefault('vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing');
+    } else if (cRelId) {
+      // không còn ghi chú: bỏ phần comments và vml
+      const cPath = joinPath(path, sRels[cRelId].target); zip.remove(cPath); removeOverride(cPath); delete sRels[cRelId];
+      if (vRelId) { zip.remove(joinPath(path, sRels[vRelId].target)); delete sRels[vRelId]; delete preserved.legacyDrawing; }
+    }
+    // --- bảng
+    const tRelIds = Object.keys(sRels).filter((k) => sRels[k].type === REL('table'));
+    if (sd.tableStyle) {
+      const t = sd.tableStyle; let tPath: string; let tid: number;
+      if (tRelIds.length) { tPath = joinPath(path, sRels[tRelIds[0]].target); tid = +(/table(\d+)\.xml$/.exec(tPath)?.[1] ?? ++tableN); }
+      else { tid = ++tableN; tPath = `${xlDir}tables/table${tid}.xml`; const id = `rId${nextSRid++}`; sRels[id] = { type: REL('table'), target: relTarget(path, tPath) }; preserved.tableParts = [...(preserved.tableParts ?? []).map((x) => x.replace(/<\/tableParts>/, `<tablePart r:id="${id}"/></tableParts>`)), ...(preserved.tableParts ? [] : [`<tableParts count="1"><tablePart r:id="${id}"/></tableParts>`])]; }
+      const seen = new Set<string>(); const colsT: string[] = [];
+      for (let c = t.c0; c <= t.c1; c++) { let n = (sd.cells[addr(t.r0, c)]?.v || `Cột${c - t.c0 + 1}`).replace(/^'/, ''); let k = 2; const base = n; while (seen.has(n.toLowerCase())) n = `${base}${k++}`; seen.add(n.toLowerCase()); colsT.push(`<tableColumn id="${c - t.c0 + 1}" name="${esc(n)}"/>`); }
+      const name = (t.name ?? `Bang${tid}`).replace(/[^\p{L}\p{N}_]/gu, '_');
+      put(tPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${tid}" name="${esc(name)}" displayName="${esc(name)}" ref="${refOf(t)}"${t.total ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}><autoFilter ref="${refOf({ ...t, r1: t.total ? t.r1 - 1 : t.r1 })}"/><tableColumns count="${colsT.length}">${colsT.join('')}</tableColumns><tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="${t.banded === false ? 0 : 1}" showColumnStripes="0"/></table>`);
+      ensureOverride(tPath, CT.table);
+    }
+    // --- ghép worksheet
+    const chunks: string[] = [];
+    for (const name of SHEET_ORDER) { if (parts[name]) chunks.push(parts[name]); if (preserved[name]) chunks.push(...preserved[name]); }
+    const nsAttrs = origWs ? Array.from(origWs.attributes).map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : ` xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R_NS}"`;
+    const nsFix = /xmlns:r=/.test(nsAttrs) ? nsAttrs : nsAttrs + ` xmlns:r="${R_NS}"`;
+    put(path, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet${nsFix}>${chunks.join('')}</worksheet>`);
+    if (Object.keys(sRels).length) put(sRelsPath, relsXml(sRels)); else if (zip.file(sRelsPath)) zip.remove(sRelsPath);
+  }
+  // --- xóa trang tính gốc không còn
+  for (const o of origSheets) if (!usedOrig.has(o.rid) && wbRels[o.rid]) { const p = joinPath(wbPath, wbRels[o.rid].target); zip.remove(p); zip.remove(relsPath(p)); removeOverride(p); delete wbRels[o.rid]; }
+  // --- workbook.xml
+  Object.entries(wbRels).forEach(([id, r]) => { if (r.type !== REL('worksheet') && r.type !== REL('sharedStrings') && r.type !== REL('styles')) wbRelLines.push(`<Relationship Id="${id}" Type="${r.type}" Target="${esc(r.target)}"${r.mode ? ` TargetMode="${r.mode}"` : ''}/>`); });
+  const stylesRid = Object.keys(wbRels).find((k) => wbRels[k].type === REL('styles')) ?? `rId${nextRid++}`;
+  const sstRid = Object.keys(wbRels).find((k) => wbRels[k].type === REL('sharedStrings')) ?? `rId${nextRid++}`;
+  wbRelLines.push(`<Relationship Id="${stylesRid}" Type="${REL('styles')}" Target="${relTarget(wbPath, stylesPath)}"/>`, `<Relationship Id="${sstRid}" Type="${REL('sharedStrings')}" Target="${relTarget(wbPath, sstPath)}"/>`);
+  put(relsPath(wbPath), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRelLines.join('')}</Relationships>`);
+  Object.entries(opts.names ?? {}).forEach(([n, v]) => definedNames.push(`<definedName name="${esc(n)}">${esc(v.replace(/^=/, ''))}</definedName>`));
+  if (origWb) kids(kid(origWb, 'definedNames'), 'definedName').forEach((d) => { const n = at(d, 'name') ?? ''; if (!n.startsWith('_xlnm.') && !(n in (opts.names ?? {})) && at(d, 'hidden') === '1') definedNames.push(ser(d)); });
+  const wbParts: string[] = [];
+  const origWbKids = origWb ? Array.from(origWb.children) : [];
+  const WB_ORDER = ['fileVersion', 'fileSharing', 'workbookPr', 'workbookProtection', 'bookViews', 'sheets', 'functionGroups', 'externalReferences', 'definedNames', 'calcPr', 'oleSize', 'customWorkbookViews', 'pivotCaches', 'smartTagPr', 'smartTagTypes', 'webPublishing', 'fileRecoveryPr', 'webPublishObjects', 'extLst'];
+  for (const name of WB_ORDER) {
+    if (name === 'sheets') wbParts.push(`<sheets>${sheetLines.join('')}</sheets>`);
+    else if (name === 'definedNames') { if (definedNames.length) wbParts.push(`<definedNames>${definedNames.join('')}</definedNames>`); }
+    else if (name === 'bookViews') wbParts.push(`<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="16000" activeTab="${Math.min(opts.active ?? 0, book.length - 1)}"/></bookViews>`);
+    else if (name === 'calcPr') wbParts.push('<calcPr calcId="191029" fullCalcOnLoad="1"/>');
+    else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
+    else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));
+  }
+  const wbNs = origWb ? Array.from(origWb.attributes).map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : ` xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R_NS}"`;
+  put(wbPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook${/xmlns:r=/.test(wbNs) ? wbNs : wbNs + ` xmlns:r="${R_NS}"`}>${wbParts.join('')}</workbook>`);
+  ensureOverride(wbPath, CT.wb);
+  // --- styles, sst
+  put(stylesPath, styles.toXml()); ensureOverride(stylesPath, CT.styles);
+  put(sstPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sst.length}" uniqueCount="${sst.length}">${sst.map((s) => `<si><t${xmlSpace(s)}>${escT(s)}</t></si>`).join('')}</sst>`); ensureOverride(sstPath, CT.sst);
+  // --- gói mới: rels gốc + docProps
+  if (!opts.keep) {
+    put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL('officeDocument')}" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${REL('extended-properties')}" Target="docProps/app.xml"/></Relationships>`);
+    put('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>P.Office Sheet</Application><AppVersion>1.0000</AppVersion></Properties>`);
+    ensureOverride('docProps/app.xml', CT.app);
+  }
+  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  const core = await text('docProps/core.xml');
+  put('docProps/core.xml', core ? core.replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${now}$2`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(opts.title ?? '')}</dc:title><dc:creator>P.Office</dc:creator><cp:lastModifiedBy>P.Office</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
+  ensureOverride('docProps/core.xml', CT.core);
+  put('[Content_Types].xml', ctXml);
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+const absRef = (ref: string) => ref.split(':').map((a) => a.replace(/^([A-Za-z]+)(\d+)$/, '$$$1$$$2')).join(':');
+const relTarget = (from: string, to: string) => { const a = from.split('/').slice(0, -1), b = to.split('/'); while (a.length && b.length > 1 && a[0] === b[0]) { a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/'); };
+const relsXml = (rels: Rels) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${Object.entries(rels).map(([id, r]) => `<Relationship Id="${id}" Type="${r.type}" Target="${esc(r.target)}"${r.mode ? ` TargetMode="${r.mode}"` : ''}/>`).join('')}</Relationships>`;
+/** VML tối thiểu để Excel hiển thị hộp ghi chú (bắt buộc đi kèm comments) */
+function vmlFor(cells: [number, number][]): string {
+  const shapes = cells.map(([r, c], i) => `<v:shape id="_x0000_s${1025 + i}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:${Math.max(0, r * 15 - 10)}pt;width:120pt;height:60pt;z-index:${i + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${c + 1}, 15, ${Math.max(0, r - 1)}, 10, ${c + 3}, 15, ${r + 3}, 4</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${r}</x:Row><x:Column>${c}</x:Column></x:ClientData></v:shape>`);
+  return `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>${shapes.join('')}</xml>`;
+}

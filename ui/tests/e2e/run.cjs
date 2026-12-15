@@ -1,0 +1,46 @@
+/* Bộ chạy kiểm thử giao diện (Playwright, Chromium cài sẵn). Dùng: node tests/e2e/run.cjs [tên-spec]
+   Mỗi spec xuất async (ctx) => void, ctx = { page, browser, baseURL, expect, step, fixtures, out }. */
+const { spawn } = require('node:child_process');
+const { readdirSync, mkdirSync } = require('node:fs');
+const { join } = require('node:path');
+const pwPath = (() => { try { require.resolve('playwright'); return 'playwright'; } catch { return '/opt/node-tools/node_modules/playwright'; } })();
+const { chromium } = require(pwPath);
+const assert = require('node:assert/strict');
+
+const PORT = process.env.E2E_PORT || 4199;
+const baseURL = `http://localhost:${PORT}/`;
+const root = join(__dirname, '..', '..');
+const out = join(__dirname, '..', 'out', 'e2e'); mkdirSync(out, { recursive: true });
+
+async function startServer() {
+  const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'ignore' });
+  for (let i = 0; i < 60; i++) { try { const r = await fetch(baseURL); if (r.ok) return srv; } catch { /* chờ */ } await new Promise((r) => setTimeout(r, 300)); }
+  srv.kill(); throw new Error('Không khởi động được máy chủ xem trước');
+}
+(async () => {
+  const only = process.argv[2];
+  const specs = readdirSync(__dirname).filter((f) => f.endsWith('.spec.cjs') && (!only || f.includes(only))).sort();
+  const srv = await startServer();
+  const browser = await chromium.launch();
+  let failed = 0, passed = 0;
+  for (const spec of specs) {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 }, acceptDownloads: true });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    const t0 = Date.now();
+    try {
+      await require(join(__dirname, spec))({ page, ctx, browser, baseURL, expect: assert, step: (n) => process.stdout.write(`    · ${n}\n`), fixtures: join(__dirname, '..', 'fixtures'), out });
+      if (errors.length) throw new Error('Lỗi trên trang: ' + errors.join(' | '));
+      passed++; console.log(`✓ ${spec} (${Date.now() - t0} ms)`);
+    } catch (e) {
+      failed++; console.log(`✗ ${spec}: ${e.message}`);
+      await page.screenshot({ path: join(out, spec.replace('.spec.cjs', '-fail.png')) }).catch(() => {});
+    }
+    await ctx.close();
+  }
+  await browser.close(); srv.kill();
+  console.log(`\n${passed} đạt, ${failed} lỗi`);
+  process.exit(failed ? 1 : 0);
+})();
