@@ -88,7 +88,7 @@ function initialBook(): SheetData[] {
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v));
 const inRect = (r: number, c: number, x: Rect) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
 
-export default function Sheet({ theme, setTheme, onHome }: AppProps) {
+export default function Sheet({ theme, setTheme, onHome, fileName }: AppProps) {
   const [book, setBook] = useState<SheetData[]>(initialBook);
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
@@ -1503,7 +1503,7 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
     <>
       <Shell
         meta={APPS.sheet}
-        fileName="Du_toan_2026.xlsx"
+        fileName={fileName ?? "Du_toan_2026.xlsx"}
         titleNote={grouped ? '[Nhóm]' : undefined}
         tabs={tabs}
         belowRibbon={showFbar && (

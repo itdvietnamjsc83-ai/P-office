@@ -6,6 +6,7 @@ import {
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
+import { useActiveRef, WinModeOpt } from './docs';
 
 export interface ShellProps {
   meta: AppMeta;
@@ -35,6 +36,7 @@ export interface ShellProps {
 type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
 export function Shell(p: ShellProps) {
+  const activeRef = useActiveRef();
   const [tabId, setTabId] = useState(p.tabs[0].id);
   const [collapsed, setCollapsed] = useState(false);
   const [peek, setPeek] = useState(false);
@@ -80,6 +82,7 @@ export function Shell(p: ShellProps) {
   useEffect(() => {
     let altAlone = false;
     const down = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       const k = e.key.toLowerCase();
       if (e.key === 'Alt') {
         altAlone = true;
@@ -118,12 +121,13 @@ export function Shell(p: ShellProps) {
       }
     };
     const up = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if (e.key === 'Alt' && altAlone) {
         e.preventDefault();
         setKeytips((v) => !v);
       }
     };
-    const input = () => setSaved(false);
+    const input = () => { if (activeRef.current) setSaved(false); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('input', input);
@@ -448,6 +452,7 @@ function Backstage(props: {
                 <button className={props.theme === 'dark' ? 'on' : ''} onClick={() => props.setTheme('dark')}><Moon size={14} /> Tối</button>
               </div>
             </div>
+            <WinModeOpt />
             <div className="opt-row"><span>Ngôn ngữ giao diện</span><select><option>Tiếng Việt</option><option>English</option></select></div>
             <div className="opt-row"><span>Tự động lưu mỗi</span><select><option>30 giây</option><option>1 phút</option><option>5 phút</option></select></div>
             <div className="opt-row"><span>Kiểm tra chính tả khi gõ</span><input type="checkbox" defaultChecked /></div>

@@ -17,6 +17,7 @@ import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
+import { useActiveRef } from '../shell/docs';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
   GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret,
@@ -36,6 +37,8 @@ export interface AppProps {
   theme: 'light' | 'dark';
   setTheme: (t: 'light' | 'dark') => void;
   onHome: () => void;
+  /** tên tệp hiển thị trên thanh tiêu đề và tab tệp */
+  fileName?: string;
 }
 
 const FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Tahoma', 'Verdana', 'Georgia', 'Courier New'];
@@ -193,7 +196,8 @@ function slotText(el: HTMLElement): string {
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
 
-export default function Writer({ theme, setTheme, onHome }: AppProps) {
+export default function Writer({ theme, setTheme, onHome, fileName }: AppProps) {
+  const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
@@ -776,6 +780,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
   const openPp = () => { setView('print'); setFocusMode(false); setHfEdit(null); setPpMode(true); setTimeout(() => setRequestTab({ id: 'ppv', n: Date.now() }), 0); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if ((e.ctrlKey || e.metaKey) && e.key === 'F2') { e.preventDefault(); setPpMode((v) => !v); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'd' || e.key === 'D') && editorOf(window.getSelection()?.anchorNode ?? null)) { e.preventDefault(); savedRange.current = window.getSelection()!.getRangeAt(0).cloneRange(); setDialog('font'); }
       else if (e.key === 'Escape' && ppMode && !document.querySelector('.dlg, .pop-menu')) setPpMode(false);
@@ -889,6 +894,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
   useEffect(() => {
     if (!selObjs.length) return;
     const k = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       const s = window.getSelection();
       if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && (!s || s.isCollapsed)) { e.preventDefault(); selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); }
@@ -911,6 +917,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
   /* ---------- bàn phím ---------- */
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       const s = window.getSelection();
       const inEd = !!(s && editorOf(s.anchorNode));
       if (!inEd) return;
@@ -1820,7 +1827,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
     <>
       <Shell
         meta={APPS.writer}
-        fileName="Ke_hoach_2026.docx"
+        fileName={fileName ?? "Ke_hoach_2026.docx"}
         tabs={ppMode ? ppTabs : tabs}
         leftPane={navPane}
         rightPane={rightPane}

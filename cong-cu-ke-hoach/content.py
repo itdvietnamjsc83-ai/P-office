@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='1F4E79',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.0 (cập nhật 15/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.1 (cập nhật 15/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.1: mở nhiều tệp trong một cửa sổ theo tab hoặc mỗi tệp một cửa sổ riêng, giống phần mềm chỉnh sửa PDF (Mục 3.2, 3.7); bảng chọn màu dùng chung giống nhau ở ba ứng dụng (Mục 3.6).',
  'Dự thảo 3.0: bổ sung theo yêu cầu khi dùng thử giao diện 0.5 và đối chiếu ảnh Ribbon Excel (Trang đầu, Chèn, Vẽ, menu chuột phải tab trang tính): Center xóa/ghim mục Gần đây (Mục 7); Sheet kéo giãn linh hoạt hàng/cột và hộp thoại kích thước (Mục 5.2); menu chuột phải tab trang tính đầy đủ như Excel (Mục 5.2); Ctrl + con lăn chuột thu phóng ở cả ba ứng dụng (Mục 3.2); tab Vẽ cho Sheet dùng chung bộ bút với Writer và Slide, nút tăng/giảm cỡ chữ và thập phân, rà soát các lệnh còn thiếu trên Ribbon Excel (Mục 5.14); menu lệnh có biểu tượng minh họa như Excel (Mục 5.15); bảng ánh xạ lệnh Sheet ↔ cấu trúc XLSX để mở tệp Excel không lỗi (Mục 5.16).',
  'Dự thảo 2.9: CHỐT tên ứng dụng con là P.Office Writer, P.Office Sheet, P.Office Slide và màu nhấn Writer 1F4E79, Sheet 0F766E, Slide 9D174D (Mục 3.6, Mục 13); nâng P.Office Slide lên mức chi tiết tương đương Writer và Sheet: Slide Master và bố cục tùy chỉnh, Phần (Section), chuyển tiếp có tùy chọn và tự chuyển, hiệu ứng có thời điểm bắt đầu/thời lượng/độ trễ và ngăn hiệu ứng sắp xếp được, Chép hiệu ứng, công cụ khi trình chiếu, thiết lập trình chiếu, đầu/chân trang (Mục 6.7–6.13).',
 ])
@@ -91,7 +92,7 @@ BL([
  'Xem trước trực tiếp (Live Preview) khi rê chuột qua font, kiểu, màu, chủ đề.',
  'Giao diện sáng/tối, màu nhấn theo ứng dụng; chế độ tương phản cao; có thể tùy biến Ribbon (thêm tab/nhóm riêng – P2).',
  'Hộp thoại dùng chung: Phông chữ, Đoạn văn, Ký hiệu, Chèn ảnh, Tìm và Thay thế, In, Tùy chọn.',
- 'Nhiều cửa sổ tài liệu; chia đôi cửa sổ, xem song song (P2).',
+ 'Mở nhiều tệp cùng lúc: theo tab trong một cửa sổ hoặc mỗi tệp một cửa sổ riêng (Mục 3.7); chia đôi cửa sổ, xem song song (P2).',
 ])
 H2('3.3. Trang Tệp (Backstage)')
 T(['Mục','Chức năng','Ưu tiên'],[
@@ -133,6 +134,17 @@ BL([
 ])
 
 # ---------------- 4 WRITER ----------------
+H2('3.7. Mở nhiều tệp: theo tab trong một cửa sổ hoặc mỗi tệp một cửa sổ (P1)')
+P('Yêu cầu 15/12/2026: làm giống phần mềm chỉnh sửa PDF – người dùng chọn mở nhiều tệp trong cùng một cửa sổ (thanh tab tệp) hoặc mở mỗi tệp một cửa sổ riêng. Áp dụng chung cho cả ba ứng dụng; một cửa sổ có thể chứa đồng thời tài liệu Writer, bảng tính Sheet và trình chiếu Slide.')
+BL([
+ 'Thanh tab tệp nằm trên cùng cửa sổ, phía trên thanh tiêu đề của ứng dụng: tab Trang chủ (P.Office Center) luôn ở đầu; mỗi tệp một tab gồm huy hiệu màu ứng dụng (W/S/P), tên tệp và nút đóng; nút + để tạo tệp mới (Writer, Sheet, Slide) hoặc mở tệp; bên phải hiện số tệp đang mở trong cửa sổ.',
+ 'Chuyển tab bằng bấm chuột hoặc Ctrl+Tab / Ctrl+Shift+Tab; đóng bằng nút ×, bấm chuột giữa hoặc Ctrl+W; kéo thả để đổi thứ tự tab. Tài liệu ở tab không hiện vẫn giữ nguyên trạng thái (vị trí con trỏ, vùng chọn, lịch sử hoàn tác) và không nhận phím tắt.',
+ 'Menu chuột phải trên tab: Mở trong cửa sổ riêng (tách tab ra cửa sổ mới), Đóng, Đóng các tab khác, Đóng tất cả. Kéo tab ra ngoài cửa sổ để tách – P2.',
+ 'Tùy chọn trong Tệp › Tùy chọn › Mở tệp (và trong menu +): "Nhiều tệp trong một cửa sổ" (mặc định) hoặc "Mỗi tệp một cửa sổ riêng". Ở chế độ cửa sổ riêng, mở tệp từ Center hoặc từ hộp thoại Mở luôn tạo cửa sổ mới; cửa sổ mới vẫn có thanh tab để người dùng kéo thêm tệp vào nếu muốn.',
+ 'Tiêu đề cửa sổ hệ điều hành theo tệp đang hiện: "Tên_tệp – P.Office Sheet"; khi đóng cửa sổ có tệp chưa lưu thì hỏi lưu từng tệp (Lưu tất cả / Không lưu / Hủy).',
+ 'Bản đóng gói máy tính (Mục 8): mỗi cửa sổ là một cửa sổ hệ điều hành thật, nhận kéo thả tệp vào thanh tab để mở; mở tệp từ Explorer/Finder tuân theo tùy chọn trên; nhớ danh sách tệp đang mở để phục hồi sau sự cố (Mục 7).',
+])
+
 H1('4. P.Office Writer – yêu cầu chức năng')
 IMG('rId10','writer_ui_mockup.png',CY)
 CAP('Hình 3. Minh họa giao diện P.Office Writer – bố cục Ribbon, ngăn Dẫn hướng, ngăn Nhận xét, thanh trạng thái')

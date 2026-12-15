@@ -25,7 +25,7 @@ const TEMPLATES: { name: string; app: Exclude<AppId, 'center'> }[] = [
 ];
 const ICON = { writer: FileText, sheet: SheetIcon, slide: Presentation };
 
-export default function Center(p: { open: (a: Exclude<AppId, 'center'>) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
+export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: string) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
   const [recent, setRecent] = useState<Recent[]>(loadRecent);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   useEffect(() => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* bỏ qua */ } }, [recent]);
@@ -37,7 +37,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>) => void;
   const ctx = (e: React.MouseEvent, r: Recent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: 'Mở', onClick: () => p.open(r.app) },
+      { label: 'Mở', onClick: () => p.open(r.app, r.name) },
       { label: r.pinned ? 'Bỏ ghim' : 'Ghim vào danh sách', onClick: () => togglePin(r.name) },
       { label: 'Sao chép đường dẫn', onClick: () => { navigator.clipboard?.writeText(r.path + '\\' + r.name).catch(() => undefined); notify('Đã sao chép đường dẫn'); } },
       { sep: true },
@@ -95,7 +95,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>) => void;
               {sorted.map((r) => {
                 const I = ICON[r.app];
                 return (
-                  <tr key={r.name} onClick={() => p.open(r.app)} onContextMenu={(e) => ctx(e, r)}>
+                  <tr key={r.name} onClick={() => p.open(r.app, r.name)} onContextMenu={(e) => ctx(e, r)}>
                     <td><I size={16} color={APPS[r.app].accent} /> {r.name} {r.pinned && <Pin size={12} className="muted" />}</td>
                     <td className="muted">{r.path}</td>
                     <td className="muted">{r.when}</td>

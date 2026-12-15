@@ -11,6 +11,7 @@ import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import type { MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
+import { useActiveRef } from '../shell/docs';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import type { AppProps } from './Writer';
 import {
@@ -47,7 +48,8 @@ const AFTERS = ['Không', '2', '3', '5', '10', '15', '30'];
 const THEME_COLORS = ['#9D174D', '#1F4E79', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
 const TR_CLASS = (t: SlideT['transition']) => ({ 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + t.dir, 'Quét': 'tr-wipe-' + t.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + t.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' } as Record<string, string>)[t.type];
 
-export default function Slide({ theme: uiTheme, setTheme, onHome }: AppProps) {
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName }: AppProps) {
+  const activeRef = useActiveRef();
   const [slides, setSlides] = useState<SlideT[]>(initial);
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
@@ -227,7 +229,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome }: AppProps) {
   /* ---------- phím tắt ---------- */
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (show || dlg) return;
+      if (!activeRef.current || show || dlg) return;
       const inText = (e.target as HTMLElement).isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName);
       if (e.key === 'F5') { e.preventDefault(); setShow({ i: e.shiftKey ? cur : 0, presenter: false }); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') { e.preventDefault(); newSlide(); }
@@ -528,7 +530,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome }: AppProps) {
     <>
       <Shell
         meta={APPS.slide}
-        fileName="Bao_cao_tong_ket.pptx"
+        fileName={fileName ?? "Bao_cao_tong_ket.pptx"}
         titleNote={view === 'master' ? 'Slide Master' : undefined}
         tabs={tabs}
         requestTab={requestTab}

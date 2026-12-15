@@ -1,0 +1,77 @@
+import { useState, type MouseEvent } from 'react';
+import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen } from 'lucide-react';
+import { PopupMenu, type MenuItem } from './Menu';
+import { APPS, type AppId } from './types';
+import { getWinMode, setWinMode } from './docs';
+import { soon } from './ui';
+
+export type DocApp = Exclude<AppId, 'center'>;
+export interface OpenDoc { id: number; app: DocApp; name: string }
+
+/** Thanh tab tệp trên cùng (giống phần mềm chỉnh sửa PDF): tab Trang chủ + mỗi tệp một tab, nút + mở thêm. */
+export function DocTabs(p: {
+  docs: OpenDoc[]; active: number | 'center';
+  setActive: (id: number | 'center') => void;
+  openDoc: (app: DocApp, name?: string) => void;
+  closeDoc: (id: number) => void; closeOthers: (id: number) => void; closeAll: () => void;
+  detach: (id: number) => void; reorder: (from: number, to: number) => void;
+}) {
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [mode, setMode] = useState(getWinMode());
+  const tabMenu = (e: MouseEvent, d: OpenDoc) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items: [
+      { label: 'Mở trong cửa sổ riêng', icon: <AppWindow size={16} />, onClick: () => p.detach(d.id) },
+      { sep: true },
+      { label: 'Đóng', shortcut: 'Ctrl+W', icon: <X size={16} />, onClick: () => p.closeDoc(d.id) },
+      { label: 'Đóng các tab khác', disabled: p.docs.length < 2, onClick: () => p.closeOthers(d.id) },
+      { label: 'Đóng tất cả', onClick: p.closeAll },
+    ] });
+  };
+  const addMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ x: r.left, y: r.bottom + 2, items: [
+      { header: true, label: 'Tạo mới' },
+      { label: 'Tài liệu Writer', icon: <FileText size={16} color={APPS.writer.accent} />, onClick: () => p.openDoc('writer') },
+      { label: 'Bảng tính Sheet', icon: <Table size={16} color={APPS.sheet.accent} />, onClick: () => p.openDoc('sheet') },
+      { label: 'Trình chiếu Slide', icon: <Presentation size={16} color={APPS.slide.accent} />, onClick: () => p.openDoc('slide') },
+      { sep: true },
+      { label: 'Mở tệp…', shortcut: 'Ctrl+O', icon: <FolderOpen size={16} />, onClick: soon('Hộp thoại mở tệp') },
+      { sep: true },
+      { label: 'Mỗi tệp một cửa sổ riêng', checked: mode === 'windows', icon: <AppWindow size={16} />, onClick: () => { const m = mode === 'windows' ? 'tabs' : 'windows'; setWinMode(m); setMode(m); } },
+    ] });
+  };
+  return (
+    <div className="doc-tabs" role="tablist" aria-label="Tệp đang mở">
+      <button role="tab" className={'doc-tab home' + (p.active === 'center' ? ' on' : '')} onClick={() => p.setActive('center')} title="P.Office Center">
+        <Home size={14} /><span className="dt-name">Trang chủ</span>
+      </button>
+      {p.docs.map((d, i) => (
+        <button
+          key={d.id} role="tab" draggable
+          className={'doc-tab' + (p.active === d.id ? ' on' : '') + (over === i && drag !== null && drag !== i ? ' drag-over' : '')}
+          style={{ ['--acc' as string]: APPS[d.app].accent }}
+          title={`${d.name} – ${APPS[d.app].name}`}
+          onClick={() => p.setActive(d.id)}
+          onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); p.closeDoc(d.id); } }}
+          onContextMenu={(e) => tabMenu(e, d)}
+          onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = 'move'; }}
+          onDragOver={(e) => { e.preventDefault(); setOver(i); }}
+          onDragLeave={() => setOver(null)}
+          onDrop={(e) => { e.preventDefault(); if (drag !== null && drag !== i) p.reorder(drag, i); setDrag(null); setOver(null); }}
+          onDragEnd={() => { setDrag(null); setOver(null); }}
+        >
+          <span className="dt-badge" style={{ background: APPS[d.app].accent }}>{APPS[d.app].short}</span>
+          <span className="dt-name">{d.name}</span>
+          <span className="dt-x" role="button" aria-label={`Đóng ${d.name}`} title="Đóng (Ctrl+W)" onClick={(e) => { e.stopPropagation(); p.closeDoc(d.id); }}><X size={12} /></span>
+        </button>
+      ))}
+      <button className="doc-add" title="Mở thêm tệp (tab mới)" onClick={addMenu}><Plus size={16} /></button>
+      <span className="spacer" />
+      <span className="doc-mode" title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
+      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
