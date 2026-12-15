@@ -255,7 +255,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome }: AppProps) {
     { label: 'Thu gọn tất cả', onClick: () => setCollapsed(new Set(slides.filter((x) => x.section).map((x) => x.id))) },
     { label: 'Mở rộng tất cả', onClick: () => setCollapsed(new Set()) },
   ];
-  const colorMenu = (apply: (c: string) => void, current: string) => () => colorItems(apply, { theme: THEME_COLORS, current });
+  const colorMenu = (apply: (c: string) => void, current: string) => () => colorItems(apply, { current });
   const fx = (cls: AnimClass) => EFFECTS[cls].map((e) => ({ label: '★ ' + e, style: { color: CLS_COLOR[cls], fontWeight: 600, padding: '6px 4px', display: 'block' }, active: curAnim?.effect === e && curAnim?.target === target, onClick: () => setEffect(cls, e) }));
   const addFxMenu = (): MenuItem[] => (['in', 'em', 'out'] as AnimClass[]).flatMap((c): MenuItem[] => [{ header: true, label: CLS_LABEL[c] }, ...EFFECTS[c].map((e) => ({ label: '★ ' + e, onClick: () => setEffect(c, e, true) }))]);
   const themeGallery = (width: number) => ({ type: 'gallery' as const, width, entries: THEMES.map((t) => ({ label: t.name, active: t.m.bg === master.bg && t.m.accent === master.accent, style: { background: t.m.bg, color: t.m.titleColor, fontFamily: t.m.titleFont, borderBottom: `4px solid ${t.m.accent}`, padding: '10px 6px', display: 'block' }, onClick: () => applyTheme(t.m) })) });

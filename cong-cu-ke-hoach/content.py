@@ -126,6 +126,7 @@ BL([
  'Bộ biểu tượng tự thiết kế hoặc dùng bộ biểu tượng mã nguồn mở có giấy phép cho phép dùng thương mại; thống nhất phong cách và màu nhận diện P.OFFICE.',
  'Tên ứng dụng con đã chốt (dự thảo 2.9): P.Office Writer (soạn thảo), P.Office Sheet (bảng tính), P.Office Slide (trình chiếu), cùng P.Office Center.',
  'Màu nhấn đã chốt cho từng ứng dụng: Writer xanh đậm 1F4E79, Sheet xanh ngọc 0F766E, Slide đỏ mận 9D174D; dùng cho thanh tiêu đề, tab đang chọn, nút chính và biểu tượng ứng dụng; khác bảng màu đặc trưng của Microsoft.',
+ 'Bảng chọn màu (màu chữ, tô sáng, tô nền, viền, màu trang, màu tab) là một bảng dùng chung, giống nhau ở cả ba ứng dụng và trình bày như Excel: 10 cột màu chủ đề với 5 sắc độ sáng/tối, hàng màu chuẩn, mục Không màu/Tự động và Màu khác… (bổ sung dự thảo 3.1 theo góp ý 15/12/2026). Bộ màu chủ đề của tài liệu Writer chỉ áp dụng cho kiểu đề mục, không làm đổi bảng chọn màu.',
  'Không dùng “Microsoft”, “Office”, “Word”, “Excel”, “PowerPoint” trong tên sản phẩm, logo, quảng cáo; chỉ dùng khi mô tả khả năng tương thích (ví dụ “mở và lưu tệp DOCX, XLSX, PPTX”).',
  'Không đóng gói font thuộc bản quyền Microsoft; dùng font của hệ điều hành và font mã nguồn mở cho giao diện.',
  'Trước khi phát hành thương mại cần rà soát pháp lý về nhãn hiệu (tên P.OFFICE và tên ứng dụng con) và thiết kế giao diện.',

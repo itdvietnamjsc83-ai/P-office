@@ -1,6 +1,6 @@
 import type { MenuItem } from './Menu';
 
-/* Bảng màu dùng chung: hàng màu chủ đề + các sắc độ sáng/tối, màu chuẩn, màu gần đây và "Màu khác…" để tự chọn.
+/* Bảng màu dùng chung cho cả ba ứng dụng (Writer, Sheet, Slide hiện cùng một bảng như Excel): hàng màu chủ đề + các sắc độ sáng/tối, màu chuẩn, màu gần đây và "Màu khác…" để tự chọn.
    Ô màu chỉ là ô vuông, tên màu tiếng Việt hiện khi rê chuột. */
 const STD: [string, string][] = [
   ['#C00000', 'Đỏ sẫm'], ['#FF0000', 'Đỏ'], ['#FFC000', 'Cam vàng'], ['#FFFF00', 'Vàng'], ['#92D050', 'Xanh lá nhạt'],

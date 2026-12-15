@@ -1121,7 +1121,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
     { label: 'Đường kẻ ngang', onClick: () => insertHTML('<hr class="hr-line"><p><br></p>') },
     { label: 'Viền trang…', onClick: () => { setBorderScope('all'); setDialog('border'); } },
   ];
-  const colorMenu = (apply: (c: string) => void, none?: string): MenuItem[] => colorItems(apply, { theme: pal.c, none });
+  const colorMenu = (apply: (c: string) => void, none?: string): MenuItem[] => colorItems(apply, { none });
   const curBorder = borders[borderScope === 'all' ? 'body' : borderScope];
   const applyBorder = (b: PageBorder, scope: BorderScope) => {
     setBorders((x) => (scope === 'all' ? { cover: b, body: b } : { ...x, [scope]: b }));
@@ -1260,7 +1260,7 @@ export default function Writer({ theme, setTheme, onHome }: AppProps) {
             { label: 'Hình mờ tùy chỉnh…', onClick: () => setDialog('wm') },
             { label: 'Xóa hình mờ', onClick: () => setWatermark(null) },
           ] }),
-          big({ id: 'pcolor', label: 'Màu trang', icon: PaintBucket, swatch: pageColor, menuCols: 10, menu: () => colorItems((c) => setPageColor(c || '#ffffff'), { theme: pal.c, none: 'Không màu', current: pageColor }) }),
+          big({ id: 'pcolor', label: 'Màu trang', icon: PaintBucket, swatch: pageColor, menuCols: 10, menu: () => colorItems((c) => setPageColor(c || '#ffffff'), { none: 'Không màu', current: pageColor }) }),
           big({ id: 'pborder', label: 'Viền trang', icon: Frame, onClick: () => setDialog('border') }),
           big({ id: 'frames', label: 'Khung mẫu', icon: SquareDashed, menuCols: 4, menu: () => [
             { header: true, label: 'Áp dụng cho trang bìa' },

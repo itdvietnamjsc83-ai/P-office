@@ -195,7 +195,7 @@ export default function Sheet({ theme, setTheme, onHome }: AppProps) {
       { label: 'Đổi tên', icon: MI.rename, onClick: () => setDialog('shrename') },
       { label: 'Di chuyển hoặc sao chép…', icon: MI.move, onClick: () => setDialog('shmove') },
       { label: s0.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính…', icon: s0.protected ? MI.unprotect : MI.protect,  onClick: toggleProtect },
-      { label: 'Màu tab ▸', icon: MI.tabColor, onClick: () => setMenu({ x: e.clientX + 20, y: e.clientY - 60, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { theme: ['#9D174D', '#1F4E79', '#0F766E', '#C00000', '#B45309', '#7030A0'], none: 'Không màu', current: s0.color }) }) },
+      { label: 'Màu tab ▸', icon: MI.tabColor, onClick: () => setMenu({ x: e.clientX + 20, y: e.clientY - 60, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { none: 'Không màu', current: s0.color }) }) },
       { sep: true },
       { label: 'Ẩn', icon: MI.hide, onClick: hideSheets },
       { label: 'Hiện…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
