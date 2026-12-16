@@ -108,4 +108,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await rowTh(3).click(); await rowTh(6).click({ modifiers: ['Shift'] }); await rowTh(6).click({ button: 'right' });
   await page.getByText('Hiện hàng', { exact: true }).click(); await page.waitForTimeout(150);
   expect.ok((await has('A4')) && (await has('A5')), 'hiện lại hàng 4–5');
+
+  step('Con trỏ như Excel: mũi tên chỉ xuống ở tiêu đề cột, chỉ sang phải ở số hàng; đường chia vẫn là con trỏ kéo giãn');
+  const cur = await page.evaluate(() => { const c = document.querySelectorAll('.cells thead th')[2], r = document.querySelector('.cells tbody th'); const g = (e) => getComputedStyle(e).cursor; return [g(c).includes('8 14'), g(r).includes('14 8'), g(c.querySelector('.col-rsz')), g(r.querySelector('.row-rsz'))].join('|'); });
+  expect.equal(cur, 'true|true|col-resize|row-resize', 'con trỏ tiêu đề cột/hàng');
 };
