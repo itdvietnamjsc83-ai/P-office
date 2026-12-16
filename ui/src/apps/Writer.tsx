@@ -317,8 +317,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   // Ranh giới văn bản: khung vùng soạn thảo của trang (như Word) hoặc khung từng đoạn; mặc định bật, ghi nhớ lựa chọn
   const [tblGrid, setTblGrid] = useState(() => localStorage.getItem('poffice.writer.tblGrid') !== '0');
   useEffect(() => localStorage.setItem('poffice.writer.tblGrid', tblGrid ? '1' : '0'), [tblGrid]);
-  const [bounds, setBounds] = useState<{ on: boolean; mode: 'area' | 'para' }>(() => { try { const v = localStorage.getItem('poffice.writer.bounds'); if (v) return JSON.parse(v); } catch { /* bỏ qua */ } return { on: true, mode: 'area' }; });
-  useEffect(() => { try { localStorage.setItem('poffice.writer.bounds', JSON.stringify(bounds)); } catch { /* bỏ qua */ } }, [bounds]);
+  // Ranh giới văn bản mặc định như Word 2013 trở lên: khung từng đoạn văn (khóa mới v2 – bản cũ mặc định khung vùng soạn thảo; giữ bật/tắt cũ)
+  const [bounds, setBounds] = useState<{ on: boolean; mode: 'area' | 'para' }>(() => {
+    try { const v = localStorage.getItem('poffice.writer.bounds2'); if (v) return JSON.parse(v); const old = localStorage.getItem('poffice.writer.bounds'); if (old) return { on: !!JSON.parse(old).on, mode: 'para' }; } catch { /* bỏ qua */ }
+    return { on: true, mode: 'para' };
+  });
+  useEffect(() => { try { localStorage.setItem('poffice.writer.bounds2', JSON.stringify(bounds)); } catch { /* bỏ qua */ } }, [bounds]);
   const showBounds = bounds.on;
   const [showCrop, setShowCrop] = useState(true);
   const [showComments, setShowComments] = useState(true);
@@ -2984,7 +2988,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
     const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
     // công cụ hiển thị trên màn hình (khung ranh giới, ký tự định dạng, đang sửa đầu trang) không in ra – như Word
-    const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing)\b/g, '').replace(/\s+/g, ' ').trim();
+    const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '').replace(/\s+/g, ' ').trim();
     const open = `<div class="${cls} po-print-doc" style="${d.getAttribute('style') ?? ''}">${styles}`;
     const pages: string[] = [];
     const meta: PageMeta[] = [];

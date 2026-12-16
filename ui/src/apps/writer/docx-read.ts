@@ -19,7 +19,7 @@ import {
   BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
 } from './docx-common';
 
-type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean };
+type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean; hidden?: boolean; isDefault?: boolean };
 type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; suff?: string; rPr: Element | null };
 /** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
 const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
@@ -68,7 +68,7 @@ function loadStyles(xml: string | undefined, c: Ctx) {
   for (const s of kids(root, 'style')) {
     const id = at(s, 'styleId') ?? '';
     const pPr = kid(s, 'pPr');
-    c.styles.set(id, { id, type: at(s, 'type') ?? 'paragraph', basedOn: at(kid(s, 'basedOn'), 'val'), name: at(kid(s, 'name'), 'val'), pPr, rPr: kid(s, 'rPr'), tblPr: kid(s, 'tblPr'), next: at(kid(s, 'next'), 'val'), outline: atn(kid(pPr, 'outlineLvl'), 'val'), custom: at(s, 'customStyle') === '1', quick: !!kid(s, 'qFormat'), link: at(kid(s, 'link'), 'val'), auto: !!kid(s, 'autoRedefine') });
+    c.styles.set(id, { id, type: at(s, 'type') ?? 'paragraph', basedOn: at(kid(s, 'basedOn'), 'val'), name: at(kid(s, 'name'), 'val'), pPr, rPr: kid(s, 'rPr'), tblPr: kid(s, 'tblPr'), next: at(kid(s, 'next'), 'val'), outline: atn(kid(pPr, 'outlineLvl'), 'val'), custom: at(s, 'customStyle') === '1', quick: !!kid(s, 'qFormat'), link: at(kid(s, 'link'), 'val'), auto: !!kid(s, 'autoRedefine'), hidden: !!kid(s, 'semiHidden') || !!kid(s, 'hidden'), isDefault: at(s, 'default') === '1' || at(s, 'default') === 'true' });
   }
 }
 const chain = (c: Ctx, id?: string): StyleDef[] => { const out: StyleDef[] = []; const seen = new Set<string>(); while (id && !seen.has(id)) { seen.add(id); const s = c.styles.get(id); if (!s) break; out.unshift(s); id = s.basedOn; } return out; };
@@ -265,15 +265,49 @@ const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePar
   const [before, after] = (l.text || '%1.').split(/%\d/);
   return { kind: 'number', fmt: NUMFMT_TO_CSS[l.fmt] && NUMFMT_TO_CSS[l.fmt] !== 'disc' ? NUMFMT_TO_CSS[l.fmt] : 'decimal', before: before ?? '', after: after ?? '', start: l.start };
 };
-/** Kiểu đoạn của tệp mà tài liệu dùng (data-ps) hoặc kiểu người dùng hiện trong bộ sưu tập (qFormat) */
+/** Kiểu dựng sẵn của tệp → định nghĩa ghi đè kiểu dựng sẵn của P.Office (mod = false: chỉ để hiển thị, khi lưu giữ nguyên styles.xml gốc).
+    Ghi rõ mọi thuộc tính (màu tự động = đen, không đậm/nghiêng nếu tệp không đặt) để không dính màu chủ đề, phông đề mục hay
+    giãn cách mặc định của P.Office – mở tệp Word nào thì hiện đúng định dạng của tệp đó. */
+const BUILTIN_DOC_IDS = ['Heading1', 'Heading2', 'Heading3', 'Heading4', 'Heading5', 'Heading6', 'Heading7', 'Heading8', 'Heading9', 'Title', 'Caption', 'Quote'];
+function builtinStylesOf(c: Ctx): UserStyle[] {
+  const norm = defaultParaStyle(c);
+  const out: UserStyle[] = [];
+  const full = (id: string) => {
+    const r: RunCss = {}; const p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+    applyRPr(c.defRPr, r, c); applyPPr(c.defPPr, p);
+    if (id !== norm) for (const x of chain(c, norm)) { applyRPr(x.rPr, r, c); applyPPr(x.pPr, p); }
+    for (const x of chain(c, id)) { applyRPr(x.rPr, r, c); applyPPr(x.pPr, p); }
+    return { r, p };
+  };
+  for (const id of BUILTIN_DOC_IDS) {
+    const s = c.styles.get(id);
+    if (!s) continue;
+    const { r, p } = full(id);
+    const f = styleFontOf(r);
+    const font = { ...f, bold: f.bold ?? false, italic: f.italic ?? false, underline: f.underline ?? false, color: f.color ?? '#000000', caps: f.caps ?? false, smallCaps: f.smallCaps ?? false, strike: f.strike ?? false };
+    const para = styleParaOf(p);
+    para.before = para.before ?? 0; para.after = para.after ?? 0;
+    if (para.align === undefined) para.align = 'left';
+    if (para.left === undefined) para.left = 0;
+    if (para.first === undefined) para.first = 0;
+    if (para.border === undefined) para.border = null;
+    if (para.shade === undefined) para.shade = null;
+    // đánh số đề mục do Writer tự sinh (headNum) – không gắn đánh số vào kiểu dựng sẵn
+    out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: s.next, font, para, quick: !!s.quick });
+  }
+  return out;
+}
+/** Kiểu của tệp: mọi kiểu đoạn và kiểu ký tự định nghĩa trong styles.xml (trừ kiểu ẩn chưa dùng) đều nạp vào ngăn Kiểu như Word;
+    kiểu có qFormat hiện ở bộ sưu tập Kiểu */
 function userStylesOf(c: Ctx, html: string): UserStyle[] {
   const unesc = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const used = new Set([...Array.from(html.matchAll(/data-ps="([^"]+)"/g)), ...Array.from(html.matchAll(/data-cs="([^"]+)"/g))].map((m) => unesc(m[1])));
   const norm = defaultParaStyle(c);
   const linkedChar = (s: StyleDef) => (s.link ? c.styles.get(s.link)?.type === 'character' : false);
-  const list = Array.from(c.styles.values()).filter((s) => !BUILTIN_STYLE_IDS.has(s.id) && s.id !== norm && (
-    (s.type === 'paragraph' && (used.has(s.id) || (s.custom && s.quick))) ||
-    (s.type === 'character' && s.custom && !s.link && (used.has(s.id) || s.quick))));
+  const builtinDoc = new Set([...BUILTIN_STYLE_IDS, ...BUILTIN_DOC_IDS]);
+  const list = Array.from(c.styles.values()).filter((s) => !builtinDoc.has(s.id) && s.id !== norm && !s.isDefault && (
+    (s.type === 'paragraph' && (used.has(s.id) || !s.hidden || s.quick)) ||
+    (s.type === 'character' && !s.link && (used.has(s.id) || s.quick || (s.custom && !s.hidden)))));
   const ids = new Set(list.map((s) => s.id));
   return list.map((s): UserStyle => {
     const r: RunCss = {};
@@ -749,14 +783,23 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
   let pn: PnFrame | undefined;
   const emu = (v?: number) => (v ?? 0) / 36000;
   const add = (i: number, h: string) => { if (!h) return; slots[i] = slots[i] ? slots[i] + '<br>' + h : h; };
-  for (const p of Array.from(d.documentElement.children)) {
+  // Word chèn số trang (Chèn › Số trang) trong điều khiển nội dung <w:sdt> (Page Numbers – Bottom/Top of Page) → đọc cả nội dung bên trong
+  // căn lề của đoạn: đặt trực tiếp hoặc theo kiểu đoạn (Header/Footer…)
+  const jcOf = (pp: Element | undefined): string | undefined => {
+    const ppr = kid(pp ?? null, 'pPr'); const direct = at(kid(ppr, 'jc'), 'val'); if (direct) return direct;
+    for (const st of chain(c, at(kid(ppr, 'pStyle'), 'val')).reverse()) { const v = at(kid(st.pPr, 'jc'), 'val'); if (v) return v; }
+    return undefined;
+  };
+  const flat = (els: Element[]): Element[] => els.flatMap((e) => (e.localName === 'sdt' ? flat(Array.from(kid(e, 'sdtContent')?.children ?? [])) : e.localName === 'customXml' ? flat(Array.from(e.children)) : [e]));
+  for (const p of flat(Array.from(d.documentElement.children))) {
     if (p.localName === 'tbl') {
       // bảng trong đầu/chân trang (thường: logo | tên cơ quan | ngày): ô đầu → trái, ô cuối → phải, giữa → giữa
       const tr = kid(p, 'tr'); const tcs = kids(tr, 'tc');
       const map = tcs.length === 1 ? [1] : tcs.length === 2 ? [0, 2] : tcs.map((_x, i) => (i === 0 ? 0 : i === tcs.length - 1 ? 2 : 1));
       tcs.forEach((tc, i) => {
-        const lines = kids(tc, 'p').map((pp) => hfChunks(c, pp, imgs).filter(Boolean).join(' ')).filter(Boolean);
-        if (tcs.length === 1) { const jc = at(kid(kid(kids(tc, 'p')[0], 'pPr'), 'jc'), 'val'); map[0] = jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0; }
+        const tps = flat(Array.from(tc.children)).filter((x) => x.localName === 'p');
+        const lines = tps.map((pp) => hfChunks(c, pp, imgs).filter(Boolean).join(' ')).filter(Boolean);
+        if (tcs.length === 1) { const jc = jcOf(tps[0]); map[0] = jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0; }
         if (lines.length) add(map[i], lines.join('<br>'));
         const fill = at(kid(kid(tc, 'tcPr'), 'shd'), 'fill'); if (fill && fill !== 'auto' && fill.toUpperCase() !== 'FFFFFF') st = 'band';
       });
@@ -789,7 +832,7 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
     const fill = at(kid(ppr, 'shd'), 'fill');
     if (fill && fill !== 'auto' && fill.toUpperCase() !== 'FFFFFF') st = 'band';
     else if (kid(kid(ppr, 'pBdr'), isHeader ? 'bottom' : 'top') && st === 'plain') st = 'line';
-    const jc = at(kid(ppr, 'jc'), 'val');
+    const jc = jcOf(p);
     const clean = hfChunks(c, p, imgs);
     if (!clean.some(Boolean)) continue;
     if (clean.length >= 3) { add(0, clean[0]); add(1, clean[1]); add(2, clean.slice(2).filter(Boolean).join(' ')); }
@@ -995,7 +1038,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   const html = html0;
   return {
-    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, styles: userStylesOf(c, html),
+    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     keep: bytes, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,

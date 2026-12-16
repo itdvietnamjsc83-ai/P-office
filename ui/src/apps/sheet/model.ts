@@ -47,6 +47,8 @@ export type SheetData = {
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */
   breaks?: { rows: number[]; cols: number[] };
+  /** phông mặc định của sổ (kiểu Normal của tệp Excel: Calibri 11, Aptos Narrow 11, Times New Roman 12…) – hiển thị, in và ghi theo đúng phông này */
+  defFont?: { name: string; size: number };
   /** độ rộng cột / chiều cao hàng mặc định của trang (px), nếu khác CW/RH */
   defColW?: number; defRowH?: number;
   /** thiết lập hiển thị lưu trong tệp */
@@ -57,6 +59,9 @@ export type SheetData = {
   extra?: string[];
 };
 
+/** Phông mặc định của sổ mới tạo trong P.Office (sổ mở từ tệp dùng phông Normal của tệp) */
+export const DEF_FONT = { name: 'Arial', size: 11 };
+export const fontOfSheet = (s?: { defFont?: { name: string; size: number } }) => s?.defFont ?? DEF_FONT;
 /** Kích thước lưới tối thiểu và mặc định (px) */
 export const MIN_ROWS = 200, MIN_COLS = 52, CW = 96, RH = 24;
 export const PAPER_MM: Record<Setup['paper'], [number, number]> = { A4: [210, 297], A3: [297, 420], A5: [148, 210], Letter: [216, 279] };
@@ -64,3 +69,61 @@ export const defaultSetup = (): Setup => ({
   orient: 'portrait', paper: 'A4', scale: 'none', margins: [1.9, 1.8, 1.9, 1.8], centerH: false, centerV: false,
   header: '&[Tab]', footer: 'Trang &[Page] / &[Pages]', gridlines: false, headings: false, printArea: '', titleRows: '$1:$1', firstPage: 'Tự động',
 });
+
+/* Phạm vi bảng ô: một lượt duyệt cho cả vùng có ô (kể cả ô chỉ định dạng), vùng có giá trị, vùng cần in (giá trị, nền, viền)
+   và số ô; nhớ theo đối tượng bảng ô (bảng ô mới sau mỗi lần sửa) – trước đây mỗi lần vẽ lại duyệt bảng ô 3–4 lần bằng biểu thức chính quy. */
+type Extent = { all: [number, number]; val: [number, number]; ink: [number, number]; count: number };
+const EXT = new WeakMap<object, Extent>();
+export function cellsExtent(cells: Record<string, Cell>): Extent {
+  const hit = EXT.get(cells);
+  if (hit) return hit;
+  let ar = -1, ac = -1, vr = -1, vc = -1, ir = -1, ic = -1, n = 0;
+  for (const a in cells) {
+    n++;
+    let i = 0, c = 0, ch = a.charCodeAt(0);
+    while (ch >= 65 && ch <= 90) { c = c * 26 + ch - 64; ch = a.charCodeAt(++i); }
+    if (i === 0 || i === a.length) continue;
+    let r = 0;
+    for (; i < a.length; i++) { const d = a.charCodeAt(i) - 48; if (d < 0 || d > 9) { r = 0; break; } r = r * 10 + d; }
+    if (r <= 0) continue;
+    r--; c--;
+    if (r > ar) ar = r; if (c > ac) ac = c;
+    const cell = cells[a];
+    if (cell?.v) { if (r > vr) vr = r; if (c > vc) vc = c; }
+    if (cell && (cell.v || cell.s?.fill || cell.s?.bb || cell.s?.br)) { if (r > ir) ir = r; if (c > ic) ic = c; }
+  }
+  const e: Extent = { all: [ar, ac], val: [vr, vc], ink: [ir, ic], count: n };
+  EXT.set(cells, e);
+  return e;
+}
+const parseKey = (a: string): [number, number] | null => {
+  let i = 0, c = 0, ch = a.charCodeAt(0);
+  while (ch >= 65 && ch <= 90) { c = c * 26 + ch - 64; ch = a.charCodeAt(++i); }
+  if (i === 0 || i === a.length) return null;
+  let r = 0;
+  for (; i < a.length; i++) { const d = a.charCodeAt(i) - 48; if (d < 0 || d > 9) return null; r = r * 10 + d; }
+  return r > 0 ? [r - 1, c - 1] : null;
+};
+const inked = (c?: Cell) => !!c && !!(c.v || c.s?.fill || c.s?.bb || c.s?.br);
+/** Phạm vi của bảng ô mới suy từ bảng cũ khi chỉ vài ô đổi (không phải duyệt lại cả bảng). Ô bị xóa/bị bỏ giá trị
+    có thể làm phạm vi co lại → để lần gọi cellsExtent sau duyệt lại. */
+export function deriveExtent(from: Record<string, Cell>, to: Record<string, Cell>, keys: string[]) {
+  const pe = EXT.get(from);
+  if (!pe || keys.length > 5000) return;
+  const own = Object.prototype.hasOwnProperty;
+  const e: Extent = { all: [...pe.all], val: [...pe.val], ink: [...pe.ink], count: pe.count };
+  for (const k of keys) {
+    const had = own.call(from, k), has = own.call(to, k);
+    if (had && !has) return;
+    if (!has) continue;
+    const p = parseKey(k);
+    if (!p) { if (!had) e.count++; continue; }
+    if (!had) e.count++;
+    const cell = to[k], old = from[k];
+    const up = (x: [number, number]) => { if (p[0] > x[0]) x[0] = p[0]; if (p[1] > x[1]) x[1] = p[1]; };
+    up(e.all);
+    if (cell?.v) up(e.val); else if (old?.v) return;
+    if (inked(cell)) up(e.ink); else if (inked(old)) return;
+  }
+  EXT.set(to, e);
+}

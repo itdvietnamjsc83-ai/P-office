@@ -134,7 +134,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .ruler-margin.r { left: auto; right: 0; }
 .writer-scroll { flex: 1; overflow: auto; padding: 18px 0 40px; }
 .doc { display: flex; flex-direction: column; align-items: center; gap: 18px; }
-.page, .page-text { position: relative; background: var(--page); color: #1e293b; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); font-family: var(--bfont, 'Times New Roman'), serif; font-size: var(--bsize, 13pt); line-height: calc(var(--lh, 1.25) * var(--lhf, 1.15)); }
+.page, .page-text { position: relative; background: var(--page); color: #000; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); font-family: var(--bfont, 'Times New Roman'), serif; font-size: var(--bsize, 13pt); line-height: calc(var(--lh, 1.25) * var(--lhf, 1.15)); }
 .page-frame { position: absolute; pointer-events: none; }
 .page.cover { display: flex; flex-direction: column; justify-content: center; }
 .sec-tag { position: absolute; right: -2px; top: -16px; font: 10px Inter, sans-serif; color: var(--muted); }
@@ -209,14 +209,16 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .cmt-actions button { color: #2563eb; font-size: 12px; }
 
 /* ===== Sheet ===== */
-.formula-bar { height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.formula-bar { min-height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .namebox { width: 110px; }
+.fx-tall { border: 0; background: none; color: var(--muted, #64748b); padding: 2px; border-radius: 4px; cursor: pointer; align-self: flex-start; margin-top: 7px; }
+.fx-tall:hover { background: var(--hover, rgba(0,0,0,.06)); }
 .fx { font-style: italic; font-weight: 700; color: var(--acc); }
-.fx-input { flex: 1; font-family: ui-monospace, Consolas, monospace; }
+.fx-input { flex: 1; font-family: ui-monospace, Consolas, monospace; resize: none; line-height: 1.35; margin: 3px 0; white-space: pre-wrap; overflow: auto; }
 .sheet-area { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sheet-scroll { flex: 1; overflow: auto; background: var(--panel); }
 .grid { outline: none; position: relative; display: inline-block; min-width: 100%; }
-.cells { border-collapse: collapse; table-layout: fixed; width: max-content; font-family: Arial, sans-serif; font-size: 12.5px; }
+.cells { border-collapse: collapse; table-layout: fixed; width: max-content; font-family: Arial, sans-serif; font-size: 11pt; }
 .cells th { background: var(--panel2); color: var(--muted); font-weight: 400; border: 1px solid var(--line); height: 24px; position: sticky; z-index: 2; }
 .cells thead th { top: 0; }
 .cells tbody th { left: 0; width: 40px; }
@@ -236,7 +238,9 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 [data-theme='dark'] .cells td.sel:not(.focus)[style*="background"]::before { background: rgba(0, 0, 0, 0.38); }
 .cells td.focus { outline: 2px solid var(--acc); outline-offset: -2px; }
 .cells td.err { color: #dc2626; }
-.cell-input { position: absolute; inset: 0; width: 100%; border: 2px solid var(--acc); border-radius: 0; padding: 0 4px; outline: none; }
+.cell-input { position: absolute; top: 0; left: 0; width: 100%; min-height: 100%; box-sizing: border-box; border: 2px solid var(--acc); border-radius: 0; padding: 2px 4px; outline: none; resize: none; overflow: hidden; font: inherit; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel, #fff); color: inherit; z-index: 6; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+/* ô đang sửa: khung sửa được tràn ra ngoài ô (giãn sang phải/xuống dưới khi gõ dài hoặc Alt+Enter) */
+.cells td:has(> .cell-input) { overflow: visible; z-index: 6; }
 /* Xem ngắt trang: giữ màu ô như chế độ thường (góp ý 1.0.2) – chỉ thêm khung trang xanh, đường ngắt và chữ "Trang n" mờ */
 .view-break .cells td.brk-col, .view-layout .cells td.brk-col { border-left: 2px dashed #2563eb; }
 .view-break .cells td.brk-row { border-top: 2px dashed #2563eb; }
@@ -827,7 +831,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .rb-btn.small .rb-label { overflow: hidden; text-overflow: ellipsis; }
 /* Ranh giới văn bản kiểu Word 2013+: khung chấm quanh từng đoạn, ô bảng */
 .show-bounds .ed :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline: 1px dotted #8b8b8b; outline-offset: 0; }
-.show-bounds .ed :is(td, th) { outline: 1px dotted #b0b0b0; outline-offset: -3px; }
+/* như Word: trong ô bảng chỉ hiện đường lưới ô, không khung từng đoạn */
+.show-bounds .ed :is(td, th) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote) { outline: none; }
 .show-bounds .ed p:empty { min-height: 1.2em; }
 .pp-mode.show-bounds .ed *, .pp-mode .show-bounds .ed *, .pp-clone .ed *, .po-print .ed * { outline: none !important; }
 .theme-dark .show-bounds .ed :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline-color: #6b7280; }
@@ -1155,7 +1160,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .po-print .ed p::after, .po-print .ed h1::after, .po-print .ed h2::after, .po-print .ed h3::after, .po-print .ed li::after { content: none !important; }
 .po-print .hf, .po-print .focus, .po-print .ed * { outline: none !important; } .po-print .tsel { background: none !important; }
 .po-print .hf:hover { outline: none !important; }
-.po-sheet { position: absolute; inset: 0; box-sizing: border-box; font: 11pt Calibri, Arial, sans-serif; color: #000; }
+.po-sheet { position: absolute; inset: 0; box-sizing: border-box; font: 11pt Arial, sans-serif; color: #000; }
 .po-sheet-body { height: 100%; display: flex; overflow: hidden; }
 .po-grid-wrap { position: relative; }
 .po-grid { border-collapse: collapse; table-layout: fixed; }
@@ -1348,6 +1353,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* Đường lưới bảng (Xem › Đường lưới bảng). Tên lớp riêng: lớp .tgrid là bảng chọn kích thước bảng (lưới 10 cột) –
    dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
 .tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dashed rgba(60, 129, 181, 0.45); outline-offset: -1px; }
+/* ô không có viền nào (bảng không viền mở từ Word: ô chỉ mang độ rộng) – hiện lưới mờ ngay khi mở như Word (Xem đường lưới bảng),
+   không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng viền nét đứt mờ chỉ trên màn hình: không ghi vào tệp, không in */
+.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { border: 1px dashed rgba(60, 129, 181, 0.45); }
+.pp-mode .tbl-lines .ed :is(td, th):not([style*="border"]) { border: 0 none; }
 @media print { .tbl-lines .ed td, .tbl-lines .ed th { outline: none !important; } }
 .pm-ico > svg { width: 32px; height: 32px; }
 /* hộp thoại Viền trang: chọn độ dày, viền họa tiết, họa tiết góc bằng hình mẫu */
@@ -1451,3 +1460,21 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .po-card:hover { border-color: var(--acc); }
 .po-card.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; background: var(--soft); }
 .po-card span { font-size: 12px; }
+
+/* Gõ công thức như Excel: tham chiếu tô màu (lớp chữ màu nằm dưới ô sửa có chữ trong suốt), gợi ý hàm, chú thích cú pháp */
+.cell-input.cell-input-hl { z-index: 5; pointer-events: none; overflow: hidden; color: #111; }
+.cell-input.ed-colored, .fx-input.ed-colored { color: transparent; caret-color: #111; background: transparent; }
+.cell-input.ed-colored { box-shadow: none; }
+.cell-input.ed-colored::selection, .fx-input.ed-colored::selection { color: transparent; background: rgba(60,129,181,.3); }
+.fx-wrap { position: relative; flex: 1; display: flex; align-self: stretch; }
+.fx-wrap > .fx-input { flex: 1; }
+.fx-input.fx-hl { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-color: transparent; overflow-wrap: break-word; color: var(--text); }
+.fx-wrap > textarea.fx-input { position: relative; z-index: 1; }
+.fn-ac { position: fixed; z-index: 60; min-width: 220px; max-width: 380px; background: var(--panel, #fff); border: 1px solid var(--line2, #cbd5e1); border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.16); padding: 2px 0; font-size: 12.5px; }
+.fn-ac-it { display: flex; align-items: center; gap: 8px; padding: 3px 10px; cursor: default; font-family: ui-monospace, Consolas, monospace; }
+.fn-ac-it.on { background: #dbeafe; }
+.fn-ac-ic { width: 14px; color: #64748b; font-style: italic; text-align: center; }
+.fn-ac-desc { border-top: 1px solid var(--line, #e2e8f0); padding: 5px 10px; color: #334155; white-space: normal; }
+.fn-tip { position: fixed; z-index: 60; background: #fffbea; border: 1px solid #d6c98a; border-radius: 3px; padding: 3px 8px; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.12); white-space: nowrap; }
+.fn-tip .on { font-weight: 700; }
+.fn-tip-name { text-decoration: underline; color: #1d4ed8; font-weight: 600; }

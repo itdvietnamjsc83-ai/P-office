@@ -25,7 +25,13 @@ export interface MenuItem {
 }
 
 /** Menu nổi đặt tại tọa độ màn hình; tự đóng khi bấm ra ngoài hoặc Esc */
-export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number }) {
+/** bấm lại đúng nút đã mở menu thì chỉ đóng (như Office), không mở lại ngay */
+let toggled: { el: HTMLElement; at: number } | null = null;
+const markToggle = (el: HTMLElement) => { toggled = { el, at: Date.now() }; };
+/** true nếu cú bấm này trên nút vừa đóng menu của chính nó – nút không mở lại menu */
+export const justClosedBy = (el: HTMLElement | null) => !!el && !!toggled && toggled.el === el && Date.now() - toggled.at < 600;
+
+export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number; anchor?: HTMLElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: p.x, y: p.y });
   useLayoutEffect(() => {
@@ -37,24 +43,43 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
     if (y + r.height > window.innerHeight - 4) y = Math.max(4, window.innerHeight - r.height - 4);
     setPos({ x, y });
   }, [p.x, p.y]);
+  // onClose luôn lấy bản mới nhất nhưng KHÔNG gắn lại trình nghe mỗi lần cha vẽ lại: trước đây cú bấm ra ngoài làm cha vẽ lại
+  // (vd. chọn ô ở Sheet) → React gỡ trình nghe mousedown của window trước khi sự kiện tới window → menu không đóng.
+  const closeRef = useRef(p.onClose);
+  closeRef.current = p.onClose;
   useEffect(() => {
+    const close = () => closeRef.current();
+    // bấm (chuột trái/phải) ở bất kỳ đâu ngoài menu: đóng – bắt ở pha capture nên phần tử chặn lan truyền vẫn không giữ menu lại
     const down = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) p.onClose();
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        if (p.anchor && p.anchor.contains(e.target as Node)) markToggle(p.anchor);
+        close();
+      }
     };
     // Esc chỉ đóng menu (không đóng luôn hộp thoại phía sau): bắt ở pha capture và chặn lan truyền
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); p.onClose(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); close(); } };
+    // như Office: chuyển sang cửa sổ/ứng dụng khác, đổi cỡ cửa sổ hay cuộn vùng phía sau cũng đóng menu
+    const blur = () => close();
+    const scroll = (e: Event) => { if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) close(); };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('blur', blur);
+    window.addEventListener('resize', blur);
     // chuột: gắn sau một nhịp để cú bấm mở menu không đóng ngay menu; phím Esc gắn ngay (bấm Esc thật nhanh sau khi mở
     // menu không được lọt xuống đóng luôn trang Tệp/hộp thoại phía sau)
-    window.addEventListener('keydown', key, true);
     const t = setTimeout(() => {
-      window.addEventListener('mousedown', down);
+      window.addEventListener('mousedown', down, true);
+      window.addEventListener('scroll', scroll, true);
     });
     return () => {
       clearTimeout(t);
-      window.removeEventListener('mousedown', down);
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('scroll', scroll, true);
       window.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('resize', blur);
     };
-  }, [p]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const gridded = !!p.cols;
   return (
     <div
@@ -116,12 +141,13 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
 
 /** Tiện ích: mở menu dưới một phần tử */
 export function useMenu() {
-  const [m, setM] = useState<null | { x: number; y: number; items: MenuItem[]; cols?: number }>(null);
+  const [m, setM] = useState<null | { x: number; y: number; items: MenuItem[]; cols?: number; anchor?: HTMLElement }>(null);
   const openAt = (x: number, y: number, items: MenuItem[], cols?: number) => setM({ x, y, items, cols });
   const openBelow = (el: HTMLElement, items: MenuItem[], cols?: number) => {
+    if (justClosedBy(el)) return;
     const r = el.getBoundingClientRect();
-    setM({ x: r.left, y: r.bottom + 2, items, cols });
+    setM({ x: r.left, y: r.bottom + 2, items, cols, anchor: el });
   };
-  const node = m && <PopupMenu x={m.x} y={m.y} items={m.items} cols={m.cols} onClose={() => setM(null)} />;
+  const node = m && <PopupMenu x={m.x} y={m.y} items={m.items} cols={m.cols} anchor={m.anchor} onClose={() => setM(null)} />;
   return { openAt, openBelow, node, close: () => setM(null) };
 }

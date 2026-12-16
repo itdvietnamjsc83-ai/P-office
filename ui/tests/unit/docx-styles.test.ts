@@ -178,4 +178,37 @@ print(json.dumps({'styles': [p.style.style_id for p in d.paragraphs], 'ilvl': re
     const g = r.styles?.find((x) => x.id === 'Gach2');
     expect(g?.para).toMatchObject({ left: 2.13, first: -1.5 });
   });
+
+  it('mở tệp Word: kiểu dựng sẵn giữ đúng định dạng gốc (Heading không màu → đen), mọi kiểu của tệp nạp vào ngăn Kiểu', async () => {
+    const f = join(OUT, 'goc-heading.docx');
+    execFileSync('python3', ['-I', '-c', `
+import docx
+from docx.shared import Pt
+d = docx.Document()
+h = d.styles['Heading 1']
+h.font.color.rgb = None
+h.font.color.theme_color = None
+rpr = h.element.get_or_add_rPr()
+for c in rpr.findall('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}color'): rpr.remove(c)
+h.font.size = Pt(16); h.font.name = 'Times New Roman'
+rf = rpr.find('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}rFonts')
+for k in list(rf.attrib):
+    if 'Theme' in k or 'theme' in k: del rf.attrib[k]
+s = d.styles.add_style('Ghi chu goc', 1); s.font.italic = True; s.font.size = Pt(11)
+d.add_heading('Chuong 1', 1)
+d.add_paragraph('Noi dung')
+d.save(${JSON.stringify(f)})
+`]);
+    const { readFileSync } = await import('node:fs');
+    const r = await readDocx(new Uint8Array(readFileSync(f)).buffer);
+    const h1 = r.styles?.find((x) => x.id === 'Heading1');
+    expect(h1?.font).toMatchObject({ size: 16, color: '#000000', bold: true });
+    expect(h1?.font.family).toMatch(/Times New Roman/);
+    expect(h1?.mod).toBeFalsy();
+    // kiểu tự tạo chưa dùng trong bài vẫn có trong ngăn Kiểu
+    expect(r.styles?.some((x) => x.name === 'Ghi chu goc')).toBe(true);
+    // CSS kiểu dựng sẵn của tệp đè màu chủ đề của P.Office
+    expect(styleCss(r.styles ?? [])).toMatch(/h1:not\(\.title\):not\(\[data-ps\]\)\{[^}]*color:#000000/);
+  });
 });
+

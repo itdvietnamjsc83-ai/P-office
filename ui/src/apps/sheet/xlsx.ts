@@ -127,7 +127,7 @@ const builtinIdOf = (code: string): number | undefined => { for (const k in BUIL
 
 /* ---------- kiểu ô ---------- */
 interface XfInfo { style: Style; numFmt?: string }
-function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfFills: (string | undefined)[] } {
+function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfFills: (string | undefined)[]; defFont?: { name: string; size: number } } {
   if (!xml) return { xfs: [{ style: {} }], dxfFills: [] };
   const root = parseXml(xml).documentElement;
   const numFmts: Record<number, string> = { ...BUILTIN_FMT };
@@ -136,13 +136,15 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     b: !!kid(f, 'b') && at(kid(f, 'b'), 'val') !== '0', i: !!kid(f, 'i') && at(kid(f, 'i'), 'val') !== '0', u: !!kid(f, 'u') && at(kid(f, 'u'), 'val') !== 'none',
     name: at(kid(f, 'name'), 'val'), size: atn(kid(f, 'sz'), 'val'), color: colorOf(kid(f, 'color'), theme),
   }));
+  const f0 = { name: fonts[0]?.name ?? 'Calibri', size: fonts[0]?.size ?? 11 };
   const fills = kids(kid(root, 'fills'), 'fill').map((f) => { const p = kid(f, 'patternFill'); const t = at(p, 'patternType'); if (!p || t === 'none') return undefined; return colorOf(kid(p, 'fgColor'), theme) ?? (t === 'solid' ? undefined : colorOf(kid(p, 'bgColor'), theme)); });
   const bk = (e: Element | null): BorderK | undefined => { const s = at(e, 'style'); if (!s || s === 'none') return undefined; if (s === 'double') return 'double'; if (s === 'thick' || s === 'medium' || s === 'mediumDashed' || s === 'mediumDashDot' || s === 'mediumDashDotDot') return 'thick'; return 'thin'; };
   const borders = kids(kid(root, 'borders'), 'border').map((b) => ({ bl: bk(kid(b, 'left')), br: bk(kid(b, 'right')), bt: bk(kid(b, 'top')), bb: bk(kid(b, 'bottom')) }));
   const xfs = kids(kid(root, 'cellXfs'), 'xf').map((x): XfInfo => {
     const st: Style = {};
     const f = fonts[atn(x, 'fontId') ?? 0];
-    if (f) { if (f.b) st.b = true; if (f.i) st.i = true; if (f.u) st.u = true; if (f.name && f.name !== 'Calibri') st.font = f.name; if (f.size && f.size !== 11) st.size = f.size; if (f.color && f.color !== '#000000') st.color = f.color; }
+    // phông/cỡ chỉ ghi vào ô khi khác phông mặc định của sổ (phông 0 = kiểu Normal) – không mặc định là Calibri 11
+    if (f) { if (f.b) st.b = true; if (f.i) st.i = true; if (f.u) st.u = true; if (f.name && f.name !== f0.name) st.font = f.name; if (f.size && f.size !== f0.size) st.size = f.size; if (f.color && f.color !== '#000000') st.color = f.color; }
     const fill = fills[atn(x, 'fillId') ?? 0]; if (fill) st.fill = fill;
     const bd = borders[atn(x, 'borderId') ?? 0]; if (bd) Object.assign(st, Object.fromEntries(Object.entries(bd).filter(([, v]) => v)));
     const al = kid(x, 'alignment');
@@ -159,7 +161,7 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     return { style: st, numFmt: code };
   });
   const dxfFills = kids(kid(root, 'dxfs'), 'dxf').map((d) => colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'bgColor'), theme) ?? colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'fgColor'), theme));
-  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfFills };
+  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfFills, defFont: f0 };
 }
 
 /* ---------- chuỗi dùng chung ---------- */
@@ -207,7 +209,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const wbRels = readRels(await text(relsPath(wbPath)));
   const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
   const theme = readTheme(await text(partOf('theme')));
-  const { xfs, dxfFills } = readStyles(await text(partOf('styles')), theme);
+  const { xfs, dxfFills, defFont } = readStyles(await text(partOf('styles')), theme);
   const sst = readSst(await text(partOf('sharedStrings')));
   const unsupported = new Set<string>();
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
@@ -259,6 +261,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
         else splitRaw = { xs: (atn(pane, 'xSplit') ?? 0) / 15 - 40, ys: (atn(pane, 'ySplit') ?? 0) / 15 - 24 }; // 1/20 pt từ mép cửa sổ, kể cả tiêu đề 40×24 px
       }
     }
+    if (defFont) sd.defFont = { ...defFont };
     // định dạng mặc định
     const fp = kid(ws, 'sheetFormatPr');
     const defW = atn(fp, 'defaultColWidth') ?? (atn(fp, 'baseColWidth') !== undefined ? atn(fp, 'baseColWidth')! + 0.71 : undefined);
@@ -481,7 +484,9 @@ class StyleTable {
   private fontIdx = new Map<string, number>(); private fillIdx = new Map<string, number>(); private borderIdx = new Map<string, number>(); private xfIdx = new Map<string, number>();
   private nextFmt = 164;
   orig?: { xml: string };
-  constructor(origXml?: string) {
+  def = { name: 'Arial', size: 11 };
+  constructor(origXml?: string, def?: { name: string; size: number }) {
+    if (def) this.def = def;
     if (origXml) {
       this.orig = { xml: origXml };
       const cnt = (tag: string) => { const m = new RegExp(`<${tag}[^>]*count="(\\d+)"`).exec(origXml); if (m) return +m[1]; const n = (origXml.match(new RegExp(`<${tag.replace(/s$/, '')}[\\s>/]`, 'g')) ?? []).length; return n; };
@@ -491,7 +496,7 @@ class StyleTable {
       this.nextFmt = Math.max(164, ...ids.map((x) => x + 1));
       Array.from(origXml.matchAll(/<numFmt\s+numFmtId="(\d+)"\s+formatCode="([^"]*)"/g)).forEach((m) => this.numFmts.set(m[2].replace(/&quot;/g, '"').replace(/&amp;/g, '&'), +m[1]));
     } else {
-      this.fonts.push('<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>');
+      this.fonts.push(`<font><sz val="${this.def.size}"/><name val="${esc(this.def.name)}"/><family val="2"/></font>`);
       this.fills.push('<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>');
       this.borders.push('<border><left/><right/><top/><bottom/><diagonal/></border>');
       this.xfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>');
@@ -506,7 +511,7 @@ class StyleTable {
   xfFor(s?: Style): number {
     if (!s || !Object.keys(s).length) return 0;
     const key = JSON.stringify(s); const got = this.xfIdx.get(key); if (got !== undefined) return got;
-    const fontXml = `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? 11}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? 'Calibri')}"/><family val="2"/></font>`;
+    const fontXml = `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? this.def.size}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? this.def.name)}"/><family val="2"/></font>`;
     const fontId = this.add(this.fonts, this.fontIdx, fontXml);
     const fillId = s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
     const bs = (k?: BorderK) => (k === 'thick' ? 'medium' : k === 'double' ? 'double' : k ? 'thin' : undefined);
@@ -572,7 +577,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   ensureDefault('rels', 'application/vnd.openxmlformats-package.relationships+xml'); ensureDefault('xml', 'application/xml');
   // --- kiểu & chuỗi
   const stylesPath = partOf('styles') ?? xlDir + 'styles.xml';
-  const styles = new StyleTable(await text(stylesPath));
+  const styles = new StyleTable(await text(stylesPath), book[0]?.defFont ?? { name: 'Arial', size: 11 });
   const sstPath = partOf('sharedStrings') ?? xlDir + 'sharedStrings.xml';
   const sst: string[] = []; const sstIdx = new Map<string, number>();
   const sstId = (s: string) => { let i = sstIdx.get(s); if (i === undefined) { i = sst.length; sst.push(s); sstIdx.set(s, i); } return i; };

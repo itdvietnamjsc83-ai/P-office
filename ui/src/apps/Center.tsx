@@ -29,13 +29,15 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
   const restoreEntry = (e: RecoveryEntry) => { p.openExternal?.({ name: e.name, data: e.bytes.buffer.slice(e.bytes.byteOffset, e.bytes.byteOffset + e.bytes.byteLength) as ArrayBuffer }); void removeEntry(e.key).then(refreshRecov); };
   const dropEntry = (e: RecoveryEntry) => { void removeEntry(e.key).then(refreshRecov); };
   const fmtTime = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
-  useEffect(() => { saveRecent(recent); }, [recent]);
+  // chỉ ghi khi Center tự đổi danh sách (bỏ, ghim, xóa). Trước đây ghi lại mỗi khi danh sách đổi → sự kiện 'poffice-recent' →
+  // đọc lại → ghi lại… vòng lặp vô tận sau mỗi lần mở/lưu tệp, làm cả ứng dụng chậm/treo (góp ý 1.0.2: mở sổ vài trang tính đã treo)
+  const update = (f: (r: Recent[]) => Recent[]) => saveRecent(f(loadRecent()));
   useEffect(() => { const on = () => setRecent(loadRecent()); window.addEventListener('poffice-recent', on); return () => window.removeEventListener('poffice-recent', on); }, []);
   const browse = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (f) p.openExternal?.(f); };
 
-  const remove = (name: string) => { setRecent((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
-  const togglePin = (name: string) => setRecent((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));
-  const clearAll = () => { setRecent((r) => r.filter((x) => x.pinned)); notify('Đã xóa danh sách gần đây (giữ các mục đã ghim)'); };
+  const remove = (name: string) => { update((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
+  const togglePin = (name: string) => update((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));
+  const clearAll = () => { update((r) => r.filter((x) => x.pinned)); notify('Đã xóa danh sách gần đây (giữ các mục đã ghim)'); };
   const ctx = (e: React.MouseEvent, r: Recent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [

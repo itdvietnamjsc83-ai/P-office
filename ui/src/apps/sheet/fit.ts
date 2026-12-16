@@ -5,18 +5,20 @@
    ===================================================================== */
 import type { Style } from './model';
 
-/** Cỡ chữ mặc định của lưới (.cells: Arial 12,5 px) */
-export const BASE_PX = 12.5;
+let ctx: CanvasRenderingContext2D | null | undefined;
+const cache = new Map<string, number>();
+/** Phông mặc định của lưới = phông Normal của sổ (mặc định Arial 11 pt như thanh công cụ); Sheet đặt lại khi đổi trang tính/mở tệp */
+let DEF = { name: 'Arial', size: 11 };
+export const setFitFont = (f: { name: string; size: number }) => { if (f.name !== DEF.name || f.size !== DEF.size) { DEF = { ...f }; cache.clear(); } };
+export const BASE_PX = (11 * 96) / 72;
 /** Lề trong của ô: padding 5 px mỗi bên + viền + 2 px để chữ không chạm viền */
 export const CELL_PAD_X = 14;
 /** Lề trên/dưới của ô khi tính chiều cao hàng */
 export const CELL_PAD_Y = 8;
 
-let ctx: CanvasRenderingContext2D | null | undefined;
-const cache = new Map<string, number>();
 
-export const fontPx = (s?: Style) => (s?.size ? (s.size * 96) / 72 : BASE_PX);
-const fontOf = (s?: Style) => `${s?.i ? 'italic ' : ''}${s?.b ? '700 ' : '400 '}${fontPx(s).toFixed(2)}px ${s?.font ? `"${s.font}", ` : ''}Arial, sans-serif`;
+export const fontPx = (s?: Style) => ((s?.size ?? DEF.size) * 96) / 72;
+const fontOf = (s?: Style) => `${s?.i ? 'italic ' : ''}${s?.b ? '700 ' : '400 '}${fontPx(s).toFixed(2)}px "${s?.font ?? DEF.name}", Arial, sans-serif`;
 /** Chiều cao một dòng chữ (px) theo cỡ chữ */
 export const lineHeight = (s?: Style) => Math.round(fontPx(s) * 1.25);
 

@@ -7,7 +7,7 @@
    ===================================================================== */
 import { addr, colName, display, parseAddr, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
-import { CW, PAPER_MM, RH, type BorderK, type SheetData, type Style } from './model';
+import { CW, PAPER_MM, RH, cellsExtent, type BorderK, type SheetData, type Style } from './model';
 import { PX_PER_MM, expandHfCodes, splitHf } from '../../shell/print';
 
 export const HEAD_W = 40, HEAD_H = 24; // tiêu đề hàng/cột (px) như trên lưới
@@ -50,8 +50,7 @@ const rh = (sd: SheetData, r: number) => sd.rowH?.[r] ?? sd.defRowH ?? RH;
 export function printRange(sd: SheetData) {
   const area = parseArea(sd.setup.printArea);
   if (area) return area;
-  let mr = -1, mc = -1;
-  Object.keys(sd.cells).forEach((a) => { const cell = sd.cells[a]; if (!cell.v && !cell.s?.fill && !cell.s?.bb && !cell.s?.br) return; const p = parseAddr(a); if (!p) return; mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); });
+  let [mr, mc] = cellsExtent(sd.cells).ink;
   sd.merges?.forEach((m) => { mr = Math.max(mr, m.r1); mc = Math.max(mc, m.c1); });
   const extend = (x: number, y: number) => { // px lưới (không kể tiêu đề) → hàng/cột chứa điểm
     let c = 0, acc = 0; while (c < 500 && acc + cw(sd, c) < x) { acc += cw(sd, c); c++; }
@@ -182,7 +181,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const pad = `${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm`;
   return `<div class="po-sheet" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${st.header ? hf(st.header, 'hdr') : ''}${st.footer ? hf(st.footer, 'ftr') : ''}
 <div class="po-sheet-body" style="justify-content:${st.centerH ? 'center' : 'flex-start'};align-items:${st.centerV ? 'center' : 'flex-start'}">
-<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines ? ' lines' : ''}" style="width:${widthOf}px">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
+<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
 }
 
 /** Toàn bộ trang in của một hoặc nhiều trang tính */
