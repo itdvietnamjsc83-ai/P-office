@@ -281,6 +281,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     return true;
   };
   let guard = 0;
+  const retried = new Set<HTMLElement>();
   for (let i = 0; i < blocks.length && guard++ < 5000; i++) {
     const el = blocks[i];
     const y = Y0(el) + shift;
@@ -315,7 +316,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       if (!pbb && prev && isHeading(prev) && Math.floor(vTop[i - 1] / P) === pg && vTop[i - 1] > pageTop + o.top + 1) { planPush(prev, vTop[i - 1], target); return; }
       planPush(el, y, target);
     };
-    if (pbb || inGap) { pushWhole(); continue; }
+    if (pbb || inGap) {
+      pushWhole();
+      // khối dài (danh sách, đoạn nhiều trang) vừa sang trang mới vẫn phải chia tiếp theo dòng → xét lại khối này một lần
+      if (splittable(el) && !retried.has(el)) { retried.add(el); i--; }
+      continue;
+    }
     if (!splittable(el)) {
       if (!atTop && (h <= usable || y > pageTop + o.top + usable * 0.6)) pushWhole();
       continue;
