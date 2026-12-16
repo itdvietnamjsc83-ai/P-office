@@ -39,7 +39,7 @@ function matches(c: Combo, e: KeyboardEvent): boolean {
   if (ctrl !== c.ctrl || e.altKey !== c.alt) return false;
   const k = keyOf(e);
   // "Ctrl+*" = Ctrl+Shift+8 trên bàn phím Mỹ hoặc phím * của bàn số
-  if (c.key === '*') return e.key === '*' || k === '*';
+  if (c.key === '*') return e.key === '*' || k === '*' || (e.shiftKey && e.code === 'Digit8');
   if (c.key === '+') return e.key === '+' || k === '+';
   return e.shiftKey === c.shift && k === c.key;
 }

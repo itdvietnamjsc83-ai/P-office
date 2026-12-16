@@ -1,0 +1,285 @@
+/* =====================================================================
+   Hoàn tác / Làm lại như Word cho vùng soạn thảo (góp ý: chức năng phải vận hành đủ ngữ cảnh như MS Office).
+   Hoàn tác có sẵn của trình duyệt chỉ biết các thao tác gõ chữ và execCommand; mọi lệnh sửa thẳng DOM
+   (giãn dòng, thụt lề, kiểu, bảng, di chuyển đoạn…) không hoàn tác được, còn hoàn tác execCommand lại có thể
+   xóa luôn định dạng đã đặt sau đó. Bộ này chụp trạng thái tài liệu sau mỗi lệnh và mỗi cụm gõ chữ:
+   - Mỗi khối cấp đầu (đoạn, bảng…) được tuần tự hóa một lần rồi nhớ lại; MutationObserver đánh dấu khối nào
+     vừa đổi → chụp lại chỉ những khối đó, các bản chụp dùng chung chuỗi của khối không đổi (tốn ít bộ nhớ).
+   - Bỏ phần do phân trang thêm vào (khoảng ngắt trang, lề đẩy sang trang sau, dịch lề đối xứng…).
+   - Gõ chữ gom theo từ như Word: kết thúc cụm khi gõ dấu cách/dấu câu, Enter, dừng gõ, di chuyển con trỏ,
+     bấm chuột hoặc chạy lệnh. Đang gõ bộ gõ tiếng Việt (composition) thì không cắt cụm.
+   - Khôi phục chỉ thay các khối khác nhau (giữ phần đầu và phần cuối trùng), đặt lại vùng chọn theo
+     (khối, vị trí ký tự trong khối).
+   ===================================================================== */
+
+type Pos = { b: number; o: number };
+export type HistSel = { r: number; a: Pos; f: Pos } | null;
+type Snap = { roots: string[][]; sel: HistSel };
+
+const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/.test((n as Element).className || '');
+const TRANSIENT_CLS = ['tsel', 'focus'];
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
+
+/** Bản sao sạch của một khối: bỏ dấu vết phân trang và lớp chọn tạm thời */
+function cleanClone(el: Element): Element {
+  const c = el.cloneNode(true) as Element;
+  const all = [c, ...Array.from(c.querySelectorAll('*'))] as HTMLElement[];
+  const parents = new Set<Node>();
+  for (const x of all) {
+    if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
+    if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
+    if (x.style) {
+      if (x.classList?.contains('brk')) x.style.height = '';
+      if (x.style.translate) x.style.translate = '';
+      if (x.getAttribute('style') === '') x.removeAttribute('style');
+    }
+    if (x.classList) { for (const k of TRANSIENT_CLS) x.classList.remove(k); if (x.getAttribute('class') === '') x.removeAttribute('class'); }
+  }
+  parents.forEach((p) => p.normalize());
+  return c;
+}
+
+export class DocHistory {
+  private past: Snap[] = [];
+  private future: Snap[] = [];
+  private cur: Snap | null = null;
+  private cache = new WeakMap<Element, string>();
+  private mo: MutationObserver;
+  private watched: (HTMLElement | null)[] = [];
+  private pending = false;
+  private timer = 0;
+  private composing = false;
+  /** đang khôi phục – bỏ qua sự kiện nhập liệu */
+  restoring = false;
+  onChange: () => void = () => undefined;
+
+  constructor(private getRoots: () => (HTMLElement | null)[], private limit = 100) {
+    this.mo = new MutationObserver((recs) => this.dirty(recs));
+  }
+  get canUndo() { return this.past.length > 0 || this.pending; }
+  get canRedo() { return this.future.length > 0; }
+
+  /** Gắn theo dõi lại khi vùng soạn thảo đổi (trang bìa bật/tắt, đổi dạng xem) */
+  attach() {
+    const roots = this.getRoots();
+    if (roots.length === this.watched.length && roots.every((r, i) => r === this.watched[i])) return;
+    this.mo.disconnect();
+    this.watched = roots;
+    for (const r of roots) if (r) this.mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true });
+    if (!this.cur) this.cur = this.snap();
+    else { const s = this.snap(); if (!this.same(s, this.cur)) { this.cur = s; } }
+  }
+  detach() { this.mo.disconnect(); this.watched = []; clearTimeout(this.timer); }
+
+  /** Tài liệu mới / vừa mở tệp: xóa lịch sử */
+  reset() {
+    this.dirty(this.mo.takeRecords());
+    this.past = []; this.future = []; this.pending = false; clearTimeout(this.timer);
+    this.cur = this.snap();
+    this.onChange();
+  }
+
+  private dirty(recs: MutationRecord[]) {
+    const roots = this.watched;
+    for (const rec of recs) {
+      let n: Node | null = rec.target;
+      while (n && n.parentNode && !roots.includes(n.parentNode as HTMLElement)) n = n.parentNode;
+      if (n && n.nodeType === 1 && n.parentNode && roots.includes(n.parentNode as HTMLElement)) this.cache.delete(n as Element);
+    }
+  }
+  private kids(root: HTMLElement): Node[] {
+    return Array.from(root.childNodes).filter((n) => (n.nodeType === 1 && !LAYER(n)) || (n.nodeType === 3 && (n as Text).data.length > 0));
+  }
+  private ser(n: Node): string {
+    if (n.nodeType === 3) return esc((n as Text).data);
+    const el = n as Element;
+    let s = this.cache.get(el);
+    if (s === undefined) { s = cleanClone(el).outerHTML; this.cache.set(el, s); }
+    return s;
+  }
+  private snap(): Snap {
+    const roots = this.getRoots();
+    const prev = this.cur;
+    return {
+      roots: roots.map((r, ri) => {
+        if (!r) return [];
+        const out = this.kids(r).map((n) => this.ser(n));
+        // dùng chung chuỗi với bản chụp trước khi nội dung trùng → bộ nhớ chỉ tăng theo phần đã đổi
+        const old = prev?.roots[ri];
+        if (old) for (let i = 0; i < out.length; i++) if (old[i] === out[i]) out[i] = old[i];
+        return out;
+      }),
+      sel: this.getSel(),
+    };
+  }
+  private same(a: Snap, b: Snap) {
+    if (a.roots.length !== b.roots.length) return false;
+    return a.roots.every((r, i) => r.length === b.roots[i].length && r.every((s, j) => s === b.roots[i][j]));
+  }
+
+  /* ---------- vùng chọn theo (khối, vị trí ký tự) ---------- */
+  private posOf(root: HTMLElement, node: Node, off: number): Pos | null {
+    const kids = this.kids(root);
+    let top: Node | null = node;
+    if (node === root) { // vị trí giữa các khối
+      const ch = root.childNodes[off] ?? null;
+      const b = ch ? kids.indexOf(ch) : kids.length;
+      return { b: b < 0 ? kids.length : b, o: 0 };
+    }
+    while (top && top.parentNode !== root) top = top.parentNode;
+    if (!top) return null;
+    const b = kids.indexOf(top);
+    if (b < 0) return null;
+    const r = document.createRange();
+    r.setStart(top, 0);
+    try { r.setEnd(node, off); } catch { return { b, o: 0 }; }
+    return { b, o: r.toString().length };
+  }
+  getSel(): HistSel {
+    const s = window.getSelection();
+    const roots = this.getRoots();
+    if (!s || !s.rangeCount || !s.anchorNode || !s.focusNode) return this.cur?.sel ?? null;
+    const ri = roots.findIndex((r) => r && r.contains(s.anchorNode));
+    if (ri < 0 || !roots[ri]!.contains(s.focusNode)) return this.cur?.sel ?? null;
+    const a = this.posOf(roots[ri]!, s.anchorNode, s.anchorOffset), f = this.posOf(roots[ri]!, s.focusNode, s.focusOffset);
+    return a && f ? { r: ri, a, f } : null;
+  }
+  private place(root: HTMLElement, p: Pos): [Node, number] {
+    const kids = this.kids(root);
+    const blk = kids[Math.min(p.b, kids.length - 1)];
+    if (!blk) return [root, 0];
+    if (p.b >= kids.length) { // sau khối cuối
+      const w = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT); let last: Text | null = null;
+      for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) last = t;
+      return last ? [last, last.data.length] : [blk, 0];
+    }
+    if (blk.nodeType === 3) return [blk, Math.min(p.o, (blk as Text).data.length)];
+    const w = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT);
+    let acc = 0, last: Text | null = null;
+    for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) {
+      if (acc + t.data.length >= p.o) return [t, p.o - acc];
+      acc += t.data.length; last = t;
+    }
+    if (last) return [last, last.data.length];
+    return [blk, 0];
+  }
+  private setSel(sel: HistSel) {
+    if (!sel) return;
+    const root = this.getRoots()[sel.r];
+    if (!root) return;
+    const [an, ao] = this.place(root, sel.a), [fn, fo] = this.place(root, sel.f);
+    if (document.activeElement !== root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+    const s = window.getSelection()!;
+    try { s.setBaseAndExtent(an, ao, fn, fo); } catch { /* vị trí không hợp lệ – bỏ qua */ }
+    const el = (fn.nodeType === 1 ? fn : fn.parentElement) as HTMLElement | null;
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /* ---------- ghi nhận ---------- */
+  /** Chốt thay đổi đang có thành một bước Hoàn tác. Trả về true nếu có bước mới. */
+  commit(): boolean {
+    if (this.restoring) return false;
+    clearTimeout(this.timer);
+    this.dirty(this.mo.takeRecords());
+    const s = this.snap();
+    this.pending = false; this.word = false;
+    if (!this.cur) { this.cur = s; return false; }
+    if (this.same(s, this.cur)) { this.cur.sel = s.sel ?? this.cur.sel; return false; }
+    this.past.push(this.cur);
+    if (this.past.length > this.limit) this.past.shift();
+    this.future = [];
+    this.cur = s;
+    this.onChange();
+    return true;
+  }
+  private kind = '';
+  private word = false;
+  /** Trước khi gõ cụm chữ mới: chốt thay đổi chưa ghi và nhớ vị trí bắt đầu gõ. Gõ chữ và xóa chữ là hai cụm riêng như Word. */
+  beforeTyping(inputType = '') {
+    if (this.restoring) return;
+    const kind = inputType.startsWith('delete') ? 'del' : 'ins';
+    if (this.pending && kind === this.kind) return;
+    if (this.pending && this.composing) return;
+    this.kind = kind;
+    this.commit();
+    if (this.cur) this.cur.sel = this.getSel() ?? this.cur.sel;
+  }
+  /** Nhận trạng thái hiện tại làm mốc mà không thêm bước (sau khi hoàn tác xong và tài liệu tự cập nhật trường, mục lục) */
+  adopt() {
+    if (this.pending) return;
+    this.dirty(this.mo.takeRecords());
+    const s = this.snap();
+    if (this.cur) s.sel = this.cur.sel;
+    this.cur = s;
+  }
+  /** Sau mỗi lần gõ: gom theo từ, chốt khi dừng gõ */
+  typed(e?: InputEvent) {
+    if (this.restoring) return;
+    const first = !this.pending;
+    this.pending = true;
+    if (first && !this.past.length) this.onChange();
+    clearTimeout(this.timer);
+    const sep = !!e && e.inputType === 'insertText' && /[\s.,;:!?)\]}»”]/.test(e.data ?? '');
+    if (e?.inputType === 'insertText' && !sep) this.word = true;
+    // một từ + dấu cách/dấu câu sau nó là một bước (như Word); Enter kết thúc cụm
+    const brk = !!e && !this.composing && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak' || (sep && this.word));
+    if (brk) { this.word = false; this.commit(); return; }
+    this.timer = window.setTimeout(() => { if (!this.composing) this.commit(); }, 1000);
+  }
+  setComposing(v: boolean) { this.composing = v; if (!v && this.pending) this.typed(); }
+  /** Chốt cụm gõ chữ đang dở (bấm chuột, di chuyển con trỏ, phím tắt…) */
+  flush() { if (this.pending && !this.composing) this.commit(); }
+
+  /* ---------- hoàn tác / làm lại ---------- */
+  private apply(s: Snap) {
+    const roots = this.getRoots();
+    this.restoring = true;
+    try {
+      roots.forEach((root, ri) => {
+        if (!root) return;
+        const want = s.roots[ri] ?? [];
+        const nodes = this.kids(root);
+        const have = nodes.map((n) => this.ser(n));
+        let p = 0;
+        while (p < have.length && p < want.length && have[p] === want[p]) p++;
+        let q = 0;
+        while (q < have.length - p && q < want.length - p && have[have.length - 1 - q] === want[want.length - 1 - q]) q++;
+        for (let i = p; i < nodes.length - q; i++) nodes[i].parentNode?.removeChild(nodes[i]);
+        const ref = q > 0 ? nodes[nodes.length - q] : p > 0 ? nodes[p - 1].nextSibling : root.firstChild;
+        const mid = want.slice(p, want.length - q);
+        if (mid.length) {
+          const t = document.createElement('template');
+          t.innerHTML = mid.join('');
+          const fresh = Array.from(t.content.childNodes);
+          if (fresh.length === mid.length) fresh.forEach((n, i) => { if (n.nodeType === 1) this.cache.set(n as Element, mid[i]); });
+          root.insertBefore(t.content, ref && ref.parentNode === root ? ref : null);
+        }
+      });
+      this.mo.takeRecords();
+      this.setSel(s.sel);
+    } finally { this.restoring = false; }
+  }
+  undo(): boolean {
+    this.commit();
+    const prev = this.past.pop();
+    if (!prev || !this.cur) return false;
+    const sel = this.cur.sel;
+    this.future.push(this.cur);
+    this.cur = prev;
+    // con trỏ về chỗ vừa sửa (vị trí trước khi sửa của bước bị hoàn tác)
+    this.apply(prev);
+    if (!prev.sel && sel) this.setSel(sel);
+    this.onChange();
+    return true;
+  }
+  redo(): boolean {
+    this.commit();
+    const next = this.future.pop();
+    if (!next || !this.cur) return false;
+    this.past.push(this.cur);
+    this.cur = next;
+    this.apply(next);
+    this.onChange();
+    return true;
+  }
+}

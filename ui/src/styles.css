@@ -43,6 +43,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .qat { display: flex; gap: 2px; }
 .qat button { width: 28px; height: 26px; border-radius: 4px; display: grid; place-items: center; }
 .qat button:hover, .theme-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.qat button:disabled { opacity: 0.4; cursor: default; background: none; }
 .doc-title { flex: 1; text-align: center; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title-note { background: #fde68a; color: #78350f; border-radius: 4px; padding: 0 6px; font-size: 12px; }
 .save-state { font-weight: 400; opacity: 0.75; margin-left: 6px; font-size: 12px; }
@@ -1760,3 +1761,28 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .grid.bd-draw td { cursor: crosshair; }
 .grid.bd-erase td { cursor: cell; }
 td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
+
+/* ===== Writer: Tìm và Thay thế, ngăn Dẫn hướng (tô sáng kết quả bằng CSS Highlight API) ===== */
+::highlight(find-all) { background-color: #ffe066; color: inherit; }
+::highlight(find-cur) { background-color: #f59e0b; color: #000; }
+.nav-search { display: flex; gap: 2px; align-items: center; margin-bottom: 4px; }
+.nav-search .pane-search { flex: 1; margin-bottom: 0; }
+.nav-search button { width: 24px; height: 26px; display: grid; place-items: center; border-radius: 4px; }
+.nav-search button:hover:not(:disabled) { background: var(--hover); }
+.nav-search button:disabled { opacity: 0.35; }
+.nav-count { margin: 2px 0 6px; }
+.nav-tabs { margin-bottom: 6px; }
+.nav-res button { font-size: 12px; padding: 5px 6px; border-bottom: 1px solid var(--line, #e5e7eb); border-radius: 0; color: var(--text-2, #475569); }
+.nav-res button b { color: var(--text, #111); background: #ffe066; font-weight: 600; }
+.nav-res button.on { background: var(--hover); }
+.fr-body { display: grid; gap: 8px; margin-top: 10px; }
+.fr-more { border: 1px solid var(--line, #d1d5db); border-radius: 6px; padding: 8px 10px; display: grid; gap: 8px; }
+.fr-more legend { font-size: 12px; color: var(--text-2, #475569); padding: 0 4px; }
+.fr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.fr-row { display: flex; gap: 8px; }
+.field.inline { display: flex; align-items: center; gap: 8px; }
+.fr-goto { display: grid; grid-template-columns: 200px 1fr; gap: 14px; margin-top: 10px; }
+.fr-goto select[size] { height: auto; padding: 2px; }
+.fr-msg { margin-top: 10px; font-size: 12.5px; color: var(--acc); }
+/* gạch chân chỉ dưới từ (Ctrl+Shift+W) */
+.ed .ulw { text-decoration-line: underline; }

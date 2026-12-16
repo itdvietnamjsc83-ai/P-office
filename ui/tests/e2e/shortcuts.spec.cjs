@@ -35,8 +35,12 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await caretIn('#p1', 'gamma');
     await page.keyboard.press(`${M}+Shift+Equal`); await page.waitForTimeout(60);
     expect.ok(await page.$eval('#p1', (p) => !!p.querySelector('sup, [style*="vertical-align: super"]')), `${M}+Shift+= chỉ số trên`);
-    step(`${M}: hộp thoại Phông chữ (D), Liên kết (K), Tìm (F), Thay thế (H)`);
-    for (const [k, re] of [['d', /Phông chữ/], ['k', /liên kết/i], ['f', /Tìm/], ['h', /Thay thế/]]) {
+    step(`${M}: hộp thoại Phông chữ (D), Liên kết (K), Thay thế (H), Đi tới (G); Tìm (F) mở ô tìm ở ngăn Dẫn hướng như Word`);
+    await caretIn('#p2');
+    await page.keyboard.press(`${M}+f`); await page.waitForTimeout(100);
+    expect.equal(await page.evaluate(() => document.activeElement?.className), 'pane-search', `${M}+F phải đưa con trỏ vào ô tìm của ngăn Dẫn hướng`);
+    await page.keyboard.press('Escape');
+    for (const [k, re] of [['d', /Phông chữ/], ['k', /liên kết/i], ['h', /Thay thế/], ['g', /Đi tới đâu/]]) {
       await caretIn('#p2');
       await page.keyboard.press(`${M}+${k}`);
       await page.waitForSelector('.dlg', { timeout: 3000 }).catch(() => {});

@@ -86,7 +86,7 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   if (!rPr) return;
   const b = kid(rPr, 'b'); if (b) css['font-weight'] = onOff(b) ? 'bold' : 'normal';
   const i = kid(rPr, 'i'); if (i) css['font-style'] = onOff(i) ? 'italic' : 'normal';
-  const u = kid(rPr, 'u'); if (u) { const v = at(u, 'val'); css['text-decoration-u'] = v && v !== 'none' ? 'underline' : 'none'; }
+  const u = kid(rPr, 'u'); if (u) { const v = at(u, 'val'); css['text-decoration-u'] = v && v !== 'none' ? 'underline' : 'none'; css['-ulv'] = v && v !== 'none' && v !== 'single' ? v : ''; }
   const st = kid(rPr, 'strike') ?? kid(rPr, 'dstrike'); if (st) css['text-decoration-s'] = onOff(st) ? 'line-through' : 'none';
   const va = at(kid(rPr, 'vertAlign'), 'val'); if (va) css['vertical-align'] = va === 'superscript' ? 'super' : va === 'subscript' ? 'sub' : 'baseline';
   const sz = atn(kid(rPr, 'sz'), 'val'); if (sz) css['font-size'] = sz / 2 + 'pt';
@@ -97,7 +97,7 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   const caps = kid(rPr, 'caps'); if (caps) css['text-transform'] = onOff(caps) ? 'uppercase' : 'none';
   const sc = kid(rPr, 'smallCaps'); if (sc) css['font-variant'] = onOff(sc) ? 'small-caps' : 'normal';
   const sp = atn(kid(rPr, 'spacing'), 'val'); if (sp) css['letter-spacing'] = twToPt(sp) + 'pt';
-  const van = kid(rPr, 'vanish'); if (van && onOff(van)) css.display = 'none';
+  const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
 }
 function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, rPr: Element | null, base: RunCss): RunCss {
   const css: RunCss = {};
@@ -113,18 +113,25 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   const dec = [css['text-decoration-u'], css['text-decoration-s']].filter((x) => x && x !== 'none');
   const m: RunCss = { ...css };
   delete m['text-decoration-u']; delete m['text-decoration-s'];
+  const ulv = css['text-decoration-u'] === 'underline' ? css['-ulv'] ?? '' : '';
+  const cls = [css['-hid'] ? 'hid' : '', ulv === 'words' ? 'ulw' : ''].filter(Boolean);
+  delete m['-ulv']; delete m['-hid'];
   if (dec.length) m['text-decoration'] = dec.join(' ');
+  // kiểu gạch chân của Word (w:u w:val): đôi, chấm, nét đứt, gợn sóng, đậm
+  const UL_STYLE: Record<string, string> = { double: 'double', dotted: 'dotted', dottedHeavy: 'dotted', dash: 'dashed', dashedHeavy: 'dashed', dashLong: 'dashed', dashLongHeavy: 'dashed', dotDash: 'dashed', dotDotDash: 'dashed', wave: 'wavy', wavyHeavy: 'wavy', wavyDouble: 'wavy' };
+  const ulStyled = !!ulv && ulv !== 'words';
+  if (ulStyled) { if (UL_STYLE[ulv]) m['text-decoration-style'] = UL_STYLE[ulv]; if (/thick|Heavy/.test(ulv)) m['text-decoration-thickness'] = '2px'; }
   else if (css['text-decoration-u'] === 'none' || css['text-decoration-s'] === 'none') m['text-decoration'] = 'none';
   let open = '', close = '';
   if (m['font-weight'] === 'bold') { open += '<b>'; close = '</b>' + close; delete m['font-weight']; }
   if (m['font-style'] === 'italic') { open += '<i>'; close = '</i>' + close; delete m['font-style']; }
   if (m['vertical-align'] === 'super') { open += '<sup>'; close = '</sup>' + close; delete m['vertical-align']; }
   if (m['vertical-align'] === 'sub') { open += '<sub>'; close = '</sub>' + close; delete m['vertical-align']; }
-  if (m['text-decoration'] === 'underline') { open += '<u>'; close = '</u>' + close; delete m['text-decoration']; }
+  if (m['text-decoration'] === 'underline' && !ulStyled) { open += '<u>'; close = '</u>' + close; delete m['text-decoration']; }
   if (m['text-decoration'] === 'line-through') { open += '<s>'; close = '</s>' + close; delete m['text-decoration']; }
   if (m['font-size']) m['font-size'] = m['font-size'];
   const s = styleCss(m);
-  if (s) { open += `<span style="${escHtml(s)}">`; close = '</span>' + close; }
+  if (s || cls.length) { open += `<span${cls.length ? ` class="${cls.join(' ')}"` : ''}${s ? ` style="${escHtml(s)}"` : ''}>`; close = '</span>' + close; }
   return { open, close };
 };
 

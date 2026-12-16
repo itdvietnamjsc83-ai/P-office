@@ -21,7 +21,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-type RunFmt = { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean };
+type RunFmt = { b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean };
 type Ctx = {
   m: DocxModel;
   lhf: number; // hệ số dòng đơn của phông tài liệu (đổi giãn dòng CSS cũ sang bội số Word)
@@ -56,7 +56,7 @@ function rPrXml(f: RunFmt): string {
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
   else if (f.bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${f.bg}"/>`;
-  if (f.u) x += '<w:u w:val="single"/>';
+  if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`;
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
   return x ? `<w:rPr>${x}</w:rPr>` : '';
@@ -80,16 +80,20 @@ function fmtFromEl(el: Element, f: RunFmt): RunFmt {
   if (st && st.length !== undefined) {
     const fw = st.fontWeight; if (fw) o.b = fw === 'bold' || fw === 'bolder' || +fw >= 600;
     const fs = st.fontStyle; if (fs) o.i = fs === 'italic' || fs === 'oblique';
-    const td = st.textDecorationLine || st.textDecoration; if (td) { if (td.includes('underline')) o.u = true; if (td.includes('line-through')) o.s = true; if (td === 'none') { o.u = false; o.s = false; } }
+    const td = st.textDecorationLine || st.textDecoration; if (td) { if (td.includes('underline')) { o.u = true; o.uv = undefined; } if (td.includes('line-through')) o.s = true; if (td === 'none') { o.u = false; o.s = false; o.uv = undefined; } }
+    // kiểu gạch chân Word: đôi, chấm, nét đứt, gợn sóng, đậm (độ dày), chỉ gạch dưới từ (lớp ulw)
+    if (o.u) { const ds = st.textDecorationStyle; const v = ({ double: 'double', dotted: 'dotted', dashed: 'dash', wavy: 'wave' } as Record<string, string>)[ds]; if (v) o.uv = v; else if (parseFloat(st.textDecorationThickness) >= 2) o.uv = 'thick'; }
     const ff = st.fontFamily; if (ff) o.font = ff.split(',')[0].replace(/["']/g, '').trim();
     const sz = cssLenPt(st.fontSize, o.size ?? 13); if (sz) o.size = Math.round(sz * 2) / 2;
     const col = cssColorHex(st.color); if (col) o.color = col;
     const bg = cssColorHex(st.backgroundColor); if (bg) { o.bg = bg; o.hl = undefined; } else if (st.backgroundColor === 'transparent') o.bg = undefined;
     const va = st.verticalAlign; if (va === 'super') o.sup = true; if (va === 'sub') o.sub = true;
     const tt = st.textTransform; if (tt === 'uppercase') o.caps = true; if (tt === 'none') o.caps = false;
-    const fv = st.fontVariant; if (fv && fv.includes('small-caps')) o.sc = true;
+    const fv = st.fontVariant || st.fontVariantCaps; if (fv && fv.includes('small-caps')) o.sc = true; else if (fv === 'normal') o.sc = false;
     if (st.display === 'none') o.hidden = true;
   }
+  if (el.classList?.contains('hid')) o.hidden = true;
+  if (el.classList?.contains('ulw')) { o.u = true; o.uv = 'words'; }
   return o;
 }
 // ký tự rỗng U+200B (giữ con trỏ ra ngoài thẻ chú thích/trường khi soạn) không ghi vào tệp

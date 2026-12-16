@@ -9,7 +9,7 @@ import {
   MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
   CalendarDays, Mail, FileStack, ZoomIn, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, SeparatorHorizontal, Stamp, SquareDashed,
-  Focus, PanelRight, ArrowUpDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
+  Focus, PanelRight, ArrowUpDown, AArrowUp, AArrowDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
   RemoveFormatting, Users, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
   Box, Camera, Smile, Workflow, FilePlus2, Link2, Link2Off, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
 } from 'lucide-react';
@@ -51,12 +51,16 @@ import { readPgBordersXml } from './writer/pgborders';
 import { pnPosSide, type PnPos } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
+import { DocHistory } from './writer/history';
+import { FindReplaceDialog, clearMarks, lastFind, markRanges, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
+import { GOTO_KINDS, GOTO_SEL, buildIndex, findAll, gotoTarget, hitRange, type GotoKind } from './writer/find';
+import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndent, typingSpan, underlineOf, wrapText } from './writer/charfmt';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
-import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon } from '../shell/menu-icons';
+import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -310,6 +314,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
   const [showRuler, setShowRuler] = useState(true);
   const [showNav, setShowNav] = useState(true);
+  const [findTab, setFindTab] = useState<FindTab>('find');
+  /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
+  const [navQ, setNavQ] = useState('');
+  const [navTab, setNavTab] = useState<'head' | 'res'>('head');
+  const [navRes, setNavRes] = useState<{ n: number; cur: number; list: { pre: string; hit: string; post: string }[] }>({ n: 0, cur: -1, list: [] });
+  const navInput = useRef<HTMLInputElement | null>(null);
   const [grid, setGrid] = useState<{ on: boolean; mode: 'lines' | 'grid'; pitch: 'line' | '5' | '10' }>({ on: false, mode: 'lines', pitch: 'line' });
   const gridOnRef = useRef(false);
   gridOnRef.current = grid.on && grid.pitch === 'line' && grid.mode === 'lines';
@@ -446,6 +456,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [changeTick, setChangeTick] = useState(0);
   const [savedTick, setSavedTick] = useState(0);
   const [loadStamp, setLoadStamp] = useState(0);
+  /* Hoàn tác / Làm lại như Word: lịch sử riêng cho thân văn bản và trang bìa (writer/history.ts) */
+  const histRef = useRef<DocHistory | null>(null);
+  if (!histRef.current) histRef.current = new DocHistory(() => [bodyRef.current, coverRef.current]);
+  const [, setHistTick] = useState(0);
+  useEffect(() => { const h = histRef.current!; h.onChange = () => setHistTick((x) => x + 1); return () => h.detach(); }, []);
+  useEffect(() => { histRef.current?.attach(); });
+  useEffect(() => { const id = requestAnimationFrame(() => requestAnimationFrame(() => histRef.current?.reset())); return () => cancelAnimationFrame(id); }, [loadStamp]);
   const changeTickRef = useRef(0);
   const savedMeta = useRef('');
   const bumpChange = () => { changeTickRef.current++; setChangeTick(changeTickRef.current); };
@@ -614,24 +631,37 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     document.execCommand('styleWithCSS', false, 'true');
     document.addEventListener('selectionchange', refresh);
     let t = 0;
+    const inDoc = (t: EventTarget | null) => !!(bodyRef.current?.contains(t as Node) || coverRef.current?.contains(t as Node));
+    const onBefore = (e: Event) => {
+      if (!inDoc(e.target)) return;
+      const ie = e as InputEvent;
+      if (ie.inputType === 'historyUndo' || ie.inputType === 'historyRedo') { e.preventDefault(); undoRedoRef.current(ie.inputType === 'historyRedo'); return; }
+      histRef.current?.beforeTyping(ie.inputType);
+      // theo dõi thay đổi tự chèn ins/del rồi chặn sự kiện → không có 'input': vẫn tính là một lần gõ
+      if (ie.cancelable) setTimeout(() => { if (ie.defaultPrevented) histRef.current?.typed(); }, 0);
+    };
+    document.addEventListener('beforeinput', onBefore, true);
     const onInput = (e: Event) => {
+      if (inDoc(e.target)) histRef.current?.typed(e as InputEvent);
       if (bodyRef.current?.contains(e.target as Node) || coverRef.current?.contains(e.target as Node) || (e.target as HTMLElement)?.closest?.('.hf-block')) bumpChange();
       clearTimeout(t);
       t = window.setTimeout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
-    const cs = () => setComposing(true), ce = () => setComposing(false);
+    const cs = () => { setComposing(true); histRef.current?.setComposing(true); }, ce = () => { setComposing(false); histRef.current?.setComposing(false); };
     document.addEventListener('compositionstart', cs); document.addEventListener('compositionend', ce);
     analyse();
     document.fonts?.ready.then(() => relayoutRef.current());
     return () => {
       document.removeEventListener('selectionchange', refresh);
       document.removeEventListener('input', onInput);
+      document.removeEventListener('beforeinput', onBefore, true);
       document.removeEventListener('compositionstart', cs); document.removeEventListener('compositionend', ce);
     };
   }, [refresh, analyse]);
   const autoUpdRef = useRef<() => void>(() => undefined);
   const afterChange = () => {
+    histRef.current?.commit();
     bumpChange();
     requestAnimationFrame(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); });
   };
@@ -872,6 +902,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // con trỏ không bôi đen + lệnh định dạng chữ: trình duyệt chỉ ghi nhớ "gõ tiếp theo kiểu này", văn bản chưa đổi →
     // không chia trang lại (chia trang lại làm trình duyệt quên kiểu đang gõ, Ctrl+B rồi gõ chữ không đậm)
     let changed = false;
+    if (!/^(undo|redo|copy|cut|paste|selectAll)$/.test(cmd)) repeatRef.current = exec(cmd, val);
     forRanges(() => {
       restore();
       if (!(window.getSelection()?.isCollapsed && TYPING_CMDS.has(cmd))) changed = true;
@@ -898,6 +929,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
   const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
+    repeatRef.current = () => styleSelection(css, cls);
     if (extraRanges.current.length) { forRanges(() => styleSelection1(css, cls)); refresh(); afterChange(); return; }
     styleSelection1(css, cls);
     refresh();
@@ -955,7 +987,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     refresh(); afterChange();
   };
   /** Áp kiểu cho vùng chọn – mọi vùng nếu đang chọn nhiều vùng bằng Ctrl/⌘ */
-  const applyStyleId = (id: string) => { if (extraRanges.current.length) forRanges(() => applyStyleId1(id)); else applyStyleId1(id); };
+  const applyStyleId = (id: string) => { repeatRef.current = () => applyStyleId(id); if (extraRanges.current.length) forRanges(() => applyStyleId1(id)); else applyStyleId1(id); };
   const applyStyleId1 = (id: string) => {
     const def = allStRef.current.find((x) => x.id === id);
     if (kindOf(def) === 'char') { applyCharStyle(id); return; }
@@ -1260,6 +1292,136 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const bs = selBlocks();
     if (!bs.length) return notify('Đặt con trỏ vào đoạn văn.');
     bs.forEach((b) => Object.assign(b.style, css));
+    repeatRef.current = blockStyle(css);
+    afterChange();
+  };
+
+  /* ---------- định dạng ký tự/đoạn kiểu Word: phím tắt, Tăng/Giảm cỡ chữ, thụt lề (writer/charfmt.ts) ---------- */
+  /** F4: lặp lại lệnh định dạng vừa dùng */
+  const repeatRef = useRef<(() => void) | null>(null);
+  const caretEl = (s: Selection) => ((s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) ?? bodyRef.current) as HTMLElement;
+  /** Áp định dạng ký tự: vùng chọn → bọc từng khúc chữ; con trỏ trong từ → cả từ (giữ chỗ con trỏ); con trỏ ngoài từ → chữ gõ tiếp theo */
+  const charCmd = (apply: (els: HTMLElement[]) => void, typing?: (s: Selection) => void) => {
+    let did = false;
+    forRanges(() => {
+      restore();
+      const s = window.getSelection();
+      if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
+      let k = -1;
+      if (s.isCollapsed) {
+        k = expandToWord(s);
+        if (k < 0) { if (typing) { typing(s); did = true; } return; }
+      }
+      const els = wrapText(s.getRangeAt(0));
+      if (!els.length) return;
+      apply(els);
+      did = true;
+      if (k >= 0) caretIn(els, k); else selectEls(els);
+    });
+    if (did) { refresh(); afterChange(); }
+  };
+  const remember = (run: () => void) => { repeatRef.current = run; run(); };
+  const ptOf = (el: HTMLElement) => pxToPt(parseFloat(getComputedStyle(el).fontSize) || 16);
+  const sizeBy = (f: (pt: number) => number) => remember(() => charCmd(
+    (els) => { const v = els.map((e) => f(ptOf(e))); els.forEach((e, i) => { e.style.fontSize = v[i] + 'pt'; }); },
+    (s) => { typingSpan(s, { fontSize: f(ptOf(caretEl(s))) + 'pt' }); },
+  ));
+  const growFont = (dir: 1 | -1) => sizeBy((pt) => nextFontSize(pt, dir));
+  const bumpFont = (d: number) => sizeBy((pt) => Math.max(1, Math.min(1638, pt + d)));
+  const toggleChar = (isOn: (el: HTMLElement) => boolean, set: (el: HTMLElement, on: boolean) => void) => remember(() => charCmd(
+    (els) => { const on = !isOn(els[0]); els.forEach((e) => set(e, on)); },
+    (s) => { const on = !isOn(caretEl(s)); const sp = typingSpan(s, {}); if (sp) set(sp, on); },
+  ));
+  const toggleAllCaps = () => toggleChar((e) => getComputedStyle(e).textTransform === 'uppercase', (e, on) => {
+    setCss(e, 'text-transform', on ? 'uppercase' : 'none');
+    if (on) setCss(e, 'font-variant', 'normal', (cs) => cs.fontVariantCaps);
+  });
+  const toggleSmallCaps = () => toggleChar((e) => getComputedStyle(e).fontVariantCaps === 'small-caps', (e, on) => {
+    setCss(e, 'font-variant', on ? 'small-caps' : 'normal', (cs) => cs.fontVariantCaps);
+    if (on) setCss(e, 'text-transform', 'none');
+  });
+  const setUnderline = (e: HTMLElement, on: boolean, style: 'double' | 'solid', words: boolean) => {
+    const strike = getComputedStyle(e).textDecorationLine.includes('line-through');
+    e.classList.toggle('ulw', on && words);
+    if (on) { e.style.textDecorationLine = strike ? 'underline line-through' : 'underline'; if (style === 'double') e.style.textDecorationStyle = 'double'; else e.style.removeProperty('text-decoration-style'); }
+    else { e.style.textDecorationLine = strike ? 'line-through' : 'none'; e.style.removeProperty('text-decoration-style'); }
+    if (!e.className) e.removeAttribute('class');
+  };
+  const toggleDblUnderline = () => toggleChar((e) => { const u = underlineOf(e); return u.on && u.style === 'double'; }, (e, on) => setUnderline(e, on, 'double', false));
+  const toggleWordUnderline = () => toggleChar((e) => underlineOf(e).words, (e, on) => setUnderline(e, on, 'solid', true));
+  const toggleHidden = () => toggleChar((e) => !!e.closest('.hid'), (e, on) => { e.classList.toggle('hid', on); if (!e.className) e.removeAttribute('class'); });
+  /** Ctrl+Space: bỏ định dạng ký tự trực tiếp (chữ về theo kiểu đoạn) */
+  const clearCharFmt = () => remember(() => {
+    forRanges(() => {
+      restore();
+      const s = window.getSelection();
+      if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
+      const k = s.isCollapsed ? expandToWord(s) : -1;
+      if (s.isCollapsed) return;
+      const r0 = s.getRangeAt(0);
+      editorOf(s.anchorNode)!.querySelectorAll<HTMLElement>('.hid, .ulw, [data-cs]').forEach((x) => { if (r0.intersectsNode(x)) { x.classList.remove('hid', 'ulw'); delete x.dataset.cs; if (!x.className) x.removeAttribute('class'); } });
+      document.execCommand('removeFormat');
+      if (k >= 0) { s.collapseToStart(); for (let i = 0; i < k; i++) (s as Selection & { modify: (a: string, d: string, g: string) => void }).modify('move', 'forward', 'character'); }
+    });
+    refresh(); afterChange();
+  });
+  const paraCmd = (fn: (b: HTMLElement) => void) => remember(() => {
+    const bs = selBlocks();
+    if (!bs.length) { notify('Đặt con trỏ vào đoạn văn.'); return; }
+    bs.forEach(fn); refresh(); afterChange();
+  });
+  /** Tăng/Giảm thụt lề như Word: đoạn thường dời lề trái theo điểm dừng tab 1,27 cm; mục danh sách đổi cấp */
+  const indentPara = (dir: 1 | -1) => {
+    if (selBlocks().some((b) => b.tagName === 'LI')) { exec(dir > 0 ? 'indent' : 'outdent')(); return; }
+    paraCmd((b) => shiftIndent(b, dir));
+  };
+  /** Alt+Shift+↑/↓: đưa đoạn đang chọn lên/xuống; trong bảng: đưa hàng lên/xuống */
+  const moveParas = (dir: -1 | 1) => {
+    restore();
+    const cell = curCell();
+    if (cell && !selectedCells().length) {
+      const tr = cell.parentElement as HTMLElement;
+      if (moveUnits([tr], dir)) afterChange();
+      return;
+    }
+    const bs = selBlocks();
+    if (!bs.length) return;
+    const root = editorOf(bs[0]);
+    const par = bs[0].parentElement;
+    const units = bs.every((b) => b.parentElement === par) ? bs : [...new Set(bs.map((b) => { let x: HTMLElement = b; while (x.parentElement && x.parentElement !== root) x = x.parentElement; return x; }))];
+    if (moveUnits(units, dir)) { refresh(); afterChange(); }
+  };
+  /** Alt+Shift+←/→: nâng/hạ cấp đề mục (Đề mục 1…9); mục danh sách đổi cấp */
+  const outlineLevel = (dir: -1 | 1) => {
+    const bs = selBlocks();
+    if (!bs.length) return;
+    if (bs.some((b) => b.tagName === 'LI')) { exec(dir > 0 ? 'indent' : 'outdent')(); return; }
+    const b0 = bs[0];
+    const lvl = b0.matches(HEAD_QUERY) ? headLevelOf(b0) : 0;
+    let to = 0;
+    if (lvl) to = Math.max(1, Math.min(9, lvl + dir));
+    else if (dir < 0) { // đoạn thường → đề mục cùng cấp với đề mục đứng trước
+      const heads = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY) ?? []).filter((h) => h.compareDocumentPosition(b0) & Node.DOCUMENT_POSITION_FOLLOWING);
+      to = heads.length ? headLevelOf(heads[heads.length - 1]) : 1;
+    }
+    if (!to || to === lvl) return;
+    applyStyleId('Heading' + to);
+  };
+  /** Chèn ký tự tại con trỏ bằng DOM (execCommand đổi dấu cách không ngắt thành dấu cách thường); theo dõi thay đổi → bọc ins */
+  const insertText = (t: string) => {
+    restore();
+    const s = window.getSelection();
+    if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
+    const r = s.getRangeAt(0);
+    if (!r.collapsed) r.deleteContents();
+    if (track) {
+      const ins = document.createElement('ins'); trackStamp(ins); ins.textContent = t;
+      r.insertNode(ins); r.setStart(ins.firstChild!, t.length);
+    } else if (r.startContainer.nodeType === 3) {
+      const n = r.startContainer as Text, o = r.startOffset;
+      n.insertData(o, t); r.setStart(n, o + t.length);
+    } else { const tn = document.createTextNode(t); r.insertNode(tn); r.setStart(tn, t.length); }
+    r.collapse(true); s.removeAllRanges(); s.addRange(r);
     afterChange();
   };
 
@@ -1902,6 +2064,205 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => window.removeEventListener('keydown', k);
   }, [selObjs]);
 
+  /* ---------- Tìm và Thay thế, Đi tới, ngăn Dẫn hướng (writer/find.ts, find-dialog.tsx) ---------- */
+  const docRoots = () => [coverRef.current, bodyRef.current].filter((x): x is HTMLDivElement => !!x);
+  const trackStamp = (el: HTMLElement) => { el.className = 'tc ' + auClass(meName); el.dataset.author = meName; el.dataset.time = nowIso(); };
+  const openFind = (tab: FindTab) => { const s = window.getSelection(); if (s?.rangeCount && editorOf(s.anchorNode)) savedRange.current = s.getRangeAt(0).cloneRange(); setFindTab(tab); setDialog('find'); };
+  /** Đặt con trỏ ở đầu trang k (0-based, tính cả trang bìa) */
+  const placeAtPage = (k: number) => {
+    const cover = hasCover ? document.querySelector<HTMLElement>('.doc .page.cover') : null;
+    const sheets = Array.from(scrollEl?.querySelectorAll<HTMLElement>('.body-sec .sheet') ?? []);
+    const pageEl = cover && k === 0 ? cover : sheets[k - (cover ? 1 : 0)] ?? (paged ? null : bodyRef.current);
+    if (!pageEl) return;
+    pageEl.scrollIntoView({ block: 'start' });
+    const z = zoom / 100, rc = pageEl.getBoundingClientRect();
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    const r = doc.caretRangeFromPoint?.(rc.left + (ml + 4) * z, rc.top + (mt + 6) * z) ?? null;
+    const root = cover && k === 0 ? coverRef.current : bodyRef.current;
+    const s = window.getSelection()!;
+    if (r && root?.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); }
+    else if (root) { const r2 = document.createRange(); r2.selectNodeContents(root); r2.collapse(true); s.removeAllRanges(); s.addRange(r2); }
+    root?.focus({ preventScroll: true });
+  };
+  const gotoItem = (kind: GotoKind, input: string, dir: 0 | 1 | -1): string | null => {
+    const label = GOTO_KINDS.find((x) => x[0] === kind)![1].toLowerCase();
+    if (kind === 'page') {
+      const total = (paged ? pagesN : 1) + (hasCover ? 1 : 0);
+      const cur = curPage > 0 ? curPage - 1 + (hasCover ? 1 : 0) : 0;
+      const i = gotoTarget(input, total, cur, dir);
+      if (i < 0) return input.trim() && !/^[+-]?\d+$/.test(input.trim()) ? 'Số trang không hợp lệ.' : dir < 0 ? 'Đã ở trang đầu.' : 'Đã ở trang cuối.';
+      placeAtPage(i);
+      return null;
+    }
+    const els = docRoots().flatMap((r) => Array.from(r.querySelectorAll<HTMLElement>(GOTO_SEL[kind])));
+    if (!els.length) return `Tài liệu không có ${label}.`;
+    let i: number;
+    if (kind === 'bm' && input.trim() && !/^[+-]?\d+$/.test(input.trim())) {
+      i = els.findIndex((e) => e.id === input.trim());
+      if (i < 0) return `Không có dấu trang “${input.trim()}”.`;
+    } else {
+      const s = window.getSelection();
+      const at = s?.rangeCount && editorOf(s.anchorNode) ? s.getRangeAt(0) : savedRange.current;
+      let cur = -1;
+      if (at) els.forEach((e, k) => { const r = document.createRange(); r.selectNode(e); if (r.compareBoundaryPoints(Range.START_TO_START, at) <= 0) cur = k; });
+      i = gotoTarget(input, els.length, cur, dir);
+      if (i < 0) return input.trim() ? `Số ${label} không hợp lệ.` : dir < 0 ? `Không còn ${label} phía trước.` : `Không còn ${label} phía sau.`;
+    }
+    const el = els[i];
+    el.scrollIntoView({ block: 'center' });
+    const r = document.createRange();
+    const cell = el.tagName === 'TABLE' ? el.querySelector('td,th') : null;
+    if (cell) { r.selectNodeContents(cell); r.collapse(true); }
+    else if (kind === 'gfx') r.selectNode(el);
+    else if (kind === 'head' || kind === 'cmt') { const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(); if (t) r.setStart(t, 0); else r.selectNodeContents(el); r.collapse(true); }
+    else { r.setStartAfter(el); r.collapse(true); }
+    const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r);
+    savedRange.current = r.cloneRange();
+    return null;
+  };
+  /** Ctrl+F: ngăn Dẫn hướng, ô tìm kiếm (lấy chữ đang bôi đen làm từ khóa như Word) */
+  const navFind = () => {
+    const t = window.getSelection()?.toString() ?? '';
+    setShowNav(true);
+    if (t && t.length < 256 && !/[\r\n]/.test(t)) { setNavQ(t); runNav(t); }
+    setTimeout(() => { navInput.current?.focus(); navInput.current?.select(); }, 30);
+  };
+  const runNav = (q: string) => {
+    if (!q) { clearMarks(); setNavRes({ n: 0, cur: -1, list: [] }); setNavTab('head'); return; }
+    const opts = { ...lastFind.opts, text: q, wildcards: false };
+    const idx = buildIndex(docRoots());
+    const hits = findAll(idx, opts, 5000);
+    markRanges('find-all', hits.slice(0, 2000).map((h) => hitRange(idx, h)).filter((r): r is Range => !!r));
+    markRanges('find-cur', []);
+    setNavTab('res');
+    setNavRes({ n: hits.length, cur: -1, list: hits.slice(0, 300).map((h) => {
+      const t = idx.text; const a = Math.max(0, h.s - 30), b = Math.min(t.length, h.e + 40);
+      const clean = (x: string) => x.replace(/[\u2029\u000b]/g, ' ');
+      return { pre: (a > 0 ? '…' : '') + clean(t.slice(a, h.s)), hit: clean(t.slice(h.s, h.e)), post: clean(t.slice(h.e, b)) + (b < t.length ? '…' : '') };
+    }) });
+  };
+  /** chọn kết quả thứ k (hoặc kế tiếp/trước đó) trong ngăn Dẫn hướng */
+  const navGo = (k: number | 'next' | 'prev', select = true) => {
+    if (!navQ) return;
+    const idx = buildIndex(docRoots());
+    const hits = findAll(idx, { ...lastFind.opts, text: navQ, wildcards: false }, 5000);
+    if (!hits.length) { setNavRes({ n: 0, cur: -1, list: [] }); return; }
+    let i: number;
+    if (typeof k === 'number') i = Math.min(k, hits.length - 1);
+    else { const h = nextHit(hits, selSpan(idx, docRoots(), savedRange.current), k === 'prev' ? 'up' : 'all').h ?? (k === 'prev' ? hits[hits.length - 1] : hits[0]); i = hits.indexOf(h); }
+    const r = showHit(idx, hits[i], select);
+    if (r) savedRange.current = r.cloneRange();
+    setNavRes((x) => ({ ...x, n: hits.length, cur: i }));
+  };
+  /** Shift+F4: lặp lại lần Tìm gần nhất (không mở hộp thoại) */
+  const repeatFind = () => {
+    if (!lastFind.opts.text) { openFind('find'); return; }
+    const idx = buildIndex(docRoots());
+    const hits = findAll(idx, lastFind.opts);
+    const { h } = nextHit(hits, selSpan(idx, docRoots(), savedRange.current), lastFind.dir);
+    if (!h) { notify(hits.length ? 'Đã tìm đến cuối tài liệu.' : `Không tìm thấy “${lastFind.opts.text}”.`); return; }
+    const r = showHit(idx, h); if (r) savedRange.current = r.cloneRange();
+  };
+
+  /* ---------- Hoàn tác / Làm lại (Ctrl+Z, Ctrl+Y, nút trên thanh truy cập nhanh) ---------- */
+  const undoRedo = (redo: boolean) => {
+    const h = histRef.current;
+    // đang sửa đầu/chân trang (vùng soạn thảo riêng) → hoàn tác có sẵn của trình duyệt; nút trên thanh truy cập nhanh luôn hoàn tác tài liệu
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
+    if (!h || !(redo ? h.redo() : h.undo())) return; // như Word: hết bước thì nút mờ, phím không làm gì
+    setSelObjs([]);
+    bumpChange();
+    requestAnimationFrame(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
+  };
+  const undoRedoRef = useRef(undoRedo); undoRedoRef.current = undoRedo;
+  const findKeysRef = useRef({ goto: () => openFind('goto'), again: repeatFind }); findKeysRef.current = { goto: () => openFind('goto'), again: repeatFind };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
+      const h = histRef.current; if (!h) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('input, textarea, select, .dlg, [role="dialog"]')) return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const k = e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : e.key.toLowerCase();
+      if (mod && (k === 'z' || k === 'y')) {
+        const ae = document.activeElement as HTMLElement | null;
+        if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae)) return; // đầu/chân trang, hộp chữ riêng
+        e.preventDefault(); e.stopImmediatePropagation();
+        undoRedoRef.current(k === 'y' || (k === 'z' && e.shiftKey));
+        return;
+      }
+      if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); findKeysRef.current.goto(); return; } // F5: Đi tới (như Word)
+      if (e.key === 'F4' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopImmediatePropagation(); findKeysRef.current.again(); return; } // Shift+F4: tìm tiếp
+      // di chuyển con trỏ, phím tắt lệnh → kết thúc cụm gõ chữ
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(Arrow|Page|Home|End|Tab|Escape|F\d)/.test(e.key)) h.flush();
+    };
+    const mouse = () => { if (activeRef.current) histRef.current?.flush(); };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('mousedown', mouse, true);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('mousedown', mouse, true); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Phím tắt Word (bảng "Keyboard shortcuts in Word" của Microsoft) chưa gắn với nút nào trên Ribbon */
+  const lineSp = (v: number) => paraCmd((b) => { b.style.lineHeight = lhCss(v); });
+  const openFontDlg = () => { const s = window.getSelection(); if (s?.rangeCount) savedRange.current = s.getRangeAt(0).cloneRange(); setDialog('font'); };
+  const nowText = (time: boolean) => time ? new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const wordShortcut = (e: KeyboardEvent): boolean => {
+    const c = e.ctrlKey || e.metaKey, sh = e.shiftKey, al = e.altKey, code = e.code;
+    if (c && sh && !al) {
+      switch (code) {
+        case 'Period': growFont(1); return true; // Ctrl+Shift+>
+        case 'Comma': growFont(-1); return true; // Ctrl+Shift+<
+        case 'KeyA': toggleAllCaps(); return true;
+        case 'KeyK': toggleSmallCaps(); return true;
+        case 'KeyD': toggleDblUnderline(); return true;
+        case 'KeyW': toggleWordUnderline(); return true;
+        case 'KeyH': toggleHidden(); return true;
+        case 'KeyM': indentPara(-1); return true;
+        case 'KeyT': paraCmd((b) => shiftHanging(b, -1)); return true;
+        case 'KeyL': applyBullet(lastBu); return true;
+        case 'Space': insertText('\u00a0'); return true;
+        case 'KeyF': case 'KeyP': openFontDlg(); return true;
+      }
+      return false;
+    }
+    if (c && !sh && !al) {
+      switch (code) {
+        case 'BracketRight': bumpFont(1); return true;
+        case 'BracketLeft': bumpFont(-1); return true;
+        case 'Space': clearCharFmt(); return true;
+        case 'KeyQ': paraCmd(clearParaFmt); return true;
+        case 'KeyM': indentPara(1); return true;
+        case 'KeyT': paraCmd((b) => shiftHanging(b, 1)); return true;
+        case 'Digit1': case 'Numpad1': lineSp(1); return true;
+        case 'Digit2': case 'Numpad2': lineSp(2); return true;
+        case 'Digit5': case 'Numpad5': lineSp(1.5); return true;
+        case 'Digit0': case 'Numpad0': setZoom(100); return true;
+        case 'NumpadSubtract': insertText('\u2013'); return true; // gạch nối ngắn –
+      }
+      return false;
+    }
+    if (c && al && !sh) {
+      const sym: Record<string, string> = { KeyC: '\u00a9', KeyT: '\u2122', KeyR: '\u00ae', Period: '\u2026', NumpadSubtract: '\u2014' };
+      if (sym[code]) { insertText(sym[code]); return true; }
+      return false;
+    }
+    if (al && sh && !c) {
+      switch (code) {
+        case 'ArrowUp': moveParas(-1); return true;
+        case 'ArrowDown': moveParas(1); return true;
+        case 'ArrowLeft': outlineLevel(-1); return true;
+        case 'ArrowRight': outlineLevel(1); return true;
+        case 'KeyD': insertText(nowText(false)); return true;
+        case 'KeyT': insertText(nowText(true)); return true;
+        case 'Minus': insertText('\u2011'); return true; // gạch nối không ngắt dòng
+      }
+      return false;
+    }
+    if (!c && !al && !sh && e.key === 'F4') { repeatRef.current?.(); return true; }
+    return false;
+  };
+
   /* ---------- bàn phím ---------- */
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1913,6 +2274,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const combo = keyCombo(e);
       const byKey = combo ? allStRef.current.find((x) => x.key === combo) : undefined;
       if (byKey) { e.preventDefault(); applyStyleId(byKey.id); return; }
+      if (wordShortcut(e)) { e.preventDefault(); e.stopPropagation(); return; }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         savedRange.current = s!.getRangeAt(0).cloneRange();
@@ -2180,12 +2542,36 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     { label: 'Định dạng số trang…', onClick: () => setDialog('pnum') },
     { label: 'Xóa số trang', onClick: removePageNo },
   ];
-  const lineSpacingMenu: MenuItem[] = [
-    ...['1.0', '1.15', '1.5', '2.0', '2.5', '3.0'].map((v) => ({ label: v.replace('.', ','), onClick: blockStyle({ lineHeight: lhCss(+v) }) })),
+  /** Giãn dòng và đoạn như Word: đánh dấu giá trị đang dùng, Thêm/Bỏ khoảng trước–sau đổi theo đoạn hiện tại */
+  const lineSpacingMenu = (): MenuItem[] => {
+    const b = selBlocks()[0];
+    const ps = b ? readPara(b, MM) : null;
+    const cur = !ps ? 0 : ps.ls === 'single' ? 1 : ps.ls === '1.5' ? 1.5 : ps.ls === 'double' ? 2 : ps.ls === 'multiple' ? ps.at : 0;
+    const keys: Record<string, string> = { '1.0': 'Ctrl+1', '1.5': 'Ctrl+5', '2.0': 'Ctrl+2' };
+    return [
+      ...['1.0', '1.15', '1.5', '2.0', '2.5', '3.0'].map((v) => ({ label: v.replace('.', ','), checked: Math.abs(cur - +v) < 0.01, shortcut: keys[v], onClick: () => lineSp(+v) })),
+      { sep: true },
+      { label: 'Tùy chọn giãn dòng…', icon: lucideMenuIcon(SlidersHorizontal), onClick: () => setDialog('para') },
+      { sep: true },
+      ps && ps.before > 0
+        ? { label: 'Bỏ khoảng cách trước đoạn', icon: lucideMenuIcon(ArrowUpDown), onClick: () => paraCmd((x) => { x.style.marginTop = '0'; }) }
+        : { label: 'Thêm khoảng cách trước đoạn', icon: lucideMenuIcon(ArrowUpDown), onClick: () => paraCmd((x) => { x.style.marginTop = '12pt'; }) },
+      ps && ps.after > 0
+        ? { label: 'Bỏ khoảng cách sau đoạn', icon: lucideMenuIcon(ArrowUpDown), onClick: () => paraCmd((x) => { x.style.marginBottom = '0'; }) }
+        : { label: 'Thêm khoảng cách sau đoạn', icon: lucideMenuIcon(ArrowUpDown), onClick: () => paraCmd((x) => { x.style.marginBottom = '12pt'; }) },
+    ];
+  };
+  /** Gạch chân như Word: nút tách với các kiểu nét */
+  const ulKinds: [string, string, string | undefined][] = [['single', 'Gạch đơn', 'Ctrl+U'], ['words', 'Chỉ gạch dưới từ', 'Ctrl+Shift+W'], ['double', 'Gạch đôi', 'Ctrl+Shift+D'], ['thick', 'Gạch đậm', undefined], ['dotted', 'Chấm', undefined], ['dashed', 'Nét đứt', undefined], ['wavy', 'Gợn sóng', undefined]];
+  const underlineMenu = (): MenuItem[] => [
+    ...ulKinds.map(([k, label, sc]) => ({ label, shortcut: sc, icon: ulIcon(k), onClick: () => remember(() => charCmd((els) => els.forEach((e) => {
+      setUnderline(e, true, k === 'double' ? 'double' : 'solid', k === 'words');
+      if (k === 'dotted' || k === 'dashed' || k === 'wavy') e.style.textDecorationStyle = k;
+      if (k === 'thick') e.style.textDecorationThickness = '2px'; else e.style.removeProperty('text-decoration-thickness');
+    }))) })),
     { sep: true },
-    { label: 'Thêm khoảng trước đoạn', onClick: blockStyle({ marginTop: '12pt' }) },
-    { label: 'Bỏ khoảng sau đoạn', onClick: blockStyle({ marginBottom: '0' }) },
-    { label: 'Tùy chọn giãn dòng…', onClick: () => setDialog('para') },
+    { label: 'Bỏ gạch chân', icon: ulIcon('none'), onClick: () => remember(() => charCmd((els) => els.forEach((e) => { setUnderline(e, false, 'solid', false); e.style.removeProperty('text-decoration-thickness'); }))) },
+    { label: 'Gạch chân khác…', icon: lucideMenuIcon(Underline), onClick: openFontDlg },
   ];
   /** Viền như Word: trong bảng áp dụng cho các ô đang chọn, ngoài bảng áp dụng cho đoạn văn. Bấm lại để bỏ (bật/tắt). */
   const lineBorder = (kind: CellBorderKind | 'dbl') => () => {
@@ -2267,11 +2653,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           stack(
             [sel({ id: 'fontname', label: 'Phông chữ', options: FONTS.includes(fmt.font) ? FONTS : [fmt.font, ...FONTS], value: fmt.font, width: 150, onChange: (v) => exec('fontName', v)() }),
              sel({ id: 'fontsize', label: 'Cỡ chữ', options: SIZES.includes(fmt.size) ? SIZES : [fmt.size, ...SIZES], value: fmt.size, width: 56, onChange: fontSize }),
+             ic({ id: 'grow', label: 'Tăng cỡ chữ', icon: AArrowUp, shortcut: 'Ctrl+Shift+>', onClick: () => growFont(1) }),
+             ic({ id: 'shrink', label: 'Giảm cỡ chữ', icon: AArrowDown, shortcut: 'Ctrl+Shift+<', onClick: () => growFont(-1) }),
              ic({ id: 'case', label: 'Đổi kiểu chữ', tip: 'Đổi kiểu chữ hoa/thường', icon: CaseSensitive, menu: caseMenu }),
              ic({ id: 'clear', label: 'Xóa định dạng', icon: RemoveFormatting, onClick: exec('removeFormat') })],
             [ic({ id: 'b', label: 'Đậm', icon: Bold, active: fmt.b, shortcut: 'Ctrl+B', onClick: exec('bold') }),
              ic({ id: 'i', label: 'Nghiêng', icon: Italic, active: fmt.i, shortcut: 'Ctrl+I', onClick: exec('italic') }),
-             ic({ id: 'u', label: 'Gạch chân', icon: Underline, active: fmt.u, shortcut: 'Ctrl+U', onClick: exec('underline') }),
+             ic({ id: 'u', label: 'Gạch chân', icon: Underline, active: fmt.u, shortcut: 'Ctrl+U', onClick: exec('underline'), menu: underlineMenu }),
              ic({ id: 's', label: 'Gạch ngang', icon: Strikethrough, active: fmt.s, onClick: exec('strikeThrough') }),
              ic({ id: 'sub', label: 'Chỉ số dưới', icon: Subscript, active: fmt.sub, shortcut: 'Ctrl+=', onClick: exec('subscript') }),
              ic({ id: 'sup', label: 'Chỉ số trên', icon: Superscript, active: fmt.sup, shortcut: 'Ctrl+Shift+=', onClick: exec('superscript') }),
@@ -2281,11 +2669,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'para', label: 'Đoạn văn', launcher: () => setDialog('para'), items: [
           stack(
-            [ic({ id: 'ul', label: 'Danh sách dấu đầu dòng', icon: List, active: fmt.ul, onClick: () => applyBullet(lastBu), menu: bulletMenu, menuCols: 6 }),
+            [ic({ id: 'ul', label: 'Danh sách dấu đầu dòng', icon: List, active: fmt.ul, shortcut: 'Ctrl+Shift+L', onClick: () => applyBullet(lastBu), menu: bulletMenu, menuCols: 6 }),
              ic({ id: 'ol', label: 'Danh sách đánh số', icon: ListOrdered, active: fmt.ol, onClick: () => applyNum(allNumFmts.find((x) => x.id === recentNum[0]) ?? NUM_LIB[0]), menu: numMenu, menuCols: 3 }),
              ic({ id: 'ml', label: 'Danh sách nhiều cấp, đánh số đề mục', icon: ListTree, active: !!headNum, menu: multiMenu }),
-             ic({ id: 'outdent', label: 'Giảm thụt lề', icon: IndentDecrease, onClick: exec('outdent') }),
-             ic({ id: 'indent', label: 'Tăng thụt lề', icon: IndentIncrease, onClick: exec('indent') }),
+             ic({ id: 'outdent', label: 'Giảm thụt lề', icon: IndentDecrease, shortcut: 'Ctrl+Shift+M', onClick: () => indentPara(-1) }),
+             ic({ id: 'indent', label: 'Tăng thụt lề', icon: IndentIncrease, shortcut: 'Ctrl+M', onClick: () => indentPara(1) }),
              ic({ id: 'marks', label: 'Hiện/ẩn ký tự định dạng ¶', icon: Pilcrow, active: showMarks, shortcut: 'Ctrl+*', onClick: () => setShowMarks((v) => !v) })],
             [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: fmt.align === 'left', shortcut: 'Ctrl+L', onClick: exec('justifyLeft') }),
              ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: fmt.align === 'center', shortcut: 'Ctrl+E', onClick: exec('justifyCenter') }),
@@ -2305,7 +2693,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           stack([sm({ id: 'stNew', label: 'Kiểu mới…', icon: FilePlus2, onClick: newStyle })], [sm({ id: 'stEdit', label: 'Sửa kiểu…', icon: SlidersHorizontal, onClick: () => editStyle(curStyleId()) })], [sm({ id: 'stPane', label: 'Ngăn Kiểu', icon: PanelRight, active: stylesPane, onClick: () => setStylesPane((v) => !v) })]),
         ] },
         { id: 'edit', label: 'Chỉnh sửa', items: [
-          stack([sm({ id: 'find', label: 'Tìm', icon: Search, shortcut: 'Ctrl+F', onClick: () => setDialog('find') })], [sm({ id: 'replace', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => setDialog('find') })], [sm({ id: 'selall', label: 'Chọn tất cả', icon: MousePointer2, shortcut: 'Ctrl+A', onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); } })]),
+          stack([sm({ id: 'find', label: 'Tìm', icon: Search, shortcut: 'Ctrl+F', onClick: navFind, menu: [
+            { label: 'Tìm', icon: lucideMenuIcon(Search), shortcut: 'Ctrl+F', onClick: navFind },
+            { label: 'Tìm nâng cao…', icon: lucideMenuIcon(FileSearch), onClick: () => openFind('find') },
+            { label: 'Đi tới…', icon: lucideMenuIcon(ArrowRight), shortcut: 'Ctrl+G', onClick: () => { if (selObjs.length > 1) { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } else openFind('goto'); } },
+          ] })], [sm({ id: 'replace', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => openFind('replace') })], [sm({ id: 'selall', label: 'Chọn', icon: MousePointer2, onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); }, menu: [
+            { label: 'Chọn tất cả', icon: lucideMenuIcon(MousePointer2), shortcut: 'Ctrl+A', onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); } },
+            { label: 'Chọn văn bản có định dạng tương tự', icon: lucideMenuIcon(TextSelect), onClick: () => selectStyled(curStyleId()) },
+          ] })]),
         ] },
       ],
     },
@@ -2556,7 +2951,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'zoom', label: 'Thu phóng', items: [
           big({ id: 'zoomdlg', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
-          big({ id: 'z100', label: '100%', icon: Search, onClick: () => setZoom(100) }),
+          big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, onClick: () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); } })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
         { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, onClick: soon('Xem song song (P2)') })])] },
@@ -2877,12 +3272,32 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const navPane = showNav && (
     <aside className="pane left">
       <div className="pane-h">Dẫn hướng</div>
-      <input className="pane-search" placeholder="Tìm trong tài liệu" onKeyDown={(e) => e.key === 'Enter' && (window as unknown as { find: (s: string) => boolean }).find((e.target as HTMLInputElement).value)} />
-      <div className="nav-list">
-        {heads.map((h) => (
-          <button key={h.idx} className={'lvl' + h.level} onClick={() => bodyRef.current?.querySelectorAll(HEAD_QUERY)[h.idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
-        ))}
+      <div className="nav-search">
+        <input ref={navInput} className="pane-search" placeholder="Tìm trong tài liệu" value={navQ} aria-label="Tìm trong tài liệu"
+          onChange={(e) => { setNavQ(e.target.value); runNav(e.target.value); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); navGo(e.shiftKey ? 'prev' : 'next', false); } else if (e.key === 'Escape') { const r = savedRange.current; setNavQ(''); runNav(''); bodyRef.current?.focus(); if (r && editorOf(r.startContainer)) { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); } } }} />
+        <button title="Kết quả trước" disabled={!navRes.n} onClick={() => navGo('prev')}><ChevronUp size={14} /></button>
+        <button title="Kết quả tiếp" disabled={!navRes.n} onClick={() => navGo('next')}><ChevronDown size={14} /></button>
       </div>
+      {navQ && <div className="nav-count muted small">{navRes.n ? `Kết quả ${navRes.cur + 1 > 0 ? navRes.cur + 1 + '/' : ''}${navRes.n.toLocaleString('vi-VN')}` : 'Không có kết quả'} · <button className="link-btn" onClick={() => openFind('find')}>Tìm nâng cao…</button> · <button className="link-btn" onClick={() => openFind('replace')}>Thay thế…</button></div>}
+      <div className="seg nav-tabs">
+        <button className={navTab === 'head' ? 'on' : ''} onClick={() => setNavTab('head')}>Đề mục</button>
+        <button className={navTab === 'res' ? 'on' : ''} disabled={!navQ} onClick={() => setNavTab('res')}>Kết quả</button>
+      </div>
+      {navTab === 'head' || !navQ ? (
+        <div className="nav-list">
+          {heads.map((h) => (
+            <button key={h.idx} className={'lvl' + h.level} onClick={() => bodyRef.current?.querySelectorAll(HEAD_QUERY)[h.idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>
+          ))}
+        </div>
+      ) : (
+        <div className="nav-list nav-res">
+          {navRes.list.map((x, i) => (
+            <button key={i} className={i === navRes.cur ? 'on' : ''} onClick={() => navGo(i)}>{x.pre}<b>{x.hit}</b>{x.post}</button>
+          ))}
+          {navRes.n > navRes.list.length && <div className="muted small">Còn {navRes.n - navRes.list.length} kết quả nữa – dùng mũi tên để đi tiếp.</div>}
+        </div>
+      )}
     </aside>
   );
 
@@ -3125,8 +3540,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         theme={theme}
         setTheme={setTheme}
         onHome={onHome}
-        onUndo={exec('undo')}
-        onRedo={exec('redo')}
+        onUndo={() => undoRedo(false)}
+        onRedo={() => undoRedo(true)}
+        canUndo={histRef.current?.canUndo ?? true}
+        canRedo={histRef.current?.canRedo ?? true}
         onComments={() => setShowComments((v) => !v)}
         requestTab={requestTab}
       >
@@ -3192,7 +3609,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         e.target.value = '';
       }} />
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
-      {dialog === 'find' && <FindDialog root={() => bodyRef.current} onClose={() => setDialog(null)} />}
+      {dialog === 'find' && <FindReplaceDialog tab={findTab} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
       {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} theme={pal.c} onClose={() => setChartEdit(null)} onDone={(spec) => {
         if (chartEdit.el) { chartEdit.el.dataset.chart = encodeSpec(spec); chartEdit.el.innerHTML = chartSvg(spec, pal.c); afterChange(); }
@@ -3311,37 +3728,6 @@ function LinkDialog(p: { onClose: () => void; onInsert: (url: string, text: stri
     <Dialog title="Chèn liên kết" onClose={p.onClose} width={420} footer={<button className="btn primary" onClick={() => p.onInsert(url, text)}>Chèn</button>}>
       <label className="field">Văn bản hiển thị<input value={text} onChange={(e) => setText(e.target.value)} /></label>
       <label className="field">Địa chỉ<input value={url} onChange={(e) => setUrl(e.target.value)} /></label>
-    </Dialog>
-  );
-}
-
-function FindDialog(p: { root: () => HTMLElement | null; onClose: () => void }) {
-  const [f, setF] = useState('');
-  const [r, setR] = useState('');
-  const [msg, setMsg] = useState('');
-  const replaceAll = () => {
-    const root = p.root();
-    if (!root || !f) return;
-    let n = 0;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-    nodes.forEach((t) => {
-      const parts = t.data.split(f);
-      if (parts.length > 1) { n += parts.length - 1; t.data = parts.join(r); }
-    });
-    setMsg(`Đã thay ${n} chỗ.`);
-  };
-  const findMarks = (kind: string) => {
-    const root = p.root();
-    const el = root?.querySelector(kind === 'm' ? '.brk[data-brk="page"]' : '.brk[data-brk^="sec"]');
-    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); (el as HTMLElement).classList.add('focus'); setTimeout(() => el.classList.remove('focus'), 1500); setMsg('Đã tìm thấy.'); } else setMsg('Không tìm thấy.');
-  };
-  return (
-    <Dialog title="Tìm và Thay thế" onClose={p.onClose} width={460} footer={<><button className="btn" onClick={() => (f === '^m' || f === '^b' ? findMarks(f[1]) : setMsg((window as unknown as { find: (s: string) => boolean }).find(f) ? 'Đã tìm thấy.' : 'Không tìm thấy.'))}>Tìm tiếp</button><button className="btn primary" onClick={replaceAll}>Thay tất cả</button></>}>
-      <label className="field">Tìm<input value={f} onChange={(e) => setF(e.target.value)} autoFocus /></label>
-      <label className="field">Thay bằng<input value={r} onChange={(e) => setR(e.target.value)} /></label>
-      <div className="muted">Đặc biệt: ^m ngắt trang, ^b ngắt section. {msg}</div>
     </Dialog>
   );
 }

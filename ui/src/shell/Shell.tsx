@@ -39,6 +39,9 @@ export interface ShellProps {
   onHome: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  /** trạng thái nút Hoàn tác/Làm lại (bỏ trống = luôn bật) */
+  canUndo?: boolean;
+  canRedo?: boolean;
   onComments?: () => void;
   requestTab?: { id: string; n: number };
   /** mở một trang của Tệp (vd. In – nút Xem trước khi in trong Thiết lập trang); đổi n để mở lại */
@@ -218,10 +221,10 @@ export function Shell(p: ShellProps) {
           <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
             <Save size={15} />
           </button>
-          <button title="Hoàn tác (Ctrl+Z)" onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
+          <button title="Hoàn tác (Ctrl+Z)" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
             <Undo2 size={15} />
           </button>
-          <button title="Làm lại (Ctrl+Y)" onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}>
+          <button title="Làm lại (Ctrl+Y)" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}>
             <Redo2 size={15} />
           </button>
         </div>

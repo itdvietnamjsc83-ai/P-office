@@ -207,7 +207,7 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const reorder = (from: number, to: number) => setDocs((x) => { const y = [...x]; const [m] = y.splice(from, 1); y.splice(to, 0, m); return y; });
 
-  // Ctrl+Tab / Ctrl+Shift+Tab chuyển tab tệp; Ctrl+W đóng tab hiện hành
+  // Ctrl+Tab / Ctrl+Shift+Tab chuyển tab tệp; Ctrl+W, Ctrl+F4 đóng tab hiện hành
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -216,7 +216,7 @@ export default function App() {
         const order: (number | 'center')[] = ['center', ...docs.map((d) => d.id)];
         const i = order.indexOf(active);
         setActive(order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
-      } else if ((e.key === 'w' || e.key === 'W') && typeof active === 'number' && !document.querySelector('.dlg, .pop-menu')) { e.preventDefault(); closeDoc(active); }
+      } else if (((e.code === 'KeyW' || e.key === 'w' || e.key === 'W') || e.key === 'F4') && !e.shiftKey && !e.altKey && typeof active === 'number' && !document.querySelector('.dlg, .pop-menu')) { e.preventDefault(); closeDoc(active); } // Ctrl+W / Ctrl+F4 (Ctrl+Shift+W là gạch chân theo từ của Word)
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
