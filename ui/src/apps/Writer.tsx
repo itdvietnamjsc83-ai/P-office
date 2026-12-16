@@ -4,7 +4,7 @@ import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
-  Bookmark, FileText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Eraser, CaseSensitive, Frame,
+  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
   MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
@@ -60,6 +60,8 @@ import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
+import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
+import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 
 export interface AppProps {
@@ -1529,6 +1531,61 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (t) t.className = 'tbl ' + cls + (t.classList.contains('rep-head') ? ' rep-head' : '');
   };
 
+  /* ---------- Chuyển văn bản thành bảng / bảng thành văn bản (như Word) ---------- */
+  const [t2t, setT2t] = useState<HTMLElement[] | null>(null);
+  const [t2x, setT2x] = useState<HTMLTableElement | null>(null);
+  const openTextToTable = () => {
+    restore();
+    const s = window.getSelection();
+    const at = s?.anchorNode ? ((s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) as HTMLElement | null) : null;
+    if (!at || !editorOf(at)) return notify('Chọn các đoạn văn cần chuyển thành bảng (chữ cách nhau bằng tab, dấu phẩy hoặc mỗi đoạn một ô).');
+    const sr = s!.rangeCount ? s!.getRangeAt(0) : null;
+    // như Word: bôi đen tới đầu đoạn sau (bấm ba lần, Shift+↓) thì đoạn sau không tính
+    const endsAtStart = (b: HTMLElement) => { if (!sr || sr.collapsed) return false; const r = document.createRange(); r.setStart(b, 0); try { r.setEnd(sr.endContainer, sr.endOffset); } catch { return false; } return b.contains(sr.endContainer) && r.toString() === '' && !b.contains(sr.startContainer); };
+    const bs = selBlocks().filter((b) => !b.closest('td,th') && !b.closest('.toc,.hf-box') && !endsAtStart(b));
+    if (!bs.length) return notify(at.closest('td,th') ? 'Vùng chọn đang ở trong bảng. Dùng Bố cục bảng › Chuyển bảng thành văn bản.' : 'Chọn các đoạn văn cần chuyển thành bảng.');
+    setT2t(bs);
+  };
+  const doTextToTable = (blocks: HTMLElement[], o: TextToTableOpts) => {
+    setT2t(null);
+    if (!blocks.every((b) => b.isConnected)) return notify('Văn bản đã thay đổi, hãy chọn lại.');
+    const t = buildTable(blocks, o.sep, o.cols, o.fit);
+    if (o.colCm) {
+      t.querySelector(':scope > colgroup')?.remove();
+      const cg = document.createElement('colgroup');
+      for (let i = 0; i < o.cols; i++) { const c = document.createElement('col'); c.style.width = `${o.colCm}cm`; cg.appendChild(c); }
+      t.prepend(cg); t.style.tableLayout = 'fixed'; t.style.width = `${o.colCm * o.cols}cm`;
+    }
+    replaceBlocks(blocks, t);
+    window.getSelection()?.removeAllRanges();
+    const c0 = t.rows[0]?.cells[0];
+    if (c0) { const r = document.createRange(); r.selectNodeContents(c0); r.collapse(true); window.getSelection()?.addRange(r); savedRange.current = r.cloneRange(); }
+    selectTable(t); // Word chọn cả bảng vừa tạo
+    afterChange();
+  };
+  const openTableToText = () => {
+    const selC = selectedCells();
+    if (!selC.length) restore();
+    const c = selC[0] ?? curCell();
+    const t = c?.closest('table') as HTMLTableElement | null;
+    if (!t || !editorOf(t)) return notify('Đặt con trỏ trong bảng cần chuyển thành văn bản.');
+    setT2x(t);
+  };
+  const doTableToText = (t: HTMLTableElement, sep: Sep, nested: boolean) => {
+    setT2x(null);
+    if (!t.isConnected) return;
+    clearCellSel();
+    const ps = tableToText(t, sep, nested);
+    const frag = document.createDocumentFragment(); ps.forEach((p) => frag.appendChild(p));
+    // đoạn trống Word tự thêm sau bảng (nếu là đoạn cuối) giữ nguyên như Word
+    t.replaceWith(frag);
+    if (ps.length) {
+      const r = document.createRange(); r.setStart(ps[0], 0); r.setEnd(ps[ps.length - 1], ps[ps.length - 1].childNodes.length);
+      const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); savedRange.current = r.cloneRange();
+    }
+    afterChange();
+  };
+
   /* ---------- nhận xét, theo dõi thay đổi ---------- */
   const nowIso = () => new Date().toISOString().slice(0, 16);
   const addComment = () => {
@@ -2731,7 +2788,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Bảng nhanh: Dự toán (STT, Nội dung, ĐVT, SL, Đơn giá, Thành tiền)', onClick: () => insertHTML('<table class="t-blue"><tr><th>STT</th><th>Nội dung</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>' + '<tr><td>1</td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td></tr>'.repeat(3) + '</table><p><br></p>') },
           { label: 'Bảng nhanh: Lịch tháng', onClick: () => insertHTML('<table class="t-grid"><tr>' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<th>${d}</th>`).join('') + '</tr>' + Array.from({ length: 5 }, (_, w) => '<tr>' + Array.from({ length: 7 }, (_, d) => `<td>${w * 7 + d + 1 <= 31 ? w * 7 + d + 1 : ''}</td>`).join('') + '</tr>').join('') + '</table><p><br></p>') },
           { label: 'Vẽ bảng', onClick: soon('Vẽ bảng bằng bút (P2)') },
-          { label: 'Chuyển văn bản thành bảng…', onClick: soon('Chuyển văn bản thành bảng (P2)') },
+          { label: 'Chuyển văn bản thành bảng…', onClick: openTextToTable },
         ] })] },
         { id: 'illus', label: 'Minh họa', items: [
           big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: soon('Thư viện ảnh mẫu ngoại tuyến (P2)') }] }),
@@ -3040,7 +3097,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'mg', label: 'Gộp', items: [stack([sm({ id: 'merge', label: 'Gộp ô', icon: Merge, onClick: tableAction('merge') })], [sm({ id: 'split', label: 'Tách ô', icon: Split, onClick: tableAction('split') })])] },
         { id: 'sz', label: 'Kích thước ô', items: [stack([sm({ id: 'dist', label: 'Phân phối đều cột', icon: Columns3, onClick: tableAction('dist') })], [sm({ id: 'fit', label: 'Tự vừa nội dung', icon: Table2, onClick: tableAction('fit') })])] },
-        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp hàng tiêu đề', icon: Rows3, onClick: tableAction('repeat') })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
+        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp hàng tiêu đề', icon: Rows3, onClick: tableAction('repeat') })], [sm({ id: 't2x', label: 'Chuyển bảng thành văn bản', icon: LetterText, onClick: openTableToText })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
       ] },
     );
   }
@@ -3617,6 +3674,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         setChartEdit(null);
       }} />}
       {diagram && <DiagramDialog color={pal.c[0]} onClose={() => setDiagram(false)} onInsert={(svg) => { setDiagram(false); insertHTML(`<span class="shape diagram" contenteditable="false">${svg}</span>&nbsp;`); }} />}
+      {t2t && <TextToTableDialog blocks={t2t} onClose={() => setT2t(null)} onOk={(o) => doTextToTable(t2t, o)} />}
+      {t2x && <TableToTextDialog hasNested={!!t2x.querySelector('table')} onClose={() => setT2x(null)} onOk={(sep, n) => doTableToText(t2x, sep, n)} />}
       {dialog === 'table' && <TableDialog onClose={() => setDialog(null)} onInsert={(r, c) => { setDialog(null); insertHTML(makeTable(r, c)); }} />}
       {dialog === 'spell' && <SpellDialog segments={spellSegs} onReplace={spellReplace} onClose={() => setDialog(null)} />}
       {dialog === 'bm' && <BookmarkDialog list={bookmarks()} onAdd={(n) => { setDialog(null); addBookmark(n); }} onGo={(id) => { setDialog(null); goBookmark(id); }} onRemove={removeBookmark} onClose={() => setDialog(null)} />}
