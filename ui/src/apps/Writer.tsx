@@ -73,6 +73,8 @@ export interface AppProps {
   newDoc?: (template?: string) => void;
   /** mở tài liệu mới từ mẫu văn bản (writer/templates.ts) */
   template?: string;
+  /** tài liệu chuyển từ cửa sổ khác còn thay đổi chưa lưu → giữ trạng thái "chưa lưu" đến khi Lưu */
+  startDirty?: boolean;
   /** mã tài liệu trong khung ứng dụng (khóa tự lưu phục hồi) */
   docId?: number;
   /** tài liệu mẫu có nội dung minh họa; không có = tài liệu mới trang trắng (như Word) */
@@ -282,7 +284,7 @@ function slotText(el: HTMLElement): string {
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').replace(/<(b|i|u|s|sub|sup|span)\b[^>]*>\s*<\/\1>/g, '').trim();
 
-export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample }: AppProps) {
+export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
   const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /* cửa sổ mới / chia đôi: cùng tài liệu, đồng bộ qua BroadcastChannel (#writer:Ten;sync=id[;pane=1]) */
@@ -614,7 +616,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- mở / lưu DOCX ---------- */
   const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
   const metaJson = JSON.stringify({ setup, hf, footnotes, track, comments, border: borders.body, headNum, userStyles });
-  const dirty = changeTick !== savedTick || (savedMeta.current !== '' && savedMeta.current !== metaJson);
+  const [forceDirty, setForceDirty] = useState(!!startDirty);
+  const dirty = forceDirty || changeTick !== savedTick || (savedMeta.current !== '' && savedMeta.current !== metaJson);
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (loadStamp) { savedMeta.current = metaJson; setSavedTick(changeTickRef.current); } }, [loadStamp]); // eslint-disable-line react-hooks/exhaustive-deps
   const cleanHtml = (el: HTMLElement | null) => {
@@ -717,14 +720,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
       // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
       setDocKeep({ keep: bytes, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
-      savedMeta.current = metaJson; setSavedTick(changeTickRef.current);
+      savedMeta.current = metaJson; setSavedTick(changeTickRef.current); setForceDirty(false);
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
   /* ---------- tự lưu phục hồi (AutoRecover): chụp DOCX định kỳ khi có thay đổi chưa lưu ---------- */
-  useRecovery({ docId, app: 'writer', name: displayName, dirty, tick: changeTick, getBytes: () => writeDocx(buildModel()) });
+  useRecovery({ docId, app: 'writer', name: displayName, dirty, tick: changeTick, getBytes: () => writeDocx(buildModel()), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);

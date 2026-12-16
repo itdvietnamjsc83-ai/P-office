@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
-import { purgeOld, startHeartbeat } from './shell/recovery';
+import { liveDoc, purgeOld, putHandoff, startHeartbeat, takeHandoff } from './shell/recovery';
 import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
@@ -22,10 +22,14 @@ const isApp = (h: string): h is DocApp => ['writer', 'sheet', 'slide'].includes(
 let seq = 1;
 const newId = () => Date.now() * 10 + (seq++ % 10);
 
-/** Đọc #app hoặc #app:Ten_tep để mở ngay (dùng khi tách tệp ra cửa sổ riêng). */
-function fromHash(): { docs: OpenDoc[]; active: number | 'center' } {
-  const [h, nm] = location.hash.slice(1).split(':');
+/** Đọc #app, #app:Ten_tep hoặc #app:Ten_tep;h=<mã> để mở ngay (dùng khi tách tệp ra cửa sổ riêng).
+    Có mã chuyển giao: nội dung tài liệu (kể cả thay đổi chưa lưu) nằm trong IndexedDB, nạp sau khi khởi động. */
+function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { token: string; app: DocApp; name: string } } {
+  const [h, rest] = location.hash.slice(1).split(/:(.*)/s);
   if (!isApp(h)) return { docs: [], active: 'center' };
+  const [nm, ...flags] = (rest ?? '').split(';');
+  const handoff = flags.find((f) => f.startsWith('h='))?.slice(2);
+  if (handoff) return { docs: [], active: 'center', handoff: { token: handoff, app: h, name: decodeURIComponent(nm || '') } };
   const name = nm ? decodeURIComponent(nm) : DEMO[h];
   const d = { id: newId(), app: h, name, sample: isSampleName(name) };
   return { docs: [d], active: d.id };
@@ -167,7 +171,40 @@ export default function App() {
   };
   const closeOthers = async (id: number) => { if (!(await confirmClose(docs.filter((d) => d.id !== id).map((d) => d.id)))) return; setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
   const closeAll = async () => { if (!(await confirmClose(docs.map((d) => d.id)))) return; setDocs([]); setActive('center'); };
-  const detach = (id: number) => { const d = docs.find((x) => x.id === id); if (!d) return; openInWindow(d); closeDoc(id); };
+  /** Tách tab ra cửa sổ riêng: chuyển NỘI DUNG HIỆN TẠI (kể cả thay đổi chưa lưu, đường dẫn tệp) sang cửa sổ mới rồi đóng tab ở đây – không hỏi lưu */
+  const detach = async (id: number) => {
+    const d = docs.find((x) => x.id === id); if (!d) return;
+    const live = liveDoc(id);
+    let token: string | null = null;
+    if (live) {
+      try { token = await putHandoff({ app: d.app, name: d.name, bytes: await live.getBytes(), path: live.path ?? d.file?.path, dirty: !!d.dirty }); }
+      catch (e) { notify(`Không chuyển được nội dung “${d.name}” sang cửa sổ mới: ${String(e)}`); return; }
+      if (!token) { notify('Không chuyển được tài liệu sang cửa sổ mới (bộ nhớ tạm của trình duyệt bị chặn).'); return; }
+    }
+    if (!openAppWindow(urlFor(d) + (token ? ';h=' + token : ''), `${d.name} – ${APPS[d.app].name}`)) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
+    setDocs((x) => {
+      const i = x.findIndex((y) => y.id === id);
+      const rest = x.filter((y) => y.id !== id);
+      if (active === id) setActive(rest.length ? rest[Math.min(i, rest.length - 1)].id : 'center');
+      return rest;
+    });
+  };
+  // cửa sổ mở bằng mã chuyển giao: nạp nội dung tài liệu
+  useEffect(() => {
+    if (!init.handoff) return;
+    const ho = init.handoff;
+    void takeHandoff(ho.token).then((hd) => {
+      if (!hd) {
+        notify(`Không còn nội dung chuyển giao của “${ho.name}”. Mở lại tệp từ máy nếu cần.`);
+        if (ho.name) openDoc(ho.app, ho.name);
+        return;
+      }
+      const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
+      const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
+      setDocs((x) => [...x, d]);
+      setActive(d.id);
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const reorder = (from: number, to: number) => setDocs((x) => { const y = [...x]; const [m] = y.splice(from, 1); y.splice(to, 0, m); return y; });
 
   // Ctrl+Tab / Ctrl+Shift+Tab chuyển tab tệp; Ctrl+W đóng tab hiện hành
@@ -198,7 +235,7 @@ export default function App() {
       <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
-        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample };
+        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
       <ToastHost />

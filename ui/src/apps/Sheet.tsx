@@ -71,7 +71,7 @@ function initialBook(): SheetData[] {
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v));
 const inRect = (r: number, c: number, x: Rect) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
 
-export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample }: AppProps) {
+export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
   const [book, setBook] = useState<SheetData[]>(() => (initialFile || !sample ? [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }] : initialBook()));
   /* ---------- tệp thật ---------- */
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
@@ -80,7 +80,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [loading, setLoading] = useState(!!initialFile);
   const [savedBook, setSavedBook] = useState<SheetData[] | null>(null);
   useEffect(() => { if (savedBook === null && !initialFile) setSavedBook(book); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = savedBook !== null && book !== savedBook;
+  const [forceDirty, setForceDirty] = useState(!!startDirty);
+  const dirty = forceDirty || (savedBook !== null && book !== savedBook);
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
   const [anchor, setAnchor] = useState<[number, number]>([0, 0]);
@@ -189,14 +190,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const bytes = await dprops.apply(await writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }));
       const ref = await saveFile(bytes, withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
-      setFileRef(ref); setSavedBook(book);
+      setFileRef(ref); setSavedBook(book); setForceDirty(false);
       setKeep(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       onFileName?.(ref.name); addRecent(ref.name, 'sheet', ref.path);
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
-  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }) });
+  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }) , path: fileRef?.path });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
     if (!autoSave || !dirty || !canAutoSave || editing) return;

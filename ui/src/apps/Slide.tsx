@@ -76,7 +76,7 @@ function layIcon(l: { kind: string; name: string }) {
   return slideLayoutIcon(k);
 }
 
-export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample }: AppProps) {
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
   const activeRef = useActiveRef();
   const [slides, setSlides] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
@@ -123,7 +123,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const snapshot = useMemo(() => JSON.stringify({ slides, master, layouts, hf, slideSize }), [slides, master, layouts, hf, slideSize]);
   const [savedSnap, setSavedSnap] = useState<string | null>(null);
   useEffect(() => { if (savedSnap === null && !initialFile) setSavedSnap(snapshot); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = savedSnap !== null && snapshot !== savedSnap;
+  const [forceDirty, setForceDirty] = useState(!!startDirty);
+  const dirty = forceDirty || (savedSnap !== null && snapshot !== savedSnap);
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const displayName = fileRef?.name ?? fileName ?? 'Bao_cao_tong_ket.pptx';
   const picInput = useRef<HTMLInputElement>(null);
@@ -147,7 +148,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
       const ref = await saveFile(bytes, withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
-      setFileRef(ref); setSavedSnap(snapshot);
+      setFileRef(ref); setSavedSnap(snapshot); setForceDirty(false);
       // lần lưu sau ghi lại trên chính tệp vừa ghi (master/bố cục/ảnh đã nằm trong đó)
       const again = await readPptx(bytes);
       setDocKeep({ keep: again.keep, objs: again.objs, layoutParts: again.layoutParts, masterPart: again.masterPart, size: again.size, scale: again.scale, offX: again.offX, offY: again.offY });
@@ -158,7 +159,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
-  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: () => writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }) });
+  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: () => writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }) , path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
