@@ -78,4 +78,21 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await page.$eval('.sheet-tabs button.on', (e) => getComputedStyle(e).color), 'rgb(255, 255, 255)', 'chữ trắng trên nền màu Sheet');
   const tong = await page.$eval('.sheet-tabs button:has-text("Tổng hợp")', (e) => [getComputedStyle(e).backgroundColor, e.className]);
   expect.equal(tong[0], 'rgb(157, 23, 77)', 'tab Tổng hợp tô kín màu');
+
+  step('Chép định dạng như Writer/Word: bấm một lần áp một lần; bấm đúp chép hàng loạt; tắt bằng Esc, phím bất kỳ, bấm lại nút');
+  await page.click('.sheet-tabs button >> nth=0'); await page.waitForTimeout(200);
+  const on = () => page.$('.grid.painting').then((x) => !!x);
+  const btn = '.ribbon button[title^="Chép định dạng"]';
+  const fill = (r, c) => page.$eval(td(r, c), (e) => e.style.background || e.style.backgroundColor);
+  await page.click(td(1, 1)); await page.click(btn); expect.ok(await on(), 'bật');
+  await page.click(td(20, 1)); await page.waitForTimeout(100);
+  expect.equal(await fill(20, 1), 'rgb(15, 118, 110)', 'áp dụng một lần'); expect.ok(!(await on()), 'tự tắt');
+  await page.click(td(1, 1)); await page.click(btn); await page.keyboard.press('Escape'); expect.ok(!(await on()), 'Esc tắt');
+  await page.click(td(1, 1)); await page.click(btn); await page.waitForTimeout(600); await page.click(btn); expect.ok(!(await on()), 'bấm lại nút tắt');
+  await page.click(td(1, 1)); await page.dblclick(btn); expect.ok(await on(), 'bấm đúp: hàng loạt');
+  await page.click(td(22, 1)); await page.waitForTimeout(80); await page.click(td(24, 2)); await page.waitForTimeout(80);
+  expect.equal(`${await fill(22, 1)}|${await fill(24, 2)}`, 'rgb(15, 118, 110)|rgb(15, 118, 110)', 'áp dụng liên tiếp hai vùng'); expect.ok(await on(), 'vẫn bật');
+  expect.match(await page.$eval('.st-badge', (e) => e.textContent), /hàng loạt/, 'thanh trạng thái báo chế độ');
+  await page.keyboard.press('Shift'); expect.ok(await on(), 'phím bổ trợ không tắt');
+  await page.keyboard.press('x'); await page.waitForTimeout(50); expect.ok(!(await on()), 'phím bất kỳ tắt');
 };

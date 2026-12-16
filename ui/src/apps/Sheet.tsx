@@ -1926,7 +1926,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
 
   const status = (
     <>
-      <span>{editing ? 'Nhập' : fillDrag ? 'Kéo để điền chuỗi' : clip ? (clip.cut ? 'Chọn đích rồi nhấn Enter hoặc Ctrl+V' : 'Chọn đích rồi Ctrl+V') : 'Sẵn sàng'}</span>
+      <span>{editing ? 'Nhập' : fillDrag ? 'Kéo để điền chuỗi' : painter ? 'Chọn ô, cột hoặc hàng để áp dụng định dạng' : clip ? (clip.cut ? 'Chọn đích rồi nhấn Enter hoặc Ctrl+V' : 'Chọn đích rồi Ctrl+V') : 'Sẵn sàng'}</span>
+      {painter && <span className="st-badge">{painter.sticky ? 'Chép định dạng hàng loạt – Esc, phím bất kỳ hoặc bấm lại nút để dừng' : 'Chép định dạng – Esc để hủy'}</span>}
+      {extra.length > 0 && <span className="st-badge">{extra.length + 1} vùng đang chọn (Ctrl)</span>}
       {(fr.r > 0 || fr.c > 0) && <span className="st-badge">Cố định: {fr.r} hàng · {fr.c} cột</span>}
       {sheet.filter && <span className="st-badge">Đang lọc: hiện {sheet.filter.r1 - sheet.filter.r0 - hiddenRows.size}/{sheet.filter.r1 - sheet.filter.r0} hàng</span>}
       {grouped && <span className="st-badge warn">[Nhóm] Đang chỉnh sửa {group.length} trang tính</span>}
