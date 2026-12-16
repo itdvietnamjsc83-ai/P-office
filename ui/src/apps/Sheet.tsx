@@ -2,7 +2,7 @@ import { useDocProps } from '../shell/docprops';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
-  AlignRight, WrapText, Merge, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, Omega,
+  AlignRight, WrapText, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, Omega,
   Printer, FileStack, Grid3x3, Rows3, Scaling, RectangleHorizontal, Frame, Calculator, Eye, Snowflake, ZoomIn,
   Lock, MessageSquarePlus, SpellCheck, LayoutTemplate, ScanLine, FileText, Plus, Search, Columns2, Sparkles,
   BetweenHorizontalStart, BetweenVerticalStart, Trash2, Eraser, ArrowDownToLine, Heading, StickyNote, Type,
@@ -17,7 +17,7 @@ import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
-import { FreezeIcon, MI, ThousandsIcon } from './sheet-icons';
+import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon } from './sheet-icons';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { addr, adjustRefs, colName, display, getValue, parseAddr, shiftFormula, FN_CATALOG, FN_CATS, formatCode, type Book } from './formula';
@@ -1280,7 +1280,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'align', label: 'Căn chỉnh', launcher: () => setDialog('format'), items: [stack(
         [ic({ id: 'vt', label: 'Căn trên', icon: ArrowDownToLine, active: curCell?.s?.valign === 'top', onClick: () => styleSel({ valign: 'top' }) }), ic({ id: 'vm', label: 'Căn giữa dọc', icon: AlignVerticalJustifyCenter, active: curCell?.s?.valign === 'middle', onClick: () => styleSel({ valign: 'middle' }) }),
          ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: () => styleSel({ align: 'left' }) }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: () => styleSel({ align: 'center' }) }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: () => styleSel({ align: 'right' }) })],
-        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: Merge, onClick: doMerge('center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
+        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, onClick: doMerge('center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
       )] },
       { id: 'num', label: 'Số', launcher: () => setDialog('format'), items: [stack(
         [sel({ id: 'nf', label: 'Định dạng số', options: Object.values(fmtLabel), value: curFmt.startsWith('c:') ? 'Tùy chỉnh…' : fmtLabel[curFmt.replace(/\d$/, '')] ?? 'Chung', width: 130, onChange: (v) => { const k = Object.keys(fmtLabel).find((x) => fmtLabel[x] === v); if (k === 'custom') setDialog('format'); else styleSel({ fmt: k }); } })],

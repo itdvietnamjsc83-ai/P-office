@@ -89,7 +89,7 @@ export function FreezeIcon(p: { rows?: number; cols?: number; off?: boolean }) {
 /** Bộ biểu tượng dùng trong các menu thả xuống / menu chuột phải của Sheet */
 export const MI: Record<string, ReactNode> = {
   // Gộp ô
-  mergeCenter: <Grid mergeRows={[0]} on={(r) => r === 0}>{HLine(5, 11, 3.4, 1.2, '#fff')}</Grid>,
+  mergeCenter: <MergeCenterSvg />,
   mergeAcross: <Grid mergeRows={[0, 1, 2]}>{HLine(4, 12, 3.4, 1.2)}{HLine(4, 12, 8, 1.2)}{HLine(4, 12, 12.6, 1.2)}</Grid>,
   merge: <Grid mergeAll on={() => true}>{HLine(4.5, 11.5, 8, 1.4, '#fff')}</Grid>,
   unmerge: <Grid rows={2} cols={2}>{Arrow('M8 4.5v7M4.5 8h7', ACC)}</Grid>,
@@ -147,3 +147,17 @@ export const ThousandsIcon = ((p: { size?: number }) => {
     </svg>
   );
 }) as unknown as LucideIcon;
+
+/** Nút "Gộp & căn giữa" (Ribbon): hàng trên/dưới là hai ô riêng, hàng giữa là một ô đã gộp với mũi tên hai chiều căn giữa */
+function MergeCenterSvg(p: { size?: number }) {
+  const n = p.size ?? 16;
+  return (
+    <svg width={n} height={n} viewBox="0 0 24 24" aria-hidden fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="2.5" width="19" height="19" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M2.5 8h19M2.5 16h19M12 2.5V8M12 16v5.5" stroke="currentColor" strokeWidth="1.1" opacity="0.75" />
+      <rect x="3.2" y="8.6" width="17.6" height="6.8" fill="var(--acc)" opacity="0.14" stroke="none" />
+      <path d="M6.2 12h11.6M8.4 9.9 6.2 12l2.2 2.1M15.6 9.9l2.2 2.1-2.2 2.1" stroke="var(--acc)" strokeWidth="1.35" />
+    </svg>
+  );
+}
+export const MergeCenterIcon = MergeCenterSvg as unknown as LucideIcon;
