@@ -7,6 +7,16 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+/** Biểu tượng mẫu chữ/số nhỏ trong khung (menu định dạng số: 1.000, ₫, $…) */
+function TxtIco(p: { t: string; big?: boolean; muted?: boolean }) {
+  const fs = p.big ? 11 : p.t.length >= 5 ? 5.6 : p.t.length >= 4 ? 6.4 : 8;
+  return (
+    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden>
+      <rect x={0.6} y={1.6} width={14.8} height={12.8} rx={2} fill="none" stroke={p.muted ? '#9aa3ad' : 'var(--acc)'} strokeWidth={0.7} />
+      <text x={8} y={p.big ? 12.2 : 10.6} fontSize={fs} fontFamily="Arial, sans-serif" fontWeight={600} textAnchor="middle" fill={p.muted ? '#6b7280' : 'currentColor'}>{p.t}</text>
+    </svg>
+  );
+}
 /** Icon lucide cỡ menu */
 const L = (C: LucideIcon) => <C size={16} strokeWidth={1.44} />;
 
@@ -103,6 +113,8 @@ export const MI: Record<string, ReactNode> = {
   colFit: <Grid rows={1} cols={3} on={(_, c) => c === 1}>{Arrow('M3 13h10M5 11l-2 2 2 2M11 11l2 2-2 2', ACC)}</Grid>,
   colDefault: <Grid rows={1} cols={3} />, autoFit: <Grid rows={2} cols={2} on={() => true}>{Arrow('M4 4l-2-2M12 4l2-2M4 12l-2 2M12 12l2 2', DARK)}</Grid>,
   tabColor: L(Palette), formatCells: L(Settings2),
+  thou0: <TxtIco t="1.000" />, thou2: <TxtIco t=",00" />, thou1: <TxtIco t=",0" />, thouM: <TxtIco t="tr" />, thouNone: <TxtIco t="1000" muted />,
+  curVnd: <TxtIco t="₫" big />, curUsd: <TxtIco t="$" big />, curEur: <TxtIco t="€" big />, curYen: <TxtIco t="¥" big />, curGbp: <TxtIco t="£" big />,
   // Tự tính
   sum: L(Sigma), avg: L(Divide), count: L(Hash), max: L(ChevronsUp), min: L(ChevronsDown),
   fillDown: L(ArrowDownToLine), fillRight: L(ArrowRightToLine),
@@ -124,3 +136,14 @@ export const MI: Record<string, ReactNode> = {
   cut: L(Scissors), copy: L(Copy), del: L(Trash2), link: L(Link2), unlink: L(Unlink), comment: L(MessageSquare), pick: L(ListChecks),
   protect: L(Lock), unprotect: L(LockOpen), hide: L(EyeOff), show: L(Eye), rename: L(Pencil), move: L(CopyPlus), setup: L(Printer), selectAll: L(CheckSquare), ungroup: L(Ungroup), freeze: L(Snowflake), eq: L(Equal),
 };
+
+/** Nút "Phân cách hàng nghìn" (như nút dấu phẩy của Excel): dấu phân cách lớn + 000 */
+export const ThousandsIcon = ((p: { size?: number }) => {
+  const n = p.size ?? 16;
+  return (
+    <svg width={n} height={n} viewBox="0 0 24 24" aria-hidden fill="currentColor">
+      <path d="M5.2 13.2c1.5 0 2.5 1.1 2.5 2.6 0 2.4-1.6 4.6-4 5.6l-.5-.9c1.3-.8 2.1-1.8 2.3-2.9-1.2-.1-2.1-1-2.1-2.2 0-1.3 1-2.2 1.8-2.2z" />
+      <text x="15.6" y="18.6" fontSize="8.6" fontFamily="Arial, sans-serif" fontWeight="600" textAnchor="middle">000</text>
+    </svg>
+  );
+}) as unknown as LucideIcon;
