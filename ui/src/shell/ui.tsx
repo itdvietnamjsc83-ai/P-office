@@ -70,11 +70,17 @@ export function Dialog(props: {
   clear?: boolean;
 }) {
   const me = useRef({});
+  // chỗ đang được chọn trước khi mở hộp thoại (lưới ô, trang soạn thảo…): đóng hộp thoại thì trả lại tiêu điểm như Office,
+  // để phím tắt (Ctrl+Z, phím mũi tên…) dùng được ngay mà không phải bấm lại vào trang
+  const [prev] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     const tok = me.current;
     DLG_STACK.push(tok);
-    return () => { const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1); };
-  }, []);
+    return () => {
+      const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1);
+      setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body) && prev?.isConnected) prev.focus({ preventScroll: true }); }, 0);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // hộp thoại lồng nhau (vd. Đầu trang tùy chỉnh trong Thiết lập trang): Esc chỉ đóng hộp thoại trên cùng
     const k = (e: KeyboardEvent) => e.key === 'Escape' && DLG_STACK[DLG_STACK.length - 1] === me.current && props.onClose();

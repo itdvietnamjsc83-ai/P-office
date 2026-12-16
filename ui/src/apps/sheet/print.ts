@@ -8,6 +8,7 @@
 import { addr, colName, display, parseAddr, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
+import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type BorderK, type SheetData, type Style } from './model';
 import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
 
@@ -162,6 +163,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const colgroup = `<colgroup>${st.headings ? `<col style="width:${HEAD_W}px">` : ''}${cols.map((c) => `<col style="width:${cw(sd, c)}px">`).join('')}</colgroup>`;
   const head = st.headings ? `<tr style="height:${HEAD_H}px"><th></th>${cols.map((c) => `<th>${colName(c)}</th>`).join('')}</tr>` : '';
   const cf = cfOf(book, si, sd);
+  const hasTables = tablesOf(sd).length > 0;
   const body = rows.map((r) => {
     const tds = cols.map((c) => {
       const a = addr(r, c);
@@ -179,9 +181,11 @@ export function pageHtml(o: PageHtmlOpts): string {
       const shown = d.err && st.errorsAs && st.errorsAs !== 'displayed' ? { blank: '', dash: '--', NA: '#N/A' }[st.errorsAs] : d.text;
       const txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(shown);
       const cx = cf ? cfAt(cf.prep, r, c, cf.ctx) : null;
-      const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill)) : '';
+      // kiểu bảng nằm dưới định dạng trực tiếp của ô (khai báo sau đè khai báo trước), định dạng có điều kiện nằm trên cùng
+      const ts = hasTables ? sheetTableCell(sd, r, c) : null;
+      const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill ?? ts?.fill)) : '';
       const ico = cx?.icon ? `<span class="cf-ico">${cx.icon}</span>` : '';
-      return `<td${span} style="${styleCss(cell?.s, d.num)};${spill}${cfS}">${ico}${cx?.hideValue ? '' : txt}</td>`;
+      return `<td${span} style="${ts ? tsCssText(ts) + ';' : ''}${styleCss(cell?.s, d.num)};${spill}${cfS}">${ico}${cx?.hideValue ? '' : txt}</td>`;
     }).join('');
     return `<tr style="height:${rh(sd, r)}px">${st.headings ? `<th>${r + 1}</th>` : ''}${tds}</tr>`;
   }).join('');

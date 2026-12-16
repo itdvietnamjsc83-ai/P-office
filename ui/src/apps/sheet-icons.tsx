@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  ClipboardPaste, Paintbrush, ArrowRightLeft, ClipboardList, FilePlus, Palette, Settings2, Sigma, Hash, ChevronsUp, ChevronsDown,
+  ClipboardPaste, Paintbrush, ArrowRightLeft, ClipboardList, FilePlus, FileMinus, Palette, Settings2, Sigma, Hash, ChevronsUp, ChevronsDown,
   ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
   ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
   MessageSquare, Settings, Lock, LockOpen, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal, RotateCcw, ChartColumn,
@@ -126,7 +126,8 @@ export const MI: Record<string, ReactNode> = {
   pasteFormulas: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('fx', 8, 11.3, 7.5)}</svg>,
   pasteFormats: L(Paintbrush), transpose: L(ArrowRightLeft), pasteSpecial: L(ClipboardList),
   // Chèn / xóa
-  insRow: <Grid on={(r) => r === 1} />, insCol: <Grid on={(_, c) => c === 1} />, insSheet: L(FilePlus),
+  insRow: <Grid on={(r) => r === 1} />, insCol: <Grid on={(_, c) => c === 1} />, insSheet: L(FilePlus), delSheet: L(FileMinus),
+  insRowBelow: <Grid on={(r) => r === 2} />, insColRight: <Grid on={(_, c) => c === 2} />,
   delRow: <Grid on={(r) => r === 1}>{Arrow('M3.5 5.5l9 5M12.5 5.5l-9 5', '#dc2626')}</Grid>,
   delCol: <Grid on={(_, c) => c === 1}>{Arrow('M5.5 3.5l5 9M10.5 3.5l-5 9', '#dc2626')}</Grid>,
   insCells: <Grid on={(r, c) => r === 1 && c === 1} />, delCells: <Grid on={(r, c) => r === 1 && c === 1}>{Arrow('M6 6l4 4M10 6l-4 4', '#dc2626')}</Grid>,
@@ -138,6 +139,7 @@ export const MI: Record<string, ReactNode> = {
   colDefault: <Grid rows={1} cols={3} />, autoFit: <Grid rows={2} cols={2} on={() => true}>{Arrow('M4 4l-2-2M12 4l2-2M4 12l-2 2M12 12l2 2', DARK)}</Grid>,
   tabColor: L(Palette), formatCells: L(Settings2),
   thou0: <TxtIco t="1.000" />, thou2: <TxtIco t=",00" />, thou1: <TxtIco t=",0" />, thouM: <TxtIco t="tr" />, thouNone: <TxtIco t="1000" muted />,
+  tot0: <TxtIco t="–" muted />, tot101: <TxtIco t="x̄" big />, tot103: <TxtIco t="#" big />, tot102: <TxtIco t="#1" />, tot104: <TxtIco t="max" />, tot105: <TxtIco t="min" />, tot109: <TxtIco t="Σ" big />, tot107: <TxtIco t="σ" big />, tot110: <TxtIco t="σ²" />,
   curVnd: <TxtIco t="₫" big />, curUsd: <TxtIco t="$" big />, curEur: <TxtIco t="€" big />, curYen: <TxtIco t="¥" big />, curGbp: <TxtIco t="£" big />,
   // Tự tính
   sum: L(Sigma), avg: L(Divide), count: L(Hash), max: L(ChevronsUp), min: L(ChevronsDown),
@@ -169,7 +171,9 @@ export const MI: Record<string, ReactNode> = {
   // Trang in (Xem ngắt trang)
   brkIns: <PageBreakSvg dir="both" mark="+" />, brkInsRow: <PageBreakSvg dir="h" mark="+" />, brkInsCol: <PageBreakSvg dir="v" mark="+" />, brkDel: <PageBreakSvg dir="both" mark="x" />,
   brkReset: L(RotateCcw), areaSet: <PrintAreaSvg />, areaClear: <PrintAreaSvg clear />,
-  table: L(Table2), tableConvert: L(ArrowRightLeft), checkbox: L(CheckSquare), chart: L(ChartColumn),
+  table: L(Table2), tableConvert: L(ArrowRightLeft), selCol: <Grid on={(r, c) => c === 1 && r > 0} />, selRow: <Grid on={(r) => r === 1} />,
+  tableResize: <Grid on={(r, c) => r === 0 || c === 0}>{Arrow('M10 10l4.2 4.2M14.2 11v3.2H11')}</Grid>,
+   checkbox: L(CheckSquare), chart: L(ChartColumn),
 };
 
 /** Nút "Phân cách hàng nghìn" (như nút dấu phẩy của Excel): dấu phân cách lớn + 000 */

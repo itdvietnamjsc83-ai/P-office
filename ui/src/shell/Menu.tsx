@@ -135,12 +135,13 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
           <button
             key={i}
             role="menuitem"
-            className={'pm-item' + (it.preview ? ' has-prev' : '') + (it.compact ? ' compact' : '') + (it.desc ? ' rich' : '')}
+            className={'pm-item' + (it.preview ? ' has-prev' : '') + (it.compact ? ' compact' : '') + (it.compact && it.checked ? ' on' : '') + (it.desc ? ' rich' : '')}
             disabled={it.disabled}
             onMouseEnter={() => { if (subOpen) leaveSub(); hoverOn(i, it0); }}
             onMouseLeave={() => hoverOff(i)}
             title={it.compact ? it.label : undefined}
             aria-label={it.compact ? it.label : undefined}
+            aria-checked={it.compact && it.checked !== undefined ? !!it.checked : undefined}
             onClick={() => {
               hoverOff(i);
               pick();

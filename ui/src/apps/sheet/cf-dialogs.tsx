@@ -78,9 +78,9 @@ function Palette(p: { value?: string; onChange: (c: string | undefined) => void 
 }
 
 /* ---------- ô nhập tham chiếu có nút chọn trên trang tính ---------- */
-type Pick = { field: string; start: string } | null;
-const refFromSel = (sel: string) => { const [r0, c0, r1, c1] = sel.split(',').map(Number); const one = (r: number, c: number) => '$' + addr(r, c).replace(/(\d+)$/, '$$$1'); return '=' + (r0 === r1 && c0 === c1 ? one(r0, c0) : `${one(r0, c0)}:${one(r1, c1)}`); };
-function RefInput(p: { value: string; onChange: (v: string) => void; label: string; onPick?: () => void; width?: number; autoFocus?: boolean }) {
+export type Pick = { field: string; start: string } | null;
+export const refFromSel = (sel: string) => { const [r0, c0, r1, c1] = sel.split(',').map(Number); const one = (r: number, c: number) => '$' + addr(r, c).replace(/(\d+)$/, '$$$1'); return '=' + (r0 === r1 && c0 === c1 ? one(r0, c0) : `${one(r0, c0)}:${one(r1, c1)}`); };
+export function RefInput(p: { value: string; onChange: (v: string) => void; label: string; onPick?: () => void; width?: number; autoFocus?: boolean }) {
   return (
     <span className="ref-in cf-ref">
       <input value={p.value} aria-label={p.label} autoFocus={p.autoFocus} style={{ width: p.width }} onChange={(e) => p.onChange(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
@@ -88,7 +88,7 @@ function RefInput(p: { value: string; onChange: (v: string) => void; label: stri
     </span>
   );
 }
-function PickBar(p: { label: string; value: string; onChange: (v: string) => void; onDone: () => void }) {
+export function PickBar(p: { label: string; value: string; onChange: (v: string) => void; onDone: () => void }) {
   return (
     <div className="pick-bar" role="dialog" aria-label={p.label}>
       <SquareDashedMousePointer size={16} strokeWidth={1.4} />

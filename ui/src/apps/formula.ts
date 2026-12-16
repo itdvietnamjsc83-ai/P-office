@@ -19,7 +19,154 @@ export interface Book {
   cached?: (sheet: number, addr: string) => string | undefined;
   /** Các ô có công thức của một trang (theo thứ tự hàng → cột) – dùng tính trước khi chuỗi phụ thuộc quá sâu */
   formulas?: (sheet: number) => string[];
+  /** Các bảng (Định dạng như bảng) của sổ – cho tham chiếu có cấu trúc như Excel: BangNhanSu[Lương], [@Lương], Bang1[#Totals] */
+  tables?: TableRef[];
 }
+/** bảng dùng cho tham chiếu có cấu trúc: trang si, vùng (gồm hàng tiêu đề/tổng), tên các cột */
+export interface TableRef { name: string; si: number; r0: number; c0: number; r1: number; c1: number; header: boolean; total: boolean; cols: string[] }
+
+/* ---------- tham chiếu có cấu trúc (structured reference) của bảng như Excel ----------
+   Bang[Cột] (vùng dữ liệu của cột), Bang[[Cột1]:[Cột2]], Bang[#All|#Data|#Headers|#Totals|#This Row], Bang[[#Headers],[Cột]],
+   Bang[@Cột] / [@Cột] / [@[Tên có dấu cách]] (ô cùng hàng), [Cột] trong bảng (không ghi tên bảng), Bang (cả vùng dữ liệu).
+   Được đổi sang tham chiếu A1 trước khi tính, nên mọi hàm dùng được như vùng bình thường. Ký tự ' trong tên cột là ký tự thoát. */
+const unesc = (x: string) => x.replace(/'(.)/g, '$1').trim();
+/** tìm ] khớp với [ ở vị trí i (bỏ qua ký tự sau dấu thoát ') */
+function closeBracket(src: string, i: number): number {
+  let d = 0;
+  for (let j = i; j < src.length; j++) {
+    const ch = src[j];
+    if (ch === "'") { j++; continue; }
+    if (ch === '[') d++;
+    else if (ch === ']') { d--; if (d === 0) return j; }
+  }
+  return -1;
+}
+/** phần trong ngoặc của tham chiếu có cấu trúc → vùng A1 (hoặc '#REF!' / '#VALUE!') */
+function structRange(t: TableRef, inner: string, here: [number, number] | null, cur: number): string {
+  const specs: string[] = []; const cols: string[][] = []; let thisRow = false;
+  let s = inner.trim();
+  if (s.startsWith('@')) { thisRow = true; s = s.slice(1).trim(); }
+  if (s.startsWith('[')) {
+    // [[#Headers],[Cột1]:[Cột2]] – các mục cách nhau bởi dấu phẩy ở mức ngoài
+    let i = 0;
+    while (i < s.length) {
+      if (s[i] !== '[') { i++; continue; }
+      const j = closeBracket(s, i); if (j < 0) return '#REF!';
+      const a = unesc(s.slice(i + 1, j)); i = j + 1;
+      while (s[i] === ' ') i++;
+      if (s[i] === ':' ) { i++; while (s[i] === ' ') i++; const k = closeBracket(s, i); if (k < 0) return '#REF!'; cols.push([a, unesc(s.slice(i + 1, k))]); i = k + 1; continue; }
+      if (a.startsWith('#')) specs.push(a.toLowerCase()); else cols.push([a]);
+    }
+  } else if (s) { if (s.startsWith('#')) specs.push(unesc(s).toLowerCase()); else cols.push([unesc(s)]); }
+  if (specs.includes('#this row')) thisRow = true;
+  const d0 = t.header ? t.r0 + 1 : t.r0, d1 = t.total ? t.r1 - 1 : t.r1;
+  let ra = d0, rb = d1;
+  if (thisRow) {
+    if (!here || here[0] < d0 || here[0] > d1) return '#VALUE!';
+    ra = rb = here[0];
+  } else if (specs.length) {
+    const has = (k: string) => specs.includes(k);
+    if (has('#all')) { ra = t.r0; rb = t.r1; }
+    else {
+      const parts: [number, number][] = [];
+      if (has('#headers')) { if (!t.header) return '#REF!'; parts.push([t.r0, t.r0]); }
+      if (has('#data')) parts.push([d0, d1]);
+      if (has('#totals')) { if (!t.total) return '#REF!'; parts.push([t.r1, t.r1]); }
+      if (!parts.length) return '#REF!';
+      ra = Math.min(...parts.map((x) => x[0])); rb = Math.max(...parts.map((x) => x[1]));
+    }
+  }
+  let ca = t.c0, cb = t.c1;
+  if (cols.length) {
+    const idx = (n: string) => t.cols.findIndex((x) => x.trim().toLowerCase() === n.toLowerCase());
+    const ks = cols.flat().map(idx);
+    if (ks.some((k) => k < 0)) return '#REF!';
+    ca = t.c0 + Math.min(...ks); cb = t.c0 + Math.max(...ks);
+  }
+  if (rb < ra) return '#REF!';
+  const q = t.si === cur ? '' : '#SHEET#';
+  const one = addr(ra, ca), two = addr(rb, cb);
+  return q + (one === two ? one : `${one}:${two}`);
+}
+/** Đổi mọi tham chiếu có cấu trúc trong công thức sang A1 (sheet: trang của ô công thức, here: địa chỉ ô) */
+export function resolveStructured(f: string, book: Book, sheet: number, here?: string): string {
+  const tbls = book.tables;
+  if (!tbls?.length || (!f.includes('[') && !tbls.some((t) => t.name && f.toLowerCase().includes(t.name.toLowerCase())))) return f;
+  const hp = here ? parseAddr(here) : null;
+  const sheetQ = (si: number) => "'" + (book.names[si] ?? '').replace(/'/g, "''") + "'!";
+  const byName = (n: string) => tbls.find((t) => t.name && t.name.toLowerCase() === n.toLowerCase());
+  let out = '', i = 0;
+  while (i < f.length) {
+    const ch = f[i];
+    if (ch === '"' || ch === "'") { // chuỗi và tên trang trong nháy: giữ nguyên
+      let j = i + 1; while (j < f.length && !(f[j] === ch && f[j + 1] !== ch)) j += f[j] === ch ? 2 : 1;
+      out += f.slice(i, j + 1); i = j + 1; continue;
+    }
+    const prev = i > 0 ? f[i - 1] : '';
+    const wordStart = !/[\wÀ-ỹ.$]/.test(prev);
+    if (ch === '[' && wordStart) {
+      // [Cột] / [@Cột] không ghi tên bảng: bảng chứa ô công thức
+      const j = closeBracket(f, i);
+      const t = hp ? tbls.find((x) => x.si === sheet && hp[0] >= x.r0 && hp[0] <= x.r1 && hp[1] >= x.c0 && hp[1] <= x.c1) : undefined;
+      if (j < 0 || !t) { out += '#REF!'; i = j < 0 ? f.length : j + 1; continue; }
+      out += structRange(t, f.slice(i + 1, j), hp, sheet).replace('#SHEET#', sheetQ(t.si)); i = j + 1; continue;
+    }
+    if (wordStart && /[A-Za-zÀ-ỹ_]/.test(ch)) {
+      const m = /^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*/.exec(f.slice(i))!;
+      const nm = m[0], after = f[i + nm.length];
+      const t = after !== '(' && after !== '!' ? byName(nm) : undefined;
+      if (t) {
+        if (after === '[') {
+          const j = closeBracket(f, i + nm.length);
+          if (j < 0) { out += '#REF!'; i = f.length; continue; }
+          out += structRange(t, f.slice(i + nm.length + 1, j), hp, sheet).replace('#SHEET#', sheetQ(t.si)); i = j + 1; continue;
+        }
+        out += structRange(t, '', hp, sheet).replace('#SHEET#', sheetQ(t.si)); i += nm.length; continue;
+      }
+      out += nm; i += nm.length; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+/** Đổi tên cột (tiêu đề bảng) hoặc tên bảng trong các tham chiếu có cấu trúc của một công thức (Excel tự sửa công thức khi đổi tên) */
+export function renameStructured(f: string, table: string, from: { col?: string; table?: string }, to: string, inTable: boolean): string {
+  if (!f.startsWith('=') || (!f.includes('[') && !from.table)) return f;
+  const esc = (x: string) => x.replace(/[\[\]#'@]/g, "'$&");
+  const same = (x: string) => from.col !== undefined && unesc(x).toLowerCase() === from.col.toLowerCase();
+  const fixInner = (inner: string): string => {
+    if (from.col === undefined) return inner;
+    const at = inner.trimStart().startsWith('@') ? '@' : '', body = at ? inner.trimStart().slice(1) : inner;
+    if (!body.includes('[')) return same(body) ? at + esc(to) : inner;
+    let o = at, k = 0;
+    while (k < body.length) {
+      if (body[k] !== '[') { o += body[k++]; continue; }
+      const z = closeBracket(body, k); if (z < 0) return inner;
+      const x = body.slice(k + 1, z); o += '[' + (!x.startsWith('#') && same(x) ? esc(to) : x) + ']'; k = z + 1;
+    }
+    return o;
+  };
+  let out = '', i = 0;
+  while (i < f.length) {
+    const ch = f[i];
+    if (ch === '"' || ch === "'") { let j = i + 1; while (j < f.length && !(f[j] === ch && f[j + 1] !== ch)) j += f[j] === ch ? 2 : 1; out += f.slice(i, j + 1); i = j + 1; continue; }
+    const prev = i > 0 ? f[i - 1] : '';
+    const wordStart = !/[\wÀ-ỹ.$]/.test(prev);
+    if (ch === '[' && wordStart) { const j = closeBracket(f, i); if (j < 0) { out += f.slice(i); break; } const inner = f.slice(i + 1, j); out += '[' + (inTable ? fixInner(inner) : inner) + ']'; i = j + 1; continue; }
+    if (wordStart && /[A-Za-zÀ-ỹ_]/.test(ch)) {
+      const m = /^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*/.exec(f.slice(i))!; const nm = m[0], after = f[i + nm.length];
+      if (nm.toLowerCase() === table.toLowerCase() && after !== '(' && after !== '!') {
+        out += from.table !== undefined ? to : nm; i += nm.length;
+        if (f[i] === '[') { const j = closeBracket(f, i); if (j < 0) { out += f.slice(i); break; } const inner = f.slice(i + 1, j); out += '[' + fixInner(inner) + ']'; i = j + 1; }
+        continue;
+      }
+      out += nm; i += nm.length; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+
 
 /* ---------- bộ nhớ đệm tính toán (sổ hàng trăm nghìn công thức) ----------
    Mỗi đối tượng Book là một "phiên bản" bất biến của sổ (Sheet tạo Book mới mỗi khi dữ liệu đổi), nên kết quả của từng ô,
@@ -817,7 +964,7 @@ export const FN_CATALOG: [string, (typeof FN_CATS)[number], string, string][] = 
 export const FN_NAMES = new Set(Object.keys(FN).concat(['ROW', 'COLUMN']));
 
 export function evaluate(formula: string, book: Book, sheet: number, visiting: Set<string>, here?: string): Val {
-  const toks = tokensOf(formula, book);
+  const toks = tokensOf(book.tables?.length ? resolveStructured(formula, book, sheet, here) : formula, book);
   let p = 0;
   const peek = () => toks[p];
   const next = () => toks[p++];
@@ -1225,7 +1372,8 @@ export function inheritFmt(book: Book, sheet: number, f: string, fmtOf: (s: numb
 /** Dời các tham chiếu tương đối trong công thức (sao chép, điền) */
 export function shiftFormula(f: string, dr: number, dc: number): string {
   if (!f.startsWith('=')) return f;
-  return f.split(/('(?:[^']|'')*'|"[^"]*")/).map((seg, i) => (i % 2 ? seg : seg.replace(/(^|[^\wÀ-ỹ])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(\wÀ-ỹ])/g, (m, pre: string, ac: string, col: string, ar: string, row: string) => {
+  // bỏ qua chuỗi, tên trang trong nháy và phần trong ngoặc vuông của tham chiếu có cấu trúc (Bang[Q1] không phải ô Q1)
+  return f.split(/(\[(?:[^[\]]|\[[^[\]]*\])*\]|'(?:[^']|'')*'|"[^"]*")/).map((seg, i) => (i % 2 ? seg : seg.replace(/(^|[^\wÀ-ỹ])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(\wÀ-ỹ])/g, (m, pre: string, ac: string, col: string, ar: string, row: string) => {
     const p = parseAddr(col + row);
     if (!p) return m;
     const r = ar ? p[0] : p[0] + dr;
@@ -1235,10 +1383,73 @@ export function shiftFormula(f: string, dr: number, dc: number): string {
   }))).join('');
 }
 
+/** Giới hạn lưới của Excel (hàng, cột) */
+export const XL_ROWS = 1048576, XL_COLS = 16384;
+/** Một thao tác chèn/xóa trên trang `sheet`: trục, vị trí, số hàng/cột (âm = xóa);
+ *  band = [đầu, cuối] trên trục kia khi chỉ dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái) */
+export type RefShift = { sheet: string; axis: 'row' | 'col'; at: number; delta: number; band?: [number, number] };
+const REF_ONE = String.raw`\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+`;
+const SHIFT_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|([A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE})|(${REF_ONE})`, 'g');
+type RefPart = { c?: number; r?: number; ac: string; ar: string };
+function refPart(s: string): RefPart {
+  const m = /^(\$?)([A-Z]{0,3})(\$?)(\d*)$/.exec(s)!;
+  return { ac: m[2] ? m[1] : '', c: m[2] ? colIndex(m[2]) : undefined, ar: m[4] ? (m[2] ? m[3] : m[1]) : '', r: m[4] ? +m[4] - 1 : undefined };
+}
+const partText = (p: RefPart) => (p.c !== undefined ? p.ac + colName(p.c) : '') + (p.r !== undefined ? p.ar + (p.r + 1) : '');
+function colIndex(l: string): number { let n = 0; for (const ch of l) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+/** Khoảng [lo, hi] trên trục bị chèn/xóa → khoảng mới như Excel (chèn ở giữa → dài thêm, xóa một phần → ngắn lại); null = #REF! */
+export function shiftSpan(lo: number, hi: number, at: number, delta: number, max: number): [number, number] | null {
+  if (delta > 0) {
+    if (lo >= at) { lo += delta; hi += delta; } else if (hi >= at) hi += delta;
+    if (lo >= max) return null;
+    return [lo, Math.min(hi, max - 1)];
+  }
+  const d = -delta, end = at + d - 1;
+  if (hi < at) return [lo, hi];
+  if (lo > end) return [lo - d, hi - d];
+  if (lo >= at && hi <= end) return null;
+  return [lo < at ? lo : at, hi > end ? hi - d : at - 1];
+}
+function shiftOneRef(ref: string, op: RefShift): string | null {
+  const parts = ref.split(':');
+  const pa = refPart(parts[0]), pb = parts[1] ? refPart(parts[1]) : pa;
+  const row = op.axis === 'row';
+  const lo = row ? pa.r : pa.c, hi = row ? pb.r : pb.c;
+  if (lo === undefined || hi === undefined) return ref; // cả cột khi chèn hàng (hoặc cả hàng khi chèn cột): không đổi
+  if (op.band) {
+    // dịch một phần: chỉ tham chiếu nằm trọn trong dải cột (hàng) bị dịch mới đổi – như Excel
+    const x0 = row ? pa.c : pa.r, x1 = row ? pb.c : pb.r;
+    if (x0 === undefined || x1 === undefined || Math.min(x0, x1) < op.band[0] || Math.max(x0, x1) > op.band[1]) return ref;
+  }
+  const sp = shiftSpan(Math.min(lo, hi), Math.max(lo, hi), op.at, op.delta, row ? XL_ROWS : XL_COLS);
+  if (!sp) return null;
+  const set = (p: RefPart, v: number): RefPart => (row ? { ...p, r: v } : { ...p, c: v });
+  if (!parts[1]) return partText(set(pa, sp[0]));
+  return partText(set(pa, lo <= hi ? sp[0] : sp[1])) + ':' + partText(set(pb, lo <= hi ? sp[1] : sp[0]));
+}
+/** Điều chỉnh tham chiếu trong công thức `f` (đặt ở trang `home`) khi chèn/xóa hàng, cột hoặc dịch ô trên trang `op.sheet`:
+ *  tham chiếu không ghi tên trang chỉ đổi khi công thức nằm trên chính trang đó; tham chiếu Trang!A1 đổi ở mọi trang;
+ *  ô bị xóa → #REF!; vùng bị xóa một phần thì co lại; chèn giữa vùng thì vùng dài thêm (như Excel). */
+export function shiftRefs(f: string, home: string, op: RefShift): string {
+  if (!f.startsWith('=')) return f;
+  const tgt = op.sheet.toLowerCase(), local = home.toLowerCase() === tgt;
+  return f.replace(SHIFT_RX, (m: string, q1: string | undefined, q2: string | undefined, qref: string | undefined, uref: string | undefined, off: number, s: string) => {
+    const ref = qref ?? uref; if (!ref) return m;
+    const prev = off > 0 ? s[off - 1] : '', next = s[off + m.length] ?? '';
+    if (/[\w(À-ỹ!.]/.test(next)) return m;
+    if (uref) { if (!local || /[\wÀ-ỹ.$!:'\]]/.test(prev)) return m; }
+    else { if (q2 && /[\wÀ-ỹ.]/.test(prev)) return m; if ((q1 ?? q2 ?? '').replace(/''/g, "'").toLowerCase() !== tgt) return m; }
+    const out = shiftOneRef(ref, op);
+    return m.slice(0, m.length - ref.length) + (out ?? '#REF!');
+  });
+}
+/** shiftRefs cho chuỗi tham chiếu không có dấu = (tên vùng, vùng nguồn biểu đồ, vùng in, công thức xác thực XLSX) */
+export const shiftRefText = (t: string, home: string, op: RefShift) => (t ? shiftRefs('=' + t.replace(/^=/, ''), home, op).slice(1) : t);
+
 /** Điều chỉnh tham chiếu khi chèn/xóa hàng hoặc cột trong cùng trang tính */
 export function adjustRefs(f: string, axis: 'row' | 'col', at: number, delta: number): string {
   if (!f.startsWith('=')) return f;
-  return f.split(/('(?:[^']|'')*'!?|"[^"]*")/).map((seg, i) => (i % 2 ? seg : seg.replace(/(^|[^!A-Za-z\wÀ-ỹ])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(\wÀ-ỹ])/g, (m, pre: string, ac: string, col: string, ar: string, row: string) => {
+  return f.split(/(\[(?:[^[\]]|\[[^[\]]*\])*\]|'(?:[^']|'')*'!?|"[^"]*")/).map((seg, i) => (i % 2 ? seg : seg.replace(/(^|[^!A-Za-z\wÀ-ỹ])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(\wÀ-ỹ])/g, (m, pre: string, ac: string, col: string, ar: string, row: string) => {
     const p = parseAddr(col + row);
     if (!p) return m;
     let [r, c] = p;

@@ -80,7 +80,7 @@ describe('XLSX đọc', () => {
     expect(s.colGroups).toEqual([{ r0: 7, r1: 8, collapsed: false }]);
     expect(f.names.Don_gia).toBe("'Dữ liệu'!$C$2:$C$5");
     const t = f.book[1];
-    expect(t.tableStyle).toMatchObject({ r0: 0, c0: 0, r1: 6, c1: 2, name: 'BangDoanhThu', banded: true });
+    expect(t.tables?.[0]).toMatchObject({ r0: 0, c0: 0, r1: 6, c1: 2, name: 'BangDoanhThu', banded: true });
     expect(t.charts).toHaveLength(1); expect(t.charts![0].spec.title).toBe('Doanh thu'); expect(t.charts![0].refs?.ser[0].vals).toMatch(/\$B\$2:\$B\$7/);
     expect(f.unsupported).not.toContain('Biểu đồ');
     expect(f.book[2].hidden).toBe(true);
@@ -124,7 +124,7 @@ describe('XLSX ghi', () => {
     expect(again.book[0].cells.A2.v).toBe('Máy tính xách tay');
     expect(again.book[0].cells.H1.s).toMatchObject({ b: true, fill: '#FDE68A' });
     expect(again.book[0].cells.A1.s).toEqual(f.book[0].cells.A1.s);
-    expect(again.book[1].tableStyle?.name).toBe('BangDoanhThu');
+    expect(again.book[1].tables?.[0]?.name).toBe('BangDoanhThu');
     expect(again.unsupported).not.toContain('Biểu đồ'); expect(again.book[1].charts).toHaveLength(1);
   });
   it('ghi sổ mới từ đầu: kiểu, gộp, cố định, lọc, ghi chú, liên kết, bảng, ĐK, xác thực, in ấn', async () => {
@@ -169,7 +169,7 @@ describe('XLSX ghi', () => {
     expect(r.breaks).toEqual({ rows: [5], cols: [] });
     expect(r.setup.printArea).toBe('A1:D10'); expect(r.setup.header).toBe('Công ty ABC'); expect(r.setup.footer).toBe('Trang &[Page]');
     expect(r.colW?.[2]).toBe(0); expect(r.colW?.[0]).toBe(200); expect(r.rowH?.[0]).toBe(36);
-    expect(again.book[1].tableStyle?.name).toBe('BangThu');
+    expect(again.book[1].tables?.[0]?.name).toBe('BangThu');
   });
   it('LibreOffice mở được tệp P.Office ghi ra (chuyển sang PDF không lỗi)', async () => {
     const p = join(OUT, 'fresh.xlsx');

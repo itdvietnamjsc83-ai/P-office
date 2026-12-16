@@ -77,10 +77,17 @@ export function scaleOf(st: Setup): { kind: 'pct'; pct: number } | { kind: 'fit'
     default: return { kind: 'pct', pct: 100 };
   }
 }
+/** Bảng như Excel: kiểu (TableStyleMedium2…; '' = không kiểu; bỏ trống = Trung bình 2) và các tùy chọn kiểu bảng.
+    banded: hàng dải màu (mặc định bật); noHeader: tắt hàng tiêu đề (hdr giữ tên cột để bật lại) */
+export type TableDef = Rect & { name?: string; style?: string; total?: boolean; banded?: boolean; noHeader?: boolean; firstCol?: boolean; lastCol?: boolean; bandCols?: boolean; hdr?: string[] };
 export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
-  filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[]; tableStyle?: Rect & { total?: boolean; banded?: boolean; name?: string };
+  filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
+  /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */
+  tables?: TableDef[]; tableStyle?: TableDef;
+  /** màu chủ đề của sổ (theme1.xml, thứ tự lt1, dk1, lt2, dk2, accent1–6, hlink, folHlink) – dùng cho kiểu bảng */
+  theme?: string[];
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };

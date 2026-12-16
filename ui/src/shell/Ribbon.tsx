@@ -1,5 +1,6 @@
 import { fmtShortcut } from './shortcuts';
 import { ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { Cmd, Group, GroupItem, Tab } from './types';
 import { useMenu } from './Menu';
 
@@ -27,6 +28,7 @@ function CmdView({ c }: { c: Cmd }) {
     const I = c.icon;
     return <label className="rb-sel-l" title={title}>{I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>{s}</label>;
   }
+  if (c.size === 'input') return <InputCmd c={c} title={title} />;
   const Icon = c.icon;
   const cls = ['rb-btn', c.size ?? 'small', c.active ? 'active' : '', c.disabled ? 'disabled' : ''].join(' ');
   if (c.menu) return <MenuCmd c={c} cls={cls} title={title} />;
@@ -48,6 +50,54 @@ function CmdView({ c }: { c: Cmd }) {
       )}
       {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
     </button>
+  );
+}
+
+/** ô nhập chữ trên Ribbon (vd. Thiết kế bảng › Tên bảng): Enter hoặc rời ô thì áp dụng, Esc trả lại giá trị cũ */
+function InputCmd({ c, title }: { c: Cmd; title: string }) {
+  const [v, setV] = useState(c.value ?? '');
+  const skip = useRef(false);
+  useEffect(() => setV(c.value ?? ''), [c.value]);
+  const I = c.icon;
+  const done = () => { if (skip.current) { skip.current = false; return; } if (v !== (c.value ?? '')) c.onChange?.(v); };
+  return (
+    <label className="rb-sel-l rb-inp" title={title}>
+      {I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>
+      <input className="rb-input" style={{ width: c.width ?? 110 }} value={v} aria-label={c.label} disabled={c.disabled}
+        onChange={(e) => setV(e.target.value)} onBlur={done} onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); if (e.key === 'Escape') { skip.current = true; setV(c.value ?? ''); (e.currentTarget as HTMLInputElement).blur(); } }} />
+    </label>
+  );
+}
+
+/** thư viện trên Ribbon (Kiểu ô, Kiểu bảng…): rê chuột xem trước; nút ▾ mở toàn bộ thư viện */
+function GalleryView({ it }: { it: Extract<GroupItem, { type: 'gallery' }> }) {
+  const m = useMenu();
+  const box = useRef<HTMLDivElement>(null);
+  const on = useRef<number | null>(null);
+  const leave = () => { if (on.current !== null) { it.entries[on.current]?.hover?.(false); on.current = null; } };
+  useEffect(() => leave, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={'rb-gal-wrap' + (it.cls ? ' ' + it.cls : '')}>
+      <div className="rb-gallery" ref={box} style={{ width: it.width }} onMouseLeave={leave}>
+        {it.entries.map((e, i) => (
+          <button
+            key={e.label + i}
+            className={'gal-item' + (e.active ? ' on' : '')}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onMouseEnter={() => { if (on.current !== i) { leave(); if (e.hover) { on.current = i; e.hover(true); } } }}
+            onClick={() => { leave(); e.onClick?.(); }}
+            onContextMenu={e.onContext ? (ev) => { ev.preventDefault(); e.onContext!(ev); } : undefined}
+            title={e.title}
+            aria-label={e.title ?? e.label}
+          >
+            {e.preview ?? <span style={e.style}>{e.label}</span>}
+          </button>
+        ))}
+      </div>
+      {it.more && <button className="rb-gal-more" title="Thêm" aria-label="Thêm kiểu" onMouseDown={(ev) => ev.preventDefault()} onClick={() => box.current && m.openBelow(box.current, it.more!(), it.moreCols)}><ChevronDown size={12} /></button>}
+      {m.node}
+    </div>
   );
 }
 
@@ -91,23 +141,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
 
 function ItemView({ it }: { it: GroupItem }) {
   if (it.type === 'big') return <CmdView c={it.cmd} />;
-  if (it.type === 'gallery')
-    return (
-      <div className="rb-gallery" style={{ width: it.width }}>
-        {it.entries.map((e) => (
-          <button
-            key={e.label}
-            className={'gal-item' + (e.active ? ' on' : '')}
-            onMouseDown={(ev) => ev.preventDefault()}
-            onClick={e.onClick}
-            onContextMenu={e.onContext ? (ev) => { ev.preventDefault(); e.onContext!(ev); } : undefined}
-            title={e.title}
-          >
-            {e.preview ?? <span style={e.style}>{e.label}</span>}
-          </button>
-        ))}
-      </div>
-    );
+  if (it.type === 'gallery') return <GalleryView it={it} />;
   return (
     <div className="rb-stack">
       {it.rows.map((row, i) => (
@@ -163,7 +197,7 @@ export function flattenCommands(tabs: Tab[]): { cmd: Cmd; tab: Tab; group: Group
     for (const group of tab.groups)
       for (const it of group.items) {
         const add = (cmd: Cmd) => {
-          if (cmd.size === 'select') return;
+          if (cmd.size === 'select' || cmd.size === 'input') return;
           if (cmd.onClick || !cmd.menu) out.push({ cmd, tab, group });
           // các mục trong menu cũng tìm được bằng ô tìm lệnh
           if (cmd.menu && typeof cmd.menu !== 'function')

@@ -1613,3 +1613,19 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .cf-mempty { padding: 16px; }
 .dlg-backdrop.clear { background: transparent; }
 .dlg-backdrop.clear .dlg { box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0,0,0,.08); }
+/* Bảng (Định dạng như bảng) – thư viện hình mẫu kiểu bảng như Excel, hộp thoại Tạo bảng / Đổi kích thước / Xóa trùng lặp */
+.rb-gal-wrap { display: flex; align-items: stretch; }
+.rb-gal-wrap:has(.rb-gal-more) .rb-gallery { border-radius: 5px 0 0 5px; }
+.rb-gal-more { width: 16px; border: 1px solid var(--line); border-left: 0; border-radius: 0 5px 5px 0; background: var(--panel2); display: grid; place-items: center; padding: 0; }
+.rb-gal-more:hover { background: var(--hover); }
+.gal-thumbs .rb-gallery { gap: 3px; height: 52px; padding: 3px; align-self: center; }
+.gal-thumbs { align-self: center; }
+.gal-thumbs .gal-item { min-width: 0; max-width: none; height: auto; padding: 2px; line-height: 0; background: #fff; }
+.ts-thumb { display: block; }
+.pm-item.compact .ts-thumb { margin: 0; }
+.rb-inp .rb-input { height: 22px; font-size: 12px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: inherit; }
+.tbl-dlg { display: grid; gap: 10px; }
+.tbl-dlg .row.gap { display: flex; gap: 8px; align-items: center; }
+.err-text { color: #b91c1c; font-size: 12px; }
+.dedup-cols { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; display: grid; gap: 4px; }
+.pm-item.compact.on { border-color: var(--acc); background: var(--hover); }

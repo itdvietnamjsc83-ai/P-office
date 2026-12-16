@@ -7,8 +7,8 @@ export interface Cmd {
   id: string;
   label: string;
   icon?: LucideIcon;
-  /** big: nút lớn có nhãn; small: nút nhỏ có nhãn; icon: chỉ biểu tượng; select: danh sách thả xuống */
-  size?: 'big' | 'small' | 'icon' | 'select';
+  /** big: nút lớn có nhãn; small: nút nhỏ có nhãn; icon: chỉ biểu tượng; select: danh sách thả xuống; input: ô nhập chữ có nhãn (vd. Tên bảng) – onChange khi Enter/rời ô */
+  size?: 'big' | 'small' | 'icon' | 'select' | 'input';
   tip?: string;
   shortcut?: string;
   active?: boolean;
@@ -36,6 +36,8 @@ export interface GalleryEntry {
   style?: CSSProperties;
   active?: boolean;
   onClick?: () => void;
+  /** rê chuột vào/ra mục: xem trước trực tiếp (vd. kiểu bảng hiện ngay trên bảng như Excel) */
+  hover?: (on: boolean) => void;
   /** chuột phải lên mục trong bộ sưu tập (vd. Sửa kiểu, Bỏ khỏi bộ sưu tập) */
   onContext?: (e: { clientX: number; clientY: number; preventDefault: () => void }) => void;
   title?: string;
@@ -44,7 +46,7 @@ export interface GalleryEntry {
 export type GroupItem =
   | { type: 'big'; cmd: Cmd }
   | { type: 'stack'; rows: Cmd[][] }
-  | { type: 'gallery'; entries: GalleryEntry[]; width?: number };
+  | { type: 'gallery'; entries: GalleryEntry[]; width?: number; /** lớp CSS thêm (vd. gal-thumbs: ô hình mẫu nhỏ) */ cls?: string; /** nút ▾ Thêm: mở toàn bộ thư viện dạng lưới như Excel */ more?: () => MenuItem[]; moreCols?: number };
 
 export interface Group {
   id: string;
@@ -83,3 +85,4 @@ export const stack = (...rows: Cmd[][]): GroupItem => ({ type: 'stack', rows });
 export const sm = (c: Cmd): Cmd => ({ ...c, size: 'small' });
 export const ic = (c: Cmd): Cmd => ({ ...c, size: 'icon' });
 export const sel = (c: Cmd): Cmd => ({ ...c, size: 'select' });
+export const inp = (c: Cmd): Cmd => ({ ...c, size: 'input' });

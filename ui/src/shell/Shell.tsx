@@ -297,6 +297,8 @@ export function Shell(p: ShellProps) {
               <button
                 key={t.id}
                 className={['tab', t.id === tab.id && showRibbon ? 'on' : '', t.contextual ? 'ctx' : ''].join(' ')}
+                // đổi tab Ribbon không lấy tiêu điểm khỏi trang đang soạn (như Office: phím tắt, Ctrl+Z vẫn dùng ngay)
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setTabId(t.id);
                   if (collapsed) setPeek(t.id !== tab.id || !peek);

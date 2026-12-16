@@ -156,7 +156,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       // lần lưu sau ghi lại trên chính tệp vừa ghi (master/bố cục/ảnh đã nằm trong đó)
       const again = await readPptx(bytes);
       setDocKeep({ keep: again.keep, objs: again.objs, layoutParts: again.layoutParts, masterPart: again.masterPart, size: again.size, scale: again.scale, offX: again.offX, offY: again.offY });
-      setSlides((ss) => ss.map((x, i) => ({ ...x, part: again.slides[i]?.part, trRaw: undefined, timingRaw: undefined })));
+      const fix = (x: (typeof slides)[number], i: number) => ({ ...x, part: again.slides[i]?.part, trRaw: undefined, timingRaw: undefined });
+      setSlides((ss) => ss.map(fix));
+      // ảnh chụp "đã lưu" tính trên đúng các trang vừa ghi (sau khi gắn phần tệp mới) – không thì vừa lưu xong đã hiện Chưa lưu
+      setSavedSnap(JSON.stringify({ slides: slides.map(fix), master, layouts, hf, slideSize }));
       onFileName?.(ref.name); addRecent(ref.name, 'slide', ref.path);
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
