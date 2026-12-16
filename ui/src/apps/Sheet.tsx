@@ -28,7 +28,9 @@ import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfP
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
 import { cowEdit, diffCells } from './sheet/cow';
 import { DEFAULT_TABLE_STYLE, TABLE_GROUPS, TABLE_STYLE_NAMES, TOTAL_FNS, autoExpand, bakeTableStyle, filterRectOf, nextTableName, ownsFilter, sheetTableCell, styleOf, tableAt, tableNameError, tableOver, tableStyleLabel, tablesOf, totalCodeOf, type TsCell } from './sheet/table-style';
-import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb } from './sheet/table-dialogs';
+import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb, parseOneRect } from './sheet/table-dialogs';
+import { goalSeek } from './sheet/goalseek';
+import { GoalSeekDialog, GoalSeekStatus } from './sheet/goalseek-dialog';
 import { bandOp, bandProblem, pushesOff, shiftBand, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
 import { MAX_OL, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
@@ -1172,6 +1174,37 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const ok = rowOps(rows.slice().reverse().map((at) => ({ at, delta: -1 })), (S) => clearListOutline(S, x2), 'deleteRows');
     if (ok) selectRect(x2);
   };
+  /* ---------- Tìm mục tiêu (Goal Seek) như Excel ---------- */
+  const [gsDlg, setGsDlg] = useState<null | { err?: string; init: string }>(null);
+  const [gsRes, setGsRes] = useState<null | { cell: string; ok: boolean; target: string; current: string }>(null);
+  const openGoalSeek = () => {
+    if (grouped) return notify('Tìm mục tiêu chỉ dùng trên một trang tính – bỏ nhóm trang tính trước.');
+    setGsDlg({ init: '$' + colName(act[1]) + '$' + (act[0] + 1) });
+  };
+  const doGoalSeek = (setRef: string, to: string, byRef: string) => {
+    const one = (t: string) => { const x = parseOneRect(t.trim().replace(/^=/, '')); return x && x.r0 === x.r1 && x.c0 === x.c1 && !/!/.test(t) ? addr(x.r0, x.c0) : null; };
+    const setA = one(setRef), byA = one(byRef);
+    if (!setA) return setGsDlg((d) => d && { ...d, err: 'Đặt ô: tham chiếu phải là một ô trên trang tính này.' });
+    if (!byA) return setGsDlg((d) => d && { ...d, err: 'Bằng cách đổi ô: tham chiếu phải là một ô trên trang tính này.' });
+    if (!(sheet.cells[setA]?.v ?? '').startsWith('=')) return setGsDlg((d) => d && { ...d, err: 'Ô ở mục Đặt ô phải chứa công thức.' });
+    if ((sheet.cells[byA]?.v ?? '').startsWith('=')) return setGsDlg((d) => d && { ...d, err: 'Ô ở mục Bằng cách đổi ô phải chứa giá trị, không phải công thức.' });
+    const tv = to.trim() ? parseEntry(to.trim()).v : '';
+    const target = Number(tv);
+    if (tv === '' || !Number.isFinite(target)) return setGsDlg((d) => d && { ...d, err: 'Giá trị nhập ở mục Tới giá trị không hợp lệ.' });
+    const raw0 = sheet.cells[byA]?.v ?? '';
+    const x0 = Number(raw0) || 0;
+    const apiAt = (x: number): Book => ({ ...bookApi, raw: (s, a) => (s === active && a === byA ? String(x) : bookApi.raw(s, a)) });
+    const f = (x: number) => { try { const v = getValue(apiAt(x), active, setA); return typeof v === 'number' ? v : typeof v === 'boolean' ? +v : NaN; } catch { return NaN; } };
+    const res = goalSeek(f, x0, target);
+    setGsDlg(null);
+    const ok = commit((b) => { const c = b[active].cells[byA]; b[active].cells[byA] = { ...(c ?? {}), v: String(res.x) }; delete b[active].cells[byA].cv; return b; });
+    if (!ok) return;
+    const fmt = sheet.cells[setA]?.s?.fmt;
+    const show = (v: number) => (fmt ? display(apiAt(res.x), active, setA, fmt).text : v.toLocaleString('vi-VN', { maximumFractionDigits: 10 }));
+    setGsRes({ cell: setA, ok: res.ok, target: target.toLocaleString('vi-VN', { maximumFractionDigits: 10 }), current: show(res.fx) });
+  };
+  /** Hủy ở Trạng thái tìm mục tiêu: trả ô về giá trị cũ, không để lại bước Làm lại (như Excel) */
+  const revertLast = () => { if (!history.length) return; const to = history[history.length - 1]; setBook(to); setHistory((h) => h.slice(0, -1)); };
   /* ---------- nhóm hàng (Outline) ---------- */
   const groupRows = () => {
     if (r0 === 0 && r1 === ROWS - 1) return notify('Chọn các hàng chi tiết cần nhóm.');
@@ -2821,7 +2854,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'subt', label: 'Tổng phụ', icon: Sigma, tip: 'Tổng phụ: chèn hàng tổng cho từng nhóm giá trị và tạo phân cấp 1-2-3', onClick: openSubtotal }),
         stack([sm({ id: 'olshow', label: 'Hiện chi tiết', icon: Plus, onClick: () => olDetail(true) })], [sm({ id: 'olhide', label: 'Ẩn chi tiết', icon: Minus, onClick: () => olDetail(false) })]),
       ] },
-      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Goal Seek… (P2)', icon: MI.goal, onClick: soon('Goal Seek (P2)') }, { label: 'Scenario Manager (P3)', icon: MI.scenario, disabled: true }, { label: 'Data Table (P3)', icon: MI.dataTable, disabled: true }] })] },
+      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Tìm mục tiêu (Goal Seek)…', icon: MI.goal, onClick: openGoalSeek }, { label: 'Scenario Manager (P3)', icon: MI.scenario, disabled: true }, { label: 'Data Table (P3)', icon: MI.dataTable, disabled: true }] })] },
     ] },
     { id: 'draw', label: 'Vẽ', keytip: 'JI', groups: [
       { id: 'dtools', label: 'Công cụ vẽ', items: [
@@ -3966,6 +3999,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k, o) => goSpecial(k, o)} />}
       {dialog === 'names' && <NamesDialog defs={defs} cur={selRef()} onClose={() => setDialog(null)} onChange={setDefs} onGo={(n) => { setDialog(null); goRef(defs[n]); }} />}
       {dialog === 'defname' && <DefNameDialog init={selRef()} onClose={() => setDialog(null)} onSave={(n, ref) => { setDefs((d) => ({ ...d, [n]: ref })); setDialog(null); notify(`Đã đặt tên “${n}” = ${ref}`); }} />}
+      {gsDlg && <GoalSeekDialog init={gsDlg.init} err={gsDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setGsDlg(null)} onOk={doGoalSeek} />}
+      {gsRes && <GoalSeekStatus {...gsRes} onOk={() => setGsRes(null)} onCancel={() => { setGsRes(null); revertLast(); }} />}
       {subDlg && <SubtotalDialog heads={subDlg.heads} init={subDlg.init} hasSubs={subDlg.hasSubs} onClose={() => setSubDlg(null)} onOk={(o) => doSubtotal(subDlg.x, o)} onRemove={() => removeSubtotals(subDlg.x)} />}
       {dialog === 'ttc' && <TextColsDialog sample={Array.from({ length: Math.min(6, r1 - r0 + 1) }, (_, i) => sheet.cells[addr(r0 + i, c0)]?.v ?? '')} onClose={() => setDialog(null)} onApply={(split) => {
         setDialog(null);
