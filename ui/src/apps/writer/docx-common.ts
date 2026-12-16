@@ -2,6 +2,7 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { BibSource, BibStyle } from './biblio';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle } from './styles';
 import type { PageBorder } from './borders';
@@ -44,6 +45,10 @@ export interface DocxModel {
   styles?: UserStyle[];
   /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */
   stylesDeleted?: string[];
+  /** Nguồn trích dẫn (b:Sources trong customXml như Word), kiểu trích dẫn, phần customXml gốc chứa nguồn */
+  sources?: BibSource[];
+  bibStyle?: BibStyle;
+  bibPart?: string;
 }
 
 export interface DocxFile extends DocxModel {

@@ -1854,3 +1854,23 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .gal-sym .rb-gallery { gap: 1px; padding: 2px; height: 72px; }
 .gal-sym .gal-item { min-width: 0; width: 23px; max-width: 23px; height: 23px; padding: 0; text-align: center; line-height: 21px; background: var(--panel); }
 .eq-save-prev { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 4px; text-align: center; background: #fff; }
+/* Trích dẫn và Tài liệu tham khảo (L8) */
+.ed .fld.cite { cursor: default; border-radius: 2px; }
+.ed .fld.cite:hover, .ed .biblio:hover { background: rgba(60, 129, 181, 0.08); }
+.ed .biblio { display: block; margin: 6px 0; border-radius: 3px; cursor: default; }
+.ed .biblio .biblio-h { font-size: 1.35em; font-weight: 700; color: #1f3864; margin: 0 0 6px; }
+.ed .biblio .biblio-e { margin: 0 0 4px; padding-left: 0.5in; text-indent: -0.5in; }
+.ed .biblio .biblio-e.num { padding-left: 0.4in; text-indent: -0.4in; }
+.ed .biblio .biblio-e.empty { color: #6b7280; font-style: italic; padding-left: 0; text-indent: 0; }
+.bib-form { display: grid; grid-template-columns: 130px 1fr; gap: 6px 10px; align-items: center; }
+.bib-form input, .bib-form select { width: 100%; box-sizing: border-box; }
+.bib-form .check { margin-top: 3px; }
+.bib-mgr { display: grid; grid-template-columns: 1fr 110px 1fr; gap: 10px; margin-top: 10px; }
+.bib-mid { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.bib-list { height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); margin-top: 4px; }
+.bib-list button { display: flex; gap: 6px; width: 100%; text-align: left; padding: 4px 6px; border: 0; background: none; font-size: 12px; cursor: pointer; }
+.bib-list button.on { background: var(--soft, #e3f0f9); }
+.bib-mark { width: 12px; flex: none; color: #0f766e; font-weight: 700; }
+.bib-prev { margin-top: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; background: #fff; color: #111; display: grid; gap: 4px; }
+.err { color: #b91c1c; }
+.b { font-weight: 600; }

@@ -4,7 +4,7 @@ import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
-  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Eraser, CaseSensitive, Frame,
+  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Library, BookPlus, RefreshCw, Quote, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
   MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
@@ -64,6 +64,8 @@ import {
 import { DrawTableLayer } from './writer/draw-table-layer';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
+import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
+import { CiteEditDialog, PlaceholderDialog, SourceDialog, SourceManager } from './writer/biblio-dialogs';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
 import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
@@ -729,10 +731,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setDocFont({ family: d.defaults.font, size: d.defaults.size });
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh });
-      setDocKeep({ keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
+      setDocKeep({ bibPart: d.bibPart, keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
       setHeadNum(d.headNum ?? null);
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
+      { const b = { style: d.bibStyle ?? 'APA', sources: d.sources ?? [] } as const; bibRef.current = { ...b, sources: [...b.sources] }; setBib(bibRef.current); }
       setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
       // tài liệu mới do lệnh tạo ra (kết quả trộn thư): chưa có trên máy → không ghi Gần đây, Lưu hỏi chỗ lưu, còn thay đổi chưa lưu
       if (f.fresh) { setFileRef(null); onFileName?.(f.name); setForceDirty(true); }
@@ -800,7 +803,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({
     html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep,
-    pageBorder: borders.body, coverBorder: hasCover ? borders.cover : null, headNum, styles: userStyles, stylesDeleted,
+    pageBorder: borders.body, coverBorder: hasCover ? borders.cover : null, headNum, styles: userStyles, stylesDeleted, sources: bib.sources, bibStyle: bib.style,
     // mặc định tài liệu (phông, giãn đoạn, giãn dòng theo bội số Word) – dùng khi dựng styles.xml mới
     ...({ defaults: { font: docFont?.family ?? fp.body, size: docFont?.size ?? 13, before: paraDef ? paraDef.before : sp.before, after: paraDef ? paraDef.after : sp.after, lh: docLh } } as object),
   });
@@ -1740,6 +1743,77 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     { sep: true },
     { label: 'Chèn phương trình mới', icon: lucideMenuIcon(Sigma), shortcut: 'Alt+=', onClick: () => insertEquation() },
     { label: 'Lưu vùng chọn vào bộ sưu tập phương trình…', icon: lucideMenuIcon(Save), disabled: !eqSel, onClick: () => eqSel && setEqSaveDlg(eqSel) },
+  ];
+  /* ---------- Trích dẫn và Tài liệu tham khảo (L8, như Word: Tham chiếu › Trích dẫn và Thư mục) ---------- */
+  const [bib, setBib] = useState<{ style: BibStyle; sources: BibSource[] }>({ style: 'APA', sources: [] });
+  const bibRef = useRef(bib); bibRef.current = bib;
+  const [bibMaster, setBibMaster] = useState<BibSource[]>(loadMaster);
+  const [bibDlg, setBibDlg] = useState<null | { k: 'new' } | { k: 'ph' } | { k: 'mgr' } | { k: 'cite'; el: HTMLElement } | { k: 'src'; tag: string }>(null);
+  const citeEls = () => [coverRef.current, bodyRef.current].flatMap((r) => Array.from(r?.querySelectorAll<HTMLElement>('.fld.cite[data-instr]') ?? []));
+  const citedTags = () => citeEls().flatMap((e) => parseCite(e.dataset.instr ?? '').tags);
+  /** cập nhật chữ mọi trích dẫn và danh mục theo nguồn + kiểu (Word cập nhật ngay khi đổi kiểu hoặc sửa nguồn) */
+  const refreshBib = (b = bibRef.current, commit = true) => {
+    const map = new Map(b.sources.map((x) => [x.tag, x]));
+    const els = citeEls();
+    const order = citeOrder(els.flatMap((e) => parseCite(e.dataset.instr ?? '').tags), b.sources);
+    let changed = false;
+    els.forEach((el) => { const t = citeText(parseCite(el.dataset.instr ?? ''), map, b.style, order); if (el.textContent !== t) { el.textContent = t; changed = true; } });
+    bodyRef.current?.querySelectorAll<HTMLElement>('.biblio:not([data-static])').forEach((bl) => { const h = biblioHtml(bl.dataset.biblio ?? '', bibEntries(b.sources, b.style, order), b.style); if (bl.innerHTML !== h) { bl.innerHTML = h; changed = true; } });
+    if (changed && commit) afterChange();
+    return changed;
+  };
+  const setBibAll = (b: { style: BibStyle; sources: BibSource[] }) => { bibRef.current = b; setBib(b); refreshBib(b); bumpChange(); };
+  /** Chèn trích dẫn tới nguồn có thẻ tag (trường CITATION) tại con trỏ */
+  const insertCitation = (tag: string, b = bibRef.current) => {
+    const r: CiteRef = { tags: [tag] };
+    const order = citeOrder([...citedTags(), tag], b.sources);
+    const t = citeText(r, new Map(b.sources.map((x) => [x.tag, x])), b.style, order);
+    const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    mmInsertHtml(`<span class="fld cite" contenteditable="false" data-cite="${esc(tag)}" data-instr="${esc(citeInstr(r))}">${esc(t)}</span>`);
+    requestAnimationFrame(() => refreshBib(b));
+  };
+  const addSourceAndCite = (src: BibSource) => {
+    const sources = [...bibRef.current.sources.filter((x) => x.tag !== src.tag), src];
+    const b = { ...bibRef.current, sources };
+    bibRef.current = b; setBib(b);
+    if (!bibMaster.some((x) => x.tag === src.tag)) { const m = [...bibMaster, src]; setBibMaster(m); saveMaster(m); }
+    insertCitation(src.tag, b);
+  };
+  const citeMenu = (): MenuItem[] => [
+    ...(bib.sources.length ? [{ header: true, label: 'Nguồn trong tài liệu' } as MenuItem, ...bib.sources.map((x) => ({ label: sourceLabel(x), icon: lucideMenuIcon(isPlaceholder(x) ? SquareDashed : BookOpen), onClick: () => insertCitation(x.tag) }))] : []),
+    { sep: true },
+    { label: 'Thêm nguồn mới…', icon: lucideMenuIcon(BookPlus), onClick: () => setBibDlg({ k: 'new' }) },
+    { label: 'Thêm chỗ giữ chỗ mới…', icon: lucideMenuIcon(SquareDashed), onClick: () => setBibDlg({ k: 'ph' }) },
+  ];
+  const insertBiblio = (title: string) => {
+    insertHTML(`<div class="biblio" contenteditable="false" data-biblio="${title.replace(/"/g, '&quot;')}"></div><p><br></p>`);
+    requestAnimationFrame(() => { refreshBib(bibRef.current, false); afterChange(); });
+  };
+  const biblioMenu = (): MenuItem[] => [
+    { header: true, label: 'Có sẵn' },
+    ...BIB_TITLES.map((t) => ({ label: t, desc: `Tiêu đề "${t}" + danh sách nguồn theo kiểu ${BIB_STYLES.find((x) => x.id === bib.style)?.label}`, icon: lucideMenuIcon(FileStack), onClick: () => insertBiblio(t) })),
+    { sep: true },
+    { label: 'Chèn danh mục tài liệu (không tiêu đề)', icon: lucideMenuIcon(Library), onClick: () => insertBiblio('') },
+    { label: 'Cập nhật trích dẫn và danh mục', icon: lucideMenuIcon(RefreshCw), onClick: () => { if (!refreshBib()) notify('Trích dẫn và danh mục đã cập nhật.'); } },
+  ];
+  /** Chuyển thành văn bản tĩnh (như Word): trích dẫn/danh mục không tự cập nhật nữa */
+  const citeToStatic = (el: HTMLElement) => { el.replaceWith(document.createTextNode(el.textContent ?? '')); afterChange(); };
+  const biblioToStatic = (bl: HTMLElement) => { const frag = document.createDocumentFragment(); Array.from(bl.children).forEach((p) => { const n = document.createElement('p'); n.innerHTML = p.innerHTML; if (p.classList.contains('biblio-h')) { n.className = ''; const h = document.createElement('h1'); h.innerHTML = p.innerHTML; frag.appendChild(h); } else frag.appendChild(n); }); bl.replaceWith(frag); afterChange(); };
+  /** menu chuột phải của trích dẫn (như nút ▾ của điều khiển trích dẫn trong Word) */
+  const citeCtx = (el: HTMLElement): MenuItem[] => {
+    const r = parseCite(el.dataset.instr ?? '');
+    return [
+      { label: 'Sửa trích dẫn…', icon: lucideMenuIcon(PencilLine), onClick: () => setBibDlg({ k: 'cite', el }) },
+      { label: 'Sửa nguồn…', icon: lucideMenuIcon(BookOpen), disabled: !r.tags[0], onClick: () => setBibDlg({ k: 'src', tag: r.tags[0] }) },
+      { label: 'Cập nhật trích dẫn và danh mục', icon: lucideMenuIcon(RefreshCw), onClick: () => refreshBib() },
+      { label: 'Chuyển trích dẫn thành văn bản tĩnh', icon: lucideMenuIcon(Type), onClick: () => citeToStatic(el) },
+      { label: 'Xóa trích dẫn', icon: lucideMenuIcon(Trash2), onClick: () => { el.remove(); afterChange(); requestAnimationFrame(() => refreshBib()); } },
+    ];
+  };
+  const biblioCtx = (bl: HTMLElement): MenuItem[] => [
+    { label: 'Cập nhật trích dẫn và danh mục', icon: lucideMenuIcon(RefreshCw), onClick: () => { if (!refreshBib()) notify('Danh mục tài liệu đã cập nhật.'); } },
+    { label: 'Chuyển danh mục thành văn bản tĩnh', icon: lucideMenuIcon(Type), onClick: () => biblioToStatic(bl) },
+    { label: 'Xóa danh mục tài liệu', icon: lucideMenuIcon(Trash2), onClick: () => { bl.remove(); afterChange(); } },
   ];
   /** menu chuột phải / nút ▾ của khung phương trình (như Word) */
   const eqMenu = (el: HTMLElement): MenuItem[] => [
@@ -2694,6 +2768,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
       items.push({ sep: true });
     }
+    const ctEl = t.closest('.fld.cite[data-instr]') as HTMLElement | null;
+    if (ctEl && (bodyRef.current?.contains(ctEl) || coverRef.current?.contains(ctEl))) items.push({ header: true, label: 'Trích dẫn' }, ...citeCtx(ctEl), { sep: true });
+    const blEl = t.closest('.biblio') as HTMLElement | null;
+    if (blEl && bodyRef.current?.contains(blEl)) items.push({ header: true, label: 'Tài liệu tham khảo' }, ...biblioCtx(blEl), { sep: true });
     const eqEl = t.closest('.eq') as HTMLElement | null;
     if (eqEl && (bodyRef.current?.contains(eqEl) || coverRef.current?.contains(eqEl))) {
       items.push({ header: true, label: 'Phương trình' }, ...eqMenu(eqEl), { sep: true });
@@ -3160,7 +3238,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] })] },
         { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>\u200B`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
         { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, menu: [{ label: 'Chú thích bảng', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } }, { label: 'Chú thích hình', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Hình\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Hình ${n}. Mô tả</p>`); } }], onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current?.(); afterChange(); notify('Đã cập nhật danh mục.'); } }, { label: 'Xóa danh mục hình, bảng', onClick: () => { const l = bodyRef.current?.querySelectorAll('.toc[data-tof]'); if (!l?.length) return notify('Tài liệu chưa có danh mục hình, bảng.'); l.forEach((t) => t.remove()); afterChange(); } }] })])] },
-        { id: 'cite', label: 'Trích dẫn', items: [stack([sm({ id: 'cite', label: 'Chèn trích dẫn', icon: BookOpen, onClick: soon('Trích dẫn (P2)') })], [sm({ id: 'biblio', label: 'Tài liệu tham khảo', icon: FileStack, onClick: soon('Tài liệu tham khảo (P2)') })])] },
+        { id: 'cite', label: 'Trích dẫn và Tài liệu tham khảo', items: [
+          big({ id: 'cite', label: 'Chèn trích dẫn', icon: Quote, tip: 'Trích dẫn một nguồn (sách, bài báo, trang web…) tại con trỏ; thêm nguồn mới hoặc chỗ giữ chỗ', menu: citeMenu }),
+          stack(
+            [sm({ id: 'bibmgr', label: 'Quản lý nguồn', icon: Library, tip: 'Thêm, sửa, xóa nguồn; chép nguồn giữa Danh sách chính và tài liệu này', onClick: () => setBibDlg({ k: 'mgr' }) })],
+            [sel({ id: 'bibstyle', label: 'Kiểu trích dẫn', labeled: true, options: BIB_STYLES.map((x) => x.label), value: BIB_STYLES.find((x) => x.id === bib.style)!.label, width: 120, onChange: (v) => { const st = BIB_STYLES.find((x) => x.label === v)?.id; if (st) setBibAll({ ...bibRef.current, style: st }); } })],
+            [sm({ id: 'biblio', label: 'Tài liệu tham khảo', icon: FileStack, tip: 'Chèn danh mục tài liệu tham khảo tự cập nhật từ các nguồn', menu: biblioMenu })],
+          ),
+        ] },
       ],
     },
     {
@@ -3966,6 +4051,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
         {eqSel && <EqEditor el={eqSel} api={eqApi} onInput={eqInput} onDone={closeEq} />}
+        {bibDlg?.k === 'new' && <SourceDialog used={new Set(bib.sources.map((x) => x.tag))} onClose={() => setBibDlg(null)} onOk={(src) => { setBibDlg(null); addSourceAndCite(src); }} />}
+        {bibDlg?.k === 'ph' && <PlaceholderDialog used={new Set(bib.sources.map((x) => x.tag))} onClose={() => setBibDlg(null)} onOk={(tag) => { setBibDlg(null); addSourceAndCite({ tag, type: 'Misc', authors: [], title: '' }); }} />}
+        {bibDlg?.k === 'src' && (() => { const src = bib.sources.find((x) => x.tag === bibDlg.tag); return <SourceDialog init={src ?? { tag: bibDlg.tag, type: 'Misc', authors: [], title: '' }} used={new Set(bib.sources.map((x) => x.tag))} onClose={() => setBibDlg(null)} onOk={(ns) => { setBibDlg(null); const old = bibDlg.tag; if (ns.tag !== old) citeEls().forEach((el) => { const r = parseCite(el.dataset.instr ?? ''); if (r.tags.includes(old)) { const r2 = { ...r, tags: r.tags.map((x) => (x === old ? ns.tag : x)) }; el.dataset.instr = citeInstr(r2); el.dataset.cite = r2.tags.join(';'); } }); setBibAll({ ...bibRef.current, sources: src ? bibRef.current.sources.map((x) => (x.tag === old ? ns : x)) : [...bibRef.current.sources, ns] }); }} />; })()}
+        {bibDlg?.k === 'cite' && <CiteEditDialog init={parseCite(bibDlg.el.dataset.instr ?? '')} onClose={() => setBibDlg(null)} onOk={(r) => { const el = bibDlg.el; setBibDlg(null); el.dataset.instr = citeInstr(r); refreshBib(); }} />}
+        {bibDlg?.k === 'mgr' && <SourceManager current={bib.sources} master={bibMaster} style={bib.style} cited={new Set(citedTags())} onClose={() => setBibDlg(null)} onApply={(cur, mas) => { setBibDlg(null); setBibMaster(mas); saveMaster(mas); setBibAll({ ...bibRef.current, sources: cur }); }} />}
         {eqSaveDlg && <EqSaveDialog lin={eqSaveDlg.dataset.lin ?? ''} disp={eqSaveDlg.classList.contains('disp')} onClose={() => setEqSaveDlg(null)} onSave={(name) => { const v = [...myEqs.filter((q) => q.name !== name), { name, lin: eqSaveDlg.dataset.lin ?? '', disp: eqSaveDlg.classList.contains('disp') }]; setMyEqs(v); saveMyEqs(v); setEqSaveDlg(null); notify(`Đã lưu phương trình "${name}" vào Chèn › Phương trình › Phương trình của tôi.`); }} />}
         {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}

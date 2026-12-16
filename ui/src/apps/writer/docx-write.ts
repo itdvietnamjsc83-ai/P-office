@@ -4,6 +4,7 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { bibSig, newGuid, sourcesXml } from './biblio';
 import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { pgBordersXml, sameBorder, withPgBorders } from './pgborders';
@@ -199,6 +200,12 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       const nm = el.getAttribute('data-mf')!;
       const instr = el.getAttribute('data-instr') || ` MERGEFIELD ${/\s/.test(nm) ? `"${nm}"` : nm} \\* MERGEFORMAT `;
       out.xml.push(`<w:fldSimple w:instr="${esc(instr)}">${runXml(`«${nm}»`, f)}</w:fldSimple>`);
+      out.hasText = true; continue;
+    }
+    if (cls.contains('cite') && el.getAttribute('data-instr')) {
+      // trích dẫn như Word: điều khiển nội dung w:citation bọc trường CITATION
+      const instr = el.getAttribute('data-instr')!;
+      out.xml.push(`<w:sdt><w:sdtPr><w:id w:val="${100000 + ++c.bookmarkId}"/><w:citation/></w:sdtPr><w:sdtContent><w:fldSimple w:instr=" ${esc(instr)} ">${runXml(el.textContent ?? '', f) || '<w:r><w:t/></w:r>'}</w:fldSimple></w:sdtContent></w:sdt>`);
       out.hasText = true; continue;
     }
     if (cls.contains('fld')) {
@@ -509,6 +516,27 @@ function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
     out.push(`<w:p><w:pPr><w:pStyle w:val="TOC${l}"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${c.textWidthTw}"/></w:tabs></w:pPr>${i === 0 ? begin : ''}${runXml(text, f)}${page ? `<w:r>${rPrXml(f)}<w:tab/></w:r>${runXml(page, f)}` : ''}${i === rows.length - 1 ? end : ''}</w:p>`);
   });
 }
+/** Tài liệu tham khảo: khối w:sdt (Bibliographies) gồm tiêu đề Heading 1 + trường BIBLIOGRAPHY, mỗi mục một đoạn kiểu Bibliography;
+ *  khối đọc từ Word chưa đổi nội dung → ghi lại XML gốc */
+function biblioXml(c: Ctx, el: HTMLElement, out: string[]) {
+  const k = el.getAttribute('data-kobj'); const orig = k ? c.m.objs?.[k] : undefined;
+  if (orig && el.getAttribute('data-sig') === bibSig(el.innerHTML)) { out.push(orig); return; }
+  const head = el.querySelector('.biblio-h')?.textContent ?? '';
+  const entries = Array.from(el.querySelectorAll<HTMLElement>('.biblio-e:not(.empty)'));
+  const num = entries.some((e) => e.classList.contains('num'));
+  const ind = num ? '<w:ind w:left="567" w:hanging="567"/>' : '<w:ind w:left="720" w:hanging="720"/>';
+  const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> BIBLIOGRAPHY </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+  const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const paras: string[] = [];
+  if (head) paras.push(`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${runXml(head, {})}</w:p>`);
+  if (!entries.length) paras.push(`<w:p>${begin}${runXml('Không có nguồn nào trong tài liệu hiện tại.', {})}${end}</w:p>`);
+  entries.forEach((e, i) => {
+    const o: Inline = { xml: [], hasText: false };
+    inlineXml(c, Array.from(e.childNodes), {}, o, {});
+    paras.push(`<w:p><w:pPr><w:pStyle w:val="Bibliography"/>${ind}</w:pPr>${i === 0 ? begin : ''}${o.xml.join('')}${i === entries.length - 1 ? end : ''}</w:p>`);
+  });
+  out.push(`<w:sdt><w:sdtPr><w:id w:val="${100000 + ++c.bookmarkId}"/><w:docPartObj><w:docPartGallery w:val="Bibliographies"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>${paras.join('')}</w:sdtContent></w:sdt>`);
+}
 function blockXml(c: Ctx, el: HTMLElement, out: string[], inh: RunFmt = {}) {
   const tag = el.tagName.toLowerCase();
   if (tag === 'table') { tableXml(c, el as HTMLTableElement, out); return; }
@@ -523,6 +551,7 @@ function blockXml(c: Ctx, el: HTMLElement, out: string[], inh: RunFmt = {}) {
     return;
   }
   if (el.classList.contains('toc')) { tocXml(c, el, out); return; }
+  if (el.classList.contains('biblio')) { biblioXml(c, el, out); return; }
   if (el.classList.contains('footnotes') || el.classList.contains('obj-layer')) return;
   if (tag === 'hr') { out.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>'); return; }
   if (tag === 'div' || tag === 'section' || tag === 'blockquote' || tag === 'figure' || tag === 'article') {
@@ -908,6 +937,18 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
   if (coreOrig) c.parts['docProps/core.xml'] = coreOrig.replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${now}$2`).replace(/(<dc:title>)[^<]*(<\/dc:title>)/, `$1${escT(title)}$2`);
   else c.parts['docProps/core.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escT(title)}</dc:title><dc:creator>P.Office Writer</dc:creator><cp:lastModifiedBy>P.Office Writer</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
   if (!zip.file('docProps/app.xml')) c.parts['docProps/app.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>P.Office Writer</Application></Properties>`;
+  // --- nguồn trích dẫn: customXml/itemN.xml (b:Sources) như Word ---
+  if (m.sources && (m.sources.length || m.bibPart)) {
+    const xml = sourcesXml(m.sources, m.bibStyle ?? 'APA');
+    if (m.bibPart && zip.file(m.bibPart)) c.parts[m.bibPart] = xml;
+    else {
+      let n = 1; while (zip.file(`customXml/item${n}.xml`) || zip.file(`customXml/itemProps${n}.xml`)) n++;
+      c.parts[`customXml/item${n}.xml`] = xml;
+      c.parts[`customXml/itemProps${n}.xml`] = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<ds:datastoreItem ds:itemID="${newGuid()}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"/></ds:schemaRefs></ds:datastoreItem>`;
+      c.parts[`customXml/_rels/item${n}.xml.rels`] = writeRels([{ id: 'rId1', type: REL('customXmlProps'), target: `itemProps${n}.xml` }]);
+      c.rels.push({ id: 'rId' + c.nextRel++, type: REL('customXml'), target: `../customXml/item${n}.xml` });
+    }
+  }
   // --- gói ---
   zip.file(docPart, documentXml);
   for (const [p, x] of Object.entries(c.parts)) zip.file(p, x);
@@ -927,6 +968,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
   ov('docProps/core.xml', CT_OVR.core); ov('docProps/app.xml', CT_OVR.app);
   zip.forEach((p) => { if (/^word\/header[^/]*\.xml$/.test(p)) overrides.set('/' + p, CT_OVR.header); if (/^word\/footer[^/]*\.xml$/.test(p)) overrides.set('/' + p, CT_OVR.footer); });
   zip.forEach((p) => { if (/^word\/charts\/[^/]*\.xml$/.test(p) && !overrides.has('/' + p)) overrides.set('/' + p, CHART_CT); });
+  zip.forEach((p) => { if (/^customXml\/itemProps\d+\.xml$/.test(p) && !overrides.has('/' + p)) overrides.set('/' + p, 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml'); });
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });

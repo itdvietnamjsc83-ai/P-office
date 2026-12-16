@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
@@ -17,7 +18,7 @@ import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import {
   type DocComment, type DocxFile, type HF, type HFAll, type Rel, type Slots,
-  BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
+  BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, W_NS, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
 } from './docx-common';
 
 type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean; hidden?: boolean; isDefault?: boolean };
@@ -423,7 +424,7 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
       continue;
     }
     if (ln === 'sdt' || ln === 'smartTag' || ln === 'customXml' || ln === 'dir' || ln === 'bdo') {
-      if (ln === 'sdt') unsup(c, 'Điều khiển nội dung (hiển thị nội dung bên trong)');
+      if (ln === 'sdt' && !kid(kid(n, 'sdtPr'), 'citation')) unsup(c, 'Điều khiển nội dung (hiển thị nội dung bên trong)');
       const content = ln === 'sdt' ? kid(n, 'sdtContent') : n;
       convertRuns(c, Array.from((content ?? n).children), pStyle, base, flow, state); continue;
     }
@@ -442,6 +443,12 @@ function fieldHtml(instr: string, result: string): string {
     const m = /^\s*MERGEFIELD\s+(?:"([^"]+)"|([^\s\\]+))/i.exec(instr);
     if (m) { const nm = escHtml(m[1] ?? m[2]); return `<span class="fld mf" data-mf="${nm}" data-instr="${escHtml(instr)}" contenteditable="false">«${nm}»</span>`; }
   }
+  if (key === 'CITATION') {
+    // trích dẫn (Tham chiếu › Chèn trích dẫn): giữ mã trường, chữ hiển thị là kết quả đã lưu
+    const tags = parseCite(instr).tags;
+    return `<span class="fld cite" contenteditable="false" data-cite="${escHtml(tags.join(';'))}" data-instr="${escHtml(instr)}">${result.replace(/<[^>]+>/g, '') || '(' + escHtml(tags[0] ?? '?') + ')'}</span>`;
+  }
+  if (key === 'BIBLIOGRAPHY') return result;
   if (key === 'TOC') { const tof = /\\c\s+"([^"]+)"/.exec(instr); return `<div class="toc${tof ? ' tof' : ''}" contenteditable="false" data-toc="3"${tof ? ` data-tof="${escHtml(tof[1])}"` : ''} data-instr="${escHtml(instr)}"></div>`; }
   return `<span class="fld" data-instr="${escHtml(instr)}">${result}</span>`;
 }
@@ -713,11 +720,26 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   b.raw(`<table class="tb"${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
+/** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */
+const bibGallery = (sdt: Element) => at(kid(kid(kid(sdt, 'sdtPr'), 'docPartObj'), 'docPartGallery'), 'val') === 'Bibliographies';
+function biblioFromSdt(c: Ctx, sdt: Element): string {
+  const id = 'k' + (Object.keys(c.objs).length + 1);
+  c.objs[id] = ser(sdt);
+  const paras = Array.from(sdt.getElementsByTagNameNS(W_NS, 'p'));
+  const txt = (p: Element) => Array.from(p.getElementsByTagNameNS(W_NS, 't')).map((t) => t.textContent ?? '').join('').trim();
+  const hasBibField = (p: Element) => Array.from(p.getElementsByTagNameNS(W_NS, 'instrText')).some((t) => /BIBLIOGRAPHY/i.test(t.textContent ?? '')) || Array.from(p.getElementsByTagNameNS(W_NS, 'fldSimple')).some((f) => /BIBLIOGRAPHY/i.test(at(f, 'instr') ?? ''));
+  const fi = paras.findIndex(hasBibField);
+  const head = fi > 0 ? txt(paras[0]) : '';
+  const entries = (fi >= 0 ? paras.slice(fi) : paras.slice(head ? 1 : 0)).map(txt).filter(Boolean);
+  const inner = `${head ? `<p class="biblio-h">${escHtml(head)}</p>` : ''}${entries.map((e) => `<p class="biblio-e">${escHtml(e)}</p>`).join('')}`;
+  return `<div class="biblio" contenteditable="false" data-biblio="${escHtml(head)}" data-kobj="${id}" data-sig="${escHtml(bibSig(inner))}">${inner}</div>`;
+}
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
   for (const n of nodes) {
     const ln = n.localName;
     if (ln === 'p') convertParagraph(c, n, b);
     else if (ln === 'tbl') convertTable(c, n, b);
+    else if (ln === 'sdt' && bibGallery(n)) b.raw(biblioFromSdt(c, n));
     else if (ln === 'sdt') { unsup(c, 'Điều khiển nội dung (hiển thị nội dung bên trong)'); convertBlocks(c, Array.from(kid(n, 'sdtContent')?.children ?? []), b); }
     else if (ln === 'customXml' || ln === 'smartTag') convertBlocks(c, Array.from(n.children), b);
     else if (ln === 'oMathPara' || ln === 'oMath') b.raw(`<p>${eqFromOmml(c, n)}</p>`);
@@ -1063,7 +1085,14 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const unsupported = Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k));
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   const html = html0;
+  // nguồn trích dẫn (customXml/itemN.xml chứa b:Sources như Word)
+  let bib: { style: BibStyle; sources: BibSource[] } | null = null; let bibPart: string | undefined;
+  for (const pth of Object.keys(zip.files).filter((x) => /^customXml\/item\d+\.xml$/i.test(x)).sort()) {
+    const x = await text(pth); if (!x || !x.includes('bibliography')) continue;
+    const r = readSources(x); if (r) { bib = r; bibPart = pth; break; }
+  }
   return {
+    ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
     html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     keep: bytes, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
