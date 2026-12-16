@@ -474,7 +474,10 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     }
     // cập nhật bộ đếm ô mở rộng sau mỗi hàng
     for (let i = open.length - 1; i >= 0; i--) { const o = open[i] as unknown as { n: number; cell: HTMLElement }; if (o.cell !== undefined && cells.includes(o.cell as HTMLElement)) continue; o.n = (o.n ?? 1) - 1; if (o.n <= 0) open.splice(i, 1); }
-    const trPr = (tr.parentElement?.tagName.toLowerCase() === 'thead' || (ri === 0 && cells.some((x) => x.getAttribute('data-hdr') === '1'))) ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
+    const isHdr = tr.parentElement?.tagName.toLowerCase() === 'thead' || (ri === 0 && cells.some((x) => x.getAttribute('data-hdr') === '1'));
+    // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
+    const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
+    const trPr = isHdr || hPt ? `<w:trPr>${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="atLeast"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
     trs.push(`<w:tr>${trPr}${tcs.join('')}</w:tr>`);
   });
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);

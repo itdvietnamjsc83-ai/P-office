@@ -61,6 +61,7 @@ import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
+import { DrawTableLayer } from './writer/draw-table-layer';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
 import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
@@ -332,6 +333,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   gridOnRef.current = grid.on && grid.pitch === 'line' && grid.mode === 'lines';
   const [showMarks, setShowMarks] = useState(false);
   // Ranh giới văn bản: khung vùng soạn thảo của trang (như Word) hoặc khung từng đoạn; mặc định bật, ghi nhớ lựa chọn
+  // Vẽ bảng bằng bút / Tẩy (như Word)
+  const [drawTbl, setDrawTbl] = useState<'draw' | 'erase' | null>(null);
   const [tblGrid, setTblGrid] = useState(() => localStorage.getItem('poffice.writer.tblGrid') !== '0');
   useEffect(() => localStorage.setItem('poffice.writer.tblGrid', tblGrid ? '1' : '0'), [tblGrid]);
   // Ranh giới văn bản mặc định như Word 2013 trở lên: khung từng đoạn văn (khóa mới v2 – bản cũ mặc định khung vùng soạn thảo; giữ bật/tắt cũ)
@@ -2824,7 +2827,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { sep: true },
       { label: 'Đường kẻ ngang', onClick: () => insertHTML('<hr class="hr-line"><p><br></p>') },
       { sep: true },
-      { label: 'Vẽ bảng', onClick: soon('Vẽ bảng bằng bút (P2)') },
+      { label: 'Vẽ bảng', icon: lucideMenuIcon(Pencil), checked: drawTbl === 'draw', onClick: () => setDrawTbl((m) => (m === 'draw' ? null : 'draw')) },
       { label: 'Xem đường lưới bảng', checked: tblGrid, onClick: () => setTblGrid((v) => !v) },
       { label: 'Viền trang…', onClick: () => { setBorderScope('all'); setDialog('border'); } },
     ];
@@ -2925,7 +2928,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Chèn bảng…', onClick: () => setDialog('table') },
           { label: 'Bảng nhanh: Dự toán (STT, Nội dung, ĐVT, SL, Đơn giá, Thành tiền)', onClick: () => insertHTML('<table class="t-blue"><tr><th>STT</th><th>Nội dung</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>' + '<tr><td>1</td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td></tr>'.repeat(3) + '</table><p><br></p>') },
           { label: 'Bảng nhanh: Lịch tháng', onClick: () => insertHTML('<table class="t-grid"><tr>' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<th>${d}</th>`).join('') + '</tr>' + Array.from({ length: 5 }, (_, w) => '<tr>' + Array.from({ length: 7 }, (_, d) => `<td>${w * 7 + d + 1 <= 31 ? w * 7 + d + 1 : ''}</td>`).join('') + '</tr>').join('') + '</table><p><br></p>') },
-          { label: 'Vẽ bảng', onClick: soon('Vẽ bảng bằng bút (P2)') },
+          { label: 'Vẽ bảng', icon: lucideMenuIcon(Pencil), checked: drawTbl === 'draw', onClick: () => setDrawTbl((m) => (m === 'draw' ? null : 'draw')) },
           { label: 'Chuyển văn bản thành bảng…', onClick: openTextToTable },
         ] })] },
         { id: 'illus', label: 'Minh họa', items: [
@@ -3265,6 +3268,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         { id: 'tsel', label: 'Bảng', items: [big({ id: 'tselect', label: 'Chọn', icon: MousePointer2, menu: [
           { label: 'Chọn ô', onClick: tableAction('selCell') }, { label: 'Chọn cột', onClick: tableAction('selCol') }, { label: 'Chọn hàng', onClick: tableAction('selRow') }, { label: 'Chọn bảng', onClick: tableAction('selTable') },
         ] })] },
+        { id: 'tdraw', label: 'Vẽ', items: [
+          big({ id: 'tdrawbtn', label: 'Vẽ bảng', icon: Pencil, active: drawTbl === 'draw', tip: 'Vẽ bảng: kéo để vẽ khung bảng, kẻ đường ngang/dọc trong bảng để tách ô (Esc để thoát)', onClick: () => setDrawTbl((m) => (m === 'draw' ? null : 'draw')) }),
+          big({ id: 'terase', label: 'Tẩy', icon: Eraser, active: drawTbl === 'erase', tip: 'Tẩy: bấm lên đường kẻ giữa hai ô để gộp ô (Esc để thoát)', onClick: () => setDrawTbl((m) => (m === 'erase' ? null : 'erase')) }),
+        ] },
         { id: 'rc', label: 'Hàng và cột', items: [
           big({ id: 'tdel', label: 'Xóa', icon: Trash2, menu: [
             { label: 'Xóa nội dung ô', onClick: tableAction('clear') }, { label: 'Xóa cột', onClick: tableAction('delCol') }, { label: 'Xóa hàng', onClick: tableAction('delRow') }, { label: 'Xóa bảng', onClick: tableAction('delTable') },
@@ -3804,7 +3811,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} onChange={objChanged} />}
-          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments'} />}
+          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
+          {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
         {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}

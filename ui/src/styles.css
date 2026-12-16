@@ -1830,3 +1830,7 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 /* Sparkline (L7): vẽ trong ô, sau chữ; nhóm đang chọn có viền xanh như Excel */
 .cells td > svg.spark { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .cells td.spk-grp { box-shadow: inset 0 0 0 1px #4472c4; }
+/* Vẽ bảng bằng bút (L8): khung/đường xem trước khi kéo */
+.draw-tbl-layer { background: transparent; touch-action: none; }
+.draw-tbl-prev { position: absolute; border: 1px dashed #111; pointer-events: none; }
+.draw-tbl-prev.line { border-width: 1px 0 0 1px; }
