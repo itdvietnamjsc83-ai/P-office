@@ -66,6 +66,8 @@ export function Dialog(props: {
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** nền không tối (hộp thoại có xem trước trực tiếp trên trang tính, như Định dạng có điều kiện) */
+  clear?: boolean;
 }) {
   const me = useRef({});
   useEffect(() => {
@@ -80,7 +82,7 @@ export function Dialog(props: {
     return () => window.removeEventListener('keydown', k);
   }, [props]);
   return (
-    <div className="dlg-backdrop" onMouseDown={props.onClose}>
+    <div className={'dlg-backdrop' + (props.clear ? ' clear' : '')} onMouseDown={props.onClose}>
       <div className="dlg" style={{ width: props.width ?? 520 }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <span>{props.title}</span>

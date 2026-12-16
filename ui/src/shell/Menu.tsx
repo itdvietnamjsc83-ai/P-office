@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { autoIcon } from './menu-icons';
 import { fmtShortcut } from './shortcuts';
 
@@ -22,7 +22,16 @@ export interface MenuItem {
   icon?: ReactNode;
   /** dòng mô tả ngắn dưới tiêu đề */
   desc?: string;
+  /** menu con (như Excel: Định dạng có điều kiện › Quy tắc tô sáng ô ▸): rê chuột hoặc bấm để mở; subCols: dạng lưới (thư viện) */
+  sub?: MenuItem[] | (() => MenuItem[]);
+  subCols?: number;
+  /** thư viện kiểu Excel: chỉ hiện hình xem trước, tên hiện khi rê chuột */
+  compact?: boolean;
+  /** rê chuột vào/ra mục (xem trước trực tiếp như Excel: thanh dữ liệu, thang màu… hiện ngay trên vùng chọn) */
+  hover?: (on: boolean) => void;
 }
+/** menu đang mở theo thứ tự (menu con sau cùng) – Esc chỉ đóng menu trên cùng */
+const MENU_STACK: object[] = [];
 
 /** Menu nổi đặt tại tọa độ màn hình; tự đóng khi bấm ra ngoài hoặc Esc */
 /** bấm lại đúng nút đã mở menu thì chỉ đóng (như Office), không mở lại ngay */
@@ -31,15 +40,30 @@ const markToggle = (el: HTMLElement) => { toggled = { el, at: Date.now() }; };
 /** true nếu cú bấm này trên nút vừa đóng menu của chính nó – nút không mở lại menu */
 export const justClosedBy = (el: HTMLElement | null) => !!el && !!toggled && toggled.el === el && Date.now() - toggled.at < 600;
 
-export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number; anchor?: HTMLElement | null }) {
+export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number; anchor?: HTMLElement | null; /** chọn một mục: đóng cả chuỗi menu (menu con) */ onPick?: () => void; /** menu con: tràn phải thì đặt cạnh phải tại altX */ altX?: number; onHover?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: p.x, y: p.y });
+  const [subOpen, setSubOpen] = useState<null | { i: number; x: number; y: number; altX: number }>(null);
+  const subTimer = useRef(0);
+  const me = useRef({});
+  /** mục đang được rê chuột có xem trước trực tiếp: đóng menu thì tắt xem trước */
+  const hovered = useRef<{ i: number; fn: (on: boolean) => void } | null>(null);
+  useEffect(() => { const tok = me.current; MENU_STACK.push(tok); return () => { const i = MENU_STACK.lastIndexOf(tok); if (i >= 0) MENU_STACK.splice(i, 1); clearTimeout(subTimer.current); hovered.current?.fn(false); hovered.current = null; }; }, []);
+  const hoverOn = (i: number, it: MenuItem) => { if (hovered.current?.i === i) return; hovered.current?.fn(false); hovered.current = it.hover ? { i, fn: it.hover } : null; it.hover?.(true); };
+  const hoverOff = (i: number) => { if (hovered.current?.i === i) { hovered.current.fn(false); hovered.current = null; } };
+  const pick = p.onPick ?? p.onClose;
+  const openSub = (i: number, el: HTMLElement, now = false) => {
+    clearTimeout(subTimer.current);
+    const go = () => { const r = el.getBoundingClientRect(); setSubOpen({ i, x: r.right - 3, y: r.top - 5, altX: r.left + 3 }); };
+    if (now) go(); else subTimer.current = window.setTimeout(go, 140);
+  };
+  const leaveSub = () => { clearTimeout(subTimer.current); subTimer.current = window.setTimeout(() => setSubOpen(null), 220); };
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     let { x, y } = { x: p.x, y: p.y };
-    if (x + r.width > window.innerWidth - 4) x = Math.max(4, window.innerWidth - r.width - 4);
+    if (x + r.width > window.innerWidth - 4) x = p.altX !== undefined && p.altX - r.width >= 4 ? p.altX - r.width : Math.max(4, window.innerWidth - r.width - 4);
     if (y + r.height > window.innerHeight - 4) y = Math.max(4, window.innerHeight - r.height - 4);
     setPos({ x, y });
   }, [p.x, p.y]);
@@ -57,7 +81,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
       }
     };
     // Esc chỉ đóng menu (không đóng luôn hộp thoại phía sau): bắt ở pha capture và chặn lan truyền
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && MENU_STACK[MENU_STACK.length - 1] === me.current) { e.stopImmediatePropagation(); close(); } };
     // như Office: chuyển sang cửa sổ/ứng dụng khác, đổi cỡ cửa sổ hay cuộn vùng phía sau cũng đóng menu
     const blur = () => close();
     const scroll = (e: Event) => { if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) close(); };
@@ -87,6 +111,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
       className={'pop-menu' + (gridded ? ' gridded' : '')}
       style={{ left: pos.x, top: pos.y, minWidth: p.minWidth, gridTemplateColumns: gridded ? `repeat(${p.cols}, auto)` : undefined }}
       onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={p.onHover}
       role="menu"
     >
       {p.items.map((it0, i) => {
@@ -96,20 +121,35 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
         if (it.header) return <div key={i} className="pm-head">{it.label}</div>;
         if (it.swatch) return (
           <button key={i} role="menuitem" className={'pm-sw' + (it.checked ? ' on' : '')} title={it.label} aria-label={it.label} style={{ background: it.swatch }}
-            onClick={() => { p.onClose(); it.onClick?.(); }} />
+            onClick={() => { pick(); it.onClick?.(); }} />
+        );
+        if (it.sub) return (
+          <button key={i} role="menuitem" aria-haspopup="menu" aria-expanded={subOpen?.i === i} className={'pm-item has-sub' + (subOpen?.i === i ? ' open' : '')} disabled={it.disabled}
+            onMouseEnter={(e) => openSub(i, e.currentTarget)} onClick={(e) => openSub(i, e.currentTarget, true)}>
+            <span className={'pm-check' + (it.icon ? ' has-ico' : '')}>{it.icon}</span>
+            <span className="pm-label">{it.label}</span>
+            <span className="pm-sub-ar"><ChevronRight size={13} /></span>
+          </button>
         );
         return (
           <button
             key={i}
             role="menuitem"
-            className={'pm-item' + (it.preview ? ' has-prev' : '') + (it.desc ? ' rich' : '')}
+            className={'pm-item' + (it.preview ? ' has-prev' : '') + (it.compact ? ' compact' : '') + (it.desc ? ' rich' : '')}
             disabled={it.disabled}
+            onMouseEnter={() => { if (subOpen) leaveSub(); hoverOn(i, it0); }}
+            onMouseLeave={() => hoverOff(i)}
+            title={it.compact ? it.label : undefined}
+            aria-label={it.compact ? it.label : undefined}
             onClick={() => {
-              p.onClose();
+              hoverOff(i);
+              pick();
               it.onClick?.();
             }}
           >
-            {it.preview ? (
+            {it.preview && it.compact ? (
+              <span className="pm-prev">{it.preview}</span>
+            ) : it.preview ? (
               <>
                 <span className="pm-prev">{it.preview}</span>
                 <span className="pm-cap">{it.label}</span>
@@ -135,6 +175,10 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
           </button>
         );
       })}
+      {subOpen && p.items[subOpen.i]?.sub && (() => {
+        const s = p.items[subOpen.i].sub!;
+        return <PopupMenu key={subOpen.i} x={subOpen.x} y={subOpen.y} altX={subOpen.altX} items={typeof s === 'function' ? s() : s} cols={p.items[subOpen.i].subCols} onClose={() => setSubOpen(null)} onPick={pick} onHover={() => clearTimeout(subTimer.current)} />;
+      })()}
     </div>
   );
 }

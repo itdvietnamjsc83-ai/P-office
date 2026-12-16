@@ -2,7 +2,8 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
-import type { SheetData, Cell, Style, Rect, CF, Valid, Outline, Setup, BorderK } from './model';
+import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK } from './model';
+import { fmtOfRule } from './cf';
 import { defaultSetup, scaleOf } from './model';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
 import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
@@ -127,8 +128,8 @@ const builtinIdOf = (code: string): number | undefined => { for (const k in BUIL
 
 /* ---------- kiểu ô ---------- */
 interface XfInfo { style: Style; numFmt?: string }
-function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfFills: (string | undefined)[]; defFont?: { name: string; size: number } } {
-  if (!xml) return { xfs: [{ style: {} }], dxfFills: [] };
+function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfs: CfFmt[]; defFont?: { name: string; size: number } } {
+  if (!xml) return { xfs: [{ style: {} }], dxfs: [] };
   const root = parseXml(xml).documentElement;
   const numFmts: Record<number, string> = { ...BUILTIN_FMT };
   kids(kid(root, 'numFmts'), 'numFmt').forEach((n) => { numFmts[atn(n, 'numFmtId')!] = at(n, 'formatCode') ?? 'General'; });
@@ -160,8 +161,19 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     if (fmt) st.fmt = fmt;
     return { style: st, numFmt: code };
   });
-  const dxfFills = kids(kid(root, 'dxfs'), 'dxf').map((d) => colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'bgColor'), theme) ?? colorOf(kid(kid(kid(d, 'fill'), 'patternFill'), 'fgColor'), theme));
-  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfFills, defFont: f0 };
+  // định dạng của quy tắc định dạng có điều kiện (dxf): màu chữ, đậm/nghiêng/gạch chân/gạch ngang, nền, viền
+  const on = (e: Element | null) => !!e && at(e, 'val') !== '0' && at(e, 'val') !== 'false' && at(e, 'val') !== 'none';
+  const dxfs = kids(kid(root, 'dxfs'), 'dxf').map((d): CfFmt => {
+    const o: CfFmt = {};
+    const f = kid(d, 'font');
+    if (f) { const c = colorOf(kid(f, 'color'), theme); if (c) o.color = c; if (on(kid(f, 'b'))) o.b = true; if (on(kid(f, 'i'))) o.i = true; if (on(kid(f, 'u'))) o.u = true; if (on(kid(f, 'strike'))) o.s = true; }
+    const pf = kid(kid(d, 'fill'), 'patternFill');
+    if (pf && at(pf, 'patternType') !== 'none') { const c = colorOf(kid(pf, 'bgColor'), theme) ?? colorOf(kid(pf, 'fgColor'), theme); if (c) o.fill = c; }
+    const bd = kid(d, 'border');
+    if (bd) { const side = ['left', 'right', 'top', 'bottom'].map((n) => kid(bd, n)).find((e) => e && at(e, 'style') && at(e, 'style') !== 'none'); if (side) o.border = colorOf(kid(side, 'color'), theme) ?? '#000000'; }
+    return o;
+  });
+  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfs, defFont: f0 };
 }
 
 /* ---------- chuỗi dùng chung ---------- */
@@ -211,7 +223,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const wbRels = readRels(await text(relsPath(wbPath)));
   const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
   const theme = readTheme(await text(partOf('theme')));
-  const { xfs, dxfFills, defFont } = readStyles(await text(partOf('styles')), theme);
+  const { xfs, dxfs, defFont } = readStyles(await text(partOf('styles')), theme);
   const sst = readSst(await text(partOf('sharedStrings')));
   const unsupported = new Set<string>();
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
@@ -347,22 +359,23 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     }
     // định dạng có điều kiện
     const cfs: CF[] = []; const rawCf: string[] = [];
-    kids(ws, 'conditionalFormatting').forEach((cfe) => {
-      const sq = (at(cfe, 'sqref') ?? '').split(' ')[0]; const rect = rectOf(sq); if (!rect) return;
-      let mapped = false;
-      kids(cfe, 'cfRule').forEach((rule) => {
-        const type = at(rule, 'type'), op = at(rule, 'operator');
-        const f1 = kid(rule, 'formula')?.textContent ?? '';
-        if (type === 'cellIs' && (op === 'greaterThan' || op === 'lessThan') && !isNaN(+f1)) { cfs.push({ ...rect, type: op === 'greaterThan' ? 'gt' : 'lt', v: +f1 }); mapped = true; }
-        else if (type === 'dataBar') { cfs.push({ ...rect, type: 'bar' }); mapped = true; }
-        else if (type === 'colorScale') { cfs.push({ ...rect, type: 'scale' }); mapped = true; }
-        else if (type === 'duplicateValues') { cfs.push({ ...rect, type: 'dup' }); mapped = true; }
-        else if (type === 'iconSet') { cfs.push({ ...rect, type: 'icons' }); mapped = true; }
+    {
+      // thanh dữ liệu Excel 2010+: kiểu tô đặc/chuyển sắc nằm ở phần mở rộng x14 của trang tính (nối bằng x14:id)
+      const x14bars = new Map<string, Element>();
+      Array.from(ws.getElementsByTagNameNS('*', 'cfRule')).forEach((e) => { if (e.namespaceURI !== ws.namespaceURI && at(e, 'type') === 'dataBar' && at(e, 'id')) x14bars.set(at(e, 'id')!, e); });
+      const list: { prio: number; rule: CF }[] = [];
+      kids(ws, 'conditionalFormatting').forEach((cfe) => {
+        const areas = (at(cfe, 'sqref') ?? '').split(/\s+/).map(cfArea).filter((x): x is Rect => !!x);
+        if (!areas.length) return;
+        kids(cfe, 'cfRule').forEach((rule) => {
+          const x = cfFromXml(rule, areas, dxfs, x14bars, (e) => colorOf(e, theme));
+          if (x) list.push({ prio: atn(rule, 'priority') ?? 999, rule: x });
+          else rawCf.push(`<conditionalFormatting sqref="${esc(at(cfe, 'sqref') ?? '')}">${ser(rule)}</conditionalFormatting>`);
+        });
       });
-      if (!mapped) rawCf.push(ser(cfe));
-    });
+      list.sort((a, b) => a.prio - b.prio).forEach((x) => cfs.push(x.rule));
+    }
     if (cfs.length) sd.cf = cfs;
-    void dxfFills;
     // xác thực dữ liệu
     const valids: Valid[] = []; const rawDv: string[] = [];
     kids(kid(ws, 'dataValidations'), 'dataValidation').forEach((dv) => {
@@ -490,6 +503,163 @@ export function rectOf(ref: string): Rect | null {
   return { r0: Math.min(p[0], q[0]), c0: Math.min(p[1], q[1]), r1: Math.max(p[0], q[0]), c1: Math.max(p[1], q[1]) };
 }
 const refOf = (x: Rect) => `${addr(x.r0, x.c0)}:${addr(x.r1, x.c1)}`;
+
+/* ---------- định dạng có điều kiện ↔ cfRule ---------- */
+/** "A1:B5", "A1", "A:A" (cả cột), "3:3" (cả hàng) → vùng */
+function cfArea(ref: string): Rect | null {
+  const s = ref.replace(/\$/g, '');
+  let m = /^([A-Z]{1,3}):([A-Z]{1,3})$/i.exec(s);
+  if (m) { const a = parseAddr(m[1] + '1')![1], b = parseAddr(m[2] + '1')![1]; return { r0: 0, r1: 1048575, c0: Math.min(a, b), c1: Math.max(a, b) }; }
+  m = /^(\d+):(\d+)$/.exec(s);
+  if (m) return { r0: Math.min(+m[1], +m[2]) - 1, r1: Math.max(+m[1], +m[2]) - 1, c0: 0, c1: 16383 };
+  return rectOf(s);
+}
+const CELLIS: Record<string, CF['type']> = { greaterThan: 'gt', lessThan: 'lt', greaterThanOrEqual: 'ge', lessThanOrEqual: 'le', equal: 'eq', notEqual: 'ne', between: 'between', notBetween: 'notBetween' };
+const PERIOD_F: Record<string, string> = {
+  yesterday: 'FLOOR(@,1)=TODAY()-1', today: 'FLOOR(@,1)=TODAY()', tomorrow: 'FLOOR(@,1)=TODAY()+1',
+  last7Days: 'AND(TODAY()-FLOOR(@,1)<=6,FLOOR(@,1)<=TODAY())',
+  lastWeek: 'AND(TODAY()-ROUNDDOWN(@,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(@,0)<(WEEKDAY(TODAY())+7))',
+  thisWeek: 'AND(TODAY()-ROUNDDOWN(@,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(@,0)-TODAY()<=7-WEEKDAY(TODAY()))',
+  nextWeek: 'AND(ROUNDDOWN(@,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(@,0)-TODAY()<(15-WEEKDAY(TODAY())))',
+  lastMonth: 'AND(MONTH(@)=MONTH(EDATE(TODAY(),0-1)),YEAR(@)=YEAR(EDATE(TODAY(),0-1)))',
+  thisMonth: 'AND(MONTH(@)=MONTH(TODAY()),YEAR(@)=YEAR(TODAY()))',
+  nextMonth: 'AND(MONTH(@)=MONTH(EDATE(TODAY(),0+1)),YEAR(@)=YEAR(EDATE(TODAY(),0+1)))',
+};
+/** toán hạng trong tệp (công thức Excel) → cách ghi của P.Office: số giữ nguyên, "chữ" giữ ngoặc kép, còn lại thành =công thức */
+const operandFromX = (f: string) => (/^-?\d+(\.\d+)?(E[+-]?\d+)?$/i.test(f.trim()) || /^".*"$/.test(f.trim()) ? f.trim() : '=' + f.trim());
+const operandToX = (s: string) => { const t = s.trim(); if (t.startsWith('=')) return t.slice(1); if (t !== '' && !isNaN(+t)) return t; if (/^".*"$/.test(t)) return t; return `"${t.replace(/"/g, '""')}"`; };
+function cfFromXml(rule: Element, areas: Rect[], dxfs: CfFmt[], x14bars: Map<string, Element>, col: (e: Element | null) => string | undefined): CF | null {
+  const type = at(rule, 'type') ?? '';
+  const base: CF = { ...areas[0], type: 'gt' };
+  if (areas.length > 1) base.more = areas.slice(1);
+  const d = atn(rule, 'dxfId'); if (d !== undefined && dxfs[d]) base.fmt = { ...dxfs[d] };
+  if (at(rule, 'stopIfTrue') === '1' || at(rule, 'stopIfTrue') === 'true') base.stop = true;
+  const fs = kids(rule, 'formula').map((e) => e.textContent ?? '');
+  const sv = (e: Element | null) => (at(e, 'showValue') === '0' || at(e, 'showValue') === 'false' ? { showValue: false } : {});
+  const cfvos = (e: Element | null) => kids(e, 'cfvo').map((v) => ({ t: at(v, 'type') ?? '', v: at(v, 'val') ?? '', gt: at(v, 'gte') === '0' || at(v, 'gte') === 'false' }));
+  /** cfvo của tệp → mốc P.Office (null = loại chưa hỗ trợ, giữ nguyên quy tắc gốc) */
+  const toVo = (v: { t: string; v: string; gt: boolean }[]): CfVo[] | null => {
+    const out: CfVo[] = [];
+    for (const c of v) {
+      const t = c.t === 'autoMin' ? 'min' : c.t === 'autoMax' ? 'max' : c.t;
+      if (!['min', 'max', 'num', 'percent', 'percentile', 'formula'].includes(t)) return null;
+      const val = t === 'min' || t === 'max' ? undefined : t === 'formula' || (t === 'num' && isNaN(+c.v)) ? '=' + c.v : c.v;
+      out.push({ t: t as CfVo['t'], ...(val !== undefined ? { v: val } : {}), ...(c.gt ? { gt: true } : {}) });
+    }
+    return out;
+  };
+  switch (type) {
+    case 'cellIs': { const t = CELLIS[at(rule, 'operator') ?? '']; if (!t || !fs[0]) return null; return { ...base, type: t, a: operandFromX(fs[0]), ...(fs[1] !== undefined ? { b: operandFromX(fs[1]) } : {}) }; }
+    case 'containsText': case 'notContainsText': case 'beginsWith': case 'endsWith':
+      return { ...base, type: 'text', text: at(rule, 'text') ?? '', textOp: type === 'notContainsText' ? 'notContains' : type === 'beginsWith' ? 'begins' : type === 'endsWith' ? 'ends' : 'contains' };
+    case 'timePeriod': { const p = at(rule, 'timePeriod'); if (!p || !PERIOD_F[p]) return null; return { ...base, type: 'date', period: p as CF['period'] }; }
+    case 'duplicateValues': return { ...base, type: 'dup' };
+    case 'uniqueValues': return { ...base, type: 'uniq' };
+    case 'top10': { const bot = at(rule, 'bottom') === '1' || at(rule, 'bottom') === 'true'; const pc = at(rule, 'percent') === '1' || at(rule, 'percent') === 'true'; return { ...base, type: bot ? 'bottom' : 'top', rank: atn(rule, 'rank') ?? 10, ...(pc ? { pct: true } : {}) }; }
+    case 'aboveAverage': { if (at(rule, 'stdDev')) return null; const below = at(rule, 'aboveAverage') === '0' || at(rule, 'aboveAverage') === 'false'; const eqv = at(rule, 'equalAverage') === '1'; return { ...base, type: below ? 'below' : 'above', ...(eqv ? { eqAvg: true } : {}) }; }
+    case 'containsBlanks': return { ...base, type: 'blank' };
+    case 'notContainsBlanks': return { ...base, type: 'noBlank' };
+    case 'containsErrors': return { ...base, type: 'err' };
+    case 'notContainsErrors': return { ...base, type: 'noErr' };
+    case 'expression': return fs[0] ? { ...base, type: 'expr', formula: fs[0] } : null;
+    case 'dataBar': {
+      const db = kid(rule, 'dataBar'); const v = cfvos(db); const vo = toVo(v);
+      if (v.length !== 2 || !vo) return null;
+      const dflt = /^(min|autoMin)$/.test(v[0].t) && /^(max|autoMax)$/.test(v[1].t);
+      const x: CF = { ...base, type: 'bar', barColor: col(kid(db, 'color')) ?? '#638EC6', ...sv(db), ...(dflt ? {} : { vo }) };
+      delete x.fmt;
+      const id = Array.from(rule.getElementsByTagNameNS('*', 'id'))[0]?.textContent ?? '';
+      const ext = x14bars.get(id); if (ext) { const b = Array.from(ext.getElementsByTagNameNS('*', 'dataBar'))[0]; if (at(b, 'gradient') === '0') x.barSolid = true; x.x14id = id; }
+      return x;
+    }
+    case 'colorScale': {
+      const cs = kid(rule, 'colorScale'); const v = cfvos(cs); const cols = kids(cs, 'color').map((c) => col(c) ?? '#FFFFFF');
+      const dflt = (v.length === 2 && v[0].t === 'min' && v[1].t === 'max') || (v.length === 3 && v[0].t === 'min' && v[1].t === 'percentile' && v[1].v === '50' && v[2].t === 'max');
+      const vo = toVo(v);
+      if (!vo || (v.length !== 2 && v.length !== 3) || cols.length !== v.length) return null;
+      const x: CF = { ...base, type: 'scale', colors: cols, ...(dflt ? {} : { vo }) }; delete x.fmt; return x;
+    }
+    case 'iconSet': {
+      const is = kid(rule, 'iconSet'); const v = cfvos(is); const set = at(is, 'iconSet') ?? '3TrafficLights1';
+      const vo = toVo(v);
+      if (!vo || v.length !== (Number(set[0]) || 3) || !/^(3Arrows|3ArrowsGray|4Arrows|4ArrowsGray|5Arrows|5ArrowsGray|3TrafficLights1|3TrafficLights2|3Signs|4TrafficLights|4RedToBlack|3Symbols|3Symbols2|3Flags|4Rating|5Quarters|5Rating)$/.test(set)) return null;
+      const plain = v.every((c) => c.t === 'percent' && !c.gt && !isNaN(+c.v));
+      const x: CF = { ...base, type: 'icons', iconSet: set, ...(plain ? { thresholds: v.map((c) => +c.v || 0) } : { vo }), ...(at(is, 'reverse') === '1' ? { reverse: true } : {}), ...sv(is) };
+      delete x.fmt; return x;
+    }
+    default: return null;
+  }
+}
+/** P.Office CfFmt → dxf */
+function dxfXml(f?: CfFmt): string {
+  if (!f) return '<dxf/>';
+  const font = f.color || f.b || f.i || f.u || f.s ? `<font>${f.b ? '<b/>' : ''}${f.i ? '<i/>' : ''}${f.s ? '<strike/>' : ''}${f.u ? '<u/>' : ''}${f.color ? `<color rgb="${argb(f.color)}"/>` : ''}</font>` : '';
+  const fill = f.fill ? `<fill><patternFill><bgColor rgb="${argb(f.fill)}"/></patternFill></fill>` : '';
+  const side = (n: string) => `<${n} style="thin"><color rgb="${argb(f.border!)}"/></${n}>`;
+  const border = f.border ? `<border>${side('left')}${side('right')}${side('top')}${side('bottom')}</border>` : '';
+  return `<dxf>${font}${fill}${border}</dxf>`;
+}
+/** mốc P.Office → cfvo (số dạng =công thức ghi type="num" val="công thức" như Excel) */
+function voXml(v: CfVo, icon = false): string {
+  const val = v.v === undefined ? '' : ` val="${esc(v.v.replace(/^=/, ''))}"`;
+  return `<cfvo type="${v.t}"${v.t === 'min' || v.t === 'max' ? '' : val}${icon && v.gt ? ' gte="0"' : ''}/>`;
+}
+const guid = () => '{' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = (Math.random() * 16) | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16).toUpperCase(); }) + '}';
+function cfToXml(x: CF, prio: number, dxf: (f?: CfFmt) => number, canX14: boolean): { main: string; x14?: string } {
+  const sq = [x, ...(x.more ?? [])].map(refOf).join(' ');
+  const tl = addr(x.r0, x.c0);
+  const stop = x.stop ? ' stopIfTrue="1"' : '';
+  const wrap = (rule: string) => `<conditionalFormatting sqref="${sq}">${rule}</conditionalFormatting>`;
+  const d = () => ` dxfId="${dxf(fmtOfRule(x))}"`;
+  const fx = (f: string) => `<formula>${esc(f)}</formula>`;
+  const p = ` priority="${prio}"${stop}`;
+  switch (x.type) {
+    case 'gt': case 'lt': case 'ge': case 'le': case 'eq': case 'ne': case 'between': case 'notBetween': {
+      const op = Object.keys(CELLIS).find((k) => CELLIS[k] === x.type)!;
+      const a = operandToX(x.a ?? String(x.v ?? 0));
+      const b = x.type === 'between' || x.type === 'notBetween' ? fx(operandToX(x.b ?? '0')) : '';
+      return { main: wrap(`<cfRule type="cellIs"${d()}${p} operator="${op}">${fx(a)}${b}</cfRule>`) };
+    }
+    case 'text': {
+      const t = (x.text ?? '').replace(/"/g, '""');
+      const [ty, op, f] = x.textOp === 'notContains' ? ['notContainsText', 'notContains', `ISERROR(SEARCH("${t}",${tl}))`] : x.textOp === 'begins' ? ['beginsWith', 'beginsWith', `LEFT(${tl},LEN("${t}"))="${t}"`] : x.textOp === 'ends' ? ['endsWith', 'endsWith', `RIGHT(${tl},LEN("${t}"))="${t}"`] : ['containsText', 'containsText', `NOT(ISERROR(SEARCH("${t}",${tl})))`];
+      return { main: wrap(`<cfRule type="${ty}"${d()}${p} operator="${op}" text="${esc(x.text ?? '')}">${fx(f)}</cfRule>`) };
+    }
+    case 'date': return { main: wrap(`<cfRule type="timePeriod"${d()}${p} timePeriod="${x.period ?? 'today'}">${fx((PERIOD_F[x.period ?? 'today'] ?? PERIOD_F.today).replace(/@/g, tl))}</cfRule>`) };
+    case 'dup': return { main: wrap(`<cfRule type="duplicateValues"${d()}${p}/>`) };
+    case 'uniq': return { main: wrap(`<cfRule type="uniqueValues"${d()}${p}/>`) };
+    case 'top': case 'bottom': return { main: wrap(`<cfRule type="top10"${d()}${p}${x.pct ? ' percent="1"' : ''}${x.type === 'bottom' ? ' bottom="1"' : ''} rank="${x.rank ?? 10}"/>`) };
+    case 'above': case 'below': return { main: wrap(`<cfRule type="aboveAverage"${d()}${p}${x.type === 'below' ? ' aboveAverage="0"' : ''}${x.eqAvg ? ' equalAverage="1"' : ''}/>`) };
+    case 'blank': return { main: wrap(`<cfRule type="containsBlanks"${d()}${p}>${fx(`LEN(TRIM(${tl}))=0`)}</cfRule>`) };
+    case 'noBlank': return { main: wrap(`<cfRule type="notContainsBlanks"${d()}${p}>${fx(`LEN(TRIM(${tl}))>0`)}</cfRule>`) };
+    case 'err': return { main: wrap(`<cfRule type="containsErrors"${d()}${p}>${fx(`ISERROR(${tl})`)}</cfRule>`) };
+    case 'noErr': return { main: wrap(`<cfRule type="notContainsErrors"${d()}${p}>${fx(`NOT(ISERROR(${tl}))`)}</cfRule>`) };
+    case 'expr': return { main: wrap(`<cfRule type="expression"${d()}${p}>${fx((x.formula ?? 'FALSE').replace(/^=/, ''))}</cfRule>`) };
+    case 'bar': {
+      const col = argb(x.barColor ?? '#638EC6');
+      const sv = x.showValue === false ? ' showValue="0"' : '';
+      // tô đặc cần phần mở rộng x14 (Excel 2010+); giữ liên kết x14 của tệp gốc nếu có
+      const id = x.x14id ?? (x.barSolid && canX14 ? guid() : '');
+      const link = id ? `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${id}</x14:id></ext></extLst>` : '';
+      const vos = x.vo?.length === 2 ? x.vo.map((v) => voXml(v)).join('') : '<cfvo type="min"/><cfvo type="max"/>';
+      const main = wrap(`<cfRule type="dataBar"${p}><dataBar${sv}>${vos}<color rgb="${col}"/></dataBar>${link}</cfRule>`);
+      const ext = !x.x14id && id ? `<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="${id}"><x14:dataBar minLength="0" maxLength="100" gradient="0" border="1"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/><x14:borderColor rgb="${col}"/><x14:negativeFillColor rgb="FFFF0000"/><x14:negativeBorderColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/></x14:dataBar></x14:cfRule><xm:sqref>${sq}</xm:sqref></x14:conditionalFormatting>` : undefined;
+      return { main, x14: ext };
+    }
+    case 'scale': {
+      const cols = x.colors?.length ? x.colors : ['#F8696B', '#FFEB84', '#63BE7B'];
+      const vos = x.vo?.length === cols.length ? x.vo.map((v) => voXml(v)).join('') : cols.length === 2 ? '<cfvo type="min"/><cfvo type="max"/>' : '<cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/>';
+      return { main: wrap(`<cfRule type="colorScale"${p}><colorScale>${vos}${cols.map((c) => `<color rgb="${argb(c)}"/>`).join('')}</colorScale></cfRule>`) };
+    }
+    case 'icons': {
+      const set = x.iconSet ?? '3Arrows', n = Number(set[0]) || 3;
+      const th = x.thresholds?.length === n ? x.thresholds : Array.from({ length: n }, (_, k) => Math.round((100 * k) / n));
+      const vos = x.vo?.length === n ? x.vo.map((v) => voXml(v, true)).join('') : th.map((v) => `<cfvo type="percent" val="${v}"/>`).join('');
+      return { main: wrap(`<cfRule type="iconSet"${p}><iconSet iconSet="${set}"${x.reverse ? ' reverse="1"' : ''}${x.showValue === false ? ' showValue="0"' : ''}>${vos}</iconSet></cfRule>`) };
+    }
+  }
+  return { main: '' };
+}
 const quoteSheet = (n: string) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
 
 /* =====================================================================
@@ -718,14 +888,12 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (sd.merges?.length) parts.mergeCells = `<mergeCells count="${sd.merges.length}">${sd.merges.map((m) => `<mergeCell ref="${refOf(m)}"/>`).join('')}</mergeCells>`;
     // --- định dạng có điều kiện
     const cfXml: string[] = []; let prio = 1;
+    const x14: string[] = []; const canX14 = !preserved.extLst;
     (sd.cf ?? []).forEach((x) => {
-      const sq = refOf(x);
-      if (x.type === 'gt' || x.type === 'lt') { const d = styles.dxf(x.type === 'gt' ? '<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>' : '<dxf><font><color rgb="FF9C5700"/></font><fill><patternFill><bgColor rgb="FFFFEB9C"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="cellIs" dxfId="${d}" priority="${prio++}" operator="${x.type === 'gt' ? 'greaterThan' : 'lessThan'}"><formula>${x.v ?? 0}</formula></cfRule></conditionalFormatting>`); }
-      else if (x.type === 'bar') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="dataBar" priority="${prio++}"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>`);
-      else if (x.type === 'scale') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="colorScale" priority="${prio++}"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>`);
-      else if (x.type === 'dup') { const d = styles.dxf('<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="duplicateValues" dxfId="${d}" priority="${prio++}"/></conditionalFormatting>`); }
-      else if (x.type === 'icons') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="iconSet" priority="${prio++}"><iconSet iconSet="3Arrows"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule></conditionalFormatting>`);
+      const r = cfToXml(x, prio++, (f) => styles.dxf(dxfXml(f)), canX14);
+      cfXml.push(r.main); if (r.x14) x14.push(r.x14);
     });
+    if (x14.length) parts.extLst = `<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>${x14.join('')}</x14:conditionalFormattings></ext></extLst>`;
     (sd.raw?.cf ?? []).forEach((x) => cfXml.push(x.replace(/priority="\d+"/g, () => `priority="${prio++}"`)));
     if (cfXml.length) parts.conditionalFormatting = cfXml.join('');
     // --- xác thực

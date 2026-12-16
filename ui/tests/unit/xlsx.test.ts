@@ -67,7 +67,7 @@ describe('XLSX đọc', () => {
     expect(s.freeze).toEqual({ r: 1, c: 1 });
     expect(s.filter).toMatchObject({ r0: 0, c0: 0, r1: 4, c1: 6 });
     expect(s.cf?.map((x) => x.type).sort()).toEqual(['bar', 'gt', 'scale']);
-    expect(s.cf?.find((x) => x.type === 'gt')?.v).toBe(5000000);
+    expect(s.cf?.find((x) => x.type === 'gt')?.a).toBe('5000000');
     expect(s.valid?.find((v) => v.type === 'list')?.list).toEqual(['Có', 'Không', 'Chưa rõ']);
     expect(s.valid?.find((v) => v.type === 'whole')).toMatchObject({ op: 'between', f1: '1', f2: '100' });
     expect(s.protected).toBe(true);

@@ -11,7 +11,25 @@ export type Style = {
 /** v: nội dung thô ('=...' là công thức); cv: giá trị đã tính đọc từ tệp (dùng khi hàm chưa hỗ trợ) */
 export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string };
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
-export type CF = Rect & { type: 'gt' | 'lt' | 'bar' | 'scale' | 'dup' | 'icons'; v?: number };
+/** Định dạng áp khi quy tắc thỏa (dxf của XLSX): nền, màu chữ, đậm, nghiêng, gạch chân, gạch ngang, viền */
+export type CfFmt = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; border?: string };
+/** mốc của thang màu/thanh dữ liệu/bộ biểu tượng (cfvo của Excel): giá trị thấp nhất/cao nhất, số, phần trăm, phân vị, công thức; gt: "lớn hơn" thay vì "lớn hơn hoặc bằng" (biểu tượng) */
+export type CfVo = { t: 'min' | 'max' | 'num' | 'percent' | 'percentile' | 'formula'; v?: string; gt?: boolean };
+/** Quy tắc định dạng có điều kiện như Excel. Thứ tự mảng = thứ tự ưu tiên (đầu mảng ưu tiên cao nhất).
+    a/b: toán hạng (số, chữ hoặc =công thức); v: ngưỡng số của bản cũ; more: các vùng áp dụng thêm (sqref nhiều vùng) */
+export type CF = Rect & {
+  type: 'gt' | 'lt' | 'ge' | 'le' | 'eq' | 'ne' | 'between' | 'notBetween' | 'text' | 'date' | 'dup' | 'uniq' | 'top' | 'bottom' | 'above' | 'below' | 'blank' | 'noBlank' | 'err' | 'noErr' | 'expr' | 'bar' | 'scale' | 'icons';
+  v?: number; a?: string; b?: string;
+  text?: string; textOp?: 'contains' | 'notContains' | 'begins' | 'ends';
+  period?: 'yesterday' | 'today' | 'tomorrow' | 'last7Days' | 'lastWeek' | 'thisWeek' | 'nextWeek' | 'lastMonth' | 'thisMonth' | 'nextMonth';
+  rank?: number; pct?: boolean; eqAvg?: boolean; formula?: string;
+  fmt?: CfFmt; barColor?: string; barSolid?: boolean; colors?: string[]; iconSet?: string; thresholds?: number[]; reverse?: boolean; showValue?: boolean;
+  /** mốc tùy chỉnh (bỏ trống = mặc định của Excel: thấp nhất / phân vị 50 / cao nhất; biểu tượng: thresholds phần trăm) */
+  vo?: CfVo[];
+  stop?: boolean; more?: Rect[];
+  /** liên kết phần mở rộng x14 (thanh dữ liệu Excel 2010+) của tệp gốc */
+  x14id?: string;
+};
 export type Outline = { r0: number; r1: number; collapsed?: boolean; /** độ rộng cột trước khi thu gọn (nhóm cột) */ saved?: Record<number, number> };
 export type Valid = Rect & {
   list: string[];

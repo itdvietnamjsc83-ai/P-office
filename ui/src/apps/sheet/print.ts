@@ -7,6 +7,7 @@
    ===================================================================== */
 import { addr, colName, display, parseAddr, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
+import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type BorderK, type SheetData, type Style } from './model';
 import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
 
@@ -134,6 +135,17 @@ export function styleCss(s: Style | undefined, numeric: boolean): string {
   return out.join(';');
 }
 
+/** định dạng có điều kiện khi in: tính sẵn một lần cho mỗi phiên bản trang tính (dùng lại cho mọi trang in) */
+const CF_CACHE = new WeakMap<SheetData, { book: Book; si: number; ctx: CfCtx; prep: ReturnType<typeof prepareCf> }>();
+function cfOf(book: Book, si: number, sd: SheetData) {
+  if (!sd.cf?.length) return null;
+  const hit = CF_CACHE.get(sd);
+  if (hit && hit.book === book && hit.si === si) return hit;
+  const ctx = cfContext(book, si, sd.cells);
+  const v = { book, si, ctx, prep: prepareCf(sd.cf, ctx) };
+  CF_CACHE.set(sd, v);
+  return v;
+}
 export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean }
 /** HTML một trang in (đặt trong .po-page có kích thước pw×ph mm) */
 export function pageHtml(o: PageHtmlOpts): string {
@@ -149,6 +161,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const widthOf = cols.reduce((a, c) => a + cw(sd, c), 0) + (st.headings ? HEAD_W : 0);
   const colgroup = `<colgroup>${st.headings ? `<col style="width:${HEAD_W}px">` : ''}${cols.map((c) => `<col style="width:${cw(sd, c)}px">`).join('')}</colgroup>`;
   const head = st.headings ? `<tr style="height:${HEAD_H}px"><th></th>${cols.map((c) => `<th>${colName(c)}</th>`).join('')}</tr>` : '';
+  const cf = cfOf(book, si, sd);
   const body = rows.map((r) => {
     const tds = cols.map((c) => {
       const a = addr(r, c);
@@ -165,7 +178,10 @@ export function pageHtml(o: PageHtmlOpts): string {
       const spill = !d.num && !cell?.s?.wrap && d.text.length > 0 && !mg && (!next || !next.v) ? 'overflow:visible;position:relative;z-index:1' : 'overflow:hidden';
       const shown = d.err && st.errorsAs && st.errorsAs !== 'displayed' ? { blank: '', dash: '--', NA: '#N/A' }[st.errorsAs] : d.text;
       const txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(shown);
-      return `<td${span} style="${styleCss(cell?.s, d.num)};${spill}">${txt}</td>`;
+      const cx = cf ? cfAt(cf.prep, r, c, cf.ctx) : null;
+      const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill)) : '';
+      const ico = cx?.icon ? `<span class="cf-ico">${cx.icon}</span>` : '';
+      return `<td${span} style="${styleCss(cell?.s, d.num)};${spill}${cfS}">${ico}${cx?.hideValue ? '' : txt}</td>`;
     }).join('');
     return `<tr style="height:${rh(sd, r)}px">${st.headings ? `<th>${r + 1}</th>` : ''}${tds}</tr>`;
   }).join('');

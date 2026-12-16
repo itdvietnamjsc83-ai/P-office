@@ -4,6 +4,7 @@ import {
   ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
   ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
   MessageSquare, Settings, Lock, LockOpen, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal, RotateCcw, ChartColumn,
+  CalendarDays, FilePlus2, SlidersHorizontal, Ellipsis,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -154,6 +155,13 @@ export const MI: Record<string, ReactNode> = {
   cfDup: <Grid rows={3} cols={1} on={(r) => r !== 1}>{Txt('=', 8, 11.8, 9)}</Grid>,
   cfIcons: <svg width={S} height={S} viewBox="0 0 16 16"><path d="M3 11l2.5-6L8 11z" fill="#22c55e" /><path d="M8.5 6l3 2.5-3 2.5z" fill="#facc15" /><path d="M11 5l2.5 6L16 5z" fill="#ef4444" transform="translate(-2.5 0)" /></svg>,
   cfClear: L(Eraser),
+  cfBetween: <Grid on={(r) => r === 1}>{Txt('↔', 8, 11.4, 8)}</Grid>, cfEq: <Grid on={(r, c) => r === 1 && c === 1}>{Txt('=', 8, 11.8, 9)}</Grid>,
+  cfText: <Grid on={(r, c) => r === 1 && c > 0}>{Txt('ab', 8, 11, 7)}</Grid>, cfDate: L(CalendarDays),
+  cfTop10: <Grid rows={3} cols={1} on={(r) => r === 0}>{Txt('10', 8, 13.6, 5.6)}</Grid>, cfTopPct: <Grid rows={3} cols={1} on={(r) => r === 0}>{Txt('%', 8, 13.6, 6)}</Grid>,
+  cfBot10: <Grid rows={3} cols={1} on={(r) => r === 2}>{Txt('10', 8, 6.6, 5.6)}</Grid>, cfBotPct: <Grid rows={3} cols={1} on={(r) => r === 2}>{Txt('%', 8, 6.6, 6)}</Grid>,
+  cfAbove: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={3} width={3} height={11} fill={ACC} opacity={0.8} /><rect x={6.5} y={9} width={3} height={5} fill={GRAY} /><rect x={11} y={5} width={3} height={9} fill={ACC} opacity={0.8} /><path d="M1 7.5h14" stroke={DARK} strokeWidth={0.7} strokeDasharray="1.6 1" /></svg>,
+  cfBelow: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={10} width={3} height={4} fill={ACC} opacity={0.8} /><rect x={6.5} y={4} width={3} height={10} fill={GRAY} /><rect x={11} y={11} width={3} height={3} fill={ACC} opacity={0.8} /><path d="M1 7.5h14" stroke={DARK} strokeWidth={0.7} strokeDasharray="1.6 1" /></svg>,
+  cfTopBottom: <Grid rows={3} cols={1} on={(r) => r !== 1} />, cfNew: L(FilePlus2), cfManage: L(SlidersHorizontal), cfMore: L(Ellipsis),
   // Khác
   calcAuto: L(RefreshCw), calcManual: L(Hand), goal: L(Target), scenario: L(Layers), dataTable: L(Table2), name: L(Tag),
   cut: L(Scissors), copy: L(Copy), del: L(Trash2), link: L(Link2), unlink: L(Unlink), comment: L(MessageSquare), pick: L(ListChecks),
