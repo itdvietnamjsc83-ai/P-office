@@ -76,7 +76,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.locator('.ribbon input[aria-label="Tên bảng"]').count(), 1);
   await page.screenshot({ path: join(out, 'sheet-insdel.png') });
 
-  step('Xóa ▾ › Xóa hàng bảng; chuột phải › Chèn ▸ Cột bảng bên trái → tên cột Cột1');
+  step('Xóa ▾ › Xóa hàng bảng; chuột phải › Chèn › Cột bảng bên trái → tên cột Cột1');
   await home();
   await go('E3');
   await caret('Xóa').click();
@@ -84,7 +84,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await txt('D3'), 'Bình'); expect.equal(await txt('A3'), '2');
   await go('E2');
   await page.locator('td[data-a="E2"]').click({ button: 'right' });
-  await menuItem('Chèn ▸').click();
+  await page.locator('.pop-menu button.has-sub:has-text("Chèn")').first().hover();
   await menuItem('Cột bảng bên trái').click();
   expect.equal(await txt('E1'), 'Cột1'); expect.equal(await txt('F1'), 'SL'); expect.equal(await txt('G2'), '6');
   await go('G2'); expect.equal(await fx.inputValue(), '=F2*2');

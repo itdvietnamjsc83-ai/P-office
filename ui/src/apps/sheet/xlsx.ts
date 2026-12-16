@@ -4,9 +4,10 @@
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef } from './model';
 import { fmtOfRule } from './cf';
-import { defaultSetup, scaleOf } from './model';
+import { defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px } from './model';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
+import { protXml, readProt } from './protect';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
 import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
 import { CHART_CT } from '../ooxml/chart-xml';
@@ -147,6 +148,8 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
       if (at(al, 'shrinkToFit') === '1' || at(al, 'shrinkToFit') === 'true') st.shrink = true;
       const ind = atn(al, 'indent'); if (ind) st.indent = ind;
     }
+    const pr = kid(x, 'protection');
+    if (pr) { const lk = at(pr, 'locked'); if (lk === '0' || lk === 'false') st.unlocked = true; const hd = at(pr, 'hidden'); if (hd === '1' || hd === 'true') st.fhide = true; }
     const code = numFmts[atn(x, 'numFmtId') ?? 0];
     const fmt = fmtFromCode(code ?? 'General');
     if (fmt) st.fmt = fmt;
@@ -198,10 +201,6 @@ export interface XlsxFile {
   keep?: ArrayBuffer;
 }
 
-const px2w = (px: number) => Math.round(((px - 5) / 7) * 100) / 100;
-const w2px = (w: number) => Math.round(w * 7 + 5);
-const pt2px = (pt: number) => Math.round((pt * 96) / 72);
-const px2pt = (px: number) => Math.round(((px * 72) / 96) * 100) / 100;
 
 /** Đọc tệp .xlsx / .xlsm */
 export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
@@ -328,7 +327,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (Object.keys(rowH).length) sd.rowH = rowH;
     if (groups.length) sd.groups = groups;
     // bảo vệ, gộp ô
-    if (kid(ws, 'sheetProtection') && at(kid(ws, 'sheetProtection'), 'sheet') !== '0') sd.protected = true;
+    const spx = kid(ws, 'sheetProtection');
+    if (spx && at(spx, 'sheet') !== '0' && at(spx, 'sheet') !== 'false') { sd.protected = true; sd.prot = readProt((n) => at(spx, n) ?? null); }
     const merges = kids(kid(ws, 'mergeCells'), 'mergeCell').map((m) => rectOf(at(m, 'ref') ?? '')).filter((x): x is Rect => !!x);
     if (merges.length) sd.merges = merges;
     // lọc
@@ -717,7 +717,9 @@ class StyleTable {
     if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align}"`);
     if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign}"`);
     if (s.wrap) al.push('wrapText="1"'); if (s.shrink) al.push('shrinkToFit="1"'); if (s.indent) al.push(`indent="${s.indent}"`);
-    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al.length ? ` applyAlignment="1"><alignment ${al.join(' ')}/></xf>` : '/>'}`;
+    const pr = s.unlocked || s.fhide ? `<protection${s.unlocked ? ' locked="0"' : ''}${s.fhide ? ' hidden="1"' : ''}/>` : '';
+    const kids = (al.length ? `<alignment ${al.join(' ')}/>` : '') + pr;
+    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al.length ? ' applyAlignment="1"' : ''}${pr ? ' applyProtection="1"' : ''}${kids ? `>${kids}</xf>` : '/>'}`;
     const id = this.xfs.length; this.xfs.push(xml); this.xfIdx.set(key, id); return id;
   }
   dxf(xml: string) { const i = this.dxfs.length; this.dxfs.push(xml); return i; }
@@ -887,7 +889,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       rowXml.push(`<row ${attrs.join(' ')}>${cellsXml}</row>`);
     });
     parts.sheetData = `<sheetData>${rowXml.join('')}</sheetData>`;
-    if (sd.protected) parts.sheetProtection = (preserved.sheetProtection?.[0]) ?? '<sheetProtection sheet="1" objects="1" scenarios="1"/>';
+    if (sd.protected) parts.sheetProtection = protXml(sd.prot);
     delete preserved.sheetProtection;
     // --- lọc
     if (sd.filter && !tablesOf(sd).some((t) => ownsFilter(t, sd.filter))) {

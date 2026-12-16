@@ -7,10 +7,15 @@ export type Style = {
   b?: boolean; i?: boolean; u?: boolean; align?: 'left' | 'center' | 'right' | 'ca'; valign?: 'top' | 'middle' | 'bottom'; shrink?: boolean; indent?: number;
   fill?: string; color?: string; fmt?: string; wrap?: boolean; font?: string; size?: number;
   bt?: BorderK; bb?: BorderK; bl?: BorderK; br?: BorderK;
+  /** Bảo vệ (Excel: ô mặc định "Khóa"): unlocked = bỏ khóa, sửa được khi trang được bảo vệ; fhide = ẩn công thức khi trang được bảo vệ */
+  unlocked?: boolean; fhide?: boolean;
 };
 /** v: nội dung thô ('=...' là công thức); cv: giá trị đã tính đọc từ tệp (dùng khi hàm chưa hỗ trợ) */
 export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string };
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
+/** Thao tác cho phép khi trang được bảo vệ (tên thuộc tính của <sheetProtection> trong XLSX) */
+export type ProtKey = 'selectLockedCells' | 'selectUnlockedCells' | 'formatCells' | 'formatColumns' | 'formatRows' | 'insertColumns' | 'insertRows' | 'insertHyperlinks' | 'deleteColumns' | 'deleteRows' | 'sort' | 'autoFilter' | 'pivotTables' | 'objects' | 'scenarios';
+export type SheetProt = { allow: ProtKey[]; pw?: string; hash?: { alg: string; value: string; salt: string; spin: number } };
 /** Định dạng áp khi quy tắc thỏa (dxf của XLSX): nền, màu chữ, đậm, nghiêng, gạch chân, gạch ngang, viền */
 export type CfFmt = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; border?: string };
 /** mốc của thang màu/thanh dữ liệu/bộ biểu tượng (cfvo của Excel): giá trị thấp nhất/cao nhất, số, phần trăm, phân vị, công thức; gt: "lớn hơn" thay vì "lớn hơn hoặc bằng" (biểu tượng) */
@@ -82,6 +87,8 @@ export function scaleOf(st: Setup): { kind: 'pct'; pct: number } | { kind: 'fit'
 export type TableDef = Rect & { name?: string; style?: string; total?: boolean; banded?: boolean; noHeader?: boolean; firstCol?: boolean; lastCol?: boolean; bandCols?: boolean; hdr?: string[] };
 export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
+  /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
+  prot?: SheetProt;
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
   /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */
@@ -108,6 +115,11 @@ export type SheetData = {
 /** Phông mặc định của sổ mới tạo trong P.Office (sổ mở từ tệp dùng phông Normal của tệp) */
 export const DEF_FONT = { name: 'Arial', size: 11 };
 export const fontOfSheet = (s?: { defFont?: { name: string; size: number } }) => s?.defFont ?? DEF_FONT;
+/** Đơn vị của Excel: độ rộng cột tính bằng số ký tự (chữ số của phông chuẩn rộng 7 px + lề 5 px), chiều cao hàng tính bằng điểm (pt) */
+export const px2w = (px: number) => Math.round(((px - 5) / 7) * 100) / 100;
+export const w2px = (w: number) => Math.round(w * 7 + 5);
+export const pt2px = (pt: number) => Math.round((pt * 96) / 72);
+export const px2pt = (px: number) => Math.round(((px * 72) / 96) * 100) / 100;
 /** Kích thước lưới tối thiểu và mặc định (px) */
 export const MIN_ROWS = 200, MIN_COLS = 52, CW = 96, RH = 24;
 export const PAPER_MM: Record<Setup['paper'], [number, number]> = { A4: [210, 297], A3: [297, 420], A5: [148, 210], Letter: [216, 279] };

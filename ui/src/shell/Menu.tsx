@@ -141,7 +141,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
             onMouseLeave={() => hoverOff(i)}
             title={it.compact ? it.label : undefined}
             aria-label={it.compact ? it.label : undefined}
-            aria-checked={it.compact && it.checked !== undefined ? !!it.checked : undefined}
+            aria-checked={it.checked !== undefined ? !!it.checked : undefined}
             onClick={() => {
               hoverOff(i);
               pick();
