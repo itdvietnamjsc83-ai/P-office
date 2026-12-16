@@ -9,8 +9,8 @@ import { lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import JSZip from 'jszip';
-import { DEFAULT_SETUP_BASE, PAPERS } from './layout';
-import type { PageSetup } from './layout';
+import { DEFAULT_SETUP_BASE, PAPERS, pageSize } from './layout';
+import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
@@ -664,44 +664,144 @@ function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
 }
 
 /* ---------- đầu/chân trang ---------- */
-function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean): { slots: Slots; st: HF['hs'] } {
+/** Số trang vị trí tùy chỉnh đọc được trong đầu trang (khung framePr hoặc hộp văn bản xoay), đơn vị mm */
+export type PnFrame = { side: boolean; x: number; y: number; w: number; h: number; jc: string; vert?: string; tpl: string; size?: number };
+const PAGE_FLD = /^\s*PAGE\b/i;
+const hasPageField = (el: Element) => Array.from(el.getElementsByTagNameNS('*', 'fldSimple')).some((f) => PAGE_FLD.test(at(f, 'instr') ?? '')) || Array.from(el.getElementsByTagNameNS('*', 'instrText')).some((t) => PAGE_FLD.test(t.textContent ?? ''));
+/** Chữ của một đoạn đầu/chân trang, tách theo tab; trường → {PAGE} {PAGES} {DATE} {TITLE} */
+/** Định dạng trực tiếp của run trong đầu/chân trang → CSS (đậm, nghiêng, gạch, màu, cỡ, phông) */
+function hfRunCss(rPr: Element | null): string {
+  if (!rPr) return '';
+  const css: string[] = [];
+  if (onOff(kid(rPr, 'b'))) css.push('font-weight:bold');
+  if (onOff(kid(rPr, 'i'))) css.push('font-style:italic');
+  const u = kid(rPr, 'u'); const st = onOff(kid(rPr, 'strike'));
+  if ((u && at(u, 'val') !== 'none') || st) css.push(`text-decoration:${[u && at(u, 'val') !== 'none' ? 'underline' : '', st ? 'line-through' : ''].filter(Boolean).join(' ')}`);
+  const col = at(kid(rPr, 'color'), 'val'); if (col && col !== 'auto' && /^[0-9A-Fa-f]{6}$/.test(col)) css.push(`color:#${col}`);
+  const sz = atn(kid(rPr, 'sz'), 'val'); if (sz) css.push(`font-size:${sz / 2}pt`);
+  const rf = kid(rPr, 'rFonts'); const f = at(rf, 'ascii') ?? at(rf, 'hAnsi'); if (f) css.push(`font-family:${f.replace(/["<>]/g, '')}`);
+  return css.join(';');
+}
+/** Đoạn đầu/chân trang → các khúc HTML (tách theo tab); chữ đã thoát ký tự, trường → {PAGE} {PAGES} {DATE} {TITLE}, ảnh → img */
+function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>): string[] {
+  const chunks: string[] = [''];
+  const TOK: Record<string, string> = { PAGE: '{PAGE}', NUMPAGES: '{PAGES}', DATE: '{DATE}', TITLE: '{TITLE}' };
+  const tokOf = (instr: string) => TOK[(instr.trim().split(/\s+/)[0] ?? '').toUpperCase()];
+  let fld: null | { instr: string; result: boolean; done: boolean } = null; // trường phức (fldChar begin/separate/end)
+  let css = '';
+  const put = (h: string) => { if (h) chunks[chunks.length - 1] += css ? `<span style="${css}">${h}</span>` : h; };
+  const emit = () => { if (fld && !fld.done) { const t = tokOf(fld.instr); if (t) put(t); fld.done = true; } };
+  const walk = (el: Element) => {
+    for (const n of Array.from(el.children)) {
+      const ln = n.localName;
+      if (ln === 'r') { const keep = css; css = hfRunCss(kid(n, 'rPr')); walk(n); css = keep; }
+      else if (ln === 't') { if (!(fld?.result && tokOf(fld.instr))) put(escHtml(n.textContent ?? '')); }
+      else if (ln === 'tab' || ln === 'ptab') chunks.push('');
+      else if (ln === 'br') put('<br>');
+      else if (ln === 'fldSimple') { const t = tokOf(at(n, 'instr') ?? ''); if (t) { const r = n.getElementsByTagNameNS('*', 'rPr')[0]; const keep = css; css = hfRunCss(r ?? null) || css; put(t); css = keep; } else walk(n); }
+      else if (ln === 'fldChar') {
+        const ty = at(n, 'fldCharType');
+        if (ty === 'begin') fld = { instr: '', result: false, done: false };
+        else if (ty === 'separate' && fld) { emit(); fld.result = true; }
+        else if (ty === 'end') { emit(); fld = null; }
+      }
+      else if (ln === 'instrText') { if (fld) fld.instr += n.textContent ?? ''; }
+      else if (ln === 'rPr' || ln === 'pPr') { /* bỏ */ }
+      else if (ln === 'drawing') {
+        const blip = n.getElementsByTagNameNS('*', 'blip')[0];
+        const src = blip ? imgs?.get(at(blip, 'embed') ?? '') : undefined;
+        const ext = n.getElementsByTagNameNS('*', 'extent')[0];
+        if (src && ext) put(`<img src="${src}" style="height:${Math.round(emuToPx(atn(ext, 'cy') ?? 0))}px">`);
+        else unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
+      }
+      else if (ln === 'pict') unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
+      else walk(n);
+    }
+  };
+  walk(p);
+  return chunks.map((x) => x.replace(/^(\s|&nbsp;)+|(\s|&nbsp;)+$/g, ''));
+}
+async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> {
+  const m = new Map<string, string>();
+  const f = c.zip.file(relsPath(partPath));
+  if (!f) return m;
+  for (const r of readRels(await f.async('string'))) {
+    if (r.type !== REL('image') || r.mode === 'External') continue;
+    const p = joinPath(partPath, r.target);
+    const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
+    const mime = MIME[ext]; const z = c.zip.file(p);
+    if (!mime || !z || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
+    m.set(r.id, `data:${mime};base64,${bytesToB64(await z.async('uint8array'))}`);
+  }
+  return m;
+}
+function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<string, string>): { slots: Slots; st: HF['hs']; pn?: PnFrame } {
   const slots: Slots = ['', '', ''];
   if (!xml) return { slots, st: 'plain' };
   const d = parseXml(xml);
-  const ps = Array.from(d.documentElement.children).filter((k) => k.localName === 'p');
   let st: HF['hs'] = 'plain';
-  for (const p of ps) {
-    // kiểu trình bày P.Office ghi ra: đường kẻ (pBdr dưới/trên) hoặc dải màu (shd)
+  let pn: PnFrame | undefined;
+  const emu = (v?: number) => (v ?? 0) / 36000;
+  const add = (i: number, h: string) => { if (!h) return; slots[i] = slots[i] ? slots[i] + '<br>' + h : h; };
+  for (const p of Array.from(d.documentElement.children)) {
+    if (p.localName === 'tbl') {
+      // bảng trong đầu/chân trang (thường: logo | tên cơ quan | ngày): ô đầu → trái, ô cuối → phải, giữa → giữa
+      const tr = kid(p, 'tr'); const tcs = kids(tr, 'tc');
+      const map = tcs.length === 1 ? [1] : tcs.length === 2 ? [0, 2] : tcs.map((_x, i) => (i === 0 ? 0 : i === tcs.length - 1 ? 2 : 1));
+      tcs.forEach((tc, i) => {
+        const lines = kids(tc, 'p').map((pp) => hfChunks(c, pp, imgs).filter(Boolean).join(' ')).filter(Boolean);
+        if (tcs.length === 1) { const jc = at(kid(kid(kids(tc, 'p')[0], 'pPr'), 'jc'), 'val'); map[0] = jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0; }
+        if (lines.length) add(map[i], lines.join('<br>'));
+        const fill = at(kid(kid(tc, 'tcPr'), 'shd'), 'fill'); if (fill && fill !== 'auto' && fill.toUpperCase() !== 'FFFFFF') st = 'band';
+      });
+      const tb = kid(kid(p, 'tblPr'), 'tblBorders'); const side = kid(tb, isHeader ? 'bottom' : 'top');
+      if (side && at(side, 'val') && at(side, 'val') !== 'nil' && at(side, 'val') !== 'none' && st === 'plain') st = 'line';
+      continue;
+    }
+    if (p.localName !== 'p') continue;
     const ppr = kid(p, 'pPr');
+    // số trang ở vị trí tùy chỉnh: khung theo trang hoặc hộp văn bản chữ xoay
+    const fr = kid(ppr, 'framePr');
+    const txt = (el: Element) => hfChunks(c, el).join(' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
+    if (fr && hasPageField(p) && !pn) {
+      const sz = Array.from(p.getElementsByTagNameNS('*', 'sz'))[0];
+      pn = { side: false, x: twToMm(atn(fr, 'x') ?? 0), y: twToMm(atn(fr, 'y') ?? 0), w: twToMm(atn(fr, 'w') ?? 0), h: twToMm(atn(fr, 'h') ?? 0), jc: at(kid(ppr, 'jc'), 'val') ?? 'left', tpl: txt(p), size: sz ? (atn(sz, 'val') ?? 22) / 2 : undefined };
+      continue;
+    }
+    const tb = p.getElementsByTagNameNS('*', 'txbxContent')[0];
+    const anchor = p.getElementsByTagNameNS('*', 'anchor')[0];
+    if (tb && anchor && hasPageField(tb) && !pn) {
+      const posH = anchor.getElementsByTagNameNS('*', 'positionH')[0], posV = anchor.getElementsByTagNameNS('*', 'positionV')[0];
+      const ext = kid(anchor, 'extent');
+      const bp = p.getElementsByTagNameNS('*', 'bodyPr')[0];
+      const tp = Array.from(tb.children).find((k) => k.localName === 'p');
+      const sz = Array.from(tb.getElementsByTagNameNS('*', 'sz'))[0];
+      pn = { side: true, x: emu(+(posH?.textContent ?? 0)), y: emu(+(posV?.textContent ?? 0)), w: emu(atn(ext, 'cx')), h: emu(atn(ext, 'cy')), jc: 'center', vert: at(bp, 'vert') ?? '', tpl: tp ? txt(tp) : '{PAGE}', size: sz ? (atn(sz, 'val') ?? 22) / 2 : undefined };
+      continue;
+    }
+    // kiểu trình bày P.Office ghi ra: đường kẻ (pBdr dưới/trên) hoặc dải màu (shd)
     const fill = at(kid(ppr, 'shd'), 'fill');
     if (fill && fill !== 'auto' && fill.toUpperCase() !== 'FFFFFF') st = 'band';
     else if (kid(kid(ppr, 'pBdr'), isHeader ? 'bottom' : 'top') && st === 'plain') st = 'line';
-    const jc = at(kid(kid(p, 'pPr'), 'jc'), 'val');
-    const chunks: string[] = [''];
-    const walk = (el: Element) => {
-      for (const n of Array.from(el.children)) {
-        const ln = n.localName;
-        if (ln === 't') chunks[chunks.length - 1] += n.textContent ?? '';
-        else if (ln === 'tab') chunks.push('');
-        else if (ln === 'ptab') chunks.push('');
-        else if (ln === 'fldSimple') { const i = (at(n, 'instr') ?? '').trim().split(/\s+/)[0]?.toUpperCase(); chunks[chunks.length - 1] += i === 'PAGE' ? '{PAGE}' : i === 'NUMPAGES' ? '{PAGES}' : i === 'DATE' ? '{DATE}' : i === 'TITLE' ? '{TITLE}' : (n.textContent ?? ''); }
-        else if (ln === 'instrText') { const i = (n.textContent ?? '').trim().split(/\s+/)[0]?.toUpperCase(); if (i === 'PAGE') chunks[chunks.length - 1] += '{PAGE}'; else if (i === 'NUMPAGES') chunks[chunks.length - 1] += '{PAGES}'; else if (i === 'DATE') chunks[chunks.length - 1] += '{DATE}'; else if (i === 'TITLE') chunks[chunks.length - 1] += '{TITLE}'; }
-        else if (ln === 'fldChar' || ln === 'rPr' || ln === 'pPr') { /* bỏ */ }
-        else if (ln === 'drawing' || ln === 'pict') unsup(c, 'Ảnh trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
-        else walk(n);
-      }
-    };
-    walk(p);
-    // kết quả trường đã nằm trong w:t sau separate → trùng với {PAGE}; bỏ số đứng ngay sau token
-    const clean = chunks.map((s) => s.replace(/\{(PAGE|PAGES)\}\s*\d+/g, '{$1}').replace(/\{DATE\}[^{]*?(?=\{|$)/g, '{DATE}').trim());
-    const nonEmpty = clean.filter(Boolean);
-    if (!nonEmpty.length) continue;
-    const add = (i: number, s: string) => { if (!s) return; slots[i] = slots[i] ? slots[i] + ' ' + s : s; };
-    if (clean.length >= 3) { add(0, clean[0]); add(1, clean[1]); add(2, clean.slice(2).join(' ')); }
+    const jc = at(kid(ppr, 'jc'), 'val');
+    const clean = hfChunks(c, p, imgs);
+    if (!clean.some(Boolean)) continue;
+    if (clean.length >= 3) { add(0, clean[0]); add(1, clean[1]); add(2, clean.slice(2).filter(Boolean).join(' ')); }
     else if (clean.length === 2) { if (jc === 'center') { add(1, clean[0]); add(2, clean[1]); } else { add(0, clean[0]); add(2, clean[1]); } }
     else add(jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0, clean[0]);
   }
-  return { slots, st: slots.some(Boolean) ? st : 'plain' };
+  return { slots, st: slots.some(Boolean) ? st : 'plain', pn };
+}
+/** Khung số trang (trang lẻ, trang chẵn) → vị trí tùy chỉnh của P.Office */
+function pnPosFrom(odd: PnFrame, even: PnFrame | undefined, pw: number, ph: number): PnPos {
+  const sideOf = (f: PnFrame): 'left' | 'right' | 'center' => (f.side ? (f.x + f.w / 2 < pw / 2 ? 'left' : 'right') : f.jc === 'center' ? 'center' : f.jc === 'right' || f.jc === 'end' ? 'right' : 'left');
+  const s1 = sideOf(odd), s2 = even ? sideOf(even) : s1;
+  const align: PnPos['align'] = s1 === 'left' && s2 === 'right' ? 'inside' : s1 === 'right' && s2 === 'left' ? 'outside' : s1;
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const side = odd.side ? (s1 === 'left' ? odd.x : pw - odd.x - odd.w) : s1 === 'left' ? odd.x : s1 === 'right' ? pw - odd.x - odd.w : 0;
+  const zone: PnPos['zone'] = odd.side ? 'side' : odd.y + odd.h / 2 < ph / 2 ? 'hdr' : 'ftr';
+  const edge = zone === 'hdr' ? odd.y : zone === 'ftr' ? ph - odd.y - odd.h : 0;
+  return { zone, align, side: r1(Math.max(0, side)), edge: r1(Math.max(0, edge)), tpl: odd.tpl || '{PAGE}', ...(odd.size ? { size: odd.size } : {}) };
 }
 
 /* ---------- thiết lập trang ---------- */
@@ -817,20 +917,22 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const sects: (Element | null)[] = [...c.secEls, sect];
   const titlePgOf = (sp: Element | null) => !!(kid(sp, 'titlePg') && onOff(kid(sp, 'titlePg')));
   setup.diffFirst = titlePgOf(sect);
-  type PartRd = { slots: Slots; st: HF['hs'] };
+  type PartRd = { slots: Slots; st: HF['hs']; pn?: PnFrame };
   const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
   const partCache = new Map<string, PartRd>();
   const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
     const target = rels.find((r) => r.id === at(ref, 'id'))?.target;
     if (!target) return EMPTY;
     const key = target + (isHeader ? '#h' : '#f');
-    if (!partCache.has(key)) partCache.set(key, hfRead(c, await text(joinPath(docPart, target)), isHeader));
+    const partPath = joinPath(docPart, target);
+    if (!partCache.has(key)) partCache.set(key, hfRead(c, await text(partPath), isHeader, await hfImages(c, partPath)));
     return partCache.get(key)!;
   };
   const TYPES = ['default', 'first', 'even'] as const;
   let prevRd: Record<(typeof TYPES)[number], { hdr: PartRd; ftr: PartRd }> = { default: { hdr: EMPTY, ftr: EMPTY }, first: { hdr: EMPTY, ftr: EMPTY }, even: { hdr: EMPTY, ftr: EMPTY } };
   const effs: HFAll[] = [];
   const secData: SecData[] = [];
+  const firstRd: Record<(typeof TYPES)[number], { hdr: PartRd; ftr: PartRd }>[] = [];
   const fmtOf = (f?: string): PageSetup['numFmt'] => f === 'lowerRoman' ? 'i' : f === 'upperRoman' ? 'I' : f === 'lowerLetter' ? 'a' : f === 'upperLetter' ? 'A' : '1';
   for (let i = 0; i < sects.length; i++) {
     const sp = sects[i];
@@ -841,6 +943,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
       cur[T] = { hdr: hr ? await readRef(hr, true) : prevRd[T].hdr, ftr: fr ? await readRef(fr, false) : prevRd[T].ftr };
     }
     prevRd = cur;
+    firstRd.push(cur);
     const toHF = (T: (typeof TYPES)[number]): HF => ({ hdr: [...cur[T].hdr.slots] as Slots, ftr: [...cur[T].ftr.slots] as Slots, hs: cur[T].hdr.st, fs: cur[T].ftr.st });
     const first = titlePgOf(sp);
     const def = toHF('default');
@@ -860,12 +963,18 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     secData.push({ hf: eff, link, pn: { restart: st !== undefined, start: st ?? 1, fmt: fmtOf(at(pnEl, 'fmt')) }, first });
   }
   const nS = secData.length;
+  // số trang vị trí tùy chỉnh (khung trong đầu trang của section đầu có khung)
+  {
+    const [pw, ph] = pageSize(setup);
+    const frames = firstRd.find((r) => r.default.hdr.pn);
+    if (frames?.default.hdr.pn) setup.pnPos = pnPosFrom(frames.default.hdr.pn, setup.diffOddEven ? frames.even.hdr.pn : undefined, pw, ph);
+  }
   if (nS > 1) { setup.hfLink = secData[nS - 1].link; setup.pnLast = secData[nS - 1].pn; }
   const hf: HFAll = effs[nS - 1];
   // chữ ký lúc mở: không đổi thì khi lưu giữ nguyên sectPr gốc (tham chiếu tới phần đầu/chân trang gốc, kể cả ảnh, bảng)
   const secs = buildSecs(secData.slice(0, nS - 1), hf, setup);
   const types = hfTypes(secs, setup);
-  const sigs = secs.map((_d, i) => secSig(secs, i, types));
+  const sigs = secs.map((_d, i) => secSig(secs, i, types, false, setup.pnPos));
   let html0 = b.html() || '<p><br></p>';
   html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => { const k = +i; const d = secData[k]; return d ? ` data-hf="${escHtml(JSON.stringify(d))}" data-hf0="${escHtml(sigs[k])}"` : ''; });
   const hfRefs = sect ? [...kids(sect, 'headerReference'), ...kids(sect, 'footerReference')].map(ser).join('') : '';

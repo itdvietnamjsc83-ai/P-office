@@ -9,7 +9,7 @@ import { pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
 import { kindOf, type StyleNum, type StylePara } from './styles';
-import { pageSize } from './layout';
+import { pageSize, pnPosSide, type PnPos } from './layout';
 import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
@@ -524,22 +524,90 @@ function bodyXml(c: Ctx, html: string, out: string[]) {
 }
 
 /* ---------- đầu/chân trang ---------- */
-const slotRuns = (s: string, title: string): string => s.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).filter(Boolean).map((part) => {
-  if (part === '{PAGE}') return '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>';
-  if (part === '{PAGES}') return '<w:fldSimple w:instr="NUMPAGES"><w:r><w:t>1</w:t></w:r></w:fldSimple>';
-  if (part === '{DATE}') return `<w:fldSimple w:instr="DATE \\@ &quot;dd/MM/yyyy&quot;"><w:r><w:t>${new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}</w:t></w:r></w:fldSimple>`;
-  if (part === '{TITLE}') return `<w:fldSimple w:instr="TITLE"><w:r><w:t${xmlSpace(title)}>${escT(title)}</w:t></w:r></w:fldSimple>`;
-  return runXml(part, {});
+/** Một đoạn chữ có mã trường → các run (trường PAGE/NUMPAGES/DATE/TITLE thành fldSimple) */
+const fieldRuns = (s: string, title: string, f: RunFmt = {}): string => s.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).filter(Boolean).map((part) => {
+  const rp = rPrXml(f);
+  if (part === '{PAGE}') return `<w:fldSimple w:instr="PAGE"><w:r>${rp}<w:t>1</w:t></w:r></w:fldSimple>`;
+  if (part === '{PAGES}') return `<w:fldSimple w:instr="NUMPAGES"><w:r>${rp}<w:t>1</w:t></w:r></w:fldSimple>`;
+  if (part === '{DATE}') return `<w:fldSimple w:instr="DATE \\@ &quot;dd/MM/yyyy&quot;"><w:r>${rp}<w:t>${new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}</w:t></w:r></w:fldSimple>`;
+  if (part === '{TITLE}') return `<w:fldSimple w:instr="TITLE"><w:r>${rp}<w:t${xmlSpace(title)}>${escT(title)}</w:t></w:r></w:fldSimple>`;
+  return runXml(part, f);
 }).join('');
-function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean): string {
-  const [l, m, r] = slots;
+/** Nội dung ô đầu/chân trang (HTML định dạng giới hạn + mã trường) → danh sách dòng, mỗi dòng là chuỗi run */
+function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[] {
+  const lines: string[] = [''];
+  if (!/[<&]/.test(html)) { lines[0] = fieldRuns(html, title, f); return lines; }
+  const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, 'text/html');
+  const walk = (n: Node, fm: RunFmt) => {
+    for (const k of Array.from(n.childNodes)) {
+      if (k.nodeType === 3) { lines[lines.length - 1] += fieldRuns(k.textContent ?? '', title, fm); continue; }
+      if (k.nodeType !== 1) continue;
+      const el = k as HTMLElement;
+      const t = el.tagName;
+      if (t === 'BR') lines.push('');
+      else if (t === 'IMG') lines[lines.length - 1] += imageXml(c, el, fm);
+      else if (t === 'DIV' || t === 'P') { if (lines[lines.length - 1]) lines.push(''); walk(el, fmtFromEl(el, fm)); }
+      else walk(el, fmtFromEl(el, fm));
+    }
+  };
+  walk(doc.body, f);
+  return lines;
+}
+/** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
+    Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
+function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = ''): string {
   const title = c.m.title ?? 'Tài liệu';
-  const bdr = style === 'line' ? `<w:pBdr><w:${isHeader ? 'bottom' : 'top'} w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>` : '';
+  const saved = { rels: c.rels, nextRel: c.nextRel };
+  const own: Rel[] = [];
+  c.rels = own; c.nextRel = 1;
+  let body: string;
+  const pStyle = `<w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>`;
+  const bdrSide = isHeader ? 'bottom' : 'top';
   const shd = style === 'band' ? '<w:shd w:val="clear" w:color="auto" w:fill="E7E6E6"/>' : '';
-  const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(c.textWidthTw / 2)}"/><w:tab w:val="right" w:pos="${c.textWidthTw}"/></w:tabs>`;
-  const body = `${slotRuns(l, title)}<w:r><w:tab/></w:r>${slotRuns(m, title)}<w:r><w:tab/></w:r>${slotRuns(r, title)}`;
+  try {
+    const cells = slots.map((sl) => slotLines(c, sl, title));
+    if (cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl))) {
+      const bdr = style === 'line' ? `<w:pBdr><w:${bdrSide} w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>` : '';
+      const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(c.textWidthTw / 2)}"/><w:tab w:val="right" w:pos="${c.textWidthTw}"/></w:tabs>`;
+      body = `<w:p><w:pPr>${pStyle}${tabs}${bdr}${shd}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
+    } else {
+      const used = cells.map((l) => l.some(Boolean));
+      // độ rộng cột: ô trống hẹp lại để ô có nội dung đủ chỗ
+      const wts = used.map((u) => (u ? 3 : 1));
+      const sum = wts.reduce((a, b) => a + b, 0);
+      const ws = wts.map((x) => Math.round((c.textWidthTw * x) / sum));
+      const JC = ['left', 'center', 'right'];
+      const none = '<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/>';
+      const tblB = style === 'line' ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} w:val="single" w:sz="6" w:space="0" w:color="auto"/>`) : none;
+      const tc = (i: number) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/>${shd}<w:vAlign w:val="${isHeader ? 'bottom' : 'top'}"/></w:tcPr>${cells[i].map((ln) => `<w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${JC[i]}"/></w:pPr>${ln}</w:p>`).join('')}</w:tc>`;
+      body = `<w:tbl><w:tblPr><w:tblW w:w="${c.textWidthTw}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${tblB}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr>${[0, 1, 2].map(tc).join('')}</w:tr></w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
+    }
+  } finally {
+    c.rels = saved.rels; c.nextRel = saved.nextRel;
+  }
+  if (own.length && partName) c.parts[relsPath('word/' + partName)] = writeRels(own.map((r) => ({ ...r, target: r.target })));
   const tag = isHeader ? 'hdr' : 'ftr';
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}><w:p><w:pPr><w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>${tabs}${bdr}${shd}</w:pPr>${body}</w:p></w:${tag}>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}>${extra}${body}</w:${tag}>`;
+}
+/** Số trang ở vị trí tùy chỉnh: khung (framePr) theo mép giấy; cạnh bên → hộp văn bản chữ xoay (trang ngang đóng quyển) */
+let pnShapeId = 9000;
+function pnPosXml(c: Ctx, p: PnPos, odd: boolean): string {
+  const [pw, ph] = pageSize(c.m.setup);
+  const side = pnPosSide(p, odd ? 1 : 2);
+  const size = p.size ?? 11;
+  const runs = fieldRuns(p.tpl, c.m.title ?? 'Tài liệu', { size });
+  const H = Math.round(size * 1.3 * 0.3528 * 10) / 10; // chiều cao dòng (mm)
+  if (p.zone === 'side') {
+    const L = 60; // chiều dài khung dọc theo cạnh (mm)
+    const x = side === 'left' ? p.side : pw - p.side - H;
+    const y = (ph - L) / 2;
+    const E = (mm: number) => Math.round(mm * 36000);
+    return `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251660000" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${E(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${E(y)}</wp:posOffset></wp:positionV><wp:extent cx="${E(H)}" cy="${E(L)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${pnShapeId++}" name="Số trang"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${E(H)}" cy="${E(L)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>${runs}</w:p></w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="${side === 'left' ? 'vert' : 'vert270'}" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`;
+  }
+  const W = 40; // bề rộng khung (mm)
+  const x = side === 'left' ? p.side : side === 'right' ? pw - p.side - W : (pw - W) / 2;
+  const y = p.zone === 'hdr' ? p.edge : ph - p.edge - H;
+  return `<w:p><w:pPr><w:framePr w:w="${mmToTw(W)}" w:h="${mmToTw(H)}" w:hRule="exact" w:wrap="around" w:vAnchor="page" w:hAnchor="page" w:x="${mmToTw(x)}" w:y="${mmToTw(y)}"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="${side}"/></w:pPr>${runs}</w:p>`;
 }
 
 /* ---------- sectPr ---------- */
@@ -585,7 +653,7 @@ function patchSect(raw: string, refs: string, pn: SecPn, first: boolean): string
 }
 const withNs = (raw: string) => raw.replace(/^<w:sectPr[^>]*>/, (m) => m.includes('xmlns:w=') ? m : m.replace('<w:sectPr', `<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`));
 /** Thiết lập trang không kể phần đầu/chân trang và số trang (các phần đó vá riêng trong sectPr gốc) */
-const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, numFmt: undefined }) : '');
+const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, numFmt: undefined, pnPos: undefined }) : '');
 
 /* ---------- gói ---------- */
 const CT_OVR: Record<string, string> = {
@@ -706,7 +774,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
     const refSrc = last ? (m.lastSect ? dropNs(m.lastSect, NS_DECL) : '') : rawSect ? withNs(rawSect) : '';
     const raw = last && !setupSame ? '' : refSrc; // sectPr gốc còn dùng được (section cuối: khi thiết lập trang không đổi)
     const orig = parseSig(last ? m.hfSig0 : brkEls[i].getAttribute('data-hf0'));
-    const keys = secKeys(eff, types);
+    const keys = secKeys(eff, types, m.setup.pnPos);
     let refs = '', kept = 0;
     for (const T of types) for (const part of ['hdr', 'ftr'] as const) {
       const id = `${T}|${part}`;
@@ -720,7 +788,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
       if (keys[id] === (live[id] ?? EMPTY_KEY)) continue;
       const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
       const name = hfName(part);
-      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr');
+      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name);
       refs += `<w:${tag} w:type="${T}" r:id="${addRel(c, REL(part === 'hdr' ? 'header' : 'footer'), name)}"/>`;
       live[id] = keys[id];
     }

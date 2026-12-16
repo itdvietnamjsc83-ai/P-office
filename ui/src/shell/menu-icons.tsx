@@ -252,6 +252,13 @@ export const pageNumIcon = (pos: string, bg?: Badge) => {
   return S(<>{page()}{lines(4.3, 11.7, pos[0] === 't' ? 6 : 3.5, pos[0] === 't' ? 12.5 : 9.5, 2.2)}{pos.length > 1 && <rect x={x} y={y} width={2.2} height={2.2} fill={A} />}{pos === 'fmt' && tx('1', 8, 11, 7, A, 700)}{badge(bg)}</>);
 };
 
+/** Vị trí số trang tùy chỉnh: hai trang đối diện, số ở mép ngoài (in hai mặt, đóng quyển) */
+export const pnPosIcon = S(<>
+  <path d="M1 3.2h6.2v10.6H1zM8.8 3.2H15v10.6H8.8z" stroke={D} strokeWidth={0.9} strokeLinejoin="round" />
+  <line x1={8} x2={8} y1={2.2} y2={14.8} stroke={A} strokeWidth={0.9} strokeDasharray="1 0.9" />
+  <rect x={1.8} y={11.4} width={1.9} height={1.7} fill={A} /><rect x={12.3} y={11.4} width={1.9} height={1.7} fill={A} />
+</>);
+
 /* ---------- Mục lục, chú thích ---------- */
 export const tocIcon = (levels: number, bg?: Badge) => {
   const lv = levels >= 3 ? [1, 2, 3, 1] : levels === 2 ? [1, 2, 2, 1] : [1, 1, 1, 1];

@@ -45,6 +45,7 @@ import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontLineFactor, lhCss } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
+import { pnPosSide, type PnPos } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
@@ -52,7 +53,7 @@ import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
-import { tocIcon as tocMenuIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, reviewerIcon } from '../shell/menu-icons';
+import { tocIcon as tocMenuIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon } from '../shell/menu-icons';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -216,6 +217,11 @@ const FTR_PRESETS: { name: string; s: Slots; st: HF['fs']; ic: Parameters<typeof
   { name: 'Dải màu', s: ['', 'Trang {PAGE} / {PAGES}', ''], st: 'band', ic: 'band' },
 ];
 
+/** Mẫu đầu/chân trang người dùng tự thiết kế (lưu trên máy) */
+type HfTpl = { name: string; part: 'hdr' | 'ftr'; s: Slots; st: HF['hs'] };
+const HF_TPL_KEY = 'poffice.writer.hfTemplates';
+const loadHfTpls = (): HfTpl[] => { try { const a = JSON.parse(localStorage.getItem(HF_TPL_KEY) ?? '[]'); return Array.isArray(a) ? a.filter((x) => x && x.name && Array.isArray(x.s)) : []; } catch { return []; } };
+const saveHfTpls = (a: HfTpl[]) => { try { localStorage.setItem(HF_TPL_KEY, JSON.stringify(a)); } catch { notify('Không lưu được mẫu (bộ nhớ trình duyệt đầy?)'); } };
 /** Con trỏ rơi vào trong trường (số trang, tên tài liệu – không sửa được) → đưa ra ngay sau trường để gõ tiếp */
 function slotCaretFix() {
   const sl = getSelection();
@@ -238,22 +244,42 @@ const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) {
   const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: title };
+  // nội dung ô là HTML định dạng giới hạn (đậm, nghiêng, phông, cỡ, màu, xuống dòng, ảnh/logo) + mã trường {PAGE}…
   const html = text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
     const m = part.match(/^\{(\w+)\}$/);
-    return m ? `<span class="fld" data-f="${m[1]}" contenteditable="false">${esc(val[m[1]])}</span>` : esc(part);
+    return m ? `<span class="fld" data-f="${m[1]}" contenteditable="false">${esc(val[m[1]])}</span>` : part;
   }).join('');
   // trường đứng đầu/cuối ô: thêm ký tự rộng 0 để con trỏ đặt được trước/sau trường (gõ thêm chữ, Ctrl+A)
   return /^<span class="fld"/.test(html) || /<\/span>$/.test(html) ? `\u200B${html}\u200B` : html;
 }
-function slotText(el: HTMLElement): string {
+/** Nội dung ô đầu/chân trang → HTML gọn (chỉ giữ định dạng chữ, xuống dòng, ảnh) + mã trường */
+const SLOT_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUB', 'SUP']);
+const SLOT_CSS = ['font-family', 'font-size', 'color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line'];
+function slotSer(el: Node): string {
   let s = '';
-  el.childNodes.forEach((n) => {
-    if (n.nodeType === 3) s += n.textContent;
-    else if (n instanceof HTMLElement) s += n.classList.contains('fld') ? `{${n.dataset.f}}` : n.tagName === 'BR' ? ' ' : slotText(n);
+  el.childNodes.forEach((n, idx) => {
+    if (n.nodeType === 3) { s += esc((n.textContent ?? '').replace(/\u200B/g, '')); return; }
+    if (!(n instanceof HTMLElement)) return;
+    const t = n.tagName;
+    if (n.classList.contains('fld')) s += `{${n.dataset.f}}`;
+    else if (t === 'BR') s += '<br>';
+    else if (t === 'IMG') { const src = n.getAttribute('src') ?? ''; if (/^data:image\//.test(src)) s += `<img src="${src}" style="height:${Math.round(parseFloat(n.style.height) || +(n.getAttribute('height') ?? 0) || 40)}px">`; }
+    else if (t === 'DIV' || t === 'P') s += (idx > 0 && !/<br>$/.test(s) ? '<br>' : '') + slotSer(n);
+    else if (SLOT_TAGS.has(t)) { const tag = t === 'STRONG' ? 'b' : t === 'EM' ? 'i' : t === 'STRIKE' ? 's' : t.toLowerCase(); const inner = slotSer(n); if (inner) s += `<${tag}>${inner}</${tag}>`; }
+    else {
+      const css = SLOT_CSS.map((k) => [k, n.style.getPropertyValue(k)]).filter(([, v]) => v).map(([k, v]) => `${k}:${v.replace(/"/g, "'")}`).join(';');
+      const face = t === 'FONT' ? n.getAttribute('face') : null, col = t === 'FONT' ? n.getAttribute('color') : null;
+      const all = [css, face ? `font-family:${face.replace(/"/g, "'")}` : '', col ? `color:${col}` : ''].filter(Boolean).join(';');
+      const inner = slotSer(n);
+      if (inner) s += all ? `<span style="${all}">${inner}</span>` : inner;
+    }
   });
-  return s.replace(/\u200B/g, '').replace(/\u00a0/g, ' ').trim();
+  return s;
 }
-const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
+function slotText(el: HTMLElement): string {
+  return slotSer(el).replace(/\u00a0|&nbsp;/g, ' ').replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
+}
+const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').replace(/<(b|i|u|s|sub|sup|span)\b[^>]*>\s*<\/\1>/g, '').trim();
 
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample }: AppProps) {
   const activeRef = useActiveRef();
@@ -370,7 +396,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [protect, setProtect] = useState<'none' | 'readonly' | 'comments' | 'tracked'>('none');
   const [chartEdit, setChartEdit] = useState<{ el: HTMLElement | null; spec?: ChartSpec } | null>(null);
   const [diagram, setDiagram] = useState(false);
-  const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'wm'>(null);
+  const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'pnpos' | 'wm'>(null);
   const [setup, setSetup] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
   const [hf, setHf] = useState<HFAll>(sample ? DEFAULT_HF : BLANK_HF);
   const [hfEdit, setHfEdit] = useState<null | { k: number; part: 'hdr' | 'ftr' }>(null);
@@ -427,6 +453,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const fileInput = useRef<HTMLInputElement>(null);
   const colorInput = useRef<HTMLInputElement>(null);
   const lastSlot = useRef<null | { sec: number; v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
+  const [hfTpls, setHfTpls] = useState<HfTpl[]>(loadHfTpls);
+  const logoInput = useRef<HTMLInputElement | null>(null);
 
   const [pwMm, phMm] = pageSize(setup);
   const pw = pwMm * MM, ph = phMm * MM;
@@ -447,6 +475,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const editorOf = (n: Node | null) => {
     while (n) {
       if (n === bodyRef.current || n === coverRef.current) return n as HTMLElement;
+      // ô đầu/chân trang đang sửa: định dạng chữ (đậm, phông, cỡ, màu…) dùng chung các lệnh của tab Trang đầu
+      if (n instanceof HTMLElement && n.classList.contains('slot') && n.isContentEditable && n.parentElement?.classList.contains('hf')) return n;
       n = n.parentNode;
     }
     return null;
@@ -1411,7 +1441,20 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const placePageNo = (part: HfPart, i: number, tpl = '{PAGE}') => () =>
     mapSecSlots((pp, x, t) => { const c = stripPageNo(t); return pp === part && x === i ? (c ? `${c}  ${tpl}` : tpl) : c; });
-  const removePageNo = () => mapSecSlots((_pp, _x, t) => stripPageNo(t));
+  const removePageNo = () => { mapSecSlots((_pp, _x, t) => stripPageNo(t)); if (setup.pnPos) setSetup((x) => ({ ...x, pnPos: null })); };
+  /** Đặt số trang ở vị trí tùy chỉnh (cả tài liệu): bỏ số trang trong các ô để không trùng; trong/ngoài cần đầu trang chẵn lẻ riêng */
+  const applyPnPos = (p: PnPos | null) => {
+    if (p) {
+      const needOE = (p.align === 'inside' || p.align === 'outside' || (p.zone === 'side' && p.align === 'center')) && !setup.diffOddEven;
+      for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => {
+        (['def', 'first', 'even'] as Variant[]).forEach((v) => (['hdr', 'ftr'] as const).forEach((pp) => (d.hf[v][pp] = d.hf[v][pp].map(stripPageNo) as Slots)));
+        if (needOE) d.hf.even = JSON.parse(JSON.stringify(d.hf.def));
+        return d;
+      });
+      setSetup((x) => ({ ...x, pnPos: p, diffOddEven: needOE ? true : x.diffOddEven }));
+      notify(needOE ? 'Đã đặt số trang ở vị trí tùy chỉnh. Đã bật "Trang chẵn và lẻ khác" để số trang đổi bên theo gáy sách.' : 'Đã đặt số trang ở vị trí tùy chỉnh.');
+    } else setSetup((x) => ({ ...x, pnPos: null }));
+  };
   /** Liên kết với trước: bật/tắt cho các ô chọn của section i (tắt = chép nội dung đang hiện thành nội dung riêng, như Word) */
   const setLink = (i: number, cells: [HfPart, number][], on: boolean) => {
     if (i <= 0) return notify('Section đầu tiên không có section trước để liên kết.');
@@ -1430,6 +1473,54 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyPn = (target: number | 'all', pn: SecPn) => {
     if (target === 'all') { for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => ({ ...d, pn: i === 0 ? { ...pn, restart: true } : { restart: false, start: 1, fmt: pn.fmt } })); return; }
     updateSec(target, (d) => ({ ...d, pn: target === 0 ? { ...pn, restart: true } : pn }));
+  };
+  /** Đường kẻ / dải màu của phần đang sửa (section hiện tại, loại trang đang sửa) */
+  const setPartStyle = (part: HfPart, st: HF['hs']) => {
+    const sec = curSec();
+    const targets: Variant[] = hfEdit ? [variantOf(hfEdit.k)] : ['def', 'first', 'even'];
+    updateSec(styleSrcOf(secs, sec, part), (d) => { targets.forEach((t) => { if (part === 'hdr') d.hf[t].hs = st; else d.hf[t].fs = st; }); return d; });
+  };
+  /** Lưu đầu/chân trang đang hiện (đã thiết kế) thành mẫu của tôi – dùng lại cho tài liệu khác */
+  const saveHfTpl = async (part: HfPart) => {
+    const ls = lastSlot.current;
+    if (ls && ls.part === part) saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
+    const sec = curSec();
+    const h = effHF(secs, sec)[hfEdit ? variantOf(hfEdit.k) : 'def'];
+    const slots = [0, 1, 2].map((x) => (ls && ls.part === part && ls.i === x ? slotText(ls.el) : h[part][x])) as Slots;
+    if (slots.every((x) => !x)) return notify(`${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} đang trống – chưa có gì để lưu.`);
+    let name = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} của tôi ${hfTpls.filter((t) => t.part === part).length + 1}`;
+    const ok = await askChoice(<label className="field">Tên mẫu<input defaultValue={name} autoFocus onChange={(e) => (name = e.target.value)} style={{ width: 300 }} /></label>, [{ id: 'ok', label: 'Lưu mẫu', primary: true }, { id: 'cancel', label: 'Hủy' }], `Lưu ${part === 'hdr' ? 'đầu trang' : 'chân trang'} thành mẫu`);
+    if (ok !== 'ok' || !name.trim()) return;
+    const next = [...hfTpls.filter((t) => !(t.part === part && t.name === name.trim())), { name: name.trim(), part, s: slots, st: part === 'hdr' ? h.hs : h.fs }];
+    setHfTpls(next); saveHfTpls(next);
+    notify(`Đã lưu mẫu "${name.trim()}". Mẫu nằm ở mục "Mẫu của tôi" trong menu ${part === 'hdr' ? 'Đầu trang' : 'Chân trang'}.`);
+  };
+  const delHfTpl = (t: HfTpl) => { const next = hfTpls.filter((x) => x !== t); setHfTpls(next); saveHfTpls(next); notify(`Đã xóa mẫu "${t.name}".`); };
+  /** Bộ sưu tập Đầu trang / Chân trang: mẫu dựng sẵn + mẫu của tôi */
+  const hfGallery = (part: HfPart, extra: MenuItem[] = []): MenuItem[] => {
+    const mine = hfTpls.filter((t) => t.part === part);
+    return [
+      ...(part === 'hdr' ? HDR_PRESETS : FTR_PRESETS).map((p) => ({ label: p.name, icon: hfIcon(part, p.ic), onClick: applyHfPreset(part, p.s, p.st) })),
+      ...(mine.length ? [{ header: true, label: 'Mẫu của tôi' } as MenuItem, ...mine.map((t) => ({ label: t.name, icon: hfIcon(part, t.st === 'band' ? 'band' : t.st === 'line' ? 'right-rule' : 'three'), onClick: applyHfPreset(part, t.s, t.st) }))] : []),
+      { sep: true },
+      { label: `Lưu ${part === 'hdr' ? 'đầu trang' : 'chân trang'} đang có thành mẫu…`, icon: lucideMenuIcon(Star), onClick: () => void saveHfTpl(part) },
+      ...(mine.length ? [{ label: 'Xóa mẫu của tôi…', icon: lucideMenuIcon(Trash2), onClick: async () => {
+        const id = await askChoice('Chọn mẫu muốn xóa:', [...mine.map((t, i) => ({ id: String(i), label: t.name })), { id: 'cancel', label: 'Hủy' }], 'Xóa mẫu đầu/chân trang');
+        if (id !== 'cancel' && mine[+id]) delHfTpl(mine[+id]);
+      } }] : []),
+      ...extra,
+    ];
+  };
+  /** Chèn ảnh/logo vào ô đầu/chân trang đang chọn (cao 12 mm, đổi được bằng Cỡ ảnh) */
+  const insertLogo = (src: string, hMm = 12) => {
+    const ls = lastSlot.current;
+    if (!hfEdit || !ls) return notify('Nhấp đúp vào đầu trang hoặc chân trang, đặt con trỏ vào ô cần chèn logo.');
+    ls.el.focus();
+    const sel = window.getSelection()!;
+    if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
+    slotCaretFix();
+    document.execCommand('insertHTML', false, `<img src="${src}" style="height:${Math.round(hMm * MM)}px">`);
+    saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
   };
   const ALL_CELLS: [HfPart, number][] = [['hdr', 0], ['hdr', 1], ['hdr', 2], ['ftr', 0], ['ftr', 1], ['ftr', 2]];
   /** Chuyển tới đầu/chân trang của section trước/sau */
@@ -1877,6 +1968,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     { label: '“Trang X/Y” – phải', icon: pageNumIcon('br'), onClick: placePageNo('ftr', 2, 'Trang {PAGE}/{PAGES}') },
     { label: '“– X –” – giữa', icon: pageNumIcon('bc'), onClick: placePageNo('ftr', 1, '– {PAGE} –') },
     { sep: true },
+    { header: true, label: 'Vị trí tùy chỉnh (in hai mặt, đóng quyển)' },
+    { label: 'Vị trí số trang…', icon: pnPosIcon, checked: !!setup.pnPos, onClick: () => setDialog('pnpos') },
+    { sep: true },
     { label: 'Định dạng số trang…', onClick: () => setDialog('pnum') },
     { label: 'Xóa số trang', onClick: removePageNo },
   ];
@@ -2049,8 +2143,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
         { id: 'hf', label: 'Đầu & chân trang', items: [stack(
-          [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => [...HDR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('hdr', p.ic), onClick: applyHfPreset('hdr', p.s, p.st) })), { sep: true }, { label: 'Sửa đầu trang', onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'hdr' }) }, { label: 'Xóa đầu trang', onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }] })],
-          [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => [...FTR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('ftr', p.ic), onClick: applyHfPreset('ftr', p.s, p.st) })), { sep: true }, { label: 'Sửa chân trang', onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'ftr' }) }, { label: 'Xóa chân trang', onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }] })],
+          [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => hfGallery('hdr', [{ sep: true }, { label: 'Sửa đầu trang (thiết kế tự do)', icon: lucideMenuIcon(Pencil), onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'hdr' }) }, { label: 'Xóa đầu trang', icon: lucideMenuIcon(Eraser), onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }]) })],
+          [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr', [{ sep: true }, { label: 'Sửa chân trang (thiết kế tự do)', icon: lucideMenuIcon(Pencil), onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'ftr' }) }, { label: 'Xóa chân trang', icon: lucideMenuIcon(Eraser), onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }]) })],
           [sm({ id: 'pnum', label: 'Số trang', icon: Hash, menu: pnumMenu })],
         )] },
         { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertHTML('<div class="textbox">Hộp văn bản</div><p><br></p>') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
@@ -2376,9 +2470,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const partCells = part === 'hdr' ? HCELLS : FCELLS;
     tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, groups: [
       { id: 'hfg', label: 'Đầu & chân trang', items: [
-        big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: HDR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('hdr', p.ic), onClick: applyHfPreset('hdr', p.s, p.st) })) }),
-        big({ id: 'ftrp', label: 'Chân trang', icon: PanelBottom, menu: FTR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('ftr', p.ic), onClick: applyHfPreset('ftr', p.s, p.st) })) }),
+        big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: () => hfGallery('hdr') }),
+        big({ id: 'ftrp', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr') }),
         big({ id: 'pn2', label: 'Số trang', icon: Hash, menu: pnumMenu }),
+      ] },
+      { id: 'hfdesign', label: 'Thiết kế', items: [
+        big({ id: 'hflogo', label: 'Ảnh / Logo', tip: 'Chèn ảnh hoặc logo vào ô đang chọn. Định dạng chữ (phông, cỡ, đậm, màu) dùng các nút ở tab Trang đầu; Enter để xuống dòng.', icon: Image, onClick: () => logoInput.current?.click() }),
+        stack(
+          [sm({ id: 'hfline', label: 'Đường kẻ', icon: SeparatorHorizontal, menu: () => ([['plain', 'Không kẻ', 'blank'], ['line', 'Kẻ một nét', 'right-rule'], ['band', 'Dải màu', 'band']] as const).map(([st, l, ic]) => ({ label: l, icon: hfIcon(part, ic), checked: (part === 'hdr' ? effHF(secs, sec)[v].hs : effHF(secs, sec)[v].fs) === st, onClick: () => setPartStyle(part, st) })) })],
+          [sm({ id: 'hfsave', label: 'Lưu thành mẫu', tip: `Lưu ${partName} đang thiết kế để dùng lại (menu ${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} › Mẫu của tôi)`, icon: Star, onClick: () => void saveHfTpl(part) })],
+        ),
       ] },
       { id: 'hfins', label: 'Chèn', items: [stack([sm({ id: 'fpage', label: 'Số trang tại con trỏ', icon: Hash, onClick: insertField('PAGE') })], [sm({ id: 'fpages', label: 'Tổng số trang', icon: Hash, onClick: insertField('PAGES') })], [sm({ id: 'fdate', label: 'Ngày', icon: CalendarDays, onClick: insertField('DATE') }), sm({ id: 'ftitle', label: 'Tên tài liệu', icon: FileText, onClick: insertField('TITLE') })])] },
       { id: 'hfnav', label: 'Dẫn hướng', items: [
@@ -2475,6 +2576,23 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
     );
   };
+  /** Số trang ở vị trí tùy chỉnh trên trang k (đo từ mép giấy) */
+  const pnPosEl = (k: number) => {
+    const p = setup.pnPos!;
+    const side = pnPosSide(p, pageNo(k));
+    const fpx = ((p.size ?? 11) * 96) / 72;
+    const html = slotHtml(p.tpl, pageLabel(k), String(pagesN), docTitle);
+    const st: React.CSSProperties = { fontSize: fpx, fontFamily: 'var(--hfont, inherit)' };
+    if (p.zone === 'side') {
+      const x = p.side * MM + fpx * 0.65;
+      Object.assign(st, { top: ph / 2, left: side === 'left' ? x : pw - x, transform: `translate(-50%, -50%) rotate(${side === 'left' ? 90 : -90}deg)` });
+    } else {
+      Object.assign(st, p.zone === 'hdr' ? { top: p.edge * MM } : { bottom: p.edge * MM });
+      if (side === 'center') Object.assign(st, { left: 0, right: 0, textAlign: 'center' });
+      else Object.assign(st, side === 'left' ? { left: p.side * MM } : { right: p.side * MM });
+    }
+    return <span className={'pn-pos' + (p.zone === 'side' ? ' side' : '')} style={st} title="Số trang vị trí tùy chỉnh – nhấp đúp để sửa" onDoubleClick={() => setDialog('pnpos')} dangerouslySetInnerHTML={{ __html: html }} />;
+  };
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tgrid' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
   const docVars = {
     zoom: zoom / 100, '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
@@ -2518,6 +2636,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             <PageFrame b={pageBorderAt(k)} margins={marginsPx} />
             {hfBlock(k, 'hdr')}
             {hfBlock(k, 'ftr')}
+            {setup.pnPos && pnPosEl(k)}
             <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
           </div>
         ))}
@@ -2850,6 +2969,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         e.target.value = '';
       }} />
       <input ref={colorInput} type="color" hidden onChange={(e) => setPageColor(e.target.value)} />
+      <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/gif,image/svg+xml,image/webp" hidden onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => insertLogo(String(r.result));
+        r.readAsDataURL(f);
+        e.target.value = '';
+      }} />
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
       {dialog === 'find' && <FindDialog root={() => bodyRef.current} onClose={() => setDialog(null)} />}
       {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
@@ -2866,6 +2993,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {dialog === 'link' && <LinkDialog onClose={() => setDialog(null)} onInsert={(url, text) => { setDialog(null); insertHTML(`<a href="${encodeURI(url)}">${text || url}</a>`); }} />}
       {dialog === 'border' && <BorderDialog value={curBorder} scope={borderScope} onClose={() => setDialog(null)} onApply={(b, s) => { applyBorder(b, s); setDialog(null); }} />}
       {dialog === 'setup' && <PageSetupDialog value={setup} onClose={() => setDialog(null)} onApply={(s) => { setSetup(s); setDialog(null); }} onBorders={() => setDialog('border')} />}
+      {dialog === 'pnpos' && <PnPosDialog value={setup.pnPos ?? null} pw={pwMm} ph={phMm} oddEven={setup.diffOddEven} onClose={() => setDialog(null)} onApply={(p) => { applyPnPos(p); setDialog(null); }} />}
       {dialog === 'pnum' && <PnumDialog secs={secs.map((d, i) => { const r = secPages(i); return { name: secName(i), pages: r ? `trang ${pageLabel(r[0])}–${pageLabel(r[1])}` : '', pn: d.pn }; })} cur={curSec()} hasCover={hasCover} onClose={() => setDialog(null)} onApply={(target, pn) => { applyPn(target, pn); setDialog(null); }} />}
       {dialog === 'wm' && <WatermarkDialog value={watermark} onClose={() => setDialog(null)} onApply={(w) => { setWatermark(w); setDialog(null); }} />}
       {dialog === 'words' && (
@@ -3072,6 +3200,61 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
   );
 }
 
+const PN_TPLS: [string, string][] = [['{PAGE}', '1'], ['Trang {PAGE}', 'Trang 1'], ['– {PAGE} –', '– 1 –'], ['{PAGE}/{PAGES}', '1/9'], ['Trang {PAGE}/{PAGES}', 'Trang 1/9']];
+/** Vị trí số trang tùy chỉnh: chọn vùng, căn, khoảng cách tới mép giấy (mm); xem trước hai trang đối diện */
+function PnPosDialog(p: { value: PnPos | null; pw: number; ph: number; oddEven: boolean; onClose: () => void; onApply: (v: PnPos | null) => void }) {
+  const [v, setV] = useState<PnPos>(p.value ?? { zone: 'ftr', align: 'outside', side: 25, edge: 10, tpl: '{PAGE}', size: 11 });
+  const set = (x: Partial<PnPos>) => setV((o) => { const n = { ...o, ...x }; if (n.zone === 'side' && n.align === 'center') n.align = 'outside'; return n; });
+  const side = v.zone === 'side';
+  const ZONES: [PnPos['zone'], string, string][] = [['hdr', 'Đầu trang', 'Trên cùng trang'], ['ftr', 'Chân trang', 'Dưới cùng trang'], ['side', 'Cạnh bên', 'Chữ xoay 90° – trang ngang đóng quyển']];
+  const ALIGNS: [PnPos['align'], string][] = [['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải'], ['inside', 'Bên trong (gáy)'], ['outside', 'Bên ngoài']];
+  // xem trước: trang chẵn (trái) và trang lẻ (phải) của quyển đóng gáy giữa
+  const W = 120, sc = W / p.pw, H = p.ph * sc;
+  const mark = (n: number, ox: number) => {
+    const sd = pnPosSide(v, n);
+    const fs = Math.max(6, (v.size ?? 11) * 0.3528 * sc * 1.1);
+    const label = v.tpl.replace('{PAGE}', String(n)).replace('{PAGES}', '9');
+    if (side) {
+      const x = ox + (sd === 'left' ? v.side * sc + fs * 0.6 : W - v.side * sc - fs * 0.6);
+      return <text x={x} y={H / 2} fontSize={fs} textAnchor="middle" dominantBaseline="middle" fill="var(--acc)" fontWeight={700} transform={`rotate(${sd === 'left' ? 90 : -90} ${x} ${H / 2})`}>{label}</text>;
+    }
+    const y = v.zone === 'hdr' ? v.edge * sc + fs : H - v.edge * sc;
+    const x = sd === 'left' ? ox + v.side * sc : sd === 'right' ? ox + W - v.side * sc : ox + W / 2;
+    return <text x={x} y={y} fontSize={fs} textAnchor={sd === 'left' ? 'start' : sd === 'right' ? 'end' : 'middle'} fill="var(--acc)" fontWeight={700}>{label}</text>;
+  };
+  return (
+    <Dialog title="Vị trí số trang" onClose={p.onClose} width={600} footer={<>{p.value && <button className="btn" onClick={() => p.onApply(null)}>Bỏ vị trí tùy chỉnh</button>}<span style={{ flex: 1 }} /><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(v)}>OK</button></>}>
+      <div className="pnpos">
+        <div className="pnpos-form">
+          <div className="field">Vùng đặt số trang
+            <div className="pnpos-tiles">{ZONES.map(([z, l, d]) => <button key={z} type="button" title={d} className={'pn-fmt' + (v.zone === z ? ' on' : '')} onClick={() => set({ zone: z })}>{pageNumIcon(z === 'hdr' ? 'tc' : z === 'ftr' ? 'bc' : 'fmt')}<span>{l}</span></button>)}</div>
+          </div>
+          <div className="field">Căn
+            <div className="pnpos-tiles five">{ALIGNS.filter(([a]) => !(side && a === 'center')).map(([a, l]) => <button key={a} type="button" className={'pn-fmt' + (v.align === a ? ' on' : '')} onClick={() => set({ align: a })}><span>{l}</span></button>)}</div>
+          </div>
+          <div className="form-grid">
+            <label className="field">{side ? 'Cách mép giấy bên (mm)' : 'Cách mép giấy trái/phải (mm)'}<input type="number" min={0} max={80} step={0.5} value={v.side} disabled={!side && v.align === 'center'} onChange={(e) => set({ side: Math.max(0, +e.target.value || 0) })} /></label>
+            {!side && <label className="field">{v.zone === 'hdr' ? 'Cách mép giấy trên (mm)' : 'Cách mép giấy dưới (mm)'}<input type="number" min={0} max={80} step={0.5} value={v.edge} onChange={(e) => set({ edge: Math.max(0, +e.target.value || 0) })} /></label>}
+            <label className="field">Mẫu<select value={v.tpl} onChange={(e) => set({ tpl: e.target.value })}>{PN_TPLS.map(([t, l]) => <option key={t} value={t}>{l}</option>)}</select></label>
+            <label className="field">Cỡ chữ (pt)<input type="number" min={6} max={36} value={v.size ?? 11} onChange={(e) => set({ size: Math.max(6, +e.target.value || 11) })} /></label>
+          </div>
+        </div>
+        <div className="pnpos-prev">
+          <svg width={W * 2 + 14} height={H + 26} viewBox={`-2 -2 ${W * 2 + 14} ${H + 26}`}>
+            <rect x={0} y={0} width={W} height={H} fill="#fff" stroke="#94a3b8" />
+            <rect x={W + 10} y={0} width={W} height={H} fill="#fff" stroke="#94a3b8" />
+            <line x1={W + 5} x2={W + 5} y1={-2} y2={H + 2} stroke="var(--acc)" strokeDasharray="3 2" />
+            {[0.25, 0.4, 0.55, 0.7].map((f) => <g key={f}><line x1={W * 0.2} x2={W * 0.85} y1={H * f} y2={H * f} stroke="#cbd5e1" strokeWidth={3} /><line x1={W + 10 + W * 0.15} x2={W + 10 + W * 0.8} y1={H * f} y2={H * f} stroke="#cbd5e1" strokeWidth={3} /></g>)}
+            {mark(2, 0)}{mark(3, W + 10)}
+            <text x={W / 2} y={H + 16} fontSize={10} textAnchor="middle" fill="#64748b">Trang chẵn</text>
+            <text x={W + 10 + W / 2} y={H + 16} fontSize={10} textAnchor="middle" fill="#64748b">Trang lẻ</text>
+          </svg>
+          <div className="muted small">Gáy sách ở giữa (nét đứt). {v.align === 'inside' || v.align === 'outside' ? (p.oddEven ? 'Số trang đổi bên theo trang chẵn/lẻ.' : 'Khi bấm OK sẽ bật "Trang chẵn và lẻ khác" để số trang đổi bên.') : ''} Khoảng cách tính từ mép giấy, không phụ thuộc lề.</div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
 const PN_FMTS: [PageSetup['numFmt'], string][] = [['1', '1, 2, 3'], ['i', 'i, ii, iii'], ['I', 'I, II, III'], ['a', 'a, b, c'], ['A', 'A, B, C']];
 function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur: number; hasCover: boolean; onClose: () => void; onApply: (target: number | 'all', pn: SecPn) => void }) {
   const [target, setTarget] = useState<number | 'all'>(p.secs.length > 1 ? p.cur : 0);

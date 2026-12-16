@@ -15,7 +15,7 @@
    dung riêng). Sửa ô liên kết = sửa ô nguồn (như Word).
    ===================================================================== */
 import type { HF, HFAll, Slots } from './docx-common';
-import type { PageSetup } from './layout';
+import type { PageSetup, PnPos } from './layout';
 
 export type HfPart = 'hdr' | 'ftr';
 export type HfVariant = keyof HFAll;
@@ -95,11 +95,12 @@ export function pageNumbers(pages: { sec: number; first: boolean }[], secs: SecD
 
 /** Khóa nội dung một phần (đầu hoặc chân trang) của một loại trang: 3 ô + kiểu trình bày */
 export const partKey = (h: HF, part: HfPart) => JSON.stringify([h[part], part === 'hdr' ? h.hs : h.fs]);
-export function secKeys(eff: HFAll, types: string[]): Record<string, string> {
+export function secKeys(eff: HFAll, types: string[], pnPos?: PnPos | null): Record<string, string> {
   const k: Record<string, string> = {};
   for (const T of types) {
     const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
-    k[T + '|hdr'] = partKey(h, 'hdr');
+    // số trang vị trí tùy chỉnh ghi trong phần đầu trang → thuộc khóa của đầu trang
+    k[T + '|hdr'] = partKey(h, 'hdr') + (pnPos ? JSON.stringify(pnPos) : '');
     k[T + '|ftr'] = partKey(h, 'ftr');
   }
   return k;
@@ -107,8 +108,8 @@ export function secKeys(eff: HFAll, types: string[]): Record<string, string> {
 /** Đánh số trang ghi ra DOCX: section 0 chỉ ghi "bắt đầu từ" khi khác 1 hoặc có trang bìa đứng trước */
 export const secPn = (secs: SecData[], i: number, hasCover: boolean): SecPn => (i === 0 ? { ...secs[0].pn, restart: secs[0].pn.start !== 1 || hasCover } : secs[i].pn);
 /** Chữ ký section lúc mở tệp (data-hf0 / hfSig0): khóa từng phần + cờ trang đầu, số trang */
-export const secSig = (secs: SecData[], i: number, types: string[], hasCover = false): string =>
-  JSON.stringify({ k: secKeys(effHF(secs, i), types), m: JSON.stringify({ f: secs[i].first, p: secPn(secs, i, hasCover) }) });
+export const secSig = (secs: SecData[], i: number, types: string[], hasCover = false, pnPos?: PnPos | null): string =>
+  JSON.stringify({ k: secKeys(effHF(secs, i), types, pnPos), m: JSON.stringify({ f: secs[i].first, p: secPn(secs, i, hasCover) }) });
 export function parseSig(s: string | null | undefined): { k: Record<string, string>; m: string } | null {
   if (!s) return null;
   try { const o = JSON.parse(s); return o && typeof o.k === 'object' && typeof o.m === 'string' ? o : null; } catch { return null; }

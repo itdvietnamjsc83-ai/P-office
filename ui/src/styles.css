@@ -1346,3 +1346,15 @@ label.field > .vsel { margin-top: 2px; }
 .pn-fmt b { font: 600 18px 'Times New Roman', serif; }
 .pn-fmt span { font-size: 10.5px; color: var(--muted, #64748b); }
 .pn-fmt.on { border-color: var(--acc); box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 25%, transparent); }
+/* số trang vị trí tùy chỉnh */
+.sheet-ov .pn-pos { position: absolute; white-space: nowrap; line-height: 1.25; color: inherit; cursor: default; }
+.sheet-ov .pn-pos.side { transform-origin: center; }
+.hf-editing .sheet-ov .pn-pos { outline: 1px dashed #94a3b8; outline-offset: 2px; }
+.pnpos { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: start; }
+.pnpos-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+.pnpos-tiles.five { grid-template-columns: repeat(3, 1fr); }
+.pnpos-tiles .pn-fmt { flex-direction: row; justify-content: center; gap: 6px; font-size: 12px; }
+.pnpos-tiles .pn-fmt span { font-size: 12px; color: inherit; }
+.pnpos-prev { display: flex; flex-direction: column; gap: 6px; max-width: 270px; }
+.hf .slot img { vertical-align: middle; max-width: 100%; }
+.hf.hf-mode .slot img { cursor: default; }

@@ -40,6 +40,25 @@ export interface PageSetup {
   /** Section cuối (khi tài liệu có nhiều section): ô nào "Liên kết với trước", đánh số trang riêng */
   hfLink?: { hdr: [boolean, boolean, boolean]; ftr: [boolean, boolean, boolean] };
   pnLast?: { restart: boolean; start: number; fmt: '1' | 'i' | 'I' | 'a' | 'A' };
+  /** Số trang đặt ở vị trí tùy chỉnh (cách mép giấy theo mm, trong/ngoài theo trang chẵn lẻ, cạnh bên xoay chữ) – cả tài liệu */
+  pnPos?: PnPos | null;
+}
+/** Vị trí số trang tùy chỉnh (phục vụ in hai mặt, đóng quyển, trang ngang) */
+export interface PnPos {
+  zone: 'hdr' | 'ftr' | 'side'; // đầu trang, chân trang, cạnh bên (chữ xoay 90° – trang ngang đóng quyển)
+  align: 'left' | 'center' | 'right' | 'inside' | 'outside'; // trong/ngoài: đổi bên theo trang lẻ/chẵn (gáy sách)
+  side: number; // mm từ mép giấy trái/phải (căn trái/phải/trong/ngoài; cạnh bên: từ mép bên)
+  edge: number; // mm từ mép giấy trên (đầu trang) hoặc dưới (chân trang)
+  tpl: string; // '{PAGE}', 'Trang {PAGE}', '– {PAGE} –', '{PAGE}/{PAGES}'
+  size?: number; // cỡ chữ pt
+}
+/** Số trang tùy chỉnh nằm bên trái hay phải của trang có số n (trang lẻ = mặt trước: gáy bên trái) */
+export function pnPosSide(p: PnPos, n: number): 'left' | 'center' | 'right' {
+  const odd = Math.abs(n) % 2 === 1;
+  if (p.align === 'inside') return odd ? 'left' : 'right';
+  if (p.align === 'outside') return odd ? 'right' : 'left';
+  if (p.zone === 'side' && p.align === 'center') return odd ? 'right' : 'left';
+  return p.align;
 }
 
 export const DEFAULT_SETUP_BASE: PageSetup = {

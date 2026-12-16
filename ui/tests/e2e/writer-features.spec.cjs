@@ -24,9 +24,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.ribbon .rb-group:has-text("Kiểu") .rb-launch');
   await page.waitForSelector('.styles-pane');
   await page.click('.body-ed p:has-text("Cuối.")');
-  await page.click('.styles-pane .st-item:has-text("Heading 2")');
+  await page.click('.styles-pane .st-item2 .st-name:text-is("Heading 2")');
   await page.waitForSelector('.body-ed h2:has-text("Cuối.")');
-  expect.ok(await page.$('.styles-pane .st-item.on:has-text("Heading 2")'), 'kiểu hiện tại chưa đánh dấu');
+  expect.ok(await page.$('.styles-pane .st-item2.on:has(.st-name:text-is("Heading 2"))'), 'kiểu hiện tại chưa đánh dấu');
 
   step('dấu trang + tham chiếu chéo tới đề mục và bảng');
   await page.click('.body-ed h2'); await page.keyboard.press('End');

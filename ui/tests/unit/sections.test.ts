@@ -96,3 +96,35 @@ describe('Section: ghi và đọc DOCX', () => {
     }
   });
 });
+
+describe('Thiết kế đầu/chân trang tự do: chữ định dạng, nhiều dòng, logo', () => {
+  const setup = { ...DEFAULT_SETUP_BASE, m: { ...DEFAULT_SETUP_BASE.m } };
+  it('ghi DOCX thành bảng 3 cột (ảnh có quan hệ riêng của phần đầu trang) và đọc lại giữ định dạng', async () => {
+    const png = 'data:image/png;base64,' + readFileSync(join(__dirname, '..', 'fixtures', 'dot.png')).toString('base64');
+    const left = `<img src="${png}" style="height:40px">`;
+    const mid = '<span style="font-weight:bold;color:#C00000">CÔNG TY A &amp; B</span><br><span style="font-style:italic">Phòng Kỹ thuật</span>';
+    const hf: HF = { hdr: [left, mid, 'Số: 12/BC'], ftr: ['', 'Trang {PAGE}/{PAGES}', ''], hs: 'band', fs: 'line' };
+    const bytes = await writeDocx({ html: '<p>Nội dung</p>', setup, hf: ALL(hf), comments: [], footnotes: [] });
+    const zip = await JSZip.loadAsync(bytes);
+    const hdrName = Object.keys(zip.files).find((p) => /^word\/header[^/]*\.xml$/.test(p))!;
+    const hx = await zip.file(hdrName)!.async('string');
+    expect(hx).toMatch(/<w:tbl>/);
+    expect(hx).toMatch(/<w:b\/>/);
+    expect(hx).toMatch(/<w:color w:val="C00000"\/>/);
+    expect(hx).toMatch(/<w:shd [^>]*w:fill=/); // dải màu
+    expect(hx).toMatch(/a:blip r:embed="(rId\d+)"/);
+    const rels = await zip.file(hdrName.replace('word/', 'word/_rels/') + '.rels')!.async('string');
+    expect(rels).toMatch(/relationships\/image/);
+    const f = await readDocx(bytes);
+    expect(f.hf.def.hdr[0]).toMatch(/^<img src="data:image\/png;base64,/);
+    expect(f.hf.def.hdr[1]).toContain('font-weight:bold');
+    expect(f.hf.def.hdr[1]).toContain('color:#C00000');
+    expect(f.hf.def.hdr[1]).toContain('CÔNG TY A &amp; B');
+    expect(f.hf.def.hdr[1]).toContain('<br>');
+    expect(f.hf.def.hdr[1]).toContain('Phòng Kỹ thuật');
+    expect(f.hf.def.hdr[2]).toBe('Số: 12/BC');
+    expect(f.hf.def.hs).toBe('band');
+    expect(f.hf.def.ftr[1]).toBe('Trang {PAGE}/{PAGES}');
+    expect(f.hf.def.fs).toBe('line');
+  });
+});
