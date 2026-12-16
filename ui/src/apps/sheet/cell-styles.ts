@@ -5,6 +5,7 @@
    kèm builtinId để Excel hiện đúng tên theo ngôn ngữ của Excel. */
 import type { NamedStyle, SheetData, Style, StyleCat } from './model';
 import { DEFAULT_THEME, themeHex } from './theme';
+import { borderCss, cellBgImage } from './style-css';
 
 export type { NamedStyle, StyleCat };
 export const STYLE_CATS: { k: StyleCat; label: string }[] = [
@@ -12,8 +13,8 @@ export const STYLE_CATS: { k: StyleCat; label: string }[] = [
   { k: 'border', label: 'Viền' }, { k: 'fill', label: 'Tô màu' }, { k: 'prot', label: 'Bảo vệ' },
 ];
 export const CAT_KEYS: Record<StyleCat, (keyof Style)[]> = {
-  num: ['fmt'], align: ['align', 'valign', 'wrap', 'shrink', 'indent'], font: ['b', 'i', 'u', 'font', 'size', 'color'],
-  border: ['bt', 'bb', 'bl', 'br', 'btC', 'bbC', 'blC', 'brC'], fill: ['fill'], prot: ['unlocked', 'fhide'],
+  num: ['fmt'], align: ['align', 'valign', 'wrap', 'shrink', 'indent', 'rot', 'dir'], font: ['b', 'i', 'u', 'ul', 'strike', 'va', 'font', 'size', 'color'],
+  border: ['bt', 'bb', 'bl', 'br', 'btC', 'bbC', 'blC', 'brC', 'dgU', 'dgD', 'dgC'], fill: ['fill', 'pat', 'patC'], prot: ['unlocked', 'fhide'],
 };
 const ALL: StyleCat[] = ['num', 'align', 'font', 'border', 'fill', 'prot'];
 
@@ -56,7 +57,7 @@ export function builtinGroups(theme?: string[]): { title: string; items: NamedSt
     { title: 'Tiêu đề và đề mục', items: [
       ns('Heading 1', 16, ['font', 'border'], { b: true, size: 15, color: dk2, bb: 'thick', bbC: acc(1) }),
       ns('Heading 2', 17, ['font', 'border'], { b: true, size: 13, color: dk2, bb: 'thick', bbC: acc(1, 0.4999) }),
-      ns('Heading 3', 18, ['font', 'border'], { b: true, size: 11, color: dk2, bb: 'thick', bbC: acc(1, 0.3999) }),
+      ns('Heading 3', 18, ['font', 'border'], { b: true, size: 11, color: dk2, bb: 'medium', bbC: acc(1, 0.3999) }),
       ns('Heading 4', 19, ['font'], { b: true, size: 11, color: dk2 }),
       ns('Title', 15, ['font'], { size: 18, color: dk2 }),
       ns('Total', 25, ['font', 'border'], { b: true, bt: 'thin', btC: acc(1), bb: 'double', bbC: acc(1) }),
@@ -94,9 +95,10 @@ export function styleFromCell(name: string, s: Style | undefined, inc: StyleCat[
 }
 /** CSS cho ô mẫu trong thư viện (chữ là tên kiểu, đúng định dạng của kiểu) */
 export function styleTileCss(s: Style): Record<string, string | number> {
-  const bd = (k?: Style['bt'], c?: string) => (k ? `${k === 'thick' ? 2 : k === 'double' ? 3 : 1}px ${k === 'double' ? 'double' : 'solid'} ${c ?? '#111'}` : undefined);
+  const bd = borderCss;
   const o: Record<string, string | number> = {};
   if (s.fill) o.background = s.fill;
+  const img = cellBgImage(s); if (img) o.backgroundImage = img;
   if (s.color) o.color = s.color;
   if (s.b) o.fontWeight = 700;
   if (s.i) o.fontStyle = 'italic';

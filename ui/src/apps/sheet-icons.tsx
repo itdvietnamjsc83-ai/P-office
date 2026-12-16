@@ -46,7 +46,7 @@ function Grid(p: { rows?: number; cols?: number; on?: (r: number, c: number) => 
   );
 }
 /** Ô vuông có viền theo cạnh (menu Viền ô) */
-function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?: boolean; thick?: boolean; dbl?: boolean }) {
+function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?: boolean; thick?: boolean; dbl?: boolean; /** chỉ cạnh dưới đậm */ tkB?: boolean; /** ô lưới vẽ (Vẽ lưới viền) */ grid?: boolean }) {
   const n = S, a = 2, z = n - 2, m = n / 2, sw = p.thick ? 2.4 : 1.6;
   const dash = { stroke: '#c3c9d1', strokeWidth: 0.64, strokeDasharray: '1.5 1.5' } as const;
   return (
@@ -55,7 +55,7 @@ function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?:
       <line x1={m} y1={a} x2={m} y2={z} {...(p.inner ? { stroke: DARK, strokeWidth: 1.12 } : dash)} />
       <line x1={a} y1={m} x2={z} y2={m} {...(p.inner ? { stroke: DARK, strokeWidth: 1.12 } : dash)} />
       {p.t && <line x1={a} y1={a} x2={z} y2={a} stroke={DARK} strokeWidth={sw} />}
-      {p.b && <line x1={a} y1={z} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
+      {p.b && <line x1={a} y1={z} x2={z} y2={z} stroke={DARK} strokeWidth={p.tkB ? 2.4 : sw} />}
       {p.dbl && <line x1={a} y1={z - 2.5} x2={z} y2={z - 2.5} stroke={DARK} strokeWidth={0.96} />}
       {p.l && <line x1={a} y1={a} x2={a} y2={z} stroke={DARK} strokeWidth={sw} />}
       {p.r && <line x1={z} y1={a} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
@@ -121,6 +121,9 @@ export const MI: Record<string, ReactNode> = {
   // Viền
   bBottom: <Border b />, bTop: <Border t />, bLeft: <Border l />, bRight: <Border r />, bNone: <Border />,
   bAll: <Border t b l r inner />, bOutside: <Border t b l r />, bThick: <Border t b l r thick />, bDBottom: <Border b dbl />,
+  bThickBottom: <Border b tkB />, bTopBottom: <Border t b />, bTopThickBottom: <Border t b tkB />, bTopDblBottom: <Border t b dbl />,
+  bDraw: L(Pencil), bDrawGrid: <Border t b l r inner />, bErase: L(Eraser), bLineColor: L(Palette),
+  bLineStyle: <svg width={S} height={S} viewBox="0 0 16 16" aria-hidden><path d="M2 3.5h12" stroke={DARK} strokeWidth={0.8} /><path d="M2 7h12" stroke={DARK} strokeWidth={0.8} strokeDasharray="2 1.2" /><path d="M2 10.5h12" stroke={DARK} strokeWidth={1.6} /><path d="M2 13.2h12M2 14.8h12" stroke={DARK} strokeWidth={0.6} /></svg>,
   // Dán
   paste: L(ClipboardPaste), pasteValues: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('123', 8, 10.8, 6.2)}</svg>,
   pasteFormulas: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('fx', 8, 11.3, 7.5)}</svg>,

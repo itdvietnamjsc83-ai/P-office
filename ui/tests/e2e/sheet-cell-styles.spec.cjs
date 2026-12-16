@@ -52,7 +52,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.ok(await page.locator('.dlg legend:text-is("Kiểu bao gồm")').count(), 'nhóm Kiểu bao gồm');
   await page.locator('.dlg button:text-is("Định dạng…")').click();
   await page.locator('.dlg').last().locator('.seg button:text-is("Tô màu")').click();
-  await page.locator('.dlg').last().locator('.fill-grid button').nth(3).click();
+  await page.locator('.dlg').last().locator('.fc-pal button').nth(3).click();
   await page.locator('.dlg').last().locator('button:text-is("OK")').click();
   await page.locator('.dlg button:text-is("OK")').click();
   const newFill = await css('A1', 'backgroundColor');

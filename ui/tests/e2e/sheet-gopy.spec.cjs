@@ -14,7 +14,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
 
   step('Viền: tô "Tất cả viền" thì cạnh trên và cạnh trái vùng hiện đủ (không bị đường lưới ô kề che)');
   await page.click(td(5, 2)); await page.click(td(8, 4), { modifiers: ['Shift'] });
-  await page.click('.ribbon button[title^="Viền"]'); await page.click('.pop-menu .pm-item:has-text("Tất cả viền")'); await page.waitForTimeout(100);
+  await page.click('.ribbon button.rb-caret[title="Viền ô – tùy chọn"]'); await page.click('.pop-menu .pm-item:has-text("Tất cả viền")'); await page.waitForTimeout(100);
   expect.equal(await page.$eval(td(4, 2), (e) => getComputedStyle(e).borderBottomColor), 'rgb(17, 17, 17)', 'cạnh trên (đáy ô B4)');
   expect.equal(await page.$eval(td(5, 1), (e) => getComputedStyle(e).borderRightColor), 'rgb(17, 17, 17)', 'cạnh trái (phải ô A5)');
 
@@ -150,7 +150,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Chèn cột/hàng giữa vùng có viền: cột/hàng mới lấy viền như Excel; chuột phải tiêu đề cột ngoài vùng chọn thì chèn đúng cột đó');
   await page.click('td[data-a="P3"]'); await page.click('td[data-a="S8"]', { modifiers: ['Shift'] });
   await page.click('.tabs button:text-is("Trang đầu")').catch(() => {});
-  await page.click('.ribbon button[title^="Viền ô"]'); await page.locator('.popup-menu button, [role=menu] button').filter({ hasText: 'Tất cả viền' }).first().click();
+  await page.click('.ribbon button.rb-caret[title="Viền ô – tùy chọn"]'); await page.locator('.popup-menu button, [role=menu] button').filter({ hasText: 'Tất cả viền' }).first().click();
   await page.click('td[data-a="A30"]');
   const thR = page.locator('.cells thead th').filter({ hasText: /^R$/ }).first();
   await thR.click({ button: 'right' }); await page.getByText('Chèn cột', { exact: true }).click(); await page.waitForTimeout(150);

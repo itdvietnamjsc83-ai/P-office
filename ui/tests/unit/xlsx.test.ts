@@ -45,11 +45,11 @@ describe('XLSX đọc', () => {
     expect(f.active).toBe(1);
     const s = f.book[0];
     expect(s.cells.A1.v).toBe('Hạng mục');
-    expect(s.cells.A1.s).toMatchObject({ b: true, color: '#FFFFFF', fill: '#0F766E', font: 'Arial', size: 12, align: 'center', valign: 'middle', wrap: true, bt: 'thick', bb: 'double', bl: 'thin' });
+    expect(s.cells.A1.s).toMatchObject({ b: true, color: '#FFFFFF', fill: '#0F766E', font: 'Arial', size: 12, align: 'center', valign: 'middle', wrap: true, bt: 'medium', bb: 'double', bl: 'thin' });
     expect(s.cells.B2.v).toBe('2');
     expect(s.cells.D2.v).toBe('=B2*C2');
     expect(s.cells.D7.v).toBe('=SUM(D2:D5)');
-    expect(s.cells.C2.s?.fmt).toBe('c:#,##0');
+    expect(s.cells.C2.s?.fmt).toBe('int'); // #,##0 = Số nguyên có phân cách nghìn
     expect(s.cells.D2.s?.fmt).toBe('c:#,##0.00');
     expect(s.cells.E2.s?.fmt).toBe('date');
     expect(Number(s.cells.E2.v)).toBeGreaterThan(46000); // số sê-ri ngày

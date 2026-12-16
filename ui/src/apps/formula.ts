@@ -2,6 +2,7 @@
    Hỗ trợ: + - * / ^ & % so sánh, tham chiếu ô, vùng, tham chiếu sheet ('Tháng 1'!D8),
    tham chiếu 3-D ('Tháng 1:Tháng 3'!D8), tên vùng (Name Manager), giá trị lỗi,
    ngày tháng dạng số sê-ri như Excel và khoảng 130 hàm thông dụng (xem FN_CATALOG). */
+import { formatNumber, formatDateCode, formatTextCode, type NumFmtOut } from './numfmt';
 
 export type Val = number | string | boolean;
 export class FErr extends Error {}
@@ -1196,100 +1197,9 @@ function calcRaw(book: Book, sheet: number, a: string, visiting: Set<string>, ke
   }
 }
 
-/* ---------- mã định dạng số tùy chỉnh ---------- */
-const splitSections = (code: string) => {
-  const out: string[] = [];
-  let cur = '', q = false;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (ch === '"') q = !q;
-    if (ch === '\\' && !q) { cur += ch + (code[i + 1] ?? ''); i++; continue; }
-    if (ch === ';' && !q) { out.push(cur); cur = ''; continue; }
-    cur += ch;
-  }
-  out.push(cur);
-  return out;
-};
-const groupVi = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+/* ---------- mã định dạng số tùy chỉnh: xem numfmt.ts ---------- */
 /** Định dạng số theo mã kiểu Excel: #,##0; #,##0.00 "VNĐ"; 0000; 0.0%; dd/mm/yyyy; hh:mm; [Đỏ]… */
-export function formatCode(v: number, code: string): string {
-  const secs = splitSections(code.replace(/\[[^\]]*\]/g, ''));
-  let sec = secs[0], x = v, neg = v < 0;
-  if (secs.length > 1 && v < 0) { sec = secs[1]; x = -v; neg = false; }
-  else if (secs.length > 2 && v === 0) sec = secs[2];
-  if (sec.trim().toLowerCase() === 'general' || sec === '') return x.toLocaleString('vi-VN', { maximumFractionDigits: 10 });
-  const bare = sec.replace(/"[^"]*"|\\./g, '');
-  if (/[dmyhs]/i.test(bare) && !/[#0?]/.test(bare)) return formatDateCode(x, sec);
-  const parts: { lit?: string; pat?: string }[] = [];
-  const re = /"([^"]*)"|\\(.)|([#0?][#0?,.]*|\.[#0?]+[#0?,]*)|(%)|(_.)|(\*.)|(.)/g;
-  let m: RegExpExecArray | null, pct = false, used = false;
-  while ((m = re.exec(sec))) {
-    if (m[1] !== undefined) parts.push({ lit: m[1] });
-    else if (m[2] !== undefined) parts.push({ lit: m[2] });
-    else if (m[3] !== undefined) { if (!used) { parts.push({ pat: m[3] }); used = true; } else parts.push({ lit: m[3] }); }
-    else if (m[4]) { pct = true; parts.push({ lit: '%' }); }
-    else if (m[5]) parts.push({ lit: ' ' });
-    else if (m[6]) continue;
-    else parts.push({ lit: m[7] });
-  }
-  if (pct) x *= 100;
-  const fmtNum = (pat: string) => {
-    let ip = pat, dp = '';
-    const k = pat.indexOf('.');
-    if (k >= 0) { ip = pat.slice(0, k); dp = pat.slice(k + 1).replace(/,/g, ''); }
-    let scale = 0;
-    while (ip.endsWith(',')) { scale++; ip = ip.slice(0, -1); }
-    const thou = ip.includes(',');
-    const minInt = (ip.match(/0/g) ?? []).length;
-    const dz = (dp.match(/0/g) ?? []).length, dh = (dp.match(/[#?]/g) ?? []).length;
-    const y = Math.abs(x) / 1000 ** scale;
-    let [ii, dd = ''] = y.toFixed(dz + dh).split('.');
-    while (dd.length > dz && dd.endsWith('0')) dd = dd.slice(0, -1);
-    if (ii === '0' && minInt === 0) ii = '';
-    ii = ii.padStart(minInt, '0');
-    if (thou) ii = groupVi(ii);
-    return ii + (dd ? ',' + dd : dz + dh && dz ? ',' : '');
-  };
-  const body = parts.map((q) => (q.pat !== undefined ? fmtNum(q.pat) : q.lit)).join('');
-  return (neg && x !== 0 ? '-' : '') + body;
-}
-function formatDateCode(v: number, code: string): string {
-  const d = fromSerial(v);
-  const Y = d.getUTCFullYear(), M = d.getUTCMonth() + 1, D = d.getUTCDate(), W = d.getUTCDay();
-  const secs = Math.round((v - Math.floor(v)) * 86400);
-  const h = Math.floor(secs / 3600) % 24, mi = Math.floor(secs / 60) % 60, s = secs % 60;
-  const ampm = /AM\/PM|SA\/CH/i.test(code);
-  const toks: string[] = [];
-  const re = /"([^"]*)"|\\(.)|(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|SA\/CH)|(.)/gi;
-  let m: RegExpExecArray | null;
-  const raw: { k?: string; lit?: string }[] = [];
-  while ((m = re.exec(code))) raw.push(m[3] ? { k: m[3].toLowerCase() } : { lit: m[1] ?? m[2] ?? m[4] });
-  raw.forEach((t, i) => {
-    if (!t.k) { toks.push(t.lit!); return; }
-    const prevK = raw.slice(0, i).reverse().find((x) => x.k)?.k ?? '';
-    const nextK = raw.slice(i + 1).find((x) => x.k)?.k ?? '';
-    const p2 = (n: number) => String(n).padStart(2, '0');
-    const hh = ampm ? ((h + 11) % 12) + 1 : h;
-    switch (t.k) {
-      case 'yyyy': toks.push(String(Y)); break;
-      case 'yy': toks.push(p2(Y % 100)); break;
-      case 'mmmm': toks.push('Tháng ' + M); break;
-      case 'mmm': toks.push('Thg ' + M); break;
-      case 'mm': toks.push(/^h/.test(prevK) || /^s/.test(nextK) ? p2(mi) : p2(M)); break;
-      case 'm': toks.push(/^h/.test(prevK) || /^s/.test(nextK) ? String(mi) : String(M)); break;
-      case 'dddd': toks.push(VI_DOW[W]); break;
-      case 'ddd': toks.push(VI_DOW_S[W]); break;
-      case 'dd': toks.push(p2(D)); break;
-      case 'd': toks.push(String(D)); break;
-      case 'hh': toks.push(p2(hh)); break;
-      case 'h': toks.push(String(hh)); break;
-      case 'ss': toks.push(p2(s)); break;
-      case 's': toks.push(String(s)); break;
-      default: toks.push(h < 12 ? (t.k === 'sa/ch' ? 'SA' : 'AM') : t.k === 'sa/ch' ? 'CH' : 'PM');
-    }
-  });
-  return toks.join('');
-}
+export function formatCode(v: number, code: string): string { return formatNumber(v, code).text; }
 
 const DATE_FN = /^=\s*(TODAY|DATE|EDATE|EOMONTH|WORKDAY)\s*\(/i;
 /* Bộ định dạng số dùng lại: toLocaleString(tùy chọn) tạo Intl.NumberFormat mới mỗi lần gọi – với 2.000 ô hiện trên màn
@@ -1297,28 +1207,34 @@ const DATE_FN = /^=\s*(TODAY|DATE|EDATE|EOMONTH|WORKDAY)\s*\(/i;
 const NF_CACHE = new Map<string, Intl.NumberFormat>();
 const nf = (min: number, max: number) => { const k = min + ':' + max; let f = NF_CACHE.get(k); if (!f) { f = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: min, maximumFractionDigits: Math.max(min, max) }); NF_CACHE.set(k, f); } return f; };
 const NF_PLAIN = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 10, useGrouping: false });
-export function display(book: Book, sheet: number, a: string, fmt?: string): { text: string; num: boolean; err: boolean } {
+export type Shown = { text: string; num: boolean; err: boolean; /** màu theo mã định dạng ([Red]…) */ color?: string; /** vị trí lấp đầy (*x) */ star?: number };
+export function display(book: Book, sheet: number, a: string, fmt?: string): Shown {
   try {
     if (fmt === 'text') return { text: book.raw(sheet, a), num: false, err: false };
     const v = getValue(book, sheet, a);
     if (typeof v === 'number') {
       let text: string;
+      let x: NumFmtOut | undefined;
       const raw = book.raw(sheet, a);
       if (!fmt && (DATE_FN.test(raw) || (!raw.startsWith('=') && parseDate(raw) !== null))) fmt = 'date';
       if (!fmt && /^=\s*NOW\s*\(/i.test(raw)) fmt = 'c:dd/mm/yyyy hh:mm';
       const dec = /^(number|currency|percent)(\d)$/.exec(fmt ?? '');
       const d = dec ? +dec[2] : undefined;
       const kind = dec ? dec[1] : fmt;
-      if (kind?.startsWith('c:')) text = formatCode(v, kind.slice(2));
+      if (kind?.startsWith('c:')) { x = formatNumber(v, kind.slice(2)); text = x.text; }
       else if (kind === 'percent') text = nf(d ?? 0, d ?? 2).format(v * 100) + '%';
       else if (kind === 'currency') text = nf(d ?? 0, d ?? 0).format(v) + ' ₫';
       else if (kind === 'number') text = nf(d ?? 2, d ?? 2).format(v);
       else if (kind === 'int') text = nf(0, 0).format(v);
       else if (kind === 'date') text = formatDateCode(v, 'dd/mm/yyyy');
       else text = NF_PLAIN.format(v);
-      return { text, num: true, err: false };
+      return x?.color || x?.star !== undefined ? { text, num: true, err: false, ...(x.color ? { color: x.color } : {}), ...(x.star !== undefined ? { star: x.star } : {}) } : { text, num: true, err: false };
     }
     if (typeof v === 'boolean') return { text: v ? 'TRUE' : 'FALSE', num: false, err: false };
+    if (v !== '' && fmt?.startsWith('c:')) {
+      const x = formatTextCode(v, fmt.slice(2));
+      return { text: x.text, num: false, err: false, ...(x.color ? { color: x.color } : {}), ...(x.star !== undefined ? { star: x.star } : {}) };
+    }
     return { text: v, num: false, err: false };
   } catch (e) {
     return { text: e instanceof FErr ? e.message : '#VALUE!', num: false, err: true };

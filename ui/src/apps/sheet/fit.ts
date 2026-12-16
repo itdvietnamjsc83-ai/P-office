@@ -66,6 +66,9 @@ export function wrapLines(t: string, s: Style | undefined, w: number): number {
 
 /** Chiều cao hàng cần cho một ô (px) */
 export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number): number {
+  // chữ xoay / xếp dọc: chiều cao theo hình chiếu của dòng chữ (như Excel tự giãn hàng)
+  if (s?.rot === 255) return Math.max(...t.split('\n').map((ln) => ln.length), 1) * lineHeight(s) + CELL_PAD_Y;
+  if (s?.rot) { const a = (Math.abs(s.rot) * Math.PI) / 180; const w = Math.max(...t.split('\n').map((ln) => textWidth(ln, s)), 0); return Math.ceil(w * Math.sin(a) + lineHeight(s) * Math.cos(a)) + CELL_PAD_Y; }
   const lines = s?.wrap ? wrapLines(t, s, colWidth) : 1;
   return lines * lineHeight(s) + CELL_PAD_Y;
 }

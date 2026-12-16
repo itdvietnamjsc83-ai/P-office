@@ -123,7 +123,7 @@ export const TOTAL_FNS: { label: string; code: number | null }[] = [
 export const totalCodeOf = (v: string | undefined) => { const m = /^=SUBTOTAL\((\d+),/i.exec(v ?? ''); return m ? +m[1] : null; };
 
 /** Kiểu bảng tại ô → định dạng trực tiếp (khi Chuyển thành vùng dữ liệu: Excel giữ nguyên dáng bảng bằng định dạng ô).
-    Chỉ điền phần ô chưa tự định dạng. Viền kiểu bảng có màu riêng; mô hình ô hiện chỉ có viền đen nên giữ viền đậm/đôi của hàng tổng. */
+    Chỉ điền phần ô chưa tự định dạng (nền, màu chữ, đậm/nghiêng, viền kèm màu). */
 export function bakeTableStyle(sd: SheetData, t: TableDef) {
   for (let r = t.r0; r <= t.r1; r++) for (let c = t.c0; c <= t.c1; c++) {
     const x = tableCellStyle(t, r, c, sd.theme); if (!x) continue;
@@ -132,7 +132,13 @@ export function bakeTableStyle(sd: SheetData, t: TableDef) {
     if (x.color && !s.color) s.color = x.color;
     if (x.b && s.b === undefined) s.b = true;
     if (x.i && s.i === undefined) s.i = true;
-    if (x.bt?.includes('double') && !s.bt) s.bt = 'double';
+    // viền của kiểu bảng (chuỗi CSS "2px solid #4472C4") → viền ô kèm màu
+    for (const [css, k, kc] of [[x.bt, 'bt', 'btC'], [x.bb, 'bb', 'bbC'], [x.bl, 'bl', 'blC'], [x.br, 'br', 'brC']] as const) {
+      if (!css || s[k]) continue;
+      const m = /^(\d+)px\s+(\w+)\s*(#[0-9a-fA-F]{6})?/.exec(css); if (!m) continue;
+      s[k] = m[2] === 'double' ? 'double' : m[2] === 'dotted' ? 'dotted' : m[2] === 'dashed' ? (+m[1] > 1 ? 'mediumDashed' : 'dashed') : +m[1] >= 3 ? 'thick' : +m[1] === 2 ? 'medium' : 'thin';
+      if (m[3] && m[3].toUpperCase() !== '#000000') s[kc] = m[3].toUpperCase();
+    }
     cell.s = s; sd.cells[a] = cell;
   }
 }

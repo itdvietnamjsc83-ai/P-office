@@ -62,7 +62,7 @@ print(json.dumps({'styles': [ws[a].style for a in ('A1','A2','A3','A4','A5')], '
 `, p]).toString());
     expect(info.styles).toEqual(['Good', 'Heading 1', 'Comma', 'Nổi bật', 'Input']);
     expect(info.named).toEqual(expect.arrayContaining(['Normal', 'Good', 'Heading 1', 'Comma', 'Nổi bật', 'Input']));
-    expect(info.a2b).toBe('medium');
+    expect(info.a2b).toBe('thick'); // Heading 1 của Excel: viền dưới thick (Heading 3: medium)
     expect(info.a2c).toBe('FF4472C4');
     expect(info.a5c).toBe('FF7F7F7F');
     expect(info.a4fill).toBe('FFFFF2CC');

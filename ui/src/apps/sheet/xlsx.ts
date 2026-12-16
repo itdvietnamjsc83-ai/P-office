@@ -5,7 +5,8 @@ import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
-import { defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px } from './model';
+import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
+import { xlsxNumCode } from '../numfmt';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
 import { protXml, readProt } from './protect';
@@ -70,7 +71,7 @@ function colorOf(el: Element | null, theme: string[]): string | undefined {
   const rgb = at(el, 'rgb'), idx = atn(el, 'indexed'), th = atn(el, 'theme'), tint = atn(el, 'tint') ?? 0;
   let hex: string | undefined;
   if (rgb) hex = rgb.length === 8 ? rgb.slice(2) : rgb;
-  else if (idx !== undefined) hex = INDEXED[idx] ?? (idx === 64 ? undefined : '000000');
+  else if (idx !== undefined) hex = INDEXED[idx] ?? (idx === 64 || idx === 65 ? undefined : '000000'); // 64/65 = màu hệ thống (chữ/nền)
   else if (th !== undefined) hex = theme[th] ?? DEFAULT_THEME[th];
   if (!hex) return undefined;
   if (tint) hex = applyTint(hex, tint);
@@ -97,7 +98,7 @@ export function fmtFromCode(code: string): string | undefined {
   if (!c || /^general$/i.test(c)) return undefined;
   if (c === '@') return 'text';
   const pct = /^0(?:\.(0+))?%$/.exec(c); if (pct) return 'percent' + (pct[1]?.length ?? 0);
-  if (c === '0') return 'int';
+  if (c === '#,##0') return 'int';
   if (c === 'dd/mm/yyyy' || c === 'd/m/yyyy' || c === 'dd/mm/yy') return 'date';
   const cur = /^#,##0(?:\.(0+))?\s*(?:"₫"|\[\$₫-42A\]|"đ"|\\₫)$/.exec(c); if (cur) return 'currency' + (cur[1]?.length ?? 0);
   return 'c:' + c;
@@ -106,7 +107,7 @@ export function fmtFromCode(code: string): string | undefined {
 export function codeFromFmt(fmt?: string): string {
   if (!fmt) return 'General';
   if (fmt === 'text') return '@';
-  if (fmt === 'int') return '0';
+  if (fmt === 'int') return '#,##0';
   if (fmt === 'date') return 'dd/mm/yyyy';
   if (fmt.startsWith('c:')) return fmt.slice(2);
   const m = /^(number|currency|percent)(\d)?$/.exec(fmt);
@@ -127,19 +128,37 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
   const root = parseXml(xml).documentElement;
   const numFmts: Record<number, string> = { ...BUILTIN_FMT };
   kids(kid(root, 'numFmts'), 'numFmt').forEach((n) => { numFmts[atn(n, 'numFmtId')!] = at(n, 'formatCode') ?? 'General'; });
-  const fonts = kids(kid(root, 'fonts'), 'font').map((f) => ({
-    b: !!kid(f, 'b') && at(kid(f, 'b'), 'val') !== '0', i: !!kid(f, 'i') && at(kid(f, 'i'), 'val') !== '0', u: !!kid(f, 'u') && at(kid(f, 'u'), 'val') !== 'none',
-    name: at(kid(f, 'name'), 'val'), size: atn(kid(f, 'sz'), 'val'), color: colorOf(kid(f, 'color'), theme),
-  }));
+  const onEl = (e: Element | null) => !!e && at(e, 'val') !== '0' && at(e, 'val') !== 'false';
+  const fonts = kids(kid(root, 'fonts'), 'font').map((f) => {
+    const uv = kid(f, 'u') ? at(kid(f, 'u'), 'val') ?? 'single' : 'none';
+    const va = at(kid(f, 'vertAlign'), 'val');
+    return {
+      b: onEl(kid(f, 'b')), i: onEl(kid(f, 'i')), u: uv !== 'none', ul: uv === 'double' ? 'double' as const : uv === 'singleAccounting' ? 'acc' as const : uv === 'doubleAccounting' ? 'dacc' as const : undefined,
+      strike: onEl(kid(f, 'strike')), va: va === 'superscript' ? 'sup' as const : va === 'subscript' ? 'sub' as const : undefined,
+      name: at(kid(f, 'name'), 'val'), size: atn(kid(f, 'sz'), 'val'), color: colorOf(kid(f, 'color'), theme),
+    };
+  });
   const f0 = { name: fonts[0]?.name ?? 'Calibri', size: fonts[0]?.size ?? 11 };
-  const fills = kids(kid(root, 'fills'), 'fill').map((f) => { const p = kid(f, 'patternFill'); const t = at(p, 'patternType'); if (!p || t === 'none') return undefined; return colorOf(kid(p, 'fgColor'), theme) ?? (t === 'solid' ? undefined : colorOf(kid(p, 'bgColor'), theme)); });
-  const bk = (e: Element | null): BorderK | undefined => { const s = at(e, 'style'); if (!s || s === 'none') return undefined; if (s === 'double') return 'double'; if (s === 'thick' || s === 'medium' || s === 'mediumDashed' || s === 'mediumDashDot' || s === 'mediumDashDotDot') return 'thick'; return 'thin'; };
+  // tô: đặc (solid) → màu fgColor; mẫu (pattern) → nền = bgColor, màu mẫu = fgColor (như Excel)
+  const fills = kids(kid(root, 'fills'), 'fill').map((f): Style | undefined => {
+    const p = kid(f, 'patternFill'); const t = at(p, 'patternType');
+    if (!p || !t || t === 'none') return undefined;
+    if (t === 'solid') { const c = colorOf(kid(p, 'fgColor'), theme); return c ? { fill: c } : undefined; }
+    const o: Style = { pat: t as PatternK };
+    const bg = colorOf(kid(p, 'bgColor'), theme); if (bg) o.fill = bg;
+    const fg = colorOf(kid(p, 'fgColor'), theme); if (fg && fg !== '#000000') o.patC = fg;
+    return o;
+  });
+  const bk = (e: Element | null): BorderK | undefined => { const s = at(e, 'style'); if (!s || s === 'none') return undefined; return (BORDER_KS as string[]).includes(s) ? (s as BorderK) : 'thin'; };
   // viền từng cạnh kèm màu (màu tự động/đen thì bỏ trống)
   const bc = (e: Element | null, k?: BorderK) => { if (!k) return undefined; const c = colorOf(kid(e, 'color'), theme); return c && c !== '#000000' ? c : undefined; };
   const borders = kids(kid(root, 'borders'), 'border').map((b) => {
     const l = kid(b, 'left'), r = kid(b, 'right'), t = kid(b, 'top'), d = kid(b, 'bottom');
     const o: Style = { bl: bk(l), br: bk(r), bt: bk(t), bb: bk(d) };
     o.blC = bc(l, o.bl); o.brC = bc(r, o.br); o.btC = bc(t, o.bt); o.bbC = bc(d, o.bb);
+    // đường chéo: một kiểu + một màu, cờ diagonalUp/diagonalDown trên <border>
+    const dg = kid(b, 'diagonal'), dk = bk(dg);
+    if (dk) { const on = (a: string) => at(b, a) === '1' || at(b, a) === 'true'; if (on('diagonalUp')) o.dgU = dk; if (on('diagonalDown')) o.dgD = dk; if (o.dgU || o.dgD) o.dgC = bc(dg, dk); }
     return o;
   });
   // Kiểu ô có tên: cellStyles (tên, xfId → cellStyleXfs, builtinId)
@@ -169,13 +188,21 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     const st: Style = {};
     const f = fonts[atn(x, 'fontId') ?? 0];
     // phông/cỡ chỉ ghi vào ô khi khác phông mặc định của sổ (phông 0 = kiểu Normal) – không mặc định là Calibri 11
-    if (f) { if (f.b) st.b = true; if (f.i) st.i = true; if (f.u) st.u = true; if (f.name && f.name !== f0.name) st.font = f.name; if (f.size && f.size !== f0.size) st.size = f.size; if (f.color && f.color !== '#000000') st.color = f.color; }
-    const fill = fills[atn(x, 'fillId') ?? 0]; if (fill) st.fill = fill;
+    if (f) {
+      if (f.b) st.b = true; if (f.i) st.i = true; if (f.u) st.u = true; if (f.ul) st.ul = f.ul; if (f.strike) st.strike = true; if (f.va) st.va = f.va;
+      if (f.name && f.name !== f0.name) st.font = f.name; if (f.size && f.size !== f0.size) st.size = f.size; if (f.color && f.color !== '#000000') st.color = f.color;
+    }
+    const fill = fills[atn(x, 'fillId') ?? 0]; if (fill) Object.assign(st, fill);
     const bd = borders[atn(x, 'borderId') ?? 0]; if (bd) Object.assign(st, Object.fromEntries(Object.entries(bd).filter(([, v]) => v)));
     const al = kid(x, 'alignment');
     if (al) {
-      const h = at(al, 'horizontal'); if (h === 'left' || h === 'center' || h === 'right') st.align = h; else if (h === 'centerContinuous') st.align = 'ca';
-      const v = at(al, 'vertical'); if (v === 'top') st.valign = 'top'; else if (v === 'center') st.valign = 'middle'; else if (v === 'bottom') st.valign = 'bottom';
+      const h = at(al, 'horizontal');
+      if (h === 'left' || h === 'center' || h === 'right' || h === 'fill' || h === 'justify') st.align = h; else if (h === 'centerContinuous') st.align = 'ca'; else if (h === 'distributed') st.align = 'dist';
+      const v = at(al, 'vertical'); if (v === 'top' || v === 'bottom' || v === 'justify') st.valign = v; else if (v === 'center') st.valign = 'middle'; else if (v === 'distributed') st.valign = 'dist';
+      const rot = atn(al, 'textRotation');
+      // XLSX: 1–90 = ngược chiều kim đồng hồ, 91–180 = cùng chiều (90 − giá trị), 255 = chữ xếp dọc
+      if (rot) st.rot = rot === 255 ? 255 : rot > 90 ? 90 - rot : rot;
+      const ro = at(al, 'readingOrder'); if (ro === '1') st.dir = 'ltr'; else if (ro === '2') st.dir = 'rtl';
       if (at(al, 'wrapText') === '1' || at(al, 'wrapText') === 'true') st.wrap = true;
       if (at(al, 'shrinkToFit') === '1' || at(al, 'shrinkToFit') === 'true') st.shrink = true;
       const ind = atn(al, 'indent'); if (ind) st.indent = ind;
@@ -772,21 +799,28 @@ class StyleTable {
     for (const ns of custom) this.namedXfId(ns.name);
   }
   private fontId(s: Style) {
-    return this.add(this.fonts, this.fontIdx, `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? this.def.size}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? this.def.name)}"/><family val="2"/></font>`);
+    const u = s.u ? (s.ul === 'double' ? '<u val="double"/>' : s.ul === 'acc' ? '<u val="singleAccounting"/>' : s.ul === 'dacc' ? '<u val="doubleAccounting"/>' : '<u/>') : '';
+    const va = s.va ? `<vertAlign val="${s.va === 'sup' ? 'superscript' : 'subscript'}"/>` : '';
+    return this.add(this.fonts, this.fontIdx, `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.strike ? '<strike/>' : ''}${u}${va}<sz val="${s.size ?? this.def.size}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? this.def.name)}"/><family val="2"/></font>`);
   }
   private fillId(s: Style) {
+    // mẫu tô: fgColor = màu mẫu (tự động = đen), bgColor = màu nền (không màu = trắng)
+    if (s.pat) return this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="${s.pat}">${s.patC ? `<fgColor rgb="${argb(s.patC)}"/>` : '<fgColor indexed="64"/>'}${s.fill ? `<bgColor rgb="${argb(s.fill)}"/>` : '<bgColor indexed="65"/>'}</patternFill></fill>`);
     return s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
   }
   private borderId(s: Style) {
-    const bs = (k?: BorderK) => (k === 'thick' ? 'medium' : k === 'double' ? 'double' : k ? 'thin' : undefined);
-    const side = (n: string, k?: BorderK, c?: string) => (bs(k) ? `<${n} style="${bs(k)}">${c ? `<color rgb="${argb(c)}"/>` : '<color auto="1"/>'}</${n}>` : `<${n}/>`);
-    return s.bl || s.br || s.bt || s.bb ? this.add(this.borders, this.borderIdx, `<border>${side('left', s.bl, s.blC)}${side('right', s.br, s.brC)}${side('top', s.bt, s.btC)}${side('bottom', s.bb, s.bbC)}<diagonal/></border>`) : 0;
+    const side = (n: string, k?: BorderK, c?: string) => (k ? `<${n} style="${k}">${c ? `<color rgb="${argb(c)}"/>` : '<color auto="1"/>'}</${n}>` : `<${n}/>`);
+    const dk = s.dgD ?? s.dgU;
+    const dflags = `${s.dgU ? ' diagonalUp="1"' : ''}${s.dgD ? ' diagonalDown="1"' : ''}`;
+    return s.bl || s.br || s.bt || s.bb || dk ? this.add(this.borders, this.borderIdx, `<border${dflags}>${side('left', s.bl, s.blC)}${side('right', s.br, s.brC)}${side('top', s.bt, s.btC)}${side('bottom', s.bb, s.bbC)}${side('diagonal', dk, s.dgC)}</border>`) : 0;
   }
   private alignXml(s: Style) {
     const al: string[] = [];
-    if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align}"`);
-    if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign}"`);
+    if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align === 'dist' ? 'distributed' : s.align}"`);
+    if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign === 'dist' ? 'distributed' : s.valign}"`);
+    if (s.rot) al.push(`textRotation="${s.rot === 255 ? 255 : s.rot < 0 ? 90 - s.rot : s.rot}"`);
     if (s.wrap) al.push('wrapText="1"'); if (s.shrink) al.push('shrinkToFit="1"'); if (s.indent) al.push(`indent="${s.indent}"`);
+    if (s.dir) al.push(`readingOrder="${s.dir === 'rtl' ? 2 : 1}"`);
     return al.length ? `<alignment ${al.join(' ')}/>` : '';
   }
   /** xfId (chỉ số cellStyleXfs) của kiểu ô có tên; tạo mới khi tệp chưa có */
@@ -809,7 +843,8 @@ class StyleTable {
     return id;
   }
   private add(list: string[], idx: Map<string, number>, xml: string) { let i = idx.get(xml); if (i === undefined) { i = list.length; list.push(xml); idx.set(xml, i); } return i; }
-  numFmtId(code: string) {
+  numFmtId(code0: string) {
+    const code = xlsxNumCode(code0);
     if (code === 'General') return 0;
     const b = builtinIdOf(code); if (b !== undefined) return b;
     let id = this.numFmts.get(code); if (id === undefined) { id = this.nextFmt++; this.numFmts.set(code, id); } return id;

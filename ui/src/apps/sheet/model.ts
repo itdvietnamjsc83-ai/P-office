@@ -2,13 +2,32 @@ import type { ChartSpec } from '../writer/chart';
 import type { ChartRefs } from '../ooxml/chart-xml';
 
 /* Mô hình dữ liệu bảng tính của P.Office Sheet (dùng chung cho giao diện và bộ đọc/ghi XLSX) */
-export type BorderK = 'thin' | 'thick' | 'double';
+/** Kiểu đường viền – đúng 13 kiểu của Excel (tên như thuộc tính style của XLSX); 'thick' = đậm nhất (3px), 'medium' = vừa (2px) */
+export type BorderK = 'hair' | 'dotted' | 'dashDotDot' | 'dashDot' | 'dashed' | 'thin' | 'mediumDashDotDot' | 'slantDashDot' | 'mediumDashDot' | 'mediumDashed' | 'medium' | 'thick' | 'double';
+export const BORDER_KS: BorderK[] = ['hair', 'dotted', 'dashDotDot', 'dashDot', 'dashed', 'thin', 'mediumDashDotDot', 'slantDashDot', 'mediumDashDot', 'mediumDashed', 'medium', 'thick', 'double'];
+/** Mẫu tô (patternType của XLSX, trừ solid/none) */
+export type PatternK = 'gray125' | 'gray0625' | 'lightGray' | 'mediumGray' | 'darkGray' | 'darkHorizontal' | 'darkVertical' | 'darkDown' | 'darkUp' | 'darkGrid' | 'darkTrellis' | 'lightHorizontal' | 'lightVertical' | 'lightDown' | 'lightUp' | 'lightGrid' | 'lightTrellis';
 export type Style = {
-  b?: boolean; i?: boolean; u?: boolean; align?: 'left' | 'center' | 'right' | 'ca'; valign?: 'top' | 'middle' | 'bottom'; shrink?: boolean; indent?: number;
+  b?: boolean; i?: boolean; u?: boolean;
+  /** kiểu gạch chân khi u = true: kép, đơn kế toán, kép kế toán (bỏ trống = đơn) */
+  ul?: 'double' | 'acc' | 'dacc';
+  /** gạch ngang chữ; chỉ số trên/dưới */
+  strike?: boolean; va?: 'sup' | 'sub';
+  /** căn ngang: Chung (bỏ trống), Trái, Giữa, Phải, Lặp đầy, Căn đều, Giữa qua vùng chọn (ca), Phân bố */
+  align?: 'left' | 'center' | 'right' | 'ca' | 'fill' | 'justify' | 'dist';
+  valign?: 'top' | 'middle' | 'bottom' | 'justify' | 'dist'; shrink?: boolean; indent?: number;
+  /** hướng chữ: −90…90 độ (dương = xoay ngược chiều kim đồng hồ), 255 = chữ xếp dọc */
+  rot?: number;
+  /** hướng đọc: trái sang phải / phải sang trái (bỏ trống = theo nội dung) */
+  dir?: 'ltr' | 'rtl';
   fill?: string; color?: string; fmt?: string; wrap?: boolean; font?: string; size?: number;
+  /** mẫu tô và màu mẫu (nền = fill) */
+  pat?: PatternK; patC?: string;
   bt?: BorderK; bb?: BorderK; bl?: BorderK; br?: BorderK;
   /** màu viền từng cạnh (bỏ trống = đen/tự động) */
   btC?: string; bbC?: string; blC?: string; brC?: string;
+  /** đường chéo lên (dưới trái → trên phải), chéo xuống (trên trái → dưới phải); XLSX chỉ có một màu cho đường chéo */
+  dgU?: BorderK; dgD?: BorderK; dgC?: string;
   /** Bảo vệ (Excel: ô mặc định "Khóa"): unlocked = bỏ khóa, sửa được khi trang được bảo vệ; fhide = ẩn công thức khi trang được bảo vệ */
   unlocked?: boolean; fhide?: boolean;
   /** tên Kiểu ô đã áp (Good, Heading 1, kiểu tùy chỉnh…; bỏ trống = Normal) */
