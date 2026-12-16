@@ -57,7 +57,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Định dạng chữ và đoạn, kiểu (ngăn Kiểu), đánh số đề mục, danh sách nhiều cấp.
 - Bảng, ảnh, hình, biểu đồ, ký hiệu, trang bìa, đầu trang và chân trang, số trang, viền trang, hình mờ.
 - Mục lục, danh mục bảng/hình, chú thích tự đánh số, dấu trang, tham chiếu chéo, chú thích cuối trang.
-- Nhận xét, theo dõi thay đổi, so sánh, kiểm tra chính tả tiếng Việt (F7).
+- Nhận xét, theo dõi thay đổi, kiểm tra chính tả tiếng Việt (F7).
 - **Chèn › Chụp màn hình** chụp màn hình chính và chèn vào văn bản. Lần đầu trên macOS cần cho phép **Ghi màn hình** trong Cài đặt hệ thống.
 - **Xem › Cửa sổ mới** mở cửa sổ thứ hai của cùng tài liệu. **Xem › Chia đôi** chia hai ngăn. Hai bên đồng bộ với nhau.
 
