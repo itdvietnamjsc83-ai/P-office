@@ -26,6 +26,8 @@ export interface Cmd {
   /** Menu thả xuống. Có cả onClick thì thành nút tách (bấm phần chính chạy onClick, mũi tên mở menu) */
   menu?: MenuItem[] | (() => MenuItem[]);
   menuCols?: number;
+  /** size = 'select': hiện biểu tượng và nhãn trước danh sách (vd. Chiều rộng: [Tự động]) */
+  labeled?: boolean;
 }
 
 export interface GalleryEntry {

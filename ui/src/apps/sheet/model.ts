@@ -29,7 +29,10 @@ export type Stroke = { tool: 'pen' | 'hl'; color: string; width?: number; pts: [
 export type Setup = {
   orient: 'portrait' | 'landscape';
   paper: 'A4' | 'A3' | 'A5' | 'Letter';
-  scale: 'none' | 'fitSheet' | 'fitCols' | 'fitRows';
+  /** co giãn khi in: 'pct' theo tỉ lệ pct %, 'fit' vừa fitW trang rộng × fitH trang cao (0 = tự động);
+      fitSheet/fitCols/fitRows/none là cách ghi cũ (1×1, 1×tự động, tự động×1, 100%) */
+  scale: 'none' | 'fitSheet' | 'fitCols' | 'fitRows' | 'pct' | 'fit';
+  pct?: number; fitW?: number; fitH?: number;
   margins: [number, number, number, number];
   centerH: boolean; centerV: boolean; header: string; footer: string; gridlines: boolean; headings: boolean;
   printArea: string; titleRows: string; firstPage: string;
@@ -37,7 +40,25 @@ export type Setup = {
   titleCols?: string; pageOrder?: 'downThenOver' | 'overThenDown';
   /** ô lỗi (#DIV/0!…) khi in: như hiển thị / để trống / -- / #N/A (Excel pageSetup errors) */
   errorsAs?: 'displayed' | 'blank' | 'dash' | 'NA';
+  /** khoảng cách đầu trang / chân trang tới mép giấy (cm) – Lề › Đầu trang, Chân trang */
+  hfMargins?: [number, number];
+  /** đầu/chân trang: trang chẵn lẻ khác nhau, trang đầu khác, co giãn theo tài liệu (mặc định bật), căn theo lề trang (mặc định bật) */
+  hfOddEven?: boolean; hfFirst?: boolean; hfScale?: boolean; hfAlign?: boolean;
+  evenHeader?: string; evenFooter?: string; firstHeader?: string; firstFooter?: string;
+  /** In đen trắng, chất lượng nháp, ghi chú (không in / cuối trang tính / như hiển thị) */
+  blackWhite?: boolean; draft?: boolean; comments?: 'none' | 'end' | 'asDisplayed';
 };
+/** Co giãn khi in quy về một dạng: tỉ lệ % hoặc vừa w × h trang (0 = tự động) */
+export function scaleOf(st: Setup): { kind: 'pct'; pct: number } | { kind: 'fit'; w: number; h: number } {
+  switch (st.scale) {
+    case 'fitSheet': return { kind: 'fit', w: 1, h: 1 };
+    case 'fitCols': return { kind: 'fit', w: 1, h: 0 };
+    case 'fitRows': return { kind: 'fit', w: 0, h: 1 };
+    case 'fit': return { kind: 'fit', w: Math.max(0, st.fitW ?? 1), h: Math.max(0, st.fitH ?? 1) };
+    case 'pct': return { kind: 'pct', pct: Math.max(10, Math.min(400, st.pct ?? 100)) };
+    default: return { kind: 'pct', pct: 100 };
+  }
+}
 export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];

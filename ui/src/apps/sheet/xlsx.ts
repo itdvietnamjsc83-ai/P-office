@@ -3,7 +3,7 @@
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, Valid, Outline, Setup, BorderK } from './model';
-import { defaultSetup } from './model';
+import { defaultSetup, scaleOf } from './model';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
 import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
 import { CHART_CT } from '../ooxml/chart-xml';
@@ -172,14 +172,16 @@ function readSst(xml?: string): string[] {
 
 /* ---------- đầu/chân trang ---------- */
 const hfToP = (s: string) => s.replace(/&\[Tab\]/gi, '&A').replace(/&\[Page\]/gi, '&P').replace(/&\[Pages\]/gi, '&N').replace(/&\[Date\]/gi, '&D').replace(/&\[Time\]/gi, '&T').replace(/&\[File\]/gi, '&F').replace(/&\[Path\]/gi, '&Z');
+/* Đầu/chân trang XLSX giữ nguyên ba phần trái/giữa/phải (&L &C &R) và mã phông chữ (&"Arial,Bold" &12 &B…) để mở/lưu
+   không mất định dạng như Excel; mã trường đổi sang dạng dễ đọc (&P → &[Page]…). Chỉ có phần giữa thì bỏ &C. */
+const HF_FIELD: Record<string, string> = { '&&': '&&', '&A': '&[Tab]', '&P': '&[Page]', '&N': '&[Pages]', '&D': '&[Date]', '&T': '&[Time]', '&F': '&[File]', '&Z': '&[Path]' };
 const hfFromX = (s: string | undefined) => {
   if (!s) return '';
-  const secs: Record<string, string> = { L: '', C: '', R: '' };
-  let cur = 'C';
-  for (const part of s.split(/(&[LCR])/)) { if (/^&[LCR]$/.test(part)) cur = part[1]; else secs[cur] += part; }
-  const clean = (t: string) => t.replace(/&"[^"]*"/g, '').replace(/&\d+/g, '').replace(/&[KBIUSEXY]/g, '').replace(/&A/g, '&[Tab]').replace(/&P/g, '&[Page]').replace(/&N/g, '&[Pages]').replace(/&D/g, '&[Date]').replace(/&T/g, '&[Time]').replace(/&F/g, '&[File]').replace(/&Z/g, '&[Path]').replace(/&&/g, '&');
-  return [secs.L, secs.C, secs.R].map(clean).filter(Boolean).join('  ');
+  const conv = s.replace(/&"[^"]*"|&&|&[APNDTFZ]/g, (m) => HF_FIELD[m] ?? m);
+  const m = /^&C((?:(?!&[LCR]).)*)$/s.exec(conv);
+  return m ? m[1] : conv;
 };
+const hfToX = (s: string) => (/&[LCR]/.test(s) ? hfToP(s) : '&C' + hfToP(s));
 const PAPER_ID: Record<Setup['paper'], number> = { Letter: 1, A3: 8, A4: 9, A5: 11 };
 
 /* ---------- kết quả đọc ---------- */
@@ -415,18 +417,36 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const po = kid(ws, 'printOptions');
     if (po) { if (at(po, 'gridLines') === '1' || at(po, 'gridLines') === 'true') sd.setup.gridlines = true; if (at(po, 'headings') === '1' || at(po, 'headings') === 'true') sd.setup.headings = true; if (at(po, 'horizontalCentered') === '1') sd.setup.centerH = true; if (at(po, 'verticalCentered') === '1') sd.setup.centerV = true; }
     const pm = kid(ws, 'pageMargins');
-    if (pm) sd.setup.margins = [atn(pm, 'top') ?? 0.75, atn(pm, 'right') ?? 0.7, atn(pm, 'bottom') ?? 0.75, atn(pm, 'left') ?? 0.7].map((x) => Math.round(x * 2.54 * 100) / 100) as Setup['margins'];
+    if (pm) {
+      sd.setup.margins = [atn(pm, 'top') ?? 0.75, atn(pm, 'right') ?? 0.7, atn(pm, 'bottom') ?? 0.75, atn(pm, 'left') ?? 0.7].map((x) => Math.round(x * 2.54 * 100) / 100) as Setup['margins'];
+      sd.setup.hfMargins = [atn(pm, 'header') ?? 0.3, atn(pm, 'footer') ?? 0.3].map((x) => Math.round(x * 2.54 * 100) / 100) as [number, number];
+    }
     const ps = kid(ws, 'pageSetup');
     if (ps) {
       if (at(ps, 'orientation') === 'landscape') sd.setup.orient = 'landscape';
       if (at(ps, 'pageOrder') === 'overThenDown') sd.setup.pageOrder = 'overThenDown';
       const er = at(ps, 'errors'); if (er === 'blank' || er === 'dash' || er === 'NA') sd.setup.errorsAs = er;
       const pid = atn(ps, 'paperSize'); const paper = (Object.keys(PAPER_ID) as Setup['paper'][]).find((k) => PAPER_ID[k] === pid); if (paper) sd.setup.paper = paper;
-      if (sd.setup.scale === 'fitSheet') { const fw = atn(ps, 'fitToWidth') ?? 1, fh = atn(ps, 'fitToHeight') ?? 1; if (fw === 1 && fh === 0) sd.setup.scale = 'fitCols'; else if (fw === 0 && fh === 1) sd.setup.scale = 'fitRows'; }
+      if (sd.setup.scale === 'fitSheet') {
+        const fw = atn(ps, 'fitToWidth') ?? 1, fh = atn(ps, 'fitToHeight') ?? 1;
+        if (fw === 1 && fh === 0) sd.setup.scale = 'fitCols'; else if (fw === 0 && fh === 1) sd.setup.scale = 'fitRows';
+        else if (fw !== 1 || fh !== 1) { sd.setup.scale = 'fit'; sd.setup.fitW = fw; sd.setup.fitH = fh; }
+      } else { const pct = atn(ps, 'scale'); if (pct && pct !== 100) { sd.setup.scale = 'pct'; sd.setup.pct = pct; } }
+      if (at(ps, 'blackAndWhite') === '1' || at(ps, 'blackAndWhite') === 'true') sd.setup.blackWhite = true;
+      if (at(ps, 'draft') === '1' || at(ps, 'draft') === 'true') sd.setup.draft = true;
+      const cc = at(ps, 'cellComments'); if (cc === 'atEnd') sd.setup.comments = 'end'; else if (cc === 'asDisplayed') sd.setup.comments = 'asDisplayed';
       const fpn = at(ps, 'firstPageNumber'); if (fpn && at(ps, 'useFirstPageNumber') === '1') sd.setup.firstPage = fpn;
     }
     const hf = kid(ws, 'headerFooter');
-    if (hf) { sd.setup.header = hfFromX(kid(hf, 'oddHeader')?.textContent ?? undefined); sd.setup.footer = hfFromX(kid(hf, 'oddFooter')?.textContent ?? undefined); }
+    if (hf) {
+      const tx = (n: string) => hfFromX(kid(hf, n)?.textContent ?? undefined);
+      sd.setup.header = tx('oddHeader'); sd.setup.footer = tx('oddFooter');
+      const on = (a: string) => at(hf, a) === '1' || at(hf, a) === 'true', off = (a: string) => at(hf, a) === '0' || at(hf, a) === 'false';
+      if (on('differentOddEven')) { sd.setup.hfOddEven = true; sd.setup.evenHeader = tx('evenHeader'); sd.setup.evenFooter = tx('evenFooter'); }
+      if (on('differentFirst')) { sd.setup.hfFirst = true; sd.setup.firstHeader = tx('firstHeader'); sd.setup.firstFooter = tx('firstFooter'); }
+      if (off('scaleWithDoc')) sd.setup.hfScale = false;
+      if (off('alignWithMargins')) sd.setup.hfAlign = false;
+    } else { sd.setup.header = ''; sd.setup.footer = ''; } // tệp không có đầu/chân trang thì Excel in trống
     const rb = kids(kid(ws, 'rowBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     const cb = kids(kid(ws, 'colBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     if (rb.length || cb.length) sd.breaks = { rows: rb, cols: cb };
@@ -618,7 +638,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const prChildren: string[] = [];
     if (sd.color) prChildren.push(`<tabColor rgb="${argb(sd.color)}"/>`);
     if (origWs) kids(kid(origWs, 'sheetPr'), 'outlinePr').forEach((e) => prChildren.push(ser(e)));
-    if (sd.setup.scale !== 'none') prChildren.push('<pageSetUpPr fitToPage="1"/>');
+    if (scaleOf(sd.setup).kind === 'fit') prChildren.push('<pageSetUpPr fitToPage="1"/>');
     const prAttrs = (origWs && kid(origWs, 'sheetPr')) ? Array.from(kid(origWs, 'sheetPr')!.attributes).filter((a) => a.name !== 'xmlns').map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : '';
     const prAttrs2 = sd.filter && !/filterMode/.test(prAttrs) ? prAttrs + ' filterMode="1"' : prAttrs;
     if (prChildren.length || prAttrs2) parts.sheetPr = `<sheetPr${prAttrs2}>${prChildren.join('')}</sheetPr>`;
@@ -733,14 +753,24 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const poAttrs = [st.gridlines ? 'gridLines="1"' : '', st.headings ? 'headings="1"' : '', st.centerH ? 'horizontalCentered="1"' : '', st.centerV ? 'verticalCentered="1"' : ''].filter(Boolean);
     if (poAttrs.length) parts.printOptions = `<printOptions ${poAttrs.join(' ')}/>`;
     const cm = (x: number) => Math.round((x / 2.54) * 1000) / 1000;
-    parts.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="0.3" footer="0.3"/>`;
+    const hm = st.hfMargins ?? [0.76, 0.76];
+    parts.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="${cm(hm[0])}" footer="${cm(hm[1])}"/>`;
     const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
-    if (st.scale === 'fitCols') psAttrs.push('fitToWidth="1"', 'fitToHeight="0"'); else if (st.scale === 'fitRows') psAttrs.push('fitToWidth="0"', 'fitToHeight="1"'); else if (st.scale === 'fitSheet') psAttrs.push('fitToWidth="1"', 'fitToHeight="1"');
+    const sc = scaleOf(st);
+    if (sc.kind === 'fit') psAttrs.push(`fitToWidth="${sc.w}"`, `fitToHeight="${sc.h}"`); else if (sc.pct !== 100) psAttrs.push(`scale="${Math.round(sc.pct)}"`);
+    if (st.blackWhite) psAttrs.push('blackAndWhite="1"');
+    if (st.draft) psAttrs.push('draft="1"');
+    if (st.comments === 'end') psAttrs.push('cellComments="atEnd"'); else if (st.comments === 'asDisplayed') psAttrs.push('cellComments="asDisplayed"');
     if (st.firstPage && st.firstPage !== 'Tự động' && !isNaN(+st.firstPage)) psAttrs.push(`firstPageNumber="${+st.firstPage}"`, 'useFirstPageNumber="1"');
     if (st.pageOrder === 'overThenDown') psAttrs.push('pageOrder="overThenDown"');
     if (st.errorsAs && st.errorsAs !== 'displayed') psAttrs.push(`errors="${st.errorsAs}"`);
     parts.pageSetup = `<pageSetup ${psAttrs.join(' ')}/>`;
-    if (st.header || st.footer) parts.headerFooter = `<headerFooter>${st.header ? `<oddHeader>&amp;C${esc(hfToP(st.header))}</oddHeader>` : ''}${st.footer ? `<oddFooter>&amp;C${esc(hfToP(st.footer))}</oddFooter>` : ''}</headerFooter>`;
+    {
+      const el = (n: string, v?: string) => (v ? `<${n}>${esc(hfToX(v))}</${n}>` : '');
+      const attrs = [st.hfOddEven ? ' differentOddEven="1"' : '', st.hfFirst ? ' differentFirst="1"' : '', st.hfScale === false ? ' scaleWithDoc="0"' : '', st.hfAlign === false ? ' alignWithMargins="0"' : ''].join('');
+      const inner = el('oddHeader', st.header) + el('oddFooter', st.footer) + (st.hfOddEven ? el('evenHeader', st.evenHeader) + el('evenFooter', st.evenFooter) : '') + (st.hfFirst ? el('firstHeader', st.firstHeader) + el('firstFooter', st.firstFooter) : '');
+      if (inner || attrs) parts.headerFooter = `<headerFooter${attrs}>${inner}</headerFooter>`;
+    }
     if (sd.breaks?.rows.length) parts.rowBreaks = `<rowBreaks count="${sd.breaks.rows.length}" manualBreakCount="${sd.breaks.rows.length}">${sd.breaks.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
     if (sd.breaks?.cols.length) parts.colBreaks = `<colBreaks count="${sd.breaks.cols.length}" manualBreakCount="${sd.breaks.cols.length}">${sd.breaks.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
     if (st.printArea) definedNames.push(`<definedName name="_xlnm.Print_Area" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(absRef(st.printArea))}</definedName>`);

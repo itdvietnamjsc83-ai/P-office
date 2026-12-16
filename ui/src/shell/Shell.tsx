@@ -39,6 +39,8 @@ export interface ShellProps {
   onRedo?: () => void;
   onComments?: () => void;
   requestTab?: { id: string; n: number };
+  /** mở một trang của Tệp (vd. In – nút Xem trước khi in trong Thiết lập trang); đổi n để mở lại */
+  requestPage?: { page: BsPage; n: number };
   /* thao tác tệp thật (khi không truyền thì chỉ mô phỏng) */
   onNew?: () => void;
   onOpen?: () => void;
@@ -60,7 +62,7 @@ export interface ShellProps {
 }
 export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: string; onTitle?: (t: string) => void; onInspect?: () => string[] };
 
-type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
+export type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
 export function Shell(p: ShellProps) {
   const activeRef = useActiveRef();
@@ -94,6 +96,10 @@ export function Shell(p: ShellProps) {
   useEffect(() => {
     if (p.requestTab) setTabId(p.requestTab.id);
   }, [p.requestTab]);
+  const reqPage = p.requestPage?.page, reqN = p.requestPage?.n;
+  useEffect(() => {
+    if (reqPage && reqN) setBackstage(reqPage);
+  }, [reqPage, reqN]);
 
   const all = useMemo(() => flattenCommands(p.tabs), [p.tabs]);
   const results = query.trim()

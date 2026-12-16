@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { useMenu } from './Menu';
 
@@ -59,6 +59,7 @@ export function ChoiceHost() {
 }
 
 /* ---------- Hộp thoại ---------- */
+const DLG_STACK: object[] = [];
 export function Dialog(props: {
   title: string;
   onClose: () => void;
@@ -66,8 +67,15 @@ export function Dialog(props: {
   footer?: ReactNode;
   width?: number;
 }) {
+  const me = useRef({});
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    const tok = me.current;
+    DLG_STACK.push(tok);
+    return () => { const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1); };
+  }, []);
+  useEffect(() => {
+    // hộp thoại lồng nhau (vd. Đầu trang tùy chỉnh trong Thiết lập trang): Esc chỉ đóng hộp thoại trên cùng
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && DLG_STACK[DLG_STACK.length - 1] === me.current && props.onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [props]);

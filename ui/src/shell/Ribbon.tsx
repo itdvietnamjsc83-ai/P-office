@@ -6,12 +6,14 @@ import { useMenu } from './Menu';
 function CmdView({ c }: { c: Cmd }) {
   const title = [c.tip ?? c.label, c.shortcut && `(${fmtShortcut(c.shortcut)})`].filter(Boolean).join(' ');
   if (c.size === 'select') {
-    return (
+    const s = (
       <select
         className="rb-select"
         style={{ width: c.width ?? 120 }}
         value={c.value}
         title={title}
+        aria-label={c.label}
+        disabled={c.disabled}
         onChange={(e) => c.onChange?.(e.target.value)}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -20,6 +22,10 @@ function CmdView({ c }: { c: Cmd }) {
         ))}
       </select>
     );
+    if (!c.labeled) return s;
+    // có nhãn như nhóm Co giãn vừa trang của Excel: biểu tượng + "Chiều rộng:" + danh sách
+    const I = c.icon;
+    return <label className="rb-sel-l" title={title}>{I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>{s}</label>;
   }
   const Icon = c.icon;
   const cls = ['rb-btn', c.size ?? 'small', c.active ? 'active' : '', c.disabled ? 'disabled' : ''].join(' ');

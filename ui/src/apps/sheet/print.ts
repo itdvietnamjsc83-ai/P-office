@@ -7,8 +7,8 @@
    ===================================================================== */
 import { addr, colName, display, parseAddr, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
-import { CW, PAPER_MM, RH, cellsExtent, type BorderK, type SheetData, type Style } from './model';
-import { PX_PER_MM, expandHfCodes, splitHf } from '../../shell/print';
+import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type BorderK, type SheetData, type Style } from './model';
+import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
 
 export const HEAD_W = 40, HEAD_H = 24; // tiêu đề hàng/cột (px) như trên lưới
 export interface SheetPage {
@@ -80,12 +80,10 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const titleW = titleCols.reduce((a, c) => a + cw(sd, c), 0);
   const totalW = cols.reduce((a, c) => a + cw(sd, c), 0) + headW + titleW;
   const totalH = rows.reduce((a, r) => a + rh(sd, r), 0) + headH + titleH;
-  let scale = 1;
-  if (st.scale === 'fitSheet') scale = Math.min(1, usableW / totalW, usableH / totalH);
-  else if (st.scale === 'fitCols') scale = Math.min(1, usableW / totalW);
-  else if (st.scale === 'fitRows') scale = Math.min(1, usableH / totalH);
+  // Co giãn như Excel: tỉ lệ % cố định, hoặc vừa w trang rộng × h trang cao (không phóng to quá 100%)
+  const sc = scaleOf(st);
+  let scale = sc.kind === 'pct' ? sc.pct / 100 : Math.min(1, sc.w ? (usableW * sc.w) / totalW : 1, sc.h ? (usableH * sc.h) / totalH : 1);
   scale = Math.max(0.1, Math.round(scale * 1000) / 1000);
-  const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
   const chunk = (list: number[], size: (i: number) => number, lim: number, breaks: number[] | undefined): number[][] => {
     const out: number[][] = []; let cur: number[] = []; let acc = 0;
     for (const i of list) {
@@ -96,8 +94,16 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
     if (cur.length) out.push(cur);
     return out.length ? out : [[]];
   };
-  const colChunks = chunk(cols, (c) => cw(sd, c), limW, sd.breaks?.cols);
-  const rowChunks = chunk(rows, (r) => rh(sd, r), limH, sd.breaks?.rows);
+  let colChunks: number[][] = [], rowChunks: number[][] = [];
+  for (let it = 0; it < 40; it++) {
+    const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
+    // chế độ Vừa n × m trang bỏ qua ngắt trang thủ công (như Excel)
+    colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols);
+    rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows);
+    // vừa n trang: chỗ cắt theo ranh giới cột/hàng có thể sinh thêm trang → thu nhỏ dần tới khi vừa (như Excel)
+    if (sc.kind !== 'fit' || ((!sc.w || colChunks.length <= sc.w) && (!sc.h || rowChunks.length <= sc.h)) || scale <= 0.1) break;
+    scale = Math.max(0.1, Math.round(scale * 0.97 * 1000) / 1000);
+  }
   const pages: SheetPage[] = [];
   const add = (cc: number[], rr: number[]) => {
     const tr = rr.length && rr[0] > (titleRows[titleRows.length - 1] ?? -1) ? titleRows : [];
@@ -127,7 +133,7 @@ export function styleCss(s: Style | undefined, numeric: boolean): string {
   return out.join(';');
 }
 
-export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number> }
+export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean }
 /** HTML một trang in (đặt trong .po-page có kích thước pw×ph mm) */
 export function pageHtml(o: PageHtmlOpts): string {
   const { book, si, sd, pg } = o;
@@ -174,22 +180,54 @@ export function pageHtml(o: PageHtmlOpts): string {
     if (lx + w <= 0 || ly + h <= 0 || lx >= pageW || ly >= pageH) return;
     objs.push(`<div class="po-obj" style="position:absolute;left:${lx + offX}px;top:${ly + offY}px;width:${w}px;height:${h}px;overflow:hidden">${inner}</div>`);
   };
-  sd.charts?.forEach((ch) => place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(ch.spec)));
-  sd.pics?.forEach((p) => { if (p.src) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
-  const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file };
-  const hf = (s: string, cls: string) => { const [l, c, r] = splitHf(s).map((x) => escH(expandHfCodes(x, hfV))); return `<div class="po-hf ${cls}"><span>${l}</span><span>${c}</span><span>${r}</span></div>`; };
+  // Chất lượng nháp: không in đối tượng đồ họa (như Excel)
+  if (!st.draft) {
+    sd.charts?.forEach((ch) => place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(ch.spec)));
+    sd.pics?.forEach((p) => { if (p.src) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
+  }
+  const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
+  const hf = (s: string, cls: string) => { const [l, c, r] = splitHf(s).map((x) => hfHtml(x, hfV)); return `<div class="po-hf ${cls}" style="${hfPos(cls)}"><span>${l}</span><span>${c}</span><span>${r}</span></div>`; };
+  // đầu/chân trang theo trang đầu khác / chẵn lẻ khác; vị trí theo Lề › Đầu trang, Chân trang; căn theo lề; co giãn theo tài liệu
+  const [hdrTxt, ftrTxt] = pickHf(st, o.nth ?? 1, o.pageNo);
+  const hm = st.hfMargins ?? [0.76, 0.76];
+  const hfPos = (cls: string) => [cls === 'hdr' ? `top:${hm[0]}cm` : `bottom:${hm[1]}cm`, st.hfAlign === false ? 'left:1.8cm;right:1.8cm' : '', `font-size:${Math.max(5, 11 * (st.hfScale !== false ? lay.scale : 1)).toFixed(1)}pt`, `font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif`].filter(Boolean).join(';');
   const pad = `${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm`;
-  return `<div class="po-sheet" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${st.header ? hf(st.header, 'hdr') : ''}${st.footer ? hf(st.footer, 'ftr') : ''}
+  const cls = ['po-sheet', st.blackWhite ? 'bw' : '', st.draft ? 'draft' : ''].filter(Boolean).join(' ');
+  return `<div class="${cls}" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${hdrTxt && !o.noHf ? hf(hdrTxt, 'hdr') : ''}${ftrTxt && !o.noHf ? hf(ftrTxt, 'ftr') : ''}
 <div class="po-sheet-body" style="justify-content:${st.centerH ? 'center' : 'flex-start'};align-items:${st.centerV ? 'center' : 'flex-start'}">
-<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
+<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines && !st.draft ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
 }
 
+/** Đầu trang, chân trang của trang thứ nth trong trang tính (số trang in pageNo): trang đầu khác, chẵn lẻ khác như Excel */
+export function pickHf(st: SheetData['setup'], nth: number, pageNo: number): [string, string] {
+  if (st.hfFirst && nth === 1) return [st.firstHeader ?? '', st.firstFooter ?? ''];
+  if (st.hfOddEven && pageNo % 2 === 0) return [st.evenHeader ?? '', st.evenFooter ?? ''];
+  return [st.header, st.footer];
+}
+/** Trang "Ghi chú" in cuối trang tính (Thiết lập trang › Trang tính › Ghi chú: Cuối trang tính) */
+function notesPage(sd: SheetData): string | null {
+  const list = Object.keys(sd.cells).filter((a) => sd.cells[a].note).sort((a, b) => { const p = parseAddr(a)!, q = parseAddr(b)!; return p[0] - q[0] || p[1] - q[1]; });
+  if (!list.length) return null;
+  const st = sd.setup;
+  return `<div class="po-sheet po-notes" style="padding:${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm">${list.map((a) => `<p><b>Ô: ${a}</b><br>Ghi chú: ${escH(sd.cells[a].note ?? '')}</p>`).join('')}</div>`;
+}
 /** Toàn bộ trang in của một hoặc nhiều trang tính */
 export function sheetPrintPages(book: Book, sheets: SheetData[], indexes: number[], hiddenOf: (si: number) => Set<number>, file?: string): { pages: string[]; pw: number; ph: number; count: number } {
-  const all = indexes.flatMap((si) => { const lay = layoutPages(sheets[si], hiddenOf(si)); return lay.pages.map((pg) => ({ si, pg, pw: lay.pw, ph: lay.ph })); });
+  type Item = { si: number; pg?: SheetPage; notes?: string; pw: number; ph: number; nth: number };
+  const all: Item[] = indexes.flatMap((si) => {
+    const lay = layoutPages(sheets[si], hiddenOf(si));
+    const items: Item[] = lay.pages.map((pg, i) => ({ si, pg, pw: lay.pw, ph: lay.ph, nth: i + 1 }));
+    const np = sheets[si].setup.comments === 'end' ? notesPage(sheets[si]) : null;
+    if (np) items.push({ si, notes: np, pw: lay.pw, ph: lay.ph, nth: items.length + 1 });
+    return items;
+  });
   const first = all[0] ?? { pw: 210, ph: 297 };
-  const pages = all.map((x, k) => {
-    const inner = pageHtml({ book, si: x.si, sd: sheets[x.si], pg: x.pg, pageNo: k + 1, pages: all.length, file, hidden: hiddenOf(x.si) });
+  // Số trang: "Số trang đầu tiên" của trang tính (Tự động = nối tiếp, bắt đầu từ 1)
+  let no = 0;
+  const pages = all.map((x) => {
+    const fp = sheets[x.si].setup.firstPage;
+    no = x.nth === 1 && fp && !isNaN(+fp) && fp.trim() !== '' ? +fp : no + 1;
+    const inner = x.notes ?? pageHtml({ book, si: x.si, sd: sheets[x.si], pg: x.pg!, pageNo: no, pages: all.length, file, hidden: hiddenOf(x.si), nth: x.nth });
     // trang tính có khổ/hướng khác trang đầu: co vào khung trang đầu
     const z = Math.min(first.pw / x.pw, first.ph / x.ph);
     return z < 1 ? `<div style="zoom:${z}">${inner}</div>` : inner;

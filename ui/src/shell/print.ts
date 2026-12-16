@@ -171,11 +171,55 @@ export function expandHfCodes(s: string, v: { page: number; pages: number; tab?:
   const d = new Date();
   const date = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
   const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return s
+  return s.replace(/&&/g, '\u0001')
     .replace(/&\[Page\]/gi, String(v.page)).replace(/&\[Pages\]/gi, String(v.pages)).replace(/&\[Tab\]/gi, v.tab ?? '')
     .replace(/&\[Date\]/gi, date).replace(/&\[Time\]/gi, time).replace(/&\[File\]/gi, v.file ?? '').replace(/&\[Path\]/gi, v.file ?? '')
     .replace(/&P/g, String(v.page)).replace(/&N/g, String(v.pages)).replace(/&A/g, v.tab ?? '').replace(/&D/g, date).replace(/&T/g, time).replace(/&F/g, v.file ?? '').replace(/&Z/g, '')
-    .replace(/&"[^"]*"/g, '').replace(/&\d+/g, '').replace(/&[BIU]/g, '');
+    .replace(/&"[^"]*"/g, '').replace(/&K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})/g, '').replace(/&\d+/g, '').replace(/&[BIUSEXYOHG]/g, '').replace(/\u0001/g, '&');
+}
+/** Đầu/chân trang → HTML giữ định dạng như Excel: &"Phông,Bold Italic" &12 (cỡ) &KFF0000 (màu) &B &I &U &E &S &X &Y
+   và các trường &[Page] &[Pages] &[Tab] &[Date] &[Time] &[File] (&P &N &A &D &T &F &Z); &&  → &. scale: co cỡ chữ theo tỉ lệ in. */
+export function hfHtml(s: string, v: { page: number; pages: number; tab?: string; file?: string; scale?: number }): string {
+  const d = new Date();
+  const date = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const field: Record<string, string> = { page: String(v.page), pages: String(v.pages), tab: v.tab ?? '', date, time, file: v.file ?? '', path: v.file ?? '', P: String(v.page), N: String(v.pages), A: v.tab ?? '', D: date, T: time, F: v.file ?? '', Z: '' };
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const k = { b: false, i: false, u: false, e: false, s: false, x: false, y: false, font: '', size: 0, color: '' };
+  let out = '', buf = '';
+  const flush = () => {
+    if (!buf) return;
+    const deco = [k.u || k.e ? 'underline' : '', k.s ? 'line-through' : ''].filter(Boolean).join(' ');
+    const css = [k.b ? 'font-weight:bold' : '', k.i ? 'font-style:italic' : '', deco ? `text-decoration:${deco}` : '', k.e ? 'text-decoration-style:double' : '',
+      k.font ? `font-family:'${k.font.replace(/'/g, '')}'` : '', k.size ? `font-size:${(k.size * (v.scale ?? 1)).toFixed(1)}pt` : '', k.color ? `color:${k.color}` : '',
+      k.x ? 'vertical-align:super;font-size:smaller' : '', k.y ? 'vertical-align:sub;font-size:smaller' : ''].filter(Boolean).join(';');
+    out += css ? `<span style="${css}">${esc(buf)}</span>` : esc(buf);
+    buf = '';
+  };
+  const re = /&&|&\[(\w+)\]|&"([^"]*)"|&(\d+)|&K([0-9A-Fa-f]{6}|\d\d[+-]\d{3})|&([A-Za-z])|[^&]+|&/g;
+  for (let m: RegExpExecArray | null; (m = re.exec(s)); ) {
+    const t = m[0];
+    if (t === '&&') buf += '&';
+    else if (m[1] !== undefined) buf += field[m[1].toLowerCase()] ?? t;
+    else if (m[2] !== undefined) {
+      flush();
+      const [name, style = ''] = m[2].split(',');
+      if (name && name !== '-') k.font = name;
+      if (/regular|normal/i.test(style)) { k.b = false; k.i = false; }
+      if (/bold/i.test(style)) k.b = true;
+      if (/italic|oblique/i.test(style)) k.i = true;
+    } else if (m[3] !== undefined) { flush(); k.size = +m[3]; }
+    else if (m[4] !== undefined) { flush(); k.color = /^[0-9A-Fa-f]{6}$/.test(m[4]) ? `#${m[4]}` : ''; }
+    else if (m[5] !== undefined) {
+      const c = m[5];
+      if ('PNADTFZ'.includes(c)) buf += field[c];
+      else if ('BIUESXY'.includes(c)) { flush(); const key = c.toLowerCase() as 'b' | 'i' | 'u' | 'e' | 's' | 'x' | 'y'; k[key] = !k[key]; if (c === 'X' && k.x) k.y = false; if (c === 'Y' && k.y) k.x = false; }
+      else if ('OHG'.includes(c)) { /* viền chữ, bóng, ảnh: bỏ qua */ }
+      else buf += t;
+    } else buf += t;
+  }
+  flush();
+  return out;
 }
 /** Tách chuỗi đầu/chân trang theo &L &C &R; không có mã → đặt giữa */
 export function splitHf(s: string): [string, string, string] {
