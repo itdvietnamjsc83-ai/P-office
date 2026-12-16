@@ -171,6 +171,12 @@ mod mac {
     pub unsafe fn render_pdf(webview: *mut c_void, ns_window: *mut c_void, job: &NativeJob, path: &str, done: Done) {
         let wk: &WKWebView = &*(webview as *const WKWebView);
         let win: &NSWindow = &*(ns_window as *const NSWindow);
+        // printOperationWithPrintInfo: chỉ có từ macOS 11 – máy cũ hơn quay về hộp thoại in (không gọi để tránh lỗi bộ chọn)
+        let can: bool = msg_send![wk, respondsToSelector: sel!(printOperationWithPrintInfo:)];
+        if !can {
+            done(Err("macOS này chưa hỗ trợ in/xuất PDF trực tiếp (cần macOS 11 trở lên)".into()));
+            return;
+        }
         let info = NSPrintInfo::new();
         let (w, h) = (job.w_mm * MM_PT, job.h_mm * MM_PT);
         info.setOrientation(if w > h { NSPaperOrientation::Landscape } else { NSPaperOrientation::Portrait });

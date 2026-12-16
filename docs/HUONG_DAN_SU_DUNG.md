@@ -2,7 +2,7 @@
 
 P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
 
-> Bản 1.0.0 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
+> Bản 1.0.1 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
 
 ## 1. Cài đặt
 
@@ -10,9 +10,9 @@ Tải gói ở mục **Releases** của kho GitHub (bản mới nhất có nhãn
 
 | Hệ điều hành | Tệp tải về | Cách cài |
 |---|---|---|
-| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.0_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
-| Windows 10/11 | `P.Office_1.0.0_x64_en-US.msi` hoặc `P.Office_1.0.0_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
-| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.0_amd64.AppImage` hoặc `P.Office_1.0.0_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.0_amd64.deb`. |
+| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.1_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
+| Windows 10/11 | `P.Office_1.0.1_x64_en-US.msi` hoặc `P.Office_1.0.1_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
+| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.1_amd64.AppImage` hoặc `P.Office_1.0.1_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.1_amd64.deb`. |
 
 **Mở lần đầu**
 
@@ -57,7 +57,9 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Định dạng chữ và đoạn, kiểu (ngăn Kiểu), đánh số đề mục, danh sách nhiều cấp.
 - Bảng, ảnh, hình, biểu đồ, ký hiệu, trang bìa, đầu trang và chân trang, số trang, viền trang, hình mờ.
 - Mục lục, danh mục bảng/hình, chú thích tự đánh số, dấu trang, tham chiếu chéo, chú thích cuối trang.
-- Nhận xét, theo dõi thay đổi, kiểm tra chính tả tiếng Việt (F7).
+- Nhận xét, theo dõi thay đổi, kiểm tra chính tả tiếng Việt (F7, tắt được kiểm tra khi gõ).
+- **Chọn nhiều vùng**: bôi đen một đoạn, giữ **Ctrl** (macOS: **⌘**) rồi bôi đen thêm các đoạn khác; đậm, nghiêng, màu, phông, cỡ chữ, căn lề, Kiểu áp cho mọi vùng cùng lúc. Bấm chuột không giữ phím hoặc Esc để bỏ.
+- **Chép định dạng**: bấm một lần để chép cho một chỗ; bấm đúp để chép hàng loạt (bôi đen chỗ nào áp dụng ngay chỗ đó); bấm lại nút, Esc hoặc phím bất kỳ để dừng.
 - **Chèn › Chụp màn hình** chụp màn hình chính và chèn vào văn bản. Lần đầu trên macOS cần cho phép **Ghi màn hình** trong Cài đặt hệ thống.
 - **Xem › Cửa sổ mới** mở cửa sổ thứ hai của cùng tài liệu. **Xem › Chia đôi** chia hai ngăn. Hai bên đồng bộ với nhau.
 
@@ -67,6 +69,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Lọc, sắp xếp nhiều cấp, định dạng bảng, cố định ngăn, chia cửa sổ, nhóm hàng/cột.
 - Biểu đồ, ảnh, ghi chú, liên kết, hộp kiểm, nét vẽ tay.
 - Bảo vệ trang tính, vùng in, hàng tiêu đề lặp lại khi in, ngắt trang.
+- Bấm đúp đường chia giữa hai tiêu đề cột (hoặc hàng) để cột/hàng tự vừa khít nội dung; chọn nhiều cột/hàng hoặc cả trang tính trước thì tất cả cùng tự vừa. Giữ **Ctrl** (macOS: **⌘**) để chọn nhiều vùng ô rời nhau.
 
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 
@@ -78,10 +81,13 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 ## 5. In và xuất PDF
 
 1. Mở **Tệp › In** (Ctrl+P) để xem trước đúng từng trang sẽ in.
-2. Bấm **In** hoặc **Xuất PDF**. Ở bản cài đặt, tài liệu in mở trong một cửa sổ in riêng rồi hộp thoại in của hệ điều hành hiện ra.
-3. Để có tệp PDF, chọn máy in **Lưu thành PDF** (macOS), **Microsoft Print to PDF** (Windows) hoặc **In ra tệp** (Linux).
+2. Ô **Máy in** liệt kê các máy in đã cài trên máy tính, chọn sẵn máy in mặc định. Bấm **In** là gửi thẳng tới máy in đó (kể cả in hai mặt tự động nếu máy in hỗ trợ), không qua hộp thoại in.
+3. Chọn **Lưu thành PDF** rồi bấm **Lưu PDF** (hoặc **Tệp › Xuất › Xuất PDF**): chọn nơi lưu, P.Office dựng tệp PDF ngay.
+4. Cần tùy chọn riêng của máy in (khay giấy, chất lượng…): chọn **Hộp thoại in của hệ thống…** để mở hộp thoại in của hệ điều hành như trước.
 
-Cửa sổ in có nút **In…** để in lại và nút **Đóng**. Slide in được toàn trang, trang ghi chú, dàn ý và bản phát tay 1/2/3/4/6/9 trang chiếu mỗi tờ.
+**In hai mặt**: ở mục **Mặt in** chọn lật theo cạnh dài, cạnh ngắn hoặc in hai mặt thủ công (in mặt trước, lật giấy theo hướng dẫn rồi in mặt sau). Trang đánh số 1 luôn in ở mặt trước của một tờ mới: tài liệu có trang bìa sẽ được tự chèn một trang trắng sau bìa. Bảng In còn có phạm vi trang (1-3, 5, p2s3…), số bản theo bộ và nhiều trang trên một tờ.
+
+Nếu in hoặc xuất trực tiếp không thành công, cửa sổ in ở lại với nút **In…** để dùng hộp thoại in của hệ điều hành. Cửa sổ in có nút **In…** để in lại và nút **Đóng**. Slide in được toàn trang, trang ghi chú, dàn ý và bản phát tay 1/2/3/4/6/9 trang chiếu mỗi tờ.
 
 ## 6. Tự lưu và phục hồi
 
@@ -193,8 +199,8 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 ## 9. Giới hạn của bản chạy thử và xử lý sự cố
 
 - Chưa ký số, chưa cấp phép bản quyền, chưa tự cập nhật. Các phần này làm khi chốt bản cuối.
-- Xuất PDF đi qua hộp thoại in của hệ điều hành. Chưa có xuất PDF một bước và dấu trang PDF theo đề mục.
-- Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy chọn trong hộp thoại in. Tài liệu khổ ngang: chọn **Hướng ngang** (Page Setup) trong hộp thoại in. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
+- PDF chưa có dấu trang (bookmark) theo đề mục.
+- Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
 - Chụp màn hình chưa hỗ trợ trên Linux.
 - Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ trộn thư, PivotTable, nhận xét dạng luồng).
 - Trên Windows, kéo tệp từ Explorer vào cửa sổ mở được tệp nhưng lần Lưu đầu tiên sẽ hỏi nơi lưu. Mở bằng Ctrl+O hoặc bấm đúp tệp thì Lưu ghi đè đúng chỗ.
