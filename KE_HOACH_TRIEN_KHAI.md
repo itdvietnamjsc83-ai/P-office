@@ -45,6 +45,8 @@ Tệp này là sổ tiến độ: cập nhật sau mỗi đợt. Ô `[x]` = xong
 - [x] GitHub Actions dựng gói macOS (.dmg), Windows (.msi/.exe), Linux (.AppImage/.deb). → `.github/workflows/release.yml` (tauri-action; nhãn `v*` hoặc chạy tay; GitHub Release pre-release `v1.0.0-chay-thu` + artifact `poffice-macos|windows|linux`). macOS ký tạm (`signingIdentity: "-"`), chưa công chứng.
 - [x] Hướng dẫn sử dụng, bảng phím tắt → `docs/HUONG_DAN_SU_DUNG.md` (mở từ menu Trợ giúp); cấp phép bản quyền, ký số, tự cập nhật chỉ làm khi chốt bản cuối (theo quyết định 15/12).
 
+Gói chạy thử: https://github.com/itdvietnamjsc83-ai/P-office/releases/tag/v1.0.0-chay-thu (dmg universal, msi, setup.exe, AppImage, deb – dựng bởi release.yml lượt 49700572864; build.yml kiểm thử toàn bộ trên GitHub đạt từ commit b004c61).
+
 **Đợt 6 hoàn thành (3.12). Toàn bộ lộ trình bản 1.0 đã xong; tiếp theo: người dùng chạy thử gói cài đặt, gửi tệp Office thật để bổ sung bộ tương thích; chốt bản cuối (ký số + cấp phép bản quyền).**
 
 ## Nhật ký đợt
