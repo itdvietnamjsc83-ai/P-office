@@ -1399,3 +1399,6 @@ svg.lucide { stroke-width: 1.6; }
 /* Sheet: đang kéo đổi độ rộng cột/chiều cao hàng – giữ con trỏ đổi cỡ, không bôi chọn chữ */
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
+/* Sheet: kéo chọn vùng ô không bôi đen chữ kiểu trình duyệt (vệt xanh lan sang các ô khác) */
+.cells td, .cells th { user-select: none; -webkit-user-select: none; }
+.cells td .cell-input { user-select: text; -webkit-user-select: text; }
