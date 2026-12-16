@@ -68,7 +68,19 @@ export function Dialog(props: {
   width?: number;
   /** nền không tối (hộp thoại có xem trước trực tiếp trên trang tính, như Định dạng có điều kiện) */
   clear?: boolean;
+  /** hộp thoại không chặn (như Tìm và Thay thế của Excel): vẫn bấm/gõ được trên trang phía sau, kéo tiêu đề để dời */
+  modeless?: boolean;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [off, setOff] = useState<{ x: number; y: number } | null>(null);
+  const drag = (e: React.MouseEvent) => {
+    if (!props.modeless || (e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    const r = box.current!.getBoundingClientRect(), x0 = e.clientX - r.left, y0 = e.clientY - r.top;
+    const mm = (ev: MouseEvent) => setOff({ x: Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - x0)), y: Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - y0)) });
+    const up = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
+  };
   const me = useRef({});
   // chỗ đang được chọn trước khi mở hộp thoại (lưới ô, trang soạn thảo…): đóng hộp thoại thì trả lại tiêu điểm như Office,
   // để phím tắt (Ctrl+Z, phím mũi tên…) dùng được ngay mà không phải bấm lại vào trang
@@ -83,14 +95,15 @@ export function Dialog(props: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // hộp thoại lồng nhau (vd. Đầu trang tùy chỉnh trong Thiết lập trang): Esc chỉ đóng hộp thoại trên cùng
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && DLG_STACK[DLG_STACK.length - 1] === me.current && props.onClose();
+    // hộp không chặn: Esc chỉ đóng khi tiêu điểm đang ở trong hộp (gõ Esc trên trang tính là việc của trang tính)
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && DLG_STACK[DLG_STACK.length - 1] === me.current && (!props.modeless || !!box.current?.contains(document.activeElement)) && props.onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [props]);
   return (
-    <div className={'dlg-backdrop' + (props.clear ? ' clear' : '')} onMouseDown={props.onClose}>
-      <div className="dlg" style={{ width: props.width ?? 520 }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="dlg-head">
+    <div className={'dlg-backdrop' + (props.clear ? ' clear' : '') + (props.modeless ? ' modeless' : '')} onMouseDown={props.modeless ? undefined : props.onClose}>
+      <div className="dlg" ref={box} role="dialog" aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="dlg-head" onMouseDown={drag} style={props.modeless ? { cursor: 'move' } : undefined}>
           <span>{props.title}</span>
           <button className="icon-btn" onClick={props.onClose} aria-label="Đóng">
             <X size={16} />

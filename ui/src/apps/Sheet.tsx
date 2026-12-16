@@ -10,7 +10,7 @@ import {
   AlignVerticalJustifyCenter, Rows2, SquareSplitVertical, Maximize2, Link2, Tag, ListChecks, Group, Ungroup, SplitSquareHorizontal,
   Landmark, ToggleLeft, DecimalsArrowLeft, DecimalsArrowRight, CaseSensitive, CalendarClock, BookOpenCheck, Hash as HashIcon, Info, RefreshCw, ArrowRightLeft, ListFilter,
   AArrowUp, AArrowDown, SquareCheck, Pen, Highlighter, MousePointer2, PenOff, AppWindow, SquareDashedMousePointer, Check,
-  ChevronUp, ChevronDown, SquareDashed, RectangleVertical, Proportions, MoveHorizontal, MoveVertical, PanelTop, PanelBottom, Square, CalendarDays, Clock, FolderOpen, FileSpreadsheet, Files, ImagePlus, X as XIcon, TableProperties, Slice, CopyMinus,
+  ChevronUp, ChevronDown, SquareDashed, RectangleVertical, Proportions, MoveHorizontal, MoveVertical, PanelTop, PanelBottom, Square, CalendarDays, Clock, FolderOpen, FileSpreadsheet, Files, ImagePlus, X as XIcon, EyeOff, TableProperties, Slice, CopyMinus,
 } from 'lucide-react';
 import type { Pic, Stroke } from './sheet/model';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
@@ -34,6 +34,8 @@ import { PROT_MSG, allows, hasPassword, hashPassword, isLocked, protOf, protViol
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
 import { applyNamedStyle, builtinGroups, customStyles, findStyle, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
 import { CellStyleDialog } from './sheet/cell-style-dialog';
+import { findAll, fmtMatches, nextHit, parseGoto, refLabel, replaceText, specialCells, wildRegex, type FindCtx, type FindOpts, type GsKind, type GsOpts } from './sheet/find';
+import { FindReplaceDialog, GoSpecialDialog, GotoDialog, type FindRow } from './sheet/find-dialogs';
 import { touchedKeys } from './sheet/cow';
 import { REF_COLORS, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
 import type { AppProps } from './Writer';
@@ -187,6 +189,18 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [tsPreview, setTsPreview] = useState<{ t: TableDef; style: string } | null>(null);
   /** Kiểu ô: xem trước khi rê chuột trên thư viện; hộp thoại Kiểu (mới / sửa; old = tên cũ khi sửa) */
   const [csPreview, setCsPreview] = useState<NamedStyle | null>(null);
+  /** Tìm và chọn (S22): hộp Tìm và Thay thế không chặn + tùy chọn nhớ trong phiên như Excel; lịch sử Đi tới */
+  const [findDlg, setFindDlg] = useState<null | 'find' | 'replace'>(null);
+  const [findOpts, setFindOpts] = useState<FindOpts>({ what: '', within: 'sheet', by: 'rows', look: 'formulas', matchCase: false, whole: false, fmt: null });
+  const [replText, setReplText] = useState('');
+  const [replFmt, setReplFmt] = useState<Style | null>(null);
+  const findScopeRef = useRef<Rect | null>(null);
+  const [gotoHist, setGotoHist] = useState<string[]>([]);
+  /** nhiều đối tượng đang chọn (Chọn đối tượng, Đi tới đặc biệt › Đối tượng, Ctrl+bấm trong Ngăn Chọn): khóa 'c<chỉ số>' / 'p<id>' */
+  const [objMulti, setObjMulti] = useState<string[] | null>(null);
+  const [pickObj, setPickObj] = useState(false);
+  const [objBox, setObjBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [selPane, setSelPane] = useState(false);
   const [styleDlg, setStyleDlg] = useState<null | { mode: 'new' | 'edit'; init: NamedStyle; old?: string; apply?: boolean }>(null);
   const [arrows, setArrows] = useState<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
   /** hộp thoại Định dạng có điều kiện đang mở; cfPreview: quy tắc xem trước trực tiếp (rê chuột trên thư viện, gõ trong hộp thoại nhanh) */
@@ -1216,23 +1230,196 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     notify(`Đã đặt tên “${t}” cho ${selRef()}. Dùng trong công thức, ví dụ =SUM(${t}).`);
     gridRef.current?.focus();
   };
-  /* ---------- đi tới đặc biệt ---------- */
-  const goSpecial = (kind: 'blanks' | 'constants' | 'formulas' | 'errors' | 'notes' | 'region' | 'last' | 'visible' | 'valid') => {
-    if (kind === 'region') return selectRect(currentRegion(focus[0], focus[1]));
-    if (kind === 'last') { setAnchor([used.rows - 1, used.cols - 1]); setFocus([used.rows - 1, used.cols - 1]); return; }
-    const scope: Rect = r1 > r0 || c1 > c0 ? selRect : { r0: 0, c0: 0, r1: used.rows - 1, c1: used.cols - 1 };
-    const out: string[] = [];
-    for (let r = scope.r0; r <= scope.r1; r++) for (let c = scope.c0; c <= scope.c1; c++) {
-      const a = addr(r, c), cell = sheet.cells[a], v = cell?.v ?? '';
-      const hit = kind === 'blanks' ? !v : kind === 'constants' ? !!v && !v.startsWith('=') : kind === 'formulas' ? v.startsWith('=') : kind === 'errors' ? !!v && display(bookApi, active, a).err : kind === 'notes' ? !!cell?.note : kind === 'valid' ? !!sheet.valid?.some((x) => inRect(r, c, x)) : !hiddenRows.has(r);
-      if (hit) out.push(a);
+  /* ---------- Tìm và chọn (S22): Tìm/Thay thế, Đi tới, Đi tới đặc biệt, Chọn đối tượng ---------- */
+  const jumpTo = (si: number, r: number, c: number) => {
+    if (si !== active) { setActive(si); setGroup([si]); }
+    reveal.current = true; setMarks(null); setExtra([]); setAnchor([r, c]); setFocus([r, c]);
+    setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
+  };
+  const findCtx = (): FindCtx => ({
+    book,
+    text: (si, a) => display(bookApi, si, a, book[si]?.cells[a]?.s?.fmt).text,
+    hiddenRow: (si, r) => (si === active ? hiddenRows.has(r) : book[si]?.rowH?.[r] === 0),
+    hiddenCol: (si, c) => book[si]?.colW?.[c] === 0,
+  });
+  /** như Excel: chọn nhiều ô rồi Tìm thì chỉ tìm trong vùng chọn (nhớ vùng này suốt lượt tìm dù ô hiện hành đã dời) */
+  const findScope = () => {
+    if (findOpts.within === 'book') return null;
+    if (r1 > r0 || c1 > c0) findScopeRef.current = selRect;
+    return findScopeRef.current;
+  };
+  const findHits = (o: FindOpts = findOpts) => findAll(findCtx(), o, active, findScope());
+  const findNext = (back = false, o: FindOpts = findOpts): boolean => {
+    const h = nextHit(findHits(o), { si: active, r: focus[0], c: focus[1] }, o.by, back, o.within === 'book' ? book.length : 1);
+    if (!h) { notify('Không tìm thấy nội dung bạn đang tìm.'); return false; }
+    jumpTo(h.si, h.r, h.c);
+    return true;
+  };
+  const findRows = (): FindRow[] => findHits().map((h) => {
+    const cell = book[h.si].cells[h.a];
+    return { ...h, sheet: book[h.si].name, ref: refLabel({ r0: h.r, c0: h.c, r1: h.r, c1: h.c }), value: display(bookApi, h.si, h.a, cell?.s?.fmt).text, formula: cell?.v.startsWith('=') ? cell.v : '' };
+  });
+  const selectRows = (rows: FindRow[]) => {
+    const si = rows.some((x) => x.si === active) ? active : rows[0].si;
+    const mine = rows.filter((x) => x.si === si);
+    jumpTo(si, mine[0].r, mine[0].c);
+    if (mine.length > 1) setMarks(new Set(mine.map((x) => x.a)));
+  };
+  const lockedAt = (si: number, a: string) => !!book[si]?.protected && isLocked(book[si].cells[a]);
+  const replO = (): FindOpts => ({ ...findOpts, look: 'formulas' });
+  const replaceCur = () => {
+    const o = replO(), cell = sheet.cells[curAddr];
+    const scope = findScope();
+    const hit = !!cell && (!scope || inRect(focus[0], focus[1], scope)) && fmtMatches(cell.s, o.fmt) && (!o.what || wildRegex(o.what, o.matchCase, o.whole).test(cell.v));
+    if (hit) {
+      if (lockedAt(active, curAddr)) { notify(PROT_MSG); return; }
+      const out = o.what ? replaceText(cell!.v, o, replText).out : cell!.v;
+      commit((b) => { const c = b[active].cells[curAddr]; if (c) { c.v = out; if (replFmt) c.s = { ...(c.s ?? {}), ...replFmt }; } return b; }, 'any');
     }
-    if (!out.length) { setMarks(null); return notify('Không tìm thấy ô nào phù hợp.'); }
-    const ps = out.map((a) => parseAddr(a)!);
-    setAnchor([Math.min(...ps.map((x) => x[0])), Math.min(...ps.map((x) => x[1]))]);
-    setFocus(ps[0]);
-    setMarks(new Set(out));
-    notify(`Đã chọn ${out.length} ô. Gõ giá trị rồi Ctrl+Enter để điền vào tất cả, hoặc định dạng/xóa như vùng chọn thường.`);
+    findNext(false, o);
+  };
+  const replaceAll = (): number => {
+    const o = replO();
+    const hits = findHits(o);
+    const ok = hits.filter((h) => !lockedAt(h.si, h.a));
+    if (ok.length) commit((b) => {
+      for (const h of ok) {
+        const c = b[h.si].cells[h.a]; if (!c) continue;
+        if (o.what) c.v = replaceText(c.v, o, replText).out;
+        if (replFmt) c.s = { ...(c.s ?? {}), ...replFmt };
+      }
+      return b;
+    }, 'any');
+    if (hits.length > ok.length) notify(`Bỏ qua ${hits.length - ok.length} ô đã khóa trên trang tính được bảo vệ.`);
+    return ok.length;
+  };
+  const openFind = (t: 'find' | 'replace') => { findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; setFindDlg(t); };
+  /** Đi tới (F5/Ctrl+G): ô, vùng, cả cột/hàng, nhiều vùng, tên trang, tên vùng, tên bảng; nhớ chỗ vừa rời để quay lại */
+  const gotoRef = (raw: string): boolean => {
+    const t = raw.trim();
+    const key = Object.keys(defs).find((k) => k.toLowerCase() === t.toLowerCase());
+    let target = parseGoto(key ? defs[key] : t);
+    if (!target && !key) {
+      for (const [si, sd] of book.entries()) { const tb = tablesOf(sd).find((x) => x.name?.toLowerCase() === t.toLowerCase()); if (tb) { target = { sheet: book[si].name, rects: [{ r0: tb.r0, c0: tb.c0, r1: tb.r1, c1: tb.c1 }] }; break; } }
+    }
+    if (!target) return false;
+    const si = target.sheet ? book.findIndex((x) => x.name.toLowerCase() === target!.sheet!.toLowerCase()) : active;
+    if (si < 0) return false;
+    const here = refLabel(selRect, sheet.name);
+    setGotoHist((h) => [here, ...h.filter((x) => x !== here)].slice(0, 4));
+    const [first, ...rest] = target.rects;
+    if (si !== active) { setActive(si); setGroup([si]); }
+    reveal.current = true; setMarks(null); setExtra(rest);
+    // ô hiện hành ở góc trên trái của vùng như Excel
+    setAnchor([first.r1, first.c1]); setFocus([first.r0, first.c0]);
+    setDialog(null);
+    setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 40);
+    gridRef.current?.focus();
+    return true;
+  };
+  const objKeys = () => [...(sheet.charts ?? []).map((ch, i) => (ch.hidden ? '' : 'c' + i)), ...(sheet.pics ?? []).map((p) => (p.hidden ? '' : 'p' + p.id))].filter(Boolean);
+  const selectObjs = (keys: string[]) => {
+    setSelChart(null); setSelPic(null);
+    if (keys.length === 1) { const k = keys[0]; if (k[0] === 'c') setSelChart(+k.slice(1)); else setSelPic(k.slice(1)); setObjMulti(null); }
+    else setObjMulti(keys.length ? keys : null);
+  };
+  const deleteObjs = (keys: string[]) => setSheet((S) => {
+    const set = new Set(keys);
+    S.charts = S.charts?.filter((_, i) => !set.has('c' + i));
+    S.pics = S.pics?.filter((p) => !set.has('p' + p.id));
+  }, false);
+  /** Ctrl/Shift+bấm đối tượng: thêm/bớt khỏi nhóm đang chọn */
+  const toggleObj = (key: string) => {
+    const cur = objMulti ?? (selChart !== null ? ['c' + selChart] : selPic !== null ? ['p' + selPic] : []);
+    selectObjs(cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]);
+  };
+  /** khung chữ nhật của đối tượng theo tọa độ lưới (gồm tiêu đề hàng/cột) */
+  const objRect = (key: string) => {
+    if (key[0] === 'c') { const ch = sheet.charts?.[+key.slice(1)]; return ch ? { x: ch.x, y: ch.y, w: ch.spec.w, h: ch.spec.h } : null; }
+    const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p ? { x: 40 + p.x, y: 24 + p.y, w: p.w, h: p.h } : null;
+  };
+  /** Chọn đối tượng: kéo khung chọn mọi đối tượng chạm khung (như con trỏ chọn đối tượng của Excel) */
+  const pickStart = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const host = e.currentTarget.parentElement as HTMLElement; const z = zoom / 100;
+    const pt = (ev: { clientX: number; clientY: number }) => { const b = host.getBoundingClientRect(); return { x: (ev.clientX - b.left) / z, y: (ev.clientY - b.top) / z }; };
+    const p0 = pt(e); let box = { x0: p0.x, y0: p0.y, x1: p0.x, y1: p0.y };
+    setObjBox(box);
+    const mm = (ev: MouseEvent) => { const q = pt(ev); box = { ...box, x1: q.x, y1: q.y }; setObjBox(box); };
+    const up = () => {
+      window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up);
+      setObjBox(null);
+      const L = Math.min(box.x0, box.x1), R = Math.max(box.x0, box.x1), T = Math.min(box.y0, box.y1), B = Math.max(box.y0, box.y1);
+      const hit = objKeys().filter((k) => { const r = objRect(k); return !!r && (R - L < 3 && B - T < 3 ? L >= r.x && L <= r.x + r.w && T >= r.y && T <= r.y + r.h : r.x < R && r.x + r.w > L && r.y < B && r.y + r.h > T); });
+      selectObjs(hit);
+      gridRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
+  };
+  // Esc thoát chế độ Chọn đối tượng dù tiêu điểm đang ở đâu (như Excel)
+  useEffect(() => {
+    if (!pickObj) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.pop-menu, .dlg')) { setPickObj(false); setObjMulti(null); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [pickObj]);
+  const objName = (key: string, i: number) => key[0] === 'c' ? sheet.charts?.[+key.slice(1)]?.name || sheet.charts?.[+key.slice(1)]?.spec.title || `Biểu đồ ${i}` : (() => { const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p?.name || (p?.raw ? p.label : '') || `Ảnh ${i}`; })();
+  const setObjProp = (key: string, patch: { name?: string; hidden?: boolean }) => setSheet((S) => {
+    if (key[0] === 'c') { const i = +key.slice(1); if (S.charts?.[i]) S.charts = S.charts.map((ch, k) => (k === i ? { ...ch, ...patch } : ch)); }
+    else S.pics = S.pics?.map((q) => (q.id === key.slice(1) ? { ...q, ...patch } : q));
+  }, false);
+  /** Đưa lên/xuống một lớp trong Ngăn Chọn (trong cùng loại: ảnh/hình nằm trên biểu đồ) */
+  const moveLayer = (key: string, dir: 1 | -1) => setSheet((S) => {
+    const arr = (key[0] === 'c' ? S.charts : S.pics) as unknown[] | undefined; if (!arr) return;
+    const i = key[0] === 'c' ? +key.slice(1) : S.pics!.findIndex((q) => q.id === key.slice(1)); const j = i + dir;
+    if (i < 0 || j < 0 || j >= arr.length) return;
+    const next = arr.slice(); [next[i], next[j]] = [next[j], next[i]];
+    if (key[0] === 'c') { S.charts = next as typeof S.charts; setSelChart(j); } else S.pics = next as typeof S.pics;
+  }, false);
+  const selectionPane = (() => {
+    if (!selPane) return null;
+    // lớp trên cùng trước: ảnh/hình (vẽ sau) rồi biểu đồ
+    const keys = [...(sheet.pics ?? []).map((p) => 'p' + p.id).reverse(), ...(sheet.charts ?? []).map((_, i) => 'c' + i).reverse()];
+    const isOn = (k: string) => objMulti?.includes(k) || (k[0] === 'c' ? selChart === +k.slice(1) : selPic === k.slice(1));
+    const hiddenOf = (k: string) => (k[0] === 'c' ? sheet.charts?.[+k.slice(1)]?.hidden : sheet.pics?.find((q) => q.id === k.slice(1))?.hidden);
+    const all = (hidden: boolean) => setSheet((S) => { S.charts = S.charts?.map((ch) => ({ ...ch, hidden })); S.pics = S.pics?.map((q) => ({ ...q, hidden })); }, false);
+    const one = keys.length === 1 || (!objMulti && keys.some(isOn)) ? keys.find(isOn) : undefined;
+    return (
+      <aside className="pane right sel-pane" aria-label="Ngăn Chọn">
+        <div className="pane-h fx-h">Ngăn Chọn <span>
+          <button className="link-btn" onClick={() => all(false)}>Hiện tất cả</button> <button className="link-btn" onClick={() => all(true)}>Ẩn tất cả</button>
+          <button className="icon-btn" title="Đưa lên một lớp" disabled={!one} onClick={() => one && moveLayer(one, 1)}><ChevronUp size={14} /></button>
+          <button className="icon-btn" title="Đưa xuống một lớp" disabled={!one} onClick={() => one && moveLayer(one, -1)}><ChevronDown size={14} /></button>
+          <button className="icon-btn" title="Đóng" onClick={() => setSelPane(false)}><XIcon size={14} /></button></span></div>
+        <div className="muted small" style={{ margin: '2px 0 6px' }}>Hình trên trang tính này</div>
+        {keys.map((k, i) => (
+          <div key={k} className={'sel-item' + (isOn(k) ? ' on' : '') + (hiddenOf(k) ? ' off' : '')} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) toggleObj(k); else selectObjs([k]); }}>
+            <input value={objName(k, keys.length - i)} aria-label="Tên đối tượng" onChange={(e) => setObjProp(k, { name: e.target.value })} onClick={(e) => e.stopPropagation()} />
+            <button className="icon-btn" title={hiddenOf(k) ? 'Hiện' : 'Ẩn'} aria-label={(hiddenOf(k) ? 'Hiện ' : 'Ẩn ') + objName(k, keys.length - i)} onClick={(e) => { e.stopPropagation(); setObjProp(k, { hidden: !hiddenOf(k) }); }}>{hiddenOf(k) ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+          </div>
+        ))}
+        {!keys.length && <div className="muted small">Trang tính này chưa có ảnh, biểu đồ hay hình vẽ.</div>}
+        <div className="muted small" style={{ marginTop: 8 }}>Bấm để chọn, Ctrl+bấm để chọn thêm; đổi tên trực tiếp; biểu tượng mắt để ẩn/hiện (đối tượng ẩn không in, vẫn lưu vào XLSX).</div>
+      </aside>
+    );
+  })();
+  const goSpecial = (kind: GsKind, o: GsOpts = {}) => {
+    setDialog(null);
+    if (kind === 'region') return selectRect(currentRegion(focus[0], focus[1]));
+    if (kind === 'last') { const x = cellsExtent(sheet.cells).all; const p: [number, number] = [Math.max(0, x[0]), Math.max(0, x[1])]; reveal.current = true; setMarks(null); setAnchor(p); setFocus(p); return; }
+    if (kind === 'objects') { const keys = objKeys(); if (!keys.length) return notify('Không tìm thấy đối tượng nào.'); selectObjs(keys); return notify(`Đã chọn ${keys.length} đối tượng. Delete để xóa, Esc để bỏ chọn.`); }
+    if (kind === 'array') return notify('Mảng hiện hành: P.Office chưa có công thức mảng động (P2).');
+    const multi = r1 > r0 || c1 > c0 || extra.length > 0;
+    const usedR: Rect = { r0: 0, c0: 0, r1: Math.max(0, used.rows - 1), c1: Math.max(0, used.cols - 1) };
+    let scope: Rect = multi ? { r0: selRect.r0, c0: selRect.c0, r1: Math.min(selRect.r1, usedR.r1), c1: Math.min(selRect.c1, usedR.c1) } : usedR;
+    if ((kind === 'rowdiff' || kind === 'coldiff') && !multi) scope = currentRegion(focus[0], focus[1]);
+    const value = (a: string) => { try { return getValue(bookApi, active, a); } catch (err) { return { err: String((err as Error).message || '#VALUE!') }; } };
+    const res = specialCells(kind, o, { sd: sheet, scope, active: focus, sel: [selRect, ...extra], value, hiddenRow: (r) => hiddenRows.has(r), hiddenCol: (c) => colW(c) === 0 });
+    if (!res.length) { setMarks(null); return notify('Không tìm thấy ô nào.'); }
+    const p0 = parseAddr(res[0])!;
+    reveal.current = true; setExtra([]); setAnchor(p0); setFocus(p0); setMarks(res.length > 1 ? new Set(res) : null);
+    notify(`Đã chọn ${res.length.toLocaleString('vi-VN')} ô. Gõ giá trị rồi Ctrl+Enter để điền vào tất cả, hoặc định dạng/xóa như vùng chọn thường.`);
   };
   /* ---------- truy vết công thức ---------- */
   const refsIn = (f: string): string[] => {
@@ -1562,6 +1749,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (editing) return;
     const k = e.key;
     if (k === 'F9') { e.preventDefault(); recalc(); return; }
+    // F5 Đi tới; Shift+F5 Tìm; Shift+F4 tìm tiếp, Ctrl+Shift+F4 tìm ngược (lặp lần tìm trước, không mở hộp thoại) – như Excel
+    if (k === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (e.shiftKey) openFind('find'); else setDialog('goto'); return; }
+    if (k === 'F4' && e.shiftKey && !e.altKey) { e.preventDefault(); if (!findOpts.what && !findOpts.fmt) openFind('find'); else findNext(e.ctrlKey || e.metaKey); return; }
+    if (k === 'F10' && e.altKey) { e.preventDefault(); setSelPane((v) => !v); return; }
+    if (k === 'Escape' && (objMulti || pickObj)) { setObjMulti(null); setPickObj(false); return; }
+    if ((k === 'Delete' || k === 'Backspace') && objMulti) { e.preventDefault(); deleteObjs(objMulti); setObjMulti(null); return; }
     if (k === 'F3' && e.shiftKey) { e.preventDefault(); setDialog('fn'); return; }
     if ((e.ctrlKey || e.metaKey) && e.altKey && k.toLowerCase() === 'v') { e.preventDefault(); setDialog('pspecial'); return; }
     if (e.shiftKey && k === 'F11') { e.preventDefault(); insertSheet(book.length); return; }
@@ -1574,7 +1767,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const l = k.toLowerCase();
       const act: Record<string, () => void> = {
         b: toggle('b'), i: toggle('i'), u: toggle('u'), z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: () => paste(),
-        d: fillDown, r: fillRight, '1': () => setDialog('format'), f: () => setDialog('find'), g: () => setDialog('goto'), h: () => setDialog('find'),
+        d: fillDown, r: fillRight, '1': () => setDialog('format'), f: () => openFind('find'), g: () => setDialog('goto'), h: () => openFind('replace'),
         ';': () => setCell(curAddr, new Date().toLocaleDateString('vi-VN')), '`': () => setShowFormulas((v) => !v),
         a: () => selectRect({ r0: 0, c0: 0, r1: ROWS - 1, c1: COLS - 1 }), ' ': () => selectRect({ r0: 0, c0, r1: ROWS - 1, c1 }),
         t: () => formatAsTable(), l: () => formatAsTable(), k: () => setDialog('link'),
@@ -2126,7 +2319,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'edit', label: 'Chỉnh sửa', items: [stack(
         [sm({ id: 'sum', label: 'Tự tính tổng', icon: Sigma, shortcut: 'Alt+=', onClick: autoFn('SUM'), menu: autoMenu })],
         [sm({ id: 'filld', label: 'Điền', icon: ArrowDownToLine, menu: [{ label: 'Xuống', icon: MI.fillDown, shortcut: 'Ctrl+D', onClick: fillDown }, { label: 'Sang phải', icon: MI.fillRight, shortcut: 'Ctrl+R', onClick: fillRight }] }), sm({ id: 'clr', label: 'Xóa', icon: Eraser, menu: [{ label: 'Xóa tất cả', icon: MI.clearAll, onClick: () => clearSel('all') }, { label: 'Xóa định dạng', icon: MI.clearFormat, onClick: () => clearSel('format') }, { label: 'Xóa nội dung', icon: MI.clearContent, onClick: () => clearSel('content') }, { label: 'Xóa ghi chú', icon: MI.clearNotes, onClick: () => clearSel('note') }] })],
-        [sm({ id: 'sort', label: 'Sắp xếp & Lọc', icon: ArrowDownAZ, menu: () => [{ label: 'Sắp xếp A → Z', icon: MI.az, onClick: () => sortBy(false) }, { label: 'Sắp xếp Z → A', icon: MI.za, onClick: () => sortBy(true) }, { sep: true }, { label: sheet.filter ? 'Tắt Lọc' : 'Lọc', icon: MI.filter,  shortcut: 'Ctrl+Shift+L', onClick: toggleFilter }, { label: 'Xóa điều kiện lọc', icon: MI.filterOff, onClick: () => setSheet((s) => s.filter && (s.filter.hide = {}), false) }] }), sm({ id: 'find', label: 'Tìm & Chọn', icon: Search, menu: [{ label: 'Tìm…', icon: MI.find, shortcut: 'Ctrl+F', onClick: () => setDialog('find') }, { label: 'Thay thế…', icon: MI.replace, shortcut: 'Ctrl+H', onClick: () => setDialog('find') }, { label: 'Đi tới…', icon: MI.goTo, shortcut: 'Ctrl+G', onClick: () => setDialog('goto') }, { label: 'Đi tới đặc biệt…', icon: MI.special, onClick: () => setDialog('gspecial') }, { sep: true }, { label: 'Ô công thức', icon: MI.fx, onClick: () => goSpecial('formulas') }, { label: 'Ô trống', icon: MI.blank, onClick: () => goSpecial('blanks') }, { label: 'Ô có ghi chú', icon: MI.note, onClick: () => goSpecial('notes') }, { sep: true }, { label: 'Chọn vùng dữ liệu hiện hành', icon: MI.region, onClick: () => selectRect(currentRegion(focus[0], focus[1])) }] })],
+        [sm({ id: 'sort', label: 'Sắp xếp & Lọc', icon: ArrowDownAZ, menu: () => [{ label: 'Sắp xếp A → Z', icon: MI.az, onClick: () => sortBy(false) }, { label: 'Sắp xếp Z → A', icon: MI.za, onClick: () => sortBy(true) }, { sep: true }, { label: sheet.filter ? 'Tắt Lọc' : 'Lọc', icon: MI.filter,  shortcut: 'Ctrl+Shift+L', onClick: toggleFilter }, { label: 'Xóa điều kiện lọc', icon: MI.filterOff, onClick: () => setSheet((s) => s.filter && (s.filter.hide = {}), false) }] }), sm({ id: 'find', label: 'Tìm & Chọn', icon: Search, menu: () => [
+          { label: 'Tìm…', icon: MI.find, shortcut: 'Ctrl+F', onClick: () => openFind('find') },
+          { label: 'Thay thế…', icon: MI.replace, shortcut: 'Ctrl+H', onClick: () => openFind('replace') },
+          { label: 'Đi tới…', icon: MI.goTo, shortcut: 'Ctrl+G', onClick: () => setDialog('goto') },
+          { label: 'Đi tới đặc biệt…', icon: MI.special, onClick: () => setDialog('gspecial') },
+          { sep: true },
+          { label: 'Công thức', icon: MI.fx, onClick: () => goSpecial('formulas') },
+          { label: 'Ghi chú', icon: MI.note, onClick: () => goSpecial('notes') },
+          { label: 'Định dạng có điều kiện', icon: MI.cfScale, onClick: () => goSpecial('cf') },
+          { label: 'Hằng số', icon: MI.constants, onClick: () => goSpecial('constants') },
+          { label: 'Xác thực dữ liệu', icon: MI.pick, onClick: () => goSpecial('valid') },
+          { sep: true },
+          { label: 'Chọn đối tượng', icon: MI.selObjects, checked: pickObj, onClick: () => { setPickObj((v) => !v); setObjMulti(null); if (!pickObj) notify('Chọn đối tượng: kéo trên trang tính để chọn ảnh, biểu đồ, hình; Esc hoặc bấm lại lệnh để thoát.'); } },
+          { label: 'Ngăn Chọn…', icon: MI.selPane, shortcut: 'Alt+F10', checked: selPane, onClick: () => setSelPane((v) => !v) },
+        ] })],
       )] },
     ] },
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
@@ -2187,7 +2394,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ] },
       { id: 'audit', label: 'Kiểm tra công thức', items: [
         stack([sm({ id: 'trace', label: 'Truy vết ô tham chiếu', icon: ArrowRightLeft, onClick: tracePre })], [sm({ id: 'traced', label: 'Truy vết ô phụ thuộc', icon: ArrowRightLeft, onClick: traceDep })], [sm({ id: 'tclear', label: 'Xóa mũi tên', icon: Eraser, onClick: () => setTrace(null) })]),
-        stack([sm({ id: 'showf', label: 'Hiện công thức', icon: Eye, active: showFormulas, shortcut: 'Ctrl+`', onClick: () => setShowFormulas((v) => !v) })], [sm({ id: 'errchk', label: 'Kiểm tra lỗi', icon: ListChecks, onClick: () => goSpecial('errors') })]),
+        stack([sm({ id: 'showf', label: 'Hiện công thức', icon: Eye, active: showFormulas, shortcut: 'Ctrl+`', onClick: () => setShowFormulas((v) => !v) })], [sm({ id: 'errchk', label: 'Kiểm tra lỗi', icon: ListChecks, onClick: () => goSpecial('formulas', { types: { num: false, text: false, logical: false, err: true } }) })]),
       ] },
       { id: 'calc', label: 'Tính toán', items: [
         big({ id: 'calcopt', label: calcMode === 'auto' ? 'Tính tự động' : 'Tính thủ công', icon: Calculator, menu: [{ label: 'Tự động', icon: MI.calcAuto, checked: calcMode === 'auto', onClick: () => { setCalcMode('auto'); setFrozen(null); } }, { label: 'Thủ công (F9 để tính lại)', icon: MI.calcManual, checked: calcMode === 'manual', onClick: () => { setCalcMode('manual'); setFrozen(book); } }] }),
@@ -3018,9 +3225,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           {arrows.map((a, i) => <g key={i}><circle cx={a.x1} cy={a.y1} r={3} /><line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} markerEnd="url(#tr-ar)" /></g>)}
         </svg>
       )}
-      {sheet.charts?.map((ch, k) => (
-        <div key={k} className={'sh-chart' + (selChart === k ? ' on' : '')} style={{ left: ch.x, top: ch.y, width: ch.spec.w, height: ch.spec.h }}
-          onMouseDown={(e) => moveChart(k, e)}
+      {pickObj && main && (
+        <div className="obj-pick-layer" onMouseDown={pickStart} title="Chọn đối tượng: kéo để chọn; Esc để thoát">
+          {objBox && <div className="obj-pick-box" style={{ left: Math.min(objBox.x0, objBox.x1), top: Math.min(objBox.y0, objBox.y1), width: Math.abs(objBox.x1 - objBox.x0), height: Math.abs(objBox.y1 - objBox.y0) }} />}
+        </div>
+      )}
+      {sheet.charts?.map((ch, k) => ch.hidden ? null : (
+        <div key={k} className={'sh-chart' + (selChart === k || objMulti?.includes('c' + k) ? ' on' : '')} style={{ left: ch.x, top: ch.y, width: ch.spec.w, height: ch.spec.h }}
+          onMouseDown={(e) => { if ((e.ctrlKey || e.shiftKey) && (pickObj || objMulti || selChart !== null || selPic !== null)) { e.preventDefault(); e.stopPropagation(); toggleObj('c' + k); return; } setObjMulti(null); moveChart(k, e); }}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelChart(k); setMenu({ x: e.clientX, y: e.clientY, items: [
             { label: 'Sửa biểu đồ…', icon: MI.chart, onClick: () => { setChartEdit(k); setDialog('chart'); } },
             { label: 'Xóa biểu đồ', icon: MI.del, onClick: () => { setSheet((S) => S.charts?.splice(k, 1), false); setSelChart(null); } },
@@ -3028,9 +3240,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           onDoubleClick={() => { setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
           dangerouslySetInnerHTML={{ __html: chartSvg(ch.spec) }} />
       ))}
-      {sheet.pics?.map((p) => (
-        <div key={p.id} data-pic={p.id} className={'sh-pic' + (selPic === p.id ? ' on' : '') + (p.raw ? ' keep' : '')} style={{ left: 40 + p.x, top: 24 + p.y, width: p.w, height: p.h }}
-          onMouseDown={(e) => dragPic(p.id, e, 'move')}
+      {sheet.pics?.map((p) => p.hidden ? null : (
+        <div key={p.id} data-pic={p.id} className={'sh-pic' + (selPic === p.id || objMulti?.includes('p' + p.id) ? ' on' : '') + (p.raw ? ' keep' : '')} style={{ left: 40 + p.x, top: 24 + p.y, width: p.w, height: p.h }}
+          onMouseDown={(e) => { if ((e.ctrlKey || e.shiftKey) && (pickObj || objMulti || selChart !== null || selPic !== null)) { e.preventDefault(); e.stopPropagation(); toggleObj('p' + p.id); return; } setObjMulti(null); dragPic(p.id, e, 'move'); }}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelPic(p.id); setMenu({ x: e.clientX, y: e.clientY, items: [
             { label: p.raw ? `Xóa ${p.label ?? 'đối tượng'}` : 'Xóa ảnh', icon: MI.del, onClick: () => { setSheet((S) => (S.pics = S.pics?.filter((q) => q.id !== p.id)), false); setSelPic(null); } },
           ] }); }}
@@ -3176,6 +3388,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         }}
         titleNote={grouped ? '[Nhóm]' : loading ? '(đang mở…)' : undefined}
         tabs={sheet.protected ? protectTabs(tabs) : tabs}
+        rightPane={selectionPane}
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
@@ -3272,8 +3485,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {dialog === 'stdw' && <SizeDialog kind="stdw" value={sheet.defColW ?? CW} def={CW} count={0} onClose={() => setDialog(null)} onApply={(v) => { setSheet((s) => { if (v === CW) delete s.defColW; else s.defColW = v; }, true, 'formatColumns'); setDialog(null); }} />}
       {sizeHint && <div className="size-hint">{sizeHint}</div>}
       {dialog === 'format' && <FormatDialog value={curCell?.s ?? {}} onClose={() => setDialog(null)} onApply={(s, merge) => { styleSel((o) => ({ ...o, ...s })); if (merge) doMerge('merge')(); setDialog(null); }} />}
-      {dialog === 'goto' && <GotoDialog onClose={() => setDialog(null)} onGo={(a, b) => { reveal.current = true; setAnchor(a); setFocus(b); setDialog(null); setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center' }), 30); }} />}
-      {dialog === 'find' && <SheetFind cells={sheet.cells} onClose={() => setDialog(null)} onGo={(a) => { const p = parseAddr(a)!; reveal.current = true; setAnchor(p); setFocus(p); setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center' }), 30); }} onReplaceAll={(f, r) => { let n = 0; commit((b) => { Object.values(b[active].cells).forEach((c) => { if (c.v.includes(f)) { n++; c.v = c.v.split(f).join(r); } }); return b; }); notify(`Đã thay ${n} ô.`); }} />}
+      {dialog === 'goto' && <GotoDialog names={Object.keys(defs).sort((x, y) => x.localeCompare(y, 'vi'))} history={gotoHist} onClose={() => setDialog(null)} onGo={gotoRef} onSpecial={() => setDialog('gspecial')} />}
+      {findDlg && <FindReplaceDialog tab={findDlg} opts={findOpts} onOpts={setFindOpts} repl={replText} onRepl={setReplText} replFmt={replFmt} onReplFmt={setReplFmt}
+        onClose={() => { setFindDlg(null); gridRef.current?.focus(); }} onNext={(back) => findNext(back)} onAll={findRows} onPick={(h) => jumpTo(h.si, h.r, h.c)} onSelectAll={selectRows}
+        onReplace={replaceCur} onReplaceAll={replaceAll} fromCell={() => ({ ...(curCell?.s ?? {}) })}
+        renderFormat={(v, done) => <FormatDialog value={v} onClose={() => done(null)} onApply={(x) => done(x)} />} />}
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
       {dialog === 'spell' && <SpellDialog title={`Chính tả – ${sheet.name}`} onClose={() => setDialog(null)}
         segments={Object.entries(sheet.cells).filter(([, c]) => c.v && !c.v.startsWith('=') && /\p{L}/u.test(c.v)).sort(([a], [b]) => { const A = parseAddr(a)!, B = parseAddr(b)!; return A[0] - B[0] || A[1] - B[1]; }).map(([a, c]) => ({ id: a, text: c.v, label: 'Ô ' + a }))}
@@ -3294,7 +3510,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {cfDlg?.k === 'manage' && <CfManageDialog rules={sheet.cf ?? []} sel={selRect} onClose={() => setCfDlg(null)} onApply={(rules) => setSheet((s) => (s.cf = rules))} />}
       {dialog === 'fn' && <FnDialog cat={fnCat} setCat={setFnCat} onClose={() => setDialog(null)} onPick={(f) => { setDialog(null); setEditing(curAddr); setDraft(`=${f}(`); }} />}
       {dialog === 'pspecial' && <PasteSpecialDialog has={!!clip} onClose={() => setDialog(null)} onApply={(o) => { setDialog(null); pasteSpecial(o); }} />}
-      {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k) => { setDialog(null); goSpecial(k); }} />}
+      {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k, o) => goSpecial(k, o)} />}
       {dialog === 'names' && <NamesDialog defs={defs} cur={selRef()} onClose={() => setDialog(null)} onChange={setDefs} onGo={(n) => { setDialog(null); goRef(defs[n]); }} />}
       {dialog === 'defname' && <DefNameDialog init={selRef()} onClose={() => setDialog(null)} onSave={(n, ref) => { setDefs((d) => ({ ...d, [n]: ref })); setDialog(null); notify(`Đã đặt tên “${n}” = ${ref}`); }} />}
       {dialog === 'ttc' && <TextColsDialog sample={Array.from({ length: Math.min(6, r1 - r0 + 1) }, (_, i) => sheet.cells[addr(r0 + i, c0)]?.v ?? '')} onClose={() => setDialog(null)} onApply={(split) => {
@@ -3447,29 +3663,7 @@ function FormatDialog(p: { value: Style; onClose: () => void; onApply: (s: Style
   );
 }
 
-function GotoDialog(p: { onClose: () => void; onGo: (a: [number, number], b: [number, number]) => void }) {
-  const [v, setV] = useState('');
-  const go = () => { const [x, y] = v.toUpperCase().split(':'); const a = parseAddr(x), b = parseAddr(y ?? x); if (a && b) p.onGo(a, b); else notify('Địa chỉ không hợp lệ.'); };
-  return (
-    <Dialog title="Đi tới" onClose={p.onClose} width={340} footer={<button className="btn primary" onClick={go}>OK</button>}>
-      <label className="field">Tham chiếu<input autoFocus value={v} placeholder="vd: E14 hoặc A1:F13" onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} /></label>
-    </Dialog>
-  );
-}
 
-function SheetFind(p: { cells: Record<string, Cell>; onClose: () => void; onGo: (a: string) => void; onReplaceAll: (f: string, r: string) => void }) {
-  const [f, setF] = useState('');
-  const [r, setR] = useState('');
-  const [i, setI] = useState(0);
-  const hits = f ? Object.keys(p.cells).filter((a) => p.cells[a].v.toLowerCase().includes(f.toLowerCase())).sort((a, b) => { const A = parseAddr(a)!, B = parseAddr(b)!; return A[0] - B[0] || A[1] - B[1]; }) : [];
-  return (
-    <Dialog title="Tìm và Thay thế" onClose={p.onClose} width={420} footer={<><button className="btn" onClick={() => { if (hits.length) { p.onGo(hits[i % hits.length]); setI(i + 1); } }}>Tìm tiếp</button><button className="btn primary" onClick={() => p.onReplaceAll(f, r)}>Thay tất cả</button></>}>
-      <label className="field">Tìm<input autoFocus value={f} onChange={(e) => { setF(e.target.value); setI(0); }} /></label>
-      <label className="field">Thay bằng<input value={r} onChange={(e) => setR(e.target.value)} /></label>
-      <div className="muted small">{f ? `${hits.length} ô khớp` : ''}</div>
-    </Dialog>
-  );
-}
 
 function NoteDialog(p: { value: string; at: string; onClose: () => void; onSave: (t: string) => void }) {
   const [t, setT] = useState(p.value);
@@ -3524,17 +3718,6 @@ function PasteSpecialDialog(p: { has: boolean; onClose: () => void; onApply: (o:
   );
 }
 
-type GsKind = 'blanks' | 'constants' | 'formulas' | 'errors' | 'notes' | 'region' | 'last' | 'visible' | 'valid';
-function GoSpecialDialog(p: { onClose: () => void; onGo: (k: GsKind) => void }) {
-  const [k, setK] = useState<GsKind>('blanks');
-  const opts: [GsKind, string][] = [['blanks', 'Ô trống'], ['constants', 'Hằng số (giá trị nhập tay)'], ['formulas', 'Công thức'], ['errors', 'Ô lỗi (#N/A, #DIV/0!…)'], ['notes', 'Ghi chú'], ['valid', 'Ô có xác thực dữ liệu'], ['visible', 'Chỉ ô đang hiện (bỏ hàng ẩn)'], ['region', 'Vùng dữ liệu hiện hành'], ['last', 'Ô cuối cùng có dữ liệu']];
-  return (
-    <Dialog title="Đi tới đặc biệt" onClose={p.onClose} width={420} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onGo(k)}>OK</button></>}>
-      <div className="gs-list">{opts.map(([v, l]) => <label key={v} className="check"><input type="radio" name="gs" checked={k === v} onChange={() => setK(v)} /> {l}</label>)}</div>
-      <div className="muted small">Tìm trong vùng đang chọn, hoặc toàn trang tính nếu chỉ chọn một ô. Sau khi chọn: gõ giá trị rồi Ctrl+Enter để điền tất cả ô tìm được.</div>
-    </Dialog>
-  );
-}
 
 function NamesDialog(p: { defs: Record<string, string>; cur: string; onClose: () => void; onChange: (d: Record<string, string>) => void; onGo: (n: string) => void }) {
   const [sel, setSel] = useState<string | null>(Object.keys(p.defs)[0] ?? null);

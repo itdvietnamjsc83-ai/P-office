@@ -4,7 +4,7 @@ import {
   ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
   ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
   MessageSquare, Settings, Lock, LockOpen, LockKeyhole, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal, RotateCcw, ChartColumn,
-  CalendarDays, FilePlus2, SlidersHorizontal, Ellipsis, Combine,
+  CalendarDays, FilePlus2, SlidersHorizontal, Ellipsis, Combine, MousePointer2, PanelRight, Pi,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -168,6 +168,7 @@ export const MI: Record<string, ReactNode> = {
   calcAuto: L(RefreshCw), calcManual: L(Hand), goal: L(Target), scenario: L(Layers), dataTable: L(Table2), name: L(Tag),
   cut: L(Scissors), copy: L(Copy), del: L(Trash2), link: L(Link2), unlink: L(Unlink), comment: L(MessageSquare), pick: L(ListChecks),
   protect: L(Lock), unprotect: L(LockOpen), lockCell: L(LockKeyhole),
+  selObjects: L(MousePointer2), selPane: L(PanelRight), constants: L(Pi),
   cellStyle: <CellStylesSvg />, newStyle: L(FilePlus2), mergeStyles: L(Combine), modify: L(Pencil), duplicate: L(CopyPlus), applyStyle: L(Paintbrush), applyClean: L(Brush),
   hideRow: <Grid on={(r) => r === 1}>{Arrow('M3 8h10', '#dc2626')}</Grid>, hideCol: <Grid on={(_, c) => c === 1}>{Arrow('M8 3v10', '#dc2626')}</Grid>,
   showRow: <Grid on={(r) => r === 1}>{Arrow('M8 5.5v5M6 7.5l2-2 2 2', ACC)}</Grid>, showCol: <Grid on={(_, c) => c === 1}>{Arrow('M5.5 8h5M7.5 6l-2 2 2 2', ACC)}</Grid>, hide: L(EyeOff), show: L(Eye), rename: L(Pencil), move: L(CopyPlus), setup: L(Printer), selectAll: L(CheckSquare), ungroup: L(Ungroup), freeze: L(Snowflake), eq: L(Equal),

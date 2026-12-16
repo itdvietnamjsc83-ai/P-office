@@ -60,8 +60,8 @@ export function printRange(sd: SheetData) {
     let r = 0, accY = 0; while (r < 5000 && accY + rh(sd, r) < y) { accY += rh(sd, r); r++; }
     mr = Math.max(mr, r); mc = Math.max(mc, c);
   };
-  sd.charts?.forEach((ch) => extend(ch.x - HEAD_W + ch.spec.w, ch.y - HEAD_H + ch.spec.h));
-  sd.pics?.forEach((p) => { if (p.src) extend(p.x + p.w, p.y + p.h); });
+  sd.charts?.forEach((ch) => { if (!ch.hidden) extend(ch.x - HEAD_W + ch.spec.w, ch.y - HEAD_H + ch.spec.h); });
+  sd.pics?.forEach((p) => { if (p.src && !p.hidden) extend(p.x + p.w, p.y + p.h); });
   if (mr < 0) { mr = 0; mc = 0; }
   return { r0: 0, c0: 0, r1: mr, c1: mc };
 }
@@ -203,8 +203,8 @@ export function pageHtml(o: PageHtmlOpts): string {
   };
   // Chất lượng nháp: không in đối tượng đồ họa (như Excel)
   if (!st.draft) {
-    sd.charts?.forEach((ch) => place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(ch.spec)));
-    sd.pics?.forEach((p) => { if (p.src) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
+    sd.charts?.forEach((ch) => !ch.hidden && place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(ch.spec)));
+    sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
   }
   const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
   const hf = (s: string, cls: string) => { const [l, c, r] = splitHf(s).map((x) => hfHtml(x, hfV)); return `<div class="po-hf ${cls}" style="${hfPos(cls)}"><span>${l}</span><span>${c}</span><span>${r}</span></div>`; };

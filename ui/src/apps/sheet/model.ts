@@ -52,9 +52,9 @@ export type Valid = Rect & {
   promptTitle?: string; prompt?: string; errorTitle?: string; error?: string; errorStyle?: 'stop' | 'warning' | 'information';
 };
 /** Biểu đồ trên lưới (x, y px kể cả tiêu đề 40×24). refs: công thức vùng nguồn; raw/orig/rid/part: anchor XML, bản chụp spec và phần biểu đồ gốc trong XLSX (giữ nguyên khi chưa sửa) */
-export type SChart = { spec: ChartSpec; x: number; y: number; refs?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string };
+export type SChart = { spec: ChartSpec; x: number; y: number; refs?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string; /** tên trong Ngăn Chọn */ name?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Ảnh hoặc đối tượng vẽ nổi trên lưới (px theo lưới 100%). raw: XML anchor gốc của đối tượng P.Office chưa hiểu (biểu đồ Excel, hình vẽ…) */
-export type Pic = { id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string };
+export type Pic = { id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */
 export type Stroke = { tool: 'pen' | 'hl'; color: string; width?: number; pts: [number, number][] };
 export type Setup = {
