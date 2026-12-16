@@ -8,13 +8,13 @@ import { wrapIcon } from '../../shell/menu-icons';
 export const OBJ_SEL = '.shape, .chart, img, .textbox, .obj-group';
 export type Wrap = 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front';
 export const WRAPS: { id: Wrap; label: string }[] = [
-  { id: 'inline', label: 'Cùng dòng với văn bản' },
-  { id: 'square', label: 'Hình vuông' },
-  { id: 'tight', label: 'Khít' },
-  { id: 'through', label: 'Xuyên qua' },
-  { id: 'topBottom', label: 'Trên và dưới' },
-  { id: 'behind', label: 'Sau văn bản' },
-  { id: 'front', label: 'Trước văn bản' },
+  { id: 'inline', label: 'Ảnh cùng dòng với chữ' },
+  { id: 'square', label: 'Chữ bao quanh ảnh (hình vuông)' },
+  { id: 'tight', label: 'Chữ bao khít theo ảnh' },
+  { id: 'through', label: 'Chữ xuyên qua ảnh' },
+  { id: 'topBottom', label: 'Chữ ở trên và dưới ảnh' },
+  { id: 'behind', label: 'Ảnh nằm sau chữ' },
+  { id: 'front', label: 'Ảnh nằm trước chữ (che chữ)' },
 ];
 export const POSITIONS = ['Trên – trái', 'Trên – giữa', 'Trên – phải', 'Giữa – trái', 'Chính giữa', 'Giữa – phải', 'Dưới – trái', 'Dưới – giữa', 'Dưới – phải'];
 export type Geo = { pitch: number; H: number; ml: number; mr: number; mt: number; mb: number; zoom: number };

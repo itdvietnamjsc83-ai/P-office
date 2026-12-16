@@ -52,12 +52,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.body-ed .toc.tof .toc-row');
   expect.match(await page.$eval('.body-ed .toc.tof', (e) => e.textContent), /Bảng 1\. Nhân sự/);
 
-  step('ảnh: Bố cục › Ngắt chữ › Hình vuông (chữ bao quanh)');
+  step('ảnh: Bố cục › Chữ bao quanh ảnh › Hình vuông (chữ bao quanh)');
   await page.evaluate(() => { const p = document.querySelector('.body-ed h2'); p.insertAdjacentHTML('beforebegin', '<p><img id="im1" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:40px;height:30px"> chữ bên cạnh</p>'); });
   await page.click('.body-ed img#im1');
   await page.click('.tabs button:text-is("Bố cục")');
-  await page.click('.ribbon button:has-text("Ngắt chữ")');
-  await page.click('.pop-menu >> text=Hình vuông');
+  await page.click('.ribbon button:has-text("Chữ bao quanh ảnh")');
+  await page.click('.pop-menu >> text=Chữ bao quanh ảnh (hình vuông)');
   expect.equal(await page.$eval('.body-ed img#im1', (i) => i.dataset.wrap + '/' + i.style.float), 'square/left');
   await page.screenshot({ path: join(out, 'writer-features.png') });
 };

@@ -1,7 +1,7 @@
 import { setUserName, useDocProps, userName } from '../shell/docprops';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
+  Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
   Bookmark, FileText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Eraser, CaseSensitive, Frame,
@@ -53,7 +53,7 @@ import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
-import { tocIcon as tocMenuIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon } from '../shell/menu-icons';
+import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon } from '../shell/menu-icons';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -1711,6 +1711,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const objChanged = () => { setObjTick((t) => t + 1); afterChange(); };
   const objGeo = (): ObjGeo => ({ pitch: PITCH, H: ph - mt - mb, ml, mr, mt, mb, zoom: zoom / 100 });
   const onObjs = (f: (els: HTMLElement[]) => void) => () => { if (!selObjs.length) return notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'); f(selObjs); objChanged(); };
+  const objDlgOpen = () => (selObjs[0] ? setObjDlg(selObjs[0]) : notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'));
   useEffect(() => {
     if (!selObjs.length) return;
     const k = (e: KeyboardEvent) => {
@@ -1855,8 +1856,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ label: 'Bố trí và kích thước…', onClick: () => setObjDlg(ob) });
       items.push({ label: 'Đưa lên trên cùng', onClick: () => { order(ob, 'front', zoom / 100); objChanged(); } });
       items.push({ label: 'Đưa xuống dưới cùng', onClick: () => { order(ob, 'back', zoom / 100); objChanged(); } });
-      items.push({ label: 'Trước văn bản', onClick: () => { setWrap(ob, 'front', zoom / 100); objChanged(); } });
-      items.push({ label: 'Sau văn bản', onClick: () => { setWrap(ob, 'behind', zoom / 100); objChanged(); } });
+      items.push({ label: 'Ảnh nằm trước chữ (che chữ)', onClick: () => { setWrap(ob, 'front', zoom / 100); objChanged(); } });
+      items.push({ label: 'Ảnh nằm sau chữ', onClick: () => { setWrap(ob, 'behind', zoom / 100); objChanged(); } });
       items.push({ label: 'Xóa đối tượng', onClick: () => { ob.remove(); setSelObjs([]); afterChange(); } });
       items.push({ sep: true });
     }
@@ -2357,34 +2358,34 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ],
     },
   ];
-  const arrangeGroup = { id: 'arrange', label: 'Sắp xếp', items: [
-    big({ id: 'opos', label: 'Vị trí', icon: LayoutGrid, menuCols: 3, menu: () => [
+  const arrangeGroup = { id: 'arrange', label: 'Sắp xếp ảnh, hình', items: [
+    big({ id: 'opos', label: 'Vị trí ảnh, hình', tip: 'Đặt ảnh, hình vẽ, hộp văn bản, biểu đồ đang chọn vào một chỗ cố định trên trang (chữ tự bao quanh). Chọn ảnh/hình trước khi bấm.', icon: LayoutGrid, menuCols: 3, menu: () => [
       ...POSITIONS.map((l, i) => ({ label: l, preview: <span className="pos-prev"><i style={{ left: ['8%', '38%', '68%'][i % 3], top: ['8%', '40%', '72%'][Math.floor(i / 3)] }} /></span>, onClick: onObjs((els) => els.forEach((o) => placeAt(o, i, objGeo()))) })),
-      { label: 'Cùng dòng với văn bản', onClick: onObjs((els) => els.forEach((o) => setWrap(o, 'inline', zoom / 100))) },
-      { label: 'Tùy chọn bố trí khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+      { label: 'Ảnh cùng dòng với chữ', onClick: onObjs((els) => els.forEach((o) => setWrap(o, 'inline', zoom / 100))) },
+      { label: 'Vị trí chính xác (mm)…', icon: lucideMenuIcon(Settings2), onClick: objDlgOpen },
     ] }),
-    big({ id: 'owrap', label: 'Ngắt chữ', icon: TextWrap, menu: () => [
+    big({ id: 'owrap', label: 'Chữ bao quanh ảnh', tip: 'Cách chữ của đoạn văn chạy quanh ảnh/hình đang chọn: cùng dòng, hình vuông, khít, sau hoặc trước chữ…', icon: TextWrap, menu: () => [
       ...WRAPS.map((w) => ({ label: w.label, checked: selObjs.length > 0 && wrapOf(selObjs[0]) === w.id, onClick: onObjs((els) => els.forEach((o) => setWrap(o, w.id, zoom / 100))) })),
       { sep: true },
-      { label: 'Đối tượng nằm bên phải (chữ bao bên trái)', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'right'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
-      { label: 'Đối tượng nằm bên trái (chữ bao bên phải)', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'left'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
-      { label: 'Tùy chọn bố trí khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+      { label: 'Ảnh nằm bên phải, chữ bao bên trái', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'right'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
+      { label: 'Ảnh nằm bên trái, chữ bao bên phải', onClick: onObjs((els) => els.forEach((o) => { o.dataset.side = 'left'; setWrap(o, ['square', 'tight', 'through'].includes(wrapOf(o)) ? wrapOf(o) : 'square', zoom / 100); })) },
+      { label: 'Tùy chọn bố trí khác…', onClick: objDlgOpen },
     ] }),
     stack(
-      [sm({ id: 'ofwd', label: 'Đưa lên trước', icon: BringToFront, onClick: onObjs((els) => els.forEach((o) => order(o, 'fwd', zoom / 100))), menu: [
+      [sm({ id: 'ofwd', label: 'Đưa ảnh lên trên', tip: 'Khi nhiều ảnh/hình chồng lên nhau: đưa ảnh/hình đang chọn lên lớp trên', icon: BringToFront, onClick: onObjs((els) => els.forEach((o) => order(o, 'fwd', zoom / 100))), menu: [
         { label: 'Đưa lên một lớp', onClick: onObjs((els) => els.forEach((o) => order(o, 'fwd', zoom / 100))) },
         { label: 'Đưa lên trên cùng', onClick: onObjs((els) => els.forEach((o) => order(o, 'front', zoom / 100))) },
-        { label: 'Đưa lên trước văn bản', onClick: onObjs((els) => els.forEach((o) => order(o, 'aboveText', zoom / 100))) },
+        { label: 'Đưa ảnh lên trước chữ', icon: wrapIcon('front'), onClick: onObjs((els) => els.forEach((o) => order(o, 'aboveText', zoom / 100))) },
       ] })],
-      [sm({ id: 'obwd', label: 'Đưa xuống dưới', icon: SendToBack, onClick: onObjs((els) => els.forEach((o) => order(o, 'bwd', zoom / 100))), menu: [
+      [sm({ id: 'obwd', label: 'Đưa ảnh xuống dưới', tip: 'Khi nhiều ảnh/hình chồng lên nhau: đưa ảnh/hình đang chọn xuống lớp dưới', icon: SendToBack, onClick: onObjs((els) => els.forEach((o) => order(o, 'bwd', zoom / 100))), menu: [
         { label: 'Đưa xuống một lớp', onClick: onObjs((els) => els.forEach((o) => order(o, 'bwd', zoom / 100))) },
         { label: 'Đưa xuống dưới cùng', onClick: onObjs((els) => els.forEach((o) => order(o, 'back', zoom / 100))) },
-        { label: 'Đưa ra sau văn bản', onClick: onObjs((els) => els.forEach((o) => order(o, 'belowText', zoom / 100))) },
+        { label: 'Đưa ảnh ra sau chữ', icon: wrapIcon('behind'), onClick: onObjs((els) => els.forEach((o) => order(o, 'belowText', zoom / 100))) },
       ] })],
-      [sm({ id: 'oselpane', label: 'Ngăn Lựa chọn', icon: Layers, active: selPane, onClick: () => setSelPane((v) => !v) })],
+      [sm({ id: 'oselpane', label: 'Danh sách ảnh, hình', tip: 'Ngăn liệt kê mọi ảnh, hình trong tài liệu: chọn nhanh, đổi tên, ẩn/hiện, đổi lớp', icon: Layers, active: selPane, onClick: () => setSelPane((v) => !v) })],
     ),
     stack(
-      [sm({ id: 'oalign', label: 'Căn chỉnh', icon: AlignCenterHorizontal, menu: () => [
+      [sm({ id: 'oalign', label: 'Căn ảnh, hình', tip: 'Căn ảnh/hình đang chọn theo trang, theo lề hoặc thẳng hàng với nhau', icon: AlignCenterHorizontal, menu: () => [
         ...([['l', 'Căn trái'], ['c', 'Căn giữa'], ['r', 'Căn phải'], ['t', 'Căn trên'], ['m', 'Căn giữa theo chiều dọc'], ['b', 'Căn dưới']] as const).map(([k, l]) => ({ label: l, onClick: onObjs((els) => align(els, k, alignRel, objGeo())) })),
         { sep: true },
         { label: 'Dàn đều theo chiều ngang', disabled: selObjs.length < 3 && alignRel === 'sel', onClick: onObjs((els) => align(els, 'dh', alignRel, objGeo())) },
@@ -2392,18 +2393,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         { sep: true },
         { label: 'Căn theo trang', checked: alignRel === 'page', onClick: () => setAlignRel('page') },
         { label: 'Căn theo lề', checked: alignRel === 'margin', onClick: () => setAlignRel('margin') },
-        { label: 'Căn các đối tượng đã chọn', checked: alignRel === 'sel', onClick: () => setAlignRel('sel') },
+        { label: 'Căn các ảnh, hình đã chọn với nhau', icon: alignToIcon('selected'), checked: alignRel === 'sel', onClick: () => setAlignRel('sel') },
       ] })],
-      [sm({ id: 'ogroup', label: 'Nhóm', icon: Group, menu: () => [
-        { label: 'Nhóm', shortcut: 'Ctrl+G', disabled: selObjs.length < 2, onClick: () => { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } },
+      [sm({ id: 'ogroup', label: 'Nhóm ảnh, hình', tip: 'Gộp nhiều ảnh/hình đang chọn thành một khối để di chuyển cùng nhau', icon: Group, menu: () => [
+        { label: 'Nhóm các ảnh, hình đã chọn', icon: lucideMenuIcon(Group), shortcut: 'Ctrl+G', disabled: selObjs.length < 2, onClick: () => { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } },
         { label: 'Bỏ nhóm', disabled: !selObjs.some((o) => o.classList.contains('obj-group')), onClick: () => { setSelObjs(selObjs.flatMap((o) => ungroup(o))); objChanged(); } },
       ] })],
-      [sm({ id: 'orot', label: 'Xoay', icon: RotateCw, menu: () => [
+      [sm({ id: 'orot', label: 'Xoay, lật ảnh', tip: 'Xoay hoặc lật ảnh/hình đang chọn', icon: RotateCw, menu: () => [
         { label: 'Xoay phải 90°', onClick: onObjs((els) => els.forEach((o) => rotate(o, 90))) },
         { label: 'Xoay trái 90°', onClick: onObjs((els) => els.forEach((o) => rotate(o, -90))) },
         { label: 'Lật dọc', onClick: onObjs((els) => els.forEach((o) => flip(o, 'v'))) },
         { label: 'Lật ngang', onClick: onObjs((els) => els.forEach((o) => flip(o, 'h'))) },
-        { label: 'Tùy chọn xoay khác…', onClick: () => selObjs[0] && setObjDlg(selObjs[0]) },
+        { label: 'Tùy chọn xoay khác…', onClick: objDlgOpen },
       ] })],
     ),
   ] };
@@ -2491,7 +2492,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         [sm({ id: 'doe', label: 'Trang chẵn và lẻ khác', tip: 'Áp dụng cho cả tài liệu (như Word)', icon: setup.diffOddEven ? SquareCheck : Square, active: setup.diffOddEven, onClick: () => setSetup((s) => ({ ...s, diffOddEven: !s.diffOddEven })) })],
         [sm({ id: 'vlab', label: `Đang sửa: ${lastSec ? secName(sec) + ' · ' : ''}${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
       )] },
-      { id: 'hfpos', label: 'Vị trí', items: [stack(
+      { id: 'hfpos', label: 'Cách mép giấy', items: [stack(
         [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, hdrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
         [sel({ id: 'fd', label: 'Chân trang cách mép dưới', options: ['Chân trang: 5 mm', 'Chân trang: 8 mm', 'Chân trang: 10 mm', 'Chân trang: 12,5 mm', 'Chân trang: 15 mm'], value: `Chân trang: ${String(setup.ftrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, ftrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
       )] },
