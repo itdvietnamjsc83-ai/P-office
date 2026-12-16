@@ -33,6 +33,10 @@ export type Setup = {
   margins: [number, number, number, number];
   centerH: boolean; centerV: boolean; header: string; footer: string; gridlines: boolean; headings: boolean;
   printArea: string; titleRows: string; firstPage: string;
+  /** cột lặp lại bên trái mỗi trang ($A:$B); thứ tự đánh số trang khi in nhiều trang (Excel pageOrder) */
+  titleCols?: string; pageOrder?: 'downThenOver' | 'overThenDown';
+  /** ô lỗi (#DIV/0!…) khi in: như hiển thị / để trống / -- / #N/A (Excel pageSetup errors) */
+  errorsAs?: 'displayed' | 'blank' | 'dash' | 'NA';
 };
 export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;

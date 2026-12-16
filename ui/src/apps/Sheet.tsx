@@ -9,7 +9,7 @@ import {
   BetweenHorizontalStart, BetweenVerticalStart, Trash2, Eraser, ArrowDownToLine, Heading, StickyNote, Type,
   AlignVerticalJustifyCenter, Rows2, SquareSplitVertical, Maximize2, Link2, Tag, ListChecks, Group, Ungroup, SplitSquareHorizontal,
   Landmark, ToggleLeft, DecimalsArrowLeft, DecimalsArrowRight, CaseSensitive, CalendarClock, BookOpenCheck, Hash as HashIcon, Info, RefreshCw, ArrowRightLeft, ListFilter,
-  AArrowUp, AArrowDown, SquareCheck, Pen, Highlighter, MousePointer2, PenOff, AppWindow,
+  AArrowUp, AArrowDown, SquareCheck, Pen, Highlighter, MousePointer2, PenOff, AppWindow, SquareDashedMousePointer, Check,
 } from 'lucide-react';
 import type { Pic, Stroke } from './sheet/model';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
@@ -19,6 +19,7 @@ import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
 import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon } from './sheet-icons';
+import { IS_MAC } from '../shell/shortcuts';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { addr, adjustRefs, colName, display, getValue, parseAddr, shiftFormula, FN_CATALOG, FN_CATS, formatCode, type Book } from './formula';
@@ -95,6 +96,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const dirty = forceDirty || (savedBook !== null && book !== savedBook);
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
+  const ctxToggleAt = useRef(0);
   const [anchor, setAnchor] = useState<[number, number]>([0, 0]);
   const [focus, setFocus] = useState<[number, number]>([0, 0]);
   /** Các vùng chọn thêm bằng Ctrl+bấm/kéo (như Excel); vùng đang thao tác vẫn là anchor–focus */
@@ -123,7 +125,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [arrows, setArrows] = useState<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
   const [cfKind, setCfKind] = useState<'gt' | 'lt'>('gt');
   const [printScope, setPrintScope] = useState<'selected' | 'book' | 'selection'>('selected');
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; cols?: number } | null>(null);
+  /** cell/tab: menu chuột phải dựng lại ở lần vẽ kế tiếp (sau khi vùng chọn / trang tính đã cập nhật) – lệnh tác động đúng chỗ vừa bấm như Excel */
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; cols?: number; cell?: 'cell' | 'row' | 'col'; tab?: number } | null>(null);
   const [lastFill, setLastFill] = useState('#FFE699');
   const [lastColor, setLastColor] = useState('#C00000');
   const [fpop, setFpop] = useState<{ x: number; y: number; c: number } | null>(null);
@@ -283,15 +286,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const toggleProtect = () => { const v = !book[active].protected; setBook((b) => b.map((x, i) => (i === active ? { ...x, protected: v } : x))); notify(v ? 'Đã bảo vệ trang tính: không sửa được ô, hàng, cột cho đến khi bỏ bảo vệ.' : 'Đã bỏ bảo vệ trang tính.'); };
   const tabMenu = (e: React.MouseEvent, i: number) => {
     e.preventDefault();
+    // macOS: Ctrl + bấm chuột trái sinh sự kiện chuột phải → coi là Ctrl + bấm (thêm/bớt trang tính vào nhóm) như Excel cho Mac
+    if (e.ctrlKey && e.button === 0) { ctxToggleAt.current = Date.now(); clickSheetTab(i, e); return; }
     if (!group.includes(i) || !grouped) { setActive(i); setGroup([i]); }
-    const s0 = book[i];
-    const items: MenuItem[] = [
+    setMenu({ x: e.clientX, y: e.clientY - 150, items: [], tab: i });
+  };
+  const tabMenuItems = (i: number, x: number, y: number): MenuItem[] => {
+    const s0 = book[i]; if (!s0) return [];
+    return [
       { label: 'Chèn trang tính', icon: MI.insSheet, shortcut: 'Shift+F11', onClick: () => insertSheet(i) },
       { label: grouped ? `Xóa ${group.length} trang tính` : 'Xóa', icon: MI.del,  onClick: () => { const has = targets().some((k) => Object.keys(book[k].cells).length); if (has) setDialog('shdelete'); else deleteSheets(); } },
       { label: 'Đổi tên', icon: MI.rename, onClick: () => setDialog('shrename') },
       { label: 'Di chuyển hoặc sao chép…', icon: MI.move, onClick: () => setDialog('shmove') },
       { label: s0.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính…', icon: s0.protected ? MI.unprotect : MI.protect,  onClick: toggleProtect },
-      { label: 'Màu tab ▸', icon: MI.tabColor, onClick: () => setMenu({ x: e.clientX + 20, y: e.clientY - 60, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { none: 'Không màu', current: s0.color }) }) },
+      { label: 'Màu tab ▸', icon: MI.tabColor, onClick: () => setMenu({ x: x + 20, y: y + 90, cols: 10, items: colorItems((c) => setBook((b) => b.map((x, k) => (targets().includes(k) ? { ...x, color: c || undefined } : x))), { none: 'Không màu', current: s0.color }) }) },
       { sep: true },
       { label: 'Ẩn', icon: MI.hide, onClick: hideSheets },
       { label: 'Hiện…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
@@ -301,7 +309,6 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { sep: true },
       { label: 'Thiết lập trang…', icon: MI.setup, onClick: () => setDialog('setup') },
     ];
-    setMenu({ x: e.clientX, y: e.clientY - 150, items });
   };
   const setCell = (a: string, v: string) => commit((b) => { targets().forEach((i) => { b[i].cells[a] = { ...(b[i].cells[a] ?? {}), v }; if (b[i].autoFit !== false && b[i].cells[a].s?.wrap) { const p = parseAddr(a); if (p) refitRowsForIn(b[i], p[0]); } }); return b; });
   const forSel = (b: SheetData[], fn: (s: SheetData, a: string, r: number, c: number, area: Rect) => void) =>
@@ -408,6 +415,48 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     };
     if (axis === 'col') s.colW = shiftMap(s.colW);
     if (axis === 'row') s.rowH = shiftMap(s.rowH);
+    /* Vùng gắn với ô (gộp ô, định dạng có điều kiện, xác thực, bảng, lọc) giãn/co/dời theo như Excel:
+       chèn ở giữa vùng → vùng dài thêm; xóa → vùng ngắn lại, xóa hết thì bỏ vùng */
+    const [k0, k1] = axis === 'row' ? (['r0', 'r1'] as const) : (['c0', 'c1'] as const);
+    const shiftRect = <T extends Rect>(x: T): T | null => {
+      let lo = x[k0], hi = x[k1];
+      if (delta > 0) { if (lo >= at) { lo += delta; hi += delta; } else if (hi >= at) hi += delta; }
+      else {
+        const d = -delta, end = at + d - 1;
+        if (lo > end) { lo -= d; hi -= d; }
+        else if (hi >= at) { const removed = Math.min(hi, end) - Math.max(lo, at) + 1; const nlo = Math.min(lo, at); hi -= removed; lo = nlo; if (hi < lo) return null; }
+      }
+      return { ...x, [k0]: lo, [k1]: hi };
+    };
+    const keep = <T,>(x: T | null): x is T => x !== null;
+    if (s.merges) s.merges = s.merges.map(shiftRect).filter(keep).filter((m) => m.r1 > m.r0 || m.c1 > m.c0);
+    if (s.cf) s.cf = s.cf.map(shiftRect).filter(keep);
+    if (s.valid) s.valid = s.valid.map(shiftRect).filter(keep);
+    if (s.tableStyle) { const t = shiftRect(s.tableStyle); if (t) s.tableStyle = t; else delete s.tableStyle; }
+    if (s.filter) { const f = shiftRect(s.filter); if (f) s.filter = f; else delete s.filter; }
+    /* Hàng/cột chèn mới lấy định dạng của hàng trên/cột trái (Excel: "Định dạng giống phía trên/bên trái") – viền, màu, kiểu số, cỡ; không chép nội dung.
+       Chèn ngay dưới hàng tiêu đề bảng thì lấy định dạng hàng dữ liệu bên dưới; bảng có dải màu thì tô lại dải màu. */
+    if (delta > 0) {
+      const t = s.tableStyle;
+      let src = at > 0 ? at - 1 : at + delta;
+      if (axis === 'row' && t && at - 1 === t.r0 && at + delta <= t.r1) src = at + delta;
+      const add: Record<string, Cell> = {};
+      Object.entries(s.cells).forEach(([a, cell]) => {
+        const q = parseAddr(a); if (!q || !cell.s) return;
+        if ((axis === 'row' ? q[0] : q[1]) !== src) return;
+        const st = { ...cell.s }; if (st.fmt === 'checkbox') delete st.fmt;
+        for (let j = at; j < at + delta; j++) add[axis === 'row' ? addr(j, q[1]) : addr(q[0], j)] = { v: '', s: st };
+      });
+      Object.assign(s.cells, add);
+      if (axis === 'col' && s.colW?.[src] !== undefined) for (let j = at; j < at + delta; j++) s.colW[j] = s.colW[src];
+      if (axis === 'row' && s.rowH?.[src] !== undefined && s.rowH[src] > 0) for (let j = at; j < at + delta; j++) s.rowH[j] = s.rowH[src];
+      if (axis === 'row' && t && t.banded !== false && at > t.r0 && at <= t.r1) {
+        for (let r = t.r0 + 1; r <= t.r1 - (t.total ? 1 : 0); r++) for (let c = t.c0; c <= t.c1; c++) {
+          const a = addr(r, c), cell = s.cells[a] ?? (s.cells[a] = { v: '' });
+          cell.s = { ...(cell.s ?? {}), fill: (r - t.r0) % 2 ? '#ffffff' : '#e3f0f9' };
+        }
+      }
+    }
   };
   const insertRows = (above: boolean) => commit((b) => { targets().forEach((i) => shiftCells(b[i], 'row', above ? r0 : r1 + 1, r1 - r0 + 1)); return b; });
   const insertCols = (left: boolean) => commit((b) => { targets().forEach((i) => shiftCells(b[i], 'col', left ? c0 : c1 + 1, c1 - c0 + 1)); return b; });
@@ -437,7 +486,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setDialog(null);
   };
   const openLink = () => { const l = curCell?.link; if (!l) return; if (/^https?:/i.test(l)) openExternalUrl(l); else { const m = /^#?'?([^'!]+)'?!([A-Z]+\d+)/.exec(l); if (m) { const si = book.findIndex((x) => x.name === m[1]); const p = parseAddr(m[2]); if (si >= 0 && p) { setActive(si); setGroup([si]); setAnchor(p); setFocus(p); return; } } notify('Liên kết: ' + l); } };
-  const pickFromList = (e: React.MouseEvent) => {
+  const pickFromList = (e: { clientX: number; clientY: number }) => {
     const c = focus[1]; const vals = new Set<string>();
     let a = focus[0]; while (a > 0 && sheet.cells[addr(a - 1, c)]?.v) a--;
     let z = focus[0]; while (z < ROWS - 1 && sheet.cells[addr(z + 1, c)]?.v) z++;
@@ -781,6 +830,18 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const ungroupSel = () => (wholeCols ? ungroupCols() : ungroupRows());
   /* ---------- ảnh và đối tượng vẽ ---------- */
   const insertCheckbox = () => commit((b) => { targets().forEach((si) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const a = addr(r, c); const cell = b[si].cells[a] ?? (b[si].cells[a] = { v: 'FALSE' }); if (cell.s?.fmt === 'checkbox') { cell.s = { ...cell.s, fmt: undefined }; continue; } if (!/^(TRUE|FALSE)$/i.test(cell.v)) cell.v = cell.v && cell.v !== '0' ? 'TRUE' : 'FALSE'; cell.s = { ...(cell.s ?? {}), fmt: 'checkbox', align: cell.s?.align ?? 'center' }; } }); return b; });
+  /** Gỡ những gì đã chèn vào ô của vùng rc: liên kết, ghi chú, hộp kiểm (giữ nội dung ô) */
+  const stripCells = (what: 'link' | 'note' | 'checkbox', rc: { r0: number; c0: number; r1: number; c1: number }) => commit((b) => {
+    targets().forEach((si) => {
+      for (let r = rc.r0; r <= rc.r1; r++) for (let c = rc.c0; c <= rc.c1; c++) {
+        const a = addr(r, c), cell = b[si].cells[a]; if (!cell) continue;
+        if (what === 'link') delete cell.link;
+        if (what === 'note') delete cell.note;
+        if (what === 'checkbox' && cell.s?.fmt === 'checkbox') { cell.s = { ...cell.s, fmt: undefined }; if (/^(TRUE|FALSE)$/i.test(cell.v)) cell.v = ''; }
+      }
+    });
+    return b;
+  });
   const toggleCheck = (r: number, c: number) => { if (sheet.protected) return notify('Trang tính đang được bảo vệ.'); const a = addr(r, c); commit((b) => { targets().forEach((si) => { const cell = b[si].cells[a] ?? (b[si].cells[a] = { v: 'FALSE' }); cell.v = cell.v.toUpperCase() === 'TRUE' ? 'FALSE' : 'TRUE'; }); return b; }); };
   const insertPicture = (file: File) => {
     const r = new FileReader();
@@ -986,19 +1047,27 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         if (v === '') return;
         let n = 0;
         for (let rr = rule.r0; rr <= rule.r1 && n < 2; rr++) for (let cc = rule.c0; cc <= rule.c1; cc++) { const x = safeVal(rr, cc); if (x !== '' && String(x).toLowerCase() === String(v).toLowerCase()) n++; }
-        if (n > 1) Object.assign(out, { background: '#fecaca', color: '#991b1b' });
+        if (n > 1) Object.assign(out, { background: '#ffc7ce', color: '#9c0006' });
         return;
       }
       if (typeof v !== 'number') return;
-      if (rule.type === 'gt' && v > (rule.v ?? 0)) Object.assign(out, { background: '#fecaca', color: '#991b1b' });
-      if (rule.type === 'lt' && v < (rule.v ?? 0)) Object.assign(out, { background: '#fef3c7', color: '#92400e' });
+      // màu theo kiểu có sẵn của Excel (trùng với màu ghi ra XLSX): đỏ nhạt chữ đỏ đậm / vàng nhạt chữ nâu
+      if (rule.type === 'gt' && v > (rule.v ?? 0)) Object.assign(out, { background: '#ffc7ce', color: '#9c0006' });
+      if (rule.type === 'lt' && v < (rule.v ?? 0)) Object.assign(out, { background: '#ffeb9c', color: '#9c5700' });
       if (rule.type === 'bar' || rule.type === 'scale') {
         const vals: number[] = [];
         for (let rr = rule.r0; rr <= rule.r1; rr++) for (let cc = rule.c0; cc <= rule.c1; cc++) { const x = safeVal(rr, cc); if (typeof x === 'number') vals.push(x); }
         const mn = Math.min(...vals), mx = Math.max(...vals);
-        const t = mx > mn ? (v - mn) / (mx - mn) : 1;
-        if (rule.type === 'bar') out.backgroundImage = `linear-gradient(90deg, rgba(59,130,246,.45) ${t * 100}%, transparent ${t * 100}%)`;
-        else out.background = t < 0.5 ? mix('#f87171', '#fde047', t * 2) : mix('#fde047', '#4ade80', (t - 0.5) * 2);
+        if (rule.type === 'bar') {
+          // như Excel: thanh ngắn nhất 10%, dài nhất 90% bề rộng ô
+          const t = mx > mn ? (v - mn) / (mx - mn) : 1, w = 10 + 80 * t;
+          out.backgroundImage = `linear-gradient(90deg, rgba(99,142,198,.85), rgba(99,142,198,.25) ${w}%, transparent ${w}%)`;
+        } else {
+          // thang 3 màu như Excel: nhỏ nhất đỏ – trung vị (phân vị 50) vàng – lớn nhất xanh
+          const sorted = [...vals].sort((a, b) => a - b), k = (sorted.length - 1) / 2;
+          const mid = sorted.length ? sorted[Math.floor(k)] + (sorted[Math.ceil(k)] - sorted[Math.floor(k)]) * (k - Math.floor(k)) : v;
+          out.background = v <= mid ? mix('#f8696b', '#ffeb84', mid > mn ? (v - mn) / (mid - mn) : 1) : mix('#ffeb84', '#63be7b', mx > mid ? (v - mid) / (mx - mid) : 1);
+        }
       }
     });
     return out;
@@ -1159,6 +1228,27 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     });
     notify(`Đã định dạng ${addr(x.r0, x.c0)}:${addr(x.r1, x.c1)} thành bảng (có hàng tiêu đề và nút lọc).`);
   };
+  /** Bỏ màu, chữ đậm, đường kẻ mà kiểu bảng đã tô (như Thiết kế bảng › Kiểu bảng › Xóa của Excel); unTable: bỏ luôn bảng và nút lọc, chỉ giữ dữ liệu */
+  const TABLE_FILLS = new Set(['#3c81b5', '#ffffff', '#e3f0f9']);
+  const clearTableStyle = (unTable: boolean) => {
+    const t0 = sheet.tableStyle; if (!t0) return;
+    commit((b) => {
+      const S = b[active], t = S.tableStyle; if (!t) return b;
+      for (let r = t.r0; r <= t.r1; r++) for (let c = t.c0; c <= t.c1; c++) {
+        const a = addr(r, c), cell = S.cells[a]; if (!cell?.s) continue;
+        const st = { ...cell.s };
+        if (st.fill && TABLE_FILLS.has(st.fill.toLowerCase())) delete st.fill;
+        if (r === t.r0 || (t.total && r === t.r1)) { delete st.b; if (st.color?.toLowerCase() === '#ffffff') delete st.color; }
+        if (st.bb === 'thin') delete st.bb;
+        if (t.total && r === t.r1 && st.bt === 'double') delete st.bt;
+        const empty = Object.values(st).every((v) => v === undefined);
+        if (empty) { if (cell.v === '' && !cell.note && !cell.link) delete S.cells[a]; else delete cell.s; } else cell.s = st;
+      }
+      if (unTable) { delete S.tableStyle; delete S.filter; } else t.banded = false;
+      return b;
+    });
+    notify(unTable ? 'Đã bỏ bảng: giữ dữ liệu, bỏ màu và nút lọc của bảng.' : 'Đã bỏ kiểu bảng (bảng và nút lọc vẫn giữ). Bấm Chuyển về vùng thường nếu muốn bỏ hẳn bảng.');
+  };
 
   /* ---------- biểu đồ trên trang tính ---------- */
   const specFromSel = (): ChartSpec => {
@@ -1274,6 +1364,52 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     { label: 'Viền dưới', icon: MI.bBottom, onClick: borders('bottom') }, { label: 'Viền trên', icon: MI.bTop, onClick: borders('top') }, { label: 'Viền trái', icon: MI.bLeft, onClick: borders('left') }, { label: 'Viền phải', icon: MI.bRight, onClick: borders('right') },
     { sep: true }, { label: 'Không viền', icon: MI.bNone, onClick: borders('none') }, { label: 'Tất cả viền', icon: MI.bAll, onClick: borders('all') }, { label: 'Viền ngoài', icon: MI.bOutside, onClick: borders('outside') }, { label: 'Viền ngoài đậm', icon: MI.bThick, onClick: borders('thick') }, { label: 'Viền dưới kép', icon: MI.bDBottom, onClick: borders('dbottom') },
   ];
+  /* ---------- Trang in: ngắt trang, vùng in (menu chuột phải ở Xem ngắt trang + Ribbon › Bố cục trang) ---------- */
+  /** Vị trí ngắt theo vùng chọn như Excel: chọn cả hàng → ngắt ngang trên hàng; cả cột → ngắt dọc bên trái cột; ô → cả hai (trên và trái ô) */
+  type R4 = { r0: number; c0: number; r1: number; c1: number };
+  const curRect = (): R4 => ({ r0, c0, r1, c1 });
+  const brkAt = (rc: R4 = curRect()) => {
+    const wholeRow = rc.c0 === 0 && rc.c1 === COLS - 1, wholeCol = rc.r0 === 0 && rc.r1 === ROWS - 1;
+    return { row: wholeCol ? 0 : rc.r0, col: wholeRow ? 0 : rc.c0, kind: wholeRow ? 'row' : wholeCol ? 'col' : 'cell' } as const;
+  };
+  const insertPageBreak = (rc?: R4) => {
+    const { row, col } = brkAt(rc);
+    if (!row && !col) { notify('Ô A1 đã là đầu trang – chọn ô, hàng hoặc cột khác để chèn ngắt trang'); return; }
+    setSheet((s) => {
+      const b = { rows: [...(s.breaks?.rows ?? [])], cols: [...(s.breaks?.cols ?? [])] };
+      if (row > 0 && !b.rows.includes(row)) b.rows.push(row);
+      if (col > 0 && !b.cols.includes(col)) b.cols.push(col);
+      b.rows.sort((x, y) => x - y); b.cols.sort((x, y) => x - y);
+      s.breaks = b;
+    });
+    if (view !== 'break') setView('break');
+  };
+  const hasManualBreak = (rc?: R4) => { const { row, col } = brkAt(rc); return (row > 0 && !!sheet.breaks?.rows.includes(row)) || (col > 0 && !!sheet.breaks?.cols.includes(col)); };
+  const removePageBreak = (rc?: R4) => {
+    const { row, col } = brkAt(rc);
+    setSheet((s) => {
+      if (!s.breaks) return;
+      const b = { rows: s.breaks.rows.filter((x) => x !== row), cols: s.breaks.cols.filter((x) => x !== col) };
+      if (b.rows.length || b.cols.length) s.breaks = b; else delete s.breaks;
+    });
+  };
+  const resetPageBreaks = () => setSheet((s) => { delete s.breaks; });
+  const areaRef = (rc: R4) => (rc.r0 === rc.r1 && rc.c0 === rc.c1 ? addr(rc.r0, rc.c0) : `${addr(rc.r0, rc.c0)}:${addr(rc.r1, rc.c1)}`);
+  const setPrintArea = (rc: R4 = curRect()) => { setSetup({ printArea: areaRef(rc) }); notify(`Vùng in: ${areaRef(rc)}${grouped ? ` cho ${group.length} trang tính` : ''}`); };
+  const clearPrintArea = () => { setSetup({ printArea: '' }); notify('Đã bỏ vùng in – khi in lấy cả vùng có dữ liệu'); };
+  const pageBreakItems = (rc: R4 = curRect()): MenuItem[] => {
+    const { row, col, kind } = brkAt(rc);
+    return [
+      { label: kind === 'row' ? `Chèn ngắt trang trên hàng ${row + 1}` : kind === 'col' ? `Chèn ngắt trang bên trái cột ${colName(col)}` : `Chèn ngắt trang tại ô ${addr(row, col)}`, icon: kind === 'row' ? MI.brkInsRow : kind === 'col' ? MI.brkInsCol : MI.brkIns, onClick: () => insertPageBreak(rc) },
+      { label: 'Bỏ ngắt trang tại đây', icon: MI.brkDel, disabled: !hasManualBreak(rc), onClick: () => removePageBreak(rc) },
+      { label: 'Đặt lại tất cả ngắt trang', icon: MI.brkReset, disabled: !sheet.breaks?.rows.length && !sheet.breaks?.cols.length, onClick: resetPageBreaks },
+    ];
+  };
+  const printAreaItems = (rc: R4 = curRect()): MenuItem[] => [
+    { label: `Đặt vùng in là ${areaRef(rc)}`, icon: MI.areaSet, onClick: () => setPrintArea(rc) },
+    { label: 'Bỏ vùng in', icon: MI.areaClear, disabled: !sheet.setup.printArea, onClick: clearPrintArea },
+  ];
+
   const tabs: Tab[] = [
     { id: 'home', label: 'Trang đầu', keytip: 'H', groups: [
       { id: 'clip', label: 'Bộ nhớ tạm', items: [
@@ -1307,7 +1443,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           { label: 'Giá trị trùng lặp', icon: MI.cfDup, onClick: () => addCf('dup') },
           { label: 'Bộ biểu tượng (▲ ▶ ▼)', icon: MI.cfIcons, onClick: () => addCf('icons') },
           { sep: true },
-          { label: 'Xóa quy tắc của vùng chọn', icon: MI.cfClear, onClick: () => setSheet((s) => (s.cf = (s.cf ?? []).filter((x) => !inRect(focus[0], focus[1], x))), false) },
+          { label: 'Xóa quy tắc của vùng chọn', icon: MI.cfClear, onClick: () => setSheet((s) => (s.cf = (s.cf ?? []).filter((x) => !(x.r0 <= r1 && x.r1 >= r0 && x.c0 <= c1 && x.c1 >= c0))), false) },
           { label: 'Xóa mọi quy tắc trên trang tính', icon: MI.cfClear, onClick: () => setSheet((s) => (s.cf = []), false) },
         ] })],
         [sm({ id: 'fat', label: 'Định dạng thành bảng', icon: Table, shortcut: 'Ctrl+T', onClick: formatAsTable })],
@@ -1338,7 +1474,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
       { id: 'tables', label: 'Bảng', items: [big({ id: 'pivot', label: 'PivotTable', icon: Table, onClick: soon('PivotTable (P2)') }), big({ id: 'tbl', label: 'Bảng', icon: Rows3, shortcut: 'Ctrl+T', onClick: formatAsTable })] },
       { id: 'illus', label: 'Minh họa', items: [big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
-      { id: 'ctrl', label: 'Điều khiển', items: [big({ id: 'chk', label: 'Hộp kiểm', icon: SquareCheck, tip: 'Chèn hộp kiểm vào các ô đang chọn; giá trị TRUE/FALSE dùng được trong công thức', onClick: insertCheckbox })] },
+      { id: 'ctrl', label: 'Điều khiển', items: [big({ id: 'chk', label: 'Hộp kiểm', icon: SquareCheck, tip: 'Chèn hộp kiểm vào các ô đang chọn; giá trị TRUE/FALSE dùng được trong công thức', onClick: insertCheckbox, menu: () => [{ label: 'Chèn hộp kiểm vào ô đang chọn', icon: MI.checkbox, onClick: insertCheckbox }, { label: 'Bỏ hộp kiểm khỏi ô đang chọn', icon: MI.del, onClick: () => stripCells('checkbox', { r0, c0, r1, c1 }) }] })] },
       { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'spark', label: 'Sparkline', icon: ChartColumn, onClick: soon('Sparkline (P2)') })], [sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, onClick: soon('PivotChart (P3)') })])] },
       { id: 'links', label: 'Liên kết', items: [big({ id: 'link', label: 'Liên kết', icon: Link2, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })] },
       { id: 'notes', label: 'Ghi chú', items: [big({ id: 'note', label: 'Ghi chú', icon: StickyNote, onClick: () => setDialog('note') })] },
@@ -1348,8 +1484,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'setup', label: 'Thiết lập trang', launcher: () => setDialog('setup'), items: [
         stack(
           [sel({ id: 'orient', label: 'Hướng', options: ['Dọc', 'Ngang'], value: sheet.setup.orient === 'portrait' ? 'Dọc' : 'Ngang', width: 80, onChange: (v) => setSetup({ orient: v === 'Dọc' ? 'portrait' : 'landscape' }) }), sel({ id: 'paper', label: 'Khổ giấy', options: ['A4', 'A3', 'A5', 'Letter'], value: sheet.setup.paper, width: 80, onChange: (v) => setSetup({ paper: v as Setup['paper'] }) })],
-          [sm({ id: 'area', label: 'Đặt vùng in', icon: Frame, onClick: () => { setSetup({ printArea: `${addr(r0, c0)}:${addr(r1, c1)}` }); notify(`Vùng in: ${addr(r0, c0)}:${addr(r1, c1)}${grouped ? ` cho ${group.length} trang tính` : ''}`); } }), sm({ id: 'titles', label: 'In tiêu đề', icon: Rows3, onClick: () => setDialog('setup') })],
-          [sm({ id: 'margins', label: 'Lề…', icon: RectangleHorizontal, onClick: () => setDialog('setup') }), sm({ id: 'breaks', label: 'Ngắt trang', icon: ScanLine, onClick: () => setView('break') })],
+          [sm({ id: 'area', label: 'Vùng in', icon: Frame, onClick: () => setPrintArea(), menu: printAreaItems() }), sm({ id: 'titles', label: 'In tiêu đề', icon: Rows3, onClick: () => setDialog('setup') })],
+          [sm({ id: 'margins', label: 'Lề…', icon: RectangleHorizontal, onClick: () => setDialog('setup') }), sm({ id: 'breaks', label: 'Ngắt trang', icon: ScanLine, onClick: () => setView('break'), menu: [{ label: 'Xem ngắt trang', icon: MI.brkIns, onClick: () => setView('break') }, { sep: true }, ...pageBreakItems()] })],
         ),
       ] },
       { id: 'fit', label: 'Co giãn vừa trang', items: [stack([sel({ id: 'scale', label: 'Co giãn', options: ['Không co giãn', 'Vừa trang tính trên 1 trang', 'Vừa tất cả cột trên 1 trang', 'Vừa tất cả hàng trên 1 trang'], value: { none: 'Không co giãn', fitSheet: 'Vừa trang tính trên 1 trang', fitCols: 'Vừa tất cả cột trên 1 trang', fitRows: 'Vừa tất cả hàng trên 1 trang' }[sheet.setup.scale], width: 200, onChange: (v) => setSetup({ scale: ({ 'Không co giãn': 'none', 'Vừa trang tính trên 1 trang': 'fitSheet', 'Vừa tất cả cột trên 1 trang': 'fitCols', 'Vừa tất cả hàng trên 1 trang': 'fitRows' } as const)[v as 'Không co giãn'] }) })], [sm({ id: 'scaleinfo', label: `${curPages.pages.length} trang khi in`, icon: Scaling, onClick: () => setView('break') })])] },
@@ -1454,6 +1590,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const band = (on: boolean) => commit((b) => { const t = b[active].tableStyle!; t.banded = !on; for (let r = t.r0 + 1; r <= t.r1 - (t.total ? 1 : 0); r++) for (let c = t.c0; c <= t.c1; c++) { const a = addr(r, c); const cell = b[active].cells[a] ?? { v: '' }; cell.s = { ...(cell.s ?? {}), fill: on ? undefined : (r - t.r0) % 2 ? '#ffffff' : '#e3f0f9' }; b[active].cells[a] = cell; } return b; });
     tabs.push({ id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
       { id: 'tprops', label: 'Thuộc tính', items: [stack([sm({ id: 'tname', label: `Tên bảng: ${tbl.name ?? 'Bảng1'}`, icon: Tag, onClick: () => notify('Đổi tên bảng: dùng Quản lý tên (bản sau cho sửa trực tiếp).') })], [sm({ id: 'tsel', label: `Vùng: ${addr(tbl.r0, tbl.c0)}:${addr(tbl.r1, tbl.c1)}`, icon: Table, onClick: () => selectRect(tbl) })])] },
+      { id: 'tstyle', label: 'Kiểu bảng', items: [stack(
+        [sm({ id: 'tclear', label: 'Bỏ kiểu bảng (bỏ màu)', icon: Eraser, onClick: () => clearTableStyle(false) })],
+        [sm({ id: 'tremove', label: 'Bỏ bảng, chỉ giữ dữ liệu', icon: Trash2, onClick: () => clearTableStyle(true) })],
+      )] },
       { id: 'ttools', label: 'Công cụ', items: [stack([sm({ id: 'tdup', label: 'Xóa trùng lặp', icon: Trash2, onClick: () => { selectRect(tbl); notify('Chọn Dữ liệu › Xóa trùng lặp để xử lý bảng.'); } })], [sm({ id: 'tconv', label: 'Chuyển về vùng thường', icon: ArrowRightLeft, onClick: () => { setSheet((S) => { delete S.tableStyle; delete S.filter; }, false); notify('Đã chuyển bảng về vùng dữ liệu thường (giữ định dạng).'); } })])] },
       { id: 'topts', label: 'Tùy chọn kiểu bảng', items: [stack(
         [sm({ id: 'thead', label: 'Hàng tiêu đề', icon: Heading, active: true, onClick: () => notify('Bảng luôn có hàng tiêu đề.') })],
@@ -1465,6 +1605,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
 
   /* ---------- tab trang tính và nhóm ---------- */
   const clickSheetTab = (i: number, e: React.MouseEvent) => {
+    if (e.type === 'click' && Date.now() - ctxToggleAt.current < 400) return; // đã xử lý ở sự kiện chuột phải (Ctrl + bấm trên Mac)
     if (editing) finishEdit(0, 0);
     if (e.ctrlKey || e.metaKey) {
       const g = group.includes(i) ? group.filter((x) => x !== i) : [...group, i];
@@ -1481,8 +1622,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
 
   /* ---------- menu chuột phải ---------- */
-  const cellMenu = (e: React.MouseEvent, kind: 'cell' | 'row' | 'col') => {
+  /** rc: vùng sẽ được chọn khi bấm chuột phải ra ngoài vùng chọn (trạng thái chọn chưa kịp cập nhật trong lần vẽ này) */
+  const cellMenu = (e: React.MouseEvent, kind: 'cell' | 'row' | 'col', _rc?: R4) => {
     e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items: [], cell: kind });
+  };
+  const cellMenuItems = (kind: 'cell' | 'row' | 'col', e: { clientX: number; clientY: number }, rc?: R4): MenuItem[] => {
+    const at: R4 = rc ?? curRect(), atCell = rc ? sheet.cells[addr(rc.r0, rc.c0)] : curCell;
     const sub = (items: MenuItem[], cols?: number) => () => setMenu({ x: e.clientX + 160, y: e.clientY, items, cols });
     const items: MenuItem[] = [
       { label: 'Cắt', icon: MI.cut, shortcut: 'Ctrl+X', onClick: () => copySel(true) },
@@ -1521,19 +1667,30 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ]) },
       { sep: true },
       { label: 'Nhận xét mới', icon: MI.comment, onClick: soon('Nhận xét luồng (P2) – tạm dùng Ghi chú mới') },
-      { label: curCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note,  onClick: () => setDialog('note') },
+      { label: atCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note,  onClick: () => setDialog('note') },
+      ...(atCell?.note ? [{ label: 'Xóa ghi chú', icon: MI.clearNotes, onClick: () => stripCells('note', at) }] : []),
       { sep: true },
+      ...(tbl ? [{ label: 'Bảng ▸', icon: MI.table, onClick: sub([
+        { label: 'Chọn cả bảng', icon: MI.selectAll, onClick: () => selectRect(tbl) },
+        { label: 'Bỏ kiểu bảng (bỏ màu)', icon: MI.clearFormat, onClick: () => clearTableStyle(false) },
+        { label: 'Chuyển bảng về vùng thường (giữ màu)', icon: MI.tableConvert, onClick: () => { setSheet((S) => { delete S.tableStyle; delete S.filter; }, false); notify('Đã chuyển bảng về vùng dữ liệu thường (giữ định dạng).'); } },
+        { label: 'Bỏ bảng, chỉ giữ dữ liệu', icon: MI.del, onClick: () => clearTableStyle(true) },
+      ]) } as MenuItem] : []),
       { label: 'Định dạng ô…', icon: MI.formatCells, shortcut: 'Ctrl+1', onClick: () => setDialog('format') },
       { label: 'Chọn từ danh sách thả xuống…', icon: MI.pick, onClick: () => pickFromList(e) },
       { label: 'Định nghĩa tên…', icon: MI.name, onClick: () => setDialog('defname') },
       { sep: true },
-      { label: curCell?.link ? 'Sửa liên kết…' : 'Liên kết…', icon: MI.link,  shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
-      { label: 'Mở liên kết', icon: MI.link, disabled: !curCell?.link, onClick: openLink },
+      { label: atCell?.link ? 'Sửa liên kết…' : 'Liên kết…', icon: MI.link,  shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
+      { label: 'Mở liên kết', icon: MI.link, disabled: !atCell?.link, onClick: openLink },
+      { label: 'Bỏ liên kết', icon: MI.unlink, disabled: !atCell?.link, onClick: () => stripCells('link', at) },
+      ...(atCell?.s?.fmt === 'checkbox' ? [{ label: 'Bỏ hộp kiểm', icon: MI.del, onClick: () => stripCells('checkbox', at) }] : []),
       { sep: true },
       { label: 'Cố định ngăn tại ô này', icon: MI.freeze, onClick: () => freezeAt(focus[0], focus[1]) },
     );
     else items.push({ sep: true }, { label: 'Định dạng ô…', icon: MI.formatCells, shortcut: 'Ctrl+1', onClick: () => setDialog('format') });
-    setMenu({ x: e.clientX, y: e.clientY, items });
+    // Xem ngắt trang: lệnh chỉnh trang in đứng đầu menu (như Excel có Chèn ngắt trang, Đặt vùng in, Thiết lập trang)
+    if (view === 'break') items.unshift(...pageBreakItems(rc), { sep: true }, ...printAreaItems(rc), { label: 'Thiết lập trang in…', icon: MI.setup, onClick: () => setDialog('setup') }, { sep: true });
+    return items;
   };
 
   /* ---------- độ rộng cột ---------- */
@@ -1700,6 +1857,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     borderTop: bw(s?.bt), borderBottom: bw(s?.bb), borderLeft: bw(s?.bl), borderRight: bw(s?.br),
   });
   const breakCols = new Set<number>(), breakRows = new Set<number>();
+  /* đường ngắt trang chỉ vẽ trong vùng in (như Excel), không kéo dài cả trang tính */
+  const lastOf = (l: number[][]) => { const x = l[l.length - 1] ?? []; return x[x.length - 1] ?? -1; };
+  const pr = { r0: curPages.rowChunks[0]?.[0] ?? 0, r1: lastOf(curPages.rowChunks), c0: curPages.colChunks[0]?.[0] ?? 0, c1: lastOf(curPages.colChunks) };
   if (view !== 'normal') {
     curPages.colChunks.slice(1).forEach((cc) => breakCols.add(cc[0]));
     curPages.rowChunks.slice(1).forEach((rr) => breakRows.add(rr[0]));
@@ -1753,7 +1913,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 style={{ width: colW(c), ...(c < fr.c && offs.left[c] !== undefined ? { left: offs.left[c], zIndex: 4 } : {}), ...(sheet.cells[addr(0, c)]?.s?.bt ? { borderBottom: bw(sheet.cells[addr(0, c)]!.s!.bt) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([ROWS - 1, c]); else beginSel(e, [0, c], [ROWS - 1, c]); }}
                 onMouseEnter={(e) => !resizing.current && e.buttons === 1 && setFocus([ROWS - 1, c])}
-                onContextMenu={(e) => { if (!(c >= c0 && c <= c1 && r0 === 0 && r1 === ROWS - 1)) { setAnchor([0, c]); setFocus([ROWS - 1, c]); } cellMenu(e, 'col'); }}
+                onContextMenu={(e) => { const out = !(c >= c0 && c <= c1 && r0 === 0 && r1 === ROWS - 1); if (out) { setAnchor([0, c]); setFocus([ROWS - 1, c]); } cellMenu(e, 'col', out ? { r0: 0, c0: c, r1: ROWS - 1, c1: c } : undefined); }}
               >
                 {colName(c)}{(() => {
                   const gi = sheet.colGroups?.findIndex((g) => g.r1 + 1 === c) ?? -1;
@@ -1767,13 +1927,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         </thead>
         <tbody>
           {vrows.map((r) => typeof r !== 'number' ? <tr key={r.key} className="v-spacer" style={{ height: r.pad }} aria-hidden><td colSpan={COLS + 1} /></tr> : (
-            <tr key={r} className={breakRows.has(r) ? 'brk-row' : ''} style={sheet.rowH?.[r] !== undefined ? { height: rowH(r) } : undefined}>
+            <tr key={r} style={sheet.rowH?.[r] !== undefined ? { height: rowH(r) } : undefined}>
               <th
                 className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '') + (r > 0 && sheet.rowH?.[r - 1] === 0 ? ' hidr-above' : '')}
                 style={{ ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 4 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([r, COLS - 1]); else beginSel(e, [r, 0], [r, COLS - 1]); }}
                 onMouseEnter={(e) => !resizing.current && e.buttons === 1 && setFocus([r, COLS - 1])}
-                onContextMenu={(e) => { if (!(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1)) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row'); }}
+                onContextMenu={(e) => { const out = !(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1); if (out) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row', out ? { r0: r, c0: 0, r1: r, c1: COLS - 1 } : undefined); }}
               >{r + 1}{(() => {
                 const gi = sheet.groups?.findIndex((g) => g.r1 + 1 === r) ?? -1;
                 if (gi >= 0) return <button className="ol-btn" title={sheet.groups![gi].collapsed ? 'Hiện chi tiết' : 'Ẩn chi tiết'} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); toggleGroup(gi); }}>{sheet.groups![gi].collapsed ? '+' : '−'}</button>;
@@ -1798,7 +1958,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const inClip = clip0 && inRect(r, c, clip0);
                 const fillHint = fillDrag && (inRect(r, c, { r0: Math.min(r0, fillDrag.r), r1: Math.max(r1, fillDrag.r), c0, c1: Math.max(c1, fillDrag.c) }) && !inSel);
                 const isCorner = r === r1 && c === c1 && !editing;
-                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', breakCols.has(c) ? 'brk-col' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', tr || ''].join(' ');
+                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', breakCols.has(c) && r >= pr.r0 && r <= pr.r1 ? 'brk-col' : '', breakRows.has(r) && c >= pr.c0 && c <= pr.c1 ? 'brk-row' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', tr || ''].join(' ');
                 return (
                   <td
                     key={c}
@@ -1819,13 +1979,16 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     }}
                     onMouseEnter={(e) => { if (fillDrag) { const dr = Math.abs(r - r1), dc = Math.abs(c - c1); setFillDrag(dc > dr ? { r: r1, c: Math.max(c, c1) } : { r: r < r0 ? r : Math.max(r, r1), c: c1 }); } else if (e.buttons === 1 && !resizing.current) setFocus([r, c]); }}
                     onDoubleClick={() => startEdit()}
-                    onContextMenu={(e) => { if (!inSel) selectRect({ r0: r, c0: c, r1: r, c1: c }); cellMenu(e, 'cell'); }}
+                    onContextMenu={(e) => { if (!inSel) selectRect({ r0: r, c0: c, r1: r, c1: c }); cellMenu(e, 'cell', inSel ? undefined : { r0: r, c0: c, r1: r, c1: c }); }}
                   >
                     {editing === a ? (
                       <input
                         className="cell-input"
                         autoFocus
                         value={draft}
+                        // bấm/bấm đúp trong ô đang sửa: chỉ đặt con trỏ, chọn từ (như Excel) – không thoát sửa, không nạp lại nội dung cũ
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
                         onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') { e.preventDefault(); if (e.ctrlKey || e.metaKey) finishEdit(0, 0, true); else finishEdit(1, 0); }
@@ -1853,9 +2016,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           ))}
         </tbody>
       </table>
-      {view === 'break' && curPages.pages.map((pg, k) => (
-        <div key={k} className="page-wm" style={{ left: 40 + pg.c * CW, top: 24 + pg.r * RH, width: pg.cols * CW, height: pg.rows * RH }}>Trang {k + 1}</div>
-      ))}
+      {view === 'break' && (() => {
+        /* khung trang theo độ rộng cột/chiều cao hàng thật (bỏ hàng ẩn), không theo cỡ mặc định */
+        const hx = showHead ? 40 : 0, hy = showHead ? 24 : 0;
+        const sumW = (a: number, b: number) => { let w = 0; for (let c = a; c < b; c++) w += colW(c); return w; };
+        const sumH = (a: number, b: number) => { let h = 0; for (let r = a; r < b; r++) if (!hiddenRows.has(r)) h += rowH(r); return h; };
+        return curPages.pages.map((pg, k) => (
+          <div key={k} className="page-wm" style={{ left: hx + sumW(0, pg.c), top: hy + sumH(0, pg.r), width: sumW(pg.c, pg.c + pg.cols), height: sumH(pg.r, pg.r + pg.rows), fontSize: Math.max(11, Math.min(34, sumW(pg.c, pg.c + pg.cols) / 5)) }}><span>Trang {k + 1}</span></div>
+        ));
+      })()}
       {arrows.length > 0 && (
         <svg className={'trace-svg ' + (trace?.kind ?? '')} width="100%" height="100%">
           <defs><marker id="tr-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" /></marker></defs>
@@ -1864,12 +2033,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )}
       {sheet.charts?.map((ch, k) => (
         <div key={k} className={'sh-chart' + (selChart === k ? ' on' : '')} style={{ left: ch.x, top: ch.y, width: ch.spec.w, height: ch.spec.h }}
-          onMouseDown={(e) => moveChart(k, e)} onDoubleClick={() => { setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
+          onMouseDown={(e) => moveChart(k, e)}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelChart(k); setMenu({ x: e.clientX, y: e.clientY, items: [
+            { label: 'Sửa biểu đồ…', icon: MI.chart, onClick: () => { setChartEdit(k); setDialog('chart'); } },
+            { label: 'Xóa biểu đồ', icon: MI.del, onClick: () => { setSheet((S) => S.charts?.splice(k, 1), false); setSelChart(null); } },
+          ] }); }}
+          onDoubleClick={() => { setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
           dangerouslySetInnerHTML={{ __html: chartSvg(ch.spec) }} />
       ))}
       {sheet.pics?.map((p) => (
         <div key={p.id} data-pic={p.id} className={'sh-pic' + (selPic === p.id ? ' on' : '') + (p.raw ? ' keep' : '')} style={{ left: 40 + p.x, top: 24 + p.y, width: p.w, height: p.h }}
-          onMouseDown={(e) => dragPic(p.id, e, 'move')} title={p.raw ? `${p.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : `${p.name ?? 'Ảnh'} – kéo để di chuyển, kéo góc để đổi cỡ, Delete để xóa`}>
+          onMouseDown={(e) => dragPic(p.id, e, 'move')}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelPic(p.id); setMenu({ x: e.clientX, y: e.clientY, items: [
+            { label: p.raw ? `Xóa ${p.label ?? 'đối tượng'}` : 'Xóa ảnh', icon: MI.del, onClick: () => { setSheet((S) => (S.pics = S.pics?.filter((q) => q.id !== p.id)), false); setSelPic(null); } },
+          ] }); }}
+          title={p.raw ? `${p.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : `${p.name ?? 'Ảnh'} – kéo để di chuyển, kéo góc để đổi cỡ, Delete để xóa`}>
           {p.src ? <img src={p.src} alt={p.name ?? ''} draggable={false} /> : <span className="keep-label">{p.label ?? 'Đối tượng'}</span>}
           {selPic === p.id && <i className="handle" onMouseDown={(e) => dragPic(p.id, e, 'size')} />}
         </div>
@@ -2037,19 +2215,19 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 onClick={(e) => clickSheetTab(i, e)}
                 onDoubleClick={() => { setActive(i); setGroup([i]); setDialog('shrename'); }}
                 onContextMenu={(e) => tabMenu(e, i)}
-                title="Ctrl+bấm hoặc Shift+bấm để chọn nhiều trang tính; bấm đúp để đổi tên; chuột phải để xem lệnh"
+                title={`${IS_MAC ? '⌘ hoặc Ctrl' : 'Ctrl'} + bấm: chọn thêm/bỏ từng trang tính · Shift + bấm: chọn liền dải · bấm đúp: đổi tên · chuột phải: lệnh`}
               >
                 {s.protected && <Lock size={11} />} {s.name}
               </button>
             ))}
             <button className="add" title="Trang tính mới (Shift+F11)" onClick={() => insertSheet(book.length)}><Plus size={14} /></button>
-            <span className="muted hint">Mẹo: Xem › Cố định ngăn; kéo ô vuông nhỏ ở góc vùng chọn để điền chuỗi; Ctrl/Shift + bấm tab để nhóm trang tính.</span>
+            <span className="muted hint">{`Mẹo: Xem › Cố định ngăn; kéo ô vuông nhỏ ở góc vùng chọn để điền chuỗi; ${IS_MAC ? '⌘' : 'Ctrl'}/Shift + bấm tab để chọn nhiều trang tính.`}</span>
           </div>
         </div>
       </Shell>
-      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} cols={menu.cols} onClose={() => setMenu(null)} />}
+      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.cell ? cellMenuItems(menu.cell, { clientX: menu.x, clientY: menu.y }) : menu.tab !== undefined ? tabMenuItems(menu.tab, menu.x, menu.y) : menu.items} cols={menu.cols} onClose={() => setMenu(null)} />}
       {filterPopup}
-      {dialog === 'setup' && <SetupDialog value={sheet.setup} count={group.length} names={group.map((i) => book[i].name)} onClose={() => setDialog(null)} onApply={(s) => { setSetup(s); setDialog(null); notify(grouped ? `Đã áp dụng thiết lập trang cho ${group.length} trang tính` : 'Đã áp dụng thiết lập trang'); }} />}
+      {dialog === 'setup' && <SetupDialog value={sheet.setup} count={group.length} names={group.map((i) => book[i].name)} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDialog(null)} onApply={(s) => { setSetup(s); setDialog(null); notify(grouped ? `Đã áp dụng thiết lập trang cho ${group.length} trang tính` : 'Đã áp dụng thiết lập trang'); }} />}
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(ch) => { setCell(curAddr, (curCell?.v ?? '') + ch); setDialog(null); }} />}
       {(dialog === 'inscells' || dialog === 'delcells') && <ShiftDialog kind={dialog} onClose={() => setDialog(null)} onApply={(m) => { if (m === 'row') { if (dialog === 'inscells') insertRows(true); else deleteRows(); setDialog(null); } else if (m === 'col') { if (dialog === 'inscells') insertCols(true); else deleteCols(); setDialog(null); } else shiftPartial(m); }} />}
       {dialog === 'shrename' && <NameDialog title="Đổi tên trang tính" label="Tên trang tính" value={sheet.name} onClose={() => setDialog(null)} onApply={renameSheet} />}
@@ -2436,10 +2614,68 @@ function MiniTable(p: { book: Book; sheetIdx: number; data: SheetData; pg: { r: 
   );
 }
 
-function SetupDialog(p: { value: Setup; count: number; names: string[]; onClose: () => void; onApply: (s: Setup) => void }) {
+type PickField = 'printArea' | 'titleRows' | 'titleCols';
+const PICK_LABEL: Record<PickField, string> = { printArea: 'Vùng in', titleRows: 'Hàng lặp lại ở đầu mỗi trang', titleCols: 'Cột lặp lại bên trái mỗi trang' };
+const PICK_HINT: Record<PickField, string> = { printArea: 'Kéo chọn các ô cần in', titleRows: 'Bấm hoặc kéo trên số hàng (hay ô bất kỳ của các hàng đó)', titleCols: 'Bấm hoặc kéo trên tên cột (hay ô bất kỳ của các cột đó)' };
+
+/** Hình minh họa thứ tự trang (như Excel): 4 trang 2×2, mũi tên theo thứ tự đánh số */
+function PageOrderSvg({ order }: { order: 'downThenOver' | 'overThenDown' }) {
+  const pos = order === 'downThenOver' ? [[0, 0], [0, 1], [1, 0], [1, 1]] : [[0, 0], [1, 0], [0, 1], [1, 1]];
+  const at = (k: number) => ({ x: 6 + pos[k][0] * 34, y: 4 + pos[k][1] * 30 });
+  const mid = (k: number) => { const q = at(k); return [q.x + 12, q.y + 8] as const; };
+  const path = [0, 1, 2, 3].map((k, i) => `${i ? 'L' : 'M'}${mid(k)[0]} ${mid(k)[1]}`).join(' ');
+  return (
+    <svg width={76} height={64} viewBox="0 0 76 64" aria-hidden>
+      {[0, 1, 2, 3].map((k) => { const q = at(k); return (
+        <g key={k}>
+          <path d={`M${q.x} ${q.y}h17l7 7v17h-24z`} fill="var(--bg, #fff)" stroke="#8b95a1" strokeWidth={0.8} />
+          <path d={`M${q.x + 17} ${q.y}v7h7`} fill="none" stroke="#8b95a1" strokeWidth={0.8} />
+          <text x={q.x + 12} y={q.y + 21} fontSize={8.5} textAnchor="middle" fill="currentColor">{k + 1}</text>
+        </g>
+      ); })}
+      <path d={path} fill="none" stroke="var(--acc)" strokeWidth={1} strokeDasharray="2.5 1.5" markerEnd="url(#po-ar)" opacity={0.85} />
+      <defs><marker id="po-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L9 5 L0 9" fill="none" stroke="var(--acc)" strokeWidth={1.4} /></marker></defs>
+    </svg>
+  );
+}
+
+function SetupDialog(p: { value: Setup; count: number; names: string[]; sel: string; onClose: () => void; onApply: (s: Setup) => void }) {
   const [s, setS] = useState(p.value);
   const [tab, setTab] = useState<'page' | 'margins' | 'hf' | 'sheet'>('page');
   const m = (i: number, v: number) => setS({ ...s, margins: s.margins.map((x, k) => (k === i ? v : x)) as Setup['margins'] });
+  /* Chọn vùng trên trang tính như nút thu gọn hộp thoại của Excel: hộp thoại thu thành thanh nhỏ, bấm/kéo trên lưới để điền */
+  const [pick, setPick] = useState<PickField | null>(null);
+  const pickStart = useRef('');
+  useEffect(() => {
+    if (!pick || p.sel === pickStart.current) return;
+    const [r0, c0, r1, c1] = p.sel.split(',').map(Number);
+    const v = pick === 'titleRows' ? `$${r0 + 1}:$${r1 + 1}` : pick === 'titleCols' ? `$${colName(c0)}:$${colName(c1)}` : r0 === r1 && c0 === c1 ? addr(r0, c0) : `${addr(r0, c0)}:${addr(r1, c1)}`;
+    setS((x) => ({ ...x, [pick]: v }));
+  }, [p.sel, pick]);
+  useEffect(() => {
+    if (!pick) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); setPick(null); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [pick]);
+  const startPick = (f: PickField) => { pickStart.current = p.sel; setPick(f); };
+  const refField = (f: PickField, placeholder: string) => (
+    <label className="field ref-field">{PICK_LABEL[f]}
+      <span className="ref-in">
+        <input value={s[f] ?? ''} placeholder={placeholder} onChange={(e) => setS({ ...s, [f]: e.target.value })} />
+        <button type="button" className="icon-btn" title="Chọn trên trang tính (hộp thoại thu nhỏ lại; bấm Xong hoặc Enter để quay về)" onClick={() => startPick(f)}><SquareDashedMousePointer size={16} strokeWidth={1.4} /></button>
+      </span>
+    </label>
+  );
+  if (pick) return (
+    <div className="pick-bar" role="dialog" aria-label={PICK_LABEL[pick]}>
+      <SquareDashedMousePointer size={16} strokeWidth={1.4} />
+      <b>{PICK_LABEL[pick]}</b>
+      <input value={s[pick] ?? ''} onChange={(e) => setS({ ...s, [pick]: e.target.value })} />
+      <span className="muted">{PICK_HINT[pick]}</span>
+      <button className="btn primary" onClick={() => setPick(null)}><Check size={14} /> Xong</button>
+    </div>
+  );
   return (
     <Dialog title="Thiết lập trang" onClose={p.onClose} width={560} footer={<><button className="btn" onClick={() => notify('Mở Tệp › In để xem trước')}><Printer size={14} /> Xem trước</button><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(s)}>OK</button></>}>
       {p.count > 1 && <div className="group-note">Áp dụng cho {p.count} trang tính đang chọn: {p.names.join(', ')}</div>}
@@ -2469,14 +2705,29 @@ function SetupDialog(p: { value: Setup; count: number; names: string[]; onClose:
         </div>
       )}
       {tab === 'sheet' && (
-        <div className="form-grid">
-          <label className="field">Vùng in<input value={s.printArea} placeholder="vd: A1:D8" onChange={(e) => setS({ ...s, printArea: e.target.value })} /></label>
-          <label className="field">Hàng lặp lại ở đầu<input value={s.titleRows} onChange={(e) => setS({ ...s, titleRows: e.target.value })} /></label>
-          <label className="check"><input type="checkbox" checked={s.gridlines} onChange={(e) => setS({ ...s, gridlines: e.target.checked })} /> In đường lưới</label>
-          <label className="check"><input type="checkbox" checked={s.headings} onChange={(e) => setS({ ...s, headings: e.target.checked })} /> In tiêu đề hàng và cột</label>
-          <label className="field">Thứ tự trang<select><option>Xuống rồi sang</option><option>Sang rồi xuống</option></select></label>
-          <label className="field">Lỗi ô in thành<select><option>Như hiển thị</option><option>Trống</option><option>--</option><option>#N/A</option></select></label>
-        </div>
+        <>
+          <div className="form-grid one">
+            {refField('printArea', 'vd: A1:D8 – để trống: in cả vùng có dữ liệu')}
+          </div>
+          <div className="setup-sec">In tiêu đề trên mỗi trang</div>
+          <div className="form-grid">
+            {refField('titleRows', 'vd: $1:$2')}
+            {refField('titleCols', 'vd: $A:$A')}
+          </div>
+          <div className="form-grid">
+            <label className="check"><input type="checkbox" checked={s.gridlines} onChange={(e) => setS({ ...s, gridlines: e.target.checked })} /> In đường lưới</label>
+            <label className="check"><input type="checkbox" checked={s.headings} onChange={(e) => setS({ ...s, headings: e.target.checked })} /> In tiêu đề hàng và cột</label>
+            <label className="field">Ô lỗi (#DIV/0!…) in thành<select value={s.errorsAs ?? 'displayed'} onChange={(e) => setS({ ...s, errorsAs: e.target.value as Setup['errorsAs'] })}><option value="displayed">Như hiển thị</option><option value="blank">Để trống</option><option value="dash">--</option><option value="NA">#N/A</option></select></label>
+          </div>
+          <div className="setup-sec">Thứ tự trang</div>
+          <div className="po-order" role="radiogroup" aria-label="Thứ tự trang">
+            {([['downThenOver', 'Xuống rồi sang', 'In hết các trang theo chiều dọc rồi mới sang cột trang kế bên'], ['overThenDown', 'Sang rồi xuống', 'In hết các trang theo chiều ngang rồi mới xuống hàng trang dưới']] as const).map(([k, l, t]) => (
+              <button type="button" role="radio" aria-checked={(s.pageOrder ?? 'downThenOver') === k} key={k} title={t} className={'po-card' + ((s.pageOrder ?? 'downThenOver') === k ? ' on' : '')} onClick={() => setS({ ...s, pageOrder: k })}>
+                <PageOrderSvg order={k} /><span>{l}</span>
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </Dialog>
   );

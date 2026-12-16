@@ -20,7 +20,13 @@ import {
 } from './docx-common';
 
 type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean };
-type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; rPr: Element | null };
+type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; suff?: string; rPr: Element | null };
+/** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
+const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
+  if (!l || l.suff !== 'tab' || !(l.hanging > 0)) return {};
+  const cm = (tw: number) => Math.round((tw / 566.929) * 100) / 100;
+  return { at: Math.max(0, cm(l.left - l.hanging)), gap: cm(l.hanging) };
+};
 type Ctx = {
   zip: JSZip; rels: Rel[]; partDir: string;
   styles: Map<string, StyleDef>; defRPr: Element | null; defPPr: Element | null; theme: { major: string; minor: string };
@@ -295,7 +301,7 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     const lv: Lvl[] = [];
     for (const l of kids(a, 'lvl')) {
       const ind = kid(kid(l, 'pPr'), 'ind');
-      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, rPr: kid(l, 'rPr') };
+      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, suff: at(kid(l, 'suff'), 'val') ?? 'tab', rPr: kid(l, 'rPr') };
     }
     abs.set(at(a, 'abstractNumId') ?? '', lv);
   }
@@ -519,7 +525,7 @@ class Builder {
     if (p.numId !== undefined && (/^h[1-3]$/.test(p.tag) || p.attrs['data-outline']) && !p.cls.includes('title') && this.c.nums.has(p.numId)) {
       const lv = this.c.nums.get(p.numId)!;
       if (this.c.headNum === undefined && lv[0] && lv[0].fmt !== 'bullet' && lv[0].fmt !== 'none') {
-        this.c.headNum = { id: 'docx', name: 'Theo tệp', lv: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ fmt: NUMFMT_TO_CSS[lv[i]?.fmt ?? 'decimal'] ?? 'decimal', text: lv[i]?.text || Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.', start: lv[i]?.start ?? 1 })) };
+        this.c.headNum = { id: 'docx', name: 'Theo tệp', lv: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ fmt: NUMFMT_TO_CSS[lv[i]?.fmt ?? 'decimal'] ?? 'decimal', text: lv[i]?.text || Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.', start: lv[i]?.start ?? 1, ...headPos(lv[i]) })) };
       }
       p.numId = undefined;
     }

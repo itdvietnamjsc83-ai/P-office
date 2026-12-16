@@ -7,7 +7,7 @@ import {
   IndentIncrease, IndentDecrease, Lightbulb, FolderOpen, Images, Calendar, Table, RefreshCw, MessageSquareX, MessageSquareDashed,
   MessagesSquare, Users, UserRound, Lock, LockOpen, Eye, EyeOff, MessageSquare, PencilLine, FileDiff, GitMerge, ZoomIn, ZoomOut, Search,
   CopyPlus, Grid3x3, Crosshair, FolderPlus, FolderPen, FolderMinus, FolderX, FolderUp, FolderDown, ChevronsDownUp, ChevronsUpDown,
-  ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star,
+  ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star, Unlink, ExternalLink,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -433,7 +433,10 @@ export const lineWidthIcon = (pt: number) => S(<line x1={1} x2={15} y1={8} y2={8
 const EXACT: Record<string, ReactNode> = {
   // chung
   'Cắt': L(Scissors), 'Sao chép': L(Copy), 'Dán': L(ClipboardPaste), 'Phông chữ…': L(Type), 'Đoạn văn…': L(Pilcrow),
-  'Nhận xét mới': L(MessageSquarePlus), 'Liên kết…': L(Link), 'Không màu': noColorIcon, 'Không tô': noColorIcon,
+  'Nhận xét mới': L(MessageSquarePlus), 'Liên kết…': L(Link), 'Bỏ liên kết': L(Unlink), 'Bỏ liên kết khỏi chữ đang chọn': L(Unlink), 'Mở liên kết': L(ExternalLink),
+  'Xóa chú thích cuối trang': L(Trash2), 'Xóa ngắt trang': breakIcon('page'), 'Xóa ngắt cột': breakIcon('column'), 'Xóa ngắt section': breakIcon('next'), 'Xóa đường kẻ ngang': L(Eraser),
+  'Xóa danh mục bảng': listOfIcon('table'), 'Xóa danh mục hình': listOfIcon('image'), 'Xóa danh mục hình, bảng': listOfIcon('image'),
+  'Không màu': noColorIcon, 'Không tô': noColorIcon,
   'Tự động (đen)': autoColorIcon, 'Màu khác… (tự chọn bất kỳ màu nào)': moreColorIcon,
   // viền
   'Viền dưới': bd('b'), 'Viền trên': bd('t'), 'Viền trái': bd('l'), 'Viền phải': bd('r'), 'Không viền': bd(''), 'Tất cả viền': bd('tblrhv'),
@@ -444,7 +447,7 @@ const EXACT: Record<string, ReactNode> = {
   'Viết hoa đầu câu.': caseIcon('Aa.'), 'chữ thường': caseIcon('ab'), 'CHỮ HOA': caseIcon('AB'), 'Viết Hoa Mỗi Từ': caseIcon('Ab'),
   'đẢO hOA/tHƯỜNG': caseIcon('aB'), 'Xoay vòng kiểu chữ': L(RefreshCw),
   // danh sách
-  'Định nghĩa dấu đầu dòng mới / đặt dấu theo cấp…': bulletDefIcon, 'Tăng cấp danh sách (Tab)': L(IndentIncrease),
+  'Định nghĩa dấu đầu dòng mới / đặt dấu theo cấp…': bulletDefIcon, 'Tăng cấp danh sách (Tab)': L(IndentIncrease), 'Vị trí dấu và chữ…': L(IndentIncrease),
   'Giảm cấp danh sách (Shift+Tab)': L(IndentDecrease), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
   'Đánh số cột STT trong bảng (chọn các ô rồi bấm)': tableNumIcon, 'Tự định nghĩa kiểu đánh số đề mục…': multiIcon('pen'),
   'Tắt đánh số đề mục': multiIcon('x'), '1. – 1.1. – 1.1.1. (Tab để xuống cấp)': multiIcon(),

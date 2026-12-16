@@ -66,14 +66,14 @@ export function StyleDialog(p: {
     textDecoration: [f.underline && 'underline', f.strike && 'line-through'].filter(Boolean).join(' ') || 'none', color: f.color ?? (root === 'Heading1' || root === 'Title' ? p.accent : undefined),
     textTransform: f.caps ? 'uppercase' : undefined, fontVariantCaps: f.smallCaps ? 'small-caps' : undefined, textShadow: f.shadow ? '1px 1px 2px rgba(0,0,0,.35)' : undefined, letterSpacing: f.spacing ? f.spacing * 1.333 + 'px' : undefined,
     ...(isChar ? {} : {
-      textAlign: (pa.align as CSSProperties['textAlign']) ?? 'justify', marginLeft: cm(pa.left), marginRight: cm(pa.right), textIndent: cm(pa.first), paddingLeft: pa.first && pa.first < 0 ? cm(-pa.first) : undefined,
+      textAlign: (pa.align as CSSProperties['textAlign']) ?? 'justify', marginLeft: cm(pa.left), marginRight: cm(pa.right), textIndent: cm(pa.first),
       marginTop: (pa.before ?? 0) * 0.9, marginBottom: (pa.after ?? 6) * 0.9, lineHeight: pa.exact ? pa.exact * 1.333 * 0.85 + 'px' : 1.2 * (pa.ls ?? 1),
       background: pa.shade ?? undefined,
       ...(pa.border ? (() => { const b = pa.border, v = `${Math.max(1, b.width * 1.333)}px ${b.style} ${b.color}`; const o: CSSProperties = { padding: '2px 4px' }; if (b.sides === 'box') o.border = v; if (b.sides === 'top' || b.sides === 'topbottom') o.borderTop = v; if (b.sides === 'bottom' || b.sides === 'topbottom') o.borderBottom = v; if (b.sides === 'left') o.borderLeft = v; return o; })() : {}),
     }),
   };
   const sample = 'Mẫu chữ của kiểu – Bộ Khoa học và Công nghệ, Ủy ban nhân dân tỉnh. Đoạn văn mẫu để xem phông chữ, thụt lề, giãn cách và khoảng cách dòng.';
-  const numPrefix = (i: number) => (pa.num ? <span style={{ display: 'inline-block', minWidth: pa.first && pa.first < 0 ? cm(-pa.first) : undefined, marginRight: pa.first && pa.first < 0 ? 0 : 6, textIndent: 0 }}>{numSample(pa.num, i)}</span> : null);
+  const numPrefix = (i: number) => (pa.num ? <span style={{ display: 'inline-block', boxSizing: 'border-box', minWidth: pa.first && pa.first < 0 ? cm(-pa.first) : undefined, paddingRight: pa.first && pa.first < 0 ? 2 : 0, marginRight: pa.first && pa.first < 0 ? 0 : 6, textIndent: 0 }}>{numSample(pa.num, i)}</span> : null);
 
   /* ---- phần tử nhập dùng chung ---- */
   const numIn = (lbl: string, v: number | undefined, inh: number | undefined, set: (v: number | undefined) => void, unit: string, o: { step?: number; min?: number; disabled?: boolean } = {}) => (
@@ -81,6 +81,9 @@ export function StyleDialog(p: {
   );
   const tgl = (on: boolean, title: string, icon: ReactNode, onClick: () => void, dis = false) => <button type="button" className={'sd-tgl' + (on ? ' on' : '')} title={title} aria-pressed={on} disabled={dis} onClick={onClick}>{icon}</button>;
   const special = pa.first === undefined || pa.first === 0 ? 'none' : pa.first < 0 ? 'hanging' : 'first';
+  // Như hộp thoại Word: "Thụt lề trái" là vị trí dòng đầu khi thụt treo; lưu (và ghi DOCX) lề trái = vị trí chữ các dòng sau
+  const hang = pa.first !== undefined && pa.first < 0 ? -pa.first : 0;
+  const shownLeft = r2((pa.left ?? 0) - hang);
 
   /* ---- phím tắt ---- */
   const [keyMsg, setKeyMsg] = useState('');
@@ -138,11 +141,11 @@ export function StyleDialog(p: {
             {tgl(pa.align === 'justify' || !pa.align, 'Căn đều hai bên', <AlignJustify size={15} />, () => setP({ align: 'justify' }))}
           </div>
         </div>
-        {numIn('Thụt lề trái', op.left, inhPara.left ?? 0, (v) => setP({ left: v }), 'cm', { min: -5 })}
+        {numIn('Thụt lề trái', op.left !== undefined ? r2(op.left - hang) : undefined, r2((inhPara.left ?? 0) - hang), (v) => setP({ left: v === undefined ? undefined : r2(v + hang) }), 'cm', { min: -5 })}
         {numIn('Thụt lề phải', op.right, inhPara.right ?? 0, (v) => setP({ right: v }), 'cm', { min: -5 })}
-        <label className="sd-f">Dòng đầu tiên<select value={special} onChange={(e) => { const v = e.target.value; const by = Math.abs(pa.first || 1.27); setP({ first: v === 'none' ? 0 : v === 'first' ? by : -by }); }}>
+        <label className="sd-f">Dòng đầu tiên<select value={special} onChange={(e) => { const v = e.target.value; const by = Math.abs(pa.first || 1.27); setP({ first: v === 'none' ? 0 : v === 'first' ? by : -by, left: r2(shownLeft + (v === 'hanging' ? by : 0)) }); }}>
           <option value="none">Không thụt</option><option value="first">Thụt vào</option><option value="hanging">Thụt treo (lùi ra)</option></select></label>
-        {numIn('Bằng', pa.first ? Math.abs(pa.first) : undefined, undefined, (v) => setP({ first: (pa.first ?? 0) < 0 ? -(v ?? 0) : v ?? 0 }), 'cm', { min: 0, disabled: special === 'none' })}
+        {numIn('Bằng', pa.first ? Math.abs(pa.first) : undefined, undefined, (v) => setP((pa.first ?? 0) < 0 ? { first: -(v ?? 0), left: r2(shownLeft + (v ?? 0)) } : { first: v ?? 0 }), 'cm', { min: 0, disabled: special === 'none' })}
         {numIn('Cách đoạn trên', op.before, inhPara.before, (v) => setP({ before: v }), 'pt', { step: 1, min: 0 })}
         {numIn('Cách đoạn dưới', op.after, inhPara.after, (v) => setP({ after: v }), 'pt', { step: 1, min: 0 })}
         <div className="sd-f wide">Khoảng cách dòng
@@ -220,7 +223,8 @@ export function StyleDialog(p: {
           <label className="sd-f">Bắt đầu từ<input type="number" min={0} value={pa.num.start ?? 1} onChange={(e) => setP({ num: { ...pa.num!, start: Math.max(0, Math.round(num(e.target.value) ?? 1)) } })} /></label>
           <div className="sd-f">Ví dụ<div className="sd-numex">{[1, 2, 3].map((i) => <span key={i}>{numSample(pa.num!, i)}</span>)}</div></div>
         </>}
-        {pa.num && <p className="sd-hint wide">Mọi đoạn dùng kiểu này tự đánh số liên tục trong tài liệu. Chỉnh khoảng thụt treo ở thẻ Đoạn văn.</p>}
+        {pa.num && <NumPosFields marker={numSample(pa.num, 1)} left={pa.left ?? 0} first={pa.first ?? 0} onChange={(left, first) => setP({ left, first })} />}
+        {pa.num && <p className="sd-hint wide">Mọi đoạn dùng kiểu này tự đánh số liên tục trong tài liệu. Muốn một đoạn riêng lùi vào làm dòng con: chuột phải vào đoạn › Vị trí dấu và chữ…</p>}
       </div>
     ),
     more: (
@@ -346,5 +350,49 @@ export function ManageStylesDialog(p: { all: StyleDef[]; count: (id: string) => 
         </tbody>
       </table>
     </Dialog>
+  );
+}
+
+/* ---------- Vị trí dấu đầu dòng/số và chữ (như "Điều chỉnh thụt lề danh sách" của Word) ----------
+   Theo Word: lề trái của đoạn = vị trí chữ; thụt treo = khoảng từ dấu tới chữ (dấu nằm ở lề trái − thụt treo). */
+/** Cấp dòng: vị trí dấu cách lề (cm); khoảng từ dấu đến chữ giữ nguyên như đang đặt */
+export const NUM_LEVELS: [string, number][] = [['Cấp 1', 0], ['Cấp 2', 0.63], ['Cấp 3', 1.27], ['Cấp 4', 1.9]];
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Biểu tượng cấp: dấu gạch lùi dần, nét mảnh */
+const levelIcon = (k: number) => (
+  <svg width="26" height="16" viewBox="0 0 26 16" fill="none" stroke="currentColor" strokeWidth="0.8" aria-hidden="true">
+    <line x1="1.5" y1="1" x2="1.5" y2="15" strokeDasharray="1.5 1.5" />
+    <line x1={3 + k * 4} y1="8" x2={6 + k * 4} y2="8" strokeWidth="1.4" />
+    <line x1={9 + k * 4} y1="8" x2="25" y2="8" />
+  </svg>
+);
+export function NumPosFields(p: { marker: string; left: number; first: number; onChange: (left: number, first: number) => void }) {
+  const markAt = r2(p.left + Math.min(0, p.first)), gap = r2(p.left - markAt);
+  const set = (m: number, g: number) => { const t = r2(Math.max(0, m) + Math.max(0, g)); p.onChange(t, r2(Math.max(0, m) - t)); };
+  const X = (cm: number) => 14 + cm * 44; // sơ đồ: 44 px mỗi cm
+  const inp = (lbl: string, v: number, on: (v: number) => void) => (
+    <label className="sd-f">{lbl}<span className="sd-u"><input type="number" step={0.1} min={0} value={v} onChange={(e) => { const x = parseFloat(e.target.value.replace(',', '.')); if (!Number.isNaN(x)) on(x); }} />cm</span></label>
+  );
+  return (
+    <>
+      <div className="sd-f wide">Vị trí dấu và chữ
+        <div className="sd-row">
+          {NUM_LEVELS.map(([l, m], k) => (
+            <button type="button" key={l} className={'sd-chip np-lvl' + (markAt === m ? ' on' : '')} title={`${l}: dấu cách lề ${vn(m)} cm, chữ cách dấu ${vn(gap || 0.63)} cm`} onClick={() => set(m, gap || 0.63)}>{levelIcon(k)}{l}</button>
+          ))}
+        </div>
+      </div>
+      {inp('Từ lề đến dấu', markAt, (v) => set(v, gap))}
+      {inp('Từ dấu đến chữ', gap, (v) => set(markAt, v))}
+      <div className="sd-f wide">
+        <div className="np-map" aria-label={`Dấu cách lề ${vn(markAt)} cm, chữ cách dấu ${vn(gap)} cm`}>
+          <span className="np-margin" style={{ left: X(0) }} />
+          <span className="np-mark" style={{ left: X(markAt) }}>{p.marker}</span>
+          <span className="np-text" style={{ left: X(markAt + gap) }}>Nội dung dòng thứ nhất…<br />dòng thứ hai thẳng hàng với chữ</span>
+          {markAt > 0 && <span className="np-dim" style={{ left: X(0), width: X(markAt) - X(0) }}>{vn(markAt)}</span>}
+          {gap > 0 && <span className="np-dim b" style={{ left: X(markAt), width: X(markAt + gap) - X(markAt) }}>{vn(gap)}</span>}
+        </div>
+      </div>
+    </>
   );
 }

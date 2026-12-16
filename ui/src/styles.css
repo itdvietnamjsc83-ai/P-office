@@ -231,15 +231,17 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .cells td { border: 1px solid var(--line); height: 24px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; position: relative; cursor: cell; }
 .nogrid .cells td { border-color: transparent; }
 .cells td.sel { background-color: rgba(15, 118, 110, 0.1); }
+/* ô có màu nền riêng (tô màu, định dạng có điều kiện) khi được chọn: phủ lớp tối như Excel để thấy rõ vùng chọn – ô hiện hành giữ màu gốc */
+.cells td.sel:not(.focus)[style*="background"]::before { content: ''; position: absolute; inset: 0; background: rgba(15, 23, 42, 0.24); pointer-events: none; }
+[data-theme='dark'] .cells td.sel:not(.focus)[style*="background"]::before { background: rgba(0, 0, 0, 0.38); }
 .cells td.focus { outline: 2px solid var(--acc); outline-offset: -2px; }
 .cells td.err { color: #dc2626; }
 .cell-input { position: absolute; inset: 0; width: 100%; border: 2px solid var(--acc); border-radius: 0; padding: 0 4px; outline: none; }
-.view-break { background: #9ca3af33; }
-.view-break .cells td.outside { background: #cbd5e1; }
-[data-theme='dark'] .view-break .cells td.outside { background: #2b3138; }
+/* Xem ngắt trang: giữ màu ô như chế độ thường (góp ý 1.0.2) – chỉ thêm khung trang xanh, đường ngắt và chữ "Trang n" mờ */
 .view-break .cells td.brk-col, .view-layout .cells td.brk-col { border-left: 2px dashed #2563eb; }
-.view-break tr.brk-row td { border-top: 2px dashed #2563eb; }
-.page-wm { position: absolute; border: 2px solid #2563eb; display: grid; place-items: center; font-size: 34px; font-weight: 800; color: rgba(100, 116, 139, 0.28); pointer-events: none; }
+.view-break .cells td.brk-row { border-top: 2px dashed #2563eb; }
+.page-wm { position: absolute; box-sizing: border-box; border: 2px solid #2563eb; display: grid; place-items: center; overflow: hidden; font-size: 34px; font-weight: 800; color: rgba(100, 116, 139, 0.2); pointer-events: none; }
+.page-wm > span { white-space: nowrap; }
 .sheet-pages { display: flex; flex-wrap: wrap; gap: 18px; padding: 18px; background: var(--work); justify-content: center; min-height: 100%; }
 .sheet-page { background: #fff; color: #1e293b; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); }
 .sp-header, .sp-footer { font-size: 11px; color: #64748b; text-align: center; padding: 4px; border: 1px dashed transparent; outline: none; }
@@ -255,7 +257,9 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .sheet-tabs button:not(.add):not(.on):hover { background: var(--hover); color: inherit; }
 /* trang tính đang mở: nền đậm màu Sheet, chữ trắng đậm – thấy ngay đang ở trang nào (góp ý 1.0.0) */
 .sheet-tabs button.on { background: var(--acc); color: #fff; font-weight: 700; border-top-color: var(--acc); box-shadow: 0 2px 5px rgba(15, 23, 42, 0.22); }
-.sheet-tabs button.grouped:not(.on) { background: var(--soft); color: var(--acc); font-weight: 600; }
+.sheet-tabs button.grouped:not(.on) { background: var(--soft); color: var(--acc); font-weight: 600; box-shadow: inset 0 -3px 0 var(--acc); }
+/* tab có màu đang nằm trong nhóm chọn: viền màu Sheet để vẫn thấy được */
+.sheet-tabs button.grouped.colored:not(.on) { outline: 2px solid var(--acc); outline-offset: -2px; }
 /* tab có màu: tô kín cả tab; tab đang mở thêm viền nổi và gạch chân đậm để vẫn phân biệt được */
 .sheet-tabs button.colored:not(.on):hover { filter: brightness(0.94); }
 .sheet-tabs button.colored.on { outline: 2px solid var(--acc); outline-offset: -2px; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.28); }
@@ -806,7 +810,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .pop-menu.gridded:has(.pm-sw) { gap: 1px 2px; padding: 6px 8px; }
 .pop-menu.gridded .pm-item:not(.has-prev) { grid-column: 1 / -1; }
 /* ===== Rà soát bố cục Ribbon: không chồng chữ/biểu tượng ===== */
-.ribbon { height: 104px; }
+.ribbon { height: auto; min-height: 104px; scrollbar-width: thin; }
+/* Nhóm cao cố định: cửa sổ hẹp hiện thanh cuộn ngang thì thanh cuộn nằm dưới, không ép nhóm thấp lại
+   (trước đây tên nhóm đè lên nút khi thu nhỏ cửa sổ – góp ý 1.0.2) */
+.rb-group { height: 100px; box-sizing: border-box; }
 .rb-btn.big { width: auto; min-width: 54px; max-width: 92px; height: 76px; padding: 4px 4px 0; gap: 3px; overflow: hidden; }
 .rb-btn.big .rb-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rb-split.big > .rb-btn { height: 60px; }
@@ -1420,3 +1427,27 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 ::highlight(po-multi) { background-color: rgba(60, 129, 181, 0.32); }
 .multi-sel-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 5; }
 .multi-sel-layer > div { position: absolute; background: rgba(60, 129, 181, 0.32); mix-blend-mode: multiply; }
+
+/* Vị trí dấu đầu dòng/số và chữ (hộp thoại Kiểu, Vị trí dấu và chữ) */
+.np-lvl { display: inline-flex; align-items: center; gap: 4px; }
+.np-map { position: relative; height: 64px; border: 1px solid var(--line); border-radius: 4px; background: #fff; overflow: hidden; font-size: 12px; color: #111; }
+.np-margin { position: absolute; top: 4px; bottom: 4px; border-left: 1px dashed #94a3b8; }
+.np-mark { position: absolute; top: 8px; font-weight: 600; }
+.np-text { position: absolute; top: 8px; line-height: 18px; white-space: nowrap; color: #334155; }
+.np-dim { position: absolute; bottom: 6px; height: 12px; border-bottom: 1px solid var(--acc); border-left: 1px solid var(--acc); border-right: 1px solid var(--acc); font-size: 10px; line-height: 10px; text-align: center; color: var(--acc); box-sizing: border-box; }
+.np-dim.b { border-color: #b45309; color: #b45309; }
+
+/* Thiết lập trang › Trang tính: ô tham chiếu có nút chọn trên trang tính; thanh chọn thu gọn; thứ tự trang có hình minh họa */
+.ref-field .ref-in { display: flex; gap: 4px; align-items: center; }
+.ref-field .ref-in input { flex: 1; min-width: 0; }
+.ref-field .ref-in .icon-btn { flex: none; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 4px; display: grid; place-items: center; }
+.ref-field .ref-in .icon-btn:hover { border-color: var(--acc); color: var(--acc); }
+.setup-sec { margin: 12px 0 4px; font-weight: 600; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+.pick-bar { position: fixed; z-index: 60; top: 150px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 22px rgba(15, 23, 42, 0.22); font-size: 13px; }
+.pick-bar input { width: 120px; }
+.pick-bar .muted { font-size: 11.5px; max-width: 300px; }
+.po-order { display: flex; gap: 10px; }
+.po-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 10px 4px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.po-card:hover { border-color: var(--acc); }
+.po-card.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; background: var(--soft); }
+.po-card span { font-size: 12px; }

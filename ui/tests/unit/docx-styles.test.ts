@@ -141,4 +141,41 @@ print(json.dumps({'styles': [p.style.style_id for p in d.paragraphs], 'ilvl': re
     expect(r.headNum?.lv[3].text).toBe('%1.%2.%3.%4.');
     expect(r.styles?.find((x) => x.id === 'DeMucX')?.para.outline).toBe(4);
   });
+
+  it('Vị trí dấu/số và chữ: kiểu có dấu đầu dòng và đánh số đề mục chỉnh được khoảng từ lề đến dấu, từ dấu đến chữ (như Word)', async () => {
+    // kiểu: lề trái = vị trí chữ, thụt treo = khoảng từ dấu đến chữ; dấu rộng bằng khoảng treo, không đệm thêm
+    const css = styleCss([{ id: 'Gach2', name: 'Gạch 2', type: 'para', base: 'Normal', font: {}, para: { left: 2.13, first: -1.5, num: { kind: 'bullet', sym: '–' } }, mod: true, quick: true }]);
+    expect(css).toMatch(/\[data-ps="Gach2"\]\{[^}]*margin-left:2.13cm[^}]*text-indent:-1.5cm/);
+    expect(css).not.toMatch(/\[data-ps="Gach2"\]\{[^}]*padding-left/);
+    expect(css).toMatch(/\[data-ps="Gach2"\]:not\(li\)::before\{[^}]*min-width:var\(--hang,1.5cm\)/);
+    // đề mục: cấp 1 số cách lề 0, chữ cách số 1,27 cm; cấp 2 số cách lề 0,63 cm, chữ cách số 1 cm
+    const base = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
+    const spec = { ...base, id: 'custom', lv: base.lv.map((l, i) => (i === 0 ? { ...l, at: 0, gap: 1.27 } : i === 1 ? { ...l, at: 0.63, gap: 1 } : l)) };
+    const hc = headNumCss(spec);
+    expect(hc).toMatch(/h1:not\(\.title\)[^{]*\)::before\{content:counter\(hn1,upper-roman\) "\."[^}]*min-width:1.27cm/);
+    expect(hc).toMatch(/h2:not\(\[data-outline\]\)[^{]*\)\{margin-left:1.63cm;text-indent:-1cm\}/);
+    expect(hc).toMatch(/h3:not\(\[data-outline\]\)[^{]*\)::before\{content:[^}]*"\\00a0"\}/); // cấp chưa đặt: một khoảng trắng như cũ
+    const m: DocxModel = {
+      html: '<h1>Mở đầu</h1><h2>Phạm vi</h2><p data-ps="Gach2">Ý một</p>',
+      setup: { ...DEFAULT_SETUP_BASE, diffFirst: false }, hf: { def: hf, first: hf, even: hf } as DocxModel['hf'], comments: [], footnotes: [], title: 'Vị trí số',
+      headNum: spec, styles: [{ id: 'Gach2', name: 'Gạch 2', type: 'para', base: 'Normal', font: {}, para: { left: 2.13, first: -1.5, num: { kind: 'bullet', sym: '–' } }, mod: true, quick: true }],
+    };
+    const bytes = await writeDocx(m);
+    const p = join(OUT, 'numpos.docx');
+    writeFileSync(p, bytes);
+    const num = execFileSync('python3', ['-I', '-c', `import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read('word/numbering.xml').decode())`, p]).toString();
+    expect(num).toMatch(/<w:lvl w:ilvl="0">(?:(?!<\/w:lvl>).)*<w:ind w:left="720" w:hanging="720"\/>/); // 1,27 cm = 720 twip, theo sau bằng tab
+    expect(num).toMatch(/<w:lvl w:ilvl="1">(?:(?!<\/w:lvl>).)*<w:ind w:left="924" w:hanging="567"\/>/);
+    expect(num).toMatch(/<w:lvl w:ilvl="2">(?:(?!<\/w:lvl>).)*<w:suff w:val="space"\/>/);
+    expect(num).toMatch(/<w:pStyle w:val="Gach2"\/>(?:(?!<\/w:lvl>).)*<w:ind w:left="1208" w:hanging="850"\/>/);
+    const txt = execFileSync('sh', ['-c', `cd ${OUT} && timeout 120 soffice --headless --convert-to 'txt:Text (encoded):UTF8' --outdir ${OUT} ${p} >/dev/null 2>&1; cat ${join(OUT, 'numpos.txt')}`]).toString();
+    expect(txt).toMatch(/I\.\s+Mở đầu/);
+    expect(txt).toMatch(/I\.1\.\s+Phạm vi/);
+    const r = await readDocx(bytes);
+    expect(r.headNum?.lv[0]).toMatchObject({ at: 0, gap: 1.27 });
+    expect(r.headNum?.lv[1]).toMatchObject({ at: 0.63, gap: 1 });
+    expect(r.headNum?.lv[2].gap).toBeUndefined();
+    const g = r.styles?.find((x) => x.id === 'Gach2');
+    expect(g?.para).toMatchObject({ left: 2.13, first: -1.5 });
+  });
 });

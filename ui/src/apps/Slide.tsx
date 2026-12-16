@@ -85,7 +85,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
   const [objSel, setObjSel] = useState<string | null>(null);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** thumb: menu chuột phải của trang chiếu – dựng lại sau khi đã chọn trang vừa bấm (lệnh tác động đúng trang đó) */
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[]; thumb?: number } | null>(null);
   const [master, setMaster] = useState<Master>(defaultMaster);
   const [layouts, setLayouts] = useState<Layout[]>(makeLayouts);
   const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
@@ -496,15 +497,18 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const thumbMenu = (e: React.MouseEvent, i: number) => {
     e.preventDefault(); e.stopPropagation();
     if (i !== cur && !multi.has(i)) select(i);
-    const sl = slides[i];
-    setCtxMenu({ x: e.clientX, y: e.clientY, items: [
+    setCtxMenu({ x: e.clientX, y: e.clientY, items: [], thumb: i });
+  };
+  const thumbMenuItems = (i: number): MenuItem[] => {
+    const sl = slides[i]; if (!sl) return [];
+    return [
       { label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }, { label: 'Dán', shortcut: 'Ctrl+V', disabled: !clip, onClick: paste },
       { sep: true },
       { label: 'Trang mới', shortcut: 'Ctrl+M', onClick: () => newSlide() }, { label: 'Nhân bản trang chiếu', shortcut: 'Ctrl+D', onClick: dup }, { label: 'Xóa trang chiếu', onClick: del },
       { sep: true },
       { label: 'Thêm phần', onClick: () => { setNameInput('Phần không tên'); setDlg('secAdd'); } },
       { label: sl.hidden ? 'Hiện trang chiếu' : 'Ẩn trang chiếu', onClick: () => patch({ hidden: !sl.hidden }, i) },
-    ] });
+    ];
   };
   const stageMenu = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
@@ -946,7 +950,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {dlg === 'secAdd' && <div className="muted">Phần mới bắt đầu từ trang chiếu {cur + 1}.</div>}
         </Dialog>
       )}
-      {ctxMenu && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.items} onClose={() => setCtxMenu(null)} />}
+      {ctxMenu && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items} onClose={() => setCtxMenu(null)} />}
       {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} onExit={(i, ink) => {
         if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, ink: [...(x.ink ?? []), ...ink[x.id]] } : x)));
         setShow(null); setCur(i); if (setup.mode === 'window') setSetup((x) => ({ ...x, mode: 'full' }));

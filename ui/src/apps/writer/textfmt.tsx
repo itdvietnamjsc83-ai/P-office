@@ -166,7 +166,8 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     align: cs?.textAlign === 'start' ? 'left' : cs?.textAlign ?? 'left',
     outline: b ? (/^H[1-3]$/.test(b.tagName) ? +b.tagName[1] : +(b.dataset.outline ?? 0)) : 0,
     collapsed: b?.dataset.collapsed === '1',
-    left: cs ? +(parseFloat(cs.marginLeft) / MM / 10).toFixed(2) : 0,
+    // "Thụt lề trái" theo hộp thoại Word = vị trí dòng đầu khi thụt treo (lề trái DOCX/CSS trừ khoảng treo)
+    left: cs ? +((parseFloat(cs.marginLeft) + (ti < -0.5 ? ti : 0)) / MM / 10).toFixed(2) : 0,
     right: cs ? +(parseFloat(cs.marginRight) / MM / 10).toFixed(2) : 0,
     mirror: b?.dataset.mirror === '1',
     special: ti > 0.5 ? 'first' : ti < -0.5 ? 'hanging' : 'none',
@@ -180,12 +181,20 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     noLn: b?.dataset.noln === '1', noHyph: b?.dataset.nohyph === '1',
   };
 }
+/** Độ rộng dấu đầu dòng/số của kiểu ở đoạn chỉnh riêng thụt lề: dấu rộng bằng khoảng treo để chữ thẳng lề trái.
+    cm = undefined: theo kiểu */
+export function setHang(b: HTMLElement, cm: number | undefined) {
+  if (cm === undefined) { b.style.removeProperty('--hang'); b.style.removeProperty('--hgap'); return; }
+  b.style.setProperty('--hang', cm > 0 ? cm + 'cm' : '0px');
+  b.style.setProperty('--hgap', cm > 0 ? '0px' : '.4em');
+}
 export function applyPara(b: HTMLElement, st: ParaSpec) {
   b.style.textAlign = st.align;
-  b.style.marginLeft = st.left + 'cm';
+  b.style.marginLeft = +(st.left + (st.special === 'hanging' ? st.by : 0)).toFixed(3) + 'cm'; // lề trái như DOCX: chỗ chữ các dòng sau
   b.style.marginRight = st.right + 'cm';
   b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
-  b.style.paddingLeft = st.special === 'hanging' ? st.by + 'cm' : '';
+  b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
+  setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
   b.style.marginTop = st.before + 'pt';
   b.style.marginBottom = st.after + 'pt';
   b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : lhCss(st.at);
@@ -358,7 +367,8 @@ export function SetValueDialog(p: { onClose: () => void; onApply: (mode: 'new' |
 
 /* ======== Đánh số đề mục + mục lục tự động (cách đơn giản) ======== */
 /** Mỗi cấp đề mục: kiểu số (kiểu CSS list-style), mẫu số kiểu Word ("%1.%2." – %k là số của cấp k), số bắt đầu */
-export type HeadLevel = { fmt: string; text: string; start: number };
+/** at: từ lề trái đến số (cm); gap: từ số đến chữ đề mục (cm, như "Text indent" của Word; không đặt = một khoảng trắng) */
+export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number };
 export type HeadNumSpec = { id: string; name: string; lv: HeadLevel[] };
 const HL = (fmt: string, text: string, start = 1): HeadLevel => ({ fmt, text, start });
 export const HEAD_NUMS: HeadNumSpec[] = [
@@ -401,9 +411,20 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   const resets = (from: number) => Array.from({ length: MAX_HEAD - from }, (_, k) => `hn${from + k + 1} ${st(from + k)}`).join(' ');
   const content = (L: number) => spec.lv[L - 1].text.split(/(%\d)/).filter(Boolean).map((t) => (/^%\d$/.test(t) ? `counter(hn${t[1]},${spec.lv[+t[1] - 1]?.fmt ?? 'decimal'})` : cssStr(t))).join(' ');
   const levels = Array.from({ length: MAX_HEAD }, (_, i) => i + 1);
+  // vị trí số và chữ do người dùng đặt: thắng thụt lề của kiểu đề mục (bộ chọn mạnh hơn); chữ xuống dòng thẳng với chữ dòng đầu
+  const pos = (L: number) => {
+    const { at, gap } = spec.lv[L - 1];
+    if (at === undefined && gap === undefined) return '';
+    return `${headSel(L, ':root .hnum .body-ed.body-ed ')}{margin-left:${(at ?? 0) + (gap ?? 0)}cm;text-indent:${-(gap ?? 0)}cm}`;
+  };
+  const before = (L: number) => {
+    const g = spec.lv[L - 1].gap;
+    return g === undefined ? `content:${content(L)} "\\00a0"` : `content:${content(L)};display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;text-indent:0`;
+  };
   return `.hnum .body-ed{counter-reset:${resets(0)}}`
     + levels.map((L) => `${headSel(L, S)}{counter-increment:hn${L}${L < MAX_HEAD ? `;counter-reset:${resets(L)}` : ''}}`).join('')
-    + levels.map((L) => `${headSel(L, S)}::before{content:${content(L)} "\\00a0"}`).join('');
+    + levels.map((L) => `${headSel(L, S)}::before{${before(L)}}`).join('')
+    + levels.map(pos).join('');
 }
 /** Số đề mục để in vào mục lục (khớp với mẫu đang bật). */
 export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string[] {
@@ -457,9 +478,11 @@ export function HeadNumDialog(p: { init: HeadNumSpec | null; onClose: () => void
             <label>Chữ sau số<input value={parts.after} placeholder="vd: .  )  :" onChange={(e) => setParts({ after: e.target.value })} /></label>
             <label>Bắt đầu từ<input type="number" min={1} max={999} value={lv.start} onChange={(e) => setLv({ start: Math.max(1, +e.target.value || 1) })} /></label>
             <label>Mẫu (nâng cao, %1 %2 … %9 = số cấp 1, 2 … 9)<input value={lv.text} onChange={(e) => setLv({ text: e.target.value })} /></label>
+            <label>Từ lề đến số (cm)<input type="number" step={0.1} min={0} value={lv.at ?? ''} placeholder="0" onChange={(e) => setLv({ at: e.target.value === '' ? undefined : Math.max(0, parseFloat(e.target.value.replace(',', '.')) || 0) })} /></label>
+            <label>Từ số đến chữ (cm)<input type="number" step={0.1} min={0} value={lv.gap ?? ''} placeholder="một khoảng trắng" onChange={(e) => setLv({ gap: e.target.value === '' ? undefined : Math.max(0, parseFloat(e.target.value.replace(',', '.')) || 0) })} /></label>
           </div>
           <div className="hn-preview">
-            {seq.map((l, i) => <div key={i} style={{ paddingLeft: (l - 1) * 14, fontWeight: l === 1 ? 700 : l === 2 ? 600 : 400, color: l === L ? 'var(--acc)' : undefined }}>{labels[i]}&nbsp; Đề mục cấp {l}</div>)}
+            {seq.map((l, i) => { const x = spec.lv[l - 1]; const set = x.at !== undefined || x.gap !== undefined; return <div key={i} style={{ paddingLeft: set ? (x.at ?? 0) * 20 : (l - 1) * 14, fontWeight: l === 1 ? 700 : l === 2 ? 600 : 400, color: l === L ? 'var(--acc)' : undefined }}><span style={{ display: 'inline-block', minWidth: x.gap !== undefined ? x.gap * 20 : undefined, paddingRight: x.gap !== undefined ? 3 : 0 }}>{labels[i]}{x.gap === undefined ? '\u00a0 ' : ''}</span>Đề mục cấp {l}</div>; })}
           </div>
           <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Số tự sinh và chạy liên tục theo thứ tự đề mục trong toàn tài liệu; cấp dưới tự đếm lại khi sang đề mục cấp trên mới. Mục lục dùng cùng số này; lưu DOCX giữ đánh số tự động của Word.</p>
         </div>

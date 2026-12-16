@@ -125,4 +125,29 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await page.$eval('.rb-gallery .gal-item:has-text("Gạch đầu dòng") .gal-num', (e) => e.textContent), '–', 'bộ Kiểu');
   if (!(await page.$('.styles-pane'))) await page.click('.ribbon button:has-text("Ngăn Kiểu")');
   expect.equal(await page.$eval('.styles-pane .st-name:has-text("Gạch đầu dòng") .gal-num', (e) => e.textContent), '–', 'ngăn Kiểu');
+
+  step('Kiểu “Gạch đầu dòng”: chỉnh khoảng từ dấu đến chữ (thẻ Đánh số); chuột phải đoạn › Vị trí dấu và chữ › Cấp 2 (dòng con)');
+  // vị trí dấu và chữ (cm) tính từ lề trái vùng soạn thảo
+  const pos = () => page.$eval('#b', (b) => {
+    const st = getComputedStyle(b), r = b.getBoundingClientRect(), ml = parseFloat(st.marginLeft), x0 = r.left - ml;
+    const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t = w.nextNode(); while (t && !t.textContent.trim()) t = w.nextNode();
+    const rg = document.createRange(); rg.setStart(t, 0); rg.setEnd(t, 1);
+    const cm = (px) => Math.round((px / 37.8) * 100) / 100;
+    return [cm(ml + parseFloat(st.textIndent)), cm(rg.getBoundingClientRect().left - x0)];
+  });
+  const [m0, t0] = await pos();
+  expect.ok(Math.abs(m0) < 0.05 && Math.abs(t0 - 0.63) < 0.08, `mặc định: dấu ở lề, chữ cách 0,63 cm (${m0}, ${t0})`);
+  await page.click('.rb-gallery .gal-item:has-text("Gạch đầu dòng")', { button: 'right' });
+  await page.click('.pop-menu .pm-item:has-text("Sửa kiểu")'); await page.waitForSelector('.sd');
+  await tab('Đánh số');
+  await field('Từ dấu đến chữ').fill('1.5');
+  await dlgOk();
+  const [m1, t1] = await pos();
+  expect.ok(Math.abs(m1) < 0.05 && Math.abs(t1 - 1.5) < 0.08, `từ dấu đến chữ 1,5 cm (${m1}, ${t1})`);
+  await clickText('#b'); await page.click('#b', { button: 'right' });
+  await page.click('.pop-menu .pm-item:has-text("Vị trí dấu và chữ")');
+  await page.click('button.np-lvl:has-text("Cấp 2")');
+  await page.click('.dlg-foot button:has-text("Đồng ý")');
+  const [m2, t2] = await pos();
+  expect.ok(Math.abs(m2 - 0.63) < 0.05 && Math.abs(t2 - 2.13) < 0.08, `dòng con: dấu lùi 0,63 cm, chữ vẫn cách dấu 1,5 cm (${m2}, ${t2})`);
 };

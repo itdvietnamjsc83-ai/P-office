@@ -416,6 +416,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const ps = kid(ws, 'pageSetup');
     if (ps) {
       if (at(ps, 'orientation') === 'landscape') sd.setup.orient = 'landscape';
+      if (at(ps, 'pageOrder') === 'overThenDown') sd.setup.pageOrder = 'overThenDown';
+      const er = at(ps, 'errors'); if (er === 'blank' || er === 'dash' || er === 'NA') sd.setup.errorsAs = er;
       const pid = atn(ps, 'paperSize'); const paper = (Object.keys(PAPER_ID) as Setup['paper'][]).find((k) => PAPER_ID[k] === pid); if (paper) sd.setup.paper = paper;
       if (sd.setup.scale === 'fitSheet') { const fw = atn(ps, 'fitToWidth') ?? 1, fh = atn(ps, 'fitToHeight') ?? 1; if (fw === 1 && fh === 0) sd.setup.scale = 'fitCols'; else if (fw === 0 && fh === 1) sd.setup.scale = 'fitRows'; }
       const fpn = at(ps, 'firstPageNumber'); if (fpn && at(ps, 'useFirstPageNumber') === '1') sd.setup.firstPage = fpn;
@@ -426,7 +428,11 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const cb = kids(kid(ws, 'colBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     if (rb.length || cb.length) sd.breaks = { rows: rb, cols: cb };
     if (printAreas[si]) sd.setup.printArea = printAreas[si].replace(/^.*!/, '').replace(/\$/g, '');
-    sd.setup.titleRows = ''; if (printTitles[si]) { const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`; }
+    sd.setup.titleRows = ''; if (printTitles[si]) {
+      // Print_Titles: 'Trang'!$A:$B,'Trang'!$1:$2 (cột và/hoặc hàng)
+      const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`;
+      const mc = /!\$?([A-Z]{1,3}):\$?([A-Z]{1,3})(?![\d$A-Z])/.exec(printTitles[si]); if (mc) sd.setup.titleCols = `$${mc[1]}:$${mc[2]}`;
+    }
     // thành phần chưa hỗ trợ của trang
     const extra: string[] = [];
     if (splitRaw && (splitRaw.xs > 0 || splitRaw.ys > 0)) { const a = geomOf(sd).toAnchor(Math.max(0, splitRaw.xs), Math.max(0, splitRaw.ys)); sd.split = { r: splitRaw.ys > 0 ? a.row : 0, c: splitRaw.xs > 0 ? a.col : 0 }; }
@@ -689,7 +695,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const cfXml: string[] = []; let prio = 1;
     (sd.cf ?? []).forEach((x) => {
       const sq = refOf(x);
-      if (x.type === 'gt' || x.type === 'lt') { const d = styles.dxf('<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="cellIs" dxfId="${d}" priority="${prio++}" operator="${x.type === 'gt' ? 'greaterThan' : 'lessThan'}"><formula>${x.v ?? 0}</formula></cfRule></conditionalFormatting>`); }
+      if (x.type === 'gt' || x.type === 'lt') { const d = styles.dxf(x.type === 'gt' ? '<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>' : '<dxf><font><color rgb="FF9C5700"/></font><fill><patternFill><bgColor rgb="FFFFEB9C"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="cellIs" dxfId="${d}" priority="${prio++}" operator="${x.type === 'gt' ? 'greaterThan' : 'lessThan'}"><formula>${x.v ?? 0}</formula></cfRule></conditionalFormatting>`); }
       else if (x.type === 'bar') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="dataBar" priority="${prio++}"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>`);
       else if (x.type === 'scale') cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="colorScale" priority="${prio++}"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>`);
       else if (x.type === 'dup') { const d = styles.dxf('<dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>'); cfXml.push(`<conditionalFormatting sqref="${sq}"><cfRule type="duplicateValues" dxfId="${d}" priority="${prio++}"/></conditionalFormatting>`); }
@@ -726,12 +732,19 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
     if (st.scale === 'fitCols') psAttrs.push('fitToWidth="1"', 'fitToHeight="0"'); else if (st.scale === 'fitRows') psAttrs.push('fitToWidth="0"', 'fitToHeight="1"'); else if (st.scale === 'fitSheet') psAttrs.push('fitToWidth="1"', 'fitToHeight="1"');
     if (st.firstPage && st.firstPage !== 'Tự động' && !isNaN(+st.firstPage)) psAttrs.push(`firstPageNumber="${+st.firstPage}"`, 'useFirstPageNumber="1"');
+    if (st.pageOrder === 'overThenDown') psAttrs.push('pageOrder="overThenDown"');
+    if (st.errorsAs && st.errorsAs !== 'displayed') psAttrs.push(`errors="${st.errorsAs}"`);
     parts.pageSetup = `<pageSetup ${psAttrs.join(' ')}/>`;
     if (st.header || st.footer) parts.headerFooter = `<headerFooter>${st.header ? `<oddHeader>&amp;C${esc(hfToP(st.header))}</oddHeader>` : ''}${st.footer ? `<oddFooter>&amp;C${esc(hfToP(st.footer))}</oddFooter>` : ''}</headerFooter>`;
     if (sd.breaks?.rows.length) parts.rowBreaks = `<rowBreaks count="${sd.breaks.rows.length}" manualBreakCount="${sd.breaks.rows.length}">${sd.breaks.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
     if (sd.breaks?.cols.length) parts.colBreaks = `<colBreaks count="${sd.breaks.cols.length}" manualBreakCount="${sd.breaks.cols.length}">${sd.breaks.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
     if (st.printArea) definedNames.push(`<definedName name="_xlnm.Print_Area" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(absRef(st.printArea))}</definedName>`);
-    if (st.titleRows && /^\$?\d+:\$?\d+$/.test(st.titleRows)) definedNames.push(`<definedName name="_xlnm.Print_Titles" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(st.titleRows.replace(/\$?(\d+):\$?(\d+)/, '$$$1:$$$2'))}</definedName>`);
+    {
+      const tt: string[] = [];
+      const mc = /^\$?([A-Z]{1,3}):\$?([A-Z]{1,3})$/i.exec(st.titleCols ?? ''); if (mc) tt.push(`${quoteSheet(sd.name)}!$${mc[1].toUpperCase()}:$${mc[2].toUpperCase()}`);
+      const mr = /^\$?(\d+):\$?(\d+)$/.exec(st.titleRows ?? ''); if (mr) tt.push(`${quoteSheet(sd.name)}!$${mr[1]}:$${mr[2]}`);
+      if (tt.length) definedNames.push(`<definedName name="_xlnm.Print_Titles" localSheetId="${si}">${esc(tt.join(','))}</definedName>`);
+    }
     // --- ghi chú (comments + vmlDrawing)
     const notes = Object.entries(sd.cells).filter(([, c]) => c.note).map(([a, c]) => [a, c.note!] as const);
     const cRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('comments'));

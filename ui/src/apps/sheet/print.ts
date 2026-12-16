@@ -13,7 +13,7 @@ import { PX_PER_MM, expandHfCodes, splitHf } from '../../shell/print';
 export const HEAD_W = 40, HEAD_H = 24; // tiêu đề hàng/cột (px) như trên lưới
 export interface SheetPage {
   /** các hàng/cột (chỉ số) in trên trang, theo thứ tự; titleRows: hàng tiêu đề lặp lại ở đầu */
-  rowList: number[]; colList: number[]; titleRows: number[];
+  rowList: number[]; colList: number[]; titleRows: number[]; titleCols: number[];
   /** tương thích với các khung nhìn cũ: ô đầu và số hàng/cột */
   r: number; c: number; rows: number; cols: number;
 }
@@ -28,6 +28,14 @@ export function parseArea(s: string): { r0: number; c0: number; r1: number; c1: 
   return { r0: Math.min(a[0], b[0]), r1: Math.max(a[0], b[0]), c0: Math.min(a[1], b[1]), c1: Math.max(a[1], b[1]) };
 }
 /** "$1:$2" → [0, 1] */
+/** "$A:$B" → [0, 1] (tối đa 20 cột) */
+export function parseTitleCols(s: string | undefined): number[] {
+  const m = /\$?([A-Z]{1,3})\s*:\s*\$?([A-Z]{1,3})/i.exec(s ?? ''); if (!m) return [];
+  const idx = (t: string) => t.toUpperCase().split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  const a = idx(m[1]), b = idx(m[2]); const out: number[] = [];
+  for (let c = Math.min(a, b); c <= Math.max(a, b) && out.length < 20; c++) out.push(c);
+  return out;
+}
 export function parseTitleRows(s: string): number[] {
   const m = /\$?(\d+)\s*:\s*\$?(\d+)/.exec(s ?? ''); if (!m) return [];
   const a = +m[1] - 1, b = +m[2] - 1; const out: number[] = [];
@@ -65,18 +73,20 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const usableH = Math.max(60, (ph - (st.margins[0] + st.margins[2]) * 10) * PX_PER_MM);
   const rg = printRange(sd);
   const titleRows = parseTitleRows(st.titleRows).filter((r) => r < rg.r0 || r <= rg.r1);
-  const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0) cols.push(c);
+  const titleCols = parseTitleCols(st.titleCols).filter((c) => c <= rg.c1 && cw(sd, c) > 0);
+  const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0 && !titleCols.includes(c)) cols.push(c);
   const rows: number[] = []; for (let r = rg.r0; r <= rg.r1; r++) if (rh(sd, r) > 0 && !hidden.has(r) && !titleRows.includes(r)) rows.push(r);
   const headW = st.headings ? HEAD_W : 0, headH = st.headings ? HEAD_H : 0;
   const titleH = titleRows.reduce((a, r) => a + rh(sd, r), 0);
-  const totalW = cols.reduce((a, c) => a + cw(sd, c), 0) + headW;
+  const titleW = titleCols.reduce((a, c) => a + cw(sd, c), 0);
+  const totalW = cols.reduce((a, c) => a + cw(sd, c), 0) + headW + titleW;
   const totalH = rows.reduce((a, r) => a + rh(sd, r), 0) + headH + titleH;
   let scale = 1;
   if (st.scale === 'fitSheet') scale = Math.min(1, usableW / totalW, usableH / totalH);
   else if (st.scale === 'fitCols') scale = Math.min(1, usableW / totalW);
   else if (st.scale === 'fitRows') scale = Math.min(1, usableH / totalH);
   scale = Math.max(0.1, Math.round(scale * 1000) / 1000);
-  const limW = usableW / scale - headW, limH = usableH / scale - headH - titleH;
+  const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
   const chunk = (list: number[], size: (i: number) => number, lim: number, breaks: number[] | undefined): number[][] => {
     const out: number[][] = []; let cur: number[] = []; let acc = 0;
     for (const i of list) {
@@ -90,10 +100,14 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const colChunks = chunk(cols, (c) => cw(sd, c), limW, sd.breaks?.cols);
   const rowChunks = chunk(rows, (r) => rh(sd, r), limH, sd.breaks?.rows);
   const pages: SheetPage[] = [];
-  for (const cc of colChunks) for (const rr of rowChunks) {
+  const add = (cc: number[], rr: number[]) => {
     const tr = rr.length && rr[0] > (titleRows[titleRows.length - 1] ?? -1) ? titleRows : [];
-    pages.push({ rowList: rr, colList: cc, titleRows: tr, r: rr[0] ?? 0, c: cc[0] ?? 0, rows: rr.length ? rr[rr.length - 1] - rr[0] + 1 : 0, cols: cc.length ? cc[cc.length - 1] - cc[0] + 1 : 0 });
-  }
+    const tc = cc.length && cc[0] > (titleCols[titleCols.length - 1] ?? -1) ? titleCols : [];
+    pages.push({ rowList: rr, colList: cc, titleRows: tr, titleCols: tc, r: rr[0] ?? 0, c: cc[0] ?? 0, rows: rr.length ? rr[rr.length - 1] - rr[0] + 1 : 0, cols: cc.length ? cc[cc.length - 1] - cc[0] + 1 : 0 });
+  };
+  // Thứ tự trang như Excel: mặc định xuống hết các hàng rồi mới sang cột kế; "overThenDown" = sang hết các cột rồi mới xuống
+  if (st.pageOrder === 'overThenDown') { for (const rr of rowChunks) for (const cc of colChunks) add(cc, rr); }
+  else for (const cc of colChunks) for (const rr of rowChunks) add(cc, rr);
   return { pages, pw, ph, scale, colChunks, rowChunks, cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1 };
 }
 
@@ -121,7 +135,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const st = sd.setup;
   const lay = layoutPages(sd, o.hidden);
   const rows = [...pg.titleRows, ...pg.rowList];
-  const cols = pg.colList;
+  const cols = [...(pg.titleCols ?? []), ...pg.colList];
   const colSet = new Set(cols), rowSet = new Set(rows);
   const covered = new Set<string>();
   sd.merges?.forEach((m) => { for (let r = m.r0; r <= m.r1; r++) for (let c = m.c0; c <= m.c1; c++) if (r !== m.r0 || c !== m.c0) covered.add(addr(r, c)); });
@@ -143,16 +157,18 @@ export function pageHtml(o: PageHtmlOpts): string {
       }
       const next = sd.cells[addr(r, c + 1)];
       const spill = !d.num && !cell?.s?.wrap && d.text.length > 0 && !mg && (!next || !next.v) ? 'overflow:visible;position:relative;z-index:1' : 'overflow:hidden';
-      const txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(d.text);
+      const shown = d.err && st.errorsAs && st.errorsAs !== 'displayed' ? { blank: '', dash: '--', NA: '#N/A' }[st.errorsAs] : d.text;
+      const txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(shown);
       return `<td${span} style="${styleCss(cell?.s, d.num)};${spill}">${txt}</td>`;
     }).join('');
     return `<tr style="height:${rh(sd, r)}px">${st.headings ? `<th>${r + 1}</th>` : ''}${tds}</tr>`;
   }).join('');
   // đối tượng nổi: biểu đồ, ảnh – theo px lưới, cắt theo vùng trang
-  let X0 = 0; for (let c = 0; c < (cols[0] ?? 0); c++) X0 += cw(sd, c);
+  let X0 = 0; for (let c = 0; c < (pg.colList[0] ?? 0); c++) X0 += cw(sd, c);
+  const titleW = (pg.titleCols ?? []).reduce((a, c) => a + cw(sd, c), 0);
   let Y0 = 0; for (let r = 0; r < (pg.rowList[0] ?? 0); r++) if (!o.hidden?.has(r)) Y0 += rh(sd, r);
-  const pageW = widthOf - (st.headings ? HEAD_W : 0), pageH = rows.reduce((a, r) => a + rh(sd, r), 0);
-  const offX = st.headings ? HEAD_W : 0, offY = (st.headings ? HEAD_H : 0) + pg.titleRows.reduce((a, r) => a + rh(sd, r), 0);
+  const pageW = widthOf - (st.headings ? HEAD_W : 0) - titleW, pageH = rows.reduce((a, r) => a + rh(sd, r), 0);
+  const offX = (st.headings ? HEAD_W : 0) + titleW, offY = (st.headings ? HEAD_H : 0) + pg.titleRows.reduce((a, r) => a + rh(sd, r), 0);
   const objs: string[] = [];
   const place = (x: number, y: number, w: number, h: number, inner: string) => {
     const lx = x - X0, ly = y - Y0;

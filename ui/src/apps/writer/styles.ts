@@ -103,10 +103,10 @@ const paraDecl = (p: StylePara): string[] => {
   if (p.align) d.push(`text-align:${p.align}`);
   if (p.left !== undefined) d.push(`margin-left:${p.left}cm`);
   if (p.right !== undefined) d.push(`margin-right:${p.right}cm`);
-  const hang = p.first !== undefined && p.first < 0 ? -p.first : 0;
+  // Thụt lề như Word: lề trái = vị trí chữ (các dòng sau), thụt treo đẩy dòng đầu (và dấu đầu dòng) ra trái lề đó
   const box = p.border && (p.border.sides === 'box' || p.border.sides === 'left');
   if (p.first !== undefined) d.push(`text-indent:${p.first}cm`);
-  if (p.first !== undefined || p.border !== undefined) d.push(`padding-left:${box ? `calc(${hang}cm + 4pt)` : `${hang}cm`}`);
+  if (p.border !== undefined) d.push(`padding-left:${box ? '4pt' : '0'}`);
   if (p.before !== undefined) d.push(`margin-top:${p.before}pt`);
   if (p.after !== undefined) d.push(`margin-bottom:${p.after}pt`);
   if (p.exact) d.push(`line-height:${p.exact}pt`); else if (p.ls) d.push(`line-height:${lhCss(p.ls)}`);
@@ -152,7 +152,9 @@ export function styleCss(user: StyleDef[]): string {
     if (!p.num) return;
     const c = 'ps-' + cssId(id);
     counters.push(`${c} ${(p.num.start ?? 1) - 1}`);
-    out.push(`${R} ${sel}:not(li){counter-increment:${c}}`, `${R} ${sel}:not(li)::before{content:${numContent(p.num, c)};display:inline-block;${p.first !== undefined && p.first < 0 ? `min-width:${-p.first}cm` : 'margin-right:.4em'};text-indent:0}`);
+    // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
+    const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
+    out.push(`${R} ${sel}:not(li){counter-increment:${c}}`, `${R} ${sel}:not(li)::before{content:${numContent(p.num, c)};display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
   };
   for (const s of all) {
     if (s.builtin) {
@@ -193,7 +195,7 @@ export function styleOfEl(b: HTMLElement | null): string {
   if (b.classList.contains('caption')) return 'Caption';
   return 'Normal';
 }
-const PARA_INLINE = ['text-align', 'margin-left', 'margin-right', 'text-indent', 'padding-left', 'margin-top', 'margin-bottom', 'line-height'];
+const PARA_INLINE = ['text-align', 'margin-left', 'margin-right', 'text-indent', 'padding-left', '--hang', '--hgap', 'margin-top', 'margin-bottom', 'line-height'];
 const FONT_INLINE = ['font-family', 'font-size', 'font-weight', 'font-style', 'color', 'text-transform', 'letter-spacing', 'text-decoration-line', 'font-variant-caps', 'text-shadow'];
 /** Bỏ định dạng đoạn trực tiếp (như Word khi áp kiểu) để kiểu hiện đúng */
 export function clearDirect(el: HTMLElement, font = false) {
@@ -312,7 +314,7 @@ export function defFromBlock(b: HTMLElement, all: StyleDef[]): StyleDef {
   return { id: '', name: freshName(all), type: 'para', base, next: undefined, font: directFont(b), para: directPara(b), quick: true };
 }
 const KEY_CSS: Record<string, string[]> = {
-  align: ['text-align'], left: ['margin-left'], right: ['margin-right'], first: ['text-indent', 'padding-left'], before: ['margin-top'], after: ['margin-bottom'], ls: ['line-height'], exact: ['line-height'],
+  align: ['text-align'], left: ['margin-left', '--hang', '--hgap'], right: ['margin-right'], first: ['text-indent', 'padding-left', '--hang', '--hgap'],  before: ['margin-top'], after: ['margin-bottom'], ls: ['line-height'], exact: ['line-height'],
   outline: [],
   border: ['border-top', 'border-right', 'border-bottom', 'border-left', 'padding-top', 'padding-bottom', 'padding-right', 'padding-left'], shade: ['background-color'], num: [],
   family: ['font-family'], size: ['font-size'], bold: ['font-weight'], italic: ['font-style'], underline: ['text-decoration', 'text-decoration-line'], strike: ['text-decoration', 'text-decoration-line'],

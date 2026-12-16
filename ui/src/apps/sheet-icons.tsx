@@ -3,7 +3,7 @@ import {
   ClipboardPaste, Paintbrush, ArrowRightLeft, ClipboardList, FilePlus, Palette, Settings2, Sigma, Hash, ChevronsUp, ChevronsDown,
   ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
   ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
-  MessageSquare, Settings, Lock, LockOpen, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal,
+  MessageSquare, Settings, Lock, LockOpen, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal, RotateCcw, ChartColumn,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -86,6 +86,29 @@ export function FreezeIcon(p: { rows?: number; cols?: number; off?: boolean }) {
   );
 }
 
+/** Trang in có đường ngắt nét đứt (ngang/dọc), kèm dấu + hoặc × */
+function PageBreakSvg(p: { dir: 'h' | 'v' | 'both'; mark?: '+' | 'x' }) {
+  return (
+    <svg width={S} height={S} viewBox="0 0 16 16" aria-hidden fill="none">
+      <rect x={1.5} y={1.5} width={11} height={13} rx={1} stroke={GRAY} strokeWidth={0.8} />
+      {p.dir !== 'v' && <path d="M1.5 8h11" stroke={ACC} strokeWidth={1.1} strokeDasharray="2 1.4" />}
+      {p.dir !== 'h' && <path d="M7 1.5v13" stroke={ACC} strokeWidth={1.1} strokeDasharray="2 1.4" />}
+      {p.mark === '+' && <path d="M13.2 1.4v4.4M11 3.6h4.4" stroke={DARK} strokeWidth={0.8} />}
+      {p.mark === 'x' && <path d="M11.4 1.8l3.6 3.6M15 1.8l-3.6 3.6" stroke="#dc2626" strokeWidth={0.8} />}
+    </svg>
+  );
+}
+/** Vùng in: khung nét đứt quanh lưới ô; clear = thêm dấu × */
+function PrintAreaSvg(p: { clear?: boolean }) {
+  return (
+    <svg width={S} height={S} viewBox="0 0 16 16" aria-hidden fill="none">
+      <path d="M4 6h8M4 9h8M7 4v8M10 4v8" stroke={GRAY} strokeWidth={0.6} />
+      <rect x={2} y={2.5} width={11} height={11} stroke={ACC} strokeWidth={0.8} strokeDasharray="2 1.2" />
+      {p.clear && <path d="M11.4 10.4l3.6 3.6M15 10.4l-3.6 3.6" stroke="#dc2626" strokeWidth={0.8} />}
+    </svg>
+  );
+}
+
 /** Bộ biểu tượng dùng trong các menu thả xuống / menu chuột phải của Sheet */
 export const MI: Record<string, ReactNode> = {
   // Gộp ô
@@ -135,6 +158,10 @@ export const MI: Record<string, ReactNode> = {
   calcAuto: L(RefreshCw), calcManual: L(Hand), goal: L(Target), scenario: L(Layers), dataTable: L(Table2), name: L(Tag),
   cut: L(Scissors), copy: L(Copy), del: L(Trash2), link: L(Link2), unlink: L(Unlink), comment: L(MessageSquare), pick: L(ListChecks),
   protect: L(Lock), unprotect: L(LockOpen), hide: L(EyeOff), show: L(Eye), rename: L(Pencil), move: L(CopyPlus), setup: L(Printer), selectAll: L(CheckSquare), ungroup: L(Ungroup), freeze: L(Snowflake), eq: L(Equal),
+  // Trang in (Xem ngắt trang)
+  brkIns: <PageBreakSvg dir="both" mark="+" />, brkInsRow: <PageBreakSvg dir="h" mark="+" />, brkInsCol: <PageBreakSvg dir="v" mark="+" />, brkDel: <PageBreakSvg dir="both" mark="x" />,
+  brkReset: L(RotateCcw), areaSet: <PrintAreaSvg />, areaClear: <PrintAreaSvg clear />,
+  table: L(Table2), tableConvert: L(ArrowRightLeft), checkbox: L(CheckSquare), chart: L(ChartColumn),
 };
 
 /** Nút "Phân cách hàng nghìn" (như nút dấu phẩy của Excel): dấu phân cách lớn + 000 */

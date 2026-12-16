@@ -112,4 +112,67 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Con trỏ như Excel: mũi tên chỉ xuống ở tiêu đề cột, chỉ sang phải ở số hàng; đường chia vẫn là con trỏ kéo giãn');
   const cur = await page.evaluate(() => { const c = document.querySelectorAll('.cells thead th')[2], r = document.querySelector('.cells tbody th'); const g = (e) => getComputedStyle(e).cursor; return [g(c).includes('8 14'), g(r).includes('14 8'), g(c.querySelector('.col-rsz')), g(r.querySelector('.row-rsz'))].join('|'); });
   expect.equal(cur, 'true|true|col-resize|row-resize', 'con trỏ tiêu đề cột/hàng');
+
+  step('Sửa ô: bấm đúp vào ô rồi bấm tiếp trong ô chỉ đặt con trỏ, không thoát sửa; bấm ô khác mới lưu và thoát');
+  await page.click('td[data-a="H30"]'); await page.keyboard.type('Hà Nội 2026'); await page.keyboard.press('Enter');
+  await page.dblclick('td[data-a="H30"]');
+  const ib = await page.locator('td[data-a="H30"] .cell-input').boundingBox();
+  await page.mouse.click(ib.x + 22, ib.y + ib.height / 2); await page.waitForTimeout(100);
+  expect.equal(await page.locator('td[data-a="H30"] .cell-input').count(), 1, 'vẫn đang sửa sau khi bấm trong ô');
+  await page.keyboard.type('X');
+  await page.mouse.dblclick(ib.x + 60, ib.y + ib.height / 2); await page.waitForTimeout(100);
+  expect.equal(await page.$eval('.cell-input', (i) => i.value), 'HàX Nội 2026', 'bấm đúp trong ô không nạp lại nội dung cũ');
+  await page.click('td[data-a="J32"]'); await page.waitForTimeout(100);
+  expect.equal(`${await page.locator('.cell-input').count()}|${await page.locator('td[data-a="H30"]').innerText()}`, '0|HàX Nội 2026', 'bấm ô khác: lưu và thoát sửa');
+
+  step('Xem ngắt trang: màu ô như chế độ thường; khung trang khớp đúng cột/hàng thật');
+  await page.click('.st-view[title="Xem ngắt trang"]'); await page.waitForTimeout(200);
+  const bgs = await page.evaluate(() => [getComputedStyle(document.querySelector('.grid')).backgroundColor, getComputedStyle(document.querySelector('td[data-a="G20"]')).backgroundColor].join('|'));
+  expect.equal(bgs, 'rgba(0, 0, 0, 0)|rgba(0, 0, 0, 0)', 'không phủ nền xám');
+  const fit = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.page-wm')]; if (!boxes.length) return 'không có khung trang';
+    const tds = [...document.querySelectorAll('.cells td[data-a]')].map((t) => t.getBoundingClientRect());
+    const near = (v, list) => list.some((x) => Math.abs(x - v) <= 2);
+    const xs = tds.flatMap((t) => [t.left, t.right]), ys = tds.flatMap((t) => [t.top, t.bottom]);
+    return boxes.every((d) => { const b = d.getBoundingClientRect(); return near(b.left, xs) && near(b.right, xs) && near(b.top, ys) && near(b.bottom, ys); }) ? 'khớp' : boxes.map((d) => JSON.stringify(d.getBoundingClientRect())).join(' ');
+  });
+  expect.equal(fit, 'khớp', 'cạnh khung trang trùng cạnh ô');
+
+  step('Xem ngắt trang › chuột phải: chèn/bỏ ngắt trang tại ô vừa bấm, đặt lại, vùng in');
+  await page.click('td[data-a="C8"]', { button: 'right' }); await page.waitForTimeout(100);
+  await page.getByText('Chèn ngắt trang tại ô C8').click(); await page.waitForTimeout(150);
+  const nPages = await page.$$eval('.page-wm', (d) => d.length);
+  expect.ok(nPages >= 4, 'chèn ngắt ngang + dọc tạo thêm trang: ' + nPages);
+  await page.click('td[data-a="C8"]', { button: 'right' }); await page.getByText('Đặt lại tất cả ngắt trang').click(); await page.waitForTimeout(150);
+  expect.ok((await page.$$eval('.page-wm', (d) => d.length)) < nPages, 'đặt lại ngắt trang');
+  await page.click('.st-view[title="Thường"]');
+
+  step('Chèn cột/hàng giữa vùng có viền: cột/hàng mới lấy viền như Excel; chuột phải tiêu đề cột ngoài vùng chọn thì chèn đúng cột đó');
+  await page.click('td[data-a="P3"]'); await page.click('td[data-a="S8"]', { modifiers: ['Shift'] });
+  await page.click('.tabs button:text-is("Trang đầu")').catch(() => {});
+  await page.click('.ribbon button[title^="Viền ô"]'); await page.locator('.popup-menu button, [role=menu] button').filter({ hasText: 'Tất cả viền' }).first().click();
+  await page.click('td[data-a="A30"]');
+  const thR = page.locator('.cells thead th').filter({ hasText: /^R$/ }).first();
+  await thR.click({ button: 'right' }); await page.getByText('Chèn cột', { exact: true }).click(); await page.waitForTimeout(150);
+  const bd = (a) => page.$eval(`td[data-a="${a}"]`, (e) => e.style.borderLeft && e.style.borderTop ? 'viền' : 'trống');
+  expect.equal(`${await bd('R5')}|${await bd('S5')}|${await bd('T5')}|${await bd('U5')}`, 'viền|viền|viền|trống', 'cột R mới có viền, vùng dời sang phải đúng 1 cột');
+
+  step('Thiết lập trang › Trang tính: chọn hàng lặp lại bằng chuột; thứ tự trang có hình minh họa');
+  await page.click('.tabs button:text-is("Bố cục trang")');
+  await page.click('.ribbon .rb-launch[title="Mở hộp thoại Thiết lập trang"]');
+  await page.click('.dlg .seg button:has-text("Trang tính")');
+  expect.equal(await page.$$eval('.po-card svg', (x) => x.length), 2, 'hai hình minh họa thứ tự trang');
+  await page.click('.ref-field:has-text("Hàng lặp lại") .icon-btn'); await page.waitForSelector('.pick-bar');
+  const rTh = (n) => page.locator('.cells tbody tr th').filter({ hasText: new RegExp('^' + n + '$') }).first();
+  await rTh(1).click(); await rTh(2).click({ modifiers: ['Shift'] });
+  expect.equal(await page.$eval('.pick-bar input', (i) => i.value), '$1:$2', 'chọn hàng 1–2 trên lưới');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  expect.equal(await page.$eval('.ref-field:has-text("Hàng lặp lại") input', (i) => i.value), '$1:$2', 'quay về hộp thoại giữ giá trị');
+  await page.click('.dlg .btn:has-text("Hủy")');
+
+  step('Trang tính: Ctrl + bấm tab (Mac: sự kiện chuột phải có Ctrl) thêm vào nhóm, không mở menu');
+  await page.evaluate(() => { const t = document.querySelectorAll('.sheet-tabs button:not(.add)')[1]; t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, button: 0 })); });
+  await page.waitForTimeout(100);
+  expect.equal(`${await page.$$eval('.sheet-tabs button.grouped', (x) => x.length)}|${await page.locator('[role=menu]').count()}`, '2|0', 'nhóm 2 trang tính, không mở menu');
+  await page.click('.sheet-tabs button:not(.add) >> nth=0');
 };

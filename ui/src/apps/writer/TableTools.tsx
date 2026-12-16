@@ -123,22 +123,39 @@ export function setCellBorders(cells: HTMLTableCellElement[], kind: CellBorderKi
 }
 
 const newCell = (tag: string) => { const n = document.createElement(tag); n.innerHTML = '<br>'; return n; };
-export function insertRowAt(t: HTMLTableElement, at: number) {
+/** Ô mới mang định dạng của ô mẫu (nền, viền, căn, kiểu đoạn) nhưng không chép chữ – như Word khi chèn hàng/cột */
+const cellLike = (src: HTMLTableCellElement | null | undefined, tag: string) => {
+  const n = document.createElement(tag);
+  if (src) {
+    const st = src.getAttribute('style'); if (st) n.setAttribute('style', st);
+    const cls = src.className.replace(/\btsel\b/g, '').trim(); if (cls) n.className = cls;
+    const p0 = src.querySelector('p, h1, h2, h3, h4, h5, h6');
+    if (p0) { const np = document.createElement(p0.tagName.toLowerCase()); const ps = p0.getAttribute('style'); if (ps) np.setAttribute('style', ps); if (p0.className) np.className = p0.className; np.innerHTML = '<br>'; n.appendChild(np); return n; }
+  }
+  n.innerHTML = '<br>';
+  return n;
+};
+/** Chèn hàng trước hàng thứ at; from: hàng lấy định dạng (mặc định hàng ngay trên chỗ chèn, như Word) */
+export function insertRowAt(t: HTMLTableElement, at: number, from?: number) {
   const rows = rowsOf(t);
   const ref = rows[Math.min(at, rows.length - 1)] ?? rows[0];
+  const src = rows[Math.max(0, Math.min(rows.length - 1, from ?? (at > 0 ? at - 1 : 0)))];
   const n = colCount(t);
   const tr = document.createElement('tr');
-  for (let i = 0; i < n; i++) tr.appendChild(newCell('td'));
+  const srcStyle = src?.getAttribute('style'); if (srcStyle) tr.setAttribute('style', srcStyle);
+  for (let i = 0; i < n; i++) { const sc = src ? cellAt(src, i) : null; tr.appendChild(cellLike(sc, 'td')); }
   if (at >= rows.length) ref.parentElement!.appendChild(tr);
   else ref.parentElement!.insertBefore(tr, ref);
   return tr;
 }
-export function insertColAt(t: HTMLTableElement, at: number) {
+/** Chèn cột trước cột thứ at; from: cột lấy định dạng (mặc định cột ngay bên trái chỗ chèn) */
+export function insertColAt(t: HTMLTableElement, at: number, from?: number) {
+  const fi = from ?? (at > 0 ? at - 1 : 0);
   rowsOf(t).forEach((r) => {
     const ref = cellAt(r, at);
     const tag = (ref ?? r.cells[r.cells.length - 1])?.tagName === 'TH' ? 'th' : 'td';
-    const n = newCell(tag);
-    if (tag === 'th') n.textContent = 'Cột mới';
+    const n = cellLike(cellAt(r, fi) ?? ref, tag);
+    if (tag === 'th') { n.textContent = 'Cột mới'; }
     r.insertBefore(n, ref ?? null);
   });
   t.querySelector('colgroup')?.remove();

@@ -17,7 +17,7 @@ import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
 import { allStyles, applyStyle, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
-import { ManageStylesDialog, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
+import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
 import type { Miss } from '../shell/spell';
@@ -41,7 +41,7 @@ import {
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontsInHtml, useFontList } from '../shell/fonts';
@@ -358,6 +358,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const allSt = useMemo(() => allStyles(userStyles), [userStyles]);
   const allStRef = useRef(allSt); allStRef.current = allSt;
   const [styleDlg, setStyleDlg] = useState<{ init: StyleDef; isNew: boolean; from?: HTMLElement[] } | null>(null);
+  /** Vị trí dấu đầu dòng/số và chữ của đoạn đang chọn (kiểu có đánh số) */
+  const [numPos, setNumPos] = useState<{ blocks: HTMLElement[]; styleId: string; left: number; first: number; scope: 'para' | 'style' } | null>(null);
   const [manageSt, setManageSt] = useState(false);
   /* chính tả: các nút chữ trong thân tài liệu tại thời điểm mở hộp thoại */
   const spellNodes = useRef<Text[]>([]);
@@ -611,7 +613,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const onInput = (e: Event) => {
       if (bodyRef.current?.contains(e.target as Node) || coverRef.current?.contains(e.target as Node) || (e.target as HTMLElement)?.closest?.('.hf-block')) bumpChange();
       clearTimeout(t);
-      t = window.setTimeout(() => { relayoutRef.current(); analyse(); }, 120);
+      t = window.setTimeout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
     const cs = () => setComposing(true), ce = () => setComposing(false);
@@ -629,6 +631,30 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     bumpChange();
     requestAnimationFrame(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); });
   };
+  /* ---------- gỡ những gì đã chèn: liên kết, chú thích cuối trang ---------- */
+  /** Bỏ liên kết: giữ chữ, gỡ thẻ a (một liên kết hoặc mọi liên kết trong vùng chọn) */
+  const unwrapLink = (a: HTMLElement) => { const par = a.parentNode; if (!par) return; while (a.firstChild) par.insertBefore(a.firstChild, a); a.remove(); };
+  const unlinkSelection = () => {
+    const sel = window.getSelection(); const r = sel?.rangeCount ? sel.getRangeAt(0) : savedRange.current;
+    const root = bodyRef.current; if (!r || !root) return;
+    const anc = (r.commonAncestorContainer as Element).closest?.('a[href]') ?? (r.commonAncestorContainer.parentElement?.closest('a[href]') as HTMLElement | null);
+    const list = new Set<HTMLElement>(); if (anc && root.contains(anc)) list.add(anc as HTMLElement);
+    root.querySelectorAll<HTMLElement>('a[href]').forEach((a) => { if (r.intersectsNode(a)) list.add(a); });
+    if (!list.size) { notify('Chữ đang chọn không có liên kết.'); return; }
+    list.forEach(unwrapLink); afterChange(); notify(`Đã bỏ ${list.size} liên kết (giữ nguyên chữ).`);
+  };
+  /** Chú thích cuối trang như Word: xóa số chú thích trong bài thì nội dung chú thích bị xóa theo, các số còn lại đánh lại 1, 2, 3… */
+  const fnState = useRef(footnotes); fnState.current = footnotes;
+  const syncFootnotes = () => {
+    const ed = bodyRef.current; const f = fnState.current; if (!ed || !f.length) return;
+    const refs = Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref'));
+    if (refs.length >= f.length) return;
+    const keep = refs.map((r, i) => f[(parseInt(r.textContent ?? '', 10) || 0) - 1] ?? `Nội dung chú thích ${i + 1}`);
+    refs.forEach((r, i) => (r.textContent = String(i + 1)));
+    setFootnotes(keep);
+  };
+  const syncFnRef = useRef(syncFootnotes); syncFnRef.current = syncFootnotes;
+  const removeFootnote = (sup: HTMLElement) => { const nx = sup.nextSibling; if (nx?.nodeType === 3 && nx.textContent === '\u200B') nx.remove(); sup.remove(); syncFootnotes(); afterChange(); };
   /* ---------- mở / lưu DOCX ---------- */
   const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
   const metaJson = JSON.stringify({ setup, hf, footnotes, track, comments, border: borders.body, headNum, userStyles });
@@ -955,6 +981,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const blocks = selBlocks();
     const init = blocks[0] ? defFromBlock(blocks[0], allSt) : { id: '', name: 'Kiểu mới', base: 'Normal', font: {}, para: {}, quick: true };
     setStyleDlg({ init, isNew: true, from: blocks });
+  };
+  /** Đoạn đang chọn có dấu đầu dòng/số theo kiểu → mở "Vị trí dấu và chữ" (như Điều chỉnh thụt lề danh sách của Word) */
+  const numPosTarget = () => { const b = selBlocks().filter((x) => x.tagName !== 'LI'); const id = b[0] ? styleOfEl(b[0]) : ''; return b.length && styleMarker(id, allSt) ? { b, id } : null; };
+  const openNumPos = () => {
+    const t = numPosTarget(); if (!t) return;
+    const cs = getComputedStyle(t.b[0]), cmOf = (px: string) => Math.round((parseFloat(px) / 37.795) * 100) / 100;
+    setNumPos({ blocks: t.b, styleId: t.id, left: cmOf(cs.marginLeft), first: cmOf(cs.textIndent), scope: 'para' });
+  };
+  const applyNumPos = () => {
+    if (!numPos) return;
+    const { left, first } = numPos;
+    if (numPos.scope === 'style') {
+      const d = allSt.find((x) => x.id === numPos.styleId);
+      if (d) { numPos.blocks.forEach((b) => { b.style.removeProperty('margin-left'); b.style.removeProperty('text-indent'); setHang(b, undefined); }); setNumPos(null); saveStyle({ ...d, para: { ...d.para, left, first } }, false); return; }
+    }
+    numPos.blocks.forEach((b) => { b.style.marginLeft = left + 'cm'; b.style.textIndent = first ? first + 'cm' : ''; b.style.paddingLeft = ''; setHang(b, first < 0 ? -first : 0); });
+    setNumPos(null); restore(); refresh(); afterChange();
+    notify(`Đã đặt vị trí dấu và chữ cho ${numPos.blocks.length} đoạn.`);
   };
   const saveStyle = (d: StyleDef, isNew: boolean, from?: HTMLElement[], o?: StyleSaveOpts) => {
     const def: StyleDef = { ...d, id: d.id || makeStyleId(d.name, allSt), mod: true };
@@ -1292,10 +1336,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const cEnd = cells.map((x) => colIndex(x) + (x.colSpan || 1) - 1);
     const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
     switch (kind) {
-      case 'rowAbove': insertRowAt(t, Math.min(...rIdx)); break;
-      case 'rowBelow': insertRowAt(t, Math.max(...rIdx) + 1); break;
-      case 'colLeft': insertColAt(t, Math.min(...cStart)); break;
-      case 'colRight': insertColAt(t, Math.max(...cEnd) + 1); break;
+      case 'rowAbove': insertRowAt(t, Math.min(...rIdx), Math.min(...rIdx)); break;
+      case 'rowBelow': insertRowAt(t, Math.max(...rIdx) + 1, Math.max(...rIdx)); break;
+      case 'colLeft': insertColAt(t, Math.min(...cStart), Math.min(...cStart)); break;
+      case 'colRight': insertColAt(t, Math.max(...cEnd) + 1, Math.max(...cEnd)); break;
       case 'delRow': deleteRows(t, rIdx); break;
       case 'delCol': deleteCols(t, range(Math.min(...cStart), Math.max(...cEnd))); break;
       case 'delTable': t.remove(); break;
@@ -1962,11 +2006,41 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     e.preventDefault();
     const items: MenuItem[] = [];
     const tc = t.closest('.toc[data-toc]') as HTMLElement | null;
-    if (tc) {
+    if (tc?.dataset.tof) {
+      items.push({ header: true, label: `Danh mục ${tc.dataset.tof === 'Bảng' ? 'bảng' : 'hình'}` });
+      items.push({ label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current(); afterChange(); } });
+      items.push({ label: `Xóa danh mục ${tc.dataset.tof === 'Bảng' ? 'bảng' : 'hình'}`, onClick: () => { tc.remove(); afterChange(); } });
+      items.push({ sep: true });
+    } else if (tc) {
       items.push({ header: true, label: 'Mục lục' });
       items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
       items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const link = t.closest('a[href]') as HTMLAnchorElement | null;
+    if (link && bodyRef.current?.contains(link)) {
+      items.push({ header: true, label: 'Liên kết' });
+      items.push({ label: 'Mở liên kết', onClick: () => { const h = link.getAttribute('href') ?? ''; if (/^https?:|^mailto:/i.test(h)) window.open(h, '_blank'); else document.getElementById(decodeURIComponent(h.replace(/^#/, '')))?.scrollIntoView({ behavior: 'smooth' }); } });
+      items.push({ label: 'Bỏ liên kết', onClick: () => { unwrapLink(link); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const fn = t.closest('sup.fnref') as HTMLElement | null;
+    if (fn && bodyRef.current?.contains(fn)) {
+      items.push({ header: true, label: 'Chú thích cuối trang' });
+      items.push({ label: 'Xóa chú thích cuối trang', onClick: () => removeFootnote(fn) });
+      items.push({ sep: true });
+    }
+    const brk = t.closest('.brk') as HTMLElement | null;
+    if (brk && bodyRef.current?.contains(brk)) {
+      const kind = brk.dataset.brk === 'col' ? 'ngắt cột' : brk.dataset.brk === 'page' ? 'ngắt trang' : 'ngắt section';
+      items.push({ header: true, label: 'Ngắt' });
+      items.push({ label: `Xóa ${kind}`, onClick: () => { brk.remove(); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const hr = t.closest('hr') as HTMLElement | null;
+    if (hr && bodyRef.current?.contains(hr)) {
+      items.push({ label: 'Xóa đường kẻ ngang', onClick: () => { hr.remove(); afterChange(); } });
       items.push({ sep: true });
     }
     const ob = objOf(t);
@@ -2033,6 +2107,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { sep: true },
       { label: 'Phông chữ…', shortcut: 'Ctrl+D', onClick: () => setDialog('font') },
       { label: 'Đoạn văn…', onClick: () => setDialog('para') },
+      ...(numPosTarget() ? [{ label: 'Vị trí dấu và chữ…', onClick: openNumPos }] : []),
       { label: 'Nhận xét mới', onClick: addComment },
       { label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
     );
@@ -2268,7 +2343,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit({ el: null }); } }),
           big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: () => void insertScreenshot() }),
         ] },
-        { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
+        { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link'), menu: () => [{ label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') }, { label: 'Bỏ liên kết khỏi chữ đang chọn', onClick: unlinkSelection }] })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
         { id: 'hf', label: 'Đầu & chân trang', items: [stack(
           [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => hfGallery('hdr', [{ sep: true }, { label: 'Sửa đầu trang (thiết kế tự do)', icon: lucideMenuIcon(Pencil), onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'hdr' }) }, { label: 'Xóa đầu trang', icon: lucideMenuIcon(Eraser), onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }]) })],
           [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr', [{ sep: true }, { label: 'Sửa chân trang (thiết kế tự do)', icon: lucideMenuIcon(Pencil), onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'ftr' }) }, { label: 'Xóa chân trang', icon: lucideMenuIcon(Eraser), onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }]) })],
@@ -2359,11 +2434,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             return ns.map((n) => ({ label: n === 1 ? 'Mục lục tự động – chỉ cấp 1' : n === mx && mx > 3 ? `Mục lục tự động – đủ ${n} cấp đang có` : `Mục lục tự động – ${n} cấp`, icon: tocMenuIcon(n),
               onClick: () => { insertHTML(`<div class="toc" contenteditable="false" data-toc="${n}"></div><p><br></p>`); setTimeout(() => relayoutRef.current(), 0); } })); })(),
           { sep: true },
-          { label: 'Xóa mục lục', onClick: () => { bodyRef.current?.querySelectorAll('.toc').forEach((t) => t.remove()); afterChange(); } },
+          { label: 'Xóa mục lục', onClick: () => { bodyRef.current?.querySelectorAll('.toc:not([data-tof])').forEach((t) => t.remove()); afterChange(); } },
           { label: 'Mục lục tự cập nhật khi sửa đề mục hoặc khi số trang thay đổi', disabled: true },
         ] })] },
         { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>\u200B`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
-        { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, menu: [{ label: 'Chú thích bảng', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } }, { label: 'Chú thích hình', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Hình\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Hình ${n}. Mô tả</p>`); } }], onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current?.(); afterChange(); notify('Đã cập nhật danh mục.'); } }] })])] },
+        { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, menu: [{ label: 'Chú thích bảng', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } }, { label: 'Chú thích hình', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Hình\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Hình ${n}. Mô tả</p>`); } }], onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current?.(); afterChange(); notify('Đã cập nhật danh mục.'); } }, { label: 'Xóa danh mục hình, bảng', onClick: () => { const l = bodyRef.current?.querySelectorAll('.toc[data-tof]'); if (!l?.length) return notify('Tài liệu chưa có danh mục hình, bảng.'); l.forEach((t) => t.remove()); afterChange(); } }] })])] },
         { id: 'cite', label: 'Trích dẫn', items: [stack([sm({ id: 'cite', label: 'Chèn trích dẫn', icon: BookOpen, onClick: soon('Trích dẫn (P2)') })], [sm({ id: 'biblio', label: 'Tài liệu tham khảo', icon: FileStack, onClick: soon('Tài liệu tham khảo (P2)') })])] },
       ],
     },
@@ -2548,7 +2623,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     tabs.push(
       { id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
         { id: 'tstyles', label: 'Kiểu bảng', items: [{ type: 'gallery', width: 260, entries: [
-          { label: 'Lưới', style: { fontSize: 11 }, onClick: tableStyle('t-grid') },
+          { label: 'Lưới thường (bỏ màu)', style: { fontSize: 11 }, onClick: tableStyle('t-grid') },
           { label: 'Tiêu đề xanh', style: { fontSize: 11, color: '#3C81B5', fontWeight: 700 }, onClick: tableStyle('t-blue') },
           { label: 'Dải màu', style: { fontSize: 11, color: '#0F766E', fontWeight: 700 }, onClick: tableStyle('t-band') },
         ] }] },
@@ -3153,6 +3228,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         onDefault={(f, scope) => { const v = { family: f.family, size: f.size }; setDocFont(v); if (scope === 'all') { try { localStorage.setItem('poffice.writer.font', JSON.stringify(v)); } catch { /* bỏ qua */ } } notify(`Phông mặc định: ${f.family}, ${String(f.size).replace('.', ',')} pt${scope === 'all' ? ' (mọi tài liệu mới)' : ' (tài liệu này)'}.`); }} />}
       {dialog === 'para' && <ParaDialog blocks={selBlocks()} MM={MM} onClose={() => setDialog(null)} onDone={() => { setDialog(null); afterChange(); }} onTabs={() => setTabsDlg(true)}
         onDefault={(st, scope) => { setParaDef(st); if (scope === 'all') { try { localStorage.setItem('poffice.writer.para', JSON.stringify(st)); } catch { /* bỏ qua */ } } notify('Đã đặt thụt lề và giãn cách mặc định cho đoạn văn thường.'); }} />}
+      {numPos && (
+        <Dialog title="Vị trí dấu đầu dòng/số và chữ" onClose={() => setNumPos(null)} width={520}
+          footer={<><button className="btn" onClick={() => setNumPos(null)}>Hủy</button><button className="btn primary" onClick={applyNumPos}>Đồng ý</button></>}>
+          <div className="sd-grid">
+            <NumPosFields marker={styleMarker(numPos.styleId, allSt)} left={numPos.left} first={numPos.first} onChange={(left, first) => setNumPos({ ...numPos, left, first })} />
+            <div className="sd-f wide">Áp dụng cho
+              <div className="sd-row">
+                <button type="button" className={'sd-chip' + (numPos.scope === 'para' ? ' on' : '')} onClick={() => setNumPos({ ...numPos, scope: 'para' })}>{numPos.blocks.length > 1 ? `${numPos.blocks.length} đoạn đang chọn` : 'Đoạn đang chọn'}</button>
+                <button type="button" className={'sd-chip' + (numPos.scope === 'style' ? ' on' : '')} onClick={() => setNumPos({ ...numPos, scope: 'style' })}>Mọi đoạn dùng kiểu “{allSt.find((x) => x.id === numPos.styleId)?.name ?? numPos.styleId}”</button>
+              </div>
+            </div>
+            <p className="sd-hint wide">Dòng con: chọn đoạn rồi bấm Cấp 2, Cấp 3… (dấu lùi vào, chữ vẫn cách dấu như cũ). Chỉnh cho cả kiểu để mọi đoạn cùng kiểu đổi theo.</p>
+          </div>
+        </Dialog>
+      )}
       {styleDlg && <StyleDialog init={styleDlg.init} isNew={styleDlg.isNew} all={allSt} fonts={FONTS} doc={{ family: docFont?.family ?? fp.body, size: docFont?.size ?? 13 }} accent={pal.c[0]} onClose={() => setStyleDlg(null)} onSave={(d, o) => saveStyle(d, styleDlg.isNew, styleDlg.from, o)} />}
       {manageSt && <ManageStylesDialog all={allSt} count={countStyle} onEdit={(id) => { setManageSt(false); editStyle(id); }} onDelete={(id) => void deleteStyle(id)} onNew={() => { setManageSt(false); newStyle(); }} onClose={() => setManageSt(false)} />}
       {tabsDlg && <TabsDialog init={(() => { try { return JSON.parse(selBlocks()[0]?.dataset.tabs ?? '[]'); } catch { return []; } })()} onClose={() => setTabsDlg(false)} onApply={(t) => { selBlocks().forEach((b) => (b.dataset.tabs = JSON.stringify(t))); setTabsDlg(false); notify(t.length ? `Đã đặt ${t.length} điểm dừng tab.` : 'Đã xóa điểm dừng tab.'); }} />}
