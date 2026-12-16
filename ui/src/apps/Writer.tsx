@@ -12,6 +12,7 @@ import {
   Focus, PanelRight, ArrowUpDown, AArrowUp, AArrowDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
   RemoveFormatting, Users, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
   Box, Camera, Smile, Workflow, FilePlus2, Link2, Link2Off, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
+  BookUser, IdCard, MessageSquareQuote, Braces, ScanEye, ChevronFirst, ChevronLast, UserSearch, FileCheck2, MailCheck, FilePen, UserPlus, FolderOpen,
 } from 'lucide-react';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
@@ -62,6 +63,8 @@ import {
 } from './writer/TableTools';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
 import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
+import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
+import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 
 export interface AppProps {
@@ -243,6 +246,8 @@ function slotCaretFix() {
   r.setStartAfter(f); r.collapse(true);
   sl.removeAllRanges(); sl.addRange(r);
 }
+/** số thứ tự tài liệu kết quả trộn thư (Word: Letters1, Letters2…) */
+let mmSeq = 0;
 /** Vùng soạn thảo chỉ render một lần, React không ghi đè nội dung người dùng gõ */
 const Editable = memo(function Editable(props: { html: string; className: string; innerRef: (el: HTMLDivElement | null) => void; label: string }) {
   return <div ref={props.innerRef} className={props.className} contentEditable suppressContentEditableWarning aria-label={props.label} dangerouslySetInnerHTML={{ __html: props.html }} />;
@@ -724,7 +729,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setHeadNum(d.headNum ?? null);
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
       setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
-      const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'writer', f.path);
+      // tài liệu mới do lệnh tạo ra (kết quả trộn thư): chưa có trên máy → không ghi Gần đây, Lưu hỏi chỗ lưu, còn thay đổi chưa lưu
+      if (f.fresh) { setFileRef(null); onFileName?.(f.name); setForceDirty(true); }
+      else { const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'writer', f.path); }
+      if (f.then === 'print') setTimeout(() => setPrintReq(Date.now()), 300);
       setLoadStamp((x) => x + 1);
       requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
       if (d.unsupported.length) notify(`Đã mở ${f.name}. Có ${d.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
@@ -1563,6 +1571,123 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     selectTable(t); // Word chọn cả bảng vừa tạo
     afterChange();
   };
+  /* ---------- Trộn thư (tab Thư tín) như Word: Bắt đầu trộn thư → Chọn người nhận → Chèn trường → Xem trước → Hoàn tất ---------- */
+  const [mm, setMm] = useState<MMState>(MM_EMPTY);
+  type MMDlg = null | { k: 'table'; file: string; tables: { name: string; grid: string[][] }[] } | { k: 'newlist'; edit?: boolean } | { k: 'recip' } | { k: 'field' } | { k: 'greet' } | { k: 'addr' } | { k: 'find' } | { k: 'merge'; print: boolean };
+  const [mmDlg, setMmDlg] = useState<MMDlg>(null);
+  const [printReq, setPrintReq] = useState(0);
+  const mmRows = useMemo(() => activeRows(mm), [mm]);
+  const mmRec = Math.min(mm.rec, Math.max(0, mmRows.length - 1));
+  const mmOn = !!mm.data;
+  // Xem trước kết quả: trường hiện giá trị người nhận đang xem; chạy lại sau mỗi lần sửa / Hoàn tác (bản chụp Hoàn tác luôn là «Tên»)
+  useEffect(() => {
+    const row = mm.preview && mm.data && mmRows.length ? mmRows[mmRec] : null;
+    const a = applyPreview(bodyRef.current, mm.data, row), b = applyPreview(coverRef.current, mm.data, row);
+    if (a || b) requestAnimationFrame(() => relayoutRef.current());
+  }, [mm, mmRows, mmRec, changeTick, loadStamp]);
+  const mmStart = (t: MMType | null) => {
+    if (!t) { setMm(MM_EMPTY); notify('Đã trở lại tài liệu Word bình thường: bỏ liên kết danh sách người nhận (các trường trộn vẫn giữ trong tài liệu).'); return; }
+    setMm((x) => ({ ...x, type: t }));
+    notify(t === 'letters' ? 'Bắt đầu trộn thư: Thư (mỗi người nhận một thư). Tiếp theo: Chọn người nhận.' : 'Bắt đầu trộn thư: Thư mục (mọi người nhận nối liền trong một tài liệu). Tiếp theo: Chọn người nhận.');
+  };
+  const mmSetData = (d: MMData) => {
+    setMm((x) => ({ ...x, type: x.type ?? 'letters', data: d, off: [], filter: [], sort: [], rec: 0 }));
+    notify(`Đã chọn ${d.rows.length} người nhận từ ${d.table ? `${d.src} (trang ${d.table})` : d.src}. Tiếp theo: Chèn trường trộn.`);
+  };
+  const mmOpenList = async () => {
+    const f = await openFile([FT.xlsx, FT.csv]); if (!f) return;
+    try {
+      if (/\.(csv|txt)$/i.test(f.name)) {
+        const d = dataFromGrid(f.name, parseCsv(decodeText(f.data)), true);
+        if (!d.rows.length) { notify(`${f.name} không có người nhận nào.`); return; }
+        mmSetData(d); return;
+      }
+      const tables = (await xlsxTables(f.data)).filter((t) => t.grid.length);
+      if (!tables.length) { notify(`${f.name} không có trang tính nào có dữ liệu.`); return; }
+      setMmDlg({ k: 'table', file: f.name, tables });
+    } catch (e) { notify(`Không đọc được ${f.name}: ${(e as Error).message}`); }
+  };
+  const mmPickTable = (i: number, header: boolean) => {
+    const dl = mmDlg; if (dl?.k !== 'table') return;
+    const t = dl.tables[i]; const d = dataFromGrid(dl.file, t.grid, header, t.name);
+    setMmDlg(null);
+    if (!d.rows.length) { notify(`Trang ${t.name} không có người nhận nào.`); return; }
+    mmSetData(d);
+  };
+  const mmSaveCsv = async (d: { fields: string[]; rows: string[][] }) => {
+    const ref = await saveFile(new TextEncoder().encode(toCsv(d)), 'Danh_sach_nguoi_nhan.csv', [FT.csv]);
+    if (ref) notify(`Đã lưu danh sách người nhận: ${ref.name}`);
+  };
+  const mmNeed = (f: () => void) => () => { if (!mm.data) { notify('Hãy Chọn người nhận trước (Thư tín › Chọn người nhận).'); return; } f(); };
+  /** Chèn trường trộn/khối địa chỉ/dòng chào bằng DOM tại con trỏ (execCommand insertHTML có <br> làm vỡ đoạn văn), con trỏ đặt sau phần chèn */
+  const mmInsertHtml = (html: string) => {
+    restore();
+    const s = window.getSelection();
+    if (!s?.rangeCount || !editorOf(s.anchorNode)) { notify('Hãy đặt con trỏ trong tài liệu ở chỗ cần chèn.'); return; }
+    const r = s.getRangeAt(0);
+    if (!r.collapsed) r.deleteContents();
+    const frag = r.createContextualFragment(html);
+    const last = frag.lastChild;
+    r.insertNode(frag);
+    if (last) { r.setStartAfter(last); r.collapse(true); s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange(); }
+    afterChange();
+  };
+  const mmInsertField = (name: string) => mmInsertHtml(mfHtml(name));
+  const mmSetRec = (i: number) => setMm((x) => ({ ...x, preview: true, rec: Math.max(0, Math.min(mmRows.length - 1, i)) }));
+  const mmFind = (q: string, field: string | null) => {
+    const d = mm.data; if (!d || !mmRows.length) return false;
+    const lq = q.trim().toLocaleLowerCase('vi');
+    for (let k = 1; k <= mmRows.length; k++) {
+      const i = (mmRec + k) % mmRows.length, row = mmRows[i];
+      const vals = field ? [valueOf(d, row, field)] : d.rows[row];
+      if (vals.some((v) => v.toLocaleLowerCase('vi').includes(lq))) { setMm((x) => ({ ...x, preview: true, rec: i })); return true; }
+    }
+    return false;
+  };
+  const mmCheck = () => {
+    const d = mm.data; if (!d) return;
+    const miss = [...docFields(bodyRef.current), ...docFields(coverRef.current)].filter((f) => !d.fields.includes(f));
+    const msg = miss.length
+      ? `Tài liệu có trường trộn không có trong danh sách người nhận: ${miss.map((x) => `«${x}»`).join(', ')}. Hãy xóa các trường này (chuột phải › Xóa trường trộn) hoặc chọn danh sách người nhận khác.`
+      : !mmRows.length ? 'Không có người nhận nào được chọn để trộn (Sửa danh sách người nhận).'
+      : `Không tìm thấy lỗi trộn thư nào. ${mmRows.length} người nhận sẽ được trộn.`;
+    void askChoice(msg, [{ id: 'ok', label: 'OK', primary: true }], 'Kiểm tra lỗi trộn thư');
+  };
+  const mmMerge = async (from: number, to: number, print: boolean) => {
+    setMmDlg(null);
+    const d = mm.data; if (!d) return;
+    const rows = mmRows.slice(from, to + 1);
+    if (!rows.length) { notify('Không có người nhận nào để trộn.'); return; }
+    try {
+      const type = mm.type ?? 'letters';
+      const base = buildModel();
+      const html = mergedHtml(base.html, d, rows, type);
+      const bytes = await dprops.apply(await writeDocx({ ...base, html, cover: undefined }), { title: docTitle });
+      const name = `${type === 'letters' ? 'Thư' : 'Thư mục'} trộn ${++mmSeq}.docx`;
+      const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (openExternal) openExternal({ name, data, fresh: true, then: print ? 'print' : undefined });
+      else { const ref = await saveFile(bytes, name, [FT.docx]); if (!ref) return; }
+      notify(`Đã trộn ${rows.length} người nhận vào tài liệu mới “${name}”${print ? ' – mở trang In' : ''}.`);
+    } catch (e) { notify(`Không trộn được: ${(e as Error).message}`); }
+  };
+  const mmMergeCmd = (print: boolean) => mmNeed(() => { if (!mmRows.length) { notify('Không có người nhận nào được chọn để trộn (Sửa danh sách người nhận).'); return; } setMmDlg({ k: 'merge', print }); })();
+  const mmDialogs = (
+    <>
+      {mmDlg?.k === 'table' && <SelectTableDialog file={mmDlg.file} tables={mmDlg.tables} onClose={() => setMmDlg(null)} onOk={mmPickTable} />}
+      {mmDlg?.k === 'newlist' && <NewListDialog init={mmDlg.edit ? mm.data : null} onClose={() => setMmDlg(mmDlg.edit ? { k: 'recip' } : null)} onSaveCsv={(d) => void mmSaveCsv(d)}
+        onOk={(d) => { if (mmDlg.edit) { setMm((x) => ({ ...x, data: d, off: x.off.filter((i) => i < d.rows.length) })); setMmDlg({ k: 'recip' }); } else { setMmDlg(null); mmSetData(d); } }} />}
+      {mmDlg?.k === 'recip' && mm.data && <RecipientsDialog st={mm} onClose={() => setMmDlg(null)} onEditSource={() => setMmDlg({ k: 'newlist', edit: true })}
+        onOk={(x) => { setMm((s0) => ({ ...s0, ...x, rec: 0 })); setMmDlg(null); }} />}
+      {mmDlg?.k === 'field' && mm.data && <InsertFieldDialog fields={mm.data.fields} onInsert={mmInsertField} onClose={() => setMmDlg(null)} />}
+      {mmDlg?.k === 'greet' && mm.data && <GreetingDialog data={mm.data} rows={mmRows} rec={mmRec} onClose={() => setMmDlg(null)}
+        onOk={(g) => { setMmDlg(null); mmInsertHtml([g.greet ? esc(g.greet) : '', ...g.fields.map(mfHtml)].filter(Boolean).join(' ') + esc(g.punct)); }} />}
+      {mmDlg?.k === 'addr' && mm.data && <AddressBlockDialog data={mm.data} rows={mmRows} rec={mmRec} onClose={() => setMmDlg(null)}
+        onOk={(fs) => { setMmDlg(null); mmInsertHtml(fs.map(mfHtml).join('<br>')); }} />}
+      {mmDlg?.k === 'find' && mm.data && <FindRecipientDialog fields={mm.data.fields} onFind={mmFind} onClose={() => setMmDlg(null)} />}
+      {mmDlg?.k === 'merge' && <MergeRangeDialog title={mmDlg.print ? 'Trộn vào máy in' : 'Trộn vào tài liệu mới'} total={mmRows.length} cur={mmRec} onClose={() => setMmDlg(null)}
+        onOk={(a, b) => void mmMerge(a, b, mmDlg.print)} />}
+    </>
+  );
   const openTableToText = () => {
     const selC = selectedCells();
     if (!selC.length) restore();
@@ -2313,6 +2438,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         case 'KeyD': insertText(nowText(false)); return true;
         case 'KeyT': insertText(nowText(true)); return true;
         case 'Minus': insertText('\u2011'); return true; // gạch nối không ngắt dòng
+        // Trộn thư (Word): Alt+Shift+F chèn trường trộn, K xem trước, N trộn vào tài liệu mới, M trộn ra máy in
+        case 'KeyF': mmNeed(() => setMmDlg({ k: 'field' }))(); return true;
+        case 'KeyK': mmNeed(() => setMm((x) => ({ ...x, preview: !x.preview })))(); return true;
+        case 'KeyN': mmMergeCmd(false); return true;
+        case 'KeyM': mmMergeCmd(true); return true;
       }
       return false;
     }
@@ -2439,6 +2569,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
       items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
+      items.push({ sep: true });
+    }
+    const mfEl = t.closest('.mf[data-mf]') as HTMLElement | null;
+    if (mfEl && (bodyRef.current?.contains(mfEl) || coverRef.current?.contains(mfEl))) {
+      items.push({ header: true, label: `Trường trộn «${mfEl.dataset.mf}»` });
+      if (mm.data) items.push({ label: 'Đổi thành trường khác', icon: lucideMenuIcon(Braces), sub: mm.data.fields.map((f) => ({ label: f, checked: f === mfEl.dataset.mf, onClick: () => { mfEl.dataset.mf = f; mfEl.removeAttribute('data-instr'); mfEl.textContent = `«${f}»`; afterChange(); } })) });
+      items.push({ label: mm.preview ? 'Tắt xem trước kết quả' : 'Xem trước kết quả', icon: lucideMenuIcon(ScanEye), disabled: !mm.data, onClick: () => setMm((x) => ({ ...x, preview: !x.preview })) });
+      items.push({ label: 'Xóa trường trộn', icon: lucideMenuIcon(Trash2), onClick: () => { mfEl.remove(); afterChange(); } });
       items.push({ sep: true });
     }
     const link = t.closest('a[href]') as HTMLAnchorElement | null;
@@ -2901,7 +3039,46 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     {
       id: 'mail', label: 'Thư tín', keytip: 'M',
       groups: [
-        { id: 'mm', label: 'Trộn thư (P2)', items: [big({ id: 'start', label: 'Bắt đầu trộn thư', icon: Mail, onClick: soon('Trộn thư (P2)') }), big({ id: 'recip', label: 'Chọn người nhận', icon: Rows3, onClick: soon('Chọn người nhận (P2)') }), big({ id: 'finish', label: 'Hoàn tất', icon: Check, onClick: soon('Hoàn tất trộn thư (P2)') })] },
+        { id: 'mmstart', label: 'Bắt đầu trộn thư', items: [
+          big({ id: 'start', label: 'Bắt đầu trộn thư', icon: Mail, tip: 'Chọn loại tài liệu trộn: Thư (mỗi người nhận một thư) hoặc Thư mục (nối liền)', menu: () => [
+            { label: 'Thư', icon: lucideMenuIcon(Mail), checked: mm.type === 'letters', onClick: () => mmStart('letters') },
+            { label: 'Thư mục', icon: lucideMenuIcon(List), checked: mm.type === 'directory', onClick: () => mmStart('directory') },
+            { sep: true },
+            { label: 'Tài liệu Word bình thường', icon: lucideMenuIcon(FileText), checked: !mm.type, onClick: () => mmStart(null) },
+          ] }),
+          big({ id: 'recip', label: 'Chọn người nhận', icon: BookUser, tip: 'Chọn danh sách người nhận: tệp Excel (XLSX), CSV hoặc nhập danh sách mới', menu: () => [
+            { label: 'Nhập danh sách mới…', icon: lucideMenuIcon(UserPlus), onClick: () => setMmDlg({ k: 'newlist' }) },
+            { label: 'Dùng danh sách có sẵn…', icon: lucideMenuIcon(FolderOpen), onClick: () => void mmOpenList() },
+          ] }),
+          big({ id: 'editrecip', label: 'Sửa danh sách người nhận', icon: UserPen, disabled: !mmOn, tip: 'Chọn/bỏ người nhận, lọc, sắp xếp, tìm trùng lặp', onClick: mmNeed(() => setMmDlg({ k: 'recip' })) }),
+        ] },
+        { id: 'mmwrite', label: 'Ghi và chèn trường', items: [
+          big({ id: 'mmhl', label: 'Tô sáng trường trộn', icon: Highlighter, active: mm.hl, disabled: !mmOn, onClick: () => setMm((x) => ({ ...x, hl: !x.hl })) }),
+          big({ id: 'addrblk', label: 'Khối địa chỉ', icon: IdCard, disabled: !mmOn, onClick: mmNeed(() => setMmDlg({ k: 'addr' })) }),
+          big({ id: 'greet', label: 'Dòng chào', icon: MessageSquareQuote, disabled: !mmOn, onClick: mmNeed(() => setMmDlg({ k: 'greet' })) }),
+          big({ id: 'mfield', label: 'Chèn trường trộn', icon: Braces, disabled: !mmOn, shortcut: 'Alt+Shift+F', onClick: mmNeed(() => setMmDlg({ k: 'field' })),
+            menu: () => (mm.data?.fields ?? []).map((f) => ({ label: f, icon: lucideMenuIcon(Braces), onClick: () => mmInsertField(f) })) }),
+        ] },
+        { id: 'mmprev', label: 'Xem trước kết quả', items: [
+          big({ id: 'mmpv', label: 'Xem trước kết quả', icon: ScanEye, active: mm.preview, disabled: !mmOn, shortcut: 'Alt+Shift+K', onClick: () => setMm((x) => ({ ...x, preview: !x.preview })) }),
+          stack(
+            [
+              { id: 'mmfirst', label: 'Người nhận đầu tiên', icon: ChevronFirst, size: 'icon', disabled: !mm.preview || mmRec <= 0, onClick: () => mmSetRec(0) },
+              { id: 'mmprevrec', label: 'Người nhận trước', icon: ChevronLeft, size: 'icon', disabled: !mm.preview || mmRec <= 0, onClick: () => mmSetRec(mmRec - 1) },
+              { id: 'mmrec', label: 'Người nhận', size: 'input', width: 34, disabled: !mm.preview, value: mmOn ? String(mmRec + 1) : '', onChange: (v) => { const n = parseInt(v, 10); if (n >= 1) mmSetRec(n - 1); } },
+              { id: 'mmnext', label: 'Người nhận sau', icon: ChevronRight, size: 'icon', disabled: !mm.preview || mmRec >= mmRows.length - 1, onClick: () => mmSetRec(mmRec + 1) },
+              { id: 'mmlast', label: 'Người nhận cuối cùng', icon: ChevronLast, size: 'icon', disabled: !mm.preview || mmRec >= mmRows.length - 1, onClick: () => mmSetRec(mmRows.length - 1) },
+            ],
+            [sm({ id: 'mmfind', label: 'Tìm người nhận', icon: UserSearch, disabled: !mmOn, onClick: mmNeed(() => setMmDlg({ k: 'find' })) })],
+            [sm({ id: 'mmcheck', label: 'Kiểm tra lỗi', icon: FileCheck2, disabled: !mmOn, onClick: mmNeed(mmCheck) })],
+          ),
+        ] },
+        { id: 'mmfinish', label: 'Hoàn tất', items: [
+          big({ id: 'finish', label: 'Hoàn tất và trộn', icon: MailCheck, disabled: !mmOn, menu: () => [
+            { label: 'Sửa từng tài liệu…', icon: lucideMenuIcon(FilePen), shortcut: 'Alt+Shift+N', onClick: () => mmMergeCmd(false) },
+            { label: 'In tài liệu…', icon: lucideMenuIcon(Printer), shortcut: 'Alt+Shift+M', onClick: () => mmMergeCmd(true) },
+          ] }),
+        ] },
       ],
     },
     {
@@ -3281,7 +3458,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             {sheetDecor(false, k)}
           </div>
         ))}
-        <div className="body-flow page-text" ref={flowRef} style={paged ? { padding: `${mt}px ${mr}px ${mb}px ${ml}px` } : undefined}>
+        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${mt}px ${mr}px ${mb}px ${ml}px` } : undefined}>
           <Editable html={sample ? INITIAL_BODY : '<p><br></p>'} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
           {footnotes.length > 0 && (
             <div className="footnotes">
@@ -3594,6 +3771,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         printSettings={printSettings}
         onPrint={doPrint}
         printCur
+        requestPage={printReq ? { page: 'print', n: printReq } : undefined}
         theme={theme}
         setTheme={setTheme}
         onHome={onHome}
@@ -3724,6 +3902,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         </Dialog>
       )}
       {styleDlg && <StyleDialog init={styleDlg.init} isNew={styleDlg.isNew} all={allSt} fonts={FONTS} doc={{ family: docFont?.family ?? fp.body, size: docFont?.size ?? 13 }} accent={pal.c[0]} onClose={() => setStyleDlg(null)} onSave={(d, o) => saveStyle(d, styleDlg.isNew, styleDlg.from, o)} />}
+      {mmDialogs}
       {manageSt && <ManageStylesDialog all={allSt} count={countStyle} onEdit={(id) => { setManageSt(false); editStyle(id); }} onDelete={(id) => void deleteStyle(id)} onNew={() => { setManageSt(false); newStyle(); }} onClose={() => setManageSt(false)} />}
       {tabsDlg && <TabsDialog init={(() => { try { return JSON.parse(selBlocks()[0]?.dataset.tabs ?? '[]'); } catch { return []; } })()} onClose={() => setTabsDlg(false)} onApply={(t) => { selBlocks().forEach((b) => (b.dataset.tabs = JSON.stringify(t))); setTabsDlg(false); notify(t.length ? `Đã đặt ${t.length} điểm dừng tab.` : 'Đã xóa điểm dừng tab.'); }} />}
       {tocDlg && <TocDialog fonts={FONTS} docLevels={docHeadDepth()} init={tocDlg === 'new' ? DEFAULT_TOC : readTocCfg(tocDlg)} onClose={() => setTocDlg(null)} onApply={(c: TocCfg) => {

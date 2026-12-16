@@ -11,7 +11,13 @@ export interface FileRef {
   /** handle của File System Access API (trình duyệt) */
   handle?: FileSystemFileHandle;
 }
-export interface OpenedFile extends FileRef { data: ArrayBuffer }
+export interface OpenedFile extends FileRef {
+  data: ArrayBuffer;
+  /** tài liệu mới do một lệnh tạo ra (vd. kết quả trộn thư): chưa có trên máy – không ghi Gần đây, Lưu sẽ hỏi chỗ lưu */
+  fresh?: boolean;
+  /** việc làm ngay sau khi mở (vd. Trộn vào máy in → mở trang In) */
+  then?: 'print';
+}
 export interface FileType { desc: string; ext: string[]; mime: string }
 
 export const FT = {

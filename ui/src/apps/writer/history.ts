@@ -17,7 +17,7 @@ export type HistSel = { r: number; a: Pos; f: Pos } | null;
 type Snap = { roots: string[][]; sel: HistSel };
 
 const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/.test((n as Element).className || '');
-const TRANSIENT_CLS = ['tsel', 'focus'];
+const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
 
 /** Bản sao sạch của một khối: bỏ dấu vết phân trang và lớp chọn tạm thời */
@@ -33,6 +33,8 @@ function cleanClone(el: Element): Element {
       if (x.style.translate) x.style.translate = '';
       if (x.getAttribute('style') === '') x.removeAttribute('style');
     }
+    // trường trộn thư đang xem trước giá trị người nhận → bản chụp luôn là «Tên»
+    if (x.classList?.contains('mf') && x.dataset?.mf) x.textContent = `«${x.dataset.mf}»`;
     if (x.classList) { for (const k of TRANSIENT_CLS) x.classList.remove(k); if (x.getAttribute('class') === '') x.removeAttribute('class'); }
   }
   parents.forEach((p) => p.normalize());

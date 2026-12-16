@@ -423,6 +423,11 @@ function fieldHtml(instr: string, result: string): string {
   const key = instr.split(/\s+/)[0]?.toUpperCase() ?? '';
   if (key === 'HYPERLINK') { const m = instr.match(/HYPERLINK\s+(?:\\l\s+)?"([^"]+)"/i); return `<a href="${escHtml(m ? (instr.includes('\\l') ? '#' : '') + m[1] : '#')}">${result}</a>`; }
   if (key === 'PAGE' || key === 'NUMPAGES' || key === 'DATE' || key === 'TITLE' || key === 'TIME' || key === 'AUTHOR') return `<span class="fld" data-f="${key === 'NUMPAGES' ? 'PAGES' : key}" data-instr="${escHtml(instr)}" contenteditable="false">${result || '#'}</span>`;
+  if (key === 'MERGEFIELD') {
+    // trường trộn thư: «Tên» như Word (kết quả lưu trong tệp có thể là giá trị lần xem trước cuối) – giữ nguyên mã trường (\\* MERGEFORMAT, \\# …)
+    const m = /^\s*MERGEFIELD\s+(?:"([^"]+)"|([^\s\\]+))/i.exec(instr);
+    if (m) { const nm = escHtml(m[1] ?? m[2]); return `<span class="fld mf" data-mf="${nm}" data-instr="${escHtml(instr)}" contenteditable="false">«${nm}»</span>`; }
+  }
   if (key === 'TOC') { const tof = /\\c\s+"([^"]+)"/.exec(instr); return `<div class="toc${tof ? ' tof' : ''}" contenteditable="false" data-toc="3"${tof ? ` data-tof="${escHtml(tof[1])}"` : ''} data-instr="${escHtml(instr)}"></div>`; }
   return `<span class="fld" data-instr="${escHtml(instr)}">${result}</span>`;
 }

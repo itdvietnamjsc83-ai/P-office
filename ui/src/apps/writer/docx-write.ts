@@ -185,6 +185,13 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (cls.contains('tabst')) { out.xml.push(`<w:r>${rPrXml(f)}<w:tab/></w:r>`); continue; }
     if (cls.contains('kobj')) { const k = el.getAttribute('data-kobj'); const xml = k ? c.m.objs?.[k] : undefined; if (xml) out.xml.push(xml.startsWith('<m:') || xml.startsWith('<w:sdt') || xml.startsWith('<w:subDoc') ? xml : `<w:r>${rPrXml(f)}${xml}</w:r>`); else out.xml.push(runXml(el.textContent ?? '', f)); out.hasText = true; continue; }
     if (cls.contains('fnref')) { const id = ++c.fnUsed; out.xml.push(`<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`); continue; }
+    if (cls.contains('mf') && el.getAttribute('data-mf')) {
+      // trường trộn thư: luôn ghi «Tên» (giá trị xem trước không ghi vào tệp), giữ mã trường gốc nếu có
+      const nm = el.getAttribute('data-mf')!;
+      const instr = el.getAttribute('data-instr') || ` MERGEFIELD ${/\s/.test(nm) ? `"${nm}"` : nm} \\* MERGEFORMAT `;
+      out.xml.push(`<w:fldSimple w:instr="${esc(instr)}">${runXml(`«${nm}»`, f)}</w:fldSimple>`);
+      out.hasText = true; continue;
+    }
     if (cls.contains('fld')) {
       const instr = el.getAttribute('data-instr') ?? ({ PAGE: 'PAGE', PAGES: 'NUMPAGES', DATE: 'DATE \\@ "dd/MM/yyyy"', TITLE: 'TITLE' } as Record<string, string>)[el.getAttribute('data-f') ?? ''] ?? '';
       const txt = el.textContent ?? '';

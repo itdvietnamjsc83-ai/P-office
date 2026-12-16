@@ -1793,3 +1793,10 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .fr-msg { margin-top: 10px; font-size: 12.5px; color: var(--acc); }
 /* gạch chân chỉ dưới từ (Ctrl+Shift+W) */
 .ed .ulw { text-decoration-line: underline; }
+/* Trộn thư (Writer › Thư tín) */
+.ed .fld.mf { background: transparent; }
+.ed .fld.mf:hover { background: #e5e7eb; }
+.mf-hl .fld.mf, .mf-hl .fld.mf.mf-pv { background: #d4d4d4; }
+.btn.icon { padding: 2px 5px; min-width: 0; display: inline-grid; place-items: center; }
+.mm-tbl thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.mm-edit input { border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; font: inherit; }
