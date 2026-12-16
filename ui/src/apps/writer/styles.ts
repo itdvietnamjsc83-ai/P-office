@@ -137,6 +137,11 @@ export function numSample(n: StyleNum, i = 1): string {
   const v = f === 'upper-roman' ? roman(k) : f === 'lower-roman' ? roman(k).toLowerCase() : f === 'upper-alpha' ? alpha(k).toUpperCase() : f === 'lower-alpha' ? alpha(k) : f === 'decimal-leading-zero' ? String(k).padStart(2, '0') : String(k);
   return (n.before ?? '') + v + (n.after ?? '.');
 }
+/** Dấu đầu dòng/số mẫu của kiểu (kể cả kế thừa từ kiểu gốc) để vẽ trước tên kiểu trong bộ Kiểu và ngăn Kiểu */
+export function styleMarker(id: string, all: StyleDef[]): string {
+  const n = effective(id, all)?.para.num;
+  return n ? numSample(n) : '';
+}
 const R = ':root .ed.ed';
 /** CSS của các kiểu: kiểu dựng sẵn đã sửa theo thẻ; kiểu đoạn người dùng theo data-ps; kiểu ký tự theo data-cs */
 export function styleCss(user: StyleDef[]): string {

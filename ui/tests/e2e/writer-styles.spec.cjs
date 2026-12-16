@@ -113,4 +113,16 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.click('.dlg-foot button.btn.primary:has-text("Xóa kiểu")');
   await page.waitForFunction(() => !document.querySelector('.body-ed [data-ps="Trichyeu"]'));
   expect.ok(!(await page.$('.rb-gallery .gal-item:has-text("Trích yếu")')), 'kiểu đã xóa vẫn còn trong bộ sưu tập');
+
+  step('Kiểu có dấu đầu dòng: bộ Kiểu và ngăn Kiểu vẽ “–” trước tên kiểu để thấy ngay kiểu có gạch');
+  await clickText('#b');
+  await page.click('.ribbon button:has-text("Kiểu mới")'); await page.waitForSelector('.sd');
+  await field('Tên kiểu').fill('Gạch đầu dòng');
+  await tab('Đánh số');
+  await page.click('.sd button.sd-chip:has-text("Dấu đầu dòng")');
+  await page.click('.sd button:text-is("–")');
+  await dlgOk();
+  expect.equal(await page.$eval('.rb-gallery .gal-item:has-text("Gạch đầu dòng") .gal-num', (e) => e.textContent), '–', 'bộ Kiểu');
+  if (!(await page.$('.styles-pane'))) await page.click('.ribbon button:has-text("Ngăn Kiểu")');
+  expect.equal(await page.$eval('.styles-pane .st-name:has-text("Gạch đầu dòng") .gal-num', (e) => e.textContent), '–', 'ngăn Kiểu');
 };

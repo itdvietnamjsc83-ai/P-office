@@ -16,7 +16,7 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -975,6 +975,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const n = refreshStyled(edRoots(), def.id, changedKeys(old, def), nextAll);
       notify(`Đã sửa kiểu “${def.name}”${n ? `, cập nhật ${n} đoạn` : ''}.`);
     }
+    restore(); refresh(); // đưa con trỏ về đoạn cũ (hộp thoại đã lấy tiêu điểm) để bộ Kiểu tô đúng kiểu vừa áp
     afterChange();
   };
   const deleteStyle = async (id: string) => {
@@ -2049,6 +2050,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const f = x.font;
     return { ...base, ...(f.family ? { fontFamily: f.family } : {}), ...(f.size ? { fontSize: Math.min(16, Math.max(9, f.size)) } : {}), ...(f.bold !== undefined ? { fontWeight: f.bold ? 700 : 400 } : {}), ...(f.italic !== undefined ? { fontStyle: f.italic ? 'italic' : 'normal' } : {}), ...(f.color ? { color: f.color } : {}), ...(f.underline ? { textDecoration: 'underline' } : {}), ...(f.caps ? { textTransform: 'uppercase' } : {}) };
   };
+  /** Dấu đầu dòng/số của kiểu (hoặc số đề mục khi bật Đánh số đề mục) vẽ trước tên kiểu để thấy ngay kiểu có gạch/số */
+  const galleryMarker = (x: StyleDef): string => {
+    const m = styleMarker(x.id, allSt);
+    if (m) return m;
+    const L = /^Heading([1-9])$/.exec(x.id)?.[1];
+    return L && headNum ? headNumbers(Array.from({ length: +L }, (_, i) => i + 1), headNum)[+L - 1] ?? '' : '';
+  };
   const caseMenu: MenuItem[] = [
     { label: 'Viết hoa đầu câu.', onClick: changeCase('sentence') },
     { label: 'chữ thường', onClick: changeCase('lower') },
@@ -2211,7 +2219,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'styles', label: 'Kiểu', launcher: () => setStylesPane((v) => !v), items: [
           { type: 'gallery', width: 330, entries: allSt.filter((x) => x.quick).map((x) => ({
-            label: x.name, style: galleryLook(x), active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
+            label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{x.name}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
             onContext: (e: { clientX: number; clientY: number }) => setCtx({ x: e.clientX, y: e.clientY, items: styleMenu(x.id) }),
           })) },
           stack([sm({ id: 'stHead', label: 'Đề mục khác', icon: Heading, menu: headMenu })]),

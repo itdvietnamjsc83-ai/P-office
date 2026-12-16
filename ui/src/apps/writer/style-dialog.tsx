@@ -7,7 +7,7 @@ import { Dialog, VisualSelect } from '../../shell/ui';
 import { leaderIcon, lineStyleIcon, lineWidthIcon, tabAlignIcon } from '../../shell/menu-icons';
 import { BULLETS, type TabStop } from './textfmt';
 import {
-  BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numSample, rootOf,
+  BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numSample, rootOf, styleMarker,
   type StyleBorder, type StyleDef, type StyleFont, type StyleKind, type StyleNum, type StylePara,
 } from './styles';
 
@@ -301,7 +301,7 @@ export function StylesPane(p: {
       <div className="st-list">
         {sorted.map((s) => (
           <div key={s.id} className={'st-item2' + (p.cur === s.id ? ' on' : '')}>
-            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={`${s.name}${s.base ? ` (dựa trên ${p.all.find((x) => x.id === s.base)?.name ?? s.base})` : ''} – ${p.count(s.id)} chỗ dùng`}>{s.name}</button>
+            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={`${s.name}${s.base ? ` (dựa trên ${p.all.find((x) => x.id === s.base)?.name ?? s.base})` : ''} – ${p.count(s.id)} chỗ dùng`}>{preview && styleMarker(s.id, p.all) && <span className="gal-num">{styleMarker(s.id, p.all)}</span>}{s.name}</button>
             <span className="st-kind muted" title={kindOf(s) === 'char' ? 'Kiểu ký tự' : kindOf(s) === 'linked' ? 'Kiểu liên kết (đoạn và ký tự)' : 'Kiểu đoạn'}>{kindOf(s) === 'char' ? 'a' : kindOf(s) === 'linked' ? '¶a' : '¶'}</span>
             <button className="st-more" onMouseDown={(e) => e.preventDefault()} onClick={() => setMenu(menu === s.id ? null : s.id)} title="Tùy chọn kiểu"><ChevronDown size={12} /></button>
             {menu === s.id && (
