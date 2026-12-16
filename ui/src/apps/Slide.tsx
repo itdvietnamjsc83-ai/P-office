@@ -1,3 +1,4 @@
+import { useFontList } from '../shell/fonts';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -78,6 +79,8 @@ function layIcon(l: { kind: string; name: string }) {
 
 export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
   const activeRef = useActiveRef();
+  /* ô chọn phông: mọi phông đã cài trên máy + phông của bản trình chiếu */
+  const fontList = useFontList();
   const [slides, setSlides] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
@@ -561,8 +564,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'delph', label: 'Xóa chỗ giữ chỗ', icon: Trash2, disabled: isMaster || phSel == null, onClick: () => { patchLayout(editing.id, { ph: editing.ph.filter((_, k) => k !== phSel) }); setPhSel(null); } })],
       )] },
       { id: 'mtheme', label: 'Sửa chủ đề', items: [themeGallery(280), stack(
-        [sel({ id: 'tfont', label: 'Phông tiêu đề', options: FONTS, value: master.titleFont, width: 120, onChange: (v) => applyTheme({ titleFont: v }) })],
-        [sel({ id: 'bfont', label: 'Phông nội dung', options: FONTS, value: master.bodyFont, width: 120, onChange: (v) => applyTheme({ bodyFont: v }) })],
+        [sel({ id: 'tfont', label: 'Phông tiêu đề', options: fontList.includes(master.titleFont) ? fontList : [master.titleFont, ...fontList], value: master.titleFont, width: 120, onChange: (v) => applyTheme({ titleFont: v }) })],
+        [sel({ id: 'bfont', label: 'Phông nội dung', options: fontList.includes(master.bodyFont) ? fontList : [master.bodyFont, ...fontList], value: master.bodyFont, width: 120, onChange: (v) => applyTheme({ bodyFont: v }) })],
       )] },
       { id: 'mbg', label: 'Nền', items: [stack(
         [sm({ id: 'bgc', label: 'Màu nền', icon: PaintBucket, swatch: master.bg, menu: colorMenu((c) => { if (c) applyTheme({ bg: c }); }, master.bg), menuCols: 10 })],
@@ -584,7 +587,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'reset', label: 'Đặt lại', icon: RotateCcw, onClick: () => notify('Đã đặt lại chỗ giữ chỗ theo bố cục “' + layoutOf(s).name + '”') })],
         [sm({ id: 'section', label: 'Phần', icon: FolderPlus, menu: sectionMenu })],
       ), stack([sm({ id: 'dup', label: 'Nhân bản', icon: CopyPlus, shortcut: 'Ctrl+D', onClick: dup })], [sm({ id: 'del', label: 'Xóa trang', icon: Trash2, onClick: del })])] },
-      { id: 'font', label: 'Phông chữ', items: [stack([sel({ id: 'fn', label: 'Phông', options: FONTS, value: master.bodyFont, width: 110 }), sel({ id: 'fs', label: 'Cỡ', options: ['18', '24', '28', '32', '40'], value: '28', width: 52 })], [ic({ id: 'b', label: 'Đậm', icon: Bold, onClick: () => document.execCommand('bold') }), ic({ id: 'i', label: 'Nghiêng', icon: Italic, onClick: () => document.execCommand('italic') }), ic({ id: 'u', label: 'Gạch chân', icon: Underline, onClick: () => document.execCommand('underline') })])] },
+      { id: 'font', label: 'Phông chữ', items: [stack([sel({ id: 'fn', label: 'Phông', options: fontList.includes(master.bodyFont) ? fontList : [master.bodyFont, ...fontList], value: master.bodyFont, width: 110 }), sel({ id: 'fs', label: 'Cỡ', options: ['18', '24', '28', '32', '40'], value: '28', width: 52 })], [ic({ id: 'b', label: 'Đậm', icon: Bold, onClick: () => document.execCommand('bold') }), ic({ id: 'i', label: 'Nghiêng', icon: Italic, onClick: () => document.execCommand('italic') }), ic({ id: 'u', label: 'Gạch chân', icon: Underline, onClick: () => document.execCommand('underline') })])] },
       { id: 'para', label: 'Đoạn văn', items: [stack([ic({ id: 'ul', label: 'Dấu đầu dòng', icon: List, onClick: () => bullets('ul') }), ic({ id: 'ol', label: 'Đánh số', icon: ListOrdered, onClick: () => bullets('ol') })], [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, onClick: () => document.execCommand('justifyLeft') }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, onClick: () => document.execCommand('justifyCenter') }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, onClick: () => document.execCommand('justifyRight') })])] },
       { id: 'draw', label: 'Vẽ', items: [stack(
         [ic({ id: 'r', label: 'Hình chữ nhật', icon: RectangleHorizontal, onClick: addShape('rect') }), ic({ id: 'e', label: 'Hình elip', icon: Circle, onClick: addShape('ellipse') }), ic({ id: 't', label: 'Tam giác', icon: Triangle, onClick: addShape('triangle') })],

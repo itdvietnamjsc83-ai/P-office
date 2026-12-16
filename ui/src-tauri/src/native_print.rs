@@ -73,7 +73,7 @@ pub fn list_printers() -> Vec<PrinterInfo> {
     }
     #[cfg(windows)]
     {
-        let ps = "Get-CimInstance -ClassName Win32_Printer | ForEach-Object { [string]$_.Default + '|' + $_.Name }";
+        let ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance -ClassName Win32_Printer | ForEach-Object { [string]$_.Default + '|' + $_.Name }";
         if let Some(s) = run("powershell", &["-NoProfile", "-NonInteractive", "-Command", ps]) {
             for l in s.lines() {
                 if let Some((d, n)) = l.trim().split_once('|') {

@@ -1,4 +1,5 @@
 import { useDocProps } from '../shell/docprops';
+import { useFontList } from '../shell/fonts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
@@ -80,6 +81,8 @@ const inkOn = (bg: string) => {
 const inRect = (r: number, c: number, x: Rect) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
 
 export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
+  /* ô chọn phông: mọi phông đã cài trên máy (như Excel) */
+  const fontList = useFontList();
   const [book, setBook] = useState<SheetData[]>(() => (initialFile || !sample ? [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }] : initialBook()));
   /* ---------- tệp thật ---------- */
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
@@ -1270,7 +1273,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: () => copySel(true) })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: () => copySel(false) })], [sm({ id: 'painter', label: 'Chép định dạng', icon: Paintbrush, active: !!painter, tip: 'Chép định dạng ô – bấm một lần: áp dụng một lần; bấm đúp: chép hàng loạt. Bấm lại nút, Esc hoặc phím bất kỳ để dừng', onClick: startPainter, onDoubleClick: stickyPainter })]),
       ] },
       { id: 'font', label: 'Phông chữ', launcher: () => setDialog('format'), items: [stack(
-        [sel({ id: 'fn', label: 'Phông', options: ['Arial', 'Times New Roman', 'Calibri', 'Tahoma', 'Cambria'], value: curCell?.s?.font ?? 'Arial', width: 120, onChange: (v) => styleSel({ font: v }) }), sel({ id: 'fs', label: 'Cỡ', options: ['9', '10', '11', '12', '14', '16', '18', '20'], value: String(curCell?.s?.size ?? 11), width: 52, onChange: (v) => styleSel({ size: +v }) }),
+        [sel({ id: 'fn', label: 'Phông', options: fontList.includes(curCell?.s?.font ?? 'Arial') ? fontList : [curCell?.s?.font ?? 'Arial', ...fontList], value: curCell?.s?.font ?? 'Arial', width: 120, onChange: (v) => styleSel({ font: v }) }), sel({ id: 'fs', label: 'Cỡ', options: ['9', '10', '11', '12', '14', '16', '18', '20'], value: String(curCell?.s?.size ?? 11), width: 52, onChange: (v) => styleSel({ size: +v }) }),
          ic({ id: 'fsUp', label: 'Tăng cỡ chữ', icon: AArrowUp, onClick: () => sizeStep(1) }), ic({ id: 'fsDn', label: 'Giảm cỡ chữ', icon: AArrowDown, onClick: () => sizeStep(-1) })],
         [ic({ id: 'b', label: 'Đậm', icon: Bold, active: !!curCell?.s?.b, shortcut: 'Ctrl+B', onClick: toggle('b') }), ic({ id: 'i', label: 'Nghiêng', icon: Italic, active: !!curCell?.s?.i, shortcut: 'Ctrl+I', onClick: toggle('i') }), ic({ id: 'u', label: 'Gạch chân', icon: Underline, active: !!curCell?.s?.u, onClick: toggle('u') }),
          ic({ id: 'bd', label: 'Viền ô', icon: Frame, menu: borderMenu }),
@@ -2131,6 +2134,7 @@ function FilterPopup(p: { x: number; y: number; values: string[]; hidden: string
 }
 
 function FormatDialog(p: { value: Style; onClose: () => void; onApply: (s: Style, merge: boolean) => void }) {
+  const fontList = useFontList([p.value.font ?? 'Arial']);
   const [s, setS] = useState<Style>(p.value);
   const [tab, setTab] = useState<'num' | 'align' | 'font' | 'border' | 'fill'>('num');
   const [merge, setMerge] = useState(false);
@@ -2173,7 +2177,7 @@ function FormatDialog(p: { value: Style; onClose: () => void; onApply: (s: Style
       )}
       {tab === 'font' && (
         <div className="form-grid">
-          <label className="field">Phông<select value={s.font ?? 'Arial'} onChange={(e) => setS({ ...s, font: e.target.value })}>{['Arial', 'Times New Roman', 'Calibri', 'Tahoma', 'Cambria'].map((f) => <option key={f}>{f}</option>)}</select></label>
+          <label className="field">Phông<select value={s.font ?? 'Arial'} onChange={(e) => setS({ ...s, font: e.target.value })}>{fontList.map((f) => <option key={f}>{f}</option>)}</select></label>
           <label className="field">Cỡ<input type="number" value={s.size ?? 11} onChange={(e) => setS({ ...s, size: +e.target.value })} /></label>
           <label className="check"><input type="checkbox" checked={!!s.b} onChange={(e) => setS({ ...s, b: e.target.checked })} /> Đậm</label>
           <label className="check"><input type="checkbox" checked={!!s.i} onChange={(e) => setS({ ...s, i: e.target.checked })} /> Nghiêng</label>

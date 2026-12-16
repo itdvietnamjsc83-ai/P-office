@@ -44,6 +44,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
+import { fontsInHtml, useFontList } from '../shell/fonts';
 import { fontLineFactor, lhCss } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
 import { pnPosSide, type PnPos } from './writer/layout';
@@ -81,7 +82,6 @@ export interface AppProps {
   sample?: boolean;
 }
 
-const FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Tahoma', 'Verdana', 'Georgia', 'Courier New'];
 const SIZES = ['8', '9', '10', '11', '12', '13', '14', '16', '18', '20', '24', '28', '36', '48', '72'];
 const ME = 'Bạn';
 const AUTHORS = [ME, 'Nguyễn An', 'Trần Bình', 'Lê Chi'];
@@ -468,6 +468,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const paged = view === 'print';
   const pal = PALETTES.find((p) => p.id === palette)!;
   const fp = FONT_PAIRS.find((f) => f.id === fonts)!;
+  /* ô chọn phông: mọi phông đã cài trên máy + phông có trong tài liệu (như Word) */
+  const [docFonts, setDocFonts] = useState<string[]>([]);
+  const FONTS = useFontList(docFonts);
   const lhf = fontLineFactor(docFont?.family ?? fp.body); // hệ số dòng đơn của phông tài liệu (như Word)
   const sp = SPACINGS.find((s) => s.id === spacing)!;
   // giãn dòng mặc định của tài liệu (bội số theo Word)
@@ -639,6 +642,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setSetup(d.setup); setHf(d.hf); setComments(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track);
       setNumFmts((p) => [...p.filter((n) => !d.numFmts.some((x) => x.id === n.id)), ...d.numFmts]);
       setDocFont({ family: d.defaults.font, size: d.defaults.size });
+      setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh });
       setDocKeep({ keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
@@ -3317,6 +3321,7 @@ function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur
 
 function WatermarkDialog(p: { value: Watermark | null; onClose: () => void; onApply: (w: Watermark | null) => void }) {
   const [w, setW] = useState<Watermark>(p.value ?? { text: 'BẢN NHÁP', color: '#94a3b8', opacity: 0.35, diagonal: true, font: 'Arial' });
+  const FONTS = useFontList([w.font]);
   return (
     <Dialog title="Hình mờ" onClose={p.onClose} width={440} footer={<><button className="btn" onClick={() => p.onApply(null)}>Không có hình mờ</button><button className="btn primary" onClick={() => p.onApply(w)}>OK</button></>}>
       <label className="field">Văn bản<input value={w.text} onChange={(e) => setW({ ...w, text: e.target.value })} /></label>

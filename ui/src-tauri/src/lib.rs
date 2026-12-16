@@ -6,6 +6,7 @@
 //! Giao diện gọi vỏ qua `window.__TAURI__.core.invoke` (xem ui/src/shell/desktop.ts);
 //! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
 
+mod fonts;
 mod native_print;
 
 use std::collections::HashMap;
@@ -171,6 +172,24 @@ fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, t
     make_window(&app, &format!("print-{n}"), &hash, &format!("In – {title}"), 920.0, 760.0)
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Phông đã cài trên máy (ô chọn phông của Writer, Sheet, Slide).
+#[tauri::command]
+async fn list_fonts(app: AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if app.run_on_main_thread(move || { let _ = tx.send(fonts::families_main_thread()); }).is_err() {
+            return Vec::new();
+        }
+        rx.await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(fonts::families).await.unwrap_or_default()
+    }
 }
 
 /// Danh sách máy in của máy tính (bảng In › Máy in).
@@ -429,6 +448,7 @@ pub fn run() {
             take_print,
             print_window,
             list_printers,
+            list_fonts,
             print_native,
             native_render,
             quit_app,
