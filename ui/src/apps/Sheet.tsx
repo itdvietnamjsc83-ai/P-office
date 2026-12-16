@@ -133,6 +133,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const ctxToggleAt = useRef(0);
   const [anchor, setAnchor] = useState<[number, number]>([0, 0]);
   const [focus, setFocus] = useState<[number, number]>([0, 0]);
+  const [stShow, setStShow] = useState<{ avg: boolean; count: boolean; ncount: boolean; min: boolean; max: boolean; sum: boolean }>(() => {
+    const d = { avg: true, count: true, ncount: false, min: false, max: false, sum: true };
+    try { return { ...d, ...JSON.parse(localStorage.getItem('poffice.sheet.status') ?? '{}') }; } catch { return d; }
+  });
+  const [stMenu, setStMenu] = useState<{ x: number; y: number } | null>(null);
   const [actIn, setActIn] = useState<{ a: [number, number]; f: [number, number]; s: number; p: [number, number] } | null>(null);
   /** Các vùng chọn thêm bằng Ctrl+bấm/kéo (như Excel); vùng đang thao tác vẫn là anchor–focus */
   const [extra, setExtra] = useState<Rect[]>([]);
@@ -1800,6 +1805,31 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (!editing) startEdit(v); else setDraft(v);
     requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = a + 1; });
   };
+  /* ---------- Tự hoàn thành giá trị ô như Excel: chữ gõ khớp DUY NHẤT một mục chữ trong cùng cột (vùng dữ liệu liền kề trên/dưới)
+     thì điền nốt phần còn lại và bôi chọn phần đó – gõ tiếp đè lên, Backspace bỏ, Enter nhận (viết hoa/thường theo mục có sẵn) ---------- */
+  const acPend = useRef<[number, number] | null>(null);
+  const acFull = useRef<string | null>(null);
+  const cellComplete = (typed: string, r: number, c: number): string | null => {
+    if (!typed.trim() || typed.startsWith('=') || /^[-+(]?[\d\s.,%₫$:/()]*$/.test(typed)) return null;
+    const low = typed.toLowerCase(), found = new Map<string, string>();
+    const look = (rr: number) => {
+      const v = sheet.cells[addr(rr, c)]?.v;
+      if (!v) return false;
+      if (!v.startsWith('=') && isNaN(Number(v)) && v.toLowerCase().startsWith(low) && v.length > typed.length) found.set(v.toLowerCase(), v);
+      return true;
+    };
+    for (let rr = r - 1, k = 0; rr >= 0 && k < 5000 && look(rr); rr--, k++);
+    for (let rr = r + 1, k = 0; rr < ROWS && k < 5000 && look(rr); rr++, k++);
+    return found.size === 1 ? [...found.values()][0] : null;
+  };
+  /** nhận gợi ý tự hoàn thành cho chữ vừa gõ (con trỏ ở cuối): trả về nội dung mới của ô đang sửa */
+  const withComplete = (v: string, r: number, c: number): string => {
+    acFull.current = null;
+    const m = cellComplete(v, r, c);
+    if (!m) return v;
+    acPend.current = [v.length, m.length]; acFull.current = m;
+    return v + m.slice(v.length);
+  };
   const startEdit = (initial?: string, mode: 'enter' | 'edit' = initial !== undefined ? 'enter' : 'edit', caretPos?: number) => {
     // trang được bảo vệ: ô đã khóa không vào chế độ sửa (Excel báo ngay khi gõ)
     if (sheet.protected && isLocked(curCell)) { notify(PROT_MSG); fxRef.current?.blur(); return; }
@@ -1896,7 +1926,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const finishEdit = (dr = 1, dc = 0, all = false) => {
     if (editing !== null) {
-      const nd = normalizeFormula(draft);
+      const nd = acFull.current && draft.toLowerCase() === acFull.current.toLowerCase() ? acFull.current : normalizeFormula(draft);
+      acFull.current = null;
       const p = parseAddr(editing)!;
       const vd = validOf(p[0], p[1]);
       if (vd && nd && !nd.startsWith('=') && !vd.list.some((x) => x.toLowerCase() === nd.toLowerCase())) {
@@ -2050,28 +2081,31 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     else if (k === 'Backspace' && e.shiftKey) { e.preventDefault(); selectRect({ r0: act[0], c0: act[1], r1: act[0], c1: act[1] }); }
     else if (k === 'Backspace') { e.preventDefault(); startEdit(''); }
     else if (k === 'Delete') { e.preventDefault(); clearSel('content'); }
-    else if (k.length === 1) { e.preventDefault(); startEdit(k); }
+    else if (k.length === 1) { e.preventDefault(); startEdit(withComplete(k, act[0], act[1])); }
   };
 
   /* ---------- tổng nhanh trên thanh trạng thái ---------- */
+  /** số liệu ở thanh trạng thái cho CẢ vùng chọn (như Excel: bỏ qua hàng/cột ẩn và hàng bị lọc; vùng lớn thì chỉ duyệt ô có dữ liệu) */
   const stats = useMemo(() => {
-    const nums: number[] = [];
-    let count = 0;
-    const seen = new Set<string>();
+    let count = 0, n = 0, sum = 0, min = Infinity, max = -Infinity;
+    const seen = extra.length ? new Set<string>() : null;
+    const visit = (r: number, c: number, a: string) => {
+      if (hiddenRows.has(r) || colW(c) === 0 || !sheet.cells[a]?.v) return;
+      if (seen) { if (seen.has(a)) return; seen.add(a); }
+      count++;
+      let v: unknown = '';
+      try { v = getValue(bookApi, active, a); } catch { /* ô lỗi: chỉ đếm */ }
+      if (typeof v === 'number') { n++; sum += v; if (v < min) min = v; if (v > max) max = v; }
+    };
+    let keys: string[] | null = null;
     for (const x of areas) {
-    const rr1 = Math.min(x.r1, x.r0 + 400), cc1 = Math.min(x.c1, x.c0 + 30);
-    for (let r = x.r0; r <= rr1; r++)
-      for (let c = x.c0; c <= cc1; c++) {
-        if (!sheet.cells[addr(r, c)]?.v) continue;
-        if (extra.length) { const k = addr(r, c); if (seen.has(k)) continue; seen.add(k); }
-        count++;
-        const v = (() => { try { return getValue(bookApi, active, addr(r, c)); } catch { return ''; } })();
-        if (typeof v === 'number') nums.push(v);
-      }
+      const size = (x.r1 - x.r0 + 1) * (x.c1 - x.c0 + 1);
+      if (!keys) keys = size > 4096 ? Object.keys(sheet.cells) : null;
+      if (keys && size > keys.length) { for (const a of keys) { const p = parseAddr(a); if (p && inRect(p[0], p[1], x)) visit(p[0], p[1], a); } }
+      else for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) { const a = addr(r, c); if (sheet.cells[a]) visit(r, c, a); }
     }
-    const sum = nums.reduce((a, b) => a + b, 0);
-    return { count, sum, avg: nums.length ? sum / nums.length : 0, n: nums.length, min: nums.length ? Math.min(...nums) : 0, max: nums.length ? Math.max(...nums) : 0 };
-  }, [bookApi, active, r0, r1, c0, c1, sheet, extra]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { count, sum, avg: n ? sum / n : 0, n, min: n ? min : 0, max: n ? max : 0 };
+  }, [bookApi, active, r0, r1, c0, c1, sheet, extra, hiddenRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- phân trang in ---------- */
   const used = useMemo(() => {
@@ -3473,11 +3507,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                         value={draft}
                         style={editBoxStyle(r, c, cell?.s, mg)}
                         // vào sửa (gõ chữ, F2, bấm đúp): con trỏ ở cuối nội dung như Excel
-                        onFocus={(e) => { edRef.current = e.currentTarget; const n = caretInit.current ?? e.currentTarget.value.length; caretInit.current = null; e.currentTarget.setSelectionRange(n, n); setCaret(n); }}
+                        onFocus={(e) => { edRef.current = e.currentTarget; const n = caretInit.current ?? e.currentTarget.value.length; caretInit.current = null; const pend = acPend.current; acPend.current = null; if (pend) e.currentTarget.setSelectionRange(pend[0], pend[1]); else e.currentTarget.setSelectionRange(n, n); setCaret(pend ? pend[0] : n); }}
                         // bấm/bấm đúp trong ô đang sửa: chỉ đặt con trỏ, chọn từ (như Excel) – không thoát sửa, không nạp lại nội dung cũ; chuyển sang chế độ Sửa
                         onMouseDown={(e) => { e.stopPropagation(); setEditMode('edit'); setPoint(null); }}
                         onDoubleClick={(e) => e.stopPropagation()}
-                        onChange={(e) => { setDraft(e.target.value); setPoint(null); setAcOff(false); setAcSel(0); setCaret(e.target.selectionStart); }}
+                        onChange={(e) => {
+                          const ne = e.nativeEvent as InputEvent; let v = e.target.value; acFull.current = null;
+                          if (editMode === 'enter' && ne.inputType === 'insertText' && !ne.isComposing && e.target.selectionStart === v.length) {
+                            v = withComplete(v, r, c);
+                            // đặt luôn nội dung + vùng bôi chọn vào ô sửa (nội dung có thể trùng lần gợi ý trước nên React không vẽ lại)
+                            const pend = acPend.current; if (pend) { acPend.current = null; e.target.value = v; e.target.setSelectionRange(pend[0], pend[1]); }
+                          }
+                          setDraft(v); setPoint(null); setAcOff(false); setAcSel(0); setCaret(e.target.selectionStart);
+                        }}
+                        onCompositionEnd={(e) => { const el = e.currentTarget; if (editMode !== 'enter' || el.selectionStart !== el.value.length) return; const v = withComplete(el.value, r, c); const pend = acPend.current; if (pend) { acPend.current = null; el.value = v; el.setSelectionRange(pend[0], pend[1]); setDraft(v); } }}
                         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
                         onKeyDown={(e) => editorKey(e, 'cell')}
                       />
@@ -3631,17 +3674,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {calcMode === 'manual' && <span className={'st-badge' + (calcDirty ? ' warn' : '')}>{calcDirty ? 'Tính toán (nhấn F9)' : 'Tính thủ công'}</span>}
     </>
   );
+  // các mục số liệu (như Excel: Trung bình, Đếm, Tổng hiện sẵn; bấm chuột phải thanh trạng thái để bật/tắt)
+  const stNum = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 10 });
+  const stItems: [keyof typeof stShow, string, string | null][] = [
+    ['avg', 'Trung bình', stats.n ? stNum(stats.avg) : null], ['count', 'Đếm', stats.count ? String(stats.count) : null], ['ncount', 'Đếm số', stats.n ? String(stats.n) : null],
+    ['min', 'Nhỏ nhất', stats.n ? stNum(stats.min) : null], ['max', 'Lớn nhất', stats.n ? stNum(stats.max) : null], ['sum', 'Tổng', stats.n ? stNum(stats.sum) : null],
+  ];
+  const statusMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setStMenu({ x: e.clientX, y: e.clientY });
+  };
+  const statusItems = (): MenuItem[] => [{ header: true, label: 'Tùy chỉnh thanh trạng thái' }, ...stItems.map(([k, l, v]): MenuItem => ({ label: l, icon: null, checked: !!stShow[k], shortcut: v ?? '', keepOpen: true, onClick: () => setStShow((o) => { const nx = { ...o, [k]: !o[k] }; try { localStorage.setItem('poffice.sheet.status', JSON.stringify(nx)); } catch { /* bỏ qua */ } return nx; }) }))];
   const statusRight = (
     <>
-      {stats.count > 1 && (
-        <>
-          <span>Trung bình: {stats.avg.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</span>
-          <span>Đếm: {stats.count}</span>
-          {stats.n > 0 && <span>Nhỏ nhất: {stats.min.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</span>}
-          {stats.n > 0 && <span>Lớn nhất: {stats.max.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</span>}
-          <span>Tổng: {stats.sum.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</span>
-        </>
-      )}
+      {stats.count > 1 && stItems.map(([k, l, v]) => (stShow[k] && v !== null ? <span key={k} className="st-stat">{l}: {v}</span> : null))}
       <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường" onClick={() => setView('normal')}><Table size={14} /></button>
       <button className={'st-view' + (view === 'layout' ? ' on' : '')} title="Bố cục trang" onClick={() => setView('layout')}><LayoutTemplate size={14} /></button>
       <button className={'st-view' + (view === 'break' ? ' on' : '')} title="Xem ngắt trang" onClick={() => setView('break')}><ScanLine size={14} /></button>
@@ -3712,6 +3758,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         )}</>}
         statusLeft={status}
         statusRight={statusRight}
+        onStatusMenu={statusMenu}
         zoom={zoom}
         setZoom={setZoom}
         printPreview={preview}
@@ -3744,6 +3791,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           </div>
         </div>
       </Shell>
+      {stMenu && <PopupMenu x={stMenu.x} y={stMenu.y} items={statusItems()} onClose={() => setStMenu(null)} />}
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.cell ? cellMenuItems(menu.cell, { clientX: menu.x, clientY: menu.y }) : menu.tab !== undefined ? tabMenuItems(menu.tab, menu.x, menu.y) : menu.items} cols={menu.cols} onClose={() => setMenu(null)} />}
       {filterPopup}
       {dialog === 'setup' && <SetupDialog value={sheet.setup} tab={setupTab} sheetName={sheet.name} file={displayName} count={group.length} names={group.map((i) => book[i].name)} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDialog(null)}

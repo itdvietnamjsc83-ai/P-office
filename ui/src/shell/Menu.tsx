@@ -31,6 +31,8 @@ export interface MenuItem {
   hover?: (on: boolean) => void;
   /** menu chuột phải trên mục (như thư viện Kiểu ô của Excel: Áp dụng, Sửa…, Nhân bản…, Xóa) */
   ctx?: () => MenuItem[];
+  /** bấm mục không đóng menu (như menu Tùy chỉnh thanh trạng thái của Excel: bật/tắt nhiều mục liền) */
+  keepOpen?: boolean;
 }
 /** menu đang mở theo thứ tự (menu con sau cùng) – Esc chỉ đóng menu trên cùng */
 const MENU_STACK: object[] = [];
@@ -148,7 +150,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
             onContextMenu={(e) => { e.preventDefault(); if (it0.ctx) { hoverOff(i); setSubOpen(null); setCtxOpen({ items: it0.ctx(), x: e.clientX, y: e.clientY }); } }}
             onClick={() => {
               hoverOff(i);
-              pick();
+              if (!it0.keepOpen) pick();
               it.onClick?.();
             }}
           >

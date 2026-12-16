@@ -27,6 +27,8 @@ export interface ShellProps {
   belowRibbon?: ReactNode;
   statusLeft: ReactNode;
   statusRight?: ReactNode;
+  /** bấm chuột phải thanh trạng thái (Sheet: Tùy chỉnh thanh trạng thái như Excel) */
+  onStatusMenu?: (e: React.MouseEvent) => void;
   zoom: number;
   setZoom: (z: number) => void;
   hideChrome?: boolean;
@@ -352,7 +354,7 @@ export function Shell(p: ShellProps) {
         {!p.hideChrome && p.rightPane}
       </main>
 
-      <footer className="statusbar">
+      <footer className="statusbar" onContextMenu={p.onStatusMenu}>
         <div className="st-left">{p.statusLeft}</div>
         <div className="st-right">
           {p.statusRight}

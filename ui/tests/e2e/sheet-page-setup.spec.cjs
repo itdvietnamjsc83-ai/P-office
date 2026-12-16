@@ -44,6 +44,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await d2.locator('button[aria-label="Định dạng chữ"]').click();
   await d2.locator('.hfc-fmt select').nth(1).selectOption('Bold');
   await d2.locator('.hfc-fmt button:has-text("Áp dụng")').click();
+  await d2.locator('.hfc-prev').nth(2).locator('[style*="font-weight:bold"], [style*="font-weight: bold"]').first().waitFor({ timeout: 4000 }).catch(() => {});
   expect.ok((await d2.locator('.hfc-prev').nth(2).innerHTML()).includes('font-weight:bold'), 'xem trước phần phải có chữ đậm');
   await page.keyboard.press('Escape');
   expect.equal(await page.locator('.dlg').count(), 1, 'Esc đóng hộp thoại con, giữ Thiết lập trang');
