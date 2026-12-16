@@ -54,7 +54,12 @@ print(json.dumps({'frames': frames, 'evenOdd': 'evenAndOddHeaders' in st, 'evenR
   expect.ok(fr.some((f) => f[1] === 'right') && fr.some((f) => f[1] === 'left'), 'khung số trang hai bên: ' + JSON.stringify(j.frames));
 
   step('mở lại: vị trí tùy chỉnh đọc lại đúng (chân trang, bên ngoài, 25/10 mm)');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  // Đăng ký chờ hộp chọn tệp rồi mới bấm phím: keyboard.press chỉ một lượt gửi nên có thể tới trang
+  // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
+  const fcP = page.waitForEvent('filechooser');
+  await page.evaluate(() => 0);
+  await page.keyboard.press('Control+o');
+  const chooser = await fcP;
   await chooser.setFiles(saved);
   const host = '.doc-host:not([hidden])';
   await page.waitForFunction((h) => /writer-pnpos/.test(document.title) && document.querySelector(h + ' .sheet-ov .pn-pos'), host);

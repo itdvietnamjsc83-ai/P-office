@@ -71,7 +71,12 @@ print(json.dumps(res))`, saved]).toString());
   expect.ok(j.length >= 1 && j.every((h) => h.tbl && h.b && h.blip && h.img && h.amp), 'phần đầu trang: ' + JSON.stringify(j));
 
   step('mở lại: đầu trang giữ chữ đậm, hai dòng, logo, dải màu');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  // Đăng ký chờ hộp chọn tệp rồi mới bấm phím: keyboard.press chỉ một lượt gửi nên có thể tới trang
+  // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
+  const fcP = page.waitForEvent('filechooser');
+  await page.evaluate(() => 0);
+  await page.keyboard.press('Control+o');
+  const chooser = await fcP;
   await chooser.setFiles(saved);
   const host = '.doc-host:not([hidden])';
   await page.waitForFunction((h) => /writer-hfdesign/.test(document.title) && document.querySelector(h + ' .hf.hdr .slot.s0 img'), host);

@@ -245,9 +245,12 @@ const Editable = memo(function Editable(props: { html: string; className: string
 /** Gói đồng bộ giữa các cửa sổ/ngăn của cùng một tài liệu */
 interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+/* Dựng sẵn bộ định dạng ngày: slotHtml chạy cho mọi ô đầu/chân trang của mọi trang ở mỗi lần vẽ lại,
+   tạo Intl mới mỗi lần (toLocaleDateString) làm gõ phím ở văn bản 100 trang chậm thêm ~70 ms */
+const DATE_FMT = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) {
-  const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: title };
+  if (!text.includes('{')) return /<\/span>$/.test(text) ? `\u200B${text}\u200B` : text;
+  const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: text.includes('{DATE}') ? DATE_FMT.format(new Date()) : '', TITLE: title };
   // nội dung ô là HTML định dạng giới hạn (đậm, nghiêng, phông, cỡ, màu, xuống dòng, ảnh/logo) + mã trường {PAGE}…
   const html = text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
     const m = part.match(/^\{(\w+)\}$/);

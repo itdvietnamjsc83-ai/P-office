@@ -43,9 +43,11 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
     };
     // Esc chỉ đóng menu (không đóng luôn hộp thoại phía sau): bắt ở pha capture và chặn lan truyền
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); p.onClose(); } };
+    // chuột: gắn sau một nhịp để cú bấm mở menu không đóng ngay menu; phím Esc gắn ngay (bấm Esc thật nhanh sau khi mở
+    // menu không được lọt xuống đóng luôn trang Tệp/hộp thoại phía sau)
+    window.addEventListener('keydown', key, true);
     const t = setTimeout(() => {
       window.addEventListener('mousedown', down);
-      window.addEventListener('keydown', key, true);
     });
     return () => {
       clearTimeout(t);

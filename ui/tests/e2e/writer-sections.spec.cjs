@@ -94,7 +94,12 @@ print(json.dumps({'secs': secs, 'pn': pn}))`, saved]).toString());
   expect.ok(j.pn.some((x) => /upperRoman/.test(x) && /w:start="1"/.test(x)), 'pgNumType section 3: ' + j.pn.join(' '));
 
   step('mở lại tệp vừa lưu: liên kết, nội dung riêng, số trang giữ nguyên (trang bìa cũ thành section đầu)');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  // Đăng ký chờ hộp chọn tệp rồi mới bấm phím: keyboard.press chỉ một lượt gửi nên có thể tới trang
+  // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
+  const fcP = page.waitForEvent('filechooser');
+  await page.evaluate(() => 0);
+  await page.keyboard.press('Control+o');
+  const chooser = await fcP;
   await chooser.setFiles(saved);
   await page.waitForSelector('.doc-tab:has-text("writer-sections")');
   const host = '.doc-host:not([hidden])';
