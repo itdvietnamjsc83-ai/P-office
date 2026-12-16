@@ -63,10 +63,11 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.textContent.includes('(đã sửa)')), `${stage} .sl-shape .rt`);
   expect.equal(await page.$eval(`${stage} .sl-shape .rt span`, (e) => getComputedStyle(e).color).catch(() => ''), 'rgb(255, 255, 255)');
 
-  step('trang 2: nút Dấu đầu dòng bỏ dấu của cả khung nội dung (như PowerPoint), bấm lại thì có lại');
+  step('trang 2: chọn cả khung nội dung (bấm rồi Esc) → nút Dấu đầu dòng bỏ dấu của mọi đoạn (như PowerPoint), bấm lại thì có lại');
   await page.click('.thumbs .thumb >> nth=1');
   await page.waitForFunction(() => /Trang chiếu 2\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
   await page.locator(`${stage} .sl-ph`).nth(1).locator('.rt-p').nth(0).click();
+  await page.keyboard.press('Escape');
   await page.click('.ribbon button[title^="Dấu đầu dòng"]');
   const bodyParas = (sel) => [...document.querySelectorAll(sel)[1].querySelectorAll('.rt-p')];
   await page.waitForFunction(`(${bodyParas})('${stage} .sl-ph').every((e) => !e.getAttribute('data-bu'))`);

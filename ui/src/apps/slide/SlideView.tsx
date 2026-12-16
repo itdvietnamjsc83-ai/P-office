@@ -11,7 +11,7 @@ export type Deck = { master: Master; layouts: Layout[]; hf: HF; size?: SlideSize
 export const sizeOf = (d: Deck) => d.size ?? DEFAULT_SIZE;
 export const chartTheme = (m: Master) => [m.accent, '#3C81B5', '#0F766E', '#b45309', '#6a4ce2', '#ec4647'];
 
-type PhKey = 'title' | 'body' | 'body2';
+export type PhKey = 'title' | 'body' | 'body2';
 /** chữ đang hiển thị của chỗ giữ chỗ: chữ nhiều định dạng đọc từ tệp (đồng bộ với chữ thường nếu sửa ở dàn ý/tìm-thay) hoặc mẫu của bố cục */
 export function phRichOf(s: SlideT, key: PhKey, layout?: Layout): Rich | undefined {
   const r = s.phRich?.[key]; if (r) return richFromPlain(r, s[key]);
@@ -32,7 +32,7 @@ export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, auto
   const vert = r.vert && r.vert !== 'horz';
   return (
     <div className="rt-box" style={{ justifyContent: r.anchor === 'ctr' ? 'center' : r.anchor === 'b' ? 'flex-end' : 'flex-start', padding: `${t}px ${rr}px ${b}px ${l}px`, writingMode: vert ? 'vertical-rl' : undefined, transform: r.vert === 'vert270' ? 'rotate(180deg)' : undefined }}>
-      <div key={richPrint(r)} ref={ref} className={'rt' + (r.wrap ? '' : ' nowrap')} contentEditable={editable} suppressContentEditableWarning
+      <div key={richPrint(r)} ref={ref} className={'rt' + (r.wrap ? '' : ' nowrap')} data-k={(r.scale ?? 1) * r.ptPx} contentEditable={editable} suppressContentEditableWarning
         onFocus={onFocus}
         onBlur={(e) => { if (onDone) { const nr = richFromDom(e.currentTarget, r); if (richPrint(nr) !== richPrint(r)) onDone(nr); } onExit?.(); }}>
         {r.paras.map((p, i) => {
@@ -197,6 +197,8 @@ export function SlideView(p: {
   onShapeClick?: (sh: Shape) => void;
   /** bắt đầu/kết thúc kéo chuột (gộp thành một bước Hoàn tác) */
   onGesture?: (on: boolean) => void;
+  /** yêu cầu vào chế độ sửa chữ của hình (Enter như PowerPoint, sau khi định dạng chữ đang chọn) */
+  editReq?: { id: string; n: number };
 }) {
   const { s, deck, scale } = p;
   const size = sizeOf(deck);
@@ -205,6 +207,7 @@ export function SlideView(p: {
   const st = (id: string) => p.animOf?.(id);
   const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => { if (editing && p.selected !== editing) setEditing(null); }, [p.selected, editing]);
+  useEffect(() => { if (p.editReq && p.editable && p.selected === p.editReq.id) setEditing(p.editReq.id); }, [p.editReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const canText = (sh: Shape) => !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind);
   const drag = (e: React.MouseEvent, sh: Shape, mode: 'move' | 'size') => {
     if (!p.editable) return;
@@ -239,7 +242,7 @@ export function SlideView(p: {
       const box = s.phBox?.[key] ?? ph;
       const perParaR = key !== 'title' && rich.paras.some((_, i) => p.animOf?.(`${key}#${i}`));
       return (
-        <div key={s.id + key} className={'sl-ph rich' + (p.selected === key ? ' sel' : '')} style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...st(key) }}
+        <div key={s.id + key} data-ph={key} className={'sl-ph rich' + (p.selected === key ? ' sel' : '')} style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...st(key) }}
           onMouseDown={(e) => { if (!p.editable) return; e.stopPropagation(); p.onSelect?.(key); if (!(e.target as Element).closest('.rt')) { e.preventDefault(); focusEnd(e.currentTarget); } }}>
           <RichText r={rich} editable={p.editable && !perParaR} onFocus={() => p.onSelect?.(key)} paraStyle={perParaR ? (i) => st(`${key}#${i}`) : undefined}
             onDone={(nr) => p.onEdit?.({ [key]: plainOf(nr), phRich: { ...s.phRich, [key]: nr } } as Partial<SlideT>)} />
@@ -252,13 +255,14 @@ export function SlideView(p: {
     return (
       <div
         key={s.id + key}
+        data-ph={key}
         className={'sl-ph' + (p.selected === key ? ' sel' : '')}
         style={{ ...phStyle(ph, m), ...st(key) }}
         contentEditable={p.editable && !perPara}
         suppressContentEditableWarning
         onFocus={() => p.onSelect?.(key)}
         onMouseDown={(e) => { if (p.editable) { e.stopPropagation(); p.onSelect?.(key); } }}
-        onBlur={(e) => { const el = e.currentTarget; const b = el.querySelector<HTMLElement>('.fx-badge'); if (b) b.style.display = 'none'; const t = el.innerText.replace(/\n$/, ''); if (b) b.style.display = ''; p.onEdit?.({ [key]: t } as Partial<SlideT>); }}
+        onBlur={(e) => { const el = e.currentTarget; const b = el.querySelector<HTMLElement>('.fx-badge'); if (b) b.style.display = 'none'; const t = el.innerText.replace(/\n$/, ''); if (b) b.style.display = ''; if (t !== val) p.onEdit?.({ [key]: t } as Partial<SlideT>); }}
       >
         {perPara ? lines.map((l, i) => <div key={i} style={st(`${key}#${i}`)}>{l || ' '}</div>) : val}
         {badge(key)}
@@ -277,11 +281,11 @@ export function SlideView(p: {
           : !phAfter(ph.type) && text(ph)))}
         {(['title', 'body', 'body2'] as const).filter((k) => s.phBox?.[k] && !layout.ph.some((ph) => ph.type === k) && !phAfter(k)).map((k) => text({ type: k, ...s.phBox![k]!, size: 18 }))}
         {s.shapes.filter((sh) => !sh.hidden || p.showHidden).flatMap((sh) => [(
-          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + sh.href : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} data-edit={editing === sh.id ? '1' : undefined} onMouseDown={(e) => drag(e, sh, 'move')} onDoubleClick={() => { if (p.editable && canText(sh)) setEditing(sh.id); p.onShapeDblClick?.(sh.id); }} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
+          <div key={sh.id} data-sh={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + sh.href : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} data-edit={editing === sh.id ? '1' : undefined} onMouseDown={(e) => drag(e, sh, 'move')} onDoubleClick={() => { if (p.editable && canText(sh)) setEditing(sh.id); p.onShapeDblClick?.(sh.id); }} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
             {sh.kind === 'table' && sh.rows ? (
               <>
                 {p.editable && p.selected === sh.id && <i className="sl-move" title="Kéo để di chuyển bảng" />}
-                <table className="sl-tbl" style={{ width: sh.w, height: sh.h, borderColor: sh.stroke, fontFamily: sh.font ?? m.bodyFont, fontSize: sh.textSize ? sh.textSize * (96 / 72) : 18, color: sh.textColor ?? m.textColor }}>
+                <table className="sl-tbl" style={{ width: sh.w, height: sh.h, borderColor: sh.stroke, fontFamily: sh.font ?? m.bodyFont, fontSize: sh.textSize ? sh.textSize * (96 / 72) : 18, color: sh.textColor ?? m.textColor, fontWeight: sh.bold ? 700 : undefined, fontStyle: sh.italic ? 'italic' : undefined }}>
                   <colgroup>{(sh.colW ?? sh.rows[0].map(() => 1 / sh.rows![0].length)).map((f, i) => <col key={i} style={{ width: `${f * 100}%` }} />)}</colgroup>
                   <tbody>
                     {sh.rows.map((row, ri) => (

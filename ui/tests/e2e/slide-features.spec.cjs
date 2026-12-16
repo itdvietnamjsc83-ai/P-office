@@ -38,10 +38,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Trang đầu › Đánh số cho nội dung trang 2; Tìm/Thay thế "Writer" → "Soạn thảo" (thay tất cả)');
   await page.click('.thumbs .thumb >> nth=1');
   await page.waitForFunction(() => /Trang chiếu 2\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
+  // như PowerPoint: bấm vào khung rồi Esc = chọn cả khung → Đánh số áp cho mọi đoạn (con trỏ trong một đoạn thì chỉ đoạn đó)
   await page.click('.slide-stage .sl-ph >> nth=1');
+  await page.keyboard.press('Escape');
   await page.click('.tabs button:text-is("Trang đầu")');
-  await page.click('.ribbon button[title*="Đánh số"], .ribbon button:has-text("Đánh số")');
-  await page.waitForFunction(() => /^1\. /.test(document.querySelectorAll('.slide-stage .sl-ph')[1]?.textContent ?? ''));
+  await page.click('.ribbon button[title^="Đánh số"]');
+  await page.waitForFunction(() => [...(document.querySelectorAll('.slide-stage .sl-ph')[1]?.querySelectorAll('.rt-p') ?? [])].map((e) => e.getAttribute('data-bu')).join(' ') === '1. 2. 3.');
   await page.keyboard.press('Escape');
   await page.click('.ribbon button:has-text("Thay thế")');
   await page.fill('.dlg input >> nth=0', 'Writer'); await page.fill('.dlg input >> nth=1', 'Soạn thảo');
@@ -82,12 +84,12 @@ s1 = prs.slides[0]
 tables = [[[c.text for c in r.cells] for r in sh.table.rows] for sh in s1.shapes if sh.has_table]
 charts = [str(sh.chart.chart_type) for sh in s1.shapes if sh.has_chart]
 links = [sh.click_action.hyperlink.address or (sh._element.find('.//{http://schemas.openxmlformats.org/drawingml/2006/main}hlinkClick').get('action') if sh._element.find('.//{http://schemas.openxmlformats.org/drawingml/2006/main}hlinkClick') is not None else None) for sh in prs.slides[1].shapes]
-print(json.dumps({'n': len(prs.slides), 'ratio': round(prs.slide_width / prs.slide_height, 2), 'tables': tables, 'charts': charts, 'links': [l for l in links if l], 'comments': [n for n in z.namelist() if n.startswith('ppt/comments/') and n.endswith('.xml')], 'body2': prs.slides[1].placeholders[1].text_frame.text}))`, saved]).toString());
+print(json.dumps({'n': len(prs.slides), 'ratio': round(prs.slide_width / prs.slide_height, 2), 'tables': tables, 'charts': charts, 'links': [l for l in links if l], 'comments': [n for n in z.namelist() if n.startswith('ppt/comments/') and n.endswith('.xml')], 'body2': prs.slides[1].placeholders[1].text_frame.text, 'autonum': [q._p.pPr is not None and q._p.pPr.find('{http://schemas.openxmlformats.org/drawingml/2006/main}buAutoNum') is not None for q in prs.slides[1].placeholders[1].text_frame.paragraphs]}))`, saved]).toString());
   expect.equal(j.n, 6); expect.equal(j.ratio, 1.33);
   expect.equal(j.tables[0].length, 4); expect.equal(j.tables[0][1][0], 'Soạn thảo'); // Thay tất cả cũng thay trong ô bảng
   expect.ok(/PIE/.test(j.charts[0]), 'biểu đồ: ' + j.charts[0]);
   expect.ok(j.links.length === 1 && /slide1\.xml|hlinksldjump/.test(j.links[0]), 'liên kết: ' + JSON.stringify(j.links));
   expect.ok(j.comments.length >= 1, 'thiếu nhận xét');
-  expect.ok(/^1\. /.test(j.body2), 'đánh số: ' + j.body2);
+  expect.deepEqual(j.autonum, [true, true, true], 'đánh số tự động (a:buAutoNum): ' + j.body2); // đánh số thật như PowerPoint, không phải chữ "1. "
   await page.screenshot({ path: join(out, 'slide-features.png') });
 };

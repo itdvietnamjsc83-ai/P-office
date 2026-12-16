@@ -151,7 +151,8 @@ export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich 
 export const runPrint = (r: Run) => [r.t, r.sz, r.b ? 1 : 0, r.i ? 1 : 0, r.u ? 1 : 0, r.strike ? 1 : 0, r.color, r.font, r.base ?? 0, r.br ? 1 : 0].join('|');
 const runStylePrint = (r: Run) => [r.sz, r.b ? 1 : 0, r.i ? 1 : 0, r.u ? 1 : 0, r.strike ? 1 : 0, r.color, r.font, r.base ?? 0].join('|');
 const buKey = (b: Bullet | null) => (!b ? 'none' : b.auto ? 'n:' + b.auto + ':' + (b.start ?? 1) : 'c:' + (b.ch ?? '•'));
-export const paraPrint = (p: Para) => [p.lvl, p.algn, buKey(p.bu), Math.round(p.marL * 100) / 100, Math.round(p.indent * 100) / 100].join('|');
+const lnKey = (l: Spacing | undefined) => (!l ? '' : l.pct !== undefined ? 'p' + Math.round(l.pct * 1000) : 't' + (l.pts ?? 0));
+export const paraPrint = (p: Para) => [p.lvl, p.algn, buKey(p.bu), Math.round(p.marL * 100) / 100, Math.round(p.indent * 100) / 100, lnKey(p.ln)].join('|');
 /** dấu vân tay nội dung + định dạng (so sánh có sửa hay không) */
 export const richPrint = (r: Rich | undefined) => (r ? r.paras.map((p) => paraPrint(p) + '#' + p.runs.map(runPrint).join('~')).join('¶') : '');
 
@@ -218,7 +219,7 @@ const LINE = 1.2; // giãn dòng "một dòng" của PowerPoint ≈ 1,2 × cỡ 
 export function paraCss(r: Rich, p: Para, first: boolean, bu: string | null): CSSProperties & Record<string, string | number | undefined> {
   const k = r.scale ?? 1, ptPx = r.ptPx;
   const sz0 = (p.runs.find((x) => !x.br)?.sz ?? p.sz) * k;
-  const lnPct = p.ln?.pct !== undefined ? Math.max(0.5, p.ln.pct - (r.lnRed ?? 0)) : 1 - (r.lnRed ?? 0);
+  const lnPct = p.ln?.pct !== undefined ? Math.max(0.5, p.ln.pct - (r.lnRed ?? 0)) : p.ln?.pts === undefined && p.lnView ? p.lnView : 1 - (r.lnRed ?? 0);
   const sp = (s: Spacing | undefined) => (!s ? 0 : s.pts !== undefined ? s.pts * ptPx * k : (s.pct ?? 0) * sz0 * LINE * ptPx);
   const css: CSSProperties & Record<string, string | number | undefined> = {
     textAlign: p.algn === 'ctr' ? 'center' : p.algn === 'r' ? 'right' : p.algn === 'just' ? 'justify' : p.algn === 'dist' ? 'justify' : 'left',
@@ -361,8 +362,18 @@ function pPrXml(p: Para, ptPx: number): string {
   const lvlChanged = !!old && old[0] !== String(p.lvl);
   if (!old || old[1] !== p.algn) el.setAttribute('algn', p.algn === 'ctr' ? 'ctr' : p.algn === 'r' ? 'r' : p.algn === 'just' ? 'just' : p.algn === 'dist' ? 'dist' : 'l');
   if (lvlChanged) { el.removeAttribute('marL'); el.removeAttribute('indent'); } // đổi cấp: kế thừa lề của cấp mới
-  else if (old && (old[3] !== String(Math.round(p.marL * 100) / 100) || old[4] !== String(Math.round(p.indent * 100) / 100))) { el.setAttribute('marL', emu(p.marL)); el.setAttribute('indent', emu(p.indent)); }
-  if (old && old[2] !== buKey(p.bu) && !lvlChanged) {
+  else if (old ? old[3] !== String(Math.round(p.marL * 100) / 100) || old[4] !== String(Math.round(p.indent * 100) / 100) : p.marL || p.indent) { el.setAttribute('marL', emu(p.marL)); el.setAttribute('indent', emu(p.indent)); }
+  // giãn dòng (Đoạn văn › Giãn dòng): a:lnSpc đứng đầu a:pPr
+  if (old ? (old[5] ?? '') !== lnKey(p.ln) : !!p.ln) {
+    Array.from(el.children).filter((c) => c.localName === 'lnSpc').forEach((c) => c.remove());
+    if (p.ln) {
+      const ls = doc.createElementNS(A_NS, 'a:lnSpc');
+      const v = doc.createElementNS(A_NS, p.ln.pct !== undefined ? 'a:spcPct' : 'a:spcPts'); v.setAttribute('val', String(Math.round(p.ln.pct !== undefined ? p.ln.pct * 100000 : (p.ln.pts ?? 0) * 100))); ls.appendChild(v);
+      el.insertBefore(ls, el.firstChild);
+    }
+  }
+  // đoạn mới (không có dấu vân tay lúc đọc) hoặc đổi dấu đầu dòng: ghi rõ dấu đầu dòng
+  if ((!old || old[2] !== buKey(p.bu)) && !lvlChanged) {
     Array.from(el.children).filter((c) => BU_EL.includes(c.localName) || c.localName === 'buFont' || c.localName === 'buFontTx').forEach((c) => c.remove());
     const before = Array.from(el.children).find((c) => ['tabLst', 'defRPr', 'extLst'].includes(c.localName)) ?? null;
     const add = (tag: string, attrs: Record<string, string>) => { const e = doc.createElementNS(A_NS, 'a:' + tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); el.insertBefore(e, before); };

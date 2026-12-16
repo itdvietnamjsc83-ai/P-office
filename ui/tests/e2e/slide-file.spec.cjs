@@ -32,7 +32,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.click('.thumbs .thumb >> nth=0');
   await page.waitForFunction(() => /Trang chiếu 1\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
   const title = await page.$('.slide-stage .sl-ph .rt[contenteditable="true"], .slide-stage .sl-ph[contenteditable="true"]');
-  await title.click(); await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)'); await page.keyboard.press('Tab');
+  await title.click(); await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)'); await page.keyboard.press('Escape'); // như PowerPoint: Esc thoát sửa chữ (Tab trong khung chữ chèn ký tự tab)
   await page.waitForSelector('.doc-tab:has-text("•")');
   expect.match(await page.$eval('.save-state', (e) => e.textContent), /Chưa lưu/);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);

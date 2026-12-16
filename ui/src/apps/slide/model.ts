@@ -36,6 +36,8 @@ export type Para = {
   /** lề trái, thụt dòng đầu (px canvas); dấu đầu dòng (null = không có) */
   marL: number; indent: number; bu: Bullet | null;
   ln?: Spacing; bef?: Spacing; aft?: Spacing;
+  /** giãn dòng chỉ để hiển thị (chữ thường chuyển sang Rich giữ đúng dáng cũ) – không ghi vào tệp */
+  lnView?: number;
   /** định dạng chữ mặc định của đoạn (kế thừa master → bố cục → hình) – dùng cho đoạn trống và khi ghi lại */
   sz: number; color: string; font: string; b?: boolean; i?: boolean; u?: boolean;
   pRaw?: string; eRaw?: string; o?: string;

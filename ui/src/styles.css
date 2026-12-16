@@ -124,6 +124,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .st-z, .st-pct { color: #fff; padding: 0 4px; }
 .st-view { color: #fff; opacity: 0.75; width: 24px; height: 20px; display: grid; place-items: center; border-radius: 3px; }
 .st-view.on, .st-view:hover { opacity: 1; background: rgba(255, 255, 255, 0.2); }
+.st-view.st-wide { width: auto; padding: 0 6px; display: inline-flex; gap: 4px; align-items: center; font-size: 12px; }
 .st-badge { background: rgba(255, 255, 255, 0.2); padding: 1px 8px; border-radius: 10px; }
 .st-badge.warn { background: #fde68a; color: #78350f; font-weight: 600; }
 
