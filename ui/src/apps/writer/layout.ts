@@ -37,6 +37,9 @@ export interface PageSetup {
   multi?: 'normal' | 'mirror' | 'two' | 'book'; // nhiều trang: bình thường, lề đối xứng, 2 trang/tờ, gấp sách
   gutterPos?: 'left' | 'top';
   vAlignBody?: 'top' | 'center' | 'justify' | 'bottom';
+  /** Section cuối (khi tài liệu có nhiều section): ô nào "Liên kết với trước", đánh số trang riêng */
+  hfLink?: { hdr: [boolean, boolean, boolean]; ftr: [boolean, boolean, boolean] };
+  pnLast?: { restart: boolean; start: number; fmt: '1' | 'i' | 'I' | 'a' | 'A' };
 }
 
 export const DEFAULT_SETUP_BASE: PageSetup = {
@@ -431,7 +434,8 @@ export const BREAK_LABEL: Record<string, string> = {
   'sec-odd': 'Ngắt section (Trang lẻ)',
 };
 /** Tách khối chứa con trỏ và chèn dấu ngắt vào giữa, luôn ở cấp cao nhất */
-export function insertBreak(ed: HTMLElement, kind: string): boolean {
+/** Chèn dấu ngắt tại con trỏ; trả về phần tử dấu ngắt (false nếu không chèn được) */
+export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false {
   const s = window.getSelection();
   if (!s || !s.rangeCount) return false;
   let node: Node | null = s.getRangeAt(0).startContainer;
@@ -455,7 +459,7 @@ export function insertBreak(ed: HTMLElement, kind: string): boolean {
     p.innerHTML = '<br>';
     container.insertBefore(p, brk.nextSibling);
     placeCaret(p);
-    return true;
+    return brk;
   }
   // phần sau con trỏ
   r.setEndAfter(block);
@@ -472,7 +476,7 @@ export function insertBreak(ed: HTMLElement, kind: string): boolean {
   }
   if (block.nodeType === 1 && !(block.textContent ?? '').trim() && !(block as HTMLElement).querySelector('img,table')) (block as HTMLElement).innerHTML = '<br>';
   placeCaret(after);
-  return true;
+  return brk;
 }
 export function placeCaret(el: Node, atEnd = false) {
   const s = window.getSelection()!;

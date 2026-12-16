@@ -29,6 +29,7 @@ export interface DocxModel {
   objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
   hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
   hfRefs?: string; // XML các headerReference/footerReference gốc
+  hfSig0?: string; // chữ ký đầu/chân trang + số trang của section cuối lúc mở tệp (sections.ts › secSig)
   lastSect?: string; // sectPr cuối gốc (giữ nguyên nếu không đổi thiết lập trang)
   setupOrig?: PageSetup;
   fnOrig?: string[];

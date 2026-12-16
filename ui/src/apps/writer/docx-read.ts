@@ -7,6 +7,7 @@ import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
 import { lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
+import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import JSZip from 'jszip';
 import { DEFAULT_SETUP_BASE, PAPERS } from './layout';
 import type { PageSetup } from './layout';
@@ -35,6 +36,7 @@ type Ctx = {
   normal: { font: string; size: number; before: number; after: number; lh: number };
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
+  secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
 };
 
 const SEC_TYPES: Record<string, string> = { nextPage: 'sec-next', continuous: 'sec-cont', evenPage: 'sec-even', oddPage: 'sec-odd' };
@@ -568,7 +570,8 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   });
   if (info.sect) {
     const type = at(kid(info.sect, 'type'), 'val') ?? 'nextPage';
-    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}" contenteditable="false" data-sect="${escHtml(ser(info.sect))}"><span>Ngắt section</span></div>`);
+    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}" contenteditable="false" data-sect="${escHtml(ser(info.sect))}" data-si="${c.secEls.length}"><span>Ngắt section</span></div>`);
+    c.secEls.push(info.sect);
   }
 }
 
@@ -661,12 +664,18 @@ function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
 }
 
 /* ---------- đầu/chân trang ---------- */
-function hfSlots(c: Ctx, xml: string | undefined): Slots {
+function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean): { slots: Slots; st: HF['hs'] } {
   const slots: Slots = ['', '', ''];
-  if (!xml) return slots;
+  if (!xml) return { slots, st: 'plain' };
   const d = parseXml(xml);
   const ps = Array.from(d.documentElement.children).filter((k) => k.localName === 'p');
+  let st: HF['hs'] = 'plain';
   for (const p of ps) {
+    // kiểu trình bày P.Office ghi ra: đường kẻ (pBdr dưới/trên) hoặc dải màu (shd)
+    const ppr = kid(p, 'pPr');
+    const fill = at(kid(ppr, 'shd'), 'fill');
+    if (fill && fill !== 'auto' && fill.toUpperCase() !== 'FFFFFF') st = 'band';
+    else if (kid(kid(ppr, 'pBdr'), isHeader ? 'bottom' : 'top') && st === 'plain') st = 'line';
     const jc = at(kid(kid(p, 'pPr'), 'jc'), 'val');
     const chunks: string[] = [''];
     const walk = (el: Element) => {
@@ -692,7 +701,7 @@ function hfSlots(c: Ctx, xml: string | undefined): Slots {
     else if (clean.length === 2) { if (jc === 'center') { add(1, clean[0]); add(2, clean[1]); } else { add(0, clean[0]); add(2, clean[1]); } }
     else add(jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0, clean[0]);
   }
-  return slots;
+  return { slots, st: slots.some(Boolean) ? st : 'plain' };
 }
 
 /* ---------- thiết lập trang ---------- */
@@ -765,7 +774,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const c: Ctx = {
     zip, rels, partDir, styles: new Map(), defRPr: null, defPPr: null, theme: { major: 'Calibri Light', minor: 'Calibri' }, nums: new Map(),
     footnotes: new Map(), endnotes: new Map(), fnOrder: [], comments: new Map(), openCmts: new Set(), cmtQuote: new Map(), authors: new Map(), objs: {}, unsupported: new Map(),
-    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0, styleNums: new Map(),
+    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0, styleNums: new Map(), secEls: [],
   };
   // theme fonts
   const themeXml = await text(findPart('theme') ?? '');
@@ -803,22 +812,62 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   // thiết lập trang hiển thị: theo section đầu tiên; sectPr cuối giữ nguyên để ghi lại
   const firstSect = (body ? Array.from(body.getElementsByTagNameNS('*', 'sectPr')) : []).find((e) => e.parentElement?.localName === 'pPr') ?? sect;
   const setup = setupFrom(firstSect, settings);
-  if (firstSect !== sect) { const last = setupFrom(sect, settings); if (last.diffFirst) setup.diffFirst = true; }
-  // đầu/chân trang
-  // đầu/chân trang có thể "liên kết với section trước": tìm từ section cuối ngược lên
-  const allSects = (body ? Array.from(body.getElementsByTagNameNS('*', 'sectPr')) : []).reverse();
-  const findRef = (tag: string, type: string) => { for (const sp of allSects) { const r = kids(sp, tag).find((h) => at(h, 'type') === type); if (r) return r; } return undefined; };
-  const hfOf = async (type: string): Promise<HF> => {
-    const hr = findRef('headerReference', type);
-    const fr = findRef('footerReference', type);
-    const hx = hr ? await text(joinPath(docPart, rels.find((r) => r.id === at(hr, 'id'))?.target ?? '')) : undefined;
-    const fx = fr ? await text(joinPath(docPart, rels.find((r) => r.id === at(fr, 'id'))?.target ?? '')) : undefined;
-    return { hdr: hfSlots(c, hx), ftr: hfSlots(c, fx), hs: 'plain', fs: 'plain' };
+  // đầu/chân trang theo từng section. Word: section thiếu tham chiếu loại nào thì dùng của section trước;
+  // ô có nội dung trùng section trước được coi là "Liên kết với trước".
+  const sects: (Element | null)[] = [...c.secEls, sect];
+  const titlePgOf = (sp: Element | null) => !!(kid(sp, 'titlePg') && onOff(kid(sp, 'titlePg')));
+  setup.diffFirst = titlePgOf(sect);
+  type PartRd = { slots: Slots; st: HF['hs'] };
+  const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
+  const partCache = new Map<string, PartRd>();
+  const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
+    const target = rels.find((r) => r.id === at(ref, 'id'))?.target;
+    if (!target) return EMPTY;
+    const key = target + (isHeader ? '#h' : '#f');
+    if (!partCache.has(key)) partCache.set(key, hfRead(c, await text(joinPath(docPart, target)), isHeader));
+    return partCache.get(key)!;
   };
-  const def = await hfOf('default');
-  const first = setup.diffFirst ? await hfOf('first') : { ...def, hdr: [...def.hdr] as Slots, ftr: [...def.ftr] as Slots };
-  const even = setup.diffOddEven ? await hfOf('even') : { ...def, hdr: [...def.hdr] as Slots, ftr: [...def.ftr] as Slots };
-  const hf: HFAll = { def, first, even };
+  const TYPES = ['default', 'first', 'even'] as const;
+  let prevRd: Record<(typeof TYPES)[number], { hdr: PartRd; ftr: PartRd }> = { default: { hdr: EMPTY, ftr: EMPTY }, first: { hdr: EMPTY, ftr: EMPTY }, even: { hdr: EMPTY, ftr: EMPTY } };
+  const effs: HFAll[] = [];
+  const secData: SecData[] = [];
+  const fmtOf = (f?: string): PageSetup['numFmt'] => f === 'lowerRoman' ? 'i' : f === 'upperRoman' ? 'I' : f === 'lowerLetter' ? 'a' : f === 'upperLetter' ? 'A' : '1';
+  for (let i = 0; i < sects.length; i++) {
+    const sp = sects[i];
+    const cur = { ...prevRd };
+    for (const T of TYPES) {
+      const hr = kids(sp, 'headerReference').find((h) => (at(h, 'type') ?? 'default') === T);
+      const fr = kids(sp, 'footerReference').find((h) => (at(h, 'type') ?? 'default') === T);
+      cur[T] = { hdr: hr ? await readRef(hr, true) : prevRd[T].hdr, ftr: fr ? await readRef(fr, false) : prevRd[T].ftr };
+    }
+    prevRd = cur;
+    const toHF = (T: (typeof TYPES)[number]): HF => ({ hdr: [...cur[T].hdr.slots] as Slots, ftr: [...cur[T].ftr.slots] as Slots, hs: cur[T].hdr.st, fs: cur[T].ftr.st });
+    const first = titlePgOf(sp);
+    const def = toHF('default');
+    const eff: HFAll = { def, first: first ? toHF('first') : JSON.parse(JSON.stringify(def)), even: setup.diffOddEven ? toHF('even') : JSON.parse(JSON.stringify(def)) };
+    effs.push(eff);
+    const link = linkNone();
+    if (i > 0) {
+      const pv = effs[i - 1];
+      for (const part of ['hdr', 'ftr'] as const) {
+        for (let k = 0; k < 3; k++) link[part][k] = VARIANTS.every((v) => eff[v][part][k] === pv[v][part][k]);
+        const stKey = part === 'hdr' ? 'hs' : 'fs';
+        if (link[part].every(Boolean) && VARIANTS.some((v) => eff[v][stKey] !== pv[v][stKey])) link[part] = [false, false, false];
+      }
+    }
+    const pnEl = kid(sp, 'pgNumType');
+    const st = atn(pnEl, 'start');
+    secData.push({ hf: eff, link, pn: { restart: st !== undefined, start: st ?? 1, fmt: fmtOf(at(pnEl, 'fmt')) }, first });
+  }
+  const nS = secData.length;
+  if (nS > 1) { setup.hfLink = secData[nS - 1].link; setup.pnLast = secData[nS - 1].pn; }
+  const hf: HFAll = effs[nS - 1];
+  // chữ ký lúc mở: không đổi thì khi lưu giữ nguyên sectPr gốc (tham chiếu tới phần đầu/chân trang gốc, kể cả ảnh, bảng)
+  const secs = buildSecs(secData.slice(0, nS - 1), hf, setup);
+  const types = hfTypes(secs, setup);
+  const sigs = secs.map((_d, i) => secSig(secs, i, types));
+  let html0 = b.html() || '<p><br></p>';
+  html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => { const k = +i; const d = secData[k]; return d ? ` data-hf="${escHtml(JSON.stringify(d))}" data-hf0="${escHtml(sigs[k])}"` : ''; });
   const hfRefs = sect ? [...kids(sect, 'headerReference'), ...kids(sect, 'footerReference')].map(ser).join('') : '';
   // viền trang của section cuối (các section trước giữ trong data-sect của dấu ngắt)
   const pageBorder = readPgBorders(kid(sect, 'pgBorders'));
@@ -829,10 +878,10 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const track = !!(settings && kid(settings, 'trackRevisions') && onOff(kid(settings, 'trackRevisions')));
   const unsupported = Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k));
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  const html = b.html() || '<p><br></p>';
+  const html = html0;
   return {
     html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, styles: userStylesOf(c, html),
-    keep: bytes, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
+    keep: bytes, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,
   };

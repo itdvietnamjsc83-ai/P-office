@@ -10,6 +10,7 @@ import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
 import { kindOf, type StyleNum, type StylePara } from './styles';
 import { pageSize } from './layout';
+import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 import { extendSpec } from './textfmt';
@@ -34,6 +35,7 @@ type Ctx = {
   mediaN: number; ctDefaults: Set<string>;
   bookmarkId: number;
   rsidSeed: string;
+  secXml?: string[]; secI?: number; // sectPr đã dựng sẵn cho từng dấu ngắt section (theo thứ tự)
 };
 
 const P_ = (x: string) => x; // đánh dấu đoạn đã hoàn chỉnh
@@ -486,9 +488,9 @@ function blockXml(c: Ctx, el: HTMLElement, out: string[], inh: RunFmt = {}) {
     const kind = el.getAttribute('data-brk') ?? 'page';
     if (kind === 'page') { out.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return; }
     if (kind === 'col') { out.push('<w:p><w:r><w:br w:type="column"/></w:r></w:p>'); return; }
-    const raw = el.getAttribute('data-sect');
-    const type = kind === 'sec-cont' ? 'continuous' : kind === 'sec-even' ? 'evenPage' : kind === 'sec-odd' ? 'oddPage' : 'nextPage';
-    out.push(`<w:p><w:pPr>${raw ? raw.replace(/^<w:sectPr[^>]*>/, (m) => m.includes('xmlns:w=') ? m : m.replace('<w:sectPr', `<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`)) : `<w:sectPr><w:type w:val="${type}"/>${sectBody(c, c.m.setup, false)}</w:sectPr>`}</w:pPr></w:p>`);
+    const pre = c.secXml?.[c.secI ?? 0];
+    c.secI = (c.secI ?? 0) + 1;
+    out.push(`<w:p><w:pPr>${pre ?? `<w:sectPr><w:type w:val="${secType(kind)}"/>${sectBody(c, c.m.setup, {})}</w:sectPr>`}</w:pPr></w:p>`);
     return;
   }
   if (el.classList.contains('toc')) { tocXml(c, el, out); return; }
@@ -539,26 +541,51 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean): st
   const tag = isHeader ? 'hdr' : 'ftr';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}><w:p><w:pPr><w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>${tabs}${bdr}${shd}</w:pPr>${body}</w:p></w:${tag}>`;
 }
-const hfEmpty = (hf: HF) => hf.hdr.every((s) => !s) && hf.ftr.every((s) => !s);
 
 /* ---------- sectPr ---------- */
-function sectBody(c: Ctx, s: PageSetup, final: boolean, hfRefs = '', pgb = ''): string {
+const secType = (kind: string) => kind === 'sec-cont' ? 'continuous' : kind === 'sec-even' ? 'evenPage' : kind === 'sec-odd' ? 'oddPage' : 'nextPage';
+const PN_FMT: Record<string, string> = { '1': 'decimal', i: 'lowerRoman', I: 'upperRoman', a: 'lowerLetter', A: 'upperLetter' };
+const pgNumXml = (pn: SecPn) => `<w:pgNumType w:fmt="${PN_FMT[pn.fmt] ?? 'decimal'}"${pn.restart ? ` w:start="${pn.start}"` : ''}/>`;
+type SectOpts = { final?: boolean; refs?: string; pgb?: string; pn?: SecPn; first?: boolean; vAlign?: string };
+function sectBody(c: Ctx, s: PageSetup, o: SectOpts): string {
   const [w, h] = pageSize(s);
   const m = s.m;
-  let x = hfRefs;
-  if (final && c.fnUsed) x += '<w:footnotePr><w:numFmt w:val="decimal"/></w:footnotePr>';
+  let x = o.refs ?? '';
+  if (o.final && c.fnUsed) x += '<w:footnotePr><w:numFmt w:val="decimal"/></w:footnotePr>';
   x += `<w:pgSz w:w="${mmToTw(w)}" w:h="${mmToTw(h)}"${s.landscape ? ' w:orient="landscape"' : ''}/>`;
   x += `<w:pgMar w:top="${mmToTw(m.t)}" w:right="${mmToTw(m.r)}" w:bottom="${mmToTw(m.b)}" w:left="${mmToTw(m.l)}" w:header="${mmToTw(s.hdrDist)}" w:footer="${mmToTw(s.ftrDist)}" w:gutter="${mmToTw(m.gutter)}"/>`;
-  x += pgb;
+  x += o.pgb ?? '';
   if (s.lineNums !== 'none') x += `<w:lnNumType w:countBy="1" w:restart="${s.lineNums === 'page' ? 'newPage' : s.lineNums === 'section' ? 'newSection' : 'continuous'}"/>`;
-  const fmt = { '1': 'decimal', i: 'lowerRoman', I: 'upperRoman', a: 'lowerLetter', A: 'upperLetter' }[s.numFmt];
-  if (final) x += `<w:pgNumType w:fmt="${fmt}"${s.start !== 1 || c.m.cover ? ` w:start="${s.start}"` : ''}/>`;
+  if (o.pn) x += pgNumXml(o.pn);
   x += '<w:cols w:space="708"/>';
-  if (final && s.diffFirst) x += '<w:titlePg/>';
-  if (s.vAlignBody && s.vAlignBody !== 'top') x += `<w:vAlign w:val="${s.vAlignBody === 'justify' ? 'both' : s.vAlignBody}"/>`;
+  const va = o.vAlign ?? (s.vAlignBody && s.vAlignBody !== 'top' ? (s.vAlignBody === 'justify' ? 'both' : s.vAlignBody) : '');
+  if (va && va !== 'top') x += `<w:vAlign w:val="${va}"/>`;
+  if (o.first) x += '<w:titlePg/>';
   x += '<w:docGrid w:linePitch="360"/>';
   return x;
 }
+/** Chèn khối XML vào sectPr gốc trước phần tử đầu tiên trong danh sách (đúng thứ tự lược đồ) */
+function insertInSect(x: string, ins: string, before: string[]): string {
+  const m = new RegExp(`<w:(${before.join('|')})\\b`).exec(x);
+  return m ? x.slice(0, m.index) + ins + x.slice(m.index) : x.replace(/<\/w:sectPr>\s*$/, ins + '</w:sectPr>');
+}
+/** Thay tham chiếu đầu/chân trang, đánh số trang, "trang đầu khác" trong sectPr gốc; phần còn lại giữ nguyên */
+function patchSect(raw: string, refs: string, pn: SecPn, first: boolean): string {
+  let x = raw.replace(/^(<w:sectPr\b[^>]*?)\s*\/>\s*$/, '$1></w:sectPr>');
+  const head = /^<w:sectPr\b[^>]*>/.exec(x)?.[0] ?? '<w:sectPr>';
+  let rest = x.slice(head.length).replace(/<w:(headerReference|footerReference)\b[^>]*\/>/g, '');
+  // sectPrChange (theo dõi thay đổi) giữ nguyên phần bên trong
+  const chg = /<w:sectPrChange\b[\s\S]*<\/w:sectPrChange>/.exec(rest)?.[0] ?? '';
+  if (chg) rest = rest.replace(chg, '\u0000');
+  rest = rest.replace(/<w:pgNumType\b[^>]*\/>|<w:pgNumType\b[^>]*>[\s\S]*?<\/w:pgNumType>/g, '').replace(/<w:titlePg\b[^>]*\/>/g, '');
+  x = head + refs + rest;
+  x = insertInSect(x, pgNumXml(pn), ['cols', 'formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
+  if (first) x = insertInSect(x, '<w:titlePg/>', ['textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
+  return chg ? x.replace('\u0000', chg) : x;
+}
+const withNs = (raw: string) => raw.replace(/^<w:sectPr[^>]*>/, (m) => m.includes('xmlns:w=') ? m : m.replace('<w:sectPr', `<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`));
+/** Thiết lập trang không kể phần đầu/chân trang và số trang (các phần đó vá riêng trong sectPr gốc) */
+const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, numFmt: undefined }) : '');
 
 /* ---------- gói ---------- */
 const CT_OVR: Record<string, string> = {
@@ -649,40 +676,81 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
     c.rels.push({ id: emptyF, type: REL('footer'), target: 'footer_cover.xml' });
     c.parts['word/footer_cover.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:ftr ${NS_DECL}><w:p/></w:ftr>`;
     const va = m.setup.coverVAlign === 'justify' ? 'both' : m.setup.coverVAlign;
-    const sect = `<w:sectPr><w:headerReference w:type="first" r:id="${emptyId}"/><w:footerReference w:type="first" r:id="${emptyF}"/><w:type w:val="nextPage"/>${sectBody(c, m.setup, false, '', pgBordersXml(m.coverBorder))}<w:titlePg/>${va !== 'top' ? `<w:vAlign w:val="${va}"/>` : ''}</w:sectPr>`;
+    const sect = `<w:sectPr><w:headerReference w:type="first" r:id="${emptyId}"/><w:footerReference w:type="first" r:id="${emptyF}"/><w:type w:val="nextPage"/>${sectBody(c, m.setup, { pgb: pgBordersXml(m.coverBorder), first: true, vAlign: va })}</w:sectPr>`;
     body.push(...cov, `<w:p><w:pPr>${sect}</w:pPr></w:p>`);
   }
-  bodyXml(c, m.html, body);
-  if (!body.length) body.push('<w:p/>');
 
-  // --- đầu/chân trang ---
-  const hfChanged = m.hfRefs === undefined || JSON.stringify(m.hf) !== JSON.stringify(m.hfOrig);
-  let hfRefs = '';
-  if (!hfChanged && m.hfRefs) hfRefs = dropNs(m.hfRefs, NS_DECL);
-  else {
-    const mk = (type: 'default' | 'first' | 'even', hf: HF) => {
-      const suf = type === 'default' ? '1' : type === 'first' ? '2' : '3';
-      const hid = addRel(c, REL('header'), `header_po${suf}.xml`), fid = addRel(c, REL('footer'), `footer_po${suf}.xml`);
-      c.parts[`word/header_po${suf}.xml`] = hfPartXml(c, hf.hdr, hf.hs, true);
-      c.parts[`word/footer_po${suf}.xml`] = hfPartXml(c, hf.ftr, hf.fs, false);
-      hfRefs += `<w:headerReference w:type="${type}" r:id="${hid}"/><w:footerReference w:type="${type}" r:id="${fid}"/>`;
-    };
-    if (!hfEmpty(m.hf.def) || m.setup.diffFirst || m.setup.diffOddEven) mk('default', m.hf.def);
-    if (m.setup.diffFirst) mk('first', m.hf.first);
-    if (m.setup.diffOddEven) mk('even', m.hf.even);
-  }
-  const setupSame = !!m.setupOrig && JSON.stringify(m.setup) === JSON.stringify(m.setupOrig);
-  // viền trang: không sửa thì giữ nguyên khối w:pgBorders gốc (đúng mã họa tiết của Word)
+  // --- đầu/chân trang + số trang theo từng section ---
+  // Section i < cuối lưu trên dấu ngắt kết thúc nó; section cuối là trạng thái chung (sections.ts).
+  // Mỗi loại (mặc định/trang đầu/trang chẵn) × (đầu/chân): không đổi so với lúc mở → giữ tham chiếu gốc;
+  // giống phần đang có hiệu lực ở section trước → không ghi (Word tự "Liên kết với trước"); khác → ghi phần mới.
+  const brkEls = Array.from(new DOMParser().parseFromString(`<!doctype html><body>${m.html}</body>`, 'text/html').body.querySelectorAll<HTMLElement>('.brk[data-brk^="sec"]'));
+  const secs = buildSecs(brkEls.map(readSecData), m.hf, m.setup);
+  const types = hfTypes(secs, m.setup);
+  const nSec = secs.length;
+  const EMPTY_KEY = partKey({ hdr: ['', '', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' }, 'hdr');
+  const live: Record<string, string> = {}; // loại|phần → nội dung đang có hiệu lực (theo thứ tự section)
+  const hfName = (part: 'hdr' | 'ftr') => { const base = part === 'hdr' ? 'header' : 'footer'; let k = 1; while (zip.file(`word/${base}_po${k}.xml`) || c.parts[`word/${base}_po${k}.xml`]) k++; return `${base}_po${k}.xml`; };
+  const secXml: string[] = [];
+  let finalSect = '';
+  const setupSame = !!m.setupOrig && geoKey(m.setup) === geoKey(m.setupOrig);
   const borderSame = m.pageBorder === undefined || sameBorder(m.pageBorder, m.pageBorderOrig);
   const origPgb = m.lastSect?.match(/<w:pgBorders[\s\S]*?<\/w:pgBorders>/)?.[0] ?? '';
   const pgb = borderSame && origPgb ? dropNs(origPgb, NS_DECL) : pgBordersXml(m.pageBorder);
-  if (m.lastSect && setupSame) {
-    let raw = dropNs(m.lastSect, NS_DECL);
-    if (hfChanged) raw = raw.replace(/<w:(headerReference|footerReference)[^>]*\/>/g, '').replace(/^(<w:sectPr[^>]*>)/, `$1${hfRefs}`);
-    if (!borderSame) raw = withPgBorders(raw, pgb);
-    body.push(raw);
-  } else body.push(`<w:sectPr>${sectBody(c, m.setup, true, hfRefs, pgb)}</w:sectPr>`);
+  for (let i = 0; i < nSec; i++) {
+    const last = i === nSec - 1;
+    const d = secs[i];
+    const eff = effHF(secs, i);
+    const pn = secPn(secs, i, hasCover);
+    const rawSect = brkEls[i]?.getAttribute('data-sect');
+    const refSrc = last ? (m.lastSect ? dropNs(m.lastSect, NS_DECL) : '') : rawSect ? withNs(rawSect) : '';
+    const raw = last && !setupSame ? '' : refSrc; // sectPr gốc còn dùng được (section cuối: khi thiết lập trang không đổi)
+    const orig = parseSig(last ? m.hfSig0 : brkEls[i].getAttribute('data-hf0'));
+    const keys = secKeys(eff, types);
+    let refs = '', kept = 0;
+    for (const T of types) for (const part of ['hdr', 'ftr'] as const) {
+      const id = `${T}|${part}`;
+      const tag = part === 'hdr' ? 'headerReference' : 'footerReference';
+      const rawRef = refSrc ? new RegExp(`<w:${tag}\\b[^>]*w:type="${T}"[^>]*/>`).exec(refSrc)?.[0] : undefined;
+      if (refSrc && orig && orig.k[id] === keys[id]) {
+        if (rawRef) { refs += rawRef; live[id] = 'raw' + i; }
+        kept++;
+        continue;
+      }
+      if (keys[id] === (live[id] ?? EMPTY_KEY)) continue;
+      const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
+      const name = hfName(part);
+      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr');
+      refs += `<w:${tag} w:type="${T}" r:id="${addRel(c, REL(part === 'hdr' ? 'header' : 'footer'), name)}"/>`;
+      live[id] = keys[id];
+    }
+    const metaSame = !!orig && orig.m === JSON.stringify({ f: d.first, p: pn });
+    let xml: string;
+    if (raw && kept === types.length * 2 && metaSame && Object.keys(orig!.k).length === types.length * 2) xml = raw;
+    else if (raw) xml = patchSect(raw, refs, pn, d.first);
+    else xml = last ? '' : `<w:sectPr>${refs}<w:type w:val="${secType(brkEls[i].getAttribute('data-brk') ?? '')}"/>${sectBody(c, m.setup, { pn, first: d.first })}</w:sectPr>`;
+    if (last) {
+      if (raw) { if (!borderSame) xml = withPgBorders(xml, pgb); finalSect = xml; }
+      else finalSect = `<w:sectPr>${sectBody(c, m.setup, { final: true, refs, pgb, pn, first: d.first })}</w:sectPr>`;
+    } else secXml.push(xml);
+  }
+  c.secXml = secXml; c.secI = 0;
+  bodyXml(c, m.html, body);
+  if (!body.length) body.push('<w:p/>');
+
+  body.push(finalSect);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document ${NS_DECL}><w:body>${body.join('')}</w:body></w:document>`;
+  // phần đầu/chân trang không còn section nào tham chiếu (đã thay bằng phần mới) → bỏ khỏi gói
+  // (sectPr gốc tách riêng có thể mang tiền tố khác r:, vd. ns1:id)
+  const usedIds = new Set(Array.from(documentXml.matchAll(/\s[\w.-]+:id="([^"]+)"/g), (x) => x[1]));
+  for (let i = c.rels.length - 1; i >= 0; i--) {
+    const r = c.rels[i];
+    if ((r.type !== REL('header') && r.type !== REL('footer')) || usedIds.has(r.id)) continue;
+    c.rels.splice(i, 1);
+    if (c.rels.some((x) => x.target === r.target)) continue;
+    const path = r.target.startsWith('/') ? r.target.slice(1) : 'word/' + r.target;
+    zip.remove(path); zip.remove(relsPath(path)); delete c.parts[path];
+  }
 
   // --- chú thích ---
   if (c.fnUsed) {

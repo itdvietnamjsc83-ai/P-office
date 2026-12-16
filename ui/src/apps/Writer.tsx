@@ -11,7 +11,7 @@ import {
   CalendarDays, Mail, FileStack, ZoomIn, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, SeparatorHorizontal, Stamp, SquareDashed,
   Focus, PanelRight, ArrowUpDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
   RemoveFormatting, Users, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
-  Box, Camera, Smile, Workflow, FilePlus2, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
+  Box, Camera, Smile, Workflow, FilePlus2, Link2, Link2Off, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
 } from 'lucide-react';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
@@ -45,6 +45,7 @@ import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontLineFactor, lhCss } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
+import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
@@ -215,6 +216,17 @@ const FTR_PRESETS: { name: string; s: Slots; st: HF['fs']; ic: Parameters<typeof
   { name: 'Dải màu', s: ['', 'Trang {PAGE} / {PAGES}', ''], st: 'band', ic: 'band' },
 ];
 
+/** Con trỏ rơi vào trong trường (số trang, tên tài liệu – không sửa được) → đưa ra ngay sau trường để gõ tiếp */
+function slotCaretFix() {
+  const sl = getSelection();
+  if (!sl || !sl.rangeCount || !sl.isCollapsed) return;
+  const n = sl.anchorNode;
+  const f = (n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest('.fld');
+  if (!f) return;
+  const r = document.createRange();
+  r.setStartAfter(f); r.collapse(true);
+  sl.removeAllRanges(); sl.addRange(r);
+}
 /** Vùng soạn thảo chỉ render một lần, React không ghi đè nội dung người dùng gõ */
 const Editable = memo(function Editable(props: { html: string; className: string; innerRef: (el: HTMLDivElement | null) => void; label: string }) {
   return <div ref={props.innerRef} className={props.className} contentEditable suppressContentEditableWarning aria-label={props.label} dangerouslySetInnerHTML={{ __html: props.html }} />;
@@ -226,10 +238,12 @@ const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) {
   const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const val: Record<string, string> = { PAGE: page, PAGES: pages, DATE: today, TITLE: title };
-  return text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
+  const html = text.split(/(\{PAGE\}|\{PAGES\}|\{DATE\}|\{TITLE\})/).map((part) => {
     const m = part.match(/^\{(\w+)\}$/);
     return m ? `<span class="fld" data-f="${m[1]}" contenteditable="false">${esc(val[m[1]])}</span>` : esc(part);
   }).join('');
+  // trường đứng đầu/cuối ô: thêm ký tự rộng 0 để con trỏ đặt được trước/sau trường (gõ thêm chữ, Ctrl+A)
+  return /^<span class="fld"/.test(html) || /<\/span>$/.test(html) ? `\u200B${html}\u200B` : html;
 }
 function slotText(el: HTMLElement): string {
   let s = '';
@@ -237,7 +251,7 @@ function slotText(el: HTMLElement): string {
     if (n.nodeType === 3) s += n.textContent;
     else if (n instanceof HTMLElement) s += n.classList.contains('fld') ? `{${n.dataset.f}}` : n.tagName === 'BR' ? ' ' : slotText(n);
   });
-  return s.replace(/ /g, ' ').trim();
+  return s.replace(/\u200B/g, '').replace(/\u00a0/g, ' ').trim();
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').trim();
 
@@ -280,7 +294,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [curPage, setCurPage] = useState(1);
   const [lineNos, setLineNos] = useState<{ y: number; n: number }[]>([]);
   // mỗi trang thuộc section nào: viền trang của section (null = section cuối → viền tài liệu), có phải trang đầu section
-  const [pageSecs, setPageSecs] = useState<{ b: PageBorder | null | 'final'; first: boolean }[]>([]);
+  const [pageSecs, setPageSecs] = useState<{ b: PageBorder | null | 'final'; first: boolean; sec: number }[]>([]);
+  // dữ liệu đầu/chân trang + số trang của các section kết thúc bằng dấu ngắt (data-hf), section cuối dùng hf + setup
+  const [brkData, setBrkData] = useState<(SecData | null)[]>([]);
+  const brkSig = useRef('');
   const [textLines, setTextLines] = useState<number[]>([]); // đáy từng dòng chữ (px) – kẻ lưới theo dòng
   const [comments, setComments] = useState<Comment[]>(sample ? [{ id: 'c-seed', quote: 'Khung mẫu gồm khung hành chính nét đôi…', text: 'Đề nghị bổ sung hình minh họa cho từng khung mẫu.', resolved: false, author: 'Lê Chi', time: '2026-12-14T11:02' }] : []);
   const [track, setTrack] = useState(false);
@@ -409,7 +426,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const savedRange = useRef<Range | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const colorInput = useRef<HTMLInputElement>(null);
-  const lastSlot = useRef<null | { v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
+  const lastSlot = useRef<null | { sec: number; v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
 
   const [pwMm, phMm] = pageSize(setup);
   const pw = pwMm * MM, ph = phMm * MM;
@@ -486,15 +503,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (fillTocRef.current()) n = paginate(flow, ed, { pageH: ph, top: mt, bottom: mb, startNum: setup.start });
     setPagesN(n);
     // section của từng trang (dấu ngắt section giữ sectPr gốc → viền trang riêng của section đó)
-    const secBrks = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => ({ y: b.offsetTop, b: readPgBordersXml(b.getAttribute('data-sect')) }));
-    if (secBrks.length) {
-      let prev = -1;
-      setPageSecs(Array.from({ length: n }, (_, k) => {
-        const idx = secBrks.filter((x) => x.y < k * PITCH + mt).length;
-        const first = idx !== prev; prev = idx;
-        return { b: idx < secBrks.length ? secBrks[idx].b : 'final', first };
-      }));
-    } else setPageSecs([]);
+    const brkEls = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]'));
+    const secBrks = brkEls.map((b) => ({ y: b.offsetTop, b: readPgBordersXml(b.getAttribute('data-sect')) }));
+    let prev = -1;
+    const nextSecs = Array.from({ length: n }, (_, k) => {
+      const idx = secBrks.filter((x) => x.y < k * PITCH).length; // offsetTop tính từ đầu vùng chữ (.body-ed) = đầu vùng chữ trang 0
+      const first = idx !== prev; prev = idx;
+      return { b: idx < secBrks.length ? secBrks[idx].b : 'final' as const, first, sec: idx };
+    });
+    setPageSecs((p) => (JSON.stringify(p) === JSON.stringify(nextSecs) ? p : nextSecs));
+    syncBrkData(brkEls);
     // Lề đối xứng: trang chẵn (trang bìa là trang 1) lề trong nằm bên phải → dịch khối chữ sang
     Array.from(ed.children).forEach((c) => {
       const el = c as HTMLElement;
@@ -503,7 +521,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     });
     if (setup.lineNums !== 'none') {
       const tops = lineTops(flow, ed);
-      const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop);
+      const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop + mt); // cùng hệ tọa độ với lineTops (vùng .body-flow)
       let n2 = 0, lastPage = -1, lastSec = -1;
       setLineNos(tops.map((y) => {
         const pg = Math.floor(y / PITCH);
@@ -516,6 +534,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setTextLines(gridOnRef.current ? lineTops(flow, ed, true) : []);
   }, [paged, ph, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
   const relayoutRef = useRef(relayout);
+  /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
+  function syncBrkData(els?: HTMLElement[]) {
+    const list = els ?? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]') ?? []);
+    const sig = list.map((b) => b.getAttribute('data-hf') ?? '').join('\u0001') + '#' + list.length;
+    if (sig === brkSig.current) return;
+    brkSig.current = sig;
+    setBrkData(list.map(readSecData));
+  }
   const fillTocRef = useRef<() => boolean>(() => false);
   relayoutRef.current = relayout;
   useLayoutEffect(() => { relayout(); }, [relayout, fonts, spacing, styleSet, pw, ml, mr, lhf, docFont, paraDef, grid.on, grid.mode, grid.pitch]);
@@ -1053,8 +1079,25 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     } else if (kind === 'col' && !(window.getSelection()?.anchorNode?.parentElement?.closest('.cols'))) {
       notify('Ngắt cột dùng trong vùng nhiều cột. Hãy chọn đoạn văn rồi vào Bố cục › Cột trước.');
       return;
-    } else insertBreak(ed, kind);
+    } else {
+      const brk = insertBreak(ed, kind);
+      if (brk && kind.startsWith('sec')) initSecBreak(brk);
+    }
     afterChange();
+  };
+  /** Dấu ngắt section mới: phần trước giữ đầu/chân trang + số trang đang có; phần sau "Liên kết với trước" và đánh số tiếp (như Word, nhưng không tự đánh lại từ 1) */
+  const initSecBreak = (brk: HTMLElement) => {
+    const list = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]') ?? []);
+    const idx = list.indexOf(brk);
+    if (idx < 0) return;
+    const s0 = Math.min(idx, lastSec);
+    const old = secs[s0];
+    writeSecData(brk, { hf: effHF(secs, s0), link: JSON.parse(JSON.stringify(old.link)), pn: { ...old.pn }, first: old.first });
+    const cont: SecPn = { restart: false, start: 1, fmt: old.pn.fmt };
+    const next = list[idx + 1];
+    if (next) writeSecData(next, { hf: cloneHF(old.hf), link: linkAll(), pn: cont, first: old.first });
+    else setSetup((x) => ({ ...x, hfLink: linkAll(), pnLast: cont }));
+    syncBrkData();
   };
   const applyCols = (n: number, rule?: boolean) => () => {
     restore();
@@ -1297,44 +1340,107 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [protect]);
 
   /* ---------- đầu trang, chân trang ---------- */
-  const variantOf = (k: number, num: number): Variant => (k === 0 && setup.diffFirst ? 'first' : setup.diffOddEven && num % 2 === 0 ? 'even' : 'def');
-  const saveSlot = (v: Variant, part: 'hdr' | 'ftr', i: number, el: HTMLElement) => {
+  /* section: danh sách đầy đủ (dấu ngắt + section cuối), số trang thực của từng trang */
+  const secs = useMemo(() => buildSecs(brkData, hf, setup), [brkData, hf, setup]);
+  const lastSec = secs.length - 1;
+  const pnums = useMemo(() => pageNumbers(pageSecs.length ? pageSecs : Array.from({ length: pagesN }, (_, k) => ({ sec: 0, first: k === 0 })), secs), [pageSecs, secs, pagesN]);
+  const secOfPage = (k: number) => Math.min(pageSecs[k]?.sec ?? 0, lastSec);
+  const pageNo = (k: number) => pnums[k]?.n ?? k + setup.start;
+  const pageLabel = (k: number) => fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
+  const secName = (i: number) => `Section ${i + (hasCover ? 2 : 1)}`;
+  const secPages = (i: number) => { const ks = pageSecs.map((p, k) => (p.sec === i ? k : -1)).filter((k) => k >= 0); return ks.length ? [ks[0], ks[ks.length - 1]] : i === 0 ? [0, pagesN - 1] : null; };
+  const variantOf = (k: number): Variant => {
+    const sd = secs[secOfPage(k)];
+    const first = pageSecs[k] ? pageSecs[k].first : k === 0;
+    return first && sd?.first ? 'first' : setup.diffOddEven && pageNo(k) % 2 === 0 ? 'even' : 'def';
+  };
+  /** Sửa dữ liệu của section i: section cuối → hf/setup; section khác → thuộc tính data-hf trên dấu ngắt kết thúc nó */
+  const updateSec = (i: number, fn: (d: SecData) => SecData) => {
+    if (i >= lastSec) {
+      const cur: SecData = { hf: cloneHF(hf), link: secs[lastSec].link, pn: secs[lastSec].pn, first: setup.diffFirst };
+      const n = fn(cur);
+      setHf(n.hf);
+      setSetup((s) => (lastSec === 0
+        ? { ...s, diffFirst: n.first, start: n.pn.start, numFmt: n.pn.fmt }
+        : { ...s, diffFirst: n.first, hfLink: n.link, pnLast: n.pn }));
+      return;
+    }
+    const el = bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')[i];
+    if (!el) return;
+    const cur = secs[i];
+    const n = fn({ hf: cloneHF(cur.hf), link: JSON.parse(JSON.stringify(cur.link)), pn: { ...cur.pn }, first: cur.first });
+    // section đầu: số trang nằm ở thiết lập chung (ô "Bắt đầu từ")
+    if (i === 0) { setSetup((s) => (s.start === n.pn.start && s.numFmt === n.pn.fmt ? s : { ...s, start: n.pn.start, numFmt: n.pn.fmt })); n.link = { hdr: [false, false, false], ftr: [false, false, false] }; }
+    writeSecData(el, n);
+    syncBrkData();
+    bumpChange();
+  };
+  /** Ghi nội dung một ô vào section nguồn (ô đang "Liên kết với trước" thì sửa ở section trước, như Word) */
+  const saveSlot = (sec: number, v: Variant, part: HfPart, i: number, el: HTMLElement) => {
     const text = slotText(el);
-    setHf((h) => {
-      if (h[v][part][i] === text) return h;
-      const n = structuredClone(h);
-      n[v][part][i] = text;
-      return n;
-    });
+    const src = srcOf(secs, sec, part, i);
+    if (secs[src].hf[v][part][i] === text) return;
+    updateSec(src, (d) => { d.hf[v][part][i] = text; return d; });
   };
-  const applyHfPreset = (part: 'hdr' | 'ftr', s: Slots, st: HF['hs']) => () => {
-    const v = hfEdit ? variantOf(hfEdit.k, hfEdit.k + setup.start) : 'def';
-    setHf((h) => {
-      const n = structuredClone(h);
-      const targets: Variant[] = hfEdit ? [v] : ['def', 'even'];
+  /** Section đang làm việc: đang sửa đầu/chân trang thì section của trang đó, không thì section ở con trỏ */
+  const curSec = () => (hfEdit ? secOfPage(hfEdit.k) : secOfPage(Math.max(0, curPage - 1)));
+  const applyHfPreset = (part: HfPart, sl: Slots, st: HF['hs']) => () => {
+    const sec = curSec();
+    const targets: Variant[] = hfEdit ? [variantOf(hfEdit.k)] : ['def', 'even'];
+    const bySrc = new Map<number, number[]>();
+    [0, 1, 2].forEach((x) => { const j = srcOf(secs, sec, part, x); bySrc.set(j, [...(bySrc.get(j) ?? []), x]); });
+    const stSrc = styleSrcOf(secs, sec, part);
+    if (!bySrc.has(stSrc)) bySrc.set(stSrc, []);
+    bySrc.forEach((slots, j) => updateSec(j, (d) => {
       targets.forEach((t) => {
-        n[t][part] = [...s] as Slots;
-        if (part === 'hdr') n[t].hs = st; else n[t].fs = st;
+        slots.forEach((x) => (d.hf[t][part][x] = sl[x]));
+        if (j === stSrc) { if (part === 'hdr') d.hf[t].hs = st; else d.hf[t].fs = st; }
       });
-      return n;
+      return d;
+    }));
+  };
+  /** Đổi mọi ô (mọi loại trang) của section hiện tại qua hàm f – ô liên kết sửa ở section nguồn */
+  const mapSecSlots = (f: (part: HfPart, x: number, t: string) => string) => {
+    const sec = curSec();
+    const bySrc = new Map<number, [HfPart, number][]>();
+    (['hdr', 'ftr'] as const).forEach((pp) => [0, 1, 2].forEach((x) => { const j = srcOf(secs, sec, pp, x); bySrc.set(j, [...(bySrc.get(j) ?? []), [pp, x]]); }));
+    bySrc.forEach((cells, j) => updateSec(j, (d) => {
+      (['def', 'first', 'even'] as Variant[]).forEach((v) => cells.forEach(([pp, x]) => (d.hf[v][pp][x] = f(pp, x, d.hf[v][pp][x]))));
+      return d;
+    }));
+  };
+  const placePageNo = (part: HfPart, i: number, tpl = '{PAGE}') => () =>
+    mapSecSlots((pp, x, t) => { const c = stripPageNo(t); return pp === part && x === i ? (c ? `${c}  ${tpl}` : tpl) : c; });
+  const removePageNo = () => mapSecSlots((_pp, _x, t) => stripPageNo(t));
+  /** Liên kết với trước: bật/tắt cho các ô chọn của section i (tắt = chép nội dung đang hiện thành nội dung riêng, như Word) */
+  const setLink = (i: number, cells: [HfPart, number][], on: boolean) => {
+    if (i <= 0) return notify('Section đầu tiên không có section trước để liên kết.');
+    const eff = effHF(secs, i);
+    updateSec(i, (d) => {
+      cells.forEach(([pp, x]) => {
+        if (!on && d.link[pp][x]) (['def', 'first', 'even'] as Variant[]).forEach((v) => (d.hf[v][pp][x] = eff[v][pp][x]));
+        d.link[pp][x] = on;
+      });
+      // bỏ liên kết cả phần → giữ luôn kiểu trình bày đang hiện
+      (['hdr', 'ftr'] as const).forEach((pp) => { if (!on && cells.some(([q]) => q === pp)) (['def', 'first', 'even'] as Variant[]).forEach((v) => { if (pp === 'hdr') d.hf[v].hs = eff[v].hs; else d.hf[v].fs = eff[v].fs; }); });
+      return d;
     });
   };
-  const placePageNo = (part: 'hdr' | 'ftr', i: number, tpl = '{PAGE}') => () => {
-    setHf((h) => {
-      const n = structuredClone(h);
-      (['def', 'first', 'even'] as Variant[]).forEach((v) => {
-        (['hdr', 'ftr'] as const).forEach((pp) => (n[v][pp] = n[v][pp].map(stripPageNo) as Slots));
-        const cur = n[v][part][i];
-        n[v][part][i] = cur ? `${cur}  ${tpl}` : tpl;
-      });
-      return n;
-    });
+  /** Đánh số trang: một section hoặc cả tài liệu (section đầu bắt đầu từ N, các section sau đánh tiếp) */
+  const applyPn = (target: number | 'all', pn: SecPn) => {
+    if (target === 'all') { for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => ({ ...d, pn: i === 0 ? { ...pn, restart: true } : { restart: false, start: 1, fmt: pn.fmt } })); return; }
+    updateSec(target, (d) => ({ ...d, pn: target === 0 ? { ...pn, restart: true } : pn }));
   };
-  const removePageNo = () => setHf((h) => {
-    const n = structuredClone(h);
-    (['def', 'first', 'even'] as Variant[]).forEach((v) => (['hdr', 'ftr'] as const).forEach((pp) => (n[v][pp] = n[v][pp].map(stripPageNo) as Slots)));
-    return n;
-  });
+  const ALL_CELLS: [HfPart, number][] = [['hdr', 0], ['hdr', 1], ['hdr', 2], ['ftr', 0], ['ftr', 1], ['ftr', 2]];
+  /** Chuyển tới đầu/chân trang của section trước/sau */
+  const gotoSec = (d: -1 | 1) => {
+    if (!hfEdit) return;
+    const i = secOfPage(hfEdit.k) + d;
+    const r = i >= 0 && i <= lastSec ? secPages(i) : null;
+    if (!r) return notify(d < 0 ? 'Đây là section đầu tiên.' : 'Đây là section cuối cùng.');
+    setHfEdit({ k: r[0], part: hfEdit.part });
+    requestAnimationFrame(() => document.querySelectorAll('.body-sec .sheet-ov')[r[0]]?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  };
   const insertField = (f: string) => () => {
     const ls = lastSlot.current;
     if (!hfEdit || !ls) return notify('Nhấp đúp vào đầu trang hoặc chân trang trước.');
@@ -1342,7 +1448,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sel = window.getSelection()!;
     if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
     document.execCommand('insertHTML', false, slotHtml(`{${f}}`, '#', '#', docTitle) + '&nbsp;');
-    saveSlot(ls.v, ls.part, ls.i, ls.el);
+    saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
   };
   useEffect(() => {
     if (!hfEdit) return;
@@ -1488,13 +1594,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
     const lv = headLevelOf;
     const nums = headNumbers(hs.map(lv), headNum);
+    // số trang theo section, tính từ vị trí dấu ngắt hiện tại (không chờ lần vẽ sau)
+    const ys = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop);
+    let prevSec = -1;
+    const pgs = Array.from({ length: Math.max(1, Math.ceil((ed.offsetHeight + mt) / PITCH) + 1) }, (_, k) => { const sec = ys.filter((y) => y < k * PITCH).length; const first = sec !== prevSec; prevSec = sec; return { sec, first }; });
+    const pn = pageNumbers(pgs, secs);
+    const labelAt = (k: number) => fmtNum(pn[k]?.n ?? k + setup.start, pn[k]?.fmt ?? setup.numFmt);
     let changed = false;
     tocs.forEach((t) => {
       const cfg = readTocCfg(t);
       const tof = t.dataset.tof;
       const rows = tof
-        ? Array.from(ed.querySelectorAll<HTMLElement>('p.caption')).filter((c) => (c.textContent ?? '').trim().startsWith(tof)).map((c, i) => ({ l: 1, num: '', text: (c.textContent ?? '').trim(), page: fmtNum(paged ? Math.floor((c.offsetTop + mt) / PITCH) + setup.start : 1, setup.numFmt), i }))
-        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: fmtNum(paged ? Math.floor((h.offsetTop + mt) / PITCH) + setup.start : 1, setup.numFmt), i }));
+        ? Array.from(ed.querySelectorAll<HTMLElement>('p.caption')).filter((c) => (c.textContent ?? '').trim().startsWith(tof)).map((c, i) => ({ l: 1, num: '', text: (c.textContent ?? '').trim(), page: paged ? labelAt(Math.floor((c.offsetTop + mt) / PITCH)) : fmtNum(setup.start, setup.numFmt), i }))
+        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(Math.floor((h.offsetTop + mt) / PITCH)) : fmtNum(setup.start, setup.numFmt), i }));
       const html = tocHtml(cfg, rows);
       if (t.innerHTML !== html) { t.innerHTML = html; changed = true; }
     });
@@ -1937,8 +2049,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
         { id: 'hf', label: 'Đầu & chân trang', items: [stack(
-          [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => [...HDR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('hdr', p.ic), onClick: applyHfPreset('hdr', p.s, p.st) })), { sep: true }, { label: 'Sửa đầu trang', onClick: () => setHfEdit({ k: 0, part: 'hdr' }) }, { label: 'Xóa đầu trang', onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }] })],
-          [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => [...FTR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('ftr', p.ic), onClick: applyHfPreset('ftr', p.s, p.st) })), { sep: true }, { label: 'Sửa chân trang', onClick: () => setHfEdit({ k: 0, part: 'ftr' }) }, { label: 'Xóa chân trang', onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }] })],
+          [sm({ id: 'hdr', label: 'Đầu trang', icon: PanelTop, menu: () => [...HDR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('hdr', p.ic), onClick: applyHfPreset('hdr', p.s, p.st) })), { sep: true }, { label: 'Sửa đầu trang', onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'hdr' }) }, { label: 'Xóa đầu trang', onClick: applyHfPreset('hdr', ['', '', ''], 'plain') }] })],
+          [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => [...FTR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('ftr', p.ic), onClick: applyHfPreset('ftr', p.s, p.st) })), { sep: true }, { label: 'Sửa chân trang', onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'ftr' }) }, { label: 'Xóa chân trang', onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }] })],
           [sm({ id: 'pnum', label: 'Số trang', icon: Hash, menu: pnumMenu })],
         )] },
         { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertHTML('<div class="textbox">Hộp văn bản</div><p><br></p>') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
@@ -2238,7 +2350,30 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     );
   }
   if (hfEdit) {
-    const v = variantOf(hfEdit.k, hfEdit.k + setup.start);
+    const v = variantOf(hfEdit.k);
+    const sec = secOfPage(hfEdit.k);
+    const sd = secs[sec];
+    const part = hfEdit.part;
+    const partName = part === 'hdr' ? 'đầu trang' : 'chân trang';
+    const lk = (pp: HfPart, x: number) => sec > 0 && sd.link[pp][x];
+    const allOf = (cells: [HfPart, number][]) => cells.every(([pp, x]) => lk(pp, x));
+    const HCELLS: [HfPart, number][] = [['hdr', 0], ['hdr', 1], ['hdr', 2]];
+    const FCELLS: [HfPart, number][] = [['ftr', 0], ['ftr', 1], ['ftr', 2]];
+    const SLOT_NAME = ['trái', 'giữa', 'phải'];
+    const ls = lastSlot.current;
+    const linkMenu = (): MenuItem[] => sec === 0 ? [{ label: 'Section đầu tiên không có section trước để liên kết', disabled: true }] : [
+      { header: true, label: `${secName(sec)} – theo ${secName(sec - 1)}` },
+      { label: 'Toàn bộ đầu trang và chân trang', desc: allOf(ALL_CELLS) ? 'Đang giống phần trước. Bấm để tách thành nội dung riêng.' : 'Bấm để dùng lại toàn bộ đầu/chân trang của section trước.', icon: lucideMenuIcon(allOf(ALL_CELLS) ? Link2 : Link2Off), checked: allOf(ALL_CELLS), onClick: () => setLink(sec, ALL_CELLS, !allOf(ALL_CELLS)) },
+      { label: 'Chỉ đầu trang', checked: allOf(HCELLS), icon: lucideMenuIcon(PanelTop), onClick: () => setLink(sec, HCELLS, !allOf(HCELLS)) },
+      { label: 'Chỉ chân trang', checked: allOf(FCELLS), icon: lucideMenuIcon(PanelBottom), onClick: () => setLink(sec, FCELLS, !allOf(FCELLS)) },
+      { header: true, label: 'Từng ô (dữ liệu chọn riêng)' },
+      ...HCELLS.map(([pp, x]) => ({ label: `Đầu trang – ô ${SLOT_NAME[x]}`, checked: lk(pp, x), icon: hfIcon('hdr', x === 0 ? 'two' : x === 1 ? 'center' : 'right-rule'), onClick: () => setLink(sec, [[pp, x]], !lk(pp, x)) })),
+      ...FCELLS.map(([pp, x]) => ({ label: `Chân trang – ô ${SLOT_NAME[x]}`, checked: lk(pp, x), icon: hfIcon('ftr', x === 0 ? 'two' : x === 1 ? 'center' : 'right-rule'), onClick: () => setLink(sec, [[pp, x]], !lk(pp, x)) })),
+      { sep: true },
+      ...(ls ? [{ label: `Ô đang chọn (${ls.part === 'hdr' ? 'đầu' : 'chân'} trang – ${SLOT_NAME[ls.i]}): ${lk(ls.part, ls.i) ? 'tách riêng' : 'liên kết'}`, icon: lucideMenuIcon(lk(ls.part, ls.i) ? Link2Off : Link2), onClick: () => setLink(sec, [[ls.part, ls.i]], !lk(ls.part, ls.i)) }] : []),
+      { label: 'Độc lập hoàn toàn (bỏ mọi liên kết)', icon: lucideMenuIcon(Link2Off), onClick: () => setLink(sec, ALL_CELLS, false) },
+    ];
+    const partCells = part === 'hdr' ? HCELLS : FCELLS;
     tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, groups: [
       { id: 'hfg', label: 'Đầu & chân trang', items: [
         big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: HDR_PRESETS.map((p) => ({ label: p.name, icon: hfIcon('hdr', p.ic), onClick: applyHfPreset('hdr', p.s, p.st) })) }),
@@ -2246,10 +2381,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         big({ id: 'pn2', label: 'Số trang', icon: Hash, menu: pnumMenu }),
       ] },
       { id: 'hfins', label: 'Chèn', items: [stack([sm({ id: 'fpage', label: 'Số trang tại con trỏ', icon: Hash, onClick: insertField('PAGE') })], [sm({ id: 'fpages', label: 'Tổng số trang', icon: Hash, onClick: insertField('PAGES') })], [sm({ id: 'fdate', label: 'Ngày', icon: CalendarDays, onClick: insertField('DATE') }), sm({ id: 'ftitle', label: 'Tên tài liệu', icon: FileText, onClick: insertField('TITLE') })])] },
+      { id: 'hfnav', label: 'Dẫn hướng', items: [
+        stack([sm({ id: 'secprev', label: 'Section trước', icon: ChevronUp, disabled: sec === 0, onClick: () => gotoSec(-1) })], [sm({ id: 'secnext', label: 'Section sau', icon: ChevronDown, disabled: sec >= lastSec, onClick: () => gotoSec(1) })], [sm({ id: 'seclab', label: `${secName(sec)} (${sec + 1}/${lastSec + 1})`, icon: FileStack, disabled: true })]),
+        big({ id: 'hflink', label: 'Liên kết với trước', tip: sec === 0 ? 'Section đầu tiên không có section trước' : `Bật: ${partName} của ${secName(sec)} giống ${secName(sec - 1)} (sửa một nơi, đổi cả hai). Tắt: nội dung riêng. Mũi tên: chọn toàn bộ, chỉ đầu/chân trang hoặc từng ô.`, icon: allOf(partCells) ? Link2 : Link2Off, active: allOf(partCells), disabled: sec === 0, onClick: () => setLink(sec, partCells, !allOf(partCells)), menu: linkMenu }),
+      ] },
       { id: 'hfopt', label: 'Tùy chọn', items: [stack(
-        [sm({ id: 'dfirst', label: 'Trang đầu khác', icon: setup.diffFirst ? SquareCheck : Square, active: setup.diffFirst, onClick: () => setSetup((s) => ({ ...s, diffFirst: !s.diffFirst })) })],
-        [sm({ id: 'doe', label: 'Trang chẵn và lẻ khác', icon: setup.diffOddEven ? SquareCheck : Square, active: setup.diffOddEven, onClick: () => setSetup((s) => ({ ...s, diffOddEven: !s.diffOddEven })) })],
-        [sm({ id: 'vlab', label: `Đang sửa: ${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
+        [sm({ id: 'dfirst', label: 'Trang đầu khác', tip: `Trang đầu của ${secName(sec)} có đầu/chân trang riêng`, icon: sd.first ? SquareCheck : Square, active: sd.first, onClick: () => updateSec(sec, (d) => ({ ...d, first: !d.first })) })],
+        [sm({ id: 'doe', label: 'Trang chẵn và lẻ khác', tip: 'Áp dụng cho cả tài liệu (như Word)', icon: setup.diffOddEven ? SquareCheck : Square, active: setup.diffOddEven, onClick: () => setSetup((s) => ({ ...s, diffOddEven: !s.diffOddEven })) })],
+        [sm({ id: 'vlab', label: `Đang sửa: ${lastSec ? secName(sec) + ' · ' : ''}${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
       )] },
       { id: 'hfpos', label: 'Vị trí', items: [stack(
         [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, hdrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
@@ -2297,12 +2436,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     </>
   );
   const hfBlock = (k: number, part: 'hdr' | 'ftr') => {
-    const num = k + setup.start;
-    const v = variantOf(k, num);
-    const data = hf[v];
+    const sec = secOfPage(k);
+    const v = variantOf(k);
+    const data = effHF(secs, sec)[v];
     const editing = hfEdit?.k === k && hfEdit.part === part;
     const st = part === 'hdr' ? data.hs : data.fs;
-    const label = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} – Section 2${v === 'first' ? ' (trang đầu)' : v === 'even' ? ' (trang chẵn)' : setup.diffOddEven ? ' (trang lẻ)' : ''}`;
+    const linked = sec > 0 ? secs[sec].link[part] : [false, false, false];
+    const label = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} – ${secName(sec)}${v === 'first' ? ' (trang đầu)' : v === 'even' ? ' (trang chẵn)' : setup.diffOddEven ? ' (trang lẻ)' : ''}`;
+    const num = pageLabel(k);
     return (
       <div
         className={`hf ${part} st-${st}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
@@ -2313,16 +2454,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {data[part].map((t, i) => (
           <div
             key={i}
-            className={'slot s' + i}
+            className={'slot s' + i + (hfEdit && linked[i] ? ' linked' : '')}
             contentEditable={!!hfEdit}
             suppressContentEditableWarning
             data-ph={hfEdit ? '[Nhập văn bản]' : ''}
-            onFocus={(e) => (lastSlot.current = { v, part, i, el: e.currentTarget })}
-            onBlur={(e) => saveSlot(v, part, i, e.currentTarget)}
-            dangerouslySetInnerHTML={{ __html: slotHtml(t, fmtNum(num, setup.numFmt), String(pagesN), docTitle) }}
+            title={hfEdit && linked[i] ? `Ô này đang giống ${secName(sec - 1)}: sửa ở đây là sửa cả ${secName(sec - 1)}. Bỏ "Liên kết với trước" để có nội dung riêng.` : undefined}
+            onFocus={(e) => (lastSlot.current = { sec, v, part, i, el: e.currentTarget })}
+            onMouseUp={slotCaretFix}
+            onKeyDown={(e) => {
+              // Ctrl+A trong ô: chọn hết nội dung ô (không chọn cả trang)
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const r = document.createRange(); r.selectNodeContents(e.currentTarget); const sl = getSelection(); sl?.removeAllRanges(); sl?.addRange(r); return; }
+              slotCaretFix();
+            }}
+            onBlur={(e) => saveSlot(sec, v, part, i, e.currentTarget)}
+            dangerouslySetInnerHTML={{ __html: slotHtml(t, num, String(pagesN), docTitle) }}
           />
         ))}
         {hfEdit && <span className="hf-tag">{label}</span>}
+        {hfEdit && linked.some(Boolean) && <span className="hf-tag link">{linked.every(Boolean) ? 'Giống phần trước' : 'Giống phần trước (một số ô)'}</span>}
       </div>
     );
   };
@@ -2369,7 +2518,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             <PageFrame b={pageBorderAt(k)} margins={marginsPx} />
             {hfBlock(k, 'hdr')}
             {hfBlock(k, 'ftr')}
-            <span className="sec-tag">Section 2 · Trang {fmtNum(k + setup.start, setup.numFmt)}</span>
+            <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
           </div>
         ))}
         {paged && cmtIcons.length > 0 && (
@@ -2586,7 +2735,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const hideChrome = view === 'read' || focusMode || paneMode;
   const status = (
     <>
-      <span>{curPage > 0 ? `Trang ${fmtNum(curPage - 1 + setup.start, setup.numFmt)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
+      <span>{curPage > 0 ? `${lastSec ? secName(secOfPage(curPage - 1)) + ' · ' : ''}Trang ${pageLabel(curPage - 1)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
       <span>Section {curPage > 0 ? 2 : 1}</span>
       <span>{words.toLocaleString('vi-VN')} từ</span>
       <span>Tiếng Việt</span>
@@ -2717,7 +2866,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {dialog === 'link' && <LinkDialog onClose={() => setDialog(null)} onInsert={(url, text) => { setDialog(null); insertHTML(`<a href="${encodeURI(url)}">${text || url}</a>`); }} />}
       {dialog === 'border' && <BorderDialog value={curBorder} scope={borderScope} onClose={() => setDialog(null)} onApply={(b, s) => { applyBorder(b, s); setDialog(null); }} />}
       {dialog === 'setup' && <PageSetupDialog value={setup} onClose={() => setDialog(null)} onApply={(s) => { setSetup(s); setDialog(null); }} onBorders={() => setDialog('border')} />}
-      {dialog === 'pnum' && <PnumDialog value={setup} onClose={() => setDialog(null)} onApply={(f, st) => { setSetup((s) => ({ ...s, numFmt: f, start: st })); setDialog(null); }} />}
+      {dialog === 'pnum' && <PnumDialog secs={secs.map((d, i) => { const r = secPages(i); return { name: secName(i), pages: r ? `trang ${pageLabel(r[0])}–${pageLabel(r[1])}` : '', pn: d.pn }; })} cur={curSec()} hasCover={hasCover} onClose={() => setDialog(null)} onApply={(target, pn) => { applyPn(target, pn); setDialog(null); }} />}
       {dialog === 'wm' && <WatermarkDialog value={watermark} onClose={() => setDialog(null)} onApply={(w) => { setWatermark(w); setDialog(null); }} />}
       {dialog === 'words' && (
         <Dialog title="Đếm từ" onClose={() => setDialog(null)} width={340} footer={<button className="btn primary" onClick={() => setDialog(null)}>Đóng</button>}>
@@ -2923,19 +3072,36 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
   );
 }
 
-function PnumDialog(p: { value: PageSetup; onClose: () => void; onApply: (f: PageSetup['numFmt'], start: number) => void }) {
-  const [f, setF] = useState(p.value.numFmt);
-  const [st, setSt] = useState(p.value.start);
+const PN_FMTS: [PageSetup['numFmt'], string][] = [['1', '1, 2, 3'], ['i', 'i, ii, iii'], ['I', 'I, II, III'], ['a', 'a, b, c'], ['A', 'A, B, C']];
+function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur: number; hasCover: boolean; onClose: () => void; onApply: (target: number | 'all', pn: SecPn) => void }) {
+  const [target, setTarget] = useState<number | 'all'>(p.secs.length > 1 ? p.cur : 0);
+  const base = p.secs[target === 'all' ? 0 : target]?.pn ?? { restart: true, start: 1, fmt: '1' as const };
+  const [f, setF] = useState(base.fmt);
+  const [restart, setRestart] = useState(target === 0 || target === 'all' ? true : base.restart);
+  const [st, setSt] = useState(base.start);
+  const pick = (t: number | 'all') => { const b = p.secs[t === 'all' ? 0 : t].pn; setTarget(t); setF(b.fmt); setRestart(t === 0 || t === 'all' ? true : b.restart); setSt(b.start); };
+  const first = target === 0 || target === 'all';
   return (
-    <Dialog title="Định dạng số trang" onClose={p.onClose} width={380} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f, st)}>OK</button></>}>
-      <label className="field">Định dạng số
-        <select value={f} onChange={(e) => setF(e.target.value as PageSetup['numFmt'])}>
-          <option value="1">1, 2, 3, …</option><option value="i">i, ii, iii, …</option><option value="I">I, II, III, …</option><option value="a">a, b, c, …</option><option value="A">A, B, C, …</option>
-        </select>
-      </label>
+    <Dialog title="Định dạng số trang" onClose={p.onClose} width={440} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(target, { restart: first || restart, start: st, fmt: f })}>OK</button></>}>
+      {p.secs.length > 1 && (
+        <label className="field">Áp dụng cho
+          <select value={String(target)} onChange={(e) => pick(e.target.value === 'all' ? 'all' : +e.target.value)}>
+            {p.secs.map((x, i) => <option key={i} value={i}>{x.name}{x.pages ? ` (${x.pages})` : ''}</option>)}
+            <option value="all">Cả tài liệu (đánh số liên tục)</option>
+          </select>
+        </label>
+      )}
+      <div className="field">Kiểu số
+        <div className="pn-fmts">
+          {PN_FMTS.map(([v, l]) => <button key={v} type="button" className={'pn-fmt' + (f === v ? ' on' : '')} onClick={() => setF(v)}><b>{l.split(', ')[0]}</b><span>{l}, …</span></button>)}
+        </div>
+      </div>
+      <div className="field">Đánh số trang
+        <label className="check"><input type="radio" name="pnr" disabled={first} checked={!first && !restart} onChange={() => setRestart(false)} /> Tiếp theo section trước{first ? ' (không có section trước)' : ''}</label>
+        <label className="check"><input type="radio" name="pnr" checked={first || restart} onChange={() => setRestart(true)} /> Bắt đầu từ <input type="number" min={0} value={st} onChange={(e) => { setSt(Math.max(0, +e.target.value || 0)); setRestart(true); }} style={{ width: 70 }} /></label>
+      </div>
       <label className="check"><input type="checkbox" disabled /> Kèm số chương (P2)</label>
-      <label className="field">Bắt đầu từ<input type="number" min={0} value={st} onChange={(e) => setSt(+e.target.value)} style={{ width: 80 }} /></label>
-      <div className="muted small">Áp dụng cho section 2 (phần nội dung). Trang bìa (section 1) không đánh số.</div>
+      <div className="muted small">{target === 'all' ? 'Mọi section dùng cùng kiểu số, đánh liên tục từ section đầu.' : `Chỉ áp dụng cho ${p.secs[target]?.name}.`}{p.hasCover ? ' Trang bìa không đánh số.' : ''}</div>
     </Dialog>
   );
 }
