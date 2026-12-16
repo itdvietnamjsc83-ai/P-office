@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 /** Icon lucide cỡ menu */
-const L = (C: LucideIcon) => <C size={16} strokeWidth={1.8} />;
+const L = (C: LucideIcon) => <C size={16} strokeWidth={1.44} />;
 
 /* ---------- Biểu tượng lưới vẽ tay (phong cách Excel) ---------- */
 const S = 16; // kích thước icon dòng menu
@@ -23,13 +23,13 @@ function Grid(p: { rows?: number; cols?: number; on?: (r: number, c: number) => 
   for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (p.on?.(r, c)) cells.push(<rect key={`${r}${c}`} x={1 + c * w} y={1 + r * h} width={w} height={h} fill={ACC} opacity={0.8} />);
   const lines: ReactNode[] = [];
   if (!p.mergeAll) {
-    for (let r = 1; r < R; r++) lines.push(<line key={'h' + r} x1={1} y1={1 + r * h} x2={n - 1} y2={1 + r * h} stroke={GRAY} strokeWidth={0.8} />);
-    for (let c = 1; c < C; c++) for (let r = 0; r < R; r++) if (!p.mergeRows?.includes(r)) lines.push(<line key={`v${c}${r}`} x1={1 + c * w} y1={1 + r * h} x2={1 + c * w} y2={1 + (r + 1) * h} stroke={GRAY} strokeWidth={0.8} />);
+    for (let r = 1; r < R; r++) lines.push(<line key={'h' + r} x1={1} y1={1 + r * h} x2={n - 1} y2={1 + r * h} stroke={GRAY} strokeWidth={0.64} />);
+    for (let c = 1; c < C; c++) for (let r = 0; r < R; r++) if (!p.mergeRows?.includes(r)) lines.push(<line key={`v${c}${r}`} x1={1 + c * w} y1={1 + r * h} x2={1 + c * w} y2={1 + (r + 1) * h} stroke={GRAY} strokeWidth={0.64} />);
   }
   return (
     <svg width={n} height={n} viewBox={`0 0 ${n} ${n}`} aria-hidden>
       {cells}{lines}
-      <rect x={1} y={1} width={n - 2} height={n - 2} fill="none" stroke={DARK} strokeWidth={1} />
+      <rect x={1} y={1} width={n - 2} height={n - 2} fill="none" stroke={DARK} strokeWidth={0.8} />
       {p.children}
     </svg>
   );
@@ -37,15 +37,15 @@ function Grid(p: { rows?: number; cols?: number; on?: (r: number, c: number) => 
 /** Ô vuông có viền theo cạnh (menu Viền ô) */
 function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?: boolean; thick?: boolean; dbl?: boolean }) {
   const n = S, a = 2, z = n - 2, m = n / 2, sw = p.thick ? 2.4 : 1.6;
-  const dash = { stroke: '#c3c9d1', strokeWidth: 0.8, strokeDasharray: '1.5 1.5' } as const;
+  const dash = { stroke: '#c3c9d1', strokeWidth: 0.64, strokeDasharray: '1.5 1.5' } as const;
   return (
     <svg width={n} height={n} viewBox={`0 0 ${n} ${n}`} aria-hidden>
       <rect x={a} y={a} width={z - a} height={z - a} fill="none" {...dash} />
-      <line x1={m} y1={a} x2={m} y2={z} {...(p.inner ? { stroke: DARK, strokeWidth: 1.4 } : dash)} />
-      <line x1={a} y1={m} x2={z} y2={m} {...(p.inner ? { stroke: DARK, strokeWidth: 1.4 } : dash)} />
+      <line x1={m} y1={a} x2={m} y2={z} {...(p.inner ? { stroke: DARK, strokeWidth: 1.12 } : dash)} />
+      <line x1={a} y1={m} x2={z} y2={m} {...(p.inner ? { stroke: DARK, strokeWidth: 1.12 } : dash)} />
       {p.t && <line x1={a} y1={a} x2={z} y2={a} stroke={DARK} strokeWidth={sw} />}
       {p.b && <line x1={a} y1={z} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
-      {p.dbl && <line x1={a} y1={z - 2.5} x2={z} y2={z - 2.5} stroke={DARK} strokeWidth={1.2} />}
+      {p.dbl && <line x1={a} y1={z - 2.5} x2={z} y2={z - 2.5} stroke={DARK} strokeWidth={0.96} />}
       {p.l && <line x1={a} y1={a} x2={a} y2={z} stroke={DARK} strokeWidth={sw} />}
       {p.r && <line x1={z} y1={a} x2={z} y2={z} stroke={DARK} strokeWidth={sw} />}
     </svg>
@@ -53,7 +53,7 @@ function Border(p: { t?: boolean; b?: boolean; l?: boolean; r?: boolean; inner?:
 }
 const Txt = (t: string, x = 8, y = 11.5, size = 7, bold = true) => <text x={x} y={y} fontSize={size} fontWeight={bold ? 700 : 400} textAnchor="middle" fill={DARK} fontFamily="Arial">{t}</text>;
 const HLine = (x1: number, x2: number, y: number, w = 1.6, color = DARK) => <line x1={x1} x2={x2} y1={y} y2={y} stroke={color} strokeWidth={w} strokeLinecap="round" />;
-const Arrow = (d: string, color = DARK) => <path d={d} fill="none" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />;
+const Arrow = (d: string, color = DARK) => <path d={d} fill="none" stroke={color} strokeWidth={1.12} strokeLinecap="round" strokeLinejoin="round" />;
 
 /** Biểu tượng lớn cho menu Cố định ngăn */
 export function FreezeIcon(p: { rows?: number; cols?: number; off?: boolean }) {
@@ -69,9 +69,9 @@ export function FreezeIcon(p: { rows?: number; cols?: number; off?: boolean }) {
     <svg width={Z} height={Z} viewBox={`0 0 ${Z} ${Z}`} aria-hidden>
       <rect x={0.5} y={0.5} width={Z - 1} height={Z - 1} fill="#fff" stroke="#6b7280" />
       {cells}
-      {!p.off && rows > 0 && <line x1={0} y1={rows * c} x2={Z} y2={rows * c} stroke={DARK} strokeWidth={1.6} />}
-      {!p.off && cols > 0 && <line x1={cols * c} y1={0} x2={cols * c} y2={Z} stroke={DARK} strokeWidth={1.6} />}
-      {p.off && <line x1={6} y1={6} x2={Z - 6} y2={Z - 6} stroke="#dc2626" strokeWidth={2} />}
+      {!p.off && rows > 0 && <line x1={0} y1={rows * c} x2={Z} y2={rows * c} stroke={DARK} strokeWidth={1.28} />}
+      {!p.off && cols > 0 && <line x1={cols * c} y1={0} x2={cols * c} y2={Z} stroke={DARK} strokeWidth={1.28} />}
+      {p.off && <line x1={6} y1={6} x2={Z - 6} y2={Z - 6} stroke="#dc2626" strokeWidth={1.6} />}
     </svg>
   );
 }
@@ -110,7 +110,7 @@ export const MI: Record<string, ReactNode> = {
   // Sắp xếp & lọc & tìm
   az: L(ArrowDownAZ), za: L(ArrowUpZA), filter: L(Filter), filterOff: L(FunnelX), filterValue: <Grid on={(r, c) => r === 1 && c === 1}>{Arrow('M11 10.5l4 0-1.5 2v2.5l-1 0v-2.5z', DARK)}</Grid>,
   filterColor: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1} fill="#fde68a" stroke={DARK} /><path d="M4 5h8l-3 4v3l-2 0v-3z" fill={DARK} /></svg>,
-  sortColor: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={6} height={5} fill="#fde68a" stroke={DARK} strokeWidth={0.8} /><rect x={2} y={9} width={6} height={5} fill="#fff" stroke={DARK} strokeWidth={0.8} />{Arrow('M12 3v10M10 11l2 2 2-2')}</svg>,
+  sortColor: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={6} height={5} fill="#fde68a" stroke={DARK} strokeWidth={0.64} /><rect x={2} y={9} width={6} height={5} fill="#fff" stroke={DARK} strokeWidth={0.64} />{Arrow('M12 3v10M10 11l2 2 2-2')}</svg>,
   sortCustom: L(Settings), find: L(Search), replace: L(Replace), goTo: L(Locate), special: L(ListChecks), fx: L(Calculator), blank: L(Square), note: L(StickyNote), region: L(SquareDashed),
   // Định dạng có điều kiện
   cfGt: <Grid on={(r, c) => r + c >= 3}>{Txt('>', 8, 11.6, 9)}</Grid>, cfLt: <Grid on={(r, c) => r + c <= 1}>{Txt('<', 8, 11.6, 9)}</Grid>,

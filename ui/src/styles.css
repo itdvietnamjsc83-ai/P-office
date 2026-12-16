@@ -1358,3 +1358,8 @@ label.field > .vsel { margin-top: 2px; }
 .pnpos-prev { display: flex; flex-direction: column; gap: 6px; max-width: 270px; }
 .hf .slot img { vertical-align: middle; max-width: 100%; }
 .hf.hf-mode .slot img { cursor: default; }
+/* Nét biểu tượng mảnh (góp ý 16/12): mọi biểu tượng lucide mảnh hơn mặc định 2 */
+svg.lucide { stroke-width: 1.6; }
+.rb-ic svg.lucide { stroke-width: 1.45; }
+.rb-ic svg.lucide[width="26"] { stroke-width: 1.25; }
+.pm-item svg.lucide, .vsel svg.lucide, .mi-ico svg.lucide { stroke-width: 1.35; }

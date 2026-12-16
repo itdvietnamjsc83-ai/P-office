@@ -26,17 +26,17 @@ const A = 'var(--acc)';
 const RED = '#dc2626';
 const GREEN = '#16a34a';
 
-const L = (C: LucideIcon, color?: string) => <C size={16} strokeWidth={1.7} color={color} />;
+const L = (C: LucideIcon, color?: string) => <C size={16} strokeWidth={1.36} color={color} />;
 const S = (c: ReactNode, w = 16, h = 16) => <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" aria-hidden>{c}</svg>;
-const ln = (x1: number, y1: number, x2: number, y2: number, c = G, w = 1) => <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={w} strokeLinecap="round" />;
+const ln = (x1: number, y1: number, x2: number, y2: number, c = G, w = 0.8) => <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={w} strokeLinecap="round" />;
 const tx = (t: string, x: number, y: number, size = 7, c = D, w = 700, anchor: 'middle' | 'start' | 'end' = 'middle') =>
   <text x={x} y={y} fontSize={size} fontWeight={w} fill={c} textAnchor={anchor} fontFamily="Arial, sans-serif">{t}</text>;
 /** trang dọc (x 2.5–13.5, y 1–15) */
-const page = (x = 2.5, y = 1, w = 11, h = 14) => <rect x={x} y={y} width={w} height={h} rx={0.8} fill="#fff" stroke={D} strokeWidth={1} />;
+const page = (x = 2.5, y = 1, w = 11, h = 14) => <rect x={x} y={y} width={w} height={h} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.8} />;
 /** dòng chữ mờ trong khoảng [x1,x2], từ y1 tới y2 cách nhau step */
 const lines = (x1: number, x2: number, y1: number, y2: number, step = 2, c = G) => {
   const out: ReactNode[] = [];
-  for (let y = y1, i = 0; y <= y2 + 0.01; y += step, i++) out.push(<line key={i} x1={x1} y1={y} x2={i % 3 === 2 ? x1 + (x2 - x1) * 0.65 : x2} y2={y} stroke={c} strokeWidth={0.9} strokeLinecap="round" />);
+  for (let y = y1, i = 0; y <= y2 + 0.01; y += step, i++) out.push(<line key={i} x1={x1} y1={y} x2={i % 3 === 2 ? x1 + (x2 - x1) * 0.65 : x2} y2={y} stroke={c} strokeWidth={0.72} strokeLinecap="round" />);
   return out;
 };
 
@@ -44,37 +44,37 @@ const lines = (x1: number, x2: number, y1: number, y2: number, step = 2, c = G) 
 type Badge = 'plus' | 'x' | 'pen' | 'arrow' | 'gear';
 const badge = (b?: Badge) => {
   if (!b) return null;
-  const bg = <circle cx={12.2} cy={12.2} r={3.6} fill="#fff" stroke={b === 'x' ? RED : A} strokeWidth={1} />;
+  const bg = <circle cx={12.2} cy={12.2} r={3.6} fill="#fff" stroke={b === 'x' ? RED : A} strokeWidth={0.8} />;
   const c = b === 'x' ? RED : A;
-  const mark = b === 'plus' ? <path d="M12.2 10.3v3.8M10.3 12.2h3.8" stroke={c} strokeWidth={1.3} />
-    : b === 'x' ? <path d="M10.9 10.9l2.6 2.6M13.5 10.9l-2.6 2.6" stroke={c} strokeWidth={1.3} />
+  const mark = b === 'plus' ? <path d="M12.2 10.3v3.8M10.3 12.2h3.8" stroke={c} strokeWidth={1.04} />
+    : b === 'x' ? <path d="M10.9 10.9l2.6 2.6M13.5 10.9l-2.6 2.6" stroke={c} strokeWidth={1.04} />
       : b === 'pen' ? <path d="M10.6 13.8l.3-1.3 2.3-2.3 1 1-2.3 2.3z" fill={c} />
-        : b === 'arrow' ? <path d="M10.4 12.2h3.4M12.6 10.9l1.3 1.3-1.3 1.3" stroke={c} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
-          : <circle cx={12.2} cy={12.2} r={1.3} stroke={c} strokeWidth={1.3} />;
+        : b === 'arrow' ? <path d="M10.4 12.2h3.4M12.6 10.9l1.3 1.3-1.3 1.3" stroke={c} strokeWidth={0.96} strokeLinecap="round" strokeLinejoin="round" />
+          : <circle cx={12.2} cy={12.2} r={1.3} stroke={c} strokeWidth={1.04} />;
   return <>{bg}{mark}</>;
 };
 
 /* ---------- Viền (như menu Borders của Word) ---------- */
 /** t/b/l/r: cạnh; h/v: viền trong ngang/dọc; d/u: chéo xuống/lên */
 export const bd = (s: string) => S(<>
-  <rect x={2.5} y={2.5} width={11} height={11} stroke={LG} strokeWidth={0.8} strokeDasharray="1 1" />
-  <path d="M8 2.5v11M2.5 8h11" stroke={LG} strokeWidth={0.8} strokeDasharray="1 1" />
-  {s.includes('t') && ln(2, 2.5, 14, 2.5, D, 1.6)}
-  {s.includes('b') && ln(2, 13.5, 14, 13.5, D, 1.6)}
-  {s.includes('l') && ln(2.5, 2, 2.5, 14, D, 1.6)}
-  {s.includes('r') && ln(13.5, 2, 13.5, 14, D, 1.6)}
-  {s.includes('h') && ln(2.5, 8, 13.5, 8, D, 1.4)}
-  {s.includes('v') && ln(8, 2.5, 8, 13.5, D, 1.4)}
-  {s.includes('d') && ln(2.5, 2.5, 13.5, 13.5, D, 1.2)}
-  {s.includes('u') && ln(2.5, 13.5, 13.5, 2.5, D, 1.2)}
-  {s.includes('2') && <rect x={4} y={4} width={8} height={8} stroke={D} strokeWidth={0.9} />}
+  <rect x={2.5} y={2.5} width={11} height={11} stroke={LG} strokeWidth={0.64} strokeDasharray="1 1" />
+  <path d="M8 2.5v11M2.5 8h11" stroke={LG} strokeWidth={0.64} strokeDasharray="1 1" />
+  {s.includes('t') && ln(2, 2.5, 14, 2.5, D, 1.28)}
+  {s.includes('b') && ln(2, 13.5, 14, 13.5, D, 1.28)}
+  {s.includes('l') && ln(2.5, 2, 2.5, 14, D, 1.28)}
+  {s.includes('r') && ln(13.5, 2, 13.5, 14, D, 1.28)}
+  {s.includes('h') && ln(2.5, 8, 13.5, 8, D, 1.12)}
+  {s.includes('v') && ln(8, 2.5, 8, 13.5, D, 1.12)}
+  {s.includes('d') && ln(2.5, 2.5, 13.5, 13.5, D, 0.96)}
+  {s.includes('u') && ln(2.5, 13.5, 13.5, 2.5, D, 0.96)}
+  {s.includes('2') && <rect x={4} y={4} width={8} height={8} stroke={D} strokeWidth={0.72} />}
 </>);
 /** đường kẻ ngang (Horizontal Line) */
-export const hrIcon = S(<>{ln(3, 2.5, 13, 2.5)}{ln(3, 5, 10, 5)}{ln(1.5, 8, 14.5, 8, D, 2)}{ln(3, 11, 13, 11)}{ln(3, 13.5, 9, 13.5)}</>);
+export const hrIcon = S(<>{ln(3, 2.5, 13, 2.5)}{ln(3, 5, 10, 5)}{ln(1.5, 8, 14.5, 8, D, 1.6)}{ln(3, 11, 13, 11)}{ln(3, 13.5, 9, 13.5)}</>);
 /** viền trang: trang có khung đôi */
-export const pageBorderIcon = (b?: Badge) => S(<>{page()}<rect x={4} y={2.5} width={8} height={11} stroke={A} strokeWidth={0.9} /><rect x={5.2} y={3.7} width={5.6} height={8.6} stroke={A} strokeWidth={0.6} />{badge(b)}</>);
+export const pageBorderIcon = (b?: Badge) => S(<>{page()}<rect x={4} y={2.5} width={8} height={11} stroke={A} strokeWidth={0.72} /><rect x={5.2} y={3.7} width={5.6} height={8.6} stroke={A} strokeWidth={0.6} />{badge(b)}</>);
 /** ô bảng tô màu – Viền và tô nền */
-export const shadingIcon = S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#dbeafe" stroke={D} strokeWidth={1} /><path d="M8 2.5v11M2.5 8h11" stroke={D} strokeWidth={0.8} /><path d="M10.5 9.5l3-3 1.5 1.5-3 3z" fill={A} /></>);
+export const shadingIcon = S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#dbeafe" stroke={D} strokeWidth={0.8} /><path d="M8 2.5v11M2.5 8h11" stroke={D} strokeWidth={0.64} /><path d="M10.5 9.5l3-3 1.5 1.5-3 3z" fill={A} /></>);
 
 /* ---------- Trang: lề, hướng, khổ, cột ---------- */
 const mk = (m: number) => 0.8 + m * 0.85;
@@ -103,7 +103,7 @@ export const colsIcon = (n: number, sep = false, bg?: Badge) => {
   return S(<>
     {page(1.8, 1, 12.4, 14)}
     {Array.from({ length: n }, (_, i) => <g key={i}>{lines(x1 + i * (cw + gap), x1 + i * (cw + gap) + cw, 3.2, 12.8, 1.6)}</g>)}
-    {sep && Array.from({ length: n - 1 }, (_, i) => <line key={'s' + i} x1={x1 + (i + 1) * (cw + gap) - gap / 2} x2={x1 + (i + 1) * (cw + gap) - gap / 2} y1={2.8} y2={13.2} stroke={D} strokeWidth={0.8} />)}
+    {sep && Array.from({ length: n - 1 }, (_, i) => <line key={'s' + i} x1={x1 + (i + 1) * (cw + gap) - gap / 2} x2={x1 + (i + 1) * (cw + gap) - gap / 2} y1={2.8} y2={13.2} stroke={D} strokeWidth={0.64} />)}
     {badge(bg)}
   </>);
 };
@@ -112,14 +112,14 @@ export const lineNumIcon = (kind: 'none' | 'continuous' | 'page' | 'section') =>
   const nums = kind === 'continuous' ? ['1', '2', '3', '4'] : kind === 'none' ? [] : ['1', '2', '1', '2'];
   return S(<>
     {[3, 6.3, 10.3, 13.6].map((y, i) => <g key={i}>{ln(6.5, y, i % 2 ? 12 : 14.5, y)}{nums[i] && tx(nums[i], 3.2, y + 1.9, 5, A, 700)}</g>)}
-    {(kind === 'page' || kind === 'section') && <line x1={1} x2={15} y1={8.3} y2={8.3} stroke={D} strokeWidth={0.8} strokeDasharray={kind === 'section' ? '0.8 0.8' : '2 1'} />}
-    {kind === 'none' && ln(1.5, 14.5, 5, 1.5, LG, 0.8)}
+    {(kind === 'page' || kind === 'section') && <line x1={1} x2={15} y1={8.3} y2={8.3} stroke={D} strokeWidth={0.64} strokeDasharray={kind === 'section' ? '0.8 0.8' : '2 1'} />}
+    {kind === 'none' && ln(1.5, 14.5, 5, 1.5, LG, 0.64)}
   </>);
 };
 /** gạch nối cuối dòng */
 export const hyphenIcon = (on: boolean) => S(<>
   {ln(1.5, 3, on ? 12 : 13.5, 3)}{ln(1.5, 6.3, on ? 12 : 10, 6.3)}{ln(1.5, 9.7, on ? 12 : 14, 9.7)}{ln(1.5, 13, 8, 13)}
-  {on && <>{ln(13, 3, 14.6, 3, A, 1.4)}{ln(13, 9.7, 14.6, 9.7, A, 1.4)}</>}
+  {on && <>{ln(13, 3, 14.6, 3, A, 1.12)}{ln(13, 9.7, 14.6, 9.7, A, 1.12)}</>}
 </>);
 
 /* ---------- Giãn dòng, giãn đoạn ---------- */
@@ -127,14 +127,14 @@ export const hyphenIcon = (on: boolean) => S(<>
 export const lineSpIcon = (v: number) => {
   const g = 1.4 + 1.85 * v, y0 = 8 - g;
   return S(<>
-    {[0, 1, 2].map((i) => ln(6, y0 + i * g, i === 2 ? 11.5 : 14.5, y0 + i * g, D, 1.1))}
-    <path d={`M2.8 ${y0 + 0.3}v${2 * g - 0.6}M1.4 ${y0 + 1.6}l1.4-1.4 1.4 1.4M1.4 ${y0 + 2 * g - 1.6}l1.4 1.4 1.4-1.4`} stroke={A} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" />
+    {[0, 1, 2].map((i) => ln(6, y0 + i * g, i === 2 ? 11.5 : 14.5, y0 + i * g, D, 0.88))}
+    <path d={`M2.8 ${y0 + 0.3}v${2 * g - 0.6}M1.4 ${y0 + 1.6}l1.4-1.4 1.4 1.4M1.4 ${y0 + 2 * g - 1.6}l1.4 1.4 1.4-1.4`} stroke={A} strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" />
   </>);
 };
 /** thêm khoảng trước đoạn / bỏ khoảng sau đoạn */
 export const paraSpIcon = (kind: 'before' | 'noAfter') => kind === 'before'
-  ? S(<>{ln(6, 1.5, 14.5, 1.5, LG)}<path d="M3 2.5v5M1.6 4l1.4-1.5L4.4 4M1.6 6l1.4 1.5L4.4 6" stroke={A} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" />{ln(6, 9, 14.5, 9, D)}{ln(6, 11.5, 14.5, 11.5, D)}{ln(6, 14, 11, 14, D)}</>)
-  : S(<>{ln(6, 2, 14.5, 2, D)}{ln(6, 4.5, 14.5, 4.5, D)}{ln(6, 7, 11, 7, D)}<path d="M3 8.5v2M1.6 9.8l1.4 1.4 1.4-1.4M3 15v-2M1.6 13.7l1.4-1.4 1.4 1.4" stroke={RED} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" />{ln(6, 12.5, 14.5, 12.5, LG)}</>);
+  ? S(<>{ln(6, 1.5, 14.5, 1.5, LG)}<path d="M3 2.5v5M1.6 4l1.4-1.5L4.4 4M1.6 6l1.4 1.5L4.4 6" stroke={A} strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" />{ln(6, 9, 14.5, 9, D)}{ln(6, 11.5, 14.5, 11.5, D)}{ln(6, 14, 11, 14, D)}</>)
+  : S(<>{ln(6, 2, 14.5, 2, D)}{ln(6, 4.5, 14.5, 4.5, D)}{ln(6, 7, 11, 7, D)}<path d="M3 8.5v2M1.6 9.8l1.4 1.4 1.4-1.4M3 15v-2M1.6 13.7l1.4-1.4 1.4 1.4" stroke={RED} strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" />{ln(6, 12.5, 14.5, 12.5, LG)}</>);
 /** giãn đoạn theo bộ thiết lập: trước/sau (pt), giãn dòng */
 export const paraSetIcon = (before: number, after: number, lh: number) => {
   const g = 1.2 + lh * 1.25, pg = 0.8 + (before + after) * 0.17;
@@ -153,7 +153,7 @@ export const headIcon = (n: number | string) => S(<>{tx('H', 5.4, 12.2, 10, A, 7
 /** "Aa" theo phông (bộ phông của chủ đề) */
 export const fontPairIcon = (head: string, body: string) => <span className="mi-font"><b style={{ fontFamily: head }}>A</b><i style={{ fontFamily: body }}>a</i></span>;
 /** không màu: ô trắng có gạch chéo đỏ */
-export const noColorIcon = S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#fff" stroke={D} strokeWidth={1} />{ln(3, 13, 13, 3, RED, 1.3)}</>);
+export const noColorIcon = S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#fff" stroke={D} strokeWidth={0.8} />{ln(3, 13, 13, 3, RED, 1.04)}</>);
 /** tự động (màu đen) */
 export const autoColorIcon = S(<><rect x={2.5} y={2.5} width={11} height={11} rx={1} fill="#111827" /></>);
 /** màu khác: bánh xe màu */
@@ -167,12 +167,12 @@ export const moreColorIcon = S(<>
 const bulletsG = (num: boolean) => <>{[3, 8, 13].map((y, i) => <g key={i}>{num ? tx(String(i + 1), 2.6, y + 2, 5, A, 700) : <circle cx={2.6} cy={y} r={1.2} fill={A} />}{ln(5.5, y, i === 2 ? 11 : 14.5, y, D)}</g>)}</>;
 export const bulletDefIcon = S(<>{bulletsG(false)}{badge('pen')}</>);
 export const numFmtIcon = S(<>{bulletsG(true)}{badge('pen')}</>);
-export const numValueIcon = S(<>{tx('1', 3.2, 6.8, 6, G, 700)}<path d="M6 4.4h3.5M8.3 3l1.4 1.4-1.4 1.4" stroke={A} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" />{tx('5', 12.6, 6.8, 6, A, 700)}{ln(1.5, 10.5, 14.5, 10.5, D)}{ln(1.5, 13.5, 11, 13.5, D)}</>);
+export const numValueIcon = S(<>{tx('1', 3.2, 6.8, 6, G, 700)}<path d="M6 4.4h3.5M8.3 3l1.4 1.4-1.4 1.4" stroke={A} strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" />{tx('5', 12.6, 6.8, 6, A, 700)}{ln(1.5, 10.5, 14.5, 10.5, D)}{ln(1.5, 13.5, 11, 13.5, D)}</>);
 const multiG = <>{tx('1.', 1, 4.8, 4.8, A, 700, 'start')}{ln(6, 3.2, 14.5, 3.2, D)}{tx('1.1', 3, 9.3, 4.4, A, 700, 'start')}{ln(9, 7.7, 14.5, 7.7, D)}{tx('1.1.1', 5, 13.8, 3.8, A, 700, 'start')}{ln(12, 12.2, 14.5, 12.2, D)}</>;
 export const multiIcon = (bg?: Badge) => S(<>{multiG}{badge(bg)}</>);
 /** đánh số cột STT trong bảng */
 export const tableNumIcon = S(<>
-  <rect x={1.5} y={2} width={13} height={12} stroke={D} strokeWidth={1} /><path d="M5.5 2v12M1.5 6h13M1.5 10h13" stroke={D} strokeWidth={0.8} />
+  <rect x={1.5} y={2} width={13} height={12} stroke={D} strokeWidth={0.8} /><path d="M5.5 2v12M1.5 6h13M1.5 10h13" stroke={D} strokeWidth={0.64} />
   {tx('1', 3.5, 9.4, 4, A, 700)}{tx('2', 3.5, 13.3, 4, A, 700)}{ln(7, 8, 13, 8)}{ln(7, 12, 12, 12)}
 </>);
 
@@ -192,32 +192,32 @@ export const tableIcon = (c = 3, r = 3, mark?: TblMark) => {
   for (let i = 1; i < c; i++) grid.push(<line key={'c' + i} x1={x0 + i * cw} x2={x0 + i * cw} y1={y0} y2={y0 + H} stroke={D} strokeWidth={0.7} />);
   for (let i = 1; i < r; i++) grid.push(<line key={'r' + i} y1={y0 + i * rh} y2={y0 + i * rh} x1={x0} x2={x0 + W} stroke={D} strokeWidth={0.7} />);
   return S(<>
-    {fill}{grid}<rect x={x0} y={y0} width={W} height={H} stroke={D} strokeWidth={1} />
-    {mark === 'del' && <path d="M5 5.5l6 5M11 5.5l-6 5" stroke={RED} strokeWidth={1.5} strokeLinecap="round" />}
-    {mark === 'delRow' && <path d="M6.5 6.8l3 2.4M9.5 6.8l-3 2.4" stroke={RED} strokeWidth={1.3} strokeLinecap="round" />}
-    {mark === 'delCol' && <path d="M5.8 6.6l2.8 2.8M8.6 6.6l-2.8 2.8" stroke={RED} strokeWidth={1.3} strokeLinecap="round" />}
-    {mark === 'dist' && <path d="M2.8 8h10.4M4.3 6.6L2.8 8l1.5 1.4M11.7 6.6L13.2 8l-1.5 1.4" stroke={A} strokeWidth={1.1} strokeLinecap="round" strokeLinejoin="round" />}
-    {mark === 'fit' && <path d="M2.5 8h3.5M4.6 6.6L6 8 4.6 9.4M13.5 8H10M11.4 6.6L10 8l1.4 1.4" stroke={A} strokeWidth={1.1} strokeLinecap="round" strokeLinejoin="round" />}
-    {mark === 'caption' && <>{ln(3, 13.2, 13, 13.2, A, 1.3)}{ln(4.5, 15, 11.5, 15, G, 0.9)}</>}
+    {fill}{grid}<rect x={x0} y={y0} width={W} height={H} stroke={D} strokeWidth={0.8} />
+    {mark === 'del' && <path d="M5 5.5l6 5M11 5.5l-6 5" stroke={RED} strokeWidth={1.2} strokeLinecap="round" />}
+    {mark === 'delRow' && <path d="M6.5 6.8l3 2.4M9.5 6.8l-3 2.4" stroke={RED} strokeWidth={1.04} strokeLinecap="round" />}
+    {mark === 'delCol' && <path d="M5.8 6.6l2.8 2.8M8.6 6.6l-2.8 2.8" stroke={RED} strokeWidth={1.04} strokeLinecap="round" />}
+    {mark === 'dist' && <path d="M2.8 8h10.4M4.3 6.6L2.8 8l1.5 1.4M11.7 6.6L13.2 8l-1.5 1.4" stroke={A} strokeWidth={0.88} strokeLinecap="round" strokeLinejoin="round" />}
+    {mark === 'fit' && <path d="M2.5 8h3.5M4.6 6.6L6 8 4.6 9.4M13.5 8H10M11.4 6.6L10 8l1.4 1.4" stroke={A} strokeWidth={0.88} strokeLinecap="round" strokeLinejoin="round" />}
+    {mark === 'caption' && <>{ln(3, 13.2, 13, 13.2, A, 1.04)}{ln(4.5, 15, 11.5, 15, G, 0.72)}</>}
     {mark === 'draw' && badge('pen')}
     {mark === 'gear' && badge('gear')}
   </>);
 };
 /** chuyển văn bản thành bảng */
-export const textToTableIcon = S(<>{ln(1, 3, 5.5, 3)}{ln(1, 6, 5.5, 6)}{ln(1, 9, 4.5, 9)}<path d="M6.5 6h2.4M8 4.8L9.2 6 8 7.2" stroke={A} strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" /><rect x={10} y={2} width={5} height={9} stroke={D} strokeWidth={0.9} /><path d="M12.5 2v9M10 5h5M10 8h5" stroke={D} strokeWidth={0.6} /></>);
+export const textToTableIcon = S(<>{ln(1, 3, 5.5, 3)}{ln(1, 6, 5.5, 6)}{ln(1, 9, 4.5, 9)}<path d="M6.5 6h2.4M8 4.8L9.2 6 8 7.2" stroke={A} strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" /><rect x={10} y={2} width={5} height={9} stroke={D} strokeWidth={0.72} /><path d="M12.5 2v9M10 5h5M10 8h5" stroke={D} strokeWidth={0.6} /></>);
 
 /* ---------- Ngắt trang, ngắt section ---------- */
 export const breakIcon = (kind: 'page' | 'column' | 'wrap' | 'next' | 'continuous' | 'even' | 'odd') => {
   const brk = (y: number, dbl: boolean) => dbl
-    ? <>{<line x1={0.8} x2={15.2} y1={y - 0.8} y2={y - 0.8} stroke={A} strokeWidth={0.8} strokeDasharray="1.2 0.8" />}{<line x1={0.8} x2={15.2} y1={y + 0.8} y2={y + 0.8} stroke={A} strokeWidth={0.8} strokeDasharray="1.2 0.8" />}</>
-    : <line x1={0.8} x2={15.2} y1={y} y2={y} stroke={A} strokeWidth={1} strokeDasharray="1.6 1" />;
+    ? <>{<line x1={0.8} x2={15.2} y1={y - 0.8} y2={y - 0.8} stroke={A} strokeWidth={0.64} strokeDasharray="1.2 0.8" />}{<line x1={0.8} x2={15.2} y1={y + 0.8} y2={y + 0.8} stroke={A} strokeWidth={0.64} strokeDasharray="1.2 0.8" />}</>
+    : <line x1={0.8} x2={15.2} y1={y} y2={y} stroke={A} strokeWidth={0.8} strokeDasharray="1.6 1" />;
   switch (kind) {
     case 'page': case 'next':
-      return S(<><path d="M3 6V1h10v5" fill="#fff" stroke={D} strokeWidth={1} />{lines(4.8, 11.2, 2.8, 4.8, 2)}{brk(8, kind === 'next')}<path d="M3 10v5h10v-5" fill="#fff" stroke={D} strokeWidth={1} />{lines(4.8, 11.2, 11.6, 13.2, 1.6)}</>);
+      return S(<><path d="M3 6V1h10v5" fill="#fff" stroke={D} strokeWidth={0.8} />{lines(4.8, 11.2, 2.8, 4.8, 2)}{brk(8, kind === 'next')}<path d="M3 10v5h10v-5" fill="#fff" stroke={D} strokeWidth={0.8} />{lines(4.8, 11.2, 11.6, 13.2, 1.6)}</>);
     case 'column':
-      return S(<>{lines(1.5, 6.8, 2.5, 6.5, 2, D)}{brk(8.3, false)}{lines(9.2, 14.5, 2.5, 13.5, 2.2, D)}<path d="M5 10.5c0 3 4 3 4.2-6.5M7.9 5.3l1.3-1.3 1.2 1.4" stroke={A} strokeWidth={0.9} strokeLinecap="round" strokeLinejoin="round" /></>);
+      return S(<>{lines(1.5, 6.8, 2.5, 6.5, 2, D)}{brk(8.3, false)}{lines(9.2, 14.5, 2.5, 13.5, 2.2, D)}<path d="M5 10.5c0 3 4 3 4.2-6.5M7.9 5.3l1.3-1.3 1.2 1.4" stroke={A} strokeWidth={0.72} strokeLinecap="round" strokeLinejoin="round" /></>);
     case 'wrap':
-      return S(<><rect x={1.5} y={1.5} width={5.5} height={6} fill={A} fillOpacity={0.35} stroke={A} strokeWidth={0.8} />{ln(8.5, 2.5, 14.5, 2.5, D)}{ln(8.5, 5, 13, 5, D)}<path d="M13.6 5v2.5H9.5M10.7 6.3L9.5 7.5l1.2 1.2" stroke={A} strokeWidth={0.9} strokeLinecap="round" strokeLinejoin="round" />{ln(1.5, 11, 14.5, 11, D)}{ln(1.5, 13.8, 11, 13.8, D)}</>);
+      return S(<><rect x={1.5} y={1.5} width={5.5} height={6} fill={A} fillOpacity={0.35} stroke={A} strokeWidth={0.64} />{ln(8.5, 2.5, 14.5, 2.5, D)}{ln(8.5, 5, 13, 5, D)}<path d="M13.6 5v2.5H9.5M10.7 6.3L9.5 7.5l1.2 1.2" stroke={A} strokeWidth={0.72} strokeLinecap="round" strokeLinejoin="round" />{ln(1.5, 11, 14.5, 11, D)}{ln(1.5, 13.8, 11, 13.8, D)}</>);
     case 'continuous':
       return S(<>{page(2.5, 1, 11, 14)}{lines(4.3, 11.7, 3, 5.6, 1.3)}{brk(8, true)}{lines(4.3, 11.7, 10.4, 13, 1.3)}</>);
     default:
@@ -230,18 +230,18 @@ type HfKind = 'blank' | 'three' | 'right-rule' | 'center' | 'two' | 'band' | 'nu
 export const hfIcon = (part: 'hdr' | 'ftr', kind: HfKind) => {
   const top = part === 'hdr', y = top ? 3.2 : 12.8, ry = top ? 2 : 10.6;
   const body = top ? lines(4.3, 11.7, 7.5, 12.5, 2.2) : lines(4.3, 11.7, 3.2, 8.2, 2.2);
-  const rule = (yy: number) => ln(3.5, yy, 12.5, yy, D, 0.8);
+  const rule = (yy: number) => ln(3.5, yy, 12.5, yy, D, 0.64);
   let el: ReactNode = null;
   switch (kind) {
     case 'blank': el = <rect x={3.5} y={ry} width={9} height={3.2} stroke={A} strokeWidth={0.7} strokeDasharray="1 0.8" />; break;
     case 'three': el = <>{[3.5, 6.6, 9.7].map((x) => <rect key={x} x={x} y={ry + 0.4} width={2.8} height={2.4} stroke={A} strokeWidth={0.7} strokeDasharray="0.9 0.6" />)}</>; break;
-    case 'right-rule': el = <>{ln(8, y, 12.5, y, A, 1.3)}{rule(top ? y + 1.6 : y - 1.6)}</>; break;
-    case 'center': el = ln(5.5, y, 10.5, y, A, 1.3); break;
-    case 'two': el = <>{ln(3.5, y, 6.5, y, A, 1.3)}{ln(9.5, y, 12.5, y, A, 1.3)}</>; break;
+    case 'right-rule': el = <>{ln(8, y, 12.5, y, A, 1.04)}{rule(top ? y + 1.6 : y - 1.6)}</>; break;
+    case 'center': el = ln(5.5, y, 10.5, y, A, 1.04); break;
+    case 'two': el = <>{ln(3.5, y, 6.5, y, A, 1.04)}{ln(9.5, y, 12.5, y, A, 1.04)}</>; break;
     case 'band': el = <rect x={2.5} y={top ? 1 : 11.6} width={11} height={3.4} fill={A} />; break;
     case 'num': el = <rect x={6.9} y={y - 1.1} width={2.2} height={2.2} fill={A} />; break;
     case 'xy': el = tx('1/2', 8, y + 1.6, 4.4, A, 700); break;
-    case 'title-num': el = <>{ln(3.5, y, 8, y, A, 1.3)}<rect x={10.6} y={y - 1} width={1.9} height={2} fill={A} />{rule(top ? y + 1.6 : y - 1.6)}</>; break;
+    case 'title-num': el = <>{ln(3.5, y, 8, y, A, 1.04)}<rect x={10.6} y={y - 1} width={1.9} height={2} fill={A} />{rule(top ? y + 1.6 : y - 1.6)}</>; break;
     case 'edit': case 'remove': el = <rect x={2.5} y={top ? 1 : 11.6} width={11} height={3.4} fill={A} fillOpacity={0.3} />; break;
   }
   return S(<>{page()}{body}{el}{kind === 'edit' && badge('pen')}{kind === 'remove' && badge('x')}</>);
@@ -254,31 +254,31 @@ export const pageNumIcon = (pos: string, bg?: Badge) => {
 
 /** Vị trí số trang tùy chỉnh: hai trang đối diện, số ở mép ngoài (in hai mặt, đóng quyển) */
 export const pnPosIcon = S(<>
-  <path d="M1 3.2h6.2v10.6H1zM8.8 3.2H15v10.6H8.8z" stroke={D} strokeWidth={0.9} strokeLinejoin="round" />
-  <line x1={8} x2={8} y1={2.2} y2={14.8} stroke={A} strokeWidth={0.9} strokeDasharray="1 0.9" />
+  <path d="M1 3.2h6.2v10.6H1zM8.8 3.2H15v10.6H8.8z" stroke={D} strokeWidth={0.72} strokeLinejoin="round" />
+  <line x1={8} x2={8} y1={2.2} y2={14.8} stroke={A} strokeWidth={0.72} strokeDasharray="1 0.9" />
   <rect x={1.8} y={11.4} width={1.9} height={1.7} fill={A} /><rect x={12.3} y={11.4} width={1.9} height={1.7} fill={A} />
 </>);
 
 /* ---------- Mục lục, chú thích ---------- */
 export const tocIcon = (levels: number, bg?: Badge) => {
   const lv = levels >= 3 ? [1, 2, 3, 1] : levels === 2 ? [1, 2, 2, 1] : [1, 1, 1, 1];
-  return S(<>{lv.map((l, i) => { const y = 2.5 + i * 3.6, x = 1.5 + (l - 1) * 2.4; return <g key={i}>{ln(x, y, x + (l === 1 ? 6 : 4.5), y, l === 1 ? D : '#4b5563', l === 1 ? 1.3 : 1)}<line x1={x + (l === 1 ? 7 : 5.5)} x2={12.6} y1={y} y2={y} stroke={G} strokeWidth={0.8} strokeDasharray="0.4 1" />{ln(13.5, y, 14.6, y, D, 1.1)}</g>; })}{badge(bg)}</>);
+  return S(<>{lv.map((l, i) => { const y = 2.5 + i * 3.6, x = 1.5 + (l - 1) * 2.4; return <g key={i}>{ln(x, y, x + (l === 1 ? 6 : 4.5), y, l === 1 ? D : '#4b5563', l === 1 ? 1.3 : 1)}<line x1={x + (l === 1 ? 7 : 5.5)} x2={12.6} y1={y} y2={y} stroke={G} strokeWidth={0.64} strokeDasharray="0.4 1" />{ln(13.5, y, 14.6, y, D, 0.88)}</g>; })}{badge(bg)}</>);
 };
-export const imageCaptionIcon = S(<><rect x={2} y={1.5} width={12} height={9} rx={1} stroke={D} strokeWidth={1} /><circle cx={5.5} cy={4.6} r={1.2} fill={A} /><path d="M3 9.5l3.5-3 2 2 2-1.6 2.5 2.6" stroke={A} strokeWidth={0.9} strokeLinejoin="round" />{ln(3, 13.2, 13, 13.2, A, 1.3)}{ln(4.5, 15, 11.5, 15, G, 0.9)}</>);
+export const imageCaptionIcon = S(<><rect x={2} y={1.5} width={12} height={9} rx={1} stroke={D} strokeWidth={0.8} /><circle cx={5.5} cy={4.6} r={1.2} fill={A} /><path d="M3 9.5l3.5-3 2 2 2-1.6 2.5 2.6" stroke={A} strokeWidth={0.72} strokeLinejoin="round" />{ln(3, 13.2, 13, 13.2, A, 1.04)}{ln(4.5, 15, 11.5, 15, G, 0.72)}</>);
 export const listOfIcon = (what: 'table' | 'image') => S(<>
-  {[3, 8, 13].map((y, i) => <g key={i}>{what === 'table' ? <><rect x={1.5} y={y - 1.6} width={3.6} height={3.2} stroke={A} strokeWidth={0.8} /><line x1={1.5} x2={5.1} y1={y} y2={y} stroke={A} strokeWidth={0.6} /></> : <rect x={1.5} y={y - 1.6} width={3.6} height={3.2} fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.6} />}{ln(6.5, y, 11.5, y, D)}{ln(13.2, y, 14.6, y, D)}</g>)}
+  {[3, 8, 13].map((y, i) => <g key={i}>{what === 'table' ? <><rect x={1.5} y={y - 1.6} width={3.6} height={3.2} stroke={A} strokeWidth={0.64} /><line x1={1.5} x2={5.1} y1={y} y2={y} stroke={A} strokeWidth={0.6} /></> : <rect x={1.5} y={y - 1.6} width={3.6} height={3.2} fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.6} />}{ln(6.5, y, 11.5, y, D)}{ln(13.2, y, 14.6, y, D)}</g>)}
 </>);
 
 /* ---------- Ngắt chữ quanh đối tượng ---------- */
 type WrapKind = 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front' | 'right' | 'left' | 'more';
 export const wrapIcon = (k: WrapKind) => {
-  const img = (x: number, y: number, w: number, h: number, op = 0.45) => <rect x={x} y={y} width={w} height={h} fill={A} fillOpacity={op} stroke={A} strokeWidth={0.8} />;
-  const full = (ys: number[], c = G) => ys.map((y) => <line key={y} x1={1} x2={15} y1={y} y2={y} stroke={c} strokeWidth={1} strokeLinecap="round" />);
+  const img = (x: number, y: number, w: number, h: number, op = 0.45) => <rect x={x} y={y} width={w} height={h} fill={A} fillOpacity={op} stroke={A} strokeWidth={0.64} />;
+  const full = (ys: number[], c = G) => ys.map((y) => <line key={y} x1={1} x2={15} y1={y} y2={y} stroke={c} strokeWidth={0.8} strokeLinecap="round" />);
   switch (k) {
     case 'inline': return S(<>{full([2.5, 14])}{ln(1, 10.5, 4.5, 10.5)}{img(5.3, 5.5, 5.4, 5)}{ln(11.5, 10.5, 15, 10.5)}</>);
     case 'square': return S(<>{full([2, 14])}{img(5.2, 4.8, 5.6, 6.4)}{[5.5, 8, 10.5].map((y) => <g key={y}>{ln(1, y, 4, y)}{ln(12, y, 15, y)}</g>)}</>);
-    case 'tight': return S(<>{full([2, 14])}<path d="M8 4.6l3.4 3.4L8 11.4 4.6 8z" fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.8} />{ln(1, 5.5, 5.6, 5.5)}{ln(10.4, 5.5, 15, 5.5)}{ln(1, 8, 3.8, 8)}{ln(12.2, 8, 15, 8)}{ln(1, 10.5, 5.6, 10.5)}{ln(10.4, 10.5, 15, 10.5)}</>);
-    case 'through': return S(<>{full([2, 14])}<path d="M8 4.6l3.4 6.8H4.6z" fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.8} />{ln(1, 6, 6.8, 6)}{ln(9.2, 6, 15, 6)}{ln(1, 9, 5.5, 9)}{ln(10.5, 9, 15, 9)}</>);
+    case 'tight': return S(<>{full([2, 14])}<path d="M8 4.6l3.4 3.4L8 11.4 4.6 8z" fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.64} />{ln(1, 5.5, 5.6, 5.5)}{ln(10.4, 5.5, 15, 5.5)}{ln(1, 8, 3.8, 8)}{ln(12.2, 8, 15, 8)}{ln(1, 10.5, 5.6, 10.5)}{ln(10.4, 10.5, 15, 10.5)}</>);
+    case 'through': return S(<>{full([2, 14])}<path d="M8 4.6l3.4 6.8H4.6z" fill={A} fillOpacity={0.45} stroke={A} strokeWidth={0.64} />{ln(1, 6, 6.8, 6)}{ln(9.2, 6, 15, 6)}{ln(1, 9, 5.5, 9)}{ln(10.5, 9, 15, 9)}</>);
     case 'topBottom': return S(<>{full([1.8, 4])}{img(4.5, 5.6, 7, 4.8)}{full([12, 14.2])}</>);
     case 'behind': return S(<>{img(3.5, 3, 9, 10, 0.3)}{full([3.5, 6, 8.5, 11, 13.5], D)}</>);
     case 'front': return S(<>{full([3.5, 6, 8.5, 11, 13.5])}{img(3.5, 3, 9, 10, 0.85)}</>);
@@ -289,67 +289,67 @@ export const wrapIcon = (k: WrapKind) => {
 };
 /** đưa lên/xuống một lớp */
 export const layerIcon = (up: boolean) => {
-  const back = <rect x={1.5} y={1.5} width={8.5} height={8.5} rx={0.8} fill="#fff" stroke={G} strokeWidth={1} />;
-  const front = <rect x={6} y={6} width={8.5} height={8.5} rx={0.8} fill={A} fillOpacity={up ? 0.85 : 0.35} stroke={A} strokeWidth={1} />;
+  const back = <rect x={1.5} y={1.5} width={8.5} height={8.5} rx={0.8} fill="#fff" stroke={G} strokeWidth={0.8} />;
+  const front = <rect x={6} y={6} width={8.5} height={8.5} rx={0.8} fill={A} fillOpacity={up ? 0.85 : 0.35} stroke={A} strokeWidth={0.8} />;
   return S(up ? <>{back}{front}</> : <>{front}{back}</>);
 };
 /** căn theo trang / lề / các đối tượng đã chọn */
 export const alignToIcon = (to: 'page' | 'margin' | 'selected') => to === 'selected'
-  ? S(<><rect x={1.5} y={2} width={6} height={5} fill={A} fillOpacity={0.4} stroke={A} strokeWidth={0.8} /><rect x={7} y={9} width={7.5} height={5} fill={A} fillOpacity={0.4} stroke={A} strokeWidth={0.8} /><rect x={0.8} y={1.3} width={14.4} height={13.4} stroke={D} strokeWidth={0.7} strokeDasharray="1 1" /></>)
+  ? S(<><rect x={1.5} y={2} width={6} height={5} fill={A} fillOpacity={0.4} stroke={A} strokeWidth={0.64} /><rect x={7} y={9} width={7.5} height={5} fill={A} fillOpacity={0.4} stroke={A} strokeWidth={0.64} /><rect x={0.8} y={1.3} width={14.4} height={13.4} stroke={D} strokeWidth={0.7} strokeDasharray="1 1" /></>)
   : S(<>{page()}{to === 'margin' && <rect x={4.3} y={2.8} width={7.4} height={10.4} stroke={A} strokeWidth={0.7} strokeDasharray="1 0.8" />}<rect x={5.5} y={6} width={5} height={4} fill={A} fillOpacity={0.6} /></>);
 
 /* ---------- Xem: đường lưới, ranh giới ---------- */
 export const gridIcon = (kind: 'lines' | 'grid' | 'text' | 'fine' | 'coarse') => {
   if (kind === 'lines') return S(<>{page()}{[4, 6.5, 9, 11.5].map((y) => <line key={y} x1={2.5} x2={13.5} y1={y} y2={y} stroke={A} strokeWidth={0.7} />)}</>);
-  if (kind === 'text') return S(<>{page()}{[4.5, 8, 11.5].map((y) => <g key={y}>{ln(4, y - 1, 10.5, y - 1, D, 1.2)}<line x1={2.5} x2={13.5} y1={y} y2={y} stroke={A} strokeWidth={0.7} /></g>)}</>);
+  if (kind === 'text') return S(<>{page()}{[4.5, 8, 11.5].map((y) => <g key={y}>{ln(4, y - 1, 10.5, y - 1, D, 0.96)}<line x1={2.5} x2={13.5} y1={y} y2={y} stroke={A} strokeWidth={0.7} /></g>)}</>);
   const n = kind === 'fine' ? 6 : kind === 'coarse' ? 3 : 4, st = 11 / n, out: ReactNode[] = [];
   for (let i = 1; i < n; i++) out.push(<line key={'h' + i} x1={2.5} x2={13.5} y1={2.5 + i * st} y2={2.5 + i * st} stroke={A} strokeWidth={0.6} />, <line key={'v' + i} y1={2.5} y2={13.5} x1={2.5 + i * st} x2={2.5 + i * st} stroke={A} strokeWidth={0.6} />);
-  return S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#fff" stroke={D} strokeWidth={1} />{out}</>);
+  return S(<><rect x={2.5} y={2.5} width={11} height={11} fill="#fff" stroke={D} strokeWidth={0.8} />{out}</>);
 };
 export const boundsIcon = (kind: 'page' | 'para') => kind === 'page'
-  ? S(<>{page()}<rect x={4.2} y={2.8} width={7.6} height={10.4} stroke={A} strokeWidth={0.8} strokeDasharray="1.2 0.8" />{lines(5.2, 10.8, 4.3, 11.8, 2.5)}</>)
-  : S(<>{page()}<rect x={4} y={2.6} width={8} height={4.6} stroke={A} strokeWidth={0.8} strokeDasharray="1.2 0.8" />{lines(5, 11, 3.8, 6, 2.2)}<rect x={4} y={8.6} width={8} height={4.8} stroke={A} strokeWidth={0.8} strokeDasharray="1.2 0.8" />{lines(5, 11, 9.8, 12.2, 2.4)}</>);
+  ? S(<>{page()}<rect x={4.2} y={2.8} width={7.6} height={10.4} stroke={A} strokeWidth={0.64} strokeDasharray="1.2 0.8" />{lines(5.2, 10.8, 4.3, 11.8, 2.5)}</>)
+  : S(<>{page()}<rect x={4} y={2.6} width={8} height={4.6} stroke={A} strokeWidth={0.64} strokeDasharray="1.2 0.8" />{lines(5, 11, 3.8, 6, 2.2)}<rect x={4} y={8.6} width={8} height={4.8} stroke={A} strokeWidth={0.64} strokeDasharray="1.2 0.8" />{lines(5, 11, 9.8, 12.2, 2.4)}</>);
 
 /* ---------- Trang bìa, hình mờ ---------- */
 export const coverIcon = (bg?: Badge) => S(<>{page()}<rect x={2.5} y={4} width={11} height={3.6} fill={A} fillOpacity={0.8} />{ln(4.5, 10.5, 11.5, 10.5)}{ln(5.5, 12.5, 10.5, 12.5)}{badge(bg)}</>);
-export const watermarkIcon = (bg?: Badge) => S(<>{page()}{lines(4.3, 11.7, 3.5, 12.5, 2.2)}<path d="M4 12L12 4" stroke={A} strokeOpacity={0.6} strokeWidth={2.2} strokeLinecap="round" />{badge(bg)}</>);
+export const watermarkIcon = (bg?: Badge) => S(<>{page()}{lines(4.3, 11.7, 3.5, 12.5, 2.2)}<path d="M4 12L12 4" stroke={A} strokeOpacity={0.6} strokeWidth={1.76} strokeLinecap="round" />{badge(bg)}</>);
 
 /* ---------- Theo dõi thay đổi ---------- */
 /** chấp nhận (dấu tích xanh) / từ chối (dấu nhân đỏ) + ý nghĩa phụ */
 export const reviewIcon = (ok: boolean, extra: 'next' | 'one' | 'shown' | 'all' | 'stop') => {
   const c = ok ? GREEN : RED;
-  const base = ok ? <path d="M1.8 7.2l2.6 2.6 5-5.2" stroke={c} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-    : <path d="M2.3 3.3l5.4 5.4M7.7 3.3L2.3 8.7" stroke={c} strokeWidth={1.8} strokeLinecap="round" />;
-  const ex = extra === 'next' ? <path d="M9.5 12.5h5M12.8 10.8l1.7 1.7-1.7 1.7" stroke={D} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
-    : extra === 'shown' ? <><path d="M8.8 12.5c1.6-2.4 4.6-2.4 6.2 0-1.6 2.4-4.6 2.4-6.2 0z" stroke={D} strokeWidth={0.9} /><circle cx={11.9} cy={12.5} r={0.9} fill={D} /></>
-      : extra === 'all' ? <>{ok ? <path d="M7 12.2l2.2 2.2 5-5" stroke={c} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" /> : <path d="M9.6 9.6l4.6 4.6M14.2 9.6l-4.6 4.6" stroke={c} strokeWidth={1.5} strokeLinecap="round" />}</>
+  const base = ok ? <path d="M1.8 7.2l2.6 2.6 5-5.2" stroke={c} strokeWidth={1.44} strokeLinecap="round" strokeLinejoin="round" />
+    : <path d="M2.3 3.3l5.4 5.4M7.7 3.3L2.3 8.7" stroke={c} strokeWidth={1.44} strokeLinecap="round" />;
+  const ex = extra === 'next' ? <path d="M9.5 12.5h5M12.8 10.8l1.7 1.7-1.7 1.7" stroke={D} strokeWidth={0.96} strokeLinecap="round" strokeLinejoin="round" />
+    : extra === 'shown' ? <><path d="M8.8 12.5c1.6-2.4 4.6-2.4 6.2 0-1.6 2.4-4.6 2.4-6.2 0z" stroke={D} strokeWidth={0.72} /><circle cx={11.9} cy={12.5} r={0.9} fill={D} /></>
+      : extra === 'all' ? <>{ok ? <path d="M7 12.2l2.2 2.2 5-5" stroke={c} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" /> : <path d="M9.6 9.6l4.6 4.6M14.2 9.6l-4.6 4.6" stroke={c} strokeWidth={1.2} strokeLinecap="round" />}</>
         : extra === 'stop' ? <rect x={10} y={10} width={4.5} height={4.5} rx={0.6} fill={D} /> : null;
   return S(<>{base}{ex}</>);
 };
 /** chèn và xóa (đánh dấu sửa đổi) */
-export const insDelIcon = S(<>{tx('ab', 5, 7.5, 7, '#2563eb', 700)}{ln(1.5, 9, 8.5, 9, '#2563eb', 1)}{tx('cd', 11.5, 14, 7, RED, 700)}{ln(8.2, 11.6, 14.8, 11.6, RED, 1)}</>);
+export const insDelIcon = S(<>{tx('ab', 5, 7.5, 7, '#2563eb', 700)}{ln(1.5, 9, 8.5, 9, '#2563eb', 0.8)}{tx('cd', 11.5, 14, 7, RED, 700)}{ln(8.2, 11.6, 14.8, 11.6, RED, 0.8)}</>);
 /** người rà soát với màu riêng */
-export const reviewerIcon = (color: string) => <UserRound size={16} strokeWidth={2} color={color} />;
+export const reviewerIcon = (color: string) => <UserRound size={16} strokeWidth={1.6} color={color} />;
 
 /* ---------- Trang chiếu ---------- */
 type SlideKind = 'title' | 'content' | 'section' | 'two' | 'compare' | 'titleOnly' | 'blank' | 'caption' | 'picture' | 'vertical' | 'vtitle' | string;
 /** hình thu nhỏ bố cục trang chiếu */
 export const slideLayoutIcon = (k: SlideKind) => {
-  const fr = <rect x={0.8} y={2.5} width={14.4} height={11} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.9} />;
+  const fr = <rect x={0.8} y={2.5} width={14.4} height={11} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.72} />;
   const bar = (x: number, y: number, w: number, h: number, c = A, op = 0.85) => <rect x={x} y={y} width={w} height={h} fill={c} fillOpacity={op} />;
   const box = (x: number, y: number, w: number, h: number) => <rect x={x} y={y} width={w} height={h} stroke={G} strokeWidth={0.7} strokeDasharray="1 0.7" />;
   let el: ReactNode = null;
   switch (k) {
     case 'title': el = <>{bar(3, 5.6, 10, 2)}{bar(4.5, 9, 7, 1.2, G, 0.8)}</>; break;
-    case 'section': el = <>{bar(2.5, 8, 11, 2)}{ln(2.5, 11.4, 9, 11.4, G, 0.9)}</>; break;
+    case 'section': el = <>{bar(2.5, 8, 11, 2)}{ln(2.5, 11.4, 9, 11.4, G, 0.72)}</>; break;
     case 'titleOnly': el = bar(2.2, 3.8, 11.6, 1.6); break;
     case 'blank': el = null; break;
     case 'two': el = <>{bar(2.2, 3.8, 11.6, 1.6)}{box(2.2, 6.4, 5.4, 5.8)}{box(8.4, 6.4, 5.4, 5.8)}</>; break;
     case 'compare': el = <>{bar(2.2, 3.8, 11.6, 1.4)}{bar(2.2, 6, 5.4, 0.9, G, 0.9)}{bar(8.4, 6, 5.4, 0.9, G, 0.9)}{box(2.2, 7.4, 5.4, 4.9)}{box(8.4, 7.4, 5.4, 4.9)}</>; break;
-    case 'caption': el = <>{bar(2.2, 4, 4.5, 1.4)}{ln(2.2, 7, 6.7, 7, G, 0.8)}{ln(2.2, 8.6, 6.2, 8.6, G, 0.8)}{box(7.6, 4, 6.2, 8.2)}</>; break;
-    case 'picture': el = <>{<rect x={2.4} y={3.8} width={11.2} height={5.8} fill={A} fillOpacity={0.3} />}{bar(2.4, 10.2, 7, 1.2)}{ln(2.4, 12, 11, 12, G, 0.8)}</>; break;
-    case 'vertical': el = <>{bar(2.2, 3.8, 11.6, 1.6)}{[4, 6, 8, 10, 12].map((x) => ln(x, 6.6, x, 12.2, G, 0.9))}</>; break;
-    case 'vtitle': el = <>{bar(11.6, 3.8, 1.8, 8.4)}{[3, 5, 7, 9].map((x) => ln(x, 4.2, x, 12, G, 0.9))}</>; break;
+    case 'caption': el = <>{bar(2.2, 4, 4.5, 1.4)}{ln(2.2, 7, 6.7, 7, G, 0.64)}{ln(2.2, 8.6, 6.2, 8.6, G, 0.64)}{box(7.6, 4, 6.2, 8.2)}</>; break;
+    case 'picture': el = <>{<rect x={2.4} y={3.8} width={11.2} height={5.8} fill={A} fillOpacity={0.3} />}{bar(2.4, 10.2, 7, 1.2)}{ln(2.4, 12, 11, 12, G, 0.64)}</>; break;
+    case 'vertical': el = <>{bar(2.2, 3.8, 11.6, 1.6)}{[4, 6, 8, 10, 12].map((x) => ln(x, 6.6, x, 12.2, G, 0.72))}</>; break;
+    case 'vtitle': el = <>{bar(11.6, 3.8, 1.8, 8.4)}{[3, 5, 7, 9].map((x) => ln(x, 4.2, x, 12, G, 0.72))}</>; break;
     default: el = <>{bar(2.2, 3.8, 11.6, 1.6)}{box(2.2, 6.4, 11.6, 5.8)}</>;
   }
   return S(<>{fr}{el}</>);
@@ -357,13 +357,13 @@ export const slideLayoutIcon = (k: SlideKind) => {
 /** kích thước trang chiếu theo tỉ lệ */
 export const ratioIcon = (w: number, h: number, bg?: Badge) => {
   const k = Math.min(14.5 / w, 11 / h), W = w * k, H = h * k;
-  return S(<><rect x={8 - W / 2} y={8 - H / 2} width={W} height={H} rx={0.8} fill="#fff" stroke={D} strokeWidth={1} /><rect x={8 - W / 2 + 1.5} y={8 - H / 2 + 1.3} width={W - 3} height={1.4} fill={A} fillOpacity={0.8} />{badge(bg)}</>);
+  return S(<><rect x={8 - W / 2} y={8 - H / 2} width={W} height={H} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.8} /><rect x={8 - W / 2 + 1.5} y={8 - H / 2 + 1.3} width={W - 3} height={1.4} fill={A} fillOpacity={0.8} />{badge(bg)}</>);
 };
-export const newSlideIcon = S(<><rect x={0.8} y={2.5} width={12} height={9} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.9} /><rect x={2.4} y={4} width={8.8} height={1.4} fill={A} fillOpacity={0.85} />{badge('plus')}</>);
-export const fxStar = (color: string) => <Star size={16} strokeWidth={1.4} color={color} fill={color} />;
+export const newSlideIcon = S(<><rect x={0.8} y={2.5} width={12} height={9} rx={0.8} fill="#fff" stroke={D} strokeWidth={0.72} /><rect x={2.4} y={4} width={8.8} height={1.4} fill={A} fillOpacity={0.85} />{badge('plus')}</>);
+export const fxStar = (color: string) => <Star size={16} strokeWidth={1.12} color={color} fill={color} />;
 export const byParaIcon = (byPara: boolean) => byPara
   ? S(<>{[3, 8, 13].map((y, i) => <g key={y}>{tx(String(i + 1), 2.5, y + 1.8, 5, A, 700)}{ln(5.5, y, 14.5, y, D)}</g>)}</>)
-  : S(<><rect x={1.5} y={1.5} width={13} height={13} rx={1} stroke={A} strokeWidth={1} strokeDasharray="1.4 0.8" />{[4.5, 8, 11.5].map((y) => <g key={y}>{ln(3.5, y, 12.5, y, D)}</g>)}</>);
+  : S(<><rect x={1.5} y={1.5} width={13} height={13} rx={1} stroke={A} strokeWidth={0.8} strokeDasharray="1.4 0.8" />{[4.5, 8, 11.5].map((y) => <g key={y}>{ln(3.5, y, 12.5, y, D)}</g>)}</>);
 
 /* ---------- Hình mẫu cho ô chọn trong hộp thoại (VisualSelect) ---------- */
 /** kiểu gạch chân */
@@ -371,13 +371,13 @@ export const ulIcon = (k: string) => {
   const u = (d: ReactNode) => S(<>{tx('ab', 8, 9.5, 9, D, 600)}{d}</>);
   switch (k) {
     case 'none': return S(tx('ab', 8, 10.5, 9, D, 600));
-    case 'words': return S(<>{tx('a', 4, 9.5, 8.5, D, 600)}{tx('b', 12, 9.5, 8.5, D, 600)}{ln(1.5, 12.5, 6.5, 12.5, D, 1)}{ln(9.5, 12.5, 14.5, 12.5, D, 1)}</>);
-    case 'double': return u(<>{ln(1.5, 11.8, 14.5, 11.8, D, 0.8)}{ln(1.5, 13.8, 14.5, 13.8, D, 0.8)}</>);
-    case 'thick': return u(ln(1.5, 12.8, 14.5, 12.8, D, 2));
-    case 'dotted': return u(<line x1={1.5} x2={14.5} y1={12.8} y2={12.8} stroke={D} strokeWidth={1.2} strokeDasharray="0.1 2" strokeLinecap="round" />);
-    case 'dashed': return u(<line x1={1.5} x2={14.5} y1={12.8} y2={12.8} stroke={D} strokeWidth={1} strokeDasharray="2.5 1.5" />);
-    case 'wavy': return u(<path d="M1.5 12.8q1.6-2 3.2 0t3.2 0 3.2 0 3.2 0" stroke={D} strokeWidth={0.9} />);
-    default: return u(ln(1.5, 12.8, 14.5, 12.8, D, 1));
+    case 'words': return S(<>{tx('a', 4, 9.5, 8.5, D, 600)}{tx('b', 12, 9.5, 8.5, D, 600)}{ln(1.5, 12.5, 6.5, 12.5, D, 0.8)}{ln(9.5, 12.5, 14.5, 12.5, D, 0.8)}</>);
+    case 'double': return u(<>{ln(1.5, 11.8, 14.5, 11.8, D, 0.64)}{ln(1.5, 13.8, 14.5, 13.8, D, 0.64)}</>);
+    case 'thick': return u(ln(1.5, 12.8, 14.5, 12.8, D, 1.6));
+    case 'dotted': return u(<line x1={1.5} x2={14.5} y1={12.8} y2={12.8} stroke={D} strokeWidth={0.96} strokeDasharray="0.1 2" strokeLinecap="round" />);
+    case 'dashed': return u(<line x1={1.5} x2={14.5} y1={12.8} y2={12.8} stroke={D} strokeWidth={0.8} strokeDasharray="2.5 1.5" />);
+    case 'wavy': return u(<path d="M1.5 12.8q1.6-2 3.2 0t3.2 0 3.2 0 3.2 0" stroke={D} strokeWidth={0.72} />);
+    default: return u(ln(1.5, 12.8, 14.5, 12.8, D, 0.8));
   }
 };
 /** thụt dòng đặc biệt: không / dòng đầu / treo */
@@ -388,27 +388,27 @@ export const specialIcon = (k: 'none' | 'first' | 'hanging') => S(<>
 </>);
 /** dấu dẫn của tab (mục lục, tab) */
 export const leaderIcon = (k: string) => S(<>
-  {ln(1, 8, 4.5, 8, D, 1.2)}
-  {k === 'dots' && <line x1={6} x2={12} y1={9} y2={9} stroke={D} strokeWidth={1} strokeDasharray="0.1 1.8" strokeLinecap="round" />}
-  {k === 'dash' && <line x1={6} x2={12} y1={8.5} y2={8.5} stroke={D} strokeWidth={0.9} strokeDasharray="1.4 1" />}
-  {k === 'line' && ln(6, 9.5, 12.2, 9.5, D, 0.8)}
+  {ln(1, 8, 4.5, 8, D, 0.96)}
+  {k === 'dots' && <line x1={6} x2={12} y1={9} y2={9} stroke={D} strokeWidth={0.8} strokeDasharray="0.1 1.8" strokeLinecap="round" />}
+  {k === 'dash' && <line x1={6} x2={12} y1={8.5} y2={8.5} stroke={D} strokeWidth={0.72} strokeDasharray="1.4 1" />}
+  {k === 'line' && ln(6, 9.5, 12.2, 9.5, D, 0.64)}
   {tx('1', 14, 10.5, 6.5, A, 700)}
 </>);
 /** căn tab: trái / giữa / phải / thập phân */
 export const tabAlignIcon = (k: string) => S(<>
-  <path d={k === 'center' ? 'M8 2v5M5 7h6' : k === 'right' ? 'M11 2v5H5' : 'M5 2v5h6'} stroke={A} strokeWidth={1.4} />
+  <path d={k === 'center' ? 'M8 2v5M5 7h6' : k === 'right' ? 'M11 2v5H5' : 'M5 2v5h6'} stroke={A} strokeWidth={1.12} />
   {k === 'center' ? ln(3.5, 11, 12.5, 11, D) : k === 'right' ? ln(3, 11, 11, 11, D) : ln(5, 11, 13, 11, D)}
   {ln(k === 'right' ? 6 : k === 'center' ? 5.5 : 5, 13.8, k === 'right' ? 11 : k === 'center' ? 10.5 : 10, 13.8, D)}
 </>);
 /** căn dọc trang: trên / giữa / đều / dưới */
 export const vAlignIcon = (k: string) => {
   const ys = k === 'center' ? [6, 8, 10] : k === 'bottom' ? [9.5, 11.5, 13.5] : k === 'justify' ? [3, 8, 13] : [2.8, 4.8, 6.8];
-  return S(<>{page()}{ys.map((y, i) => ln(4.5, y, i === 2 ? 9.5 : 11.5, y, D, 1.1))}</>);
+  return S(<>{page()}{ys.map((y, i) => ln(4.5, y, i === 2 ? 9.5 : 11.5, y, D, 0.88))}</>);
 };
 /** nhiều trang: bình thường / lề đối xứng / 2 trang mỗi tờ / gấp sách */
 export const multiPageIcon = (k: string) => {
   if (k === 'two') return S(<>{page(3.5, 0.8, 9, 14.4)}<line x1={3.5} x2={12.5} y1={8} y2={8} stroke={A} strokeWidth={0.7} strokeDasharray="1 0.8" />{lines(5, 11, 2.6, 6, 1.6)}{lines(5, 11, 10, 13.4, 1.6)}</>);
-  if (k === 'book') return S(<>{page(0.8, 3, 14.4, 10)}<line x1={8} x2={8} y1={3} y2={13} stroke={A} strokeWidth={0.8} strokeDasharray="1 0.8" />{lines(2.3, 6.8, 5, 11, 2)}{lines(9.2, 13.7, 5, 11, 2)}</>);
+  if (k === 'book') return S(<>{page(0.8, 3, 14.4, 10)}<line x1={8} x2={8} y1={3} y2={13} stroke={A} strokeWidth={0.64} strokeDasharray="1 0.8" />{lines(2.3, 6.8, 5, 11, 2)}{lines(9.2, 13.7, 5, 11, 2)}</>);
   const half = (x: number, inner: 'l' | 'r' | null) => <>{page(x, 2, 7, 12)}{inner && <rect x={inner === 'l' ? x + 0.5 : x + 5} y={2.5} width={1.5} height={11} fill={A} fillOpacity={0.35} />}{lines(x + (inner === 'l' ? 2.4 : 1.2), x + (inner === 'r' ? 4.6 : 5.8), 4, 11.5, 2.5)}</>;
   return k === 'mirror' ? S(<>{half(0.6, 'r')}{half(8.4, 'l')}</>) : S(<>{half(0.6, 'l')}{half(8.4, 'l')}</>);
 };
@@ -421,7 +421,7 @@ export const wrapSideIcon = (k: string) => S(<>
 </>);
 /** giãn dòng trong hộp thoại Đoạn văn */
 export const lsOptIcon = (k: string) => k === 'single' ? lineSpIcon(1) : k === '1.5' ? lineSpIcon(1.5) : k === 'double' ? lineSpIcon(2)
-  : S(<>{[3.5, 8, 12.5].map((y, i) => ln(6, y, i === 2 ? 11.5 : 14.5, y, D, 1.1))}{tx(k === 'atleast' ? '≥' : k === 'exact' ? '=' : '×', 2.8, 10.5, 8, A, 700)}</>);
+  : S(<>{[3.5, 8, 12.5].map((y, i) => ln(6, y, i === 2 ? 11.5 : 14.5, y, D, 0.88))}{tx(k === 'atleast' ? '≥' : k === 'exact' ? '=' : '×', 2.8, 10.5, 8, A, 700)}</>);
 
 /** mẫu nét kẻ (liền/đôi/đứt/chấm) và độ dày */
 export const lineStyleIcon = (k: string, w = 1.2) => S(k === 'double'
