@@ -29,6 +29,8 @@ export interface MenuItem {
   compact?: boolean;
   /** rê chuột vào/ra mục (xem trước trực tiếp như Excel: thanh dữ liệu, thang màu… hiện ngay trên vùng chọn) */
   hover?: (on: boolean) => void;
+  /** menu chuột phải trên mục (như thư viện Kiểu ô của Excel: Áp dụng, Sửa…, Nhân bản…, Xóa) */
+  ctx?: () => MenuItem[];
 }
 /** menu đang mở theo thứ tự (menu con sau cùng) – Esc chỉ đóng menu trên cùng */
 const MENU_STACK: object[] = [];
@@ -44,6 +46,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: p.x, y: p.y });
   const [subOpen, setSubOpen] = useState<null | { i: number; x: number; y: number; altX: number }>(null);
+  const [ctxOpen, setCtxOpen] = useState<null | { items: MenuItem[]; x: number; y: number }>(null);
   const subTimer = useRef(0);
   const me = useRef({});
   /** mục đang được rê chuột có xem trước trực tiếp: đóng menu thì tắt xem trước */
@@ -142,6 +145,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
             title={it.compact ? it.label : undefined}
             aria-label={it.compact ? it.label : undefined}
             aria-checked={it.checked !== undefined ? !!it.checked : undefined}
+            onContextMenu={(e) => { e.preventDefault(); if (it0.ctx) { hoverOff(i); setSubOpen(null); setCtxOpen({ items: it0.ctx(), x: e.clientX, y: e.clientY }); } }}
             onClick={() => {
               hoverOff(i);
               pick();
@@ -180,6 +184,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
         const s = p.items[subOpen.i].sub!;
         return <PopupMenu key={subOpen.i} x={subOpen.x} y={subOpen.y} altX={subOpen.altX} items={typeof s === 'function' ? s() : s} cols={p.items[subOpen.i].subCols} onClose={() => setSubOpen(null)} onPick={pick} onHover={() => clearTimeout(subTimer.current)} />;
       })()}
+      {ctxOpen && <PopupMenu x={ctxOpen.x} y={ctxOpen.y} items={ctxOpen.items} onClose={() => setCtxOpen(null)} onPick={pick} />}
     </div>
   );
 }

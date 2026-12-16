@@ -7,9 +7,17 @@ export type Style = {
   b?: boolean; i?: boolean; u?: boolean; align?: 'left' | 'center' | 'right' | 'ca'; valign?: 'top' | 'middle' | 'bottom'; shrink?: boolean; indent?: number;
   fill?: string; color?: string; fmt?: string; wrap?: boolean; font?: string; size?: number;
   bt?: BorderK; bb?: BorderK; bl?: BorderK; br?: BorderK;
+  /** màu viền từng cạnh (bỏ trống = đen/tự động) */
+  btC?: string; bbC?: string; blC?: string; brC?: string;
   /** Bảo vệ (Excel: ô mặc định "Khóa"): unlocked = bỏ khóa, sửa được khi trang được bảo vệ; fhide = ẩn công thức khi trang được bảo vệ */
   unlocked?: boolean; fhide?: boolean;
+  /** tên Kiểu ô đã áp (Good, Heading 1, kiểu tùy chỉnh…; bỏ trống = Normal) */
+  cs?: string;
 };
+/** nhóm định dạng mà một Kiểu ô bao gồm (Số, Căn chỉnh, Phông, Viền, Tô màu, Bảo vệ) */
+export type StyleCat = 'num' | 'align' | 'font' | 'border' | 'fill' | 'prot';
+/** Kiểu ô có tên: builtin = builtinId của Excel (kiểu dựng sẵn); inc = các nhóm định dạng kiểu bao gồm; s = định dạng của kiểu */
+export type NamedStyle = { name: string; builtin?: number; inc: StyleCat[]; s: Style };
 /** v: nội dung thô ('=...' là công thức); cv: giá trị đã tính đọc từ tệp (dùng khi hàm chưa hỗ trợ) */
 export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string };
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
@@ -89,6 +97,8 @@ export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
   /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
   prot?: SheetProt;
+  /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */
+  cellStyles?: NamedStyle[];
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
   /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */

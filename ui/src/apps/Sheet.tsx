@@ -19,7 +19,7 @@ import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
-import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon } from './sheet-icons';
+import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon } from './sheet-icons';
 import { IS_MAC } from '../shell/shortcuts';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
@@ -32,6 +32,8 @@ import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb } from '.
 import { bandOp, bandProblem, pushesOff, shiftBand, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
 import { PROT_MSG, allows, hasPassword, hashPassword, isLocked, protOf, protViolation, type ProtKey, type SheetProt } from './sheet/protect';
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
+import { applyNamedStyle, builtinGroups, customStyles, findStyle, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
+import { CellStyleDialog } from './sheet/cell-style-dialog';
 import { touchedKeys } from './sheet/cow';
 import { REF_COLORS, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
 import type { AppProps } from './Writer';
@@ -46,7 +48,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { type BorderK, type Style, type Cell, type Rect, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -183,6 +185,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [tblDlg, setTblDlg] = useState<null | { k: 'create'; style: string; rect: Rect; header: boolean } | { k: 'resize'; t: TableDef } | { k: 'dedup'; rect: Rect; header: boolean; t?: TableDef } | { k: 'convert'; t: TableDef }>(null);
   /** kiểu bảng đang rê chuột trên thư viện: hiện thử ngay trên bảng (như Excel) */
   const [tsPreview, setTsPreview] = useState<{ t: TableDef; style: string } | null>(null);
+  /** Kiểu ô: xem trước khi rê chuột trên thư viện; hộp thoại Kiểu (mới / sửa; old = tên cũ khi sửa) */
+  const [csPreview, setCsPreview] = useState<NamedStyle | null>(null);
+  const [styleDlg, setStyleDlg] = useState<null | { mode: 'new' | 'edit'; init: NamedStyle; old?: string; apply?: boolean }>(null);
   const [arrows, setArrows] = useState<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
   /** hộp thoại Định dạng có điều kiện đang mở; cfPreview: quy tắc xem trước trực tiếp (rê chuột trên thư viện, gõ trong hộp thoại nhanh) */
   const [cfDlg, setCfDlg] = useState<null | { k: 'quick'; q: QuickKind; init: { a?: string; b?: string; text?: string } } | { k: 'rule'; rule?: CF } | { k: 'manage' }>(null);
@@ -1274,14 +1279,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const borders = (kind: 'all' | 'outside' | 'thick' | 'none' | 'bottom' | 'top' | 'left' | 'right' | 'dbottom') => () =>
     styleSel((s, r, c, { r0, r1, c0, c1 }) => {
       const n = { ...s };
-      if (kind === 'none') { delete n.bt; delete n.bb; delete n.bl; delete n.br; return n; }
-      if (kind === 'all') return { ...n, bt: 'thin', bb: 'thin', bl: 'thin', br: 'thin' };
+      if (kind === 'none') { delete n.bt; delete n.bb; delete n.bl; delete n.br; delete n.btC; delete n.bbC; delete n.blC; delete n.brC; return n; }
+      // viền đặt từ menu dùng màu tự động (đen) như mặc định của Excel
+      if (kind === 'all') { delete n.btC; delete n.bbC; delete n.blC; delete n.brC; return { ...n, bt: 'thin', bb: 'thin', bl: 'thin', br: 'thin' }; }
       const k: BorderK = kind === 'thick' ? 'thick' : 'thin';
-      if ((kind === 'outside' || kind === 'thick' || kind === 'top') && r === r0) n.bt = k;
-      if ((kind === 'outside' || kind === 'thick' || kind === 'bottom') && r === r1) n.bb = k;
-      if (kind === 'dbottom' && r === r1) n.bb = 'double';
-      if ((kind === 'outside' || kind === 'thick' || kind === 'left') && c === c0) n.bl = k;
-      if ((kind === 'outside' || kind === 'thick' || kind === 'right') && c === c1) n.br = k;
+      if ((kind === 'outside' || kind === 'thick' || kind === 'top') && r === r0) { n.bt = k; delete n.btC; }
+      if ((kind === 'outside' || kind === 'thick' || kind === 'bottom') && r === r1) { n.bb = k; delete n.bbC; }
+      if (kind === 'dbottom' && r === r1) { n.bb = 'double'; delete n.bbC; }
+      if ((kind === 'outside' || kind === 'thick' || kind === 'left') && c === c0) { n.bl = k; delete n.blC; }
+      if ((kind === 'outside' || kind === 'thick' || kind === 'right') && c === c1) { n.br = k; delete n.brC; }
       return n;
     });
 
@@ -1586,6 +1592,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       return;
     }
     if (e.altKey && (k === '=' || k === '+')) { e.preventDefault(); autoFn('SUM')(); return; }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'Quote') { e.preventDefault(); newCellStyle(undefined, true); return; }
     if (k === ' ' && e.shiftKey) { e.preventDefault(); selectRect({ r0, c0: 0, r1, c1: COLS - 1 }); return; }
     // Home: cột đầu của hàng; PageUp/PageDown: lên/xuống một màn hình; Alt+PageUp/PageDown: sang trái/phải một màn hình
     if (k === 'Home') { e.preventDefault(); goTo(focus[0], fr.c && focus[1] >= fr.c ? fr.c : 0, e.shiftKey); return; }
@@ -2063,6 +2070,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'styles', label: 'Kiểu', items: [stack(
         [sm({ id: 'cond', label: 'Định dạng có điều kiện', icon: Sparkles, menu: cfMenu })],
         [sm({ id: 'fat', label: 'Định dạng như bảng', icon: Table, tip: 'Định dạng như bảng: chọn kiểu Nhạt / Trung bình / Đậm (Ctrl+T tạo bảng kiểu mặc định)', menuCols: 7, menu: () => tableGallery((st) => formatAsTable(st, true), tableAt(sheet, focus[0], focus[1])) })],
+        [sm({ id: 'cstyles', label: 'Kiểu ô', icon: CellStylesIcon, tip: 'Kiểu ô: rê chuột để xem trước trên vùng chọn, bấm để áp dụng; chuột phải trên kiểu để sửa, nhân bản, xóa', menuCols: 6, menu: () => cellStyleGallery() })],
       )] },
       { id: 'cells', label: 'Ô', items: [stack(
         [sm({ id: 'ins', label: 'Chèn', icon: BetweenHorizontalStart, tip: 'Chèn ô, hàng, cột hoặc trang tính (Ctrl++). Bấm nút: chèn theo vùng chọn – cả hàng, cả cột, hàng bảng hoặc ô dịch xuống', onClick: () => insertSmart(), menu: () => [
@@ -2691,28 +2699,108 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const unhideRowsSel = () => setSheet((s) => { if (!s.rowH) return; for (const k of Object.keys(s.rowH)) { const r = +k; if (s.rowH[r] === 0 && r >= r0 - 1 && r <= r1 + 1) delete s.rowH[r]; } });
   const unhideColsSel = () => setSheet((s) => { if (!s.colW) return; for (const k of Object.keys(s.colW)) { const c = +k; if (s.colW[c] === 0 && c >= c0 - 1 && c <= c1 + 1) delete s.colW[c]; } });
   /** Khóa ô (bật/tắt theo ô hiện hành như Excel) – chỉ có tác dụng khi trang được bảo vệ */
+  /* ---------- Kiểu ô (Trang đầu › Kiểu › Kiểu ô) ---------- */
+  const fileTheme = sheet.theme;
+  /** định nghĩa đang dùng của kiểu (kiểu dựng sẵn đã sửa nằm trong danh sách kiểu của sổ) */
+  const styleDef = (name: string) => findStyle(book, name, fileTheme);
+  const applyCellStyle = (ns: NamedStyle, clean = false) => { setCsPreview(null); styleSel((st) => applyNamedStyle(clean ? {} : st, ns)); };
+  /** ghi danh sách kiểu của sổ (chép ở mọi trang) và áp lại cho ô đang dùng kiểu (như Excel: sửa kiểu → mọi ô dùng kiểu đổi theo) */
+  const saveStyles = (list: NamedStyle[], retouch?: { from: string; to: NamedStyle | null; inc: NamedStyle['inc'] }) =>
+    commit((b) => {
+      b.forEach((sd) => {
+        if (list.length) sd.cellStyles = list; else delete sd.cellStyles;
+        if (!retouch) return;
+        const from = retouch.from.toLowerCase();
+        for (const k of Object.keys(sd.cells)) {
+          if (sd.cells[k].s?.cs?.toLowerCase() !== from) continue;
+          const c = sd.cells[k];
+          // xóa kiểu: các nhóm định dạng của kiểu trở về Bình thường; sửa kiểu: áp định nghĩa mới
+          c.s = applyNamedStyle(c.s, retouch.to ?? { name: 'Normal', inc: retouch.inc, s: {} });
+          if (!Object.keys(c.s).length) delete c.s;
+        }
+      });
+      return b;
+    }, 'any');
+  const commitStyleDlg = (ns: NamedStyle) => {
+    const dlg = styleDlg; setStyleDlg(null);
+    if (!dlg) return;
+    if (ns.name === 'Normal') {
+      // như Excel: sửa kiểu Bình thường = đổi phông mặc định của cả sổ (mọi ô chưa tự đặt phông)
+      const d = fontOfSheet(sheet), nf = { name: ns.s.font ?? d.name, size: ns.s.size ?? d.size };
+      commit((b) => { b.forEach((sd) => { sd.defFont = nf; }); return b; }, 'any');
+      notify(`Phông mặc định của sổ: ${nf.name} ${nf.size}.`);
+      return;
+    }
+    const list = customStyles(book).filter((x) => x.name.toLowerCase() !== (dlg.old ?? ns.name).toLowerCase());
+    list.push(ns);
+    if (dlg.mode === 'edit' && dlg.old) { saveStyles(list, { from: dlg.old, to: ns, inc: ns.inc }); notify(`Đã sửa kiểu "${styleLabel(ns.name)}": các ô dùng kiểu này đã cập nhật.`); }
+    else {
+      // như Excel: Kiểu ô mới…/Nhân bản chỉ thêm kiểu vào thư viện; hộp Kiểu mở bằng Alt+' thì OK áp luôn kiểu cho vùng chọn
+      saveStyles(list);
+      if (dlg.apply && canEditSel()) styleSel((st) => applyNamedStyle(st, ns));
+      notify(`Đã tạo kiểu "${ns.name}" – có trong mục Tùy chỉnh của Kiểu ô.`);
+    }
+  };
+  const deleteCellStyle = (ns: NamedStyle) => {
+    saveStyles(customStyles(book).filter((x) => x.name.toLowerCase() !== ns.name.toLowerCase()), { from: ns.name, to: null, inc: ns.inc });
+    notify(`Đã xóa kiểu "${styleLabel(ns.name)}".`);
+  };
+  /** Kiểu ô mới… (Alt+'): theo ví dụ định dạng của ô hiện hành */
+  const newCellStyle = (from?: NamedStyle, apply = false) => {
+    let n = 1; const base = from ? styleLabel(from.name) : 'Kiểu';
+    while (styleNameError(`${base} ${n}`, book, fileTheme)) n++;
+    setStyleDlg({ mode: 'new', apply, init: from ? { name: `${base} ${n}`, inc: [...from.inc], s: { ...from.s } } : styleFromCell(`${base} ${n}`, curCell?.s, ['num', 'align', 'font', 'border', 'fill', 'prot']) });
+  };
+  const canEditSel = () => !sheet.protected || allows(sheet, 'formatCells');
+  const cellStyleGallery = (): MenuItem[] => {
+    const curName = (curCell?.s?.cs ?? 'Normal').toLowerCase();
+    const lock = !canEditSel();
+    const tile = (ns: NamedStyle): MenuItem => ({
+      label: styleLabel(ns.name), compact: true, checked: curName === ns.name.toLowerCase(), disabled: lock,
+      preview: <span className="cs-tile" style={styleTileCss(ns.s)}>{styleLabel(ns.name)}</span>,
+      hover: (on) => setCsPreview(on ? ns : null),
+      onClick: () => applyCellStyle(ns),
+      ctx: () => [
+        { label: 'Áp dụng', icon: MI.applyStyle, disabled: lock, onClick: () => applyCellStyle(ns) },
+        { label: 'Áp dụng và xóa định dạng', icon: MI.applyClean, disabled: lock, onClick: () => applyCellStyle(ns, true) },
+        { sep: true },
+        { label: 'Sửa kiểu…', icon: MI.modify, onClick: () => setStyleDlg({ mode: 'edit', init: { ...ns, inc: [...ns.inc], s: { ...ns.s } }, old: ns.name }) },
+        { label: 'Nhân bản kiểu…', icon: MI.duplicate, onClick: () => newCellStyle(ns) },
+        { label: 'Xóa kiểu', icon: MI.del, disabled: ns.builtin !== undefined && ns.builtin < 54 || ns.name === 'Normal', onClick: () => deleteCellStyle(ns) },
+      ],
+    });
+    const builtinNames = new Set(builtinGroups(fileTheme).flatMap((g) => g.items.map((x) => x.name.toLowerCase())));
+    const custom = customStyles(book).filter((x) => !builtinNames.has(x.name.toLowerCase()));
+    return [
+      ...(custom.length ? [{ header: true, label: 'Tùy chỉnh' } as MenuItem, ...custom.map(tile)] : []),
+      ...builtinGroups(fileTheme).flatMap((g): MenuItem[] => [{ header: true, label: g.title }, ...g.items.map((x) => tile(styleDef(x.name) ?? x))]),
+      { sep: true },
+      { label: 'Kiểu ô mới…', icon: MI.newStyle, shortcut: "Alt+'", onClick: () => newCellStyle() },
+      { label: 'Gộp kiểu từ sổ khác… (P2)', icon: MI.mergeStyles, disabled: true },
+    ];
+  };
   const toggleLockCell = () => { const lock = !isLocked(curCell); styleSel(lock ? (st) => { const { unlocked: _u, ...rest } = st; return rest; } : { unlocked: true }); notify(lock ? 'Đã khóa ô (có tác dụng khi bảo vệ trang tính).' : 'Đã bỏ khóa ô: ô sửa được cả khi trang tính được bảo vệ.'); };
 
   /* ---------- lưới ---------- */
-  const bw = (k?: BorderK) => (k === 'thick' ? '2px solid #111' : k === 'double' ? '3px double #111' : k ? '1px solid #111' : undefined);
+  const bw = (k?: BorderK, col?: string) => (k === 'thick' ? `2px solid ${col ?? '#111'}` : k === 'double' ? `3px double ${col ?? '#111'}` : k ? `1px solid ${col ?? '#111'}` : undefined);
   /* Viền dùng chung với ô bên cạnh: bảng gộp viền (border-collapse) ưu tiên ô bên trên/bên trái khi hai viền cùng độ dày,
      nên đường lưới mờ của ô trên che mất viền trên của ô dưới (góp ý 1.0.0: "viền trên cùng không có").
      Ô nào có viền thì ô kề cạnh vẽ cùng viền đó ở cạnh chung. */
   const sharedEdges = (r: number, c: number, s: Style | undefined, mg?: Rect): CSSProperties => {
     const at = (rr: number, cc: number) => (rr < 0 || cc < 0 ? undefined : sheet.cells[addr(rr, cc)]?.s);
     const o: CSSProperties = {};
-    const below = at(mg ? mg.r1 + 1 : r + 1, c)?.bt, right = at(r, mg ? mg.c1 + 1 : c + 1)?.bl, above = at(r - 1, c)?.bb, left = at(r, c - 1)?.br;
-    if (!s?.bb && below) o.borderBottom = bw(below);
-    if (!s?.br && right) o.borderRight = bw(right);
-    if (!s?.bt && above) o.borderTop = bw(above);
-    if (!s?.bl && left) o.borderLeft = bw(left);
+    const sb = at(mg ? mg.r1 + 1 : r + 1, c), sr = at(r, mg ? mg.c1 + 1 : c + 1), sa = at(r - 1, c), sl = at(r, c - 1);
+    if (!s?.bb && sb?.bt) o.borderBottom = bw(sb.bt, sb.btC);
+    if (!s?.br && sr?.bl) o.borderRight = bw(sr.bl, sr.blC);
+    if (!s?.bt && sa?.bb) o.borderTop = bw(sa.bb, sa.bbC);
+    if (!s?.bl && sl?.br) o.borderLeft = bw(sl.br, sl.brC);
     return o;
   };
   const cellStyle = (s?: Style): CSSProperties => ({
     fontWeight: s?.b ? 700 : undefined, fontStyle: s?.i ? 'italic' : undefined, textDecoration: s?.u ? 'underline' : undefined,
     background: s?.fill, color: s?.color, fontFamily: s?.font, fontSize: s?.size ? `${s.size}pt` : undefined,
     verticalAlign: s?.valign, whiteSpace: s?.wrap ? 'pre-wrap' : undefined,
-    borderTop: bw(s?.bt), borderBottom: bw(s?.bb), borderLeft: bw(s?.bl), borderRight: bw(s?.br),
+    borderTop: bw(s?.bt, s?.btC), borderBottom: bw(s?.bb, s?.bbC), borderLeft: bw(s?.bl, s?.blC), borderRight: bw(s?.br, s?.brC),
   });
   /** kiểu bảng nằm DƯỚI định dạng trực tiếp của ô (như Excel): chỉ điền phần ô chưa tự định dạng */
   const underTable = (ts: TsCell | null, base: CSSProperties): CSSProperties => {
@@ -2801,7 +2889,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
               <th
                 key={c}
                 className={(areas.some((x) => c >= x.c0 && c <= x.c1) ? 'hl' : '') + (c === fr.c - 1 ? ' frz-r' : '') + (colW(c) === 0 ? ' hidc' : '')}
-                style={{ width: colW(c), ...(c < fr.c && offs.left[c] !== undefined ? { left: offs.left[c], zIndex: 4 } : {}), ...(sheet.cells[addr(0, c)]?.s?.bt ? { borderBottom: bw(sheet.cells[addr(0, c)]!.s!.bt) } : {}) }}
+                style={{ width: colW(c), ...(c < fr.c && offs.left[c] !== undefined ? { left: offs.left[c], zIndex: 4 } : {}), ...(sheet.cells[addr(0, c)]?.s?.bt ? { borderBottom: bw(sheet.cells[addr(0, c)]!.s!.bt, sheet.cells[addr(0, c)]!.s!.btC) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([ROWS - 1, c]); else beginSel(e, [0, c], [ROWS - 1, c]); }}
                 onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([ROWS - 1, c])}
                 onContextMenu={(e) => { const out = !(c >= c0 && c <= c1 && r0 === 0 && r1 === ROWS - 1); if (out) { setAnchor([0, c]); setFocus([ROWS - 1, c]); } cellMenu(e, 'col', out ? { r0: 0, c0: c, r1: ROWS - 1, c1: c } : undefined); }}
@@ -2821,7 +2909,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             <tr key={r} style={sheet.rowH?.[r] !== undefined ? { height: rowH(r) } : undefined}>
               <th
                 className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '') + (r > 0 && sheet.rowH?.[r - 1] === 0 ? ' hidr-above' : '')}
-                style={{ ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 4 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl) } : {}) }}
+                style={{ ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 4 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl, sheet.cells[addr(r, 0)]!.s!.blC) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([r, COLS - 1]); else beginSel(e, [r, 0], [r, COLS - 1]); }}
                 onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([r, COLS - 1])}
                 onContextMenu={(e) => { const out = !(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1); if (out) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row', out ? { r0: r, c0: 0, r1: r, c1: COLS - 1 } : undefined); }}
@@ -2834,8 +2922,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const mg = mergeOf(r, c);
                 if (mg && (mg.r0 !== r || mg.c0 !== c)) return null;
                 const a = addr(r, c);
-                const cell = sheet.cells[a];
                 const inSel = inAreas(r, c);
+                const cell0 = sheet.cells[a];
+                // xem trước Kiểu ô khi rê chuột trên thư viện (như Excel: hiện ngay trên vùng chọn)
+                const cell = csPreview && inSel ? { ...(cell0 ?? { v: '' }), s: applyNamedStyle(cell0?.s, csPreview) } : cell0;
                 const isFocus = r === focus[0] && c === focus[1];
                 const d = showFormulas && cell?.v.startsWith('=') ? { text: cell.v, num: false, err: false } : cell?.v ? show(active, a, cell?.s?.fmt) : { text: '', num: false, err: false };
                 let caW = 0;
@@ -3174,6 +3264,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{x.name}</button> : null)}
       </Dialog>}
       {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog kind={dialog} value={dialog === 'colw' ? colW(c0) : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
+      {styleDlg && <CellStyleDialog mode={styleDlg.mode} init={styleDlg.init} def={fontOfSheet(sheet)} onClose={() => setStyleDlg(null)} onApply={commitStyleDlg}
+        nameError={(n) => styleNameError(n, book, fileTheme, styleDlg.old)}
+        renderFormat={(v, done) => <FormatDialog value={v} onClose={() => done(null)} onApply={(x) => done(x)} />} />}
       {dialog === 'protect' && <ProtectDialog name={sheet.name} onClose={() => setDialog(null)} onApply={(allow, pw) => setProtection({ allow, ...(pw ? { hash: hashPassword(pw) } : {}) })} />}
       {dialog === 'unprotect' && protOf(sheet) && <UnprotectDialog prot={protOf(sheet)!} onClose={() => setDialog(null)} onApply={() => setProtection(null)} />}
       {dialog === 'stdw' && <SizeDialog kind="stdw" value={sheet.defColW ?? CW} def={CW} count={0} onClose={() => setDialog(null)} onApply={(v) => { setSheet((s) => { if (v === CW) delete s.defColW; else s.defColW = v; }, true, 'formatColumns'); setDialog(null); }} />}

@@ -2,7 +2,8 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
-import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef } from './model';
+import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat } from './model';
+import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
 import { defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px } from './model';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
@@ -22,6 +23,7 @@ const at = (el: Element | null | undefined, name: string): string | undefined =>
 const atn = (el: Element | null | undefined, name: string): number | undefined => { const v = at(el, name); return v === undefined ? undefined : +v; };
 const ser = (el: Element) => new XMLSerializer().serializeToString(el);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const escT = (s: string) => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 const xmlSpace = (s: string) => (/^\s|\s$|\n/.test(s) ? ' xml:space="preserve"' : '');
 const joinPath = (base: string, target: string) => {
@@ -120,7 +122,7 @@ const builtinIdOf = (code: string): number | undefined => { for (const k in BUIL
 
 /* ---------- kiểu ô ---------- */
 interface XfInfo { style: Style; numFmt?: string }
-function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfs: CfFmt[]; defFont?: { name: string; size: number } } {
+function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfs: CfFmt[]; defFont?: { name: string; size: number }; named?: NamedStyle[] } {
   if (!xml) return { xfs: [{ style: {} }], dxfs: [] };
   const root = parseXml(xml).documentElement;
   const numFmts: Record<number, string> = { ...BUILTIN_FMT };
@@ -132,8 +134,38 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
   const f0 = { name: fonts[0]?.name ?? 'Calibri', size: fonts[0]?.size ?? 11 };
   const fills = kids(kid(root, 'fills'), 'fill').map((f) => { const p = kid(f, 'patternFill'); const t = at(p, 'patternType'); if (!p || t === 'none') return undefined; return colorOf(kid(p, 'fgColor'), theme) ?? (t === 'solid' ? undefined : colorOf(kid(p, 'bgColor'), theme)); });
   const bk = (e: Element | null): BorderK | undefined => { const s = at(e, 'style'); if (!s || s === 'none') return undefined; if (s === 'double') return 'double'; if (s === 'thick' || s === 'medium' || s === 'mediumDashed' || s === 'mediumDashDot' || s === 'mediumDashDotDot') return 'thick'; return 'thin'; };
-  const borders = kids(kid(root, 'borders'), 'border').map((b) => ({ bl: bk(kid(b, 'left')), br: bk(kid(b, 'right')), bt: bk(kid(b, 'top')), bb: bk(kid(b, 'bottom')) }));
-  const xfs = kids(kid(root, 'cellXfs'), 'xf').map((x): XfInfo => {
+  // viền từng cạnh kèm màu (màu tự động/đen thì bỏ trống)
+  const bc = (e: Element | null, k?: BorderK) => { if (!k) return undefined; const c = colorOf(kid(e, 'color'), theme); return c && c !== '#000000' ? c : undefined; };
+  const borders = kids(kid(root, 'borders'), 'border').map((b) => {
+    const l = kid(b, 'left'), r = kid(b, 'right'), t = kid(b, 'top'), d = kid(b, 'bottom');
+    const o: Style = { bl: bk(l), br: bk(r), bt: bk(t), bb: bk(d) };
+    o.blC = bc(l, o.bl); o.brC = bc(r, o.br); o.btC = bc(t, o.bt); o.bbC = bc(d, o.bb);
+    return o;
+  });
+  // Kiểu ô có tên: cellStyles (tên, xfId → cellStyleXfs, builtinId)
+  const styleXfs = kids(kid(root, 'cellStyleXfs'), 'xf');
+  const byBuiltin = new Map(builtinStyles(theme).map((x) => [x.builtin!, x.name]));
+  const xfName = new Map<number, string>(); const named: NamedStyle[] = [];
+  const offAttr = (x: Element, a: string) => at(x, a) === '0' || at(x, a) === 'false';
+  kids(kid(root, 'cellStyles'), 'cellStyle').forEach((cs) => {
+    const name = at(cs, 'name'), xid = atn(cs, 'xfId'), bid = atn(cs, 'builtinId');
+    if (!name || xid === undefined) return;
+    if (bid === 0) return; // Normal
+    const known = bid !== undefined ? byBuiltin.get(bid) : undefined;
+    if (!xfName.has(xid)) xfName.set(xid, known ?? name);
+    if (known || at(cs, 'hidden') === '1') return;
+    // kiểu tùy chỉnh (hoặc kiểu dựng sẵn P.Office chưa có như Hyperlink): định nghĩa lấy từ cellStyleXfs
+    const sx = styleXfs[xid]; if (!sx) return;
+    const full = styleOf(sx);
+    const inc: StyleCat[] = [];
+    if (!offAttr(sx, 'applyNumberFormat')) inc.push('num'); if (!offAttr(sx, 'applyAlignment')) inc.push('align');
+    if (!offAttr(sx, 'applyFont')) inc.push('font'); if (!offAttr(sx, 'applyBorder')) inc.push('border');
+    if (!offAttr(sx, 'applyFill')) inc.push('fill'); if (!offAttr(sx, 'applyProtection')) inc.push('prot');
+    const pick: Style = {};
+    for (const [k, v] of Object.entries(full)) if (v !== undefined) (pick as Record<string, unknown>)[k] = v;
+    named.push({ name, ...(bid !== undefined ? { builtin: bid } : {}), inc, s: pick });
+  });
+  function styleOf(x: Element): Style {
     const st: Style = {};
     const f = fonts[atn(x, 'fontId') ?? 0];
     // phông/cỡ chỉ ghi vào ô khi khác phông mặc định của sổ (phông 0 = kiểu Normal) – không mặc định là Calibri 11
@@ -150,10 +182,14 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     }
     const pr = kid(x, 'protection');
     if (pr) { const lk = at(pr, 'locked'); if (lk === '0' || lk === 'false') st.unlocked = true; const hd = at(pr, 'hidden'); if (hd === '1' || hd === 'true') st.fhide = true; }
-    const code = numFmts[atn(x, 'numFmtId') ?? 0];
-    const fmt = fmtFromCode(code ?? 'General');
+    const fmt = fmtFromCode(numFmts[atn(x, 'numFmtId') ?? 0] ?? 'General');
     if (fmt) st.fmt = fmt;
-    return { style: st, numFmt: code };
+    return st;
+  }
+  const xfs = kids(kid(root, 'cellXfs'), 'xf').map((x): XfInfo => {
+    const st = styleOf(x);
+    const nm = xfName.get(atn(x, 'xfId') ?? 0); if (nm) st.cs = nm;
+    return { style: st, numFmt: numFmts[atn(x, 'numFmtId') ?? 0] };
   });
   // định dạng của quy tắc định dạng có điều kiện (dxf): màu chữ, đậm/nghiêng/gạch chân/gạch ngang, nền, viền
   const on = (e: Element | null) => !!e && at(e, 'val') !== '0' && at(e, 'val') !== 'false' && at(e, 'val') !== 'none';
@@ -167,7 +203,7 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     if (bd) { const side = ['left', 'right', 'top', 'bottom'].map((n) => kid(bd, n)).find((e) => e && at(e, 'style') && at(e, 'style') !== 'none'); if (side) o.border = colorOf(kid(side, 'color'), theme) ?? '#000000'; }
     return o;
   });
-  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfs, defFont: f0 };
+  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfs, defFont: f0, named };
 }
 
 /* ---------- chuỗi dùng chung ---------- */
@@ -214,7 +250,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
   const themeXmlText = await text(partOf('theme'));
   const theme = readTheme(themeXmlText);
-  const { xfs, dxfs, defFont } = readStyles(await text(partOf('styles')), theme);
+  const { xfs, dxfs, defFont, named } = readStyles(await text(partOf('styles')), theme);
   const sst = readSst(await text(partOf('sharedStrings')));
   const unsupported = new Set<string>();
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
@@ -267,6 +303,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       }
     }
     if (defFont) sd.defFont = { ...defFont };
+    if (named?.length) sd.cellStyles = named.map((x) => ({ ...x, inc: [...x.inc], s: { ...x.s } }));
     // định dạng mặc định
     const fp = kid(ws, 'sheetFormatPr');
     const defW = atn(fp, 'defaultColWidth') ?? (atn(fp, 'baseColWidth') !== undefined ? atn(fp, 'baseColWidth')! + 0.71 : undefined);
@@ -680,10 +717,42 @@ class StyleTable {
   private nextFmt = 164;
   orig?: { xml: string };
   def = { name: 'Arial', size: 11 };
-  constructor(origXml?: string, def?: { name: string; size: number }) {
+  /** Kiểu ô có tên: cellStyleXfs + cellStyles (cả mục gốc, viết lại trọn hai phần); tên (chữ thường)/builtinId → xfId */
+  styleXfs: string[] = []; cellStyles: string[] = [];
+  private namedIdx = new Map<string, number>(); private builtinIdx = new Map<number, number>();
+  /** xfId gốc → xfId mới (kiểu tùy chỉnh đã xóa khỏi sổ bị bỏ khỏi cellStyleXfs; giữ cellStyleXfs và cellStyles khớp 1-1
+      vì một số trình đọc như openpyxl coi xfId là vị trí trong danh sách cellStyles) */
+  private xfMap: number[] = [];
+  constructor(origXml?: string, def?: { name: string; size: number }, private resolve: (name: string) => NamedStyle | undefined = () => undefined, custom: NamedStyle[] = []) {
     if (def) this.def = def;
     if (origXml) {
       this.orig = { xml: origXml };
+      const sx = /<cellStyleXfs[^>]*>([\s\S]*?)<\/cellStyleXfs>/.exec(origXml);
+      const origSx = sx ? Array.from(sx[1].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)).map((m) => m[0]) : [];
+      const cs = /<cellStyles[^>]*>([\s\S]*?)<\/cellStyles>/.exec(origXml);
+      const tags = cs ? Array.from(cs[1].matchAll(/<cellStyle\b[^>]*?(?:\/>|>[\s\S]*?<\/cellStyle>)/g)).map((m) => m[0]) : [];
+      const keep = new Set(custom.map((x) => x.name.toLowerCase()));
+      const kept: { tag: string; name: string; xid: number; bid?: number }[] = []; const drop = new Set<number>();
+      for (const tag of tags) {
+        const name = unesc(/\sname="([^"]*)"/.exec(tag)?.[1] ?? ''), xid = /\sxfId="(\d+)"/.exec(tag), bid = /\sbuiltinId="(\d+)"/.exec(tag);
+        if (!xid) continue;
+        if (!bid && !keep.has(name.toLowerCase())) { drop.add(+xid[1]); continue; }
+        kept.push({ tag, name, xid: +xid[1], ...(bid ? { bid: +bid[1] } : {}) });
+      }
+      for (const k of kept) drop.delete(k.xid); // xf còn kiểu khác dùng chung thì giữ
+      origSx.forEach((x, i) => { if (drop.has(i)) this.xfMap[i] = -1; else { this.xfMap[i] = this.styleXfs.length; this.styleXfs.push(x); } });
+      const normal = kept.find((k) => k.bid === 0);
+      const nIdx = normal ? Math.max(0, this.xfMap[normal.xid] ?? 0) : 0;
+      this.xfMap = this.xfMap.map((v) => (v < 0 ? nIdx : v));
+      for (const k of kept) {
+        const nx = this.xfMap[k.xid] ?? nIdx;
+        this.cellStyles.push(k.tag.replace(/\sxfId="\d+"/, ` xfId="${nx}"`));
+        if (k.bid !== undefined && !this.builtinIdx.has(k.bid)) this.builtinIdx.set(k.bid, nx);
+        if (!this.namedIdx.has(k.name.toLowerCase())) this.namedIdx.set(k.name.toLowerCase(), nx);
+      }
+      if (!this.styleXfs.length) { this.styleXfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'); }
+      if (!normal) { this.cellStyles.unshift(`<cellStyle name="Normal" xfId="${nIdx}" builtinId="0"/>`); this.builtinIdx.set(0, nIdx); }
+      this.namedIdx.set('normal', this.builtinIdx.get(0) ?? nIdx);
       const cnt = (tag: string) => { const m = new RegExp(`<${tag}[^>]*count="(\\d+)"`).exec(origXml); if (m) return +m[1]; const n = (origXml.match(new RegExp(`<${tag.replace(/s$/, '')}[\\s>/]`, 'g')) ?? []).length; return n; };
       // giữ chỗ cho các mục gốc (không tái sử dụng để tránh sai lệch)
       this.fonts = new Array(cnt('fonts')).fill(''); this.fills = new Array(cnt('fills')).fill(''); this.borders = new Array(cnt('borders')).fill(''); this.xfs = new Array(cnt('cellXfs')).fill(''); this.dxfs = new Array(cnt('dxfs')).fill('');
@@ -695,7 +764,49 @@ class StyleTable {
       this.fills.push('<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>');
       this.borders.push('<border><left/><right/><top/><bottom/><diagonal/></border>');
       this.xfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>');
+      this.styleXfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>');
+      this.cellStyles.push('<cellStyle name="Normal" xfId="0" builtinId="0"/>');
+      this.namedIdx.set('normal', 0); this.builtinIdx.set(0, 0);
     }
+    // kiểu tùy chỉnh luôn ghi vào tệp (kể cả chưa dùng) như Excel
+    for (const ns of custom) this.namedXfId(ns.name);
+  }
+  private fontId(s: Style) {
+    return this.add(this.fonts, this.fontIdx, `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? this.def.size}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? this.def.name)}"/><family val="2"/></font>`);
+  }
+  private fillId(s: Style) {
+    return s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+  }
+  private borderId(s: Style) {
+    const bs = (k?: BorderK) => (k === 'thick' ? 'medium' : k === 'double' ? 'double' : k ? 'thin' : undefined);
+    const side = (n: string, k?: BorderK, c?: string) => (bs(k) ? `<${n} style="${bs(k)}">${c ? `<color rgb="${argb(c)}"/>` : '<color auto="1"/>'}</${n}>` : `<${n}/>`);
+    return s.bl || s.br || s.bt || s.bb ? this.add(this.borders, this.borderIdx, `<border>${side('left', s.bl, s.blC)}${side('right', s.br, s.brC)}${side('top', s.bt, s.btC)}${side('bottom', s.bb, s.bbC)}<diagonal/></border>`) : 0;
+  }
+  private alignXml(s: Style) {
+    const al: string[] = [];
+    if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align}"`);
+    if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign}"`);
+    if (s.wrap) al.push('wrapText="1"'); if (s.shrink) al.push('shrinkToFit="1"'); if (s.indent) al.push(`indent="${s.indent}"`);
+    return al.length ? `<alignment ${al.join(' ')}/>` : '';
+  }
+  /** xfId (chỉ số cellStyleXfs) của kiểu ô có tên; tạo mới khi tệp chưa có */
+  namedXfId(name?: string): number {
+    if (!name) return this.namedIdx.get('normal') ?? 0;
+    const ns = this.resolve(name);
+    if (ns?.builtin !== undefined && this.builtinIdx.has(ns.builtin)) return this.builtinIdx.get(ns.builtin)!;
+    const got = this.namedIdx.get(name.toLowerCase()); if (got !== undefined) return got;
+    if (!ns) return this.namedIdx.get('normal') ?? 0;
+    const inc = new Set(ns.inc), st = ns.s;
+    const fontId = inc.has('font') ? this.fontId(st) : 0, fillId = inc.has('fill') ? this.fillId(st) : 0, borderId = inc.has('border') ? this.borderId(st) : 0;
+    const numFmtId = inc.has('num') ? this.numFmtId(codeFromFmt(st.fmt)) : 0;
+    const al = inc.has('align') ? this.alignXml(st) : '';
+    const pr = inc.has('prot') && (st.unlocked || st.fhide) ? `<protection${st.unlocked ? ' locked="0"' : ''}${st.fhide ? ' hidden="1"' : ''}/>` : '';
+    const off = (c: StyleCat, a: string) => (inc.has(c) ? '' : ` ${a}="0"`);
+    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}"${off('num', 'applyNumberFormat')}${off('font', 'applyFont')}${off('fill', 'applyFill')}${off('border', 'applyBorder')}${off('align', 'applyAlignment')}${off('prot', 'applyProtection')}${al || pr ? `>${al}${pr}</xf>` : '/>'}`;
+    const id = this.styleXfs.length; this.styleXfs.push(xml);
+    this.cellStyles.push(`<cellStyle name="${esc(ns.name)}" xfId="${id}"${ns.builtin !== undefined ? ` builtinId="${ns.builtin}"` : ''}/>`);
+    this.namedIdx.set(ns.name.toLowerCase(), id); if (ns.builtin !== undefined) this.builtinIdx.set(ns.builtin, id);
+    return id;
   }
   private add(list: string[], idx: Map<string, number>, xml: string) { let i = idx.get(xml); if (i === undefined) { i = list.length; list.push(xml); idx.set(xml, i); } return i; }
   numFmtId(code: string) {
@@ -706,20 +817,13 @@ class StyleTable {
   xfFor(s?: Style): number {
     if (!s || !Object.keys(s).length) return 0;
     const key = JSON.stringify(s); const got = this.xfIdx.get(key); if (got !== undefined) return got;
-    const fontXml = `<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="${s.size ?? this.def.size}"/>${s.color ? `<color rgb="${argb(s.color)}"/>` : ''}<name val="${esc(s.font ?? this.def.name)}"/><family val="2"/></font>`;
-    const fontId = this.add(this.fonts, this.fontIdx, fontXml);
-    const fillId = s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
-    const bs = (k?: BorderK) => (k === 'thick' ? 'medium' : k === 'double' ? 'double' : k ? 'thin' : undefined);
-    const side = (n: string, k?: BorderK) => (bs(k) ? `<${n} style="${bs(k)}"><color auto="1"/></${n}>` : `<${n}/>`);
-    const borderId = s.bl || s.br || s.bt || s.bb ? this.add(this.borders, this.borderIdx, `<border>${side('left', s.bl)}${side('right', s.br)}${side('top', s.bt)}${side('bottom', s.bb)}<diagonal/></border>`) : 0;
+    const fontId = this.fontId(s), fillId = this.fillId(s), borderId = this.borderId(s);
     const numFmtId = this.numFmtId(codeFromFmt(s.fmt));
-    const al: string[] = [];
-    if (s.align) al.push(`horizontal="${s.align === 'ca' ? 'centerContinuous' : s.align}"`);
-    if (s.valign) al.push(`vertical="${s.valign === 'middle' ? 'center' : s.valign}"`);
-    if (s.wrap) al.push('wrapText="1"'); if (s.shrink) al.push('shrinkToFit="1"'); if (s.indent) al.push(`indent="${s.indent}"`);
+    const al = this.alignXml(s);
     const pr = s.unlocked || s.fhide ? `<protection${s.unlocked ? ' locked="0"' : ''}${s.fhide ? ' hidden="1"' : ''}/>` : '';
-    const kids = (al.length ? `<alignment ${al.join(' ')}/>` : '') + pr;
-    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al.length ? ' applyAlignment="1"' : ''}${pr ? ' applyProtection="1"' : ''}${kids ? `>${kids}</xf>` : '/>'}`;
+    const kids = al + pr;
+    const xfId = this.namedXfId(s.cs);
+    const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="${xfId}"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al ? ' applyAlignment="1"' : ''}${pr ? ' applyProtection="1"' : ''}${kids ? `>${kids}</xf>` : '/>'}`;
     const id = this.xfs.length; this.xfs.push(xml); this.xfIdx.set(key, id); return id;
   }
   dxf(xml: string) { const i = this.dxfs.length; this.dxfs.push(xml); return i; }
@@ -735,17 +839,28 @@ class StyleTable {
         if (m) {
           xml = xml.replace(new RegExp(`(<${tag}(?:\\s[^>]*)?>)([\\s\\S]*?)(</${tag}>)`), (_, o: string, body: string, c: string) => o.replace(/count="\d+"/, `count="${items.length}"`) + body + news + c);
         } else {
-          const after = tag === 'numFmts' ? /<fonts/ : tag === 'dxfs' ? /<tableStyles|<colors|<extLst|<\/styleSheet>/ : /<cellStyles|<dxfs|<tableStyles|<\/styleSheet>/;
+          const after = tag === 'numFmts' ? /<fonts/ : tag === 'cellStyleXfs' ? /<cellXfs/ : tag === 'dxfs' || tag === 'cellStyles' ? (tag === 'cellStyles' ? /<dxfs|<tableStyles|<colors|<extLst|<\/styleSheet>/ : /<tableStyles|<colors|<extLst|<\/styleSheet>/) : /<cellStyles|<dxfs|<tableStyles|<\/styleSheet>/;
           xml = xml.replace(after, (s) => `<${tag} count="${items.length}">${news}</${tag}>` + s);
         }
       };
       const origFmtCount = (xml.match(/<numFmt\s/g) ?? []).length;
       append('numFmts', [...new Array(origFmtCount).fill(''), ...nf], origFmtCount);
       const origCounts = { fonts: this.fonts.filter((x) => x === '').length, fills: this.fills.filter((x) => x === '').length, borders: this.borders.filter((x) => x === '').length, cellXfs: this.xfs.filter((x) => x === '').length, dxfs: this.dxfs.filter((x) => x === '').length };
-      append('fonts', this.fonts, origCounts.fonts); append('fills', this.fills, origCounts.fills); append('borders', this.borders, origCounts.borders); append('cellXfs', this.xfs, origCounts.cellXfs); append('dxfs', this.dxfs, origCounts.dxfs);
+      append('fonts', this.fonts, origCounts.fonts); append('fills', this.fills, origCounts.fills); append('borders', this.borders, origCounts.borders);
+      // cellXfs gốc: đánh lại xfId theo cellStyleXfs mới (trước khi nối các xf mới đã dùng chỉ số mới)
+      xml = xml.replace(/(<cellXfs(?:\s[^>]*)?>)([\s\S]*?)(<\/cellXfs>)/, (_, o: string, body: string, c: string) => o + body.replace(/(<xf\b[^>]*?\sxfId=")(\d+)"/g, (_m: string, a: string, n: string) => `${a}${this.xfMap[+n] ?? 0}"`) + c);
+      append('cellXfs', this.xfs, origCounts.cellXfs); append('dxfs', this.dxfs, origCounts.dxfs);
+      // cellStyleXfs + cellStyles viết lại trọn (giữ mục gốc còn dùng, bỏ kiểu tùy chỉnh đã xóa, nối kiểu mới)
+      const section = (tag: string, items: string[], before: RegExp) => {
+        const body = `<${tag} count="${items.length}">${items.join('')}</${tag}>`;
+        const re = new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[\\s\\S]*?</${tag}>)`);
+        xml = re.test(xml) ? xml.replace(re, () => body) : xml.replace(before, (m) => body + m);
+      };
+      section('cellStyleXfs', this.styleXfs, /<cellXfs/);
+      section('cellStyles', this.cellStyles, /<dxfs|<tableStyles|<colors|<extLst|<\/styleSheet>/);
       return xml;
     }
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${nf.length ? `<numFmts count="${nf.length}">${nf.join('')}</numFmts>` : ''}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${nf.length ? `<numFmts count="${nf.length}">${nf.join('')}</numFmts>` : ''}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="${this.styleXfs.length}">${this.styleXfs.join('')}</cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="${this.cellStyles.length}">${this.cellStyles.join('')}</cellStyles><dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`;
   }
 }
 
@@ -785,7 +900,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   ensureDefault('rels', 'application/vnd.openxmlformats-package.relationships+xml'); ensureDefault('xml', 'application/xml');
   // --- kiểu & chuỗi
   const stylesPath = partOf('styles') ?? xlDir + 'styles.xml';
-  const styles = new StyleTable(await text(stylesPath), book[0]?.defFont ?? { name: 'Arial', size: 11 });
+  const styles = new StyleTable(await text(stylesPath), book[0]?.defFont ?? { name: 'Arial', size: 11 }, (n) => findStyle(book, n, book[0]?.theme), customStyles(book));
   const sstPath = partOf('sharedStrings') ?? xlDir + 'sharedStrings.xml';
   const sst: string[] = []; const sstIdx = new Map<string, number>();
   const sstId = (s: string) => { let i = sstIdx.get(s); if (i === undefined) { i = sst.length; sst.push(s); sstIdx.set(s, i); } return i; };

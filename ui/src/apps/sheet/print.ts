@@ -119,7 +119,7 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   return { pages, pw, ph, scale, colChunks, rowChunks, cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1, dims: { usableW, usableH, headW, headH, titleW, titleH } };
 }
 
-const bw = (k?: BorderK) => (k === 'thick' ? '2px solid #111' : k === 'double' ? '3px double #111' : k ? '1px solid #111' : '');
+const bw = (k?: BorderK, col?: string) => (k === 'thick' ? `2px solid ${col ?? '#111'}` : k === 'double' ? `3px double ${col ?? '#111'}` : k ? `1px solid ${col ?? '#111'}` : '');
 const escH = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Kiểu ô → CSS nội tuyến (giống lưới trên màn hình) */
 export function styleCss(s: Style | undefined, numeric: boolean): string {
@@ -132,7 +132,7 @@ export function styleCss(s: Style | undefined, numeric: boolean): string {
   if (s?.wrap) out.push('white-space:normal;word-break:break-word');
   if (s?.indent) out.push(`padding-left:${2 + s.indent * 8}px`);
   if (s?.shrink) out.push('font-size:smaller');
-  if (s?.bt) out.push(`border-top:${bw(s.bt)}`); if (s?.bb) out.push(`border-bottom:${bw(s.bb)}`); if (s?.bl) out.push(`border-left:${bw(s.bl)}`); if (s?.br) out.push(`border-right:${bw(s.br)}`);
+  if (s?.bt) out.push(`border-top:${bw(s.bt, s.btC)}`); if (s?.bb) out.push(`border-bottom:${bw(s.bb, s.bbC)}`); if (s?.bl) out.push(`border-left:${bw(s.bl, s.blC)}`); if (s?.br) out.push(`border-right:${bw(s.br, s.brC)}`);
   return out.join(';');
 }
 
