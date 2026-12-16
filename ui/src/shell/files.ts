@@ -23,13 +23,8 @@ export const FT = {
   txt: { desc: 'Văn bản thuần', ext: ['txt'], mime: 'text/plain' },
 } satisfies Record<string, FileType>;
 
-type TauriApi = {
-  dialog: { open: (o: unknown) => Promise<string | string[] | null>; save: (o: unknown) => Promise<string | null> };
-  fs: { readFile: (p: string) => Promise<Uint8Array>; writeFile: (p: string, d: Uint8Array) => Promise<void> };
-};
-const tauri = (): TauriApi | null => ((window as unknown as { __TAURI__?: TauriApi }).__TAURI__ ?? null);
-export const isDesktop = () => !!tauri();
-const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+import { tauri, isDesktop, baseName, readPath, writePath } from './desktop';
+export { isDesktop };
 
 type Picker = { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]>; showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
 /* Trong kiểm thử tự động (webdriver) dùng <input type=file> để công cụ kiểm thử can thiệp được */
@@ -42,8 +37,7 @@ export async function openFile(types: FileType[]): Promise<OpenedFile | null> {
   if (t) {
     const p = await t.dialog.open({ multiple: false, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
     if (!p || Array.isArray(p)) return null;
-    const bytes = await t.fs.readFile(p);
-    return { name: baseName(p), path: p, data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
+    return { name: baseName(p), path: p, data: await readPath(p) };
   }
   const api = pickerApi();
   if (api.showOpenFilePicker) {
@@ -72,6 +66,9 @@ export async function openFile(types: FileType[]): Promise<OpenedFile | null> {
 /** Đọc một File (kéo thả) thành OpenedFile */
 export const fromDropped = async (f: File): Promise<OpenedFile> => ({ name: f.name, data: await f.arrayBuffer() });
 
+/** Bản cài đặt: mở tệp theo đường dẫn (bấm đúp tệp, kéo thả từ hệ điều hành, Gần đây) */
+export const openPath = async (path: string): Promise<OpenedFile> => ({ name: baseName(path), path, data: await readPath(path) });
+
 /** Lưu dữ liệu. Nếu có tham chiếu (handle/path) và không ép hộp thoại thì ghi đè; ngược lại hỏi nơi lưu.
     Trả về tham chiếu mới (để lần sau Lưu ghi đè) hoặc null nếu hủy. */
 export async function saveFile(data: Uint8Array, suggested: string, types: FileType[], ref?: FileRef, forceDialog = false): Promise<FileRef | null> {
@@ -83,7 +80,7 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
       if (!r) return null;
       p = r;
     }
-    await t.fs.writeFile(p, data);
+    await writePath(p, data);
     return { name: baseName(p), path: p };
   }
   const api = pickerApi();

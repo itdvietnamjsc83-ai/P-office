@@ -38,6 +38,7 @@ import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpe
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
+import { captureScreen, openAppWindow } from '../shell/desktop';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
@@ -535,7 +536,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const openNewWindow = () => {
     const id = ensureChan();
-    const w = window.open(syncUrl(id, false), '_blank', 'popup=yes,width=1200,height=800');
+    const w = openAppWindow(syncUrl(id, false), displayName + ' – P.Office Writer', 1200, 800);
     if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của tài liệu này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
@@ -604,6 +605,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     restore();
     document.execCommand('insertHTML', false, html);
     afterChange();
+  };
+  /** Chèn › Chụp màn hình: bản cài đặt chụp màn hình chính (macOS/Windows); trình duyệt cho chọn màn hình/cửa sổ */
+  const insertScreenshot = async () => {
+    try {
+      const url = await captureScreen();
+      insertHTML(`<img src="${url}" alt="Ảnh chụp màn hình" style="max-width:100%" />`);
+      notify('Đã chèn ảnh chụp màn hình.');
+    } catch (e) {
+      const m = String((e as Error)?.message ?? e);
+      notify(/NotAllowed|Permission|denied/i.test(m) ? 'Chưa chụp được màn hình: chưa được cấp quyền (macOS: Cài đặt hệ thống › Quyền riêng tư › Ghi màn hình).' : `Chưa chụp được màn hình: ${m}`);
+    }
   };
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
   const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
@@ -1435,7 +1447,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
           big({ id: 'smart', label: 'Sơ đồ', icon: Workflow, onClick: () => { setDiagram(true); } }),
           big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit({ el: null }); } }),
-          big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: soon('Chụp màn hình (bản cài đặt – Đợt 6)') }),
+          big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: () => void insertScreenshot() }),
         ] },
         { id: 'links', label: 'Liên kết', items: [stack([sm({ id: 'link', label: 'Liên kết', icon: Link, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })], [sm({ id: 'bm', label: 'Dấu trang', icon: Bookmark, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('bm'); } })], [sm({ id: 'xref', label: 'Tham chiếu chéo', icon: FileStack, onClick: () => { savedRange.current = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0).cloneRange() : savedRange.current; setDialog('xref'); } })])] },
         { id: 'hf', label: 'Đầu & chân trang', items: [stack(

@@ -124,7 +124,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </tbody>
           </table>
         )}
-        <p className="muted small">Bản dựng 0.7 · Dữ liệu mẫu · Không cần Internet</p>
+        <p className="muted small">Bản {__APP_VERSION__} · Không cần Internet</p>
       </main>
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

@@ -8,6 +8,7 @@
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
 import { notify } from './ui';
+import { isDesktop, printInWindow } from './desktop';
 
 export const PX_PER_MM = 96 / 25.4;
 export type PrintMode = 'print' | 'pdf';
@@ -50,6 +51,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
 body { width: ${w}mm; }
 .po-page { width: ${w}mm; height: ${h}mm; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-after: always; break-after: page; page-break-inside: avoid; }
 .po-page:last-child { page-break-after: auto; break-after: auto; }
+/* WebKit (macOS, Linux) làm tròn mm → px khi in: trang cao đúng bằng khổ giấy bị tràn vài phần mười điểm ảnh sinh ra trang trắng → bớt 1 mm ở mép dưới (vùng lề, không có nội dung) */
+@media print { .po-page { height: calc(${h}mm - 1mm); } }
 @media screen { body { background: #e5e7eb; width: auto; padding: 16px 0; } .po-page { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); } }
 ${job.css ?? ''}`;
   return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}</style></head><body>${job.pages.map((p) => `<div class="po-page">${p}</div>`).join('\n')}</body></html>`;
@@ -68,6 +71,12 @@ export async function runPrint(job: PrintJob, mode: PrintMode): Promise<number> 
   const html = printDocument(job);
   window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm };
   if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
+  // Bản cài đặt: WebView của macOS không in được từ khung ẩn → in trong cửa sổ in riêng của vỏ ứng dụng
+  if (isDesktop()) {
+    await printInWindow(html, job.title, true);
+    if (mode === 'pdf') notify('Trong hộp thoại in, chọn “Lưu thành PDF” (macOS), “Microsoft Print to PDF” (Windows) hoặc “In ra tệp” (Linux).');
+    return job.pages.length;
+  }
   if (current) { current.remove(); current = null; }
   const f = document.createElement('iframe');
   f.setAttribute('aria-hidden', 'true'); f.title = 'In: ' + job.title;
@@ -88,6 +97,7 @@ export async function runPrint(job: PrintJob, mode: PrintMode): Promise<number> 
 /** Mở tài liệu in ở cửa sổ mới để xem toàn trang (hữu ích khi không in ngay) */
 export function openPrintWindow(job: PrintJob) {
   const html = printDocument(job);
+  if (isDesktop()) { void printInWindow(html, job.title, false); return; }
   const w = window.open('', '_blank');
   if (!w) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
   w.document.open(); w.document.write(html); w.document.close();

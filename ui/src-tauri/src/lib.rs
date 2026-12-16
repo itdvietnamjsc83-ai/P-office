@@ -1,0 +1,386 @@
+//! Vỏ ứng dụng máy tính của P.Office (Tauri 2).
+//!
+//! Giao diện (ui/dist) giữ nguyên như bản web đã kiểm thử; vỏ chỉ thêm những gì trình duyệt không có:
+//! cửa sổ hệ điều hành thật, menu ứng dụng, mở tệp từ Finder/Explorer (liên kết đuôi tệp),
+//! đọc/ghi tệp theo đường dẫn, cửa sổ in, chụp màn hình.
+//! Giao diện gọi vỏ qua `window.__TAURI__.core.invoke` (xem ui/src/shell/desktop.ts);
+//! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+
+use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const DOC_EXT: [&str; 3] = ["docx", "xlsx", "pptx"];
+const HELP_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md";
+const KEYS_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt";
+
+/// Tệp hệ điều hành yêu cầu mở trước khi giao diện sẵn sàng.
+#[derive(Default)]
+struct Pending {
+    files: Mutex<Vec<String>>,
+    ready: AtomicBool,
+}
+
+/// Tài liệu in chờ cửa sổ in lấy về.
+#[derive(Default)]
+struct PrintJobs(Mutex<HashMap<String, String>>);
+
+static SEQ: AtomicU32 = AtomicU32::new(1);
+
+fn is_doc(p: &str) -> bool {
+    let l = p.to_lowercase();
+    DOC_EXT.iter().any(|e| l.ends_with(&format!(".{e}")))
+}
+
+/// Tạo một cửa sổ P.Office; `hash` là địa chỉ trong ứng dụng như bản web (`writer:Ten_tep.docx`, `center`…).
+fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &str, w: f64, h: f64) -> tauri::Result<WebviewWindow<R>> {
+    let hash_js = serde_json::to_string(hash).unwrap_or_else(|_| "\"\"".into());
+    // Đặt #địa_chỉ trước khi giao diện chạy (chỉ khung chính, chỉ khi chưa có) – giữ nguyên cách mở tệp theo #app:Ten của bản web
+    let init = format!(
+        "(function(){{try{{if(window.top!==window)return;var h={hash_js};if(h&&location.hash.length<2)history.replaceState(null,'',location.pathname+location.search+'#'+h);}}catch(e){{}}}})();"
+    );
+    let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(w, h)
+        .min_inner_size(720.0, 480.0)
+        .center()
+        .zoom_hotkeys_enabled(true)
+        .initialization_script(&init);
+    // Windows: bật bộ nhận kéo thả của vỏ sẽ tắt kéo thả HTML5 trong trang (sắp xếp tab, trang chiếu) → để trang tự xử lý
+    #[cfg(target_os = "windows")]
+    let b = b.disable_drag_drop_handler();
+    b.build()
+}
+
+fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+    let wins = app.webview_windows();
+    wins.values()
+        .find(|w| !w.label().starts_with("print-") && w.is_focused().unwrap_or(false))
+        .cloned()
+        .or_else(|| wins.get("main").cloned())
+        .or_else(|| wins.values().find(|w| !w.label().starts_with("print-")).cloned())
+}
+
+fn call_ui<R: Runtime>(w: &WebviewWindow<R>, func: &str, arg: &serde_json::Value) {
+    let js = format!("window.{func}&&window.{func}({arg})");
+    let _ = w.eval(js.as_str());
+}
+
+/// Giao tệp cho giao diện: đã sẵn sàng → cửa sổ đang có tiêu điểm; chưa → đưa vào hàng chờ.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn deliver_files<R: Runtime>(app: &AppHandle<R>, files: Vec<String>) {
+    if files.is_empty() {
+        return;
+    }
+    let st = app.state::<Pending>();
+    if st.ready.load(Ordering::SeqCst) {
+        if let Some(w) = focused_window(app) {
+            let _ = w.set_focus();
+            call_ui(&w, "__poOpenPaths", &serde_json::json!(files));
+            return;
+        }
+    }
+    st.files.lock().unwrap().extend(files);
+}
+
+/* ---------------- lệnh gọi từ giao diện ---------------- */
+
+#[tauri::command]
+fn take_pending_files(st: tauri::State<'_, Pending>) -> Vec<String> {
+    st.ready.store(true, Ordering::SeqCst);
+    std::mem::take(&mut *st.files.lock().unwrap())
+}
+
+#[tauri::command]
+fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
+    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Ghi tệp: thân lời gọi là dữ liệu nhị phân, đường dẫn nằm ở tiêu đề `x-path` (mã hóa phần trăm vì có tiếng Việt).
+#[tauri::command]
+fn write_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("Thiếu dữ liệu tệp".into());
+    };
+    let enc = request
+        .headers()
+        .get("x-path")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("Thiếu đường dẫn tệp")?;
+    let path = percent_decode(enc);
+    let p = PathBuf::from(&path);
+    // ghi ra tệp tạm cạnh tệp đích rồi đổi tên để không hỏng tệp cũ nếu ghi dở
+    let tmp = p.with_extension(format!(
+        "{}.poffice-tmp",
+        p.extension().and_then(|e| e.to_str()).unwrap_or("")
+    ));
+    std::fs::write(&tmp, data).map_err(|e| format!("{path}: {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp, &p) {
+        // một số ổ mạng không cho đổi tên đè: ghi thẳng
+        let _ = std::fs::remove_file(&tmp);
+        std::fs::write(&p, data).map_err(|e2| format!("{path}: {e} / {e2}"))?;
+    }
+    Ok(())
+}
+
+fn percent_decode(s: &str) -> String {
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tauri::command]
+fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
+    let label = format!("w{}", SEQ.fetch_add(1, Ordering::SeqCst));
+    make_window(&app, &label, &hash, title.as_deref().unwrap_or("P.Office"), width.unwrap_or(1280.0), height.unwrap_or(820.0))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Mở cửa sổ in: tài liệu in (HTML đầy đủ) gửi sang vỏ, cửa sổ in lấy về theo mã rồi gọi in.
+#[tauri::command]
+fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
+    let n = SEQ.fetch_add(1, Ordering::SeqCst);
+    let id = format!("p{n}");
+    jobs.0.lock().unwrap().insert(id.clone(), html);
+    let hash = format!("__print:{id}{}", if auto { "" } else { ";view" });
+    make_window(&app, &format!("print-{n}"), &hash, &format!("In – {title}"), 920.0, 760.0)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn take_print(jobs: tauri::State<'_, PrintJobs>, id: String) -> Option<String> {
+    jobs.0.lock().unwrap().remove(&id)
+}
+
+/// Gọi bộ máy in của WebView cho cửa sổ đang gọi (hộp thoại in của hệ điều hành, có lưu thành PDF).
+#[tauri::command]
+fn print_window(window: WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
+}
+
+/// Đóng mọi cửa sổ (mỗi cửa sổ tự hỏi nếu còn thay đổi chưa lưu); hết cửa sổ thì ứng dụng thoát.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    quit(&app);
+}
+
+fn quit<R: Runtime>(app: &AppHandle<R>) {
+    for w in app.webview_windows().values() {
+        let _ = w.close();
+    }
+}
+
+/// Chụp màn hình chính, trả về ảnh PNG (dữ liệu nhị phân).
+#[tauri::command]
+async fn capture_screen() -> Result<tauri::ipc::Response, String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mons = xcap::Monitor::all().map_err(|e| e.to_string())?;
+        let mon = mons
+            .iter()
+            .find(|m| m.is_primary().unwrap_or(false))
+            .or_else(|| mons.first())
+            .ok_or("Không tìm thấy màn hình")?;
+        let img = mon.capture_image().map_err(|e| e.to_string())?;
+        let mut png: Vec<u8> = Vec::new();
+        xcap::image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(img.as_raw(), img.width(), img.height(), xcap::image::ExtendedColorType::Rgba8)
+            .map_err(|e| e.to_string())?;
+        return Ok(tauri::ipc::Response::new(png));
+    }
+    #[cfg(target_os = "linux")]
+    Err("Chụp màn hình chưa hỗ trợ trên Linux (P2).".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+use xcap::image::ImageEncoder as _;
+
+/* ---------------- menu ứng dụng ---------------- */
+
+fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
+    let sep = || PredefinedMenuItem::separator(app);
+
+    let file = SubmenuBuilder::new(app, "Tệp")
+        .item(&item("new-writer", "Văn bản mới (Writer)")?)
+        .item(&item("new-sheet", "Bảng tính mới (Sheet)")?)
+        .item(&item("new-slide", "Bản trình chiếu mới (Slide)")?)
+        .item(&sep()?)
+        .item(&item("open", "Mở…")?)
+        .item(&item("center", "P.Office Center")?)
+        .item(&sep()?)
+        .item(&item("save", "Lưu")?)
+        .item(&item("save-as", "Lưu thành…")?)
+        .item(&sep()?)
+        .item(&item("print", "In…")?)
+        .item(&sep()?)
+        .item(&item("close-window", "Đóng cửa sổ")?);
+    #[cfg(not(target_os = "macos"))]
+    let file = file.item(&sep()?).item(&item("quit", "Thoát")?);
+    let file: Submenu<R> = file.build()?;
+
+    let view = SubmenuBuilder::new(app, "Xem")
+        .item(&item("zoom-in", "Phóng to")?)
+        .item(&item("zoom-out", "Thu nhỏ")?)
+        .item(&item("zoom-reset", "Cỡ thật")?)
+        .item(&sep()?)
+        .item(&item("fullscreen", "Toàn màn hình")?)
+        .build()?;
+
+    let window = SubmenuBuilder::new(app, "Cửa sổ")
+        .item(&item("new-window", "Cửa sổ mới")?)
+        .item(&sep()?)
+        .item(&item("minimize", "Thu xuống thanh tác vụ")?)
+        .item(&item("maximize", "Phóng cực đại / Khôi phục")?)
+        .build()?;
+
+    let help = SubmenuBuilder::new(app, "Trợ giúp")
+        .item(&item("help", "Hướng dẫn sử dụng")?)
+        .item(&item("keys", "Bảng phím tắt")?);
+    #[cfg(not(target_os = "macos"))]
+    let help = help.item(&sep()?).item(&item("about", "Giới thiệu P.Office")?);
+    let help = help.build()?;
+
+    #[cfg(target_os = "macos")]
+    {
+        // macOS: menu ứng dụng + menu Sửa chuẩn (WKWebView cần các mục này để Cmd+C/V/X/A/Z hoạt động)
+        let appm = SubmenuBuilder::new(app, "P.Office")
+            .item(&item("about", "Giới thiệu P.Office")?)
+            .item(&sep()?)
+            .item(&PredefinedMenuItem::services(app, Some("Dịch vụ"))?)
+            .item(&sep()?)
+            .item(&PredefinedMenuItem::hide(app, Some("Ẩn P.Office"))?)
+            .item(&PredefinedMenuItem::hide_others(app, Some("Ẩn ứng dụng khác"))?)
+            .item(&PredefinedMenuItem::show_all(app, Some("Hiện tất cả"))?)
+            .item(&sep()?)
+            .item(&MenuItemBuilder::with_id("quit", "Thoát P.Office").accelerator("CmdOrCtrl+Q").build(app)?)
+            .build()?;
+        let edit = SubmenuBuilder::new(app, "Sửa")
+            .item(&PredefinedMenuItem::undo(app, Some("Hoàn tác"))?)
+            .item(&PredefinedMenuItem::redo(app, Some("Làm lại"))?)
+            .item(&sep()?)
+            .item(&PredefinedMenuItem::cut(app, Some("Cắt"))?)
+            .item(&PredefinedMenuItem::copy(app, Some("Sao chép"))?)
+            .item(&PredefinedMenuItem::paste(app, Some("Dán"))?)
+            .item(&PredefinedMenuItem::select_all(app, Some("Chọn tất cả"))?)
+            .build()?;
+        return Menu::with_items(app, &[&appm, &file, &edit, &view, &window, &help]);
+    }
+    #[cfg(not(target_os = "macos"))]
+    Menu::with_items(app, &[&file, &view, &window, &help])
+}
+
+fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    match id {
+        "quit" => quit(app),
+        "new-window" => {
+            let label = format!("w{}", SEQ.fetch_add(1, Ordering::SeqCst));
+            let _ = make_window(app, &label, "center", "P.Office", 1280.0, 820.0);
+        }
+        "help" | "keys" => {
+            use tauri_plugin_opener::OpenerExt;
+            let _ = app.opener().open_url(if id == "help" { HELP_URL } else { KEYS_URL }, None::<&str>);
+        }
+        "minimize" | "maximize" | "close-window" => {
+            if let Some(w) = focused_window(app) {
+                let _ = match id {
+                    "minimize" => w.minimize(),
+                    "close-window" => w.close(),
+                    _ => {
+                        if w.is_maximized().unwrap_or(false) {
+                            w.unmaximize()
+                        } else {
+                            w.maximize()
+                        }
+                    }
+                };
+            }
+        }
+        _ => {
+            if let Some(w) = focused_window(app) {
+                call_ui(&w, "__poMenu", &serde_json::json!(id));
+            }
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // tệp truyền qua dòng lệnh (bấm đúp tệp trên Windows/Linux, "Mở bằng")
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-') && is_doc(a))
+        .map(|a| std::fs::canonicalize(&a).map(|p| p.to_string_lossy().into_owned()).unwrap_or(a))
+        .collect();
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(Pending { files: Mutex::new(args), ready: AtomicBool::new(false) })
+        .manage(PrintJobs::default())
+        .invoke_handler(tauri::generate_handler![
+            take_pending_files,
+            read_file,
+            write_file,
+            open_window,
+            print_html,
+            take_print,
+            print_window,
+            quit_app,
+            capture_screen
+        ])
+        .setup(|app| {
+            let h = app.handle();
+            let menu = build_menu(h)?;
+            app.set_menu(menu)?;
+            app.on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
+            make_window(h, "main", "", "P.Office", 1280.0, 820.0)?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Không khởi động được P.Office");
+
+    app.run(|_app, _ev| {
+        // macOS: bấm đúp tệp trong Finder / kéo tệp vào biểu tượng Dock
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_ev {
+            let files: Vec<String> = urls
+                .iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .map(|p| p.to_string_lossy().into_owned())
+                .filter(|p| is_doc(p))
+                .collect();
+            deliver_files(_app, files);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decode() {
+        assert_eq!(percent_decode("%2Fhome%2Fd%C5%A9ng%2FB%C3%A1o%20c%C3%A1o.docx"), "/home/dũng/Báo cáo.docx");
+        assert_eq!(percent_decode("abc%2"), "abc%2");
+        assert!(is_doc("/a/B.DOCX") && !is_doc("/a/b.pdf"));
+    }
+}

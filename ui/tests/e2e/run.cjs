@@ -21,7 +21,8 @@ async function startServer() {
   const only = process.argv[2];
   const specs = readdirSync(__dirname).filter((f) => f.endsWith('.spec.cjs') && (!only || f.includes(only))).sort();
   const srv = await startServer();
-  const browser = await chromium.launch();
+  // PW_CHROMIUM: đường dẫn Chromium có sẵn khi phiên bản playwright trong node_modules chưa tải trình duyệt riêng
+  const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
   let failed = 0, passed = 0;
   for (const spec of specs) {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 }, acceptDownloads: true });

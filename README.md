@@ -2,20 +2,28 @@
 
 Bộ phần mềm văn phòng thương hiệu riêng: **P.Office Writer**, **P.Office Sheet**, **P.Office Slide** và P.Office Center.
 
+**Tải bản chạy thử 1.0.0** (macOS .dmg, Windows .msi/.exe, Linux .AppImage/.deb): mục [Releases](../../releases) của kho. Cách cài và dùng: [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md).
+
 | Thư mục | Nội dung |
 |---|---|
-| `ui/` | Mã nguồn giao diện (React 18 + TypeScript + Vite 5). Bản hiện tại: 0.5 (đang bổ sung theo góp ý 15/12) |
-| `ke-hoach/` | Kế hoạch xây dựng (dự thảo mới nhất: 3.3). Không ghi đè, mỗi lần sửa lưu dự thảo mới |
+| `ui/` | Mã nguồn ứng dụng (React 18 + TypeScript + Vite 5), bộ đọc/ghi DOCX/XLSX/PPTX, kiểm thử (`ui/tests`) |
+| `ui/src-tauri/` | Vỏ ứng dụng máy tính Tauri 2 (Rust): cửa sổ, menu, liên kết đuôi tệp, đọc/ghi tệp, in, chụp màn hình |
+| `ke-hoach/` | Kế hoạch xây dựng (dự thảo mới nhất: 3.12). Không ghi đè, mỗi lần sửa lưu dự thảo mới |
 | `cong-cu-ke-hoach/` | Script sinh file kế hoạch Word (`build.py`, `content.py`) |
-| `BAN_GIAO.md` | Tài liệu bàn giao, quy ước và việc còn lại |
+| `docs/` | Hướng dẫn sử dụng, bảng phím tắt, báo cáo kiểm thử (`docs/kiem-thu/`) |
+| `KE_HOACH_TRIEN_KHAI.md` | Lộ trình 6 đợt của bản 1.0 và nhật ký tiến độ |
 
-## Build
+## Dựng từ mã nguồn
 
 ```bash
 cd ui
-npm install
-npm run dev      # http://localhost:5173
-npm run build    # bản tĩnh trong dist/
+npm ci
+npm run dev            # bản web, http://localhost:5173
+npm test               # Vitest + Playwright (cần python3 openpyxl python-docx python-pptx, LibreOffice)
+npm run tauri build    # gói cài đặt cho máy đang dùng (cần Rust), kết quả ở src-tauri/target/release/bundle/
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) tự build khi đẩy lên `main`: kiểm tra TypeScript, build Vite, lưu `dist/` thành artifact `poffice-ui-dist` và đưa lên GitHub Pages nếu kho đã bật Pages (Settings > Pages > Source: GitHub Actions).
+GitHub Actions:
+
+- `build.yml` chạy mỗi lần đẩy lên `main`: kiểm tra TypeScript, build, toàn bộ kiểm thử, lưu `dist/` và kết quả kiểm thử thành artifact.
+- `release.yml` dựng gói cài đặt cho macOS, Windows, Linux khi đẩy nhãn `v*` hoặc chạy tay, rồi đưa lên GitHub Release.

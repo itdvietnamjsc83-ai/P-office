@@ -28,6 +28,7 @@ import { runPrint } from '../shell/print';
 import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
+import { openAppWindow, openExternalUrl } from '../shell/desktop';
 import { type BorderK, type Style, type Cell, type Rect, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup } from './sheet/model';
 
 type View = 'normal' | 'layout' | 'break';
@@ -385,7 +386,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     notify('Đã dịch ô. Lưu ý: công thức tham chiếu tới vùng dịch chưa tự điều chỉnh trong bản dựng này.');
     setDialog(null);
   };
-  const openLink = () => { const l = curCell?.link; if (!l) return; if (/^https?:/i.test(l)) window.open(l, '_blank'); else { const m = /^#?'?([^'!]+)'?!([A-Z]+\d+)/.exec(l); if (m) { const si = book.findIndex((x) => x.name === m[1]); const p = parseAddr(m[2]); if (si >= 0 && p) { setActive(si); setGroup([si]); setAnchor(p); setFocus(p); return; } } notify('Liên kết: ' + l); } };
+  const openLink = () => { const l = curCell?.link; if (!l) return; if (/^https?:/i.test(l)) openExternalUrl(l); else { const m = /^#?'?([^'!]+)'?!([A-Z]+\d+)/.exec(l); if (m) { const si = book.findIndex((x) => x.name === m[1]); const p = parseAddr(m[2]); if (si >= 0 && p) { setActive(si); setGroup([si]); setAnchor(p); setFocus(p); return; } } notify('Liên kết: ' + l); } };
   const pickFromList = (e: React.MouseEvent) => {
     const c = focus[1]; const vals = new Set<string>();
     let a = focus[0]; while (a > 0 && sheet.cells[addr(a - 1, c)]?.v) a--;
@@ -711,7 +712,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const id = syncId ?? Math.random().toString(36).slice(2, 10);
     if (!chanRef.current) chanRef.current = new BroadcastChannel('poffice-sheet-' + id);
     const url = `${location.pathname}${location.search}#sheet:${encodeURIComponent(displayName)};sync=${id}`;
-    const w = window.open(url, '_blank', 'popup=yes,width=1200,height=800');
+    const w = openAppWindow(url, displayName + ' – P.Office Sheet', 1200, 800);
     if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của sổ này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
@@ -745,7 +746,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
   };
   const followLink = (link: string) => {
-    if (/^(https?:|mailto:)/i.test(link)) { window.open(link, '_blank', 'noopener'); return; }
+    if (/^(https?:|mailto:)/i.test(link)) { openExternalUrl(link); return; }
     goRef(link.replace(/^#/, ''));
   };
   const nameBoxEnter = (raw: string) => {

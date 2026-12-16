@@ -1,0 +1,190 @@
+/* Điểm nối giữa giao diện và vỏ ứng dụng máy tính (Tauri 2, ui/src-tauri).
+   Bản web không có window.__TAURI__ → mọi hàm ở đây rơi về cách làm của trình duyệt,
+   nên cùng một mã giao diện chạy được cả trên web (đã kiểm thử ở Đợt 5) lẫn bản cài đặt. */
+
+type Unlisten = () => void;
+type TauriWindow = {
+  label: string;
+  setTitle: (t: string) => Promise<void>;
+  close: () => Promise<void>;
+  destroy: () => Promise<void>;
+  isFullscreen: () => Promise<boolean>;
+  setFullscreen: (v: boolean) => Promise<void>;
+  onCloseRequested: (h: (e: { preventDefault: () => void }) => void | Promise<void>) => Promise<Unlisten>;
+};
+type DragDropEvent = { payload: { type: 'enter' | 'over' | 'drop' | 'leave'; paths?: string[] } };
+export type TauriGlobal = {
+  core: { invoke: <T = unknown>(cmd: string, args?: unknown, opts?: { headers?: Record<string, string> }) => Promise<T> };
+  dialog: {
+    open: (o: unknown) => Promise<string | string[] | null>;
+    save: (o: unknown) => Promise<string | null>;
+    ask: (msg: string, o?: unknown) => Promise<boolean>;
+    message: (msg: string, o?: unknown) => Promise<unknown>;
+  };
+  opener?: { openUrl: (u: string) => Promise<void> };
+  window: { getCurrentWindow: () => TauriWindow };
+  webview: { getCurrentWebview: () => { setZoom: (z: number) => Promise<void>; onDragDropEvent: (h: (e: DragDropEvent) => void) => Promise<Unlisten> } };
+};
+
+export const tauri = (): TauriGlobal | null => ((window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__ ?? null);
+export const isDesktop = () => !!tauri();
+export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+/* ---------- tệp theo đường dẫn ---------- */
+export async function readPath(path: string): Promise<ArrayBuffer> {
+  const t = tauri();
+  if (!t) throw new Error('Chỉ đọc theo đường dẫn ở bản cài đặt');
+  const r = await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path });
+  if (r instanceof ArrayBuffer) return r;
+  const u = r instanceof Uint8Array ? r : new Uint8Array(r);
+  return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+}
+export async function writePath(path: string, data: Uint8Array): Promise<void> {
+  const t = tauri();
+  if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
+  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } });
+}
+
+/* ---------- cửa sổ ---------- */
+/** Mở một cửa sổ mới của P.Office theo địa chỉ trong ứng dụng (vd. "#writer:Ten.docx;sync=ab12").
+    Web: window.open; bản cài đặt: cửa sổ hệ điều hành thật. Trả về false nếu bị chặn. */
+export function openAppWindow(url: string, title = 'P.Office', width = 1280, height = 820): boolean {
+  const t = tauri();
+  if (!t) return !!window.open(url, '_blank', `popup=yes,width=${width},height=${height}`);
+  const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : 'center';
+  void t.core.invoke('open_window', { hash, title, width, height }).catch((e) => console.error(e));
+  return true;
+}
+/** Đặt tiêu đề cửa sổ (bản cài đặt không tự theo document.title) */
+export function setWindowTitle(title: string) {
+  document.title = title;
+  void tauri()?.window.getCurrentWindow().setTitle(title).catch(() => undefined);
+}
+/** Mở liên kết ngoài (http, mailto) bằng trình duyệt/ứng dụng mặc định của hệ điều hành */
+export function openExternalUrl(url: string) {
+  const t = tauri();
+  if (t?.opener) { void t.opener.openUrl(url).catch(() => window.open(url, '_blank', 'noopener')); return; }
+  window.open(url, '_blank', 'noopener');
+}
+/** Hỏi xác nhận: hộp thoại hệ điều hành ở bản cài đặt, confirm() trên web */
+export async function askConfirm(msg: string, okLabel = 'Đồng ý', cancelLabel = 'Hủy'): Promise<boolean> {
+  const t = tauri();
+  if (!t) return window.confirm(msg);
+  return t.dialog.ask(msg, { title: 'P.Office', kind: 'warning', okLabel, cancelLabel });
+}
+
+/* ---------- in ---------- */
+/** Bản cài đặt: gửi tài liệu in sang cửa sổ in riêng; auto = gọi hộp thoại in ngay */
+export async function printInWindow(html: string, title: string, auto: boolean) {
+  const t = tauri();
+  if (!t) return false;
+  await t.core.invoke('print_html', { html, title, auto });
+  return true;
+}
+
+/** Chạy trong cửa sổ in (địa chỉ #__print:<mã>[;view]): lấy tài liệu từ vỏ, hiển thị, gọi in. */
+export async function runPrintWindow(spec: string) {
+  const t = tauri();
+  if (!t) return;
+  const [id, ...flags] = spec.split(';');
+  const invoke = t.core.invoke;
+  const html = await invoke<string | null>('take_print', { id });
+  if (!html) { document.body.textContent = 'Tài liệu in không còn. Đóng cửa sổ này và in lại.'; return; }
+  document.open(); document.write(html); document.close();
+  const bar = document.createElement('div');
+  bar.className = 'po-print-bar';
+  bar.innerHTML = '<button data-a="print">In…</button><button data-a="close">Đóng</button><span>Chọn máy in hoặc “Lưu thành PDF” trong hộp thoại in.</span>';
+  const st = document.createElement('style');
+  st.textContent = '.po-print-bar{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;padding:8px 16px;margin:-16px 0 16px;background:#1f2937;color:#fff;font:13px system-ui,sans-serif}.po-print-bar button{font:inherit;padding:4px 14px;border-radius:4px;border:1px solid #9ca3af;background:#374151;color:#fff;cursor:pointer}.po-print-bar span{opacity:.8}@media print{.po-print-bar{display:none!important}}';
+  document.head.appendChild(st);
+  document.body.prepend(bar);
+  const doPrint = () => invoke('print_window').catch((e) => alert(String(e)));
+  bar.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).dataset.a;
+    if (a === 'print') void doPrint();
+    if (a === 'close') void t.window.getCurrentWindow().close();
+  });
+  try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* bỏ qua */ }
+  await Promise.all(Array.from(document.images).filter((i) => !i.complete).map((i) => new Promise<void>((r) => { i.onload = i.onerror = () => r(); })));
+  await new Promise((r) => setTimeout(r, 250));
+  if (!flags.includes('view')) void doPrint();
+}
+
+/* ---------- chụp màn hình ---------- */
+/** Ảnh PNG của màn hình chính (data URL). Bản cài đặt dùng lệnh của vỏ (macOS/Windows);
+    trình duyệt và Linux dùng getDisplayMedia (người dùng chọn màn hình/cửa sổ). */
+export async function captureScreen(): Promise<string> {
+  const t = tauri();
+  if (t) {
+    try {
+      const r = await t.core.invoke<ArrayBuffer | number[]>('capture_screen');
+      const u = r instanceof ArrayBuffer ? new Uint8Array(r) : new Uint8Array(r);
+      return await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(new Blob([u], { type: 'image/png' })); });
+    } catch (e) {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw e;
+    }
+  }
+  if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Môi trường này không hỗ trợ chụp màn hình');
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  try {
+    const v = document.createElement('video');
+    v.muted = true; v.srcObject = stream;
+    await v.play();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    return c.toDataURL('image/png');
+  } finally {
+    stream.getTracks().forEach((tr) => tr.stop());
+  }
+}
+
+/* ---------- vỏ gọi giao diện ---------- */
+export type MenuHandler = (id: string) => void;
+type PoWin = { __poMenu?: MenuHandler; __poOpenPaths?: (paths: string[]) => void };
+export const setMenuHandler = (h: MenuHandler | undefined) => { (window as unknown as PoWin).__poMenu = h; };
+export const setOpenPathsHandler = (h: ((paths: string[]) => void) | undefined) => { (window as unknown as PoWin).__poOpenPaths = h; };
+/** Lấy các tệp hệ điều hành yêu cầu mở trước khi giao diện sẵn sàng (bấm đúp tệp, "Mở bằng") */
+export async function takePendingFiles(): Promise<string[]> {
+  const t = tauri();
+  if (!t) return [];
+  try { return await t.core.invoke<string[]>('take_pending_files'); } catch { return []; }
+}
+/** Gửi tổ hợp phím giả tới giao diện – dùng để mục menu ứng dụng chạy đúng như phím tắt đã kiểm thử */
+export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const target = (document.activeElement as HTMLElement | null) ?? document.body;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true }));
+}
+let zoom = 1;
+export function zoomWindow(step: number | 'reset') {
+  const t = tauri(); if (!t) return;
+  zoom = step === 'reset' ? 1 : Math.min(3, Math.max(0.5, Math.round((zoom + step) * 10) / 10));
+  void t.webview.getCurrentWebview().setZoom(zoom).catch(() => undefined);
+}
+export async function toggleFullscreen() {
+  const w = tauri()?.window.getCurrentWindow(); if (!w) return;
+  await w.setFullscreen(!(await w.isFullscreen()));
+}
+export function onCloseRequested(isDirty: () => string[]) {
+  const w = tauri()?.window.getCurrentWindow();
+  if (!w) return () => undefined;
+  let un: Unlisten | undefined; let off = false;
+  void w.onCloseRequested(async (e) => {
+    const names = isDirty();
+    if (!names.length) return;
+    e.preventDefault();
+    const ok = await askConfirm(`Các tệp sau có thay đổi chưa lưu:\n${names.join('\n')}\n\nĐóng cửa sổ và bỏ các thay đổi này?`, 'Đóng không lưu', 'Quay lại');
+    if (ok) await w.destroy();
+  }).then((u) => { if (off) u(); else un = u; });
+  return () => { off = true; un?.(); };
+}
+export function onFileDrop(cb: (paths: string[]) => void) {
+  const t = tauri();
+  if (!t) return () => undefined;
+  let un: Unlisten | undefined; let off = false;
+  void t.webview.getCurrentWebview().onDragDropEvent((e) => { if (e.payload.type === 'drop' && e.payload.paths?.length) cb(e.payload.paths); })
+    .then((u) => { if (off) u(); else un = u; }).catch(() => undefined);
+  return () => { off = true; un?.(); };
+}

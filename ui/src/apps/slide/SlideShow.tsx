@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2 } from 'lucide-react';
 import { animStyle, autoFirst, expand, timeline, type ShowSetup, type SlideT, type Stroke } from './model';
 import { InkLayer, SlideView, sizeOf, type Deck } from './SlideView';
+import { openExternalUrl } from '../../shell/desktop';
 
 type Tool = 'none' | 'pen' | 'hl' | 'laser' | 'eraser';
 const PEN_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#facc15', '#000000', '#ffffff'];
@@ -126,7 +127,7 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
   ) : (
     <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
       onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
-      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) window.open(h, '_blank', 'noopener'); else if (h === 'next') go(pos + 1); else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const p = visible.findIndex((x) => x.i === +h.slice(6) - 1); if (p >= 0) go(p); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
+      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) openExternalUrl(h); else if (h === 'next') go(pos + 1); else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const p = visible.findIndex((x) => x.i === +h.slice(6) - 1); if (p >= 0) go(p); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
         overlay={<>
           <InkLayer strokes={strokes} />
           {laser && <i className="laser" style={{ left: laser[0], top: laser[1] }} />}

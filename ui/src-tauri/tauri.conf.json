@@ -1,0 +1,85 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "P.Office",
+  "version": "1.0.0",
+  "identifier": "vn.poffice.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg",
+      "msi",
+      "nsis",
+      "deb",
+      "appimage"
+    ],
+    "publisher": "P.Office",
+    "copyright": "© 2026 P.Office",
+    "category": "Productivity",
+    "shortDescription": "Bộ phần mềm văn phòng P.Office",
+    "longDescription": "P.Office gồm Writer (văn bản .docx), Sheet (bảng tính .xlsx), Slide (trình chiếu .pptx) và Center. Giao diện tiếng Việt, làm việc ngoại tuyến.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "docx"
+        ],
+        "name": "Văn bản Word",
+        "description": "Văn bản Word – mở bằng P.Office Writer",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xlsx"
+        ],
+        "name": "Bảng tính Excel",
+        "description": "Bảng tính Excel – mở bằng P.Office Sheet",
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptx"
+        ],
+        "name": "Bản trình chiếu PowerPoint",
+        "description": "Bản trình chiếu PowerPoint – mở bằng P.Office Slide",
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Editor"
+      }
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "10.15"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "editors"
+      }
+    }
+  }
+}

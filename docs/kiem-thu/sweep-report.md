@@ -4,12 +4,11 @@
 - **sheet**: 594 lượt bấm · theo tab: Trang đầu 270, Chèn 10, Bố cục trang 8, Công thức 141, Dữ liệu 15, Vẽ 87, Xem lại 3, Xem 17, Thiết kế bảng 8 · chuột phải: td[data-a="B2"] 14, .sheet-tabs button 10, th:not(:empty) 11
 - **slide**: 280 lượt bấm · theo tab: Trang đầu 67, Chèn 33, Thiết kế 95, Chuyển tiếp 16, Hiệu ứng 35, Trình chiếu 8, Xem lại 3, Xem 8 · chuột phải: .thumb 7, .slide-stage 8
 
-## Lệnh còn "bản dựng sau" (25; ngoài phạm vi P1 được chấp nhận: 25)
+## Lệnh còn "bản dựng sau" (24; ngoài phạm vi P1 được chấp nhận: 24)
 - ✓ writer › Chèn › Bảng – tùy chọn › Vẽ bảng: “Vẽ bảng bằng bút (P2)” sẽ có trong bản dựng sau.
 - ✓ writer › Chèn › Bảng – tùy chọn › Chuyển văn bản thành bảng…: “Chuyển văn bản thành bảng (P2)” sẽ có trong bản dựng sau.
 - ✓ writer › Chèn › Ảnh – tùy chọn › Ảnh mẫu có sẵn…: “Thư viện ảnh mẫu ngoại tuyến (P2)” sẽ có trong bản dựng sau.
 - ✓ writer › Chèn › Mô hình 3D: “Mô hình 3D (P3)” sẽ có trong bản dựng sau.
-- ✓ writer › Chèn › Chụp màn hình: “Chụp màn hình (bản cài đặt – Đợt 6)” sẽ có trong bản dựng sau.
 - ✓ writer › Chèn › Phương trình: “Phương trình (P2)” sẽ có trong bản dựng sau.
 - ✓ writer › Tham chiếu › Chèn trích dẫn: “Trích dẫn (P2)” sẽ có trong bản dựng sau.
 - ✓ writer › Tham chiếu › Tài liệu tham khảo: “Tài liệu tham khảo (P2)” sẽ có trong bản dựng sau.

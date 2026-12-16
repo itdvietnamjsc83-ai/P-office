@@ -6,6 +6,7 @@ import {
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
+import { isDesktop } from './desktop';
 import { useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, type Recent } from './recent';
 
@@ -240,11 +241,14 @@ export function Shell(p: ShellProps) {
         <button className="theme-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>
           {p.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
         </button>
-        <div className="win-btns" aria-hidden>
-          <span><Minus size={15} /></span>
-          <span><Square size={12} /></span>
-          <span><X size={15} /></span>
-        </div>
+        {/* nút cửa sổ chỉ để minh họa trên web; bản cài đặt dùng nút thật của hệ điều hành */}
+        {!isDesktop() && (
+          <div className="win-btns" aria-hidden>
+            <span><Minus size={15} /></span>
+            <span><Square size={12} /></span>
+            <span><X size={15} /></span>
+          </div>
+        )}
       </header>
 
       {!p.hideChrome && (

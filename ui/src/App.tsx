@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
 import { purgeOld, startHeartbeat } from './shell/recovery';
@@ -8,7 +8,8 @@ import Slide from './apps/Slide';
 import { ToastHost } from './shell/ui';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, getWinMode } from './shell/docs';
-import { fromDropped, openFile, FT, type OpenedFile } from './shell/files';
+import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
+import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
 import { appOfName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -41,7 +42,7 @@ export default function App() {
   const cur = docs.find((d) => d.id === active);
   useEffect(() => {
     location.hash = cur ? cur.app : 'center';
-    document.title = cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center';
+    setWindowTitle(cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center');
   }, [cur]);
 
   const nextName = (app: DocApp, baseName?: string) => {
@@ -50,7 +51,7 @@ export default function App() {
     let n = 1; while (docs.some((d) => d.name === `${base}_${n}${EXT[app]}`)) n++;
     return `${base}_${n}${EXT[app]}`;
   };
-  const openInWindow = (d: OpenDoc) => window.open(urlFor(d), '_blank', 'popup=yes,width=1280,height=820');
+  const openInWindow = (d: OpenDoc) => openAppWindow(urlFor(d), `${d.name} – ${APPS[d.app].name}`);
   const openDoc = (app: DocApp, name?: string, file?: OpenedFile, template?: string) => {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
     if (existing) { setActive(existing.id); return; }
@@ -70,6 +71,9 @@ export default function App() {
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
+    if (isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) {
+      try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
+    } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);
     const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f);
   };
@@ -80,16 +84,48 @@ export default function App() {
     const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } };
     const drop = async (e: DragEvent) => { const fs = Array.from(e.dataTransfer?.files ?? []); if (!fs.length) return; e.preventDefault(); for (const f of fs) openExternal(await fromDropped(f)); };
     window.addEventListener('dragover', over); window.addEventListener('drop', drop);
-    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+    // bản cài đặt: kéo thả từ hệ điều hành có đường dẫn thật → Lưu ghi đè đúng tệp
+    const off = onFileDrop((paths) => { void openPaths(paths); });
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); off(); };
   });
+  /** Mở các tệp theo đường dẫn (bản cài đặt): kéo thả, bấm đúp tệp trong Finder/Explorer */
+  const openPaths = async (paths: string[]) => {
+    for (const p of paths) {
+      if (!appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
+      try { openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${p}: ${String(e)}`); }
+    }
+  };
+  // vỏ ứng dụng máy tính: menu, tệp do hệ điều hành gửi tới, hỏi khi đóng cửa sổ
+  useEffect(() => {
+    setOpenPathsHandler((p) => void openPaths(p));
+    setMenuHandler((id) => {
+      const app = /^new-(writer|sheet|slide)$/.exec(id)?.[1] as DocApp | undefined;
+      if (app) openDoc(app);
+      else if (id === 'open') void openAny();
+      else if (id === 'center') setActive('center');
+      else if (id === 'save') sendShortcut('s');
+      else if (id === 'save-as') sendShortcut('S', { shift: true });
+      else if (id === 'print') sendShortcut('p');
+      else if (id === 'zoom-in') zoomWindow(0.1);
+      else if (id === 'zoom-out') zoomWindow(-0.1);
+      else if (id === 'zoom-reset') zoomWindow('reset');
+      else if (id === 'fullscreen') void toggleFullscreen();
+      else if (id === 'about') notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`);
+    });
+    return () => { setMenuHandler(undefined); setOpenPathsHandler(undefined); };
+  });
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  useEffect(() => onCloseRequested(() => docsRef.current.filter((d) => d.dirty).map((d) => d.name)), []);
+  useEffect(() => { void takePendingFiles().then((p) => { if (p.length) void openPaths(p); }); }, []);
   // nhắc khi đóng cửa sổ còn tệp chưa lưu
   useEffect(() => {
     const bu = (e: BeforeUnloadEvent) => { if (docs.some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', bu); return () => window.removeEventListener('beforeunload', bu);
   }, [docs]);
-  const closeDoc = (id: number) => {
+  const closeDoc = async (id: number) => {
     const d = docs.find((x) => x.id === id);
-    if (d?.dirty && !window.confirm(`“${d.name}” có thay đổi chưa lưu. Đóng và bỏ thay đổi?`)) return;
+    if (d?.dirty && !(await askConfirm(`“${d.name}” có thay đổi chưa lưu. Đóng và bỏ thay đổi?`, 'Đóng không lưu', 'Quay lại'))) return;
     setDocs((x) => {
       const i = x.findIndex((d) => d.id === id);
       const rest = x.filter((d) => d.id !== id);

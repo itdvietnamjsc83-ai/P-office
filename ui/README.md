@@ -1,7 +1,7 @@
-# P.OFFICE – bản dựng giao diện 0.5
+# P.OFFICE – mã nguồn ứng dụng (bản 1.0.0)
 
 Bản giao diện chạy được theo kế hoạch dự thảo 2.8 (bố cục Ribbon), viết bằng React + TypeScript (Vite).
-Chưa đóng gói Tauri, chưa đọc/ghi DOCX/XLSX/PPTX thật: dữ liệu là dữ liệu mẫu.
+Xem README ở thư mục gốc để dựng và đóng gói; phần dưới đây là ghi chú cấu trúc từ các bản dựng trước.
 
 ## Chạy thử
 ```
