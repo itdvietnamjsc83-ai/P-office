@@ -917,6 +917,7 @@ BL([
 ])
 P('Số bản sau đợt sửa: 1.0.1 (gói chạy thử dựng lại trên GitHub Actions cho ba hệ điều hành khi người dùng báo “build”).')
 P('Sau khi dựng gói 1.0.1 (dự thảo 3.14): Sheet › Ẩn hàng trước đây chỉ làm hàng co lại khoảng 17 px chứ không ẩn (hàng bảng không co được dưới chiều cao chữ) – nay hàng ẩn được bỏ hẳn khỏi lưới như Lọc, số hàng hai bên chỗ ẩn có đường kép như Excel, phím mũi tên nhảy qua hàng ẩn, in bỏ qua hàng ẩn; Hiện hàng trả lại. Ghi/đọc XLSX vẫn là hidden="1". Đưa chuột vào tiêu đề cột hiện mũi tên đen chỉ xuống, vào số hàng hiện mũi tên chỉ sang phải như Excel (bấm để chọn cả cột/hàng). Số bản: 1.0.2.')
+P('Sau gói 1.0.2: Writer – thước lệch khỏi trang khi bật Xem › Đường lưới bảng (mặc định bật): lớp hiển thị lưới bảng trùng tên với bảng chọn kích thước bảng nên vùng tài liệu bị dàn thành lưới 10 cột, trang dạt sang phải; đã đổi tên lớp. Thước và trang nay cùng rộng theo vùng cuộn và cùng căn giữa ở mọi mức thu phóng; cửa sổ hẹp hơn trang thì cuộn ngang được tới mép trái trang (trước đây trang tràn mất mép trái).')
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')

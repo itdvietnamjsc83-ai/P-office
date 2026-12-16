@@ -648,6 +648,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .pp-clone .doc { zoom: 1 !important; }
 .ruler.sticky { position: sticky; top: -18px; z-index: 15; margin: -18px 0 14px; justify-content: center; border-bottom: 1px solid var(--line); }
 .ruler.sticky .ruler-in { margin-left: 0; }
+/* Thước và trang luôn cùng trục: cả hai rộng ít nhất bằng vùng cuộn và nở theo trang khi cửa sổ hẹp hơn trang
+   (trước đây trang tràn ra mép trái không cuộn tới được, còn thước co lại nên lệch khỏi trang) */
+.writer-scroll > .ruler.sticky, .writer-scroll > .doc { width: max-content; min-width: 100%; box-sizing: border-box; }
+.ruler.sticky .ruler-in { flex: none; }
 .pp-clone .crop, .pp-clone .bounds, .pp-clone .cmt-icons, .pp-clone .ruled, .pp-clone .ruled-lines, .pp-clone .brk span, .pp-clone .brk::before, .pp-clone .ln-layer { display: none !important; }
 .pp-clone .ed p::after, .pp-clone .ed h1::after, .pp-clone .ed h2::after, .pp-clone .ed h3::after, .pp-clone .ed li::after { content: none !important; }
 .pp-clone .hf { outline: none !important; } .pp-clone .tsel { background: none !important; } .pp-clone .focus { outline: none !important; }
@@ -1332,8 +1336,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* viền chéo ô bảng; đường lưới bảng không viền (Xem đường lưới bảng) */
 .ed td[data-diag="down"], .ed th[data-diag="down"] { background-image: linear-gradient(to top right, transparent calc(50% - 0.6px), #000 calc(50% - 0.6px), #000 calc(50% + 0.6px), transparent calc(50% + 0.6px)); }
 .ed td[data-diag="up"], .ed th[data-diag="up"] { background-image: linear-gradient(to bottom right, transparent calc(50% - 0.6px), #000 calc(50% - 0.6px), #000 calc(50% + 0.6px), transparent calc(50% + 0.6px)); }
-.tgrid .ed td[style*="none"], .tgrid .ed th[style*="none"] { outline: 1px dashed rgba(60, 129, 181, 0.45); outline-offset: -1px; }
-@media print { .tgrid .ed td, .tgrid .ed th { outline: none !important; } }
+/* Đường lưới bảng (Xem › Đường lưới bảng). Tên lớp riêng: lớp .tgrid là bảng chọn kích thước bảng (lưới 10 cột) –
+   dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
+.tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dashed rgba(60, 129, 181, 0.45); outline-offset: -1px; }
+@media print { .tbl-lines .ed td, .tbl-lines .ed th { outline: none !important; } }
 .pm-ico > svg { width: 32px; height: 32px; }
 /* hộp thoại Viền trang: chọn độ dày, viền họa tiết, họa tiết góc bằng hình mẫu */
 .bd-widths, .bd-arts, .bd-corners { display: flex; flex-wrap: wrap; gap: 4px; }

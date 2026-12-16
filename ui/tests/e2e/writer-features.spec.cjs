@@ -60,4 +60,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.pop-menu >> text=Chữ bao quanh ảnh (hình vuông)');
   expect.equal(await page.$eval('.body-ed img#im1', (i) => i.dataset.wrap + '/' + i.style.float), 'square/left');
   await page.screenshot({ path: join(out, 'writer-features.png') });
+
+  step('Thước thẳng hàng với trang (Đường lưới bảng bật, cửa sổ rộng và hẹp)');
+  const edges = () => page.evaluate(() => { const r = document.querySelector('.ruler-in').getBoundingClientRect(), p = document.querySelector('.body-sec .sheet, .body-sec').getBoundingClientRect(); return `${Math.round(r.left - p.left)}|${Math.round(r.width - p.width)}`; });
+  expect.ok(await page.$eval('.doc', (d) => d.classList.contains('tbl-lines') && getComputedStyle(d).display === 'flex'), 'trang không bị lớp lưới bảng biến thành lưới 10 cột');
+  expect.equal(await edges(), '0|0', 'thước khớp mép trang');
+  const vp = page.viewportSize(); await page.setViewportSize({ width: 900, height: vp.height }); await page.waitForTimeout(200);
+  expect.equal(await edges(), '0|0', 'thước khớp mép trang khi cửa sổ hẹp hơn trang');
+  await page.setViewportSize(vp);
 };
