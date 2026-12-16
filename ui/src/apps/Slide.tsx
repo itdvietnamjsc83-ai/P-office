@@ -25,7 +25,8 @@ import {
   makeLayouts, newAnim, newTransition, timeline, uid, type Anim, type AnimClass, type HF, type Layout, type Master, type Ph,
   type Shape, type ShowSetup, type SlideT, type SlideSize, type Comment, DEFAULT_SIZE, SIZE_PRESETS,
 } from './slide/model';
-import { SlideView, chartTheme, type Deck } from './slide/SlideView';
+import { SlideView, chartTheme, phRichOf, type Deck } from './slide/SlideView';
+import { plainOf, restyleRich, paraText } from './slide/rich';
 import { slidePrintPages, SLIDE_PRINT_LAYOUTS, type SlidePrintLayout } from './slide/print';
 import { runPrint } from '../shell/print';
 import type { PrintOpts } from '../shell/print-opts';
@@ -83,6 +84,19 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const fontList = useFontList();
   const [slides, setSlides] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
+  /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
+     kéo chuột liên tục (di chuyển/đổi cỡ) gộp thành một bước */
+  const hist = useRef<{ past: { slides: SlideT[]; cur: number }[]; future: { slides: SlideT[]; cur: number }[]; last: SlideT[] | null; lastCur: number; skip: boolean; gesture: number }>({ past: [], future: [], last: null, lastCur: 0, skip: false, gesture: 0 });
+  useEffect(() => {
+    const h = hist.current;
+    if (h.last && h.last !== slides && !h.skip) {
+      if (h.gesture !== 2) { h.past.push({ slides: h.last, cur: h.lastCur }); if (h.past.length > 100) h.past.shift(); }
+      if (h.gesture === 1) h.gesture = 2;
+      h.future = [];
+    }
+    h.skip = false; h.last = slides; h.lastCur = cur;
+  }, [slides]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { hist.current.lastCur = cur; }, [cur]);
   const [multi, setMulti] = useState<Set<number>>(new Set());
   const [objSel, setObjSel] = useState<string | null>(null);
   /** thumb: menu chuột phải của trang chiếu – dựng lại sau khi đã chọn trang vừa bấm (lệnh tác động đúng trang đó) */
@@ -138,6 +152,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       void dprops.load(f.data);
       const x = await readPptx(f.data);
       setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf); setSlideSize(x.canvas);
+      hist.current = { past: [], future: [], last: null, lastCur: 0, skip: true, gesture: 0 };
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
       setDocKeep({ keep: x.keep, objs: x.objs, layoutParts: x.layoutParts, masterPart: x.masterPart, size: x.size, scale: x.scale, offX: x.offX, offY: x.offY });
       setUnsupported(x.unsupported); setDocTitle(x.title);
@@ -214,12 +229,37 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const layoutOf = (x: SlideT) => layouts.find((l) => l.id === x.layout) ?? layouts[0];
 
   /* ---------- thao tác trang chiếu ---------- */
+  const bulletsRef = useRef<((kind: 'ul' | 'ol') => void) | null>(null);
+  const undoRedo = (redo: boolean) => {
+    // đang gõ trong khung chữ: hoàn tác thao tác gõ của chính khung đó
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae?.isContentEditable) { document.execCommand(redo ? 'redo' : 'undo'); return; }
+    const h = hist.current;
+    const from = redo ? h.future : h.past, to = redo ? h.past : h.future;
+    const st = from.pop();
+    if (!st) { notify(redo ? 'Không còn thao tác để làm lại.' : 'Không còn thao tác để hoàn tác.'); return; }
+    to.push({ slides, cur });
+    h.skip = true;
+    setSlides(st.slides); setCur(Math.min(st.cur, st.slides.length - 1)); setObjSel(null);
+  };
   const patch = (p: Partial<SlideT>, i = cur) => setSlides((ss) => ss.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const patchSel = (fn: (x: SlideT) => Partial<SlideT>) => {
     const set = multi.size > 1 ? multi : new Set([cur]);
     setSlides((ss) => ss.map((x, k) => (set.has(k) ? { ...x, ...fn(x) } : x)));
   };
-  const patchShape = (id: string, p: Partial<Shape>) => patch({ shapes: s.shapes.map((x) => (x.id === id ? { ...x, ...p } : x)) });
+  /** chữ nhiều định dạng (tệp PowerPoint): Kiểu nhanh/Chép định dạng đổi màu, cỡ, đậm, nghiêng của chữ thì áp cho mọi đoạn chữ */
+  const withRichStyle = (sh: Shape, p: Partial<Shape>): Shape => {
+    if (!sh.rich || p.rich) return sh;
+    const r0 = sh.rich.paras.flatMap((x) => x.runs)[0];
+    const st: Parameters<typeof restyleRich>[1] = {};
+    if (p.textColor !== undefined && p.textColor !== r0?.color) st.color = p.textColor;
+    if (p.textSize !== undefined && p.textSize !== r0?.sz) st.sz = p.textSize;
+    if (p.bold !== undefined && p.bold !== !!r0?.b) st.b = p.bold;
+    if (p.italic !== undefined && p.italic !== !!r0?.i) st.i = p.italic;
+    if (p.font !== undefined && p.font !== r0?.font) st.font = p.font;
+    return Object.keys(st).length ? { ...sh, rich: restyleRich(sh.rich, st) } : sh;
+  };
+  const patchShape = (id: string, p: Partial<Shape>) => patch({ shapes: s.shapes.map((x) => (x.id === id ? withRichStyle({ ...x, ...p }, p) : x)) });
   const select = (i: number, e?: React.MouseEvent) => {
     if (e?.ctrlKey || e?.metaKey) { const n = new Set(multi.size ? multi : [cur]); if (n.has(i)) n.delete(i); else n.add(i); setMulti(n); setCur(i); }
     else if (e?.shiftKey) { const a = Math.min(cur, i), b = Math.max(cur, i); setMulti(new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k))); setCur(i); }
@@ -273,6 +313,25 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const BUL = /^(\s*)(?:[•–\-▪]\s|\d+[.)]\s)?(.*)$/;
   const bullets = (kind: 'ul' | 'ol') => {
     const key = objSel === 'body2' ? 'body2' : objSel === 'title' ? 'title' : 'body';
+    // đang gõ trong khung chữ: ghi phần vừa gõ trước rồi mới đổi dấu đầu dòng
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae?.classList.contains('rt') && ae.isContentEditable) { ae.blur(); setTimeout(() => bulletsRef.current?.(kind), 0); return; }
+    // tệp PowerPoint: bật/tắt dấu đầu dòng của đoạn (giữ định dạng), như PowerPoint
+    const lay = layouts.find((l) => l.id === s.layout);
+    const r = phRichOf(s, key, lay);
+    if (r) {
+      const want = (bu: (typeof r.paras)[number]['bu']) => (kind === 'ul' ? !!bu && !bu.auto : !!bu?.auto);
+      const all = r.paras.every((p) => !paraText(p).trim() || want(p.bu));
+      const ind = 27 * r.ptPx; // 342900 EMU như PowerPoint
+      const paras = r.paras.map((p) => {
+        if (all) return { ...p, bu: null };
+        const bu = kind === 'ul' ? { ch: '•', font: 'Arial' } : { auto: 'arabicPeriod', start: 1 };
+        return p.indent < 0 ? { ...p, bu } : { ...p, bu, marL: p.marL + ind, indent: -ind };
+      });
+      const nr = { ...r, paras };
+      patch({ [key]: plainOf(nr), phRich: { ...s.phRich, [key]: nr } } as Partial<SlideT>);
+      return;
+    }
     const lines = (s[key] || '').split('\n');
     const has = (l: string) => (kind === 'ul' ? /^\s*[•▪]\s/.test(l) : /^\s*\d+[.)]\s/.test(l));
     const all = lines.every((l) => !l.trim() || has(l));
@@ -280,6 +339,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const out = lines.map((l) => { const m = BUL.exec(l)!; const ind = m[1], t = m[2]; if (!t.trim()) return l; if (all) return ind + t; n++; return ind + (kind === 'ul' ? '• ' : `${n}. `) + t; });
     patch({ [key]: out.join('\n') } as Partial<SlideT>);
   };
+  bulletsRef.current = bullets;
   const arrange = (how: 'front' | 'back' | 'fwd' | 'bwd') => {
     const sh = curShape(); if (!sh) return notify('Chọn một đối tượng.');
     const a = s.shapes.filter((x) => x.id !== sh.id); const i = s.shapes.indexOf(sh);
@@ -488,6 +548,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'c') { e.preventDefault(); copy(); }
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'x') { e.preventDefault(); cut(); }
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'v') { e.preventDefault(); paste(); }
+      if ((e.ctrlKey || e.metaKey) && !inText && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) { e.preventDefault(); undoRedo(e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h' && !e.shiftKey) { e.preventDefault(); setDlg('find'); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); setDlg('find'); }
     };
@@ -866,7 +927,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {preview && previewTl ? (
             <SlideView key={preview.key} s={s} deck={deck} scale={scale} num={cur + 1} animOf={(t) => animStyle(previewTl.items, t, previewTl.groups, previewTl.groupLen, true)} />
           ) : (
-            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} badges={animPane && !selPane && !cmtPane ? badges : undefined}
+            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
               onCell={setCell} onCellFocus={(id, r, c) => setCellSel({ id, r, c })} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}
@@ -918,8 +979,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         theme={uiTheme}
         setTheme={setTheme}
         onHome={onHome}
-        onUndo={() => document.execCommand('undo')}
-        onRedo={() => document.execCommand('redo')}
+        onUndo={() => undoRedo(false)}
+        onRedo={() => undoRedo(true)}
       >
         {center}
       </Shell>

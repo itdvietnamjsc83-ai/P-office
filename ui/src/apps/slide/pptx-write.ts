@@ -5,13 +5,63 @@
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
 import JSZip from 'jszip';
-import { REL, at, dropNs, b64ToBytes, esc, escT, imageSize, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
+import { REL, at, atn, dropNs, b64ToBytes, esc, escT, imageSize, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
 import type { ChartSpec } from '../writer/chart';
 import { timeline } from './model';
 import { CANVAS_H, CANVAS_W } from './pptx-read';
 import { chartXml } from '../ooxml/chart-xml';
+import { richFromPlain, richPrint, richXml } from './rich';
+
+const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main', A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main', R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+/** a:txBody/p:txBody sinh từ Rich → phần tử DOM để thay vào XML gốc */
+const richEl = (doc: Document, xml: string): Element => doc.importNode(parseXml(xml.replace(/^<p:txBody/, `<p:txBody xmlns:p="${P_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}"`)).documentElement, true);
+/** vá XML gốc của hình: chỉ đổi phần người dùng đã sửa (vị trí, màu tô, màu viền, chữ, ẩn) – còn lại giữ nguyên */
+function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w' | 'h') => number, txBody: () => string | undefined): string {
+  const o: unknown[] | undefined = sh.orig ? JSON.parse(sh.orig) : undefined;
+  const boxCh = !o || o[0] !== sh.x || o[1] !== sh.y || o[2] !== sh.w || o[3] !== sh.h || (o[4] ?? 0) !== (sh.rot ?? 0) || o[9] !== !!sh.flipH || o[10] !== !!sh.flipV;
+  const fillCh = !!o && o[5] !== sh.fill, lineCh = !!o && o[6] !== sh.stroke;
+  const textCh = !!o && (o[7] !== (sh.text ?? '') || o[8] !== (sh.rich ? richPrint(richFromPlain(sh.rich, sh.text ?? '')) : ''));
+  const hidCh = !!sh.hidden !== /<p:cNvPr\b[^>]*\shidden="(1|true)"/.test(raw);
+  if (!boxCh && !fillCh && !lineCh && !textCh && !hidCh) return raw;
+  const doc = parseXml(raw); const root = doc.documentElement;
+  if (doc.getElementsByTagName('parsererror').length) return raw;
+  const first = (el: Element | null, name: string) => (el ? Array.from(el.getElementsByTagNameNS('*', name))[0] ?? null : null);
+  const spPr = kid(root, 'spPr') ?? kid(root, 'grpSpPr');
+  if (boxCh) {
+    const xf = first(root, 'xfrm');
+    if (xf) {
+      const off = kid(xf, 'off'), ext = kid(xf, 'ext');
+      // chỉ ghi trục đã đổi (dời theo độ lệch) – trục không đổi giữ nguyên số EMU gốc, không làm tròn theo px
+      const mv = (el: Element | null, attr: string, i: number, v: number, axis: 'x' | 'y' | 'w' | 'h') => { if (!el || (o && o[i] === v)) return; const was = atn(el, attr); const pv = o ? (o[i] as number) : undefined; el.setAttribute(attr, String(was !== undefined && pv !== undefined ? Math.max(axis === 'w' || axis === 'h' ? 0 : -Infinity, was + emu(v, axis === 'x' || axis === 'y' ? 'w' : axis) - emu(pv, axis === 'x' || axis === 'y' ? 'w' : axis)) : emu(v, axis))); };
+      mv(off, 'x', 0, sh.x, 'x'); mv(off, 'y', 1, sh.y, 'y'); mv(ext, 'cx', 2, sh.w, 'w'); mv(ext, 'cy', 3, sh.h, 'h');
+      if (sh.rot) xf.setAttribute('rot', String(Math.round(sh.rot * 60000))); else xf.removeAttribute('rot');
+      if (sh.flipH) xf.setAttribute('flipH', '1'); else xf.removeAttribute('flipH');
+      if (sh.flipV) xf.setAttribute('flipV', '1'); else xf.removeAttribute('flipV');
+    }
+  }
+  const FILL = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
+  const solidEl = (c: string) => { const h = hex(c); if (!h || c === 'transparent') return doc.createElementNS(A_NS, 'a:noFill'); const sf = doc.createElementNS(A_NS, 'a:solidFill'); const v = doc.createElementNS(A_NS, 'a:srgbClr'); v.setAttribute('val', h); sf.appendChild(v); return sf; };
+  if (fillCh && spPr) {
+    Array.from(spPr.children).filter((c) => FILL.includes(c.localName)).forEach((c) => c.remove());
+    const after = Array.from(spPr.children).find((c) => ['ln', 'effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null;
+    spPr.insertBefore(solidEl(sh.fill), after);
+  }
+  if (lineCh && spPr) {
+    let ln = kid(spPr, 'ln');
+    if (!ln) { ln = doc.createElementNS(A_NS, 'a:ln'); spPr.insertBefore(ln, Array.from(spPr.children).find((c) => ['effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null); }
+    Array.from(ln.children).filter((c) => FILL.includes(c.localName)).forEach((c) => c.remove());
+    ln.insertBefore(solidEl(sh.stroke), ln.firstChild);
+  }
+  if (textCh) {
+    const x = txBody();
+    if (x) { const nb = richEl(doc, x); const old = kid(root, 'txBody'); if (old) root.replaceChild(nb, old); else root.insertBefore(nb, kid(root, 'extLst')); }
+  }
+  if (hidCh) { const nv = first(root, 'cNvPr'); if (sh.hidden) nv?.setAttribute('hidden', '1'); else nv?.removeAttribute('hidden'); }
+  return new XMLSerializer().serializeToString(root);
+}
+const hasRelRef = (xml: string) => /\br:(embed|id|link|pict|dm|lo|qs|cs)="[^"]+"/.test(xml);
 
 export interface PptxModel {
   slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; title?: string;
@@ -20,7 +70,9 @@ export interface PptxModel {
   canvas?: { w: number; h: number };
   keep?: Uint8Array; objs?: Record<string, string>; layoutParts?: Record<string, string>; masterPart?: string;
 }
-type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' | 'h') => number; pt: (px: number) => number; media: { path: string; data: Uint8Array }[]; mediaN: number; ctDefaults: Set<string>; layoutRef: (id: string) => string; extra: Record<string, string>; chartN: number; slidePart: (n: number) => string | undefined };
+type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' | 'h') => number; pt: (px: number) => number; media: { path: string; data: Uint8Array }[]; mediaN: number; ctDefaults: Set<string>; layoutRef: (id: string) => string; extra: Record<string, string>; chartN: number; slidePart: (n: number) => string | undefined;
+  /** phần trang chiếu đang ghi và có giữ quan hệ (rels) gốc không – XML gốc có r:id chỉ dùng được khi giữ */
+  cur: { part: string; kept: boolean } };
 
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 const hex = (c: string) => { const m = c.trim().match(/^#?([0-9a-f]{6})/i); if (m) return m[1].toUpperCase(); const m3 = c.trim().match(/^#([0-9a-f]{3})$/i); if (m3) return m3[1].split('').map((x) => x + x).join('').toUpperCase(); const r = c.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/); return r ? [r[1], r[2], r[3]].map((x) => (+x).toString(16).padStart(2, '0')).join('').toUpperCase() : undefined; };
@@ -60,12 +112,17 @@ function shapeXml(c: Ctx, sh: Shape, id: number, slideRels: Rel[], nextRel: () =
 function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: Rel[], nextRel: () => string): string {
   const x = c.emu(sh.x, 'x'), y = c.emu(sh.y, 'y'), w = c.emu(sh.w, 'w'), h = c.emu(sh.h, 'h');
   const xfrm = `<a:xfrm${sh.rot ? ` rot="${Math.round(sh.rot * 60000)}"` : ''}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
-  if (sh.kind === 'keep' && sh.kobj && c.m.objs?.[sh.kobj] && c.m.keep) return c.m.objs[sh.kobj];
-  const unchanged = sh.kind === 'table' ? sh.orig === JSON.stringify({ rows: sh.rows, colW: sh.colW, hdr: sh.hdr }) : sh.kind === 'chart' ? sh.orig === JSON.stringify(sh.chart) : true;
-  if (sh.kobj && c.m.objs?.[sh.kobj] && c.m.keep && sh.kind !== 'keep' && unchanged) {
-    // đối tượng gốc không sửa nội dung (hoặc hình dạng chưa vẽ đúng): giữ XML, chỉ cập nhật vị trí/kích thước
-    return withXfrm(c.m.objs[sh.kobj], xfrm);
-  }
+  const raw0 = sh.kobj && c.m.keep ? c.m.objs?.[sh.kobj] : undefined;
+  // XML gốc có quan hệ (ảnh, biểu đồ…) chỉ dùng lại trên đúng trang chiếu gốc còn giữ rels
+  const raw = raw0 && (!hasRelRef(raw0) || !sh.kpart || (c.cur.kept && sh.kpart === c.cur.part)) ? raw0 : undefined;
+  if (raw && (sh.kind === 'table' || sh.kind === 'chart')) {
+    const unchanged = sh.kind === 'table' ? sh.orig === JSON.stringify({ rows: sh.rows, colW: sh.colW, hdr: sh.hdr }) : sh.orig === JSON.stringify(sh.chart);
+    if (unchanged) return withXfrm(raw, xfrm);
+  } else if (raw && sh.orig) {
+    // hình/ảnh/nhóm đọc từ tệp: giữ XML gốc, chỉ vá phần đã sửa
+    return patchRaw(raw, sh, c.emu, () => (sh.rich ? richXml(richFromPlain(sh.rich, sh.text ?? '')) : sh.text ? txBody(sh.text, { bullet: false }) : undefined));
+  } else if (raw) return sh.kind === 'keep' ? raw : withXfrm(raw, xfrm);
+  if (sh.kind === 'keep' && raw0) return '';
   if (sh.kind === 'table' && sh.rows) return tableXml(c, sh, id, name, x, y, w, h);
   if (sh.kind === 'chart' && sh.chart) {
     const path = `ppt/charts/chart${++c.chartN}.xml`;
@@ -92,8 +149,13 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
   const isText = sh.kind === 'text';
   const fill = isText || sh.fill === 'transparent' ? '<a:noFill/>' : solid(sh.fill);
   const ln = isText || !sh.stroke || sh.stroke === 'transparent' ? '<a:ln><a:noFill/></a:ln>' : `<a:ln w="25400">${solid(sh.stroke)}</a:ln>`;
+  const avLst = sh.adj?.length ? `<a:avLst>${sh.adj.map((v, i) => `<a:gd name="adj${sh.adj!.length > 1 ? i + 1 : ''}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst>` : '<a:avLst/>';
+  if (sh.rich && sh.text) {
+    const tx = richXml(richFromPlain(sh.rich, sh.text)).replace(/\s+r:id="[^"]*"/g, '');
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}">${avLst}</a:prstGeom>${fill}${ln}</p:spPr>${tx}</p:sp>`;
+  }
   const txt = sh.text ? txBody(sh.text, { size: sh.textSize ?? (isText ? 18 : 14), color: sh.textColor ?? (isText ? undefined : '#1e293b'), align: sh.textAlign ?? (isText ? 'left' : 'center'), bold: sh.bold, italic: sh.italic, font: sh.font, bullet: false }, `<a:bodyPr wrap="square" rtlCol="0" anchor="${isText ? 't' : 'ctr'}"><a:normAutofit/></a:bodyPr>`) : '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="vi-VN"/></a:p></p:txBody>';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}"><a:avLst/></a:prstGeom>${fill}${ln}</p:spPr>${txt}</p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}">${avLst}</a:prstGeom>${fill}${ln}</p:spPr>${txt}</p:sp>`;
 }
 
 /* ---------- bảng ---------- */
@@ -215,34 +277,77 @@ async function layoutPhOf(zip: JSZip, part: string | undefined): Promise<LayoutP
 function slideXml(c: Ctx, s: SlideT, layout: Layout, lph: LayoutPh, slideRels: Rel[], nextRel: () => string, num: number): string {
   const m = c.m.master;
   let id = 1;
-  const spid = new Map<string, number>();
-  const tree: string[] = [];
+  // mục của cây hình theo thứ tự lớp; raw = XML gốc (giữ số hiệu gốc để hiệu ứng gốc vẫn trỏ đúng)
+  type Item = { key: string; xml: string; raw: boolean };
+  const items: Item[] = [];
+  const phItems = new Map<string, Item>();
   const phSp = (type: string | undefined, idx: string | undefined, key: 'title' | 'body' | 'body2', ph: Ph | undefined, text: string) => {
-    const sid = ++id; spid.set(key, sid);
+    const sid = ++id;
+    const raw0 = c.m.keep ? s.phRaw?.[key] : undefined;
+    const rich = s.phRich?.[key] ? richFromPlain(s.phRich[key]!, text) : layout.phRich?.[key] && text ? richFromPlain(layout.phRich[key]!, text) : undefined;
+    if (raw0 && c.cur.kept || (raw0 && !hasRelRef(raw0))) {
+      // chỗ giữ chỗ gốc: giữ nguyên XML (vị trí riêng, định dạng), chỉ thay phần chữ nếu đã sửa
+      let xml = raw0;
+      if (rich && richPrint(rich) !== s.phOrig?.[key]) {
+        const doc = parseXml(raw0); const root = doc.documentElement; const nb = richEl(doc, richXml(rich));
+        const old = kid(root, 'txBody'); if (old) root.replaceChild(nb, old); else root.appendChild(nb);
+        xml = new XMLSerializer().serializeToString(root);
+      }
+      phItems.set(key, { key, xml: dropNs(xml, NS), raw: true });
+      return;
+    }
     const nv = `<p:nvPr><p:ph${type && type !== 'obj' ? ` type="${type}"` : ''}${idx ? ` idx="${idx}"` : ''}/></p:nvPr>`; // không có type = khung nội dung chung (obj), khớp bố cục theo idx
     // tệp mới: vị trí theo bố cục của P.Office; tệp đã mở: kế thừa từ bố cục gốc
     const xfrm = !c.m.keep && ph ? `<a:xfrm><a:off x="${c.emu(ph.x, 'x')}" y="${c.emu(ph.y, 'y')}"/><a:ext cx="${c.emu(ph.w, 'w')}" cy="${c.emu(ph.h, 'h')}"/></a:xfrm>` : '';
     const o = key === 'title' ? { bullet: false as const, align: ph?.align } : {};
-    tree.push(`<p:sp><p:nvSpPr><p:cNvPr id="${sid}" name="${key === 'title' ? 'Tiêu đề' : 'Nội dung'} ${sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>${nv}</p:nvSpPr><p:spPr>${xfrm}</p:spPr>${txBody(text, o)}</p:sp>`);
+    const body = rich ? richXml(rich) : txBody(text, o);
+    phItems.set(key, { key, xml: `<p:sp><p:nvSpPr><p:cNvPr id="${sid}" name="${key === 'title' ? 'Tiêu đề' : 'Nội dung'} ${sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>${nv}</p:nvSpPr><p:spPr>${xfrm}</p:spPr>${body}</p:sp>`, raw: false });
   };
   const phOf = (t: Ph['type']) => layout.ph.find((p) => p.type === t);
   const isTitleLayout = layout.kind === 'title';
-  phSp(lph.title?.type ?? (isTitleLayout ? 'ctrTitle' : 'title'), lph.title?.idx, 'title', phOf('title'), s.title);
-  if (phOf('body') || lph.bodies[0] || s.body) phSp(lph.bodies[0] ? lph.bodies[0].type : isTitleLayout ? 'subTitle' : 'body', lph.bodies[0]?.idx ?? '1', 'body', phOf('body'), s.body);
-  if (phOf('body2') || lph.bodies[1] || s.body2) phSp(lph.bodies[1] ? lph.bodies[1].type : 'body', lph.bodies[1]?.idx ?? '2', 'body2', phOf('body2'), s.body2);
+  if (phOf('title') || lph.title || s.title || s.phRaw?.title) phSp(lph.title?.type ?? (isTitleLayout ? 'ctrTitle' : 'title'), lph.title?.idx, 'title', phOf('title'), s.title);
+  if (phOf('body') || lph.bodies[0] || s.body || s.phRaw?.body) phSp(lph.bodies[0] ? lph.bodies[0].type : isTitleLayout ? 'subTitle' : 'body', lph.bodies[0]?.idx ?? '1', 'body', phOf('body'), s.body);
+  if (phOf('body2') || lph.bodies[1] || s.body2 || s.phRaw?.body2) phSp(lph.bodies[1] ? lph.bodies[1].type : 'body', lph.bodies[1]?.idx ?? '2', 'body2', phOf('body2'), s.body2);
+  // chỗ giữ chỗ đứng trước mọi hình (hoặc ngay sau hình gốc đứng trước nó trong tệp)
+  const after = (k: string) => { const a = s.phAfter?.[k as 'title']; return a && s.shapes.some((x) => x.id === a) ? a : ''; };
+  for (const [k, it] of phItems) if (!after(k)) items.push(it);
   // chân trang
   const hf = c.m.hf;
   if (layout.showFooter && !(hf.notOnTitle && isTitleLayout)) {
     const foot = (type: 'dt' | 'ftr' | 'sldNum', idx: string | undefined, inner: string, pos: [number, number, number, number]) => {
       const sid = ++id;
       const xfrm = !c.m.keep ? `<a:xfrm><a:off x="${c.emu(pos[0], 'x')}" y="${c.emu(pos[1], 'y')}"/><a:ext cx="${c.emu(pos[2], 'w')}" cy="${c.emu(pos[3], 'h')}"/></a:xfrm>` : '';
-      tree.push(`<p:sp><p:nvSpPr><p:cNvPr id="${sid}" name="${type} ${sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="${type}" sz="half" idx="${idx ?? (type === 'dt' ? 10 : type === 'ftr' ? 11 : 12)}"/></p:nvPr></p:nvSpPr><p:spPr>${xfrm}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${type === 'dt' ? 'l' : type === 'ftr' ? 'ctr' : 'r'}"/>${inner}</a:p></p:txBody></p:sp>`);
+      items.push({ key: type, xml: `<p:sp><p:nvSpPr><p:cNvPr id="${sid}" name="${type} ${sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="${type}" sz="half" idx="${idx ?? (type === 'dt' ? 10 : type === 'ftr' ? 11 : 12)}"/></p:nvPr></p:nvSpPr><p:spPr>${xfrm}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${type === 'dt' ? 'l' : type === 'ftr' ? 'ctr' : 'r'}"/>${inner}</a:p></p:txBody></p:sp>`, raw: false });
     };
     if (hf.date && (lph.dt || !c.m.keep)) foot('dt', lph.dt, hf.dateAuto ? `<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="datetime1"><a:rPr lang="vi-VN" sz="1200"/><a:t>${escT(new Date().toLocaleDateString('vi-VN'))}</a:t></a:fld>` : `<a:r><a:rPr lang="vi-VN" sz="1200"/><a:t>${escT(hf.dateFixed)}</a:t></a:r>`, [40, 500, 260, 30]);
     if (hf.footer && (lph.ftr || !c.m.keep)) foot('ftr', lph.ftr, `<a:r><a:rPr lang="vi-VN" sz="1200"/><a:t>${escT(hf.footerText)}</a:t></a:r>`, [330, 500, 300, 30]);
     if (hf.num && (lph.num || !c.m.keep)) foot('sldNum', lph.num, `<a:fld id="{8F1A4C2E-0C5B-4D7A-9E3F-2B6C1D0A5E71}" type="slidenum"><a:rPr lang="vi-VN" sz="1200"/><a:t>${num}</a:t></a:fld>`, [660, 500, 260, 30]);
   }
-  for (const sh of s.shapes) { const sid = ++id; spid.set(sh.id, sid); const x = shapeXml(c, sh, sid, slideRels, nextRel); if (x) tree.push(x); }
+  for (const sh of s.shapes) {
+    const sid = ++id;
+    const x = shapeXml(c, sh, sid, slideRels, nextRel);
+    if (x) items.push({ key: sh.id, xml: dropNs(x, NS), raw: !x.includes(`<p:cNvPr id="${sid}" `) });
+    for (const [k, it] of phItems) if (after(k) === sh.id) items.push(it);
+  }
+  // số hiệu hình: XML gốc giữ số hiệu cũ (trùng thì đánh lại), phần sinh mới lấy số chưa dùng
+  const ID_RE = /(<p:cNvPr\b[^>]*?\sid=")(\d+)(")/g;
+  const used = new Set<number>([1]);
+  const keepIds = new Set<Item>();
+  for (const it of items) {
+    if (!it.raw) continue;
+    const ids = Array.from(it.xml.matchAll(ID_RE)).map((mm) => +mm[2]);
+    if (ids.length && ids.every((v) => !used.has(v))) { ids.forEach((v) => used.add(v)); keepIds.add(it); }
+  }
+  let nextId = 2;
+  const fresh = () => { while (used.has(nextId)) nextId++; used.add(nextId); return nextId; };
+  const spid = new Map<string, number>();
+  const tree = items.map((it) => {
+    let xml = it.xml;
+    if (!keepIds.has(it)) xml = xml.replace(ID_RE, (_m, a: string, _v: string, b: string) => a + fresh() + b);
+    const first = ID_RE.exec(xml); ID_RE.lastIndex = 0;
+    if (first) spid.set(it.key, +first[2]);
+    return xml;
+  });
   const bg = s.bgRaw ? dropNs(s.bgRaw, NS) : '';
   const spTree = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm></p:grpSpPr>${tree.join('')}</p:spTree>`;
   return `${XML}<p:sld ${NS}${s.hidden ? ' show="0"' : ''}><p:cSld>${bg}${spTree}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transitionXml(s)}${timingXml(s, (t) => spid.get(t), m)}</p:sld>`;
@@ -309,7 +414,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   let chartN = 0;
   zip.forEach((p) => { const mm = p.match(/^ppt\/charts\/chart(\d+)\.xml$/); if (mm) chartN = Math.max(chartN, +mm[1]); });
   const partFor: string[] = [];
-  const c: Ctx = { m, zip, emu, pt, media: [], mediaN, ctDefaults: new Set(), layoutRef: (id) => m.layoutParts?.[id] ?? '', extra: {}, chartN, slidePart: (n) => partFor[n - 1] };
+  const c: Ctx = { m, zip, emu, pt, media: [], mediaN, ctDefaults: new Set(), layoutRef: (id) => m.layoutParts?.[id] ?? '', extra: {}, chartN, slidePart: (n) => partFor[n - 1], cur: { part: '', kept: false } };
   const parts: Record<string, string> = {};
   const presPart = 'ppt/presentation.xml';
   const presRels: Rel[] = keep ? readRels(await text(relsPath(presPart))) : [];
@@ -392,6 +497,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
       if (s.comments?.length) { rels.push({ id: nextRel(), type: REL('comments'), target: '../comments/' + cp.replace(/^.*\//, '') }); parts[cp] = commentsXml(s.comments, authorId, cmtIdx); }
       else if (keep && zip.file(cp)) zip.remove(cp);
     } else (s.comments ?? []).forEach((cm) => authorId(cm.author));
+    c.cur = { part, kept: keep && part === s.part };
     parts[part] = slideXml(c, s, layout, lphCache.get(lp)!, rels, nextRel, i + 1);
     parts[relsPath(part)] = writeRels(rels);
   }

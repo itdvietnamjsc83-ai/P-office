@@ -7,12 +7,46 @@ export const uid = () => Math.random().toString(36).slice(2, 9);
 export type PhType = 'title' | 'body' | 'body2' | 'pic';
 export type Ph = { type: PhType; x: number; y: number; w: number; h: number; size: number; align?: 'left' | 'center' };
 export type LayoutKind = 'title' | 'content' | 'section' | 'two' | 'compare' | 'titleOnly' | 'blank' | 'picture' | 'custom';
-export type Layout = { id: string; name: string; kind: LayoutKind; ph: Ph[]; hideBg?: boolean; showFooter: boolean };
+export type Layout = {
+  id: string; name: string; kind: LayoutKind; ph: Ph[]; hideBg?: boolean; showFooter: boolean;
+  /** tệp PowerPoint: hình trang trí của master + bố cục (logo, dải màu, đường kẻ…) và nền (CSS) */
+  deco?: Shape[]; bgCss?: string;
+  /** chữ mẫu của chỗ giữ chỗ theo bố cục (định dạng đoạn/cỡ/màu kế thừa) – dùng khi trang chưa có chữ */
+  phRich?: Partial<Record<'title' | 'body' | 'body2', Rich>>;
+};
 
 export type Master = {
   bg: string; titleColor: string; textColor: string; accent: string;
   titleFont: string; bodyFont: string;
   showBar: boolean; logo: string; showLogo: boolean;
+};
+
+/* ---------- chữ nhiều định dạng đọc từ PowerPoint (giữ nguyên cỡ/màu/phông từng đoạn, dấu đầu dòng, giãn dòng) ---------- */
+export type Run = {
+  t: string; sz: number; b?: boolean; i?: boolean; u?: boolean; strike?: boolean; color: string; font: string;
+  /** chỉ số trên/dưới (%), xuống dòng mềm (a:br), trường (số trang chiếu, ngày) */
+  base?: number; br?: boolean; fld?: { id: string; type: string };
+  /** XML gốc a:rPr và dấu vân tay các thuộc tính lúc đọc (không đổi → ghi lại nguyên XML) */
+  raw?: string; o?: string;
+};
+export type Bullet = { ch?: string; auto?: string; start?: number; font?: string; color?: string; szPct?: number; szPts?: number };
+export type Spacing = { pct?: number; pts?: number };
+export type Para = {
+  runs: Run[]; lvl: number; algn: 'l' | 'ctr' | 'r' | 'just' | 'dist';
+  /** lề trái, thụt dòng đầu (px canvas); dấu đầu dòng (null = không có) */
+  marL: number; indent: number; bu: Bullet | null;
+  ln?: Spacing; bef?: Spacing; aft?: Spacing;
+  /** định dạng chữ mặc định của đoạn (kế thừa master → bố cục → hình) – dùng cho đoạn trống và khi ghi lại */
+  sz: number; color: string; font: string; b?: boolean; i?: boolean; u?: boolean;
+  pRaw?: string; eRaw?: string; o?: string;
+};
+export type Rich = {
+  paras: Para[]; anchor: 't' | 'ctr' | 'b'; ins: [number, number, number, number]; wrap: boolean; vert?: string;
+  /** tự co chữ (normAutofit): tỉ lệ cỡ chữ và mức giảm giãn dòng */
+  scale?: number; lnRed?: number;
+  /** 1 pt = ptPx px canvas */
+  ptPx: number;
+  bRaw?: string; lRaw?: string;
 };
 
 export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep' | 'table' | 'chart';
@@ -25,6 +59,11 @@ export type Shape = {
   rows?: string[][]; colW?: number[]; hdr?: boolean; chart?: ChartSpec;
   /** ẩn (ngăn Chọn); liên kết: URL hoặc "slide:N" / "next" / "prev" / "first" / "last"; orig: bản chụp nội dung lúc đọc để biết có sửa không (giữ XML gốc nếu không sửa) */
   hidden?: boolean; href?: string; orig?: string;
+  /** đọc từ PowerPoint: chữ nhiều định dạng, tô chuyển sắc/ảnh, đường viền, bóng, hình tự vẽ, nhóm hình, cắt ảnh */
+  rich?: Rich; fillX?: import('./dml').Fill; lineX?: import('./dml').Line | null; shadow?: string; adj?: number[]; path?: string;
+  kids?: Shape[]; flipH?: boolean; flipV?: boolean; crop?: [number, number, number, number]; deco?: boolean;
+  /** phần trang chiếu chứa XML gốc (kobj) – XML có r:id chỉ dùng lại đúng trang đó */
+  kpart?: string;
 };
 export type SlideSize = { w: number; h: number };
 export const DEFAULT_SIZE: SlideSize = { w: 960, h: 540 };
@@ -49,6 +88,11 @@ export type SlideT = {
   hidden?: boolean; section?: string; ink?: Stroke[]; comments?: Comment[];
   /** tệp PPTX đã mở: đường dẫn phần gốc, XML chuyển tiếp/hiệu ứng gốc (giữ nếu không sửa) và bản chụp để so sánh */
   part?: string; trRaw?: string; timingRaw?: string; trOrig?: string; animsOrig?: string; bgRaw?: string; cmtOrig?: string;
+  /** chỗ giữ chỗ đọc từ PowerPoint: chữ nhiều định dạng, vị trí riêng của trang (nếu khác bố cục), XML gốc */
+  phRich?: Partial<Record<'title' | 'body' | 'body2', Rich>>; phBox?: Partial<Record<'title' | 'body' | 'body2', { x: number; y: number; w: number; h: number }>>;
+  phRaw?: Partial<Record<'title' | 'body' | 'body2', string>>; phOrig?: Partial<Record<'title' | 'body' | 'body2', string>>;
+  /** nền riêng của trang (CSS); chỗ giữ chỗ nằm ngay sau hình nào (thứ tự lớp gốc, '' = dưới cùng) */
+  bgCss?: string; phAfter?: Partial<Record<'title' | 'body' | 'body2', string>>;
 };
 export type HF = { date: boolean; dateAuto: boolean; dateFixed: string; num: boolean; footer: boolean; footerText: string; notOnTitle: boolean };
 export type ShowSetup = { loop: boolean; useTimings: boolean; showHidden: boolean; mode: 'full' | 'window' };

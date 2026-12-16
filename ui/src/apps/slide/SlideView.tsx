@@ -1,6 +1,8 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
-import type { HF, Layout, Master, Ph, Shape, SlideSize, SlideT, Stroke } from './model';
+import type { HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
+import { fillColor, prstPath, type Fill, type Line } from './dml';
+import { bulletTexts, paraCss, plainOf, richFromDom, richFromPlain, richPrint, runCss } from './rich';
 import { DEFAULT_SIZE, today } from './model';
 import { chartSvg } from '../writer/chart';
 import { Link2, MessageSquare } from 'lucide-react';
@@ -8,6 +10,111 @@ import { Link2, MessageSquare } from 'lucide-react';
 export type Deck = { master: Master; layouts: Layout[]; hf: HF; size?: SlideSize };
 export const sizeOf = (d: Deck) => d.size ?? DEFAULT_SIZE;
 export const chartTheme = (m: Master) => [m.accent, '#3C81B5', '#0F766E', '#b45309', '#6a4ce2', '#ec4647'];
+
+type PhKey = 'title' | 'body' | 'body2';
+/** chữ đang hiển thị của chỗ giữ chỗ: chữ nhiều định dạng đọc từ tệp (đồng bộ với chữ thường nếu sửa ở dàn ý/tìm-thay) hoặc mẫu của bố cục */
+export function phRichOf(s: SlideT, key: PhKey, layout?: Layout): Rich | undefined {
+  const r = s.phRich?.[key]; if (r) return richFromPlain(r, s[key]);
+  const t = layout?.phRich?.[key]; return t ? richFromPlain(t, s[key]) : undefined;
+}
+export const shapeRichOf = (sh: Shape): Rich | undefined => (sh.rich ? richFromPlain(sh.rich, sh.text ?? '') : undefined);
+
+/** khối chữ nhiều định dạng (neo trên/giữa/dưới, lề trong, dấu đầu dòng, giãn dòng như PowerPoint) */
+export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, autoFocus }: { r: Rich; editable?: boolean; onDone?: (nr: Rich) => void; onExit?: () => void; onFocus?: () => void; paraStyle?: (i: number) => CSSProperties | undefined; autoFocus?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autoFocus || !ref.current) return;
+    const el = ref.current; el.focus();
+    const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); }
+  }, [autoFocus]);
+  const bus = bulletTexts(r);
+  const [l, t, rr, b] = r.ins;
+  const vert = r.vert && r.vert !== 'horz';
+  return (
+    <div className="rt-box" style={{ justifyContent: r.anchor === 'ctr' ? 'center' : r.anchor === 'b' ? 'flex-end' : 'flex-start', padding: `${t}px ${rr}px ${b}px ${l}px`, writingMode: vert ? 'vertical-rl' : undefined, transform: r.vert === 'vert270' ? 'rotate(180deg)' : undefined }}>
+      <div key={richPrint(r)} ref={ref} className={'rt' + (r.wrap ? '' : ' nowrap')} contentEditable={editable} suppressContentEditableWarning
+        onFocus={onFocus}
+        onBlur={(e) => { if (onDone) { const nr = richFromDom(e.currentTarget, r); if (richPrint(nr) !== richPrint(r)) onDone(nr); } onExit?.(); }}>
+        {r.paras.map((p, i) => {
+          const text = p.runs.some((x) => x.t || x.br);
+          return (
+            <div key={i} data-pi={i} className="rt-p" data-bu={bus[i] ?? undefined} data-bi={bus[i] && p.indent >= 0 ? '1' : undefined} style={{ ...paraCss(r, p, i === 0, bus[i]), ...paraStyle?.(i) }}>
+              {text ? p.runs.map((x, j) => (x.br ? <br key={j} /> : <span key={j} data-ri={j} style={runCss(r, x)}>{x.t}</span>)) : <br />}
+              {text && p.runs[p.runs.length - 1]?.br && <br />}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** tô/viền đang dùng: giữ kiểu gốc (chuyển sắc, ảnh, nét đứt…) khi người dùng chưa đổi màu */
+const effFill = (sh: Shape): Fill | undefined => (sh.fillX && fillColor(sh.fillX) === sh.fill ? sh.fillX : !sh.fill || sh.fill === 'transparent' ? undefined : { kind: 'solid', c: sh.fill });
+const effLine = (sh: Shape): Line | null => (sh.lineX !== undefined && (sh.lineX ? sh.lineX.c : 'transparent') === sh.stroke ? sh.lineX : sh.stroke && sh.stroke !== 'transparent' ? { c: sh.stroke, w: sh.lineX?.w ?? 2 } : null);
+/** hình đọc từ PowerPoint (hình dạng có sẵn, hình tự vẽ, ảnh cắt, đường có mũi tên) */
+export const isFileGeom = (sh: Shape) => sh.fillX !== undefined || sh.lineX !== undefined || !!sh.kids;
+function Marker({ id, type, c }: { id: string; type: string; c: string }) {
+  const d = type === 'oval' ? undefined : type === 'diamond' ? 'M0,5 L5,0 L10,5 L5,10 Z' : type === 'stealth' ? 'M0,0 L10,5 L0,10 L3,5 Z' : type === 'arrow' ? 'M0,0 L10,5 L0,10' : 'M0,0 L10,5 L0,10 Z';
+  return (
+    <marker id={id} viewBox="0 0 10 10" refX={type === 'oval' || type === 'diamond' ? 5 : 9} refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse" markerUnits="strokeWidth">
+      {d ? <path d={d} fill={type === 'arrow' ? 'none' : c} stroke={type === 'arrow' ? c : 'none'} strokeWidth={type === 'arrow' ? 1.6 : 0} /> : <circle cx="5" cy="5" r="4.5" fill={c} />}
+    </marker>
+  );
+}
+export function GeomSvg({ sh }: { sh: Shape }) {
+  const gid = 'g' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  const w = Math.max(1, sh.w), h = Math.max(1, sh.h);
+  const line = effLine(sh);
+  const flip = sh.flipH || sh.flipV ? `scale(${sh.flipH ? -1 : 1}, ${sh.flipV ? -1 : 1})` : undefined;
+  const svgStyle: CSSProperties = { overflow: 'visible', transform: flip, filter: sh.shadow };
+  const geo = sh.path ? { d: sh.path, open: false as boolean | undefined, inner: undefined as string | undefined } : prstPath(sh.prst ?? 'rect', w, h, sh.adj);
+  const pathT = sh.path ? `scale(${w / 1000} ${h / 1000})` : undefined;
+  const strokeProps = line ? { stroke: line.c, strokeWidth: line.w, strokeDasharray: line.dash, strokeLinecap: line.cap ?? 'butt', strokeLinejoin: 'round' as const, vectorEffect: sh.path ? 'non-scaling-stroke' as const : undefined } : { stroke: 'none' };
+  if (sh.kind === 'image' && sh.src) {
+    const [l, t, r, b] = sh.crop ?? [0, 0, 0, 0];
+    const W = w / (1 - l - r || 1), H = h / (1 - t - b || 1);
+    const clip = (sh.prst ?? 'rect') !== 'rect';
+    return (
+      <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ ...svgStyle, overflow: 'hidden' }}>
+        {clip && <defs><clipPath id={gid}><path d={geo.d} /></clipPath></defs>}
+        <image href={sh.src} x={-l * W} y={-t * H} width={W} height={H} preserveAspectRatio="none" clipPath={clip ? `url(#${gid})` : undefined} />
+        {line && <path d={geo.d} fill="none" {...strokeProps} />}
+      </svg>
+    );
+  }
+  const fill = geo.open ? undefined : effFill(sh);
+  let fillAttr = 'none';
+  let def: ReactNode = null;
+  if (fill?.kind === 'solid') fillAttr = fill.c;
+  else if (fill?.kind === 'grad') {
+    const stops = fill.stops.map(([pos, c], i) => <stop key={i} offset={pos} stopColor={c} />);
+    def = fill.path ? <radialGradient id={gid} cx="50%" cy="50%" r="70%">{stops}</radialGradient> : <linearGradient id={gid} gradientTransform={`rotate(${fill.ang}, 0.5, 0.5)`}>{stops}</linearGradient>;
+    fillAttr = `url(#${gid})`;
+  } else if (fill?.kind === 'img') {
+    def = <pattern id={gid} patternUnits="userSpaceOnUse" width={w} height={h}><image href={fill.src} width={w} height={h} preserveAspectRatio="none" /></pattern>;
+    fillAttr = `url(#${gid})`;
+  }
+  return (
+    <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={svgStyle}>
+      <defs>{def}{line?.head && <Marker id={gid + 'h'} type={line.head} c={line.c} />}{line?.tail && <Marker id={gid + 't'} type={line.tail} c={line.c} />}</defs>
+      <path d={geo.d} transform={pathT} fill={fillAttr} {...strokeProps} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} />
+      {geo.inner && <path d={geo.inner} fill="none" {...(line ? strokeProps : { stroke: 'rgba(0,0,0,.35)', strokeWidth: 1 })} />}
+    </svg>
+  );
+}
+/** nội dung một đối tượng trong khung của nó: hình + chữ (dùng cho hình trang trí, hình trong nhóm) */
+export function ShapeBody({ sh }: { sh: Shape }) {
+  const r = shapeRichOf(sh);
+  return (
+    <>
+      {sh.kids ? sh.kids.map((k) => (
+        <div key={k.id} className="sl-kid" style={{ left: k.x, top: k.y, width: k.w, height: k.h, transform: k.rot ? `rotate(${k.rot}deg)` : undefined }}><ShapeBody sh={k} /></div>
+      )) : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} />}
+      {r && sh.text ? <RichText r={r} /> : sh.text && !sh.kids ? <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{sh.text}</span> : null}
+    </>
+  );
+}
 
 export function ShapeSvg({ sh, selected }: { sh: Shape; selected?: boolean }) {
   return (
@@ -88,30 +195,58 @@ export function SlideView(p: {
   showComments?: boolean; onCommentClick?: (id: string) => void;
   grid?: boolean; guides?: boolean;
   onShapeClick?: (sh: Shape) => void;
+  /** bắt đầu/kết thúc kéo chuột (gộp thành một bước Hoàn tác) */
+  onGesture?: (on: boolean) => void;
 }) {
   const { s, deck, scale } = p;
   const size = sizeOf(deck);
   const layout = deck.layouts.find((l) => l.id === s.layout) ?? deck.layouts[0];
   const m = deck.master;
   const st = (id: string) => p.animOf?.(id);
+  const [editing, setEditing] = useState<string | null>(null);
+  useEffect(() => { if (editing && p.selected !== editing) setEditing(null); }, [p.selected, editing]);
+  const canText = (sh: Shape) => !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind);
   const drag = (e: React.MouseEvent, sh: Shape, mode: 'move' | 'size') => {
     if (!p.editable) return;
+    if (mode === 'move' && editing === sh.id) { e.stopPropagation(); return; }
+    // hộp văn bản đang chọn: bấm lần nữa vào chữ để gõ (như PowerPoint)
+    if (mode === 'move' && sh.kind === 'text' && p.selected === sh.id && (e.target as Element).closest('.rt, .sl-shape-text')) { e.stopPropagation(); setEditing(sh.id); return; }
     e.stopPropagation();
     e.preventDefault();
     p.onSelect?.(sh.id);
     const sx = e.clientX, sy = e.clientY;
+    p.onGesture?.(true);
     const mv = (ev: MouseEvent) => {
       const dx = (ev.clientX - sx) / scale, dy = (ev.clientY - sy) / scale;
       p.onShapeDrag?.(sh.id, mode === 'move' ? { x: Math.round(sh.x + dx), y: Math.round(sh.y + dy) } : { w: Math.max(20, Math.round(sh.w + dx)), h: Math.max(20, Math.round(sh.h + dy)) });
     };
-    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); p.onGesture?.(false); };
     window.addEventListener('mousemove', mv);
     window.addEventListener('mouseup', up);
   };
   const badge = (id: string) => p.badges?.[id]?.length ? <span className="fx-badge">{p.badges[id].join(',')}</span> : null;
+  /** thứ tự lớp gốc: chỗ giữ chỗ nằm ngay sau hình nào */
+  const phAfter = (k: string) => { const a = s.phAfter?.[k as PhKey]; return a && s.shapes.some((x) => x.id === a && (!x.hidden || p.showHidden)) ? a : ''; };
+  const focusEnd = (box: HTMLElement) => {
+    const el = box.querySelector<HTMLElement>('.rt'); if (!el) return;
+    el.focus(); const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); }
+  };
   const text = (ph: Ph) => {
     const key = ph.type as 'title' | 'body' | 'body2';
     const val = s[key];
+    const rich = phRichOf(s, key, layout);
+    if (rich) {
+      const box = s.phBox?.[key] ?? ph;
+      const perParaR = key !== 'title' && rich.paras.some((_, i) => p.animOf?.(`${key}#${i}`));
+      return (
+        <div key={s.id + key} className={'sl-ph rich' + (p.selected === key ? ' sel' : '')} style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...st(key) }}
+          onMouseDown={(e) => { if (!p.editable) return; e.stopPropagation(); p.onSelect?.(key); if (!(e.target as Element).closest('.rt')) { e.preventDefault(); focusEnd(e.currentTarget); } }}>
+          <RichText r={rich} editable={p.editable && !perParaR} onFocus={() => p.onSelect?.(key)} paraStyle={perParaR ? (i) => st(`${key}#${i}`) : undefined}
+            onDone={(nr) => p.onEdit?.({ [key]: plainOf(nr), phRich: { ...s.phRich, [key]: nr } } as Partial<SlideT>)} />
+          {badge(key)}
+        </div>
+      );
+    }
     const lines = val.split('\n');
     const perPara = ph.type !== 'title' && lines.some((_, i) => p.animOf?.(`${key}#${i}`));
     return (
@@ -132,13 +267,17 @@ export function SlideView(p: {
   };
   return (
     <div className="slide-box" style={{ width: size.w * scale, height: size.h * scale }}>
-      <div className="slide" style={{ transform: `scale(${scale})`, width: size.w, height: size.h, background: m.bg, color: m.textColor }} onMouseDown={() => p.onSelect?.(null)}>
+      <div className="slide" style={{ transform: `scale(${scale})`, width: size.w, height: size.h, background: s.bgCss ?? layout.bgCss ?? m.bg, color: m.textColor }} onMouseDown={() => p.onSelect?.(null)}>
+        {layout.deco?.map((sh) => (
+          <div key={sh.id} className="sl-deco" style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined }}><ShapeBody sh={sh} /></div>
+        ))}
         <MasterDecor deck={deck} layout={layout} num={p.num} slideIsTitle={layout.kind === 'title'} />
         {layout.ph.map((ph) => (ph.type === 'pic'
           ? <div key="pic" className="sl-pic" style={{ left: ph.x, top: ph.y, width: ph.w, height: ph.h }}><ImageIcon size={48} /><span>Ảnh</span></div>
-          : text(ph)))}
-        {s.shapes.filter((sh) => !sh.hidden || p.showHidden).map((sh) => (
-          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + sh.href : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} onMouseDown={(e) => drag(e, sh, 'move')} onDoubleClick={() => p.onShapeDblClick?.(sh.id)} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
+          : !phAfter(ph.type) && text(ph)))}
+        {(['title', 'body', 'body2'] as const).filter((k) => s.phBox?.[k] && !layout.ph.some((ph) => ph.type === k) && !phAfter(k)).map((k) => text({ type: k, ...s.phBox![k]!, size: 18 }))}
+        {s.shapes.filter((sh) => !sh.hidden || p.showHidden).flatMap((sh) => [(
+          <div key={sh.id} className={'sl-shape' + (p.selected === sh.id ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + sh.href : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, transform: sh.rot ? `rotate(${sh.rot}deg)` : undefined, ...st(sh.id) }} data-edit={editing === sh.id ? '1' : undefined} onMouseDown={(e) => drag(e, sh, 'move')} onDoubleClick={() => { if (p.editable && canText(sh)) setEditing(sh.id); p.onShapeDblClick?.(sh.id); }} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
             {sh.kind === 'table' && sh.rows ? (
               <>
                 {p.editable && p.selected === sh.id && <i className="sl-move" title="Kéo để di chuyển bảng" />}
@@ -159,14 +298,25 @@ export function SlideView(p: {
               </>
             ) : sh.kind === 'chart' && sh.chart ? (
               <div className="sl-chart" dangerouslySetInnerHTML={{ __html: chartSvg({ ...sh.chart, w: sh.w, h: sh.h }, chartTheme(m)) }} />
-            ) : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+            ) : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+            {sh.kind === 'text' && isFileGeom(sh) && p.selected === sh.id && <i className="sl-txt-sel" />}
             {sh.href && <span className="sl-link"><Link2 size={12} /></span>}
-            {sh.text && <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{sh.text}</span>}
-            {sh.kind === 'keep' && <span className="sl-shape-text keep-label">{sh.label ?? 'Đối tượng'}</span>}
+            {!sh.kids && (() => {
+              const r = shapeRichOf(sh);
+              const ed = editing === sh.id;
+              if (r && (sh.text || ed)) return <RichText r={r} editable={ed} autoFocus={ed} onDone={(nr) => p.onShapeDrag?.(sh.id, { rich: nr, text: plainOf(nr) || undefined })} onExit={() => setEditing(null)} />;
+              if (sh.text || (ed && canText(sh))) return (
+                <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '') + (ed ? ' editing' : '')} style={shapeTextStyle(sh)} contentEditable={ed} suppressContentEditableWarning
+                  ref={(el) => { if (el && ed && document.activeElement !== el) { el.focus(); const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } }}
+                  onBlur={(e) => { if (!ed) return; const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== (sh.text ?? '')) p.onShapeDrag?.(sh.id, { text: t || undefined }); setEditing(null); }}>{sh.text}</span>
+              );
+              return null;
+            })()}
+            {sh.kind === 'keep' && !sh.kids && <span className="sl-shape-text keep-label">{sh.label ?? 'Đối tượng'}</span>}
             {badge(sh.id)}
             {p.editable && p.selected === sh.id && <i className="handle" onMouseDown={(e) => drag(e, sh, 'size')} />}
           </div>
-        ))}
+        ), ...(['title', 'body', 'body2'] as const).filter((k) => phAfter(k) === sh.id).map((k) => { const ph = layout.ph.find((x) => x.type === k) ?? (s.phBox?.[k] ? { type: k, ...s.phBox[k]!, size: 18 } : undefined); return ph ? text(ph) : null; })])}
         {s.ink && s.ink.length > 0 && <InkLayer strokes={s.ink} size={size} />}
         {p.grid && <div className="sl-grid" />}
         {p.guides && <><div className="sl-guide v" style={{ left: size.w / 2 }} /><div className="sl-guide h" style={{ top: size.h / 2 }} /></>}
