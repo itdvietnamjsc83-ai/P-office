@@ -31,10 +31,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Cài công cụ kiểm tra tệp (openpyxl, LibreOffice)
+      - name: Cài công cụ kiểm tra tệp (openpyxl, LibreOffice, pdfinfo)
         run: |
           pip install openpyxl python-docx python-pptx
-          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc libreoffice-writer libreoffice-impress >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc libreoffice-writer libreoffice-impress poppler-utils >/dev/null
       - run: npm ci
       - run: npx tsc -p .
       - run: npx vite build --base ./
