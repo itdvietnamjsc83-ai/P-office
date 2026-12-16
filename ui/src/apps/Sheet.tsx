@@ -29,7 +29,7 @@ import { REF_COLORS, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTo
 import type { AppProps } from './Writer';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { readXlsx, writeXlsx } from './sheet/xlsx';
-import { HEAD_H, HEAD_W, layoutPages, pageHtml, sheetPrintPages } from './sheet/print';
+import { HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printRange, sheetPrintPages } from './sheet/print';
 import { cellWidthNeed, cellHeightNeed, setFitFont } from './sheet/fit';
 import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
@@ -153,6 +153,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [hfDraft, setHfDraft] = useState('');
   const hfRef = useRef<HTMLTextAreaElement | null>(null);
   const [reqTab, setReqTab] = useState<{ id: string; n: number } | undefined>();
+  /* Xem ngắt trang như Excel: kéo đường viền vùng in (t/b/l/r) và đường ngắt trang (row/col); at = hàng/cột mới */
+  type PbDrag = { kind: 't' | 'b' | 'l' | 'r' | 'row' | 'col'; from: number; at: number; idx: number; man: boolean };
+  const [pbDrag, setPbDrag] = useState<PbDrag | null>(null);
+  const pbRef = useRef<PbDrag | null>(null);
+  const [pbSeen, setPbSeen] = useState(false);
   const [showFbar, setShowFbar] = useState(true);
   const [showFormulas, setShowFormulas] = useState(false);
   const [sizeHint, setSizeHint] = useState<string | null>(null);
@@ -1911,6 +1916,116 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     ] });
   }
 
+  /* ---------- Xem ngắt trang: kéo vùng in và đường ngắt trang như Excel ---------- */
+  useEffect(() => {
+    if (view !== 'break') return;
+    setPbSeen(true); // rời Xem ngắt trang thì dạng xem Thường vẫn hiện đường ngắt trang nét đứt (như Excel)
+    if (!localStorage.getItem('poffice.sheet.pbTip')) { localStorage.setItem('poffice.sheet.pbTip', '1'); notify('Xem ngắt trang: kéo đường viền xanh để đổi vùng in, kéo đường ngắt trang để dời; kéo đường ngắt thủ công ra ngoài vùng in để bỏ.'); }
+  }, [view]);
+  const applyPb = (d: PbDrag) => {
+    const area = printRange(sheet);
+    if (d.kind === 't' || d.kind === 'b' || d.kind === 'l' || d.kind === 'r') {
+      const n = { ...area };
+      if (d.kind === 't') n.r0 = Math.min(d.at, area.r1); else if (d.kind === 'b') n.r1 = Math.max(d.at - 1, area.r0);
+      else if (d.kind === 'l') n.c0 = Math.min(d.at, area.c1); else n.c1 = Math.max(d.at - 1, area.c0);
+      setSetup({ printArea: areaRef(n) });
+      notify(`Vùng in: ${areaRef(n)}`);
+      return;
+    }
+    const horiz = d.kind === 'row';
+    const lo = horiz ? area.r0 : area.c0, hi = horiz ? area.r1 : area.c1;
+    const inside = d.at > lo && d.at <= hi;
+    if (!inside && !d.man) return; // đường ngắt tự động kéo ra ngoài vùng in: giữ nguyên
+    // trang phía trên/bên trái đường ngắt rộng hơn khổ giấy → giảm tỉ lệ in cho vừa (Excel đổi "Điều chỉnh tới %")
+    let pct: number | null = null;
+    if (inside) {
+      const chunks = horiz ? curPages.rowChunks : curPages.colChunks;
+      const start = d.idx > 0 ? chunks[d.idx - 1]?.[0] ?? lo : lo;
+      const titles = horiz ? parseTitleRows(sheet.setup.titleRows) : parseTitleCols(sheet.setup.titleCols);
+      let size = 0;
+      for (let i = start; i < d.at; i++) if (!titles.includes(i) && !(horiz && hiddenRows.has(i))) size += horiz ? rowH(i) : colW(i);
+      const D = curPages.dims;
+      const need = (horiz ? D.usableH : D.usableW) / Math.max(1, size + (horiz ? D.headH + D.titleH : D.headW + D.titleW));
+      if (scaleOf(sheet.setup).kind === 'fit' || need < curPages.scale - 0.001) pct = Math.max(10, Math.floor(Math.min(curPages.scale, need) * 100));
+    }
+    setSheet((s) => {
+      const b = { rows: [...(s.breaks?.rows ?? [])], cols: [...(s.breaks?.cols ?? [])] };
+      const k = horiz ? 'rows' : 'cols';
+      b[k] = b[k].filter((x) => x !== d.from);
+      if (inside && !b[k].includes(d.at)) b[k].push(d.at);
+      b[k].sort((x, y) => x - y);
+      if (b.rows.length || b.cols.length) s.breaks = b; else delete s.breaks;
+      if (pct) s.setup = { ...s.setup, scale: 'pct', pct };
+    });
+    notify(!inside ? 'Đã bỏ ngắt trang' : `Ngắt trang ${horiz ? `trên hàng ${d.at + 1}` : `bên trái cột ${colName(d.at)}`}${pct ? ` – tỉ lệ in giảm còn ${pct}% để vừa trang` : ''}`);
+  };
+  const startPb = (e: React.MouseEvent, kind: PbDrag['kind'], from: number, idx: number, man: boolean) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const horiz = kind === 't' || kind === 'b' || kind === 'row';
+    pbRef.current = { kind, from, at: from, idx, man };
+    setPbDrag(pbRef.current);
+    document.body.classList.add(horiz ? 'pb-drag-ns' : 'pb-drag-ew');
+    const scroller = gridRef.current?.parentElement;
+    const move = (ev: MouseEvent) => {
+      // kéo sát mép vùng lưới thì cuộn tiếp như Excel
+      const sr = scroller?.getBoundingClientRect();
+      if (scroller && sr) {
+        if (ev.clientY > sr.bottom - 24) scroller.scrollTop += 24; else if (ev.clientY < sr.top + 24) scroller.scrollTop -= 24;
+        if (ev.clientX > sr.right - 24) scroller.scrollLeft += 24; else if (ev.clientX < sr.left + 24) scroller.scrollLeft -= 24;
+      }
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('td[data-a]') as HTMLElement | null;
+      const p = el && parseAddr(el.dataset.a ?? '');
+      if (!el || !p) return;
+      const rc = el.getBoundingClientRect();
+      const at = horiz ? (ev.clientY > rc.top + rc.height / 2 ? p[0] + 1 : p[0]) : (ev.clientX > rc.left + rc.width / 2 ? p[1] + 1 : p[1]);
+      if (pbRef.current && at !== pbRef.current.at) { pbRef.current = { ...pbRef.current, at }; setPbDrag(pbRef.current); }
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      document.body.classList.remove('pb-drag-ns', 'pb-drag-ew');
+      const fin = pbRef.current; pbRef.current = null; setPbDrag(null);
+      if (fin && fin.at !== fin.from) applyPb(fin);
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  };
+  const pbOverlay = () => {
+    const area = printRange(sheet);
+    const hx = showHead ? 40 : 0, hy = showHead ? 24 : 0;
+    const last = Math.max(area.r1 + 2, pbDrag ? pbDrag.at + 1 : 0), lastC = Math.max(area.c1 + 2, pbDrag ? pbDrag.at + 1 : 0);
+    const py: number[] = [hy]; for (let r = 0; r <= last; r++) py.push(py[r] + (hiddenRows.has(r) ? 0 : rowH(r)));
+    const px: number[] = [hx]; for (let c = 0; c <= lastC; c++) px.push(px[c] + colW(c));
+    const L = px[area.c0], T = py[area.r0], R = px[area.c1 + 1], B = py[area.r1 + 1];
+    const live = view === 'break';
+    const rowLines = curPages.rowChunks.slice(1).map((rr, i) => ({ at: rr[0], idx: i + 1, man: !!sheet.breaks?.rows.includes(rr[0]) })).filter((l) => l.at !== undefined);
+    const colLines = curPages.colChunks.slice(1).map((cc, i) => ({ at: cc[0], idx: i + 1, man: !!sheet.breaks?.cols.includes(cc[0]) })).filter((l) => l.at !== undefined);
+    const firstR = curPages.rowChunks[0]?.[0], firstC = curPages.colChunks[0]?.[0];
+    const tipLine = (man: boolean, h: boolean) => `${man ? 'Ngắt trang thủ công' : 'Ngắt trang tự động'} – kéo để dời${man ? '; kéo ra ngoài vùng in để bỏ' : ` (thành ngắt trang thủ công)`}${h ? '' : ''}`;
+    return (
+      <>
+        {live && curPages.pages.map((pg, k) => {
+          if (!pg.rowList.length || !pg.colList.length) return null;
+          const r0 = pg.rowList[0] === firstR ? area.r0 : pg.rowList[0], r1 = pg.rowList[pg.rowList.length - 1] + 1;
+          const c0 = pg.colList[0] === firstC ? area.c0 : pg.colList[0], c1 = pg.colList[pg.colList.length - 1] + 1;
+          const w = px[c1] - px[c0];
+          return <div key={k} className="page-wm" style={{ left: px[c0], top: py[r0], width: w, height: py[r1] - py[r0], fontSize: Math.max(11, Math.min(34, w / 5)) }}><span>Trang {k + 1}</span></div>;
+        })}
+        {live && <div className="pb-area" style={{ left: L, top: T, width: R - L, height: B - T }} />}
+        {rowLines.map((l) => <div key={'r' + l.at} className={'pb-line row' + (l.man ? ' man' : '') + (live ? '' : ' passive')} style={{ left: L, top: py[l.at] - 3, width: R - L }} title={live ? tipLine(l.man, true) : undefined} onMouseDown={live ? (e) => startPb(e, 'row', l.at, l.idx, l.man) : undefined} />)}
+        {colLines.map((l) => <div key={'c' + l.at} className={'pb-line col' + (l.man ? ' man' : '') + (live ? '' : ' passive')} style={{ left: px[l.at] - 3, top: T, height: B - T }} title={live ? tipLine(l.man, false) : undefined} onMouseDown={live ? (e) => startPb(e, 'col', l.at, l.idx, l.man) : undefined} />)}
+        {live && <>
+          <div className="pb-edge t" title="Kéo để đổi vùng in" style={{ left: L, top: T - 4, width: R - L }} onMouseDown={(e) => startPb(e, 't', area.r0, 0, false)} />
+          <div className="pb-edge b" title="Kéo để đổi vùng in" style={{ left: L, top: B - 4, width: R - L }} onMouseDown={(e) => startPb(e, 'b', area.r1 + 1, 0, false)} />
+          <div className="pb-edge l" title="Kéo để đổi vùng in" style={{ left: L - 4, top: T, height: B - T }} onMouseDown={(e) => startPb(e, 'l', area.c0, 0, false)} />
+          <div className="pb-edge r" title="Kéo để đổi vùng in" style={{ left: R - 4, top: T, height: B - T }} onMouseDown={(e) => startPb(e, 'r', area.c1 + 1, 0, false)} />
+        </>}
+        {pbDrag && (pbDrag.kind === 't' || pbDrag.kind === 'b' || pbDrag.kind === 'row'
+          ? <div className="pb-ghost row" style={{ left: Math.min(L, px[0]), top: (py[pbDrag.at] ?? B) - 1, width: Math.max(R, px[lastC]) - Math.min(L, px[0]) }} />
+          : <div className="pb-ghost col" style={{ left: (px[pbDrag.at] ?? R) - 1, top: Math.min(T, py[0]), height: Math.max(B, py[last]) - Math.min(T, py[0]) }} />)}
+      </>
+    );
+  };
+
   /* ---------- tab trang tính và nhóm ---------- */
   const clickSheetTab = (i: number, e: React.MouseEvent) => {
     if (e.type === 'click' && Date.now() - ctxToggleAt.current < 400) return; // đã xử lý ở sự kiện chuột phải (Ctrl + bấm trên Mac)
@@ -2181,14 +2296,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     verticalAlign: s?.valign, whiteSpace: s?.wrap ? 'pre-wrap' : undefined,
     borderTop: bw(s?.bt), borderBottom: bw(s?.bb), borderLeft: bw(s?.bl), borderRight: bw(s?.br),
   });
-  const breakCols = new Set<number>(), breakRows = new Set<number>();
-  /* đường ngắt trang chỉ vẽ trong vùng in (như Excel), không kéo dài cả trang tính */
-  const lastOf = (l: number[][]) => { const x = l[l.length - 1] ?? []; return x[x.length - 1] ?? -1; };
-  const pr = { r0: curPages.rowChunks[0]?.[0] ?? 0, r1: lastOf(curPages.rowChunks), c0: curPages.colChunks[0]?.[0] ?? 0, c1: lastOf(curPages.colChunks) };
-  if (view !== 'normal') {
-    curPages.colChunks.slice(1).forEach((cc) => breakCols.add(cc[0]));
-    curPages.rowChunks.slice(1).forEach((rr) => breakRows.add(rr[0]));
-  }
+  /* Xem ngắt trang: ngoài vùng in tô xám (như Excel); đường ngắt trang, khung vùng in vẽ ở lớp phủ (kéo được) */
+  const pa = view === 'break' ? printRange(sheet) : null;
   const sticky = (r: number, c: number): CSSProperties => {
     const st: CSSProperties = {};
     const fzR = r < fr.r && offs.top[r] !== undefined, fzC = c < fr.c && offs.left[c] !== undefined;
@@ -2261,7 +2370,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 className={(areas.some((x) => c >= x.c0 && c <= x.c1) ? 'hl' : '') + (c === fr.c - 1 ? ' frz-r' : '') + (colW(c) === 0 ? ' hidc' : '')}
                 style={{ width: colW(c), ...(c < fr.c && offs.left[c] !== undefined ? { left: offs.left[c], zIndex: 4 } : {}), ...(sheet.cells[addr(0, c)]?.s?.bt ? { borderBottom: bw(sheet.cells[addr(0, c)]!.s!.bt) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([ROWS - 1, c]); else beginSel(e, [0, c], [ROWS - 1, c]); }}
-                onMouseEnter={(e) => !resizing.current && e.buttons === 1 && setFocus([ROWS - 1, c])}
+                onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([ROWS - 1, c])}
                 onContextMenu={(e) => { const out = !(c >= c0 && c <= c1 && r0 === 0 && r1 === ROWS - 1); if (out) { setAnchor([0, c]); setFocus([ROWS - 1, c]); } cellMenu(e, 'col', out ? { r0: 0, c0: c, r1: ROWS - 1, c1: c } : undefined); }}
               >
                 {colName(c)}{(() => {
@@ -2281,7 +2390,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '') + (r > 0 && sheet.rowH?.[r - 1] === 0 ? ' hidr-above' : '')}
                 style={{ ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 4 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([r, COLS - 1]); else beginSel(e, [r, 0], [r, COLS - 1]); }}
-                onMouseEnter={(e) => !resizing.current && e.buttons === 1 && setFocus([r, COLS - 1])}
+                onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([r, COLS - 1])}
                 onContextMenu={(e) => { const out = !(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1); if (out) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row', out ? { r0: r, c0: 0, r1: r, c1: COLS - 1 } : undefined); }}
               >{r + 1}{(() => {
                 const gi = sheet.groups?.findIndex((g) => g.r1 + 1 === r) ?? -1;
@@ -2301,13 +2410,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const shrinkPt = cell?.s?.shrink && d.text ? Math.max(6, Math.min(cell.s.size ?? 11, ((cell.s.size ?? 11) * (colW(c) - 8)) / Math.max(1, d.text.length * 7.2))) : undefined;
                 const vd = isFocus ? validOf(r, c) : undefined;
                 const tr = trace && (trace.cells.includes(a) ? (trace.kind === 'pre' ? ' tr-pre' : ' tr-dep') : trace.from === a ? ' tr-from' : '');
-                const outside = view === 'break' && (r >= used.rows || c >= used.cols);
+                const outside = !!pa && (r < pa.r0 || r > pa.r1 || c < pa.c0 || c > pa.c1);
                 const f = sheet.filter;
                 const isFilterHead = f && r === f.r0 && c >= f.c0 && c <= f.c1;
                 const inClip = clip0 && inRect(r, c, clip0);
                 const fillHint = fillDrag && (inRect(r, c, { r0: Math.min(r0, fillDrag.r), r1: Math.max(r1, fillDrag.r), c0, c1: Math.max(c1, fillDrag.c) }) && !inSel);
                 const isCorner = r === r1 && c === c1 && !editing;
-                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', breakCols.has(c) && r >= pr.r0 && r <= pr.r1 ? 'brk-col' : '', breakRows.has(r) && c >= pr.c0 && c <= pr.c1 ? 'brk-row' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', tr || ''].join(' ');
+                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', tr || ''].join(' ');
                 return (
                   <td
                     key={c}
@@ -2334,7 +2443,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       if (e.shiftKey) setFocus([r, c]);
                       else beginSel(e, mg ? [mg.r0, mg.c0] : [r, c], mg ? [mg.r1, mg.c1] : [r, c]);
                     }}
-                    onMouseEnter={(e) => { if (pointDrag.current && e.buttons === 1 && point) { pointTo(point.anchor, [r, c]); return; } if (fillDrag) { const dr = Math.abs(r - r1), dc = Math.abs(c - c1); setFillDrag(dc > dr ? { r: r1, c: Math.max(c, c1) } : { r: r < r0 ? r : Math.max(r, r1), c: c1 }); } else if (e.buttons === 1 && !resizing.current) setFocus([r, c]); }}
+                    onMouseEnter={(e) => { if (pointDrag.current && e.buttons === 1 && point) { pointTo(point.anchor, [r, c]); return; } if (fillDrag) { const dr = Math.abs(r - r1), dc = Math.abs(c - c1); setFillDrag(dc > dr ? { r: r1, c: Math.max(c, c1) } : { r: r < r0 ? r : Math.max(r, r1), c: c1 }); } else if (e.buttons === 1 && !resizing.current && !pbRef.current) setFocus([r, c]); }}
                     onDoubleClick={() => startEdit()}
                     onContextMenu={(e) => { if (!inSel) selectRect({ r0: r, c0: c, r1: r, c1: c }); cellMenu(e, 'cell', inSel ? undefined : { r0: r, c0: c, r1: r, c1: c }); }}
                   >
@@ -2374,15 +2483,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           ))}
         </tbody>
       </table>
-      {view === 'break' && (() => {
-        /* khung trang theo độ rộng cột/chiều cao hàng thật (bỏ hàng ẩn), không theo cỡ mặc định */
-        const hx = showHead ? 40 : 0, hy = showHead ? 24 : 0;
-        const sumW = (a: number, b: number) => { let w = 0; for (let c = a; c < b; c++) w += colW(c); return w; };
-        const sumH = (a: number, b: number) => { let h = 0; for (let r = a; r < b; r++) if (!hiddenRows.has(r)) h += rowH(r); return h; };
-        return curPages.pages.map((pg, k) => (
-          <div key={k} className="page-wm" style={{ left: hx + sumW(0, pg.c), top: hy + sumH(0, pg.r), width: sumW(pg.c, pg.c + pg.cols), height: sumH(pg.r, pg.r + pg.rows), fontSize: Math.max(11, Math.min(34, sumW(pg.c, pg.c + pg.cols) / 5)) }}><span>Trang {k + 1}</span></div>
-        ));
-      })()}
+      {(view === 'break' || (view === 'normal' && pbSeen)) && pbOverlay()}
       {arrows.length > 0 && (
         <svg className={'trace-svg ' + (trace?.kind ?? '')} width="100%" height="100%">
           <defs><marker id="tr-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" /></marker></defs>

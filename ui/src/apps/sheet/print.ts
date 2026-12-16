@@ -17,7 +17,8 @@ export interface SheetPage {
   /** tương thích với các khung nhìn cũ: ô đầu và số hàng/cột */
   r: number; c: number; rows: number; cols: number;
 }
-export interface SheetLayout { pages: SheetPage[]; pw: number; ph: number; scale: number; colChunks: number[][]; rowChunks: number[][]; cpp: number; rpp: number }
+/** dims: khổ in dùng được (px ở 100%) và phần tiêu đề hàng/cột, tiêu đề in – để tính tỉ lệ khi kéo ngắt trang (Xem ngắt trang) */
+export interface SheetLayout { pages: SheetPage[]; pw: number; ph: number; scale: number; colChunks: number[][]; rowChunks: number[][]; cpp: number; rpp: number; dims: { usableW: number; usableH: number; headW: number; headH: number; titleW: number; titleH: number } }
 
 const parseRef = (s: string) => parseAddr(s.replace(/\$/g, '').trim().toUpperCase());
 /** Vùng in "A1:D8" → rect; sai cú pháp → null */
@@ -113,7 +114,7 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   // Thứ tự trang như Excel: mặc định xuống hết các hàng rồi mới sang cột kế; "overThenDown" = sang hết các cột rồi mới xuống
   if (st.pageOrder === 'overThenDown') { for (const rr of rowChunks) for (const cc of colChunks) add(cc, rr); }
   else for (const cc of colChunks) for (const rr of rowChunks) add(cc, rr);
-  return { pages, pw, ph, scale, colChunks, rowChunks, cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1 };
+  return { pages, pw, ph, scale, colChunks, rowChunks, cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1, dims: { usableW, usableH, headW, headH, titleW, titleH } };
 }
 
 const bw = (k?: BorderK) => (k === 'thick' ? '2px solid #111' : k === 'double' ? '3px double #111' : k ? '1px solid #111' : '');

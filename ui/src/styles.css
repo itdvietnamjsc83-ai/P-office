@@ -242,8 +242,23 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 /* ô đang sửa: khung sửa được tràn ra ngoài ô (giãn sang phải/xuống dưới khi gõ dài hoặc Alt+Enter) */
 .cells td:has(> .cell-input) { overflow: visible; z-index: 6; }
 /* Xem ngắt trang: giữ màu ô như chế độ thường (góp ý 1.0.2) – chỉ thêm khung trang xanh, đường ngắt và chữ "Trang n" mờ */
-.view-break .cells td.brk-col, .view-layout .cells td.brk-col { border-left: 2px dashed #2563eb; }
-.view-break .cells td.brk-row { border-top: 2px dashed #2563eb; }
+/* Xem ngắt trang như Excel: ngoài vùng in tô xám, khung vùng in xanh đậm kéo được, ngắt tự động nét đứt / thủ công nét liền */
+.view-break .cells td.outside { background-color: #d5d8dd !important; }
+.pb-area { position: absolute; box-sizing: border-box; border: 3px solid #2563eb; pointer-events: none; z-index: 3; }
+.pb-line { position: absolute; z-index: 4; }
+.pb-line.row { height: 7px; cursor: ns-resize; }
+.pb-line.col { width: 7px; cursor: ew-resize; }
+.pb-line.row::before { content: ''; position: absolute; left: 0; right: 0; top: 2px; border-top: 3px dashed #2563eb; }
+.pb-line.col::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; border-left: 3px dashed #2563eb; }
+.pb-line.man.row::before { border-top-style: solid; } .pb-line.man.col::before { border-left-style: solid; }
+.pb-line.passive { pointer-events: none; }
+.pb-line.passive.row::before { border-top: 1px dashed #64748b; } .pb-line.passive.col::before { border-left: 1px dashed #64748b; }
+.pb-edge { position: absolute; z-index: 5; }
+.pb-edge.t, .pb-edge.b { height: 8px; cursor: ns-resize; } .pb-edge.l, .pb-edge.r { width: 8px; cursor: ew-resize; }
+.pb-ghost { position: absolute; z-index: 6; pointer-events: none; background: #1d4ed8; opacity: 0.85; }
+.pb-ghost.row { height: 3px; } .pb-ghost.col { width: 3px; }
+body.pb-drag-ns, body.pb-drag-ns * { cursor: ns-resize !important; } body.pb-drag-ew, body.pb-drag-ew * { cursor: ew-resize !important; }
+body.pb-drag-ns .pb-line, body.pb-drag-ns .pb-edge, body.pb-drag-ew .pb-line, body.pb-drag-ew .pb-edge { pointer-events: none; }
 .page-wm { position: absolute; box-sizing: border-box; border: 2px solid #2563eb; display: grid; place-items: center; overflow: hidden; font-size: 34px; font-weight: 800; color: rgba(100, 116, 139, 0.2); pointer-events: none; }
 .page-wm > span { white-space: nowrap; }
 .sheet-pages { display: flex; flex-wrap: wrap; gap: 18px; padding: 18px; background: var(--work); justify-content: center; min-height: 100%; }
