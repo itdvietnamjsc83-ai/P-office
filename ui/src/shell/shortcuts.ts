@@ -80,11 +80,17 @@ export function attachShortcuts(getTabs: () => Tab[], isActive: () => boolean): 
     const run = findShortcut(getTabs(), e);
     if (!run) return;
     // chặn mặc định của trình duyệt ngay; chỉ chạy lệnh nếu không bộ xử lý riêng nào đã xử lý
-    let handled = false;
+    let handled = false, done = false;
     const orig = e.preventDefault.bind(e);
     try { Object.defineProperty(e, 'preventDefault', { value: () => { handled = true; orig(); }, configurable: true }); } catch { /* bỏ qua */ }
     orig();
-    setTimeout(() => { if (!handled) run(); }, 0);
+    // chạy ngay cuối chính sự kiện phím này (pha nổi bọt ở window, sau mọi bộ xử lý của ứng dụng) – không đợi
+    // hẹn giờ: trình duyệt ưu tiên phím gõ tiếp theo hơn hẹn giờ nên Ctrl+B rồi gõ nhanh sẽ có chữ chưa đậm
+    const finish = () => { if (done) return; done = true; window.removeEventListener('keydown', after); if (!handled) run(); };
+    const after = (ev: KeyboardEvent) => { if (ev === e) finish(); };
+    window.addEventListener('keydown', after);
+    // bộ xử lý nào đó dừng lan truyền sự kiện (không tới pha nổi bọt) → chạy sau
+    setTimeout(finish, 0);
   };
   window.addEventListener('keydown', onKey, true);
   return () => window.removeEventListener('keydown', onKey, true);

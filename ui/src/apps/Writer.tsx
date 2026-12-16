@@ -45,6 +45,7 @@ import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialo
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontsInHtml, useFontList } from '../shell/fonts';
+import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, lhCss } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
 import { pnPosSide, type PnPos } from './writer/layout';
@@ -284,6 +285,9 @@ function slotText(el: HTMLElement): string {
 }
 const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\})?/g, '').replace(/[–-]?\s*\{PAGE\}\s*[–-]?/g, '').replace(/\/?\s*\{PAGES\}/g, '').replace(/<(b|i|u|s|sub|sup|span)\b[^>]*>\s*<\/\1>/g, '').trim();
 
+/** Lệnh định dạng chữ: với con trỏ không bôi đen chỉ đổi kiểu gõ tiếp theo */
+const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
+
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
   const activeRef = useActiveRef();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -453,6 +457,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [alignRel, setAlignRel] = useState<AlignRel>('margin');
   const [ctx, setCtx] = useState<null | { x: number; y: number; items: MenuItem[] }>(null);
   const savedRange = useRef<Range | null>(null);
+  /* Chọn nhiều vùng như Word: giữ Ctrl (⌘ trên macOS) rồi bôi đen thêm – các vùng trước giữ ở đây, tô màu chọn,
+     lệnh định dạng áp cho mọi vùng (trình duyệt chỉ cho một vùng chọn thật) */
+  const extraRanges = useRef<Range[]>([]);
+  const applyingMulti = useRef(false);
+  const [multiN, setMultiN] = useState(0);
+  const [multiRects, setMultiRects] = useState<{ l: number; t: number; w: number; h: number }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const colorInput = useRef<HTMLInputElement>(null);
   const lastSlot = useRef<null | { sec: number; v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
@@ -744,6 +754,76 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [autoSave, dirty, changeTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleAutoSave = () => { const v = !autoSave; setAutoSave(v); notify(v ? (canAutoSave ? 'Tự lưu: Bật' : 'Tự lưu đã bật: sẽ tự ghi sau khi tệp được lưu lên máy lần đầu (Ctrl+S).') : 'Tự lưu: Tắt'); };
 
+  /* ---------- chọn nhiều vùng (Ctrl/⌘) ---------- */
+  const multiKey = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e.metaKey : e.ctrlKey || e.metaKey);
+  const paintExtras = () => {
+    const rs = (extraRanges.current = extraRanges.current.filter((r) => !r.collapsed && !!editorOf(r.commonAncestorContainer)));
+    setMultiN(rs.length);
+    const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+    const HL = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (reg && HL) { if (rs.length) reg.set('po-multi', new HL(...rs)); else reg.delete('po-multi'); setMultiRects([]); return; }
+    // WebView chưa có CSS Custom Highlight: vẽ khung tô màu bằng lớp phủ trong vùng cuộn
+    const host = scrollEl;
+    if (!host || !rs.length) { setMultiRects([]); return; }
+    const hb = host.getBoundingClientRect();
+    setMultiRects(rs.flatMap((r) => Array.from(r.getClientRects()).filter((c) => c.width > 0.5).map((c) => ({ l: c.left - hb.left + host.scrollLeft, t: c.top - hb.top + host.scrollTop, w: c.width, h: c.height }))));
+  };
+  const clearExtras = () => { if (extraRanges.current.length) { extraRanges.current = []; paintExtras(); } };
+  /** Chạy một lệnh định dạng cho mọi vùng đang chọn (vùng thêm bằng Ctrl/⌘ + vùng chọn hiện tại).
+      Làm từ cuối tài liệu lên đầu để việc tách/bọc chữ ở vùng sau không làm lệch vùng trước. */
+  const forRanges = (fn: () => void) => {
+    const extras = extraRanges.current.filter((r) => !r.collapsed && !!editorOf(r.commonAncestorContainer));
+    if (!extras.length) { fn(); return; }
+    const sel = window.getSelection()!;
+    const cur = sel.rangeCount && editorOf(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : savedRange.current?.cloneRange() ?? null;
+    const main = cur && !cur.collapsed ? cur : null;
+    const all = [...extras, ...(main ? [main] : [])].sort((a, b) => b.compareBoundaryPoints(Range.START_TO_START, a));
+    // lệnh định dạng bọc/di chuyển chữ nên vùng cũ có thể co lại → lấy lại vùng từ vùng chọn trình duyệt để lại sau lệnh
+    const kept: Range[] = [];
+    let mainNow: Range | null = null;
+    applyingMulti.current = true; // execCommand phát sự kiện input – không coi là gõ chữ
+    try {
+      for (const r of all) {
+        if (r.collapsed) continue;
+        sel.removeAllRanges(); sel.addRange(r);
+        fn();
+        const now = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+        const k = now && !now.collapsed && editorOf(now.commonAncestorContainer) ? now : r;
+        if (r === main) mainNow = k; else kept.push(k);
+      }
+    } finally { applyingMulti.current = false; }
+    sel.removeAllRanges();
+    if (mainNow) { sel.addRange(mainNow); savedRange.current = (mainNow as Range).cloneRange(); }
+    extraRanges.current = kept;
+    // vẽ lại sau khi chia trang lại (khung phủ khi WebView chưa có CSS Highlight)
+    requestAnimationFrame(() => requestAnimationFrame(paintExtras));
+  };
+  useEffect(() => {
+    const host = scrollEl;
+    if (!host) return;
+    const down = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.button !== 0 || !editorOf(t) || t.closest('a[href], .toc, img, .chart, .obj-layer')) return;
+      if (!multiKey(e)) { clearExtras(); return; }
+      // giữ vùng đang bôi đen, trình duyệt bắt đầu vùng chọn mới
+      const s = window.getSelection();
+      if (s?.rangeCount && !s.isCollapsed && editorOf(s.anchorNode)) {
+        const r = s.getRangeAt(0).cloneRange();
+        // bôi lại đúng vùng đã có → bỏ chọn vùng đó (như Word)
+        const same = extraRanges.current.findIndex((x) => x.compareBoundaryPoints(Range.START_TO_START, r) === 0 && x.compareBoundaryPoints(Range.END_TO_END, r) === 0);
+        if (same < 0) extraRanges.current.push(r);
+        paintExtras();
+      }
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') clearExtras(); };
+    const input = () => { if (!applyingMulti.current) clearExtras(); };
+    host.addEventListener('mousedown', down, true);
+    host.addEventListener('input', input, true);
+    window.addEventListener('keydown', key);
+    return () => { host.removeEventListener('mousedown', down, true); host.removeEventListener('input', input, true); window.removeEventListener('keydown', key); };
+  }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (extraRanges.current.length) requestAnimationFrame(paintExtras); }, [zoom, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ---------- thực thi lệnh ---------- */
   const restore = () => {
     // vùng chọn hiện tại vẫn nằm trong vùng soạn thảo → dùng luôn (phím tắt bấm ngay sau khi đặt con trỏ)
@@ -756,10 +836,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     s.addRange(r);
   };
   const exec = (cmd: string, val?: string) => () => {
-    restore();
-    document.execCommand(cmd, false, val);
+    // con trỏ không bôi đen + lệnh định dạng chữ: trình duyệt chỉ ghi nhớ "gõ tiếp theo kiểu này", văn bản chưa đổi →
+    // không chia trang lại (chia trang lại làm trình duyệt quên kiểu đang gõ, Ctrl+B rồi gõ chữ không đậm)
+    let changed = false;
+    forRanges(() => {
+      restore();
+      if (!(window.getSelection()?.isCollapsed && TYPING_CMDS.has(cmd))) changed = true;
+      document.execCommand(cmd, false, val);
+    });
     refresh();
-    afterChange();
+    if (changed) afterChange();
   };
   const insertHTML = (html: string) => {
     restore();
@@ -779,6 +865,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
   const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
+    if (extraRanges.current.length) { forRanges(() => styleSelection1(css, cls)); refresh(); afterChange(); return; }
+    styleSelection1(css, cls);
+    refresh();
+    afterChange();
+  };
+  const styleSelection1 = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
     restore();
     const root = editorOf(window.getSelection()?.anchorNode ?? null);
     if (!root) return notify('Hãy chọn đoạn chữ.');
@@ -796,8 +888,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         if (cls) el.classList.add(cls);
       }
     });
-    refresh();
-    afterChange();
   };
   const setBlock = (tag: string) => () => {
     restore();
@@ -831,7 +921,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     markCharStyle(spans, id);
     refresh(); afterChange();
   };
-  const applyStyleId = (id: string) => {
+  /** Áp kiểu cho vùng chọn – mọi vùng nếu đang chọn nhiều vùng bằng Ctrl/⌘ */
+  const applyStyleId = (id: string) => { if (extraRanges.current.length) forRanges(() => applyStyleId1(id)); else applyStyleId1(id); };
+  const applyStyleId1 = (id: string) => {
     const def = allStRef.current.find((x) => x.id === id);
     if (kindOf(def) === 'char') { applyCharStyle(id); return; }
     // kiểu liên kết: bôi đen một phần đoạn → áp như kiểu ký tự (như Word)
@@ -2891,6 +2983,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {track && <span className="st-badge">Theo dõi thay đổi: Bật{trackLocked ? ' (khóa)' : ''}</span>}
       {protect !== 'none' && <span className="st-badge warn">Đang hạn chế chỉnh sửa</span>}
       {painter && <span className="st-badge">{painter.sticky ? 'Chép định dạng hàng loạt – Esc để dừng' : 'Chép định dạng – Esc để hủy'}</span>}
+      {multiN > 0 && <span className="st-badge" title="Lệnh định dạng áp cho mọi vùng. Bấm chuột không giữ phím, gõ chữ hoặc Esc để bỏ.">{multiN + 1} vùng đang chọn ({IS_MAC ? '⌘' : 'Ctrl'})</span>}
     </>
   );
   const statusRight = (
@@ -2967,6 +3060,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         >
           {ruler}
           {docPages}
+          {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} onChange={objChanged} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments'} />}
         </div>

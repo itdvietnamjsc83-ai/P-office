@@ -1402,3 +1402,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Sheet: kéo chọn vùng ô không bôi đen chữ kiểu trình duyệt (vệt xanh lan sang các ô khác) */
 .cells td, .cells th { user-select: none; -webkit-user-select: none; }
 .cells td .cell-input { user-select: text; -webkit-user-select: text; }
+
+/* Writer: chọn nhiều vùng bằng Ctrl/⌘ – vùng đã chọn trước tô như vùng chọn */
+::highlight(po-multi) { background-color: rgba(60, 129, 181, 0.32); }
+.multi-sel-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 5; }
+.multi-sel-layer > div { position: absolute; background: rgba(60, 129, 181, 0.32); mix-blend-mode: multiply; }
