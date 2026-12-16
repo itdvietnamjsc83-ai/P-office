@@ -11,13 +11,14 @@ import {
   Landmark, ToggleLeft, DecimalsArrowLeft, DecimalsArrowRight, CaseSensitive, CalendarClock, BookOpenCheck, Hash as HashIcon, Info, RefreshCw, ArrowRightLeft, ListFilter,
   AArrowUp, AArrowDown, Minus, SquareCheck, Pen, Highlighter, MousePointer2, PenOff, AppWindow, SquareDashedMousePointer, Check,
   ChevronUp, ChevronDown, SquareDashed, RectangleVertical, Proportions, MoveHorizontal, MoveVertical, PanelTop, PanelBottom, Square, CalendarDays, Clock, FolderOpen, FileSpreadsheet, Files, ImagePlus, X as XIcon, EyeOff, TableProperties, Slice, CopyMinus,
+  ListTree, DatabaseZap, Move, SquareMousePointer, LayoutPanelLeft, SquareSigma, Grid2x2, SlidersHorizontal, Settings2, Columns3, LayoutList,
 } from 'lucide-react';
 import type { Pic, Stroke } from './sheet/model';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
-import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
+import { Dialog, SymbolDialog, askChoice, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
 import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon } from './sheet-icons';
 import { IS_MAC } from '../shell/shortcuts';
@@ -35,6 +36,9 @@ import { bandOp, bandProblem, pushesOff, shiftBand, shiftBookRefs, shiftDefs, sh
 import { MAX_OL, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
 import { SubtotalDialog } from './sheet/subtotal-dialog';
+import { BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvShow } from './sheet/pivot';
+import { splitSrc } from './sheet/pivot-xlsx';
+import { InsertSlicerDialog, ItemFilterDialog, PivotFieldPane, PivotOptionsDialog, PivotPlaceDialog, SlicerBox, ValueFieldDialog, type PvArea } from './sheet/pivot-ui';
 import { PROT_MSG, WB_PROT_MSG, allows, hasPassword, hashPassword, inEditRange, isLocked, protOf, protViolation, type EditRange, type ProtKey, type SheetProt } from './sheet/protect';
 import { AllowRangesDialog, ProtectBookDialog, UnlockRangeDialog } from './sheet/book-protect-dialogs';
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
@@ -60,7 +64,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { BORDER_KS, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -425,7 +429,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* ---------- cập nhật dữ liệu, áp dụng cho nhóm trang tính ---------- */
   /** need: quyền Bảo vệ trang tính mà thao tác cần (chèn/xóa hàng cột…); bỏ trống = sửa ô/định dạng, kiểm tra từng ô như Excel
    *  (ô đã khóa không sửa được, định dạng cần quyền Định dạng ô…); 'any' = thao tác không bị bảo vệ chặn */
+  /** đang ghi báo cáo PivotTable (bộ vẽ PivotTable được sửa ô trong vùng báo cáo) */
+  const pvBypass = useRef(false);
   const commit = (mut: (b: SheetData[]) => SheetData[], need?: ProtKey | 'any'): boolean => {
+    // ô của báo cáo PivotTable chỉ đọc như Excel: "Không thể thay đổi phần này của báo cáo PivotTable."
+    const pvIdx = pvBypass.current ? [] : (grouped ? group : [active]).filter((i) => book[i]?.pivots?.some((q) => q.out));
+    if (pvIdx.length) {
+      const next = cowEdit(book, mut);
+      for (const i of pvIdx) for (const q of book[i].pivots ?? []) {
+        const o = q.out; if (!o || !next[i]) continue;
+        for (let r = o.r0; r <= o.r1; r++) for (let c = o.c0; c <= o.c1; c++) { const a = addrRC(r, c); if (book[i].cells[a] !== next[i].cells[a]) { notify(PV_MSG); return false; } }
+      }
+      setHistory((h) => [...h.slice(-50), book]); setFuture([]); setBook(next);
+      return true;
+    }
     const locked = need === 'any' ? [] : (grouped ? group : [active]).filter((i) => book[i]?.protected);
     if (locked.length) {
       if (need) { if (locked.some((i) => !allows(book[i], need as ProtKey))) { notify(PROT_MSG); return false; } }
@@ -454,7 +471,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setBook((b) => b.filter((_, i) => !del.has(i)));
     const n = Math.max(0, Math.min(active, book.length - del.size - 1)); setActive(n); setGroup([n]); setDialog(null);
   };
-  const renameSheet = (name: string) => { if (!structOk()) return; const n = name.trim(); if (!n) return; if (book.some((x, i) => i !== active && x.name === n)) return notify('Đã có trang tính tên này.'); setBook((b) => b.map((x, i) => (i === active ? { ...x, name: n } : x))); setDialog(null); };
+  const renameSheet = (name: string) => { if (!structOk()) return; const n = name.trim(); if (!n) return; if (book.some((x, i) => i !== active && x.name === n)) return notify('Đã có trang tính tên này.'); setBook((b) => {
+    const old = b[active].name, q = /^[A-Za-z_\p{L}][\p{L}\p{N}_.]*$/u.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
+    // nguồn PivotTable trỏ tới trang tính đổi tên → đổi theo (như Excel)
+    const fix = (x: SheetData) => (x.pivots?.some((p) => splitSrc(p.src).sheet === old) ? { ...x, pivots: x.pivots.map((p) => { const sp = splitSrc(p.src); return sp.sheet === old ? { ...p, src: `${q}!${p.src.slice(p.src.lastIndexOf('!') + 1)}` } : p; }) } : x);
+    return b.map((x, i) => fix(i === active ? { ...x, name: n } : x));
+  }); setDialog(null); };
   const moveSheet = (to: number, copy: boolean) => {
     if (!structOk()) return;
     setHistory((h) => [...h.slice(-50), book]); setFuture([]);
@@ -2010,6 +2032,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return v + m.slice(v.length);
   };
   const startEdit = (initial?: string, mode: 'enter' | 'edit' = initial !== undefined ? 'enter' : 'edit', caretPos?: number) => {
+    if (pivotAt(sheet, act[0], act[1])) { fxRef.current?.blur(); notify(PV_MSG); return; }
     // trang được bảo vệ: ô đã khóa không vào chế độ sửa (Excel báo ngay khi gõ)
     if (sheet.protected && isLocked(curCell) && !editableAt(active, curAddr)) {
       fxRef.current?.blur();
@@ -2177,6 +2200,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const k = e.key;
     if (k === 'F9') { e.preventDefault(); recalc(); return; }
     // F5 Đi tới; Shift+F5 Tìm; Shift+F4 tìm tiếp, Ctrl+Shift+F4 tìm ngược (lặp lần tìm trước, không mở hộp thoại) – như Excel
+    // Làm mới PivotTable (Alt+F5), Làm mới tất cả (Ctrl+Alt+F5) như Excel
+    if (k === 'F5' && e.altKey) { e.preventDefault(); if (e.ctrlKey || e.metaKey) pvRefreshAllRef.current(); else if (pvHereRef.current) void pvApplyRef.current(active, pvHereRef.current.name, () => undefined, true).then((ok) => ok && notify('Đã làm mới PivotTable.')); return; }
     if (k === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (e.shiftKey) openFind('find'); else setDialog('goto'); return; }
     if (k === 'F4' && e.shiftKey && !e.altKey) { e.preventDefault(); if (!findOpts.what && !findOpts.fmt) openFind('find'); else findNext(e.ctrlKey || e.metaKey); return; }
     if (k === 'F10' && e.altKey) { e.preventDefault(); setSelPane((v) => !v); return; }
@@ -2261,6 +2286,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     else if (k === 'F2') { e.preventDefault(); startEdit(); }
     else if (k === 'F7') { e.preventDefault(); setDialog('spell'); }
     else if (k === 'Escape') setClip(null);
+    else if ((k === 'Delete' || k === 'Backspace') && selSl !== null) { e.preventDefault(); removeSlicer(selSl); }
+    else if (k === 'Delete' && pvDeleteSel()) { e.preventDefault(); }
     else if ((k === 'Delete' || k === 'Backspace') && selPic !== null) { e.preventDefault(); setSheet((S) => (S.pics = S.pics?.filter((q) => q.id !== selPic)), false); setSelPic(null); }
     else if ((k === 'Delete' || k === 'Backspace') && selChart !== null) { e.preventDefault(); setSheet((S) => S.charts?.splice(selChart, 1), false); setSelChart(null); }
     // như Excel: Delete xóa nội dung cả vùng chọn; Backspace xóa ô hiện hành và vào chế độ sửa (Esc trả lại);
@@ -2628,6 +2655,263 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const fnMenu = (cat: string): MenuItem[] => FN_CATALOG.filter((f) => f[1] === cat).map(([n, , syn, d]) => ({ label: `${n} — ${d}`, shortcut: '', onClick: () => { setEditing(curAddr); setDraft(`=${n}(`); notify(syn); } }));
   const nameMenu = (): MenuItem[] => Object.keys(defs).length ? Object.keys(defs).map((n) => ({ label: `${n}  (${defs[n]})`, icon: MI.name, onClick: () => { setEditing(curAddr); setDraft((editing ? draft : '=') + n); } })) : [{ label: 'Chưa có tên nào', disabled: true }];
   const tbl = tableAt(sheet, act[0], act[1]);
+
+  /* ---------- PivotTable và Slicer như Excel (Chèn › PivotTable, Thiết kế bảng › Tổng hợp bằng PivotTable, tab Phân tích PivotTable / Thiết kế PivotTable) ---------- */
+  type PvDlg = null | { k: 'place'; mode: 'create' | 'move' | 'source'; src: string; loc: string; err?: string; si?: number; name?: string }
+    | { k: 'val'; si: number; name: string; i: number } | { k: 'items'; si: number; name: string; f: string; area: PvArea | null } | { k: 'opts'; si: number; name: string }
+    | { k: 'slicer'; si: number; name?: string; tbl?: string };
+  const [pvDlg, setPvDlg] = useState<PvDlg>(null);
+  const [pvPaneOn, setPvPaneOn] = useState(true);
+  const [selSl, setSelSl] = useState<string | null>(null);
+  // chọn ô/trang tính khác thì bỏ chọn slicer (như Excel)
+  useEffect(() => { setSelSl(null); }, [anchor, focus, active]);
+  const pvHere = pivotAt(sheet, act[0], act[1]) ?? null;
+  const pvFind = (name: string) => { for (let i = 0; i < book.length; i++) { const q = book[i].pivots?.find((x) => x.name === name); if (q) return { si: i, p: q }; } return null; };
+  const measure = (t: string, b?: boolean) => textWidth(t, { ...(b ? { b: true } : {}), font: fontOfSheet(sheet).name, size: fontOfSheet(sheet).size });
+  /** chữ hiển thị của mục (ngày, số theo định dạng ô nguồn) */
+  const fmtItemOf = (c: PvCache) => (f: string, v: string | number) => {
+    if (typeof v !== 'number') return v === '' ? BLANK : v;
+    const fmt = c.fmts[c.fields.indexOf(f)];
+    return fmt ? display({ names: [''], raw: () => String(v) }, 0, 'A1', fmt).text : String(v);
+  };
+  /** Đọc nguồn: tên bảng hoặc tham chiếu 'Trang'!$A$1:$E$20 → vị trí */
+  const resolveSrc = (src: string): { si: number; x: Rect } | null => {
+    const t0 = src.trim().replace(/^=/, '');
+    for (let i = 0; i < book.length; i++) { const t = tablesOf(book[i]).find((q) => (q.name ?? '').toLowerCase() === t0.toLowerCase()); if (t) return { si: i, x: { r0: t.noHeader ? t.r0 : t.r0, c0: t.c0, r1: t.total ? t.r1 - 1 : t.r1, c1: t.c1 } }; }
+    const g = parseGoto(t0); if (!g || g.rects.length !== 1) return null;
+    const si = g.sheet ? book.findIndex((b) => b.name.toLowerCase() === g.sheet!.toLowerCase()) : active;
+    return si < 0 ? null : { si, x: g.rects[0] };
+  };
+  const srcText = (si: number, x: Rect) => `${/^[A-Za-z_\p{L}][\p{L}\p{N}_.]*$/u.test(book[si].name) ? book[si].name : `'${book[si].name.replace(/'/g, "''")}'`}!$${colName(x.c0)}$${x.r0 + 1}:$${colName(x.c1)}$${x.r1 + 1}`;
+  /** Chụp nguồn dữ liệu vào bộ nhớ đệm (lúc tạo và Làm mới – như Excel) */
+  const pivotCacheOf = (src: string): PvCache | string => {
+    const loc = resolveSrc(src);
+    if (!loc) return 'Tham chiếu nguồn dữ liệu không hợp lệ.';
+    const { si, x } = loc; const S = book[si];
+    const fields: string[] = [], seen = new Set<string>();
+    for (let c = x.c0; c <= x.c1; c++) {
+      let n = display(bookApi, si, addr(x.r0, c), S.cells[addr(x.r0, c)]?.s?.fmt).text.trim();
+      if (!n) return 'Tên trường PivotTable không hợp lệ. Để tạo báo cáo PivotTable, dữ liệu phải là danh sách có hàng tiêu đề: mọi cột đều có tên.';
+      const base = n; let k = 2; while (seen.has(n.toLowerCase())) n = `${base}${k++}`; seen.add(n.toLowerCase()); fields.push(n);
+    }
+    const recs: (string | number)[][] = [], fmts: (string | undefined)[] = fields.map(() => undefined);
+    for (let r = x.r0 + 1; r <= x.r1; r++) {
+      const row = fields.map((_, j) => {
+        const a = addr(r, x.c0 + j); const v = getValue(bookApi, si, a);
+        if (typeof v === 'number') { fmts[j] ??= S.cells[a]?.s?.fmt; return v; }
+        if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+        return typeof v === 'string' ? v.trim() : display(bookApi, si, a).text;
+      });
+      if (row.some((v) => v !== '')) recs.push(row);
+    }
+    return { fields, recs, fmts };
+  };
+  /** Sửa rồi vẽ lại PivotTable (refresh = Làm mới từ nguồn); hỏi khi đè dữ liệu, chặn khi chồng PivotTable khác */
+  const pvApply = async (si: number, name: string, mut: (p: Pivot) => void, refresh = false): Promise<boolean> => {
+    const p0 = book[si]?.pivots?.find((q) => q.name === name); if (!p0) return false;
+    const p: Pivot = JSON.parse(JSON.stringify(p0)); mut(p);
+    if (refresh) {
+      const c = pivotCacheOf(p.src); if (typeof c === 'string') { notify(c); return false; }
+      p.cache = c;
+      const ok = (f: string) => c.fields.includes(f);
+      p.rows = p.rows.filter((x) => ok(x.f)); p.cols = p.cols.filter((x) => ok(x.f)); p.filters = p.filters.filter((x) => ok(x.f)); p.vals = p.vals.filter((x) => ok(x.f));
+    }
+    const rd = renderPivot(p, fmtItemOf(p.cache));
+    const clash = pivotClash(book[si], p0, rd.out);
+    if (clash === 'pivot') { notify('Báo cáo PivotTable không thể chồng lên một báo cáo PivotTable khác.'); return false; }
+    if (clash === 'data' && (await askChoice('Ở đây đã có dữ liệu. Bạn có muốn thay thế không?', [{ id: 'ok', label: 'OK', primary: true }, { id: 'cancel', label: 'Hủy' }], 'P.Office Sheet')) !== 'ok') return false;
+    pvBypass.current = true;
+    try { return commit((b) => { writePivot(b[si], p, rd, measure); return b; }, book[si].protected ? 'pivotTables' : undefined); } finally { pvBypass.current = false; }
+  };
+  const pvApplyRef = useRef(pvApply); pvApplyRef.current = pvApply;
+  const pvHereRef = useRef(pvHere); pvHereRef.current = pvHere;
+  const pvEdit = (fn: (p: Pivot) => void) => { if (pvHere) void pvApply(active, pvHere.name, fn); };
+  const openCreatePivot = (fromTable?: TableDef | null) => {
+    const t = fromTable ?? tableAt(sheet, act[0], act[1]);
+    let src = '';
+    if (t?.name) src = t.name;
+    else { const x = r1 > r0 || c1 > c0 ? selRect : currentRegion(act[0], act[1]); if (x.r1 > x.r0 || x.c1 > x.c0 || has(x.r0, x.c0)) src = srcText(active, x); }
+    setPvDlg({ k: 'place', mode: 'create', src, loc: '' });
+  };
+  const resolveLoc = (loc: string): { si: number; r: number; c: number } | null => {
+    const g = parseGoto(loc); if (!g || !g.rects.length) return null;
+    const si = g.sheet ? book.findIndex((b) => b.name.toLowerCase() === g.sheet!.toLowerCase()) : active;
+    return si < 0 ? null : { si, r: g.rects[0].r0, c: g.rects[0].c0 };
+  };
+  const placePivot = async (src: string, where: 'new' | 'here', loc: string) => {
+    const d = pvDlg; if (d?.k !== 'place') return;
+    const err = (m: string) => setPvDlg((x) => (x?.k === 'place' ? { ...x, err: m } : x));
+    if (d.mode === 'source') {
+      const f = pvFind(d.name!); if (!f) return;
+      const c = pivotCacheOf(src); if (typeof c === 'string') return err(c);
+      setPvDlg(null); void pvApply(f.si, f.p.name, (p) => { p.src = src.trim(); }, true); return;
+    }
+    const cache = d.mode === 'move' ? pvFind(d.name!)?.p.cache : pivotCacheOf(src);
+    if (!cache) return;
+    if (typeof cache === 'string') return err(cache);
+    const base: Pivot = d.mode === 'move' ? JSON.parse(JSON.stringify(pvFind(d.name!)!.p)) : { name: newPivotName(book), src: src.trim(), r: 2, c: 0, rows: [], cols: [], vals: [], filters: [], cache };
+    if (where === 'new') {
+      if (!structOk()) return;
+      const at = active; const p = { ...base, r: 2, c: 0 }; delete p.out;
+      const rd = renderPivot(p, fmtItemOf(cache));
+      const from = d.mode === 'move' ? pvFind(d.name!) : null;
+      pvBypass.current = true;
+      try {
+        commit((b) => {
+          if (from) removePivot(b[from.si], base.name);
+          b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}) });
+          writePivot(b[at], p, rd, measure); return b;
+        });
+      } finally { pvBypass.current = false; }
+      setActive(at); setGroup([at]); setPvDlg(null); setPvPaneOn(true);
+      setTimeout(() => selectRect({ r0: 2, c0: 0, r1: 2, c1: 0 }), 0);
+      return;
+    }
+    const t = resolveLoc(loc); if (!t) return err('Tham chiếu đích không hợp lệ.');
+    const p: Pivot = { ...base, r: t.r, c: t.c }; delete p.out;
+    const rd = renderPivot(p, fmtItemOf(cache));
+    const from = d.mode === 'move' ? pvFind(d.name!) : null;
+    const tmp = from && from.si === t.si ? { ...book[t.si], pivots: book[t.si].pivots?.filter((q) => q.name !== base.name), cells: Object.fromEntries(Object.entries(book[t.si].cells).filter(([a]) => { const o = from.p.out; const rc = parseAddr(a); return !(o && rc && rc[0] >= o.r0 && rc[0] <= o.r1 && rc[1] >= o.c0 && rc[1] <= o.c1); })) } : book[t.si];
+    const clash = pivotClash(tmp, p, rd.out);
+    if (clash === 'pivot') return err('Báo cáo PivotTable không thể chồng lên một báo cáo PivotTable khác.');
+    if (clash === 'data' && (await askChoice('Ở đây đã có dữ liệu. Bạn có muốn thay thế không?', [{ id: 'ok', label: 'OK', primary: true }, { id: 'cancel', label: 'Hủy' }], 'P.Office Sheet')) !== 'ok') return;
+    pvBypass.current = true;
+    try { commit((b) => { if (from) removePivot(b[from.si], base.name); writePivot(b[t.si], p, rd, measure); return b; }); } finally { pvBypass.current = false; }
+    setActive(t.si); setGroup([t.si]); setPvDlg(null); setPvPaneOn(true);
+    setTimeout(() => selectRect({ r0: t.r, c0: t.c, r1: t.r, c1: t.c }), 0);
+  };
+  /** Chọn cả báo cáo rồi Delete = xóa PivotTable (như Excel); Delete trong một phần báo cáo bị chặn */
+  const pvDeleteSel = (): boolean => {
+    const ps = sheet.pivots?.filter((q) => q.out && q.out.r0 <= r1 && q.out.r1 >= r0 && q.out.c0 <= c1 && q.out.c1 >= c0) ?? [];
+    if (!ps.length) return false;
+    const whole = ps.every((q) => r0 <= q.out!.r0 && r1 >= q.out!.r1 && c0 <= q.out!.c0 && c1 >= q.out!.c1);
+    if (!whole) { notify(PV_MSG); return true; }
+    pvBypass.current = true;
+    try { commit((b) => { ps.forEach((q) => removePivot(b[active], q.name)); clearSel0(b); b.forEach((S) => { if (S.slicers) { S.slicers = S.slicers.filter((x) => !x.pv || !ps.some((q) => q.name === x.pv)); if (!S.slicers.length) delete S.slicers; } }); return b; }); } finally { pvBypass.current = false; }
+    return true;
+  };
+  const clearSel0 = (b: SheetData[]) => forSel(b, (S, a) => { if (S.cells[a]) S.cells[a] = { ...S.cells[a], v: '' }; });
+  /** ô báo cáo đang chọn thuộc trường nào (Trường hiện hoạt, menu chuột phải) */
+  const pvMeta = (p: Pivot, r: number, c: number) => renderPivot(p, fmtItemOf(p.cache)).cells.find((x) => x.r === r && x.c === c)?.m ?? null;
+  const pvRefreshAll = () => { const names = book.flatMap((S, i) => (S.pivots ?? []).map((q) => [i, q.name] as const)); if (!names.length) return notify('Sổ làm việc chưa có PivotTable.'); void (async () => { for (const [i, n] of names) await pvApply(i, n, () => undefined, true); notify(`Đã làm mới ${names.length} PivotTable.`); })(); };
+  const pvRefreshAllRef = useRef(pvRefreshAll); pvRefreshAllRef.current = pvRefreshAll;
+  /* ---------- Slicer ---------- */
+  const slicerItems = (x: Slicer): { items: { id: string; label: string; on: boolean; has: boolean }[]; filtered: boolean } => {
+    if (x.pv) {
+      const f = pvFind(x.pv); if (!f) return { items: [], filtered: false };
+      const p = f.p, c = p.cache, j = c.fields.indexOf(x.f), lab = fmtItemOf(c);
+      const hid = new Set(p.hide?.[x.f] ?? []);
+      const others = Object.entries(p.hide ?? {}).filter(([k, h]) => k !== x.f && h.length && c.fields.includes(k)).map(([k, h]) => [c.fields.indexOf(k), new Set(h)] as const);
+      const live = new Set(c.recs.filter((r) => others.every(([q, h]) => !h.has(itemId(r[q] ?? '')))).map((r) => itemId(r[j] ?? '')));
+      return { items: fieldItems(c, x.f).map((v) => ({ id: itemId(v), label: v === '' ? BLANK : lab(x.f, v), on: !hid.has(itemId(v)), has: live.has(itemId(v)) })), filtered: hid.size > 0 };
+    }
+    const t = tablesOf(sheet).find((q) => q.name === x.tbl); if (!t) return { items: [], filtered: false };
+    const col = slicerCol(t, x.f); if (col < 0) return { items: [], filtered: false };
+    const [d0, d1] = dataRows(t); const f = ownsFilter(t, sheet.filter) ? sheet.filter! : null;
+    const hid = new Set(f?.hide[col] ?? []);
+    const txt = (r: number, c: number) => display(bookApi, active, addr(r, c), sheet.cells[addr(r, c)]?.s?.fmt).text;
+    const vals = new Set<string>(), live = new Set<string>();
+    for (let r = d0; r <= d1; r++) {
+      const v = txt(r, col); vals.add(v);
+      if (!f || Object.entries(f.hide).every(([c, h]) => +c === col || !h?.includes(txt(r, +c)))) live.add(v);
+    }
+    return { items: [...vals].sort(VI_SORT.compare).map((v) => ({ id: v, label: v || BLANK, on: !hid.has(v), has: live.has(v) })), filtered: hid.size > 0 };
+  };
+  const slicerCol = (t: TableDef, f: string) => { for (let c = t.c0; c <= t.c1; c++) { const h = (t.noHeader ? t.hdr?.[c - t.c0] : sheet.cells[addr(t.r0, c)]?.v) ?? ''; if (h === f) return c; } return -1; };
+  const slicerSet = (x: Slicer, hide: string[]) => {
+    if (x.pv) { const f = pvFind(x.pv); if (f) void pvApply(f.si, x.pv, (p) => { p.hide = { ...(p.hide ?? {}) }; if (hide.length) p.hide[x.f] = hide; else delete p.hide[x.f]; }); return; }
+    const t = tablesOf(sheet).find((q) => q.name === x.tbl); if (!t) return;
+    const col = slicerCol(t, x.f);
+    setSheet((S) => { if (!ownsFilter(t, S.filter)) S.filter = { ...filterRectOf(t), hide: {} }; S.filter = { ...S.filter!, hide: { ...S.filter!.hide, [col]: hide } }; }, false);
+  };
+  const slicerPick = (x: Slicer, id: string, add: boolean) => {
+    const { items } = slicerItems(x);
+    const on = new Set(items.filter((i) => i.on).map((i) => i.id));
+    // như Excel: bấm thường = chỉ giữ mục đó; Chọn nhiều/Ctrl + bấm = bật/tắt riêng mục đó (kể cả khi đang chọn tất cả)
+    let next: Set<string>;
+    if (add) { next = new Set(on); if (next.has(id)) next.delete(id); else next.add(id); if (!next.size) return; }
+    else next = new Set([id]);
+    slicerSet(x, items.filter((i) => !next.has(i.id)).map((i) => i.id));
+  };
+  const removeSlicer = (id: string) => { setSheet((S) => { S.slicers = S.slicers?.filter((q) => q.id !== id); if (!S.slicers?.length) delete S.slicers; }, false); setSelSl(null); };
+  const insertSlicers = (fs: string[]) => {
+    const d = pvDlg; if (d?.k !== 'slicer') return;
+    setPvDlg(null);
+    const anchor = d.name ? pvFind(d.name)?.p.out : tablesOf(sheet).find((q) => q.name === d.tbl);
+    let x0 = 0; for (let c = 0; c <= (anchor ? anchor.c1 : act[1]) + 1; c++) x0 += colW(c);
+    let y0 = 0; for (let r = 0; r < (anchor ? anchor.r0 : act[0]); r++) y0 += rowH(r);
+    const used = new Set(book.flatMap((S) => (S.slicers ?? []).map((q) => q.cap ?? q.f)));
+    setSheet((S) => {
+      S.slicers = [...(S.slicers ?? []), ...fs.map((f, k) => {
+        let cap = f, n = 1; while (used.has(cap)) cap = `${f} ${++n}`; used.add(cap);
+        return { id: Math.random().toString(36).slice(2, 9), ...(d.name ? { pv: d.name } : { tbl: d.tbl }), f, cap, x: x0 + k * 24, y: y0 + k * 24, w: 180, h: 220 } as Slicer;
+      })];
+    }, false);
+    notify(fs.length > 1 ? `Đã chèn ${fs.length} slicer.` : `Đã chèn slicer “${fs[0]}”.`);
+  };
+  const dragSlicer = (id: string, e: React.MouseEvent, mode: 'move' | 'size') => {
+    e.stopPropagation(); e.preventDefault(); setSelSl(id); setSelPic(null); setSelChart(null);
+    const z = zoom / 100, X0 = e.clientX, Y0 = e.clientY; const q = sheet.slicers!.find((v) => v.id === id)!;
+    let nx = q.x, ny = q.y, nw = q.w, nh = q.h;
+    const el = (e.currentTarget as HTMLElement).closest('.slicer') as HTMLElement | null;
+    const mm = (ev: MouseEvent) => { const dx = (ev.clientX - X0) / z, dy = (ev.clientY - Y0) / z; if (mode === 'move') { nx = Math.max(0, q.x + dx); ny = Math.max(0, q.y + dy); } else { nw = Math.max(90, q.w + dx); nh = Math.max(70, q.h + dy); } if (el) { el.style.left = `${HW + nx}px`; el.style.top = `${24 + ny}px`; el.style.width = `${nw}px`; el.style.height = `${nh}px`; } };
+    const up = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); if (nx !== q.x || ny !== q.y || nw !== q.w || nh !== q.h) setSheet((S) => { S.slicers = S.slicers!.map((v) => (v.id === id ? { ...v, x: Math.round(nx), y: Math.round(ny), w: Math.round(nw), h: Math.round(nh) } : v)); }, false); };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
+  };
+  const SL_COLORS: [string, string][] = [['#4472C4', 'Xanh dương'], ['#ED7D31', 'Cam'], ['#A5A5A5', 'Xám'], ['#FFC000', 'Vàng'], ['#5B9BD5', 'Xanh nhạt'], ['#70AD47', 'Xanh lá']];
+  const slEdit = (id: string, fn: (q: Slicer) => void) => setSheet((S) => { S.slicers = S.slicers?.map((v) => { if (v.id !== id) return v; const n = { ...v }; fn(n); return n; }); }, false);
+  const slCur = selSl ? sheet.slicers?.find((q) => q.id === selSl) ?? null : null;
+  const pvPane = pvHere && pvPaneOn ? (
+    <PivotFieldPane pv={pvHere} onEdit={pvEdit} onClose={() => setPvPaneOn(false)}
+      onValueSettings={(i) => setPvDlg({ k: 'val', si: active, name: pvHere.name, i })}
+      onItems={(f, area) => setPvDlg({ k: 'items', si: active, name: pvHere.name, f, area })}
+      menu={(x, y, items) => setMenu({ x, y, items: items as MenuItem[] })} />
+  ) : null;
+  const pvDialogs = (
+    <>
+      {pvDlg?.k === 'place' && <PivotPlaceDialog mode={pvDlg.mode} src={pvDlg.src} loc={pvDlg.loc} sel={`${r0},${c0},${r1},${c1}`} err={pvDlg.err} onClose={() => setPvDlg(null)} onOk={(a, w, l) => void placePivot(a, w, l)} />}
+      {pvDlg?.k === 'val' && (() => { const f = pvFind(pvDlg.name); const v = f?.p.vals[pvDlg.i]; return v ? <ValueFieldDialog v={v} onClose={() => setPvDlg(null)} onOk={(nv) => { setPvDlg(null); void pvApply(f!.si, pvDlg.name, (p) => { p.vals[pvDlg.i] = nv; }); }} /> : null; })()}
+      {pvDlg?.k === 'items' && (() => { const f = pvFind(pvDlg.name); if (!f) return null; const a = pvDlg.area; const fld = a && a !== 'vals' ? f.p[a].find((x) => x.f === pvDlg.f) : undefined; return (
+        <ItemFilterDialog pv={f.p} f={pvDlg.f} label={(v) => fmtItemOf(f.p.cache)(pvDlg.f, v)} sort={fld?.sort} canSort={a === 'rows' || a === 'cols'} onClose={() => setPvDlg(null)}
+          onOk={(hide, sort) => { setPvDlg(null); void pvApply(f.si, pvDlg.name, (p) => { p.hide = { ...(p.hide ?? {}) }; if (hide.length) p.hide[pvDlg.f] = hide; else delete p.hide[pvDlg.f]; if (a === 'rows' || a === 'cols') { const x = p[a].find((y) => y.f === pvDlg.f); if (x) { if (sort === 'desc') x.sort = 'desc'; else delete x.sort; } } }); }} />); })()}
+      {pvDlg?.k === 'opts' && (() => { const f = pvFind(pvDlg.name); return f ? <PivotOptionsDialog pv={f.p} taken={book.flatMap((S) => (S.pivots ?? []).filter((q) => q.name !== pvDlg.name).map((q) => q.name.toLowerCase()))} onClose={() => setPvDlg(null)}
+        onOk={(o) => { setPvDlg(null); const old = pvDlg.name; void pvApply(f.si, old, (p) => { p.name = o.name; p.grandRow = o.grandRow; p.grandCol = o.grandCol; p.headers = o.headers; }).then((ok) => { if (ok && o.name !== old) setSheet((S) => { S.slicers = S.slicers?.map((q) => (q.pv === old ? { ...q, pv: o.name } : q)); }, false); }); }} /> : null; })()}
+      {pvDlg?.k === 'slicer' && <InsertSlicerDialog fields={pvDlg.name ? pvFind(pvDlg.name)?.p.cache.fields ?? [] : (() => { const t = tablesOf(sheet).find((q) => q.name === pvDlg.tbl); if (!t) return []; const out: string[] = []; for (let c = t.c0; c <= t.c1; c++) out.push((t.noHeader ? t.hdr?.[c - t.c0] : sheet.cells[addr(t.r0, c)]?.v) ?? `Cột${c - t.c0 + 1}`); return out; })()} onClose={() => setPvDlg(null)} onOk={insertSlicers} />}
+    </>
+  );
+  /** menu chuột phải trong báo cáo PivotTable (thay menu ô thường như Excel) */
+  const pivotMenuItems = (p: Pivot, r: number, c: number): MenuItem[] => {
+    const m = pvMeta(p, r, c);
+    const fld = m?.f, vi = m?.vi;
+    const area = m?.area;
+    const items: MenuItem[] = [
+      { label: 'Sao chép', icon: MI.copy, shortcut: 'Ctrl+C', onClick: () => copySel(false) },
+      { sep: true },
+      { label: 'Làm mới', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Alt+F5', onClick: () => void pvApply(active, p.name, () => undefined, true) },
+    ];
+    if (fld && (area === 'rows' || area === 'cols')) items.push({ label: 'Sắp xếp', icon: MI.sortAsc, sub: [
+      { label: 'Sắp xếp từ A đến Z', icon: MI.sortAsc, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) delete y.sort; }) },
+      { label: 'Sắp xếp từ Z đến A', icon: MI.sortDesc, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) y.sort = 'desc'; }) },
+    ] });
+    if (fld) items.push({ label: `Lọc mục của “${fld}”…`, icon: MI.filter, onClick: () => setPvDlg({ k: 'items', si: active, name: p.name, f: fld, area: area ?? null }) });
+    if (fld) items.push({ label: `Bỏ “${fld}”`, icon: MI.del, onClick: () => pvEdit((x) => { x.rows = x.rows.filter((q) => q.f !== fld); x.cols = x.cols.filter((q) => q.f !== fld); x.filters = x.filters.filter((q) => q.f !== fld); }) });
+    if (vi !== undefined && p.vals[vi]) {
+      const v = p.vals[vi];
+      items.push(
+        { sep: true },
+        { label: 'Tóm tắt giá trị theo', icon: <SquareSigma size={16} strokeWidth={1.4} />, sub: PV_FNS.slice(0, 6).map(([k, l]) => ({ label: l, checked: v.fn === k, onClick: () => pvEdit((x) => { x.vals[vi] = { ...x.vals[vi], fn: k as PvFn }; delete x.vals[vi].name; }) })) },
+        { label: 'Hiện giá trị dưới dạng', icon: MI.percent, sub: PV_SHOWS.map(([k, l]) => ({ label: l, checked: (v.show ?? 'normal') === k, onClick: () => pvEdit((x) => { x.vals[vi] = { ...x.vals[vi], show: k as PvShow }; if (k === 'normal') delete x.vals[vi].show; }) })) },
+        { label: `Bỏ “${valName(v)}”`, icon: MI.del, onClick: () => pvEdit((x) => { x.vals.splice(vi, 1); }) },
+        { label: 'Thiết đặt trường giá trị…', icon: <Settings2 size={16} strokeWidth={1.4} />, onClick: () => setPvDlg({ k: 'val', si: active, name: p.name, i: vi }) },
+      );
+    }
+    items.push(
+      { sep: true },
+      { label: 'Tùy chọn PivotTable…', icon: <SlidersHorizontal size={16} strokeWidth={1.4} />, onClick: () => setPvDlg({ k: 'opts', si: active, name: p.name }) },
+      { label: pvPaneOn ? 'Ẩn danh sách trường' : 'Hiện danh sách trường', icon: <ListTree size={16} strokeWidth={1.4} />, onClick: () => setPvPaneOn((v) => !v) },
+    );
+    return items;
+  };
   const freezeMenu: MenuItem[] = [
     ...(fr.r || fr.c
       ? [{ label: 'Bỏ cố định ngăn', desc: 'Mở khóa toàn bộ hàng và cột để cuộn cả trang tính.', icon: <FreezeIcon off />, onClick: () => freezeAt(0, 0) }]
@@ -2816,7 +3100,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )] },
     ] },
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
-      { id: 'tables', label: 'Bảng', items: [big({ id: 'pivot', label: 'PivotTable', icon: Table, onClick: soon('PivotTable (P2)') }), big({ id: 'tbl', label: 'Bảng', icon: Rows3, shortcut: 'Ctrl+T', onClick: () => formatAsTable() })] },
+      { id: 'tables', label: 'Bảng', items: [big({ id: 'pivot', label: 'PivotTable', icon: Table, tip: 'Chèn PivotTable: tổng hợp, phân tích dữ liệu theo hàng, cột, giá trị', onClick: () => openCreatePivot() }), big({ id: 'tbl', label: 'Bảng', icon: Rows3, shortcut: 'Ctrl+T', onClick: () => formatAsTable() })] },
       { id: 'illus', label: 'Minh họa', items: [big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
       { id: 'ctrl', label: 'Điều khiển', items: [big({ id: 'chk', label: 'Hộp kiểm', icon: SquareCheck, tip: 'Chèn hộp kiểm vào các ô đang chọn; giá trị TRUE/FALSE dùng được trong công thức', onClick: insertCheckbox, menu: () => [{ label: 'Chèn hộp kiểm vào ô đang chọn', icon: MI.checkbox, onClick: insertCheckbox }, { label: 'Bỏ hộp kiểm khỏi ô đang chọn', icon: MI.del, onClick: () => stripCells('checkbox', { r0, c0, r1, c1 }) }] })] },
       { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'spark', label: 'Sparkline', icon: ChartColumn, onClick: soon('Sparkline (P2)') })], [sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, onClick: soon('PivotChart (P3)') })])] },
@@ -2956,10 +3240,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         [sm({ id: 'tresize', label: 'Đổi kích thước bảng', icon: Scaling, onClick: () => setTblDlg({ k: 'resize', t: tbl }) })],
       )] },
       { id: 'ttools', label: 'Công cụ', items: [stack(
-        [sm({ id: 'tpivot', label: 'Tổng hợp bằng PivotTable (P2)', icon: Table, onClick: soon('PivotTable (P2)') })],
+        [sm({ id: 'tpivot', label: 'Tổng hợp bằng PivotTable', icon: Table, onClick: () => openCreatePivot(tbl) })],
         [sm({ id: 'tdup', label: 'Xóa trùng lặp', icon: CopyMinus, onClick: openDedup })],
         [sm({ id: 'tconv', label: 'Chuyển thành vùng dữ liệu', icon: ArrowRightLeft, onClick: () => setTblDlg({ k: 'convert', t: tbl }) })],
-      ), big({ id: 'tslicer', label: 'Chèn Slicer (P2)', icon: Slice, onClick: soon('Slicer (P2)') })] },
+      ), big({ id: 'tslicer', label: 'Chèn Slicer', icon: Slice, tip: 'Chèn slicer: nút lọc nhanh theo cột của bảng', onClick: () => { if (!tbl.name) return; if (tbl.noHeader) return notify('Bật Hàng tiêu đề để dùng slicer cho bảng.'); setPvDlg({ k: 'slicer', si: active, tbl: tbl.name }); } })] },
       { id: 'topts', label: 'Tùy chọn kiểu bảng', items: [
         stack([chk('thead', 'Hàng tiêu đề', !tbl.noHeader, () => toggleHeader(tbl))], [chk('ttotal', 'Hàng tổng', !!tbl.total, () => toggleTotal(tbl))], [chk('tband', 'Hàng dải màu', tbl.banded !== false, () => tOpt('banded'))]),
         stack([chk('tfirst', 'Cột đầu tiên', !!tbl.firstCol, () => tOpt('firstCol'))], [chk('tlast', 'Cột cuối cùng', !!tbl.lastCol, () => tOpt('lastCol'))], [chk('tbcol', 'Cột dải màu', !!tbl.bandCols, () => tOpt('bandCols'))]),
@@ -2973,6 +3257,96 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     ] });
   }
 
+
+  if (pvHere) {
+    const p = pvHere;
+    const m = pvMeta(p, act[0], act[1]);
+    const actField = m?.vi !== undefined && p.vals[m.vi] ? valName(p.vals[m.vi]) : m?.f ?? '';
+    const chk = (id: string, label: string, on: boolean, onClick: () => void) => sm({ id, label, tip: `${label}: ${on ? 'đang bật' : 'đang tắt'} – bấm để ${on ? 'tắt' : 'bật'}`, icon: on ? SquareCheck : Square, onClick });
+    tabs.push({ id: 'pvanalyze', label: 'Phân tích PivotTable', keytip: 'JT', contextual: true, groups: [
+      { id: 'pvname', label: 'PivotTable', items: [stack(
+        [inp({ id: 'pvn', label: 'Tên PivotTable', icon: Table, value: p.name, width: 100, onChange: (v) => { const n = v.trim(); if (!n || n === p.name) return; if (book.some((S) => S.pivots?.some((q) => q.name.toLowerCase() === n.toLowerCase()))) return notify('Tên PivotTable đã có. Hãy chọn tên khác.'); const old = p.name; void pvApply(active, old, (x) => { x.name = n; }).then((ok) => ok && setSheet((S) => { S.slicers = S.slicers?.map((q) => (q.pv === old ? { ...q, pv: n } : q)); }, false)); } })],
+        [sm({ id: 'pvopts', label: 'Tùy chọn PivotTable', icon: SlidersHorizontal, onClick: () => setPvDlg({ k: 'opts', si: active, name: p.name }) })],
+      )] },
+      { id: 'pvfield', label: 'Trường hiện hoạt', items: [stack(
+        [inp({ id: 'pvaf', label: 'Trường hiện hoạt', value: actField, width: 110, disabled: true })],
+        [sm({ id: 'pvfs', label: 'Thiết đặt trường', icon: Settings2, disabled: !actField, onClick: () => { if (m?.vi !== undefined) setPvDlg({ k: 'val', si: active, name: p.name, i: m.vi }); else if (m?.f) setPvDlg({ k: 'items', si: active, name: p.name, f: m.f, area: m.area ?? null }); } })],
+      )] },
+      { id: 'pvfilter', label: 'Lọc', items: [big({ id: 'pvslicer', label: 'Chèn Slicer', icon: Slice, tip: 'Chèn slicer: nút lọc nhanh theo trường của PivotTable', onClick: () => setPvDlg({ k: 'slicer', si: active, name: p.name }) })] },
+      { id: 'pvdata', label: 'Dữ liệu', items: [
+        big({ id: 'pvrefresh', label: 'Làm mới', icon: RefreshCw, shortcut: 'Alt+F5', tip: 'Làm mới: đọc lại nguồn dữ liệu (PivotTable không tự cập nhật khi nguồn đổi, như Excel)', onClick: () => void pvApply(active, p.name, () => undefined, true).then((ok) => ok && notify('Đã làm mới PivotTable.')),
+          menu: [{ label: 'Làm mới', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Alt+F5', onClick: () => void pvApply(active, p.name, () => undefined, true) }, { label: 'Làm mới tất cả', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Ctrl+Alt+F5', onClick: pvRefreshAll }] }),
+        big({ id: 'pvsrc', label: 'Đổi nguồn dữ liệu', icon: DatabaseZap, onClick: () => setPvDlg({ k: 'place', mode: 'source', src: p.src, loc: '', name: p.name }) }),
+      ] },
+      { id: 'pvact', label: 'Thao tác', items: [stack(
+        [sm({ id: 'pvclear', label: 'Xóa PivotTable', icon: Eraser, menu: [
+          { label: 'Xóa tất cả trường', icon: MI.clearAll, onClick: () => pvEdit((x) => { x.rows = []; x.cols = []; x.vals = []; x.filters = []; delete x.hide; }) },
+          { label: 'Xóa mọi bộ lọc', icon: MI.filterClear, disabled: !Object.keys(p.hide ?? {}).length, onClick: () => pvEdit((x) => { delete x.hide; }) },
+          { sep: true },
+          { label: 'Xóa báo cáo PivotTable', icon: MI.del, onClick: () => { if (p.out) selectRect(p.out); setTimeout(() => { pvBypass.current = true; try { commit((b) => { removePivot(b[active], p.name); b.forEach((S) => { if (S.slicers) { S.slicers = S.slicers.filter((q) => q.pv !== p.name); if (!S.slicers.length) delete S.slicers; } }); return b; }); } finally { pvBypass.current = false; } }, 0); } },
+        ] })],
+        [sm({ id: 'pvsel', label: 'Chọn toàn bộ PivotTable', icon: SquareMousePointer, onClick: () => p.out && selectRect(p.out) })],
+        [sm({ id: 'pvmove', label: 'Di chuyển PivotTable', icon: Move, onClick: () => setPvDlg({ k: 'place', mode: 'move', src: p.src, loc: '', name: p.name }) })],
+      )] },
+      { id: 'pvshow', label: 'Hiện', items: [
+        big({ id: 'pvlist', label: 'Danh sách trường', icon: ListTree, active: pvPaneOn, onClick: () => setPvPaneOn((v) => !v) }),
+        stack([chk('pvhead', 'Tiêu đề trường', p.headers !== false, () => pvEdit((x) => { x.headers = x.headers === false; }))]),
+      ] },
+    ] });
+    const lay = p.layout ?? 'compact', sub = p.subtotals ?? (lay === 'tabular' ? 'bottom' : 'top');
+    const gr = p.grandRow !== false, gc = p.grandCol !== false;
+    tabs.push({ id: 'pvdesign', label: 'Thiết kế PivotTable', keytip: 'JY', contextual: true, groups: [
+      { id: 'pvlayout', label: 'Bố cục', items: [
+        big({ id: 'pvsub', label: 'Tổng phụ', icon: Rows3, menu: [
+          { label: 'Không hiện tổng phụ', icon: MI.clearAll, checked: sub === 'none', onClick: () => pvEdit((x) => { x.subtotals = 'none'; }) },
+          { label: 'Hiện mọi tổng phụ ở cuối nhóm', icon: MI.insRowBelow, checked: sub === 'bottom', onClick: () => pvEdit((x) => { x.subtotals = 'bottom'; }) },
+          { label: 'Hiện mọi tổng phụ ở đầu nhóm', icon: MI.insRow, checked: sub === 'top', disabled: lay === 'tabular', onClick: () => pvEdit((x) => { x.subtotals = 'top'; }) },
+        ] }),
+        big({ id: 'pvgrand', label: 'Tổng cuối', icon: Grid2x2, menu: [
+          { label: 'Tắt cho hàng và cột', icon: MI.clearAll, checked: !gr && !gc, onClick: () => pvEdit((x) => { x.grandRow = false; x.grandCol = false; }) },
+          { label: 'Bật cho hàng và cột', icon: MI.table, checked: gr && gc, onClick: () => pvEdit((x) => { delete x.grandRow; delete x.grandCol; }) },
+          { label: 'Chỉ bật cho hàng (cột tổng bên phải)', icon: MI.insColRight, checked: !gr && gc, onClick: () => pvEdit((x) => { x.grandRow = false; delete x.grandCol; }) },
+          { label: 'Chỉ bật cho cột (hàng tổng ở cuối)', icon: MI.insRowBelow, checked: gr && !gc, onClick: () => pvEdit((x) => { delete x.grandRow; x.grandCol = false; }) },
+        ] }),
+        big({ id: 'pvrl', label: 'Bố cục báo cáo', icon: LayoutPanelLeft, menu: [
+          { label: 'Hiện ở dạng thu gọn', icon: <LayoutList size={16} strokeWidth={1.4} />, checked: lay === 'compact', onClick: () => pvEdit((x) => { delete x.layout; delete x.subtotals; }) },
+          { label: 'Hiện ở dạng phác thảo', icon: <Columns3 size={16} strokeWidth={1.4} />, checked: lay === 'outline', onClick: () => pvEdit((x) => { x.layout = 'outline'; delete x.subtotals; }) },
+          { label: 'Hiện ở dạng bảng', icon: <Table size={16} strokeWidth={1.4} />, checked: lay === 'tabular', onClick: () => pvEdit((x) => { x.layout = 'tabular'; delete x.subtotals; }) },
+        ] }),
+      ] },
+      { id: 'pvsopts', label: 'Tùy chọn kiểu PivotTable', items: [stack(
+        [chk('pvband', 'Hàng xen kẽ', !!p.bandRows, () => pvEdit((x) => { x.bandRows = !x.bandRows; }))],
+        [chk('pvbandc', 'Cột xen kẽ', !!p.bandCols, () => pvEdit((x) => { x.bandCols = !x.bandCols; }))],
+      )] },
+      { id: 'pvstyles', label: 'Kiểu PivotTable', items: [
+        { type: 'gallery', cls: 'gal-thumbs', width: 4 * 58 + 12, entries: PV_STYLES.map((st) => ({ label: st.label, title: st.label, active: pvStyleOf(p).id === st.id,
+          preview: <svg width={52} height={40} viewBox="0 0 52 40"><rect x="1" y="1" width="50" height="9" fill={st.head} />{[0, 1, 2].map((k) => <line key={k} x1="2" x2="50" y1={16 + k * 7} y2={16 + k * 7} stroke="#bfbfbf" strokeWidth="0.6" />)}<rect x="1" y="32" width="50" height="7" fill={st.head} /><rect x="1" y="1" width="50" height="38" fill="none" stroke={st.line} strokeWidth="0.8" /></svg>,
+          onClick: () => pvEdit((x) => { x.style = st.id; }) })) },
+      ] },
+    ] });
+  }
+  if (slCur) {
+    const q = slCur;
+    tabs.push({ id: 'slicer', label: 'Slicer', keytip: 'JS', contextual: true, groups: [
+      { id: 'slcap', label: 'Slicer', items: [stack(
+        [inp({ id: 'slcapt', label: 'Chú thích slicer', value: q.cap ?? q.f, width: 110, onChange: (v) => slEdit(q.id, (x) => { x.cap = v.trim() || x.f; }) })],
+        [sm({ id: 'slclear', label: 'Xóa bộ lọc', icon: FunnelX, disabled: !slicerItems(q).filtered, onClick: () => slicerSet(q, []) })],
+        [sm({ id: 'sldel', label: 'Xóa slicer', icon: Trash2, onClick: () => removeSlicer(q.id) })],
+      )] },
+      { id: 'slstyle', label: 'Kiểu slicer', items: [
+        { type: 'gallery', cls: 'gal-thumbs', width: 3 * 58 + 12, entries: SL_COLORS.map(([c, l]) => ({ label: l, title: `Kiểu slicer ${l}`, active: (q.color ?? '#4472C4') === c,
+          preview: <svg width={52} height={40} viewBox="0 0 52 40"><rect x="1" y="1" width="50" height="38" fill="#fff" stroke="#c8c8c8" /><rect x="6" y="8" width="40" height="7" fill={c} /><rect x="6" y="18" width="40" height="7" fill={c} /><rect x="6" y="28" width="40" height="7" fill="#fff" stroke="#c8c8c8" strokeWidth="0.6" /></svg>,
+          onClick: () => slEdit(q.id, (x) => { x.color = c; }) })) },
+      ] },
+      { id: 'slbtn', label: 'Nút', items: [stack(
+        [inp({ id: 'slcols', label: 'Cột', value: String(q.cols ?? 1), width: 40, onChange: (v) => { const n = parseInt(v, 10); if (n >= 1 && n <= 20) slEdit(q.id, (x) => { x.cols = n; }); } })],
+      )] },
+      { id: 'slsize', label: 'Kích thước', items: [stack(
+        [inp({ id: 'slh', label: 'Chiều cao (px)', value: String(q.h), width: 48, onChange: (v) => { const n = parseInt(v, 10); if (n >= 70) slEdit(q.id, (x) => { x.h = n; }); } })],
+        [inp({ id: 'slw', label: 'Chiều rộng (px)', value: String(q.w), width: 48, onChange: (v) => { const n = parseInt(v, 10); if (n >= 90) slEdit(q.id, (x) => { x.w = n; }); } })],
+      )] },
+    ] });
+  }
   if (view === 'layout' && hfEdit) {
     const st = sheet.setup;
     const ins = (id: string, label: string, icon: typeof Clock, code: string) => sm({ id, label, icon, onClick: () => hfInsert(code) });
@@ -3142,6 +3516,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setMenu({ x: e.clientX, y: e.clientY, items: [], cell: kind });
   };
   const cellMenuItems = (kind: 'cell' | 'row' | 'col', e: { clientX: number; clientY: number }, rc?: R4): MenuItem[] => {
+    { const pa = kind === 'cell' ? pivotAt(sheet, rc?.r0 ?? act[0], rc?.c0 ?? act[1]) : undefined; if (pa) return pivotMenuItems(pa, rc?.r0 ?? act[0], rc?.c0 ?? act[1]); }
     const at: R4 = rc ?? curRect(), atCell = rc ? sheet.cells[addr(rc.r0, rc.c0)] : curCell;
     const items: MenuItem[] = [
       { label: 'Cắt', icon: MI.cut, shortcut: 'Ctrl+X', onClick: () => copySel(true) },
@@ -3770,6 +4145,18 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           {selPic === p.id && <i className="handle" onMouseDown={(e) => dragPic(p.id, e, 'size')} />}
         </div>
       ))}
+      {main && sheet.slicers?.map((q) => { const it = slicerItems(q); return (
+        <SlicerBox key={q.id} cap={q.cap ?? q.f} items={it.items} cols={q.cols ?? 1} multi={!!q.multi} filtered={it.filtered} selected={selSl === q.id}
+          style={{ left: HW + q.x, top: 24 + q.y, width: q.w, height: q.h }} color={q.color ?? '#4472C4'}
+          onPick={(id, add) => { setSelSl(q.id); slicerPick(q, id, add); }} onMulti={() => slEdit(q.id, (x) => { x.multi = !x.multi; })} onClear={() => slicerSet(q, [])}
+          onMoveStart={(e) => dragSlicer(q.id, e, 'move')} onSizeStart={(e) => dragSlicer(q.id, e, 'size')}
+          onContext={(e) => { e.preventDefault(); e.stopPropagation(); setSelSl(q.id); setMenu({ x: e.clientX, y: e.clientY, items: [
+            { label: `Xóa bộ lọc khỏi “${q.f}”`, icon: MI.filterClear, disabled: !it.filtered, onClick: () => slicerSet(q, []) },
+            { label: 'Chọn nhiều', icon: <ListChecks size={16} strokeWidth={1.4} />, checked: !!q.multi, onClick: () => slEdit(q.id, (x) => { x.multi = !x.multi; }) },
+            { sep: true },
+            { label: `Xóa “${q.cap ?? q.f}”`, icon: MI.del, onClick: () => removeSlicer(q.id) },
+          ] }); }} />
+      ); })}
       {(drawTool || sheet.ink?.length) ? (
         <svg className={'ink-layer' + (drawTool ? ' active' : '')} style={{ left: HW, top: 24 }} onPointerDown={inkStart}>
           {sheet.ink?.map((st, i) => <polyline key={i} points={st.pts.map((q) => q.join(',')).join(' ')} fill="none" stroke={st.color} strokeWidth={st.width ?? (st.tool === 'hl' ? 18 : 3)} strokeOpacity={st.tool === 'hl' ? 0.4 : 1} strokeLinecap="round" strokeLinejoin="round" />)}
@@ -3910,7 +4297,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         }}
         titleNote={grouped ? '[Nhóm]' : loading ? '(đang mở…)' : undefined}
         tabs={sheet.protected ? protectTabs(tabs) : tabs}
-        rightPane={selectionPane}
+        rightPane={pvPane ?? selectionPane}
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
@@ -4045,6 +4432,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {unlockDlg && <UnlockRangeDialog title={unlockDlg.range.title} check={unlockDlg.range} onClose={() => setUnlockDlg(null)} onApply={() => { unlockedRanges.current.add((book[unlockDlg.si]?.name ?? '') + '\u0000' + unlockDlg.range.title); const then = unlockDlg.then; setUnlockDlg(null); then(); }} />}
       {gsDlg && <GoalSeekDialog init={gsDlg.init} err={gsDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setGsDlg(null)} onOk={doGoalSeek} />}
       {gsRes && <GoalSeekStatus {...gsRes} onOk={() => setGsRes(null)} onCancel={() => { setGsRes(null); revertLast(); }} />}
+      {pvDialogs}
       {subDlg && <SubtotalDialog heads={subDlg.heads} init={subDlg.init} hasSubs={subDlg.hasSubs} onClose={() => setSubDlg(null)} onOk={(o) => doSubtotal(subDlg.x, o)} onRemove={() => removeSubtotals(subDlg.x)} />}
       {dialog === 'ttc' && <TextColsDialog sample={Array.from({ length: Math.min(6, r1 - r0 + 1) }, (_, i) => sheet.cells[addr(r0 + i, c0)]?.v ?? '')} onClose={() => setDialog(null)} onApply={(split) => {
         setDialog(null);

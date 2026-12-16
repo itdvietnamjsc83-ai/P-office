@@ -44,6 +44,8 @@ export type Rect = { r0: number; c0: number; r1: number; c1: number };
 export type ProtKey = 'selectLockedCells' | 'selectUnlockedCells' | 'formatCells' | 'formatColumns' | 'formatRows' | 'insertColumns' | 'insertRows' | 'insertHyperlinks' | 'deleteColumns' | 'deleteRows' | 'sort' | 'autoFilter' | 'pivotTables' | 'objects' | 'scenarios';
 export type SheetProt = { allow: ProtKey[]; pw?: string; hash?: { alg: string; value: string; salt: string; spin: number } };
 /** Cho phép sửa vùng (Excel: Allow Edit Ranges / protectedRange): khi trang được bảo vệ, ô đã khóa trong vùng vẫn sửa được (có mật khẩu thì hỏi một lần) */
+/** Slicer: khung nút lọc nổi trên trang tính, nối với một trường của PivotTable hoặc một cột của bảng */
+export type Slicer = { id: string; /** PivotTable được lọc (tên) */ pv?: string; /** hoặc bảng (Định dạng như bảng) được lọc */ tbl?: string; f: string; cap?: string; x: number; y: number; w: number; h: number; cols?: number; color?: string; multi?: boolean };
 export type EditRange = { title: string; refs: Rect[]; pw?: string; hash?: SheetProt['hash'] };
 /** Định dạng áp khi quy tắc thỏa (dxf của XLSX): nền, màu chữ, đậm, nghiêng, gạch chân, gạch ngang, viền */
 export type CfFmt = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; border?: string };
@@ -131,6 +133,9 @@ export type SheetData = {
   olAbove?: boolean;
   /** Cho phép sửa vùng (Xem lại › Bảo vệ) */
   editRanges?: EditRange[];
+  /** PivotTable đặt trên trang này (sheet/pivot.ts) và Slicer (khung lọc nổi) */
+  pivots?: import('./pivot').Pivot[];
+  slicers?: Slicer[];
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */

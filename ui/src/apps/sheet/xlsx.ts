@@ -15,7 +15,9 @@ import { collapsedRows, fromLevels, maxLevel, summaryRow, toLevels } from './out
 import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
 import { CHART_CT } from '../ooxml/chart-xml';
 import type { Rel } from '../writer/docx-common';
-import type { Stroke } from './model';
+import type { Stroke, Slicer } from './model';
+import type { Pivot } from './pivot';
+import { PV_MARK, pivotXml } from './pivot-xlsx';
 
 /* ---------- tiện ích XML ---------- */
 const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
@@ -37,6 +39,8 @@ const joinPath = (base: string, target: string) => {
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+/** siêu dữ liệu riêng P.Office theo trang tính (poffice.json) */
+type SheetMeta = { ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[] };
 /** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
 const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
 const REL = (t: string) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${t}`;
@@ -49,6 +53,9 @@ const CT = {
   sst: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml',
   comments: 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml',
   table: 'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml',
+  pivotTable: 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml',
+  pivotCache: 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml',
+  pivotRecords: 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml',
   core: 'application/vnd.openxmlformats-package.core-properties+xml',
   app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
 };
@@ -284,7 +291,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const sst = readSst(await text(partOf('sharedStrings')));
   const unsupported = new Set<string>();
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
-  if (Object.keys(zip.files).some((f) => /^xl\/pivotTables\//.test(f))) unsupported.add('PivotTable');
+  // PivotTable do Excel tạo: hiển thị giá trị đã lưu, giữ nguyên khi lưu; PivotTable do P.Office ghi (dấu refreshedBy) đọc lại từ poffice.json
+  for (const f of Object.keys(zip.files)) if (/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(f) && !((await text(f)) ?? '').includes(`refreshedBy="${PV_MARK}"`)) { unsupported.add('PivotTable'); break; }
   if (Object.keys(zip.files).some((f) => /^xl\/slicers\//.test(f))) unsupported.add('Slicer');
   if (Object.keys(zip.files).some((f) => /^xl\/externalLinks\//.test(f))) unsupported.add('Liên kết ngoài');
   if (Object.keys(zip.files).some((f) => /^xl\/threadedComments\//.test(f))) unsupported.add('Nhận xét luồng');
@@ -590,8 +598,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const metaRel = Object.values(wbRels).find((r) => r.type === PO_REL);
   if (metaRel) {
     try {
-      const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, { ink?: Stroke[]; checks?: string[] }> };
-      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
+      const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta> };
+      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
   resolveChartRefs(book);
@@ -986,6 +994,23 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   const takenPaths = new Set(Object.keys(zip.files));
   const freshPath = (dir: string, base: string, ext: string) => { let i = 1; while (takenPaths.has(`${dir}${base}${i}.${ext}`)) i++; const p = `${dir}${base}${i}.${ext}`; takenPaths.add(p); return p; };
   let commentsN = 0, tableN = 0;
+  // --- PivotTable do P.Office ghi lần trước (dấu refreshedBy): gỡ hết để ghi lại theo mô hình; PivotTable của Excel giữ nguyên
+  const pvDropped = new Set<string>(), pvDroppedRids = new Set<string>();
+  for (const [rid, r] of Object.entries(wbRels)) {
+    if (r.type !== REL('pivotCacheDefinition')) continue;
+    const cp = joinPath(wbPath, r.target); const cx = await text(cp);
+    if (cx && !cx.includes(`refreshedBy="${PV_MARK}"`)) continue;
+    Object.values(readRels(await text(relsPath(cp)))).forEach((x) => { const q = joinPath(cp, x.target); zip.remove(q); removeOverride(q); });
+    zip.remove(cp); zip.remove(relsPath(cp)); removeOverride(cp); delete wbRels[rid]; pvDroppedRids.add(rid); pvDropped.add(cp);
+  }
+  for (const f of Object.keys(zip.files)) {
+    if (!/^xl\/pivotTables\/[^/]+\.xml$/.test(f)) continue;
+    const rr = readRels(await text(relsPath(f)));
+    if (Object.values(rr).some((x) => x.type === REL('pivotCacheDefinition') && pvDropped.has(joinPath(f, x.target)))) { zip.remove(f); zip.remove(relsPath(f)); removeOverride(f); pvDropped.add(f); }
+  }
+  const origCaches = origWb ? kids(kid(origWb, 'pivotCaches'), 'pivotCache').filter((k) => !pvDroppedRids.has(k.getAttributeNS(R_NS, 'id') ?? at(k, 'r:id') ?? '')) : [];
+  let nextCacheId = Math.max(0, ...origCaches.map((k) => atn(k, 'cacheId') ?? 0)) + 1;
+  const pivotCacheLines = origCaches.map(ser);
   Object.keys(zip.files).forEach((f) => { const m = /xl\/comments(\d+)\.xml$/.exec(f); if (m) commentsN = Math.max(commentsN, +m[1]); const t = /xl\/tables\/table(\d+)\.xml$/.exec(f); if (t) tableN = Math.max(tableN, +t[1]); });
 
   for (let si = 0; si < book.length; si++) {
@@ -1001,6 +1026,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const sRelsPath = relsPath(path);
     const sRels = readRels(await text(sRelsPath));
     let nextSRid = Math.max(0, ...Object.keys(sRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;
+    Object.keys(sRels).forEach((k) => { if (sRels[k].type === REL('pivotTable') && pvDropped.has(joinPath(path, sRels[k].target))) delete sRels[k]; });
     // bỏ các quan hệ liên kết cũ (sẽ ghi lại)
     for (const [k, r] of Object.entries(sRels)) if (r.type === REL('hyperlink')) delete sRels[k];
     const parts: Record<string, string> = {};
@@ -1206,6 +1232,21 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       if (ids.length) preserved.tableParts = [`<tableParts count="${ids.length}">${ids.map((id) => `<tablePart r:id="${id}"/>`).join('')}</tableParts>`];
       else delete preserved.tableParts;
     }
+    // --- PivotTable: pivotTable + pivotCacheDefinition + pivotCacheRecords (Excel làm mới khi mở)
+    for (const pv of sd.pivots ?? []) {
+      const cid = nextCacheId++;
+      const x = pivotXml(pv, cid);
+      const tPath = freshPath(xlDir + 'pivotTables/', 'pivotTable', 'xml');
+      const cPath = freshPath(xlDir + 'pivotCache/', 'pivotCacheDefinition', 'xml');
+      const rPath = freshPath(xlDir + 'pivotCache/', 'pivotCacheRecords', 'xml');
+      put(tPath, x.table); put(cPath, x.cache); put(rPath, x.records);
+      put(relsPath(tPath), relsXml({ rId1: { type: REL('pivotCacheDefinition'), target: relTarget(tPath, cPath) } }));
+      put(relsPath(cPath), relsXml({ rId1: { type: REL('pivotCacheRecords'), target: relTarget(cPath, rPath) } }));
+      ensureOverride(tPath, CT.pivotTable); ensureOverride(cPath, CT.pivotCache); ensureOverride(rPath, CT.pivotRecords);
+      sRels[`rId${nextSRid++}`] = { type: REL('pivotTable'), target: relTarget(path, tPath) };
+      const wid = `rId${nextRid++}`; wbRels[wid] = { type: REL('pivotCacheDefinition'), target: relTarget(wbPath, cPath) };
+      pivotCacheLines.push(`<pivotCache cacheId="${cid}" r:id="${wid}"/>`);
+    }
     // --- phần vẽ: ảnh, nét vẽ tay (PNG), đối tượng giữ nguyên
     const dRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('drawing'));
     const dPath = dRelId ? joinPath(path, sRels[dRelId].target) : freshPath(xlDir + 'drawings/', 'drawing', 'xml');
@@ -1230,8 +1271,11 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   // --- xóa trang tính gốc không còn
   for (const o of origSheets) if (!usedOrig.has(o.rid) && wbRels[o.rid]) { const p = joinPath(wbPath, wbRels[o.rid].target); zip.remove(p); zip.remove(relsPath(p)); removeOverride(p); delete wbRels[o.rid]; }
   // --- siêu dữ liệu riêng P.Office (nét vẽ tay, hộp kiểm)
-  const metaSheets: Record<string, { ink?: Stroke[]; checks?: string[] }> = {};
-  for (const sd of book) { const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a); if (sd.ink?.length || checks.length) metaSheets[sd.name] = { ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}) }; }
+  const metaSheets: Record<string, SheetMeta> = {};
+  for (const sd of book) {
+    const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a);
+    if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length) metaSheets[sd.name] = { ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
+  }
   const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
   const metaPath = xlDir + 'poffice.json';
   if (Object.keys(metaSheets).length) { put(metaPath, JSON.stringify({ app: 'P.Office Sheet', sheets: metaSheets })); ensureOverride(metaPath, 'application/json'); if (!metaKey) wbRels[`rId${nextRid++}`] = { type: PO_REL, target: relTarget(wbPath, metaPath) }; }
@@ -1261,6 +1305,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const w = opts.wbProt;
       if (w) wbParts.push(`<workbookProtection${w.hash ? ` workbookAlgorithmName="${w.hash.alg}" workbookHashValue="${w.hash.value}" workbookSaltValue="${w.hash.salt}" workbookSpinCount="${w.hash.spin}"` : w.pw ? ` workbookPassword="${w.pw}"` : ''} lockStructure="1"/>`);
     }
+    else if (name === 'pivotCaches') { if (pivotCacheLines.length) wbParts.push(`<pivotCaches>${pivotCacheLines.join('')}</pivotCaches>`); }
     else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
     else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));
   }

@@ -1800,3 +1800,30 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .btn.icon { padding: 2px 5px; min-width: 0; display: inline-grid; place-items: center; }
 .mm-tbl thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .mm-edit input { border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; font: inherit; }
+/* PivotTable: ngăn Trường PivotTable, Slicer (Sheet) */
+.pv-pane { width: 280px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.pv-fields { margin: 0 10px; border: 1px solid var(--line); border-radius: 4px; max-height: 220px; overflow: auto; padding: 2px 4px; min-height: 80px; }
+.pv-field { display: flex; align-items: center; gap: 4px; padding: 1px 2px; border-radius: 3px; cursor: grab; }
+.pv-field:hover { background: var(--hover); }
+.pv-field label { flex: 1; min-width: 0; }
+.pv-field .pv-fbtn { width: 20px; height: 20px; opacity: .6; }
+.pv-field:hover .pv-fbtn { opacity: 1; }
+.pv-areas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 10px 10px; }
+.pv-area { border: 1px solid var(--line); border-radius: 4px; min-height: 92px; padding: 3px; background: var(--panel); }
+.pv-area.over { border-color: var(--acc); background: var(--soft); }
+.pv-area-h { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-bottom: 3px; }
+.pv-chip { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; padding: 2px 6px; margin-bottom: 2px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); cursor: grab; white-space: nowrap; overflow: hidden; }
+.pv-chip span { overflow: hidden; text-overflow: ellipsis; }
+.pv-chip.sigma { cursor: default; color: var(--muted); justify-content: flex-start; }
+.slicer { position: absolute; z-index: 6; background: #fff; border: 1px solid #c8c8c8; box-shadow: 0 1px 3px rgba(0,0,0,.12); display: flex; flex-direction: column; font-size: 12px; color: #222; }
+.slicer.on { outline: 2px solid var(--acc); }
+.slicer .sl-h { display: flex; align-items: center; gap: 2px; padding: 4px 6px; font-weight: 600; cursor: move; border-bottom: 1px solid #e5e5e5; }
+.slicer .sl-h span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slicer .sl-h .icon-btn { width: 22px; height: 22px; }
+.slicer .sl-h .icon-btn.on { background: var(--sl); color: #fff; }
+.slicer .sl-items { display: grid; gap: 4px; padding: 6px; overflow: auto; align-content: start; flex: 1; }
+.slicer .sl-item { border: 1px solid #d0d0d0; border-radius: 2px; padding: 4px 6px; background: #fff; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #222; }
+.slicer .sl-item.on { background: var(--sl); border-color: var(--sl); color: #fff; }
+.slicer .sl-item.nodata { color: #a6a6a6; }
+.slicer .sl-item.on.nodata { opacity: .6; }
+.slicer .handle { position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: var(--acc); cursor: nwse-resize; }

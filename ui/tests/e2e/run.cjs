@@ -18,8 +18,8 @@ async function startServer() {
   srv.kill(); throw new Error('Không khởi động được máy chủ xem trước');
 }
 (async () => {
-  const only = process.argv[2];
-  const specs = readdirSync(__dirname).filter((f) => f.endsWith('.spec.cjs') && (!only || f.includes(only))).sort();
+  const only = process.argv.slice(2);
+  const specs = readdirSync(__dirname).filter((f) => f.endsWith('.spec.cjs') && (!only.length || only.some((o) => f.includes(o)))).sort();
   const srv = await startServer();
   // PW_CHROMIUM: đường dẫn Chromium có sẵn khi phiên bản playwright trong node_modules chưa tải trình duyệt riêng
   const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
@@ -36,7 +36,7 @@ async function startServer() {
       if (errors.length) throw new Error('Lỗi trên trang: ' + errors.join(' | '));
       passed++; console.log(`✓ ${spec} (${Date.now() - t0} ms)`);
     } catch (e) {
-      failed++; console.log(`✗ ${spec}: ${e.message}`);
+      failed++; const at = String(e.stack ?? '').split('\n').find((l) => l.includes(spec)); console.log(`✗ ${spec}: ${e.message}${at ? '\n    ' + at.trim() : ''}`);
       await page.screenshot({ path: join(out, spec.replace('.spec.cjs', '-fail.png')) }).catch(() => {});
     }
     await ctx.close();
