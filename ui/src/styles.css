@@ -880,7 +880,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .theme-dark .show-bounds .ed :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline-color: #6b7280; }
 /* ---- Sheet 0.4: bổ sung tính năng Excel ---- */
 .cells tbody th { position: sticky; }
-.ol-btn { position: absolute; left: 1px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; line-height: 10px; padding: 0; font-size: 11px; border: 1px solid #64748b; border-radius: 2px; background: var(--panel); color: var(--text); cursor: pointer; }
+.ol-btn { position: absolute; left: 1px; top: 50%; transform: translateY(-50%); width: 11px; height: 11px; line-height: 10px; padding: 0; font-size: 11px; border: 1px solid #64748b; border-radius: 2px; background: var(--panel); color: var(--text); cursor: pointer; }
 .ol-bar { position: absolute; left: 7px; top: 0; bottom: 0; border-left: 2px solid #94a3b8; }
 .cells td.gs-mark { background-color: rgba(37, 99, 235, 0.16); box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.55); }
 .cells td.ca-cell { overflow: visible; z-index: 1; }
@@ -924,6 +924,12 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ttc-prev { border-collapse: collapse; font-size: 12px; width: 100%; }
 .ttc-prev td { border: 1px solid var(--line); padding: 2px 6px; }
 .cells tbody th.ol-th { padding-left: 14px; }
+.ol-bar.end { top: 4px; }
+.ol-bar.end::before { content: ''; position: absolute; left: -2px; top: -2px; width: 5px; border-top: 2px solid #94a3b8; }
+.ol-bar.end.b { top: 0; bottom: 4px; }
+.ol-bar.end.b::before { top: auto; bottom: -2px; }
+.ol-lvl { position: absolute; top: 5px; width: 11px; height: 13px; padding: 0; font-size: 9px; line-height: 11px; border: 1px solid #64748b; border-radius: 2px; background: var(--panel); color: var(--text); cursor: pointer; }
+.ol-lvl:hover, .ol-btn:hover { background: var(--soft); }
 
 /* ===== P.Office Slide 0.5 – Slide Master, Phần, chuyển tiếp, hiệu ứng, công cụ trình chiếu (kế hoạch dự thảo 2.9, Mục 6.7–6.12) ===== */
 .sl-ph { position: absolute; outline: none; white-space: pre-wrap; line-height: 1.45; overflow: visible; }

@@ -20,6 +20,8 @@ export interface Book {
   cached?: (sheet: number, addr: string) => string | undefined;
   /** Các ô có công thức của một trang (theo thứ tự hàng → cột) – dùng tính trước khi chuỗi phụ thuộc quá sâu */
   formulas?: (sheet: number) => string[];
+  /** Hàng ẩn (cho SUBTOTAL như Excel): 0 = hiện, 1 = ẩn bằng lệnh Ẩn hoặc thu gọn nhóm, 2 = bị Lọc ẩn */
+  rowHidden?: (sheet: number, r: number) => number;
   /** Các bảng (Định dạng như bảng) của sổ – cho tham chiếu có cấu trúc như Excel: BangNhanSu[Lương], [@Lương], Bang1[#Totals] */
   tables?: TableRef[];
 }
@@ -1002,6 +1004,26 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     if (s1 === s2) out.origin = [ra, ca];
     return out;
   };
+  /** Vùng của SUBTOTAL như Excel: bỏ ô chứa SUBTOTAL/AGGREGATE khác (không cộng hai lần), bỏ hàng bị Lọc ẩn;
+      mã 101–111 bỏ cả hàng ẩn (lệnh Ẩn, nhóm thu gọn) */
+  const subtotalVals = (tk: Tok, code: number): Arr => {
+    const s1 = sheetIdx(tk.sheet), s2 = tk.sheet2 ? sheetIdx(tk.sheet2) : s1;
+    const a = parseAddr(tk.v)!, b = tk.to ? parseAddr(tk.to)! : a;
+    const ra = Math.min(a[0], b[0]), rb = Math.max(a[0], b[0]), ca = Math.min(a[1], b[1]), cb = Math.max(a[1], b[1]);
+    if (me) noteRange(memo, s1, s2, ra, rb, ca, cb, `${s1}:${s2}:${ra}:${rb}:${ca}:${cb}`, me);
+    const vals: (Val | ErrV)[] = [];
+    for (let s = Math.min(s1, s2); s <= Math.max(s1, s2); s++)
+      for (let r = ra; r <= rb; r++) {
+        const h = book.rowHidden?.(s, r) ?? 0;
+        if (h === 2 || (h && code > 100)) continue;
+        for (let c = ca; c <= cb; c++) {
+          const ad = addr(r, c);
+          if (/^=\s*(_xlfn\.)?(SUBTOTAL|AGGREGATE)\s*\(/i.test(book.raw(s, ad))) continue;
+          try { vals.push(getValue(book, s, ad, visiting)); } catch (e) { if (e instanceof FErr) vals.push(new ErrV(e.message)); else throw e; }
+        }
+      }
+    return mkArr(vals, vals.length, 1);
+  };
   /** Bỏ qua một tham số khi nó gây lỗi giữa chừng (để IFERROR… nhận được lỗi) */
   const skipArg = () => {
     let d = 0;
@@ -1091,7 +1113,8 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
         if (t.t === ',') { args.push(''); next(); continue; }
         try {
           // một tham chiếu vùng đứng riêng làm tham số: truyền nguyên vùng (giữ số hàng, cột)
-          if (t.t === 'ref' && (toks[p + 1]?.t === ',' || toks[p + 1]?.t === ')')) { next(); args.push(t.to || t.sheet2 ? rangeVals(t) : (() => { try { return cellVal(sheetIdx(t.sheet), t.v); } catch (e) { if (e instanceof FErr) return new ErrV(e.message); throw e; } })()); }
+          if (tk.v === 'SUBTOTAL' && args.length > 0 && t.t === 'ref' && (toks[p + 1]?.t === ',' || toks[p + 1]?.t === ')')) { next(); args.push(subtotalVals(t, num(args[0] as Val))); }
+          else if (t.t === 'ref' && (toks[p + 1]?.t === ',' || toks[p + 1]?.t === ')')) { next(); args.push(t.to || t.sheet2 ? rangeVals(t) : (() => { try { return cellVal(sheetIdx(t.sheet), t.v); } catch (e) { if (e instanceof FErr) return new ErrV(e.message); throw e; } })()); }
           else if (t.t === '(' && toks[p + 1]?.t === 'ref' && toks[p + 2]?.t === ')' && (toks[p + 3]?.t === ',' || toks[p + 3]?.t === ')')) { next(); const r = next(); next(); args.push(r.to || r.sheet2 ? rangeVals(r) : cellVal(sheetIdx(r.sheet), r.v)); }
           else args.push(cmp());
         } catch (e) {

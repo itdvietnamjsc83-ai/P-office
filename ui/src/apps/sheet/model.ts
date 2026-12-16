@@ -125,6 +125,8 @@ export type SheetData = {
   /** màu chủ đề của sổ (theme1.xml, thứ tự lt1, dk1, lt2, dk2, accent1–6, hlink, folHlink) – dùng cho kiểu bảng */
   theme?: string[];
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];
+  /** phân cấp hàng: hàng tổng nằm TRÊN nhóm chi tiết (Excel outlinePr summaryBelow="0"); mặc định ở dưới */
+  olAbove?: boolean;
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */

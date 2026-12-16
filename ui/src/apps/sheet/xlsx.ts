@@ -11,6 +11,7 @@ import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
 import { protXml, readProt } from './protect';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
+import { collapsedRows, fromLevels, maxLevel, summaryRow, toLevels } from './outline';
 import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
 import { CHART_CT } from '../ooxml/chart-xml';
 import type { Rel } from '../writer/docx-common';
@@ -350,14 +351,15 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (Object.keys(colW).length) sd.colW = colW;
     if (colGroups.length) sd.colGroups = colGroups;
     // ô
-    const rowH: Record<number, number> = {}; const groups: Outline[] = []; let rg: Outline | null = null;
+    const rowH: Record<number, number> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
     const shared: Record<string, { f: string; r: number; c: number }> = {};
     kids(kid(ws, 'sheetData'), 'row').forEach((row) => {
       const r = (atn(row, 'r') ?? 0) - 1;
       if (at(row, 'hidden') === '1' || at(row, 'hidden') === 'true') rowH[r] = 0;
       else if (atn(row, 'ht') !== undefined && (at(row, 'customHeight') === '1' || at(row, 'customHeight') === 'true')) rowH[r] = pt2px(atn(row, 'ht')!);
       const lvl = atn(row, 'outlineLevel') ?? 0;
-      if (lvl > 0) { if (rg && rg.r1 === r - 1) rg.r1 = r; else { rg = { r0: r, r1: r, collapsed: rowH[r] === 0 }; groups.push(rg); } }
+      if (lvl > 0) rowLv.set(r, lvl);
+      if (at(row, 'collapsed') === '1' || at(row, 'collapsed') === 'true') olCollapsed.add(r);
       const rowS = at(row, 's');
       kids(row, 'c').forEach((c) => {
         const ref = at(c, 'r'); if (!ref) return;
@@ -388,8 +390,22 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
         sd.cells[addr(p[0], p[1])] = cell;
       });
     });
+    // phân cấp nhiều mức: nhóm thu gọn = hàng tổng có collapsed="1" (tệp không ghi thì: mọi hàng của nhóm ẩn mà hàng tổng hiện)
+    const olPr = kid(kid(ws, 'sheetPr'), 'outlinePr');
+    const above = at(olPr, 'summaryBelow') === '0' || at(olPr, 'summaryBelow') === 'false';
+    if (rowLv.size) {
+      const groups: Outline[] = fromLevels(rowLv, (g) => {
+        const sr = summaryRow(g, above);
+        if (olCollapsed.has(sr)) return true;
+        for (let r = g.r0; r <= g.r1; r++) if (rowH[r] !== 0) return false;
+        return rowH[sr] !== 0;
+      });
+      // hàng ẩn vì nhóm thu gọn: để nhóm quyết định (mở nhóm thì hiện lại), không coi là hàng bị Ẩn
+      collapsedRows(groups).forEach((r) => { if (rowH[r] === 0) delete rowH[r]; });
+      if (groups.length) sd.groups = groups;
+      if (above) sd.olAbove = true;
+    }
     if (Object.keys(rowH).length) sd.rowH = rowH;
-    if (groups.length) sd.groups = groups;
     // bảo vệ, gộp ô
     const spx = kid(ws, 'sheetProtection');
     if (spx && at(spx, 'sheet') !== '0' && at(spx, 'sheet') !== 'false') { sd.protected = true; sd.prot = readProt((n) => at(spx, n) ?? null); }
@@ -975,7 +991,14 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     // --- sheetPr
     const prChildren: string[] = [];
     if (sd.color) prChildren.push(`<tabColor rgb="${argb(sd.color)}"/>`);
-    if (origWs) kids(kid(origWs, 'sheetPr'), 'outlinePr').forEach((e) => prChildren.push(ser(e)));
+    {
+      // outlinePr: giữ thuộc tính gốc (summaryRight, applyStyles, showOutlineSymbols…), summaryBelow theo phân cấp hiện tại
+      const oa: Record<string, string> = {};
+      const o0 = origWs ? kid(kid(origWs, 'sheetPr'), 'outlinePr') : null;
+      if (o0) Array.from(o0.attributes).forEach((a) => { if (a.name !== 'xmlns') oa[a.name] = a.value; });
+      if (sd.olAbove) oa.summaryBelow = '0'; else delete oa.summaryBelow;
+      if (Object.keys(oa).length) prChildren.push(`<outlinePr${Object.entries(oa).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}/>`);
+    }
     if (scaleOf(sd.setup).kind === 'fit') prChildren.push('<pageSetUpPr fitToPage="1"/>');
     const prAttrs = (origWs && kid(origWs, 'sheetPr')) ? Array.from(kid(origWs, 'sheetPr')!.attributes).filter((a) => a.name !== 'xmlns').map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : '';
     const prAttrs2 = sd.filter && !/filterMode/.test(prAttrs) ? prAttrs + ' filterMode="1"' : prAttrs;
@@ -993,7 +1016,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${sd.view?.gridlines === false ? ' showGridLines="0"' : ''}${sd.view?.zoom ? ` zoomScale="${sd.view.zoom}"` : ''} workbookViewId="0">${pane}</sheetView></sheetViews>`;
     const defW = px2w(sd.defColW ?? 96), defH = px2pt(sd.defRowH ?? 24);
-    parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="1"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
+    parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
     // --- cols
     const colLines: string[] = [];
     const colKeys = new Set<number>(Object.keys(sd.colW ?? {}).map(Number)); sd.colGroups?.forEach((g) => { for (let c = g.r0; c <= g.r1; c++) colKeys.add(c); });
@@ -1007,11 +1030,15 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (colLines.length) parts.cols = `<cols>${colLines.join('')}</cols>`;
     // --- sheetData
     const rowKeys = new Set<number>(Array.from(rows.keys())); Object.keys(sd.rowH ?? {}).forEach((k) => rowKeys.add(+k)); sd.groups?.forEach((g) => { for (let r = g.r0; r <= g.r1; r++) rowKeys.add(r); });
+    const olLv = toLevels(sd.groups), olHid = collapsedRows(sd.groups);
+    const olSum = new Set<number>((sd.groups ?? []).filter((g) => g.collapsed).map((g) => summaryRow(g, sd.olAbove)).filter((r) => r >= 0));
+    olSum.forEach((r) => rowKeys.add(r));
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
-      if (h === 0) attrs.push('hidden="1"'); else if (h !== undefined) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"');
-      if (sd.groups?.some((g) => r >= g.r0 && r <= g.r1)) attrs.push('outlineLevel="1"');
+      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); if (h) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"'); } else if (h !== undefined) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"');
+      const lv = olLv.get(r); if (lv) attrs.push(`outlineLevel="${Math.min(7, lv)}"`);
+      if (olSum.has(r)) attrs.push('collapsed="1"');
       const cellsXml = (rows.get(r) ?? []).sort((a, b) => a[0] - b[0]).map(([c, cell]) => {
         const a = addr(r, c); const s = styles.xfFor(cell.s); const sAttr = s ? ` s="${s}"` : '';
         const v = cell.v;

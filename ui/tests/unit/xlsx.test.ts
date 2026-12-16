@@ -76,7 +76,7 @@ describe('XLSX đọc', () => {
     expect(s.setup.orient).toBe('landscape'); expect(s.setup.paper).toBe('A4'); expect(s.setup.scale).toBe('fitCols');
     expect(s.setup.gridlines).toBe(true); expect(s.setup.centerH).toBe(true);
     expect(s.setup.header).toBe('&[Tab]'); expect(s.setup.footer).toBe('Trang &[Page] / &[Pages]');
-    expect(s.groups).toEqual([{ r0: 13, r1: 15, collapsed: false }]);
+    expect(s.groups).toEqual([{ r0: 13, r1: 15 }]);
     expect(s.colGroups).toEqual([{ r0: 7, r1: 8, collapsed: false }]);
     expect(f.names.Don_gia).toBe("'Dữ liệu'!$C$2:$C$5");
     const t = f.book[1];
@@ -165,7 +165,7 @@ describe('XLSX ghi', () => {
     expect(r.cells.A9.link).toBe('https://poffice.vn'); expect(r.cells.B9.link).toBe('#Báo cáo!A1');
     expect(r.cells.D2.cv).toBe('3000'); // giá trị đã tính được ghi kèm
     expect(r.filter?.hide[0]).toEqual(['Mục 2']);
-    expect(r.groups).toEqual([{ r0: 1, r1: 3, collapsed: false }]);
+    expect(r.groups).toEqual([{ r0: 1, r1: 3 }]);
     expect(r.breaks).toEqual({ rows: [5], cols: [] });
     expect(r.setup.printArea).toBe('A1:D10'); expect(r.setup.header).toBe('Công ty ABC'); expect(r.setup.footer).toBe('Trang &[Page]');
     expect(r.colW?.[2]).toBe(0); expect(r.colW?.[0]).toBe(200); expect(r.rowH?.[0]).toBe(36);
