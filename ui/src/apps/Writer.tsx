@@ -26,6 +26,7 @@ import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { FT, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { runPrint, type PrintJob } from '../shell/print';
+import type { PageMeta, PrintOpts } from '../shell/print-opts';
 import { TEMPLATES, templateById } from './writer/templates';
 import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
@@ -519,6 +520,20 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, []);
 
   /* ---------- phân trang ---------- */
+  /** Lề đối xứng (in hai mặt): trang mang số chẵn là mặt sau, lề trong nằm bên phải → dịch khối chữ sang.
+      Theo SỐ TRANG (như Word), không theo thứ tự trang – khi in hai mặt phần mềm tự chèn trang trắng để trang số lẻ ở mặt trước. */
+  const evenPageRef = useRef<(k: number) => boolean>(() => false);
+  const mirrorRef = useRef({ on: false, dx: 0, pitch: 1 });
+  const applyMirror = () => {
+    const ed = bodyRef.current; if (!ed) return;
+    const m = mirrorRef.current;
+    Array.from(ed.children).forEach((c) => {
+      const el = c as HTMLElement;
+      const k = Math.floor(el.offsetTop / m.pitch);
+      const t = m.on && evenPageRef.current(k) ? `${m.dx}px 0` : '';
+      if (el.style.translate !== t) el.style.translate = t;
+    });
+  };
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
@@ -543,12 +558,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     });
     setPageSecs((p) => (JSON.stringify(p) === JSON.stringify(nextSecs) ? p : nextSecs));
     syncBrkData(brkEls);
-    // Lề đối xứng: trang chẵn (trang bìa là trang 1) lề trong nằm bên phải → dịch khối chữ sang
-    Array.from(ed.children).forEach((c) => {
-      const el = c as HTMLElement;
-      const k = Math.floor(el.offsetTop / (ph + GAP));
-      el.style.translate = mirror && (k + 2) % 2 === 0 ? `${mr - ml}px 0` : '';
-    });
+    applyMirror();
     if (setup.lineNums !== 'none') {
       const tops = lineTops(flow, ed);
       const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop + mt); // cùng hệ tọa độ với lineTops (vùng .body-flow)
@@ -1377,6 +1387,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const secOfPage = (k: number) => Math.min(pageSecs[k]?.sec ?? 0, lastSec);
   const pageNo = (k: number) => pnums[k]?.n ?? k + setup.start;
   const pageLabel = (k: number) => fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
+  mirrorRef.current = { on: mirror, dx: mr - ml, pitch: PITCH };
+  evenPageRef.current = (k: number) => pageNo(k) % 2 === 0;
+  useEffect(() => { applyMirror(); }, [pnums, mirror, ml, mr, PITCH]); // eslint-disable-line react-hooks/exhaustive-deps
   const secName = (i: number) => `Section ${i + (hasCover ? 2 : 1)}`;
   const secPages = (i: number) => { const ks = pageSecs.map((p, k) => (p.sec === i ? k : -1)).filter((k) => k >= 0); return ks.length ? [ks[0], ks[ks.length - 1]] : i === 0 ? [0, pagesN - 1] : null; };
   const variantOf = (k: number): Variant => {
@@ -2549,7 +2562,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return (
       <div
         className={`hf ${part} st-${st}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
-        style={part === 'hdr' ? { top: setup.hdrDist * MM, left: ml, right: mr, ['--bandc' as string]: pal.c[0] } : { bottom: setup.ftrDist * MM, left: ml, right: mr, ['--bandc' as string]: pal.c[0] }}
+        style={{ ...(part === 'hdr' ? { top: setup.hdrDist * MM } : { bottom: setup.ftrDist * MM }), ...(mirror && pageNo(k) % 2 === 0 ? { left: mr, right: ml } : { left: ml, right: mr }), ['--bandc' as string]: pal.c[0] }}
         onDoubleClick={() => setHfEdit({ k, part })}
         title={hfEdit ? undefined : 'Nhấp đúp để sửa ' + (part === 'hdr' ? 'đầu trang' : 'chân trang')}
       >
@@ -2786,25 +2799,30 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing)\b/g, '').replace(/\s+/g, ' ').trim();
     const open = `<div class="${cls} po-print-doc" style="${d.getAttribute('style') ?? ''}">${styles}`;
     const pages: string[] = [];
+    const meta: PageMeta[] = [];
     const cover = d.querySelector(':scope > .page.cover');
-    if (cover) pages.push(open + clean(cover.outerHTML) + '</div>');
+    if (cover) { pages.push(open + clean(cover.outerHTML) + '</div>'); meta.push({ label: 'bìa', sec: 1, secPage: 1, cur: curPage === 0 }); }
     const body = d.querySelector(':scope > .body-sec') as HTMLElement | null;
     if (body) {
       const n = paged ? Math.max(1, body.querySelectorAll(':scope > .sheet').length) : 1;
       const bh = clean(body.outerHTML);
-      for (let k = 0; k < n; k++) pages.push(open + `<div class="po-shift" style="transform:translateY(${-k * PITCH}px)">${bh}</div></div>`);
+      const secStart = new Map<number, number>();
+      for (let k = 0; k < n; k++) {
+        pages.push(open + `<div class="po-shift" style="transform:translateY(${-k * PITCH}px)">${bh}</div></div>`);
+        const sc = secOfPage(k);
+        if (!secStart.has(sc)) secStart.set(sc, k);
+        // số section như Word: trang bìa là section 1 → "p2s3" = trang 2 của section 3
+        meta.push({ n: pageNo(k), label: pageLabel(k), sec: sc + (cover ? 2 : 1), secPage: k - secStart.get(sc)! + 1, cur: k === curPage - 1 });
+      }
     }
-    return { title, wMm: pwMm, hMm: phMm, pages };
+    return { title, wMm: pwMm, hMm: phMm, pages, meta };
   };
-  const doPrint = (mode: 'print' | 'pdf') => runPrint(buildPrintJob(), mode);
-  const preview = <PrintPreview key={ppKey} build={() => { const j = buildPrintJob(); return { pages: j.pages, pw: j.wMm, ph: j.hMm }; }} />;
+  const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => runPrint(buildPrintJob(), mode, o);
+  const preview = <PrintPreview key={ppKey} build={() => { const j = buildPrintJob(); return { pages: j.pages, pw: j.wMm, ph: j.hMm, meta: j.meta }; }} />;
   const printSettings = (
     <>
-      <label className="field">Phạm vi <select><option>In tất cả các trang</option><option>Trang hiện tại</option><option>Vùng chọn</option><option>Phạm vi tùy chỉnh</option><option>Chỉ trang lẻ</option><option>Chỉ trang chẵn</option></select></label>
-      <label className="field">Trang <input placeholder="vd: 1-3, 5, p1s2-p3s2" style={{ width: 180 }} /></label>
       <label className="field">Hướng <select value={setup.landscape ? 'n' : 'd'} onChange={(e) => setSetup((s) => ({ ...s, landscape: e.target.value === 'n' }))}><option value="d">Hướng dọc</option><option value="n">Hướng ngang</option></select></label>
       <label className="field">Khổ giấy <select value={setup.paper} onChange={(e) => setSetup((s) => ({ ...s, paper: e.target.value }))}>{Object.keys(PAPERS).map((k) => <option key={k}>{k}</option>)}</select></label>
-      <label className="field">Số trang/tờ <select><option>1 trang/tờ</option><option>2 trang/tờ</option><option>4 trang/tờ</option></select></label>
       <label className="field">Đánh dấu <select value={markup} onChange={(e) => setMarkup(e.target.value)}><option value="all">In kèm đánh dấu</option><option value="none">Không in đánh dấu</option></select></label>
       <button className="link-btn" onClick={() => setPpKey((k) => k + 1)}>Cập nhật bản xem trước</button>
       <button className="link-btn" onClick={() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); openPp(); }}>Mở toàn màn hình để nhận xét, duyệt thay đổi (Ctrl+F2)</button>
@@ -2910,6 +2928,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         printPreview={preview}
         printSettings={printSettings}
         onPrint={doPrint}
+        printCur
         theme={theme}
         setTheme={setTheme}
         onHome={onHome}

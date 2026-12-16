@@ -74,6 +74,12 @@ export async function askConfirm(msg: string, okLabel = 'Đồng ý', cancelLabe
 }
 
 /* ---------- in ---------- */
+/** Bản cài đặt: danh sách máy in của máy tính (macOS/Linux: CUPS; Windows: máy in đã cài). Web: rỗng. */
+export async function listPrinters(): Promise<{ name: string; isDefault?: boolean }[]> {
+  const t = tauri();
+  if (!t) return [];
+  try { return await t.core.invoke<{ name: string; isDefault?: boolean }[]>('list_printers'); } catch { return []; }
+}
 /** Bản cài đặt: gửi tài liệu in sang cửa sổ in riêng; auto = gọi hộp thoại in ngay */
 export async function printInWindow(html: string, title: string, auto: boolean) {
   const t = tauri();

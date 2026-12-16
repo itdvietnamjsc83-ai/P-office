@@ -8,7 +8,9 @@ import {
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
-import { isDesktop } from './desktop';
+import { isDesktop, listPrinters } from './desktop';
+import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
+import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent } from './recent';
 import { fmtDate, fmtSize, setUserName, stripPersonal, userName, type DocProps, type DocPropsState } from './docprops';
@@ -46,7 +48,9 @@ export interface ShellProps {
   /** công tắc Tự lưu trên thanh truy cập nhanh */
   autoSave?: { on: boolean; toggle: () => void; ready: boolean };
   /** in thật / xuất PDF theo bố cục trang (khi không truyền thì chỉ mô phỏng) */
-  onPrint?: (mode: 'print' | 'pdf') => void | Promise<unknown>;
+  onPrint?: (mode: 'print' | 'pdf', opts?: PrintOpts) => void | Promise<unknown>;
+  /** bảng In có lựa chọn "Trang hiện tại" */
+  printCur?: boolean;
   /** mẫu tài liệu ở trang Mới (id → tên); onNewTemplate tạo tài liệu mới từ mẫu */
   templates?: { id: string; name: string }[];
   onNewTemplate?: (id: string) => void;
@@ -355,6 +359,7 @@ export function Shell(p: ShellProps) {
           printPreview={p.printPreview}
           printSettings={p.printSettings}
           onPrint={p.onPrint}
+          printCur={p.printCur}
           templates={p.templates}
           onNewTemplate={p.onNewTemplate}
           onHome={p.onHome}
@@ -384,7 +389,8 @@ function Backstage(props: {
   onOpen?: () => void;
   onOpenRecent?: (r: Recent) => void;
   onSaveAs?: () => void;
-  onPrint?: (mode: 'print' | 'pdf') => void | Promise<unknown>;
+  onPrint?: (mode: 'print' | 'pdf', opts?: PrintOpts) => void | Promise<unknown>;
+  printCur?: boolean;
   templates?: { id: string; name: string }[];
   onNewTemplate?: (id: string) => void;
   docInfo?: DocInfo;
@@ -426,7 +432,12 @@ function Backstage(props: {
   );
   const hour = new Date().getHours();
   const greet = hour < 11 ? 'Chào buổi sáng' : hour < 13 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
-  const [printer, setPrinter] = useState('default');
+  const [printer, setPrinter] = useState(() => { try { return localStorage.getItem('poffice.print.printer') ?? 'default'; } catch { return 'default'; } });
+  const pickPrinter = (v: string) => { setPrinter(v); try { localStorage.setItem('poffice.print.printer', v); } catch { /* bỏ qua */ } };
+  const [popts, setPopts0] = useState<PrintOpts>(loadPrintOpts);
+  const setPopts = (o: PrintOpts) => { setPopts0(o); savePrintOpts(o); };
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  useEffect(() => { if (props.page === 'print') void listPrinters().then(setPrinters); }, [props.page]);
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
@@ -519,14 +530,14 @@ function Backstage(props: {
           <div className="print-page">
             <div className="print-settings">
               <h1>In</h1>
-              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(printer === 'pdf' ? 'pdf' : 'print'); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
-                <Printer size={18} /> In
+              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(printer === 'pdf' ? 'pdf' : 'print', { ...popts, printer: printer.startsWith('printer:') ? printer.slice(8) : undefined }); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
+                <Printer size={18} /> {printer === 'pdf' ? 'Lưu PDF' : 'In'}
               </button>
-              <label className="field">Máy in <select value={printer} onChange={(e) => setPrinter(e.target.value)}><option value="default">Máy in hệ thống (chọn trong hộp thoại in)</option><option value="pdf">Lưu thành PDF</option></select></label>
-              <p className="muted small">Số bản, in hai mặt, theo bộ: chọn trong hộp thoại in của hệ điều hành.</p>
+              <PrintPanel opts={popts} setOpts={setPopts} printer={printer} setPrinter={pickPrinter} printers={printers} hasCur={props.printCur} />
+              {props.printSettings && <div className="po-sect">Trang và bố cục</div>}
               {props.printSettings}
             </div>
-            <div className="print-preview">{props.printPreview}</div>
+            <PrintOptsCtx.Provider value={popts}><div className="print-preview">{props.printPreview}</div></PrintOptsCtx.Provider>
           </div>
         )}
         {props.page === 'export' && (

@@ -27,6 +27,7 @@ import {
 import { SlideView, chartTheme, type Deck } from './slide/SlideView';
 import { slidePrintPages, SLIDE_PRINT_LAYOUTS, type SlidePrintLayout } from './slide/print';
 import { runPrint } from '../shell/print';
+import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
 import { MasterCanvas } from './slide/MasterView';
@@ -200,7 +201,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       <label className="check"><input type="checkbox" checked={printHidden} onChange={(e) => setPrintHidden(e.target.checked)} /> In cả trang chiếu ẩn</label>
     </>
   );
-  const doPrint = (mode: 'print' | 'pdf') => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode); };
+  const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode, o); };
   const s = slides[cur];
   const layoutOf = (x: SlideT) => layouts.find((l) => l.id === x.layout) ?? layouts[0];
 

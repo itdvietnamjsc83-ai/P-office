@@ -26,6 +26,7 @@ import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '
 import { readXlsx, writeXlsx } from './sheet/xlsx';
 import { layoutPages, sheetPrintPages } from './sheet/print';
 import { runPrint } from '../shell/print';
+import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
@@ -1729,10 +1730,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const buildPrint = () => sheetPrintPages(bookApi, book, printSheets, hiddenOf, displayName);
   const previewKey = `${printScope}|${printSheets.join(',')}|${JSON.stringify(book.map((b) => b.setup))}|${book.length}`;
   const preview = <PrintPreview key={previewKey} build={buildPrint} note={`${printSheets.length} trang tính: ${printSheets.map((i) => book[i].name).join(', ')}`} />;
-  const doPrint = (mode: 'print' | 'pdf') => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode); };
+  const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode, o); };
   const printSettings = (
     <>
-      <label className="field">Phạm vi
+      <label className="field">Nội dung in
         <select value={printScope} onChange={(e) => setPrintScope(e.target.value as typeof printScope)}>
           <option value="selected">In trang tính đang chọn ({group.length})</option>
           <option value="book">In toàn bộ sổ làm việc</option>

@@ -7,8 +7,9 @@
    Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
-import { notify } from './ui';
+import { askChoice, notify } from './ui';
 import { isDesktop, printInWindow } from './desktop';
+import { arrange, manualPasses, sideHtml, type PageMeta, type PrintOpts, type Side } from './print-opts';
 
 export const PX_PER_MM = 96 / 25.4;
 export type PrintMode = 'print' | 'pdf';
@@ -20,6 +21,8 @@ export interface PrintJob {
   pages: string[];
   /** CSS bổ sung riêng cho tài liệu in */
   css?: string;
+  /** số trang in, section… của từng trang (phạm vi in, căn mặt trước khi in hai mặt) */
+  meta?: PageMeta[];
 }
 declare global { interface Window { __poPrint?: { html: string; mode: PrintMode; pages: number; title: string; wMm: number; hMm: number } } }
 
@@ -66,8 +69,37 @@ const settle = async (doc: Document) => {
 };
 
 let current: HTMLIFrameElement | null = null;
+/** Dựng tài liệu in theo tùy chọn (phạm vi, hai mặt, nhiều trang/tờ, số bản) */
+export function arrangeJob(job: PrintJob, o: PrintOpts) {
+  const a = arrange(job.meta ?? job.pages.map((_p, i) => ({ n: i + 1 })), job.wMm, job.hMm, o);
+  const mk = (sides: Side[]): PrintJob => ({ ...job, wMm: a.wMm, hMm: a.hMm, pages: sides.map((sd) => sideHtml(sd, job.pages, a, job.wMm, job.hMm)) });
+  return { a, mk };
+}
+/** In / xuất PDF theo tùy chọn của bảng In. In hai mặt thủ công: hai lượt (mặt trước, rồi mặt sau sau khi lật giấy). */
+export async function runPrint(job: PrintJob, mode: PrintMode, o?: PrintOpts): Promise<number> {
+  if (!o) return printNow(job, mode);
+  const { a, mk } = arrangeJob(job, o);
+  if (a.error) { notify(a.error); return 0; }
+  if (!a.count) { notify('Không có trang nào trong phạm vi đã chọn.'); return 0; }
+  const note = a.aligned ? ` Đã tự chèn ${a.aligned} trang trắng để trang số 1 in ở mặt trước.` : '';
+  if (o.duplex === 'manual' && mode === 'print') {
+    const [fronts, backs] = manualPasses(a, o);
+    notify(`In hai mặt thủ công – lượt 1/2: in ${fronts.length} mặt trước.${note}`);
+    await printNow(mk(fronts), 'print');
+    if (!backs.some((b) => b.pages.some((i) => i >= 0))) return fronts.length;
+    const go = await askChoice(
+      `Lượt 1 đã gửi tới máy in (${fronts.length} tờ). Chờ in xong, lấy cả xấp giấy, lật mặt (giữ nguyên thứ tự, lật theo cạnh ${o.perSheet === 2 || o.perSheet === 6 ? 'ngắn' : 'dài'}) rồi đặt lại vào khay. Bấm "In mặt sau" để in ${backs.length} mặt còn lại.`,
+      [{ id: 'ok', label: 'In mặt sau', primary: true }, { id: 'cancel', label: 'Hủy' }], 'In hai mặt thủ công');
+    if (go !== 'ok') return fronts.length;
+    await printNow(mk(backs), 'print');
+    return fronts.length + backs.length;
+  }
+  if ((o.duplex === 'long' || o.duplex === 'short') && mode === 'print') notify(`Trong hộp thoại in, bật “In hai mặt” – lật theo cạnh ${o.duplex === 'long' ? 'dài' : 'ngắn'}.${note}`);
+  else if (o.duplex !== 'one' && mode === 'pdf' && a.aligned) notify(`PDF đã gồm trang trắng tự chèn để in hai mặt.${note}`);
+  return printNow(mk(a.sides), mode);
+}
 /** Nạp tài liệu in vào iframe ẩn rồi gọi hộp thoại in (hoặc Lưu thành PDF). Trả về số trang. */
-export async function runPrint(job: PrintJob, mode: PrintMode): Promise<number> {
+async function printNow(job: PrintJob, mode: PrintMode): Promise<number> {
   const html = printDocument(job);
   window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm };
   if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
