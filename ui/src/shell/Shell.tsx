@@ -8,6 +8,7 @@ import {
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
+import { attachShortcuts } from './shortcuts';
 import { isDesktop, listPrinters } from './desktop';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
@@ -116,6 +117,11 @@ export function Shell(p: ShellProps) {
     return () => el.removeEventListener('wheel', onWheel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Mọi phím tắt ghi trên Ribbon/menu đều chạy được (Ctrl hoặc ⌘)
+  const tabsRef = useRef(p.tabs);
+  tabsRef.current = p.tabs;
+  useEffect(() => attachShortcuts(() => tabsRef.current, () => activeRef.current), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Phím tắt chung và KeyTips
   useEffect(() => {

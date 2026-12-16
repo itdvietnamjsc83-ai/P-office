@@ -447,9 +447,18 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .rb-split.big { flex-direction: column; }
 .rb-split.big > .rb-btn { height: 56px; border-radius: 4px 4px 0 0; }
 .rb-split.active > .rb-btn { background: var(--soft); color: var(--acc); }
-.rb-caret { display: grid; place-items: center; width: 14px; border-radius: 0 4px 4px 0; color: var(--muted); }
+.rb-caret { display: grid; place-items: center; width: 16px; padding: 0; flex: none; box-sizing: border-box; border-radius: 0 4px 4px 0; color: var(--muted); }
 .rb-split.big .rb-caret { width: 100%; height: 16px; border-radius: 0 0 4px 4px; }
 .rb-caret:hover { background: var(--hover); }
+/* Nút tách kiểu Office: cả khung (nút chính + mũi tên) sáng lên khi rê chuột, vạch mảnh ngăn hai phần */
+.rb-split { background: transparent; }
+.rb-split > .rb-caret { border-left: 1px solid transparent; }
+.rb-split.big > .rb-caret { border-left: 0; border-top: 1px solid transparent; }
+.rb-split:hover { background: var(--hover); }
+.rb-split:hover > .rb-btn:not(:hover), .rb-split:hover > .rb-caret:not(:hover) { background: transparent; }
+.rb-split:hover > .rb-caret { border-left-color: var(--line); }
+.rb-split.big:hover > .rb-caret { border-top-color: var(--line); }
+.rb-split > .rb-btn:hover, .rb-split > .rb-caret:hover { background: color-mix(in srgb, var(--acc) 13%, transparent); }
 .rb-btn.has-menu .rb-dd { color: var(--muted); flex: none; }
 .rb-btn.big.has-menu { position: relative; }
 .rb-btn.big.has-menu .rb-dd { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); }

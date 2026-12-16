@@ -92,7 +92,8 @@ function fmtFromEl(el: Element, f: RunFmt): RunFmt {
   }
   return o;
 }
-const runXml = (text: string, f: RunFmt, del = false) => text ? `<w:r>${rPrXml(f)}<w:${del ? 'delText' : 't'}${xmlSpace(text)}>${escT(text)}</w:${del ? 'delText' : 't'}></w:r>` : '';
+// ký tự rỗng U+200B (giữ con trỏ ra ngoài thẻ chú thích/trường khi soạn) không ghi vào tệp
+const runXml = (text: string, f: RunFmt, del = false) => (text = text.replace(/\u200B/g, '')) ? `<w:r>${rPrXml(f)}<w:${del ? 'delText' : 't'}${xmlSpace(text)}>${escT(text)}</w:${del ? 'delText' : 't'}></w:r>` : '';
 
 /* ---------- liên kết, ảnh ---------- */
 function addRel(c: Ctx, type: string, target: string, external = false): string {

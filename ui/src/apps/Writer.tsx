@@ -742,6 +742,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- thực thi lệnh ---------- */
   const restore = () => {
+    // vùng chọn hiện tại vẫn nằm trong vùng soạn thảo → dùng luôn (phím tắt bấm ngay sau khi đặt con trỏ)
+    const cur = window.getSelection();
+    if (cur?.rangeCount && editorOf(cur.anchorNode)) { savedRange.current = cur.getRangeAt(0).cloneRange(); return; }
     const r = savedRange.current;
     if (!r) { bodyRef.current?.focus(); return; }
     const s = window.getSelection()!;
@@ -2252,7 +2255,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Xóa mục lục', onClick: () => { bodyRef.current?.querySelectorAll('.toc').forEach((t) => t.remove()); afterChange(); } },
           { label: 'Mục lục tự cập nhật khi sửa đề mục hoặc khi số trang thay đổi', disabled: true },
         ] })] },
-        { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
+        { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>\u200B`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
         { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, menu: [{ label: 'Chú thích bảng', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } }, { label: 'Chú thích hình', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Hình\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Hình ${n}. Mô tả</p>`); } }], onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current?.(); afterChange(); notify('Đã cập nhật danh mục.'); } }] })])] },
         { id: 'cite', label: 'Trích dẫn', items: [stack([sm({ id: 'cite', label: 'Chèn trích dẫn', icon: BookOpen, onClick: soon('Trích dẫn (P2)') })], [sm({ id: 'biblio', label: 'Tài liệu tham khảo', icon: FileStack, onClick: soon('Tài liệu tham khảo (P2)') })])] },
       ],

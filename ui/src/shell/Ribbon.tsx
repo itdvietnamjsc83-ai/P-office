@@ -1,9 +1,10 @@
+import { fmtShortcut } from './shortcuts';
 import { ChevronDown } from 'lucide-react';
 import type { Cmd, Group, GroupItem, Tab } from './types';
 import { useMenu } from './Menu';
 
 function CmdView({ c }: { c: Cmd }) {
-  const title = [c.tip ?? c.label, c.shortcut && `(${c.shortcut})`].filter(Boolean).join(' ');
+  const title = [c.tip ?? c.label, c.shortcut && `(${fmtShortcut(c.shortcut)})`].filter(Boolean).join(' ');
   if (c.size === 'select') {
     return (
       <select

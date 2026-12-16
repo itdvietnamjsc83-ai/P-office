@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { autoIcon } from './menu-icons';
+import { fmtShortcut } from './shortcuts';
 
 /** Một mục trong menu thả xuống / menu chuột phải */
 export interface MenuItem {
@@ -93,14 +94,14 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
                   <span className="pm-title">{it.label}</span>
                   {it.desc && <span className="pm-desc">{it.desc}</span>}
                 </span>
-                {it.shortcut && <span className="pm-key">{it.shortcut}</span>}
+                {it.shortcut && <span className="pm-key">{fmtShortcut(it.shortcut)}</span>}
                 {it.checked && <span className="pm-check"><Check size={13} /></span>}
               </>
             ) : (
               <>
                 <span className={'pm-check' + (it.icon ? ' has-ico' : '')}>{it.icon ?? (it.checked && <Check size={13} />)}</span>
                 <span className="pm-label">{it.label}</span>
-                {it.shortcut && <span className="pm-key">{it.shortcut}</span>}
+                {it.shortcut && <span className="pm-key">{fmtShortcut(it.shortcut)}</span>}
                 {it.icon && it.checked && <span className="pm-on"><Check size={13} /></span>}
               </>
             )}

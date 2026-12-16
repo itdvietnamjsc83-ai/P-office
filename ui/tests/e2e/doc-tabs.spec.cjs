@@ -19,12 +19,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.cells tbody tr:nth-child(1) td:nth-of-type(1)');
   await page.keyboard.type('abc'); await page.keyboard.press('Enter');
   await page.waitForSelector('.doc-tab.on:has-text("•")');
-  page.once('dialog', (d) => d.dismiss());
   await page.keyboard.press('Control+w');
+  await page.waitForSelector('.dlg:has-text("Bạn có muốn lưu")');
+  await page.click('.dlg button:has-text("Hủy")');
   await page.waitForTimeout(200);
   expect.equal((await names()).length, 3, 'Hủy phải giữ lại tab');
-  page.once('dialog', (d) => d.accept());
   await page.keyboard.press('Control+w');
+  await page.waitForSelector('.dlg:has-text("Bạn có muốn lưu")');
+  await page.click('.dlg button:has-text("Không lưu")');
   await page.waitForFunction(() => document.querySelectorAll('.doc-tab:not(.home)').length === 2);
   step('menu + của thanh tab mở Sheet mới; chuột giữa đóng tab');
   await page.click('.doc-add');
