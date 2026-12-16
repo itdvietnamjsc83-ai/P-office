@@ -2,7 +2,7 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
-import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat } from './model';
+import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
 import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
@@ -263,6 +263,8 @@ export interface XlsxFile {
   unsupported: string[];
   /** gói gốc để giữ nguyên các phần chưa hỗ trợ khi lưu lại */
   keep?: ArrayBuffer;
+  /** Bảo vệ sổ làm việc (cấu trúc) */
+  wbProt?: SheetProt;
 }
 
 
@@ -290,6 +292,15 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const wb = parseXml(wbXml).documentElement;
   const sheetsEl = kids(kid(wb, 'sheets'), 'sheet');
   const active = atn(kid(kid(wb, 'bookViews'), 'workbookView'), 'activeTab') ?? 0;
+  // Bảo vệ sổ làm việc (cấu trúc)
+  const wpx = kid(wb, 'workbookProtection');
+  let wbProt: SheetProt | undefined;
+  if (wpx && (at(wpx, 'lockStructure') === '1' || at(wpx, 'lockStructure') === 'true')) {
+    wbProt = { allow: [] };
+    const pw = at(wpx, 'workbookPassword'); if (pw) wbProt.pw = pw;
+    const alg = at(wpx, 'workbookAlgorithmName'), hv = at(wpx, 'workbookHashValue'), sv = at(wpx, 'workbookSaltValue');
+    if (alg && hv && sv) wbProt.hash = { alg, value: hv, salt: sv, spin: Number(at(wpx, 'workbookSpinCount') ?? 100000) || 100000 };
+  }
   const names: Record<string, string> = {};
   const printAreas: Record<number, string> = {}, printTitles: Record<number, string> = {};
   kids(kid(wb, 'definedNames'), 'definedName').forEach((d) => {
@@ -409,6 +420,13 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     // bảo vệ, gộp ô
     const spx = kid(ws, 'sheetProtection');
     if (spx && at(spx, 'sheet') !== '0' && at(spx, 'sheet') !== 'false') { sd.protected = true; sd.prot = readProt((n) => at(spx, n) ?? null); }
+    // Cho phép sửa vùng
+    const eranges = kids(kid(ws, 'protectedRanges'), 'protectedRange').map((pr) => {
+      const refs = (at(pr, 'sqref') ?? '').split(/\s+/).map((x) => rectOf(x)).filter((x): x is Rect => !!x);
+      const pp = readProt((n) => at(pr, n) ?? null);
+      return { title: at(pr, 'name') ?? 'Vùng', refs, ...(pp.hash ? { hash: pp.hash } : {}), ...(pp.pw ? { pw: pp.pw } : {}) };
+    }).filter((x) => x.refs.length);
+    if (eranges.length) sd.editRanges = eranges;
     const merges = kids(kid(ws, 'mergeCells'), 'mergeCell').map((m) => rectOf(at(m, 'ref') ?? '')).filter((x): x is Rect => !!x);
     if (merges.length) sd.merges = merges;
     // lọc
@@ -578,7 +596,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   }
   resolveChartRefs(book);
   if (themeXmlText) book.forEach((sd) => (sd.theme = theme));
-  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf };
+  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}) };
 }
 
 export function rectOf(ref: string): Rect | null {
@@ -916,9 +934,9 @@ class StyleTable {
 }
 
 const SHEET_ORDER = ['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetCalcPr', 'sheetProtection', 'protectedRanges', 'scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
-const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
+const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'protectedRanges', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
 
-export interface WriteOpts { names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string }
+export interface WriteOpts { names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
 
 /** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
 /** điều kiện lọc (giá trị đang ẩn) → các filterColumn của autoFilter */
@@ -1067,6 +1085,11 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     });
     parts.sheetData = `<sheetData>${rowXml.join('')}</sheetData>`;
     if (sd.protected) parts.sheetProtection = protXml(sd.prot);
+    if (sd.editRanges?.length) parts.protectedRanges = `<protectedRanges>${sd.editRanges.map((er) => {
+      const pw = er.hash ? ` algorithmName="${er.hash.alg}" hashValue="${er.hash.value}" saltValue="${er.hash.salt}" spinCount="${er.hash.spin}"` : er.pw ? ` password="${er.pw}"` : '';
+      return `<protectedRange name="${esc(er.title)}" sqref="${er.refs.map((x) => (x.r0 === x.r1 && x.c0 === x.c1 ? addr(x.r0, x.c0) : refOf(x))).join(' ')}"${pw}/>`;
+    }).join('')}</protectedRanges>`;
+    delete preserved.protectedRanges;
     delete preserved.sheetProtection;
     // --- lọc
     if (sd.filter && !tablesOf(sd).some((t) => ownsFilter(t, sd.filter))) {
@@ -1234,6 +1257,10 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     else if (name === 'definedNames') { if (definedNames.length) wbParts.push(`<definedNames>${definedNames.join('')}</definedNames>`); }
     else if (name === 'bookViews') wbParts.push(`<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="16000" activeTab="${Math.min(opts.active ?? 0, book.length - 1)}"/></bookViews>`);
     else if (name === 'calcPr') wbParts.push('<calcPr calcId="191029" fullCalcOnLoad="1"/>');
+    else if (name === 'workbookProtection') {
+      const w = opts.wbProt;
+      if (w) wbParts.push(`<workbookProtection${w.hash ? ` workbookAlgorithmName="${w.hash.alg}" workbookHashValue="${w.hash.value}" workbookSaltValue="${w.hash.salt}" workbookSpinCount="${w.hash.spin}"` : w.pw ? ` workbookPassword="${w.pw}"` : ''} lockStructure="1"/>`);
+    }
     else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
     else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));
   }

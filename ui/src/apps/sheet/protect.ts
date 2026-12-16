@@ -2,8 +2,8 @@
    Khóa ô (Style.unlocked), kiểm tra thao tác khi trang được bảo vệ, đọc/ghi <sheetProtection> của XLSX.
    Mật khẩu ghi theo cách của Excel 2013+: SHA-512, muối 16 byte, lặp 100.000 lần (hash rồi tới số lặp 4 byte little-endian);
    đọc được cả mật khẩu kiểu cũ (password="XXXX", băm 16 bit). */
-import type { Cell, ProtKey, SheetData, SheetProt } from './model';
-export type { ProtKey, SheetProt };
+import type { Cell, EditRange, ProtKey, SheetData, SheetProt } from './model';
+export type { EditRange, ProtKey, SheetProt };
 
 /** Thao tác cho phép khi trang được bảo vệ – khóa là tên thuộc tính trong <sheetProtection>;
  *  def: giá trị mặc định của thuộc tính trong XLSX (true = bị khóa, không cho làm) */
@@ -31,6 +31,19 @@ export const protOf = (sd: SheetData): SheetProt | null => (sd.protected ? sd.pr
 /** trang đang bảo vệ có cho phép thao tác này không (trang không bảo vệ: luôn cho) */
 export const allows = (sd: SheetData, k: ProtKey) => { const p = protOf(sd); return !p || p.allow.includes(k); };
 export const isLocked = (c?: Cell) => !c?.s?.unlocked;
+/** Vùng cho phép sửa phủ ô (r, c): 'free' = sửa được ngay (vùng không mật khẩu hoặc đã mở khóa),
+ *  EditRange = vùng có mật khẩu chưa mở khóa, null = không thuộc vùng nào */
+export function inEditRange(sd: SheetData, r: number, c: number, unlocked?: (title: string) => boolean): 'free' | EditRange | null {
+  let need: EditRange | null = null;
+  for (const er of sd.editRanges ?? []) {
+    if (!er.refs.some((x) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1)) continue;
+    if (!er.hash && !er.pw) return 'free';
+    if (unlocked?.(er.title)) return 'free';
+    need ??= er;
+  }
+  return need;
+}
+export const WB_PROT_MSG = 'Sổ làm việc đang được bảo vệ cấu trúc nên không thể thêm, xóa, đổi tên, di chuyển, ẩn/hiện trang tính hay đổi màu tab. Bỏ bảo vệ ở Xem lại › Bảo vệ sổ làm việc.';
 export const PROT_MSG = 'Ô hoặc biểu đồ bạn đang cố thay đổi nằm trên trang tính được bảo vệ. Để thay đổi, hãy bỏ bảo vệ trang tính (Xem lại › Bỏ bảo vệ trang tính); có thể cần mật khẩu.';
 
 /* ---------- đọc / ghi XLSX ---------- */
@@ -161,7 +174,7 @@ const PROP_NEED: Record<string, ProtKey | 'ok'> = {
   colW: 'formatColumns', rowH: 'formatRows', filter: 'autoFilter', charts: 'objects', pics: 'objects', ink: 'objects',
 };
 /** sửa đổi prev → next của một trang đang bảo vệ có được phép không; null = được, chuỗi = lời báo */
-export function protViolation(prev: SheetData, next: SheetData, cellKeys: string[] | null): string | null {
+export function protViolation(prev: SheetData, next: SheetData, cellKeys: string[] | null, canEdit?: (a: string) => boolean): string | null {
   if (prev === next) return null;
   const p = protOf(prev); if (!p) return null;
   const ok = (k: ProtKey) => p.allow.includes(k);
@@ -178,7 +191,7 @@ export function protViolation(prev: SheetData, next: SheetData, cellKeys: string
     const o = prev.cells[a], n = next.cells[a];
     if (o === n) continue;
     const content = (o?.v ?? '') !== (n?.v ?? '') || (o?.note ?? '') !== (n?.note ?? '') || (o?.link ?? '') !== (n?.link ?? '');
-    if (content && isLocked(o)) return PROT_MSG;
+    if (content && isLocked(o) && !canEdit?.(a)) return PROT_MSG;
     if ((o?.link ?? '') !== (n?.link ?? '') && !ok('insertHyperlinks')) return PROT_MSG;
     if (JSON.stringify(o?.s ?? {}) !== JSON.stringify(n?.s ?? {}) && !ok('formatCells')) return PROT_MSG;
   }

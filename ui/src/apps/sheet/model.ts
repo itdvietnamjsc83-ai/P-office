@@ -43,6 +43,8 @@ export type Rect = { r0: number; c0: number; r1: number; c1: number };
 /** Thao tác cho phép khi trang được bảo vệ (tên thuộc tính của <sheetProtection> trong XLSX) */
 export type ProtKey = 'selectLockedCells' | 'selectUnlockedCells' | 'formatCells' | 'formatColumns' | 'formatRows' | 'insertColumns' | 'insertRows' | 'insertHyperlinks' | 'deleteColumns' | 'deleteRows' | 'sort' | 'autoFilter' | 'pivotTables' | 'objects' | 'scenarios';
 export type SheetProt = { allow: ProtKey[]; pw?: string; hash?: { alg: string; value: string; salt: string; spin: number } };
+/** Cho phép sửa vùng (Excel: Allow Edit Ranges / protectedRange): khi trang được bảo vệ, ô đã khóa trong vùng vẫn sửa được (có mật khẩu thì hỏi một lần) */
+export type EditRange = { title: string; refs: Rect[]; pw?: string; hash?: SheetProt['hash'] };
 /** Định dạng áp khi quy tắc thỏa (dxf của XLSX): nền, màu chữ, đậm, nghiêng, gạch chân, gạch ngang, viền */
 export type CfFmt = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; border?: string };
 /** mốc của thang màu/thanh dữ liệu/bộ biểu tượng (cfvo của Excel): giá trị thấp nhất/cao nhất, số, phần trăm, phân vị, công thức; gt: "lớn hơn" thay vì "lớn hơn hoặc bằng" (biểu tượng) */
@@ -127,6 +129,8 @@ export type SheetData = {
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];
   /** phân cấp hàng: hàng tổng nằm TRÊN nhóm chi tiết (Excel outlinePr summaryBelow="0"); mặc định ở dưới */
   olAbove?: boolean;
+  /** Cho phép sửa vùng (Xem lại › Bảo vệ) */
+  editRanges?: EditRange[];
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */

@@ -35,7 +35,8 @@ import { bandOp, bandProblem, pushesOff, shiftBand, shiftBookRefs, shiftDefs, sh
 import { MAX_OL, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
 import { SubtotalDialog } from './sheet/subtotal-dialog';
-import { PROT_MSG, allows, hasPassword, hashPassword, isLocked, protOf, protViolation, type ProtKey, type SheetProt } from './sheet/protect';
+import { PROT_MSG, WB_PROT_MSG, allows, hasPassword, hashPassword, inEditRange, isLocked, protOf, protViolation, type EditRange, type ProtKey, type SheetProt } from './sheet/protect';
+import { AllowRangesDialog, ProtectBookDialog, UnlockRangeDialog } from './sheet/book-protect-dialogs';
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
 import { applyNamedStyle, builtinGroups, customStyles, findStyle, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
 import { CellStyleDialog } from './sheet/cell-style-dialog';
@@ -359,7 +360,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const x = await readXlsx(f.data);
       const b = x.book.length ? x.book : [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }];
       setBook(b); setSavedBook(b);
-      setDefs(x.names); setActive(Math.min(x.active, b.length - 1)); setGroup([Math.min(x.active, b.length - 1)]);
+      setDefs(x.names); setWbProt(x.wbProt ?? null); unlockedRanges.current.clear(); setActive(Math.min(x.active, b.length - 1)); setGroup([Math.min(x.active, b.length - 1)]);
       setHistory([]); setFuture([]); setAnchor([0, 0]); setFocus([0, 0]);
       views.current.clear(); prevActive.current = null;
       setKeep(x.keep); setUnsupported(x.unsupported);
@@ -374,7 +375,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const cellValue = (i: number, a: string) => { try { const v = getValue(bookApi, i, a); return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined; } catch (e) { return { err: (e as Error).message }; } };
   const doSave = async (forceDialog = false) => {
     try {
-      const bytes = await dprops.apply(await writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }));
+      const bytes = await dprops.apply(await writeXlsx(book, { names: defs, active, keep, cellValue, wbProt, title: displayName.replace(/\.[^.]+$/, '') }));
       const ref = await saveFile(bytes, withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
       setFileRef(ref); setSavedBook(book); setForceDirty(false);
@@ -384,7 +385,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
-  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, title: displayName.replace(/\.[^.]+$/, '') }) , path: fileRef?.path });
+  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, wbProt, title: displayName.replace(/\.[^.]+$/, '') }) , path: fileRef?.path });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
     if (!autoSave || !dirty || !canAutoSave || editing) return;
@@ -431,7 +432,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       else {
         // trang được bảo vệ: tính thử bản sửa rồi kiểm tra từng ô/thuộc tính bị đổi
         const next = cowEdit(book, mut);
-        for (const i of locked) { const msg = protViolation(book[i], next[i], next[i] ? touchedKeys(book[i].cells, next[i].cells) : null); if (msg) { notify(msg); return false; } }
+        for (const i of locked) { const msg = protViolation(book[i], next[i], next[i] ? touchedKeys(book[i].cells, next[i].cells) : null, (a) => editableAt(i, a)); if (msg) { notify(msg); return false; } }
         setHistory((h) => [...h.slice(-50), book]); setFuture([]); setBook(next);
         return true;
       }
@@ -444,16 +445,18 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const targets = () => (grouped ? group : [active]);
   /* ---------- thao tác trên tab trang tính (chuột phải) ---------- */
   const uniqueName = (b: SheetData[], base: string) => { let n = base, k = 2; while (b.some((x) => x.name === n)) n = `${base} (${k++})`; return n; };
-  const insertSheet = (at = active) => { commit((b) => { b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}) }); return b; }); setActive(at); setGroup([at]); };
+  const insertSheet = (at = active) => { if (!structOk()) return; commit((b) => { b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}) }); return b; }); setActive(at); setGroup([at]); };
   const deleteSheets = () => {
+    if (!structOk()) return;
     const del = new Set(targets());
     if (book.filter((x) => !x.hidden).length - del.size < 1) return notify('Sổ làm việc cần ít nhất một trang tính hiện.');
     setHistory((h) => [...h.slice(-50), book]); setFuture([]);
     setBook((b) => b.filter((_, i) => !del.has(i)));
     const n = Math.max(0, Math.min(active, book.length - del.size - 1)); setActive(n); setGroup([n]); setDialog(null);
   };
-  const renameSheet = (name: string) => { const n = name.trim(); if (!n) return; if (book.some((x, i) => i !== active && x.name === n)) return notify('Đã có trang tính tên này.'); setBook((b) => b.map((x, i) => (i === active ? { ...x, name: n } : x))); setDialog(null); };
+  const renameSheet = (name: string) => { if (!structOk()) return; const n = name.trim(); if (!n) return; if (book.some((x, i) => i !== active && x.name === n)) return notify('Đã có trang tính tên này.'); setBook((b) => b.map((x, i) => (i === active ? { ...x, name: n } : x))); setDialog(null); };
   const moveSheet = (to: number, copy: boolean) => {
+    if (!structOk()) return;
     setHistory((h) => [...h.slice(-50), book]); setFuture([]);
     const b = structuredClone(book); const src = b[active];
     if (copy) { const c = { ...structuredClone(src), name: uniqueName(b, src.name), protected: false }; b.splice(to, 0, c); setBook(b); setActive(to > active ? to : to); }
@@ -461,12 +464,43 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setGroup([]); setDialog(null);
   };
   const hideSheets = () => {
+    if (!structOk()) return;
     const hs = new Set(targets());
     if (book.filter((x, i) => !x.hidden && !hs.has(i)).length < 1) return notify('Không thể ẩn tất cả trang tính.');
     setBook((b) => b.map((x, i) => (hs.has(i) ? { ...x, hidden: true } : x)));
     const n = book.findIndex((x, i) => !x.hidden && !hs.has(i)); setActive(n); setGroup([n]);
   };
-  const unhideSheet = (i: number) => { setBook((b) => b.map((x, k) => (k === i ? { ...x, hidden: false } : x))); setActive(i); setGroup([i]); setDialog(null); };
+  const unhideSheet = (i: number) => { if (!structOk()) return; setBook((b) => b.map((x, k) => (k === i ? { ...x, hidden: false } : x))); setActive(i); setGroup([i]); setDialog(null); };
+  /* ---------- Bảo vệ sổ làm việc (cấu trúc) và Cho phép sửa vùng như Excel ---------- */
+  const [wbProt, setWbProt] = useState<SheetProt | null>(null);
+  const [bookDlg, setBookDlg] = useState<null | 'protect' | 'unprotect' | 'ranges'>(null);
+  const [unlockDlg, setUnlockDlg] = useState<null | { range: EditRange; si: number; then: () => void }>(null);
+  /** vùng có mật khẩu đã mở khóa trong phiên (như Excel: hỏi một lần cho tới khi đóng sổ) */
+  const unlockedRanges = useRef(new Set<string>());
+  const rangeOpen = (si: number) => (t: string) => unlockedRanges.current.has((book[si]?.name ?? '') + '\u0000' + t);
+  /** ô đã khóa nhưng nằm trong vùng cho phép sửa (không mật khẩu hoặc đã mở khóa) → sửa được khi trang được bảo vệ */
+  const editableAt = (si: number, a: string) => { const q = parseAddr(a); return !!q && !!book[si] && inEditRange(book[si], q[0], q[1], rangeOpen(si)) === 'free'; };
+  /** sổ đang bảo vệ cấu trúc: báo như Excel và chặn lệnh thêm/xóa/đổi tên/di chuyển/ẩn/hiện trang tính */
+  const structOk = () => { if (wbProt) { notify(WB_PROT_MSG); return false; } return true; };
+  const toggleBookProtect = () => {
+    if (!wbProt) return setBookDlg('protect');
+    if (hasPassword(wbProt)) return setBookDlg('unprotect');
+    setWbProt(null); setForceDirty(true); notify('Đã bỏ bảo vệ sổ làm việc.');
+  };
+  const applyBookProtect = (pw: string) => {
+    setWbProt(pw ? { allow: [], hash: hashPassword(pw) } : { allow: [] }); setForceDirty(true); setBookDlg(null);
+    notify('Đã bảo vệ cấu trúc sổ làm việc: không thêm, xóa, đổi tên, di chuyển, ẩn/hiện trang tính được nữa.');
+  };
+  const openEditRanges = () => {
+    if (grouped) return notify('Chọn một trang tính (bỏ nhóm trang tính) trước.');
+    if (sheet.protected) return notify('Trang tính đang được bảo vệ. Bỏ bảo vệ trang tính trước khi sửa các vùng cho phép sửa.');
+    setBookDlg('ranges');
+  };
+  const applyEditRanges = (rs: EditRange[], protect: boolean) => {
+    setBookDlg(null);
+    if (JSON.stringify(rs) !== JSON.stringify(sheet.editRanges ?? [])) setSheet((S) => { if (rs.length) S.editRanges = rs; else delete S.editRanges; }, false);
+    if (protect) setDialog('protect');
+  };
   /* Bảo vệ trang tính như Excel: hộp thoại chọn quyền + mật khẩu; bỏ bảo vệ hỏi mật khẩu nếu có.
      Như Excel, bật/tắt bảo vệ xóa lịch sử Hoàn tác (không Ctrl+Z để gỡ bảo vệ). */
   const setProtection = (prot: SheetProt | null) => {
@@ -488,21 +522,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setMenu({ x: e.clientX, y: e.clientY - 150, items: [], tab: i });
   };
   /** bảng màu tab cho các trang đang chọn (Màu tab ▸ ở menu tab và Trang đầu › Định dạng) */
-  const tabColorItems = (current?: string) => colorItems((c) => commit((b) => { targets().forEach((k) => { b[k].color = c || undefined; }); return b; }), { none: 'Không màu', current });
+  const tabColorItems = (current?: string) => colorItems((c) => structOk() && commit((b) => { targets().forEach((k) => { b[k].color = c || undefined; }); return b; }), { none: 'Không màu', current });
   /** Xóa trang tính: có dữ liệu thì hỏi lại như Excel */
-  const deleteSheetCmd = () => { const has = targets().some((k) => Object.keys(book[k].cells).length); if (has) setDialog('shdelete'); else deleteSheets(); };
+  const deleteSheetCmd = () => { if (!structOk()) return; const has = targets().some((k) => Object.keys(book[k].cells).length); if (has) setDialog('shdelete'); else deleteSheets(); };
   const tabMenuItems = (i: number, x: number, y: number): MenuItem[] => {
     const s0 = book[i]; if (!s0) return [];
     return [
       { label: 'Chèn trang tính', icon: MI.insSheet, shortcut: 'Shift+F11', onClick: () => insertSheet(i) },
       { label: grouped ? `Xóa ${group.length} trang tính` : 'Xóa', icon: MI.del,  onClick: deleteSheetCmd },
-      { label: 'Đổi tên', icon: MI.rename, onClick: () => setDialog('shrename') },
-      { label: 'Di chuyển hoặc sao chép…', icon: MI.move, onClick: () => setDialog('shmove') },
+      { label: 'Đổi tên', icon: MI.rename, onClick: () => structOk() && setDialog('shrename') },
+      { label: 'Di chuyển hoặc sao chép…', icon: MI.move, onClick: () => structOk() && setDialog('shmove') },
       { label: s0.protected ? 'Bỏ bảo vệ trang tính…' : 'Bảo vệ trang tính…', icon: s0.protected ? MI.unprotect : MI.protect, disabled: grouped, onClick: toggleProtect },
       { label: 'Màu tab', icon: MI.tabColor, subCols: 10, sub: () => tabColorItems(s0.color) },
       { sep: true },
       { label: 'Ẩn', icon: MI.hide, onClick: hideSheets },
-      { label: 'Hiện…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
+      { label: 'Hiện…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => structOk() && setDialog('shunhide') },
       { sep: true },
       { label: 'Chọn tất cả trang tính', icon: MI.selectAll, onClick: () => { setGroup(book.map((_, k) => k).filter((k) => !book[k].hidden)); setActive(i); } },
       { label: 'Bỏ nhóm trang tính', icon: MI.ungroup, disabled: !grouped, onClick: () => setGroup([active]) },
@@ -706,7 +740,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     structEdit(targets().map((si) => ({ si, op: { axis: 'col', at, delta: n }, move: (s) => shiftSheet(s, 'col', at, n) })), undefined, 'insertColumns');
   };
   /** trang được bảo vệ cho phép xóa hàng/cột: như Excel, chỉ xóa được khi mọi ô của hàng/cột đó không khóa */
-  const lockedIn = (x: Rect) => targets().some((i) => book[i].protected && Object.entries(book[i].cells).some(([a, cl]) => { const p = parseAddr(a); return !!p && p[0] >= x.r0 && p[0] <= x.r1 && p[1] >= x.c0 && p[1] <= x.c1 && isLocked(cl) && !!cl.v; }));
+  const lockedIn = (x: Rect) => targets().some((i) => book[i].protected && Object.entries(book[i].cells).some(([a, cl]) => { const p = parseAddr(a); return !!p && p[0] >= x.r0 && p[0] <= x.r1 && p[1] >= x.c0 && p[1] <= x.c1 && isLocked(cl) && !!cl.v && !editableAt(i, a); }));
   const deleteRows = () => { const n = r1 - r0 + 1; if (lockedIn({ r0, r1, c0: 0, c1: XL_COLS })) return notify(PROT_MSG); structEdit(targets().map((si) => ({ si, op: { axis: 'row', at: r0, delta: -n }, move: (s) => shiftSheet(s, 'row', r0, -n) })), undefined, 'deleteRows'); };
   const deleteCols = () => { const n = c1 - c0 + 1; if (lockedIn({ r0: 0, r1: XL_ROWS, c0, c1 })) return notify(PROT_MSG); structEdit(targets().map((si) => ({ si, op: { axis: 'col', at: c0, delta: -n }, move: (s) => shiftSheet(s, 'col', c0, -n) })), undefined, 'deleteColumns'); };
   /** Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái: chỉ các ô trong dải cột (hàng) của vùng; công thức tự điều chỉnh như Excel */
@@ -1435,7 +1469,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     jumpTo(si, mine[0].r, mine[0].c);
     if (mine.length > 1) setMarks(new Set(mine.map((x) => x.a)));
   };
-  const lockedAt = (si: number, a: string) => !!book[si]?.protected && isLocked(book[si].cells[a]);
+  const lockedAt = (si: number, a: string) => !!book[si]?.protected && isLocked(book[si].cells[a]) && !editableAt(si, a);
   const replO = (): FindOpts => ({ ...findOpts, look: 'formulas' });
   const replaceCur = () => {
     const o = replO(), cell = sheet.cells[curAddr];
@@ -1977,7 +2011,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const startEdit = (initial?: string, mode: 'enter' | 'edit' = initial !== undefined ? 'enter' : 'edit', caretPos?: number) => {
     // trang được bảo vệ: ô đã khóa không vào chế độ sửa (Excel báo ngay khi gõ)
-    if (sheet.protected && isLocked(curCell)) { notify(PROT_MSG); fxRef.current?.blur(); return; }
+    if (sheet.protected && isLocked(curCell) && !editableAt(active, curAddr)) {
+      fxRef.current?.blur();
+      const er = inEditRange(sheet, act[0], act[1], rangeOpen(active));
+      // ô thuộc vùng cho phép sửa có mật khẩu: hỏi mật khẩu một lần như Excel rồi sửa tiếp
+      if (er && er !== 'free') { setUnlockDlg({ range: er, si: active, then: () => startEdit(initial, mode, caretPos) }); return; }
+      notify(PROT_MSG); return;
+    }
     const v = initial ?? editText(curCell?.v ?? '', curCell?.s?.fmt);
     setEditing(curAddr); setEditSheet(active); setDraft(v); setEditMode(mode); setPoint(null); setAcOff(false); setAcSel(0);
     caretInit.current = caretPos ?? null; setCaret(caretPos ?? v.length);
@@ -2743,11 +2783,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             { sep: true },
             { label: 'Hiện hàng', icon: MI.showRow, disabled: !allows(sheet, 'formatRows'), shortcut: 'Ctrl+Shift+9', onClick: unhideRowsSel },
             { label: 'Hiện cột', icon: MI.showCol, disabled: !allows(sheet, 'formatColumns'), shortcut: 'Ctrl+Shift+0', onClick: unhideColsSel },
-            { label: 'Hiện trang tính…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => setDialog('shunhide') },
+            { label: 'Hiện trang tính…', icon: MI.show, disabled: !book.some((x) => x.hidden), onClick: () => structOk() && setDialog('shunhide') },
           ] },
           { header: true, label: 'Sắp xếp trang tính' },
-          { label: 'Đổi tên trang tính', icon: MI.rename, onClick: () => setDialog('shrename') },
-          { label: 'Di chuyển hoặc sao chép trang tính…', icon: MI.move, onClick: () => setDialog('shmove') },
+          { label: 'Đổi tên trang tính', icon: MI.rename, onClick: () => structOk() && setDialog('shrename') },
+          { label: 'Di chuyển hoặc sao chép trang tính…', icon: MI.move, onClick: () => structOk() && setDialog('shmove') },
           { label: 'Màu tab', icon: MI.tabColor, subCols: 10, sub: () => tabColorItems(sheet.color) },
           { header: true, label: 'Bảo vệ' },
           { label: sheet.protected ? 'Bỏ bảo vệ trang tính…' : 'Bảo vệ trang tính…', icon: sheet.protected ? MI.unprotect : MI.protect, disabled: grouped, onClick: toggleProtect },
@@ -2872,7 +2912,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     { id: 'review', label: 'Xem lại', keytip: 'R', groups: [
       { id: 'proof', label: 'Soát lỗi', items: [big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, shortcut: 'F7', onClick: () => setDialog('spell') })] },
       { id: 'cm', label: 'Ghi chú', items: [big({ id: 'newc', label: 'Ghi chú mới', icon: MessageSquarePlus, onClick: () => setDialog('note') })] },
-      { id: 'prot', label: 'Bảo vệ', items: [big({ id: 'psheet', label: sheet.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính', icon: Lock, active: !!sheet.protected, disabled: grouped, tip: sheet.protected ? 'Bỏ bảo vệ trang tính (hỏi mật khẩu nếu có)' : 'Bảo vệ trang tính: chọn thao tác cho phép, đặt mật khẩu; ô đã khóa không sửa được', onClick: toggleProtect }), stack([sm({ id: 'pbook', label: 'Bảo vệ sổ làm việc (P2)', icon: Lock, onClick: soon('Bảo vệ cấu trúc sổ làm việc (P2)') })], [sm({ id: 'pranges', label: 'Cho phép sửa vùng (P2)', icon: LockOpen, onClick: soon('Cho phép sửa vùng (P2)') })])] },
+      { id: 'prot', label: 'Bảo vệ', items: [big({ id: 'psheet', label: sheet.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính', icon: Lock, active: !!sheet.protected, disabled: grouped, tip: sheet.protected ? 'Bỏ bảo vệ trang tính (hỏi mật khẩu nếu có)' : 'Bảo vệ trang tính: chọn thao tác cho phép, đặt mật khẩu; ô đã khóa không sửa được', onClick: toggleProtect }), stack([sm({ id: 'pbook', label: 'Bảo vệ sổ làm việc', icon: Lock, active: !!wbProt, tip: wbProt ? 'Bỏ bảo vệ cấu trúc sổ làm việc (hỏi mật khẩu nếu có)' : 'Bảo vệ cấu trúc sổ làm việc: không cho thêm, xóa, đổi tên, di chuyển, ẩn/hiện trang tính', onClick: toggleBookProtect })], [sm({ id: 'pranges', label: 'Cho phép sửa vùng', icon: LockOpen, disabled: !!sheet.protected || grouped, tip: 'Cho phép sửa vùng: các vùng vẫn sửa được (có thể đặt mật khẩu) khi trang tính được bảo vệ', onClick: openEditRanges })])] },
     ] },
     { id: 'view', label: 'Xem', keytip: 'W', groups: [
       { id: 'views', label: 'Chế độ xem sổ làm việc', items: [
@@ -3932,14 +3972,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 className={[i === active ? 'on' : '', group.includes(i) && grouped ? 'grouped' : '', s.protected ? 'locked' : '', s.color ? 'colored' : ''].join(' ')}
                 style={s.color ? { background: s.color, color: inkOn(s.color), borderTopColor: s.color } : undefined}
                 onClick={(e) => clickSheetTab(i, e)}
-                onDoubleClick={() => { setActive(i); setGroup([i]); setDialog('shrename'); }}
+                onDoubleClick={() => { setActive(i); setGroup([i]); if (structOk()) setDialog('shrename'); }}
                 onContextMenu={(e) => tabMenu(e, i)}
                 title={`${IS_MAC ? '⌘ hoặc Ctrl' : 'Ctrl'} + bấm: chọn thêm/bỏ từng trang tính · Shift + bấm: chọn liền dải · bấm đúp: đổi tên · chuột phải: lệnh`}
               >
                 {s.protected && <Lock size={11} />} {s.name}
               </button>
             ))}
-            <button className="add" title="Trang tính mới (Shift+F11)" onClick={() => insertSheet(book.length)}><Plus size={14} /></button>
+            <button className="add" title={wbProt ? 'Sổ làm việc đang được bảo vệ cấu trúc' : 'Trang tính mới (Shift+F11)'} disabled={!!wbProt} onClick={() => insertSheet(book.length)}><Plus size={14} /></button>
             <span className="muted hint">{`Mẹo: Xem › Cố định ngăn; kéo ô vuông nhỏ ở góc vùng chọn để điền chuỗi; ${IS_MAC ? '⌘' : 'Ctrl'}/Shift + bấm tab để chọn nhiều trang tính.`}</span>
           </div>
         </div>
@@ -3999,6 +4039,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k, o) => goSpecial(k, o)} />}
       {dialog === 'names' && <NamesDialog defs={defs} cur={selRef()} onClose={() => setDialog(null)} onChange={setDefs} onGo={(n) => { setDialog(null); goRef(defs[n]); }} />}
       {dialog === 'defname' && <DefNameDialog init={selRef()} onClose={() => setDialog(null)} onSave={(n, ref) => { setDefs((d) => ({ ...d, [n]: ref })); setDialog(null); notify(`Đã đặt tên “${n}” = ${ref}`); }} />}
+      {bookDlg === 'protect' && <ProtectBookDialog onClose={() => setBookDlg(null)} onApply={applyBookProtect} />}
+      {bookDlg === 'unprotect' && wbProt && <UnprotectDialog title="Bỏ bảo vệ sổ làm việc" prot={wbProt} onClose={() => setBookDlg(null)} onApply={() => { setBookDlg(null); setWbProt(null); setForceDirty(true); notify('Đã bỏ bảo vệ sổ làm việc.'); }} />}
+      {bookDlg === 'ranges' && <AllowRangesDialog ranges={sheet.editRanges ?? []} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setBookDlg(null)} onApply={applyEditRanges} />}
+      {unlockDlg && <UnlockRangeDialog title={unlockDlg.range.title} check={unlockDlg.range} onClose={() => setUnlockDlg(null)} onApply={() => { unlockedRanges.current.add((book[unlockDlg.si]?.name ?? '') + '\u0000' + unlockDlg.range.title); const then = unlockDlg.then; setUnlockDlg(null); then(); }} />}
       {gsDlg && <GoalSeekDialog init={gsDlg.init} err={gsDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setGsDlg(null)} onOk={doGoalSeek} />}
       {gsRes && <GoalSeekStatus {...gsRes} onOk={() => setGsRes(null)} onCancel={() => { setGsRes(null); revertLast(); }} />}
       {subDlg && <SubtotalDialog heads={subDlg.heads} init={subDlg.init} hasSubs={subDlg.hasSubs} onClose={() => setSubDlg(null)} onOk={(o) => doSubtotal(subDlg.x, o)} onRemove={() => removeSubtotals(subDlg.x)} />}

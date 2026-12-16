@@ -132,6 +132,11 @@ function shiftRects(s: SheetData, fn: <T extends Rect>(x: T) => T | null, colHdr
     return y;
   }).filter(keep);
   if (s.valid) s.valid = s.valid.map(fn).filter(keep);
+  // Cho phép sửa vùng: các vùng dời/giãn/co theo như Excel, vùng bị xóa hết thì bỏ
+  if (s.editRanges) {
+    s.editRanges = s.editRanges.map((er) => { const refs = er.refs.map((x) => fn(x)).filter(keep); return refs.length ? { ...er, refs } : null; }).filter(keep);
+    if (!s.editRanges.length) delete s.editRanges;
+  }
   const tbls0 = tablesOf(s);
   if (tbls0.length) {
     s.tables = tbls0.map((t) => {

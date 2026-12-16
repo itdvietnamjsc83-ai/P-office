@@ -41,12 +41,12 @@ export function ProtectDialog(p: { name: string; onClose: () => void; onApply: (
   );
 }
 
-export function UnprotectDialog(p: { prot: SheetProt; onClose: () => void; onApply: () => void }) {
+export function UnprotectDialog(p: { prot: SheetProt; title?: string; onClose: () => void; onApply: () => void }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const ok = () => { if (checkPassword(p.prot, pw)) p.onApply(); else setErr('Mật khẩu bạn nhập không đúng. Hãy kiểm tra phím Caps Lock và chữ hoa, chữ thường.'); };
   return (
-    <Dialog title="Bỏ bảo vệ trang tính" width={340} onClose={p.onClose}
+    <Dialog title={p.title ?? 'Bỏ bảo vệ trang tính'} width={340} onClose={p.onClose}
       footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <label className="field">Mật khẩu
         <input type="password" autoFocus aria-label="Mật khẩu bỏ bảo vệ" value={pw} onChange={(e) => { setPw(e.target.value); setErr(''); }} onKeyDown={(e) => e.key === 'Enter' && ok()} />
