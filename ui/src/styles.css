@@ -1827,3 +1827,6 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .slicer .sl-item.nodata { color: #a6a6a6; }
 .slicer .sl-item.on.nodata { opacity: .6; }
 .slicer .handle { position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: var(--acc); cursor: nwse-resize; }
+/* Sparkline (L7): vẽ trong ô, sau chữ; nhóm đang chọn có viền xanh như Excel */
+.cells td > svg.spark { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.cells td.spk-grp { box-shadow: inset 0 0 0 1px #4472c4; }

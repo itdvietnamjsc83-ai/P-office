@@ -135,6 +135,8 @@ export type SheetData = {
   editRanges?: EditRange[];
   /** PivotTable đặt trên trang này (sheet/pivot.ts) và Slicer (khung lọc nổi) */
   pivots?: import('./pivot').Pivot[];
+  /** Sparkline (Chèn › Sparkline): nhóm sparkline của trang */
+  sparks?: import('./sparkline').SparkGroup[];
   slicers?: Slicer[];
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
   pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };

@@ -220,3 +220,14 @@ function CellStylesSvg(p: { size?: number }) {
   );
 }
 export const CellStylesIcon = CellStylesSvg as unknown as LucideIcon;
+
+/** Sparkline Thắng/Thua: các thanh đều nhau trên và dưới trục */
+export const WinLossIcon = ((p: { size?: number; strokeWidth?: number }) => {
+  const n = p.size ?? 16;
+  return (
+    <svg width={n} height={n} viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth={p.strokeWidth ?? 1.5}>
+      <path d="M2 12h20" strokeWidth={1} />
+      <rect x="3.5" y="5" width="3" height="6" /><rect x="8.5" y="5" width="3" height="6" /><rect x="13.5" y="13" width="3" height="6" /><rect x="18.5" y="5" width="3" height="6" />
+    </svg>
+  );
+}) as unknown as LucideIcon;

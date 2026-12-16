@@ -34,6 +34,7 @@ export function shiftBookRefs(src: SheetData[], b: SheetData[], si: number, op: 
     const tx = (t?: string) => (t ? shiftRefText(t, home, o) : t);
     if (S0.valid?.some((x) => tx(x.f1) !== x.f1 || tx(x.f2) !== x.f2)) sheetOf().valid = sheetOf().valid!.map((x) => ({ ...x, ...(x.f1 ? { f1: tx(x.f1) } : {}), ...(x.f2 ? { f2: tx(x.f2) } : {}) }));
     if (S0.pivots?.some((p) => tx(p.src) !== p.src)) sheetOf().pivots = sheetOf().pivots!.map((p) => ({ ...p, src: tx(p.src) ?? p.src }));
+    if (S0.sparks?.some((g) => g.items.some((x) => tx(x.src) !== x.src))) sheetOf().sparks = sheetOf().sparks!.map((g) => ({ ...g, items: g.items.map((x) => ({ ...x, src: tx(x.src) ?? x.src })) }));
     if (S0.charts?.some((c) => c.refs && JSON.stringify(c.refs) !== JSON.stringify(chartRefs(c.refs, tx)))) sheetOf().charts = sheetOf().charts!.map((c) => (c.refs ? { ...c, refs: chartRefs(c.refs, tx) } : c));
     if (local) {
       const st = S0.setup, pa = tx(st.printArea), tr = op.axis === 'row' ? tx(st.titleRows) : st.titleRows, tc = op.axis === 'col' ? tx(st.titleCols) : st.titleCols;
@@ -135,6 +136,9 @@ function shiftRects(s: SheetData, fn: <T extends Rect>(x: T) => T | null, colHdr
   if (s.valid) s.valid = s.valid.map(fn).filter(keep);
   // PivotTable: ô neo và vùng báo cáo dời theo (thao tác cắt qua báo cáo đã bị chặn trước đó)
   if (s.pivots) s.pivots = s.pivots.map((p) => { const a = fn({ r0: p.r, c0: p.c, r1: p.r, c1: p.c }); if (!a) return null; const o = p.out ? fn(p.out) : null; return { ...p, r: a.r0, c: a.c0, ...(o ? { out: o } : {}) }; }).filter(keep);
+  // Sparkline: ô vị trí dời theo; ô bị xóa thì bỏ sparkline, nhóm rỗng thì bỏ nhóm
+  if (s.sparks) s.sparks = s.sparks.map((g) => { const items = g.items.map((x) => { const a = fn({ r0: x.r, c0: x.c, r1: x.r, c1: x.c }); return a ? { ...x, r: a.r0, c: a.c0 } : null; }).filter(keep); return items.length ? { ...g, items } : null; }).filter(keep);
+  if (s.sparks && !s.sparks.length) delete s.sparks;
   // Cho phép sửa vùng: các vùng dời/giãn/co theo như Excel, vùng bị xóa hết thì bỏ
   if (s.editRanges) {
     s.editRanges = s.editRanges.map((er) => { const refs = er.refs.map((x) => fn(x)).filter(keep); return refs.length ? { ...er, refs } : null; }).filter(keep);

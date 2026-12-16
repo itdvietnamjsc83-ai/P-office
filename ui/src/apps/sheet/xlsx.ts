@@ -18,6 +18,7 @@ import type { Rel } from '../writer/docx-common';
 import type { Stroke, Slicer } from './model';
 import type { Pivot } from './pivot';
 import { PV_MARK, pivotXml } from './pivot-xlsx';
+import { SPARK_EXT_URI, readSparkGroups, sparkExtXml } from './sparkline';
 
 /* ---------- tiện ích XML ---------- */
 const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
@@ -590,7 +591,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     }
     if (kid(ws, 'picture')) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); }
     if (kid(ws, 'oleObjects') || kid(ws, 'controls')) { extra.push('Đối tượng nhúng/điều khiển'); unsupported.add('Đối tượng nhúng, điều khiển biểu mẫu'); }
-    if (ws.getElementsByTagNameNS('*', 'sparklineGroups').length) { extra.push('Sparkline'); unsupported.add('Sparkline'); }
+    // Sparkline (x14:sparklineGroups): đọc thành mô hình; nhóm có trục ngày tháng vẫn vẽ theo thứ tự điểm
+    { const sp = readSparkGroups(ws, (el) => colorOf(el, theme), (a) => parseAddr(a.split(':')[0])); if (sp.length) sd.sparks = sp; }
     if (kid(ws, 'sortState')) extra.push('Trạng thái sắp xếp');
     if (extra.length) sd.extra = extra;
   }
@@ -1262,6 +1264,16 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     } else if (dRelId) { zip.remove(dPath); zip.remove(relsPath(dPath)); removeOverride(dPath); delete sRels[dRelId]; delete preserved.drawing; }
     // --- ghép worksheet
     const chunks: string[] = [];
+    // --- Sparkline: phần mở rộng x14 trong extLst (bỏ nhóm cũ của tệp gốc, ghi lại theo mô hình)
+    {
+      const dropSpk = (x: string) => x.replace(new RegExp(`<(\\w+:)?ext\\b[^>]*uri="${SPARK_EXT_URI.replace(/[{}]/g, '\\$&')}"[\\s\\S]*?</(\\w+:)?ext>`), '');
+      const ext = sparkExtXml(sd.sparks ?? [], (src) => (src.includes('!') ? src : `${quoteSheet(sd.name)}!${src}`), (r, c) => addr(r, c));
+      if (preserved.extLst) {
+        let x = dropSpk(preserved.extLst[0]);
+        if (ext) x = x.replace(/<\/(\w+:)?extLst>\s*$/, (m) => ext + m);
+        if (/<(\w+:)?ext\b/.test(x)) preserved.extLst = [x]; else delete preserved.extLst;
+      } else if (ext) parts.extLst = parts.extLst ? parts.extLst.replace('</extLst>', ext + '</extLst>') : `<extLst>${ext}</extLst>`;
+    }
     for (const name of SHEET_ORDER) { if (parts[name]) chunks.push(parts[name]); if (preserved[name]) chunks.push(...preserved[name]); }
     const nsAttrs = origWs ? Array.from(origWs.attributes).map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : ` xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R_NS}"`;
     const nsFix = /xmlns:r=/.test(nsAttrs) ? nsAttrs : nsAttrs + ` xmlns:r="${R_NS}"`;

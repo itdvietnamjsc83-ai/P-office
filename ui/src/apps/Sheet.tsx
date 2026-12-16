@@ -12,6 +12,7 @@ import {
   AArrowUp, AArrowDown, Minus, SquareCheck, Pen, Highlighter, MousePointer2, PenOff, AppWindow, SquareDashedMousePointer, Check,
   ChevronUp, ChevronDown, SquareDashed, RectangleVertical, Proportions, MoveHorizontal, MoveVertical, PanelTop, PanelBottom, Square, CalendarDays, Clock, FolderOpen, FileSpreadsheet, Files, ImagePlus, X as XIcon, EyeOff, TableProperties, Slice, CopyMinus,
   ListTree, DatabaseZap, Move, SquareMousePointer, LayoutPanelLeft, SquareSigma, Grid2x2, SlidersHorizontal, Settings2, Columns3, LayoutList,
+  ChartLine, ChartColumnBig, PencilLine, CircleDot,
 } from 'lucide-react';
 import type { Pic, Stroke } from './sheet/model';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
@@ -20,7 +21,7 @@ import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, askChoice, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
-import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon } from './sheet-icons';
+import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon, WinLossIcon } from './sheet-icons';
 import { IS_MAC } from '../shell/shortcuts';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
@@ -38,6 +39,8 @@ import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, sub
 import { SubtotalDialog } from './sheet/subtotal-dialog';
 import { BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvShow } from './sheet/pivot';
 import { splitSrc } from './sheet/pivot-xlsx';
+import { SPARK_DEFAULT, SPARK_STYLES, SPARK_TYPE_LABEL, groupRange, groupRect, sparkAt, sparkShapes, splitData, type SparkGroup, type SparkPoint, type SparkType } from './sheet/sparkline';
+import { SparkAxisDialog, SparkDialog, SparkEmptyDialog } from './sheet/sparkline-dialogs';
 import { InsertSlicerDialog, ItemFilterDialog, PivotFieldPane, PivotOptionsDialog, PivotPlaceDialog, SlicerBox, ValueFieldDialog, type PvArea } from './sheet/pivot-ui';
 import { PROT_MSG, WB_PROT_MSG, allows, hasPassword, hashPassword, inEditRange, isLocked, protOf, protViolation, type EditRange, type ProtKey, type SheetProt } from './sheet/protect';
 import { AllowRangesDialog, ProtectBookDialog, UnlockRangeDialog } from './sheet/book-protect-dialogs';
@@ -473,8 +476,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const renameSheet = (name: string) => { if (!structOk()) return; const n = name.trim(); if (!n) return; if (book.some((x, i) => i !== active && x.name === n)) return notify('Đã có trang tính tên này.'); setBook((b) => {
     const old = b[active].name, q = /^[A-Za-z_\p{L}][\p{L}\p{N}_.]*$/u.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
-    // nguồn PivotTable trỏ tới trang tính đổi tên → đổi theo (như Excel)
-    const fix = (x: SheetData) => (x.pivots?.some((p) => splitSrc(p.src).sheet === old) ? { ...x, pivots: x.pivots.map((p) => { const sp = splitSrc(p.src); return sp.sheet === old ? { ...p, src: `${q}!${p.src.slice(p.src.lastIndexOf('!') + 1)}` } : p; }) } : x);
+    // nguồn PivotTable / Sparkline trỏ tới trang tính đổi tên → đổi theo (như Excel)
+    const re = (src: string) => (splitSrc(src).sheet === old ? `${q}!${src.slice(src.lastIndexOf('!') + 1)}` : src);
+    const fix = (x: SheetData) => {
+      let y = x;
+      if (x.pivots?.some((p) => re(p.src) !== p.src)) y = { ...y, pivots: x.pivots.map((p) => ({ ...p, src: re(p.src) })) };
+      if (x.sparks?.some((g) => g.items.some((it) => re(it.src) !== it.src))) y = { ...y, sparks: x.sparks.map((g) => ({ ...g, items: g.items.map((it) => ({ ...it, src: re(it.src) })) })) };
+      return y;
+    };
     return b.map((x, i) => fix(i === active ? { ...x, name: n } : x));
   }); setDialog(null); };
   const moveSheet = (to: number, copy: boolean) => {
@@ -2879,6 +2888,147 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {pvDlg?.k === 'slicer' && <InsertSlicerDialog fields={pvDlg.name ? pvFind(pvDlg.name)?.p.cache.fields ?? [] : (() => { const t = tablesOf(sheet).find((q) => q.name === pvDlg.tbl); if (!t) return []; const out: string[] = []; for (let c = t.c0; c <= t.c1; c++) out.push((t.noHeader ? t.hdr?.[c - t.c0] : sheet.cells[addr(t.r0, c)]?.v) ?? `Cột${c - t.c0 + 1}`); return out; })()} onClose={() => setPvDlg(null)} onOk={insertSlicers} />}
     </>
   );
+  // ===================== Sparkline (L7 – như Excel: Chèn › Sparkline, tab Sparkline, menu chuột phải) =====================
+  type SpkDlg = { k: 'make'; mode: 'create' | 'group' | 'single'; type: SparkType; gid?: string; data: string; loc: string; err?: string } | { k: 'empty'; gid: string } | { k: 'axis'; gid: string; which: 'min' | 'max' };
+  const [spkDlg, setSpkDlg] = useState<SpkDlg | null>(null);
+  const spkHere = sparkAt(sheet.sparks, act[0], act[1]);
+  /** ô của nhóm sparkline đang chọn: viền xanh như Excel */
+  const spkGrp = spkHere ? new Set(spkHere.g.items.map((x) => addr(x.r, x.c))) : null;
+  const refTxt = (x: Rect) => (x.r0 === x.r1 && x.c0 === x.c1 ? addr(x.r0, x.c0) : `${addr(x.r0, x.c0)}:${addr(x.r1, x.c1)}`);
+  const sheetQ = (n: string) => (/^[A-Za-z_\p{L}][\p{L}\p{N}_.]*$/u.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
+  /** giá trị một sparkline theo thứ tự ô (bỏ hàng/cột ẩn nếu nhóm không "Hiện dữ liệu trong hàng và cột ẩn") */
+  const sparkVals = (g: SparkGroup, src: string): SparkPoint[] => {
+    const loc = resolveSrc(src); if (!loc) return [];
+    const { si, x } = loc; const S = book[si]; const out: SparkPoint[] = [];
+    for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) {
+      if (!g.hidden && (bookApi.rowHidden?.(si, r) || S.colW?.[c] === 0)) continue;
+      const v = S.cells[addr(r, c)]?.v ? getValue(bookApi, si, addr(r, c)) : '';
+      out.push(typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'boolean' ? (v ? 1 : 0) : null);
+    }
+    return out;
+  };
+  /** hình vẽ của mọi sparkline trên trang (tính một lần mỗi lần vẽ lại) */
+  const sparkView = useMemo(() => {
+    const m = new Map<string, { g: SparkGroup; vals: SparkPoint[]; range?: { min: number; max: number } }>();
+    for (const g of sheet.sparks ?? []) {
+      const all = g.items.map((it) => sparkVals(g, it.src));
+      const range = groupRange(g, all);
+      g.items.forEach((it, i) => m.set(addr(it.r, it.c), { g, vals: all[i], range }));
+    }
+    return m;
+  }, [book, active, bookApi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spkEdit = (gid: string, mut: (g: SparkGroup) => void) => setSheet((S) => { S.sparks = (S.sparks ?? []).map((g) => { if (g.id !== gid) return g; const n = JSON.parse(JSON.stringify(g)) as SparkGroup; mut(n); return n; }); }, false);
+  const newSpkId = () => { let i = 1; const ids = new Set(book.flatMap((S) => (S.sparks ?? []).map((g) => g.id))); while (ids.has(`spk${i}`)) i++; return `spk${i}`; };
+  /** Chèn › Sparkline › Đường/Cột/Thắng-Thua: vùng chọn có dữ liệu → Dải dữ liệu; vùng trống → Dải vị trí (như Excel) */
+  const openSpark = (type: SparkType) => {
+    let any = false; for (let r = r0; r <= r1 && !any; r++) for (let c = c0; c <= c1 && !any; c++) if (sheet.cells[addr(r, c)]?.v) any = true;
+    setSpkDlg({ k: 'make', mode: 'create', type, data: any ? refTxt(selRect) : '', loc: any ? '' : refTxt(selRect) });
+  };
+  const makeSpark = (data: string, loc: string) => {
+    const d = spkDlg; if (d?.k !== 'make') return;
+    const err = (m: string) => setSpkDlg({ ...d, data, loc, err: m });
+    const g0 = d.gid ? sheet.sparks?.find((g) => g.id === d.gid) : undefined;
+    if (d.mode === 'single') {
+      if (!g0 || !resolveSrc(data)) return err('Tham chiếu dữ liệu không hợp lệ.');
+      setSpkDlg(null); return spkEdit(g0.id, (g) => { const it = g.items.find((x) => x.r === act[0] && x.c === act[1]); if (it) it.src = data.includes('!') ? data : `${sheetQ(sheet.name)}!${data}`; });
+    }
+    const dl = resolveSrc(data), ll = parseGoto(loc);
+    if (!data || !dl) return err('Tham chiếu nguồn dữ liệu không hợp lệ.');
+    if (!loc || !ll || ll.rects.length !== 1 || (ll.sheet && ll.sheet.toLowerCase() !== sheet.name.toLowerCase())) return err('Tham chiếu vị trí không hợp lệ. Dải vị trí phải nằm trên trang tính hiện tại.');
+    const parts = splitData(dl.x, ll.rects[0]);
+    if (typeof parts === 'string') return err(parts);
+    const L = ll.rects[0]; const cells: [number, number][] = [];
+    for (let r = L.r0; r <= L.r1; r++) for (let c = L.c0; c <= L.c1; c++) cells.push([r, c]);
+    const sq = sheetQ(book[dl.si].name);
+    const items = cells.map(([r, c], i) => ({ r, c, src: `${sq}!${refTxt(parts[i])}` }));
+    setSpkDlg(null);
+    setSheet((S) => {
+      const taken = new Set(items.map((x) => addr(x.r, x.c)));
+      // ô đã có sparkline (của nhóm khác) thì thay như Excel
+      S.sparks = (S.sparks ?? []).map((g) => (g.id === g0?.id ? g : { ...g, items: g.items.filter((x) => !taken.has(addr(x.r, x.c))) })).filter((g) => g.items.length);
+      if (g0) S.sparks = S.sparks.map((g) => (g.id === g0.id ? { ...g, items } : g));
+      else S.sparks.push({ id: newSpkId(), type: d.type, items, colors: { ...SPARK_DEFAULT }, empty: 'gap' });
+    }, false);
+    if (!g0) { selectRect(L); notify(`Đã chèn ${items.length} sparkline ${SPARK_TYPE_LABEL[d.type].toLowerCase()}.`); }
+  };
+  /** sparkline trong vùng chọn (Xóa sparkline đã chọn, Nhóm) */
+  const spkInSel = () => (sheet.sparks ?? []).flatMap((g) => g.items.filter((x) => inAreas(x.r, x.c)).map((x) => ({ g, x })));
+  const spkClear = (whole: boolean) => {
+    const sel = spkInSel(); if (!sel.length && !spkHere) return;
+    const gids = new Set((sel.length ? sel.map((q) => q.g.id) : [spkHere!.g.id]));
+    setSheet((S) => {
+      S.sparks = (S.sparks ?? []).map((g) => (whole ? (gids.has(g.id) ? null : g) : { ...g, items: g.items.filter((x) => !(inAreas(x.r, x.c) || (x.r === act[0] && x.c === act[1]))) })).filter((g): g is SparkGroup => !!g && g.items.length > 0);
+      if (!S.sparks.length) delete S.sparks;
+    }, false);
+  };
+  /** Nhóm: gộp các sparkline đang chọn vào nhóm của ô hiện hành (kiểu dáng theo nhóm đó) */
+  const spkGroup = () => {
+    const sel = spkInSel(); const host = spkHere?.g ?? sel[0]?.g; if (!host || sel.length < 2) return notify('Chọn ít nhất hai sparkline để nhóm.');
+    const keys = new Set(sel.map((q) => addr(q.x.r, q.x.c)));
+    setSheet((S) => {
+      const moved = (S.sparks ?? []).flatMap((g) => g.items.filter((x) => keys.has(addr(x.r, x.c))));
+      S.sparks = (S.sparks ?? []).map((g) => ({ ...g, items: g.items.filter((x) => !keys.has(addr(x.r, x.c))) }));
+      const h = S.sparks.find((g) => g.id === host.id);
+      if (h) h.items = [...h.items, ...moved].sort((a, b) => a.r - b.r || a.c - b.c); else S.sparks.push({ ...host, items: moved });
+      S.sparks = S.sparks.filter((g) => g.items.length);
+    }, false);
+  };
+  /** Rã nhóm: mỗi sparkline đang chọn thành một nhóm riêng giữ kiểu dáng */
+  const spkUngroup = () => {
+    const sel = spkInSel().length ? spkInSel() : spkHere ? [{ g: spkHere.g, x: spkHere.g.items[spkHere.i] }] : [];
+    if (!sel.length) return;
+    const gids = new Set(sel.map((q) => q.g.id));
+    setSheet((S) => {
+      const out: SparkGroup[] = []; let n = 0;
+      const ids = new Set((S.sparks ?? []).map((g) => g.id));
+      const fresh = () => { let k: string; do { k = `spk${++n}`; } while (ids.has(k)); ids.add(k); return k; };
+      for (const g of S.sparks ?? []) {
+        if (!gids.has(g.id)) { out.push(g); continue; }
+        g.items.forEach((x, i) => out.push({ ...g, id: i === 0 ? g.id : fresh(), items: [x] }));
+      }
+      S.sparks = out;
+    }, false);
+  };
+  const spkSwitch = () => {
+    // Đổi hàng/cột: dữ liệu nhóm là khối hai chiều → đọc theo hướng còn lại (như Excel)
+    const g = spkHere?.g; if (!g) return;
+    const srcs = g.items.map((x) => resolveSrc(x.src)); if (srcs.some((x) => !x) || new Set(srcs.map((x) => x!.si)).size > 1) return notify('Không thể đổi hàng/cột cho nhóm sparkline này.');
+    const xs = srcs.map((q) => q!.x);
+    const box = { r0: Math.min(...xs.map((x) => x.r0)), c0: Math.min(...xs.map((x) => x.c0)), r1: Math.max(...xs.map((x) => x.r1)), c1: Math.max(...xs.map((x) => x.c1)) };
+    const byRows = xs.every((x) => x.r0 === x.r1);
+    const n = g.items.length, need = byRows ? box.c1 - box.c0 + 1 : box.r1 - box.r0 + 1;
+    if (need !== n) return notify('Không thể đổi hàng/cột: số ô vị trí phải bằng số cột (hoặc số hàng) dữ liệu.');
+    const sq = sheetQ(book[srcs[0]!.si].name);
+    spkEdit(g.id, (q) => { q.items = q.items.map((it, i) => ({ ...it, src: `${sq}!${refTxt(byRows ? { r0: box.r0, r1: box.r1, c0: box.c0 + i, c1: box.c0 + i } : { r0: box.r0 + i, r1: box.r0 + i, c0: box.c0, c1: box.c1 })}` })); });
+  };
+  const spkEditGroupDlg = (g: SparkGroup) => {
+    const srcs = g.items.map((x) => resolveSrc(x.src)); const ok = srcs.every(Boolean) && new Set(srcs.map((x) => x!.si)).size === 1;
+    const data = ok ? (() => { const xs = srcs.map((q) => q!.x); return `${sheetQ(book[srcs[0]!.si].name)}!${refTxt({ r0: Math.min(...xs.map((x) => x.r0)), c0: Math.min(...xs.map((x) => x.c0)), r1: Math.max(...xs.map((x) => x.r1)), c1: Math.max(...xs.map((x) => x.c1)) })}`; })() : g.items[0].src;
+    setSpkDlg({ k: 'make', mode: 'group', type: g.type, gid: g.id, data, loc: refTxt(groupRect(g)) });
+  };
+  const sparkMenu = (): MenuItem[] => {
+    const g = spkHere?.g; if (!g) return [];
+    return [
+      { label: 'Sửa vị trí và dữ liệu nhóm…', icon: MI.chart, onClick: () => spkEditGroupDlg(g) },
+      { label: 'Sửa dữ liệu một sparkline…', icon: MI.chart, onClick: () => setSpkDlg({ k: 'make', mode: 'single', type: g.type, gid: g.id, data: g.items[spkHere!.i].src, loc: addr(act[0], act[1]) }) },
+      { label: 'Ô ẩn và ô trống…', icon: <EyeOff size={16} strokeWidth={1.4} />, onClick: () => setSpkDlg({ k: 'empty', gid: g.id }) },
+      { sep: true },
+      { label: 'Nhóm', icon: <Group size={16} strokeWidth={1.4} />, disabled: spkInSel().length < 2, onClick: spkGroup },
+      { label: 'Rã nhóm', icon: <Ungroup size={16} strokeWidth={1.4} />, disabled: g.items.length < 2, onClick: spkUngroup },
+      { sep: true },
+      { label: 'Xóa sparkline đã chọn', icon: MI.clearAll, onClick: () => spkClear(false) },
+      { label: 'Xóa nhóm sparkline đã chọn', icon: MI.clearAll, onClick: () => spkClear(true) },
+      { sep: true },
+      { label: 'Đổi hàng/cột', icon: <ArrowRightLeft size={16} strokeWidth={1.4} />, onClick: spkSwitch },
+    ];
+  };
+  const spkDialogs = (
+    <>
+      {spkDlg?.k === 'make' && <SparkDialog mode={spkDlg.mode} data={spkDlg.data} loc={spkDlg.loc} sel={`${r0},${c0},${r1},${c1}`} err={spkDlg.err} onClose={() => setSpkDlg(null)} onOk={makeSpark} />}
+      {spkDlg?.k === 'empty' && (() => { const g = sheet.sparks?.find((q) => q.id === spkDlg.gid); return g ? <SparkEmptyDialog g={g} onClose={() => setSpkDlg(null)} onOk={(empty, hidden) => { setSpkDlg(null); spkEdit(g.id, (q) => { q.empty = empty; if (hidden) q.hidden = true; else delete q.hidden; }); }} /> : null; })()}
+      {spkDlg?.k === 'axis' && (() => { const g = sheet.sparks?.find((q) => q.id === spkDlg.gid); const w = spkDlg.which; return g ? <SparkAxisDialog which={w} value={w === 'min' ? g.min : g.max} onClose={() => setSpkDlg(null)} onOk={(v) => { setSpkDlg(null); spkEdit(g.id, (q) => { if (w === 'min') { q.minType = 'custom'; q.min = v; } else { q.maxType = 'custom'; q.max = v; } }); }} /> : null; })()}
+    </>
+  );
   /** menu chuột phải trong báo cáo PivotTable (thay menu ô thường như Excel) */
   const pivotMenuItems = (p: Pivot, r: number, c: number): MenuItem[] => {
     const m = pvMeta(p, r, c);
@@ -2889,9 +3039,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { sep: true },
       { label: 'Làm mới', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Alt+F5', onClick: () => void pvApply(active, p.name, () => undefined, true) },
     ];
-    if (fld && (area === 'rows' || area === 'cols')) items.push({ label: 'Sắp xếp', icon: MI.sortAsc, sub: [
-      { label: 'Sắp xếp từ A đến Z', icon: MI.sortAsc, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) delete y.sort; }) },
-      { label: 'Sắp xếp từ Z đến A', icon: MI.sortDesc, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) y.sort = 'desc'; }) },
+    if (fld && (area === 'rows' || area === 'cols')) items.push({ label: 'Sắp xếp', icon: MI.az, sub: [
+      { label: 'Sắp xếp từ A đến Z', icon: MI.az, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) delete y.sort; }) },
+      { label: 'Sắp xếp từ Z đến A', icon: MI.za, onClick: () => pvEdit((x) => { const y = x[area].find((q) => q.f === fld); if (y) y.sort = 'desc'; }) },
     ] });
     if (fld) items.push({ label: `Lọc mục của “${fld}”…`, icon: MI.filter, onClick: () => setPvDlg({ k: 'items', si: active, name: p.name, f: fld, area: area ?? null }) });
     if (fld) items.push({ label: `Bỏ “${fld}”`, icon: MI.del, onClick: () => pvEdit((x) => { x.rows = x.rows.filter((q) => q.f !== fld); x.cols = x.cols.filter((q) => q.f !== fld); x.filters = x.filters.filter((q) => q.f !== fld); }) });
@@ -2900,7 +3050,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       items.push(
         { sep: true },
         { label: 'Tóm tắt giá trị theo', icon: <SquareSigma size={16} strokeWidth={1.4} />, sub: PV_FNS.slice(0, 6).map(([k, l]) => ({ label: l, checked: v.fn === k, onClick: () => pvEdit((x) => { x.vals[vi] = { ...x.vals[vi], fn: k as PvFn }; delete x.vals[vi].name; }) })) },
-        { label: 'Hiện giá trị dưới dạng', icon: MI.percent, sub: PV_SHOWS.map(([k, l]) => ({ label: l, checked: (v.show ?? 'normal') === k, onClick: () => pvEdit((x) => { x.vals[vi] = { ...x.vals[vi], show: k as PvShow }; if (k === 'normal') delete x.vals[vi].show; }) })) },
+        { label: 'Hiện giá trị dưới dạng', icon: <Percent size={16} strokeWidth={1.4} />, sub: PV_SHOWS.map(([k, l]) => ({ label: l, checked: (v.show ?? 'normal') === k, onClick: () => pvEdit((x) => { x.vals[vi] = { ...x.vals[vi], show: k as PvShow }; if (k === 'normal') delete x.vals[vi].show; }) })) },
         { label: `Bỏ “${valName(v)}”`, icon: MI.del, onClick: () => pvEdit((x) => { x.vals.splice(vi, 1); }) },
         { label: 'Thiết đặt trường giá trị…', icon: <Settings2 size={16} strokeWidth={1.4} />, onClick: () => setPvDlg({ k: 'val', si: active, name: p.name, i: vi }) },
       );
@@ -3103,7 +3253,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'tables', label: 'Bảng', items: [big({ id: 'pivot', label: 'PivotTable', icon: Table, tip: 'Chèn PivotTable: tổng hợp, phân tích dữ liệu theo hàng, cột, giá trị', onClick: () => openCreatePivot() }), big({ id: 'tbl', label: 'Bảng', icon: Rows3, shortcut: 'Ctrl+T', onClick: () => formatAsTable() })] },
       { id: 'illus', label: 'Minh họa', items: [big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
       { id: 'ctrl', label: 'Điều khiển', items: [big({ id: 'chk', label: 'Hộp kiểm', icon: SquareCheck, tip: 'Chèn hộp kiểm vào các ô đang chọn; giá trị TRUE/FALSE dùng được trong công thức', onClick: insertCheckbox, menu: () => [{ label: 'Chèn hộp kiểm vào ô đang chọn', icon: MI.checkbox, onClick: insertCheckbox }, { label: 'Bỏ hộp kiểm khỏi ô đang chọn', icon: MI.del, onClick: () => stripCells('checkbox', { r0, c0, r1, c1 }) }] })] },
-      { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'spark', label: 'Sparkline', icon: ChartColumn, onClick: soon('Sparkline (P2)') })], [sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, onClick: soon('PivotChart (P3)') })])] },
+      { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, onClick: soon('PivotChart (P3)') })])] },
+      { id: 'sparks', label: 'Sparkline', items: [
+        big({ id: 'spkline', label: 'Đường', icon: ChartLine, tip: 'Sparkline đường: biểu đồ đường nhỏ trong một ô', onClick: () => openSpark('line') }),
+        big({ id: 'spkcol', label: 'Cột', icon: ChartColumnBig, tip: 'Sparkline cột: biểu đồ cột nhỏ trong một ô', onClick: () => openSpark('column') }),
+        big({ id: 'spkwin', label: 'Thắng/Thua', icon: WinLossIcon, tip: 'Sparkline thắng/thua: giá trị dương lên, âm xuống', onClick: () => openSpark('stacked') }),
+      ] },
       { id: 'links', label: 'Liên kết', items: [big({ id: 'link', label: 'Liên kết', icon: Link2, shortcut: 'Ctrl+K', onClick: () => setDialog('link') })] },
       { id: 'text', label: 'Văn bản', items: [big({ id: 'hf', label: 'Đầu trang & Chân trang', icon: PanelTop, tip: 'Chuyển sang Bố cục trang và sửa đầu trang, chân trang', onClick: insertHf })] },
       { id: 'notes', label: 'Ghi chú', items: [big({ id: 'note', label: 'Ghi chú', icon: StickyNote, onClick: () => setDialog('note') })] },
@@ -3281,7 +3436,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'pvact', label: 'Thao tác', items: [stack(
         [sm({ id: 'pvclear', label: 'Xóa PivotTable', icon: Eraser, menu: [
           { label: 'Xóa tất cả trường', icon: MI.clearAll, onClick: () => pvEdit((x) => { x.rows = []; x.cols = []; x.vals = []; x.filters = []; delete x.hide; }) },
-          { label: 'Xóa mọi bộ lọc', icon: MI.filterClear, disabled: !Object.keys(p.hide ?? {}).length, onClick: () => pvEdit((x) => { delete x.hide; }) },
+          { label: 'Xóa mọi bộ lọc', icon: <FunnelX size={16} strokeWidth={1.4} />, disabled: !Object.keys(p.hide ?? {}).length, onClick: () => pvEdit((x) => { delete x.hide; }) },
           { sep: true },
           { label: 'Xóa báo cáo PivotTable', icon: MI.del, onClick: () => { if (p.out) selectRect(p.out); setTimeout(() => { pvBypass.current = true; try { commit((b) => { removePivot(b[active], p.name); b.forEach((S) => { if (S.slicers) { S.slicers = S.slicers.filter((q) => q.pv !== p.name); if (!S.slicers.length) delete S.slicers; } }); return b; }); } finally { pvBypass.current = false; } }, 0); } },
         ] })],
@@ -3323,6 +3478,59 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           preview: <svg width={52} height={40} viewBox="0 0 52 40"><rect x="1" y="1" width="50" height="9" fill={st.head} />{[0, 1, 2].map((k) => <line key={k} x1="2" x2="50" y1={16 + k * 7} y2={16 + k * 7} stroke="#bfbfbf" strokeWidth="0.6" />)}<rect x="1" y="32" width="50" height="7" fill={st.head} /><rect x="1" y="1" width="50" height="38" fill="none" stroke={st.line} strokeWidth="0.8" /></svg>,
           onClick: () => pvEdit((x) => { x.style = st.id; }) })) },
       ] },
+    ] });
+  }
+  if (spkHere) {
+    const g = spkHere.g;
+    const chk = (id: string, label: string, on: boolean, mut: (q: SparkGroup) => void, disabled?: boolean) => sm({ id, label, disabled, tip: `${label}: ${on ? 'đang bật' : 'đang tắt'} – bấm để ${on ? 'tắt' : 'bật'}`, icon: on ? SquareCheck : Square, onClick: () => spkEdit(g.id, mut) });
+    const markColor = (k: 'negative' | 'markers' | 'high' | 'low' | 'first' | 'last', label: string): MenuItem => ({ label, icon: <span className="sw" style={{ display: 'inline-block', width: 14, height: 14, background: g.colors[k], border: '1px solid #9ca3af' }} />, subCols: 10, sub: () => colorItems((c) => { if (c) spkEdit(g.id, (q) => { q.colors[k] = c; if (k !== 'markers') q[k] = true; else if (q.type === 'line') q.markers = true; }); }, { theme: fileTheme, current: g.colors[k] }) });
+    const axisItems = (): MenuItem[] => [
+      { header: true, label: 'Tùy chọn trục ngang' },
+      { label: 'Hiện trục', icon: MI.insRowBelow, checked: !!g.axis, onClick: () => spkEdit(g.id, (q) => { q.axis = !q.axis; }) },
+      { label: 'Vẽ dữ liệu từ phải sang trái', icon: <ArrowRightLeft size={16} strokeWidth={1.4} />, checked: !!g.rtl, onClick: () => spkEdit(g.id, (q) => { q.rtl = !q.rtl; }) },
+      { header: true, label: 'Giá trị nhỏ nhất trục dọc' },
+      { label: 'Tự động cho từng sparkline', checked: (g.minType ?? 'individual') === 'individual', onClick: () => spkEdit(g.id, (q) => { delete q.minType; delete q.min; }) },
+      { label: 'Như nhau cho mọi sparkline', checked: g.minType === 'group', onClick: () => spkEdit(g.id, (q) => { q.minType = 'group'; delete q.min; }) },
+      { label: 'Giá trị tùy chỉnh…', checked: g.minType === 'custom', onClick: () => setSpkDlg({ k: 'axis', gid: g.id, which: 'min' }) },
+      { header: true, label: 'Giá trị lớn nhất trục dọc' },
+      { label: 'Tự động cho từng sparkline', checked: (g.maxType ?? 'individual') === 'individual', onClick: () => spkEdit(g.id, (q) => { delete q.maxType; delete q.max; }) },
+      { label: 'Như nhau cho mọi sparkline', checked: g.maxType === 'group', onClick: () => spkEdit(g.id, (q) => { q.maxType = 'group'; delete q.max; }) },
+      { label: 'Giá trị tùy chỉnh…', checked: g.maxType === 'custom', onClick: () => setSpkDlg({ k: 'axis', gid: g.id, which: 'max' }) },
+    ];
+    tabs.push({ id: 'sparkline', label: 'Sparkline', keytip: 'JS', contextual: true, groups: [
+      { id: 'spkdata', label: 'Sparkline', items: [big({ id: 'spkedit', label: 'Sửa dữ liệu', icon: PencilLine, tip: 'Sửa vị trí và dữ liệu của nhóm sparkline', onClick: () => spkEditGroupDlg(g), menu: () => sparkMenu().filter((x, i) => i < 3 || (x as { label?: string }).label === 'Đổi hàng/cột') })] },
+      { id: 'spktype', label: 'Kiểu', items: [
+        big({ id: 'spktl', label: 'Đường', icon: ChartLine, active: g.type === 'line', onClick: () => spkEdit(g.id, (q) => { q.type = 'line'; }) }),
+        big({ id: 'spktc', label: 'Cột', icon: ChartColumnBig, active: g.type === 'column', onClick: () => spkEdit(g.id, (q) => { q.type = 'column'; }) }),
+        big({ id: 'spktw', label: 'Thắng/Thua', icon: WinLossIcon, active: g.type === 'stacked', onClick: () => spkEdit(g.id, (q) => { q.type = 'stacked'; }) }),
+      ] },
+      { id: 'spkshow', label: 'Hiện', items: [stack(
+        [chk('spkhigh', 'Điểm cao', !!g.high, (q) => { q.high = !q.high; })], [chk('spklow', 'Điểm thấp', !!g.low, (q) => { q.low = !q.low; })], [chk('spkneg', 'Điểm âm', !!g.negative, (q) => { q.negative = !q.negative; })],
+      ), stack(
+        [chk('spkfirst', 'Điểm đầu', !!g.first, (q) => { q.first = !q.first; })], [chk('spklast', 'Điểm cuối', !!g.last, (q) => { q.last = !q.last; })], [chk('spkmark', 'Đánh dấu', !!g.markers, (q) => { q.markers = !q.markers; }, g.type !== 'line')],
+      )] },
+      { id: 'spkstyle', label: 'Kiểu dáng', items: [
+        { type: 'gallery', cls: 'gal-thumbs', width: 6 * 58 + 12, moreCols: 6, entries: SPARK_STYLES.slice(0, 6).map((st) => ({ label: st.label, title: st.label, active: g.colors.series === st.colors.series && g.colors.high === st.colors.high,
+          preview: <svg width={52} height={40} viewBox="0 0 52 40"><rect x="0.5" y="0.5" width="51" height="39" fill="#fff" stroke="#d1d5db" /><path d="M5 28 L13 18 L21 24 L29 10 L37 20 L47 14" fill="none" stroke={st.colors.series} strokeWidth="1.6" /><circle cx="29" cy="10" r="2.2" fill={st.colors.high} /><circle cx="5" cy="28" r="2.2" fill={st.colors.first} /></svg>,
+          onClick: () => spkEdit(g.id, (q) => { q.colors = { ...st.colors }; }) })),
+          more: () => SPARK_STYLES.map((st) => ({ label: st.label, icon: <svg width={36} height={20} viewBox="0 0 36 20"><path d="M2 15 L9 7 L16 12 L23 3 L34 9" fill="none" stroke={st.colors.series} strokeWidth="1.6" /><circle cx="23" cy="3" r="2" fill={st.colors.high} /></svg>, onClick: () => spkEdit(g.id, (q) => { q.colors = { ...st.colors }; }) })) },
+        stack(
+          [ic({ id: 'spkcolor', label: 'Màu sparkline', icon: Paintbrush, swatch: g.colors.series, menuCols: 10, menu: () => [
+            ...colorItems((c) => { if (c) spkEdit(g.id, (q) => { q.colors.series = c; }); }, { theme: fileTheme, current: g.colors.series }),
+            { sep: true },
+            { label: 'Độ dày', icon: MI.bLineStyle, sub: [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3].map((w) => ({ label: `${String(w).replace('.', ',')} pt`, checked: (g.weight ?? 0.75) === w, onClick: () => spkEdit(g.id, (q) => { q.weight = w; }) })) },
+          ] })],
+          [sm({ id: 'spkmcolor', label: 'Màu đánh dấu', icon: CircleDot, menu: () => [markColor('negative', 'Điểm âm'), markColor('markers', 'Đánh dấu'), markColor('high', 'Điểm cao'), markColor('low', 'Điểm thấp'), markColor('first', 'Điểm đầu'), markColor('last', 'Điểm cuối')] })],
+        ),
+      ] },
+      { id: 'spkgroup', label: 'Nhóm', items: [stack(
+        [sm({ id: 'spkaxis', label: 'Trục', icon: MoveHorizontal, menu: axisItems })],
+        [sm({ id: 'spkgrp', label: 'Nhóm', icon: Group, onClick: spkGroup })],
+        [sm({ id: 'spkungrp', label: 'Rã nhóm', icon: Ungroup, disabled: g.items.length < 2, onClick: spkUngroup })],
+      ), big({ id: 'spkclear', label: 'Xóa', icon: Eraser, tip: 'Xóa sparkline đã chọn', onClick: () => spkClear(false), menu: () => [
+        { label: 'Xóa sparkline đã chọn', icon: MI.clearAll, onClick: () => spkClear(false) },
+        { label: 'Xóa nhóm sparkline đã chọn', icon: MI.clearAll, onClick: () => spkClear(true) },
+      ] })] },
     ] });
   }
   if (slCur) {
@@ -3565,6 +3773,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         { sep: true },
         { label: 'Sắp xếp tùy chỉnh…', icon: MI.sortCustom, onClick: () => setDialog('sort') },
       ]) },
+      ...(spkHere ? [{ label: 'Sparkline', icon: <ChartLine size={16} strokeWidth={1.4} />, sub: sparkMenu() }] : []),
       { sep: true },
       { label: 'Nhận xét mới', icon: MI.comment, onClick: soon('Nhận xét luồng (P2) – tạm dùng Ghi chú mới') },
       { label: atCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note,  onClick: () => setDialog('note') },
@@ -4034,7 +4243,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const tsx = hasTables ? sheetTableCell(sheet, r, c, tsPreview) : null;
                 const totT = isFocus && !editing && hasTables ? tableAt(sheet, r, c) : null;
                 const isTot = !!totT?.total && r === totT.r1;
-                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', tr || ''].join(' ');
+                const cls = [colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? 'focus' : '', d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', spkGrp?.has(a) ? 'spk-grp' : '', tr || ''].join(' ');
                 return (
                   <td
                     key={c}
@@ -4097,6 +4306,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     ) : (
                       <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{d.text}</span> : cellText(cell?.s, d, mg ? 0 : colW(c))}</>
                     )}
+                    {(() => { const sv = sparkView.get(a); if (!sv) return null; const w = mg ? 0 : colW(c), h = rowH(r); if (!w) return null; return (
+                      <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={`Sparkline ${SPARK_TYPE_LABEL[sv.g.type]}`}>
+                        {sparkShapes(sv.g, sv.vals, w, h, sv.range).map((x, k) => x.k === 'path' ? <path key={k} d={x.d} fill="none" stroke={x.stroke} strokeWidth={x.w} strokeLinejoin="round" strokeLinecap="round" /> : x.k === 'rect' ? <rect key={k} x={x.x} y={x.y} width={x.w} height={x.h} fill={x.fill} /> : x.k === 'dot' ? <circle key={k} cx={x.x} cy={x.y} r={x.r} fill={x.fill} /> : <line key={k} x1={0} x2={w} y1={x.y} y2={x.y} stroke={x.stroke} strokeWidth={0.75} />)}
+                      </svg>
+                    ); })()}
                     {isTot && totT && <button className="vd-btn" title="Chọn hàm cho hàng tổng" aria-label="Hàm hàng tổng" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); const bx = e.currentTarget.getBoundingClientRect(); totalMenu(totT, c, { clientX: bx.left, clientY: bx.bottom + 2 }); }}>▾</button>}
                     {vd && !editing && <button className="vd-btn" title="Chọn từ danh sách (Alt+↓)" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); openValid(vd.list); }}>▾</button>}
                     {isFilterHead && <button className="flt-btn" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setFpop({ x: b.left, y: b.bottom + 2, c }); }}>{f.hide[c]?.length ? '⏷' : '▾'}</button>}
@@ -4151,7 +4365,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           onPick={(id, add) => { setSelSl(q.id); slicerPick(q, id, add); }} onMulti={() => slEdit(q.id, (x) => { x.multi = !x.multi; })} onClear={() => slicerSet(q, [])}
           onMoveStart={(e) => dragSlicer(q.id, e, 'move')} onSizeStart={(e) => dragSlicer(q.id, e, 'size')}
           onContext={(e) => { e.preventDefault(); e.stopPropagation(); setSelSl(q.id); setMenu({ x: e.clientX, y: e.clientY, items: [
-            { label: `Xóa bộ lọc khỏi “${q.f}”`, icon: MI.filterClear, disabled: !it.filtered, onClick: () => slicerSet(q, []) },
+            { label: `Xóa bộ lọc khỏi “${q.f}”`, icon: <FunnelX size={16} strokeWidth={1.4} />, disabled: !it.filtered, onClick: () => slicerSet(q, []) },
             { label: 'Chọn nhiều', icon: <ListChecks size={16} strokeWidth={1.4} />, checked: !!q.multi, onClick: () => slEdit(q.id, (x) => { x.multi = !x.multi; }) },
             { sep: true },
             { label: `Xóa “${q.cap ?? q.f}”`, icon: MI.del, onClick: () => removeSlicer(q.id) },
@@ -4433,6 +4647,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {gsDlg && <GoalSeekDialog init={gsDlg.init} err={gsDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setGsDlg(null)} onOk={doGoalSeek} />}
       {gsRes && <GoalSeekStatus {...gsRes} onOk={() => setGsRes(null)} onCancel={() => { setGsRes(null); revertLast(); }} />}
       {pvDialogs}
+      {spkDialogs}
       {subDlg && <SubtotalDialog heads={subDlg.heads} init={subDlg.init} hasSubs={subDlg.hasSubs} onClose={() => setSubDlg(null)} onOk={(o) => doSubtotal(subDlg.x, o)} onRemove={() => removeSubtotals(subDlg.x)} />}
       {dialog === 'ttc' && <TextColsDialog sample={Array.from({ length: Math.min(6, r1 - r0 + 1) }, (_, i) => sheet.cells[addr(r0 + i, c0)]?.v ?? '')} onClose={() => setDialog(null)} onApply={(split) => {
         setDialog(null);
