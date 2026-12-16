@@ -14,6 +14,8 @@ export interface Cmd {
   active?: boolean;
   disabled?: boolean;
   onClick?: () => void;
+  /** bấm đúp (vd. Chép định dạng hàng loạt) */
+  onDoubleClick?: () => void;
   /** Cho size = 'select' */
   options?: string[];
   value?: string;
@@ -32,6 +34,9 @@ export interface GalleryEntry {
   style?: CSSProperties;
   active?: boolean;
   onClick?: () => void;
+  /** chuột phải lên mục trong bộ sưu tập (vd. Sửa kiểu, Bỏ khỏi bộ sưu tập) */
+  onContext?: (e: { clientX: number; clientY: number; preventDefault: () => void }) => void;
+  title?: string;
 }
 
 export type GroupItem =

@@ -2,6 +2,9 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { HeadNumSpec } from './textfmt';
+import type { StyleDef as UserStyle } from './styles';
+import type { PageBorder } from './borders';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 
@@ -30,6 +33,16 @@ export interface DocxModel {
   setupOrig?: PageSetup;
   fnOrig?: string[];
   cmtOrig?: DocComment[];
+  /** Viền trang section cuối (w:pgBorders) và viền trang bìa của P.Office */
+  pageBorder?: PageBorder | null;
+  coverBorder?: PageBorder | null;
+  pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
+  /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
+  headNum?: HeadNumSpec | null;
+  /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
+  styles?: UserStyle[];
+  /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */
+  stylesDeleted?: string[];
 }
 
 export interface DocxFile extends DocxModel {

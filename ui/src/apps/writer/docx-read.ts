@@ -3,6 +3,10 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import type { HeadNumSpec } from './textfmt';
+import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
+import { lhCss, lhWord } from './lineh';
+import { readPgBorders } from './pgborders';
 import JSZip from 'jszip';
 import { DEFAULT_SETUP_BASE, PAPERS } from './layout';
 import type { PageSetup } from './layout';
@@ -14,12 +18,13 @@ import {
   BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
 } from './docx-common';
 
-type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number };
+type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean };
 type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; rPr: Element | null };
 type Ctx = {
   zip: JSZip; rels: Rel[]; partDir: string;
   styles: Map<string, StyleDef>; defRPr: Element | null; defPPr: Element | null; theme: { major: string; minor: string };
   nums: Map<string, Lvl[]>; // numId → levels
+  headNum?: HeadNumSpec | null; // đánh số đề mục lấy từ danh sách nhiều cấp nối với Heading 1–3
   footnotes: Map<string, string>; endnotes: Map<string, string>; fnOrder: string[];
   comments: Map<string, DocComment>; openCmts: Set<string>; cmtQuote: Map<string, string>;
   authors: Map<string, number>;
@@ -29,6 +34,7 @@ type Ctx = {
   charts: Map<string, string>; // rId → XML phần biểu đồ
   normal: { font: string; size: number; before: number; after: number; lh: number };
   fnCounter: number;
+  styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
 };
 
 const SEC_TYPES: Record<string, string> = { nextPage: 'sec-next', continuous: 'sec-cont', evenPage: 'sec-even', oddPage: 'sec-odd' };
@@ -54,7 +60,7 @@ function loadStyles(xml: string | undefined, c: Ctx) {
   for (const s of kids(root, 'style')) {
     const id = at(s, 'styleId') ?? '';
     const pPr = kid(s, 'pPr');
-    c.styles.set(id, { id, type: at(s, 'type') ?? 'paragraph', basedOn: at(kid(s, 'basedOn'), 'val'), name: at(kid(s, 'name'), 'val'), pPr, rPr: kid(s, 'rPr'), tblPr: kid(s, 'tblPr'), next: at(kid(s, 'next'), 'val'), outline: atn(kid(pPr, 'outlineLvl'), 'val') });
+    c.styles.set(id, { id, type: at(s, 'type') ?? 'paragraph', basedOn: at(kid(s, 'basedOn'), 'val'), name: at(kid(s, 'name'), 'val'), pPr, rPr: kid(s, 'rPr'), tblPr: kid(s, 'tblPr'), next: at(kid(s, 'next'), 'val'), outline: atn(kid(pPr, 'outlineLvl'), 'val'), custom: at(s, 'customStyle') === '1', quick: !!kid(s, 'qFormat'), link: at(kid(s, 'link'), 'val'), auto: !!kid(s, 'autoRedefine') });
   }
 }
 const chain = (c: Ctx, id?: string): StyleDef[] => { const out: StyleDef[] = []; const seen = new Set<string>(); while (id && !seen.has(id)) { seen.add(id); const s = c.styles.get(id); if (!s) break; out.unshift(s); id = s.basedOn; } return out; };
@@ -132,9 +138,18 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     const b = atn(sp, 'before'); if (b !== undefined) p.css['margin-top'] = twToPt(b) + 'pt';
     const a = atn(sp, 'after'); if (a !== undefined) p.css['margin-bottom'] = twToPt(a) + 'pt';
     const ln = atn(sp, 'line'); const rule = at(sp, 'lineRule') ?? 'auto';
-    if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? String(Math.round((ln / 240) * 100) / 100) : twToPt(ln) + 'pt';
+    // bội số (auto) theo đơn vị Word: dòng đơn = chiều cao tự nhiên của phông (--lhf), không bằng cỡ chữ
+    if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';
   }
   if (kid(pPr, 'keepNext') && onOff(kid(pPr, 'keepNext'))) p.attrs['data-keep'] = '1';
+  const tabs = kid(pPr, 'tabs');
+  if (tabs) {
+    const list = kids(tabs, 'tab').filter((t) => at(t, 'val') !== 'clear' && atn(t, 'pos') !== undefined).map((t) => {
+      const v = at(t, 'val'), ld = at(t, 'leader');
+      return { pos: Math.round(((atn(t, 'pos') ?? 0) / 566.929) * 100) / 100, align: v === 'center' ? 'center' : v === 'right' || v === 'end' || v === 'decimal' ? 'right' : 'left', leader: ld === 'dot' || ld === 'middleDot' ? 'dots' : ld === 'hyphen' ? 'dash' : ld === 'underscore' || ld === 'heavy' ? 'line' : 'none' };
+    });
+    if (list.length) p.attrs['data-tabs'] = JSON.stringify(list); else delete p.attrs['data-tabs'];
+  }
   if (kid(pPr, 'pageBreakBefore') && onOff(kid(pPr, 'pageBreakBefore'))) p.attrs['data-pbb'] = '1';
   const shd = kid(pPr, 'shd'); if (shd) { const fill = at(shd, 'fill'); if (fill && fill !== 'auto') p.css['background-color'] = '#' + fill; }
   const bdr = kid(pPr, 'pBdr');
@@ -150,7 +165,13 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   p.style = styleId;
   const st = chain(c, styleId);
   for (const s of st) applyPPr(s.pPr, p);
+  const styleNum = p.numId;
   applyPPr(pPr, p);
+  // kiểu người dùng có đánh số trong định nghĩa kiểu (không do đoạn tự đặt) → đánh số theo kiểu của P.Office, không đổi thành danh sách
+  if (styleId && styleNum && p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
+    if (!c.styleNums.has(styleId)) c.styleNums.set(styleId, { numId: styleNum, ilvl: p.ilvl });
+    p.numId = undefined;
+  }
   // bỏ giá trị trùng với mặc định của Normal (đã đưa vào biến tài liệu)
   const norm = chain(c, defaultParaStyle(c));
   const nd: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
@@ -162,7 +183,10 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   if (name === 'title' || styleId === 'Title') { p.tag = 'h1'; p.cls.push('title'); }
   else if (outline !== undefined && outline >= 1 && outline <= 9 && (m || name.startsWith('heading'))) { if (outline <= 3) p.tag = 'h' + outline; else p.attrs['data-outline'] = String(Math.min(9, outline)); }
   else if (name === 'caption') p.cls.push('caption');
-  if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
+  // kiểu tự tạo có cấp dàn ý (đề mục tự đặt) → vào mục lục, dẫn hướng, đánh số đề mục
+  else if (outline !== undefined && outline >= 1 && outline <= 9 && styleId && c.styles.get(styleId)?.custom) p.attrs['data-outline'] = String(outline);
+  else if (styleId === 'Quote') p.tag = 'blockquote';
+  if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph', 'Quote'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
   delete p.attrs['data-ol'];
   return p;
 }
@@ -175,6 +199,89 @@ const paraBaseCss = (c: Ctx, pStyle: string | undefined): RunCss => {
   for (const s of chain(c, pStyle)) applyRPr(s.rPr, pc, c);
   return pc;
 };
+
+/* ---------- kiểu người dùng → định nghĩa kiểu của P.Office (ngăn Kiểu, bộ sưu tập) ---------- */
+const BUILTIN_STYLE_IDS = new Set(['Normal', 'Heading1', 'Heading2', 'Heading3', 'Title', 'Caption', 'Quote']);
+const ptOf = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : undefined);
+const r2 = (n: number) => Math.round(n * 100) / 100;
+function styleParaOf(p: ParaInfo): StylePara {
+  const o: StylePara = {}, css = p.css;
+  if (css['text-align']) o.align = css['text-align'];
+  const ml = ptOf(css['margin-left']); if (ml !== undefined) o.left = r2(ml / 28.3465);
+  const mr = ptOf(css['margin-right']); if (mr !== undefined) o.right = r2(mr / 28.3465);
+  const ti = ptOf(css['text-indent']); if (ti !== undefined) o.first = r2(ti / 28.3465);
+  const mt = ptOf(css['margin-top']); if (mt !== undefined) o.before = mt;
+  const mb = ptOf(css['margin-bottom']); if (mb !== undefined) o.after = mb;
+  const lh = css['line-height'];
+  if (lh) { const m = lh.match(/\*\s*([\d.]+)\)/); if (m) o.ls = +m[1]; else { const least = lh.match(/,\s*([\d.]+)pt\)/); const e = least ? +least[1] : ptOf(lh); if (e) o.exact = e; } }
+  if (p.attrs['data-keep']) o.keepNext = true;
+  if (p.attrs['data-tabs']) { try { o.tabs = JSON.parse(p.attrs['data-tabs']); } catch { /* bỏ qua */ } }
+  const bd = parseBorder(css); if (bd) o.border = bd;
+  if (css['background-color']) o.shade = css['background-color'];
+  return o;
+}
+function styleFontOf(r: RunCss): StyleFont {
+  const o: StyleFont = {};
+  if (r['font-family']) o.family = r['font-family'];
+  const sz = ptOf(r['font-size']); if (sz) o.size = sz;
+  if (r['font-weight']) o.bold = r['font-weight'] === 'bold';
+  if (r['font-style']) o.italic = r['font-style'] === 'italic';
+  if (r['text-decoration-u']) o.underline = r['text-decoration-u'] === 'underline';
+  if (r.color) o.color = r.color;
+  if (r['text-transform']) o.caps = r['text-transform'] === 'uppercase';
+  if (r['text-decoration-s']) o.strike = r['text-decoration-s'] === 'line-through';
+  if (r['font-variant']) o.smallCaps = r['font-variant'] === 'small-caps';
+  const ls = ptOf(r['letter-spacing']); if (ls) o.spacing = ls;
+  return o;
+}
+/** Kiểu ký tự người dùng của run: kiểu ký tự tự tạo, hoặc phần ký tự của kiểu liên kết ("…Char" → kiểu đoạn) */
+function userCharStyle(c: Ctx, rStyle: string | undefined): string | undefined {
+  const s = rStyle ? c.styles.get(rStyle) : undefined;
+  if (!s || s.type !== 'character') return undefined;
+  if (s.link) { const ps = c.styles.get(s.link); return ps?.custom && ps.type === 'paragraph' ? ps.id : undefined; }
+  return s.custom ? s.id : undefined;
+}
+const parseBorder = (css: Record<string, string>): StylePara['border'] => {
+  const side = (k: string) => css['border-' + k]?.match(/^([\d.]+)px\s+(\w+)\s+(#[0-9a-fA-F]{6})/);
+  const t = side('top'), b = side('bottom'), l = side('left'), r = side('right');
+  const any = t ?? b ?? l ?? r;
+  if (!any) return undefined;
+  const sides = t && b && l && r ? 'box' : t && b ? 'topbottom' : t ? 'top' : b ? 'bottom' : 'left';
+  const st = any[2] === 'double' || any[2] === 'dashed' || any[2] === 'dotted' ? any[2] : 'solid';
+  return { sides, style: st, width: Math.round((+any[1] / 1.33) * 4) / 4 || 0.75, color: any[3].toLowerCase() };
+};
+const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
+  const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
+  if (!l) return undefined;
+  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•' };
+  const [before, after] = (l.text || '%1.').split(/%\d/);
+  return { kind: 'number', fmt: NUMFMT_TO_CSS[l.fmt] && NUMFMT_TO_CSS[l.fmt] !== 'disc' ? NUMFMT_TO_CSS[l.fmt] : 'decimal', before: before ?? '', after: after ?? '', start: l.start };
+};
+/** Kiểu đoạn của tệp mà tài liệu dùng (data-ps) hoặc kiểu người dùng hiện trong bộ sưu tập (qFormat) */
+function userStylesOf(c: Ctx, html: string): UserStyle[] {
+  const unesc = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const used = new Set([...Array.from(html.matchAll(/data-ps="([^"]+)"/g)), ...Array.from(html.matchAll(/data-cs="([^"]+)"/g))].map((m) => unesc(m[1])));
+  const norm = defaultParaStyle(c);
+  const linkedChar = (s: StyleDef) => (s.link ? c.styles.get(s.link)?.type === 'character' : false);
+  const list = Array.from(c.styles.values()).filter((s) => !BUILTIN_STYLE_IDS.has(s.id) && s.id !== norm && (
+    (s.type === 'paragraph' && (used.has(s.id) || (s.custom && s.quick))) ||
+    (s.type === 'character' && s.custom && !s.link && (used.has(s.id) || s.quick))));
+  const ids = new Set(list.map((s) => s.id));
+  return list.map((s): UserStyle => {
+    const r: RunCss = {};
+    if (s.type === 'character') {
+      for (const x of chain(c, s.id)) applyRPr(x.rPr, r, c);
+      return { id: s.id, name: s.name ?? s.id, type: 'char', font: styleFontOf(r), para: {}, quick: !!s.quick };
+    }
+    const p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+    for (const x of chain(c, s.id)) { if (x.id === norm) continue; applyPPr(x.pPr, p); applyRPr(x.rPr, r, c); }
+    const para = styleParaOf(p);
+    const num = numOf(c, c.styleNums.get(s.id)); if (num) para.num = num;
+    const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
+    if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
+    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: styleFontOf(r), para, quick: !!s.quick, auto: s.auto || undefined };
+  });
+}
 
 /* ---------- đánh số (numbering.xml) ---------- */
 function loadNumbering(xml: string | undefined, c: Ctx) {
@@ -196,6 +303,16 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     for (const o of kids(n, 'lvlOverride')) { const i = atn(o, 'ilvl') ?? 0; const so = atn(kid(o, 'startOverride'), 'val'); if (so !== undefined && lv[i]) lv[i].start = so; const l = kid(o, 'lvl'); if (l && lv[i]) { const f = at(kid(l, 'numFmt'), 'val'); if (f) lv[i].fmt = f; const t = at(kid(l, 'lvlText'), 'val'); if (t) lv[i].text = t; } }
     c.nums.set(at(n, 'numId') ?? '', lv);
   }
+}
+/** Ký hiệu dấu đầu dòng của Word → ký tự Unicode (phông Symbol/Wingdings dùng vùng riêng F0xx) */
+const PUA_BULLET: Record<number, string> = { 0xf0b7: '•', 0xf0a7: '▪', 0xf0d8: '➢', 0xf0fc: '✓', 0xf076: '❖', 0xf06e: '■', 0xf071: '❑', 0xf0a8: '◆', 0xf0e0: '→', 0xf0f0: '⇒', 0xf0d2: '•', 0xf02d: '-', 0xf02b: '+', 0xf02a: '*', 0xf0be: '–', 0xf0a4: '●', 0xf075: '◆', 0xf0f8: '✗' };
+function bulletOf(text: string): string | null {
+  if (!text) return null;
+  const cp = text.codePointAt(0)!;
+  if (cp >= 0xf000 && cp <= 0xf0ff) return PUA_BULLET[cp] ?? '•';
+  if (text === 'o') return '◦';
+  if (text === '§') return '▪';
+  return text;
 }
 /** Tạo NumFmt của Writer từ một cấp đánh số; trả về id data-nf (hoặc '' cho bullet / nhiều cấp) */
 function numFmtFor(c: Ctx, numId: string, ilvl: number): { kind: 'ul' | 'ol'; nf: string; multi: boolean; start: number } {
@@ -263,8 +380,12 @@ function fieldHtml(instr: string, result: string): string {
 function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss, flow: Flow, state: { fld: null | { instr: string; depth: number; result: string[] }; ins: Element | null; del: Element | null }) {
   const rPr = kid(r, 'rPr');
   const rStyle = at(kid(rPr, 'rStyle'), 'val');
-  const css = runCss(c, pStyle, rStyle, rPr, base);
-  const { open, close } = runCssToHtml(css);
+  const csId = userCharStyle(c, rStyle);
+  // kiểu ký tự người dùng: gắn data-cs, chỉ giữ định dạng trực tiếp của run (phần của kiểu do CSS kiểu cung cấp)
+  const css = runCss(c, pStyle, csId ? undefined : rStyle, rPr, base);
+  const h0 = runCssToHtml(css);
+  const open = csId ? `<span data-cs="${escHtml(csId)}">${h0.open}` : h0.open;
+  const close = csId ? `${h0.close}</span>` : h0.close;
   const push = (html: string) => {
     if (state.fld) { if (state.fld.depth === 2) state.fld.result.push(html); return; }
     let h = html;
@@ -379,11 +500,27 @@ class Builder {
   closeLists(to = 0) { while (this.stack.length > to) { const f = this.stack.pop()!; this.out.push(`</li></${f.tag}>`); } }
   openList(numId: string, ilvl: number) {
     const f = numFmtFor(this.c, numId, ilvl);
-    const attrs = f.kind === 'ol' ? ` data-num="${numId}" data-ilvl="${ilvl}"${f.nf ? ` data-nf="${f.nf}"` : ''}${f.multi ? ' class="ml-dec"' : ''}${f.start !== 1 ? ` style="--start:${f.start - 1}" start="${f.start}"` : ''}` : ` data-num="${numId}" data-ilvl="${ilvl}"`;
+    let ulAttrs = '';
+    if (f.kind === 'ul') { // dấu đầu dòng riêng của Word (+ - * ✓ ➢ …) → data-bu
+      const lv = this.c.nums.get(numId)?.[ilvl];
+      const bu = lv ? bulletOf(lv.text) : null;
+      const col = lv?.rPr ? at(kid(lv.rPr, 'color'), 'val') : undefined;
+      const st = [bu && !['•', '◦', '▪'].includes(bu) ? `--bu:"${bu.replace(/"/g, '\\"')}"` : '', col && col !== 'auto' ? `--buc:#${col}` : ''].filter(Boolean).join(';');
+      if (st) ulAttrs = `${bu && !['•', '◦', '▪'].includes(bu) ? ` data-bu="${escHtml(bu)}"` : ''}${col && col !== 'auto' ? ` data-buc="#${col}"` : ''} style="${escHtml(st)}"`;
+    }
+    const attrs = f.kind === 'ol' ? ` data-num="${numId}" data-ilvl="${ilvl}"${f.nf ? ` data-nf="${f.nf}"` : ''}${f.multi ? ' class="ml-dec"' : ''}${f.start !== 1 ? ` style="--start:${f.start - 1}" start="${f.start}"` : ''}` : ` data-num="${numId}" data-ilvl="${ilvl}"${ulAttrs}`;
     this.out.push(`<${f.kind}${attrs}>`);
     this.stack.push({ numId, ilvl, tag: f.kind });
   }
   para(p: ParaInfo, inner: string) {
+    // đề mục 1–3 có đánh số (danh sách nhiều cấp nối với Heading) → giữ là đề mục, số do Writer tự sinh (Đánh số đề mục)
+    if (p.numId !== undefined && (/^h[1-3]$/.test(p.tag) || p.attrs['data-outline']) && !p.cls.includes('title') && this.c.nums.has(p.numId)) {
+      const lv = this.c.nums.get(p.numId)!;
+      if (this.c.headNum === undefined && lv[0] && lv[0].fmt !== 'bullet' && lv[0].fmt !== 'none') {
+        this.c.headNum = { id: 'docx', name: 'Theo tệp', lv: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ fmt: NUMFMT_TO_CSS[lv[i]?.fmt ?? 'decimal'] ?? 'decimal', text: lv[i]?.text || Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.', start: lv[i]?.start ?? 1 })) };
+      }
+      p.numId = undefined;
+    }
     if (p.numId !== undefined && this.c.nums.has(p.numId)) {
       // danh sách: lồng theo ilvl
       const top = this.stack[this.stack.length - 1];
@@ -486,6 +623,8 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
       const edge = { top: ri === 0 ? tb.top : tb.insideH, bottom: isLast ? tb.bottom : tb.insideH, left: col === 0 ? tb.left : tb.insideV, right: col + span >= (grid.length || 1e9) ? tb.right : tb.insideV };
       for (const [k, v] of Object.entries(edge)) if (v) ccss['border-' + k] = v;
       const cb = kid(tcPr, 'tcBorders'); if (cb) for (const k of ['top', 'left', 'bottom', 'right']) { const v = borderCss(kid(cb, k)); if (v !== undefined) ccss['border-' + k] = v; }
+      const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
+      const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
       const mar = kid(tcPr, 'tcMar'); if (mar) { const p = ['top', 'right', 'bottom', 'left'].map((k) => { const m = kid(mar, k); return m ? twToPt(atn(m, 'w') ?? 0) + 'pt' : '0.1pt'; }); ccss.padding = p.join(' '); }
       if (rhv) ccss.height = twToPt(rhv) + 'pt';
       const inner = new Builder(c);
@@ -493,7 +632,7 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
       const idx = spanRefs.length;
       spanRefs.push({ r: ri, k: cells.length, rows: 1 });
       if (vm) rowspans[col] = { el: idx, n: 1 }; else delete rowspans[col];
-      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + ` data-rs="${idx}"`;
+      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"`;
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
       col += span;
     }
@@ -626,7 +765,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const c: Ctx = {
     zip, rels, partDir, styles: new Map(), defRPr: null, defPPr: null, theme: { major: 'Calibri Light', minor: 'Calibri' }, nums: new Map(),
     footnotes: new Map(), endnotes: new Map(), fnOrder: [], comments: new Map(), openCmts: new Set(), cmtQuote: new Map(), authors: new Map(), objs: {}, unsupported: new Map(),
-    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0,
+    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0, styleNums: new Map(),
   };
   // theme fonts
   const themeXml = await text(findPart('theme') ?? '');
@@ -653,7 +792,8 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const base: RunCss = {}; applyRPr(c.defRPr, base, c); for (const s of chain(c, defaultParaStyle(c))) applyRPr(s.rPr, base, c);
   const np: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 }; applyPPr(c.defPPr, np); for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, np);
   const lh = np.css['line-height'];
-  c.normal = { font: base['font-family'] ?? c.theme.minor, size: parseFloat(base['font-size'] ?? '11'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lh && !lh.endsWith('pt') ? parseFloat(lh) : 1.08 };
+  // Word: không ghi giãn dòng = dòng đơn (1 × chiều cao tự nhiên của phông)
+  c.normal = { font: base['font-family'] ?? c.theme.minor, size: parseFloat(base['font-size'] ?? '11'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1 };
 
   const doc = parseXml(docXml);
   const body = kid(doc.documentElement, 'body');
@@ -680,6 +820,8 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const even = setup.diffOddEven ? await hfOf('even') : { ...def, hdr: [...def.hdr] as Slots, ftr: [...def.ftr] as Slots };
   const hf: HFAll = { def, first, even };
   const hfRefs = sect ? [...kids(sect, 'headerReference'), ...kids(sect, 'footerReference')].map(ser).join('') : '';
+  // viền trang của section cuối (các section trước giữ trong data-sect của dấu ngắt)
+  const pageBorder = readPgBorders(kid(sect, 'pgBorders'));
   // nhận xét: trích dẫn
   const comments: DocComment[] = [];
   for (const [id, cm] of c.comments) comments.push({ ...cm, quote: (c.cmtQuote.get(id) ?? '').slice(0, 120) });
@@ -687,10 +829,12 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const track = !!(settings && kid(settings, 'trackRevisions') && onOff(kid(settings, 'trackRevisions')));
   const unsupported = Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k));
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const html = b.html() || '<p><br></p>';
   return {
-    html: b.html() || '<p><br></p>', setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title,
+    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, styles: userStylesOf(c, html),
     keep: bytes, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
+    pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,
   };
 }
 const REL_DOC = REL('officeDocument');

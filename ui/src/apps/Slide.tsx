@@ -1,3 +1,5 @@
+import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
+import { useDocProps } from '../shell/docprops';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
@@ -63,16 +65,26 @@ const AFTERS = ['Không', '2', '3', '5', '10', '15', '30'];
 const THEME_COLORS = ['#9D174D', '#3C81B5', '#0F766E', '#C00000', '#b45309', '#38bdf8'];
 const TR_CLASS = (t: SlideT['transition']) => ({ 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + t.dir, 'Quét': 'tr-wipe-' + t.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + t.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' } as Record<string, string>)[t.type];
 
-export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc , docId }: AppProps) {
+/** biểu tượng bố cục trang chiếu: theo loại, tệp PPTX (loại custom) đoán theo tên bố cục */
+function layIcon(l: { kind: string; name: string }) {
+  if (l.kind !== 'custom') return slideLayoutIcon(l.kind);
+  const n = l.name.toLowerCase();
+  const k = /caption|chú thích/.test(n) ? (/picture|ảnh/.test(n) ? 'picture' : 'caption') : /vertical title|tiêu đề dọc/.test(n) ? 'vtitle' : /vertical|dọc/.test(n) ? 'vertical'
+    : /comparison|so sánh/.test(n) ? 'compare' : /two|hai/.test(n) ? 'two' : /section|phần/.test(n) ? 'section' : /title only|chỉ tiêu đề/.test(n) ? 'titleOnly'
+      : /blank|trống/.test(n) ? 'blank' : /title slide|trang tiêu đề/.test(n) ? 'title' : 'content';
+  return slideLayoutIcon(k);
+}
+
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample }: AppProps) {
   const activeRef = useActiveRef();
-  const [slides, setSlides] = useState<SlideT[]>(() => (initialFile ? blankDeck() : initial()));
+  const [slides, setSlides] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
   const [cur, setCur] = useState(0);
   const [multi, setMulti] = useState<Set<number>>(new Set());
   const [objSel, setObjSel] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [master, setMaster] = useState<Master>(defaultMaster);
   const [layouts, setLayouts] = useState<Layout[]>(makeLayouts);
-  const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: 'P.OFFICE – Báo cáo tổng kết', notOnTitle: true });
+  const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
   const [zoom, setZoom] = useState(72);
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
@@ -84,6 +96,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [slideSize, setSlideSize] = useState<SlideSize>(DEFAULT_SIZE);
   const [clip, setClip] = useState<{ kind: 'shapes'; items: Shape[] } | { kind: 'slides'; items: SlideT[] } | null>(null);
   const [fmtPainter, setFmtPainter] = useState<Partial<Shape> | null>(null);
+  const fmtSticky = useRef(false);
+  const fmtAt = useRef(0);
   const [selPane, setSelPane] = useState(false);
   const [cmtPane, setCmtPane] = useState(false);
   const [grid, setGrid] = useState(false);
@@ -112,8 +126,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const displayName = fileRef?.name ?? fileName ?? 'Bao_cao_tong_ket.pptx';
   const picInput = useRef<HTMLInputElement>(null);
+  const dprops = useDocProps();
   const loadFile = async (f: OpenedFile) => {
     try {
+      void dprops.load(f.data);
       const x = await readPptx(f.data);
       setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf); setSlideSize(x.canvas);
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
@@ -127,7 +143,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doSave = async (forceDialog = false) => {
     try {
-      const bytes = await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize });
+      const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
       const ref = await saveFile(bytes, withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
       setFileRef(ref); setSavedSnap(snapshot);
@@ -228,11 +244,22 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       setSlides((ss) => [...ss.slice(0, cur + 1), ...added, ...ss.slice(cur + 1)]); setCur(cur + 1); setMulti(new Set());
     }
   };
+  // Chép định dạng như PowerPoint: bấm một lần – áp dụng một lần; bấm đúp – hàng loạt; bấm lại / Esc / phím bất kỳ – tắt
+  const readShapeFmt = (sh: Shape): Partial<Shape> => ({ fill: sh.fill, stroke: sh.stroke, textColor: sh.textColor, textSize: sh.textSize, font: sh.font, bold: sh.bold, italic: sh.italic, textAlign: sh.textAlign });
   const copyFormat = () => {
+    if (fmtPainter && Date.now() - fmtAt.current > 450) { setFmtPainter(null); return notify('Đã tắt chép định dạng.'); }
     const sh = curShape(); if (!sh) return notify('Chọn một hình để chép định dạng.');
-    if (fmtPainter) return setFmtPainter(null);
-    setFmtPainter({ fill: sh.fill, stroke: sh.stroke, textColor: sh.textColor, textSize: sh.textSize, font: sh.font, bold: sh.bold, italic: sh.italic, textAlign: sh.textAlign });
-    notify('Chép định dạng: bấm vào hình đích (Esc để hủy)');
+    fmtSticky.current = false; fmtAt.current = Date.now();
+    setFmtPainter(readShapeFmt(sh));
+    notify('Chép định dạng: bấm vào hình đích (bấm đúp nút để chép hàng loạt, Esc để hủy)');
+  };
+  const copyFormatSticky = () => {
+    const sh = curShape();
+    const f = fmtPainter ?? (sh ? readShapeFmt(sh) : null);
+    if (!f) return;
+    fmtSticky.current = true; fmtAt.current = Date.now();
+    setFmtPainter(f);
+    notify('Chép định dạng hàng loạt: bấm vào từng hình cần áp dụng. Bấm lại nút, Esc hoặc phím bất kỳ để dừng.');
   };
   const BUL = /^(\s*)(?:[•–\-▪]\s|\d+[.)]\s)?(.*)$/;
   const bullets = (kind: 'ul' | 'ol') => {
@@ -384,7 +411,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   }, [preview, previewTl]);
   const pickTarget = (id: string | null) => {
     setObjSel(id);
-    if (fmtPainter && id && s.shapes.some((x) => x.id === id)) { patchShape(id, fmtPainter); setFmtPainter(null); notify('Đã chép định dạng.'); return; }
+    if (fmtPainter && id && s.shapes.some((x) => x.id === id)) { patchShape(id, fmtPainter); if (!fmtSticky.current) { setFmtPainter(null); notify('Đã chép định dạng.'); } return; }
     if (id && animSel && !s.anims.some((a) => a.id === animSel && a.target === id)) setAnimSel(null);
     if (painter && id) {
       const copies = painter.map((a) => ({ ...a, id: uid(), target: id }));
@@ -448,7 +475,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && !inText) { e.preventDefault(); dup(); }
       if (!inText && (e.key === 'Delete' || e.key === 'Backspace') && objSel && s.shapes.some((x) => x.id === objSel)) { e.preventDefault(); patch({ shapes: s.shapes.filter((x) => x.id !== objSel), anims: s.anims.filter((a) => a.target !== objSel) }); setObjSel(null); }
       if (e.key === 'Escape' && painter) setPainter(null);
-      if (e.key === 'Escape' && fmtPainter) setFmtPainter(null);
+      if (fmtPainter && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph'].includes(e.key)) setFmtPainter(null);
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'c') { e.preventDefault(); copy(); }
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'x') { e.preventDefault(); cut(); }
       if ((e.ctrlKey || e.metaKey) && !inText && e.key.toLowerCase() === 'v') { e.preventDefault(); paste(); }
@@ -497,8 +524,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     setCtxMenu({ x: e.clientX, y: e.clientY, items });
   };
   const shape = s.shapes.find((x) => x.id === objSel);
-  const layoutMenu = (): MenuItem[] => layouts.map((l) => ({ label: l.name, checked: l.id === s.layout, onClick: () => patchSel(() => ({ layout: l.id })) }));
-  const newMenu = (): MenuItem[] => [{ header: true, label: 'Chọn bố cục' }, ...layouts.map((l) => ({ label: l.name, onClick: () => newSlide(l.id) }))];
+  const layoutMenu = (): MenuItem[] => layouts.map((l) => ({ label: l.name, icon: layIcon(l), checked: l.id === s.layout, onClick: () => patchSel(() => ({ layout: l.id })) }));
+  const newMenu = (): MenuItem[] => [{ header: true, label: 'Chọn bố cục' }, ...layouts.map((l) => ({ label: l.name, icon: layIcon(l), onClick: () => newSlide(l.id) }))];
   const sectionMenu = (): MenuItem[] => [
     { label: 'Thêm phần', onClick: () => { setNameInput('Phần không tên'); setDlg('secAdd'); } },
     { label: 'Đổi tên phần', disabled: secStart < 0, onClick: () => { setNameInput(slides[secStart].section ?? ''); setDlg('secRename'); } },
@@ -513,7 +540,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   ];
   const colorMenu = (apply: (c: string) => void, current: string) => () => colorItems(apply, { current });
   const fx = (cls: AnimClass) => EFFECTS[cls].map((e) => ({ label: '★ ' + e, style: { color: CLS_COLOR[cls], fontWeight: 600, padding: '6px 4px', display: 'block' }, active: curAnim?.effect === e && curAnim?.target === target, onClick: () => setEffect(cls, e) }));
-  const addFxMenu = (): MenuItem[] => (['in', 'em', 'out'] as AnimClass[]).flatMap((c): MenuItem[] => [{ header: true, label: CLS_LABEL[c] }, ...EFFECTS[c].map((e) => ({ label: '★ ' + e, onClick: () => setEffect(c, e, true) }))]);
+  const addFxMenu = (): MenuItem[] => (['in', 'em', 'out'] as AnimClass[]).flatMap((c): MenuItem[] => [{ header: true, label: CLS_LABEL[c] }, ...EFFECTS[c].map((e) => ({ label: e, icon: fxStar(CLS_COLOR[c]), onClick: () => setEffect(c, e, true) }))]);
   const themeGallery = (width: number) => ({ type: 'gallery' as const, width, entries: THEMES.map((t) => ({ label: t.name, active: t.m.bg === master.bg && t.m.accent === master.accent, style: { background: t.m.bg, color: t.m.titleColor, fontFamily: t.m.titleFont, borderBottom: `4px solid ${t.m.accent}`, padding: '10px 6px', display: 'block' }, onClick: () => applyTheme(t.m) })) });
 
   const tabs: Tab[] = [];
@@ -549,7 +576,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   }
   tabs.push(
     { id: 'home', label: 'Trang đầu', keytip: 'H', groups: [
-      { id: 'clip', label: 'Bộ nhớ tạm', items: [big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !clip, onClick: paste }), stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: cut })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: copy })], [sm({ id: 'fp', label: 'Chép định dạng', icon: Paintbrush, active: !!fmtPainter, onClick: copyFormat })])] },
+      { id: 'clip', label: 'Bộ nhớ tạm', items: [big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !clip, onClick: paste }), stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: cut })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: copy })], [sm({ id: 'fp', label: 'Chép định dạng', icon: Paintbrush, active: !!fmtPainter, tip: 'Chép định dạng hình – bấm một lần: áp dụng một lần; bấm đúp: chép hàng loạt. Bấm lại nút, Esc hoặc phím bất kỳ để dừng', onClick: copyFormat, onDoubleClick: copyFormatSticky })])] },
       { id: 'slides', label: 'Trang chiếu', items: [big({ id: 'new', label: 'Trang mới', icon: Plus, shortcut: 'Ctrl+M', onClick: () => newSlide(), menu: newMenu }), stack(
         [sm({ id: 'layout', label: 'Bố cục', icon: LayoutTemplate, menu: layoutMenu })],
         [sm({ id: 'reset', label: 'Đặt lại', icon: RotateCcw, onClick: () => notify('Đã đặt lại chỗ giữ chỗ theo bố cục “' + layoutOf(s).name + '”') })],
@@ -565,7 +592,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     ] },
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
       { id: 'sl', label: 'Trang chiếu', items: [big({ id: 'new2', label: 'Trang mới', icon: Plus, onClick: () => newSlide(), menu: newMenu })] },
-      { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: () => setDlg('table'), menu: [{ header: true, label: 'Chèn nhanh' }, ...[[2, 3], [3, 3], [3, 4], [4, 4], [5, 4], [6, 5]].map(([r, c]) => ({ label: `Bảng ${r} × ${c}`, onClick: () => insertTable(r, c) })), { sep: true }, { label: 'Chèn bảng…', onClick: () => setDlg('table') }] })] },
+      { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: () => setDlg('table'), menu: [{ header: true, label: 'Chèn nhanh' }, ...[[2, 3], [3, 3], [3, 4], [4, 4], [5, 4], [6, 5]].map(([r, c]) => ({ label: `Bảng ${r} × ${c}`, icon: tableIcon(c, r), onClick: () => insertTable(r, c) })), { sep: true }, { label: 'Chèn bảng…', onClick: () => setDlg('table') }] })] },
       { id: 'img', label: 'Hình ảnh', items: [big({ id: 'pic', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
       { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, onClick: addShape('rect') })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => setChartEdit({}) })])] },
       { id: 'links', label: 'Liên kết', items: [big({ id: 'link', label: 'Liên kết', icon: Link2, shortcut: 'Ctrl+K', onClick: () => (curShape() ? setDlg('link') : notify('Chọn một hình hoặc ảnh để gắn liên kết.')) })] },
@@ -843,6 +870,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       <Shell
         meta={APPS.slide}
         fileName={displayName}
+        docInfo={{
+          st: dprops, path: fileRef?.path,
+          stats: [['Số trang chiếu', String(slides.length)], ['Trang ẩn', String(slides.filter((x) => x.hidden).length)], ['Nhận xét', String(slides.reduce((n, x) => n + (x.comments?.length ?? 0), 0))]],
+          onInspect: () => [slides.some((x) => x.comments?.length) ? 'nhận xét' : '', slides.some((x) => x.notes?.trim()) ? 'ghi chú người thuyết trình' : '', slides.some((x) => x.hidden) ? 'trang chiếu ẩn' : ''].filter(Boolean),
+        }}
         titleNote={view === 'master' ? 'Slide Master' : undefined}
         onOpen={doOpen}
         onSave={() => void doSave(false)}

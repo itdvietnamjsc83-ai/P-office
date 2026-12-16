@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
+import { useMenu } from './Menu';
 
 /* ---------- Thông báo nhanh ---------- */
 type ToastMsg = { id: number; text: string };
@@ -30,6 +31,30 @@ export function ToastHost() {
         </div>
       ))}
     </div>
+  );
+}
+
+/* ---------- Hộp hỏi nhiều lựa chọn (tự vẽ, không dùng hộp thoại hệ điều hành – luôn bấm được, như Word: Lưu / Không lưu / Hủy) ---------- */
+type ChoiceBtn = { id: string; label: string; primary?: boolean };
+type Choice = { msg: ReactNode; title: string; buttons: ChoiceBtn[]; resolve: (id: string) => void };
+let showChoice: ((c: Choice | null) => void) | null = null;
+export function askChoice(msg: ReactNode, buttons: ChoiceBtn[], title = 'P.Office'): Promise<string> {
+  return new Promise((resolve) => {
+    if (!showChoice) { resolve(buttons.find((b) => b.id === 'cancel')?.id ?? buttons[buttons.length - 1].id); return; }
+    showChoice({ msg, title, buttons, resolve });
+  });
+}
+export function ChoiceHost() {
+  const [c, setC] = useState<Choice | null>(null);
+  useEffect(() => { showChoice = setC; return () => { showChoice = null; }; }, []);
+  if (!c) return null;
+  const done = (id: string) => { setC(null); c.resolve(id); };
+  const cancel = c.buttons.find((b) => b.id === 'cancel')?.id ?? c.buttons[c.buttons.length - 1].id;
+  return (
+    <Dialog title={c.title} onClose={() => done(cancel)} width={480}
+      footer={<>{c.buttons.map((b) => <button key={b.id} className={'btn' + (b.primary ? ' primary' : '')} autoFocus={b.primary} onClick={() => done(b.id)}>{b.label}</button>)}</>}>
+      <div className="choice-msg">{c.msg}</div>
+    </Dialog>
   );
 }
 
@@ -171,5 +196,26 @@ export function SymbolDialog(props: { onInsert: (ch: string) => void; onClose: (
         </table>
       )}
     </Dialog>
+  );
+}
+
+/** Ô chọn có hình mẫu (thay <select> khi lựa chọn là kiểu dáng: gạch chân, dẫn tab, hướng giấy…).
+    Hiện hình + nhãn của giá trị đang chọn; bấm mở menu các lựa chọn kèm hình. */
+export function VisualSelect<T extends string | number>(p: {
+  value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (v: T) => void;
+  width?: number; title?: string; disabled?: boolean; ariaLabel?: string;
+}) {
+  const m = useMenu();
+  const cur = p.options.find((o) => o.value === p.value);
+  return (
+    <>
+      <button type="button" className="vsel" style={{ width: p.width }} title={p.title} aria-label={p.ariaLabel} aria-haspopup="menu" data-value={String(p.value)} disabled={p.disabled}
+        onClick={(e) => m.openBelow(e.currentTarget, p.options.map((o) => ({ label: o.label, icon: o.icon ?? null, checked: o.value === p.value, onClick: () => p.onChange(o.value) })))}>
+        {cur?.icon && <span className="vsel-ico">{cur.icon}</span>}
+        <span className="vsel-lab">{cur?.label ?? ''}</span>
+        <ChevronDown size={12} className="vsel-dd" />
+      </button>
+      {m.node}
+    </>
   );
 }

@@ -31,6 +31,7 @@ function CmdView({ c }: { c: Cmd }) {
       // giữ vùng chọn trong trang soạn thảo khi bấm lệnh
       onMouseDown={(e) => e.preventDefault()}
       onClick={c.onClick}
+      onDoubleClick={c.onDoubleClick}
     >
       {Icon && (
         <span className="rb-ic">
@@ -92,6 +93,8 @@ function ItemView({ it }: { it: GroupItem }) {
             className={'gal-item' + (e.active ? ' on' : '')}
             onMouseDown={(ev) => ev.preventDefault()}
             onClick={e.onClick}
+            onContextMenu={e.onContext ? (ev) => { ev.preventDefault(); e.onContext!(ev); } : undefined}
+            title={e.title}
           >
             {e.preview ?? <span style={e.style}>{e.label}</span>}
           </button>
@@ -123,8 +126,11 @@ function GroupView({ g }: { g: Group }) {
         {g.label}
         {g.launcher && (
           <button className="rb-launch" title={`Mở hộp thoại ${g.label}`} onMouseDown={(e) => e.preventDefault()} onClick={g.launcher}>
-            <svg width="9" height="9" viewBox="0 0 9 9">
-              <path d="M1 1h7v7M8 8L2.5 2.5M8 4.5V8H4.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            {/* biểu tượng mở hộp thoại kiểu Office: góc khung + mũi tên chéo xuống phải */}
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="square">
+              <path d="M1.5 8V1.5H8" />
+              <path d="M4.5 4.5L10 10" />
+              <path d="M10.5 5.8V10.5H5.8" strokeLinejoin="miter" />
             </svg>
           </button>
         )}

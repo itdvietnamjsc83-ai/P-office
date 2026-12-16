@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
-import { Dialog } from '../../shell/ui';
+import { Dialog, VisualSelect } from '../../shell/ui';
+import { wrapIcon } from '../../shell/menu-icons';
 
 /* Đối tượng trong văn bản (ảnh, hình, biểu đồ, sơ đồ, hộp văn bản, nhóm) và các lệnh Sắp xếp như Word:
    Vị trí, Ngắt chữ, Đưa lên/xuống lớp, Ngăn Lựa chọn, Căn chỉnh, Nhóm, Xoay/Lật, Kích thước. */
@@ -301,7 +302,7 @@ export function ObjLayoutDialog(p: { el: HTMLElement; zoom: number; onClose: () 
       <div className="wrap-grid">
         {WRAPS.map((w) => <button key={w.id} className={'wrap-opt' + (st.wrap === w.id ? ' on' : '')} onClick={() => setSt({ ...st, wrap: w.id })}><span className={'wrap-ic ' + w.id}><i /></span>{w.label}</button>)}
       </div>
-      {['square', 'tight', 'through'].includes(st.wrap) && <label className="field">Chữ bao ở<select value={st.side} onChange={(e) => setSt({ ...st, side: e.target.value })}><option value="left">Bên phải đối tượng (đối tượng nằm trái)</option><option value="right">Bên trái đối tượng (đối tượng nằm phải)</option></select></label>}
+      {['square', 'tight', 'through'].includes(st.wrap) && <label className="field">Chữ bao ở<VisualSelect value={st.side} onChange={(v) => setSt({ ...st, side: v })} options={[{ value: 'left', label: 'Bên phải đối tượng (đối tượng nằm trái)', icon: wrapIcon('left') }, { value: 'right', label: 'Bên trái đối tượng (đối tượng nằm phải)', icon: wrapIcon('right') }]} /></label>}
       <div className="bd-lab">Vị trí (mm, tính từ góc trên trái vùng chữ của trang 1)</div>
       <div className="form-grid">
         <label className="field">Ngang<input type="number" step={0.5} disabled={!fl} value={st.x} onChange={(e) => setSt({ ...st, x: +e.target.value })} /></label>

@@ -5,17 +5,19 @@ import { purgeOld, startHeartbeat } from './shell/recovery';
 import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
-import { ToastHost } from './shell/ui';
+import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
-import { ActiveDocCtx, getWinMode } from './shell/docs';
+import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
 import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
-import { appOfName, type Recent } from './shell/recent';
+import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
 
 const EXT: Record<DocApp, string> = { writer: '.docx', sheet: '.xlsx', slide: '.pptx' };
 const DEMO: Record<DocApp, string> = { writer: 'Ke_hoach_2026.docx', sheet: 'Du_toan_2026.xlsx', slide: 'Bao_cao_tong_ket.pptx' };
+/** tên tài liệu mới (trang trắng) như Word: Tai_lieu_1.docx, Bang_tinh_1.xlsx, Trinh_chieu_1.pptx */
+const BLANK: Record<DocApp, string> = { writer: 'Tai_lieu', sheet: 'Bang_tinh', slide: 'Trinh_chieu' };
 const isApp = (h: string): h is DocApp => ['writer', 'sheet', 'slide'].includes(h);
 let seq = 1;
 const newId = () => Date.now() * 10 + (seq++ % 10);
@@ -24,7 +26,8 @@ const newId = () => Date.now() * 10 + (seq++ % 10);
 function fromHash(): { docs: OpenDoc[]; active: number | 'center' } {
   const [h, nm] = location.hash.slice(1).split(':');
   if (!isApp(h)) return { docs: [], active: 'center' };
-  const d = { id: newId(), app: h, name: nm ? decodeURIComponent(nm) : DEMO[h] };
+  const name = nm ? decodeURIComponent(nm) : DEMO[h];
+  const d = { id: newId(), app: h, name, sample: isSampleName(name) };
   return { docs: [d], active: d.id };
 }
 const urlFor = (d: OpenDoc) => `${location.pathname}${location.search}#${d.app}:${encodeURIComponent(d.name)}`;
@@ -46,8 +49,7 @@ export default function App() {
   }, [cur]);
 
   const nextName = (app: DocApp, baseName?: string) => {
-    if (!baseName && !docs.some((d) => d.app === app && d.name === DEMO[app])) return DEMO[app];
-    const base = baseName ? baseName.replace(/\.[^.]+$/, '') : 'Tai_lieu';
+    const base = baseName ? baseName.replace(/\.[^.]+$/, '') : BLANK[app];
     let n = 1; while (docs.some((d) => d.name === `${base}_${n}${EXT[app]}`)) n++;
     return `${base}_${n}${EXT[app]}`;
   };
@@ -56,7 +58,7 @@ export default function App() {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
     if (existing) { setActive(existing.id); return; }
     const tpl = template ? templateById(template) : undefined;
-    const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template };
+    const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template, sample: !file && !template && !!name && isSampleName(name) };
     if (getWinMode() === 'windows' && docs.length > 0 && !file) { openInWindow(d); return; }
     setDocs((x) => [...x, d]);
     setActive(d.id);
@@ -116,16 +118,46 @@ export default function App() {
   });
   const docsRef = useRef(docs);
   docsRef.current = docs;
-  useEffect(() => onCloseRequested(() => docsRef.current.filter((d) => d.dirty).map((d) => d.name)), []);
+  /** Lưu một tài liệu: chuyển tới tab đó, gửi lệnh Lưu (Ctrl+S) rồi chờ đến khi hết dấu "chưa lưu" (tối đa 3 phút – người dùng có thể đang chọn nơi lưu) */
+  const saveDoc = async (id: number) => {
+    setActive(id);
+    await new Promise((r) => setTimeout(r, 80));
+    sendShortcut('s');
+    for (let i = 0; i < 1800; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const d = docsRef.current.find((x) => x.id === id);
+      if (!d || !d.dirty) return true;
+    }
+    return false;
+  };
+  /** Hỏi trước khi đóng các tệp chưa lưu (như Word): Lưu / Không lưu / Hủy. Trả về true nếu được phép đóng. */
+  const confirmClose = async (ids: number[]) => {
+    const dirty = docsRef.current.filter((d) => ids.includes(d.id) && d.dirty);
+    if (!dirty.length) return true;
+    const one = dirty.length === 1;
+    const ans = await askChoice(
+      one ? <>Bạn có muốn lưu các thay đổi của <b>“{dirty[0].name}”</b> không?</> : <>Các tệp sau có thay đổi chưa lưu:<ul>{dirty.map((d) => <li key={d.id}>{d.name}</li>)}</ul>Bạn có muốn lưu không?</>,
+      [{ id: 'save', label: one ? 'Lưu' : 'Lưu tất cả', primary: true }, { id: 'discard', label: 'Không lưu' }, { id: 'cancel', label: 'Hủy' }],
+      'Đóng tệp',
+    );
+    if (ans === 'cancel') return false;
+    if (ans === 'discard') return true;
+    for (const d of dirty) if (!(await saveDoc(d.id))) { notify(`“${d.name}” chưa được lưu – chưa đóng.`); return false; }
+    return true;
+  };
+  const confirmRef = useRef(confirmClose);
+  confirmRef.current = confirmClose;
+  useEffect(() => onCloseRequested(() => confirmRef.current(docsRef.current.map((d) => d.id))), []);
   useEffect(() => { void takePendingFiles().then((p) => { if (p.length) void openPaths(p); }); }, []);
-  // nhắc khi đóng cửa sổ còn tệp chưa lưu
+  // nhắc khi đóng thẻ trình duyệt còn tệp chưa lưu (chỉ bản web: ở bản cài đặt, beforeunload làm WebView không đóng được cửa sổ)
   useEffect(() => {
+    if (isDesktop()) return;
     const bu = (e: BeforeUnloadEvent) => { if (docs.some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', bu); return () => window.removeEventListener('beforeunload', bu);
   }, [docs]);
   const closeDoc = async (id: number) => {
     const d = docs.find((x) => x.id === id);
-    if (d?.dirty && !(await askConfirm(`“${d.name}” có thay đổi chưa lưu. Đóng và bỏ thay đổi?`, 'Đóng không lưu', 'Quay lại'))) return;
+    if (d?.dirty && !(await confirmClose([id]))) return;
     setDocs((x) => {
       const i = x.findIndex((d) => d.id === id);
       const rest = x.filter((d) => d.id !== id);
@@ -133,8 +165,8 @@ export default function App() {
       return rest;
     });
   };
-  const closeOthers = (id: number) => { setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
-  const closeAll = () => { setDocs([]); setActive('center'); };
+  const closeOthers = async (id: number) => { if (!(await confirmClose(docs.filter((d) => d.id !== id).map((d) => d.id)))) return; setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
+  const closeAll = async () => { if (!(await confirmClose(docs.map((d) => d.id)))) return; setDocs([]); setActive('center'); };
   const detach = (id: number) => { const d = docs.find((x) => x.id === id); if (!d) return; openInWindow(d); closeDoc(id); };
   const reorder = (from: number, to: number) => setDocs((x) => { const y = [...x]; const [m] = y.splice(from, 1); y.splice(to, 0, m); return y; });
 
@@ -159,15 +191,19 @@ export default function App() {
       <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
     </div>
   );
+  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx], dir); if (f) openExternal(f); })() };
   return (
+    <OpenCtx.Provider value={openApi}>
     <div className="frame">
       <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
-        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id };
+        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample };
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
       <ToastHost />
+      <ChoiceHost />
     </div>
+    </OpenCtx.Provider>
   );
 }

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Move, Plus } from 'lucide-react';
 
 /* =====================================================================
    Thao tác bảng bằng chuột như Word:
@@ -38,6 +37,7 @@ export function markCells(cells: HTMLTableCellElement[]) {
   cells.forEach((c) => c.classList.add('tsel'));
   // đặt con trỏ vào ô đầu để các lệnh Bố cục bảng biết bảng nào
   if (cells[0]) {
+    (cells[0].closest('.ed') as HTMLElement | null)?.focus({ preventScroll: true });
     const r = document.createRange();
     r.selectNodeContents(cells[0]);
     r.collapse(true);
@@ -55,6 +55,72 @@ export const selectCol = (t: HTMLTableElement, c0: number, c1 = c0) =>
     return out;
   }));
 export const selectTable = (t: HTMLTableElement) => markCells(rowsOf(t).flatMap((r) => Array.from(r.cells)));
+
+/* ---------- viền ô (menu Viền như Word: dưới/trên/trái/phải/tất cả/ngoài/trong/chéo) ---------- */
+export type CellBorderKind = 't' | 'b' | 'l' | 'r' | 'none' | 'all' | 'outside' | 'inside' | 'h' | 'v' | 'd' | 'u';
+type Side = 'top' | 'bottom' | 'left' | 'right';
+const OPP: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+/** lưới logic của bảng có tính cả colSpan và rowSpan: grid[r][c] = ô phủ vị trí đó */
+function gridOf(t: HTMLTableElement) {
+  const grid: HTMLTableCellElement[][] = [];
+  const pos = new Map<HTMLTableCellElement, { r0: number; r1: number; c0: number; c1: number }>();
+  rowsOf(t).forEach((row, r) => {
+    grid[r] ??= [];
+    let c = 0;
+    for (const cell of Array.from(row.cells)) {
+      while (grid[r][c]) c++;
+      const b = { r0: r, r1: r + (cell.rowSpan || 1) - 1, c0: c, c1: c + (cell.colSpan || 1) - 1 };
+      pos.set(cell, b);
+      for (let rr = b.r0; rr <= b.r1; rr++) for (let cc = b.c0; cc <= b.c1; cc++) (grid[rr] ??= [])[cc] = cell;
+      c = b.c1 + 1;
+    }
+  });
+  return { grid, pos };
+}
+const sideOn = (c: HTMLTableCellElement, sd: Side) => {
+  const st = getComputedStyle(c);
+  return st.getPropertyValue(`border-${sd}-style`) !== 'none' && parseFloat(st.getPropertyValue(`border-${sd}-width`)) > 0;
+};
+/** Đặt viền cho vùng ô đã chọn như Word. Bấm lại lệnh khi các cạnh đã có viền → bỏ viền (bật/tắt).
+    Bỏ viền một cạnh thì bỏ luôn cạnh đối diện của ô kề bên (bảng gộp viền: nét liền của ô kề vẫn hiện). */
+export function setCellBorders(cells: HTMLTableCellElement[], kind: CellBorderKind, line = '1px solid #000000') {
+  if (!cells.length) return;
+  if (kind === 'd' || kind === 'u') {
+    const v = kind === 'd' ? 'down' : 'up';
+    const all = cells.every((c) => c.dataset.diag === v);
+    cells.forEach((c) => (all ? delete c.dataset.diag : (c.dataset.diag = v)));
+    return;
+  }
+  const t = cells[0].closest('table') as HTMLTableElement;
+  const { grid, pos } = gridOf(t);
+  const bx = cells.map((c) => pos.get(c)!).filter(Boolean);
+  const R0 = Math.min(...bx.map((b) => b.r0)), R1 = Math.max(...bx.map((b) => b.r1));
+  const C0 = Math.min(...bx.map((b) => b.c0)), C1 = Math.max(...bx.map((b) => b.c1));
+  const targets: [HTMLTableCellElement, Side][] = [];
+  cells.forEach((c) => {
+    const b = pos.get(c); if (!b) return;
+    const outer: Record<Side, boolean> = { top: b.r0 === R0, bottom: b.r1 === R1, left: b.c0 === C0, right: b.c1 === C1 };
+    for (const sd of ['top', 'bottom', 'left', 'right'] as Side[]) {
+      const o = outer[sd], horiz = sd === 'top' || sd === 'bottom';
+      const want = kind === 'all' || kind === 'none' ? true : kind === 'outside' ? o : kind === 'inside' ? !o
+        : kind === 'h' ? !o && horiz : kind === 'v' ? !o && !horiz : o && sd === ({ t: 'top', b: 'bottom', l: 'left', r: 'right' } as const)[kind];
+      if (want) targets.push([c, sd]);
+    }
+  });
+  if (!targets.length) return;
+  const on = kind !== 'none' && !targets.every(([c, sd]) => sideOn(c, sd));
+  /** ô kề bên phía cạnh sd của ô c */
+  const neighbours = (c: HTMLTableCellElement, sd: Side) => {
+    const b = pos.get(c)!; const out = new Set<HTMLTableCellElement>();
+    if (sd === 'top' || sd === 'bottom') { const r = sd === 'top' ? b.r0 - 1 : b.r1 + 1; for (let cc = b.c0; cc <= b.c1; cc++) { const n = grid[r]?.[cc]; if (n && n !== c) out.add(n); } }
+    else { const cc = sd === 'left' ? b.c0 - 1 : b.c1 + 1; for (let r = b.r0; r <= b.r1; r++) { const n = grid[r]?.[cc]; if (n && n !== c) out.add(n); } }
+    return out;
+  };
+  for (const [c, sd] of targets) {
+    c.style.setProperty(`border-${sd}`, on ? line : 'none');
+    if (!on) neighbours(c, sd).forEach((n) => n.style.setProperty(`border-${OPP[sd]}`, 'none'));
+  }
+}
 
 const newCell = (tag: string) => { const n = document.createElement(tag); n.innerHTML = '<br>'; return n; };
 export function insertRowAt(t: HTMLTableElement, at: number) {
@@ -239,47 +305,68 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     window.addEventListener('mousemove', mm);
     window.addEventListener('mouseup', up);
   };
-  const pickCol = (i: number, e: React.MouseEvent) => {
+  /** Chọn cột/hàng như Word: bấm mép trên cột (mép trái hàng); kéo ngang/dọc để chọn nhiều; Shift để nối vùng.
+      Tự giữ thao tác kéo để trình duyệt không kéo vùng chọn chữ lan ra cả bảng. */
+  const pickLine = (kind: 'row' | 'col', i: number, e: React.MouseEvent) => {
     e.preventDefault();
-    const a = e.shiftKey && anchor.current?.kind === 'col' ? anchor.current.i : i;
-    if (!e.shiftKey) anchor.current = { kind: 'col', i };
-    selectCol(g.el, a, i);
+    e.stopPropagation();
+    const right = e.button === 2;
+    if (right && selectedCells(g.el).length) return; // chuột phải trên vùng đã chọn: giữ vùng chọn cho menu
+    const a = e.shiftKey && anchor.current?.kind === kind ? anchor.current.i : i;
+    if (!e.shiftKey) anchor.current = { kind, i };
+    const pick = (b: number) => (kind === 'col' ? selectCol(g.el, a, b) : selectRow(g.el, a, b));
+    pick(i);
+    if (right) return;
+    const t = g.el;
+    const host = p.host!;
+    const at = (ev: MouseEvent) => {
+      const geo = measure(t);
+      if (!geo) return i;
+      const hr = host.getBoundingClientRect();
+      const v = kind === 'col' ? ev.clientX - hr.left + host.scrollLeft : ev.clientY - hr.top + host.scrollTop;
+      const edges = kind === 'col' ? geo.cols : geo.rows;
+      let k = edges.findIndex((x, j) => j < edges.length - 1 && v >= x && v < edges[j + 1]);
+      if (k < 0) k = v < edges[0] ? 0 : edges.length - 2;
+      return k;
+    };
+    let last = i;
+    const mm = (ev: MouseEvent) => { ev.preventDefault(); const k = at(ev); if (k !== last) { last = k; pick(k); } };
+    const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); pick(last); };
+    window.addEventListener('mousemove', mm, true);
+    window.addEventListener('mouseup', up, true);
   };
-  const pickRow = (i: number, e: React.MouseEvent) => {
-    e.preventDefault();
-    const a = e.shiftKey && anchor.current?.kind === 'row' ? anchor.current.i : i;
-    if (!e.shiftKey) anchor.current = { kind: 'row', i };
-    selectRow(g.el, a, i);
-  };
+  const plusSvg = <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.25" fill="#2563eb" stroke="#fff" strokeWidth="1.5" /><path d="M8 4.6v6.8M4.6 8h6.8" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" /></svg>;
 
   return (
     <div className="tt-layer">
       <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Chọn cả bảng" onMouseDown={(e) => e.preventDefault()} onClick={() => selectTable(g.el)}>
-        <Move size={11} />
+        {/* mũi tên bốn hướng vẽ cân giữa ô 15×15 */}
+        <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+          <path d="M6.5 2.2v8.6M2.2 6.5h8.6" stroke="currentColor" strokeWidth="1.1" />
+          <path d="M6.5 0.6 4.6 2.9h3.8zM6.5 12.4 4.6 10.1h3.8zM0.6 6.5 2.9 4.6v3.8zM12.4 6.5 10.1 4.6v3.8z" fill="currentColor" />
+        </svg>
       </button>
       <div className="tt-size" style={{ left: g.x + g.w + 2, top: g.y + g.h + 2 }} title="Kéo để đổi kích thước bảng" onMouseDown={startSizeDrag} />
-      {/* chọn cột: mép trên mỗi cột */}
+      {/* chọn cột: mép trên mỗi cột (kéo ngang để chọn nhiều cột) */}
       {g.cols.slice(0, -1).map((x, i) => (
-        <div key={'cs' + i} className="tt-colsel" style={{ left: x, top: g.y - 9, width: g.cols[i + 1] - x, height: 9 }} title="Chọn cột (Shift: chọn nhiều cột)" onMouseDown={(e) => pickCol(i, e)} />
+        <div key={'cs' + i} className="tt-colsel" style={{ left: x, top: g.y - 11, width: g.cols[i + 1] - x, height: 11 }} title="Chọn cột (kéo để chọn nhiều cột, Shift: nối vùng chọn)" onMouseDown={(e) => pickLine('col', i, e)} />
       ))}
-      {/* chọn hàng: mép trái mỗi hàng */}
+      {/* chọn hàng: mép trái mỗi hàng (kéo dọc để chọn nhiều hàng) */}
       {g.rows.slice(0, -1).map((y, i) => (
-        <div key={'rs' + i} className="tt-rowsel" style={{ left: g.x - 11, top: y, width: 10, height: g.rows[i + 1] - y }} title="Chọn hàng (Shift: chọn nhiều hàng)" onMouseDown={(e) => pickRow(i, e)} />
+        <div key={'rs' + i} className="tt-rowsel" style={{ left: g.x - 12, top: y, width: 11, height: g.rows[i + 1] - y }} title="Chọn hàng (kéo để chọn nhiều hàng, Shift: nối vùng chọn)" onMouseDown={(e) => pickLine('row', i, e)} />
       ))}
-      {/* dấu + chèn cột */}
+      {/* dấu + chèn cột: rê chuột lên đầu đường kẻ dọc (như Word) */}
       {g.cols.map((x, i) => (
-        <div key={'pc' + i} className="tt-plus-wrap col" style={{ left: x - 8, top: g.y - 30, ['--len' as string]: g.h + 26 + 'px' }}>
-          <button className="tt-plus" title={i === g.cols.length - 1 ? 'Chèn cột vào cuối' : 'Chèn cột tại đây'} onMouseDown={(e) => e.preventDefault()} onClick={() => { insertColAt(g.el, i); refresh(); }}>
-            <Plus size={10} strokeWidth={3} />
-          </button>
+        <div key={'pc' + i} className="tt-plus-wrap col" style={{ left: x - 8, top: g.y - 32, height: 32, ['--len' as string]: g.h + 16 + 'px' }}>
+          <button className="tt-plus" title={i === g.cols.length - 1 ? 'Chèn cột vào cuối' : i === 0 ? 'Chèn cột vào đầu' : 'Chèn cột tại đây'} onMouseDown={(e) => e.preventDefault()} onClick={() => { insertColAt(g.el, i); refresh(); }}>{plusSvg}</button>
+          <i className="tt-hot" />
         </div>
       ))}
-      {/* dấu + chèn hàng */}
+      {/* dấu + chèn hàng: rê chuột vào đầu đường kẻ ngang */}
       {g.rows.map((y, i) => (
-        <div key={'pr' + i} className="tt-plus-wrap row" style={{ left: g.x - 30, top: y - 8, ['--len' as string]: g.w + 26 + 'px' }}>
-          <button className="tt-plus" title={i === g.rows.length - 1 ? 'Chèn hàng vào cuối' : 'Chèn hàng tại đây'} onMouseDown={(e) => e.preventDefault()} onClick={() => { insertRowAt(g.el, i); refresh(); }}>
-            <Plus size={10} strokeWidth={3} />
-          </button>
+        <div key={'pr' + i} className="tt-plus-wrap row" style={{ left: g.x - 32, top: y - 8, width: 32, ['--len' as string]: g.w + 16 + 'px' }}>
+          <button className="tt-plus" title={i === g.rows.length - 1 ? 'Chèn hàng vào cuối' : i === 0 ? 'Chèn hàng vào đầu' : 'Chèn hàng tại đây'} onMouseDown={(e) => e.preventDefault()} onClick={() => { insertRowAt(g.el, i); refresh(); }}>{plusSvg}</button>
+          <i className="tt-hot" />
         </div>
       ))}
       {/* kéo đường kẻ cột */}

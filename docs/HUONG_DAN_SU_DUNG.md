@@ -41,7 +41,7 @@ Center là màn hình đầu tiên khi mở ứng dụng.
 ## 3. Mở và lưu tệp
 
 - **Mở**: Tệp › Mở (Ctrl+O), bấm đúp tệp trong Finder/Explorer, hoặc kéo tệp vào cửa sổ P.Office. Ứng dụng tự chọn Writer, Sheet hay Slide theo đuôi tệp.
-- **Lưu** (Ctrl+S) ghi đè đúng tệp đang mở. **Lưu thành** (F12 hoặc Ctrl+Shift+S) hỏi tên và nơi lưu mới.
+- **Lưu** (Ctrl+S) ghi đè đúng tệp đang mở. **Lưu thành tệp mới** (F12 hoặc Ctrl+Shift+S) hỏi tên và nơi lưu mới.
 - **Tự lưu**: bật công tắc *Tự lưu* trên thanh tiêu đề để mỗi thay đổi được ghi ngay vào tệp.
 - Thành phần P.Office chưa hỗ trợ (ví dụ macro, SmartArt, PivotTable) vẫn hiển thị nội dung và **được giữ nguyên khi lưu**. Thanh thông tin dưới Ribbon cho biết tệp có những thành phần nào như vậy.
 - Đóng tab hoặc cửa sổ khi còn thay đổi chưa lưu, P.Office sẽ hỏi trước khi đóng.
@@ -86,7 +86,7 @@ Cửa sổ in có nút **In…** để in lại và nút **Đóng**. Slide in đ
 ## 6. Tự lưu và phục hồi
 
 - P.Office tự lưu bản sao của tài liệu đang mở vào bộ nhớ riêng của ứng dụng khoảng 20 giây một lần.
-- Nếu ứng dụng hoặc máy tắt đột ngột, lần mở sau Center hiện khung **Phục hồi tài liệu**. Bấm vào bản cần lấy lại rồi **Lưu thành** để ghi ra tệp.
+- Nếu ứng dụng hoặc máy tắt đột ngột, lần mở sau Center hiện khung **Phục hồi tài liệu**. Bấm vào bản cần lấy lại rồi **Lưu thành tệp mới** để ghi ra tệp.
 - Bản tự lưu cũ hơn 30 ngày được xóa tự động.
 
 ## 7. Bảng phím tắt
@@ -100,7 +100,7 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 | Ctrl+N | Tài liệu mới |
 | Ctrl+O | Mở tệp |
 | Ctrl+S | Lưu |
-| Ctrl+Shift+S hoặc F12 | Lưu thành |
+| Ctrl+Shift+S hoặc F12 | Lưu thành tệp mới |
 | Ctrl+P | In (xem trước khi in) |
 | Ctrl+W | Đóng tab tệp |
 | Ctrl+Tab / Ctrl+Shift+Tab | Chuyển tab tệp |
@@ -184,7 +184,7 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 
 ## 8. Menu của bản cài đặt
 
-- **Tệp**: Văn bản/Bảng tính/Bản trình chiếu mới, Mở…, P.Office Center, Lưu, Lưu thành…, In…, Đóng cửa sổ, Thoát.
+- **Tệp**: Văn bản/Bảng tính/Bản trình chiếu mới, Mở…, P.Office Center, Lưu, Lưu thành tệp mới…, In…, Đóng cửa sổ, Thoát.
 - **Sửa** (macOS): Hoàn tác, Làm lại, Cắt, Sao chép, Dán, Chọn tất cả.
 - **Xem**: Phóng to, Thu nhỏ, Cỡ thật, Toàn màn hình.
 - **Cửa sổ**: Cửa sổ mới, Thu xuống, Phóng cực đại / Khôi phục.

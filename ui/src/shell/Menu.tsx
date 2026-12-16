@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import { autoIcon } from './menu-icons';
 
 /** Một mục trong menu thả xuống / menu chuột phải */
 export interface MenuItem {
@@ -16,7 +17,7 @@ export interface MenuItem {
   preview?: ReactNode;
   /** ô màu gọn (không chú thích, tên màu hiện khi rê chuột) */
   swatch?: string;
-  /** biểu tượng minh họa bên trái (mục kiểu Excel: hình + tiêu đề + mô tả) */
+  /** biểu tượng minh họa bên trái (mục kiểu Excel: hình + tiêu đề + mô tả); null = không có biểu tượng; bỏ trống = tra theo nhãn (menu-icons.tsx) */
   icon?: ReactNode;
   /** dòng mô tả ngắn dưới tiêu đề */
   desc?: string;
@@ -39,15 +40,16 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
     const down = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) p.onClose();
     };
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && p.onClose();
+    // Esc chỉ đóng menu (không đóng luôn hộp thoại phía sau): bắt ở pha capture và chặn lan truyền
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); p.onClose(); } };
     const t = setTimeout(() => {
       window.addEventListener('mousedown', down);
-      window.addEventListener('keydown', key);
+      window.addEventListener('keydown', key, true);
     });
     return () => {
       clearTimeout(t);
       window.removeEventListener('mousedown', down);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener('keydown', key, true);
     };
   }, [p]);
   const gridded = !!p.cols;
@@ -59,7 +61,9 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
       onMouseDown={(e) => e.preventDefault()}
       role="menu"
     >
-      {p.items.map((it, i) => {
+      {p.items.map((it0, i) => {
+        // mục không tự khai icon: tra biểu tượng mặc định theo nhãn (icon: null = không có biểu tượng)
+        const it = it0.icon === undefined && !it0.preview && !it0.swatch && !it0.desc && !it0.header && !it0.sep ? { ...it0, icon: autoIcon(it0.label) } : it0;
         if (it.sep) return <div key={i} className="pm-sep" />;
         if (it.header) return <div key={i} className="pm-head">{it.label}</div>;
         if (it.swatch) return (
@@ -89,6 +93,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
                   <span className="pm-title">{it.label}</span>
                   {it.desc && <span className="pm-desc">{it.desc}</span>}
                 </span>
+                {it.shortcut && <span className="pm-key">{it.shortcut}</span>}
                 {it.checked && <span className="pm-check"><Check size={13} /></span>}
               </>
             ) : (

@@ -1,5 +1,8 @@
+import { DEFAULT_LHF, lhCss, lhWord } from './lineh';
 import { useState, type CSSProperties } from 'react';
-import { Dialog, notify } from '../../shell/ui';
+import { Dialog, VisualSelect, notify } from '../../shell/ui';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from 'lucide-react';
+import { leaderIcon, lsOptIcon, specialIcon, tabAlignIcon, ulIcon } from '../../shell/menu-icons';
 
 /* ======== Hộp thoại Phông chữ (Ctrl+D): thẻ Phông + Nâng cao, Hiệu ứng văn bản, Đặt làm mặc định ======== */
 export type FontSpec = {
@@ -81,7 +84,7 @@ export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => 
           </div>
           <div className="form-grid three">
             <label className="field">Màu chữ<input type="color" value={f.color} onChange={(e) => u({ color: e.target.value })} /></label>
-            <label className="field">Kiểu gạch chân<select value={f.ul} onChange={(e) => u({ ul: e.target.value as FontSpec['ul'] })}><option value="none">(không)</option><option value="single">Gạch đơn</option><option value="words">Chỉ gạch dưới từ</option><option value="double">Gạch đôi</option><option value="thick">Gạch đậm</option><option value="dotted">Chấm</option><option value="dashed">Nét đứt</option><option value="wavy">Gợn sóng</option></select></label>
+            <label className="field">Kiểu gạch chân<VisualSelect value={f.ul} onChange={(v) => u({ ul: v })} options={([['none', '(không)'], ['single', 'Gạch đơn'], ['words', 'Chỉ gạch dưới từ'], ['double', 'Gạch đôi'], ['thick', 'Gạch đậm'], ['dotted', 'Chấm'], ['dashed', 'Nét đứt'], ['wavy', 'Gợn sóng']] as [FontSpec['ul'], string][]).map(([v, l]) => ({ value: v, label: l, icon: ulIcon(v) }))} /></label>
             <label className="field">Màu gạch chân<input type="color" value={f.ulColor} disabled={f.ul === 'none'} onChange={(e) => u({ ulColor: e.target.value })} /></label>
           </div>
           <div className="bd-lab">Hiệu ứng</div>
@@ -156,6 +159,9 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
   const cs = b ? getComputedStyle(b) : null;
   const ti = cs ? parseFloat(cs.textIndent) : 0;
   const lh = b?.style.lineHeight ?? '';
+  const lhf = (cs && parseFloat(cs.getPropertyValue('--lhf'))) || DEFAULT_LHF;
+  const lw = lhWord(lh, lhf); // bội số theo Word (1 = dòng đơn)
+  const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)pt\s*\)$/);
   return {
     align: cs?.textAlign === 'start' ? 'left' : cs?.textAlign ?? 'left',
     outline: b ? (/^H[1-3]$/.test(b.tagName) ? +b.tagName[1] : +(b.dataset.outline ?? 0)) : 0,
@@ -167,8 +173,8 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     by: ti ? +(Math.abs(ti) / MM / 10).toFixed(2) : 1.27,
     before: cs ? Math.round((parseFloat(cs.marginTop) * 72) / 96) : 0,
     after: cs ? Math.round((parseFloat(cs.marginBottom) * 72) / 96) : 6,
-    ls: lh === '1' ? 'single' : lh === '1.5' ? '1.5' : lh === '2' ? 'double' : lh.endsWith('pt') ? 'exact' : 'multiple',
-    at: lh && !isNaN(parseFloat(lh)) ? parseFloat(lh) : 1.45,
+    ls: lw === 1 ? 'single' : lw === 1.5 ? '1.5' : lw === 2 ? 'double' : least ? 'atleast' : lh.endsWith('pt') ? 'exact' : 'multiple',
+    at: lw ?? (least ? +least[1] : lh.endsWith('pt') ? parseFloat(lh) : 1.25),
     noSpaceSame: b?.dataset.ctx === '1',
     widow: b?.dataset.widow !== '0', keep: b?.dataset.keep === '1', keepLines: b?.dataset.keeplines !== '0', pbb: b?.dataset.pbb === '1',
     noLn: b?.dataset.noln === '1', noHyph: b?.dataset.nohyph === '1',
@@ -182,7 +188,7 @@ export function applyPara(b: HTMLElement, st: ParaSpec) {
   b.style.paddingLeft = st.special === 'hanging' ? st.by + 'cm' : '';
   b.style.marginTop = st.before + 'pt';
   b.style.marginBottom = st.after + 'pt';
-  b.style.lineHeight = st.ls === 'single' ? '1' : st.ls === '1.5' ? '1.5' : st.ls === 'double' ? '2' : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : String(st.at);
+  b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : lhCss(st.at);
   b.style.hyphens = st.noHyph ? 'manual' : '';
   const ds = b.dataset;
   ds.widow = st.widow ? '1' : '0'; ds.keep = st.keep ? '1' : '0'; ds.keeplines = st.keepLines ? '1' : '0'; ds.pbb = st.pbb ? '1' : '0';
@@ -199,7 +205,7 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
   const u = (patch: Partial<ParaSpec>) => setSt((o) => ({ ...o, ...patch }));
   const isHead = !!p.blocks[0] && /^H[1-3]$/.test(p.blocks[0].tagName);
   const ck = (k: keyof ParaSpec, label: string) => <label className="check"><input type="checkbox" checked={!!st[k]} onChange={(e) => u({ [k]: e.target.checked } as Partial<ParaSpec>)} /> {label}</label>;
-  const lhPrev = st.ls === 'single' ? 1 : st.ls === '1.5' ? 1.5 : st.ls === 'double' ? 2 : st.ls === 'multiple' ? st.at : Math.max(1, st.at / 11);
+  const lhPrev = DEFAULT_LHF * (st.ls === 'single' ? 1 : st.ls === '1.5' ? 1.5 : st.ls === 'double' ? 2 : st.ls === 'multiple' ? st.at : Math.max(1, st.at / 11));
   return (
     <Dialog title="Đoạn văn" onClose={p.onClose} width={600} footer={<>
       <button className="btn" onClick={p.onTabs}>Tab…</button>
@@ -216,14 +222,14 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
         <>
           <div className="bd-lab">Chung</div>
           <div className="form-grid three">
-            <label className="field">Căn lề<select value={st.align} onChange={(e) => u({ align: e.target.value })}><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option><option value="justify">Đều hai bên</option></select></label>
+            <label className="field">Căn lề<VisualSelect value={st.align} onChange={(v) => u({ align: v })} options={[{ value: 'left', label: 'Trái', icon: <AlignLeft size={16} /> }, { value: 'center', label: 'Giữa', icon: <AlignCenter size={16} /> }, { value: 'right', label: 'Phải', icon: <AlignRight size={16} /> }, { value: 'justify', label: 'Đều hai bên', icon: <AlignJustify size={16} /> }]} /></label>
             <label className="field">Cấp dàn ý<select value={st.outline} disabled={isHead} onChange={(e) => u({ outline: +e.target.value })}><option value={0}>Văn bản thường</option>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>Cấp {i + 1}</option>)}</select></label>
             <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" disabled={!st.outline} checked={st.collapsed} onChange={(e) => u({ collapsed: e.target.checked })} /> Thu gọn khi mở</label>
           </div>
           <div className="bd-lab">Thụt lề</div>
           <div className="form-grid three">
             <label className="field">{st.mirror ? 'Trong' : 'Trái'} (cm)<input type="number" step={0.25} value={st.left} onChange={(e) => u({ left: +e.target.value })} /></label>
-            <label className="field">Đặc biệt<select value={st.special} onChange={(e) => u({ special: e.target.value as ParaSpec['special'] })}><option value="none">(không)</option><option value="first">Dòng đầu</option><option value="hanging">Treo</option></select></label>
+            <label className="field">Đặc biệt<VisualSelect value={st.special} onChange={(v) => u({ special: v })} options={([['none', '(không)'], ['first', 'Dòng đầu'], ['hanging', 'Treo']] as const).map(([v, l]) => ({ value: v, label: l, icon: specialIcon(v) }))} /></label>
             <label className="field">Bằng (cm)<input type="number" step={0.01} disabled={st.special === 'none'} value={st.by} onChange={(e) => u({ by: +e.target.value })} /></label>
             <label className="field">{st.mirror ? 'Ngoài' : 'Phải'} (cm)<input type="number" step={0.25} value={st.right} onChange={(e) => u({ right: +e.target.value })} /></label>
             {ck('mirror', 'Thụt lề đối xứng')}
@@ -231,7 +237,7 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
           <div className="bd-lab">Giãn cách</div>
           <div className="form-grid three">
             <label className="field">Trước (pt)<input type="number" step={6} min={0} value={st.before} onChange={(e) => u({ before: +e.target.value })} /></label>
-            <label className="field">Giãn dòng<select value={st.ls} onChange={(e) => { const ls = e.target.value as ParaSpec['ls']; u({ ls, at: ls === 'exact' || ls === 'atleast' ? 18 : ls === 'multiple' ? 1.15 : st.at }); }}>{LS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label className="field">Giãn dòng<VisualSelect value={st.ls} onChange={(ls) => u({ ls, at: ls === 'exact' || ls === 'atleast' ? 18 : ls === 'multiple' ? 1.15 : st.at })} options={LS.map(([k, l]) => ({ value: k, label: l, icon: lsOptIcon(k) }))} /></label>
             <label className="field">Giá trị{st.ls === 'exact' || st.ls === 'atleast' ? ' (pt)' : ''}<input type="number" step={st.ls === 'multiple' ? 0.05 : 1} disabled={['single', '1.5', 'double'].includes(st.ls)} value={st.at} onChange={(e) => u({ at: +e.target.value })} /></label>
             <label className="field">Sau (pt)<input type="number" step={6} min={0} value={st.after} onChange={(e) => u({ after: +e.target.value })} /></label>
             <div style={{ gridColumn: 'span 2', alignSelf: 'end' }}>{ck('noSpaceSame', 'Không thêm khoảng cách giữa các đoạn cùng kiểu')}</div>
@@ -279,8 +285,8 @@ export function TabsDialog(p: { init: TabStop[]; onClose: () => void; onApply: (
     <Dialog title="Tab" onClose={p.onClose} width={480} footer={<><button className="btn" onClick={() => setList([])}>Xóa tất cả</button><span style={{ flex: 1 }} /><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(list)}>OK</button></>}>
       <div className="form-grid three">
         <label className="field">Vị trí điểm dừng (cm)<input type="number" step={0.25} value={cur.pos} onChange={(e) => setCur({ ...cur, pos: +e.target.value })} /></label>
-        <label className="field">Căn<select value={cur.align} onChange={(e) => setCur({ ...cur, align: e.target.value as TabStop['align'] })}><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select></label>
-        <label className="field">Dẫn<select value={cur.leader} onChange={(e) => setCur({ ...cur, leader: e.target.value as TabStop['leader'] })}><option value="none">(không)</option><option value="dots">. . . . . .</option><option value="dash">- - - - - -</option><option value="line">______</option></select></label>
+        <label className="field">Căn<VisualSelect value={cur.align} onChange={(v) => setCur({ ...cur, align: v })} options={([['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải']] as [TabStop['align'], string][]).map(([v, l]) => ({ value: v, label: l, icon: tabAlignIcon(v) }))} /></label>
+        <label className="field">Dẫn<VisualSelect value={cur.leader} onChange={(v) => setCur({ ...cur, leader: v })} options={([['none', '(không)'], ['dots', '. . . . . .'], ['dash', '- - - - - -'], ['line', '______']] as [TabStop['leader'], string][]).map(([v, l]) => ({ value: v, label: l, icon: leaderIcon(v) }))} /></label>
       </div>
       <button className="btn" onClick={() => setList([...list.filter((x) => x.pos !== cur.pos), cur].sort((a, b) => a.pos - b.pos))}>Đặt điểm dừng</button>
       <div className="tab-list">{list.map((t) => <div key={t.pos}>{String(t.pos).replace('.', ',')} cm · {t.align === 'left' ? 'Trái' : t.align === 'center' ? 'Giữa' : 'Phải'} · {t.leader === 'none' ? 'không dẫn' : t.leader === 'dots' ? 'dẫn chấm' : t.leader === 'dash' ? 'dẫn gạch' : 'gạch liền'} <button className="link-btn" onClick={() => setList(list.filter((x) => x !== t))}>Xóa</button></div>)}{!list.length && <span className="muted small">Chưa có điểm dừng. Mặc định mỗi 1,27 cm.</span>}</div>
@@ -351,33 +357,120 @@ export function SetValueDialog(p: { onClose: () => void; onApply: (mode: 'new' |
 }
 
 /* ======== Đánh số đề mục + mục lục tự động (cách đơn giản) ======== */
-export const HEAD_NUMS: { id: string; name: string; sample: string[]; css: string }[] = [
-  { id: 'dec', name: '1. – 1.1. – 1.1.1.', sample: ['1.', '1.1.', '1.1.1.'], css: 'h1::before{content:counter(hn1) ". "}h2::before{content:counter(hn1) "." counter(hn2) ". "}h3::before{content:counter(hn1) "." counter(hn2) "." counter(hn3) ". "}' },
-  { id: 'roman', name: 'I. – 1. – a)', sample: ['I.', '1.', 'a)'], css: 'h1::before{content:counter(hn1,upper-roman) ". "}h2::before{content:counter(hn2) ". "}h3::before{content:counter(hn3,lower-alpha) ") "}' },
-  { id: 'chuong', name: 'Chương 1 – 1.1 – 1.1.1', sample: ['Chương 1', '1.1', '1.1.1'], css: 'h1::before{content:"Chương " counter(hn1) ". "}h2::before{content:counter(hn1) "." counter(hn2) " "}h3::before{content:counter(hn1) "." counter(hn2) "." counter(hn3) " "}' },
+/** Mỗi cấp đề mục: kiểu số (kiểu CSS list-style), mẫu số kiểu Word ("%1.%2." – %k là số của cấp k), số bắt đầu */
+export type HeadLevel = { fmt: string; text: string; start: number };
+export type HeadNumSpec = { id: string; name: string; lv: HeadLevel[] };
+const HL = (fmt: string, text: string, start = 1): HeadLevel => ({ fmt, text, start });
+export const HEAD_NUMS: HeadNumSpec[] = [
+  { id: 'dec', name: '1. – 1.1. – 1.1.1.', lv: [HL('decimal', '%1.'), HL('decimal', '%1.%2.'), HL('decimal', '%1.%2.%3.')] },
+  { id: 'roman-dec', name: 'I. – I.1. – I.1.1.', lv: [HL('upper-roman', '%1.'), HL('decimal', '%1.%2.'), HL('decimal', '%1.%2.%3.')] },
+  { id: 'alpha-dec', name: 'A. – A.1. – A.1.1.', lv: [HL('upper-alpha', '%1.'), HL('decimal', '%1.%2.'), HL('decimal', '%1.%2.%3.')] },
+  { id: 'roman', name: 'I. – 1. – a)', lv: [HL('upper-roman', '%1.'), HL('decimal', '%2.'), HL('lower-alpha', '%3)')] },
+  { id: 'roman-sub', name: 'I. – 1. – 1.1.', lv: [HL('upper-roman', '%1.'), HL('decimal', '%2.'), HL('decimal', '%2.%3.')] },
+  { id: 'chuong', name: 'Chương 1. – 1.1. – 1.1.1.', lv: [HL('decimal', 'Chương %1.'), HL('decimal', '%1.%2.'), HL('decimal', '%1.%2.%3.')] },
+  { id: 'phan', name: 'Phần I. – 1. – 1.1.', lv: [HL('upper-roman', 'Phần %1.'), HL('decimal', '%2.'), HL('decimal', '%2.%3.')] },
+  { id: 'paren', name: '1) – a) – i)', lv: [HL('decimal', '%1)'), HL('lower-alpha', '%2)'), HL('lower-roman', '%3)')] },
 ];
-export function headNumCss(id: string | null) {
-  const h = HEAD_NUMS.find((x) => x.id === id);
-  if (!h) return '';
-  const scoped = h.css.replace(/h([123])::before/g, '.hnum .body-ed h$1::before');
-  return `.hnum .body-ed{counter-reset:hn1}.hnum .body-ed h1{counter-increment:hn1;counter-reset:hn2}.hnum .body-ed h2{counter-increment:hn2;counter-reset:hn3}.hnum .body-ed h3{counter-increment:hn3}${scoped}`;
+/** Số cấp đề mục tối đa (Heading 1–9 như Word) */
+export const MAX_HEAD = 9;
+/** Bổ sung cấp 4–9 theo kiểu của cấp 3 (mẫu cũ chỉ có 3 cấp) */
+export function extendSpec(spec: HeadNumSpec): HeadNumSpec {
+  if (spec.lv.length >= MAX_HEAD) return spec;
+  const lv = [...spec.lv];
+  const last = lv[lv.length - 1] ?? HL('decimal', '%1.');
+  const parts = splitLevel(last.text, lv.length);
+  for (let L = lv.length + 1; L <= MAX_HEAD; L++) lv.push(HL(parts.inherit ? last.fmt : last.fmt === 'lower-alpha' ? 'lower-roman' : 'decimal', joinLevel(L, parts)));
+  return { ...spec, lv };
+}
+/** Bộ chọn CSS các đoạn đề mục cấp L: thẻ h1–h3 hoặc đoạn có cấp dàn ý (Heading 4–9, đề mục tự tạo) */
+export const headSel = (L: number, pre = '') => `${pre}:is(${L <= 3 ? `h${L}${L === 1 ? ':not(.title)' : ''}:not([data-outline]), ` : ''}[data-outline="${L}"])`;
+/** Tất cả đề mục theo thứ tự tài liệu */
+export const HEAD_QUERY = 'h1:not(.title),h2,h3,[data-outline]';
+/** Cấp của đề mục (1–9) */
+export const headLevelOf = (h: HTMLElement) => (h.dataset.outline ? Math.max(1, Math.min(MAX_HEAD, +h.dataset.outline || 1)) : /^H\d$/.test(h.tagName) ? +h.tagName[1] : 1);
+const romanOf = (n: number) => { let r = ''; for (const [v, t] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as [number, string][]) while (n >= v) { r += t; n -= v; } return r || '0'; };
+const alphaOf = (n: number) => { let r = ''; while (n > 0) { n--; r = String.fromCharCode(65 + (n % 26)) + r; n = Math.floor(n / 26); } return r || '0'; };
+export const fmtNumber = (n: number, f: string) => f === 'upper-roman' ? romanOf(n) : f === 'lower-roman' ? romanOf(n).toLowerCase() : f === 'upper-alpha' ? alphaOf(n) : f === 'lower-alpha' ? alphaOf(n).toLowerCase() : f === 'decimal-leading-zero' ? String(n).padStart(2, '0') : String(n);
+/** Số của đề mục cấp level (1–9) theo bộ đếm từng cấp */
+export const headLabel = (spec: HeadNumSpec, level: number, counts: number[]) => (spec.lv[level - 1]?.text ?? '').replace(/%(\d)/g, (_, k) => fmtNumber(counts[+k - 1] ?? 0, spec.lv[+k - 1]?.fmt ?? 'decimal'));
+export function headNumCss(spec0: HeadNumSpec | null) {
+  if (!spec0) return '';
+  const spec = extendSpec(spec0);
+  const S = '.hnum .body-ed ';
+  const st = (i: number) => (spec.lv[i]?.start ?? 1) - 1;
+  const resets = (from: number) => Array.from({ length: MAX_HEAD - from }, (_, k) => `hn${from + k + 1} ${st(from + k)}`).join(' ');
+  const content = (L: number) => spec.lv[L - 1].text.split(/(%\d)/).filter(Boolean).map((t) => (/^%\d$/.test(t) ? `counter(hn${t[1]},${spec.lv[+t[1] - 1]?.fmt ?? 'decimal'})` : cssStr(t))).join(' ');
+  const levels = Array.from({ length: MAX_HEAD }, (_, i) => i + 1);
+  return `.hnum .body-ed{counter-reset:${resets(0)}}`
+    + levels.map((L) => `${headSel(L, S)}{counter-increment:hn${L}${L < MAX_HEAD ? `;counter-reset:${resets(L)}` : ''}}`).join('')
+    + levels.map((L) => `${headSel(L, S)}::before{content:${content(L)} "\\00a0"}`).join('');
 }
 /** Số đề mục để in vào mục lục (khớp với mẫu đang bật). */
-export function headNumbers(levels: number[], id: string | null): string[] {
-  const c = [0, 0, 0];
-  const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][n] ?? String(n);
+export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string[] {
+  const spec = spec0 ? extendSpec(spec0) : null;
+  const c = Array.from({ length: MAX_HEAD }, (_, i) => (spec?.lv[i]?.start ?? 1) - 1);
   return levels.map((l) => {
-    c[l - 1]++; for (let i = l; i < 3; i++) c[i] = 0;
-    if (!id) return '';
-    if (id === 'roman') return l === 1 ? roman(c[0]) + '.' : l === 2 ? c[1] + '.' : 'abcdefghij'[c[2] - 1] + ')';
-    if (id === 'chuong') return l === 1 ? `Chương ${c[0]}.` : l === 2 ? `${c[0]}.${c[1]}` : `${c[0]}.${c[1]}.${c[2]}`;
-    return c.slice(0, l).join('.') + '.';
+    c[l - 1]++; for (let i = l; i < MAX_HEAD; i++) c[i] = (spec?.lv[i]?.start ?? 1) - 1;
+    return spec ? headLabel(spec, l, c) : '';
   });
+}
+/** Tách mẫu số của một cấp thành các ô của hộp thoại: chữ trước, kèm số cấp trên, dấu nối, chữ sau */
+export function splitLevel(text: string, L: number) {
+  const toks = [...text.matchAll(/%(\d)/g)];
+  if (!toks.length) return { before: text, inherit: false, sep: '.', after: '' };
+  const first = toks[0].index!, last = toks[toks.length - 1].index! + 2;
+  const sep = toks.length > 1 ? text.slice(toks[0].index! + 2, toks[1].index!) : '.';
+  return { before: text.slice(0, first), inherit: toks.length > 1, sep: sep || '.', after: text.slice(last) };
+}
+export const joinLevel = (L: number, o: { before: string; inherit: boolean; sep: string; after: string }) =>
+  o.before + (o.inherit ? Array.from({ length: L }, (_, k) => '%' + (k + 1)).join(o.sep) : '%' + L) + o.after;
+
+/** Hộp thoại Đánh số đề mục tự định nghĩa (như "Xác định danh sách nhiều cấp" của Word, đơn giản hơn) */
+export function HeadNumDialog(p: { init: HeadNumSpec | null; onClose: () => void; onApply: (s: HeadNumSpec) => void }) {
+  const [spec, setSpec] = useState<HeadNumSpec>(() => extendSpec(structuredClone(p.init ?? HEAD_NUMS[1])));
+  const [L, setL] = useState(1);
+  const lv = spec.lv[L - 1];
+  const parts = splitLevel(lv.text, L);
+  const setLv = (patch: Partial<HeadLevel>) => setSpec((s) => ({ ...s, id: 'custom', name: 'Tùy chỉnh', lv: s.lv.map((x, i) => (i === L - 1 ? { ...x, ...patch } : x)) }));
+  const setParts = (patch: Partial<typeof parts>) => setLv({ text: joinLevel(L, { ...parts, ...patch }) });
+  // xem trước: các cấp tới cấp đang sửa (ít nhất 3), lặp lại để thấy số chạy liên tục
+  const depth = Math.max(3, L);
+  const seq = [...Array.from({ length: depth }, (_, i) => i + 1), depth, ...(depth > 1 ? [depth - 1] : []), 1, 2];
+  const labels = headNumbers(seq, spec);
+  return (
+    <Dialog title="Đánh số đề mục tự động" onClose={p.onClose} width={640}
+      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(spec)}>Áp dụng</button></>}>
+      <div className="hn-dlg">
+        <div className="hn-left">
+          <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Mẫu có sẵn</div>
+          {HEAD_NUMS.map((h) => <button key={h.id} className={'hn-preset' + (spec.id === h.id ? ' on' : '')} onClick={() => setSpec(extendSpec(structuredClone(h)))}>{h.name}</button>)}
+        </div>
+        <div className="hn-right">
+          <div className="hn-levels"><span className="muted">Cấp đề mục:</span>
+            {Array.from({ length: MAX_HEAD }, (_, i) => i + 1).map((k) => <button key={k} title={`Heading ${k}`} className={L === k ? 'on' : ''} onClick={() => setL(k)}>{k}</button>)}
+          </div>
+          <div className="form-grid">
+            <label>Chữ trước số<input value={parts.before} placeholder="vd: Chương , Phần , Mục " onChange={(e) => setParts({ before: e.target.value })} /></label>
+            <label>Kiểu số<select value={lv.fmt} onChange={(e) => setLv({ fmt: e.target.value })}>{NUM_STYLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+            <label className="chk" style={{ gridColumn: '1 / -1' }}><input type="checkbox" checked={parts.inherit} disabled={L === 1} onChange={(e) => setParts({ inherit: e.target.checked })} /> Kèm số các cấp trên (vd I.1.1 thay vì 1)</label>
+            <label>Dấu nối giữa các cấp<input value={parts.sep} disabled={!parts.inherit} onChange={(e) => setParts({ sep: e.target.value })} /></label>
+            <label>Chữ sau số<input value={parts.after} placeholder="vd: .  )  :" onChange={(e) => setParts({ after: e.target.value })} /></label>
+            <label>Bắt đầu từ<input type="number" min={1} max={999} value={lv.start} onChange={(e) => setLv({ start: Math.max(1, +e.target.value || 1) })} /></label>
+            <label>Mẫu (nâng cao, %1 %2 … %9 = số cấp 1, 2 … 9)<input value={lv.text} onChange={(e) => setLv({ text: e.target.value })} /></label>
+          </div>
+          <div className="hn-preview">
+            {seq.map((l, i) => <div key={i} style={{ paddingLeft: (l - 1) * 14, fontWeight: l === 1 ? 700 : l === 2 ? 600 : 400, color: l === L ? 'var(--acc)' : undefined }}>{labels[i]}&nbsp; Đề mục cấp {l}</div>)}
+          </div>
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Số tự sinh và chạy liên tục theo thứ tự đề mục trong toàn tài liệu; cấp dưới tự đếm lại khi sang đề mục cấp trên mới. Mục lục dùng cùng số này; lưu DOCX giữ đánh số tự động của Word.</p>
+        </div>
+      </div>
+    </Dialog>
+  );
 }
 /** Gỡ số gõ tay ở đầu đề mục (vd "2.1. ") để không bị trùng khi bật đánh số tự động. */
 export function stripManualNumbers(ed: HTMLElement) {
   let n = 0;
-  ed.querySelectorAll('h1,h2,h3').forEach((h) => {
+  ed.querySelectorAll(HEAD_QUERY).forEach((h) => {
     const t = h.firstChild;
     if (t && t.nodeType === 3) {
       const m = /^\s*((Chương|Phần|Mục)\s+)?([0-9IVXLC]+[.)]?)(\d+[.)]?)*\s+/i.exec(t.textContent ?? '');
@@ -389,7 +482,9 @@ export function stripManualNumbers(ed: HTMLElement) {
 
 /* ======== Mục lục: mẫu do người dùng tự chỉnh, lưu ngay trên mục lục (không phụ thuộc kiểu của tài liệu) ======== */
 export type TocLevel = { size: number; bold: boolean; italic: boolean; upper: boolean; indent: number; before: number; font?: string; color?: string };
-export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: 1 | 2 | 3; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: [TocLevel, TocLevel, TocLevel] };
+export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[] };
+/** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
+export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length), before: 0 };
 const L = (size: number, bold: boolean, italic: boolean, upper: boolean, indent: number, before: number): TocLevel => ({ size, bold, italic, upper, indent, before });
 export const TOC_PRESETS: { name: string; cfg: TocCfg }[] = [
   { name: 'Hành chính', cfg: { title: 'MỤC LỤC', titleAlign: 'center', levels: 3, nums: true, pages: true, rightPages: true, leader: 'dots', font: '', lv: [L(13, true, false, false, 0, 6), L(13, false, false, false, 0.6, 2), L(13, false, true, false, 1.2, 0)] } },
@@ -404,7 +499,7 @@ const escH = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: string; page: string; i: number }[]) {
   const head = cfg.title ? `<div class="toc-h" style="text-align:${cfg.titleAlign}">${escH(cfg.title)}</div>` : '';
   const body = rows.filter((r) => r.l <= cfg.levels).map((r) => {
-    const v = cfg.lv[r.l - 1];
+    const v = tocLevel(cfg, r.l);
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
     return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
@@ -413,17 +508,21 @@ export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: strin
 }
 export function readTocCfg(el: HTMLElement): TocCfg {
   try { const c = JSON.parse(el.dataset.cfg ?? ''); if (c && c.lv) return c; } catch { /* dùng mặc định */ }
-  const n = +(el.dataset.toc ?? 3) as 1 | 2 | 3;
+  const n = Math.max(1, Math.min(MAX_HEAD, +(el.dataset.toc ?? 3) || 3));
   return { ...DEFAULT_TOC, levels: n };
 }
 const SAMPLE_ROWS = [
   { l: 1, num: '1.', text: 'Mục tiêu', page: '2', i: 0 }, { l: 2, num: '1.1.', text: 'Phạm vi', page: '2', i: 1 }, { l: 3, num: '1.1.1.', text: 'Đối tượng áp dụng', page: '3', i: 2 },
   { l: 1, num: '2.', text: 'Giải pháp', page: '4', i: 3 }, { l: 2, num: '2.1.', text: 'Soạn thảo', page: '5', i: 4 },
 ];
-export function TocDialog(p: { init: TocCfg; fonts: string[]; onClose: () => void; onApply: (c: TocCfg) => void }) {
+export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number; onClose: () => void; onApply: (c: TocCfg) => void }) {
+  // số cấp chọn được: từ 1 tới cấp đề mục sâu nhất đang có trong tài liệu (chưa có đề mục: tới cấp 3)
+  const maxLv = Math.min(MAX_HEAD, p.docLevels || 3);
   const [c, setC] = useState<TocCfg>(JSON.parse(JSON.stringify(p.init)));
   const u = (patch: Partial<TocCfg>) => setC((o) => ({ ...o, ...patch }));
-  const ul = (i: number, patch: Partial<TocLevel>) => setC((o) => { const lv = [...o.lv] as TocCfg['lv']; lv[i] = { ...lv[i], ...patch }; return { ...o, lv }; });
+  const ul = (i: number, patch: Partial<TocLevel>) => setC((o) => { const lv = [...o.lv]; lv[i] = { ...tocLevel(o, i + 1), ...patch }; return { ...o, lv }; });
+  // hiện đến cấp n → bảng định dạng có đủ n dòng
+  const setLevels = (n: number) => setC((o) => ({ ...o, levels: n, lv: Array.from({ length: Math.max(o.lv.length, n) }, (_, i) => tocLevel(o, i + 1)) }));
   return (
     <Dialog title="Tùy chỉnh mục lục" onClose={p.onClose} width={860} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(c)}>Áp dụng</button></>}>
       <div className="toc-dlg">
@@ -432,13 +531,20 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; onClose: () => voi
           <div className="toc-presets">{TOC_PRESETS.map((t) => <button key={t.name} className="btn" onClick={() => setC(JSON.parse(JSON.stringify(t.cfg)))}>{t.name}</button>)}</div>
           <div className="form-grid">
             <label className="field">Tiêu đề<input value={c.title} onChange={(e) => u({ title: e.target.value })} /></label>
-            <label className="field">Căn tiêu đề<select value={c.titleAlign} onChange={(e) => u({ titleAlign: e.target.value as TocCfg['titleAlign'] })}><option value="center">Giữa</option><option value="left">Trái</option></select></label>
-            <label className="field">Hiện đến cấp<select value={c.levels} onChange={(e) => u({ levels: +e.target.value as TocCfg['levels'] })}><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option></select></label>
+            <label className="field">Căn tiêu đề<VisualSelect value={c.titleAlign} onChange={(v) => u({ titleAlign: v })} options={[{ value: 'center' as TocCfg['titleAlign'], label: 'Giữa', icon: <AlignCenter size={16} /> }, { value: 'left' as TocCfg['titleAlign'], label: 'Trái', icon: <AlignLeft size={16} /> }]} /></label>
+            <div className="field">Hiện đến cấp
+              <div className="hn-levels toc-lv" role="radiogroup" aria-label="Hiện đến cấp">
+                {Array.from({ length: Math.max(maxLv, c.levels) }, (_, i) => i + 1).map((n) => (
+                  <button type="button" key={n} className={(c.levels === n ? 'on' : '') + (n > maxLv ? ' over' : '')} title={n > maxLv ? `Tài liệu mới có đề mục tới cấp ${maxLv}` : `Hiện đề mục cấp 1–${n}`} onClick={() => setLevels(n)}>{n}</button>
+                ))}
+              </div>
+              <span className="muted small">{p.docLevels ? `Tài liệu có đề mục tới cấp ${p.docLevels}.` : 'Tài liệu chưa có đề mục.'}</span>
+            </div>
             <label className="field">Phông chung<select value={c.font} onChange={(e) => u({ font: e.target.value })}><option value="">Theo tài liệu</option>{p.fonts.map((f) => <option key={f}>{f}</option>)}</select></label>
             <label className="check"><input type="checkbox" checked={c.nums} onChange={(e) => u({ nums: e.target.checked })} /> Hiện số đề mục</label>
             <label className="check"><input type="checkbox" checked={c.pages} onChange={(e) => u({ pages: e.target.checked })} /> Hiện số trang</label>
             <label className="check"><input type="checkbox" checked={c.rightPages} disabled={!c.pages} onChange={(e) => u({ rightPages: e.target.checked })} /> Số trang sát lề phải</label>
-            <label className="field">Dẫn tới số trang<select value={c.leader} disabled={!c.pages || !c.rightPages} onChange={(e) => u({ leader: e.target.value as TocCfg['leader'] })}><option value="dots">. . . . .</option><option value="dash">- - - - -</option><option value="line">______</option><option value="none">(không)</option></select></label>
+            <label className="field">Dẫn tới số trang<VisualSelect value={c.leader} disabled={!c.pages || !c.rightPages} onChange={(v) => u({ leader: v })} options={([['dots', '. . . . .'], ['dash', '- - - - -'], ['line', '______'], ['none', '(không)']] as [TocCfg['leader'], string][]).map(([v, l]) => ({ value: v, label: l, icon: leaderIcon(v) }))} /></label>
           </div>
           <div className="bd-lab">Định dạng từng cấp</div>
           <table className="toc-lv">
@@ -462,6 +568,67 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; onClose: () => voi
         <div>
           <div className="bd-lab">Xem trước</div>
           <div className="toc-prev toc" dangerouslySetInnerHTML={{ __html: tocHtml(c, SAMPLE_ROWS) }} />
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/* ======== Dấu đầu dòng tùy chỉnh ========
+   ul[data-bu] (+ biến --bu): ký hiệu của riêng danh sách cấp đó; ul.bu-lv (+ data-bu1..3, --bu1..3): ký hiệu theo cấp cho cả danh sách;
+   data-buc / --buc: màu dấu. Ghi DOCX thành lvlText của từng cấp (Word hiển thị đúng ký hiệu). */
+export const BULLETS = ['•', '◦', '▪', '■', '□', '◆', '❖', '➢', '►', '▸', '✓', '✔', '★', '○', '●', '–', '-', '+', '*', '.', '→', '⇒', '♦', '☐'];
+const q = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+export function setUlBullet(u: HTMLElement, sym: string, color?: string) {
+  u.dataset.bu = sym; u.style.setProperty('--bu', q(sym));
+  let top = u; for (let p = top.parentElement?.closest('ul'); p && p.closest('.ed'); p = p.parentElement?.closest('ul')) top = p as HTMLElement;
+  top.dataset.buEdit = '1'; // đã sửa → khi lưu DOCX tạo lại định nghĩa đánh số
+  if (color) { u.dataset.buc = color; u.style.setProperty('--buc', color); }
+}
+export function setListBullets(u: HTMLElement, lv: string[], color?: string) {
+  let top = u; for (let p = top.parentElement?.closest('ul'); p && p.closest('.ed'); p = p.parentElement?.closest('ul')) top = p as HTMLElement;
+  top.classList.add('bu-lv'); top.dataset.buEdit = '1';
+  lv.slice(0, 3).forEach((s, i) => { top.dataset['bu' + (i + 1)] = s; top.style.setProperty('--bu' + (i + 1), q(s)); });
+  // danh sách theo cấp: bỏ ký hiệu riêng của các cấp con để theo bộ cấp
+  [top, ...Array.from(top.querySelectorAll<HTMLElement>('ul'))].forEach((x) => { delete x.dataset.bu; x.style.removeProperty('--bu'); });
+  if (color) { top.dataset.buc = color; top.style.setProperty('--buc', color); }
+}
+export function readBullets(u: HTMLElement): { lv: string[]; color: string } {
+  let top = u; for (let p = top.parentElement?.closest('ul'); p && p.closest('.ed'); p = p.parentElement?.closest('ul')) top = p as HTMLElement;
+  const lv = [1, 2, 3].map((i) => top.dataset['bu' + i] ?? ['•', '◦', '▪'][i - 1]);
+  if (u.dataset.bu) lv[0] = u.dataset.bu;
+  return { lv, color: u.dataset.buc ?? top.dataset.buc ?? '' };
+}
+/** Hộp thoại Định nghĩa dấu đầu dòng: ký hiệu bất kỳ (gõ hoặc chọn), theo từng cấp, màu dấu */
+export function BulletDialog(p: { init: { lv: string[]; color: string } | null; onClose: () => void; onApply: (o: { scope: 'level' | 'list'; lv: string[]; color?: string }) => void }) {
+  const [lv, setLv] = useState<string[]>(p.init?.lv ?? ['•', '◦', '▪']);
+  const [color, setColor] = useState(p.init?.color ?? '');
+  const [scope, setScope] = useState<'level' | 'list'>('level');
+  const [cur, setCur] = useState(0);
+  const set = (i: number, v: string) => setLv((x) => x.map((y, k) => (k === i ? v.slice(0, 4) : y)));
+  return (
+    <Dialog title="Định nghĩa dấu đầu dòng" onClose={p.onClose} width={560}
+      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" disabled={!lv[0]?.trim()} onClick={() => p.onApply({ scope, lv: lv.map((x) => x || '•'), color: color || undefined })}>Áp dụng</button></>}>
+      <div className="seg" style={{ marginBottom: 10 }}>
+        <button className={scope === 'level' ? 'on' : ''} onClick={() => { setScope('level'); setCur(0); }}>Cấp đang chọn</button>
+        <button className={scope === 'list' ? 'on' : ''} onClick={() => setScope('list')}>Theo cấp cho cả danh sách (1–3)</button>
+      </div>
+      <div className="bu-dlg">
+        <div>
+          {(scope === 'level' ? [0] : [0, 1, 2]).map((i) => (
+            <label key={i} className={'bu-lvl' + (cur === i ? ' on' : '')} onClick={() => setCur(i)}>
+              {scope === 'level' ? 'Ký hiệu' : `Cấp ${i + 1}`}
+              <input value={lv[i]} onFocus={() => setCur(i)} onChange={(e) => set(i, e.target.value)} placeholder="gõ ký tự bất kỳ: + - * . » …" />
+            </label>
+          ))}
+          <label className="bu-lvl">Màu dấu<input type="color" value={color || '#000000'} onChange={(e) => setColor(e.target.value)} /><button className="link-btn" onClick={() => setColor('')}>Theo màu chữ</button></label>
+        </div>
+        <div>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Bấm để chọn cho {scope === 'level' ? 'ký hiệu' : `cấp ${cur + 1}`}</div>
+          <div className="bu-grid">{BULLETS.map((b) => <button key={b} className={lv[cur] === b ? 'on' : ''} onClick={() => set(cur, b)}>{b}</button>)}</div>
+          <div className="bu-preview" style={{ ['--buc' as string]: color || 'currentColor' }}>
+            {(scope === 'level' ? [0, 0, 0] : [0, 1, 2]).map((l, i) => <div key={i} style={{ paddingLeft: 10 + l * 22 }}><b style={{ color: color || undefined }}>{lv[l] || '•'}</b>&nbsp; Mục danh sách cấp {scope === 'level' ? 'đang chọn' : l + 1}</div>)}
+          </div>
         </div>
       </div>
     </Dialog>

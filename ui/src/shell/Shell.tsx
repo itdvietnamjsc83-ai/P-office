@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
   ArrowLeft, Home, FilePlus2, FolderOpen, Info, Printer, Share2, Settings, LogOut, Sun, Moon,
+  Clock, Monitor, Pin, PinOff, Folder, FileText, Sheet as SheetIc, Presentation,
 } from 'lucide-react';
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
 import { isDesktop } from './desktop';
-import { useActiveRef, WinModeOpt } from './docs';
-import { loadRecent, type Recent } from './recent';
+import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
+import { loadRecent, saveRecent, type Recent } from './recent';
+import { fmtDate, fmtSize, setUserName, stripPersonal, userName, type DocProps, type DocPropsState } from './docprops';
 
 export interface ShellProps {
   meta: AppMeta;
@@ -47,7 +50,10 @@ export interface ShellProps {
   /** mẫu tài liệu ở trang Mới (id → tên); onNewTemplate tạo tài liệu mới từ mẫu */
   templates?: { id: string; name: string }[];
   onNewTemplate?: (id: string) => void;
+  /** Tệp › Thông tin: thuộc tính tệp (sửa/xóa được, ghi vào tệp khi lưu) và số liệu thống kê */
+  docInfo?: DocInfo;
 }
+export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: string; onTitle?: (t: string) => void; onInspect?: () => string[] };
 
 type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
@@ -56,6 +62,19 @@ export function Shell(p: ShellProps) {
   const [tabId, setTabId] = useState(p.tabs[0].id);
   const [collapsed, setCollapsed] = useState(false);
   const [peek, setPeek] = useState(false);
+  const peekRef = useRef<HTMLDivElement>(null);
+  // Ribbon nổi: bấm ra ngoài (tài liệu, mục trong menu thả xuống) hoặc Esc thì thu lại
+  useEffect(() => {
+    if (!peek) return;
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (peekRef.current?.contains(t) || t.closest('nav.tabs')) return;
+      setTimeout(() => setPeek(false), 0);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPeek(false); };
+    const tm = setTimeout(() => { window.addEventListener('click', onClick); window.addEventListener('keydown', onKey); });
+    return () => { clearTimeout(tm); window.removeEventListener('click', onClick); window.removeEventListener('keydown', onKey); };
+  }, [peek]);
   const [backstage, setBackstage] = useState<BsPage | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -284,9 +303,25 @@ export function Shell(p: ShellProps) {
               </button>
             </div>
           </nav>
-          {showRibbon && (
-            <div className={collapsed ? 'ribbon-peek' : ''} onClick={() => collapsed && setTimeout(() => setPeek(false), 0)}>
-              <RibbonBody tab={tab} />
+          {!collapsed && <RibbonBody tab={tab} />}
+          {collapsed && (
+            // Ribbon đang ẩn: bấm tab thì Ribbon nổi đè lên tài liệu; chọn lệnh xong (hoặc bấm ra ngoài, Esc) tự thu lại như Word
+            <div className="ribbon-slot">
+              {peek && (
+                <div
+                  className="ribbon-peek"
+                  ref={peekRef}
+                  onClick={(e) => {
+                    const t = e.target as HTMLElement;
+                    // ô chọn, ô nhập, nút mở menu: chờ chọn xong mới thu lại
+                    if (t.closest('select, input, textarea, .has-menu, .rb-caret')) return;
+                    if (t.closest('button')) setTimeout(() => setPeek(false), 0);
+                  }}
+                  onChange={() => setTimeout(() => setPeek(false), 0)}
+                >
+                  <RibbonBody tab={tab} />
+                </div>
+              )}
             </div>
           )}
           {p.belowRibbon}
@@ -326,6 +361,7 @@ export function Shell(p: ShellProps) {
           theme={p.theme}
           setTheme={p.setTheme}
           onNew={p.onNew} onOpen={p.onOpen} onOpenRecent={p.onOpenRecent} onSaveAs={p.onSaveAs}
+          docInfo={p.docInfo} dirty={p.dirty}
         />
       )}
     </div>
@@ -351,15 +387,52 @@ function Backstage(props: {
   onPrint?: (mode: 'print' | 'pdf') => void | Promise<unknown>;
   templates?: { id: string; name: string }[];
   onNewTemplate?: (id: string) => void;
+  docInfo?: DocInfo;
+  dirty?: boolean;
 }) {
-  const recentList = loadRecent();
+  const openApi = useContext(OpenCtx);
+  const [recentAll, setRecentAll] = useState<Recent[]>(loadRecent);
+  useEffect(() => { const h = () => setRecentAll(loadRecent()); window.addEventListener('poffice-recent', h); return () => window.removeEventListener('poffice-recent', h); }, []);
+  // ngữ cảnh: mặc định chỉ tệp của ứng dụng đang dùng (như Word chỉ liệt kê tài liệu Word), có thể xem mọi loại tệp
+  const [allTypes, setAllTypes] = useState(false);
+  const [openSrc, setOpenSrc] = useState<'recent' | 'pc'>('recent');
+  const [q, setQ] = useState('');
+  const appId = props.meta.id;
+  const recentList = recentAll.filter((r) => (allTypes || r.app === appId) && (!q || r.name.toLowerCase().includes(q.toLowerCase())));
+  const openRecent = (r: Recent) => { props.close(); if (props.onOpenRecent) props.onOpenRecent(r); else openApi?.openRecent(r); };
+  const browse = (dir?: string) => { props.close(); if (openApi) openApi.openIn(dir); else if (props.onOpen) props.onOpen(); };
+  const togglePin = (r: Recent) => saveRecent(recentAll.map((x) => (x.name === r.name && x.app === r.app ? { ...x, pinned: !x.pinned } : x)));
+  const isPath = (p: string) => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p);
+  const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
+  const folders = [...new Set(recentAll.filter((r) => isPath(r.path)).map((r) => dirOf(r.path)))].slice(0, 12);
+  const appIcon = (a: Recent['app']) => (a === 'writer' ? FileText : a === 'sheet' ? SheetIc : Presentation);
+  const recentRows = (list: Recent[]) => (
+    <table className="recent">
+      <tbody>
+        {list.map((r) => {
+          const I = appIcon(r.app);
+          return (
+            <tr key={r.app + r.name + r.path} onClick={() => openRecent(r)} style={{ cursor: 'pointer' }} title={isPath(r.path) ? r.path : r.name}>
+              <td><I size={15} className={'rc-ic ' + r.app} /> {r.name}</td>
+              <td className="muted">{isPath(r.path) ? dirOf(r.path) : r.path}</td>
+              <td className="muted">{r.when}</td>
+              <td className="rc-pin"><button title={r.pinned ? 'Bỏ ghim' : 'Ghim lên đầu danh sách'} onClick={(e) => { e.stopPropagation(); togglePin(r); }}>{r.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button></td>
+            </tr>
+          );
+        })}
+        {!list.length && <tr><td className="muted" colSpan={4}>Chưa có tệp nào{q ? ' khớp với từ tìm' : allTypes ? '' : ` của ${props.meta.name}`}.</td></tr>}
+      </tbody>
+    </table>
+  );
+  const hour = new Date().getHours();
+  const greet = hour < 11 ? 'Chào buổi sáng' : hour < 13 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
   const [printer, setPrinter] = useState('default');
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
     ['open', 'Mở', FolderOpen],
     ['info', 'Thông tin', Info],
-    ['saveas', 'Lưu thành', Save],
+    ['saveas', 'Lưu thành tệp mới', Save],
     ['print', 'In', Printer],
     ['export', 'Xuất', FileDown],
     ['share', 'Chia sẻ', Share2],
@@ -386,7 +459,7 @@ function Backstage(props: {
       <section className="bs-main">
         {(props.page === 'home' || props.page === 'new') && (
           <>
-            <h1>{props.page === 'home' ? 'Chào buổi tối' : 'Mới'}</h1>
+            <h1>{props.page === 'home' ? greet : 'Mới'}</h1>
             <div className="tpl-row">
               {[{ id: '', name: 'Tài liệu trống' }, ...(props.templates ?? [])].map((t, i) => (
                 <button key={t.id || 'blank'} className="tpl" data-tpl={t.id} onClick={() => { props.close(); if (i === 0) { if (props.onNew) props.onNew(); else notify('Tạo mới: Tài liệu trống'); } else if (props.onNewTemplate) props.onNewTemplate(t.id); else notify(`Tạo mới: ${t.name}`); }}>
@@ -396,17 +469,7 @@ function Backstage(props: {
               ))}
             </div>
             <h3>Gần đây</h3>
-            <table className="recent">
-              <tbody>
-                {recentList.slice(0, 8).map((r) => (
-                  <tr key={r.app + r.name} onClick={() => props.onOpenRecent?.(r)} style={{ cursor: props.onOpenRecent ? 'pointer' : undefined }}>
-                    <td>{r.name}</td>
-                    <td className="muted">{r.path}</td>
-                    <td className="muted">{r.when}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {recentRows([...recentList.filter((r) => r.pinned), ...recentList.filter((r) => !r.pinned)].slice(0, 8))}
           </>
         )}
         {props.page === 'open' && (
@@ -414,38 +477,44 @@ function Backstage(props: {
             <h1>Mở</h1>
             <div className="bs-cols">
               <div className="bs-list">
-                <button className="on">Gần đây</button>
-                <button onClick={() => props.onOpen ? props.onOpen() : notify('Hộp thoại mở tệp (bản dựng sau)')}>Máy tính này</button>
-                <button onClick={() => props.onOpen ? props.onOpen() : notify('Hộp thoại mở tệp (bản dựng sau)')}>Duyệt… (Ctrl+O)</button>
+                <button className={openSrc === 'recent' ? 'on' : ''} onClick={() => setOpenSrc('recent')}><Clock size={15} /> Gần đây</button>
+                <button className={openSrc === 'pc' ? 'on' : ''} onClick={() => setOpenSrc('pc')}><Monitor size={15} /> Máy tính này</button>
+                <button onClick={() => browse()}><FolderOpen size={15} /> Duyệt… (Ctrl+O)</button>
               </div>
-              <table className="recent">
-                <tbody>
-                  {recentList.map((r) => (
-                    <tr key={r.app + r.name} onClick={() => props.onOpenRecent?.(r)} style={{ cursor: props.onOpenRecent ? 'pointer' : undefined }}><td>{r.name}</td><td className="muted">{r.path}</td><td className="muted">{r.when}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="bs-open-main">
+                {openSrc === 'recent' && (
+                  <>
+                    <div className="bs-filter">
+                      <input placeholder="Tìm trong tệp gần đây" value={q} onChange={(e) => setQ(e.target.value)} />
+                      <label><input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} /> Mọi loại tệp (Writer, Sheet, Slide)</label>
+                    </div>
+                    {recentList.some((r) => r.pinned) && <><h3>Đã ghim</h3>{recentRows(recentList.filter((r) => r.pinned))}</>}
+                    <h3>{allTypes ? 'Tệp gần đây' : `Tệp ${props.meta.name} gần đây`}</h3>
+                    {recentRows(recentList.filter((r) => !r.pinned))}
+                  </>
+                )}
+                {openSrc === 'pc' && (
+                  <>
+                    <h3>Thư mục gần đây</h3>
+                    {isDesktop() ? (
+                      folders.length ? (
+                        <table className="recent">
+                          <tbody>
+                            {folders.map((d) => (
+                              <tr key={d} onClick={() => browse(d)} style={{ cursor: 'pointer' }} title={'Mở tệp trong ' + d}><td><Folder size={15} className="rc-ic" /> {d.split(/[\\/]/).pop() || d}</td><td className="muted">{d}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : <p className="muted">Chưa có thư mục nào. Bấm Duyệt để chọn tệp trên máy.</p>
+                    ) : <p className="muted">Trình duyệt không cho ứng dụng web xem thư mục trên máy. Bấm Duyệt để chọn tệp; bản cài đặt hiện các thư mục đã dùng gần đây ở đây.</p>}
+                    <button className="btn" onClick={() => browse()}><FolderOpen size={15} /> Duyệt…</button>
+                  </>
+                )}
+              </div>
             </div>
           </>
         )}
-        {props.page === 'info' && (
-          <>
-            <h1>Thông tin</h1>
-            <div className="info-grid">
-              <div>
-                <div className="info-card"><b>Bảo vệ tài liệu</b><p>Đặt mật khẩu mở, hạn chế chỉnh sửa, đánh dấu bản cuối cùng.</p></div>
-                <div className="info-card"><b>Kiểm tra tài liệu</b><p>Tìm nhận xét, thay đổi chưa xử lý, thuộc tính cá nhân trước khi chia sẻ.</p></div>
-                <div className="info-card"><b>Phiên bản</b><p>Các bản tự lưu cục bộ trong 7 ngày gần nhất.</p></div>
-              </div>
-              <dl className="props">
-                <dt>Tên tệp</dt><dd>{props.fileName}</dd>
-                <dt>Tác giả</dt><dd>Người dùng</dd>
-                <dt>Ứng dụng</dt><dd>{props.meta.name}</dd>
-                <dt>Sửa lần cuối</dt><dd>Hôm nay</dd>
-              </dl>
-            </div>
-          </>
-        )}
+        {props.page === 'info' && <InfoPage fileName={props.fileName} meta={props.meta} info={props.docInfo} dirty={props.dirty} />}
         {props.page === 'print' && (
           <div className="print-page">
             <div className="print-settings">
@@ -473,9 +542,9 @@ function Backstage(props: {
         )}
         {props.page === 'saveas' && (
           <>
-            <h1>Lưu thành</h1>
+            <h1>Lưu thành tệp mới</h1>
             <p className="muted">Chọn nơi lưu và tên tệp trong hộp thoại của hệ điều hành.</p>
-            <button className="btn primary" onClick={() => { props.close(); if (props.onSaveAs) props.onSaveAs(); else notify('Đã lưu'); }}>Lưu thành… (F12)</button>
+            <button className="btn primary" onClick={() => { props.close(); if (props.onSaveAs) props.onSaveAs(); else notify('Đã lưu'); }}>Lưu thành tệp mới… (F12)</button>
           </>
         )}
         {props.page === 'share' && (
@@ -495,12 +564,86 @@ function Backstage(props: {
               </div>
             </div>
             <WinModeOpt />
+            <div className="opt-row"><span>Tên người dùng (ghi vào Tác giả, Người sửa cuối, nhận xét)</span><input defaultValue={userName()} onBlur={(e) => { setUserName(e.target.value.trim()); notify('Đã lưu tên người dùng'); }} style={{ width: 220 }} /></div>
             <div className="opt-row"><span>Ngôn ngữ giao diện</span><select><option>Tiếng Việt</option><option>English</option></select></div>
             <div className="opt-row"><span>Tự động lưu mỗi</span><select><option>30 giây</option><option>1 phút</option><option>5 phút</option></select></div>
-            <div className="opt-row"><span>Kiểm tra chính tả khi gõ</span><input type="checkbox" defaultChecked /></div>
+            <SpellOpt />
           </>
         )}
       </section>
     </div>
   );
+}
+
+/* ---------------- Tệp › Thông tin (như Word: thuộc tính sửa được, ngày, người liên quan) ---------------- */
+function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: boolean }) {
+  const [all, setAll] = useState(false);
+  const info = p.info;
+  const pr = info?.st.props;
+  const set = (k: keyof DocProps, v: string) => { if (!info) return; info.st.setProps((x) => ({ ...x, [k]: v })); if (k === 'title') info.onTitle?.(v); };
+  const field = (k: keyof DocProps, label: string, ph = 'Thêm ' + label.toLowerCase()) => (
+    <><dt>{label}</dt><dd><input className="prop-in" value={pr?.[k] ?? ''} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></dd></>
+  );
+  const inspect = () => {
+    if (!info) return;
+    const found = info.onInspect?.() ?? [];
+    const personal = [pr?.creator && 'tác giả', pr?.lastModifiedBy && 'người sửa cuối', pr?.company && 'công ty', pr?.manager && 'quản lý'].filter(Boolean) as string[];
+    if (!found.length && !personal.length) { notify('Không tìm thấy thông tin cần xóa trước khi chia sẻ.'); return; }
+    if (personal.length) info.st.setProps((x) => stripPersonal(x));
+    notify(`Đã xóa thông tin cá nhân (${personal.join(', ') || 'không có'}).${found.length ? ' Còn trong tài liệu: ' + found.join(', ') + '.' : ''} Lưu tệp để áp dụng.`);
+  };
+  return (
+    <>
+      <h1>Thông tin</h1>
+      <div className="info-path"><b>{p.fileName}</b>{info?.path && <span className="muted"> · {info.path}</span>}{p.dirty && <span className="muted"> · có thay đổi chưa lưu</span>}</div>
+      <div className="info-grid">
+        <div>
+          <div className="info-card">
+            <b>Kiểm tra tài liệu</b>
+            <p>Trước khi chia sẻ: tìm nhận xét, thay đổi chưa xử lý và xóa thông tin cá nhân (tác giả, người sửa cuối, công ty, quản lý) khỏi thuộc tính tệp.</p>
+            <button className="btn" onClick={inspect} disabled={!info}>Kiểm tra và xóa thông tin cá nhân</button>
+          </div>
+          <div className="info-card"><b>Bảo vệ tài liệu</b><p>Đặt mật khẩu mở tệp, hạn chế chỉnh sửa (P2).</p></div>
+          <div className="info-card"><b>Phiên bản</b><p>P.Office tự lưu bản phục hồi khi đang soạn; mở lại ở P.Office Center › Phục hồi tài liệu nếu ứng dụng bị tắt đột ngột.</p></div>
+        </div>
+        {info && pr ? (
+          <div className="props-col">
+            <h3>Thuộc tính</h3>
+            <dl className="props">
+              <dt>Kích thước</dt><dd>{fmtSize(info.st.size)}</dd>
+              {info.stats.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+              {field('title', 'Tiêu đề')}
+              {field('keywords', 'Thẻ')}
+              {field('description', 'Ghi chú')}
+              {all && <>{field('subject', 'Chủ đề')}{field('category', 'Thể loại')}{field('company', 'Công ty')}{field('manager', 'Quản lý')}</>}
+            </dl>
+            <h3>Ngày liên quan</h3>
+            <dl className="props">
+              <dt>Sửa lần cuối</dt><dd>{fmtDate(pr.modified)}</dd>
+              <dt>Ngày tạo</dt><dd>{fmtDate(pr.created)}</dd>
+              <dt>In lần cuối</dt><dd>{fmtDate(pr.lastPrinted)}</dd>
+            </dl>
+            <h3>Người liên quan</h3>
+            <dl className="props">
+              {field('creator', 'Tác giả', 'Thêm tác giả')}
+              <dt>Người sửa cuối</dt><dd>{pr.lastModifiedBy || '—'} {pr.lastModifiedBy && <button className="link-btn" onClick={() => set('lastModifiedBy', '')}>Xóa</button>}</dd>
+            </dl>
+            <button className="link-btn" onClick={() => setAll((v) => !v)}>{all ? 'Ẩn bớt thuộc tính' : 'Hiện tất cả thuộc tính'}</button>
+            <p className="muted small">Sửa xong bấm Lưu (Ctrl+S) để ghi thuộc tính vào tệp.</p>
+          </div>
+        ) : (
+          <dl className="props">
+            <dt>Tên tệp</dt><dd>{p.fileName}</dd>
+            <dt>Ứng dụng</dt><dd>{p.meta.name}</dd>
+          </dl>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Tùy chọn: kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành) – mặc định tắt */
+function SpellOpt() {
+  const [on, set] = useSpellAsType();
+  return <div className="opt-row"><span>Kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành; tiếng Việt nên dùng Xem lại › Chính tả, F7)</span><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /></div>;
 }

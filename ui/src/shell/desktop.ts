@@ -167,16 +167,16 @@ export async function toggleFullscreen() {
   const w = tauri()?.window.getCurrentWindow(); if (!w) return;
   await w.setFullscreen(!(await w.isFullscreen()));
 }
-export function onCloseRequested(isDirty: () => string[]) {
+/** Đóng cửa sổ: luôn chặn lại, hỏi bằng hộp thoại tự vẽ (Lưu / Không lưu / Hủy) rồi tự hủy cửa sổ nếu được phép. */
+export function onCloseRequested(confirmClose: () => Promise<boolean>) {
   const w = tauri()?.window.getCurrentWindow();
   if (!w) return () => undefined;
   let un: Unlisten | undefined; let off = false;
   void w.onCloseRequested(async (e) => {
-    const names = isDirty();
-    if (!names.length) return;
     e.preventDefault();
-    const ok = await askConfirm(`Các tệp sau có thay đổi chưa lưu:\n${names.join('\n')}\n\nĐóng cửa sổ và bỏ các thay đổi này?`, 'Đóng không lưu', 'Quay lại');
-    if (ok) await w.destroy();
+    let ok = true;
+    try { ok = await confirmClose(); } catch { ok = true; }
+    if (ok) await w.destroy().catch(() => undefined);
   }).then((u) => { if (off) u(); else un = u; });
   return () => { off = true; un?.(); };
 }

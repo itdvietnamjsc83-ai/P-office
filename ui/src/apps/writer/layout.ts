@@ -113,7 +113,9 @@ function restoreSel(ed: HTMLElement, sv: { a: number; f: number } | null) {
   // chỉ khôi phục khi vùng chọn đã bị đẩy ra khỏi nút chữ (nút bị tách/gộp) hoặc vị trí ký tự lệch
   const cur = s.anchorNode && ed.contains(s.anchorNode) ? textOffset(ed, s.anchorNode, s.anchorOffset) : -1;
   const curF = s.focusNode && ed.contains(s.focusNode) ? textOffset(ed, s.focusNode, s.focusOffset) : -1;
-  if (cur === sv.a && curF === sv.f && s.anchorNode?.nodeType === 3) return;
+  // con trỏ trong đoạn trống (sau Enter): không có nút chữ để đặt lại – giữ nguyên, nếu không sẽ nhảy về cuối đoạn trước
+  const inEmpty = s.isCollapsed && s.anchorNode?.nodeType === 1 && !(s.anchorNode.textContent ?? '').length;
+  if (cur === sv.a && curF === sv.f && (s.anchorNode?.nodeType === 3 || inEmpty)) return;
   const a = posAt(ed, sv.a), f = sv.f === sv.a ? a : posAt(ed, sv.f);
   if (!a || !f) return;
   try { s.setBaseAndExtent(a[0], a[1], f[0], f[1]); } catch { /* bỏ qua */ }
@@ -387,16 +389,25 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   return Math.max(1, Math.floor(Math.max(0, end - 1) / P) + 1);
 }
 
-/** Tọa độ các dòng chữ để đánh số dòng */
-export function lineTops(flow: HTMLElement, ed: HTMLElement): number[] {
+/** Tọa độ đáy các dòng chữ (đánh số dòng; all = mọi khối lá kể cả trong bảng, đoạn trống – để kẻ lưới theo dòng) */
+const LEAF_SEL = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row, td, th';
+export function lineTops(flow: HTMLElement, ed: HTMLElement, all = false): number[] {
   const fr = flow.getBoundingClientRect();
   const z = fr.height / (flow.offsetHeight || 1) || 1;
   const out: number[] = [];
-  const blocks = ed.querySelectorAll(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > ul > li, :scope > ol > li, :scope > .cols > p');
+  const blocks = all
+    ? Array.from(ed.querySelectorAll<HTMLElement>(LEAF_SEL)).filter((b) => !b.querySelector(LEAF_SEL) && !b.closest('.obj-layer, .pg-gap, .footnotes'))
+    : ed.querySelectorAll(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > ul > li, :scope > ol > li, :scope > .cols > p');
   blocks.forEach((b) => {
     const r = document.createRange();
     r.selectNodeContents(b);
     const rects = Array.from(r.getClientRects()).filter((rc) => rc.height >= 2).sort((a, c) => a.top - c.top);
+    if (all && !rects.length) {
+      // đoạn trống (<p><br></p>): một dòng = hộp nội dung của đoạn
+      const br = (b as HTMLElement).getBoundingClientRect();
+      if (br.height >= 2) out.push((br.bottom - fr.top) / z);
+      return;
+    }
     let top = -1e9, bottom = -1e9;
     rects.forEach((rc) => {
       if (rc.top < bottom - 3) { bottom = Math.max(bottom, rc.bottom); return; }
@@ -406,7 +417,8 @@ export function lineTops(flow: HTMLElement, ed: HTMLElement): number[] {
     if (bottom > -1e9) out.push((bottom - fr.top) / z);
     void top;
   });
-  return out.sort((a, b) => a - b);
+  out.sort((a, b) => a - b);
+  return all ? out.filter((y, i) => i === 0 || y - out[i - 1] > 1.5) : out;
 }
 
 /* ---------- chèn ngắt ---------- */

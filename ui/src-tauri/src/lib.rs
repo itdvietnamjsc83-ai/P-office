@@ -229,7 +229,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item("center", "P.Office Center")?)
         .item(&sep()?)
         .item(&item("save", "Lưu")?)
-        .item(&item("save-as", "Lưu thành…")?)
+        .item(&item("save-as", "Lưu thành tệp mới…")?)
         .item(&sep()?)
         .item(&item("print", "In…")?)
         .item(&sep()?)
