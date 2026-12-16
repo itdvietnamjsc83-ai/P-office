@@ -2,7 +2,7 @@
 
 P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
 
-> Bản 1.0.1 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
+> Bản 1.0.2 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
 
 ## 1. Cài đặt
 
@@ -10,9 +10,9 @@ Tải gói ở mục **Releases** của kho GitHub (bản mới nhất có nhãn
 
 | Hệ điều hành | Tệp tải về | Cách cài |
 |---|---|---|
-| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.1_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
-| Windows 10/11 | `P.Office_1.0.1_x64_en-US.msi` hoặc `P.Office_1.0.1_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
-| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.1_amd64.AppImage` hoặc `P.Office_1.0.1_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.1_amd64.deb`. |
+| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.2_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
+| Windows 10/11 | `P.Office_1.0.2_x64_en-US.msi` hoặc `P.Office_1.0.2_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
+| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.2_amd64.AppImage` hoặc `P.Office_1.0.2_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.2_amd64.deb`. |
 
 **Mở lần đầu**
 
@@ -70,6 +70,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Biểu đồ, ảnh, ghi chú, liên kết, hộp kiểm, nét vẽ tay.
 - Bảo vệ trang tính, vùng in, hàng tiêu đề lặp lại khi in, ngắt trang.
 - Bấm đúp đường chia giữa hai tiêu đề cột (hoặc hàng) để cột/hàng tự vừa khít nội dung; chọn nhiều cột/hàng hoặc cả trang tính trước thì tất cả cùng tự vừa. Giữ **Ctrl** (macOS: **⌘**) để chọn nhiều vùng ô rời nhau.
+- Ẩn hàng/cột: chọn hàng (hoặc cột), chuột phải vào số hàng › **Ẩn hàng** (**Ẩn cột**). Chỗ có hàng ẩn hiện đường kép giữa hai số hàng. Để hiện lại, chọn các hàng hai bên chỗ ẩn rồi chuột phải › **Hiện hàng**.
 
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 

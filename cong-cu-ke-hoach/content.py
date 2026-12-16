@@ -916,6 +916,7 @@ BL([
  'Kiểm thử bổ sung: e2e shortcuts, sheet-gopy, writer-multisel, print-native (giả lập vỏ ứng dụng), writer-sections, writer-pnpos, writer-hfdesign, print-duplex, doc-detach; Rust kiểm tra biên dịch cho macOS (aarch64), Windows (x86_64 MSVC) và Linux.',
 ])
 P('Số bản sau đợt sửa: 1.0.1 (gói chạy thử dựng lại trên GitHub Actions cho ba hệ điều hành khi người dùng báo “build”).')
+P('Sau khi dựng gói 1.0.1 (dự thảo 3.14): Sheet › Ẩn hàng trước đây chỉ làm hàng co lại khoảng 17 px chứ không ẩn (hàng bảng không co được dưới chiều cao chữ) – nay hàng ẩn được bỏ hẳn khỏi lưới như Lọc, số hàng hai bên chỗ ẩn có đường kép như Excel, phím mũi tên nhảy qua hàng ẩn, in bỏ qua hàng ẩn; Hiện hàng trả lại. Ghi/đọc XLSX vẫn là hidden="1". Số bản: 1.0.2.')
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')

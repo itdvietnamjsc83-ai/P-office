@@ -737,9 +737,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setSheet((s) => (s.filter = { ...x, hide: {} }), false);
     notify('Đã bật Lọc: bấm mũi tên ở hàng tiêu đề để lọc hoặc sắp xếp.');
   };
-  const hiddenRows = useMemo(() => {
+  /* Hàng bị Lọc ẩn (đếm riêng cho thanh trạng thái) */
+  const filterHidden = useMemo(() => {
     const set = new Set<number>();
-    sheet.groups?.forEach((g) => { if (g.collapsed) for (let r = g.r0; r <= g.r1; r++) set.add(r); });
     const f = sheet.filter;
     if (!f) return set;
     for (let r = f.r0 + 1; r <= f.r1; r++)
@@ -748,6 +748,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       }
     return set;
   }, [sheet, bookApi, active]);
+  /* Mọi hàng không vẽ: Lọc, nhóm đang thu gọn và hàng ẩn (chiều cao 0 – lệnh Ẩn hàng, hidden="1" trong XLSX).
+     Hàng ẩn phải bỏ khỏi lưới: hàng bảng HTML không co được dưới chiều cao chữ trong ô nên đặt cao 0 vẫn còn ~17 px. */
+  const hiddenRows = useMemo(() => {
+    const set = new Set<number>(filterHidden);
+    sheet.groups?.forEach((g) => { if (g.collapsed) for (let r = g.r0; r <= g.r1; r++) set.add(r); });
+    for (const [k, h] of Object.entries(sheet.rowH ?? {})) if (h === 0) set.add(+k);
+    return set;
+  }, [filterHidden, sheet.groups, sheet.rowH]);
   /* ---------- nhóm hàng (Outline) ---------- */
   const groupRows = () => {
     if (r0 === 0 && r1 === ROWS - 1) return notify('Chọn các hàng chi tiết cần nhóm.');
@@ -1761,7 +1769,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           {vrows.map((r) => typeof r !== 'number' ? <tr key={r.key} className="v-spacer" style={{ height: r.pad }} aria-hidden><td colSpan={COLS + 1} /></tr> : (
             <tr key={r} className={breakRows.has(r) ? 'brk-row' : ''} style={sheet.rowH?.[r] !== undefined ? { height: rowH(r) } : undefined}>
               <th
-                className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '')}
+                className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (sheet.groups?.some((g) => r >= g.r0 && r <= g.r1 + 1) ? ' ol-th' : '') + (r > 0 && sheet.rowH?.[r - 1] === 0 ? ' hidr-above' : '')}
                 style={{ ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 4 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([r, COLS - 1]); else beginSel(e, [r, 0], [r, COLS - 1]); }}
                 onMouseEnter={(e) => !resizing.current && e.buttons === 1 && setFocus([r, COLS - 1])}
@@ -1933,7 +1941,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {painter && <span className="st-badge">{painter.sticky ? 'Chép định dạng hàng loạt – Esc, phím bất kỳ hoặc bấm lại nút để dừng' : 'Chép định dạng – Esc để hủy'}</span>}
       {extra.length > 0 && <span className="st-badge">{extra.length + 1} vùng đang chọn (Ctrl)</span>}
       {(fr.r > 0 || fr.c > 0) && <span className="st-badge">Cố định: {fr.r} hàng · {fr.c} cột</span>}
-      {sheet.filter && <span className="st-badge">Đang lọc: hiện {sheet.filter.r1 - sheet.filter.r0 - hiddenRows.size}/{sheet.filter.r1 - sheet.filter.r0} hàng</span>}
+      {sheet.filter && <span className="st-badge">Đang lọc: hiện {sheet.filter.r1 - sheet.filter.r0 - filterHidden.size}/{sheet.filter.r1 - sheet.filter.r0} hàng</span>}
       {grouped && <span className="st-badge warn">[Nhóm] Đang chỉnh sửa {group.length} trang tính</span>}
       {marks && <span className="st-badge">Đã chọn {marks.size} ô (Đi tới đặc biệt)</span>}
       {calcMode === 'manual' && <span className={'st-badge' + (calcDirty ? ' warn' : '')}>{calcDirty ? 'Tính toán (nhấn F9)' : 'Tính thủ công'}</span>}

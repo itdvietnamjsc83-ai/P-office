@@ -1073,6 +1073,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .qat .autosave.on .sw i { left: 14px; }
 .cells th.hidc, .cells td.hidc { width: 0 !important; max-width: 0; padding: 0 !important; border-left-width: 0 !important; overflow: hidden; font-size: 0; }
 .cells th.hidc .col-rsz { display: none; }
+/* Dấu hàng ẩn ở cột số hàng (như Excel: đường kép giữa hai số hàng liền kề còn hiện) */
+.cells tbody th.hidr-above::before { content: ''; position: absolute; left: 0; right: 0; top: -2px; height: 2px; border-top: 1px solid #7a7a7a; border-bottom: 1px solid #7a7a7a; pointer-events: none; z-index: 1; }
 .spell-ctx { padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; line-height: 1.5; }
 .spell-ctx mark { background: #fecaca; color: #991b1b; padding: 0 2px; border-radius: 2px; }
 .spell-grid { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }

@@ -95,4 +95,17 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.match(await page.$eval('.st-badge', (e) => e.textContent), /hàng loạt/, 'thanh trạng thái báo chế độ');
   await page.keyboard.press('Shift'); expect.ok(await on(), 'phím bổ trợ không tắt');
   await page.keyboard.press('x'); await page.waitForTimeout(50); expect.ok(!(await on()), 'phím bất kỳ tắt');
+
+  step('Ẩn hàng như Excel: hàng 4–5 biến mất khỏi lưới, dấu kép ở số hàng 6, mũi tên nhảy qua; Hiện hàng trả lại');
+  const rowTh = (n) => page.locator('.cells tbody tr th').filter({ hasText: new RegExp('^' + n + '$') }).first();
+  const has = (a) => page.$(`td[data-a="${a}"]`).then((x) => !!x);
+  await rowTh(4).click(); await rowTh(5).click({ modifiers: ['Shift'] }); await rowTh(5).click({ button: 'right' });
+  await page.getByText('Ẩn hàng', { exact: true }).click(); await page.waitForTimeout(150);
+  expect.equal(`${await has('A3')}|${await has('A4')}|${await has('A5')}|${await has('A6')}`, 'true|false|false|true', 'hàng 4–5 không còn trên lưới');
+  expect.ok(await rowTh(6).evaluate((e) => e.classList.contains('hidr-above')), 'dấu hàng ẩn ở số hàng 6');
+  await page.click('td[data-a="B3"]'); await page.keyboard.press('ArrowDown');
+  expect.equal(await page.$eval('input.namebox', (e) => e.value), 'B6', 'mũi tên xuống từ B3 sang B6');
+  await rowTh(3).click(); await rowTh(6).click({ modifiers: ['Shift'] }); await rowTh(6).click({ button: 'right' });
+  await page.getByText('Hiện hàng', { exact: true }).click(); await page.waitForTimeout(150);
+  expect.ok((await has('A4')) && (await has('A5')), 'hiện lại hàng 4–5');
 };
