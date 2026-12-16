@@ -17,7 +17,7 @@ export type HistSel = { r: number; a: Pos; f: Pos } | null;
 type Snap = { roots: string[][]; sel: HistSel };
 
 const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/.test((n as Element).className || '');
-const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv'];
+const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
 
 /** Bản sao sạch của một khối: bỏ dấu vết phân trang và lớp chọn tạm thời */

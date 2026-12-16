@@ -4,6 +4,7 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import JSZip from 'jszip';
@@ -183,6 +184,14 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (tag === 'script' || tag === 'style') continue;
     const cls = el.classList;
     if (cls.contains('tabst')) { out.xml.push(`<w:r>${rPrXml(f)}<w:tab/></w:r>`); continue; }
+    if (cls.contains('eq')) {
+      // phương trình: chưa sửa → XML gốc; đã sửa/mới → OMML dựng từ dạng tuyến tính
+      const lin = el.getAttribute('data-lin') ?? ''; const disp = cls.contains('disp'); const jc = el.getAttribute('data-jc') ?? '';
+      if (!lin.trim()) continue;
+      const k = el.getAttribute('data-kobj'); const orig = k ? c.m.objs?.[k] : undefined;
+      out.xml.push(orig && el.getAttribute('data-orig') === eqSig(lin, disp, jc) ? orig : ommlOf(lin, disp, jc));
+      out.hasText = true; continue;
+    }
     if (cls.contains('kobj')) { const k = el.getAttribute('data-kobj'); const xml = k ? c.m.objs?.[k] : undefined; if (xml) out.xml.push(xml.startsWith('<m:') || xml.startsWith('<w:sdt') || xml.startsWith('<w:subDoc') ? xml : `<w:r>${rPrXml(f)}${xml}</w:r>`); else out.xml.push(runXml(el.textContent ?? '', f)); out.hasText = true; continue; }
     if (cls.contains('fnref')) { const id = ++c.fnUsed; out.xml.push(`<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`); continue; }
     if (cls.contains('mf') && el.getAttribute('data-mf')) {

@@ -4,7 +4,7 @@ import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
-  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Eraser, CaseSensitive, Frame,
+  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
   MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
@@ -62,6 +62,8 @@ import {
   selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
+import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
+import { BUILTIN_EQ } from './writer/math';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
 import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
@@ -1636,6 +1638,123 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     afterChange();
   };
   const mmInsertField = (name: string) => mmInsertHtml(mfHtml(name));
+
+  /* ---------- Phương trình (L8, như Word): khung span.eq, ô sửa tuyến tính, tab ngữ cảnh Phương trình ---------- */
+  const [eqSel, setEqSel] = useState<HTMLElement | null>(null);
+  const [eqSaveDlg, setEqSaveDlg] = useState<HTMLElement | null>(null);
+  const [myEqs, setMyEqs] = useState<MyEq[]>(loadMyEqs);
+  const eqApi = useRef<EqApi | null>(null);
+  const eqStart = useRef('');
+  const eqRelayout = useRef(0);
+  const caretAfter = (el: Element) => {
+    const s = window.getSelection(); if (!s) return;
+    const r = document.createRange(); r.setStartAfter(el); r.collapse(true);
+    s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
+  };
+  const openEq = (el: HTMLElement) => {
+    if (eqSel === el) { eqApi.current?.focus(); return; }
+    if (eqSel) closeEq('blur');
+    el.classList.add('eq-on');
+    eqStart.current = eqSigOf(el);
+    setEqSel(el);
+    setRequestTab({ id: 'eqtab', n: Date.now() });
+  };
+  const closeEq = (how: 'enter' | 'esc' | 'delete' | 'blur') => {
+    const el = eqSel;
+    setEqSel(null); eqApi.current = null;
+    if (!el) return;
+    el.classList.remove('eq-on');
+    if (!el.isConnected) return;
+    if (how === 'delete' || !(el.dataset.lin ?? '').trim()) {
+      // phương trình trống khi thoát (hoặc Backspace khi trống) → gỡ khung như khi xóa hết trong Word
+      const par = el.parentElement, prev = el.previousSibling;
+      el.remove();
+      if (par && !(par.textContent ?? '').trim() && !par.querySelector('img,.eq,.kobj,.chart,br')) par.innerHTML = '<br>';
+      if (how !== 'blur' && par) { bodyRef.current?.focus(); const s = window.getSelection(); const r = document.createRange(); if (prev && prev.isConnected) r.setStartAfter(prev); else r.setStart(par, 0); r.collapse(true); s?.removeAllRanges(); s?.addRange(r); savedRange.current = r.cloneRange(); }
+      afterChange(); return;
+    }
+    if (how !== 'blur') { bodyRef.current?.focus(); caretAfter(el); }
+    if (eqSigOf(el) !== eqStart.current) afterChange();
+  };
+  const eqInput = (lin: string) => {
+    const el = eqSel; if (!el) return;
+    el.dataset.lin = lin; renderEq(el);
+    window.clearTimeout(eqRelayout.current);
+    eqRelayout.current = window.setTimeout(() => relayoutRef.current(), 300);
+  };
+  /** Chèn › Phương trình (Alt+=): đoạn trống → phương trình Hiển thị (riêng một dòng, căn giữa); giữa chữ → Cùng dòng */
+  const insertEquation = (lin = '', forceDisp?: boolean) => {
+    if (protect === 'readonly' || protect === 'comments') { notify('Tài liệu đang được bảo vệ, không chèn được phương trình.'); return; }
+    if (eqSel) closeEq('blur');
+    restore();
+    const s = window.getSelection();
+    if (!s?.rangeCount || !editorOf(s.anchorNode)) { notify('Hãy đặt con trỏ trong tài liệu ở chỗ cần chèn phương trình.'); return; }
+    const r = s.getRangeAt(0);
+    if (!r.collapsed) r.deleteContents();
+    const at = r.startContainer.nodeType === 1 ? (r.startContainer as Element) : r.startContainer.parentElement;
+    const blk = at?.closest('p,h1,h2,h3,h4,h5,h6,li,td,th');
+    const emptyPara = !!blk && !(blk.textContent ?? '').replace(/[\u200b\s]/g, '') && !blk.querySelector('img,.eq,.kobj,.chart,table');
+    const disp = forceDisp ?? emptyPara;
+    const tmp = document.createElement('span'); tmp.innerHTML = eqHtml(lin, disp);
+    const el = tmp.firstElementChild as HTMLElement;
+    if (emptyPara && blk) { blk.querySelectorAll('br').forEach((b) => b.remove()); blk.appendChild(el); } else r.insertNode(el);
+    caretAfter(el);
+    afterChange();
+    openEq(el);
+  };
+  const eqIns = (text: string) => { if (eqApi.current) eqApi.current.insert(text); else insertEquation(text); };
+  const eqTargets = (all: boolean) => (all ? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('.eq') ?? []) : eqSel ? [eqSel] : []);
+  /** Chuyển đổi: Chuyên nghiệp (dạng dựng sẵn 2 chiều) ↔ Tuyến tính (một dòng chữ) như Word */
+  const eqSetView = (view: 'pro' | 'lin', all = false, el?: HTMLElement) => {
+    const list = el ? [el] : eqTargets(all);
+    if (!list.length) return;
+    list.forEach((x) => { if (view === 'lin') x.dataset.view = 'lin'; else delete x.dataset.view; renderEq(x); });
+    afterChange();
+  };
+  /** Đổi thành Hiển thị (đưa phương trình ra một đoạn riêng) / Cùng dòng */
+  const eqSetDisp = (el: HTMLElement, disp: boolean) => {
+    if (disp) {
+      const blk = el.closest('p,h1,h2,h3,h4,h5,h6,li');
+      if (blk && blk.firstChild && blk.lastChild) {
+        const has = (f: DocumentFragment) => !!(f.textContent ?? '').replace(/[\u200b\s]/g, '') || !!(f as unknown as Element).querySelector?.('img,.eq,.kobj,.chart');
+        const rb = document.createRange(); rb.setStartBefore(blk.firstChild); rb.setEndBefore(el);
+        const ra = document.createRange(); ra.setStartAfter(el); ra.setEndAfter(blk.lastChild);
+        const fb = rb.extractContents(), fa = ra.extractContents();
+        const mk = (f: DocumentFragment) => { const c = blk.cloneNode(false) as HTMLElement; c.removeAttribute('id'); c.appendChild(f); return c; };
+        if (has(fb)) blk.before(mk(fb));
+        if (has(fa)) blk.after(mk(fa));
+      }
+      el.classList.add('disp');
+    } else { el.classList.remove('disp'); delete el.dataset.jc; }
+    renderEq(el);
+    afterChange();
+  };
+  const eqSetJc = (el: HTMLElement, jc: EqJc) => { if (jc === 'centerGroup') delete el.dataset.jc; else el.dataset.jc = jc; afterChange(); };
+  const eqDelete = (el: HTMLElement) => { if (eqSel === el) { setEqSel(null); eqApi.current = null; } const par = el.parentElement; el.remove(); if (par && !(par.textContent ?? '').trim() && !par.querySelector('img,.eq,.kobj,.chart,br')) par.innerHTML = '<br>'; afterChange(); };
+  const eqJcMenu = (el: HTMLElement): MenuItem[] => ([['centerGroup', 'Giữa theo nhóm'], ['center', 'Giữa'], ['left', 'Trái'], ['right', 'Phải']] as const).map(([k, l]) => ({ label: l, icon: lucideMenuIcon(k === 'left' ? AlignLeft : k === 'right' ? AlignRight : AlignCenter), checked: (el.dataset.jc ?? 'centerGroup') === k, disabled: !el.classList.contains('disp'), onClick: () => eqSetJc(el, k) }));
+  /** menu Phương trình ▾ (Chèn và tab Phương trình): có sẵn, của tôi, chèn mới, lưu vùng chọn */
+  const eqGallery = (): MenuItem[] => [
+    { header: true, label: 'Có sẵn' },
+    ...BUILTIN_EQ.map((q) => ({ label: q.name, preview: <MathPrev lin={q.lin} />, onClick: () => insertEquation(q.lin) })),
+    ...(myEqs.length ? [{ header: true, label: 'Phương trình của tôi' } as MenuItem, ...myEqs.map((q, i) => ({ label: q.name, preview: <MathPrev lin={q.lin} disp={q.disp} />, onClick: () => insertEquation(q.lin, q.disp), ctx: () => [{ label: 'Chèn phương trình', onClick: () => insertEquation(q.lin, q.disp) }, { label: 'Xóa khỏi bộ sưu tập', icon: lucideMenuIcon(Trash2), onClick: () => { const v = myEqs.filter((_, k) => k !== i); setMyEqs(v); saveMyEqs(v); } }] }))] : []),
+    { sep: true },
+    { label: 'Chèn phương trình mới', icon: lucideMenuIcon(Sigma), shortcut: 'Alt+=', onClick: () => insertEquation() },
+    { label: 'Lưu vùng chọn vào bộ sưu tập phương trình…', icon: lucideMenuIcon(Save), disabled: !eqSel, onClick: () => eqSel && setEqSaveDlg(eqSel) },
+  ];
+  /** menu chuột phải / nút ▾ của khung phương trình (như Word) */
+  const eqMenu = (el: HTMLElement): MenuItem[] => [
+    { label: 'Sửa phương trình', icon: lucideMenuIcon(PencilLine), onClick: () => openEq(el) },
+    { label: 'Lưu làm phương trình mới…', icon: lucideMenuIcon(Save), onClick: () => setEqSaveDlg(el) },
+    { sep: true },
+    { label: 'Chuyên nghiệp', icon: lucideMenuIcon(EqIcons.professional), checked: el.dataset.view !== 'lin', onClick: () => eqSetView('pro', false, el) },
+    { label: 'Tuyến tính', icon: lucideMenuIcon(EqIcons.linear), checked: el.dataset.view === 'lin', onClick: () => eqSetView('lin', false, el) },
+    el.classList.contains('disp')
+      ? { label: 'Đổi thành Cùng dòng', icon: lucideMenuIcon(EqIcons.inline), onClick: () => eqSetDisp(el, false) }
+      : { label: 'Đổi thành Hiển thị', icon: lucideMenuIcon(EqIcons.display), onClick: () => eqSetDisp(el, true) },
+    { label: 'Căn lề phương trình', icon: lucideMenuIcon(AlignCenter), disabled: !el.classList.contains('disp'), sub: () => eqJcMenu(el) },
+    { sep: true },
+    { label: 'Xóa phương trình', icon: lucideMenuIcon(Trash2), onClick: () => eqDelete(el) },
+  ];
   const mmSetRec = (i: number) => setMm((x) => ({ ...x, preview: true, rec: Math.max(0, Math.min(mmRows.length - 1, i)) }));
   const mmFind = (q: string, field: string | null) => {
     const d = mm.data; if (!d || !mmRows.length) return false;
@@ -2450,6 +2569,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       return false;
     }
     if (!c && !al && !sh && e.key === 'F4') { repeatRef.current?.(); return true; }
+    if (al && !c && !sh && code === 'Equal') { insertEquation(); return true; } // Alt+= chèn phương trình
     return false;
   };
 
@@ -2573,6 +2693,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
       items.push({ sep: true });
+    }
+    const eqEl = t.closest('.eq') as HTMLElement | null;
+    if (eqEl && (bodyRef.current?.contains(eqEl) || coverRef.current?.contains(eqEl))) {
+      items.push({ header: true, label: 'Phương trình' }, ...eqMenu(eqEl), { sep: true });
     }
     const mfEl = t.closest('.mf[data-mf]') as HTMLElement | null;
     if (mfEl && (bodyRef.current?.contains(mfEl) || coverRef.current?.contains(mfEl))) {
@@ -2947,7 +3071,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           [sm({ id: 'pnum', label: 'Số trang', icon: Hash, menu: pnumMenu })],
         )] },
         { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertHTML('<div class="textbox">Hộp văn bản</div><p><br></p>') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
-        { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'eq', label: 'Phương trình', icon: Sigma, onClick: soon('Phương trình (P2)') }), big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setDialog('symbol') })] },
+        { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'eq', label: 'Phương trình', icon: Sigma, shortcut: 'Alt+=', tip: 'Chèn phương trình toán học (Alt+=). Mũi tên: phương trình có sẵn, Phương trình của tôi.', onClick: () => insertEquation(), menu: eqGallery }), big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setDialog('symbol') })] },
       ],
     },
     {
@@ -3253,6 +3377,27 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         big({ id: 'olayout', label: 'Bố trí', icon: Scaling, onClick: () => selObjs[0] && setObjDlg(selObjs[0]) }),
         big({ id: 'odel', label: 'Xóa', icon: Trash2, shortcut: 'Delete', onClick: () => { selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); } }),
       ] },
+    ] });
+  }
+  if (eqSel) {
+    const el = eqSel;
+    const disp = el.classList.contains('disp');
+    tabs.push({ id: 'eqtab', label: 'Phương trình', keytip: 'JE', contextual: true, groups: [
+      { id: 'eqtools', label: 'Công cụ', items: [
+        big({ id: 'eqgal', label: 'Phương trình', icon: Sigma, tip: 'Chèn phương trình có sẵn hoặc phương trình mới', menu: eqGallery }),
+        stack(
+          [sm({ id: 'eqpro', label: 'Chuyên nghiệp', icon: EqIcons.professional, active: el.dataset.view !== 'lin', tip: 'Hiển thị phương trình dạng dựng sẵn hai chiều (phân số, căn, chỉ số…)', onClick: () => eqSetView('pro'), menu: () => [{ label: 'Phương trình hiện tại – Chuyên nghiệp', onClick: () => eqSetView('pro') }, { label: 'Tất cả phương trình – Chuyên nghiệp', onClick: () => eqSetView('pro', true) }] })],
+          [sm({ id: 'eqlin', label: 'Tuyến tính', icon: EqIcons.linear, active: el.dataset.view === 'lin', tip: 'Hiển thị phương trình thành một dòng chữ (dạng tuyến tính) để sửa nhanh', onClick: () => eqSetView('lin'), menu: () => [{ label: 'Phương trình hiện tại – Tuyến tính', onClick: () => eqSetView('lin') }, { label: 'Tất cả phương trình – Tuyến tính', onClick: () => eqSetView('lin', true) }] })],
+          [sm({ id: 'eqtext', label: 'Văn bản thường', icon: EqIcons.normalText, tip: 'Gõ chữ thường (không nghiêng) trong phương trình: chèn cặp ngoặc kép "…"', onClick: () => eqIns('""') })],
+        ),
+        stack(
+          [sm({ id: 'eqdisp', label: disp ? 'Đổi thành Cùng dòng' : 'Đổi thành Hiển thị', icon: disp ? EqIcons.inline : EqIcons.display, tip: disp ? 'Đặt phương trình nằm cùng dòng với chữ' : 'Đưa phương trình ra một đoạn riêng, căn giữa', onClick: () => eqSetDisp(el, !disp) })],
+          [sm({ id: 'eqjc', label: 'Căn lề', icon: AlignCenter, disabled: !disp, tip: 'Căn lề phương trình Hiển thị', menu: () => eqJcMenu(el) })],
+          [sm({ id: 'eqsave', label: 'Lưu phương trình', icon: Save, tip: 'Lưu làm phương trình mới (Chèn › Phương trình › Phương trình của tôi)', onClick: () => setEqSaveDlg(el) })],
+        ),
+      ] },
+      { id: 'eqsym', label: 'Ký hiệu', items: [{ type: 'gallery', cls: 'gal-sym', width: 300, entries: Array.from(EQ_SYMBOLS[0].chars).map((ch) => ({ label: ch, title: ch, preview: <span className="eq-sym">{ch}</span>, onClick: () => eqIns(ch) })), more: () => symMenu(eqIns) }] },
+      { id: 'eqstruct', label: 'Cấu trúc', items: EQ_STRUCTS.map((st) => big({ id: 'eqs-' + st.id, label: st.label, icon: st.icon, tip: st.tip, menu: () => structMenu(st, eqIns), menuCols: 3 })) },
     ] });
   }
   if (inTable) {
@@ -3799,6 +3944,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             const t = e.target as HTMLElement;
             if (!e.shiftKey && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;
+            const eqEl = t.closest('.eq') as HTMLElement | null;
+            if (eqEl && !ppMode && (bodyRef.current?.contains(eqEl) || coverRef.current?.contains(eqEl))) {
+              if (e.button === 0) { e.preventDefault(); openEq(eqEl); }
+              return;
+            }
+            if (eqSel) closeEq('blur');
             const o = ppMode ? null : objOf(t);
             if (o) {
               const add = e.ctrlKey || e.metaKey || e.shiftKey;
@@ -3814,6 +3965,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
+        {eqSel && <EqEditor el={eqSel} api={eqApi} onInput={eqInput} onDone={closeEq} />}
+        {eqSaveDlg && <EqSaveDialog lin={eqSaveDlg.dataset.lin ?? ''} disp={eqSaveDlg.classList.contains('disp')} onClose={() => setEqSaveDlg(null)} onSave={(name) => { const v = [...myEqs.filter((q) => q.name !== name), { name, lin: eqSaveDlg.dataset.lin ?? '', disp: eqSaveDlg.classList.contains('disp') }]; setMyEqs(v); saveMyEqs(v); setEqSaveDlg(null); notify(`Đã lưu phương trình "${name}" vào Chèn › Phương trình › Phương trình của tôi.`); }} />}
         {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}
         {view === 'read' && (

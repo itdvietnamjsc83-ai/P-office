@@ -1834,3 +1834,23 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .draw-tbl-layer { background: transparent; touch-action: none; }
 .draw-tbl-prev { position: absolute; border: 1px dashed #111; pointer-events: none; }
 .draw-tbl-prev.line { border-width: 1px 0 0 1px; }
+/* Phương trình (L8): khung như Word – nền xanh nhạt khi đang sửa; Hiển thị = một dòng riêng căn giữa (data-jc trái/phải) */
+.ed .eq { display: inline-block; padding: 0 2px; border-radius: 2px; cursor: default; vertical-align: middle; font-style: normal; text-indent: 0; }
+.ed .eq math, .eq-prev math { font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'Times New Roman', serif; font-size: 1.08em; }
+.ed .eq.disp { display: block; text-align: center; margin: 2px 0; }
+.ed .eq.disp[data-jc='left'] { text-align: left; }
+.ed .eq.disp[data-jc='right'] { text-align: right; }
+.ed .eq:hover { background: rgba(60, 129, 181, 0.07); }
+.ed .eq.eq-on { background: rgba(60, 129, 181, 0.12); outline: 1px solid #9dbcd8; }
+.ed .eq .eq-ph { color: #6b7280; font-style: italic; }
+.ed .eq .eq-lin { font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; font-style: italic; white-space: pre-wrap; }
+.eq math .ph, .eq-prev math .ph { color: #94a3b8; }
+.eq-editor { position: fixed; z-index: 60; width: 460px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
+.eq-input { width: 100%; box-sizing: border-box; padding: 5px 8px; font: 15px 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; border: 1px solid #9dbcd8; border-radius: 4px; outline: none; }
+.eq-input:focus { border-color: var(--acc); box-shadow: 0 0 0 2px rgba(60, 129, 181, 0.18); }
+.eq-hint { margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.eq-prev { display: inline-block; padding: 4px 8px; color: #111; background: #fff; min-width: 90px; text-align: center; }
+.eq-sym { font: 15px 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; }
+.gal-sym .rb-gallery { gap: 1px; padding: 2px; height: 72px; }
+.gal-sym .gal-item { min-width: 0; width: 23px; max-width: 23px; height: 23px; padding: 0; text-align: center; line-height: 21px; background: var(--panel); }
+.eq-save-prev { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 4px; text-align: center; background: #fff; }

@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
 import { lhCss, lhWord } from './lineh';
@@ -54,6 +55,19 @@ const keepObj = (c: Ctx, el: Element, kind: string, label: string, extra = ''): 
   c.objs[id] = ser(el);
   unsup(c, kind);
   return `<span class="kobj" contenteditable="false" data-kobj="${id}" title="${escHtml(kind)} – giữ nguyên khi lưu"${extra}>${label}</span>`;
+};
+/** Phương trình OMML (m:oMath / m:oMathPara) → khung phương trình sửa được; giữ XML gốc để ghi lại nguyên vẹn khi chưa sửa */
+const eqFromOmml = (c: Ctx, el: Element): string => {
+  const id = 'k' + (Object.keys(c.objs).length + 1);
+  c.objs[id] = ser(el);
+  const disp = el.localName === 'oMathPara';
+  let lin = '';
+  try { lin = toLinear(fromOmml(el)).trim(); } catch { lin = (el.textContent ?? '').trim(); }
+  const pr = disp ? Array.from(el.children).find((k) => k.localName === 'oMathParaPr') : undefined;
+  const jcEl = pr ? Array.from(pr.children).find((k) => k.localName === 'jc') : undefined;
+  const jc0 = jcEl?.getAttribute('m:val') ?? '';
+  const jc = jc0 === 'centerGroup' ? '' : jc0;
+  return eqHtml(lin, disp, ` data-kobj="${id}" data-orig="${escHtml(eqSig(lin, disp, jc))}"${jc ? ` data-jc="${escHtml(jc)}"` : ''}`);
 };
 const styleCss = (m: Record<string, string>) => Object.entries(m).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => `${k}:${v}`).join(';');
 
@@ -413,7 +427,7 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
       const content = ln === 'sdt' ? kid(n, 'sdtContent') : n;
       convertRuns(c, Array.from((content ?? n).children), pStyle, base, flow, state); continue;
     }
-    if (ln === 'oMath' || ln === 'oMathPara') { flow.out.push(keepObj(c, n, 'Công thức toán', `<i>${escHtml(n.textContent ?? '')}</i>`)); continue; }
+    if (ln === 'oMath' || ln === 'oMathPara') { flow.out.push(eqFromOmml(c, n)); continue; }
     if (ln === 'AlternateContent') { flow.out.push(altContentHtml(c, n)); continue; }
     if (ln === 'proofErr' || ln === 'bookmarkEnd' || ln === 'commentReference' || ln === 'rPr' || ln === 'pPr' || ln === 'permStart' || ln === 'permEnd') continue;
     if (ln === 'subDoc' || ln === 'contentPart') { flow.out.push(keepObj(c, n, 'Thành phần khác', '▫')); continue; }
@@ -706,7 +720,7 @@ function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
     else if (ln === 'tbl') convertTable(c, n, b);
     else if (ln === 'sdt') { unsup(c, 'Điều khiển nội dung (hiển thị nội dung bên trong)'); convertBlocks(c, Array.from(kid(n, 'sdtContent')?.children ?? []), b); }
     else if (ln === 'customXml' || ln === 'smartTag') convertBlocks(c, Array.from(n.children), b);
-    else if (ln === 'oMathPara' || ln === 'oMath') b.raw(`<p>${keepObj(c, n, 'Công thức toán', `<i>${escHtml(n.textContent ?? '')}</i>`)}</p>`);
+    else if (ln === 'oMathPara' || ln === 'oMath') b.raw(`<p>${eqFromOmml(c, n)}</p>`);
     else if (ln === 'AlternateContent') b.raw(`<p>${altContentHtml(c, n)}</p>`);
     else if (ln === 'bookmarkStart') { const nm = at(n, 'name'); if (nm && nm !== '_GoBack') b.raw(`<a id="${escHtml(nm)}" class="bm"></a>`); }
     else if (ln === 'sectPr' || ln === 'bookmarkEnd' || ln === 'tcPr' || ln === 'tblPr' || ln === 'tblGrid' || ln === 'trPr' || ln === 'proofErr' || ln === 'permStart' || ln === 'permEnd' || ln === 'commentRangeStart' || ln === 'commentRangeEnd') { if (ln === 'commentRangeStart') { const id = at(n, 'id') ?? ''; c.openCmts.add(id); c.cmtQuote.set(id, ''); } if (ln === 'commentRangeEnd') c.openCmts.delete(at(n, 'id') ?? ''); }

@@ -37,6 +37,8 @@ export function autoCorrect(s: string): string {
 }
 
 // ---------------- phân tích dạng tuyến tính ----------------
+/** ký hiệu đứng làm toán hạng (dính liền được: ∂y/∂x, 2∞) – ô giữ chỗ ⬚ cũng vậy */
+const OPERAND_SYM = PH + '∂∞∅∇ℏ';
 type Tok = { k: 'n' | 'i' | 'o' | 'f' | 'acc' | 'tx'; v: string };
 function lex(src: string): Tok[] {
   const s = autoCorrect(src);
@@ -54,7 +56,7 @@ function lex(src: string): Tok[] {
       if (f && (m === f || !FUNCS.includes(m))) { out.push({ k: 'f', v: f }); i += f.length; continue; }
       out.push({ k: 'i', v: ch }); i++; continue;
     }
-    if (/\p{L}/u.test(ch)) { out.push({ k: 'i', v: ch }); i++; continue; }
+    if (/\p{L}/u.test(ch) || OPERAND_SYM.includes(ch)) { out.push({ k: 'i', v: ch }); i++; continue; }
     out.push({ k: 'o', v: ch }); i++;
   }
   return out;
@@ -134,7 +136,7 @@ export function parseLinear(src: string): M {
   function primary(ends: string[]): M | null {
     const t = peek(); if (!t) return null;
     if (t.k === 'n' || t.k === 'i' || t.k === 'tx') { p++; return { t: t.k, v: t.v }; }
-    if (t.k === 'acc') { p++; const e = primary(ends) ?? ({ t: 'i', v: PH } as M); return { t: 'acc', ch: t.v, e: unwrap(e) }; }
+    if (t.k === 'acc') { p++; skipSp(); const e = primary(ends) ?? ({ t: 'i', v: PH } as M); return { t: 'acc', ch: t.v, e: unwrap(e) }; }
     if (t.k === 'f') return factor(ends);
     const v = t.v;
     if (v === '√' || v === '∛' || v === '∜') {
@@ -182,20 +184,33 @@ export function parseLinear(src: string): M {
 // ---------------- dạng tuyến tính từ cây (khi đọc OMML) ----------------
 const simple = (m: M) => m.t === 'n' || m.t === 'i' || (m.t === 'scr') || m.t === 'delim' || m.t === 'rad' || m.t === 'acc' || (m.t === 'row' && m.k.length === 1);
 const wrapL = (m: M) => (simple(m) ? toLinear(m) : `(${toLinear(m)})`);
+/** phần tử "dính liền" được thành toán hạng (2a, x^2, (…)) */
+const glueable = (m: M) => m.t !== 'o' && m.t !== 'nary' && m.t !== 'func' && m.t !== 'frac' && m.t !== 'row';
+/** tử/mẫu số: "2a" không cần ngoặc như UnicodeMath */
+const wrapF = (m: M) => (m.t === 'row' && m.k.length > 1 && m.k.every(glueable) && m.k.every((x, i) => i === 0 || !(x.t === 'n' && m.k[i - 1].t === 'n')) ? toLinear(m) : wrapL(m));
 export function toLinear(m: M): string {
   switch (m.t) {
-    case 'row': return m.k.map(toLinear).join('');
+    case 'row': {
+      // dấu cách giữ ranh giới phân số: "1/2 (α±β)" khác "1/2(α±β)"; "3 a/b" khác "3a/b" (toán hạng dính liền)
+      let out = '';
+      m.k.forEach((x, i) => {
+        const prev = m.k[i - 1];
+        if (prev && ((prev.t === 'frac' && x.t !== 'o') || (x.t === 'frac' && glueable(prev)) || ((prev.t === 'nary' || prev.t === 'func') && x.t !== 'o'))) out += ' ';
+        out += toLinear(x);
+      });
+      return out;
+    }
     case 'n': case 'i': return m.v;
     case 'o': return m.v === '−' ? '-' : m.v;
     case 'tx': return `"${m.v}"`;
-    case 'frac': return `${wrapL(m.a)}${m.nobar ? '¦' : '/'}${wrapL(m.b)}`;
+    case 'frac': return `${wrapF(m.a)}${m.nobar ? '¦' : '/'}${wrapF(m.b)}`;
     case 'scr': return `${m.base.t === 'scr' || m.base.t === 'frac' ? `(${toLinear(m.base)})` : toLinear(m.base)}${m.sub ? '_' + wrapL(m.sub) : ''}${m.sup ? '^' + wrapL(m.sup) : ''}`;
     case 'rad': return m.deg ? (m.deg.t === 'n' && m.deg.v === '3' ? '∛' + wrapL(m.e) : `√(${toLinear(m.deg)}&${toLinear(m.e)})`) : '√' + wrapL(m.e);
     case 'nary': return `${m.op}${m.sub ? '_' + wrapL(m.sub) : ''}${m.sup ? '^' + wrapL(m.sup) : ''} ${wrapL(m.e)}`;
     case 'delim': return `${m.o}${toLinear(m.e)}${m.c}`;
     case 'mat': return `■(${m.rows.map((r) => r.map(toLinear).join('&')).join('@')})`;
     case 'func': return `${m.name}${m.sub ? '_' + wrapL(m.sub) : ''} ${m.e.t === 'delim' ? toLinear(m.e) : wrapL(m.e)}`.replace(/ \(/, '(');
-    case 'acc': { const k = Object.entries(ACC).find(([, v]) => v === m.ch)?.[0] ?? 'hat'; return `\\${k}${wrapL(m.e)}`; }
+    case 'acc': { const k = Object.entries(ACC).find(([, v]) => v === m.ch)?.[0] ?? 'hat'; return `\\${k} ${wrapL(m.e)}`; }
   }
 }
 
@@ -226,7 +241,8 @@ export function toMathML(m: M): string {
   };
   return r(m);
 }
-export const mathHtml = (lin: string, display = false) => `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ''}>${toMathML(parseLinear(lin.trim() || PH))}</math>`;
+/** MathML để hiển thị; dạng Hiển thị dùng displaystyle (khung ngoài tự căn lề như Word), không dùng display="block" để căn trái/phải được */
+export const mathHtml = (lin: string, display = false) => { const b = toMathML(parseLinear(lin.trim() || PH)); return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' displaystyle="true"><mstyle displaystyle="true">' + b + '</mstyle>' : '>' + b}</math>`; };
 
 // ---------------- OMML (DOCX) ----------------
 const isFn = (v: string) => FUNCS.includes(v);
@@ -253,7 +269,8 @@ export function toOmml(m: M): string {
   };
   return `<m:oMath>${o(m)}</m:oMath>`;
 }
-export const ommlOf = (lin: string, display = false) => { const x = toOmml(parseLinear(lin.trim() || PH)); return display ? `<m:oMathPara>${x}</m:oMathPara>` : x; };
+/** jc: căn lề phương trình Hiển thị (centerGroup | center | left | right) như m:oMathParaPr/m:jc */
+export const ommlOf = (lin: string, display = false, jc = '') => { const x = toOmml(parseLinear(lin.trim() || PH)); return display ? `<m:oMathPara>${jc && jc !== 'centerGroup' ? `<m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>` : ''}${x}</m:oMathPara>` : x; };
 
 /** OMML (phần tử m:oMath / m:oMathPara) → cây */
 export function fromOmml(el: Element): M {
@@ -271,7 +288,7 @@ export function fromOmml(el: Element): M {
     const out: M[] = [];
     for (const m of s.matchAll(/[0-9]+(?:[.,][0-9]+)?|\p{L}|[^\p{L}0-9]/gu)) {
       const v = m[0];
-      out.push(/^[0-9]/.test(v) ? { t: 'n', v } : /\p{L}/u.test(v) ? { t: 'i', v } : { t: 'o', v: v === '-' ? '−' : v });
+      out.push(/^[0-9]/.test(v) ? { t: 'n', v } : /\p{L}/u.test(v) || OPERAND_SYM.includes(v) ? { t: 'i', v } : { t: 'o', v: v === '-' ? '−' : v });
     }
     return out;
   };
@@ -329,3 +346,17 @@ export const BUILTIN_EQ: { name: string; lin: string }[] = [
   { name: 'Tích phân xác định', lin: '∫_a^b f(x) dx=F(b)-F(a)' },
   { name: 'Giới hạn', lin: 'lim_(n→∞) (1+1/n)^n=e' },
 ];
+
+// ---------------- khung phương trình trong tài liệu (dùng chung Writer + đọc DOCX) ----------------
+export const EQ_PH_TEXT = 'Nhập phương trình tại đây.';
+/** nội dung hiển thị của khung phương trình: Chuyên nghiệp (MathML) hoặc Tuyến tính (chữ) */
+export function eqInner(lin: string, disp: boolean, view?: string): string {
+  if (!lin.trim()) return `<span class="eq-ph">${EQ_PH_TEXT}</span>`;
+  if (view === 'lin') return `<span class="eq-lin">${ex(lin)}</span>`;
+  try { return mathHtml(lin, disp); } catch { return `<span class="eq-lin">${ex(lin)}</span>`; }
+}
+/** khung phương trình; extra = thuộc tính thêm (data-kobj, data-orig, data-jc… khi đọc DOCX) */
+export const eqHtml = (lin: string, disp = false, extra = '') =>
+  `<span class="eq${disp ? ' disp' : ''}" contenteditable="false" data-lin="${ex(lin)}"${extra}>${eqInner(lin, disp)}</span>`;
+/** dấu vân tay để biết phương trình đọc từ DOCX đã đổi chưa (chưa đổi → ghi lại XML gốc) */
+export const eqSig = (lin: string, disp: boolean, jc: string) => `${lin}|${disp ? 'd' : 'i'}|${jc}`;

@@ -145,7 +145,7 @@ function restoreSel(ed: HTMLElement, sv: { a: number; f: number } | null) {
 
 /* ---------- đo dòng ---------- */
 type Line = { top: number; bottom: number };
-const INLINE_OBJ = 'img, .kobj, .shape, .chart, .tabst';
+const INLINE_OBJ = 'img, .kobj, .eq, .shape, .chart, .tabst';
 /** Các dòng chữ (tọa độ theo flow) của một khối, gồm cả khối con; bỏ qua ô trống */
 function linesOf(el: HTMLElement, fr: DOMRect, z: number): Line[] {
   const rects: { top: number; bottom: number }[] = [];
