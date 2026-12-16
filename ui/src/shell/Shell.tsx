@@ -438,12 +438,14 @@ function Backstage(props: {
   );
   const hour = new Date().getHours();
   const greet = hour < 11 ? 'Chào buổi sáng' : hour < 13 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
-  const [printer, setPrinter] = useState(() => { try { return localStorage.getItem('poffice.print.printer') ?? 'default'; } catch { return 'default'; } });
+  const [printer, setPrinter] = useState(() => { try { return localStorage.getItem('poffice.print.printer') ?? 'auto'; } catch { return 'auto'; } });
   const pickPrinter = (v: string) => { setPrinter(v); try { localStorage.setItem('poffice.print.printer', v); } catch { /* bỏ qua */ } };
   const [popts, setPopts0] = useState<PrintOpts>(loadPrintOpts);
   const setPopts = (o: PrintOpts) => { setPopts0(o); savePrintOpts(o); };
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   useEffect(() => { if (props.page === 'print') void listPrinters().then(setPrinters); }, [props.page]);
+  // Máy in đang dùng: lựa chọn đã lưu nếu còn; chưa chọn / máy in cũ không còn → máy in mặc định của máy tính (như Word)
+  const curPrinter = printer === 'pdf' || printer === 'default' || printers.some((x) => 'printer:' + x.name === printer) ? printer : printers[0] ? 'printer:' + printers[0].name : 'default';
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
@@ -536,10 +538,10 @@ function Backstage(props: {
           <div className="print-page">
             <div className="print-settings">
               <h1>In</h1>
-              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(printer === 'pdf' ? 'pdf' : 'print', { ...popts, printer: printer.startsWith('printer:') ? printer.slice(8) : undefined }); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
-                <Printer size={18} /> {printer === 'pdf' ? 'Lưu PDF' : 'In'}
+              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(curPrinter === 'pdf' ? 'pdf' : 'print', { ...popts, printer: curPrinter.startsWith('printer:') ? curPrinter.slice(8) : undefined }); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
+                <Printer size={18} /> {curPrinter === 'pdf' ? 'Lưu PDF' : 'In'}
               </button>
-              <PrintPanel opts={popts} setOpts={setPopts} printer={printer} setPrinter={pickPrinter} printers={printers} hasCur={props.printCur} />
+              <PrintPanel opts={popts} setOpts={setPopts} printer={curPrinter} setPrinter={pickPrinter} printers={printers} hasCur={props.printCur} />
               {props.printSettings && <div className="po-sect">Trang và bố cục</div>}
               {props.printSettings}
             </div>
@@ -551,7 +553,7 @@ function Backstage(props: {
             <h1>Xuất</h1>
             <div className="info-card wide">
               <b>Tạo tài liệu PDF</b>
-              <p>Dựng PDF từ đúng bố cục trang đang hiển thị (khổ giấy, lề, đầu/chân trang). Hộp thoại in của hệ thống mở ra: chọn “Lưu thành PDF” rồi đặt tên tệp.</p>
+              <p>Dựng PDF từ đúng bố cục trang đang hiển thị (khổ giấy, lề, đầu/chân trang). {isDesktop() ? 'Chọn nơi lưu, P.Office dựng tệp PDF ngay, không qua hộp thoại in.' : 'Hộp thoại in của hệ thống mở ra: chọn “Lưu thành PDF” rồi đặt tên tệp.'}</p>
               <button className="btn primary" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint('pdf'); } else notify('Đã xuất PDF (bản dựng giao diện)'); }}>Xuất PDF</button>
             </div>
             <div className="info-card wide"><b>Đổi định dạng tệp</b><p>DOCX, DOTX, RTF, TXT · XLSX, CSV · PPTX, PNG/JPG.</p></div>

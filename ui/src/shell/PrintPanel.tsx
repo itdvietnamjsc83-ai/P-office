@@ -38,7 +38,8 @@ const oddFrontIcon = S(<>{sheet(0.8, 2.5, 6, 9)}{sheet(9.2, 2.5, 6, 9)}{num('Bì
 const printerIcon = S(<><rect x={4} y={1.5} width={8} height={4} rx={0.6} stroke={D} strokeWidth={1} /><rect x={1.5} y={5.5} width={13} height={6} rx={1.2} stroke={D} strokeWidth={1} fill="#fff" /><rect x={4} y={9.5} width={8} height={5} rx={0.5} fill="#fff" stroke={D} strokeWidth={1} /><circle cx={12} cy={7.6} r={0.7} fill={A} /></>);
 const pdfIcon = S(<>{sheet(3, 1.5, 10, 13)}{num('PDF', 8, 10.2, '#dc2626', 4.4)}</>);
 
-export interface PrinterInfo { name: string; isDefault?: boolean }
+export type { PrinterInfo } from './desktop';
+import type { PrinterInfo } from './desktop';
 
 export function PrintPanel(p: {
   opts: PrintOpts; setOpts: (o: PrintOpts) => void;
@@ -48,7 +49,8 @@ export function PrintPanel(p: {
   const o = p.opts;
   const set = (x: Partial<PrintOpts>) => p.setOpts({ ...o, ...x });
   const printerOpts = [
-    ...(p.printers.length ? p.printers.map((x) => ({ value: 'printer:' + x.name, label: x.name + (x.isDefault ? ' (mặc định)' : ''), icon: printerIcon })) : [{ value: 'default', label: 'Máy in hệ thống (chọn trong hộp thoại in)', icon: printerIcon }]),
+    ...p.printers.map((x) => ({ value: 'printer:' + x.name, label: (x.label || x.name) + (x.isDefault ? ' (mặc định)' : ''), icon: printerIcon })),
+    { value: 'default', label: p.printers.length ? 'Hộp thoại in của hệ thống…' : 'Máy in hệ thống (chọn trong hộp thoại in)', icon: printerIcon },
     { value: 'pdf', label: 'Lưu thành PDF', icon: pdfIcon },
   ];
   const duplex = o.duplex !== 'one';

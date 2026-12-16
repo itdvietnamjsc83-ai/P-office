@@ -6,6 +6,8 @@
 //! Giao diện gọi vỏ qua `window.__TAURI__.core.invoke` (xem ui/src/shell/desktop.ts);
 //! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
 
+mod native_print;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -28,6 +30,11 @@ struct Pending {
 /// Tài liệu in chờ cửa sổ in lấy về.
 #[derive(Default)]
 struct PrintJobs(Mutex<HashMap<String, String>>);
+
+/// Lệnh in trực tiếp / xuất PDF đang chạy: tùy chọn + kênh báo kết quả về lệnh `print_native`.
+type NativeSlot = (native_print::NativeJob, Option<tokio::sync::oneshot::Sender<Result<String, String>>>);
+#[derive(Default)]
+struct NativeJobs(Mutex<HashMap<String, NativeSlot>>);
 
 static SEQ: AtomicU32 = AtomicU32::new(1);
 
@@ -164,6 +171,81 @@ fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, t
     make_window(&app, &format!("print-{n}"), &hash, &format!("In – {title}"), 920.0, 760.0)
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Danh sách máy in của máy tính (bảng In › Máy in).
+#[tauri::command]
+async fn list_printers() -> Vec<native_print::PrinterInfo> {
+    tauri::async_runtime::spawn_blocking(native_print::list_printers).await.unwrap_or_default()
+}
+
+/// In thẳng tới máy in đã chọn hoặc xuất PDF ra tệp, không mở hộp thoại in.
+/// Mở cửa sổ in (hiển thị tài liệu), chờ cửa sổ đó dựng xong rồi trả kết quả: đường dẫn PDF / lời nhắn đã gửi máy in.
+/// Lỗi → cửa sổ in ở lại và chuyển sang nút "In…" (hộp thoại in của hệ điều hành).
+#[tauri::command]
+async fn print_native(
+    app: AppHandle,
+    jobs: tauri::State<'_, PrintJobs>,
+    nat: tauri::State<'_, NativeJobs>,
+    html: String,
+    job: native_print::NativeJob,
+) -> Result<String, String> {
+    let n = SEQ.fetch_add(1, Ordering::SeqCst);
+    let id = format!("n{n}");
+    let label = format!("print-{n}");
+    let title = format!("{} – {}", if job.mode == "pdf" { "Xuất PDF" } else { "In" }, job.title);
+    jobs.0.lock().unwrap().insert(id.clone(), html);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    nat.0.lock().unwrap().insert(id.clone(), (job, Some(tx)));
+    let w = make_window(&app, &label, &format!("__print:{id};native"), &title, 820.0, 640.0).map_err(|e| e.to_string())?;
+    {
+        // đóng cửa sổ in giữa chừng → hủy lệnh
+        let app2 = app.clone();
+        let id2 = id.clone();
+        w.on_window_event(move |ev| {
+            if let tauri::WindowEvent::Destroyed = ev {
+                app2.state::<NativeJobs>().0.lock().unwrap().remove(&id2);
+            }
+        });
+    }
+    let r = match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("Đã đóng cửa sổ in trước khi xong".into()),
+        Err(_) => Err("Quá thời gian chờ".into()),
+    };
+    if let Some(w) = app.get_webview_window(&label) {
+        match &r {
+            Ok(_) => {
+                let _ = w.close();
+            }
+            Err(e) => {
+                let msg = serde_json::to_string(e).unwrap_or_else(|_| "\"\"".into());
+                let _ = w.eval(&format!("window.__poNativeFail && window.__poNativeFail({msg})"));
+            }
+        }
+    }
+    r
+}
+
+/// Cửa sổ in gọi khi tài liệu đã hiển thị xong: dựng PDF / gửi máy in từ chính WebView của nó.
+#[tauri::command]
+fn native_render(window: WebviewWindow, app: AppHandle, nat: tauri::State<'_, NativeJobs>, id: String) -> Result<(), String> {
+    let job = nat.0.lock().unwrap().get(&id).map(|(j, _)| j.clone()).ok_or("Lệnh in không còn")?;
+    let finish = {
+        let app = app.clone();
+        let id = id.clone();
+        move |r: Result<String, String>| {
+            let slot = app.state::<NativeJobs>().0.lock().unwrap().remove(&id);
+            if let Some((_, Some(tx))) = slot {
+                let _ = tx.send(r);
+            }
+        }
+    };
+    let f2 = finish.clone();
+    if let Err(e) = native_print::render(&window, job, &id, Box::new(finish)) {
+        f2(Err(e));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -337,6 +419,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Pending { files: Mutex::new(args), ready: AtomicBool::new(false) })
         .manage(PrintJobs::default())
+        .manage(NativeJobs::default())
         .invoke_handler(tauri::generate_handler![
             take_pending_files,
             read_file,
@@ -345,6 +428,9 @@ pub fn run() {
             print_html,
             take_print,
             print_window,
+            list_printers,
+            print_native,
+            native_render,
             quit_app,
             capture_screen
         ])

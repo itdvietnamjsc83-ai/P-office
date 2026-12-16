@@ -1,14 +1,15 @@
 /* =====================================================================
    In và xuất PDF dùng chung: dựng một tài liệu HTML gồm các trang có kích
    thước giấy thật (mm), kèm toàn bộ CSS của ứng dụng, nạp vào iframe ẩn và
-   gọi bộ máy in của trình duyệt/WebView. Xuất PDF dùng cùng đường này
-   (chọn “Lưu thành PDF” trong hộp thoại in); bản đóng gói máy tính sẽ nối
-   thẳng vào in-ra-PDF của WebView ở Đợt 6.
+   gọi bộ máy in của trình duyệt/WebView. Bản web: xuất PDF = chọn “Lưu thành
+   PDF” trong hộp thoại in. Bản cài đặt: Xuất PDF hỏi nơi lưu rồi vỏ ứng dụng
+   dựng PDF thẳng ra tệp; in với máy in đã chọn ở bảng In gửi thẳng tới máy in
+   đó (không hộp thoại); lỗi → cửa sổ in ở lại với hộp thoại in của hệ thống.
    Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
 import { askChoice, notify } from './ui';
-import { isDesktop, printInWindow } from './desktop';
+import { baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
 import { arrange, manualPasses, sideHtml, type PageMeta, type PrintOpts, type Side } from './print-opts';
 
 export const PX_PER_MM = 96 / 25.4;
@@ -78,35 +79,65 @@ export function arrangeJob(job: PrintJob, o: PrintOpts) {
 /** In / xuất PDF theo tùy chọn của bảng In. In hai mặt thủ công: hai lượt (mặt trước, rồi mặt sau sau khi lật giấy). */
 export async function runPrint(job: PrintJob, mode: PrintMode, o?: PrintOpts): Promise<number> {
   if (!o) return printNow(job, mode);
+  // PDF là một tệp: số bản in chỉ áp dụng khi in ra giấy
+  if (mode === 'pdf') o = { ...o, copies: 1 };
   const { a, mk } = arrangeJob(job, o);
   if (a.error) { notify(a.error); return 0; }
   if (!a.count) { notify('Không có trang nào trong phạm vi đã chọn.'); return 0; }
   const note = a.aligned ? ` Đã tự chèn ${a.aligned} trang trắng để trang số 1 in ở mặt trước.` : '';
+  const direct = isDesktop() && !!o.printer;
   if (o.duplex === 'manual' && mode === 'print') {
     const [fronts, backs] = manualPasses(a, o);
     notify(`In hai mặt thủ công – lượt 1/2: in ${fronts.length} mặt trước.${note}`);
-    await printNow(mk(fronts), 'print');
+    if (!(await printNow(mk(fronts), 'print', { printer: o.printer }))) return 0;
     if (!backs.some((b) => b.pages.some((i) => i >= 0))) return fronts.length;
     const go = await askChoice(
       `Lượt 1 đã gửi tới máy in (${fronts.length} tờ). Chờ in xong, lấy cả xấp giấy, lật mặt (giữ nguyên thứ tự, lật theo cạnh ${o.perSheet === 2 || o.perSheet === 6 ? 'ngắn' : 'dài'}) rồi đặt lại vào khay. Bấm "In mặt sau" để in ${backs.length} mặt còn lại.`,
       [{ id: 'ok', label: 'In mặt sau', primary: true }, { id: 'cancel', label: 'Hủy' }], 'In hai mặt thủ công');
     if (go !== 'ok') return fronts.length;
-    await printNow(mk(backs), 'print');
+    await printNow(mk(backs), 'print', { printer: o.printer });
     return fronts.length + backs.length;
   }
-  if ((o.duplex === 'long' || o.duplex === 'short') && mode === 'print') notify(`Trong hộp thoại in, bật “In hai mặt” – lật theo cạnh ${o.duplex === 'long' ? 'dài' : 'ngắn'}.${note}`);
+  const duplex = o.duplex === 'long' || o.duplex === 'short' ? o.duplex : 'one';
+  if (duplex !== 'one' && mode === 'print' && !direct) notify(`Trong hộp thoại in, bật “In hai mặt” – lật theo cạnh ${duplex === 'long' ? 'dài' : 'ngắn'}.${note}`);
+  else if (duplex !== 'one' && mode === 'print' && note) notify(note.trim());
   else if (o.duplex !== 'one' && mode === 'pdf' && a.aligned) notify(`PDF đã gồm trang trắng tự chèn để in hai mặt.${note}`);
-  return printNow(mk(a.sides), mode);
+  return printNow(mk(a.sides), mode, { printer: o.printer, duplex });
 }
-/** Nạp tài liệu in vào iframe ẩn rồi gọi hộp thoại in (hoặc Lưu thành PDF). Trả về số trang. */
-async function printNow(job: PrintJob, mode: PrintMode): Promise<number> {
+/** Nơi gửi: máy in đã chọn ở bảng In (bản cài đặt) và chế độ hai mặt của máy in */
+interface Dest { printer?: string; duplex?: 'one' | 'long' | 'short' }
+
+/** Bản cài đặt: Xuất PDF (hỏi nơi lưu) hoặc in thẳng tới máy in đã chọn, không mở hộp thoại in. */
+async function printNative(job: PrintJob, html: string, mode: PrintMode, d: Dest): Promise<number> {
+  let path: string | undefined;
+  if (mode === 'pdf') {
+    const p = await pickPdfPath(job.title);
+    if (!p) return 0;
+    path = p;
+  }
+  notify(mode === 'pdf' ? `Đang xuất PDF (${job.pages.length} trang)…` : `Đang gửi ${job.pages.length} trang tới máy in ${d.printer}…`);
+  try {
+    const r = await nativePrint(html, { mode, path, printer: mode === 'print' ? d.printer : undefined, duplex: d.duplex ?? 'one', wMm: job.wMm, hMm: job.hMm, title: job.title });
+    notify(mode === 'pdf' ? `Đã lưu PDF: ${baseName(r)}` : `${r} (${job.pages.length} trang).`);
+    return job.pages.length;
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (m.includes(NATIVE_CANCELLED)) { notify(mode === 'pdf' ? 'Đã hủy xuất PDF.' : 'Đã hủy lệnh in.'); return 0; }
+    notify(`${mode === 'pdf' ? 'Chưa xuất được PDF' : 'Chưa in trực tiếp được'}: ${m}. Cửa sổ in vẫn mở – bấm “In…” để dùng hộp thoại in của hệ điều hành.`);
+    return 0;
+  }
+}
+
+/** In / xuất PDF một tài liệu đã sắp trang. Trả về số trang (0: hủy hoặc lỗi). */
+async function printNow(job: PrintJob, mode: PrintMode, d: Dest = {}): Promise<number> {
   const html = printDocument(job);
   window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm };
   if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
-  // Bản cài đặt: WebView của macOS không in được từ khung ẩn → in trong cửa sổ in riêng của vỏ ứng dụng
   if (isDesktop()) {
+    // Xuất PDF / máy in đã chọn: vỏ ứng dụng dựng thẳng, không hộp thoại
+    if (mode === 'pdf' || d.printer) return printNative(job, html, mode, d);
+    // Máy in hệ thống: WebView của macOS không in được từ khung ẩn → in trong cửa sổ in riêng của vỏ ứng dụng
     await printInWindow(html, job.title, true);
-    if (mode === 'pdf') notify('Trong hộp thoại in, chọn “Lưu thành PDF” (macOS), “Microsoft Print to PDF” (Windows) hoặc “In ra tệp” (Linux).');
     return job.pages.length;
   }
   if (current) { current.remove(); current = null; }

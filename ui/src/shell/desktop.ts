@@ -74,11 +74,41 @@ export async function askConfirm(msg: string, okLabel = 'Đồng ý', cancelLabe
 }
 
 /* ---------- in ---------- */
+/** Máy in của máy tính: name = tên hệ thống (gửi lệnh in), label = tên hiển thị */
+export interface PrinterInfo { name: string; label?: string; isDefault?: boolean }
 /** Bản cài đặt: danh sách máy in của máy tính (macOS/Linux: CUPS; Windows: máy in đã cài). Web: rỗng. */
-export async function listPrinters(): Promise<{ name: string; isDefault?: boolean }[]> {
+export async function listPrinters(): Promise<PrinterInfo[]> {
   const t = tauri();
   if (!t) return [];
-  try { return await t.core.invoke<{ name: string; isDefault?: boolean }[]>('list_printers'); } catch { return []; }
+  try { return await t.core.invoke<PrinterInfo[]>('list_printers'); } catch { return []; }
+}
+/** Lệnh in trực tiếp / xuất PDF không qua hộp thoại in (vỏ ứng dụng, ui/src-tauri/src/native_print.rs) */
+export interface NativeJob {
+  mode: 'print' | 'pdf';
+  /** chế độ pdf: đường dẫn tệp lưu */
+  path?: string;
+  /** chế độ print: tên máy in */
+  printer?: string;
+  duplex: 'one' | 'long' | 'short';
+  wMm: number; hMm: number;
+  title: string;
+}
+/** Thông báo lỗi của vỏ khi người dùng tự đóng cửa sổ in giữa chừng */
+export const NATIVE_CANCELLED = 'Đã đóng cửa sổ in trước khi xong';
+/** Bản cài đặt: in thẳng tới máy in / lưu PDF ra tệp. Trả về đường dẫn PDF hoặc lời nhắn đã gửi máy in; lỗi → reject (cửa sổ in ở lại với nút “In…”). */
+export async function nativePrint(html: string, job: NativeJob): Promise<string> {
+  const t = tauri();
+  if (!t) throw new Error('Chỉ có ở bản cài đặt');
+  return t.core.invoke<string>('print_native', { html, job });
+}
+/** Hộp thoại chọn nơi lưu tệp PDF (bản cài đặt). Hủy → null. */
+export async function pickPdfPath(title: string): Promise<string | null> {
+  const t = tauri();
+  if (!t) return null;
+  const name = (title.trim() || 'Tai_lieu').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+  const p = await t.dialog.save({ title: 'Xuất PDF', defaultPath: name, filters: [{ name: 'Tài liệu PDF', extensions: ['pdf'] }] });
+  if (!p) return null;
+  return /\.pdf$/i.test(p) ? p : p + '.pdf';
 }
 /** Bản cài đặt: gửi tài liệu in sang cửa sổ in riêng; auto = gọi hộp thoại in ngay */
 export async function printInWindow(html: string, title: string, auto: boolean) {
@@ -88,20 +118,28 @@ export async function printInWindow(html: string, title: string, auto: boolean) 
   return true;
 }
 
-/** Chạy trong cửa sổ in (địa chỉ #__print:<mã>[;view]): lấy tài liệu từ vỏ, hiển thị, gọi in. */
+/** Chạy trong cửa sổ in (địa chỉ #__print:<mã>[;view|;native]): lấy tài liệu từ vỏ, hiển thị, rồi
+    - mặc định: gọi hộp thoại in của hệ điều hành;
+    - view: chỉ hiển thị (nút “In…”);
+    - native: nhờ vỏ dựng PDF / gửi thẳng máy in từ chính WebView này (không hộp thoại);
+      lỗi → vỏ gọi window.__poNativeFail(thông báo) và cửa sổ chuyển sang nút “In…”. */
 export async function runPrintWindow(spec: string) {
   const t = tauri();
   if (!t) return;
   const [id, ...flags] = spec.split(';');
+  const native = flags.includes('native');
   const invoke = t.core.invoke;
   const html = await invoke<string | null>('take_print', { id });
   if (!html) { document.body.textContent = 'Tài liệu in không còn. Đóng cửa sổ này và in lại.'; return; }
   document.open(); document.write(html); document.close();
   const bar = document.createElement('div');
-  bar.className = 'po-print-bar';
-  bar.innerHTML = '<button data-a="print">In…</button><button data-a="close">Đóng</button><span>Chọn máy in hoặc “Lưu thành PDF” trong hộp thoại in.</span>';
+  bar.className = 'po-print-bar' + (native ? ' busy' : '');
+  const hint = 'Chọn máy in hoặc “Lưu thành PDF” trong hộp thoại in.';
+  bar.innerHTML = `<button data-a="print">In…</button><button data-a="close">${native ? 'Hủy' : 'Đóng'}</button><span class="msg"></span>`;
+  const msg = bar.querySelector('.msg') as HTMLElement;
+  msg.textContent = native ? 'Đang chuẩn bị tài liệu…' : hint;
   const st = document.createElement('style');
-  st.textContent = '.po-print-bar{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;padding:8px 16px;margin:-16px 0 16px;background:#1f2937;color:#fff;font:13px system-ui,sans-serif}.po-print-bar button{font:inherit;padding:4px 14px;border-radius:4px;border:1px solid #9ca3af;background:#374151;color:#fff;cursor:pointer}.po-print-bar span{opacity:.8}@media print{.po-print-bar{display:none!important}}';
+  st.textContent = '.po-print-bar{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;padding:8px 16px;margin:-16px 0 16px;background:#1f2937;color:#fff;font:13px system-ui,sans-serif}.po-print-bar button{font:inherit;padding:4px 14px;border-radius:4px;border:1px solid #9ca3af;background:#374151;color:#fff;cursor:pointer}.po-print-bar span{opacity:.85}.po-print-bar.busy button[data-a=print]{display:none}.po-print-bar.fail{background:#7f1d1d}@media print{.po-print-bar{display:none!important}}';
   document.head.appendChild(st);
   document.body.prepend(bar);
   const doPrint = () => invoke('print_window').catch((e) => alert(String(e)));
@@ -110,9 +148,19 @@ export async function runPrintWindow(spec: string) {
     if (a === 'print') void doPrint();
     if (a === 'close') void t.window.getCurrentWindow().close();
   });
+  (window as unknown as { __poNativeFail?: (m: string) => void }).__poNativeFail = (m: string) => {
+    bar.classList.remove('busy'); bar.classList.add('fail');
+    bar.querySelector('[data-a=close]')!.textContent = 'Đóng';
+    msg.textContent = `Không in/xuất trực tiếp được (${m}). Bấm “In…” để dùng hộp thoại in của hệ điều hành – ${hint}`;
+  };
   try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* bỏ qua */ }
   await Promise.all(Array.from(document.images).filter((i) => !i.complete).map((i) => new Promise<void>((r) => { i.onload = i.onerror = () => r(); })));
   await new Promise((r) => setTimeout(r, 250));
+  if (native) {
+    msg.textContent = 'Đang dựng tài liệu và gửi đi… Cửa sổ này tự đóng khi xong.';
+    invoke('native_render', { id }).catch((e) => (window as unknown as { __poNativeFail: (m: string) => void }).__poNativeFail(String(e)));
+    return;
+  }
   if (!flags.includes('view')) void doPrint();
 }
 
