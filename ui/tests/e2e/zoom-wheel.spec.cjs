@@ -14,7 +14,9 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   };
   for (const [app, area] of [['sheet', '.cells'], ['writer', '.workspace'], ['slide', '.workspace']]) {
     step(`${app}: Ctrl + con lăn trên tài liệu và trên Ribbon chỉ đổi % thu phóng của tài liệu`);
-    await page.goto(baseURL + '#' + app); await page.waitForSelector('.st-pct');
+    await page.goto('about:blank'); await page.goto(baseURL + '#' + app); await page.waitForSelector(app === 'sheet' ? '.cells' : app === 'writer' ? '.body-ed' : '.workspace'); await page.waitForSelector('.st-pct');
+    // mức đầu có thể lẻ (Writer mở vừa bề rộng, vd 72%): nấc đầu làm tròn về bội số 10 như thanh trượt
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }))); await page.waitForTimeout(150);
     const z0 = await pct();
     const ribbonH0 = await page.locator('.ribbon:visible').first().evaluate((e) => e.getBoundingClientRect().height).catch(() => 0);
     await wheelAt(area, -100);
@@ -29,12 +31,13 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     expect.equal(await page.evaluate(() => window.visualViewport ? window.visualViewport.scale : 1), 1, 'trang không bị phóng');
   }
   step('W32: Writer thu phóng chỉ phóng to như ảnh – vị trí từng đoạn (ngắt dòng, ngắt trang) giữ nguyên ở mọi mức');
-  await page.goto(baseURL + '#writer'); await page.waitForSelector('.st-pct'); await page.waitForTimeout(800);
-  const lay = () => page.evaluate(() => [...document.querySelectorAll('.body-ed > *')].map((e) => e.offsetTop + ':' + e.offsetHeight).join(','));
+  await page.goto('about:blank'); await page.goto(baseURL + '#writer'); await page.waitForSelector('.body-ed'); await page.waitForTimeout(800);
+  const lay = () => page.evaluate(() => [...document.querySelector('.body-ed').children].map((e) => e.offsetTop + ':' + e.offsetHeight).join(','));
   const base = await lay();
   for (const d of [-10, -10, -30, 80, 50]) {
     await page.evaluate((d) => window.dispatchEvent(new CustomEvent('po-zoom', { detail: d })), d); await page.waitForTimeout(300);
-    expect.equal(await lay(), base, `bố cục ở ${await pct()}% trùng 100%`);
+    // lưới nhiều trang (cột CSS) đổi offsetTop – so bố cục ở chế độ đó do display-stability đảm nhận (đo theo ô trang)
+    if (!(await page.locator('.mp-wrap.on').count())) expect.equal(await lay(), base, `bố cục ở ${await pct()}% trùng 100%`);
   }
   const sz = await page.evaluate(() => { const d = document.querySelector('.body-ed')?.closest('.doc'); if (!d) return [0, document.body.className + ' ' + location.hash]; const r = d.getBoundingClientRect(); return [r.width / d.offsetWidth, d.closest('.writer-scroll')?.scrollWidth]; });
   expect.ok(Math.abs(sz[0] - (await pct()) / 100) < 0.01, `tài liệu được phóng đúng tỉ lệ (${JSON.stringify(sz)})`);
