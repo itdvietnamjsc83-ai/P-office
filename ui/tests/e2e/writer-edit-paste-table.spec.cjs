@@ -109,7 +109,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await page.keyboard.type(' – tầng 2');
   await W.check(page, expect, 'gõ trong ô');
   await page.keyboard.press('Tab');
-  expect.equal(await page.evaluate(() => getSelection().toString()), '12', 'Tab chọn nội dung ô kế tiếp');
+  expect.equal(await page.evaluate(() => getSelection().toString().replace(/\n+$/, '')), '12', 'Tab chọn nội dung ô kế tiếp');
 
   step('Tab ở ô cuối thêm hàng mới; thêm 40 hàng → bảng dài hơn một trang tự sang trang theo hàng (không hàng nào lấn lề, vắt khe trang)');
   await W.caretAt(page, /^Phòng 6$/, 'end');

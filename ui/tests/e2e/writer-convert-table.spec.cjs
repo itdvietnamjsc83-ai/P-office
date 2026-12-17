@@ -62,7 +62,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(ti.sel, 9, 'Word chọn cả bảng vừa tạo');
   expect.equal(ti.layout, 'fixed', 'Độ rộng cột cố định');
   expect.equal(await page.$('#a'), null, 'đoạn gốc đã thay bằng bảng');
-  expect.ok(await page.$('nav.tabs button.tab:text-is("Bố cục bảng")'), 'tab ngữ cảnh Bố cục bảng phải hiện');
+  // tab ngữ cảnh hiện theo selectionchange (không đồng bộ) – chờ tối đa 3 giây
+  expect.ok(await page.waitForSelector('nav.tabs button.tab:text-is("Bố cục bảng")', { timeout: 3000 }).catch(() => null), 'tab ngữ cảnh Bố cục bảng phải hiện');
 
   step('Ctrl+Z trả lại đoạn văn, Ctrl+Y làm lại bảng');
   await page.evaluate(() => document.querySelector('.body-ed').focus());

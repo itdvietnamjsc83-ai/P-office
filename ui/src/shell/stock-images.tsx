@@ -114,7 +114,7 @@ export function StockImagesDialog(p: { onClose: () => void; onInsert: (items: St
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const tiles = useMemo<Record<'icons' | 'illus' | 'stamps', Tile[]>>(() => ({
-    icons: ICONS.map(([label, kw, Icon]) => ({ key: 'i:' + label, label, kw, svg: (col) => ({ svg: renderToStaticMarkup(<Icon size={96} color={col} strokeWidth={1.5} />).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), w: 96, h: 96 }) })),
+    icons: ICONS.map(([label, kw, Icon]) => ({ key: 'i:' + label, label, kw, svg: (col) => ({ svg: renderToStaticMarkup(<Icon size={96} color={col} strokeWidth={1.5} />).replace(/^<svg (?![^>]*\bxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg" '), w: 96, h: 96 }) })),
     illus: ILLUS.map(([label, kw, body]) => ({ key: 'h:' + label, label, kw, svg: () => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 240 160">${body}</svg>`, w: 360, h: 240 }) })),
     stamps: STAMPS.map(([t, kw, col]) => ({ key: 's:' + t, label: t, kw, svg: () => stampSvg(t, col) })),
   }), []);
