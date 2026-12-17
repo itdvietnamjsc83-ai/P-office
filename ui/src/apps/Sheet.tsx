@@ -4664,6 +4664,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   return (
     <>
       <Shell
+        onComments={() => { setCmtPane((v) => !v); setCmtNew(null); }}
         requestTab={reqTab}
         requestPage={printReq ? { page: 'print', n: printReq } : undefined}
         meta={APPS.sheet}
@@ -4671,7 +4672,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         docInfo={{
           st: dprops, path: fileRef?.path,
           stats: [['Số trang tính', String(book.length)], ['Ô có dữ liệu', book.reduce((n, sh) => n + cellsExtent(sh.cells).count, 0).toLocaleString('vi-VN')], ['Trang tính ẩn', String(book.filter((sh) => (sh as { hidden?: boolean }).hidden).length)]],
-          onInspect: () => [book.some((sh) => (sh as { hidden?: boolean }).hidden) ? 'trang tính ẩn' : '', book.some((sh) => Object.values(sh.cells).some((c) => (c as { note?: string }).note)) ? 'ghi chú trong ô' : ''].filter(Boolean),
+          onInspect: () => [book.some((sh) => (sh as { hidden?: boolean }).hidden) ? 'trang tính ẩn' : '', book.some((sh) => Object.values(sh.cells).some((c) => (c as { note?: string }).note)) ? 'ghi chú trong ô' : '', book.some((sh) => Object.values(sh.cells).some((c) => c.cmt)) ? 'nhận xét' : ''].filter(Boolean),
         }}
         titleNote={grouped ? '[Nhóm]' : loading ? '(đang mở…)' : undefined}
         tabs={sheet.protected ? protectTabs(tabs) : tabs}

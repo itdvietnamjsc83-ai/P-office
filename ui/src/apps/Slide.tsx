@@ -1322,6 +1322,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   return (
     <>
       <Shell
+        onComments={() => setCmtPane((v) => !v)}
         meta={APPS.slide}
         fileName={displayName}
         docInfo={{

@@ -39,7 +39,7 @@ function Composer(p: { placeholder: string; init?: string; autoFocus?: boolean; 
   const send = () => { const v = t.trim(); if (!v) return; p.onSend(v); setT(''); if (!p.keepOpen) setOn(false); };
   return (
     <div className={'cmt-compose' + (on ? ' on' : '')}>
-      <textarea ref={ref} rows={on ? 3 : 1} value={t} placeholder={p.placeholder} aria-label={p.label} onFocus={() => setOn(true)}
+      <textarea ref={ref} autoFocus={p.autoFocus} rows={on ? 3 : 1} value={t} placeholder={p.placeholder} aria-label={p.label} onFocus={() => setOn(true)}
         onChange={(e) => setT(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();

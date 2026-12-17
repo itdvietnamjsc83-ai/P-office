@@ -83,6 +83,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await go('B3');
   await page.keyboard.press('Control+Alt+m');
   await card.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Nội dung nhận xét');
   await page.keyboard.type('Tiền nước tăng?');
   await page.keyboard.press('Control+Enter');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="B3"]')?.classList.contains('has-cmt'));
@@ -115,6 +116,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForFunction(() => [...document.querySelectorAll('aside[aria-label="Ngăn Nhận xét"] .cmt-at')].map((e) => e.textContent).join() === 'B2,C2,B3');
   await rb('Hiện nhận xét');
   await pane.waitFor({ state: 'detached' });
+  // nút Nhận xét góc phải trên (như Excel 365) cũng mở/đóng ngăn Nhận xét
+  await page.click('button.pill:has-text("Nhận xét")'); await pane.waitFor();
+  await page.click('button.pill:has-text("Nhận xét")'); await pane.waitFor({ state: 'detached' });
 
   step('Ghi chú (Shift+F2) ở A3: Ctrl+Alt+M không thêm nhận xét; Ghi chú › Chuyển thành nhận xét → A3 thành nhận xét');
   await go('A3');
@@ -188,7 +192,7 @@ print(json.dumps({'refs': [re.search(r'ref="([^"]+)"', a).group(1) for a, _ in i
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="B2"]').classList.contains('has-cmt'));
   await go('E3');
   await tab('Trang đầu');
-  await rb('Xóa');
+  await page.locator('.ribbon button:has(.rb-label:text-is("Xóa")):visible').last().click(); // nhóm Chỉnh sửa (sau nhóm Ô)
   await menuItem('Xóa nhận xét và ghi chú').click();
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) td[data-a="E3"]').classList.contains('has-cmt'));
   await td('B2').hover(); await card.waitFor();

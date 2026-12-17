@@ -1283,7 +1283,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     // --- ảnh nền trang tính: giữ nguyên quan hệ gốc nếu ảnh không đổi, không thì ghi ảnh mới (xl/media) + <picture r:id>
     {
-      const oldRid = /r:id="([^"]+)"/.exec(preserved.picture?.[0] ?? '')?.[1];
+      const oldRid = /:id="([^"]+)"/.exec(preserved.picture?.[0] ?? '')?.[1]; // tiền tố r: có thể bị đổi khi tuần tự hóa (ns1:id)
       if (!(sd.bg && oldRid && sd.bg.rid === oldRid && sRels[oldRid])) {
         if (oldRid && sRels[oldRid]) { dropMedia.add(joinPath(path, sRels[oldRid].target)); delete sRels[oldRid]; } // ảnh cũ có thể dùng chung → cuối cùng mới bỏ tệp nếu không còn ai dùng
         delete preserved.picture;
