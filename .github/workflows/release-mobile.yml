@@ -67,16 +67,16 @@ jobs:
 
       - name: Tạo dự án Android (nếu chưa có trong kho)
         working-directory: ui
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           if [ ! -d src-tauri/gen/android ]; then npx tauri android init --ci; fi
 
       - name: Dựng gói Android
         working-directory: ui
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: npx tauri android build --ci --apk --aab --target aarch64 armv7 x86_64
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $NDK_HOME"
+          npx tauri android build --ci --apk --aab --target aarch64 armv7 x86_64
 
       - name: Ký gói APK
         working-directory: ui
