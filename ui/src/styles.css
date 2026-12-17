@@ -439,6 +439,7 @@ body.pb-drag-ns .pb-line, body.pb-drag-ns .pb-edge, body.pb-drag-ew .pb-line, bo
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .dlg-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); display: grid; place-items: center; z-index: 80; }
 .dlg { background: var(--panel); border-radius: 10px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3); max-width: 94vw; max-height: 90vh; display: flex; flex-direction: column; }
+.dlg:focus { outline: none; }
 .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-weight: 700; border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
 .dlg-head .icon-btn { cursor: default; }
 /* đang kéo hộp thoại: không bôi đen chữ, khung nhúng (xem trước, trình chiếu) không nuốt chuột */
@@ -2088,3 +2089,5 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .ed :is(p, li)[data-mfs]::after { content: '\200b'; font-size: var(--mfs); }
 .show-marks .ed :is(p, li)[data-mfs]::after { content: '¶'; }
 .pp-clone .ed :is(p, li)[data-mfs]::after, .pp-mode .ed :is(p, li)[data-mfs]::after, .po-print .ed :is(p, li)[data-mfs]::after { content: '\200b' !important; }
+/* W29: section khác bề rộng (trang ngang xen trang dọc) – khối cấp cao dời/giãn theo vùng chữ của trang mình */
+.ed > [data-sx] { margin-left: calc(var(--oml, 0px) + var(--sx, 0px)) !important; margin-right: calc(var(--omr, 0px) - var(--sx, 0px) - var(--sw, 0px)) !important; }

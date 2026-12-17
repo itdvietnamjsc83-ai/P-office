@@ -12,7 +12,7 @@ import { anchorXml, foldShape, patchPicDrawing, shapeXml, type Anc as ShapeAnc }
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
 import { kindOf, type StyleNum, type StylePara } from './styles';
-import { pageSize, pnPosSide, type PnPos } from './layout';
+import { pageSize, pnPosSide, readSecGeo, type PnPos } from './layout';
 import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, secSig, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
@@ -827,6 +827,31 @@ function patchSect(raw: string, refs: string, pn: SecPn, first: boolean): string
   if (first) x = insertInSect(x, '<w:titlePg/>', ['textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
   return chg ? x.replace('\u0000', chg) : x;
 }
+/** Khổ giấy, hướng, lề của section đã đổi (trang ngang xen trang dọc, Thiết lập trang › Áp dụng cho…): thay w:pgSz/w:pgMar
+    trong sectPr gốc, phần còn lại (đầu/chân trang, cột, viền trang…) giữ nguyên */
+function patchSectGeo(raw: string, s: PageSetup): string {
+  const [w, h] = pageSize(s); const m = s.m;
+  const code = /<w:pgSz\b[^>]*\bw:code="(\d+)"/.exec(raw)?.[1];
+  const geo = `<w:pgSz w:w="${mmToTw(w)}" w:h="${mmToTw(h)}"${s.landscape ? ' w:orient="landscape"' : ''}${code ? ` w:code="${code}"` : ''}/>`
+    + `<w:pgMar w:top="${mmToTw(m.t)}" w:right="${mmToTw(m.r)}" w:bottom="${mmToTw(m.b)}" w:left="${mmToTw(m.l)}" w:header="${mmToTw(s.hdrDist)}" w:footer="${mmToTw(s.ftrDist)}" w:gutter="${mmToTw(m.gutter)}"/>`;
+  let x = raw.replace(/^(<w:sectPr\b[^>]*?)\s*\/>\s*$/, '$1></w:sectPr>');
+  // chỉ phần tử của chính sectPr (sectPrChange ở cuối giữ nguyên bản cũ bên trong)
+  const chg = /<w:sectPrChange\b[\s\S]*<\/w:sectPrChange>/.exec(x)?.[0] ?? '';
+  if (chg) x = x.replace(chg, '\u0000');
+  x = x.replace(/<w:pgSz\b[^>]*\/>/, '').replace(/<w:pgMar\b[^>]*\/>/, '');
+  x = insertInSect(x, geo, ['paperSrc', 'pgBorders', 'lnNumType', 'pgNumType', 'cols', 'formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
+  return chg ? x.replace('\u0000', chg) : x;
+}
+/** khổ giấy và lề trong sectPr gốc trùng thiết lập (sai số 0,2 mm) */
+function sameRawGeo(raw: string, s: PageSetup): boolean {
+  const sz = /<w:pgSz\b[^>]*>/.exec(raw)?.[0], mar = /<w:pgMar\b[^>]*>/.exec(raw)?.[0];
+  if (!sz || !mar) return false;
+  const a = (t: string, k: string) => Math.abs(+(new RegExp(`w:${k}="(-?\\d+)"`).exec(t)?.[1] ?? 0)) / 56.6929;
+  const [w, h] = pageSize(s);
+  const want = [w, h, s.m.t, s.m.b, s.m.l, s.m.r, s.m.gutter, s.hdrDist, s.ftrDist];
+  const got = [a(sz, 'w'), a(sz, 'h'), a(mar, 'top'), a(mar, 'bottom'), a(mar, 'left'), a(mar, 'right'), a(mar, 'gutter'), a(mar, 'header'), a(mar, 'footer')];
+  return want.every((v, i) => Math.abs(v - got[i]) < 0.2);
+}
 const withNs = (raw: string) => raw.replace(/^<w:sectPr[^>]*>/, (m) => m.includes('xmlns:w=') ? m : m.replace('<w:sectPr', `<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`));
 /** Thiết lập trang không kể phần đầu/chân trang và số trang (các phần đó vá riêng trong sectPr gốc) */
 const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, numFmt: undefined, pnPos: undefined }) : '');
@@ -972,10 +997,16 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
       live[id] = keys[id];
     }
     const metaSame = !!orig && orig.m === JSON.stringify({ f: d.first, p: pn });
+    // khổ giấy/lề riêng của section (W29): dấu ngắt mang data-pg; không có = theo thiết lập chung
+    const gi = last ? null : readSecGeo(brkEls[i]);
+    const sGeo: PageSetup = gi ? { ...m.setup, ...gi } : m.setup;
+    // so với khổ/lề ghi trong chính sectPr gốc của dấu ngắt (không theo khóa nhớ lúc mở: sau mỗi lần lưu thiết lập chung đổi mốc)
+    const geoChanged = !last && !!raw && !sameRawGeo(raw, sGeo);
     let xml: string;
     if (raw && kept === types.length * 2 && metaSame && Object.keys(orig!.k).length === types.length * 2) xml = raw;
     else if (raw) xml = patchSect(raw, refs, pn, d.first);
-    else xml = last ? '' : `<w:sectPr>${refs}<w:type w:val="${secType(brkEls[i].getAttribute('data-brk') ?? '')}"/>${sectBody(c, m.setup, { pn, first: d.first })}</w:sectPr>`;
+    else xml = last ? '' : `<w:sectPr>${refs}<w:type w:val="${secType(brkEls[i].getAttribute('data-brk') ?? '')}"/>${sectBody(c, sGeo, { pn, first: d.first })}</w:sectPr>`;
+    if (geoChanged) xml = patchSectGeo(xml, sGeo);
     if (last) {
       if (raw) { if (!borderSame) xml = withPgBorders(xml, pgb); finalSect = xml; }
       else finalSect = `<w:sectPr>${sectBody(c, m.setup, { final: true, refs, pgb, pn, first: d.first })}</w:sectPr>`;

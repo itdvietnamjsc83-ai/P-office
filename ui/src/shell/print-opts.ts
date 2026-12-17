@@ -164,15 +164,26 @@ export function manualPasses(a: Arranged, o: PrintOpts): [Side[], Side[]] {
 }
 
 /** HTML một mặt giấy: một trang hoặc lưới nhiều trang thu nhỏ */
-export function sideHtml(s: Side, pages: string[], a: Pick<Arranged, 'cols' | 'rows' | 'scale' | 'wMm' | 'hMm'>, pw: number, ph: number): string {
+export function sideHtml(s: Side, pages: string[], a: Pick<Arranged, 'cols' | 'rows' | 'scale' | 'wMm' | 'hMm'>, pw: number, ph: number, sizes?: PageSizes): string {
   if (a.cols * a.rows === 1) return s.pages[0] >= 0 ? pages[s.pages[0]] ?? '' : '';
   const cw = a.wMm / a.cols, rh = a.hMm / a.rows;
-  const w = pw * a.scale, h = ph * a.scale;
   return s.pages.map((i, k) => {
+    // trang khác khổ (trang ngang xen trang dọc): thu theo khổ riêng cho vừa ô
+    const sz = i >= 0 ? sizes?.[i] : null;
+    const qw = sz?.[0] ?? pw, qh = sz?.[1] ?? ph;
+    const sc = sz ? Math.min(cw / qw, rh / qh) * 0.96 : a.scale;
+    const w = qw * sc, h = qh * sc;
     const x = (k % a.cols) * cw + (cw - w) / 2, y = Math.floor(k / a.cols) * rh + (rh - h) / 2;
     const f = (v: number) => Math.round(v * 100) / 100;
-    return `<div class="po-cell" style="position:absolute;left:${f(x)}mm;top:${f(y)}mm;width:${f(pw)}mm;height:${f(ph)}mm;overflow:hidden;background:#fff;transform:scale(${f(a.scale * 1000) / 1000});transform-origin:0 0;outline:0.3mm solid #d1d5db">${i >= 0 ? pages[i] ?? '' : ''}</div>`;
+    return `<div class="po-cell" style="position:absolute;left:${f(x)}mm;top:${f(y)}mm;width:${f(qw)}mm;height:${f(qh)}mm;overflow:hidden;background:#fff;transform:scale(${f(sc * 1000) / 1000});transform-origin:0 0;outline:0.3mm solid #d1d5db">${i >= 0 ? pages[i] ?? '' : ''}</div>`;
   }).join('');
+}
+/** khổ riêng (mm) của từng trang – null: khổ chung của lệnh in */
+export type PageSizes = ([number, number] | null | undefined)[];
+/** khổ (mm) của từng mặt giấy khi in một trang/tờ: mặt mang khổ của trang in trên đó */
+export function sideSizes(sides: Side[], a: Pick<Arranged, 'cols' | 'rows'>, sizes?: PageSizes): PageSizes | undefined {
+  if (!sizes?.some(Boolean) || a.cols * a.rows !== 1) return undefined;
+  return sides.map((sd) => (sd.pages[0] >= 0 ? sizes[sd.pages[0]] ?? null : null));
 }
 
 const KEY = 'poffice.print.opts';

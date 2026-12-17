@@ -115,6 +115,12 @@ export function Dialog(props: {
       setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body) && prev?.isConnected) prev.focus({ preventScroll: true }); }, 0);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // như Office: hộp thoại chặn nhận tiêu điểm khi mở (ô nhập trong hộp có autoFocus thì giữ) – phím không còn rơi vào chỗ đang
+  // sửa phía sau (ô phương trình, ô đang gõ…), Esc đóng được hộp ngay
+  useEffect(() => {
+    const b = box.current;
+    if (!props.modeless && b && !b.contains(document.activeElement)) b.focus({ preventScroll: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // hộp thoại lồng nhau (vd. Đầu trang tùy chỉnh trong Thiết lập trang): Esc chỉ đóng hộp thoại trên cùng
     // hộp không chặn: Esc chỉ đóng khi tiêu điểm đang ở trong hộp (gõ Esc trên trang tính là việc của trang tính)
@@ -124,7 +130,7 @@ export function Dialog(props: {
   }, [props]);
   return (
     <div className={'dlg-backdrop' + (props.clear ? ' clear' : '') + (props.modeless ? ' modeless' : '')} onMouseDown={props.modeless ? undefined : props.onClose}>
-      <div className="dlg" ref={box} role="dialog" aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dlg" ref={box} role="dialog" tabIndex={-1} aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head" onMouseDown={drag}>
           <span>{props.title}</span>
           <button className="icon-btn" onClick={props.onClose} aria-label="Đóng">

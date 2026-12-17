@@ -17,7 +17,14 @@ export const WRAPS: { id: Wrap; label: string }[] = [
   { id: 'front', label: 'Ảnh nằm trước chữ (che chữ)' },
 ];
 export const POSITIONS = ['Trên – trái', 'Trên – giữa', 'Trên – phải', 'Giữa – trái', 'Chính giữa', 'Giữa – phải', 'Dưới – trái', 'Dưới – giữa', 'Dưới – phải'];
-export type Geo = { pitch: number; H: number; ml: number; mr: number; mt: number; mb: number; zoom: number };
+export type Geo = {
+  pitch: number; H: number; ml: number; mr: number; mt: number; mb: number; zoom: number;
+  /** tài liệu nhiều khổ (W29): trang chứa y (tọa độ vùng chữ) và vùng chữ của trang k (x, y, W, H theo tọa độ vùng chữ, lề trang) */
+  at?: (y: number) => number; pg?: (k: number) => { x: number; y: number; W: number; H: number; ml: number; mr: number; mt: number; mb: number };
+};
+/** vùng chữ của trang k theo tọa độ vùng chữ */
+const areaOf = (g: Geo, k: number, W: number) => g.pg?.(k) ?? { x: 0, y: k * g.pitch, W, H: g.H, ml: g.ml, mr: g.mr, mt: g.mt, mb: g.mb };
+const pageAt = (g: Geo, y: number) => Math.max(0, g.at ? g.at(y) : Math.floor(y / g.pitch));
 
 export const objOf = (t: EventTarget | null): HTMLElement | null => {
   const el = (t as Element | null)?.closest?.(OBJ_SEL) as HTMLElement | null;
@@ -102,11 +109,10 @@ export function placeAt(el: HTMLElement, idx: number, g: Geo) {
   ensureFloating(el, g.zoom);
   const ed = edOf(el);
   const b = boxOf(el, g.zoom);
-  const W = ed.clientWidth;
-  const k = Math.max(0, Math.floor((b.y + b.h / 2) / g.pitch));
+  const a = areaOf(g, pageAt(g, b.y + b.h / 2), ed.clientWidth);
   const col = idx % 3, row = Math.floor(idx / 3);
-  el.style.left = [0, (W - b.w) / 2, W - b.w][col] + 'px';
-  el.style.top = k * g.pitch + [0, (g.H - b.h) / 2, g.H - b.h][row] + 'px';
+  el.style.left = a.x + [0, (a.W - b.w) / 2, a.W - b.w][col] + 'px';
+  el.style.top = a.y + [0, (a.H - b.h) / 2, a.H - b.h][row] + 'px';
 }
 
 export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'aboveText' | 'belowText', z: number) {
@@ -127,13 +133,13 @@ export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b'
   els.forEach((e) => ensureFloating(e, g.zoom));
   const ed = edOf(els[0]);
   const bx = els.map((e) => ({ e, ...boxOf(e, g.zoom) }));
-  const k = Math.max(0, Math.floor(bx[0].y / g.pitch));
+  const a = areaOf(g, pageAt(g, bx[0].y), ed.clientWidth);
   let ref: { x: number; y: number; w: number; h: number };
   if (rel === 'sel' && els.length > 1) {
     const x0 = Math.min(...bx.map((b) => b.x)), y0 = Math.min(...bx.map((b) => b.y));
     ref = { x: x0, y: y0, w: Math.max(...bx.map((b) => b.x + b.w)) - x0, h: Math.max(...bx.map((b) => b.y + b.h)) - y0 };
-  } else if (rel === 'page') ref = { x: -g.ml, y: k * g.pitch - g.mt, w: ed.clientWidth + g.ml + g.mr, h: g.H + g.mt + g.mb };
-  else ref = { x: 0, y: k * g.pitch, w: ed.clientWidth, h: g.H };
+  } else if (rel === 'page') ref = { x: a.x - a.ml, y: a.y - a.mt, w: a.W + a.ml + a.mr, h: a.H + a.mt + a.mb };
+  else ref = { x: a.x, y: a.y, w: a.W, h: a.H };
   if (how === 'dh' || how === 'dv') {
     const hz = how === 'dh';
     const s = [...bx].sort((a, b) => (hz ? a.x - b.x : a.y - b.y));

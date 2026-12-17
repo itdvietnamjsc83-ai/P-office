@@ -33,6 +33,11 @@ function cleanClone(el: Element): Element {
       // hình nổi: vị trí do placeShapes tính từ neo (data-anc) sau mỗi lần chia trang → không phải nội dung
       if (x.dataset?.anc !== undefined && x.dataset.pl !== undefined) { x.style.left = ''; x.style.top = ''; delete x.dataset.pl; }
       if (x.style.translate) x.style.translate = '';
+      // dời/giãn theo vùng chữ của trang ngang xen dọc (applySecCols) – bố cục hiển thị, không phải nội dung
+      if (x.dataset?.sx !== undefined) {
+        for (const k of ['--oml', '--omr', '--sx', '--sw']) x.style.removeProperty(k);
+        delete x.dataset.sx; delete x.dataset.cml; delete x.dataset.cmr;
+      }
       if (x.getAttribute('style') === '') x.removeAttribute('style');
     }
     // trường trộn thư đang xem trước giá trị người nhận → bản chụp luôn là «Tên»

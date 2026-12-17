@@ -1,11 +1,11 @@
 import { useContext, useMemo, useState } from 'react';
 import { monoPages, PX_PER_MM } from './print';
-import { arrange, sideHtml, type PageMeta } from './print-opts';
+import { arrange, sideHtml, type PageMeta, type PageSizes } from './print-opts';
 import { PrintOptsCtx } from './PrintPanel';
 
 /** Bản xem trước khi in dùng chung: dựng các mặt giấy đúng tỷ lệ theo tùy chọn của bảng In
     (phạm vi, hai mặt – kèm trang trắng tự chèn, nhiều trang/tờ), thu nhỏ vừa khung. Tính trang một lần khi mở (đổi key để dựng lại). */
-export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph: number; meta?: PageMeta[] }; width?: number; note?: string }) {
+export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph: number; meta?: PageMeta[]; sizes?: PageSizes }; width?: number; note?: string }) {
   const [d0] = useState(p.build);
   const o = useContext(PrintOptsCtx);
   // in đen trắng: xem trước chữ đen, ảnh thang xám như sẽ in
@@ -13,12 +13,12 @@ export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph
   const a = useMemo(() => (o ? arrange(d.meta ?? d.pages.map((_x, i) => ({ n: i + 1 })), d.pw, d.ph, { ...o, copies: 1 }) : null), [d, o]);
   const width = p.width ?? 420;
   if (!a) {
-    const z = width / (d.pw * PX_PER_MM);
+    const z = width / (Math.max(d.pw, ...(d.sizes ?? []).map((x) => x?.[0] ?? 0)) * PX_PER_MM); // cùng tỷ lệ, trang rộng nhất vừa khung
     return (
       <div className={'pp-pages po-print' + (o?.mono ? ' po-mono' : '')}>
         <div className="muted">{d.pages.length} trang{p.note ? ` · ${p.note}` : ''}</div>
         {d.pages.map((h, k) => (
-          <div key={k} className="po-page pp-scaled" style={{ width: `${d.pw}mm`, height: `${d.ph}mm`, zoom: z }} dangerouslySetInnerHTML={{ __html: h }} />
+          <div key={k} className="po-page pp-scaled" style={{ width: `${d.sizes?.[k]?.[0] ?? d.pw}mm`, height: `${d.sizes?.[k]?.[1] ?? d.ph}mm`, zoom: z }} dangerouslySetInnerHTML={{ __html: h }} />
         ))}
       </div>
     );
@@ -26,7 +26,9 @@ export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph
   const duplex = o!.duplex !== 'one';
   const sheets = duplex ? Math.ceil(a.sides.length / 2) : a.sides.length;
   const pw = duplex ? (width - 12) / 2 : width;
-  const z = pw / (a.wMm * PX_PER_MM);
+  const z = pw / (Math.max(a.wMm, ...(a.cols * a.rows === 1 ? (d.sizes ?? []).map((x) => x?.[0] ?? 0) : [])) * PX_PER_MM);
+  // một trang/tờ: mặt giấy mang khổ riêng của trang in trên đó (trang ngang xen trang dọc)
+  const sideSz = (k: number) => (a.cols * a.rows === 1 && a.sides[k].pages[0] >= 0 ? d.sizes?.[a.sides[k].pages[0]] ?? null : null);
   const lab = (i: number) => { const m = d.meta?.[i]; return m?.label ?? String(m?.n ?? i + 1); };
   const cap = (k: number) => {
     const s = a.sides[k];
@@ -35,7 +37,7 @@ export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph
   };
   const side = (k: number) => (
     <figure key={k} className={'pp-side' + (a.sides[k].blank ? ' blank' : '')} title={a.sides[k].blank === 'align' ? 'Phần mềm tự chèn trang trắng để trang mang số lẻ (trang số 1…) in ở mặt trước của tờ mới' : undefined}>
-      <div className="po-page pp-scaled" style={{ width: `${a.wMm}mm`, height: `${a.hMm}mm`, zoom: z }} dangerouslySetInnerHTML={{ __html: sideHtml(a.sides[k], d.pages, a, d.pw, d.ph) }} />
+      <div className="po-page pp-scaled" style={{ width: `${sideSz(k)?.[0] ?? a.wMm}mm`, height: `${sideSz(k)?.[1] ?? a.hMm}mm`, zoom: z }} dangerouslySetInnerHTML={{ __html: sideHtml(a.sides[k], d.pages, a, d.pw, d.ph, d.sizes) }} />
       <figcaption>{cap(k)}</figcaption>
     </figure>
   );

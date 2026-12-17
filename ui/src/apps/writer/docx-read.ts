@@ -11,7 +11,7 @@ import { lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import JSZip from 'jszip';
-import { DEFAULT_SETUP_BASE, PAPERS, pageSize } from './layout';
+import { DEFAULT_SETUP_BASE, PAPERS, geoKeyOf, geoOf, pageSize } from './layout';
 import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
@@ -33,6 +33,8 @@ const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
 };
 type Ctx = {
   bdScratch?: HTMLTableCellElement;
+  /** chuỗi kiểu của bảng đang đọc (trong cùng) – w:pPr của kiểu bảng áp cho đoạn trong ô trước kiểu đoạn (docDefaults → kiểu bảng → kiểu đoạn → trực tiếp) */
+  tblSt?: StyleDef[];
   zip: JSZip; rels: Rel[]; partDir: string;
   styles: Map<string, StyleDef>; defRPr: Element | null; defPPr: Element | null; theme: { major: string; minor: string };
   nums: Map<string, Lvl[]>; // numId → levels
@@ -217,6 +219,10 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   const styleId = at(kid(pPr, 'pStyle'), 'val');
   p.style = styleId;
   const st = chain(c, styleId);
+  // đoạn trong bảng: giãn dòng/khoảng cách của kiểu bảng (vd. Table Grid: dòng đơn, sau 0) đè mặc định tài liệu, nhưng kiểu đoạn
+  // (kể cả Normal ngầm định) vẫn đè kiểu bảng – như Word và LibreOffice
+  const tp = c.tblSt?.filter((s) => s.pPr) ?? [];
+  if (tp.length) { for (const s of tp) applyPPr(s.pPr, p); if (!styleId) for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, p); }
   for (const s of st) applyPPr(s.pPr, p);
   const styleNum = p.numId;
   applyPPr(pPr, p);
@@ -748,6 +754,10 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const tblPr = kid(t, 'tblPr');
   const styleId = at(kid(tblPr, 'tblStyle'), 'val');
   const st = chain(c, styleId);
+  const outerSt = c.tblSt; c.tblSt = st;
+  try { convertTableIn(c, t, b, tblPr, st, styleId); } finally { c.tblSt = outerSt; }
+}
+function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, st: StyleDef[], styleId: string | undefined) {
   const css: Record<string, string> = { 'border-collapse': 'collapse' };
   const tw = kid(tblPr, 'tblW');
   if (tw) { const type = at(tw, 'type'); const w = atn(tw, 'w') ?? 0; if (type === 'pct') css.width = w / 50 + '%'; else if (type === 'dxa' && w > 0) css.width = twToPt(w) + 'pt'; }
@@ -1206,6 +1216,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   // thiết lập trang hiển thị: theo section đầu tiên; sectPr cuối giữ nguyên để ghi lại
   const firstSect = (body ? Array.from(body.getElementsByTagNameNS('*', 'sectPr')) : []).find((e) => e.parentElement?.localName === 'pPr') ?? sect;
   const setup = setupFrom(firstSect, settings);
+  // khổ giấy, hướng, lề: thiết lập chung = section cuối (sectPr của thân tài liệu, như Word ghi); các section trước giữ
+  // khổ riêng trên dấu ngắt (data-pg) – trang ngang xen trang dọc
+  if (sect && firstSect !== sect) Object.assign(setup, geoOf(setupFrom(sect, settings)));
   // đầu/chân trang theo từng section. Word: section thiếu tham chiếu loại nào thì dùng của section trước;
   // ô có nội dung trùng section trước được coi là "Liên kết với trước".
   const sects: (Element | null)[] = [...c.secEls, sect];
@@ -1270,7 +1283,13 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const types = hfTypes(secs, setup);
   const sigs = secs.map((_d, i) => secSig(secs, i, types, false, setup.pnPos));
   let html0 = b.html() || '<p><br></p>';
-  html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => { const k = +i; const d = secData[k]; return d ? ` data-hf="${escHtml(JSON.stringify(d))}" data-hf0="${escHtml(sigs[k])}"` : ''; });
+  const lastGeo = geoKeyOf(setup);
+  html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => {
+    const k = +i; const d = secData[k];
+    const g = c.secEls[k] ? geoOf(setupFrom(c.secEls[k], settings)) : null;
+    const pg = g && geoKeyOf(g) !== lastGeo ? ` data-pg="${escHtml(JSON.stringify(g))}" data-pg0="${escHtml(geoKeyOf(g))}"` : '';
+    return (d ? ` data-hf="${escHtml(JSON.stringify(d))}" data-hf0="${escHtml(sigs[k])}"` : '') + pg;
+  });
   const hfRefs = sect ? [...kids(sect, 'headerReference'), ...kids(sect, 'footerReference')].map(ser).join('') : '';
   // viền trang của section cuối (các section trước giữ trong data-sect của dấu ngắt)
   const pageBorder = readPgBorders(kid(sect, 'pgBorders'));

@@ -550,30 +550,39 @@ export function rerender(el: HTMLElement) {
 }
 
 /* ---------- đặt vị trí như Word ---------- */
-export type SGeo = { z: number; pitch: number; t0: number; ph: number; pw: number; ml: number; mr: number; mt: number; mb: number; paged: boolean };
+export type SGeo = {
+  z: number; pitch: number; t0: number; ph: number; pw: number; ml: number; mr: number; mt: number; mb: number; paged: boolean;
+  /** tài liệu nhiều khổ (W29): trang chứa tọa độ y (tính từ đầu khung trang) và khổ, mép trái/đỉnh trang k theo tọa độ vùng chữ */
+  at?: (y: number) => number; pg?: (k: number) => { top: number; x0: number; w: number; h: number; ml: number; mr: number; mt: number; mb: number };
+};
 export const isAbsShape = (el: HTMLElement) => !!el.dataset.anc && (el.dataset.wrap === 'front' || el.dataset.wrap === 'behind');
 const ANC_BLOCK = 'p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre';
 type Meas = { el: HTMLElement; anc: Anc; st: { x: number; y: number }; blk: { x: number; y: number; w: number; h: number }; cell: { x: number; w: number } | null; cb: { x: number; y: number }; oldL: number; oldT: number; pl?: string; raw: string };
 type Fr = { hx: number; hw: number; vy: number; vh: number };
 function frame(m: Meas, g: SGeo, W: number): Fr {
   const { anc } = m;
-  const k = g.paged ? Math.max(0, Math.floor((m.blk.y + g.t0 + 0.5) / g.pitch)) : 0;
-  const pageTop = k * g.pitch - g.t0;
-  let hx = 0, hw = W, vy = m.blk.y, vh = m.blk.h;
+  const y0 = m.blk.y + g.t0 + 0.5;
+  const k = g.paged ? Math.max(0, g.at ? g.at(y0) : Math.floor(y0 / g.pitch)) : 0;
+  // khổ của trang chứa neo (trang ngang xen trang dọc: mỗi trang một khổ, lề; vùng chữ dời theo trang)
+  const P = g.paged && g.pg ? g.pg(k) : null;
+  const pageTop = P ? P.top : k * g.pitch - g.t0;
+  const ph = P?.h ?? g.ph, pw = P?.w ?? g.pw, ml = P?.ml ?? g.ml, mr = P?.mr ?? g.mr, mt = P?.mt ?? g.mt, mb = P?.mb ?? g.mb;
+  const x0 = P ? P.x0 : -g.ml, xm = x0 + ml, Wk = P ? pw - ml - mr : W;
+  let hx = xm, hw = Wk, vy = m.blk.y, vh = m.blk.h;
   switch (anc.hr) {
-    case 'page': hx = -g.ml; hw = g.pw; break;
-    case 'margin': hx = 0; hw = W; break;
+    case 'page': hx = x0; hw = pw; break;
+    case 'margin': hx = xm; hw = Wk; break;
     case 'character': hx = m.st.x; hw = 0; break;
-    case 'leftMargin': case 'insideMargin': hx = -g.ml; hw = g.ml; break;
-    case 'rightMargin': case 'outsideMargin': hx = W; hw = g.mr; break;
+    case 'leftMargin': case 'insideMargin': hx = x0; hw = ml; break;
+    case 'rightMargin': case 'outsideMargin': hx = xm + Wk; hw = mr; break;
     default: if (m.cell) { hx = m.cell.x; hw = m.cell.w; } // column
   }
   switch (anc.vr) {
-    case 'page': vy = pageTop; vh = g.ph; break;
-    case 'margin': vy = pageTop + g.mt; vh = g.ph - g.mt - g.mb; break;
+    case 'page': vy = pageTop; vh = ph; break;
+    case 'margin': vy = pageTop + mt; vh = ph - mt - mb; break;
     case 'line': vy = m.st.y; vh = 0; break;
-    case 'topMargin': case 'insideMargin': vy = pageTop; vh = g.mt; break;
-    case 'bottomMargin': case 'outsideMargin': vy = pageTop + g.ph - g.mb; vh = g.mb; break;
+    case 'topMargin': case 'insideMargin': vy = pageTop; vh = mt; break;
+    case 'bottomMargin': case 'outsideMargin': vy = pageTop + ph - mb; vh = mb; break;
     default: break; // paragraph
   }
   return { hx, hw, vy, vh };

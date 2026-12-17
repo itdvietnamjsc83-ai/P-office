@@ -10,7 +10,7 @@
    ===================================================================== */
 import { askChoice, notify } from './ui';
 import { baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
-import { arrange, manualPasses, sideHtml, type PageMeta, type PrintOpts, type Side } from './print-opts';
+import { arrange, manualPasses, sideHtml, sideSizes, type PageMeta, type PageSizes, type PrintOpts, type Side } from './print-opts';
 
 export const PX_PER_MM = 96 / 25.4;
 export type PrintMode = 'print' | 'pdf';
@@ -24,6 +24,8 @@ export interface PrintJob {
   css?: string;
   /** số trang in, section… của từng trang (phạm vi in, căn mặt trước khi in hai mặt) */
   meta?: PageMeta[];
+  /** khổ riêng (mm) của từng trang khi tài liệu có trang khác khổ (trang ngang xen trang dọc) – mỗi trang in đúng khổ của nó */
+  sizes?: PageSizes;
 }
 declare global { interface Window { __poPrint?: { html: string; mode: PrintMode; pages: number; title: string; wMm: number; hMm: number; mono?: boolean } } }
 
@@ -93,7 +95,12 @@ body { width: ${w}mm; }
 @media screen { body { background: #e5e7eb; width: auto; padding: 16px 0; } .po-page { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); } }
 ${job.css ?? ''}`;
   if (mono) job = { ...job, pages: monoPages(job.pages) };
-  return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print${mono ? ' po-mono' : ''}"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}</style></head><body>${job.pages.map((p) => `<div class="po-page">${p}</div>`).join('\n')}</body></html>`;
+  // trang khác khổ: trang có tên (@page sz-…) – trình in đổi khổ/hướng giấy theo từng trang như Word
+  const szCls = (i: number) => { const z = job.sizes?.[i]; return z && (Math.abs(z[0] - job.wMm) > 0.1 || Math.abs(z[1] - job.hMm) > 0.1) ? `sz-${Math.round(z[0] * 10)}x${Math.round(z[1] * 10)}` : ''; };
+  const named = new Map<string, [number, number]>();
+  job.pages.forEach((_p, i) => { const c = szCls(i); if (c) named.set(c, job.sizes![i]!); });
+  const szCss = Array.from(named).map(([c, [zw, zh]]) => `@page ${c} { size: ${fmt(zw)}mm ${fmt(zh)}mm; margin: 0; }\n.po-page.${c} { page: ${c}; width: ${fmt(zw)}mm; height: ${fmt(zh)}mm; }\n@media print { .po-page.${c} { height: calc(${fmt(zh)}mm - 1mm); } }`).join('\n');
+  return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print${mono ? ' po-mono' : ''}"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}\n${szCss}</style></head><body>${job.pages.map((p, i) => `<div class="po-page${szCls(i) ? ' ' + szCls(i) : ''}">${p}</div>`).join('\n')}</body></html>`;
 }
 
 const settle = async (doc: Document) => {
@@ -107,7 +114,7 @@ let current: HTMLIFrameElement | null = null;
 /** Dựng tài liệu in theo tùy chọn (phạm vi, hai mặt, nhiều trang/tờ, số bản) */
 export function arrangeJob(job: PrintJob, o: PrintOpts) {
   const a = arrange(job.meta ?? job.pages.map((_p, i) => ({ n: i + 1 })), job.wMm, job.hMm, o);
-  const mk = (sides: Side[]): PrintJob => ({ ...job, wMm: a.wMm, hMm: a.hMm, pages: sides.map((sd) => sideHtml(sd, job.pages, a, job.wMm, job.hMm)) });
+  const mk = (sides: Side[]): PrintJob => ({ ...job, wMm: a.wMm, hMm: a.hMm, pages: sides.map((sd) => sideHtml(sd, job.pages, a, job.wMm, job.hMm, job.sizes)), sizes: sideSizes(sides, a, job.sizes) });
   return { a, mk };
 }
 /** In / xuất PDF theo tùy chọn của bảng In. In hai mặt thủ công: hai lượt (mặt trước, rồi mặt sau sau khi lật giấy). */
