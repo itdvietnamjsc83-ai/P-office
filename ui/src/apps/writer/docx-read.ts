@@ -16,6 +16,8 @@ import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
+import { loadTheme, type DCtx } from '../slide/dml';
+import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type HF, type HFAll, type Rel, type Slots,
   BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, W_NS, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
@@ -47,11 +49,19 @@ type Ctx = {
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
   /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
   blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
+  /** DrawingML: chủ đề màu của tệp (hình vẽ Word theo wps:style), EMU → px */
+  dc?: DCtx;
 };
 
 const SEC_TYPES: Record<string, string> = { nextPage: 'sec-next', continuous: 'sec-cont', evenPage: 'sec-even', oddPage: 'sec-odd' };
 
 /* ---------- tiện ích ---------- */
+/** dấu bao quanh đối tượng nổi (để biết đoạn neo không có chữ → thêm <br> giữ dòng như Word) – bỏ đi trước khi xuất HTML */
+const ANC0 = '\u0001', ANC1 = '\u0002';
+const shapeCtx = (c: Ctx): ReadCtx => ({
+  dc: c.dc ?? { theme: loadTheme(null), scale: 1 / 9525, img: (rid) => c.images.get(rid) },
+  txHtml: (tc) => { const b = new Builder(c); convertBlocks(c, Array.from(tc.children), b); return b.html(); },
+});
 const unsup = (c: Ctx, k: string) => c.unsupported.set(k, (c.unsupported.get(k) ?? 0) + 1);
 const keepObj = (c: Ctx, el: Element, kind: string, label: string, extra = ''): string => {
   const id = 'k' + (Object.keys(c.objs).length + 1);
@@ -93,11 +103,14 @@ const defaultParaStyle = (c: Ctx) => { for (const s of c.styles.values()) if (s.
 
 /* ---------- rPr → CSS ---------- */
 type RunCss = Record<string, string>;
+/** Phông của chữ Latin/tiếng Việt ở một cấp (mặc định → kiểu → run) như Word: chỉ ô ascii/hAnsi quyết định
+ *  (cùng cấp: phông chủ đề thắng phông ghi tên). Cấp chỉ ghi eastAsia/cs (chữ Hoa–Nhật–Hàn, chữ phức) không
+ *  đổi phông của chữ Việt – giữ phông kế thừa từ cấp trên. */
 function fontName(rf: Element | null, c: Ctx): string | undefined {
   if (!rf) return undefined;
-  const th = at(rf, 'asciiTheme') ?? at(rf, 'hAnsiTheme');
+  const th = at(rf, 'asciiTheme') ?? (at(rf, 'ascii') ? undefined : at(rf, 'hAnsiTheme'));
   if (th) return /major/i.test(th) ? c.theme.major : c.theme.minor;
-  return at(rf, 'ascii') ?? at(rf, 'hAnsi') ?? at(rf, 'cs') ?? at(rf, 'eastAsia');
+  return at(rf, 'ascii') ?? at(rf, 'hAnsi');
 }
 function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   if (!rPr) return;
@@ -502,13 +515,14 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
     }
     if (ln === 'footnoteRef' || ln === 'endnoteRef' || ln === 'annotationRef' || ln === 'lastRenderedPageBreak' || ln === 'rPr' || ln === 'separator' || ln === 'continuationSeparator') continue;
     if (ln === 'drawing') { flush(); push(drawingHtml(c, n)); continue; }
+    if (ln === 'pict') { const rs = readVml(n, shapeCtx(c)); if (rs) { flush(); const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(n); push((rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : '')); continue; } }
     if (ln === 'pict' || ln === 'object') { flush(); const img = n.getElementsByTagNameNS('*', 'imagedata')[0]; const rid = img ? at(img, 'id') : undefined; const src = rid ? c.images.get(rid) : undefined; push(keepObj(c, n, ln === 'object' ? 'Đối tượng nhúng' : 'Hình vẽ VML', src ? `<img src="${src}" style="max-width:100%">` : '▫')); continue; }
     if (ln === 'ruby') { buf += escHtml(n.textContent ?? ''); continue; }
     if (ln === 'AlternateContent') { flush(); push(altContentHtml(c, n)); continue; }
   }
   flush();
 }
-function drawingHtml(c: Ctx, d: Element): string {
+function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
   const box = kid(d, 'inline') ?? kid(d, 'anchor');
   const ext = kid(box, 'extent');
   const w = emuToPx(atn(ext, 'cx') ?? 0), h = emuToPx(atn(ext, 'cy') ?? 0);
@@ -529,7 +543,16 @@ function drawingHtml(c: Ctx, d: Element): string {
     const rid = blip ? (at(blip, 'embed') ?? at(blip, 'link')) : undefined;
     const src = rid ? c.images.get(rid) : undefined;
     const id = 'k' + (Object.keys(c.objs).length + 1);
-    c.objs[id] = ser(d);
+    c.objs[id] = keepXml ?? ser(d);
+    if (src && anchored) {
+      // ảnh nổi như Word: neo theo trang/lề/cột/đoạn…, sau chữ (con dấu, chữ ký) hoặc trước chữ; bao chữ → float gần đúng
+      const anc = readAnc(box!);
+      const abs = anc.wrap === 'none';
+      const ancS = escHtml(JSON.stringify(anc));
+      const xf = box!.getElementsByTagNameNS('*', 'xfrm')[0]; const rot = (atn(xf, 'rot') ?? 0) / 60000;
+      const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
+      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${rot ? ` data-rot="${rot}"` : ''} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${css}${abs ? 'max-width:none' : 'max-width:100%'}${rot ? `;transform:rotate(${rot}deg)` : ''}">${ANC1}`;
+    }
     if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}max-width:100%">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
@@ -548,6 +571,8 @@ function drawingHtml(c: Ctx, d: Element): string {
   }
   if (uri.includes('/diagram')) return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
   if (uri.includes('wordprocessingShape') || uri.includes('wordprocessingGroup') || uri.includes('wordprocessingCanvas')) {
+    const rs = readDml(d, shapeCtx(c));
+    if (rs) { const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = keepXml ?? ser(d); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
     const txt = Array.from(gd!.getElementsByTagNameNS('*', 'p')).map((p) => p.textContent ?? '').filter(Boolean);
     return keepObj(c, d, txt.length ? 'Hộp văn bản / hình vẽ' : 'Hình vẽ', txt.length ? `<span class="kobj-txt">${txt.map(escHtml).join('<br>')}</span>` : '', style);
   }
@@ -560,12 +585,17 @@ function altContentHtml(c: Ctx, ac: Element): string {
     const gd = d.getElementsByTagNameNS('*', 'graphicData')[0];
     const uri = gd?.getAttribute('uri') ?? '';
     if (uri.endsWith('/picture')) return drawingHtml(c, d);
+    // hình vẽ Word 2010+ (wps/wpg/wpc trong mc:Choice): vẽ từ DrawingML, giữ nguyên cả khối AlternateContent khi lưu
+    const rs = readDml(d, shapeCtx(c));
+    if (rs) { const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
     const txt = Array.from(d.getElementsByTagNameNS('*', 'txbxContent')).flatMap((t) => Array.from(t.getElementsByTagNameNS('*', 'p')).map((p) => p.textContent ?? '')).filter(Boolean);
     const box = kid(d, 'inline') ?? kid(d, 'anchor'); const ext = kid(box, 'extent');
     const w = emuToPx(atn(ext, 'cx') ?? 0), h = emuToPx(atn(ext, 'cy') ?? 0);
     const style = ` style="display:inline-block;width:${Math.max(40, Math.round(w))}px;min-height:${Math.max(20, Math.round(h))}px;vertical-align:top"`;
     return keepObj(c, ac, txt.length ? 'Hộp văn bản' : 'Hình vẽ', txt.length ? `<span class="kobj-txt">${txt.map(escHtml).join('<br>')}</span>` : '', style);
   }
+  const pict = (kid(ac, 'Fallback') ?? choice)?.getElementsByTagNameNS('*', 'pict')[0];
+  if (pict) { const rs = readVml(pict, shapeCtx(c)); if (rs) { const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); } }
   return keepObj(c, ac, 'Thành phần khác', '▫');
 }
 
@@ -617,8 +647,8 @@ class Builder {
     const st = styleCss(p.css);
     this.out.push(`<${p.tag}${p.cls.length ? ` class="${p.cls.join(' ')}"` : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${inner || '<br>'}</${p.tag}>`);
   }
-  raw(html: string) { this.closeLists(0); this.out.push(html); }
-  html() { this.closeLists(0); return this.out.join(''); }
+  raw(html: string) { this.closeLists(0); this.out.push(html.replace(/[\u0001\u0002]/g, '')); }
+  html() { this.closeLists(0); return this.out.join('').replace(/[\u0001\u0002]/g, ''); }
 }
 const attrStr = (a: Record<string, string>) => Object.entries(a).map(([k, v]) => ` ${k}="${escHtml(v)}"`).join('');
 
@@ -641,7 +671,13 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   if (state.fld) flow.out.push(state.fld.result.join(''));
   parts.forEach((part, i) => {
     if (i > 0) b.raw('<div class="brk" data-brk="page" contenteditable="false"><span>Ngắt trang</span></div>');
-    const inner = part.join('');
+    let inner = part.join('');
+    if (inner.includes(ANC0)) {
+      // đoạn chỉ chứa hình nổi: Word vẫn hiện một dòng trống → giữ dòng bằng <br>
+      const rest = inner.replace(/\u0001[\s\S]*?\u0002/g, '');
+      inner = inner.replace(/[\u0001\u0002]/g, '');
+      if (!rest.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() && !/<(img|br|span class="(kobj|eq|chart|tabst|fld))/.test(rest)) inner += '<br>';
+    }
     if (info.sect && !inner.trim() && parts.length === 1) return; // đoạn rỗng chỉ mang ngắt section
     // dấu đoạn (w:pPr/w:rPr): Word lấy cỡ/phông của dấu đoạn làm chiều cao dòng trống → áp cho đoạn trống; giữ XML để ghi lại
     const mark = kid(pPr, 'rPr');
@@ -729,7 +765,9 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   // ghi rowspan
   const html = cellsHtml.map((cells) => '<tr>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
-  b.raw(`<table class="tb"${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
+  const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
+  b.raw(`<table class="tb"${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */
@@ -998,7 +1036,18 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   };
   // theme fonts
   const themeXml = await text(findPart('theme') ?? '');
-  if (themeXml) { const td = parseXml(themeXml); const major = td.getElementsByTagNameNS('*', 'majorFont')[0]; const minor = td.getElementsByTagNameNS('*', 'minorFont')[0]; const lat = (e?: Element) => e ? at(kid(e, 'latin'), 'typeface') : undefined; c.theme = { major: lat(major) ?? c.theme.major, minor: lat(minor) ?? c.theme.minor }; }
+  c.dc = { theme: loadTheme(themeXml ? parseXml(themeXml) : null), scale: 1 / 9525, img: (rid) => c.images.get(rid) };
+  if (themeXml) {
+    // phông chủ đề như Word: settings w:themeFontLang (vd. vi-VN) chọn phông theo chữ viết của ngôn ngữ đó trong chủ đề
+    // (<a:font script="Viet" typeface="Times New Roman"/>) thay cho phông Latin (Cambria/Calibri) – Word hiện "Times New Roman (Thân bài)"
+    const st0 = await text(findPart('settings') ?? '');
+    const tfl = st0 ? at(parseXml(st0).getElementsByTagNameNS('*', 'themeFontLang')[0], 'val') : undefined;
+    const SCRIPT: Record<string, string> = { vi: 'Viet', th: 'Thai', ar: 'Arab', he: 'Hebr', hi: 'Deva', km: 'Khmr', lo: 'Laoo', ka: 'Geor', bn: 'Beng', ta: 'Taml', te: 'Telu', gu: 'Gujr', kn: 'Knda', ml: 'Mlym', pa: 'Guru', or: 'Orya', si: 'Sinh', mn: 'Mong', ug: 'Uigh', bo: 'Tibt', dv: 'Thaa', syr: 'Syrc', am: 'Ethi', chr: 'Cher', iu: 'Cans', ii: 'Yiii' };
+    const scr = tfl ? SCRIPT[tfl.toLowerCase().split('-')[0]] : undefined;
+    const td = parseXml(themeXml); const major = td.getElementsByTagNameNS('*', 'majorFont')[0]; const minor = td.getElementsByTagNameNS('*', 'minorFont')[0];
+    const lat = (e?: Element) => { if (!e) return undefined; const sf = scr ? kids(e, 'font').find((f) => at(f, 'script') === scr) : undefined; const tf = at(sf, 'typeface'); return tf || at(kid(e, 'latin'), 'typeface') || undefined; };
+    c.theme = { major: lat(major) ?? c.theme.major, minor: lat(minor) ?? c.theme.minor };
+  }
   loadStyles(await text(findPart('styles') ?? ''), c);
   loadNumbering(await text(findPart('numbering') ?? ''), c);
   c.footnotes = loadNotes(await text(findPart('footnotes') ?? ''), 'footnote');
@@ -1022,7 +1071,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const np: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 }; applyPPr(c.defPPr, np); for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, np);
   const lh = np.css['line-height'];
   // Word: không ghi giãn dòng = dòng đơn (1 × chiều cao tự nhiên của phông)
-  c.normal = { font: base['font-family'] ?? c.theme.minor, size: parseFloat(base['font-size'] ?? '11'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1 };
+  c.normal = { font: base['font-family'] ?? 'Times New Roman', size: parseFloat(base['font-size'] ?? '10'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1 };
 
   const doc = parseXml(docXml);
   const body = kid(doc.documentElement, 'body');

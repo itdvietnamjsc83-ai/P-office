@@ -18,6 +18,7 @@ import {
   RemoveFormatting, Users, UserLock, LockOpen, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
   Box, Camera, Smile, Workflow, FilePlus2, Link2, Link2Off, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
   BookUser, IdCard, MessageSquareQuote, Braces, ScanEye, ChevronFirst, ChevronLast, UserSearch, FileCheck2, MailCheck, FilePen, UserPlus, FolderOpen,
+  PenLine, MoveRight,
 } from 'lucide-react';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
@@ -48,6 +49,7 @@ import {
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontsInHtml, useFontList } from '../shell/fonts';
@@ -153,6 +155,13 @@ const SHAPES: { name: string; svg: string }[] = [
   ['Mũi tên cong', '<path d="M10 52C10 18 50 10 92 22" fill="none" stroke="#334155" stroke-width="3"/><path d="M84 8l14 16-20 8" fill="none" stroke="#334155" stroke-width="3"/>'],
   ['Biểu ngữ', '<path d="M3 10h114l-12 20 12 20H3l12-20Z" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>'],
 ].map(([name, svg]) => ({ name, svg }));
+/** Chèn › Hình dạng → hình Word thật (DrawingML khi lưu): hình có sẵn, cỡ mặc định (px), mũi tên */
+const SHAPE_DEF: Record<string, { prst: string; w: number; h: number; head?: string; tail?: string }> = {
+  'Đường thẳng': { prst: 'line', w: 150, h: 0 }, 'Mũi tên': { prst: 'straightConnector1', w: 150, h: 0, tail: 'triangle' }, 'Mũi tên hai đầu': { prst: 'straightConnector1', w: 150, h: 0, head: 'triangle', tail: 'triangle' },
+  'Hình chữ nhật': { prst: 'rect', w: 120, h: 72 }, 'Chữ nhật bo góc': { prst: 'roundRect', w: 120, h: 72 }, 'Elip': { prst: 'ellipse', w: 120, h: 72 }, 'Tam giác': { prst: 'triangle', w: 96, h: 84 },
+  'Hình thoi': { prst: 'diamond', w: 96, h: 96 }, 'Lục giác': { prst: 'hexagon', w: 110, h: 96 }, 'Ngôi sao': { prst: 'star5', w: 96, h: 96 }, 'Mũi tên khối': { prst: 'rightArrow', w: 120, h: 60 },
+  'Chú thích': { prst: 'wedgeRectCallout', w: 130, h: 72 }, 'Hình trụ': { prst: 'can', w: 72, h: 96 }, 'Trái tim': { prst: 'heart', w: 96, h: 90 }, 'Mũi tên cong': { prst: 'curvedConnector3', w: 130, h: 60, tail: 'triangle' }, 'Biểu ngữ': { prst: 'ribbon2', w: 150, h: 60 },
+};
 const ICONS: Record<string, typeof Star> = { 'Ngôi sao': Star, 'Nhà': HomeIc, 'Điện thoại': Phone, 'Thư': Mail, 'Địa điểm': MapPin, 'Đồng hồ': Clock, 'Lịch': Calendar, 'Hoàn thành': CircleCheck, 'Cảnh báo': TriangleAlert, 'Thông tin': Info, 'Ý tưởng': Lightbulb, 'Mục tiêu': Target, 'Giải thưởng': Award, 'Công việc': Briefcase, 'Cơ quan': Building2, 'Cờ': Flag, 'Trái tim': Heart, 'Lá': Leaf, 'Bảo vệ': Shield, 'Tăng trưởng': TrendingUp, 'Nhóm': UsersIc, 'Năng lượng': Zap, 'Cài đặt': Settings, 'Máy ảnh': Camera };
 type DiagramKind = 'process' | 'cycle' | 'hierarchy' | 'list';
 function diagramSvg(kind: DiagramKind, items: string[], color: string) {
@@ -680,11 +689,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (rc.bottom > b.bottom - pad) sc.scrollTop += rc.bottom - (b.bottom - pad);
     else if (rc.top < b.top + pad) sc.scrollTop -= b.top + pad - rc.top;
   };
+  /** hình học trang cho việc đặt hình vẽ theo neo (tọa độ vùng chữ .body-ed, đã bỏ thu phóng) */
+  const sgeoOf = (flow: HTMLElement, t0: number, pg: boolean): SGeo => {
+    const fr = flow.getBoundingClientRect();
+    return { z: fr.height / (flow.offsetHeight || 1) || 1, pitch: pg ? PITCH : 1e9, t0: pg ? t0 : mt, ph, pw, ml, mr, mt, mb, paged: pg };
+  };
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
     if (!paged) {
       clearPagination(ed);
+      placeShapes(ed, sgeoOf(flow, 0, false));
       setLineNos([]);
       setTextLines([]);
       return;
@@ -713,6 +728,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setPageSecs((p) => (JSON.stringify(p) === JSON.stringify(nextSecs) ? p : nextSecs));
     syncBrkData(brkEls);
     applyMirror();
+    placeShapes(ed, sgeoOf(flow, t0, true)); // hình vẽ/ảnh nổi đặt theo neo như Word (sau khi biết trang của đoạn neo)
     if (setup.lineNums !== 'none') {
       const tops = lineTops(flow, ed);
       const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop + t0); // cùng hệ tọa độ với lineTops (vùng .body-flow)
@@ -727,7 +743,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     } else setLineNos([]);
     setTextLines(gridOnRef.current ? lineTops(flow, ed, true) : []);
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
-  }, [paged, ph, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
+  }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
   const relayoutRef = useRef(relayout);
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
   function syncBrkData(els?: HTMLElement[]) {
@@ -1061,6 +1077,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const doSave = async (forceDialog = false) => {
     try {
       const wout: { lastSect?: string; hfSig0?: string } = {};
+      syncShapes(); // hình vừa dời bằng phím mũi tên: cập nhật neo trước khi ghi
       const bytes = await dprops.apply(await writeDocx(buildModel(), wout), { title: docTitle });
       const ref = await saveFile(bytes, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
@@ -2721,7 +2738,65 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { relayoutRef.current(); }, [headNum]);
 
   /* ---------- đối tượng: Sắp xếp ---------- */
-  const objChanged = () => { setObjTick((t) => t + 1); afterChange(); };
+  /** hình vừa kéo/đổi cỡ/xoay/đổi ngắt chữ → cập nhật neo ngay (trước khi chụp trạng thái Hoàn tác) */
+  const syncShapes = () => { const flow = flowRef.current, ed = bodyRef.current; if (flow && ed) placeShapes(ed, sgeoOf(flow, edTop, paged)); };
+  const objChanged = () => { syncShapes(); setObjTick((t) => t + 1); afterChange(); };
+  /** Chèn › Hình dạng / Hộp văn bản như Word: hình nổi trước chữ, neo vào đoạn đang có con trỏ, chọn sẵn để sửa */
+  const insertShape = (name: string) => {
+    const tb = name === 'Hộp văn bản';
+    const d = tb ? { prst: 'rect', w: 192, h: 72 } as const : SHAPE_DEF[name];
+    if (!d) return;
+    const line = d.prst === 'line' || d.prst.includes('Connector');
+    const ln: WLine = { c: tb ? '#000000' : line ? '#4472C4' : '#2F528F', w: tb ? 1 : line ? 2 / 3 : 4 / 3 };
+    if ('head' in d && d.head) ln.head = d.head;
+    if ('tail' in d && d.tail) ln.tail = d.tail;
+    const tx = { l: 9.6, t: 4.8, r: 9.6, b: 4.8 };
+    const ws: WS = { k: 'sp', prst: d.prst, w: d.w, h: d.h, ln, ...(line ? {} : { fill: { kind: 'solid' as const, c: tb ? '#FFFFFF' : '#4472C4' } }), ...(tb ? { tx } : {}) };
+    const anc: ShapeAnc = { hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1, dist: [0, 0, 12, 12] };
+    // chèn thẳng vào đoạn tại con trỏ (insertHTML của trình duyệt coi phần tử định vị tuyệt đối là khối → tách đoạn)
+    restore();
+    const sel = window.getSelection(); const ed = bodyRef.current;
+    if (!sel?.rangeCount || !ed) return;
+    const rg = sel.getRangeAt(0); rg.collapse(false);
+    let host = rg.startContainer.nodeType === 1 ? rg.startContainer as HTMLElement : rg.startContainer.parentElement;
+    if (host?.closest('.wsh')) { const w = host.closest('.wsh')!; rg.setStartAfter(w); rg.collapse(true); host = w.parentElement; } // không lồng hình trong hình
+    if (!host || !ed.contains(host) && host !== ed) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = shapeHtml({ ws, anc, tx: tb ? [{ html: '<p>Hộp văn bản</p>', box: null, tx }] : [] });
+    const el = tmp.firstElementChild as HTMLElement;
+    if (host === ed || !host.closest('p, h1, h2, h3, h4, h5, h6, li, td, th')) {
+      // con trỏ ở giữa hai khối → neo vào đoạn đầu tiên phía sau (hoặc đoạn mới)
+      const blk = (rg.startContainer.childNodes[rg.startOffset] as HTMLElement | undefined) ?? null;
+      const p = blk?.matches?.('p, h1, h2, h3, h4, h5, h6') ? blk : (() => { const n = document.createElement('p'); n.innerHTML = '<br>'; ed.appendChild(n); return n; })();
+      p.prepend(el);
+    } else rg.insertNode(el);
+    afterChange();
+    requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      syncShapes();
+      setSelObjs([el]); setRequestTab({ id: 'objfmt', n: Date.now() });
+      if (tb) { const t = el.querySelector('.wsh-tx [data-b]'); if (t) { const r = document.createRange(); r.selectNodeContents(t); const s2 = window.getSelection(); s2?.removeAllRanges(); s2?.addRange(r); } }
+    });
+  };
+  /** sửa kiểu (tô, viền, mũi tên) của các hình vẽ đang chọn */
+  const selShapes = () => selObjs.filter((o) => o.classList.contains('wsh') && (() => { try { return JSON.parse(o.dataset.ws ?? '').k === 'sp'; } catch { return false; } })());
+  const editShapes = (f: (ws: WS) => void) => {
+    const els = selShapes();
+    if (!els.length) { notify('Chọn một hình vẽ (đường thẳng, hình khối, hộp văn bản).'); return; }
+    els.forEach((el) => { const ws: WS = JSON.parse(el.dataset.ws!); f(ws); el.dataset.ws = JSON.stringify(ws); rerenderShape(el); });
+    objChanged();
+  };
+  const isLineWs = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector') || !!ws.nf;
+  const shapeFillMenu = (): MenuItem[] => colorItems((c) => editShapes((ws) => { if (!isLineWs(ws)) ws.fill = c ? { kind: 'solid', c } : { kind: 'none' }; }), { none: 'Không tô màu' });
+  const shapeLineMenu = (): MenuItem[] => {
+    const setLn = (p: Partial<WLine>) => editShapes((ws) => { ws.ln = { ...(ws.ln ?? { c: '#000000', w: 1 }), ...p }; if (p.dn !== undefined) { const L = ws.ln; const DA: Record<string, number[]> = { dash: [4, 3], sysDot: [1, 1], sysDash: [3, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3] }; if (p.dn === 'solid') delete L.dash; else L.dash = (DA[p.dn] ?? [4, 3]).map((x) => +(x * L.w).toFixed(2)).join(' '); } });
+    return [
+      ...colorItems((c) => (c ? setLn({ c }) : editShapes((ws) => { ws.ln = null; })), { none: 'Không viền' }),
+      { label: 'Độ dày nét', sub: () => [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((pt) => ({ label: `${String(pt).replace('.', ',')} pt`, preview: <span style={{ display: 'inline-block', width: 60, borderTop: `${Math.max(1, (pt * 4) / 3)}px solid #334155`, verticalAlign: 'middle' }} />, onClick: () => editShapes((ws) => { const w = +((pt * 4) / 3).toFixed(2); if (ws.ln) { if (ws.ln.dash) ws.ln.dash = ws.ln.dash.split(' ').map((x) => +((+x / ws.ln!.w) * w).toFixed(2)).join(' '); ws.ln.w = w; } else ws.ln = { c: '#000000', w }; }) })) },
+      { label: 'Nét đứt', sub: () => ([['solid', 'Nét liền'], ['sysDot', 'Chấm tròn'], ['sysDash', 'Gạch ngắn'], ['dash', 'Gạch'], ['dashDot', 'Gạch chấm'], ['lgDash', 'Gạch dài']] as const).map(([dn, l]) => ({ label: l, onClick: () => setLn({ dn }) })) },
+    ];
+  };
+  const shapeArrowMenu = (): MenuItem[] => ([[undefined, undefined, 'Không có mũi tên'], [undefined, 'triangle', 'Mũi tên ở cuối'], ['triangle', undefined, 'Mũi tên ở đầu'], ['triangle', 'triangle', 'Mũi tên hai đầu'], [undefined, 'stealth', 'Mũi tên nhọn ở cuối'], [undefined, 'oval', 'Chấm tròn ở cuối']] as const).map(([h, t, l]) => ({ label: l, onClick: () => editShapes((ws) => { if (!ws.ln) ws.ln = { c: '#000000', w: 1 }; if (h) ws.ln.head = h; else delete ws.ln.head; if (t) ws.ln.tail = t; else delete ws.ln.tail; }) }));
   /** Đổi khoảng cách đầu/chân trang (tab Đầu trang & Chân trang): như Word, vượt lề thì chữ bị đẩy vào – báo cho người dùng biết */
   const setHfDist = (k: 'hdrDist' | 'ftrDist', v: number) => {
     const n = { ...setup, [k]: v };
@@ -2739,6 +2814,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (!activeRef.current) return;
       const s = window.getSelection();
       if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
+      // con trỏ đang ở trong chữ của hộp văn bản/hình → phím dành cho chữ (Esc: thoát ra, chọn cả hình như Word)
+      const fn = s?.focusNode; const fe = fn ? (fn.nodeType === 1 ? fn as Element : fn.parentElement) : null;
+      if (fe?.closest('.wsh-tx')) { if (e.key === 'Escape') { const sh = fe.closest<HTMLElement>('.wsh'); s?.removeAllRanges(); if (sh) setSelObjs([sh]); } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && (!s || s.isCollapsed)) { e.preventDefault(); selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); }
       else if (e.key.startsWith('Arrow') && selObjs.every(isFloating)) {
         e.preventDefault();
@@ -2749,6 +2827,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           if (e.key === 'ArrowUp') o.style.top = (parseFloat(o.style.top) || 0) - d + 'px';
           if (e.key === 'ArrowDown') o.style.top = (parseFloat(o.style.top) || 0) + d + 'px';
         });
+        syncShapes();
         setObjTick((t) => t + 1);
       } else if (e.key === 'Escape') setSelObjs([]);
     };
@@ -3461,7 +3540,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] })] },
         { id: 'illus', label: 'Minh họa', items: [
           big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: () => setStockDlg(true) }] }),
-          big({ id: 'shapes', label: 'Hình dạng', icon: Shapes, menuCols: 4, menu: () => SHAPES.map((sh) => ({ label: sh.name, preview: <span className="shape-prev" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 120 60" width="54" height="28">${sh.svg}</svg>` }} />, onClick: () => insertHTML(`<span class="shape" contenteditable="false"><svg width="120" height="60" viewBox="0 0 120 60">${sh.svg}</svg></span>&nbsp;`) })) }),
+          big({ id: 'shapes', label: 'Hình dạng', icon: Shapes, menuCols: 4, menu: () => SHAPES.map((sh) => ({ label: sh.name, preview: <span className="shape-prev" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 120 60" width="54" height="28">${sh.svg}</svg>` }} />, onClick: () => insertShape(sh.name) })) }),
           big({ id: 'icons', label: 'Biểu tượng', icon: Smile, menuCols: 6, menu: () => Object.entries(ICONS).map(([k, Ic]) => ({ label: k, preview: <Ic size={20} />, onClick: () => insertHTML(`<span class="shape icon" contenteditable="false">${renderToStaticMarkup(<Ic size={32} color={pal.c[0]} strokeWidth={1.75} />)}</span>&nbsp;`) })) }),
           big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
           big({ id: 'smart', label: 'Sơ đồ', icon: Workflow, onClick: () => { setDiagram(true); } }),
@@ -3474,7 +3553,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           [sm({ id: 'ftr', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr', [{ sep: true }, { label: 'Sửa chân trang (thiết kế tự do)', icon: lucideMenuIcon(Pencil), onClick: () => setHfEdit({ k: Math.max(0, curPage - 1), part: 'ftr' }) }, { label: 'Xóa chân trang', icon: lucideMenuIcon(Eraser), onClick: applyHfPreset('ftr', ['', '', ''], 'plain') }]) })],
           [sm({ id: 'pnum', label: 'Số trang', icon: Hash, menu: pnumMenu })],
         )] },
-        { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertHTML('<div class="textbox">Hộp văn bản</div><p><br></p>') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
+        { id: 'text', label: 'Văn bản', items: [stack([sm({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: () => insertShape('Hộp văn bản') })], [sm({ id: 'date', label: 'Ngày và giờ', icon: CalendarDays, onClick: () => insertHTML(new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })) })], [sm({ id: 'dropcap', label: 'Chữ hoa lớn đầu đoạn', icon: CaseSensitive, onClick: () => { const b = selBlocks()[0]; if (b) { b.classList.toggle('dropcap'); afterChange(); } } })])] },
         { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'eq', label: 'Phương trình', icon: Sigma, shortcut: 'Alt+=', tip: 'Chèn phương trình toán học (Alt+=). Mũi tên: phương trình có sẵn, Phương trình của tôi.', onClick: () => insertEquation(), menu: eqGallery }), big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setDialog('symbol') })] },
       ],
     },
@@ -3791,7 +3870,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   ] };
   { const lt = tabs.find((t) => t.id === 'layout'); if (lt) lt.groups = lt.groups.map((g) => (g.id === 'arrange' ? arrangeGroup : g)); }
   if (selObjs.length && !ppMode) {
+    const shp = selShapes();
     tabs.push({ id: 'objfmt', label: 'Định dạng hình', keytip: 'JP', contextual: true, groups: [
+      ...(shp.length ? [{ id: 'ostyle', label: 'Kiểu hình', items: [
+        big({ id: 'ofill', label: 'Tô màu hình', icon: PaintBucket, tip: 'Màu tô bên trong hình đang chọn (hoặc Không tô màu)', menu: shapeFillMenu, menuCols: 10 }),
+        big({ id: 'oline', label: 'Đường viền hình', icon: PenLine, tip: 'Màu, độ dày, nét đứt của đường thẳng/viền hình đang chọn (hoặc Không viền)', menu: shapeLineMenu, menuCols: 10 }),
+        big({ id: 'oarrow', label: 'Mũi tên của đường', icon: MoveRight, tip: 'Thêm/bỏ mũi tên ở đầu, cuối đường thẳng đang chọn', menu: shapeArrowMenu }),
+      ] }] : []),
       arrangeGroup,
       { id: 'osize', label: 'Kích thước', launcher: () => selObjs[0] && setObjDlg(selObjs[0]), items: [
         big({ id: 'olayout', label: 'Bố trí', icon: Scaling, onClick: () => selObjs[0] && setObjDlg(selObjs[0]) }),

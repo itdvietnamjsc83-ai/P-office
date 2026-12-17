@@ -31,7 +31,8 @@ const edOf = (el: HTMLElement) => el.closest('.ed') as HTMLElement;
 
 export function objName(el: HTMLElement, i: number) {
   if (el.dataset.name) return el.dataset.name;
-  const kind = el.classList.contains('chart') ? 'Biểu đồ' : el.classList.contains('diagram') ? 'Sơ đồ' : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
+  const wk = el.classList.contains('wsh') ? (() => { try { const w = JSON.parse(el.dataset.ws ?? ''); return w.k === 'grp' ? 'Nhóm' : el.querySelector(':scope > .wsh-tx') ? 'Hộp văn bản' : w.prst === 'line' || String(w.prst ?? '').includes('Connector') ? 'Đường thẳng' : 'Hình'; } catch { return 'Hình'; } })() : '';
+  const kind = wk ? wk : el.classList.contains('chart') ? 'Biểu đồ' : el.classList.contains('diagram') ? 'Sơ đồ' : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
   return `${kind} ${i + 1}`;
 }
 export const listObjects = (ed: HTMLElement) => Array.from(ed.querySelectorAll<HTMLElement>(OBJ_SEL)).filter((e) => !e.parentElement?.closest('.obj-group'));
@@ -82,7 +83,9 @@ export function setWrap(el: HTMLElement, w: Wrap, z: number) {
     return;
   }
   if (w === 'topBottom') { s.display = 'block'; s.margin = '8px auto'; s.width = s.width || 'fit-content'; return; }
-  // nổi: tọa độ tuyệt đối trong vùng chữ
+  // nổi: tọa độ tuyệt đối trong vùng chữ; neo vào đoạn chứa đối tượng như Word (placeShapes quy vị trí đang thấy ra lệch so với cột/đoạn)
+  if (!el.dataset.anc) el.dataset.anc = JSON.stringify({ hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1 });
+  delete el.dataset.pl;
   s.position = 'absolute';
   s.left = (wasFloat ? parseFloat(s.left) || box.x : box.x) + 'px';
   s.top = (wasFloat ? parseFloat(s.top) || box.y : box.y) + 'px';
@@ -179,6 +182,13 @@ export function ungroup(g: HTMLElement): HTMLElement[] {
 }
 
 export function setSize(el: HTMLElement, w: number, h: number) {
+  // đường thẳng nằm ngang/dọc (một chiều = 0) giữ nguyên chiều đó như Word
+  const ws = el.classList.contains('wsh') ? (() => { try { return JSON.parse(el.dataset.ws ?? '') as { w: number; h: number; k: string }; } catch { return null; } })() : null;
+  if (ws && ws.k === 'sp') {
+    el.style.width = (ws.w < 1 ? 0 : Math.max(4, w)) + 'px';
+    el.style.height = (ws.h < 1 ? 0 : Math.max(4, h)) + 'px';
+    return; // SVG vẽ lại theo cỡ mới khi thả chuột (foldShape)
+  }
   el.style.width = Math.max(12, w) + 'px';
   el.style.height = Math.max(12, h) + 'px';
   if (el.tagName === 'IMG') { el.style.maxWidth = 'none'; return; }
@@ -204,7 +214,9 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
       const t = e.style.transform; e.style.transform = '';
       const r = e.getBoundingClientRect();
       e.style.transform = t;
-      return { el: e, x: r.left - hr.left + host.scrollLeft, y: r.top - hr.top + host.scrollTop, w: r.width, h: r.height, r: r0 };
+      // đường mảnh (cao/rộng ≈ 0): khung chọn tối thiểu 8px để bấm kéo được
+      const pw = Math.max(0, 8 - r.width) / 2, ph = Math.max(0, 8 - r.height) / 2;
+      return { el: e, x: r.left - hr.left + host.scrollLeft - pw, y: r.top - hr.top + host.scrollTop - ph, w: r.width + 2 * pw, h: r.height + 2 * ph, r: r0 };
     }));
   };
   useLayoutEffect(measure, [p.sel, p.tick, p.zoom, p.host]);
@@ -235,7 +247,8 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
   return (
     <div className="obj-layer">
       {boxes.map((b, i) => (
-        <div key={i} className={'obj-box' + (isFloating(b.el) ? ' movable' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
+        <div key={i} className={'obj-box' + (isFloating(b.el) ? ' movable' : '') + (b.el.querySelector(':scope > .wsh-tx') ? ' txt' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
+          {b.el.querySelector(':scope > .wsh-tx') && <><b className="obj-edge t" /><b className="obj-edge r" /><b className="obj-edge b" /><b className="obj-edge l" /></>}
           <i className="obj-rot" title="Kéo để xoay (giữ Shift: bước 15°)" onMouseDown={(e) => start('rot', e, b.el)} />
           <i className="obj-h br" title="Kéo để đổi cỡ (giữ Shift: giữ tỉ lệ)" onMouseDown={(e) => start('size', e, b.el)} />
           <i className="obj-h tl" /><i className="obj-h tr" /><i className="obj-h bl" />

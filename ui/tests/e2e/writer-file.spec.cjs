@@ -9,9 +9,10 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForSelector('.doc-tab:has-text("sample1.docx")');
   await page.waitForFunction(() => document.querySelector('.body-ed h1.title')?.textContent === 'KẾ HOẠCH TRIỂN KHAI 2026', null, { timeout: 10000 });
   expect.ok(/Writer/.test(await page.title()), 'tiêu đề: ' + (await page.title()));
-  step('không có trang bìa riêng; thanh thông tin báo hộp văn bản; đề mục vào ngăn điều hướng');
+  step('không có trang bìa riêng; hộp văn bản hiện và sửa được như Word (không còn báo "chưa hỗ trợ"); đề mục vào ngăn điều hướng');
   expect.equal(await page.$('.page.cover'), null);
-  expect.match(await page.$eval('.info-bar', (e) => e.textContent), /Hộp văn bản/);
+  expect.equal(await page.$eval('.body-ed .wsh .wsh-tx', (e) => e.textContent), 'Chữ trong hộp văn bản');
+  expect.equal(await page.$('.info-bar'), null);
   const heads = await page.$$eval('.body-ed h1:not(.title), .body-ed h2, .body-ed h3', (h) => h.map((x) => x.textContent));
   expect.deepEqual(heads, ['1. Mục tiêu', '1.1. Danh sách', '1.1.1. Liên kết, dấu trang và nhận xét', '2. Bảng và hình', '3. Phụ lục (trang ngang)']);
   step('định dạng chữ, bảng gộp ô, ảnh, theo dõi thay đổi, nhận xét hiển thị');

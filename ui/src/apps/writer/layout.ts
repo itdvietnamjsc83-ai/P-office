@@ -128,7 +128,7 @@ const posAt = (ed: HTMLElement, off: number, fwd = false): [Node, number] | null
   let acc = 0, last: Text | null = null;
   for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) {
     const l = t.data.length;
-    if (t.parentElement?.closest('[contenteditable="false"]') || /^(TABLE|TBODY|THEAD|TFOOT|TR|UL|OL|COLGROUP)$/.test(t.parentElement?.tagName ?? '')) { acc += l; continue; }
+    if (t.parentElement?.closest('[contenteditable]')?.getAttribute('contenteditable') === 'false' || /^(TABLE|TBODY|THEAD|TFOOT|TR|UL|OL|COLGROUP)$/.test(t.parentElement?.tagName ?? '')) { acc += l; continue; }
     if (fwd ? acc + l > off || (acc + l === off && l === 0) : acc + l >= off) return [t, Math.max(0, off - acc)];
     acc += l; last = t;
   }
@@ -159,6 +159,8 @@ function restoreSel(ed: HTMLElement, sv: { a: number; f: number; fa: boolean; ff
 /* ---------- đo dòng ---------- */
 type Line = { top: number; bottom: number };
 const INLINE_OBJ = 'img, .kobj, .eq, .shape, .chart, .tabst';
+/** đối tượng nổi sau/trước chữ (vị trí tuyệt đối theo neo) */
+const FLOAT_WRAP = /^(front|behind)$/;
 /** Các dòng chữ (tọa độ theo flow) của một khối, gồm cả khối con; bỏ qua ô trống */
 function linesOf(el: HTMLElement, fr: DOMRect, z: number): Line[] {
   const rects: { top: number; bottom: number }[] = [];
@@ -166,6 +168,7 @@ function linesOf(el: HTMLElement, fr: DOMRect, z: number): Line[] {
     acceptNode: (n) => {
       if (n.nodeType === 3) return (n.textContent ?? '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       const e = n as HTMLElement;
+      if (e.dataset.anc !== undefined && FLOAT_WRAP.test(e.dataset.wrap ?? '')) return NodeFilter.FILTER_REJECT; // hình nổi (tuyệt đối): không thuộc dòng chữ
       if (e.matches(INLINE_OBJ)) return NodeFilter.FILTER_ACCEPT;
       if (e.classList.contains('pg-gap') || e.classList.contains('obj-layer')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_SKIP;
@@ -193,6 +196,7 @@ function positionOfLine(el: HTMLElement, lineTop: number, fr: DOMRect, z: number
     acceptNode: (n) => {
       if (n.nodeType === 3) return (n.textContent ?? '').length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       const e = n as HTMLElement;
+      if (e.dataset.anc !== undefined && FLOAT_WRAP.test(e.dataset.wrap ?? '')) return NodeFilter.FILTER_REJECT;
       if (e.matches(INLINE_OBJ)) return NodeFilter.FILTER_ACCEPT;
       if (e.classList.contains('pg-gap') || e.classList.contains('obj-layer') || e.getAttribute('contenteditable') === 'false') return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_SKIP;
@@ -445,12 +449,14 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     w.currentNode = gap;
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       if (n.nodeType === 3) {
-        const t = n as Text; if (!t.data.trim()) continue;
+        const t = n as Text; if (!t.data.trim() || t.parentElement?.closest('.wsh')) continue;
         rr.setStart(t, 0); rr.setEnd(t, Math.min(t.data.length, 1));
         const rc = Array.from(rr.getClientRects()).find((x) => x.height >= 1) ?? t.parentElement?.getBoundingClientRect();
         return rc ? (rc.top - fr.top) / z : null;
       }
       const e = n as HTMLElement;
+      if (e.dataset.anc !== undefined && FLOAT_WRAP.test(e.dataset.wrap ?? '')) continue;
+      if (e.closest('.wsh')) continue;
       if (e.matches(INLINE_OBJ)) return (e.getBoundingClientRect().top - fr.top) / z;
     }
     return null;
@@ -485,7 +491,7 @@ export function lineTops(flow: HTMLElement, ed: HTMLElement, all = false): numbe
   const z = fr.height / (flow.offsetHeight || 1) || 1;
   const out: number[] = [];
   const blocks = all
-    ? Array.from(ed.querySelectorAll<HTMLElement>(LEAF_SEL)).filter((b) => !b.querySelector(LEAF_SEL) && !b.closest('.obj-layer, .pg-gap, .footnotes'))
+    ? Array.from(ed.querySelectorAll<HTMLElement>(LEAF_SEL)).filter((b) => !b.querySelector(LEAF_SEL) && !b.closest('.obj-layer, .pg-gap, .footnotes, .wsh'))
     : ed.querySelectorAll(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > ul > li, :scope > ol > li, :scope > .cols > p');
   blocks.forEach((b) => {
     const r = document.createRange();

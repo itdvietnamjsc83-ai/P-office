@@ -2026,3 +2026,33 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .rm-right { top: 9px; } .rm-right svg { height: 8px; }
 .rul-guide { position: fixed; bottom: 0; width: 0; border-left: 1px dashed #334155; pointer-events: none; z-index: 200; }
 .rul-guide span { position: absolute; left: 6px; top: 6px; background: #1e293b; color: #fff; font: 11px Inter, sans-serif; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+
+/* ---------- Hình vẽ Word (W13): đường thẳng, hình khối, hộp văn bản, nhóm – span.shape.wsh ---------- */
+.ed .shape.wsh { box-sizing: border-box; vertical-align: baseline; }
+.ed .wsh > svg.wsh-g { display: block; }
+.ed .wsh .wsh-hit { pointer-events: stroke; }
+.ed .wsh .wsh-tx {
+  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: visible; outline: none; cursor: text;
+  font-family: var(--bfont, 'Times New Roman'), serif; font-size: var(--bsize, 13pt); font-weight: 400; font-style: normal; color: #000;
+  text-align: left; text-indent: 0; text-decoration: none; text-transform: none; letter-spacing: normal; white-space: normal;
+  line-height: calc(var(--lh, 1.25) * var(--lhf, 1.15));
+}
+.ed .wsh .wsh-tx > * { flex: none; }
+.ed .wsh .wsh-tx [data-b] { display: block; }
+.ed .wsh .wsh-tx [data-b="p"] { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
+.ed .wsh .wsh-tx [data-b="li"] { display: list-item; }
+.ed .wsh .wsh-tx [data-b="ul"], .ed .wsh .wsh-tx [data-b="ol"] { padding-left: 24px; }
+.ed .wsh .wsh-tx [data-b="table"] { display: table; border-collapse: collapse; }
+.ed .wsh .wsh-tx [data-b="tbody"], .ed .wsh .wsh-tx [data-b="thead"] { display: table-row-group; }
+.ed .wsh .wsh-tx [data-b="tr"] { display: table-row; }
+.ed .wsh .wsh-tx [data-b="td"], .ed .wsh .wsh-tx [data-b="th"] { display: table-cell; }
+.ed .wsh .wsh-tx [data-b="colgroup"], .ed .wsh .wsh-tx [data-b="col"] { display: none; }
+.show-marks .ed .wsh-tx [data-b="p"]::after { content: '¶'; color: #94a3b8; margin-left: 2px; }
+.obj-box.txt { pointer-events: none; }
+.obj-box.txt > i, .obj-box.txt > b { pointer-events: auto; }
+.obj-box > b.obj-edge { position: absolute; cursor: move; }
+.obj-box > b.obj-edge.t { left: 0; right: 0; top: -4px; height: 7px; }
+.obj-box > b.obj-edge.b { left: 0; right: 0; bottom: -4px; height: 7px; }
+.obj-box > b.obj-edge.l { top: 0; bottom: 0; left: -4px; width: 7px; }
+.obj-box > b.obj-edge.r { top: 0; bottom: 0; right: -4px; width: 7px; }
+@media print { .ed .wsh .wsh-hit { display: none; } }

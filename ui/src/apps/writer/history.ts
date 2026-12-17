@@ -30,6 +30,8 @@ function cleanClone(el: Element): Element {
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.style) {
       if (x.classList?.contains('brk')) x.style.height = '';
+      // hình nổi: vị trí do placeShapes tính từ neo (data-anc) sau mỗi lần chia trang → không phải nội dung
+      if (x.dataset?.anc !== undefined && x.dataset.pl !== undefined) { x.style.left = ''; x.style.top = ''; delete x.dataset.pl; }
       if (x.style.translate) x.style.translate = '';
       if (x.getAttribute('style') === '') x.removeAttribute('style');
     }
