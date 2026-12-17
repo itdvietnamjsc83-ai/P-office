@@ -444,7 +444,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const insertXref = (t: { kind: string; id: string; text: string; el?: HTMLElement }, what: 'text' | 'num' | 'page') => {
     if (t.el && !t.el.id) t.el.id = t.id; // gắn neo để Word nhảy tới được (ghi thành bookmark)
-    const page = t.el ? Math.floor((t.el.offsetTop + mt) / PITCH) + setup.start : 1;
+    const page = t.el ? Math.floor((t.el.offsetTop + edTop) / PITCH) + setup.start : 1;
     const label = what === 'page' ? `trang ${page}` : what === 'num' ? (t.text.match(/[\d.]+/)?.[0] ?? t.text) : t.text;
     insertHTML(`<a href="#${t.id}" class="xref" data-xref="${what}">${label.replace(/</g, '&lt;')}</a>&nbsp;`);
   };
@@ -534,7 +534,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const mt = (setup.m.t + (gTop ? setup.m.gutter : 0)) * MM, mb = setup.m.b * MM, ml = (setup.m.l + (gTop ? 0 : setup.m.gutter)) * MM, mr = setup.m.r * MM;
   const mirror = setup.multi === 'mirror' || setup.multi === 'book';
   const PITCH = ph + GAP;
+  /* Như Word: đầu trang (chân trang) cách mép + chiều cao đầu trang lớn hơn lề trên (dưới) thì chữ trong trang bị đẩy vào,
+     số trang/đầu trang không đè lên chữ. effM = lề thật (px) từng trang ở lần chia trang gần nhất. */
+  const [effM, setEffM] = useState<{ t: number[]; b: number[] }>({ t: [], b: [] });
+  const effTop = (k: number) => Math.max(mt, effM.t[k] ?? mt), effBot = (k: number) => Math.max(mb, effM.b[k] ?? mb);
   const paged = view === 'print';
+  /** mép trên vùng chữ trang đầu tiên trong .body-flow = gốc tọa độ của .body-ed */
+  const edTop = paged ? effTop(0) : mt;
   const pal = PALETTES.find((p) => p.id === palette)!;
   const fp = FONT_PAIRS.find((f) => f.id === fonts)!;
   /* ô chọn phông: mọi phông đã cài trên máy + phông có trong tài liệu (như Word) */
@@ -608,6 +614,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (el.style.translate !== t) el.style.translate = t;
     });
   };
+  /** mép dưới đầu trang / mép trên chân trang (px tính từ mép giấy) của các trang đang vẽ */
+  const hfEdges = () => {
+    const host = flowRef.current?.parentElement;
+    const ovs = host ? Array.from(host.querySelectorAll<HTMLElement>(':scope > .sheet-ov')) : [];
+    return ovs.map((ov) => {
+      const r = ov.getBoundingClientRect(); const z = r.height / ph || 1;
+      const h = ov.querySelector<HTMLElement>(':scope > .hf.hdr'), f = ov.querySelector<HTMLElement>(':scope > .hf.ftr');
+      const hr = h?.getBoundingClientRect(), fr = f?.getBoundingClientRect();
+      return { t: hr && hr.height > 0 ? Math.ceil((hr.bottom - r.top) / z) : 0, b: fr && fr.height > 0 ? Math.ceil((r.bottom - fr.top) / z) : 0 };
+    });
+  };
+  /** trang chưa vẽ (sau khi chia thêm trang): lấy theo trang cuối cùng chẵn/lẻ đã vẽ */
+  const edgeAt = (es: { t: number; b: number }[], pg: number) => { if (!es.length) return null; const L = es.length - 1; if (pg <= L) return es[pg]; return (pg - L) % 2 === 0 || L < 2 ? es[L] : es[L - 1]; };
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
@@ -618,9 +637,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       return;
     }
     fillTocRef.current();
-    let n = paginate(flow, ed, { pageH: ph, top: mt, bottom: mb, startNum: setup.start });
-    if (fillTocRef.current()) n = paginate(flow, ed, { pageH: ph, top: mt, bottom: mb, startNum: setup.start });
+    const es = hfEdges();
+    const topAt = (pg: number) => Math.max(mt, edgeAt(es, pg)?.t ?? 0), bottomAt = (pg: number) => Math.max(mb, edgeAt(es, pg)?.b ?? 0);
+    const t0 = topAt(0);
+    flow.style.paddingTop = t0 + 'px';
+    const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt };
+    let n = paginate(flow, ed, po);
+    if (fillTocRef.current()) n = paginate(flow, ed, po);
     setPagesN(n);
+    const nextM = { t: Array.from({ length: n }, (_, k) => topAt(k)), b: Array.from({ length: n }, (_, k) => bottomAt(k)) };
+    setEffM((p) => (p.t.join() === nextM.t.join() && p.b.join() === nextM.b.join() ? p : nextM));
     // section của từng trang (dấu ngắt section giữ sectPr gốc → viền trang riêng của section đó)
     const brkEls = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]'));
     const secBrks = brkEls.map((b) => ({ y: b.offsetTop, b: readPgBordersXml(b.getAttribute('data-sect')) }));
@@ -635,7 +661,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     applyMirror();
     if (setup.lineNums !== 'none') {
       const tops = lineTops(flow, ed);
-      const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop + mt); // cùng hệ tọa độ với lineTops (vùng .body-flow)
+      const secYs = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop + t0); // cùng hệ tọa độ với lineTops (vùng .body-flow)
       let n2 = 0, lastPage = -1, lastSec = -1;
       setLineNos(tops.map((y) => {
         const pg = Math.floor(y / PITCH);
@@ -2256,6 +2282,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- đầu trang, chân trang ---------- */
   /* section: danh sách đầy đủ (dấu ngắt + section cuối), số trang thực của từng trang */
   const secs = useMemo(() => buildSecs(brkData, hf, setup), [brkData, hf, setup]);
+  // đầu/chân trang đổi chiều cao (sửa nội dung, đổi khoảng cách, thêm trang có đầu trang khác…) → chia trang lại theo lề thật mới
+  const hfFix = useRef(0);
+  useLayoutEffect(() => {
+    if (!paged) return;
+    const es = hfEdges(); if (!es.length) return;
+    const bad = es.some((e, k) => Math.abs(Math.max(mt, e.t) - (effM.t[k] ?? mt)) > 0.5 || Math.abs(Math.max(mb, e.b) - (effM.b[k] ?? mb)) > 0.5);
+    if (!bad || hfFix.current > 3) return;
+    hfFix.current++; window.setTimeout(() => { hfFix.current = 0; }, 500);
+    relayoutRef.current();
+  }, [pagesN, secs, setup.hdrDist, setup.ftrDist, setup.diffFirst, setup.diffOddEven, hfEdit, effM, paged, mt, mb, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastSec = secs.length - 1;
   const pnums = useMemo(() => pageNumbers(pageSecs.length ? pageSecs : Array.from({ length: pagesN }, (_, k) => ({ sec: 0, first: k === 0 })), secs), [pageSecs, secs, pagesN]);
   const secOfPage = (k: number) => Math.min(pageSecs[k]?.sec ?? 0, lastSec);
@@ -2575,7 +2611,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // số trang theo section, tính từ vị trí dấu ngắt hiện tại (không chờ lần vẽ sau)
     const ys = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop);
     let prevSec = -1;
-    const pgs = Array.from({ length: Math.max(1, Math.ceil((ed.offsetHeight + mt) / PITCH) + 1) }, (_, k) => { const sec = ys.filter((y) => y < k * PITCH).length; const first = sec !== prevSec; prevSec = sec; return { sec, first }; });
+    const pgs = Array.from({ length: Math.max(1, Math.ceil((ed.offsetHeight + edTop) / PITCH) + 1) }, (_, k) => { const sec = ys.filter((y) => y < k * PITCH).length; const first = sec !== prevSec; prevSec = sec; return { sec, first }; });
     const pn = pageNumbers(pgs, secs);
     const labelAt = (k: number) => fmtNum(pn[k]?.n ?? k + setup.start, pn[k]?.fmt ?? setup.numFmt);
     let changed = false;
@@ -2584,7 +2620,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const tof = t.dataset.tof;
       const rows = tof
         ? Array.from(ed.querySelectorAll<HTMLElement>('p.caption')).filter((c) => (c.textContent ?? '').trim().startsWith(tof)).map((c, i) => ({ l: 1, num: '', text: (c.textContent ?? '').trim(), page: paged ? labelAt(Math.floor((c.offsetTop + mt) / PITCH)) : fmtNum(setup.start, setup.numFmt), i }))
-        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(Math.floor((h.offsetTop + mt) / PITCH)) : fmtNum(setup.start, setup.numFmt), i }));
+        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(Math.floor((h.offsetTop + edTop) / PITCH)) : fmtNum(setup.start, setup.numFmt), i }));
       const html = tocHtml(cfg, rows);
       if (t.innerHTML !== html) { t.innerHTML = html; changed = true; }
     });
@@ -2596,7 +2632,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- đối tượng: Sắp xếp ---------- */
   const objChanged = () => { setObjTick((t) => t + 1); afterChange(); };
-  const objGeo = (): ObjGeo => ({ pitch: PITCH, H: ph - mt - mb, ml, mr, mt, mb, zoom: zoom / 100 });
+  /** Đổi khoảng cách đầu/chân trang (tab Đầu trang & Chân trang): như Word, vượt lề thì chữ bị đẩy vào – báo cho người dùng biết */
+  const setHfDist = (k: 'hdrDist' | 'ftrDist', v: number) => {
+    const n = { ...setup, [k]: v };
+    const c = hfMarginCheck(n);
+    if (c.error) { notify(c.error); return; }
+    setSetup(n);
+    if (k === 'hdrDist' ? c.hdr : c.ftr) notify(k === 'hdrDist' ? `Đầu trang cách mép ${String(v).replace('.', ',')} mm vượt lề trên ${String(setup.m.t).replace('.', ',')} mm: chữ trong trang tự đẩy xuống dưới đầu trang.` : `Chân trang cách mép ${String(v).replace('.', ',')} mm vượt lề dưới ${String(setup.m.b).replace('.', ',')} mm: chữ cuối trang tự đẩy lên trên chân trang.`);
+  };
+  const objGeo = (): ObjGeo => ({ pitch: PITCH, H: ph - edTop - effBot(0), ml, mr, mt: edTop, mb: effBot(0), zoom: zoom / 100 });
   const onObjs = (f: (els: HTMLElement[]) => void) => () => { if (!selObjs.length) return notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'); f(selObjs); objChanged(); };
   const objDlgOpen = () => (selObjs[0] ? setObjDlg(selObjs[0]) : notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'));
   useEffect(() => {
@@ -2635,7 +2679,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     pageEl.scrollIntoView({ block: 'start' });
     const z = zoom / 100, rc = pageEl.getBoundingClientRect();
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
-    const r = doc.caretRangeFromPoint?.(rc.left + (ml + 4) * z, rc.top + (mt + 6) * z) ?? null;
+    const r = doc.caretRangeFromPoint?.(rc.left + (ml + 4) * z, rc.top + ((cover && k === 0 ? mt : effTop(k - (cover ? 1 : 0))) + 6) * z) ?? null;
     const root = cover && k === 0 ? coverRef.current : bodyRef.current;
     const s = window.getSelection()!;
     if (r && root?.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); }
@@ -3760,8 +3804,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         [sm({ id: 'vlab', label: `Đang sửa: ${lastSec ? secName(sec) + ' · ' : ''}${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
       )] },
       { id: 'hfpos', label: 'Cách mép giấy', items: [stack(
-        [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, hdrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
-        [sel({ id: 'fd', label: 'Chân trang cách mép dưới', options: ['Chân trang: 5 mm', 'Chân trang: 8 mm', 'Chân trang: 10 mm', 'Chân trang: 12,5 mm', 'Chân trang: 15 mm'], value: `Chân trang: ${String(setup.ftrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setSetup((s) => ({ ...s, ftrDist: parseFloat(x.split(': ')[1].replace(',', '.')) })) })],
+        [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setHfDist('hdrDist', parseFloat(x.split(': ')[1].replace(',', '.'))) })],
+        [sel({ id: 'fd', label: 'Chân trang cách mép dưới', options: ['Chân trang: 5 mm', 'Chân trang: 8 mm', 'Chân trang: 10 mm', 'Chân trang: 12,5 mm', 'Chân trang: 15 mm'], value: `Chân trang: ${String(setup.ftrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setHfDist('ftrDist', parseFloat(x.split(': ')[1].replace(',', '.'))) })],
       )] },
       { id: 'hfclose', label: 'Đóng', items: [big({ id: 'hfx', label: 'Đóng', tip: 'Đóng đầu trang và chân trang (Esc)', icon: X, onClick: () => setHfEdit(null) })] },
     ] });
@@ -3775,10 +3819,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const lineGrid = grid.on && grid.pitch === 'line' && grid.mode === 'lines';
   /** đường kẻ dưới từng dòng chữ thật của trang k; phần trống còn lại kẻ tiếp theo chiều cao dòng chuẩn */
   const ruleYs = (k: number) => {
-    const top = k * PITCH + mt, bot = k * PITCH + ph - mb;
+    const tk = effTop(k), bk = effBot(k);
+    const top = k * PITCH + tk, bot = k * PITCH + ph - bk;
     const ys = textLines.filter((y) => y > top + 1 && y <= bot + 1).map((y) => y - k * PITCH);
-    let y = ys.length ? ys[ys.length - 1] : mt;
-    for (let i = 0; i < 400 && y + linePx <= ph - mb + 0.5; i++) { y += linePx; ys.push(y); }
+    let y = ys.length ? ys[ys.length - 1] : tk;
+    for (let i = 0; i < 400 && y + linePx <= ph - bk + 0.5; i++) { y += linePx; ys.push(y); }
     return ys;
   };
   const pageBorderAt = (k: number): PageBorder => {
@@ -3791,15 +3836,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const sheetDecor = (cover: boolean, k = 0) => (
     <>
       {!cover && lineGrid && <div className="ruled-lines" style={{ left: ml, right: mr }}>{ruleYs(k).map((y, i) => <i key={i} style={{ top: y }} />)}</div>}
-      {showBounds && bounds.mode === 'area' && <div className="bounds area" style={{ top: mt, left: ml, right: mr, bottom: mb }} />}
+      {showBounds && bounds.mode === 'area' && <div className="bounds area" style={{ top: cover ? mt : effTop(k), left: ml, right: mr, bottom: cover ? mb : effBot(k) }} />}
       {watermark && <div className="wm" style={{ color: watermark.color, opacity: watermark.opacity, fontFamily: watermark.font }}><span style={{ transform: watermark.diagonal ? 'rotate(-40deg)' : undefined, fontSize: Math.min(140, (pw * 1.1) / Math.max(4, watermark.text.length)) }}>{watermark.text}</span></div>}
-      {!cover && grid.on && !lineGrid && <div className="ruled" style={{ top: mt, left: ml, right: mr, bottom: mb, backgroundSize: grid.mode === 'grid' ? `${gridPitch}px ${gridPitch}px` : `100% ${gridPitch}px`, backgroundImage: grid.mode === 'grid' ? 'linear-gradient(to bottom, var(--rule) 1px, transparent 1px), linear-gradient(to right, var(--rule) 1px, transparent 1px)' : 'linear-gradient(to top, var(--rule) 1px, transparent 1px)' }} />}
-      {showBounds && !cover && <div className="bounds hfb" style={{ top: setup.hdrDist * MM, left: ml, right: mr, height: mt - setup.hdrDist * MM - 6 }} />}
-      {showBounds && !cover && <div className="bounds hfb" style={{ bottom: setup.ftrDist * MM, left: ml, right: mr, height: mb - setup.ftrDist * MM - 6 }} />}
+      {!cover && grid.on && !lineGrid && <div className="ruled" style={{ top: effTop(k), left: ml, right: mr, bottom: effBot(k), backgroundSize: grid.mode === 'grid' ? `${gridPitch}px ${gridPitch}px` : `100% ${gridPitch}px`, backgroundImage: grid.mode === 'grid' ? 'linear-gradient(to bottom, var(--rule) 1px, transparent 1px), linear-gradient(to right, var(--rule) 1px, transparent 1px)' : 'linear-gradient(to top, var(--rule) 1px, transparent 1px)' }} />}
+      {showBounds && !cover && <div className="bounds hfb" style={{ top: setup.hdrDist * MM, left: ml, right: mr, height: Math.max(0, effTop(k) - setup.hdrDist * MM - 6) }} />}
+      {showBounds && !cover && <div className="bounds hfb" style={{ bottom: setup.ftrDist * MM, left: ml, right: mr, height: Math.max(0, effBot(k) - setup.ftrDist * MM - 6) }} />}
       {showCrop && !showBounds && (
         <>
-          <i className="crop tl" style={{ top: mt, left: ml }} /><i className="crop tr" style={{ top: mt, right: mr }} />
-          <i className="crop bl" style={{ bottom: mb, left: ml }} /><i className="crop br" style={{ bottom: mb, right: mr }} />
+          <i className="crop tl" style={{ top: cover ? mt : effTop(k), left: ml }} /><i className="crop tr" style={{ top: cover ? mt : effTop(k), right: mr }} />
+          <i className="crop bl" style={{ bottom: cover ? mb : effBot(k), left: ml }} /><i className="crop br" style={{ bottom: cover ? mb : effBot(k), right: mr }} />
         </>
       )}
     </>
@@ -3891,7 +3936,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             {sheetDecor(false, k)}
           </div>
         ))}
-        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${mt}px ${mr}px ${mb}px ${ml}px` } : undefined}>
+        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${edTop}px ${mr}px ${mb}px ${ml}px` } : undefined}>
           <Editable html={sample ? INITIAL_BODY : '<p><br></p>'} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
           {footnotes.length > 0 && (
             <div className="footnotes">
@@ -4444,10 +4489,28 @@ function LinkDialog(p: { onClose: () => void; onInsert: (url: string, text: stri
   );
 }
 
+/** Như Word: đầu trang (chân trang) cách mép + chiều cao một dòng đầu trang lớn hơn lề trên (dưới) → chữ trong trang bị đẩy vào;
+    nếu phần còn lại cho chữ quá ít thì không cho áp dụng (vượt khoảng cách tối đa). hfLine = chiều cao một dòng đầu/chân trang (mm). */
+export function hfMarginCheck(s: PageSetup, hfLine = 5): { hdr: boolean; ftr: boolean; error?: string } {
+  const [, h] = pageSize(s);
+  const top = s.m.t + (s.gutterPos === 'top' ? s.m.gutter : 0);
+  const hdr = s.hdrDist + hfLine > top + 0.05, ftr = s.ftrDist + hfLine > s.m.b + 0.05;
+  const effT = Math.max(top, s.hdrDist + hfLine), effB = Math.max(s.m.b, s.ftrDist + hfLine);
+  const room = h - effT - effB;
+  const MIN = 10;
+  if (top + s.m.b > h - MIN) return { hdr, ftr, error: `Lề trên và lề dưới quá lớn so với chiều cao trang (${Math.round(h)} mm): phải chừa ít nhất ${MIN} mm cho chữ.` };
+  if (room < MIN) {
+    const maxH = Math.max(0, Math.floor(h - MIN - effB - hfLine)), maxF = Math.max(0, Math.floor(h - MIN - effT - hfLine));
+    return { hdr, ftr, error: `Khoảng cách đầu/chân trang vượt quá mức tối đa của lề: trang chỉ còn ${Math.max(0, Math.round(room))} mm cho chữ. Đầu trang cách mép tối đa ${maxH} mm, chân trang tối đa ${maxF} mm.` };
+  }
+  return { hdr, ftr };
+}
 function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s: PageSetup) => void; onBorders: () => void }) {
   const [s, setS] = useState(p.value);
   const [tab, setTab] = useState<'m' | 'p' | 'l'>('m');
-  const [unit, setUnit] = useState<'cm' | 'mm'>('mm');
+  // đơn vị đo dùng chung cho cả ba thẻ Lề, Giấy, Bố cục (như Word: một đơn vị cho cả hộp thoại), nhớ cho lần mở sau
+  const [unit, setUnitS] = useState<'cm' | 'mm'>(() => (localStorage.getItem('poffice.writer.unit') === 'cm' ? 'cm' : 'mm'));
+  const setUnit = (u: 'cm' | 'mm') => { setUnitS(u); try { localStorage.setItem('poffice.writer.unit', u); } catch { /* bỏ qua */ } };
   const f = unit === 'cm' ? 10 : 1;
   const ustep = unit === 'cm' ? 0.05 : 0.5;
   const m = (k: keyof Margins, v: number) => setS({ ...s, m: { ...s.m, [k]: Math.max(0, v * f) } });
@@ -4456,8 +4519,11 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
   const [applyTo, setApplyTo] = useState('all');
   const [w, h] = pageSize(s);
   const sc = 120 / Math.max(w, h);
+  const unitSel = <label className="field">Đơn vị<select value={unit} onChange={(e) => setUnit(e.target.value as 'cm' | 'mm')}><option value="mm">milimét (mm)</option><option value="cm">xentimét (cm)</option></select></label>;
+  const chk = hfMarginCheck(s);
+  const fmtU = (mm: number) => `${String(uv(mm)).replace('.', ',')} ${unit}`;
   return (
-    <Dialog title="Thiết lập trang" onClose={p.onClose} width={600} footer={<><button className="btn" onClick={() => { try { localStorage.setItem('poffice.writer.setup', JSON.stringify(s)); } catch { /* bỏ qua */ } notify('Đã đặt làm mặc định cho tài liệu mới.'); }}>Đặt làm mặc định</button><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(s)}>OK</button></>}>
+    <Dialog title="Thiết lập trang" onClose={p.onClose} width={600} footer={<><button className="btn" onClick={() => { try { localStorage.setItem('poffice.writer.setup', JSON.stringify(s)); } catch { /* bỏ qua */ } notify('Đã đặt làm mặc định cho tài liệu mới.'); }}>Đặt làm mặc định</button><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" disabled={!!chk.error} title={chk.error} onClick={() => p.onApply(s)}>OK</button></>}>
       <div className="seg">
         <button className={tab === 'm' ? 'on' : ''} onClick={() => setTab('m')}>Lề</button>
         <button className={tab === 'p' ? 'on' : ''} onClick={() => setTab('p')}>Giấy</button>
@@ -4467,7 +4533,7 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
         <div>
           {tab === 'm' && (
             <div className="form-grid">
-              <label className="field">Đơn vị<select value={unit} onChange={(e) => setUnit(e.target.value as 'cm' | 'mm')}><option value="mm">milimét (mm)</option><option value="cm">xentimét (cm)</option></select></label>
+              {unitSel}
               <span />
               <label className="field">Trên ({unit})<input type="number" step={ustep} value={uv(s.m.t)} onChange={(e) => m('t', +e.target.value)} /></label>
               <label className="field">Dưới ({unit})<input type="number" step={ustep} value={uv(s.m.b)} onChange={(e) => m('b', +e.target.value)} /></label>
@@ -4484,8 +4550,10 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
             <div className="form-grid">
               <label className="field">Khổ giấy<select value={s.paper} onChange={(e) => setS({ ...s, paper: e.target.value })}>{Object.keys(PAPERS).map((k) => <option key={k}>{k}</option>)}<option>Tùy chỉnh</option></select></label>
               <span />
-              <label className="field">Rộng (mm)<input type="number" value={s.paper === 'Tùy chỉnh' ? s.custom[0] : PAPERS[s.paper][0]} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [+e.target.value, s.custom[1]] })} /></label>
-              <label className="field">Cao (mm)<input type="number" value={s.paper === 'Tùy chỉnh' ? s.custom[1] : PAPERS[s.paper][1]} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [s.custom[0], +e.target.value] })} /></label>
+              {unitSel}
+              <span />
+              <label className="field">Rộng ({unit})<input type="number" step={ustep} value={uv(s.paper === 'Tùy chỉnh' ? s.custom[0] : PAPERS[s.paper][0])} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [Math.max(10, +e.target.value * f), s.custom[1]] })} /></label>
+              <label className="field">Cao ({unit})<input type="number" step={ustep} value={uv(s.paper === 'Tùy chỉnh' ? s.custom[1] : PAPERS[s.paper][1])} disabled={s.paper !== 'Tùy chỉnh'} onChange={(e) => setS({ ...s, custom: [s.custom[0], Math.max(10, +e.target.value * f)] })} /></label>
               <label className="field">Nguồn giấy – trang đầu<select><option>Khay mặc định</option><option>Khay 1</option><option>Nạp tay</option></select></label>
               <label className="field">Các trang khác<select><option>Khay mặc định</option><option>Khay 1</option></select></label>
             </div>
@@ -4496,13 +4564,22 @@ function PageSetupDialog(p: { value: PageSetup; onClose: () => void; onApply: (s
               <span />
               <label className="check"><input type="checkbox" checked={s.diffOddEven} onChange={(e) => setS({ ...s, diffOddEven: e.target.checked })} /> Đầu/chân trang khác ở trang chẵn và lẻ</label>
               <label className="check"><input type="checkbox" checked={s.diffFirst} onChange={(e) => setS({ ...s, diffFirst: e.target.checked })} /> Trang đầu khác</label>
-              <label className="field">Đầu trang cách mép (mm)<input type="number" value={s.hdrDist} onChange={(e) => setS({ ...s, hdrDist: +e.target.value })} /></label>
-              <label className="field">Chân trang cách mép (mm)<input type="number" value={s.ftrDist} onChange={(e) => setS({ ...s, ftrDist: +e.target.value })} /></label>
+              {unitSel}
+              <span />
+              <label className="field">Đầu trang cách mép ({unit})<input type="number" step={ustep} min={0} value={uv(s.hdrDist)} onChange={(e) => setS({ ...s, hdrDist: Math.max(0, +e.target.value * f) })} /></label>
+              <label className="field">Chân trang cách mép ({unit})<input type="number" step={ustep} min={0} value={uv(s.ftrDist)} onChange={(e) => setS({ ...s, ftrDist: Math.max(0, +e.target.value * f) })} /></label>
+              {(chk.hdr || chk.ftr) && !chk.error && (
+                <div className="dlg-note warn" role="status" style={{ gridColumn: '1 / -1' }}>
+                  {chk.hdr && <div>Đầu trang cách mép {fmtU(s.hdrDist)} cộng chiều cao đầu trang vượt lề trên {fmtU(s.m.t)}: chữ trong trang tự đẩy xuống dưới đầu trang (như Word).</div>}
+                  {chk.ftr && <div>Chân trang cách mép {fmtU(s.ftrDist)} cộng chiều cao chân trang vượt lề dưới {fmtU(s.m.b)}: chữ cuối trang tự đẩy lên trên chân trang (như Word).</div>}
+                </div>
+              )}
               <label className="field">Căn dọc (section 1 – trang bìa)<VisualSelect value={s.coverVAlign} onChange={(v) => setS({ ...s, coverVAlign: v })} options={([['top', 'Trên'], ['center', 'Giữa'], ['justify', 'Đều'], ['bottom', 'Dưới']] as [PageSetup['coverVAlign'], string][]).map(([v, l]) => ({ value: v, label: l, icon: vAlignIcon(v) }))} /></label>
               <label className="field">Số dòng<VisualSelect value={s.lineNums} onChange={(v) => setS({ ...s, lineNums: v })} options={([['none', 'Không'], ['continuous', 'Liên tục'], ['page', 'Bắt đầu lại mỗi trang'], ['section', 'Bắt đầu lại mỗi section']] as [PageSetup['lineNums'], string][]).map(([v, l]) => ({ value: v, label: l, icon: lineNumIcon(v) }))} /></label>
               <button className="btn" onClick={p.onBorders}>Viền trang…</button>
             </div>
           )}
+          {chk.error && <div className="dlg-note err" role="alert" style={{ marginTop: 10 }}>{chk.error}</div>}
           <label className="field" style={{ marginTop: 10 }}>Áp dụng cho<select value={applyTo} onChange={(e) => setApplyTo(e.target.value)}><option value="all">Toàn bộ tài liệu</option><option value="sec">Section này</option><option value="fwd">Từ điểm này trở đi (tạo section mới)</option></select></label>
         </div>
         <div className="ps-prev">

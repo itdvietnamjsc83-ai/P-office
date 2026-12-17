@@ -25,6 +25,8 @@ import {
 
 type RunFmt = { b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean };
 type Ctx = {
+  /** <br> giữ chỗ cuối đoạn (trình duyệt cần để dòng trống có chiều cao) – không ghi thành w:br */
+  skipBr?: Set<Node>;
   m: DocxModel;
   lhf: number; // hệ số dòng đơn của phông tài liệu (đổi giãn dòng CSS cũ sang bội số Word)
   rels: Rel[]; nextRel: number;
@@ -181,7 +183,7 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (n.nodeType !== 1) continue;
     const el = n as HTMLElement;
     const tag = el.tagName.toLowerCase();
-    if (tag === 'br') { out.xml.push(`<w:r>${rPrXml(f)}<w:br/></w:r>`); continue; }
+    if (tag === 'br') { if (c.skipBr?.has(el)) continue; out.xml.push(`<w:r>${rPrXml(f)}<w:br/></w:r>`); continue; }
     if (tag === 'img') { out.xml.push(imageXml(c, el, f)); out.hasText = true; continue; }
     if (tag === 'script' || tag === 'style') continue;
     const cls = el.classList;
@@ -314,12 +316,36 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const ol = el.getAttribute('data-outline'); if (ol && !o.style?.startsWith('Heading')) x += `<w:outlineLvl w:val="${Math.max(0, Math.min(8, +ol - 1))}"/>`;
   }
   if (o.extraPPr) x += o.extraPPr;
-  x += markRevXml(c, el);
+  // định dạng dấu đoạn gốc (cỡ, phông, đậm… của dòng trống) + dấu sửa đổi của dấu đoạn
+  const rev = markRevXml(c, el); const mrpr = el?.getAttribute('data-mrpr') ?? '';
+  if (rev || mrpr) x += `<w:rPr>${rev.replace(/^<w:rPr>|<\/w:rPr>$/g, '')}${mrpr.replace(/ xmlns:w="[^"]*"/g, '')}</w:rPr>`;
   if (o.sectPr) x += o.sectPr;
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
+/** <br> cuối cùng của đoạn mà sau nó không còn chữ/đối tượng: trình duyệt dùng làm chỗ giữ dòng (đoạn trống "<p><br></p>",
+ *  hoặc dòng cuối kết thúc bằng xuống dòng mềm) và KHÔNG tạo thêm dòng. Ghi thành w:br thì Word hiện thêm một dòng trống
+ *  (đoạn trống thành hai dòng – góp ý 17/12: bảng ký tên dài gấp đôi sau khi lưu). */
+export function trailingBr(nodes: Node[]): Node | null {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if (n.nodeType === 3) { if ((n.textContent ?? '').replace(/[\u200b\ufeff]/g, '').length) return null; continue; }
+    if (n.nodeType !== 1) continue;
+    const e = n as HTMLElement; const t = e.tagName.toLowerCase();
+    if (t === 'br') return n;
+    if (e.classList.contains('pg-gap') || e.classList.contains('bm') || (t === 'a' && !e.childNodes.length)) continue;
+    // khung định dạng (span, b, i, u, font, a…) bọc ở cuối đoạn: xét tiếp bên trong
+    if (/^(span|b|strong|i|em|u|s|strike|font|a|sub|sup|mark|small|big|ins|del)$/.test(t) && !e.matches('.tabst, .fld, .eq, .chart, .shape, .kobj, .fnref, .mf, .cite')) {
+      const r = trailingBr(Array.from(e.childNodes)); if (r) return r;
+      if ((e.textContent ?? '').replace(/[\u200b\ufeff]/g, '').length || e.querySelector('img, .tabst, .fld, .eq, .chart, .shape, .kobj, .fnref, .mf, .cite')) return null;
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
 function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: RunFmt = {}): string {
   const inl: Inline = { xml: [], hasText: false };
+  const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
   // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
   const bm = el?.id && el.tagName !== 'A' ? c.bookmarkId++ : -1;

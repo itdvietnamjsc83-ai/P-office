@@ -643,6 +643,13 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
     if (i > 0) b.raw('<div class="brk" data-brk="page" contenteditable="false"><span>Ngắt trang</span></div>');
     const inner = part.join('');
     if (info.sect && !inner.trim() && parts.length === 1) return; // đoạn rỗng chỉ mang ngắt section
+    // dấu đoạn (w:pPr/w:rPr): Word lấy cỡ/phông của dấu đoạn làm chiều cao dòng trống → áp cho đoạn trống; giữ XML để ghi lại
+    const mark = kid(pPr, 'rPr');
+    if (mark) {
+      const keep = Array.from(mark.children).filter((k) => !['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'].includes(k.localName));
+      if (keep.length) info.attrs['data-mrpr'] = keep.map(ser).join('').replace(/ xmlns:w="[^"]*"/g, '');
+      if (!inner) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
+    }
     // ảnh/đối tượng khối đứng một mình trong đoạn: giữ nguyên đoạn
     b.para({ ...info, css: { ...info.css } }, pr.open && inner ? pr.open + inner + pr.close : inner);
   });

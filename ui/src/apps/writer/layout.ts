@@ -96,6 +96,9 @@ export interface PaginateOpts {
   top: number; // lề trên px
   bottom: number; // lề dưới px
   startNum: number;
+  /** lề trên/dưới thật của trang pg (px) khi đầu/chân trang cao hơn lề – chữ bị đẩy vào như Word; bỏ trống = top/bottom */
+  topAt?: (pg: number) => number;
+  bottomAt?: (pg: number) => number;
 }
 let composing = false;
 /** Đang gõ bộ gõ (IME): không chèn/xóa nút trong đoạn để không làm hỏng ký tự đang ghép */
@@ -234,7 +237,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   const sel = saveSel(ed);
   clearPagination(ed);
   const P = o.pageH + GAP;
-  const usable = o.pageH - o.top - o.bottom;
+  const T = (pg: number) => o.topAt?.(pg) ?? o.top, B = (pg: number) => o.bottomAt?.(pg) ?? o.bottom;
+  const usable = (pg: number) => o.pageH - T(pg) - B(pg);
   const fr = flow.getBoundingClientRect();
   const z = fr.height / (flow.offsetHeight || 1) || 1;
   const Y0 = (el: Element) => (el.getBoundingClientRect().top - fr.top) / z; // tọa độ tự nhiên (đo)
@@ -260,7 +264,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   const planSplit = (el: HTMLElement, lines: Line[], k: number): boolean => {
     const L = lines[k];
     const vt = L.top + shift;
-    const target = (Math.floor(vt / P) + 1) * P + o.top;
+    const target = (Math.floor(vt / P) + 1) * P + T(Math.floor(vt / P) + 1);
     const pos = positionOfLine(el, L.top, fr, z);
     if (!pos) return false;
     const node = pos.node;
@@ -288,7 +292,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     vTop[i] = y;
     const pg = Math.floor(y / P);
     const pageTop = pg * P;
-    const limit = pageTop + o.pageH - o.bottom;
+    const limit = pageTop + o.pageH - B(pg);
     const brk = el.dataset.brk;
     if (el.classList.contains('brk') && brk && brk !== 'sec-cont' && brk !== 'col') {
       let target = pg + 1;
@@ -297,7 +301,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
         while ((target + o.startNum) % 2 !== want) target++;
       }
       const next = blocks[i + 1];
-      const goal = target * P + o.top;
+      const goal = target * P + T(target);
       const h0 = Hh(el);
       const height = Math.max(0, goal - y - (next ? mt(next) : 0));
       ops.push({ kind: 'brk', el, height, goal, next });
@@ -305,15 +309,15 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       continue;
     }
     const h = Hh(el);
-    const atTop = y <= pageTop + o.top + 1;
+    const atTop = y <= pageTop + T(pg) + 1;
     const pbb = el.dataset.pbb === '1' && !atTop;
-    const inGap = y > pageTop + o.pageH - o.bottom;
+    const inGap = y > pageTop + o.pageH - B(pg);
     const overflows = y + h > limit + 0.5;
     if (!pbb && !inGap && !overflows) continue;
     const pushWhole = () => {
       const prev = blocks[i - 1];
-      const target = (pg + 1) * P + o.top;
-      if (!pbb && prev && isHeading(prev) && Math.floor(vTop[i - 1] / P) === pg && vTop[i - 1] > pageTop + o.top + 1) { planPush(prev, vTop[i - 1], target); return; }
+      const target = (pg + 1) * P + T(pg + 1);
+      if (!pbb && prev && isHeading(prev) && Math.floor(vTop[i - 1] / P) === pg && vTop[i - 1] > pageTop + T(pg) + 1) { planPush(prev, vTop[i - 1], target); return; }
       planPush(el, y, target);
     };
     if (pbb || inGap) {
@@ -323,12 +327,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       continue;
     }
     if (!splittable(el)) {
-      if (!atTop && (h <= usable || y > pageTop + o.top + usable * 0.6)) pushWhole();
+      if (!atTop && (h <= usable(pg + 1) || y > pageTop + T(pg) + usable(pg) * 0.6)) pushWhole();
       continue;
     }
     // chia theo dòng: duyệt các dòng (đo một lần) với tọa độ ảo; sau mỗi khoảng trống các dòng sau dời theo shift
     const lines = linesOf(el, fr, z);
-    if (!lines.length) { if (!atTop && h <= usable) pushWhole(); continue; } // khối không có chữ (ảnh lớn)
+    if (!lines.length) { if (!atTop && h <= usable(pg + 1)) pushWhole(); continue; } // khối không có chữ (ảnh lớn)
     let elTop = y; // mép trên ảo của khối: chỉ dời khi đẩy cả khối (khoảng trống bên trong khối không dời mép trên)
     const pushBlock = () => { const before = shift; pushWhole(); elTop += shift - before; return shift !== before; };
     let guard2 = 0, j = 0;
@@ -336,10 +340,10 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const L = lines[j];
       const vt = L.top + shift, vb = L.bottom + shift;
       const pgL = Math.floor(vt / P);
-      const lim = pgL * P + o.pageH - o.bottom;
+      const lim = pgL * P + o.pageH - B(pgL);
       if (!(vb > lim + 0.5 || vt > lim)) { j++; continue; }
       const k = j;
-      const atTopNow = elTop <= pgL * P + o.top + 1;
+      const atTopNow = elTop <= pgL * P + T(pgL) + 1;
       if (k === 0 || (k === 1 && !atTopNow)) { // dòng đầu vắt, hoặc tránh 1 dòng mồ côi ở cuối trang
         if (k === 0 && atTopNow) break;
         if (!pushBlock()) break; // không đẩy được nữa

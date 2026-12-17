@@ -60,6 +60,13 @@ export function ChoiceHost() {
 
 /* ---------- Hộp thoại ---------- */
 const DLG_STACK: object[] = [];
+/** vị trí người dùng đã kéo hộp thoại tới (theo tiêu đề) – mở lại trong phiên làm việc thì hiện đúng chỗ cũ như Word */
+const DLG_POS = new Map<string, { x: number; y: number }>();
+/** giữ hộp thoại trong cửa sổ: luôn thấy thanh tiêu đề và ít nhất một khúc hộp để kéo về */
+function clampDlg(p: { x: number; y: number }, w: number, headH: number) {
+  const keep = Math.min(120, w);
+  return { x: Math.round(Math.max(keep - w, Math.min(window.innerWidth - keep, p.x))), y: Math.round(Math.max(0, Math.min(window.innerHeight - Math.max(28, headH), p.y))) };
+}
 export function Dialog(props: {
   title: string;
   onClose: () => void;
@@ -68,19 +75,34 @@ export function Dialog(props: {
   width?: number;
   /** nền không tối (hộp thoại có xem trước trực tiếp trên trang tính, như Định dạng có điều kiện) */
   clear?: boolean;
-  /** hộp thoại không chặn (như Tìm và Thay thế của Excel): vẫn bấm/gõ được trên trang phía sau, kéo tiêu đề để dời */
+  /** hộp thoại không chặn (như Tìm và Thay thế của Excel): vẫn bấm/gõ được trên trang phía sau */
   modeless?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [off, setOff] = useState<{ x: number; y: number } | null>(null);
+  // mọi hộp thoại kéo được bằng thanh tiêu đề như Word/Excel (trước đây chỉ hộp không chặn)
+  const [off, setOff] = useState<{ x: number; y: number } | null>(() => DLG_POS.get(props.title) ?? null);
+  const headH = () => (box.current?.querySelector('.dlg-head') as HTMLElement | null)?.offsetHeight ?? 40;
   const drag = (e: React.MouseEvent) => {
-    if (!props.modeless || (e.target as HTMLElement).closest('button')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
     e.preventDefault();
-    const r = box.current!.getBoundingClientRect(), x0 = e.clientX - r.left, y0 = e.clientY - r.top;
-    const mm = (ev: MouseEvent) => setOff({ x: Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - x0)), y: Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - y0)) });
-    const up = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); };
+    const r = box.current!.getBoundingClientRect(), x0 = e.clientX - r.left, y0 = e.clientY - r.top, w = r.width, hh = headH();
+    document.body.classList.add('dlg-dragging');
+    let last: { x: number; y: number } | null = null;
+    const mm = (ev: MouseEvent) => { last = clampDlg({ x: ev.clientX - x0, y: ev.clientY - y0 }, w, hh); setOff(last); };
+    const up = () => {
+      window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up);
+      document.body.classList.remove('dlg-dragging');
+      if (last) DLG_POS.set(props.title, last);
+    };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
   };
+  // vị trí nhớ từ lần trước hoặc cửa sổ thu nhỏ lại: kéo hộp thoại về trong màn hình
+  useEffect(() => {
+    const fit = () => setOff((o) => { if (!o || !box.current) return o; const n = clampDlg(o, box.current.offsetWidth, headH()); return n.x === o.x && n.y === o.y ? o : n; });
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
   const me = useRef({});
   // chỗ đang được chọn trước khi mở hộp thoại (lưới ô, trang soạn thảo…): đóng hộp thoại thì trả lại tiêu điểm như Office,
   // để phím tắt (Ctrl+Z, phím mũi tên…) dùng được ngay mà không phải bấm lại vào trang
@@ -103,7 +125,7 @@ export function Dialog(props: {
   return (
     <div className={'dlg-backdrop' + (props.clear ? ' clear' : '') + (props.modeless ? ' modeless' : '')} onMouseDown={props.modeless ? undefined : props.onClose}>
       <div className="dlg" ref={box} role="dialog" aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="dlg-head" onMouseDown={drag} style={props.modeless ? { cursor: 'move' } : undefined}>
+        <div className="dlg-head" onMouseDown={drag}>
           <span>{props.title}</span>
           <button className="icon-btn" onClick={props.onClose} aria-label="Đóng">
             <X size={16} />

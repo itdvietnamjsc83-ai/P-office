@@ -160,8 +160,14 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
   const ti = cs ? parseFloat(cs.textIndent) : 0;
   const lh = b?.style.lineHeight ?? '';
   const lhf = (cs && parseFloat(cs.getPropertyValue('--lhf'))) || DEFAULT_LHF;
-  const lw = lhWord(lh, lhf); // bội số theo Word (1 = dòng đơn)
+  let lw = lhWord(lh, lhf); // bội số theo Word (1 = dòng đơn)
   const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)pt\s*\)$/);
+  // đoạn không đặt giãn dòng riêng: lấy theo kiểu / mặc định tài liệu (vd. Normal của Word 1,15) như hộp Đoạn văn của Word,
+  // không hiện số cố định của P.Office
+  if (lw === null && !least && !lh.endsWith('pt') && cs) {
+    const px = parseFloat(cs.lineHeight), fs = parseFloat(cs.fontSize);
+    if (px > 0 && fs > 0) lw = Math.round((px / (fs * lhf)) * 100) / 100;
+  }
   return {
     align: cs?.textAlign === 'start' ? 'left' : cs?.textAlign ?? 'left',
     outline: b ? (/^H[1-3]$/.test(b.tagName) ? +b.tagName[1] : +(b.dataset.outline ?? 0)) : 0,
