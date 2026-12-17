@@ -26,12 +26,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Shift+F11');
   await typeAt('A1', [`='${s1}'!A5`]);
   expect.equal(await txt('A1'), '5');
-  await page.keyboard.press('Control+PageUp');
+  await page.keyboard.press('ControlOrMeta+PageUp');
   expect.equal((await tabName()).trim(), s1);
 
   step('Ctrl++ ở A3 → hộp thoại Chèn → Cả hàng: SUM giãn, A3*10 dời thành A4*10, công thức trang khác đổi theo');
   await go('A3');
-  await page.keyboard.press('Control+Shift+Equal');
+  await page.keyboard.press('ControlOrMeta+Shift+Equal');
   await page.locator('.dlg label:has-text("Cả hàng") input').check();
   await page.locator('.dlg button:text-is("OK")').click();
   expect.equal(await txt('A3'), ''); expect.equal(await txt('A4'), '3');
@@ -40,12 +40,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Ctrl+- ở A4 → Xóa cả hàng: tham chiếu tới ô bị xóa thành #REF!; Ctrl+Z hoàn tác');
   await go('A4');
-  await page.keyboard.press('Control+Minus');
+  await page.keyboard.press('ControlOrMeta+Minus');
   expect.ok(await page.locator('.dlg label:has-text("Dịch ô lên trên") input').isChecked(), 'mặc định dịch lên');
   await page.locator('.dlg label:has-text("Cả hàng") input').check();
   await page.locator('.dlg button:text-is("OK")').click();
   await go('B2'); expect.equal(await fx.inputValue(), '=#REF!*10');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await go('B2'); expect.equal(await fx.inputValue(), '=A4*10');
 
   step('nút Chèn (Trang đầu) ở A2: chèn ô dịch xuống chỉ trong cột A; cột B đứng yên, công thức theo dữ liệu');
@@ -56,14 +56,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await txt('B2'), '30', 'B2 vẫn ở B2');
   await go('B1'); expect.equal(await fx.inputValue(), '=SUM(A1:A7)');
   await go('B2'); expect.equal(await fx.inputValue(), '=A5*10');
-  await page.keyboard.press('Control+PageDown');
+  await page.keyboard.press('ControlOrMeta+PageDown');
   await go('A1'); expect.equal(await fx.inputValue(), `='${s1}'!A7`); expect.equal(await txt('A1'), '5');
-  await page.keyboard.press('Control+PageUp');
+  await page.keyboard.press('ControlOrMeta+PageUp');
 
   step('bảng D1:F4 có cột tính toán =E*2 → Chèn ▾ › Chèn hàng bảng phía trên: chỉ dịch trong bảng, hàng mới có công thức');
   await go('D1');
   for (const r of [['Tên', 'SL', 'Gấp đôi'], ['An', '3', '=E2*2'], ['Bình', '4', '=E3*2'], ['Chi', '5', '=E4*2']]) for (let i = 0; i < 3; i++) { await page.keyboard.type(r[i]); await page.keyboard.press(i < 2 ? 'Tab' : 'Enter'); }
-  await go('E3'); await page.keyboard.press('Control+t');
+  await go('E3'); await page.keyboard.press('ControlOrMeta+t');
   await page.locator('.dlg button:text-is("OK")').click();
   await home();
   await go('E3');

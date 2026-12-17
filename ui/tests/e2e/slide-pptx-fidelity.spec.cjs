@@ -43,7 +43,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.keyboard.press('Enter');
   await page.keyboard.type('Bổ sung ý mới');
   await page.keyboard.press('Shift+Home');
-  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ControlOrMeta+b');
   await clickOut(); // bấm ra ngoài: ghi phần vừa sửa
   await page.waitForSelector('.doc-tab:has-text("•")');
   const bus2 = await page.$$eval(`${stage} .sl-ph .rt-p`, (els) => els.map((e) => e.getAttribute('data-bu')).filter(Boolean));
@@ -74,12 +74,12 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.click('.ribbon button[title^="Dấu đầu dòng"]');
   await page.waitForFunction(`(${bodyParas})('${stage} .sl-ph').filter((e) => e.textContent.trim()).every((e) => e.getAttribute('data-bu') === '•')`);
   step('Ctrl+Z hai lần trả lại dấu gốc (• cấp 1, – cấp 2)');
-  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z'); await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(`(${bodyParas})('${stage} .sl-ph').map((e) => e.getAttribute('data-bu')).filter(Boolean).join('') === '•––•••'`);
 
   step('Ctrl+S → python-pptx: chữ mới in đậm, “7%” vẫn đỏ đậm, đoạn cấp 2 giữ nguyên, chữ trong hình bo góc đã sửa, hình vẫn bo góc');
   await clickOut();
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'fid-e2e-saved.pptx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json

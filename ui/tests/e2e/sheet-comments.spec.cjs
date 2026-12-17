@@ -34,7 +34,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await card.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Nội dung nhận xét');
   await page.keyboard.type('Kiểm tra lại số tiền điện tháng này');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="B2"]')?.classList.contains('has-cmt'));
   expect.deepEqual(await posts(card), ['Kiểm tra lại số tiền điện tháng này']);
   expect.match(await card.locator('.cmt-who b').first().textContent(), /\S/);
@@ -67,7 +67,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await menuItem('Sửa nhận xét').click();
   const ed = card.locator('textarea[aria-label="Sửa nhận xét"]');
   await ed.fill('Kiểm tra lại số tiền điện tháng 12');
-  await ed.press('Control+Enter');
+  await ed.press('ControlOrMeta+Enter');
   await page.waitForFunction(() => document.querySelector('.cmt-card .cmt-text')?.textContent === 'Kiểm tra lại số tiền điện tháng 12');
   await card.locator('button[aria-label="Thao tác luồng nhận xét"]').click();
   await menuItem('Giải quyết luồng nhận xét').click();
@@ -81,11 +81,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Ctrl+Alt+M ở B3 → nhận xét mới; Xem lại › Nhận xét tiếp/trước đi vòng B2 ↔ B3; nút đổi thành “Trả lời nhận xét” ở ô có nhận xét');
   await td('D6').click(); await card.waitFor({ state: 'detached' });
   await go('B3');
-  await page.keyboard.press('Control+Alt+m');
+  await page.keyboard.press('ControlOrMeta+Alt+m');
   await card.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Nội dung nhận xét');
   await page.keyboard.type('Tiền nước tăng?');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="B3"]')?.classList.contains('has-cmt'));
   await td('A1').click(); await card.waitFor({ state: 'detached' });
   await tab('Xem lại');
@@ -107,12 +107,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await focusAddr(), 'B2');
   const paneReply = pane.locator('.cmt-item:has(.cmt-at:text-is("B2")) textarea[aria-label="Trả lời nhận xét"]');
   await paneReply.fill('Ghi nhận.');
-  await paneReply.press('Control+Enter');
+  await paneReply.press('ControlOrMeta+Enter');
   await page.waitForFunction(() => document.querySelectorAll('aside[aria-label="Ngăn Nhận xét"] .cmt-item')[0]?.querySelectorAll('.cmt-post').length === 3);
   await go('C2');
   await pane.locator('button:has-text("Mới")').click();
   await pane.locator('.cmt-item.on textarea[aria-label="Nội dung nhận xét"]').fill('Thêm cột ghi chú?');
-  await pane.locator('.cmt-item.on textarea[aria-label="Nội dung nhận xét"]').press('Control+Enter');
+  await pane.locator('.cmt-item.on textarea[aria-label="Nội dung nhận xét"]').press('ControlOrMeta+Enter');
   await page.waitForFunction(() => [...document.querySelectorAll('aside[aria-label="Ngăn Nhận xét"] .cmt-at')].map((e) => e.textContent).join() === 'B2,C2,B3');
   await rb('Hiện nhận xét');
   await pane.waitFor({ state: 'detached' });
@@ -127,7 +127,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.locator('.dlg button:text-is("Lưu")').click();
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="A3"]')?.classList.contains('has-note'));
   await page.locator(`${G} .grid`).focus();
-  await page.keyboard.press('Control+Alt+m');
+  await page.keyboard.press('ControlOrMeta+Alt+m');
   await toast('đã có ghi chú');
   expect.equal(await card.count(), 0);
   expect.ok(await rbBtn('Nhận xét mới').isDisabled(), 'ô có ghi chú → Nhận xét mới mờ');
@@ -137,8 +137,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForFunction(() => { const e = document.querySelector('.doc-host:not([hidden]) td[data-a="A3"]'); return e?.classList.contains('has-cmt') && !e.classList.contains('has-note'); });
 
   step('Sao chép B3 → dán E3: nhận xét đi theo (mã mới); Đi tới đặc biệt › Nhận xét và ghi chú chọn đủ 5 ô');
-  await go('B3'); await page.keyboard.press('Control+c');
-  await go('E3'); await page.keyboard.press('Control+v');
+  await go('B3'); await page.keyboard.press('ControlOrMeta+c');
+  await go('E3'); await page.keyboard.press('ControlOrMeta+v');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="E3"]')?.classList.contains('has-cmt'));
   await td('E3').hover(); await card.waitFor();
   expect.deepEqual(await posts(card), ['Tiền nước tăng?']);
@@ -147,7 +147,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Escape');
 
   step('Lưu XLSX → threadedComments + persons + comments.xml (tác giả tc=…), id không trùng; openpyxl đọc được ghi chú thay thế');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p1 = join(out, 'nhan-xet-e2e.xlsx'); await dl.saveAs(p1);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, zipfile, re, openpyxl
@@ -176,7 +176,7 @@ print(json.dumps({'refs': [re.search(r'ref="([^"]+)"', a).group(1) for a, _ in i
   expect.match(info.legacyB2, /Kiểm tra lại số tiền điện tháng 12/);
 
   step('Mở lại tệp: đủ 5 luồng, B2 có 3 bài; Xem lại › Xóa nhận xét ở B2 rồi Ctrl+Z; Xóa › Xóa nhận xét và ghi chú ở E3');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
   await chooser.setFiles(p1);
   await page.waitForSelector('.doc-tab:has-text("nhan-xet-e2e.xlsx")');
   await page.waitForFunction(() => document.querySelectorAll('.doc-host:not([hidden]) td.has-cmt').length === 5);
@@ -188,7 +188,7 @@ print(json.dumps({'refs': [re.search(r'ref="([^"]+)"', a).group(1) for a, _ in i
   await rb('Xóa nhận xét');
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) td[data-a="B2"]').classList.contains('has-cmt'));
   await page.locator(`${G} .grid`).focus();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) td[data-a="B2"]').classList.contains('has-cmt'));
   await go('E3');
   await tab('Trang đầu');

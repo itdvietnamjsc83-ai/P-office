@@ -21,9 +21,9 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   const drag = async (p, w, withCtrl) => {
     const r = await rectOf(p, w);
     expect.ok(r, 'tìm thấy chữ ' + w);
-    if (withCtrl) await p.keyboard.down('Control');
+    if (withCtrl) await p.keyboard.down('ControlOrMeta');
     await p.mouse.move(r.x0, r.y); await p.mouse.down(); await p.mouse.move((r.x0 + r.x1) / 2, r.y, { steps: 3 }); await p.mouse.move(r.x1, r.y, { steps: 3 }); await p.mouse.up();
-    if (withCtrl) await p.keyboard.up('Control');
+    if (withCtrl) await p.keyboard.up('ControlOrMeta');
   };
   const fmtOf = (p, w) => p.evaluate((w) => {
     const root = document.querySelector('.writer-scroll');
@@ -51,7 +51,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await page.screenshot({ path: join(out, 'writer-multisel.png') });
 
   step('Ctrl+B → cả ba vùng in đậm; nút Nghiêng trên Ribbon → cả ba vùng in nghiêng; phần chữ khác không đổi');
-  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ControlOrMeta+b');
   await page.waitForTimeout(150);
   for (const w of words) expect.ok((await fmtOf(page, w)).bold, 'đậm: ' + w);
   expect.match(await badge(page), /3 vùng/, 'vẫn giữ nhiều vùng sau khi định dạng (như Word)');
@@ -89,7 +89,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await drag(p2, words[1], true);
   expect.ok((await p2.$$('.multi-sel-layer > div')).length >= 1, 'có khung tô vùng trước');
   await p2.screenshot({ path: join(out, 'writer-multisel-overlay.png') });
-  await p2.keyboard.press('Control+b');
+  await p2.keyboard.press('ControlOrMeta+b');
   await p2.waitForTimeout(150);
   for (const w of words.slice(0, 2)) expect.ok((await fmtOf(p2, w)).bold, 'đậm (lớp phủ): ' + w);
   await p2.close();

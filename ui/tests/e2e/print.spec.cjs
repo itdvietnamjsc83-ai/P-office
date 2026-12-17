@@ -16,7 +16,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
     return { pages, w: +size[1], h: +size[2], text };
   };
   const printNow = async () => {
-    await page.keyboard.press('Control+p');
+    await page.keyboard.press('ControlOrMeta+p');
     await page.waitForSelector('.print-page .big-print');
     await page.waitForSelector('.pp-pages .po-page');
     await page.click('.print-page .big-print');
@@ -50,7 +50,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   step('Sheet: in trang tính đang chọn → PDF có dữ liệu bảng, hướng/khổ theo thiết lập (đổi sang ngang)');
   await page.goto(baseURL + '#sheet'); await page.reload();
   await page.waitForSelector('td[data-a="A1"]');
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .big-print');
   await page.selectOption('.print-settings label:has-text("Hướng") select', 'landscape');
   await page.waitForFunction(() => { const pg = document.querySelector('.pp-pages .po-page'); return pg && parseFloat(pg.style.width) > parseFloat(pg.style.height); });
@@ -67,7 +67,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   await page.goto(baseURL + '#slide'); await page.reload();
   await page.waitForSelector('.slide-stage .slide');
   const n = await page.$$eval('.thumbs .thumb, .thumb', (t) => t.length);
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .big-print');
   await page.selectOption('.print-settings label:has-text("Bố cục in") select', 'h6');
   await page.waitForFunction((k) => document.querySelectorAll('.pp-pages .po-page').length === k, Math.ceil(n / 6));
@@ -78,7 +78,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   const hp = await pdfOf(h.html, 'print-slide-handout.pdf');
   expect.equal(hp.pages, Math.ceil(n / 6));
   expect.ok(hp.h > hp.w, 'phát tay in dọc');
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .big-print');
   await page.selectOption('.print-settings label:has-text("Bố cục in") select', 'full');
   await page.waitForFunction((k) => document.querySelectorAll('.pp-pages .po-page').length === k, n);

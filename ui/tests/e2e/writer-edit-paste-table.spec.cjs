@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const W = require('./lib/wedit.cjs');
 
 module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }).catch(() => undefined); // WebKit: không có quyền này, clipboard dùng được sẵn
   const f = W.makeAdminDoc(out, 'edit-paste.docx');
   await W.openDocx(page, baseURL, f);
   let r = await W.check(page, expect, 'mở tệp', { caret: false });
@@ -23,10 +23,10 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   step('Sao chép một đoạn (Ctrl+C) rồi dán (Ctrl+V) sau đoạn khác → đoạn dán giữ chữ đậm, căn đều, thụt dòng đầu');
   const src2 = (await paras(/^Nhiệm vụ 2:/))[0];
   await selectPara(/^Nhiệm vụ 2:/);
-  await page.keyboard.press('Control+c');
+  await page.keyboard.press('ControlOrMeta+c');
   await W.caretAt(page, /^Nhiệm vụ 9:/, 'end');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Control+v');
+  await page.keyboard.press('ControlOrMeta+v');
   r = await W.check(page, expect, 'dán đoạn trong tài liệu');
   let ps = await paras(/^Nhiệm vụ 2:/);
   expect.equal(ps.length, 2, 'có hai đoạn Nhiệm vụ 2');
@@ -42,7 +42,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await page.evaluate(async (h) => { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([h], { type: 'text/html' }), 'text/plain': new Blob(['Dán từ Word 1: nội dung đoạn một có chữ nghiêng.\nDán từ Word 2: đoạn thứ hai.\nDán từ Word 3: đoạn thứ ba.'], { type: 'text/plain' }) })]); }, wordHtml);
   await W.caretAt(page, /^Nhiệm vụ 10:/, 'end');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Control+v');
+  await page.keyboard.press('ControlOrMeta+v');
   r = await W.check(page, expect, 'dán từ Word');
   ps = await paras(/^Dán từ Word \d/);
   expect.equal(ps.length, 3, 'ba đoạn riêng: ' + JSON.stringify(ps.map((x) => x.text)));
@@ -55,7 +55,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await page.evaluate(async () => { await navigator.clipboard.writeText('Dòng chữ thường thứ nhất\nDòng chữ thường thứ hai\nDòng chữ thường thứ ba'); });
   await W.caretAt(page, /^Nhiệm vụ 11:/, 'end');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Control+v');
+  await page.keyboard.press('ControlOrMeta+v');
   await W.check(page, expect, 'dán chữ thường');
   ps = await paras(/^Dòng chữ thường thứ/);
   expect.equal(ps.length, 3, 'ba đoạn riêng: ' + JSON.stringify(ps.map((x) => x.html.slice(0, 80))));
@@ -67,12 +67,12 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await page.evaluate(() => [...document.querySelectorAll('.body-ed > p')].find((x) => /^Nhiệm vụ 12:/.test(x.textContent)).scrollIntoView({ block: 'center' }));
   const box12 = await page.evaluate(() => { const b = [...document.querySelectorAll('.body-ed > p')].find((x) => /^Nhiệm vụ 12:/.test(x.textContent)); const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); t.nextNode(); const n = t.nextNode(); const rg = document.createRange(); rg.setStart(n, 5); rg.setEnd(n, 6); const r = rg.getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; });
   await page.mouse.click(box12.x, box12.y, { clickCount: 3 });
-  await page.keyboard.press('Control+x');
+  await page.keyboard.press('ControlOrMeta+x');
   expect.equal(await page.$$eval('.body-ed > p', (e) => e.length), nBefore - 1, 'cắt cả đoạn, không để lại đoạn trống');
   await W.check(page, expect, 'cắt đoạn', { caret: false });
   expect.equal((await paras(/^Nhiệm vụ 12:/)).length, 0, 'đoạn đã cắt');
   await W.caretAt(page, /^Nhiệm vụ 3:/, 'start');
-  await page.keyboard.press('Control+v');
+  await page.keyboard.press('ControlOrMeta+v');
   await W.check(page, expect, 'dán đoạn đã cắt');
   const order = await page.evaluate(() => [...document.querySelectorAll('.body-ed > p')].map((p) => (/^Nhiệm vụ (\d+):/.exec(p.textContent) || [])[1]).filter(Boolean).slice(0, 5));
   expect.deepEqual(order.slice(0, 4), ['1', '2', '12', '3'], 'thứ tự đoạn');
@@ -144,13 +144,13 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
     const rg = document.createRange(); rg.setStartBefore(a.firstChild); rg.setEndAfter(b.lastChild);
     const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
   });
-  await page.keyboard.press('Control+c');
+  await page.keyboard.press('ControlOrMeta+c');
   await W.caretAt(page, /^Nhiệm vụ 24:/, 'end');
   await page.keyboard.press('Enter');
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('Control+v'); await W.settle(page, 250); }
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ControlOrMeta+v'); await W.settle(page, 250); }
   r = await W.check(page, expect, 'dán khối lớn', { wait: 700 });
   expect.ok(r.pages >= before + 2, `thêm trang (${before} → ${r.pages})`);
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('Control+z'); await W.settle(page, 250); }
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 250); }
   r = await W.check(page, expect, 'hoàn tác dán', { wait: 700, caret: false });
   expect.equal(r.pages, before, 'số trang về như trước khi dán');
   expect.ok(r.pages >= p0, 'tài liệu không mất trang');

@@ -21,7 +21,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   await go('B1'); await page.keyboard.type('5'); await page.keyboard.press('Enter'); await page.keyboard.type('7'); await page.keyboard.press('Enter');
   await go('A1');
   await page.locator('.grid:visible').first().focus();
-  await page.keyboard.press('Control+f');
+  await page.keyboard.press('ControlOrMeta+f');
   await dlg.waitFor();
   await page.locator('#fr-what').fill('tao');
   await page.locator('#fr-what').press('Enter');
@@ -39,7 +39,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   step('Tìm tất cả → danh sách; Ctrl+A chọn hết ô tìm thấy; Tìm trong Giá trị thấy cả kết quả công thức');
   await dlg.locator('button:text-is("Tìm tất cả")').click();
   expect.equal(await dlg.locator('.fr-list tbody tr').count(), 2);
-  await dlg.locator('.fr-list').focus(); await page.keyboard.press('Control+a');
+  await dlg.locator('.fr-list').focus(); await page.keyboard.press('ControlOrMeta+a');
   expect.ok(await badge(), 'đã chọn 2 ô tìm thấy');
   await dlg.locator('button:has-text("Tùy chọn >>")').click();
   await dlg.locator('select[aria-label="Tìm trong"]').selectOption('values');
@@ -59,7 +59,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   expect.equal(await txt('A4'), 'TAO!');
   await dlg.locator('button:text-is("Đóng")').click();
   await page.locator('.grid:visible').first().focus();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.equal(await txt('A1'), 'tao', 'hoàn tác Thay tất cả');
 
   step('Shift+F4 lặp lần tìm trước khi đã đóng hộp');
@@ -98,7 +98,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   expect.equal(await page.locator('td.gs-mark').count(), 6, '6 ô hằng số');
 
   step('tệp có ảnh + biểu đồ: Ngăn Chọn ẩn/hiện, đổi tên; Đối tượng; Chọn đối tượng kéo khung');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
   await chooser.setFiles(join(fixtures, 'sample2.xlsx'));
   await page.waitForSelector('.doc-tab:has-text("sample2.xlsx")');
   await page.waitForSelector('.sheet-scroll.main .sh-pic img', { timeout: 10000 });

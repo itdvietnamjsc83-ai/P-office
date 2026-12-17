@@ -370,6 +370,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* Xem nhiều trang (W18) như Word: thu nhỏ hoặc màn hình rộng đủ chỗ thì các trang xếp cạnh nhau thành lưới (cột CSS có
      column-wrap, vẫn soạn thảo được). mpOne = mức thu phóng người dùng chọn "Một trang" (ép một trang mỗi hàng ở đúng mức đó). */
   const MPG = 24; // khe ngang giữa hai trang (px ở 100%)
+  /* lưới nhiều trang cần cột CSS có column-wrap/column-height (Chromium ≥ 145, WebView2 trên Windows). WebKit (bản macOS) chưa có:
+     cột tràn ngang, trang chồng lệch lộn xộn (ảnh 21:56 17/12) → xem một cột thẳng hàng, ổn định như ở 100% */
+  const MP_GRID = useMemo(() => { try { return CSS.supports('column-wrap', 'wrap') && CSS.supports('column-height', '1px'); } catch { return false; } }, []);
   const [mpCols, setMpCols] = useState(1);
   const [mpOne, setMpOne] = useState<number | null>(null);
   const mpRef = useRef<HTMLDivElement | null>(null);
@@ -736,7 +739,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (shAt) {
       // xem nhiều trang: trang = ô giấy chứa con trỏ (tọa độ màn hình đã xếp lưới); thước đặt trên cột của trang đó
       setCurPage(shAt.k + 1);
-      setRulCol(shAt.k % mpColsRef.current);
+      setRulCol((shAt.k + (coverRef.current?.isConnected ? 1 : 0)) % mpColsRef.current); // trang bìa chiếm ô đầu của lưới
     } else if (flow && bodyRef.current?.contains(el)) {
       const fr = flow.getBoundingClientRect();
       const z = fr.height / (flow.offsetHeight || 1) || 1;
@@ -928,10 +931,47 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const tl = gridOnRef.current ? lineTops(flow, ed, true) : [];
     setTextLines((p) => (p.length === tl.length && p.every((y, i) => y === tl[i]) ? p : tl));
     if (mpFlat.current) padPushes(ed); // lưới nhiều trang: lề trên bị cắt ở chỗ ngắt cột → đổi sang padding, vị trí dòng giữ nguyên
+    drawBounds();
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* W34: Ranh giới văn bản › Khung từng đoạn văn như Word: một vạch chấm mờ NGANG HẾT vùng chữ của trang ở ranh giới giữa hai đoạn
+     (đỉnh đoạn dưới = chân đoạn trên), không vẽ khung theo thụt lề từng đoạn. Lớp phủ div.bnd-ovl ngoài .ed (không lẫn vào nội dung,
+     không đổi bố cục); đo ở bố cục một cột (withFlat) nên lưới nhiều trang tự chia theo cột như chữ. */
+  const drawBounds = () => {
+    const pairs: [HTMLElement | null | undefined, HTMLElement | null][] = [[flowRef.current, bodyRef.current], [coverRef.current?.parentElement, coverRef.current]];
+    for (const [host, ed] of pairs) {
+      if (!host || !ed) continue;
+      let ov = host.querySelector<HTMLElement>(':scope > .bnd-ovl');
+      if (!(showBounds && bounds.mode === 'para') || view === 'web' || view === 'outline' || view === 'draft') { ov?.remove(); continue; }
+      const lines: { y: number; x: number; w: number }[] = withFlat(() => {
+        const hr = host.getBoundingClientRect(); const z = hr.height / (host.offsetHeight || 1) || 1;
+        const er = ed.getBoundingClientRect();
+        const blocks = Array.from(ed.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'))
+          .filter((b) => !b.closest('td, th, .pg-gap, .shape, .txbox, [contenteditable="false"]') && !b.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'));
+        const out: { y: number; x: number; w: number }[] = [];
+        const x = (er.left - hr.left) / z + ed.clientLeft, w = ed.clientWidth;
+        let lastBottom = -1, lastPg = -1;
+        const pgOf = (y: number) => (host === flowRef.current ? pageAtY(y) : 0);
+        blocks.forEach((b, i) => {
+          const r = b.getBoundingClientRect(); if (!r.height) return;
+          const top = (r.top - hr.top) / z, bot = (r.bottom - hr.top) / z, pg = pgOf(top);
+          // MỘT vạch giữa hai đoạn cùng trang: ở giữa chân đoạn trên và đỉnh đoạn dưới (có giãn đoạn thì nằm giữa khoảng cách);
+          // đoạn đầu trang: vạch ở đỉnh đoạn, đoạn cuối trang: thêm vạch ở chân đoạn
+          if (lastBottom >= 0 && pg === lastPg && top >= lastBottom - 0.5) out.push({ y: (lastBottom + top) / 2, x, w });
+          else { if (lastBottom >= 0) out.push({ y: lastBottom, x, w }); out.push({ y: top, x, w }); }
+          lastBottom = bot; lastPg = pgOf(bot - 0.5); // đoạn vắt qua trang: tính theo trang của chân đoạn
+          if (i === blocks.length - 1) out.push({ y: bot, x, w });
+        });
+        return out;
+      });
+      if (!ov) { ov = document.createElement('div'); ov.className = 'bnd-ovl'; ov.setAttribute('aria-hidden', 'true'); host.appendChild(ov); }
+      const html = lines.map((l) => `<i style="top:${l.y.toFixed(1)}px;left:${l.x.toFixed(1)}px;width:${l.w}px"></i>`).join('');
+      if (ov.innerHTML !== html) ov.innerHTML = html;
+    }
+  };
   const relayoutRef = useRef(relayout);
+  useEffect(() => { drawBounds(); }, [showBounds, bounds.mode, view, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
   function syncBrkData(els?: HTMLElement[]) {
     const list = els ?? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]') ?? []);
@@ -2923,6 +2963,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const viewOnePage = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; const z = Math.max(25, Math.min(200, Math.floor((h / ph) * 100))); setZoom(z); setMpOne(z); };
   /** Xem › Nhiều trang (như Word): hai trang cạnh nhau vừa khung nhìn (màn hình rộng có thể thêm trang) */
   const viewMultiPage = () => {
+    if (!MP_GRID) notify('Hệ điều hành này chưa hỗ trợ xếp nhiều trang cạnh nhau – các trang hiện thành một cột, thu nhỏ để xem nhiều trang.');
     const h = (scrollEl?.clientHeight ?? 700) - 40, w = (scrollEl?.clientWidth ?? 900) - 48;
     setZoom(Math.max(25, Math.min(200, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null);
   };
@@ -2931,15 +2972,57 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sc = scrollEl;
     if (!sc) return;
     const calc = () => {
-      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
+      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom && MP_GRID;
       const avail = (sc.clientWidth - 48) / (zoom / 100);
-      const n = ok ? Math.max(1, Math.min(pagesN, Math.floor((avail + MPG) / (pw + MPG)))) : 1;
+      const n = ok ? Math.max(1, Math.min(pagesN + (hasCover ? 1 : 0), Math.floor((avail + MPG) / (pw + MPG)))) : 1;
       setMpCols((o) => (o === n ? o : n));
     };
     calc();
     const ro = new ResizeObserver(calc); ro.observe(sc);
     return () => ro.disconnect();
-  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne]);
+  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne, hasCover]);
+  /* Thu phóng/đổi số trang mỗi hàng giữ đúng trang đang xem như Word (trước đây giữ số px cuộn → nhảy sang trang khác).
+     Mốc = trang giấy ở mép trên khung nhìn + phần đã cuộn qua trong trang đó; sau khi xếp lại, cuộn để trang đó về đúng chỗ. */
+  const viewAnchor = useRef<{ k: number; f: number } | null>(null);
+  const pageEls = () => {
+    const host = flowRef.current?.parentElement; if (!host) return [] as HTMLElement[];
+    const cov = host.parentElement?.querySelector<HTMLElement>(':scope > .page.cover');
+    return [...(cov ? [cov] : []), ...Array.from(host.querySelectorAll<HTMLElement>(':scope > .sheet'))];
+  };
+  const takeAnchor = () => {
+    const sc = scrollEl; if (!sc) return;
+    const top = sc.getBoundingClientRect().top + 8;
+    const els = pageEls(); let best: { k: number; f: number } | null = null, bd = Infinity;
+    els.forEach((el, k) => {
+      const r = el.getBoundingClientRect(); if (!r.height) return;
+      const d = top < r.top ? r.top - top : top > r.bottom ? top - r.bottom : 0;
+      if (d < bd) { bd = d; best = { k, f: Math.max(0, Math.min(1, (top - r.top) / r.height)) }; }
+    });
+    viewAnchor.current = best;
+  };
+  const anchorBusy = useRef(false);
+  useEffect(() => {
+    const sc = scrollEl; if (!sc) return;
+    const on = () => { if (!anchorBusy.current) takeAnchor(); };
+    sc.addEventListener('scroll', on, { passive: true }); takeAnchor();
+    return () => sc.removeEventListener('scroll', on);
+  }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const zoomSeen = useRef({ zoom, mpCols });
+  useLayoutEffect(() => {
+    const prev = zoomSeen.current; zoomSeen.current = { zoom, mpCols };
+    if (prev.zoom === zoom && prev.mpCols === mpCols) return;
+    const a = viewAnchor.current, sc = scrollEl; if (!a || !sc) return;
+    const go = () => {
+      const el = pageEls()[a.k]; if (!el) return;
+      const r = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      anchorBusy.current = true;
+      sc.scrollTop += r.top + a.f * r.height - (sr.top + 8);
+      // lưới nhiều trang rộng hơn khung: đưa cột của trang vào giữa
+      if (sc.scrollWidth > sc.clientWidth) sc.scrollLeft += r.left + r.width / 2 - (sr.left + sr.width / 2);
+      requestAnimationFrame(() => { anchorBusy.current = false; });
+    };
+    go(); requestAnimationFrame(go);
+  }, [zoom, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
 
   /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
@@ -3416,6 +3499,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         // Word: con trỏ ở đầu đoạn ngay sau ngắt trang/ngắt cột → Backspace xóa dấu ngắt (đoạn về lại trang trước)
         e.preventDefault();
         breakBeforeCaret(bodyRef.current)!.remove();
+        afterChange();
+      } else if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+        // Word: Shift+Enter = ngắt dòng mềm trong cùng đoạn. Tự chèn <br> – WebKit (bản macOS) mặc định tách thành đoạn mới
+        e.preventDefault();
+        if (!document.execCommand('insertLineBreak')) document.execCommand('insertHTML', false, '<br>');
         afterChange();
       } else if (e.key === 'F3' && e.shiftKey) {
         e.preventDefault();
@@ -4467,9 +4555,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
     )) : null,
   }), [paged, pagesN, PITCH, pw, ph, pageColor, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
+  const docRef = useRef<HTMLDivElement | null>(null);
+  const [docBox, setDocBox] = useState({ w: 0, h: 0 });
+  const [scW, setScW] = useState(0);
+  const docMinW = scW ? scW / (zoom / 100) : undefined;
+  useLayoutEffect(() => {
+    const d = docRef.current, sc = scrollEl; if (!d || !sc) return;
+    const m = () => { setDocBox((o) => (o.w === d.offsetWidth && o.h === d.offsetHeight ? o : { w: d.offsetWidth, h: d.offsetHeight })); setScW(sc.clientWidth); };
+    m();
+    const ro = new ResizeObserver(m); ro.observe(d); ro.observe(sc);
+    return () => ro.disconnect();
+  }, [scrollEl, zoom]);
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tbl-lines' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
   const docVars = {
-    zoom: zoom / 100, '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
+    /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
+       như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
+    ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
+    '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
     ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
     ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt' } : {}),
@@ -4477,9 +4580,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}`).join('');
 
   const docPages = (
-    <div className={docClass} style={docVars}>
+    <div className="doc-zoom" style={zoom !== 100 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
+    <div className={docClass} style={docVars} ref={docRef}>
       {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
       <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
+      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
+      {/* trang bìa nằm TRONG lưới nhiều trang: là ô đầu tiên của hàng đầu như Word (trước đây đứng riêng một hàng ở giữa) */}
       {view !== 'web' && view !== 'outline' && view !== 'draft' && hasCover && (
         <section className="page cover" style={{ width: pw, height: view === 'read' ? undefined : ph, padding: `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor, justifyContent: vAlign }}>
           {view === 'print' && sheetDecor(true)}
@@ -4488,7 +4594,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <div className="sec-tag">Section 1 · Trang bìa · căn dọc: {{ top: 'trên', center: 'giữa', justify: 'đều', bottom: 'dưới' }[setup.coverVAlign]}</div>
         </section>
       )}
-      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px' } : undefined}>
       <section
         className={'body-sec' + (paged ? ' paged' : ' page flat')}
         style={paged ? { width: W_ALL, height: mixed ? PG.top(pagesN - 1) + pgPx(pagesN - 1).h : pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor }}
@@ -4519,6 +4624,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         )}
       </section>
       </div>
+    </div>
     </div>
   );
 
@@ -4784,7 +4890,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const title = displayName.replace(/\.[^.]+$/, '');
     const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
     if (!d) return { title, wMm: pwMm, hMm: phMm, pages: [] };
-    const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
+    const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '').replace(/transform:\s*scale\([\d.]+\);?\s*transform-origin:\s*0px 0px;?/, '');
     const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
     // công cụ hiển thị trên màn hình (khung ranh giới, ký tự định dạng, đang sửa đầu trang) không in ra – như Word
     const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '').replace(/\s+/g, ' ').trim();
@@ -4792,7 +4898,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const pages: string[] = [];
     const meta: PageMeta[] = [];
     const sizes: ([number, number] | null)[] = [];
-    const cover = d.querySelector(':scope > .page.cover');
+    const cover = d.querySelector(':scope > .page.cover, :scope > .mp-wrap > .page.cover');
     if (cover) { pages.push(open + clean(cover.outerHTML) + '</div>'); sizes.push(null); meta.push({ label: 'bìa', sec: 1, secPage: 1, cur: curPage === 0 }); }
     const body = d.querySelector(':scope > .body-sec, :scope > .mp-wrap > .body-sec') as HTMLElement | null;
     if (body) {

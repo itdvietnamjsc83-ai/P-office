@@ -35,7 +35,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.locator('.sheet-ov').nth(0).locator('.hf.hdr').dblclick();
   await page.waitForSelector('.tabs button:has-text("Đầu trang & Chân trang")');
   await hdrSlot(0, 0).click();
-  await page.keyboard.press('Control+a'); await page.keyboard.type('CÔNG TY ABC');
+  await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('CÔNG TY ABC');
   await page.locator('.sheet-ov').nth(0).locator('.hf.ftr .slot.s1').click(); // rời ô → lưu
   await page.waitForFunction(() => Array.from(document.querySelectorAll('.sheet-ov .hf.hdr .slot.s0')).every((s) => s.textContent.includes('CÔNG TY ABC')));
   expect.ok(await hdrSlot(2, 0).evaluate((e) => e.classList.contains('linked')), 'ô ở section 3 phải hiện là đang liên kết');
@@ -47,7 +47,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.ribbon .rb-split:has-text("Liên kết với trước") .rb-caret');
   await menuItem('Đầu trang – ô phải');
   await hdrSlot(2, 2).click();
-  await page.keyboard.press('Control+a'); await page.keyboard.type('PHỤ LỤC');
+  await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('PHỤ LỤC');
   await hdrSlot(2, 0).click();
   await page.waitForFunction(() => document.querySelectorAll('.sheet-ov')[2].querySelector('.hf.hdr .slot.s2').textContent.includes('PHỤ LỤC'));
   const txt = async (loc) => (await loc.textContent()).replace(/\u200B/g, '').trim();
@@ -72,7 +72,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('lưu DOCX: 3 section, đầu trang riêng section 3, số trang bắt đầu lại kiểu La Mã');
   await page.keyboard.press('Escape');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'writer-sections.docx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, re, zipfile
@@ -98,7 +98,7 @@ print(json.dumps({'secs': secs, 'pn': pn}))`, saved]).toString());
   // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
   const fcP = page.waitForEvent('filechooser');
   await page.evaluate(() => 0);
-  await page.keyboard.press('Control+o');
+  await page.keyboard.press('ControlOrMeta+o');
   const chooser = await fcP;
   await chooser.setFiles(saved);
   await page.waitForSelector('.doc-tab:has-text("writer-sections")');

@@ -18,18 +18,18 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const slot = (i) => page.locator(`.hf.hdr.editing .slot.s${i}`);
   // ô giữa: dòng 1 đậm màu đỏ, Enter, dòng 2 nghiêng
   await slot(1).click();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
-  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.type('CÔNG TY A & B');
-  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Control+i');
+  await page.keyboard.press('ControlOrMeta+i');
   await page.keyboard.type('Phòng Kỹ thuật');
-  await page.keyboard.press('Control+i');
+  await page.keyboard.press('ControlOrMeta+i');
   // ô phải: số hiệu
   await slot(2).click();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   await page.keyboard.type('Số: 12/BC');
   step('Ảnh / Logo vào ô trái, Đường kẻ › Dải màu');
@@ -55,7 +55,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Escape');
 
   step('lưu DOCX: đầu trang là bảng 3 cột, chữ đậm, có ảnh và quan hệ ảnh riêng');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'writer-hfdesign.docx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, re, zipfile
@@ -75,7 +75,7 @@ print(json.dumps(res))`, saved]).toString());
   // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
   const fcP = page.waitForEvent('filechooser');
   await page.evaluate(() => 0);
-  await page.keyboard.press('Control+o');
+  await page.keyboard.press('ControlOrMeta+o');
   const chooser = await fcP;
   await chooser.setFiles(saved);
   const host = '.doc-host:not([hidden])';

@@ -65,6 +65,6 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const pmt = Number((await txt('B4')).replace(/\./g, '').replace(',', '.'));
   expect.ok(Math.abs(pmt - 5000000) < 1, 'B4 ≈ 5.000.000: ' + pmt);
   await page.click('.cells td[data-a="D8"]');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.equal((await raw('B2')).replace('.', ','), '0,01');
 };

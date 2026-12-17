@@ -238,11 +238,29 @@ export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
   const target = (document.activeElement as HTMLElement | null) ?? document.body;
   target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true }));
 }
-let zoom = 1;
-export function zoomWindow(step: number | 'reset') {
+/* Cỡ giao diện (S34): phóng to/thu nhỏ CẢ phần mềm chỉ bằng lệnh riêng – Tệp › Tùy chọn › Cỡ giao diện hoặc menu Xem của bản cài đặt.
+   Ctrl/⌘ + con lăn chỉ thu phóng nội dung tài liệu (Shell.tsx). Nhớ trong localStorage, mọi cửa sổ áp dụng khi mở. */
+export const UI_SCALES = [75, 80, 90, 100, 110, 125, 150, 175, 200];
+const UI_KEY = 'poffice.uiScale';
+export function uiScale(): number {
+  const v = Number(localStorage.getItem(UI_KEY) ?? 100);
+  return UI_SCALES.includes(v) ? v : 100;
+}
+/** bản cài đặt mới đặt được cỡ giao diện (bản web dùng thu phóng của trình duyệt) */
+export const canUiScale = () => !!tauri();
+export function applyUiScale() {
   const t = tauri(); if (!t) return;
-  zoom = step === 'reset' ? 1 : Math.min(3, Math.max(0.5, Math.round((zoom + step) * 10) / 10));
-  void t.webview.getCurrentWebview().setZoom(zoom).catch(() => undefined);
+  void t.webview.getCurrentWebview().setZoom(uiScale() / 100).catch(() => undefined);
+}
+export function setUiScale(pct: number) {
+  localStorage.setItem(UI_KEY, String(pct));
+  applyUiScale();
+  window.dispatchEvent(new CustomEvent('po-ui-scale', { detail: pct }));
+}
+/** menu Xem › Cỡ giao diện lớn hơn / nhỏ hơn / mặc định */
+export function stepUiScale(d: 1 | -1 | 0) {
+  const cur = uiScale(), i = UI_SCALES.indexOf(cur);
+  setUiScale(d === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, i + d))]);
 }
 export async function toggleFullscreen() {
   const w = tauri()?.window.getCurrentWindow(); if (!w) return;

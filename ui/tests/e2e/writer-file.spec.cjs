@@ -30,7 +30,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)');
   await page.waitForSelector('.doc-tab:has-text("•")');
   expect.match(await page.$eval('.save-state', (e) => e.textContent), /Chưa lưu/);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'sample1-e2e.docx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json

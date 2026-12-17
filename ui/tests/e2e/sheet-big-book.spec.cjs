@@ -80,14 +80,14 @@ print(json.dumps({
   await go('A2');
   await grid().focus();
   let tk = Date.now();
-  await page.keyboard.press('Control+ArrowDown'); await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+ArrowDown'); await page.waitForTimeout(100);
   expect.equal(await focusAddr(), `A${E.n_gd + 1}`, 'Ctrl+↓ tới hàng cuối dữ liệu');
-  await page.keyboard.press('Control+End'); await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+End'); await page.waitForTimeout(100);
   expect.equal(await focusAddr(), `J${E.n_gd + 1}`, 'Ctrl+End tới ô cuối vùng dùng');
   const navMs = Date.now() - tk;
-  await page.keyboard.press('Control+Home'); await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+Home'); await page.waitForTimeout(100);
   expect.equal(await focusAddr(), 'A2', 'Ctrl+Home khi cố định hàng 1 → A2 (như Excel)');
-  await page.keyboard.press('Control+ArrowDown'); await page.keyboard.press('Control+ArrowUp'); await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+ArrowDown'); await page.keyboard.press('ControlOrMeta+ArrowUp'); await page.waitForTimeout(100);
   expect.equal(await focusAddr(), 'A1', 'Ctrl+↑ về đầu cột');
   await go('TyLeCK');
   expect.equal(await activeTab(), 'Tổng hợp', 'Ô tên "TyLeCK" sang trang chứa tên vùng');
@@ -108,7 +108,7 @@ print(json.dumps({
   await cmpCells('Theo tháng', E.edit.cells['Theo tháng'], 'Theo tháng sau khi sửa giá');
   await toSheet('Danh mục');
   await grid().focus();
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(300);
   expect.equal(await txt(E.edit.addr), E.cells['Danh mục'][E.edit.addr], 'Ctrl+Z trả lại đơn giá');
   await toSheet('Tổng hợp');
   expect.equal(await txt('D11'), E.cells['Tổng hợp'].D11, 'Ctrl+Z trả lại tổng doanh thu');
@@ -149,12 +149,12 @@ print(json.dumps({
   expect.equal(await txt('D11'), E.cells['Tổng hợp'].D11, 'VLOOKUP/INDEX-MATCH theo mã: tổng không đổi sau sắp xếp');
   await toSheet('Danh mục');
   await grid().focus();
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(300);
   expect.equal(await txt('A2'), 'SP001', 'Ctrl+Z trả thứ tự');
 
   step('Thay tất cả (Ctrl+H) tên sản phẩm "Gói" → "Bộ gói": báo số ô, cột Tên SP (VLOOKUP) ở Giao dịch đổi theo; Ctrl+Z');
   await go('B2'); await grid().focus();
-  await page.keyboard.press('Control+h');
+  await page.keyboard.press('ControlOrMeta+h');
   const dlg = page.locator('.dlg[aria-label="Tìm và Thay thế"]');
   await dlg.waitFor();
   await page.locator('#fr-what').fill(E.replace.find);
@@ -166,7 +166,7 @@ print(json.dumps({
   await go(E.replace.gd_addr);
   expect.equal(await txt(E.replace.gd_addr), E.replace.gd_text, 'VLOOKUP trả tên mới');
   await toSheet('Danh mục'); await grid().focus();
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(300);
   await toSheet('Giao dịch');
   expect.equal(await txt(E.replace.gd_addr), E.cells['Giao dịch'][E.replace.gd_addr] ?? (await txt(E.replace.gd_addr)), 'Ctrl+Z');
   expect.ok(!(await txt(E.replace.gd_addr)).includes('Bộ gói'), 'Ctrl+Z trả tên cũ');
@@ -174,7 +174,7 @@ print(json.dumps({
   step('Chèn cả hàng giữa Danh mục (Ctrl++): tên vùng DanhMuc và vùng INDEX/MATCH giãn theo, kết quả tra cứu không đổi; Ctrl+Z');
   await toSheet('Danh mục');
   await go('A50'); await grid().focus();
-  await page.keyboard.press('Control+Shift+Equal');
+  await page.keyboard.press('ControlOrMeta+Shift+Equal');
   await page.locator('.dlg label:has-text("Cả hàng") input').check();
   await page.locator('.dlg button:text-is("OK")').click();
   await page.waitForTimeout(300);
@@ -184,7 +184,7 @@ print(json.dumps({
   expect.equal(await txt('D11'), E.cells['Tổng hợp'].D11, 'tổng không đổi sau khi chèn hàng ở Danh mục');
   await cmpCells('Giao dịch', Object.fromEntries(Object.entries(E.cells['Giao dịch']).filter(([a]) => /^[CDF]/.test(a))), 'tra cứu sau khi chèn hàng');
   await toSheet('Danh mục'); await grid().focus();
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(300);
   expect.equal(await txt('A50'), 'SP049', 'Ctrl+Z bỏ hàng chèn');
 
   step('Gõ giao dịch mới ngay dưới bảng: bảng tự giãn, cột tính toán tự điền công thức (như Excel); tổng số giao dịch +1');
@@ -201,7 +201,7 @@ print(json.dumps({
   await toSheet('Tổng hợp');
   expect.equal(await txt('B11'), E.append.n_total, 'COUNTIFS trên cột bảng tính cả hàng mới');
   await toSheet('Giao dịch'); await grid().focus();
-  for (let i = 0; i < 6 && (await txt(`B${ar}`)) !== ''; i++) { await page.keyboard.press('Control+z'); await page.waitForTimeout(250); }
+  for (let i = 0; i < 6 && (await txt(`B${ar}`)) !== ''; i++) { await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(250); }
   expect.equal(await txt(`B${ar}`), '', 'Ctrl+Z bỏ giao dịch thêm');
   await toSheet('Tổng hợp');
   expect.equal(await txt('B11'), E.cells['Tổng hợp'].B11);
@@ -210,7 +210,7 @@ print(json.dumps({
 
   step('Lưu (Ctrl+S): giữ bảng, tên vùng, cố định ngăn, gộp ô, lọc, định dạng có điều kiện, xác thực, nhận xét, liên kết, biểu đồ, thiết lập trang, nhóm hàng, công thức gốc');
   await grid().focus();
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(dir, 'big-saved.xlsx'); await dl.saveAs(saved);
   const a = xlsxInfo(f), b = xlsxInfo(saved);
   for (const k of Object.keys(a)) if (k !== 'active') expect.deepEqual(b[k], a[k], 'tệp lưu: ' + k);

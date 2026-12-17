@@ -93,7 +93,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok((await page.textContent(`${ul} [role=alert]`)).includes('không đúng'));
   await page.fill(`${ul} input`, 'pw');
   await page.click(`${ul} button:text-is("OK")`);
-  await page.keyboard.press('Control+a'); await page.keyboard.type('77'); await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('77'); await page.keyboard.press('Enter');
   expect.equal(await txt('D5'), '77');
   await typeIn('D5', '78');
   expect.equal(await page.locator(ul).count(), 0, 'đã mở khóa thì không hỏi lại');
@@ -104,7 +104,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.ribbon button[title^="Bảo vệ cấu trúc sổ làm việc"]');
   await page.click(`${bd} button:text-is("OK")`);
   const dlP = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
+  await page.keyboard.press('ControlOrMeta+s');
   const dl = await dlP;
   const p = join(out, 'sheet-book-protect.xlsx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `

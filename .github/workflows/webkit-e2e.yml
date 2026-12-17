@@ -1,0 +1,44 @@
+name: Kiểm thử hiển thị trên WebKit (như bản macOS)
+
+# Bản cài đặt macOS chạy giao diện trong WKWebView (nhân WebKit) – khác Chromium/WebView2 ở đo chữ, thu phóng, cột CSS…
+# Chạy các kịch bản hiển thị/soạn thảo trên Playwright WebKit trên máy macOS để bắt lỗi riêng của Mac trước khi dựng gói.
+on:
+  push:
+    branches: ['claude/**', main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install openpyxl python-docx python-pptx pypdf
+      - run: npm ci
+      - run: npx vite build --base ./
+      - run: npx playwright install webkit
+      - name: Toàn bộ kịch bản giao diện trên WebKit
+        env:
+          PW_BROWSER: webkit
+        run: node tests/e2e/run.cjs
+      - name: Lưu ảnh lỗi
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-ket-qua
+          path: ui/tests/out
+          if-no-files-found: ignore

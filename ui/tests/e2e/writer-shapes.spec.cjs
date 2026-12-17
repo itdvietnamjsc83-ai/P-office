@@ -72,9 +72,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const moved = await page.evaluate((x0) => Array.from(document.querySelectorAll('.body-ed .wsh[data-anc]')).map((e) => JSON.parse(e.dataset.anc)).find((a) => a.hr === x0.hr && Math.abs(a.x - x0.x - 40) < 1.5), a0.anc);
   expect.ok(a1 && moved, `kéo đường kẻ: x neo ${a0.anc.x} → ${moved?.x}`);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+z'); await W.settle(page, 500);
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 500);
   const u = await lineAt(); expect.ok(near(u.anc.x, a0.anc.x, 0.05) && near(u.anc.y, a0.anc.y, 0.05) && near(u.x, a0.x, 1), 'Hoàn tác: đường kẻ về chỗ cũ');
-  await page.keyboard.press('Control+y'); await W.settle(page, 500);
+  await page.keyboard.press('ControlOrMeta+y'); await W.settle(page, 500);
   expect.ok(await page.evaluate((x0) => Array.from(document.querySelectorAll('.body-ed .wsh[data-anc]')).some((e) => { const a = JSON.parse(e.dataset.anc); return a.hr === x0.hr && Math.abs(a.x - x0.x - 40) < 1.5; }), a0.anc), 'Làm lại: đường kẻ dời lại');
 
   step('Gõ chữ trong hộp văn bản "Mẫu số 01" → "Mẫu số 01a"');

@@ -18,7 +18,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const focusAddr = () => page.$eval('.doc-host:not([hidden]) .sheet-scroll:not(.pane) td.focus', (e) => e.dataset.a);
   const gridBg = () => page.$eval('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid', (g) => g.style.backgroundImage);
   const save = async (name) => {
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
     const p = join(out, name); await dl.saveAs(p); return p;
   };
   const py = (code, ...args) => JSON.parse(execFileSync('python3', ['-I', '-c', code, ...args]).toString());
@@ -45,9 +45,9 @@ im.save(sys.argv[1])`, png]);
   await rb('Thường');
   await page.waitForFunction(() => !!document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid').style.backgroundImage);
   await page.locator('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid').focus();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid').style.backgroundImage);
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await page.waitForFunction(() => !!document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid').style.backgroundImage);
 
   step('Dạng xem tùy chỉnh: cố định ngăn ở B2, ẩn cột C, thu phóng 120%, chọn A3:B4 → Thêm… “Xem rút gọn”');
@@ -55,7 +55,7 @@ im.save(sys.argv[1])`, png]);
   await tab('Xem');
   await rb('Cố định ngăn');
   await page.locator('.pop-menu button:has-text("Cố định ngăn")').first().click();
-  await go('C1'); await page.keyboard.press('Control+0');
+  await go('C1'); await page.keyboard.press('ControlOrMeta+0');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) td[data-a="C1"]')?.classList.contains('hidc') ?? true);
   await page.click('.statusbar button[title="Phóng to"]'); await page.click('.statusbar button[title="Phóng to"]');
   await go('A3:B4');
@@ -75,7 +75,7 @@ im.save(sys.argv[1])`, png]);
   step('Đổi hết: bỏ cố định ngăn, hiện cột C, thu phóng 100%, chọn F10 → Hiện “Xem rút gọn” trả lại đúng');
   await tab('Xem'); await rb('Cố định ngăn');
   await page.locator('.pop-menu button:has-text("Bỏ cố định ngăn")').first().click();
-  await go('B1:D1'); await page.keyboard.press('Control+Shift+0');
+  await go('B1:D1'); await page.keyboard.press('ControlOrMeta+Shift+0');
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) td[data-a="C1"]')?.classList.contains('hidc'));
   await rb('100%');
   await go('F10');
@@ -132,7 +132,7 @@ print(json.dumps({'pic': bool(pic), 'tgt': tgt, 'media': [n for n in z.namelist(
   expect.deepEqual(info.order, ['sheetData', 'customSheetViews', 'pageMargins', 'pageMargins', 'picture'], 'thứ tự phần tử theo lược đồ (pageMargins đầu tiên nằm trong dạng xem có Thiết đặt in)');
 
   step('Mở lại tệp: ảnh nền còn, Dạng xem tùy chỉnh còn “Xem rút gọn”; Xóa nền → lưu không còn <picture>');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
   await chooser.setFiles(p1);
   await page.waitForSelector('.doc-tab:has-text("nen-dang-xem-e2e.xlsx")');
   await page.waitForFunction(() => /url\("data:image/.test(document.querySelector('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .grid')?.style.backgroundImage ?? ''));
@@ -154,7 +154,7 @@ print(json.dumps({'pic': '<picture' in sx, 'media': [n for n in z.namelist() if 
 
   step('Sổ có bảng (Ctrl+T) → Dạng xem tùy chỉnh bị mờ như Excel');
   await go('A1:D8');
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('ControlOrMeta+t');
   await page.locator('.dlg button:text-is("OK")').click();
   await page.waitForSelector('.tabs button:text-is("Thiết kế bảng")');
   await tab('Xem');

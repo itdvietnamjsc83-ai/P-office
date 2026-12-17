@@ -54,7 +54,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Delete');
   await W.check(page, expect, 'Delete cuối đoạn');
   expect.match((await fmt(/^Nhiệm vụ 5:/)).text, /theo quy định\.Nhiệm vụ 6:/);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await W.check(page, expect, 'Hoàn tác Delete', { caret: false });
   expect.ok(await fmt(/^Nhiệm vụ 6:/), 'Nhiệm vụ 6 lại là đoạn riêng');
 
@@ -95,7 +95,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Ctrl+Enter trước “Nhiệm vụ 7” → đoạn đó sang sát lề trên trang mới; Backspace ngay sau ngắt trang bỏ ngắt như Word');
   const before7 = await W.blockPos(page, /^Nhiệm vụ 7:/);
   await W.caretAt(page, /^Nhiệm vụ 7:/, 'start');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   r = await W.check(page, expect, 'Ctrl+Enter', { allowBottomGap: true });
   const after7 = await W.blockPos(page, /^Nhiệm vụ 7:/);
   expect.equal(after7.page, before7.page + 1, 'sang trang sau');
@@ -112,7 +112,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.insertText(long);
   r = await W.check(page, expect, 'đoạn dài nhiều trang', { wait: 700 });
   expect.ok(r.pages >= p0 + 2, `thêm trang (${p0} → ${r.pages})`);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   r = await W.check(page, expect, 'Hoàn tác đoạn dài', { wait: 700, caret: false });
   expect.equal(r.pages, p0, 'số trang về như cũ');
   await page.screenshot({ path: require('node:path').join(out, 'writer-edit-typing.png') });

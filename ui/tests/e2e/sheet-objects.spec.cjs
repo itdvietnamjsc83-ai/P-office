@@ -59,7 +59,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   expect.equal(await page.$eval('.cells tbody tr:nth-child(1) td:nth-of-type(1)', (td) => td.style.fontSize), '14pt');
   step('Ctrl+S → openpyxl: 2 ảnh (ảnh gốc + nét vẽ PNG), 1 biểu đồ, hộp kiểm theo hàng Writer (nay là G3) = TRUE, không còn chia cửa sổ');
   await page.click('.cells tbody tr:nth-child(1) td:nth-of-type(2)');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'sample2-e2e.xlsx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, zipfile

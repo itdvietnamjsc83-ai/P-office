@@ -156,12 +156,12 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   step('Ctrl+bấm dòng mục lục → con trỏ tới đề mục (như Word); ngăn Dẫn hướng liệt kê đủ đề mục, bấm để tới; Ctrl+G tới trang 200');
   const target = hs.findIndex((h) => /^12\.3\./.test(h.text));
   await page.locator('.body-ed .toc .toc-row').nth(target).scrollIntoViewIfNeeded();
-  await page.locator('.body-ed .toc .toc-row').nth(target).click({ modifiers: ['Control'] });
+  await page.locator('.body-ed .toc .toc-row').nth(target).click({ modifiers: ['ControlOrMeta'] });
   await W.settle(page, 300);
   const at = async () => page.evaluate(() => { const n = getSelection().anchorNode; const h = (n?.nodeType === 1 ? n : n?.parentElement)?.closest('h1,h2,h3'); const r = h?.getBoundingClientRect(); const v = document.querySelector('.writer-scroll')?.getBoundingClientRect(); return { h: h?.textContent.slice(0, 30) ?? '', vis: !!r && !!v && r.top >= v.top - 2 && r.bottom <= v.bottom }; });
   let a = await at();
   expect.ok(a.h.startsWith(hs[target].text.slice(0, 20)) && a.vis, 'Ctrl+bấm mục lục: ' + JSON.stringify(a));
-  await page.keyboard.press('Control+KeyF');
+  await page.keyboard.press('ControlOrMeta+KeyF');
   await page.waitForSelector('.pane.left .nav-list');
   expect.equal(await page.locator('.pane.left .nav-list button').count(), lo.heads.length, 'ngăn Dẫn hướng: đủ đề mục');
   const t2 = hs.findIndex((h) => /^Chương 20\./.test(h.text));
@@ -174,7 +174,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.click('button:has-text("Ngăn Dẫn hướng")');
   expect.equal(await page.locator('.pane.left .nav-list').count(), 0, 'tắt ngăn Dẫn hướng');
   await W.caretAt(page, /^Chương 20\./, 'start');
-  await page.keyboard.press('Control+KeyG');
+  await page.keyboard.press('ControlOrMeta+KeyG');
   await page.waitForSelector('.fr-goto');
   await page.selectOption('.fr-goto select[size]', 'page');
   await page.fill('.fr-goto input', '200');
@@ -203,7 +203,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const shp1 = await page.evaluate(() => [...document.querySelectorAll('.body-ed .wsh[data-anc]')].filter((s) => /Khối \d+A/.test(s.textContent)).map((s) => Math.round(s.getBoundingClientRect().top - s.closest('.body-ed > *').getBoundingClientRect().top)));
   expect.ok(shp1.length === shp0.length && shp1.every((v, k) => Math.abs(v - shp0[k]) <= 1.5), 'hình vẽ vẫn đi theo đoạn neo khi các trang sau dời (lệch ≤ 1,5px do làm tròn): ' + JSON.stringify([shp0, shp1]));
   void i92;
-  for (let i = 0; i < 40 && JSON.stringify(await W.docSig(page)) !== JSON.stringify(sig0); i++) { await page.keyboard.press('Control+z'); await W.settle(page, 250); }
+  for (let i = 0; i < 40 && JSON.stringify(await W.docSig(page)) !== JSON.stringify(sig0); i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 250); }
   expect.deepEqual(await W.docSig(page), sig0, 'Ctrl+Z trả lại nguyên tài liệu');
   await W.settle(page, 800);
   expect.equal(await nPages(page), N, 'Ctrl+Z: số trang như cũ');
@@ -214,7 +214,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   // Word tìm không phân biệt hoa/thường (mặc định) và tìm cả trong mục lục: đề mục chương in HOA cũng khớp
   const nRep = await page.evaluate(() => (document.querySelector('.body-ed').textContent.match(/hiện trạng hạ tầng/gi) || []).length);
   const nTocRep = await page.evaluate(() => [...document.querySelectorAll('.body-ed > .toc .toc-row')].filter((r) => /hiện trạng hạ tầng/i.test(r.textContent)).length);
-  await page.keyboard.press('Control+KeyH');
+  await page.keyboard.press('ControlOrMeta+KeyH');
   await page.waitForSelector('.dlg:has-text("Tìm và Thay thế")');
   await page.fill('.dlg label:has-text("Tìm") input', 'Hiện trạng hạ tầng');
   await page.fill('.dlg label:has-text("Thay bằng") input', 'Hiện trạng hạ tầng kỹ thuật');
@@ -229,7 +229,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const tt = await page.evaluate(() => [...document.querySelectorAll('.body-ed > .toc .toc-row')].filter((r) => /hiện trạng hạ tầng kỹ thuật/i.test(r.textContent)).length);
   expect.equal(tt, nTocRep, 'mục lục đổi theo đề mục');
   await invOk('sau Thay tất cả');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await W.settle(page, 1200);
   expect.deepEqual(await W.docSig(page), sig0, 'một Ctrl+Z trả lại Thay tất cả');
   expect.ok(trMs < 8000, `Thay tất cả mất ${trMs} ms`);
@@ -237,7 +237,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   step('Ctrl+A → cỡ chữ 14 cả tài liệu: chia trang lại, không chữ lấn lề; Ctrl+Z trả lại');
   await page.locator('.tabs button:text-is("Trang đầu"):visible').first().click(); // bước trước đã mở tab Xem
   await W.caretAt(page, /^Chương 3\./, 'start');
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   const ts0 = Date.now();
   await page.selectOption('select[aria-label="Cỡ chữ"]', '14');
   await W.settle(page, 1500);
@@ -246,7 +246,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(N14 > N, `cỡ 14 → nhiều trang hơn (${N} → ${N14})`);
   await invOk('sau Ctrl+A cỡ 14');
   const tz0 = Date.now();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await W.settle(page, 1500);
   const undoMs = Date.now() - tz0;
   expect.deepEqual(await W.docSig(page), sig0, 'Ctrl+Z trả lại cỡ chữ gốc');

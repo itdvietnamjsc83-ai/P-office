@@ -39,7 +39,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await go('A3'); await gallery(); await tile('Đề mục 1').click();
   expect.equal(await css('A3', 'fontWeight'), '700');
   expect.equal(await css('A3', 'borderBottomColor'), 'rgb(68, 114, 196)', 'viền dưới màu nhấn 1');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.ok((await css('A3', 'fontWeight')) !== '700', 'hoàn tác bỏ kiểu');
 
   step('chuột phải trên "Tốt" › Sửa kiểu… › Định dạng… › Tô màu: ô đang dùng kiểu đổi theo');
@@ -61,7 +61,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
 
   step("Kiểu ô mới… theo ví dụ (Alt+'): tên trùng báo lỗi; kiểu mới vào nhóm Tùy chỉnh");
   await go('C1'); await page.keyboard.type('Mau'); await page.keyboard.press('Enter');
-  await go('C1'); await page.keyboard.press('Control+b');
+  await go('C1'); await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.press("Alt+'");
   expect.equal(await nameBox.inputValue(), 'Kiểu 1');
   expect.ok(await page.locator('.dlg legend:text-is("Kiểu bao gồm (theo ví dụ)")').count());

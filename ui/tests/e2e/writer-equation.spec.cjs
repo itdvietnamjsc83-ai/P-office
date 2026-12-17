@@ -119,11 +119,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.pop-menu button:has-text("Xóa phương trình")');
   expect.equal((await eqs()).length, 2);
   await page.click('#a');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => document.querySelectorAll('.body-ed .eq').length === 3);
 
   step('Lưu DOCX → 3 m:oMath, 1 m:oMathPara căn trái, m:f + m:rad; python-docx mở được; LibreOffice nhận 3 đối tượng công thức');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'equation.docx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, zipfile, re, docx

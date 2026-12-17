@@ -47,7 +47,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
     await page.click(`.pop-menu .pm-item:has-text("${label}")`);
   };
   const openPrint = async () => {
-    await page.keyboard.press('Control+p');
+    await page.keyboard.press('ControlOrMeta+p');
     await page.waitForSelector('.print-page .print-opts');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'list_printers'));
   };

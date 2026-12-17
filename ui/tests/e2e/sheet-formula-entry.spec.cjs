@@ -64,6 +64,44 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await fx().inputValue(), "='Tháng 2'!E3*2");
   expect.ok(/₫/.test(await td('H2').innerText()), 'kết quả mang định dạng tiền của ô tham chiếu');
 
+  step('S32: thiếu ngoặc đóng, Enter tự thêm như Excel (kể cả lồng nhau); thừa ngoặc đóng ở cuối thì bỏ');
+  await td('M2').click();
+  for (let i = 0; i < 12; i++) { await page.keyboard.type(String(1650000 - i * 50000)); await page.keyboard.press('Enter'); }
+  await page.keyboard.type('=MIN(');
+  // S33: kéo chuột chọn M2:M13 – con trỏ đứng SAU "M13", không lọt giữa "1" và "3"
+  const b2 = await td('M2').boundingBox(), b13 = await td('M13').boundingBox();
+  await page.mouse.move(b2.x + 10, b2.y + 5); await page.mouse.down();
+  for (let i = 1; i <= 11; i++) await page.mouse.move(b2.x + 10, b2.y + 5 + (b13.y - b2.y) * i / 11);
+  await page.mouse.up(); await page.waitForTimeout(100);
+  expect.equal(await editor().inputValue(), '=MIN(M2:M13');
+  expect.equal(await editor().evaluate((e) => e.selectionStart), 11, 'con trỏ chữ thật ở cuối M13');
+  const cpos = await page.evaluate(() => {
+    const hl = document.querySelector('.cell-input-hl'); const car = hl.querySelector('.ed-caret'); const refs = hl.querySelectorAll('span[style]');
+    return car && refs.length ? { caret: car.getBoundingClientRect().left, refEnd: refs[refs.length - 1].getBoundingClientRect().right, text: refs[refs.length - 1].textContent } : null;
+  });
+  expect.ok(cpos && cpos.text === 'M2:M13' && Math.abs(cpos.caret - cpos.refEnd) < 2, `con trỏ vẽ ngay sau "M13" (${JSON.stringify(cpos)})`);
+  expect.equal(await editor().evaluate((e) => getComputedStyle(e).caretColor), 'rgba(0, 0, 0, 0)', 'con trỏ của ô trong suốt ẩn, chỉ còn con trỏ vẽ khớp chữ');
+  await page.keyboard.press('Enter');
+  await td('M14').click();
+  expect.equal(await fx().inputValue(), '=MIN(M2:M13)', 'Enter tự thêm ")"');
+  expect.ok(/1\.100\.000|1100000/.test((await td('M14').innerText()).replace(/\s/g, '')), 'kết quả MIN đúng, không lỗi');
+  await td('M15').click(); await page.keyboard.type('=MAX(M2:M13))'); await page.keyboard.press('Enter');
+  await td('M15').click();
+  expect.equal(await fx().inputValue(), '=MAX(M2:M13)', 'thừa ")" ở cuối được bỏ');
+  await td('M16').click(); await page.keyboard.type('=SUM(M2,MIN(M3:M4'); await page.keyboard.press('Tab');
+  await td('M16').click();
+  expect.equal(await fx().inputValue(), '=SUM(M2,MIN(M3:M4))', 'lồng nhau: thêm đủ hai ngoặc (Tab cũng nhận)');
+  await td('M17').click(); await page.keyboard.type('=IF(M2>1,"lớn'); await page.keyboard.press('Enter');
+  await td('M17').click();
+  expect.equal(await fx().inputValue(), '=IF(M2>1,"lớn")', 'chuỗi chưa đóng: thêm " rồi )');
+
+  step('S33: con trỏ vẽ theo mọi cách dời – F2 rồi mũi tên trái, Home');
+  await td('M14').click(); await page.keyboard.press('F2'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(50);
+  const at = await page.evaluate(() => { const hl = document.querySelector('.cell-input-hl'); const car = hl.querySelector('.ed-caret'); let n = 0; for (const x of hl.childNodes) { if (x === car) break; n += x.textContent.length; } return n; });
+  expect.equal(at, '=MIN(M2:M1'.length, 'con trỏ vẽ ở giữa "1" và "3" khi CỐ Ý lùi hai ký tự');
+  await page.keyboard.press('Escape');
+
   step('Mỗi trang tính nhớ vị trí cuộn riêng: cuộn xa ở Tháng 1, sang Tổng hợp vẫn thấy từ A1');
   await page.evaluate(() => { const g = [...document.querySelectorAll('.sheet-scroll')].filter((e) => e.offsetParent).pop(); g.scrollTop = 1200; });
   await page.waitForTimeout(150);

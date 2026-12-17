@@ -33,16 +33,16 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(r0.length > 1500 && (await page.evaluate(() => document.querySelectorAll('.sheet-ov').length)) >= 30, `tệp dài nhiều run (${r0.length} run)`);
   const idle = () => page.evaluate(() => new Promise((r) => { let n = 0; const t = () => { const a = performance.now(); setTimeout(() => { if (performance.now() - a < 60) { if (++n > 6) r(); else t(); } else { n = 0; t(); } }, 50); }; t(); }));
   const timed = async (act) => { const a = Date.now(); await act(); await idle(); return Date.now() - a - 350; };
-  await page.click('.body-ed p'); await page.keyboard.press('Control+a'); await W.settle(page);
+  await page.click('.body-ed p'); await page.keyboard.press('ControlOrMeta+a'); await W.settle(page);
   const selLen = await page.evaluate(() => window.getSelection().toString().length);
 
   const states = [r0];
   for (const [name, act, test] of [
     ['Phông chữ Arial', () => page.selectOption('select[aria-label="Phông chữ"]', 'Arial'), (r) => r[1] === 'Arial'],
     ['Cỡ chữ 14', () => page.selectOption('select[aria-label="Cỡ chữ"]', '14'), (r) => Math.abs(parseFloat(r[2]) - 18.67) < 0.1],
-    ['Đậm (Ctrl+B) khi đang có chỗ đậm chỗ thường → đậm hết', () => page.keyboard.press('Control+b'), (r) => r[3] === 'b'],
-    ['Đậm lần nữa → bỏ đậm hết', () => page.keyboard.press('Control+b'), (r) => r[3] === ''],
-    ['Nghiêng (Ctrl+I)', () => page.keyboard.press('Control+i'), (r) => r[4] === 'i'],
+    ['Đậm (Ctrl+B) khi đang có chỗ đậm chỗ thường → đậm hết', () => page.keyboard.press('ControlOrMeta+b'), (r) => r[3] === 'b'],
+    ['Đậm lần nữa → bỏ đậm hết', () => page.keyboard.press('ControlOrMeta+b'), (r) => r[3] === ''],
+    ['Nghiêng (Ctrl+I)', () => page.keyboard.press('ControlOrMeta+i'), (r) => r[4] === 'i'],
   ]) {
     step(`Ctrl+A cả tài liệu → ${name}: xong dưới 2 giây, mọi chữ đúng định dạng, vùng chọn giữ nguyên`);
     const ms = await timed(act);
@@ -58,12 +58,12 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
 
   step('Hoàn tác từng lệnh (Ctrl+Z) → đúng định dạng trước lệnh đó, về tới tệp gốc; Làm lại (Ctrl+Y) → lại như sau lệnh');
   for (let k = states.length - 2; k >= 0; k--) {
-    await page.keyboard.press('Control+z'); await idle();
+    await page.keyboard.press('ControlOrMeta+z'); await idle();
     expect.equal(sig(await page.evaluate(RUNS)), sig(states[k]), `Hoàn tác về bước ${k}`);
   }
-  await page.keyboard.press('Control+y'); await idle();
+  await page.keyboard.press('ControlOrMeta+y'); await idle();
   expect.equal(sig(await page.evaluate(RUNS)), sig(states[1]), 'Làm lại: phông Arial');
-  await page.keyboard.press('Control+z'); await idle();
+  await page.keyboard.press('ControlOrMeta+z'); await idle();
 
   step('Bôi đen giữa một run, qua nhiều run trong đoạn, và qua hai ô bảng → màu đỏ, tô sáng vàng chỉ đổi đúng phần chọn; vùng chọn giữ nguyên');
   const pick = (spec) => page.evaluate((spec) => {
@@ -92,13 +92,13 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
       const b0 = perChar(before, k), b1 = perChar(after, k);
       const changed = b1.map(([ch, v], i) => (v !== b0[i][1] ? ch : '')).join('');
       expect.equal(changed.replace(/\s+/g, ''), picked.replace(/\s+/g, ''), `${c.name}, ${what}: chỉ phần chọn đổi (${ms} ms)`);
-      await page.keyboard.press('Control+z'); await idle();
+      await page.keyboard.press('ControlOrMeta+z'); await idle();
       expect.equal(sig(await page.evaluate(RUNS)), sig(before), `${c.name}, ${what}: Hoàn tác`);
     }
   }
 
   step('Lưu (Ctrl+S) sau khi đổi phông Times New Roman → Arial cả tài liệu: python-docx đọc mọi run là Arial');
-  await page.click('.body-ed p'); await page.keyboard.press('Control+a');
+  await page.click('.body-ed p'); await page.keyboard.press('ControlOrMeta+a');
   await page.selectOption('select[aria-label="Phông chữ"]', 'Arial'); await idle();
   const saved = await W.saveDocx(page, join(out, 'heavy-arial.docx'));
   const py = W.pySig(saved);
@@ -112,7 +112,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await W.openDocx(page, baseURL, sh, /QUYẾT ĐỊNH/);
   const tbFont = () => page.evaluate(() => getComputedStyle(Array.from(document.querySelectorAll('.body-ed .wsh-tx span, .body-ed .wsh-tx b')).find((x) => /Mẫu số/.test(x.textContent))).fontFamily);
   const tb0 = await tbFont();
-  await W.caretAt(page, /^Căn cứ Luật/, 'start'); await page.keyboard.press('Control+a');
+  await W.caretAt(page, /^Căn cứ Luật/, 'start'); await page.keyboard.press('ControlOrMeta+a');
   expect.ok((await page.evaluate(() => window.getSelection().toString().length)) > 300, 'Ctrl+A chọn cả thân bài');
   await page.selectOption('select[aria-label="Phông chữ"]', 'Arial'); await idle();
   expect.equal(await tbFont(), tb0, 'hộp văn bản giữ phông');

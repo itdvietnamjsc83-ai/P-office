@@ -72,9 +72,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok(await page.$('.slide-stage .sl-cmt'), 'thiếu dấu nhận xét trên trang');
   step('Ctrl+C / Ctrl+V trang chiếu 2 → 6 trang; Ctrl+S → python-pptx: bảng, biểu đồ tròn, 4:3, liên kết, nhận xét');
   await page.click('.thumbs .thumb >> nth=1'); await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v');
+  await page.keyboard.press('ControlOrMeta+c'); await page.keyboard.press('ControlOrMeta+v');
   await page.waitForFunction(() => document.querySelectorAll('.thumbs .thumb').length === 6);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'slide-features.pptx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, zipfile
