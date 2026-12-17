@@ -925,10 +925,47 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const tl = gridOnRef.current ? lineTops(flow, ed, true) : [];
     setTextLines((p) => (p.length === tl.length && p.every((y, i) => y === tl[i]) ? p : tl));
     if (mpFlat.current) padPushes(ed); // lưới nhiều trang: lề trên bị cắt ở chỗ ngắt cột → đổi sang padding, vị trí dòng giữ nguyên
+    drawBounds();
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* W34: Ranh giới văn bản › Khung từng đoạn văn như Word: một vạch chấm mờ NGANG HẾT vùng chữ của trang ở ranh giới giữa hai đoạn
+     (đỉnh đoạn dưới = chân đoạn trên), không vẽ khung theo thụt lề từng đoạn. Lớp phủ div.bnd-ovl ngoài .ed (không lẫn vào nội dung,
+     không đổi bố cục); đo ở bố cục một cột (withFlat) nên lưới nhiều trang tự chia theo cột như chữ. */
+  const drawBounds = () => {
+    const pairs: [HTMLElement | null | undefined, HTMLElement | null][] = [[flowRef.current, bodyRef.current], [coverRef.current?.parentElement, coverRef.current]];
+    for (const [host, ed] of pairs) {
+      if (!host || !ed) continue;
+      let ov = host.querySelector<HTMLElement>(':scope > .bnd-ovl');
+      if (!(showBounds && bounds.mode === 'para') || view === 'web' || view === 'outline' || view === 'draft') { ov?.remove(); continue; }
+      const lines: { y: number; x: number; w: number }[] = withFlat(() => {
+        const hr = host.getBoundingClientRect(); const z = hr.height / (host.offsetHeight || 1) || 1;
+        const er = ed.getBoundingClientRect();
+        const blocks = Array.from(ed.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'))
+          .filter((b) => !b.closest('td, th, .pg-gap, .shape, .txbox, [contenteditable="false"]') && !b.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'));
+        const out: { y: number; x: number; w: number }[] = [];
+        const x = (er.left - hr.left) / z + ed.clientLeft, w = ed.clientWidth;
+        let lastBottom = -1, lastPg = -1;
+        const pgOf = (y: number) => (host === flowRef.current ? pageAtY(y) : 0);
+        blocks.forEach((b, i) => {
+          const r = b.getBoundingClientRect(); if (!r.height) return;
+          const top = (r.top - hr.top) / z, bot = (r.bottom - hr.top) / z, pg = pgOf(top);
+          // MỘT vạch giữa hai đoạn cùng trang: ở giữa chân đoạn trên và đỉnh đoạn dưới (có giãn đoạn thì nằm giữa khoảng cách);
+          // đoạn đầu trang: vạch ở đỉnh đoạn, đoạn cuối trang: thêm vạch ở chân đoạn
+          if (lastBottom >= 0 && pg === lastPg && top >= lastBottom - 0.5) out.push({ y: (lastBottom + top) / 2, x, w });
+          else { if (lastBottom >= 0) out.push({ y: lastBottom, x, w }); out.push({ y: top, x, w }); }
+          lastBottom = bot; lastPg = pgOf(bot - 0.5); // đoạn vắt qua trang: tính theo trang của chân đoạn
+          if (i === blocks.length - 1) out.push({ y: bot, x, w });
+        });
+        return out;
+      });
+      if (!ov) { ov = document.createElement('div'); ov.className = 'bnd-ovl'; ov.setAttribute('aria-hidden', 'true'); host.appendChild(ov); }
+      const html = lines.map((l) => `<i style="top:${l.y.toFixed(1)}px;left:${l.x.toFixed(1)}px;width:${l.w}px"></i>`).join('');
+      if (ov.innerHTML !== html) ov.innerHTML = html;
+    }
+  };
   const relayoutRef = useRef(relayout);
+  useEffect(() => { drawBounds(); }, [showBounds, bounds.mode, view, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
   function syncBrkData(els?: HTMLElement[]) {
     const list = els ?? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]') ?? []);
@@ -4849,7 +4886,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const pages: string[] = [];
     const meta: PageMeta[] = [];
     const sizes: ([number, number] | null)[] = [];
-    const cover = d.querySelector(':scope > .page.cover');
+    const cover = d.querySelector(':scope > .page.cover, :scope > .mp-wrap > .page.cover');
     if (cover) { pages.push(open + clean(cover.outerHTML) + '</div>'); sizes.push(null); meta.push({ label: 'bìa', sec: 1, secPage: 1, cur: curPage === 0 }); }
     const body = d.querySelector(':scope > .body-sec, :scope > .mp-wrap > .body-sec') as HTMLElement | null;
     if (body) {

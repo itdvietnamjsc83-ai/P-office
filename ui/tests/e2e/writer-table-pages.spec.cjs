@@ -33,7 +33,7 @@ const GEO = () => {
       }
     }
   });
-  const hdrs = Array.from(document.querySelectorAll('.pg-ovl table.pg-hdr')).map((h) => { const r = h.getBoundingClientRect(); const pg = pageOf(r.top); return { pg, top: (r.top - pages[pg].top) * k, text: h.textContent.replace(/\s+/g, ' ').trim() }; });
+  const hdrs = Array.from(document.querySelectorAll('.pg-ovl table.pg-hdr')).map((h) => { const r = h.getBoundingClientRect(); const pg = pageOf(r.top); return { pg, top: (r.top - pages[pg].top) * k, bottom: (r.bottom - pages[pg].top) * k, text: h.textContent.replace(/\s+/g, ' ').trim() }; });
   const masks = document.querySelectorAll('.pg-ovl .pg-mask').length;
   return { pages: pages.length, lines, rowPages: rowPages.map((s) => [...s].sort((a, b) => a - b)), hdrs, masks, rowText: rows.map((r) => r.cells[0]?.textContent.trim().slice(0, 12)) };
 };
@@ -44,7 +44,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   const check = async (what) => {
     const g = await page.evaluate(GEO);
-    const bad = g.lines.filter((l) => l.inGap || l.top < 20 - 0.6 || l.bottom > 297 - 20 + 0.6);
+    const hdrBot = {}; g.hdrs.forEach((h) => { hdrBot[h.pg] = Math.max(hdrBot[h.pg] ?? 0, h.bottom); });
+    // W33: dòng chữ không được nằm khuất dưới hàng tiêu đề lặp lại (ảnh 22:08 17/12: dòng bị cắt nửa ngay dưới tiêu đề)
+    const bad = g.lines.filter((l) => l.inGap || l.top < 20 - 0.6 || l.bottom > 297 - 20 + 0.6 || (hdrBot[l.pg] && l.ri > 0 && l.top < hdrBot[l.pg] - 0.6));
     expect.equal(bad.length, 0, `${what}: dòng chữ của bảng nằm ngoài vùng chữ của trang: ${JSON.stringify(bad.slice(0, 3))}`);
     // mọi trang mà bảng chạy tiếp (trừ trang đầu của bảng) có hàng tiêu đề lặp lại ở ngay mép trên vùng chữ
     const tp = [...new Set(g.lines.map((l) => l.pg))].sort((a, b) => a - b);
@@ -96,6 +98,32 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(await page.evaluate(() => /bổ sung thêm nội dung giải trình/.test(document.querySelector('.body-ed table').textContent)), 'chữ đã gõ vào ô');
   for (let i = 0; i < 12 && await page.evaluate(() => /bổ sung thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('Control+z'); await W.settle(page, 250); }
   expect.ok(!(await page.evaluate(() => /bổ sung thêm/.test(document.querySelector('.body-ed table').textContent))), 'Hoàn tác bỏ chữ đã gõ');
+
+  step('W33: gõ thêm dòng ở phần hàng trên trang TRƯỚC chỗ ngắt (dòng cuối trang bị đẩy sang trang sau) – không dòng nào khuất dưới tiêu đề lặp, ở 100% và khi thu phóng');
+  for (const zoomStep of [0, -20, 30]) {
+    if (zoomStep) { await page.evaluate((d) => window.dispatchEvent(new CustomEvent('po-zoom', { detail: d })), zoomStep); await W.settle(page, 400); }
+    const [ri2, pgs2] = split[1] ?? split[0];
+    const p2 = await page.evaluate(([ri, pg]) => {
+      const pages = Array.from(document.querySelectorAll('.sheet-ov')).map((o) => o.getBoundingClientRect());
+      const row = Array.from(document.querySelector('.body-ed table').rows).filter((r) => !r.classList.contains('pg-gap'))[ri];
+      const cell = row.cells[row.cells.length - 1];
+      const tw = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let last = null;
+      for (let n; (n = tw.nextNode());) { if (!n.data.trim()) continue; rg.selectNodeContents(n); for (const rc of rg.getClientRects()) if (rc.top > pages[pg].top && rc.bottom < pages[pg].bottom) last = n; }
+      if (!last) return null;
+      rg.selectNodeContents(last); const rcs = rg.getClientRects(); const rc0 = rcs[0];
+      const sc = document.querySelector('.writer-scroll'); sc.scrollTop += rc0.top - innerHeight / 2;
+      const rc = rg.getClientRects()[0];
+      return { x: rc.left + 3, y: rc.top + rc.height / 2 };
+    }, [ri2, pgs2[0]]);
+    expect.ok(p2, 'có chữ của hàng ở trang trước chỗ ngắt');
+    await page.mouse.click(p2.x, p2.y); await page.keyboard.press('Home');
+    await page.keyboard.type('Dòng thêm một rất dài để chắc chắn xuống dòng mới trong ô bảng này. ', { delay: 2 }); await W.settle(page, 600);
+    await page.keyboard.press('Enter'); await page.keyboard.type('Đoạn chèn thêm.', { delay: 2 }); await W.settle(page, 600);
+    ({ g, want, got } = await check(`gõ ở trang trước chỗ ngắt (thu phóng ${zoomStep})`));
+    expect.deepEqual(got, want, 'hàng tiêu đề vẫn lặp đúng');
+    for (let i = 0; i < 30 && await page.evaluate(() => /Dòng thêm một|Đoạn chèn thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('Control+z'); await W.settle(page, 200); }
+  }
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }))); await W.settle(page, 400);
 
   step('Bố cục bảng › Cho phép hàng ngắt qua trang: tắt ở hàng đang ngắt → cả hàng sang trang sau; bật lại → ngắt như cũ');
   const cellOf = (ri) => page.evaluate((ri) => { const t = document.querySelector('.body-ed table'); const row = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'))[ri]; const p = row.cells[0].querySelector('p') || row.cells[0]; const r = document.createRange(); r.selectNodeContents(p); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); p.closest('.ed').focus(); }, ri);

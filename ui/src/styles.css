@@ -902,12 +902,15 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .rb-btn.small { max-width: 190px; }
 .rb-btn.small .rb-label { overflow: hidden; text-overflow: ellipsis; }
 /* Ranh giới văn bản kiểu Word 2013+: khung chấm quanh từng đoạn, ô bảng */
-.show-bounds .ed :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline: 1px dotted #8b8b8b; outline-offset: 0; }
+/* W34: khung từng đoạn = một vạch chấm ngang hết vùng chữ ở ranh giới giữa hai đoạn (lớp .bnd-ovl, Writer drawBounds) */
+.bnd-ovl { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.bnd-ovl > i { position: absolute; height: 0; border-top: 1px dotted #9a9a9a; }
+.theme-dark .bnd-ovl > i { border-top-color: #6b7280; }
+.doc:not(.show-bounds) .bnd-ovl, .pp-clone .bnd-ovl, .po-print .bnd-ovl, .pp-mode .bnd-ovl { display: none; }
 /* như Word: trong ô bảng chỉ hiện đường lưới ô, không khung từng đoạn */
 .show-bounds .ed :is(td, th) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline: none; }
 .show-bounds .ed p:empty { min-height: 1.2em; }
 .pp-mode.show-bounds .ed *, .pp-mode .show-bounds .ed *, .pp-clone .ed *, .po-print .ed * { outline: none !important; }
-.theme-dark .show-bounds .ed :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline-color: #6b7280; }
 /* ---- Sheet 0.4: bổ sung tính năng Excel ---- */
 .cells tbody th { position: sticky; }
 .ol-btn { position: absolute; left: 1px; top: 50%; transform: translateY(-50%); width: 11px; height: 11px; line-height: 10px; padding: 0; font-size: 11px; border: 1px solid #64748b; border-radius: 2px; background: var(--panel); color: var(--text); cursor: pointer; }
