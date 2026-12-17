@@ -20,6 +20,9 @@ export interface Book {
   cached?: (sheet: number, addr: string) => string | undefined;
   /** Các ô có công thức của một trang (theo thứ tự hàng → cột) – dùng tính trước khi chuỗi phụ thuộc quá sâu */
   formulas?: (sheet: number) => string[];
+  /** Ô cuối có dữ liệu của một trang: [hàng, cột] tính từ 0 (−1 khi trang trống) – để tham chiếu cả cột A:D, cả hàng 1:5
+      chỉ duyệt phần có dữ liệu như Excel (không duyệt đủ 1.048.576 hàng) */
+  extent?: (sheet: number) => [number, number];
   /** Hàng ẩn (cho SUBTOTAL như Excel): 0 = hiện, 1 = ẩn bằng lệnh Ẩn hoặc thu gọn nhóm, 2 = bị Lọc ẩn */
   rowHidden?: (sheet: number, r: number) => number;
   /** Các bảng (Định dạng như bảng) của sổ – cho tham chiếu có cấu trúc như Excel: BangNhanSu[Lương], [@Lương], Bang1[#Totals] */
@@ -192,6 +195,8 @@ const MEMO = new WeakMap<Book, Memo>();
 const memoOf = (book: Book): Memo => { let m = MEMO.get(book); if (!m) { m = { vals: new Map(), ranges: new Map(), rdeps: new Map(), rdIdx: new Map(), buckets: new Map(), volatile: new Set() }; MEMO.set(book, m); } return m; };
 const VOLATILE = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN']);
 const BLK = 8; // khối 2^8 = 256 hàng
+/** Vùng dài hơn ngần này hàng (cột) coi là cả cột (cả hàng): chỉ duyệt tới ô cuối có dữ liệu của sổ */
+const BIG_ROWS = 65536, BIG_COLS = 1024;
 const noteCell = (m: Memo, target: string, who: string) => {
   const d = m.rdeps.get(target);
   if (d === undefined) m.rdeps.set(target, who);
@@ -203,9 +208,15 @@ const noteRange = (m: Memo, s1: number, s2: number, ra: number, rb: number, ca: 
   if (!rd) {
     rd = { s1: Math.min(s1, s2), s2: Math.max(s1, s2), ra, rb, ca, cb, rk, who: new Set() };
     m.rdIdx.set(rk, rd);
-    for (let s = rd.s1; s <= rd.s2; s++)
-      for (let c = ca; c <= cb; c++)
-        for (let b = ra >> BLK; b <= rb >> BLK; b++) { const bk = s + ':' + c + ':' + b; const l = m.buckets.get(bk); if (l) l.push(rd); else m.buckets.set(bk, [rd]); }
+    const put = (bk: string) => { const l = m.buckets.get(bk); if (l) l.push(rd!); else m.buckets.set(bk, [rd!]); };
+    // cả cột (A:D) / cả hàng (1:5): ghi theo cột / theo khối hàng, không ghi từng khối của 1.048.576 hàng
+    const wr = rb - ra + 1 > BIG_ROWS, wc = cb - ca + 1 > BIG_COLS;
+    for (let s = rd.s1; s <= rd.s2; s++) {
+      if (wr && wc) put(s + ':*:*');
+      else if (wr) for (let c = ca; c <= cb; c++) put(s + ':' + c + ':*');
+      else if (wc) for (let b = ra >> BLK; b <= rb >> BLK; b++) put(s + ':*:' + b);
+      else for (let c = ca; c <= cb; c++) for (let b = ra >> BLK; b <= rb >> BLK; b++) put(s + ':' + c + ':' + b);
+    }
   }
   if (who) rd.who.add(who);
 };
@@ -229,11 +240,13 @@ export function carryMemo(prev: Book, next: Book, changed: string[]): void {
     if (d !== undefined) { if (typeof d === 'string') queue.push(d); else d.forEach((x) => queue.push(x)); m.rdeps.delete(k); }
     const i = k.indexOf('!'), si = +k.slice(0, i), pa = parseAddr(k.slice(i + 1));
     if (!pa) continue;
-    const l = m.buckets.get(si + ':' + pa[1] + ':' + (pa[0] >> BLK));
-    if (l) for (const rd of l) {
-      if (pa[0] < rd.ra || pa[0] > rd.rb || pa[1] < rd.ca || pa[1] > rd.cb || si < rd.s1 || si > rd.s2) continue;
-      m.ranges.delete(rd.rk);
-      if (rd.who.size) { rd.who.forEach((x) => queue.push(x)); rd.who = new Set(); }
+    for (const bk of [si + ':' + pa[1] + ':' + (pa[0] >> BLK), si + ':' + pa[1] + ':*', si + ':*:' + (pa[0] >> BLK), si + ':*:*']) {
+      const l = m.buckets.get(bk);
+      if (l) for (const rd of l) {
+        if (pa[0] < rd.ra || pa[0] > rd.rb || pa[1] < rd.ca || pa[1] > rd.cb || si < rd.s1 || si > rd.s2) continue;
+        m.ranges.delete(rd.rk);
+        if (rd.who.size) { rd.who.forEach((x) => queue.push(x)); rd.who = new Set(); }
+      }
     }
   }
   MEMO.set(next, m);
@@ -289,7 +302,7 @@ function tokenize(src: string, book: Book, depth = 0): Tok[] {
   while (i < src.length) {
     const ch = src[i];
     if (/\s/.test(ch)) { i++; continue; }
-    if (/[0-9.]/.test(ch)) {
+    if (/[0-9.]/.test(ch) && !/^\d+:\$?\d+(?![\wÀ-ỹ.(])/.test(src.slice(i, i + 24))) {
       const m = /^\d*\.?\d+([eE][-+]?\d+)?/.exec(src.slice(i))!;
       out.push({ t: 'num', v: m[0] }); i += m[0].length; continue;
     }
@@ -320,6 +333,15 @@ function tokenize(src: string, book: Book, depth = 0): Tok[] {
     if (r && !/^[A-Za-z]+\(/.test(rest)) {
       const [a, b] = r[0].toUpperCase().replace(/\$/g, '').split(':');
       out.push({ t: 'ref', v: a, to: b, sheet, sheet2 }); i += r[0].length; continue;
+    }
+    // cả cột A:D, $A:$D và cả hàng 1:5, $2:$2 như Excel
+    const wc = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![\wÀ-ỹ(])/.exec(rest);
+    if (wc && colIndex(wc[1].toUpperCase()) < XL_COLS && colIndex(wc[2].toUpperCase()) < XL_COLS) {
+      out.push({ t: 'ref', v: wc[1].toUpperCase() + '1', to: wc[2].toUpperCase() + XL_ROWS, sheet, sheet2 }); i += wc[0].length; continue;
+    }
+    const wr = /^\$?(\d+):\$?(\d+)(?![\wÀ-ỹ.(])/.exec(rest);
+    if (wr && +wr[1] >= 1 && +wr[2] >= 1 && +wr[1] <= XL_ROWS && +wr[2] <= XL_ROWS) {
+      out.push({ t: 'ref', v: 'A' + wr[1], to: 'XFD' + wr[2], sheet, sheet2 }); i += wr[0].length; continue;
     }
     if (sheet) throw new FErr('#REF!');
     const f = /^[A-Za-z][A-Za-z0-9.]*(?=\s*\()/.exec(rest);
@@ -981,14 +1003,31 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
   const me = here !== undefined ? sheet + '!' + here : undefined;
   const memo = memoOf(book);
   const cellVal = (s: number, a: string): Val => { if (me) noteCell(memo, s + '!' + a, me); return getValue(book, s, a, visiting); };
+  /** Ô cuối có dữ liệu của cả sổ (mọi trang dùng chung một mốc để các vùng cả cột ở các trang khác nhau cùng cỡ, như
+      SUMPRODUCT(('Trang 1'!A:A=x)*'Trang 2'!B:B)); sổ không cho biết phạm vi thì dừng ở 10.000 hàng, cột ZZ */
+  let bookExt: [number, number] | undefined;
+  const extOf = (): [number, number] => {
+    if (bookExt) return bookExt;
+    if (!book.extent) return (bookExt = [9999, 701]);
+    let r = 0, c = 0;
+    for (let s = 0; s < book.names.length; s++) { const e = book.extent(s); if (e[0] > r) r = e[0]; if (e[1] > c) c = e[1]; }
+    return (bookExt = [r, c]);
+  };
+  /** Vùng [ra..rb, ca..cb] → phần cần duyệt: cả cột/cả hàng chỉ tới ô cuối có dữ liệu */
+  const clampRange = (ra: number, rb: number, ca: number, cb: number): [number, number] => [
+    rb - ra + 1 > BIG_ROWS ? Math.max(ra, Math.min(rb, extOf()[0])) : rb,
+    cb - ca + 1 > BIG_COLS ? Math.max(ca, Math.min(cb, extOf()[1])) : cb,
+  ];
   const rangeVals = (tk: Tok): Arr => {
     const s1 = sheetIdx(tk.sheet), s2 = tk.sheet2 ? sheetIdx(tk.sheet2) : s1;
     const a = parseAddr(tk.v)!, b = tk.to ? parseAddr(tk.to)! : a;
-    const ra = Math.min(a[0], b[0]), rb = Math.max(a[0], b[0]), ca = Math.min(a[1], b[1]), cb = Math.max(a[1], b[1]);
+    const ra = Math.min(a[0], b[0]), rb0 = Math.max(a[0], b[0]), ca = Math.min(a[1], b[1]), cb0 = Math.max(a[1], b[1]);
+    const [rb, cb] = clampRange(ra, rb0, ca, cb0);
     // vùng lớn dùng chung (bảng tra VLOOKUP, vùng SUMIF/COUNTIF…) chỉ dựng một lần cho mỗi phiên bản sổ
     const big = (rb - ra + 1) * (cb - ca + 1) >= 64;
-    const rk = `${s1}:${s2}:${ra}:${rb}:${ca}:${cb}`;
-    if (big || me) noteRange(memo, s1, s2, ra, rb, ca, cb, rk, me);
+    // phụ thuộc ghi theo cả vùng gốc (ô mới nhập dưới ô cuối vẫn làm công thức A:A tính lại); khóa có mốc đã cắt
+    const rk = `${s1}:${s2}:${ra}:${rb}:${ca}:${cb}` + (rb !== rb0 || cb !== cb0 ? '*' : '');
+    if (big || me) noteRange(memo, s1, s2, ra, rb0, ca, cb0, rk, me);
     if (big) { const hit = memo.ranges.get(rk); if (hit) return hit; }
     const out = rangeBuild(s1, s2, ra, rb, ca, cb);
     // vùng có ô đang tính dở (vòng lặp) thì không nhớ
@@ -1009,8 +1048,9 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
   const subtotalVals = (tk: Tok, code: number): Arr => {
     const s1 = sheetIdx(tk.sheet), s2 = tk.sheet2 ? sheetIdx(tk.sheet2) : s1;
     const a = parseAddr(tk.v)!, b = tk.to ? parseAddr(tk.to)! : a;
-    const ra = Math.min(a[0], b[0]), rb = Math.max(a[0], b[0]), ca = Math.min(a[1], b[1]), cb = Math.max(a[1], b[1]);
-    if (me) noteRange(memo, s1, s2, ra, rb, ca, cb, `${s1}:${s2}:${ra}:${rb}:${ca}:${cb}`, me);
+    const ra = Math.min(a[0], b[0]), rb0 = Math.max(a[0], b[0]), ca = Math.min(a[1], b[1]), cb0 = Math.max(a[1], b[1]);
+    const [rb, cb] = clampRange(ra, rb0, ca, cb0);
+    if (me) noteRange(memo, s1, s2, ra, rb0, ca, cb0, `${s1}:${s2}:${ra}:${rb}:${ca}:${cb}` + (rb !== rb0 || cb !== cb0 ? '*' : ''), me);
     const vals: (Val | ErrV)[] = [];
     for (let s = Math.min(s1, s2); s <= Math.max(s1, s2); s++)
       for (let r = ra; r <= rb; r++) {
@@ -1319,7 +1359,18 @@ export function shiftFormula(f: string, dr: number, dc: number): string {
     const c = ac ? p[1] : p[1] + dc;
     if (r < 0 || c < 0) return pre + '#REF!';
     return pre + ac + colName(c) + ar + (r + 1);
-  }))).join('');
+  })
+    // cả cột A:B dời theo cột, cả hàng 1:2 dời theo hàng (phần có $ giữ nguyên) – như Excel khi điền sang phải/xuống dưới
+    .replace(/(^|[^\wÀ-ỹ$:])(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})(?![\d(\wÀ-ỹ])/g, (m, pre: string, a1: string, c1: string, a2: string, c2: string) => {
+      const x = a1 ? colIndex(c1) : colIndex(c1) + dc, y = a2 ? colIndex(c2) : colIndex(c2) + dc;
+      if (x < 0 || y < 0 || x >= XL_COLS || y >= XL_COLS) return pre + '#REF!';
+      return pre + a1 + colName(x) + ':' + a2 + colName(y);
+    })
+    .replace(/(^|[^\wÀ-ỹ$:.])(\$?)(\d+):(\$?)(\d+)(?![\d(\wÀ-ỹ.])/g, (m, pre: string, a1: string, r1: string, a2: string, r2: string) => {
+      const x = a1 ? +r1 : +r1 + dr, y = a2 ? +r2 : +r2 + dr;
+      if (x < 1 || y < 1 || x > XL_ROWS || y > XL_ROWS) return pre + '#REF!';
+      return pre + a1 + x + ':' + a2 + y;
+    }))).join('');
 }
 
 /** Giới hạn lưới của Excel (hàng, cột) */

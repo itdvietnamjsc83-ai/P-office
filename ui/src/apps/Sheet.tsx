@@ -359,17 +359,24 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
      50 hàng thì thấy trang trắng). */
   const views = useRef(new Map<string, { top: number; left: number; anchor: [number, number]; focus: [number, number] }>());
   const prevActive = useRef<{ i: number; name: string } | null>(null);
+  /** vùng chọn của lần vẽ trước (để nhớ đúng vùng chọn của trang vừa rời) và vùng chọn đích khi nhảy sang trang khác
+      (Ô tên/Đi tới tên vùng, Tìm, siêu liên kết) – không thì vùng chọn cũ của trang đích đè lên đích nhảy tới */
+  const selSnap = useRef<{ i: number; anchor: [number, number]; focus: [number, number] } | null>(null);
+  const jumpSel = useRef<{ anchor: [number, number]; focus: [number, number] } | null>(null);
   useLayoutEffect(() => {
     const prev = prevActive.current, name = book[active]?.name ?? '';
     prevActive.current = { i: active, name };
-    if (!prev || prev.name === name) return;
-    views.current.set(prev.name, { ...lastScroll.current, anchor, focus });
+    if (!prev || prev.name === name) { jumpSel.current = null; return; }
+    const snap = selSnap.current?.i === prev.i ? selSnap.current : { anchor, focus };
+    views.current.set(prev.name, { ...lastScroll.current, anchor: snap.anchor, focus: snap.focus });
     const v = views.current.get(name) ?? { top: 0, left: 0, anchor: [0, 0] as [number, number], focus: [0, 0] as [number, number] };
+    const j = jumpSel.current; jumpSel.current = null;
     setExtraRows(0); setExtraCols(0);
-    setAnchor(v.anchor); setFocus(v.focus);
+    setAnchor(j ? j.anchor : v.anchor); setFocus(j ? j.focus : v.focus);
     const el = gridRef.current?.parentElement;
     if (el) { el.scrollTop = v.top; el.scrollLeft = v.left; lastScroll.current = { top: v.top, left: v.left }; setVp((x) => ({ ...x, top: el.scrollTop, left: el.scrollLeft })); requestAnimationFrame(() => { el.scrollTop = v.top; el.scrollLeft = v.left; }); }
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { selSnap.current = { i: active, anchor, focus }; });
   useEffect(() => {
     const el = gridRef.current?.parentElement;
     if (!el) return;
@@ -406,17 +413,19 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (S.rowH?.[r] === 0) return 1;
       return S.groups?.some((g) => g.collapsed && r >= g.r0 && r <= g.r1) ? 1 : 0;
     };
-    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, formulas: (s) => formulaCells(book[s]), rowHidden, ...(tbls.length ? { tables: tbls } : {}) };
+    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}) };
     const tsig = JSON.stringify(tbls);
     const prev = prevApi.current;
     if (prev && prev.defs === defs && prev.tsig === tsig && prev.book.length === book.length && prev.book.every((s, i) => s.name === book[i].name)) {
       const changed: string[] = [];
+      let hid = false;
       book.forEach((s, i) => {
         const o = prev.book[i]; if (o === s) return;
         if (o.cells !== s.cells) diffCells(o.cells, s.cells, i, changed);
-        // ẩn/hiện hàng, nhóm, lọc đổi → SUBTOTAL của trang tính lại
-        if ((o.groups !== s.groups || o.rowH !== s.rowH || o.filter !== s.filter) && JSON.stringify([o.groups, o.rowH, o.filter]) !== JSON.stringify([s.groups, s.rowH, s.filter])) for (const a in s.cells) if (/SUBTOTAL\s*\(/i.test(s.cells[a].v)) changed.push(i + '!' + a);
+        if ((o.groups !== s.groups || o.rowH !== s.rowH || o.filter !== s.filter) && JSON.stringify([o.groups, o.rowH, o.filter]) !== JSON.stringify([s.groups, s.rowH, s.filter])) hid = true;
       });
+      // ẩn/hiện hàng, nhóm, lọc đổi → SUBTOTAL/AGGREGATE tính lại – ở MỌI trang (ô tổng thường nằm ở trang Tổng hợp riêng)
+      if (hid) book.forEach((s, i) => { for (const a of formulaCells(s)) if (/(SUBTOTAL|AGGREGATE)\s*\(/i.test(s.cells[a]?.v ?? '')) changed.push(i + '!' + a); });
       carryMemo(prev.api, api, changed);
     }
     prevApi.current = { book, defs, api, tsig };
@@ -468,7 +477,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   }, [autoSave, dirty, book, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleAutoSave = () => { const v = !autoSave; setAutoSave(v); if (v && !canAutoSave) notify('Tự lưu đã bật: sẽ tự ghi sau khi tệp được lưu lên máy lần đầu (Ctrl+S).'); else notify(v ? 'Tự lưu: Bật' : 'Tự lưu: Tắt'); };
 
-  const frozenApi: Book | null = useMemo(() => (frozen ? { names: frozen.map((s) => s.name), raw: (s, a) => frozen[s]?.cells[a]?.v ?? '', defs, formulas: (s) => formulaCells(frozen[s]) } : null), [frozen, defs]);
+  const frozenApi: Book | null = useMemo(() => (frozen ? { names: frozen.map((s) => s.name), raw: (s, a) => frozen[s]?.cells[a]?.v ?? '', defs, formulas: (s) => formulaCells(frozen[s]), extent: (s) => cellsExtent(frozen[s]?.cells ?? {}).val } : null), [frozen, defs]);
   /** Hiển thị ô: ở chế độ tính thủ công, công thức giữ kết quả lần tính gần nhất (F9 để tính lại) */
   const show = (si: number, a: string, fmt?: string) => {
     const raw = book[si]?.cells[a]?.v ?? '';
@@ -933,7 +942,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (tbl) return deleteTableRows(tbl);
     shiftPartial(r1 - r0 > c1 - c0 ? 'left' : 'up');
   };
-  const openLink = () => { const l = curCell?.link; if (!l) return; if (/^https?:/i.test(l)) openExternalUrl(l); else { const m = /^#?'?([^'!]+)'?!([A-Z]+\d+)/.exec(l); if (m) { const si = book.findIndex((x) => x.name === m[1]); const p = parseAddr(m[2]); if (si >= 0 && p) { setActive(si); setGroup([si]); setAnchor(p); setFocus(p); return; } } notify('Liên kết: ' + l); } };
+  const openLink = () => { const l = curCell?.link; if (!l) return; if (/^https?:/i.test(l)) openExternalUrl(l); else { const m = /^#?'?([^'!]+)'?!([A-Z]+\d+)/.exec(l); if (m) { const si = book.findIndex((x) => x.name === m[1]); const p = parseAddr(m[2]); if (si >= 0 && p) { if (si !== active) jumpSel.current = { anchor: p, focus: p }; setActive(si); setGroup([si]); setAnchor(p); setFocus(p); return; } } notify('Liên kết: ' + l); } };
   const pickFromList = (e: { clientX: number; clientY: number }) => {
     const c = act[1]; const vals = new Set<string>();
     let a = act[0]; while (a > 0 && sheet.cells[addr(a - 1, c)]?.v) a--;
@@ -1584,6 +1593,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const [x, y] = rng.split(':');
     const a = parseAddr(x), b2 = parseAddr(y);
     if (k < 0 || !a || !b2) return notify('Tên tham chiếu tới vùng không hợp lệ hoặc nhiều trang tính.');
+    if (k !== active) jumpSel.current = { anchor: a, focus: b2 };
     setActive(k); setGroup([k]); setAnchor(a); setFocus(b2);
     setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
   };
@@ -1605,7 +1615,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   /* ---------- Tìm và chọn (S22): Tìm/Thay thế, Đi tới, Đi tới đặc biệt, Chọn đối tượng ---------- */
   const jumpTo = (si: number, r: number, c: number) => {
-    if (si !== active) { setActive(si); setGroup([si]); }
+    if (si !== active) { jumpSel.current = { anchor: [r, c], focus: [r, c] }; setActive(si); setGroup([si]); }
     reveal.current = true; setMarks(null); setExtra([]); setAnchor([r, c]); setFocus([r, c]);
     setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
   };
@@ -1681,7 +1691,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const here = refLabel(selRect, sheet.name);
     setGotoHist((h) => [here, ...h.filter((x) => x !== here)].slice(0, 4));
     const [first, ...rest] = target.rects;
-    if (si !== active) { setActive(si); setGroup([si]); }
+    if (si !== active) { jumpSel.current = { anchor: [first.r0, first.c0], focus: [first.r1, first.c1] }; setActive(si); setGroup([si]); }
     reveal.current = true; setMarks(null); setExtra(rest);
     // ô hiện hành ở góc trên trái của vùng như Excel
     setAnchor([first.r0, first.c0]); setFocus([first.r1, first.c1]);

@@ -194,3 +194,41 @@ describe('chỉ mục điều kiện = dò tuần tự (so chéo)', () => {
     });
   });
 });
+
+describe('tham chiếu cả cột A:D và cả hàng 1:5 như Excel', () => {
+  it('tính đúng, chỉ duyệt tới ô cuối có dữ liệu, tính lại khi nhập thêm hàng dưới cùng', async () => {
+    const { carryMemo, shiftFormula } = await import('../../src/apps/formula');
+    const { cellsExtent } = await import('../../src/apps/sheet/model');
+    const mkCells = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { v }]));
+    let dm = mkCells({ A1: 'Mã', B1: 'Tên', D1: 'Giá', A2: 'SP1', B2: 'Bút', D2: '1000', A3: 'SP2', B3: 'Vở', D3: '2500' });
+    let gd = mkCells({
+      A1: 'Mã', B1: 'SL', A2: 'SP2', B2: '3', A3: 'SP1', B3: '4',
+      C2: "=VLOOKUP(A2,'Danh mục'!$A:$D,4,FALSE)", C3: "=VLOOKUP(A3,'Danh mục'!A:D,2,FALSE)",
+      E1: '=SUM(B:B)', E2: '=COUNTA(A:A)', E3: '=SUMIF(A:A,"SP1",B:B)', E4: '=SUM(2:3)', E5: "=MAX('Danh mục'!$D:$D)",
+      E6: '=SUM($B$2:$B$3)', E7: '=SUMPRODUCT(--(A:A="SP2"),B:B)', E8: '=SUBTOTAL(9,B:B)', E9: '=COUNTIF(1:1,"Mã")',
+    });
+    const apiOf = (): Book => {
+      const sh = [dm, gd] as Record<string, { v: string }>[];
+      return { names: ['Danh mục', 'Giao dịch'], raw: (s, a) => sh[s]?.[a]?.v ?? '', extent: (s) => cellsExtent(sh[s] as never).val, formulas: (s) => Object.keys(sh[s]).filter((a) => sh[s][a].v.startsWith('=')) };
+    };
+    let api = apiOf();
+    const t0 = performance.now();
+    expect(['C2', 'C3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E9'].map((a) => val(api, 1, a))).toEqual([2500, 'Bút', 7, 3, 4, 3 + 2500 + 3 + 4 + 4, 2500, 7, 3, 7, 1]);
+    expect(performance.now() - t0).toBeLessThan(500);
+    // nhập thêm hàng 4 (dưới ô cuối cũ): các công thức cả cột tính lại
+    const old = api;
+    gd = { ...gd, A4: { v: 'SP2' }, B4: { v: '10' } };
+    api = apiOf();
+    carryMemo(old, api, ['1!A4', '1!B4']);
+    expect(['E1', 'E2', 'E3', 'E7', 'E8'].map((a) => val(api, 1, a))).toEqual([17, 4, 4, 13, 17]);
+    // sửa bảng tra ở trang khác: VLOOKUP cả cột tính lại
+    const old2 = api;
+    dm = { ...dm, D3: { v: '3000' } };
+    api = apiOf();
+    carryMemo(old2, api, ['0!D3']);
+    expect([val(api, 1, 'C2'), val(api, 1, 'E5')]).toEqual([3000, 3000]);
+    // điền sang phải/xuống dưới: phần tương đối dời, phần có $ giữ nguyên
+    expect(shiftFormula('=SUM(B:B)+VLOOKUP(A2,$A:$D,2,0)', 1, 1)).toBe('=SUM(C:C)+VLOOKUP(B3,$A:$D,2,0)');
+    expect(shiftFormula('=SUM(2:3)+SUM($1:$1)', 2, 0)).toBe('=SUM(4:5)+SUM($1:$1)');
+  });
+});

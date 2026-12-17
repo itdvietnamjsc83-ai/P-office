@@ -1,4 +1,4 @@
-# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử 1.0.3)
+# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử 1.0.4)
 
 P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
 
@@ -63,6 +63,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - **Chèn › Chụp màn hình** chụp màn hình chính và chèn vào văn bản. Lần đầu trên macOS cần cho phép **Ghi màn hình** trong Cài đặt hệ thống.
 - **Xem › Cửa sổ mới** mở cửa sổ thứ hai của cùng tài liệu. **Xem › Chia đôi** chia hai ngăn. Hai bên đồng bộ với nhau.
 - Từ bản 1.0.3: **Chèn › Bảng › Chuyển văn bản thành bảng** (và Bố cục bảng › Chuyển thành văn bản), **Vẽ bảng** bằng bút, **Chèn › Phương trình**; **Thư tín** – Trộn thư từ tệp XLSX/CSV; **Tham chiếu › Chèn trích dẫn**, Quản lý nguồn, **Tài liệu tham khảo**; **Xem lại › So sánh** hai phiên bản hoặc Kết hợp bản rà soát; **Xem › Xem song song**; **Xem lại › Chặn tác giả**.
+- Từ bản 1.0.4: mở tệp Word giữ đúng **hình vẽ, đường kẻ, hộp văn bản** (đường kẻ dưới Quốc hiệu, Tiêu ngữ) và **phông gốc** của tệp; **xem nhiều trang cạnh nhau** khi màn hình rộng hoặc thu nhỏ (**Xem › Thu phóng › Một trang / Nhiều trang**); **bảng dài qua trang** ngắt theo dòng trong hàng, hàng tiêu đề chỉ lặp khi bật **Lặp lại hàng tiêu đề** như Word; **kéo cạnh, đường kẻ cột/hàng bảng** (kéo tràn ra ngoài lề được) và kéo dấu cột trên **thước**; thước có dấu thụt đầu dòng/thụt treo/thụt trái phải; hộp thoại kéo đi được; Thiết lập trang chọn đơn vị mm/cm; in chữ màu thành đen khi máy in đặt mực đen; tài liệu vài trăm trang gõ, đổi phông, Thay tất cả nhanh như Word.
 
 **Sheet** (tab Trang đầu, Chèn, Bố cục trang, Công thức, Dữ liệu, Vẽ, Xem lại, Xem)
 
@@ -74,6 +75,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Ẩn hàng/cột: chọn hàng (hoặc cột), chuột phải vào số hàng › **Ẩn hàng** (**Ẩn cột**). Chỗ có hàng ẩn hiện đường kép giữa hai số hàng. Để hiện lại, chọn các hàng hai bên chỗ ẩn rồi chuột phải › **Hiện hàng**.
 
 - Từ bản 1.0.3: **Dữ liệu › Tổng phụ** và nút dàn ý 1-2-3; **Dữ liệu › Phân tích Giả định › Goal Seek**; **Xem lại › Bảo vệ sổ làm việc**, **Cho phép sửa vùng**; **Chèn › PivotTable** (ngăn Trường PivotTable, tab Phân tích/Thiết kế PivotTable, Slicer); **Chèn › Sparkline** (Đường, Cột, Thắng/Thua); **Xem › Dạng xem tùy chỉnh**; **Bố cục trang › Nền**; **Xem lại › Nhận xét mới** (Ctrl+Alt+M) – nhận xét dạng luồng có trả lời, Giải quyết, ngăn Nhận xét; ghi chú kiểu cũ ở **Xem lại › Ghi chú**.
+- Từ bản 1.0.4: viền ô đúng khi **Cố định ngăn**; **Xuống dòng** tự giãn cao hàng như Excel; nút **Gộp & căn giữa** hiện trạng thái bật khi chọn ô đã gộp (bấm lại để bỏ gộp); công thức **tham chiếu cả cột/cả hàng** như `=VLOOKUP(B2,'Danh mục'!$A:$D,4,FALSE)`, `=SUM(B:B)`, `=SUM(2:3)`; gõ ngay dưới **Bảng** thì bảng tự giãn và cột công thức tự điền; **Ô tên/Đi tới** một tên vùng ở trang khác chọn đúng ô đích; **SUBTOTAL** tính lại ngay khi lọc ở trang khác.
 
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 

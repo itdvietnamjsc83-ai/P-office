@@ -4,7 +4,7 @@
 import type { Rect, SheetData, TableDef } from './model';
 import { TABLE_STYLE_DATA, type TsColor, type TsDxf } from './table-styles-data';
 import { themeHex } from './theme';
-import { addr } from '../formula';
+import { addr, shiftFormula } from '../formula';
 
 export const DEFAULT_TABLE_STYLE = 'TableStyleMedium2';
 export const TABLE_STYLE_NAMES = Object.keys(TABLE_STYLE_DATA);
@@ -143,6 +143,24 @@ export function bakeTableStyle(sd: SheetData, t: TableDef) {
   }
 }
 
+/** Hàng mới của bảng (gõ ngay dưới bảng): cột tính toán – mọi hàng dữ liệu cùng một công thức, chỉ khác số hàng – tự có
+    công thức như Excel (bảng 5.000 hàng: so hàng đầu, hàng cuối và tối đa 64 hàng rải đều thay vì từng hàng). */
+function fillCalcRow(sd: SheetData, t: TableDef, r: number, typedCol: number) {
+  const d0 = t.noHeader ? t.r0 : t.r0 + 1, d1 = t.r1;
+  if (d1 < d0) return;
+  const step = Math.max(1, Math.floor((d1 - d0) / 64));
+  for (let c = t.c0; c <= t.c1; c++) {
+    if (c === typedCol || sd.cells[addr(r, c)]?.v) continue;
+    const f0 = sd.cells[addr(d0, c)]?.v ?? '';
+    if (!f0.startsWith('=')) continue;
+    let ok = true;
+    for (let k = d0 + step; ok && k <= d1; k = k + step > d1 && k < d1 ? d1 : k + step) ok = (sd.cells[addr(k, c)]?.v ?? '') === shiftFormula(f0, k - d0, 0);
+    if (!ok) continue;
+    const a = addr(r, c), above = sd.cells[addr(d1, c)];
+    sd.cells[a] = { ...(above?.s ? { s: above.s } : {}), ...(sd.cells[a] ?? {}), v: shiftFormula(f0, r - d0, 0) };
+  }
+}
+
 /** Tự mở rộng bảng khi gõ ngay dưới hàng cuối hoặc ngay bên phải cột cuối (Excel: AutoExpansion). Trả về true nếu bảng đổi. */
 export function autoExpand(sd: SheetData, r: number, c: number): boolean {
   const list = tablesOf(sd);
@@ -161,6 +179,7 @@ export function autoExpand(sd: SheetData, r: number, c: number): boolean {
       const a = addr(t.r0, c); sd.cells[a] = { ...(sd.cells[a] ?? {}), v: `Cột${k}` };
     }
     if (right && t.hdr) grown.hdr = [...t.hdr, ''];
+    if (below) fillCalcRow(sd, t, r, c);
     sd.tables = list.map((o) => (o === t ? grown : o));
     delete sd.tableStyle;
     if (owned && f) sd.filter = { ...f, ...filterRectOf(grown) };
