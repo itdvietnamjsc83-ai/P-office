@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Quyền của bản di động (Android, iOS): một cửa sổ chính, chọn tệp, đọc/ghi tệp người dùng đã chọn",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "opener:default",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-stat"
+  ]
+}

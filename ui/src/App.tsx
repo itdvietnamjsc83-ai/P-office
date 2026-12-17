@@ -102,7 +102,8 @@ export default function App() {
   /** Mở các tệp theo đường dẫn (bản cài đặt): kéo thả, bấm đúp tệp trong Finder/Explorer */
   const openPaths = async (paths: string[]) => {
     for (const p of paths) {
-      if (!appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
+      // Android: content://… có khi không có đuôi tệp – nhận loại theo nội dung khi đọc (docName)
+      if (!/^content:/.test(p) && !appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
       try { openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${p}: ${String(e)}`); }
     }
   };

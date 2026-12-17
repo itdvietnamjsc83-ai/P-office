@@ -226,7 +226,11 @@ export const setOpenPathsHandler = (h: ((paths: string[]) => void) | undefined) 
 export async function takePendingFiles(): Promise<string[]> {
   const t = tauri();
   if (!t) return [];
-  try { return await t.core.invoke<string[]>('take_pending_files'); } catch { return []; }
+  let files: string[] = [];
+  try { files = await t.core.invoke<string[]>('take_pending_files'); } catch { /* bỏ qua */ }
+  // Android: tệp mở bằng "Mở bằng P.Office" / Chia sẻ (content://…) do MainActivity giữ lại
+  const u = androidBridge()?.takeIntentUri();
+  return u ? [...files, u] : files;
 }
 /** Gửi tổ hợp phím giả tới giao diện – dùng để mục menu ứng dụng chạy đúng như phím tắt đã kiểm thử */
 export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
@@ -265,3 +269,8 @@ export function onFileDrop(cb: (paths: string[]) => void) {
     .then((u) => { if (off) u(); else un = u; }).catch(() => undefined);
   return () => { off = true; un?.(); };
 }
+
+/* ---------- Android (gen/android … MainActivity.kt) ---------- */
+type PoAndroid = { print: (html: string, title: string) => void; takeIntentUri: () => string | null };
+/** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
+export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;

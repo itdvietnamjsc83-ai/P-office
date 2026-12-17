@@ -1,0 +1,170 @@
+name: Đóng gói ứng dụng di động
+
+# Dựng gói P.Office cho Android (.apk, .aab) và iOS – TÁCH RIÊNG với bản máy tính (release.yml).
+# Chỉ chạy khi bấm "Run workflow" (hoặc gọi workflow_dispatch) – theo yêu cầu: dựng bản di động riêng, khi được yêu cầu.
+# Gói Android tải lên GitHub Release nhãn mobile-v<số bản>-chay-thu (bản phát hành trước – pre-release).
+#
+# Khóa ký Android (nên tạo một lần, giữ cố định để cài bản mới đè bản cũ):
+#   ANDROID_KEYSTORE_B64   – tệp .jks mã hóa base64
+#   ANDROID_KEYSTORE_PASS  – mật khẩu kho khóa và khóa
+#   ANDROID_KEY_ALIAS      – tên khóa
+# Chưa có thì quy trình tự tạo khóa tạm cho lần dựng đó (cài thử được, nhưng bản sau phải gỡ bản cũ trước khi cài).
+#
+# iOS: cần tài khoản Apple Developer. Chưa có (thiếu APPLE_DEVELOPMENT_TEAM) thì chỉ biên dịch kiểm tra, không ra gói.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: 'Dựng cả iOS (cần tài khoản Apple Developer)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Gói Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cài Rust (đích Android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Bộ nhớ đệm Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ui/src-tauri -> target
+
+      - name: Cài gói npm
+        working-directory: ui
+        run: npm ci
+
+      - name: Tạo dự án Android (nếu chưa có trong kho)
+        working-directory: ui
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          if [ ! -d src-tauri/gen/android ]; then npx tauri android init --ci; fi
+
+      - name: Dựng gói Android
+        working-directory: ui
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: npx tauri android build --ci --apk --aab --target aarch64 armv7 x86_64
+
+      - name: Ký gói APK
+        working-directory: ui
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/poffice.jks"
+          else
+            echo "::warning::Chưa có khóa ký Android trong Secrets – dùng khóa tạm cho lần dựng này."
+            KS_PASS=poffice-tam; KS_ALIAS=poffice
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/poffice.jks" -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=P.Office, O=P.Office, C=VN"
+          fi
+          VER=$(jq -r .version src-tauri/tauri.conf.json)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          UNSIGNED=$(find src-tauri/gen/android -name '*universal-release-unsigned.apk' | head -1)
+          mkdir -p ../out-mobile
+          "$BT/zipalign" -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/poffice.jks" --ks-pass "pass:$KS_PASS" --ks-key-alias "$KS_ALIAS" \
+            --out "../out-mobile/P.Office_${VER}_android.apk" "$RUNNER_TEMP/aligned.apk"
+          AAB=$(find src-tauri/gen/android -name '*universal-release.aab' | head -1)
+          [ -n "$AAB" ] && cp "$AAB" "../out-mobile/P.Office_${VER}_android.aab" || true
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Lưu gói làm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: poffice-android
+          path: out-mobile/*
+
+      - name: Đăng bản phát hành di động
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="mobile-v${VER}-chay-thu"
+          NOTES="Gói P.Office cho điện thoại, máy tính bảng và máy gập (Android) – bản chạy thử, chưa cấp phép bản quyền.
+
+          - Android: tải tệp .apk về máy, mở tệp, cho phép cài ứng dụng từ nguồn này nếu máy hỏi.
+          - Giao diện tự đổi theo màn hình: điện thoại và màn ngoài máy gập dùng thanh lệnh dưới đáy; máy tính bảng và màn trong (Galaxy Z Fold) dùng Ribbon gọn.
+          - Bản máy tính phát hành riêng (nhãn v…-chay-thu)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out-mobile/* --clobber
+          else
+            gh release create "$TAG" out-mobile/* --prerelease --target "$GITHUB_SHA" --title "P.Office di động ${VER} (bản chạy thử)" --notes "$NOTES"
+          fi
+
+  ios:
+    name: iOS
+    if: ${{ inputs.ios }}
+    runs-on: macos-latest
+    env:
+      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Cài Rust (đích iOS)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cài gói npm
+        working-directory: ui
+        run: npm ci
+
+      - name: Biên dịch kiểm tra (không cần tài khoản Apple)
+        working-directory: ui/src-tauri
+        run: cargo check --target aarch64-apple-ios
+
+      - name: Dựng gói iOS (cần tài khoản Apple Developer)
+        if: ${{ env.APPLE_DEVELOPMENT_TEAM != '' }}
+        working-directory: ui
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+        run: |
+          echo "$APPLE_API_KEY_B64" | base64 -d > "$APPLE_API_KEY_PATH"
+          if [ ! -d src-tauri/gen/apple ]; then npx tauri ios init --ci; fi
+          npx tauri ios build --ci --export-method app-store-connect
+
+      - name: Lưu gói làm artifact
+        if: ${{ env.APPLE_DEVELOPMENT_TEAM != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: poffice-ios
+          path: ui/src-tauri/gen/apple/build/**/*.ipa
