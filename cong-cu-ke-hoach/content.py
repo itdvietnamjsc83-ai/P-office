@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.19 (cập nhật 17/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.20 (cập nhật 18/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.20: thiết kế lại giao diện màn trong máy gập và máy tính bảng (Mục 7.10, góp ý bản APK 1.0.5 ngày 18/12/2026, người dùng đã duyệt bản thiết kế) – không bê Ribbon máy tính vào: thanh tiêu đề gọn, một hàng thẻ và MỘT hàng lệnh lớn cho mỗi thẻ kèm nút Thêm mở đủ lệnh; nút thu phóng nổi chỉ phóng nội dung (có nhãn Tài liệu/Trang tính/Trang chiếu), chụm hai ngón cũng chỉ phóng nội dung; cỡ giao diện chỉnh bằng nút A−/A+ riêng; Sheet hàng ô lớn dễ chạm; Slide dải hình thu nhỏ dọc; gập nửa máy thì nửa dưới là bảng lệnh; bản di động nhận đủ các sửa của bản máy tính sau 1.0.5.',
  'Dự thảo 3.19: bản P.Office cho thiết bị di động (Mục 7.10) theo yêu cầu 17/12/2026 – người dùng chốt làm cả Android và iOS, Android chạy thử trước; dùng chung lõi với bản máy tính qua Tauri 2 mobile; giao diện cảm ứng theo cách vận hành của Office trên điện thoại và máy tính bảng, chạy trên điện thoại dạng thanh, máy tính bảng và máy gập Galaxy Z Fold 6/7/8, iPhone Duo (màn ngoài bố cục điện thoại, màn trong bố cục máy tính bảng, gập/mở không mất trạng thái); đợt đầu mở, xem, sửa vừa phải, lưu, chia sẻ, xuất PDF.',
  'Dự thảo 3.18: làm W29 trang ngang xen trang dọc theo section như Word (hiện, chia trang, in, lưu đúng khổ từng section; Lề/Hướng/Khổ giấy theo section chứa con trỏ; Từ điểm này trở đi) và W30 theo góp ý 16:03 17/12/2026 – Thiết lập trang › Áp dụng cho thêm lựa chọn riêng Mọi trang dọc / Mọi trang ngang (Mục 7.9).',
  'Dự thảo 3.17: kết quả chạy thử trên tài liệu lớn trước khi dựng bản 1.0.4 (Mục 7.9) – Writer tài liệu 293 trang đủ ngữ cảnh (W28), Sheet sổ 5.000 giao dịch đủ ngữ cảnh (S31), các lỗi tìm ra đã sửa; dựng bản chạy thử 1.0.4; kế hoạch trang ngang xen trang dọc theo section như Word (W29).',
@@ -1038,6 +1039,19 @@ P('Kích thước màn hình máy gập tham chiếu (theo nhà sản xuất, tr
 P('Phát hành: thêm vào release.yml job Android (ubuntu, Android SDK/NDK, ký bằng khóa riêng lưu ở GitHub Secrets, ra .apk và .aab) và job iOS (macOS, cần chứng chỉ Apple Developer; khi chưa có tài khoản chỉ kiểm tra biên dịch). Vẫn chỉ dựng gói khi người dùng báo “build”; số bản di động đi cùng số bản máy tính (1.0.6 trở đi).')
 P('Kiểm thử: chạy toàn bộ Vitest và Playwright như bản máy tính, thêm kịch bản e2e khung nhìn điện thoại (390×844, chạm) và máy tính bảng (820×1180) cho ba ứng dụng: mở tệp mẫu, sửa, lưu, mở lại đối chiếu; khung nhìn điện thoại dạng thanh (iPhone 390×844, Android 412×915, dọc và ngang); khung nhìn máy gập – màn ngoài Fold6/Fold7/Fold8/iPhone Duo, màn trong dọc và ngang, đổi kích thước giữa chừng (gập ↔ mở) giữ nguyên nội dung và con trỏ, gập nửa; chạy thử .apk trên trình giả lập Android trước khi giao.')
 P('Thứ tự làm: (1) kế hoạch dự thảo 3.19; (2) thêm Android/iOS vào vỏ Tauri, tách mã máy tính, dựng thử Android; (3) giao diện cảm ứng điện thoại và máy tính bảng cho Center, Writer, Sheet, Slide; (4) kiểm thử; (5) job phát hành, chờ người dùng báo “build”.')
+P('Thiết kế lại giao diện màn trong (dự thảo 3.20)',b=True)
+P('Góp ý bản APK 1.0.5 (18/12/2026 05:26): màn trong máy gập và máy tính bảng đang hiện nguyên giao diện máy tính nên chữ, nút nhỏ và nhiều lệnh không hiện đủ; các sửa của bản máy tính hôm trước (đường chia trang, thu phóng chỉ nội dung) chưa có ở bản di động; chụm hai ngón đang phóng cả giao diện app. Người dùng duyệt bản thiết kế mới lúc 05:39 18/12/2026.')
+T(['Thành phần','Thiết kế màn trong (bề rộng từ 600 điểm)'],[
+ ['Thanh tiêu đề','Một dòng cao 52 điểm màu nhấn của ứng dụng: Quay lại, tên tệp, Hoàn tác, Làm lại, Tìm, Chia sẻ, nút ba chấm (Lưu, Lưu thành, In, Xuất PDF). Bỏ thanh truy cập nhanh, ô tìm lệnh, nút cửa sổ của bản máy tính.'],
+ ['Thẻ và hàng lệnh','Một hàng thẻ (Trang đầu, Chèn, Bố cục, Xem lại, Xem…) và DƯỚI ĐÓ CHỈ MỘT hàng lệnh lớn (nút 44 điểm, biểu tượng kèm chữ) gồm các lệnh dùng nhiều nhất của thẻ; cuối hàng có nút Thêm mở bảng đủ lệnh của thẻ (các nhóm Ribbon xếp dọc, cuộn được). Hàng lệnh vuốt ngang được khi màn hẹp.'],
+ ['Thu phóng nội dung','Nút nổi góc dưới phải “Tài liệu − 100% +” (Sheet: Trang tính, Slide: Trang chiếu) và chụm hai ngón CHỈ thu phóng nội dung; giao diện app đứng yên.'],
+ ['Cỡ giao diện','Nút A− / A+ riêng ở thanh dưới cùng (90–150%), lưu theo máy; không đổi bằng thao tác chạm.'],
+ ['Writer','Trang giữa màn, trang sau cách trang trước một khoảng xám như Word (đường chia trang); thước, ngăn Dẫn hướng, Nhận xét ẩn mặc định, mở bằng thẻ Xem.'],
+ ['Sheet','Thanh công thức lớn, hàng/ô cao hơn để chạm; thẻ trang tính ở đáy; chạm giữ ô = menu ngữ cảnh.'],
+ ['Slide','Dải hình thu nhỏ dọc bên trái, trang chiếu giữa màn, ghi chú thu gọn ở đáy, nút Trình chiếu trên thanh tiêu đề.'],
+ ['Gập nửa máy (Flex Mode)','Nửa trên là tài liệu, nửa dưới là bảng lệnh của thẻ đang chọn (phông, cỡ chữ, lưới nút lớn, kiểu, thu phóng và cỡ giao diện).'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt: https://claude.ai/artifact/A54nTiNb25ZZrsbVBiZi8G. Màn ngoài và máy dạng thanh giữ bố cục điện thoại (thanh thẻ dưới đáy, bảng lệnh trượt lên). Chỉ sửa mã và đẩy nhánh; dựng gói di động 1.0.6 khi người dùng báo build bản di động.')
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')
@@ -1055,7 +1069,7 @@ T(['Lớp','Công nghệ/giải pháp định hướng','Ghi chú'],[
  ['Slide','React + SVG/Canvas + bộ đọc/ghi PPTX riêng (JSZip + XML)','Đã làm (3.6): Mục 6.14.'],
  ['Lớp tệp dùng chung','files.ts: hộp thoại mở/lưu của hệ điều hành (Tauri dialog + fs khi đóng gói; File System Access API hoặc tải xuống khi chạy trên trình duyệt), danh sách Gần đây, kéo thả tệp','Đã làm ở Đợt 1 (3.4); Writer/Slide nối vào ở Đợt 2–3.'],
  ['Kiểm thử tự động','Vitest (đơn vị, jsdom) + Playwright (giao diện, Chromium); kiểm tra tệp ghi ra bằng openpyxl/python-docx/python-pptx và LibreOffice; chạy trong GitHub Actions mỗi lần đẩy mã','Đã làm ở Đợt 1 (3.4); mọi đợt sau phải kèm kiểm thử trước khi đánh dấu xong.'],
- ['Di động','Tauri 2 mobile (Android: Kotlin + WebView; iOS: Swift + WKWebView) dùng chung lõi ui/','Dự thảo 3.19: đang làm – Mục 7.10; Android chạy thử trước, iOS qua TestFlight.'],
+ ['Di động','Tauri 2 mobile (Android: Kotlin + WebView; iOS: Swift + WKWebView) dùng chung lõi ui/','Dự thảo 3.20: đang làm – Mục 7.10, giao diện màn trong thiết kế lại; Android chạy thử trước, iOS qua TestFlight.'],
  ['Biểu đồ dùng chung','Bộ máy biểu đồ chung cho ba ứng dụng (writer/chart + ooxml/chart-xml)','Đã làm (3.10): đọc/ghi DrawingML Chart trong XLSX (liên kết vùng nguồn), DOCX, PPTX; giữ nguyên phần gốc khi không sửa (Mục 7.3).'],
  ['Chính tả','Đã chọn (3.8): bộ kiểm tra riêng theo luật cấu tạo âm tiết tiếng Việt + từ điển người dùng (Mục 7.1); Hunspell cho tiếng Anh để P2.','Không phụ thuộc từ điển ngoài, không vướng giấy phép.'],
  ['PDF','Lõi in dùng chung (shell/print.ts) + bộ máy in của WebView','Đã làm (3.10): trang in dựng từ bố cục thật, @page đúng khổ; trên web chọn “Lưu thành PDF” trong hộp thoại in, bản cài đặt xuất PDF một bước không qua hộp thoại in (3.13, Mục 7.8); dấu trang PDF theo đề mục để P2 (Mục 7.2, 7.7).'],
