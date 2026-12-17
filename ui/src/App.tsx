@@ -9,7 +9,7 @@ import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
-import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
+import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -24,10 +24,13 @@ const newId = () => Date.now() * 10 + (seq++ % 10);
 
 /** Đọc #app, #app:Ten_tep hoặc #app:Ten_tep;h=<mã> để mở ngay (dùng khi tách tệp ra cửa sổ riêng).
     Có mã chuyển giao: nội dung tài liệu (kể cả thay đổi chưa lưu) nằm trong IndexedDB, nạp sau khi khởi động. */
-function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { token: string; app: DocApp; name: string } } {
+function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { token: string; app: DocApp; name: string }; path?: string } {
   const [h, rest] = location.hash.slice(1).split(/:(.*)/s);
   if (!isApp(h)) return { docs: [], active: 'center' };
   const [nm, ...flags] = (rest ?? '').split(';');
+  // cửa sổ mở riêng cho một tệp trên đĩa (Finder, Mở…, Gần đây khi "Mỗi tệp một cửa sổ"): #app:Ten;p=<đường dẫn>
+  const path = flags.find((f) => f.startsWith('p='))?.slice(2);
+  if (path) return { docs: [], active: 'center', path: decodeURIComponent(path) };
   const handoff = flags.find((f) => f.startsWith('h='))?.slice(2);
   if (handoff) return { docs: [], active: 'center', handoff: { token: handoff, app: h, name: decodeURIComponent(nm || '') } };
   const name = nm ? decodeURIComponent(nm) : DEMO[h];
@@ -62,6 +65,12 @@ export default function App() {
   const openInWindow = (d: OpenDoc) => openAppWindow(urlFor(d), `${d.name} – ${APPS[d.app].name}`);
   const openDoc = (app: DocApp, name?: string, file?: OpenedFile, template?: string) => {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
+    // tệp trên đĩa khi đã có tài liệu đang mở và chọn "Mỗi tệp một cửa sổ": mở cửa sổ riêng như Word (không đè lên cửa sổ đang soạn)
+    if (file?.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame) {
+      const same = docs.find((d) => d.file?.path === file.path); if (same) { setActive(same.id); return; }
+      openAppWindow(`${location.pathname}${location.search}#${app}:${encodeURIComponent(file.name)};p=${encodeURIComponent(file.path)}`, `${file.name} – ${APPS[app].name}`);
+      return;
+    }
     if (existing) { setActive(existing.id); return; }
     const tpl = template ? templateById(template) : undefined;
     const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template, sample: !file && !template && !!name && isSampleName(name) };
@@ -114,9 +123,12 @@ export default function App() {
       else if (id === 'save') sendShortcut('s');
       else if (id === 'save-as') sendShortcut('S', { shift: true });
       else if (id === 'print') sendShortcut('p');
-      else if (id === 'zoom-in') zoomWindow(0.1);
-      else if (id === 'zoom-out') zoomWindow(-0.1);
-      else if (id === 'zoom-reset') zoomWindow('reset');
+      else if (id === 'zoom-in') window.dispatchEvent(new CustomEvent('po-zoom', { detail: 10 }));
+      else if (id === 'zoom-out') window.dispatchEvent(new CustomEvent('po-zoom', { detail: -10 }));
+      else if (id === 'zoom-reset') window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }));
+      else if (id === 'ui-zoom-in') stepUiScale(1);
+      else if (id === 'ui-zoom-out') stepUiScale(-1);
+      else if (id === 'ui-zoom-reset') stepUiScale(0);
       else if (id === 'fullscreen') void toggleFullscreen();
       else if (id === 'about') notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`);
     });
@@ -155,6 +167,7 @@ export default function App() {
   confirmRef.current = confirmClose;
   useEffect(() => onCloseRequested(() => confirmRef.current(docsRef.current.map((d) => d.id))), []);
   useEffect(() => { void takePendingFiles().then((p) => { if (p.length) void openPaths(p); }); }, []);
+  useEffect(() => { if (init.path) void openPaths([init.path]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // nhắc khi đóng thẻ trình duyệt còn tệp chưa lưu (chỉ bản web: ở bản cài đặt, beforeunload làm WebView không đóng được cửa sổ)
   useEffect(() => {
     if (isDesktop()) return;

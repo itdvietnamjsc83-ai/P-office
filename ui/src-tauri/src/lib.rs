@@ -56,7 +56,9 @@ fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &
         .inner_size(w, h)
         .min_inner_size(720.0, 480.0)
         .center()
-        .zoom_hotkeys_enabled(true)
+        // S34: tắt thu phóng cả cửa sổ của vỏ (đoạn mã Ctrl/Cmd + con lăn, +/- của Tauri; WebView2 IsZoomControlEnabled) –
+        // Ctrl + con lăn và menu Xem › Phóng to/Thu nhỏ chỉ thu phóng tài liệu như Office (Shell.tsx, sự kiện 'po-zoom')
+        .zoom_hotkeys_enabled(false)
         .initialization_script(&init);
     // Windows: bật bộ nhận kéo thả của vỏ sẽ tắt kéo thả HTML5 trong trang (sắp xếp tab, trang chiếu) → để trang tự xử lý
     #[cfg(target_os = "windows")]
@@ -340,9 +342,13 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let file: Submenu<R> = file.build()?;
 
     let view = SubmenuBuilder::new(app, "Xem")
-        .item(&item("zoom-in", "Phóng to")?)
-        .item(&item("zoom-out", "Thu nhỏ")?)
-        .item(&item("zoom-reset", "Cỡ thật")?)
+        .item(&item("zoom-in", "Phóng to tài liệu")?)
+        .item(&item("zoom-out", "Thu nhỏ tài liệu")?)
+        .item(&item("zoom-reset", "Tài liệu 100%")?)
+        .item(&sep()?)
+        .item(&item("ui-zoom-in", "Cỡ giao diện lớn hơn")?)
+        .item(&item("ui-zoom-out", "Cỡ giao diện nhỏ hơn")?)
+        .item(&item("ui-zoom-reset", "Cỡ giao diện mặc định")?)
         .item(&sep()?)
         .item(&item("fullscreen", "Toàn màn hình")?)
         .build()?;

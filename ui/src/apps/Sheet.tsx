@@ -54,7 +54,7 @@ import { CellStyleDialog } from './sheet/cell-style-dialog';
 import { findAll, fmtMatches, nextHit, parseGoto, refLabel, replaceText, specialCells, wildRegex, type FindCtx, type FindOpts, type GsKind, type GsOpts } from './sheet/find';
 import { FindReplaceDialog, GoSpecialDialog, GotoDialog, type FindRow } from './sheet/find-dialogs';
 import { touchedKeys } from './sheet/cow';
-import { REF_COLORS, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
+import { REF_COLORS, balanceParens, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
 import type { AppProps } from './Writer';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode } from './sheet/xlsx';
@@ -171,6 +171,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const pointDrag = useRef(false);
   const caretInit = useRef<number | null>(null);
   const [caret, setCaret] = useState(0);
+  /* S33: con trỏ chữ và vùng bôi chọn của ô sửa công thức được VẼ ở lớp chữ màu (không dùng con trỏ của textarea trong suốt) –
+     lớp chữ màu và textarea có thể đo chữ lệch nhau (WebKit/Tauri trên macOS), con trỏ thật khi đó lọt vào giữa "1" và "3" của D13 */
+  const pendSel = useRef<number | null>(null);
+  const [edSel, setEdSel] = useState<{ el: 'cell' | 'fx'; s: number; e: number; back: boolean } | null>(null);
   const fxHl = useRef<HTMLDivElement | null>(null);
   const fxRef = useRef<HTMLTextAreaElement | null>(null);
   /** trang tính của ô đang sửa (khi trỏ sang trang khác để lấy tham chiếu 'Trang 2'!A1) */
@@ -2217,6 +2221,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const end = point ? point.end : (ed?.selectionEnd ?? draft.length);
     const nd = draft.slice(0, start) + ref + draft.slice(end);
     const pos = start + ref.length;
+    pendSel.current = pos;
     setDraft(nd); setPoint({ start, end: pos, anchor: a, cur: b }); setCaret(pos); setAcOff(true);
     requestAnimationFrame(() => { const el = edRef.current; if (el) { if (document.activeElement !== el) el.focus(); el.setSelectionRange(pos, pos); } });
   };
@@ -2235,6 +2240,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const ins = it.kind === 'fn' ? it.name + '(' : it.name;
     const nd = draft.slice(0, acPre.start) + ins + draft.slice(caret);
     const pos = acPre.start + ins.length;
+    pendSel.current = pos;
     setDraft(nd); setCaret(pos); setPoint(null); setAcSel(0);
     requestAnimationFrame(() => { const el = edRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos); } });
   };
@@ -2255,12 +2261,49 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return sh.length ? { boxShadow: sh.join(', ') } : undefined;
   };
   /** công thức tô màu từng tham chiếu (lớp nằm dưới ô sửa trong suốt) */
-  const coloredFormula = (text: string) => {
-    const out: React.ReactNode[] = []; let i = 0;
-    fRefs.forEach((t, k) => { if (t.start > i) out.push(text.slice(i, t.start)); out.push(<span key={k} style={{ color: REF_COLORS[t.color] }}>{text.slice(t.start, t.end)}</span>); i = t.end; });
-    out.push(text.slice(i) + '\u200b');
+  const coloredFormula = (text: string, where: 'cell' | 'fx') => {
+    const sel = edSel && edSel.el === where ? { s: Math.min(edSel.s, text.length), e: Math.min(edSel.e, text.length) } : null;
+    const cut = new Set<number>([0, text.length]);
+    fRefs.forEach((t) => { cut.add(t.start); cut.add(t.end); });
+    if (sel) { cut.add(sel.s); cut.add(sel.e); }
+    const pts = [...cut].filter((x) => x >= 0 && x <= text.length).sort((a, b) => a - b);
+    const caretAt = sel && sel.s === sel.e ? sel.s : -1;
+    const out: React.ReactNode[] = [];
+    const caretEl = <span key={`c${caretAt}`} className="ed-caret" />;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k], b = pts[k + 1];
+      if (a === caretAt) out.push(caretEl);
+      const ref = fRefs.find((t) => t.start <= a && b <= t.end);
+      const on = sel && sel.s < sel.e && sel.s <= a && b <= sel.e;
+      const piece = text.slice(a, b);
+      out.push(ref || on ? <span key={k} className={on ? 'ed-sel' : undefined} style={ref ? { color: REF_COLORS[ref.color] } : undefined}>{piece}</span> : piece);
+    }
+    if (caretAt === text.length) out.push(caretEl);
+    out.push('\u200b');
     return out;
   };
+  /** đọc lại con trỏ/vùng chọn của ô sửa đang có tiêu điểm (mọi cách dời: gõ, phím mũi tên, chuột, đặt bằng mã) */
+  const syncEdSel = () => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLTextAreaElement) || !(el.classList.contains('cell-input') || el.classList.contains('fx-input'))) { setEdSel((o) => (o ? null : o)); return; }
+    const w = el.classList.contains('fx-input') ? 'fx' : 'cell', st = el.selectionStart, en = el.selectionEnd, back = el.selectionDirection === 'backward';
+    setEdSel((o) => (o && o.el === w && o.s === st && o.e === en && o.back === back ? o : { el: w, s: st, e: en, back }));
+  };
+  useEffect(() => {
+    if (!editing) { setEdSel(null); return; }
+    const on = () => syncEdSel();
+    document.addEventListener('selectionchange', on); document.addEventListener('focusin', on); document.addEventListener('focusout', on);
+    on();
+    return () => { document.removeEventListener('selectionchange', on); document.removeEventListener('focusin', on); document.removeEventListener('focusout', on); };
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // nội dung vừa đổi (trỏ ô, nhận gợi ý…): đọc lại ngay sau khi vẽ, trước khi trình duyệt tô màn hình
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const want = pendSel.current; pendSel.current = null;
+    const el = edRef.current;
+    if (want !== null && el && el.isConnected && el.value === draft) { if (document.activeElement !== el) el.focus(); el.setSelectionRange(want, want); }
+    syncEdSel();
+  }, [draft, caret]); // eslint-disable-line react-hooks/exhaustive-deps
   /** phím trong ô sửa / thanh công thức */
   const editorKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, where: 'cell' | 'fx') => {
     const k = e.key;
@@ -2297,7 +2340,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const finishEdit = (dr = 1, dc = 0, all = false) => {
     if (editing !== null) {
-      const nd = acFull.current && draft.toLowerCase() === acFull.current.toLowerCase() ? acFull.current : normalizeFormula(draft);
+      const nd = acFull.current && draft.toLowerCase() === acFull.current.toLowerCase() ? acFull.current : normalizeFormula(balanceParens(draft).f); // thiếu/thừa ngoặc đóng: tự cân như Excel
       acFull.current = null;
       const p = parseAddr(editing)!;
       const vd = validOf(p[0], p[1]);
@@ -4476,7 +4519,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                   >
                     {(r < fr.r || c < fr.c) && <i className="fz" aria-hidden />}
                     {editing === a && active === editSheet ? (<>
-                      {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft)}</div>}
+                      {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft, 'cell')}</div>}
                       <textarea
                         className={'cell-input' + (draft.startsWith('=') ? ' ed-colored' : '')}
                         autoFocus
@@ -4732,7 +4775,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             <datalist id="poffice-names">{Object.keys(defs).map((n) => <option key={n} value={n} />)}</datalist>
             <span className="fx">fx</span>
             <div className="fx-wrap">
-            {editing && draft.startsWith('=') && <div className="fx-input fx-hl" aria-hidden ref={fxHl}>{coloredFormula(draft)}</div>}
+            {editing && draft.startsWith('=') && <div className="fx-input fx-hl" aria-hidden ref={fxHl}>{coloredFormula(draft, 'fx')}</div>}
             <textarea
               ref={fxRef}
               className={'fx-input' + (editing && draft.startsWith('=') ? ' ed-colored' : '')}

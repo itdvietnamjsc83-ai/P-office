@@ -9,7 +9,7 @@ import type { AppMeta, Tab } from './types';
 import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
 import { attachShortcuts } from './shortcuts';
-import { isDesktop, listPrinters } from './desktop';
+import { canUiScale, isDesktop, listPrinters, setUiScale, stepUiScale, uiScale, UI_SCALES } from './desktop';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
@@ -111,21 +111,50 @@ export function Shell(p: ShellProps) {
     ? all.filter((x) => (x.cmd.label + ' ' + (x.cmd.tip ?? '')).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
     : [];
 
-  // Ctrl + con lăn chuột: thu phóng vùng làm việc (bước 10%, 25–300%). Cần listener không passive để chặn thu phóng của trình duyệt.
+  // Ctrl + con lăn chuột: thu phóng vùng làm việc (bước 10%, 25–300%) như Excel/Word/PowerPoint – CHỈ tài liệu, không phóng cả giao diện (S34).
+  // Nghe ở window (pha bắt) để chặn trước mọi bộ thu phóng của trình duyệt/vỏ: bản cài đặt cũ có đoạn mã của Tauri nghe 'mousewheel' và
+  // phóng to cả cửa sổ. Con lăn trên Ribbon, thanh trạng thái… vẫn thu phóng tài liệu như Office. Chỉ cửa sổ tài liệu đang hiện xử lý.
+  // Chụm/mở hai ngón trên bàn di chuột macOS (gesture* của WebKit; Chromium gửi wheel + ctrlKey) cũng thu phóng tài liệu.
   const wsRef = useRef<HTMLElement>(null);
   const zoomRef = useRef(p.zoom);
   zoomRef.current = p.zoom;
   useEffect(() => {
-    const el = wsRef.current;
-    if (!el) return;
+    const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]'); };
+    const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
+    let acc = 0;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const step = e.deltaY < 0 ? 10 : -10;
-      p.setZoom(Math.max(25, Math.min(300, Math.round((zoomRef.current + step) / 10) * 10)));
+      if (!shown()) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
+      e.stopImmediatePropagation();
+      // bàn di chuột gửi nhiều bước nhỏ: cộng dồn rồi mới đổi 10%
+      acc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      if (Math.abs(acc) < 40 && Math.abs(e.deltaY) < 40) return;
+      const step = acc < 0 ? 10 : -10; acc = 0;
+      p.setZoom(clamp(Math.round((zoomRef.current + step) / 10) * 10));
     };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    const block = (e: Event) => { e.preventDefault(); if (shown()) e.stopImmediatePropagation(); };
+    const blockMw = (e: Event) => { if ((e as WheelEvent).ctrlKey || (e as WheelEvent).metaKey) block(e); };
+    let base = 100;
+    const gStart = (e: Event) => { block(e); base = zoomRef.current; };
+    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown() && sc) p.setZoom(clamp(base * sc)); };
+    const onCmd = (e: Event) => {
+      if (!shown()) return;
+      const d = (e as CustomEvent<number | 'reset'>).detail;
+      p.setZoom(d === 'reset' ? 100 : clamp(Math.round((zoomRef.current + d) / 10) * 10));
+    };
+    const opt = { capture: true, passive: false } as AddEventListenerOptions;
+    window.addEventListener('wheel', onWheel, opt);
+    window.addEventListener('mousewheel', blockMw, opt);
+    window.addEventListener('gesturestart', gStart, opt);
+    window.addEventListener('gesturechange', gChange, opt);
+    window.addEventListener('gestureend', block, opt);
+    window.addEventListener('po-zoom', onCmd);
+    return () => {
+      window.removeEventListener('wheel', onWheel, opt); window.removeEventListener('mousewheel', blockMw, opt);
+      window.removeEventListener('gesturestart', gStart, opt); window.removeEventListener('gesturechange', gChange, opt); window.removeEventListener('gestureend', block, opt);
+      window.removeEventListener('po-zoom', onCmd);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -599,6 +628,7 @@ function Backstage(props: {
               </div>
             </div>
             <WinModeOpt />
+            <UiScaleOpt />
             <div className="opt-row"><span>Tên người dùng (ghi vào Tác giả, Người sửa cuối, nhận xét)</span><input defaultValue={userName()} onBlur={(e) => { setUserName(e.target.value.trim()); notify('Đã lưu tên người dùng'); }} style={{ width: 220 }} /></div>
             <div className="opt-row"><span>Ngôn ngữ giao diện</span><select><option>Tiếng Việt</option><option>English</option></select></div>
             <div className="opt-row"><span>Tự động lưu mỗi</span><select><option>30 giây</option><option>1 phút</option><option>5 phút</option></select></div>
@@ -606,6 +636,23 @@ function Backstage(props: {
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Cỡ giao diện cả phần mềm (Ribbon, menu, chữ của giao diện) – tách khỏi thu phóng tài liệu bằng Ctrl + con lăn */
+function UiScaleOpt() {
+  const [v, setV] = useState(uiScale());
+  useEffect(() => { const on = () => setV(uiScale()); window.addEventListener('po-ui-scale', on); return () => window.removeEventListener('po-ui-scale', on); }, []);
+  if (!canUiScale()) return <div className="opt-row"><span>Cỡ giao diện</span><span className="muted">Bản web: dùng thu phóng của trình duyệt (Ctrl + / Ctrl −). Ctrl + con lăn chỉ thu phóng tài liệu.</span></div>;
+  return (
+    <div className="opt-row">
+      <span>Cỡ giao diện (Ribbon, menu, thanh công cụ)</span>
+      <div className="seg">
+        <button aria-label="Thu nhỏ giao diện" onClick={() => stepUiScale(-1)} disabled={v <= UI_SCALES[0]}>−</button>
+        <select aria-label="Cỡ giao diện" value={v} onChange={(e) => setUiScale(+e.target.value)}>{UI_SCALES.map((x) => <option key={x} value={x}>{x}%{x === 100 ? ' (mặc định)' : ''}</option>)}</select>
+        <button aria-label="Phóng to giao diện" onClick={() => stepUiScale(1)} disabled={v >= UI_SCALES[UI_SCALES.length - 1]}>+</button>
+      </div>
     </div>
   );
 }

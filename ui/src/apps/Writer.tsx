@@ -733,7 +733,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (shAt) {
       // xem nhiều trang: trang = ô giấy chứa con trỏ (tọa độ màn hình đã xếp lưới); thước đặt trên cột của trang đó
       setCurPage(shAt.k + 1);
-      setRulCol(shAt.k % mpColsRef.current);
+      setRulCol((shAt.k + (coverRef.current?.isConnected ? 1 : 0)) % mpColsRef.current); // trang bìa chiếm ô đầu của lưới
     } else if (flow && bodyRef.current?.contains(el)) {
       const fr = flow.getBoundingClientRect();
       const z = fr.height / (flow.offsetHeight || 1) || 1;
@@ -2930,13 +2930,55 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const calc = () => {
       const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
       const avail = (sc.clientWidth - 48) / (zoom / 100);
-      const n = ok ? Math.max(1, Math.min(pagesN, Math.floor((avail + MPG) / (pw + MPG)))) : 1;
+      const n = ok ? Math.max(1, Math.min(pagesN + (hasCover ? 1 : 0), Math.floor((avail + MPG) / (pw + MPG)))) : 1;
       setMpCols((o) => (o === n ? o : n));
     };
     calc();
     const ro = new ResizeObserver(calc); ro.observe(sc);
     return () => ro.disconnect();
-  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne]);
+  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne, hasCover]);
+  /* Thu phóng/đổi số trang mỗi hàng giữ đúng trang đang xem như Word (trước đây giữ số px cuộn → nhảy sang trang khác).
+     Mốc = trang giấy ở mép trên khung nhìn + phần đã cuộn qua trong trang đó; sau khi xếp lại, cuộn để trang đó về đúng chỗ. */
+  const viewAnchor = useRef<{ k: number; f: number } | null>(null);
+  const pageEls = () => {
+    const host = flowRef.current?.parentElement; if (!host) return [] as HTMLElement[];
+    const cov = host.parentElement?.querySelector<HTMLElement>(':scope > .page.cover');
+    return [...(cov ? [cov] : []), ...Array.from(host.querySelectorAll<HTMLElement>(':scope > .sheet'))];
+  };
+  const takeAnchor = () => {
+    const sc = scrollEl; if (!sc) return;
+    const top = sc.getBoundingClientRect().top + 8;
+    const els = pageEls(); let best: { k: number; f: number } | null = null, bd = Infinity;
+    els.forEach((el, k) => {
+      const r = el.getBoundingClientRect(); if (!r.height) return;
+      const d = top < r.top ? r.top - top : top > r.bottom ? top - r.bottom : 0;
+      if (d < bd) { bd = d; best = { k, f: Math.max(0, Math.min(1, (top - r.top) / r.height)) }; }
+    });
+    viewAnchor.current = best;
+  };
+  const anchorBusy = useRef(false);
+  useEffect(() => {
+    const sc = scrollEl; if (!sc) return;
+    const on = () => { if (!anchorBusy.current) takeAnchor(); };
+    sc.addEventListener('scroll', on, { passive: true }); takeAnchor();
+    return () => sc.removeEventListener('scroll', on);
+  }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const zoomSeen = useRef({ zoom, mpCols });
+  useLayoutEffect(() => {
+    const prev = zoomSeen.current; zoomSeen.current = { zoom, mpCols };
+    if (prev.zoom === zoom && prev.mpCols === mpCols) return;
+    const a = viewAnchor.current, sc = scrollEl; if (!a || !sc) return;
+    const go = () => {
+      const el = pageEls()[a.k]; if (!el) return;
+      const r = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      anchorBusy.current = true;
+      sc.scrollTop += r.top + a.f * r.height - (sr.top + 8);
+      // lưới nhiều trang rộng hơn khung: đưa cột của trang vào giữa
+      if (sc.scrollWidth > sc.clientWidth) sc.scrollLeft += r.left + r.width / 2 - (sr.left + sr.width / 2);
+      requestAnimationFrame(() => { anchorBusy.current = false; });
+    };
+    go(); requestAnimationFrame(go);
+  }, [zoom, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
 
   /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
@@ -4464,9 +4506,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
     )) : null,
   }), [paged, pagesN, PITCH, pw, ph, pageColor, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
+  const docRef = useRef<HTMLDivElement | null>(null);
+  const [docBox, setDocBox] = useState({ w: 0, h: 0 });
+  const [scW, setScW] = useState(0);
+  const docMinW = scW ? scW / (zoom / 100) : undefined;
+  useLayoutEffect(() => {
+    const d = docRef.current, sc = scrollEl; if (!d || !sc) return;
+    const m = () => { setDocBox((o) => (o.w === d.offsetWidth && o.h === d.offsetHeight ? o : { w: d.offsetWidth, h: d.offsetHeight })); setScW(sc.clientWidth); };
+    m();
+    const ro = new ResizeObserver(m); ro.observe(d); ro.observe(sc);
+    return () => ro.disconnect();
+  }, [scrollEl, zoom]);
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tbl-lines' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
   const docVars = {
-    zoom: zoom / 100, '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
+    /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
+       như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
+    ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
+    '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
     ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
     ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt' } : {}),
@@ -4474,9 +4531,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}`).join('');
 
   const docPages = (
-    <div className={docClass} style={docVars}>
+    <div className="doc-zoom" style={zoom !== 100 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
+    <div className={docClass} style={docVars} ref={docRef}>
       {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
       <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
+      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
+      {/* trang bìa nằm TRONG lưới nhiều trang: là ô đầu tiên của hàng đầu như Word (trước đây đứng riêng một hàng ở giữa) */}
       {view !== 'web' && view !== 'outline' && view !== 'draft' && hasCover && (
         <section className="page cover" style={{ width: pw, height: view === 'read' ? undefined : ph, padding: `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor, justifyContent: vAlign }}>
           {view === 'print' && sheetDecor(true)}
@@ -4485,7 +4545,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <div className="sec-tag">Section 1 · Trang bìa · căn dọc: {{ top: 'trên', center: 'giữa', justify: 'đều', bottom: 'dưới' }[setup.coverVAlign]}</div>
         </section>
       )}
-      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px' } : undefined}>
       <section
         className={'body-sec' + (paged ? ' paged' : ' page flat')}
         style={paged ? { width: W_ALL, height: mixed ? PG.top(pagesN - 1) + pgPx(pagesN - 1).h : pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor }}
@@ -4516,6 +4575,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         )}
       </section>
       </div>
+    </div>
     </div>
   );
 
@@ -4781,7 +4841,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const title = displayName.replace(/\.[^.]+$/, '');
     const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
     if (!d) return { title, wMm: pwMm, hMm: phMm, pages: [] };
-    const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '');
+    const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '').replace(/transform:\s*scale\([\d.]+\);?\s*transform-origin:\s*0px 0px;?/, '');
     const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
     // công cụ hiển thị trên màn hình (khung ranh giới, ký tự định dạng, đang sửa đầu trang) không in ra – như Word
     const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '').replace(/\s+/g, ' ').trim();

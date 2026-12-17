@@ -706,12 +706,14 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ps-gutter { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #cbd5e1 0 2px, transparent 2px 5px); }
 .pp-clone { zoom: 0.5; pointer-events: none; }
 .pp-clone .sec-tag, .pp-clone .hf-tag { display: none; }
-.pp-clone .doc { zoom: 1 !important; }
+.pp-clone .doc { zoom: 1 !important; transform: none !important; }
+.doc-zoom { display: contents; }
+.doc-zoom[style] { display: block; flex: none; }
 .ruler.sticky { position: sticky; top: -18px; z-index: 15; margin: -18px 0 14px; justify-content: center; border-bottom: 1px solid var(--line); }
 .ruler.sticky .ruler-in { margin-left: 0; }
 /* Thước và trang luôn cùng trục: cả hai rộng ít nhất bằng vùng cuộn và nở theo trang khi cửa sổ hẹp hơn trang
    (trước đây trang tràn ra mép trái không cuộn tới được, còn thước co lại nên lệch khỏi trang) */
-.writer-scroll > .ruler.sticky, .writer-scroll > .doc { width: max-content; min-width: 100%; box-sizing: border-box; }
+.writer-scroll > .ruler.sticky, .writer-scroll > .doc, .writer-scroll > .doc-zoom > .doc { width: max-content; min-width: 100%; box-sizing: border-box; }
 .ruler.sticky .ruler-in { flex: none; }
 .pp-clone .crop, .pp-clone .bounds, .pp-clone .cmt-icons, .pp-clone .ruled, .pp-clone .ruled-lines, .pp-clone .brk span, .pp-clone .brk::before, .pp-clone .ln-layer { display: none !important; }
 .pp-clone .ed p::after, .pp-clone .ed h1::after, .pp-clone .ed h2::after, .pp-clone .ed h3::after, .pp-clone .ed li::after { content: none !important; }
@@ -1247,7 +1249,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .po-mono .po-page .mono-keep { color: #fff !important; -webkit-text-fill-color: #fff !important; text-decoration-color: #fff !important; }
 .po-mono .po-page img, .po-mono .po-page video, .po-mono .po-page canvas, .po-mono .po-page svg { filter: grayscale(1); }
 .pp-scaled { margin: 0 auto 12px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
-.po-print .doc { display: block; zoom: 1 !important; }
+.po-print .doc { display: block; zoom: 1 !important; transform: none !important; }
 .po-print .page, .po-print .page-text, .po-print .body-sec, .po-print .body-sec.paged .sheet, .po-print .sheet { box-shadow: none !important; }
 .po-print .sec-tag, .po-print .hf-tag, .po-print .crop, .po-print .bounds, .po-print .cmt-icons, .po-print .ruled, .po-print .ruled-lines, .po-print .brk span, .po-print .brk::before, .po-print .ln-layer, .po-print .fx-badge, .po-print .handle, .po-print .tt-layer, .po-print .obj-tools { display: none !important; }
 .po-print .ed p::after, .po-print .ed h1::after, .po-print .ed h2::after, .po-print .ed h3::after, .po-print .ed li::after { content: none !important; }
@@ -1556,9 +1558,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 
 /* Gõ công thức như Excel: tham chiếu tô màu (lớp chữ màu nằm dưới ô sửa có chữ trong suốt), gợi ý hàm, chú thích cú pháp */
 .cell-input.cell-input-hl { z-index: 5; pointer-events: none; overflow: hidden; color: #111; }
-.cell-input.ed-colored, .fx-input.ed-colored { color: transparent; caret-color: #111; background: transparent; }
+.cell-input.ed-colored, .fx-input.ed-colored { color: transparent; background: transparent; }
 .cell-input.ed-colored { box-shadow: none; }
-.cell-input.ed-colored::selection, .fx-input.ed-colored::selection { color: transparent; background: rgba(60,129,181,.3); }
+/* S33: con trỏ và vùng chọn vẽ ở lớp chữ màu (textarea trong suốt có thể đo chữ lệch lớp màu – WebKit), nên ẩn con trỏ/vùng chọn thật */
+.cell-input.ed-colored, .fx-input.ed-colored { caret-color: transparent; }
+.cell-input.ed-colored::selection, .fx-input.ed-colored::selection { color: transparent; background: transparent; }
+.ed-caret { display: inline-block; width: 0; height: 1.15em; margin-right: -1px; border-left: 1.5px solid currentColor; vertical-align: -0.2em; animation: ed-blink 1.06s steps(1) infinite; }
+.ed-sel { background: rgba(60,129,181,.3); }
+@keyframes ed-blink { 50% { border-left-color: transparent; } }
 .fx-wrap { position: relative; flex: 1; display: flex; align-self: stretch; }
 .fx-wrap > .fx-input { flex: 1; }
 .fx-input.fx-hl { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-color: transparent; overflow-wrap: break-word; color: var(--text); }
@@ -2085,6 +2092,9 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 /* W18 xem nhiều trang: lưới trang bằng cột CSS (column-height = một trang + khe, column-wrap xuống hàng) */
 .mp-wrap.on { column-count: var(--mp-n); column-gap: var(--mp-g); column-height: var(--mp-h); column-wrap: wrap; column-fill: auto; orphans: 1; widows: 1; }
 .writer-scroll.mp { overflow-anchor: none; }
+/* trang bìa là ô đầu của lưới nhiều trang (thẳng hàng với các trang sau); một cột: cách thân 18px như khe .doc */
+.mp-wrap > .page.cover { margin: 0 auto 18px; }
+.mp-wrap.on > .page.cover { margin: 0 0 var(--mp-cg); break-after: column; break-inside: avoid; }
 /* dấu đoạn lớn hơn chữ của đoạn (docx-read: data-mfs): dòng cuối cao theo cỡ dấu đoạn như Word – giữ cả khi in, xem trước */
 .ed :is(p, li)[data-mfs]::after { content: '\200b'; font-size: var(--mfs); }
 .show-marks .ed :is(p, li)[data-mfs]::after { content: '¶'; }

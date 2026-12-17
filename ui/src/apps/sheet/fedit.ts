@@ -109,3 +109,32 @@ export function refText(a: [number, number], b: [number, number], colName: (c: n
   const pre = sheet ? (/^[A-Za-z_][\w.]*$/.test(sheet) ? sheet : `'${sheet.replace(/'/g, "''")}'`) + '!' : '';
   return pre + (r0 === r1 && c0 === c1 ? one(r0, c0) : `${one(r0, c0)}:${one(r1, c1)}`);
 }
+
+/** Cân ngoặc khi nhận công thức (Enter/Tab) như Excel: thiếu ngoặc đóng ở cuối thì tự thêm (=MIN(D2:D13 → =MIN(D2:D13)),
+    thừa ngoặc đóng ở cuối thì bỏ (=MIN(D2:D13)) → =MIN(D2:D13), Excel hỏi "chấp nhận sửa"); chuỗi "…" và tên trang '…' bỏ qua.
+    Trả về { f, fixed } – fixed: đã sửa gì. */
+export function balanceParens(f: string): { f: string; fixed: boolean } {
+  if (!f.startsWith('=')) return { f, fixed: false };
+  let depth = 0, dq = false, sq = false;
+  const extra: number[] = [];
+  for (let i = 1; i < f.length; i++) {
+    const ch = f[i];
+    if (sq) { if (ch === "'") sq = false; continue; }
+    if (dq) { if (ch === '"') dq = false; continue; }
+    if (ch === '"') dq = true;
+    else if (ch === "'") sq = true;
+    else if (ch === '(') depth++;
+    else if (ch === ')') { if (depth > 0) depth--; else extra.push(i); }
+  }
+  let out = f;
+  // ngoặc đóng thừa: chỉ bỏ khi nằm cuối công thức (sau nó chỉ còn khoảng trắng hoặc ngoặc thừa khác) – chỗ khác để báo lỗi như cũ
+  if (extra.length) {
+    const tailOk = extra.every((i) => /^[\s)]*$/.test(f.slice(i)));
+    if (!tailOk) return { f, fixed: false };
+    for (let k = extra.length - 1; k >= 0; k--) out = out.slice(0, extra[k]) + out.slice(extra[k] + 1);
+  }
+  // chuỗi chưa đóng ngoặc kép: Excel cũng tự đóng
+  if (dq) out += '"';
+  if (depth > 0) out = out.replace(/\s+$/, '') + ')'.repeat(depth);
+  return { f: out, fixed: out !== f };
+}
