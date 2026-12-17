@@ -46,7 +46,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await drag(page, words[0], false);
   await drag(page, words[1], true);
   await drag(page, words[2], true);
-  expect.match(await badge(page), /3 vùng đang chọn \(Ctrl\)/);
+  expect.match(await badge(page), /3 vùng đang chọn \((Ctrl|⌘)\)/);
   expect.equal(await page.evaluate(() => CSS.highlights.get('po-multi')?.size), 2, 'hai vùng trước được tô bằng CSS Highlight');
   await page.screenshot({ path: join(out, 'writer-multisel.png') });
 

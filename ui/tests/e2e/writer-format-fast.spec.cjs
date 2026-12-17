@@ -51,7 +51,13 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     expect.equal(bad.length, 0, `${name}: ${bad.length} run sai, vd ${JSON.stringify(bad.slice(0, 2))}`);
     expect.equal(textOf(rs), t0, 'chữ không đổi');
     expect.ok(ms < 2000, `${name}: ${ms} ms`);
-    expect.equal(await page.evaluate(() => window.getSelection().toString().length), selLen, 'vẫn chọn cả tài liệu');
+    // WebKit đếm dòng trắng giữa khối trong toString() khác Chromium sau khi tách span → so phạm vi: vẫn phủ từ khối đầu tới khối cuối
+    const cover = await page.evaluate(() => {
+      const s = window.getSelection(); const ed = document.querySelector('.doc-host:not([hidden]) .body-ed');
+      const bl = ed ? [...ed.querySelectorAll('p, h1, h2, h3, h4, li, td')].filter((e) => e.textContent.trim()) : [];
+      return { len: s.toString().length, first: !!bl[0] && s.containsNode(bl[0], true), last: !!bl.length && s.containsNode(bl[bl.length - 1], true) };
+    });
+    expect.ok(cover.first && cover.last && Math.abs(cover.len - selLen) <= selLen * 0.001, `vẫn chọn cả tài liệu: ${JSON.stringify(cover)} / ${selLen}`);
     step(`  ${name}: ${ms} ms`);
     states.push(rs);
   }

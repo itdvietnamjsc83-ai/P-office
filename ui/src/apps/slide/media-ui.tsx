@@ -207,6 +207,8 @@ export function TrimDialog(p: { sh: Shape; onClose: () => void; onOk: (st: numbe
   const [en, setEn] = useState(m.trimEnd ?? m.dur ?? 0);
   const [stTxt, setStTxt] = useState(fmtSec(m.trimSt ?? 0));
   const [enTxt, setEnTxt] = useState(fmtSec(m.trimEnd ?? m.dur ?? 0));
+  // người dùng đã nhập/kéo điểm kết thúc: siêu dữ liệu tải muộn (máy chậm) không được ghi đè lên số vừa nhập
+  const enTouched = useRef(false);
   const [t, setT] = useState(m.trimSt ?? 0);
   const [err, setErr] = useState('');
   const url = blobUrlOf(m.src);
@@ -229,8 +231,8 @@ export function TrimDialog(p: { sh: Shape; onClose: () => void; onOk: (st: numbe
       <div className="trim-wrap">
         <div className="muted small">{m.file ?? p.sh.name ?? ''} · Thời lượng: {fmtSec(Math.max(0, en - st))} giây</div>
         {isVideo
-          ? <video ref={ref} className="trim-v" src={url} preload="auto" playsInline onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd) { setEn(d); setEnTxt(fmtSec(d)); } } e.currentTarget.currentTime = st; }} />
-          : <audio ref={ref as unknown as React.RefObject<HTMLAudioElement>} src={url} preload="auto" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd) { setEn(d); setEnTxt(fmtSec(d)); } } }} />}
+          ? <video ref={ref} className="trim-v" src={url} preload="auto" playsInline onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd && !enTouched.current) { setEn(d); setEnTxt(fmtSec(d)); } } e.currentTarget.currentTime = st; }} />
+          : <audio ref={ref as unknown as React.RefObject<HTMLAudioElement>} src={url} preload="auto" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd && !enTouched.current) { setEn(d); setEnTxt(fmtSec(d)); } } }} />}
         <div className="trim-track" aria-label="Dải cắt">
           <i className="trim-sel" style={{ left: `${dur ? (st / dur) * 100 : 0}%`, width: `${dur ? ((en - st) / dur) * 100 : 100}%` }} />
           <i className="trim-cur" style={{ left: `${dur ? (t / dur) * 100 : 0}%` }} />
@@ -240,8 +242,8 @@ export function TrimDialog(p: { sh: Shape; onClose: () => void; onOk: (st: numbe
           <input type="range" aria-label="Kéo điểm bắt đầu" min={0} max={dur || 1} step={0.01} value={st} onChange={(e) => setStart(+e.target.value)} />
         </div>
         <div className="trim-row">
-          <label>Thời điểm kết thúc <input aria-label="Thời điểm kết thúc" value={enTxt} onChange={(e) => setEnTxt(e.target.value)} onBlur={() => { const v = parseSec(enTxt); if (v !== null) setEnd(v); }} /></label>
-          <input type="range" aria-label="Kéo điểm kết thúc" min={0} max={dur || 1} step={0.01} value={en} onChange={(e) => setEnd(+e.target.value)} />
+          <label>Thời điểm kết thúc <input aria-label="Thời điểm kết thúc" value={enTxt} onChange={(e) => { enTouched.current = true; setEnTxt(e.target.value); }} onBlur={() => { const v = parseSec(enTxt); if (v !== null) setEnd(v); }} /></label>
+          <input type="range" aria-label="Kéo điểm kết thúc" min={0} max={dur || 1} step={0.01} value={en} onChange={(e) => { enTouched.current = true; setEnd(+e.target.value); }} />
         </div>
         <div className="trim-row"><button className="btn" onClick={() => { const v = ref.current; if (!v) return; if (!v.paused) v.pause(); else { if (v.currentTime < st || v.currentTime >= en - 0.05) v.currentTime = st; void v.play().catch(() => undefined); } }}><Play size={14} /> Phát thử đoạn đã cắt</button><span className="muted small">{fmtTime(t)}</span></div>
         {err && <div role="alert" className="err small">{err}</div>}

@@ -99,8 +99,8 @@ const COLORS = ['#3C81B5', '#0F766E', '#9D174D', '#B45309', '#C00000', '#334155'
 /** SVG → PNG (gấp đôi độ phân giải để in rõ) */
 async function toPng(svg: string, w: number, h: number): Promise<string> {
   const img = new window.Image();
-  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  await img.decode();
+  // chờ onload thay vì img.decode(): WebKit (Safari, WKWebView trên Mac) từ chối decode() với ảnh SVG
+  await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error('Không đọc được ảnh mẫu')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   const k = 2, cv = document.createElement('canvas');
   cv.width = w * k; cv.height = h * k;
   const g = cv.getContext('2d')!; g.scale(k, k); g.drawImage(img, 0, 0, w, h);
@@ -114,7 +114,7 @@ export function StockImagesDialog(p: { onClose: () => void; onInsert: (items: St
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const tiles = useMemo<Record<'icons' | 'illus' | 'stamps', Tile[]>>(() => ({
-    icons: ICONS.map(([label, kw, Icon]) => ({ key: 'i:' + label, label, kw, svg: (col) => ({ svg: renderToStaticMarkup(<Icon size={96} color={col} strokeWidth={1.5} />).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), w: 96, h: 96 }) })),
+    icons: ICONS.map(([label, kw, Icon]) => ({ key: 'i:' + label, label, kw, svg: (col) => ({ svg: renderToStaticMarkup(<Icon size={96} color={col} strokeWidth={1.5} />).replace(/^<svg (?![^>]*\bxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg" '), w: 96, h: 96 }) })),
     illus: ILLUS.map(([label, kw, body]) => ({ key: 'h:' + label, label, kw, svg: () => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 240 160">${body}</svg>`, w: 360, h: 240 }) })),
     stamps: STAMPS.map(([t, kw, col]) => ({ key: 's:' + t, label: t, kw, svg: () => stampSvg(t, col) })),
   }), []);

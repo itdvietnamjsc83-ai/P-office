@@ -79,6 +79,9 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   const c12 = (await paras(/^Nhiệm vụ 12:/))[0];
   expect.deepEqual([c12.align, c12.indent, c12.firstBold], [src2.align, src2.indent, true]);
 
+  // Playwright trên WebKit không phát được thao tác kéo thả chữ gốc của hệ điều hành → kịch bản này chỉ chạy trên Chromium
+  if (page.context().browser()?.browserType().name() === 'webkit') step('Kéo thả cụm từ: bỏ qua trên WebKit (Playwright không giả lập được kéo chữ gốc)');
+  else {
   step('Kéo thả một cụm từ đã bôi đen sang đoạn khác');
   const pts = await page.evaluate(() => {
     const ps = [...document.querySelectorAll('.body-ed > p')];
@@ -99,13 +102,14 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await W.check(page, expect, 'kéo thả chữ', { caret: false });
   const t5 = (await paras(/^Nhiệm vụ 5:/))[0].text, t6 = (await paras(/^Nhiệm vụ 6:/))[0].text;
   expect.ok(!/văn bản, bảng tính và/.test(t5) && /bảng tính\s*$/.test(t6), `cụm từ đã chuyển: …${t5.slice(40, 90)} | …${t6.slice(-40)}`);
+  }
 
   step('Gõ trong ô bảng số liệu; Tab sang ô kế tiếp (chọn cả nội dung ô như Word)');
   await W.caretAt(page, /^Phòng 3$/, 'end');
   await page.keyboard.type(' – tầng 2');
   await W.check(page, expect, 'gõ trong ô');
   await page.keyboard.press('Tab');
-  expect.equal(await page.evaluate(() => getSelection().toString()), '12', 'Tab chọn nội dung ô kế tiếp');
+  expect.equal(await page.evaluate(() => getSelection().toString().replace(/\n+$/, '')), '12', 'Tab chọn nội dung ô kế tiếp');
 
   step('Tab ở ô cuối thêm hàng mới; thêm 40 hàng → bảng dài hơn một trang tự sang trang theo hàng (không hàng nào lấn lề, vắt khe trang)');
   await W.caretAt(page, /^Phòng 6$/, 'end');

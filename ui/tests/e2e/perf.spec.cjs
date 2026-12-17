@@ -104,7 +104,8 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   R.ribbon.slide = median(await ribbonSwitch());
   const t5 = Date.now();
   await page.evaluate(() => { const th = document.querySelectorAll('.thumb'); th[th.length - 1].scrollIntoView(); th[th.length - 1].click(); });
-  await page.waitForFunction(() => /Trang 100/.test(document.querySelector('.slide-stage')?.textContent || ''), null, { timeout: 20000 });
+  await page.waitForFunction(() => /Trang 100/.test(document.querySelector('.slide-stage')?.textContent || ''), null, { timeout: 20000 })
+    .catch(async (e) => { throw new Error(`${e.message} – ${JSON.stringify(await page.evaluate(() => ({ thumbs: document.querySelectorAll('.thumb').length, on: [...document.querySelectorAll('.thumb')].findIndex((t) => /\b(on|sel|active|cur)\b/.test(t.className)), stage: (document.querySelector('.slide-stage')?.textContent || '').slice(0, 120) })))}`); });
   R.slide.goLast = Date.now() - t5;
   R.slide.count = await page.$$eval('.thumb', (t) => t.length);
 

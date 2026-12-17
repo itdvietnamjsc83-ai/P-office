@@ -10,8 +10,9 @@ export const MEDIA_MIME: Record<string, string> = {
 /** đuôi tệp ghi vào ppt/media theo kiểu MIME (ưu tiên đuôi tên tệp gốc) */
 export function mediaExt(m: Pick<Media, 'mime' | 'file' | 'type'>): string {
   const fe = m.file?.split('.').pop()?.toLowerCase();
-  if (fe && MEDIA_MIME[fe] && MEDIA_MIME[fe] === m.mime) return fe;
-  const hit = Object.entries(MEDIA_MIME).find(([, v]) => v === m.mime);
+  const mm = normMime(m.mime);
+  if (fe && MEDIA_MIME[fe] && MEDIA_MIME[fe] === mm) return fe;
+  const hit = Object.entries(MEDIA_MIME).find(([, v]) => v === mm);
   return hit ? hit[0] : m.type === 'audio' ? 'mp3' : 'mp4';
 }
 export const REL_VIDEO = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/video';
@@ -24,7 +25,15 @@ export const VOL_LEVELS: [string, number][] = [['Thấp', 25], ['Trung bình', 5
 export const volLabel = (m: Pick<Media, 'vol' | 'mute'>) => (m.mute ? 'Tắt tiếng' : m.vol < 38 ? 'Thấp' : m.vol < 70 ? 'Trung bình' : 'Cao');
 export const START_LABEL: Record<MediaStart, string> = { seq: 'Theo trình tự bấm', auto: 'Tự động', click: 'Khi bấm vào' };
 
-export const newMedia = (type: Media['type'], src: string, mime: string, file?: string, dur?: number): Media => ({ type, src, mime, file, start: 'seq', vol: 100, ...(dur ? { dur } : {}) });
+/** Kiểu MIME chuẩn theo đuôi tệp – mỗi trình duyệt gọi khác nhau (WebKit/macOS: audio/x-wav, audio/wave, audio/mp3…),
+    lệch thì Lưu phương tiện ra sai đuôi (tone.wav thành tone.mp3) và PPTX ghi sai kiểu nội dung */
+export const normMime = (mime: string, file?: string): string => {
+  const fe = file?.split('.').pop()?.toLowerCase();
+  if (fe && MEDIA_MIME[fe]) return MEDIA_MIME[fe];
+  const alias: Record<string, string> = { 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/vnd.wave': 'audio/wav', 'audio/mp3': 'audio/mpeg', 'audio/x-mpeg': 'audio/mpeg', 'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/aiff': 'audio/x-aiff', 'video/x-m4v': 'video/mp4' };
+  return alias[mime] ?? mime;
+};
+export const newMedia = (type: Media['type'], src: string, mime: string, file?: string, dur?: number): Media => ({ type, src, mime: normMime(mime, file), file, start: 'seq', vol: 100, ...(dur ? { dur } : {}) });
 
 /** dấu vân tay phần phương tiện nằm trong XML hình: tệp, cắt, mờ dần, ảnh bìa */
 export const mediaPartPrint = (m: Media, poster?: string) =>
