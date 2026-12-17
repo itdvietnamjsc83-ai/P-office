@@ -47,6 +47,8 @@ type Ctx = {
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
+  /** chế độ tương thích Word (settings compatibilityMode; 0 = không ghi – Word cũ). < 15: w:tblInd tính tới chữ ô đầu, không tới viền */
+  compat?: number;
   /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
   blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
   /** DrawingML: chủ đề màu của tệp (hình vẽ Word theo wps:style), EMU → px */
@@ -714,7 +716,18 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const tw = kid(tblPr, 'tblW');
   if (tw) { const type = at(tw, 'type'); const w = atn(tw, 'w') ?? 0; if (type === 'pct') css.width = w / 50 + '%'; else if (type === 'dxa' && w > 0) css.width = twToPt(w) + 'pt'; }
   const jc = at(kid(tblPr, 'jc'), 'val'); if (jc === 'center') { css['margin-left'] = 'auto'; css['margin-right'] = 'auto'; } else if (jc === 'right' || jc === 'end') css['margin-left'] = 'auto';
-  const ind = atn(kid(tblPr, 'tblInd'), 'w'); if (ind) css['margin-left'] = twToPt(ind) + 'pt';
+  // thụt bảng. Word trước 2013 (compatibilityMode < 15) đo w:tblInd tới chữ trong ô đầu: viền bảng lùi ra trái bằng lề trái của ô
+  // (bảng mặc định lấn vào lề 5,4 pt) – ghi lại data-indb để khi lưu cộng trả (tdf#106742). Bảng lồng trong ô không lùi.
+  const nested = (() => { for (let p = t.parentElement; p; p = p.parentElement) if (p.localName === 'tc') return true; return false; })();
+  const marL = (() => {
+    const own = kid(kid(tblPr, 'tblCellMar'), 'left') ?? kid(kid(tblPr, 'tblCellMar'), 'start');
+    if (own) return atn(own, 'w') ?? 0;
+    for (const s of [...st].reverse()) { const m = kid(kid(s.tblPr ?? null, 'tblCellMar'), 'left') ?? kid(kid(s.tblPr ?? null, 'tblCellMar'), 'start'); if (m) return atn(m, 'w') ?? 0; }
+    return 108;
+  })();
+  const indb = (c.compat ?? 0) < 15 && !nested && jc !== 'center' && jc !== 'right' && jc !== 'end' ? marL : 0;
+  const ind = (atn(kid(tblPr, 'tblInd'), 'w') ?? 0) - indb;
+  if (ind && jc !== 'center' && jc !== 'right' && jc !== 'end') css['margin-left'] = twToPt(ind) + 'pt';
   // viền bảng: từ kiểu rồi tới bảng
   const tb: Record<string, string | undefined> = {};
   const sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'];
@@ -726,9 +739,11 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const rowspans: Record<number, { el: number; n: number }> = {}; // gridCol → ô đang mở rộng
   const cellsHtml: string[][] = [];
   const spanRefs: { r: number; k: number; rows: number }[] = [];
+  const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
     const hdr = !!kid(trPr, 'tblHeader');
+    rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
     const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val');
     const cells: string[] = [];
     let col = 0;
@@ -763,11 +778,11 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
     cellsHtml.push(cells);
   });
   // ghi rowspan
-  const html = cellsHtml.map((cells) => '<tr>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => (rowNoSplit[ri] ? '<tr data-nosplit="1">' : '<tr>') + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
-  b.raw(`<table class="tb"${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  b.raw(`<table class="tb"${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */
@@ -1056,6 +1071,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   c.comments = loadComments(await text(findPart('comments') ?? ''), cmExt ? await text(joinPath(docPart, cmExt.target)) : undefined);
   const settingsXml = await text(findPart('settings') ?? '');
   const settings = settingsXml ? parseXml(settingsXml).documentElement : null;
+  { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; }
   // ảnh → data URL
   for (const r of rels) {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); continue; }

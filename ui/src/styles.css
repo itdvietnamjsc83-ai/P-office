@@ -2056,3 +2056,15 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .obj-box > b.obj-edge.l { top: 0; bottom: 0; left: -4px; width: 7px; }
 .obj-box > b.obj-edge.r { top: 0; bottom: 0; right: -4px; width: 7px; }
 @media print { .ed .wsh .wsh-hit { display: none; } }
+/* Ô bảng: căn trên như Word (mặc định HTML là giữa); w:vAlign của ô ghi đè bằng style riêng */
+.ed td, .ed th { vertical-align: top; }
+/* lớp phủ bảng chạy qua trang (hàng tiêu đề lặp lại, che viền ở chỗ ngắt hàng) */
+.pg-ovl, .pg-ovl * { user-select: none; }
+.pg-ovl table.pg-hdr { border-collapse: collapse; }
+
+/* W27: kéo cạnh bảng/đường kẻ hàng, con trỏ "Di chuyển cột bảng" trên thước (như Word) */
+.tt-colresize.edge-l, .tt-colresize.edge-r { width: 6px; }
+.tt-rowresize { height: 6px; cursor: row-resize; }
+.tt-rowresize:hover { background: rgba(37, 99, 235, 0.25); }
+.rm-tcol { position: absolute; top: 4px; width: 8px; height: 13px; transform: translateX(-50%); z-index: 2; cursor: ew-resize; box-sizing: border-box; border: 1px solid #64748b; border-radius: 1px; background: repeating-linear-gradient(0deg, #e2e8f0 0 2px, #94a3b8 2px 3px); }
+.rm-tcol:hover { border-color: var(--acc); background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--acc) 18%, #fff) 0 2px, var(--acc) 2px 3px); }

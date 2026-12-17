@@ -66,7 +66,7 @@ import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, s
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
   TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
-  selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind,
+  rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
@@ -360,6 +360,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
   const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number }>(null);
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
+  const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
   const [showNav, setShowNav] = useState(true);
   const [findTab, setFindTab] = useState<FindTab>('find');
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
@@ -597,6 +598,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       left: r1(left), first: r1(left + n(cs.textIndent)), right: r1((bb.right - pr.left) / z - n(cs.paddingRight) - n(cs.borderRightWidth)),
     };
   };
+  /** mép các cột của bảng chứa con trỏ, theo mép trái trang (px ở thu phóng 100%) – như con trỏ "Di chuyển cột bảng" trên thước Word */
+  const rulerTable = (el: HTMLElement): number[] | null => {
+    const t = el.closest<HTMLElement>('td,th')?.closest<HTMLTableElement>('table');
+    if (!t || t.closest('.wsp, .hf, .wsh, .pg-ovl')) return null;
+    const inBody = !!bodyRef.current?.contains(t);
+    if (!inBody && !coverRef.current?.contains(t)) return null;
+    const page = inBody ? flowRef.current : t.closest<HTMLElement>('.page');
+    if (!page) return null;
+    const pr = page.getBoundingClientRect(); const z = pr.width / (page.offsetWidth || 1) || 1;
+    return colEdges(t).map((x) => Math.round(((x - pr.left) / z) * 10) / 10);
+  };
   const refresh = useCallback(() => {
     const s = window.getSelection();
     if (!s || !s.rangeCount || !editorOf(s.anchorNode)) return;
@@ -618,6 +630,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setInTable(!!el.closest('table'));
     const nr = rulerOf(el);
     setRul((o) => (JSON.stringify(o) === JSON.stringify(nr) ? o : nr));
+    const nt = rulerTable(el);
+    setRulT((o) => (JSON.stringify(o) === JSON.stringify(nt) ? o : nt));
     const flow = flowRef.current;
     if (flow && bodyRef.current?.contains(el)) {
       const fr = flow.getBoundingClientRect();
@@ -1832,6 +1846,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const el = (s?.anchorNode?.nodeType === 1 ? s.anchorNode : s?.anchorNode?.parentElement) as HTMLElement | undefined;
     return el?.closest('td,th') as HTMLTableCellElement | null;
   };
+  const isHdrRow = (r: HTMLTableRowElement) => r.parentElement?.tagName === 'THEAD' || (r.cells.length > 0 && Array.from(r.cells).every((x) => x.dataset.hdr === '1'));
   const tableAction = (kind: string, cellArg?: HTMLTableCellElement | null) => () => {
     const selC = selectedCells();
     if (!cellArg && !selC.length) restore();
@@ -1860,7 +1875,22 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       case 'split': if (!splitCell(c)) return notify('Ô này chưa gộp, không cần tách.'); break;
       case 'dist': distributeCols(t); break;
       case 'fit': autofit(t); break;
-      case 'repeat': t.classList.toggle('rep-head'); notify(t.classList.contains('rep-head') ? 'Lặp hàng tiêu đề khi bảng sang trang mới: Bật' : 'Lặp hàng tiêu đề: Tắt'); break;
+      case 'repeat': { // Lặp lại hàng tiêu đề như Word: các hàng từ đầu bảng tới hàng đang chọn lặp ở đầu mỗi trang bảng chạy tiếp (w:tblHeader)
+        const rows = rowsOf(t); const rs = cells.map((x) => rows.indexOf(x.parentElement as HTMLTableRowElement)).filter((i) => i >= 0);
+        if (!rs.length) return;
+        const on = !rs.every((i) => isHdrRow(rows[i]));
+        if (on) { for (let i = 0; i <= Math.max(...rs); i++) Array.from(rows[i].cells).forEach((x) => (x.dataset.hdr = '1')); notify(`Lặp lại hàng tiêu đề: ${Math.max(...rs) ? `hàng 1–${Math.max(...rs) + 1}` : 'hàng đầu'} hiện lại ở đầu mỗi trang khi bảng chạy sang trang sau.`); }
+        else { for (let i = Math.min(...rs); i < rows.length; i++) Array.from(rows[i].cells).forEach((x) => delete x.dataset.hdr); notify('Đã bỏ lặp lại hàng tiêu đề.'); }
+        t.classList.remove('rep-head');
+        break;
+      }
+      case 'nosplit': { // Thuộc tính bảng › Hàng › Cho phép hàng ngắt qua trang (w:cantSplit)
+        const rows = Array.from(new Set(cells.map((x) => x.parentElement as HTMLTableRowElement)));
+        const allow = rows.every((r) => r.dataset.nosplit === '1');
+        rows.forEach((r) => { if (allow) delete r.dataset.nosplit; else r.dataset.nosplit = '1'; });
+        notify(allow ? 'Cho phép hàng ngắt qua trang: Bật – chữ trong hàng chạy tiếp sang trang sau.' : 'Cho phép hàng ngắt qua trang: Tắt – cả hàng sang trang sau khi không vừa.');
+        break;
+      }
     }
     clearCellSel();
     afterChange();
@@ -3975,7 +4005,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'mg', label: 'Gộp', items: [stack([sm({ id: 'merge', label: 'Gộp ô', icon: Merge, onClick: tableAction('merge') })], [sm({ id: 'split', label: 'Tách ô', icon: Split, onClick: tableAction('split') })])] },
         { id: 'sz', label: 'Kích thước ô', items: [stack([sm({ id: 'dist', label: 'Phân phối đều cột', icon: Columns3, onClick: tableAction('dist') })], [sm({ id: 'fit', label: 'Tự vừa nội dung', icon: Table2, onClick: tableAction('fit') })])] },
-        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp hàng tiêu đề', icon: Rows3, onClick: tableAction('repeat') })], [sm({ id: 't2x', label: 'Chuyển bảng thành văn bản', icon: LetterText, onClick: openTableToText })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
+        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp lại hàng tiêu đề', icon: Rows3, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && isHdrRow(r); })(), tip: 'Hàng tiêu đề (từ hàng đầu tới hàng đang chọn) hiện lại ở đầu mỗi trang khi bảng chạy sang trang sau. Bấm lần nữa để bỏ.', onClick: tableAction('repeat') })], [sm({ id: 'rowsplit', label: 'Cho phép hàng ngắt qua trang', icon: SeparatorHorizontal, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && r.dataset.nosplit !== '1'; })(), tip: 'Bật (mặc định như Word): hàng cao vắt qua cuối trang thì chữ trong hàng chạy tiếp sang trang sau. Tắt: cả hàng sang trang sau.', onClick: tableAction('nosplit') })], [sm({ id: 't2x', label: 'Chuyển bảng thành văn bản', icon: LetterText, onClick: openTableToText })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
       ] },
     );
   }
@@ -4259,6 +4289,27 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
   };
+  /** kéo con trỏ cột bảng trên thước = kéo đường kẻ cột (i = 0: cạnh trái bảng, cuối: cạnh phải; được tràn ra ngoài lề như Word) */
+  const tcolDrag = (e: React.MouseEvent, i: number) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const a = window.getSelection()?.anchorNode;
+    const el = (a?.nodeType === 1 ? a : a?.parentElement) as HTMLElement | null;
+    const t = el?.closest('td,th')?.closest<HTMLTableElement>('table');
+    if (!el || !t) return;
+    const gy = (e.currentTarget as HTMLElement).closest('.ruler')?.getBoundingClientRect().bottom ?? 0;
+    const cm = (px: number) => `${(Math.round((px / MM / 10) * 100) / 100).toLocaleString('vi-VN')} cm`;
+    beginColDrag(t, i, e.clientX, zoom / 100, {
+      shift: e.shiftKey,
+      onMove: (d) => {
+        const k = i === 0 ? 0 : i - 1;
+        setRulDrag({ x: colEdges(t)[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
+        const nt = rulerTable(el); if (nt) setRulT(nt);
+        const nr = rulerOf(el); if (nr) setRul(nr);
+      },
+      onEnd: (ch) => { setRulDrag(null); if (ch) afterChange(); },
+    });
+  };
   const RM = (kind: 'first' | 'hang' | 'left' | 'right', x: number, tip: string) => (
     <i className={'rm rm-' + kind} style={{ left: x }} title={tip} onMouseDown={(e) => rulerDrag(e, kind)} onDoubleClick={() => setDialog('para')}>
       <svg viewBox="0 0 10 9" preserveAspectRatio="none" aria-hidden="true"><path d={kind === 'first' ? 'M0.5,0.5 H9.5 V3.5 L5,8.5 L0.5,3.5 Z' : kind === 'left' ? 'M0.5,0.5 H9.5 V8.5 H0.5 Z' : 'M5,0.5 L9.5,5.5 V8.5 H0.5 V5.5 Z'} /></svg>
@@ -4281,6 +4332,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           return out;
         })()}
         <div className="ruler-margin r" style={{ width: mr }}><b className="rm-edge" title="Lề phải – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'mr')} onDoubleClick={() => setDialog('setup')} /></div>
+        {rulT && rulT.map((x, i) => (
+          <i key={'tc' + i} className={'rm-tcol' + (i === 0 || i === rulT.length - 1 ? ' edge' : '')} style={{ left: x }} title={i === 0 ? 'Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)' : i === rulT.length - 1 ? 'Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)' : 'Di chuyển cột bảng (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => tcolDrag(e, i)} />
+        ))}
         {rul && RM('first', rul.first, 'Thụt dòng đầu')}
         {rul && RM('hang', rul.left, 'Thụt treo')}
         {rul && RM('left', rul.left, 'Thụt lề trái')}

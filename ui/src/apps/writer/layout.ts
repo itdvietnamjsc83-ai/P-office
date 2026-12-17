@@ -105,6 +105,7 @@ let composing = false;
 export const setComposing = (v: boolean) => { composing = v; };
 
 export function clearPagination(ed: HTMLElement) {
+  ed.parentElement?.querySelectorAll(':scope > .pg-ovl').forEach((x) => x.remove()); // lớp phủ bảng chạy qua trang
   ed.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => {
     b.style.marginTop = b.dataset.omt ?? '';
     delete b.dataset.push;
@@ -243,9 +244,11 @@ const BLOCK_OWNER = 'p, li, h1, h2, h3, h4, h5, h6, td, th, .toc-row, .toc-h, bl
    toàn bộ tài liệu; với 100 trang là ~10 giây mỗi lần chia trang). Pha 1 chỉ ĐO (tọa độ tự nhiên, chưa chia trang)
    và lập kế hoạch bằng tọa độ ảo = tọa độ đo + tổng độ dời do các khoảng trống/đẩy đã lên kế hoạch ở trên;
    pha 2 GHI toàn bộ một lượt; pha 3 đo lại một lượt và hiệu chỉnh sai số dưới điểm ảnh (cộng dồn theo thứ tự). */
+/** grp/cell: khoảng trống, đẩy đoạn bên trong một ô của hàng bảng bị ngắt qua trang – các ô cùng hàng dời song song
+    (hiệu chỉnh ở pha 3 tính riêng từng ô, hàng cao thêm theo ô dời nhiều nhất); m0: lề trên gốc của đoạn bị đẩy */
 type PlanOp =
-  | { kind: 'gap'; node: Node; offset: number; height: number; target: number; gap?: HTMLElement }
-  | { kind: 'push'; el: HTMLElement; margin: number; target: number }
+  | { kind: 'gap'; node: Node; offset: number; height: number; target: number; gap?: HTMLElement; grp?: number; cell?: Element; pg?: number }
+  | { kind: 'push'; el: HTMLElement; margin: number; target: number; grp?: number; cell?: Element; m0?: number; pg?: number }
   | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement }
   | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement };
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
@@ -299,26 +302,99 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     shift += height;
     return true;
   };
-  /** Bảng vắt qua mép trang: như Word, các hàng còn vừa ở lại, hàng vắt mép và các hàng sau sang trang sau (chia lại tiếp nếu
-      bảng dài nhiều trang). Không cắt giữa các hàng của ô gộp dọc. Trả về false khi chính hàng đầu không vừa (đẩy cả bảng). */
+  /* Bảng vắt qua mép trang như Word: hàng cho phép ngắt (mặc định; không có w:cantSplit) chia theo dòng chữ trong từng ô –
+     phần còn lại của ô chạy tiếp ở đầu trang sau; hàng "không cho ngắt qua trang", hàng có ô gộp dọc, hàng tiêu đề thì cả hàng
+     sang trang sau. Hàng tiêu đề (w:tblHeader – các hàng đầu bảng) lặp lại ở đầu mỗi trang bảng chạy tiếp. Trả về false khi
+     ngay hàng đầu (hoặc hàng ngay sau hàng tiêu đề) không vừa → đẩy cả bảng. */
+  const reps: { table: HTMLTableElement; hdr: HTMLTableRowElement[]; pg: number }[] = [];
+  const bands: { grp: number; table: HTMLTableElement; row: HTMLTableRowElement; pg: number; hdr: boolean }[] = [];
+  let grpSeq = 0;
+  const CELL_BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, .caption';
+  const cellOwners = (c: HTMLTableCellElement) => Array.from(c.querySelectorAll<HTMLElement>(CELL_BLOCK)).filter((e) => e.closest('td, th') === c && !e.querySelector(CELL_BLOCK));
+  /** Lên kế hoạch ngắt một hàng qua (các) trang theo dòng chữ trong từng ô. false: không dòng nào của hàng vừa trang hiện tại */
+  const splitRow = (t: HTMLTableElement, row: HTMLTableRowElement, pg0: number, hdrH: number, hdr: HTMLTableRowElement[]): boolean => {
+    const grp = ++grpSeq;
+    const pend: { op: PlanOp; pg: number; ci: number }[] = [];
+    let anyFit = false, oldMax = -Infinity, newMax = -Infinity;
+    const pages = new Set<number>();
+    Array.from(row.cells).forEach((cell, ci) => {
+      const ccs = getComputedStyle(cell);
+      const padT = (parseFloat(ccs.paddingTop) || 0) + (parseFloat(ccs.borderTopWidth) || 0);
+      let cs = 0; // độ dời riêng của ô này
+      const owners = cellOwners(cell);
+      for (const ow of owners.length ? owners : [cell]) {
+        let ls = linesOf(ow, fr, z);
+        // đoạn trống (chỗ ký tên, dòng cách) không có dòng chữ: cả đoạn là một dòng
+        if (!ls.length && ow !== cell) { const y = Y0(ow), h = Hh(ow); if (h > 0.5) ls = [{ top: y, bottom: y + h }]; }
+        let pushed = ow === cell; // ô không có đoạn: không đẩy được cả ô → chèn khoảng trống trước dòng
+        for (let j = 0; j < ls.length; j++) {
+          const L = ls[j];
+          oldMax = Math.max(oldMax, L.bottom + shift);
+          const vt = L.top + shift + cs, vb = L.bottom + shift + cs;
+          const pgL = Math.floor(vt / P);
+          const lim = pgL * P + o.pageH - B(pgL);
+          if (vb <= lim + 0.5 && vt <= lim) { if (pgL === pg0) anyFit = true; newMax = Math.max(newMax, vb); continue; }
+          const target = (pgL + 1) * P + T(pgL + 1) + hdrH + padT;
+          let d: number;
+          if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
+            const y = Y0(ow) + shift + cs; d = target - y;
+            if (d <= 0.5) { newMax = Math.max(newMax, vb); continue; }
+            const m0 = mt(ow);
+            pend.push({ op: { kind: 'push', el: ow, margin: m0 + d, target, grp, cell, m0, pg: pgL }, pg: pgL, ci });
+            pushed = true;
+          } else {
+            const pos = positionOfLine(ow, L.top, fr, z);
+            if (!pos) { newMax = Math.max(newMax, vb); continue; }
+            d = Math.max(0, target - vt);
+            pend.push({ op: { kind: 'gap', node: pos.node, offset: pos.offset, height: d, target, grp, cell, pg: pgL }, pg: pgL, ci });
+          }
+          cs += d; pages.add(pgL);
+          newMax = Math.max(newMax, vb + d);
+        }
+      }
+    });
+    if (!anyFit || !pend.length) return false;
+    pend.sort((a, b) => a.pg - b.pg || a.ci - b.ci);
+    for (const x of pend) ops.push(x.op);
+    for (const pg of pages) { bands.push({ grp, table: t, row, pg, hdr: hdrH > 0 }); if (hdrH > 0) reps.push({ table: t, hdr, pg: pg + 1 }); }
+    shift += Math.max(0, newMax - oldMax); // hàng cao thêm theo ô dời nhiều nhất
+    return true;
+  };
   const splitTable = (t: HTMLTableElement): boolean => {
     const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
     if (!rows.length) return false;
-    const okBefore = rows.map(() => true);
-    rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) okBefore[ri + k] = false; }));
+    // hàng tiêu đề lặp lại: các hàng đầu bảng có mọi ô đánh dấu tiêu đề (w:tblHeader) hoặc nằm trong thead
+    let hn = 0; while (hn < rows.length && (rows[hn].parentElement?.tagName === 'THEAD' || (rows[hn].cells.length > 0 && Array.from(rows[hn].cells).every((c) => c.dataset.hdr === '1')))) hn++;
+    if (hn >= rows.length) hn = 0;
+    const hdr = rows.slice(0, hn);
+    const okBefore = rows.map((_, i) => i > hn || i === 0); // không ngắt giữa/ngay sau hàng tiêu đề
+    const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
+    rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
+    const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
+    const splitOk = (ri: number) => ri >= hn && rows[ri].dataset.nosplit !== '1' && !spans[ri] && !covered[ri] && !composing;
     const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
+    const hdrH = hn ? hgt.slice(0, hn).reduce((a, b) => a + b, 0) : 0;
+    const pgT = Math.floor((top0[0] + shift) / P);
     for (let ri = 0; ri < rows.length; ri++) {
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = Math.floor(vt / P);
       const lim = pgR * P + o.pageH - B(pgR);
       if (vb <= lim + 0.5 && vt <= lim) continue;
+      // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
+      if (splitOk(ri) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr)) continue;
       let k = ri; while (k > 0 && !okBefore[k]) k--;
       if (k === 0) return false;
       const vtk = top0[k] + shift; const pgk = Math.floor(vtk / P);
-      if (vtk <= pgk * P + T(pgk) + 1) continue; // hàng đã ở đầu trang mà vẫn cao hơn trang: để nguyên
-      const target = (pgk + 1) * P + T(pgk + 1);
+      if (vtk <= pgk * P + T(pgk) + (pgk > pgT ? hdrH : 0) + 1) { // hàng đã ở đầu trang mà vẫn cao hơn trang
+        // (như Word: hàng "không cho ngắt" mà cao hơn cả trang thì vẫn phải ngắt)
+        if (k >= hn && !spans[k] && !covered[k] && !composing && splitRow(t, rows[k], pgk, hdrH, hdr)) { ri = k; continue; }
+        continue;
+      }
+      const target = (pgk + 1) * P + T(pgk + 1) + hdrH;
       const height = target - vtk;
-      if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; }
+      if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; if (hn) reps.push({ table: t, hdr, pg: pgk + 1 }); }
+      // hàng sang trang mới mà vẫn cao hơn cả trang (kể cả hàng "không cho ngắt", như Word): ngắt tiếp ngay tại chỗ mới
+      if (hgt[k] > usable(pgk + 1) - hdrH + 0.5 && k >= hn && !spans[k] && !covered[k] && !composing) splitRow(t, rows[k], pgk + 1, hdrH, hdr);
       ri = k;
     }
     return true;
@@ -461,15 +537,29 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     }
     return null;
   };
+  // các ô của một hàng bị ngắt dời song song: hiệu chỉnh riêng từng ô (trừ phần đã hiệu chỉnh trước đó của chính ô đó),
+  // hết hàng thì mọi thứ phía dưới dời theo ô dời nhiều nhất
+  let gid = 0, gBase = 0, gMax = 0;
+  const cellCum = new Map<Element, number>();
+  const endGroup = () => { if (gid) { cum = gBase + gMax; gid = 0; cellCum.clear(); } };
   for (const op of ops) {
+    const g = op.kind === 'gap' || op.kind === 'push' ? op.grp : undefined;
+    if ((g ?? 0) !== gid) { endGroup(); if (g) { gid = g; gBase = cum; gMax = 0; } }
     let d = 0;
     if (op.kind === 'gap') { if (!op.gap) continue; const t = topAfter(op.gap); if (t === null) continue; d = op.target - t; }
     else if (op.kind === 'push') d = op.target - Y0(op.el);
     else if (op.kind === 'trgap') { if (!op.gap) continue; d = op.target - Y0(op.row); }
     else if (op.next) d = op.goal - Y0(op.next);
+    if (g && (op.kind === 'gap' || op.kind === 'push') && op.cell) {
+      const cc = cellCum.get(op.cell) ?? 0;
+      d -= gBase + cc;
+      if (Math.abs(d) > 0.5) { fixes.push({ op, d }); cellCum.set(op.cell, cc + d); gMax = Math.max(gMax, cc + d); }
+      continue;
+    }
     d -= cum;
     if (Math.abs(d) > 0.5) { fixes.push({ op, d }); cum += d; }
   }
+  endGroup();
   for (const { op, d } of fixes) {
     if (op.kind === 'gap' && op.gap) op.gap.style.height = Math.max(0, parseFloat(op.gap.style.height) + d).toFixed(2) + 'px';
     else if (op.kind === 'push') op.el.style.marginTop = parseFloat(op.el.style.marginTop) + d + 'px';
@@ -477,6 +567,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     else if (op.kind === 'trgap' && op.gap) op.gap.style.height = Math.max(0, parseFloat(op.gap.style.height) + d).toFixed(2) + 'px';
   }
   if (fixes.length) fr = flow.getBoundingClientRect(); // cuộn bù sau khi hiệu chỉnh (như trên)
+  if (reps.length || bands.length) tableOverlay(flow, ed, fr, z, P, o, T, ops, bands, reps);
   const last = blocks[blocks.length - 1];
   const end = last ? Y0(last) + Hh(last) : 0;
   restoreSel(ed, sel);
@@ -635,4 +726,73 @@ export function changeCaseInSelection(mode: CaseMode | 'cycle'): CaseMode | null
   s.removeAllRanges();
   s.addRange(r);
   return m;
+}
+
+/* Lớp phủ khi bảng chạy qua trang (pha 4, sau khi đã đo lại): hàng tiêu đề lặp lại ở đầu trang và "mặt nạ" che đường viền
+   dọc của hàng bị ngắt chỗ lề dưới – khe giữa hai trang – lề trên, vẽ viền dưới phần hàng ở trang trước và viền trên phần hàng
+   ở trang sau như Word. Nằm trong .body-flow ngoài .ed (không sửa, không lưu, không lẫn vào chữ/tìm kiếm/hoàn tác của tài liệu). */
+function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number, P: number, o: PaginateOpts, T: (pg: number) => number,
+  ops: PlanOp[], bands: { grp: number; table: HTMLTableElement; row: HTMLTableRowElement; pg: number; hdr: boolean }[], reps: { table: HTMLTableElement; hdr: HTMLTableRowElement[]; pg: number }[]) {
+  const edR = fr; // lớp phủ đặt trong .body-flow: tọa độ theo khung .body-flow
+  const eTop = 0;
+  const ovl = document.createElement('div');
+  ovl.className = 'ed pg-ovl'; // ngoài vùng soạn thảo (không lẫn vào chữ, bảng của tài liệu), vẫn nhận kiểu bảng .ed td
+  ovl.contentEditable = 'false';
+  ovl.setAttribute('aria-hidden', 'true');
+  ovl.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:0;min-height:0;pointer-events:none;z-index:1';
+  const sheet = flow.parentElement?.querySelector<HTMLElement>('.sheet');
+  const pageBg = sheet ? getComputedStyle(sheet).backgroundColor : '#ffffff';
+  let gapBg = '#e5e7eb';
+  for (let e = flow.parentElement; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) { gapBg = c; break; } }
+  const line = (w: string, st: string, c: string) => (parseFloat(w) > 0 && st !== 'none' && st !== 'hidden' ? `${w} ${st} ${c}` : 'none');
+  for (const b of bands) {
+    let y1 = -Infinity;
+    for (const op of ops) {
+      if ((op.kind !== 'gap' && op.kind !== 'push') || op.grp !== b.grp || op.pg !== b.pg) continue;
+      const y = op.kind === 'gap' ? (op.gap ? (op.gap.getBoundingClientRect().top - fr.top) / z : -Infinity)
+        : (op.el.getBoundingClientRect().top - fr.top) / z - (parseFloat(op.el.style.marginTop) || 0) + (op.m0 ?? 0);
+      y1 = Math.max(y1, y);
+    }
+    const limit = b.pg * P + o.pageH - (o.bottomAt?.(b.pg) ?? o.bottom);
+    if (!isFinite(y1)) y1 = limit;
+    y1 = Math.min(y1, limit);
+    const y2 = (b.pg + 1) * P + T(b.pg + 1);
+    if (y2 - y1 < 1) continue;
+    const tr = b.table.getBoundingClientRect();
+    const c0 = b.row.cells[0]; const cs = c0 ? getComputedStyle(c0) : null;
+    const m = document.createElement('div');
+    const a1 = b.pg * P + o.pageH - y1, a2 = (b.pg + 1) * P - y1;
+    m.className = 'pg-mask';
+    m.style.cssText = `position:absolute;box-sizing:border-box;left:${(tr.left - edR.left) / z - 1}px;width:${tr.width / z + 2}px;top:${y1 - eTop}px;height:${y2 - y1}px;`
+      + `background:linear-gradient(to bottom, ${pageBg} 0px, ${pageBg} ${a1}px, ${gapBg} ${a1}px, ${gapBg} ${a2}px, ${pageBg} ${a2}px);`
+      + (cs ? `border-top:${line(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor)};${b.hdr ? '' : `border-bottom:${line(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor)};`}` : '');
+    ovl.appendChild(m);
+  }
+  const done = new Set<string>();
+  for (const r of reps) {
+    const key = r.pg + '|' + Array.prototype.indexOf.call(ed.querySelectorAll('table'), r.table);
+    if (done.has(key) || !r.hdr.length) continue;
+    done.add(key);
+    const y = r.pg * P + T(r.pg);
+    const tb = r.table.cloneNode(false) as HTMLTableElement;
+    tb.removeAttribute('id');
+    const body = document.createElement('tbody');
+    for (const row of r.hdr) {
+      const c = row.cloneNode(true) as HTMLTableRowElement;
+      c.querySelectorAll('.pg-gap').forEach((x) => x.remove());
+      c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+      Array.from(c.cells).forEach((cell, i) => {
+        const rc = row.cells[i]?.getBoundingClientRect();
+        if (rc) { cell.style.width = rc.width / z + 'px'; cell.style.height = rc.height / z + 'px'; cell.style.boxSizing = 'border-box'; }
+      });
+      body.appendChild(c);
+    }
+    tb.appendChild(body);
+    const tr = r.table.getBoundingClientRect();
+    tb.style.position = 'absolute'; tb.style.left = (tr.left - edR.left) / z + 'px'; tb.style.top = y - eTop + 'px';
+    tb.style.width = tr.width / z + 'px'; tb.style.margin = '0'; tb.style.tableLayout = 'fixed'; tb.style.background = pageBg;
+    tb.classList.add('pg-hdr');
+    ovl.appendChild(tb);
+  }
+  if (ovl.childNodes.length) flow.appendChild(ovl);
 }

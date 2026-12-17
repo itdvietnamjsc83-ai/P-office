@@ -221,12 +221,125 @@ export function autofit(t: HTMLTableElement) {
   t.style.width = '';
 }
 
+/* ---------- kéo đường kẻ cột, cạnh bảng, đường kẻ hàng như Word ----------
+   Word: kéo đường kẻ trong = đổi hai cột kề nhau (bảng giữ bề rộng), giữ Shift = chỉ đổi cột bên trái (bảng rộng/hẹp theo);
+   kéo cạnh trái/phải = đổi cột đầu/cuối, bảng được tràn ra ngoài lề (tới mép giấy); kéo đường kẻ hàng = chiều cao tối thiểu của hàng. */
+const MINW = 18; // px – cột hẹp nhất khi kéo
+/** mép các cột (tọa độ màn hình) theo hàng có nhiều ô nhất */
+export function colEdges(t: HTMLTableElement): number[] {
+  const rows = rowsOf(t);
+  const r = t.getBoundingClientRect();
+  const ref = rows.reduce<HTMLTableRowElement | undefined>((a, b) => (!a || b.cells.length > a.cells.length ? b : a), undefined);
+  if (!ref || !ref.cells.length) return [r.left, r.right];
+  const xs = Array.from(ref.cells).map((c) => c.getBoundingClientRect().left);
+  xs[0] = Math.min(xs[0], r.left);
+  xs.push(r.right);
+  return xs;
+}
+/** khung trang giấy chứa bảng – giới hạn kéo tràn lề */
+const pageBox = (t: HTMLElement) => t.closest<HTMLElement>('.body-sec, .page')?.getBoundingClientRect();
+/** độ cao phân trang thêm vào hàng (khoảng sang trang, đoạn bị đẩy) – để tính chiều cao thật của hàng */
+const pageExtra = (row: HTMLTableRowElement) => Math.max(0, ...Array.from(row.cells).map((c) => {
+  let s = 0;
+  c.querySelectorAll<HTMLElement>('.pg-gap').forEach((g) => (s += g.getBoundingClientRect().height));
+  c.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => (s += Math.max(0, (parseFloat(b.style.marginTop) || 0) - (parseFloat(b.dataset.omt ?? '') || 0))));
+  return s;
+}));
+export type ColDragInfo = { widths: number[]; i: number; dx: number };
+/** Bắt đầu kéo mép cột i (0 = cạnh trái bảng, n = cạnh phải). Trả về hàm hủy. */
+export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: number, o: { shift?: boolean; onMove?: (d: ColDragInfo) => void; onEnd?: (changed: boolean) => void } = {}) {
+  const xs = colEdges(t);
+  const widths = xs.slice(1).map((x, k) => (x - xs[k]) / zf);
+  const n = widths.length;
+  const ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
+  const pb = pageBox(t), tr = t.getBoundingClientRect();
+  const roomL = pb ? Math.max(0, (tr.left - pb.left) / zf) : 1e5;
+  const roomR = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5;
+  let cols: HTMLElement[] | null = null;
+  let changed = false;
+  const freeze = () => {
+    // cố định độ rộng cột bằng colgroup (như Word khi kéo: bảng chuyển sang độ rộng cố định)
+    t.querySelector(':scope > colgroup')?.remove();
+    const cg = document.createElement('colgroup');
+    widths.forEach((w) => { const c = document.createElement('col'); c.style.width = w + 'px'; cg.appendChild(c); });
+    t.prepend(cg);
+    t.style.tableLayout = 'fixed';
+    if (i === 0) { t.style.marginLeft = ml0 + 'px'; t.style.marginRight = ''; } // kéo cạnh trái: bảng thụt theo lề (bỏ căn giữa/phải)
+    cols = Array.from(cg.children) as HTMLElement[];
+    // viền ngoài (gộp viền) làm bảng rộng hơn tổng cột ~1px: trừ vào cột cuối để kéo nhiều lần bảng không nở dần
+    const sum = widths.reduce((a, b) => a + b, 0);
+    t.style.width = sum + 'px';
+    const extra = t.getBoundingClientRect().width / zf - sum;
+    if (Math.abs(extra) > 0.2 && Math.abs(extra) < 6 && widths[n - 1] - extra > MINW) { widths[n - 1] -= extra; cols[n - 1].style.width = widths[n - 1] + 'px'; t.style.width = sum - extra + 'px'; }
+  };
+  const mm = (ev: MouseEvent) => {
+    ev.preventDefault();
+    let dx = (ev.clientX - x0) / zf;
+    if (!cols && Math.abs(dx) < 1) return;
+    if (!cols) freeze();
+    const w = widths.slice();
+    if (i <= 0) { dx = Math.max(-roomL, Math.min(widths[0] - MINW, dx)); w[0] = widths[0] - dx; t.style.marginLeft = ml0 + dx + 'px'; }
+    else if (i >= n) { dx = Math.max(MINW - widths[n - 1], Math.min(roomR, dx)); w[n - 1] = widths[n - 1] + dx; }
+    else if (o.shift) { dx = Math.max(MINW - widths[i - 1], Math.min(roomR, dx)); w[i - 1] = widths[i - 1] + dx; }
+    else { dx = Math.max(MINW - widths[i - 1], Math.min(widths[i] - MINW, dx)); w[i - 1] = widths[i - 1] + dx; w[i] = widths[i] - dx; }
+    w.forEach((v, k) => (cols![k].style.width = Math.round(v * 100) / 100 + 'px'));
+    t.style.width = Math.round(w.reduce((a, b) => a + b, 0) * 100) / 100 + 'px';
+    changed = Math.abs(dx) >= 0.5;
+    o.onMove?.({ widths: w, i, dx });
+  };
+  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); o.onEnd?.(changed); };
+  window.addEventListener('mousemove', mm, true);
+  window.addEventListener('mouseup', up, true);
+  return up;
+}
+/** kéo đường kẻ dưới của hàng: đặt chiều cao tối thiểu (Word: Chiều cao hàng – Ít nhất) */
+export function beginRowDrag(row: HTMLTableRowElement, y0: number, zf: number, o: { onMove?: (h: number) => void; onEnd?: (changed: boolean) => void } = {}) {
+  const h0 = (row.getBoundingClientRect().height - pageExtra(row)) / zf;
+  let changed = false;
+  const mm = (ev: MouseEvent) => {
+    ev.preventDefault();
+    const dy = (ev.clientY - y0) / zf;
+    if (!changed && Math.abs(dy) < 1) return;
+    changed = true;
+    const h = Math.max(8, Math.round((h0 + dy) * 4) / 4);
+    row.style.height = h + 'px';
+    o.onMove?.(h);
+  };
+  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); o.onEnd?.(changed); };
+  window.addEventListener('mousemove', mm, true);
+  window.addEventListener('mouseup', up, true);
+}
+/** kéo nút bốn mũi tên: dời bảng sang trái/phải (thụt bảng, được tràn lề tới mép giấy). Trả về true nếu có dời. */
+export function beginTableMove(t: HTMLTableElement, x0: number, zf: number, o: { onEnd?: (moved: boolean) => void } = {}) {
+  const ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
+  const pb = pageBox(t), tr = t.getBoundingClientRect();
+  const roomL = pb ? Math.max(0, (tr.left - pb.left) / zf) : 1e5;
+  const roomR = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5;
+  const st0 = { ml: t.style.marginLeft, mr: t.style.marginRight };
+  let moved = false;
+  const mm = (ev: MouseEvent) => {
+    ev.preventDefault();
+    const dx = Math.max(-roomL, Math.min(roomR, (ev.clientX - x0) / zf));
+    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+    moved = true;
+    t.style.marginLeft = Math.round((ml0 + dx) * 100) / 100 + 'px';
+    t.style.marginRight = '';
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true);
+    if (!moved) { t.style.marginLeft = st0.ml; t.style.marginRight = st0.mr; }
+    o.onEnd?.(moved);
+  };
+  window.addEventListener('mousemove', mm, true);
+  window.addEventListener('mouseup', up, true);
+}
+
 /* ---------- lớp phủ tương tác ---------- */
 type Geo = { el: HTMLTableElement; x: number; y: number; w: number; h: number; cols: number[]; rows: number[] };
 
 export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange: () => void; disabled?: boolean }) {
   const [g, setG] = useState<Geo | null>(null);
-  const drag = useRef<null | { kind: 'col' | 'size'; i: number; startX: number; startY: number; widths: number[]; tw: number; th: number }>(null);
+  const drag = useRef<null | { kind: 'col' | 'row' | 'move' | 'size'; i: number; startX: number; startY: number; widths: number[]; tw: number; th: number }>(null);
   const anchor = useRef<{ kind: 'row' | 'col'; i: number } | null>(null);
 
   const measure = (t: HTMLTableElement): Geo | null => {
@@ -278,31 +391,37 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
   const zf = p.zoom / 100;
 
   const startColDrag = (i: number, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    const widths = g.cols.slice(1).map((x, k) => (x - g.cols[k]) / zf);
-    drag.current = { kind: 'col', i, startX: e.clientX, startY: e.clientY, widths, tw: g.w / zf, th: g.h / zf };
     const t = g.el;
-    // cố định độ rộng cột bằng colgroup
-    t.querySelector('colgroup')?.remove();
-    const cg = document.createElement('colgroup');
-    widths.forEach((w) => { const c = document.createElement('col'); c.style.width = w + 'px'; cg.appendChild(c); });
-    t.prepend(cg);
-    t.style.tableLayout = 'fixed';
-    t.style.width = widths.reduce((a, b) => a + b, 0) + 'px';
-    const mm = (ev: MouseEvent) => {
-      const d = drag.current!;
-      const dx = (ev.clientX - d.startX) / zf;
-      const a = Math.max(24, d.widths[i - 1] + dx);
-      const b = Math.max(24, d.widths[i] - (a - d.widths[i - 1]));
-      const cs = cg.querySelectorAll('col');
-      (cs[i - 1] as HTMLElement).style.width = a + 'px';
-      (cs[i] as HTMLElement).style.width = b + 'px';
-      setG(measure(t));
-    };
-    const up = () => { drag.current = null; window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); refresh(); };
-    window.addEventListener('mousemove', mm);
-    window.addEventListener('mouseup', up);
+    drag.current = { kind: 'col', i, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
+    beginColDrag(t, i, e.clientX, zf, {
+      shift: e.shiftKey,
+      onMove: () => setG(measure(t)),
+      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
+    });
+  };
+  const startRowDrag = (k: number, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const t = g.el, row = rowsOf(t)[k];
+    if (!row) return;
+    drag.current = { kind: 'row', i: k, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
+    beginRowDrag(row, e.clientY, zf, {
+      onMove: () => setG(measure(t)),
+      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
+    });
+  };
+  const startMove = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const t = g.el;
+    drag.current = { kind: 'move', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
+    beginTableMove(t, e.clientX, zf, {
+      onEnd: (moved) => { drag.current = null; if (moved) refresh(); else selectTable(t); },
+    });
   };
   const startSizeDrag = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -356,7 +475,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
 
   return (
     <div className="tt-layer">
-      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Chọn cả bảng" onMouseDown={(e) => e.preventDefault()} onClick={() => selectTable(g.el)}>
+      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Chọn cả bảng (kéo sang trái/phải để dời bảng)" onMouseDown={startMove}>
         {/* mũi tên bốn hướng vẽ cân giữa ô 15×15 */}
         <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
           <path d="M6.5 2.2v8.6M2.2 6.5h8.6" stroke="currentColor" strokeWidth="1.1" />
@@ -386,9 +505,13 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
           <i className="tt-hot" />
         </div>
       ))}
-      {/* kéo đường kẻ cột */}
-      {g.cols.slice(1, -1).map((x, k) => (
-        <div key={'cr' + k} className="tt-colresize" style={{ left: x - 3, top: g.y, height: g.h }} title="Kéo để đổi độ rộng cột" onMouseDown={(e) => startColDrag(k + 1, e)} />
+      {/* kéo đường kẻ hàng (chiều cao tối thiểu của hàng) */}
+      {g.rows.slice(1).map((y, k) => (
+        <div key={'rr' + k} className="tt-rowresize" style={{ left: g.x + 4, top: y - 3, width: Math.max(0, g.w - 8) }} title="Kéo để đổi chiều cao hàng" onMouseDown={(e) => startRowDrag(k, e)} />
+      ))}
+      {/* kéo đường kẻ cột và hai cạnh bảng (được tràn ra ngoài lề như Word; giữ Shift: chỉ đổi cột bên trái) */}
+      {g.cols.map((x, k) => (
+        <div key={'cr' + k} className={'tt-colresize' + (k === 0 ? ' edge-l' : k === g.cols.length - 1 ? ' edge-r' : '')} style={{ left: x - 3, top: g.y, height: g.h }} title={k === 0 ? 'Kéo cạnh trái bảng (được kéo ra ngoài lề)' : k === g.cols.length - 1 ? 'Kéo cạnh phải bảng (được kéo ra ngoài lề)' : 'Kéo để đổi độ rộng cột (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => startColDrag(k, e)} />
       ))}
     </div>
   );

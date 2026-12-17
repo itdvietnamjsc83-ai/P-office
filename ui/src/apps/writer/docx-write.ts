@@ -37,6 +37,8 @@ type Ctx = {
   existingNums: Set<string>;
   fnUsed: number; cmts: { id: number; key: string }[]; revId: number;
   textWidthTw: number;
+  /** chế độ tương thích của tệp đích (< 15: w:tblInd tính tới chữ ô đầu) */
+  compat?: number;
   mediaN: number; ctDefaults: Set<string>;
   bookmarkId: number;
   rsidSeed: string;
@@ -524,11 +526,19 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   const tblBorders = cellBorders(st, 'tblBorders') || (styleId || tbl.hasAttribute('data-nb') ? '' : (() => { const td = rows[0].children[0] as HTMLElement | undefined; const b = td ? cellBorders(td.style, 'tblBorders') : ''; return b ? b.replace('</w:tblBorders>', '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>') : '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>'; })());
   const jc = st.marginLeft === 'auto' ? (st.marginRight === 'auto' ? 'center' : 'right') : undefined;
   const bg = cssColorHex(st.backgroundColor);
-  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`;
+  // thụt bảng (kéo cạnh trái/nút dời bảng, kể cả tràn ra lề trái – số âm) → w:tblInd
+  // Word trước 2013 (chế độ tương thích < 15) đo tới chữ ô đầu → cộng lề trái của ô (đọc vào là data-indb; bảng mới: 108 tw)
+  const nested = !!tbl.parentElement?.closest('td, th');
+  const indb = jc || nested ? 0 : tbl.dataset.indb ? +tbl.dataset.indb || 0 : (c.compat ?? 15) < 15 ? 108 : 0;
+  const indPt = !jc && st.marginLeft && st.marginLeft !== 'auto' ? cssLenPt(st.marginLeft) ?? 0 : 0;
+  const indTw = ptToTw(indPt) + indb;
+  const tblInd = indTw ? `<w:tblInd w:w="${indTw}" w:type="dxa"/>` : '';
+  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}${tblInd}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`;
   const tblGrid = `<w:tblGrid>${grid.map((g) => `<w:gridCol w:w="${g}"/>`).join('')}</w:tblGrid>`;
   // rowspan → vMerge
   const open: { left: number; cell: HTMLElement; span: number }[] = []; // ô đang mở rộng theo cột lưới
   const trs: string[] = [];
+  let hdrRun = false;
   rows.forEach((tr, ri) => {
     const tcs: string[] = [];
     let col = 0;
@@ -564,10 +574,13 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     }
     // cập nhật bộ đếm ô mở rộng sau mỗi hàng
     for (let i = open.length - 1; i >= 0; i--) { const o = open[i] as unknown as { n: number; cell: HTMLElement }; if (o.cell !== undefined && cells.includes(o.cell as HTMLElement)) continue; o.n = (o.n ?? 1) - 1; if (o.n <= 0) open.splice(i, 1); }
-    const isHdr = tr.parentElement?.tagName.toLowerCase() === 'thead' || (ri === 0 && cells.some((x) => x.getAttribute('data-hdr') === '1'));
+    // hàng tiêu đề lặp lại: các hàng liên tiếp từ đầu bảng (Word chỉ lặp khối hàng tiêu đề ở đầu bảng)
+    hdrRun = (ri === 0 || hdrRun) && (tr.parentElement?.tagName.toLowerCase() === 'thead' || cells.some((x) => x.getAttribute('data-hdr') === '1'));
+    const isHdr = hdrRun;
+    const noSplit = tr.getAttribute('data-nosplit') === '1';
     // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
     const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
-    const trPr = isHdr || hPt ? `<w:trPr>${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="atLeast"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
+    const trPr = isHdr || hPt || noSplit ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="atLeast"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
     trs.push(`<w:tr>${trPr}${tcs.join('')}</w:tr>`);
   });
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);
@@ -861,6 +874,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   charStyleIds = new Map((m.styles ?? []).filter((x) => kindOf(x) === 'linked').map((x) => [x.id, x.id + 'Char']));
   const c: Ctx = { m, lhf: fontLineFactor((m as unknown as { defaults?: { font?: string } }).defaults?.font), rels, nextRel: rels.length + 1, media: [], parts: {}, nums: [], absNums: [], nextNum, nextAbs, existingNums, fnUsed: 0, cmts: [], revId: 1000, textWidthTw, mediaN, ctDefaults: new Set(), bookmarkId: 100, rsidSeed: '' };
   if (!m.keep) rels.push({ id: 'rId1', type: REL('styles'), target: 'styles.xml' }, { id: 'rId2', type: REL('settings'), target: 'settings.xml' }, { id: 'rId3', type: REL('fontTable'), target: 'fontTable.xml' });
+  { const so = await text('word/settings.xml'); const mm = so?.match(/w:name="compatibilityMode"[^>]*?w:val="(\d+)"/) ?? so?.match(/w:val="(\d+)"[^>]*?w:name="compatibilityMode"/); c.compat = so ? (mm ? +mm[1] : 0) : 15; }
   c.nextRel = rels.length + 1;
 
   // --- thân ---
