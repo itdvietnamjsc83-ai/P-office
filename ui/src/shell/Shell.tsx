@@ -117,42 +117,61 @@ export function Shell(p: ShellProps) {
   // Chụm/mở hai ngón trên bàn di chuột macOS (gesture* của WebKit; Chromium gửi wheel + ctrlKey) cũng thu phóng tài liệu.
   const wsRef = useRef<HTMLElement>(null);
   const zoomRef = useRef(p.zoom);
-  zoomRef.current = p.zoom;
+  // chỉ nhận lại giá trị khi mức thu phóng thật sự đổi: lần vẽ lại khác (giữa hai khung hình khi đang chụm) không được kéo lùi về mức cũ
+  const zoomProp = useRef(p.zoom);
+  if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; zoomRef.current = p.zoom; }
   useEffect(() => {
     const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]'); };
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
-    let acc = 0;
+    // Gộp mọi lần đổi trong một khung hình (rAF): bàn di chuột Mac gửi 60–120 sự kiện/giây, vẽ lại mỗi sự kiện gây giật.
+    let want = 0, raf = 0;
+    const apply = (z: number) => {
+      want = clamp(z); zoomRef.current = want;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; p.setZoom(want); });
+    };
+    let acc = 0, gesturing = false, zf = NaN;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       if (!shown()) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
       e.stopImmediatePropagation();
-      // bàn di chuột gửi nhiều bước nhỏ: cộng dồn rồi mới đổi 10%
-      acc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      if (Math.abs(acc) < 40 && Math.abs(e.deltaY) < 40) return;
+      if (gesturing) return; // WebKit đang gửi gesture* cho cùng thao tác chụm → tránh phóng hai lần
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      // Chụm hai ngón trên bàn di chuột (ctrlKey + bước nhỏ, lẻ): phóng liền mạch theo tỷ lệ như Word/Safari, không nhảy bậc 10%
+      if (e.ctrlKey && !e.metaKey && Math.abs(dy) < 50 && (dy % 1 !== 0 || Math.abs(dy) < 10)) {
+        // giữ phần lẻ giữa các sự kiện (làm tròn mỗi bước sẽ mất dần độ phóng khi chụm chậm)
+        const cur = Math.round(zf) === zoomRef.current ? zf : zoomRef.current;
+        zf = Math.max(25, Math.min(300, cur * Math.exp(-dy / 100)));
+        apply(zf);
+        return;
+      }
+      // con lăn chuột / Ctrl+cuộn hai ngón: bậc 10% như Office (cộng dồn các bước nhỏ)
+      acc += dy;
+      if (Math.abs(acc) < 40 && Math.abs(dy) < 40) return;
       const step = acc < 0 ? 10 : -10; acc = 0;
-      p.setZoom(clamp(Math.round((zoomRef.current + step) / 10) * 10));
+      apply(Math.round((zoomRef.current + step) / 10) * 10);
     };
     const block = (e: Event) => { e.preventDefault(); if (shown()) e.stopImmediatePropagation(); };
     const blockMw = (e: Event) => { if ((e as WheelEvent).ctrlKey || (e as WheelEvent).metaKey) block(e); };
     let base = 100;
-    const gStart = (e: Event) => { block(e); base = zoomRef.current; };
-    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown() && sc) p.setZoom(clamp(base * sc)); };
+    const gStart = (e: Event) => { block(e); base = zoomRef.current; gesturing = true; };
+    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown() && sc) apply(base * sc); };
+    const gEnd = (e: Event) => { block(e); gesturing = false; };
     const onCmd = (e: Event) => {
       if (!shown()) return;
       const d = (e as CustomEvent<number | 'reset'>).detail;
-      p.setZoom(d === 'reset' ? 100 : clamp(Math.round((zoomRef.current + d) / 10) * 10));
+      apply(d === 'reset' ? 100 : Math.round((zoomRef.current + d) / 10) * 10);
     };
     const opt = { capture: true, passive: false } as AddEventListenerOptions;
     window.addEventListener('wheel', onWheel, opt);
     window.addEventListener('mousewheel', blockMw, opt);
     window.addEventListener('gesturestart', gStart, opt);
     window.addEventListener('gesturechange', gChange, opt);
-    window.addEventListener('gestureend', block, opt);
+    window.addEventListener('gestureend', gEnd, opt);
     window.addEventListener('po-zoom', onCmd);
     return () => {
       window.removeEventListener('wheel', onWheel, opt); window.removeEventListener('mousewheel', blockMw, opt);
-      window.removeEventListener('gesturestart', gStart, opt); window.removeEventListener('gesturechange', gChange, opt); window.removeEventListener('gestureend', block, opt);
+      window.removeEventListener('gesturestart', gStart, opt); window.removeEventListener('gesturechange', gChange, opt); window.removeEventListener('gestureend', gEnd, opt); cancelAnimationFrame(raf);
       window.removeEventListener('po-zoom', onCmd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

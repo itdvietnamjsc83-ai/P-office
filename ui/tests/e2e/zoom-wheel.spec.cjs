@@ -43,10 +43,35 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.ok(Math.abs(sz[0] - (await pct()) / 100) < 0.01, `tài liệu được phóng đúng tỉ lệ (${JSON.stringify(sz)})`);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' })));
 
+  await page.waitForTimeout(150);
+
   step('Menu Xem › Phóng to/Thu nhỏ của vỏ (sự kiện po-zoom) thu phóng tài liệu đang mở');
   const z1 = await pct();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 10 })));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 10 }))); await page.waitForTimeout(100);
   expect.equal(await pct(), z1 + 10);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' })));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }))); await page.waitForTimeout(100);
   expect.equal(await pct(), 100);
+
+  step('Chụm hai ngón trên bàn di chuột MacBook (wheel + ctrlKey, bước nhỏ lẻ, ~120 sự kiện/giây): phóng liền mạch, mỗi khung hình vẽ lại tối đa một lần');
+  const pinch = (dy, n) => page.evaluate(async ({ dy, n }) => {
+    const t = document.querySelector('.body-ed'); const r = t.getBoundingClientRect();
+    let frames = 0, changes = 0, last = document.querySelector('.st-pct').textContent; let on = true;
+    const mo = new MutationObserver(() => { const v = document.querySelector('.st-pct').textContent; if (v !== last) { changes++; last = v; } });
+    mo.observe(document.querySelector('.st-pct'), { childList: true, characterData: true, subtree: true });
+    const tick = () => { frames++; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const seen = [];
+    for (let i = 0; i < n; i++) {
+      t.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, ctrlKey: true, bubbles: true, cancelable: true, clientX: r.left + 50, clientY: r.top + 20 }));
+      if (i % 2) await new Promise((ok) => setTimeout(ok, 8)); // 2 sự kiện mỗi ~8 ms
+      seen.push(parseInt(document.querySelector('.st-pct').textContent, 10));
+    }
+    await new Promise((ok) => setTimeout(ok, 120)); on = false; mo.disconnect();
+    return { end: parseInt(document.querySelector('.st-pct').textContent, 10), changes, frames, seen };
+  }, { dy, n });
+  const p1 = await pinch(-1.7, 60);
+  expect.ok(p1.end > 100 && p1.end % 10 !== 0, `chụm mở: thu phóng liền mạch (không nhảy bậc 10%) – ${p1.end}%`);
+  expect.ok(Math.abs(p1.end - 100 * Math.exp(1.7 * 60 / 100)) <= 3, `tỉ lệ đúng theo độ chụm (${p1.end}%)`);
+  expect.ok(p1.changes <= p1.frames + 1, `vẽ lại tối đa mỗi khung hình một lần (${p1.changes} lần / ${p1.frames} khung)`);
+  const p2 = await pinch(1.7, 60);
+  expect.ok(Math.abs(p2.end - 100) <= 2, `chụm lại trở về ~100% (${p2.end}%)`);
 };
