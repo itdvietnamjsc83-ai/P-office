@@ -110,6 +110,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await endOf('#w');
   await page.keyboard.press('Alt+Equal');
   await page.waitForSelector(inp);
+  await page.waitForFunction((s) => document.activeElement === document.querySelector(s), inp);
   expect.equal((await eqs()).length, 4);
   await page.keyboard.press('Backspace');
   await page.waitForSelector(inp, { state: 'detached' });

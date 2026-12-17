@@ -1,4 +1,4 @@
-# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử)
+# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử 1.0.3)
 
 P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
 
@@ -62,6 +62,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - **Chép định dạng**: bấm một lần để chép cho một chỗ; bấm đúp để chép hàng loạt (bôi đen chỗ nào áp dụng ngay chỗ đó); bấm lại nút, Esc hoặc phím bất kỳ để dừng.
 - **Chèn › Chụp màn hình** chụp màn hình chính và chèn vào văn bản. Lần đầu trên macOS cần cho phép **Ghi màn hình** trong Cài đặt hệ thống.
 - **Xem › Cửa sổ mới** mở cửa sổ thứ hai của cùng tài liệu. **Xem › Chia đôi** chia hai ngăn. Hai bên đồng bộ với nhau.
+- Từ bản 1.0.3: **Chèn › Bảng › Chuyển văn bản thành bảng** (và Bố cục bảng › Chuyển thành văn bản), **Vẽ bảng** bằng bút, **Chèn › Phương trình**; **Thư tín** – Trộn thư từ tệp XLSX/CSV; **Tham chiếu › Chèn trích dẫn**, Quản lý nguồn, **Tài liệu tham khảo**; **Xem lại › So sánh** hai phiên bản hoặc Kết hợp bản rà soát; **Xem › Xem song song**; **Xem lại › Chặn tác giả**.
 
 **Sheet** (tab Trang đầu, Chèn, Bố cục trang, Công thức, Dữ liệu, Vẽ, Xem lại, Xem)
 
@@ -72,12 +73,15 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Bấm đúp đường chia giữa hai tiêu đề cột (hoặc hàng) để cột/hàng tự vừa khít nội dung; chọn nhiều cột/hàng hoặc cả trang tính trước thì tất cả cùng tự vừa. Giữ **Ctrl** (macOS: **⌘**) để chọn nhiều vùng ô rời nhau.
 - Ẩn hàng/cột: chọn hàng (hoặc cột), chuột phải vào số hàng › **Ẩn hàng** (**Ẩn cột**). Chỗ có hàng ẩn hiện đường kép giữa hai số hàng. Để hiện lại, chọn các hàng hai bên chỗ ẩn rồi chuột phải › **Hiện hàng**.
 
+- Từ bản 1.0.3: **Dữ liệu › Tổng phụ** và nút dàn ý 1-2-3; **Dữ liệu › Phân tích Giả định › Goal Seek**; **Xem lại › Bảo vệ sổ làm việc**, **Cho phép sửa vùng**; **Chèn › PivotTable** (ngăn Trường PivotTable, tab Phân tích/Thiết kế PivotTable, Slicer); **Chèn › Sparkline** (Đường, Cột, Thắng/Thua); **Xem › Dạng xem tùy chỉnh**; **Bố cục trang › Nền**; **Xem lại › Nhận xét mới** (Ctrl+Alt+M) – nhận xét dạng luồng có trả lời, Giải quyết, ngăn Nhận xét; ghi chú kiểu cũ ở **Xem lại › Ghi chú**.
+
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 
 - Bố cục, Slide Master, chủ đề, kích thước trang chiếu (16:9, 4:3…).
 - Hộp văn bản, hình, ảnh, bảng, biểu đồ, liên kết, nhận xét, ghi chú người thuyết trình.
 - Chuyển tiếp, hiệu ứng, phần (section), ẩn trang chiếu.
 - Trình chiếu (F5), chế độ người thuyết trình, bút vẽ và con trỏ laser khi trình chiếu.
+- Từ bản 1.0.3: **Chèn › Video** và **Chèn › Âm thanh** (tệp trên máy). Chọn video/âm thanh để có tab **Định dạng video** và **Phát lại**: Phát/Tạm dừng (Alt+P), Cắt video, Mờ dần, Âm lượng, Bắt đầu (Theo trình tự bấm, Tự động, Khi bấm vào), Phát toàn màn hình, Lặp lại, Phát qua các trang chiếu, **Phát ở nền**. Định dạng nên dùng: MP4 (H.264/AAC), MP3, M4A, WAV. Việc phát dùng bộ giải mã của hệ điều hành; trên Linux cần gói `gstreamer1.0-libav` để phát MP4. Tệp không phát được trên máy vẫn được chèn và giữ nguyên khi lưu, ứng dụng báo rõ định dạng nên đổi.
 
 ## 5. In và xuất PDF
 
@@ -203,7 +207,7 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 - PDF chưa có dấu trang (bookmark) theo đề mục.
 - Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
 - Chụp màn hình chưa hỗ trợ trên Linux.
-- Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ trộn thư, PivotTable, nhận xét dạng luồng).
+- Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ Mô hình 3D, Từ đồng nghĩa, PivotChart).
 - Trên Windows, kéo tệp từ Explorer vào cửa sổ mở được tệp nhưng lần Lưu đầu tiên sẽ hỏi nơi lưu. Mở bằng Ctrl+O hoặc bấm đúp tệp thì Lưu ghi đè đúng chỗ.
 - Tệp mở bị lệch hoặc thiếu nội dung: gửi tệp đó cho nhóm phát triển kèm ảnh chụp, đừng lưu đè lên bản gốc.
 - Dữ liệu riêng của ứng dụng (tự lưu, Gần đây, từ điển riêng, tùy chọn) nằm trong thư mục dữ liệu người dùng của hệ điều hành, gỡ ứng dụng không xóa tài liệu của bạn.

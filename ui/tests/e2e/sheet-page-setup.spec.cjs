@@ -40,7 +40,12 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.keyboard.type(' / ');
   await d2.locator('button[aria-label="Chèn tổng số trang"]').click();
   expect.equal(await d2.locator('textarea').nth(2).inputValue(), 'Trang &[Page] / &[Pages]', 'chèn mã tại con trỏ');
+  // chờ khung hình của lệnh chèn mã trước (đặt con trỏ sau mã) rồi mới bôi đen – máy bận thì khung đó tới muộn
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await frames();
   await d2.locator('textarea').nth(2).evaluate((t) => { t.focus(); t.setSelectionRange(0, 5); });
+  await frames();
+  expect.deepEqual(await d2.locator('textarea').nth(2).evaluate((t) => [t.selectionStart, t.selectionEnd]), [0, 5]);
   await d2.locator('button[aria-label="Định dạng chữ"]').click();
   await d2.locator('.hfc-fmt select').nth(1).selectOption('Bold');
   await d2.locator('.hfc-fmt button:has-text("Áp dụng")').click();

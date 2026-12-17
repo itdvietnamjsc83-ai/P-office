@@ -294,6 +294,7 @@ export function EqEditor(p: { el: HTMLElement; api: MutableRefObject<EqApi | nul
     <div className="eq-editor" style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()}>
       <input
         ref={inp}
+        autoFocus
         className="eq-input"
         value={v}
         spellCheck={false}

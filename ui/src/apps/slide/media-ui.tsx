@@ -4,7 +4,7 @@
    hộp thoại Cắt video/âm thanh. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { Dialog } from '../../shell/ui';
+import { Dialog, notify } from '../../shell/ui';
 import type { Media, Shape } from './model';
 import { MEDIA_MIME, fmtTime, newMedia, parseSec } from './media';
 
@@ -76,6 +76,13 @@ function blankPoster(w: number, h: number): string {
   return cv.toDataURL('image/png');
 }
 
+/** như PowerPoint “Không thể phát phương tiện”: bộ giải mã của máy không đọc được định dạng (tệp vẫn được giữ nguyên khi lưu) */
+let lastWarn = 0;
+export function cannotPlay(m: Media, name?: string) {
+  if (Date.now() - lastWarn < 3000) return; lastWarn = Date.now();
+  notify(`Không phát được ${m.type === 'video' ? 'video' : 'âm thanh'} “${m.file ?? name ?? ''}” trên máy này (định dạng ${m.mime}). Tệp vẫn được giữ nguyên trong bài trình bày; nên dùng ${m.type === 'video' ? 'MP4 (H.264/AAC)' : 'MP3 hoặc M4A'}.`);
+}
+
 /* ---------- điều khiển phát ---------- */
 export type MediaApi = { play: () => void; pause: () => void; toggle: () => void; playing: () => boolean; el: () => HTMLMediaElement | null };
 const REG = new Map<string, MediaApi>();
@@ -109,7 +116,7 @@ export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boole
     const en = endOf(el);
     if (el.currentTime < st - 0.01 || (en && el.currentTime >= en - 0.05) || el.ended) el.currentTime = st;
     el.volume = Math.max(0, Math.min(1, m.vol / 100)); el.muted = !!m.mute || muted;
-    void el.play().catch(() => undefined);
+    void el.play().catch((e: unknown) => { if ((e as { name?: string })?.name === 'NotSupportedError' || el.error) cannotPlay(m, sh.name); });
   };
   api.current.pause = () => { if (across) { SHOW_HOOK.across?.(sh, false); return; } ref.current?.pause(); };
   api.current.toggle = () => { if (across) { SHOW_HOOK.across?.(sh, true); return; } if (ref.current && !ref.current.paused) api.current.pause(); else api.current.play(); };
