@@ -119,15 +119,18 @@ export function Shell(p: ShellProps) {
   const zoomRef = useRef(p.zoom);
   // chỉ nhận lại giá trị khi mức thu phóng thật sự đổi: lần vẽ lại khác (giữa hai khung hình khi đang chụm) không được kéo lùi về mức cũ
   const zoomProp = useRef(p.zoom);
-  if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; zoomRef.current = p.zoom; }
+  // Mức do chính bộ thu phóng này vừa gửi (sentZoom) về muộn hơn các sự kiện kế tiếp → bỏ qua, không kéo lùi (WebKit chậm hay gặp).
+  const sentZoom = useRef<number[]>([]);
+  if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (!sentZoom.current.includes(p.zoom)) zoomRef.current = p.zoom; }
   useEffect(() => {
     const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]'); };
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
     // Gộp mọi lần đổi trong một khung hình (rAF): bàn di chuột Mac gửi 60–120 sự kiện/giây, vẽ lại mỗi sự kiện gây giật.
-    let want = 0, raf = 0;
+    let want = 0, raf = 0, sentT = 0;
     const apply = (z: number) => {
       want = clamp(z); zoomRef.current = want;
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; p.setZoom(want); });
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; sentZoom.current = [...sentZoom.current.slice(-7), want]; p.setZoom(want);
+        clearTimeout(sentT); sentT = window.setTimeout(() => { sentZoom.current = []; zoomRef.current = zoomProp.current; }, 400); });
     };
     let acc = 0, gesturing = false, zf = NaN;
     const onWheel = (e: WheelEvent) => {
@@ -171,7 +174,7 @@ export function Shell(p: ShellProps) {
     window.addEventListener('po-zoom', onCmd);
     return () => {
       window.removeEventListener('wheel', onWheel, opt); window.removeEventListener('mousewheel', blockMw, opt);
-      window.removeEventListener('gesturestart', gStart, opt); window.removeEventListener('gesturechange', gChange, opt); window.removeEventListener('gestureend', gEnd, opt); cancelAnimationFrame(raf);
+      window.removeEventListener('gesturestart', gStart, opt); window.removeEventListener('gesturechange', gChange, opt); window.removeEventListener('gestureend', gEnd, opt); cancelAnimationFrame(raf); clearTimeout(sentT);
       window.removeEventListener('po-zoom', onCmd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
