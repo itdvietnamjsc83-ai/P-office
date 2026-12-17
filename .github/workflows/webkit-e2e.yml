@@ -28,6 +28,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install openpyxl python-docx python-pptx
+      - name: LibreOffice (đối chiếu số trang, mở lại tệp đã lưu)
+        run: |
+          brew install --cask libreoffice >/dev/null
+          echo "/Applications/LibreOffice.app/Contents/MacOS" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npx vite build --base ./
       - run: npx playwright install webkit

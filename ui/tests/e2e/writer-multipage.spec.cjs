@@ -55,7 +55,15 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok(await page.locator('.ruler').count() > 0, 'có thước');
 
   step('Xem › Nhiều trang: các trang xếp cạnh nhau vừa khung nhìn; mọi dòng chữ đúng trang, đúng chỗ như xem một trang');
+  const gridOk = await page.evaluate(() => CSS.supports('column-wrap', 'wrap') && CSS.supports('column-height', '1px'));
   await view(); await btn('Nhiều trang').click(); await W.settle(page, 700);
+  if (!gridOk) {
+    // WebKit (bản macOS) chưa có column-wrap: giữ một cột thẳng hàng, chữ đúng chỗ như xem một trang
+    expect.equal(await page.locator('.mp-wrap.on').count(), 0, 'WebKit: không xếp lưới khi trình duyệt chưa hỗ trợ');
+    const one2 = await lines();
+    expect.deepEqual(one2.bad, [], 'WebKit: chữ trong lề sau khi bấm Nhiều trang');
+    return;
+  }
   expect.equal(await page.locator('.mp-wrap.on').count(), 1, 'đã xếp lưới');
   let mp = await lines();
   expect.equal(mp.grid[0][1], mp.grid[1][1], 'trang 1 và 2 cùng hàng'); expect.ok(mp.grid[1][0] > mp.grid[0][0], 'trang 2 bên phải trang 1');

@@ -368,6 +368,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* Xem nhiều trang (W18) như Word: thu nhỏ hoặc màn hình rộng đủ chỗ thì các trang xếp cạnh nhau thành lưới (cột CSS có
      column-wrap, vẫn soạn thảo được). mpOne = mức thu phóng người dùng chọn "Một trang" (ép một trang mỗi hàng ở đúng mức đó). */
   const MPG = 24; // khe ngang giữa hai trang (px ở 100%)
+  /* lưới nhiều trang cần cột CSS có column-wrap/column-height (Chromium ≥ 145, WebView2 trên Windows). WebKit (bản macOS) chưa có:
+     cột tràn ngang, trang chồng lệch lộn xộn (ảnh 21:56 17/12) → xem một cột thẳng hàng, ổn định như ở 100% */
+  const MP_GRID = useMemo(() => { try { return CSS.supports('column-wrap', 'wrap') && CSS.supports('column-height', '1px'); } catch { return false; } }, []);
   const [mpCols, setMpCols] = useState(1);
   const [mpOne, setMpOne] = useState<number | null>(null);
   const mpRef = useRef<HTMLDivElement | null>(null);
@@ -2957,6 +2960,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const viewOnePage = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; const z = Math.max(25, Math.min(200, Math.floor((h / ph) * 100))); setZoom(z); setMpOne(z); };
   /** Xem › Nhiều trang (như Word): hai trang cạnh nhau vừa khung nhìn (màn hình rộng có thể thêm trang) */
   const viewMultiPage = () => {
+    if (!MP_GRID) notify('Hệ điều hành này chưa hỗ trợ xếp nhiều trang cạnh nhau – các trang hiện thành một cột, thu nhỏ để xem nhiều trang.');
     const h = (scrollEl?.clientHeight ?? 700) - 40, w = (scrollEl?.clientWidth ?? 900) - 48;
     setZoom(Math.max(25, Math.min(200, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null);
   };
@@ -2965,7 +2969,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sc = scrollEl;
     if (!sc) return;
     const calc = () => {
-      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
+      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom && MP_GRID;
       const avail = (sc.clientWidth - 48) / (zoom / 100);
       const n = ok ? Math.max(1, Math.min(pagesN + (hasCover ? 1 : 0), Math.floor((avail + MPG) / (pw + MPG)))) : 1;
       setMpCols((o) => (o === n ? o : n));
@@ -3492,6 +3496,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         // Word: con trỏ ở đầu đoạn ngay sau ngắt trang/ngắt cột → Backspace xóa dấu ngắt (đoạn về lại trang trước)
         e.preventDefault();
         breakBeforeCaret(bodyRef.current)!.remove();
+        afterChange();
+      } else if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+        // Word: Shift+Enter = ngắt dòng mềm trong cùng đoạn. Tự chèn <br> – WebKit (bản macOS) mặc định tách thành đoạn mới
+        e.preventDefault();
+        if (!document.execCommand('insertLineBreak')) document.execCommand('insertHTML', false, '<br>');
         afterChange();
       } else if (e.key === 'F3' && e.shiftKey) {
         e.preventDefault();

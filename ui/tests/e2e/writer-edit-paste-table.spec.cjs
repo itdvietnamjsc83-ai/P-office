@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const W = require('./lib/wedit.cjs');
 
 module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }).catch(() => undefined); // WebKit: không có quyền này, clipboard dùng được sẵn
   const f = W.makeAdminDoc(out, 'edit-paste.docx');
   await W.openDocx(page, baseURL, f);
   let r = await W.check(page, expect, 'mở tệp', { caret: false });

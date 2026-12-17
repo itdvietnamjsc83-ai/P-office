@@ -36,8 +36,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await page.evaluate((d) => window.dispatchEvent(new CustomEvent('po-zoom', { detail: d })), d); await page.waitForTimeout(300);
     expect.equal(await lay(), base, `bố cục ở ${await pct()}% trùng 100%`);
   }
-  const sz = await page.evaluate(() => { const d = document.querySelector('.writer-scroll .doc'); const r = d.getBoundingClientRect(); return [r.width / d.offsetWidth, document.querySelector('.writer-scroll').scrollWidth]; });
-  expect.ok(Math.abs(sz[0] - (await pct()) / 100) < 0.01, `tài liệu được phóng đúng tỉ lệ (${sz[0]})`);
+  const sz = await page.evaluate(() => { const d = document.querySelector('.body-ed')?.closest('.doc'); if (!d) return [0, document.body.className + ' ' + location.hash]; const r = d.getBoundingClientRect(); return [r.width / d.offsetWidth, d.closest('.writer-scroll')?.scrollWidth]; });
+  expect.ok(Math.abs(sz[0] - (await pct()) / 100) < 0.01, `tài liệu được phóng đúng tỉ lệ (${JSON.stringify(sz)})`);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' })));
 
   step('Menu Xem › Phóng to/Thu nhỏ của vỏ (sự kiện po-zoom) thu phóng tài liệu đang mở');
