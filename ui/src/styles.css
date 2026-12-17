@@ -729,6 +729,11 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
    lớp i.fz (ô) / ::after (tiêu đề) đi cùng ô. overflow: clip + clip-margin để lớp vẽ được ra khe viền. */
 .cells td.frz { border-color: transparent !important; overflow: clip; overflow-clip-margin: 2px; --fzg: var(--line); }
 .nogrid .cells td.frz { --fzg: transparent; }
+/* WebKit (Safari, WKWebView trên Mac) chưa có overflow-clip-margin → overflow: clip cắt mất nét vẽ ở left/top -1px của i.fz.
+   Dùng clip-path nới 2px ra ngoài ô thay cho clip-margin. */
+@supports not (overflow-clip-margin: 2px) {
+  .cells td.frz { overflow: visible; clip-path: inset(-2px -2px -2px -2px); }
+}
 .cells td.frz > i.fz { position: absolute; left: -1px; top: -1px; right: 0; bottom: 0; z-index: -1; background: inherit; pointer-events: none;
   border-left: var(--fzl, 1px solid var(--fzg)); border-top: var(--fzt, 1px solid var(--fzg)); }
 .cells td.frz.frz-r > i.fz { right: -1px; border-right: 2px solid #64748b; }

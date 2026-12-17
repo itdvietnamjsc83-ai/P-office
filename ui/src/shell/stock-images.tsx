@@ -99,8 +99,8 @@ const COLORS = ['#3C81B5', '#0F766E', '#9D174D', '#B45309', '#C00000', '#334155'
 /** SVG → PNG (gấp đôi độ phân giải để in rõ) */
 async function toPng(svg: string, w: number, h: number): Promise<string> {
   const img = new window.Image();
-  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  await img.decode();
+  // chờ onload thay vì img.decode(): WebKit (Safari, WKWebView trên Mac) từ chối decode() với ảnh SVG
+  await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error('Không đọc được ảnh mẫu')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   const k = 2, cv = document.createElement('canvas');
   cv.width = w * k; cv.height = h * k;
   const g = cv.getContext('2d')!; g.scale(k, k); g.drawImage(img, 0, 0, w, h);

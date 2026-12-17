@@ -44,7 +44,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await card.locator('textarea[aria-label="Trả lời nhận xét"]').fill('Đã đối chiếu hóa đơn, đúng.');
   await card.locator('button[aria-label="Gửi"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.cmt-card .cmt-post').length === 2);
-  await td('D6').click();
+  await td('A9').click();
   await card.waitFor({ state: 'detached' });
   await td('B2').hover();
   await card.waitFor();
@@ -79,7 +79,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok(!(await hasCls('B2', 'cmt-done')));
 
   step('Ctrl+Alt+M ở B3 → nhận xét mới; Xem lại › Nhận xét tiếp/trước đi vòng B2 ↔ B3; nút đổi thành “Trả lời nhận xét” ở ô có nhận xét');
-  await td('D6').click(); await card.waitFor({ state: 'detached' });
+  await td('A9').click(); await card.waitFor({ state: 'detached' });
   await go('B3');
   await page.keyboard.press('ControlOrMeta+Alt+m');
   await card.waitFor();
@@ -98,7 +98,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await rbBtn('Trả lời nhận xét').waitFor();
 
   step('Hiện nhận xét → ngăn Nhận xét liệt kê B2, B3; bấm mục B2 chọn ô; trả lời trong ngăn; Mới ở ô trống soạn ngay trong ngăn');
-  await td('D6').click();
+  await td('A9').click();
   await rb('Hiện nhận xét');
   const pane = page.locator('aside[aria-label="Ngăn Nhận xét"]');
   await pane.waitFor();

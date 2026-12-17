@@ -148,7 +148,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Shift+Tab'); expect.deepEqual(await selIds(), ['body']);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter'); await tick();
-  expect.deepEqual(await page.evaluate(() => [document.activeElement?.className, getSelection().toString()]), ['rt', 'Ảnh · Bảng · Biểu đồ']);
+  expect.deepEqual(await page.evaluate(() => [document.activeElement?.className, getSelection().toString().replace(/\n+$/, '')]), ['rt', 'Ảnh · Bảng · Biểu đồ']);
   await page.keyboard.press('Escape');
   expect.ok(!(await page.evaluate(() => document.activeElement?.isContentEditable)), 'Esc chưa thoát sửa chữ của hình');
   expect.deepEqual(await selIds(), ['shape']);
