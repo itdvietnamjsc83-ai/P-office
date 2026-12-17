@@ -38,6 +38,10 @@ import { slidePrintPages, SLIDE_PRINT_LAYOUTS, type SlidePrintLayout } from './s
 import { runPrint } from '../shell/print';
 import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
+import { TrimDialog, frameAt, frameOf, mediaApi, probeMedia } from './slide/media-ui';
+import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } from './slide/media';
+import type { Media, MediaStart } from './slide/model';
+import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { useRecovery } from '../shell/recovery';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
@@ -178,6 +182,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const displayName = fileRef?.name ?? fileName ?? 'Bao_cao_tong_ket.pptx';
   const picInput = useRef<HTMLInputElement>(null);
+  /* video/âm thanh (Chèn › Phương tiện) như PowerPoint */
+  const videoInput = useRef<HTMLInputElement>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
+  const posterInput = useRef<HTMLInputElement>(null);
+  const [trimFor, setTrimFor] = useState<string | null>(null);
+  const [, setMediaTick] = useState(0);
+  useEffect(() => { const f = () => setMediaTick((n) => n + 1); window.addEventListener('po-media', f); return () => window.removeEventListener('po-media', f); }, []);
   const dprops = useDocProps();
   const loadFile = async (f: OpenedFile) => {
     try {
@@ -225,6 +236,32 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     return () => { if (autoSaveRef.current) clearTimeout(autoSaveRef.current); };
   }, [autoSave, dirty, snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleAutoSave = () => { const v = !autoSave; setAutoSave(v); notify(v ? (canAutoSave ? 'Tự lưu: Bật' : 'Tự lưu đã bật: sẽ tự ghi sau khi tệp được lưu lên máy lần đầu (Ctrl+S).') : 'Tự lưu: Tắt'); };
+  const insertMedia = async (file: File, type: Media['type']) => {
+    // tệp lớn mới báo "Đang chèn…" (tệp nhỏ chèn ngay, chỉ còn thông báo kết quả)
+    const slow = setTimeout(() => notify(type === 'video' ? 'Đang chèn video…' : 'Đang chèn âm thanh…'), 600);
+    try {
+      const { media, poster, w: w0, h: h0 } = await probeMedia(file, type).finally(() => clearTimeout(slow));
+      let w = w0, h = h0;
+      if (type === 'video') { const k = Math.min(1, (slideSize.w * 0.7) / w0, (slideSize.h * 0.7) / h0); w = Math.round(w0 * k); h = Math.round(h0 * k); }
+      const sh: Shape = { id: uid(), kind: 'image', x: Math.round((slideSize.w - w) / 2), y: Math.round((slideSize.h - h) / 2), w, h, fill: 'transparent', stroke: 'transparent', src: poster, name: file.name, media };
+      patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
+      notify(type === 'video' ? `Đã chèn video “${file.name}”. Tab Phát lại: Bắt đầu, Cắt video, Lặp lại…` : `Đã chèn âm thanh “${file.name}”. Tab Phát lại: Phát ở nền, Lặp lại…`);
+    } catch { notify('Không đọc được tệp phương tiện này.'); }
+  };
+  const patchMedia = (id: string, mp: Partial<Media>) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.media) patchShape(id, { media: { ...sh.media, ...mp } }); };
+  const mediaToggle = (id: string) => mediaApi('edit', id)?.toggle();
+  const saveMedia = async (sh: Shape) => {
+    const m = sh.media!; const i0 = m.src.indexOf(','); const bin = atob(m.src.slice(i0 + 1)); const bytes = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+    const ext = mediaExt(m); const base = (m.file ?? sh.name ?? (m.type === 'video' ? 'video' : 'am-thanh')).replace(/\.[^.]+$/, '');
+    const r = await saveFile(bytes, `${base}.${ext}`, [{ desc: m.type === 'video' ? 'Video' : 'Âm thanh', ext: [ext], mime: m.mime }]);
+    if (r) notify(`Đã lưu phương tiện “${r.name}”.`);
+  };
+  /** Ảnh bìa (Định dạng video › Ảnh bìa): Khung hiện tại / Ảnh từ tệp / Đặt lại (khung đầu) */
+  const posterCurrent = (sh: Shape) => { const v = mediaApi('edit', sh.id)?.el(); const src = v && v instanceof HTMLVideoElement ? frameOf(v) : null; if (src) { patchShape(sh.id, { src }); notify('Đã đặt khung hiện tại làm ảnh bìa.'); } else notify('Phát hoặc tua video tới khung cần lấy rồi bấm lại.'); };
+  const posterReset = async (sh: Shape) => { const fr = await frameAt(sh.media!.src, sh.media!.trimSt ?? 0); if (fr.poster) { patchShape(sh.id, { src: fr.poster }); notify('Đã đặt lại ảnh bìa về khung đầu của video.'); } };
+  /** menu Bắt đầu, Âm lượng dùng chung cho tab Phát lại và menu chuột phải */
+  const startItems = (sh: Shape): MenuItem[] => (['seq', 'auto', 'click'] as MediaStart[]).map((k) => ({ label: MEDIA_START[k], checked: sh.media!.start === k, icon: I16(k === 'auto' ? Clock : k === 'click' ? MousePointerClick : Play), onClick: () => patchMedia(sh.id, { start: k }) }));
+  const volItems = (sh: Shape): MenuItem[] => [...VOL_LEVELS.map(([l, v]) => ({ label: l, checked: !sh.media!.mute && volLabel(sh.media!) === l, icon: I16(Volume2), onClick: () => patchMedia(sh.id, { vol: v, mute: undefined }) })), { label: 'Tắt tiếng', checked: !!sh.media!.mute, icon: I16(VolumeX), onClick: () => patchMedia(sh.id, { mute: true }) }];
   const insertPicture = (file: File) => {
     const r = new FileReader();
     r.onload = () => {
@@ -783,6 +820,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       if (fmtPainter && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph'].includes(e.key)) setFmtPainter(null);
       if (e.key === 'F5' && !ctrl && !e.altKey) { done(); setShow({ i: e.shiftKey ? cur : 0, presenter: false }); return; }
       if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyM') { done(); newSlide(); return; }
+      // Alt+P: Phát/Tạm dừng video, âm thanh đang chọn (như PowerPoint)
+      if (e.altKey && !ctrl && e.code === 'KeyP' && objSel && s.shapes.find((x) => x.id === objSel)?.media) { done(); mediaToggle(objSel); return; }
       if (ctrl && !e.altKey && !e.shiftKey && (e.code === 'KeyH' || e.code === 'KeyF') && (!inText || stageEd)) { done(); setDlg('find'); return; }
       // Hoàn tác/Làm lại: đang gõ trên trang thì hoàn tác phần gõ trước, hết thì hoàn tác thao tác trên trang
       if (ctrl && !e.altKey && (!inText || stageEd) && (e.code === 'KeyZ' || e.code === 'KeyY')) { done(); undoRedo(e.code === 'KeyY' || e.shiftKey); return; }
@@ -901,6 +940,17 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { sep: true },
     ];
     const comment = { label: 'Nhận xét mới', onClick: () => { setSelPane(false); setCmtPane(true); setCmtFocus('new'); } };
+    if (sh?.media) {
+      const isV = sh.media.type === 'video', playing = !!mediaApi('edit', sh.id)?.playing();
+      items.push(
+        { label: playing ? 'Tạm dừng' : 'Phát', icon: I16(playing ? Pause : Play), shortcut: 'Alt+P', onClick: () => mediaToggle(sh.id) },
+        { label: isV ? 'Cắt video…' : 'Cắt âm thanh…', icon: I16(Scissors), onClick: () => setTrimFor(sh.id) },
+        { label: 'Bắt đầu', icon: I16(Play), sub: startItems(sh) },
+        { label: 'Âm lượng', icon: I16(Volume2), sub: volItems(sh) },
+        { label: 'Lưu phương tiện thành…', icon: I16(Download), onClick: () => void saveMedia(sh) },
+        { sep: true },
+      );
+    }
     if (sh) {
       const canTxt = !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind) && !sh.kids;
       if (canTxt) items.push({ label: 'Sửa văn bản', icon: I16(TextCursor), shortcut: 'Enter', onClick: () => editObjText(sh.id) }, { sep: true });
@@ -914,7 +964,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         { label: 'Xoay phải 90°', onClick: () => patchShape(sh.id, { rot: (((sh.rot ?? 0) + 90) % 360) || undefined }) },
         { sep: true },
         { label: sh.hidden ? 'Hiện hình' : 'Ẩn hình', icon: I16(sh.hidden ? Eye : EyeOff), onClick: () => patchShape(sh.id, { hidden: !sh.hidden || undefined }) },
-        { label: 'Xóa hình', icon: I16(Trash2), shortcut: 'Delete', onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== sh.id), anims: s.anims.filter((a) => a.target !== sh.id) }); setObjSel(null); } },
+        { label: sh.media ? (sh.media.type === 'video' ? 'Xóa video' : 'Xóa âm thanh') : 'Xóa hình', icon: I16(Trash2), shortcut: 'Delete', onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== sh.id), anims: s.anims.filter((a) => a.target !== sh.id) }); setObjSel(null); } },
         comment,
       );
     } else {
@@ -1055,7 +1105,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'sn', label: 'Số trang chiếu', icon: Hash, onClick: () => setDlg('hf') })],
       )] },
       { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setSymbol(true) })] },
-      { id: 'media', label: 'Phương tiện (P2)', items: [stack([sm({ id: 'video', label: 'Video', icon: Film, onClick: soon('Video (P2)') })], [sm({ id: 'audio', label: 'Âm thanh', icon: Music, onClick: soon('Âm thanh (P2)') })])] },
+      { id: 'media', label: 'Phương tiện', items: [
+        big({ id: 'video', label: 'Video', icon: Film, tip: 'Chèn video vào trang chiếu (MP4, MOV, WebM…)', menu: [{ label: 'Video trên máy tính này…', icon: I16(Film), onClick: () => videoInput.current?.click() }] }),
+        big({ id: 'audio', label: 'Âm thanh', icon: Music, tip: 'Chèn âm thanh vào trang chiếu (MP3, M4A, WAV…)', menu: [{ label: 'Âm thanh trên máy tính này…', icon: I16(Music), onClick: () => audioInput.current?.click() }] }),
+      ] },
     ] },
     { id: 'design', label: 'Thiết kế', keytip: 'G', groups: [
       { id: 'themes', label: 'Chủ đề', items: [themeGallery(380)] },
@@ -1139,6 +1192,52 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'clab', label: 'Nhãn dữ liệu', icon: Hash, active: !!shape.chart?.labels, onClick: () => patchShape(shape.id, { chart: { ...shape.chart!, labels: !shape.chart?.labels } }) })],
         [sm({ id: 'cgrid', label: 'Đường lưới', icon: Grid3x3, active: !!shape.chart?.grid, onClick: () => patchShape(shape.id, { chart: { ...shape.chart!, grid: !shape.chart?.grid } }) })],
       ), stack([sm({ id: 'cdel', label: 'Xóa biểu đồ', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id) }); setObjSel(null); } })])] },
+    ] });
+  } else if (shape?.media && view !== 'master') {
+    const md = shape.media, isV = md.type === 'video';
+    const chk = (on: boolean | undefined) => (on ? CheckSquare : Square);
+    const playing = !!mediaApi('edit', shape.id)?.playing();
+    const preview = { id: 'mprev', label: 'Xem trước', items: [big({ id: 'mplay', label: playing ? 'Tạm dừng' : 'Phát', icon: playing ? Pause : Play, shortcut: 'Alt+P', tip: isV ? 'Phát thử video ngay trên trang chiếu' : 'Phát thử âm thanh', onClick: () => mediaToggle(shape.id) })] };
+    tabs.push({ id: 'mediafmt', label: isV ? 'Định dạng video' : 'Định dạng âm thanh', keytip: 'JM', contextual: true, groups: [
+      preview,
+      ...(isV ? [{ id: 'poster', label: 'Ảnh bìa', items: [big({ id: 'mposter', label: 'Ảnh bìa', icon: Clapperboard, tip: 'Ảnh hiện trên trang chiếu khi video chưa phát', menu: () => [
+        { label: 'Khung hiện tại', icon: I16(Frame), onClick: () => posterCurrent(shape) },
+        { label: 'Ảnh từ tệp…', icon: I16(ImagePlus), onClick: () => posterInput.current?.click() },
+        { label: 'Đặt lại ảnh bìa', icon: I16(ImageMinus), onClick: () => void posterReset(shape) },
+      ] })] }] : []),
+      { id: 'marrange', label: 'Sắp xếp', items: [stack([sm({ id: 'mfront', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'mback', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'mhide', label: shape.hidden ? 'Hiện hình' : 'Ẩn hình', icon: shape.hidden ? Eye : EyeOff, onClick: () => patchShape(shape.id, { hidden: !shape.hidden || undefined }) })])] },
+      { id: 'mdel', label: 'Xóa', items: [big({ id: 'mdelete', label: isV ? 'Xóa video' : 'Xóa âm thanh', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id), anims: s.anims.filter((a) => a.target !== shape.id) }); setObjSel(null); } })] },
+    ] });
+    tabs.push({ id: 'playback', label: 'Phát lại', keytip: 'JN', contextual: true, groups: [
+      preview,
+      { id: 'medit', label: 'Chỉnh sửa', items: [
+        big({ id: 'mtrim', label: isV ? 'Cắt video' : 'Cắt âm thanh', icon: Scissors, tip: 'Bỏ đoạn đầu, đoạn cuối khi phát (tệp gốc giữ nguyên)', onClick: () => setTrimFor(shape.id) }),
+        stack(
+          [{ id: 'mfin', label: 'Mờ dần vào', size: 'input', width: 54, value: (md.fadeIn ?? 0).toFixed(2).replace('.', ','), tip: 'Số giây âm lượng (và hình) tăng dần lúc bắt đầu', onChange: (v) => { const x = parseSec(v); if (x !== null) patchMedia(shape.id, { fadeIn: x || undefined }); } }],
+          [{ id: 'mfout', label: 'Mờ dần ra', size: 'input', width: 54, value: (md.fadeOut ?? 0).toFixed(2).replace('.', ','), tip: 'Số giây giảm dần trước khi kết thúc', onChange: (v) => { const x = parseSec(v); if (x !== null) patchMedia(shape.id, { fadeOut: x || undefined }); } }],
+        ),
+      ] },
+      { id: 'mopts', label: isV ? 'Tùy chọn video' : 'Tùy chọn âm thanh', items: [
+        stack(
+          [sm({ id: 'mvol', label: 'Âm lượng: ' + volLabel(md), icon: md.mute ? VolumeX : Volume2, menu: () => volItems(shape) })],
+          [sel({ id: 'mstart', label: 'Bắt đầu', labeled: true, icon: Play, width: 150, options: Object.values(MEDIA_START), value: MEDIA_START[md.start], onChange: (v) => { const k = (Object.keys(MEDIA_START) as MediaStart[]).find((x) => MEDIA_START[x] === v); if (k) patchMedia(shape.id, { start: k }); } })],
+        ),
+        stack(...(isV ? [
+          [sm({ id: 'mfull', label: 'Phát toàn màn hình', icon: chk(md.full), active: !!md.full, onClick: () => patchMedia(shape.id, { full: !md.full || undefined }) })],
+          [sm({ id: 'mhidev', label: 'Ẩn khi không phát', icon: chk(md.hide), active: !!md.hide, onClick: () => patchMedia(shape.id, { hide: !md.hide || undefined }) })],
+        ] : [
+          [sm({ id: 'macross', label: 'Phát qua các trang chiếu', icon: chk(md.across), active: !!md.across, onClick: () => patchMedia(shape.id, { across: !md.across || undefined }) })],
+          [sm({ id: 'mhidea', label: 'Ẩn khi trình chiếu', icon: chk(md.hide), active: !!md.hide, onClick: () => patchMedia(shape.id, { hide: !md.hide || undefined }) })],
+        ])),
+        stack(
+          [sm({ id: 'mloop', label: 'Lặp lại cho tới khi dừng', icon: chk(md.loop), active: !!md.loop, onClick: () => patchMedia(shape.id, { loop: !md.loop || undefined }) })],
+          [sm({ id: 'mrewind', label: 'Tua lại sau khi phát', icon: chk(md.rewind), active: !!md.rewind, onClick: () => patchMedia(shape.id, { rewind: !md.rewind || undefined }) })],
+        ),
+      ] },
+      ...(!isV ? [{ id: 'mstyle', label: 'Kiểu âm thanh', items: [
+        big({ id: 'mnostyle', label: 'Không có kiểu', icon: RotateCcw, tip: 'Đặt lại: Theo trình tự bấm, không phát qua các trang, không lặp, hiện biểu tượng', onClick: () => patchMedia(shape.id, { start: 'seq', across: undefined, loop: undefined, hide: undefined }) }),
+        big({ id: 'mbg', label: 'Phát ở nền', icon: AudioLines, active: md.start === 'auto' && !!md.across && !!md.loop && !!md.hide, tip: 'Tự động phát, phát qua các trang chiếu, lặp lại, ẩn biểu tượng khi trình chiếu', onClick: () => patchMedia(shape.id, { start: 'auto', across: true, loop: true, hide: true }) }),
+      ] }] : []),
     ] });
   } else if (shape && view !== 'master') {
     tabs.push({ id: 'shapefmt', label: 'Định dạng hình', keytip: 'JD', contextual: true, groups: [
@@ -1371,6 +1470,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         {center}
       </Shell>
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
+      <input ref={videoInput} type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv,.wmv,.avi,.mkv" hidden aria-label="Chọn video" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'video'); e.target.value = ''; }} />
+      <input ref={audioInput} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.wma,.aac,.flac,.aif,.aiff" hidden aria-label="Chọn âm thanh" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'audio'); e.target.value = ''; }} />
+      <input ref={posterInput} type="file" accept="image/*" hidden aria-label="Chọn ảnh bìa" onChange={(e) => { const f = e.target.files?.[0]; const id = objSel; if (f && id) { const r = new FileReader(); r.onload = () => { patchShape(id, { src: String(r.result) }); notify('Đã đặt ảnh bìa từ tệp.'); }; r.readAsDataURL(f); } e.target.value = ''; }} />
+      {trimFor && (() => { const sh = s.shapes.find((x) => x.id === trimFor && x.media); return sh ? <TrimDialog sh={sh} onClose={() => setTrimFor(null)} onOk={(a, b) => { patchMedia(sh.id, { trimSt: a, trimEnd: b }); setTrimFor(null); notify(a || b ? 'Đã cắt phương tiện (tệp gốc giữ nguyên).' : 'Đã bỏ cắt.'); }} /> : null; })()}
       {symbol && <SymbolDialog onClose={() => setSymbol(false)} onInsert={(c) => { document.execCommand('insertText', false, c); setSymbol(false); }} />}
       {dlg === 'spell' && <SpellDialog title="Chính tả – toàn bộ bài trình chiếu" onClose={() => setDlg(null)}
         segments={slides.flatMap((x, i) => [

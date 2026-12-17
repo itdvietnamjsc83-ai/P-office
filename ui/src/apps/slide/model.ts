@@ -66,6 +66,19 @@ export type Shape = {
   kids?: Shape[]; flipH?: boolean; flipV?: boolean; crop?: [number, number, number, number]; deco?: boolean;
   /** phần trang chiếu chứa XML gốc (kobj) – XML có r:id chỉ dùng lại đúng trang đó */
   kpart?: string;
+  /** video/âm thanh (Chèn › Video/Âm thanh): hình là ảnh bìa (src), tệp phương tiện và tùy chọn phát ở đây */
+  media?: Media;
+};
+export type MediaStart = 'seq' | 'auto' | 'click';
+/** Phương tiện như PowerPoint: Bắt đầu = Theo trình tự bấm (seq) / Tự động (auto) / Khi bấm vào (click); thời gian tính bằng giây */
+export type Media = {
+  type: 'video' | 'audio'; src: string; mime: string; file?: string;
+  start: MediaStart; vol: number; mute?: boolean; loop?: boolean; rewind?: boolean;
+  /** video: Phát toàn màn hình; hide: video Ẩn khi không phát / âm thanh Ẩn khi trình chiếu; across: âm thanh Phát qua các trang chiếu */
+  full?: boolean; hide?: boolean; across?: boolean;
+  fadeIn?: number; fadeOut?: number; trimSt?: number; trimEnd?: number; dur?: number;
+  /** đọc từ tệp: dấu vân tay phần nằm trong XML hình (tệp, cắt, mờ dần, ảnh bìa) – không đổi thì giữ XML gốc */
+  orig?: string;
 };
 export type SlideSize = { w: number; h: number };
 export const DEFAULT_SIZE: SlideSize = { w: 960, h: 540 };
@@ -90,6 +103,8 @@ export type SlideT = {
   hidden?: boolean; section?: string; ink?: Stroke[]; comments?: Comment[];
   /** tệp PPTX đã mở: đường dẫn phần gốc, XML chuyển tiếp/hiệu ứng gốc (giữ nếu không sửa) và bản chụp để so sánh */
   part?: string; trRaw?: string; timingRaw?: string; trOrig?: string; animsOrig?: string; bgRaw?: string; cmtOrig?: string;
+  /** dấu vân tay tùy chọn phát của phương tiện lúc đọc (phần nằm trong p:timing) */
+  mediaOrig?: string;
   /** chỗ giữ chỗ đọc từ PowerPoint: chữ nhiều định dạng, vị trí riêng của trang (nếu khác bố cục), XML gốc */
   phRich?: Partial<Record<'title' | 'body' | 'body2', Rich>>; phBox?: Partial<Record<'title' | 'body' | 'body2', { x: number; y: number; w: number; h: number }>>;
   phRaw?: Partial<Record<'title' | 'body' | 'body2', string>>; phOrig?: Partial<Record<'title' | 'body' | 'body2', string>>;

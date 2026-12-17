@@ -6,6 +6,7 @@ import { bulletTexts, paraCss, plainOf, richFromDom, richFromPlain, richPrint, r
 import { DEFAULT_SIZE, today } from './model';
 import { chartSvg } from '../writer/chart';
 import { Link2, MessageSquare } from 'lucide-react';
+import { MediaEl } from './media-ui';
 
 export type Deck = { master: Master; layouts: Layout[]; hf: HF; size?: SlideSize };
 export const sizeOf = (d: Deck) => d.size ?? DEFAULT_SIZE;
@@ -199,6 +200,8 @@ export function SlideView(p: {
   onGesture?: (on: boolean) => void;
   /** yêu cầu vào chế độ sửa chữ của hình (Enter như PowerPoint, sau khi định dạng chữ đang chọn) */
   editReq?: { id: string; n: number };
+  /** trình chiếu: video/âm thanh phát được (bấm vào để phát/tạm dừng) */
+  mediaShow?: boolean;
 }) {
   const { s, deck, scale } = p;
   const size = sizeOf(deck);
@@ -302,7 +305,9 @@ export function SlideView(p: {
               </>
             ) : sh.kind === 'chart' && sh.chart ? (
               <div className="sl-chart" dangerouslySetInnerHTML={{ __html: chartSvg({ ...sh.chart, w: sh.w, h: sh.h }, chartTheme(m)) }} />
-            ) : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+            ) : sh.media && p.mediaShow ? <MediaEl sh={sh} scope="show" scale={scale} slide={size} />
+              : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+            {sh.media && p.editable && <MediaEl sh={sh} scope="edit" selected={p.selected === sh.id} scale={scale} slide={size} />}
             {sh.kind === 'text' && isFileGeom(sh) && p.selected === sh.id && <i className="sl-txt-sel" />}
             {sh.href && <span className="sl-link"><Link2 size={12} /></span>}
             {!sh.kids && (() => {

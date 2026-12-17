@@ -13,6 +13,7 @@ import { timeline } from './model';
 import { CANVAS_H, CANVAS_W } from './pptx-read';
 import { chartXml } from '../ooxml/chart-xml';
 import { richFromPlain, richPrint, richXml } from './rich';
+import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, mediaExt, mediaNodeXml, mediaPartPrint, mediaTimingSig, p14MediaXml, playDur, playFromXml, toggleSeqXml } from './media';
 
 const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main', A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main', R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** a:txBody/p:txBody sinh từ Rich → phần tử DOM để thay vào XML gốc */
@@ -114,7 +115,9 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
   const xfrm = `<a:xfrm${sh.rot ? ` rot="${Math.round(sh.rot * 60000)}"` : ''}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
   const raw0 = sh.kobj && c.m.keep ? c.m.objs?.[sh.kobj] : undefined;
   // XML gốc có quan hệ (ảnh, biểu đồ…) chỉ dùng lại trên đúng trang chiếu gốc còn giữ rels
-  const raw = raw0 && (!hasRelRef(raw0) || !sh.kpart || (c.cur.kept && sh.kpart === c.cur.part)) ? raw0 : undefined;
+  // video/âm thanh: XML gốc chỉ dùng khi tệp, cắt, mờ dần, ảnh bìa chưa đổi (phần đó nằm trong XML hình)
+  const mediaSame = !sh.media || sh.media.orig === mediaPartPrint(sh.media, sh.src);
+  const raw = raw0 && mediaSame && (!hasRelRef(raw0) || !sh.kpart || (c.cur.kept && sh.kpart === c.cur.part)) ? raw0 : undefined;
   if (raw && (sh.kind === 'table' || sh.kind === 'chart')) {
     const unchanged = sh.kind === 'table' ? sh.orig === JSON.stringify({ rows: sh.rows, colW: sh.colW, hdr: sh.hdr }) : sh.orig === JSON.stringify(sh.chart);
     if (unchanged) return withXfrm(raw, xfrm);
@@ -130,6 +133,23 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     const rid = nextRel();
     slideRels.push({ id: rid, type: REL('chart'), target: `../charts/chart${c.chartN}.xml` });
     return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${rid}"/></a:graphicData></a:graphic></p:graphicFrame>`;
+  }
+  if (sh.kind === 'image' && sh.src && sh.media) {
+    // video/âm thanh như PowerPoint: a:videoFile|a:audioFile r:link + p14:media r:embed (cùng tệp trong ppt/media), ảnh bìa là blip
+    const md = sh.media;
+    const mm = md.src.match(/^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s);
+    const pm = sh.src.match(/^data:(image\/[a-z+]+);base64,(.*)$/s);
+    if (!mm || !pm) return '';
+    const ext = mediaExt(md);
+    const mp = `ppt/media/media${++c.mediaN}.${ext}`;
+    c.media.push({ path: mp, data: b64ToBytes(mm[2]) }); c.ctDefaults.add(ext);
+    const linkRid = nextRel(); slideRels.push({ id: linkRid, type: md.type === 'video' ? REL_VIDEO : REL_AUDIO, target: '../media/' + mp.replace(/^.*\//, '') });
+    const embRid = nextRel(); slideRels.push({ id: embRid, type: REL_MEDIA, target: '../media/' + mp.replace(/^.*\//, '') });
+    const pext = pm[1] === 'image/jpeg' ? 'jpeg' : pm[1] === 'image/gif' ? 'gif' : pm[1] === 'image/svg+xml' ? 'svg' : 'png';
+    const ip = `ppt/media/image${++c.mediaN}.${pext}`;
+    c.media.push({ path: ip, data: b64ToBytes(pm[2]) }); c.ctDefaults.add(pext);
+    const imgRid = nextRel(); slideRels.push({ id: imgRid, type: REL('image'), target: '../media/' + ip.replace(/^.*\//, '') });
+    return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"${sh.hidden ? ' hidden="1"' : ''}><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><a:${md.type}File r:link="${linkRid}"/>${p14MediaXml(md, embRid)}</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="${imgRid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
   }
   if (sh.kind === 'image' && sh.src) {
     const m = sh.src.match(/^data:(image\/[a-z+]+);base64,(.*)$/s);
@@ -236,11 +256,13 @@ function behaviors(a: Anim, spid: number, idRef: { n: number }, master: Master):
   return setVis('visible') + fade('in');
 }
 function timingXml(s: SlideT, spidOf: (target: string) => number | undefined, master: Master): string {
-  if (!s.anims.length) return '';
-  if (s.timingRaw && s.animsOrig === JSON.stringify(s.anims.map((a) => ({ ...a, id: '' })))) return dropNs(s.timingRaw, NS);
+  const med = s.shapes.filter((sh) => sh.media && spidOf(sh.id) !== undefined);
+  if (!s.anims.length && !med.length) return '';
+  if (s.timingRaw && s.animsOrig === JSON.stringify(s.anims.map((a) => ({ ...a, id: '' }))) && (s.mediaOrig ?? '[]') === mediaTimingSig(s.shapes)) return dropNs(s.timingRaw, NS);
   const { items, groups } = timeline(s.anims);
   const idRef = { n: 2 };
-  const groupsXml: string[] = [];
+  const groupEffs: string[][] = [];
+  const groupAuto: boolean[] = [];
   const built = new Set<number>();
   for (let g = 0; g < groups; g++) {
     const mine = items.filter((x) => x.g === g);
@@ -252,11 +274,30 @@ function timingXml(s: SlideT, spidOf: (target: string) => number | undefined, ma
       const nodeType = a.start === 'with' ? 'withEffect' : a.start === 'after' ? 'afterEffect' : 'clickEffect';
       return `<p:par><p:cTn id="${++idRef.n}" presetID="${pid}" presetClass="${pc}" presetSubtype="${subtype}" fill="hold" nodeType="${nodeType}" grpId="0"><p:stCondLst><p:cond delay="${Math.round(a.delay * 1000) + (a.start === 'after' ? Math.round((a.t - a.delay * 1000)) : 0)}"/></p:stCondLst><p:childTnLst>${behaviors(a, spid, idRef, master)}</p:childTnLst></p:cTn></p:par>`;
     }).join('');
-    const auto = g === 0 && s.anims[0]?.start !== 'click';
-    groupsXml.push(`<p:par><p:cTn id="${++idRef.n}" fill="hold"><p:stCondLst><p:cond delay="${auto ? 0 : 'indefinite'}"/>${auto ? '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>' : ''}</p:stCondLst><p:childTnLst><p:par><p:cTn id="${++idRef.n}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${effs}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`);
+    groupEffs.push([effs]); groupAuto.push(g === 0 && s.anims[0]?.start !== 'click');
   }
+  // video/âm thanh (như PowerPoint): Tự động = playFrom ngay khi vào trang; Theo trình tự bấm = một lần bấm sau các hiệu ứng
+  //   phương tiện Tự động đầu tiên = afterEffect (sau khi vào trang), các cái sau phát cùng lúc = withEffect
+  for (const sh of med.filter((x) => x.media!.start === 'auto')) {
+    const fx = playFromXml(spidOf(sh.id)!, groupAuto[0] ? 'withEffect' : 'afterEffect', playDur(sh.media!), idRef);
+    if (groupAuto[0]) groupEffs[0].push(fx); else { groupEffs.unshift([fx]); groupAuto.unshift(true); }
+  }
+  for (const sh of med.filter((x) => x.media!.start === 'seq')) { groupEffs.push([playFromXml(spidOf(sh.id)!, 'clickEffect', playDur(sh.media!), idRef)]); groupAuto.push(false); }
+  const groupsXml = groupEffs.map((effs, g) => {
+    const auto = groupAuto[g];
+    return `<p:par><p:cTn id="${++idRef.n}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${auto ? '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>' : ''}</p:stCondLst><p:childTnLst><p:par><p:cTn id="${++idRef.n}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${effs.join('')}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  });
+  // bấm vào video/biểu tượng âm thanh: Phát/Tạm dừng; nút phương tiện giữ âm lượng, lặp, ẩn…
+  const extra = med.filter((x) => !(x.media!.type === 'audio' && x.media!.hide)).map((x) => toggleSeqXml(spidOf(x.id)!, idRef)).join('') + med.map((x) => mediaNodeXml(x.media!, spidOf(x.id)!, idRef)).join('');
   const bld = Array.from(built).map((id) => `<p:bldP spid="${id}" grpId="0"/>`).join('');
-  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${groupsXml.join('')}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>${bld ? `<p:bldLst>${bld}</p:bldLst>` : ''}</p:timing>`;
+  const main = groupsXml.length ? `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${groupsXml.join('')}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>` : '';
+  return renumberCTn(`<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${main}${extra}</p:childTnLst></p:cTn></p:par></p:tnLst>${bld ? `<p:bldLst>${bld}</p:bldLst>` : ''}</p:timing>`);
+}
+/** đánh lại số p:cTn theo thứ tự trong tài liệu (như PowerPoint ghi) và sửa p:tn val trỏ tới */
+function renumberCTn(xml: string): string {
+  const map = new Map<string, number>(); let n = 0;
+  const out = xml.replace(/<p:cTn id="(\d+)"/g, (_m, id: string) => { const v = ++n; if (!map.has(id)) map.set(id, v); return `<p:cTn id="${v}"`; });
+  return out.replace(/<p:tn val="(\d+)"\/>/g, (m, id: string) => (map.has(id) ? `<p:tn val="${map.get(id)}"/>` : m));
 }
 
 /* ---------- slide ---------- */
@@ -410,7 +451,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   const emu = (v: number, axis: 'x' | 'y' | 'w' | 'h') => Math.round((v - (axis === 'x' ? offX : axis === 'y' ? offY : 0)) / scale);
   const pt = (px: number) => px / (scale * 12700);
   let mediaN = 0;
-  zip.forEach((p) => { const mm = p.match(/^ppt\/media\/image(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); });
+  zip.forEach((p) => { const mm = p.match(/^ppt\/media\/(?:image|media)(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); });
   let chartN = 0;
   zip.forEach((p) => { const mm = p.match(/^ppt\/charts\/chart(\d+)\.xml$/); if (mm) chartN = Math.max(chartN, +mm[1]); });
   const partFor: string[] = [];
@@ -544,7 +585,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   for (const md of c.media) zip.file(md.path, md.data);
   // content types
   const CT: Record<string, string> = { chart: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', comments: 'application/vnd.openxmlformats-officedocument.presentationml.comments+xml', commentAuthors: 'application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml', presentation: 'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml', slide: 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml', slideLayout: 'application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml', slideMaster: 'application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml', notesSlide: 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml', notesMaster: 'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml', theme: 'application/vnd.openxmlformats-officedocument.theme+xml', presProps: 'application/vnd.openxmlformats-officedocument.presentationml.presProps+xml', viewProps: 'application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml', tableStyles: 'application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml', core: 'application/vnd.openxmlformats-package.core-properties+xml', app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml' };
-  const DEF: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', xml: 'application/xml', rels: 'application/vnd.openxmlformats-package.relationships+xml' };
+  const DEF: Record<string, string> = { ...MEDIA_MIME, png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', xml: 'application/xml', rels: 'application/vnd.openxmlformats-package.relationships+xml' };
   const ctOrig = await text('[Content_Types].xml');
   const defaults = new Map<string, string>(); const overrides = new Map<string, string>();
   if (ctOrig) { const d = parseXml(ctOrig); for (const e of Array.from(d.getElementsByTagName('Default'))) defaults.set(e.getAttribute('Extension')!.toLowerCase(), e.getAttribute('ContentType')!); for (const e of Array.from(d.getElementsByTagName('Override'))) overrides.set(e.getAttribute('PartName')!, e.getAttribute('ContentType')!); }

@@ -1950,3 +1950,25 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .cmt-item.on { border-color: #7c3aed; box-shadow: 0 0 0 1px #7c3aed inset; }
 .cmt-item.done { opacity: .85; }
 .cmt-at { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+/* Video, âm thanh trên trang chiếu (Slide) */
+.media-ov { position: absolute; inset: 0; pointer-events: none; }
+.media-ov video, .media-show video.media-v { width: 100%; height: 100%; display: block; object-fit: fill; background: #000; }
+.media-show { cursor: pointer; }
+.media-show .media-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.media-bar { position: absolute; left: 0; top: 100%; margin-top: 2px; transform-origin: 0 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; background: rgba(17, 24, 39, .86); color: #fff; border-radius: 4px; font: 12px/1 system-ui, sans-serif; z-index: 5; cursor: default; box-sizing: border-box; }
+.media-bar button { background: none; border: 0; color: #fff; padding: 2px; display: inline-flex; cursor: pointer; border-radius: 3px; }
+.media-bar button:hover { background: rgba(255, 255, 255, .18); }
+.media-bar .mb-track { flex: 1; height: 6px; background: rgba(255, 255, 255, .3); border-radius: 3px; position: relative; cursor: pointer; }
+.media-bar .mb-track i { position: absolute; left: 0; top: 0; bottom: 0; background: #f472b6; border-radius: 3px; }
+.media-bar .mb-time { font-variant-numeric: tabular-nums; min-width: 62px; }
+.media-show .media-bar.show { top: auto; bottom: 0; margin: 0; display: none; }
+.media-show:hover .media-bar.show { display: flex; }
+.trim-wrap { display: flex; flex-direction: column; gap: 8px; }
+.trim-v { width: 100%; max-height: 260px; background: #000; }
+.trim-track { position: relative; height: 10px; background: #e5e7eb; border-radius: 5px; }
+.trim-track .trim-sel { position: absolute; top: 0; bottom: 0; background: #9D174D55; border-left: 3px solid #16a34a; border-right: 3px solid #dc2626; }
+.trim-track .trim-cur { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #111827; }
+.trim-row { display: flex; align-items: center; gap: 10px; }
+.trim-row label { display: flex; align-items: center; gap: 6px; min-width: 250px; }
+.trim-row label input { width: 80px; }
+.trim-row input[type=range] { flex: 1; }

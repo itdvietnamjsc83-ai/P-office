@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlig
 import { animStyle, autoFirst, expand, timeline, type ShowSetup, type SlideT, type Stroke } from './model';
 import { InkLayer, SlideView, sizeOf, type Deck } from './SlideView';
 import { openExternalUrl } from '../../shell/desktop';
+import { SHOW_HOOK, blobUrlOf, mediaApi } from './media-ui';
+import type { Shape } from './model';
 
 type Tool = 'none' | 'pen' | 'hl' | 'laser' | 'eraser';
 const PEN_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#facc15', '#000000', '#ffffff'];
@@ -31,8 +33,27 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
   const anims = useMemo(() => expand(cur.s), [cur.s]);
   const tl = useMemo(() => timeline(anims), [anims]);
   const [played, setPlayed] = useState(autoFirst(anims) ? 1 : 0);
+  /* video/âm thanh như PowerPoint: Tự động phát khi vào trang; Theo trình tự bấm = thêm lần bấm sau các hiệu ứng; Khi bấm vào = bấm vào hình */
+  const seqMedia = useMemo(() => cur.s.shapes.filter((sh) => sh.media?.start === 'seq'), [cur.s]);
+  const [mStep, setMStep] = useState(0);
+  /** âm thanh Phát qua các trang chiếu: phát ở lớp trình chiếu, không dừng khi chuyển trang */
+  const [bgAudio, setBgAudio] = useState<Shape[]>([]);
+  const bgRefs = useRef(new Map<string, HTMLAudioElement>());
+  useEffect(() => {
+    SHOW_HOOK.across = (sh, play) => {
+      const el = bgRefs.current.get(sh.id);
+      if (el) { if (play && el.paused) void el.play().catch(() => undefined); else if (!play || !el.paused) el.pause(); return; }
+      if (play) setBgAudio((l) => (l.some((x) => x.id === sh.id) ? l : [...l, sh]));
+    };
+    return () => { SHOW_HOOK.across = undefined; };
+  }, []);
+  useEffect(() => {
+    if (ended) return;
+    const t = setTimeout(() => cur.s.shapes.filter((sh) => sh.media?.start === 'auto').forEach((sh) => mediaApi('show', sh.id)?.play()), Math.round((cur.s.transition.type !== 'Không' ? cur.s.transition.dur : 0) * 1000) + 60);
+    return () => clearTimeout(t);
+  }, [pos, ended]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = (p: number) => { setPos(p); const a = expand(visible[p].s); setPlayed(autoFirst(a) ? 1 : 0); setEnded(false); };
+  const go = (p: number) => { setPos(p); const a = expand(visible[p].s); setPlayed(autoFirst(a) ? 1 : 0); setEnded(false); setMStep(0); };
   const finish = () => {
     const has = Object.values(ink).some((x) => x.length);
     if (has) setAskInk(true);
@@ -41,6 +62,7 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
   const next = () => {
     if (ended) return finish();
     if (played < tl.groups) setPlayed(played + 1);
+    else if (mStep < seqMedia.length) { mediaApi('show', seqMedia[mStep].id)?.play(); setMStep(mStep + 1); }
     else if (pos < visible.length - 1) go(pos + 1);
     else if (setup.loop) go(0);
     else setEnded(true);
@@ -127,7 +149,7 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
   ) : (
     <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
       onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
-      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) openExternalUrl(h); else if (h === 'next') go(pos + 1); else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const p = visible.findIndex((x) => x.i === +h.slice(6) - 1); if (p >= 0) go(p); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
+      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} mediaShow onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) openExternalUrl(h); else if (h === 'next') go(pos + 1); else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const p = visible.findIndex((x) => x.i === +h.slice(6) - 1); if (p >= 0) go(p); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
         overlay={<>
           <InkLayer strokes={strokes} />
           {laser && <i className="laser" style={{ left: laser[0], top: laser[1] }} />}
@@ -198,6 +220,12 @@ export function SlideShow({ slides, deck, start, presenter, setup, onExit }: {
           </div>
         </div>
       )}
+      {bgAudio.map((sh) => { const m = sh.media!; return (
+        <audio key={sh.id} data-across={sh.id} autoPlay loop={!!m.loop} src={blobUrlOf(m.src)} muted={!!m.mute}
+          ref={(el) => { if (el) { bgRefs.current.set(sh.id, el); el.volume = Math.max(0, Math.min(1, m.vol / 100)); } else bgRefs.current.delete(sh.id); }}
+          onLoadedMetadata={(e) => { if (m.trimSt) e.currentTarget.currentTime = m.trimSt; }}
+          onTimeUpdate={(e) => { const a = e.currentTarget; if (m.trimEnd && a.currentTime >= m.trimEnd) { if (m.loop) a.currentTime = m.trimSt ?? 0; else a.pause(); } }} />
+      ); })}
       {screen && <div className={'show-screen ' + screen} onClick={(e) => { e.stopPropagation(); setScreen(''); }} />}
       {askInk && (
         <div className="show-ask" onClick={(e) => e.stopPropagation()}>

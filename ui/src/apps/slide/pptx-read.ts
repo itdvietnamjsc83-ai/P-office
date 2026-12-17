@@ -10,6 +10,7 @@ import { newTransition, uid, type Anim, type AnimClass, type Comment, type HF, t
 import { loadTheme as loadDmlTheme, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { readChart } from '../ooxml/chart-xml';
+import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, P14_MEDIA_URI, mediaPartPrint, mediaTimingSig, newMedia, readMediaTiming, readP14 } from './media';
 
 export const CANVAS_W = 960, CANVAS_H = 540;
 export interface PptxFile {
@@ -29,6 +30,8 @@ type PhDef = { type: string; idx: string; x: number; y: number; w: number; h: nu
 type Ctx = {
   zip: JSZip; theme: Theme; scale: number; offX: number; offY: number;
   objs: Record<string, string>; unsupported: Map<string, number>; images: Map<string, Map<string, string>>; // part → (rId → dataURL)
+  /** video/âm thanh: part → (rId → tệp) */
+  mediaFiles: Map<string, Map<string, { src: string; mime: string; file: string }>>;
   shapeIds: Map<string, string>; // slide part → map spid → shape id
   charts: Map<string, Map<string, string>>; // part → (rId → XML biểu đồ)
   /** DrawingML: chủ đề đủ (kiểu tô/đường), bản đồ màu; kiểu chữ master; chỗ giữ chỗ của master; 1 pt = ptPx px */
@@ -169,6 +172,18 @@ function bgCssOf(c: Ctx, part: string, cSld: Element | null): string | undefined
 /** dấu vân tay để biết hình gốc có bị sửa không (không sửa → ghi lại nguyên XML) */
 export const shapePrint = (sh: Shape) => JSON.stringify([sh.x, sh.y, sh.w, sh.h, sh.rot ?? 0, sh.fill, sh.stroke, sh.text ?? '', sh.rich ? richPrint(sh.rich) : '', !!sh.flipH, !!sh.flipV, sh.src ? sh.src.length : 0]);
 /** hình (sp), đường nối (cxnSp), ảnh (pic), nhóm (grpSp) → Shape; toBox: khung EMU → px (tuyệt đối hoặc trong nhóm) */
+/** p:pic có a:videoFile / a:audioFile: tệp từ p14:media r:embed (nằm trong gói) hoặc r:link; cắt, mờ dần trong p14:media */
+function mediaOfPic(c: Ctx, part: string, n: Element): Shape['media'] {
+  const nvPr = kid(kid(n, 'nvPicPr'), 'nvPr'); if (!nvPr) return undefined;
+  const vf = kid(nvPr, 'videoFile'), af = kid(nvPr, 'audioFile'); const fe = vf ?? af; if (!fe) return undefined;
+  const ext = Array.from(nvPr.getElementsByTagNameNS('*', 'ext')).find((e) => e.getAttribute('uri') === P14_MEDIA_URI);
+  const p14 = ext ? Array.from(ext.children).find((e) => e.localName === 'media') : undefined;
+  const files = c.mediaFiles.get(part);
+  const rid = (e: Element | undefined, a: string) => (e ? e.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', a) ?? e.getAttribute('r:' + a) ?? '' : '');
+  const f = files?.get(rid(p14, 'embed')) ?? files?.get(rid(fe, 'link'));
+  if (!f) { unsup(c, 'Video/âm thanh liên kết ngoài (giữ nguyên, không phát được)'); return undefined; }
+  return { ...newMedia(vf ? 'video' : 'audio', f.src, f.mime, f.file), ...readP14(p14), start: 'click' };
+}
 function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco = false): Shape | null {
   const ln = n.localName;
   const d = dctx(c, part);
@@ -201,7 +216,8 @@ function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco
     if (!src) return null;
     const sr = kid(kid(n, 'blipFill'), 'srcRect');
     const crop = sr ? (['l', 't', 'r', 'b'].map((k) => (atn(sr, k) ?? 0) / 100000) as [number, number, number, number]) : undefined;
-    return { id: uid(), kind: 'image', ...box, rot: g.rot, fill: 'transparent', stroke: lineX ? lineX.c : 'transparent', src, name, prst, lineX: lineX ?? null, ...(crop && crop.some((v) => v) ? { crop } : {}), ...(shadow ? { shadow } : {}), ...flips(xf), ...(deco ? { deco } : {}) };
+    const media = mediaOfPic(c, part, n);
+    return { id: uid(), kind: 'image', ...box, rot: g.rot, fill: 'transparent', stroke: lineX ? lineX.c : 'transparent', src, name, prst, lineX: lineX ?? null, ...(media ? { media } : {}), ...(crop && crop.some((v) => v) ? { crop } : {}), ...(shadow ? { shadow } : {}), ...flips(xf), ...(deco ? { deco } : {}) };
   }
   const fe = fillElIn(spPr);
   const fillX = ln === 'cxnSp' ? { kind: 'none' as const } : fe ? fillOfEl(fe, d) : fillOfRef(kid(style, 'fillRef'), d);
@@ -388,7 +404,7 @@ function animsOf(sld: Element, idMap: Map<string, string>): { anims: Anim[]; raw
   const anims: Anim[] = [];
   // mỗi hiệu ứng = cTn có presetClass; nodeType trên cTn đó
   for (const cTn of Array.from(timing.getElementsByTagNameNS('*', 'cTn'))) {
-    const pc = at(cTn, 'presetClass'); if (!pc) continue;
+    const pc = at(cTn, 'presetClass'); if (!pc || pc === 'mediacall') continue;
     const nodeType = at(cTn, 'nodeType') ?? 'clickEffect';
     const pid = at(cTn, 'presetID') ?? '1';
     const sub = at(cTn, 'presetSubtype') ?? '';
@@ -439,7 +455,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const themeRel = masterRels.find((r) => r.type === REL('theme'));
   const theme = loadTheme(themeRel ? await text(joinPath(masterPart, themeRel.target)) : undefined);
   THEME_REF.current = theme;
-  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), shapeIds: new Map(), charts: new Map(), d: { theme, scale }, ts: { title: null, body: null, other: null, def: kid(pres, 'defaultTextStyle') }, masterPhs: [], ptPx: scale * 12700 };
+  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), mediaFiles: new Map(), shapeIds: new Map(), charts: new Map(), d: { theme, scale }, ts: { title: null, body: null, other: null, def: kid(pres, 'defaultTextStyle') }, masterPhs: [], ptPx: scale * 12700 };
   const loadCharts = async (part: string, rels: Rel[]) => {
     const m = new Map<string, string>();
     for (const r of rels) { if (r.type !== REL('chart')) continue; const x = await text(joinPath(part, r.target)); if (x) m.set(r.id, x); }
@@ -483,6 +499,16 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
       m.set(r.id, `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`);
     }
     c.images.set(part, m);
+    // tệp video/âm thanh (cùng một tệp có thể có hai quan hệ: video|audio r:link và media r:embed)
+    const mf = new Map<string, { src: string; mime: string; file: string }>(); const byPath = new Map<string, { src: string; mime: string; file: string }>();
+    for (const r of rels) {
+      if (![REL_VIDEO, REL_AUDIO, REL_MEDIA].includes(r.type) || r.mode === 'External') continue;
+      const p = joinPath(part, r.target); const f = zip.file(p); if (!f) continue;
+      let v = byPath.get(p);
+      if (!v) { const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); const mime = MEDIA_MIME[ext] ?? (r.type === REL_AUDIO ? 'audio/mpeg' : 'video/mp4'); v = { src: `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`, mime, file: p.replace(/^.*\//, '') }; byPath.set(p, v); }
+      mf.set(r.id, v);
+    }
+    c.mediaFiles.set(part, mf);
   };
   // master
   const masterXml = await text(masterPart);
@@ -583,6 +609,13 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     if (tree) for (const sp of kids(tree, 'sp')) { const ph = sp.getElementsByTagNameNS('*', 'ph')[0]; if (ph && at(ph, 'type') === 'ftr') { anyFtr = true; const t = textOf(kid(sp, 'txBody')).text; if (t && !footerText) footerText = t; } if (ph && at(ph, 'type') === 'dt') { anyDt = true; const fld = sp.getElementsByTagNameNS('*', 'fld')[0]; if (!fld) dateAuto = false; } if (ph && at(ph, 'type') === 'sldNum') anyNum = true; }
     const { tr, raw } = transitionOf(el); s.transition = tr; s.trRaw = raw; s.trOrig = JSON.stringify(tr);
     const { anims, raw: tRaw } = animsOf(el, idMap); s.anims = anims; s.timingRaw = tRaw; s.animsOrig = JSON.stringify(anims.map((a) => ({ ...a, id: '' })));
+    if (s.shapes.some((x) => x.media)) {
+      // tùy chọn phát của video/âm thanh (p:timing) như PowerPoint; không có nút phương tiện thì là Khi bấm vào
+      const mt = readMediaTiming(kid(el, 'timing') ?? undefined);
+      for (const [spid, o] of mt) { const sh = s.shapes.find((x) => x.id === idMap.get(spid)); if (sh?.media) Object.assign(sh.media, o); }
+      for (const sh of s.shapes) if (sh.media) { if (!Array.from(mt.keys()).some((k) => idMap.get(k) === sh.id)) sh.media.start = 'click'; sh.media.orig = mediaPartPrint(sh.media, sh.src); }
+      s.mediaOrig = mediaTimingSig(s.shapes);
+    }
     const bgS = kid(kid(el, 'cSld'), 'bg'); if (bgS) s.bgRaw = ser(bgS);
     s.notes = await noteOf(part, rels);
     const cms = await commentsOf(part, rels); if (cms.length) { s.comments = cms; s.cmtOrig = JSON.stringify(cms); }
