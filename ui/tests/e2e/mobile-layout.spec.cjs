@@ -175,6 +175,31 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await ctx.close();
   expect.deepEqual(errors, [], 'không lỗi trên trang');
 
+  step('Cùng một tệp: bản di động (màn trong, điện thoại) hiện giống hệt bản máy tính – cùng số trang, cùng ngắt dòng, cùng chỗ chia trang');
+  const layoutOf = async (vp, q) => {
+    const c = await browser.newContext({ viewport: vp, hasTouch: !!q });
+    const pg = await c.newPage();
+    await pg.goto(baseURL + (q ?? '') + '#writer');
+    await pg.waitForSelector('.body-ed p');
+    await pg.waitForTimeout(1200);
+    const r = await pg.evaluate(() => ({
+      total: document.querySelector('.statusbar')?.textContent.match(/tổng (\d+)/)?.[1],
+      paras: [...document.querySelectorAll('.body-ed > p, .body-ed > h1, .body-ed > h2, .body-ed > h3, .body-ed td p')].map((e) => e.offsetHeight),
+      // trang chứa từng đoạn (theo khung .sheet của từng trang) = chỗ chia trang
+      gaps: (() => { const sh = [...document.querySelectorAll('.sheet')].map((e) => e.getBoundingClientRect()); return [...document.querySelectorAll('.body-ed > p, .body-ed > h1, .body-ed > h2, .body-ed > h3')].map((e) => { const r = e.getBoundingClientRect(); return sh.findIndex((q) => r.top + 1 >= q.top && r.top < q.bottom && r.left + 1 >= q.left && r.left < q.right); }); })(),
+    }));
+    await c.close();
+    return r;
+  };
+  const dsk = await layoutOf({ width: 1366, height: 900 });
+  expect.ok(dsk.total && dsk.paras.length > 10 && new Set(dsk.gaps).size > 1, 'tệp mẫu nhiều trang: ' + dsk.total + ' trang, ' + dsk.paras.length + ' đoạn');
+  for (const [vp, q] of [[{ width: 884, height: 1104 }, '?ff=tablet'], [{ width: 412, height: 915 }, '?ff=phone']]) {
+    const m = await layoutOf(vp, q);
+    expect.equal(m.total, dsk.total, q + ': cùng số trang');
+    expect.deepEqual(m.paras, dsk.paras, q + ': cùng chiều cao từng đoạn (cùng ngắt dòng)');
+    expect.deepEqual(m.gaps, dsk.gaps, q + ': cùng chỗ chia trang');
+  }
+
   step('Máy tính (không ?ff): giữ nguyên Ribbon, không có thanh lệnh di động');
   const d = await browser.newContext({ viewport: { width: 1366, height: 820 } });
   const p2 = await d.newPage();
