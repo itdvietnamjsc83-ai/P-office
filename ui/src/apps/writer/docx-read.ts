@@ -45,6 +45,8 @@ type Ctx = {
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
+  /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
+  blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
 };
 
 const SEC_TYPES: Record<string, string> = { nextPage: 'sec-next', continuous: 'sec-cont', evenPage: 'sec-even', oddPage: 'sec-odd' };
@@ -430,7 +432,8 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
     }
     if (ln === 'oMath' || ln === 'oMathPara') { flow.out.push(eqFromOmml(c, n)); continue; }
     if (ln === 'AlternateContent') { flow.out.push(altContentHtml(c, n)); continue; }
-    if (ln === 'proofErr' || ln === 'bookmarkEnd' || ln === 'commentReference' || ln === 'rPr' || ln === 'pPr' || ln === 'permStart' || ln === 'permEnd') continue;
+    if (ln === 'permStart' || ln === 'permEnd') { permMark(c, n, true); continue; }
+    if (ln === 'proofErr' || ln === 'bookmarkEnd' || ln === 'commentReference' || ln === 'rPr' || ln === 'pPr') continue;
     if (ln === 'subDoc' || ln === 'contentPart') { flow.out.push(keepObj(c, n, 'Thành phần khác', '▫')); continue; }
   }
 }
@@ -588,6 +591,8 @@ class Builder {
     this.stack.push({ numId, ilvl, tag: f.kind });
   }
   para(p: ParaInfo, inner: string) {
+    const bk = this.c.blk;
+    if (bk?.ed) { p.attrs['data-blk'] = bk.ed; if (bk.endAfterPara) { bk.ed = undefined; bk.endAfterPara = false; } }
     // đề mục 1–3 có đánh số (danh sách nhiều cấp nối với Heading) → giữ là đề mục, số do Writer tự sinh (Đánh số đề mục)
     if (p.numId !== undefined && (/^h[1-3]$/.test(p.tag) || p.attrs['data-outline']) && !p.cls.includes('title') && this.c.nums.has(p.numId)) {
       const lv = this.c.nums.get(p.numId)!;
@@ -734,6 +739,16 @@ function biblioFromSdt(c: Ctx, sdt: Element): string {
   const inner = `${head ? `<p class="biblio-h">${escHtml(head)}</p>` : ''}${entries.map((e) => `<p class="biblio-e">${escHtml(e)}</p>`).join('')}`;
   return `<div class="biblio" contenteditable="false" data-biblio="${escHtml(head)}" data-kobj="${id}" data-sig="${escHtml(bibSig(inner))}">${inner}</div>`;
 }
+/** w:permStart/w:permEnd có w:ed (vùng chỉ một người được sửa = Chặn tác giả khác); w:edGrp (ngoại lệ Hạn chế chỉnh sửa) bỏ qua */
+function permMark(c: Ctx, n: Element, inline: boolean) {
+  if (!c.blk) c.blk = { open: new Map<string, string>() };
+  const bk = c.blk;
+  const id = at(n, 'id') ?? '';
+  if (n.localName === 'permStart') { const ed = at(n, 'ed'); if (ed && !at(n, 'edGrp')) { bk.open.set(id, ed); bk.ed = ed; bk.endAfterPara = false; } return; }
+  if (!bk.open.has(id)) return;
+  bk.open.delete(id);
+  if (inline) bk.endAfterPara = true; else bk.ed = undefined;
+}
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
   for (const n of nodes) {
     const ln = n.localName;
@@ -745,7 +760,8 @@ function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
     else if (ln === 'oMathPara' || ln === 'oMath') b.raw(`<p>${eqFromOmml(c, n)}</p>`);
     else if (ln === 'AlternateContent') b.raw(`<p>${altContentHtml(c, n)}</p>`);
     else if (ln === 'bookmarkStart') { const nm = at(n, 'name'); if (nm && nm !== '_GoBack') b.raw(`<a id="${escHtml(nm)}" class="bm"></a>`); }
-    else if (ln === 'sectPr' || ln === 'bookmarkEnd' || ln === 'tcPr' || ln === 'tblPr' || ln === 'tblGrid' || ln === 'trPr' || ln === 'proofErr' || ln === 'permStart' || ln === 'permEnd' || ln === 'commentRangeStart' || ln === 'commentRangeEnd') { if (ln === 'commentRangeStart') { const id = at(n, 'id') ?? ''; c.openCmts.add(id); c.cmtQuote.set(id, ''); } if (ln === 'commentRangeEnd') c.openCmts.delete(at(n, 'id') ?? ''); }
+    else if (ln === 'permStart' || ln === 'permEnd') permMark(c, n, false);
+    else if (ln === 'sectPr' || ln === 'bookmarkEnd' || ln === 'tcPr' || ln === 'tblPr' || ln === 'tblGrid' || ln === 'trPr' || ln === 'proofErr' || ln === 'commentRangeStart' || ln === 'commentRangeEnd') { if (ln === 'commentRangeStart') { const id = at(n, 'id') ?? ''; c.openCmts.add(id); c.cmtQuote.set(id, ''); } if (ln === 'commentRangeEnd') c.openCmts.delete(at(n, 'id') ?? ''); }
     else if (ln === 'ins' || ln === 'del' || ln === 'moveTo' || ln === 'moveFrom') convertBlocks(c, Array.from(n.children), b);
     else b.raw(`<p>${keepObj(c, n, 'Thành phần khác', '▫')}</p>`);
   }

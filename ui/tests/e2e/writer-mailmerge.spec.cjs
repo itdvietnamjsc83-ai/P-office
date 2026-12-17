@@ -154,7 +154,7 @@ wb.save(sys.argv[1])`, src]);
   await page.click(`${RD} thead th:has-text("Họ_và_tên")`); // tăng dần
   await page.click(`${RD} button:text-is("OK")`);
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) #p2').textContent.includes('Lê Văn C'));
-  expect.equal(await page.$eval(`${H} input[aria-label="Người nhận"]`, (e) => e.value), '1');
+  await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) input[aria-label="Người nhận"]').value === '1', null, { timeout: 3000 });
 
   step('Tìm người nhận (Tìm mục) "Nguyễn" → nhảy tới người nhận 2; Kiểm tra lỗi báo không có lỗi');
   await page.click(rb('Tìm người nhận'));

@@ -143,12 +143,13 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
   const rid = addRel(c, REL('image'), path);
   const id = c.mediaN + 100;
   const cx = pxToEmu(w! * 96 / 72), cy = pxToEmu(h! * 96 / 72);
+  const alt = img.getAttribute('alt') ?? '';
   const float = st?.float;
   const anchor = float === 'left' || float === 'right';
   const inner = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Hình ${c.mediaN}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
   const drawing = anchor
-    ? `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>${float}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="${id}" name="Hình ${c.mediaN}"/><wp:cNvGraphicFramePr/>${inner}</wp:anchor>`
-    : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Hình ${c.mediaN}"/><wp:cNvGraphicFramePr/>${inner}</wp:inline>`;
+    ? `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>${float}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="${id}" name="Hình ${c.mediaN}"${alt ? ` descr="${esc(alt)}"` : ''}/><wp:cNvGraphicFramePr/>${inner}</wp:anchor>`
+    : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Hình ${c.mediaN}"${alt ? ` descr="${esc(alt)}"` : ''}/><wp:cNvGraphicFramePr/>${inner}</wp:inline>`;
   return `<w:r>${rPrXml({ ...f, href: undefined })}<w:drawing>${drawing}</w:drawing></w:r>`;
 }
 
@@ -251,6 +252,28 @@ function tabsXml(json: string | null): string {
   return `<w:tabs>${list.map((t) => `<w:tab w:val="${t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left'}"${t.leader && t.leader !== 'none' ? ` w:leader="${t.leader === 'dots' ? 'dot' : t.leader === 'dash' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${Math.round((+t.pos || 0) * 566.929)}"/>`).join('')}</w:tabs>`;
 }
 type ParaOpts = { style?: string; numId?: number; ilvl?: number; extraPPr?: string; sectPr?: string };
+/** Cả đoạn là chữ chèn (hoặc xóa) đã theo dõi → dấu đoạn cũng được chèn/xóa (w:pPr/w:rPr/w:ins|w:del) như Word,
+    để Chấp nhận xóa / Từ chối chèn bỏ luôn đoạn. Dấu đoạn cuối của vùng chứa (thân, ô bảng) không đổi được: đoạn cuối được chèn
+    thì Word đánh dấu chèn ở dấu đoạn của đoạn ngay trước. */
+function fullRev(el: Element | null): Element | null {
+  if (!el || !/^(P|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(el.tagName)) return null;
+  const tcs = Array.from(el.querySelectorAll('ins.tc, del.tc')).filter((t) => !t.parentElement?.closest('ins.tc, del.tc'));
+  if (!tcs.length || el.querySelector('p, h1, h2, h3, h4, h5, h6, table, ul, ol, div') || tcs.some((t) => t.tagName !== tcs[0].tagName)) return null;
+  const rest = el.cloneNode(true) as HTMLElement;
+  rest.querySelectorAll('ins.tc, del.tc').forEach((t) => t.remove());
+  if ((rest.textContent ?? '').replace(/[\s\u200b]/g, '') || rest.querySelector('img, .eq, .fld, .kobj, .chart, .shape, sup.fnref')) return null;
+  return tcs[0];
+}
+function markRevXml(c: Ctx, el: HTMLElement | null): string {
+  const next = el?.nextElementSibling ?? null;
+  if (!el || !next) return '';
+  let t = fullRev(el);
+  if (!t && !next.nextElementSibling) { const n = fullRev(next); if (n?.tagName === 'INS') t = n; }
+  if (!t) return '';
+  const k = t.tagName.toLowerCase();
+  const date = (t.getAttribute('data-time') ?? new Date().toISOString().slice(0, 16)) + ':00Z';
+  return `<w:rPr><w:${k} w:id="${++c.revId}" w:author="${esc(t.getAttribute('data-author') ?? 'P.Office')}" w:date="${esc(date)}"/></w:rPr>`;
+}
 function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   let x = '';
   if (o.style) x += `<w:pStyle w:val="${esc(o.style)}"/>`;
@@ -291,6 +314,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const ol = el.getAttribute('data-outline'); if (ol && !o.style?.startsWith('Heading')) x += `<w:outlineLvl w:val="${Math.max(0, Math.min(8, +ol - 1))}"/>`;
   }
   if (o.extraPPr) x += o.extraPPr;
+  x += markRevXml(c, el);
   if (o.sectPr) x += o.sectPr;
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
@@ -299,7 +323,9 @@ function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: 
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
   // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
   const bm = el?.id && el.tagName !== 'A' ? c.bookmarkId++ : -1;
-  return `<w:p>${pPrXml(c, el, o)}${bm >= 0 ? `<w:bookmarkStart w:id="${bm}" w:name="${esc(el!.id)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? `<w:bookmarkEnd w:id="${bm}"/>` : ''}</w:p>`;
+  // Chặn tác giả: đoạn chỉ người chặn được sửa (w:permStart w:ed như vùng ngoại lệ của Word)
+  const blk = el?.getAttribute('data-blk'); const pm = blk ? c.revId++ : -1;
+  return `<w:p>${pPrXml(c, el, o)}${pm >= 0 ? `<w:permStart w:id="${pm}" w:ed="${esc(blk!)}"/>` : ''}${bm >= 0 ? `<w:bookmarkStart w:id="${bm}" w:name="${esc(el!.id)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? `<w:bookmarkEnd w:id="${bm}"/>` : ''}${pm >= 0 ? `<w:permEnd w:id="${pm}"/>` : ''}</w:p>`;
 }
 const styleOfBlock = (el: HTMLElement): string | undefined => {
   const t = el.tagName.toLowerCase();

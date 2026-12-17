@@ -1,4 +1,7 @@
 import { setUserName, useDocProps, userName } from '../shell/docprops';
+import { StockImagesDialog, type StockItem } from '../shell/stock-images';
+import { compareModels } from './writer/compare';
+import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
@@ -6,11 +9,11 @@ import {
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
   Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Library, BookPlus, RefreshCw, Quote, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
-  MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
+  ArrowDownUp, PanelsLeftRight, MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
   CalendarDays, Mail, FileStack, ZoomIn, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, SeparatorHorizontal, Stamp, SquareDashed,
   Focus, PanelRight, ArrowUpDown, AArrowUp, AArrowDown, Merge, Split, Table2, Accessibility, BookA, AlignVerticalSpaceAround, WrapText,
-  RemoveFormatting, Users, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
+  RemoveFormatting, Users, UserLock, LockOpen, ShieldCheck, Move, Maximize, Square, SquareCheck, BringToFront, SendToBack, Group, Ungroup, RotateCw, Layers, LayoutGrid, AlignCenterHorizontal, Scaling, TextWrap, FileSearch, MessageSquareCheck, MessageSquareText, SlidersHorizontal,
   Box, Camera, Smile, Workflow, FilePlus2, Link2, Link2Off, Heading, Star, Pencil, TextSelect, EyeOff, BetweenHorizontalEnd, BetweenVerticalEnd, Home as HomeIc, Phone, MapPin, Clock, CircleCheck, TriangleAlert, Info, Lightbulb, Target, Award, Briefcase, Building2, Calendar, Flag, Heart, Leaf, Shield, TrendingUp, Users as UsersIc, Zap, Settings,
   BookUser, IdCard, MessageSquareQuote, Braces, ScanEye, ChevronFirst, ChevronLast, UserSearch, FileCheck2, MailCheck, FilePen, UserPlus, FolderOpen,
 } from 'lucide-react';
@@ -252,7 +255,13 @@ function slotCaretFix() {
   sl.removeAllRanges(); sl.addRange(r);
 }
 /** số thứ tự tài liệu kết quả trộn thư (Word: Letters1, Letters2…) */
+/* Xem song song (Xem › Cửa sổ) như Word: sổ các tài liệu Writer đang mở trong cửa sổ này */
+type OpenWriter = { docId: number; name: () => string; paneUrl: () => string; startSbs: (other: number) => void };
+const OPEN_WRITERS = new Map<number, OpenWriter>();
+const openListeners = new Set<() => void>();
+let sbsPending: { from: number; at: number } | null = null;
 let mmSeq = 0;
+let cmpSeq = 0;
 /** Vùng soạn thảo chỉ render một lần, React không ghi đè nội dung người dùng gõ */
 const Editable = memo(function Editable(props: { html: string; className: string; innerRef: (el: HTMLDivElement | null) => void; label: string }) {
   return <div ref={props.innerRef} className={props.className} contentEditable suppressContentEditableWarning aria-label={props.label} dangerouslySetInnerHTML={{ __html: props.html }} />;
@@ -316,7 +325,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const chanRef = useRef<BroadcastChannel | null>(null);
   const fromPeer = useRef(false);
   const pendingDoc = useRef<DocSync | null>(null);
+  // bản sao (cửa sổ mới, ngăn chia đôi/xem song song): chờ nhận nội dung từ bản chính rồi mới phát thay đổi của mình
+  const helloSent = useRef(false);
+  const gotDoc = useRef(!syncId);
   const [split, setSplit] = useState<string | null>(null);
+  const chanIdRef = useRef<string | null>(syncId);
+  const [chanOn, setChanOn] = useState<string | null>(null);
+  const [sbs, setSbs] = useState<null | { id: number; url: string; name: string }>(null);
+  const [sbsSync, setSbsSync] = useState(true);
+  const [sbsW, setSbsW] = useState(50);
+  const [sbsDlg, setSbsDlg] = useState(false);
+  const sbsFrame = useRef<HTMLIFrameElement | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -673,6 +692,58 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       document.removeEventListener('compositionstart', cs); document.removeEventListener('compositionend', ce);
     };
   }, [refresh, analyse]);
+  /* ---------- Chặn tác giả (Xem lại › Bảo vệ) như Word: đoạn đã chặn chỉ người chặn sửa được ---------- */
+  const meRef = useRef(meName); meRef.current = meName;
+  const BLK_LEAF = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, th';
+  const blkLeaves = (r: Range | null): HTMLElement[] => {
+    const body = bodyRef.current; if (!body || !r || !body.contains(r.commonAncestorContainer)) return [];
+    return (Array.from(body.querySelectorAll(BLK_LEAF)) as HTMLElement[]).filter((el) => r.intersectsNode(el) && !el.querySelector(BLK_LEAF + ', table'));
+  };
+  const applyBlk = () => {
+    bodyRef.current?.querySelectorAll<HTMLElement>('[data-blk]').forEach((el) => { if (el.dataset.blk === meRef.current) el.removeAttribute('contenteditable'); else el.contentEditable = 'false'; });
+  };
+  const blkRange = () => { restore(); const s = window.getSelection(); return s && s.rangeCount ? s.getRangeAt(0) : savedRange.current; };
+  const blockAuthors = () => {
+    const els = blkLeaves(blkRange());
+    if (!els.length) { notify('Đặt con trỏ hoặc chọn các đoạn trong nội dung tài liệu cần chặn.'); return; }
+    const other = els.find((el) => el.dataset.blk && el.dataset.blk !== meName);
+    if (other) { notify(`Vùng chọn có đoạn đang bị ${other.dataset.blk} chặn – không chặn lại được.`); return; }
+    els.forEach((el) => { el.dataset.blk = meName; });
+    applyBlk(); afterChange();
+    notify(`Đã chặn ${els.length} đoạn: tác giả khác không sửa được (Chặn tác giả › Bỏ chặn để mở lại).`);
+  };
+  const unblock = (all: boolean) => {
+    const els = all ? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('[data-blk]') ?? []) : blkLeaves(blkRange());
+    const mine = els.filter((el) => el.dataset.blk === meName);
+    if (!mine.length) { notify(all ? 'Không có vùng nào do bạn chặn.' : els.some((el) => el.dataset.blk) ? `Vùng chọn do ${els.find((el) => el.dataset.blk)!.dataset.blk} chặn – chỉ người chặn bỏ chặn được.` : 'Vùng chọn không có đoạn bị chặn.'); return; }
+    mine.forEach((el) => { delete el.dataset.blk; el.removeAttribute('contenteditable'); });
+    afterChange();
+    notify(`Đã bỏ chặn ${mine.length} đoạn.`);
+  };
+  useEffect(() => { applyBlk(); }, [changeTick, meName, loadStamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // gõ, xóa, dán, cắt, kéo thả vào đoạn người khác chặn: không cho (cả khi xóa lan sang đoạn bị chặn)
+    const lockedIn = (r: { startContainer: Node; startOffset: number; endContainer: Node; endOffset: number }) => {
+      const body = bodyRef.current; if (!body || !body.contains(r.startContainer)) return null;
+      const rg = document.createRange();
+      try { rg.setStart(r.startContainer, r.startOffset); rg.setEnd(r.endContainer, r.endOffset); } catch { return null; }
+      return Array.from(body.querySelectorAll<HTMLElement>('[data-blk]')).find((b) => b.dataset.blk !== meRef.current && rg.intersectsNode(b)) ?? null;
+    };
+    const selLocked = () => { const s = window.getSelection(); return s && s.rangeCount ? lockedIn(s.getRangeAt(0)) : null; };
+    const stop = (e: Event, b: HTMLElement) => { e.preventDefault(); e.stopImmediatePropagation(); notify(`Đoạn này đang bị ${b.dataset.blk} chặn – bạn không sửa được.`); };
+    const onBefore = (e: Event) => {
+      if (!activeRef.current || !bodyRef.current?.querySelector('[data-blk]')) return;
+      const ie = e as InputEvent;
+      if (ie.inputType === 'historyUndo' || ie.inputType === 'historyRedo') return;
+      const rs = ie.getTargetRanges?.() ?? [];
+      const b = (rs.length ? rs.map(lockedIn).find(Boolean) : null) ?? selLocked();
+      if (b) stop(e, b);
+    };
+    const onClip = (e: Event) => { if (!activeRef.current || !bodyRef.current?.querySelector('[data-blk]')) return; const b = selLocked(); if (b && (e.type !== 'copy')) stop(e, b); };
+    window.addEventListener('beforeinput', onBefore, true);
+    window.addEventListener('paste', onClip, true); window.addEventListener('cut', onClip, true); window.addEventListener('drop', onClip, true);
+    return () => { window.removeEventListener('beforeinput', onBefore, true); window.removeEventListener('paste', onClip, true); window.removeEventListener('cut', onClip, true); window.removeEventListener('drop', onClip, true); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const autoUpdRef = useRef<() => void>(() => undefined);
   const afterChange = () => {
     histRef.current?.commit();
@@ -773,9 +844,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const syncUrl = (id: string, pane: boolean) => `${location.pathname}${location.search}#writer:${encodeURIComponent(displayName)};sync=${id}${pane ? ';pane=1' : ''}`;
   const ensureChan = () => {
-    const id = syncId ?? split ?? Math.random().toString(36).slice(2, 10);
-    if (!chanRef.current) chanRef.current = new BroadcastChannel('poffice-writer-' + id);
-    return id;
+    if (!chanIdRef.current) chanIdRef.current = Math.random().toString(36).slice(2, 10);
+    if (!chanRef.current) chanRef.current = new BroadcastChannel('poffice-writer-' + chanIdRef.current);
+    setChanOn(chanIdRef.current);
+    return chanIdRef.current;
   };
   const openNewWindow = () => {
     const id = ensureChan();
@@ -783,7 +855,82 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của tài liệu này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
-  const toggleSplit = () => { if (split) { setSplit(null); return; } setSplit(ensureChan()); };
+  const toggleSplit = () => { if (split) { setSplit(null); return; } setSbs(null); setSplit(ensureChan()); };
+  /* Xem song song: tài liệu kia hiện ở ngăn phải (cùng nội dung, sửa được, đồng bộ qua BroadcastChannel như Cửa sổ mới) */
+  const nameRef = useRef(displayName); nameRef.current = displayName;
+  const paneUrlRef = useRef<() => string>(() => ''); paneUrlRef.current = () => syncUrl(ensureChan(), true);
+  const startSbs = (other: number) => {
+    const o = OPEN_WRITERS.get(other); if (!o || other === docId) return;
+    setSplit(null); setSbsDlg(false); setSbsW(50);
+    setSbs({ id: other, url: o.paneUrl(), name: o.name() });
+  };
+  const startSbsRef = useRef(startSbs); startSbsRef.current = startSbs;
+  const otherWriters = () => [...OPEN_WRITERS.values()].filter((w) => w.docId !== docId);
+  const toggleSbs = () => {
+    if (sbs) { setSbs(null); return; }
+    const others = otherWriters();
+    if (others.length === 1) startSbs(others[0].docId); else setSbsDlg(true);
+  };
+  const sbsOpenFile = async () => {
+    const f = await openFile([FT.docx]); if (!f) return;
+    setSbsDlg(false);
+    if (!openExternal || !docId) { notify('Hãy mở tài liệu đó ở một tab khác rồi chọn Xem song song.'); return; }
+    sbsPending = { from: docId, at: Date.now() };
+    openExternal(f);
+  };
+  useEffect(() => {
+    if (paneMode || !docId) return;
+    OPEN_WRITERS.set(docId, { docId, name: () => nameRef.current, paneUrl: () => paneUrlRef.current(), startSbs: (o) => startSbsRef.current(o) });
+    // mở tài liệu từ hộp Xem song song: tài liệu mới hiện song song với tài liệu đã yêu cầu
+    if (sbsPending && sbsPending.from !== docId && Date.now() - sbsPending.at < 20000 && OPEN_WRITERS.has(sbsPending.from)) { const from = sbsPending.from; sbsPending = null; setTimeout(() => startSbsRef.current(from), 0); }
+    openListeners.forEach((f) => f());
+    return () => { OPEN_WRITERS.delete(docId); openListeners.forEach((f) => f()); };
+  }, [docId, paneMode]);
+  useEffect(() => {
+    if (!sbs) return;
+    const chk = () => { if (!OPEN_WRITERS.has(sbs.id)) { setSbs(null); notify(`Đã tắt Xem song song vì “${sbs.name}” đã đóng.`); } else { const n = OPEN_WRITERS.get(sbs.id)!.name(); if (n !== sbs.name) setSbs({ ...sbs, name: n }); } };
+    openListeners.add(chk);
+    return () => { openListeners.delete(chk); };
+  }, [sbs]);
+  /* Cuộn đồng bộ: cuộn bên nào bên kia cuộn cùng một lượng (như Word) */
+  useEffect(() => {
+    const a = scrollEl;
+    if (!sbs || !sbsSync || !a) return;
+    let b: HTMLElement | null = null, lastA = a.scrollTop, lastB = 0, expA: number | null = null, expB: number | null = null;
+    const onB = () => {
+      if (!b) return;
+      const d = b.scrollTop - lastB; lastB = b.scrollTop;
+      if (expB !== null && Math.abs(b.scrollTop - expB) < 2) { expB = null; return; }
+      expB = null;
+      if (d) { a.scrollTop += d; expA = a.scrollTop; lastA = a.scrollTop; }
+    };
+    const find = () => {
+      if (b?.isConnected) return b;
+      b?.removeEventListener('scroll', onB);
+      b = (sbsFrame.current?.contentDocument?.querySelector('.writer-scroll') as HTMLElement | null) ?? null;
+      if (b) { lastB = b.scrollTop; b.addEventListener('scroll', onB); }
+      return b;
+    };
+    const onA = () => {
+      const d = a.scrollTop - lastA; lastA = a.scrollTop;
+      if (expA !== null && Math.abs(a.scrollTop - expA) < 2) { expA = null; return; }
+      expA = null;
+      const o = find(); if (!o || !d) return;
+      o.scrollTop += d; expB = o.scrollTop; lastB = o.scrollTop;
+    };
+    a.addEventListener('scroll', onA);
+    const t = window.setInterval(find, 400); find();
+    return () => { a.removeEventListener('scroll', onA); b?.removeEventListener('scroll', onB); clearInterval(t); };
+  }, [sbs, sbsSync, scrollEl]);
+  const sbsDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const host = (e.currentTarget as HTMLElement).closest('.work-center') as HTMLElement | null; if (!host) return;
+    const r = host.getBoundingClientRect();
+    const frame = sbsFrame.current; if (frame) frame.style.pointerEvents = 'none';
+    const mv = (ev: MouseEvent) => setSbsW(Math.max(20, Math.min(80, ((r.right - ev.clientX) / r.width) * 100)));
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); if (frame) frame.style.pointerEvents = ''; };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  };
   useEffect(() => {
     if (!syncId && !chanRef.current) return;
     const ch = chanRef.current ?? (chanRef.current = new BroadcastChannel('poffice-writer-' + syncId));
@@ -791,15 +938,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const m = ev.data as { t: 'hello' } | DocSync;
       if (m.t === 'hello') ch.postMessage(snapshot());
       else if (m.t === 'doc') {
+        gotDoc.current = true;
         // đang gõ ở cửa sổ này thì chờ mất tiêu điểm mới áp dụng, tránh mất con trỏ
         if (document.hasFocus() && bodyRef.current?.contains(document.activeElement)) pendingDoc.current = m; else applyPeer(m);
       }
     };
     ch.addEventListener('message', onMsg);
-    if (syncId) ch.postMessage({ t: 'hello' });
+    if (syncId && !helloSent.current) { helloSent.current = true; ch.postMessage({ t: 'hello' }); }
     return () => ch.removeEventListener('message', onMsg);
-  }, [syncId, changeTick, metaJson, split]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!chanRef.current) return; if (fromPeer.current) { fromPeer.current = false; return; } chanRef.current.postMessage(snapshot()); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [syncId, changeTick, metaJson, chanOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; return; } chanRef.current.postMessage(snapshot()); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({
     html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverRef.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, title: docTitle, ...docKeep,
@@ -1867,6 +2015,33 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     } catch (e) { notify(`Không trộn được: ${(e as Error).message}`); }
   };
   const mmMergeCmd = (print: boolean) => mmNeed(() => { if (!mmRows.length) { notify('Không có người nhận nào được chọn để trộn (Sửa danh sách người nhận).'); return; } setMmDlg({ k: 'merge', print }); })();
+  /* ---------- So sánh / Kết hợp tài liệu (Xem lại › So sánh) như Word: kết quả mở ở tài liệu mới ---------- */
+  const [cmpDlg, setCmpDlg] = useState<null | 'compare' | 'combine'>(null);
+  /* Chèn › Ảnh › Ảnh mẫu có sẵn… (biểu tượng, hình minh họa, nhãn dán – ngoại tuyến) */
+  const [stockDlg, setStockDlg] = useState(false);
+  const insertStock = (items: StockItem[]) => {
+    setStockDlg(false);
+    if (protect === 'readonly' || protect === 'comments') { notify('Tài liệu đang được bảo vệ, không chèn được ảnh.'); return; }
+    restore();
+    insertHTML(items.map((it) => `<img src="${it.src}" alt="${it.alt.replace(/"/g, '&quot;')}" style="width:${it.w}px;height:${it.h}px" />`).join(' '));
+    notify(items.length > 1 ? `Đã chèn ${items.length} ảnh mẫu.` : `Đã chèn “${items[0]?.alt}”.`);
+  };
+  const runCompare = async (mode: 'compare' | 'combine', ch: CmpChoice) => {
+    setCmpDlg(null);
+    try {
+      const cur = buildModel();
+      const O = ch.orig.kind === 'cur' ? cur : ch.orig.file, R = ch.rev.kind === 'cur' ? cur : ch.rev.file;
+      const { model, stats } = compareModels(O, R, { mode, author: ch.author, time: nowIso(), level: ch.level, cls: auClass });
+      const bytes = await writeDocx(model);
+      const name = `${mode === 'compare' ? 'Kết quả so sánh' : 'Kết quả kết hợp'} ${++cmpSeq}.docx`;
+      const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (openExternal) openExternal({ name, data, fresh: true });
+      else { const ref = await saveFile(bytes, name, [FT.docx]); if (!ref) return; }
+      notify(stats.ins + stats.del
+        ? `${mode === 'compare' ? 'So sánh' : 'Kết hợp'} xong: ${stats.ins} chỗ chèn, ${stats.del} chỗ xóa – kết quả ở tài liệu mới “${name}” (Xem lại › Chấp nhận/Từ chối).`
+        : `Hai tài liệu giống nhau – không có thay đổi nào. Kết quả ở “${name}”.`);
+    } catch (e) { notify(`Không ${mode === 'compare' ? 'so sánh' : 'kết hợp'} được: ${(e as Error).message}`); }
+  };
   const mmDialogs = (
     <>
       {mmDlg?.k === 'table' && <SelectTableDialog file={mmDlg.file} tables={mmDlg.tables} onClose={() => setMmDlg(null)} onOk={mmPickTable} />}
@@ -2035,8 +2210,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     focusRev(list[i < 0 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length]);
   };
   const resolveEl = (el: HTMLElement, accept: boolean) => {
+    // đoạn chỉ gồm chữ chèn/xóa: Chấp nhận xóa hoặc Từ chối chèn bỏ luôn cả đoạn (dấu đoạn cùng thay đổi, như Word)
+    const blk = el.closest('p, h1, h2, h3, h4, h5, h6, li, blockquote') as HTMLElement | null;
+    const filled = (b: HTMLElement) => !!(b.textContent ?? '').replace(/[\s\u200b]/g, '') || !!b.querySelector('img, .eq, .fld, .kobj, .chart, .shape, sup.fnref');
+    const had = !!blk && filled(blk);
     if (el.tagName === 'INS') accept ? el.replaceWith(...Array.from(el.childNodes)) : el.remove();
     else if (el.tagName === 'DEL') accept ? el.remove() : el.replaceWith(...Array.from(el.childNodes));
+    if (blk && had && blk.isConnected && !filled(blk) && (blk.nextElementSibling || blk.previousElementSibling) && !blk.closest('.hf-ed, .fn-ed')) blk.remove();
   };
   const resolveCurrent = (accept: boolean, moveNext: boolean) => () => {
     const list = changes.filter(visible);
@@ -2827,6 +3007,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ label: 'Xóa biểu đồ', onClick: () => { chEl.remove(); afterChange(); } });
       items.push({ sep: true });
     }
+    const blkEl = t.closest('[data-blk]') as HTMLElement | null;
+    if (blkEl && bodyRef.current?.contains(blkEl)) {
+      const mine = blkEl.dataset.blk === meName;
+      items.push({ header: true, label: mine ? 'Bạn đã chặn đoạn này' : `Đoạn bị ${blkEl.dataset.blk} chặn` });
+      if (mine) items.push({ label: 'Bỏ chặn vùng này', icon: lucideMenuIcon(LockOpen), onClick: () => { delete blkEl.dataset.blk; blkEl.removeAttribute('contenteditable'); afterChange(); notify('Đã bỏ chặn đoạn.'); } });
+      items.push({ sep: true });
+    }
     const chg = t.closest('ins.tc, del.tc') as HTMLElement | null;
     if (chg) {
       items.push({ header: true, label: `${chg.tagName === 'INS' ? 'Chèn' : 'Xóa'} · ${chg.dataset.author ?? meName}` });
@@ -3134,7 +3321,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Chuyển văn bản thành bảng…', onClick: openTextToTable },
         ] })] },
         { id: 'illus', label: 'Minh họa', items: [
-          big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: soon('Thư viện ảnh mẫu ngoại tuyến (P2)') }] }),
+          big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: () => setStockDlg(true) }] }),
           big({ id: 'shapes', label: 'Hình dạng', icon: Shapes, menuCols: 4, menu: () => SHAPES.map((sh) => ({ label: sh.name, preview: <span className="shape-prev" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 120 60" width="54" height="28">${sh.svg}</svg>` }} />, onClick: () => insertHTML(`<span class="shape" contenteditable="false"><svg width="120" height="60" viewBox="0 0 120 60">${sh.svg}</svg></span>&nbsp;`) })) }),
           big({ id: 'icons', label: 'Biểu tượng', icon: Smile, menuCols: 6, menu: () => Object.entries(ICONS).map(([k, Ic]) => ({ label: k, preview: <Ic size={20} />, onClick: () => insertHTML(`<span class="shape icon" contenteditable="false">${renderToStaticMarkup(<Ic size={32} color={pal.c[0]} strokeWidth={1.75} />)}</span>&nbsp;`) })) }),
           big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
@@ -3355,10 +3542,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           ] }),
           stack([sm({ id: 'prevch', label: 'Trước', icon: ChevronUp, onClick: navRev(-1) })], [sm({ id: 'nextch', label: 'Tiếp', icon: ChevronDown, onClick: navRev(1) })], [sm({ id: 'cnt', label: `${changes.length} thay đổi`, icon: CheckCheck, onClick: () => setReviewPane(true) })]),
         ] },
-        { id: 'compare', label: 'So sánh', items: [big({ id: 'cmp', label: 'So sánh', icon: GitCompare, menu: [{ label: 'So sánh hai phiên bản…', onClick: soon('So sánh tài liệu (P2)') }, { label: 'Kết hợp bản rà soát của nhiều người…', onClick: soon('Kết hợp tài liệu (P2)') }] })] },
+        { id: 'compare', label: 'So sánh', items: [big({ id: 'cmp', label: 'So sánh', icon: GitCompare, menu: [{ label: 'So sánh hai phiên bản…', onClick: () => setCmpDlg('compare') }, { label: 'Kết hợp bản rà soát của nhiều người…', onClick: () => setCmpDlg('combine') }] })] },
         { id: 'protect', label: 'Bảo vệ', items: [
           big({ id: 'restrict', label: 'Hạn chế chỉnh sửa', icon: protect === 'none' ? Lock : ShieldCheck, active: protect !== 'none', menu: () => ([['none', 'Không hạn chế'], ['readonly', 'Chỉ đọc'], ['comments', 'Chỉ nhận xét'], ['tracked', 'Chỉ sửa có theo dõi thay đổi']] as const).map(([v, l]) => ({ label: l, checked: protect === v, onClick: () => { setProtect(v); if (v === 'none') setTrackLocked(false); notify(v === 'none' ? 'Đã bỏ hạn chế chỉnh sửa.' : `Đã bật bảo vệ: ${l}.`); } })) }),
-          big({ id: 'block', label: 'Chặn tác giả', icon: Users, onClick: soon('Chặn tác giả (P2)') }),
+          big({ id: 'block', label: 'Chặn tác giả', icon: UserLock, tip: 'Chặn tác giả khác sửa các đoạn đã chọn', onClick: blockAuthors, menu: () => {
+            const n = bodyRef.current?.querySelectorAll(`[data-blk="${CSS.escape(meName)}"]`).length ?? 0;
+            const others = [...new Set(Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('[data-blk]') ?? []).map((e) => e.dataset.blk!).filter((a) => a !== meName))];
+            return [
+              { label: 'Chặn tác giả khác sửa vùng chọn', icon: lucideMenuIcon(UserLock), onClick: blockAuthors },
+              { label: 'Bỏ chặn vùng chọn', icon: lucideMenuIcon(LockOpen), disabled: !n, onClick: () => unblock(false) },
+              { label: `Bỏ tất cả vùng chặn của tôi${n ? ` (${n} đoạn)` : ''}`, icon: lucideMenuIcon(Users), disabled: !n, onClick: () => unblock(true) },
+              ...(others.length ? [{ sep: true }, { header: true, label: `Đang bị chặn bởi: ${others.join(', ')}` }] : []),
+            ];
+          } }),
         ] },
       ],
     },
@@ -3400,7 +3596,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, onClick: () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); } })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
-        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, onClick: soon('Xem song song (P2)') })])] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, active: !!sbs, tip: sbs ? `Đang xem song song với “${sbs.name}” – bấm để tắt` : 'Xem hai tài liệu cạnh nhau để so sánh', onClick: toggleSbs })]), stack([sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: !!sbs && sbsSync, disabled: !sbs, tip: 'Cuộn hai tài liệu cùng lúc (chỉ dùng khi Xem song song)', onClick: () => setSbsSync((v) => !v) })], [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !sbs, tip: 'Chia đều hai tài liệu đang xem song song', onClick: () => setSbsW(50) })])] },
       ],
     },
   ];
@@ -4022,6 +4218,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         <div
           className={'writer-scroll' + (ppMode ? ' pp-mode' : '')}
           ref={setScrollEl}
+          style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}
           onClick={(e) => { const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null; if (r && (e.ctrlKey || e.metaKey || ppMode || view === 'read')) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
           onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
@@ -4056,7 +4253,33 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {bibDlg?.k === 'src' && (() => { const src = bib.sources.find((x) => x.tag === bibDlg.tag); return <SourceDialog init={src ?? { tag: bibDlg.tag, type: 'Misc', authors: [], title: '' }} used={new Set(bib.sources.map((x) => x.tag))} onClose={() => setBibDlg(null)} onOk={(ns) => { setBibDlg(null); const old = bibDlg.tag; if (ns.tag !== old) citeEls().forEach((el) => { const r = parseCite(el.dataset.instr ?? ''); if (r.tags.includes(old)) { const r2 = { ...r, tags: r.tags.map((x) => (x === old ? ns.tag : x)) }; el.dataset.instr = citeInstr(r2); el.dataset.cite = r2.tags.join(';'); } }); setBibAll({ ...bibRef.current, sources: src ? bibRef.current.sources.map((x) => (x.tag === old ? ns : x)) : [...bibRef.current.sources, ns] }); }} />; })()}
         {bibDlg?.k === 'cite' && <CiteEditDialog init={parseCite(bibDlg.el.dataset.instr ?? '')} onClose={() => setBibDlg(null)} onOk={(r) => { const el = bibDlg.el; setBibDlg(null); el.dataset.instr = citeInstr(r); refreshBib(); }} />}
         {bibDlg?.k === 'mgr' && <SourceManager current={bib.sources} master={bibMaster} style={bib.style} cited={new Set(citedTags())} onClose={() => setBibDlg(null)} onApply={(cur, mas) => { setBibDlg(null); setBibMaster(mas); saveMaster(mas); setBibAll({ ...bibRef.current, sources: cur }); }} />}
+        {stockDlg && <StockImagesDialog onClose={() => setStockDlg(false)} onInsert={insertStock} />}
+        {cmpDlg && <CompareDialog mode={cmpDlg} curName={displayName} me={meName} notify={notify} onClose={() => setCmpDlg(null)} onOk={(ch) => void runCompare(cmpDlg, ch)} />}
         {eqSaveDlg && <EqSaveDialog lin={eqSaveDlg.dataset.lin ?? ''} disp={eqSaveDlg.classList.contains('disp')} onClose={() => setEqSaveDlg(null)} onSave={(name) => { const v = [...myEqs.filter((q) => q.name !== name), { name, lin: eqSaveDlg.dataset.lin ?? '', disp: eqSaveDlg.classList.contains('disp') }]; setMyEqs(v); saveMyEqs(v); setEqSaveDlg(null); notify(`Đã lưu phương trình "${name}" vào Chèn › Phương trình › Phương trình của tôi.`); }} />}
+        {sbs && (
+          <div className="writer-sbs" style={{ width: sbsW + '%' }} role="region" aria-label={`Xem song song: ${sbs.name}`}>
+            <div className="sbs-div" title="Kéo để đổi độ rộng" onMouseDown={sbsDrag} onDoubleClick={() => setSbsW(50)} />
+            <div className="sbs-bar">
+              <FileText size={14} /><b title={sbs.name}>{sbs.name}</b>
+              <span className="spacer" />
+              <button className={'btn icon' + (sbsSync ? ' on' : '')} title="Cuộn đồng bộ" aria-pressed={sbsSync} onClick={() => setSbsSync((v) => !v)}><ArrowDownUp size={14} /></button>
+              <button className="btn icon" title="Tắt Xem song song" aria-label="Tắt Xem song song" onClick={() => setSbs(null)}><X size={14} /></button>
+            </div>
+            <iframe ref={sbsFrame} className="writer-sbs-pane" title={`Tài liệu xem song song: ${sbs.name}`} src={sbs.url} />
+          </div>
+        )}
+        {sbsDlg && (
+          <Dialog title="So sánh song song" onClose={() => setSbsDlg(false)} width={420} footer={<><button className="btn" onClick={() => void sbsOpenFile()}><FolderOpen size={14} /> Mở tài liệu khác…</button><span className="spacer" /><button className="btn" onClick={() => setSbsDlg(false)}>Hủy</button></>}>
+            {otherWriters().length ? (
+              <>
+                <p className="small">So sánh song song với:</p>
+                <div className="bib-list" role="listbox" aria-label="Tài liệu đang mở">
+                  {otherWriters().map((w) => <button key={w.docId} role="option" aria-selected={false} onDoubleClick={() => startSbs(w.docId)} onClick={() => startSbs(w.docId)}><FileText size={14} /> {w.name()}</button>)}
+                </div>
+              </>
+            ) : <p className="small">Chưa có tài liệu Writer nào khác đang mở. Hãy mở tài liệu cần so sánh.</p>}
+          </Dialog>
+        )}
         {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}
         {view === 'read' && (

@@ -38,6 +38,8 @@ const urlFor = (d: OpenDoc) => `${location.pathname}${location.search}#${d.app}:
 
 export default function App() {
   const [init] = useState(fromHash);
+  // ngăn Chia đôi / Xem song song của Writer: chỉ hiện tài liệu (không thanh tab tệp, không thanh tiêu đề)
+  const [paneFrame] = useState(() => /[;&]pane=1/.test(location.hash));
   const [docs, setDocs] = useState<OpenDoc[]>(init.docs);
   const [active, setActive] = useState<number | 'center'>(init.active);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return (localStorage.getItem('po-theme') as 'light' | 'dark') || 'light'; } catch { return 'light'; } });
@@ -48,7 +50,7 @@ export default function App() {
   }, [theme]);
   const cur = docs.find((d) => d.id === active);
   useEffect(() => {
-    location.hash = cur ? cur.app : 'center';
+    if (!paneFrame) location.hash = cur ? cur.app : 'center';
     setWindowTitle(cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center');
   }, [cur]);
 
@@ -231,8 +233,8 @@ export default function App() {
   const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx], dir); if (f) openExternal(f); })() };
   return (
     <OpenCtx.Provider value={openApi}>
-    <div className="frame">
-      <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
+    <div className={'frame' + (paneFrame ? ' pane-frame' : '')}>
+      {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />}
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };

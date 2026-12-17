@@ -1874,3 +1874,45 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .bib-prev { margin-top: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; background: #fff; color: #111; display: grid; gap: 4px; }
 .err { color: #b91c1c; }
 .b { font-weight: 600; }
+/* L9: So sánh / Kết hợp tài liệu */
+.cmp-form { display: grid; grid-template-columns: 170px 1fr; gap: 8px 10px; align-items: center; }
+.cmp-form input { width: 100%; box-sizing: border-box; }
+.cmp-src { display: flex; gap: 6px; align-items: center; }
+.cmp-src select { flex: 1; min-width: 0; }
+/* L9: Xem song song (Xem › Cửa sổ) */
+.writer-sbs { position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--work); border-left: 1px solid var(--line); z-index: 5; }
+.writer-sbs .sbs-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; font-size: 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.writer-sbs .sbs-bar b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.writer-sbs .sbs-bar .btn.on { background: var(--soft, #e3f0f9); }
+.writer-sbs .sbs-div { position: absolute; left: -4px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 1; }
+.writer-sbs .sbs-div:hover { background: color-mix(in srgb, var(--accent, #3C81B5) 25%, transparent); }
+.writer-sbs-pane { flex: 1; width: 100%; border: 0; background: var(--work); }
+.pane-frame .titlebar { display: none; }
+/* L9: Chặn tác giả – vạch bên trái đoạn bị chặn; đoạn người khác chặn: nền nhạt + tên khi rê chuột */
+.body-ed [data-blk] { box-shadow: -10px 0 0 -7px #0f766e; }
+.body-ed [data-blk][contenteditable="false"] { box-shadow: -10px 0 0 -7px #b45309; background: color-mix(in srgb, #b45309 5%, transparent); cursor: not-allowed; position: relative; }
+.body-ed [data-blk][contenteditable="false"]:hover::after { content: 'Đang bị chặn bởi ' attr(data-blk); position: absolute; left: 0; top: -20px; font: 11px/16px var(--ui-font, system-ui); color: #fff; background: #b45309; padding: 1px 6px; border-radius: 3px; white-space: nowrap; pointer-events: none; z-index: 3; }
+.show-print .body-ed [data-blk] { box-shadow: none; }
+/* L9: Ảnh mẫu có sẵn */
+.stk-top { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.stk-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); flex: 1; }
+.stk-tabs button { display: flex; align-items: center; gap: 5px; border: 0; background: none; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--ink, inherit); }
+.stk-tabs button.on { border-bottom-color: var(--accent, #3C81B5); color: var(--accent, #3C81B5); font-weight: 600; }
+.stk-q { width: 230px; }
+.stk-colors { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.stk-colors button { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; }
+.stk-colors button.on { box-shadow: 0 0 0 2px var(--accent, #3C81B5); }
+.stk-grid { display: grid; gap: 8px; height: 380px; overflow: auto; align-content: start; padding: 2px; }
+.stk-grid.icons { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.stk-grid.illus { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.stk-grid.stamps { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.stk-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel, #fff); cursor: pointer; font: inherit; }
+.stk-tile:hover { border-color: var(--accent, #3C81B5); }
+.stk-tile.on { border-color: var(--accent, #3C81B5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #3C81B5) 35%, transparent); }
+.stk-img { display: flex; align-items: center; justify-content: center; }
+.stk-grid.icons .stk-img svg { width: 44px; height: 44px; }
+.stk-grid.illus .stk-img svg { width: 156px; height: 104px; }
+.stk-grid.stamps .stk-img { height: 56px; }
+.stk-grid.stamps .stk-img svg { max-width: 160px; height: auto; }
+.stk-lbl { font-size: 11px; text-align: center; line-height: 1.25; color: var(--muted, #555); }
+.stk-chk { position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent, #3C81B5); color: #fff; display: flex; align-items: center; justify-content: center; }
