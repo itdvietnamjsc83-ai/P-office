@@ -30,10 +30,21 @@ def chain(st):
         yield st
         st = st.base_style
 
+# kiểu tra theo id một lần (python-docx tìm kiểu bằng cách duyệt cả bảng kiểu mỗi lần gọi p.style – tệp vài nghìn đoạn rất chậm)
+_ps, _rs = {}, {}
+def pstyle(p):
+    k = p._p.style
+    if k not in _ps: _ps[k] = p.style
+    return _ps[k]
+def rstyle(r):
+    k = r._r.style
+    if k not in _rs: _rs[k] = r.style
+    return _rs[k]
+
 def eff_p(p, name):
     v = getattr(p.paragraph_format, name)
     if v is not None: return v
-    for st in chain(p.style):
+    for st in chain(pstyle(p)):
         v = getattr(st.paragraph_format, name)
         if v is not None: return v
     return None
@@ -41,11 +52,12 @@ def eff_p(p, name):
 def eff_r(r, p, name):
     v = getattr(r.font, name)
     if v is not None: return v
-    if r.style is not None and r.style.name != 'Default Paragraph Font':
-        for st in chain(r.style):
+    rs = rstyle(r)
+    if rs is not None and rs.name != 'Default Paragraph Font':
+        for st in chain(rs):
             v = getattr(st.font, name)
             if v is not None: return v
-    for st in chain(p.style):
+    for st in chain(pstyle(p)):
         v = getattr(st.font, name)
         if v is not None: return v
     return None
@@ -87,9 +99,11 @@ for el in body.iterchildren():
     elif el.tag == qn('w:tbl'):
         from docx.table import Table
         t = Table(el, d)
-        for ri, row in enumerate(t.rows):
+        cells = t._cells  # lưới ô tính một lần (row.cells tính lại cả bảng mỗi hàng – bảng dài rất chậm)
+        ncol = len(t.columns)
+        for ri in range(len(t.rows)):
             seen = set()
-            for ci, c in enumerate(row.cells):
+            for ci, c in enumerate(cells[ri * ncol:(ri + 1) * ncol]):
                 if id(c._tc) in seen: continue
                 seen.add(id(c._tc))
                 for p in c.paragraphs: paras.append(para(p, f't{ti}r{ri}c{ci}'))

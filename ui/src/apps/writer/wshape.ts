@@ -553,7 +553,7 @@ export function rerender(el: HTMLElement) {
 export type SGeo = { z: number; pitch: number; t0: number; ph: number; pw: number; ml: number; mr: number; mt: number; mb: number; paged: boolean };
 export const isAbsShape = (el: HTMLElement) => !!el.dataset.anc && (el.dataset.wrap === 'front' || el.dataset.wrap === 'behind');
 const ANC_BLOCK = 'p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre';
-type Meas = { el: HTMLElement; anc: Anc; st: { x: number; y: number }; blk: { x: number; y: number; w: number; h: number }; cell: { x: number; w: number } | null; cb: { x: number; y: number }; oldL: number; oldT: number; pl?: string };
+type Meas = { el: HTMLElement; anc: Anc; st: { x: number; y: number }; blk: { x: number; y: number; w: number; h: number }; cell: { x: number; w: number } | null; cb: { x: number; y: number }; oldL: number; oldT: number; pl?: string; raw: string };
 type Fr = { hx: number; hw: number; vy: number; vh: number };
 function frame(m: Meas, g: SGeo, W: number): Fr {
   const { anc } = m;
@@ -595,7 +595,7 @@ function measure(ed: HTMLElement, els: HTMLElement[], g: SGeo): Meas[] {
     const orr = rel(op.getBoundingClientRect());
     const cb = { x: orr.x + op.clientLeft, y: orr.y + op.clientTop };
     const st = rel(el.getBoundingClientRect());
-    return { el, anc, st: { x: st.x, y: st.y }, blk, cell, cb, oldL: parseFloat(saved[i].l), oldT: parseFloat(saved[i].t), pl: el.dataset.pl };
+    return { el, anc, st: { x: st.x, y: st.y }, blk, cell, cb, oldL: parseFloat(saved[i].l), oldT: parseFloat(saved[i].t), pl: el.dataset.pl, raw: `${saved[i].l},${saved[i].t}` };
   });
   els.forEach((el, i) => { el.style.transform = saved[i].tf; });
   return out;
@@ -649,7 +649,9 @@ export function placeShapes(ed: HTMLElement, g: SGeo): void {
   for (const m of ms) {
     const w = boxW(m.el), h = boxH(m.el);
     const fr = frame(m, g, W);
-    const moved = m.pl !== undefined ? m.pl !== `${r2(m.oldL)},${r2(m.oldT)}` && !isNaN(m.oldL) : !isNaN(m.oldL) && !!m.el.style.left && m.el.style.left !== 'auto';
+    // hình bị kéo/dời (vị trí khác chỗ đã đặt) → đổi neo. So đúng chuỗi đã ghi: trình duyệt chỉ giữ 6 chữ số có nghĩa của top/left
+    // (vd 58683.04px đọc lại là 58683px) – so theo số thì hình ở các trang sau bị coi là "đã kéo", neo trôi theo mỗi lần chia trang
+    const moved = m.pl !== undefined ? m.pl !== m.raw && !isNaN(m.oldL) : !isNaN(m.oldL) && !!m.el.style.left && m.el.style.left !== 'auto';
     if (m.anc.nw || moved) {
       // vị trí đang thấy → lệch so với mốc của neo (như Word khi kéo hình)
       if (m.anc.nw) { m.anc.hr = m.cell ? 'column' : 'column'; m.anc.vr = 'paragraph'; const f2 = frame(m, g, W); m.anc.x = r2(isNaN(m.oldL) ? m.st.x - f2.hx : m.cb.x + m.oldL - f2.hx); m.anc.y = r2(isNaN(m.oldT) ? m.st.y - f2.vy : m.cb.y + m.oldT - f2.vy); delete m.anc.nw; }
@@ -662,7 +664,7 @@ export function placeShapes(ed: HTMLElement, g: SGeo): void {
     const y = m.anc.va ? alignOf(m.anc.va === 'center' ? 'center' : m.anc.va, f.vy, f.vh, h) : m.anc.py !== undefined ? f.vy + m.anc.py * f.vh : f.vy + m.anc.y;
     const L = r2(x - m.cb.x), T = r2(y - m.cb.y);
     m.el.style.left = L + 'px'; m.el.style.top = T + 'px';
-    m.el.dataset.pl = `${L},${T}`;
+    m.el.dataset.pl = `${m.el.style.left},${m.el.style.top}`;
   }
 }
 

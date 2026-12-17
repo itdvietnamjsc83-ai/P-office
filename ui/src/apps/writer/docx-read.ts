@@ -32,6 +32,7 @@ const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
   return { at: Math.max(0, cm(l.left - l.hanging)), gap: cm(l.hanging) };
 };
 type Ctx = {
+  bdScratch?: HTMLTableCellElement;
   zip: JSZip; rels: Rel[]; partDir: string;
   styles: Map<string, StyleDef>; defRPr: Element | null; defPPr: Element | null; theme: { major: string; minor: string };
   nums: Map<string, Lvl[]>; // numId → levels
@@ -43,7 +44,7 @@ type Ctx = {
   numFmts: Map<string, NumFmt>;
   images: Map<string, string>; // rId → data URL
   charts: Map<string, string>; // rId → XML phần biểu đồ
-  normal: { font: string; size: number; before: number; after: number; lh: number };
+  normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
@@ -139,6 +140,8 @@ function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, 
   // chỉ giữ khác biệt so với nền (mặc định tài liệu + kiểu đoạn)
   const out: RunCss = {};
   for (const [k, v] of Object.entries(css)) if (base[k] !== v) out[k] = v;
+  // thẻ đoạn mang cỡ nhỏ nhất của đoạn (xem convertParagraph): chữ theo cỡ kiểu phải ghi cỡ riêng
+  if (base['--fs0'] && !css['font-size'] && base['font-size'] !== base['--fs0']) out['font-size'] = base['--fs0'];
   return out;
 }
 const runCssToHtml = (css: RunCss): { open: string; close: string } => {
@@ -189,6 +192,8 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';
   }
   if (kid(pPr, 'keepNext') && onOff(kid(pPr, 'keepNext'))) p.attrs['data-keep'] = '1';
+  // "Không thêm khoảng cách giữa các đoạn cùng kiểu" (w:contextualSpacing) – thường có ở List Paragraph / List Bullet
+  const csp = kid(pPr, 'contextualSpacing'); if (csp) { if (onOff(csp) !== false) p.attrs['data-csp'] = '1'; else delete p.attrs['data-csp']; }
   const tabs = kid(pPr, 'tabs');
   if (tabs) {
     const list = kids(tabs, 'tab').filter((t) => at(t, 'val') !== 'clear' && atn(t, 'pos') !== undefined).map((t) => {
@@ -206,6 +211,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   const ol = atn(kid(pPr, 'outlineLvl'), 'val'); if (ol !== undefined && ol < 9) p.attrs['data-ol'] = String(ol + 1);
   const sect = kid(pPr, 'sectPr'); if (sect) p.sect = sect;
 }
+const NORMAL_VARS = new Set(['margin-top', 'margin-bottom', 'line-height', 'text-indent', 'text-align']);
 function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   const p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
   const styleId = at(kid(pPr, 'pStyle'), 'val');
@@ -223,7 +229,8 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   const norm = chain(c, defaultParaStyle(c));
   const nd: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
   applyPPr(c.defPPr, nd); for (const s of norm) applyPPr(s.pPr, nd);
-  for (const k of Object.keys(p.css)) if (nd.css[k] === p.css[k] && !styleId) delete p.css[k];
+  // chỉ bỏ các giá trị có biến tài liệu tương ứng (--pb, --pa, --lh, --ti, --palign); thụt treo của Normal giữ tại đoạn
+  for (const k of Object.keys(p.css)) if (nd.css[k] === p.css[k] && !styleId && NORMAL_VARS.has(k) && !(k === 'text-indent' && parseFloat(p.css[k]) < 0)) delete p.css[k];
   const name = (st[st.length - 1]?.name ?? styleId ?? '').toLowerCase().replace(/\s+/g, '');
   const m = name.match(/^heading(\d)$/) ?? (styleId ?? '').toLowerCase().match(/^heading(\d)$/);
   const outline = m ? +m[1] : st.find((s) => s.outline !== undefined)?.outline !== undefined ? (st.find((s) => s.outline !== undefined)!.outline! + 1) : undefined;
@@ -341,6 +348,7 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
 function userStylesOf(c: Ctx, html: string): UserStyle[] {
   const unesc = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const used = new Set([...Array.from(html.matchAll(/data-ps="([^"]+)"/g)), ...Array.from(html.matchAll(/data-cs="([^"]+)"/g))].map((m) => unesc(m[1])));
+  for (const m of Array.from(html.matchAll(/data-tocps="([^"]+)"/g))) for (const id of unesc(m[1]).split(' ')) used.add(id); // kiểu TOC n của mục lục Word
   const norm = defaultParaStyle(c);
   const linkedChar = (s: StyleDef) => (s.link ? c.styles.get(s.link)?.type === 'character' : false);
   const builtinDoc = new Set([...BUILTIN_STYLE_IDS, ...BUILTIN_DOC_IDS]);
@@ -664,12 +672,40 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   for (const [k, v] of Object.entries(base)) if (normBase[k] !== v) pRun[k] = v;
   // đề mục/tiêu đề: giao diện đã có kiểu riêng → chỉ giữ màu
   if (info.tag !== 'p') for (const k of Object.keys(pRun)) if (k !== 'color') delete pRun[k];
+  // Chiều cao dòng như Word: mỗi dòng cao theo chữ lớn nhất TRÊN dòng đó, dòng cuối tính cả dấu đoạn. Trình duyệt luôn cộng
+  // thêm "strut" theo cỡ chữ của thẻ đoạn (= cỡ Normal) → đoạn toàn chữ nhỏ (bảng cỡ 11 trong tài liệu cỡ 13, hàng "(1) (2)…")
+  // bị giãn dòng, bảng dài hơn Word. Đặt cỡ thẻ đoạn = cỡ nhỏ nhất của đoạn (chữ vẫn giữ cỡ riêng qua khung bọc);
+  // dấu đoạn lớn hơn cỡ đó → khối rỗng cỡ dấu đoạn ở cuối dòng cuối (data-mfs, ::after trong styles.css).
+  let runBase = base;
+  if (info.tag === 'p') {
+    const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
+    const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
+    let mn = Infinity;
+    for (const r of Array.from(p.getElementsByTagNameNS(W_NS, 'r'))) {
+      let skip = false;
+      for (let e = r.parentElement; e && e !== p; e = e.parentElement) if (['txbxContent', 'Fallback', 'del', 'drawing', 'pict', 'moveFrom'].includes(e.localName)) { skip = true; break; }
+      if (skip || !Array.from(r.getElementsByTagNameNS(W_NS, 't')).some((t) => (t.textContent ?? '').length)) continue;
+      const rPr = kid(r, 'rPr');
+      const v = ptv(runCss(c, info.style, at(kid(rPr, 'rStyle'), 'val'), rPr, {})['font-size']);
+      mn = Math.min(mn, isNaN(v) ? bs : v);
+    }
+    const mk = kid(pPr, 'rPr');
+    const ms = mk ? ptv(runCss(c, info.style, undefined, mk, {})['font-size']) : NaN;
+    const mark = isNaN(ms) ? bs : ms;
+    const strut = Math.min(mn, mark);
+    if (isFinite(strut) && !isNaN(ns) && !isNaN(bs) && strut < ns - 0.01) {
+      info.css['font-size'] = strut + 'pt';
+      delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
+      runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
+      if (mark > strut + 0.01) { info.css['--mfs'] = mark + 'pt'; info.attrs['data-mfs'] = '1'; }
+    }
+  }
   const pr = runCssToHtml(pRun);
   // dấu đoạn có rPr riêng (vd. cả đoạn đậm) không ảnh hưởng chữ → bỏ qua
   const parts: string[][] = [[]];
   const flow: Flow = { out: parts[0], breakPage: () => { parts.push([]); flow.out = parts[parts.length - 1]; } };
   const state = { fld: null as null | { instr: string; depth: number; result: string[] }, ins: null as Element | null, del: null as Element | null };
-  convertRuns(c, Array.from(p.children), info.style, base, flow, state);
+  convertRuns(c, Array.from(p.children), info.style, runBase, flow, state);
   if (state.fld) flow.out.push(state.fld.result.join(''));
   parts.forEach((part, i) => {
     if (i > 0) b.raw('<div class="brk" data-brk="page" contenteditable="false"><span>Ngắt trang</span></div>');
@@ -725,6 +761,19 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
     for (const s of [...st].reverse()) { const m = kid(kid(s.tblPr ?? null, 'tblCellMar'), 'left') ?? kid(kid(s.tblPr ?? null, 'tblCellMar'), 'start'); if (m) return atn(m, 'w') ?? 0; }
     return 108;
   })();
+  /** lề trong ô của bảng (w:tblCellMar của bảng, rồi của kiểu bảng; mặc định Word: trên/dưới 0, trái/phải 108 tw = 5,4 pt) */
+  const marOf = (side: 'top' | 'left' | 'bottom' | 'right'): number => {
+    const alt = side === 'left' ? 'start' : side === 'right' ? 'end' : side;
+    const get = (pr: Element | null) => kid(kid(pr, 'tblCellMar'), side) ?? kid(kid(pr, 'tblCellMar'), alt);
+    const own = get(tblPr); if (own) return atn(own, 'w') ?? 0;
+    for (const s of [...st].reverse()) { const m = get(s.tblPr ?? null); if (m) return atn(m, 'w') ?? 0; }
+    return side === 'left' || side === 'right' ? 108 : 0;
+  };
+  const cm = { top: marOf('top'), left: marOf('left'), bottom: marOf('bottom'), right: marOf('right') };
+  // độ rộng cột của Word (gridCol, tcW) đã gồm lề trong ô → ô tính độ rộng theo viền ngoài (CSS --cm + box-sizing ở styles.css)
+  // trình duyệt (border-collapse) trừ nửa viền vào chỗ chữ, Word thì không → bù nửa viền 1px ở lề trái/phải
+  const lr = (tw: number) => (tw ? `max(0px, ${twToPt(tw)}pt - .5px)` : '0pt');
+  css['--cm'] = `${twToPt(cm.top)}pt ${lr(cm.right)} ${twToPt(cm.bottom)}pt ${lr(cm.left)}`;
   const indb = (c.compat ?? 0) < 15 && !nested && jc !== 'center' && jc !== 'right' && jc !== 'end' ? marL : 0;
   const ind = (atn(kid(tblPr, 'tblInd'), 'w') ?? 0) - indb;
   if (ind && jc !== 'center' && jc !== 'right' && jc !== 'end') css['margin-left'] = twToPt(ind) + 'pt';
@@ -764,14 +813,19 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
       const cb = kid(tcPr, 'tcBorders'); if (cb) for (const k of ['top', 'left', 'bottom', 'right']) { const v = borderCss(kid(cb, k)); if (v !== undefined) ccss['border-' + k] = v; }
       const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
       const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
-      const mar = kid(tcPr, 'tcMar'); if (mar) { const p = ['top', 'right', 'bottom', 'left'].map((k) => { const m = kid(mar, k); return m ? twToPt(atn(m, 'w') ?? 0) + 'pt' : '0.1pt'; }); ccss.padding = p.join(' '); }
+      const mar = kid(tcPr, 'tcMar'); if (mar) { const p = (['top', 'right', 'bottom', 'left'] as const).map((k) => { const m = kid(mar, k) ?? kid(mar, k === 'left' ? 'start' : k === 'right' ? 'end' : k); return twToPt(m ? atn(m, 'w') ?? 0 : cm[k]) + 'pt'; }); ccss.padding = p.join(' '); }
       if (rhv) ccss.height = twToPt(rhv) + 'pt';
       const inner = new Builder(c);
       convertBlocks(c, Array.from(tc.children), inner);
       const idx = spanRefs.length;
       spanRefs.push({ r: ri, k: cells.length, rows: 1 });
       if (vm) rowspans[col] = { el: idx, n: 1 }; else delete rowspans[col];
-      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"`;
+      // viền ô như lúc đọc (chuẩn hóa qua CSSStyleDeclaration) + tcBorders gốc: chưa sửa viền thì khi lưu ghi lại đúng như tệp gốc
+      // (1px trên màn hình không đổi ngược được về w:sz 4 = 0,5pt; ghi viền trực tiếp cho từng ô làm bảng cao hơn ở Word/LibreOffice)
+      const bsc = (c.bdScratch ??= document.createElement('td'));
+      bsc.removeAttribute('style'); for (const k of ['top', 'right', 'bottom', 'left']) if (ccss['border-' + k]) bsc.style.setProperty('border-' + k, ccss['border-' + k]);
+      const bsig = ['top', 'right', 'bottom', 'left'].map((k) => bsc.style.getPropertyValue('border-' + k)).join('|');
+      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
       col += span;
     }
@@ -782,7 +836,9 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
-  b.raw(`<table class="tb"${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  // w:tblLayout fixed (Word: "Độ rộng cột cố định"): cột giữ đúng độ rộng, chữ dài hơn ô thì ngắt giữa từ – không nong cột
+  const fixed = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
+  b.raw(`<table class="tb" data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */
@@ -809,12 +865,63 @@ function permMark(c: Ctx, n: Element, inline: boolean) {
   bk.open.delete(id);
   if (inline) bk.endAfterPara = true; else bk.ed = undefined;
 }
+/** khối Mục lục của Word (Tham chiếu › Mục lục): w:sdt docPartGallery = Table of Contents */
+const tocGallery = (sdt: Element) => at(kid(kid(kid(sdt, 'sdtPr'), 'docPartObj'), 'docPartGallery'), 'val') === 'Table of Contents';
+/** Trường TOC trải nhiều đoạn như Word lưu (fldChar begin ở đoạn mục đầu, end ở đoạn cuối; mỗi mục một đoạn kiểu TOC 1…9 có tab
+ *  dấu chấm + PAGEREF): thay cả khối bằng mục lục sống của P.Office (tự cập nhật số trang), định dạng theo kiểu TOC n của tệp
+ *  (cfg.ps) để trông như Word. Trả về đoạn cuối của khối, hoặc null nếu nodes[i] không mở một trường TOC nhiều đoạn. */
+function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: number } | null {
+  if (!nodes[i].getElementsByTagNameNS(W_NS, 'fldChar').length) return null;
+  const fieldEls = (e: Element) => Array.from(e.getElementsByTagNameNS(W_NS, 'fldChar'));
+  let depth = 0, instr = '', capture = false, pre = false;
+  for (const x of Array.from(nodes[i].getElementsByTagNameNS(W_NS, '*'))) {
+    if (x.localName === 't' && depth === 0) pre = true;
+    if (x.localName === 'fldChar') {
+      const t = at(x, 'fldCharType');
+      if (t === 'begin') { depth++; if (depth === 1) capture = true; }
+      else if (t === 'separate') { if (depth === 1) capture = false; }
+      else if (t === 'end') depth = Math.max(0, depth - 1);
+    } else if (x.localName === 'instrText' && capture && depth === 1) instr += x.textContent ?? '';
+    if (depth === 0 && instr) break;
+  }
+  instr = instr.trim();
+  if (!/^TOC\b/i.test(instr) || depth === 0 || pre) return null;
+  let last = i;
+  for (let j = i + 1; j < nodes.length && depth > 0; j++) {
+    for (const x of fieldEls(nodes[j])) { const t = at(x, 'fldCharType'); if (t === 'begin') depth++; else if (t === 'end') depth--; }
+    last = j;
+  }
+  const entries = nodes.slice(i, last + 1).filter((n) => n.localName === 'p');
+  const o = /\\o\s+"(\d)-(\d)"/.exec(instr);
+  const levels = o ? Math.max(1, Math.min(9, +o[2])) : 3;
+  // kiểu TOC n của tệp theo cấp: lấy từ chính các mục (pStyle), thiếu thì kiểu TOCn có trong styles.xml
+  const ps: string[] = [];
+  const lvOfStyle = (id?: string) => { const nm = (c.styles.get(id ?? '')?.name ?? id ?? '').toLowerCase().replace(/\s+/g, ''); const m = /^toc(\d)$/.exec(nm); return m ? +m[1] : 0; };
+  for (const p of entries) { const id = at(kid(kid(p, 'pPr'), 'pStyle'), 'val'); const l = lvOfStyle(id); if (l && id && !ps[l - 1]) ps[l - 1] = id; }
+  for (let l = 1; l <= levels; l++) if (!ps[l - 1]) { const id = Array.from(c.styles.keys()).find((k) => lvOfStyle(k) === l); ps[l - 1] = id ?? ''; }
+  const firstTabs = entries.map((p) => kid(kid(p, 'pPr'), 'tabs')).find(Boolean);
+  const ld = firstTabs ? at(kids(firstTabs, 'tab').filter((t) => at(t, 'val') !== 'clear').pop() ?? null, 'leader') : 'dot';
+  const leader = ld === 'dot' || ld === 'middleDot' ? 'dots' : ld === 'hyphen' ? 'dash' : ld === 'underscore' || ld === 'heavy' ? 'line' : ld ? 'none' : 'dots';
+  // định dạng từng cấp cho hộp Tùy chỉnh mục lục (hiển thị vẫn theo kiểu của tệp)
+  const lv = Array.from({ length: Math.max(3, levels) }, (_, k) => {
+    const id = ps[k] || undefined;
+    const r = paraBaseCss(c, id);
+    const p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+    for (const s of chain(c, id)) applyPPr(s.pPr, p);
+    const pt = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : 0);
+    return { size: pt(r['font-size']) || 13, bold: /bold|[6-9]00/.test(r['font-weight'] ?? ''), italic: r['font-style'] === 'italic', upper: r['text-transform'] === 'uppercase', indent: Math.round(pt(p.css['margin-left']) / 28.3465 * 100) / 100, before: pt(p.css['margin-top']) };
+  });
+  const cfg = { title: '', titleAlign: 'center', levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels) };
+  return { html: `<div class="toc" contenteditable="false" data-toc="${levels}" data-instr="${escHtml(instr)}" data-tocps="${escHtml(ps.filter(Boolean).join(' '))}" data-cfg="${escHtml(JSON.stringify(cfg))}"></div>`, last };
+}
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
-  for (const n of nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
     const ln = n.localName;
-    if (ln === 'p') convertParagraph(c, n, b);
+    if (ln === 'p') { const t = tocBlock(c, nodes, i); if (t) { b.raw(t.html); i = t.last; } else convertParagraph(c, n, b); }
     else if (ln === 'tbl') convertTable(c, n, b);
     else if (ln === 'sdt' && bibGallery(n)) b.raw(biblioFromSdt(c, n));
+    else if (ln === 'sdt' && tocGallery(n)) convertBlocks(c, Array.from(kid(n, 'sdtContent')?.children ?? []), b);
     else if (ln === 'sdt') { unsup(c, 'Điều khiển nội dung (hiển thị nội dung bên trong)'); convertBlocks(c, Array.from(kid(n, 'sdtContent')?.children ?? []), b); }
     else if (ln === 'customXml' || ln === 'smartTag') convertBlocks(c, Array.from(n.children), b);
     else if (ln === 'oMathPara' || ln === 'oMath') b.raw(`<p>${eqFromOmml(c, n)}</p>`);
@@ -1087,7 +1194,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const np: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 }; applyPPr(c.defPPr, np); for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, np);
   const lh = np.css['line-height'];
   // Word: không ghi giãn dòng = dòng đơn (1 × chiều cao tự nhiên của phông)
-  c.normal = { font: base['font-family'] ?? 'Times New Roman', size: parseFloat(base['font-size'] ?? '10'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1 };
+  // thụt dòng đầu, căn lề của Normal cũng là mặc định tài liệu (đoạn Normal không ghi riêng vẫn thụt/căn như Word)
+  c.normal = { font: base['font-family'] ?? 'Times New Roman', size: parseFloat(base['font-size'] ?? '10'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1,
+    ti: Math.max(0, parseFloat(np.css['text-indent'] ?? '0') || 0), align: np.css['text-align'] ?? 'left' };
 
   const doc = parseXml(docXml);
   const body = kid(doc.documentElement, 'body');

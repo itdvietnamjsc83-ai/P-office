@@ -1139,6 +1139,19 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed .kobj .kobj-txt { display: block; color: #1e293b; font-size: 13px; white-space: pre-wrap; }
 .ed a.bm { display: inline-block; width: 0; height: 0; }
 .ed table.tb td { padding: 2px 6px; }
+/* bảng độ rộng cột cố định (w:tblLayout fixed) như Word: từ dài hơn ô ngắt xuống dòng trong ô, cột không bị nong ra */
+.ed table[data-fixed] td, .ed table[data-fixed] th { overflow-wrap: anywhere; }
+/* danh sách như Word: mỗi mục là một đoạn (khoảng cách đoạn của Normal), không có lề 1em của trình duyệt quanh danh sách.
+   Danh sách tự tạo trong P.Office (như List Paragraph của Word): các mục sát nhau, sau danh sách cách một khoảng đoạn */
+.ed ul, .ed ol { margin-top: 0; margin-bottom: var(--pa, 6pt); }
+.ed :is(ul, ol)[data-num], .ed li > :is(ul, ol) { margin-bottom: 0; }
+.ed :is(ul, ol)[data-num] > li { margin: var(--pb, 0) 0 var(--pa, 6pt); }
+/* w:contextualSpacing – không thêm khoảng cách giữa hai đoạn liền nhau cùng bật (List Paragraph, List Bullet…) */
+.ed li[data-csp] + li[data-csp]:not([data-push]), .ed p[data-csp] + p[data-csp]:not([data-push]) { margin-top: 0 !important; } /* khối bị đẩy sang trang: lề trên do chia trang đặt */
+.ed li[data-csp]:has(+ li[data-csp]), .ed p[data-csp]:has(+ p[data-csp]) { margin-bottom: 0 !important; }
+.ed table[data-fixed]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
+/* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
+.ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
 .ed .fld { background: #eef2ff; border-radius: 2px; }
 
 /* ---- Sheet: ảnh, nét vẽ, chia cửa sổ, hộp kiểm, nhóm cột, tự lưu ---- */
@@ -2071,3 +2084,7 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 /* W18 xem nhiều trang: lưới trang bằng cột CSS (column-height = một trang + khe, column-wrap xuống hàng) */
 .mp-wrap.on { column-count: var(--mp-n); column-gap: var(--mp-g); column-height: var(--mp-h); column-wrap: wrap; column-fill: auto; orphans: 1; widows: 1; }
 .writer-scroll.mp { overflow-anchor: none; }
+/* dấu đoạn lớn hơn chữ của đoạn (docx-read: data-mfs): dòng cuối cao theo cỡ dấu đoạn như Word – giữ cả khi in, xem trước */
+.ed :is(p, li)[data-mfs]::after { content: '\200b'; font-size: var(--mfs); }
+.show-marks .ed :is(p, li)[data-mfs]::after { content: '¶'; }
+.pp-clone .ed :is(p, li)[data-mfs]::after, .pp-mode .ed :is(p, li)[data-mfs]::after, .po-print .ed :is(p, li)[data-mfs]::after { content: '\200b' !important; }

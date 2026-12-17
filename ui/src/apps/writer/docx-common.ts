@@ -53,7 +53,7 @@ export interface DocxModel {
 
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
-  defaults: { font: string; size: number; before: number; after: number; lh: number };
+  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
   hasCover: boolean;
   numFmts: NumFmt[];
 }

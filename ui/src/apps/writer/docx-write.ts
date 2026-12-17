@@ -26,6 +26,8 @@ import {
 
 type RunFmt = { b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number };
 type Ctx = {
+  /** đề mục chưa có dấu trang _Toc → tên dấu trang mục lục tạo khi lưu (liên kết + PAGEREF của dòng mục lục như Word) */
+  tocBm?: Map<Element, string>;
   /** <br> giữ chỗ cuối đoạn (trình duyệt cần để dòng trống có chiều cao) – không ghi thành w:br */
   skipBr?: Set<Node>;
   m: DocxModel;
@@ -303,11 +305,14 @@ function markRevXml(c: Ctx, el: HTMLElement | null): string {
 function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   let x = '';
   if (o.style) x += `<w:pStyle w:val="${esc(o.style)}"/>`;
-  if (o.numId !== undefined) x += `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>`;
+  // thứ tự phần tử theo lược đồ CT_PPr: pStyle, keepNext, keepLines, pageBreakBefore, …, numPr, …, pBdr, shd, tabs, …, spacing, ind, contextualSpacing, …, jc
+  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : '';
   const st = el?.style;
+  if (!el) x += num;
   if (el) {
     if (el.getAttribute('data-keep') === '1' || /^H[1-6]$/.test(el.tagName)) x += '<w:keepNext/>';
     if (el.getAttribute('data-pbb') === '1' || st?.pageBreakBefore === 'always' || st?.breakBefore === 'page') x += '<w:pageBreakBefore/>';
+    x += num;
     const bd: string[] = [];
     for (const side of ['top', 'left', 'bottom', 'right'] as const) {
       const bs = st?.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st?.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st?.getPropertyValue(`border-${side}-color`));
@@ -335,6 +340,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (mr !== undefined) ind += ` w:right="${ptToTw(mr)}"`;
     if (ti !== undefined && o.numId === undefined) ind += ti < 0 ? ` w:hanging="${ptToTw(-ti)}"` : ` w:firstLine="${ptToTw(ti)}"`;
     if (ind) x += `<w:ind${ind}/>`;
+    if (el.getAttribute('data-csp') === '1') x += '<w:contextualSpacing/>';
     const ta = st?.textAlign || el.getAttribute('align');
     if (ta) x += `<w:jc w:val="${ta === 'center' ? 'center' : ta === 'right' || ta === 'end' ? 'right' : ta === 'justify' ? 'both' : 'left'}"/>`;
     const ol = el.getAttribute('data-outline'); if (ol && !o.style?.startsWith('Heading')) x += `<w:outlineLvl w:val="${Math.max(0, Math.min(8, +ol - 1))}"/>`;
@@ -372,10 +378,11 @@ function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: 
   const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
   // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
-  const bm = el?.id && el.tagName !== 'A' ? c.bookmarkId++ : -1;
+  const bmName = el?.id && el.tagName !== 'A' ? el.id : el ? c.tocBm?.get(el) : undefined;
+  const bm = bmName ? c.bookmarkId++ : -1;
   // Chặn tác giả: đoạn chỉ người chặn được sửa (w:permStart w:ed như vùng ngoại lệ của Word)
   const blk = el?.getAttribute('data-blk'); const pm = blk ? c.revId++ : -1;
-  return `<w:p>${pPrXml(c, el, o)}${pm >= 0 ? `<w:permStart w:id="${pm}" w:ed="${esc(blk!)}"/>` : ''}${bm >= 0 ? `<w:bookmarkStart w:id="${bm}" w:name="${esc(el!.id)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? `<w:bookmarkEnd w:id="${bm}"/>` : ''}${pm >= 0 ? `<w:permEnd w:id="${pm}"/>` : ''}</w:p>`;
+  return `<w:p>${pPrXml(c, el, o)}${pm >= 0 ? `<w:permStart w:id="${pm}" w:ed="${esc(blk!)}"/>` : ''}${bm >= 0 ? `<w:bookmarkStart w:id="${bm}" w:name="${esc(bmName!)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? `<w:bookmarkEnd w:id="${bm}"/>` : ''}${pm >= 0 ? `<w:permEnd w:id="${pm}"/>` : ''}</w:p>`;
 }
 const styleOfBlock = (el: HTMLElement): string | undefined => {
   const t = el.tagName.toLowerCase();
@@ -484,7 +491,8 @@ function listXml(c: Ctx, list: HTMLElement, out: string[], numId?: number, ilvl 
       else if (t === 'table' || t === 'div' || t === 'p') blocks.push(ch as HTMLElement);
       else own.push(ch);
     }
-    out.push(paraXml(c, li as HTMLElement, own, { style: 'ListParagraph', numId: id, ilvl }, inherited));
+    // giữ kiểu đoạn gốc của mục danh sách (List Bullet, List Number…), không thì List Paragraph như Word
+    out.push(paraXml(c, li as HTMLElement, own, { style: (li as HTMLElement).getAttribute('data-ps') || 'ListParagraph', numId: id, ilvl }, inherited));
     for (const b of blocks) blockXml(c, b, out);
     for (const n of nested) listXml(c, n, out, id, ilvl + 1, inherited);
   }
@@ -533,7 +541,10 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   const indPt = !jc && st.marginLeft && st.marginLeft !== 'auto' ? cssLenPt(st.marginLeft) ?? 0 : 0;
   const indTw = ptToTw(indPt) + indb;
   const tblInd = indTw ? `<w:tblInd w:w="${indTw}" w:type="dxa"/>` : '';
-  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}${tblInd}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`;
+  // lề trong ô đọc từ tệp (data-cm: trên, trái, dưới, phải – twip) → ghi lại ở bảng
+  const cmv = (tbl.dataset.cm ?? '').split(',').map(Number);
+  const tblCellMar = cmv.length === 4 && cmv.every((v) => isFinite(v)) ? `<w:tblCellMar>${(['top', 'left', 'bottom', 'right'] as const).map((k, i) => `<w:${k} w:w="${Math.round(cmv[i])}" w:type="dxa"/>`).join('')}</w:tblCellMar>` : '';
+  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}${tblInd}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="fixed"/>${tblCellMar}<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`;
   const tblGrid = `<w:tblGrid>${grid.map((g) => `<w:gridCol w:w="${g}"/>`).join('')}</w:tblGrid>`;
   // rowspan → vMerge
   const open: { left: number; cell: HTMLElement; span: number }[] = []; // ô đang mở rộng theo cột lưới
@@ -557,7 +568,10 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
       const bgc = cssColorHex(cs.backgroundColor);
       const va = cs.verticalAlign;
       const mar = cssLenPt(cs.paddingTop) !== undefined ? `<w:tcMar>${(['top', 'left', 'bottom', 'right'] as const).map((k) => `<w:${k} w:w="${ptToTw(cssLenPt(cs.getPropertyValue('padding-' + k)) ?? 0)}" w:type="dxa"/>`).join('')}</w:tcMar>` : '';
-      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${cellBorders(cs, 'tcBorders', td.getAttribute('data-diag'))}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}</w:tcPr>`;
+      // viền chưa sửa từ lúc mở tệp → ghi lại đúng tcBorders gốc (hoặc không ghi: viền theo kiểu bảng)
+      const bd0 = td.getAttribute('data-bd0');
+      const bxml = bd0 !== null && bd0 === ['top', 'right', 'bottom', 'left'].map((k) => cs.getPropertyValue('border-' + k)).join('|') ? (td.getAttribute('data-tcb') ?? '') : cellBorders(cs, 'tcBorders', td.getAttribute('data-diag'));
+      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}</w:tcPr>`;
       const inner: string[] = [];
       const hasBlock = Array.from(td.children).some((k) => isBlockTag(k.tagName.toLowerCase()));
       const hdr = td.tagName.toLowerCase() === 'th' || td.getAttribute('data-hdr') === '1';
@@ -595,12 +609,29 @@ function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
   const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${esc(instr)} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
   const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
   if (!rows.length) { out.push(`<w:p>${begin}${runXml('Mục lục – nhấn F9 để cập nhật', {})}${end}</w:p>`); return; }
+  // dòng mục lục như Word: liên kết tới dấu trang _Toc của đề mục (\h) + trường PAGEREF số trang (F9 cập nhật được trong Word)
+  const heads = Array.from((toc.closest('.ed') ?? toc.parentElement)?.querySelectorAll('h1:not(.title),h2,h3,[data-outline]') ?? []);
+  const link = /\\h\b/.test(instr);
+  let seq = 0;
+  const bmOf = (h: Element | undefined): string | undefined => {
+    if (!h) return undefined;
+    const own = h.querySelector<HTMLElement>('a.bm[id^="_Toc"]')?.id; if (own) return own;
+    if (h.id) return h.id;
+    c.tocBm ??= new Map();
+    let nm = c.tocBm.get(h);
+    if (!nm) { do nm = `_Toc9${String(++seq).padStart(8, '0')}`; while (document.getElementById(nm)); c.tocBm.set(h, nm); }
+    return nm;
+  };
   rows.forEach((r, i) => {
     const l = Math.max(1, Math.min(9, +(r.getAttribute('data-l') ?? 1)));
     const text = r.querySelector('.toc-t')?.textContent ?? r.textContent ?? '';
     const page = r.querySelector('.toc-p')?.textContent ?? '';
-    const f = fmtFromEl(r, {});
-    out.push(`<w:p><w:pPr><w:pStyle w:val="TOC${l}"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${c.textWidthTw}"/></w:tabs></w:pPr>${i === 0 ? begin : ''}${runXml(text, f)}${page ? `<w:r>${rPrXml(f)}<w:tab/></w:r>${runXml(page, f)}` : ''}${i === rows.length - 1 ? end : ''}</w:p>`);
+    const ps = r.getAttribute('data-ps'); // mục lục đọc từ Word: định dạng theo kiểu TOC n của tệp, không ghi định dạng trực tiếp
+    const f = ps ? {} : fmtFromEl(r, {});
+    const hi = r.getAttribute('data-hi'); const nm = hi !== null ? bmOf(heads[+hi]) : undefined;
+    const pg = page ? (nm ? `<w:r>${rPrXml(f)}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rPrXml(f)}<w:instrText xml:space="preserve"> PAGEREF ${esc(nm)} \\h </w:instrText></w:r><w:r>${rPrXml(f)}<w:fldChar w:fldCharType="separate"/></w:r>${runXml(page, f)}<w:r>${rPrXml(f)}<w:fldChar w:fldCharType="end"/></w:r>` : runXml(page, f)) : '';
+    const body = `${runXml(text, f)}${page ? `<w:r>${rPrXml(f)}<w:tab/></w:r>${pg}` : ''}`;
+    out.push(`<w:p><w:pPr><w:pStyle w:val="${ps ? esc(ps) : `TOC${l}`}"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${c.textWidthTw}"/></w:tabs></w:pPr>${i === 0 ? begin : ''}${nm && link ? `<w:hyperlink w:anchor="${esc(nm)}" w:history="1">${body}</w:hyperlink>` : body}${i === rows.length - 1 ? end : ''}</w:p>`);
   });
 }
 /** Tài liệu tham khảo: khối w:sdt (Bibliographies) gồm tiêu đề Heading 1 + trường BIBLIOGRAPHY, mỗi mục một đoạn kiểu Bibliography;

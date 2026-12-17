@@ -48,7 +48,7 @@ const INV = () => {
     const v = cs.display !== 'none' && cs.visibility !== 'hidden' && !el.classList.contains('pg-gap') && isVis(el.parentElement);
     vis.set(el, v); return v;
   };
-  const topBlock = (el) => { while (el && el.parentElement !== ed) el = el.parentElement; return el; };
+  const topBlock = (el) => { const e0 = el; while (el && el.parentElement !== ed) el = el.parentElement; return el || e0; };
   const label = (el) => { const b = topBlock(el) || el; return (b.tagName || '') + ':' + (b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24); };
   const items = [];
   const tw = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
@@ -62,6 +62,15 @@ const INV = () => {
     const rc = p.getBoundingClientRect(); if (rc.height > 0.5) items.push({ top: rc.top, bottom: rc.bottom, el: p, empty: true });
   });
   ed.querySelectorAll('img, .kobj, .eq, .chart').forEach((o) => { if (!isVis(o)) return; const rc = o.getBoundingClientRect(); if (rc.height > 0.5) items.push({ top: rc.top, bottom: rc.bottom, el: o }); });
+  // hàng tiêu đề bảng lặp lại ở đầu trang (lớp phủ .pg-ovl ngoài vùng soạn thảo) cũng là chữ của trang đó
+  document.querySelectorAll('.body-flow .pg-ovl table.pg-hdr').forEach((t) => {
+    const tw2 = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    for (let n; (n = tw2.nextNode());) {
+      if (!n.data.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const rc of rg.getClientRects()) if (rc.width > 0.5 && rc.height > 0.5) items.push({ top: rc.top, bottom: rc.bottom, el: t, hdr: true });
+    }
+  });
   const tol = 1.5;
   const overflow = [];
   const perPage = S.map(() => ({ first: null, last: null }));
@@ -95,7 +104,9 @@ const INV = () => {
   }
   const badPush = [...ed.querySelectorAll(':scope > [data-push]')].map((b) => {
     const r = b.getBoundingClientRect(); const k = pageOf(r.top);
-    return k < 0 ? `${label(b)} ở khe giữa trang` : Math.abs(r.top - area[k].top) / z > 3 ? `${label(b)} lệch lề trên ${Math.round((r.top - area[k].top) / z)}px` : null;
+    // đoạn "Ngắt trang trước" giữ khoảng cách trước đoạn ở đầu trang (như Word)
+    const off = (r.top - area[k].top) / z, sb = b.dataset.pbb === '1' ? parseFloat(getComputedStyle(b).getPropertyValue('--sb0') || '48') || 48 : 0;
+    return k < 0 ? `${label(b)} ở khe giữa trang` : off < -3 || off > sb + 3 ? `${label(b)} lệch lề trên ${Math.round(off)}px` : null;
   }).filter(Boolean);
   let caret = null;
   const sel = getSelection();
@@ -184,7 +195,7 @@ async function saveDocx(page, file) {
   return file;
 }
 
-function pySig(file) { return JSON.parse(execFileSync('python3', ['-I', join(FIX, 'docx_sig.py'), file]).toString()); }
+function pySig(file) { return JSON.parse(execFileSync('python3', ['-I', join(FIX, 'docx_sig.py'), file], { maxBuffer: 512 * 1024 * 1024 }).toString()); }
 
 /** so định dạng thật từng đoạn của tệp gốc và tệp đã lưu; skip(text) = đoạn đã sửa có chủ đích */
 function cmpPySig(a, b, skip = () => false) {

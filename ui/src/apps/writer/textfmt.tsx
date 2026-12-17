@@ -511,7 +511,8 @@ export function stripManualNumbers(ed: HTMLElement) {
 
 /* ======== Mục lục: mẫu do người dùng tự chỉnh, lưu ngay trên mục lục (không phụ thuộc kiểu của tài liệu) ======== */
 export type TocLevel = { size: number; bold: boolean; italic: boolean; upper: boolean; indent: number; before: number; font?: string; color?: string };
-export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[] };
+/** ps: mục lục đọc từ tệp Word – định dạng mỗi cấp theo kiểu đoạn TOC n của tệp (data-ps), không dùng lv (lv chỉ để hộp Tùy chỉnh hiện gần đúng) */
+export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[]; ps?: string[] };
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
 export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length), before: 0 };
 const L = (size: number, bold: boolean, italic: boolean, upper: boolean, indent: number, before: number): TocLevel => ({ size, bold, italic, upper, indent, before });
@@ -529,6 +530,11 @@ export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: strin
   const head = cfg.title ? `<div class="toc-h" style="text-align:${cfg.titleAlign}">${escH(cfg.title)}</div>` : '';
   const body = rows.filter((r) => r.l <= cfg.levels).map((r) => {
     const v = tocLevel(cfg, r.l);
+    const ps = cfg.ps?.length ? cfg.ps[Math.min(r.l, cfg.ps.length) - 1] : undefined;
+    if (ps !== undefined) {
+      const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
+      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+    }
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
     return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
