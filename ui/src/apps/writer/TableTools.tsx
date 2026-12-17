@@ -370,7 +370,8 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
           const r = t.getBoundingClientRect();
           return e.clientX >= r.left - 34 && e.clientX <= r.right + 16 && e.clientY >= r.top - 34 && e.clientY <= r.bottom + 16;
         });
-        setG(hit ? measure(hit) : null);
+        // xem nhiều trang: bảng vắt qua hai trang (nhiều mảnh) – công cụ theo khung bao không khớp chỗ nào → không hiện
+        setG(hit && !(hit.closest('.mp-wrap.on') && hit.getClientRects().length > 1) ? measure(hit) : null);
       });
     };
     const leave = () => !drag.current && setG(null);

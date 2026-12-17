@@ -9,7 +9,7 @@ import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
-  Bookmark, FileText, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Library, BookPlus, RefreshCw, Quote, Eraser, CaseSensitive, Frame,
+  Bookmark, FileText, Files, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Library, BookPlus, RefreshCw, Quote, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
   ArrowDownUp, PanelsLeftRight, MessageSquarePlus, MessageSquareX, Trash2, Check, CheckCheck, XCircle, X, GitCompare, Lock, SpellCheck, SpellCheck2, UserPen, ListChecks, Eye, Palette,
   PaintBucket, LayoutTemplate, Rows3, BetweenHorizontalStart, BetweenVerticalStart, Sparkles, ScanLine,
@@ -43,7 +43,7 @@ import { writeDocx } from './writer/docx-write';
 import type { DocxModel } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
-  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, lineTops, pageSize, paginate, placeCaret, setComposing,
+  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, changeCaseInSelection, clearPagination, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
@@ -352,6 +352,26 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const flowRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(100);
+  /* Xem nhiều trang (W18) như Word: thu nhỏ hoặc màn hình rộng đủ chỗ thì các trang xếp cạnh nhau thành lưới (cột CSS có
+     column-wrap, vẫn soạn thảo được). mpOne = mức thu phóng người dùng chọn "Một trang" (ép một trang mỗi hàng ở đúng mức đó). */
+  const MPG = 24; // khe ngang giữa hai trang (px ở 100%)
+  const [mpCols, setMpCols] = useState(1);
+  const [mpOne, setMpOne] = useState<number | null>(null);
+  const mpRef = useRef<HTMLDivElement | null>(null);
+  const mpColsRef = useRef(1); mpColsRef.current = mpCols;
+  const mpFlat = useRef(0);
+  /** chạy fn ở bố cục một cột (đo, chia trang theo tọa độ dọc liền mạch) rồi trả lại lưới nhiều trang, giữ nguyên chỗ cuộn */
+  const withFlat = <T,>(fn: () => T): T => {
+    const mp = mpRef.current;
+    if (!mp || mpFlat.current || !mp.classList.contains('on')) return fn();
+    const sc = mp.closest<HTMLElement>('.writer-scroll'); const st = sc?.scrollTop ?? 0, sl = sc?.scrollLeft ?? 0;
+    mpFlat.current++;
+    mp.classList.remove('on');
+    try { return fn(); } finally {
+      mp.classList.add('on'); mpFlat.current--;
+      if (sc) { sc.scrollTop = st; sc.scrollLeft = sl; }
+    }
+  };
   const [view, setView] = useState<View>('print');
   const [focusMode, setFocusMode] = useState(false);
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
@@ -359,6 +379,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
       cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
   const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number }>(null);
+  const [rulCol, setRulCol] = useState(0); // xem nhiều trang: cột (trong hàng trang) của trang có con trỏ – thước đặt trên trang đó
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
   const [showNav, setShowNav] = useState(true);
@@ -461,7 +482,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const insertXref = (t: { kind: string; id: string; text: string; el?: HTMLElement }, what: 'text' | 'num' | 'page') => {
     if (t.el && !t.el.id) t.el.id = t.id; // gắn neo để Word nhảy tới được (ghi thành bookmark)
-    const page = t.el ? Math.floor((t.el.offsetTop + edTop) / PITCH) + setup.start : 1;
+    const page = t.el ? withFlat(() => Math.floor((t.el!.offsetTop + edTop) / PITCH)) + setup.start : 1;
     const label = what === 'page' ? `trang ${page}` : what === 'num' ? (t.text.match(/[\d.]+/)?.[0] ?? t.text) : t.text;
     insertHTML(`<a href="#${t.id}" class="xref" data-xref="${what}">${label.replace(/</g, '&lt;')}</a>&nbsp;`);
   };
@@ -579,12 +600,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     return null;
   };
+  /** xem nhiều trang: ô giấy (trang) gần điểm màn hình (x, y) nhất; null khi không xếp lưới */
+  const sheetAt = (x: number, y: number): { k: number; el: HTMLElement } | null => {
+    if (!mpRef.current?.classList.contains('on')) return null;
+    let best: { k: number; el: HTMLElement } | null = null, bd = Infinity;
+    flowRef.current?.parentElement?.querySelectorAll<HTMLElement>(':scope > .sheet').forEach((sh, k) => {
+      const r = sh.getBoundingClientRect();
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = { k, el: sh }; }
+    });
+    return best;
+  };
   /** vị trí các con trỏ thụt lề của khối chứa el (theo mép trái trang) */
   const rulerOf = (el: HTMLElement) => {
     const blk = el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote');
     const root = blk && (bodyRef.current?.contains(blk) ? bodyRef.current : coverRef.current?.contains(blk) ? coverRef.current : null);
     if (!blk || !root || blk.closest('.wsp, .hf')) return null;
-    const page = root === bodyRef.current ? flowRef.current : root.closest<HTMLElement>('.page');
+    const bb0 = blk.getBoundingClientRect();
+    const page = root === bodyRef.current ? (sheetAt(bb0.left + 1, bb0.top + 1)?.el ?? flowRef.current) : root.closest<HTMLElement>('.page');
     if (!page) return null;
     const pr = page.getBoundingClientRect(); const z = pr.width / (page.offsetWidth || 1) || 1;
     const box = blk.closest<HTMLElement>('td,th') ?? root;
@@ -604,7 +637,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!t || t.closest('.wsp, .hf, .wsh, .pg-ovl')) return null;
     const inBody = !!bodyRef.current?.contains(t);
     if (!inBody && !coverRef.current?.contains(t)) return null;
-    const page = inBody ? flowRef.current : t.closest<HTMLElement>('.page');
+    const a0 = (el.closest('td,th') ?? el).getBoundingClientRect();
+    const page = inBody ? (sheetAt(a0.left + 1, a0.top + 1)?.el ?? flowRef.current) : t.closest<HTMLElement>('.page');
     if (!page) return null;
     const pr = page.getBoundingClientRect(); const z = pr.width / (page.offsetWidth || 1) || 1;
     return colEdges(t).map((x) => Math.round(((x - pr.left) / z) * 10) / 10);
@@ -633,7 +667,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const nt = rulerTable(el);
     setRulT((o) => (JSON.stringify(o) === JSON.stringify(nt) ? o : nt));
     const flow = flowRef.current;
-    if (flow && bodyRef.current?.contains(el)) {
+    const rc0 = el.getBoundingClientRect();
+    const shAt = flow && bodyRef.current?.contains(el) ? sheetAt(rc0.left + 1, rc0.top + 1) : null;
+    if (shAt) {
+      // xem nhiều trang: trang = ô giấy chứa con trỏ (tọa độ màn hình đã xếp lưới); thước đặt trên cột của trang đó
+      setCurPage(shAt.k + 1);
+      setRulCol(shAt.k % mpColsRef.current);
+    } else if (flow && bodyRef.current?.contains(el)) {
       const fr = flow.getBoundingClientRect();
       const z = fr.height / (flow.offsetHeight || 1) || 1;
       const y = (el.getBoundingClientRect().top - fr.top) / z;
@@ -712,6 +752,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
+    if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current()); return; } // xem nhiều trang: đo ở bố cục một cột
     if (!paged) {
       clearPagination(ed);
       placeShapes(ed, sgeoOf(flow, 0, false));
@@ -757,6 +798,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }));
     } else setLineNos([]);
     setTextLines(gridOnRef.current ? lineTops(flow, ed, true) : []);
+    if (mpFlat.current) padPushes(ed); // lưới nhiều trang: lề trên bị cắt ở chỗ ngắt cột → đổi sang padding, vị trí dòng giữ nguyên
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
   const relayoutRef = useRef(relayout);
@@ -770,7 +812,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }
   const fillTocRef = useRef<() => boolean>(() => false);
   relayoutRef.current = relayout;
-  useLayoutEffect(() => { relayout(); }, [relayout, fonts, spacing, styleSet, pw, ml, mr, lhf, docFont, paraDef, grid.on, grid.mode, grid.pitch]);
+  useLayoutEffect(() => { relayout(); }, [relayout, fonts, spacing, styleSet, pw, ml, mr, lhf, docFont, paraDef, grid.on, grid.mode, grid.pitch, mpCols]);
 
   useEffect(() => {
     document.execCommand('styleWithCSS', false, 'true');
@@ -2386,8 +2428,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const changes = revs.filter((r) => r.kind !== 'cmt');
   // Đánh dấu đơn giản: biểu tượng nhận xét ở lề phải cạnh dòng có nhận xét
   useLayoutEffect(() => {
-    const flow = flowRef.current;
-    if (!cmtIconsOn || !flow || !paged) { setCmtIcons((p) => (p.length ? [] : p)); return; }
+    const flow0 = flowRef.current;
+    if (!cmtIconsOn || !flow0 || !paged || !revs.some((r) => r.kind === 'cmt')) { setCmtIcons((p) => (p.length ? [] : p)); return; }
+    withFlat(() => { // xem nhiều trang: đo theo bố cục một cột (tọa độ dọc liền mạch)
+    const flow = flow0;
     const fr = flow.getBoundingClientRect();
     const z = fr.height / (flow.offsetHeight || 1) || 1;
     const seen = new Set<string>();
@@ -2401,7 +2445,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       out.push({ cid, y: (rc.top - fr.top) / z });
     });
     setCmtIcons(out);
-  }, [cmtIconsOn, revs, pagesN, zoom, paged]); // eslint-disable-line react-hooks/exhaustive-deps
+    });
+  }, [cmtIconsOn, revs, pagesN, zoom, paged, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   const focusRev = (r: Rev | undefined) => {
     document.querySelectorAll('.doc .focus').forEach((x) => x.classList.remove('focus'));
     if (!r) { setCurRev(null); return; }
@@ -2479,7 +2524,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const pageLabel = (k: number) => fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
   mirrorRef.current = { on: mirror, dx: mr - ml, pitch: PITCH };
   evenPageRef.current = (k: number) => pageNo(k) % 2 === 0;
-  useEffect(() => { applyMirror(); }, [pnums, mirror, ml, mr, PITCH]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { withFlat(applyMirror); }, [pnums, mirror, ml, mr, PITCH]); // eslint-disable-line react-hooks/exhaustive-deps
   const secName = (i: number) => `Section ${i + (hasCover ? 2 : 1)}`;
   const secPages = (i: number) => { const ks = pageSecs.map((p, k) => (p.sec === i ? k : -1)).filter((k) => k >= 0); return ks.length ? [ks[0], ks[ks.length - 1]] : i === 0 ? [0, pagesN - 1] : null; };
   const variantOf = (k: number): Variant => {
@@ -2681,6 +2726,27 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     scrollEl.scrollTo({ top: Math.max(0, Math.round(scrollEl.scrollTop / step + d) * step), behavior: 'smooth' });
   };
   const fitOne = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); };
+  /** Xem › Một trang (như Word): vừa một trang theo chiều cao, mỗi hàng một trang */
+  const viewOnePage = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; const z = Math.max(25, Math.min(200, Math.floor((h / ph) * 100))); setZoom(z); setMpOne(z); };
+  /** Xem › Nhiều trang (như Word): hai trang cạnh nhau vừa khung nhìn (màn hình rộng có thể thêm trang) */
+  const viewMultiPage = () => {
+    const h = (scrollEl?.clientHeight ?? 700) - 40, w = (scrollEl?.clientWidth ?? 900) - 48;
+    setZoom(Math.max(25, Math.min(200, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null);
+  };
+  // số trang mỗi hàng: bao nhiêu trang vừa bề ngang khung nhìn ở mức thu phóng hiện tại (như Word tự xếp khi thu nhỏ)
+  useLayoutEffect(() => {
+    const sc = scrollEl;
+    if (!sc) return;
+    const calc = () => {
+      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
+      const avail = (sc.clientWidth - 48) / (zoom / 100);
+      const n = ok ? Math.max(1, Math.min(pagesN, Math.floor((avail + MPG) / (pw + MPG)))) : 1;
+      setMpCols((o) => (o === n ? o : n));
+    };
+    calc();
+    const ro = new ResizeObserver(calc); ro.observe(sc);
+    return () => ro.disconnect();
+  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne]);
   const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
 
   /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
@@ -2807,12 +2873,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return changed;
   };
 
-  fillTocRef.current = fillToc;
+  fillTocRef.current = () => withFlat(fillToc);
   useEffect(() => { relayoutRef.current(); }, [headNum]);
 
   /* ---------- đối tượng: Sắp xếp ---------- */
   /** hình vừa kéo/đổi cỡ/xoay/đổi ngắt chữ → cập nhật neo ngay (trước khi chụp trạng thái Hoàn tác) */
-  const syncShapes = () => { const flow = flowRef.current, ed = bodyRef.current; if (flow && ed) placeShapes(ed, sgeoOf(flow, edTop, paged)); };
+  const syncShapes = () => withFlat(() => { const flow = flowRef.current, ed = bodyRef.current; if (flow && ed) placeShapes(ed, sgeoOf(flow, edTop, paged)); });
   const objChanged = () => { syncShapes(); setObjTick((t) => t + 1); afterChange(); };
   /** Chèn › Hình dạng / Hộp văn bản như Word: hình nổi trước chữ, neo vào đoạn đang có con trỏ, chọn sẵn để sửa */
   const insertShape = (name: string) => {
@@ -3126,6 +3192,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (byKey) { e.preventDefault(); applyStyleId(byKey.id); return; }
       if (wordShortcut(e)) { e.preventDefault(); e.stopPropagation(); return; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) { e.preventDefault(); selectAllDoc(); return; }
+      // Backspace/Delete sát khoảng trống chia trang: gỡ khoảng trống trước để trình duyệt xóa đúng ký tự / gộp đoạn như Word
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey && s?.isCollapsed && bodyRef.current?.contains(s.anchorNode)) dropGapsAtCaret(bodyRef.current, e.key === 'Backspace');
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         savedRange.current = s!.getRangeAt(0).cloneRange();
@@ -3886,7 +3954,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         { id: 'zoom', label: 'Thu phóng', items: [
           big({ id: 'zoomdlg', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
           big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
-          stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, onClick: () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); } })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
+          stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, active: mpCols <= 1 && mpOne === zoom, tip: 'Thu phóng vừa một trang, mỗi hàng một trang', onClick: viewOnePage })], [sm({ id: 'multipage', label: 'Nhiều trang', icon: Files, active: mpCols > 1, tip: 'Xếp các trang cạnh nhau vừa khung nhìn (tự xếp khi thu nhỏ hoặc màn hình rộng)', onClick: viewMultiPage })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
         { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, active: !!sbs, tip: sbs ? `Đang xem song song với “${sbs.name}” – bấm để tắt` : 'Xem hai tài liệu cạnh nhau để so sánh', onClick: toggleSbs })]), stack([sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: !!sbs && sbsSync, disabled: !sbs, tip: 'Cuộn hai tài liệu cùng lúc (chỉ dùng khi Xem song song)', onClick: () => setSbsSync((v) => !v) })], [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !sbs, tip: 'Chia đều hai tài liệu đang xem song song', onClick: () => setSbsW(50) })])] },
       ],
@@ -4181,6 +4249,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <div className="sec-tag">Section 1 · Trang bìa · căn dọc: {{ top: 'trên', center: 'giữa', justify: 'đều', bottom: 'dưới' }[setup.coverVAlign]}</div>
         </section>
       )}
+      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * pw + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: PITCH + 'px' } : undefined}>
       <section
         className={'body-sec' + (paged ? ' paged' : ' page flat')}
         style={paged ? { width: pw, height: pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor }}
@@ -4222,6 +4291,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 
@@ -4317,7 +4387,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   );
   const ruler = showRuler && view === 'print' && (
     <div className="ruler sticky" style={{ zoom: zoom / 100 }}>
-      <div className="ruler-in" style={{ width: pw }}>
+      <div className="ruler-in" style={mpCols > 1 ? { width: pw, position: 'relative', left: (Math.min(rulCol, mpCols - 1) - (mpCols - 1) / 2) * (pw + MPG) } : { width: pw }}>
         <div className="ruler-margin" style={{ width: ml }}><b className="rm-edge" title="Lề trái – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'ml')} onDoubleClick={() => setDialog('setup')} /></div>
         {rul && rul.cl > ml + 1 && <div className="ruler-cell" style={{ left: ml, width: rul.cl - ml }} />}
         {rul && rul.cr < pw - mr - 1 && <div className="ruler-cell" style={{ left: rul.cr, width: pw - mr - rul.cr }} />}
@@ -4484,7 +4554,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const meta: PageMeta[] = [];
     const cover = d.querySelector(':scope > .page.cover');
     if (cover) { pages.push(open + clean(cover.outerHTML) + '</div>'); meta.push({ label: 'bìa', sec: 1, secPage: 1, cur: curPage === 0 }); }
-    const body = d.querySelector(':scope > .body-sec') as HTMLElement | null;
+    const body = d.querySelector(':scope > .body-sec, :scope > .mp-wrap > .body-sec') as HTMLElement | null;
     if (body) {
       const n = paged ? Math.max(1, body.querySelectorAll(':scope > .sheet').length) : 1;
       const bh = clean(body.outerHTML);
@@ -4624,7 +4694,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         requestTab={requestTab}
       >
         <div
-          className={'writer-scroll' + (ppMode ? ' pp-mode' : '')}
+          className={'writer-scroll' + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '')}
           ref={setScrollEl}
           style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}

@@ -120,6 +120,79 @@ export function clearPagination(ed: HTMLElement) {
   }
 }
 
+/** Backspace/Delete khi con trỏ đứng sát khoảng trống chia trang (.pg-gap: khoảng trong đoạn, khối đệm trước đoạn): gỡ các
+    khoảng trống đó trước khi trình duyệt xử lý phím – không thì trình duyệt xóa khoảng trống (phần tử không sửa được) thay vì
+    ký tự cuối dòng trên / gộp với đoạn trước như Word. Chia trang chạy lại sau khi gõ sẽ dựng lại khoảng trống. */
+export function dropGapsAtCaret(root: HTMLElement, back: boolean) {
+  const s = window.getSelection();
+  if (!s?.rangeCount || !s.isCollapsed) return;
+  const caret = s.getRangeAt(0);
+  if (!root.contains(caret.startContainer)) return;
+  const sc = caret.startContainer;
+  const b = (sc.nodeType === 1 ? (sc as Element) : sc.parentElement)?.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table');
+  if (!b || !root.contains(b)) return;
+  const cand: HTMLElement[] = Array.from(b.querySelectorAll<HTMLElement>('.pg-gap'));
+  for (let n = back ? b.previousElementSibling : b.nextElementSibling; n && n.classList.contains('pg-gap'); n = back ? n.previousElementSibling : n.nextElementSibling) cand.push(n as HTMLElement);
+  const drop = cand.filter((g) => {
+    const r = document.createRange();
+    try {
+      if (back) { if (caret.comparePoint(g, 0) >= 0) return false; r.setStartAfter(g); r.setEnd(caret.startContainer, caret.startOffset); }
+      else { if (caret.comparePoint(g, 0) < 0) return false; r.setStart(caret.startContainer, caret.startOffset); r.setEndBefore(g); }
+    } catch { return false; }
+    const f = r.cloneContents();
+    f.querySelectorAll('.pg-gap').forEach((x) => x.remove());
+    return !(f.textContent ?? '').replace(/\u200B/g, '') && !f.querySelector('img, br, table, hr, .kobj, .eq, .tabst, .wsh, .chart');
+  });
+  if (!drop.length) return;
+  const parents = new Set<Node>();
+  drop.forEach((g) => { if (g.parentNode) parents.add(g.parentNode); g.remove(); });
+  // nút chữ bị tách bởi khoảng trống: không gộp lại ở đây để con trỏ giữ nguyên chỗ (relayout gộp sau)
+  void parents;
+}
+
+/** Xem nhiều trang (W18): trang xếp thành lưới bằng cột CSS (column-height = một trang + khe). Ở chỗ ngắt cột trình duyệt
+    cắt bỏ lề trên (margin) của khối → khoảng "đẩy sang trang" bằng margin-top đổi thành khối đệm div.pg-gap.pg-sp đứng
+    trước (khối ngay sau dấu ngắt trang: dồn lề trên vào dấu ngắt) sao cho vị trí mọi dòng y hệt bố cục một cột.
+    Gọi khi đang ở bố cục một cột, ngay sau paginate; clearPagination/bản chụp lịch sử trả lại như cũ. */
+export function padPushes(ed: HTMLElement) {
+  const fr = ed.getBoundingClientRect();
+  const z = fr.height / (ed.offsetHeight || 1) || 1;
+  const num = (v: string) => parseFloat(v) || 0;
+  const inFlow = (e: Element) => { if ((e as HTMLElement).classList.contains('pg-gap')) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.float === 'none' && cs.position !== 'absolute' && cs.position !== 'fixed'; };
+  const prevOf = (b: Element) => { let p = b.previousElementSibling; while (p && !inFlow(p)) p = p.previousElementSibling; return p as HTMLElement | null; };
+  // khối ngay sau dấu ngắt trang/section: lề trên bị cắt ở đầu cột → dồn vào chiều cao dấu ngắt
+  const brkNext = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk')).filter((b) => b.style.height).map((b) => ({ b, n: b.nextElementSibling as HTMLElement | null })).filter((x) => x.n && x.n.dataset.push === undefined && num(getComputedStyle(x.n).marginTop) > 0.5);
+  const els = Array.from(ed.querySelectorAll<HTMLElement>('[data-push]'));
+  // pha đọc
+  const info = els.map((b) => {
+    const p = prevOf(b), par = b.parentElement!;
+    const pcs = getComputedStyle(par);
+    const top0 = p ? p.getBoundingClientRect().bottom : par.getBoundingClientRect().top + (num(pcs.borderTopWidth) + num(pcs.paddingTop)) * z;
+    return { b, gap: (b.getBoundingClientRect().top - top0) / z, mbPrev: p ? num(getComputedStyle(p).marginBottom) : 0, hasPrev: !!p, mt0: b.style.marginTop };
+  });
+  const bm = brkNext.map((x) => num(getComputedStyle(x.n!).marginTop));
+  // pha ghi: trả lề gốc rồi đọc lề gốc (chỉ tính lại kiểu, không dựng lại bố cục giữa chừng)
+  for (const x of info) x.b.style.marginTop = x.b.dataset.omt ?? '';
+  const omt = info.map((x) => num(getComputedStyle(x.b).marginTop));
+  info.forEach((x, i) => {
+    // khối đệm đứng trước (khối rỗng có chiều cao được trình duyệt chia qua chỗ ngắt cột; padding thì không – cả khối bị đẩy sang)
+    const h = x.gap - (x.hasPrev ? x.mbPrev : 0) - omt[i];
+    if (h <= 0.5) { x.b.style.marginTop = x.mt0; return; }
+    const sp = document.createElement('div');
+    sp.className = 'pg-gap pg-sp';
+    sp.contentEditable = 'false';
+    sp.setAttribute('aria-hidden', 'true');
+    sp.style.cssText = `height:${h.toFixed(2)}px;margin:0;padding:0;border:0`;
+    x.b.before(sp);
+  });
+  brkNext.forEach((x, i) => {
+    const n = x.n!;
+    x.b.style.height = num(x.b.style.height) + bm[i] + 'px';
+    n.dataset.omt = n.style.marginTop; n.dataset.push = '1';
+    n.style.marginTop = '0px';
+  });
+}
+
 /* ---------- vùng chọn: lưu/khôi phục theo vị trí ký tự để tách/gộp nút chữ không làm mất con trỏ ---------- */
 const textOffset = (ed: HTMLElement, node: Node, off: number): number => { const r = document.createRange(); r.setStart(ed, 0); try { r.setEnd(node, off); } catch { return -1; } return r.toString().length; };
 /** nút chữ + vị trí ứng với vị trí ký tự off. fwd: ở ranh giới hai nút chữ thì lấy đầu nút sau (con trỏ vốn ở đầu đoạn/đầu nút),
