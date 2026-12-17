@@ -78,6 +78,7 @@ import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/conve
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
+import { styleRange, toggleRange, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -1193,10 +1194,50 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     forRanges(() => {
       restore();
       if (!(window.getSelection()?.isCollapsed && TYPING_CMDS.has(cmd))) changed = true;
+      if (fastRun(cmd, val)) return;
       document.execCommand(cmd, false, val);
     });
     refresh();
     if (changed) afterChange();
+  };
+  /** Định dạng chữ trên vùng bôi đen bằng runstyle.ts thay cho execCommand (Chromium chậm trên vùng lớn: cả tài liệu 44 trang
+   *  đổi phông 10 s, cỡ chữ 23 s – W26). Con trỏ không bôi đen: để trình duyệt ghi nhớ kiểu gõ tiếp theo như cũ. */
+  const fastRun = (cmd: string, val?: string): boolean => {
+    const s = window.getSelection();
+    if (!s?.rangeCount || s.isCollapsed) return false;
+    const r = s.getRangeAt(0);
+    let res: StyleResult | null = null;
+    if (cmd === 'fontName' && val) res = styleRange(r, { 'font-family': val });
+    else if (cmd === 'foreColor' && val) res = styleRange(r, { color: val });
+    else if ((cmd === 'hiliteColor' || cmd === 'backColor') && val) res = styleRange(r, { 'background-color': /^(transparent|none)$/i.test(val) ? 'transparent' : val });
+    else if (cmd === 'bold' || cmd === 'italic') res = toggleRange(r, cmd);
+    else return false;
+    reselect(res);
+    return true;
+  };
+  /** Chọn tất cả (Ctrl+A) như Word: con trỏ trong hộp văn bản → cả chữ của hộp; còn lại → cả thân bài. Không dùng selectAll của
+   *  trình duyệt: thân bài có hình (contenteditable=false) chứa hộp văn bản sửa được thì Chromium thu vùng chọn về một điểm. */
+  const selectAllDoc = () => {
+    const s = window.getSelection();
+    const fn = s?.focusNode ?? null; const fe = fn ? (fn.nodeType === 1 ? (fn as Element) : fn.parentElement) : null;
+    const root = (fe?.closest('.wsh-tx') as HTMLElement | null) ?? editorOf(fn) ?? bodyRef.current;
+    if (!root || !s) return;
+    if (document.activeElement !== root && !root.contains(document.activeElement)) root.focus();
+    // hai đầu vùng chọn phải là chữ của chính vùng soạn thảo này: đầu tài liệu là hình có hộp văn bản (ô soạn thảo lồng) thì
+    // Chromium đưa điểm (thân bài, 0) vào trong hộp văn bản → hai đầu khác ô soạn thảo → thu vùng chọn về một điểm
+    const own = (n: Node) => { const h = (n.parentElement?.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="false"]')); return h === root || !h || (h.getAttribute('contenteditable') === 'false' && h.closest('[contenteditable="true"], [contenteditable=""]') === root && !h.closest('.wsh')); };
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let first: Text | null = null, last: Text | null = null;
+    for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) if (n.data.length && !n.parentElement?.closest('.wsh, .pg-gap') && own(n)) { first ??= n; last = n; }
+    const r = document.createRange();
+    if (first && last) { r.setStart(first, 0); r.setEnd(last, last.length); } else r.selectNodeContents(root);
+    s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
+    refresh();
+  };
+  const reselect = (res: StyleResult | null) => {
+    if (!res?.range) return;
+    const s = window.getSelection(); if (!s) return;
+    s.removeAllRanges(); s.addRange(res.range); savedRange.current = res.range.cloneRange();
   };
   const insertHTML = (html: string) => {
     restore();
@@ -1226,6 +1267,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     restore();
     const root = editorOf(window.getSelection()?.anchorNode ?? null);
     if (!root) return notify('Hãy chọn đoạn chữ.');
+    const s0 = window.getSelection()!;
+    if (s0.rangeCount && !s0.isCollapsed) { reselect(styleRange(s0.getRangeAt(0), css as Record<string, string>, cls)); return; }
     document.execCommand('fontName', false, 'pofmark');
     root.querySelectorAll<HTMLElement>('[style*="pofmark"], font[face="pofmark"]').forEach((el) => {
       if (el.tagName === 'FONT') {
@@ -3052,6 +3095,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const byKey = combo ? allStRef.current.find((x) => x.key === combo) : undefined;
       if (byKey) { e.preventDefault(); applyStyleId(byKey.id); return; }
       if (wordShortcut(e)) { e.preventDefault(); e.stopPropagation(); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) { e.preventDefault(); selectAllDoc(); return; }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         savedRange.current = s!.getRangeAt(0).cloneRange();
@@ -3502,8 +3546,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             { label: 'Tìm', icon: lucideMenuIcon(Search), shortcut: 'Ctrl+F', onClick: navFind },
             { label: 'Tìm nâng cao…', icon: lucideMenuIcon(FileSearch), onClick: () => openFind('find') },
             { label: 'Đi tới…', icon: lucideMenuIcon(ArrowRight), shortcut: 'Ctrl+G', onClick: () => { if (selObjs.length > 1) { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } else openFind('goto'); } },
-          ] })], [sm({ id: 'replace', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => openFind('replace') })], [sm({ id: 'selall', label: 'Chọn', icon: MousePointer2, onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); }, menu: [
-            { label: 'Chọn tất cả', icon: lucideMenuIcon(MousePointer2), shortcut: 'Ctrl+A', onClick: () => { bodyRef.current?.focus(); document.execCommand('selectAll'); } },
+          ] })], [sm({ id: 'replace', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => openFind('replace') })], [sm({ id: 'selall', label: 'Chọn', icon: MousePointer2, onClick: () => { bodyRef.current?.focus(); selectAllDoc(); }, menu: [
+            { label: 'Chọn tất cả', icon: lucideMenuIcon(MousePointer2), shortcut: 'Ctrl+A', onClick: () => { bodyRef.current?.focus(); selectAllDoc(); } },
             { label: 'Chọn văn bản có định dạng tương tự', icon: lucideMenuIcon(TextSelect), onClick: () => selectStyled(curStyleId()) },
           ] })]),
         ] },
