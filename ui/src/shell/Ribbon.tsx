@@ -190,6 +190,31 @@ export function RibbonBody({ tab }: { tab: Tab }) {
   );
 }
 
+/** Màn trong máy gập / máy tính bảng (dự thảo 3.20): MỘT hàng lệnh lớn cho ngón tay thay cho Ribbon nhiều tầng.
+    Lấy lần lượt các lệnh của từng nhóm (bỏ thư viện – xem ở bảng Thêm), hàng vuốt ngang được; nút Thêm cố định cuối hàng mở đủ lệnh. */
+export function TouchRow({ tab, onMore, moreOn }: { tab: Tab; onMore: () => void; moreOn: boolean }) {
+  return (
+    <div className="t-row">
+      <div className="t-scroll" role="toolbar" aria-label={tab.label}>
+        {tab.groups.map((g) => {
+          // Bộ nhớ tạm: Cắt/Sao chép/Dán đã có ở menu chạm giữ – để ở bảng Thêm cho hàng lệnh gọn
+          if (g.id === 'clip') return null;
+          const cmds = g.items.flatMap((it) => (it.type === 'big' ? [it.cmd] : it.type === 'stack' ? it.rows.flat() : []));
+          if (!cmds.length) return null;
+          return (
+            <div className="t-grp" key={g.id} title={g.label}>
+              {cmds.map((c) => <CmdView key={c.id} c={c.size === 'big' ? { ...c, size: 'small' } : c} />)}
+            </div>
+          );
+        })}
+      </div>
+      <button className={'t-more-btn' + (moreOn ? ' on' : '')} aria-expanded={moreOn} onMouseDown={(e) => e.preventDefault()} onClick={onMore}>
+        Thêm <ChevronDown size={14} />
+      </button>
+    </div>
+  );
+}
+
 /** Gom tất cả lệnh để phục vụ ô tìm lệnh */
 export function flattenCommands(tabs: Tab[]): { cmd: Cmd; tab: Tab; group: Group }[] {
   const out: { cmd: Cmd; tab: Tab; group: Group }[] = [];

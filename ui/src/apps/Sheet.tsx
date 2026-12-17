@@ -1,4 +1,5 @@
 import { useDocProps, userName } from '../shell/docprops';
+import { currentFormFactor } from '../shell/formfactor';
 import { useFontList } from '../shell/fonts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
@@ -181,7 +182,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [editSheet, setEditSheet] = useState(0);
   const [acSel, setAcSel] = useState(0);
   const [acOff, setAcOff] = useState(false);
-  const [zoom, setZoom] = useState(100);
+  // màn trong máy gập / máy tính bảng: ô lớn hơn cho ngón tay (dự thảo 3.20)
+  const [zoom, setZoom] = useState(() => (currentFormFactor() === 'tablet' ? 125 : 100));
   const [view, setView] = useState<View>('normal');
   const [showGrid, setShowGrid] = useState(true);
   const [showHead, setShowHead] = useState(true);

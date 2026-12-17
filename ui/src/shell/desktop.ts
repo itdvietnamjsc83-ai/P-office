@@ -246,10 +246,12 @@ export function uiScale(): number {
   const v = Number(localStorage.getItem(UI_KEY) ?? 100);
   return UI_SCALES.includes(v) ? v : 100;
 }
-/** bản cài đặt mới đặt được cỡ giao diện (bản web dùng thu phóng của trình duyệt) */
-export const canUiScale = () => !!tauri();
+/** bản cài đặt mới đặt được cỡ giao diện (bản web dùng thu phóng của trình duyệt); điện thoại, máy tính bảng
+    dùng biến CSS --ui trên khung app (Shell.tsx) – chỉ phóng thanh lệnh, không phóng tài liệu */
+const touchUi = () => isMobileApp() || ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
+export const canUiScale = () => !!tauri() || touchUi();
 export function applyUiScale() {
-  const t = tauri(); if (!t) return;
+  const t = tauri(); if (!t || isMobileApp()) return;
   void t.webview.getCurrentWebview().setZoom(uiScale() / 100).catch(() => undefined);
 }
 export function setUiScale(pct: number) {

@@ -52,7 +52,7 @@ export function DocTabs(p: {
       </button>
       {p.docs.map((d, i) => (
         <button
-          key={d.id} role="tab" draggable
+          key={d.id} role="tab" draggable={document.documentElement.dataset.ff === 'desktop' || !document.documentElement.dataset.ff}
           className={'doc-tab' + (p.active === d.id ? ' on' : '') + (over === i && drag !== null && drag !== i ? ' drag-over' : '')}
           style={{ ['--acc' as string]: APPS[d.app].accent }}
           title={`${d.name} – ${APPS[d.app].name}`}

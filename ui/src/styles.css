@@ -2112,26 +2112,86 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
    Gập/mở máy chỉ đổi bề rộng → bố cục tự chuyển, không tải lại tài liệu. */
 html[data-ff='phone'], html[data-ff='tablet'] { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: none; }
-.ff-phone, .ff-tablet { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.ff-phone, .ff-tablet { height: 100%; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+/* thanh trạng thái dưới cùng tránh thanh điều hướng của hệ điều hành */
+.ff-phone .m-bar, .ff-tablet .statusbar { padding-bottom: env(safe-area-inset-bottom); }
 
-/* --- máy tính bảng / màn trong máy gập --- */
-.ff-tablet .titlebar { height: 46px; }
-.ff-tablet .qat button { width: 38px; height: 36px; }
-.ff-tablet .cmd-search { width: 220px; height: 34px; }
-.ff-tablet .tabs { height: 40px; overflow-x: auto; scrollbar-width: none; }
-.ff-tablet .tab { padding: 0 14px; min-height: 36px; }
-.ff-tablet .ribbon { height: 112px; -webkit-overflow-scrolling: touch; }
-.ff-tablet .rb-btn.small { height: 30px; padding: 0 8px; font-size: 13px; }
-.ff-tablet .rb-btn.icon { width: 32px; height: 32px; }
-.ff-tablet .rb-btn.big { width: 66px; height: 78px; }
-.ff-tablet .rb-caret { min-width: 22px; }
-.ff-tablet .pm-item { min-height: 40px; font-size: 14px; }
-.ff-tablet .statusbar { height: 30px; padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box; }
-.ff-tablet .statusbar input[type='range'] { width: 120px; }
-.ff-tablet .pane { width: 260px; }
+/* --- máy tính bảng / màn trong máy gập (thiết kế lại, dự thảo 3.20) ---
+   Không dùng Ribbon máy tính: thanh tiêu đề gọn, một hàng thẻ, MỘT hàng lệnh lớn (vuốt ngang), nút Thêm mở bảng đủ lệnh.
+   --ui = cỡ giao diện (nút A−/A+), chỉ phóng khung app; nội dung thu phóng bằng nút nổi .z-pill hoặc chụm hai ngón. */
+.ff-tablet .titlebar { height: 52px; gap: 4px; padding: 0 6px; }
+.ff-tablet .qat .autosave, .ff-tablet .cmd-search, .ff-tablet .theme-btn, .ff-tablet .qat button[title^='Lưu'] { display: none; }
+.ff-tablet .qat { order: 2; }
+.ff-tablet .qat button { width: 44px; height: 44px; }
+.ff-tablet .qat button svg { width: 20px; height: 20px; }
+.ff-tablet .doc-title { order: 1; flex: 1; text-align: left; font-size: 16px; font-weight: 600; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-tablet .doc-title .title-note, .ff-tablet .doc-title .app-name { display: none; }
+.ff-tablet .doc-title .save-state { font-weight: 400; font-size: 12px; opacity: 0.8; }
+.ff-tablet .m-more { order: 3; width: 44px; height: 44px; }
+.ff-tablet .m-back { width: 44px; height: 44px; }
+.ff-tablet .m-more:active, .ff-tablet .qat button:active { background: rgba(255, 255, 255, 0.2); }
+.t-tabs { height: 46px; align-items: stretch; overflow-x: auto; scrollbar-width: none; padding: 0 6px; }
+.t-tabs::-webkit-scrollbar { display: none; }
+.t-tabs .tab { flex: none; padding: 0 16px; font-size: 15px; border-radius: 0; border: 0; border-bottom: 3px solid transparent; background: transparent; }
+.t-tabs .tab.on { border-bottom-color: var(--acc); color: var(--acc); font-weight: 600; background: transparent; }
+.t-tabs .tab.file { color: var(--acc); font-weight: 600; }
+.t-bar { position: relative; flex: none; z-index: 35; }
+.t-row { display: flex; align-items: center; height: 60px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.t-scroll { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 8px; -webkit-overflow-scrolling: touch; }
+.t-scroll::-webkit-scrollbar { display: none; }
+.t-grp { flex: none; display: flex; align-items: center; gap: 4px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--line); }
+.t-grp:last-child { border-right: 0; }
+.t-row .rb-btn.small, .t-row .rb-btn.big { flex-direction: row; width: auto; height: 44px; padding: 0 10px; gap: 6px; font-size: 14px; white-space: nowrap; border-radius: 8px; }
+.t-row .rb-btn .rb-ic svg { width: 20px; height: 20px; }
+.t-row .rb-btn.icon { width: 44px; height: 44px; border-radius: 8px; }
+.t-row .rb-split { height: 44px; border-radius: 8px; }
+.t-row .rb-split > .rb-btn { height: 44px; }
+.t-row .rb-caret { min-width: 26px; height: 44px; }
+.t-row .rb-select { height: 40px; font-size: 15px; }
+.t-row .rb-sel-l, .t-row .rb-inp { height: 44px; font-size: 14px; }
+.t-more-btn { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; margin: 0 8px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line2); background: var(--panel2); color: var(--text); font-size: 14px; font-weight: 600; box-shadow: -10px 0 12px -6px var(--panel); }
+.t-more-btn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.t-more-btn.on svg { transform: rotate(180deg); }
+/* bảng Thêm: thả xuống dưới hàng lệnh, đè lên tài liệu */
+.m-sheet.t-more { top: 100%; bottom: auto; max-height: min(60dvh, 520px); border-radius: 0 0 14px 14px; border-top: 0; border-bottom: 1px solid var(--line); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18); animation: t-down 0.14s ease-out; }
+@keyframes t-down { from { transform: translateY(-16px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.m-sheet.t-more .ribbon { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0 18px; }
+.m-sheet.t-more .rb-group { flex: 1 1 300px; }
+/* gập nửa máy (Flex Mode): nửa dưới là bảng đủ lệnh, luôn mở */
+.t-dock { flex: 0 0 46dvh; position: relative; border-top: 2px solid var(--line2); background: var(--panel); }
+.t-dock .m-sheet.docked { position: absolute; inset: 0; max-height: none; border-radius: 0; box-shadow: none; animation: none; border: 0; }
+/* nút thu phóng nội dung nổi góc dưới phải */
+.workspace { position: relative; }
+.z-pill { position: absolute; right: 16px; bottom: 16px; z-index: 25; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line2); border-radius: 28px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16); zoom: var(--ui, 1); }
+.z-pill .z-lab { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; font-size: 12px; color: var(--muted, #64748b); }
+.z-pill button { width: 44px; height: 44px; border-radius: 22px; background: var(--panel2); color: var(--text); font-size: 22px; display: grid; place-items: center; }
+.z-pill .z-pct { width: auto; min-width: 64px; padding: 0 8px; background: transparent; font-size: 15px; font-weight: 600; }
+.ff-phone .z-pill { right: 10px; bottom: 10px; transform: scale(0.88); transform-origin: right bottom; }
+.ff-phone .z-pill .z-lab { display: none; }
+.ff-tablet .statusbar { height: 40px; padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box; font-size: 13px; }
+.ui-size { display: flex; align-items: center; gap: 4px; margin-left: 10px; }
+.ui-size .ui-lab { opacity: 0.85; margin-right: 2px; }
+.ui-size button { min-width: 40px; height: 32px; padding: 0 8px; border-radius: 6px; color: inherit; font-weight: 600; background: rgba(255, 255, 255, 0.14); }
+.ui-size button:disabled { opacity: 0.4; }
+.ui-size b { min-width: 44px; text-align: center; }
+.ff-tablet .pm-item { min-height: 44px; font-size: 15px; }
+.ff-tablet .pane { width: 280px; }
+/* Slide: dải hình thu nhỏ dọc gọn bên trái */
+.ff-tablet .pane.left.thumbs { width: 196px; }
+/* cỡ giao diện chỉ phóng khung app */
+.ff-tablet .titlebar, .ff-tablet .t-tabs, .ff-tablet .t-bar, .ff-tablet .statusbar, .ff-tablet .t-dock,
+.ff-phone .titlebar, .ff-phone .m-bar { zoom: var(--ui, 1); }
 
 /* --- điện thoại / màn ngoài máy gập --- */
-html[data-ff='phone'] .doc-tabs { display: none; }
+/* thanh tài liệu đang mở trên di động (góp ý 18/12/2026): nằm dưới thanh thông báo, nút đóng luôn hiện, đủ lớn để chạm, vuốt ngang */
+html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 44px; padding: calc(4px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; }
+html[data-ff] .doc-tabs::-webkit-scrollbar { display: none; }
+html[data-ff='phone'] .doc-tab, html[data-ff='tablet'] .doc-tab { flex: none; height: 40px; font-size: 14px; max-width: 240px; padding: 0 2px 0 12px; }
+html[data-ff='phone'] .doc-tab { max-width: 170px; }
+html[data-ff='phone'] .dt-x, html[data-ff='tablet'] .dt-x { opacity: 1; width: 36px; height: 36px; border-radius: 18px; }
+html[data-ff='phone'] .dt-x svg, html[data-ff='tablet'] .dt-x svg { width: 16px; height: 16px; }
+html[data-ff='phone'] .doc-add, html[data-ff='tablet'] .doc-add { flex: none; width: 40px; height: 40px; }
+html[data-ff='phone'] .doc-mode { display: none; }
 .ff-phone .titlebar { height: 48px; gap: 2px; padding: 0 4px; }
 .ff-phone .qat .autosave, .ff-phone .cmd-search, .ff-phone .theme-btn { display: none; }
 .ff-phone .qat button { width: 40px; height: 40px; }
@@ -2191,7 +2251,6 @@ html[data-ff='phone'] .doc-tabs { display: none; }
 .ff-phone .pm-item { min-height: 42px; }
 /* gập nửa (Flex Mode): nửa trên tài liệu, nửa dưới bảng lệnh luôn mở */
 .posture-half .m-sheet { max-height: 50dvh; }
-.posture-half.ff-tablet .ribbon { height: auto; max-height: 45dvh; flex-wrap: wrap; overflow-y: auto; }
 
 /* Center trên điện thoại */
 html[data-ff='phone'] .center-top { height: auto; flex-wrap: wrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }

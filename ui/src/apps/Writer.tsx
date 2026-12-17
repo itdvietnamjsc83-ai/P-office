@@ -393,7 +393,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [view, setView] = useState<View>('print');
   const [focusMode, setFocusMode] = useState(false);
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
-  const [showRuler, setShowRuler] = useState(() => currentFormFactor() !== 'phone');
+  const [showRuler, setShowRuler] = useState(() => currentFormFactor() === 'desktop');
   /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
       cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
   const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number; w?: number; ml?: number; mr?: number }>(null);
@@ -401,7 +401,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
   // điện thoại / màn ngoài máy gập: ngăn Dẫn hướng đóng sẵn như Word di động (mở lại ở Xem › Ngăn Dẫn hướng)
-  const [showNav, setShowNav] = useState(() => currentFormFactor() !== 'phone');
+  const [showNav, setShowNav] = useState(() => currentFormFactor() === 'desktop');
   const [findTab, setFindTab] = useState<FindTab>('find');
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
   const [navQ, setNavQ] = useState('');
@@ -425,7 +425,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { try { localStorage.setItem('poffice.writer.bounds2', JSON.stringify(bounds)); } catch { /* bỏ qua */ } }, [bounds]);
   const showBounds = bounds.on;
   const [showCrop, setShowCrop] = useState(true);
-  const [showComments, setShowComments] = useState(() => currentFormFactor() !== 'phone');
+  const [showComments, setShowComments] = useState(() => currentFormFactor() === 'desktop');
   const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', cs: '', ul: false, ol: false });
   const [inTable, setInTable] = useState(false);
   const [heads, setHeads] = useState<{ level: number; text: string; idx: number }[]>([]);
@@ -443,7 +443,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [track, setTrack] = useState(false);
   const [trackLocked, setTrackLocked] = useState(false);
   const [trackFor, setTrackFor] = useState<'all' | 'me'>('all');
-  const [markup, setMarkup] = useState('all');
+  const [markup, setMarkup] = useState(() => (currentFormFactor() === 'desktop' ? 'all' : 'simple')); // di động: Đánh dấu đơn giản – biểu tượng nhận xét bên lề, chạm mới mở ngăn
   const [showInsDel, setShowInsDel] = useState(true);
   const [showCmtMarks, setShowCmtMarks] = useState(true);
   // Ngăn Nhận xét theo Hiển thị đánh dấu (như Word): Tất cả → luôn hiện; Đơn giản → chỉ khi bật Hiện nhận xét

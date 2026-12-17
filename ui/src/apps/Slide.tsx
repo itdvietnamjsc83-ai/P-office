@@ -164,7 +164,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
   // điện thoại / màn ngoài máy gập: ngăn hiệu ứng, ghi chú đóng sẵn như PowerPoint di động
-  const [animPane, setAnimPane] = useState(() => currentFormFactor() !== 'phone');
+  const [animPane, setAnimPane] = useState(() => currentFormFactor() === 'desktop');
   const [animSel, setAnimSel] = useState<string | null>(null);
   const [painter, setPainter] = useState<Anim[] | null>(null);
   const [preview, setPreview] = useState<{ key: number; from: number } | null>(null);

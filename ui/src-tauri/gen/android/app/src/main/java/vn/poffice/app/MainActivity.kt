@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.print.PrintAttributes
+import android.view.ActionMode
 import android.print.PrintManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.View
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 
 /**
@@ -27,6 +31,14 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     pendingUri = uriOf(intent)
     super.onCreate(savedInstanceState)
+    // Android 15+ luôn vẽ tràn viền: chừa chỗ thanh thông báo, thanh điều hướng, tai thỏ và bàn phím ảo để
+    // thanh tài liệu/thanh tiêu đề không nằm dưới thanh thông báo (góp ý 18/12/2026 – không chạm được nút đóng, chuyển tab)
+    val root = findViewById<View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+      val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      v.setPadding(b.left, b.top, b.right, b.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
   }
 
   @SuppressLint("JavascriptInterface")
@@ -34,6 +46,11 @@ class MainActivity : TauriActivity() {
     appWebView = webView
     webView.addJavascriptInterface(Bridge(), "PoAndroid")
   }
+
+  /** Tắt thanh lệnh nổi Cắt/Sao chép/Dán của Android khi bôi đen chữ trong WebView: P.Office có menu lệnh riêng
+      (chạm giữ), chạm đúp chỉ bôi đen – tránh hai menu chồng lên nhau (góp ý 18/12/2026). Tay cầm kéo vùng chọn vẫn giữ. */
+  override fun onWindowStartingActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
+    if (type == ActionMode.TYPE_FLOATING) null else super.onWindowStartingActionMode(callback, type)
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
