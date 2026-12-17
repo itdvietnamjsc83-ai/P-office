@@ -29,7 +29,7 @@ export const FT = {
   txt: { desc: 'Văn bản thuần', ext: ['txt'], mime: 'text/plain' },
 } satisfies Record<string, FileType>;
 
-import { tauri, isDesktop, baseName, readPath, writePath } from './desktop';
+import { tauri, isDesktop, baseName, docName, readPath, writePath } from './desktop';
 export { isDesktop };
 
 type Picker = { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]>; showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
@@ -43,7 +43,8 @@ export async function openFile(types: FileType[], defaultPath?: string): Promise
   if (t) {
     const p = await t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
     if (!p || Array.isArray(p)) return null;
-    return { name: baseName(p), path: p, data: await readPath(p) };
+    const data = await readPath(p);
+    return { name: docName(p, data), path: p, data };
   }
   const api = pickerApi();
   if (api.showOpenFilePicker) {
@@ -73,7 +74,7 @@ export async function openFile(types: FileType[], defaultPath?: string): Promise
 export const fromDropped = async (f: File): Promise<OpenedFile> => ({ name: f.name, data: await f.arrayBuffer() });
 
 /** Bản cài đặt: mở tệp theo đường dẫn (bấm đúp tệp, kéo thả từ hệ điều hành, Gần đây) */
-export const openPath = async (path: string): Promise<OpenedFile> => ({ name: baseName(path), path, data: await readPath(path) });
+export const openPath = async (path: string): Promise<OpenedFile> => { const data = await readPath(path); return { name: docName(path, data), path, data }; };
 
 /** Lưu dữ liệu. Nếu có tham chiếu (handle/path) và không ép hộp thoại thì ghi đè; ngược lại hỏi nơi lưu.
     Trả về tham chiếu mới (để lần sau Lưu ghi đè) hoặc null nếu hủy. */

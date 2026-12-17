@@ -1,4 +1,5 @@
 import { setUserName, useDocProps, userName } from '../shell/docprops';
+import { currentFormFactor, fitZoom } from '../shell/formfactor';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
 import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
@@ -364,7 +365,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const coverRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState(100);
+  // điện thoại, màn ngoài máy gập: trang A4 (794 px) vừa bề rộng màn hình
+  const [zoom, setZoom] = useState(() => fitZoom(794, 100));
   /* Xem nhiều trang (W18) như Word: thu nhỏ hoặc màn hình rộng đủ chỗ thì các trang xếp cạnh nhau thành lưới (cột CSS có
      column-wrap, vẫn soạn thảo được). mpOne = mức thu phóng người dùng chọn "Một trang" (ép một trang mỗi hàng ở đúng mức đó). */
   const MPG = 24; // khe ngang giữa hai trang (px ở 100%)
@@ -388,14 +390,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [view, setView] = useState<View>('print');
   const [focusMode, setFocusMode] = useState(false);
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
-  const [showRuler, setShowRuler] = useState(true);
+  const [showRuler, setShowRuler] = useState(() => currentFormFactor() !== 'phone');
   /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
       cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
   const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number; w?: number; ml?: number; mr?: number }>(null);
   const [rulCol, setRulCol] = useState(0); // xem nhiều trang: cột (trong hàng trang) của trang có con trỏ – thước đặt trên trang đó
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
-  const [showNav, setShowNav] = useState(true);
+  // điện thoại / màn ngoài máy gập: ngăn Dẫn hướng đóng sẵn như Word di động (mở lại ở Xem › Ngăn Dẫn hướng)
+  const [showNav, setShowNav] = useState(() => currentFormFactor() !== 'phone');
   const [findTab, setFindTab] = useState<FindTab>('find');
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
   const [navQ, setNavQ] = useState('');
@@ -419,7 +422,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { try { localStorage.setItem('poffice.writer.bounds2', JSON.stringify(bounds)); } catch { /* bỏ qua */ } }, [bounds]);
   const showBounds = bounds.on;
   const [showCrop, setShowCrop] = useState(true);
-  const [showComments, setShowComments] = useState(true);
+  const [showComments, setShowComments] = useState(() => currentFormFactor() !== 'phone');
   const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', cs: '', ul: false, ol: false });
   const [inTable, setInTable] = useState(false);
   const [heads, setHeads] = useState<{ level: number; text: string; idx: number }[]>([]);
@@ -4915,6 +4918,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         statusLeft={status}
         statusRight={statusRight}
         zoom={zoom}
+        fit={{ width: 794, def: 100 }}
         setZoom={setZoom}
         hideChrome={hideChrome}
         printPreview={preview}

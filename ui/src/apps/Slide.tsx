@@ -1,4 +1,5 @@
 import { useFontList } from '../shell/fonts';
+import { currentFormFactor, fitZoom } from '../shell/formfactor';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -140,7 +141,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [master, setMaster] = useState<Master>(defaultMaster);
   const [layouts, setLayouts] = useState<Layout[]>(makeLayouts);
   const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
-  const [zoom, setZoom] = useState(72);
+  const [zoom, setZoom] = useState(() => fitZoom(960, 72));
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
   const [phSel, setPhSel] = useState<number | null>(null);
@@ -162,7 +163,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [cmtFocus, setCmtFocus] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
-  const [animPane, setAnimPane] = useState(true);
+  // điện thoại / màn ngoài máy gập: ngăn hiệu ứng, ghi chú đóng sẵn như PowerPoint di động
+  const [animPane, setAnimPane] = useState(() => currentFormFactor() !== 'phone');
   const [animSel, setAnimSel] = useState<string | null>(null);
   const [painter, setPainter] = useState<Anim[] | null>(null);
   const [preview, setPreview] = useState<{ key: number; from: number } | null>(null);
@@ -413,7 +415,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [tf, setTf] = useState<TextFmt | null>(null);
   const [editReq, setEditReq] = useState<{ id: string; n: number }>();
   const [lastFc, setLastFc] = useState('#C00000');
-  const [notesOn, setNotesOn] = useState(true);
+  const [notesOn, setNotesOn] = useState(() => currentFormFactor() !== 'phone');
   const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
@@ -1455,6 +1457,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           <button className="st-view" title="Trình chiếu (F5)" onClick={() => setShow({ i: cur, presenter: false })}><Play size={14} /></button>
         </>}
         zoom={zoom}
+        fit={{ width: 960, def: 72 }}
         setZoom={setZoom}
         printPreview={printPreview}
         printSettings={printSettings}

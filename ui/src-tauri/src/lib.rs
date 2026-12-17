@@ -6,19 +6,30 @@
 //! Giao diện gọi vỏ qua `window.__TAURI__.core.invoke` (xem ui/src/shell/desktop.ts);
 //! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
 
+#[cfg(desktop)]
 mod fonts;
+#[cfg(desktop)]
 mod native_print;
 
+#[cfg(desktop)]
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(desktop)]
+use std::sync::atomic::AtomicU32;
 use std::sync::Mutex;
 
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(desktop)]
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(desktop)]
 const DOC_EXT: [&str; 3] = ["docx", "xlsx", "pptx"];
+#[cfg(desktop)]
 const HELP_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md";
+#[cfg(desktop)]
 const KEYS_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt";
 
 /// Tệp hệ điều hành yêu cầu mở trước khi giao diện sẵn sàng.
@@ -28,22 +39,28 @@ struct Pending {
     ready: AtomicBool,
 }
 
+#[cfg(desktop)]
 /// Tài liệu in chờ cửa sổ in lấy về.
 #[derive(Default)]
 struct PrintJobs(Mutex<HashMap<String, String>>);
 
+#[cfg(desktop)]
 /// Lệnh in trực tiếp / xuất PDF đang chạy: tùy chọn + kênh báo kết quả về lệnh `print_native`.
 type NativeSlot = (native_print::NativeJob, Option<tokio::sync::oneshot::Sender<Result<String, String>>>);
+#[cfg(desktop)]
 #[derive(Default)]
 struct NativeJobs(Mutex<HashMap<String, NativeSlot>>);
 
+#[cfg(desktop)]
 static SEQ: AtomicU32 = AtomicU32::new(1);
 
+#[cfg(desktop)]
 fn is_doc(p: &str) -> bool {
     let l = p.to_lowercase();
     DOC_EXT.iter().any(|e| l.ends_with(&format!(".{e}")))
 }
 
+#[cfg(desktop)]
 /// Tạo một cửa sổ P.Office; `hash` là địa chỉ trong ứng dụng như bản web (`writer:Ten_tep.docx`, `center`…).
 fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &str, w: f64, h: f64) -> tauri::Result<WebviewWindow<R>> {
     let hash_js = serde_json::to_string(hash).unwrap_or_else(|_| "\"\"".into());
@@ -64,6 +81,7 @@ fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &
     b.build()
 }
 
+#[cfg(desktop)]
 fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     let wins = app.webview_windows();
     wins.values()
@@ -73,11 +91,13 @@ fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         .or_else(|| wins.values().find(|w| !w.label().starts_with("print-")).cloned())
 }
 
+#[cfg(desktop)]
 fn call_ui<R: Runtime>(w: &WebviewWindow<R>, func: &str, arg: &serde_json::Value) {
     let js = format!("window.{func}&&window.{func}({arg})");
     let _ = w.eval(js.as_str());
 }
 
+#[cfg(desktop)]
 /// Giao tệp cho giao diện: đã sẵn sàng → cửa sổ đang có tiêu điểm; chưa → đưa vào hàng chờ.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn deliver_files<R: Runtime>(app: &AppHandle<R>, files: Vec<String>) {
@@ -154,6 +174,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
     let label = format!("w{}", SEQ.fetch_add(1, Ordering::SeqCst));
@@ -162,6 +183,7 @@ fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Optio
         .map_err(|e| e.to_string())
 }
 
+#[cfg(desktop)]
 /// Mở cửa sổ in: tài liệu in (HTML đầy đủ) gửi sang vỏ, cửa sổ in lấy về theo mã rồi gọi in.
 #[tauri::command]
 fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
@@ -174,6 +196,7 @@ fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, t
         .map_err(|e| e.to_string())
 }
 
+#[cfg(desktop)]
 /// Phông đã cài trên máy (ô chọn phông của Writer, Sheet, Slide).
 #[tauri::command]
 async fn list_fonts(app: AppHandle) -> Vec<String> {
@@ -192,12 +215,14 @@ async fn list_fonts(app: AppHandle) -> Vec<String> {
     }
 }
 
+#[cfg(desktop)]
 /// Danh sách máy in của máy tính (bảng In › Máy in).
 #[tauri::command]
 async fn list_printers() -> Vec<native_print::PrinterInfo> {
     tauri::async_runtime::spawn_blocking(native_print::list_printers).await.unwrap_or_default()
 }
 
+#[cfg(desktop)]
 /// In thẳng tới máy in đã chọn hoặc xuất PDF ra tệp, không mở hộp thoại in.
 /// Mở cửa sổ in (hiển thị tài liệu), chờ cửa sổ đó dựng xong rồi trả kết quả: đường dẫn PDF / lời nhắn đã gửi máy in.
 /// Lỗi → cửa sổ in ở lại và chuyển sang nút "In…" (hộp thoại in của hệ điều hành).
@@ -246,6 +271,7 @@ async fn print_native(
     r
 }
 
+#[cfg(desktop)]
 /// Cửa sổ in gọi khi tài liệu đã hiển thị xong: dựng PDF / gửi máy in từ chính WebView của nó.
 #[tauri::command]
 fn native_render(window: WebviewWindow, app: AppHandle, nat: tauri::State<'_, NativeJobs>, id: String) -> Result<(), String> {
@@ -267,33 +293,38 @@ fn native_render(window: WebviewWindow, app: AppHandle, nat: tauri::State<'_, Na
     Ok(())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn take_print(jobs: tauri::State<'_, PrintJobs>, id: String) -> Option<String> {
     jobs.0.lock().unwrap().remove(&id)
 }
 
+#[cfg(desktop)]
 /// Gọi bộ máy in của WebView cho cửa sổ đang gọi (hộp thoại in của hệ điều hành, có lưu thành PDF).
 #[tauri::command]
 fn print_window(window: WebviewWindow) -> Result<(), String> {
     window.print().map_err(|e| e.to_string())
 }
 
+#[cfg(desktop)]
 /// Đóng mọi cửa sổ (mỗi cửa sổ tự hỏi nếu còn thay đổi chưa lưu); hết cửa sổ thì ứng dụng thoát.
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     quit(&app);
 }
 
+#[cfg(desktop)]
 fn quit<R: Runtime>(app: &AppHandle<R>) {
     for w in app.webview_windows().values() {
         let _ = w.close();
     }
 }
 
+#[cfg(desktop)]
 /// Chụp màn hình chính, trả về ảnh PNG (dữ liệu nhị phân).
 #[tauri::command]
 async fn capture_screen() -> Result<tauri::ipc::Response, String> {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         let mons = xcap::Monitor::all().map_err(|e| e.to_string())?;
         let mon = mons
@@ -312,11 +343,12 @@ async fn capture_screen() -> Result<tauri::ipc::Response, String> {
     Err("Chụp màn hình chưa hỗ trợ trên Linux (P2).".into())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use xcap::image::ImageEncoder as _;
 
 /* ---------------- menu ứng dụng ---------------- */
 
+#[cfg(desktop)]
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let sep = || PredefinedMenuItem::separator(app);
@@ -390,6 +422,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&file, &view, &window, &help])
 }
 
+#[cfg(desktop)]
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         "quit" => quit(app),
@@ -426,6 +459,36 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    run_desktop();
+    #[cfg(mobile)]
+    run_mobile();
+}
+
+/// Bản di động (Android, iOS – Mục 7.10 kế hoạch 3.19): một cửa sổ toàn màn hình, không menu ứng dụng,
+/// không cửa sổ in riêng; tệp mở/lưu qua trình chọn tệp của hệ điều hành (plugin dialog + fs, đọc được content:// của Android).
+/// Gập/mở máy gập chỉ đổi kích thước WebView – giao diện tự chuyển bố cục điện thoại ↔ máy tính bảng, không tải lại.
+#[cfg(mobile)]
+fn run_mobile() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_fs::init())
+        .manage(Pending::default())
+        .invoke_handler(tauri::generate_handler![take_pending_files, read_file, write_file])
+        .setup(|app| {
+            let init = "window.__poMobile=true;";
+            WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
+                .initialization_script(init)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Không khởi động được P.Office");
+}
+
+#[cfg(desktop)]
+fn run_desktop() {
     // tệp truyền qua dòng lệnh (bấm đúp tệp trên Windows/Linux, "Mở bằng")
     let args: Vec<String> = std::env::args()
         .skip(1)

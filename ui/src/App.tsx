@@ -6,10 +6,11 @@ import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
 import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
+import { useFormFactor } from './shell/formfactor';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
-import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
+import { askConfirm, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -37,6 +38,8 @@ function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { t
 const urlFor = (d: OpenDoc) => `${location.pathname}${location.search}#${d.app}:${encodeURIComponent(d.name)}`;
 
 export default function App() {
+  // kiểu màn hình (điện thoại / máy tính bảng, màn ngoài / màn trong máy gập) – đặt html[data-ff] cho cả Center
+  useFormFactor();
   const [init] = useState(fromHash);
   // ngăn Chia đôi / Xem song song của Writer: chỉ hiện tài liệu (không thanh tab tệp, không thanh tiêu đề)
   const [paneFrame] = useState(() => /[;&]pane=1/.test(location.hash));
@@ -79,7 +82,7 @@ export default function App() {
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
-    if (isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) {
+    if ((isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) || (isMobileApp() && /^(content:|file:|\/)/.test(r.path))) {
       try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
     } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);

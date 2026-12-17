@@ -38,9 +38,13 @@ glib = "0.22"
 webview2-com = "0.39"
 windows-core = "0.62"
 
-# Chụp màn hình (Writer › Chèn › Chụp màn hình): chỉ macOS và Windows; Linux cần pipewire nên để sau
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Chụp màn hình (Writer › Chèn › Chụp màn hình): chỉ macOS và Windows; Linux cần pipewire nên để sau; di động không có
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 xcap = "0.10"
+
+# Bản di động (Android, iOS): đọc/ghi tệp chọn từ trình chọn tệp (content:// của Android, tệp iCloud/Tệp của iOS)
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-fs = "2"
 
 [profile.release]
 codegen-units = 1

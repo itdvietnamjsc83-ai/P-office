@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactN
 import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
-  ArrowLeft, Home, FilePlus2, FolderOpen, Info, Printer, Share2, Settings, LogOut, Sun, Moon,
+  ArrowLeft, Home, MoreHorizontal, ChevronLeft, FilePlus2, FolderOpen, Info, Printer, Share2, Settings, LogOut, Sun, Moon,
   Clock, Monitor, Pin, PinOff, Folder, FileText, Sheet as SheetIc, Presentation,
 } from 'lucide-react';
 import type { AppMeta, Tab } from './types';
@@ -10,6 +10,7 @@ import { RibbonBody, flattenCommands } from './Ribbon';
 import { notify } from './ui';
 import { attachShortcuts } from './shortcuts';
 import { isDesktop, listPrinters } from './desktop';
+import { fitZoom, installLongPress, useFormFactor } from './formfactor';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
@@ -31,6 +32,8 @@ export interface ShellProps {
   onStatusMenu?: (e: React.MouseEvent) => void;
   zoom: number;
   setZoom: (z: number) => void;
+  /** bề rộng tự nhiên của trang (px ở 100%) và mức thu phóng mặc định: gập/mở máy gập, xoay màn hình thì thu phóng lại cho vừa */
+  fit?: { width: number; def: number };
   hideChrome?: boolean;
   printPreview: ReactNode;
   printSettings?: ReactNode;
@@ -88,6 +91,18 @@ export function Shell(p: ShellProps) {
     return () => { clearTimeout(tm); window.removeEventListener('click', onClick); window.removeEventListener('keydown', onKey); };
   }, [peek]);
   const [backstage, setBackstage] = useState<BsPage | null>(null);
+  // Bản di động (Mục 7.10): điện thoại / màn ngoài máy gập dùng thanh lệnh dưới đáy + bảng lệnh trượt lên thay cho Ribbon
+  const { ff, posture } = useFormFactor();
+  const phone = ff === 'phone';
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => { if (!phone) setSheet(false); }, [phone]);
+  const firstFf = useRef(true);
+  useEffect(() => {
+    if (firstFf.current) { firstFf.current = false; return; }
+    if (p.fit) p.setZoom(fitZoom(p.fit.width, p.fit.def, ff));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ff]);
+  useEffect(() => installLongPress(), []);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [keytips, setKeytips] = useState(false);
@@ -125,7 +140,26 @@ export function Shell(p: ShellProps) {
       p.setZoom(Math.max(25, Math.min(300, Math.round((zoomRef.current + step) / 10) * 10)));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    // chụm/mở hai ngón trên màn hình cảm ứng: thu phóng như Office di động (25–300%)
+    let pinch: { d: number; z: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const ts = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current }; };
+    const tm = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const z = Math.max(25, Math.min(300, Math.round((pinch.z * dist(e.touches)) / pinch.d / 5) * 5));
+      if (z !== zoomRef.current) p.setZoom(z);
+    };
+    const te = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
+    el.addEventListener('touchstart', ts, { passive: true });
+    el.addEventListener('touchmove', tm, { passive: false });
+    el.addEventListener('touchend', te, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', ts);
+      el.removeEventListener('touchmove', tm);
+      el.removeEventListener('touchend', te);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -206,12 +240,18 @@ export function Shell(p: ShellProps) {
   const showRibbon = !collapsed || peek;
 
   return (
-    <div className="app" style={style}>
+    <div className={'app ff-' + ff + (posture === 'half' ? ' posture-half' : '')} style={style}>
       {/* 1–3. Thanh tiêu đề, thanh truy cập nhanh, ô tìm lệnh */}
       <header className="titlebar">
-        <button className="app-logo" title="Về P.Office Center" onClick={p.onHome}>
-          {p.meta.short}
-        </button>
+        {phone ? (
+          <button className="m-back" title="Về P.Office Center" aria-label="Về P.Office Center" onClick={p.onHome}>
+            <ChevronLeft size={22} />
+          </button>
+        ) : (
+          <button className="app-logo" title="Về P.Office Center" onClick={p.onHome}>
+            {p.meta.short}
+          </button>
+        )}
         <div className="qat">
           {p.autoSave && (
             <button className={'autosave' + (p.autoSave.on ? ' on' : '')} title={p.autoSave.on ? (p.autoSave.ready ? 'Tự lưu: Bật – tự ghi sau mỗi thay đổi' : 'Tự lưu: Bật – sẽ hoạt động sau khi tệp được lưu lên máy') : 'Tự lưu: Tắt'} onClick={p.autoSave.toggle} aria-pressed={p.autoSave.on}>
@@ -230,7 +270,7 @@ export function Shell(p: ShellProps) {
         </div>
         <div className="doc-title">
           {p.fileName}
-          {p.titleNote && <b className="title-note"> {p.titleNote}</b>} – {p.meta.name}
+          {p.titleNote && <b className="title-note"> {p.titleNote}</b>}<span className="app-name"> – {p.meta.name}</span>
           <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
         </div>
         <div className="cmd-search">
@@ -278,11 +318,16 @@ export function Shell(p: ShellProps) {
             </div>
           )}
         </div>
+        {phone && (
+          <button className="m-more" title="Tệp" aria-label="Tệp" onClick={() => setBackstage('home')}>
+            <MoreHorizontal size={20} />
+          </button>
+        )}
         <button className="theme-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>
           {p.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
         </button>
         {/* nút cửa sổ chỉ để minh họa trên web; bản cài đặt dùng nút thật của hệ điều hành */}
-        {!isDesktop() && (
+        {!isDesktop() && ff === 'desktop' && (
           <div className="win-btns" aria-hidden>
             <span><Minus size={15} /></span>
             <span><Square size={12} /></span>
@@ -291,7 +336,8 @@ export function Shell(p: ShellProps) {
         )}
       </header>
 
-      {!p.hideChrome && (
+      {!p.hideChrome && phone && p.belowRibbon}
+      {!p.hideChrome && !phone && (
         <>
           {/* 4–7. Hàng tab */}
           <nav className="tabs">
@@ -356,6 +402,17 @@ export function Shell(p: ShellProps) {
         <div className="work-center">{p.children}</div>
         {!p.hideChrome && p.rightPane}
       </main>
+
+      {!p.hideChrome && phone && (
+        <PhoneBar
+          tabs={p.tabs}
+          tab={tab}
+          open={sheet}
+          onFile={() => { setSheet(false); setBackstage('home'); }}
+          onTab={(id) => { if (id === tab.id) setSheet((o) => !o); else { setTabId(id); setSheet(true); } }}
+          close={() => setSheet(false)}
+        />
+      )}
 
       <footer className="statusbar" onContextMenu={p.onStatusMenu}>
         <div className="st-left">{p.statusLeft}</div>
@@ -681,4 +738,59 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
 function SpellOpt() {
   const [on, set] = useSpellAsType();
   return <div className="opt-row"><span>Kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành; tiếng Việt nên dùng Xem lại › Chính tả, F7)</span><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /></div>;
+}
+
+/** Thanh lệnh dưới đáy cho điện thoại và màn ngoài máy gập (như Office cho Android/iPhone):
+    hàng tab cuộn ngang; chạm một tab thì bảng lệnh của tab đó trượt lên (cùng lệnh với Ribbon bản máy tính),
+    chạm lệnh xong (hoặc chạm ra ngoài, chạm lại tab) thì bảng tự thu lại. */
+function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => void; onTab: (id: string) => void; close: () => void }) {
+  const { tabs, tab, open, close } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (ref.current?.contains(t) || t.closest('.menu, .ctx-menu, .dropdown, [role="menu"], .dlg, .modal')) return;
+      close();
+    };
+    const tm = setTimeout(() => window.addEventListener('pointerdown', onDown));
+    return () => { clearTimeout(tm); window.removeEventListener('pointerdown', onDown); };
+  }, [open, close]);
+  return (
+    <div className={'m-bar' + (open ? ' open' : '')} ref={ref}>
+      {open && (
+        <div
+          className="m-sheet"
+          role="dialog"
+          aria-label={'Lệnh ' + tab.label}
+          onClick={(e) => {
+            const t = e.target as HTMLElement;
+            if (t.closest('select, input, textarea, .has-menu, .rb-caret, .rb-gal-more, .m-sheet-head')) return;
+            if (t.closest('button')) setTimeout(close, 0);
+          }}
+          onChange={() => setTimeout(close, 0)}
+        >
+          <div className="m-sheet-head">
+            <span className="m-grip" />
+            <b>{tab.label}</b>
+            <button className="m-sheet-x" aria-label="Đóng" onClick={close}><ChevronDown size={18} /></button>
+          </div>
+          <RibbonBody tab={tab} />
+        </div>
+      )}
+      <nav className="m-tabs" aria-label="Thẻ lệnh">
+        <button className="m-tab file" onClick={props.onFile}>Tệp</button>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            className={'m-tab' + (t.id === tab.id && open ? ' on' : '') + (t.contextual ? ' ctx' : '')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => props.onTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
 }

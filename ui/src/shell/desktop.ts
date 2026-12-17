@@ -27,14 +27,34 @@ export type TauriGlobal = {
 };
 
 export const tauri = (): TauriGlobal | null => ((window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__ ?? null);
-export const isDesktop = () => !!tauri();
-export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+/** Bản di động (Android, iOS – vỏ Tauri 2 mobile đặt window.__poMobile): một cửa sổ, không cửa sổ in riêng, không menu ứng dụng */
+export const isMobileApp = () => !!(window as unknown as { __poMobile?: boolean }).__poMobile;
+/** Bản cài đặt trên máy tính (macOS, Windows, Linux) */
+export const isDesktop = () => !!tauri() && !isMobileApp();
+export const baseName = (p: string) => {
+  const last = p.split(/[\\/]/).pop() ?? p;
+  if (!/^(content|file):/i.test(p)) return last;
+  // Android trả về content://…/document/primary%3ADownload%2FBao_cao.docx → lấy phần cuối sau khi giải mã
+  try { return decodeURIComponent(last).split(/[\\/:]/).pop() || last; } catch { return last; }
+};
+/** Tên tệp có đuôi đúng loại: trình chọn tệp của Android có khi trả về địa chỉ không có tên (…/document/1000) →
+    nhận loại theo nội dung gói Office (word/, xl/, ppt/) như Office di động */
+export function docName(path: string, data: ArrayBuffer): string {
+  const n = baseName(path);
+  if (/\.(docx|xlsx|pptx)$/i.test(n)) return n;
+  const head = new TextDecoder('latin1').decode(new Uint8Array(data, Math.max(0, data.byteLength - 65536)));
+  const ext = head.includes('word/') ? 'docx' : head.includes('xl/') ? 'xlsx' : head.includes('ppt/') ? 'pptx' : '';
+  return ext ? `${n.replace(/\.[^.]*$/, '') || 'Tai_lieu'}.${ext}` : n;
+}
 
 /* ---------- tệp theo đường dẫn ---------- */
 export async function readPath(path: string): Promise<ArrayBuffer> {
   const t = tauri();
   if (!t) throw new Error('Chỉ đọc theo đường dẫn ở bản cài đặt');
-  const r = await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path });
+  // di động: plugin fs đọc được cả content:// (Android) và tệp ngoài hộp cát được cấp quyền (iOS)
+  const r = isMobileApp()
+    ? await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('plugin:fs|read_file', { path, options: {} })
+    : await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path });
   if (r instanceof ArrayBuffer) return r;
   const u = r instanceof Uint8Array ? r : new Uint8Array(r);
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
@@ -42,6 +62,7 @@ export async function readPath(path: string): Promise<ArrayBuffer> {
 export async function writePath(path: string, data: Uint8Array): Promise<void> {
   const t = tauri();
   if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
+  if (isMobileApp()) { await t.core.invoke('plugin:fs|write_file', data, { headers: { path: encodeURIComponent(path), options: JSON.stringify({}) } }); return; }
   await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } });
 }
 
