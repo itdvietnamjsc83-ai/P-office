@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
    ===================================================================== */
 
 /* ---------- tiện ích bảng (lưới logic có tính colSpan) ---------- */
-export const rowsOf = (t: HTMLTableElement) => Array.from(t.rows);
+export const rowsOf = (t: HTMLTableElement) => Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap')); // bỏ hàng khoảng sang trang (chia trang)
 export function colIndex(cell: HTMLTableCellElement) {
   let i = 0;
   let c = cell.previousElementSibling as HTMLTableCellElement | null;

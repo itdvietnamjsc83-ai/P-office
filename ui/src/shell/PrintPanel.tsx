@@ -36,6 +36,11 @@ export const perSheetIcon = (n: PerSheet): ReactNode => {
 };
 const oddFrontIcon = S(<>{sheet(0.8, 2.5, 6, 9)}{sheet(9.2, 2.5, 6, 9)}{num('Bìa', 3.8, 8, D, 3.6)}{num('1', 12.2, 9.3)}<path d="M7.6 7h1" stroke={D} strokeWidth={0.8} /><path d="M1.5 14.2h5" stroke={D} strokeWidth={0.8} strokeDasharray="1 1" /></>);
 const printerIcon = S(<><rect x={4} y={1.5} width={8} height={4} rx={0.6} stroke={D} strokeWidth={1} /><rect x={1.5} y={5.5} width={13} height={6} rx={1.2} stroke={D} strokeWidth={1} fill="#fff" /><rect x={4} y={9.5} width={8} height={5} rx={0.5} fill="#fff" stroke={D} strokeWidth={1} /><circle cx={12} cy={7.6} r={0.7} fill={A} /></>);
+const colorIcon = {
+  auto: S(<><rect x={1.5} y={4.5} width={13} height={6} rx={1.2} stroke={D} strokeWidth={1} fill="#fff" /><rect x={4} y={9.5} width={8} height={5} rx={0.5} fill="#fff" stroke={D} strokeWidth={1} /><circle cx={4} cy={2.5} r={1.3} fill="#0ea5e9" /><circle cx={8} cy={2.5} r={1.3} fill="#111" /><circle cx={12} cy={2.5} r={1.3} fill="#e11d48" /></>),
+  color: S(<>{sheet(3, 1.5, 10, 13)}<path d="M5 5.5h6" stroke="#2563eb" strokeWidth={1.3} /><path d="M5 8h6" stroke="#16a34a" strokeWidth={1.3} /><path d="M5 10.5h4" stroke="#e11d48" strokeWidth={1.3} /></>),
+  mono: S(<>{sheet(3, 1.5, 10, 13)}<path d="M5 5.5h6M5 8h6M5 10.5h4" stroke="#111" strokeWidth={1.3} /></>),
+};
 const pdfIcon = S(<>{sheet(3, 1.5, 10, 13)}{num('PDF', 8, 10.2, '#dc2626', 4.4)}</>);
 
 export type { PrinterInfo } from './desktop';
@@ -54,11 +59,18 @@ export function PrintPanel(p: {
     { value: 'pdf', label: 'Lưu thành PDF', icon: pdfIcon },
   ];
   const duplex = o.duplex !== 'one';
+  // máy in thật đang chọn đặt in đen trắng hay màu (bản cài đặt đọc từ hệ điều hành; không biết: undefined)
+  const curMono = p.printer.startsWith('printer:') ? p.printers.find((x) => 'printer:' + x.name === p.printer)?.mono : undefined;
   return (
     <div className="print-opts">
       <label className="field">Số bản <input type="number" min={1} max={999} value={o.copies} onChange={(e) => set({ copies: Math.max(1, Math.min(999, +e.target.value || 1)) })} style={{ width: 64 }} /></label>
       <label className="field">Máy in <VisualSelect value={printerOpts.some((x) => x.value === p.printer) ? p.printer : printerOpts[0].value} options={printerOpts} onChange={p.setPrinter} width={300} ariaLabel="Máy in" /></label>
       <div className="po-sect">Cài đặt</div>
+      <label className="field">Màu <VisualSelect<'auto' | 'color' | 'mono'> value={o.color ?? 'auto'} width={300} ariaLabel="Màu in" onChange={(v) => set({ color: v })} options={[
+        { value: 'auto', label: 'Theo cài đặt máy in' + (curMono === undefined ? '' : curMono ? ' (đang đặt: đen trắng)' : ' (đang đặt: màu)'), icon: colorIcon.auto },
+        { value: 'color', label: 'In màu', icon: colorIcon.color },
+        { value: 'mono', label: 'In đen trắng – chữ mọi màu in đen', icon: colorIcon.mono },
+      ]} /></label>
       <label className="field">Phạm vi <VisualSelect<PrintRange> value={o.range} width={300} ariaLabel="Phạm vi in" onChange={(v) => set({ range: v })} options={[
         { value: 'all', label: 'In tất cả các trang', icon: rangeIcon.all },
         ...(p.hasCur ? [{ value: 'cur' as const, label: 'Trang hiện tại', icon: rangeIcon.cur }] : []),

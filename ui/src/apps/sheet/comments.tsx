@@ -148,7 +148,7 @@ export function ThreadCard(p: { at: string; anchor: () => DOMRect | null; thread
     return () => { clearTimeout(t); window.removeEventListener('mousedown', down, true); };
   }, [p.pinned]);
   return (
-    <div ref={ref} className={'cmt-card' + (p.thread?.done ? ' done' : '')} role="dialog" aria-label={`Nhận xét ô ${p.at}`}
+    <div ref={ref} className={'cmt-card sh-cmt' + (p.thread?.done ? ' done' : '')} role="dialog" aria-label={`Nhận xét ô ${p.at}`}
       style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999, visibility: pos ? 'visible' : 'hidden' }}
       onMouseEnter={p.onEnter} onMouseLeave={p.onLeave} onMouseDown={(e) => { e.stopPropagation(); p.onPin?.(); }} onFocus={() => p.onPin?.()}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); p.onClose(); } }}>
@@ -162,7 +162,7 @@ export function CommentsPane(p: { items: { a: string; t: Thread }[]; cur: string
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { list.current?.querySelector('.cmt-item.on')?.scrollIntoView({ block: 'nearest' }); }, [p.cur]);
   return (
-    <aside className="pane right cmt-pane" aria-label="Ngăn Nhận xét">
+    <aside className="pane right cmt-pane sh-cmt" aria-label="Ngăn Nhận xét">
       <div className="pane-h fx-h">Nhận xét <span>
         <button className="btn small" disabled={!p.canNew} title={p.canNew ? 'Nhận xét mới ở ô đang chọn' : 'Ô đang chọn đã có nhận xét hoặc ghi chú'} onClick={p.onNew}><MessageSquarePlus size={14} /> Mới</button>
         <button className="icon-btn" title="Đóng" aria-label="Đóng ngăn Nhận xét" onClick={p.onClose}><XIcon size={14} /></button></span></div>

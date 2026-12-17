@@ -17,6 +17,9 @@ pub struct PrinterInfo {
     pub label: String,
     #[serde(rename = "isDefault")]
     pub is_default: bool,
+    /// cài đặt mặc định của máy in là in đen trắng (Windows: Get-PrintConfiguration Color; CUPS: ColorModel/print-color-mode mặc định)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mono: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -33,6 +36,9 @@ pub struct NativeJob {
     pub w_mm: f64,
     pub h_mm: f64,
     pub title: String,
+    /// in đen trắng (thang xám) – theo cài đặt máy in hoặc người dùng chọn ở bảng In
+    #[serde(default)]
+    pub mono: bool,
 }
 
 /// Kết quả trả về giao diện: đường dẫn PDF đã lưu, hoặc lời nhắn đã gửi tới máy in.
@@ -68,17 +74,21 @@ pub fn list_printers() -> Vec<PrinterInfo> {
             .unwrap_or_default();
         for n in names {
             let label = n.replace('_', " ");
-            v.push(PrinterInfo { is_default: n == def, label, name: n });
+            let mono = cups_mono(&n);
+            v.push(PrinterInfo { is_default: n == def, label, name: n, mono });
         }
     }
     #[cfg(windows)]
     {
-        let ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance -ClassName Win32_Printer | ForEach-Object { [string]$_.Default + '|' + $_.Name }";
+        // Mặc định|Màu|Tên – "Màu" = cài đặt mặc định của trình điều khiển máy in (Printing Preferences › Color/Grayscale)
+        let ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance -ClassName Win32_Printer | ForEach-Object { $c=''; try { $c=[string](Get-PrintConfiguration -PrinterName $_.Name -ErrorAction Stop).Color } catch {}; [string]$_.Default + '|' + $c + '|' + $_.Name }";
         if let Some(s) = run("powershell", &["-NoProfile", "-NonInteractive", "-Command", ps]) {
             for l in s.lines() {
-                if let Some((d, n)) = l.trim().split_once('|') {
+                let mut it = l.trim().splitn(3, '|');
+                if let (Some(d), Some(c), Some(n)) = (it.next(), it.next(), it.next()) {
                     if !n.is_empty() {
-                        v.push(PrinterInfo { name: n.to_string(), label: n.to_string(), is_default: d.eq_ignore_ascii_case("true") });
+                        let mono = if c.eq_ignore_ascii_case("false") { Some(true) } else if c.eq_ignore_ascii_case("true") { Some(false) } else { None };
+                        v.push(PrinterInfo { name: n.to_string(), label: n.to_string(), is_default: d.eq_ignore_ascii_case("true"), mono });
                     }
                 }
             }
@@ -86,6 +96,23 @@ pub fn list_printers() -> Vec<PrinterInfo> {
     }
     v.sort_by_key(|p| !p.is_default);
     v
+}
+
+/// CUPS: lựa chọn mặc định (dấu *) của ColorModel / print-color-mode / ColorMode là thang xám → máy in đang đặt in đen trắng
+#[cfg(not(windows))]
+fn cups_mono(printer: &str) -> Option<bool> {
+    let s = run("lpoptions", &["-p", printer, "-l"])?;
+    for l in s.lines() {
+        let key = l.split(['/', ':']).next().unwrap_or("").trim().to_ascii_lowercase();
+        if !["colormodel", "print-color-mode", "colormode", "cmandresolution", "outputmode"].contains(&key.as_str()) {
+            continue;
+        }
+        if let Some(sel) = l.split_whitespace().find(|w| w.starts_with('*')) {
+            let v = sel.trim_start_matches('*').to_ascii_lowercase();
+            return Some(v.contains("gray") || v.contains("grey") || v.contains("mono") || v.contains("black") || v == "k");
+        }
+    }
+    None
 }
 
 /// macOS/Linux: gửi tệp PDF tới máy in qua CUPS. Tài liệu đã gồm đủ số bản (giao diện đã sắp trang).
@@ -101,7 +128,11 @@ pub fn lp_print(pdf: &str, job: &NativeJob) -> Result<String, String> {
     if !printer.is_empty() {
         args.extend(["-d", printer.as_str()]);
     }
-    args.extend(["-t", job.title.as_str(), "-o", sides, pdf]);
+    args.extend(["-t", job.title.as_str(), "-o", sides]);
+    if job.mono {
+        args.extend(["-o", "print-color-mode=monochrome", "-o", "ColorModel=Gray"]);
+    }
+    args.push(pdf);
     let out = Command::new("lp").args(&args).env("LC_ALL", "C").output().map_err(|e| format!("Không chạy được lệnh in (lp): {e}"))?;
     if out.status.success() {
         Ok(format!("Đã gửi tới máy in {}", if printer.is_empty() { "mặc định".to_string() } else { printer.replace('_', " ") }))
@@ -322,6 +353,9 @@ mod win {
                 s2.SetPrinterName(&HSTRING::from(printer.as_str())).map_err(|e| e.to_string())?;
             }
             s2.SetCopies(1).map_err(|e| e.to_string())?;
+            if job.mono {
+                s2.SetColorMode(COREWEBVIEW2_PRINT_COLOR_MODE_GRAYSCALE).map_err(|e| e.to_string())?;
+            }
             s2.SetDuplex(match job.duplex.as_str() {
                 "long" => COREWEBVIEW2_PRINT_DUPLEX_TWO_SIDED_LONG_EDGE,
                 "short" => COREWEBVIEW2_PRINT_DUPLEX_TWO_SIDED_SHORT_EDGE,

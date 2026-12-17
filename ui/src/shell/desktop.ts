@@ -75,7 +75,7 @@ export async function askConfirm(msg: string, okLabel = 'Đồng ý', cancelLabe
 
 /* ---------- in ---------- */
 /** Máy in của máy tính: name = tên hệ thống (gửi lệnh in), label = tên hiển thị */
-export interface PrinterInfo { name: string; label?: string; isDefault?: boolean }
+export interface PrinterInfo { name: string; label?: string; isDefault?: boolean; /** cài đặt mặc định của máy in là in đen trắng (không rõ: undefined) */ mono?: boolean }
 /** Bản cài đặt: danh sách máy in của máy tính (macOS/Linux: CUPS; Windows: máy in đã cài). Web: rỗng. */
 export async function listPrinters(): Promise<PrinterInfo[]> {
   const t = tauri();
@@ -92,6 +92,8 @@ export interface NativeJob {
   duplex: 'one' | 'long' | 'short';
   wMm: number; hMm: number;
   title: string;
+  /** in đen trắng (thang xám) */
+  mono?: boolean;
 }
 /** Thông báo lỗi của vỏ khi người dùng tự đóng cửa sổ in giữa chừng */
 export const NATIVE_CANCELLED = 'Đã đóng cửa sổ in trước khi xong';

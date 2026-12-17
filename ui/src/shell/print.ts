@@ -25,7 +25,7 @@ export interface PrintJob {
   /** số trang in, section… của từng trang (phạm vi in, căn mặt trước khi in hai mặt) */
   meta?: PageMeta[];
 }
-declare global { interface Window { __poPrint?: { html: string; mode: PrintMode; pages: number; title: string; wMm: number; hMm: number } } }
+declare global { interface Window { __poPrint?: { html: string; mode: PrintMode; pages: number; title: string; wMm: number; hMm: number; mono?: boolean } } }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
@@ -45,8 +45,41 @@ function appStyles(): string {
   return out.join('\n');
 }
 
+/** màu chữ gần trắng (chữ trắng trên nền sẫm): in đen trắng vẫn giữ trắng, không ép thành đen */
+function isLightColor(c: string): boolean {
+  const s = c.trim().toLowerCase();
+  if (s === 'white') return true;
+  let r = -1, g = -1, b = -1;
+  const h = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (h) { const x = h[1].length === 3 ? h[1].split('').map((d) => d + d).join('') : h[1]; r = parseInt(x.slice(0, 2), 16); g = parseInt(x.slice(2, 4), 16); b = parseInt(x.slice(4, 6), 16); }
+  const m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+  if (m) { r = +m[1]; g = +m[2]; b = +m[3]; }
+  if (r < 0) return false;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.92;
+}
+/** In đen trắng như Word với máy in đặt in mực đen: chữ mọi màu in đen đậm (không mờ theo màu nhạt trên trang), trừ chữ trắng
+    (thường nằm trên nền sẫm) – đánh dấu mono-keep; ảnh/hình chuyển thang xám (CSS .po-mono trong styles.css). */
+export function monoPages(pages: string[]): string[] {
+  if (typeof document === 'undefined') return pages;
+  const t = document.createElement('template');
+  return pages.map((h) => {
+    if (!/color/i.test(h)) return h;
+    t.innerHTML = h;
+    let hit = false;
+    // màu chữ thật của từng phần tử = màu ghi riêng hoặc kế thừa từ cha (trong phạm vi trang)
+    const walk = (el: Element, light: boolean) => {
+      const own = (el as HTMLElement).style?.color || el.getAttribute('color') || '';
+      const l = own ? isLightColor(own) : light;
+      if (l) { el.classList.add('mono-keep'); hit = true; }
+      for (const c of Array.from(el.children)) walk(c, l);
+    };
+    for (const c of Array.from(t.content.children)) walk(c, false);
+    return hit ? t.innerHTML : h;
+  });
+}
+
 /** Dựng HTML hoàn chỉnh của tài liệu in */
-export function printDocument(job: PrintJob): string {
+export function printDocument(job: PrintJob, mono = false): string {
   const w = fmt(job.wMm), h = fmt(job.hMm);
   const base = typeof location !== 'undefined' ? `<base href="${esc(location.href.split('#')[0])}">` : '';
   const css = `
@@ -59,7 +92,8 @@ body { width: ${w}mm; }
 @media print { .po-page { height: calc(${h}mm - 1mm); } }
 @media screen { body { background: #e5e7eb; width: auto; padding: 16px 0; } .po-page { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); } }
 ${job.css ?? ''}`;
-  return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}</style></head><body>${job.pages.map((p) => `<div class="po-page">${p}</div>`).join('\n')}</body></html>`;
+  if (mono) job = { ...job, pages: monoPages(job.pages) };
+  return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print${mono ? ' po-mono' : ''}"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}</style></head><body>${job.pages.map((p) => `<div class="po-page">${p}</div>`).join('\n')}</body></html>`;
 }
 
 const settle = async (doc: Document) => {
@@ -89,23 +123,23 @@ export async function runPrint(job: PrintJob, mode: PrintMode, o?: PrintOpts): P
   if (o.duplex === 'manual' && mode === 'print') {
     const [fronts, backs] = manualPasses(a, o);
     notify(`In hai mặt thủ công – lượt 1/2: in ${fronts.length} mặt trước.${note}`);
-    if (!(await printNow(mk(fronts), 'print', { printer: o.printer }))) return 0;
+    if (!(await printNow(mk(fronts), 'print', { printer: o.printer, mono: o.mono }))) return 0;
     if (!backs.some((b) => b.pages.some((i) => i >= 0))) return fronts.length;
     const go = await askChoice(
       `Lượt 1 đã gửi tới máy in (${fronts.length} tờ). Chờ in xong, lấy cả xấp giấy, lật mặt (giữ nguyên thứ tự, lật theo cạnh ${o.perSheet === 2 || o.perSheet === 6 ? 'ngắn' : 'dài'}) rồi đặt lại vào khay. Bấm "In mặt sau" để in ${backs.length} mặt còn lại.`,
       [{ id: 'ok', label: 'In mặt sau', primary: true }, { id: 'cancel', label: 'Hủy' }], 'In hai mặt thủ công');
     if (go !== 'ok') return fronts.length;
-    await printNow(mk(backs), 'print', { printer: o.printer });
+    await printNow(mk(backs), 'print', { printer: o.printer, mono: o.mono });
     return fronts.length + backs.length;
   }
   const duplex = o.duplex === 'long' || o.duplex === 'short' ? o.duplex : 'one';
   if (duplex !== 'one' && mode === 'print' && !direct) notify(`Trong hộp thoại in, bật “In hai mặt” – lật theo cạnh ${duplex === 'long' ? 'dài' : 'ngắn'}.${note}`);
   else if (duplex !== 'one' && mode === 'print' && note) notify(note.trim());
   else if (o.duplex !== 'one' && mode === 'pdf' && a.aligned) notify(`PDF đã gồm trang trắng tự chèn để in hai mặt.${note}`);
-  return printNow(mk(a.sides), mode, { printer: o.printer, duplex });
+  return printNow(mk(a.sides), mode, { printer: o.printer, duplex, mono: o.mono });
 }
-/** Nơi gửi: máy in đã chọn ở bảng In (bản cài đặt) và chế độ hai mặt của máy in */
-interface Dest { printer?: string; duplex?: 'one' | 'long' | 'short' }
+/** Nơi gửi: máy in đã chọn ở bảng In (bản cài đặt), chế độ hai mặt và in đen trắng */
+interface Dest { printer?: string; duplex?: 'one' | 'long' | 'short'; mono?: boolean }
 
 /** Bản cài đặt: Xuất PDF (hỏi nơi lưu) hoặc in thẳng tới máy in đã chọn, không mở hộp thoại in. */
 async function printNative(job: PrintJob, html: string, mode: PrintMode, d: Dest): Promise<number> {
@@ -117,7 +151,7 @@ async function printNative(job: PrintJob, html: string, mode: PrintMode, d: Dest
   }
   notify(mode === 'pdf' ? `Đang xuất PDF (${job.pages.length} trang)…` : `Đang gửi ${job.pages.length} trang tới máy in ${d.printer}…`);
   try {
-    const r = await nativePrint(html, { mode, path, printer: mode === 'print' ? d.printer : undefined, duplex: d.duplex ?? 'one', wMm: job.wMm, hMm: job.hMm, title: job.title });
+    const r = await nativePrint(html, { mode, path, printer: mode === 'print' ? d.printer : undefined, duplex: d.duplex ?? 'one', wMm: job.wMm, hMm: job.hMm, title: job.title, mono: !!d.mono });
     notify(mode === 'pdf' ? `Đã lưu PDF: ${baseName(r)}` : `${r} (${job.pages.length} trang).`);
     return job.pages.length;
   } catch (e) {
@@ -130,8 +164,8 @@ async function printNative(job: PrintJob, html: string, mode: PrintMode, d: Dest
 
 /** In / xuất PDF một tài liệu đã sắp trang. Trả về số trang (0: hủy hoặc lỗi). */
 async function printNow(job: PrintJob, mode: PrintMode, d: Dest = {}): Promise<number> {
-  const html = printDocument(job);
-  window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm };
+  const html = printDocument(job, !!d.mono);
+  window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm, mono: !!d.mono };
   if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
   if (isDesktop()) {
     // Xuất PDF / máy in đã chọn: vỏ ứng dụng dựng thẳng, không hộp thoại

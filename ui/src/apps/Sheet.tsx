@@ -1823,6 +1823,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
 
   /* ---------- gộp ô, viền ---------- */
   const mergeOf = (r: number, c: number) => sheet.merges?.find((m) => inRect(r, c, m));
+  /** Như Excel: vùng chọn nằm trong một ô gộp → nút Gộp & căn giữa sáng (đang bật), bấm lại là bỏ gộp */
+  const selInMerge = (sheet.merges ?? []).some((m) => r0 >= m.r0 && r1 <= m.r1 && c0 >= m.c0 && c1 <= m.c1);
   const doMerge = (kind: 'center' | 'across' | 'merge' | 'unmerge') => () => {
     if (kind === 'unmerge') return setSheet((s) => (s.merges = (s.merges ?? []).filter((m) => !(m.r0 >= r0 && m.r1 <= r1 && m.c0 >= c0 && m.c1 <= c1) && !inRect(act[0], act[1], m))));
     if (r0 === r1 && c0 === c1) return notify('Chọn từ 2 ô trở lên để gộp.');
@@ -3311,7 +3313,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'align', label: 'Căn chỉnh', launcher: () => openFormat('align'), items: [stack(
         [ic({ id: 'vt', label: 'Căn trên', icon: ArrowDownToLine, active: curCell?.s?.valign === 'top', onClick: () => styleSel({ valign: 'top' }) }), ic({ id: 'vm', label: 'Căn giữa dọc', icon: AlignVerticalJustifyCenter, active: curCell?.s?.valign === 'middle', onClick: () => styleSel({ valign: 'middle' }) }),
          ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: () => styleSel({ align: 'left' }) }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: () => styleSel({ align: 'center' }) }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: () => styleSel({ align: 'right' }) })],
-        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, onClick: doMerge('center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
+        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, active: selInMerge, tip: selInMerge ? 'Ô đang gộp – bấm để bỏ gộp ô (như Excel)' : undefined, onClick: doMerge(selInMerge ? 'unmerge' : 'center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
       )] },
       { id: 'num', label: 'Số', launcher: () => openFormat('num'), items: [stack(
         [sel({ id: 'nf', label: 'Định dạng số', options: [...NF_RIBBON.map(([l]) => l), ...(nfLabel === 'Tùy chỉnh' ? ['Tùy chỉnh'] : []), 'Định dạng số khác…'], value: nfLabel, width: 130, onChange: (v) => { if (v === 'Định dạng số khác…') return openFormat('num'); const hit = NF_RIBBON.find(([l]) => l === v); if (!hit) return; const f = hit[1] ? fmtFromCode(codeFromFmt(hit[1])) : undefined; styleSel((st) => { const n = { ...st }; if (f) n.fmt = f; else delete n.fmt; return n; }); } })],
@@ -4039,8 +4041,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const startResizeRow = (r: number, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const y0 = e.clientY, h0 = rowH(r), z = zoom / 100;
     const tr = (e.currentTarget as HTMLElement).closest('tr') as HTMLElement;
+    // bắt đầu từ chiều cao đang thấy trên màn hình (hàng tự giãn theo chữ có thể cao hơn số đã lưu) – kéo lên không làm ẩn hàng
+    const z = zoom / 100, y0 = e.clientY, h0 = Math.max(rowH(r), Math.round(tr.getBoundingClientRect().height / z));
     const all = r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1 ? Array.from({ length: r1 - r0 + 1 }, (_, k) => r0 + k) : [r];
     let h = h0;
     resizing.current = true;
@@ -4066,7 +4069,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return { width: ww, height: hh, fontSize: st?.size ? `${st.size}pt` : undefined, fontWeight: st?.b ? 700 : undefined, fontStyle: st?.i ? 'italic' : undefined, fontFamily: st?.font };
   };
   /* Tự vừa hai chiều: số dòng cần của một ô xuống dòng với độ rộng cho trước, và chiều cao/độ rộng suy ra */
-  const textOf = (s: SheetData, r: number, c: number) => { const cell = s.cells[addr(r, c)]; return cell ? { t: display(bookApi, active, addr(r, c), cell.s?.fmt).text, pt: cell.s?.size ?? 11, wrap: !!cell.s?.wrap, s: cell.s } : null; };
+  /* Ô vừa gõ (giá trị hằng) chưa có trong bộ tính của lần vẽ này: đọc thẳng từ trang tính đang sửa – không thì hàng tự giãn theo chữ cũ (S29) */
+  const textOf = (s: SheetData, r: number, c: number) => {
+    const a = addr(r, c), cell = s.cells[a]; if (!cell) return null;
+    const api: Book = cell.v && !cell.v.startsWith('=') && bookApi.raw(active, a) !== cell.v ? { ...bookApi, raw: (si, x) => (si === active ? s.cells[x]?.v ?? '' : bookApi.raw(si, x)) } : bookApi;
+    return { t: display(api, active, a, cell.s?.fmt).text, pt: cell.s?.size ?? 11, wrap: !!cell.s?.wrap, s: cell.s };
+  };
   /* Sau khi đổi độ rộng các cột: hàng nào có ô xuống dòng ở các cột đó thì tính lại chiều cao theo ô nhiều nội dung nhất */
   const refitRowsFor = (s: SheetData, cols: number[]) => {
     s.rowH = { ...(s.rowH ?? {}) };
@@ -4083,18 +4091,23 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     s.colW = { ...(s.colW ?? {}) };
     const cols = new Set<number>();
     Object.keys(s.cells).forEach((a) => { const p = parseAddr(a); if (p && rows.includes(p[0]) && s.cells[a].s?.wrap) cols.add(p[1]); });
-    cols.forEach((c) => {
-      let need = 20;
-      for (let r = 0; r < ROWS; r++) {
-        const x = textOf(s, r, c); if (!x?.t) continue;
-        const h = s.rowH?.[r] ?? s.defRowH ?? RH, lh = Math.round(x.pt * 1.45);
-        const maxLines = Math.max(1, Math.floor((h - 6) / lh));
-        const longest = Math.max(...x.t.split('\n').map((ln) => ln.length));
-        const w = x.wrap ? Math.ceil((longest * x.pt * 0.62) / maxLines) + 12 : longest * x.pt * 0.62 + 12;
-        need = Math.max(need, w);
-      }
-      s.colW![c] = Math.min(600, Math.round(need));
-    });
+    if (!cols.size) return;
+    // đo chữ thật (fit.ts): ô Xuống dòng → độ rộng nhỏ nhất để đủ dòng trong chiều cao hàng; ô thường → vừa một dòng
+    const need = new Map<number, number>();
+    for (const a of Object.keys(s.cells)) {
+      const p = parseAddr(a); if (!p || !cols.has(p[1])) continue;
+      if (s.merges?.some((m) => inRect(p[0], p[1], m))) continue;
+      const x = textOf(s, p[0], p[1]); if (!x?.t) continue;
+      let w: number;
+      if (x.wrap && !x.s?.rot) {
+        const h = s.rowH?.[p[0]] ?? s.defRowH ?? RH;
+        let lo = 20, hi = Math.max(20, cellWidthNeed(x.t, x.s));
+        if (cellHeightNeed(x.t, x.s, hi) > h) w = hi;
+        else { while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cellHeightNeed(x.t, x.s, mid) <= h) hi = mid; else lo = mid; } w = hi; }
+      } else w = cellWidthNeed(x.t, x.s);
+      need.set(p[1], Math.max(need.get(p[1]) ?? 20, w));
+    }
+    cols.forEach((c) => { s.colW![c] = Math.min(600, Math.round(need.get(c) ?? 20)); });
   };
   const refitRowsForIn = (s: SheetData, r: number) => {
     s.rowH = { ...(s.rowH ?? {}) };
@@ -4237,7 +4250,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       fontWeight: s?.b ? 700 : undefined, fontStyle: s?.i ? 'italic' : undefined, ...textDeco(s),
       background: s?.fill, ...(img ? { backgroundImage: img } : {}), color: s?.color, fontFamily: s?.font, fontSize: s?.size ? `${s.size}pt` : undefined,
       // căn dọc Căn đều/Phân bố của Excel: CSS không có → gần nhất là trên/giữa (chữ tự xuống dòng)
-      verticalAlign: s?.valign === 'justify' ? 'top' : s?.valign === 'dist' ? 'middle' : s?.valign, whiteSpace: wrapLike ? 'pre-wrap' : undefined,
+      verticalAlign: s?.valign === 'justify' ? 'top' : s?.valign === 'dist' ? 'middle' : s?.valign, whiteSpace: wrapLike ? 'pre-wrap' : undefined, overflowWrap: wrapLike ? 'anywhere' : undefined, // chữ liền quá dài ngắt theo ký tự như Excel
       ...(s?.dir ? { direction: s.dir } : {}),
       borderTop: bw(s?.bt, s?.btC), borderBottom: bw(s?.bb, s?.bbC), borderLeft: bw(s?.bl, s?.blC), borderRight: bw(s?.br, s?.brC),
     };
@@ -4253,6 +4266,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return o;
   };
   /** nội dung chữ của ô: lấp đầy (*x của mã định dạng), Lặp đầy (Fill), xoay/xếp dọc, chỉ số trên/dưới */
+  /* Ô Xuống dòng trong hàng đã đặt chiều cao (kéo tay, hộp Chiều cao hàng, tệp Excel customHeight): chữ thừa bị cắt như Excel,
+     hàng không tự cao lên khác với số đã lưu (S29) */
+  const clipWrap = (r: number, s: Style | undefined, mg: Rect | null | undefined, node: React.ReactNode): React.ReactNode =>
+    s?.wrap && !s.rot && !mg && sheet.rowH?.[r] ? <span className="wrap-clip" style={{ maxHeight: Math.max(0, rowH(r) - 2) }}>{node}</span> : node;
   const cellText = (s: Style | undefined, d: { text: string; star?: number }, w: number): React.ReactNode => {
     let t: React.ReactNode = d.text;
     if (d.star !== undefined) t = <span className="nf-star"><span>{d.text.slice(0, d.star)}</span><span>{d.text.slice(d.star)}</span></span>;
@@ -4277,6 +4294,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const hasTables = tables.length > 0;
   /* Xem ngắt trang: ngoài vùng in tô xám (như Excel); đường ngắt trang, khung vùng in vẽ ở lớp phủ (kéo được) */
   const pa = view === 'break' ? printRange(sheet) : null;
+  /** Ô cố định (dính khi cuộn): viền gộp của bảng không đi theo ô dính → viền vẽ lại bằng lớp i.fz trong ô (styles.css), truyền viền thật qua biến CSS */
+  const frzVars = (r: number, c: number, st: CSSProperties): CSSProperties => {
+    if (!(r < fr.r || c < fr.c)) return st;
+    const v = st as CSSProperties & Record<string, string | number | undefined>;
+    if (st.borderLeft) v['--fzl'] = String(st.borderLeft);
+    if (st.borderTop) v['--fzt'] = String(st.borderTop);
+    return v;
+  };
   const sticky = (r: number, c: number): CSSProperties => {
     const st: CSSProperties = {};
     const fzR = r < fr.r && offs.top[r] !== undefined, fzC = c < fr.c && offs.left[c] !== undefined;
@@ -4416,7 +4441,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     title={cell?.note}
                     data-a={a}
                     onMouseLeave={cell?.cmt ? () => cmtHover(a, false) : undefined}
-                    style={{ ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c), ...rfBox(r, c) }}
+                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c), ...rfBox(r, c) })}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       if (drawBd && !editing && bdDown(e, r, c)) return;
@@ -4439,6 +4464,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     onDoubleClick={() => startEdit()}
                     onContextMenu={(e) => { if (!inSel) selectRect({ r0: r, c0: c, r1: r, c1: c }); cellMenu(e, 'cell', inSel ? undefined : { r0: r, c0: c, r1: r, c1: c }); }}
                   >
+                    {(r < fr.r || c < fr.c) && <i className="fz" aria-hidden />}
                     {editing === a && active === editSheet ? (<>
                       {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft)}</div>}
                       <textarea
@@ -4468,7 +4494,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     </>) : caW ? (
                       <span className="ca-span" style={{ width: caW }}>{d.text}</span>
                     ) : (
-                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{d.text}</span> : cellText(cell?.s, d, mg ? 0 : colW(c))}</>
+                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{d.text}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
                     )}
                     {(() => { const sv = sparkView.get(a); if (!sv) return null; const w = mg ? 0 : colW(c), h = rowH(r); if (!w) return null; return (
                       <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={`Sparkline ${SPARK_TYPE_LABEL[sv.g.type]}`}>

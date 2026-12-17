@@ -1,0 +1,69 @@
+/* =====================================================================
+   Dán nội dung chép từ Word (và trang web) như Word "Giữ định dạng gốc":
+   giữ chữ đậm/nghiêng/gạch chân, cỡ chữ, phông, màu, căn lề, thụt dòng, khoảng cách đoạn, giãn dòng, bảng;
+   bỏ mã riêng của Word không có nghĩa khi hiển thị (lớp MsoNormal…, thuộc tính mso-…, thẻ o:p / w:… / v:…,
+   chú thích điều kiện <!--[if …]-->, thẻ style/meta/script) để tài liệu không mang rác và lưu DOCX sạch.
+   Giãn dòng phần trăm của Word (line-height:115%) đổi về bội số theo cách tính của Word (lhCss).
+   ===================================================================== */
+import { lhCss } from './lineh';
+
+/** HTML có phải chép từ Word/Office không (có dấu hiệu riêng của Office) */
+export const isOfficeHtml = (html: string) => /urn:schemas-microsoft-com:office|class=["']?Mso|mso-[a-z-]+\s*:|<o:p\b|<w:[a-z]/i.test(html);
+
+const DROP_TAGS = new Set(['STYLE', 'META', 'LINK', 'SCRIPT', 'TITLE', 'XML', 'HEAD', 'NOSCRIPT', 'TEMPLATE']);
+/** thuộc tính CSS chỉ Word hiểu, không ảnh hưởng hiển thị */
+const DROP_CSS = /^(mso-|tab-stops$|text-autospace$|punctuation-wrap$|layout-grid|page-break-after$|font-variant-ligatures$|font-kerning$|word-spacing$)/i;
+
+function cleanStyle(el: HTMLElement) {
+  const raw = el.getAttribute('style');
+  if (raw === null) return;
+  const keep: string[] = [];
+  for (const decl of raw.split(';')) {
+    const i = decl.indexOf(':'); if (i < 0) continue;
+    const k = decl.slice(0, i).trim().toLowerCase(); let v = decl.slice(i + 1).trim();
+    if (!k || !v || DROP_CSS.test(k)) continue;
+    if (k === 'line-height') {
+      const pct = /^([\d.]+)%$/.exec(v);
+      if (pct) v = lhCss(+pct[1] / 100);
+      else if (v === 'normal') continue;
+    }
+    if (k === 'font-family') v = v.replace(/&quot;/g, '"');
+    keep.push(`${k}:${v}`);
+  }
+  if (keep.length) el.setAttribute('style', keep.join(';')); else el.removeAttribute('style');
+}
+
+/** Làm sạch HTML dán vào; trả về HTML để chèn tại con trỏ */
+export function cleanPastedHtml(html: string): string {
+  // chỉ lấy phần đã chép (Word/trình duyệt đánh dấu StartFragment … EndFragment)
+  const a = html.indexOf('<!--StartFragment-->'), b = html.indexOf('<!--EndFragment-->');
+  const frag = a >= 0 && b > a ? html.slice(a + 20, b) : html;
+  const doc = new DOMParser().parseFromString(`<!doctype html><body>${frag}</body>`, 'text/html');
+  const body = doc.body;
+  // bỏ chú thích (kể cả <!--[if !supportLists]-->) – nội dung hiển thị của danh sách Word nằm ngoài chú thích
+  const tw = doc.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+  const cmts: Node[] = []; for (let n = tw.nextNode(); n; n = tw.nextNode()) cmts.push(n);
+  cmts.forEach((n) => n.parentNode?.removeChild(n));
+  const all = Array.from(body.querySelectorAll<HTMLElement>('*'));
+  for (const el of all) {
+    if (!el.isConnected) continue;
+    const tag = el.tagName;
+    if (DROP_TAGS.has(tag)) { el.remove(); continue; }
+    if (tag.includes(':')) {
+      // o:p chỉ giữ chỗ đoạn trống của Word; các thẻ w:/v:/o: khác: giữ chữ bên trong
+      if (tag === 'O:P') { el.remove(); continue; }
+      el.replaceWith(...Array.from(el.childNodes));
+      continue;
+    }
+    // lớp của Office và thuộc tính chỉ Word dùng
+    const cls = Array.from(el.classList).filter((c) => !/^Mso/i.test(c));
+    if (cls.length) el.className = cls.join(' '); else el.removeAttribute('class');
+    for (const at of Array.from(el.attributes)) if (/^(lang|xml:lang|v:shapes|o:|w:|x:)/i.test(at.name) || at.name.includes(':')) el.removeAttribute(at.name);
+    cleanStyle(el);
+    // span không còn gì (không lớp, không kiểu) → bỏ vỏ
+    if (tag === 'SPAN' && !el.attributes.length) el.replaceWith(...Array.from(el.childNodes));
+  }
+  // đoạn trống của Word (chỉ còn &nbsp; hoặc rỗng) → đoạn trống giữ dòng
+  body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li').forEach((p) => { if (!(p.textContent ?? '').replace(/\u00a0/g, '').trim() && !p.querySelector('img, br, table')) p.innerHTML = '<br>'; });
+  return body.innerHTML.replace(/\r?\n/g, ' ');
+}

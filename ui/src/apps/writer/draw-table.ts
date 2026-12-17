@@ -8,7 +8,7 @@ export type Grid = { rows: HTMLTableRowElement[]; at: (HTMLTableCellElement | nu
 
 /** dựng lưới: mỗi ô lưới trỏ tới phần tử td/th đang phủ nó */
 export function buildGrid(t: HTMLTableElement): Grid {
-  const rows = Array.from(t.rows);
+  const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
   const at: (HTMLTableCellElement | null)[][] = rows.map(() => []);
   const box = new Map<HTMLTableCellElement, Box>();
   rows.forEach((tr, r) => {

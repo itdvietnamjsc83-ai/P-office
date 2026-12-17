@@ -459,6 +459,9 @@ function Backstage(props: {
   useEffect(() => { if (props.page === 'print') void listPrinters().then(setPrinters); }, [props.page]);
   // Máy in đang dùng: lựa chọn đã lưu nếu còn; chưa chọn / máy in cũ không còn → máy in mặc định của máy tính (như Word)
   const curPrinter = printer === 'pdf' || printer === 'default' || printers.some((x) => 'printer:' + x.name === printer) ? printer : printers[0] ? 'printer:' + printers[0].name : 'default';
+  // in đen trắng: người dùng chọn, hoặc "theo máy in" và máy in đang đặt in đen trắng (như Word: chữ màu nhạt vẫn in đen)
+  const curInfo = curPrinter.startsWith('printer:') ? printers.find((x) => 'printer:' + x.name === curPrinter) : undefined;
+  const monoEff = popts.color === 'mono' || ((popts.color ?? 'auto') === 'auto' && !!curInfo?.mono);
   const nav: [BsPage, string, typeof Home][] = [
     ['home', 'Trang chủ', Home],
     ['new', 'Mới', FilePlus2],
@@ -551,14 +554,14 @@ function Backstage(props: {
           <div className="print-page">
             <div className="print-settings">
               <h1>In</h1>
-              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(curPrinter === 'pdf' ? 'pdf' : 'print', { ...popts, printer: curPrinter.startsWith('printer:') ? curPrinter.slice(8) : undefined }); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
+              <button className="btn primary big-print" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint(curPrinter === 'pdf' ? 'pdf' : 'print', { ...popts, printer: curPrinter.startsWith('printer:') ? curPrinter.slice(8) : undefined, mono: monoEff }); } else notify('Đã gửi lệnh in tới máy in mặc định'); }}>
                 <Printer size={18} /> {curPrinter === 'pdf' ? 'Lưu PDF' : 'In'}
               </button>
               <PrintPanel opts={popts} setOpts={setPopts} printer={curPrinter} setPrinter={pickPrinter} printers={printers} hasCur={props.printCur} />
               {props.printSettings && <div className="po-sect">Trang và bố cục</div>}
               {props.printSettings}
             </div>
-            <PrintOptsCtx.Provider value={popts}><div className="print-preview">{props.printPreview}</div></PrintOptsCtx.Provider>
+            <PrintOptsCtx.Provider value={{ ...popts, mono: monoEff }}><div className="print-preview">{props.printPreview}</div></PrintOptsCtx.Provider>
           </div>
         )}
         {props.page === 'export' && (

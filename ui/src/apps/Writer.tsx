@@ -3,6 +3,8 @@ import { StockImagesDialog, type StockItem } from '../shell/stock-images';
 import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { cleanPastedHtml, isOfficeHtml } from './writer/paste';
 import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
@@ -344,6 +346,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [focusMode, setFocusMode] = useState(false);
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
   const [showRuler, setShowRuler] = useState(true);
+  /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
+      cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
+  const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number }>(null);
+  const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [showNav, setShowNav] = useState(true);
   const [findTab, setFindTab] = useState<FindTab>('find');
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
@@ -562,6 +568,25 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     return null;
   };
+  /** vị trí các con trỏ thụt lề của khối chứa el (theo mép trái trang) */
+  const rulerOf = (el: HTMLElement) => {
+    const blk = el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote');
+    const root = blk && (bodyRef.current?.contains(blk) ? bodyRef.current : coverRef.current?.contains(blk) ? coverRef.current : null);
+    if (!blk || !root || blk.closest('.wsp, .hf')) return null;
+    const page = root === bodyRef.current ? flowRef.current : root.closest<HTMLElement>('.page');
+    if (!page) return null;
+    const pr = page.getBoundingClientRect(); const z = pr.width / (page.offsetWidth || 1) || 1;
+    const box = blk.closest<HTMLElement>('td,th') ?? root;
+    const cb = box.getBoundingClientRect(), ccs = getComputedStyle(box);
+    const bb = blk.getBoundingClientRect(), cs = getComputedStyle(blk);
+    const n = (v: string) => parseFloat(v) || 0;
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    const left = (bb.left - pr.left) / z + n(cs.paddingLeft) + n(cs.borderLeftWidth);
+    return {
+      cl: r1((cb.left - pr.left) / z + n(ccs.borderLeftWidth) + n(ccs.paddingLeft)), cr: r1((cb.right - pr.left) / z - n(ccs.borderRightWidth) - n(ccs.paddingRight)),
+      left: r1(left), first: r1(left + n(cs.textIndent)), right: r1((bb.right - pr.left) / z - n(cs.paddingRight) - n(cs.borderRightWidth)),
+    };
+  };
   const refresh = useCallback(() => {
     const s = window.getSelection();
     if (!s || !s.rangeCount || !editorOf(s.anchorNode)) return;
@@ -581,6 +606,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       cs: el.closest<HTMLElement>('[data-cs]')?.dataset.cs ?? '',
     });
     setInTable(!!el.closest('table'));
+    const nr = rulerOf(el);
+    setRul((o) => (JSON.stringify(o) === JSON.stringify(nr) ? o : nr));
     const flow = flowRef.current;
     if (flow && bodyRef.current?.contains(el)) {
       const fr = flow.getBoundingClientRect();
@@ -627,6 +654,32 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** trang chưa vẽ (sau khi chia thêm trang): lấy theo trang cuối cùng chẵn/lẻ đã vẽ */
   const edgeAt = (es: { t: number; b: number }[], pg: number) => { if (!es.length) return null; const L = es.length - 1; if (pg <= L) return es[pg]; return (pg - L) % 2 === 0 || L < 2 ? es[L] : es[L - 1]; };
+  /** hai khối liền nhau cùng mang khoảng đẩy sang trang (đoạn mới do Enter chép từ đoạn cũ) → khối sau trả lại lề gốc */
+  const dedupePush = (ed: HTMLElement) => {
+    ed.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => {
+      const prev = b.previousElementSibling as HTMLElement | null;
+      if (prev?.dataset.push !== undefined && prev.dataset.push === b.dataset.push && prev.style.marginTop === b.style.marginTop) {
+        b.style.marginTop = b.dataset.omt ?? ''; delete b.dataset.push; delete b.dataset.omt;
+      }
+    });
+  };
+  /** sau khi gõ/sửa mà chia trang đẩy chỗ đang gõ sang trang sau (ra khỏi màn hình) → cuộn vừa đủ để thấy con trỏ, như Word */
+  const revealRef = useRef(false);
+  const revealCaret = (flow: HTMLElement) => {
+    const sc = flow.closest<HTMLElement>('.writer-scroll'); const s = getSelection();
+    if (!sc || !s?.rangeCount || !s.focusNode || !flow.contains(s.focusNode)) return;
+    const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.collapse(true);
+    let rc: DOMRect | undefined = Array.from(r.getClientRects()).find((x) => x.height > 0);
+    if (!rc) {
+      const n = s.focusNode; const ch = n.nodeType === 1 ? n.childNodes[s.focusOffset] : null;
+      const el = ch?.nodeType === 1 ? ch as Element : n.nodeType === 1 ? n as Element : n.parentElement;
+      rc = el?.getBoundingClientRect();
+    }
+    if (!rc) return;
+    const b = sc.getBoundingClientRect(), pad = Math.min(40, b.height / 6);
+    if (rc.bottom > b.bottom - pad) sc.scrollTop += rc.bottom - (b.bottom - pad);
+    else if (rc.top < b.top + pad) sc.scrollTop -= b.top + pad - rc.top;
+  };
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
@@ -647,6 +700,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setPagesN(n);
     const nextM = { t: Array.from({ length: n }, (_, k) => topAt(k)), b: Array.from({ length: n }, (_, k) => bottomAt(k)) };
     setEffM((p) => (p.t.join() === nextM.t.join() && p.b.join() === nextM.b.join() ? p : nextM));
+    flow.dataset.margins = JSON.stringify(nextM); // lề thật từng trang (px) – bài kiểm thử soạn thảo đọc để kiểm chữ không tràn lề
     // section của từng trang (dấu ngắt section giữ sectPr gốc → viền trang riêng của section đó)
     const brkEls = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]'));
     const secBrks = brkEls.map((b) => ({ y: b.offsetTop, b: readPgBordersXml(b.getAttribute('data-sect')) }));
@@ -672,6 +726,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }));
     } else setLineNos([]);
     setTextLines(gridOnRef.current ? lineTops(flow, ed, true) : []);
+    if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [paged, ph, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr]);
   const relayoutRef = useRef(relayout);
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
@@ -703,7 +758,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const onInput = (e: Event) => {
       if (inDoc(e.target)) histRef.current?.typed(e as InputEvent);
       if (bodyRef.current?.contains(e.target as Node) || coverRef.current?.contains(e.target as Node) || (e.target as HTMLElement)?.closest?.('.hf-block')) bumpChange();
+      if (bodyRef.current?.contains(e.target as Node)) revealRef.current = true;
       clearTimeout(t);
+      // Enter tách đoạn: trình duyệt chép cả khoảng đẩy sang trang (margin của chia trang) sang đoạn mới → đoạn mới nhảy
+      // xuống dưới, màn hình cuộn theo rồi mới về chỗ. Bỏ khoảng đẩy chép thừa và chia trang lại ngay (không chờ) như Word.
+      if ((e as InputEvent).inputType === 'insertParagraph' && bodyRef.current?.contains(e.target as Node)) {
+        dedupePush(bodyRef.current);
+        relayoutRef.current();
+      }
       t = window.setTimeout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
@@ -770,9 +832,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     window.addEventListener('paste', onClip, true); window.addEventListener('cut', onClip, true); window.addEventListener('drop', onClip, true);
     return () => { window.removeEventListener('beforeinput', onBefore, true); window.removeEventListener('paste', onClip, true); window.removeEventListener('cut', onClip, true); window.removeEventListener('drop', onClip, true); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dán từ Word: giữ định dạng gốc nhưng bỏ mã riêng của Office (MsoNormal, mso-…, o:p) – như Word "Giữ định dạng gốc"
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!activeRef.current || e.defaultPrevented) return;
+      const t = e.target as Node;
+      if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
+      const html = e.clipboardData?.getData('text/html');
+      if (!html || !isOfficeHtml(html)) return;
+      e.preventDefault();
+      document.execCommand('insertHTML', false, cleanPastedHtml(html));
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const autoUpdRef = useRef<() => void>(() => undefined);
   const afterChange = () => {
     histRef.current?.commit();
+    revealRef.current = true;
     bumpChange();
     requestAnimationFrame(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); });
   };
@@ -828,7 +905,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setDocFont({ family: d.defaults.font, size: d.defaults.size });
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh });
-      setDocKeep({ bibPart: d.bibPart, keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
+      setDocKeep({ bibPart: d.bibPart, keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
       setHeadNum(d.headNum ?? null);
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
@@ -983,12 +1060,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   });
   const doSave = async (forceDialog = false) => {
     try {
-      const bytes = await dprops.apply(await writeDocx(buildModel()), { title: docTitle });
+      const wout: { lastSect?: string; hfSig0?: string } = {};
+      const bytes = await dprops.apply(await writeDocx(buildModel(), wout), { title: docTitle });
       const ref = await saveFile(bytes, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog);
       if (!ref) return;
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
       // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
-      setDocKeep({ keep: bytes, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
+      setDocKeep({ keep: bytes, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), lastSect: wout.lastSect || undefined, hfSig0: wout.hfSig0, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
       savedMeta.current = metaJson; setSavedTick(changeTickRef.current); setForceDirty(false);
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
@@ -1618,6 +1696,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
 
   /* ---------- ngắt trang / section / cột ---------- */
+  /** dấu ngắt trang/cột đứng ngay trước đoạn có con trỏ ở đầu đoạn (để Backspace xóa như Word) */
+  const breakBeforeCaret = (ed: HTMLElement): HTMLElement | null => {
+    const s = window.getSelection(); if (!s?.rangeCount || !s.isCollapsed || !ed.contains(s.anchorNode)) return null;
+    let b: Node | null = s.anchorNode;
+    while (b && b.parentNode !== ed && !(b.parentNode as HTMLElement | null)?.classList?.contains('cols')) b = b.parentNode;
+    if (!b || b.nodeType !== 1) return null;
+    const prev = (b as HTMLElement).previousElementSibling as HTMLElement | null;
+    if (!prev?.classList.contains('brk') || !['page', 'col'].includes(prev.dataset.brk ?? '')) return null;
+    const pre = document.createRange(); pre.setStart(b, 0); pre.setEnd(s.anchorNode!, s.anchorOffset);
+    const f = pre.cloneContents();
+    return (f.textContent ?? '').replace(/\u200B/g, '') || f.querySelector('img, table, .kobj, .eq, .tabst') ? null : prev;
+  };
   const doBreak = (kind: string) => () => {
     restore();
     const ed = editorOf(window.getSelection()?.anchorNode ?? null);
@@ -2887,6 +2977,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         e.preventDefault();
         savedRange.current = s!.getRangeAt(0).cloneRange();
         doBreak(e.shiftKey ? 'col' : 'page')();
+      } else if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && s!.isCollapsed && bodyRef.current && breakBeforeCaret(bodyRef.current)) {
+        // Word: con trỏ ở đầu đoạn ngay sau ngắt trang/ngắt cột → Backspace xóa dấu ngắt (đoạn về lại trang trước)
+        e.preventDefault();
+        breakBeforeCaret(bodyRef.current)!.remove();
+        afterChange();
       } else if (e.key === 'F3' && e.shiftKey) {
         e.preventDefault();
         changeCaseInSelection('cycle');
@@ -3971,13 +4066,98 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     </div>
   );
 
+  /* Thước như Word: số đo tính từ lề trái; con trỏ Thụt dòng đầu (tam giác trên), Thụt treo (tam giác dưới), Thụt lề trái (ô vuông:
+     dời cả đoạn), Thụt lề phải; kéo để chỉnh nhanh đoạn đang chọn (bước 0,25 cm, giữ Alt để chỉnh mịn), nhấp đúp mở hộp Đoạn văn;
+     kéo ranh giới vùng xám để đổi lề trang. */
+  const rulerDrag = (e: React.MouseEvent, kind: 'first' | 'hang' | 'left' | 'right' | 'ml' | 'mr') => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const z = zoom / 100, x0 = e.clientX;
+    const gy = (e.currentTarget as HTMLElement).closest('.ruler')?.getBoundingClientRect().bottom ?? 0;
+    const LABEL = { first: 'Thụt dòng đầu', hang: 'Thụt treo', left: 'Thụt lề trái', right: 'Thụt lề phải', ml: 'Lề trái', mr: 'Lề phải' }[kind];
+    const fmtCm = (px: number) => `${(Math.round((px / MM / 10) * 100) / 100).toLocaleString('vi-VN')} cm`;
+    if (kind === 'ml' || kind === 'mr') {
+      const m0 = kind === 'ml' ? setup.m.l : setup.m.r;
+      let v = m0;
+      const mm = (ev: MouseEvent) => {
+        const d = (ev.clientX - x0) / z / MM;
+        v = Math.max(0, Math.min(pwMm / 2 - 10, Math.round((kind === 'ml' ? m0 + d : m0 - d) * (ev.altKey ? 10 : 2)) / (ev.altKey ? 10 : 2)));
+        setRulDrag({ x: ev.clientX, y: gy, label: `${LABEL}: ${(v / 10).toLocaleString('vi-VN')} cm` });
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); setRulDrag(null);
+        if (v !== m0) setSetup((s) => ({ ...s, m: { ...s.m, [kind === 'ml' ? 'l' : 'r']: v } }));
+      };
+      window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
+      return;
+    }
+    const r0 = rul; const blocks = selBlocks();
+    if (!r0 || !blocks.length) return;
+    const orig = blocks.map((b) => ({ b, st: b.getAttribute('style'), ml: parseFloat(getComputedStyle(b).marginLeft) || 0, ti: parseFloat(getComputedStyle(b).textIndent) || 0, mr: parseFloat(getComputedStyle(b).marginRight) || 0 }));
+    const cm = (px: number) => +(px / MM / 10).toFixed(3) + 'cm';
+    const step = 0.25 * 10 * MM; // 0,25 cm
+    const snap = (x: number, fine: boolean) => (fine ? Math.round(x * 4) / 4 : r0.cl + Math.round((x - r0.cl) / step) * step);
+    let moved = false;
+    const mm = (ev: MouseEvent) => {
+      const dx = (ev.clientX - x0) / z;
+      if (!moved && Math.abs(dx) < 1) return;
+      moved = true;
+      const fine = ev.altKey;
+      // vị trí mới của con trỏ đang kéo (theo thước), giới hạn trong vùng chứa
+      const lim = (x: number) => Math.max(r0.cl - 40 * MM, Math.min(r0.cr - 2 * MM, x));
+      let dl = 0, dt = 0, dr = 0, show = 0;
+      if (kind === 'first') { const x = lim(snap(r0.first + dx, fine)); dt = x - r0.first; show = x - r0.cl; }
+      else if (kind === 'hang') { const x = lim(snap(r0.left + dx, fine)); dl = x - r0.left; dt = -dl; show = x - r0.cl; }
+      else if (kind === 'left') { const x = lim(snap(r0.left + dx, fine)); dl = x - r0.left; show = x - r0.cl; }
+      else { // lề phải tính từ mép phải vùng chứa (bước 0,25 cm theo mép phải)
+        const raw = r0.right + dx; const x0r = fine ? Math.round(raw * 4) / 4 : r0.cr - Math.round((r0.cr - raw) / step) * step;
+        const x = Math.max(r0.left + 10 * MM, Math.min(r0.cr + 40 * MM, x0r)); dr = r0.right - x; show = r0.cr - x;
+      }
+      orig.forEach((o) => {
+        const ti = o.ti + dt;
+        if (dl || kind === 'left' || kind === 'hang') { o.b.style.marginLeft = cm(o.ml + dl); o.b.style.paddingLeft = ''; }
+        if (kind !== 'right' && kind !== 'left') { o.b.style.textIndent = Math.abs(ti) < 0.5 ? '' : cm(ti); setHang(o.b, ti < -0.5 ? +(-ti / MM / 10).toFixed(3) : ti > 0.5 ? 0 : undefined); }
+        if (kind === 'right') o.b.style.marginRight = cm(o.mr + dr);
+      });
+      setRulDrag({ x: ev.clientX, y: gy, label: `${LABEL}: ${fmtCm(show)}` });
+      const s = window.getSelection(); const a = s?.anchorNode;
+      const el = (a?.nodeType === 1 ? a : a?.parentElement) as HTMLElement | null;
+      if (el) { const nr = rulerOf(el); if (nr) setRul(nr); }
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); setRulDrag(null);
+      if (moved) afterChange();
+    };
+    window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
+  };
+  const RM = (kind: 'first' | 'hang' | 'left' | 'right', x: number, tip: string) => (
+    <i className={'rm rm-' + kind} style={{ left: x }} title={tip} onMouseDown={(e) => rulerDrag(e, kind)} onDoubleClick={() => setDialog('para')}>
+      <svg viewBox="0 0 10 9" preserveAspectRatio="none" aria-hidden="true"><path d={kind === 'first' ? 'M0.5,0.5 H9.5 V3.5 L5,8.5 L0.5,3.5 Z' : kind === 'left' ? 'M0.5,0.5 H9.5 V8.5 H0.5 Z' : 'M5,0.5 L9.5,5.5 V8.5 H0.5 V5.5 Z'} /></svg>
+    </i>
+  );
   const ruler = showRuler && view === 'print' && (
     <div className="ruler sticky" style={{ zoom: zoom / 100 }}>
       <div className="ruler-in" style={{ width: pw }}>
-        <div className="ruler-margin" style={{ width: ml }} />
-        {Array.from({ length: Math.floor(pwMm / 10) }, (_, i) => <span key={i} style={{ left: `${i * 10}mm` }}>{i ? i : ''}</span>)}
-        <div className="ruler-margin r" style={{ width: mr }} />
+        <div className="ruler-margin" style={{ width: ml }}><b className="rm-edge" title="Lề trái – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'ml')} onDoubleClick={() => setDialog('setup')} /></div>
+        {rul && rul.cl > ml + 1 && <div className="ruler-cell" style={{ left: ml, width: rul.cl - ml }} />}
+        {rul && rul.cr < pw - mr - 1 && <div className="ruler-cell" style={{ left: rul.cr, width: pw - mr - rul.cr }} />}
+        {/* số đo tính từ lề trái (hoặc mép trái ô bảng) như Word: bên trái lề đếm ngược */}
+        {(() => {
+          const z0 = rul?.cl ?? ml, out: JSX.Element[] = [];
+          for (let i = -Math.floor(z0 / (10 * MM)); z0 + i * 10 * MM <= pw; i++) {
+            const x = z0 + i * 10 * MM;
+            out.push(i ? <span key={i} style={{ left: x }}>{Math.abs(i)}</span> : <span key={i} className="rz" style={{ left: x }} />);
+            if (x + 5 * MM < pw) out.push(<em key={'h' + i} style={{ left: x + 5 * MM }} />);
+          }
+          return out;
+        })()}
+        <div className="ruler-margin r" style={{ width: mr }}><b className="rm-edge" title="Lề phải – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'mr')} onDoubleClick={() => setDialog('setup')} /></div>
+        {rul && RM('first', rul.first, 'Thụt dòng đầu')}
+        {rul && RM('hang', rul.left, 'Thụt treo')}
+        {rul && RM('left', rul.left, 'Thụt lề trái')}
+        {rul && RM('right', rul.right, 'Thụt lề phải')}
       </div>
+      {rulDrag && createPortal(<div className="rul-guide" style={{ left: rulDrag.x, top: rulDrag.y }}><span>{rulDrag.label}</span></div>, document.body)}
     </div>
   );
 
@@ -4193,7 +4373,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const status = (
     <>
       <span>{curPage > 0 ? `${lastSec ? secName(secOfPage(curPage - 1)) + ' · ' : ''}Trang ${pageLabel(curPage - 1)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
-      <span>Section {curPage > 0 ? 2 : 1}</span>
+      <span>{curPage > 0 ? secName(secOfPage(curPage - 1)) : 'Section 1'}</span>
       <span>{words.toLocaleString('vi-VN')} từ</span>
       <span>Tiếng Việt</span>
       {ppMode && <span className="st-badge">Xem trước khi in · Esc để đóng</span>}

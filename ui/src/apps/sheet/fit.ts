@@ -56,7 +56,11 @@ export function wrapLines(t: string, s: Style | undefined, w: number): number {
       const ww = textWidth(wd, s);
       if (/^\s+$/.test(wd)) { line += ww; continue; }
       if (line > 0 && line + ww > avail) { lines++; line = 0; }
-      if (ww > avail) { lines += Math.floor(ww / avail); line = ww % avail; }
+      if (ww > avail) {
+        // từ dài hơn ô: trình duyệt (overflow-wrap: anywhere) ngắt theo ký tự – đếm đúng như vậy để hàng không thiếu dòng
+        if (line > 0) { lines++; line = 0; }
+        for (const ch of wd) { const cw = textWidth(ch, s); if (line > 0 && line + cw > avail) { lines++; line = 0; } line += cw; }
+      }
       else line += ww;
     }
     n += lines;

@@ -24,6 +24,10 @@ export interface PrintOpts {
   backReverse: boolean;
   /** bản cài đặt: tên máy in thật đã chọn (không có: hộp thoại in của hệ thống) */
   printer?: string;
+  /** Màu in: theo cài đặt của máy in (mặc định), luôn in màu, hoặc in đen trắng (chữ in màu đen như Word với máy in đen trắng) */
+  color?: 'auto' | 'color' | 'mono';
+  /** kết quả đã tính khi in: có in đen trắng không (theo color + cài đặt máy in đang chọn) */
+  mono?: boolean;
 }
 export const DEFAULT_PRINT_OPTS: PrintOpts = { copies: 1, collate: true, range: 'all', pages: '', duplex: 'one', oddFront: true, perSheet: 1, backReverse: false };
 
@@ -176,9 +180,9 @@ const KEY = 'poffice.print.opts';
 export function loadPrintOpts(): PrintOpts {
   try {
     const o = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PrintOpts>;
-    return { ...DEFAULT_PRINT_OPTS, duplex: o.duplex ?? 'one', oddFront: o.oddFront ?? true, perSheet: o.perSheet ?? 1, backReverse: !!o.backReverse, collate: o.collate ?? true };
+    return { ...DEFAULT_PRINT_OPTS, duplex: o.duplex ?? 'one', oddFront: o.oddFront ?? true, perSheet: o.perSheet ?? 1, backReverse: !!o.backReverse, collate: o.collate ?? true, color: o.color ?? 'auto' };
   } catch { return { ...DEFAULT_PRINT_OPTS }; }
 }
 export function savePrintOpts(o: PrintOpts) {
-  try { localStorage.setItem(KEY, JSON.stringify({ duplex: o.duplex, oddFront: o.oddFront, perSheet: o.perSheet, backReverse: o.backReverse, collate: o.collate })); } catch { /* bỏ qua */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ duplex: o.duplex, oddFront: o.oddFront, perSheet: o.perSheet, backReverse: o.backReverse, collate: o.collate, color: o.color })); } catch { /* bỏ qua */ }
 }

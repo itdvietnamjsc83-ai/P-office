@@ -121,18 +121,26 @@ export function clearPagination(ed: HTMLElement) {
 
 /* ---------- vùng chọn: lưu/khôi phục theo vị trí ký tự để tách/gộp nút chữ không làm mất con trỏ ---------- */
 const textOffset = (ed: HTMLElement, node: Node, off: number): number => { const r = document.createRange(); r.setStart(ed, 0); try { r.setEnd(node, off); } catch { return -1; } return r.toString().length; };
-const posAt = (ed: HTMLElement, off: number): [Node, number] | null => {
+/** nút chữ + vị trí ứng với vị trí ký tự off. fwd: ở ranh giới hai nút chữ thì lấy đầu nút sau (con trỏ vốn ở đầu đoạn/đầu nút),
+    không thì cuối nút trước. Bỏ qua chữ trong phần không sửa được (nhãn dấu ngắt trang…) để con trỏ không rơi vào đó. */
+const posAt = (ed: HTMLElement, off: number, fwd = false): [Node, number] | null => {
   const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
   let acc = 0, last: Text | null = null;
-  for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) { const l = t.data.length; if (acc + l >= off) return [t, off - acc]; acc += l; last = t; }
+  for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) {
+    const l = t.data.length;
+    if (t.parentElement?.closest('[contenteditable="false"]') || /^(TABLE|TBODY|THEAD|TFOOT|TR|UL|OL|COLGROUP)$/.test(t.parentElement?.tagName ?? '')) { acc += l; continue; }
+    if (fwd ? acc + l > off || (acc + l === off && l === 0) : acc + l >= off) return [t, Math.max(0, off - acc)];
+    acc += l; last = t;
+  }
   return last ? [last, last.data.length] : null;
 };
-function saveSel(ed: HTMLElement): { a: number; f: number } | null {
+const atStart = (n: Node | null, o: number) => !!n && (n.nodeType === 1 ? o < n.childNodes.length : o === 0);
+function saveSel(ed: HTMLElement): { a: number; f: number; fa: boolean; ff: boolean } | null {
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.anchorNode || !ed.contains(s.anchorNode) || !s.focusNode || !ed.contains(s.focusNode)) return null;
-  return { a: textOffset(ed, s.anchorNode, s.anchorOffset), f: textOffset(ed, s.focusNode, s.focusOffset) };
+  return { a: textOffset(ed, s.anchorNode, s.anchorOffset), f: textOffset(ed, s.focusNode, s.focusOffset), fa: atStart(s.anchorNode, s.anchorOffset), ff: atStart(s.focusNode, s.focusOffset) };
 }
-function restoreSel(ed: HTMLElement, sv: { a: number; f: number } | null) {
+function restoreSel(ed: HTMLElement, sv: { a: number; f: number; fa: boolean; ff: boolean } | null) {
   if (!sv || sv.a < 0 || sv.f < 0) return;
   const s = window.getSelection(); if (!s) return;
   // chỉ khôi phục khi vùng chọn đã bị đẩy ra khỏi nút chữ (nút bị tách/gộp) hoặc vị trí ký tự lệch
@@ -140,8 +148,10 @@ function restoreSel(ed: HTMLElement, sv: { a: number; f: number } | null) {
   const curF = s.focusNode && ed.contains(s.focusNode) ? textOffset(ed, s.focusNode, s.focusOffset) : -1;
   // con trỏ trong đoạn trống (sau Enter): không có nút chữ để đặt lại – giữ nguyên, nếu không sẽ nhảy về cuối đoạn trước
   const inEmpty = s.isCollapsed && s.anchorNode?.nodeType === 1 && !(s.anchorNode.textContent ?? '').length;
-  if (cur === sv.a && curF === sv.f && (s.anchorNode?.nodeType === 3 || inEmpty)) return;
-  const a = posAt(ed, sv.a), f = sv.f === sv.a ? a : posAt(ed, sv.f);
+  // vùng chọn vẫn ở đúng vị trí ký tự trên các nút còn trong tài liệu (kể cả chọn cả nội dung ô bảng sau Tab) → giữ nguyên
+  const alive = !!s.anchorNode?.isConnected && !!s.focusNode?.isConnected;
+  if (cur === sv.a && curF === sv.f && (s.anchorNode?.nodeType === 3 || inEmpty || alive)) return;
+  const a = posAt(ed, sv.a, sv.fa), f = sv.f === sv.a && sv.ff === sv.fa ? a : posAt(ed, sv.f, sv.ff);
   if (!a || !f) return;
   try { s.setBaseAndExtent(a[0], a[1], f[0], f[1]); } catch { /* bỏ qua */ }
 }
@@ -232,14 +242,15 @@ const BLOCK_OWNER = 'p, li, h1, h2, h3, h4, h5, h6, td, th, .toc-row, .toc-h, bl
 type PlanOp =
   | { kind: 'gap'; node: Node; offset: number; height: number; target: number; gap?: HTMLElement }
   | { kind: 'push'; el: HTMLElement; margin: number; target: number }
-  | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement };
+  | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement }
+  | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement };
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
   const sel = saveSel(ed);
   clearPagination(ed);
   const P = o.pageH + GAP;
   const T = (pg: number) => o.topAt?.(pg) ?? o.top, B = (pg: number) => o.bottomAt?.(pg) ?? o.bottom;
   const usable = (pg: number) => o.pageH - T(pg) - B(pg);
-  const fr = flow.getBoundingClientRect();
+  let fr = flow.getBoundingClientRect();
   const z = fr.height / (flow.offsetHeight || 1) || 1;
   const Y0 = (el: Element) => (el.getBoundingClientRect().top - fr.top) / z; // tọa độ tự nhiên (đo)
   const Hh = (el: HTMLElement) => el.getBoundingClientRect().height / z;
@@ -282,6 +293,30 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     const height = Math.max(0, target - vt);
     ops.push({ kind: 'gap', node, offset: pos.offset, height, target });
     shift += height;
+    return true;
+  };
+  /** Bảng vắt qua mép trang: như Word, các hàng còn vừa ở lại, hàng vắt mép và các hàng sau sang trang sau (chia lại tiếp nếu
+      bảng dài nhiều trang). Không cắt giữa các hàng của ô gộp dọc. Trả về false khi chính hàng đầu không vừa (đẩy cả bảng). */
+  const splitTable = (t: HTMLTableElement): boolean => {
+    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
+    if (!rows.length) return false;
+    const okBefore = rows.map(() => true);
+    rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) okBefore[ri + k] = false; }));
+    const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
+    for (let ri = 0; ri < rows.length; ri++) {
+      const vt = top0[ri] + shift, vb = vt + hgt[ri];
+      const pgR = Math.floor(vt / P);
+      const lim = pgR * P + o.pageH - B(pgR);
+      if (vb <= lim + 0.5 && vt <= lim) continue;
+      let k = ri; while (k > 0 && !okBefore[k]) k--;
+      if (k === 0) return false;
+      const vtk = top0[k] + shift; const pgk = Math.floor(vtk / P);
+      if (vtk <= pgk * P + T(pgk) + 1) continue; // hàng đã ở đầu trang mà vẫn cao hơn trang: để nguyên
+      const target = (pgk + 1) * P + T(pgk + 1);
+      const height = target - vtk;
+      if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; }
+      ri = k;
+    }
     return true;
   };
   let guard = 0;
@@ -327,6 +362,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       continue;
     }
     if (!splittable(el)) {
+      if (el.tagName === 'TABLE' && !composing) {
+        if (splitTable(el as HTMLTableElement)) continue;
+        // hàng đầu không vừa chỗ còn lại của trang: cả bảng sang trang sau rồi xét lại để chia tiếp theo hàng
+        if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
+        continue;
+      }
       if (!atTop && (h <= usable(pg + 1) || y > pageTop + T(pg) + usable(pg) * 0.6)) pushWhole();
       continue;
     }
@@ -378,10 +419,23 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     } else if (op.kind === 'push') {
       if (!op.el.dataset.push) { op.el.dataset.omt = op.el.style.marginTop; op.el.dataset.push = '1'; }
       op.el.style.marginTop = op.margin + 'px';
+    } else if (op.kind === 'trgap') {
+      // hàng trống (không ô) làm khoảng sang trang trong bảng: không vẽ viền ô, Tab/chọn ô không rơi vào
+      const tr = document.createElement('tr');
+      tr.className = 'pg-gap pg-gap-tr';
+      tr.setAttribute('aria-hidden', 'true');
+      tr.contentEditable = 'false';
+      tr.style.height = op.height.toFixed(2) + 'px';
+      op.row.parentNode?.insertBefore(tr, op.row);
+      op.gap = tr;
     } else op.el.style.height = op.height + 'px';
   }
 
-  /* ---- pha 3: đo lại một lượt, hiệu chỉnh sai số (cộng dồn theo thứ tự tài liệu) ---- */
+  /* ---- pha 3: đo lại một lượt, hiệu chỉnh sai số (cộng dồn theo thứ tự tài liệu) ----
+     Đo lại mép trên vùng chữ: khi khoảng trống/đẩy trang thay đổi phía trên chỗ đang xem, trình duyệt tự cuộn bù (scroll anchoring)
+     → tọa độ màn hình của cả tài liệu dời đi; dùng mốc cũ sẽ tưởng các khối chưa dời và đẩy thêm lần nữa (đoạn bị đẩy gấp đôi,
+     bảng vắt qua mép trang, không thêm trang mới khi Enter/Ctrl+Enter ở cuối tài liệu). */
+  fr = flow.getBoundingClientRect();
   const fixes: { op: PlanOp; d: number }[] = [];
   let cum = 0;
   const rr = document.createRange();
@@ -405,6 +459,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     let d = 0;
     if (op.kind === 'gap') { if (!op.gap) continue; const t = topAfter(op.gap); if (t === null) continue; d = op.target - t; }
     else if (op.kind === 'push') d = op.target - Y0(op.el);
+    else if (op.kind === 'trgap') { if (!op.gap) continue; d = op.target - Y0(op.row); }
     else if (op.next) d = op.goal - Y0(op.next);
     d -= cum;
     if (Math.abs(d) > 0.5) { fixes.push({ op, d }); cum += d; }
@@ -413,11 +468,13 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     if (op.kind === 'gap' && op.gap) op.gap.style.height = Math.max(0, parseFloat(op.gap.style.height) + d).toFixed(2) + 'px';
     else if (op.kind === 'push') op.el.style.marginTop = parseFloat(op.el.style.marginTop) + d + 'px';
     else if (op.kind === 'brk') op.el.style.height = Math.max(0, parseFloat(op.el.style.height) + d) + 'px';
+    else if (op.kind === 'trgap' && op.gap) op.gap.style.height = Math.max(0, parseFloat(op.gap.style.height) + d).toFixed(2) + 'px';
   }
+  if (fixes.length) fr = flow.getBoundingClientRect(); // cuộn bù sau khi hiệu chỉnh (như trên)
   const last = blocks[blocks.length - 1];
   const end = last ? Y0(last) + Hh(last) : 0;
   restoreSel(ed, sel);
-  if ((window as unknown as { __pgDebug?: boolean }).__pgDebug) (window as unknown as { __pgLast?: unknown }).__pgLast = { vTop, ops: ops.map((op) => ({ ...op, node: undefined, el: op.kind === 'gap' ? undefined : op.el.tagName, text: op.kind === 'gap' ? (op.node.textContent ?? '').slice(op.offset, op.offset + 20) : '' })), fixes: fixes.map((f) => ({ kind: f.op.kind, d: f.d })) };
+  if ((window as unknown as { __pgDebug?: boolean }).__pgDebug) (window as unknown as { __pgLast?: unknown }).__pgLast = { vTop, ops: ops.map((op) => ({ ...op, node: undefined, el: op.kind === 'gap' ? undefined : op.kind === 'trgap' ? 'TR' : op.el.tagName, text: op.kind === 'gap' ? (op.node.textContent ?? '').slice(op.offset, op.offset + 20) : '' })), fixes: fixes.map((f) => ({ kind: f.op.kind, d: f.d })) };
   return Math.max(1, Math.floor(Math.max(0, end - 1) / P) + 1);
 }
 
@@ -489,6 +546,17 @@ export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false 
     container.insertBefore(p, brk.nextSibling);
     placeCaret(p);
     return brk;
+  }
+  // con trỏ ở đầu đoạn (trước nó không có chữ/ảnh): dấu ngắt đứng trước đoạn, đoạn sang trang sau nguyên vẹn –
+  // không để lại đoạn trống thừa (như Word: Ctrl+Enter đầu đoạn = một đoạn chứa ngắt trang + đoạn cũ)
+  if (kind === 'page' || kind === 'col') {
+    const pre = document.createRange(); pre.setStart(block, 0); pre.setEnd(r.startContainer, r.startOffset);
+    const f = pre.cloneContents();
+    if (!(f.textContent ?? '').replace(/\u200B/g, '').trim() && !f.querySelector('img, table, .kobj, .eq, .tabst')) {
+      container.insertBefore(brk, block);
+      placeCaret(block);
+      return brk;
+    }
   }
   // phần sau con trỏ
   r.setEndAfter(block);

@@ -12,7 +12,7 @@ import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
 import { kindOf, type StyleNum, type StylePara } from './styles';
 import { pageSize, pnPosSide, type PnPos } from './layout';
-import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, partKey, parseSig, type SecPn } from './sections';
+import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, secSig, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 import { extendSpec } from './textfmt';
@@ -481,7 +481,7 @@ function cellBorders(st: CSSStyleDeclaration | undefined, tag: 'tcBorders' | 'tb
   return bd.length ? `<w:${tag}>${bd.join('')}</w:${tag}>` : '';
 }
 function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
-  const rows = Array.from(tbl.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tfoot > tr, :scope > tr')) as HTMLTableRowElement[];
+  const rows = (Array.from(tbl.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tfoot > tr, :scope > tr')) as HTMLTableRowElement[]).filter((r) => !r.classList.contains('pg-gap'));
   if (!rows.length) return;
   // lưới cột
   let ncol = 0;
@@ -819,7 +819,9 @@ function ensureStyles(orig: string, c: Ctx): string {
   return add ? orig.replace(/<\/w:styles>\s*$/, add + '</w:styles>') : orig;
 }
 
-export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
+/** out: (tùy chọn) nhận sectPr cuối + chữ ký đầu/chân trang của tệp vừa ghi – tệp vừa lưu thành bản gốc cho lần lưu sau
+    (đầu/chân trang không sửa tiếp thì giữ nguyên phần đã ghi, không dựng lại) */
+export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?: string }): Promise<Uint8Array> {
   const zip = m.keep ? await JSZip.loadAsync(m.keep) : new JSZip();
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const docPart = 'word/document.xml';
@@ -913,6 +915,7 @@ export async function writeDocx(m: DocxModel): Promise<Uint8Array> {
     } else secXml.push(xml);
   }
   c.secXml = secXml; c.secI = 0;
+  if (out) { out.lastSect = finalSect; out.hfSig0 = secSig(secs, nSec - 1, types, hasCover, m.setup.pnPos); }
   bodyXml(c, m.html, body);
   if (!body.length) body.push('<w:p/>');
 
