@@ -10,6 +10,29 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const url = baseURL + '?ff=phone';
+  // chạm giữ 700 ms: Chromium qua CDP; WebKit (như iPhone/iPad) phát TouchEvent ngay trong trang
+  const isChromium = browser.browserType().name() === 'chromium';
+  const longPress = async (x, y) => {
+    if (isChromium) {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await page.waitForTimeout(700);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      return;
+    }
+    await page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+      el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+    }, [x, y]);
+    await page.waitForTimeout(700);
+    await page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+      el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+    }, [x, y]);
+  };
 
   step('Center trên điện thoại: html[data-ff=phone], ô ứng dụng xếp 2 cột');
   await page.goto(url);
@@ -94,11 +117,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
 
   step('Chạm giữ trên trang → menu ngữ cảnh như chuột phải');
   const box = await page.locator('.body-ed p').first().boundingBox();
-  const cdp = await ctx.newCDPSession(page);
-  const pt = { x: Math.round(box.x + 20), y: Math.round(box.y + box.height / 2) };
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt] });
-  await page.waitForTimeout(700);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await longPress(Math.round(box.x + 20), Math.round(box.y + box.height / 2));
   await page.waitForSelector('.pop-menu', { timeout: 3000 });
   await page.keyboard.press('Escape');
 
@@ -157,10 +176,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.waitForTimeout(250);
   expect.equal(await page.evaluate(() => window.getSelection().toString()), 'hai', 'chạm đúp chọn đúng một từ');
   expect.equal(await page.locator('.pop-menu').count(), 0, 'chạm đúp không mở menu');
-  const cdp2 = await ctx.newCDPSession(page);
-  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: wb.x, y: wb.y }] });
-  await page.waitForTimeout(700);
-  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await longPress(Math.round(wb.x), Math.round(wb.y));
   await page.waitForSelector('.pop-menu');
   expect.equal(await page.evaluate(() => window.getSelection().toString()), 'hai', 'chạm giữ giữ nguyên vùng bôi đen');
   await page.keyboard.press('Escape');
