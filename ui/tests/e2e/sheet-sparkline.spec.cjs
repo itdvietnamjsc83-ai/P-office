@@ -86,7 +86,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await go('F2'); await page.keyboard.type('20'); await page.keyboard.press('Enter');
   await page.waitForFunction((d) => document.querySelector('td[data-a="G2"] svg.spark path').getAttribute('d') !== d, d0);
   await go('A1');
-  await page.keyboard.press('Control+Shift+Equal');
+  await page.keyboard.press('ControlOrMeta+Shift+Equal');
   await page.locator('.dlg label:has-text("Cả hàng") input').check();
   await page.click('.dlg button:text-is("OK")');
   await spark('G5').waitFor();
@@ -116,7 +116,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal((await shapes('H3')).rect, 5);
 
   step('Lưu XLSX → x14:sparklineGroups (2 nhóm: đường 3 ô, cột 1 ô), openpyxl mở được; mở lại trong P.Office vẫn vẽ');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'sparkline-e2e.xlsx'); await dl.saveAs(p);
   const sheetName = await page.$eval('.sheet-tabs button.on', (e) => e.textContent.trim());
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
@@ -145,7 +145,7 @@ print(json.dumps([{'attrs': a, 'f': re.findall(r'<xm:f>([^<]+)</xm:f>', b), 'sq'
   await page.click('.pop-menu button:has-text("Xóa nhóm sparkline đã chọn")');
   await page.waitForFunction(() => !document.querySelector('td[data-a="G3"] svg.spark'));
   expect.equal(await spark('H3').count(), 1);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await spark('G3').waitFor();
   await page.screenshot({ path: join(out, 'sheet-sparkline.png') });
 };

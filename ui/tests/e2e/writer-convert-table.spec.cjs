@@ -66,11 +66,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Ctrl+Z trả lại đoạn văn, Ctrl+Y làm lại bảng');
   await page.evaluate(() => document.querySelector('.body-ed').focus());
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(250);
   expect.equal(await page.$('.body-ed table'), null, 'Hoàn tác phải bỏ bảng');
   expect.equal(await page.$eval('#b', (e) => e.textContent.replace(/ /g, ' ')), 'An 30 Hà Nội');
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await page.waitForTimeout(250);
   expect.equal((await tableInfo())?.rows, 3, 'Làm lại phải có bảng');
 
@@ -91,7 +91,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(paras[1].t, 'An·30·Hà Nội');
   expect.ok(paras[1].b, 'giữ chữ đậm khi chuyển về văn bản');
   expect.ok((await page.evaluate(() => getSelection().toString())).includes('Bình'), 'Word bôi đen phần chữ vừa chuyển');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(250);
   expect.equal((await tableInfo())?.rows, 3, 'Hoàn tác trả lại bảng');
 
@@ -103,7 +103,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click(`${dlg2} button:text-is("Đồng ý")`);
   await page.waitForTimeout(200);
   expect.equal(await page.$eval('.body-ed > p', (p) => p.textContent), 'Tên,Tuổi,Quê');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(250);
   await page.evaluate(() => { const c = document.querySelector('.body-ed table td'); const r = document.createRange(); r.selectNodeContents(c); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
   await page.click('nav.tabs button.tab:text-is("Bố cục bảng")');
@@ -113,7 +113,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForTimeout(200);
   const nine = await page.evaluate(() => [...document.querySelectorAll('.body-ed > p')].slice(0, 9).map((p) => p.textContent));
   expect.deepEqual(nine, ['Tên', 'Tuổi', 'Quê', 'An', '30', 'Hà Nội', 'Bình', '25', 'Huế'], 'Dấu đoạn: mỗi ô một đoạn');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(250);
 
   step('Đoạn có dấu phẩy → dò Dấu phẩy, 3 cột; đặt 2 cột thì trường thừa tràn sang hàng sau (4 hàng); Tự khớp theo nội dung');
@@ -153,7 +153,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Lưu DOCX: bảng 3×3 có lưới cột, chữ đậm trong ô; python-docx đọc lại');
   await page.evaluate(() => { const p = document.querySelector('#z'); const r = document.createRange(); r.setStart(p.firstChild, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); p.closest('[contenteditable]').focus(); });
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'writer-convert-table.docx'); await dl.saveAs(saved);
   const py = `
 import sys, docx, json

@@ -96,7 +96,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await drag('.tt-colresize.edge-r', 3000 * g0.z);
   g = await geo();
   expect.ok(g.right <= g.pw + 1 && g.right >= g.pw - 2, `cạnh phải tại mép giấy (${g.right.toFixed(1)} / ${g.pw.toFixed(1)})`);
-  await page.keyboard.press('Control+z'); await W.settle(page);
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page);
   g = await geo();
   near(g.right, g1.right - 20, 2, 'Ctrl+Z trả cạnh phải về chỗ cũ');
 
@@ -114,10 +114,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.mouse.move(g.cx, g.cy);
   await page.click('.tt-handle');
   expect.equal(await page.$$eval('.body-ed td.tsel', (e) => e.length), 9, 'chọn cả 9 ô');
-  await page.keyboard.press('Control+z'); await W.settle(page);
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page);
   g = await geo();
   near(g.left, g1.left, 2, 'Ctrl+Z trả bảng về chỗ cũ');
-  await page.keyboard.press('Control+y'); await W.settle(page);
+  await page.keyboard.press('ControlOrMeta+y'); await W.settle(page);
   g = await geo();
   near(g.left, g1.left + 50, 2, 'Ctrl+Y dời lại');
 

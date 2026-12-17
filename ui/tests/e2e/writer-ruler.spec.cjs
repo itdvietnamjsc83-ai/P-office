@@ -34,7 +34,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await caret('a');
   await drag('first', CM);
   expect.equal((await st('a')).ti, '2cm');
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(200);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(200);
   expect.equal(await page.$eval('#a', (e) => e.style.textIndent), '1cm', 'hoàn tác về 1 cm');
 
   step('Kéo Thụt treo sang phải 1 cm → các dòng sau thụt 1 cm, dòng đầu giữ nguyên (lề trái 1 cm, dòng đầu +0)');

@@ -13,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const tab = async (t) => dlg().locator(`.fc-tabs button:text-is("${t}")`).click();
   const opt = (list, t) => dlg().locator(`[role="listbox"][aria-label="${list}"] [role="option"]`).filter({ hasText: new RegExp('^' + t + '$') });
   const ok = async () => { await dlg().locator('button:text-is("OK")').click(); await page.waitForSelector('.dlg:has(.fc-tabs)', { state: 'detached' }); };
-  const ctrl1 = async () => { await page.keyboard.press('Control+1'); await dlg().waitFor(); };
+  const ctrl1 = async () => { await page.keyboard.press('ControlOrMeta+1'); await dlg().waitFor(); };
   const type = async (a, v) => { await go(a); await page.keyboard.type(v); await page.keyboard.press('Enter'); };
 
   step('trang mới; nhập số; Ctrl+1 mở hộp thoại 6 thẻ, thẻ Số có 12 nhóm như Excel');
@@ -75,7 +75,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await ok();
   expect.equal(await td('B1').getAttribute('colspan'), '2', 'gộp ô');
   expect.equal(await css('B1', 'textAlign'), 'center');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.equal(await td('B1').getAttribute('colspan'), null, 'Ctrl+Z bỏ gộp và căn giữa trong một bước');
   expect.ok((await css('B1', 'textAlign')) !== 'center');
 
@@ -139,18 +139,18 @@ module.exports = async ({ page, baseURL, expect, step }) => {
 
   step('phím tắt Excel: Ctrl+Shift+% phần trăm, Ctrl+Shift+~ Chung, Ctrl+Shift+! số, Ctrl+5 gạch ngang, Ctrl+Shift+& viền ngoài, Ctrl+Shift+_ bỏ viền');
   await type('E1', '0,25'); await go('E1');
-  await page.keyboard.press('Control+Shift+Digit5');
+  await page.keyboard.press('ControlOrMeta+Shift+Digit5');
   expect.equal(await txt('E1'), '25%');
-  await page.keyboard.press('Control+Shift+Backquote');
+  await page.keyboard.press('ControlOrMeta+Shift+Backquote');
   expect.equal(await txt('E1'), '0,25');
-  await page.keyboard.press('Control+Shift+Digit1');
+  await page.keyboard.press('ControlOrMeta+Shift+Digit1');
   expect.equal(await txt('E1'), '0,25');
-  await page.keyboard.press('Control+5');
+  await page.keyboard.press('ControlOrMeta+5');
   expect.ok((await css('E1', 'textDecorationLine')).includes('line-through'));
   const grid = await css('H20', 'borderTopColor');
-  await page.keyboard.press('Control+Shift+Digit7');
+  await page.keyboard.press('ControlOrMeta+Shift+Digit7');
   expect.equal(await css('E1', 'borderTopColor'), 'rgb(17, 17, 17)', 'viền ngoài màu tự động');
-  await page.keyboard.press('Control+Shift+Minus');
+  await page.keyboard.press('ControlOrMeta+Shift+Minus');
   expect.equal(await css('E1', 'borderTopColor'), grid, 'bỏ viền → còn đường lưới');
 
   step('nhập số kiểu Việt Nam như Excel: 1.234,5 → số có phân cách; 12,5% → phần trăm; 1.000 ₫ → tiền tệ; ô % gõ 10 → 10%; thanh công thức 0,25');

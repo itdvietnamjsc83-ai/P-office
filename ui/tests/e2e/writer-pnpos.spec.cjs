@@ -35,7 +35,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.screenshot({ path: join(out, 'writer-pnpos.png') });
 
   step('lưu DOCX: khung số trang trang lẻ (phải) và trang chẵn (trái), bật chẵn/lẻ khác');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'writer-pnpos.docx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, re, zipfile
@@ -58,7 +58,7 @@ print(json.dumps({'frames': frames, 'evenOdd': 'evenAndOddHeaders' in st, 'evenR
   // trước khi Playwright kịp bật chặn hộp chọn tệp (lỗi chập chờn của bài kiểm thử, không phải của ứng dụng)
   const fcP = page.waitForEvent('filechooser');
   await page.evaluate(() => 0);
-  await page.keyboard.press('Control+o');
+  await page.keyboard.press('ControlOrMeta+o');
   const chooser = await fcP;
   await chooser.setFiles(saved);
   const host = '.doc-host:not([hidden])';

@@ -70,7 +70,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out, fixtures })
   const LAND = { l: 20, r: 20 }, PORT = { l: 30, r: 15 };
   const printJob = async () => {
     await page.evaluate(() => { window.__poPrint = undefined; });
-    await page.keyboard.press('Control+p');
+    await page.keyboard.press('ControlOrMeta+p');
     await page.waitForSelector('.print-page .big-print');
     await page.waitForSelector('.pp-pages .po-page');
     const prev = await page.$$eval('.pp-pages .po-page', (els) => els.map((e) => `${Math.round(parseFloat(e.style.width))}×${Math.round(parseFloat(e.style.height))}`));
@@ -129,7 +129,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out, fixtures })
   expect.equal(sizes(ps), sizes(lo), 'gõ ở trang ngang: khổ từng trang giữ nguyên');
   inMargins(ps, wantOrig, 'gõ ở trang ngang');
   const typed = () => page.evaluate(() => document.querySelector('.body-ed').textContent.includes('Bổ sung'));
-  for (let i = 0; i < 40 && (await typed()); i++) { await page.keyboard.press('Control+z'); await page.waitForTimeout(60); }
+  for (let i = 0; i < 40 && (await typed()); i++) { await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(60); }
   await W.settle(page, 600);
   expect.ok(!(await typed()), 'hoàn tác bỏ câu vừa gõ');
   ps = await pages();
@@ -180,7 +180,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out, fixtures })
   ps = await pages();
   expect.ok(ps[0].w > ps[0].h, `trang 1 nằm ngang (${ps[0].w}×${ps[0].h})`);
   expect.ok(ps[ps.length - 1].w < ps[ps.length - 1].h, 'trang cuối vẫn dọc');
-  await page.keyboard.press('Control+z'); await W.settle(page, 900);
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 900);
   ps = await pages();
   expect.ok(ps[0].w < ps[0].h, 'hoàn tác: trang 1 dọc lại');
 

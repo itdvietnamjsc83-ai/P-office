@@ -133,7 +133,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.screenshot({ path: `${out}/sheet-wrap.png` });
 
   step('S29 – Hoàn tác về trước khi bật Xuống dòng: hàng 8 trở về một dòng');
-  for (let i = 0; i < 12 && (await page.$eval(`${scroller} td[data-a="B8"]`, (e) => getComputedStyle(e).whiteSpace)) === 'pre-wrap'; i++) await page.keyboard.press('Control+z');
+  for (let i = 0; i < 12 && (await page.$eval(`${scroller} td[data-a="B8"]`, (e) => getComputedStyle(e).whiteSpace)) === 'pre-wrap'; i++) await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(150);
   expect.ok((await H('B8')) <= h0 + 2, 'hàng 8 về chiều cao ban đầu');
 
@@ -157,10 +157,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.$eval(`${scroller} td[data-a="B12"]`, (e) => e.colSpan), 1, 'đã bỏ gộp');
   expect.ok(!(await mergeOn()), 'bỏ gộp xong nút tắt');
   expect.equal((await td('C12').count()), 1, 'ô C12 hiện lại');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(150);
   expect.equal(await page.$eval(`${scroller} td[data-a="B12"]`, (e) => e.colSpan), 3, 'Hoàn tác: gộp lại');
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await page.waitForTimeout(150);
   expect.equal(await page.$eval(`${scroller} td[data-a="B12"]`, (e) => e.colSpan), 1, 'Làm lại: bỏ gộp');
 };

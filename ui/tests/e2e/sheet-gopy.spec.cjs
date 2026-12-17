@@ -48,11 +48,11 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.ok(rh >= 22, 'chiều cao hàng hợp lệ sau khi tự vừa');
 
   step('Ctrl + bấm/kéo chọn nhiều vùng rời nhau, định dạng áp cho tất cả');
-  await page.click(td(10, 1)); await page.click(td(12, 3), { modifiers: ['Control'] });
+  await page.click(td(10, 1)); await page.click(td(12, 3), { modifiers: ['ControlOrMeta'] });
   const p1 = await page.locator(td(14, 5)).boundingBox(), p2 = await page.locator(td(15, 6)).boundingBox();
-  await page.keyboard.down('Control'); await page.mouse.move(p1.x + 5, p1.y + 5); await page.mouse.down(); await page.mouse.move(p2.x + 5, p2.y + 5, { steps: 4 }); await page.mouse.up(); await page.keyboard.up('Control');
+  await page.keyboard.down('ControlOrMeta'); await page.mouse.move(p1.x + 5, p1.y + 5); await page.mouse.down(); await page.mouse.move(p2.x + 5, p2.y + 5, { steps: 4 }); await page.mouse.up(); await page.keyboard.up('ControlOrMeta');
   expect.equal(await page.$$eval('.cells td.sel', (x) => x.map((e) => e.dataset.a).join(',')), 'A10,C12,E14,F14,E15,F15', 'ba vùng được chọn');
-  await page.keyboard.press('Control+b'); await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+b'); await page.waitForTimeout(100);
   expect.equal(await page.$$eval('.cells td', (x) => x.filter((e) => e.style.fontWeight === '700').map((e) => e.dataset.a).join(',')), 'A10,C12,E14,F14,E15,F15', 'in đậm cả ba vùng');
   await page.click(td(11, 2));
   expect.equal(await page.$$eval('.cells td.sel', (x) => x.length), 1, 'bấm thường bỏ chọn nhiều vùng');

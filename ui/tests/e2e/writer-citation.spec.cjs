@@ -103,11 +103,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.pop-menu button:has-text("Xóa trích dẫn")');
   expect.equal((await cites()).length, 1);
   await page.click('#z');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => document.querySelectorAll('.body-ed .fld.cite').length === 2);
 
   step('Lưu DOCX → customXml b:Sources (IEEE, 2 nguồn), 2 w:citation + CITATION, khối Bibliographies; LibreOffice hiện chữ');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'citation.docx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, zipfile, re, docx

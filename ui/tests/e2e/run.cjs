@@ -31,6 +31,8 @@ async function startServer() {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 }, acceptDownloads: true });
     const page = await ctx.newPage();
     const errors = [];
+    // WebKit hiện hộp "rời trang?" (beforeunload) khi nạp lại trang có tài liệu chưa lưu → đồng ý để page.reload chạy như Chromium
+    page.on('dialog', (d) => { if (d.type() === 'beforeunload') void d.accept().catch(() => {}); });
     page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
     const t0 = Date.now();

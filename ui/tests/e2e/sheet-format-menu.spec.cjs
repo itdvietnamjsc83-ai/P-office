@@ -29,15 +29,15 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.locator('.dlg button:text-is("Hủy")').click();
 
   step('Ẩn & Hiện: Ctrl+0 ẩn cột B, Ctrl+Shift+0 hiện lại; Định dạng › Ẩn & Hiện › Ẩn hàng');
-  await go('B1'); await page.keyboard.press('Control+0');
+  await go('B1'); await page.keyboard.press('ControlOrMeta+0');
   expect.equal(await width('B1') < 2, true, 'cột B ẩn');
-  await go('A1:C1'); await page.keyboard.press('Control+Shift+0');
+  await go('A1:C1'); await page.keyboard.press('ControlOrMeta+Shift+0');
   expect.ok((await width('B1')) > 50, 'cột B hiện lại');
   await go('A2'); await fmtMenu();
   await page.locator('.pop-menu button.has-sub:has-text("Ẩn & Hiện")').hover();
   await item('Ẩn hàng').click();
   expect.equal(await page.evaluate(() => { const td = document.querySelector('td[data-a="A2"]'); return !td || td.getBoundingClientRect().height < 2; }), true, 'hàng 2 ẩn');
-  await go('A1:A3'); await page.keyboard.press('Control+Shift+9');
+  await go('A1:A3'); await page.keyboard.press('ControlOrMeta+Shift+9');
   expect.ok(await page.locator('td[data-a="A2"]').evaluate((td) => td.getBoundingClientRect().height > 10), 'hàng 2 hiện lại');
 
   step('Màu tab ▸ và Khóa ô (bỏ khóa B1)');
@@ -66,7 +66,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await txt('A1'), 'Khóa');
   await go('B1'); await page.keyboard.type('Mới nhập'); await page.keyboard.press('Enter');
   expect.equal(await txt('B1'), 'Mới nhập', 'ô bỏ khóa nhập được');
-  await go('B1'); await page.keyboard.press('Control+b');
+  await go('B1'); await page.keyboard.press('ControlOrMeta+b');
   expect.equal(await page.locator('td[data-a="B1"]').evaluate((td) => getComputedStyle(td).fontWeight), '400', 'không cho định dạng');
   await page.screenshot({ path: join(out, 'sheet-protect.png') });
 

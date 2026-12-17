@@ -53,9 +53,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok((await page.$$eval('.toast', (t) => t.map((x) => x.textContent).join('|'))).includes('Đã chèn 4 ảnh mẫu'));
 
   step('Ctrl+Z bỏ cả 4 ảnh; mở lại, bấm đúp "MẬT" ở Nhãn dán → chèn ngay');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) #a1 img'));
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await page.waitForFunction(() => document.querySelectorAll('.doc-host:not([hidden]) #a1 img').length === 4);
   await open();
   await page.click(`${D} [role=tab]:has-text("Nhãn dán")`);
@@ -70,7 +70,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.screenshot({ path: join(out, 'writer-stock.png') });
   await page.keyboard.press('Escape');
   await page.click(`${H} #a2`);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'stock-e2e.docx'); await dl.saveAs(p);
   const r = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, zipfile, json, re

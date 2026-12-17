@@ -110,7 +110,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Backspace'); await W.settle(page, 500);
   expect.equal(await page.$$eval('.body-ed > p', (e) => e.length), nP - 1, 'bớt một đoạn (đã gộp)');
   expect.ok(await page.evaluate((t) => [...document.querySelectorAll('.body-ed > p')].some((p) => p.textContent.includes(t) && !p.textContent.startsWith(t)), top2.t), 'chữ đầu trang 2 nối vào đoạn trước');
-  await page.keyboard.press('Control+z'); await W.settle(page, 500);
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 500);
   expect.equal(await page.$$eval('.body-ed > p', (e) => e.length), nP, 'Ctrl+Z tách lại');
   mp = await lines(); expect.deepEqual(mp.bad, [], 'chữ trong lề sau Hoàn tác');
 

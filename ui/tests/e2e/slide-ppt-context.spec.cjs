@@ -39,8 +39,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.$eval('select[aria-label="Cỡ phông"]', (e) => e.value), '38');
   await page.selectOption('select[aria-label="Cỡ phông"]', '44'); await tick();
   expect.deepEqual(await fs(`${st} [data-ph="title"] .rt span`), ['44px']);
-  await page.keyboard.press('Control+Shift+Period'); await tick();
-  await page.keyboard.press('Control+BracketRight'); await tick();
+  await page.keyboard.press('ControlOrMeta+Shift+Period'); await tick();
+  await page.keyboard.press('ControlOrMeta+BracketRight'); await tick();
   expect.deepEqual(await fs(`${st} [data-ph="title"] .rt span`), ['54px']);
   expect.equal(await page.$eval('select[aria-label="Cỡ phông"]', (e) => e.value), '54');
   expect.equal(await page.$eval('.qat button[title^="Hoàn tác"]', (e) => e.disabled), false);
@@ -52,7 +52,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     for (let t = w.nextNode(); t; t = w.nextNode()) { const i = t.data.indexOf('giao'); if (i >= 0) { getSelection().setBaseAndExtent(t, i + 2, t, i + 2); break; } }
   }, st);
   await page.waitForTimeout(40);
-  await page.keyboard.press('Control+b'); await tick();
+  await page.keyboard.press('ControlOrMeta+b'); await tick();
   expect.deepEqual(await boldOf(`${st} [data-ph="body"] .rt span`), ['giao']);
   expect.deepEqual(await page.$$eval(`${st} [data-ph="body"] .rt-p`, (els) => els.map((e) => e.getAttribute('data-bu'))), ['•', '•', '•']);
   expect.deepEqual(await page.evaluate(() => { const s = getSelection(); return [s.anchorNode?.textContent, s.anchorOffset, s.isCollapsed, document.activeElement?.className]; }), ['giao', 2, true, 'rt']);
@@ -61,12 +61,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => e.textContent), 'Hoàn thành khung giXao diện Ribbon');
 
   step('Ctrl+Z khi đang gõ: hoàn tác chữ vừa gõ trước, rồi hoàn tác định dạng; Ctrl+Y làm lại');
-  await page.keyboard.press('Control+z'); await tick();
+  await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => e.textContent), 'Hoàn thành khung giao diện Ribbon');
-  await page.keyboard.press('Control+z'); await tick();
+  await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.equal(await page.$(`${st} [data-ph="body"].rich`), null);
   expect.match(await page.$eval(`${st} [data-ph="body"]`, (e) => e.textContent), /^• Hoàn thành khung giao/);
-  await page.keyboard.press('Control+y'); await tick();
+  await page.keyboard.press('ControlOrMeta+y'); await tick();
   expect.deepEqual(await boldOf(`${st} [data-ph="body"] .rt span`), ['giao']);
 
   step('bôi đen “Writer, Sheet” → ô Phông đổi phông, Màu phông đỏ, Gạch ngang chữ – chỉ phần đã bôi đen');
@@ -95,14 +95,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await caret('body', 0, 4);
   await page.keyboard.press('Tab');
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => e.textContent), 'Hoàn\t thành khung giao diện Ribbon');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => e.textContent), 'Hoàn thành khung giao diện Ribbon');
 
   step('Giãn dòng 1,5 và Căn đều (Ctrl+J) cho đoạn đang có con trỏ');
   await caret('body', 0, 2);
   await page.click('.ribbon button[title^="Giãn dòng"]');
   await page.click('.pop-menu .pm-item:has-text("1,5")'); await tick();
-  await page.keyboard.press('Control+j'); await tick();
+  await page.keyboard.press('ControlOrMeta+j'); await tick();
   const p0 = await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => [e.style.lineHeight, getComputedStyle(e).textAlign]);
   expect.deepEqual(p0, ['1.8', 'justify']);
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p:nth-child(2)`, (e) => getComputedStyle(e).textAlign), 'left');
@@ -113,18 +113,18 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click(shp);
   const geo = () => page.$eval(shp, (e) => [e.style.left, e.style.top, e.style.width, e.style.transform]);
   expect.deepEqual(await geo(), ['600px', '300px', '260px', '']);
-  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Control+ArrowDown'); await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ControlOrMeta+ArrowDown'); await page.keyboard.press('Shift+ArrowRight');
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   await page.keyboard.press('Alt+ArrowRight');
   expect.equal((await geo())[3], 'rotate(15deg)');
-  await page.keyboard.press('Control+z'); await tick();
+  await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   expect.match(await page.$eval(shp, (e) => e.className), /\bsel\b/);
 
   step('chọn cả hình: Ctrl+B, Ctrl+Shift+>, Ctrl+L áp cho toàn bộ chữ trong hình; Căn văn bản › Dưới');
-  await page.keyboard.press('Control+b'); await tick();
-  await page.keyboard.press('Control+Shift+Period'); await tick();
-  await page.keyboard.press('Control+l'); await tick();
+  await page.keyboard.press('ControlOrMeta+b'); await tick();
+  await page.keyboard.press('ControlOrMeta+Shift+Period'); await tick();
+  await page.keyboard.press('ControlOrMeta+l'); await tick();
   expect.deepEqual(await page.$$eval(`${shp} .rt span`, (els) => els.map((e) => [e.textContent, getComputedStyle(e).fontWeight, getComputedStyle(e).fontSize])), [['Ảnh · Bảng · Biểu đồ', '700', '20px']]);
   expect.equal(await page.$eval(`${shp} .rt-p`, (e) => e.style.textAlign), 'left');
   await page.click('.ribbon button[title^="Căn văn bản"]');
@@ -132,10 +132,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.$eval(`${shp} .rt-box`, (e) => e.style.justifyContent), 'flex-end');
 
   step('Ctrl+D nhân bản hình (lệch 20 px, chọn bản mới); Ctrl+Shift+[ đưa xuống một lớp; Delete xóa bản sao');
-  await page.keyboard.press('Control+d'); await tick();
+  await page.keyboard.press('ControlOrMeta+d'); await tick();
   const dupd = await page.$$eval(shp, (els) => els.map((e) => [e.style.left, e.classList.contains('sel')]));
   expect.deepEqual(dupd, [['606px', false], ['626px', true]]);
-  await page.keyboard.press('Control+Shift+BracketLeft'); await tick();
+  await page.keyboard.press('ControlOrMeta+Shift+BracketLeft'); await tick();
   expect.deepEqual(await page.$$eval(shp, (els) => els.map((e) => e.style.left)), ['626px', '606px']);
   await page.keyboard.press('Delete'); await tick();
   expect.deepEqual(await page.$$eval(shp, (els) => els.map((e) => e.style.left)), ['606px']);
@@ -179,7 +179,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('End');
   await page.keyboard.press('Delete'); await tick();
   expect.equal(await page.$$eval('.thumbs .thumb', (e) => e.length), 4);
-  await page.keyboard.press('Control+z'); await tick();
+  await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.equal(await page.$$eval('.thumbs .thumb', (e) => e.length), 5);
 
   step('thanh trạng thái: Ghi chú ẩn/hiện ngăn ghi chú; Nhận xét mở/đóng ngăn nhận xét');
@@ -194,7 +194,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Ctrl+S → python-pptx: tiêu đề 54 pt, “giao” đậm, “Writer, Sheet” đỏ gạch ngang, đoạn 3 cấp 1, dấu •, giãn dòng 1,5, căn đều; hình: chữ đậm 20 pt căn trái, neo dưới');
   await page.click('.thumbs .thumb >> nth=1');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'slide-ppt-context.pptx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json
@@ -232,6 +232,6 @@ print(json.dumps({
   expect.equal(await page.$(`${st} [data-ph="title"].rich`), null);
   expect.equal(await page.$eval(`${st} [data-ph="title"]`, (e) => getComputedStyle(e).fontSize), '38px');
   expect.match(await page.$eval(`${st} [data-ph="body"]`, (e) => e.textContent), /^• Hoàn thành khung giao diện Ribbon\n• Writer, Sheet, Slide dùng chung nền tảng\n {2}• Gõ tiếng Việt/);
-  await page.keyboard.press('Control+z'); await tick();
+  await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.deepEqual(await fs(`${st} [data-ph="title"] .rt span`), ['54px']);
 };

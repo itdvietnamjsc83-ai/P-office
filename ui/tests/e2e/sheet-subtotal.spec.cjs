@@ -50,10 +50,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok(await page.$eval('td[data-a="A4"]', (e) => getComputedStyle(e).fontWeight >= 700), 'hàng tổng chữ đậm');
 
   step('Ctrl+Z bỏ Tổng phụ (một bước), Ctrl+Y làm lại');
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(150);
   expect.equal(await txt('A4'), 'Trung'); expect.equal(await lvlBtns(), 0);
   await go('G1'); expect.equal(await fx.inputValue(), '=C7');
-  await page.keyboard.press('Control+y'); await page.waitForTimeout(150);
+  await page.keyboard.press('ControlOrMeta+y'); await page.waitForTimeout(150);
   expect.equal(await txt('A11'), 'Tổng cộng'); expect.equal(await lvlBtns(), 3);
 
   step('Nút mức 2: chỉ còn hàng tổng; mức 1: chỉ tiêu đề và Tổng cộng; mức 3: hiện hết');
@@ -124,7 +124,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await txt('A2'), 'Tổng cộng'); expect.equal(await txt('A3'), 'Tổng Bac');
   await page.click('.cells th.corner .ol-lvl:text-is("2")');
   const dlP = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
+  await page.keyboard.press('ControlOrMeta+s');
   const dl = await dlP;
   const p = join(out, 'sheet-subtotal.xlsx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `

@@ -71,7 +71,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   for (let i = 0; i < 200; i++) { const v = await page.$eval('td[data-a="CM2"]', (e) => e.textContent).catch(() => ''); if (v && v !== before) break; await page.waitForTimeout(25); }
   R.sheet.editRecalc = Date.now() - t3;
   const t4 = Date.now();
-  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'perf-100k-e2e.xlsx'); await dl.saveAs(saved);
   R.save.xlsx100k = Date.now() - t4; R.save.xlsxBytes = statSync(saved).size;
   // giao diện vẫn phản hồi ngay sau khi lưu
@@ -93,7 +93,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   const t6 = Date.now();
   await page.locator('td[data-a="H5"]:visible').last().click(); await page.keyboard.type('12'); await page.keyboard.press('Enter'); await raf2();
   R.sheet.editFormulas = Date.now() - t6;
-  const t7 = Date.now(); await page.keyboard.press('Control+End'); await raf2(); R.sheet.ctrlEndFormulas = Date.now() - t7;
+  const t7 = Date.now(); await page.keyboard.press('ControlOrMeta+End'); await raf2(); R.sheet.ctrlEndFormulas = Date.now() - t7;
   R.sheet.tabSummary = await sheetTab('Tổng hợp');
   const sp = await visText('D2');
   expect.ok(sp && !sp.startsWith('#'), 'SUMPRODUCT có điều kiện tính được (' + sp + ')');

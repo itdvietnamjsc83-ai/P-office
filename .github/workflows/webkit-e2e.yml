@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install openpyxl python-docx python-pptx
+      - run: pip install openpyxl python-docx python-pptx pypdf
+      - run: brew install poppler >/dev/null
       - name: LibreOffice (đối chiếu số trang, mở lại tệp đã lưu)
         run: |
           brew install --cask libreoffice >/dev/null

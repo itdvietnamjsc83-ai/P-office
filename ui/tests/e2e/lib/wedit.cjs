@@ -190,7 +190,7 @@ async function docSig(page) { return page.evaluate(SIG); }
 
 /** Ctrl+S → tệp tải xuống */
 async function saveDocx(page, file) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   await dl.saveAs(file);
   return file;
 }

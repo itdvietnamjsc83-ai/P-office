@@ -96,7 +96,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   ({ g, want, got } = await check('sau khi gõ'));
   expect.deepEqual(got, want, 'sau khi gõ: hàng tiêu đề vẫn lặp đúng');
   expect.ok(await page.evaluate(() => /bổ sung thêm nội dung giải trình/.test(document.querySelector('.body-ed table').textContent)), 'chữ đã gõ vào ô');
-  for (let i = 0; i < 12 && await page.evaluate(() => /bổ sung thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('Control+z'); await W.settle(page, 250); }
+  for (let i = 0; i < 12 && await page.evaluate(() => /bổ sung thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 250); }
   expect.ok(!(await page.evaluate(() => /bổ sung thêm/.test(document.querySelector('.body-ed table').textContent))), 'Hoàn tác bỏ chữ đã gõ');
 
   step('W33: gõ thêm dòng ở phần hàng trên trang TRƯỚC chỗ ngắt (dòng cuối trang bị đẩy sang trang sau) – không dòng nào khuất dưới tiêu đề lặp, ở 100% và khi thu phóng');
@@ -121,7 +121,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     await page.keyboard.press('Enter'); await page.keyboard.type('Đoạn chèn thêm.', { delay: 2 }); await W.settle(page, 600);
     ({ g, want, got } = await check(`gõ ở trang trước chỗ ngắt (thu phóng ${zoomStep})`));
     expect.deepEqual(got, want, 'hàng tiêu đề vẫn lặp đúng');
-    for (let i = 0; i < 30 && await page.evaluate(() => /Dòng thêm một|Đoạn chèn thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('Control+z'); await W.settle(page, 200); }
+    for (let i = 0; i < 30 && await page.evaluate(() => /Dòng thêm một|Đoạn chèn thêm/.test(document.querySelector('.body-ed table').textContent)); i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 200); }
   }
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }))); await W.settle(page, 400);
 

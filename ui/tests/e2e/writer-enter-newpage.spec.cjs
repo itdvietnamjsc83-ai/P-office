@@ -41,7 +41,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.ok(maxJump < 60, `con trỏ trên màn hình dời tối đa ${Math.round(maxJump)}px mỗi lần Enter`);
 
   step('Ctrl+Enter → thêm trang mới ngay, con trỏ ở đầu trang mới; gõ chữ vào trang mới');
-  await page.keyboard.press('Control+Enter'); await page.waitForTimeout(500);
+  await page.keyboard.press('ControlOrMeta+Enter'); await page.waitForTimeout(500);
   c = await check();
   expect.equal(c.pages, p0 + 1, 'có thêm một trang');
   expect.deepEqual([c.outside, c.badPush], [[], []], 'sau Ctrl+Enter');

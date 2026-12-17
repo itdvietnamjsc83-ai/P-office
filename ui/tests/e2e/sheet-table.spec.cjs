@@ -74,14 +74,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.locator('.dlg button:text-is("Có")').click();
   expect.equal(await page.locator('.tabs button:text-is("Thiết kế bảng")').count(), 0);
   expect.equal(await bg('H2'), 'rgb(68, 114, 196)', 'màu bảng giữ thành định dạng ô');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   expect.equal(await page.locator('.tabs button:text-is("Thiết kế bảng")').count(), 1, 'hoàn tác: bảng trở lại');
 
   step('lưu XLSX: openpyxl đọc bảng Doanh_so, kiểu Trung bình 9, có hàng tổng');
   await page.evaluate(() => 0);
   const dlP = page.waitForEvent('download');
   await page.evaluate(() => 0);
-  await page.keyboard.press('Control+s');
+  await page.keyboard.press('ControlOrMeta+s');
   const dl = await dlP;
   const p = join(out, 'sheet-table.xlsx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `

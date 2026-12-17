@@ -152,7 +152,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForFunction(() => document.querySelector('td[data-a="D7"]')?.textContent.trim() === '370');
 
   step('Lưu XLSX → openpyxl đọc được PivotTable (vị trí, trường hàng/cột/giá trị) và bộ nhớ đệm');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'pivot-e2e.xlsx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, openpyxl
@@ -183,7 +183,7 @@ print(json.dumps({'sheets': wb.sheetnames, 'pivots': out}, ensure_ascii=False))`
   step('Slicer cho bảng: trang dữ liệu Định dạng như bảng → Thiết kế bảng › Chèn Slicer "Vùng" → bấm Nam ẩn hàng khác');
   await page.click(`.sheet-tabs button:text-is("${SRC}")`);
   await go('A1');
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('ControlOrMeta+t');
   await page.waitForSelector('.dlg');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.tabs button:text-is("Thiết kế bảng")');

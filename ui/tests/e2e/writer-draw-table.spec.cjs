@@ -72,13 +72,13 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Ctrl+Z hoàn tác lần gộp; Ctrl+Y làm lại');
   await page.click('#z');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => document.querySelectorAll('.body-ed table tr').length === 3);
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await page.waitForFunction(() => document.querySelectorAll('.body-ed table tr').length === 2);
 
   step('Lưu DOCX → python-docx: bảng 2 hàng × 3 cột lưới, ô đầu gộp 2 cột, chiều cao hàng');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'draw-table.docx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json, docx

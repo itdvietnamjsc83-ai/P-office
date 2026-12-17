@@ -35,7 +35,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await title.click(); await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)'); await page.keyboard.press('Escape'); // như PowerPoint: Esc thoát sửa chữ (Tab trong khung chữ chèn ký tự tab)
   await page.waitForSelector('.doc-tab:has-text("•")');
   expect.match(await page.$eval('.save-state', (e) => e.textContent), /Chưa lưu/);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'sample1-e2e.pptx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json

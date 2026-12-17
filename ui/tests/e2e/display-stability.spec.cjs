@@ -111,7 +111,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(sameLayout(after, before), `xóa lại chữ vừa gõ: bố cục về như cũ (${diffAt(after, before)})`);
   await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
   await W.check(page, expect, 'chèn 3 đoạn trống ở cuối trang', { wait: 600 });
-  for (let i = 0; i < 6; i++) { await page.keyboard.press('Control+z'); await W.settle(page, 150); }
+  for (let i = 0; i < 6; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 150); }
   await W.check(page, expect, 'hoàn tác', { wait: 600, caret: false });
 
   step('Gõ/xóa ở trang giữa khi đang xem 80% và 125% – vẫn không chữ nào lấn lề/khe trang');
@@ -128,7 +128,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     await page.mouse.click(p.x, p.y); await page.keyboard.press('Home');
     await page.keyboard.type('Đoạn chèn thêm ở mức thu phóng khác. ', { delay: 1 }); await page.keyboard.press('Enter');
     await W.check(page, expect, `gõ ở ${z}%`, { wait: 600 });
-    for (let i = 0; i < 4; i++) { await page.keyboard.press('Control+z'); await W.settle(page, 150); }
+    for (let i = 0; i < 4; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 150); }
   }
   await zoomTo(page, 100);
 

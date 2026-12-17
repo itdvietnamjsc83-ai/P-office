@@ -40,12 +40,12 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
     return { b: +cs.fontWeight >= 600, i: cs.fontStyle === 'italic', u: !!n.parentElement.closest('u') || /underline/.test(cs.textDecorationLine), pt: Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2 };
   }, { src: re.source, words });
   await selWords(/^Nhiệm vụ 1:/, 'phần mềm soạn thảo');
-  await page.keyboard.press('Control+b'); await page.keyboard.press('Control+i'); await page.keyboard.press('Control+u');
+  await page.keyboard.press('ControlOrMeta+b'); await page.keyboard.press('ControlOrMeta+i'); await page.keyboard.press('ControlOrMeta+u');
   await W.check(page, expect, 'đậm/nghiêng/gạch chân', { caret: false });
   expect.deepEqual(await runFmt(/^Nhiệm vụ 1:/, 'phần mềm soạn thảo'), { b: true, i: true, u: true, pt: 14 });
-  await page.keyboard.press('Control+]'); await page.keyboard.press('Control+]');
+  await page.keyboard.press('ControlOrMeta+]'); await page.keyboard.press('ControlOrMeta+]');
   expect.equal((await runFmt(/^Nhiệm vụ 1:/, 'phần mềm soạn thảo')).pt, 16, 'Ctrl+] hai lần: 14 → 16');
-  await page.keyboard.press('Control+Shift+Period');
+  await page.keyboard.press('ControlOrMeta+Shift+Period');
   expect.equal((await runFmt(/^Nhiệm vụ 1:/, 'phần mềm soạn thảo')).pt, 18, 'Ctrl+Shift+> : 16 → 18');
   await W.check(page, expect, 'đổi cỡ chữ', { caret: false });
 
@@ -54,26 +54,26 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   await W.caretAt(page, /^Nhiệm vụ 2:/, 10);
   const pf2 = await paraFmt(/^Nhiệm vụ 2:/);
   for (const [k, a] of [['e', 'center'], ['r', 'right'], ['l', 'left'], ['j', 'justify']]) {
-    await page.keyboard.press('Control+' + k);
+    await page.keyboard.press('ControlOrMeta+' + k);
     expect.equal((await paraFmt(/^Nhiệm vụ 2:/)).align, a, `Ctrl+${k.toUpperCase()}`);
   }
-  await page.keyboard.press('Control+m');
+  await page.keyboard.press('ControlOrMeta+m');
   expect.equal((await paraFmt(/^Nhiệm vụ 2:/)).ml, 48, 'Ctrl+M thụt trái 1,27 cm');
   await W.check(page, expect, 'thụt trái');
-  await page.keyboard.press('Control+Shift+m');
+  await page.keyboard.press('ControlOrMeta+Shift+m');
   expect.equal((await paraFmt(/^Nhiệm vụ 2:/)).ml, pf2.ml, 'Ctrl+Shift+M bỏ thụt');
 
   step('Giãn dòng Ctrl+2 (gấp đôi), Ctrl+5 (1,5 dòng) → chia trang lại đúng; Hoàn tác về giãn dòng gốc');
   await W.caretAt(page, /^Nhiệm vụ 3:/, 10);
   const pf3 = await paraFmt(/^Nhiệm vụ 3:/);
-  await page.keyboard.press('Control+2');
+  await page.keyboard.press('ControlOrMeta+2');
   r = await W.check(page, expect, 'giãn dòng gấp đôi');
   const lh2 = (await paraFmt(/^Nhiệm vụ 3:/)).lh;
   expect.ok(Math.abs(lh2 / pf3.lh - 2 / 1.15) < 0.05, `giãn dòng gấp đôi: ${pf3.lh} → ${lh2}`);
-  await page.keyboard.press('Control+5');
+  await page.keyboard.press('ControlOrMeta+5');
   const lh15 = (await paraFmt(/^Nhiệm vụ 3:/)).lh;
   expect.ok(Math.abs(lh15 / pf3.lh - 1.5 / 1.15) < 0.05, `giãn 1,5 dòng: ${lh15}`);
-  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z'); await page.keyboard.press('ControlOrMeta+z');
   await W.check(page, expect, 'hoàn tác giãn dòng', { caret: false });
   expect.equal((await paraFmt(/^Nhiệm vụ 3:/)).lh, pf3.lh, 'giãn dòng về như cũ');
 
@@ -83,8 +83,8 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   const acts = [
     async () => { await W.caretAt(page, /^Nhiệm vụ 4:/, 'end'); await page.keyboard.type(' Hoàn thành trong quý I.'); },
     async () => { await page.keyboard.press('Enter'); await page.keyboard.type('Đoạn mới thêm sau Nhiệm vụ 4.'); },
-    async () => { await page.evaluate(() => { const b = [...document.querySelectorAll('.body-ed > p')].find((x) => /^Nhiệm vụ 5:/.test(x.textContent)); const rg = document.createRange(); rg.selectNodeContents(b); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); }); await page.keyboard.press('Control+b'); },
-    async () => { await W.caretAt(page, /^Nhiệm vụ 6:/, 5); await page.keyboard.press('Control+e'); },
+    async () => { await page.evaluate(() => { const b = [...document.querySelectorAll('.body-ed > p')].find((x) => /^Nhiệm vụ 5:/.test(x.textContent)); const rg = document.createRange(); rg.selectNodeContents(b); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); }); await page.keyboard.press('ControlOrMeta+b'); },
+    async () => { await W.caretAt(page, /^Nhiệm vụ 6:/, 5); await page.keyboard.press('ControlOrMeta+e'); },
     async () => { await W.caretAt(page, /^Nhiệm vụ 7:/, 'end'); await page.keyboard.press('Delete'); },
   ];
   for (const a of acts) { await a(); await page.waitForTimeout(1100); await W.settle(page); states.push(await W.docSig(page)); }
@@ -96,15 +96,15 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
       // như Word: gõ chữ hoàn tác theo từng từ → một thao tác có thể cần nhiều lần bấm, nhưng phải đi qua đúng trạng thái đích
       for (let n = 0; n < 15 && !ok; n++) { await page.keyboard.press(key); await W.settle(page, 150); cur = await W.docSig(page); ok = J(cur) === want; }
       const dd = ok ? [] : states[k + dir].map((b, i) => (J(b) === J(cur[i]) ? null : { i, can: b, dang: cur[i] })).filter(Boolean).slice(0, 2);
-      expect.ok(ok, `${key === 'Control+z' ? 'Hoàn tác' : 'Làm lại'} không về đúng trạng thái ${k + dir}: ${J(dd)} (khối ${cur?.length} / ${states[k + dir].length})`);
+      expect.ok(ok, `${key === 'ControlOrMeta+z' ? 'Hoàn tác' : 'Làm lại'} không về đúng trạng thái ${k + dir}: ${J(dd)} (khối ${cur?.length} / ${states[k + dir].length})`);
       await W.check(page, expect, `${key} bước ${k + dir}`, { caret: false });
     }
   };
   await page.mouse.click(5, 400); // bấm ra ngoài trang: chốt cụm gõ
   await page.evaluate(() => document.querySelector('.body-ed').focus());
-  await walk('Control+z', states.length - 1, 0, -1);
+  await walk('ControlOrMeta+z', states.length - 1, 0, -1);
   r = await W.inv(page);
-  await walk('Control+y', 0, states.length - 1, 1);
+  await walk('ControlOrMeta+y', 0, states.length - 1, 1);
 
   step('Lưu (Ctrl+S) → mở lại tệp vừa lưu: nội dung, định dạng hiển thị, số trang y như trước khi lưu; các đoạn không sửa giữ đúng định dạng gốc');
   const sigSave = await W.docSig(page);

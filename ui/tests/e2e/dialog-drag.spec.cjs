@@ -62,7 +62,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.waitForSelector('.dlg', { state: 'detached' });
 
   step('Tìm và Thay thế (không chặn) vẫn kéo được');
-  await page.keyboard.press('Control+h');
+  await page.keyboard.press('ControlOrMeta+h');
   await page.waitForSelector('.dlg[aria-label="Tìm và Thay thế"]');
   const g0 = await rect();
   await dragHead(-200, 120);
@@ -75,7 +75,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.reload();
   await page.waitForSelector('.cells td');
   await page.click('td[data-a="B2"]');
-  await page.keyboard.press('Control+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await page.waitForSelector('.dlg');
   const s0 = await rect();
   await dragHead(150, -40);

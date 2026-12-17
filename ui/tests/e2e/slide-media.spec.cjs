@@ -18,7 +18,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const menuItem = (label) => page.locator(`.pop-menu button:has-text("${label}")`).first();
   const vid = `${st} .media-ov video`;
   const vTime = () => page.$eval(vid, (v) => v.currentTime);
-  const save = async (name) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]); const p = join(out, name); await dl.saveAs(p); return p; };
+  const save = async (name) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]); const p = join(out, name); await dl.saveAs(p); return p; };
   const py = (code, ...a) => JSON.parse(execFileSync('python3', ['-I', '-c', code, ...a]).toString());
 
   step('Chèn › Video › Video trên máy tính này… → hình video có ảnh bìa (khung đầu), chọn sẵn; tab Định dạng video + Phát lại; thanh điều khiển dưới hình');
@@ -89,7 +89,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.locator(`${st} .sl-shape.sel`).click({ button: 'right', position: { x: 20, y: 20 } });
   await menuItem('Xóa âm thanh').click();
   expect.equal(await page.locator(`${st} .sl-shape`).count(), nShapes - 1);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(([s, n]) => document.querySelectorAll(s).length === n, [`${st} .sl-shape`, nShapes]);
   await page.locator(`${st} .sl-shape:has(audio)`).click({ position: { x: 20, y: 20 } }).catch(() => {});
 
@@ -123,7 +123,7 @@ print(json.dumps({'kinds': kinds, 'video': '<a:videoFile r:link=' in x, 'audio':
   expect.match(info.timing, /nodeType="interactiveSeq"/, 'bấm vào video: Phát/Tạm dừng');
 
   step('Mở lại tệp: giữ ảnh bìa, cắt, mờ dần, Bắt đầu Tự động, Lặp lại, Phát toàn màn hình; lưu lại không đổi thì giữ nguyên p:timing');
-  const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
   await ch.setFiles(p1);
   await page.waitForSelector('.doc-tab:has-text("phuong-tien-e2e.pptx")');
   const st2 = '.doc-host:not([hidden]) .slide-stage .slide';
@@ -157,7 +157,7 @@ print(json.dumps(t[0] == t[1]))`, p1, p2);
 
   step('Bắt đầu = Theo trình tự bấm: vào trình chiếu video chưa phát; → (bấm tiếp) mới phát, vẫn ở trang 1; → nữa sang trang 2, âm thanh nền vẫn phát');
   await page.locator('.doc-host:not([hidden]) .thumbs .thumb').first().click();
-  await page.keyboard.press('Control+m');
+  await page.keyboard.press('ControlOrMeta+m');
   await page.waitForFunction(() => document.querySelectorAll('.doc-host:not([hidden]) .thumbs .thumb').length === 2);
   await page.locator('.doc-host:not([hidden]) .thumbs .thumb').first().click();
   await page.locator(`${st2} .sl-shape:has(.media-ov video)`).click({ position: { x: 20, y: 20 } });

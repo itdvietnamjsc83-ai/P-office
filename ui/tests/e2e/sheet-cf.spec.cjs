@@ -60,8 +60,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await H('[style*="198, 239, 206"]'), 2, 'chỉ còn H3, H5 (trong H2:H6) tô xanh');
 
   step('Sao chép H2:H11 dán sang J2: quy tắc đi theo; Xóa quy tắc khỏi ô đã chọn; Ctrl+Z hoàn tác');
-  await go('H2:H11'); await page.keyboard.press('Control+c');
-  await go('J2'); await page.keyboard.press('Control+v');
+  await go('H2:H11'); await page.keyboard.press('ControlOrMeta+c');
+  await go('J2'); await page.keyboard.press('ControlOrMeta+v');
   await page.waitForTimeout(100);
   const J = (sel) => page.locator(`td[data-a^="J"]${sel}`).count();
   expect.equal(await J('[style*="linear-gradient"]'), 10, 'thanh dữ liệu theo sang cột J');
@@ -69,7 +69,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await cond.click(); await menuItem('Xóa quy tắc').hover(); await menuItem('Xóa quy tắc khỏi ô đã chọn').click();
   expect.equal(await J('[style*="linear-gradient"]'), 0, 'đã xóa quy tắc khỏi J2:J11');
   expect.equal(await H('[style*="linear-gradient"]'), 10, 'cột H vẫn giữ quy tắc');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForTimeout(100);
   expect.equal(await J('[style*="linear-gradient"]'), 10, 'hoàn tác trả lại quy tắc');
 
@@ -89,7 +89,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.evaluate(() => 0);
   const dlP = page.waitForEvent('download');
   await page.evaluate(() => 0);
-  await page.keyboard.press('Control+s');
+  await page.keyboard.press('ControlOrMeta+s');
   const dl = await dlP;
   const p = join(out, 'sheet-cf.xlsx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `

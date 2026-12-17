@@ -28,7 +28,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   expect.ok(hasCover && body >= 2, 'mẫu có trang bìa và nhiều trang nội dung');
 
   step('Tệp › In › Mặt in: In hai mặt – lật cạnh dài → tờ 1: bìa + trang trắng tự chèn, trang số 1 ở mặt trước tờ 2');
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .print-opts');
   await pick('In một mặt hay hai mặt', 'lật theo cạnh dài');
   await page.waitForSelector('.pp-side.blank');
@@ -45,7 +45,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   expect.equal(pdf.n, total);
 
   step('Phạm vi tùy chỉnh "2-3" + 2 trang/tờ → một tờ ngang');
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .print-opts');
   await pick('In một mặt hay hai mặt', 'In một mặt');
   await page.fill('.print-opts input[placeholder^="vd"]', '2-3');
@@ -57,7 +57,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   expect.equal((j2.html.match(/class="po-cell"/g) || []).length, 2);
 
   step('Phạm vi sai → báo lỗi, không in');
-  await page.keyboard.press('Control+p');
+  await page.keyboard.press('ControlOrMeta+p');
   await page.waitForSelector('.print-page .print-opts');
   await page.fill('.print-opts input[placeholder^="vd"]', '99');
   await page.waitForSelector('.pp-err:has-text("Không có trang")');

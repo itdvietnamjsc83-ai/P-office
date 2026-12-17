@@ -44,12 +44,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.pop-menu :text("Bạn đã chặn đoạn này")');
   await menu('Bỏ chặn vùng này');
   expect.deepEqual(await blk(), [['b2', 'Dũng', null]]);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await page.waitForFunction(() => document.querySelectorAll('.doc-host:not([hidden]) .body-ed [data-blk]').length === 2);
 
   step('Lưu DOCX → mỗi đoạn chặn có w:permStart w:ed="Dũng" … w:permEnd');
   await sel('b4', 0, 'b4', 0);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'blk-e2e.docx'); await dl.saveAs(p);
   const x = execFileSync('python3', ['-I', '-c', 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode())', p]).toString();
   expect.equal((x.match(/<w:permStart w:id="\d+" w:ed="Dũng"\/>/g) ?? []).length, 2);
