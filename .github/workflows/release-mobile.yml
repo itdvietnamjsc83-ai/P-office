@@ -1,7 +1,7 @@
 name: Đóng gói ứng dụng di động
 
 # Dựng gói P.Office cho Android (.apk, .aab) và iOS – TÁCH RIÊNG với bản máy tính (release.yml).
-# Chỉ chạy khi bấm "Run workflow" (hoặc gọi workflow_dispatch) – theo yêu cầu: dựng bản di động riêng, khi được yêu cầu.
+# Chỉ chạy khi tạo nhãn mobile-v… hoặc bấm "Run workflow" – theo yêu cầu: dựng bản di động riêng, khi được yêu cầu.
 # Gói Android tải lên GitHub Release nhãn mobile-v<số bản>-chay-thu (bản phát hành trước – pre-release).
 #
 # Khóa ký Android (nên tạo một lần, giữ cố định để cài bản mới đè bản cũ):
@@ -13,6 +13,9 @@ name: Đóng gói ứng dụng di động
 # iOS: cần tài khoản Apple Developer. Chưa có (thiếu APPLE_DEVELOPMENT_TEAM) thì chỉ biên dịch kiểm tra, không ra gói.
 
 on:
+  # nhãn riêng của bản di động (mobile-v…), không trùng nhãn v… của bản máy tính
+  push:
+    tags: ['mobile-v*']
   workflow_dispatch:
     inputs:
       ios:
