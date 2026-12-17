@@ -8,7 +8,7 @@ import type { Cell, Rect, SheetData, Style } from './model';
 import { addr, colName, parseAddr, XL_COLS, XL_ROWS } from '../formula';
 import { refTokens } from './fedit';
 
-export type LookIn = 'formulas' | 'values' | 'notes';
+export type LookIn = 'formulas' | 'values' | 'notes' | 'comments';
 export type FindOpts = {
   what: string; within: 'sheet' | 'book'; by: 'rows' | 'cols'; look: LookIn;
   matchCase: boolean; whole: boolean;
@@ -43,7 +43,7 @@ export interface FindCtx {
 
 /** nội dung đem so theo "Tìm trong" */
 export const lookText = (ctx: FindCtx, si: number, a: string, cell: Cell, look: LookIn) =>
-  look === 'notes' ? cell.note ?? '' : look === 'values' ? (cell.v ? ctx.text(si, a) : '') : cell.v;
+  look === 'notes' ? cell.note ?? '' : look === 'comments' ? (cell.cmt ? [cell.cmt.text, ...cell.cmt.replies.map((r) => r.text)].join('\n') : '') : look === 'values' ? (cell.v ? ctx.text(si, a) : '') : cell.v;
 
 /** Tìm tất cả: theo thứ tự hàng/cột; scope.rect = chỉ trong vùng chọn (khi chọn nhiều ô như Excel) */
 export function findAll(ctx: FindCtx, o: FindOpts, active: number, rect?: Rect | null): Hit[] {
@@ -181,7 +181,7 @@ export function specialCells(kind: GsKind, o: GsOpts, ctx: GsCtx): string[] {
   };
   const t = o.types ?? ALL_TYPES;
   switch (kind) {
-    case 'notes': eachCell((_r, _c, _a, cell) => !!cell.note); break;
+    case 'notes': eachCell((_r, _c, _a, cell) => !!cell.note || !!cell.cmt); break;
     case 'constants': eachCell((_r, _c, a, cell) => !!cell.v && !cell.v.startsWith('=') && typeOk(ctx.value(a), t)); break;
     case 'formulas': eachCell((_r, _c, a, cell) => cell.v.startsWith('=') && typeOk(ctx.value(a), t)); break;
     case 'blanks': each((_r, _c, _a, cell) => !cell?.v); break;

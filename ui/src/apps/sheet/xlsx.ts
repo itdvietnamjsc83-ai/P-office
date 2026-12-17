@@ -2,7 +2,8 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
-import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt } from './model';
+import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost } from './model';
+import { newCmtId } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
 import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
@@ -12,7 +13,8 @@ import { filterRectOf, ownsFilter, tablesOf } from './table-style';
 import { protXml, readProt } from './protect';
 import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
 import { collapsedRows, fromLevels, maxLevel, summaryRow, toLevels } from './outline';
-import { buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
+import { MIME_EXT, buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
+import { b64ToBytes, bytesToB64, imageSize } from '../writer/docx-common';
 import { CHART_CT } from '../ooxml/chart-xml';
 import type { Rel } from '../writer/docx-common';
 import type { Stroke, Slicer } from './model';
@@ -44,6 +46,9 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 type SheetMeta = { ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[] };
 /** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
 const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
+const REL_TC = 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment';
+const REL_PERSON = 'http://schemas.microsoft.com/office/2017/10/relationships/person';
+const TC_NS = 'http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments';
 const REL = (t: string) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${t}`;
 const MEDIA_CT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp', bmp: 'image/bmp' };
 const CT = {
@@ -273,6 +278,8 @@ export interface XlsxFile {
   keep?: ArrayBuffer;
   /** Bảo vệ sổ làm việc (cấu trúc) */
   wbProt?: SheetProt;
+  /** Dạng xem tùy chỉnh */
+  views?: CustomView[];
 }
 
 
@@ -296,7 +303,10 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   for (const f of Object.keys(zip.files)) if (/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(f) && !((await text(f)) ?? '').includes(`refreshedBy="${PV_MARK}"`)) { unsupported.add('PivotTable'); break; }
   if (Object.keys(zip.files).some((f) => /^xl\/slicers\//.test(f))) unsupported.add('Slicer');
   if (Object.keys(zip.files).some((f) => /^xl\/externalLinks\//.test(f))) unsupported.add('Liên kết ngoài');
-  if (Object.keys(zip.files).some((f) => /^xl\/threadedComments\//.test(f))) unsupported.add('Nhận xét luồng');
+  // người viết nhận xét luồng (xl/persons/person.xml)
+  const persons = new Map<string, string>();
+  { const pr = Object.values(wbRels).find((r) => r.type === REL_PERSON); const px = pr ? await text(joinPath(wbPath, pr.target)) : undefined;
+    if (px) Array.from(parseXml(px).getElementsByTagNameNS('*', 'person')).forEach((e) => persons.set(at(e, 'id') ?? '', at(e, 'displayName') ?? '')); }
 
   const wb = parseXml(wbXml).documentElement;
   const sheetsEl = kids(kid(wb, 'sheets'), 'sheet');
@@ -319,6 +329,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1') names[n] = v.replace(/^=/, '');
   });
 
+  const cvSheets: Record<string, { sheets: Record<string, CvSnap>; raw: Record<string, string> }> = {};
   const book: SheetData[] = [];
   for (let si = 0; si < sheetsEl.length; si++) {
     const sEl = sheetsEl[si];
@@ -509,12 +520,25 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       const a = addr(p[0], p[1]);
       sd.cells[a] = { ...(sd.cells[a] ?? { v: at(h, 'display') ?? target }), link: target };
     });
-    // ghi chú
+    // nhận xét luồng (threadedComments): bài gốc theo ô, trả lời theo parentId
+    const tRelTc = Object.values(sRels).find((r) => r.type === REL_TC);
+    const tcx = tRelTc ? await text(joinPath(path, tRelTc.target)) : undefined;
+    if (tcx) {
+      const roots = new Map<string, Thread>();
+      const posts = Array.from(parseXml(tcx).getElementsByTagNameNS('*', 'threadedComment'));
+      const postOf = (e: Element): CmtPost => ({ id: at(e, 'id') ?? newCmtId(), author: persons.get(at(e, 'personId') ?? '') || 'Người dùng', time: (at(e, 'dT') ?? '').slice(0, 16), text: Array.from(e.children).find((k) => k.localName === 'text')?.textContent ?? '' });
+      for (const e of posts) if (!at(e, 'parentId')) { const p = parseAddr(at(e, 'ref') ?? ''); if (!p) continue; const t: Thread = { ...postOf(e), replies: [], ...(at(e, 'done') === '1' || at(e, 'done') === 'true' ? { done: true } : {}) }; roots.set(t.id, t); const a = addr(p[0], p[1]); sd.cells[a] = { ...(sd.cells[a] ?? { v: '' }), cmt: t }; }
+      for (const e of posts) { const pid = at(e, 'parentId'); if (pid) roots.get(pid)?.replies.push(postOf(e)); }
+    }
+    // ghi chú (bỏ chú thích thay thế của nhận xét luồng: tác giả "tc={id}")
     const cRel = Object.values(sRels).find((r) => r.type === REL('comments'));
     if (cRel) {
       const cx = await text(joinPath(path, cRel.target));
-      if (cx) kids(kid(parseXml(cx).documentElement, 'commentList'), 'comment').forEach((cm) => {
+      const cdoc = cx ? parseXml(cx).documentElement : null;
+      const authors = kids(kid(cdoc, 'authors'), 'author').map((x) => x.textContent ?? '');
+      if (cdoc) kids(kid(cdoc, 'commentList'), 'comment').forEach((cm) => {
         const p = parseAddr(at(cm, 'ref') ?? ''); if (!p) return;
+        if ((authors[atn(cm, 'authorId') ?? -1] ?? '').startsWith('tc=') && tcx) return;
         const note = Array.from(cm.getElementsByTagNameNS('*', 't')).map((x) => x.textContent ?? '').join('').trim();
         const a = addr(p[0], p[1]); sd.cells[a] = { ...(sd.cells[a] ?? { v: '' }), note };
       });
@@ -589,24 +613,53 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       const drRel = sRels[drid];
       if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
-    if (kid(ws, 'picture')) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); }
+    // ảnh nền trang tính (<picture r:id> → ảnh trong xl/media)
+    { const pe = kid(ws, 'picture'); const rid = pe ? pe.getAttributeNS(R_NS, 'id') ?? at(pe, 'r:id') ?? '' : ''; const rel = rid ? sRels[rid] : undefined;
+      const f = rel ? zip.file(joinPath(path, rel.target)) : null; const ext = (rel?.target.split('.').pop() ?? '').toLowerCase();
+      if (f && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) { const bytes = await f.async('uint8array'); const [w, h] = imageSize(bytes) ?? [64, 64]; sd.bg = { src: `data:${MIME_EXT[ext]};base64,${bytesToB64(bytes)}`, w, h, rid }; }
+      else if (pe) { extra.push('Ảnh nền'); unsupported.add('Ảnh nền trang tính'); } }
     if (kid(ws, 'oleObjects') || kid(ws, 'controls')) { extra.push('Đối tượng nhúng/điều khiển'); unsupported.add('Đối tượng nhúng, điều khiển biểu mẫu'); }
     // Sparkline (x14:sparklineGroups): đọc thành mô hình; nhóm có trục ngày tháng vẫn vẽ theo thứ tự điểm
     { const sp = readSparkGroups(ws, (el) => colorOf(el, theme), (a) => parseAddr(a.split(':')[0])); if (sp.length) sd.sparks = sp; }
+    // dạng xem tùy chỉnh của trang (customSheetView) – ghép vào danh sách của sổ sau khi đọc xong
+    for (const cv of kids(kid(ws, 'customSheetViews'), 'customSheetView')) {
+      const g = at(cv, 'guid'); if (!g) continue;
+      const snap: CvSnap = { zoom: atn(cv, 'scale') ?? 100, grid: at(cv, 'showGridLines') !== '0' && at(cv, 'showGridLines') !== 'false' };
+      const pn = kid(cv, 'pane'); if (pn && at(pn, 'state') === 'frozen') snap.freeze = { r: atn(pn, 'ySplit') ?? 0, c: atn(pn, 'xSplit') ?? 0 }; else snap.freeze = null;
+      const sq = at(kid(cv, 'selection'), 'sqref'); if (sq) snap.sel = sq.split(' ')[0];
+      (cvSheets[g] ??= { sheets: {}, raw: {} }); cvSheets[g].sheets[sd.name] = snap; cvSheets[g].raw[sd.name] = ser(cv);
+    }
     if (kid(ws, 'sortState')) extra.push('Trạng thái sắp xếp');
     if (extra.length) sd.extra = extra;
   }
   // siêu dữ liệu riêng của P.Office (nét vẽ tay, hộp kiểm) – không ảnh hưởng Excel
   const metaRel = Object.values(wbRels).find((r) => r.type === PO_REL);
+  let poMetaViews: CustomView[] | undefined;
   if (metaRel) {
     try {
-      const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta> };
+      const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta>; views?: CustomView[] };
+      poMetaViews = meta.views;
       for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
+  // dạng xem tùy chỉnh: danh sách ở workbook.xml (customWorkbookViews), ảnh chụp đầy đủ của P.Office ở poffice.json
+  let views: CustomView[] | undefined;
+  {
+    const sheetNameById = new Map(sheetsEl.map((e) => [at(e, 'sheetId') ?? '', at(e, 'name') ?? '']));
+    const poViews = new Map((poMetaViews ?? []).map((v) => [v.guid, v]));
+    const list = kids(kid(wb, 'customWorkbookViews'), 'customWorkbookView').map((w): CustomView => {
+      const guid = at(w, 'guid') ?? '';
+      const po = poViews.get(guid);
+      const raw = cvSheets[guid];
+      if (po) return { ...po, raw: raw?.raw };
+      const flag = (n: string) => at(w, n) !== '0' && at(w, n) !== 'false';
+      return { guid, name: at(w, 'name') ?? guid, active: sheetNameById.get(at(w, 'activeSheetId') ?? '') ?? book[0]?.name ?? '', print: flag('includePrintSettings'), hidden: flag('includeHiddenRowCol'), sheets: raw?.sheets ?? {}, raw: raw?.raw };
+    });
+    if (list.length) views = list;
+  }
   resolveChartRefs(book);
   if (themeXmlText) book.forEach((sd) => (sd.theme = theme));
-  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}) };
+  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}), ...(views ? { views } : {}) };
 }
 
 export function rectOf(ref: string): Rect | null {
@@ -943,10 +996,56 @@ class StyleTable {
   }
 }
 
+/** printOptions, pageMargins, pageSetup, headerFooter của một thiết lập trang (dùng cho trang tính và Dạng xem tùy chỉnh) */
+function printPartsXml(st: Setup): Partial<Record<'printOptions' | 'pageMargins' | 'pageSetup' | 'headerFooter', string>> {
+  const o: Partial<Record<'printOptions' | 'pageMargins' | 'pageSetup' | 'headerFooter', string>> = {};
+  const poAttrs = [st.gridlines ? 'gridLines="1"' : '', st.headings ? 'headings="1"' : '', st.centerH ? 'horizontalCentered="1"' : '', st.centerV ? 'verticalCentered="1"' : ''].filter(Boolean);
+  if (poAttrs.length) o.printOptions = `<printOptions ${poAttrs.join(' ')}/>`;
+  const cm = (x: number) => Math.round((x / 2.54) * 1000) / 1000;
+  const hm = st.hfMargins ?? [0.76, 0.76];
+  o.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="${cm(hm[0])}" footer="${cm(hm[1])}"/>`;
+  const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
+  const sc = scaleOf(st);
+  if (sc.kind === 'fit') psAttrs.push(`fitToWidth="${sc.w}"`, `fitToHeight="${sc.h}"`); else if (sc.pct !== 100) psAttrs.push(`scale="${Math.round(sc.pct)}"`);
+  if (st.blackWhite) psAttrs.push('blackAndWhite="1"');
+  if (st.draft) psAttrs.push('draft="1"');
+  if (st.comments === 'end') psAttrs.push('cellComments="atEnd"'); else if (st.comments === 'asDisplayed') psAttrs.push('cellComments="asDisplayed"');
+  if (st.firstPage && st.firstPage !== 'Tự động' && !isNaN(+st.firstPage)) psAttrs.push(`firstPageNumber="${+st.firstPage}"`, 'useFirstPageNumber="1"');
+  if (st.pageOrder === 'overThenDown') psAttrs.push('pageOrder="overThenDown"');
+  if (st.errorsAs && st.errorsAs !== 'displayed') psAttrs.push(`errors="${st.errorsAs}"`);
+  o.pageSetup = `<pageSetup ${psAttrs.join(' ')}/>`;
+  {
+    const el = (n: string, v?: string) => (v ? `<${n}>${esc(hfToX(v))}</${n}>` : '');
+    const attrs = [st.hfOddEven ? ' differentOddEven="1"' : '', st.hfFirst ? ' differentFirst="1"' : '', st.hfScale === false ? ' scaleWithDoc="0"' : '', st.hfAlign === false ? ' alignWithMargins="0"' : ''].join('');
+    const inner = el('oddHeader', st.header) + el('oddFooter', st.footer) + (st.hfOddEven ? el('evenHeader', st.evenHeader) + el('evenFooter', st.evenFooter) : '') + (st.hfFirst ? el('firstHeader', st.firstHeader) + el('firstFooter', st.firstFooter) : '');
+    if (inner || attrs) o.headerFooter = `<headerFooter${attrs}>${inner}</headerFooter>`;
+  }
+  return o;
+}
+/** customSheetView của một dạng xem tùy chỉnh do P.Office tạo (thứ tự con: pane, selection, ngắt trang, in, autoFilter) */
+function customSheetViewXml(v: CustomView, sd: SheetData): string {
+  const sn = v.sheets[sd.name]; if (!sn) return '';
+  const f = sn.freeze && (sn.freeze.r || sn.freeze.c) ? sn.freeze : null;
+  const ap = f ? (f.r && f.c ? 'bottomRight' : f.r ? 'bottomLeft' : 'topRight') : '';
+  const pane = f ? `<pane${f.c ? ` xSplit="${f.c}"` : ''}${f.r ? ` ySplit="${f.r}"` : ''} topLeftCell="${addr(f.r, f.c)}" activePane="${ap}" state="frozen"/>` : '';
+  const sel = sn.sel ? `<selection${ap ? ` pane="${ap}"` : ''} activeCell="${sn.sel.split(':')[0]}" sqref="${sn.sel}"/>` : '';
+  let pr = '';
+  if (v.print && sn.setup) {
+    const b = sn.breaks;
+    if (b?.rows.length) pr += `<rowBreaks count="${b.rows.length}" manualBreakCount="${b.rows.length}">${b.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
+    if (b?.cols.length) pr += `<colBreaks count="${b.cols.length}" manualBreakCount="${b.cols.length}">${b.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
+    const pp = printPartsXml(sn.setup);
+    pr += (pp.pageMargins ?? '') + (pp.printOptions ?? '') + (pp.pageSetup ?? '') + (pp.headerFooter ?? '');
+  }
+  const flt = v.hidden && sn.filter ? sn.filter : null;
+  const af = flt ? `<autoFilter ref="${addr(flt.r0, flt.c0)}:${addr(flt.r1, flt.c1)}">${filterColsXml(sd, flt)}</autoFilter>` : '';
+  const attrs = [`guid="${esc(v.guid)}"`, `scale="${Math.round(sn.zoom ?? 100)}"`, sn.grid === false ? 'showGridLines="0"' : '', v.hidden && sn.hidRows?.length ? 'hiddenRows="1"' : '', v.hidden && sn.hidCols?.length ? 'hiddenColumns="1"' : '', flt ? 'filter="1" showAutoFilter="1"' : '', v.print && sn.setup?.scale === 'fitSheet' ? 'fitToPage="1"' : '', 'topLeftCell="A1"'].filter(Boolean).join(' ');
+  return `<customSheetView ${attrs}>${pane}${sel}${pr}${af}</customSheetView>`;
+}
 const SHEET_ORDER = ['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetCalcPr', 'sheetProtection', 'protectedRanges', 'scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
 const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'protectedRanges', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
 
-export interface WriteOpts { names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
+export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguyên phần gốc) */ views?: CustomView[]; names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
 
 /** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
 /** điều kiện lọc (giá trị đang ẩn) → các filterColumn của autoFilter */
@@ -992,10 +1091,18 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   let nextSheetId = Math.max(0, ...origSheets.map((s) => s.sheetId)) + 1;
   let nextRid = Math.max(0, ...Object.keys(wbRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;
   const wbRelLines: string[] = [];
-  const sheetLines: string[] = []; const definedNames: string[] = [];
+  const sheetLines: string[] = []; const definedNames: string[] = []; const sheetIdByName = new Map<string, number>();
   const takenPaths = new Set(Object.keys(zip.files));
+  /** ảnh nền cũ đã bỏ quan hệ: xóa tệp ảnh khi không còn quan hệ nào trỏ tới */
+  const dropMedia = new Set<string>();
   const freshPath = (dir: string, base: string, ext: string) => { let i = 1; while (takenPaths.has(`${dir}${base}${i}.${ext}`)) i++; const p = `${dir}${base}${i}.${ext}`; takenPaths.add(p); return p; };
   let commentsN = 0, tableN = 0;
+  // người viết nhận xét luồng: giữ id của person.xml gốc theo tên hiển thị
+  const personIds = new Map<string, string>(); const usedTcIds = new Set<string>(); const tcIdOf = new Map<Thread, string>();
+  const personRelKey = Object.keys(wbRels).find((k) => wbRels[k].type === REL_PERSON);
+  const personPath = personRelKey ? joinPath(wbPath, wbRels[personRelKey].target) : xlDir + 'persons/person.xml';
+  { const px = await text(personPath); if (px) Array.from(parseXml(px).getElementsByTagNameNS('*', 'person')).forEach((e) => { const n = at(e, 'displayName'), id = at(e, 'id'); if (n && id && !personIds.has(n)) personIds.set(n, id); }); }
+  const personsUsedBefore = personIds.size;
   // --- PivotTable do P.Office ghi lần trước (dấu refreshedBy): gỡ hết để ghi lại theo mô hình; PivotTable của Excel giữ nguyên
   const pvDropped = new Set<string>(), pvDroppedRids = new Set<string>();
   for (const [rid, r] of Object.entries(wbRels)) {
@@ -1022,6 +1129,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (orig) { usedOrig.add(orig.rid); rid = orig.rid; sheetId = orig.sheetId; path = joinPath(wbPath, wbRels[rid].target); }
     else { rid = `rId${nextRid++}`; sheetId = nextSheetId++; path = freshPath(xlDir + 'worksheets/', 'sheet', 'xml'); }
     wbRelLines.push(`<Relationship Id="${rid}" Type="${REL('worksheet')}" Target="${path.startsWith(xlDir) ? path.slice(xlDir.length) : '/' + path}"/>`);
+    sheetIdByName.set(sd.name, sheetId);
     sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.veryHidden ? ' state="veryHidden"' : sd.hidden ? ' state="hidden"' : ''}/>`);
     ensureOverride(path, CT.sheet);
     const origWs = orig ? parseXml((await text(path)) ?? '<worksheet/>').documentElement : null;
@@ -1158,26 +1266,11 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (hl.length) parts.hyperlinks = `<hyperlinks>${hl.join('')}</hyperlinks>`;
     // --- in
     const st = sd.setup;
-    const poAttrs = [st.gridlines ? 'gridLines="1"' : '', st.headings ? 'headings="1"' : '', st.centerH ? 'horizontalCentered="1"' : '', st.centerV ? 'verticalCentered="1"' : ''].filter(Boolean);
-    if (poAttrs.length) parts.printOptions = `<printOptions ${poAttrs.join(' ')}/>`;
-    const cm = (x: number) => Math.round((x / 2.54) * 1000) / 1000;
-    const hm = st.hfMargins ?? [0.76, 0.76];
-    parts.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="${cm(hm[0])}" footer="${cm(hm[1])}"/>`;
-    const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
-    const sc = scaleOf(st);
-    if (sc.kind === 'fit') psAttrs.push(`fitToWidth="${sc.w}"`, `fitToHeight="${sc.h}"`); else if (sc.pct !== 100) psAttrs.push(`scale="${Math.round(sc.pct)}"`);
-    if (st.blackWhite) psAttrs.push('blackAndWhite="1"');
-    if (st.draft) psAttrs.push('draft="1"');
-    if (st.comments === 'end') psAttrs.push('cellComments="atEnd"'); else if (st.comments === 'asDisplayed') psAttrs.push('cellComments="asDisplayed"');
-    if (st.firstPage && st.firstPage !== 'Tự động' && !isNaN(+st.firstPage)) psAttrs.push(`firstPageNumber="${+st.firstPage}"`, 'useFirstPageNumber="1"');
-    if (st.pageOrder === 'overThenDown') psAttrs.push('pageOrder="overThenDown"');
-    if (st.errorsAs && st.errorsAs !== 'displayed') psAttrs.push(`errors="${st.errorsAs}"`);
-    parts.pageSetup = `<pageSetup ${psAttrs.join(' ')}/>`;
-    {
-      const el = (n: string, v?: string) => (v ? `<${n}>${esc(hfToX(v))}</${n}>` : '');
-      const attrs = [st.hfOddEven ? ' differentOddEven="1"' : '', st.hfFirst ? ' differentFirst="1"' : '', st.hfScale === false ? ' scaleWithDoc="0"' : '', st.hfAlign === false ? ' alignWithMargins="0"' : ''].join('');
-      const inner = el('oddHeader', st.header) + el('oddFooter', st.footer) + (st.hfOddEven ? el('evenHeader', st.evenHeader) + el('evenFooter', st.evenFooter) : '') + (st.hfFirst ? el('firstHeader', st.firstHeader) + el('firstFooter', st.firstFooter) : '');
-      if (inner || attrs) parts.headerFooter = `<headerFooter${attrs}>${inner}</headerFooter>`;
+    Object.assign(parts, printPartsXml(st));
+    if (opts.views) {
+      delete preserved.customSheetViews;
+      const cvx = opts.views.map((v) => (!v.po && v.raw?.[sd.name] ? v.raw[sd.name] : customSheetViewXml(v, sd))).filter(Boolean);
+      if (cvx.length) parts.customSheetViews = `<customSheetViews>${cvx.join('')}</customSheetViews>`;
     }
     if (sd.breaks?.rows.length) parts.rowBreaks = `<rowBreaks count="${sd.breaks.rows.length}" manualBreakCount="${sd.breaks.rows.length}">${sd.breaks.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
     if (sd.breaks?.cols.length) parts.colBreaks = `<colBreaks count="${sd.breaks.cols.length}" manualBreakCount="${sd.breaks.cols.length}">${sd.breaks.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
@@ -1188,17 +1281,57 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const mr = /^\$?(\d+):\$?(\d+)$/.exec(st.titleRows ?? ''); if (mr) tt.push(`${quoteSheet(sd.name)}!$${mr[1]}:$${mr[2]}`);
       if (tt.length) definedNames.push(`<definedName name="_xlnm.Print_Titles" localSheetId="${si}">${esc(tt.join(','))}</definedName>`);
     }
+    // --- ảnh nền trang tính: giữ nguyên quan hệ gốc nếu ảnh không đổi, không thì ghi ảnh mới (xl/media) + <picture r:id>
+    {
+      const oldRid = /r:id="([^"]+)"/.exec(preserved.picture?.[0] ?? '')?.[1];
+      if (!(sd.bg && oldRid && sd.bg.rid === oldRid && sRels[oldRid])) {
+        if (oldRid && sRels[oldRid]) { dropMedia.add(joinPath(path, sRels[oldRid].target)); delete sRels[oldRid]; } // ảnh cũ có thể dùng chung → cuối cùng mới bỏ tệp nếu không còn ai dùng
+        delete preserved.picture;
+        const m = sd.bg ? /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(sd.bg.src) : null;
+        if (m) {
+          const ext = Object.entries(MIME_EXT).find(([, v]) => v === m[1])?.[0] ?? 'png';
+          const mp = freshPath(xlDir + 'media/', 'image', ext);
+          zip.file(mp, b64ToBytes(m[2])); ensureDefault(ext, m[1]);
+          const id = `rId${nextSRid++}`; sRels[id] = { type: REL('image'), target: relTarget(path, mp) };
+          preserved.picture = [`<picture r:id="${id}"/>`];
+        }
+      }
+    }
     // --- ghi chú (comments + vmlDrawing)
+    // nhận xét luồng: phần threadedComments (Excel 365) + chú thích thay thế trong comments.xml (tác giả "tc={id}") cho Excel cũ, LibreOffice
+    const threads = Object.entries(sd.cells).filter(([, c]) => c.cmt && !c.note).map(([a, c]) => [a, c.cmt!] as const);
+    {
+      const tcRelId = Object.keys(sRels).find((k) => sRels[k].type === REL_TC);
+      if (threads.length) {
+        const pid = (n: string) => { let g = personIds.get(n); if (!g) { g = newCmtId(); personIds.set(n, g); } return g; };
+        const uid = (id: string) => { let x = id; while (usedTcIds.has(x)) x = newCmtId(); usedTcIds.add(x); return x; };
+        const tm = (t: string) => (t.length === 16 ? t + ':00.00' : t);
+        const xml = threads.map(([a, t]) => {
+          const rid0 = uid(t.id); tcIdOf.set(t, rid0);
+          return `<threadedComment ref="${a}" dT="${esc(tm(t.time))}" personId="${pid(t.author)}" id="${rid0}"${t.done ? ' done="1"' : ''}><text>${escT(t.text)}</text></threadedComment>`
+            + t.replies.map((r) => `<threadedComment ref="${a}" dT="${esc(tm(r.time))}" personId="${pid(r.author)}" id="${uid(r.id)}" parentId="${rid0}"><text>${escT(r.text)}</text></threadedComment>`).join('');
+        }).join('');
+        const tPath = tcRelId ? joinPath(path, sRels[tcRelId].target) : freshPath(xlDir + 'threadedComments/', 'threadedComment', 'xml');
+        if (!tcRelId) sRels[`rId${nextSRid++}`] = { type: REL_TC, target: relTarget(path, tPath) };
+        put(tPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<ThreadedComments xmlns="${TC_NS}" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${xml}</ThreadedComments>`);
+        ensureOverride(tPath, 'application/vnd.ms-excel.threadedcomments+xml');
+      } else if (tcRelId) { const tPath = joinPath(path, sRels[tcRelId].target); zip.remove(tPath); removeOverride(tPath); delete sRels[tcRelId]; }
+    }
     const notes = Object.entries(sd.cells).filter(([, c]) => c.note).map(([a, c]) => [a, c.note!] as const);
     const cRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('comments'));
     const vRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('vmlDrawing'));
-    if (notes.length) {
+    if (notes.length || threads.length) {
       let cPath = cRelId ? joinPath(path, sRels[cRelId].target) : `${xlDir}comments${++commentsN}.xml`;
       let vPath = vRelId ? joinPath(path, sRels[vRelId].target) : freshPath(xlDir + 'drawings/', 'vmlDrawing', 'vml');
       if (!cRelId) { const id = `rId${nextSRid++}`; sRels[id] = { type: REL('comments'), target: relTarget(path, cPath) }; cPath = cPath; }
       if (!vRelId) { const id = `rId${nextSRid++}`; sRels[id] = { type: REL('vmlDrawing'), target: relTarget(path, vPath) }; preserved.legacyDrawing = [`<legacyDrawing r:id="${id}"/>`]; vPath = vPath; }
-      put(cPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>P.Office</author></authors><commentList>${notes.map(([a, n]) => `<comment ref="${a}" authorId="0"><text><r><rPr><sz val="9"/><rFont val="Tahoma"/></rPr><t${xmlSpace(n)}>${escT(n)}</t></r></text></comment>`).join('')}</commentList></comments>`);
-      put(vPath, vmlFor(notes.map(([a]) => parseAddr(a)!)));
+      const legacy = threads.map(([a, t], i) => {
+        const body = `[Nhận xét luồng]\n\nPhiên bản Excel của bạn đọc được nhận xét luồng này nhưng mọi chỉnh sửa sẽ bị bỏ khi mở bằng Excel mới hơn. Tìm hiểu thêm: https://go.microsoft.com/fwlink/?linkid=870924\n\nNhận xét:\n    ${t.text}` + t.replies.map((r) => `\nTrả lời:\n    ${r.text}`).join('');
+        return [a, body, i + 1] as const;
+      });
+      const all = [...notes.map(([a, n]) => [a, n, 0] as const), ...legacy].sort((x, y) => { const p = parseAddr(x[0])!, q = parseAddr(y[0])!; return p[0] - q[0] || p[1] - q[1]; });
+      put(cPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>P.Office</author>${threads.map(([, t]) => `<author>tc=${tcIdOf.get(t) ?? t.id}</author>`).join('')}</authors><commentList>${all.map(([a, n, au]) => `<comment ref="${a}" authorId="${au}"><text>${au ? `<t${xmlSpace(n)}>${escT(n)}</t>` : `<r><rPr><sz val="9"/><rFont val="Tahoma"/></rPr><t${xmlSpace(n)}>${escT(n)}</t></r>`}</text></comment>`).join('')}</commentList></comments>`);
+      put(vPath, vmlFor(all.map(([a]) => parseAddr(a)!)));
       ensureOverride(cPath, CT.comments); ensureDefault('vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing');
     } else if (cRelId) {
       // không còn ghi chú: bỏ phần comments và vml
@@ -1280,6 +1413,13 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     put(path, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet${nsFix}>${chunks.join('')}</worksheet>`);
     if (Object.keys(sRels).length) put(sRelsPath, relsXml(sRels)); else if (zip.file(sRelsPath)) zip.remove(sRelsPath);
   }
+  // --- người viết nhận xét luồng (xl/persons/person.xml, quan hệ từ workbook)
+  if (usedTcIds.size) {
+    put(personPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<personList xmlns="${TC_NS}" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${[...personIds].map(([n, id]) => `<person displayName="${esc(n)}" id="${id}" userId="${esc(n)}" providerId="None"/>`).join('')}</personList>`);
+    ensureOverride(personPath, 'application/vnd.ms-excel.person+xml');
+    if (!personRelKey) wbRels[`rId${nextRid++}`] = { type: REL_PERSON, target: relTarget(wbPath, personPath) };
+  } else if (personRelKey && !personsUsedBefore) { /* không có người viết nào: giữ nguyên */ }
+  else if (personRelKey) { zip.remove(personPath); removeOverride(personPath); delete wbRels[personRelKey]; }
   // --- xóa trang tính gốc không còn
   for (const o of origSheets) if (!usedOrig.has(o.rid) && wbRels[o.rid]) { const p = joinPath(wbPath, wbRels[o.rid].target); zip.remove(p); zip.remove(relsPath(p)); removeOverride(p); delete wbRels[o.rid]; }
   // --- siêu dữ liệu riêng P.Office (nét vẽ tay, hộp kiểm)
@@ -1290,7 +1430,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   }
   const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
   const metaPath = xlDir + 'poffice.json';
-  if (Object.keys(metaSheets).length) { put(metaPath, JSON.stringify({ app: 'P.Office Sheet', sheets: metaSheets })); ensureOverride(metaPath, 'application/json'); if (!metaKey) wbRels[`rId${nextRid++}`] = { type: PO_REL, target: relTarget(wbPath, metaPath) }; }
+  const metaViews = opts.views?.filter((v) => v.po).map(({ raw: _r, ...v }) => v) ?? [];
+  if (Object.keys(metaSheets).length || metaViews.length) { put(metaPath, JSON.stringify({ app: 'P.Office Sheet', sheets: metaSheets, ...(metaViews.length ? { views: metaViews } : {}) })); ensureOverride(metaPath, 'application/json'); if (!metaKey) wbRels[`rId${nextRid++}`] = { type: PO_REL, target: relTarget(wbPath, metaPath) }; }
   else if (metaKey) { zip.remove(metaPath); removeOverride(metaPath); delete wbRels[metaKey]; }
   // --- sổ mới: chủ đề Office mặc định (màu chủ đề của kiểu bảng, màu theo chủ đề) – đúng màu P.Office đã hiển thị
   if (!opts.keep) {
@@ -1318,6 +1459,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       if (w) wbParts.push(`<workbookProtection${w.hash ? ` workbookAlgorithmName="${w.hash.alg}" workbookHashValue="${w.hash.value}" workbookSaltValue="${w.hash.salt}" workbookSpinCount="${w.hash.spin}"` : w.pw ? ` workbookPassword="${w.pw}"` : ''} lockStructure="1"/>`);
     }
     else if (name === 'pivotCaches') { if (pivotCacheLines.length) wbParts.push(`<pivotCaches>${pivotCacheLines.join('')}</pivotCaches>`); }
+    else if (name === 'customWorkbookViews' && opts.views) { if (opts.views.length) wbParts.push(`<customWorkbookViews>${opts.views.map((v) => `<customWorkbookView name="${esc(v.name)}" guid="${esc(v.guid)}"${v.print ? '' : ' includePrintSettings="0"'}${v.hidden ? '' : ' includeHiddenRowCol="0"'} maximized="1" windowWidth="1440" windowHeight="800" activeSheetId="${sheetIdByName.get(v.active) ?? sheetIdByName.values().next().value ?? 1}"/>`).join('')}</customWorkbookViews>`); }
     else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
     else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));
   }
@@ -1337,6 +1479,14 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   const core = await text('docProps/core.xml');
   put('docProps/core.xml', core ? core.replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${now}$2`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(opts.title ?? '')}</dc:title><dc:creator>P.Office</dc:creator><cp:lastModifiedBy>P.Office</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);
   ensureOverride('docProps/core.xml', CT.core);
+  if (dropMedia.size) {
+    const relTexts = await Promise.all(Object.keys(zip.files).filter((n) => n.endsWith('.rels')).map((n) => zip.file(n)!.async('string')));
+    for (const mp of dropMedia) {
+      const tail = mp.split('/').slice(-2).join('/'); // "media/image3.png"
+      if (relTexts.some((t) => t.includes(tail + '"'))) continue;
+      zip.remove(mp); removeOverride(mp);
+    }
+  }
   put('[Content_Types].xml', ctXml);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }

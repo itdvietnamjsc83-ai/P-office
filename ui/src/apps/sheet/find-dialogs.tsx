@@ -86,7 +86,7 @@ export function FindReplaceDialog(p: {
           <label className="field-inline">Tìm theo:<select aria-label="Tìm theo" value={o.by} onChange={(e) => set({ by: e.target.value as FindOpts['by'] })}><option value="rows">Theo hàng</option><option value="cols">Theo cột</option></select></label>
           <label className="check"><input type="checkbox" checked={o.whole} onChange={(e) => set({ whole: e.target.checked })} /> Khớp toàn bộ nội dung ô</label>
           <label className="field-inline">Tìm trong:<select aria-label="Tìm trong" value={replace ? 'formulas' : o.look} onChange={(e) => set({ look: e.target.value as FindOpts['look'] })}>
-            <option value="formulas">Công thức</option>{!replace && <><option value="values">Giá trị</option><option value="notes">Ghi chú</option></>}
+            <option value="formulas">Công thức</option>{!replace && <><option value="values">Giá trị</option><option value="notes">Ghi chú</option><option value="comments">Nhận xét</option></>}
           </select></label>
         </div>
       )}
@@ -148,7 +148,7 @@ export function GoSpecialDialog(p: { onClose: () => void; onGo: (k: GsKind, o: G
     <Dialog title="Đi tới đặc biệt" onClose={p.onClose} width={520} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onGo(k, { types, levels, same })}>OK</button></>}>
       <div className="gs-cols" onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('label')) p.onGo(k, { types, levels, same }); }}>
         <fieldset><legend>Chọn</legend>
-          {R('notes', 'Ghi chú')}
+          {R('notes', 'Ghi chú, nhận xét')}
           {R('constants', 'Hằng số')}
           {R('formulas', 'Công thức')}
           {T('num', 'Số')}{T('text', 'Chữ')}{T('logical', 'Logic')}{T('err', 'Lỗi')}

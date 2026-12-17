@@ -38,7 +38,11 @@ export type StyleCat = 'num' | 'align' | 'font' | 'border' | 'fill' | 'prot';
 /** Kiểu ô có tên: builtin = builtinId của Excel (kiểu dựng sẵn); inc = các nhóm định dạng kiểu bao gồm; s = định dạng của kiểu */
 export type NamedStyle = { name: string; builtin?: number; inc: StyleCat[]; s: Style };
 /** v: nội dung thô ('=...' là công thức); cv: giá trị đã tính đọc từ tệp (dùng khi hàm chưa hỗ trợ) */
-export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string };
+/** Nhận xét luồng (Excel 365 threaded comments): bài gốc + trả lời; done = đã giải quyết */
+export type CmtPost = { id: string; author: string; time: string; text: string };
+export type Thread = CmtPost & { done?: boolean; replies: CmtPost[] };
+export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string; cmt?: Thread };
+export const newCmtId = () => '{' + (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2) + '-' + Date.now().toString(16)).toUpperCase() + '}';
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
 /** Thao tác cho phép khi trang được bảo vệ (tên thuộc tính của <sheetProtection> trong XLSX) */
 export type ProtKey = 'selectLockedCells' | 'selectUnlockedCells' | 'formatCells' | 'formatColumns' | 'formatRows' | 'insertColumns' | 'insertRows' | 'insertHyperlinks' | 'deleteColumns' | 'deleteRows' | 'sort' | 'autoFilter' | 'pivotTables' | 'objects' | 'scenarios';
@@ -150,9 +154,16 @@ export type SheetData = {
   view?: { gridlines?: boolean; zoom?: number };
   /** quy tắc XLSX chưa ánh xạ được vào mô hình, giữ nguyên dạng XML để ghi lại */
   raw?: { cf?: string[]; dv?: string[] };
+  /** Ảnh nền trang tính (Bố cục trang › Nền): lát kín từ ô A1, chỉ hiện trên màn hình, không in; rid = quan hệ gốc trong tệp */
+  bg?: { src: string; w: number; h: number; rid?: string };
   /** phần XLSX chưa hỗ trợ của trang tính này (giữ nguyên khi lưu) */
   extra?: string[];
 };
+
+/** Dạng xem tùy chỉnh (Xem › Dạng xem tùy chỉnh) như Excel: ảnh chụp thiết lập hiển thị (và tùy chọn: thiết đặt in;
+    hàng/cột ẩn + lọc) của từng trang tính. raw: XML customSheetView gốc của Excel theo trang (ghi lại nguyên văn). */
+export type CvSnap = { zoom?: number; freeze?: { r: number; c: number } | null; sel?: string; grid?: boolean; hidRows?: number[]; hidCols?: number[]; filter?: SheetData['filter'] | null; setup?: Setup; breaks?: SheetData['breaks'] | null };
+export type CustomView = { guid: string; name: string; active: string; print: boolean; hidden: boolean; sheets: Record<string, CvSnap>; raw?: Record<string, string>; /** tạo trong P.Office: ảnh chụp đầy đủ (lưu thêm ở poffice.json) */ po?: boolean };
 
 /** Phông mặc định của sổ mới tạo trong P.Office (sổ mở từ tệp dùng phông Normal của tệp) */
 export const DEF_FONT = { name: 'Arial', size: 11 };
