@@ -339,6 +339,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (ml !== undefined && o.numId === undefined) ind += ` w:left="${ptToTw(ml)}"`;
     if (mr !== undefined) ind += ` w:right="${ptToTw(mr)}"`;
     if (ti !== undefined && o.numId === undefined) ind += ti < 0 ? ` w:hanging="${ptToTw(-ti)}"` : ` w:firstLine="${ptToTw(ti)}"`;
+    if (o.numId !== undefined && el.dataset.lt) ind += ` w:left="${el.dataset.lt}" w:hanging="${el.dataset.lh ?? 0}"`; // mục danh sách đã chỉnh vị trí số/chữ
     if (ind) x += `<w:ind${ind}/>`;
     if (el.getAttribute('data-csp') === '1') x += '<w:contextualSpacing/>';
     const ta = st?.textAlign || el.getAttribute('align');
