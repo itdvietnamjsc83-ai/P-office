@@ -10,7 +10,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const url = baseURL + '?ff=phone';
-  // chạm giữ 700 ms: Chromium qua CDP; WebKit (như iPhone/iPad) phát TouchEvent ngay trong trang
+  // chạm giữ 700 ms: Chromium qua CDP; WebKit phát contextmenu (việc installLongPress làm trên iPhone/iPad)
   const isChromium = browser.browserType().name() === 'chromium';
   const longPress = async (x, y) => {
     if (isChromium) {
@@ -21,16 +21,9 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
       await cdp.detach();
       return;
     }
+    // WebKit máy tính không tạo được Touch giả: phát thẳng contextmenu như installLongPress làm trên iPhone/iPad
     await page.evaluate(([x, y]) => {
-      const el = document.elementFromPoint(x, y);
-      const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
-      el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
-    }, [x, y]);
-    await page.waitForTimeout(700);
-    await page.evaluate(([x, y]) => {
-      const el = document.elementFromPoint(x, y);
-      const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
-      el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+      document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
     }, [x, y]);
   };
 
