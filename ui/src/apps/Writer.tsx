@@ -970,16 +970,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           .filter((b) => !b.closest('td, th, .pg-gap, .shape, .txbox, [contenteditable="false"]') && !b.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'));
         const out: { y: number; x: number; w: number }[] = [];
         const x = (er.left - hr.left) / z + ed.clientLeft, w = ed.clientWidth;
-        let lastBottom = -1, lastPg = -1;
+        let lastBottom = -1, lastPg = -1, lastMb = 0;
         const pgOf = (y: number) => (host === flowRef.current ? pageAtY(y) : 0);
         blocks.forEach((b, i) => {
           const r = b.getBoundingClientRect(); if (!r.height) return;
           const top = (r.top - hr.top) / z, bot = (r.bottom - hr.top) / z, pg = pgOf(top);
-          // MỘT vạch giữa hai đoạn cùng trang: ở giữa chân đoạn trên và đỉnh đoạn dưới (có giãn đoạn thì nằm giữa khoảng cách);
-          // đoạn đầu trang: vạch ở đỉnh đoạn, đoạn cuối trang: thêm vạch ở chân đoạn
-          if (lastBottom >= 0 && pg === lastPg && top >= lastBottom - 0.5) out.push({ y: (lastBottom + top) / 2, x, w });
+          // MỘT vạch giữa hai đoạn cùng trang, như Word: sát chân đoạn trên cộng đúng khoảng "Sau" của đoạn trên (khoảng "Trước"
+          // của đoạn dưới nằm phía dưới vạch) – góp ý 18/12: đoạn dưới Trước 48 pt, đoạn trên Sau 6 pt → vạch cách chân đoạn trên 6 pt.
+          // Đoạn đầu trang: vạch ở đỉnh đoạn, đoạn cuối trang: thêm vạch ở chân đoạn
+          if (lastBottom >= 0 && pg === lastPg && top >= lastBottom - 0.5) out.push({ y: Math.min(top, lastBottom + lastMb), x, w });
           else { if (lastBottom >= 0) out.push({ y: lastBottom, x, w }); out.push({ y: top, x, w }); }
           lastBottom = bot; lastPg = pgOf(bot - 0.5); // đoạn vắt qua trang: tính theo trang của chân đoạn
+          lastMb = parseFloat(getComputedStyle(b).marginBottom) || 0;
           if (i === blocks.length - 1) out.push({ y: bot, x, w });
         });
         return out;
