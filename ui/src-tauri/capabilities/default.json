@@ -10,7 +10,8 @@
   "windows": [
     "main",
     "w*",
-    "print-*"
+    "print-*",
+    "show-*"
   ],
   "permissions": [
     "core:default",

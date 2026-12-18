@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { AudienceShow } from './apps/slide/SlideShow';
 import { applyUiScale, runPrintWindow } from './shell/desktop';
 import { installMacHomeEnd } from './shell/mac-keys';
 import { installHairline } from './shell/hairline';
@@ -8,5 +9,8 @@ import './styles.css';
 
 // Bản cài đặt: cửa sổ in riêng (#__print:<mã>[;view]) chỉ hiển thị tài liệu in rồi gọi hộp thoại in
 const pr = /^#__print:(.+)$/.exec(location.hash);
+const sh = /^#__show:([\w-]+)$/.exec(location.hash);
 if (pr) void runPrintWindow(pr[1]);
+// cửa sổ khán giả của trình chiếu hai màn hình
+else if (sh) { document.title = 'P.Office – Trình chiếu'; createRoot(document.getElementById('root')!).render(<AudienceShow id={sh[1]} />); }
 else { applySpellPref(); applyUiScale(); installHairline(); installMacHomeEnd(); window.addEventListener('storage', (e) => { if (e.key === 'poffice.uiScale') applyUiScale(); }); createRoot(document.getElementById('root')!).render(<App />); }

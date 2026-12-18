@@ -280,6 +280,18 @@ export function stepUiScale(d: 1 | -1 | 0) {
   const cur = uiScale(), i = UI_SCALES.indexOf(cur);
   setUiScale(d === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, i + d))]);
 }
+/** Toàn màn hình cho trình chiếu: trả về hàm trả lại trạng thái cũ. */
+export function enterShowFullscreen(): () => void {
+  const w = tauri()?.window.getCurrentWindow();
+  let entered = false;
+  if (w) {
+    void w.isFullscreen().then((f) => { if (!f) { entered = true; void w.setFullscreen(true); } }).catch(() => undefined);
+    return () => { if (entered) void w.setFullscreen(false).catch(() => undefined); };
+  }
+  const de = document.documentElement;
+  if (!document.fullscreenElement && de.requestFullscreen) { entered = true; void de.requestFullscreen().catch(() => { entered = false; }); }
+  return () => { if (entered && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); };
+}
 export async function toggleFullscreen() {
   const w = tauri()?.window.getCurrentWindow(); if (!w) return;
   await w.setFullscreen(!(await w.isFullscreen()));

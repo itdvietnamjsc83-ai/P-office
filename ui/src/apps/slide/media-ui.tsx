@@ -90,7 +90,8 @@ const REG = new Map<string, MediaApi>();
 export const mediaApi = (scope: 'edit' | 'show', id: string) => REG.get(scope + ':' + id);
 const ping = () => window.dispatchEvent(new Event('po-media'));
 /** âm thanh Phát qua các trang chiếu: trình chiếu giữ phần tử riêng không theo trang */
-export const SHOW_HOOK: { across?: (sh: Shape, play: boolean) => void } = {};
+/** silent: cửa sổ người thuyết trình khi có màn hình khán giả – không phát tiếng hai lần */
+export const SHOW_HOOK: { across?: (sh: Shape, play: boolean) => void; silent?: boolean } = {};
 
 export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boolean; scale: number; slide: { w: number; h: number } }) {
   const { sh } = p; const m = sh.media!;
@@ -115,7 +116,7 @@ export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boole
     const el = ref.current; if (!el) return;
     const en = endOf(el);
     if (el.currentTime < st - 0.01 || (en && el.currentTime >= en - 0.05) || el.ended) el.currentTime = st;
-    el.volume = Math.max(0, Math.min(1, m.vol / 100)); el.muted = !!m.mute || muted;
+    el.volume = Math.max(0, Math.min(1, m.vol / 100)); el.muted = !!m.mute || muted || !!SHOW_HOOK.silent;
     void el.play().catch((e: unknown) => { if ((e as { name?: string })?.name === 'NotSupportedError' || el.error) cannotPlay(m, sh.name); });
   };
   api.current.pause = () => { if (across) { SHOW_HOOK.across?.(sh, false); return; } ref.current?.pause(); };

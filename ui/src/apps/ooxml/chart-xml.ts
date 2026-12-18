@@ -5,7 +5,7 @@
    kèm bộ đệm; không có refs → ghi strLit/numLit (dữ liệu nhúng).
    ===================================================================== */
 import { at, atn, escT, kid, kids, parseXml } from '../writer/docx-common';
-import type { ChartSpec, ChartType } from '../writer/chart';
+import type { ChartFx, ChartSpec, ChartType } from '../writer/chart';
 
 export const CHART_CT = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 export const CHART_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
@@ -97,8 +97,51 @@ export function readChartX(xml: string): { spec: ChartSpec; refs?: ChartRefs } |
     const legend = kid(chartEl, 'legend');
     const pos = at(kid(legend, 'legendPos'), 'val');
     const spec: ChartSpec = { type, title, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
+    const fx = readFx(d, el, type);
+    if (fx) spec.fx = fx;
     const refs = refSer.length === series.length ? { cat: catF, ser: refSer } : undefined;
     return { spec, refs };
   } catch { return null; }
+}
+/** Màu tô đặc (srgbClr) của spPr; noFill → 'none'. */
+const fillOfSp = (sp: Element | null): string | undefined => {
+  if (!sp) return undefined;
+  if (kid(sp, 'noFill')) return 'none';
+  const c = kid(kid(sp, 'solidFill'), 'srgbClr');
+  return c ? '#' + (at(c, 'val') ?? '000000') : undefined;
+};
+const szOf = (txPr: Element | null) => { const r = txPr?.getElementsByTagNameNS('*', 'defRPr')[0]; const s = r ? atn(r, 'sz') : undefined; return s ? s / 100 : undefined; };
+const clrOf = (txPr: Element | null) => { const r = txPr?.getElementsByTagNameNS('*', 'defRPr')[0]; const c = r ? kid(kid(r, 'solidFill'), 'srgbClr') : null; return c ? '#' + at(c, 'val') : undefined; };
+
+/** Định dạng biểu đồ trong tệp Office: màu chuỗi/điểm, cột chồng ngang, trục giá trị ẩn, lỗ vành khuyên, nền, cỡ chữ, nhãn dữ liệu. */
+function readFx(d: Element, el: Element, type: ChartType): ChartFx | undefined {
+  const fx: ChartFx = {};
+  const sers = kids(el, 'ser');
+  const colors = sers.map((s) => { const f = fillOfSp(kid(s, 'spPr')); return f && f !== 'none' ? f : null; });
+  if (colors.some(Boolean)) fx.colors = colors;
+  if (type === 'pie' || type === 'donut') {
+    const pts: (string | null)[] = [];
+    for (const dp of kids(sers[0] ?? null, 'dPt')) { const i = atn(kid(dp, 'idx'), 'val') ?? pts.length; const f = fillOfSp(kid(dp, 'spPr')); pts[i] = f && f !== 'none' ? f : null; }
+    if (pts.some(Boolean)) fx.ptColors = Array.from(pts, (x) => x ?? null);
+    const hs = atn(kid(el, 'holeSize'), 'val'); if (type === 'donut') fx.hole = hs ?? 50;
+    fx.noTotal = true;
+  }
+  if (type === 'bar' && /stacked/.test(at(kid(el, 'grouping'), 'val') ?? '')) fx.stack = true;
+  const gw = atn(kid(el, 'gapWidth'), 'val'); if (gw != null) fx.gap = gw;
+  const plot = el.parentElement;
+  const valAx = plot ? kid(plot, 'valAx') : null;
+  if (valAx && at(kid(valAx, 'delete'), 'val') === '1') fx.noValAx = true;
+  const bg = fillOfSp(kids(d, 'spPr')[0] ?? null); if (bg) fx.bg = bg;
+  const catAx = plot ? kid(plot, 'catAx') : null;
+  const fs = szOf(kid(catAx, 'txPr')) ?? szOf(kid(kid(d, 'chart') ? kid(d, 'chart') : null, 'legend') ? kid(kid(kid(d, 'chart'), 'legend'), 'txPr') : null) ?? szOf(kid(d, 'txPr'));
+  if (fs) fx.fs = fs * (96 / 72);
+  const ink = clrOf(kid(catAx, 'txPr')) ?? clrOf(kid(kid(kid(d, 'chart'), 'legend'), 'txPr')); if (ink) fx.ink = ink;
+  const dl = sers.map((s) => kid(s, 'dLbls')).find(Boolean) ?? kid(el, 'dLbls');
+  if (dl) {
+    const lc = clrOf(kid(dl, 'txPr')); if (lc) fx.lblColor = lc;
+    if (/;;;?$|^0;;;/.test(at(kid(dl, 'numFmt'), 'formatCode') ?? '')) fx.lblHideZero = true;
+    if (at(kid(dl, 'dLblPos'), 'val') === 'ctr') fx.lblCtr = true;
+  }
+  return Object.keys(fx).length ? fx : undefined;
 }
 export const readChart = (xml: string): ChartSpec | null => readChartX(xml)?.spec ?? null;
