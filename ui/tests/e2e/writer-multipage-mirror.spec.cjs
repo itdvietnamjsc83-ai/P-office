@@ -45,7 +45,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     const cells = [...document.querySelectorAll('.mp-mirror > .mp-cell:not(.cover)')];
     const cell = cells[k]; if (!cell) return { real, mir: null };
     cell.scrollIntoView({ block: 'center' });
-    const cs = cell.querySelector('.body-sec');
+    const cs = cell.querySelector('.mpm-sec');
     const mir = cs ? collect(cs.querySelector('.body-ed'), cs.querySelectorAll(':scope > .sheet')[k], cell.getBoundingClientRect()) : [];
     return { real, mir };
   }, k);
@@ -70,7 +70,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     await W.settle(page, 150);
     const { real, mir } = await pageLines(k);
     expect.ok(real.length > 0, `trang ${k + 1} có chữ (${real.length}, bản sao ${mir && mir.length})`);
-    expect.deepEqual(mir, real, `trang ${k + 1}: bản sao khác tài liệu thật`);
+    // WebKit làm tròn điểm ảnh khác nhau giữa bản sao và bản thật khi thu nhỏ → cho lệch ≤ 3 px (ở 100%), cùng chữ, cùng thứ tự
+    const near = (a, b) => { const [x1, y1, t1] = a.split(','), [x2, y2, t2] = b.split(','); return t1 === t2 && Math.abs(x1 - x2) <= 3 && Math.abs(y1 - y2) <= 3; };
+    const bad = real.map((r, i) => (mir[i] && near(r, mir[i]) ? null : `${r} ≠ ${mir[i]}`)).filter(Boolean);
+    expect.ok(mir.length === real.length && !bad.length, `trang ${k + 1}: bản sao khác tài liệu thật (${mir.length}/${real.length} dòng) ${bad.slice(0, 3).join(' | ')}`);
   }
 
   step('Bấm vào chữ ở trang 3 → về một cột cùng mức 50%, con trỏ đặt tại đoạn vừa bấm; gõ được');

@@ -2115,6 +2115,7 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .mp-wrap.mirrored { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
 .mp-mirror { display: grid; justify-content: center; align-items: start; cursor: text; }
 .mp-mirror .mp-cell { position: relative; overflow: hidden; }
+.mpm-sec .body-flow { position: relative; z-index: 2; background: transparent; box-shadow: none; min-height: 100%; box-sizing: border-box; }
 .mp-mirror .mp-cell.cover > .page { box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 @media print { .mp-mirror { display: none !important; } .mp-wrap.mirrored { position: static; visibility: visible; } }
 .writer-scroll.mir > .ruler { visibility: hidden; }
