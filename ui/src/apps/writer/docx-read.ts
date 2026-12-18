@@ -135,6 +135,8 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   const caps = kid(rPr, 'caps'); if (caps) css['text-transform'] = onOff(caps) ? 'uppercase' : 'none';
   const sc = kid(rPr, 'smallCaps'); if (sc) css['font-variant'] = onOff(sc) ? 'small-caps' : 'normal';
   const sp = atn(kid(rPr, 'spacing'), 'val'); if (sp) css['letter-spacing'] = twToPt(sp) + 'pt';
+  // co cặp chữ: Word chỉ co khi bật w:kern (cỡ chữ ≥ ngưỡng); mặc định vùng soạn thảo tắt (styles.css .ed)
+  const kn = kid(rPr, 'kern'); if (kn) { const v = atn(kn, 'val') ?? 0; const fs = atn(kid(rPr, 'sz'), 'val'); css['font-kerning'] = v > 0 && (!fs || fs >= v) ? 'normal' : 'none'; }
   const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
 }
 function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, rPr: Element | null, base: RunCss): RunCss {
@@ -723,10 +725,10 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   for (const [k, v] of Object.entries(base)) if (normBase[k] !== v) pRun[k] = v;
   // đề mục/tiêu đề: giao diện đã có kiểu riêng → chỉ giữ màu
   if (info.tag !== 'p') for (const k of Object.keys(pRun)) if (k !== 'color') delete pRun[k];
-  // Chiều cao dòng như Word: mỗi dòng cao theo chữ lớn nhất TRÊN dòng đó, dòng cuối tính cả dấu đoạn. Trình duyệt luôn cộng
+  // Chiều cao dòng như Word: mỗi dòng cao theo chữ lớn nhất TRÊN dòng đó. Dấu đoạn chỉ quyết định chiều cao đoạn RỖNG – đoạn có
+  // chữ thì Word không giãn dòng cuối theo cỡ dấu đoạn (đo trên Word: ô bảng chữ 12, dấu đoạn 13 vẫn cao đúng n × dòng 12). Trình duyệt luôn cộng
   // thêm "strut" theo cỡ chữ của thẻ đoạn (= cỡ Normal) → đoạn toàn chữ nhỏ (bảng cỡ 11 trong tài liệu cỡ 13, hàng "(1) (2)…")
   // bị giãn dòng, bảng dài hơn Word. Đặt cỡ thẻ đoạn = cỡ nhỏ nhất của đoạn (chữ vẫn giữ cỡ riêng qua khung bọc);
-  // dấu đoạn lớn hơn cỡ đó → khối rỗng cỡ dấu đoạn ở cuối dòng cuối (data-mfs, ::after trong styles.css).
   let runBase = base;
   if (info.tag === 'p') {
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
@@ -748,7 +750,6 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
       info.css['font-size'] = strut + 'pt';
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
-      if (mark > strut + 0.01) { info.css['--mfs'] = mark + 'pt'; info.attrs['data-mfs'] = '1'; }
     }
   }
   const pr = runCssToHtml(pRun);

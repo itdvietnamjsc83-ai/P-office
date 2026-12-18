@@ -631,7 +631,10 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     let hn = 0; while (hn < rows.length && (rows[hn].parentElement?.tagName === 'THEAD' || (rows[hn].cells.length > 0 && Array.from(rows[hn].cells).every((c) => c.dataset.hdr === '1')))) hn++;
     if (hn >= rows.length) hn = 0;
     const hdr = rows.slice(0, hn);
-    const okBefore = rows.map((_, i) => i > hn || i === 0); // không ngắt giữa/ngay sau hàng tiêu đề
+    // không ngắt giữa các hàng tiêu đề. Ngay sau hàng tiêu đề thì Word cho ngắt (đề mục "giữ với đoạn sau" + hàng tiêu đề ở cuối
+    // trang, trang sau lặp tiêu đề rồi tới hàng 1) – trừ khi bảng đã đứng đầu trang (trang chỉ có hàng tiêu đề)
+    const atPageTop = (y: number) => { const pg = G.at(y); return y <= G.top(pg) + T(pg) + 1; };
+    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift)));
     const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
     rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
