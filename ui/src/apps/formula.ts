@@ -420,16 +420,26 @@ const num = (v: Arg | undefined): number => {
   if (v === '') return 0;
   const d = parseDate(v);
   if (d !== null) return d;
-  const n = Number(v.replace(/\s/g, ''));
+  let n = Number(v.replace(/\s/g, ''));
+  // chữ số kiểu Việt Nam "0,956" / "1.234,5" (do & hay CONCATENATE ghép ra) vẫn đổi lại được thành số
+  if (isNaN(n) && /^\s*-?[\d.]*\d,\d+\s*$/.test(v)) n = Number(v.replace(/\s|\./g, '').replace(',', '.'));
   if (isNaN(n)) throw new FErr('#VALUE!');
   return n;
 };
+/** đổi mã định dạng kiểu Việt Nam sang mã chuẩn (đổi chỗ "." và ","), bỏ qua phần trong nháy kép, ngoặc vuông, sau dấu \ */
+const viCode = (c: string): string => /[dmyhs]/i.test(c.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')) ? c : c.replace(/("[^"]*"|\[[^\]]*\]|\\.)|([.,])/g, (m, keep: string, sep: string) => keep ?? (sep === '.' ? ',' : '.'));
 const str = (v: Arg | undefined): string => {
   if (v === undefined) return '';
   if (isErr(v)) raise(v);
   if (isArr(v)) return str(v[0]);
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  // số đổi thành chữ (&, CONCATENATE…) như Excel tiếng Việt: 15 chữ số có nghĩa, dấu thập phân là dấu phẩy (0,956)
+  if (typeof v === 'number') return numText(v);
   return String(v);
+};
+export const numText = (v: number): string => {
+  if (!isFinite(v)) return String(v);
+  return String(Number(v.toPrecision(15))).replace('.', ',');
 };
 const truthy = (v: Arg | undefined): boolean => {
   if (isErr(v)) raise(v);
@@ -713,7 +723,8 @@ const FN: Record<string, Fn> = {
   UPPER: (a) => str(a[0]).toLocaleUpperCase('vi'),
   LOWER: (a) => str(a[0]).toLocaleLowerCase('vi'),
   PROPER: (a) => str(a[0]).toLocaleLowerCase('vi').replace(/(^|[^\p{L}])(\p{L})/gu, (_, p: string, c: string) => p + c.toLocaleUpperCase('vi')),
-  TEXT: (a) => { const v = a[0]; const code = str(a[1]); if (typeof v === 'string' && isNaN(Number(v)) && parseDate(v) === null) return v; return formatCode(num(v), code); },
+  // mã định dạng trong TEXT theo Excel tiếng Việt: "." là phân cách hàng nghìn, "," là dấu thập phân (TEXT(x;"#.##0,0")) – tệp lập ở Excel tiếng Việt
+  TEXT: (a) => { const v = a[0]; const code = viCode(str(a[1])); if (typeof v === 'string' && isNaN(Number(v)) && parseDate(v) === null) return v; return formatCode(num(v), code); },
   VALUE: (a) => num(str(a[0]).replace(/\./g, '').replace(',', '.').replace(/[^\d.\-eE]/g, '') === '' ? a[0] : str(a[0]).replace(/[^\d,.\-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')),
   SUBSTITUTE: (a) => {
     const s = str(a[0]), o = str(a[1]), n = str(a[2]);
@@ -1205,7 +1216,7 @@ export function getValue(book: Book, sheet: number, a: string, visiting = new Se
   const key = sheet + '!' + a;
   const m = memoOf(book);
   const hit = m.vals.get(key);
-  if (hit !== undefined) { if (hit instanceof ErrV) throw new FErr(hit.e); return hit; }
+  if (hit !== undefined) { if (hit instanceof ErrV) throw new FErr(hit.e); if (hit === '' && book.raw(sheet, a) === '') BLANK_HITS++; return hit; }
   if (visiting.size === 0) {
     // lời gọi gốc (vẽ ô, thanh trạng thái…): nếu chuỗi phụ thuộc sâu hàng chục nghìn ô (cộng dồn) làm tràn ngăn xếp
     // thì tính trước các ô công thức theo thứ tự hàng (ô trên có kết quả trước) rồi tính lại – như Excel tính theo chuỗi
@@ -1241,9 +1252,13 @@ function calcValue(book: Book, sheet: number, a: string, visiting: Set<string>, 
   m.vals.set(key, v);
   return v;
 }
+/** công thức có thể ra chữ rỗng thật: chuỗi, phép &, hàm chữ, hàm thông tin/tra cứu trả chữ */
+/** số lần đọc trúng ô trống thật (không phải ô có công thức ra "") */
+let BLANK_HITS = 0;
+const TEXTY = /["&]|\b(T|TEXT|TEXTJOIN|CONCAT|CONCATENATE|LEFT|RIGHT|MID|LEFTB|RIGHTB|MIDB|TRIM|CLEAN|SUBSTITUTE|REPLACE|UPPER|LOWER|PROPER|REPT|CHAR|UNICHAR|FIXED|DOLLAR|FORMULATEXT|CELL|INFO|HYPERLINK|TEXTBEFORE|TEXTAFTER|NUMBERVALUE|ENCODEURL)\s*\(/i;
 function calcRaw(book: Book, sheet: number, a: string, visiting: Set<string>, key: string, m: Memo): Val {
   const raw = book.raw(sheet, a);
-  if (raw === '') return '';
+  if (raw === '') { BLANK_HITS++; return ''; }
   if (!raw.startsWith('=')) {
     if (raw.startsWith("'")) return raw.slice(1);
     const n = Number(raw);
@@ -1256,7 +1271,12 @@ function calcRaw(book: Book, sheet: number, a: string, visiting: Set<string>, ke
   if (visiting.has(key)) throw new FErr('#CIRC!');
   visiting.add(key);
   try {
-    return evaluate(raw.slice(1), book, sheet, visiting, a);
+    const b0 = BLANK_HITS;
+    const v = evaluate(raw.slice(1), book, sheet, visiting, a);
+    // Như Excel: công thức trả về một ô TRỐNG (=A1, =IF(…,$N8,…), tra cứu ra ô trống) cho 0, không phải chữ rỗng.
+    // Chỉ chữ rỗng thật ("" , phép &, hàm chữ, ô khác có công thức ra "") mới giữ "".
+    if (v === '' && BLANK_HITS > b0 && !TEXTY.test(raw)) return 0;
+    return v;
   } catch (e) {
     // lỗi công thức (#N/A, #DIV/0!…) cũng nhớ; vòng lặp (#CIRC!) chỉ nhớ ở ô gốc của vòng
     if (e instanceof FErr && e.message !== '#NAME?' && (e.message !== '#CIRC!' || visiting.size === 1)) m.vals.set(key, new ErrV(e.message));

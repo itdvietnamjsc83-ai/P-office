@@ -946,7 +946,7 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
   }
   instr = instr.trim();
   // trường mục lục gói gọn trong một đoạn (tệp chưa cập nhật mục lục: chỉ có chữ giữ chỗ) cũng là mục lục, kết thúc ngay đoạn này
-  if (!/^TOC\b/i.test(instr) || pre) return null;
+  if (!/^TOC\b/i.test(instr) || pre || (depth === 0 && /\\c\b/.test(instr))) return null; // danh mục \c gói một đoạn: đường đọc trường riêng (data-tof)
   let last = i;
   for (let j = i + 1; j < nodes.length && depth > 0; j++) {
     for (const x of fieldEls(nodes[j])) { const t = at(x, 'fldCharType'); if (t === 'begin') depth++; else if (t === 'end') depth--; }
