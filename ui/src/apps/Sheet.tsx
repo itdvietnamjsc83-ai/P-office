@@ -29,7 +29,7 @@ import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon, WinLoss
 import { IS_MAC } from '../shell/shortcuts';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
-import { addr, carryMemo, colName, display, getValue, inheritFmt, normalizeFormula, parseAddr, renameStructured, shiftFormula, shiftRefs, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, type Book, type TableRef } from './formula';
+import { addr, carryMemo, colName, display, getValue, inheritFmt, normalizeFormula, parseAddr, renameStructured, shiftFormula, shiftRefs, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
 import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx } from './sheet/cf';
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
 import { cowEdit, diffCells } from './sheet/cow';
@@ -57,7 +57,20 @@ import { touchedKeys } from './sheet/cow';
 import { REF_COLORS, balanceParens, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
 import type { AppProps } from './Writer';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
-import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode } from './sheet/xlsx';
+import { isCfb } from './ooxml/cfb';
+import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type XlsxFile } from './sheet/xlsx';
+/** Đặt vị trí cuộn (--sl/--st) CHỈ cho các phần tử dùng nó (khung trang theo ngăn cố định, bản sao ô gộp vắt ngăn):
+    đặt trên cả lưới thì biến kế thừa xuống hàng nghìn ô → tính lại kiểu toàn lưới mỗi lần cuộn (cuộn giật) */
+function scrollVars(g: HTMLElement, el: { scrollLeft: number; scrollTop: number }, z: number) {
+  const l = el.scrollLeft / z + 'px', t = el.scrollTop / z + 'px';
+  g.querySelectorAll<HTMLElement>('.pb-q, .mg-fz').forEach((x) => { if (x.style.getPropertyValue('--sl') !== l) x.style.setProperty('--sl', l); if (x.style.getPropertyValue('--st') !== t) x.style.setProperty('--st', t); });
+}
+/** Tra giá trị lưu sẵn của sổ ngoài: null = tệp không có trang đó (#REF!), undefined = ô trống */
+const extLookup = (ext: NonNullable<XlsxFile['ext']>): NonNullable<Book['external']> => (name, a) => {
+  const S = ext[name.toLowerCase()]; if (!S) return null;
+  const v = S[a]; if (v === undefined) return undefined;
+  return typeof v === 'object' ? new ErrV(v.err) : v;
+};
 import { FormatCellsDialog, type FmtTab, type FormatResult, type BorderInit, type BorderPos, type Line } from './sheet/format-dialog';
 import { BORDER_DASH, borderCss, cellBgImage, innerTextCss, textDeco } from './sheet/style-css';
 import { catOf, DATE_TYPES } from './sheet/numcats';
@@ -139,6 +152,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* ---------- tệp thật ---------- */
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
   const [keep, setKeep] = useState<ArrayBuffer | undefined>();
+  /** giá trị lưu sẵn của sổ ngoài ('[n]Trang'!A1) đọc từ tệp */
+  const extRef = useRef<XlsxFile['ext']>();
   const [unsupported, setUnsupported] = useState<string[]>([]);
   const [loading, setLoading] = useState(!!initialFile);
   const [savedBook, setSavedBook] = useState<SheetData[] | null>(null);
@@ -389,13 +404,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const on = () => {
       lastScroll.current = { top: el.scrollTop, left: el.scrollLeft };
       // vị trí cuộn (theo tọa độ trong lưới đã thu phóng) cho các lớp đi cùng ngăn cố định: khung vùng in, ô gộp vắt qua ngăn
-      const g = gridRef.current; if (g) { const z = (zoomRef.current || 100) / 100; g.style.setProperty('--sl', el.scrollLeft / z + 'px'); g.style.setProperty('--st', el.scrollTop / z + 'px'); } cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setVp({ top: el.scrollTop, left: el.scrollLeft, h: el.clientHeight, w: el.clientWidth })); };
+      const g = gridRef.current; if (g) scrollVars(g, el, (zoomRef.current || 100) / 100); cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setVp({ top: el.scrollTop, left: el.scrollLeft, h: el.clientHeight, w: el.clientWidth })); };
     on();
     el.addEventListener('scroll', on, { passive: true });
     const ro = new ResizeObserver(on); ro.observe(el);
     return () => { cancelAnimationFrame(raf); el.removeEventListener('scroll', on); ro.disconnect(); };
   }, [!!sheet.split, view]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { const el = gridRef.current?.parentElement, g = gridRef.current; if (el && g) { g.style.setProperty('--sl', el.scrollLeft / (zoom / 100) + 'px'); g.style.setProperty('--st', el.scrollTop / (zoom / 100) + 'px'); } }, [zoom, active]);
+  // mỗi lần vẽ lại: phần tử mới của lớp khung trang/ô gộp vắt ngăn cũng có vị trí cuộn
+  // (lấy vị trí cuộn đã nhớ – đọc scrollLeft ngay sau khi vẽ lại buộc trình duyệt tính bố cục sớm)
+  useLayoutEffect(() => { const g = gridRef.current; if (g) scrollVars(g, { scrollLeft: lastScroll.current.left, scrollTop: lastScroll.current.top }, zoom / 100); });
   const grouped = group.length > 1;
   // Sổ cho bộ tính công thức. Khi chỉ đổi nội dung ô (cùng tên trang, cùng tên vùng), chuyển kết quả đã tính sang sổ mới
   // và chỉ tính lại các ô bị ảnh hưởng (như Excel) – không tính lại cả sổ hàng trăm nghìn công thức sau mỗi lần gõ.
@@ -422,7 +439,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (S.rowH?.[r] === 0) return 1;
       return S.groups?.some((g) => g.collapsed && r >= g.r0 && r <= g.r1) ? 1 : 0;
     };
-    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}) };
+    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}), ...(extRef.current ? { external: extLookup(extRef.current) } : {}) };
     const tsig = JSON.stringify(tbls);
     const prev = prevApi.current;
     if (prev && prev.defs === defs && prev.tsig === tsig && prev.book.length === book.length && prev.book.every((s, i) => s.name === book[i].name)) {
@@ -447,17 +464,25 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const loadFile = async (f: OpenedFile) => {
     setLoading(true);
     try {
+      // Excel 97–2003 (.xls): dịch sang XLSX khi mở; lưu sẽ ghi ra tệp .xlsx mới cạnh tệp gốc (không ghi đè .xls)
+      let legacy: string[] | null = null;
+      if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
+        const { xlsToXlsx } = await import('./sheet/xls');
+        const r = await xlsToXlsx(f.data); legacy = r.notes;
+        f = { ...f, data: r.xlsx, name: f.name.replace(/\.xls$/i, '') + '.xlsx', path: f.path?.replace(/\.xls$/i, '.xlsx'), handle: undefined };
+      }
       void dprops.load(f.data);
       const x = await readXlsx(f.data);
       const b = x.book.length ? x.book : [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }];
-      setBook(b); setSavedBook(b);
+      extRef.current = x.ext; setBook(b); setSavedBook(b);
       setDefs(x.names); setWbProt(x.wbProt ?? null); setCviews(x.views ?? []); unlockedRanges.current.clear(); setActive(Math.min(x.active, b.length - 1)); setGroup([Math.min(x.active, b.length - 1)]);
       setHistory([]); setFuture([]); setAnchor([0, 0]); setFocus([0, 0]);
       views.current.clear(); prevActive.current = null;
       setKeep(x.keep); setUnsupported(x.unsupported);
       const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'sheet', f.path);
       const v = b[Math.min(x.active, b.length - 1)].view; if (v?.gridlines === false) setShowGrid(false); if (v?.zoom) setZoom(Math.max(25, Math.min(400, v.zoom)));
-      if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+      if (legacy) { setUnsupported(legacy.length ? [`Tệp Excel 97–2003 – chưa đọc: ${legacy.join(', ')}`] : []); notify(`Đã mở tệp Excel 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
+      else if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
     } catch (e) {
       notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`);
     } finally { setLoading(false); }
@@ -500,7 +525,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** Mọi vùng đang chọn (vùng chính + các vùng Ctrl) */
   const areas: Rect[] = extra.length ? [selRect, ...extra] : [selRect];
   const inAreas = (r: number, c: number) => inRect(r, c, selRect) || (extra.length > 0 && extra.some((x) => inRect(r, c, x)));
-  const nameOfSel = (() => { const ref = `$${colName(c0)}$${r0 + 1}${r1 > r0 || c1 > c0 ? `:$${colName(c1)}$${r1 + 1}` : ''}`; return Object.keys(defs).find((k) => { const d = defs[k]; return d.endsWith('!' + ref) && d.replace(/'/g, '').startsWith(sheet.name + '!'); }); })();
+  // sổ dự toán có hàng chục nghìn tên vùng → chỉ dò lại khi vùng chọn/tên đổi (không dò mỗi lần cuộn)
+  const nameOfSel = useMemo(() => { const ref = `$${colName(c0)}$${r0 + 1}${r1 > r0 || c1 > c0 ? `:$${colName(c1)}$${r1 + 1}` : ''}`; return Object.keys(defs).find((k) => { const d = defs[k]; return d.endsWith('!' + ref) && d.replace(/'/g, '').startsWith(sheet.name + '!'); }); }, [defs, r0, r1, c0, c1, sheet.name]);
   /** ô hiện hành (ô trắng trong vùng chọn) như Excel: là ô NEO – ô bắt đầu kéo/bấm, không phải đầu đang di chuyển của vùng chọn;
       Enter/Tab trong vùng chọn nhiều ô dời ô hiện hành đi vòng trong vùng mà không bỏ vùng chọn */
   // gắn với đúng lần chọn này (so theo đối tượng anchor/focus): chọn lại – kể cả đúng vùng cũ – thì ô hiện hành về ô neo

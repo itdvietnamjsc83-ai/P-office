@@ -27,6 +27,17 @@ export interface Book {
   rowHidden?: (sheet: number, r: number) => number;
   /** Các bảng (Định dạng như bảng) của sổ – cho tham chiếu có cấu trúc như Excel: BangNhanSu[Lương], [@Lương], Bang1[#Totals] */
   tables?: TableRef[];
+  /** Giá trị lưu sẵn của sổ ngoài: tên '[n]Trang' (như trong công thức) → giá trị ô; undefined khi tệp không có sổ đó */
+  external?: (sheet: string, addr: string) => Val | ErrV | undefined | null;
+}
+/** Chỉ số giả cho trang của sổ ngoài (lớn hơn mọi chỉ số trang thật) */
+const EXT_BASE = 1 << 24;
+const EXT_NAMES = new WeakMap<Book, string[]>();
+function extIndex(book: Book, name: string): number {
+  let l = EXT_NAMES.get(book); if (!l) EXT_NAMES.set(book, (l = []));
+  const k = name.toLowerCase(); let i = l.indexOf(k);
+  if (i < 0) { i = l.length; l.push(k); }
+  return EXT_BASE + i;
 }
 /** bảng dùng cho tham chiếu có cấu trúc: trang si, vùng (gồm hàng tiêu đề/tổng), tên các cột */
 export interface TableRef { name: string; si: number; r0: number; c0: number; r1: number; c1: number; header: boolean; total: boolean; cols: string[] }
@@ -1019,7 +1030,11 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
   const sheetIdx = (name: string | undefined) => {
     if (name === undefined) return sheet;
     const k = book.names.findIndex((n) => n.toLowerCase() === name.toLowerCase());
-    if (k < 0) throw new FErr('#REF!');
+    if (k < 0) {
+      // '[n]Trang'!A1: sổ ngoài – dùng giá trị Excel lưu sẵn trong tệp
+      if (book.external && /^\[\d+\]/.test(name) && book.external(name, 'A1') !== null) return extIndex(book, name);
+      throw new FErr('#REF!');
+    }
     return k;
   };
   const me = here !== undefined ? sheet + '!' + here : undefined;
@@ -1213,6 +1228,12 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
 }
 
 export function getValue(book: Book, sheet: number, a: string, visiting = new Set<string>()): Val {
+  if (sheet >= EXT_BASE) {
+    const v = book.external?.(EXT_NAMES.get(book)?.[sheet - EXT_BASE] ?? '', a);
+    if (v instanceof ErrV) throw new FErr(v.e);
+    if (v === undefined || v === null) { BLANK_HITS++; return ''; }
+    return v;
+  }
   const key = sheet + '!' + a;
   const m = memoOf(book);
   const hit = m.vals.get(key);
@@ -1304,7 +1325,8 @@ const NF_PLAIN = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 10, use
 export type Shown = { text: string; num: boolean; err: boolean; /** màu theo mã định dạng ([Red]…) */ color?: string; /** vị trí lấp đầy (*x) */ star?: number };
 export function display(book: Book, sheet: number, a: string, fmt?: string): Shown {
   try {
-    if (fmt === 'text') return { text: book.raw(sheet, a), num: false, err: false };
+    // định dạng Văn bản: hiện đúng chữ đã nhập; dấu ' đầu (đánh dấu chữ dạng số, như Excel) không hiện
+    if (fmt === 'text') { const r = book.raw(sheet, a); return { text: r.startsWith("'") ? r.slice(1) : r, num: false, err: false }; }
     const v = getValue(book, sheet, a);
     if (typeof v === 'number') {
       let text: string;
