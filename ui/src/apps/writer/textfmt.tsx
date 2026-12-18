@@ -522,7 +522,7 @@ export type TocLevel = { size: number; bold: boolean; italic: boolean; upper: bo
 /** ps: mục lục đọc từ tệp Word – định dạng mỗi cấp theo kiểu đoạn TOC n của tệp (data-ps), không dùng lv (lv chỉ để hộp Tùy chỉnh hiện gần đúng) */
 export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[]; ps?: string[] };
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
-export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length), before: 0 };
+export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: Math.round((cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length)) * 100) / 100, before: 0 };
 const L = (size: number, bold: boolean, italic: boolean, upper: boolean, indent: number, before: number): TocLevel => ({ size, bold, italic, upper, indent, before });
 export const TOC_PRESETS: { name: string; cfg: TocCfg }[] = [
   { name: 'Hành chính', cfg: { title: 'MỤC LỤC', titleAlign: 'center', levels: 3, nums: true, pages: true, rightPages: true, leader: 'dots', font: '', lv: [L(13, true, false, false, 0, 6), L(13, false, false, false, 0.6, 2), L(13, false, true, false, 1.2, 0)] } },
@@ -558,10 +558,17 @@ const SAMPLE_ROWS = [
   { l: 1, num: '1.', text: 'Mục tiêu', page: '2', i: 0 }, { l: 2, num: '1.1.', text: 'Phạm vi', page: '2', i: 1 }, { l: 3, num: '1.1.1.', text: 'Đối tượng áp dụng', page: '3', i: 2 },
   { l: 1, num: '2.', text: 'Giải pháp', page: '4', i: 3 }, { l: 2, num: '2.1.', text: 'Soạn thảo', page: '5', i: 4 },
 ];
+/** dòng mẫu cho ô Xem trước: đủ mọi cấp đang hiện (cấp 4 trở đi nối tiếp nhánh 1.1.1.) */
+const sampleRows = (n: number) => {
+  const deep = Array.from({ length: Math.max(0, n - 3) }, (_, k) => ({ l: k + 4, num: '1.1.1.' + Array.from({ length: k + 1 }, () => '1.').join(''), text: `Đề mục cấp ${k + 4}`, page: '3', i: 0 }));
+  const rows = [...SAMPLE_ROWS.slice(0, 3), ...deep, ...SAMPLE_ROWS.slice(3)];
+  return rows.map((r, i) => ({ ...r, i }));
+};
 export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number; onClose: () => void; onApply: (c: TocCfg) => void }) {
   // số cấp chọn được: từ 1 tới cấp đề mục sâu nhất đang có trong tài liệu (chưa có đề mục: tới cấp 3)
   const maxLv = Math.min(MAX_HEAD, p.docLevels || 3);
-  const [c, setC] = useState<TocCfg>(JSON.parse(JSON.stringify(p.init)));
+  // mục lục đã chọn n cấp → bảng định dạng mở ra có sẵn đủ n dòng để sửa (không phải bấm lại Hiện đến cấp)
+  const [c, setC] = useState<TocCfg>(() => { const o: TocCfg = JSON.parse(JSON.stringify(p.init)); return { ...o, lv: Array.from({ length: Math.max(o.lv.length, o.levels) }, (_, i) => tocLevel(o, i + 1)) }; });
   const u = (patch: Partial<TocCfg>) => setC((o) => ({ ...o, ...patch }));
   const ul = (i: number, patch: Partial<TocLevel>) => setC((o) => { const lv = [...o.lv]; lv[i] = { ...tocLevel(o, i + 1), ...patch }; return { ...o, lv }; });
   // hiện đến cấp n → bảng định dạng có đủ n dòng
@@ -610,7 +617,7 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number
         </div>
         <div>
           <div className="bd-lab">Xem trước</div>
-          <div className="toc-prev toc" dangerouslySetInnerHTML={{ __html: tocHtml(c, SAMPLE_ROWS) }} />
+          <div className="toc-prev toc" dangerouslySetInnerHTML={{ __html: tocHtml(c, sampleRows(c.levels)) }} />
         </div>
       </div>
     </Dialog>
