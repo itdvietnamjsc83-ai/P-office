@@ -5370,10 +5370,12 @@ function DiagramDialog(p: { color: string; onClose: () => void; onInsert: (svg: 
   );
 }
 
+/** Chèn › Bảng như Word: kiểu Table Grid – mọi ô trống, viền đen nét liền 0,5 pt (ghi rõ trên từng ô để tệp mở ở chế độ
+    "bảng không viền theo tệp gốc" vẫn hiện viền, và lưu DOCX ra đúng tcBorders single 0,5 pt). Không có hàng tiêu đề tô màu. */
 function makeTable(r: number, c: number) {
-  const head = '<tr>' + Array.from({ length: c }, (_, i) => `<th>Cột ${i + 1}</th>`).join('') + '</tr>';
-  const rows = Array.from({ length: r - 1 }, () => '<tr>' + '<td><br></td>'.repeat(c) + '</tr>').join('');
-  return `<table class="tbl t-blue"><tbody>${head}${rows}</tbody></table><p><br></p>`;
+  const bd = 'border:0.5pt solid #000000';
+  const rows = Array.from({ length: r }, () => '<tr>' + `<td style="${bd}"><br></td>`.repeat(c) + '</tr>').join('');
+  return `<table class="tbl t-grid"><tbody>${rows}</tbody></table><p><br></p>`;
 }
 
 function TableDialog(p: { onClose: () => void; onInsert: (r: number, c: number) => void }) {
