@@ -791,6 +791,16 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const tb: Record<string, string | undefined> = {};
   const sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'];
   for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) tb[k] = v; } }
+  // bảng nổi (chữ bao quanh), khoảng cách giữa các ô
+  const tpp = kid(tblPr, 'tblpPr');
+  const fx = tpp ? (at(tpp, 'tblpXSpec') === 'right' ? 'right' : at(tpp, 'tblpXSpec') === 'center' ? 'center' : 'left') : '';
+  if (tpp) {
+    const g = (k: string) => atn(tpp, k) ?? 0;
+    if (fx !== 'center') { css.float = fx; delete css['margin-left']; delete css['margin-right']; css[fx === 'right' ? 'margin-left' : 'margin-right'] = twToPt(g(fx === 'right' ? 'leftFromText' : 'rightFromText')) + 'pt'; }
+    if (g('topFromText')) css['margin-top'] = twToPt(g('topFromText')) + 'pt';
+    if (g('bottomFromText')) css['margin-bottom'] = twToPt(g('bottomFromText')) + 'pt';
+  }
+  const tcs = atn(kid(tblPr, 'tblCellSpacing'), 'w'); if (tcs) { css['border-collapse'] = 'separate'; css['border-spacing'] = twToPt(tcs * 2) + 'pt'; }
   const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) tb[k] = v; }
   const shd = at(kid(tblPr, 'shd'), 'fill'); if (shd && shd !== 'auto') css['background-color'] = '#' + shd;
   const grid = kids(kid(t, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 0);
@@ -798,12 +808,13 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const rowspans: Record<number, { el: number; n: number }> = {}; // gridCol → ô đang mở rộng
   const cellsHtml: string[][] = [];
   const spanRefs: { r: number; k: number; rows: number }[] = [];
+  const rowExact: boolean[] = []; // w:trHeight hRule exact – chiều cao hàng Chính xác
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
     const hdr = !!kid(trPr, 'tblHeader');
     rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
-    const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val');
+    const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val'); rowExact[ri] = !!rhv && at(rh, 'hRule') === 'exact';
     const cells: string[] = [];
     let col = 0;
     for (const tc of kids(tr, 'tc')) {
@@ -815,6 +826,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const w = kid(tcPr, 'tcW'); if (w) { const type = at(w, 'type'); const v = atn(w, 'w') ?? 0; if (type === 'dxa' && v) ccss.width = twToPt(v) + 'pt'; else if (type === 'pct' && v) ccss.width = v / 50 + '%'; }
       else if (grid.length) { let s = 0; for (let i = 0; i < span; i++) s += grid[col + i] ?? 0; if (s) ccss.width = twToPt(s) + 'pt'; }
       const sh = at(kid(tcPr, 'shd'), 'fill'); if (sh && sh !== 'auto') ccss['background-color'] = '#' + sh;
+      if (kid(tcPr, 'noWrap') && at(kid(tcPr, 'noWrap'), 'val') !== '0') ccss['white-space'] = 'nowrap';
       const va = at(kid(tcPr, 'vAlign'), 'val'); if (va) ccss['vertical-align'] = va === 'center' ? 'middle' : va;
       // viền ô: mặc định từ bảng (ngoài/trong), rồi tcBorders
       const isLast = (ri === rows.length - 1);
@@ -842,13 +854,13 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml.push(cells);
   });
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => (rowNoSplit[ri] ? '<tr data-nosplit="1">' : '<tr>') + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
   // w:tblLayout fixed (Word: "Độ rộng cột cố định"): cột giữ đúng độ rộng, chữ dài hơn ô thì ngắt giữa từ – không nong cột
   const fixed = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
-  b.raw(`<table class="tb" data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  b.raw(`<table class="tb" data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : at(kid(tblPr, 'tblLayout'), 'type') === 'autofit' ? ' data-autofit="1"' : ''}${tpp ? ` data-float="1" data-fx="${fx}" data-fd="${['leftFromText', 'rightFromText', 'topFromText', 'bottomFromText'].map((k) => atn(tpp, k) ?? 0).join(',')}"` : ''}${at(kid(tblPr, 'tblCaption'), 'val') ? ` data-alt-title="${escHtml(at(kid(tblPr, 'tblCaption'), 'val')!)}"` : ''}${at(kid(tblPr, 'tblDescription'), 'val') ? ` data-alt-desc="${escHtml(at(kid(tblPr, 'tblDescription'), 'val')!)}"` : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */

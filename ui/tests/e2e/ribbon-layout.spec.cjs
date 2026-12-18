@@ -4,8 +4,8 @@
 const { join } = require('node:path');
 const APPS = {
   writer: { file: 'sample1.docx', ready: '.body-ed h1.title', ctx: ['.body-ed td', '.body-ed img'] },
-  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: [] },
-  slide: { file: 'sample1.pptx', ready: '.thumb', ctx: [] },
+  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: ['.sh-pic', '.sh-chart'] },
+  slide: { file: 'sample1.pptx', ready: '.thumb', ctx: ['.slide-stage .shape', '.slide-stage table'] },
 };
 module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   const bad = [];
@@ -22,8 +22,8 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
         const r = b.getBoundingClientRect();
         const lab = (b.textContent || b.getAttribute('title') || '').trim().slice(0, 40);
         if (r.bottom > bb.bottom + 1) out.push(`${where} › ${name} › "${lab}": tràn dưới ${Math.round(r.bottom - bb.bottom)}px`);
-        const l = b.querySelector(':scope > .rb-label');
-        if (l && l.scrollWidth > l.clientWidth + 1) out.push(`${where} › ${name} › "${lab}": nhãn bị cắt`);
+        const l = b.querySelector('.rb-label');
+        if (l && (l.scrollWidth > l.clientWidth + 1 || l.scrollHeight > l.clientHeight + 1)) out.push(`${where} › ${name} › "${lab}": nhãn bị cắt`);
       }
     }
     return out;

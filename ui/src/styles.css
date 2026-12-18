@@ -67,6 +67,9 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .tab.ctx.on { background: var(--panel); color: #c2410c; }
 .keytip { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); background: #111827; color: #fff; font-size: 10px; font-style: normal; padding: 1px 5px; border-radius: 3px; z-index: 30; }
 .tab-actions { margin-left: auto; display: flex; gap: 6px; padding-bottom: 4px; }
+/* tên nút không xuống dòng/bị che: cửa sổ hẹp chỉ còn biểu tượng (rê chuột hiện tên) */
+.tab-actions .pill { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 1180px) { .tab-actions .pill-l { display: none; } }
 .pill { display: flex; align-items: center; gap: 5px; border: 1px solid var(--line2); border-radius: 14px; padding: 2px 10px; background: var(--panel); color: var(--muted); font-size: 12px; }
 .pill:hover { color: var(--text); }
 
@@ -80,7 +83,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .rb-launch { position: absolute; right: -4px; color: #475569; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 3px; }
 .theme-dark .rb-launch { color: #cbd5e1; }
 .rb-launch:hover { background: var(--hover); color: var(--acc); }
-.rb-stack { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.rb-stack { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; }
 .rb-row { display: flex; gap: 1px; align-items: center; }
 .rb-btn { display: flex; align-items: center; gap: 5px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
 .rb-btn:hover { background: var(--hover); border-color: var(--line); }
@@ -90,8 +93,8 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .rb-btn.big { flex-direction: column; width: 62px; height: 72px; justify-content: flex-start; padding-top: 5px; font-size: 11px; text-align: center; white-space: normal; line-height: 1.15; }
 .rb-btn.big .rb-ic { color: var(--acc); }
 [data-theme='dark'] .rb-btn.big .rb-ic { color: #93c5fd; }
-.rb-btn.small { height: 23px; padding: 0 5px; font-size: 12px; }
-.rb-btn.icon { width: 25px; height: 25px; justify-content: center; }
+.rb-btn.small { height: 24px; padding: 0 5px; font-size: 12px; } /* 24 = viền 2 + 22: biểu tượng 16 lệch 3 px tròn, không nhòe nửa điểm ảnh */
+.rb-btn.icon { width: 26px; height: 26px; justify-content: center; }
 .rb-ic { position: relative; display: grid; place-items: center; }
 .swatch { position: absolute; left: 1px; right: 1px; bottom: -3px; height: 3px; border-radius: 1px; }
 .rb-select { height: 24px; font-size: 12px; padding: 0 4px; }
@@ -1509,9 +1512,10 @@ label.field > .vsel { margin-top: 2px; }
 .hf.hf-mode .slot img { cursor: default; }
 /* Nét biểu tượng mảnh (góp ý 16/12): mọi biểu tượng lucide mảnh hơn mặc định 2 */
 svg.lucide { stroke-width: 1.6; }
-.rb-ic svg.lucide { stroke-width: 1.45; }
-.rb-ic svg.lucide[width="26"] { stroke-width: 1.25; }
-.pm-item svg.lucide, .vsel svg.lucide, .mi-ico svg.lucide { stroke-width: 1.35; }
+/* 18/12: Ribbon, menu, hộp chọn – nét đúng 1 điểm ảnh màn hình (--hair, shell/hairline.ts), sắc và thanh như Word */
+:is(.rb-ic, .pm-item, .vsel, .mi-ico, .rb-btn, .rb-split, .tabs, .qat, .statusbar) svg.lucide { stroke-width: var(--hair, 1px); }
+:is(.rb-ic, .pm-item, .vsel, .mi-ico, .rb-btn, .rb-split, .tabs, .qat, .statusbar) svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse) { vector-effect: non-scaling-stroke; }
+svg.lucide { shape-rendering: geometricPrecision; }
 /* Bảng In: tùy chọn dùng chung + xem trước theo mặt giấy */
 .print-settings { width: 330px; overflow: auto; padding-right: 4px; }
 .print-opts { display: flex; flex-direction: column; gap: 10px; }
@@ -2277,3 +2281,27 @@ html[data-ff='phone'] .bs-main { padding: 12px; }
 .mp-mirror .mp-cell.cover > .page { box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 @media print { .mp-mirror { display: none !important; } .mp-wrap.mirrored { position: static; visibility: visible; } }
 .writer-scroll.mir > .ruler { visibility: hidden; }
+/* Thuộc tính bảng (writer/table-props.tsx) */
+.tp-tabs { margin-bottom: 10px; }
+.tp-body { display: flex; flex-direction: column; gap: 10px; min-height: 300px; }
+.tp-body fieldset, .dlg fieldset:has(> .tp-marg), .dlg fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tp-body legend, .dlg fieldset legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.tp-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.tp-in { width: 70px; }
+.tp-unit { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; color: var(--muted); }
+.tp-r { margin-left: auto; }
+.tp-pick { display: flex; gap: 8px; }
+.tp-pick button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 12px; min-width: 62px; }
+.tp-pick button.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; background: var(--soft); }
+.tp-pick button:disabled { opacity: .45; }
+.tp-num { display: inline-flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.tp-num input { width: 70px; }
+.tp-marg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.tp-foot, .tp-nav { display: flex; gap: 8px; justify-content: flex-end; margin-top: auto; }
+.tp-nav { justify-content: flex-start; }
+.tp-cap { font-size: 12px; font-weight: 600; }
+.tp-bd { display: flex; flex-direction: column; gap: 12px; }
+.tp-bd-set { display: flex; gap: 8px; }
+.tp-bd-set button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 11px; flex: 1; }
+.tp-bd-set button.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; background: var(--soft); }
+.nav-list .nav-num { margin-right: .45em; }

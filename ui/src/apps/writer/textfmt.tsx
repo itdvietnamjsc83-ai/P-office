@@ -425,12 +425,20 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   };
   const before = (L: number) => {
     const g = spec.lv[L - 1].gap;
-    return g === undefined ? `content:${content(L)} "\\00a0"` : `content:${content(L)};display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;text-indent:0`;
+    return g === undefined ? `content:attr(data-hn) "\\00a0"` : `content:attr(data-hn);display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;text-indent:0`;
   };
-  return `.hnum .body-ed{counter-reset:${resets(0)}}`
-    + levels.map((L) => `${headSel(L, S)}{counter-increment:hn${L}${L < MAX_HEAD ? `;counter-reset:${resets(L)}` : ''}}`).join('')
-    + levels.map((L) => `${headSel(L, S)}::before{${before(L)}}`).join('')
+  void resets; void content;
+  // số đề mục do stampHeadNums tính sẵn (data-hn) – bộ đếm CSS sai khi đề mục cấp dưới nằm sau đề mục cấp trên mới
+  // (Chromium giữ phạm vi bộ đếm của anh em trước: II.2 thay vì II.1), và ngăn Dẫn hướng/mục lục dùng cùng một số
+  return levels.map((L) => `${headSel(L, S)}[data-hn]::before{${before(L)}}`).join('')
     + levels.map(pos).join('');
+}
+/** Ghi số đề mục (theo mẫu đang bật) vào data-hn của từng đề mục – CSS hiện số từ đây; tắt đánh số thì gỡ. */
+export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
+  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
+  if (!spec) { hs.forEach((h) => { if (h.dataset.hn !== undefined) delete h.dataset.hn; }); return; }
+  const nums = headNumbers(hs.map(headLevelOf), spec);
+  hs.forEach((h, i) => { if (h.dataset.hn !== nums[i]) h.dataset.hn = nums[i]; });
 }
 /** Số đề mục để in vào mục lục (khớp với mẫu đang bật). */
 export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string[] {
@@ -490,7 +498,7 @@ export function HeadNumDialog(p: { init: HeadNumSpec | null; onClose: () => void
           <div className="hn-preview">
             {seq.map((l, i) => { const x = spec.lv[l - 1]; const set = x.at !== undefined || x.gap !== undefined; return <div key={i} style={{ paddingLeft: set ? (x.at ?? 0) * 20 : (l - 1) * 14, fontWeight: l === 1 ? 700 : l === 2 ? 600 : 400, color: l === L ? 'var(--acc)' : undefined }}><span style={{ display: 'inline-block', minWidth: x.gap !== undefined ? x.gap * 20 : undefined, paddingRight: x.gap !== undefined ? 3 : 0 }}>{labels[i]}{x.gap === undefined ? '\u00a0 ' : ''}</span>Đề mục cấp {l}</div>; })}
           </div>
-          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Số tự sinh và chạy liên tục theo thứ tự đề mục trong toàn tài liệu; cấp dưới tự đếm lại khi sang đề mục cấp trên mới. Mục lục dùng cùng số này; lưu DOCX giữ đánh số tự động của Word.</p>
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Số tự sinh và chạy liên tục theo thứ tự đề mục trong toàn tài liệu; cấp dưới tự đếm lại khi sang đề mục cấp trên mới. Mục lục dùng cùng số này; lưu DOCX giữ đánh số tự động.</p>
         </div>
       </div>
     </Dialog>

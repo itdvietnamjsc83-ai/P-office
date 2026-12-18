@@ -1362,7 +1362,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* ---------- nhóm hàng (Outline) ---------- */
   const groupRows = () => {
     if (r0 === 0 && r1 === ROWS - 1) return notify('Chọn các hàng chi tiết cần nhóm.');
-    if (Array.from({ length: r1 - r0 + 1 }, (_, k) => toLevels(sheet.groups).get(r0 + k) ?? 0).some((l) => l >= MAX_OL)) return notify('Phân cấp đã đủ 7 mức (giới hạn của Excel).');
+    if (Array.from({ length: r1 - r0 + 1 }, (_, k) => toLevels(sheet.groups).get(r0 + k) ?? 0).some((l) => l >= MAX_OL)) return notify('Phân cấp đã đủ 7 mức (tối đa 7 mức).');
     setSheet((S) => (S.groups = groupAdd(S.groups, r0, r1)), false);
     notify(`Đã nhóm hàng ${r0 + 1}–${r1 + 1}. Bấm nút − ở hàng ${(sheet.olAbove ? r0 : r1 + 2)} hoặc nút mức 1, 2… ở góc để thu gọn.`);
   };
@@ -3368,7 +3368,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'align', label: 'Căn chỉnh', launcher: () => openFormat('align'), items: [stack(
         [ic({ id: 'vt', label: 'Căn trên', icon: ArrowDownToLine, active: curCell?.s?.valign === 'top', onClick: () => styleSel({ valign: 'top' }) }), ic({ id: 'vm', label: 'Căn giữa dọc', icon: AlignVerticalJustifyCenter, active: curCell?.s?.valign === 'middle', onClick: () => styleSel({ valign: 'middle' }) }),
          ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: () => styleSel({ align: 'left' }) }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: () => styleSel({ align: 'center' }) }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: () => styleSel({ align: 'right' }) })],
-        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, active: selInMerge, tip: selInMerge ? 'Ô đang gộp – bấm để bỏ gộp ô (như Excel)' : undefined, onClick: doMerge(selInMerge ? 'unmerge' : 'center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
+        [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, active: selInMerge, tip: selInMerge ? 'Ô đang gộp – bấm để bỏ gộp ô' : undefined, onClick: doMerge(selInMerge ? 'unmerge' : 'center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
       )] },
       { id: 'num', label: 'Số', launcher: () => openFormat('num'), items: [stack(
         [sel({ id: 'nf', label: 'Định dạng số', options: [...NF_RIBBON.map(([l]) => l), ...(nfLabel === 'Tùy chỉnh' ? ['Tùy chỉnh'] : []), 'Định dạng số khác…'], value: nfLabel, width: 130, onChange: (v) => { if (v === 'Định dạng số khác…') return openFormat('num'); const hit = NF_RIBBON.find(([l]) => l === v); if (!hit) return; const f = hit[1] ? fmtFromCode(codeFromFmt(hit[1])) : undefined; styleSel((st) => { const n = { ...st }; if (f) n.fmt = f; else delete n.fmt; return n; }); } })],
@@ -3575,7 +3575,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'normal', label: 'Thường', icon: Table, active: view === 'normal', onClick: () => setView('normal') }),
         big({ id: 'break', label: 'Xem ngắt trang', icon: ScanLine, active: view === 'break', onClick: () => setView('break') }),
         big({ id: 'layout', label: 'Bố cục trang', icon: LayoutTemplate, active: view === 'layout', onClick: () => setView('layout') }),
-        stack([sm({ id: 'custom', label: 'Dạng xem tùy chỉnh', icon: FileStack, disabled: book.some((x) => tablesOf(x).length > 0), tip: book.some((x) => tablesOf(x).length > 0) ? 'Không dùng được Dạng xem tùy chỉnh khi sổ có bảng (Định dạng như bảng) – như Excel' : 'Lưu cách hiển thị và thiết đặt in hiện tại để chuyển lại nhanh', onClick: () => setCvDlg(true) })]),
+        stack([sm({ id: 'custom', label: 'Dạng xem tùy chỉnh', icon: FileStack, disabled: book.some((x) => tablesOf(x).length > 0), tip: book.some((x) => tablesOf(x).length > 0) ? 'Không dùng được Dạng xem tùy chỉnh khi sổ có bảng (Định dạng như bảng)' : 'Lưu cách hiển thị và thiết đặt in hiện tại để chuyển lại nhanh', onClick: () => setCvDlg(true) })]),
       ] },
       { id: 'show', label: 'Hiển thị', items: [stack(
         [sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: showGrid, onClick: () => setShowGrid((v) => !v) })],
@@ -3646,7 +3646,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )] },
       { id: 'pvfilter', label: 'Lọc', items: [big({ id: 'pvslicer', label: 'Chèn Slicer', icon: Slice, tip: 'Chèn slicer: nút lọc nhanh theo trường của PivotTable', onClick: () => setPvDlg({ k: 'slicer', si: active, name: p.name }) })] },
       { id: 'pvdata', label: 'Dữ liệu', items: [
-        big({ id: 'pvrefresh', label: 'Làm mới', icon: RefreshCw, shortcut: 'Alt+F5', tip: 'Làm mới: đọc lại nguồn dữ liệu (PivotTable không tự cập nhật khi nguồn đổi, như Excel)', onClick: () => void pvApply(active, p.name, () => undefined, true).then((ok) => ok && notify('Đã làm mới PivotTable.')),
+        big({ id: 'pvrefresh', label: 'Làm mới', icon: RefreshCw, shortcut: 'Alt+F5', tip: 'Làm mới: đọc lại nguồn dữ liệu (PivotTable không tự cập nhật khi nguồn đổi)', onClick: () => void pvApply(active, p.name, () => undefined, true).then((ok) => ok && notify('Đã làm mới PivotTable.')),
           menu: [{ label: 'Làm mới', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Alt+F5', onClick: () => void pvApply(active, p.name, () => undefined, true) }, { label: 'Làm mới tất cả', icon: <RefreshCw size={16} strokeWidth={1.4} />, shortcut: 'Ctrl+Alt+F5', onClick: pvRefreshAll }] }),
         big({ id: 'pvsrc', label: 'Đổi nguồn dữ liệu', icon: DatabaseZap, onClick: () => setPvDlg({ k: 'place', mode: 'source', src: p.src, loc: '', name: p.name }) }),
       ] },

@@ -128,7 +128,7 @@ export function CfFormatDialog(p: { value?: CfFmt; onClose: () => void; onApply:
               <label className="field inline"><input type="checkbox" checked={!!f.s} onChange={(e) => up({ s: e.target.checked || undefined })} /> Gạch ngang</label>
             </fieldset>
           </div>
-          <p className="muted cf-note">Như Excel, định dạng có điều kiện chỉ đổi kiểu, gạch chân, màu và gạch ngang của chữ; phông và cỡ chữ giữ theo ô.</p>
+          <p className="muted cf-note">Định dạng có điều kiện chỉ đổi kiểu, gạch chân, màu và gạch ngang của chữ; phông và cỡ chữ giữ theo ô.</p>
         </div>
       )}
       {tab === 'border' && (
@@ -470,7 +470,7 @@ export function CfRuleDialog(p: { rule?: CF; area: Rect; sel?: string; onClose: 
         <>
           <div className="cf-sub">Định dạng các giá trị mà công thức này đúng:</div>
           <input aria-label="Công thức" className="cf-formula" placeholder="=$A1>100" value={x.formula ? '=' + x.formula.replace(/^=/, '') : ''} onChange={(e) => up({ formula: e.target.value.replace(/^=/, '') })} />
-          <p className="muted cf-note">Công thức viết cho ô trên cùng bên trái của vùng áp dụng ({addr(x.r0, x.c0)}); tham chiếu không có dấu $ sẽ dời theo từng ô như Excel.</p>
+          <p className="muted cf-note">Công thức viết cho ô trên cùng bên trái của vùng áp dụng ({addr(x.r0, x.c0)}); tham chiếu không có dấu $ sẽ dời theo từng ô.</p>
         </>
       );
     }
@@ -549,7 +549,7 @@ export function CfManageDialog(p: { rules: CF[]; sel: Rect; onClose: () => void;
               <span className="cf-mdesc">{cfDesc(r.x)}</span>
               <span><RulePreview x={r.x} /></span>
               <span><input aria-label="Áp dụng cho" className={bad ? 'bad' : ''} value={ref} onChange={(e) => { setRefs((o) => ({ ...o, [r.id]: e.target.value })); setDirty(true); }} title={bad ? 'Tham chiếu không hợp lệ' : 'Vùng áp dụng, vd. =$A$1:$A$20,$C$1:$C$20'} /></span>
-              <span><input type="checkbox" aria-label="Dừng nếu đúng" disabled={vis} title={vis ? 'Thanh dữ liệu, thang màu và bộ biểu tượng không dùng "Dừng nếu đúng" (như Excel)' : 'Ô thỏa quy tắc này thì không xét các quy tắc bên dưới'} checked={!!r.x.stop} onChange={(e) => change((rs) => rs.map((o) => (o === r ? { ...o, x: { ...o.x, stop: e.target.checked || undefined } } : o)))} /></span>
+              <span><input type="checkbox" aria-label="Dừng nếu đúng" disabled={vis} title={vis ? 'Thanh dữ liệu, thang màu và bộ biểu tượng không dùng "Dừng nếu đúng"' : 'Ô thỏa quy tắc này thì không xét các quy tắc bên dưới'} checked={!!r.x.stop} onChange={(e) => change((rs) => rs.map((o) => (o === r ? { ...o, x: { ...o.x, stop: e.target.checked || undefined } } : o)))} /></span>
             </div>
           );
         })}

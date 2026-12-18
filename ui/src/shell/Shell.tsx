@@ -469,11 +469,11 @@ export function Shell(p: ShellProps) {
               </button>
             ))}
             <div className="tab-actions">
-              <button className="pill" onClick={p.onComments ?? (() => notify('Ngăn Nhận xét'))}>
-                <MessageSquare size={14} /> Nhận xét
+              <button className="pill" title="Nhận xét" onClick={p.onComments ?? (() => notify('Ngăn Nhận xét'))}>
+                <MessageSquare size={14} /><span className="pill-l">Nhận xét</span>
               </button>
-              <button className="pill" onClick={() => setBackstage('export')}>
-                <FileDown size={14} /> Xuất PDF
+              <button className="pill" title="Xuất PDF" onClick={() => setBackstage('export')}>
+                <FileDown size={14} /><span className="pill-l">Xuất PDF</span>
               </button>
               <button className="pill" title="Thu gọn/mở Ribbon (Ctrl+F1)" onClick={() => { setCollapsed((c) => !c); setPeek(false); }}>
                 {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
