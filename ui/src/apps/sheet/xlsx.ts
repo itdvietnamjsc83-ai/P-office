@@ -404,7 +404,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
           const ft = at(fEl, 't'), si2 = at(fEl, 'si'), ftxt = fEl.textContent ?? '';
           if (ft === 'shared' && si2 !== undefined) {
             if (ftxt) { shared[si2] = { f: ftxt, r: p[0], c: p[1] }; formula = ftxt; }
-            else if (shared[si2]) formula = shiftFormula(shared[si2].f, p[0] - shared[si2].r, p[1] - shared[si2].c);
+            else if (shared[si2]) formula = shiftFormula('=' + shared[si2].f, p[0] - shared[si2].r, p[1] - shared[si2].c).slice(1); // công thức dùng chung: dời theo ô (shiftFormula cần dấu =)
           } else formula = ftxt;
         }
         const vtxt = vEl?.textContent ?? '';
