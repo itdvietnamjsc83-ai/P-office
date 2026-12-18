@@ -119,9 +119,10 @@ export function Shell(p: ShellProps) {
   const zoomRef = useRef(p.zoom);
   // chỉ nhận lại giá trị khi mức thu phóng thật sự đổi: lần vẽ lại khác (giữa hai khung hình khi đang chụm) không được kéo lùi về mức cũ
   const zoomProp = useRef(p.zoom);
-  // Mức do chính bộ thu phóng này vừa gửi (sentZoom) về muộn hơn các sự kiện kế tiếp → bỏ qua, không kéo lùi (WebKit chậm hay gặp).
-  const sentZoom = useRef<number[]>([]);
-  if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (!sentZoom.current.includes(p.zoom)) zoomRef.current = p.zoom; }
+  // Đang thu phóng liên tục (vừa gửi mức mới < 300 ms): các lần vẽ lại mang mức cũ về muộn (WebKit chậm) không được kéo lùi.
+  // Ngừng thao tác 350 ms thì đồng bộ lại theo mức thật của tài liệu.
+  const zoomSentAt = useRef(0);
+  if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (performance.now() - zoomSentAt.current > 300) zoomRef.current = p.zoom; }
   useEffect(() => {
     const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]'); };
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
@@ -129,8 +130,8 @@ export function Shell(p: ShellProps) {
     let want = 0, raf = 0, sentT = 0;
     const apply = (z: number) => {
       want = clamp(z); zoomRef.current = want;
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; sentZoom.current = [...sentZoom.current.slice(-7), want]; p.setZoom(want);
-        clearTimeout(sentT); sentT = window.setTimeout(() => { sentZoom.current = []; zoomRef.current = zoomProp.current; }, 400); });
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; zoomSentAt.current = performance.now(); p.setZoom(want);
+        clearTimeout(sentT); sentT = window.setTimeout(() => { zoomRef.current = zoomProp.current; }, 350); });
     };
     let acc = 0, gesturing = false, zf = NaN;
     const onWheel = (e: WheelEvent) => {

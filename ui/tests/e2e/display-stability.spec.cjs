@@ -68,7 +68,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   step('W31: thu nhỏ/phóng to giữ đúng trang đang xem (cuộn tới trang 3 rồi đổi mức thu phóng)');
   const topPage = () => page.evaluate(() => {
     const sc = document.querySelector('.writer-scroll').getBoundingClientRect();
-    const S = [...document.querySelectorAll('.body-sec > .sheet')].map((s) => s.getBoundingClientRect());
+    // lưới bản sao (WebKit) đang hiện: trang đang xem là ô trang của lưới, không phải tài liệu thật (ẩn)
+    const cells = [...document.querySelectorAll('.mp-mirror > .mp-cell:not(.cover)')];
+    const S = (cells.length ? cells : [...document.querySelectorAll('.body-sec > .sheet')]).map((s) => s.getBoundingClientRect());
     const y = sc.top + 40; let best = -1, bd = Infinity;
     S.forEach((r, k) => { const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; if (d < bd) { bd = d; best = k; } });
     return best + 1;
@@ -80,7 +82,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
 
   step('W31: lưới nhiều trang khi thu nhỏ – các trang cùng hàng thẳng hàng, khoảng cách đều');
   await zoomTo(page, 40);
-  const grid = await page.evaluate(() => [...document.querySelectorAll('.body-sec > .sheet')].map((s) => { const r = s.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }));
+  const grid = await page.evaluate(() => [...(document.querySelector('.mp-mirror') ? document.querySelectorAll('.mp-mirror > .mp-cell') : document.querySelectorAll('.body-sec > .sheet'))].map((s) => { const r = s.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }));
   const rows = new Map(); grid.forEach(([x, y]) => rows.set(y, (rows.get(y) ?? 0) + 1));
   if ([...rows.values()].some((n) => n > 1)) {
     const tops = [...rows.keys()].sort((a, b) => a - b);
