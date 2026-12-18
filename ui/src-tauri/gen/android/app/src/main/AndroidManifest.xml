@@ -35,6 +35,8 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
                 <!-- Excel 97–2003 (.xls) -->
                 <data android:mimeType="application/vnd.ms-excel" />
+                <!-- Word 97–2003 (.doc) -->
+                <data android:mimeType="application/msword" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -44,6 +46,8 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
                 <!-- Excel 97–2003 (.xls) -->
                 <data android:mimeType="application/vnd.ms-excel" />
+                <!-- Word 97–2003 (.doc) -->
+                <data android:mimeType="application/msword" />
             </intent-filter>
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
             <intent-filter>

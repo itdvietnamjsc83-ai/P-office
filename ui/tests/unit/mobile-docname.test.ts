@@ -9,3 +9,8 @@ test('docName nhận Excel 97–2003 (.xls) từ content:// không đuôi', () =
   expect(docName('content://com.android.providers.downloads.documents/document/12345', ab)).toMatch(/\.xls$/);
   expect(docName('/sdcard/Download/Bang luong.xls', ab)).toBe('Bang luong.xls');
 });
+test('docName nhận Word 97–2003 (.doc) từ content:// không đuôi', () => {
+  const b = readFileSync(join(__dirname, '../fixtures/legacy/sample.doc'));
+  const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  expect(docName('content://com.android.providers.media.documents/document/987', ab)).toMatch(/\.doc$/);
+});
