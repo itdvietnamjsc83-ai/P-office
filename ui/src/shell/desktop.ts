@@ -1,3 +1,4 @@
+import { isCfb, readCfb } from '../apps/ooxml/cfb';
 /* Điểm nối giữa giao diện và vỏ ứng dụng máy tính (Tauri 2, ui/src-tauri).
    Bản web không có window.__TAURI__ → mọi hàm ở đây rơi về cách làm của trình duyệt,
    nên cùng một mã giao diện chạy được cả trên web (đã kiểm thử ở Đợt 5) lẫn bản cài đặt. */
@@ -41,7 +42,16 @@ export const baseName = (p: string) => {
     nhận loại theo nội dung gói Office (word/, xl/, ppt/) như Office di động */
 export function docName(path: string, data: ArrayBuffer): string {
   const n = baseName(path);
-  if (/\.(docx|xlsx|pptx)$/i.test(n)) return n;
+  if (/\.(docx|xlsx|xlsm|pptx|xls|doc|ppt)$/i.test(n)) return n;
+  // tệp Office 97–2003 (tệp ghép CFB) từ content:// không có đuôi: nhận theo tên luồng bên trong
+  const u8 = new Uint8Array(data);
+  if (isCfb(u8)) {
+    try {
+      const names = readCfb(u8).entries.map((e) => e.name);
+      const ext = names.includes('Workbook') || names.includes('Book') ? 'xls' : names.includes('WordDocument') ? 'doc' : names.includes('PowerPoint Document') ? 'ppt' : '';
+      if (ext) return `${n.replace(/\.[^.]*$/, '') || 'Tai_lieu'}.${ext}`;
+    } catch { /* không đọc được: giữ tên */ }
+  }
   const head = new TextDecoder('latin1').decode(new Uint8Array(data, Math.max(0, data.byteLength - 65536)));
   const ext = head.includes('word/') ? 'docx' : head.includes('xl/') ? 'xlsx' : head.includes('ppt/') ? 'pptx' : '';
   return ext ? `${n.replace(/\.[^.]*$/, '') || 'Tai_lieu'}.${ext}` : n;
