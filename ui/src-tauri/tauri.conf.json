@@ -50,7 +50,8 @@
       },
       {
         "ext": [
-          "xlsx"
+          "xlsx",
+          "xls"
         ],
         "name": "Bảng tính Excel",
         "description": "Bảng tính Excel – mở bằng P.Office Sheet",

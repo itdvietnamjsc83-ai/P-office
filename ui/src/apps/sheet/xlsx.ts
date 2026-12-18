@@ -280,10 +280,35 @@ export interface XlsxFile {
   wbProt?: SheetProt;
   /** Dạng xem tùy chỉnh */
   views?: CustomView[];
+  /** Giá trị lưu sẵn của sổ ngoài (xl/externalLinks): khóa '[n]tên trang' viết thường → ô → giá trị.
+      Excel hiện các tham chiếu '[n]Trang'!A1 bằng giá trị này khi chưa mở sổ nguồn */
+  ext?: Record<string, Record<string, ExtVal>>;
 }
+export type ExtVal = number | string | boolean | { err: string };
 
 
 /** Đọc tệp .xlsx / .xlsm */
+const xmlUnesc = (t: string) => t.replace(/&(lt|gt|quot|apos|amp|#x([0-9a-f]+)|#(\d+));/gi, (_, n: string, h?: string, d?: string) =>
+  h ? String.fromCodePoint(parseInt(h, 16)) : d ? String.fromCodePoint(+d) : ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[n.toLowerCase()]);
+/** Đọc giá trị lưu sẵn của một sổ ngoài (đọc bằng biểu thức chính quy – sổ dự toán có hàng trăm tệp liên kết) */
+function readExtLink(x: string, n: number, out: Record<string, Record<string, ExtVal>>) {
+  const names: string[] = [];
+  const sn = x.match(/<(?:\w+:)?sheetNames>([\s\S]*?)<\/(?:\w+:)?sheetNames>/);
+  if (sn) for (const m of sn[1].matchAll(/<(?:\w+:)?sheetName\s+val="([^"]*)"/g)) names.push(xmlUnesc(m[1]));
+  for (const sd of x.matchAll(/<(?:\w+:)?sheetData\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/g)) {
+    if (sd[2] === undefined) continue;
+    const id = sd[1].match(/sheetId="(\d+)"/); if (!id || names[+id[1]] === undefined) continue;
+    const cells: Record<string, ExtVal> = {};
+    for (const c of sd[2].matchAll(/<(?:\w+:)?cell\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?cell>)/g)) {
+      const r = c[1].match(/\br="([A-Z]+\d+)"/); if (!r) continue;
+      const t = c[1].match(/\bt="(\w+)"/)?.[1] ?? 'n';
+      const v = c[2]?.match(/<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/)?.[1]; if (v === undefined) continue;
+      const tv = xmlUnesc(v);
+      cells[r[1]] = t === 'n' ? (Number(tv) || 0) : t === 'b' ? tv === '1' || tv === 'true' : t === 'e' ? { err: tv } : tv;
+    }
+    out[`[${n}]${names[+id[1]]}`.toLowerCase()] = cells;
+  }
+}
 export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const zip = await JSZip.loadAsync(buf);
   const text = async (p?: string) => (p && zip.file(p) ? zip.file(p)!.async('string') : undefined);
@@ -309,6 +334,14 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (px) Array.from(parseXml(px).getElementsByTagNameNS('*', 'person')).forEach((e) => persons.set(at(e, 'id') ?? '', at(e, 'displayName') ?? '')); }
 
   const wb = parseXml(wbXml).documentElement;
+  // sổ ngoài: thứ tự <externalReference> trong workbook.xml = số [n] trong công thức
+  const ext: Record<string, Record<string, ExtVal>> = {};
+  { const refs = kids(kid(wb, 'externalReferences'), 'externalReference');
+    for (let i = 0; i < refs.length; i++) {
+      const rid = refs[i].getAttributeNS(R_NS, 'id') ?? at(refs[i], 'r:id') ?? '';
+      const rel = wbRels[rid]; const x = rel ? await text(joinPath(wbPath, rel.target)) : undefined;
+      if (x) readExtLink(x, i + 1, ext);
+    } }
   const sheetsEl = kids(kid(wb, 'sheets'), 'sheet');
   const active = atn(kid(kid(wb, 'bookViews'), 'workbookView'), 'activeTab') ?? 0;
   // Bảo vệ sổ làm việc (cấu trúc)
@@ -659,7 +692,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   }
   resolveChartRefs(book);
   if (themeXmlText) book.forEach((sd) => (sd.theme = theme));
-  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}), ...(views ? { views } : {}) };
+  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}), ...(views ? { views } : {}), ...(Object.keys(ext).length ? { ext } : {}) };
 }
 
 export function rectOf(ref: string): Rect | null {
