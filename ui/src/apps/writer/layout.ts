@@ -534,11 +534,20 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   const pushOps = new Map<HTMLElement, PlanOp & { kind: 'push' }>();
   let shift = 0; // tổng độ dời đã lên kế hoạch phía trên vị trí đang xét
   const vTop: number[] = []; // tọa độ ảo mép trên từng khối (lúc xét khối đó)
+  /** lề trên thực tế của khối: lề trên của nó gộp với lề dưới khối liền trước (trình duyệt gộp lề) – đẩy thêm d thì lề mới
+      phải là max(hai lề) + d, không phải lề trên + d (thiếu đúng phần lề dưới khối trước: 4 px mỗi lần đẩy đoạn) */
+  const mtEff = (el: HTMLElement) => {
+    const m = mt(el), pv = el.previousElementSibling as HTMLElement | null;
+    if (!pv || pv.classList.contains('pg-gap') || pv.tagName === 'TABLE') return m;
+    const pcs = getComputedStyle(pv);
+    if (pcs.display !== 'block' && pcs.display !== 'list-item' || pcs.position === 'absolute' || pcs.float !== 'none') return m;
+    return Math.max(m, parseFloat(pcs.marginBottom) || 0);
+  };
   const planPush = (el: HTMLElement, from: number, target: number) => {
     const d = target - from;
     if (Math.abs(d) <= 0.5) return;
     const cur = pushOps.get(el);
-    if (cur) { cur.margin += d; cur.target = target; } else { const op = { kind: 'push' as const, el, margin: mt(el) + d, target }; pushOps.set(el, op); ops.push(op); }
+    if (cur) { cur.margin += d; cur.target = target; } else { const op = { kind: 'push' as const, el, margin: mtEff(el) + d, target }; pushOps.set(el, op); ops.push(op); }
     shift += d;
   };
   /** Lên kế hoạch chèn khoảng trống trước dòng lines[k] (tọa độ đo) để phần còn lại sang đầu trang sau */
@@ -576,7 +585,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   const CELL_BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, .caption';
   const cellOwners = (c: HTMLTableCellElement) => Array.from(c.querySelectorAll<HTMLElement>(CELL_BLOCK)).filter((e) => e.closest('td, th') === c && !e.querySelector(CELL_BLOCK));
   /** Lên kế hoạch ngắt một hàng qua (các) trang theo dòng chữ trong từng ô. false: không dòng nào của hàng vừa trang hiện tại */
-  const splitRow = (t: HTMLTableElement, row: HTMLTableRowElement, pg0: number, hdrH: number, hdr: HTMLTableRowElement[], force = false): boolean => {
+  const splitRow = (t: HTMLTableElement, row: HTMLTableRowElement, pg0: number, hdrH: number, hdr: HTMLTableRowElement[], force = false, keepFit = false): boolean => {
     const grp = ++grpSeq;
     const pend: { op: PlanOp; pg: number; ci: number }[] = [];
     let anyFit = false, oldMax = -Infinity, newMax = -Infinity;
@@ -584,6 +593,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     Array.from(row.cells).forEach((cell, ci) => {
       const ccs = getComputedStyle(cell);
       const padT = (parseFloat(ccs.paddingTop) || 0) + (parseFloat(ccs.borderTopWidth) || 0);
+      // Word: dòng ở lại trang chỉ khi cả lề dưới ô và viền dưới của hàng còn nằm trong lề trang (không cho vượt dù nửa điểm ảnh)
+      const padB = (parseFloat(ccs.paddingBottom) || 0) + (parseFloat(ccs.borderBottomWidth) || 0) / 2;
       let cs = 0; // độ dời riêng của ô này
       const owners = cellOwners(cell);
       for (const ow of owners.length ? owners : [cell]) {
@@ -591,20 +602,26 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
         // đoạn trống (chỗ ký tên, dòng cách) không có dòng chữ: cả đoạn là một dòng
         if (!ls.length && ow !== cell) { const y = Y0(ow), h = Hh(ow); if (h > 0.5) ls = [{ top: y, bottom: y + h }]; }
         let pushed = ow === cell; // ô không có đoạn: không đẩy được cả ô → chèn khoảng trống trước dòng
+        // khung chữ đo được thấp hơn hộp dòng (nửa khoảng giãn dòng ở dưới) – Word xét cả hộp dòng
+        const ocs = getComputedStyle(ow);
+        const lhpx = parseFloat(ocs.lineHeight) || 0;
+        // dòng cuối của đoạn: Word chỉ để lại trang khi cả khoảng cách sau đoạn còn vừa
+        const after = ow === cell ? 0 : Math.max(0, parseFloat(ocs.marginBottom) || 0);
         for (let j = 0; j < ls.length; j++) {
           const L = ls[j];
           oldMax = Math.max(oldMax, L.bottom + shift);
           const vt = L.top + shift + cs, vb = L.bottom + shift + cs;
           const pgL = G.at(vt);
           const lim = G.top(pgL) + G.h(pgL) - B(pgL);
-          if (vb <= lim + 0.5 && vt <= lim) { if (pgL === pg0) anyFit = true; newMax = Math.max(newMax, vb); continue; }
+          const lead = Math.max(0, (lhpx - (L.bottom - L.top)) / 2);
+          if (vb + lead + (j === ls.length - 1 ? after : 0) + padB <= lim + 0.05 && vt <= lim) { if (pgL === pg0) anyFit = true; newMax = Math.max(newMax, vb); continue; }
           const target = G.top(pgL + 1) + T(pgL + 1) + hdrH + padT;
           let d: number;
           if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
             const y = Y0(ow) + shift + cs; d = target - y;
             if (d <= 0.5) { newMax = Math.max(newMax, vb); continue; }
             const m0 = mt(ow);
-            pend.push({ op: { kind: 'push', el: ow, margin: m0 + d, target, grp, cell, m0, pg: pgL }, pg: pgL, ci });
+            pend.push({ op: { kind: 'push', el: ow, margin: mtEff(ow) + d, target, grp, cell, m0, pg: pgL }, pg: pgL, ci });
             pushed = true;
           } else {
             const pos = positionOfLine(ow, L.top, fr, z);
@@ -617,7 +634,10 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
         }
       }
     });
-    if ((!anyFit && !force) || !pend.length) return false;
+    if (!anyFit && !force) return false;
+    // mọi dòng của các ô đều còn vừa trang (hàng chỉ "tràn" theo ước lượng vị trí từ các hàng ngắt phía trên): giữ hàng tại chỗ,
+    // không đẩy cả hàng sang trang sau – Word cũng để hàng chạy tiếp ngay dưới phần đuôi của hàng trước
+    if (!pend.length) return keepFit && anyFit;
     pend.sort((a, b) => a.pg - b.pg || a.ci - b.ci);
     for (const x of pend) ops.push(x.op);
     for (const pg of pages) { bands.push({ grp, table: t, row, pg, hdr: hdrH > 0 }); if (hdrH > 0) reps.push({ table: t, hdr, pg: pg + 1 }); }
@@ -648,7 +668,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
       if (vb <= lim + 0.5 && vt <= lim) continue;
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
-      if (splitOk(ri) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr)) continue;
+      if (splitOk(ri) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       let k = ri; while (k > 0 && !okBefore[k]) k--;
       if (k === 0) return false;
       const vtk = top0[k] + shift; const pgk = G.at(vtk);
@@ -840,19 +860,40 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   // hết hàng thì mọi thứ phía dưới dời theo ô dời nhiều nhất
   let gid = 0, gBase = 0, gMax = 0;
   const cellCum = new Map<Element, number>();
-  const endGroup = () => { if (gid) { cum = gBase + gMax; gid = 0; cellCum.clear(); } };
+  // gMax: độ dời của ô dời nhiều nhất trong các ô bị ngắt (kể cả dời lên – trước đây chỉ tính dời xuống nên mỗi hàng ngắt
+  // hụt dưới 1 px, dồn qua vài chục trang bảng thì chữ trang sau lấn lên lề trên)
+  // hết hàng: phần dưới dời theo đáy mới của hàng = max(đáy chữ từng ô + độ dời của ô) − đáy cũ (ô dời mà không phải ô cao nhất
+  // thì hàng không cao thêm – cộng thẳng độ dời của ô vào cum làm mọi trang sau lệch lên ~1 px mỗi lần)
+  const cellBottom = (c: Element) => {
+    const last = c.lastElementChild as HTMLElement | null;
+    if (!last) return (c.getBoundingClientRect().top - fr.top) / z;
+    return (last.getBoundingClientRect().bottom - fr.top) / z + (parseFloat(getComputedStyle(last).marginBottom) || 0);
+  };
+  let gRow: HTMLTableRowElement | null = null;
+  const endGroup = () => {
+    if (!gid) return;
+    let sh = isFinite(gMax) ? gMax : 0;
+    if (gRow) {
+      let oldB = -Infinity, newB = -Infinity;
+      for (const c of Array.from(gRow.cells)) { const b = cellBottom(c); oldB = Math.max(oldB, b); newB = Math.max(newB, b + (cellCum.get(c) ?? 0)); }
+      if (isFinite(oldB)) sh = newB - oldB;
+    }
+    cum = gBase + sh; gid = 0; gRow = null; cellCum.clear();
+  };
   for (const op of ops) {
     const g = op.kind === 'gap' || op.kind === 'push' ? op.grp : undefined;
-    if ((g ?? 0) !== gid) { endGroup(); if (g) { gid = g; gBase = cum; gMax = 0; } }
+    if ((g ?? 0) !== gid) { endGroup(); if (g) { gid = g; gBase = cum; gMax = -Infinity; } }
     let d = 0;
     if (op.kind === 'gap') { if (!op.gap) continue; const t = topAfter(op.gap); if (t === null) continue; d = op.target - t; }
     else if (op.kind === 'push') d = op.target - Y0(op.el);
     else if (op.kind === 'trgap') { if (!op.gap) continue; d = op.target - Y0(op.row); }
     else if (op.next) d = op.goal - Y0(op.next);
     if (g && (op.kind === 'gap' || op.kind === 'push') && op.cell) {
+      if (!gRow) gRow = op.cell.closest('tr');
       const cc = cellCum.get(op.cell) ?? 0;
       d -= gBase + cc;
       if (Math.abs(d) > 0.5) { fixes.push({ op, d }); cellCum.set(op.cell, cc + d); gMax = Math.max(gMax, cc + d); }
+      else gMax = Math.max(gMax, cc);
       continue;
     }
     d -= cum;
