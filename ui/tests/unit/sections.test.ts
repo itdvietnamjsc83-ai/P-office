@@ -122,7 +122,7 @@ describe('Thiết kế đầu/chân trang tự do: chữ định dạng, nhiều
     expect(f.hf.def.hdr[1]).toContain('CÔNG TY A &amp; B');
     expect(f.hf.def.hdr[1]).toContain('<br>');
     expect(f.hf.def.hdr[1]).toContain('Phòng Kỹ thuật');
-    expect(f.hf.def.hdr[2]).toBe('Số: 12/BC');
+    expect(f.hf.def.hdr[2].replace(/<span class="nbs">([^<]*)<\/span>/g, '$1')).toBe('Số: 12/BC'); // .nbs: khung không ngắt sau "/" (chỉ để hiển thị)
     expect(f.hf.def.hs).toBe('band');
     expect(f.hf.def.ftr[1]).toBe('Trang {PAGE}/{PAGES}');
     expect(f.hf.def.fs).toBe('line');
