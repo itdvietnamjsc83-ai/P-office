@@ -375,6 +375,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [mpOne, setMpOne] = useState<number | null>(null);
   const mpRef = useRef<HTMLDivElement | null>(null);
   const mpColsRef = useRef(1); mpColsRef.current = mpCols;
+  /* WebKit (Mac/iPhone) chưa có column-wrap → lưới nhiều trang dựng bằng BẢN SAO từng trang (mp-mirror): tài liệu thật vẫn chia
+     trang một cột (ẩn đi, vẫn đo được), mỗi ô lưới là bản sao tĩnh của khung trang cắt đúng trang k. Bấm vào một trang → về
+     xem một cột ở cùng mức thu phóng, đặt con trỏ đúng chỗ vừa bấm (như Word khi bấm vào trang ở chế độ nhiều trang). */
+  const [mirN, setMirN] = useState(1);
+  const mirRef = useRef<HTMLDivElement | null>(null);
+  const mirClick = useRef<{ k: number; x: number; y: number } | null>(null);
+  const buildMirRef = useRef<() => void>(() => {});
   const mpFlat = useRef(0);
   /** chạy fn ở bố cục một cột (đo, chia trang theo tọa độ dọc liền mạch) rồi trả lại lưới nhiều trang, giữ nguyên chỗ cuộn */
   const withFlat = <T,>(fn: () => T): T => {
@@ -818,6 +825,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /* ---------- theo dõi phần bị sửa giữa hai lần chia trang (chia trang lại từng phần) ---------- */
   const dirtyRef = useRef<{ min: Node | null; max: Node | null; all: boolean }>({ min: null, max: null, all: true });
+  const hiddenLayout = useRef(false);
+  const relaySane = useRef(0);
   const moRef = useRef<{ mo: MutationObserver; ed: HTMLElement } | null>(null);
   const lastLayout = useRef<{ geo: string; m: { t: number[]; b: number[] } }>({ geo: '', m: { t: [], b: [] } });
   const noteDirty = (ed: HTMLElement, recs: MutationRecord[]) => {
@@ -856,6 +865,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
+    // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
+    // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
+    if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
     if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current()); return; } // xem nhiều trang: đo ở bố cục một cột
     if (!paged) {
       clearPagination(ed);
@@ -891,6 +903,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
     if (fillTocRef.current()) { const toc = rg ? ed.querySelector<HTMLElement>(':scope > .toc') : null; n = paginate(flow, ed, { ...po, from: toc, to: toc }); }
     setPagesN(n);
+    // Tự kiểm: chữ dài hơn hẳn số trang vừa chia (đo hụt khi cửa sổ đang ẩn/đang vẽ dở – góp ý 18/12 trên Mac: nền trang mất,
+    // chữ tràn ra ngoài trang) → chia lại toàn bộ ở khung hình sau, tối đa 3 lần liên tiếp.
+    const hMax = Math.max(ph, ...(mix ? sp.map((g) => g.h) : [])) + GAP;
+    if (ed.offsetHeight > n * hMax + ph * 0.5) {
+      if (relaySane.current++ < 3) requestAnimationFrame(() => { dirtyRef.current.all = true; relayoutRef.current(); });
+    } else relaySane.current = 0;
     const starts = lastSecStarts(ed);
     setPgStarts((p) => (JSON.stringify(p) === JSON.stringify(starts) ? p : starts));
     const Gl = pageGeo(po, starts);
@@ -929,6 +947,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setTextLines((p) => (p.length === tl.length && p.every((y, i) => y === tl[i]) ? p : tl));
     if (mpFlat.current) padPushes(ed); // lưới nhiều trang: lề trên bị cắt ở chỗ ngắt cột → đổi sang padding, vị trí dòng giữ nguyên
     drawBounds();
+    if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -968,6 +987,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
   };
   const relayoutRef = useRef(relayout);
+  // hiện lại sau khi ẩn (đã hoãn chia trang lúc ẩn) → chia trang lại toàn bộ
+  useEffect(() => {
+    const flow = flowRef.current; if (!flow) return;
+    const ro = new ResizeObserver(() => {
+      if (!hiddenLayout.current || !flow.offsetHeight || !bodyRef.current?.getClientRects().length) return;
+      hiddenLayout.current = false; dirtyRef.current.all = true; relayoutRef.current();
+    });
+    ro.observe(flow);
+    const onVis = () => { if (document.visibilityState === 'visible' && hiddenLayout.current && flow.offsetHeight) { hiddenLayout.current = false; dirtyRef.current.all = true; relayoutRef.current(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { ro.disconnect(); document.removeEventListener('visibilitychange', onVis); };
+  }, []);
   useEffect(() => { drawBounds(); }, [showBounds, bounds.mode, view, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
   function syncBrkData(els?: HTMLElement[]) {
@@ -2960,7 +2991,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const viewOnePage = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; const z = Math.max(25, Math.min(200, Math.floor((h / ph) * 100))); setZoom(z); setMpOne(z); };
   /** Xem › Nhiều trang (như Word): hai trang cạnh nhau vừa khung nhìn (màn hình rộng có thể thêm trang) */
   const viewMultiPage = () => {
-    if (!MP_GRID) notify('Hệ điều hành này chưa hỗ trợ xếp nhiều trang cạnh nhau – các trang hiện thành một cột, thu nhỏ để xem nhiều trang.');
     const h = (scrollEl?.clientHeight ?? 700) - 40, w = (scrollEl?.clientWidth ?? 900) - 48;
     setZoom(Math.max(25, Math.min(200, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null);
   };
@@ -2969,10 +2999,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sc = scrollEl;
     if (!sc) return;
     const calc = () => {
-      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom && MP_GRID;
+      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
       const avail = (sc.clientWidth - 48) / (zoom / 100);
       const n = ok ? Math.max(1, Math.min(pagesN + (hasCover ? 1 : 0), Math.floor((avail + MPG) / (pw + MPG)))) : 1;
-      setMpCols((o) => (o === n ? o : n));
+      if (MP_GRID) setMpCols((o) => (o === n ? o : n));
+      else setMirN((o) => (o === n ? o : n));
     };
     calc();
     const ro = new ResizeObserver(calc); ro.observe(sc);
@@ -2982,6 +3013,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
      Mốc = trang giấy ở mép trên khung nhìn + phần đã cuộn qua trong trang đó; sau khi xếp lại, cuộn để trang đó về đúng chỗ. */
   const viewAnchor = useRef<{ k: number; f: number } | null>(null);
   const pageEls = () => {
+    if (mirRef.current) return Array.from(mirRef.current.children) as HTMLElement[]; // lưới bản sao (WebKit): ô trang
     const host = flowRef.current?.parentElement; if (!host) return [] as HTMLElement[];
     const cov = host.parentElement?.querySelector<HTMLElement>(':scope > .page.cover');
     return [...(cov ? [cov] : []), ...Array.from(host.querySelectorAll<HTMLElement>(':scope > .sheet'))];
@@ -3004,10 +3036,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     sc.addEventListener('scroll', on, { passive: true }); takeAnchor();
     return () => sc.removeEventListener('scroll', on);
   }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
-  const zoomSeen = useRef({ zoom, mpCols });
+  const zoomSeen = useRef({ zoom, mpCols, mirN });
   useLayoutEffect(() => {
-    const prev = zoomSeen.current; zoomSeen.current = { zoom, mpCols };
-    if (prev.zoom === zoom && prev.mpCols === mpCols) return;
+    const prev = zoomSeen.current; zoomSeen.current = { zoom, mpCols, mirN };
+    if (prev.zoom === zoom && prev.mpCols === mpCols && prev.mirN === mirN) return;
+    if (mirClick.current) return; // vừa bấm vào một trang của lưới bản sao: cuộn tới đúng chỗ bấm (mirrorClickDone)
     const a = viewAnchor.current, sc = scrollEl; if (!a || !sc) return;
     const go = () => {
       const el = pageEls()[a.k]; if (!el) return;
@@ -3019,7 +3052,82 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       requestAnimationFrame(() => { anchorBusy.current = false; });
     };
     go(); requestAnimationFrame(go);
-  }, [zoom, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, mpCols, mirN]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- lưới nhiều trang bằng bản sao (WebKit) ---------- */
+  const buildMirror = () => {
+    const mir = mirRef.current, wrap = mpRef.current, sc = scrollEl;
+    if (!mir || !wrap || !sc) return;
+    const sec = wrap.querySelector<HTMLElement>(':scope > .body-sec'), cov = wrap.querySelector<HTMLElement>(':scope > .page.cover');
+    if (!sec) return;
+    (mir as HTMLElement & { __io?: IntersectionObserver }).__io?.disconnect();
+    mir.replaceChildren();
+    const sanitize = (el: HTMLElement) => {
+      el.removeAttribute('id'); el.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+      el.querySelectorAll('[contenteditable]').forEach((x) => x.setAttribute('contenteditable', 'false'));
+      el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true');
+      return el;
+    };
+    type Cell = HTMLDivElement & { __fill?: () => void; __k?: number };
+    const cells: Cell[] = [];
+    if (cov) {
+      const c = document.createElement('div') as Cell; c.className = 'mp-cell cover'; c.__k = -1;
+      c.style.width = W_ALL + 'px'; c.style.height = cov.offsetHeight + 'px';
+      c.__fill = () => { const x = sanitize(cov.cloneNode(true) as HTMLElement); x.style.margin = '0 auto'; c.append(x); };
+      cells.push(c);
+    }
+    for (let k = 0; k < pagesN; k++) {
+      const top = pageTopOf(k), h = pgPx(k).h;
+      const c = document.createElement('div') as Cell; c.className = 'mp-cell'; c.__k = k;
+      c.style.width = W_ALL + 'px'; c.style.height = h + 'px';
+      c.__fill = () => {
+        const x = sanitize(sec.cloneNode(true) as HTMLElement);
+        x.style.position = 'absolute'; x.style.left = '0'; x.style.top = -top + 'px'; x.style.margin = '0';
+        c.append(x);
+      };
+      cells.push(c);
+    }
+    mir.append(...cells);
+    // chỉ dựng bản sao cho các trang đang/sắp hiện (tài liệu dài: không sao chép cả trăm trang một lúc)
+    const io = new IntersectionObserver((ents) => ents.forEach((e) => {
+      const c = e.target as Cell;
+      if (e.isIntersecting) { if (!c.firstChild) c.__fill?.(); } else c.replaceChildren();
+    }), { root: sc, rootMargin: '100% 0px' });
+    cells.forEach((c) => io.observe(c));
+    (mir as HTMLElement & { __io?: IntersectionObserver }).__io = io;
+  };
+  buildMirRef.current = buildMirror;
+  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); }, [mirN, pagesN, hasCover, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onMirrorClick = (e: React.MouseEvent) => {
+    const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as (HTMLElement & { __k?: number }) | null;
+    if (!c) return;
+    const r = c.getBoundingClientRect(), z = zoom / 100;
+    mirClick.current = { k: c.__k ?? 0, x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z };
+    setMpOne(zoom); // xem một cột ở đúng mức này (như bấm "Một trang" nhưng giữ mức thu phóng)
+  };
+  useLayoutEffect(() => {
+    const m = mirClick.current; if (!m || mirN > 1) return;
+    mirClick.current = null;
+    const sc = scrollEl, wrap = mpRef.current; if (!sc || !wrap) return;
+    const z = zoom / 100;
+    const box = m.k < 0 ? wrap.querySelector<HTMLElement>(':scope > .page.cover') : wrap.querySelector<HTMLElement>(':scope > .body-sec');
+    if (!box) return;
+    const y0 = m.k < 0 ? 0 : pageTopOf(m.k);
+    const place = () => {
+      const b = box.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      return { x: b.left + m.x * z, y: b.top + (y0 + m.y) * z, sr };
+    };
+    let p = place();
+    sc.scrollTop += p.y - (p.sr.top + p.sr.height / 2);
+    p = place();
+    const d = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    const rg = d.caretRangeFromPoint?.(p.x, p.y);
+    const ed = m.k < 0 ? coverRef.current : bodyRef.current;
+    if (rg && ed?.contains(rg.startContainer)) {
+      ed.focus({ preventScroll: true });
+      const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(rg);
+    } else ed?.focus({ preventScroll: true });
+  }, [mirN]); // eslint-disable-line react-hooks/exhaustive-deps
   const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
 
   /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
@@ -4578,10 +4686,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   const docPages = (
     <div className="doc-zoom" style={zoom !== 100 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
-    <div className={docClass} style={docVars} ref={docRef}>
+    <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
       {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
       <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
-      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
+      {mirN > 1 && <div className="mp-mirror" ref={mirRef} onMouseDown={(e) => e.preventDefault()} onClick={onMirrorClick} title="Bấm vào trang để soạn thảo tại chỗ đó"
+        style={{ gridTemplateColumns: `repeat(${mirN}, ${W_ALL}px)`, columnGap: MPG, rowGap: GAP }} />}
+      <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '') + (mirN > 1 ? ' mirrored' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
       {/* trang bìa nằm TRONG lưới nhiều trang: là ô đầu tiên của hàng đầu như Word (trước đây đứng riêng một hàng ở giữa) */}
       {view !== 'web' && view !== 'outline' && view !== 'draft' && hasCover && (
         <section className="page cover" style={{ width: pw, height: view === 'read' ? undefined : ph, padding: `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor, justifyContent: vAlign }}>
@@ -5039,7 +5149,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         requestTab={requestTab}
       >
         <div
-          className={'writer-scroll' + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '')}
+          className={'writer-scroll' + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '') + (mirN > 1 ? ' mir' : '')}
           ref={setScrollEl}
           style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}

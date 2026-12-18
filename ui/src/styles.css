@@ -2109,3 +2109,12 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .pp-clone .ed :is(p, li)[data-mfs]::after, .pp-mode .ed :is(p, li)[data-mfs]::after, .po-print .ed :is(p, li)[data-mfs]::after { content: '\200b' !important; }
 /* W29: section khác bề rộng (trang ngang xen trang dọc) – khối cấp cao dời/giãn theo vùng chữ của trang mình */
 .ed > [data-sx] { margin-left: calc(var(--oml, 0px) + var(--sx, 0px)) !important; margin-right: calc(var(--omr, 0px) - var(--sx, 0px) - var(--sw, 0px)) !important; }
+
+/* Lưới nhiều trang bằng bản sao (WebKit – Mac/iPhone chưa có column-wrap): tài liệu thật ẩn nhưng vẫn đo/chia trang được */
+.doc.has-mir { position: relative; overflow: clip; }
+.mp-wrap.mirrored { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+.mp-mirror { display: grid; justify-content: center; align-items: start; cursor: text; }
+.mp-mirror .mp-cell { position: relative; overflow: hidden; }
+.mp-mirror .mp-cell.cover > .page { box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+@media print { .mp-mirror { display: none !important; } .mp-wrap.mirrored { position: static; visibility: visible; } }
+.writer-scroll.mir > .ruler { visibility: hidden; }

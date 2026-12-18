@@ -21,8 +21,9 @@ const zoomTo = async (page, pct) => {
 const LAYOUT = () => {
   // mỗi khối: trang của dòng đầu, vị trí dòng đầu trong trang (px chưa thu phóng), số dòng – đo theo ô trang trên màn hình
   // nên đúng cả khi lưới nhiều trang (cột CSS) đang bật
-  const ed = document.querySelector('.body-ed');
-  const sheets = [...document.querySelectorAll('.body-sec > .sheet')];
+  const host = document.querySelector('.doc-host:not([hidden])') || document;
+  const ed = host.querySelector('.body-ed');
+  const sheets = [...host.querySelectorAll('.body-sec > .sheet')];
   const S = sheets.map((s) => s.getBoundingClientRect());
   const z = S[0].height / (sheets[0].offsetHeight || S[0].height);
   const pageOf = (r) => { let best = 0, bd = Infinity; S.forEach((p, k) => { const dx = r.left < p.left ? p.left - r.left : r.left > p.right ? r.left - p.right : 0; const dy = r.top < p.top ? p.top - r.top : r.top > p.bottom ? r.top - p.bottom : 0; if (dx + dy < bd) { bd = dx + dy; best = k; } }); return best; };
@@ -196,5 +197,28 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const lb = await page.evaluate(LAYOUT);
   await page.evaluate(() => document.querySelector('.doc').classList.remove('show-bounds'));
   expect.ok(sameLayout(await page.evaluate(LAYOUT), lb), 'vạch ranh giới không đổi bố cục');
+
+  step('Góp ý 08:05 18/12 (Mac): mở tệp, chuyển sang tệp khác một lúc (cửa sổ đổi cỡ, phông nạp lại khi tài liệu đang ẩn) rồi quay lại → nền trang và chỗ ngắt trang giữ nguyên');
+  const vp = page.viewportSize();
+  await page.click('.doc-tab.home');
+  // mở thêm một tệp Word khác (đúng thao tác người dùng: đang mở tệp, mở tệp mới, quay lại tệp cũ)
+  const f2 = W.makeAdminDoc(out, 'stab-admin-2.docx', 12);
+  const [ch2] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]);
+  await ch2.setFiles(f2);
+  await page.waitForFunction(() => document.querySelectorAll('.doc-tab:not(.home)').length >= 2);
+  await W.settle(page, 900);
+  await page.click('.doc-tab.home');
+  await page.click('button.launch.launch-writer');
+  await page.waitForFunction(() => document.querySelectorAll('.doc-tab:not(.home)').length >= 3);
+  await W.settle(page, 400);
+  await page.setViewportSize({ width: Math.round(vp.width * 0.6), height: vp.height });
+  await W.settle(page, 300);
+  await page.evaluate(() => { document.fonts?.dispatchEvent?.(new Event('loadingdone')); window.dispatchEvent(new Event('resize')); });
+  await page.setViewportSize(vp);
+  await W.settle(page, 300);
+  await page.locator('.doc-tab:not(.home)').first().click();
+  await W.settle(page, 600);
+  const back = await page.evaluate(LAYOUT);
+  expect.ok(sameLayout(back, lb), `quay lại tệp: bố cục khác lúc trước – ${diffAt(back, lb)}`);
   expect.equal(errs.length, 0, `lỗi trang: ${errs.slice(0, 3).join(' | ')}`);
 };
