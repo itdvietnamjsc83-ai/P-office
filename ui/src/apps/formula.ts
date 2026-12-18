@@ -253,7 +253,18 @@ export function carryMemo(prev: Book, next: Book, changed: string[]): void {
 }
 /** Mã từ tố (token) của công thức – dùng lại giữa các phiên bản sổ khi tên trang/tên vùng không đổi */
 const TOK_CACHE = new Map<string, Tok[]>();
-const sigOf = (book: Book) => { const m = memoOf(book); if (m.sig === undefined) m.sig = book.names.join('\u0001') + '\u0002' + (book.defs ? Object.entries(book.defs).map(([k, v]) => k + '=' + v).join('\u0001') : ''); return m.sig; };
+/* Chữ ký (tên trang + tên vùng) đổi thành số ngắn: sổ có hàng chục nghìn tên vùng (tệp dự toán thường kéo theo 37.000 tên #REF!)
+   từng làm khóa bộ đệm dài ~1 MB, ghép chuỗi mỗi lần đọc công thức → mở trang tính mất vài giây. */
+const SIG_IDS = new Map<string, string>();
+const sigOf = (book: Book) => {
+  const m = memoOf(book);
+  if (m.sig === undefined) {
+    const full = book.names.join('\u0001') + '\u0002' + (book.defs ? Object.entries(book.defs).map(([k, v]) => k + '=' + v).join('\u0001') : '');
+    let id = SIG_IDS.get(full); if (id === undefined) { if (SIG_IDS.size > 200) SIG_IDS.clear(); id = String(SIG_IDS.size + 1) + '#' + Math.random().toString(36).slice(2, 6); SIG_IDS.set(full, id); }
+    m.sig = id;
+  }
+  return m.sig;
+};
 function tokensOf(src: string, book: Book): Tok[] {
   const key = sigOf(book) + '\u0003' + src;
   let t = TOK_CACHE.get(key);

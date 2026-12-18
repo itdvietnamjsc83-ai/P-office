@@ -24,7 +24,7 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, stampStyleNums, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -777,7 +777,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const analyse = useCallback(() => {
     const b = bodyRef.current;
     if (!b) return;
-    setHeads(Array.from(b.querySelectorAll<HTMLElement>(HEAD_QUERY)).map((h, idx) => ({ level: headLevelOf(h), text: h.textContent ?? '', idx, num: h.dataset.hn, caps: getComputedStyle(h).textTransform === 'uppercase' })));
+    setHeads(Array.from(b.querySelectorAll<HTMLElement>(HEAD_QUERY)).map((h, idx) => ({ level: headLevelOf(h), text: h.textContent ?? '', idx, num: h.dataset.sn ?? h.dataset.hn, caps: getComputedStyle(h).textTransform === 'uppercase' })));
     const txt = (coverRef.current?.innerText ?? '') + ' ' + b.innerText;
     setWords(txt.split(/\s+/).filter(Boolean).length);
     setRevTick((t) => t + 1);
@@ -889,6 +889,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!flow || !ed) return;
     unwrapListsInP(ed); // <p><ol> do trình duyệt tạo → danh sách đứng riêng như Word
     renumberLists(ed); // danh sách bật lại sau đoạn thường: số chạy tiếp
+    stampStyleNums(ed, allStRef.current); // số của kiểu nối danh sách nhiều cấp trong tệp Word (data-sn)
     stampHeadNums(ed, headNumRef.current); // số đề mục (data-hn) trước khi đo – cùng số ở trang, Dẫn hướng, mục lục
     // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
@@ -3324,7 +3325,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!tocs.length) return false;
     const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
     const lv = headLevelOf;
-    const nums = headNumbers(hs.map(lv), headNum);
+    const nums = headNumbers(hs.map(lv), headNum).map((n, i) => hs[i].dataset.sn || n || ''); // số của kiểu danh sách Word (data-sn) – đúng số đang hiện trên trang
     // số trang theo section, tính từ vị trí dấu ngắt hiện tại (không chờ lần vẽ sau)
     const ys = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map((b) => b.offsetTop);
     const LG = liveGeo(ed), pageAtY = LG.at;
@@ -3338,6 +3339,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const tof = t.dataset.tof;
       const rows = tof
         ? Array.from(ed.querySelectorAll<HTMLElement>('p.caption')).filter((c) => (c.textContent ?? '').trim().startsWith(tof)).map((c, i) => ({ l: 1, num: '', text: (c.textContent ?? '').trim(), page: paged ? labelAt(pageAtY(c.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }))
+        : cfg.tsty?.length ? (() => { // mục lục theo kiểu (\t): đoạn mang các kiểu đó (+ đề mục nếu có \o), theo thứ tự trong tài liệu
+          const want = new Map(cfg.tsty!.map((x) => [x.id, x.l]));
+          const psEls = Array.from(ed.querySelectorAll<HTMLElement>('[data-ps]')).filter((e) => !e.closest('.toc'));
+          const els = Array.from(ed.querySelectorAll<HTMLElement>(cfg.outline ? '[data-ps], ' + HEAD_QUERY : '[data-ps]')).filter((e) => !e.closest('.toc') && (want.has(e.dataset.ps ?? '') || (cfg.outline && e.matches(HEAD_QUERY))));
+          return els.map((e) => { const hi = hs.indexOf(e); return { l: want.get(e.dataset.ps ?? '') ?? lv(e), num: hi >= 0 ? nums[hi] : e.dataset.sn ?? '', text: e.textContent ?? '', page: paged ? labelAt(pageAtY(e.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i: hi >= 0 ? hi : -1 - psEls.indexOf(e) }; });
+        })()
         : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(pageAtY(h.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }));
       // chỉ số trang đổi (đề mục, cấp, định dạng như cũ) → sửa tại chỗ số trang: giữ nguyên các dòng mục lục và khoảng chia trang
       // trong đó, không phải chia trang lại cả tài liệu lần nữa (mục lục vài trăm dòng)
@@ -5366,7 +5373,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null;
             if (!r || !(e.ctrlKey || e.metaKey || ppMode || view === 'read')) return;
             e.preventDefault();
-            goHeading(+(r.dataset.hi ?? 0));
+            const hi = +(r.dataset.hi ?? 0);
+            if (hi < 0) { const el = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('[data-ps]') ?? []).filter((x) => !x.closest('.toc'))[-1 - hi]; if (el) { bodyRef.current?.focus({ preventScroll: true }); placeCaret(el); el.scrollIntoView({ block: 'start' }); } return; }
+            goHeading(hi);
           }}
           onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
           onMouseDown={(e) => {

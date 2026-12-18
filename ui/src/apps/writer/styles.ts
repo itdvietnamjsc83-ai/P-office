@@ -11,7 +11,9 @@ export type StyleFont = {
 };
 export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'left'; style: 'solid' | 'double' | 'dashed' | 'dotted'; width: number; color: string };
 /** Đánh số/dấu đầu dòng gắn với kiểu (như Format › Numbering của Word) */
-export type StyleNum = { kind: 'bullet' | 'number'; sym?: string; fmt?: string; before?: string; after?: string; start?: number };
+export type StyleNum = { kind: 'bullet' | 'number'; sym?: string; fmt?: string; before?: string; after?: string; start?: number;
+  /** danh sách nhiều cấp của tệp Word dùng chung giữa nhiều kiểu: mã danh sách, cấp (0–8), mẫu số Word (%1.%2.), định dạng/bắt đầu từng cấp */
+  list?: string; lvl?: number; text?: string; lv?: { fmt: string; start: number }[] };
 /** Đơn vị: thụt lề cm (first < 0 = thụt treo), giãn cách pt, ls = bội số dòng theo Word (1 = một dòng), exact = khoảng cách dòng chính xác (pt).
     undefined = theo kiểu gốc; null (viền, nền, đánh số) = bỏ hẳn */
 export type StylePara = {
@@ -150,6 +152,11 @@ export function styleCss(user: StyleDef[]): string {
   const counters: string[] = [];
   const numRule = (sel: string, id: string, p: StylePara) => {
     if (!p.num) return;
+    if (p.num.kind === 'number' && p.num.list !== undefined) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
+      const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
+      out.push(`${R} ${sel}:not(li)[data-sn]::before{content:attr(data-sn);display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
+      return;
+    }
     const c = 'ps-' + cssId(id);
     counters.push(`${c} ${(p.num.start ?? 1) - 1}`);
     // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
@@ -181,6 +188,28 @@ export function styleCss(user: StyleDef[]): string {
   }
   if (counters.length) out.unshift(`body{counter-reset:${counters.join(' ')}}`);
   return out.join('\n');
+}
+/** Số của các kiểu dùng chung một danh sách nhiều cấp của Word (vd. *H1 → 1., *H2 → 1.1., *H3 → 1.1.1.): đếm theo thứ tự trong
+    tài liệu như Word – cấp trên mới bắt đầu lại các cấp dưới; ghi vào data-sn để trang, Dẫn hướng, mục lục cùng một số. */
+const snCache = new WeakMap<StyleDef[], Map<string, StyleNum>>();
+export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
+  let nums = snCache.get(all);
+  if (!nums) {
+    nums = new Map();
+    for (const s of all) { const n = effective(s.id, all)?.para.num; if (n?.kind === 'number' && n.list !== undefined && n.lv && n.text) nums.set(s.id, n); }
+    snCache.set(all, nums);
+  }
+  if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]').forEach((e) => { delete e.dataset.sn; }); return; }
+  const cnt = new Map<string, number[]>();
+  root.querySelectorAll<HTMLElement>('[data-ps]').forEach((el) => {
+    const n = el.tagName === 'LI' || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
+    if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; return; }
+    const lv = n.lv!, L = n.lvl ?? 0;
+    let c = cnt.get(n.list!); if (!c) { c = lv.map((x) => x.start - 1); cnt.set(n.list!, c); }
+    c[L]++; for (let i = L + 1; i < c.length; i++) c[i] = lv[i].start - 1;
+    const label = n.text!.replace(/%(\d)/g, (_, d: string) => { const k = +d - 1; return numSample({ kind: 'number', fmt: lv[k]?.fmt, before: '', after: '', start: c![k] ?? 0 }, 1); });
+    if (el.dataset.sn !== label) el.dataset.sn = label;
+  });
 }
 /** Kiểu đoạn của một khối đoạn */
 export function styleOfEl(b: HTMLElement | null): string {

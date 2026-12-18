@@ -24,7 +24,7 @@ import {
 } from './docx-common';
 
 type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean; hidden?: boolean; isDefault?: boolean };
-type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; suff?: string; rPr: Element | null };
+type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; suff?: string; rPr: Element | null; ind?: Element | null };
 /** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
 const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
   if (!l || l.suff !== 'tab' || !(l.hanging > 0)) return {};
@@ -48,7 +48,10 @@ type Ctx = {
   charts: Map<string, string>; // rId → XML phần biểu đồ
   normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
   fnCounter: number;
-  styleNums: Map<string, { numId: string; ilvl: number }>; // kiểu người dùng có đánh số trong định nghĩa kiểu
+  styleNums: Map<string, { numId: string; ilvl: number; list?: string }>;
+  /** kiểu được gắn vào một cấp danh sách nhiều cấp (w:lvl/w:pStyle): kiểu → numId đại diện, cấp, khóa danh sách (abstractNum) */
+  lvlStyle?: Map<string, { numId: string; ilvl: number; list: string }>;
+  numAbs?: Map<string, string>; // kiểu người dùng có đánh số trong định nghĩa kiểu
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
   /** chế độ tương thích Word (settings compatibilityMode; 0 = không ghi – Word cũ). < 15: w:tblInd tính tới chữ ô đầu, không tới viền */
   compat?: number;
@@ -178,13 +181,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   if (!pPr) return;
   const jc = at(kid(pPr, 'jc'), 'val');
   if (jc) p.css['text-align'] = jc === 'both' || jc === 'distribute' ? 'justify' : jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : 'left';
-  const ind = kid(pPr, 'ind');
-  if (ind) {
-    const l = atn(ind, 'left') ?? atn(ind, 'start'); if (l !== undefined) p.css['margin-left'] = twToPt(l) + 'pt';
-    const r = atn(ind, 'right') ?? atn(ind, 'end'); if (r !== undefined) p.css['margin-right'] = twToPt(r) + 'pt';
-    const fl = atn(ind, 'firstLine'); if (fl !== undefined) p.css['text-indent'] = twToPt(fl) + 'pt';
-    const hg = atn(ind, 'hanging'); if (hg !== undefined) p.css['text-indent'] = -twToPt(hg) + 'pt';
-  }
+  applyInd(kid(pPr, 'ind'), p);
   const sp = kid(pPr, 'spacing');
   if (sp) {
     const b = atn(sp, 'before'); if (b !== undefined) p.css['margin-top'] = twToPt(b) + 'pt';
@@ -209,9 +206,29 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   const bdr = kid(pPr, 'pBdr');
   if (bdr) for (const side of ['top', 'bottom', 'left', 'right']) { const b = kid(bdr, side); if (b) { const v = BORDER_VAL_TO_CSS[at(b, 'val') ?? 'single'] ?? 'solid'; if (v !== 'none') p.css['border-' + side] = `${Math.max(1, Math.round((atn(b, 'sz') ?? 4) / 8 * 1.33))}px ${v} #${(at(b, 'color') ?? '000000').replace('auto', '000000')}`; } }
   const numPr = kid(pPr, 'numPr');
-  if (numPr) { const id = at(kid(numPr, 'numId'), 'val'); if (id && id !== '0') { p.numId = id; p.ilvl = atn(kid(numPr, 'ilvl'), 'val') ?? 0; } else if (id === '0') { p.numId = undefined; } }
+  if (numPr) {
+    const id = at(kid(numPr, 'numId'), 'val'), lv = atn(kid(numPr, 'ilvl'), 'val');
+    if (id && id !== '0') { p.numId = id; p.ilvl = lv ?? 0; } else if (id === '0') { p.numId = undefined; }
+    else if (lv !== undefined) p.ilvl = lv; // kiểu con chỉ đặt cấp (vd. *H2 dựa trên *H1 mang numId) → cấp của danh sách thừa hưởng
+  }
   const ol = atn(kid(pPr, 'outlineLvl'), 'val'); if (ol !== undefined && ol < 9) p.attrs['data-ol'] = String(ol + 1);
   const sect = kid(pPr, 'sectPr'); if (sect) p.sect = sect;
+}
+function applyInd(ind: Element | null, p: ParaInfo) {
+  if (!ind) return;
+  const l = atn(ind, 'left') ?? atn(ind, 'start'); if (l !== undefined) p.css['margin-left'] = twToPt(l) + 'pt';
+  const r = atn(ind, 'right') ?? atn(ind, 'end'); if (r !== undefined) p.css['margin-right'] = twToPt(r) + 'pt';
+  const fl = atn(ind, 'firstLine'); if (fl !== undefined) p.css['text-indent'] = twToPt(fl) + 'pt';
+  const hg = atn(ind, 'hanging'); if (hg !== undefined) p.css['text-indent'] = -twToPt(hg) + 'pt';
+}
+/** Thụt lề của đoạn đánh số theo kiểu như Word: thụt lề của cấp danh sách đè thụt lề kiểu gốc thừa hưởng (vd. List Paragraph
+    0,5") nhưng thụt lề đặt ngay trong kiểu của đoạn thì đè lại cấp danh sách */
+function styleListInd(c: Ctx, styleId: string | undefined, numId: string | undefined, ilvl: number, p: ParaInfo) {
+  if (!styleId || !numId) return;
+  const own = c.styles.get(styleId);
+  const lv = c.nums.get(numId)?.[ilvl];
+  if (!lv?.ind || kid(own?.pPr ?? null, 'ind')) return;
+  applyInd(lv.ind, p);
 }
 const NORMAL_VARS = new Set(['margin-top', 'margin-bottom', 'line-height', 'text-indent', 'text-align']);
 function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
@@ -225,10 +242,15 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   if (tp.length) { for (const s of tp) applyPPr(s.pPr, p); if (!styleId) for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, p); }
   for (const s of st) applyPPr(s.pPr, p);
   const styleNum = p.numId;
+  styleListInd(c, styleId, styleNum, p.ilvl, p);
   applyPPr(pPr, p);
   // kiểu người dùng có đánh số trong định nghĩa kiểu (không do đoạn tự đặt) → đánh số theo kiểu của P.Office, không đổi thành danh sách
   if (styleId && styleNum && p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
-    if (!c.styleNums.has(styleId)) c.styleNums.set(styleId, { numId: styleNum, ilvl: p.ilvl });
+    if (!c.styleNums.has(styleId)) {
+      const ls = c.lvlStyle?.get(styleId);
+      const own = ls && (c.numAbs?.get(styleNum) === ls.list.slice(1) || c.styles.get(styleId)) ? ls : undefined;
+      c.styleNums.set(styleId, own ? { numId: c.numAbs?.get(styleNum) === own.list.slice(1) ? styleNum : own.numId, ilvl: own.ilvl, list: own.list } : { numId: styleNum, ilvl: p.ilvl, list: 'a' + (c.numAbs?.get(styleNum) ?? styleNum) });
+    }
     p.numId = undefined;
   }
   // bỏ giá trị trùng với mặc định của Normal (đã đưa vào biến tài liệu)
@@ -315,7 +337,12 @@ const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePar
   if (!l) return undefined;
   if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•' };
   const [before, after] = (l.text || '%1.').split(/%\d/);
-  return { kind: 'number', fmt: NUMFMT_TO_CSS[l.fmt] && NUMFMT_TO_CSS[l.fmt] !== 'disc' ? NUMFMT_TO_CSS[l.fmt] : 'decimal', before: before ?? '', after: after ?? '', start: l.start };
+  const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
+  const all = c.nums.get(n!.numId) ?? [];
+  // danh sách nhiều cấp nối với các kiểu (Word: *H1 1., *H2 1.1., …): số tính theo cả danh sách (data-sn), không theo từng kiểu
+  const parts = l.text.match(/%\d/g) ?? [];
+  return { kind: 'number', fmt: css(l.fmt), before: before ?? '', after: parts.length > 1 ? (l.text.slice(l.text.lastIndexOf(parts[parts.length - 1]) + 2)) : after ?? '', start: l.start,
+    list: (n as { list?: string }).list ?? n!.numId, lvl: n!.ilvl, text: l.text || '%' + (n!.ilvl + 1) + '.', lv: Array.from({ length: 9 }, (_, i) => ({ fmt: css(all[i]?.fmt ?? 'decimal'), start: all[i]?.start ?? 1 })) };
 };
 /** Kiểu dựng sẵn của tệp → định nghĩa ghi đè kiểu dựng sẵn của P.Office (mod = false: chỉ để hiển thị, khi lưu giữ nguyên styles.xml gốc).
     Ghi rõ mọi thuộc tính (màu tự động = đen, không đậm/nghiêng nếu tệp không đặt) để không dính màu chủ đề, phông đề mục hay
@@ -370,8 +397,10 @@ function userStylesOf(c: Ctx, html: string): UserStyle[] {
     }
     const p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
     for (const x of chain(c, s.id)) { if (x.id === norm) continue; applyPPr(x.pPr, p); applyRPr(x.rPr, r, c); }
+    const sn = c.styleNums.get(s.id);
+    if (sn) styleListInd(c, s.id, sn.numId, sn.ilvl, p);
     const para = styleParaOf(p);
-    const num = numOf(c, c.styleNums.get(s.id)); if (num) para.num = num;
+    const num = numOf(c, sn); if (num) para.num = num;
     const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
     if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
     return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: styleFontOf(r), para, quick: !!s.quick, auto: s.auto || undefined };
@@ -388,7 +417,7 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     const lv: Lvl[] = [];
     for (const l of kids(a, 'lvl')) {
       const ind = kid(kid(l, 'pPr'), 'ind');
-      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, suff: at(kid(l, 'suff'), 'val') ?? 'tab', rPr: kid(l, 'rPr') };
+      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, suff: at(kid(l, 'suff'), 'val') ?? 'tab', rPr: kid(l, 'rPr'), ind };
     }
     abs.set(at(a, 'abstractNumId') ?? '', lv);
   }
@@ -397,6 +426,15 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     const lv = (abs.get(aid) ?? []).map((l) => ({ ...l }));
     for (const o of kids(n, 'lvlOverride')) { const i = atn(o, 'ilvl') ?? 0; const so = atn(kid(o, 'startOverride'), 'val'); if (so !== undefined && lv[i]) lv[i].start = so; const l = kid(o, 'lvl'); if (l && lv[i]) { const f = at(kid(l, 'numFmt'), 'val'); if (f) lv[i].fmt = f; const t = at(kid(l, 'lvlText'), 'val'); if (t) lv[i].text = t; } }
     c.nums.set(at(n, 'numId') ?? '', lv);
+    (c.numAbs ??= new Map()).set(at(n, 'numId') ?? '', aid);
+  }
+  // Word: kiểu ghi trong w:lvl/w:pStyle thuộc đúng cấp đó của danh sách – kể cả khi kiểu cha trỏ numId khác (vd. *H1 numId 12,
+  // *H2 numId 2 cùng abstractNum có pStyle *H1/*H2 → vẫn là 1., 1.1. của một danh sách)
+  for (const a of kids(root, 'abstractNum')) {
+    const aid = at(a, 'abstractNumId') ?? '';
+    const nid = Array.from(c.numAbs?.entries() ?? []).find(([, x]) => x === aid)?.[0];
+    if (!nid) continue;
+    for (const l of kids(a, 'lvl')) { const ps = at(kid(l, 'pStyle'), 'val'); if (ps) (c.lvlStyle ??= new Map()).set(ps, { numId: nid, ilvl: atn(l, 'ilvl') ?? 0, list: 'a' + aid }); }
   }
 }
 /** Ký hiệu dấu đầu dòng của Word → ký tự Unicode (phông Symbol/Wingdings dùng vùng riêng F0xx) */
@@ -907,7 +945,8 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
     if (depth === 0 && instr) break;
   }
   instr = instr.trim();
-  if (!/^TOC\b/i.test(instr) || depth === 0 || pre) return null;
+  // trường mục lục gói gọn trong một đoạn (tệp chưa cập nhật mục lục: chỉ có chữ giữ chỗ) cũng là mục lục, kết thúc ngay đoạn này
+  if (!/^TOC\b/i.test(instr) || pre) return null;
   let last = i;
   for (let j = i + 1; j < nodes.length && depth > 0; j++) {
     for (const x of fieldEls(nodes[j])) { const t = at(x, 'fldCharType'); if (t === 'begin') depth++; else if (t === 'end') depth--; }
@@ -933,7 +972,11 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
     const pt = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : 0);
     return { size: pt(r['font-size']) || 13, bold: /bold|[6-9]00/.test(r['font-weight'] ?? ''), italic: r['font-style'] === 'italic', upper: r['text-transform'] === 'uppercase', indent: Math.round(pt(p.css['margin-left']) / 28.3465 * 100) / 100, before: pt(p.css['margin-top']) };
   });
-  const cfg = { title: '', titleAlign: 'center', levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels) };
+  // \t "Kiểu,cấp,…": mục lục/danh mục lấy theo kiểu (vd. danh mục hình \t "*NTT*HInh1,1"); không có \o thì chỉ lấy các kiểu đó
+  const tm = /\\t\s+"([^"]+)"/.exec(instr);
+  const tsty: { id: string; l: number }[] = [];
+  if (tm) { const parts = tm[1].split(/[,;]/); for (let k = 0; k < parts.length; k += 2) { const nm = parts[k].trim(); const l = Math.max(1, Math.min(9, +(parts[k + 1] ?? 1) || 1)); const st = Array.from(c.styles.values()).find((x) => x.id === nm || (x.name ?? '') === nm); if (st) tsty.push({ id: st.id, l }); } }
+  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}) };
   return { html: `<div class="toc" contenteditable="false" data-toc="${levels}" data-instr="${escHtml(instr)}" data-tocps="${escHtml(ps.filter(Boolean).join(' '))}" data-cfg="${escHtml(JSON.stringify(cfg))}"></div>`, last };
 }
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {

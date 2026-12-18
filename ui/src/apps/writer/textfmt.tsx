@@ -503,7 +503,8 @@ export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
   if (!spec) { hs.forEach((h) => { if (h.dataset.hn !== undefined) delete h.dataset.hn; }); return; }
   const nums = headNumbers(hs.map(headLevelOf), spec);
-  hs.forEach((h, i) => { if (h.dataset.hn !== nums[i]) h.dataset.hn = nums[i]; });
+  // đề mục đã có số theo danh sách của kiểu Word (data-sn) → không chồng thêm số đề mục tự sinh
+  hs.forEach((h, i) => { if (h.dataset.sn !== undefined) { if (h.dataset.hn !== undefined) delete h.dataset.hn; return; } if (h.dataset.hn !== nums[i]) h.dataset.hn = nums[i]; });
 }
 /** Số đề mục để in vào mục lục (khớp với mẫu đang bật). */
 export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string[] {
@@ -585,7 +586,9 @@ export function stripManualNumbers(ed: HTMLElement) {
 /* ======== Mục lục: mẫu do người dùng tự chỉnh, lưu ngay trên mục lục (không phụ thuộc kiểu của tài liệu) ======== */
 export type TocLevel = { size: number; bold: boolean; italic: boolean; upper: boolean; indent: number; before: number; font?: string; color?: string };
 /** ps: mục lục đọc từ tệp Word – định dạng mỗi cấp theo kiểu đoạn TOC n của tệp (data-ps), không dùng lv (lv chỉ để hộp Tùy chỉnh hiện gần đúng) */
-export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[]; ps?: string[] };
+export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[]; ps?: string[];
+  /** mục lục theo kiểu (trường TOC \\t của Word): kiểu → cấp; outline = có lấy cả đề mục (\\o) */
+  tsty?: { id: string; l: number }[]; outline?: boolean };
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
 export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: Math.round((cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length)) * 100) / 100, before: 0 };
 const L = (size: number, bold: boolean, italic: boolean, upper: boolean, indent: number, before: number): TocLevel => ({ size, bold, italic, upper, indent, before });

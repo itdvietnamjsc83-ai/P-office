@@ -217,11 +217,11 @@ wb.save(sys.argv[1])`, src]);
   expect.ok(x.includes('MERGEFIELD Họ_và_tên') && x.includes('MERGEFIELD Số_tiền') && x.includes('«Danh_xưng»'), 'có MERGEFIELD');
   expect.ok(!x.includes('Nguyễn Văn A'), 'không ghi giá trị xem trước vào tệp');
 
-  step('Alt+Shift+K tắt xem trước → trường hiện «Tên»; Tài liệu Word bình thường → bỏ danh sách, các nút mờ lại');
+  step('Alt+Shift+K tắt xem trước → trường hiện «Tên»; Tài liệu thường → bỏ danh sách, các nút mờ lại');
   await page.keyboard.press('Alt+Shift+K');
   await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) #p2').textContent.includes('«Họ_và_tên»'));
   await page.click(`${H} .ribbon button:has(.rb-label:text-is("Bắt đầu trộn thư"))`);
-  await menu('Tài liệu Word bình thường');
+  await menu('Tài liệu thường');
   expect.ok(await disabled('Chèn trường trộn'));
   expect.equal(await page.$$eval(`${H} .body-ed .mf`, (m) => m.length), 8, 'các trường vẫn giữ trong tài liệu');
 
