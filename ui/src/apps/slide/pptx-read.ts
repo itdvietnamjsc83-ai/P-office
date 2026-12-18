@@ -6,7 +6,7 @@
 import JSZip from 'jszip';
 import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import { newTransition, uid, type Anim, type AnimClass, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideT, type Transition } from './model';
+import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideT, type Transition } from './model';
 import { loadTheme as loadDmlTheme, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { readChart } from '../ooxml/chart-xml';
@@ -314,8 +314,8 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     if (ln === 'graphicFrame' && g) {
       const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri0.endsWith('/table')) {
-        const t = readTable(n, c, clrMap);
-        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
+        const t = readTable(n, c, clrMap, spOpts(c, part, n));
+        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
       }
       if (uri0.endsWith('/chart')) {
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];
@@ -361,15 +361,40 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
 const TR_MAP: Record<string, string> = { fade: 'Mờ dần', push: 'Đẩy', wipe: 'Quét', split: 'Tách', cover: 'Che', pull: 'Che', reveal: 'Hiện ra', zoom: 'Thu phóng', warp: 'Thu phóng', cut: 'Không', dissolve: 'Mờ dần', blinds: 'Quét', checker: 'Tách', comb: 'Quét', wedge: 'Hiện ra', wheel: 'Hiện ra', newsflash: 'Thu phóng', plus: 'Tách', diamond: 'Tách', circle: 'Tách', random: 'Mờ dần', strips: 'Quét', randomBar: 'Quét' };
 const DIR_MAP: Record<string, Transition['dir']> = { l: 'right', r: 'left', u: 'bottom', d: 'top', lu: 'right', ru: 'left', ld: 'right', rd: 'left' };
 /* ---------- bảng, biểu đồ ---------- */
-function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string } | null {
+function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: RichOpts): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string; cellFmt?: (CellFmt | null)[][]; rowH?: number[] } | null {
   const tbl = gf.getElementsByTagNameNS('*', 'tbl')[0]; if (!tbl) return null;
   const hdr = at(kid(tbl, 'tblPr'), 'firstRow') === '1';
   const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 1);
   const tot = grid.reduce((a, b) => a + b, 0) || 1;
   let size: number | undefined, fill: string | undefined, stroke: string | undefined;
-  const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc) => {
+  // định dạng trực tiếp của từng ô (tô, viền, chữ) – bảng tự trình bày không dùng kiểu bảng
+  const px = (emu: number) => (emu / 12700) * c.ptPx;
+  let anyFmt = false;
+  const lnCss = (ln: Element | null): string | undefined => {
+    if (!ln) return undefined;
+    if (kid(ln, 'noFill')) return 'none';
+    const sf = kid(ln, 'solidFill'); if (!sf) return undefined;
+    const col = colorOf(sf, c.theme, clrMap); if (!col) return undefined;
+    return `${Math.max(1, Math.round(px(atn(ln, 'w') ?? 12700) * 2) / 2)}px solid ${col}`;
+  };
+  const cellFmt: (CellFmt | null)[][] = [];
+  const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc, ci) => {
     const t = textOf(kid(tc, 'txBody')); if (!size && t.size) size = t.size;
     const tcPr = kid(tc, 'tcPr');
+    if (ro) {
+      const f = fillOf(tcPr, c.theme, clrMap);
+      const bd: CellFmt['bd'] = [lnCss(kid(tcPr, 'lnT')), lnCss(kid(tcPr, 'lnR')), lnCss(kid(tcPr, 'lnB')), lnCss(kid(tcPr, 'lnL'))];
+      const an = at(tcPr, 'anchor');
+      const mar: [number, number, number, number] = [px(atn(tcPr, 'marL') ?? 91440), px(atn(tcPr, 'marT') ?? 45720), px(atn(tcPr, 'marR') ?? 91440), px(atn(tcPr, 'marB') ?? 45720)];
+      const tb = kid(tc, 'txBody');
+      const rich = tb ? readRich(tb, withLst(ro, tb)) : undefined;
+      if (rich) rich.ins = [0, 0, 0, 0];
+      const gs = atn(tc, 'gridSpan') ?? 1, rs = atn(tc, 'rowSpan') ?? 1;
+      const merged = at(tc, 'hMerge') === '1' || at(tc, 'vMerge') === '1';
+      const fm: CellFmt = { ...(f ? { fill: f } : {}), ...(bd.some(Boolean) ? { bd } : {}), ...(rich ? { rich } : {}), ...(an === 'ctr' || an === 'b' ? { anchor: an } : {}), mar, ...(gs > 1 || rs > 1 ? { span: [gs, rs] as [number, number] } : {}), ...(merged ? { merged } : {}) };
+      if (f || bd.some(Boolean)) anyFmt = true;
+      (cellFmt[ri] ??= [])[ci] = fm;
+    }
     if (ri === 0 && !fill) { const f = fillOf(tcPr, c.theme, clrMap); if (f && f !== 'transparent') fill = f; }
     if (!stroke) { const ln = kid(tcPr, 'lnB') ?? kid(tcPr, 'lnL'); const sf = kid(ln, 'solidFill'); if (sf) stroke = colorOf(sf, c.theme, clrMap); }
     return t.text;
@@ -377,7 +402,9 @@ function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows
   if (!rows.length || !rows[0].length) return null;
   const n = Math.max(...rows.map((r) => r.length));
   const colW = (grid.length === n ? grid : Array(n).fill(1)).map((w) => w / (grid.length === n ? tot : n));
-  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke };
+  // chiều cao tối thiểu từng hàng (a:tr h) – bảng tự trình bày giữ đúng nhịp hàng như tệp gốc
+  const rowH = ro ? kids(tbl, 'tr').map((tr) => px(atn(tr, 'h') ?? 0)) : [];
+  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke, ...(anyFmt ? { cellFmt, ...(rowH.some((h) => h > 0) ? { rowH } : {}) } : {}) };
 }
 function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   let trEl: Element | null = kid(sld, 'transition');

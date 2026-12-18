@@ -51,6 +51,7 @@ export type Rich = {
   bRaw?: string; lRaw?: string;
 };
 
+export type CellFmt = { fill?: string; bd?: [string | undefined, string | undefined, string | undefined, string | undefined]; rich?: Rich; anchor?: 't' | 'ctr' | 'b'; mar?: [number, number, number, number]; span?: [number, number]; merged?: boolean };
 export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep' | 'table' | 'chart';
 export type Shape = {
   id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string;
@@ -59,6 +60,10 @@ export type Shape = {
   font?: string; bold?: boolean; italic?: boolean;
   /** bảng: ô theo hàng, độ rộng cột (tỷ lệ, tổng 1), hàng đầu là tiêu đề; biểu đồ: đặc tả dùng chung với Writer */
   rows?: string[][]; colW?: number[]; hdr?: boolean; chart?: ChartSpec;
+  /** bảng đọc từ PowerPoint: định dạng từng ô (tô, viền 4 cạnh, chữ nhiều định dạng, neo dọc, lề trong px) – hiển thị như tệp gốc */
+  cellFmt?: (CellFmt | null)[][];
+  /** chiều cao hàng bảng (px) đọc từ tệp; chỉ dùng khi số hàng không đổi */
+  rowH?: number[];
   /** ẩn (ngăn Chọn); liên kết: URL hoặc "slide:N" / "next" / "prev" / "first" / "last"; orig: bản chụp nội dung lúc đọc để biết có sửa không (giữ XML gốc nếu không sửa) */
   hidden?: boolean; href?: string; orig?: string;
   /** đọc từ PowerPoint: chữ nhiều định dạng, tô chuyển sắc/ảnh, đường viền, bóng, hình tự vẽ, nhóm hình, cắt ảnh */
