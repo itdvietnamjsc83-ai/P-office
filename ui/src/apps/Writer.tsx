@@ -4491,7 +4491,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'mg', label: 'Gộp', items: [stack([sm({ id: 'merge', label: 'Gộp ô', icon: Merge, onClick: tableAction('merge') })], [sm({ id: 'split', label: 'Tách ô', icon: Split, onClick: tableAction('split') })])] },
         { id: 'sz', label: 'Kích thước ô', items: [stack([sm({ id: 'dist', label: 'Phân phối đều cột', icon: Columns3, onClick: tableAction('dist') })], [sm({ id: 'fit', label: 'Tự vừa nội dung', icon: Table2, onClick: tableAction('fit') })])] },
-        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp lại hàng tiêu đề', icon: Rows3, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && isHdrRow(r); })(), tip: 'Hàng tiêu đề (từ hàng đầu tới hàng đang chọn) hiện lại ở đầu mỗi trang khi bảng chạy sang trang sau. Bấm lần nữa để bỏ.', onClick: tableAction('repeat') })], [sm({ id: 'rowsplit', label: 'Cho phép hàng ngắt qua trang', icon: SeparatorHorizontal, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && r.dataset.nosplit !== '1'; })(), tip: 'Bật (mặc định như Word): hàng cao vắt qua cuối trang thì chữ trong hàng chạy tiếp sang trang sau. Tắt: cả hàng sang trang sau.', onClick: tableAction('nosplit') })], [sm({ id: 't2x', label: 'Chuyển bảng thành văn bản', icon: LetterText, onClick: openTableToText })], [sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
+        { id: 'data', label: 'Dữ liệu', items: [stack([sm({ id: 'rep', label: 'Lặp lại hàng tiêu đề', icon: Rows3, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && isHdrRow(r); })(), tip: 'Hàng tiêu đề (từ hàng đầu tới hàng đang chọn) hiện lại ở đầu mỗi trang khi bảng chạy sang trang sau. Bấm lần nữa để bỏ.', onClick: tableAction('repeat') })], [sm({ id: 'rowsplit', label: 'Cho phép hàng ngắt qua trang', icon: SeparatorHorizontal, active: (() => { const r = curCell()?.parentElement as HTMLTableRowElement | undefined; return !!r && r.dataset.nosplit !== '1'; })(), tip: 'Bật (mặc định như Word): hàng cao vắt qua cuối trang thì chữ trong hàng chạy tiếp sang trang sau. Tắt: cả hàng sang trang sau.', onClick: tableAction('nosplit') })], [sm({ id: 't2x', label: 'Chuyển bảng thành văn bản', icon: LetterText, onClick: openTableToText })]), stack([sm({ id: 'tmove', label: 'Nút chọn/di chuyển bảng', icon: Move, onClick: () => notify('Rê chuột vào bảng: nút ở góc trên trái chọn cả bảng, ô vuông ở góc dưới phải đổi kích thước.') })])] },
       ] },
     );
   }
@@ -4828,31 +4828,33 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     });
   };
   const RM = (kind: 'first' | 'hang' | 'left' | 'right', x: number, tip: string) => (
-    <i className={'rm rm-' + kind} style={{ left: x }} title={tip} onMouseDown={(e) => rulerDrag(e, kind)} onDoubleClick={() => setDialog('para')}>
+    <i className={'rm rm-' + kind} style={{ left: x * zoom / 100 }} title={tip} onMouseDown={(e) => rulerDrag(e, kind)} onDoubleClick={() => setDialog('para')}>
       <svg viewBox="0 0 10 9" preserveAspectRatio="none" aria-hidden="true"><path d={kind === 'first' ? 'M0.5,0.5 H9.5 V3.5 L5,8.5 L0.5,3.5 Z' : kind === 'left' ? 'M0.5,0.5 H9.5 V8.5 H0.5 Z' : 'M5,0.5 L9.5,5.5 V8.5 H0.5 V5.5 Z'} /></svg>
     </i>
   );
   // thước theo khổ trang chứa con trỏ (trang ngang xen trang dọc: bề rộng, lề của trang đó)
   const rw = rul?.w ?? pw, rml = rul?.ml ?? ml, rmr = rul?.mr ?? mr;
+  // như Word: thu phóng chỉ giãn khoảng cách vạch/số đo, thước giữ nguyên chiều cao và cỡ chữ (không dùng CSS zoom)
+  const rz = zoom / 100;
   const ruler = showRuler && view === 'print' && (
-    <div className="ruler sticky" style={{ zoom: zoom / 100 }}>
-      <div className="ruler-in" style={mpCols > 1 ? { width: rw, position: 'relative', left: (Math.min(rulCol, mpCols - 1) - (mpCols - 1) / 2) * (W_ALL + MPG) } : { width: rw }}>
-        <div className="ruler-margin" style={{ width: rml }}><b className="rm-edge" title="Lề trái – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'ml')} onDoubleClick={() => setDialog('setup')} /></div>
-        {rul && rul.cl > rml + 1 && <div className="ruler-cell" style={{ left: rml, width: rul.cl - rml }} />}
-        {rul && rul.cr < rw - rmr - 1 && <div className="ruler-cell" style={{ left: rul.cr, width: rw - rmr - rul.cr }} />}
+    <div className="ruler sticky">
+      <div className="ruler-in" style={mpCols > 1 ? { width: rw * rz, position: 'relative', left: (Math.min(rulCol, mpCols - 1) - (mpCols - 1) / 2) * (W_ALL + MPG) * rz } : { width: rw * rz }}>
+        <div className="ruler-margin" style={{ width: rml * rz }}><b className="rm-edge" title="Lề trái – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'ml')} onDoubleClick={() => setDialog('setup')} /></div>
+        {rul && rul.cl > rml + 1 && <div className="ruler-cell" style={{ left: rml * rz, width: (rul.cl - rml) * rz }} />}
+        {rul && rul.cr < rw - rmr - 1 && <div className="ruler-cell" style={{ left: rul.cr * rz, width: (rw - rmr - rul.cr) * rz }} />}
         {/* số đo tính từ lề trái (hoặc mép trái ô bảng) như Word: bên trái lề đếm ngược */}
         {(() => {
           const z0 = rul?.cl ?? rml, out: JSX.Element[] = [];
           for (let i = -Math.floor(z0 / (10 * MM)); z0 + i * 10 * MM <= rw; i++) {
             const x = z0 + i * 10 * MM;
-            out.push(i ? <span key={i} style={{ left: x }}>{Math.abs(i)}</span> : <span key={i} className="rz" style={{ left: x }} />);
-            if (x + 5 * MM < rw) out.push(<em key={'h' + i} style={{ left: x + 5 * MM }} />);
+            out.push(i ? <span key={i} style={{ left: x * rz }}>{Math.abs(i)}</span> : <span key={i} className="rz" style={{ left: x * rz }} />);
+            if (x + 5 * MM < rw) out.push(<em key={'h' + i} style={{ left: (x + 5 * MM) * rz }} />);
           }
           return out;
         })()}
-        <div className="ruler-margin r" style={{ width: rmr }}><b className="rm-edge" title="Lề phải – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'mr')} onDoubleClick={() => setDialog('setup')} /></div>
+        <div className="ruler-margin r" style={{ width: rmr * rz }}><b className="rm-edge" title="Lề phải – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'mr')} onDoubleClick={() => setDialog('setup')} /></div>
         {rulT && rulT.map((x, i) => (
-          <i key={'tc' + i} className={'rm-tcol' + (i === 0 || i === rulT.length - 1 ? ' edge' : '')} style={{ left: x }} title={i === 0 ? 'Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)' : i === rulT.length - 1 ? 'Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)' : 'Di chuyển cột bảng (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => tcolDrag(e, i)} />
+          <i key={'tc' + i} className={'rm-tcol' + (i === 0 || i === rulT.length - 1 ? ' edge' : '')} style={{ left: x * rz }} title={i === 0 ? 'Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)' : i === rulT.length - 1 ? 'Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)' : 'Di chuyển cột bảng (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => tcolDrag(e, i)} />
         ))}
         {rul && RM('first', rul.first, 'Thụt dòng đầu')}
         {rul && RM('hang', rul.left, 'Thụt treo')}
