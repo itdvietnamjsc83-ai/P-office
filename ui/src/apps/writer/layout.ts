@@ -435,6 +435,8 @@ export function pageGeo(o: Pick<PaginateOpts, 'pageH' | 'secs' | 'slot'>, starts
 const LAST = new WeakMap<HTMLElement, { start: Map<HTMLElement, number>; n: number; starts: SecStart[] }>();
 /** trang đầu của từng section ở lần chia trang gần nhất (vẽ trang đúng khổ, đầu/chân trang theo section) */
 export const lastSecStarts = (ed: HTMLElement): SecStart[] => LAST.get(ed)?.starts ?? [{ pg: 0, sec: 0 }];
+/** dòng của Word cao hơn dòng của trình duyệt ~0,01 px (đo trên PDF Word): độ dồn theo px tính từ lề trên – chỉ dùng cho dòng trong ô bảng */
+const W_DRIFT = 0.0006;
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
   const sel = saveSel(ed);
   // khổ trang theo section: trang đầu từng section (dựng dần khi gặp dấu ngắt section), hình học trang theo đó
@@ -614,7 +616,10 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
           const pgL = G.at(vt);
           const lim = G.top(pgL) + G.h(pgL) - B(pgL);
           const lead = Math.max(0, (lhpx - (L.bottom - L.top)) / 2);
-          if (vb + lead + (j === ls.length - 1 ? after : 0) + padB <= lim + 0.05 && vt <= lim) { if (pgL === pg0) anyFit = true; newMax = Math.max(newMax, vb); continue; }
+          // dòng của Word cao hơn dòng của trình duyệt ~0,01 px (làm tròn đơn vị nội bộ) → tới cuối trang Word thấp hơn ~0,4 px:
+          // trừ phần dồn đó khi xét dòng sát lề dưới (đo trên PDF Word: bảng dài vài chục trang mới khớp từng trang)
+          const wDrift = (vb - G.top(pgL) - T(pgL)) * W_DRIFT;
+          if (vb + lead + (j === ls.length - 1 ? after : 0) + padB <= lim - wDrift && vt <= lim) { if (pgL === pg0) anyFit = true; newMax = Math.max(newMax, vb); continue; }
           const target = G.top(pgL + 1) + T(pgL + 1) + hdrH + padT;
           let d: number;
           if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
@@ -728,7 +733,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     const pushWhole = () => {
       const prev = blocks[i - 1];
       const target = G.top(pg + 1) + T(pg + 1) + (pbb ? sb : 0);
-      if (!pbb && prev && isHeading(prev) && G.at(vTop[i - 1]) === pg && vTop[i - 1] > pageTop + T(pg) + 1) { planPush(prev, vTop[i - 1], target); return; }
+      if (!pbb && prev && isHeading(prev) && G.at(vTop[i - 1]) === pg && vTop[i - 1] > pageTop + T(pg) + 1) {
+        // chuỗi đoạn "đi cùng đoạn sau" liền nhau (đề mục II → mục 1 → dòng dẫn): Word đưa cả chuỗi sang trang sau
+        let k = i - 1;
+        while (k > 0 && isHeading(blocks[k - 1]) && !blocks[k - 1].classList.contains('brk') && G.at(vTop[k - 1]) === pg && vTop[k - 1] > pageTop + T(pg) + 1) k--;
+        planPush(blocks[k], vTop[k], target); return;
+      }
       planPush(el, y, target);
     };
     if (pbb || inGap) {
@@ -767,7 +777,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const vt = L.top + shift, vb = L.bottom + shift;
       const pgL = G.at(vt);
       const lim = G.top(pgL) + G.h(pgL) - B(pgL);
-      if (!(vb > lim + 0.5 || vt > lim)) { j++; continue; }
+      // Word: dòng ở lại trang khi đáy nét chữ (đáy hộp dòng của Word – phần giãn dòng nằm phía trên chữ) không quá lề dưới
+      if (!(vb > lim + 0.01 || vt > lim)) { j++; continue; }
       const k = j;
       const atTopNow = elTop <= G.top(pgL) + T(pgL) + 1;
       if (k === 0 || (k === 1 && !atTopNow)) { // dòng đầu vắt, hoặc tránh 1 dòng mồ côi ở cuối trang

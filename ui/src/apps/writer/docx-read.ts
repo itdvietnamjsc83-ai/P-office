@@ -7,7 +7,7 @@ import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from '.
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
-import { lhCss, lhWord } from './lineh';
+import { fontLineFactor, lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import JSZip from 'jszip';
@@ -736,14 +736,27 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   if (info.tag === 'p') {
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
     const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
-    let mn = Infinity;
+    let mn = Infinity, lf = 0;
     for (const r of Array.from(p.getElementsByTagNameNS(W_NS, 'r'))) {
       let skip = false;
       for (let e = r.parentElement; e && e !== p; e = e.parentElement) if (['txbxContent', 'Fallback', 'del', 'drawing', 'pict', 'moveFrom'].includes(e.localName)) { skip = true; break; }
       if (skip || !Array.from(r.getElementsByTagNameNS(W_NS, 't')).some((t) => (t.textContent ?? '').length)) continue;
       const rPr = kid(r, 'rPr');
-      const v = ptv(runCss(c, info.style, at(kid(rPr, 'rStyle'), 'val'), rPr, {})['font-size']);
+      const rc = runCss(c, info.style, at(kid(rPr, 'rStyle'), 'val'), rPr, {});
+      const v = ptv(rc['font-size']);
       mn = Math.min(mn, isNaN(v) ? bs : v);
+      lf = Math.max(lf, fontLineFactor(rc['font-family'] ?? base['font-family'] ?? c.normal?.font));
+    }
+    // dòng đơn của Word theo phông của chính chữ trên dòng (đoạn Arial trong tài liệu Calibri cao 1,15 chứ không 1,22 cỡ chữ);
+    // đoạn rỗng theo phông của dấu đoạn
+    const mk0 = kid(pPr, 'rPr');
+    if (!lf) lf = fontLineFactor((mk0 ? runCss(c, info.style, undefined, mk0, {})['font-family'] : undefined) ?? base['font-family'] ?? c.normal?.font);
+    if (lf > 0) {
+      const docF = fontLineFactor(c.normal?.font);
+      if (Math.abs(lf - docF) > 0.005) {
+        info.css['--lhf'] = String(lf);
+        if (!info.css['line-height']) info.css['line-height'] = 'calc(var(--lh, 1.25) * var(--lhf))';
+      }
     }
     const mk = kid(pPr, 'rPr');
     const ms = mk ? ptv(runCss(c, info.style, undefined, mk, {})['font-size']) : NaN;
@@ -790,6 +803,12 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
 }
 
 /* ---------- bảng ---------- */
+/** bề dày viền thật (px) theo w:sz – 0 khi không viền */
+function borderTrue(b: Element | null): number {
+  if (!b) return 0;
+  const v = at(b, 'val') ?? 'single'; if (v === 'nil' || v === 'none' || BORDER_VAL_TO_CSS[v] === 'none') return 0;
+  return ((atn(b, 'sz') ?? 4) / 8) * (96 / 72);
+}
 function borderCss(b: Element | null): string | undefined {
   if (!b) return undefined;
   const v = BORDER_VAL_TO_CSS[at(b, 'val') ?? 'single'] ?? 'solid';
@@ -839,8 +858,9 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   if (ind && jc !== 'center' && jc !== 'right' && jc !== 'end') css['margin-left'] = twToPt(ind) + 'pt';
   // viền bảng: từ kiểu rồi tới bảng
   const tb: Record<string, string | undefined> = {};
+  const tbW: Record<string, number> = {}; // bề dày viền thật của Word (px, chưa làm tròn như CSS)
   const sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'];
-  for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) tb[k] = v; } }
+  for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } } }
   // bảng nổi (chữ bao quanh), khoảng cách giữa các ô
   const tpp = kid(tblPr, 'tblpPr');
   const fx = tpp ? (at(tpp, 'tblpXSpec') === 'right' ? 'right' : at(tpp, 'tblpXSpec') === 'center' ? 'center' : 'left') : '';
@@ -851,7 +871,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     if (g('bottomFromText')) css['margin-bottom'] = twToPt(g('bottomFromText')) + 'pt';
   }
   const tcs = atn(kid(tblPr, 'tblCellSpacing'), 'w'); if (tcs) { css['border-collapse'] = 'separate'; css['border-spacing'] = twToPt(tcs * 2) + 'pt'; }
-  const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) tb[k] = v; }
+  const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } }
   const shd = at(kid(tblPr, 'shd'), 'fill'); if (shd && shd !== 'auto') css['background-color'] = '#' + shd;
   const grid = kids(kid(t, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 0);
   const rows = kids(t, 'tr');
@@ -883,6 +903,13 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const edge = { top: ri === 0 ? tb.top : tb.insideH, bottom: isLast ? tb.bottom : tb.insideH, left: col === 0 ? tb.left : tb.insideV, right: col + span >= (grid.length || 1e9) ? tb.right : tb.insideV };
       for (const [k, v] of Object.entries(edge)) if (v) ccss['border-' + k] = v;
       const cb = kid(tcPr, 'tcBorders'); if (cb) for (const k of ['top', 'left', 'bottom', 'right']) { const v = borderCss(kid(cb, k)); if (v !== undefined) ccss['border-' + k] = v; }
+      // hàng của Word cao thêm đúng bề dày viền (viền 0,5 pt = 0,67 px), trình duyệt vẽ tối thiểu 1 px → mỗi hàng cao hơn ~0,33 px,
+      // bảng dài vài chục hàng lệch vài px và chia trang khác Word → bù bằng khối rỗng lề âm cuối ô (td[style*="--bfix"]::after)
+      { const wT = ri === 0 ? tbW.top : tbW.insideH, wB = isLast ? tbW.bottom : tbW.insideH;
+        const tw = (k: 'top' | 'bottom', d?: number) => { const e = kid(cb, k); return e ? borderTrue(e) : d ?? 0; };
+        const cssW = (k: string) => { const v = ccss['border-' + k]; const m = v && !/none|hidden/.test(v) ? /^([\d.]+)px/.exec(v) : null; return m ? +m[1] : 0; };
+        const fix = ((cssW('top') - tw('top', wT)) + (cssW('bottom') - tw('bottom', wB))) / 2;
+        if (fix > 0.05 && fix < 1) ccss['--bfix'] = -fix.toFixed(2) + 'px'; }
       const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
       const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
       const mar = kid(tcPr, 'tcMar'); if (mar) { const p = (['top', 'right', 'bottom', 'left'] as const).map((k) => { const m = kid(mar, k) ?? kid(mar, k === 'left' ? 'start' : k === 'right' ? 'end' : k); return twToPt(m ? atn(m, 'w') ?? 0 : cm[k]) + 'pt'; }); ccss.padding = p.join(' '); }
