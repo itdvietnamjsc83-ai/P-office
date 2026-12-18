@@ -3085,6 +3085,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       c.style.width = W_ALL + 'px'; c.style.height = h + 'px';
       c.__fill = () => {
         const x = sanitize(sec.cloneNode(true) as HTMLElement);
+        // đổi tên lớp khung để các truy vấn '.body-sec …' (đo trang, số trang, kiểm thử) chỉ gặp tài liệu thật
+        x.classList.remove('body-sec'); x.classList.add('mpm-sec');
         x.style.position = 'absolute'; x.style.left = '0'; x.style.top = -top + 'px'; x.style.margin = '0';
         c.append(x);
       };
