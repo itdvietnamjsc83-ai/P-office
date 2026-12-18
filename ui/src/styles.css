@@ -1493,10 +1493,12 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed td[data-diag="up"], .ed th[data-diag="up"] { background-image: linear-gradient(to bottom right, transparent calc(50% - 0.6px), #000 calc(50% - 0.6px), #000 calc(50% + 0.6px), transparent calc(50% + 0.6px)); }
 /* Đường lưới bảng (Xem › Đường lưới bảng). Tên lớp riêng: lớp .tgrid là bảng chọn kích thước bảng (lưới 10 cột) –
    dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
-.tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dashed rgba(60, 129, 181, 0.45); outline-offset: -1px; }
+/* nét và màu như vạch chấm ranh giới văn bản (.bnd-ovl) – giống đường lưới của Word */
+.tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
+.theme-dark .tbl-lines { --gridc: #6b7280; }
 /* ô không có viền nào (bảng không viền mở từ Word: ô chỉ mang độ rộng) – hiện lưới mờ ngay khi mở như Word (Xem đường lưới bảng),
    không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng viền nét đứt mờ chỉ trên màn hình: không ghi vào tệp, không in */
-.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { border: 1px dashed rgba(60, 129, 181, 0.45); }
+.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { border: 1px dotted var(--gridc, #9a9a9a); }
 .pp-mode .tbl-lines .ed :is(td, th):not([style*="border"]) { border: 0 none; }
 @media print { .tbl-lines .ed td, .tbl-lines .ed th { outline: none !important; } }
 .pm-ico > svg { width: 32px; height: 32px; }
