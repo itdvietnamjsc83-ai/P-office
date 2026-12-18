@@ -109,7 +109,7 @@ print(json.dumps(out, ensure_ascii=False))`, p]).toString());
     const spec = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
     expect(extendSpec(spec).lv).toHaveLength(9);
     expect(headNumbers([1, 2, 3, 4, 5, 4, 2, 3, 4], spec)).toEqual(['I.', 'I.1.', 'I.1.1.', 'I.1.1.1.', 'I.1.1.1.1.', 'I.1.1.2.', 'I.2.', 'I.2.1.', 'I.2.1.1.']);
-    expect(headNumCss(spec)).toMatch(/\[data-outline="9"\]\)::before/);
+    expect(headNumCss(spec)).toMatch(/\[data-outline="9"\]\)\[data-hn\]::before/);
     const all = allStyles([{ id: 'DeMucX', name: 'Đề mục X', base: 'Normal', font: { bold: true }, para: { outline: 4 }, mod: true }]);
     const d0 = new DOMParser().parseFromString('<div class="ed"><p>a</p><p>b</p></div>', 'text/html');
     const [a, b] = Array.from(d0.querySelectorAll('p'));
@@ -152,9 +152,9 @@ print(json.dumps({'styles': [p.style.style_id for p in d.paragraphs], 'ilvl': re
     const base = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
     const spec = { ...base, id: 'custom', lv: base.lv.map((l, i) => (i === 0 ? { ...l, at: 0, gap: 1.27 } : i === 1 ? { ...l, at: 0.63, gap: 1 } : l)) };
     const hc = headNumCss(spec);
-    expect(hc).toMatch(/h1:not\(\.title\)[^{]*\)::before\{content:counter\(hn1,upper-roman\) "\."[^}]*min-width:1.27cm/);
+    expect(hc).toMatch(/h1:not\(\.title\)[^{]*\)\[data-hn\]::before\{content:attr\(data-hn\)[^}]*min-width:1.27cm/);
     expect(hc).toMatch(/h2:not\(\[data-outline\]\)[^{]*\)\{margin-left:1.63cm;text-indent:-1cm\}/);
-    expect(hc).toMatch(/h3:not\(\[data-outline\]\)[^{]*\)::before\{content:[^}]*"\\00a0"\}/); // cấp chưa đặt: một khoảng trắng như cũ
+    expect(hc).toMatch(/h3:not\(\[data-outline\]\)[^{]*\)\[data-hn\]::before\{content:[^}]*"\\00a0"\}/); // cấp chưa đặt: một khoảng trắng như cũ
     const m: DocxModel = {
       html: '<h1>Mở đầu</h1><h2>Phạm vi</h2><p data-ps="Gach2">Ý một</p>',
       setup: { ...DEFAULT_SETUP_BASE, diffFirst: false }, hf: { def: hf, first: hf, even: hf } as DocxModel['hf'], comments: [], footnotes: [], title: 'Vị trí số',

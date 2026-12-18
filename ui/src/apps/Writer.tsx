@@ -48,7 +48,7 @@ import {
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
@@ -380,6 +380,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
      trang một cột (ẩn đi, vẫn đo được), mỗi ô lưới là bản sao tĩnh của khung trang cắt đúng trang k. Bấm vào một trang → về
      xem một cột ở cùng mức thu phóng, đặt con trỏ đúng chỗ vừa bấm (như Word khi bấm vào trang ở chế độ nhiều trang). */
   const [mirN, setMirN] = useState(1);
+  const [mirW, setMirW] = useState(0); // bề ngang lưới bản sao (px ở 100%) = khung nhìn – các trang tự xuống hàng
   const mirRef = useRef<HTMLDivElement | null>(null);
   const mirClick = useRef<{ k: number; x: number; y: number } | null>(null);
   const buildMirRef = useRef<() => void>(() => {});
@@ -407,10 +408,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
   const [showNav, setShowNav] = useState(true);
+  const showNavRef = useRef(showNav); showNavRef.current = showNav;
   const [findTab, setFindTab] = useState<FindTab>('find');
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
   const [navQ, setNavQ] = useState('');
   const [navTab, setNavTab] = useState<'head' | 'res'>('head');
+  const [navFold, setNavFold] = useState<Set<number>>(() => new Set()); // đề mục đang thu gọn trong ngăn Dẫn hướng (theo thứ tự)
+  const [navCur, setNavCur] = useState(-1); // đề mục chứa con trỏ – tô sáng như Word
+  const [navDrop, setNavDrop] = useState<{ i: number; after: boolean } | null>(null);
+  const navDrag = useRef<number | null>(null);
+  const [headsN, setHeadsN] = useState(0);
   const [navRes, setNavRes] = useState<{ n: number; cur: number; list: { pre: string; hit: string; post: string }[] }>({ n: 0, cur: -1, list: [] });
   const navInput = useRef<HTMLInputElement | null>(null);
   const [grid, setGrid] = useState<{ on: boolean; mode: 'lines' | 'grid'; pitch: 'line' | '5' | '10' }>({ on: false, mode: 'lines', pitch: 'line' });
@@ -434,6 +441,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', cs: '', ul: false, ol: false });
   const [inTable, setInTable] = useState(false);
   const [heads, setHeads] = useState<{ level: number; text: string; idx: number; num?: string; caps?: boolean }[]>([]);
+  if (headsN !== heads.length) { setHeadsN(heads.length); if (navFold.size) setNavFold(new Set()); } // thêm/bớt đề mục → thứ tự đổi, mở lại hết
   const [words, setWords] = useState(0);
   const [pagesN, setPagesN] = useState(2);
   const [curPage, setCurPage] = useState(1);
@@ -738,6 +746,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       cs: el.closest<HTMLElement>('[data-cs]')?.dataset.cs ?? '',
     });
     setInTable(!!el.closest('table'));
+    if (showNavRef.current && bodyRef.current?.contains(el)) { // đề mục chứa con trỏ: tìm nhị phân theo thứ tự trong tài liệu
+      const hs = bodyRef.current.querySelectorAll<HTMLElement>(HEAD_QUERY);
+      let lo = 0, hi = hs.length - 1, at = -1;
+      while (lo <= hi) { const m = (lo + hi) >> 1; const h = hs[m]; if (h === el || h.contains(el) || (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) { at = m; lo = m + 1; } else hi = m - 1; }
+      setNavCur(at);
+    }
     const nr = rulerOf(el);
     setRul((o) => (JSON.stringify(o) === JSON.stringify(nr) ? o : nr));
     const nt = rulerTable(el);
@@ -870,6 +884,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
+    unwrapListsInP(ed); // <p><ol> do trình duyệt tạo → danh sách đứng riêng như Word
+    renumberLists(ed); // danh sách bật lại sau đoạn thường: số chạy tiếp
     stampHeadNums(ed, headNumRef.current); // số đề mục (data-hn) trước khi đo – cùng số ở trang, Dẫn hướng, mục lục
     // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
@@ -1635,9 +1651,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setStyleDlg({ init, isNew: true, from: blocks });
   };
   /** Đoạn đang chọn có dấu đầu dòng/số theo kiểu → mở "Vị trí dấu và chữ" (như Điều chỉnh thụt lề danh sách của Word) */
-  const numPosTarget = () => { const b = selBlocks().filter((x) => x.tagName !== 'LI'); const id = b[0] ? styleOfEl(b[0]) : ''; return b.length && styleMarker(id, allSt) ? { b, id } : null; };
+  const numPosTarget = () => {
+    const lis = selBlocks().filter((x) => x.tagName === 'LI' && x.parentElement);
+    if (lis.length) return { b: lis, id: '' };
+    const b = selBlocks().filter((x) => x.tagName !== 'LI'); const id = b[0] ? styleOfEl(b[0]) : ''; return b.length && styleMarker(id, allSt) ? { b, id } : null; };
   const openNumPos = () => {
     const t = numPosTarget(); if (!t) return;
+    if (!t.id) { // mục danh sách: vị trí số + khoảng cách số tới chữ (tính từ mép trái vùng chữ)
+      const g = liGeo(t.b[0]);
+      const cm = (px: number) => Math.round((px / 37.795) * 100) / 100;
+      setNumPos({ blocks: t.b, styleId: '', left: cm(g.text), first: -cm(g.text - g.num), scope: 'para' });
+      return;
+    }
     const cs = getComputedStyle(t.b[0]), cmOf = (px: string) => Math.round((parseFloat(px) / 37.795) * 100) / 100;
     setNumPos({ blocks: t.b, styleId: t.id, left: cmOf(ownMargins(t.b[0]).l + 'px'), first: cmOf(cs.textIndent), scope: 'para' });
   };
@@ -1647,6 +1672,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (numPos.scope === 'style') {
       const d = allSt.find((x) => x.id === numPos.styleId);
       if (d) { numPos.blocks.forEach((b) => { b.style.removeProperty('margin-left'); b.style.removeProperty('text-indent'); setHang(b, undefined); }); setNumPos(null); saveStyle({ ...d, para: { ...d.para, left, first } }, false); return; }
+    }
+    if (!numPos.styleId) {
+      numPos.blocks.forEach((li) => setLiGeo(li, (left + Math.min(0, first)) * 37.795, left * 37.795));
+      setNumPos(null); restore(); refresh(); afterChange();
+      notify(`Đã đặt vị trí số và chữ cho ${numPos.blocks.length} mục.`);
+      return;
     }
     numPos.blocks.forEach((b) => { b.style.marginLeft = left + 'cm'; b.style.textIndent = first ? first + 'cm' : ''; b.style.paddingLeft = ''; setHang(b, first < 0 ? -first : 0); });
     setNumPos(null); restore(); refresh(); afterChange();
@@ -3026,23 +3057,27 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Xem › Nhiều trang (như Word): hai trang cạnh nhau vừa khung nhìn (màn hình rộng có thể thêm trang) */
   const viewMultiPage = () => {
     const h = (scrollEl?.clientHeight ?? 700) - 40, w = (scrollEl?.clientWidth ?? 900) - 48;
-    setZoom(Math.max(25, Math.min(200, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null);
+    setZoom(Math.max(25, Math.min(99, Math.floor(Math.min(h / ph, (w - 2) / (2 * pw + MPG)) * 100)))); setMpOne(null); // nhiều trang chỉ khi dưới 100%
   };
   // số trang mỗi hàng: bao nhiêu trang vừa bề ngang khung nhìn ở mức thu phóng hiện tại (như Word tự xếp khi thu nhỏ)
   useLayoutEffect(() => {
     const sc = scrollEl;
     if (!sc) return;
     const calc = () => {
-      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom;
+      // từ 100% trở lên: luôn một cột nối tiếp (góp ý 11:33 18/12); thu nhỏ mới xếp nhiều trang, chỉ khi đủ chỗ cho hai trang trở lên
+      const ok = view === 'print' && paged && !ppMode && mpOne !== zoom && zoom < 100;
       const avail = (sc.clientWidth - 48) / (zoom / 100);
       const n = ok ? Math.max(1, Math.min(pagesN + (hasCover ? 1 : 0), Math.floor((avail + MPG) / (pw + MPG)))) : 1;
-      if (MP_GRID) setMpCols((o) => (o === n ? o : n));
-      else setMirN((o) => (o === n ? o : n));
+      // trang ngang xen trang dọc: cột CSS phải rộng bằng trang rộng nhất → trang dọc cách nhau rất xa. Như Word: mỗi hàng xếp
+      // trang theo đúng bề ngang của nó, sát nhau, ở giữa → dùng lưới bản sao (ô rộng theo trang, xuống hàng tự động)
+      if (MP_GRID && !mixed) { setMpCols((o) => (o === n ? o : n)); setMirN(1); }
+      else { setMirN((o) => (o === n ? o : n)); setMpCols(1); }
+      setMirW(avail);
     };
     calc();
     const ro = new ResizeObserver(calc); ro.observe(sc);
     return () => ro.disconnect();
-  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne, hasCover]);
+  }, [scrollEl, zoom, pw, pagesN, view, paged, ppMode, mpOne, hasCover, mixed]);
   /* Thu phóng/đổi số trang mỗi hàng giữ đúng trang đang xem như Word (trước đây giữ số px cuộn → nhảy sang trang khác).
      Mốc = trang giấy ở mép trên khung nhìn + phần đã cuộn qua trong trang đó; sau khi xếp lại, cuộn để trang đó về đúng chỗ. */
   const viewAnchor = useRef<{ k: number; f: number } | null>(null);
@@ -3106,19 +3141,20 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const cells: Cell[] = [];
     if (cov) {
       const c = document.createElement('div') as Cell; c.className = 'mp-cell cover'; c.__k = -1;
-      c.style.width = W_ALL + 'px'; c.style.height = cov.offsetHeight + 'px';
+      c.style.width = cov.offsetWidth + 'px'; c.style.height = cov.offsetHeight + 'px';
       c.__fill = () => { const x = sanitize(cov.cloneNode(true) as HTMLElement); x.style.margin = '0 auto'; c.append(x); };
       cells.push(c);
     }
     for (let k = 0; k < pagesN; k++) {
       const top = pageTopOf(k), h = pgPx(k).h;
       const c = document.createElement('div') as Cell; c.className = 'mp-cell'; c.__k = k;
-      c.style.width = W_ALL + 'px'; c.style.height = h + 'px';
+      const pxw = pgPx(k).w, px0 = W_ALL > pxw ? pageX(k) : 0; // ô rộng đúng bằng trang (trang dọc/ngang), cắt đúng chỗ trang trong khung
+      c.style.width = pxw + 'px'; c.style.height = h + 'px';
       c.__fill = () => {
         const x = sanitize(sec.cloneNode(true) as HTMLElement);
         // đổi tên lớp khung để các truy vấn '.body-sec …' (đo trang, số trang, kiểm thử) chỉ gặp tài liệu thật
         x.classList.remove('body-sec'); x.classList.add('mpm-sec');
-        x.style.position = 'absolute'; x.style.left = '0'; x.style.top = -top + 'px'; x.style.margin = '0';
+        x.style.position = 'absolute'; x.style.left = -px0 + 'px'; x.style.top = -top + 'px'; x.style.margin = '0';
         c.append(x);
       };
       cells.push(c);
@@ -3133,7 +3169,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     (mir as HTMLElement & { __io?: IntersectionObserver }).__io = io;
   };
   buildMirRef.current = buildMirror;
-  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); }, [mirN, pagesN, hasCover, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); }, [mirN, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
   const onMirrorClick = (e: React.MouseEvent) => {
     const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as (HTMLElement & { __k?: number }) | null;
     if (!c) return;
@@ -3172,6 +3208,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const n = s?.anchorNode;
     return ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest('ol') ?? null;
   };
+  /** Mục của danh sách đánh số MỘT cấp có con trỏ (null nếu không ở đó) */
+  const curLi = (): HTMLElement | null => {
+    const n = window.getSelection()?.anchorNode;
+    const li = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('li') ?? null;
+    return li && li.parentElement?.tagName === 'OL' && !li.parentElement.classList.contains('ml-dec') && !li.parentElement.parentElement?.closest('ol,ul') && editorOf(li) ? li : null;
+  };
+  const restartNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); restartNumbering(li); afterChange(); notify('Đã đánh số lại từ đầu tại mục này.'); };
+  const continueNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); continueNumberingAt(li); afterChange(); notify('Số chạy tiếp từ danh sách phía trên.'); };
   const applyNum = (f: NumFmt | null) => {
     restore();
     const cells = selectedCells();
@@ -3183,8 +3227,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     let ol = curOl();
     if (!f) { if (ol) document.execCommand('insertOrderedList'); afterChange(); return; }
-    if (!ol) { document.execCommand('insertOrderedList'); ol = curOl(); }
-    if (ol) { ol.dataset.nf = f.id; ol.classList.remove('ml-dec'); }
+    const fresh = !ol;
+    if (!ol) { document.execCommand('insertOrderedList'); if (bodyRef.current) unwrapListsInP(bodyRef.current); ol = curOl(); }
+    if (ol) { ol.dataset.nf = f.id; ol.classList.remove('ml-dec'); if (fresh && !ol.style.getPropertyValue('--start')) ol.dataset.cont = ''; }
     setRecentNum((r) => [f.id, ...r.filter((x) => x !== f.id)].slice(0, 3));
     afterChange();
   };
@@ -3192,6 +3237,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     restore();
     const ol = curOl();
     if (!ol) return notify('Đặt con trỏ vào danh sách đánh số.');
+    delete ol.dataset.cont; // người dùng đặt số tay → không tự chạy tiếp nữa
     if (mode === 'new') { ol.style.setProperty('--start', String(v - 1)); ol.start = v; }
     else {
       const all = Array.from(bodyRef.current?.querySelectorAll('ol') ?? []).filter((o) => !o.parentElement?.closest('ol'));
@@ -3238,11 +3284,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     { header: true, label: 'Thư viện đánh số' },
     { label: 'Không', preview: <span className="num-prev none">Không</span>, onClick: () => applyNum(null) },
     ...allNumFmts.map((f) => ({ label: `${numLabel(f, 1)} ${numLabel(f, 2)} …`, preview: <NumberPreview f={f} />, onClick: () => applyNum(f) })),
-    { sep: true },
+    { header: true, label: 'Số chạy tiếp hay đánh lại (tại mục có con trỏ)' },
+    { label: 'Đánh số lại từ đầu', onClick: restartNum },
+    { label: 'Tiếp tục đánh số từ danh sách phía trên', onClick: continueNum },
+    { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') },
+    { header: true, label: 'Cấp và vị trí' },
     { label: 'Tăng cấp danh sách (Tab)', onClick: exec('indent') },
     { label: 'Giảm cấp danh sách (Shift+Tab)', onClick: exec('outdent') },
+    { label: 'Vị trí số và chữ…', onClick: () => (numPosTarget() ? openNumPos() : notify('Đặt con trỏ vào mục danh sách đánh số.')) },
+    { header: true, label: 'Tùy chỉnh' },
     { label: 'Định dạng số mới…', onClick: () => setNumDlg('new') },
-    { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') },
     { label: 'Đánh số cột STT trong bảng (chọn các ô rồi bấm)', onClick: () => applyNum(NUM_LIB[0]) },
   ];
   const toggleHeadNum = (spec: HeadNumSpec | null) => {
@@ -3663,6 +3714,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'N' || e.key === 'n')) {
         e.preventDefault();
         applyStyleId('Normal');
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && s!.isCollapsed && curLi()
+        && (curLi()!.textContent ?? '').length && !curLi()!.querySelector('ol,ul')) {
+        // Enter trong mục đánh số (danh sách một cấp): dòng mới là đoạn thường – chỉ dòng được chọn Đánh số mới có số;
+        // bấm Đánh số ở dòng sau thì số chạy tiếp (renumberLists)
+        e.preventDefault();
+        const p = enterOutOfOl(curLi()!, s!.getRangeAt(0));
+        const r = document.createRange(); r.setStart(p, 0); r.collapse(true); s!.removeAllRanges(); s!.addRange(r);
+        afterChange();
       } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && s!.isCollapsed) {
         // Enter ở cuối đề mục: trình duyệt mặc định tạo <div> (không phải đoạn văn) → đoạn mới không đặt được kiểu, chữ đè vạch ranh giới.
         // Như Word: Enter luôn sang một ĐOẠN mới (Normal sau đề mục).
@@ -3870,6 +3929,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { label: 'Phông chữ…', shortcut: 'Ctrl+D', onClick: () => setDialog('font') },
       { label: 'Đoạn văn…', onClick: () => setDialog('para') },
       ...(numPosTarget() ? [{ label: 'Vị trí dấu và chữ…', onClick: openNumPos }] : []),
+      ...(curLi() ? [{ label: 'Đánh số lại từ đầu', onClick: restartNum }, { label: 'Tiếp tục đánh số', onClick: continueNum }, { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') }] : []),
       { label: 'Nhận xét mới', onClick: addComment },
       { label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
     );
@@ -4733,7 +4793,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
       <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
       {mirN > 1 && <div className="mp-mirror" ref={mirRef} onMouseDown={(e) => e.preventDefault()} onClick={onMirrorClick} title="Bấm vào trang để soạn thảo tại chỗ đó"
-        style={{ gridTemplateColumns: `repeat(${mirN}, ${W_ALL}px)`, columnGap: MPG, rowGap: GAP }} />}
+        style={{ width: Math.max(W_ALL, mirW), columnGap: MPG, rowGap: GAP }} />}
       <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '') + (mirN > 1 ? ' mirrored' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
       {/* trang bìa nằm TRONG lưới nhiều trang: là ô đầu tiên của hàng đầu như Word (trước đây đứng riêng một hàng ở giữa) */}
       {view !== 'web' && view !== 'outline' && view !== 'draft' && hasCover && (
@@ -4904,6 +4964,83 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     </div>
   );
 
+  /* ---------- ngăn Dẫn hướng: làm việc với đề mục như Word (thu gọn, kéo dời cả mục, chuột phải) ---------- */
+  const headEls = () => Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY) ?? []);
+  /** Đề mục và toàn bộ nội dung của nó (tới đề mục cùng cấp hoặc cao hơn) – chỉ đề mục đứng trực tiếp trong thân văn bản */
+  const headSection = (h: HTMLElement): HTMLElement[] | null => {
+    const root = bodyRef.current;
+    if (!root || h.parentElement !== root) return null;
+    const lv = headLevelOf(h), out = [h];
+    for (let n = h.nextElementSibling as HTMLElement | null; n; n = n.nextElementSibling as HTMLElement | null) {
+      if (n.matches(HEAD_QUERY) && headLevelOf(n) <= lv) break;
+      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|bnd-ovl)\b/.test(n.className || '')) out.push(n);
+    }
+    return out;
+  };
+  const navSel = (a: Node, b: Node) => { bodyRef.current?.focus({ preventScroll: true }); const r = document.createRange(); r.setStartBefore(a); r.setEndAfter(b); const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange(); };
+  const navSelect = (i: number) => { const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return; navSel(sec[0], sec[sec.length - 1]); h.scrollIntoView({ block: 'start' }); };
+  const navDelete = (i: number) => {
+    const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return;
+    const nx = sec[sec.length - 1].nextElementSibling;
+    sec.forEach((x) => x.remove());
+    const root = bodyRef.current!;
+    if (!root.querySelector('p,h1,h2,h3,li,table,blockquote,[data-outline]')) root.insertAdjacentHTML('afterbegin', '<p><br></p>');
+    const t = (nx as HTMLElement | null) ?? (root.lastElementChild as HTMLElement | null);
+    if (t) { bodyRef.current?.focus({ preventScroll: true }); placeCaret(t); }
+    afterChange(); notify('Đã xóa đề mục và nội dung của nó.');
+  };
+  /** Đề mục mới trước/sau (cùng cấp) hoặc đề mục con (cấp dưới, cuối phần nội dung) */
+  const navNew = (i: number, where: 'before' | 'after' | 'child') => {
+    const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return;
+    const lv = Math.min(9, headLevelOf(h) + (where === 'child' ? 1 : 0));
+    const p = document.createElement('p'); p.textContent = 'Đề mục mới';
+    if (where === 'before') h.before(p); else sec[sec.length - 1].after(p);
+    const [out] = applyStyle([p], 'Heading' + lv, allStRef.current);
+    bodyRef.current?.focus({ preventScroll: true });
+    const r = document.createRange(); r.selectNodeContents(out); const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
+    out.scrollIntoView({ block: 'center' });
+    refresh(); afterChange();
+  };
+  /** Nâng/hạ cấp đề mục; cả mục con đi theo nếu chọn kèm nội dung (Word: kéo theo cấp dưới) */
+  const navLevel = (i: number, dir: -1 | 1, withSubs: boolean) => {
+    const h = headEls()[i]; if (!h) return;
+    const lv = headLevelOf(h);
+    if ((dir < 0 && lv <= 1) || (dir > 0 && lv >= 9)) return;
+    const sec = withSubs ? headSection(h) ?? [h] : [h];
+    const hs = sec.filter((x) => x.matches(HEAD_QUERY));
+    if (hs.some((x) => headLevelOf(x) + dir < 1 || headLevelOf(x) + dir > 9)) return notify('Không thể đổi cấp: có đề mục con đã ở cấp ' + (dir < 0 ? '1.' : '9.'));
+    hs.forEach((x) => applyStyle([x], 'Heading' + (headLevelOf(x) + dir), allStRef.current));
+    refresh(); afterChange();
+  };
+  /** Kéo đề mục trong ngăn Dẫn hướng: dời cả đề mục và nội dung tới trước/sau đề mục đích */
+  const navMove = (from: number, to: number, after: boolean) => {
+    const hs = headEls(); const h = hs[from], t = hs[to];
+    const sec = h && headSection(h); const tsec = t && headSection(t);
+    if (!sec || !tsec || sec.includes(t)) return;
+    const anchor = after ? tsec[tsec.length - 1] : t;
+    if (after) { let a: Element = anchor; for (const x of sec) { a.after(x); a = x; } } else sec.forEach((x) => anchor.before(x));
+    bodyRef.current?.focus({ preventScroll: true }); placeCaret(h);
+    refresh(); afterChange();
+  };
+  const navFoldTo = (lvl: number) => setNavFold(new Set(heads.filter((h, k) => h.level >= lvl && heads[k + 1]?.level > h.level).map((h) => h.idx)));
+  const navMenu = (i: number): MenuItem[] => {
+    const lv = heads[i]?.level ?? 1;
+    return [
+      { label: 'Đề mục mới phía trước', onClick: () => navNew(i, 'before') },
+      { label: 'Đề mục mới phía sau', onClick: () => navNew(i, 'after') },
+      { label: 'Đề mục con mới', disabled: lv >= 9, onClick: () => navNew(i, 'child') },
+      { sep: true },
+      { label: 'Nâng cấp (cả mục con)', disabled: lv <= 1, onClick: () => navLevel(i, -1, true) },
+      { label: 'Hạ cấp (cả mục con)', disabled: lv >= 9, onClick: () => navLevel(i, 1, true) },
+      { sep: true },
+      { label: 'Chọn đề mục và nội dung', onClick: () => navSelect(i) },
+      { label: 'Xóa đề mục và nội dung', onClick: () => navDelete(i) },
+      { sep: true },
+      { label: 'Mở rộng tất cả', onClick: () => setNavFold(new Set()) },
+      { label: 'Thu gọn tất cả', onClick: () => navFoldTo(1) },
+      { label: 'Hiện tới cấp', sub: () => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ label: 'Cấp ' + n, onClick: () => navFoldTo(n) })) },
+    ];
+  };
   /** đi tới đề mục thứ i (ngăn Dẫn hướng, Ctrl+bấm mục lục) như Word: con trỏ về đầu đề mục, cuộn đề mục lên đầu khung nhìn */
   const goHeading = (i: number) => {
     const h = bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY)[i];
@@ -4928,9 +5065,31 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
       {navTab === 'head' || !navQ ? (
         <div className="nav-list">
-          {heads.map((h) => (
-            <button key={h.idx} className={'lvl' + h.level} onClick={() => goHeading(h.idx)}>{h.num && <span className="nav-num">{h.num}</span>}{h.caps ? h.text.toLocaleUpperCase('vi') : h.text}</button>
-          ))}
+          {(() => {
+            const rows: JSX.Element[] = [];
+            let hideBelow = 0; // đang trong đề mục thu gọn: bỏ qua các đề mục cấp sâu hơn
+            heads.forEach((h, k) => {
+              if (hideBelow && h.level > hideBelow) return;
+              hideBelow = 0;
+              const kids = (heads[k + 1]?.level ?? 0) > h.level, folded = kids && navFold.has(h.idx);
+              if (folded) hideBelow = h.level;
+              const drop = navDrop?.i === h.idx ? (navDrop.after ? ' drop-after' : ' drop-before') : '';
+              rows.push(
+                <button key={h.idx} className={'lvl' + h.level + (h.idx === navCur ? ' cur' : '') + drop} draggable title={h.text}
+                  onClick={() => goHeading(h.idx)}
+                  onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, items: navMenu(h.idx) }); }}
+                  onDragStart={(e) => { navDrag.current = h.idx; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-po-head', String(h.idx)); }}
+                  onDragOver={(e) => { if (navDrag.current === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2; if (navDrop?.i !== h.idx || navDrop.after !== after) setNavDrop({ i: h.idx, after }); }}
+                  onDragLeave={() => setNavDrop((d) => (d?.i === h.idx ? null : d))}
+                  onDrop={(e) => { e.preventDefault(); const f = navDrag.current; navDrag.current = null; setNavDrop(null); if (f !== null && f !== h.idx) navMove(f, h.idx, !!navDrop?.after); }}
+                  onDragEnd={() => { navDrag.current = null; setNavDrop(null); }}>
+                  {kids ? <span className="nav-tw" role="button" aria-label={folded ? 'Mở rộng' : 'Thu gọn'} onClick={(e) => { e.stopPropagation(); setNavFold((f) => { const n = new Set(f); if (n.has(h.idx)) n.delete(h.idx); else n.add(h.idx); return n; }); }}>{folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span> : <span className="nav-tw" />}
+                  {h.num && <span className="nav-num">{h.num}</span>}{h.caps ? h.text.toLocaleUpperCase('vi') : h.text}
+                </button>,
+              );
+            });
+            return rows;
+          })()}
         </div>
       ) : (
         <div className="nav-list nav-res">
@@ -5363,13 +5522,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         <Dialog title="Vị trí dấu đầu dòng/số và chữ" onClose={() => setNumPos(null)} width={520}
           footer={<><button className="btn" onClick={() => setNumPos(null)}>Hủy</button><button className="btn primary" onClick={applyNumPos}>Đồng ý</button></>}>
           <div className="sd-grid">
-            <NumPosFields marker={styleMarker(numPos.styleId, allSt)} left={numPos.left} first={numPos.first} onChange={(left, first) => setNumPos({ ...numPos, left, first })} />
-            <div className="sd-f wide">Áp dụng cho
+            <NumPosFields marker={numPos.styleId ? styleMarker(numPos.styleId, allSt) : (getComputedStyle(numPos.blocks[0], '::before').content.replace(/^"|"$/g, '').replace(/^none$|^normal$/, '•') || '1.')} left={numPos.left} first={numPos.first} onChange={(left, first) => setNumPos({ ...numPos, left, first })} />
+            {numPos.styleId && <div className="sd-f wide">Áp dụng cho
               <div className="sd-row">
                 <button type="button" className={'sd-chip' + (numPos.scope === 'para' ? ' on' : '')} onClick={() => setNumPos({ ...numPos, scope: 'para' })}>{numPos.blocks.length > 1 ? `${numPos.blocks.length} đoạn đang chọn` : 'Đoạn đang chọn'}</button>
                 <button type="button" className={'sd-chip' + (numPos.scope === 'style' ? ' on' : '')} onClick={() => setNumPos({ ...numPos, scope: 'style' })}>Mọi đoạn dùng kiểu “{allSt.find((x) => x.id === numPos.styleId)?.name ?? numPos.styleId}”</button>
               </div>
-            </div>
+            </div>}
             <p className="sd-hint wide">Dòng con: chọn đoạn rồi bấm Cấp 2, Cấp 3… (dấu lùi vào, chữ vẫn cách dấu như cũ). Chỉnh cho cả kiểu để mọi đoạn cùng kiểu đổi theo.</p>
           </div>
         </Dialog>

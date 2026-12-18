@@ -1,0 +1,68 @@
+/* Góp ý 10:54–10:55 18/12/2026: danh sách đánh số, Đoạn văn › Thụt lề Trái 0, Đặc biệt (không) → số phải đứng sát lề trái
+   (trước vẫn lùi vào một chút); và phải có lệnh chỉnh khoảng cách từ số tới chữ (Vị trí số và chữ… như Adjust List Indents). */
+const { execFileSync } = require('node:child_process');
+const { join } = require('node:path');
+module.exports = async ({ page, baseURL, expect, step, out }) => {
+  await page.goto(baseURL);
+  await page.click('button.launch.launch-writer');
+  await page.waitForSelector('.body-ed');
+  await page.waitForTimeout(400);
+  const H = '.doc-host:not([hidden])';
+  await page.click(`${H} .body-ed`);
+  await page.keyboard.type('Dòng thường');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Mục một của danh sách');
+  await page.click(`${H} nav.tabs button.tab:text-is("Trang đầu")`);
+  await page.click(`${H} .ribbon button.rb-caret[title^="Danh sách đánh số"]`);
+  await page.click('.pop-menu .pm-item:has-text("1. 2.")');
+  await page.waitForTimeout(300);
+  const geo = () => page.evaluate(() => {
+    const li = document.querySelector('.doc-host:not([hidden]) .body-ed li'), p = document.querySelector('.doc-host:not([hidden]) .body-ed > p');
+    const z = li.getBoundingClientRect().width / li.offsetWidth;
+    const b = li.getBoundingClientRect(), bs = getComputedStyle(li, '::before');
+    // vị trí số: mép trái ::before = mép trái chữ li − (right + width) … đo bằng Range không được, dùng offset của ::before
+    const r = document.createRange(); r.selectNodeContents(li); const t = r.getClientRects()[0];
+    const pr = document.createRange(); pr.selectNodeContents(p); const pt = pr.getClientRects()[0];
+    const numLeft = parseFloat(bs.left), numW = parseFloat(bs.width);
+    return { margin: pt.left, text: t.left, num: b.left + numLeft * z, numW: numW * z, z };
+  });
+  let g = await geo();
+  step('Thước khi con trỏ ở mục danh sách: số đo bắt đầu từ lề (không nhảy sang 22, 23…)');
+  await page.click(`${H} .body-ed li`);
+  await page.waitForTimeout(200);
+  const labs = await page.$$eval(`${H} .ruler-in span:not(.rz)`, (s) => s.slice(0, 4).map((x) => +x.textContent));
+  expect.ok(Math.max(...labs) < 8, 'số đo thước: ' + labs.join(' '));
+  step('Đoạn văn… : Trái 0, Đặc biệt (không) → số sát lề trái như dòng thường, chữ ngay sau số');
+  await page.click(`${H} .body-ed li`, { button: 'right' });
+  await page.click('.pop-menu button:has-text("Đoạn văn…")');
+  const D = '.dlg[aria-label="Đoạn văn"]';
+  await page.waitForSelector(D);
+  await page.fill(`${D} label.field:has-text("Trái (cm)") input`, '0');
+  await page.click(`${D} label.field:has-text("Đặc biệt") .vsel`);
+  await page.click('.pop-menu .pm-item:has-text("(không)")');
+  await page.click(`${D} .dlg-foot button.primary`);
+  await page.waitForTimeout(400);
+  g = await geo();
+  expect.ok(Math.abs(g.num - g.margin) <= 1.5, `số ở ${g.num.toFixed(1)}, lề ${g.margin.toFixed(1)} `);
+  expect.ok(g.text > g.num + g.numW - 1 && g.text < g.num + g.numW + 12 * g.z, `chữ ngay sau số: ${(g.text - g.num - g.numW).toFixed(1)}px`);
+  step('Đánh số ▾ › Vị trí số và chữ… : Từ lề đến dấu 1 cm, Từ dấu đến chữ 1,5 cm');
+  await page.click(`${H} .body-ed li`);
+  await page.click(`${H} .ribbon button.rb-caret[title^="Danh sách đánh số"]`);
+  await page.click('.pop-menu .pm-item:has-text("Vị trí số và chữ…")');
+  const N = '.dlg[aria-label="Vị trí dấu đầu dòng/số và chữ"]';
+  await page.waitForSelector(N);
+  await page.fill(`${N} label.sd-f:has-text("Từ lề đến dấu") input`, '1');
+  await page.fill(`${N} label.sd-f:has-text("Từ dấu đến chữ") input`, '1.5');
+  await page.click(`${N} .dlg-foot button.primary`);
+  await page.waitForTimeout(400);
+  g = await geo();
+  const CM = (96 / 2.54) * g.z;
+  expect.ok(Math.abs(g.num - g.margin - CM) <= 2, `số cách lề ${((g.num - g.margin) / CM).toFixed(2)} cm`);
+  expect.ok(Math.abs(g.text - g.num - 1.5 * CM) <= 2, `chữ cách số ${((g.text - g.num) / CM).toFixed(2)} cm`);
+  step('Lưu DOCX → đoạn danh sách có w:ind left 2,5 cm (1417 tw), hanging 1,5 cm (850 tw)');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
+  const f = join(out, 'list-indent.docx'); await dl.saveAs(f);
+  const x = execFileSync('python3', ['-I', '-c', 'import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode())', f]).toString();
+  const m = x.match(/<w:numPr>.*?<w:ind[^>]* w:left="(\d+)" w:hanging="(\d+)"\/>/);
+  expect.ok(m && Math.abs(+m[1] - 1417) <= 6 && Math.abs(+m[2] - 850) <= 6, 'w:ind ' + (m ? m.slice(1).join('/') : 'không có'));
+};

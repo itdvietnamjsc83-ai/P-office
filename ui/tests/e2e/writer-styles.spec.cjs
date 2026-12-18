@@ -100,7 +100,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await field('Tên kiểu').fill('Khoản');
   await dlgOk();
   expect.equal(await page.$eval('#d', (e) => [e.dataset.ps, e.dataset.outline].join('/')), 'Khoan/4');
-  await page.waitForFunction(() => Array.from(document.querySelectorAll('.nav-list button')).some((x) => x.className === 'lvl4' && x.textContent === 'Đoạn D'), null, { timeout: 5000 })
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.nav-list button')).some((x) => x.classList.contains('lvl4') && x.textContent === 'Đoạn D'), null, { timeout: 5000 })
     .catch(async () => { throw new Error('ngăn Dẫn hướng chưa có đề mục cấp 4: ' + (await page.$$eval('.nav-list button', (l) => l.map((x) => x.className + ':' + x.textContent).join(' | ')))); });
   await page.click('.ribbon [aria-label^="Danh sách nhiều cấp"], .ribbon button[title^="Danh sách nhiều cấp"]');
   await page.click('.pop-menu .pm-item:has-text("I. – I.1. – I.1.1.")');

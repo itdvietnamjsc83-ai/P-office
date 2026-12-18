@@ -168,16 +168,18 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     const px = parseFloat(cs.lineHeight), fs = parseFloat(cs.fontSize);
     if (px > 0 && fs > 0) lw = Math.round((px / (fs * lhf)) * 100) / 100;
   }
+  // mục danh sách (li): số/dấu nằm trong lề đệm của ol/ul → như Word: Trái = chỗ đặt số, Treo = khoảng từ số tới chữ
+  const li = b?.tagName === 'LI' && cs ? liGeo(b) : null;
   return {
     align: cs?.textAlign === 'start' ? 'left' : cs?.textAlign ?? 'left',
     outline: b ? (/^H[1-3]$/.test(b.tagName) ? +b.tagName[1] : +(b.dataset.outline ?? 0)) : 0,
     collapsed: b?.dataset.collapsed === '1',
     // "Thụt lề trái" theo hộp thoại Word = vị trí dòng đầu khi thụt treo (lề trái DOCX/CSS trừ khoảng treo)
-    left: cs ? +((parseFloat(cs.marginLeft) + (ti < -0.5 ? ti : 0)) / MM / 10).toFixed(2) : 0,
+    left: li ? +(li.num / MM / 10).toFixed(2) : cs ? +((parseFloat(cs.marginLeft) + (ti < -0.5 ? ti : 0)) / MM / 10).toFixed(2) : 0,
     right: cs ? +(parseFloat(cs.marginRight) / MM / 10).toFixed(2) : 0,
     mirror: b?.dataset.mirror === '1',
-    special: ti > 0.5 ? 'first' : ti < -0.5 ? 'hanging' : 'none',
-    by: ti ? +(Math.abs(ti) / MM / 10).toFixed(2) : 1.27,
+    special: li ? (li.text - li.num > li.numW + 8 ? 'hanging' : 'none') : ti > 0.5 ? 'first' : ti < -0.5 ? 'hanging' : 'none',
+    by: li ? +((li.text - li.num > li.numW + 8 ? li.text - li.num : 1.27 * MM * 10) / MM / 10).toFixed(2) : ti ? +(Math.abs(ti) / MM / 10).toFixed(2) : 1.27,
     before: cs ? Math.round((parseFloat(cs.marginTop) * 72) / 96) : 0,
     after: cs ? Math.round((parseFloat(cs.marginBottom) * 72) / 96) : 6,
     ls: lw === 1 ? 'single' : lw === 1.5 ? '1.5' : lw === 2 ? 'double' : least ? 'atleast' : lh.endsWith('pt') ? 'exact' : 'multiple',
@@ -194,13 +196,46 @@ export function setHang(b: HTMLElement, cm: number | undefined) {
   b.style.setProperty('--hang', cm > 0 ? cm + 'cm' : '0px');
   b.style.setProperty('--hgap', cm > 0 ? '0px' : '.4em');
 }
-export function applyPara(b: HTMLElement, st: ParaSpec) {
+/** vị trí (px, tính từ mép trái ol/ul) của số và của chữ trong một mục danh sách; numW = bề rộng số/dấu */
+/** mép trái ol/ul so với lề trái vùng chữ (px bố cục) – danh sách lồng nằm lùi vào */
+function listOff(li: HTMLElement) {
+  const ed = li.closest('.ed') as HTMLElement | null; if (!ed) return 0;
+  const er = ed.getBoundingClientRect(), z = er.width / (ed.offsetWidth || 1) || 1;
+  return (li.parentElement!.getBoundingClientRect().left - er.left) / z - (parseFloat(getComputedStyle(ed).paddingLeft) || 0);
+}
+/** vị trí số và chữ của mục danh sách (px, tính từ lề trái vùng chữ) */
+export function liGeo(li: HTMLElement) {
+  const off = listOff(li);
+  const pad = parseFloat(getComputedStyle(li.parentElement!).paddingLeft) || 0;
+  const ml = parseFloat(getComputedStyle(li).marginLeft) || 0;
+  const bs = getComputedStyle(li, '::before');
+  const numW = bs.content && bs.content !== 'none' && bs.content !== 'normal' ? parseFloat(bs.width) || 0 : parseFloat(getComputedStyle(li).fontSize) * 0.8;
+  const text = off + pad + ml;
+  const nh = parseFloat(li.style.getPropertyValue('--nh'));
+  return { pad, off, text, numW, num: Math.max(0, text - (isFinite(nh) ? nh : 6 + numW)) };
+}
+/** đặt mục danh sách: số bắt đầu ở numPx, chữ ở textPx (px tính từ mép trái ol/ul) – số không còn dính sát chữ theo mặc định */
+export function setLiGeo(li: HTMLElement, numPx: number, textPx: number) {
+  const pad = parseFloat(getComputedStyle(li.parentElement!).paddingLeft) || 0;
+  li.style.marginLeft = +(textPx - listOff(li) - pad).toFixed(2) + 'px';
+  li.style.setProperty('--nh', +Math.max(0, textPx - numPx).toFixed(2) + 'px');
+  // vị trí thật để lưu DOCX (w:ind của đoạn danh sách, twip)
+  li.dataset.lt = String(Math.round(textPx * 15)); li.dataset.lh = String(Math.round(Math.max(0, textPx - numPx) * 15));
+  li.style.textIndent = '';
+}
+export function applyPara(b: HTMLElement, st: ParaSpec, MM = 96 / 25.4) {
   b.style.textAlign = st.align;
+  if (b.tagName === 'LI' && b.parentElement) {
+    // như Word: Trái = chỗ đặt số; Treo = chữ cách chỗ số một khoảng; không treo = chữ ngay sau số
+    const g = liGeo(b);
+    const L = st.left * 10 * MM;
+    setLiGeo(b, L, st.special === 'hanging' ? L + st.by * 10 * MM : L + g.numW + 6);
+  } else
   b.style.marginLeft = +(st.left + (st.special === 'hanging' ? st.by : 0)).toFixed(3) + 'cm'; // lề trái như DOCX: chỗ chữ các dòng sau
   b.style.marginRight = st.right + 'cm';
-  b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
+  if (b.tagName !== 'LI') b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
   b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
-  setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
+  if (b.tagName !== 'LI') setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
   b.style.marginTop = st.before + 'pt';
   b.style.marginBottom = st.after + 'pt';
   b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : lhCss(st.at);
@@ -432,6 +467,36 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   // (Chromium giữ phạm vi bộ đếm của anh em trước: II.2 thay vì II.1), và ngăn Dẫn hướng/mục lục dùng cùng một số
   return levels.map((L) => `${headSel(L, S)}[data-hn]::before{${before(L)}}`).join('')
     + levels.map(pos).join('');
+}
+/** Trình duyệt bật danh sách trong đoạn có định dạng riêng tạo ra <p><ol>…</ol></p> (không hợp lệ): hộp Đoạn văn, thước, Thụt lề
+    khi đó tác động lên đoạn bọc ngoài, số bị lùi vào. Như Word: mỗi mục danh sách là một đoạn → đưa danh sách ra ngoài,
+    chuyển định dạng đoạn (căn lề, khoảng cách, giãn dòng) sang từng mục. */
+export function unwrapListsInP(root: HTMLElement) {
+  const found = root.querySelectorAll<HTMLElement>('p > ol, p > ul');
+  if (!found.length) return;
+  // dời nút làm trình duyệt đặt lại con trỏ → ghi nhớ rồi trả lại
+  const sel = window.getSelection(); const r0 = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  const keep = r0 ? [r0.startContainer, r0.startOffset, r0.endContainer, r0.endOffset] as const : null;
+  found.forEach((list) => {
+    const p = list.parentElement as HTMLElement;
+    if (!p.parentElement) return;
+    const st = p.getAttribute('style');
+    if (st) list.querySelectorAll<HTMLElement>(':scope > li').forEach((li) => {
+      const tmp = document.createElement('p'); tmp.setAttribute('style', st);
+      for (const k of ['text-align', 'margin-top', 'margin-bottom', 'line-height']) { const v = tmp.style.getPropertyValue(k); if (v && !li.style.getPropertyValue(k)) li.style.setProperty(k, v); }
+    });
+    // chữ trước/sau danh sách trong cùng đoạn giữ thành đoạn riêng
+    const before = document.createElement('p'), after = document.createElement('p');
+    if (st) { before.setAttribute('style', st); after.setAttribute('style', st); }
+    let n = p.firstChild; while (n && n !== list) { const nx = n.nextSibling; before.appendChild(n); n = nx; }
+    n = list.nextSibling; while (n) { const nx = n.nextSibling; after.appendChild(n); n = nx; }
+    const has = (x: HTMLElement) => (x.textContent ?? '').trim() || x.querySelector('img, table, svg');
+    if (has(before)) p.parentElement.insertBefore(before, p);
+    p.parentElement.insertBefore(list, p);
+    if (has(after)) p.parentElement.insertBefore(after, p);
+    p.remove();
+  });
+  if (keep && sel && keep[0].isConnected && keep[2].isConnected) { try { const r = document.createRange(); r.setStart(keep[0], keep[1]); r.setEnd(keep[2], keep[3]); sel.removeAllRanges(); sel.addRange(r); } catch { /* bỏ qua */ } }
 }
 /** Ghi số đề mục (theo mẫu đang bật) vào data-hn của từng đề mục – CSS hiện số từ đây; tắt đánh số thì gỡ. */
 export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
@@ -683,4 +748,69 @@ export function BulletDialog(p: { init: { lv: string[]; color: string } | null; 
       </div>
     </Dialog>
   );
+}
+
+/** Danh sách đánh số bật lại sau đoạn văn thường (data-cont): như Word, số chạy tiếp từ danh sách cùng kiểu phía trên
+    (a, b, c… rồi d, e…). Gặp đề mục thì bắt đầu lại – mỗi mục con đánh số riêng như số đề mục. Tính lại mỗi lần chia trang
+    nên thêm/bớt mục ở danh sách trên thì danh sách dưới tự đổi số. */
+export function renumberLists(root: HTMLElement) {
+  if (!root.querySelector('ol[data-cont]')) return;
+  const last = new Map<string, HTMLElement>(), any = new Map<string, HTMLElement>();
+  root.querySelectorAll<HTMLElement>('ol, ' + HEAD_QUERY).forEach((el) => {
+    if (el.tagName !== 'OL') { last.clear(); return; }
+    if (el.parentElement?.closest('ol, ul')) return; // danh sách con: số theo mục cha
+    const key = (el.dataset.nf ?? '') + '|' + (el.classList.contains('ml-dec') ? 'm' : '');
+    if (el.dataset.cont !== undefined) {
+      // "all": người dùng bấm Tiếp tục đánh số → nối với danh sách cùng kiểu phía trên dù có đề mục ở giữa
+      const prev = el.dataset.cont === 'all' ? any.get(key) : last.get(key);
+      let start = 1;
+      if (prev) {
+        const v = prev.style.getPropertyValue('--start');
+        const base = v !== '' ? +v : (parseInt(prev.getAttribute('start') ?? '1', 10) || 1) - 1;
+        start = base + prev.querySelectorAll(':scope > li').length + 1;
+      }
+      if (start === 1) { if (el.style.getPropertyValue('--start')) el.style.removeProperty('--start'); if (el.hasAttribute('start')) el.removeAttribute('start'); }
+      else if (el.getAttribute('start') !== String(start)) { el.style.setProperty('--start', String(start - 1)); el.setAttribute('start', String(start)); }
+    }
+    last.set(key, el); any.set(key, el);
+  });
+}
+const LIST_KEEP = ['class', 'data-nf', 'data-num', 'data-ilvl', 'type'];
+/** Tách danh sách đánh số ngay trước mục li: các mục từ li trở đi sang một <ol> mới cùng kiểu số (trả về ol mới). */
+export function splitOlAt(li: HTMLElement): HTMLOListElement {
+  const ol = li.parentElement as HTMLOListElement;
+  if (ol.firstElementChild === li) return ol;
+  const nu = document.createElement('ol');
+  for (const a of LIST_KEEP) { const v = ol.getAttribute(a); if (v !== null) nu.setAttribute(a, v); }
+  let n: ChildNode | null = li;
+  while (n) { const nx: ChildNode | null = n.nextSibling; nu.appendChild(n); n = nx; }
+  ol.after(nu);
+  return nu;
+}
+/** Đánh số lại từ đầu (Restart at 1) tại mục li: tách danh sách nếu li ở giữa, bỏ nối tiếp. */
+export function restartNumbering(li: HTMLElement) {
+  const ol = splitOlAt(li);
+  delete ol.dataset.cont;
+  ol.style.removeProperty('--start'); ol.removeAttribute('start');
+}
+/** Tiếp tục đánh số (Continue Numbering): số chạy tiếp từ danh sách cùng kiểu phía trên, kể cả khi có đề mục ở giữa. */
+export function continueNumberingAt(li: HTMLElement) {
+  const ol = li.parentElement as HTMLOListElement;
+  ol.dataset.cont = 'all';
+  ol.style.removeProperty('--start'); ol.removeAttribute('start');
+}
+/** Enter trong mục danh sách đánh số: như người dùng muốn, dòng mới là đoạn thường (không tự đánh số);
+    chữ sau con trỏ sang đoạn mới, các mục bên dưới vẫn đánh số tiếp. Trả về đoạn mới để đặt con trỏ. */
+export function enterOutOfOl(li: HTMLElement, r: Range): HTMLParagraphElement {
+  const ol = li.parentElement as HTMLOListElement;
+  const tail = document.createRange(); tail.setStart(r.startContainer, r.startOffset); tail.setEnd(li, li.childNodes.length);
+  const frag = tail.extractContents();
+  const p = document.createElement('p');
+  p.appendChild(frag);
+  if (!(p.textContent ?? '').length && !p.querySelector('img,svg')) p.innerHTML = '<br>';
+  if (!(li.textContent ?? '').length && !li.querySelector('img,svg')) li.innerHTML = '<br>';
+  const nx = li.nextElementSibling as HTMLElement | null;
+  if (nx) { const rest = splitOlAt(nx); if (rest.dataset.cont === undefined) rest.dataset.cont = ''; rest.style.removeProperty('--start'); rest.removeAttribute('start'); }
+  ol.after(p);
+  return p;
 }
