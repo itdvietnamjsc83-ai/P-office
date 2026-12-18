@@ -241,7 +241,12 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 /* ô có màu nền riêng (tô màu, định dạng có điều kiện) khi được chọn: phủ lớp tối như Excel để thấy rõ vùng chọn – ô hiện hành giữ màu gốc */
 .cells td.sel:not(.focus)[style*="background"]::before { content: ''; position: absolute; inset: 0; background: rgba(15, 23, 42, 0.24); pointer-events: none; }
 [data-theme='dark'] .cells td.sel:not(.focus)[style*="background"]::before { background: rgba(0, 0, 0, 0.38); }
-.cells td.focus { outline: 2px solid var(--acc); outline-offset: -2px; }
+/* ô hiện hành: khung 2px đè lên đường lưới như Excel (nổi trên ô bên cạnh); trong vùng chọn nhiều ô thì vùng có viền đậm */
+.cells td.focus { outline: 2px solid var(--sel-bd, #0b5d55); outline-offset: -1px; z-index: 3; }
+.cells td.focus.in-rng { outline: none; background-color: transparent; }
+.cells td:is(.sb-t, .sb-b, .sb-l, .sb-r) { box-shadow: inset 0 var(--sbt, 0) 0 var(--sel-bd, #0b5d55), inset 0 calc(-1 * var(--sbb, 0px)) 0 var(--sel-bd, #0b5d55), inset var(--sbl, 0) 0 0 var(--sel-bd, #0b5d55), inset calc(-1 * var(--sbr, 0px)) 0 0 var(--sel-bd, #0b5d55); }
+.cells td.sb-t { --sbt: 2px; } .cells td.sb-b { --sbb: 2px; } .cells td.sb-l { --sbl: 2px; } .cells td.sb-r { --sbr: 2px; }
+[data-theme='dark'] .cells { --sel-bd: #2dd4bf; }
 .cells td.err { color: #dc2626; }
 .cell-input { position: absolute; top: 0; left: 0; width: 100%; min-height: 100%; box-sizing: border-box; border: 2px solid var(--acc); border-radius: 0; padding: 2px 4px; outline: none; resize: none; overflow: hidden; font: inherit; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel, #fff); color: inherit; z-index: 6; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 /* ô đang sửa: khung sửa được tràn ra ngoài ô (giãn sang phải/xuống dưới khi gõ dài hoặc Alt+Enter) */
@@ -2157,3 +2162,6 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .nav-list button.cur { background: var(--sel, rgba(60,129,181,.16)); }
 .nav-list button.drop-before { box-shadow: inset 0 2px 0 var(--acc); }
 .nav-list button.drop-after { box-shadow: inset 0 -2px 0 var(--acc); }
+/* chữ dài không xuống dòng tràn sang ô trống bên phải như Excel */
+.cells td.ov-cell { overflow: visible; z-index: 1; text-overflow: clip; }
+.ov-span { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 5px; box-sizing: border-box; pointer-events: none; white-space: nowrap; overflow: hidden; }
