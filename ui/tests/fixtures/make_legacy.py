@@ -46,7 +46,27 @@ s2 = d.add_section(); s2.orientation = WD_ORIENT.LANDSCAPE; s2.page_width, s2.pa
 d.add_paragraph('Trang ngang')
 pd = os.path.join(tmp, 'sample.docx'); d.save(pd)
 
-for src, fmt in [(p, 'xls'), (pd, 'doc')]:
+# PowerPoint: trang tiêu đề, gạch đầu dòng nhiều cấp, hình màu có chữ, ảnh, nền màu
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor as PRGB
+from pptx.enum.shapes import MSO_SHAPE
+pr = Presentation(); pr.slide_width, pr.slide_height = Inches(10), Inches(7.5)
+s1 = pr.slides.add_slide(pr.slide_layouts[0]); s1.shapes.title.text = 'BÁO CÁO DỰ ÁN'; s1.placeholders[1].text = 'Chuyển đổi số 2026'
+s2 = pr.slides.add_slide(pr.slide_layouts[1]); s2.shapes.title.text = 'Nội dung chính'
+tf = s2.placeholders[1].text_frame; tf.text = 'Hiện trạng hệ thống'
+for t, l in [('Hạ tầng máy chủ', 1), ('Phần mềm nghiệp vụ', 1), ('Giải pháp đề xuất', 0)]:
+    q = tf.add_paragraph(); q.text = t; q.level = l
+s3 = pr.slides.add_slide(pr.slide_layouts[6])
+bx = s3.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(1), Inches(1), Inches(3), Inches(1.5)); bx.fill.solid(); bx.fill.fore_color.rgb = PRGB(0x1F, 0x4E, 0x79)
+bx.text_frame.text = 'Khối xử lý'; r0 = bx.text_frame.paragraphs[0].runs[0]; r0.font.bold = True; r0.font.size = Pt(24); r0.font.color.rgb = PRGB(255, 255, 255)
+el = s3.shapes.add_shape(MSO_SHAPE.OVAL, Inches(5), Inches(1), Inches(2), Inches(2)); el.fill.solid(); el.fill.fore_color.rgb = PRGB(0xC0, 0, 0)
+s3.shapes.add_picture(img, Inches(1), Inches(4), Inches(3))
+tb = s3.shapes.add_textbox(Inches(5), Inches(4), Inches(4), Inches(1)); tb.text_frame.text = 'Chữ nghiêng xanh'; rr = tb.text_frame.paragraphs[0].runs[0]; rr.font.italic = True; rr.font.color.rgb = PRGB(0, 0x70, 0xC0); rr.font.size = Pt(20)
+s3.background.fill.solid(); s3.background.fill.fore_color.rgb = PRGB(0xFF, 0xF2, 0xCC)
+pp2 = os.path.join(tmp, 'sample.pptx'); pr.save(pp2)
+
+for src, fmt in [(p, 'xls'), (pd, 'doc'), (pp2, 'ppt')]:
     subprocess.run(['soffice', '--headless', '--convert-to', fmt, '--outdir', out, src], check=True, capture_output=True, timeout=180)
 shutil.rmtree(tmp)
 print('ok', os.listdir(out))
