@@ -4837,7 +4837,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         style={paged ? { width: W_ALL, height: mixed ? PG.top(pagesN - 1) + pgPx(pagesN - 1).h : pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor }}
       >
         {pageLayers.sheets}
-        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${edTop}px ${W_ALL - X_BASE - pw + mr}px ${mb}px ${X_BASE + ml}px` } : undefined}>
+        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${edTop}px ${W_ALL - X_BASE - pw + mr + 0.03}px ${mb}px ${X_BASE + ml}px` } : undefined}>{/* + 0,03 px: dòng vừa khít mép phải thì Word xuống dòng (như lề ô bảng, docx-read) */}
           <Editable html={sample ? INITIAL_BODY : '<p><br></p>'} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
           {footnotes.length > 0 && (
             <div className="footnotes">

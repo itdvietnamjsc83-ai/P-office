@@ -552,7 +552,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       if (ln === 'instrText' || ln === 'delInstrText') { if (state.fld && state.fld.depth === 1) state.fld.instr += n.textContent ?? ''; continue; }
       const t = n.textContent ?? '';
       for (const id of c.openCmts) c.cmtQuote.set(id, (c.cmtQuote.get(id) ?? '') + t);
-      buf += escHtml(t).replace(/ {2}/g, ' &nbsp;');
+      buf += nbSlash(escHtml(t).replace(/ {2}/g, ' &nbsp;'));
       continue;
     }
     if (ln === 'tab') { buf += '<span class="tabst none" contenteditable="false" style="width:36px">&nbsp;</span>'; continue; }
@@ -715,6 +715,9 @@ class Builder {
 }
 const attrStr = (a: Record<string, string>) => Object.entries(a).map(([k, v]) => ` ${k}="${escHtml(v)}"`).join('');
 
+/** Word không ngắt dòng ngay sau "/" khi chữ cái đứng liền sau (909-QĐ/ĐTHVN, CV/BKHTC), trình duyệt thì ngắt trước chữ
+ *  có dấu → bọc "/" và chữ sau trong khung không ngắt (.nbs) */
+function nbSlash(h: string) { return h.includes('/') ? h.replace(/\/(\p{L}\p{M}*)/gu, '<span class="nbs">/$1</span>') : h; }
 function convertParagraph(c: Ctx, p: Element, b: Builder) {
   const pPr = kid(p, 'pPr');
   const info = paraInfo(c, pPr);
@@ -828,7 +831,8 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const cm = { top: marOf('top'), left: marOf('left'), bottom: marOf('bottom'), right: marOf('right') };
   // độ rộng cột của Word (gridCol, tcW) đã gồm lề trong ô → ô tính độ rộng theo viền ngoài (CSS --cm + box-sizing ở styles.css)
   // trình duyệt (border-collapse) trừ nửa viền vào chỗ chữ, Word thì không → bù nửa viền 1px ở lề trái/phải
-  const lr = (tw: number) => (tw ? `max(0px, ${twToPt(tw)}pt - .5px)` : '0pt');
+  // + 0,03 px: dòng vừa khít đúng mép ô thì Word xuống dòng, trình duyệt vẫn giữ (đo trên PDF Word: 30/34 chỗ xuống dòng lệch là vậy)
+  const lr = (tw: number) => (tw ? `max(0px, ${twToPt(tw)}pt - .5px + .03px)` : '.03px');
   css['--cm'] = `${twToPt(cm.top)}pt ${lr(cm.right)} ${twToPt(cm.bottom)}pt ${lr(cm.left)}`;
   const indb = (c.compat ?? 0) < 15 && !nested && jc !== 'center' && jc !== 'right' && jc !== 'end' ? marL : 0;
   const ind = (atn(kid(tblPr, 'tblInd'), 'w') ?? 0) - indb;
@@ -1039,7 +1043,7 @@ function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>): string[] {
     for (const n of Array.from(el.children)) {
       const ln = n.localName;
       if (ln === 'r') { const keep = css; css = hfRunCss(kid(n, 'rPr')); walk(n); css = keep; }
-      else if (ln === 't') { if (!(fld?.result && tokOf(fld.instr))) put(escHtml(n.textContent ?? '')); }
+      else if (ln === 't') { if (!(fld?.result && tokOf(fld.instr))) put(nbSlash(escHtml(n.textContent ?? ''))); }
       else if (ln === 'tab' || ln === 'ptab') chunks.push('');
       else if (ln === 'br') put('<br>');
       else if (ln === 'fldSimple') { const t = tokOf(at(n, 'instr') ?? ''); if (t) { const r = n.getElementsByTagNameNS('*', 'rPr')[0]; const keep = css; css = hfRunCss(r ?? null) || css; put(t); css = keep; } else walk(n); }
