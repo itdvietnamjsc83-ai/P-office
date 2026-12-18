@@ -65,11 +65,24 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   R.sheet.scrollToEnd = Date.now() - t2;
   await page.evaluate(() => { const sc = document.querySelector('.sheet-scroll'); sc.scrollTop = 0; });
   await page.waitForSelector('td[data-a="B2"]', { timeout: 20000 });
-  const before = await page.$eval('td[data-a="CM2"]', (e) => e.textContent).catch(() => '');
+  // lưới chỉ vẽ các cột trong tầm nhìn → cuộn ngang tới cột CM để đọc giá trị công thức, rồi cuộn về B2 để sửa
+  const colW = await page.$eval('td[data-a="B2"]', (e) => e.getBoundingClientRect().width);
+  const toCol = async (right) => {
+    if (!right) { await page.evaluate(() => { document.querySelector('.sheet-scroll').scrollLeft = 0; }); return; }
+    // lưới mở rộng dần theo cuộn: cuộn tới khi cột CM được vẽ
+    for (let i = 0; i < 40 && !(await page.$('td[data-a="CM2"]')); i++) { await page.evaluate((w) => { const sc = document.querySelector('.sheet-scroll'); sc.scrollLeft = Math.min(w * 84, sc.scrollWidth); }, colW); await page.waitForTimeout(16); }
+  };
+  await toCol(true);
+  await page.waitForSelector('td[data-a="CM2"]', { timeout: 20000 });
+  const before = await page.$eval('td[data-a="CM2"]', (e) => e.textContent);
+  await toCol(false); await page.waitForSelector('td[data-a="B2"]', { timeout: 20000 });
   const t3 = Date.now();
   await page.click('td[data-a="B2"]'); await page.keyboard.type('100000'); await page.keyboard.press('Enter');
-  for (let i = 0; i < 200; i++) { const v = await page.$eval('td[data-a="CM2"]', (e) => e.textContent).catch(() => ''); if (v && v !== before) break; await page.waitForTimeout(25); }
+  await toCol(true);
+  let after = before;
+  for (let i = 0; i < 200; i++) { after = await page.$eval('td[data-a="CM2"]', (e) => e.textContent).catch(() => ''); if (after && after !== before) break; await page.waitForTimeout(25); }
   R.sheet.editRecalc = Date.now() - t3;
+  expect.notEqual(after, before, 'CM2 (=SUM hàng 2) phải đổi sau khi sửa B2');
   const t4 = Date.now();
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'perf-100k-e2e.xlsx'); await dl.saveAs(saved);

@@ -7,7 +7,7 @@ import {
   IndentIncrease, IndentDecrease, Lightbulb, FolderOpen, Images, Calendar, Table, RefreshCw, MessageSquareX, MessageSquareDashed,
   MessagesSquare, Users, UserRound, Lock, LockOpen, Eye, EyeOff, MessageSquare, PencilLine, FileDiff, GitMerge, ZoomIn, ZoomOut, Search,
   CopyPlus, Grid3x3, Crosshair, FolderPlus, FolderPen, FolderMinus, FolderX, FolderUp, FolderDown, ChevronsDownUp, ChevronsUpDown,
-  ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star, Unlink, ExternalLink,
+  ListRestart, ListEnd, ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star, Unlink, ExternalLink,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -448,7 +448,9 @@ const EXACT: Record<string, ReactNode> = {
   'đẢO hOA/tHƯỜNG': caseIcon('aB'), 'Xoay vòng kiểu chữ': L(RefreshCw),
   // danh sách
   'Định nghĩa dấu đầu dòng mới / đặt dấu theo cấp…': bulletDefIcon, 'Tăng cấp danh sách (Tab)': L(IndentIncrease), 'Vị trí dấu và chữ…': L(IndentIncrease),
-  'Giảm cấp danh sách (Shift+Tab)': L(IndentDecrease), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
+  'Giảm cấp danh sách (Shift+Tab)': L(IndentDecrease), 'Tăng cấp danh sách (Tab ở đầu đoạn)': L(IndentIncrease),
+  'Đánh số lại từ đầu': L(ListRestart), 'Đánh số lại từ 1': L(ListRestart), 'Tiếp tục đánh số từ danh sách phía trên': L(ListEnd),
+  'Vị trí số và chữ…': L(IndentIncrease), 'Bắt đầu từ số…': numValueIcon, 'Viền và tô bóng…': shadingIcon, 'Thuộc tính bảng…': tableIcon(3, 2), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
   'Đánh số cột STT trong bảng (chọn các ô rồi bấm)': tableNumIcon, 'Tự định nghĩa kiểu đánh số đề mục…': multiIcon('pen'),
   'Tắt đánh số đề mục': multiIcon('x'), '1. – 1.1. – 1.1.1. (Tab để xuống cấp)': multiIcon(),
   // giãn dòng
