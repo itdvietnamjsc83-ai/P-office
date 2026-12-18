@@ -26,7 +26,27 @@ from openpyxl.workbook.defined_name import DefinedName
 wb.defined_names['Tong_cong'] = DefinedName('Tong_cong', attr_text="'Tổng hợp'!$D$14")
 p = os.path.join(tmp, 'sample.xlsx'); wb.save(p)
 
-for src, fmt in [(p, 'xls')]:
+# Word: đề mục, chữ đậm/màu, bảng viền, danh sách số, ảnh, chân trang, trang ngang
+from docx import Document
+from docx.shared import Pt, RGBColor, Cm
+from docx.enum.section import WD_ORIENT
+from PIL import Image
+d = Document()
+d.add_heading('THUYẾT MINH DỰ ÁN', level=1)
+d.add_heading('Mục tiêu', level=2)
+pp = d.add_paragraph('Đoạn văn có '); r = pp.add_run('chữ đậm màu đỏ'); r.bold = True; r.font.color.rgb = RGBColor(0xC0, 0, 0); pp.add_run(' và chữ thường.')
+for t in ['Bước một', 'Bước hai', 'Bước ba']: d.add_paragraph(t, style='List Number')
+tb = d.add_table(rows=2, cols=3); tb.style = 'Table Grid'
+for i, h in enumerate(['STT', 'Nội dung', 'Ghi chú']): tb.cell(0, i).text = h
+tb.cell(1, 0).text = '1'; tb.cell(1, 1).text = 'Máy chủ'; tb.cell(1, 2).text = 'Đã có'
+img = os.path.join(tmp, 'a.png'); Image.new('RGB', (120, 60), (30, 120, 200)).save(img)
+d.add_picture(img, width=Cm(4))
+d.sections[0].footer.paragraphs[0].text = 'Chân trang thử'
+s2 = d.add_section(); s2.orientation = WD_ORIENT.LANDSCAPE; s2.page_width, s2.page_height = s2.page_height, s2.page_width
+d.add_paragraph('Trang ngang')
+pd = os.path.join(tmp, 'sample.docx'); d.save(pd)
+
+for src, fmt in [(p, 'xls'), (pd, 'doc')]:
     subprocess.run(['soffice', '--headless', '--convert-to', fmt, '--outdir', out, src], check=True, capture_output=True, timeout=180)
 shutil.rmtree(tmp)
 print('ok', os.listdir(out))

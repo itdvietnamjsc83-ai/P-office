@@ -1,6 +1,8 @@
 import { useDocProps, userName } from '../shell/docprops';
 import { useFontList } from '../shell/fonts';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ActiveDocCtx } from '../shell/docs';
+import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
   AlignRight, WrapText, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, ImageOff, Omega,
@@ -1711,7 +1713,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (hits.length > ok.length) notify(`Bỏ qua ${hits.length - ok.length} ô đã khóa trên trang tính được bảo vệ.`);
     return ok.length;
   };
-  const openFind = (t: 'find' | 'replace') => { findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; setFindDlg(t); };
+  const openFind = (t: 'find' | 'replace') => { findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; shareFind({ open: true, tab: t }); setFindDlg(t); };
+  // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp (chuyển sang sổ này thì hộp mở lại với cùng chữ tìm/thay)
+  const isActiveDoc = useContext(ActiveDocCtx);
+  useDocActivation((act) => {
+    if (!act) { if (findDlg) setFindDlg(null); return; }
+    if (findShare.open && !findDlg) { findScopeRef.current = null; setFindOpts((o) => ({ ...o, what: findShare.text })); setReplText(findShare.rep); setFindDlg(findShare.tab === 'replace' ? 'replace' : 'find'); }
+  });
+  useEffect(() => { if (findDlg && isActiveDoc) shareFind({ text: findOpts.what, rep: replText }); }, [findOpts.what, replText, findDlg, isActiveDoc]);
   /** Đi tới (F5/Ctrl+G): ô, vùng, cả cột/hàng, nhiều vùng, tên trang, tên vùng, tên bảng; nhớ chỗ vừa rời để quay lại */
   const gotoRef = (raw: string): boolean => {
     const t = raw.trim();
@@ -4958,7 +4967,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         onClose={() => setDialog(null)} onApply={(r) => { applyFormat(r); setDialog(null); }} />}
       {dialog === 'goto' && <GotoDialog names={Object.keys(defs).sort((x, y) => x.localeCompare(y, 'vi'))} history={gotoHist} onClose={() => setDialog(null)} onGo={gotoRef} onSpecial={() => setDialog('gspecial')} />}
       {findDlg && <FindReplaceDialog tab={findDlg} opts={findOpts} onOpts={setFindOpts} repl={replText} onRepl={setReplText} replFmt={replFmt} onReplFmt={setReplFmt}
-        onClose={() => { setFindDlg(null); gridRef.current?.focus(); }} onNext={(back) => findNext(back)} onAll={findRows} onPick={(h) => jumpTo(h.si, h.r, h.c)} onSelectAll={selectRows}
+        onClose={() => { shareFind({ open: false }); setFindDlg(null); gridRef.current?.focus(); }} onNext={(back) => findNext(back)} onAll={findRows} onPick={(h) => jumpTo(h.si, h.r, h.c)} onSelectAll={selectRows}
         onReplace={replaceCur} onReplaceAll={replaceAll} fromCell={() => ({ ...(curCell?.s ?? {}) })}
         renderFormat={(v, done) => <FormatCellsDialog mode="style" title="Tìm định dạng" value={v} defFont={fontOfSheet(sheet)} theme={fileTheme} onClose={() => done(null)} onApply={(x) => done(x.style)} />} />}
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />

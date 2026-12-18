@@ -21,4 +21,4 @@ export function addRecent(name: string, app: Recent['app'], path?: string) {
   const item: Recent = { name, app, when: whenText(), path: path ?? old?.path ?? (name.includes('/') || name.includes('\\') ? name : 'Tệp đã mở'), pinned: old?.pinned };
   saveRecent([item, ...list.filter((r) => !(r.name === name && r.app === app))].slice(0, 30));
 }
-export const appOfName = (name: string): Recent['app'] | null => { const e = (name.split('.').pop() ?? '').toLowerCase(); return e === 'docx' || e === 'dotx' || e === 'txt' || e === 'rtf' ? 'writer' : e === 'xlsx' || e === 'xlsm' || e === 'xls' || e === 'csv' ? 'sheet' : e === 'pptx' ? 'slide' : null; };
+export const appOfName = (name: string): Recent['app'] | null => { const e = (name.split('.').pop() ?? '').toLowerCase(); return e === 'docx' || e === 'doc' || e === 'dotx' || e === 'txt' || e === 'rtf' ? 'writer' : e === 'xlsx' || e === 'xlsm' || e === 'xls' || e === 'csv' ? 'sheet' : e === 'pptx' ? 'slide' : null; };

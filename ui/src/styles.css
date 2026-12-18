@@ -164,6 +164,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .ed .toc:hover { outline: 1px dashed #94a3b8; outline-offset: 3px; }
 .toc-h { font-weight: 700; font-size: 14pt; margin-bottom: 8px; }
 .toc-row { display: flex; align-items: baseline; text-indent: 0; }
+.ed :where(.toc-row.ps) { margin: var(--pb, 0) 0 var(--pa, 0); }
 .toc-row .toc-t { flex: none; max-width: 85%; }
 .toc-row .toc-d { flex: 1; margin: 0 4px; min-width: 12px; }
 .toc-row .toc-d.dots { border-bottom: 1.5px dotted #475569; }

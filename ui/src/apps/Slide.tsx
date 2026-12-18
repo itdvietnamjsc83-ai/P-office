@@ -19,6 +19,7 @@ import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
+import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
 import type { AppProps } from './Writer';
@@ -148,6 +149,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [show, setShow] = useState<null | { i: number; presenter: boolean }>(null);
   const [setup, setSetup] = useState<ShowSetup>({ loop: false, useTimings: true, showHidden: false, mode: 'full' });
   const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table'>(null);
+  // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp
+  useDocActivation((act) => {
+    if (!act) { if (dlg === 'find') setDlg(null); return; }
+    if (findShare.open && dlg === null) setDlg('find');
+  });
   const [slideSize, setSlideSize] = useState<SlideSize>(DEFAULT_SIZE);
   const [clip, setClip] = useState<{ kind: 'shapes'; items: Shape[] } | { kind: 'slides'; items: SlideT[] } | null>(null);
   const [fmtPainter, setFmtPainter] = useState<Partial<Shape> | null>(null);
@@ -1483,7 +1489,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         ]).filter((sg) => sg.text)}
         onReplace={(id, m, to) => { const [si, kind, shId] = id.split(':'); const i = +si; const fix = (t: string) => t.slice(0, m.start) + to + t.slice(m.end);
           setSlides((ss) => ss.map((x, k) => k !== i ? x : kind === 'shape' ? { ...x, shapes: x.shapes.map((sh) => (sh.id === shId ? { ...sh, text: fix(sh.text ?? '') } : sh)) } : { ...x, [kind]: fix(x[kind as 'title' | 'body' | 'body2' | 'notes']) })); }} />}
-      {dlg === 'find' && <FindDialog items={findAll} onGo={(i, target) => { setCur(i); setMulti(new Set()); setObjSel(target.split('@')[0] === 'notes' ? null : target.split('@')[0]); }} onReplace={replaceIn} onClose={() => setDlg(null)} />}
+      {dlg === 'find' && <FindDialog items={findAll} onGo={(i, target) => { setCur(i); setMulti(new Set()); setObjSel(target.split('@')[0] === 'notes' ? null : target.split('@')[0]); }} onReplace={replaceIn} onClose={() => { shareFind({ open: false }); setDlg(null); }} />}
       {dlg === 'size' && <SizeDialog size={slideSize} onClose={() => setDlg(null)} onApply={applySize} />}
       {dlg === 'table' && <TableDialog onClose={() => setDlg(null)} onInsert={insertTable} />}
       {dlg === 'link' && curShape() && <LinkDialog href={curShape()!.href ?? ''} count={slides.length} onClose={() => setDlg(null)} onApply={(h) => { patchShape(objSel!, { href: h || undefined }); setDlg(null); }} />}
@@ -1567,8 +1573,9 @@ function NewComment({ onAdd, autoFocus, placeholder }: { onAdd: (t: string) => v
 
 type FindItem = { i: number; target: string; label: string; text: string };
 function FindDialog(p: { items: () => FindItem[]; onGo: (i: number, target: string) => void; onReplace: (i: number, target: string, fn: (t: string) => string) => void; onClose: () => void }) {
-  const [q, setQ] = useState('');
-  const [rep, setRep] = useState('');
+  const [q, setQ] = useState(findShare.open ? findShare.text : '');
+  const [rep, setRep] = useState(findShare.open ? findShare.rep : '');
+  useEffect(() => { shareFind({ open: true, text: q, rep }); }, [q, rep]);
   const [mc, setMc] = useState(false);
   const [pos, setPos] = useState(-1);
   const [msg, setMsg] = useState('');
