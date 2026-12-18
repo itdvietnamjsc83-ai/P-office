@@ -805,7 +805,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return ovs.map((ov) => {
       const r = ov.getBoundingClientRect(); const z = r.height / (ov.offsetHeight || ph) || 1;
       const h = ov.querySelector<HTMLElement>(':scope > .hf.hdr'), f = ov.querySelector<HTMLElement>(':scope > .hf.ftr');
-      const hr = h?.getBoundingClientRect(), fr = f?.getBoundingClientRect();
+      // đầu/chân trang trống (tệp không có đầu/chân trang) không đẩy lề như Word – khung trống vẫn cao tối thiểu để nhấp đúp
+      const live = (x?: HTMLElement | null) => !!x && (!!x.textContent?.trim() || /\bst-(line|band)\b/.test(x.className) || !!x.querySelector('img, svg, table, canvas'));
+      const hr = live(h) ? h!.getBoundingClientRect() : undefined, fr = live(f) ? f!.getBoundingClientRect() : undefined;
       return { t: hr && hr.height > 0 ? Math.ceil((hr.bottom - r.top) / z) : 0, b: fr && fr.height > 0 ? Math.ceil((r.bottom - fr.top) / z) : 0 };
     });
   };

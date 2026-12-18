@@ -145,7 +145,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .page-frame { position: absolute; pointer-events: none; }
 .page.cover { display: flex; flex-direction: column; justify-content: center; }
 .sec-tag { position: absolute; right: -2px; top: -16px; font: 10px Inter, sans-serif; color: var(--muted); }
-.ed { outline: none; min-height: 40mm; position: relative; }
+.ed { outline: none; min-height: 40mm; position: relative; font-kerning: none; } /* Word không co cặp chữ (kerning) trừ khi bật w:kern – chữ xuống dòng như Word */
 .cover-ed { text-align: center; }
 .cv-agency { font-size: 12pt; }
 .cv-kicker { margin-top: 30mm; font-size: 15pt; font-weight: 700; letter-spacing: 2px; }
