@@ -183,11 +183,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.$$eval('.thumbs .thumb', (e) => e.length), 5);
 
   step('thanh trạng thái: Ghi chú ẩn/hiện ngăn ghi chú; Nhận xét mở/đóng ngăn nhận xét');
-  expect.equal(await page.$$eval('.slide-stage .notes', (e) => e.length), 1);
+  expect.equal(await page.$$eval('.notes-pane .notes', (e) => e.length), 1);
   await page.click('.statusbar button:has-text("Ghi chú")');
-  expect.equal(await page.$$eval('.slide-stage .notes', (e) => e.length), 0);
+  expect.equal(await page.$$eval('.notes-pane .notes', (e) => e.length), 0);
   await page.click('.statusbar button:has-text("Ghi chú")');
-  expect.equal(await page.$$eval('.slide-stage .notes', (e) => e.length), 1);
+  expect.equal(await page.$$eval('.notes-pane .notes', (e) => e.length), 1);
   await page.click('.statusbar button:has-text("Nhận xét")');
   expect.match(await page.$eval('.statusbar button:has-text("Nhận xét")', (e) => e.className), /\bon\b/);
   await page.click('.statusbar button:has-text("Nhận xét")');

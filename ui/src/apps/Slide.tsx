@@ -430,7 +430,29 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [tf, setTf] = useState<TextFmt | null>(null);
   const [editReq, setEditReq] = useState<{ id: string; n: number }>();
   const [lastFc, setLastFc] = useState('#C00000');
-  const [notesOn, setNotesOn] = useState(() => currentFormFactor() !== 'phone');
+  const [notesOn, setNotesOnRaw] = useState(() => currentFormFactor() !== 'phone' && localStorage.getItem('poffice.slideNotes') !== '0'); // điện thoại: ghi chú đóng sẵn
+  const setNotesOn = (v: boolean | ((x: boolean) => boolean)) => setNotesOnRaw((x) => { const n = typeof v === 'function' ? v(x) : v; localStorage.setItem('poffice.slideNotes', n ? '1' : '0'); return n; });
+  const [notesH, setNotesH] = useState(() => Math.max(48, +(localStorage.getItem('poffice.slideNotesH') ?? 0) || 90));
+  const notesDrag = (e: React.PointerEvent)  /* chuột và ngón tay (bản di động) */ => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const y0 = e.clientY, h0 = notesOn ? notesH : 0;
+    const box = (e.currentTarget as HTMLElement).closest('.sl-center')?.getBoundingClientRect();
+    const maxH = box ? box.height - 120 : 400;
+    let moved = false, h = h0;
+    const mv = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientY - y0) > 2) moved = true;
+      h = Math.min(maxH, h0 + (y0 - ev.clientY));
+      if (h < 30) { setNotesOn(false); setNotesH(h0 || notesH); return; }
+      setNotesOn(true); setNotesH(Math.max(48, h));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      if (!moved && h0 === 0) setNotesOn(true);
+      if (moved && h >= 30) localStorage.setItem('poffice.slideNotesH', String(Math.round(Math.max(48, h))));
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
   const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
@@ -801,6 +823,34 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /* ---------- phím tắt như PowerPoint ---------- */
   /** ngăn đang làm việc: ngăn hình thu nhỏ (Delete xóa trang, mũi tên chuyển trang) hay trang chiếu (mũi tên dịch hình) */
   const paneRef = useRef<'thumbs' | 'stage'>('stage');
+  // giữ hình thu nhỏ của trang đang xem trong tầm nhìn ngăn trái
+  useEffect(() => {
+    const el = thumbsRef.current?.querySelector<HTMLElement>('.thumb.on');
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [cur]);
+  // Lăn chuột trên vùng trang chiếu: hết chỗ cuộn thì sang trang trước/sau
+  const thumbsRef = useRef<HTMLElement>(null);
+  const wheelRef = useRef({ acc: 0, t: 0 });
+  const stageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    const tg = e.target as HTMLElement;
+    if (tg.closest('textarea, .notes, [contenteditable="true"]')) {
+      const ed = tg.closest<HTMLElement>('textarea, [contenteditable="true"]');
+      if (ed && ed.scrollHeight > ed.clientHeight + 1) return;
+    }
+    const el = e.currentTarget, down = e.deltaY > 0;
+    if (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) { wheelRef.current.acc = 0; return; }
+    const w = wheelRef.current, now = performance.now();
+    if (now - w.t < 350) return;
+    if (Math.sign(w.acc) !== Math.sign(e.deltaY)) w.acc = 0;
+    w.acc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    if (Math.abs(w.acc) < 60) return;
+    w.acc = 0; w.t = now;
+    const j = cur + (down ? 1 : -1);
+    if (j < 0 || j >= slides.length) return;
+    select(j);
+    el.scrollTop = down ? 0 : el.scrollHeight;
+  };
   const fmtClip = useRef<Partial<Shape> | null>(null);
   const objOrder = () => [
     ...lay.ph.filter((p) => p.type !== 'pic').map((p) => p.type as string),
@@ -1185,7 +1235,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         big({ id: 'reading', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); } }),
       ] },
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
-      { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
+      { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })], [sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
     ] },
   );
   if (shape?.kind === 'table' && view !== 'master') {
@@ -1291,7 +1341,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     },
   });
   const thumbs = (
-    <aside className="pane left thumbs" onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
+    <aside ref={thumbsRef} className="pane left thumbs" onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
       {slides.map((x, i) => (
         <div key={x.id}>
           {sectionHeader(i)}
@@ -1401,7 +1451,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   } else if (view === 'sorter') {
     center = (
-      <div className="sorter" onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
+      <div ref={thumbsRef as React.RefObject<HTMLDivElement>} className="sorter" onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
         {slides.map((x, i) => (
           <div key={x.id} className={'sorter-cell' + (x.section ? ' sec-start' : '')}>
             {sectionHeader(i, true)}
@@ -1417,7 +1467,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   } else {
     center = (
-      <div className={'slide-stage' + (painter ? ' painter' : '')} onContextMenu={stageMenu}
+      <div className={'slide-stage' + (painter ? ' painter' : '')} onContextMenu={stageMenu} onWheel={stageWheel}
         onMouseDownCapture={(e) => { paneRef.current = 'stage'; if (!(e.target as HTMLElement).closest('[contenteditable="true"]') && stageSel.current) { stageSel.current = null; setTf(null); } }}>
         {painter && <div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div>}
         <div key={trKey} style={trStyle}>
@@ -1429,7 +1479,21 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}
         </div>
-        {(notesOn || view === 'notes') && <textarea className="notes" style={{ width: slideSize.w * scale, height: view === 'notes' ? 220 : 70 }} placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />}
+        {view === 'notes' && <textarea className="notes" style={{ width: slideSize.w * scale, height: 220 }} placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />}
+      </div>
+    );
+    // ngăn ghi chú ở dưới vùng trang chiếu: kéo thanh chia để đổi cao, kéo sát xuống để ẩn; nút Ghi chú để ẩn/hiện
+    if (view === 'normal') center = (
+      <div className="sl-center">
+        {center}
+        {notesOn ? (
+          <div className="notes-pane" style={{ height: notesH }}>
+            <div className="notes-split" title="Kéo để đổi chiều cao ngăn ghi chú (kéo hết xuống để ẩn)" onPointerDown={notesDrag} onDoubleClick={() => setNotesOn(false)} />
+            <textarea className="notes" placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />
+          </div>
+        ) : (
+          <div className="notes-split off" title="Kéo lên hoặc bấm để hiện ngăn ghi chú" onPointerDown={notesDrag} />
+        )}
       </div>
     );
   }

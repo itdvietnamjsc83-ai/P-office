@@ -50,6 +50,8 @@ export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, auto
   );
 }
 
+const ORIG_ROWS = new WeakMap<Shape, string[][] | null>();
+const origRows = (sh: Shape): string[][] | null => { if (!ORIG_ROWS.has(sh)) { let r: string[][] | null = null; try { r = sh.orig ? (JSON.parse(sh.orig).rows ?? null) : null; } catch { r = null; } ORIG_ROWS.set(sh, r); } return ORIG_ROWS.get(sh)!; };
 /** tô/viền đang dùng: giữ kiểu gốc (chuyển sắc, ảnh, nét đứt…) khi người dùng chưa đổi màu */
 const effFill = (sh: Shape): Fill | undefined => (sh.fillX && fillColor(sh.fillX) === sh.fill ? sh.fillX : !sh.fill || sh.fill === 'transparent' ? undefined : { kind: 'solid', c: sh.fill });
 const effLine = (sh: Shape): Line | null => (sh.lineX !== undefined && (sh.lineX ? sh.lineX.c : 'transparent') === sh.stroke ? sh.lineX : sh.stroke && sh.stroke !== 'transparent' ? { c: sh.stroke, w: sh.lineX?.w ?? 2 } : null);
@@ -292,12 +294,20 @@ export function SlideView(p: {
                   <colgroup>{(sh.colW ?? sh.rows[0].map(() => 1 / sh.rows![0].length)).map((f, i) => <col key={i} style={{ width: `${f * 100}%` }} />)}</colgroup>
                   <tbody>
                     {sh.rows.map((row, ri) => (
-                      <tr key={ri} className={ri === 0 && sh.hdr ? 'hdr' : ''} style={ri === 0 && sh.hdr ? { background: sh.fill, color: '#fff' } : undefined}>
-                        {row.map((cell, ci) => (
-                          <td key={ci} style={{ borderColor: sh.stroke }} contentEditable={p.editable} suppressContentEditableWarning
+                      <tr key={ri} className={ri === 0 && sh.hdr ? 'hdr' : ''} style={{ ...(ri === 0 && sh.hdr && !sh.cellFmt ? { background: sh.fill, color: '#fff' } : {}), ...(sh.rowH?.length === sh.rows!.length ? { height: sh.rowH[ri] } : {}) }}>
+                        {row.map((cell, ci) => {
+                          // bảng đọc từ PowerPoint: tô/viền/chữ từng ô như tệp gốc; ô đã sửa chữ thì hiện chữ thường theo định dạng chữ đầu ô
+                          const cf = sh.cellFmt?.[ri]?.[ci];
+                          if (cf?.merged) return null;
+                          const same = cf?.rich && origRows(sh)?.[ri]?.[ci] === cell;
+                          const r0 = cf?.rich?.paras[0]?.runs[0];
+                          const cs: CSSProperties = cf ? { background: cf.fill, borderTop: cf.bd?.[0], borderRight: cf.bd?.[1], borderBottom: cf.bd?.[2], borderLeft: cf.bd?.[3], verticalAlign: cf.anchor === 'ctr' ? 'middle' : cf.anchor === 'b' ? 'bottom' : 'top', padding: cf.mar ? `${cf.mar[1]}px ${cf.mar[2]}px ${cf.mar[3]}px ${cf.mar[0]}px` : undefined, ...(r0 && !same && cf.rich ? runCss(cf.rich, r0) : {}), ...(cf.rich && !same ? { textAlign: cf.rich.paras[0]?.algn === 'ctr' ? 'center' : cf.rich.paras[0]?.algn === 'r' ? 'right' : undefined } : {}) } : {};
+                          return (
+                          <td key={ci} colSpan={cf?.span?.[0]} rowSpan={cf?.span?.[1]} className={cf ? 'fmt' : undefined} style={{ borderColor: sh.stroke, ...cs }} contentEditable={p.editable} suppressContentEditableWarning
                             onMouseDown={(e) => { e.stopPropagation(); p.onSelect?.(sh.id); }} onFocus={() => p.onCellFocus?.(sh.id, ri, ci)}
-                            onBlur={(e) => { const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== cell) p.onCell?.(sh.id, ri, ci, t); }}>{cell}</td>
-                        ))}
+                            onBlur={(e) => { const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== cell) p.onCell?.(sh.id, ri, ci, t); }}>{same ? <RichText r={cf!.rich!} /> : cell}</td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>
