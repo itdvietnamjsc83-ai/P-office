@@ -14,3 +14,8 @@ test('docName nhận Word 97–2003 (.doc) từ content:// không đuôi', () =>
   const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   expect(docName('content://com.android.providers.media.documents/document/987', ab)).toMatch(/\.doc$/);
 });
+test('docName nhận PowerPoint 97–2003 (.ppt) từ content:// không đuôi', () => {
+  const b = readFileSync(join(__dirname, '../fixtures/legacy/sample.ppt'));
+  const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  expect(docName('content://com.android.externalstorage.documents/document/55', ab)).toMatch(/\.ppt$/);
+});
