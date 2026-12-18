@@ -306,7 +306,8 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   let x = '';
   if (o.style) x += `<w:pStyle w:val="${esc(o.style)}"/>`;
   // thứ tự phần tử theo lược đồ CT_PPr: pStyle, keepNext, keepLines, pageBreakBefore, …, numPr, …, pBdr, shd, tabs, …, spacing, ind, contextualSpacing, …, jc
-  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : '';
+  // đoạn tắt đánh số của kiểu (numId 0) giữ nguyên khi lưu
+  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : el?.hasAttribute('data-nonum') ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : '';
   const st = el?.style;
   if (!el) x += num;
   if (el) {

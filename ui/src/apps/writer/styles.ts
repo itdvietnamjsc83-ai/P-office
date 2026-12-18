@@ -154,14 +154,14 @@ export function styleCss(user: StyleDef[]): string {
     if (!p.num) return;
     if (p.num.kind === 'number' && p.num.list !== undefined) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
       const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-      out.push(`${R} ${sel}:not(li)[data-sn]::before{content:attr(data-sn);display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
+      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
       return;
     }
     const c = 'ps-' + cssId(id);
     counters.push(`${c} ${(p.num.start ?? 1) - 1}`);
     // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
     const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-    out.push(`${R} ${sel}:not(li){counter-increment:${c}}`, `${R} ${sel}:not(li)::before{content:${numContent(p.num, c)};display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
+    out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
   };
   for (const s of all) {
     if (s.builtin) {
@@ -202,7 +202,7 @@ export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
   if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]').forEach((e) => { delete e.dataset.sn; }); return; }
   const cnt = new Map<string, number[]>();
   root.querySelectorAll<HTMLElement>('[data-ps]').forEach((el) => {
-    const n = el.tagName === 'LI' || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
+    const n = el.tagName === 'LI' || el.hasAttribute('data-nonum') || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
     if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; return; }
     const lv = n.lv!, L = n.lvl ?? 0;
     let c = cnt.get(n.list!); if (!c) { c = lv.map((x) => x.start - 1); cnt.set(n.list!, c); }

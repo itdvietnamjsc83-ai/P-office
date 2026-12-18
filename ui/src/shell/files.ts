@@ -21,7 +21,7 @@ export interface OpenedFile extends FileRef {
 export interface FileType { desc: string; ext: string[]; mime: string }
 
 export const FT = {
-  docx: { desc: 'Tài liệu Word', ext: ['docx'], mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  docx: { desc: 'Tài liệu Word', ext: ['docx', 'doc'], mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
   xlsx: { desc: 'Bảng tính Excel', ext: ['xlsx', 'xlsm', 'xls'], mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
   pptx: { desc: 'Bản trình chiếu PowerPoint', ext: ['pptx'], mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
   csv: { desc: 'Tệp CSV', ext: ['csv'], mime: 'text/csv' },

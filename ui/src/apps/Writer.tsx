@@ -32,6 +32,7 @@ import type { Miss } from '../shell/spell';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
+import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { FT, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { runPrint, type PrintJob } from '../shell/print';
 import type { PageMeta, PrintOpts } from '../shell/print-opts';
@@ -39,6 +40,7 @@ import { TEMPLATES, templateById } from './writer/templates';
 import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
+import { isCfb } from './ooxml/cfb';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
 import type { DocxModel } from './writer/docx-common';
@@ -413,6 +415,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [showNav, setShowNav] = useState(() => currentFormFactor() === 'desktop');
   const showNavRef = useRef(showNav); showNavRef.current = showNav;
   const [findTab, setFindTab] = useState<FindTab>('find');
+  const findSharedOpen = useRef(false);
   /* ngăn Dẫn hướng: Đề mục / Kết quả tìm (Ctrl+F như Word) */
   const [navQ, setNavQ] = useState('');
   const [navTab, setNavTab] = useState<'head' | 'res'>('head');
@@ -1199,6 +1202,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const dprops = useDocProps(sample ? DOC_TITLE : (fileName ?? '').replace(/\.[^.]+$/, ''));
   const loadFile = async (f: OpenedFile) => {
     try {
+      // Word 97–2003 (.doc): dịch sang DOCX khi mở; lưu sẽ ghi ra tệp .docx mới cạnh tệp gốc (không ghi đè .doc)
+      let legacy: string[] | null = null;
+      if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
+        const { docToDocx } = await import('./writer/doc-read');
+        const r = await docToDocx(f.data); legacy = r.notes;
+        f = { ...f, data: r.docx, name: f.name.replace(/\.doc$/i, '') + '.docx', path: f.path?.replace(/\.doc$/i, '.docx'), handle: undefined };
+      }
       void dprops.load(f.data);
       const d = await readDocx(f.data);
       if (bodyRef.current) bodyRef.current.innerHTML = d.html;
@@ -1221,7 +1231,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (f.then === 'print') setTimeout(() => setPrintReq(Date.now()), 300);
       setLoadStamp((x) => x + 1);
       requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
-      if (d.unsupported.length) notify(`Đã mở ${f.name}. Có ${d.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+      if (legacy) { if (legacy.length) setUnsupported([...d.unsupported, `Tệp Word 97–2003 – chưa đọc: ${legacy.join(', ')}`]); notify(`Đã mở tệp Word 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
+      else if (d.unsupported.length) notify(`Đã mở ${f.name}. Có ${d.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
     } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3470,7 +3481,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- Tìm và Thay thế, Đi tới, ngăn Dẫn hướng (writer/find.ts, find-dialog.tsx) ---------- */
   const docRoots = () => [coverRef.current, bodyRef.current].filter((x): x is HTMLDivElement => !!x);
   const trackStamp = (el: HTMLElement) => { el.className = 'tc ' + auClass(meName); el.dataset.author = meName; el.dataset.time = nowIso(); };
-  const openFind = (tab: FindTab) => { const s = window.getSelection(); if (s?.rangeCount && editorOf(s.anchorNode)) savedRange.current = s.getRangeAt(0).cloneRange(); setFindTab(tab); setDialog('find'); };
+  // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp – tab này thành hiện hành thì mở lại hộp (cùng chữ tìm), rời tab thì đóng phần của tab
+  useDocActivation((act) => {
+    if (!act) { if (dialog === 'find') { setDialog(null); clearMarks(); } return; }
+    if (findShare.open && dialog === null) { findSharedOpen.current = true; setFindTab(findShare.tab); setDialog('find'); }
+  });
+  const openFind = (tab: FindTab) => { const s = window.getSelection(); if (s?.rangeCount && editorOf(s.anchorNode)) savedRange.current = s.getRangeAt(0).cloneRange(); findSharedOpen.current = false; shareFind({ open: true, tab }); setFindTab(tab); setDialog('find'); };
   /** Đặt con trỏ ở đầu trang k (0-based, tính cả trang bìa) */
   const placeAtPage = (k: number) => {
     const cover = hasCover ? document.querySelector<HTMLElement>('.doc .page.cover') : null;
@@ -5474,7 +5490,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         e.target.value = '';
       }} />
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
-      {dialog === 'find' && <FindReplaceDialog tab={findTab} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
+      {dialog === 'find' && <FindReplaceDialog tab={findTab} shared={findSharedOpen.current} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { shareFind({ open: false }); setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
       {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} theme={pal.c} onClose={() => setChartEdit(null)} onDone={(spec) => {
         if (chartEdit.el) { chartEdit.el.dataset.chart = encodeSpec(spec); chartEdit.el.innerHTML = chartSvg(spec, pal.c); afterChange(); }

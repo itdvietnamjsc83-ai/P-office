@@ -253,6 +253,8 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
     }
     p.numId = undefined;
   }
+  // đoạn đặt numId 0: tắt đánh số mà kiểu mang theo (vd. dòng ảnh dùng kiểu đề mục)
+  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && styleNum && styleNum !== '0') { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
   // bỏ giá trị trùng với mặc định của Normal (đã đưa vào biến tài liệu)
   const norm = chain(c, defaultParaStyle(c));
   const nd: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
@@ -261,7 +263,10 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   for (const k of Object.keys(p.css)) if (nd.css[k] === p.css[k] && !styleId && NORMAL_VARS.has(k) && !(k === 'text-indent' && parseFloat(p.css[k]) < 0)) delete p.css[k];
   const name = (st[st.length - 1]?.name ?? styleId ?? '').toLowerCase().replace(/\s+/g, '');
   const m = name.match(/^heading(\d)$/) ?? (styleId ?? '').toLowerCase().match(/^heading(\d)$/);
-  const outline = m ? +m[1] : st.find((s) => s.outline !== undefined)?.outline !== undefined ? (st.find((s) => s.outline !== undefined)!.outline! + 1) : undefined;
+  const olSt = [...st].reverse().find((s) => s.outline !== undefined);
+  const outline0 = m ? +m[1] : olSt ? olSt.outline! + 1 : undefined;
+  // cấp dàn ý lấy theo kiểu gần nhất có outlineLvl (NTTH2 dựa trên NTTH1 → cấp 1, như Word)
+  const outline = outline0;
   if (name === 'title' || styleId === 'Title') { p.tag = 'h1'; p.cls.push('title'); }
   else if (outline !== undefined && outline >= 1 && outline <= 9 && (m || name.startsWith('heading'))) { if (outline <= 3) p.tag = 'h' + outline; else p.attrs['data-outline'] = String(Math.min(9, outline)); }
   else if (name === 'caption') p.cls.push('caption');
@@ -698,6 +703,8 @@ class Builder {
       return;
     }
     this.closeLists(0);
+    // đoạn kiểu đề mục không có chữ (dòng ảnh) không vào mục lục/Dẫn hướng – như Word
+    if (p.attrs['data-outline'] && !inner.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s|\u200b/g, '')) delete p.attrs['data-outline'];
     const st = styleCss(p.css);
     this.out.push(`<${p.tag}${p.cls.length ? ` class="${p.cls.join(' ')}"` : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${inner || '<br>'}</${p.tag}>`);
   }

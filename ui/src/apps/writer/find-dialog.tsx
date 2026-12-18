@@ -2,6 +2,7 @@
    Tô sáng khi đọc, Đặc biệt ▾, không chặn (vẫn sửa được văn bản phía sau, kéo tiêu đề để dời). */
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, notify } from '../../shell/ui';
+import { findShare, shareFind } from '../../shell/find-share';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
 import { GOTO_KINDS, LINE_MARK, PARA_MARK, buildIndex, findAll, hitRange, indexOf, replacement, type FindOpts, type GotoKind, type Hit, type TextIndex } from './find';
 
@@ -103,12 +104,15 @@ export function FindReplaceDialog(p: {
   /** Đi tới: trả về thông báo lỗi (hoặc null khi đã tới) */
   goto: (kind: GotoKind, input: string, dir: 0 | 1 | -1) => string | null;
   bookmarks: () => string[];
+  /** mở lại do chuyển tab tệp (W54): lấy chữ tìm/thay của hộp dùng chung */
+  shared?: boolean;
 }) {
   const [tab, setTab] = useState<FindTab>(p.tab);
   useEffect(() => setTab(p.tab), [p.tab]);
-  const init = (() => { const t = window.getSelection()?.toString() ?? ''; return t && t.length < 256 && !/[\r\n]/.test(t) ? t : lastFind.opts.text; })();
+  const init = p.shared ? findShare.text : (() => { const t = window.getSelection()?.toString() ?? ''; return t && t.length < 256 && !/[\r\n]/.test(t) ? t : lastFind.opts.text; })();
   const [text, setText] = useState(init);
-  const [rep, setRep] = useState('');
+  const [rep, setRep] = useState(p.shared ? findShare.rep : '');
+  useEffect(() => { shareFind({ text, rep, tab }); }, [text, rep, tab]);
   const [more, setMore] = useState(false);
   const [o, setO] = useState<Omit<FindOpts, 'text'>>({ matchCase: lastFind.opts.matchCase, wholeWord: lastFind.opts.wholeWord, wildcards: lastFind.opts.wildcards, prefix: lastFind.opts.prefix, suffix: lastFind.opts.suffix });
   const [dir, setDir] = useState<FindDir>(lastFind.dir);

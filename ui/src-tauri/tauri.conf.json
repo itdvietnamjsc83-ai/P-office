@@ -41,7 +41,8 @@
     "fileAssociations": [
       {
         "ext": [
-          "docx"
+          "docx",
+          "doc"
         ],
         "name": "Văn bản Word",
         "description": "Văn bản Word – mở bằng P.Office Writer",
