@@ -241,7 +241,7 @@ export function SetupDialog(p: {
                 <input className="ps-num" type="number" min={0} max={999} aria-label="Số trang chiều cao" placeholder="tự động" value={s.fitH || ''} disabled={sc.kind !== 'fit'} onChange={(e) => up({ fitH: e.target.value === '' ? 0 : Math.round(num(e.target.value, 0, 999)) })} />
                 <span>trang cao</span>
               </div>
-              <div className="muted ps-note">Để trống một ô để số trang theo chiều đó tự động (như Excel).</div>
+              <div className="muted ps-note">Để trống một ô để số trang theo chiều đó tự động.</div>
             </fieldset>
             <div className="form-grid">
               <label className="field">Khổ giấy<select value={s.paper} onChange={(e) => up({ paper: e.target.value as Setup['paper'] })}>{Object.keys(PAPER_MM).map((k) => <option key={k} value={k}>{PAPER_NAME[k] ?? k}</option>)}</select></label>

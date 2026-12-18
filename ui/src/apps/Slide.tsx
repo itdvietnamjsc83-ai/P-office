@@ -1366,7 +1366,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {cmtFocus === cm.id && <NewComment placeholder="Trả lời…" onAdd={(t) => patch({ comments: s.comments!.map((x) => (x.id === cm.id ? { ...x, replies: [...(x.replies ?? []), { author: userName(), text: t, time: new Date().toISOString() }] } : x)) })} />}
         </div>
       ))}
-      {!s.comments?.length && <div className="muted">Chưa có nhận xét trên trang này. Nhận xét được ghi vào PPTX và hiện trong PowerPoint/LibreOffice.</div>}
+      {!s.comments?.length && <div className="muted">Chưa có nhận xét trên trang này. Nhận xét được lưu cùng tệp PPTX.</div>}
     </aside>
   );
 
@@ -1634,7 +1634,7 @@ function LinkDialog({ href, count, onClose, onApply }: { href: string; count: nu
       {kind === 'slide' && <select className="indent" value={n} onChange={(e) => setN(+e.target.value)}>{Array.from({ length: count }, (_, i) => <option key={i} value={i + 1}>Trang chiếu {i + 1}</option>)}</select>}
       <label className="field inline"><input type="radio" checked={kind === 'act'} onChange={() => setKind('act')} />Hành động khi bấm</label>
       {kind === 'act' && <select className="indent" value={act} onChange={(e) => setAct(e.target.value)}><option value="next">Trang kế tiếp</option><option value="prev">Trang trước</option><option value="first">Trang đầu</option><option value="last">Trang cuối</option></select>}
-      <div className="muted">Khi trình chiếu, bấm vào đối tượng để đi theo liên kết. Ghi vào PPTX dạng hyperlink / hành động PowerPoint.</div>
+      <div className="muted">Khi trình chiếu, bấm vào đối tượng để đi theo liên kết. Liên kết được lưu cùng tệp PPTX.</div>
     </Dialog>
   );
 }

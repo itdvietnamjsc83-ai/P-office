@@ -544,7 +544,14 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   // lề trong ô đọc từ tệp (data-cm: trên, trái, dưới, phải – twip) → ghi lại ở bảng
   const cmv = (tbl.dataset.cm ?? '').split(',').map(Number);
   const tblCellMar = cmv.length === 4 && cmv.every((v) => isFinite(v)) ? `<w:tblCellMar>${(['top', 'left', 'bottom', 'right'] as const).map((k, i) => `<w:${k} w:w="${Math.round(cmv[i])}" w:type="dxa"/>`).join('')}</w:tblCellMar>` : '';
-  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}${tblInd}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="fixed"/>${tblCellMar}<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`;
+  // Thuộc tính bảng: chữ bao quanh (bảng nổi w:tblpPr), khoảng cách giữa các ô, tự đổi kích thước, văn bản thay thế
+  const fd = (tbl.dataset.fd ?? '').split(',').map(Number);
+  const [fl, fr, ft, fb] = fd.length === 4 && fd.every((v) => isFinite(v)) ? fd : [180, 180, 0, 0];
+  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}" w:tblpY="1"/>` : '';
+  const spPt = st.borderCollapse === 'separate' ? cssLenPt(st.borderSpacing?.split(' ')[0]) : undefined;
+  const tblCellSpacing = spPt ? `<w:tblCellSpacing w:w="${Math.round(ptToTw(spPt) / 2)}" w:type="dxa"/>` : '';
+  const altXml = (tbl.dataset.altTitle ? `<w:tblCaption w:val="${esc(tbl.dataset.altTitle)}"/>` : '') + (tbl.dataset.altDesc ? `<w:tblDescription w:val="${esc(tbl.dataset.altDesc)}"/>` : '');
+  const tblPr = `<w:tblPr>${styleId ? `<w:tblStyle w:val="${esc(styleId)}"/>` : ''}${tblpPr}<w:tblW w:w="${wPct ? wPct * 50 : wPt ? totalTw : 0}" w:type="${wPct ? 'pct' : wPt ? 'dxa' : 'auto'}"/>${jc && !tblpPr ? `<w:jc w:val="${jc}"/>` : ''}${tblCellSpacing}${tblInd}${tblBorders}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}<w:tblLayout w:type="${tbl.dataset.autofit === '1' ? 'autofit' : 'fixed'}"/>${tblCellMar}<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>${altXml}</w:tblPr>`;
   const tblGrid = `<w:tblGrid>${grid.map((g) => `<w:gridCol w:w="${g}"/>`).join('')}</w:tblGrid>`;
   // rowspan → vMerge
   const open: { left: number; cell: HTMLElement; span: number }[] = []; // ô đang mở rộng theo cột lưới
@@ -571,7 +578,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
       // viền chưa sửa từ lúc mở tệp → ghi lại đúng tcBorders gốc (hoặc không ghi: viền theo kiểu bảng)
       const bd0 = td.getAttribute('data-bd0');
       const bxml = bd0 !== null && bd0 === ['top', 'right', 'bottom', 'left'].map((k) => cs.getPropertyValue('border-' + k)).join('|') ? (td.getAttribute('data-tcb') ?? '') : cellBorders(cs, 'tcBorders', td.getAttribute('data-diag'));
-      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}</w:tcPr>`;
+      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${cs.whiteSpace === 'nowrap' ? '<w:noWrap/>' : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}</w:tcPr>`;
       const inner: string[] = [];
       const hasBlock = Array.from(td.children).some((k) => isBlockTag(k.tagName.toLowerCase()));
       const hdr = td.tagName.toLowerCase() === 'th' || td.getAttribute('data-hdr') === '1';
@@ -594,7 +601,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     const noSplit = tr.getAttribute('data-nosplit') === '1';
     // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
     const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
-    const trPr = isHdr || hPt || noSplit ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="atLeast"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
+    const trPr = isHdr || hPt || noSplit ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="${tr.dataset.hrule === 'exact' ? 'exact' : 'atLeast'}"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
     trs.push(`<w:tr>${trPr}${tcs.join('')}</w:tr>`);
   });
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);

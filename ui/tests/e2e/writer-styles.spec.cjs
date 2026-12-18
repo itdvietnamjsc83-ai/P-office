@@ -105,7 +105,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.click('.ribbon [aria-label^="Danh sách nhiều cấp"], .ribbon button[title^="Danh sách nhiều cấp"]');
   await page.click('.pop-menu .pm-item:has-text("I. – I.1. – I.1.1.")');
   const before = await page.$eval('#d', (e) => getComputedStyle(e, '::before').content);
-  expect.ok(/counter\(hn1, upper-roman\).*counter\(hn4\)/.test(before), 'đề mục cấp 4 chưa có số 4 cấp: ' + before);
+  expect.ok(/^"?I\.\d+\.\d+\.\d+\./.test(before.replace(/^attr.*/, '')) || /^I\.\d+\.\d+\.\d+\.$/.test(await page.$eval('#d', (e) => e.dataset.hn)), 'đề mục cấp 4 chưa có số 4 cấp: ' + before);
 
   step('Xóa kiểu → đoạn dùng kiểu trở về Normal');
   await page.click('.rb-gallery .gal-item:has-text("Trích yếu")', { button: 'right' });
