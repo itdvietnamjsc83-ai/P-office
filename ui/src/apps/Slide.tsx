@@ -47,6 +47,7 @@ import { useRecovery } from '../shell/recovery';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
 import { readPptx, type PptxFile } from './slide/pptx-read';
+import { isCfb } from './ooxml/cfb';
 import { writePptx } from './slide/pptx-write';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { addRecent } from '../shell/recent';
@@ -198,6 +199,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const dprops = useDocProps();
   const loadFile = async (f: OpenedFile) => {
     try {
+      // PowerPoint 97–2003 (.ppt): dịch sang PPTX khi mở; lưu sẽ ghi ra tệp .pptx mới cạnh tệp gốc (không ghi đè .ppt)
+      let legacy: string[] | null = null;
+      if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
+        const { pptToPptx } = await import('./slide/ppt-read');
+        const r = await pptToPptx(f.data); legacy = r.notes;
+        f = { ...f, data: r.pptx, name: f.name.replace(/\.ppt$/i, '') + '.pptx', path: f.path?.replace(/\.ppt$/i, '.pptx'), handle: undefined };
+      }
       void dprops.load(f.data);
       const x = await readPptx(f.data);
       setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf); setSlideSize(x.canvas);
@@ -207,7 +215,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       setUnsupported(x.unsupported); setDocTitle(x.title);
       setSavedSnap(JSON.stringify({ slides: x.slides, master: x.master, layouts: x.layouts, hf: x.hf, slideSize: x.canvas }));
       const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'slide', f.path);
-      if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
+      if (legacy) { if (legacy.length) setUnsupported([...x.unsupported, `Tệp PowerPoint 97–2003 – chưa đọc: ${legacy.join(', ')}`]); notify(`Đã mở tệp PowerPoint 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
+      else if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
     } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps

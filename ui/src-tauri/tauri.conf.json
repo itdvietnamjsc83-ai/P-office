@@ -61,7 +61,8 @@
       },
       {
         "ext": [
-          "pptx"
+          "pptx",
+          "ppt"
         ],
         "name": "Bản trình chiếu PowerPoint",
         "description": "Bản trình chiếu PowerPoint – mở bằng P.Office Slide",
