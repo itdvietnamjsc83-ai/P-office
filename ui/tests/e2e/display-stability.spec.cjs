@@ -196,6 +196,25 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.equal(bl.dup, 0, 'giữa hai đoạn chỉ MỘT vạch (không vạch đôi chân đoạn trên + đỉnh đoạn dưới)');
   expect.ok(bl.allFull, 'mọi vạch dài hết vùng chữ của trang');
   expect.equal(bl.outline, 'none', 'không còn khung chấm quanh từng đoạn');
+
+  step('Góp ý 10:10 18/12: đoạn dưới Trước 48 pt, đoạn trên Sau 6 pt → vạch sát chân đoạn trên cách đúng 6 pt (như Word), không nằm giữa hai đoạn');
+  await page.evaluate(() => {
+    const ps = [...document.querySelectorAll('.body-ed > p')].filter((p) => /^Nhiệm vụ \d+:/.test(p.textContent));
+    const b = ps[3]; b.style.marginTop = '48pt'; b.dataset.tBndProbe = '1';
+    b.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await W.settle(page, 500);
+  const pr = await page.evaluate(() => {
+    const host = document.querySelector('.body-flow'); const hr = host.getBoundingClientRect(); const z = hr.height / host.offsetHeight;
+    const b = document.querySelector('[data-t-bnd-probe]'); const a = b.previousElementSibling;
+    const ab = (a.getBoundingClientRect().bottom - hr.top) / z, bt = (b.getBoundingClientRect().top - hr.top) / z;
+    const mb = parseFloat(getComputedStyle(a).marginBottom);
+    const ys = [...host.querySelectorAll(':scope > .bnd-ovl > i')].map((i) => parseFloat(i.style.top)).filter((y) => y > ab - 2 && y < bt + 2);
+    return { ab, bt, mb, ys };
+  });
+  expect.equal(pr.ys.length, 1, `một vạch giữa hai đoạn (${JSON.stringify(pr)})`);
+  expect.ok(Math.abs(pr.ys[0] - (pr.ab + pr.mb)) < 1.5, `vạch cách chân đoạn trên đúng khoảng Sau ${pr.mb.toFixed(1)} px (${JSON.stringify(pr)})`);
+  expect.ok(pr.bt - pr.ys[0] > 40, 'khoảng Trước 48 pt của đoạn dưới nằm dưới vạch');
   const lb = await page.evaluate(LAYOUT);
   await page.evaluate(() => document.querySelector('.doc').classList.remove('show-bounds'));
   expect.ok(sameLayout(await page.evaluate(LAYOUT), lb), 'vạch ranh giới không đổi bố cục');
