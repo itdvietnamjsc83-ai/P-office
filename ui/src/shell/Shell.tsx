@@ -43,6 +43,8 @@ export interface ShellProps {
   canUndo?: boolean;
   canRedo?: boolean;
   onComments?: () => void;
+  /** nút nổi bật trước Nhận xét (Slide: Trình chiếu) */
+  tabAction?: ReactNode;
   requestTab?: { id: string; n: number };
   /** mở một trang của Tệp (vd. In – nút Xem trước khi in trong Thiết lập trang); đổi n để mở lại */
   requestPage?: { page: BsPage; n: number };
@@ -367,6 +369,7 @@ export function Shell(p: ShellProps) {
               </button>
             ))}
             <div className="tab-actions">
+              {p.tabAction}
               <button className="pill" title="Nhận xét" onClick={p.onComments ?? (() => notify('Ngăn Nhận xét'))}>
                 <MessageSquare size={14} /><span className="pill-l">Nhận xét</span>
               </button>

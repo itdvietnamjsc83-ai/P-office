@@ -164,6 +164,49 @@ fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Optio
         .map_err(|e| e.to_string())
 }
 
+/// Trình chiếu hai màn hình: mở cửa sổ khán giả toàn màn hình trên màn hình KHÁC màn hình đang có cửa sổ gọi.
+/// Máy chỉ có một màn hình → trả về false (trình chiếu trong một cửa sổ như cũ).
+#[tauri::command]
+fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
+    let mons = window.available_monitors().map_err(|e| e.to_string())?;
+    if mons.len() < 2 {
+        return Ok(false);
+    }
+    let cur = window.current_monitor().ok().flatten();
+    let target = mons
+        .iter()
+        .find(|m| cur.as_ref().map_or(true, |c| c.position() != m.position()))
+        .unwrap_or(&mons[1])
+        .clone();
+    let hash = format!("__show:{id}");
+    let hash_js = serde_json::to_string(&hash).unwrap_or_else(|_| "\"\"".into());
+    let init = format!("(function(){{try{{if(window.top!==window)return;history.replaceState(null,'',location.pathname+location.search+'#'+{hash_js});}}catch(e){{}}}})();");
+    let pos = *target.position();
+    let size = *target.size();
+    let w = WebviewWindowBuilder::new(&app, format!("show-{id}"), WebviewUrl::App("index.html".into()))
+        .title("P.Office – Trình chiếu")
+        .decorations(false)
+        .visible(false)
+        .zoom_hotkeys_enabled(false)
+        .initialization_script(&init)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
+    let _ = w.set_size(tauri::PhysicalSize::new(size.width, size.height));
+    let _ = w.set_fullscreen(true);
+    let _ = w.show();
+    // giữ bàn phím ở cửa sổ người thuyết trình
+    let _ = window.set_focus();
+    Ok(true)
+}
+
+#[tauri::command]
+fn close_audience(app: AppHandle, id: String) {
+    if let Some(w) = app.get_webview_window(&format!("show-{id}")) {
+        let _ = w.destroy();
+    }
+}
+
 /// Mở cửa sổ in: tài liệu in (HTML đầy đủ) gửi sang vỏ, cửa sổ in lấy về theo mã rồi gọi in.
 #[tauri::command]
 fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
@@ -450,6 +493,8 @@ pub fn run() {
             read_file,
             write_file,
             open_window,
+            open_audience,
+            close_audience,
             print_html,
             take_print,
             print_window,

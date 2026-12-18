@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
-  Type, Omega, Monitor, Play, Presentation, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
+  Type, Omega, Monitor, MonitorSpeaker, Play, Presentation, PanelLeft, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
   Grid2x2, StickyNote, BookOpen, Search, Replace, MousePointer2, Film, Music, MessageSquarePlus, SpellCheck, Eye,
   FolderPlus, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Settings2, X, Calendar, Hash,
   PanelRight, Wand2, Pencil, LayoutPanelTop, Heading, SquareDashed, Palette, Clock, MousePointerClick, Repeat, Brush, Info,
@@ -41,7 +41,7 @@ import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
 import { TrimDialog, frameAt, frameOf, mediaApi, probeMedia } from './slide/media-ui';
 import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } from './slide/media';
-import type { Media, MediaStart } from './slide/model';
+import type { Bullet, Media, MediaStart } from './slide/model';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { useRecovery } from '../shell/recovery';
 import { MasterCanvas } from './slide/MasterView';
@@ -54,7 +54,7 @@ import { addRecent } from '../shell/recent';
 
 /* ---------- định dạng chữ trên trang chiếu ---------- */
 type TTarget = { ph?: PhKey; sh?: string };
-type TextFmt = { font: string; sz: number; b: boolean; i: boolean; u: boolean; st: boolean; al: Para['algn'] };
+type TextFmt = { font: string; sz: number; b: boolean; i: boolean; u: boolean; st: boolean; al: Para['algn']; bu?: 'ul' | 'ol' | '' };
 const isPh = (id: string | null | undefined): id is PhKey => id === 'title' || id === 'body' || id === 'body2';
 /** khung chữ đang sửa trên trang chiếu (chỗ giữ chỗ hoặc hình; bỏ qua ô bảng) */
 function editHostOf(n: Node | null): { el: HTMLElement; t: TTarget; plain: boolean } | null {
@@ -149,7 +149,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [show, setShow] = useState<null | { i: number; presenter: boolean }>(null);
   const [setup, setSetup] = useState<ShowSetup>({ loop: false, useTimings: true, showHidden: false, mode: 'full' });
-  const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table'>(null);
+  const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table' | 'numStart'>(null);
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp
   useDocActivation((act) => {
     if (!act) { if (dlg === 'find') setDlg(null); return; }
@@ -431,25 +431,25 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [notesOn, setNotesOnRaw] = useState(() => localStorage.getItem('poffice.slideNotes') !== '0');
   const setNotesOn = (v: boolean | ((x: boolean) => boolean)) => setNotesOnRaw((x) => { const n = typeof v === 'function' ? v(x) : v; localStorage.setItem('poffice.slideNotes', n ? '1' : '0'); return n; });
   const [notesH, setNotesH] = useState(() => Math.max(48, +(localStorage.getItem('poffice.slideNotesH') ?? 0) || 90));
-  const notesDrag = (e: React.MouseEvent) => {
+  const notesDrag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const y0 = e.clientY, h0 = notesOn ? notesH : 0;
     const box = (e.currentTarget as HTMLElement).closest('.sl-center')?.getBoundingClientRect();
     const maxH = box ? box.height - 120 : 400;
     let moved = false, h = h0;
-    const mv = (ev: MouseEvent) => {
+    const mv = (ev: PointerEvent) => {
       if (Math.abs(ev.clientY - y0) > 2) moved = true;
       h = Math.min(maxH, h0 + (y0 - ev.clientY));
       if (h < 30) { setNotesOn(false); setNotesH(h0 || notesH); return; }
       setNotesOn(true); setNotesH(Math.max(48, h));
     };
     const up = () => {
-      window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
       if (!moved && h0 === 0) setNotesOn(true);
       if (moved && h >= 30) localStorage.setItem('poffice.slideNotesH', String(Math.round(Math.max(48, h))));
     };
-    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
@@ -469,7 +469,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       const x = readStageSel(); if (!x) return;
       const { sl, h } = x;
       stageSel.current = x.v;
-      const nf = domFmt(sl, h.el, h.plain ? ptPxRef.current : +(h.el.dataset.k || 1));
+      const nf: TextFmt = { ...domFmt(sl, h.el, h.plain ? ptPxRef.current : +(h.el.dataset.k || 1)), bu: buKindRef.current(x.v.t, x.v.a[0]) };
       setTf((o) => (o && JSON.stringify(o) === JSON.stringify(nf) ? o : nf));
     };
     document.addEventListener('selectionchange', on);
@@ -566,15 +566,49 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const lineSpacing = (pct: number) => fmtPara(() => (p) => ({ ...p, ln: { pct } }));
   const anchorText = (anchor: Rich['anchor']) => textOp('box', (r) => ({ ...r, anchor, bRaw: r.bRaw?.replace(/\sanchor="[^"]*"/, ` anchor="${anchor}"`) ?? r.bRaw }));
   /** Dấu đầu dòng/Đánh số: bật cho các đoạn đang chọn; tất cả đã có thì tắt (như PowerPoint) */
-  const bullets = (kind: 'ul' | 'ol') => fmtPara((ps, r) => {
+  /** Dấu đầu dòng / đánh số cho các đoạn đang chọn. spec: dấu (ch) hoặc kiểu số (auto); null = bỏ. Bấm nút: bật/tắt theo dấu/kiểu dùng gần nhất. */
+  const setBullet = (spec: { ch?: string; auto?: string } | null, toggle = false) => fmtPara((ps, r) => {
+    const kind = spec?.auto ? 'ol' : 'ul';
     const want = (bu: Para['bu']) => (kind === 'ul' ? !!bu && !bu.auto : !!bu?.auto);
-    const all = ps.every((p) => !paraText(p).trim() || want(p.bu));
+    const off = !spec || (toggle && ps.every((p) => !paraText(p).trim() || want(p.bu)));
     const ind = 27 * r.ptPx;
     return (p) => {
-      if (all) return { ...p, bu: null };
-      const bu = kind === 'ul' ? { ch: '•', font: 'Arial' } : { auto: 'arabicPeriod', start: 1 };
+      if (off) return p.bu ? { ...p, bu: null } : p;
+      const bu: Bullet = spec!.auto ? { auto: spec!.auto, ...(p.bu?.auto && p.bu.start ? { start: p.bu.start } : {}) } : { ch: spec!.ch, font: 'Arial', ...(p.bu?.color ? { color: p.bu.color } : {}) };
       return p.indent < 0 ? { ...p, bu } : { ...p, bu, marL: p.marL + ind, indent: -ind };
     };
+  });
+  const [lastBu, setLastBu] = useState(() => localStorage.getItem('poffice.slideBu') || '•');
+  const [lastNum, setLastNum] = useState(() => localStorage.getItem('poffice.slideNum') || 'arabicPeriod');
+  const bullets = (kind: 'ul' | 'ol') => setBullet(kind === 'ul' ? { ch: lastBu } : { auto: lastNum }, true);
+  const pickBu = (ch: string) => { setLastBu(ch); localStorage.setItem('poffice.slideBu', ch); setBullet({ ch }); };
+  const pickNum = (auto: string) => { setLastNum(auto); localStorage.setItem('poffice.slideNum', auto); setBullet({ auto }); };
+  const BU_LIB = ['•', '○', '■', '□', '◆', '❖', '➢', '►', '✓', '★', '–', '→'];
+  const NUM_LIB_S: [string, string][] = [['arabicPeriod', '1. 2. 3.'], ['arabicParenR', '1) 2) 3)'], ['romanUcPeriod', 'I. II. III.'], ['alphaUcPeriod', 'A. B. C.'], ['alphaLcParenR', 'a) b) c)'], ['alphaLcPeriod', 'a. b. c.'], ['romanLcPeriod', 'i. ii. iii.'], ['arabicParenBoth', '(1) (2) (3)'], ['arabicPlain', '1 2 3']];
+  const buMenu = (): MenuItem[] => [
+    { header: true, label: 'Thư viện dấu đầu dòng' },
+    { label: 'Không', preview: <span className="num-prev none">Không</span>, onClick: () => setBullet(null) },
+    ...BU_LIB.map((b) => ({ label: b, checked: curFmt?.bu === 'ul' && lastBu === b, preview: <span className="bu-prev">{b}</span>, onClick: () => pickBu(b) })),
+    { sep: true },
+    { label: 'Tăng cấp danh sách (Tab ở đầu đoạn)', onClick: () => listLevel(1) },
+    { label: 'Giảm cấp danh sách (Shift+Tab)', onClick: () => listLevel(-1) },
+  ];
+  const numMenu = (): MenuItem[] => [
+    { header: true, label: 'Thư viện đánh số' },
+    { label: 'Không', preview: <span className="num-prev none">Không</span>, onClick: () => setBullet(null) },
+    ...NUM_LIB_S.map(([id, l]) => ({ label: l, checked: curFmt?.bu === 'ol' && lastNum === id, preview: <span className="num-prev">{l.split(" ").map((x, i) => <span key={i}>{x}<i /></span>)}</span>, onClick: () => pickNum(id) })),
+    { header: true, label: 'Số chạy tiếp hay đánh lại (tại đoạn có con trỏ)' },
+    { label: 'Đánh số lại từ 1', onClick: () => setNumStart(1) },
+    { label: 'Bắt đầu từ số…', onClick: () => { setNumStartV('1'); setDlg('numStart'); } },
+    { header: true, label: 'Cấp' },
+    { label: 'Tăng cấp danh sách (Tab ở đầu đoạn)', onClick: () => listLevel(1) },
+    { label: 'Giảm cấp danh sách (Shift+Tab)', onClick: () => listLevel(-1) },
+  ];
+  const [numStartV, setNumStartV] = useState('1');
+  /** Bắt đầu từ (PowerPoint: Dấu đầu dòng và đánh số › Bắt đầu từ): đặt cho đoạn đánh số đầu tiên trong vùng chọn; 0 = chạy tiếp như cũ */
+  const setNumStart = (n: number) => fmtPara((ps) => {
+    const first = ps.find((p) => p.bu?.auto);
+    return (p) => (p === first && p.bu ? { ...p, bu: n > 1 ? { ...p.bu, start: n } : (({ start: _s, ...rest }) => rest)(p.bu) } : p);
   });
   /** định dạng hiện hành cho Ribbon: theo con trỏ khi đang sửa chữ, theo hình khi chọn cả hình */
   const objFmt = (): TextFmt | null => {
@@ -582,12 +616,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     if (isPh(objSel)) {
       const r = phRichOf(s, objSel, lay); const b = phBase(objSel);
       const p0 = r?.paras[0]; const x = r ? runAt(r, [0, 0]) : undefined;
-      return x && p0 ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: p0.algn } : { font: b.font, sz: b.sz, b: !!b.b, i: false, u: false, st: false, al: b.algn };
+      return x && p0 ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: p0.algn, bu: !p0.bu ? '' : p0.bu.auto ? 'ol' : 'ul' } : { font: b.font, sz: b.sz, b: !!b.b, i: false, u: false, st: false, al: b.algn };
     }
     const sh = s.shapes.find((x) => x.id === objSel); if (!sh) return null;
     if (sh.kind === 'table') return { font: sh.font ?? master.bodyFont, sz: sh.textSize ?? 18, b: !!sh.bold, i: !!sh.italic, u: false, st: false, al: 'l' };
     const r = shapeRichOf(sh);
-    if (r) { const x = runAt(r, [0, 0]); return x ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: r.paras[0]?.algn ?? 'l' } : null; }
+    if (r) { const x = runAt(r, [0, 0]); const b0 = r.paras[0]?.bu; return x ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: r.paras[0]?.algn ?? 'l', bu: !b0 ? '' : b0.auto ? 'ol' : 'ul' } : null; }
     const b = shBase(sh); return { font: b.font, sz: b.sz, b: !!b.b, i: !!b.i, u: false, st: false, al: b.algn };
   };
   const curFmt = textSelOn() && tf ? tf : objFmt();
@@ -827,7 +861,25 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     el?.scrollIntoView({ block: 'nearest' });
   }, [cur]);
   // Lăn chuột trên vùng trang chiếu: hết chỗ cuộn thì sang trang trước/sau
+  const buKindRef = useRef<(t: TTarget, pi: number) => 'ul' | 'ol' | ''>(() => '');
+  buKindRef.current = (tt, pi) => {
+    const sh = tt.sh ? s.shapes.find((x) => x.id === tt.sh) : undefined;
+    const r = tt.ph ? phRichOf(s, tt.ph, lay) : sh ? shapeRichOf(sh) : undefined;
+    const bu = r?.paras[pi]?.bu;
+    return !bu ? '' : bu.auto ? 'ol' : 'ul';
+  };
+  const [usePv, setUsePv] = useState(() => localStorage.getItem('poffice.presenterView') !== '0');
   const thumbsRef = useRef<HTMLElement>(null);
+  // độ rộng ngăn hình thu nhỏ: kéo mép phải để đổi (hình thu nhỏ to/nhỏ theo), nhớ cho lần sau
+  const [thumbsW, setThumbsW] = useState(() => Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210)));
+  const thumbsDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = thumbsW; let w = w0;
+    const mv = (ev: PointerEvent) => { w = Math.max(140, Math.min(Math.min(520, window.innerWidth * 0.45), w0 + ev.clientX - x0)); setThumbsW(w); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); localStorage.setItem('poffice.slideThumbsW', String(Math.round(w))); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
   const wheelRef = useRef({ acc: 0, t: 0 });
   const stageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
@@ -1145,7 +1197,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           ic({ id: 'fc', label: 'Màu phông', icon: Baseline, swatch: lastFc, onClick: () => setFontColor(lastFc), menu: () => colorItems((c) => { if (c) setLastFc(c); setFontColor(c); }, { current: lastFc }), menuCols: 10 })],
       )] },
       { id: 'para', label: 'Đoạn văn', items: [stack(
-        [ic({ id: 'ul', label: 'Dấu đầu dòng', icon: List, onClick: () => bullets('ul') }), ic({ id: 'ol', label: 'Đánh số', icon: ListOrdered, onClick: () => bullets('ol') }),
+        [ic({ id: 'ul', label: 'Dấu đầu dòng', icon: List, active: curFmt?.bu === 'ul', onClick: () => bullets('ul'), menu: buMenu, menuCols: 6 }), ic({ id: 'ol', label: 'Đánh số', icon: ListOrdered, active: curFmt?.bu === 'ol', onClick: () => bullets('ol'), menu: numMenu, menuCols: 3 }),
           ic({ id: 'lvdn', label: 'Giảm cấp danh sách', icon: ListIndentDecrease, shortcut: 'Alt+Shift+←', onClick: () => listLevel(-1) }), ic({ id: 'lvup', label: 'Tăng cấp danh sách', icon: ListIndentIncrease, shortcut: 'Alt+Shift+→', onClick: () => listLevel(1) }),
           ic({ id: 'lsp', label: 'Giãn dòng', icon: ArrowUpDown, menu: lineSpacingMenu })],
         [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, shortcut: 'Ctrl+L', active: curFmt?.al === 'l', onClick: () => alignPara('l') }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, shortcut: 'Ctrl+E', active: curFmt?.al === 'ctr', onClick: () => alignPara('ctr') }),
@@ -1219,7 +1271,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'rehearse', label: 'Diễn tập thời gian (P2)', icon: Timer, onClick: soon('Diễn tập thời gian (P2)') })],
         [sm({ id: 'timings', label: 'Dùng thời gian tự chuyển', icon: Clock, active: setup.useTimings, onClick: () => setSetup({ ...setup, useTimings: !setup.useTimings }) })],
       )] },
-      { id: 'mon', label: 'Màn hình', items: [big({ id: 'presenter', label: 'Chế độ người thuyết trình', icon: Monitor, onClick: () => setShow({ i: cur, presenter: true }) })] },
+      { id: 'mon', label: 'Màn hình', items: [big({ id: 'presenter', label: 'Chế độ người thuyết trình', icon: Monitor, onClick: () => setShow({ i: cur, presenter: true }) }), stack(
+        [sm({ id: 'usepv', label: 'Dùng chế độ người thuyết trình', tip: 'Khi máy nối thêm màn hình hoặc máy chiếu: màn hình thứ hai chiếu cho khán giả, màn hình này hiện ghi chú, trang tiếp theo và đồng hồ', icon: MonitorSpeaker, active: usePv, onClick: () => { const v = !usePv; setUsePv(v); localStorage.setItem('poffice.presenterView', v ? '1' : '0'); } })],
+      )] },
     ] },
     { id: 'review', label: 'Xem lại', keytip: 'R', groups: [
       { id: 'p', label: 'Soát lỗi', items: [big({ id: 'spell', label: 'Chính tả', icon: SpellCheck, shortcut: 'F7', onClick: () => setDlg('spell') })] },
@@ -1227,13 +1281,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     ] },
     { id: 'view', label: 'Xem', keytip: 'W', groups: [
       { id: 'pv', label: 'Chế độ xem bản trình bày', items: [
-        big({ id: 'normal', label: 'Thường', icon: Presentation, active: view === 'normal', onClick: () => setView('normal') }),
+        big({ id: 'normal', label: 'Thường', icon: PanelLeft, active: view === 'normal', onClick: () => setView('normal') }),
         big({ id: 'sorter', label: 'Sắp xếp trang', icon: Grid2x2, active: view === 'sorter', onClick: () => setView('sorter') }),
         big({ id: 'notesv', label: 'Trang ghi chú', icon: StickyNote, active: view === 'notes', onClick: () => setView('notes') }),
         big({ id: 'reading', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); } }),
       ] },
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
-      { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })], [sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
+      { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })]), stack([sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
     ] },
   );
   if (shape?.kind === 'table' && view !== 'master') {
@@ -1339,14 +1393,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     },
   });
   const thumbs = (
-    <aside ref={thumbsRef} className="pane left thumbs" onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
+    <aside ref={thumbsRef} className="pane left thumbs" style={{ width: thumbsW }} onMouseDownCapture={() => { paneRef.current = 'thumbs'; }}>
       {slides.map((x, i) => (
         <div key={x.id}>
           {sectionHeader(i)}
           {!isHiddenBySection(i) && (
             <div className={'thumb' + (i === cur ? ' on' : '') + (multi.has(i) ? ' multi' : '') + (x.hidden ? ' hidden' : '')} onClick={(e) => select(i, e)} onContextMenu={(e) => thumbMenu(e, i)} {...dnd(i)}>
               <span className="num">{x.hidden ? <s>{i + 1}</s> : i + 1}</span>
-              <SlideView s={x} deck={deck} scale={0.17} num={i + 1} />
+              <SlideView s={x} deck={deck} scale={(thumbsW - 48) / slideSize.w} num={i + 1} />
               {x.anims.length > 0 && <span className="star" title="Có hiệu ứng">★</span>}
             </div>
           )}
@@ -1486,11 +1540,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         {center}
         {notesOn ? (
           <div className="notes-pane" style={{ height: notesH }}>
-            <div className="notes-split" title="Kéo để đổi chiều cao ngăn ghi chú (kéo hết xuống để ẩn)" onMouseDown={notesDrag} onDoubleClick={() => setNotesOn(false)} />
+            <div className="notes-split" title="Kéo để đổi chiều cao ngăn ghi chú (kéo hết xuống để ẩn)" onPointerDown={notesDrag} onDoubleClick={() => setNotesOn(false)} />
             <textarea className="notes" placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />
           </div>
         ) : (
-          <div className="notes-split off" title="Kéo lên hoặc bấm để hiện ngăn ghi chú" onMouseDown={notesDrag} />
+          <div className="notes-split off" title="Kéo lên hoặc bấm để hiện ngăn ghi chú" onPointerDown={notesDrag} />
         )}
       </div>
     );
@@ -1501,6 +1555,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     <>
       <Shell
         onComments={() => setCmtPane((v) => !v)}
+        tabAction={<button className="pill pill-show" title="Trình chiếu từ trang hiện tại (Shift+F5). Từ đầu: F5" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span className="pill-l">Trình chiếu</span></button>}
         meta={APPS.slide}
         fileName={displayName}
         docInfo={{
@@ -1522,16 +1577,16 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         )}
         tabs={tabs}
         requestTab={requestTab}
-        leftPane={view === 'master' ? masterPane : view !== 'sorter' && thumbs}
+        leftPane={view === 'master' ? masterPane : view !== 'sorter' && <>{thumbs}<div className="pane-split" title="Kéo để đổi độ rộng ngăn trang chiếu (bấm đúp: mặc định)" onPointerDown={thumbsDrag} onDoubleClick={() => { setThumbsW(210); localStorage.removeItem('poffice.slideThumbsW'); }} /></>}
         rightPane={view === 'normal' && (selPane ? selectionPane : cmtPane ? commentPane : animPane && animList)}
         statusLeft={<><span>{view === 'master' ? 'Slide Master' : `Trang chiếu ${cur + 1}/${slides.length}${secLabel}`}</span>{multi.size > 1 && <span>Đã chọn {multi.size} trang</span>}<span>Tiếng Việt</span></>}
         statusRight={<>
           <button className={'st-view st-wide' + (notesOn && view === 'normal' ? ' on' : '')} title="Ghi chú – hiện/ẩn ngăn ghi chú của người thuyết trình" onClick={() => { if (view !== 'normal') setView('normal'); setNotesOn((v) => (view !== 'normal' ? true : !v)); }}><StickyNote size={14} /><span>Ghi chú</span></button>
           <button className={'st-view st-wide' + (cmtPane ? ' on' : '')} title="Nhận xét – hiện/ẩn ngăn nhận xét" onClick={() => { setSelPane(false); setCmtPane((v) => !v); }}><MessageSquare size={14} /><span>Nhận xét</span></button>
-          <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường" onClick={() => setView('normal')}><Presentation size={14} /></button>
+          <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường – soạn trang chiếu" onClick={() => setView('normal')}><PanelLeft size={14} /></button>
           <button className={'st-view' + (view === 'sorter' ? ' on' : '')} title="Sắp xếp trang" onClick={() => setView('sorter')}><Grid2x2 size={14} /></button>
           <button className="st-view" title="Chế độ đọc" onClick={() => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); }}><BookOpen size={14} /></button>
-          <button className="st-view" title="Trình chiếu (F5)" onClick={() => setShow({ i: cur, presenter: false })}><Play size={14} /></button>
+          <button className="st-view st-wide st-show" title="Trình chiếu từ trang hiện tại (Shift+F5)" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span>Trình chiếu</span></button>
         </>}
         zoom={zoom}
         setZoom={setZoom}
@@ -1569,6 +1624,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       {chartEdit && <ChartDialog init={chartEdit.spec} edit={!!chartEdit.id} theme={chartTheme(master)} onClose={() => setChartEdit(null)} onDone={(spec) => { if (chartEdit.id) patchShape(chartEdit.id, { chart: spec }); else insertChart(spec); setChartEdit(null); }} />}
       {dlg === 'hf' && <HFDialog hf={hf} onClose={() => setDlg(null)} onApply={(h) => { setHf(h); setDlg(null); }} />}
       {dlg === 'setup' && <SetupDialog setup={setup} onClose={() => setDlg(null)} onApply={(x) => { setSetup(x); setDlg(null); }} />}
+      {dlg === 'numStart' && (
+        <Dialog title="Bắt đầu đánh số từ" width={320} onClose={() => setDlg(null)}
+          footer={<><button className="btn primary" onClick={() => { const n = Math.max(1, Math.min(9999, Math.round(+numStartV) || 1)); setDlg(null); setTimeout(() => setNumStart(n), 0); }}>OK</button><button className="btn" onClick={() => setDlg(null)}>Hủy</button></>}>
+          <label className="field">Bắt đầu từ<input autoFocus type="number" min={1} max={9999} value={numStartV} onChange={(e) => setNumStartV(e.target.value)} /></label>
+          <p className="muted small">Áp cho đoạn đánh số đầu tiên trong vùng chọn; các đoạn sau chạy tiếp từ số này.</p>
+        </Dialog>
+      )}
       {(dlg === 'secAdd' || dlg === 'secRename' || dlg === 'layoutRename') && (
         <Dialog title={dlg === 'secAdd' ? 'Thêm phần' : dlg === 'secRename' ? 'Đổi tên phần' : 'Đổi tên bố cục'} width={360} onClose={() => setDlg(null)}
           footer={<><button className="btn primary" onClick={() => {
