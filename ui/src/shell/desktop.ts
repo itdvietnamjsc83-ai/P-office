@@ -251,7 +251,13 @@ export function uiScale(): number {
 const touchUi = () => isMobileApp() || ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
 export const canUiScale = () => !!tauri() || touchUi();
 export function applyUiScale() {
-  const t = tauri(); if (!t || isMobileApp()) return;
+  const t = tauri();
+  if (isMobileApp()) {
+    // DeX / màn hình ngoài dùng giao diện máy tính: cỡ giao diện phóng cả cửa sổ như bản Windows/Mac; cảm ứng dùng --ui (Shell.tsx)
+    document.documentElement.style.setProperty('zoom', document.documentElement.dataset.ff === 'desktop' && uiScale() !== 100 ? String(uiScale() / 100) : '');
+    return;
+  }
+  if (!t) return;
   void t.webview.getCurrentWebview().setZoom(uiScale() / 100).catch(() => undefined);
 }
 export function setUiScale(pct: number) {
@@ -291,6 +297,6 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = { print: (html: string, title: string) => void; takeIntentUri: () => string | null };
+type PoAndroid = { print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;

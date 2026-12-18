@@ -2,6 +2,9 @@ package vn.poffice.app
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.view.Display
 import android.os.Bundle
 import android.print.PrintAttributes
 import android.view.ActionMode
@@ -52,6 +55,23 @@ class MainActivity : TauriActivity() {
   override fun onWindowStartingActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
     if (type == ActionMode.TYPE_FLOATING) null else super.onWindowStartingActionMode(callback, type)
 
+  /** Samsung DeX, màn hình ngoài qua Type-C, chế độ máy tính của Android: giao diện dùng bố cục bản Windows/Mac (góp ý 18/12/2026) */
+  private fun deskMode(): Boolean {
+    val c = resources.configuration
+    try {
+      val k = c.javaClass
+      if (k.getField("SEM_DESKTOP_MODE_ENABLED").getInt(c) == k.getField("semDesktopModeEnabled").getInt(c)) return true
+    } catch (_: Exception) { /* không phải máy Samsung */ }
+    if ((c.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_DESK) return true
+    val d = if (Build.VERSION.SDK_INT >= 30) display else null
+    return d != null && d.displayId != Display.DEFAULT_DISPLAY
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    appWebView?.post { appWebView?.evaluateJavascript("window.dispatchEvent(new Event('po-desk'))", null) }
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     val u = uriOf(intent) ?: return
@@ -72,6 +92,9 @@ class MainActivity : TauriActivity() {
   }
 
   inner class Bridge {
+    @JavascriptInterface
+    fun isDesktopMode(): Boolean = deskMode()
+
     @JavascriptInterface
     fun takeIntentUri(): String? {
       val u = pendingUri

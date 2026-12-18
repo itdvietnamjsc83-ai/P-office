@@ -3,11 +3,12 @@
    - phone:   bề rộng < 600 điểm – điện thoại dạng thanh (dọc/ngang thấp) và màn ngoài máy gập
               (Galaxy Z Fold 6/7/8, iPhone Duo) → bố cục điện thoại kiểu Office di động: thanh lệnh dưới đáy.
    - tablet:  bản di động hoặc màn hình cảm ứng, bề rộng ≥ 600 – máy tính bảng và màn trong máy gập → Ribbon gọn, nút lớn.
-   - desktop: máy tính (chuột) – giữ nguyên giao diện bản máy tính.
+   - desktop: máy tính (chuột) – giữ nguyên giao diện bản máy tính. Bản di động cắm màn hình ngoài (Samsung DeX, chế độ máy tính
+              của Android) cũng dùng giao diện này, giống hệt bản Windows/Mac (góp ý 18/12/2026).
    Gập/mở máy gập chỉ đổi kích thước cửa sổ: hook đổi kiểu ngay, giữ nguyên tài liệu, con trỏ, vùng chọn.
    Thử trên trình duyệt: thêm ?ff=phone | ?ff=tablet vào địa chỉ. */
 import { useEffect, useState } from 'react';
-import { isMobileApp } from './desktop';
+import { androidBridge, applyUiScale, isMobileApp } from './desktop';
 
 export type FormFactor = 'phone' | 'tablet' | 'desktop';
 /** gập nửa (Flex Mode): bản lề nằm ngang, nửa trên là tài liệu, nửa dưới là thanh lệnh */
@@ -23,8 +24,15 @@ function forced(): FormFactor | null {
   return null;
 }
 
+/** Samsung DeX / màn hình ngoài: vỏ Android báo qua PoAndroid.isDesktopMode(); dự phòng: con trỏ chính là chuột và cửa sổ rộng */
+function deskMode(): boolean {
+  try { if (androidBridge()?.isDesktopMode?.()) return true; } catch { /* bỏ qua */ }
+  return typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches && matchMedia('(hover: hover)').matches && window.innerWidth >= 1024;
+}
+
 export function currentFormFactor(): FormFactor {
   const f = forced();
+  if (!f && isMobileApp() && deskMode()) return 'desktop';
   const touch = isMobileApp() || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
   if (f) return f;
   if (!touch) return 'desktop';
@@ -54,6 +62,7 @@ function apply(ff: FormFactor, ps: Posture) {
   const r = document.documentElement;
   r.dataset.ff = ff;
   r.dataset.posture = ps;
+  if (isMobileApp()) applyUiScale();
 }
 
 export function useFormFactor(): { ff: FormFactor; posture: Posture } {
@@ -69,7 +78,13 @@ export function useFormFactor(): { ff: FormFactor; posture: Posture } {
     window.addEventListener('orientationchange', upd);
     const np = (navigator as unknown as { devicePosture?: EventTarget }).devicePosture;
     np?.addEventListener?.('change', upd);
+    // vào/ra DeX, cắm/rút chuột: vỏ Android phát po-desk; con trỏ chính đổi cũng tính lại
+    window.addEventListener('po-desk', upd);
+    const mq = typeof matchMedia === 'function' ? matchMedia('(pointer: fine)') : null;
+    mq?.addEventListener?.('change', upd);
     return () => {
+      window.removeEventListener('po-desk', upd);
+      mq?.removeEventListener?.('change', upd);
       window.removeEventListener('resize', upd);
       window.removeEventListener('orientationchange', upd);
       np?.removeEventListener?.('change', upd);

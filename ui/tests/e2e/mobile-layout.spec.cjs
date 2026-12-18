@@ -209,6 +209,24 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     expect.deepEqual(m.gaps, dsk.gaps, q + ': cùng chỗ chia trang');
   }
 
+  step('Samsung DeX / màn hình ngoài: bản Android dùng giao diện như bản Windows/Mac; rút màn hình ngoài → về màn trong cảm ứng, tài liệu giữ nguyên');
+  const dex = await browser.newContext({ viewport: { width: 1600, height: 900 }, hasTouch: true });
+  await dex.addInitScript(() => { window.__poMobile = true; window.__desk = true; window.PoAndroid = { isDesktopMode: () => window.__desk, takeIntentUri: () => null, print: () => {} }; });
+  const p3 = await dex.newPage();
+  await p3.goto(baseURL + '#writer');
+  await p3.waitForSelector('nav.tabs');
+  expect.equal(await p3.evaluate(() => document.documentElement.dataset.ff), 'desktop');
+  expect.ok(await p3.locator('.ribbon').isVisible(), 'Ribbon đầy đủ như bản máy tính');
+  expect.equal(await p3.locator('.t-row, .m-bar, .z-pill').count(), 0, 'không có thanh lệnh cảm ứng');
+  expect.ok(await p3.locator('.statusbar input[type=range]').isVisible(), 'thanh thu phóng như bản máy tính');
+  await p3.locator('.body-ed p').first().click();
+  await p3.keyboard.type('DeX ');
+  await p3.evaluate(() => { window.__desk = false; window.dispatchEvent(new Event('po-desk')); });
+  await p3.setViewportSize({ width: 884, height: 1104 });
+  await p3.waitForSelector('.t-row');
+  expect.ok((await p3.locator('.body-ed').innerText()).includes('DeX'), 'chữ vừa gõ còn nguyên');
+  await dex.close();
+
   step('Máy tính (không ?ff): giữ nguyên Ribbon, không có thanh lệnh di động');
   const d = await browser.newContext({ viewport: { width: 1366, height: 820 } });
   const p2 = await d.newPage();
