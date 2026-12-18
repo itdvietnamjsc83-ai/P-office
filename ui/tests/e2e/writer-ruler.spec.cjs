@@ -12,7 +12,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   });
   await page.waitForTimeout(300);
   const caret = async (id) => { await page.evaluate((id) => { const p = document.getElementById(id); const r = document.createRange(); r.setStart(p.firstChild, 2); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); p.closest('[contenteditable="true"]').focus(); }, id); await page.waitForTimeout(80); };
-  const z = await page.$eval('.ruler-in', (r) => r.getBoundingClientRect().width / r.offsetWidth);
+  const zNow = () => page.$eval('.doc', (d) => d.getBoundingClientRect().width / d.offsetWidth);
+  const z = await zNow();
   const CM = (96 / 2.54) * z; // 1 cm trên màn hình
   const mk = async (k) => { const b = await page.locator('.rm-' + k).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   const drag = async (k, dx) => { const p = await mk(k); await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(p.x + dx / 2, p.y, { steps: 3 }); await page.mouse.move(p.x + dx, p.y, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(150); };
@@ -74,4 +75,25 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.waitForTimeout(300);
   const x1 = await page.$eval('#b', (e) => e.getBoundingClientRect().left);
   expect.ok(near(x1 - x0, CM, 2), `chữ dời ${(x1 - x0).toFixed(1)}px`);
+  step('Phóng to 200% → thước như Word: vạch giãn theo trang (1 cm = 2 lần), chiều cao và cỡ chữ số đo giữ nguyên, không bị cắt/đè');
+  const h0 = await page.$eval('.ruler', (r) => [r.getBoundingClientRect().height, getComputedStyle(r.querySelector('.ruler-in span:not(.rz)')).fontSize]);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('po-zoom', { detail: 100 })));
+  await page.waitForTimeout(500);
+  const z2 = await zNow();
+  expect.ok(Math.abs(z2 - 2 * z) < 0.05, 'mức thu phóng ' + z2);
+  const r2 = await page.evaluate(() => {
+    const r = document.querySelector('.ruler'), rr = r.getBoundingClientRect(), sp = [...r.querySelectorAll('.ruler-in span:not(.rz)')];
+    const scr = document.querySelector('.writer-scroll').getBoundingClientRect();
+    const one = sp.find((x) => x.textContent === '1' && x.offsetLeft > (r.querySelector('.ruler-margin').offsetWidth));
+    const zero = r.querySelector('.ruler-in span.rz');
+    return { h: rr.height, fs: getComputedStyle(sp[0]).fontSize, top: rr.top - scr.top, cm: one.getBoundingClientRect().left + one.getBoundingClientRect().width / 2 - zero.getBoundingClientRect().left,
+      clipped: sp.filter((x) => x.getBoundingClientRect().bottom > rr.bottom + 0.5 || x.getBoundingClientRect().top < rr.top - 0.5).length };
+  });
+  expect.ok(Math.abs(r2.h - h0[0]) < 0.5 && r2.fs === h0[1], `thước cao ${r2.h} (trước ${h0[0]}), chữ ${r2.fs} (trước ${h0[1]})`);
+  expect.ok(near(r2.cm, (96 / 2.54) * z2, 2), `1 cm trên thước = ${r2.cm.toFixed(1)}px`);
+  expect.ok(r2.top >= -0.5 && r2.clipped === 0, `thước nằm trọn trong khung: top ${r2.top}, số bị cắt ${r2.clipped}`);
+  await caret('a');
+  const h2 = await mk('hang');
+  const ed = await page.$eval('#a', (e) => e.getBoundingClientRect().left);
+  expect.ok(near(h2.x, ed, 2), `Thụt treo thẳng mép chữ: ${h2.x.toFixed(1)} / ${ed.toFixed(1)}`);
 };
