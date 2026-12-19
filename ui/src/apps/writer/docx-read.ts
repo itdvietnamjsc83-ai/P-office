@@ -922,6 +922,8 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   // Word: chiều cao tối thiểu tính phần trong viền – hàng cao thêm bề dày viền dưới (viền 0,5 pt: +0,67 px mỗi hàng; đo trên PDF Word
   // Tập 7: thiếu khoản này bảng dài lệch ~8 px mỗi trang). Ghi lên tr (calc) để khi lưu DOCX vẫn đọc chiều cao gốc ở td
   const rowBw: number[] = [];
+  let rowTw0 = 0;
+  let prevB: { css: number; tru: number }[] = [], curB: { css: number; tru: number }[] = []; // viền dưới (màn hình / Word) từng cột của hàng trên – viền gộp chung giữa hai hàng
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
@@ -951,9 +953,15 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       { const wT = ri === 0 ? tbW.top : tbW.insideH, wB = isLast ? tbW.bottom : tbW.insideH;
         const tw = (k: 'top' | 'bottom', d?: number) => { const e = kid(cb, k); return e ? borderTrue(e) : d ?? 0; };
         const cssW = (k: string) => { const v = ccss['border-' + k]; const m = v && !/none|hidden/.test(v) ? /^([\d.]+)px/.exec(v) : null; return m ? +m[1] : 0; };
-        const fix = ((cssW('top') - tw('top', wT)) + (cssW('bottom') - tw('bottom', wB))) / 2;
+        // viền chung giữa hai hàng = viền dày hơn của (đáy hàng trên, đỉnh hàng này): ô không kẻ đỉnh vẫn có viền đáy hàng trên
+        const pb = ri > 0 ? prevB[col] : undefined;
+        const tC = Math.max(cssW('top'), pb?.css ?? 0), tT = Math.max(cssW('top') ? tw('top', wT) : 0, pb?.tru ?? 0);
+        const bC = cssW('bottom'), bT = bC ? tw('bottom', wB) : 0;
+        for (let i = 0; i < span; i++) curB[col + i] = { css: bC, tru: bT };
+        const fix = ((tC - tT) + (bC - bT)) / 2;
         if (fix > 0.05 && fix < 1) ccss['--bfix'] = -fix.toFixed(2) + 'px';
-        rowBw[ri] = Math.max(rowBw[ri] ?? 0, cssW('bottom') ? tw('bottom', wB) : 0); }
+        rowBw[ri] = Math.max(rowBw[ri] ?? 0, cssW('bottom') ? tw('bottom', wB) : 0);
+        if (ri === 0) rowTw0 = Math.max(rowTw0, cssW('top') ? tw('top', wT) : 0); } // hàng đầu bảng: chiều cao tối thiểu cộng cả viền trên
       const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
       const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
       const mar = kid(tcPr, 'tcMar'); if (mar) { const p = (['top', 'right', 'bottom', 'left'] as const).map((k) => { const m = kid(mar, k) ?? kid(mar, k === 'left' ? 'start' : k === 'right' ? 'end' : k); return twToPt(m ? atn(m, 'w') ?? 0 : cm[k]) + 'pt'; }); ccss.padding = p.join(' '); }
@@ -972,10 +980,11 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
       col += span;
     }
+    prevB = curB; curB = [];
     cellsHtml.push(cells);
   });
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? ` data-hmin="${(rhMin[ri] * 4 / 3).toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${(rowBw[ri] ?? 0).toFixed(3)}px)"` : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));

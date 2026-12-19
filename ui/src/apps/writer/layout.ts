@@ -99,6 +99,8 @@ export function fmtNum(n: number, f: PageSetup['numFmt']) {
    nếu tràn qua lề dưới thì đẩy sang đầu trang sau. Tiêu đề luôn đi cùng
    đoạn sau (Giữ với đoạn sau). Dấu ngắt trang/section đẩy phần sau sang trang mới. */
 export interface PaginateOpts {
+  /** tệp Word 2013+ (compatibilityMode ≥ 15): hàng đầu "không cho ngắt" không vừa thì hàng tiêu đề bảng sang trang cùng */
+  compat15?: boolean;
   pageH: number; // px
   top: number; // lề trên px
   bottom: number; // lề dưới px
@@ -409,7 +411,9 @@ type PlanOp =
   | { kind: 'gap'; node: Node; offset: number; height: number; target: number; gap?: HTMLElement; grp?: number; cell?: Element; pg?: number }
   | { kind: 'push'; el: HTMLElement; margin: number; target: number; grp?: number; cell?: Element; m0?: number; pg?: number }
   | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement }
-  | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement };
+  | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement }
+  /** phần nối sang trang của hàng bị ngắt thấp hơn chiều cao tối thiểu của hàng: khối đệm cuối ô (Word giữ chiều cao tối thiểu cho phần nối) */
+  | { kind: 'rpad'; cell: HTMLElement; height: number; gap?: HTMLElement };
 /** Trang bắt đầu của từng section (pg tăng dần): trang 0 thuộc section 0; dấu ngắt section thứ s đặt trang đầu của section s+1 */
 export type SecStart = { pg: number; sec: number };
 /** Hình học các trang theo section: vị trí mép trên trang k (tọa độ .body-flow), chiều cao, trang tại tọa độ y. Mọi trang cùng
@@ -488,6 +492,7 @@ export function markJustify(ed: HTMLElement) {
    chữ cuối dòng Word không giữ → bọc dấu cách ngay trước nó trong span.jbk (word-spacing rất lớn) để trình duyệt ngắt tại đó (dấu cách
    cuối dòng bị bỏ nên không ảnh hưởng căn đều). span.jbk chỉ để hiển thị: bỏ khi lưu, khi chụp Hoàn tác, và dựng lại sau mỗi lần sửa. */
 const JB_KEEP = 0.33, JB_PAD = 1.5; // chữ cuối dòng ở lại khi phần tràn ≤ 33% bề rộng chữ + 1,5 px (sai ~1% trên 1.900 dòng của 9 tệp)
+const JB_PAD_LAST = 2.5; // dòng cuối đoạn: nới thêm 1 px (Tập 3: tràn 8,8 px với ngưỡng 8,4 px Word vẫn giữ chữ)
 const jbSig = new WeakMap<HTMLElement, string>();
 let jbEpoch = 0;
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener?.('loadingdone', () => { jbEpoch++; });
@@ -552,7 +557,7 @@ export function fixJustify(el: HTMLElement) {
       const S = jbSpace(X.cs) * z, A = (last ? right : X.r) - L[0].l;
       const sum = L.reduce((a, w) => a + (w.r - w.l), 0);
       const ov = sum + (L.length - 1) * S - A;
-      if ((!last || ov > 0) && ov > JB_KEEP * (X.r - X.l) + JB_PAD * z) {
+      if ((!last || ov > 0) && ov > JB_KEEP * (X.r - X.l) + (last ? JB_PAD_LAST : JB_PAD) * z) {
         const r = document.createRange(); r.setStart(X.sp.node, X.sp.off); r.setEnd(X.sp.node, X.sp.off + 1);
         const sp = document.createElement('span'); sp.className = 'jbk';
         try { r.surroundContents(sp); } catch { continue; }
@@ -728,6 +733,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     const pend: { op: PlanOp; pg: number; ci: number }[] = [];
     let anyFit = false, oldMax = -Infinity, newMax = -Infinity;
     const pages = new Set<number>();
+    const cellMax = new Map<HTMLElement, number>(); // đáy chữ mới từng ô (tọa độ ảo)
+    const rowB0 = Y0(row) + shift + Hh(row);
     Array.from(row.cells).forEach((cell, ci) => {
       const ccs = getComputedStyle(cell);
       const padT = (parseFloat(ccs.paddingTop) || 0) + (parseFloat(ccs.borderTopWidth) || 0);
@@ -771,7 +778,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
             pend.push({ op: { kind: 'gap', node: pos.node, offset: pos.offset, height: d, target, grp, cell, pg: pgL }, pg: pgL, ci });
           }
           cs += d; pages.add(pgL);
-          newMax = Math.max(newMax, vb + d);
+          newMax = Math.max(newMax, vb + d); cellMax.set(cell, Math.max(cellMax.get(cell) ?? -Infinity, vb + d));
         }
       }
     });
@@ -783,6 +790,20 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     for (const x of pend) ops.push(x.op);
     for (const pg of pages) { bands.push({ grp, table: t, row, pg, hdr: hdrH > 0 }); if (hdrH > 0) reps.push({ table: t, hdr, pg: pg + 1 }); }
     shift += Math.max(0, newMax - oldMax); // hàng cao thêm theo ô dời nhiều nhất
+    // Word: phần nối của hàng có chiều cao tối thiểu (trHeight atLeast) cao ít nhất bằng chiều cao đó (đo PDF Word Tập 3/6:
+    // phần nối một dòng cao đúng 390 twip tính từ viền hàng tiêu đề) – phần nối thấp hơn thì đệm thêm cuối ô cao nhất
+    const hmin = +(row.dataset.hmin ?? 0) - +(row.dataset.hbw ?? 0);
+    if (hmin > 0 && pages.size && cellMax.size) {
+      const pgN = Math.max(...pages) + 1;
+      const contTop = G.top(pgN) + T(pgN) + hdrH;
+      const rowB = rowB0 + Math.max(0, newMax - oldMax);
+      const extra = contTop + hmin - rowB;
+      if (extra > 0.3) {
+        let best: HTMLElement | null = null, bv = -Infinity;
+        for (const [c, v] of cellMax) if (v > bv) { bv = v; best = c; }
+        if (best) { ops.push({ kind: 'rpad', cell: best, height: extra }); shift += extra; }
+      }
+    }
     return true;
   };
   /** Word: hàng có chiều cao tối thiểu (w:trHeight atLeast) không ngắt khi phần trang còn lại thấp hơn chiều cao đó – cả hàng sang trang sau
@@ -798,7 +819,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     // không ngắt giữa các hàng tiêu đề. Ngay sau hàng tiêu đề thì Word cho ngắt (đề mục "giữ với đoạn sau" + hàng tiêu đề ở cuối
     // trang, trang sau lặp tiêu đề rồi tới hàng 1) – trừ khi bảng đã đứng đầu trang (trang chỉ có hàng tiêu đề)
     const atPageTop = (y: number) => { const pg = G.at(y); return y <= G.top(pg) + T(pg) + 1; };
-    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift)));
+    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift) && !(o.compat15 && rows[i].dataset.nosplit === '1'))); // Word 2013+: hàng đầu "không cho ngắt" không vừa: Word đưa cả hàng tiêu đề sang trang
     const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
     rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
@@ -810,7 +831,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
-      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
+      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5 - (vb - G.top(pgR) - T(pgR)) * W_DRIFT * 2) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
       if (splitOk(ri) && !minHNoSplit(rows[ri], lim - vt) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       let k = ri; while (k > 0 && !okBefore[k]) k--;
@@ -959,6 +980,14 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     } else if (op.kind === 'push') {
       if (!op.el.dataset.push) { op.el.dataset.omt = op.el.style.marginTop; op.el.dataset.push = '1'; }
       op.el.style.marginTop = op.margin + 'px';
+    } else if (op.kind === 'rpad') {
+      const gap = document.createElement('span');
+      gap.className = 'pg-gap';
+      gap.contentEditable = 'false';
+      gap.setAttribute('aria-hidden', 'true');
+      gap.style.cssText = `float:left;width:100%;height:${op.height.toFixed(2)}px;clear:both;pointer-events:none`;
+      op.cell.appendChild(gap);
+      op.gap = gap;
     } else if (op.kind === 'trgap') {
       // hàng trống (không ô) làm khoảng sang trang trong bảng: không vẽ viền ô, Tab/chọn ô không rơi vào
       const tr = document.createElement('tr');
@@ -1042,6 +1071,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     if (op.kind === 'gap') { if (!op.gap) continue; const t = topAfter(op.gap); if (t === null) continue; d = op.target - t; }
     else if (op.kind === 'push') d = op.target - Y0(op.el);
     else if (op.kind === 'trgap') { if (!op.gap) continue; d = op.target - Y0(op.row); }
+    else if (op.kind === 'rpad') continue;
     else if (op.next) d = op.goal - Y0(op.next);
     if (g && (op.kind === 'gap' || op.kind === 'push') && op.cell) {
       if (!gRow) gRow = op.cell.closest('tr');
@@ -1098,7 +1128,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   restoreSel(ed, sel);
   const dbgW = window as unknown as { __pgRuns?: unknown[] };
   if (dbgW.__pgRuns) dbgW.__pgRuns.push({ incr, i0, fi, fiMax, conv, n: blocks.length });
-  if ((window as unknown as { __pgDebug?: boolean }).__pgDebug) (window as unknown as { __pgLast?: unknown }).__pgLast = { vTop, ops: ops.map((op) => ({ ...op, node: undefined, el: op.kind === 'gap' ? undefined : op.kind === 'trgap' ? 'TR' : op.el.tagName, text: op.kind === 'gap' ? (op.node.textContent ?? '').slice(op.offset, op.offset + 20) : '' })), fixes: fixes.map((f) => ({ kind: f.op.kind, d: f.d })) };
+  if ((window as unknown as { __pgDebug?: boolean }).__pgDebug) (window as unknown as { __pgLast?: unknown }).__pgLast = { vTop, ops: ops.map((op) => ({ ...op, node: undefined, el: op.kind === 'gap' ? undefined : op.kind === 'trgap' ? 'TR' : op.kind === 'rpad' ? 'TD' : op.el.tagName, text: op.kind === 'gap' ? (op.node.textContent ?? '').slice(op.offset, op.offset + 20) : '' })), fixes: fixes.map((f) => ({ kind: f.op.kind, d: f.d })) };
   return Math.max(1, G.at(Math.max(0, end - 1)) + 1);
 }
 
