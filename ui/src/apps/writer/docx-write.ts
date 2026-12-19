@@ -342,7 +342,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (ti !== undefined && o.numId === undefined) ind += ti < 0 ? ` w:hanging="${ptToTw(-ti)}"` : ` w:firstLine="${ptToTw(ti)}"`;
     if (o.numId !== undefined && el.dataset.lt) ind += ` w:left="${el.dataset.lt}" w:hanging="${el.dataset.lh ?? 0}"`; // mục danh sách đã chỉnh vị trí số/chữ
     if (ind) x += `<w:ind${ind}/>`;
-    if (el.getAttribute('data-csp') === '1') x += '<w:contextualSpacing/>';
+    if (el.getAttribute('data-csp')) x += '<w:contextualSpacing/>';
     const ta = st?.textAlign || el.getAttribute('align');
     if (ta) x += `<w:jc w:val="${ta === 'center' ? 'center' : ta === 'right' || ta === 'end' ? 'right' : ta === 'justify' ? 'both' : 'left'}"/>`;
     const ol = el.getAttribute('data-outline'); if (ol && !o.style?.startsWith('Heading')) x += `<w:outlineLvl w:val="${Math.max(0, Math.min(8, +ol - 1))}"/>`;

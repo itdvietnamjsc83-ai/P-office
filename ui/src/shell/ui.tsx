@@ -60,6 +60,31 @@ export function ChoiceHost() {
 
 /* ---------- Hộp thoại ---------- */
 const DLG_STACK: object[] = [];
+/** hộp thoại chặn đang mở (trên cùng ở cuối): khi có hộp chặn, trang tài liệu phía sau bị "khóa" như Office */
+const MODAL: { tok: object; box: () => HTMLDivElement | null; last: HTMLElement | null }[] = [];
+const topModal = () => (MODAL.length && DLG_STACK[DLG_STACK.length - 1] === MODAL[MODAL.length - 1].tok ? MODAL[MODAL.length - 1] : null);
+if (typeof window !== 'undefined') {
+  // đăng ký lúc nạp mô-đun → chạy TRƯỚC mọi bộ phím của Writer/Sheet/Slide (cùng pha bắt trên window)
+  // phím không xuất phát từ trong hộp thoại (tiêu điểm rơi ra body/trang) → không cho tới tài liệu, đưa tiêu điểm về hộp thoại
+  const gate = (e: Event) => {
+    const m = topModal(); const b = m?.box(); if (!m || !b) return;
+    const t = e.target as Node | null;
+    if (t && b.contains(t)) return;
+    if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape') return; // hộp thoại tự đóng bằng Esc
+    e.preventDefault(); e.stopImmediatePropagation();
+    const back = m.last?.isConnected && b.contains(m.last) ? m.last : b;
+    back.focus({ preventScroll: true });
+  };
+  for (const ty of ['keydown', 'keypress', 'keyup', 'beforeinput', 'paste', 'cut', 'wheel']) window.addEventListener(ty, gate, { capture: true, passive: false });
+  // tiêu điểm không được rời hộp thoại chặn sang trang tài liệu (vd. WebKit bấm nút tăng/giảm của ô số không giữ tiêu điểm)
+  window.addEventListener('focusin', (e) => {
+    const m = topModal(); const b = m?.box(); if (!m || !b) return;
+    const t = e.target as HTMLElement;
+    if (b.contains(t)) { m.last = t; return; }
+    const back = m.last?.isConnected && b.contains(m.last) ? m.last : b;
+    setTimeout(() => { const mm = topModal(); if (mm === m && !b.contains(document.activeElement)) back.focus({ preventScroll: true }); }, 0);
+  }, true);
+}
 /** vị trí người dùng đã kéo hộp thoại tới (theo tiêu đề) – mở lại trong phiên làm việc thì hiện đúng chỗ cũ như Word */
 const DLG_POS = new Map<string, { x: number; y: number }>();
 /** giữ hộp thoại trong cửa sổ: luôn thấy thanh tiêu đề và ít nhất một khúc hộp để kéo về */
@@ -110,8 +135,10 @@ export function Dialog(props: {
   useEffect(() => {
     const tok = me.current;
     DLG_STACK.push(tok);
+    if (!props.modeless) MODAL.push({ tok, box: () => box.current, last: null });
     return () => {
       const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1);
+      const j = MODAL.findIndex((x) => x.tok === tok); if (j >= 0) MODAL.splice(j, 1);
       setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body) && prev?.isConnected) prev.focus({ preventScroll: true }); }, 0);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -130,7 +157,12 @@ export function Dialog(props: {
   }, [props]);
   return (
     <div className={'dlg-backdrop' + (props.clear ? ' clear' : '') + (props.modeless ? ' modeless' : '')} onMouseDown={props.modeless ? undefined : props.onClose}>
-      <div className="dlg" ref={box} role="dialog" tabIndex={-1} aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dlg" ref={box} role="dialog" tabIndex={-1} aria-label={props.title} style={{ width: props.width ?? 520, ...(off ? { position: 'fixed', left: off.x, top: off.y } : null) }} onMouseDown={(e) => {
+        e.stopPropagation();
+        // WebKit (macOS): bấm nút tăng/giảm của ô số không đưa tiêu điểm vào ô → lần bấm sau và phím mũi tên rơi ra ngoài
+        const f = (e.target as HTMLElement).closest?.('input:not([type=checkbox]):not([type=radio]), select, textarea') as HTMLElement | null;
+        if (f && document.activeElement !== f && !(f as HTMLInputElement).disabled) setTimeout(() => { if (f.isConnected && document.activeElement !== f) f.focus({ preventScroll: true }); }, 0);
+      }}>
         <div className="dlg-head" onMouseDown={drag}>
           <span>{props.title}</span>
           <button className="icon-btn" onClick={props.onClose} aria-label="Đóng">
