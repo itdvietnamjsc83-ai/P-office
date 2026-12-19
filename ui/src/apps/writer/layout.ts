@@ -99,6 +99,8 @@ export function fmtNum(n: number, f: PageSetup['numFmt']) {
    nếu tràn qua lề dưới thì đẩy sang đầu trang sau. Tiêu đề luôn đi cùng
    đoạn sau (Giữ với đoạn sau). Dấu ngắt trang/section đẩy phần sau sang trang mới. */
 export interface PaginateOpts {
+  /** tệp Word 2013+ (compatibilityMode ≥ 15): hàng đầu "không cho ngắt" không vừa thì hàng tiêu đề bảng sang trang cùng */
+  compat15?: boolean;
   pageH: number; // px
   top: number; // lề trên px
   bottom: number; // lề dưới px
@@ -798,7 +800,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     // không ngắt giữa các hàng tiêu đề. Ngay sau hàng tiêu đề thì Word cho ngắt (đề mục "giữ với đoạn sau" + hàng tiêu đề ở cuối
     // trang, trang sau lặp tiêu đề rồi tới hàng 1) – trừ khi bảng đã đứng đầu trang (trang chỉ có hàng tiêu đề)
     const atPageTop = (y: number) => { const pg = G.at(y); return y <= G.top(pg) + T(pg) + 1; };
-    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift)));
+    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift) && !(o.compat15 && rows[i].dataset.nosplit === '1'))); // Word 2013+: hàng đầu "không cho ngắt" không vừa: Word đưa cả hàng tiêu đề sang trang
     const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
     rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));

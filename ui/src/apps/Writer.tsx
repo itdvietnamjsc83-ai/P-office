@@ -585,6 +585,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [headNum, setHeadNum] = useState<HeadNumSpec | null>(null);
   /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
   const [compat, setCompat] = useState(15);
+  const compatRef = useRef(15); compatRef.current = compat;
   const headNumRef = useRef(headNum); headNumRef.current = headNum;
   const [headDlg, setHeadDlg] = useState(false);
   const [lastBu, setLastBu] = useState('•');
@@ -946,6 +947,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sameGeo = lm.geo === geo && lm.m.t.every((v, k) => Math.abs(v - topAt(k, prevG.sec(k))) < 0.01) && lm.m.b.every((v, k) => Math.abs(v - bottomAt(k, prevG.sec(k))) < 0.01);
     const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty : null;
     const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
+      compat15: compatRef.current >= 15,
       mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
     if (fillTocRef.current()) { const toc = rg ? ed.querySelector<HTMLElement>(':scope > .toc') : null; n = paginate(flow, ed, { ...po, from: toc, to: toc }); }
