@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.21 (cập nhật 18/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.22 (cập nhật 19/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.22: thẻ ngữ cảnh Danh sách dùng chung bản máy tính và bản di động (Mục 7.10, góp ý 19/12/2026, người dùng đã duyệt bản thiết kế) – đặt con trỏ vào danh sách thì hiện thẻ Danh sách: kiểu dấu và kiểu số bày sẵn, Lên cấp/Xuống cấp, Đánh số lại từ 1/Tiếp tục/Bắt đầu từ, thụt lề bằng nút − / + (bước 0,25 cm), Bỏ danh sách; tay nắm ⋮⋮ trước dấu đầu dòng kéo ngang để đổi cấp bằng chuột hoặc ngón tay. Bản di động: chạm đúp bôi đen kèm hai tay cầm đầu/cuối, chạm giữ mở lệnh đúng chỗ chạm, khóa phóng cả giao diện.',
  'Dự thảo 3.21: bản di động khi cắm màn hình ngoài (Samsung DeX, chế độ máy tính của Android qua Type-C) dùng nguyên giao diện bản Windows/Mac – Ribbon đầy đủ, thanh trạng thái, thu phóng, cỡ giao diện, ngăn bên như bản máy tính; rút màn hình ngoài tự về giao diện cảm ứng, tài liệu giữ nguyên (Mục 7.10). Cùng một tệp hiển thị giống hệt nhau ở bản máy tính và bản di động (cùng chia trang, ngắt dòng) như Word.',
  'Dự thảo 3.20: thiết kế lại giao diện màn trong máy gập và máy tính bảng (Mục 7.10, góp ý bản APK 1.0.5 ngày 18/12/2026, người dùng đã duyệt bản thiết kế) – không bê Ribbon máy tính vào: thanh tiêu đề gọn, một hàng thẻ và MỘT hàng lệnh lớn cho mỗi thẻ kèm nút Thêm mở đủ lệnh; nút thu phóng nổi chỉ phóng nội dung (có nhãn Tài liệu/Trang tính/Trang chiếu), chụm hai ngón cũng chỉ phóng nội dung; cỡ giao diện chỉnh bằng nút A−/A+ riêng; Sheet hàng ô lớn dễ chạm; Slide dải hình thu nhỏ dọc; gập nửa máy thì nửa dưới là bảng lệnh; bản di động nhận đủ các sửa của bản máy tính sau 1.0.5.',
  'Dự thảo 3.19: bản P.Office cho thiết bị di động (Mục 7.10) theo yêu cầu 17/12/2026 – người dùng chốt làm cả Android và iOS, Android chạy thử trước; dùng chung lõi với bản máy tính qua Tauri 2 mobile; giao diện cảm ứng theo cách vận hành của Office trên điện thoại và máy tính bảng, chạy trên điện thoại dạng thanh, máy tính bảng và máy gập Galaxy Z Fold 6/7/8, iPhone Duo (màn ngoài bố cục điện thoại, màn trong bố cục máy tính bảng, gập/mở không mất trạng thái); đợt đầu mở, xem, sửa vừa phải, lưu, chia sẻ, xuất PDF.',
@@ -1054,6 +1055,17 @@ T(['Thành phần','Thiết kế màn trong (bề rộng từ 600 điểm)'],[
  ['Gập nửa máy (Flex Mode)','Nửa trên là tài liệu, nửa dưới là bảng lệnh của thẻ đang chọn (phông, cỡ chữ, lưới nút lớn, kiểu, thu phóng và cỡ giao diện).'],
 ],[2400,7392])
 P('Bản thiết kế đã duyệt: https://claude.ai/artifact/A54nTiNb25ZZrsbVBiZi8G. Màn ngoài và máy dạng thanh giữ bố cục điện thoại (thanh thẻ dưới đáy, bảng lệnh trượt lên). Chỉ sửa mã và đẩy nhánh; dựng gói di động 1.0.6 khi người dùng báo build bản di động.')
+P('Danh sách, đánh số, thụt lề và chọn chữ bằng chạm (dự thảo 3.22)',b=True)
+P('Góp ý 19/12/2026: chạm đúp chỉ chọn đúng một chỗ, không có điểm đầu/cuối để kéo; chạm giữ hiện lệnh không đúng ngữ cảnh; sau khi chuyển tệp vuốt thanh lệnh lại thành phóng cả giao diện; đầu dòng, đánh số, kéo thụt lề khó và rối. Người dùng yêu cầu thao tác đơn giản, rõ ràng và GIỐNG NHAU giữa bản máy tính và bản di động.')
+T(['Thành phần','Cách làm'],[
+ ['Chọn chữ bằng chạm','Chạm đúp chọn một từ, chạm ba lần chọn cả đoạn, kèm HAI tay cầm đầu/cuối (giọt nước màu nhấn) để kéo mở rộng/thu hẹp vùng chọn; chạm nhẹ lên vùng đang bôi đen không mở menu.'],
+ ['Chạm giữ','Giữ trên vùng đang bôi đen: giữ nguyên vùng và mở lệnh cho vùng đó; giữ trên từ khác: chọn từ đó rồi mới mở lệnh; giữ ở chỗ trống: đặt con trỏ tại đó.'],
+ ['Khóa phóng giao diện','Hai ngón ở bất kỳ đâu (kể cả trang chủ, lúc chuyển tệp) không bao giờ phóng cả giao diện; WebView tắt thu phóng riêng, cỡ chữ hệ thống không làm tài liệu khác bản máy tính.'],
+ ['Thẻ Danh sách','Thẻ ngữ cảnh (như thẻ Bảng) hiện khi con trỏ trong danh sách, ở cả Ribbon máy tính lẫn hàng lệnh di động, cùng lệnh, cùng thứ tự: Kiểu dấu (• ◦ ▪ – ✓ ➤), Kiểu số (1. 1) a. a) i. I.), Lên cấp/Xuống cấp (Tab/Shift+Tab), Đánh số lại từ 1, Tiếp tục số phía trên, Bắt đầu từ − n +, Vị trí dấu và Chữ cách dấu − / + bước 0,25 cm (áp dụng cho cả danh sách), Bỏ danh sách.'],
+ ['Tay nắm kéo cấp','Tay nắm ⋮⋮ trước dấu đầu dòng của mục đang đứng; kéo ngang mỗi nấc 1,27 cm = một cấp, có vạch và chữ “Cấp n” báo trước; nhiều mục bôi đen thì đổi cấp cả nhóm. Dùng chung chuột và ngón tay.'],
+ ['Điện thoại','Hàng lệnh dưới đáy giữ 4 lệnh hay dùng (Đầu dòng, Đánh số, Lên cấp, Xuống cấp) và nút Thêm mở bảng trượt đủ lệnh của thẻ Danh sách.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (19/12/2026 12:01): https://claude.ai/artifact/NYVMnCDQAGPD8iRxQByUvS.')
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')
