@@ -60,6 +60,7 @@ import { REF_COLORS, balanceParens, canPoint, fnAtCaret, namePrefix, paramIndex,
 import type { AppProps } from './Writer';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { isCfb } from './ooxml/cfb';
+import { useFileProt } from '../shell/FileProtUi';
 import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type XlsxFile } from './sheet/xlsx';
 /** Đặt vị trí cuộn (--sl/--st) CHỈ cho các phần tử dùng nó (khung trang theo ngăn cố định, bản sao ô gộp vắt ngăn):
     đặt trên cả lưới thì biến kế thừa xuống hàng nghìn ô → tính lại kiểu toàn lưới mỗi lần cuộn (cuộn giật) */
@@ -161,6 +162,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [savedBook, setSavedBook] = useState<SheetData[] | null>(null);
   useEffect(() => { if (savedBook === null && !initialFile) setSavedBook(book); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [forceDirty, setForceDirty] = useState(!!startDirty);
+  // bảo vệ tệp: mật khẩu mở/sửa, chế độ Chỉ đọc (Mục 7.11)
+  const fprot = useFileProt('sheet', () => setForceDirty(true));
   const dirty = forceDirty || (savedBook !== null && book !== savedBook);
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
@@ -466,6 +469,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const loadFile = async (f: OpenedFile) => {
     setLoading(true);
     try {
+      // tệp có mật khẩu: hỏi mật khẩu mở/sửa trước khi đọc
+      { const u = await fprot.unlock(f); if (!u) { notify(`Đã hủy mở ${f.name}.`); return; } f = u; }
       // Excel 97–2003 (.xls): dịch sang XLSX khi mở; lưu sẽ ghi ra tệp .xlsx mới cạnh tệp gốc (không ghi đè .xls)
       let legacy: string[] | null = null;
       if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
@@ -494,8 +499,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const doSave = async (forceDialog = false) => {
     try {
       const bytes = await dprops.apply(await writeXlsx(book, { names: defs, active, keep, cellValue, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }));
-      const ref = await saveFile(bytes, withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog);
+      // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Excel
+      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog || fprot.readOnly);
       if (!ref) return;
+      fprot.setReadOnly(false);
       setFileRef(ref); setSavedBook(book); setForceDirty(false);
       setKeep(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       onFileName?.(ref.name); addRecent(ref.name, 'sheet', ref.path);
@@ -503,7 +510,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
-  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: () => writeXlsx(book, { names: defs, active, keep, cellValue, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }) , path: fileRef?.path });
+  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: async () => fprot.seal(await writeXlsx(book, { names: defs, active, keep, cellValue, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })), path: fileRef?.path });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
     if (!autoSave || !dirty || !canAutoSave || editing) return;
@@ -4858,6 +4865,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         requestPage={printReq ? { page: 'print', n: printReq } : undefined}
         meta={APPS.sheet}
         fileName={displayName}
+        fileProt={fprot.api}
         docInfo={{
           st: dprops, path: fileRef?.path,
           stats: [['Số trang tính', String(book.length)], ['Ô có dữ liệu', book.reduce((n, sh) => n + cellsExtent(sh.cells).count, 0).toLocaleString('vi-VN')], ['Trang tính ẩn', String(book.filter((sh) => (sh as { hidden?: boolean }).hidden).length)]],
@@ -4939,6 +4947,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           </div>
         </div>
       </Shell>
+      {fprot.dialogs}
       {stMenu && <PopupMenu x={stMenu.x} y={stMenu.y} items={statusItems()} onClose={() => setStMenu(null)} />}
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.cell ? cellMenuItems(menu.cell, { clientX: menu.x, clientY: menu.y }) : menu.tab !== undefined ? tabMenuItems(menu.tab, menu.x, menu.y) : menu.items} cols={menu.cols} onClose={() => setMenu(null)} />}
       {filterPopup}

@@ -17,6 +17,8 @@ export interface OpenedFile extends FileRef {
   fresh?: boolean;
   /** việc làm ngay sau khi mở (vd. Trộn vào máy in → mở trang In) */
   then?: 'print';
+  /** tệp có mật khẩu đã được mở khóa trước khi mở tab (Hủy thì không có tab trống) */
+  unlocked?: { prot: import('./fileprot').FileProt; readOnly: boolean };
 }
 export interface FileType { desc: string; ext: string[]; mime: string }
 

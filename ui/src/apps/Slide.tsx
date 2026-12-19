@@ -48,6 +48,7 @@ import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
 import { readPptx, type PptxFile } from './slide/pptx-read';
 import { isCfb } from './ooxml/cfb';
+import { useFileProt } from '../shell/FileProtUi';
 import { writePptx } from './slide/pptx-write';
 import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { addRecent } from '../shell/recent';
@@ -185,6 +186,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [savedSnap, setSavedSnap] = useState<string | null>(null);
   useEffect(() => { if (savedSnap === null && !initialFile) setSavedSnap(snapshot); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [forceDirty, setForceDirty] = useState(!!startDirty);
+  // bảo vệ tệp: mật khẩu mở/sửa, chế độ Chỉ đọc (Mục 7.11)
+  const fprot = useFileProt('slide', () => setForceDirty(true));
   const dirty = forceDirty || (savedSnap !== null && snapshot !== savedSnap);
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const displayName = fileRef?.name ?? fileName ?? 'Bao_cao_tong_ket.pptx';
@@ -199,6 +202,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const dprops = useDocProps();
   const loadFile = async (f: OpenedFile) => {
     try {
+      // tệp có mật khẩu: hỏi mật khẩu mở/sửa trước khi đọc
+      { const u = await fprot.unlock(f); if (!u) { notify(`Đã hủy mở ${f.name}.`); return; } f = u; }
       // PowerPoint 97–2003 (.ppt): dịch sang PPTX khi mở; lưu sẽ ghi ra tệp .pptx mới cạnh tệp gốc (không ghi đè .ppt)
       let legacy: string[] | null = null;
       if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
@@ -223,8 +228,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const doSave = async (forceDialog = false) => {
     try {
       const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
-      const ref = await saveFile(bytes, withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog);
+      // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như PowerPoint
+      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog || fprot.readOnly);
       if (!ref) return;
+      fprot.setReadOnly(false);
       setFileRef(ref); setSavedSnap(snapshot); setForceDirty(false);
       // lần lưu sau ghi lại trên chính tệp vừa ghi (master/bố cục/ảnh đã nằm trong đó)
       const again = await readPptx(bytes);
@@ -239,7 +246,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
-  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: () => writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }) , path: fileRef?.path });
+  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1558,6 +1565,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         tabAction={<button className="pill pill-show" title="Trình chiếu từ trang hiện tại (Shift+F5). Từ đầu: F5" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span className="pill-l">Trình chiếu</span></button>}
         meta={APPS.slide}
         fileName={displayName}
+        fileProt={fprot.api}
         docInfo={{
           st: dprops, path: fileRef?.path,
           stats: [['Số trang chiếu', String(slides.length)], ['Trang ẩn', String(slides.filter((x) => x.hidden).length)], ['Nhận xét', String(slides.reduce((n, x) => n + (x.comments?.length ?? 0), 0))]],
@@ -1603,6 +1611,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       >
         {center}
       </Shell>
+      {fprot.dialogs}
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
       <input ref={videoInput} type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv,.wmv,.avi,.mkv" hidden aria-label="Chọn video" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'video'); e.target.value = ''; }} />
       <input ref={audioInput} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.wma,.aac,.flac,.aif,.aiff" hidden aria-label="Chọn âm thanh" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'audio'); e.target.value = ''; }} />
