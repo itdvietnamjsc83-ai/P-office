@@ -1477,6 +1477,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .sd-bullets button.on { border-color: var(--acc); background: var(--soft); }
 .sd-bullets input { width: 64px; }
 .sd-numex { display: flex; gap: 10px; font-weight: 600; padding-top: 4px; }
+.sd-numex.sd-lvex { flex-direction: column; gap: 2px; font-weight: 600; }
+.sd-lvex i { font-weight: 400; font-style: normal; color: var(--muted, #64748b); margin-left: 4px; }
 .sd-hint { font-size: 11.5px; color: var(--muted); margin: 0 0 6px; }
 .sd-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .sd-prev { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; color: #111; font-family: 'Times New Roman', serif; font-size: 13px; overflow: hidden; }

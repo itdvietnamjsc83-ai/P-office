@@ -39,7 +39,7 @@ function patchPPr(doc: Document, st: Element, p: StylePara, full: boolean, numId
   // đánh số theo kiểu: numPr trỏ tới danh sách một cấp tạo riêng cho kiểu; null = tắt đánh số của kiểu gốc
   if (p.num !== undefined) put(doc, pPr, 'numPr', PPR_ORDER, p.num === null || numId !== undefined ? {} : null, (el) => {
     const id = doc.createElementNS(W, 'w:numId'); id.setAttributeNS(W, 'w:val', String(p.num === null ? 0 : numId));
-    if (p.num) { const lv = doc.createElementNS(W, 'w:ilvl'); lv.setAttributeNS(W, 'w:val', '0'); el.appendChild(lv); }
+    if (p.num) { const lv = doc.createElementNS(W, 'w:ilvl'); lv.setAttributeNS(W, 'w:val', String(p.num.lvl ?? 0)); el.appendChild(lv); }
     el.appendChild(id);
   });
   if (p.border !== undefined) put(doc, pPr, 'pBdr', PPR_ORDER, p.border ? {} : null, (el) => {

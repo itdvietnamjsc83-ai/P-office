@@ -13,7 +13,9 @@ export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'lef
 /** Đánh số/dấu đầu dòng gắn với kiểu (như Format › Numbering của Word) */
 export type StyleNum = { kind: 'bullet' | 'number'; sym?: string; fmt?: string; before?: string; after?: string; start?: number;
   /** danh sách nhiều cấp của tệp Word dùng chung giữa nhiều kiểu: mã danh sách, cấp (0–8), mẫu số Word (%1.%2.), định dạng/bắt đầu từng cấp */
-  list?: string; lvl?: number; text?: string; lv?: { fmt: string; start: number }[] };
+  list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[] };
+/** Một cấp của đánh số theo kiểu (như một cấp của danh sách nhiều cấp trong Word): mẫu số %1.%2., ký hiệu dấu đầu dòng, thụt (cm) */
+export type NumLv = { fmt: string; start: number; text?: string; sym?: string; left?: number; hang?: number };
 /** Đơn vị: thụt lề cm (first < 0 = thụt treo), giãn cách pt, ls = bội số dòng theo Word (1 = một dòng), exact = khoảng cách dòng chính xác (pt).
     undefined = theo kiểu gốc; null (viền, nền, đánh số) = bỏ hẳn */
 export type StylePara = {
@@ -124,6 +126,47 @@ const paraDecl = (p: StylePara): string[] => {
   if (p.shade === null) d.push('background-color:transparent'); else if (p.shade) d.push(`background-color:${p.shade}`);
   return d;
 };
+const LV_FMT = ['decimal', 'lower-alpha', 'lower-roman'];
+const LV_SYM = ['◦', '▪', '•'];
+const rd = (v: number) => Math.round(v * 100) / 100;
+/** Đủ 9 cấp của đánh số theo kiểu – cấp chưa định nghĩa lấy mặc định như Word (1. → a. → i. …, • → ◦ → ▪, mỗi cấp lùi 0,63 cm).
+    Cấp của chính kiểu (lvl) luôn theo thụt lề của kiểu. */
+export type FullLv = { fmt: string; start: number; text: string; left: number; hang: number; sym?: string };
+export function numLevels(n: StyleNum, p: StylePara): FullLv[] {
+  const base = n.lvl ?? 0;
+  const left0 = p.left ?? 0.63, hang0 = p.first !== undefined ? Math.max(0, -p.first) : 0.63;
+  return Array.from({ length: 9 }, (_, k) => {
+    const o = n.lv?.[k], d = k - base, ad = Math.abs(d);
+    const left = k === base ? left0 : o?.left ?? Math.max(0, rd(left0 + d * 0.63));
+    const hang = k === base ? hang0 : o?.hang ?? hang0;
+    if (n.kind === 'bullet') return { fmt: 'bullet', start: 1, text: '', sym: k === base ? n.sym || '•' : o?.sym ?? LV_SYM[(ad - 1) % 3], left, hang };
+    if (k === base) return { fmt: n.fmt || 'decimal', start: n.start ?? o?.start ?? 1, text: n.text ?? `${(n.before ?? '').replace(/%/g, '')}%${k + 1}${(n.after ?? '.').replace(/%/g, '')}`, left, hang };
+    if (o?.fmt === 'bullet') return { fmt: 'bullet', start: 1, text: '', sym: o.sym || '•', left, hang };
+    return { fmt: o?.fmt ?? LV_FMT[ad % 3], start: o?.start ?? 1, text: o?.text ?? `%${k + 1}.`, left, hang };
+  });
+}
+/** Kiểu đánh số/dấu đầu dòng (kiểu tự tạo, không phải mục danh sách) của một đoạn – null nếu đoạn không đánh số theo kiểu */
+export function styleNumOf(el: HTMLElement, all: StyleDef[]): { n: StyleNum; levels: FullLv[]; base: number; lvl: number } | null {
+  if (el.tagName === 'LI' || !el.dataset.ps || el.hasAttribute('data-nonum') || el.closest('.toc')) return null;
+  const s = all.find((x) => x.id === el.dataset.ps);
+  if (!s || s.builtin) return null;
+  const e = effective(s.id, all);
+  const n = e?.para.num;
+  if (!n) return null;
+  const base = n.lvl ?? 0, v = el.dataset.nlvl !== undefined ? parseInt(el.dataset.nlvl, 10) : NaN;
+  return { n, levels: numLevels(n, e!.para), base, lvl: v >= 0 && v <= 8 ? v : base };
+}
+/** Tăng/Giảm cấp của đoạn đánh số theo kiểu (như Tăng/Giảm thụt lề trên đoạn danh sách của Word); bỏ thụt lề tại đoạn để theo cấp mới */
+export function setStyleNumLevel(el: HTMLElement, all: StyleDef[], to: number): boolean {
+  const i = styleNumOf(el, all);
+  if (!i) return false;
+  const v = Math.max(0, Math.min(8, to));
+  if (v === i.lvl) return false;
+  if (v === i.base) delete el.dataset.nlvl; else el.dataset.nlvl = String(v);
+  for (const k of ['margin-left', 'text-indent', '--hang', '--hgap', 'padding-left']) el.style.removeProperty(k);
+  if (!el.getAttribute('style')) el.removeAttribute('style');
+  return true;
+}
 /** Nội dung ::before của đánh số/dấu đầu dòng theo kiểu */
 export function numContent(n: StyleNum, counter: string): string {
   if (n.kind === 'bullet') return q(n.sym || '•');
@@ -150,9 +193,18 @@ export function styleCss(user: StyleDef[]): string {
   const all = allStyles(user);
   const out: string[] = [];
   const counters: string[] = [];
-  const numRule = (sel: string, id: string, p: StylePara) => {
+  const numRule = (sel: string, id: string, p: StylePara, own = false) => {
     if (!p.num) return;
-    if (p.num.kind === 'number' && p.num.list !== undefined) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
+    if (own) { // kiểu tự tạo: các cấp con của đoạn (data-nlvl) – thụt lề và dấu/số riêng từng cấp
+      const lv = numLevels(p.num, p), base = p.num.lvl ?? 0;
+      lv.forEach((l, k) => {
+        if (k === base) return;
+        const s2 = `${R} ${sel}[data-nlvl="${k}"]`;
+        out.push(`${s2}{margin-left:${l.left}cm;text-indent:${-l.hang}cm}`);
+        out.push(`${s2}:not(li,[data-nonum])::before{min-width:var(--hang,${l.hang}cm);margin-right:var(--hgap,${l.hang ? '0px' : '.4em'})${p.num!.kind === 'bullet' ? `;content:${q(l.sym || '•')}` : ''}}`);
+      });
+    }
+    if (p.num.kind === 'number' && (p.num.list !== undefined || own)) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
       const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
       out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
       return;
@@ -184,19 +236,24 @@ export function styleCss(user: StyleDef[]): string {
     if (kindOf(e) === 'char') continue;
     const d = [...fontDecl(e.font), ...paraDecl(e.para)];
     if (d.length) out.push(`${R} [data-ps="${sid}"]{${d.join(';')}}`);
-    numRule(`[data-ps="${sid}"]`, s.id, e.para);
+    numRule(`[data-ps="${sid}"]`, s.id, e.para, true);
   }
   if (counters.length) out.unshift(`body,.po-print-doc{counter-reset:${counters.join(' ')}}`);
   return out.join('\n');
 }
 /** Số của các kiểu dùng chung một danh sách nhiều cấp của Word (vd. *H1 → 1., *H2 → 1.1., *H3 → 1.1.1.): đếm theo thứ tự trong
     tài liệu như Word – cấp trên mới bắt đầu lại các cấp dưới; ghi vào data-sn để trang, Dẫn hướng, mục lục cùng một số. */
-const snCache = new WeakMap<StyleDef[], Map<string, StyleNum>>();
+const snCache = new WeakMap<StyleDef[], Map<string, { list: string; base: number; levels: FullLv[] }>>();
 export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
   let nums = snCache.get(all);
   if (!nums) {
     nums = new Map();
-    for (const s of all) { const n = effective(s.id, all)?.para.num; if (n?.kind === 'number' && n.list !== undefined && n.lv && n.text) nums.set(s.id, n); }
+    // kiểu tự tạo có đánh số: kiểu nối danh sách của tệp Word dùng chung bộ đếm danh sách đó; kiểu P.Office tự có danh sách riêng
+    for (const s of all) {
+      if (s.builtin) continue;
+      const e = effective(s.id, all), n = e?.para.num;
+      if (n?.kind === 'number') nums.set(s.id, { list: n.list ?? 'ps:' + s.id, base: n.lvl ?? 0, levels: numLevels(n, e!.para) });
+    }
     snCache.set(all, nums);
   }
   if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]').forEach((e) => { delete e.dataset.sn; }); return; }
@@ -207,24 +264,26 @@ export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
   root.querySelectorAll<HTMLElement>('[data-ps]').forEach((el) => {
     const n = el.tagName === 'LI' || el.hasAttribute('data-nonum') || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
     if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; if (el.dataset.nrg !== undefined) { delete el.dataset.nrg; delete el.dataset.nlv; } return; }
-    const lv = n.lv!, L = n.lvl ?? 0;
-    let c = cnt.get(n.list!); if (!c) { c = lv.map((x) => x.start - 1); cnt.set(n.list!, c); }
+    const lv = n.levels;
+    const v = el.dataset.nlvl !== undefined ? parseInt(el.dataset.nlvl, 10) : NaN, L = v >= 0 && v <= 8 ? v : n.base;
+    let c = cnt.get(n.list); if (!c) { c = lv.map((x) => x.start - 1); cnt.set(n.list, c); }
     const rs = el.dataset.nstart !== undefined ? parseInt(el.dataset.nstart, 10) : NaN;
-    if (rs >= 0) { c[L] = rs - 1; grp.set(n.list!, ++gid); }
-    const g = grp.get(n.list!);
+    if (rs >= 0) { c[L] = rs - 1; grp.set(n.list, ++gid); }
+    const g = grp.get(n.list);
     if (g) { if (el.dataset.nrg !== String(g)) el.dataset.nrg = String(g); if (el.dataset.nlv !== String(L)) el.dataset.nlv = String(L); }
     else if (el.dataset.nrg !== undefined) { delete el.dataset.nrg; delete el.dataset.nlv; }
     c[L]++; for (let i = L + 1; i < c.length; i++) c[i] = lv[i].start - 1;
-    const label = n.text!.replace(/%(\d)/g, (_, d: string) => { const k = +d - 1; return numSample({ kind: 'number', fmt: lv[k]?.fmt, before: '', after: '', start: c![k] ?? 0 }, 1); });
+    // cấp trên chưa có đoạn nào (vd. đoạn đầu đã ở cấp 2) → số cấp trên là số bắt đầu của cấp đó, như Word
+    const label = lv[L].fmt === 'bullet' ? lv[L].sym ?? '•' : lv[L].text.replace(/%(\d)/g, (_, d: string) => { const k = +d - 1; return numSample({ kind: 'number', fmt: lv[k]?.fmt, before: '', after: '', start: Math.max(c![k] ?? 0, k < L ? lv[k].start : 0) }, 1); });
     if (el.dataset.sn !== label) el.dataset.sn = label;
   });
 }
 /** Đoạn đánh số theo kiểu (data-sn): số bắt đầu của cấp đó (để Đánh số lại từ đầu) – null nếu không phải */
 export function styleNumStart(el: HTMLElement, all: StyleDef[]): number | null {
-  if (el.dataset.sn === undefined || el.tagName === 'LI' || !el.dataset.ps) return null;
-  const n = effective(el.dataset.ps, all)?.para.num;
-  if (n?.kind !== 'number' || !n.lv) return null;
-  return n.lv[n.lvl ?? 0]?.start ?? 1;
+  if (el.dataset.sn === undefined) return null;
+  const i = styleNumOf(el, all);
+  if (!i || i.n.kind !== 'number') return null;
+  return i.levels[i.lvl].start;
 }
 /** Kiểu đoạn của một khối đoạn */
 export function styleOfEl(b: HTMLElement | null): string {
