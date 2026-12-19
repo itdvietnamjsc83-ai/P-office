@@ -461,11 +461,15 @@ export function syncCspRules(root: ParentNode) {
 export function markBlankNumbered(root: ParentNode) {
   root.querySelectorAll<HTMLElement>(':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
     const blank = !el.textContent && !el.querySelector('img,svg,table,canvas,.kobj,.eq');
-    if (blank === el.hasAttribute('data-blank')) return;
-    // thụt treo (text-indent âm): số thả nổi lùi ra bằng đúng khoảng treo, dòng bỏ thụt → số đứng chỗ cũ, con trỏ ngay sau số
-    if (blank) { const ti = parseFloat(getComputedStyle(el).textIndent) || 0; if (ti) el.style.setProperty('--bti', ti + 'px'); }
-    else el.style.removeProperty('--bti');
-    el.toggleAttribute('data-blank', blank);
+    if (!blank) { if (el.hasAttribute('data-blank')) { el.style.removeProperty('--bti'); if (!el.getAttribute('style')) el.removeAttribute('style'); el.removeAttribute('data-blank'); } return; }
+    // thụt treo (text-indent âm): số thả nổi lùi ra bằng đúng khoảng treo, dòng bỏ thụt → số đứng chỗ cũ, con trỏ ngay sau số.
+    // Đo lại mỗi lần (không chỉ lúc dòng mới rỗng): áp kiểu/đổi cấp/Chép định dạng trên dòng rỗng xóa thuộc tính style hoặc đổi thụt treo
+    el.removeAttribute('data-blank');
+    const ti = parseFloat(getComputedStyle(el).textIndent) || 0;
+    el.setAttribute('data-blank', '');
+    const cur = el.style.getPropertyValue('--bti');
+    if (ti && cur !== ti + 'px') el.style.setProperty('--bti', ti + 'px');
+    else if (!ti && cur) el.style.removeProperty('--bti');
   });
 }
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
