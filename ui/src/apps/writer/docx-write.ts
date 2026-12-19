@@ -11,7 +11,7 @@ import { pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import { anchorXml, foldShape, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
-import { kindOf, type StyleNum, type StylePara } from './styles';
+import { allStyles, effective, kindOf, numLevels, type FullLv, type StyleDef, type StyleNum, type StylePara } from './styles';
 import { pageSize, pnPosSide, readSecGeo, type PnPos } from './layout';
 import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, secSig, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
@@ -314,7 +314,9 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   // đoạn đánh số theo kiểu sau chỗ Đánh số lại: numId tạm @@NRG<nhóm>@@, thay bằng w:num mới (startOverride) khi đã biết numId của kiểu
   const nrg = el && o.numId === undefined && o.style && el.dataset.nrg ? el.dataset.nrg : undefined;
   if (nrg && el!.dataset.nstart !== undefined) (c.nrg ??= new Map()).set(nrg, { style: o.style!, lvl: +(el!.dataset.nlv ?? 0), start: parseInt(el!.dataset.nstart, 10) || 1 });
-  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : nrg ? `<w:numPr><w:ilvl w:val="${el!.dataset.nlv ?? 0}"/><w:numId w:val="@@NRG${nrg}@@"/></w:numPr>` : el?.hasAttribute('data-nonum') ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : '';
+  // đoạn đánh số theo kiểu ở cấp khác cấp của kiểu (Tăng thụt lề): numPr cùng danh sách của kiểu, ilvl riêng – numId tạm @@NST<kiểu>@@
+  const nst = !nrg && el && o.numId === undefined && o.style && el.dataset.nlvl !== undefined && !el.hasAttribute('data-nonum') ? el.dataset.nlvl : undefined;
+  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : nst !== undefined ? `<w:numPr><w:ilvl w:val="${nst}"/><w:numId w:val="@@NST${esc(o.style!)}@@"/></w:numPr>` : nrg ? `<w:numPr><w:ilvl w:val="${el!.dataset.nlv ?? 0}"/><w:numId w:val="@@NRG${nrg}@@"/></w:numPr>` : el?.hasAttribute('data-nonum') ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : '';
   const st = el?.style;
   if (!el) x += num;
   if (el) {
@@ -470,13 +472,19 @@ function headNumIdFor(c: Ctx): number | undefined {
   c.headNumId = numId;
   return numId;
 }
-/** Danh sách một cấp cho kiểu có đánh số/dấu đầu dòng */
+/** w:lvl của một cấp đánh số theo kiểu (pStyle chỉ ở cấp của chính kiểu) */
+function styleLvlXml(k: number, l: FullLv, styleId: string | null): string {
+  const tw = (cm: number) => Math.round(cm * 566.929);
+  const fmt = l.fmt === 'bullet' ? 'bullet' : CSS_TO_NUMFMT[l.fmt] ?? 'decimal';
+  const text = l.fmt === 'bullet' ? l.sym || '•' : l.text;
+  return `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${fmt}"/>${styleId ? `<w:pStyle w:val="${esc(styleId)}"/>` : ''}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hang)}"/></w:pPr></w:lvl>`;
+}
+/** Danh sách nhiều cấp cho kiểu có đánh số/dấu đầu dòng (cấp của kiểu + các cấp con khi đoạn Tăng thụt lề, như Word) */
 function styleNumIdFor(c: Ctx, styleId: string, n: StyleNum, p: StylePara): number {
   const absId = c.nextAbs++;
-  const fmt = n.kind === 'bullet' ? 'bullet' : CSS_TO_NUMFMT[n.fmt ?? 'decimal'] ?? 'decimal';
-  const text = n.kind === 'bullet' ? n.sym || '•' : `${(n.before ?? '').replace(/%/g, '')}%1${(n.after ?? '.').replace(/%/g, '')}`;
-  const left = Math.round((p.left ?? 0.63) * 566.929), hang = p.first !== undefined && p.first < 0 ? Math.round(-p.first * 566.929) : 357;
-  c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="${n.start ?? 1}"/><w:numFmt w:val="${fmt}"/><w:pStyle w:val="${esc(styleId)}"/><w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hang}"/></w:pPr></w:lvl></w:abstractNum>`);
+  const base = n.lvl ?? 0;
+  const lv = numLevels(n, p).map((l, k) => styleLvlXml(k, l, k === base ? styleId : null));
+  c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="multilevel"/>${lv.join('')}</w:abstractNum>`);
   const numId = c.nextNum++;
   c.nums.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="${absId}"/></w:num>`);
   return numId;
@@ -616,14 +624,16 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);
 }
 
-/** Thay numId tạm @@NRGn@@ bằng w:num mới cùng abstractNum với danh sách của kiểu, kèm startOverride (Đánh số lại như Word) */
-function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: string) {
-  const ph = /@@NRG([^@]+)@@/g;
-  const parts = Object.keys(c.parts).filter((p) => /^word\/(document|header[^/]*|footer[^/]*)\.xml$/.test(p) && c.parts[p].includes('@@NRG'));
+/** Thay numId tạm bằng numId thật khi đã biết danh sách của kiểu:
+    @@NRGn@@ → w:num mới cùng abstractNum, kèm startOverride (Đánh số lại như Word);
+    @@NST<kiểu>@@ → numId của kiểu (đoạn ở cấp con); danh sách gốc thiếu cấp đó (tệp chỉ có một cấp) → thêm w:lvl như Word */
+function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: string, styles?: StyleDef[]) {
+  const parts = Object.keys(c.parts).filter((p) => /^word\/(document|header[^/]*|footer[^/]*)\.xml$/.test(p) && /@@N(RG|ST)/.test(c.parts[p]));
   if (!parts.length) return;
   const sty = c.parts['word/styles.xml'] ?? '';
   let numX = c.parts['word/numbering.xml'] ?? numOrig ?? '';
-  if (!numX) return;
+  const drop = () => { for (const p of parts) c.parts[p] = c.parts[p].replace(/<w:numPr><w:ilvl w:val="\d+"\/><w:numId w:val="@@N(RG|ST)[^@]+@@"\/><\/w:numPr>/g, ''); };
+  if (!numX) return drop();
   const styleNumId = (id: string): string | undefined => {
     for (let k = 0, cur: string | undefined = id; k < 8 && cur; k++) {
       if (styleNums[cur] !== undefined) return String(styleNums[cur]);
@@ -635,6 +645,21 @@ function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: st
     return undefined;
   };
   const absOf = (numId: string) => new RegExp(`<w:num w:numId="${numId}"[^>]*>\\s*<w:abstractNumId w:val="(\\d+)"`).exec(numX)?.[1];
+  // cấp con mà danh sách gốc chưa có: dựng từ định nghĩa cấp của kiểu
+  const all = styles ? allStyles(styles) : [];
+  const ensureLvl = (styleId: string, abs: string, k: number) => {
+    const re = new RegExp(`(<w:abstractNum\\b[^>]*w:abstractNumId="${abs}"[^>]*>)([\\s\\S]*?)(</w:abstractNum>)`);
+    const m = re.exec(numX); if (!m || new RegExp(`<w:lvl\\b[^>]*w:ilvl="${k}"`).test(m[2])) return;
+    const e = effective(styleId, all); const n = e?.para.num; if (!n) return;
+    const L = numLevels(n, e!.para)[k];
+    let body = m[2].replace(/<w:multiLevelType w:val="singleLevel"\/>/, '<w:multiLevelType w:val="multilevel"/>');
+    // w:lvl theo thứ tự ilvl, sau các cấp nhỏ hơn
+    const lvls = [...body.matchAll(/<w:lvl\b[^>]*w:ilvl="(\d+)"[\s\S]*?<\/w:lvl>/g)];
+    const after = lvls.filter((x) => +x[1] < k).pop();
+    const at = after ? after.index! + after[0].length : (lvls[0]?.index ?? body.length);
+    body = body.slice(0, at) + styleLvlXml(k, L, null) + body.slice(at);
+    numX = numX.replace(re, (_x, a: string, _b: string, z: string) => a + body + z);
+  };
   let next = Math.max(c.nextNum, ...Array.from(numX.matchAll(/w:numId="(\d+)"/g), (m) => +m[1] + 1));
   const ids = new Map<string, string>();
   for (const [g, r] of c.nrg ?? []) {
@@ -644,9 +669,20 @@ function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: st
     numX = numX.replace(/<\/w:numbering>\s*$/, `<w:num w:numId="${id}"><w:abstractNumId w:val="${a}"/><w:lvlOverride w:ilvl="${r.lvl}"><w:startOverride w:val="${r.start}"/></w:lvlOverride></w:num></w:numbering>`);
     ids.set(g, id);
   }
+  // nhóm sau Đánh số lại có đoạn ở cấp con → danh sách cũng phải có cấp đó
+  const nrgStyle = new Map(Array.from(c.nrg ?? [], ([g, r]) => [g, r.style]));
+  const xmlUnesc = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  for (const p of parts) {
+    c.parts[p] = c.parts[p].replace(/<w:numPr><w:ilvl w:val="(\d+)"\/><w:numId w:val="@@N(RG|ST)([^@]+)@@"\/><\/w:numPr>/g, (all0, k: string, t: string, g: string) => {
+      const style = t === 'ST' ? xmlUnesc(g) : nrgStyle.get(g);
+      const id = t === 'ST' ? (style ? styleNumId(style) : undefined) : ids.get(g);
+      if (!id || !style) return '';
+      const a = absOf(t === 'ST' ? id : styleNumId(style) ?? '');
+      if (a) ensureLvl(style, a, +k);
+      return all0.replace(/@@N(RG|ST)[^@]+@@/, id);
+    });
+  }
   c.parts['word/numbering.xml'] = numX;
-  // nhóm không tìm được danh sách (kiểu mất đánh số) → bỏ numPr tạm, đoạn theo kiểu như cũ
-  for (const p of parts) c.parts[p] = c.parts[p].replace(/<w:numPr><w:ilvl w:val="\d+"\/><w:numId w:val="@@NRG([^@]+)@@"\/><\/w:numPr>/g, (all, g: string) => (ids.has(g) ? all.replace(ph, ids.get(g)!) : ''));
 }
 /** Tên biến tài liệu (w:docVar) giữ các dòng người dùng bỏ khỏi mục lục – Word giữ nguyên biến này khi lưu lại */
 export const TOC_SKIP_VAR = 'POfficeTocSkip';
@@ -1177,7 +1213,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   }
   // --- gói ---
   c.parts[docPart] = documentXml;
-  resolveRestarts(c, styleNums, numberingXml);
+  resolveRestarts(c, styleNums, numberingXml, m.styles);
   for (const [p, x] of Object.entries(c.parts)) zip.file(p, x);
   for (const md of c.media) zip.file(md.path, md.data);
   zip.file(relsPath(docPart), writeRels(c.rels));

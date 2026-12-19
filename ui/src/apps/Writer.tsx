@@ -24,8 +24,8 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, stampStyleNums, styleNumStart, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
-import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
+import { allStyles, applyStyle, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
+import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
 import type { Miss } from '../shell/spell';
@@ -480,7 +480,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [stylesDeleted, setStylesDeleted] = useState<string[]>([]);
   const allSt = useMemo(() => allStyles(userStyles), [userStyles]);
   const allStRef = useRef(allSt); allStRef.current = allSt;
-  const [styleDlg, setStyleDlg] = useState<{ init: StyleDef; isNew: boolean; from?: HTMLElement[] } | null>(null);
+  const [styleDlg, setStyleDlg] = useState<{ init: StyleDef; isNew: boolean; from?: HTMLElement[]; tab?: StyleDlgTab; lvl?: number } | null>(null);
   /** Vị trí dấu đầu dòng/số và chữ của đoạn đang chọn (kiểu có đánh số) */
   const [numPos, setNumPos] = useState<{ blocks: HTMLElement[]; styleId: string; left: number; first: number; scope: 'para' | 'style' } | null>(null);
   const [manageSt, setManageSt] = useState(false);
@@ -2044,7 +2044,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     bs.forEach(fn); refresh(); afterChange();
   });
   /** Tăng/Giảm thụt lề như Word: đoạn thường dời lề trái theo điểm dừng tab 1,27 cm; mục danh sách đổi cấp */
+  /** Tăng/Giảm cấp các đoạn đánh số theo kiểu đang chọn (Word: Tăng/Giảm thụt lề, Tab/Shift+Tab ở đầu đoạn danh sách) */
+  const snLevel = (dir: 1 | -1): boolean => {
+    restore();
+    const all = selBlocks();
+    const bs = all.filter((b) => styleNumOf(b, allStRef.current));
+    if (!bs.length || bs.length !== all.length) return false;
+    let ch = false;
+    bs.forEach((b) => { if (setStyleNumLevel(b, allStRef.current, styleNumOf(b, allStRef.current)!.lvl + dir)) ch = true; });
+    if (ch) { relayoutRef.current(); afterChange(); }
+    return true;
+  };
   const indentPara = (dir: 1 | -1) => {
+    if (snLevel(dir)) return;
     if (selBlocks().some((b) => b.tagName === 'LI')) { exec(dir > 0 ? 'indent' : 'outdent')(); return; }
     paraCmd((b) => shiftIndent(b, dir));
   };
@@ -2069,6 +2081,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const bs = selBlocks();
     if (!bs.length) return;
     if (bs.some((b) => b.tagName === 'LI')) { exec(dir > 0 ? 'indent' : 'outdent')(); return; }
+    if (snLevel(dir < 0 ? -1 : 1)) return;
     const b0 = bs[0];
     const lvl = b0.matches(HEAD_QUERY) ? headLevelOf(b0) : 0;
     let to = 0;
@@ -3833,6 +3846,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           return;
         }
         if (blk.tagName === 'LI') { document.execCommand(e.shiftKey ? 'outdent' : 'indent'); afterChange(); return; }
+        // đoạn đánh số theo kiểu: Tab ở đầu đoạn (hoặc chọn nhiều đoạn) hạ cấp, Shift+Tab nâng cấp – như Word
+        if (styleNumOf(blk, allStRef.current)) {
+          const r0 = s!.getRangeAt(0), pre = document.createRange();
+          pre.setStart(blk, 0); pre.setEnd(r0.startContainer, r0.startOffset);
+          if ((!pre.toString().replace(/\u200b/g, '') || !r0.collapsed && selBlocks().length > 1) && snLevel(e.shiftKey ? -1 : 1)) return;
+        }
         // điểm dừng tab có dấu dẫn
         let stops: TabStop[] = [];
         try { stops = JSON.parse(blk.dataset.tabs ?? '[]'); } catch { /* không có */ }
@@ -3876,6 +3895,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!t.closest('.ed') && !onTableEdge) return;
     e.preventDefault();
     const items: MenuItem[] = [];
+    const snEl = t.closest<HTMLElement>('[data-ps]:not(li)');
+    const snInfo = snEl && editorOf(snEl) ? styleNumOf(snEl, allStRef.current) : null;
     const tc = t.closest('.toc[data-toc]') as HTMLElement | null;
     if (tc?.dataset.tof) {
       items.push({ header: true, label: `Danh mục ${tc.dataset.tof === 'Bảng' ? 'bảng' : 'hình'}` });
@@ -4016,6 +4037,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { label: 'Đoạn văn…', onClick: () => setDialog('para') },
       ...(numPosTarget() ? [{ label: 'Vị trí dấu và chữ…', onClick: openNumPos }] : []),
       ...(curLi() || curSn() ? [{ label: 'Đánh số lại từ đầu', onClick: restartNum }, { label: 'Tiếp tục đánh số', onClick: continueNum }, { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') }] : []),
+      // đoạn đánh số/dấu đầu dòng theo kiểu: đổi cấp như Word (Giảm/Tăng thụt lề), sửa dạng số từng cấp
+      ...(snInfo ? [
+        { label: 'Giảm thụt lề', disabled: snInfo.lvl === 0, onClick: () => snLevel(-1) },
+        { label: 'Tăng thụt lề', disabled: snInfo.lvl === 8, onClick: () => snLevel(1) },
+        { label: 'Đánh số và dấu đầu dòng…', onClick: () => { const st = allSt.find((x) => x.id === snEl!.dataset.ps); if (st) setStyleDlg({ init: st, isNew: false, tab: 'num', lvl: snInfo.lvl }); } },
+      ] : []),
       { label: 'Nhận xét mới', onClick: addComment },
       { label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
     );
@@ -5639,7 +5666,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           </div>
         </Dialog>
       )}
-      {styleDlg && <StyleDialog init={styleDlg.init} isNew={styleDlg.isNew} all={allSt} fonts={FONTS} doc={{ family: docFont?.family ?? fp.body, size: docFont?.size ?? 13 }} accent={pal.c[0]} onClose={() => setStyleDlg(null)} onSave={(d, o) => saveStyle(d, styleDlg.isNew, styleDlg.from, o)} />}
+      {styleDlg && <StyleDialog init={styleDlg.init} isNew={styleDlg.isNew} tab={styleDlg.tab} lvl={styleDlg.lvl} all={allSt} fonts={FONTS} doc={{ family: docFont?.family ?? fp.body, size: docFont?.size ?? 13 }} accent={pal.c[0]} onClose={() => setStyleDlg(null)} onSave={(d, o) => saveStyle(d, styleDlg.isNew, styleDlg.from, o)} />}
       {mmDialogs}
       {manageSt && <ManageStylesDialog all={allSt} count={countStyle} onEdit={(id) => { setManageSt(false); editStyle(id); }} onDelete={(id) => void deleteStyle(id)} onNew={() => { setManageSt(false); newStyle(); }} onClose={() => setManageSt(false)} />}
       {tabsDlg && <TabsDialog init={(() => { try { return JSON.parse(selBlocks()[0]?.dataset.tabs ?? '[]'); } catch { return []; } })()} onClose={() => setTabsDlg(false)} onApply={(t) => { selBlocks().forEach((b) => (b.dataset.tabs = JSON.stringify(t))); setTabsDlg(false); notify(t.length ? `Đã đặt ${t.length} điểm dừng tab.` : 'Đã xóa điểm dừng tab.'); }} />}

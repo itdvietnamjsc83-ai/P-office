@@ -450,7 +450,7 @@ const EXACT: Record<string, ReactNode> = {
   'Định nghĩa dấu đầu dòng mới / đặt dấu theo cấp…': bulletDefIcon, 'Tăng cấp danh sách (Tab)': L(IndentIncrease), 'Vị trí dấu và chữ…': L(IndentIncrease),
   'Giảm cấp danh sách (Shift+Tab)': L(IndentDecrease), 'Tăng cấp danh sách (Tab ở đầu đoạn)': L(IndentIncrease),
   'Đánh số lại từ đầu': L(ListRestart), 'Đánh số lại từ 1': L(ListRestart), 'Tiếp tục đánh số từ danh sách phía trên': L(ListEnd), 'Tiếp tục đánh số': L(ListEnd),
-  'Vị trí số và chữ…': L(IndentIncrease), 'Bắt đầu từ số…': numValueIcon, 'Viền và tô bóng…': shadingIcon, 'Thuộc tính bảng…': tableIcon(3, 2), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
+  'Vị trí số và chữ…': L(IndentIncrease), 'Tăng thụt lề': L(IndentIncrease), 'Giảm thụt lề': L(IndentDecrease), 'Đánh số và dấu đầu dòng…': numFmtIcon, 'Bắt đầu từ số…': numValueIcon, 'Viền và tô bóng…': shadingIcon, 'Thuộc tính bảng…': tableIcon(3, 2), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
   'Đánh số cột STT trong bảng (chọn các ô rồi bấm)': tableNumIcon, 'Tự định nghĩa kiểu đánh số đề mục…': multiIcon('pen'),
   'Tắt đánh số đề mục': multiIcon('x'), '1. – 1.1. – 1.1.1. (Tab để xuống cấp)': multiIcon(),
   // giãn dòng

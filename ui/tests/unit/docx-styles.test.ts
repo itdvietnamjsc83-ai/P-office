@@ -7,7 +7,7 @@ import { readDocx } from '../../src/apps/writer/docx-read';
 import { writeDocx } from '../../src/apps/writer/docx-write';
 import type { DocxModel } from '../../src/apps/writer/docx-common';
 import { DEFAULT_SETUP_BASE } from '../../src/apps/writer/layout';
-import { allStyles, applyStyle, changedKeys, effective, makeStyleId, numSample, styleCss, styleOfEl, type StyleDef } from '../../src/apps/writer/styles';
+import { allStyles, applyStyle, changedKeys, effective, makeStyleId, numSample, stampStyleNums, styleCss, styleOfEl, type StyleDef } from '../../src/apps/writer/styles';
 import { HEAD_NUMS, extendSpec, headNumbers, headNumCss } from '../../src/apps/writer/textfmt';
 
 const OUT = join(__dirname, '..', 'out');
@@ -34,8 +34,19 @@ describe('Kiểu (Style)', () => {
     expect(css).toMatch(/\[data-ps="Trichyeu"\]\{[^}]*font-size:14pt/);
     expect(css).toMatch(/\[data-cs="Nhanmanh"\]\{[^}]*font-style:italic/);
     expect(css).toMatch(/h1:not\(\.title\):not\(\[data-ps\]\)\{[^}]*font-size:18pt/);
-    expect(css).toMatch(/counter\(ps-Dieu,decimal\)/);
-    expect(css).toMatch(/body,\.po-print-doc\{counter-reset:[^}]*ps-Dieu 0/);
+    // kiểu tự tạo có đánh số: số tính sẵn theo thứ tự trong tài liệu (data-sn) kèm các cấp con (data-nlvl) như danh sách nhiều cấp của Word
+    expect(css).toMatch(/\[data-ps="Dieu"\]:not\(li,\[data-nonum\]\)\[data-sn\]::before\{content:attr\(data-sn\)/);
+    expect(css).toMatch(/\[data-ps="Dieu"\]\[data-nlvl="1"\]\{margin-left:2.13cm;text-indent:-1.5cm\}/);
+    expect(css).toMatch(/body,\.po-print-doc\{counter-reset:[^}]*ps-Gach 0/);
+    {
+      const d2 = new DOMParser().parseFromString('<div class="ed"><p data-ps="Dieu">a</p><p data-ps="Dieu" data-nlvl="1">b</p><p data-ps="Dieu" data-nlvl="1">c</p><p data-ps="Dieu" data-nlvl="2">d</p><p data-ps="Dieu">e</p><p data-ps="Dieu" data-nlvl="1">f</p></div>', 'text/html');
+      const root = d2.querySelector('.ed') as HTMLElement;
+      stampStyleNums(root, allStyles(STYLES));
+      expect(Array.from(root.querySelectorAll('p'), (x) => x.dataset.sn).join(' ')).toBe('Điều 1. a. b. i. Điều 2. a.');
+      const c = { ...STYLES[2], para: { ...STYLES[2].para, num: { ...STYLES[2].para.num!, lv: [undefined, { fmt: 'decimal', start: 1, text: '%1.%2.' }] } } };
+      stampStyleNums(root, allStyles([STYLES[0], STYLES[1], c, ...STYLES.slice(3)]));
+      expect(Array.from(root.querySelectorAll('p'), (x) => x.dataset.sn).join(' ')).toBe('Điều 1. 1.1. 1.2. i. Điều 2. 2.1.');
+    }
     expect(numSample(STYLES[2].para.num!, 3)).toBe('Điều 3.');
     expect(changedKeys(STYLES[0], { ...STYLES[0], font: { ...STYLES[0].font, size: 16 } })).toEqual(['size']);
     expect(makeStyleId('Trích yếu', all)).toBe('Trichyeu2');

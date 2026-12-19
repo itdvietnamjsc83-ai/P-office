@@ -7,8 +7,8 @@ import { Dialog, VisualSelect } from '../../shell/ui';
 import { leaderIcon, lineStyleIcon, lineWidthIcon, tabAlignIcon } from '../../shell/menu-icons';
 import { BULLETS, type TabStop } from './textfmt';
 import {
-  BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numSample, rootOf, styleMarker,
-  type StyleBorder, type StyleDef, type StyleFont, type StyleKind, type StyleNum, type StylePara,
+  BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numLevels, numSample, rootOf, styleMarker,
+  type NumLv, type StyleBorder, type StyleDef, type StyleFont, type StyleKind, type StyleNum, type StylePara,
 } from './styles';
 
 type Tab = 'font' | 'para' | 'tabs' | 'border' | 'num' | 'more';
@@ -31,12 +31,28 @@ const num = (v: string) => (v.trim() === '' ? undefined : +v.replace(',', '.'));
 const vn = (v: number | undefined) => (v === undefined ? '' : String(v).replace('.', ','));
 
 export type StyleSaveOpts = { template: boolean };
+export type StyleDlgTab = Tab;
+/** Mẫu số một cấp (%1.%2.) ↔ chữ trước, chữ sau, kèm số các cấp trên */
+const parseLv = (t: string, k: number) => {
+  const i = t.indexOf('%' + (k + 1));
+  const head = i < 0 ? '' : t.slice(0, i), after = i < 0 ? t.replace(/%\d/g, '') : t.slice(i + 2);
+  const j = head.search(/%\d/);
+  return { before: j < 0 ? head : head.slice(0, j), after, upper: j >= 0 };
+};
+const buildLv = (before: string, after: string, upper: boolean, k: number) =>
+  before.replace(/%/g, '') + (upper ? Array.from({ length: k }, (_, j) => `%${j + 1}.`).join('') : '') + `%${k + 1}` + after.replace(/%/g, '');
+/** Chữ của số tại cấp k khi các cấp trên đều là số thứ nhất (xem trước) */
+const lvSample = (lv: ReturnType<typeof numLevels>, k: number, i = 1) =>
+  lv[k].fmt === 'bullet' ? lv[k].sym ?? '•' : lv[k].text.replace(/%(\d)/g, (_, d: string) => { const j = +d - 1; return numSample({ kind: 'number', fmt: lv[j]?.fmt, before: '', after: '', start: (lv[j]?.start ?? 1) + (j === k ? i - 1 : 0) }, 1); });
 export function StyleDialog(p: {
   init: StyleDef; isNew: boolean; all: StyleDef[]; fonts: string[]; doc: { family: string; size: number }; accent: string;
+  /** mở sẵn thẻ (vd. Đánh số từ chuột phải › Đánh số và dấu đầu dòng…) và cấp đang sửa */
+  tab?: Tab; lvl?: number;
   onClose: () => void; onSave: (s: StyleDef, o: StyleSaveOpts) => void;
 }) {
   const [s, setS] = useState<StyleDef>(() => structuredClone(p.init));
-  const [tab, setTab] = useState<Tab>('font');
+  const [tab, setTab] = useState<Tab>(p.tab ?? 'font');
+  const [lvSel, setLvSel] = useState<number>(p.lvl ?? p.init.para.num?.lvl ?? 0);
   const [template, setTemplate] = useState(false);
   const kind: StyleKind = kindOf(s);
   const isChar = kind === 'char';
@@ -106,6 +122,24 @@ export function StyleDialog(p: {
     if (n && !inhPara.num && !op.num && op.first === undefined && op.left === undefined) { x.left = 0.63; x.first = -0.63; }
     setP(x);
   };
+  // cấp đánh số: cấp của kiểu (base) sửa ngay trên kiểu; cấp khác ghi vào lv[k]
+  const base = pa.num?.lvl ?? 0;
+  const levels = pa.num ? numLevels(pa.num, pa) : [];
+  const setLv = (k: number, x: Partial<NumLv>) => {
+    if (!pa.num) return;
+    const lv = Array.from({ length: 9 }, (_, i) => pa.num!.lv?.[i]);
+    lv[k] = { fmt: levels[k].fmt, start: levels[k].start, ...(pa.num.kind === 'bullet' ? { sym: levels[k].sym } : { text: levels[k].text }), left: levels[k].left, hang: levels[k].hang, ...lv[k], ...x };
+    setP({ num: { ...pa.num, lv } });
+  };
+  // kiểu nối danh sách Word có mẫu số riêng (text) → đổi chữ trước/sau thì dựng lại mẫu, giữ phần số cấp trên
+  const setBaseNum = (x: Partial<StyleNum>) => {
+    const n = { ...pa.num!, ...x };
+    if (n.text !== undefined) n.text = buildLv(n.before ?? '', n.after ?? '', parseLv(n.text, base).upper, base);
+    setP({ num: n });
+  };
+  const curSym = pa.num?.kind === 'bullet' ? (lvSel === base ? pa.num.sym ?? '•' : levels[lvSel]?.sym ?? '') : '';
+  const setSym = (b: string) => (lvSel === base ? setP({ num: { ...pa.num!, kind: 'bullet', sym: b } }) : setLv(lvSel, { sym: b }));
+  const exLines: [number, number][] = pa.num ? (lvSel === base ? [[base, 1], [Math.min(8, base + 1), 1], [Math.min(8, base + 1), 2], [base, 2]] : [[base, 1], [lvSel, 1], [lvSel, 2], [base, 2]]) : [];
   const body: Record<Tab, ReactNode> = {
     font: (
       <div className="sd-grid">
@@ -210,21 +244,36 @@ export function StyleDialog(p: {
             <button type="button" className={'sd-chip' + (pa.num?.kind === 'number' ? ' on' : '')} onClick={() => setNum({ kind: 'number', fmt: 'decimal', after: '.', start: 1 })}>Đánh số</button>
           </div>
         </div>
-        {pa.num?.kind === 'bullet' && <div className="sd-f wide">Ký hiệu
-          <div className="sd-bullets">
-            {BULLETS.map((b) => <button type="button" key={b} className={pa.num?.sym === b ? 'on' : ''} onClick={() => setP({ num: { kind: 'bullet', sym: b } })}>{b}</button>)}
-            <input maxLength={3} placeholder="tự gõ" value={BULLETS.includes(pa.num.sym ?? '') ? '' : pa.num.sym ?? ''} onChange={(e) => e.target.value && setP({ num: { kind: 'bullet', sym: e.target.value } })} />
+        {pa.num && <div className="sd-f wide">Cấp
+          <div className="sd-row sd-lvls" role="tablist" aria-label="Cấp đánh số">
+            {Array.from({ length: 9 }, (_, k) => <button type="button" key={k} role="tab" aria-selected={lvSel === k} className={'sd-chip' + (lvSel === k ? ' on' : '')} title={k === base ? `Cấp ${k + 1}: cấp của chính kiểu này` : `Cấp ${k + 1}: đoạn lùi vào bằng Tăng thụt lề hoặc Tab ở đầu đoạn`} onClick={() => setLvSel(k)}>{k + 1}{k === base ? ' ●' : ''}</button>)}
           </div>
         </div>}
-        {pa.num?.kind === 'number' && <>
-          <label className="sd-f">Dạng số<select value={pa.num.fmt ?? 'decimal'} onChange={(e) => setP({ num: { ...pa.num!, fmt: e.target.value } })}>{NUM_FMTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-          <label className="sd-f">Chữ trước số<input value={pa.num.before ?? ''} placeholder="vd: Điều " onChange={(e) => setP({ num: { ...pa.num!, before: e.target.value } })} /></label>
-          <label className="sd-f">Chữ sau số<input value={pa.num.after ?? ''} placeholder="vd: . hoặc )" onChange={(e) => setP({ num: { ...pa.num!, after: e.target.value } })} /></label>
+        {pa.num && lvSel !== base && <p className="sd-hint wide">Cấp {lvSel + 1} dùng cho đoạn cùng kiểu được lùi vào (chuột phải › Tăng thụt lề, hoặc Tab ở đầu đoạn). Số cấp này không vào mục lục.</p>}
+        {pa.num?.kind === 'bullet' && <div className="sd-f wide">Ký hiệu
+          <div className="sd-bullets">
+            {BULLETS.map((b) => <button type="button" key={b} className={curSym === b ? 'on' : ''} onClick={() => setSym(b)}>{b}</button>)}
+            <input maxLength={3} placeholder="tự gõ" value={BULLETS.includes(curSym) ? '' : curSym} onChange={(e) => e.target.value && setSym(e.target.value)} />
+          </div>
+        </div>}
+        {pa.num?.kind === 'number' && lvSel === base && <>
+          <label className="sd-f">Dạng số<select value={pa.num.fmt ?? 'decimal'} onChange={(e) => setBaseNum({ fmt: e.target.value })}>{NUM_FMTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+          <label className="sd-f">Chữ trước số<input value={pa.num.before ?? ''} placeholder="vd: Điều " onChange={(e) => setBaseNum({ before: e.target.value })} /></label>
+          <label className="sd-f">Chữ sau số<input value={pa.num.after ?? ''} placeholder="vd: . hoặc )" onChange={(e) => setBaseNum({ after: e.target.value })} /></label>
           <label className="sd-f">Bắt đầu từ<input type="number" min={0} value={pa.num.start ?? 1} onChange={(e) => setP({ num: { ...pa.num!, start: Math.max(0, Math.round(num(e.target.value) ?? 1)) } })} /></label>
-          <div className="sd-f">Ví dụ<div className="sd-numex">{[1, 2, 3].map((i) => <span key={i}>{numSample(pa.num!, i)}</span>)}</div></div>
         </>}
-        {pa.num && <NumPosFields marker={numSample(pa.num, 1)} left={pa.left ?? 0} first={pa.first ?? 0} onChange={(left, first) => setP({ left, first })} />}
-        {pa.num && <p className="sd-hint wide">Mọi đoạn dùng kiểu này tự đánh số liên tục trong tài liệu. Muốn một đoạn riêng lùi vào làm dòng con: chuột phải vào đoạn › Vị trí dấu và chữ…</p>}
+        {pa.num?.kind === 'number' && lvSel !== base && (() => { const pl = parseLv(levels[lvSel].text, lvSel); return <>
+          <label className="sd-f">Dạng số<select value={levels[lvSel].fmt} onChange={(e) => setLv(lvSel, { fmt: e.target.value })}>{NUM_FMTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+          <label className="sd-f">Chữ trước số<input value={pl.before} onChange={(e) => setLv(lvSel, { text: buildLv(e.target.value, pl.after, pl.upper, lvSel) })} /></label>
+          <label className="sd-f">Chữ sau số<input value={pl.after} placeholder="vd: . hoặc )" onChange={(e) => setLv(lvSel, { text: buildLv(pl.before, e.target.value, pl.upper, lvSel) })} /></label>
+          <label className="sd-f">Bắt đầu từ<input type="number" min={0} value={levels[lvSel].start} onChange={(e) => setLv(lvSel, { start: Math.max(0, Math.round(num(e.target.value) ?? 1)) })} /></label>
+          {lvSel > 0 && <label className="chk wide"><input type="checkbox" checked={pl.upper} onChange={(e) => setLv(lvSel, { text: buildLv(pl.before, pl.after, e.target.checked, lvSel), ...(e.target.checked ? { fmt: 'decimal' } : {}) })} /> Kèm số các cấp trên (vd. 1.1., 1.1.1. như đề mục)</label>}
+        </>; })()}
+        {pa.num && <div className="sd-f wide">Ví dụ<div className="sd-numex sd-lvex">{exLines.map(([k, i], j) => <span key={j} style={{ paddingLeft: Math.max(0, k - Math.min(base, lvSel)) * 14 }}>{lvSample(levels, k, i)} <i>{k === base ? 'đoạn cùng kiểu' : `cấp ${k + 1}`}</i></span>)}</div></div>}
+        {pa.num && (lvSel === base
+          ? <NumPosFields preset="Mức lùi" marker={numSample(pa.num, 1)} left={pa.left ?? 0} first={pa.first ?? 0} onChange={(left, first) => setP({ left, first })} />
+          : <NumPosFields preset="Mức lùi" marker={lvSample(levels, lvSel)} left={levels[lvSel].left} first={-levels[lvSel].hang} onChange={(left, first) => setLv(lvSel, { left, hang: Math.max(0, -first) })} />)}
+        {pa.num && lvSel === base && <p className="sd-hint wide">Mọi đoạn dùng kiểu này tự đánh số liên tục trong tài liệu. Muốn một đoạn làm dòng con (cấp 2, 3…): chuột phải vào đoạn › Tăng thụt lề, hoặc nhấn Tab ở đầu đoạn; chọn Cấp ở trên để đặt dạng số của từng cấp.</p>}
       </div>
     ),
     more: (
@@ -366,7 +415,7 @@ const levelIcon = (k: number) => (
     <line x1={9 + k * 4} y1="8" x2="25" y2="8" />
   </svg>
 );
-export function NumPosFields(p: { marker: string; left: number; first: number; onChange: (left: number, first: number) => void }) {
+export function NumPosFields(p: { marker: string; left: number; first: number; onChange: (left: number, first: number) => void; preset?: string }) {
   const markAt = r2(p.left + Math.min(0, p.first)), gap = r2(p.left - markAt);
   const set = (m: number, g: number) => { const t = r2(Math.max(0, m) + Math.max(0, g)); p.onChange(t, r2(Math.max(0, m) - t)); };
   const X = (cm: number) => 14 + cm * 44; // sơ đồ: 44 px mỗi cm
@@ -377,9 +426,9 @@ export function NumPosFields(p: { marker: string; left: number; first: number; o
     <>
       <div className="sd-f wide">Vị trí dấu và chữ
         <div className="sd-row">
-          {NUM_LEVELS.map(([l, m], k) => (
+          {NUM_LEVELS.map(([l0, m], k) => { const l = p.preset ? l0.replace('Cấp', p.preset) : l0; return (
             <button type="button" key={l} className={'sd-chip np-lvl' + (markAt === m ? ' on' : '')} title={`${l}: dấu cách lề ${vn(m)} cm, chữ cách dấu ${vn(gap || 0.63)} cm`} onClick={() => set(m, gap || 0.63)}>{levelIcon(k)}{l}</button>
-          ))}
+          ); })}
         </div>
       </div>
       {inp('Từ lề đến dấu', markAt, (v) => set(v, gap))}

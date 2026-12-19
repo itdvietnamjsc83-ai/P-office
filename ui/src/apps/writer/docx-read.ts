@@ -6,7 +6,7 @@
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
-import type { StyleDef as UserStyle, StyleFont, StylePara } from './styles';
+import type { NumLv, StyleDef as UserStyle, StyleFont, StylePara } from './styles';
 import { fontLineFactor, lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
@@ -262,11 +262,22 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
     if (ov !== undefined && !(c.numSeen ??= new Set()).has(ownNum!)) p.attrs['data-nstart'] = String(ov);
     c.numSeen?.add(ownNum!);
   }
-  if (styleId && styleNum && (p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') || sameList) && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
+  // đoạn tự đặt numPr trỏ đúng danh sách của kiểu, chỉ khác cấp (Word: Tăng/Giảm thụt lề trên đoạn) → vẫn đánh số theo kiểu, data-nlvl
+  const sameNum = !!ownNum && ownNum === styleNum;
+  if (styleId && styleNum && (p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') || sameList || sameNum) && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
     if (!c.styleNums.has(styleId)) {
       const ls = c.lvlStyle?.get(styleId);
       const own = ls && (c.numAbs?.get(styleNum) === ls.list.slice(1) || c.styles.get(styleId)) ? ls : undefined;
-      c.styleNums.set(styleId, own ? { numId: c.numAbs?.get(styleNum) === own.list.slice(1) ? styleNum : own.numId, ilvl: own.ilvl, list: own.list } : { numId: styleNum, ilvl: p.ilvl, list: 'a' + (c.numAbs?.get(styleNum) ?? styleNum) });
+      // cấp của kiểu: theo w:lvl/w:pStyle, không thì theo numPr trong định nghĩa kiểu (không lấy cấp đoạn tự đặt)
+      const stIlvl = (() => { let v = 0; for (const x of st) { const l = atn(kid(kid(x.pPr, 'numPr'), 'ilvl'), 'val'); if (l !== undefined) v = l; } return v; })();
+      c.styleNums.set(styleId, own ? { numId: c.numAbs?.get(styleNum) === own.list.slice(1) ? styleNum : own.numId, ilvl: own.ilvl, list: own.list } : { numId: styleNum, ilvl: stIlvl, list: 'a' + (c.numAbs?.get(styleNum) ?? styleNum) });
+    }
+    const base = c.styleNums.get(styleId)!.ilvl;
+    if (kid(kid(pPr, 'numPr'), 'ilvl') && p.ilvl !== base) {
+      p.attrs['data-nlvl'] = String(p.ilvl);
+      // thụt lề của cấp (danh sách đặt tại đoạn đè thụt lề của kiểu), trừ khi đoạn tự đặt thụt lề
+      const lv = c.nums.get(ownNum ?? styleNum)?.[p.ilvl];
+      if (lv?.ind && !kid(pPr, 'ind')) applyInd(lv.ind, p);
     }
     p.numId = undefined;
   }
@@ -356,17 +367,24 @@ const parseBorder = (css: Record<string, string>): StylePara['border'] => {
   const st = any[2] === 'double' || any[2] === 'dashed' || any[2] === 'dotted' ? any[2] : 'solid';
   return { sides, style: st, width: Math.round((+any[1] / 1.33) * 4) / 4 || 0.75, color: any[3].toLowerCase() };
 };
+/** Các cấp có trong danh sách của tệp (cấp không có để trống – P.Office dùng mặc định như Word) */
+const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] => Array.from({ length: 9 }, (_, i) => {
+  const x = all[i]; if (!x) return undefined;
+  const cm = (tw: number) => Math.round(tw / 566.929 * 100) / 100;
+  return x.fmt === 'bullet' ? { fmt: 'bullet', start: 1, sym: bulletOf(x.text) ?? x.text ?? '•', left: cm(x.left), hang: cm(x.hanging) }
+    : { fmt: css(x.fmt), start: x.start, text: x.text || `%${i + 1}.`, left: cm(x.left), hang: cm(x.hanging) };
+});
 const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
-  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•' };
+  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f) };
   const [before, after] = (l.text || '%1.').split(/%\d/);
   const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
   const all = c.nums.get(n!.numId) ?? [];
   // danh sách nhiều cấp nối với các kiểu (Word: *H1 1., *H2 1.1., …): số tính theo cả danh sách (data-sn), không theo từng kiểu
   const parts = l.text.match(/%\d/g) ?? [];
   return { kind: 'number', fmt: css(l.fmt), before: before ?? '', after: parts.length > 1 ? (l.text.slice(l.text.lastIndexOf(parts[parts.length - 1]) + 2)) : after ?? '', start: l.start,
-    list: (n as { list?: string }).list ?? n!.numId, lvl: n!.ilvl, text: l.text || '%' + (n!.ilvl + 1) + '.', lv: Array.from({ length: 9 }, (_, i) => ({ fmt: css(all[i]?.fmt ?? 'decimal'), start: all[i]?.start ?? 1 })) };
+    list: (n as { list?: string }).list ?? n!.numId, lvl: n!.ilvl, text: l.text || '%' + (n!.ilvl + 1) + '.', lv: lvsOf(all, css) };
 };
 /** Kiểu dựng sẵn của tệp → định nghĩa ghi đè kiểu dựng sẵn của P.Office (mod = false: chỉ để hiển thị, khi lưu giữ nguyên styles.xml gốc).
     Ghi rõ mọi thuộc tính (màu tự động = đen, không đậm/nghiêng nếu tệp không đặt) để không dính màu chủ đề, phông đề mục hay
