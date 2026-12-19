@@ -11,13 +11,21 @@ export interface FileRef {
   /** handle của File System Access API (trình duyệt) */
   handle?: FileSystemFileHandle;
 }
-export interface OpenedFile extends FileRef { data: ArrayBuffer }
+export interface OpenedFile extends FileRef {
+  data: ArrayBuffer;
+  /** tài liệu mới do một lệnh tạo ra (vd. kết quả trộn thư): chưa có trên máy – không ghi Gần đây, Lưu sẽ hỏi chỗ lưu */
+  fresh?: boolean;
+  /** việc làm ngay sau khi mở (vd. Trộn vào máy in → mở trang In) */
+  then?: 'print';
+  /** tệp có mật khẩu đã được mở khóa trước khi mở tab (Hủy thì không có tab trống) */
+  unlocked?: { prot: import('./fileprot').FileProt; readOnly: boolean };
+}
 export interface FileType { desc: string; ext: string[]; mime: string }
 
 export const FT = {
-  docx: { desc: 'Tài liệu Word', ext: ['docx'], mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
-  xlsx: { desc: 'Bảng tính Excel', ext: ['xlsx', 'xlsm'], mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-  pptx: { desc: 'Bản trình chiếu PowerPoint', ext: ['pptx'], mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+  docx: { desc: 'Tài liệu Word', ext: ['docx', 'doc'], mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  xlsx: { desc: 'Bảng tính Excel', ext: ['xlsx', 'xlsm', 'xls'], mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+  pptx: { desc: 'Bản trình chiếu PowerPoint', ext: ['pptx', 'ppt'], mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
   csv: { desc: 'Tệp CSV', ext: ['csv'], mime: 'text/csv' },
   pdf: { desc: 'Tệp PDF', ext: ['pdf'], mime: 'application/pdf' },
   txt: { desc: 'Văn bản thuần', ext: ['txt'], mime: 'text/plain' },
@@ -32,10 +40,10 @@ const pickerApi = () => (navigator.webdriver ? {} : (window as unknown as Picker
 const pickerTypes = (types: FileType[]) => types.map((t) => ({ description: t.desc, accept: { [t.mime]: t.ext.map((e) => '.' + e) } }));
 
 /** Mở một tệp: trả về tên, dữ liệu và tham chiếu để lưu lại đúng chỗ. null nếu người dùng hủy. */
-export async function openFile(types: FileType[]): Promise<OpenedFile | null> {
+export async function openFile(types: FileType[], defaultPath?: string): Promise<OpenedFile | null> {
   const t = tauri();
   if (t) {
-    const p = await t.dialog.open({ multiple: false, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
+    const p = await t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
     if (!p || Array.isArray(p)) return null;
     return { name: baseName(p), path: p, data: await readPath(p) };
   }

@@ -16,6 +16,23 @@ export type ChartSpec = {
   palette: 'default' | 'theme' | 'mono';
   w: number;
   h: number;
+  /** định dạng đọc từ tệp Office (màu chuỗi/điểm, cột chồng ngang, trục ẩn, lỗ vành khuyên, nền trong suốt, cỡ chữ, nhãn) */
+  fx?: ChartFx;
+};
+export type ChartFx = {
+  colors?: (string | null)[];
+  ptColors?: (string | null)[];
+  stack?: boolean;
+  gap?: number;
+  noValAx?: boolean;
+  hole?: number;
+  noTotal?: boolean;
+  bg?: string;
+  fs?: number;
+  ink?: string;
+  lblColor?: string;
+  lblHideZero?: boolean;
+  lblCtr?: boolean;
 };
 
 export const CHART_TYPES: { id: ChartType; label: string; icon: typeof ChartColumn }[] = [
@@ -69,7 +86,12 @@ export function colorsFor(spec: ChartSpec, theme: string[]) {
 /** Vẽ biểu đồ ra chuỗi SVG. */
 export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const { w, h } = spec;
-  const col = colorsFor(spec, theme);
+  const fx = spec.fx ?? {};
+  const base = colorsFor(spec, theme);
+  const pie0 = spec.type === 'pie' || spec.type === 'donut';
+  const own = pie0 ? fx.ptColors : fx.colors;
+  const col = own?.length ? base.map((c, i) => own[i] ?? c).concat(own.slice(base.length).map((c, i) => c ?? base[i % base.length])) : base;
+  const FS = fx.fs ?? 11.5, INKc = fx.ink ?? INK;
   const pie = spec.type === 'pie' || spec.type === 'donut';
   const names = pie ? spec.cats : spec.series.map((s) => s.name);
   const showLegend = spec.legend !== 'none' && names.length >= 2;
@@ -78,22 +100,22 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const legW = showLegend && spec.legend === 'right' ? 120 : 0;
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Arial, sans-serif" role="img" aria-label="${esc(spec.title || 'Biểu đồ')}">`);
-  out.push(`<rect width="${w}" height="${h}" fill="${SURF}"/>`);
+  if (fx.bg !== 'none') out.push(`<rect width="${w}" height="${h}" fill="${fx.bg ?? SURF}"/>`);
   if (spec.title) out.push(`<text x="${w / 2}" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="${INK}">${esc(spec.title)}</text>`);
   // legend
   if (showLegend) {
     if (legW) {
       names.forEach((n, i) => {
         const y = titleH + 14 + i * 20;
-        out.push(`<rect x="${w - legW + 6}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${w - legW + 22}" y="${y}" font-size="11.5" fill="${INK}">${esc(n)}</text>`);
+        out.push(`<rect x="${w - legW + 6}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${w - legW + 22}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
       });
     } else {
-      const widths = names.map((n) => 22 + n.length * 6.6 + 12);
+      const widths = names.map((n) => 22 + n.length * FS * 0.57 + 12);
       const total = widths.reduce((a, b) => a + b, 0);
       let x = Math.max(6, (w - total) / 2);
       const y = spec.legend === 'top' ? titleH + 12 : h - 9;
       names.forEach((n, i) => {
-        out.push(`<rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${x + 15}" y="${y}" font-size="11.5" fill="${INK}">${esc(n)}</text>`);
+        out.push(`<rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${x + 15}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
         x += widths[i];
       });
     }
@@ -106,7 +128,7 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
     const vals = spec.series[0]?.values ?? [];
     const sum = vals.reduce((a, b) => a + Math.max(0, b || 0), 0) || 1;
     const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.max(10, Math.min(right - left, bottom - top) / 2 - 6);
-    const r0 = spec.type === 'donut' ? r * 0.58 : 0;
+    const r0 = spec.type === 'donut' ? r * (fx.hole != null ? fx.hole / 100 : 0.58) : 0;
     let a = -Math.PI / 2;
     vals.forEach((v, i) => {
       const f = Math.max(0, v || 0) / sum;
@@ -126,81 +148,97 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
       }
       a = a2;
     });
-    if (r0) out.push(`<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="${INK}">${fmt(sum)}</text>`);
+    if (r0 && !fx.noTotal) out.push(`<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="${INK}">${fmt(sum)}</text>`);
     out.push('</svg>');
     return out.join('');
   }
 
   const S = spec.series, C = spec.cats;
-  const stacked = spec.type === 'colStack';
   const horiz = spec.type === 'bar';
+  const stacked = spec.type === 'colStack' || (horiz && !!fx.stack);
   const scatter = spec.type === 'scatter';
   let maxV = 0, minV = 0;
   if (stacked) C.forEach((_, i) => { maxV = Math.max(maxV, S.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0)); });
   else S.forEach((s) => s.values.forEach((v) => { maxV = Math.max(maxV, v || 0); minV = Math.min(minV, v || 0); }));
   const vmax = niceMax(maxV), vmin = minV < 0 ? -niceMax(-minV) : 0;
   const ticks = 5;
-  const labW = horiz ? Math.min(120, 10 + Math.max(...C.map((c) => c.length)) * 6.4) : Math.max(34, 8 + fmt(vmax).length * 6.6);
-  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - 20;
+  const cfs = fx.fs ?? 11, vfs = fx.fs ?? 10.5, lfs = fx.fs ? fx.fs * 0.95 : 10;
+  const valAx = !fx.noValAx;
+  const labW = horiz ? Math.min(w * 0.4, 10 + Math.max(...C.map((c) => c.length)) * cfs * 0.56) : valAx ? Math.max(34, 8 + fmt(vmax).length * 6.6) : 6;
+  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : 20);
   const scaleV = (v: number) => (horiz ? px0 + ((v - vmin) / (vmax - vmin)) * (px1 - px0) : py1 - ((v - vmin) / (vmax - vmin)) * (py1 - py0));
   // grid + value axis labels
   for (let t = 0; t <= ticks; t++) {
     const v = vmin + ((vmax - vmin) * t) / ticks;
     const p = scaleV(v);
     if (horiz) {
-      if (spec.grid || t === 0) out.push(`<line x1="${p}" y1="${py0}" x2="${p}" y2="${py1}" stroke="${t === 0 ? INK2 : GRID}" stroke-width="1"/>`);
-      out.push(`<text x="${p}" y="${py1 + 14}" text-anchor="middle" font-size="10.5" fill="${INK2}">${fmt(v)}</text>`);
+      if (spec.grid || (t === 0 && valAx)) out.push(`<line x1="${p}" y1="${py0}" x2="${p}" y2="${py1}" stroke="${t === 0 ? INK2 : GRID}" stroke-width="1"/>`);
+      if (valAx) out.push(`<text x="${p}" y="${py1 + 14}" text-anchor="middle" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
     } else {
-      if (spec.grid || v === 0) out.push(`<line x1="${px0}" y1="${p}" x2="${px1}" y2="${p}" stroke="${v === 0 ? INK2 : GRID}" stroke-width="1"/>`);
-      out.push(`<text x="${px0 - 6}" y="${p + 4}" text-anchor="end" font-size="10.5" fill="${INK2}">${fmt(v)}</text>`);
+      if (spec.grid || (v === 0 && valAx)) out.push(`<line x1="${px0}" y1="${p}" x2="${px1}" y2="${p}" stroke="${v === 0 ? INK2 : GRID}" stroke-width="1"/>`);
+      if (valAx) out.push(`<text x="${px0 - 6}" y="${p + 4}" text-anchor="end" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
     }
   }
   const n = Math.max(1, C.length);
   const band = ((horiz ? py1 - py0 : px1 - px0) / n);
+  // thanh ngang: danh mục đầu tiên ở dưới cùng
+  const slot = (i: number) => (horiz ? py0 + band * (n - 1 - i) : px0 + band * i);
   C.forEach((c, i) => {
-    const mid = (horiz ? py0 : px0) + band * (i + 0.5);
-    if (horiz) out.push(`<text x="${px0 - 6}" y="${mid + 4}" text-anchor="end" font-size="11" fill="${INK}">${esc(c)}</text>`);
-    else out.push(`<text x="${mid}" y="${py1 + 14}" text-anchor="middle" font-size="11" fill="${INK}">${esc(c)}</text>`);
+    const mid = slot(i) + band / 2;
+    if (horiz) out.push(`<text x="${px0 - 6}" y="${mid + cfs * 0.36}" text-anchor="end" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
+    else out.push(`<text x="${mid}" y="${py1 + 14}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
   });
   const z = scaleV(0);
-  if (spec.type === 'col' || spec.type === 'bar') {
-    const groupW = band * 0.72, bw = Math.max(2, groupW / Math.max(1, S.length) - 2);
+  const lbl = (v: number) => (fx.lblHideZero && !(v > 0) ? '' : fmt(v));
+  const gapF = fx.gap != null ? 1 / (1 + fx.gap / 100) : undefined;
+  if ((spec.type === 'col' || spec.type === 'bar') && !stacked) {
+    const groupW = band * (gapF ?? 0.72), bw = Math.max(2, groupW / Math.max(1, S.length) - 2);
     S.forEach((s, si) => C.forEach((c, i) => {
       const v = s.values[i] || 0;
-      const start = (horiz ? py0 : px0) + band * i + (band - groupW) / 2 + si * (bw + 2);
+      const start = slot(i) + (band - groupW) / 2 + si * (bw + 2);
       const p = scaleV(v);
       const len = Math.abs(p - z), r = Math.min(4, bw / 2, len);
       const fill = col[si % col.length];
       const tip = `<title>${esc(s.name)} · ${esc(c)}: ${fmt(v)}</title>`;
       let d: string;
+      const lc = fx.lblColor ?? INKc;
       if (horiz) {
         const x0 = Math.min(p, z), x1 = Math.max(p, z), y0 = start, y1 = start + bw;
         d = v >= 0 ? `M${x0} ${y0} H${x1 - r} Q${x1} ${y0} ${x1} ${y0 + r} V${y1 - r} Q${x1} ${y1} ${x1 - r} ${y1} H${x0} Z` : `M${x1} ${y0} H${x0 + r} Q${x0} ${y0} ${x0} ${y0 + r} V${y1 - r} Q${x0} ${y1} ${x0 + r} ${y1} H${x1} Z`;
-        if (spec.labels) out.push(`<text x="${(v >= 0 ? x1 + 4 : x0 - 4)}" y="${y0 + bw / 2 + 4}" text-anchor="${v >= 0 ? 'start' : 'end'}" font-size="10" fill="${INK}">${fmt(v)}</text>`);
+        if (spec.labels && lbl(v)) out.push(fx.lblCtr ? `<text x="${(x0 + x1) / 2}" y="${y0 + bw / 2 + lfs * 0.36}" text-anchor="middle" font-size="${lfs}" fill="${lc}">${lbl(v)}</text>` : `<text x="${(v >= 0 ? x1 + 4 : x0 - 4)}" y="${y0 + bw / 2 + 4}" text-anchor="${v >= 0 ? 'start' : 'end'}" font-size="${lfs}" fill="${lc}">${lbl(v)}</text>`);
       } else {
         const x0 = start, x1 = start + bw, yt = Math.min(p, z), yb = Math.max(p, z);
         d = v >= 0 ? `M${x0} ${yb} V${yt + r} Q${x0} ${yt} ${x0 + r} ${yt} H${x1 - r} Q${x1} ${yt} ${x1} ${yt + r} V${yb} Z` : `M${x0} ${yt} V${yb - r} Q${x0} ${yb} ${x0 + r} ${yb} H${x1 - r} Q${x1} ${yb} ${x1} ${yb - r} V${yt} Z`;
-        if (spec.labels) out.push(`<text x="${x0 + bw / 2}" y="${v >= 0 ? yt - 4 : yb + 12}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(v)}</text>`);
+        if (spec.labels && lbl(v)) out.push(`<text x="${x0 + bw / 2}" y="${fx.lblCtr ? (yt + yb) / 2 + lfs * 0.36 : v >= 0 ? yt - 4 : yb + 12}" text-anchor="middle" font-size="${lfs}" fill="${lc}">${lbl(v)}</text>`);
       }
       out.push(`<path d="${d}" fill="${fill}">${tip}</path>`);
     }));
   } else if (stacked) {
-    const bw = band * 0.56;
+    const bw = band * (gapF ?? 0.56);
+    const file = !!spec.fx;
     C.forEach((c, i) => {
       let acc = 0;
-      const x0 = px0 + band * i + (band - bw) / 2;
+      const s0 = slot(i) + (band - bw) / 2;
       const segs = S.map((s, si) => ({ v: Math.max(0, s.values[i] || 0), si, name: s.name })).filter((x) => x.v > 0);
       segs.forEach((g, k) => {
-        const yb = scaleV(acc), yt = scaleV(acc + g.v);
-        const last = k === segs.length - 1, r = last ? Math.min(4, bw / 2, yb - yt) : 0;
-        const gap = k > 0 ? 2 : 0; // khe 2px giữa các đoạn
-        const yb2 = yb - gap;
-        const d = `M${x0} ${yb2} V${yt + r} Q${x0} ${yt} ${x0 + r} ${yt} H${x0 + bw - r} Q${x0 + bw} ${yt} ${x0 + bw} ${yt + r} V${yb2} Z`;
-        out.push(`<path d="${d}" fill="${col[g.si % col.length]}"><title>${esc(g.name)} · ${esc(c)}: ${fmt(g.v)}</title></path>`);
-        if (spec.labels && yb - yt > 14) out.push(`<text x="${x0 + bw / 2}" y="${(yb + yt) / 2 + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${fmt(g.v)}</text>`);
+        const last = k === segs.length - 1, gap = k > 0 && !file ? 2 : 0; // khe 2px giữa các đoạn (biểu đồ tự tạo)
+        const fill = col[g.si % col.length];
+        const tip = `<title>${esc(g.name)} · ${esc(c)}: ${fmt(g.v)}</title>`;
+        let d: string, lx: number, ly: number, room: number;
+        if (horiz) {
+          const xa = scaleV(acc) + gap, xb = scaleV(acc + g.v), r = last && !file ? Math.min(4, bw / 2, xb - xa) : 0;
+          d = `M${xa} ${s0} H${xb - r} Q${xb} ${s0} ${xb} ${s0 + r} V${s0 + bw - r} Q${xb} ${s0 + bw} ${xb - r} ${s0 + bw} H${xa} Z`;
+          lx = (xa + xb) / 2; ly = s0 + bw / 2 + lfs * 0.36; room = xb - xa;
+        } else {
+          const yb = scaleV(acc) - gap, yt = scaleV(acc + g.v), r = last && !file ? Math.min(4, bw / 2, yb - yt) : 0;
+          d = `M${s0} ${yb} V${yt + r} Q${s0} ${yt} ${s0 + r} ${yt} H${s0 + bw - r} Q${s0 + bw} ${yt} ${s0 + bw} ${yt + r} V${yb} Z`;
+          lx = s0 + bw / 2; ly = (yb + yt) / 2 + 4; room = yb - yt;
+        }
+        out.push(`<path d="${d}" fill="${fill}">${tip}</path>`);
+        if (spec.labels && lbl(g.v) && room > (horiz ? lfs : 14)) out.push(`<text x="${lx}" y="${ly}" text-anchor="middle" font-size="${lfs}" font-weight="${file ? 400 : 700}" fill="${fx.lblColor ?? '#fff'}">${lbl(g.v)}</text>`);
         acc += g.v;
       });
-      if (spec.labels) out.push(`<text x="${x0 + bw / 2}" y="${scaleV(acc) - 4}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(acc)}</text>`);
+      if (spec.labels && !file) out.push(horiz ? `<text x="${scaleV(acc) + 4}" y="${s0 + bw / 2 + 4}" font-size="10" fill="${INK}">${fmt(acc)}</text>` : `<text x="${s0 + bw / 2}" y="${scaleV(acc) - 4}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(acc)}</text>`);
     });
   } else {
     // đường, vùng, phân tán

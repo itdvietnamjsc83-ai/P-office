@@ -6,6 +6,9 @@
 //! Giao diện gọi vỏ qua `window.__TAURI__.core.invoke` (xem ui/src/shell/desktop.ts);
 //! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
 
+mod fonts;
+mod native_print;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -29,6 +32,11 @@ struct Pending {
 #[derive(Default)]
 struct PrintJobs(Mutex<HashMap<String, String>>);
 
+/// Lệnh in trực tiếp / xuất PDF đang chạy: tùy chọn + kênh báo kết quả về lệnh `print_native`.
+type NativeSlot = (native_print::NativeJob, Option<tokio::sync::oneshot::Sender<Result<String, String>>>);
+#[derive(Default)]
+struct NativeJobs(Mutex<HashMap<String, NativeSlot>>);
+
 static SEQ: AtomicU32 = AtomicU32::new(1);
 
 fn is_doc(p: &str) -> bool {
@@ -48,7 +56,9 @@ fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &
         .inner_size(w, h)
         .min_inner_size(720.0, 480.0)
         .center()
-        .zoom_hotkeys_enabled(true)
+        // S34: tắt thu phóng cả cửa sổ của vỏ (đoạn mã Ctrl/Cmd + con lăn, +/- của Tauri; WebView2 IsZoomControlEnabled) –
+        // Ctrl + con lăn và menu Xem › Phóng to/Thu nhỏ chỉ thu phóng tài liệu như Office (Shell.tsx, sự kiện 'po-zoom')
+        .zoom_hotkeys_enabled(false)
         .initialization_script(&init);
     // Windows: bật bộ nhận kéo thả của vỏ sẽ tắt kéo thả HTML5 trong trang (sắp xếp tab, trang chiếu) → để trang tự xử lý
     #[cfg(target_os = "windows")]
@@ -154,6 +164,49 @@ fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Optio
         .map_err(|e| e.to_string())
 }
 
+/// Trình chiếu hai màn hình: mở cửa sổ khán giả toàn màn hình trên màn hình KHÁC màn hình đang có cửa sổ gọi.
+/// Máy chỉ có một màn hình → trả về false (trình chiếu trong một cửa sổ như cũ).
+#[tauri::command]
+fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
+    let mons = window.available_monitors().map_err(|e| e.to_string())?;
+    if mons.len() < 2 {
+        return Ok(false);
+    }
+    let cur = window.current_monitor().ok().flatten();
+    let target = mons
+        .iter()
+        .find(|m| cur.as_ref().map_or(true, |c| c.position() != m.position()))
+        .unwrap_or(&mons[1])
+        .clone();
+    let hash = format!("__show:{id}");
+    let hash_js = serde_json::to_string(&hash).unwrap_or_else(|_| "\"\"".into());
+    let init = format!("(function(){{try{{if(window.top!==window)return;history.replaceState(null,'',location.pathname+location.search+'#'+{hash_js});}}catch(e){{}}}})();");
+    let pos = *target.position();
+    let size = *target.size();
+    let w = WebviewWindowBuilder::new(&app, format!("show-{id}"), WebviewUrl::App("index.html".into()))
+        .title("P.Office – Trình chiếu")
+        .decorations(false)
+        .visible(false)
+        .zoom_hotkeys_enabled(false)
+        .initialization_script(&init)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
+    let _ = w.set_size(tauri::PhysicalSize::new(size.width, size.height));
+    let _ = w.set_fullscreen(true);
+    let _ = w.show();
+    // giữ bàn phím ở cửa sổ người thuyết trình
+    let _ = window.set_focus();
+    Ok(true)
+}
+
+#[tauri::command]
+fn close_audience(app: AppHandle, id: String) {
+    if let Some(w) = app.get_webview_window(&format!("show-{id}")) {
+        let _ = w.destroy();
+    }
+}
+
 /// Mở cửa sổ in: tài liệu in (HTML đầy đủ) gửi sang vỏ, cửa sổ in lấy về theo mã rồi gọi in.
 #[tauri::command]
 fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
@@ -164,6 +217,99 @@ fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, t
     make_window(&app, &format!("print-{n}"), &hash, &format!("In – {title}"), 920.0, 760.0)
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Phông đã cài trên máy (ô chọn phông của Writer, Sheet, Slide).
+#[tauri::command]
+async fn list_fonts(app: AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if app.run_on_main_thread(move || { let _ = tx.send(fonts::families_main_thread()); }).is_err() {
+            return Vec::new();
+        }
+        rx.await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(fonts::families).await.unwrap_or_default()
+    }
+}
+
+/// Danh sách máy in của máy tính (bảng In › Máy in).
+#[tauri::command]
+async fn list_printers() -> Vec<native_print::PrinterInfo> {
+    tauri::async_runtime::spawn_blocking(native_print::list_printers).await.unwrap_or_default()
+}
+
+/// In thẳng tới máy in đã chọn hoặc xuất PDF ra tệp, không mở hộp thoại in.
+/// Mở cửa sổ in (hiển thị tài liệu), chờ cửa sổ đó dựng xong rồi trả kết quả: đường dẫn PDF / lời nhắn đã gửi máy in.
+/// Lỗi → cửa sổ in ở lại và chuyển sang nút "In…" (hộp thoại in của hệ điều hành).
+#[tauri::command]
+async fn print_native(
+    app: AppHandle,
+    jobs: tauri::State<'_, PrintJobs>,
+    nat: tauri::State<'_, NativeJobs>,
+    html: String,
+    job: native_print::NativeJob,
+) -> Result<String, String> {
+    let n = SEQ.fetch_add(1, Ordering::SeqCst);
+    let id = format!("n{n}");
+    let label = format!("print-{n}");
+    let title = format!("{} – {}", if job.mode == "pdf" { "Xuất PDF" } else { "In" }, job.title);
+    jobs.0.lock().unwrap().insert(id.clone(), html);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    nat.0.lock().unwrap().insert(id.clone(), (job, Some(tx)));
+    let w = make_window(&app, &label, &format!("__print:{id};native"), &title, 820.0, 640.0).map_err(|e| e.to_string())?;
+    {
+        // đóng cửa sổ in giữa chừng → hủy lệnh
+        let app2 = app.clone();
+        let id2 = id.clone();
+        w.on_window_event(move |ev| {
+            if let tauri::WindowEvent::Destroyed = ev {
+                app2.state::<NativeJobs>().0.lock().unwrap().remove(&id2);
+            }
+        });
+    }
+    let r = match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("Đã đóng cửa sổ in trước khi xong".into()),
+        Err(_) => Err("Quá thời gian chờ".into()),
+    };
+    if let Some(w) = app.get_webview_window(&label) {
+        match &r {
+            Ok(_) => {
+                let _ = w.close();
+            }
+            Err(e) => {
+                let msg = serde_json::to_string(e).unwrap_or_else(|_| "\"\"".into());
+                let _ = w.eval(&format!("window.__poNativeFail && window.__poNativeFail({msg})"));
+            }
+        }
+    }
+    r
+}
+
+/// Cửa sổ in gọi khi tài liệu đã hiển thị xong: dựng PDF / gửi máy in từ chính WebView của nó.
+#[tauri::command]
+fn native_render(window: WebviewWindow, app: AppHandle, nat: tauri::State<'_, NativeJobs>, id: String) -> Result<(), String> {
+    let job = nat.0.lock().unwrap().get(&id).map(|(j, _)| j.clone()).ok_or("Lệnh in không còn")?;
+    let finish = {
+        let app = app.clone();
+        let id = id.clone();
+        move |r: Result<String, String>| {
+            let slot = app.state::<NativeJobs>().0.lock().unwrap().remove(&id);
+            if let Some((_, Some(tx))) = slot {
+                let _ = tx.send(r);
+            }
+        }
+    };
+    let f2 = finish.clone();
+    if let Err(e) = native_print::render(&window, job, &id, Box::new(finish)) {
+        f2(Err(e));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -229,7 +375,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item("center", "P.Office Center")?)
         .item(&sep()?)
         .item(&item("save", "Lưu")?)
-        .item(&item("save-as", "Lưu thành…")?)
+        .item(&item("save-as", "Lưu thành tệp mới…")?)
         .item(&sep()?)
         .item(&item("print", "In…")?)
         .item(&sep()?)
@@ -239,9 +385,13 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let file: Submenu<R> = file.build()?;
 
     let view = SubmenuBuilder::new(app, "Xem")
-        .item(&item("zoom-in", "Phóng to")?)
-        .item(&item("zoom-out", "Thu nhỏ")?)
-        .item(&item("zoom-reset", "Cỡ thật")?)
+        .item(&item("zoom-in", "Phóng to tài liệu")?)
+        .item(&item("zoom-out", "Thu nhỏ tài liệu")?)
+        .item(&item("zoom-reset", "Tài liệu 100%")?)
+        .item(&sep()?)
+        .item(&item("ui-zoom-in", "Cỡ giao diện lớn hơn")?)
+        .item(&item("ui-zoom-out", "Cỡ giao diện nhỏ hơn")?)
+        .item(&item("ui-zoom-reset", "Cỡ giao diện mặc định")?)
         .item(&sep()?)
         .item(&item("fullscreen", "Toàn màn hình")?)
         .build()?;
@@ -337,14 +487,21 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Pending { files: Mutex::new(args), ready: AtomicBool::new(false) })
         .manage(PrintJobs::default())
+        .manage(NativeJobs::default())
         .invoke_handler(tauri::generate_handler![
             take_pending_files,
             read_file,
             write_file,
             open_window,
+            open_audience,
+            close_audience,
             print_html,
             take_print,
             print_window,
+            list_printers,
+            list_fonts,
+            print_native,
+            native_render,
             quit_app,
             capture_screen
         ])

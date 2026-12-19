@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "P.Office",
-  "version": "1.0.0",
+  "version": "1.0.11",
   "identifier": "vn.poffice.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -41,7 +41,8 @@
     "fileAssociations": [
       {
         "ext": [
-          "docx"
+          "docx",
+          "doc"
         ],
         "name": "Văn bản Word",
         "description": "Văn bản Word – mở bằng P.Office Writer",
@@ -50,7 +51,8 @@
       },
       {
         "ext": [
-          "xlsx"
+          "xlsx",
+          "xls"
         ],
         "name": "Bảng tính Excel",
         "description": "Bảng tính Excel – mở bằng P.Office Sheet",
@@ -59,7 +61,8 @@
       },
       {
         "ext": [
-          "pptx"
+          "pptx",
+          "ppt"
         ],
         "name": "Bản trình chiếu PowerPoint",
         "description": "Bản trình chiếu PowerPoint – mở bằng P.Office Slide",

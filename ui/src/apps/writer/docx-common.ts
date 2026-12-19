@@ -2,6 +2,10 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { BibSource, BibStyle } from './biblio';
+import type { HeadNumSpec } from './textfmt';
+import type { StyleDef as UserStyle } from './styles';
+import type { PageBorder } from './borders';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 
@@ -26,15 +30,32 @@ export interface DocxModel {
   objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
   hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
   hfRefs?: string; // XML các headerReference/footerReference gốc
+  hfSig0?: string; // chữ ký đầu/chân trang + số trang của section cuối lúc mở tệp (sections.ts › secSig)
   lastSect?: string; // sectPr cuối gốc (giữ nguyên nếu không đổi thiết lập trang)
   setupOrig?: PageSetup;
   fnOrig?: string[];
   cmtOrig?: DocComment[];
+  /** Viền trang section cuối (w:pgBorders) và viền trang bìa của P.Office */
+  pageBorder?: PageBorder | null;
+  coverBorder?: PageBorder | null;
+  pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
+  /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
+  headNum?: HeadNumSpec | null;
+  /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
+  compat?: number;
+  /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
+  styles?: UserStyle[];
+  /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */
+  stylesDeleted?: string[];
+  /** Nguồn trích dẫn (b:Sources trong customXml như Word), kiểu trích dẫn, phần customXml gốc chứa nguồn */
+  sources?: BibSource[];
+  bibStyle?: BibStyle;
+  bibPart?: string;
 }
 
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
-  defaults: { font: string; size: number; before: number; after: number; lh: number };
+  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
   hasCover: boolean;
   numFmts: NumFmt[];
 }

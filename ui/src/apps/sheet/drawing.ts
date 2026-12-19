@@ -12,7 +12,7 @@ export const EMU_PX = 9525;
 const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const MIME_EXT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff' };
+export const MIME_EXT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff' };
 export const INK_NAME = 'P.Office Ink';
 
 /** Hình học lưới: px cộng dồn theo cột/hàng (lưới 100%, kể cả tiêu đề 40×24 không tính) */
@@ -56,6 +56,9 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       else { const ext = kid(anc, 'ext'); w = (atn(ext, 'cx') ?? 0) / EMU_PX; h = (atn(ext, 'cy') ?? 0) / EMU_PX; }
     }
     const pic = kid(anc, 'pic');
+    // ẩn trong Ngăn Chọn của Excel: cNvPr hidden="1"
+    const cnv = anc.getElementsByTagNameNS('*', 'cNvPr')[0];
+    const hid = at(cnv, 'hidden') === '1' || at(cnv, 'hidden') === 'true' ? { hidden: true } : {};
     const base: Pic = { id: `d${n}`, x: Math.round(x), y: Math.round(y), w: Math.max(4, Math.round(w)), h: Math.max(4, Math.round(h)) };
     if (pic) {
       const name = at(kid(kid(pic, 'nvPicPr'), 'cNvPr'), 'name') ?? '';
@@ -65,8 +68,8 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const mediaPath = rel ? joinPath(drawingPath, rel.target) : '';
       const mf = mediaPath ? zip.file(mediaPath) : null;
       const ext = mediaPath.slice(mediaPath.lastIndexOf('.') + 1).toLowerCase();
-      if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await mf.async('uint8array'))}` });
-      else { pics.push({ ...base, name, raw: ser(anc), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
+      if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, ...hid, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await mf.async('uint8array'))}` });
+      else { pics.push({ ...base, ...hid, name, raw: ser(anc), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
       continue;
     }
     const gf = kid(anc, 'graphicFrame'); const sp = kid(anc, 'sp'); const grp = kid(anc, 'grpSp'); const cxn = kid(anc, 'cxnSp'); const alt = kid(anc, 'AlternateContent') ?? kid(anc, 'contentPart');
@@ -80,7 +83,8 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const xml = cPath ? await zip.file(cPath)?.async('string') : undefined;
       const rc = xml ? readChartX(xml) : null;
       if (rc) {
-        charts.push({ spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath });
+        const cname = at(cnv, 'name');
+        charts.push({ spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });
         continue;
       }
     }
@@ -90,7 +94,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
     else if (cxn) label = 'Đường nối';
     else if (alt) label = 'Nét vẽ / đối tượng mở rộng';
     const nm = at(anc.getElementsByTagNameNS('*', 'cNvPr')[0], 'name');
-    pics.push({ ...base, name: nm, raw: ser(anc), label });
+    pics.push({ ...base, ...hid, name: nm, raw: ser(anc), label });
     unsupported.push(label);
   }
   return { pics, charts, unsupported };
@@ -127,7 +131,7 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   let relN = rels.length + 1, id = 1;
   const nextRel = () => { let r = 'rId' + relN++; while (rels.some((x) => x.id === r)) r = 'rId' + relN++; return r; };
   const anchorXml = (p: { x: number; y: number; w: number; h: number }) => { const a = g.toAnchor(p.x, p.y), b = g.toAnchor(p.x + p.w, p.y + p.h); return `<xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.colOff}</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>${a.rowOff}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${b.col}</xdr:col><xdr:colOff>${b.colOff}</xdr:colOff><xdr:row>${b.row}</xdr:row><xdr:rowOff>${b.rowOff}</xdr:rowOff></xdr:to>`; };
-  const picXml = (p: { x: number; y: number; w: number; h: number; name?: string }, rid: string) => `<xdr:twoCellAnchor editAs="oneCell">${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
+  const picXml = (p: { x: number; y: number; w: number; h: number; name?: string; hidden?: boolean }, rid: string) => `<xdr:twoCellAnchor editAs="oneCell">${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"${p.hidden ? ' hidden="1"' : ''}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   const addMedia = (src: string) => {
     const m = src.match(/^data:(image\/[a-z+.-]+);base64,(.*)$/s); if (!m) return null;
     const ext = m[1] === 'image/jpeg' ? 'jpeg' : m[1] === 'image/gif' ? 'gif' : m[1] === 'image/svg+xml' ? 'svg' : m[1] === 'image/webp' ? 'webp' : 'png';
@@ -144,8 +148,14 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
     else if (pre !== null && new RegExp(`<${pre}from>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}from>`), ax.slice(0, ax.indexOf(`<${pre}to>`)));
     return raw;
   };
+  /** đặt/bỏ hidden="1" và tên ở cNvPr đầu tiên của XML gốc (Ngăn Chọn) */
+  const rawProps = (raw: string, o: { hidden?: boolean; name?: string }) => raw.replace(/<((?:\w+:)?cNvPr)\b([^>]*?)(\/?)>/, (_m, tag: string, attrs: string, sl: string) => {
+    let a = attrs.replace(/\shidden="[^"]*"/, '');
+    if (o.name !== undefined) a = /\sname="/.test(a) ? a.replace(/\sname="[^"]*"/, ` name="${esc(o.name)}"`) : a + ` name="${esc(o.name)}"`;
+    return `<${tag}${a}${o.hidden ? ' hidden="1"' : ''}${sl}>`;
+  });
   for (const p of sd.pics ?? []) {
-    if (p.raw) { parts.push(rawWithAnchor(p.raw, p)); continue; }
+    if (p.raw) { parts.push(rawProps(rawWithAnchor(p.raw, p), { hidden: p.hidden, name: p.name })); continue; }
     if (!p.src) continue;
     const rid = p.rid && origRels.some((r) => r.id === p.rid) ? p.rid : addMedia(p.src);
     if (rid) parts.push(picXml(p, rid));
@@ -154,12 +164,12 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   for (const ch of sd.charts ?? []) {
     const pos = { x: ch.x - 40, y: ch.y - 24, w: ch.spec.w, h: ch.spec.h };
     const keep = ch.raw && ch.rid && ch.orig === JSON.stringify(ch.spec) && origRels.some((r) => r.id === ch.rid);
-    if (keep) { parts.push(rawWithAnchor(ch.raw!, pos)); continue; }
+    if (keep) { parts.push(rawProps(rawWithAnchor(ch.raw!, pos), { hidden: ch.hidden, name: ch.name })); continue; }
     if (ch.rid && ch.part) { const k = rels.findIndex((r) => r.id === ch.rid); if (k >= 0) rels.splice(k, 1); removeParts.push(ch.part); }
     const path = nextChart();
     const rid = nextRel(); rels.push({ id: rid, type: CHART_REL, target: '../charts/' + path.slice(path.lastIndexOf('/') + 1) });
     charts.push({ path, xml: chartXml(ch.spec, '#3C81B5', ch.refs) });
-    parts.push(`<xdr:twoCellAnchor editAs="oneCell">${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.spec.title || 'Biểu đồ ' + id)}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
+    parts.push(`<xdr:twoCellAnchor editAs="oneCell">${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.name || ch.spec.title || 'Biểu đồ ' + id)}"${ch.hidden ? ' hidden="1"' : ''}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
   }
   if (sd.ink?.length) {
     const r = await rasterInk(sd.ink);

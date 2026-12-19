@@ -89,10 +89,14 @@ describe('DOCX đọc', () => {
     expect(b.querySelector('sup.fnref')?.textContent).toBe('1'); expect(f.footnotes).toEqual(['Nguồn: Phòng Kế hoạch.']);
     // mục lục, hộp văn bản giữ nguyên
     expect(b.querySelector('.toc[data-toc]')).toBeTruthy();
-    expect(b.querySelector('.kobj .kobj-txt')?.textContent).toBe('Chữ trong hộp văn bản');
-    expect(f.unsupported.join(' ')).toContain('Hộp văn bản');
+    expect(b.querySelector('.wsh .wsh-tx')?.textContent).toBe('Chữ trong hộp văn bản') // hộp văn bản Word → hình sửa được (W13);
+    expect(f.unsupported.join(' ')).not.toContain('Hộp văn bản'); // đã hỗ trợ: không còn báo "chưa hỗ trợ"
     // thiết lập trang + đầu/chân trang
-    expect(f.setup).toMatchObject({ paper: 'A4', landscape: false, m: { t: 20, b: 20, l: 30, r: 15, gutter: 0 }, hdrDist: 10 });
+    // khổ giấy, lề chung = section cuối (sectPr của thân tài liệu, ở tệp mẫu nằm ngang); section đầu nằm dọc giữ khổ riêng
+    // trên dấu ngắt section (data-pg) – trang ngang xen trang dọc như Word (W29)
+    expect(f.setup).toMatchObject({ paper: 'A4', landscape: true, m: { t: 20, b: 20, l: 30, r: 15, gutter: 0 }, hdrDist: 10 });
+    const pg0 = JSON.parse(b.querySelector('.brk[data-brk^="sec"]')?.getAttribute('data-pg') ?? 'null');
+    expect(pg0).toMatchObject({ paper: 'A4', landscape: false, m: { t: 20, b: 20, l: 30, r: 15 } });
     expect(f.hf.def.hdr).toEqual(['Công ty ABC', 'Kế hoạch 2026', 'Mật']);
     expect(f.hf.def.ftr[1]).toBe('Trang {PAGE}/{PAGES}');
     expect(f.defaults).toMatchObject({ font: 'Times New Roman', size: 13 });
@@ -127,7 +131,7 @@ describe('DOCX ghi', () => {
     expect(b.querySelectorAll('ol')[1]?.textContent).toBe('Mục con cấp hai');
     expect(b.querySelector('ins.tc')?.textContent).toBe('sáu tháng '); expect(b.querySelector('del.tc')?.textContent).toBe('một năm ');
     expect(again.footnotes).toEqual(['Nguồn: Phòng Kế hoạch.']);
-    expect(b.querySelector('.kobj .kobj-txt')?.textContent).toBe('Chữ trong hộp văn bản');
+    expect(b.querySelector('.wsh .wsh-tx')?.textContent).toBe('Chữ trong hộp văn bản') // hộp văn bản Word → hình sửa được (W13);
     expect(b.querySelector('a[href="https://example.com/poffice"]')?.textContent).toBe('trang web P.Office');
     expect(again.hf.def.hdr).toEqual(['Công ty ABC', 'Kế hoạch 2026', 'Mật']);
     expect(b.querySelector('td[rowspan="2"]')?.textContent).toBe('Bình, Chi');

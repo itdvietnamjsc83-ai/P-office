@@ -23,12 +23,13 @@ export const FONT_PAIRS: FontPair[] = [
 
 export interface Spacing { id: string; name: string; before: number; after: number; lh: number }
 export const SPACINGS: Spacing[] = [
+  // lh: bội số theo Word (1 = dòng đơn = chiều cao tự nhiên của phông ≈ 1,15 cỡ chữ với Times New Roman)
   { id: 'none', name: 'Không giãn đoạn', before: 0, after: 0, lh: 1.0 },
   { id: 'compact', name: 'Gọn', before: 0, after: 4, lh: 1.0 },
-  { id: 'tight', name: 'Chặt', before: 0, after: 6, lh: 1.15 },
-  { id: 'default', name: 'Mặc định (hành chính)', before: 6, after: 6, lh: 1.45 },
-  { id: 'open', name: 'Mở', before: 0, after: 10, lh: 1.5 },
-  { id: 'relaxed', name: 'Thoáng', before: 6, after: 12, lh: 1.7 },
+  { id: 'tight', name: 'Chặt', before: 0, after: 6, lh: 1.0 },
+  { id: 'default', name: 'Mặc định (hành chính)', before: 6, after: 6, lh: 1.25 },
+  { id: 'open', name: 'Mở', before: 0, after: 10, lh: 1.3 },
+  { id: 'relaxed', name: 'Thoáng', before: 6, after: 12, lh: 1.5 },
   { id: 'double', name: 'Giãn dòng đôi', before: 0, after: 8, lh: 2.0 },
 ];
 

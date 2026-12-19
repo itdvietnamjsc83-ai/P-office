@@ -54,6 +54,9 @@ export interface PageBorder {
   sides: { t: boolean; r: boolean; b: boolean; l: boolean };
   measure: 'edge' | 'text';
   offset: number; // pt – khoảng cách tới mép giấy hoặc tới chữ
+  offsets?: { t: number; r: number; b: number; l: number }; // pt – từng cạnh (tệp Word: w:space mỗi cạnh)
+  pages?: 'all' | 'first' | 'notFirst'; // w:display – mọi trang / chỉ trang đầu / trừ trang đầu của section
+  wordArt?: { val: string; sz: number; sig: string }; // viền họa tiết gốc của Word (vd. basicWideInline); sig = nét đang dùng để vẽ thay
 }
 
 export const NO_BORDER: PageBorder = {
@@ -181,13 +184,14 @@ export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t:
   const { b, w: W, h: H } = p;
   if (b.setting === 'none') return null;
   const k = p.scale ?? 1; // dùng cho hình thu nhỏ
-  const offPx = b.offset * PT * k;
+  const off = (sd: 't' | 'r' | 'b' | 'l') => (b.offsets ? b.offsets[sd] : b.offset) * PT * k;
   const sides = b.setting === 'custom' ? b.sides : { t: true, r: true, b: true, l: true };
-  // mép ngoài của khung
+  // bề dày khung: đo từ chữ thì khoảng cách tính tới mép TRONG của khung (như Word), đo từ mép giấy tính tới mép ngoài
+  const thick = b.art ? Math.max(6, b.artWidth * PT * k) : strokesFor(b.line, b.width * k).total;
   const ins =
     b.measure === 'edge'
-      ? { t: offPx, r: offPx, b: offPx, l: offPx }
-      : { t: p.margins.t - offPx, r: p.margins.r - offPx, b: p.margins.b - offPx, l: p.margins.l - offPx };
+      ? { t: off('t'), r: off('r'), b: off('b'), l: off('l') }
+      : { t: p.margins.t - off('t') - thick, r: p.margins.r - off('r') - thick, b: p.margins.b - off('b') - thick, l: p.margins.l - off('l') - thick };
   const out: ReactNode[] = [];
   const x0 = ins.l, y0 = ins.t, x1 = W - ins.r, y1 = H - ins.b;
   const col = b.color;
@@ -388,29 +392,42 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose
             </div>
             <div className="bd-row">
               <label className="field">Màu<input type="color" value={b.color} onChange={(e) => set({ color: e.target.value })} /></label>
-              <label className="field">Độ dày
-                <select value={b.width} onChange={(e) => set({ width: +e.target.value })}>
-                  {WIDTHS.map((w) => <option key={w} value={w}>{w.toLocaleString('vi-VN')} pt</option>)}
-                </select>
-              </label>
             </div>
-            <label className="field">Viền họa tiết
-              <select value={b.art ?? ''} onChange={(e) => set({ art: e.target.value || null })}>
-                <option value="">(không)</option>
-                {ARTS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-              </select>
-            </label>
+            <div className="bd-lab">Độ dày</div>
+            <div className="bd-widths" role="radiogroup" aria-label="Độ dày">
+              {WIDTHS.map((w) => (
+                <button key={w} type="button" title={`${w.toLocaleString('vi-VN')} pt`} className={b.width === w ? 'on' : ''} onClick={() => set({ width: w })}>
+                  <svg width={30} height={10} aria-hidden><line x1={2} x2={28} y1={5} y2={5} stroke={b.color} strokeWidth={Math.max(0.6, w * 1.333)} /></svg>
+                  <span>{w.toLocaleString('vi-VN')}</span>
+                </button>
+              ))}
+            </div>
+            <div className="bd-lab">Viền họa tiết</div>
+            <div className="bd-arts" role="radiogroup" aria-label="Viền họa tiết">
+              <button type="button" title="Không dùng họa tiết" className={!b.art ? 'on' : ''} onClick={() => set({ art: null })}><span className="bd-none">Không</span></button>
+              {ARTS.map((a) => (
+                <button key={a.id} type="button" title={a.label} aria-label={a.label} className={b.art === a.id ? 'on' : ''} onClick={() => set({ art: a.id })}>
+                  <svg width={58} height={18} viewBox="0 0 58 18" aria-hidden>{[0, 1, 2].map((k) => <g key={k} transform={`translate(${1 + k * 19} 1)`}>{a.draw(16, b.color)}</g>)}</svg>
+                </button>
+              ))}
+            </div>
             {b.art && (
-              <label className="field">Cỡ họa tiết
+              <label className="field inline">Cỡ họa tiết
                 <input type="number" min={6} max={31} value={b.artWidth} onChange={(e) => set({ artWidth: +e.target.value })} style={{ width: 70 }} /> pt
               </label>
             )}
-            <label className="field">Họa tiết ở góc
-              <select value={b.corner ?? ''} onChange={(e) => set({ corner: e.target.value || null })}>
-                <option value="">(không)</option>
-                {CORNERS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-              </select>
-            </label>
+            <div className="bd-lab">Họa tiết ở góc</div>
+            <div className="bd-corners" role="radiogroup" aria-label="Họa tiết ở góc">
+              <button type="button" title="Không có họa tiết góc" className={!b.corner ? 'on' : ''} onClick={() => set({ corner: null })}><span className="bd-none">Không</span></button>
+              {CORNERS.map((c) => (
+                <button key={c.id} type="button" title={c.label} aria-label={c.label} className={b.corner === c.id ? 'on' : ''} onClick={() => set({ corner: c.id })}>
+                  <svg width={34} height={34} viewBox="0 0 34 34" aria-hidden>
+                    <path d="M3 33V3h30" fill="none" stroke="#cbd5e1" strokeWidth={1} />
+                    <g transform="translate(5 5)">{c.draw(22, b.color, 1.2)}</g>
+                  </svg>
+                </button>
+              ))}
+            </div>
           </div>
           <div className="bd-col">
             <div className="bd-lab">Xem trước</div>
@@ -433,12 +450,12 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose
             {opts && (
               <div className="bd-opts">
                 <label className="field">Đo từ
-                  <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4 })}>
+                  <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4, offsets: undefined })}>
                     <option value="edge">Mép giấy</option>
                     <option value="text">Chữ (lề)</option>
                   </select>
                 </label>
-                <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value })} style={{ width: 70 }} /></label>
+                <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value, offsets: undefined })} style={{ width: 70 }} /></label>
               </div>
             )}
           </div>

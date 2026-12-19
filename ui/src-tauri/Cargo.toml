@@ -1,6 +1,6 @@
 [package]
 name = "poffice"
-version = "1.0.0"
+version = "1.0.11"
 description = "P.Office – bộ phần mềm văn phòng (Writer, Sheet, Slide, Center)"
 authors = ["P.Office"]
 license = "UNLICENSED"
@@ -20,6 +20,23 @@ serde_json = "1"
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
+tokio = { version = "1", features = ["sync", "time"] }
+
+# In trực tiếp / xuất PDF không qua hộp thoại (src/native_print.rs)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSDictionary", "NSGeometry", "NSArray"] }
+objc2-app-kit = { version = "0.3", features = ["NSPrintInfo", "NSPrintOperation", "NSView", "NSResponder", "NSWindow", "NSFontManager"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "objc2-app-kit"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3.1"
+gtk = "0.19"
+glib = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 
 # Chụp màn hình (Writer › Chèn › Chụp màn hình): chỉ macOS và Windows; Linux cần pipewire nên để sau
 [target.'cfg(not(target_os = "linux"))'.dependencies]

@@ -1,22 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
-import { Dialog } from '../../shell/ui';
+import { Dialog, VisualSelect } from '../../shell/ui';
+import { wrapIcon } from '../../shell/menu-icons';
 
 /* Đối tượng trong văn bản (ảnh, hình, biểu đồ, sơ đồ, hộp văn bản, nhóm) và các lệnh Sắp xếp như Word:
    Vị trí, Ngắt chữ, Đưa lên/xuống lớp, Ngăn Lựa chọn, Căn chỉnh, Nhóm, Xoay/Lật, Kích thước. */
 export const OBJ_SEL = '.shape, .chart, img, .textbox, .obj-group';
 export type Wrap = 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front';
 export const WRAPS: { id: Wrap; label: string }[] = [
-  { id: 'inline', label: 'Cùng dòng với văn bản' },
-  { id: 'square', label: 'Hình vuông' },
-  { id: 'tight', label: 'Khít' },
-  { id: 'through', label: 'Xuyên qua' },
-  { id: 'topBottom', label: 'Trên và dưới' },
-  { id: 'behind', label: 'Sau văn bản' },
-  { id: 'front', label: 'Trước văn bản' },
+  { id: 'inline', label: 'Ảnh cùng dòng với chữ' },
+  { id: 'square', label: 'Chữ bao quanh ảnh (hình vuông)' },
+  { id: 'tight', label: 'Chữ bao khít theo ảnh' },
+  { id: 'through', label: 'Chữ xuyên qua ảnh' },
+  { id: 'topBottom', label: 'Chữ ở trên và dưới ảnh' },
+  { id: 'behind', label: 'Ảnh nằm sau chữ' },
+  { id: 'front', label: 'Ảnh nằm trước chữ (che chữ)' },
 ];
 export const POSITIONS = ['Trên – trái', 'Trên – giữa', 'Trên – phải', 'Giữa – trái', 'Chính giữa', 'Giữa – phải', 'Dưới – trái', 'Dưới – giữa', 'Dưới – phải'];
-export type Geo = { pitch: number; H: number; ml: number; mr: number; mt: number; mb: number; zoom: number };
+export type Geo = {
+  pitch: number; H: number; ml: number; mr: number; mt: number; mb: number; zoom: number;
+  /** tài liệu nhiều khổ (W29): trang chứa y (tọa độ vùng chữ) và vùng chữ của trang k (x, y, W, H theo tọa độ vùng chữ, lề trang) */
+  at?: (y: number) => number; pg?: (k: number) => { x: number; y: number; W: number; H: number; ml: number; mr: number; mt: number; mb: number };
+};
+/** vùng chữ của trang k theo tọa độ vùng chữ */
+const areaOf = (g: Geo, k: number, W: number) => g.pg?.(k) ?? { x: 0, y: k * g.pitch, W, H: g.H, ml: g.ml, mr: g.mr, mt: g.mt, mb: g.mb };
+const pageAt = (g: Geo, y: number) => Math.max(0, g.at ? g.at(y) : Math.floor(y / g.pitch));
 
 export const objOf = (t: EventTarget | null): HTMLElement | null => {
   const el = (t as Element | null)?.closest?.(OBJ_SEL) as HTMLElement | null;
@@ -30,7 +38,8 @@ const edOf = (el: HTMLElement) => el.closest('.ed') as HTMLElement;
 
 export function objName(el: HTMLElement, i: number) {
   if (el.dataset.name) return el.dataset.name;
-  const kind = el.classList.contains('chart') ? 'Biểu đồ' : el.classList.contains('diagram') ? 'Sơ đồ' : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
+  const wk = el.classList.contains('wsh') ? (() => { try { const w = JSON.parse(el.dataset.ws ?? ''); return w.k === 'grp' ? 'Nhóm' : el.querySelector(':scope > .wsh-tx') ? 'Hộp văn bản' : w.prst === 'line' || String(w.prst ?? '').includes('Connector') ? 'Đường thẳng' : 'Hình'; } catch { return 'Hình'; } })() : '';
+  const kind = wk ? wk : el.classList.contains('chart') ? 'Biểu đồ' : el.classList.contains('diagram') ? 'Sơ đồ' : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
   return `${kind} ${i + 1}`;
 }
 export const listObjects = (ed: HTMLElement) => Array.from(ed.querySelectorAll<HTMLElement>(OBJ_SEL)).filter((e) => !e.parentElement?.closest('.obj-group'));
@@ -81,7 +90,9 @@ export function setWrap(el: HTMLElement, w: Wrap, z: number) {
     return;
   }
   if (w === 'topBottom') { s.display = 'block'; s.margin = '8px auto'; s.width = s.width || 'fit-content'; return; }
-  // nổi: tọa độ tuyệt đối trong vùng chữ
+  // nổi: tọa độ tuyệt đối trong vùng chữ; neo vào đoạn chứa đối tượng như Word (placeShapes quy vị trí đang thấy ra lệch so với cột/đoạn)
+  if (!el.dataset.anc) el.dataset.anc = JSON.stringify({ hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1 });
+  delete el.dataset.pl;
   s.position = 'absolute';
   s.left = (wasFloat ? parseFloat(s.left) || box.x : box.x) + 'px';
   s.top = (wasFloat ? parseFloat(s.top) || box.y : box.y) + 'px';
@@ -98,11 +109,10 @@ export function placeAt(el: HTMLElement, idx: number, g: Geo) {
   ensureFloating(el, g.zoom);
   const ed = edOf(el);
   const b = boxOf(el, g.zoom);
-  const W = ed.clientWidth;
-  const k = Math.max(0, Math.floor((b.y + b.h / 2) / g.pitch));
+  const a = areaOf(g, pageAt(g, b.y + b.h / 2), ed.clientWidth);
   const col = idx % 3, row = Math.floor(idx / 3);
-  el.style.left = [0, (W - b.w) / 2, W - b.w][col] + 'px';
-  el.style.top = k * g.pitch + [0, (g.H - b.h) / 2, g.H - b.h][row] + 'px';
+  el.style.left = a.x + [0, (a.W - b.w) / 2, a.W - b.w][col] + 'px';
+  el.style.top = a.y + [0, (a.H - b.h) / 2, a.H - b.h][row] + 'px';
 }
 
 export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'aboveText' | 'belowText', z: number) {
@@ -123,13 +133,13 @@ export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b'
   els.forEach((e) => ensureFloating(e, g.zoom));
   const ed = edOf(els[0]);
   const bx = els.map((e) => ({ e, ...boxOf(e, g.zoom) }));
-  const k = Math.max(0, Math.floor(bx[0].y / g.pitch));
+  const a = areaOf(g, pageAt(g, bx[0].y), ed.clientWidth);
   let ref: { x: number; y: number; w: number; h: number };
   if (rel === 'sel' && els.length > 1) {
     const x0 = Math.min(...bx.map((b) => b.x)), y0 = Math.min(...bx.map((b) => b.y));
     ref = { x: x0, y: y0, w: Math.max(...bx.map((b) => b.x + b.w)) - x0, h: Math.max(...bx.map((b) => b.y + b.h)) - y0 };
-  } else if (rel === 'page') ref = { x: -g.ml, y: k * g.pitch - g.mt, w: ed.clientWidth + g.ml + g.mr, h: g.H + g.mt + g.mb };
-  else ref = { x: 0, y: k * g.pitch, w: ed.clientWidth, h: g.H };
+  } else if (rel === 'page') ref = { x: a.x - a.ml, y: a.y - a.mt, w: a.W + a.ml + a.mr, h: a.H + a.mt + a.mb };
+  else ref = { x: a.x, y: a.y, w: a.W, h: a.H };
   if (how === 'dh' || how === 'dv') {
     const hz = how === 'dh';
     const s = [...bx].sort((a, b) => (hz ? a.x - b.x : a.y - b.y));
@@ -178,6 +188,13 @@ export function ungroup(g: HTMLElement): HTMLElement[] {
 }
 
 export function setSize(el: HTMLElement, w: number, h: number) {
+  // đường thẳng nằm ngang/dọc (một chiều = 0) giữ nguyên chiều đó như Word
+  const ws = el.classList.contains('wsh') ? (() => { try { return JSON.parse(el.dataset.ws ?? '') as { w: number; h: number; k: string }; } catch { return null; } })() : null;
+  if (ws && ws.k === 'sp') {
+    el.style.width = (ws.w < 1 ? 0 : Math.max(4, w)) + 'px';
+    el.style.height = (ws.h < 1 ? 0 : Math.max(4, h)) + 'px';
+    return; // SVG vẽ lại theo cỡ mới khi thả chuột (foldShape)
+  }
   el.style.width = Math.max(12, w) + 'px';
   el.style.height = Math.max(12, h) + 'px';
   if (el.tagName === 'IMG') { el.style.maxWidth = 'none'; return; }
@@ -203,7 +220,9 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
       const t = e.style.transform; e.style.transform = '';
       const r = e.getBoundingClientRect();
       e.style.transform = t;
-      return { el: e, x: r.left - hr.left + host.scrollLeft, y: r.top - hr.top + host.scrollTop, w: r.width, h: r.height, r: r0 };
+      // đường mảnh (cao/rộng ≈ 0): khung chọn tối thiểu 8px để bấm kéo được
+      const pw = Math.max(0, 8 - r.width) / 2, ph = Math.max(0, 8 - r.height) / 2;
+      return { el: e, x: r.left - hr.left + host.scrollLeft - pw, y: r.top - hr.top + host.scrollTop - ph, w: r.width + 2 * pw, h: r.height + 2 * ph, r: r0 };
     }));
   };
   useLayoutEffect(measure, [p.sel, p.tick, p.zoom, p.host]);
@@ -234,7 +253,8 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
   return (
     <div className="obj-layer">
       {boxes.map((b, i) => (
-        <div key={i} className={'obj-box' + (isFloating(b.el) ? ' movable' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
+        <div key={i} className={'obj-box' + (isFloating(b.el) ? ' movable' : '') + (b.el.querySelector(':scope > .wsh-tx') ? ' txt' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
+          {b.el.querySelector(':scope > .wsh-tx') && <><b className="obj-edge t" /><b className="obj-edge r" /><b className="obj-edge b" /><b className="obj-edge l" /></>}
           <i className="obj-rot" title="Kéo để xoay (giữ Shift: bước 15°)" onMouseDown={(e) => start('rot', e, b.el)} />
           <i className="obj-h br" title="Kéo để đổi cỡ (giữ Shift: giữ tỉ lệ)" onMouseDown={(e) => start('size', e, b.el)} />
           <i className="obj-h tl" /><i className="obj-h tr" /><i className="obj-h bl" />
@@ -301,7 +321,7 @@ export function ObjLayoutDialog(p: { el: HTMLElement; zoom: number; onClose: () 
       <div className="wrap-grid">
         {WRAPS.map((w) => <button key={w.id} className={'wrap-opt' + (st.wrap === w.id ? ' on' : '')} onClick={() => setSt({ ...st, wrap: w.id })}><span className={'wrap-ic ' + w.id}><i /></span>{w.label}</button>)}
       </div>
-      {['square', 'tight', 'through'].includes(st.wrap) && <label className="field">Chữ bao ở<select value={st.side} onChange={(e) => setSt({ ...st, side: e.target.value })}><option value="left">Bên phải đối tượng (đối tượng nằm trái)</option><option value="right">Bên trái đối tượng (đối tượng nằm phải)</option></select></label>}
+      {['square', 'tight', 'through'].includes(st.wrap) && <label className="field">Chữ bao ở<VisualSelect value={st.side} onChange={(v) => setSt({ ...st, side: v })} options={[{ value: 'left', label: 'Bên phải đối tượng (đối tượng nằm trái)', icon: wrapIcon('left') }, { value: 'right', label: 'Bên trái đối tượng (đối tượng nằm phải)', icon: wrapIcon('right') }]} /></label>}
       <div className="bd-lab">Vị trí (mm, tính từ góc trên trái vùng chữ của trang 1)</div>
       <div className="form-grid">
         <label className="field">Ngang<input type="number" step={0.5} disabled={!fl} value={st.x} onChange={(e) => setSt({ ...st, x: +e.target.value })} /></label>

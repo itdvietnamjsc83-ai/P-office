@@ -6,8 +6,11 @@
 import JSZip from 'jszip';
 import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import { newTransition, uid, type Anim, type AnimClass, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Shape, type SlideT, type Transition } from './model';
+import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideT, type Transition } from './model';
+import { loadTheme as loadDmlTheme, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
+import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { readChart } from '../ooxml/chart-xml';
+import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, P14_MEDIA_URI, mediaPartPrint, mediaTimingSig, newMedia, readMediaTiming, readP14 } from './media';
 
 export const CANVAS_W = 960, CANVAS_H = 540;
 export interface PptxFile {
@@ -19,30 +22,27 @@ export interface PptxFile {
   masterPart: string;
 }
 
-type Theme = { colors: Record<string, string>; major: string; minor: string };
+type Theme = DTheme;
+type TxStyles = { title: Element | null; body: Element | null; other: Element | null; def: Element | null };
+type PhEl = { type: string; idx: string; sp: Element };
+type Box = { x: number; y: number; w: number; h: number };
 type PhDef = { type: string; idx: string; x: number; y: number; w: number; h: number; size?: number; align?: 'left' | 'center' | 'right'; color?: string };
 type Ctx = {
   zip: JSZip; theme: Theme; scale: number; offX: number; offY: number;
   objs: Record<string, string>; unsupported: Map<string, number>; images: Map<string, Map<string, string>>; // part → (rId → dataURL)
+  /** video/âm thanh: part → (rId → tệp) */
+  mediaFiles: Map<string, Map<string, { src: string; mime: string; file: string }>>;
   shapeIds: Map<string, string>; // slide part → map spid → shape id
   charts: Map<string, Map<string, string>>; // part → (rId → XML biểu đồ)
+  /** DrawingML: chủ đề đủ (kiểu tô/đường), bản đồ màu; kiểu chữ master; chỗ giữ chỗ của master; 1 pt = ptPx px */
+  d: DCtx; ts: TxStyles; masterPhs: PhEl[]; ptPx: number;
 };
 
 const unsup = (c: Ctx, k: string) => c.unsupported.set(k, (c.unsupported.get(k) ?? 0) + 1);
 const px = (c: Ctx, emu: number) => emu * c.scale;
 
 /* ---------- chủ đề ---------- */
-function loadTheme(xml: string | undefined): Theme {
-  const t: Theme = { colors: { dk1: '000000', lt1: 'FFFFFF', dk2: '44546A', lt2: 'E7E6E6', accent1: '4472C4', accent2: 'ED7D31', accent3: 'A5A5A5', accent4: 'FFC000', accent5: '5B9BD5', accent6: '70AD47', hlink: '0563C1', folHlink: '954F72' }, major: 'Calibri Light', minor: 'Calibri' };
-  if (!xml) return t;
-  const d = parseXml(xml);
-  const cs = d.getElementsByTagNameNS('*', 'clrScheme')[0];
-  if (cs) for (const k of Array.from(cs.children)) { const v = at(kid(k, 'srgbClr'), 'val') ?? ({ windowText: '000000', window: 'FFFFFF' } as Record<string, string>)[at(kid(k, 'sysClr'), 'lastClr') ? '' : ''] ?? at(kid(k, 'sysClr'), 'lastClr'); if (v) t.colors[k.localName] = v.toUpperCase(); }
-  const lat = (e?: Element) => (e ? at(kid(e, 'latin'), 'typeface') : undefined);
-  t.major = lat(d.getElementsByTagNameNS('*', 'majorFont')[0]) || t.major;
-  t.minor = lat(d.getElementsByTagNameNS('*', 'minorFont')[0]) || t.minor;
-  return t;
-}
+const loadTheme = (xml: string | undefined): Theme => loadDmlTheme(xml ? parseXml(xml) : null);
 const SCHEME_ALIAS: Record<string, string> = { tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' };
 function colorOf(fill: Element | null | undefined, th: Theme, clrMap?: Record<string, string>): string | undefined {
   if (!fill) return undefined;
@@ -129,54 +129,183 @@ function phDefs(c: Ctx, spTree: Element | null, inherit: PhDef[]): PhDef[] {
 const title_ = 'title';
 const phKind = (type: string): Ph['type'] | null => (type === 'title' || type === 'ctrTitle' ? 'title' : type === 'body' || type === 'subTitle' || type === 'obj' ? 'body' : type === 'pic' ? 'pic' : null);
 
+/* ---------- chữ nhiều định dạng và hình đọc đủ (DrawingML) ---------- */
+const phEls = (tree: Element | null): PhEl[] => kids(tree, 'sp').flatMap((sp) => { const ph = sp.getElementsByTagNameNS('*', 'ph')[0]; return ph ? [{ type: at(ph, 'type') ?? 'body', idx: at(ph, 'idx') ?? '', sp }] : []; });
+/** chỗ giữ chỗ tương ứng ở bố cục: theo idx trước, rồi theo loại (như PowerPoint) */
+function matchPh(list: PhEl[], type: string, idx: string): PhEl | undefined {
+  if (idx) { const m = list.find((p) => p.idx === idx); if (m) return m; }
+  const t = type === 'obj' ? 'body' : type;
+  return list.find((p) => p.type === t) ?? (t === 'ctrTitle' ? list.find((p) => p.type === 'title') : t === 'title' ? list.find((p) => p.type === 'ctrTitle') : t === 'subTitle' ? list.find((p) => p.type === 'body') : undefined);
+}
+const dctx = (c: Ctx, part: string): DCtx => ({ ...c.d, img: (rid) => c.images.get(part)?.get(rid) });
+const lstOf = (sp?: Element | null) => kid(kid(sp ?? null, 'txBody'), 'lstStyle');
+const bpOf = (sp?: Element | null) => kid(kid(sp ?? null, 'txBody'), 'bodyPr');
+/** chuỗi kế thừa của chỗ giữ chỗ: kiểu chữ master (tiêu đề/nội dung/khác) → chỗ giữ chỗ master → bố cục */
+function phOpts(c: Ctx, part: string, type: string, lay?: PhEl): RichOpts {
+  const isT = type === 'title' || type === 'ctrTitle', isO = type === 'dt' || type === 'ftr' || type === 'sldNum';
+  const m = c.masterPhs.find((p) => (isT ? p.type === 'title' : isO ? p.type === type : p.type === 'body'));
+  const l = lay && lay.sp !== m?.sp ? lay : undefined;
+  return { ctx: dctx(c, part), chain: [isT ? c.ts.title : isO ? c.ts.other : c.ts.body, lstOf(m?.sp), lstOf(l?.sp)], bodies: [bpOf(m?.sp), bpOf(l?.sp)], ptPx: c.ptPx };
+}
+/** hình thường: kiểu chữ mặc định của bản trình bày, màu/phông theo fontRef của kiểu hình */
+function spOpts(c: Ctx, part: string, sp: Element): RichOpts {
+  const d = dctx(c, part);
+  const fr = kid(kid(sp, 'style'), 'fontRef');
+  const base = fr ? { color: colorIn(fr, d), font: at(fr, 'idx') === 'major' ? c.d.theme.major : at(fr, 'idx') === 'minor' ? c.d.theme.minor : undefined } : undefined;
+  return { ctx: d, chain: [c.ts.def], baseAt: 0, base, bodies: [], ptPx: c.ptPx };
+}
+const withLst = (o: RichOpts, txBody: Element | null): RichOpts => ({ ...o, chain: [...o.chain, kid(txBody, 'lstStyle')] });
+/** chữ mẫu theo bố cục: đoạn trống cấp 1…5 mang định dạng kế thừa – dùng khi trang chưa có chữ ở chỗ giữ chỗ đó */
+function templateRich(o: RichOpts): Rich {
+  const doc = parseXml(`<p:txBody xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bodyPr/><a:lstStyle/>${[0, 1, 2, 3, 4].map((l) => `<a:p><a:pPr${l ? ` lvl="${l}"` : ''}/></a:p>`).join('')}</p:txBody>`);
+  const r = readRich(doc.documentElement, o);
+  delete r.bRaw; delete r.lRaw;
+  return r;
+}
+/** nền trang chiếu/bố cục/master → CSS */
+function bgCssOf(c: Ctx, part: string, cSld: Element | null): string | undefined {
+  const bg = kid(cSld, 'bg'); if (!bg) return undefined;
+  const d = dctx(c, part);
+  const bgPr = kid(bg, 'bgPr'); if (bgPr) return fillCss(fillOfEl(fillElIn(bgPr), d));
+  const ref = kid(bg, 'bgRef'); return ref ? fillCss(fillOfRef(ref, d)) : undefined;
+}
+/** dấu vân tay để biết hình gốc có bị sửa không (không sửa → ghi lại nguyên XML) */
+export const shapePrint = (sh: Shape) => JSON.stringify([sh.x, sh.y, sh.w, sh.h, sh.rot ?? 0, sh.fill, sh.stroke, sh.text ?? '', sh.rich ? richPrint(sh.rich) : '', !!sh.flipH, !!sh.flipV, sh.src ? sh.src.length : 0]);
+/** hình (sp), đường nối (cxnSp), ảnh (pic), nhóm (grpSp) → Shape; toBox: khung EMU → px (tuyệt đối hoặc trong nhóm) */
+/** p:pic có a:videoFile / a:audioFile: tệp từ p14:media r:embed (nằm trong gói) hoặc r:link; cắt, mờ dần trong p14:media */
+function mediaOfPic(c: Ctx, part: string, n: Element): Shape['media'] {
+  const nvPr = kid(kid(n, 'nvPicPr'), 'nvPr'); if (!nvPr) return undefined;
+  const vf = kid(nvPr, 'videoFile'), af = kid(nvPr, 'audioFile'); const fe = vf ?? af; if (!fe) return undefined;
+  const ext = Array.from(nvPr.getElementsByTagNameNS('*', 'ext')).find((e) => e.getAttribute('uri') === P14_MEDIA_URI);
+  const p14 = ext ? Array.from(ext.children).find((e) => e.localName === 'media') : undefined;
+  const files = c.mediaFiles.get(part);
+  const rid = (e: Element | undefined, a: string) => (e ? e.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', a) ?? e.getAttribute('r:' + a) ?? '' : '');
+  const f = files?.get(rid(p14, 'embed')) ?? files?.get(rid(fe, 'link'));
+  if (!f) { unsup(c, 'Video/âm thanh liên kết ngoài (giữ nguyên, không phát được)'); return undefined; }
+  return { ...newMedia(vf ? 'video' : 'audio', f.src, f.mime, f.file), ...readP14(p14), start: 'click' };
+}
+function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco = false): Shape | null {
+  const ln = n.localName;
+  const d = dctx(c, part);
+  const cNvPr = n.getElementsByTagNameNS('*', 'cNvPr')[0]; const name = at(cNvPr, 'name') ?? '';
+  const flips = (xf: Element | null) => ({ ...(at(xf, 'flipH') === '1' ? { flipH: true } : {}), ...(at(xf, 'flipV') === '1' ? { flipV: true } : {}) });
+  if (ln === 'grpSp') {
+    const gp = kid(n, 'grpSpPr'); const xf = kid(gp, 'xfrm'); const g = xfrmOf(gp); if (!g || !xf) return null;
+    const box = toBox(g);
+    const chOff = kid(xf, 'chOff'), chExt = kid(xf, 'chExt');
+    const cx0 = atn(chOff, 'x') ?? g.x, cy0 = atn(chOff, 'y') ?? g.y, cw = atn(chExt, 'cx') || g.w || 1, chh = atn(chExt, 'cy') || g.h || 1;
+    const kx = box.w / cw, ky = box.h / chh;
+    const kidBox = (k: Box): Box => ({ x: (k.x - cx0) * kx, y: (k.y - cy0) * ky, w: Math.max(0.5, k.w * kx), h: Math.max(0.5, k.h * ky) });
+    const kidsArr = Array.from(n.children).flatMap((k) => { const sh = ['sp', 'cxnSp', 'pic', 'grpSp'].includes(k.localName) ? readGeom(c, part, k, kidBox, deco) : null; return sh ? [sh] : []; });
+    return { id: uid(), kind: 'keep', ...box, rot: g.rot, fill: 'transparent', stroke: 'transparent', label: '', name, kids: kidsArr, ...flips(xf), ...(deco ? { deco } : {}) };
+  }
+  const spPr = kid(n, 'spPr'); const g = xfrmOf(spPr); if (!g) return null;
+  const box = toBox(g);
+  const xf = kid(spPr, 'xfrm');
+  const style = kid(n, 'style');
+  const lnRefL = lineOfRef(kid(style, 'lnRef'), d);
+  const lineX = kid(spPr, 'ln') ? lineOfEl(kid(spPr, 'ln'), d, undefined, lnRefL ?? undefined) : lnRefL;
+  const eff = kid(spPr, 'effectLst');
+  const shadow = eff ? shadowOf(eff, d) : shadowOfRef(kid(style, 'effectRef'), d);
+  const pg = kid(spPr, 'prstGeom'), cg = kid(spPr, 'custGeom');
+  const prst = at(pg, 'prst') ?? (cg ? 'custom' : 'rect');
+  if (ln === 'pic') {
+    const blip = n.getElementsByTagNameNS('*', 'blip')[0];
+    const rid = blip ? at(blip, 'embed') : undefined;
+    const src = rid ? c.images.get(part)?.get(rid) : undefined;
+    if (!src) return null;
+    const sr = kid(kid(n, 'blipFill'), 'srcRect');
+    const crop = sr ? (['l', 't', 'r', 'b'].map((k) => (atn(sr, k) ?? 0) / 100000) as [number, number, number, number]) : undefined;
+    const media = mediaOfPic(c, part, n);
+    return { id: uid(), kind: 'image', ...box, rot: g.rot, fill: 'transparent', stroke: lineX ? lineX.c : 'transparent', src, name, prst, lineX: lineX ?? null, ...(media ? { media } : {}), ...(crop && crop.some((v) => v) ? { crop } : {}), ...(shadow ? { shadow } : {}), ...flips(xf), ...(deco ? { deco } : {}) };
+  }
+  const fe = fillElIn(spPr);
+  const fillX = ln === 'cxnSp' ? { kind: 'none' as const } : fe ? fillOfEl(fe, d) : fillOfRef(kid(style, 'fillRef'), d);
+  const txBody = kid(n, 'txBody');
+  const rich = txBody ? readRich(txBody, withLst(spOpts(c, part, n), txBody)) : undefined;
+  const isTxBox = at(kid(kid(n, 'nvSpPr'), 'cNvSpPr'), 'txBox') === '1';
+  const kind: Shape['kind'] = ln === 'cxnSp' ? 'line' : isTxBox && (!fillX || fillX.kind === 'none') ? 'text' : PRST_TO_KIND[prst] ?? 'rect';
+  const plain = rich ? plainOf(rich) : '';
+  const r0 = rich?.paras.flatMap((p) => p.runs)[0];
+  const al = rich?.paras[0]?.algn;
+  const adj = adjOf(pg);
+  return {
+    id: uid(), kind, ...box, rot: g.rot, fill: fillColor(fillX) ?? 'transparent', stroke: lineX ? lineX.c : 'transparent', name, prst,
+    ...(plain ? { text: plain } : {}), ...(rich ? { rich } : {}), fillX: fillX ?? { kind: 'none' }, lineX: lineX ?? null,
+    ...(shadow ? { shadow } : {}), ...(adj.length ? { adj } : {}), ...(cg ? { path: custPath(cg, 1000, 1000) } : {}), ...flips(xf), ...(deco ? { deco } : {}),
+    ...(r0 ? { textColor: r0.color, textSize: r0.sz, font: r0.font, ...(r0.b ? { bold: true } : {}), ...(r0.i ? { italic: true } : {}) } : {}),
+    ...(al ? { textAlign: al === 'ctr' ? 'center' as const : al === 'r' ? 'right' as const : 'left' as const } : {}),
+  };
+}
+/** hình trang trí của master/bố cục (không phải chỗ giữ chỗ) */
+function readDeco(c: Ctx, part: string, tree: Element | null): Shape[] {
+  const out: Shape[] = [];
+  for (const n of Array.from(tree?.children ?? [])) {
+    if (!['sp', 'pic', 'cxnSp', 'grpSp'].includes(n.localName)) continue;
+    if (n.localName !== 'grpSp' && n.getElementsByTagNameNS('*', 'ph')[0]) continue;
+    const sh = readGeom(c, part, n, (g) => toCanvas(c, g), true); if (sh) out.push(sh);
+  }
+  return out;
+}
+
 /* ---------- đọc slide ---------- */
-function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], rels: Rel[], s: SlideT, clrMap?: Record<string, string>) {
+function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], rels: Rel[], s: SlideT, clrMap?: Record<string, string>, layoutEls: PhEl[] = []) {
   let bodyN = 0;
   const idMap = new Map<string, string>();
+  /** giữ XML gốc của đối tượng (ghi lại nguyên vẹn nếu không sửa, chỉ vá phần đã sửa) */
+  const keepRaw = (sh: Shape, n: Element) => { const k = 'k' + (Object.keys(c.objs).length + 1); c.objs[k] = ser(n); sh.kobj = k; sh.kpart = part; sh.orig = shapePrint(sh); };
   for (const n of Array.from(spTree.children)) {
     const ln = n.localName;
     if (ln === 'nvGrpSpPr' || ln === 'grpSpPr' || ln === 'extLst') continue;
     const cNvPr = n.getElementsByTagNameNS('*', 'cNvPr')[0];
     const spid = at(cNvPr, 'id') ?? '';
     const name = at(cNvPr, 'name') ?? '';
-    if (ln === 'sp') {
-      const ph = n.getElementsByTagNameNS('*', 'ph')[0];
+    const ph = ln === 'sp' ? n.getElementsByTagNameNS('*', 'ph')[0] : undefined;
+    if (ph) {
       const spPr = kid(n, 'spPr');
-      const tx = textOf(kid(n, 'txBody'));
-      if (ph) {
-        const type = at(ph, 'type') ?? 'body'; const idx = at(ph, 'idx') ?? '';
-        const kind = phKind(type);
-        if (type === 'dt' || type === 'ftr' || type === 'sldNum') continue;
-        if (kind === 'title') { s.title = tx.text; idMap.set(spid, 'title'); continue; }
-        if (kind === 'body') { if (bodyN === 0) { s.body = tx.text; idMap.set(spid, 'body'); } else if (bodyN === 1) { s.body2 = tx.text; idMap.set(spid, 'body2'); } else { const def = layoutPh.find((p) => p.idx === idx) ?? layoutPh.find((p) => p.type === type); const g = xfrmOf(spPr) ?? def; if (g) { const id = uid(); s.shapes.push({ id, kind: 'text', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', text: tx.text, name, textSize: tx.size, textColor: tx.color }); idMap.set(spid, id); } } bodyN++; continue; }
-        if (kind === 'pic') { const def = layoutPh.find((p) => p.idx === idx); const g = xfrmOf(spPr) ?? def; const blip = n.getElementsByTagNameNS('*', 'blip')[0]; const src = blip ? c.images.get(part)?.get(at(blip, 'embed') ?? '') : undefined; if (g && src) { const id = uid(); s.shapes.push({ id, kind: 'image', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', src, name }); idMap.set(spid, id); } continue; }
-        continue;
+      const type = at(ph, 'type') ?? 'body'; const idx = at(ph, 'idx') ?? '';
+      const kind = phKind(type);
+      if (type === 'dt' || type === 'ftr' || type === 'sldNum') continue;
+      const lay = matchPh(layoutEls, type, idx);
+      const txB = kid(n, 'txBody');
+      const opts = withLst(phOpts(c, part, type, lay), txB);
+      const mph = c.masterPhs.find((p) => p.type === (kind === 'title' ? 'title' : 'body'));
+      const geo = xfrmOf(spPr) ?? xfrmOf(kid(lay?.sp ?? null, 'spPr')) ?? xfrmOf(kid(mph?.sp ?? null, 'spPr'));
+      const key = kind === 'title' && !s.phRich?.title ? 'title' : kind === 'body' && bodyN < 2 ? (bodyN === 0 ? 'body' : 'body2') : null;
+      if (kind === 'body') bodyN++;
+      if (key) {
+        const rich = readRich(txB, opts);
+        if (!rich.paras.length) rich.paras = templateRich(opts).paras.slice(0, 1);
+        s[key] = plainOf(rich);
+        (s.phRich ??= {})[key] = rich; (s.phOrig ??= {})[key] = richPrint(rich); (s.phRaw ??= {})[key] = ser(n);
+        const prevSh = s.shapes[s.shapes.length - 1]; if (prevSh) (s.phAfter ??= {})[key] = prevSh.id;
+        if (geo) (s.phBox ??= {})[key] = toCanvas(c, geo);
+        idMap.set(spid, key); continue;
       }
-      const g = xfrmOf(spPr);
-      if (!g) continue;
-      const prst = at(kid(spPr, 'prstGeom'), 'prst') ?? 'rect';
-      const isTxBox = at(kid(n, 'nvSpPr') ? kid(kid(n, 'nvSpPr'), 'cNvSpPr') : null, 'txBox') === '1';
-      const fill = fillOf(spPr, c.theme, clrMap);
-      const stroke = lineOf(spPr, c.theme, clrMap);
-      const kind: Shape['kind'] = isTxBox && (!fill || fill === 'transparent') ? 'text' : PRST_TO_KIND[prst] ?? 'rect';
-      const id = uid();
-      const styleFill = !fill && kid(n, 'style') ? colorOf(kid(kid(n, 'style'), 'fillRef'), c.theme, clrMap) : undefined;
-      const styleLine = !stroke && kid(n, 'style') ? colorOf(kid(kid(n, 'style'), 'lnRef'), c.theme, clrMap) : undefined;
-      const sh: Shape = { id, kind, ...toCanvas(c, g), rot: g.rot, fill: fill ?? styleFill ?? (kind === 'text' ? 'transparent' : '#' + c.theme.colors.accent1), stroke: stroke ?? styleLine ?? (kind === 'text' ? 'transparent' : '#' + c.theme.colors.accent1), text: tx.text || undefined, name, prst, textColor: tx.color, textSize: tx.size, textAlign: tx.align, bold: tx.bold, italic: tx.italic, font: tx.font };
-      if (!(prst in PRST_TO_KIND) && prst !== 'rect') { c.objs['k' + (Object.keys(c.objs).length + 1)] = ser(n); sh.kobj = 'k' + Object.keys(c.objs).length; unsup(c, 'Hình dạng “' + prst + '” (hiển thị gần đúng)'); }
-      s.shapes.push(sh); idMap.set(spid, id);
+      if (kind === 'title' || kind === 'body') {
+        // chỗ giữ chỗ chữ thứ ba trở đi → khung chữ giữ định dạng gốc
+        const g = geo ?? layoutPh.find((p) => p.idx === idx); if (!g) continue;
+        const rich = readRich(txB, opts);
+        const id = uid();
+        const sh: Shape = { id, kind: 'text', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', text: plainOf(rich) || undefined, rich, name, fillX: { kind: 'none' }, lineX: null };
+        keepRaw(sh, n); s.shapes.push(sh); idMap.set(spid, id); continue;
+      }
+      if (kind === 'pic') { const def = layoutPh.find((p) => p.idx === idx); const g = xfrmOf(spPr) ?? def; const blip = n.getElementsByTagNameNS('*', 'blip')[0]; const src = blip ? c.images.get(part)?.get(at(blip, 'embed') ?? '') : undefined; if (g && src) { const id = uid(); s.shapes.push({ id, kind: 'image', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', src, name }); idMap.set(spid, id); } continue; }
       continue;
     }
-    if (ln === 'pic') {
-      const g = xfrmOf(kid(n, 'spPr')); if (!g) continue;
-      const blip = n.getElementsByTagNameNS('*', 'blip')[0];
-      const rid = blip ? at(blip, 'embed') : undefined;
-      const src = rid ? c.images.get(part)?.get(rid) : undefined;
-      const id = uid();
-      if (src) s.shapes.push({ id, kind: 'image', ...toCanvas(c, g), rot: g.rot, fill: 'transparent', stroke: 'transparent', src, name });
-      else { const k = 'k' + (Object.keys(c.objs).length + 1); c.objs[k] = ser(n); unsup(c, 'Ảnh/video không hiển thị được'); s.shapes.push({ id, kind: 'keep', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', label: 'Ảnh/video', kobj: k, name }); }
-      idMap.set(spid, id);
-      continue;
+    if (ln === 'sp' || ln === 'cxnSp' || ln === 'grpSp' || ln === 'pic') {
+      const sh = readGeom(c, part, n, (g) => toCanvas(c, g));
+      if (sh) {
+        if (ln === 'sp' && sh.prst && sh.prst !== 'custom' && !isKnownPrst(sh.prst)) unsup(c, 'Hình dạng “' + sh.prst + '” (hiển thị gần đúng)');
+        keepRaw(sh, n); s.shapes.push(sh); idMap.set(spid, sh.id); continue;
+      }
+      if (ln === 'pic') {
+        const g = xfrmOf(kid(n, 'spPr')); if (!g) continue;
+        const k = 'k' + (Object.keys(c.objs).length + 1); c.objs[k] = ser(n); unsup(c, 'Ảnh/video không hiển thị được');
+        const id = uid(); s.shapes.push({ id, kind: 'keep', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', label: 'Ảnh/video', kobj: k, name }); idMap.set(spid, id);
+        continue;
+      }
+      if (ln === 'sp') continue;
     }
     // graphicFrame (bảng, biểu đồ, SmartArt, OLE), nhóm hình, đường nối, AlternateContent…
     const g = xfrmOf(ln === 'grpSp' ? kid(n, 'grpSpPr') : n) ?? xfrmOf(kid(n, 'spPr'));
@@ -185,15 +314,15 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     if (ln === 'graphicFrame' && g) {
       const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri0.endsWith('/table')) {
-        const t = readTable(n, c, clrMap);
-        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, name, kobj: k, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
+        const t = readTable(n, c, clrMap, spOpts(c, part, n));
+        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
       }
       if (uri0.endsWith('/chart')) {
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];
         const rid = ch ? at(ch, 'id') : undefined;
         const xml = rid ? c.charts.get(part)?.get(rid) : undefined;
         const spec = xml ? readChart(xml) : null;
-        if (spec) { const id = uid(); s.shapes.push({ id, kind: 'chart', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', chart: spec, name, kobj: k, orig: JSON.stringify(spec) }); idMap.set(spid, id); continue; }
+        if (spec) { const id = uid(); s.shapes.push({ id, kind: 'chart', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', chart: spec, name, kobj: k, kpart: part, orig: JSON.stringify(spec) }); idMap.set(spid, id); continue; }
       }
     }
     let label = 'Đối tượng';
@@ -209,7 +338,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     else if (ln === 'AlternateContent') { label = 'Đối tượng'; unsup(c, 'Thành phần khác'); }
     else unsup(c, 'Thành phần khác');
     const id = uid();
-    s.shapes.push({ id, kind: ln === 'cxnSp' ? 'line' : 'keep', ...(g ? toCanvas(c, g) : { x: 40, y: 40, w: 200, h: 60 }), fill: 'transparent', stroke: ln === 'cxnSp' ? (lineOf(kid(n, 'spPr'), c.theme, clrMap) ?? '#475569') : 'transparent', label, kobj: k, name });
+    s.shapes.push({ id, kind: ln === 'cxnSp' ? 'line' : 'keep', ...(g ? toCanvas(c, g) : { x: 40, y: 40, w: 200, h: 60 }), fill: 'transparent', stroke: ln === 'cxnSp' ? (lineOf(kid(n, 'spPr'), c.theme, clrMap) ?? '#475569') : 'transparent', label, kobj: k, kpart: part, name });
     idMap.set(spid, id);
   }
   // ẩn, liên kết/hành động trên cNvPr của mọi đối tượng
@@ -232,15 +361,40 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
 const TR_MAP: Record<string, string> = { fade: 'Mờ dần', push: 'Đẩy', wipe: 'Quét', split: 'Tách', cover: 'Che', pull: 'Che', reveal: 'Hiện ra', zoom: 'Thu phóng', warp: 'Thu phóng', cut: 'Không', dissolve: 'Mờ dần', blinds: 'Quét', checker: 'Tách', comb: 'Quét', wedge: 'Hiện ra', wheel: 'Hiện ra', newsflash: 'Thu phóng', plus: 'Tách', diamond: 'Tách', circle: 'Tách', random: 'Mờ dần', strips: 'Quét', randomBar: 'Quét' };
 const DIR_MAP: Record<string, Transition['dir']> = { l: 'right', r: 'left', u: 'bottom', d: 'top', lu: 'right', ru: 'left', ld: 'right', rd: 'left' };
 /* ---------- bảng, biểu đồ ---------- */
-function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string } | null {
+function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: RichOpts): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string; cellFmt?: (CellFmt | null)[][]; rowH?: number[] } | null {
   const tbl = gf.getElementsByTagNameNS('*', 'tbl')[0]; if (!tbl) return null;
   const hdr = at(kid(tbl, 'tblPr'), 'firstRow') === '1';
   const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 1);
   const tot = grid.reduce((a, b) => a + b, 0) || 1;
   let size: number | undefined, fill: string | undefined, stroke: string | undefined;
-  const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc) => {
+  // định dạng trực tiếp của từng ô (tô, viền, chữ) – bảng tự trình bày không dùng kiểu bảng
+  const px = (emu: number) => (emu / 12700) * c.ptPx;
+  let anyFmt = false;
+  const lnCss = (ln: Element | null): string | undefined => {
+    if (!ln) return undefined;
+    if (kid(ln, 'noFill')) return 'none';
+    const sf = kid(ln, 'solidFill'); if (!sf) return undefined;
+    const col = colorOf(sf, c.theme, clrMap); if (!col) return undefined;
+    return `${Math.max(1, Math.round(px(atn(ln, 'w') ?? 12700) * 2) / 2)}px solid ${col}`;
+  };
+  const cellFmt: (CellFmt | null)[][] = [];
+  const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc, ci) => {
     const t = textOf(kid(tc, 'txBody')); if (!size && t.size) size = t.size;
     const tcPr = kid(tc, 'tcPr');
+    if (ro) {
+      const f = fillOf(tcPr, c.theme, clrMap);
+      const bd: CellFmt['bd'] = [lnCss(kid(tcPr, 'lnT')), lnCss(kid(tcPr, 'lnR')), lnCss(kid(tcPr, 'lnB')), lnCss(kid(tcPr, 'lnL'))];
+      const an = at(tcPr, 'anchor');
+      const mar: [number, number, number, number] = [px(atn(tcPr, 'marL') ?? 91440), px(atn(tcPr, 'marT') ?? 45720), px(atn(tcPr, 'marR') ?? 91440), px(atn(tcPr, 'marB') ?? 45720)];
+      const tb = kid(tc, 'txBody');
+      const rich = tb ? readRich(tb, withLst(ro, tb)) : undefined;
+      if (rich) rich.ins = [0, 0, 0, 0];
+      const gs = atn(tc, 'gridSpan') ?? 1, rs = atn(tc, 'rowSpan') ?? 1;
+      const merged = at(tc, 'hMerge') === '1' || at(tc, 'vMerge') === '1';
+      const fm: CellFmt = { ...(f ? { fill: f } : {}), ...(bd.some(Boolean) ? { bd } : {}), ...(rich ? { rich } : {}), ...(an === 'ctr' || an === 'b' ? { anchor: an } : {}), mar, ...(gs > 1 || rs > 1 ? { span: [gs, rs] as [number, number] } : {}), ...(merged ? { merged } : {}) };
+      if (f || bd.some(Boolean)) anyFmt = true;
+      (cellFmt[ri] ??= [])[ci] = fm;
+    }
     if (ri === 0 && !fill) { const f = fillOf(tcPr, c.theme, clrMap); if (f && f !== 'transparent') fill = f; }
     if (!stroke) { const ln = kid(tcPr, 'lnB') ?? kid(tcPr, 'lnL'); const sf = kid(ln, 'solidFill'); if (sf) stroke = colorOf(sf, c.theme, clrMap); }
     return t.text;
@@ -248,7 +402,9 @@ function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>): { rows
   if (!rows.length || !rows[0].length) return null;
   const n = Math.max(...rows.map((r) => r.length));
   const colW = (grid.length === n ? grid : Array(n).fill(1)).map((w) => w / (grid.length === n ? tot : n));
-  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke };
+  // chiều cao tối thiểu từng hàng (a:tr h) – bảng tự trình bày giữ đúng nhịp hàng như tệp gốc
+  const rowH = ro ? kids(tbl, 'tr').map((tr) => px(atn(tr, 'h') ?? 0)) : [];
+  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke, ...(anyFmt ? { cellFmt, ...(rowH.some((h) => h > 0) ? { rowH } : {}) } : {}) };
 }
 function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   let trEl: Element | null = kid(sld, 'transition');
@@ -275,7 +431,7 @@ function animsOf(sld: Element, idMap: Map<string, string>): { anims: Anim[]; raw
   const anims: Anim[] = [];
   // mỗi hiệu ứng = cTn có presetClass; nodeType trên cTn đó
   for (const cTn of Array.from(timing.getElementsByTagNameNS('*', 'cTn'))) {
-    const pc = at(cTn, 'presetClass'); if (!pc) continue;
+    const pc = at(cTn, 'presetClass'); if (!pc || pc === 'mediacall') continue;
     const nodeType = at(cTn, 'nodeType') ?? 'clickEffect';
     const pid = at(cTn, 'presetID') ?? '1';
     const sub = at(cTn, 'presetSubtype') ?? '';
@@ -326,7 +482,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const themeRel = masterRels.find((r) => r.type === REL('theme'));
   const theme = loadTheme(themeRel ? await text(joinPath(masterPart, themeRel.target)) : undefined);
   THEME_REF.current = theme;
-  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), shapeIds: new Map(), charts: new Map() };
+  const c: Ctx = { zip, theme, scale, offX, offY, objs: {}, unsupported: new Map(), images: new Map(), mediaFiles: new Map(), shapeIds: new Map(), charts: new Map(), d: { theme, scale }, ts: { title: null, body: null, other: null, def: kid(pres, 'defaultTextStyle') }, masterPhs: [], ptPx: scale * 12700 };
   const loadCharts = async (part: string, rels: Rel[]) => {
     const m = new Map<string, string>();
     for (const r of rels) { if (r.type !== REL('chart')) continue; const x = await text(joinPath(part, r.target)); if (x) m.set(r.id, x); }
@@ -370,6 +526,16 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
       m.set(r.id, `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`);
     }
     c.images.set(part, m);
+    // tệp video/âm thanh (cùng một tệp có thể có hai quan hệ: video|audio r:link và media r:embed)
+    const mf = new Map<string, { src: string; mime: string; file: string }>(); const byPath = new Map<string, { src: string; mime: string; file: string }>();
+    for (const r of rels) {
+      if (![REL_VIDEO, REL_AUDIO, REL_MEDIA].includes(r.type) || r.mode === 'External') continue;
+      const p = joinPath(part, r.target); const f = zip.file(p); if (!f) continue;
+      let v = byPath.get(p);
+      if (!v) { const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); const mime = MEDIA_MIME[ext] ?? (r.type === REL_AUDIO ? 'audio/mpeg' : 'video/mp4'); v = { src: `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`, mime, file: p.replace(/^.*\//, '') }; byPath.set(p, v); }
+      mf.set(r.id, v);
+    }
+    c.mediaFiles.set(part, mf);
   };
   // master
   const masterXml = await text(masterPart);
@@ -377,10 +543,16 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const clrMap: Record<string, string> = {};
   const cm = masterEl ? kid(masterEl, 'clrMap') : null;
   if (cm) for (const a of Array.from(cm.attributes)) clrMap[a.name] = a.value;
+  c.d.clrMap = clrMap;
   const masterTree = masterEl ? kid(kid(masterEl, 'cSld'), 'spTree') : null;
   const masterPh = phDefs(c, masterTree, []);
   const titleStyle = masterEl?.getElementsByTagNameNS('*', 'titleStyle')[0];
   const bodyStyle = masterEl?.getElementsByTagNameNS('*', 'bodyStyle')[0];
+  c.ts.title = titleStyle ?? null; c.ts.body = bodyStyle ?? null; c.ts.other = masterEl?.getElementsByTagNameNS('*', 'otherStyle')[0] ?? null;
+  c.masterPhs = phEls(masterTree);
+  await loadImages(masterPart, masterRels);
+  const masterDeco = readDeco(c, masterPart, masterTree);
+  const masterBgCss = bgCssOf(c, masterPart, kid(masterEl, 'cSld'));
   const lvl1 = (st?: Element) => st?.getElementsByTagNameNS('*', 'lvl1pPr')[0];
   const defRPr = (st?: Element) => lvl1(st)?.getElementsByTagNameNS('*', 'defRPr')[0];
   const titleColor = colorOf(kid(defRPr(titleStyle) ?? null, 'solidFill'), theme, clrMap) ?? '#' + theme.colors[clrMap.tx1 ?? 'dk1'];
@@ -396,6 +568,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const layouts: Layout[] = [];
   const layoutParts: Record<string, string> = {};
   const layoutPhMap = new Map<string, PhDef[]>();
+  const layoutElMap = new Map<string, PhEl[]>();
   const LK: Record<string, LayoutKind> = { title: 'title', obj: 'content', tx: 'content', secHead: 'section', twoObj: 'two', twoTxTwoObj: 'compare', twoColTx: 'two', titleOnly: 'titleOnly', blank: 'blank', picTx: 'picture', objTx: 'content', vertTx: 'content', vertTitleAndTx: 'content' };
   const masterLayoutRels = masterRels.filter((r) => r.type === REL('slideLayout'));
   let footerText = '';
@@ -409,6 +582,11 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     const defs = phDefs(c, tree, masterPh);
     const id = part.replace(/^.*\//, '').replace(/\.xml$/, '');
     layoutParts[id] = part; layoutPhMap.set(id, defs);
+    await loadImages(part, readRels(await text(relsPath(part))));
+    const lEls = phEls(tree); layoutElMap.set(id, lEls);
+    const deco = [...(at(el, 'showMasterSp') === '0' ? [] : masterDeco), ...readDeco(c, part, tree)];
+    const lbg = bgCssOf(c, part, kid(el, 'cSld')) ?? masterBgCss;
+    const phRich: NonNullable<Layout['phRich']> = {};
     const ph: Ph[] = [];
     let bodies = 0;
     for (const d of defs) {
@@ -420,11 +598,12 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
       const titleSz = defRPr(titleStyle) ? (atn(defRPr(titleStyle)!, 'sz') ?? 4400) / 100 : 44;
       const bodySz = defRPr(bodyStyle) ? (atn(defRPr(bodyStyle)!, 'sz') ?? 2800) / 100 : 28;
       ph.push({ type, ...g, size: Math.round((d.size ?? (k === 'title' ? titleSz : bodySz)) * scale * 12700), align: d.align === 'center' ? 'center' : 'left' });
+      if (type !== 'pic') phRich[type] = templateRich(phOpts(c, part, d.type, matchPh(lEls, d.type, d.idx)));
     }
     const kind = LK[at(el, 'type') ?? ''] ?? 'custom';
     const hf = kid(el, 'hf');
     const showFooter = defs.some((d) => d.type === 'ftr' || d.type === 'sldNum' || d.type === 'dt') && at(hf, 'ftr') !== '0';
-    layouts.push({ id, name: at(kid(kid(el, 'cSld'), 'spTree') ? kid(el, 'cSld') : null, 'name') || LAYOUT_NAMES[kind] || id, kind, ph, showFooter, hideBg: at(el, 'showMasterSp') === '0' ? true : undefined });
+    layouts.push({ id, name: at(kid(kid(el, 'cSld'), 'spTree') ? kid(el, 'cSld') : null, 'name') || LAYOUT_NAMES[kind] || id, kind, ph, showFooter, hideBg: at(el, 'showMasterSp') === '0' ? true : undefined, ...(deco.length ? { deco } : {}), ...(lbg ? { bgCss: lbg } : {}), phRich });
   }
   // slides theo thứ tự sldIdLst
   const slides: SlideT[] = [];
@@ -451,11 +630,19 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     const s: SlideT = { id: uid(), layout: layoutId, title: '', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition(), part };
     if (at(el, 'show') === '0') s.hidden = true;
     const tree = kid(kid(el, 'cSld'), 'spTree');
-    const idMap = tree ? readShapes(c, part, tree, layoutPhMap.get(layoutId) ?? [], rels, s, clrMap) : new Map<string, string>();
+    const idMap = tree ? readShapes(c, part, tree, layoutPhMap.get(layoutId) ?? [], rels, s, clrMap, layoutElMap.get(layoutId) ?? []) : new Map<string, string>();
+    const sbg = bgCssOf(c, part, kid(el, 'cSld')); if (sbg) s.bgCss = sbg;
     // chân trang riêng của slide
     if (tree) for (const sp of kids(tree, 'sp')) { const ph = sp.getElementsByTagNameNS('*', 'ph')[0]; if (ph && at(ph, 'type') === 'ftr') { anyFtr = true; const t = textOf(kid(sp, 'txBody')).text; if (t && !footerText) footerText = t; } if (ph && at(ph, 'type') === 'dt') { anyDt = true; const fld = sp.getElementsByTagNameNS('*', 'fld')[0]; if (!fld) dateAuto = false; } if (ph && at(ph, 'type') === 'sldNum') anyNum = true; }
     const { tr, raw } = transitionOf(el); s.transition = tr; s.trRaw = raw; s.trOrig = JSON.stringify(tr);
     const { anims, raw: tRaw } = animsOf(el, idMap); s.anims = anims; s.timingRaw = tRaw; s.animsOrig = JSON.stringify(anims.map((a) => ({ ...a, id: '' })));
+    if (s.shapes.some((x) => x.media)) {
+      // tùy chọn phát của video/âm thanh (p:timing) như PowerPoint; không có nút phương tiện thì là Khi bấm vào
+      const mt = readMediaTiming(kid(el, 'timing') ?? undefined);
+      for (const [spid, o] of mt) { const sh = s.shapes.find((x) => x.id === idMap.get(spid)); if (sh?.media) Object.assign(sh.media, o); }
+      for (const sh of s.shapes) if (sh.media) { if (!Array.from(mt.keys()).some((k) => idMap.get(k) === sh.id)) sh.media.start = 'click'; sh.media.orig = mediaPartPrint(sh.media, sh.src); }
+      s.mediaOrig = mediaTimingSig(s.shapes);
+    }
     const bgS = kid(kid(el, 'cSld'), 'bg'); if (bgS) s.bgRaw = ser(bgS);
     s.notes = await noteOf(part, rels);
     const cms = await commentsOf(part, rels); if (cms.length) { s.comments = cms; s.cmtOrig = JSON.stringify(cms); }

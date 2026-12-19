@@ -1,16 +1,20 @@
+import { fmtShortcut } from './shortcuts';
 import { ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { Cmd, Group, GroupItem, Tab } from './types';
 import { useMenu } from './Menu';
 
 function CmdView({ c }: { c: Cmd }) {
-  const title = [c.tip ?? c.label, c.shortcut && `(${c.shortcut})`].filter(Boolean).join(' ');
+  const title = [c.tip ?? c.label, c.shortcut && `(${fmtShortcut(c.shortcut)})`].filter(Boolean).join(' ');
   if (c.size === 'select') {
-    return (
+    const s = (
       <select
         className="rb-select"
         style={{ width: c.width ?? 120 }}
         value={c.value}
         title={title}
+        aria-label={c.label}
+        disabled={c.disabled}
         onChange={(e) => c.onChange?.(e.target.value)}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -18,6 +22,22 @@ function CmdView({ c }: { c: Cmd }) {
           <option key={o}>{o}</option>
         ))}
       </select>
+    );
+    if (!c.labeled) return s;
+    // có nhãn như nhóm Co giãn vừa trang của Excel: biểu tượng + "Chiều rộng:" + danh sách
+    const I = c.icon;
+    return <label className="rb-sel-l" title={title}>{I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>{s}</label>;
+  }
+  if (c.size === 'input') return <InputCmd c={c} title={title} />;
+  if (c.size === 'stepper') {
+    const step = (d: '-1' | '+1') => () => c.onChange?.(d);
+    return (
+      <span className={'rb-step' + (c.disabled ? ' disabled' : '')} title={title}>
+        <span className="rb-step-l">{c.label}</span>
+        <button className="rb-step-b" aria-label={c.label + ': giảm'} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={step('-1')}>−</button>
+        <b className="rb-step-v">{c.value}</b>
+        <button className="rb-step-b" aria-label={c.label + ': tăng'} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={step('+1')}>+</button>
+      </span>
     );
   }
   const Icon = c.icon;
@@ -27,10 +47,12 @@ function CmdView({ c }: { c: Cmd }) {
     <button
       className={cls}
       title={title}
+      aria-label={c.size === 'icon' ? c.label : undefined}
       disabled={c.disabled}
       // giữ vùng chọn trong trang soạn thảo khi bấm lệnh
       onMouseDown={(e) => e.preventDefault()}
       onClick={c.onClick}
+      onDoubleClick={c.onDoubleClick}
     >
       {Icon && (
         <span className="rb-ic">
@@ -38,8 +60,57 @@ function CmdView({ c }: { c: Cmd }) {
           {c.swatch && <i className="swatch" style={{ background: c.swatch }} />}
         </span>
       )}
+      {!Icon && c.glyph && <span className="rb-ic rb-glyph" aria-hidden="true">{c.glyph}</span>}
       {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
     </button>
+  );
+}
+
+/** ô nhập chữ trên Ribbon (vd. Thiết kế bảng › Tên bảng): Enter hoặc rời ô thì áp dụng, Esc trả lại giá trị cũ */
+function InputCmd({ c, title }: { c: Cmd; title: string }) {
+  const [v, setV] = useState(c.value ?? '');
+  const skip = useRef(false);
+  useEffect(() => setV(c.value ?? ''), [c.value]);
+  const I = c.icon;
+  const done = () => { if (skip.current) { skip.current = false; return; } if (v !== (c.value ?? '')) c.onChange?.(v); };
+  return (
+    <label className="rb-sel-l rb-inp" title={title}>
+      {I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>
+      <input className="rb-input" style={{ width: c.width ?? 110 }} value={v} aria-label={c.label} disabled={c.disabled}
+        onChange={(e) => setV(e.target.value)} onBlur={done} onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); if (e.key === 'Escape') { skip.current = true; setV(c.value ?? ''); (e.currentTarget as HTMLInputElement).blur(); } }} />
+    </label>
+  );
+}
+
+/** thư viện trên Ribbon (Kiểu ô, Kiểu bảng…): rê chuột xem trước; nút ▾ mở toàn bộ thư viện */
+function GalleryView({ it }: { it: Extract<GroupItem, { type: 'gallery' }> }) {
+  const m = useMenu();
+  const box = useRef<HTMLDivElement>(null);
+  const on = useRef<number | null>(null);
+  const leave = () => { if (on.current !== null) { it.entries[on.current]?.hover?.(false); on.current = null; } };
+  useEffect(() => leave, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={'rb-gal-wrap' + (it.cls ? ' ' + it.cls : '')}>
+      <div className="rb-gallery" ref={box} style={{ width: it.width }} onMouseLeave={leave}>
+        {it.entries.map((e, i) => (
+          <button
+            key={e.label + i}
+            className={'gal-item' + (e.active ? ' on' : '')}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onMouseEnter={() => { if (on.current !== i) { leave(); if (e.hover) { on.current = i; e.hover(true); } } }}
+            onClick={() => { leave(); e.onClick?.(); }}
+            onContextMenu={e.onContext ? (ev) => { ev.preventDefault(); e.onContext!(ev); } : undefined}
+            title={e.title}
+            aria-label={e.title ?? e.label}
+          >
+            {e.preview ?? <span style={e.style}>{e.label}</span>}
+          </button>
+        ))}
+      </div>
+      {it.more && <button className="rb-gal-more" title="Thêm" aria-label="Thêm kiểu" onMouseDown={(ev) => ev.preventDefault()} onClick={() => box.current && m.openBelow(box.current, it.more!(), it.moreCols)}><ChevronDown size={12} /></button>}
+      {m.node}
+    </div>
   );
 }
 
@@ -62,7 +133,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
           {icon}
           {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
         </button>
-        <button className="rb-caret" title={title + ' – tùy chọn'} onMouseDown={(e) => e.preventDefault()} onClick={open}>
+        <button className="rb-caret" title={c.label + ' – tùy chọn'} onMouseDown={(e) => e.preventDefault()} onClick={open}>
           <ChevronDown size={11} />
         </button>
         {m.node}
@@ -83,21 +154,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
 
 function ItemView({ it }: { it: GroupItem }) {
   if (it.type === 'big') return <CmdView c={it.cmd} />;
-  if (it.type === 'gallery')
-    return (
-      <div className="rb-gallery" style={{ width: it.width }}>
-        {it.entries.map((e) => (
-          <button
-            key={e.label}
-            className={'gal-item' + (e.active ? ' on' : '')}
-            onMouseDown={(ev) => ev.preventDefault()}
-            onClick={e.onClick}
-          >
-            {e.preview ?? <span style={e.style}>{e.label}</span>}
-          </button>
-        ))}
-      </div>
-    );
+  if (it.type === 'gallery') return <GalleryView it={it} />;
   return (
     <div className="rb-stack">
       {it.rows.map((row, i) => (
@@ -123,8 +180,11 @@ function GroupView({ g }: { g: Group }) {
         {g.label}
         {g.launcher && (
           <button className="rb-launch" title={`Mở hộp thoại ${g.label}`} onMouseDown={(e) => e.preventDefault()} onClick={g.launcher}>
-            <svg width="9" height="9" viewBox="0 0 9 9">
-              <path d="M1 1h7v7M8 8L2.5 2.5M8 4.5V8H4.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            {/* biểu tượng mở hộp thoại kiểu Office: góc khung + mũi tên chéo xuống phải */}
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="square">
+              <path d="M1.5 8V1.5H8" />
+              <path d="M4.5 4.5L10 10" />
+              <path d="M10.5 5.8V10.5H5.8" strokeLinejoin="miter" />
             </svg>
           </button>
         )}
@@ -150,7 +210,7 @@ export function flattenCommands(tabs: Tab[]): { cmd: Cmd; tab: Tab; group: Group
     for (const group of tab.groups)
       for (const it of group.items) {
         const add = (cmd: Cmd) => {
-          if (cmd.size === 'select') return;
+          if (cmd.size === 'select' || cmd.size === 'input' || cmd.size === 'stepper') return;
           if (cmd.onClick || !cmd.menu) out.push({ cmd, tab, group });
           // các mục trong menu cũng tìm được bằng ô tìm lệnh
           if (cmd.menu && typeof cmd.menu !== 'function')

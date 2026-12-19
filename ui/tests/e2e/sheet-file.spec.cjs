@@ -34,7 +34,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.waitForSelector('.doc-tab:has-text("•")');
   expect.match(await page.$eval('.save-state', (e) => e.textContent), /Chưa lưu/);
   step('Ctrl+S → tải xuống tệp đã lưu; openpyxl đọc lại được');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'sample1-e2e.xlsx'); await dl.saveAs(saved);
   const info = execFileSync('python3', ['-I', '-c', `
 import sys, json
