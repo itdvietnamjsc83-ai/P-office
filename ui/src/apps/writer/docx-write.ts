@@ -28,6 +28,8 @@ type RunFmt = { b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean;
 type Ctx = {
   /** đề mục chưa có dấu trang _Toc → tên dấu trang mục lục tạo khi lưu (liên kết + PAGEREF của dòng mục lục như Word) */
   tocBm?: Map<Element, string>;
+  /** dòng bỏ khỏi từng mục lục (theo thứ tự mục lục trong thân) – ghi w:docVar để mở lại vẫn giữ */
+  tocSkips?: string[][];
   /** <br> giữ chỗ cuối đoạn (trình duyệt cần để dòng trống có chiều cao) – không ghi thành w:br */
   skipBr?: Set<Node>;
   m: DocxModel;
@@ -609,10 +611,28 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);
 }
 
+/** Tên biến tài liệu (w:docVar) giữ các dòng người dùng bỏ khỏi mục lục – Word giữ nguyên biến này khi lưu lại */
+export const TOC_SKIP_VAR = 'POfficeTocSkip';
+/** Đặt/xóa một w:docVar trong settings.xml, đúng thứ tự lược đồ (docVars đứng sau w:compat) */
+export function putDocVar(s: string, name: string, val: string | null): string {
+  s = s.replace(new RegExp(`<w:docVar w:name="${name}"[^>]*/>`, 'g'), '').replace(/<w:docVars>\s*<\/w:docVars>|<w:docVars\/>/, '');
+  if (val == null) return s;
+  const dv = `<w:docVar w:name="${name}" w:val="${esc(val)}"/>`;
+  if (s.includes('<w:docVars>')) return s.replace('<w:docVars>', '<w:docVars>' + dv);
+  const blk = `<w:docVars>${dv}</w:docVars>`;
+  const cm = s.match(/<\/w:compat>|<w:compat\/>/);
+  if (cm) return s.replace(cm[0], cm[0] + blk);
+  for (const t of ['w:rsids', 'm:mathPr', 'w:attachedSchema', 'w:themeFontLang', 'w:clrSchemeMapping', 'w:doNotIncludeSubdocsInStats', 'w:doNotAutoCompressPictures', 'w:forceUpgrade', 'w:captions', 'w:readModeInkLockDown', 'w:smartTagType', 'sl:schemaLibrary', 'w:shapeDefaults', 'w:doNotEmbedSmartTags', 'w:decimalSymbol', 'w:listSeparator']) {
+    const m = new RegExp(`<${t}[\\s/>]`).exec(s);
+    if (m) return s.slice(0, m.index) + blk + s.slice(m.index);
+  }
+  return s.replace('</w:settings>', blk + '</w:settings>');
+}
 /* ---------- khối ---------- */
 function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
   const instr = toc.getAttribute('data-instr') ?? `TOC \\o "1-${toc.getAttribute('data-toc') ?? 3}" \\h \\z \\u`;
-  const rows = Array.from(toc.querySelectorAll('.toc-row')) as HTMLElement[];
+  if (!toc.hasAttribute('data-tof') && !/\\c\b/.test(instr)) { let sk: string[] = []; try { sk = JSON.parse(toc.getAttribute('data-cfg') ?? '{}').skip ?? []; } catch { /* không có */ } (c.tocSkips ??= []).push(sk); }
+  const rows = Array.from(toc.querySelectorAll('.toc-row:not(.off)')) as HTMLElement[]; // đang Sửa mục lục: dòng đã bỏ không ghi
   const head = toc.querySelector('.toc-h');
   if (head) out.push(`<w:p><w:pPr><w:pStyle w:val="TOCHeading"/>${(head as HTMLElement).style.textAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr>${runXml(head.textContent ?? '', { b: true })}</w:p>`);
   const begin = `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${esc(instr)} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
@@ -1090,6 +1110,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
     s = s.replace(/(<w:settings[^>]*>)/, `$1${settingsFlags}`);
     c.parts['word/settings.xml'] = s;
   } else c.parts['word/settings.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS_DECL}>${settingsFlags}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr></w:settings>`;
+  c.parts['word/settings.xml'] = putDocVar(c.parts['word/settings.xml'], TOC_SKIP_VAR, c.tocSkips?.some((x) => x.length) ? JSON.stringify(c.tocSkips) : null);
   if (!zip.file('word/fontTable.xml')) c.parts['word/fontTable.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:fonts ${NS_DECL}><w:font w:name="Times New Roman"><w:panose1 w:val="02020603050405020304"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Calibri"><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font></w:fonts>`;
   // footnotes.xml mới cần quan hệ ngay cả khi giữ nguyên
   // --- docProps ---

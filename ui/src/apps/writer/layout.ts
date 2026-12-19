@@ -118,6 +118,10 @@ export interface PaginateOpts {
   from?: HTMLElement | null;
   /** khối cuối cùng bị sửa (chỉ hội tụ – giữ bố cục cũ – ở phía sau khối này) */
   to?: HTMLElement | null;
+  /** lề đối xứng (trang trái/phải): section đánh số lại từ N phải bắt đầu ở trang cùng phía với số N – Word chèn trang trắng khi in/xuất PDF */
+  mirror?: boolean;
+  /** số trang bắt đầu lại của section thứ k (null = đánh số tiếp) */
+  secRestart?: (k: number) => number | null;
 }
 let composing = false;
 /** Đang gõ bộ gõ (IME): không chèn/xóa nút trong đoạn để không làm hỏng ký tự đang ghép */
@@ -457,7 +461,11 @@ export function syncCspRules(root: ParentNode) {
 export function markBlankNumbered(root: ParentNode) {
   root.querySelectorAll<HTMLElement>(':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
     const blank = !el.textContent && !el.querySelector('img,svg,table,canvas,.kobj,.eq');
-    if (blank !== el.hasAttribute('data-blank')) el.toggleAttribute('data-blank', blank);
+    if (blank === el.hasAttribute('data-blank')) return;
+    // thụt treo (text-indent âm): số thả nổi lùi ra bằng đúng khoảng treo, dòng bỏ thụt → số đứng chỗ cũ, con trỏ ngay sau số
+    if (blank) { const ti = parseFloat(getComputedStyle(el).textIndent) || 0; if (ti) el.style.setProperty('--bti', ti + 'px'); }
+    else el.style.removeProperty('--bti');
+    el.toggleAttribute('data-blank', blank);
   });
 }
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
@@ -737,6 +745,11 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       if (brk === 'sec-even' || brk === 'sec-odd') {
         const want = brk === 'sec-even' ? 0 : 1;
         while ((target + o.startNum) % 2 !== want) target++;
+      }
+      // lề đối xứng: trang có số lẻ là trang phải (trang thứ 1, 3, 5… của tờ in) – section đánh số lại mà rơi sai phía thì chừa một trang trắng
+      if (brk === 'sec-next' && o.mirror) {
+        const n = o.secRestart?.((secIdx.get(el) ?? 0) + 1);
+        if (n != null) while (((target + o.startNum) % 2 === 1) !== (n % 2 === 1)) target++;
       }
       if (brk.startsWith('sec')) startSec(target, (secIdx.get(el) ?? 0) + 1); // trang sau dấu ngắt: khổ giấy, lề của section mới
       const next = blocks[i + 1];

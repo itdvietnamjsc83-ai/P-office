@@ -155,6 +155,16 @@ export type ParaSpec = {
   before: number; after: number; ls: 'single' | '1.5' | 'double' | 'atleast' | 'exact' | 'multiple'; at: number; noSpaceSame: boolean;
   widow: boolean; keep: boolean; keepLines: boolean; pbb: boolean; noLn: boolean; noHyph: boolean;
 };
+/** Khoảng cách trước đoạn thật của đoạn: đoạn bị chia trang đẩy sang trang sau (data-push) mang lề trên tạm = khoảng đệm tới đầu
+ *  trang → gỡ tạm khoảng đệm để đọc lề gốc (theo kiểu/CSS), rồi trả lại ngay */
+function ownMarginTop(b: HTMLElement): number {
+  if (b.dataset.push === undefined) return parseFloat(getComputedStyle(b).marginTop) || 0;
+  const cur = b.style.marginTop, push = b.dataset.push;
+  b.style.marginTop = b.dataset.omt ?? ''; delete b.dataset.push;
+  const v = parseFloat(getComputedStyle(b).marginTop) || 0;
+  b.dataset.push = push; b.style.marginTop = cur;
+  return v;
+}
 export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
   const cs = b ? getComputedStyle(b) : null;
   const ti = cs ? parseFloat(cs.textIndent) : 0;
@@ -180,7 +190,7 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     mirror: b?.dataset.mirror === '1',
     special: li ? (li.text - li.num > li.numW + 8 ? 'hanging' : 'none') : ti > 0.5 ? 'first' : ti < -0.5 ? 'hanging' : 'none',
     by: li ? +((li.text - li.num > li.numW + 8 ? li.text - li.num : 1.27 * MM * 10) / MM / 10).toFixed(2) : ti ? +(Math.abs(ti) / MM / 10).toFixed(2) : 1.27,
-    before: cs ? Math.round((parseFloat(cs.marginTop) * 72) / 96) : 0,
+    before: b && cs ? Math.round((ownMarginTop(b) * 72) / 96) : 0,
     after: cs ? Math.round((parseFloat(cs.marginBottom) * 72) / 96) : 6,
     ls: lw === 1 ? 'single' : lw === 1.5 ? '1.5' : lw === 2 ? 'double' : least ? 'atleast' : lh.endsWith('pt') ? 'exact' : 'multiple',
     at: lw ?? (least ? +least[1] : lh.endsWith('pt') ? parseFloat(lh) : 1.25),
@@ -236,6 +246,7 @@ export function applyPara(b: HTMLElement, st: ParaSpec, MM = 96 / 25.4) {
   if (b.tagName !== 'LI') b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
   b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
   if (b.tagName !== 'LI') setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
+  if (b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } // chia trang tính lại khoảng đẩy theo lề mới
   b.style.marginTop = st.before + 'pt';
   b.style.marginBottom = st.after + 'pt';
   b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : lhCss(st.at);
@@ -588,7 +599,11 @@ export type TocLevel = { size: number; bold: boolean; italic: boolean; upper: bo
 /** ps: mục lục đọc từ tệp Word – định dạng mỗi cấp theo kiểu đoạn TOC n của tệp (data-ps), không dùng lv (lv chỉ để hộp Tùy chỉnh hiện gần đúng) */
 export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: number; nums: boolean; pages: boolean; rightPages: boolean; leader: 'dots' | 'dash' | 'line' | 'none'; font: string; lv: TocLevel[]; ps?: string[];
   /** mục lục theo kiểu (trường TOC \\t của Word): kiểu → cấp; outline = có lấy cả đề mục (\\o) */
-  tsty?: { id: string; l: number }[]; outline?: boolean };
+  tsty?: { id: string; l: number }[]; outline?: boolean;
+  /** dòng người dùng bỏ khỏi mục lục (Sửa mục lục): khóa "cấp|chữ đề mục" – giữ qua mỗi lần mục lục tự cập nhật */
+  skip?: string[] };
+/** Khóa một dòng mục lục để ghi nhớ dòng đã bỏ: cấp + chữ đề mục (bỏ khoảng trắng thừa) */
+export const tocKey = (l: number, text: string) => `${l}|${text.replace(/\s+/g, ' ').trim()}`;
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
 export const tocLevel = (cfg: TocCfg, l: number): TocLevel => cfg.lv[l - 1] ?? { ...cfg.lv[cfg.lv.length - 1], indent: Math.round((cfg.lv[cfg.lv.length - 1].indent + 0.6 * (l - cfg.lv.length)) * 100) / 100, before: 0 };
 const L = (size: number, bold: boolean, italic: boolean, upper: boolean, indent: number, before: number): TocLevel => ({ size, bold, italic, upper, indent, before });
@@ -602,20 +617,25 @@ export const TOC_PRESETS: { name: string; cfg: TocCfg }[] = [
 export const DEFAULT_TOC = TOC_PRESETS[0].cfg;
 const escH = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Dựng HTML mục lục từ cấu hình và danh sách đề mục; mọi định dạng nằm ngay trong mục lục. */
-export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: string; page: string; i: number }[]) {
+export function tocHtml(cfg: TocCfg, rows: { l: number; num: string; text: string; page: string; i: number }[], edit = false) {
   const head = cfg.title ? `<div class="toc-h" style="text-align:${cfg.titleAlign}">${escH(cfg.title)}</div>` : '';
-  const body = rows.filter((r) => r.l <= cfg.levels).map((r) => {
+  // Sửa mục lục: dòng đã bỏ vẫn hiện (mờ, gạch ngang) để khôi phục được; thoát chế độ sửa thì ẩn hẳn
+  const skip = new Set(cfg.skip ?? []);
+  const bar = edit ? `<div class="toc-bar"><span>Bấm vào dòng để bỏ hoặc khôi phục (Shift+bấm: cả loạt dòng liền nhau)</span><button type="button" data-act="all">Khôi phục tất cả</button><button type="button" data-act="done">Xong</button></div>` : '';
+  const body = rows.filter((r) => r.l <= cfg.levels).filter((r) => edit || !skip.has(tocKey(r.l, r.text))).map((r) => {
+    const k = tocKey(r.l, r.text);
+    const ex = edit ? `${skip.has(k) ? ' off' : ''}" data-k="${escH(k).replace(/"/g, '&quot;')}` : '';
     const v = tocLevel(cfg, r.l);
     const ps = cfg.ps?.length ? cfg.ps[Math.min(r.l, cfg.ps.length) - 1] : undefined;
     if (ps !== undefined) {
       const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
-      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
     }
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `<span class="toc-d ${cfg.leader}"></span><span class="toc-p">${r.page}</span>` : '';
-    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
   }).join('');
-  return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${head}${body || '<div class="muted">Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).</div>'}</div>`;
+  return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${bar}${head}${body || '<div class="muted">Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).</div>'}</div>`;
 }
 export function readTocCfg(el: HTMLElement): TocCfg {
   try { const c = JSON.parse(el.dataset.cfg ?? ''); if (c && c.lv) return c; } catch { /* dùng mặc định */ }

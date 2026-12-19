@@ -177,6 +177,19 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .toc-row .toc-d.line { border-bottom: 1px solid #475569; }
 .toc-row.inline .toc-d { flex: none; width: 10px; border: 0; }
 .toc-row .toc-p { flex: none; }
+/* Sửa mục lục (menu chuột phải): bấm dòng để bỏ/khôi phục; dòng đã bỏ mờ, gạch ngang – thoát chế độ sửa thì ẩn hẳn */
+.toc[data-tedit] { outline: 1.5px dashed var(--accent, #3C81B5); outline-offset: 3px; }
+.toc[data-tedit] .toc-row { cursor: pointer; position: relative; border-radius: 3px; }
+.toc[data-tedit] .toc-row:hover { background: rgba(60, 129, 181, .12); }
+.toc[data-tedit] .toc-row::before { content: '×'; position: absolute; left: -22px; width: 16px; text-align: center; color: #b42318; font: 600 14px/1 system-ui, sans-serif; top: 50%; translate: 0 -50%; opacity: 0; }
+.toc[data-tedit] .toc-row:hover::before { opacity: 1; }
+.toc[data-tedit] .toc-row.off { opacity: .45; text-decoration: line-through; }
+.toc[data-tedit] .toc-row.off::before { content: '↺'; color: #15803d; opacity: 1; }
+.toc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; padding: 4px 8px; border-radius: 4px; background: #eef5fb; color: #1e3a52; font: 12px/1.4 system-ui, sans-serif; text-indent: 0; }
+.toc-bar span { flex: 1; min-width: 160px; }
+.toc-bar button { font: inherit; padding: 2px 10px; border: 1px solid #9fbcd6; border-radius: 4px; background: #fff; color: inherit; cursor: pointer; }
+.toc-bar button[data-act="done"] { background: var(--accent, #3C81B5); border-color: transparent; color: #fff; }
+@media print { .toc-bar { display: none; } }
 .caption { text-align: center !important; font-style: italic; font-size: 11pt; }
 .footnotes { border-top: 1px solid #94a3b8; width: 40%; margin-top: 10mm; padding-top: 4px; font-size: 10pt; }
 .footnotes div { outline: none; }
@@ -899,7 +912,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed p[data-ctx="1"]:has(+ p[data-ctx="1"]) { margin-bottom: 0; }
 .hnum .body-ed h1::before, .hnum .body-ed h2::before, .hnum .body-ed h3::before { margin-right: 2px; }
 /* đề mục/đoạn đánh số còn rỗng: số thả nổi → con trỏ nháy ngay sau số (bấm chuột sau số cũng vào đúng chỗ) như Word */
-.ed [data-blank]::before { float: left; }
+.ed [data-blank]::before { float: left; margin-left: var(--bti, 0px); }
+.ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }
 .fd-col > label { font-size: 12px; color: var(--muted); }
