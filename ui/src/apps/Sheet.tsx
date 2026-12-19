@@ -4437,10 +4437,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const fzR = r < fr.r && offs.top[r] !== undefined, fzC = !cross && c < fr.c && offs.left[c] !== undefined;
     if (fzR) { st.position = 'sticky'; st.top = offs.top[r]; }
     if (fzC) { st.position = 'sticky'; st.left = offs.left[c]; }
-    // thứ tự lớp như Excel: ô cố định theo hàng (4) đè ô cố định theo cột đang cuộn dọc (1); ô ở cả hai (5); tiêu đề hàng/cột trên cùng
-    if (fzR || fzC) st.zIndex = fzR && fzC ? 5 : fzR ? 4 : 1;
+    // thứ tự lớp như Excel: ô cố định theo hàng (4) đè ô cố định theo cột đang cuộn dọc (1); ô ở cả hai (6); ô có chữ tràn cao hơn một bậc để chữ
+    // nằm trên các ô trống bên phải (ô cố định là lớp riêng, ô sau trong DOM sẽ che chữ tràn); tiêu đề hàng/cột trên cùng
+    if (fzR || fzC) st.zIndex = fzR && fzC ? 6 : fzR ? 4 : 1;
     // ô gộp vắt qua đường cố định cột: bản sao ở ngăn cố định phải đè các ô cùng hàng đang cuộn qua bên dưới
-    if (cross) { st.zIndex = fzR ? 5 : 2; if (!fzR) st.position = 'relative'; }
+    if (cross) { st.zIndex = fzR ? 6 : 2; if (!fzR) st.position = 'relative'; }
     return st;
   };
   const clip0 = clip && clip.sheet === active ? clip.rect : null;
@@ -4595,7 +4596,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     title={cell?.note}
                     data-a={a}
                     onMouseLeave={cell?.cmt ? () => cmtHover(a, false) : undefined}
-                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(ovW && c < fr.c ? { zIndex: r < fr.r ? 5 : 2 } : null), ...rfBox(r, c) })}
+                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 2 } : null), ...rfBox(r, c) })}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       if (drawBd && !editing && bdDown(e, r, c)) return;

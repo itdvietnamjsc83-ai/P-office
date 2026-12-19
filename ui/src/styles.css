@@ -2376,6 +2376,8 @@ html[data-ff='phone'] .bs-main { padding: 12px; }
 .nav-list button.drop-after { box-shadow: inset 0 -2px 0 var(--acc); }
 /* chữ dài không xuống dòng tràn sang ô trống bên phải như Excel */
 .cells td.ov-cell { overflow: visible; z-index: 1; text-overflow: clip; }
+/* ô cố định có chữ tràn: bỏ khung cắt của ô cố định (WebKit dùng clip-path) để chữ hiện sang các ô trống bên phải */
+.cells td.frz.ov-cell { overflow: visible; clip-path: none; }
 .ov-span { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 5px; box-sizing: border-box; pointer-events: none; white-space: nowrap; overflow: hidden; }
 
 /* Ô gộp vắt qua đường cố định cột: ô chạy theo ngăn cuộn, phần ở ngăn cố định là bản sao đứng yên (dời theo --sl) */
