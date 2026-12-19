@@ -30,6 +30,8 @@ type Ctx = {
   tocBm?: Map<Element, string>;
   /** dòng bỏ khỏi từng mục lục (theo thứ tự mục lục trong thân) – ghi w:docVar để mở lại vẫn giữ */
   tocSkips?: string[][];
+  /** nhóm Đánh số lại của đoạn đánh số theo kiểu: kiểu, cấp, số bắt đầu */
+  nrg?: Map<string, { style: string; lvl: number; start: number }>;
   /** <br> giữ chỗ cuối đoạn (trình duyệt cần để dòng trống có chiều cao) – không ghi thành w:br */
   skipBr?: Set<Node>;
   m: DocxModel;
@@ -309,7 +311,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   if (o.style) x += `<w:pStyle w:val="${esc(o.style)}"/>`;
   // thứ tự phần tử theo lược đồ CT_PPr: pStyle, keepNext, keepLines, pageBreakBefore, …, numPr, …, pBdr, shd, tabs, …, spacing, ind, contextualSpacing, …, jc
   // đoạn tắt đánh số của kiểu (numId 0) giữ nguyên khi lưu
-  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : el?.hasAttribute('data-nonum') ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : '';
+  // đoạn đánh số theo kiểu sau chỗ Đánh số lại: numId tạm @@NRG<nhóm>@@, thay bằng w:num mới (startOverride) khi đã biết numId của kiểu
+  const nrg = el && o.numId === undefined && o.style && el.dataset.nrg ? el.dataset.nrg : undefined;
+  if (nrg && el!.dataset.nstart !== undefined) (c.nrg ??= new Map()).set(nrg, { style: o.style!, lvl: +(el!.dataset.nlv ?? 0), start: parseInt(el!.dataset.nstart, 10) || 1 });
+  const num = o.numId !== undefined ? `<w:numPr><w:ilvl w:val="${o.ilvl ?? 0}"/><w:numId w:val="${o.numId}"/></w:numPr>` : nrg ? `<w:numPr><w:ilvl w:val="${el!.dataset.nlv ?? 0}"/><w:numId w:val="@@NRG${nrg}@@"/></w:numPr>` : el?.hasAttribute('data-nonum') ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : '';
   const st = el?.style;
   if (!el) x += num;
   if (el) {
@@ -611,6 +616,38 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   out.push(`<w:tbl>${tblPr}${tblGrid}${trs.join('')}</w:tbl>`);
 }
 
+/** Thay numId tạm @@NRGn@@ bằng w:num mới cùng abstractNum với danh sách của kiểu, kèm startOverride (Đánh số lại như Word) */
+function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: string) {
+  const ph = /@@NRG([^@]+)@@/g;
+  const parts = Object.keys(c.parts).filter((p) => /^word\/(document|header[^/]*|footer[^/]*)\.xml$/.test(p) && c.parts[p].includes('@@NRG'));
+  if (!parts.length) return;
+  const sty = c.parts['word/styles.xml'] ?? '';
+  let numX = c.parts['word/numbering.xml'] ?? numOrig ?? '';
+  if (!numX) return;
+  const styleNumId = (id: string): string | undefined => {
+    for (let k = 0, cur: string | undefined = id; k < 8 && cur; k++) {
+      if (styleNums[cur] !== undefined) return String(styleNums[cur]);
+      const m = new RegExp(`<w:style\\b[^>]*w:styleId="${cur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>([\\s\\S]*?)</w:style>`).exec(sty);
+      if (!m) return undefined;
+      const n = /<w:numId w:val="(\d+)"/.exec(m[1]); if (n) return n[1];
+      cur = /<w:basedOn w:val="([^"]+)"/.exec(m[1])?.[1];
+    }
+    return undefined;
+  };
+  const absOf = (numId: string) => new RegExp(`<w:num w:numId="${numId}"[^>]*>\\s*<w:abstractNumId w:val="(\\d+)"`).exec(numX)?.[1];
+  let next = Math.max(c.nextNum, ...Array.from(numX.matchAll(/w:numId="(\d+)"/g), (m) => +m[1] + 1));
+  const ids = new Map<string, string>();
+  for (const [g, r] of c.nrg ?? []) {
+    const sid = styleNumId(r.style); const a = sid ? absOf(sid) : undefined;
+    if (!a) continue;
+    const id = String(next++);
+    numX = numX.replace(/<\/w:numbering>\s*$/, `<w:num w:numId="${id}"><w:abstractNumId w:val="${a}"/><w:lvlOverride w:ilvl="${r.lvl}"><w:startOverride w:val="${r.start}"/></w:lvlOverride></w:num></w:numbering>`);
+    ids.set(g, id);
+  }
+  c.parts['word/numbering.xml'] = numX;
+  // nhóm không tìm được danh sách (kiểu mất đánh số) → bỏ numPr tạm, đoạn theo kiểu như cũ
+  for (const p of parts) c.parts[p] = c.parts[p].replace(/<w:numPr><w:ilvl w:val="\d+"\/><w:numId w:val="@@NRG([^@]+)@@"\/><\/w:numPr>/g, (all, g: string) => (ids.has(g) ? all.replace(ph, ids.get(g)!) : ''));
+}
 /** Tên biến tài liệu (w:docVar) giữ các dòng người dùng bỏ khỏi mục lục – Word giữ nguyên biến này khi lưu lại */
 export const TOC_SKIP_VAR = 'POfficeTocSkip';
 /** Đặt/xóa một w:docVar trong settings.xml, đúng thứ tự lược đồ (docVars đứng sau w:compat) */
@@ -1109,7 +1146,13 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
     // các cờ này đứng đầu settings theo lược đồ; chèn sau <w:settings ...>
     s = s.replace(/(<w:settings[^>]*>)/, `$1${settingsFlags}`);
     c.parts['word/settings.xml'] = s;
-  } else c.parts['word/settings.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS_DECL}>${settingsFlags}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr></w:settings>`;
+  } else c.parts['word/settings.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS_DECL}>${settingsFlags}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  // settings trỏ tới chú thích phân cách (w:footnotePr/w:endnotePr › w:footnote id -1, 0) mà tài liệu không có footnotes.xml/endnotes.xml
+  // → Word báo "nội dung không đọc được" (Footnotes 1). Bản 1.0.9 trở về trước ghi nhầm khối này vào tài liệu mới → gỡ khi lưu lại.
+  for (const [k, part] of [['footnote', 'footnotes'], ['endnote', 'endnotes']] as const) {
+    const has = c.rels.some((r) => r.type.endsWith('/' + part)) && (!!c.parts[`word/${part}.xml`] || !!zip.file(`word/${part}.xml`));
+    if (!has) c.parts['word/settings.xml'] = c.parts['word/settings.xml'].replace(new RegExp(`<w:${k}Pr>[\\s\\S]*?</w:${k}Pr>|<w:${k}Pr/>`, 'g'), '');
+  }
   c.parts['word/settings.xml'] = putDocVar(c.parts['word/settings.xml'], TOC_SKIP_VAR, c.tocSkips?.some((x) => x.length) ? JSON.stringify(c.tocSkips) : null);
   if (!zip.file('word/fontTable.xml')) c.parts['word/fontTable.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:fonts ${NS_DECL}><w:font w:name="Times New Roman"><w:panose1 w:val="02020603050405020304"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Calibri"><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font></w:fonts>`;
   // footnotes.xml mới cần quan hệ ngay cả khi giữ nguyên
@@ -1133,7 +1176,8 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
     }
   }
   // --- gói ---
-  zip.file(docPart, documentXml);
+  c.parts[docPart] = documentXml;
+  resolveRestarts(c, styleNums, numberingXml);
   for (const [p, x] of Object.entries(c.parts)) zip.file(p, x);
   for (const md of c.media) zip.file(md.path, md.data);
   zip.file(relsPath(docPart), writeRels(c.rels));

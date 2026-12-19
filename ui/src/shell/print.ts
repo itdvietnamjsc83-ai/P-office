@@ -90,6 +90,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
 body { width: ${w}mm; }
 .po-page { width: ${w}mm; height: ${h}mm; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-after: always; break-after: page; page-break-inside: avoid; }
 .po-page:last-child { page-break-after: auto; break-after: auto; }
+/* bản sao cả thân tài liệu dịch lên theo trang: WebKit vẫn chia trang phần tràn (khoảng đẩy sang trang bị cắt, chữ lệch lên) → inline-block là khối nguyên, không bị chia */
+.po-shift { display: inline-block; width: 100%; vertical-align: top; }
 /* WebKit (macOS, Linux) làm tròn mm → px khi in: trang cao đúng bằng khổ giấy bị tràn vài phần mười điểm ảnh sinh ra trang trắng → bớt 1 mm ở mép dưới (vùng lề, không có nội dung) */
 @media print { .po-page { height: calc(${h}mm - 1mm); } }
 @media screen { body { background: #e5e7eb; width: auto; padding: 16px 0; } .po-page { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); } }

@@ -35,7 +35,7 @@ describe('Kiểu (Style)', () => {
     expect(css).toMatch(/\[data-cs="Nhanmanh"\]\{[^}]*font-style:italic/);
     expect(css).toMatch(/h1:not\(\.title\):not\(\[data-ps\]\)\{[^}]*font-size:18pt/);
     expect(css).toMatch(/counter\(ps-Dieu,decimal\)/);
-    expect(css).toMatch(/body\{counter-reset:[^}]*ps-Dieu 0/);
+    expect(css).toMatch(/body,\.po-print-doc\{counter-reset:[^}]*ps-Dieu 0/);
     expect(numSample(STYLES[2].para.num!, 3)).toBe('Điều 3.');
     expect(changedKeys(STYLES[0], { ...STYLES[0], font: { ...STYLES[0].font, size: 16 } })).toEqual(['size']);
     expect(makeStyleId('Trích yếu', all)).toBe('Trichyeu2');
