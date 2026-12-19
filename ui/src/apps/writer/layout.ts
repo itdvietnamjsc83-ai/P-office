@@ -810,7 +810,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
-      if (vb <= lim + 0.5 && vt <= lim) continue;
+      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
       if (splitOk(ri) && !minHNoSplit(rows[ri], lim - vt) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       let k = ri; while (k > 0 && !okBefore[k]) k--;
