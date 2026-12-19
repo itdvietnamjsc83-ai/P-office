@@ -2221,3 +2221,23 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .cells td.mg-cross > .mg-fz { position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; transform: translateX(var(--sl, 0px)); z-index: 2; pointer-events: none;
   border-right: 2px solid #64748b; box-sizing: border-box; }
 .cells td.mg-cross > .mg-fz > .mg-fz-in { height: 100%; display: flex; flex-direction: column; padding: 0 4px; box-sizing: border-box; }
+
+/* ===== Thẻ Danh sách (dự thảo 3.22): nút ký hiệu, ô − giá trị +, tay nắm kéo cấp ===== */
+.rb-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; font: 600 13px/1 'Segoe UI', system-ui, sans-serif; color: var(--ink, #1f2328); }
+.rb-step { display: inline-flex; align-items: center; gap: 3px; height: 24px; font-size: 12px; white-space: nowrap; }
+.rb-step-l { min-width: 84px; padding-right: 2px; }
+.rb-step-b { width: 22px; height: 22px; border: 1px solid var(--line, #d6dae0); border-radius: 4px; background: #fff; color: inherit; font-size: 14px; line-height: 1; padding: 0; cursor: pointer; }
+.rb-step-b:hover:not(:disabled) { background: #eef3f8; }
+.rb-step-v { min-width: 56px; text-align: center; font-weight: 600; }
+.rb-step.disabled { opacity: 0.45; }
+.li-grip { position: fixed; z-index: 8900; display: none; align-items: center; justify-content: center; width: 18px; height: 22px; margin: -11px 0 0 -18px; border-radius: 4px; color: var(--acc, #3c81b5); font: 700 12px/1 system-ui, sans-serif; letter-spacing: -2px; cursor: ew-resize; touch-action: none; user-select: none; opacity: 0.75; }
+.li-grip:hover, .li-grip.on { opacity: 1; background: #eaf2f9; }
+.li-grip-tip { position: fixed; z-index: 9100; padding: 3px 8px; border-radius: 4px; background: #1f2328; color: #fff; font: 600 12px/1.4 system-ui, sans-serif; pointer-events: none; }
+html[data-ff='phone'] .li-grip, html[data-ff='tablet'] .li-grip { width: 36px; height: 36px; margin: -18px 0 0 -38px; border-radius: 18px; background: var(--acc, #3c81b5); color: #fff; opacity: 0.9; font-size: 14px; }
+html[data-ff='phone'] .rb-step, html[data-ff='tablet'] .rb-step { height: 44px; font-size: 14px; }
+html[data-ff='phone'] .rb-step-b, html[data-ff='tablet'] .rb-step-b { width: 40px; height: 40px; border-radius: 8px; font-size: 18px; }
+html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 17px; width: 22px; height: 22px; }
+.m-quick { border-bottom: 1px solid var(--line); background: var(--panel); }
+.m-quick-l { display: block; padding: 6px 12px 0; font-size: 12px; font-weight: 650; color: #9a5b00; }
+.m-quick .t-row { height: 56px; border-bottom: 0; }
+.m-sheet .rb-btn.big, .m-sheet .rb-btn.small { max-width: none; }

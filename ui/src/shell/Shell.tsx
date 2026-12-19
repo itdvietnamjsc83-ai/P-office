@@ -71,6 +71,8 @@ export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: str
 
 export type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
+/** thẻ ngữ cảnh tự mở chỉ trên màn cảm ứng (bản di động); bản máy tính giữ thẻ đang dùng như Word */
+const TOUCH_AUTO_OPEN: boolean = false;
 export function Shell(p: ShellProps) {
   const activeRef = useActiveRef();
   const [tabId, setTabId] = useState(p.tabs[0].id);
@@ -97,8 +99,19 @@ export function Shell(p: ShellProps) {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const tab = p.tabs.find((t) => t.id === tabId) ?? p.tabs[0];
+  // thẻ ngữ cảnh tự mở trên màn hình cảm ứng (vd. Danh sách khi con trỏ vào danh sách); mất thẻ thì về thẻ đang dùng trước đó
+  const prevTab = useRef<string | null>(null);
+  const autoSeen = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!p.tabs.some((t) => t.id === tabId)) setTabId(p.tabs[0].id);
+    const auto = p.tabs.filter((t) => t.autoOpen).map((t) => t.id);
+    const fresh = auto.find((id) => !autoSeen.current.has(id));
+    autoSeen.current = new Set(auto);
+    if (fresh && TOUCH_AUTO_OPEN && tabId !== fresh) { if (!p.tabs.find((t) => t.id === tabId)?.contextual) prevTab.current = tabId; setTabId(fresh); return; }
+    if (!p.tabs.some((t) => t.id === tabId)) {
+      const back = prevTab.current && p.tabs.some((t) => t.id === prevTab.current) ? prevTab.current : p.tabs[0].id;
+      prevTab.current = null;
+      setTabId(back);
+    }
   }, [p.tabs, tabId]);
   useEffect(() => {
     if (p.requestTab) setTabId(p.requestTab.id);

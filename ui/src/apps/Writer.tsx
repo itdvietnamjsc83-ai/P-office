@@ -5,9 +5,10 @@ import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cleanPastedHtml, isOfficeHtml } from './writer/paste';
+import { installListGrip, listLevel } from './writer/list-grip';
 import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
-  Highlighter, Baseline, List, ListOrdered, ListTree, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
+  Highlighter, Baseline, List, ListOrdered, ListTree, ListRestart, ListEnd, ListX, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
   AlignRight, AlignJustify, Pilcrow, Search, Replace, MousePointer2, Table, Image, Shapes, ChartColumn, Link,
   Bookmark, FileText, Files, LetterText, PanelTop, PanelBottom, Hash, Type, Omega, Sigma, Save, PencilLine, Library, BookPlus, RefreshCw, Quote, Eraser, CaseSensitive, Frame,
   RectangleHorizontal, Circle, ArrowRight, Columns2, Columns3, Ruler, Grid3x3, PanelLeft, BookOpen, Globe, Printer,
@@ -443,6 +444,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [showComments, setShowComments] = useState(true);
   const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', cs: '', ul: false, ol: false });
   const [inTable, setInTable] = useState(false);
+  /** mục danh sách có con trỏ → thẻ ngữ cảnh Danh sách (kiểu, cấp, đánh số, thụt lề) */
+  const [listInfo, setListInfo] = useState<null | { kind: 'ul' | 'ol'; sym: string; nf: string; level: number; start: number; num: number; gap: number }>(null);
   const [heads, setHeads] = useState<{ level: number; text: string; idx: number; num?: string; caps?: boolean }[]>([]);
   if (headsN !== heads.length) { setHeadsN(heads.length); if (navFold.size) setNavFold(new Set()); } // thêm/bớt đề mục → thứ tự đổi, mở lại hết
   const [words, setWords] = useState(0);
@@ -751,6 +754,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       cs: el.closest<HTMLElement>('[data-cs]')?.dataset.cs ?? '',
     });
     setInTable(!!el.closest('table'));
+    { const li = el.closest<HTMLElement>('li'); const lst = li?.parentElement;
+      if (li && lst && (lst.tagName === 'UL' || lst.tagName === 'OL') && editorOf(li)) {
+        const g = liGeo(li);
+        setListInfo({ kind: lst.tagName === 'OL' ? 'ol' : 'ul', sym: lst.dataset.bu ?? '•', nf: lst.dataset.nf ?? (lst.classList.contains('ml-dec') ? '' : 'n1'), level: listLevel(li),
+          start: Math.round(+(lst.style.getPropertyValue('--start') || 0)) + 1, num: g.num / 37.795, gap: (g.text - g.num) / 37.795 });
+      } else setListInfo(null); }
     if (showNavRef.current && bodyRef.current?.contains(el)) { // đề mục chứa con trỏ: tìm nhị phân theo thứ tự trong tài liệu
       const hs = bodyRef.current.querySelectorAll<HTMLElement>(HEAD_QUERY);
       let lo = 0, hi = hs.length - 1, at = -1;
@@ -4673,6 +4682,72 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { id: 'eqstruct', label: 'Cấu trúc', items: EQ_STRUCTS.map((st) => big({ id: 'eqs-' + st.id, label: st.label, icon: st.icon, tip: st.tip, menu: () => structMenu(st, eqIns), menuCols: 3 })) },
     ] });
   }
+  /* Thẻ ngữ cảnh Danh sách (dự thảo 3.22): cùng lệnh, cùng thứ tự ở Ribbon máy tính và hàng lệnh di động */
+  if (listInfo && !ppMode) {
+    const L = listInfo;
+    const LIST_BU = ['•', '◦', '▪', '–', '✓', '➢'];
+    const LIST_NUM = ['n1', 'n2', 'n6', 'n5', 'n7', 'n3'].map((id) => NUM_LIB.find((f) => f.id === id)!).filter(Boolean);
+    const cmTxt = (v: number) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') + ' cm';
+    /** Vị trí dấu / Chữ cách dấu: − / + bước 0,25 cm cho mọi mục cùng cấp của danh sách */
+    const listGeo = (which: 'num' | 'gap', d: 1 | -1) => {
+      restore();
+      const n = window.getSelection()?.anchorNode;
+      const li = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('li');
+      if (!li?.parentElement || !editorOf(li)) return;
+      const step = 0.25 * 37.795;
+      const items = Array.from(li.parentElement.children).filter((x): x is HTMLElement => x.tagName === 'LI');
+      const g0 = liGeo(li);
+      const num = which === 'num' ? Math.max(0, g0.num + d * step) : g0.num;
+      const gap = which === 'gap' ? Math.max(0, g0.text - g0.num + d * step) : g0.text - g0.num;
+      items.forEach((x) => setLiGeo(x, num, num + gap));
+      refresh(); afterChange();
+    };
+    /** Như Word: con trỏ trong danh sách, chọn kiểu dấu/số → đổi CẢ danh sách cùng cấp (không tách riêng mục đang đứng) */
+    const listStyle = (kind: 'ul' | 'ol', sym: string | null, f: NumFmt | null) => {
+      restore();
+      const s = window.getSelection();
+      const r0 = s?.rangeCount ? s.getRangeAt(0) : null;
+      const n = s?.anchorNode;
+      const li = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('li');
+      let lst = li?.parentElement ?? null;
+      const many = selBlocks().filter((b) => b.tagName === 'LI').some((b) => b.parentElement !== lst);
+      if (!li || !lst || !editorOf(li) || many || !/^(UL|OL)$/.test(lst.tagName)) { if (kind === 'ul') applyBullet(sym); else applyNum(f); return; }
+      if (lst.tagName.toLowerCase() !== kind) {
+        const keep = r0 ? [r0.startContainer, r0.startOffset, r0.endContainer, r0.endOffset] as const : null;
+        const nw = document.createElement(kind);
+        for (const a of Array.from(lst.attributes)) if (!/^(data-(bu|nf|cont|bu-edit|buc)|start)$/.test(a.name)) nw.setAttribute(a.name, a.value);
+        ['--start', '--bu', '--buc'].forEach((v) => nw.style.removeProperty(v));
+        while (lst.firstChild) nw.appendChild(lst.firstChild);
+        lst.replaceWith(nw); lst = nw;
+        if (keep && s) { try { const r = document.createRange(); r.setStart(keep[0], keep[1]); r.setEnd(keep[2], keep[3]); s.removeAllRanges(); s.addRange(r); } catch { /* bỏ qua */ } }
+      }
+      if (kind === 'ul' && sym) { setUlBullet(lst, sym); setLastBu(sym); setRecentBu((r) => [sym, ...r.filter((x) => x !== sym)].slice(0, 6)); }
+      if (kind === 'ol' && f) { lst.dataset.nf = f.id; lst.classList.remove('ml-dec'); if (!lst.style.getPropertyValue('--start') && !lst.parentElement?.closest('ol')) lst.dataset.cont = ''; setRecentNum((r) => [f.id, ...r.filter((x) => x !== f.id)].slice(0, 3)); }
+      refresh(); afterChange();
+    };
+    tabs.push({ id: 'listtab', label: 'Danh sách', keytip: 'JD', contextual: true, autoOpen: true, groups: [
+      { id: 'lkind', label: 'Kiểu dấu, kiểu số', items: [stack(
+        LIST_BU.map((b, i) => ic({ id: 'lbu' + i, label: 'Dấu đầu dòng ' + b, glyph: b, active: L.kind === 'ul' && L.sym === b, onClick: () => listStyle('ul', b, null) })),
+        LIST_NUM.map((f) => ic({ id: 'lnum-' + f.id, label: 'Đánh số ' + numLabel(f, 1) + ' ' + numLabel(f, 2), glyph: numLabel(f, 1), active: L.kind === 'ol' && L.nf === f.id, onClick: () => listStyle('ol', null, f) })),
+      )] },
+      { id: 'llevel', label: 'Cấp', items: [
+        big({ id: 'lup', label: 'Lên cấp', icon: ChevronLeft, shortcut: 'Shift+Tab', tip: 'Đưa mục đang chọn lên một cấp (ra ngoài)', disabled: L.level <= 1, onClick: () => indentPara(-1) }),
+        big({ id: 'ldown', label: 'Xuống cấp', icon: ChevronRight, shortcut: 'Tab', tip: 'Đưa mục đang chọn xuống một cấp (thụt vào)', onClick: () => indentPara(1) }),
+      ] },
+      { id: 'lnums', label: 'Đánh số', items: [stack(
+        [sm({ id: 'lrestart', label: 'Đánh số lại từ 1', icon: ListRestart, disabled: L.kind !== 'ol', onClick: restartNum })],
+        [sm({ id: 'lcont', label: 'Tiếp tục số phía trên', icon: ListEnd, disabled: L.kind !== 'ol', onClick: continueNum })],
+        [{ id: 'lstart', label: 'Bắt đầu từ', size: 'stepper', tip: 'Số của mục đầu danh sách', value: String(L.start), disabled: L.kind !== 'ol', onChange: (d) => setNumValue('new', Math.max(0, L.start + (d === '+1' ? 1 : -1))) }],
+      )] },
+      { id: 'lind', label: 'Thụt lề', launcher: openNumPos, items: [stack(
+        [{ id: 'lnumpos', label: 'Vị trí dấu', size: 'stepper', tip: 'Khoảng cách từ lề trái tới dấu/số (bước 0,25 cm, cả danh sách cùng cấp)', value: cmTxt(L.num), onChange: (d) => listGeo('num', d === '+1' ? 1 : -1) }],
+        [{ id: 'lgap', label: 'Chữ cách dấu', size: 'stepper', tip: 'Khoảng cách từ dấu/số tới chữ (bước 0,25 cm, cả danh sách cùng cấp)', value: cmTxt(L.gap), onChange: (d) => listGeo('gap', d === '+1' ? 1 : -1) }],
+      )] },
+      { id: 'loff', label: 'Gỡ', items: [
+        big({ id: 'loffbtn', label: 'Bỏ danh sách', icon: ListX, tip: 'Đưa các mục đang chọn về đoạn văn thường', onClick: () => (L.kind === 'ul' ? applyBullet(null) : applyNum(null)) }),
+      ] },
+    ] });
+  }
   if (inTable) {
     tabs.push(
       { id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
@@ -4875,6 +4950,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }), [paged, pagesN, PITCH, pw, ph, pageColor, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
   const docRef = useRef<HTMLDivElement | null>(null);
+  /* tay nắm ⋮⋮ kéo ngang đổi cấp mục danh sách (chuột và ngón tay) */
+  const gripLevelRef = useRef<(d: 1 | -1) => void>(() => undefined);
+  gripLevelRef.current = (d) => { refresh(); indentPara(d); };
+  useEffect(() => installListGrip({ root: () => docRef.current, level: (d) => gripLevelRef.current(d) }), []);
   const [docBox, setDocBox] = useState({ w: 0, h: 0 });
   const [scW, setScW] = useState(0);
   const docMinW = scW ? scW / (zoom / 100) : undefined;
