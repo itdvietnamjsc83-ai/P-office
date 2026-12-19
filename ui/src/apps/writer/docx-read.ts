@@ -276,6 +276,8 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   else if (outline !== undefined && outline >= 1 && outline <= 9 && styleId && c.styles.get(styleId)?.custom) p.attrs['data-outline'] = String(outline);
   else if (styleId === 'Quote') p.tag = 'blockquote';
   if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph', 'Quote'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
+  // w:contextualSpacing chỉ bỏ khoảng cách giữa hai đoạn CÙNG KIỂU (Word): ghi tên kiểu làm giá trị, CSS so khớp theo giá trị
+  if (p.attrs['data-csp']) p.attrs['data-csp'] = styleId && styleId !== defaultParaStyle(c) ? styleId : '1';
   delete p.attrs['data-ol'];
   return p;
 }

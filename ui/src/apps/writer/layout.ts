@@ -437,7 +437,24 @@ const LAST = new WeakMap<HTMLElement, { start: Map<HTMLElement, number>; n: numb
 export const lastSecStarts = (ed: HTMLElement): SecStart[] => LAST.get(ed)?.starts ?? [{ pg: 0, sec: 0 }];
 /** dòng của Word cao hơn dòng của trình duyệt ~0,01 px (đo trên PDF Word): độ dồn theo px tính từ lề trên – chỉ dùng cho dòng trong ô bảng */
 const W_DRIFT = 0.0006;
+/** w:contextualSpacing của kiểu riêng (data-csp = tên kiểu): bỏ khoảng cách chỉ giữa hai đoạn cùng kiểu – sinh luật CSS theo các kiểu có trong tài liệu */
+let cspKeys = '';
+export function syncCspRules(root: ParentNode) {
+  const ks = new Set<string>();
+  root.querySelectorAll('[data-csp]').forEach((e) => { const v = e.getAttribute('data-csp'); if (v && v !== '1') ks.add(v); });
+  for (const k of cspKeys ? cspKeys.split('\n') : []) ks.add(k); // giữ luật cũ (nhiều tài liệu mở cùng lúc)
+  const key = [...ks].sort().join('\n');
+  if (key === cspKeys) return;
+  cspKeys = key;
+  let st = document.getElementById('po-csp-rules');
+  if (!st) { st = document.createElement('style'); st.id = 'po-csp-rules'; document.head.appendChild(st); }
+  st.textContent = [...ks].map((k) => {
+    const a = `[data-csp="${CSS.escape(k)}"]`;
+    return `.ed :is(p,li)${a} + :is(p,li)${a}:not([data-push]){margin-top:0!important}.ed :is(p,li)${a}:has(+ :is(p,li)${a}){margin-bottom:0!important}`;
+  }).join('\n');
+}
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
+  syncCspRules(ed);
   const sel = saveSel(ed);
   // khổ trang theo section: trang đầu từng section (dựng dần khi gặp dấu ngắt section), hình học trang theo đó
   let starts: SecStart[] = [{ pg: 0, sec: 0 }];

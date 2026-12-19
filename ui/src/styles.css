@@ -1194,8 +1194,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed :is(ul, ol)[data-num], .ed li > :is(ul, ol) { margin-bottom: 0; }
 .ed :is(ul, ol)[data-num] > li { margin: var(--pb, 0) 0 var(--pa, 6pt); }
 /* w:contextualSpacing – không thêm khoảng cách giữa hai đoạn liền nhau cùng bật (List Paragraph, List Bullet…) */
-.ed li[data-csp] + li[data-csp]:not([data-push]), .ed p[data-csp] + p[data-csp]:not([data-push]) { margin-top: 0 !important; } /* khối bị đẩy sang trang: lề trên do chia trang đặt */
-.ed li[data-csp]:has(+ li[data-csp]), .ed p[data-csp]:has(+ p[data-csp]) { margin-bottom: 0 !important; }
+.ed li[data-csp="1"] + li[data-csp="1"]:not([data-push]), .ed p[data-csp="1"] + p[data-csp="1"]:not([data-push]) { margin-top: 0 !important; } /* khối bị đẩy sang trang: lề trên do chia trang đặt */
+.ed li[data-csp="1"]:has(+ li[data-csp="1"]), .ed p[data-csp="1"]:has(+ p[data-csp="1"]) { margin-bottom: 0 !important; } /* kiểu riêng (data-csp = tên kiểu): luật sinh trong layout.ts syncCspRules */
 .ed table[data-fixed]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
