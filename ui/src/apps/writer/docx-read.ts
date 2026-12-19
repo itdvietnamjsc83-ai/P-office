@@ -982,7 +982,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml.push(cells);
   });
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? ` data-hmin="${(rhMin[ri] * 4 / 3 + (rowBw[ri] ?? 0)).toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${(rowBw[ri] ?? 0).toFixed(3)}px)"` : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? ` data-hmin="${(rhMin[ri] * 4 / 3 + (rowBw[ri] ?? 0)).toFixed(2)}" data-hbw="${(rowBw[ri] ?? 0).toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${(rowBw[ri] ?? 0).toFixed(3)}px)"` : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
