@@ -198,7 +198,8 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     // bội số (auto) theo đơn vị Word: dòng đơn = chiều cao tự nhiên của phông (--lhf), không bằng cỡ chữ
     if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';
   }
-  if (kid(pPr, 'keepNext') && onOff(kid(pPr, 'keepNext'))) p.attrs['data-keep'] = '1';
+  // w:keepNext w:val="0" tại đoạn bỏ "giữ với đoạn sau" thừa hưởng từ kiểu (vd. Body Text)
+  { const kn = kid(pPr, 'keepNext'); if (kn) { p.attrs['data-keep'] = onOff(kn) ? '1' : '0'; } }
   // "Không thêm khoảng cách giữa các đoạn cùng kiểu" (w:contextualSpacing) – thường có ở List Paragraph / List Bullet
   const csp = kid(pPr, 'contextualSpacing'); if (csp) { if (onOff(csp) !== false) p.attrs['data-csp'] = '1'; else delete p.attrs['data-csp']; }
   const tabs = kid(pPr, 'tabs');
@@ -294,12 +295,14 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   const olSt = [...st].reverse().find((s) => s.outline !== undefined);
   const outline0 = m ? +m[1] : olSt ? olSt.outline! + 1 : undefined;
   // cấp dàn ý lấy theo kiểu gần nhất có outlineLvl (NTTH2 dựa trên NTTH1 → cấp 1, như Word)
-  const outline = outline0;
+  // cấp dàn ý đặt riêng tại đoạn (w:outlineLvl trong pPr của đoạn) đè cấp của kiểu – 9 = Văn bản thường (không vào mục lục)
+  const pOl = m ? undefined : atn(kid(pPr, 'outlineLvl'), 'val');
+  const outline = pOl !== undefined ? (pOl < 9 ? pOl + 1 : undefined) : outline0;
   if (name === 'title' || styleId === 'Title') { p.tag = 'h1'; p.cls.push('title'); }
   else if (outline !== undefined && outline >= 1 && outline <= 9 && (m || name.startsWith('heading'))) { if (outline <= 3) p.tag = 'h' + outline; else p.attrs['data-outline'] = String(Math.min(9, outline)); }
   else if (name === 'caption') p.cls.push('caption');
   // kiểu tự tạo có cấp dàn ý (đề mục tự đặt) → vào mục lục, dẫn hướng, đánh số đề mục
-  else if (outline !== undefined && outline >= 1 && outline <= 9 && styleId && c.styles.get(styleId)?.custom) p.attrs['data-outline'] = String(outline);
+  else if (outline !== undefined && outline >= 1 && outline <= 9 && (styleId && c.styles.get(styleId)?.custom || pOl !== undefined)) p.attrs['data-outline'] = String(outline);
   else if (styleId === 'Quote') p.tag = 'blockquote';
   if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph', 'Quote'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
   // w:contextualSpacing chỉ bỏ khoảng cách giữa hai đoạn CÙNG KIỂU (Word): ghi tên kiểu làm giá trị, CSS so khớp theo giá trị
@@ -331,7 +334,7 @@ function styleParaOf(p: ParaInfo): StylePara {
   const mb = ptOf(css['margin-bottom']); if (mb !== undefined) o.after = mb;
   const lh = css['line-height'];
   if (lh) { const m = lh.match(/\*\s*([\d.]+)\)/); if (m) o.ls = +m[1]; else { const least = lh.match(/,\s*([\d.]+)pt\)/); const e = least ? +least[1] : ptOf(lh); if (e) o.exact = e; } }
-  if (p.attrs['data-keep']) o.keepNext = true;
+  if (p.attrs['data-keep']) o.keepNext = p.attrs['data-keep'] === '1';
   if (p.attrs['data-tabs']) { try { o.tabs = JSON.parse(p.attrs['data-tabs']); } catch { /* bỏ qua */ } }
   const bd = parseBorder(css); if (bd) o.border = bd;
   if (css['background-color']) o.shade = css['background-color'];
@@ -914,12 +917,17 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const cellsHtml: string[][] = [];
   const spanRefs: { r: number; k: number; rows: number }[] = [];
   const rowExact: boolean[] = []; // w:trHeight hRule exact – chiều cao hàng Chính xác
+  const rowMin: boolean[] = []; // w:trHeight atLeast – chiều cao tối thiểu
+  const rhMin: number[] = []; // pt
+  // Word: chiều cao tối thiểu tính phần trong viền – hàng cao thêm bề dày viền dưới (viền 0,5 pt: +0,67 px mỗi hàng; đo trên PDF Word
+  // Tập 7: thiếu khoản này bảng dài lệch ~8 px mỗi trang). Ghi lên tr (calc) để khi lưu DOCX vẫn đọc chiều cao gốc ở td
+  const rowBw: number[] = [];
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
     const hdr = !!kid(trPr, 'tblHeader');
     rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
-    const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val'); rowExact[ri] = !!rhv && at(rh, 'hRule') === 'exact';
+    const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val'); rowExact[ri] = !!rhv && at(rh, 'hRule') === 'exact'; rowMin[ri] = !!rhv && !rowExact[ri]; if (rowMin[ri]) rhMin[ri] = twToPt(rhv!);
     const cells: string[] = [];
     let col = 0;
     for (const tc of kids(tr, 'tc')) {
@@ -944,7 +952,8 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
         const tw = (k: 'top' | 'bottom', d?: number) => { const e = kid(cb, k); return e ? borderTrue(e) : d ?? 0; };
         const cssW = (k: string) => { const v = ccss['border-' + k]; const m = v && !/none|hidden/.test(v) ? /^([\d.]+)px/.exec(v) : null; return m ? +m[1] : 0; };
         const fix = ((cssW('top') - tw('top', wT)) + (cssW('bottom') - tw('bottom', wB))) / 2;
-        if (fix > 0.05 && fix < 1) ccss['--bfix'] = -fix.toFixed(2) + 'px'; }
+        if (fix > 0.05 && fix < 1) ccss['--bfix'] = -fix.toFixed(2) + 'px';
+        rowBw[ri] = Math.max(rowBw[ri] ?? 0, cssW('bottom') ? tw('bottom', wB) : 0); }
       const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
       const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
       const mar = kid(tcPr, 'tcMar'); if (mar) { const p = (['top', 'right', 'bottom', 'left'] as const).map((k) => { const m = kid(mar, k) ?? kid(mar, k === 'left' ? 'start' : k === 'right' ? 'end' : k); return twToPt(m ? atn(m, 'w') ?? 0 : cm[k]) + 'pt'; }); ccss.padding = p.join(' '); }
@@ -966,7 +975,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml.push(cells);
   });
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? ` data-hmin="${(rhMin[ri] * 4 / 3).toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${(rowBw[ri] ?? 0).toFixed(3)}px)"` : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
   const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));

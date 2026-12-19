@@ -386,7 +386,7 @@ export function directPara(b: HTMLElement): StylePara {
   if (st.lineHeight) { const m = st.lineHeight.match(/\*\s*([\d.]+)\)/); if (m) para.ls = +m[1]; else if (/pt$/.test(st.lineHeight)) para.exact = parseFloat(st.lineHeight); else if (/^[\d.]+$/.test(st.lineHeight)) para.ls = Math.round((+st.lineHeight / 1.15) * 100) / 100; }
   if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)/.test(st.backgroundColor)) para.shade = rgbHex(cs.backgroundColor);
   if (b.dataset.tabs) { try { para.tabs = JSON.parse(b.dataset.tabs); } catch { /* bỏ qua */ } }
-  if (b.dataset.keep) para.keepNext = true;
+  if (b.dataset.keep) para.keepNext = b.dataset.keep === '1';
   return para;
 }
 /** Phông: định dạng trực tiếp của đoạn hoặc của chữ đầu đoạn (khác với đoạn) */

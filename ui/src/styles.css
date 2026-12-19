@@ -913,7 +913,9 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* đề mục/đoạn đánh số còn rỗng: số thả nổi → con trỏ nháy ngay sau số (bấm chuột sau số cũng vào đúng chỗ) như Word */
 .ed [data-blank]::before { float: left; margin-left: var(--bti, 0px); }
 /* co khoảng trắng dòng căn đều như Word 2013+ (layout.ts markJustify) */
-.ed [data-jw] { word-spacing: var(--jws, normal); }
+.ed [data-jw], .ed [data-jw] * { word-spacing: var(--jws, normal); } /* --jws = −0,125ch: ch tính theo phông từng chữ (dấu cách TNR/Arial = ½ chữ số 0) */
+/* chữ cuối dòng Word không giữ lại (layout.ts fixJustify): dấu cách trước chữ đó rất rộng → trình duyệt ngắt dòng tại đó */
+.ed [data-jw] span.jbk { word-spacing: 3000px; }
 .ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }
