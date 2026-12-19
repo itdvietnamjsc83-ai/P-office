@@ -15,6 +15,7 @@ import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent } from './recent';
+import { ProtectCard, type FileProtApi } from './FileProtUi';
 import { fmtDate, fmtSize, setUserName, stripPersonal, userName, type DocProps, type DocPropsState } from './docprops';
 
 export interface ShellProps {
@@ -69,6 +70,8 @@ export interface ShellProps {
   onNewTemplate?: (id: string) => void;
   /** Tệp › Thông tin: thuộc tính tệp (sửa/xóa được, ghi vào tệp khi lưu) và số liệu thống kê */
   docInfo?: DocInfo;
+  /** bảo vệ tệp: mật khẩu mở/sửa, chỉ đọc (Tệp › Thông tin, Lưu thành › Tùy chọn chung) */
+  fileProt?: FileProtApi;
 }
 export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: string; onTitle?: (t: string) => void; onInspect?: () => string[] };
 
@@ -360,6 +363,7 @@ export function Shell(p: ShellProps) {
         </div>
         <div className="doc-title">
           {p.fileName}
+          {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
           {p.titleNote && <b className="title-note"> {p.titleNote}</b>}<span className="app-name"> – {p.meta.name}</span>
           <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
         </div>
@@ -588,7 +592,7 @@ export function Shell(p: ShellProps) {
           theme={p.theme}
           setTheme={p.setTheme}
           onNew={p.onNew} onOpen={p.onOpen} onOpenRecent={p.onOpenRecent} onSaveAs={p.onSaveAs}
-          docInfo={p.docInfo} dirty={p.dirty}
+          docInfo={p.docInfo} dirty={p.dirty} fileProt={p.fileProt}
         />
       )}
     </div>
@@ -617,6 +621,7 @@ function Backstage(props: {
   onNewTemplate?: (id: string) => void;
   docInfo?: DocInfo;
   dirty?: boolean;
+  fileProt?: FileProtApi;
 }) {
   const openApi = useContext(OpenCtx);
   const [recentAll, setRecentAll] = useState<Recent[]>(loadRecent);
@@ -641,7 +646,7 @@ function Backstage(props: {
           const I = appIcon(r.app);
           return (
             <tr key={r.app + r.name + r.path} onClick={() => openRecent(r)} style={{ cursor: 'pointer' }} title={isPath(r.path) ? r.path : r.name}>
-              <td><I size={15} className={'rc-ic ' + r.app} /> {r.name}</td>
+              <td><I size={15} className={'rc-ic rc-' + r.app} /> {r.name}</td>
               <td className="muted">{isPath(r.path) ? dirOf(r.path) : r.path}</td>
               <td className="muted">{r.when}</td>
               <td className="rc-pin"><button title={r.pinned ? 'Bỏ ghim' : 'Ghim lên đầu danh sách'} onClick={(e) => { e.stopPropagation(); togglePin(r); }}>{r.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button></td>
@@ -752,7 +757,7 @@ function Backstage(props: {
             </div>
           </>
         )}
-        {props.page === 'info' && <InfoPage fileName={props.fileName} meta={props.meta} info={props.docInfo} dirty={props.dirty} />}
+        {props.page === 'info' && <InfoPage fileName={props.fileName} meta={props.meta} info={props.docInfo} dirty={props.dirty} prot={props.fileProt && { ...props.fileProt, openEncrypt: () => { props.close(); props.fileProt!.openEncrypt(); }, openOptions: () => { props.close(); props.fileProt!.openOptions(); } }} />}
         {props.page === 'print' && (
           <div className="print-page">
             <div className="print-settings">
@@ -783,6 +788,13 @@ function Backstage(props: {
             <h1>Lưu thành tệp mới</h1>
             <p className="muted">Chọn nơi lưu và tên tệp trong hộp thoại của hệ điều hành.</p>
             <button className="btn primary" onClick={() => { props.close(); if (props.onSaveAs) props.onSaveAs(); else notify('Đã lưu'); }}>Lưu thành tệp mới… (F12)</button>
+            {props.fileProt && props.onSaveAs && (
+              <div className="info-card wide saveas-tools">
+                <b>Công cụ › Tùy chọn chung</b>
+                <p>Đặt mật khẩu để mở, mật khẩu để sửa{props.fileProt.kind !== 'slide' ? ', khuyên mở ở chế độ chỉ đọc' : ''} cho tệp sắp lưu.{props.fileProt.prot.open || props.fileProt.prot.modify ? ' Tệp đang có mật khẩu.' : ''}</p>
+                <button className="btn" onClick={() => { const fp = props.fileProt!, sa = props.onSaveAs!; props.close(); fp.openOptions(sa); }}>Tùy chọn chung…</button>
+              </div>
+            )}
           </>
         )}
         {props.page === 'share' && (
@@ -832,7 +844,7 @@ function UiScaleOpt() {
 }
 
 /* ---------------- Tệp › Thông tin (như Word: thuộc tính sửa được, ngày, người liên quan) ---------------- */
-function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: boolean }) {
+function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: boolean; prot?: FileProtApi }) {
   const [all, setAll] = useState(false);
   const info = p.info;
   const pr = info?.st.props;
@@ -859,7 +871,7 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
             <p>Trước khi chia sẻ: tìm nhận xét, thay đổi chưa xử lý và xóa thông tin cá nhân (tác giả, người sửa cuối, công ty, quản lý) khỏi thuộc tính tệp.</p>
             <button className="btn" onClick={inspect} disabled={!info}>Kiểm tra và xóa thông tin cá nhân</button>
           </div>
-          <div className="info-card"><b>Bảo vệ tài liệu</b><p>Đặt mật khẩu mở tệp, hạn chế chỉnh sửa (P2).</p></div>
+          {p.prot ? <ProtectCard api={p.prot} /> : <div className="info-card"><b>Bảo vệ tài liệu</b><p>Đặt mật khẩu mở tệp, hạn chế chỉnh sửa.</p></div>}
           <div className="info-card"><b>Phiên bản</b><p>P.Office tự lưu bản phục hồi khi đang soạn; mở lại ở P.Office Center › Phục hồi tài liệu nếu ứng dụng bị tắt đột ngột.</p></div>
         </div>
         {info && pr ? (

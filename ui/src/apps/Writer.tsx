@@ -42,6 +42,7 @@ import { PrintPreview } from '../shell/PrintPreview';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { isCfb } from './ooxml/cfb';
+import { useFileProt } from '../shell/FileProtUi';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
 import type { DocxModel } from './writer/docx-common';
@@ -1212,6 +1213,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
   const metaJson = JSON.stringify({ setup, hf, footnotes, track, comments, border: borders.body, headNum, userStyles });
   const [forceDirty, setForceDirty] = useState(!!startDirty);
+  // bảo vệ tệp: mật khẩu mở/sửa, chế độ Chỉ đọc (Mục 7.11)
+  const fprot = useFileProt('writer', () => setForceDirty(true));
   const dirty = forceDirty || changeTick !== savedTick || (savedMeta.current !== '' && savedMeta.current !== metaJson);
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (loadStamp) { savedMeta.current = metaJson; setSavedTick(changeTickRef.current); } }, [loadStamp]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1227,6 +1230,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const dprops = useDocProps(sample ? DOC_TITLE : (fileName ?? '').replace(/\.[^.]+$/, ''));
   const loadFile = async (f: OpenedFile) => {
     try {
+      // tệp có mật khẩu: hỏi mật khẩu mở/sửa trước khi đọc
+      { const u = await fprot.unlock(f); if (!u) { notify(`Đã hủy mở ${f.name}.`); return; } f = u; }
       // Word 97–2003 (.doc): dịch sang DOCX khi mở; lưu sẽ ghi ra tệp .docx mới cạnh tệp gốc (không ghi đè .doc)
       let legacy: string[] | null = null;
       if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) {
@@ -1403,8 +1408,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const wout: { lastSect?: string; hfSig0?: string } = {};
       syncShapes(); // hình vừa dời bằng phím mũi tên: cập nhật neo trước khi ghi
       const bytes = await dprops.apply(await writeDocx(buildModel(), wout), { title: docTitle });
-      const ref = await saveFile(bytes, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog);
+      // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Word
+      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog || fprot.readOnly);
       if (!ref) return;
+      fprot.setReadOnly(false);
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
       // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
       setDocKeep({ keep: bytes, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), lastSect: wout.lastSect || undefined, hfSig0: wout.hfSig0, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
@@ -1415,7 +1422,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const doOpen = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
   /* ---------- tự lưu phục hồi (AutoRecover): chụp DOCX định kỳ khi có thay đổi chưa lưu ---------- */
-  useRecovery({ docId, app: 'writer', name: displayName, dirty, tick: changeTick, getBytes: () => writeDocx(buildModel()), path: fileRef?.path });
+  useRecovery({ docId, app: 'writer', name: displayName, dirty, tick: changeTick, getBytes: async () => fprot.seal(await writeDocx(buildModel())), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -5512,6 +5519,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       <Shell
         meta={APPS.writer}
         fileName={displayName}
+        fileProt={fprot.api}
         docInfo={{
           st: dprops, path: fileRef?.path, onTitle: setDocTitle,
           stats: [['Số trang', String(pagesN + (hasCover ? 1 : 0))], ['Số từ', words.toLocaleString('vi-VN')], ['Nhận xét', String(comments.length)], ['Thay đổi chưa xử lý', String(changes.length)]],
@@ -5664,6 +5672,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <div className="read-bar"><b>Chế độ tập trung</b><span className="muted">Chỉ còn trang soạn thảo</span><button onClick={() => setFocusMode(false)}><X size={14} /> Thoát</button></div>
         )}
       </Shell>
+      {fprot.dialogs}
       {ctx && <PopupMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
       <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => {
         const f = e.target.files?.[0];
