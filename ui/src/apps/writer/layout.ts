@@ -453,8 +453,16 @@ export function syncCspRules(root: ParentNode) {
     return `.ed :is(p,li)${a} + :is(p,li)${a}:not([data-push]){margin-top:0!important}.ed :is(p,li)${a}:has(+ :is(p,li)${a}){margin-bottom:0!important}`;
   }).join('\n');
 }
+/** đoạn/đề mục đánh số đang rỗng: số (::before) thả nổi để con trỏ nháy SAU số như Word (WebKit đặt con trỏ trước nội dung ::before của dòng rỗng) */
+export function markBlankNumbered(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>(':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
+    const blank = !el.textContent && !el.querySelector('img,svg,table,canvas,.kobj,.eq');
+    if (blank !== el.hasAttribute('data-blank')) el.toggleAttribute('data-blank', blank);
+  });
+}
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
   syncCspRules(ed);
+  markBlankNumbered(ed);
   const sel = saveSel(ed);
   // khổ trang theo section: trang đầu từng section (dựng dần khi gặp dấu ngắt section), hình học trang theo đó
   let starts: SecStart[] = [{ pg: 0, sec: 0 }];
