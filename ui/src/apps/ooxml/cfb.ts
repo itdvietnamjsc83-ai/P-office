@@ -2,7 +2,11 @@
    Chỉ đọc: thư mục các luồng (stream) và nội dung từng luồng. */
 
 export interface CfbEntry { name: string; type: number; start: number; size: number; left: number; right: number; child: number }
-export interface Cfb { entries: CfbEntry[]; read: (name: string) => Uint8Array | undefined; paths: () => string[]; readPath: (path: string) => Uint8Array | undefined }
+export interface Cfb {
+  entries: CfbEntry[]; read: (name: string) => Uint8Array | undefined; paths: () => string[]; readPath: (path: string) => Uint8Array | undefined;
+  /** mọi luồng kèm đường dẫn giữ nguyên chữ hoa/thường (để ghi lại tệp ghép sau khi giải mã) */
+  streams: () => { path: string; data: Uint8Array }[];
+}
 
 const SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 export const isCfb = (b: Uint8Array) => b.length >= 8 && SIG.every((x, i) => b[i] === x);
@@ -65,11 +69,12 @@ export function readCfb(buf: ArrayBuffer | Uint8Array): Cfb {
   };
   // đường dẫn đầy đủ (Storage/Stream) theo cây đỏ-đen của thư mục
   const pathMap = new Map<string, CfbEntry>();
+  const orig: [string, CfbEntry][] = [];
   const walk = (i: number, prefix: string, seen: Set<number>) => {
     if (i < 0 || i >= entries.length || seen.has(i)) return; seen.add(i);
     const e = entries[i];
     walk(e.left, prefix, seen); walk(e.right, prefix, seen);
-    const p = prefix + e.name; pathMap.set(p.toLowerCase(), e);
+    const p = prefix + e.name; pathMap.set(p.toLowerCase(), e); orig.push([p, e]);
     if (e.type === 1 || e.type === 5) walk(e.child, p + '/', seen);
   };
   if (root) walk(root.child, '', new Set([0]));
@@ -78,5 +83,6 @@ export function readCfb(buf: ArrayBuffer | Uint8Array): Cfb {
     read: (name) => { const e = entries.find((x) => x.type === 2 && x.name.toLowerCase() === name.toLowerCase()); return e ? readEntry(e) : undefined; },
     paths: () => Array.from(pathMap.keys()),
     readPath: (p) => { const e = pathMap.get(p.toLowerCase()); return e && e.type === 2 ? readEntry(e) : undefined; },
+    streams: () => orig.filter(([, e]) => e.type === 2).map(([path, e]) => ({ path, data: readEntry(e) })),
   };
 }

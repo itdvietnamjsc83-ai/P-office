@@ -6,6 +6,8 @@ import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
 import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
+import { PasswordHost, unlockFile } from './shell/FileProtUi';
+import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
@@ -79,9 +81,20 @@ export default function App() {
     setActive(d.id);
   };
   /** Mở tệp thật: chọn ứng dụng theo đuôi tệp, mỗi tệp một tab */
-  const openExternal = (f: OpenedFile) => {
+  const openExternal = async (f: OpenedFile) => {
     const app = appOfName(f.name);
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
+    // tệp có mật khẩu (mở, sửa, khuyên chỉ đọc): hỏi TRƯỚC khi mở tab – bấm Hủy thì không mở gì, như Office
+    // (chế độ mỗi tệp một cửa sổ: cửa sổ mới tự đọc tệp và hỏi)
+    if (!f.unlocked && !(f.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame)) {
+      try {
+        const r = await unlockFile(f, app);
+        if (!r) return;
+        f = { ...r.file, unlocked: { prot: r.prot, readOnly: r.readOnly } };
+      } catch (e) {
+        if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) { notify(`Không mở được ${f.name}: ${(e as Error).message}`); return; }
+      }
+    }
     openDoc(app, f.name, f);
   };
   const openAny = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f); };
@@ -255,6 +268,7 @@ export default function App() {
       })}
       <ToastHost />
       <ChoiceHost />
+      <PasswordHost />
     </div>
     </OpenCtx.Provider>
   );
