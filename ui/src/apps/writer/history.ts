@@ -27,6 +27,8 @@ function cleanClone(el: Element): Element {
   const parents = new Set<Node>();
   for (const x of all) {
     if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
+    // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
+    if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.style) {
       if (x.classList?.contains('brk')) x.style.height = '';

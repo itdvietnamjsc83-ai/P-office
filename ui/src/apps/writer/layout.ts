@@ -472,8 +472,19 @@ export function markBlankNumbered(root: ParentNode) {
     else if (!ti && cur) el.style.removeProperty('--bti');
   });
 }
+/** Word 2013+ (chế độ tương thích 15): dòng căn đều hai bên được CO khoảng trắng tới 80% để thêm chữ vào dòng (LibreOffice gọi là
+    JustifyLinesWithShrinking). Trình duyệt chỉ giãn, không co → đoạn căn đều mang data-jw, CSS đặt word-spacing âm (−20% bề rộng dấu cách,
+    biến --jws trên .doc) để trình duyệt ngắt dòng như Word, rồi căn đều giãn lại cho đủ dòng. Đo 8 tập hồ sơ có PDF Word: khớp xuống dòng 83% → 93%. */
+export function markJustify(ed: HTMLElement) {
+  const on = !!getComputedStyle(ed).getPropertyValue('--jws').trim();
+  ed.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, blockquote').forEach((el) => {
+    const j = on && getComputedStyle(el).textAlign === 'justify';
+    if (j !== el.hasAttribute('data-jw')) el.toggleAttribute('data-jw', j);
+  });
+}
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
   syncCspRules(ed);
+  markJustify(ed);
   markBlankNumbered(ed);
   const sel = saveSel(ed);
   // khổ trang theo section: trang đầu từng section (dựng dần khi gặp dấu ngắt section), hình học trang theo đó

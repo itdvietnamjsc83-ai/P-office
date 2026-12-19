@@ -41,6 +41,8 @@ export interface DocxModel {
   pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
   /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
   headNum?: HeadNumSpec | null;
+  /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
+  compat?: number;
   /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
   styles?: UserStyle[];
   /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */

@@ -170,7 +170,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .toc-h { font-weight: 700; font-size: 14pt; margin-bottom: 8px; }
 .toc-row { display: flex; align-items: baseline; text-indent: 0; }
 .ed :where(.toc-row.ps) { margin: var(--pb, 0) 0 var(--pa, 0); }
-.toc-row .toc-t { flex: none; max-width: 85%; }
+.toc-row .toc-t { flex: 0 1 auto; min-width: 0; } /* chữ dài dùng hết bề ngang trừ chỗ cho dấu dẫn + số trang (Word: chữ chạy tới lề phải) */
 .toc-row .toc-d { flex: 1; margin: 0 4px; min-width: 12px; }
 .toc-row .toc-d.dots { border-bottom: 1.5px dotted #475569; }
 .toc-row .toc-d.dash { border-bottom: 1px dashed #475569; }
@@ -912,6 +912,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .hnum .body-ed h1::before, .hnum .body-ed h2::before, .hnum .body-ed h3::before { margin-right: 2px; }
 /* đề mục/đoạn đánh số còn rỗng: số thả nổi → con trỏ nháy ngay sau số (bấm chuột sau số cũng vào đúng chỗ) như Word */
 .ed [data-blank]::before { float: left; margin-left: var(--bti, 0px); }
+/* co khoảng trắng dòng căn đều như Word 2013+ (layout.ts markJustify) */
+.ed [data-jw] { word-spacing: var(--jws, normal); }
 .ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }

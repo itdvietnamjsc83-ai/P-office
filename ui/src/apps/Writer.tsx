@@ -583,6 +583,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [tabsDlg, setTabsDlg] = useState(false);
   const [tocDlg, setTocDlg] = useState<HTMLElement | 'new' | null>(null);
   const [headNum, setHeadNum] = useState<HeadNumSpec | null>(null);
+  /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
+  const [compat, setCompat] = useState(15);
   const headNumRef = useRef(headNum); headNumRef.current = headNum;
   const [headDlg, setHeadDlg] = useState(false);
   const [lastBu, setLastBu] = useState('•');
@@ -1238,7 +1240,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
       setDocKeep({ bibPart: d.bibPart, keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
-      setHeadNum(d.headNum ?? null);
+      setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0);
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
       { const b = { style: d.bibStyle ?? 'APA', sources: d.sources ?? [] } as const; bibRef.current = { ...b, sources: [...b.sources] }; setBib(bibRef.current); }
       setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
@@ -4965,7 +4967,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => ro.disconnect();
   }, [scrollEl, zoom]);
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tbl-lines' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
+  // Word 2013+ co khoảng trắng dòng căn đều tới 80%: −20% bề rộng dấu cách của phông tài liệu (layout.ts markJustify)
+  const jws = useMemo(() => {
+    if (compat < 15) return '';
+    const fam = docFont?.family ?? fp.body;
+    const cv = document.createElement('canvas').getContext('2d');
+    if (!cv) return '-0.05em';
+    cv.font = `100px "${fam}", serif`;
+    const r = cv.measureText(' ').width / 100;
+    return `${(-0.2 * (r > 0.1 && r < 0.6 ? r : 0.25)).toFixed(4)}em`;
+  }, [compat, docFont?.family, fp.body]);
   const docVars = {
+    ...(jws ? { '--jws': jws } : {}),
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
     ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
