@@ -47,7 +47,7 @@ import { writeDocx } from './writer/docx-write';
 import type { DocxModel } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
-  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
+  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
@@ -1217,6 +1217,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!el) return '';
     const c = el.cloneNode(true) as HTMLElement;
     clearPagination(c);
+    unwrapJbk(c);
     c.querySelectorAll('.pg-gap, .obj-layer, .ln-layer').forEach((x) => x.remove());
     c.querySelectorAll<HTMLElement>('[style]').forEach((x) => { if (!x.getAttribute('style')) x.removeAttribute('style'); });
     return stripSecCols(c.innerHTML); // bỏ phần dời/giãn chữ theo trang ngang (chỉ để hiển thị)
@@ -4971,15 +4972,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [scrollEl, zoom]);
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tbl-lines' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
   // Word 2013+ co khoảng trắng dòng căn đều tới 80%: −20% bề rộng dấu cách của phông tài liệu (layout.ts markJustify)
-  const jws = useMemo(() => {
-    if (compat < 15) return '';
-    const fam = docFont?.family ?? fp.body;
-    const cv = document.createElement('canvas').getContext('2d');
-    if (!cv) return '-0.05em';
-    cv.font = `100px "${fam}", serif`;
-    const r = cv.measureText(' ').width / 100;
-    return `${(-0.2 * (r > 0.1 && r < 0.6 ? r : 0.25)).toFixed(4)}em`;
-  }, [compat, docFont?.family, fp.body]);
+  // Word 2013+ co khoảng trắng dòng căn đều tới 25%: −0,125ch = −25% dấu cách (dấu cách Times/Arial rộng đúng ½ chữ số 0; ch tính theo
+  // phông của từng chữ nên đoạn nhiều phông vẫn đúng). layout.ts fixJustify quyết định chữ cuối dòng.
+  const jws = useMemo(() => (compat < 15 ? '' : '-0.125ch'), [compat]);
   const docVars = {
     ...(jws ? { '--jws': jws } : {}),
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng

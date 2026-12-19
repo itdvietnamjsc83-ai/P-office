@@ -321,6 +321,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   if (!el) x += num;
   if (el) {
     if (el.getAttribute('data-keep') === '1' || /^H[1-6]$/.test(el.tagName)) x += '<w:keepNext/>';
+    else if (el.getAttribute('data-keep') === '0') x += '<w:keepNext w:val="0"/>'; // tắt "giữ với đoạn sau" của kiểu
     if (el.getAttribute('data-pbb') === '1' || st?.pageBreakBefore === 'always' || st?.breakBefore === 'page') x += '<w:pageBreakBefore/>';
     x += num;
     const bd: string[] = [];
