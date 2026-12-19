@@ -140,9 +140,20 @@ export function Shell(p: ShellProps) {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const tab = p.tabs.find((t) => t.id === tabId) ?? p.tabs[0];
+  // thẻ ngữ cảnh tự mở trên màn hình cảm ứng (vd. Danh sách khi con trỏ vào danh sách); mất thẻ thì về thẻ đang dùng trước đó
+  const prevTab = useRef<string | null>(null);
+  const autoSeen = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!p.tabs.some((t) => t.id === tabId)) setTabId(p.tabs[0].id);
-  }, [p.tabs, tabId]);
+    const auto = p.tabs.filter((t) => t.autoOpen).map((t) => t.id);
+    const fresh = auto.find((id) => !autoSeen.current.has(id));
+    autoSeen.current = new Set(auto);
+    if (fresh && ff !== 'desktop' && tabId !== fresh) { if (!p.tabs.find((t) => t.id === tabId)?.contextual) prevTab.current = tabId; setTabId(fresh); return; }
+    if (!p.tabs.some((t) => t.id === tabId)) {
+      const back = prevTab.current && p.tabs.some((t) => t.id === prevTab.current) ? prevTab.current : p.tabs[0].id;
+      prevTab.current = null;
+      setTabId(back);
+    }
+  }, [p.tabs, tabId, ff]);
   useEffect(() => {
     if (p.requestTab) setTabId(p.requestTab.id);
   }, [p.requestTab]);
@@ -912,6 +923,13 @@ function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => v
   return (
     <div className={'m-bar' + (open ? ' open' : '')} ref={ref}>
       {open && <CmdSheet tab={tab} close={close} />}
+      {/* thẻ ngữ cảnh tự mở (vd. Danh sách): một hàng lệnh ngay trên thanh thẻ, Thêm mở bảng đủ lệnh */}
+      {!open && tab.autoOpen && (
+        <div className="m-quick">
+          <span className="m-quick-l">{tab.label}</span>
+          <TouchRow tab={tab} onMore={() => props.onTab(tab.id)} moreOn={false} />
+        </div>
+      )}
       <nav className="m-tabs" aria-label="Thẻ lệnh">
         <button className="m-tab file" onClick={props.onFile}>Tệp</button>
         {tabs.map((t) => (

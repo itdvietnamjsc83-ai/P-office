@@ -29,6 +29,17 @@ function CmdView({ c }: { c: Cmd }) {
     return <label className="rb-sel-l" title={title}>{I && <I size={15} strokeWidth={1.4} />}<span>{c.label}:</span>{s}</label>;
   }
   if (c.size === 'input') return <InputCmd c={c} title={title} />;
+  if (c.size === 'stepper') {
+    const step = (d: '-1' | '+1') => () => c.onChange?.(d);
+    return (
+      <span className={'rb-step' + (c.disabled ? ' disabled' : '')} title={title}>
+        <span className="rb-step-l">{c.label}</span>
+        <button className="rb-step-b" aria-label={c.label + ': giảm'} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={step('-1')}>−</button>
+        <b className="rb-step-v">{c.value}</b>
+        <button className="rb-step-b" aria-label={c.label + ': tăng'} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={step('+1')}>+</button>
+      </span>
+    );
+  }
   const Icon = c.icon;
   const cls = ['rb-btn', c.size ?? 'small', c.active ? 'active' : '', c.disabled ? 'disabled' : ''].join(' ');
   if (c.menu) return <MenuCmd c={c} cls={cls} title={title} />;
@@ -36,6 +47,7 @@ function CmdView({ c }: { c: Cmd }) {
     <button
       className={cls}
       title={title}
+      aria-label={c.size === 'icon' ? c.label : undefined}
       disabled={c.disabled}
       // giữ vùng chọn trong trang soạn thảo khi bấm lệnh
       onMouseDown={(e) => e.preventDefault()}
@@ -48,6 +60,7 @@ function CmdView({ c }: { c: Cmd }) {
           {c.swatch && <i className="swatch" style={{ background: c.swatch }} />}
         </span>
       )}
+      {!Icon && c.glyph && <span className="rb-ic rb-glyph" aria-hidden="true">{c.glyph}</span>}
       {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
     </button>
   );
@@ -222,7 +235,7 @@ export function flattenCommands(tabs: Tab[]): { cmd: Cmd; tab: Tab; group: Group
     for (const group of tab.groups)
       for (const it of group.items) {
         const add = (cmd: Cmd) => {
-          if (cmd.size === 'select' || cmd.size === 'input') return;
+          if (cmd.size === 'select' || cmd.size === 'input' || cmd.size === 'stepper') return;
           if (cmd.onClick || !cmd.menu) out.push({ cmd, tab, group });
           // các mục trong menu cũng tìm được bằng ô tìm lệnh
           if (cmd.menu && typeof cmd.menu !== 'function')
