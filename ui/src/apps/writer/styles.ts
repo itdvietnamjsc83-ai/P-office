@@ -186,7 +186,7 @@ export function styleCss(user: StyleDef[]): string {
     if (d.length) out.push(`${R} [data-ps="${sid}"]{${d.join(';')}}`);
     numRule(`[data-ps="${sid}"]`, s.id, e.para);
   }
-  if (counters.length) out.unshift(`body{counter-reset:${counters.join(' ')}}`);
+  if (counters.length) out.unshift(`body,.po-print-doc{counter-reset:${counters.join(' ')}}`);
   return out.join('\n');
 }
 /** Số của các kiểu dùng chung một danh sách nhiều cấp của Word (vd. *H1 → 1., *H2 → 1.1., *H3 → 1.1.1.): đếm theo thứ tự trong
@@ -201,15 +201,30 @@ export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
   }
   if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]').forEach((e) => { delete e.dataset.sn; }); return; }
   const cnt = new Map<string, number[]>();
+  // Đánh số lại từ đầu (data-nstart) giữa danh sách theo kiểu: các đoạn từ đó trở đi cùng danh sách mang nhóm data-nrg
+  // (khi lưu DOCX: một w:num mới cùng abstractNum, startOverride – như Word)
+  const grp = new Map<string, number>(); let gid = 0;
   root.querySelectorAll<HTMLElement>('[data-ps]').forEach((el) => {
     const n = el.tagName === 'LI' || el.hasAttribute('data-nonum') || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
-    if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; return; }
+    if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; if (el.dataset.nrg !== undefined) { delete el.dataset.nrg; delete el.dataset.nlv; } return; }
     const lv = n.lv!, L = n.lvl ?? 0;
     let c = cnt.get(n.list!); if (!c) { c = lv.map((x) => x.start - 1); cnt.set(n.list!, c); }
+    const rs = el.dataset.nstart !== undefined ? parseInt(el.dataset.nstart, 10) : NaN;
+    if (rs >= 0) { c[L] = rs - 1; grp.set(n.list!, ++gid); }
+    const g = grp.get(n.list!);
+    if (g) { if (el.dataset.nrg !== String(g)) el.dataset.nrg = String(g); if (el.dataset.nlv !== String(L)) el.dataset.nlv = String(L); }
+    else if (el.dataset.nrg !== undefined) { delete el.dataset.nrg; delete el.dataset.nlv; }
     c[L]++; for (let i = L + 1; i < c.length; i++) c[i] = lv[i].start - 1;
     const label = n.text!.replace(/%(\d)/g, (_, d: string) => { const k = +d - 1; return numSample({ kind: 'number', fmt: lv[k]?.fmt, before: '', after: '', start: c![k] ?? 0 }, 1); });
     if (el.dataset.sn !== label) el.dataset.sn = label;
   });
+}
+/** Đoạn đánh số theo kiểu (data-sn): số bắt đầu của cấp đó (để Đánh số lại từ đầu) – null nếu không phải */
+export function styleNumStart(el: HTMLElement, all: StyleDef[]): number | null {
+  if (el.dataset.sn === undefined || el.tagName === 'LI' || !el.dataset.ps) return null;
+  const n = effective(el.dataset.ps, all)?.para.num;
+  if (n?.kind !== 'number' || !n.lv) return null;
+  return n.lv[n.lvl ?? 0]?.start ?? 1;
 }
 /** Kiểu đoạn của một khối đoạn */
 export function styleOfEl(b: HTMLElement | null): string {

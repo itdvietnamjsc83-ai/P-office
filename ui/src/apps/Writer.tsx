@@ -23,7 +23,7 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, stampStyleNums, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, stampStyleNums, styleNumStart, blocksWithStyle, changedKeys, defFromBlock, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -3239,8 +3239,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // danh sách đánh số lồng trong mục danh sách khác (vd. số dưới gạch đầu dòng) cũng đánh số lại được: tách danh sách con
     return li && li.parentElement?.tagName === 'OL' && !li.parentElement.closest('ol.ml-dec') && editorOf(li) ? li : null;
   };
-  const restartNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); restartNumbering(li); afterChange(); notify('Đã đánh số lại từ đầu tại mục này.'); };
-  const continueNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); continueNumberingAt(li); afterChange(); notify('Số chạy tiếp từ danh sách phía trên.'); };
+  /** đoạn đánh số theo kiểu (kiểu tự tạo / kiểu Word có đánh số – data-sn) đang chứa con trỏ */
+  const curSn = (): HTMLElement | null => {
+    const n = window.getSelection()?.anchorNode;
+    const el = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('[data-sn]:not(li)') ?? null;
+    return el && editorOf(el) && styleNumStart(el, allStRef.current) !== null ? el : null;
+  };
+  const snRenum = (el: HTMLElement, v: number | null) => {
+    if (v === null) delete el.dataset.nstart; else el.dataset.nstart = String(v);
+    relayoutRef.current(); afterChange();
+    notify(v === null ? 'Số chạy tiếp từ đoạn đánh số phía trên.' : `Đã đánh số lại từ ${v} tại đoạn này.`);
+  };
+  const restartNum = () => { restore(); const sn = curSn(); if (sn) return snRenum(sn, styleNumStart(sn, allStRef.current)); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); restartNumbering(li); afterChange(); notify('Đã đánh số lại từ đầu tại mục này.'); };
+  const continueNum = () => { restore(); const sn = curSn(); if (sn) return snRenum(sn, null); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); continueNumberingAt(li); afterChange(); notify('Số chạy tiếp từ danh sách phía trên.'); };
   const applyNum = (f: NumFmt | null) => {
     restore();
     const cells = selectedCells();
@@ -3260,6 +3271,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const setNumValue = (mode: 'new' | 'continue', v: number) => {
     restore();
+    const sn = curSn(); if (sn) return snRenum(sn, mode === 'new' ? v : null);
     const ol = curOl();
     if (!ol) return notify('Đặt con trỏ vào danh sách đánh số.');
     delete ol.dataset.cont; // người dùng đặt số tay → không tự chạy tiếp nữa
@@ -4000,7 +4012,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { label: 'Phông chữ…', shortcut: 'Ctrl+D', onClick: () => setDialog('font') },
       { label: 'Đoạn văn…', onClick: () => setDialog('para') },
       ...(numPosTarget() ? [{ label: 'Vị trí dấu và chữ…', onClick: openNumPos }] : []),
-      ...(curLi() ? [{ label: 'Đánh số lại từ đầu', onClick: restartNum }, { label: 'Tiếp tục đánh số', onClick: continueNum }, { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') }] : []),
+      ...(curLi() || curSn() ? [{ label: 'Đánh số lại từ đầu', onClick: restartNum }, { label: 'Tiếp tục đánh số', onClick: continueNum }, { label: 'Đặt giá trị đánh số…', onClick: () => setNumDlg('value') }] : []),
       { label: 'Nhận xét mới', onClick: addComment },
       { label: 'Liên kết…', shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
     );
@@ -5276,7 +5288,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
     // công cụ hiển thị trên màn hình (khung ranh giới, ký tự định dạng, đang sửa đầu trang) không in ra – như Word
     const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '').replace(/\s+/g, ' ').trim();
-    const open = `<div class="${cls} po-print-doc" style="${d.getAttribute('style') ?? ''}">${styles}`;
+    const open = `<div class="${cls} po-print-doc" style="${(d.getAttribute('style') ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${styles}`;
     const pages: string[] = [];
     const meta: PageMeta[] = [];
     const sizes: ([number, number] | null)[] = [];

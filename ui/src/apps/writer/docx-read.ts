@@ -57,6 +57,9 @@ type Ctx = {
   compat?: number;
   /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
   tocSkips?: string[][];
+  /** w:num có startOverride: numId → cấp → số bắt đầu; numSeen: w:num đã gặp ở đoạn trước */
+  numOv?: Map<string, Map<number, number>>;
+  numSeen?: Set<string>;
   tocN?: number;
   /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
   blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
@@ -250,7 +253,16 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   styleListInd(c, styleId, styleNum, p.ilvl, p);
   applyPPr(pPr, p);
   // kiểu người dùng có đánh số trong định nghĩa kiểu (không do đoạn tự đặt) → đánh số theo kiểu của P.Office, không đổi thành danh sách
-  if (styleId && styleNum && p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
+  // đoạn tự đặt numPr trỏ một w:num khác cùng abstractNum với danh sách của kiểu (Word: Đánh số lại từ đầu) → vẫn đánh số theo kiểu;
+  // lần đầu gặp w:num có startOverride ở cấp đó → data-nstart
+  const ownNum = at(kid(kid(pPr, 'numPr'), 'numId'), 'val');
+  const sameList = !!ownNum && ownNum !== '0' && ownNum !== styleNum && !!styleNum && c.numAbs?.get(ownNum) !== undefined && c.numAbs?.get(ownNum) === c.numAbs?.get(styleNum);
+  if (sameList && c.styles.get(styleId ?? '')?.custom) {
+    const ov = c.numOv?.get(ownNum!)?.get(p.ilvl);
+    if (ov !== undefined && !(c.numSeen ??= new Set()).has(ownNum!)) p.attrs['data-nstart'] = String(ov);
+    c.numSeen?.add(ownNum!);
+  }
+  if (styleId && styleNum && (p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') || sameList) && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
     if (!c.styleNums.has(styleId)) {
       const ls = c.lvlStyle?.get(styleId);
       const own = ls && (c.numAbs?.get(styleNum) === ls.list.slice(1) || c.styles.get(styleId)) ? ls : undefined;
@@ -436,7 +448,7 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
   for (const n of kids(root, 'num')) {
     const aid = at(kid(n, 'abstractNumId'), 'val') ?? '';
     const lv = (abs.get(aid) ?? []).map((l) => ({ ...l }));
-    for (const o of kids(n, 'lvlOverride')) { const i = atn(o, 'ilvl') ?? 0; const so = atn(kid(o, 'startOverride'), 'val'); if (so !== undefined && lv[i]) lv[i].start = so; const l = kid(o, 'lvl'); if (l && lv[i]) { const f = at(kid(l, 'numFmt'), 'val'); if (f) lv[i].fmt = f; const t = at(kid(l, 'lvlText'), 'val'); if (t) lv[i].text = t; } }
+    for (const o of kids(n, 'lvlOverride')) { const i = atn(o, 'ilvl') ?? 0; const so = atn(kid(o, 'startOverride'), 'val'); if (so !== undefined) { let m = (c.numOv ??= new Map()).get(at(n, 'numId') ?? ''); if (!m) c.numOv.set(at(n, 'numId') ?? '', (m = new Map())); m.set(i, so); } if (so !== undefined && lv[i]) lv[i].start = so; const l = kid(o, 'lvl'); if (l && lv[i]) { const f = at(kid(l, 'numFmt'), 'val'); if (f) lv[i].fmt = f; const t = at(kid(l, 'lvlText'), 'val'); if (t) lv[i].text = t; } }
     c.nums.set(at(n, 'numId') ?? '', lv);
     (c.numAbs ??= new Map()).set(at(n, 'numId') ?? '', aid);
   }
