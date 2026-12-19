@@ -16,6 +16,16 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   /** ô (data-a) đang thấy ở điểm (x, y) – lớp trên cùng */
   const hit = (x, y) => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e?.closest('td')?.dataset.a ?? e?.className ?? null; }, [x, y]);
 
+  step('Chữ dài trong hàng cố định (A3 ở cả hai ngăn cố định, D3 ở hàng cố định) hiện tràn trên các ô trống bên phải, không bị ô bên cạnh che');
+  { await page.addStyleTag({ content: '.ov-span { pointer-events: auto !important; }' }); // để elementFromPoint thấy lớp chữ tràn
+    const b3 = await rect('B3'), e3 = await rect('E3');
+    const x = await hit(b3.l + 6, (b3.t + b3.b) / 2), y = await hit(e3.l + 6, (e3.t + e3.b) / 2);
+    expect.ok(x === 'A3', `điểm đầu B3 thuộc chữ tràn của A3 (thấy ${x})`);
+    expect.ok(y === 'D3', `điểm đầu E3 thuộc chữ tràn của D3 (thấy ${y})`);
+    const cp = await page.$eval(`${SC} td[data-a="A3"]`, (e) => getComputedStyle(e).clipPath + '|' + getComputedStyle(e).overflowX);
+    expect.ok(/^none\|visible$/.test(cp), 'ô cố định có chữ tràn không bị cắt (WebKit dùng clip-path): ' + cp);
+    await page.addStyleTag({ content: '.ov-span { pointer-events: none !important; }' }); }
+
   step('Cuộn xuống: các hàng gộp B47:G47… đi qua vùng 5 hàng cố định thì chìm bên dưới (điểm trong ô D4 vẫn là ô hàng cố định)');
   const d4 = await rect('D4'), c4 = await rect('B4');
   for (const top of [700, 760, 820, 880]) {

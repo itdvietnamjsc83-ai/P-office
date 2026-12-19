@@ -14,6 +14,8 @@ for r in range(6, 60):
 for r in range(47, 51):
     ws[f'B{r}'] = None; ws[f'D{r}'] = None; ws[f'G{r}'] = None; ws.merge_cells(f'B{r}:G{r}')
     ws[f'B{r}'] = f'Ghi chú gộp {r}'; ws[f'B{r}'].fill = PatternFill('solid', fgColor='D9D9D9')
+ws['A3'] = 'Số, ngày báo giá: 123/BG ngày 10/12/2026'  # ngăn cố định cả hàng và cột: chữ tràn sang B3, C3
+ws['D3'] = 'Đơn vị tính tiền: đồng – chữ tràn sang các ô trống bên phải'  # hàng cố định, cột cuộn
 ws['B39'] = 'Tổng các khoản mục theo báo giá (không gồm dự phòng) – chữ dài tràn sang phải'
 for c, w in zip('ABCDEFGHIJKLMNOP', [6, 34, 22, 18, 10, 16, 20, 40] + [16] * 8):
     ws.column_dimensions[c].width = w
