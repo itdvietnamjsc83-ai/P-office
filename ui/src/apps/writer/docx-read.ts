@@ -55,6 +55,9 @@ type Ctx = {
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
   /** chế độ tương thích Word (settings compatibilityMode; 0 = không ghi – Word cũ). < 15: w:tblInd tính tới chữ ô đầu, không tới viền */
   compat?: number;
+  /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
+  tocSkips?: string[][];
+  tocN?: number;
   /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
   blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
   /** DrawingML: chủ đề màu của tệp (hình vẽ Word theo wps:style), EMU → px */
@@ -1017,7 +1020,8 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
   const tm = /\\t\s+"([^"]+)"/.exec(instr);
   const tsty: { id: string; l: number }[] = [];
   if (tm) { const parts = tm[1].split(/[,;]/); for (let k = 0; k < parts.length; k += 2) { const nm = parts[k].trim(); const l = Math.max(1, Math.min(9, +(parts[k + 1] ?? 1) || 1)); const st = Array.from(c.styles.values()).find((x) => x.id === nm || (x.name ?? '') === nm); if (st) tsty.push({ id: st.id, l }); } }
-  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}) };
+  const skip = /\\c\b/.test(instr) ? undefined : c.tocSkips?.[(c.tocN = (c.tocN ?? 0) + 1) - 1];
+  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}), ...(skip?.length ? { skip } : {}) };
   return { html: `<div class="toc" contenteditable="false" data-toc="${levels}" data-instr="${escHtml(instr)}" data-tocps="${escHtml(ps.filter(Boolean).join(' '))}" data-cfg="${escHtml(JSON.stringify(cfg))}"></div>`, last };
 }
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder) {
@@ -1285,6 +1289,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const settingsXml = await text(findPart('settings') ?? '');
   const settings = settingsXml ? parseXml(settingsXml).documentElement : null;
   { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; }
+  { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === 'POfficeTocSkip') : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) c.tocSkips = v; } catch { /* hỏng thì bỏ qua */ } }
   // ảnh → data URL
   for (const r of rels) {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); continue; }

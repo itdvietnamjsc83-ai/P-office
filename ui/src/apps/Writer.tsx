@@ -50,7 +50,7 @@ import {
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, tocHtml, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
@@ -610,6 +610,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const gTop = setup.gutterPos === 'top';
   const mt = (setup.m.t + (gTop ? setup.m.gutter : 0)) * MM, mb = setup.m.b * MM, ml = (setup.m.l + (gTop ? 0 : setup.m.gutter)) * MM, mr = setup.m.r * MM;
   const mirror = setup.multi === 'mirror' || setup.multi === 'book';
+  /** số trang bắt đầu lại của từng section (đọc trong relayout) */
+  const secsRef = useRef<{ pn: { restart: boolean; start: number } }[] | null>(null);
   const PITCH = ph + GAP;
   /* ---------- khổ trang theo section (W29: trang ngang xen trang dọc như Word) ----------
      Mỗi dấu ngắt section giữ khổ giấy, hướng, lề của section kết thúc tại đó (data-pg); section cuối = thiết lập chung.
@@ -791,11 +793,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyMirror = () => {
     const ed = bodyRef.current; if (!ed) return;
     const m = mirrorRef.current;
+    const tr = (k: number) => (m.on && evenPageRef.current(k) ? `${m.dx}px 0` : '');
     Array.from(ed.children).forEach((c) => {
       const el = c as HTMLElement;
       const k = m.at(el.offsetTop);
-      const t = m.on && evenPageRef.current(k) ? `${m.dx}px 0` : '';
+      // bảng dài qua nhiều trang: dịch từng hàng theo trang của hàng đó (trang chẵn/lẻ xen nhau trong cùng một bảng)
+      const rows = el instanceof HTMLTableElement && m.on && m.at(el.offsetTop + el.offsetHeight - 1) !== k ? Array.from(el.rows) : null;
+      const t = rows ? '' : tr(k);
       if (el.style.translate !== t) el.style.translate = t;
+      if (rows) rows.forEach((r) => { const v = tr(m.at(el.offsetTop + r.offsetTop)); if (r.style.translate !== v) r.style.translate = v; });
+      else if (el instanceof HTMLTableElement) for (const r of Array.from(el.rows)) if (r.style.translate) r.style.translate = '';
     });
   };
   /** mép dưới đầu trang / mép trên chân trang (px tính từ mép giấy) của các trang đang vẽ */
@@ -927,7 +934,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const prevG = pageGeo({ pageH: ph, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot }, lastSecStarts(ed));
     const sameGeo = lm.geo === geo && lm.m.t.every((v, k) => Math.abs(v - topAt(k, prevG.sec(k))) < 0.01) && lm.m.b.every((v, k) => Math.abs(v - bottomAt(k, prevG.sec(k))) < 0.01);
     const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty : null;
-    const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot };
+    const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
+      mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
     if (fillTocRef.current()) { const toc = rg ? ed.querySelector<HTMLElement>(':scope > .toc') : null; n = paginate(flow, ed, { ...po, from: toc, to: toc }); }
     setPagesN(n);
@@ -946,10 +954,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     flow.dataset.margins = JSON.stringify(nextM); // lề thật từng trang (px) – bài kiểm thử soạn thảo đọc để kiểm chữ không tràn lề
     // section của từng trang (dấu ngắt section giữ sectPr gốc → viền trang riêng của section đó)
     const brkEls = Array.from(ed.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]'));
-    const secBrks = brkEls.map((b) => ({ y: b.offsetTop, b: readPgBordersXml(b.getAttribute('data-sect')) }));
+    // e = đáy dấu ngắt (đầu section sau): trang trắng Word chèn thêm (lề đối xứng, số trang lẻ) vẫn thuộc section trước
+    const secBrks = brkEls.map((b) => ({ y: b.offsetTop, e: b.offsetTop + b.offsetHeight, b: readPgBordersXml(b.getAttribute('data-sect')) }));
     let prev = -1;
     const nextSecs = Array.from({ length: n }, (_, k) => {
-      const idx = mix ? Gl.sec(k) : secBrks.filter((x) => x.y < k * PITCH).length; // offsetTop tính từ đầu vùng chữ (.body-ed) = đầu vùng chữ trang 0
+      const idx = mix ? Gl.sec(k) : secBrks.filter((x) => x.y < k * PITCH && x.e - 2 < (k + 1) * PITCH - GAP).length; // offsetTop tính từ đầu vùng chữ (.body-ed) = đầu vùng chữ trang 0
       const first = idx !== prev; prev = idx;
       return { b: idx < secBrks.length ? secBrks[idx].b : 'final' as const, first, sec: idx };
     });
@@ -1952,7 +1961,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const blockStyle = (css: Partial<CSSStyleDeclaration>) => () => {
     const bs = selBlocks();
     if (!bs.length) return notify('Đặt con trỏ vào đoạn văn.');
-    bs.forEach((b) => Object.assign(b.style, css));
+    bs.forEach((b) => { if (css.marginTop !== undefined && b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } Object.assign(b.style, css); });
     repeatRef.current = blockStyle(css);
     afterChange();
   };
@@ -2846,6 +2855,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- đầu trang, chân trang ---------- */
   /* section: danh sách đầy đủ (dấu ngắt + section cuối), số trang thực của từng trang */
   const secs = useMemo(() => buildSecs(brkData, hf, setup), [brkData, hf, setup]);
+  secsRef.current = secs;
   // đầu/chân trang đổi chiều cao (sửa nội dung, đổi khoảng cách, thêm trang có đầu trang khác…) → chia trang lại theo lề thật mới
   const hfFix = useRef(0);
   useLayoutEffect(() => {
@@ -3226,7 +3236,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const curLi = (): HTMLElement | null => {
     const n = window.getSelection()?.anchorNode;
     const li = ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('li') ?? null;
-    return li && li.parentElement?.tagName === 'OL' && !li.parentElement.classList.contains('ml-dec') && !li.parentElement.parentElement?.closest('ol,ul') && editorOf(li) ? li : null;
+    // danh sách đánh số lồng trong mục danh sách khác (vd. số dưới gạch đầu dòng) cũng đánh số lại được: tách danh sách con
+    return li && li.parentElement?.tagName === 'OL' && !li.parentElement.closest('ol.ml-dec') && editorOf(li) ? li : null;
   };
   const restartNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); restartNumbering(li); afterChange(); notify('Đã đánh số lại từ đầu tại mục này.'); };
   const continueNum = () => { restore(); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); continueNumberingAt(li); afterChange(); notify('Số chạy tiếp từ danh sách phía trên.'); };
@@ -3358,14 +3369,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(pageAtY(h.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }));
       // chỉ số trang đổi (đề mục, cấp, định dạng như cũ) → sửa tại chỗ số trang: giữ nguyên các dòng mục lục và khoảng chia trang
       // trong đó, không phải chia trang lại cả tài liệu lần nữa (mục lục vài trăm dòng)
-      const sig = JSON.stringify(cfg) + '\u0001' + rows.filter((r) => r.l <= cfg.levels).map((r) => `${r.l}|${r.num}|${r.text}`).join('\u0002');
+      const edit = !!t.dataset.tedit;
+      const skip = new Set(edit ? [] : cfg.skip ?? []);
+      const sig = (edit ? 'E' : '') + JSON.stringify(cfg) + '\u0001' + rows.filter((r) => r.l <= cfg.levels).map((r) => `${r.l}|${r.num}|${r.text}`).join('\u0002');
       const cur = Array.from(t.querySelectorAll<HTMLElement>('.toc-row .toc-p'));
-      const want = rows.filter((r) => r.l <= cfg.levels);
+      const want = rows.filter((r) => r.l <= cfg.levels && !skip.has(tocKey(r.l, r.text)));
       if (t.dataset.tsig === sig && cfg.pages && cur.length === want.length) {
         cur.forEach((p, k) => { if (p.textContent !== want[k].page) p.textContent = want[k].page; });
         return;
       }
-      const html = tocHtml(cfg, rows);
+      const html = tocHtml(cfg, rows, edit);
       t.dataset.tsig = sig;
       if (t.innerHTML !== html) { t.innerHTML = html; changed = true; }
     });
@@ -3373,6 +3386,29 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
 
   fillTocRef.current = () => withFlat(fillToc);
+  /** Sửa mục lục (chỉ vào được từ menu chuột phải, tránh sửa nhầm): dòng hiện kèm dấu để bỏ/khôi phục; bấm ra ngoài, Esc hoặc Xong thì thoát */
+  const tocLast = useRef(-1);
+  const tocEdit = (tc: HTMLElement | null, on: boolean) => {
+    bodyRef.current?.querySelectorAll<HTMLElement>('.toc[data-tedit]').forEach((x) => { if (x !== tc || !on) delete x.dataset.tedit; });
+    if (tc && on) tc.dataset.tedit = '1';
+    tocLast.current = -1;
+    fillTocRef.current(); relayoutRef.current();
+  };
+  /** Bỏ (off) / khôi phục các dòng theo khóa; keys null = khôi phục tất cả */
+  const tocSkip = (tc: HTMLElement, keys: string[] | null, off = true) => {
+    const cfg = readTocCfg(tc);
+    const sk = new Set(keys ? cfg.skip ?? [] : []);
+    keys?.forEach((k) => (off ? sk.add(k) : sk.delete(k)));
+    const next: TocCfg = { ...cfg, skip: sk.size ? [...sk] : undefined };
+    if (!next.skip) delete next.skip;
+    tc.dataset.cfg = JSON.stringify(next);
+    fillTocRef.current(); afterChange();
+  };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && bodyRef.current?.querySelector('.toc[data-tedit]')) { e.preventDefault(); tocEdit(null, false); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (bodyRef.current) stampHeadNums(bodyRef.current, headNum); relayoutRef.current(); analyse(); }, [headNum]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- đối tượng: Sắp xếp ---------- */
@@ -3833,6 +3869,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       items.push({ sep: true });
     } else if (tc) {
       items.push({ header: true, label: 'Mục lục' });
+      const row = t.closest('.toc-row[data-k]') as HTMLElement | null;
+      if (tc.dataset.tedit) {
+        if (row) items.push(row.classList.contains('off')
+          ? { label: 'Khôi phục dòng này vào mục lục', onClick: () => tocSkip(tc, [row.dataset.k!], false) }
+          : { label: 'Bỏ dòng này khỏi mục lục', onClick: () => tocSkip(tc, [row.dataset.k!]) });
+        items.push({ label: 'Xong sửa mục lục', onClick: () => tocEdit(tc, false) });
+      } else items.push({ label: 'Sửa mục lục (bỏ bớt dòng)', onClick: () => tocEdit(tc, true) });
+      const nSkip = readTocCfg(tc).skip?.length ?? 0;
+      if (nSkip) items.push({ label: 'Khôi phục mọi dòng đã bỏ', onClick: () => tocSkip(tc, null) });
+      items.push({ label: 'Cập nhật mục lục', onClick: () => { fillTocRef.current(); afterChange(); } });
       items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
       items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
@@ -5383,6 +5429,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}
           onClick={(e) => {
+            const te = (e.target as Element).closest('.toc[data-tedit]') as HTMLElement | null;
+            if (te) { // đang Sửa mục lục: bấm dòng = bỏ/khôi phục, Shift+bấm = cả đoạn từ dòng bấm trước
+              e.preventDefault();
+              const act = (e.target as Element).closest('[data-act]')?.getAttribute('data-act');
+              if (act === 'done') { tocEdit(te, false); return; }
+              if (act === 'all') { tocSkip(te, null); return; }
+              const row = (e.target as Element).closest('.toc-row[data-k]') as HTMLElement | null;
+              if (!row) return;
+              const rows = Array.from(te.querySelectorAll<HTMLElement>('.toc-row[data-k]'));
+              const i = rows.indexOf(row), j = e.shiftKey && tocLast.current >= 0 ? tocLast.current : i;
+              const off = !row.classList.contains('off');
+              tocLast.current = i;
+              tocSkip(te, rows.slice(Math.min(i, j), Math.max(i, j) + 1).map((r) => r.dataset.k!), off);
+              return;
+            }
             // Ctrl+bấm dòng mục lục (như Word): con trỏ tới đầu đề mục đó và cuộn tới
             const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null;
             if (!r || !(e.ctrlKey || e.metaKey || ppMode || view === 'read')) return;
@@ -5391,9 +5452,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             if (hi < 0) { const el = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('[data-ps]') ?? []).filter((x) => !x.closest('.toc'))[-1 - hi]; if (el) { bodyRef.current?.focus({ preventScroll: true }); placeCaret(el); el.scrollIntoView({ block: 'start' }); } return; }
             goHeading(hi);
           }}
-          onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
+          onDoubleClick={(e) => { const tc = (e.target as Element).closest('.toc[data-toc]') as HTMLElement | null; if (tc?.dataset.tedit) return; if (tc && !ppMode) { setTocDlg(tc); return; } const ch = (e.target as Element).closest('.chart') as HTMLElement | null; if (ch && !ppMode) { const sp = decodeSpec(ch.dataset.chart ?? ''); if (sp) setChartEdit({ el: ch, spec: sp }); } }}
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
+            { const te = bodyRef.current?.querySelector<HTMLElement>('.toc[data-tedit]'); if (te && !te.contains(t) && e.button === 0) tocEdit(null, false); }
+            if (t.closest('.toc[data-tedit]')) { if (e.button === 0) e.preventDefault(); return; }
             if (!e.shiftKey && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;
             const eqEl = t.closest('.eq') as HTMLElement | null;

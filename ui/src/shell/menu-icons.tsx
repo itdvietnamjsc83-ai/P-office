@@ -7,7 +7,7 @@ import {
   IndentIncrease, IndentDecrease, Lightbulb, FolderOpen, Images, Calendar, Table, RefreshCw, MessageSquareX, MessageSquareDashed,
   MessagesSquare, Users, UserRound, Lock, LockOpen, Eye, EyeOff, MessageSquare, PencilLine, FileDiff, GitMerge, ZoomIn, ZoomOut, Search,
   CopyPlus, Grid3x3, Crosshair, FolderPlus, FolderPen, FolderMinus, FolderX, FolderUp, FolderDown, ChevronsDownUp, ChevronsUpDown,
-  ListRestart, ListEnd, ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star, Unlink, ExternalLink,
+  ListRestart, ListEnd, ListMinus, ListPlus, ListCheck, ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, ArrowDownFromLine, Tag, Info, Palette, Star, Unlink, ExternalLink,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -449,7 +449,7 @@ const EXACT: Record<string, ReactNode> = {
   // danh sách
   'Định nghĩa dấu đầu dòng mới / đặt dấu theo cấp…': bulletDefIcon, 'Tăng cấp danh sách (Tab)': L(IndentIncrease), 'Vị trí dấu và chữ…': L(IndentIncrease),
   'Giảm cấp danh sách (Shift+Tab)': L(IndentDecrease), 'Tăng cấp danh sách (Tab ở đầu đoạn)': L(IndentIncrease),
-  'Đánh số lại từ đầu': L(ListRestart), 'Đánh số lại từ 1': L(ListRestart), 'Tiếp tục đánh số từ danh sách phía trên': L(ListEnd),
+  'Đánh số lại từ đầu': L(ListRestart), 'Đánh số lại từ 1': L(ListRestart), 'Tiếp tục đánh số từ danh sách phía trên': L(ListEnd), 'Tiếp tục đánh số': L(ListEnd),
   'Vị trí số và chữ…': L(IndentIncrease), 'Bắt đầu từ số…': numValueIcon, 'Viền và tô bóng…': shadingIcon, 'Thuộc tính bảng…': tableIcon(3, 2), 'Định dạng số mới…': numFmtIcon, 'Đặt giá trị đánh số…': numValueIcon,
   'Đánh số cột STT trong bảng (chọn các ô rồi bấm)': tableNumIcon, 'Tự định nghĩa kiểu đánh số đề mục…': multiIcon('pen'),
   'Tắt đánh số đề mục': multiIcon('x'), '1. – 1.1. – 1.1.1. (Tab để xuống cấp)': multiIcon(),
@@ -496,6 +496,8 @@ const EXACT: Record<string, ReactNode> = {
   // tham chiếu
   'Tùy chỉnh mục lục…': tocIcon(3, 'pen'), 'Mục lục tự động – 3 cấp': tocIcon(3), 'Mục lục tự động – 2 cấp': tocIcon(2), 'Mục lục tự động – chỉ cấp 1': tocIcon(1),
   'Xóa mục lục': tocIcon(3, 'x'), 'Cập nhật mục lục': tocIcon(3, 'arrow'),
+  'Sửa mục lục (bỏ bớt dòng)': L(PencilLine), 'Xong sửa mục lục': L(ListCheck), 'Bỏ dòng này khỏi mục lục': L(ListMinus), 'Khôi phục dòng này vào mục lục': L(ListPlus),
+  'Khôi phục mọi dòng đã bỏ': L(ListRestart), 'Đi tới đề mục này': L(Crosshair),
   'Chú thích bảng': tableIcon(3, 2, 'caption'), 'Chú thích hình': imageCaptionIcon, 'Danh mục bảng': listOfIcon('table'), 'Danh mục hình': listOfIcon('image'), 'Cập nhật danh mục': L(RefreshCw),
   // xem lại
   'Xóa nhận xét đang chọn': L(MessageSquareX), 'Xóa tất cả nhận xét đang hiển thị': L(MessageSquareDashed), 'Xóa tất cả nhận xét trong tài liệu': L(MessagesSquare, RED),
