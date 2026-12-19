@@ -216,8 +216,9 @@ export function Shell(p: ShellProps) {
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
     const tStart = (e: TouchEvent) => { if (e.touches.length === 2 && shown()) pinch = { d: dist(e.touches), z: zoomRef.current }; };
     const tMove = (e: TouchEvent) => {
+      // hai ngón ở BẤT KỲ đâu (kể cả trang chủ, lúc đang chuyển tab) không bao giờ để WebView phóng cả giao diện
+      if (e.touches.length >= 2 && e.cancelable) e.preventDefault();
       if (!pinch || e.touches.length !== 2) return;
-      e.preventDefault();
       const z = clamp(Math.round((pinch.z * dist(e.touches)) / pinch.d / 5) * 5);
       if (z !== zoomRef.current) p.setZoom(z);
     };

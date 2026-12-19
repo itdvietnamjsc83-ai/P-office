@@ -133,28 +133,120 @@ export function fitZoom(natural: number, def: number, ff: FormFactor = currentFo
   return Math.max(25, Math.min(def, Math.floor(((avail / natural) * 100) / 5) * 5));
 }
 
-/** Chọn chữ bằng chạm như Word cho điện thoại, máy tính bảng (góp ý 18/12/2026 05:50):
-    - chạm đúp vào chữ đang soạn = CHỈ bôi đen từ (chạm ba lần = cả đoạn), không hiện menu lệnh;
-    - chạm giữ = mở menu lệnh (Cắt, Sao chép, Dán, Định dạng…) tác động lên phần đang bôi đen: chạm giữ trong vùng đã bôi đen
-      thì giữ nguyên vùng đó (WebView Android tự chọn lại một từ khi chạm giữ – trả lại vùng cũ trước khi menu mở).
+/** Chọn chữ bằng chạm như Word cho điện thoại, máy tính bảng (góp ý 18/12/2026 05:50 và 19/12/2026 09:09):
+    - chạm đúp vào chữ = bôi đen từ (chạm ba lần = cả đoạn), KHÔNG hiện menu; hiện HAI TAY CẦM ở đầu và cuối vùng chọn,
+      kéo tay cầm để mở rộng/thu hẹp vùng chọn (tay cầm tự vẽ – Android/iOS không hiện tay cầm cho vùng chọn đặt bằng mã);
+    - chạm giữ = menu lệnh tác động ĐÚNG chỗ đang chạm: chạm giữ trong vùng đã bôi đen thì giữ nguyên vùng đó,
+      chạm giữ ở chỗ khác thì chọn từ tại chỗ đó (như Word trên điện thoại) rồi mới mở menu.
     Thanh lệnh nổi của Android (Cắt/Sao chép/Dán của hệ thống) bị tắt ở MainActivity.kt để không chồng lên menu của P.Office.
-    Chỉ áp dụng trong vùng soạn thảo (contenteditable); Sheet giữ chạm đúp = sửa ô như Excel. */
+    Chỉ áp dụng trong vùng soạn thảo (contenteditable); Sheet giữ chạm đúp = sửa ô như Excel. Chế độ máy tính (DeX) không dùng. */
 let touchSelOn = false;
+type Doc2 = Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+type Sel2 = Selection & { modify?: (a: string, d: string, g: string) => void };
+const caretAt = (x: number, y: number) => (document as Doc2).caretRangeFromPoint?.(x, y) ?? null;
+const touchUi = () => ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
+
 export function installTouchSelect() {
   // nhiều tài liệu mở cùng lúc (mỗi tab một Shell): chỉ cài một lần
   if ((!isMobileApp() && !forced()) || touchSelOn) return () => undefined;
   touchSelOn = true;
-  const editable = (t: EventTarget | null) => (t instanceof Element ? t.closest('[contenteditable="true"], [contenteditable=""]') : null);
-  let lastT = 0; let lastX = 0; let lastY = 0; let taps = 0;
+  const editable = (t: Node | EventTarget | null) => {
+    const el = t instanceof Element ? t : t instanceof Node ? t.parentElement : null;
+    return el?.closest('[contenteditable="true"], [contenteditable=""]') ?? null;
+  };
+  let lastT = 0; let lastX = 0; let lastY = 0; let taps = 0; let touchT = 0; let upT = 0;
   let saved: Range | null = null;
+
+  /** chọn từ (taps = 2) hoặc đoạn (taps ≥ 3) tại điểm chạm */
+  const selectAt = (x: number, y: number, ed: Element, unit: 'word' | 'para') => {
+    const r = caretAt(x, y);
+    const sel = window.getSelection() as Sel2 | null;
+    if (!r || !sel || !ed.contains(r.startContainer)) return false;
+    if (document.activeElement !== ed) (ed as HTMLElement).focus({ preventScroll: true });
+    sel.removeAllRanges(); sel.addRange(r);
+    const m = sel.modify?.bind(sel);
+    if (!m) return true;
+    if (unit === 'word') { m('move', 'backward', 'word'); m('extend', 'forward', 'word'); }
+    else { m('move', 'backward', 'paragraphboundary'); m('extend', 'forward', 'paragraphboundary'); }
+    // bỏ khoảng trắng cuối từ như Word
+    const txt = sel.toString();
+    if (unit === 'word' && /\s$/.test(txt) && txt.trim()) m('extend', 'backward', 'character');
+    document.dispatchEvent(new Event('selectionchange'));
+    return true;
+  };
+
+  /* ---- hai tay cầm đầu/cuối vùng chọn ---- */
+  const mk = (k: 's' | 'e') => {
+    const h = document.createElement('div');
+    h.className = 'sel-h sel-h-' + k;
+    h.setAttribute('aria-hidden', 'true');
+    h.innerHTML = '<i></i>';
+    h.style.display = 'none';
+    document.body.appendChild(h);
+    return h;
+  };
+  const hS = mk('s'); const hE = mk('e');
+  let dragging: 's' | 'e' | null = null;
+  const hide = () => { hS.style.display = hE.style.display = 'none'; };
+  const place = () => {
+    if (dragging) return;
+    const s = window.getSelection();
+    if (!touchUi() || !s || !s.rangeCount || s.isCollapsed || !editable(s.anchorNode)) { hide(); return; }
+    const rects = [...s.getRangeAt(0).getClientRects()].filter((q) => q.width > 0 || q.height > 0);
+    if (!rects.length) { hide(); return; }
+    const a = rects[0]; const b = rects[rects.length - 1];
+    hS.style.display = hE.style.display = 'block';
+    hS.style.left = a.left + 'px'; hS.style.top = a.bottom + 'px'; hS.style.setProperty('--lh', a.height + 'px');
+    hE.style.left = b.right + 'px'; hE.style.top = b.bottom + 'px'; hE.style.setProperty('--lh', b.height + 'px');
+  };
+  let raf = 0;
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+  const drag = (k: 's' | 'e') => (e: PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const s = window.getSelection(); if (!s || !s.rangeCount) return;
+    const r0 = s.getRangeAt(0);
+    // đầu cố định là đầu KHÔNG kéo
+    let fixed = k === 's' ? { n: r0.endContainer, o: r0.endOffset } : { n: r0.startContainer, o: r0.startOffset };
+    const ed = editable(r0.commonAncestorContainer);
+    dragging = k;
+    const h = k === 's' ? hS : hE;
+    h.setPointerCapture(e.pointerId);
+    const mv = (ev: PointerEvent) => {
+      ev.preventDefault();
+      const lh = parseFloat(h.style.getPropertyValue('--lh')) || 16;
+      const c = caretAt(ev.clientX, ev.clientY - 14 - lh / 2); // ngón tay ở dưới dòng chữ
+      if (!c || (ed && !ed.contains(c.startContainer))) return;
+      s.setBaseAndExtent(fixed.n, fixed.o, c.startContainer, c.startOffset);
+      const r = s.getRangeAt(0);
+      if (r.collapsed) return;
+      const q = [...r.getClientRects()]; const tip = k === 's' ? q[0] : q[q.length - 1];
+      if (tip) { h.style.left = (k === 's' ? tip.left : tip.right) + 'px'; h.style.top = tip.bottom + 'px'; }
+    };
+    const up = () => {
+      h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      dragging = null;
+      // đưa vùng chọn về đúng thứ tự (đầu < cuối) để tay cầm đầu/cuối không đổi vai
+      const r = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+      if (r) { s.removeAllRanges(); s.addRange(r); }
+      fixed = { n: document.body, o: 0 };
+      document.dispatchEvent(new Event('selectionchange'));
+      place();
+    };
+    h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  };
+  const dS = drag('s'); const dE = drag('e');
+  hS.addEventListener('pointerdown', dS); hE.addEventListener('pointerdown', dE);
+
   const start = (e: TouchEvent) => {
+    touchT = Date.now();
     if (e.touches.length !== 1) return;
     const s = window.getSelection();
     saved = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0).cloneRange() : null;
   };
   const end = (e: TouchEvent) => {
+    if (!e.touches.length) upT = Date.now();
     const t = e.changedTouches[0];
-    if (!t || e.touches.length) return;
+    if (!t || e.touches.length || (e.target instanceof Element && e.target.closest('.sel-h'))) return;
     const ed = editable(e.target);
     const now = e.timeStamp;
     const near = Math.hypot(t.clientX - lastX, t.clientY - lastY) < 24;
@@ -163,35 +255,42 @@ export function installTouchSelect() {
     if (!ed || taps < 2) return;
     // chạm lần 2, 3: tự chọn, chặn chuột giả lập (dblclick/contextmenu) để không mở menu
     if (e.cancelable) e.preventDefault();
-    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
-    const r = doc.caretRangeFromPoint?.(t.clientX, t.clientY);
-    const sel = window.getSelection();
-    if (!r || !sel || !ed.contains(r.startContainer)) return;
-    if (document.activeElement !== ed) (ed as HTMLElement).focus({ preventScroll: true });
-    sel.removeAllRanges(); sel.addRange(r);
-    const m = (sel as Selection & { modify?: (a: string, d: string, g: string) => void }).modify?.bind(sel);
-    if (!m) return;
-    if (taps === 2) { m('move', 'backward', 'word'); m('extend', 'forward', 'word'); }
-    else { m('move', 'backward', 'paragraphboundary'); m('extend', 'forward', 'paragraphboundary'); }
-    // bỏ khoảng trắng cuối từ như Word
-    const txt = sel.toString();
-    if (taps === 2 && /\s$/.test(txt) && txt.trim()) m('extend', 'backward', 'character');
-    document.dispatchEvent(new Event('selectionchange'));
+    selectAt(t.clientX, t.clientY, ed, taps === 2 ? 'word' : 'para');
+    schedule();
   };
-  // chạm giữ trong vùng đã bôi đen: giữ nguyên vùng đó trước khi menu lệnh mở
+  // chạm giữ: menu tác động đúng chỗ chạm (trong vùng đã bôi đen → giữ vùng; ngoài → chọn từ tại chỗ chạm)
   const ctx = (e: MouseEvent) => {
-    if (!saved) return;
-    const inside = [...saved.getClientRects()].some((q) => e.clientX >= q.left - 4 && e.clientX <= q.right + 4 && e.clientY >= q.top - 4 && e.clientY <= q.bottom + 4);
+    if (!touchUi() || Date.now() - touchT > 1500) return; // chuột phải thật (DeX, máy tính) giữ nguyên
+    // chạm NHẸ lên vùng đang bôi đen: Chrome tự phát contextmenu sau khi nhấc tay → không mở menu (chỉ chạm GIỮ mới mở)
+    if (upT >= touchT && upT - touchT < 450) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    const ed = editable(e.target);
     const s = window.getSelection();
-    if (inside && s) { s.removeAllRanges(); s.addRange(saved); }
+    const inside = saved && [...saved.getClientRects()].some((q) => e.clientX >= q.left - 6 && e.clientX <= q.right + 6 && e.clientY >= q.top - 6 && e.clientY <= q.bottom + 6);
+    if (inside && s && saved) { s.removeAllRanges(); s.addRange(saved); document.dispatchEvent(new Event('selectionchange')); }
+    else if (ed) {
+      // chạm giữ vào chữ: chọn từ; chạm giữ vào chỗ trống cuối dòng: đặt con trỏ tại đó
+      const r = caretAt(e.clientX, e.clientY);
+      const node = r?.startContainer;
+      const onWord = node?.nodeType === 3 && /\S/.test((node.textContent ?? '').charAt(r!.startOffset) + (node.textContent ?? '').charAt(r!.startOffset - 1));
+      if (onWord) selectAt(e.clientX, e.clientY, ed, 'word');
+      else if (r && s) { if (document.activeElement !== ed) (ed as HTMLElement).focus({ preventScroll: true }); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); }
+    }
+    schedule();
   };
   document.addEventListener('touchstart', start, { passive: true, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
   window.addEventListener('contextmenu', ctx, true);
+  document.addEventListener('selectionchange', schedule);
+  window.addEventListener('scroll', schedule, true);
+  window.addEventListener('resize', schedule);
   return () => {
     touchSelOn = false;
     document.removeEventListener('touchstart', start, true);
     document.removeEventListener('touchend', end, true);
     window.removeEventListener('contextmenu', ctx, true);
+    document.removeEventListener('selectionchange', schedule);
+    window.removeEventListener('scroll', schedule, true);
+    window.removeEventListener('resize', schedule);
+    hS.remove(); hE.remove();
   };
 }

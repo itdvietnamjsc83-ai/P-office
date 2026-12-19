@@ -47,6 +47,12 @@ class MainActivity : TauriActivity() {
   @SuppressLint("JavascriptInterface")
   override fun onWebViewCreate(webView: WebView) {
     appWebView = webView
+    // không cho WebView tự phóng to cả giao diện (chụm/chạm đúp); thu phóng NỘI DUNG do giao diện tự làm (Shell.tsx)
+    webView.settings.setSupportZoom(false)
+    webView.settings.builtInZoomControls = false
+    webView.settings.displayZoomControls = false
+    // cỡ chữ hệ thống của máy không được làm tài liệu hiện khác bản máy tính (cỡ giao diện chỉnh bằng A−/A+)
+    webView.settings.textZoom = 100
     webView.addJavascriptInterface(Bridge(), "PoAndroid")
   }
 

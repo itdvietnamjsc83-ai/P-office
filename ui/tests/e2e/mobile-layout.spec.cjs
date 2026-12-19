@@ -110,7 +110,8 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
 
   step('Chạm giữ trên trang → menu ngữ cảnh như chuột phải');
   const box = await page.locator('.body-ed p').first().boundingBox();
-  await longPress(Math.round(box.x + 20), Math.round(box.y + box.height / 2));
+  await page.evaluate(() => getSelection().collapseToEnd()); // bỏ vùng chọn cũ (tay cầm của nó nằm ngay đầu đoạn)
+  await longPress(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
   await page.waitForSelector('.pop-menu', { timeout: 3000 });
   await page.keyboard.press('Escape');
 
@@ -160,8 +161,9 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   step('Chạm đúp vào chữ = chỉ bôi đen từ (không mở menu); chạm giữ trên vùng bôi đen = menu lệnh, giữ nguyên vùng chọn');
   await page.goto('about:blank'); await page.goto(baseURL + '?ff=tablet#writer');
   await page.waitForSelector('.t-row');
+  expect.equal(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction), 'pan-x pan-y', 'khóa chụm phóng cả giao diện');
   await page.locator('.body-ed p').first().click();
-  await page.keyboard.type('Một hai ba bốn');
+  await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.type('Một hai ba bốn');
   const wb = await page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.body-ed'), NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode()) && !t.data.includes('Một hai')); const r = document.createRange(); const o = t.data.indexOf('Một hai'); r.setStart(t, o + 4); r.setEnd(t, o + 7); const q = r.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
   await page.touchscreen.tap(wb.x, wb.y);
   await page.waitForTimeout(60);
@@ -169,10 +171,29 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.waitForTimeout(250);
   expect.equal(await page.evaluate(() => window.getSelection().toString()), 'hai', 'chạm đúp chọn đúng một từ');
   expect.equal(await page.locator('.pop-menu').count(), 0, 'chạm đúp không mở menu');
+  step('Hai tay cầm đầu/cuối vùng chọn hiện ra; kéo tay cầm cuối sang phải → chọn rộng thêm');
+  await page.waitForTimeout(100);
+  expect.ok(await page.locator('.sel-h-s i').isVisible() && await page.locator('.sel-h-e i').isVisible(), 'có tay cầm đầu và cuối');
+  const he = await page.locator('.sel-h-e i').boundingBox();
+  const endPt = await page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.body-ed'), NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode()) && !t.data.includes('Một hai')); const o = t.data.indexOf('Một hai'); const r = document.createRange(); r.setStart(t, o + 12); r.setEnd(t, o + 14); const q = r.getBoundingClientRect(); return { x: q.right, y: q.bottom }; });
+  await page.mouse.move(he.x + 11, he.y + 11); await page.mouse.down();
+  await page.mouse.move(endPt.x, endPt.y + 14, { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(100);
+  expect.equal(await page.evaluate(() => window.getSelection().toString()), 'hai ba bốn', 'kéo tay cầm mở rộng vùng chọn');
+  // đặt lại vùng chọn 'hai' cho bước chạm giữ
+  await page.touchscreen.tap(wb.x, wb.y); await page.waitForTimeout(60); await page.touchscreen.tap(wb.x, wb.y); await page.waitForTimeout(250);
   await longPress(Math.round(wb.x), Math.round(wb.y));
   await page.waitForSelector('.pop-menu');
   expect.equal(await page.evaluate(() => window.getSelection().toString()), 'hai', 'chạm giữ giữ nguyên vùng bôi đen');
   await page.keyboard.press('Escape');
+  if (isChromium) {
+    step('Chạm giữ vào từ khác (ngoài vùng bôi đen) → chọn từ tại chỗ chạm rồi mới mở menu');
+    const w1 = await page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.body-ed'), NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode()) && !t.data.includes('Một hai')); const o = t.data.indexOf('Một hai'); const r = document.createRange(); r.setStart(t, o + 11); r.setEnd(t, o + 13); const q = r.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
+    await longPress(Math.round(w1.x), Math.round(w1.y));
+    await page.waitForSelector('.pop-menu');
+    expect.equal(await page.evaluate(() => window.getSelection().toString()), 'bốn', 'menu tác động đúng từ vừa chạm giữ: ' + await page.evaluate(() => JSON.stringify(window.getSelection().toString())));
+    await page.keyboard.press('Escape');
+  }
 
   step('Gập nửa máy (Flex Mode): nửa dưới là bảng đủ lệnh luôn mở');
   await page.goto('about:blank'); await page.goto(baseURL + '?ff=tablet&posture=half#writer');
