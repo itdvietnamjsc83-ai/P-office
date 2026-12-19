@@ -492,6 +492,7 @@ export function markJustify(ed: HTMLElement) {
    chữ cuối dòng Word không giữ → bọc dấu cách ngay trước nó trong span.jbk (word-spacing rất lớn) để trình duyệt ngắt tại đó (dấu cách
    cuối dòng bị bỏ nên không ảnh hưởng căn đều). span.jbk chỉ để hiển thị: bỏ khi lưu, khi chụp Hoàn tác, và dựng lại sau mỗi lần sửa. */
 const JB_KEEP = 0.33, JB_PAD = 1.5; // chữ cuối dòng ở lại khi phần tràn ≤ 33% bề rộng chữ + 1,5 px (sai ~1% trên 1.900 dòng của 9 tệp)
+const JB_PAD_LAST = 2.5; // dòng cuối đoạn: nới thêm 1 px (Tập 3: tràn 8,8 px với ngưỡng 8,4 px Word vẫn giữ chữ)
 const jbSig = new WeakMap<HTMLElement, string>();
 let jbEpoch = 0;
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener?.('loadingdone', () => { jbEpoch++; });
@@ -556,7 +557,7 @@ export function fixJustify(el: HTMLElement) {
       const S = jbSpace(X.cs) * z, A = (last ? right : X.r) - L[0].l;
       const sum = L.reduce((a, w) => a + (w.r - w.l), 0);
       const ov = sum + (L.length - 1) * S - A;
-      if ((!last || ov > 0) && ov > JB_KEEP * (X.r - X.l) + JB_PAD * z) {
+      if ((!last || ov > 0) && ov > JB_KEEP * (X.r - X.l) + (last ? JB_PAD_LAST : JB_PAD) * z) {
         const r = document.createRange(); r.setStart(X.sp.node, X.sp.off); r.setEnd(X.sp.node, X.sp.off + 1);
         const sp = document.createElement('span'); sp.className = 'jbk';
         try { r.surroundContents(sp); } catch { continue; }
@@ -830,7 +831,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
-      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
+      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5 - (vb - G.top(pgR) - T(pgR)) * W_DRIFT * 2) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
       if (splitOk(ri) && !minHNoSplit(rows[ri], lim - vt) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       let k = ri; while (k > 0 && !okBefore[k]) k--;
