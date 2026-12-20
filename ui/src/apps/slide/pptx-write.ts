@@ -174,7 +174,7 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     const tx = richXml(richFromPlain(sh.rich, sh.text)).replace(/\s+r:id="[^"]*"/g, '');
     return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}">${avLst}</a:prstGeom>${fill}${ln}</p:spPr>${tx}</p:sp>`;
   }
-  const txt = sh.text ? txBody(sh.text, { size: sh.textSize ?? (isText ? 18 : 14), color: sh.textColor ?? (isText ? undefined : '#1e293b'), align: sh.textAlign ?? (isText ? 'left' : 'center'), bold: sh.bold, italic: sh.italic, font: sh.font, bullet: false }, `<a:bodyPr wrap="square" rtlCol="0" anchor="${isText ? 't' : 'ctr'}"><a:normAutofit/></a:bodyPr>`) : '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="vi-VN"/></a:p></p:txBody>';
+  const txt = sh.text ? txBody(sh.text, { size: sh.textSize ?? (isText ? 18 : 14), color: sh.textColor ?? (isText ? undefined : '#000000'), align: sh.textAlign ?? (isText ? 'left' : 'center'), bold: sh.bold, italic: sh.italic, font: sh.font, bullet: false }, `<a:bodyPr wrap="square" rtlCol="0" anchor="${isText ? 't' : 'ctr'}"><a:normAutofit/></a:bodyPr>`) : '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="vi-VN"/></a:p></p:txBody>';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${isText ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="${esc(prst)}">${avLst}</a:prstGeom>${fill}${ln}</p:spPr>${txt}</p:sp>`;
 }
 
@@ -192,7 +192,7 @@ function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: num
   const trs = rows.map((r, ri) => {
     const hdr = ri === 0 && !!sh.hdr;
     const tcs = r.map((cell) => {
-      const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#1e293b')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
+      const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
       const ps = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rPr}<a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
       return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
     }).join('');
