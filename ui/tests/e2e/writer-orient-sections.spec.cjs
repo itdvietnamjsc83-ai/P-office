@@ -204,5 +204,22 @@ module.exports = async ({ page, browser, baseURL, expect, step, out, fixtures })
   await W.settle(page, 1200);
   const re = await pages();
   expect.equal(sizes(re), sizes(ps), 'mở lại: khổ từng trang');
+  step('Ranh giới văn bản (khung từng đoạn): vạch nằm trong vùng chữ của đúng trang đó, không tràn ra ngoài trang dọc (góp ý 20/12)');
+  const bnd = await page.evaluate(() => {
+    const PXm = 96 / 25.4;
+    const sh = [...document.querySelectorAll('.writer-scroll .body-sec > .sheet')];
+    const z = sh[0].getBoundingClientRect().width / sh[0].offsetWidth || 1;
+    const ls = [...document.querySelectorAll('.body-flow > .bnd-ovl > i')].map((e) => e.getBoundingClientRect());
+    const bad = [];
+    for (const l of ls) {
+      const s = sh.find((q) => { const r = q.getBoundingClientRect(); return l.top >= r.top - 1 && l.top <= r.bottom + 1; });
+      if (!s) continue;
+      const r = s.getBoundingClientRect(), L = (l.left - r.left) / z / PXm, R = (r.right - l.right) / z / PXm;
+      if (L < 10 || R < 10) bad.push(`${Math.round(s.offsetWidth / PXm)} mm: cách mép ${L.toFixed(1)}/${R.toFixed(1)} mm`);
+    }
+    return { n: ls.length, bad };
+  });
+  expect.ok(bnd.n > 10, 'có vạch ranh giới: ' + bnd.n);
+  expect.equal(bnd.bad.length, 0, 'vạch tràn lề: ' + bnd.bad.slice(0, 3).join(' | '));
   expect.deepEqual(errs, [], 'không lỗi giao diện');
 };
