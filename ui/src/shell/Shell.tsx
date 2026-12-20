@@ -302,7 +302,7 @@ export function Shell(p: ShellProps) {
     <div className="doc-title">
       {p.fileName}
       {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
-      {p.titleNote && <b className="title-note"> {p.titleNote}</b>} – {p.meta.name}
+      {p.titleNote && <b className="title-note"> {p.titleNote}</b>}<span className="dt-app"> – {p.meta.name}</span>
       <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
     </div>
   );
