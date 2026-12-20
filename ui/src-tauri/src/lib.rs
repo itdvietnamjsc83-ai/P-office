@@ -362,6 +362,7 @@ use xcap::image::ImageEncoder as _;
 
 /* ---------------- menu ứng dụng ---------------- */
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let sep = || PredefinedMenuItem::separator(app);
@@ -507,8 +508,13 @@ pub fn run() {
         ])
         .setup(|app| {
             let h = app.handle();
-            let menu = build_menu(h)?;
-            app.set_menu(menu)?;
+            // Windows/Linux: không có thanh menu trong cửa sổ (góp ý 20/12/2026 – lệnh trùng đã có ở thẻ Tệp, thanh trạng thái;
+            // Cửa sổ mới, Toàn màn hình, Trợ giúp ở thanh tab tệp). macOS giữ menu hệ thống (nằm trên đỉnh màn hình, không chiếm chỗ cửa sổ)
+            #[cfg(target_os = "macos")]
+            {
+                let menu = build_menu(h)?;
+                app.set_menu(menu)?;
+            }
             app.on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
             make_window(h, "main", "", "P.Office", 1280.0, 820.0)?;
             Ok(())

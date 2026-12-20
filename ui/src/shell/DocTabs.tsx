@@ -1,9 +1,15 @@
-import { useState, type MouseEvent } from 'react';
-import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen } from 'lucide-react';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
+import { openAppWindow, openExternalUrl, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
 import { getWinMode, setWinMode } from './docs';
 import { notify, soon } from './ui';
+
+const HELP_URL = 'https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md';
+const KEYS_URL = HELP_URL + '#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt';
+/** Toàn màn hình: bản cài đặt đổi cửa sổ, bản web dùng toàn màn hình của trình duyệt */
+const fullScreen = () => { if (isDesktop()) void toggleFullscreen(); else if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => undefined); };
 
 export type DocApp = Exclude<AppId, 'center'>;
 export interface OpenDoc { id: number; app: DocApp; name: string; file?: import('./files').OpenedFile; dirty?: boolean; template?: string; /** chuyển từ cửa sổ khác với thay đổi chưa lưu */ startDirty?: boolean; /** tài liệu mẫu có nội dung minh họa (không có thì là trang trắng) */ sample?: boolean }
@@ -45,6 +51,16 @@ export function DocTabs(p: {
       { label: 'Mỗi tệp một cửa sổ riêng', checked: mode === 'windows', icon: <AppWindow size={16} />, onClick: () => { const m = mode === 'windows' ? 'tabs' : 'windows'; setWinMode(m); setMode(m); } },
     ] });
   };
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'F11' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); fullScreen(); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const helpMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ x: Math.max(8, r.right - 230), y: r.bottom + 2, items: [
+      { label: 'Hướng dẫn sử dụng', icon: <BookOpen size={16} />, onClick: () => openExternalUrl(HELP_URL) },
+      { label: 'Bảng phím tắt', icon: <Keyboard size={16} />, onClick: () => openExternalUrl(KEYS_URL) },
+      { sep: true },
+      { label: 'Giới thiệu P.Office', icon: <Info size={16} />, onClick: () => notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`) },
+    ] });
+  };
   return (
     <div className="doc-tabs" role="tablist" aria-label="Tệp đang mở">
       <button role="tab" className={'doc-tab home' + (p.active === 'center' ? ' on' : '')} onClick={() => p.setActive('center')} title="P.Office Center">
@@ -73,6 +89,12 @@ export function DocTabs(p: {
       <button className="doc-add" title="Mở thêm tệp (tab mới)" onClick={addMenu}><Plus size={16} /></button>
       <span className="spacer" />
       <span className="doc-mode" title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
+      {/* lệnh riêng của thanh menu cũ (Cửa sổ, Xem › Toàn màn hình, Trợ giúp) – các lệnh trùng (Tệp, thu phóng) đã có ở thẻ Tệp, thanh trạng thái */}
+      <span className="dt-tools">
+        <button title="Cửa sổ mới" aria-label="Cửa sổ mới" onClick={() => openAppWindow(location.pathname + '#center')}><CopyPlus size={15} /></button>
+        <button title="Toàn màn hình (F11)" aria-label="Toàn màn hình" onClick={fullScreen}><Maximize2 size={15} /></button>
+        <button title="Trợ giúp" aria-label="Trợ giúp" onClick={helpMenu}><CircleHelp size={15} /></button>
+      </span>
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

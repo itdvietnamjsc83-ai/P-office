@@ -70,6 +70,39 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 /* tên nút không xuống dòng/bị che: cửa sổ hẹp chỉ còn biểu tượng (rê chuột hiện tên) */
 .tab-actions .pill { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 1180px) { .tab-actions .pill-l { display: none; } }
+/* Thanh tiêu đề gộp vào hàng thẻ Ribbon (góp ý 20/12/2026): một hàng màu nhấn – logo, Tự lưu, Lưu/Hoàn tác, thẻ, tên tệp, ô tìm lệnh,
+   Nhận xét/Xuất PDF, sáng/tối – bớt một thanh để rộng vùng tài liệu; thẻ đang chọn nối liền với Ribbon bên dưới */
+.tabs.tb-merged { height: 38px; background: var(--acc); color: #fff; border-bottom: 0; gap: 2px; padding: 0 8px 0 6px; user-select: none; }
+.tb-merged .tb-in { align-self: center; display: flex; align-items: center; min-width: 0; }
+.tb-merged .tb-lead { gap: 8px; margin-right: 10px; flex: none; }
+.tb-merged .tb-mid { flex: 1 1 0; justify-content: center; padding: 0 12px; }
+.tb-merged .tb-mid .doc-title { flex: 0 1 auto; font-size: 12.5px; }
+.tb-merged .tb-search { flex: none; margin-right: 8px; }
+.tb-merged .cmd-search { width: clamp(160px, 18vw, 300px); height: 26px; }
+.tb-merged .tb-right { flex: none; margin-left: 6px; }
+.tb-merged .tab-actions { margin-left: 0; align-self: center; padding-bottom: 0; flex: none; }
+.tb-merged .tab { color: rgba(255, 255, 255, 0.9); padding: 6px 12px; }
+.tb-merged .tab:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.tb-merged .tab.file { background: rgba(0, 0, 0, 0.2); color: #fff; }
+.tb-merged .tab.file:hover { background: rgba(0, 0, 0, 0.3); }
+.tb-merged .tab.on { background: var(--panel); color: var(--acc); border-color: transparent; margin-bottom: 0; }
+.tb-merged .tab.ctx { color: #ffedd5; border-top-color: #fdba74; background: rgba(255, 255, 255, 0.1); }
+.tb-merged .tab.ctx.on { background: var(--panel); color: #c2410c; }
+.tb-merged .pill:not(.pill-show) { background: rgba(255, 255, 255, 0.14); border-color: transparent; color: #fff; }
+.tb-merged .pill:not(.pill-show):hover { background: rgba(255, 255, 255, 0.24); color: #fff; }
+.tb-merged .pill.pill-show { background: #fff; color: var(--acc); border-color: #fff; }
+.pane-frame .tb-merged .tb-in { display: none; }
+.tabs.tb-merged { overflow: hidden; } /* hàng không bao giờ đẩy cả trang tràn ngang: thiếu chỗ thì các phần phụ thu lại dần */
+.tb-merged > .tab { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; } /* thẻ ngữ cảnh làm hàng chật: thẻ co lại (rê chuột vẫn đọc được), nút bên phải không bị cắt */
+.tb-merged .win-btns { display: none; }
+@media (max-width: 1700px) { .tb-merged .save-state { display: none; } .tb-merged .tab-actions .pill-l { display: none; } }
+@media (max-width: 1500px) { .tb-merged .tb-mid .doc-title { display: none; } .tb-merged .qat .autosave { font-size: 0; gap: 0; padding: 0 4px; } .tb-merged .tab { padding: 6px 10px; } }
+@media (max-width: 1240px) {
+  .tb-merged .cmd-search { width: 30px; padding: 0 8px; transition: width 0.15s; } .tb-merged .cmd-search input { width: 0; min-width: 0; }
+  .tb-merged .cmd-search:focus-within { width: 240px; } .tb-merged .cmd-search:focus-within input { width: auto; }
+  .tb-merged .tab { padding: 6px 8px; } .tb-merged .tb-lead { margin-right: 4px; }
+}
+@media (max-width: 1060px) { .tb-merged .tab { padding: 6px 6px; font-size: 12.5px; } .tb-merged .qat .autosave { display: none; } }
 .pill { display: flex; align-items: center; gap: 5px; border: 1px solid var(--line2); border-radius: 14px; padding: 2px 10px; background: var(--panel); color: var(--muted); font-size: 12px; }
 .pill:hover { color: var(--text); }
 
@@ -1197,6 +1230,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .doc-add:hover { background: rgba(255,255,255,.6); color: var(--text); }
 .doc-tabs .spacer { flex: 1; }
 .doc-mode { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; padding: 0 6px; white-space: nowrap; }
+.doc-tabs .dt-tools { display: flex; gap: 2px; align-self: center; margin: 0 2px 4px 4px; }
+.doc-tabs .dt-tools button { width: 28px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+.doc-tabs .dt-tools button:hover { background: rgba(255,255,255,.6); color: var(--ink, #111827); }
+[data-theme='dark'] .doc-tabs .dt-tools button:hover { background: rgba(255,255,255,.12); color: #fff; }
 [data-theme='dark'] .doc-tab:hover, [data-theme='dark'] .doc-add:hover { background: rgba(255,255,255,.08); }
 .cells tr.v-spacer td { padding: 0; border: 0; height: inherit; }
 

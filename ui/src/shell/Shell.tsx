@@ -275,97 +275,110 @@ export function Shell(p: ShellProps) {
   const style = { '--acc': p.meta.accent, '--soft': p.meta.soft } as CSSProperties;
   const showRibbon = !collapsed || peek;
 
+  const tbLead = (
+    <>
+      <button className="app-logo" title="Về P.Office Center" onClick={p.onHome}>
+        {p.meta.short}
+      </button>
+      <div className="qat">
+        {p.autoSave && (
+          <button className={'autosave' + (p.autoSave.on ? ' on' : '')} title={p.autoSave.on ? (p.autoSave.ready ? 'Tự lưu: Bật – tự ghi sau mỗi thay đổi' : 'Tự lưu: Bật – sẽ hoạt động sau khi tệp được lưu lên máy') : 'Tự lưu: Tắt'} onClick={p.autoSave.toggle} aria-pressed={p.autoSave.on}>
+            <span className="sw"><i /></span> Tự lưu
+          </button>
+        )}
+        <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
+          <Save size={15} />
+        </button>
+        <button title="Hoàn tác (Ctrl+Z)" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
+          <Undo2 size={15} />
+        </button>
+        <button title="Làm lại (Ctrl+Y)" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}>
+          <Redo2 size={15} />
+        </button>
+      </div>
+    </>
+  );
+  const tbTitle = (
+    <div className="doc-title">
+      {p.fileName}
+      {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
+      {p.titleNote && <b className="title-note"> {p.titleNote}</b>} – {p.meta.name}
+      <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
+    </div>
+  );
+  const tbSearch = (
+    <div className="cmd-search">
+      <Search size={14} />
+      <input
+        ref={searchRef}
+        value={query}
+        placeholder="Tìm lệnh, trợ giúp (Alt+Q)"
+        onFocus={() => setSearchOpen(true)}
+        onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && results[0]) {
+            results[0].cmd.onClick?.();
+            setTabId(results[0].tab.id);
+            setQuery('');
+            searchRef.current?.blur();
+          }
+          if (e.key === 'Escape') searchRef.current?.blur();
+        }}
+      />
+      {searchOpen && results.length > 0 && (
+        <div className="search-pop">
+          {results.map((r) => {
+            const I = r.cmd.icon;
+            return (
+              <button
+                key={r.tab.id + r.cmd.id}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  r.cmd.onClick?.();
+                  setTabId(r.tab.id);
+                  setQuery('');
+                  searchRef.current?.blur();
+                }}
+              >
+                {I && <I size={15} />}
+                <span>{r.cmd.label}</span>
+                <small>
+                  {r.tab.label} › {r.group.label}
+                </small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+  const tbRight = (
+    <>
+      <button className="theme-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>
+        {p.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+      </button>
+      {/* nút cửa sổ chỉ để minh họa trên web; bản cài đặt dùng nút thật của hệ điều hành */}
+      {!isDesktop() && (
+        <div className="win-btns" aria-hidden>
+          <span><Minus size={15} /></span>
+          <span><Square size={12} /></span>
+          <span><X size={15} /></span>
+        </div>
+      )}
+    </>
+  );
   return (
     <div className="app" style={style}>
-      {/* 1–3. Thanh tiêu đề, thanh truy cập nhanh, ô tìm lệnh */}
-      <header className="titlebar">
-        <button className="app-logo" title="Về P.Office Center" onClick={p.onHome}>
-          {p.meta.short}
-        </button>
-        <div className="qat">
-          {p.autoSave && (
-            <button className={'autosave' + (p.autoSave.on ? ' on' : '')} title={p.autoSave.on ? (p.autoSave.ready ? 'Tự lưu: Bật – tự ghi sau mỗi thay đổi' : 'Tự lưu: Bật – sẽ hoạt động sau khi tệp được lưu lên máy') : 'Tự lưu: Tắt'} onClick={p.autoSave.toggle} aria-pressed={p.autoSave.on}>
-              <span className="sw"><i /></span> Tự lưu
-            </button>
-          )}
-          <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
-            <Save size={15} />
-          </button>
-          <button title="Hoàn tác (Ctrl+Z)" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
-            <Undo2 size={15} />
-          </button>
-          <button title="Làm lại (Ctrl+Y)" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}>
-            <Redo2 size={15} />
-          </button>
-        </div>
-        <div className="doc-title">
-          {p.fileName}
-          {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
-          {p.titleNote && <b className="title-note"> {p.titleNote}</b>} – {p.meta.name}
-          <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
-        </div>
-        <div className="cmd-search">
-          <Search size={14} />
-          <input
-            ref={searchRef}
-            value={query}
-            placeholder="Tìm lệnh, trợ giúp (Alt+Q)"
-            onFocus={() => setSearchOpen(true)}
-            onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && results[0]) {
-                results[0].cmd.onClick?.();
-                setTabId(results[0].tab.id);
-                setQuery('');
-                searchRef.current?.blur();
-              }
-              if (e.key === 'Escape') searchRef.current?.blur();
-            }}
-          />
-          {searchOpen && results.length > 0 && (
-            <div className="search-pop">
-              {results.map((r) => {
-                const I = r.cmd.icon;
-                return (
-                  <button
-                    key={r.tab.id + r.cmd.id}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      r.cmd.onClick?.();
-                      setTabId(r.tab.id);
-                      setQuery('');
-                      searchRef.current?.blur();
-                    }}
-                  >
-                    {I && <I size={15} />}
-                    <span>{r.cmd.label}</span>
-                    <small>
-                      {r.tab.label} › {r.group.label}
-                    </small>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        <button className="theme-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>
-          {p.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-        </button>
-        {/* nút cửa sổ chỉ để minh họa trên web; bản cài đặt dùng nút thật của hệ điều hành */}
-        {!isDesktop() && (
-          <div className="win-btns" aria-hidden>
-            <span><Minus size={15} /></span>
-            <span><Square size={12} /></span>
-            <span><X size={15} /></span>
-          </div>
-        )}
-      </header>
+      {/* 1–3. Thanh tiêu đề, thanh truy cập nhanh, ô tìm lệnh: nằm chung hàng thẻ Ribbon (góp ý 20/12 – rộng vùng hiển thị);
+          chỉ khi ẩn Ribbon hoàn toàn (hideChrome) mới đứng thành thanh riêng */}
+      {p.hideChrome && <header className="titlebar">{tbLead}{tbTitle}{tbSearch}{tbRight}</header>}
 
       {!p.hideChrome && (
         <>
           {/* 4–7. Hàng tab */}
-          <nav className="tabs">
+          <nav className="tabs tb-merged">
+            <div className="tb-in tb-lead">{tbLead}</div>
             <button className="tab file" onClick={() => setBackstage('home')}>
               Tệp{keytips && <i className="keytip">F</i>}
             </button>
@@ -385,6 +398,8 @@ export function Shell(p: ShellProps) {
                 {keytips && <i className="keytip">{t.keytip}</i>}
               </button>
             ))}
+            <div className="tb-in tb-mid">{tbTitle}</div>
+            <div className="tb-in tb-search">{tbSearch}</div>
             <div className="tab-actions">
               {p.tabAction}
               <button className="pill" title="Nhận xét" onClick={p.onComments ?? (() => notify('Ngăn Nhận xét'))}>
@@ -397,6 +412,7 @@ export function Shell(p: ShellProps) {
                 {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
               </button>
             </div>
+            <div className="tb-in tb-right">{tbRight}</div>
           </nav>
           {!collapsed && <RibbonBody tab={tab} />}
           {collapsed && (
