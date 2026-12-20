@@ -1030,9 +1030,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const blocks = Array.from(ed.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'))
           .filter((b) => !b.closest('td, th, .pg-gap, .shape, .txbox, [contenteditable="false"]') && !b.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row'));
         const out: { y: number; x: number; w: number }[] = [];
-        const x = (er.left - hr.left) / z + ed.clientLeft, w = ed.clientWidth;
+        const x0 = (er.left - hr.left) / z + ed.clientLeft, w0 = ed.clientWidth;
         let lastBottom = -1, lastPg = -1, lastMb = 0;
         const pgOf = (y: number) => (host === flowRef.current ? pageAtY(y) : 0);
+        // tài liệu có trang dọc xen trang ngang: vùng soạn rộng bằng trang rộng nhất → vạch phải theo đúng vùng chữ của trang chứa nó,
+        // không thì vạch trên trang dọc tràn ra ngoài mép trang (góp ý 20/12, bản di động)
+        const fit = (l: { y: number; x: number; w: number }) => {
+          if (!(mixed && host === flowRef.current)) return l;
+          const k = pageAtY(l.y + 0.5), g = pgPx(k);
+          return { y: l.y, x: x0 + pageX(k) - X_BASE - ml + g.ml, w: Math.max(0, g.w - g.ml - g.mr) };
+        };
+        const x = x0, w = w0;
         blocks.forEach((b, i) => {
           const r = b.getBoundingClientRect(); if (!r.height) return;
           const top = (r.top - hr.top) / z, bot = (r.bottom - hr.top) / z, pg = pgOf(top);
@@ -1045,7 +1053,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           lastMb = parseFloat(getComputedStyle(b).marginBottom) || 0;
           if (i === blocks.length - 1) out.push({ y: bot, x, w });
         });
-        return out;
+        return out.map(fit);
       });
       if (!ov) { ov = document.createElement('div'); ov.className = 'bnd-ovl'; ov.setAttribute('aria-hidden', 'true'); host.appendChild(ov); }
       const html = lines.map((l) => `<i style="top:${l.y.toFixed(1)}px;left:${l.x.toFixed(1)}px;width:${l.w}px"></i>`).join('');
