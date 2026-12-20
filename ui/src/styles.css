@@ -195,6 +195,8 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed h2 { font-size: 13.5pt; margin: 10px 0 4px; font-family: var(--hfont, inherit), serif; }
 .ed h3 { font-size: 13pt; font-style: italic; margin: 8px 0 4px; }
 .ed p { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
+/* đề mục đánh số theo danh sách riêng đặt tại đoạn (numPr của tệp Word, số tính khi mở – data-snx) */
+.ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hang, 0px); margin-right: var(--hgap, .4em); text-indent: 0; }
 /* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
    chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
    bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo (định vị tuyệt đối) và mục danh sách chứa danh
@@ -2232,6 +2234,7 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .pp-clone .ed :is(p, li)[data-mfs]::after, .pp-mode .ed :is(p, li)[data-mfs]::after, .po-print .ed :is(p, li)[data-mfs]::after { content: '\200b' !important; }
 /* W29: section khác bề rộng (trang ngang xen trang dọc) – khối cấp cao dời/giãn theo vùng chữ của trang mình */
 .ed > [data-sx] { margin-left: calc(var(--oml, 0px) + var(--sx, 0px)) !important; margin-right: calc(var(--omr, 0px) - var(--sx, 0px) - var(--sw, 0px)) !important; }
+.ed > table[data-sx][style*="--spw"] { width: var(--spw) !important; }
 
 /* ===================== Bản di động (kế hoạch 3.19, Mục 7.10) =====================
    html[data-ff] do shell/formfactor.ts đặt theo bề rộng cửa sổ:

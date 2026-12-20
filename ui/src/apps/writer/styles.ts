@@ -250,19 +250,29 @@ export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
     nums = new Map();
     // kiểu tự tạo có đánh số: kiểu nối danh sách của tệp Word dùng chung bộ đếm danh sách đó; kiểu P.Office tự có danh sách riêng
     for (const s of all) {
-      if (s.builtin) continue;
+      // kiểu dựng sẵn: chỉ đề mục của tệp Word đánh số theo danh sách gắn trong kiểu (list)
+      if (s.builtin && !(/^Heading\d$/.test(s.id) && s.para.num?.list !== undefined)) continue;
       const e = effective(s.id, all), n = e?.para.num;
       if (n?.kind === 'number') nums.set(s.id, { list: n.list ?? 'ps:' + s.id, base: n.lvl ?? 0, levels: numLevels(n, e!.para) });
     }
     snCache.set(all, nums);
   }
-  if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]').forEach((e) => { delete e.dataset.sn; }); return; }
+  // data-snx: số của danh sách riêng mà đề mục tự đặt (numPr tại đoạn) – tính khi mở tệp, giữ nguyên; đoạn tách ra bằng Enter mang
+  // theo thuộc tính của đoạn gốc → bỏ ở đoạn sau để không hiện hai số giống nhau
+  const sx = new Set<string>();
+  root.querySelectorAll<HTMLElement>('[data-snx]').forEach((el) => {
+    const k = `${el.dataset.pnum}|${el.dataset.pilvl}|${el.dataset.sn}`;
+    if (!sx.has(k)) { sx.add(k); return; }
+    for (const a of ['snx', 'sn', 'pnum', 'pilvl']) delete el.dataset[a];
+  });
+  if (!nums.size) { root.querySelectorAll<HTMLElement>('[data-sn]:not([data-snx])').forEach((e) => { delete e.dataset.sn; }); return; }
   const cnt = new Map<string, number[]>();
   // Đánh số lại từ đầu (data-nstart) giữa danh sách theo kiểu: các đoạn từ đó trở đi cùng danh sách mang nhóm data-nrg
   // (khi lưu DOCX: một w:num mới cùng abstractNum, startOverride – như Word)
   const grp = new Map<string, number>(); let gid = 0;
-  root.querySelectorAll<HTMLElement>('[data-ps]').forEach((el) => {
-    const n = el.tagName === 'LI' || el.hasAttribute('data-nonum') || el.closest('.toc') ? undefined : nums!.get(el.dataset.ps!);
+  root.querySelectorAll<HTMLElement>('[data-ps], h1:not(.title), h2, h3, p[data-outline]').forEach((el) => {
+    if (el.dataset.snx !== undefined) return;
+    const n = el.tagName === 'LI' || el.hasAttribute('data-nonum') || el.closest('.toc') ? undefined : nums!.get(styleOfEl(el));
     if (!n) { if (el.dataset.sn !== undefined) delete el.dataset.sn; if (el.dataset.nrg !== undefined) { delete el.dataset.nrg; delete el.dataset.nlv; } return; }
     const lv = n.levels;
     const v = el.dataset.nlvl !== undefined ? parseInt(el.dataset.nlvl, 10) : NaN, L = v >= 0 && v <= 8 ? v : n.base;

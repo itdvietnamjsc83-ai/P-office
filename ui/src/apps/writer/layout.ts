@@ -154,21 +154,29 @@ export type SecCol = { sx: number; sw: number; tw: number };
 export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): boolean {
   let changed = false;
   const kids = Array.from(ed.children) as HTMLElement[];
+  // bảng căn giữa rộng hơn vùng chữ: Word căn giữa theo lề – thò ra đều hai bên (lề auto của CSS chỉ cho tràn sang phải)
+  const wide = (b: HTMLElement, tw: number) => b.tagName === 'TABLE' && b.style.marginLeft === 'auto' && b.style.marginRight === 'auto' && b.offsetWidth > tw + 0.5;
+  const autoTables: { b: HTMLElement; c: SecCol }[] = [];
   if (!cols) {
-    for (const b of kids) if (b.dataset.sx !== undefined) { unSx(b); changed = true; }
-    return changed;
+    const tw = ed.clientWidth;
+    for (const b of kids) {
+      if (wide(b, tw)) autoTables.push({ b, c: { sx: 0, sw: 0, tw } });
+      else if (b.dataset.sx !== undefined) { unSx(b); changed = true; }
+    }
   }
   let s = 0;
-  const autoTables: { b: HTMLElement; c: SecCol }[] = [];
-  for (const b of kids) {
+  if (cols) for (const b of kids) {
     if (b.classList.contains('pg-gap')) continue;
     const c = cols[Math.min(s, cols.length - 1)];
     if (b.classList.contains('brk') && (b.dataset.brk ?? '').startsWith('sec')) s++; // dấu ngắt thuộc section nó kết thúc
-    if (!c || (Math.abs(c.sx) < 0.5 && Math.abs(c.sw) < 0.5)) { if (b.dataset.sx !== undefined) { unSx(b); changed = true; } continue; }
+    if (!c || (Math.abs(c.sx) < 0.5 && Math.abs(c.sw) < 0.5)) { if (c && wide(b, c.tw)) autoTables.push({ b, c }); else if (b.dataset.sx !== undefined) { unSx(b); changed = true; } continue; }
     const ml = b.style.marginLeft, mr = b.style.marginRight;
     if (ml === 'auto') { autoTables.push({ b, c }); continue; }
-    const key = `${c.sx.toFixed(1)},${c.sw.toFixed(1)},${ml},${mr}`;
+    // bảng bề rộng % (tblW pct): % của vùng chữ section mình, không phải của khung soạn thảo (rộng theo trang ngang)
+    const pw = b.tagName === 'TABLE' && /%$/.test(b.style.width) ? parseFloat(b.style.width) : NaN;
+    const key = `${c.sx.toFixed(1)},${c.sw.toFixed(1)},${ml},${mr},${pw}`;
     if (b.dataset.sx === key) continue;
+    if (pw >= 0) b.style.setProperty('--spw', (c.tw * pw) / 100 + 'px'); else b.style.removeProperty('--spw');
     // lề của lớp kiểu (danh sách, trích dẫn…) khi đoạn không ghi lề riêng: đo một lần lúc chưa dời
     if (b.dataset.sx === undefined) { const cs = getComputedStyle(b); b.dataset.cml = ml ? '' : cs.marginLeft; b.dataset.cmr = mr ? '' : cs.marginRight; }
     b.style.setProperty('--oml', ml || b.dataset.cml || '0px');
@@ -180,7 +188,7 @@ export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): boolean {
   for (const { b, c } of autoTables) {
     const w = b.offsetWidth, right = b.style.marginRight !== 'auto';
     const off = right ? c.tw - w - (parseFloat(b.style.marginRight) || 0) : (c.tw - w) / 2;
-    const key = `a${c.sx.toFixed(1)},${c.sw.toFixed(1)},${Math.round(w)}`;
+    const key = `a${c.sx.toFixed(1)},${c.sw.toFixed(1)},${c.tw.toFixed(1)},${Math.round(w)}`;
     if (b.dataset.sx === key) continue;
     b.style.setProperty('--oml', off + 'px'); b.style.setProperty('--omr', '0px');
     b.style.setProperty('--sx', c.sx + 'px'); b.style.setProperty('--sw', c.sw + 'px');
@@ -197,12 +205,12 @@ export function ownMargins(b: HTMLElement): { l: number; r: number } {
   return { l: l - sx, r: r + sx + sw };
 }
 function unSx(b: HTMLElement) {
-  for (const k of ['--oml', '--omr', '--sx', '--sw']) b.style.removeProperty(k);
+  for (const k of ['--oml', '--omr', '--sx', '--sw', '--spw']) b.style.removeProperty(k);
   delete b.dataset.sx; delete b.dataset.cml; delete b.dataset.cmr;
   if (!b.getAttribute('style')) b.removeAttribute('style');
 }
 /** HTML lưu/sao chép: bỏ phần dời theo section (biến CSS, data-sx) – chỉ là bố cục hiển thị */
-export const stripSecCols = (html: string) => html.replace(/ data-(?:sx|cml|cmr)="[^"]*"/g, '').replace(/--(?:oml|omr|sx|sw):\s*[^;"]*;?\s*/g, '').replace(/ style="\s*"/g, '');
+export const stripSecCols = (html: string) => html.replace(/ data-(?:sx|cml|cmr)="[^"]*"/g, '').replace(/--(?:oml|omr|sx|sw|spw):\s*[^;"]*;?\s*/g, '').replace(/ style="\s*"/g, '');
 
 /** Backspace/Delete khi con trỏ đứng sát khoảng trống chia trang (.pg-gap: khoảng trong đoạn, khối đệm trước đoạn): gỡ các
     khoảng trống đó trước khi trình duyệt xử lý phím – không thì trình duyệt xóa khoảng trống (phần tử không sửa được) thay vì

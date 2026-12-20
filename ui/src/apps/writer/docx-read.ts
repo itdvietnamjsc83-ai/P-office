@@ -6,7 +6,7 @@
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
-import type { NumLv, StyleDef as UserStyle, StyleFont, StylePara } from './styles';
+import { numSample, type NumLv, type StyleDef as UserStyle, type StyleFont, type StylePara } from './styles';
 import { fontLineFactor, fontVMetrics, lhCss, lhWord, vmetricVars } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
@@ -242,6 +242,20 @@ function applyInd(ind: Element | null, p: ParaInfo) {
 }
 /** Thụt lề của đoạn đánh số theo kiểu như Word: thụt lề của cấp danh sách đè thụt lề kiểu gốc thừa hưởng (vd. List Paragraph
     0,5") nhưng thụt lề đặt ngay trong kiểu của đoạn thì đè lại cấp danh sách */
+/** Cấp đề mục của một kiểu dựng sẵn (Heading n theo mã hoặc tên) – 0 nếu không phải */
+function headLvlOf(c: Ctx, sid: string | undefined): number {
+  if (!sid) return 0;
+  const m = (c.styles.get(sid)?.name ?? sid).toLowerCase().replace(/\s+/g, '').match(/^heading(\d)$/) ?? sid.match(/^Heading(\d)$/);
+  return m ? +m[1] : 0;
+}
+/** Danh sách nhiều cấp nối ĐÚNG cấp với đề mục (cấp i ↔ Heading i+1, như mẫu đánh số đề mục của Word) → thay bằng Đánh số đề mục
+    của Writer được. Danh sách nối lệch cấp (vd. cấp 1 ↔ Heading 2, đề mục 1 không đánh số) phải giữ số theo kiểu/danh sách như Word. */
+function headListOk(c: Ctx, numId: string, hlvl: number, ilvl: number): boolean {
+  const abs = c.numAbs?.get(numId);
+  const links = Array.from(c.lvlStyle ?? []).filter(([, v]) => v.list === 'a' + abs);
+  if (!links.length) return hlvl === ilvl + 1;
+  return links.every(([sid, v]) => headLvlOf(c, sid) === v.ilvl + 1);
+}
 function styleListInd(c: Ctx, styleId: string | undefined, numId: string | undefined, ilvl: number, p: ParaInfo) {
   if (!styleId || !numId) return;
   const own = c.styles.get(styleId);
@@ -275,7 +289,7 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   }
   // đoạn tự đặt numPr trỏ đúng danh sách của kiểu, chỉ khác cấp (Word: Tăng/Giảm thụt lề trên đoạn) → vẫn đánh số theo kiểu, data-nlvl
   const sameNum = !!ownNum && ownNum === styleNum;
-  if (styleId && styleNum && (p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') || sameList || sameNum) && c.styles.get(styleId)?.custom && c.nums.has(styleNum)) {
+  if (styleId && styleNum && (p.numId === styleNum && !kid(kid(pPr, 'numPr'), 'numId') || sameList || sameNum) && (c.styles.get(styleId)?.custom || headLvlOf(c, styleId) > 0 && !headListOk(c, styleNum, headLvlOf(c, styleId), p.ilvl)) && c.nums.has(styleNum)) {
     if (!c.styleNums.has(styleId)) {
       const ls = c.lvlStyle?.get(styleId);
       const own = ls && (c.numAbs?.get(styleNum) === ls.list.slice(1) || c.styles.get(styleId)) ? ls : undefined;
@@ -418,6 +432,9 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
     const s = c.styles.get(id);
     if (!s) continue;
     const { r, p } = full(id);
+    // đề mục đánh số theo danh sách gắn trong kiểu (nối lệch cấp, không thay được bằng Đánh số đề mục) → số theo kiểu (data-sn)
+    const sn = c.styleNums.get(id);
+    if (sn) styleListInd(c, id, sn.numId, sn.ilvl, p);
     const f = styleFontOf(r);
     const font = { ...f, bold: f.bold ?? false, italic: f.italic ?? false, underline: f.underline ?? false, color: f.color ?? '#000000', caps: f.caps ?? false, smallCaps: f.smallCaps ?? false, strike: f.strike ?? false };
     const para = styleParaOf(p);
@@ -427,7 +444,8 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
     if (para.first === undefined) para.first = 0;
     if (para.border === undefined) para.border = null;
     if (para.shade === undefined) para.shade = null;
-    // đánh số đề mục do Writer tự sinh (headNum) – không gắn đánh số vào kiểu dựng sẵn
+    const num = numOf(c, sn); if (num) para.num = num;
+    // còn lại: đánh số đề mục do Writer tự sinh (headNum) – không gắn vào kiểu dựng sẵn
     out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: s.next, font, para, quick: !!s.quick });
   }
   return out;
@@ -733,10 +751,38 @@ class Builder {
     this.out.push(`<${f.kind}${attrs}>`);
     this.stack.push({ numId, ilvl, tag: f.kind });
   }
+  /** bộ đếm đánh số như Word: theo abstractNum (các w:num cùng abstractNum chạy nối nhau), startOverride bắt đầu lại ở lần đầu gặp */
+  cnt = new Map<string, number[]>(); seenNum = new Set<string>();
+  count(numId: string, ilvl: number) {
+    const c = this.c, key = c.numAbs?.get(numId) ?? numId, lv = c.nums.get(numId) ?? [];
+    let k = this.cnt.get(key); if (!k) this.cnt.set(key, (k = Array.from({ length: 9 }, (_, i) => (lv[i]?.start ?? 1) - 1)));
+    if (!this.seenNum.has(numId)) { this.seenNum.add(numId); const ov = c.numOv?.get(numId); if (ov) for (const [i, v] of ov) k[i] = v - 1; }
+    k[ilvl]++; for (let i = ilvl + 1; i < 9; i++) k[i] = (lv[i]?.start ?? 1) - 1;
+  }
+  label(numId: string, ilvl: number): string {
+    const c = this.c, lv = c.nums.get(numId) ?? [], k = this.cnt.get(c.numAbs?.get(numId) ?? numId) ?? [];
+    return (lv[ilvl]?.text ?? `%${ilvl + 1}.`).replace(/%(\d)/g, (_, d: string) => {
+      const i = +d - 1, l = lv[i]; const v = Math.max(k[i] ?? 0, i < ilvl ? l?.start ?? 1 : 0);
+      return numSample({ kind: 'number', fmt: NUMFMT_TO_CSS[l?.fmt ?? 'decimal'] ?? 'decimal', before: '', after: '', start: v }, 1);
+    });
+  }
   para(p: ParaInfo, inner: string) {
     const bk = this.c.blk;
     if (bk?.ed) { p.attrs['data-blk'] = bk.ed; if (bk.endAfterPara) { bk.ed = undefined; bk.endAfterPara = false; } }
     // đề mục 1–3 có đánh số (danh sách nhiều cấp nối với Heading) → giữ là đề mục, số do Writer tự sinh (Đánh số đề mục)
+    if (p.numId !== undefined && this.c.nums.has(p.numId)) this.count(p.numId, p.ilvl);
+    const hl = /^h[1-3]$/.test(p.tag) ? +p.tag[1] : +(p.attrs['data-outline'] ?? 0);
+    // đề mục đặt numPr trỏ danh sách không nối đúng cấp đề mục (vd. Heading 3 dùng danh sách "%1.%2." riêng) → số của chính danh sách
+    // đó như Word (tính theo thứ tự trong tệp, data-snx), vẫn là đề mục; lưu lại ghi đúng numPr gốc
+    if (p.numId !== undefined && hl && !p.cls.includes('title') && this.c.nums.has(p.numId) && !headListOk(this.c, p.numId, hl, p.ilvl)) {
+      const lv = this.c.nums.get(p.numId)![p.ilvl];
+      if (lv && lv.fmt !== 'none') {
+        p.attrs['data-sn'] = lv.fmt === 'bullet' ? bulletOf(lv.text) ?? lv.text ?? '•' : this.label(p.numId, p.ilvl);
+        p.attrs['data-snx'] = '1'; p.attrs['data-pnum'] = p.numId; p.attrs['data-pilvl'] = String(p.ilvl);
+        if (p.css['text-indent']?.startsWith('-')) { p.css['--hang'] = p.css['text-indent'].slice(1); p.css['--hgap'] = '0px'; }
+      }
+      p.numId = undefined;
+    }
     if (p.numId !== undefined && (/^h[1-3]$/.test(p.tag) || p.attrs['data-outline']) && !p.cls.includes('title') && this.c.nums.has(p.numId)) {
       const lv = this.c.nums.get(p.numId)!;
       if (this.c.headNum === undefined && lv[0] && lv[0].fmt !== 'bullet' && lv[0].fmt !== 'none') {
@@ -961,7 +1007,11 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const w = kid(tcPr, 'tcW'); if (w) { const type = at(w, 'type'); const v = atn(w, 'w') ?? 0; if (type === 'dxa' && v) ccss.width = twToPt(v) + 'pt'; else if (type === 'pct' && v) ccss.width = v / 50 + '%'; }
       else if (grid.length) { let s = 0; for (let i = 0; i < span; i++) s += grid[col + i] ?? 0; if (s) ccss.width = twToPt(s) + 'pt'; }
       const sh = at(kid(tcPr, 'shd'), 'fill'); if (sh && sh !== 'auto') ccss['background-color'] = '#' + sh;
-      if (kid(tcPr, 'noWrap') && at(kid(tcPr, 'noWrap'), 'val') !== '0') ccss['white-space'] = 'nowrap';
+      // w:noWrap chỉ có tác dụng khi bề rộng ô là auto/pct (ECMA-376 17.4.30): ô bề rộng cố định (dxa) vẫn xuống dòng như Word –
+      // giữ dấu data-nw để lưu lại đúng w:noWrap gốc
+      const nw = !!kid(tcPr, 'noWrap') && at(kid(tcPr, 'noWrap'), 'val') !== '0';
+      const fixedW = !!w && at(w, 'type') === 'dxa' && (atn(w, 'w') ?? 0) > 0;
+      if (nw && !fixedW) ccss['white-space'] = 'nowrap';
       const va = at(kid(tcPr, 'vAlign'), 'val'); if (va) ccss['vertical-align'] = va === 'center' ? 'middle' : va;
       // viền ô: mặc định từ bảng (ngoài/trong), rồi tcBorders
       const isLast = (ri === rows.length - 1);
@@ -996,7 +1046,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const bsc = (c.bdScratch ??= document.createElement('td'));
       bsc.removeAttribute('style'); for (const k of ['top', 'right', 'bottom', 'left']) if (ccss['border-' + k]) bsc.style.setProperty('border-' + k, ccss['border-' + k]);
       const bsig = ['top', 'right', 'bottom', 'left'].map((k) => bsc.style.getPropertyValue('border-' + k)).join('|');
-      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
+      const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (nw && fixedW ? ' data-nw="1"' : '') + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
       col += span;
     }
