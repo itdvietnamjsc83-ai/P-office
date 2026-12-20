@@ -239,6 +239,11 @@ export function dropGapsAtCaret(root: HTMLElement, back: boolean) {
     trước (khối ngay sau dấu ngắt trang: dồn lề trên vào dấu ngắt) sao cho vị trí mọi dòng y hệt bố cục một cột.
     Gọi khi đang ở bố cục một cột, ngay sau paginate; clearPagination/bản chụp lịch sử trả lại như cũ. */
 export function padPushes(ed: HTMLElement) {
+  const had = ed.classList.contains('lsh-off');
+  ed.classList.add('lsh-off'); // đo vị trí hộp tự nhiên như lúc chia trang
+  try { padPushesIn(ed); } finally { if (!had) ed.classList.remove('lsh-off'); }
+}
+function padPushesIn(ed: HTMLElement) {
   const fr = ed.getBoundingClientRect();
   const z = fr.height / (ed.offsetHeight || 1) || 1;
   const num = (v: string) => parseFloat(v) || 0;
@@ -575,7 +580,24 @@ export function fixJustify(el: HTMLElement) {
   }
   jbSig.set(el, sig());
 }
+/** Kiểu giãn dòng của khối (data-lr): 'x' chính xác, 'a' tối thiểu, không có = bội số. CSS .ed dời chữ trong hộp dòng theo kiểu đó */
+export function markLineRule(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6').forEach((el) => {
+    const v = el.style.lineHeight;
+    const r = !v || /--lhf|^[\d.]+$|normal/.test(v) ? '' : /max\(/.test(v) ? 'a' : 'x';
+    if ((el.dataset.lr ?? '') !== r) { if (r) el.dataset.lr = r; else delete el.dataset.lr; }
+  });
+}
+/* Chia trang đo hộp dòng ở vị trí tự nhiên: tắt độ dời chữ trong dòng (.ed.lsh-off) suốt lúc đo – độ dời chỉ là vị trí vẽ chữ
+   như Word (phần giãn bội số nằm dưới chữ, chính xác: chân chữ ở 80 %), không đổi chiều cao dòng. paginate chạy liền một mạch nên
+   không thấy nhấp nháy. */
 export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
+  markLineRule(ed);
+  const had = ed.classList.contains('lsh-off');
+  ed.classList.add('lsh-off');
+  try { return paginateIn(flow, ed, o); } finally { if (!had) ed.classList.remove('lsh-off'); }
+}
+function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): number {
   syncCspRules(ed);
   markJustify(ed);
   markBlankNumbered(ed);
@@ -695,6 +717,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     if (cur) { cur.margin += d; cur.target = target; } else { const op = { kind: 'push' as const, el, margin: mtEff(el) + d, target }; pushOps.set(el, op); ops.push(op); }
     shift += d;
   };
+  /** nửa khoảng giãn dòng phía trên khung chữ của dòng L trong khối el (khung chữ đo được thấp hơn hộp dòng đúng chừng đó) */
+  const leadOf = (el: HTMLElement, L: Line) => Math.max(0, ((parseFloat(getComputedStyle(el).lineHeight) || 0) - (L.bottom - L.top)) / 2);
   /** Lên kế hoạch chèn khoảng trống trước dòng lines[k] (tọa độ đo) để phần còn lại sang đầu trang sau */
   const planSplit = (el: HTMLElement, lines: Line[], k: number): boolean => {
     const L = lines[k];
@@ -715,8 +739,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       return true;
     }
     if (ol.length - kOwner === 1 && kOwner >= 3) return planSplit(el, lines, k - 1);
-    const height = Math.max(0, target - vt);
-    ops.push({ kind: 'gap', node, offset: pos.offset, height, target });
+    // Word đặt HỘP DÒNG (không phải khung chữ) sát lề trên trang mới: khung chữ thấp hơn nửa khoảng giãn
+    // khoảng cách hai dòng liền trên cho biết hộp dòng thật (thẻ đoạn có thể mang cỡ chữ nhỏ – strut – nên line-height tính ra thấp hơn)
+    const pitch = ol[kOwner].top - ol[kOwner - 1].top;
+    const tg = target + Math.max(leadOf(owner, L), pitch > 0 && pitch < 3 * (L.bottom - L.top) ? (pitch - (L.bottom - L.top)) / 2 : 0);
+    const height = Math.max(0, tg - vt);
+    ops.push({ kind: 'gap', node, offset: pos.offset, height, target: tg });
     shift += height;
     return true;
   };
@@ -800,8 +828,9 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
           } else {
             const pos = positionOfLine(ow, L.top, fr, z);
             if (!pos) { newMax = Math.max(newMax, vb); continue; }
-            d = Math.max(0, target - vt);
-            pend.push({ op: { kind: 'gap', node: pos.node, offset: pos.offset, height: d, target, grp, cell, pg: pgL }, pg: pgL, ci });
+            const tg = target + lead;
+            d = Math.max(0, tg - vt);
+            pend.push({ op: { kind: 'gap', node: pos.node, offset: pos.offset, height: d, target: tg, grp, cell, pg: pgL }, pg: pgL, ci });
           }
           cs += d; pages.add(pgL);
           newMax = Math.max(newMax, vb + d); cellMax.set(cell, Math.max(cellMax.get(cell) ?? -Infinity, vb + d));

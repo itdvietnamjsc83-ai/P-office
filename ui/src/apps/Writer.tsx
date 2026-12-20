@@ -58,7 +58,7 @@ import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip
 import { captureScreen, openAppWindow } from '../shell/desktop';
 import { fontsInHtml, useFontList } from '../shell/fonts';
 import { IS_MAC } from '../shell/shortcuts';
-import { fontLineFactor, lhCss } from './writer/lineh';
+import { fontLineFactor, fontVMetrics, lhCss, vmetricVars } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
 import { pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
@@ -892,7 +892,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     for (const r of recs) {
       if (d.all) return;
-      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|lr)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && r.target === ed && r.attributeName === 'class') continue; // lsh-off lúc chia trang
       if (r.target === ed) { // thêm/bớt khối cấp cao: khối vừa thêm và hai khối kề chỗ thêm/xóa
         const near = [...Array.from(r.addedNodes), r.previousSibling, r.nextSibling].filter((x) => x?.parentNode === ed);
         if (!near.length) { d.all = true; return; }
@@ -5002,6 +5003,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
     ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
     '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
+    ...(fontVMetrics(docFont?.family ?? fp.body) ? vmetricVars(fontVMetrics(docFont?.family ?? fp.body)!) : {}),
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
     ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
     ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt' } : {}),

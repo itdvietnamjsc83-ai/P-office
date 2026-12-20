@@ -23,6 +23,26 @@ export function fontLineFactor(font?: string | null): number {
   return FACTORS[f] ?? DEFAULT_LHF;
 }
 
+/**
+ * Số đo dọc của phông (tỉ lệ cỡ chữ) cho vị trí chữ TRONG dòng (styles.css): a, d = ascent/descent trình duyệt dùng (Windows
+ * DirectWrite, Linux FreeType: winAscent/winDescent – bằng hhea ở các phông này; trình duyệt làm tròn từng giá trị ra điểm ảnh),
+ * w = chân chữ dòng đơn của Word cách đỉnh dòng = winAscent + external leading (phần lineGap thừa của hhea nằm TRÊN chữ).
+ * Đo trên PDF Word: Times 13 pt chân chữ cách đỉnh dòng 16,25 px = (1825 + 87) / 2048 em.
+ */
+const VMETRICS: Record<string, { a: number; d: number; w: number }> = {};
+const vm = (names: string[], a: number, d: number, gap: number, upm = 2048) => names.forEach((n) => { VMETRICS[n] = { a: a / upm, d: d / upm, w: (a + gap) / upm }; });
+vm(['times new roman', 'liberation serif', 'tinos'], 1825, 443, 87);
+vm(['arial', 'liberation sans', 'arimo', 'helvetica'], 1854, 434, 67);
+vm(['calibri', 'calibri light', 'carlito'], 1950, 550, 0);
+vm(['courier new', 'liberation mono', 'cousine'], 1705, 615, 0);
+export function fontVMetrics(font?: string | null) {
+  if (!font) return undefined;
+  return VMETRICS[font.split(',')[0].replace(/["']/g, '').trim().toLowerCase()];
+}
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+/** biến CSS --lfa/--lfd/--lwa của số đo dọc */
+export const vmetricVars = (m: { a: number; d: number; w: number }): Record<string, string> => ({ '--lfa': String(r4(m.a)), '--lfd': String(r4(m.d)), '--lwa': String(r4(m.w)) });
+
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Giá trị CSS cho giãn dòng bội số N (đơn vị Word) */

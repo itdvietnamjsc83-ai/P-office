@@ -44,6 +44,18 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(g.bw >= 1 && g.bw <= 96 / 72 + 0.01, `Title viền 1 pt – trình duyệt làm tròn xuống điểm ảnh (${g.bw})`);
   expect.ok(Math.abs(g.lh - 1.22 * 1.1 * g.fs) < 0.3, `đề mục Calibri cao 1,22 × 1,1 × cỡ chữ (${g.lh} / ${g.fs})`);
 
+  step('Vị trí chữ trong dòng như Word: giãn 1,5/gấp đôi – phần giãn dưới chữ (chữ dời lên), chính xác – chân chữ ở 80 % dòng (dời xuống)');
+  const sh = await page.evaluate(() => {
+    const ed = document.querySelector('.doc-host:not([hidden]) .body-ed');
+    const t = (re) => parseFloat(getComputedStyle([...ed.querySelectorAll('p')].find((e) => re.test(e.textContent))).top);
+    return { one: t(/^Giãn đơn/), half: t(/^Giãn 1,5/), dbl: t(/^Giãn gấp đôi/), ex: t(/^Giãn chính xác/), al: t(/^Giãn tối thiểu/) };
+  });
+  expect.ok(Math.abs(sh.one) < 1, `giãn đơn gần như không dời (${sh.one})`);
+  expect.ok(sh.half < -4 && sh.half > -6, `giãn 1,5 dời lên ~5 px (${sh.half})`);
+  expect.ok(sh.dbl < -9 && sh.dbl > -11, `gấp đôi dời lên ~10 px (${sh.dbl})`);
+  expect.ok(sh.ex > 1 && sh.ex < 3.5, `chính xác 20 pt dời xuống ~2 px (${sh.ex})`);
+  expect.ok(sh.al > 4 && sh.al < 8, `tối thiểu 24 pt dời xuống ~6 px (${sh.al})`);
+
   step('Lưu bản tiếng Việt: giữ mã kiểu của tệp (Binhthng, u1…), không thêm kiểu Normal/Heading trùng tên');
   const f = await W.saveDocx(page, join(out, 'cases-vi-saved.docx'));
   const z = await JSZip.loadAsync(readFileSync(f));

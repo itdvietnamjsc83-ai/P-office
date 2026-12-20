@@ -195,6 +195,18 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed h2 { font-size: 13.5pt; margin: 10px 0 4px; font-family: var(--hfont, inherit), serif; }
 .ed h3 { font-size: 13pt; font-style: italic; margin: 8px 0 4px; }
 .ed p { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
+/* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
+   chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
+   bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo (định vị tuyệt đối) và mục danh sách chứa danh
+   sách con thì không dời. Chia trang đo ở vị trí tự nhiên (.lsh-off). */
+.ed :is(p, h1, h2, h3, h4, h5, h6, li:not(:has(> ul, > ol))):not(:has([data-anc])) {
+  --lA: round(nearest, calc(var(--lfa, 0.8911) * 1em), 1px); --lD: round(nearest, calc(var(--lfd, 0.2163) * 1em), 1px);
+  --lN: calc((1lh - var(--lA) - var(--lD)) / 2 + var(--lA)); /* chân chữ trình duyệt đặt: nửa khoảng dư trên + ascent */
+  position: relative; top: calc(var(--lwa, 0.9336) * 1em - var(--lN));
+}
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc])) { top: calc(0.8 * 1lh - var(--lN)); }
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
+.ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
 .tbl { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12pt; }
 .tbl td, .tbl th { border: 1px solid #64748b; padding: 3px 6px; text-align: left; vertical-align: top; }
 .tbl.t-blue th { background: #3C81B5; color: #fff; }
@@ -1437,6 +1449,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* dấu đầu dòng tùy chỉnh (data-bu: ký hiệu riêng của cấp; .bu-lv: ký hiệu theo cấp 1–3) */
 .ed ul[data-bu], .ed ul.bu-lv, .ed ul.bu-lv ul { list-style: none; }
 .ed ul[data-bu] > li, .ed ul.bu-lv li { position: relative; }
+.ed ul[data-buf="symbol"] > li { padding-top: 0.0675em; } /* dòng đầu cao hơn theo phông Symbol của dấu đầu dòng (Word) */
+.ed ul[data-buf="symbol"] > li::before { margin-top: 0.0675em; }
 .ed ul.bu-lv > li::before { content: var(--bu1, "•"); }
 .ed ul.bu-lv ul > li::before { content: var(--bu2, "◦"); }
 .ed ul.bu-lv ul ul > li::before { content: var(--bu3, "▪"); }
@@ -1560,9 +1574,9 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
 .theme-dark .tbl-lines { --gridc: #6b7280; }
 /* ô không có viền nào (bảng không viền mở từ Word: ô chỉ mang độ rộng) – hiện lưới mờ ngay khi mở như Word (Xem đường lưới bảng),
-   không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng viền nét đứt mờ chỉ trên màn hình: không ghi vào tệp, không in */
-.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { border: 1px dotted var(--gridc, #9a9a9a); }
-.pp-mode .tbl-lines .ed :is(td, th):not([style*="border"]) { border: 0 none; }
+   không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng nét chấm mờ chỉ trên màn hình: không ghi vào tệp, không in.
+   Vẽ bằng outline (không chiếm chỗ): lưới của Word không làm hàng cao thêm – viền 1 px làm mỗi hàng cao hơn Word 1 px, bảng dài lệch trang */
+.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
 @media print { .tbl-lines .ed td, .tbl-lines .ed th { outline: none !important; } }
 .pm-ico > svg { width: 32px; height: 32px; }
 /* hộp thoại Viền trang: chọn độ dày, viền họa tiết, họa tiết góc bằng hình mẫu */
