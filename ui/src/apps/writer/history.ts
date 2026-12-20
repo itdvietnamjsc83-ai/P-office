@@ -40,7 +40,7 @@ function cleanClone(el: Element): Element {
       if (x.style.translate) x.style.translate = '';
       // dời/giãn theo vùng chữ của trang ngang xen dọc (applySecCols) – bố cục hiển thị, không phải nội dung
       if (x.dataset?.sx !== undefined) {
-        for (const k of ['--oml', '--omr', '--sx', '--sw']) x.style.removeProperty(k);
+        for (const k of ['--oml', '--omr', '--sx', '--sw', '--spw']) x.style.removeProperty(k);
         delete x.dataset.sx; delete x.dataset.cml; delete x.dataset.cmr;
       }
       if (x.getAttribute('style') === '') x.removeAttribute('style');

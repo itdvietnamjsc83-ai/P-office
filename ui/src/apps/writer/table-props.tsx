@@ -71,7 +71,7 @@ function readCell(c: HTMLTableCellElement, t: HTMLTableElement, colW: number[]):
   const ci = colIndex(c);
   const w = colW.slice(ci, ci + (c.colSpan || 1)).reduce((a, b) => a + b, 0);
   const va = (s.verticalAlign || cs.verticalAlign) as string;
-  return { wOn: !!s.width || !!t.querySelector(':scope > colgroup'), w: r2(w / PX_CM), va: va === 'middle' ? 'middle' : va === 'bottom' ? 'bottom' : 'top', same: !own, m: own ? { t: px('top'), b: px('bottom'), l: px('left'), r: px('right') } : tableMargins(t), wrap: s.whiteSpace !== 'nowrap' };
+  return { wOn: !!s.width || !!t.querySelector(':scope > colgroup'), w: r2(w / PX_CM), va: va === 'middle' ? 'middle' : va === 'bottom' ? 'bottom' : 'top', same: !own, m: own ? { t: px('top'), b: px('bottom'), l: px('left'), r: px('right') } : tableMargins(t), wrap: s.whiteSpace !== 'nowrap' && !c.hasAttribute('data-nw') };
 }
 
 /** đặt lại độ rộng các cột (px) bằng colgroup – như khi kéo đường kẻ cột */
@@ -215,7 +215,7 @@ export function TablePropsDialog(p: {
     cells.forEach((c) => {
       if (cellTouched.has('va')) c.style.verticalAlign = cellV.va === 'top' ? 'top' : cellV.va;
       if (cellTouched.has('same') || cellTouched.has('m')) c.style.padding = cellV.same ? '' : (['t', 'r', 'b', 'l'] as const).map((k) => `${r2(cellV.m[k] * PT_CM)}pt`).join(' ');
-      if (cellTouched.has('wrap')) c.style.whiteSpace = cellV.wrap ? '' : 'nowrap';
+      if (cellTouched.has('wrap')) { c.style.whiteSpace = cellV.wrap ? '' : 'nowrap'; c.removeAttribute('data-nw'); }
     });
     // ---- Văn bản thay thế ----
     if (alt.title.trim()) t.dataset.altTitle = alt.title.trim(); else delete t.dataset.altTitle;
