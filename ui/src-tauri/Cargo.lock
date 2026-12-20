@@ -2887,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "poffice"
-version = "1.0.11"
+version = "1.0.12"
 dependencies = [
  "glib",
  "gtk",
