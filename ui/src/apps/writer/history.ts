@@ -32,6 +32,7 @@ function cleanClone(el: Element): Element {
     // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
+    if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
     if (x.style) {
       if (x.classList?.contains('brk')) x.style.height = '';
       // hình nổi: vị trí do placeShapes tính từ neo (data-anc) sau mỗi lần chia trang → không phải nội dung

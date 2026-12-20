@@ -2153,6 +2153,8 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 @media print { .ed .wsh .wsh-hit { display: none; } }
 /* Ô bảng: căn trên như Word (mặc định HTML là giữa); w:vAlign của ô ghi đè bằng style riêng */
 .ed td, .ed th { vertical-align: top; }
+/* hàng bị ngắt qua trang: ô căn giữa/dưới căn trong phần trang trên (khối đệm đầu ô do chia trang tính) */
+.ed td[data-pgva], .ed th[data-pgva] { vertical-align: top !important; }
 /* lớp phủ bảng chạy qua trang (hàng tiêu đề lặp lại, che viền ở chỗ ngắt hàng) */
 .pg-ovl, .pg-ovl * { user-select: none; }
 .pg-ovl table.pg-hdr { border-collapse: collapse; }
