@@ -7,7 +7,7 @@ import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from '.
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
 import type { NumLv, StyleDef as UserStyle, StyleFont, StylePara } from './styles';
-import { fontLineFactor, lhCss, lhWord } from './lineh';
+import { fontLineFactor, fontVMetrics, lhCss, lhWord, vmetricVars } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import { styleAliases, stylesOfXml, canonStyleRefs } from './style-ids';
@@ -725,6 +725,9 @@ class Builder {
       const col = lv?.rPr ? at(kid(lv.rPr, 'color'), 'val') : undefined;
       const st = [bu && !['•', '◦', '▪'].includes(bu) ? `--bu:"${bu.replace(/"/g, '\\"')}"` : '', col && col !== 'auto' ? `--buc:#${col}` : ''].filter(Boolean).join(';');
       if (st) ulAttrs = `${bu && !['•', '◦', '▪'].includes(bu) ? ` data-bu="${escHtml(bu)}"` : ''}${col && col !== 'auto' ? ` data-buc="#${col}"` : ''} style="${escHtml(st)}"`;
+      // dấu đầu dòng phông Symbol (mặc định của Word): phông này cao hơn Times nên dòng đầu mỗi mục của Word cao thêm (đo PDF Word: ~1,2 px ở cỡ 13)
+      const bf = lv?.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined;
+      if (bf && /^symbol$/i.test(bf)) ulAttrs += ' data-buf="symbol"';
     }
     const attrs = f.kind === 'ol' ? ` data-num="${numId}" data-ilvl="${ilvl}"${f.nf ? ` data-nf="${f.nf}"` : ''}${f.multi ? ' class="ml-dec"' : ''}${f.start !== 1 ? ` style="--start:${f.start - 1}" start="${f.start}"` : ''}` : ` data-num="${numId}" data-ilvl="${ilvl}"${ulAttrs}`;
     this.out.push(`<${f.kind}${attrs}>`);
@@ -787,7 +790,7 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   if (info.tag === 'p' || /^h[1-6]$/.test(info.tag)) {
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
     const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
-    let mn = Infinity, lf = 0;
+    let mn = Infinity, lf = 0, lfFont: string | undefined;
     for (const r of Array.from(p.getElementsByTagNameNS(W_NS, 'r'))) {
       let skip = false;
       for (let e = r.parentElement; e && e !== p; e = e.parentElement) if (['txbxContent', 'Fallback', 'del', 'drawing', 'pict', 'moveFrom'].includes(e.localName)) { skip = true; break; }
@@ -796,18 +799,22 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
       const rc = runCss(c, info.style, at(kid(rPr, 'rStyle'), 'val'), rPr, {});
       const v = ptv(rc['font-size']);
       mn = Math.min(mn, isNaN(v) ? bs : v);
-      lf = Math.max(lf, fontLineFactor(rc['font-family'] ?? base['font-family'] ?? c.normal?.font));
+      const ff = rc['font-family'] ?? base['font-family'] ?? c.normal?.font, f1 = fontLineFactor(ff);
+      if (f1 > lf) { lf = f1; lfFont = ff; }
     }
     // dòng đơn của Word theo phông của chính chữ trên dòng (đoạn Arial trong tài liệu Calibri cao 1,15 chứ không 1,22 cỡ chữ);
     // đoạn rỗng theo phông của dấu đoạn
     const mk0 = kid(pPr, 'rPr');
-    if (!lf) lf = fontLineFactor((mk0 ? runCss(c, info.style, undefined, mk0, {})['font-family'] : undefined) ?? base['font-family'] ?? c.normal?.font);
+    if (!lf) { lfFont = (mk0 ? runCss(c, info.style, undefined, mk0, {})['font-family'] : undefined) ?? base['font-family'] ?? c.normal?.font; lf = fontLineFactor(lfFont); }
     if (lf > 0) {
       const docF = fontLineFactor(c.normal?.font);
       if (Math.abs(lf - docF) > 0.005) {
         info.css['--lhf'] = String(lf);
         if (!info.css['line-height']) info.css['line-height'] = 'calc(var(--lh, 1.25) * var(--lhf))';
       }
+      // số đo phông cho vị trí chữ trong dòng (styles.css): khác phông tài liệu thì ghi riêng
+      const fm = fontVMetrics(lfFont), dm = fontVMetrics(c.normal?.font);
+      if (fm && (!dm || fm.a !== dm.a || fm.w !== dm.w)) Object.assign(info.css, vmetricVars(fm));
     }
     const mk = kid(pPr, 'rPr');
     const ms = mk ? ptv(runCss(c, info.style, undefined, mk, {})['font-size']) : NaN;
