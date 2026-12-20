@@ -67,4 +67,20 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.waitForTimeout(500);
   expect.equal(await page.evaluate(() => localStorage.getItem('poffice.uiScale')), '100');
   await ctx.close();
+
+  for (const [W, u] of [[884, 90], [680, 90], [680, 100]]) {
+    step('Màn trong ' + W + ' px, cỡ ' + u + '%: vào Xem trước khi in – thanh trạng thái và cỡ giao diện không đổi');
+    const { ctx: c2, page: p2 } = await open({ width: W, height: 1030 }, 'tablet');
+    await p2.evaluate((x) => window.dispatchEvent(new CustomEvent('po-ui-scale', { detail: x })), u);
+    await p2.evaluate((x) => localStorage.setItem('poffice.uiScale', String(x)), u);
+    await p2.waitForTimeout(300);
+    const st = () => p2.evaluate(() => { const sb = document.querySelector('.doc-host:not([hidden]) .statusbar') || document.querySelector('.statusbar'); return { h: Math.round(sb.getBoundingClientRect().height), fs: getComputedStyle(sb).fontSize, ui: localStorage.getItem('poffice.uiScale') }; });
+    const before = await st();
+    await p2.locator('.st-view[title^="Xem trước khi in"]').click();
+    await p2.waitForTimeout(500);
+    const after = await st();
+    expect.equal(JSON.stringify(after), JSON.stringify(before), 'thanh trạng thái giữ nguyên khi Xem trước khi in');
+    expect.ok(!(await p2.locator('.st-esc').isVisible()), 'máy cảm ứng không ghi "Esc để đóng"');
+    await c2.close();
+  }
 };
