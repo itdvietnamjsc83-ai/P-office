@@ -132,6 +132,8 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .st-view.st-wide { width: auto; padding: 0 6px; display: inline-flex; gap: 4px; align-items: center; font-size: 12px; }
 .st-badge { background: rgba(255, 255, 255, 0.2); padding: 1px 8px; border-radius: 10px; }
 .st-badge.warn { background: #fde68a; color: #78350f; font-weight: 600; }
+/* Máy cảm ứng không có phím Esc: chỉ ghi tên chế độ để thanh trạng thái không xuống dòng (góp ý 20/12) */
+html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 
 /* ===== Writer ===== */
 .ruler { height: 22px; flex: none; background: var(--panel2); border-bottom: 1px solid var(--line); display: flex; justify-content: center; overflow: hidden; }

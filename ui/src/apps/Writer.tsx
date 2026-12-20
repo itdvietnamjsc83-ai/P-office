@@ -5499,7 +5499,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       <span>{curPage > 0 ? secName(secOfPage(curPage - 1)) : 'Section 1'}</span>
       <span>{words.toLocaleString('vi-VN')} từ</span>
       <span>Tiếng Việt</span>
-      {ppMode && <span className="st-badge">Xem trước khi in · Esc để đóng</span>}
+      {ppMode && <span className="st-badge">Xem trước khi in<span className="st-esc"> · Esc để đóng</span></span>}
       {track && <span className="st-badge">Theo dõi thay đổi: Bật{trackLocked ? ' (khóa)' : ''}</span>}
       {protect !== 'none' && <span className="st-badge warn">Đang hạn chế chỉnh sửa</span>}
       {painter && <span className="st-badge">{painter.sticky ? 'Chép định dạng hàng loạt – Esc để dừng' : 'Chép định dạng – Esc để hủy'}</span>}
