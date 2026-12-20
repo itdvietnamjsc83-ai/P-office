@@ -415,6 +415,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
   // điện thoại / màn ngoài máy gập: ngăn Dẫn hướng đóng sẵn như Word di động (mở lại ở Xem › Ngăn Dẫn hướng)
   const [showNav, setShowNav] = useState(() => currentFormFactor() === 'desktop');
+  // Bề rộng ngăn Dẫn hướng: kéo cạnh phải để đổi, bấm đúp về mặc định (lưu cho lần sau)
+  const [navW, setNavW] = useState(() => Math.max(180, Math.min(600, +(localStorage.getItem('poffice.writerNavW') ?? 0) || 240)));
+  const navDragW = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = navW; let w = w0;
+    const mv = (ev: PointerEvent) => { w = Math.max(180, Math.min(Math.min(600, window.innerWidth * 0.5), w0 + ev.clientX - x0)); setNavW(w); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); localStorage.setItem('poffice.writerNavW', String(Math.round(w))); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
   const showNavRef = useRef(showNav); showNavRef.current = showNav;
   const [findTab, setFindTab] = useState<FindTab>('find');
   const findSharedOpen = useRef(false);
@@ -5262,8 +5272,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!ppMode && view !== 'read') { bodyRef.current?.focus({ preventScroll: true }); placeCaret(h); }
     h.scrollIntoView({ block: 'start' });
   };
-  const navPane = showNav && (
-    <aside className="pane left">
+  const navPane = showNav && (<>
+    <aside className="pane left nav-pane" style={{ width: navW }}>
       <div className="pane-h">Dẫn hướng</div>
       <div className="nav-search">
         <input ref={navInput} className="pane-search" placeholder="Tìm trong tài liệu" value={navQ} aria-label="Tìm trong tài liệu"
@@ -5314,7 +5324,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         </div>
       )}
     </aside>
-  );
+    <div className="pane-split" title="Kéo để đổi độ rộng ngăn Dẫn hướng (bấm đúp: mặc định)" onPointerDown={navDragW} onDoubleClick={() => { setNavW(240); localStorage.removeItem('poffice.writerNavW'); }} />
+  </>);
 
   const fmtTime = (t: string) => (t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'vừa xong');
   const counts = { ins: revs.filter((r) => r.kind === 'ins').length, del: revs.filter((r) => r.kind === 'del').length, cmt: revs.filter((r) => r.kind === 'cmt').length };

@@ -117,4 +117,15 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.keyboard.press('Alt+Shift+ArrowRight');
   await page.waitForTimeout(500);
   expect.ok((await nav()).includes('III.0.1.Mục C1'), (await nav()).join(' | '));
+
+  step('Kéo cạnh phải ngăn Dẫn hướng để đổi bề rộng, lưu cho lần sau; bấm đúp về mặc định');
+  const paneW = () => page.$eval(`${H} aside.nav-pane`, (e) => Math.round(e.getBoundingClientRect().width));
+  const w0 = await paneW();
+  const sp = await page.$eval(`${H} aside.nav-pane + .pane-split`, (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await page.mouse.move(sp.x, sp.y); await page.mouse.down(); await page.mouse.move(sp.x + 60, sp.y, { steps: 5 }); await page.mouse.move(sp.x + 120, sp.y, { steps: 5 }); await page.mouse.up();
+  const w1 = await paneW();
+  expect.ok(Math.abs(w1 - w0 - 120) <= 2, `rộng ${w0} → ${w1}`);
+  expect.equal(await page.evaluate(() => localStorage.getItem('poffice.writerNavW')), String(w1));
+  await page.dblclick(`${H} aside.nav-pane + .pane-split`);
+  expect.equal(await paneW(), 240);
 };
