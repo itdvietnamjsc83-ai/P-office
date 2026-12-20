@@ -747,7 +747,14 @@ class Builder {
       const bf = lv?.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined;
       if (bf && /^symbol$/i.test(bf)) ulAttrs += ' data-buf="symbol"';
     }
-    const attrs = f.kind === 'ol' ? ` data-num="${numId}" data-ilvl="${ilvl}"${f.nf ? ` data-nf="${f.nf}"` : ''}${f.multi ? ' class="ml-dec"' : ''}${f.start !== 1 ? ` style="--start:${f.start - 1}" start="${f.start}"` : ''}` : ` data-num="${numId}" data-ilvl="${ilvl}"${ulAttrs}`;
+    // số bắt đầu theo bộ đếm của Word: danh sách bị đoạn khác/đề mục chen giữa vẫn đánh tiếp (cùng abstractNum), không về 1
+    const k = this.cnt.get(this.c.numAbs?.get(numId) ?? numId)?.[ilvl];
+    const start = f.kind === 'ol' && k !== undefined && k >= 1 ? k : f.start;
+    // danh sách nhiều cấp mở thẳng ở cấp dưới (vd. "%1.%2." khi chưa có mục cấp 1 nào trong khối này): phần số cấp trên như Word (6.1.)
+    const top = !this.stack.some((s) => s.numId === numId);
+    const pre = f.multi && top && ilvl > 0 ? this.label(numId, ilvl).slice(0, this.label(numId, ilvl).length - this.ownPart(numId, ilvl).length) : '';
+    const st = [start !== 1 ? `--start:${start - 1}` : '', f.multi && start !== 1 ? `counter-reset:mli ${start - 1}` : '', pre ? `--pre:"${pre.replace(/"/g, '')}"` : ''].filter(Boolean).join(';');
+    const attrs = f.kind === 'ol' ? ` data-num="${numId}" data-ilvl="${ilvl}"${f.nf ? ` data-nf="${f.nf}"` : ''}${f.multi ? ' class="ml-dec"' : ''}${st ? ` style="${escHtml(st)}"` : ''}${start !== 1 ? ` start="${start}"` : ''}` : ` data-num="${numId}" data-ilvl="${ilvl}"${ulAttrs}`;
     this.out.push(`<${f.kind}${attrs}>`);
     this.stack.push({ numId, ilvl, tag: f.kind });
   }
@@ -765,6 +772,14 @@ class Builder {
       const i = +d - 1, l = lv[i]; const v = Math.max(k[i] ?? 0, i < ilvl ? l?.start ?? 1 : 0);
       return numSample({ kind: 'number', fmt: NUMFMT_TO_CSS[l?.fmt ?? 'decimal'] ?? 'decimal', before: '', after: '', start: v }, 1);
     });
+  }
+  /** phần số của chính cấp ilvl (từ %n của cấp đó tới hết) trong nhãn */
+  ownPart(numId: string, ilvl: number): string {
+    const t = this.c.nums.get(numId)?.[ilvl]?.text ?? '';
+    const i = t.indexOf('%' + (ilvl + 1));
+    if (i < 0) return '';
+    const k = this.cnt.get(this.c.numAbs?.get(numId) ?? numId) ?? [], l = this.c.nums.get(numId)?.[ilvl];
+    return numSample({ kind: 'number', fmt: NUMFMT_TO_CSS[l?.fmt ?? 'decimal'] ?? 'decimal', before: '', after: '', start: k[ilvl] ?? 1 }, 1) + t.slice(i + 2);
   }
   para(p: ParaInfo, inner: string) {
     const bk = this.c.blk;
