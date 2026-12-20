@@ -760,7 +760,10 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
         const ch = cBot - cTop;
         if (isFinite(ch) && ch > 0 && ch <= avail) {
           const off = va === 'middle' ? (avail - ch) / 2 : avail - ch;
-          if (off > 0.3) { vpads.push({ kind: 'rpad', cell, height: off, first: true }); cs = off; }
+          // khối đệm là float đầu ô: dòng đầu của đoạn đầu ô bắt đầu ngay dưới float, lề trên của đoạn nằm khuất dưới float →
+          // cộng lề trên đó vào khối đệm, không thì chữ cao hơn Word đúng bằng khoảng cách trước đoạn
+          const m1 = owners.length ? Math.max(0, mt(owners[0])) : 0;
+          if (off > 0.3) { vpads.push({ kind: 'rpad', cell, height: off + m1, first: true }); cs = off; }
         }
       }
       for (const ow of owners.length ? owners : [cell]) {
@@ -787,10 +790,12 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
           const target = G.top(pgL + 1) + T(pgL + 1) + hdrH + padT;
           let d: number;
           if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
-            const y = Y0(ow) + shift + cs; d = target - y;
+            // trong ô bảng Word GIỮ khoảng cách trước của đoạn sang đầu phần nối ở trang sau (thân bài thì bỏ) – đo trên PDF Word:
+            // "+ Đơn vị 2" (trước 6 pt) ở phần nối thấp hơn dòng nối của ô bên cạnh đúng 8 px
+            const m0 = mt(ow), tgt = target + Math.max(0, m0);
+            const y = Y0(ow) + shift + cs; d = tgt - y;
             if (d <= 0.5) { newMax = Math.max(newMax, vb); continue; }
-            const m0 = mt(ow);
-            pend.push({ op: { kind: 'push', el: ow, margin: mtEff(ow) + d, target, grp, cell, m0, pg: pgL }, pg: pgL, ci });
+            pend.push({ op: { kind: 'push', el: ow, margin: mtEff(ow) + d, target: tgt, grp, cell, m0, pg: pgL }, pg: pgL, ci });
             pushed = true;
           } else {
             const pos = positionOfLine(ow, L.top, fr, z);
@@ -911,15 +916,15 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       shift = next ? goal - Y0(next) : shift + height - h0;
       continue;
     }
-    // "Ngắt trang trước" (đề mục chương…): Word giữ khoảng cách trước đoạn ở đầu trang mới (đoạn tự trôi sang trang thì bỏ)
-    const sb = el.dataset.pbb === '1' ? Math.max(0, mt(el)) : 0;
-    const atTop = y <= pageTop + T(pg) + sb + 1;
+    // "Ngắt trang trước": Word BỎ khoảng cách trước đoạn ở đầu trang mới như đoạn tự trôi sang trang (đo trên PDF Word: Tập 1 v44
+    // compat 15 trang 9, 137 và tệp thử compat 14 – dòng đầu sát lề trên, không cách 6 pt)
+    const atTop = y <= pageTop + T(pg) + 1;
     if (atTop && y >= pageTop + T(pg) - 1 && converges(i, el, pg)) break; // đã sát lề trên trang như cũ: phần sau không đổi
     const pbb = el.dataset.pbb === '1' && !atTop;
     const inGap = y > pageTop + G.h(pg) - B(pg);
     const pushWhole = () => {
       const prev = blocks[i - 1];
-      const target = G.top(pg + 1) + T(pg + 1) + (pbb ? sb : 0);
+      const target = G.top(pg + 1) + T(pg + 1);
       if (!pbb && prev && isHeading(prev) && G.at(vTop[i - 1]) === pg && vTop[i - 1] > pageTop + T(pg) + 1) {
         // chuỗi đoạn "đi cùng đoạn sau" liền nhau (đề mục II → mục 1 → dòng dẫn): Word đưa cả chuỗi sang trang sau
         let k = i - 1;
