@@ -9,6 +9,7 @@ import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import { anchorXml, foldShape, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
+import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
 import { allStyles, effective, kindOf, numLevels, type FullLv, type StyleDef, type StyleNum, type StylePara } from './styles';
@@ -339,9 +340,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (after !== undefined) sp += ` w:after="${ptToTw(after)}"`;
     if (lh && lh !== 'normal') {
       const n = lhWord(lh, c.lhf);
-      const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)pt\s*\)$/);
+      // trình duyệt ghi lại max(1.2em, 24pt) thành max(1.2em, 32px)
+      const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)(pt|px)\s*\)$/);
       if (n !== null) sp += ` w:line="${Math.round(n * 240)}" w:lineRule="auto"`;
-      else if (least) sp += ` w:line="${ptToTw(+least[1])}" w:lineRule="atLeast"`;
+      else if (least) sp += ` w:line="${ptToTw(+least[1] * (least[2] === 'px' ? 0.75 : 1))}" w:lineRule="atLeast"`;
       else { const pt = cssLenPt(lh); if (pt) sp += ` w:line="${ptToTw(pt)}" w:lineRule="exact"`; }
     }
     if (sp) x += `<w:spacing${sp}/>`;
@@ -1175,7 +1177,10 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   }
   // --- styles, settings, fontTable ---
   const stylesOrig = await text('word/styles.xml');
-  c.parts['word/styles.xml'] = upsertStyles(removeStyles(stylesOrig ? ensureStyles(stylesOrig, c) : stylesXml(c), m.stylesDeleted ?? []), m.styles, styleNums);
+  // Word bản địa hóa: mã kiểu dựng sẵn của tệp khác mã chuẩn (tiếng Việt "Binhthng", "u1"…) – dựng ở mã chuẩn rồi đổi ngược về mã của tệp
+  const sAlias = stylesOrig ? styleAliases(stylesOfXml(stylesOrig)) : new Map<string, string>();
+  const toFile = new Map(Array.from(sAlias, ([f, k]) => [k, f] as [string, string]));
+  c.parts['word/styles.xml'] = upsertStyles(removeStyles(stylesOrig ? ensureStyles(canonStyleRefs(stylesOrig, sAlias), c) : stylesXml(c), m.stylesDeleted ?? []), m.styles, styleNums);
   const settingsOrig = await text('word/settings.xml');
   const settingsFlags = `${m.setup.diffOddEven ? '<w:evenAndOddHeaders/>' : ''}${m.setup.multi === 'mirror' || m.setup.multi === 'book' ? '<w:mirrorMargins/>' : ''}${m.setup.gutterPos === 'top' ? '<w:gutterAtTop/>' : ''}${m.track ? '<w:trackRevisions/>' : ''}${m.setup.hyphen ? '<w:autoHyphenation/>' : ''}`;
   if (settingsOrig) {
@@ -1215,7 +1220,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   // --- gói ---
   c.parts[docPart] = documentXml;
   resolveRestarts(c, styleNums, numberingXml, m.styles);
-  for (const [p, x] of Object.entries(c.parts)) zip.file(p, x);
+  for (const [p, x] of Object.entries(c.parts)) zip.file(p, toFile.size && /\.xml$/i.test(p) && !p.includes('_rels/') ? localizeStyleRefs(x, toFile) : x);
   for (const md of c.media) zip.file(md.path, md.data);
   zip.file(relsPath(docPart), writeRels(c.rels));
   if (!zip.file('_rels/.rels')) zip.file('_rels/.rels', writeRels([{ id: 'rId1', type: REL('officeDocument'), target: 'word/document.xml' }, { id: 'rId2', type: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', target: 'docProps/core.xml' }, { id: 'rId3', type: REL('extended-properties'), target: 'docProps/app.xml' }]));

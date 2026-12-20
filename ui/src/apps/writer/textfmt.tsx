@@ -171,7 +171,8 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
   const lh = b?.style.lineHeight ?? '';
   const lhf = (cs && parseFloat(cs.getPropertyValue('--lhf'))) || DEFAULT_LHF;
   let lw = lhWord(lh, lhf); // bội số theo Word (1 = dòng đơn)
-  const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)pt\s*\)$/);
+  const least0 = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)(pt|px)\s*\)$/); // trình duyệt ghi lại 24pt thành 32px
+  const least = least0 ? [least0[0], String(+least0[1] * (least0[2] === 'px' ? 0.75 : 1))] : null;
   // đoạn không đặt giãn dòng riêng: lấy theo kiểu / mặc định tài liệu (vd. Normal của Word 1,15) như hộp Đoạn văn của Word,
   // không hiện số cố định của P.Office
   if (lw === null && !least && !lh.endsWith('pt') && cs) {

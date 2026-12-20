@@ -10,6 +10,7 @@ import type { NumLv, StyleDef as UserStyle, StyleFont, StylePara } from './style
 import { fontLineFactor, lhCss, lhWord } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
+import { styleAliases, stylesOfXml, canonStyleRefs } from './style-ids';
 import JSZip from 'jszip';
 import { DEFAULT_SETUP_BASE, PAPERS, geoKeyOf, geoOf, pageSize } from './layout';
 import type { PageSetup, PnPos } from './layout';
@@ -113,7 +114,7 @@ function loadStyles(xml: string | undefined, c: Ctx) {
   }
 }
 const chain = (c: Ctx, id?: string): StyleDef[] => { const out: StyleDef[] = []; const seen = new Set<string>(); while (id && !seen.has(id)) { seen.add(id); const s = c.styles.get(id); if (!s) break; out.unshift(s); id = s.basedOn; } return out; };
-const defaultParaStyle = (c: Ctx) => { for (const s of c.styles.values()) if (s.type === 'paragraph' && (s.id === 'Normal' || (s as unknown as { def?: boolean }).def)) return s.id; return 'Normal'; };
+const defaultParaStyle = (c: Ctx) => { for (const s of c.styles.values()) if (s.type === 'paragraph' && s.isDefault) return s.id; return 'Normal'; };
 
 /* ---------- rPr → CSS ---------- */
 type RunCss = Record<string, string>;
@@ -1304,11 +1305,15 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const pkgRels = readRels(await text('_rels/.rels'));
   const docPart = (pkgRels.find((r) => r.type === REL_DOC)?.target ?? 'word/document.xml').replace(/^\//, '');
-  const docXml = await text(docPart);
-  if (!docXml) throw new Error('Tệp không có phần văn bản (word/document.xml)');
+  if (!zip.file(docPart)) throw new Error('Tệp không có phần văn bản (word/document.xml)');
   const partDir = dirOf(docPart);
   const rels = readRels(await text(relsPath(docPart)));
   const findPart = (type: string) => { const r = rels.find((x) => x.type === REL(type)); return r ? joinPath(docPart, r.target) : undefined; };
+  // Word bản địa hóa đặt mã kiểu dựng sẵn khác (tiếng Việt: Normal = "Binhthng", heading 1 = "u1") – Word nhận theo tên gốc:
+  // đổi mã của tệp sang mã chuẩn trong mọi phần XML trước khi đọc
+  { const sp = findPart('styles'); const sx = sp ? await text(sp) : undefined; const alias = sx ? styleAliases(stylesOfXml(sx)) : new Map<string, string>();
+    if (alias.size) for (const p of Object.keys(zip.files)) { const f = zip.file(p); if (f && /\.xml$/i.test(p) && !p.includes('_rels/')) zip.file(p, canonStyleRefs(await f.async('string'), alias)); } }
+  const docXml = (await text(docPart))!;
   const c: Ctx = {
     zip, rels, partDir, styles: new Map(), defRPr: null, defPPr: null, theme: { major: 'Calibri Light', minor: 'Calibri' }, nums: new Map(),
     footnotes: new Map(), endnotes: new Map(), fnOrder: [], comments: new Map(), openCmts: new Set(), cmtQuote: new Map(), authors: new Map(), objs: {}, unsupported: new Map(),

@@ -75,8 +75,8 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .tabs.tb-merged { height: 38px; background: var(--acc); color: #fff; border-bottom: 0; gap: 2px; padding: 0 8px 0 6px; user-select: none; }
 .tb-merged .tb-in { align-self: center; display: flex; align-items: center; min-width: 0; }
 .tb-merged .tb-lead { gap: 8px; margin-right: 10px; flex: none; }
-.tb-merged .tb-mid { flex: 1 1 0; justify-content: center; padding: 0 12px; }
-.tb-merged .tb-mid .doc-title { flex: 0 1 auto; font-size: 12.5px; }
+.tb-merged .tb-mid { flex: 1 1 0; min-width: 0; justify-content: center; padding: 0 12px; }
+.tb-merged .tb-mid .doc-title { flex: 0 1 auto; min-width: 0; font-size: 12.5px; }
 .tb-merged .tb-search { flex: none; margin-right: 8px; }
 .tb-merged .cmd-search { width: clamp(160px, 18vw, 300px); height: 26px; }
 .tb-merged .tb-right { flex: none; margin-left: 6px; }
@@ -96,7 +96,8 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .tb-merged > .tab { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; } /* thẻ ngữ cảnh làm hàng chật: thẻ co lại (rê chuột vẫn đọc được), nút bên phải không bị cắt */
 .tb-merged .win-btns { display: none; }
 @media (max-width: 1700px) { .tb-merged .save-state { display: none; } .tb-merged .tab-actions .pill-l { display: none; } }
-@media (max-width: 1500px) { .tb-merged .tb-mid .doc-title { display: none; } .tb-merged .qat .autosave { font-size: 0; gap: 0; padding: 0 4px; } .tb-merged .tab { padding: 6px 10px; } }
+/* màn hẹp: tên tệp chỉ dùng chỗ còn thừa (cắt bằng dấu …), bỏ tên ứng dụng; dấu (Chỉ đọc) vẫn hiện */
+@media (max-width: 1500px) { .tb-merged .tb-mid .dt-app { display: none; } .tb-merged .qat .autosave { font-size: 0; gap: 0; padding: 0 4px; } .tb-merged .tab { padding: 6px 10px; } }
 @media (max-width: 1240px) {
   .tb-merged .cmd-search { width: 30px; padding: 0 8px; transition: width 0.15s; } .tb-merged .cmd-search input { width: 0; min-width: 0; }
   .tb-merged .cmd-search:focus-within { width: 240px; } .tb-merged .cmd-search:focus-within input { width: auto; }
