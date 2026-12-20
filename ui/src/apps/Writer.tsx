@@ -1011,7 +1011,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const tl = gridOnRef.current ? lineTops(flow, ed, true) : [];
     setTextLines((p) => (p.length === tl.length && p.every((y, i) => y === tl[i]) ? p : tl));
     if (mpFlat.current) padPushes(ed); // lưới nhiều trang: lề trên bị cắt ở chỗ ngắt cột → đổi sang padding, vị trí dòng giữ nguyên
-    drawBounds();
+    drawBoundsRef.current(); // bản mới nhất (khổ từng trang có thể vừa đổi sau lượt chia trang trước)
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
@@ -1074,7 +1074,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     document.addEventListener('visibilitychange', onVis);
     return () => { ro.disconnect(); document.removeEventListener('visibilitychange', onVis); };
   }, []);
-  useEffect(() => { drawBounds(); }, [showBounds, bounds.mode, view, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawBoundsRef = useRef(drawBounds); drawBoundsRef.current = drawBounds;
+  useEffect(() => { drawBounds(); }, [showBounds, bounds.mode, view, mpCols, secPx]); // eslint-disable-line react-hooks/exhaustive-deps
   /** đọc lại dữ liệu section trên các dấu ngắt (chỉ cập nhật state khi thay đổi) */
   function syncBrkData(els?: HTMLElement[]) {
     const list = els ?? Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]') ?? []);
