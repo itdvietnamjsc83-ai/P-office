@@ -2501,3 +2501,9 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .ff-tablet .st-left, .ff-phone .st-left { flex: 1 1 auto; min-width: 0; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); } /* thông tin trang/số từ co lại trước */
 .ff-tablet .st-right, .ff-phone .st-right { flex-shrink: 0; }
 @media (max-width: 760px) { .ff-tablet .ui-lab { display: none; } }
+
+/* mục danh sách đọc từ DOCX (data-wi): vị trí như Word – lề do từng mục đặt (margin-left, text-indent), số/dấu nằm trong dòng đầu,
+   rộng tới điểm dừng tab (--wt) */
+.ed.ed :is(ul, ol)[data-num]:has(> li[data-wi]) { padding-left: 0; list-style: none; }
+.ed.ed :is(ul, ol) > li[data-wi]::before { position: static !important; display: inline-block; min-width: var(--wt, 0); text-indent: 0; margin-top: 0 !important; white-space: pre; vertical-align: baseline; }
+.ed.ed ul > li[data-wi]::before { content: var(--bu, "•"); color: var(--buc, currentColor); font-weight: normal; font-style: normal; text-decoration: none; }
