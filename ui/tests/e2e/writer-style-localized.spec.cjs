@@ -32,6 +32,18 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(Math.abs(parseFloat(n1[3]) - (13 * 96) / 72) < 0.1, `đoạn Normal cỡ 13 pt (${n1[3]})`);
   expect.ok(Math.abs(parseFloat(n1[4]) - 8) < 0.1, `đoạn Normal cách trước 6 pt (${n1[4]})`);
 
+  step('Đo theo PDF Word của tệp thử: Title viền dưới 1 pt cách chữ 4 pt; đề mục phông chủ đề Calibri cao 1,22 × cỡ chữ × 1,1');
+  const g = await page.evaluate(() => {
+    const ed = document.querySelector('.doc-host:not([hidden]) .body-ed');
+    const t = [...ed.querySelectorAll('h1')].find((e) => /^TỆP THỬ/.test(e.textContent));
+    const h2 = [...ed.querySelectorAll('h2')].find((e) => /^TH1\./.test(e.textContent));
+    const ct = getComputedStyle(t), c2 = getComputedStyle(h2);
+    return { pb: parseFloat(ct.paddingBottom), bw: parseFloat(ct.borderBottomWidth), lh: parseFloat(c2.lineHeight), fs: parseFloat(c2.fontSize) };
+  });
+  expect.ok(Math.abs(g.pb - (4 * 96) / 72) < 0.1, `Title cách viền 4 pt (${g.pb})`);
+  expect.ok(g.bw >= 1 && g.bw <= 96 / 72 + 0.01, `Title viền 1 pt – trình duyệt làm tròn xuống điểm ảnh (${g.bw})`);
+  expect.ok(Math.abs(g.lh - 1.22 * 1.1 * g.fs) < 0.3, `đề mục Calibri cao 1,22 × 1,1 × cỡ chữ (${g.lh} / ${g.fs})`);
+
   step('Lưu bản tiếng Việt: giữ mã kiểu của tệp (Binhthng, u1…), không thêm kiểu Normal/Heading trùng tên');
   const f = await W.saveDocx(page, join(out, 'cases-vi-saved.docx'));
   const z = await JSZip.loadAsync(readFileSync(f));

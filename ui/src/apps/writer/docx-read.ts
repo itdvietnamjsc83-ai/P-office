@@ -214,7 +214,16 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   if (kid(pPr, 'pageBreakBefore') && onOff(kid(pPr, 'pageBreakBefore'))) p.attrs['data-pbb'] = '1';
   const shd = kid(pPr, 'shd'); if (shd) { const fill = at(shd, 'fill'); if (fill && fill !== 'auto') p.css['background-color'] = '#' + fill; }
   const bdr = kid(pPr, 'pBdr');
-  if (bdr) for (const side of ['top', 'bottom', 'left', 'right']) { const b = kid(bdr, side); if (b) { const v = BORDER_VAL_TO_CSS[at(b, 'val') ?? 'single'] ?? 'solid'; if (v !== 'none') p.css['border-' + side] = `${Math.max(1, Math.round((atn(b, 'sz') ?? 4) / 8 * 1.33))}px ${v} #${(at(b, 'color') ?? '000000').replace('auto', '000000')}`; } }
+  // viền đoạn như Word: bề dày đúng sz/8 pt (không làm tròn điểm ảnh), khoảng cách chữ–viền trên/dưới = w:space (pt) – Title của Word
+  // có viền dưới 1 pt cách chữ 4 pt; thiếu khoảng này mọi dòng sau lệch lên ~5 px
+  if (bdr) for (const side of ['top', 'bottom', 'left', 'right']) {
+    const b = kid(bdr, side); if (!b) continue;
+    const v = BORDER_VAL_TO_CSS[at(b, 'val') ?? 'single'] ?? 'solid';
+    if (v === 'none') { delete p.css['border-' + side]; delete p.css['padding-' + side]; continue; }
+    p.css['border-' + side] = `${Math.max(0.25, (atn(b, 'sz') ?? 4) / 8)}pt ${v} #${(at(b, 'color') ?? '000000').replace('auto', '000000')}`;
+    const spc = atn(b, 'space') ?? 0;
+    if ((side === 'top' || side === 'bottom') && spc > 0) p.css['padding-' + side] = spc + 'pt'; else delete p.css['padding-' + side];
+  }
   const numPr = kid(pPr, 'numPr');
   if (numPr) {
     const id = at(kid(numPr, 'numId'), 'val'), lv = atn(kid(numPr, 'ilvl'), 'val');
@@ -363,13 +372,14 @@ function userCharStyle(c: Ctx, rStyle: string | undefined): string | undefined {
   return s.custom ? s.id : undefined;
 }
 const parseBorder = (css: Record<string, string>): StylePara['border'] => {
-  const side = (k: string) => css['border-' + k]?.match(/^([\d.]+)px\s+(\w+)\s+(#[0-9a-fA-F]{6})/);
+  const side = (k: string) => css['border-' + k]?.match(/^([\d.]+)(px|pt)\s+(\w+)\s+(#[0-9a-fA-F]{6})/);
   const t = side('top'), b = side('bottom'), l = side('left'), r = side('right');
   const any = t ?? b ?? l ?? r;
   if (!any) return undefined;
   const sides = t && b && l && r ? 'box' : t && b ? 'topbottom' : t ? 'top' : b ? 'bottom' : 'left';
-  const st = any[2] === 'double' || any[2] === 'dashed' || any[2] === 'dotted' ? any[2] : 'solid';
-  return { sides, style: st, width: Math.round((+any[1] / 1.33) * 4) / 4 || 0.75, color: any[3].toLowerCase() };
+  const st = any[3] === 'double' || any[3] === 'dashed' || any[3] === 'dotted' ? any[3] : 'solid';
+  const wpt = any[2] === 'pt' ? +any[1] : +any[1] / 1.33;
+  return { sides, style: st, width: Math.round(wpt * 4) / 4 || 0.75, color: any[4].toLowerCase() };
 };
 /** Các cấp có trong danh sách của tệp (cấp không có để trống – P.Office dùng mặc định như Word) */
 const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] => Array.from({ length: 9 }, (_, i) => {
@@ -772,7 +782,9 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   // thêm "strut" theo cỡ chữ của thẻ đoạn (= cỡ Normal) → đoạn toàn chữ nhỏ (bảng cỡ 11 trong tài liệu cỡ 13, hàng "(1) (2)…")
   // bị giãn dòng, bảng dài hơn Word. Đặt cỡ thẻ đoạn = cỡ nhỏ nhất của đoạn (chữ vẫn giữ cỡ riêng qua khung bọc);
   let runBase = base;
-  if (info.tag === 'p') {
+  // đề mục (h1–h6) cũng cần hệ số dòng đơn theo phông của chính nó: Heading phông chủ đề Calibri trong tài liệu Times New Roman cao
+  // 1,22 × cỡ chữ chứ không 1,15 (đo trên PDF Word: thiếu 1,35 px mỗi đề mục cỡ 13, trang nhiều đề mục lệch dần)
+  if (info.tag === 'p' || /^h[1-6]$/.test(info.tag)) {
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
     const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
     let mn = Infinity, lf = 0;
@@ -801,7 +813,7 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
     const ms = mk ? ptv(runCss(c, info.style, undefined, mk, {})['font-size']) : NaN;
     const mark = isNaN(ms) ? bs : ms;
     const strut = Math.min(mn, mark);
-    if (isFinite(strut) && !isNaN(ns) && !isNaN(bs) && strut < ns - 0.01) {
+    if (info.tag === 'p' && isFinite(strut) && !isNaN(ns) && !isNaN(bs) && strut < ns - 0.01) {
       info.css['font-size'] = strut + 'pt';
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
