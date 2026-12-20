@@ -2322,3 +2322,9 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .prot-menu button span { font-size: 12px; color: var(--muted); }
 .pw-ask p { margin: 0 0 10px; line-height: 1.5; }
 .saveas-tools { margin-top: 16px; }
+
+/* mục danh sách đọc từ DOCX (data-wi): vị trí như Word – lề do từng mục đặt (margin-left, text-indent), số/dấu nằm trong dòng đầu,
+   rộng tới điểm dừng tab (--wt) */
+.ed.ed :is(ul, ol)[data-num]:has(> li[data-wi]) { padding-left: 0; list-style: none; }
+.ed.ed :is(ul, ol) > li[data-wi]::before { position: static !important; display: inline-block; min-width: var(--wt, 0); text-indent: 0; margin-top: 0 !important; white-space: pre; vertical-align: baseline; }
+.ed.ed ul > li[data-wi]::before { content: var(--bu, "•"); color: var(--buc, currentColor); font-weight: normal; font-style: normal; text-decoration: none; }

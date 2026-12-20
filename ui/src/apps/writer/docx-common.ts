@@ -43,6 +43,8 @@ export interface DocxModel {
   headNum?: HeadNumSpec | null;
   /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
   compat?: number;
+  /** w:defaultTabStop (twip) – điểm dừng tab mặc định */
+  defTab?: number;
   /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
   styles?: UserStyle[];
   /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */

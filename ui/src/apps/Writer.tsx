@@ -597,6 +597,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
   const [compat, setCompat] = useState(15);
   const compatRef = useRef(15); compatRef.current = compat;
+  const [defTab, setDefTab] = useState(720); // w:defaultTabStop (twip) – layout.ts layoutTabs đọc biến --dtab
   const headNumRef = useRef(headNum); headNumRef.current = headNum;
   const [headDlg, setHeadDlg] = useState(false);
   const [lastBu, setLastBu] = useState('•');
@@ -1268,7 +1269,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
       setDocKeep({ bibPart: d.bibPart, keep: d.keep, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
-      setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0);
+      setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0); setDefTab(d.defTab ?? 720);
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
       { const b = { style: d.bibStyle ?? 'APA', sources: d.sources ?? [] } as const; bibRef.current = { ...b, sources: [...b.sources] }; setBib(bibRef.current); }
       setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
@@ -5004,6 +5005,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const jws = useMemo(() => (compat < 15 ? '' : '-0.125ch'), [compat]);
   const docVars = {
     ...(jws ? { '--jws': jws } : {}),
+    '--dtab': (defTab / 15).toFixed(3) + 'px',
     /* Bố cục web: trang rộng theo khung nhìn; Chế độ đọc: trang cao ít nhất bằng khung nhìn (như Word) – tính bằng px theo mức thu phóng
        vì .doc phóng bằng transform và co theo nội dung (phần trăm bề rộng ra 0) */
     '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px',
