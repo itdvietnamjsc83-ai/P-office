@@ -1122,7 +1122,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     document.addEventListener('compositionstart', cs); document.addEventListener('compositionend', ce);
     analyse();
     document.fonts?.ready.then(() => relayoutRef.current());
+    // phông nạp muộn (phông cùng số đo trên Android, phông tải về) → đo lại toàn bộ, không thì dòng/trang giữ số đo của phông thay thế
+    let ft = 0;
+    const onFonts = () => { clearTimeout(ft); ft = window.setTimeout(() => { dirtyRef.current.all = true; relayoutRef.current(); }, 60); };
+    document.fonts?.addEventListener?.('loadingdone', onFonts);
     return () => {
+      clearTimeout(ft); document.fonts?.removeEventListener?.('loadingdone', onFonts);
       document.removeEventListener('selectionchange', refresh);
       document.removeEventListener('input', onInput);
       document.removeEventListener('beforeinput', onBefore, true);

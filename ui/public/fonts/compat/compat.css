@@ -1,0 +1,31 @@
+/* Phông cùng số đo chữ với phông Windows, nạp trên Android (shell/compat-fonts.ts) để dòng/trang chia giống Word.
+ * Liberation Serif/Sans/Mono 2.1.5 (thay Times New Roman/Arial/Courier New), Carlito 1.104 (Calibri), Caladea 1.001 (Cambria) –
+ * cả năm bộ theo SIL Open Font License 1.1 (OFL.txt). local() trước: máy có phông thật thì dùng phông thật. */
+@font-face { font-family: 'Times New Roman'; font-style: normal; font-weight: 400; font-display: block; src: local('Times New Roman'), local('TimesNewRomanPSMT'), url(./LiberationSerif-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman'; font-style: normal; font-weight: 700; font-display: block; src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), url(./LiberationSerif-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman Bold'; font-style: normal; font-weight: 400; font-display: block; src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), url(./LiberationSerif-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman Bold'; font-style: normal; font-weight: 700; font-display: block; src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), url(./LiberationSerif-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman'; font-style: italic; font-weight: 400; font-display: block; src: local('Times New Roman Italic'), local('TimesNewRomanPS-ItalicMT'), url(./LiberationSerif-Italic.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman'; font-style: italic; font-weight: 700; font-display: block; src: local('Times New Roman Bold Italic'), local('TimesNewRomanPS-BoldItalicMT'), url(./LiberationSerif-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman Bold'; font-style: italic; font-weight: 400; font-display: block; src: local('Times New Roman Bold Italic'), local('TimesNewRomanPS-BoldItalicMT'), url(./LiberationSerif-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Times New Roman Bold'; font-style: italic; font-weight: 700; font-display: block; src: local('Times New Roman Bold Italic'), local('TimesNewRomanPS-BoldItalicMT'), url(./LiberationSerif-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Arial'; font-style: normal; font-weight: 400; font-display: block; src: local('Arial'), local('ArialMT'), url(./LiberationSans-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Arial'; font-style: normal; font-weight: 700; font-display: block; src: local('Arial Bold'), local('Arial-BoldMT'), url(./LiberationSans-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Arial Bold'; font-style: normal; font-weight: 400; font-display: block; src: local('Arial Bold'), local('Arial-BoldMT'), url(./LiberationSans-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Arial Bold'; font-style: normal; font-weight: 700; font-display: block; src: local('Arial Bold'), local('Arial-BoldMT'), url(./LiberationSans-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Arial'; font-style: italic; font-weight: 400; font-display: block; src: local('Arial Italic'), local('Arial-ItalicMT'), url(./LiberationSans-Italic.woff2) format('woff2'); }
+@font-face { font-family: 'Arial'; font-style: italic; font-weight: 700; font-display: block; src: local('Arial Bold Italic'), local('Arial-BoldItalicMT'), url(./LiberationSans-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Arial Bold'; font-style: italic; font-weight: 400; font-display: block; src: local('Arial Bold Italic'), local('Arial-BoldItalicMT'), url(./LiberationSans-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Arial Bold'; font-style: italic; font-weight: 700; font-display: block; src: local('Arial Bold Italic'), local('Arial-BoldItalicMT'), url(./LiberationSans-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Courier New'; font-style: normal; font-weight: 400; font-display: block; src: local('Courier New'), local('CourierNewPSMT'), url(./LiberationMono-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Courier New'; font-style: normal; font-weight: 700; font-display: block; src: local('Courier New Bold'), local('CourierNewPS-BoldMT'), url(./LiberationMono-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Courier New'; font-style: italic; font-weight: 400; font-display: block; src: local('Courier New Italic'), local('CourierNewPS-ItalicMT'), url(./LiberationMono-Italic.woff2) format('woff2'); }
+@font-face { font-family: 'Courier New'; font-style: italic; font-weight: 700; font-display: block; src: local('Courier New Bold Italic'), local('CourierNewPS-BoldItalicMT'), url(./LiberationMono-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Calibri'; font-style: normal; font-weight: 400; font-display: block; src: local('Calibri'), local('Calibri'), url(./Carlito-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Calibri'; font-style: normal; font-weight: 700; font-display: block; src: local('Calibri Bold'), local('Calibri-Bold'), url(./Carlito-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Calibri'; font-style: italic; font-weight: 400; font-display: block; src: local('Calibri Italic'), local('Calibri-Italic'), url(./Carlito-Italic.woff2) format('woff2'); }
+@font-face { font-family: 'Calibri'; font-style: italic; font-weight: 700; font-display: block; src: local('Calibri Bold Italic'), local('Calibri-BoldItalic'), url(./Carlito-BoldItalic.woff2) format('woff2'); }
+@font-face { font-family: 'Cambria'; font-style: normal; font-weight: 400; font-display: block; src: local('Cambria'), local('Cambria'), url(./Caladea-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Cambria'; font-style: normal; font-weight: 700; font-display: block; src: local('Cambria Bold'), local('Cambria-Bold'), url(./Caladea-Bold.woff2) format('woff2'); }
+@font-face { font-family: 'Cambria'; font-style: italic; font-weight: 400; font-display: block; src: local('Cambria Italic'), local('Cambria-Italic'), url(./Caladea-Italic.woff2) format('woff2'); }
+@font-face { font-family: 'Cambria'; font-style: italic; font-weight: 700; font-display: block; src: local('Cambria Bold Italic'), local('Cambria-BoldItalic'), url(./Caladea-BoldItalic.woff2) format('woff2'); }

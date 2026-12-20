@@ -5,7 +5,10 @@ import { applyUiScale, runPrintWindow } from './shell/desktop';
 import { installMacHomeEnd } from './shell/mac-keys';
 import { installHairline } from './shell/hairline';
 import { applySpellPref } from './shell/spellpref';
+import { installCompatFonts } from './shell/compat-fonts';
 import './styles.css';
+
+installCompatFonts(); // Android: phông cùng số đo với phông Windows – chia dòng/trang như Word
 
 // Bản cài đặt: cửa sổ in riêng (#__print:<mã>[;view]) chỉ hiển thị tài liệu in rồi gọi hộp thoại in
 const pr = /^#__print:(.+)$/.exec(location.hash);
