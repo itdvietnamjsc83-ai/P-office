@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
@@ -127,6 +127,41 @@ export function Shell(p: ShellProps) {
     const cur = i < 0 ? TOUCH_UI.length - 1 : i;
     setUiScale(TOUCH_UI[Math.max(0, Math.min(TOUCH_UI.length - 1, TOUCH_UI[cur] === ui ? cur + d : d > 0 ? cur : cur - 1))]);
   };
+  /* Cỡ giao diện không được làm khung app tràn khỏi màn hình (góp ý 20/12/2026): sau mỗi lần đổi cỡ hoặc đổi màn hình (gập/mở, xoay)
+     đo thanh tiêu đề, thanh trạng thái có bị đẩy ra ngoài không và phần khung chiếm quá nửa chiều cao không – tràn thì lùi về cỡ vừa,
+     nút A+ khóa ở cỡ lớn nhất vừa màn hình */
+  const appRef = useRef<HTMLDivElement>(null);
+  const [uiCap, setUiCap] = useState(Infinity);
+  const [fitTick, setFitTick] = useState(0); // đổi màn hình (gập/mở, xoay) → đo lại
+  const uiFits = () => {
+    const a = appRef.current;
+    if (!a || !a.offsetWidth) return true; // tài liệu ở tab ẩn: không đo
+    const q = (sel: string) => a.querySelector<HTMLElement>(':scope > ' + sel) ?? a.querySelector<HTMLElement>(sel);
+    // thanh trạng thái: phần trái (trang, số từ) được co; tràn khi phần phải (chế độ xem, cỡ giao diện) không còn chỗ
+    const sb = q('.statusbar'), sr = sb?.querySelector<HTMLElement>('.st-right');
+    const sl = sb?.querySelector<HTMLElement>('.st-left');
+    const over = (!!sb && !!sr && sb.offsetWidth > 0 && sr.getBoundingClientRect().right > sb.getBoundingClientRect().right + 1)
+      || (!!sl && sl.offsetWidth > 0 && sl.scrollWidth > sl.clientWidth + 1) // số trang, số từ phải đọc được hết
+      || ['.titlebar', '.statusbar'].some((sel) => { const e = q(sel); return !!e && e.offsetWidth > 0 && e.scrollWidth > e.clientWidth + 1; });
+    const chromeH = ['.titlebar', '.t-tabs', '.t-bar', '.statusbar', '.m-bar'].reduce((h, sel) => h + (q(sel)?.getBoundingClientRect().height ?? 0), 0);
+    return !over && chromeH <= window.innerHeight * 0.5;
+  };
+  useLayoutEffect(() => {
+    // chỉ lùi cỡ người dùng đã phóng to; không tự thu nhỏ dưới 100% (cỡ giao diện chỉ đổi khi người dùng đổi)
+    if (!touch || ui <= 100 || uiFits()) return;
+    const lower = [...TOUCH_UI].reverse().find((x) => x < ui && x >= 100) ?? 100; // một nấc; còn tràn thì lần đo sau lùi tiếp
+    setUiCap(ui);
+    setUiScale(lower);
+    setUi(lower);
+    notify(`Cỡ giao diện lớn nhất vừa màn hình này là ${lower}%.`);
+  }, [ui, ff, touch, fitTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!touch) return;
+    let t = 0;
+    const on = () => { clearTimeout(t); t = window.setTimeout(() => { setUiCap(Infinity); setFitTick((n) => n + 1); }, 150); };
+    window.addEventListener('resize', on);
+    return () => { clearTimeout(t); window.removeEventListener('resize', on); };
+  }, [touch]);
   const zLabel = p.meta.id === 'sheet' ? 'Trang tính' : p.meta.id === 'slide' ? 'Trang chiếu' : 'Tài liệu';
   const firstFf = useRef(true);
   useEffect(() => {
@@ -333,7 +368,7 @@ export function Shell(p: ShellProps) {
   const showRibbon = !collapsed || peek;
 
   return (
-    <div className={'app ff-' + ff + (posture === 'half' ? ' posture-half' : '')} style={style}>
+    <div className={'app ff-' + ff + (posture === 'half' ? ' posture-half' : '')} style={style} ref={appRef}>
       {/* 1–3. Thanh tiêu đề, thanh truy cập nhanh, ô tìm lệnh */}
       <header className="titlebar">
         {touch ? (
@@ -562,7 +597,7 @@ export function Shell(p: ShellProps) {
               <span className="ui-lab">Cỡ giao diện</span>
               <button aria-label="Thu nhỏ giao diện" disabled={ui <= TOUCH_UI[0]} onClick={() => stepUi(-1)}>A−</button>
               <b>{ui}%</b>
-              <button aria-label="Phóng to giao diện" disabled={ui >= TOUCH_UI[TOUCH_UI.length - 1]} onClick={() => stepUi(1)}>A+</button>
+              <button aria-label="Phóng to giao diện" disabled={ui >= TOUCH_UI[TOUCH_UI.length - 1] || (TOUCH_UI.find((x) => x > ui) ?? Infinity) >= uiCap} title={(TOUCH_UI.find((x) => x > ui) ?? Infinity) >= uiCap ? 'Đã là cỡ lớn nhất vừa màn hình' : undefined} onClick={() => stepUi(1)}>A+</button>
             </span>
           ) : (
             <>

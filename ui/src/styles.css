@@ -205,12 +205,13 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .markup-orig ins.tc { display: none; }
 .markup-orig del.tc { color: inherit; text-decoration: none; }
 .show-marks .ed p::after, .show-marks .ed h1::after, .show-marks .ed h2::after, .show-marks .ed h3::after, .show-marks .ed li::after { content: '¶'; color: #94a3b8; margin-left: 2px; }
-.view-web .page { width: calc(100% - 40px) !important; min-height: 0 !important; box-shadow: none; }
+.view-web .page { width: var(--webw, calc(100% - 40px)) !important; min-height: 0 !important; box-shadow: none; }
 .view-web .hdr, .view-web .ftr, .view-web .sec-tag, .view-draft .hdr, .view-draft .ftr, .view-draft .sec-tag, .view-outline .hdr, .view-outline .ftr { display: none; }
 .view-draft .page { width: calc(100% - 40px) !important; min-height: 0 !important; box-shadow: none; padding: 16px 24px !important; font-family: 'Courier New', monospace; }
 .view-outline .ed p, .view-outline .ed table, .view-outline .ed ul { display: none; }
 .view-outline .ed h1::before, .view-outline .ed h2::before { content: '⊕ '; color: #94a3b8; }
-.view-read .page { width: min(1100px, 92vw) !important; min-height: 0 !important; column-count: 2; column-gap: 48px; }
+.view-read .page { width: min(1100px, var(--webw, 92vw)) !important; min-height: var(--readh, 0) !important; height: auto !important; columns: 2 420px; column-gap: 48px; }
+.view-read { padding-top: 56px; } /* thanh Chế độ đọc nổi phía trên không che chữ */
 .view-read .page.cover { column-count: 1; }
 /* nội dung trong cột (Chế độ đọc, Bố cục › Cột) không được tràn sang cột bên: bảng, ảnh, biểu đồ, hình co theo bề rộng cột */
 .view-read .page table, .cols table { width: 100% !important; max-width: 100%; table-layout: fixed; }
@@ -2434,3 +2435,8 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .prot-menu button span { font-size: 12px; color: var(--muted); }
 .pw-ask p { margin: 0 0 10px; line-height: 1.5; }
 .saveas-tools { margin-top: 16px; }
+/* thanh tiêu đề, thanh trạng thái trên màn cảm ứng luôn một dòng: cỡ giao diện quá lớn thì đo được là tràn và tự lùi cỡ (Shell uiFits) */
+.ff-tablet .statusbar, .ff-phone .statusbar, .ff-tablet .statusbar *, .ff-phone .statusbar *, .ff-tablet .titlebar, .ff-phone .titlebar { white-space: nowrap; }
+.ff-tablet .st-left, .ff-phone .st-left { flex: 1 1 auto; min-width: 0; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); } /* thông tin trang/số từ co lại trước */
+.ff-tablet .st-right, .ff-phone .st-right { flex-shrink: 0; }
+@media (max-width: 760px) { .ff-tablet .ui-lab { display: none; } }

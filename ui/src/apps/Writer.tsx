@@ -4971,10 +4971,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => installListGrip({ root: () => docRef.current, level: (d) => gripLevelRef.current(d) }), []);
   const [docBox, setDocBox] = useState({ w: 0, h: 0 });
   const [scW, setScW] = useState(0);
+  const [scH, setScH] = useState(0);
   const docMinW = scW ? scW / (zoom / 100) : undefined;
   useLayoutEffect(() => {
     const d = docRef.current, sc = scrollEl; if (!d || !sc) return;
-    const m = () => { setDocBox((o) => (o.w === d.offsetWidth && o.h === d.offsetHeight ? o : { w: d.offsetWidth, h: d.offsetHeight })); setScW(sc.clientWidth); };
+    const m = () => { setDocBox((o) => (o.w === d.offsetWidth && o.h === d.offsetHeight ? o : { w: d.offsetWidth, h: d.offsetHeight })); setScW(sc.clientWidth); setScH(sc.clientHeight); };
     m();
     const ro = new ResizeObserver(m); ro.observe(d); ro.observe(sc);
     return () => ro.disconnect();
@@ -4986,6 +4987,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const jws = useMemo(() => (compat < 15 ? '' : '-0.125ch'), [compat]);
   const docVars = {
     ...(jws ? { '--jws': jws } : {}),
+    /* Bố cục web: trang rộng theo khung nhìn; Chế độ đọc: trang cao ít nhất bằng khung nhìn (như Word) – tính bằng px theo mức thu phóng
+       vì .doc phóng bằng transform và co theo nội dung (phần trăm bề rộng ra 0) */
+    '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px',
+    '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px',
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
     ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
