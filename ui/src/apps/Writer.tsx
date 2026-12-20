@@ -895,7 +895,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     for (const r of recs) {
       if (d.all) return;
-      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva)$/.test(r.attributeName ?? '')) continue;
       if (r.target === ed) { // thêm/bớt khối cấp cao: khối vừa thêm và hai khối kề chỗ thêm/xóa
         const near = [...Array.from(r.addedNodes), r.previousSibling, r.nextSibling].filter((x) => x?.parentNode === ed);
         if (!near.length) { d.all = true; return; }

@@ -137,6 +137,7 @@ export function clearPagination(ed: HTMLElement) {
     delete b.dataset.omt;
   });
   ed.querySelectorAll<HTMLElement>(':scope > .brk').forEach((b) => (b.style.height = ''));
+  ed.querySelectorAll<HTMLElement>('[data-pgva]').forEach((c) => delete c.dataset.pgva);
   const gaps = ed.querySelectorAll<HTMLElement>('.pg-gap');
   if (gaps.length) {
     const parents = new Set<Node>();
@@ -413,7 +414,7 @@ type PlanOp =
   | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement }
   | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement }
   /** phần nối sang trang của hàng bị ngắt thấp hơn chiều cao tối thiểu của hàng: khối đệm cuối ô (Word giữ chiều cao tối thiểu cho phần nối) */
-  | { kind: 'rpad'; cell: HTMLElement; height: number; gap?: HTMLElement };
+  | { kind: 'rpad'; cell: HTMLElement; height: number; gap?: HTMLElement; first?: boolean };
 /** Trang bắt đầu của từng section (pg tăng dần): trang 0 thuộc section 0; dấu ngắt section thứ s đặt trang đầu của section s+1 */
 export type SecStart = { pg: number; sec: number };
 /** Hình học các trang theo section: vị trí mép trên trang k (tọa độ .body-flow), chiều cao, trang tại tọa độ y. Mọi trang cùng
@@ -646,6 +647,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
   const clearInner = (b: HTMLElement) => {
     if (inner.has(b)) return; inner.add(b);
     b.querySelectorAll<HTMLElement>('[data-push]').forEach((x) => { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; mut = true; });
+    b.querySelectorAll<HTMLElement>('[data-pgva]').forEach((x) => { delete x.dataset.pgva; mut = true; });
     const gaps = b.querySelectorAll<HTMLElement>('.pg-gap');
     if (gaps.length) {
       mut = true; const parents = new Set<Node>(); gaps.forEach((g) => { if (g.parentNode && !g.classList.contains('pg-gap-tr')) parents.add(g.parentNode); g.remove(); }); parents.forEach((p) => p.normalize()); }
@@ -734,6 +736,8 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
     let anyFit = false, oldMax = -Infinity, newMax = -Infinity;
     const pages = new Set<number>();
     const cellMax = new Map<HTMLElement, number>(); // đáy chữ mới từng ô (tọa độ ảo)
+    const vaCells: HTMLElement[] = [], vpads: PlanOp[] = [];
+    const undoVa = () => { for (const c of vaCells) delete c.dataset.pgva; };
     const rowB0 = Y0(row) + shift + Hh(row);
     Array.from(row.cells).forEach((cell, ci) => {
       const ccs = getComputedStyle(cell);
@@ -742,6 +746,23 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       const padB = (parseFloat(ccs.paddingBottom) || 0) + (parseFloat(ccs.borderBottomWidth) || 0) / 2;
       let cs = 0; // độ dời riêng của ô này
       const owners = cellOwners(cell);
+      // Word: ô căn giữa/căn dưới của hàng bị ngắt qua trang – nội dung vừa phần trang trên thì căn trong PHẦN ĐÓ (không căn theo cả
+      // hàng trải hai trang); không vừa thì chạy như căn trên. Ép căn trên (data-pgva) rồi đệm đầu ô bằng khối float.
+      const va = ccs.verticalAlign;
+      if (va === 'middle' || va === 'bottom') {
+        cell.dataset.pgva = '1'; vaCells.push(cell);
+        const cTop = Y0(cell) + padT;
+        let cBot = -Infinity;
+        for (const ow of owners) cBot = Math.max(cBot, Y0(ow) + Hh(ow) + Math.max(0, parseFloat(getComputedStyle(ow).marginBottom) || 0));
+        if (!owners.length) { const ls = linesOf(cell, fr, z); if (ls.length) cBot = ls[ls.length - 1].bottom; }
+        const rTop = Y0(row) + shift, pgT = G.at(rTop);
+        const avail = G.top(pgT) + G.h(pgT) - B(pgT) - (rTop + Y0(cell) - Y0(row)) - padT - padB - 0.5;
+        const ch = cBot - cTop;
+        if (isFinite(ch) && ch > 0 && ch <= avail) {
+          const off = va === 'middle' ? (avail - ch) / 2 : avail - ch;
+          if (off > 0.3) { vpads.push({ kind: 'rpad', cell, height: off, first: true }); cs = off; }
+        }
+      }
       for (const ow of owners.length ? owners : [cell]) {
         let ls = linesOf(ow, fr, z);
         // đoạn trống (chỗ ký tên, dòng cách) không có dòng chữ: cả đoạn là một dòng
@@ -782,12 +803,13 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
         }
       }
     });
-    if (!anyFit && !force) return false;
+    if (!anyFit && !force) { undoVa(); return false; }
     // mọi dòng của các ô đều còn vừa trang (hàng chỉ "tràn" theo ước lượng vị trí từ các hàng ngắt phía trên): giữ hàng tại chỗ,
     // không đẩy cả hàng sang trang sau – Word cũng để hàng chạy tiếp ngay dưới phần đuôi của hàng trước
-    if (!pend.length) return keepFit && anyFit;
+    if (!pend.length) { undoVa(); return keepFit && anyFit; }
     pend.sort((a, b) => a.pg - b.pg || a.ci - b.ci);
     for (const x of pend) ops.push(x.op);
+    ops.push(...vpads);
     for (const pg of pages) { bands.push({ grp, table: t, row, pg, hdr: hdrH > 0 }); if (hdrH > 0) reps.push({ table: t, hdr, pg: pg + 1 }); }
     shift += Math.max(0, newMax - oldMax); // hàng cao thêm theo ô dời nhiều nhất
     // Word: phần nối của hàng có chiều cao tối thiểu (trHeight atLeast) cao ít nhất bằng chiều cao đó (đo PDF Word Tập 3/6:
@@ -986,7 +1008,7 @@ export function paginate(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts): n
       gap.contentEditable = 'false';
       gap.setAttribute('aria-hidden', 'true');
       gap.style.cssText = `float:left;width:100%;height:${op.height.toFixed(2)}px;clear:both;pointer-events:none`;
-      op.cell.appendChild(gap);
+      if (op.first) op.cell.insertBefore(gap, op.cell.firstChild); else op.cell.appendChild(gap);
       op.gap = gap;
     } else if (op.kind === 'trgap') {
       // hàng trống (không ô) làm khoảng sang trang trong bảng: không vẽ viền ô, Tab/chọn ô không rơi vào
