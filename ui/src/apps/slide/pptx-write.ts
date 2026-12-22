@@ -189,12 +189,18 @@ function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: num
   const sz = Math.round((sh.textSize ?? 14) * 100);
   const hasBd = !!sh.stroke && sh.stroke !== 'transparent';
   const border = ['lnL', 'lnR', 'lnT', 'lnB'].map((k) => (hasBd ? `<a:${k} w="12700">${solid(sh.stroke)}</a:${k}>` : `<a:${k}><a:noFill/></a:${k}>`)).join('');
+  // ô gộp: ô gốc ghi gridSpan/rowSpan, ô bị gộp ghi hMerge (cùng hàng) hoặc vMerge (hàng dưới) như PowerPoint
+  const spanAt = (ri: number, ci: number): [number, number] | undefined => { const f = sh.cellFmt?.[ri]?.[ci]?.span; if (f) return f; const v = sh.span?.[ri]?.[ci]; return v ? v : undefined; };
+  const cover = new Map<string, 'h' | 'v'>();
+  rows.forEach((r, ri) => r.forEach((_, ci) => { const sp = spanAt(ri, ci); if (!sp) return; for (let a = 0; a < sp[1]; a++) for (let b = 0; b < sp[0]; b++) if (a || b) cover.set(`${ri + a},${ci + b}`, a ? 'v' : 'h'); }));
   const trs = rows.map((r, ri) => {
     const hdr = ri === 0 && !!sh.hdr;
-    const tcs = r.map((cell) => {
+    const tcs = r.map((cell, ci) => {
+      const sp = spanAt(ri, ci), cv = cover.get(`${ri},${ci}`);
+      const tcA = sp ? `${sp[0] > 1 ? ` gridSpan="${sp[0]}"` : ''}${sp[1] > 1 ? ` rowSpan="${sp[1]}"` : ''}` : cv === 'h' ? ' hMerge="1"' : cv === 'v' ? ' vMerge="1"' : '';
       const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
       const ps = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rPr}<a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
-      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
+      return `<a:tc${tcA}><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
     }).join('');
     return `<a:tr h="${rh}">${tcs}</a:tr>`;
   }).join('');

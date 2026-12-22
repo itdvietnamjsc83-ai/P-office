@@ -315,7 +315,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
       const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri0.endsWith('/table')) {
         const t = readTable(n, c, clrMap, spOpts(c, part, n));
-        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
+        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), ...(t.span ? { span: t.span } : {}), band: t.band, name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
       }
       if (uri0.endsWith('/chart')) {
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];
@@ -361,7 +361,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
 const TR_MAP: Record<string, string> = { fade: 'Mờ dần', push: 'Đẩy', wipe: 'Quét', split: 'Tách', cover: 'Che', pull: 'Che', reveal: 'Hiện ra', zoom: 'Thu phóng', warp: 'Thu phóng', cut: 'Không', dissolve: 'Mờ dần', blinds: 'Quét', checker: 'Tách', comb: 'Quét', wedge: 'Hiện ra', wheel: 'Hiện ra', newsflash: 'Thu phóng', plus: 'Tách', diamond: 'Tách', circle: 'Tách', random: 'Mờ dần', strips: 'Quét', randomBar: 'Quét' };
 const DIR_MAP: Record<string, Transition['dir']> = { l: 'right', r: 'left', u: 'bottom', d: 'top', lu: 'right', ru: 'left', ld: 'right', rd: 'left' };
 /* ---------- bảng, biểu đồ ---------- */
-function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: RichOpts): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string; cellFmt?: (CellFmt | null)[][]; rowH?: number[] } | null {
+function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: RichOpts): { rows: string[][]; colW: number[]; hdr: boolean; size?: number; fill?: string; stroke?: string; cellFmt?: (CellFmt | null)[][]; rowH?: number[]; span?: ([number, number] | 0 | null)[][]; band?: boolean } | null {
   const tbl = gf.getElementsByTagNameNS('*', 'tbl')[0]; if (!tbl) return null;
   const hdr = at(kid(tbl, 'tblPr'), 'firstRow') === '1';
   const grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 1);
@@ -378,8 +378,12 @@ function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: Ri
     return `${Math.max(1, Math.round(px(atn(ln, 'w') ?? 12700) * 2) / 2)}px solid ${col}`;
   };
   const cellFmt: (CellFmt | null)[][] = [];
+  // ô gộp (gridSpan/rowSpan, ô bị gộp hMerge/vMerge) – có cả ở bảng chỉ dùng kiểu bảng (không định dạng trực tiếp)
+  const span: ([number, number] | 0 | null)[][] = []; let anySpan = false;
   const rows = kids(tbl, 'tr').map((tr, ri) => kids(tr, 'tc').map((tc, ci) => {
     const t = textOf(kid(tc, 'txBody')); if (!size && t.size) size = t.size;
+    { const g = atn(tc, 'gridSpan') ?? 1, r = atn(tc, 'rowSpan') ?? 1; const cov = at(tc, 'hMerge') === '1' || at(tc, 'vMerge') === '1';
+      (span[ri] ??= [])[ci] = cov ? 0 : g > 1 || r > 1 ? [g, r] : null; if (cov || g > 1 || r > 1) anySpan = true; }
     const tcPr = kid(tc, 'tcPr');
     if (ro) {
       const f = fillOf(tcPr, c.theme, clrMap);
@@ -403,8 +407,10 @@ function readTable(gf: Element, c: Ctx, clrMap?: Record<string, string>, ro?: Ri
   const n = Math.max(...rows.map((r) => r.length));
   const colW = (grid.length === n ? grid : Array(n).fill(1)).map((w) => w / (grid.length === n ? tot : n));
   // chiều cao tối thiểu từng hàng (a:tr h) – bảng tự trình bày giữ đúng nhịp hàng như tệp gốc
-  const rowH = ro ? kids(tbl, 'tr').map((tr) => px(atn(tr, 'h') ?? 0)) : [];
-  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke, ...(anyFmt ? { cellFmt, ...(rowH.some((h) => h > 0) ? { rowH } : {}) } : {}) };
+  const rowH = kids(tbl, 'tr').map((tr) => px(atn(tr, 'h') ?? 0));
+  // kiểu bảng có dải màu xen kẽ (bandRow) – PowerPoint tô hàng lẻ/chẵn theo màu nhấn của kiểu
+  const band = at(kid(tbl, 'tblPr'), 'bandRow') === '1';
+  return { rows: rows.map((r) => [...r, ...Array(n - r.length).fill('')]), colW, hdr, size, fill, stroke, band, ...(rowH.some((h) => h > 0) ? { rowH } : {}), ...(anyFmt ? { cellFmt } : anySpan ? { span } : {}) };
 }
 function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   let trEl: Element | null = kid(sld, 'transition');

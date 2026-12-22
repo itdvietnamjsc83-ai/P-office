@@ -84,7 +84,7 @@ export function readChartX(xml: string): { spec: ChartSpec; refs?: ChartRefs } |
       const txEl = kid(ser, 'tx');
       const name = pts(txEl)[0] ?? txEl?.textContent?.trim() ?? `Chuỗi ${i + 1}`;
       const catEl = kid(ser, 'cat') ?? kid(ser, 'xVal');
-      const c = pts(catEl); if (c.length > cats.length) { cats = c; catF = fOf(catEl); }
+      const c = pts(catEl); if (c.length > cats.length) { cats = c; catF = fOf(catEl); } else if (!catF && !cats.length) catF = fOf(catEl); // không có bộ đệm (openpyxl): vẫn giữ tham chiếu để lấy nhãn từ ô
       const valEl = kid(ser, 'val') ?? kid(ser, 'yVal');
       const values = pts(valEl).map((v) => +String(v).replace(',', '.') || 0);
       const vf = fOf(valEl); if (vf) refSer.push({ name: fOf(txEl), vals: vf });

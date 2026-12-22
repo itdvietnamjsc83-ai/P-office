@@ -4,7 +4,8 @@ import type JSZip from 'jszip';
 import { at, atn, b64ToBytes, bytesToB64, esc, joinPath, kid, kids, parseXml, readRels, relsPath, ser, writeRels, REL } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import type { Pic, SChart, SheetData, Stroke } from './model';
-import { CHART_REL, CHART_URI, chartXml, readChartX } from '../ooxml/chart-xml';
+import type { ChartSpec } from '../writer/chart';
+import { CHART_REL, CHART_URI, chartXml, readChartX, type ChartRefs } from '../ooxml/chart-xml';
 import { CW, RH } from './model';
 import { addr, parseAddr } from '../formula';
 
@@ -191,27 +192,30 @@ export function parseRangeRef(f: string): { sheet?: string; r0: number; c0: numb
   const sheet = m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2];
   return { sheet, r0: Math.min(a[0], b[0]), r1: Math.max(a[0], b[0]), c0: Math.min(a[1], b[1]), c1: Math.max(a[1], b[1]) };
 }
-/** Điền số liệu biểu đồ từ ô nguồn trên sổ (Excel cũng tính lại khi mở; openpyxl không ghi bộ đệm). Chụp orig sau khi điền. */
-export function resolveChartRefs(book: SheetData[]) {
-  const cellsOf = (f: string, cur: SheetData): string[] | null => {
+/** Số liệu biểu đồ theo ô nguồn: get(tên trang | undefined = trang chứa biểu đồ, hàng, cột) trả chữ/giá trị ô */
+export function liveChartSpec(spec: ChartSpec, refs: ChartRefs, get: (sheet: string | undefined, r: number, c: number, text: boolean) => string): ChartSpec {
+  const cellsOf = (f: string, text = true): string[] | null => {
     const r = parseRangeRef(f); if (!r) return null;
-    const sd = r.sheet ? book.find((s) => s.name === r.sheet) : cur; if (!sd) return null;
     const out: string[] = [];
-    for (let rr = r.r0; rr <= r.r1; rr++) for (let c = r.c0; c <= r.c1; c++) { const cell = sd.cells[addr(rr, c)]; out.push(cell ? (cell.v.startsWith('=') ? cell.cv ?? '' : cell.v) : ''); }
+    for (let rr = r.r0; rr <= r.r1; rr++) for (let c = r.c0; c <= r.c1; c++) out.push(get(r.sheet, rr, c, text));
     return out;
   };
+  const cats = refs.cat ? cellsOf(refs.cat) : null;
+  const series = spec.series.map((s, i) => {
+    const rf = refs.ser[i]; if (!rf) return s;
+    const vals = cellsOf(rf.vals, false);
+    const nm = rf.name ? cellsOf(rf.name)?.[0] : undefined;
+    return { name: nm || s.name, values: vals && vals.length ? vals.map((v) => +String(v).replace(',', '.') || 0) : s.values };
+  });
+  const out = { ...spec, series, cats: cats && cats.length ? cats : spec.cats };
+  if (!out.cats.length) out.cats = (series[0]?.values ?? []).map((_, i) => String(i + 1));
+  return out;
+}
+/** Điền số liệu biểu đồ từ ô nguồn trên sổ (Excel cũng tính lại khi mở; openpyxl không ghi bộ đệm). Chụp orig sau khi điền.
+ *  Ô công thức chưa có giá trị lưu sẵn: giữ số trong bộ đệm biểu đồ – lúc vẽ, Sheet tính lại bằng liveChartSpec. */
+export function resolveChartRefs(book: SheetData[]) {
   for (const sd of book) for (const ch of sd.charts ?? []) {
-    if (ch.refs) {
-      const cats = ch.refs.cat ? cellsOf(ch.refs.cat, sd) : null;
-      if (cats && cats.length) ch.spec.cats = cats;
-      ch.spec.series = ch.spec.series.map((s, i) => {
-        const rf = ch.refs!.ser[i]; if (!rf) return s;
-        const vals = cellsOf(rf.vals, sd);
-        const nm = rf.name ? cellsOf(rf.name, sd)?.[0] : undefined;
-        return { name: nm || s.name, values: vals && vals.length ? vals.map((v) => +String(v).replace(',', '.') || 0) : s.values };
-      });
-      if (!ch.spec.cats.length) ch.spec.cats = (ch.spec.series[0]?.values ?? []).map((_, i) => String(i + 1));
-    }
+    if (ch.refs) ch.spec = liveChartSpec(ch.spec, ch.refs, (sh, r, c) => { const s2 = sh ? book.find((x) => x.name === sh) : sd; const cell = s2?.cells[addr(r, c)]; return cell ? (cell.v.startsWith('=') ? cell.cv ?? '' : cell.v) : ''; });
     if (ch.raw) ch.orig = JSON.stringify(ch.spec);
   }
 }

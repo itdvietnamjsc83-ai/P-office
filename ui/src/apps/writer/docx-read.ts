@@ -226,6 +226,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     p.css['border-' + side] = `${Math.max(0.25, (atn(b, 'sz') ?? 4) / 8)}pt ${v} #${(at(b, 'color') ?? '000000').replace('auto', '000000')}`;
     const spc = atn(b, 'space') ?? 0;
     if ((side === 'top' || side === 'bottom') && spc > 0) p.css['padding-' + side] = spc + 'pt'; else delete p.css['padding-' + side];
+    if (side === 'left' || side === 'right') p.attrs['data-bs' + side[0]] = String(spc); // viền trái/phải nằm NGOÀI chữ: bù ở cuối paraInfo
   }
   const numPr = kid(pPr, 'numPr');
   if (numPr) {
@@ -337,6 +338,18 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   // w:contextualSpacing chỉ bỏ khoảng cách giữa hai đoạn CÙNG KIỂU (Word): ghi tên kiểu làm giá trị, CSS so khớp theo giá trị
   if (p.attrs['data-csp']) p.attrs['data-csp'] = styleId && styleId !== defaultParaStyle(c) ? styleId : '1';
   delete p.attrs['data-ol'];
+  // Word vẽ viền trái/phải của đoạn RA NGOÀI vùng chữ (cách chữ w:space, chữ vẫn thẳng lề thụt): đệm = space, lùi lề ra bằng
+  // space + bề dày viền. data-bxl/bxr (pt) để docx-write cộng trả khi ghi w:ind và ghi lại w:space
+  for (const sd of ['left', 'right'] as const) {
+    const sp = p.attrs['data-bs' + sd[0]]; delete p.attrs['data-bs' + sd[0]];
+    const bw = parseFloat(p.css['border-' + sd] ?? '');
+    if (sp === undefined || !(bw > 0)) continue;
+    const off = +(+sp + bw).toFixed(3);
+    if (+sp > 0) p.css['padding-' + sd] = sp + 'pt';
+    const m0 = parseFloat(p.css['margin-' + sd] ?? '0') || 0;
+    p.css['margin-' + sd] = +(m0 - off).toFixed(3) + 'pt';
+    p.attrs['data-bx' + sd[0]] = String(off);
+  }
   return p;
 }
 const paraBaseCss = (c: Ctx, pStyle: string | undefined): RunCss => {
@@ -516,6 +529,33 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     for (const l of kids(a, 'lvl')) { const ps = at(kid(l, 'pStyle'), 'val'); if (ps) (c.lvlStyle ??= new Map()).set(ps, { numId: nid, ilvl: atn(l, 'ilvl') ?? 0, list: 'a' + aid }); }
   }
 }
+/** Chữ trong phông ký hiệu (Symbol, Wingdings): Word vẽ hình của phông theo MÃ byte (Symbol 'a' = α). Máy không có phông (Android,
+ *  macOS, Linux) hoặc trình duyệt không ánh xạ thì hiện chữ Latin → đổi sang ký tự Unicode tương ứng để mọi máy hiện như Word;
+ *  span.sym giữ phông + mã gốc, docx-write ghi lại w:sym. Mã không có trong bảng giữ nguyên (phông của tệp). */
+const SYM_SYMBOL: Record<number, string> = Object.fromEntries([
+  ...[...'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ'].map((ch, i) => [0x41 + i, ch]),
+  ...[...'αβχδεφγηιϕκλμνοπθρστυϖωξψζ'].map((ch, i) => [0x61 + i, ch]),
+  [0x22, '∀'], [0x24, '∃'], [0x27, '∋'], [0x2a, '∗'], [0x2d, '−'], [0x40, '≅'], [0x5c, '∴'], [0x5e, '⊥'], [0x7e, '∼'],
+  ...[...'ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…'].map((ch, i) => [0xa1 + i, ch]),
+  ...[...'ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈'].map((ch, i) => [0xc0 + i, ch]),
+  [0xe5, '∑'], [0xf1, '〉'], [0xf2, '∫'],
+]);
+const SYM_WING: Record<number, string> = { 0x4a: '☺', 0x4b: '😐', 0x4c: '☹', 0x6c: '●', 0x6e: '■', 0x6f: '□', 0x71: '❑', 0x75: '◆', 0x76: '❖', 0xa7: '▪', 0xa8: '◻', 0xd8: '➢', 0xe0: '→', 0xe8: '➔', 0xf0: '⇒', 0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑', 0xa1: '○', 0x6d: '❍', 0x70: '◼' };
+const symTable = (font: string) => (/^symbol$/i.test(font) ? SYM_SYMBOL : /^wingdings$/i.test(font) ? SYM_WING : null);
+/** chuỗi trong phông ký hiệu → HTML (span.sym cho ký tự đổi được); null: không phải phông ký hiệu */
+function symHtml(font: string | undefined, text: string, asText = false): string | null {
+  const name = (font ?? '').replace(/["']/g, '').split(',')[0].trim();
+  const tb = symTable(name);
+  if (!tb) return null;
+  let out = '';
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    const code = cp >= 0xf000 && cp <= 0xf0ff ? cp & 0xff : cp;
+    const u = tb[code];
+    out += u ? `<span class="sym" contenteditable="false" data-symf="${escHtml(name)}" data-symc="${(0xf000 + code).toString(16).toUpperCase()}"${asText ? ` data-symt="${cp.toString(16)}"` : ''} style="font-family:'Times New Roman','Segoe UI Symbol','Noto Sans Symbols','DejaVu Sans',serif">${u}</span>` : escHtml(ch);
+  }
+  return out;
+}
 /** Ký hiệu dấu đầu dòng của Word → ký tự Unicode (phông Symbol/Wingdings dùng vùng riêng F0xx) */
 const PUA_BULLET: Record<number, string> = { 0xf0b7: '•', 0xf0a7: '▪', 0xf0d8: '➢', 0xf0fc: '✓', 0xf076: '❖', 0xf06e: '■', 0xf071: '❑', 0xf0a8: '◆', 0xf0e0: '→', 0xf0f0: '⇒', 0xf0d2: '•', 0xf02d: '-', 0xf02b: '+', 0xf02a: '*', 0xf0be: '–', 0xf0a4: '●', 0xf075: '◆', 0xf0f8: '✗' };
 function bulletOf(text: string): string | null {
@@ -624,7 +664,8 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       if (ln === 'instrText' || ln === 'delInstrText') { if (state.fld && state.fld.depth === 1) state.fld.instr += n.textContent ?? ''; continue; }
       const t = n.textContent ?? '';
       for (const id of c.openCmts) c.cmtQuote.set(id, (c.cmtQuote.get(id) ?? '') + t);
-      buf += nbSlash(escHtml(t).replace(/ {2}/g, ' &nbsp;'));
+      const sh = symHtml(css['font-family'], t, true);
+      buf += sh ?? nbSlash(escHtml(t).replace(/ {2}/g, ' &nbsp;'));
       continue;
     }
     if (ln === 'tab') { buf += '<span class="tabst none" contenteditable="false" style="width:36px">&nbsp;</span>'; continue; }
@@ -632,7 +673,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
     if (ln === 'cr') { buf += '<br>'; continue; }
     if (ln === 'noBreakHyphen') { buf += '‑'; continue; }
     if (ln === 'softHyphen') { buf += '­'; continue; }
-    if (ln === 'sym') { const ch = at(n, 'char'); if (ch) buf += `<span style="font-family:${escHtml(at(n, 'font') ?? 'Symbol')}">${String.fromCharCode(parseInt(ch, 16) & 0xff)}</span>`; continue; }
+    if (ln === 'sym') { const ch = at(n, 'char'); if (ch) { const f = at(n, 'font') ?? 'Symbol', code = String.fromCharCode(parseInt(ch, 16) & 0xff); buf += symHtml(f, code) ?? `<span style="font-family:${escHtml(f)}">${escHtml(code)}</span>`; } continue; }
     if (ln === 'fldChar') {
       const t = at(n, 'fldCharType');
       if (t === 'begin') { flush(); if (!state.fld) state.fld = { instr: '', depth: 1, result: [] }; else state.fld.depth++; }
@@ -669,6 +710,11 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const ph = kid(box, 'positionH'); const align = at(kid(ph, 'align'), 'val') ?? kid(ph, 'align')?.textContent;
     const off = +(kid(ph, 'posOffset')?.textContent ?? 0);
     const right = align === 'right' || align === 'outside' || (!align && emuToPx(off) > 200);
+    // Trên và dưới: không chữ nào hai bên ảnh – ảnh thành khối riêng, vị trí ngang theo căn/độ lệch
+    if (wrap === 'wrapTopAndBottom') {
+      const ml = align === 'center' ? 'auto' : right ? 'auto' : Math.max(0, Math.round(emuToPx(off))) + 'px';
+      return `display:block;clear:both;margin:4px ${align === 'center' ? 'auto' : right ? '0' : 'auto'} 4px ${ml};`;
+    }
     return `float:${right ? 'right' : 'left'};margin:4px ${right ? 0 : 10}px 4px ${right ? 10 : 0}px;`;
   })();
   if (uri.endsWith('/picture')) {
@@ -934,9 +980,22 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
     if (inner.includes(ANC0)) {
       // đoạn chỉ chứa hình nổi: Word vẫn hiện một dòng trống → giữ dòng bằng <br>
       const rest = inner.replace(/\u0001[\s\S]*?\u0002/g, '');
+      // hình/ảnh nổi bao chữ (vuông, khít, trên-dưới) neo theo ĐOẠN: Word đặt theo đỉnh đoạn, không theo vị trí ký tự neo trong đoạn →
+      // đưa lên đầu đoạn để khối float bắt đầu từ dòng đầu (neo ở cuối đoạn thì float rơi xuống dưới đoạn)
+      const lead: string[] = [];
+      inner = inner.replace(/\u0001([\s\S]*?)\u0002/g, (m, h: string) => {
+        const wrap = /data-wrap="([^"]*)"/.exec(h)?.[1] ?? '';
+        const vr = /&quot;vr&quot;:&quot;([a-zA-Z]+)&quot;/.exec(h)?.[1] ?? /"vr":"([a-zA-Z]+)"/.exec(h)?.[1];
+        if (/^(square|tight|through|topBottom)$/.test(wrap) && (!vr || vr === 'paragraph')) { lead.push(h); return ''; }
+        return m;
+      });
+      if (lead.length) inner = lead.join('') + inner;
       inner = inner.replace(/[\u0001\u0002]/g, '');
       if (!rest.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() && !/<(img|br|span class="(kobj|eq|chart|tabst|fld))/.test(rest)) inner += '<br>';
     }
+    // đoạn chỉ có ảnh nội dòng, không chữ: Word lấy chiều cao dòng đúng bằng ảnh (không cộng phần lửng dưới đường cơ sở của phông) →
+    // đặt ảnh sát đáy hộp dòng; để nguyên khi có chữ (Word: đáy ảnh ở đường cơ sở, phần lửng của chữ nằm dưới)
+    if (inner.includes('<img ') && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()) inner = inner.replace(/<img [^>]*>/g, (t) => (t.includes('data-anc=') || !t.includes('max-width:100%') ? t : t.replace('max-width:100%', 'max-width:100%;vertical-align:bottom')));
     if (info.sect && !inner.trim() && parts.length === 1) return; // đoạn rỗng chỉ mang ngắt section
     // dấu đoạn (w:pPr/w:rPr): Word lấy cỡ/phông của dấu đoạn làm chiều cao dòng trống → áp cho đoạn trống; giữ XML để ghi lại
     const mark = kid(pPr, 'rPr');
