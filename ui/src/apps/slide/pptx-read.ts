@@ -7,7 +7,7 @@ import JSZip from 'jszip';
 import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideT, type Transition } from './model';
-import { loadTheme as loadDmlTheme, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
+import { loadTheme as loadDmlTheme, accentsOf, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { readChart } from '../ooxml/chart-xml';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, P14_MEDIA_URI, mediaPartPrint, mediaTimingSig, newMedia, readMediaTiming, readP14 } from './media';
@@ -321,7 +321,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];
         const rid = ch ? at(ch, 'id') : undefined;
         const xml = rid ? c.charts.get(part)?.get(rid) : undefined;
-        const spec = xml ? readChart(xml) : null;
+        const spec = xml ? readChart(xml, accentsOf(c.theme.colors)) : null;
         if (spec) { const id = uid(); s.shapes.push({ id, kind: 'chart', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', chart: spec, name, kobj: k, kpart: part, orig: JSON.stringify(spec) }); idMap.set(spid, id); continue; }
       }
     }

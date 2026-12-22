@@ -15,6 +15,8 @@ export interface DCtx { theme: Theme; clrMap?: ClrMap; /** EMU → px canvas */ 
 
 export const DEFAULT_THEME_COLORS: Record<string, string> = { dk1: '000000', lt1: 'FFFFFF', dk2: '44546A', lt2: 'E7E6E6', accent1: '4472C4', accent2: 'ED7D31', accent3: 'A5A5A5', accent4: 'FFC000', accent5: '5B9BD5', accent6: '70AD47', hlink: '0563C1', folHlink: '954F72' };
 
+/** Màu nhấn accent1..6 (#RRGGBB) của bảng màu chủ đề – thứ tự màu chuỗi biểu đồ của Office */
+export const accentsOf = (colors: Record<string, string>): string[] => [1, 2, 3, 4, 5, 6].map((k) => '#' + (colors['accent' + k] ?? DEFAULT_THEME_COLORS['accent' + k]));
 export function loadTheme(doc: Document | null): Theme {
   const t: Theme = { colors: { ...DEFAULT_THEME_COLORS }, major: 'Calibri Light', minor: 'Calibri', fills: [], lines: [], effects: [], bgFills: [] };
   if (!doc) return t;

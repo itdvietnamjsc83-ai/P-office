@@ -22,6 +22,9 @@ export type ChartSpec = {
 export type ChartFx = {
   colors?: (string | null)[];
   ptColors?: (string | null)[];
+  /** đường không vẽ dấu điểm (c:marker symbol none) */ noMarker?: boolean;
+  /** tiêu đề trục giá trị (xoay dọc bên trái) */ yTitle?: string;
+  /** viền vùng biểu đồ của tệp Office: bo góc (c:roundedCorners vắng/1) hay vuông */ frame?: 'round' | 'square';
   stack?: boolean;
   gap?: number;
   noValAx?: boolean;
@@ -98,7 +101,11 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const col = own?.length ? base.map((c, i) => own[i] ?? c).concat(own.slice(base.length).map((c, i) => c ?? base[i % base.length])) : base;
   const FS = fx.fs ?? 11.5, INKc = fx.ink ?? INK;
   const pie = spec.type === 'pie' || spec.type === 'donut';
-  const names = pie ? spec.cats : spec.series.map((s) => s.name);
+  // một chuỗi tô mỗi điểm một màu (c:varyColors của tệp): chú giải liệt kê danh mục như Office
+  const byPt = !pie && spec.series.length === 1 && !!fx.ptColors?.length;
+  const ptCol = (i: number) => (byPt ? fx.ptColors![i] ?? base[i % base.length] : col[0]);
+  const names = pie || byPt ? spec.cats : spec.series.map((s) => s.name);
+  const legCol = (i: number) => (byPt ? ptCol(i) : col[i % col.length]);
   const showLegend = spec.legend !== 'none' && names.length >= 2;
   const titleH = spec.title ? 30 : 8;
   const legH = showLegend && (spec.legend === 'bottom' || spec.legend === 'top') ? 26 : 0;
@@ -106,13 +113,14 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Arial, sans-serif" role="img" aria-label="${esc(spec.title || 'Biểu đồ')}">`);
   if (fx.bg !== 'none') out.push(`<rect width="${w}" height="${h}" fill="${fx.bg ?? SURF}"/>`);
+  if (fx.frame) out.push(`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${fx.frame === 'round' ? 8 : 0}" fill="none" stroke="#D9D9D9"/>`);
   if (spec.title) out.push(`<text x="${w / 2}" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="${INK}">${esc(spec.title)}</text>`);
   // legend
   if (showLegend) {
     if (legW) {
       names.forEach((n, i) => {
         const y = titleH + 14 + i * 20;
-        out.push(`<rect x="${w - legW + 6}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${w - legW + 22}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
+        out.push(`<rect x="${w - legW + 6}" y="${y - 9}" width="10" height="10" rx="2" fill="${legCol(i)}"/><text x="${w - legW + 22}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
       });
     } else {
       const widths = names.map((n) => 22 + n.length * FS * 0.57 + 12);
@@ -120,14 +128,14 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
       let x = Math.max(6, (w - total) / 2);
       const y = spec.legend === 'top' ? titleH + 12 : h - 9;
       names.forEach((n, i) => {
-        out.push(`<rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${col[i % col.length]}"/><text x="${x + 15}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
+        out.push(`<rect x="${x}" y="${y - 9}" width="10" height="10" rx="2" fill="${legCol(i)}"/><text x="${x + 15}" y="${y}" font-size="${FS}" fill="${INKc}">${esc(n)}</text>`);
         x += widths[i];
       });
     }
   }
   const top = titleH + (spec.legend === 'top' ? legH : 0) + 8;
   const bottom = h - (spec.legend === 'bottom' ? legH : 0) - 8;
-  const left = 8, right = w - legW - 10;
+  const left = 8 + (fx.yTitle ? 18 : 0), right = w - legW - 10;
 
   if (pie) {
     const vals = spec.series[0]?.values ?? [];
@@ -171,6 +179,7 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const valAx = !fx.noValAx;
   const labW = horiz ? Math.min(w * 0.4, 10 + Math.max(...C.map((c) => c.length)) * cfs * 0.56) : valAx ? Math.max(34, 8 + fmt(vmax).length * 6.6) : 6;
   const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : 20);
+  if (fx.yTitle) out.push(`<text transform="rotate(-90 14 ${(py0 + py1) / 2})" x="14" y="${(py0 + py1) / 2 + 4}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(fx.yTitle)}</text>`);
   const scaleV = (v: number) => (horiz ? px0 + ((v - vmin) / (vmax - vmin)) * (px1 - px0) : py1 - ((v - vmin) / (vmax - vmin)) * (py1 - py0));
   // grid + value axis labels
   for (let t = 0; t <= ticks; t++) {
@@ -197,13 +206,16 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const lbl = (v: number) => (fx.lblHideZero && !(v > 0) ? '' : fmt(v));
   const gapF = fx.gap != null ? 1 / (1 + fx.gap / 100) : undefined;
   if ((spec.type === 'col' || spec.type === 'bar') && !stacked) {
-    const groupW = band * (gapF ?? 0.72), bw = Math.max(2, groupW / Math.max(1, S.length) - 2);
+    // Excel: gapWidth = khe giữa hai nhóm tính theo % bề rộng MỘT cột, các cột trong nhóm sát nhau (overlap 0)
+    const k = Math.max(1, S.length), file = fx.gap != null;
+    const groupW = file ? (band * k) / (k + fx.gap! / 100) : band * 0.72, gapIn = file ? 0 : 2;
+    const bw = Math.max(2, groupW / k - gapIn);
     S.forEach((s, si) => C.forEach((c, i) => {
       const v = s.values[i] || 0;
-      const start = slot(i) + (band - groupW) / 2 + si * (bw + 2);
+      const start = slot(i) + (band - groupW) / 2 + si * (bw + gapIn);
       const p = scaleV(v);
-      const len = Math.abs(p - z), r = Math.min(4, bw / 2, len);
-      const fill = col[si % col.length];
+      const len = Math.abs(p - z), r = file ? 0 : Math.min(4, bw / 2, len);
+      const fill = byPt ? ptCol(i) : col[si % col.length];
       const tip = `<title>${esc(s.name)} · ${esc(c)}: ${fmt(v)}</title>`;
       let d: string;
       const lc = fx.lblColor ?? INKc;
@@ -253,9 +265,12 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
       if (spec.type === 'area') {
         out.push(`<path d="M${pts[0][0]} ${z} ${pts.map((p) => `L${p[0]} ${p[1]}`).join(' ')} L${pts[pts.length - 1][0]} ${z} Z" fill="${c}" fill-opacity="0.22"/>`);
       }
-      if (!scatter) out.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      // mỗi điểm một màu: đoạn đường kết thúc ở điểm nào mang màu điểm đó (như Office)
+      if (!scatter && byPt) pts.slice(1).forEach((p, i) => out.push(`<line x1="${pts[i][0]}" y1="${pts[i][1]}" x2="${p[0]}" y2="${p[1]}" stroke="${ptCol(i + 1)}" stroke-width="2" stroke-linecap="round"/>`));
+      else if (!scatter) out.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
       pts.forEach((p, i) => {
-        out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${scatter ? 5 : 4}" fill="${c}" stroke="${SURF}" stroke-width="2"><title>${esc(s.name)} · ${esc(C[i])}: ${fmt(s.values[i] || 0)}</title></circle>`);
+        if (fx.noMarker) return;
+        out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${scatter ? 5 : 4}" fill="${byPt ? ptCol(i) : c}" stroke="${SURF}" stroke-width="2"><title>${esc(s.name)} · ${esc(C[i])}: ${fmt(s.values[i] || 0)}</title></circle>`);
         if (spec.labels && (i === pts.length - 1 || scatter)) out.push(`<text x="${p[0]}" y="${p[1] - 9}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(s.values[i] || 0)}</text>`);
       });
     });

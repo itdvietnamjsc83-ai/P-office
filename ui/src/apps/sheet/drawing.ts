@@ -38,7 +38,8 @@ export const geomOf = (sd: SheetData) => {
 const markerOf = (el: Element | null) => ({ col: atn(el, 'col') ?? +(kid(el, 'col')?.textContent ?? 0), colOff: +(kid(el, 'colOff')?.textContent ?? 0), row: atn(el, 'row') ?? +(kid(el, 'row')?.textContent ?? 0), rowOff: +(kid(el, 'rowOff')?.textContent ?? 0) });
 
 /** Đọc phần vẽ của một trang tính → ảnh + đối tượng giữ nguyên; kèm danh sách nhãn chưa hỗ trợ */
-export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[] }> {
+/** theme: bảng màu chủ đề (12 màu theo thứ tự lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink) – màu chuỗi biểu đồ không ghi riêng */
+export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData, theme?: string[]): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[] }> {
   const pics: Pic[] = []; const charts: SChart[] = []; const unsupported: string[] = [];
   const f = zip.file(drawingPath); if (!f) return { pics, charts, unsupported };
   const doc = parseXml(await f.async('string')).documentElement;
@@ -82,7 +83,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const rel = rels.find((r) => r.id === rid);
       const cPath = rel ? joinPath(drawingPath, rel.target) : '';
       const xml = cPath ? await zip.file(cPath)?.async('string') : undefined;
-      const rc = xml ? readChartX(xml) : null;
+      const rc = xml ? readChartX(xml, theme?.length ? theme.slice(4, 10).map((h) => (h.startsWith('#') ? h : '#' + h)) : undefined) : null;
       if (rc) {
         const cname = at(cnv, 'name');
         charts.push({ spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });

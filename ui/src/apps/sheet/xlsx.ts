@@ -3,7 +3,7 @@
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost } from './model';
-import { newCmtId } from './model';
+import { newCmtId, RH } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
 import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
@@ -16,6 +16,7 @@ import { collapsedRows, fromLevels, maxLevel, summaryRow, toLevels } from './out
 import { MIME_EXT, buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
 import { b64ToBytes, bytesToB64, imageSize } from '../writer/docx-common';
 import { CHART_CT } from '../ooxml/chart-xml';
+import { autofitLoadedRows, lineHeight } from './fit';
 import type { Rel } from '../writer/docx-common';
 import type { Stroke, Slicer } from './model';
 import type { Pivot } from './pivot';
@@ -400,7 +401,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const fp = kid(ws, 'sheetFormatPr');
     const defW = atn(fp, 'defaultColWidth') ?? (atn(fp, 'baseColWidth') !== undefined ? atn(fp, 'baseColWidth')! + 0.71 : undefined);
     if (defW !== undefined) sd.defColW = w2px(defW);
-    const defH = atn(fp, 'defaultRowHeight'); if (defH !== undefined && at(fp, 'customHeight') === '1') sd.defRowH = pt2px(defH);
+    // chiều cao hàng mặc định: Excel ghi giá trị đã tính theo phông Normal (Calibri 11 → 15 pt); không ghi thì tính từ phông
+    const defH = atn(fp, 'defaultRowHeight'); sd.defRowH = defH !== undefined ? pt2px(defH) : lineHeight(undefined, { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 });
     // cột
     const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null;
     kids(kid(ws, 'cols'), 'col').forEach((c) => {
@@ -415,12 +417,13 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (Object.keys(colW).length) sd.colW = colW;
     if (colGroups.length) sd.colGroups = colGroups;
     // ô
-    const rowH: Record<number, number> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
+    const rowH: Record<number, number> = {}; const autoRows: Record<number, 1> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
     const shared: Record<string, { f: string; r: number; c: number }> = {};
     kids(kid(ws, 'sheetData'), 'row').forEach((row) => {
       const r = (atn(row, 'r') ?? 0) - 1;
       if (at(row, 'hidden') === '1' || at(row, 'hidden') === 'true') rowH[r] = 0;
-      else if (atn(row, 'ht') !== undefined && (at(row, 'customHeight') === '1' || at(row, 'customHeight') === 'true')) rowH[r] = pt2px(atn(row, 'ht')!);
+      // ht không kèm customHeight = chiều cao Excel đã tự tính (hàng xuống dòng…): vẫn dùng, nhưng nhớ là hàng tự giãn
+      else if (atn(row, 'ht') !== undefined) { rowH[r] = pt2px(atn(row, 'ht')!); if (!(at(row, 'customHeight') === '1' || at(row, 'customHeight') === 'true')) autoRows[r] = 1; }
       const lvl = atn(row, 'outlineLevel') ?? 0;
       if (lvl > 0) rowLv.set(r, lvl);
       if (at(row, 'collapsed') === '1' || at(row, 'collapsed') === 'true') olCollapsed.add(r);
@@ -470,6 +473,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       if (above) sd.olAbove = true;
     }
     if (Object.keys(rowH).length) sd.rowH = rowH;
+    if (Object.keys(autoRows).length) sd.autoRows = autoRows;
     // bảo vệ, gộp ô
     const spx = kid(ws, 'sheetProtection');
     if (spx && at(spx, 'sheet') !== '0' && at(spx, 'sheet') !== 'false') { sd.protected = true; sd.prot = readProt((n) => at(spx, n) ?? null); }
@@ -482,6 +486,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (eranges.length) sd.editRanges = eranges;
     const merges = kids(kid(ws, 'mergeCells'), 'mergeCell').map((m) => rectOf(at(m, 'ref') ?? '')).filter((x): x is Rect => !!x);
     if (merges.length) sd.merges = merges;
+    // hàng không ghi chiều cao: tự giãn theo ô cao nhất như Excel làm khi mở (tệp do openpyxl… sinh không ghi ht)
+    autofitLoadedRows(sd, sd.defRowH ?? RH, (c: number) => sd.colW?.[c] ?? sd.defColW ?? 64);
     // lọc
     /** autoFilter (của trang tính hoặc của bảng) → vùng lọc + giá trị đang ẩn */
     const readFilter = (af: Element) => {
@@ -644,7 +650,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (drEl) {
       const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
       const drRel = sRels[drid];
-      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
+      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
     // ảnh nền trang tính (<picture r:id> → ảnh trong xl/media)
     { const pe = kid(ws, 'picture'); const rid = pe ? pe.getAttributeNS(R_NS, 'id') ?? at(pe, 'r:id') ?? '' : ''; const rel = rid ? sRels[rid] : undefined;
@@ -1223,7 +1229,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
-      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); if (h) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"'); } else if (h !== undefined) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"');
+      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); if (h) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"'); } else if (h !== undefined) { attrs.push(`ht="${px2pt(h)}"`); if (!sd.autoRows?.[r]) attrs.push('customHeight="1"'); }
       const lv = olLv.get(r); if (lv) attrs.push(`outlineLevel="${Math.min(7, lv)}"`);
       if (olSum.has(r)) attrs.push('collapsed="1"');
       const cellsXml = (rows.get(r) ?? []).sort((a, b) => a[0] - b[0]).map(([c, cell]) => {

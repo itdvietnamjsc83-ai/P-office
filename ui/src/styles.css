@@ -195,15 +195,16 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hang, 0px); margin-right: var(--hgap, .4em); text-indent: 0; }
 /* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
    chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
-   bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo (định vị tuyệt đối) và mục danh sách chứa danh
-   sách con thì không dời. Chia trang đo ở vị trí tự nhiên (.lsh-off). */
-.ed :is(p, h1, h2, h3, h4, h5, h6, li:not(:has(> ul, > ol))):not(:has([data-anc])) {
+   bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo ĐỊNH VỊ TUYỆT ĐỐI (trước/sau chữ – khối định vị
+   tương đối sẽ thành gốc tọa độ của hình) và mục danh sách chứa danh sách con thì không dời; khối có ảnh/hình bao chữ (float) vẫn dời
+   như mọi đoạn (tệp BCĐXCT trang 10: đoạn chứa ảnh thấp hơn đoạn khác 1,6 px → lệch chia trang). Chia trang đo ở vị trí tự nhiên (.lsh-off). */
+.ed :is(p, h1, h2, h3, h4, h5, h6, li:not(:has(> ul, > ol))):not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) {
   --lA: round(nearest, calc(var(--lfa, 0.8911) * 1em), 1px); --lD: round(nearest, calc(var(--lfd, 0.2163) * 1em), 1px);
   --lN: calc((1lh - var(--lA) - var(--lD)) / 2 + var(--lA)); /* chân chữ trình duyệt đặt: nửa khoảng dư trên + ascent */
   position: relative; top: calc(var(--lwa, 0.9336) * 1em - var(--lN));
 }
-.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc])) { top: calc(0.8 * 1lh - var(--lN)); }
-.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * 1lh - var(--lN)); }
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
 .ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
 .tbl { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12pt; }
 .tbl td, .tbl th { border: 1px solid #64748b; padding: 3px 6px; text-align: left; vertical-align: top; }
@@ -1267,7 +1268,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* w:contextualSpacing – không thêm khoảng cách giữa hai đoạn liền nhau cùng bật (List Paragraph, List Bullet…) */
 .ed li[data-csp="1"] + li[data-csp="1"]:not([data-push]), .ed p[data-csp="1"] + p[data-csp="1"]:not([data-push]) { margin-top: 0 !important; } /* khối bị đẩy sang trang: lề trên do chia trang đặt */
 .ed li[data-csp="1"]:has(+ li[data-csp="1"]), .ed p[data-csp="1"]:has(+ p[data-csp="1"]) { margin-bottom: 0 !important; } /* kiểu riêng (data-csp = tên kiểu): luật sinh trong layout.ts syncCspRules */
-.ed table[data-fixed]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
+.ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
 .ed .fld { background: #eef2ff; border-radius: 2px; }

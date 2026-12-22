@@ -3,7 +3,9 @@
    của từng ô – thay cho ước lượng "số ký tự × 7,4 px" (góp ý chạy thử 1.0.0:
    chọn vùng/cả trang rồi bấm đúp đường chia cột/hàng → vừa khít dữ liệu).
    ===================================================================== */
-import type { Style } from './model';
+import type { SheetData, Style } from './model';
+import { fontVMetrics } from '../writer/lineh';
+import { parseAddr } from '../formula';
 
 let ctx: CanvasRenderingContext2D | null | undefined;
 const cache = new Map<string, number>();
@@ -19,8 +21,14 @@ export const CELL_PAD_Y = 8;
 
 export const fontPx = (s?: Style) => ((s?.size ?? DEF.size) * 96) / 72;
 const fontOf = (s?: Style) => `${s?.i ? 'italic ' : ''}${s?.b ? '700 ' : '400 '}${fontPx(s).toFixed(2)}px "${s?.font ?? DEF.name}", Arial, sans-serif`;
-/** Chiều cao một dòng chữ (px) theo cỡ chữ */
-export const lineHeight = (s?: Style) => Math.round(fontPx(s) * 1.25);
+/** Chiều cao hàng một dòng chữ như Excel (px ở 96 dpi): phần trên + phần dưới của phông (winAscent/winDescent, làm tròn từng phần) + 2 px.
+ *  Calibri 11 → 20 px (15 pt), Arial 10 → 17 px (12,75 pt), Arial 11 → 18 px; không phụ thuộc máy có cài phông hay không. */
+const FALLBACK_VM = { a: 1950 / 2048, d: 550 / 2048 };
+export const lineHeight = (s?: Style, def: { name: string; size: number } = DEF) => {
+  const px = ((s?.size ?? def.size) * 96) / 72;
+  const m = fontVMetrics(s?.font ?? def.name) ?? fontVMetrics(def.name) ?? FALLBACK_VM;
+  return Math.round(m.a * px) + Math.round(m.d * px) + 2;
+};
 
 /** Độ rộng (px, ở 100%) của một dòng chữ */
 export function textWidth(t: string, s?: Style): number {
@@ -68,13 +76,35 @@ export function wrapLines(t: string, s: Style | undefined, w: number): number {
   return Math.max(1, n);
 }
 
-/** Chiều cao hàng cần cho một ô (px) */
-export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number): number {
-  // chữ xoay / xếp dọc: chiều cao theo hình chiếu của dòng chữ (như Excel tự giãn hàng)
-  if (s?.rot === 255) return Math.max(...t.split('\n').map((ln) => ln.length), 1) * lineHeight(s) + CELL_PAD_Y;
-  if (s?.rot) { const a = (Math.abs(s.rot) * Math.PI) / 180; const w = Math.max(...t.split('\n').map((ln) => textWidth(ln, s)), 0); return Math.ceil(w * Math.sin(a) + lineHeight(s) * Math.cos(a)) + CELL_PAD_Y; }
+/** Chiều cao hàng cần cho một ô (px) như Excel tự giãn: số dòng × chiều cao dòng của phông (2 dòng Calibri 11 = 40 px = 30 pt) */
+export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number, def?: { name: string; size: number }): number {
+  const lh = lineHeight(s, def), fh = lh - 2;
+  // chữ xoay / xếp dọc: chiều cao theo hình chiếu của dòng chữ (Excel: bề rộng chữ × sin + chiều cao phông × cos + 2 px)
+  if (s?.rot === 255) return Math.max(...t.split('\n').map((ln) => ln.length), 1) * fh + 2;
+  if (s?.rot) { const a = (Math.abs(s.rot) * Math.PI) / 180; const w = Math.max(...t.split('\n').map((ln) => textWidth(ln, s)), 0); return Math.ceil(w * Math.sin(a) + fh * Math.cos(a)) + 2; }
   const lines = s?.wrap ? wrapLines(t, s, colWidth) : 1;
-  return lines * lineHeight(s) + CELL_PAD_Y;
+  return lines * lh;
+}
+
+/** Khi mở tệp: hàng không ghi chiều cao được Excel tự tính theo ô cao nhất – ô xuống dòng/xoay (theo nội dung) hoặc phông cao hơn
+ *  hàng mặc định (kể cả ô trống có định dạng); ô thuộc vùng gộp không tính. Kết quả ghi vào rowH và đánh dấu autoRows
+ *  (khi lưu ghi ht không kèm customHeight như Excel). */
+export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number) => number): void {
+  const def = { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 };
+  const out: Record<number, number> = {};
+  for (const [a, cell] of Object.entries(sd.cells)) {
+    const s = cell.s; if (!s && !cell.v.includes('\n')) continue;
+    const p = parseAddr(a); if (!p) continue;
+    const [r, c] = p;
+    if (sd.rowH?.[r] !== undefined) continue;
+    if (sd.merges?.some((m) => r >= m.r0 && r <= m.r1 && c >= m.c0 && c <= m.c1)) continue;
+    const t = cell.v.startsWith('=') ? cell.cv ?? '' : cell.v;
+    const need = (s?.wrap || s?.rot) && t ? cellHeightNeed(t, s, colW(c), def) : lineHeight(s, def);
+    if (need > defPx && need > (out[r] ?? 0)) out[r] = Math.min(546, Math.ceil(need));
+  }
+  const rows = Object.keys(out); if (!rows.length) return;
+  sd.rowH = { ...(sd.rowH ?? {}) }; sd.autoRows = { ...(sd.autoRows ?? {}) };
+  for (const k of rows) { sd.rowH[+k] = out[+k]; sd.autoRows[+k] = 1; }
 }
 
 /** Bề rộng ước tính của một số đã định dạng theo đơn vị em của PHÔNG GHI TRONG Ô (không phụ thuộc máy có cài phông hay không):

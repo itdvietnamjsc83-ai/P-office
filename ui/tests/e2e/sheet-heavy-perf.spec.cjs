@@ -83,7 +83,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Trang ẩn mọi cột W:XFD: không vẽ 16.000 cột ẩn');
   await tab('Ẩn cột').click(); await page.waitForSelector('.cells:visible td[data-a="V30"]'); await idle();
-  expect.ok((await tdCount()) < 3000, 'trang ẩn cột vẽ quá nhiều ô: ' + (await tdCount()));
+  // hàng mặc định của tệp Excel 20 px (15 pt) nên khung nhìn chứa nhiều hàng hơn trước (24 px): ~3.500 ô; lỗi vẽ cả 16.000 cột ẩn thì hàng chục nghìn
+  expect.ok((await tdCount()) < 4500, 'trang ẩn cột vẽ quá nhiều ô: ' + (await tdCount()));
   expect.equal(await num('V30'), 30 * 22);
 
   step('Hộp Tên chỉ liệt kê tên dùng được (bỏ 30.000 tên #REF!/sổ ngoài)');

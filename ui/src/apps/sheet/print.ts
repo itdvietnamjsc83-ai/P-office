@@ -5,11 +5,13 @@
    đầu/chân trang có mã, đường lưới, tiêu đề hàng/cột, biểu đồ và ảnh.
    Dùng chung cho bản xem trước (Tệp › In) và tài liệu in/PDF.
    ===================================================================== */
-import { addr, colName, display, parseAddr, type Book } from '../formula';
+import { addr, colName, display, getValue, parseAddr, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style } from './model';
+import { numTextWidth } from './fit';
+import { liveChartSpec } from './drawing';
 import { borderCss, cellBgImage, innerTextCss, textDeco, cssText as objCss } from './style-css';
 import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
 
@@ -77,8 +79,8 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const rg = printRange(sd);
   const titleRows = parseTitleRows(st.titleRows).filter((r) => r < rg.r0 || r <= rg.r1);
   const titleCols = parseTitleCols(st.titleCols).filter((c) => c <= rg.c1 && cw(sd, c) > 0);
-  const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0 && !titleCols.includes(c)) cols.push(c);
-  const rows: number[] = []; for (let r = rg.r0; r <= rg.r1; r++) if (rh(sd, r) > 0 && !hidden.has(r) && !titleRows.includes(r)) rows.push(r);
+  const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0) cols.push(c);
+  const rows: number[] = []; for (let r = rg.r0; r <= rg.r1; r++) if (rh(sd, r) > 0 && !hidden.has(r)) rows.push(r); // hàng tiêu đề lặp trong vùng in vẫn in ở chỗ của nó (trang đầu), các trang sau lặp lại
   const headW = st.headings ? HEAD_W : 0, headH = st.headings ? HEAD_H : 0;
   const titleH = titleRows.reduce((a, r) => a + rh(sd, r), 0);
   const titleW = titleCols.reduce((a, c) => a + cw(sd, c), 0);
@@ -88,11 +90,11 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const sc = scaleOf(st);
   let scale = sc.kind === 'pct' ? sc.pct / 100 : Math.min(1, sc.w ? (usableW * sc.w) / totalW : 1, sc.h ? (usableH * sc.h) / totalH : 1);
   scale = Math.max(0.1, Math.round(scale * 1000) / 1000);
-  const chunk = (list: number[], size: (i: number) => number, lim: number, breaks: number[] | undefined): number[][] => {
+  const chunk = (list: number[], size: (i: number) => number, lim: number, breaks: number[] | undefined, limFirst = lim): number[][] => {
     const out: number[][] = []; let cur: number[] = []; let acc = 0;
     for (const i of list) {
       const s = size(i);
-      if (cur.length && (acc + s > lim + 0.5 || breaks?.includes(i))) { out.push(cur); cur = []; acc = 0; }
+      if (cur.length && (acc + s > (out.length ? lim : limFirst) + 0.5 || breaks?.includes(i))) { out.push(cur); cur = []; acc = 0; }
       cur.push(i); acc += s;
     }
     if (cur.length) out.push(cur);
@@ -102,8 +104,11 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   for (let it = 0; it < 40; it++) {
     const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
     // chế độ Vừa n × m trang bỏ qua ngắt trang thủ công (như Excel)
-    colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols);
-    rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows);
+    // trang/cột đầu đã chứa sẵn hàng/cột tiêu đề thì không phải chừa chỗ lặp
+    const firstHasT = rows.length > 0 && titleRows.length > 0 && rows[0] <= titleRows[titleRows.length - 1];
+    const firstHasTc = cols.length > 0 && titleCols.length > 0 && cols[0] <= titleCols[titleCols.length - 1];
+    colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols, firstHasTc ? limW + titleW : limW);
+    rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows, firstHasT ? limH + titleH : limH);
     // vừa n trang: chỗ cắt theo ranh giới cột/hàng có thể sinh thêm trang → thu nhỏ dần tới khi vừa (như Excel)
     if (sc.kind !== 'fit' || ((!sc.w || colChunks.length <= sc.w) && (!sc.h || rowChunks.length <= sc.h)) || scale <= 0.1) break;
     scale = Math.max(0.1, Math.round(scale * 0.97 * 1000) / 1000);
@@ -174,8 +179,10 @@ export function pageHtml(o: PageHtmlOpts): string {
       const a = addr(r, c);
       if (covered.has(a)) return '';
       const cell = sd.cells[a];
-      const d = display(book, si, a, cell?.s?.fmt);
+      let d = display(book, si, a, cell?.s?.fmt);
       const mg = mergeAt(r, c);
+      // số/ngày có định dạng không vừa cột → #### như trên lưới (và như Excel in ra)
+      if (d.num && d.text && !mg && cell?.s?.fmt && !cell.s.shrink && !cell.s.wrap) { const w = cw(sd, c); if (w > 0 && numTextWidth(d.text, cell.s) > w) d = { ...d, text: '#'.repeat(Math.max(1, Math.floor((w - 4) / Math.max(1, numTextWidth('#', cell.s))))) }; }
       let span = '';
       if (mg) {
         let rs = 0, cs = 0; for (let rr = mg.r0; rr <= mg.r1; rr++) if (rowSet.has(rr)) rs++; for (let c2 = mg.c0; c2 <= mg.c1; c2++) if (colSet.has(c2)) cs++;
@@ -195,6 +202,8 @@ export function pageHtml(o: PageHtmlOpts): string {
       const ts = hasTables ? sheetTableCell(sd, r, c) : null;
       const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill ?? ts?.fill)) : '';
       const ico = cx?.icon ? `<span class="cf-ico">${cx.icon}</span>` : '';
+      // ô xuống dòng: chữ nhiều hơn chiều cao hàng bị cắt như Excel (hàng in không giãn theo chữ)
+      if (cell?.s?.wrap && !cell.s.rot && !mg && d.text) txt = `<span class="wrap-clip" style="display:block;overflow:hidden;max-height:${Math.max(0, rh(sd, r) - 1)}px">${txt}</span>`;
       return `<td${span} style="${ts ? tsCssText(ts) + ';' : ''}${styleCss(cell?.s, d.num, d.err)};${d.color ? `color:${d.color};` : ''}${spill}${cfS}">${ico}${cx?.hideValue ? '' : txt}</td>`;
     }).join('');
     return `<tr style="height:${rh(sd, r)}px">${st.headings ? `<th>${r + 1}</th>` : ''}${tds}</tr>`;
@@ -213,7 +222,13 @@ export function pageHtml(o: PageHtmlOpts): string {
   };
   // Chất lượng nháp: không in đối tượng đồ họa (như Excel)
   if (!st.draft) {
-    sd.charts?.forEach((ch) => !ch.hidden && place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(ch.spec)));
+    // biểu đồ nối ô nguồn: vẽ theo giá trị hiện hành (ô công thức chưa có giá trị lưu sẵn – như trên lưới)
+    const live = (ch: NonNullable<SheetData['charts']>[number]) => (ch.refs ? liveChartSpec(ch.spec, ch.refs, (sh, r, c, text) => {
+      const i = sh ? book.names.indexOf(sh) : si; if (i < 0) return '';
+      const a = addr(r, c);
+      try { if (text) return display(book, i, a, undefined).text; const v = getValue(book, i, a); return typeof v === 'number' ? String(v) : ''; } catch { return ''; }
+    }) : ch.spec);
+    sd.charts?.forEach((ch) => !ch.hidden && place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(live(ch))));
     sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
   }
   const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
@@ -243,7 +258,7 @@ function notesPage(sd: SheetData): string | null {
   return `<div class="po-sheet po-notes" style="padding:${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm">${list.map((a) => `<p><b>Ô: ${a}</b><br>Ghi chú: ${escH(sd.cells[a].note ?? '')}</p>`).join('')}</div>`;
 }
 /** Toàn bộ trang in của một hoặc nhiều trang tính */
-export function sheetPrintPages(book: Book, sheets: SheetData[], indexes: number[], hiddenOf: (si: number) => Set<number>, file?: string): { pages: string[]; pw: number; ph: number; count: number } {
+export function sheetPrintPages(book: Book, sheets: SheetData[], indexes: number[], hiddenOf: (si: number) => Set<number>, file?: string): { pages: string[]; pw: number; ph: number; count: number; sizes: [number, number][] } {
   type Item = { si: number; pg?: SheetPage; notes?: string; pw: number; ph: number; nth: number };
   const all: Item[] = indexes.flatMap((si) => {
     const lay = layoutPages(sheets[si], hiddenOf(si));
@@ -258,10 +273,8 @@ export function sheetPrintPages(book: Book, sheets: SheetData[], indexes: number
   const pages = all.map((x) => {
     const fp = sheets[x.si].setup.firstPage;
     no = x.nth === 1 && fp && !isNaN(+fp) && fp.trim() !== '' ? +fp : no + 1;
-    const inner = x.notes ?? pageHtml({ book, si: x.si, sd: sheets[x.si], pg: x.pg!, pageNo: no, pages: all.length, file, hidden: hiddenOf(x.si), nth: x.nth });
-    // trang tính có khổ/hướng khác trang đầu: co vào khung trang đầu
-    const z = Math.min(first.pw / x.pw, first.ph / x.ph);
-    return z < 1 ? `<div style="zoom:${z}">${inner}</div>` : inner;
+    return x.notes ?? pageHtml({ book, si: x.si, sd: sheets[x.si], pg: x.pg!, pageNo: no, pages: all.length, file, hidden: hiddenOf(x.si), nth: x.nth });
   });
-  return { pages, pw: first.pw, ph: first.ph, count: all.length };
+  // mỗi trang tính in theo khổ giấy, hướng của chính nó (như Excel in cả sổ): kích thước từng trang kèm theo
+  return { pages, pw: first.pw, ph: first.ph, count: all.length, sizes: all.map((x) => [x.pw, x.ph] as [number, number]) };
 }

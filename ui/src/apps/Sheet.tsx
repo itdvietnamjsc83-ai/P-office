@@ -4195,7 +4195,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up);
       resizing.current = false; document.body.classList.remove('resizing-row'); setSizeHint(null);
       if (Math.round(h) === Math.round(h0)) return;
-      setSheet((s) => { s.rowH = { ...(s.rowH ?? {}) }; all.forEach((k) => (s.rowH![k] = Math.round(h))); if (autoFit) refitColsFor(s, all); });
+      setSheet((s) => { s.rowH = { ...(s.rowH ?? {}) }; all.forEach((k) => { s.rowH![k] = Math.round(h); markAuto(s, k, false); }); if (autoFit) refitColsFor(s, all); });
     };
     window.addEventListener('mousemove', mm);
     window.addEventListener('mouseup', up);
@@ -4218,6 +4218,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return { t: display(api, active, a, cell.s?.fmt).text, pt: cell.s?.size ?? 11, wrap: !!cell.s?.wrap, s: cell.s };
   };
   /* Sau khi đổi độ rộng các cột: hàng nào có ô xuống dòng ở các cột đó thì tính lại chiều cao theo ô nhiều nội dung nhất */
+  /** Hàng tự giãn (Excel ghi ht không kèm customHeight) hay đặt tay */
+  const markAuto = (s: SheetData, r: number, auto = true) => { if (auto) { if (!s.autoRows?.[r]) s.autoRows = { ...(s.autoRows ?? {}), [r]: 1 }; } else if (s.autoRows?.[r]) { s.autoRows = { ...s.autoRows }; delete s.autoRows[r]; } };
   const refitRowsFor = (s: SheetData, cols: number[]) => {
     s.rowH = { ...(s.rowH ?? {}) };
     const rows = new Set<number>();
@@ -4226,6 +4228,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       let h = RH;
       for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
       if (h === RH) delete s.rowH![r]; else s.rowH![r] = Math.min(400, h);
+      markAuto(s, r);
     });
   };
   /* Sau khi đổi chiều cao các hàng: cột nào có ô xuống dòng ở các hàng đó thì thu/giãn độ rộng vừa đủ để nội dung nằm trong chiều cao, theo ô nhiều nội dung nhất trong cột */
@@ -4256,6 +4259,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     let h = RH;
     for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
     if (h === RH) delete s.rowH[r]; else s.rowH[r] = Math.min(400, h);
+    markAuto(s, r);
   };
   /* Tự vừa chiều cao: theo số dòng của ô xuống dòng (ước lượng 7,4 px/ký tự) và cỡ chữ */
   /* Tự vừa chiều cao hàng theo chữ thật (số dòng khi xuống dòng trong độ rộng cột, cỡ chữ từng ô); hàng ẩn giữ nguyên */
@@ -4276,11 +4280,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (s.rowH[r] === 0) continue;
       const h = Math.max(RH, Math.round(need.get(r) ?? RH));
       if (h === RH) delete s.rowH[r]; else s.rowH[r] = Math.min(600, h);
+      markAuto(s, r);
     }
   });
   const autofitRows = (a: number, b: number) => autofitRowList(Array.from({ length: Math.min(b, ROWS - 1) - a + 1 }, (_, k) => a + k));
   const setColWidth = (w: number) => setSheet((s) => { s.colW = { ...(s.colW ?? {}) }; for (let c = c0; c <= c1; c++) s.colW[c] = Math.max(0, Math.min(w2px(255), w)); });
-  const setRowHeight = (h: number) => setSheet((s) => { s.rowH = { ...(s.rowH ?? {}) }; for (let r = r0; r <= r1; r++) s.rowH[r] = Math.max(0, Math.min(pt2px(409), h)); });
+  const setRowHeight = (h: number) => setSheet((s) => { s.rowH = { ...(s.rowH ?? {}) }; for (let r = r0; r <= r1; r++) { s.rowH[r] = Math.max(0, Math.min(pt2px(409), h)); markAuto(s, r, false); } });
   /* Ẩn & Hiện (Trang đầu › Định dạng, Ctrl+9 / Ctrl+0, Ctrl+Shift+9 / Ctrl+Shift+0): hiện lại các hàng/cột ẩn trong vùng chọn
      (kể cả hàng/cột ẩn liền kề vùng chọn, để chọn một ô cạnh chỗ ẩn cũng hiện được) */
   const hideRowsSel = () => setRowHeight(0);
@@ -4803,12 +4808,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   );
 
   /* ---------- xem trước khi in / in thật (nhiều trang tính) ---------- */
-  const printSheets = printScope === 'book' ? book.map((_, i) => i) : group;
+  // In cả sổ: bỏ trang tính ẩn như Excel
+  const printSheets = printScope === 'book' ? book.map((_, i) => i).filter((i) => !book[i].hidden && !book[i].veryHidden) : group;
   const hiddenOf = (si: number) => (si === active ? hiddenRows : new Set<number>());
   const buildPrint = () => sheetPrintPages(bookApi, book, printSheets, hiddenOf, displayName);
   const previewKey = `${printScope}|${printSheets.join(',')}|${JSON.stringify(book.map((b) => b.setup))}|${book.length}`;
   const preview = <PrintPreview key={previewKey} build={buildPrint} note={`${printSheets.length} trang tính: ${printSheets.map((i) => book[i].name).join(', ')}`} />;
-  const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode, o); };
+  const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages, sizes: d.sizes }, mode, o); };
   const printSettings = (
     <>
       <label className="field">Nội dung in

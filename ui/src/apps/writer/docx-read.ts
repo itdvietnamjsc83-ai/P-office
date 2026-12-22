@@ -17,7 +17,7 @@ import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
-import { loadTheme, type DCtx } from '../slide/dml';
+import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type HF, type HFAll, type Rel, type Slots,
@@ -55,6 +55,7 @@ type Ctx = {
   lvlStyle?: Map<string, { numId: string; ilvl: number; list: string }>;
   numAbs?: Map<string, string>; // kiểu người dùng có đánh số trong định nghĩa kiểu
   secEls: Element[]; // sectPr của các dấu ngắt section theo thứ tự xuất hiện
+  sectList?: Element[]; // mọi sectPr của thân tài liệu theo thứ tự (tra section chứa bảng)
   /** chế độ tương thích Word (settings compatibilityMode; 0 = không ghi – Word cũ). < 15: w:tblInd tính tới chữ ô đầu, không tới viền */
   compat?: number;
   /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
@@ -157,6 +158,8 @@ function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, 
   for (const [k, v] of Object.entries(css)) if (base[k] !== v) out[k] = v;
   // thẻ đoạn mang cỡ nhỏ nhất của đoạn (xem convertParagraph): chữ theo cỡ kiểu phải ghi cỡ riêng
   if (base['--fs0'] && !css['font-size'] && base['font-size'] !== base['--fs0']) out['font-size'] = base['--fs0'];
+  // thẻ đoạn mang phông của chữ nhỏ nhất: chữ theo phông tài liệu (không ghi phông) phải ghi phông riêng
+  if (base['--ff0'] && !css['font-family'] && base['font-family'] !== base['--ff0']) out['font-family'] = base['--ff0'];
   return out;
 }
 const runCssToHtml = (css: RunCss): { open: string; close: string } => {
@@ -710,12 +713,20 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const ph = kid(box, 'positionH'); const align = at(kid(ph, 'align'), 'val') ?? kid(ph, 'align')?.textContent;
     const off = +(kid(ph, 'posOffset')?.textContent ?? 0);
     const right = align === 'right' || align === 'outside' || (!align && emuToPx(off) > 200);
+    // khoảng cách chữ tới ảnh = distT/distB/distL/distR của neo (Word mặc định 0 trên/dưới, 0,32 cm = 9 pt trái/phải) – đo trên PDF Word
+    // (tệp mẫu 03): chữ bên ảnh kết thúc đúng cách mép ảnh distL
+    const dist = (n: string, d: number) => Math.round(emuToPx(atn(box, n) ?? d) * 100) / 100;
+    const dt = dist('distT', 0), db = dist('distB', 0), dl = dist('distL', 114300), dr = dist('distR', 114300);
     // Trên và dưới: không chữ nào hai bên ảnh – ảnh thành khối riêng, vị trí ngang theo căn/độ lệch
     if (wrap === 'wrapTopAndBottom') {
       const ml = align === 'center' ? 'auto' : right ? 'auto' : Math.max(0, Math.round(emuToPx(off))) + 'px';
-      return `display:block;clear:both;margin:4px ${align === 'center' ? 'auto' : right ? '0' : 'auto'} 4px ${ml};`;
+      return `display:block;clear:both;margin:${dt}px ${align === 'center' ? 'auto' : right ? '0' : 'auto'} ${db}px ${ml};`;
     }
-    return `float:${right ? 'right' : 'left'};margin:4px ${right ? 0 : 10}px 4px ${right ? 10 : 0}px;`;
+    // độ lệch dọc so với đoạn (posOffset): ảnh nằm thấp hơn đỉnh đoạn y px, các dòng phía trên y vẫn chạy hết bề rộng như Word
+    // (shape-outside thu vùng tránh chữ xuống từ y; lề trên = y giữ ảnh đúng chỗ) – tệp BCĐXCT trang 10: dòng "Theo đó…" trên ảnh
+    const pv = kid(box, 'positionV'); const vrel = at(pv, 'relativeFrom');
+    const y = (!vrel || vrel === 'paragraph') && !kid(pv, 'align') ? Math.max(0, Math.round(emuToPx(+(kid(pv, 'posOffset')?.textContent ?? 0)) * 100) / 100) : 0;
+    return `float:${right ? 'right' : 'left'};margin:${y + dt}px ${right ? 0 : dr}px ${db}px ${right ? dl : 0}px;${y > 0 ? `shape-outside:inset(${y}px 0 0 0);` : ''}`;
   })();
   if (uri.endsWith('/picture')) {
     const blip = gd!.getElementsByTagNameNS('*', 'blip')[0];
@@ -740,7 +751,7 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
   if (uri.endsWith('/chart')) {
     // biểu đồ Word → biểu đồ P.Office sửa được; giữ XML gốc để ghi lại nguyên vẹn khi không sửa
     const cEl = gd!.getElementsByTagNameNS('*', 'chart')[0]; const rid = cEl ? at(cEl, 'id') : undefined;
-    const xml = rid ? c.charts.get(rid) : undefined; const spec = xml ? readChart(xml) : null;
+    const xml = rid ? c.charts.get(rid) : undefined; const spec = xml ? readChart(xml, c.dc ? accentsOf(c.dc.theme.colors) : undefined) : null;
     if (spec) {
       const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(d);
       const sp = { ...spec, w: Math.max(120, Math.round(w)), h: Math.max(80, Math.round(h)) }; const enc = encodeSpec(sp);
@@ -928,7 +939,7 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
   if (info.tag === 'p' || /^h[1-6]$/.test(info.tag)) {
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
     const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
-    let mn = Infinity, lf = 0, lfFont: string | undefined;
+    let mn = Infinity, lf = 0, lfFont: string | undefined, mnFont: string | undefined;
     for (const r of Array.from(p.getElementsByTagNameNS(W_NS, 'r'))) {
       let skip = false;
       for (let e = r.parentElement; e && e !== p; e = e.parentElement) if (['txbxContent', 'Fallback', 'del', 'drawing', 'pict', 'moveFrom'].includes(e.localName)) { skip = true; break; }
@@ -936,8 +947,8 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
       const rPr = kid(r, 'rPr');
       const rc = runCss(c, info.style, at(kid(rPr, 'rStyle'), 'val'), rPr, {});
       const v = ptv(rc['font-size']);
-      mn = Math.min(mn, isNaN(v) ? bs : v);
       const ff = rc['font-family'] ?? base['font-family'] ?? c.normal?.font, f1 = fontLineFactor(ff);
+      if ((isNaN(v) ? bs : v) < mn) { mn = isNaN(v) ? bs : v; mnFont = ff; }
       if (f1 > lf) { lf = f1; lfFont = ff; }
     }
     // dòng đơn của Word theo phông của chính chữ trên dòng (đoạn Arial trong tài liệu Calibri cao 1,15 chứ không 1,22 cỡ chữ);
@@ -963,6 +974,15 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
     }
+    // strut của thẻ đoạn mang PHÔNG tài liệu (.page): đoạn chữ phông khác cùng cỡ (bảng phông, ô bảng Georgia/Tahoma… trong tài liệu
+    // Times) bị cộng thêm phần lên/xuống của phông tài liệu → cao hơn Word ~1 px mỗi dòng (đo tệp mẫu 01: Tahoma 9 cao 18,4 thay vì 17,4).
+    // Đặt phông thẻ đoạn = phông của chữ cỡ nhỏ nhất (strut nằm gọn trong hộp chữ ấy); run phông khác vẫn ghi phông riêng.
+    const normF = (f?: string) => (f ?? '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
+    if (info.tag === 'p' && mnFont && normF(mnFont) !== normF(c.normal?.font)) {
+      info.css['font-family'] = mnFont;
+      runBase = { ...runBase, 'font-family': mnFont, '--ff0': c.normal?.font ?? 'Times New Roman' };
+      delete pRun['font-family']; // khung bọc phông kiểu đoạn cũng tạo hộp dòng riêng → run phông khác ghi thẳng phông
+    }
   }
   const pr = runCssToHtml(pRun);
   // dấu đoạn có rPr riêng (vd. cả đoạn đậm) không ảnh hưởng chữ → bỏ qua
@@ -983,10 +1003,16 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
       // hình/ảnh nổi bao chữ (vuông, khít, trên-dưới) neo theo ĐOẠN: Word đặt theo đỉnh đoạn, không theo vị trí ký tự neo trong đoạn →
       // đưa lên đầu đoạn để khối float bắt đầu từ dòng đầu (neo ở cuối đoạn thì float rơi xuống dưới đoạn)
       const lead: string[] = [];
-      inner = inner.replace(/\u0001([\s\S]*?)\u0002/g, (m, h: string) => {
+      inner = inner.replace(/\u0001([\s\S]*?)\u0002/g, (m, h: string, off: number) => {
         const wrap = /data-wrap="([^"]*)"/.exec(h)?.[1] ?? '';
         const vr = /&quot;vr&quot;:&quot;([a-zA-Z]+)&quot;/.exec(h)?.[1] ?? /"vr":"([a-zA-Z]+)"/.exec(h)?.[1];
-        if (/^(square|tight|through|topBottom)$/.test(wrap) && (!vr || vr === 'paragraph')) { lead.push(h); return ''; }
+        if (/^(square|tight|through|topBottom)$/.test(wrap) && (!vr || vr === 'paragraph')) {
+          // ghi số ký tự đứng trước ký tự neo gốc (ao): Word giữ hình cùng trang với ký tự neo – đoạn vắt trang mà ký tự neo rơi
+          // sang trang sau thì cả đoạn (cùng hình) sang trang sau (layout.ts ancAfterSplit)
+          const ao = inner.slice(0, off).replace(/\u0001[\s\S]*?\u0002/g, '').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').length;
+          lead.push(ao > 0 ? h.replace(/data-anc="([^"]*)"/, (_mm, j: string) => `data-anc="${j.replace(/\}$/, `,${j.includes('&quot;') ? '&quot;ao&quot;' : '"ao"'}:${ao}}`)}"`) : h);
+          return '';
+        }
         return m;
       });
       if (lead.length) inner = lead.join('') + inner;
@@ -1041,6 +1067,36 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const outerSt = c.tblSt; c.tblSt = st;
   try { convertTableIn(c, t, b, tblPr, st, styleId); } finally { c.tblSt = outerSt; }
 }
+/** Bề rộng vùng chữ (tw) của section chứa phần tử el: sectPr kế tiếp theo thứ tự tài liệu (hoặc sectPr cuối thân) */
+function sectTextWidth(c: Ctx, el: Element): number {
+  const doc = el.ownerDocument;
+  const all = (c.sectList ??= Array.from(doc.getElementsByTagNameNS(W_NS, 'sectPr')).filter((e) => e.parentElement?.localName === 'pPr' || e.parentElement?.localName === 'body'));
+  let lo = 0, hi = all.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) lo = mid + 1; else hi = mid; }
+  const sect = all[lo] ?? all[all.length - 1] ?? null;
+  const w = atn(kid(sect, 'pgSz'), 'w') ?? 11906, l = atn(kid(sect, 'pgMar'), 'left') ?? 1440, r = atn(kid(sect, 'pgMar'), 'right') ?? 1440;
+  return Math.max(1440, w - l - r);
+}
+/** Bề rộng tối thiểu từng cột (tw) = chữ dài nhất không ngắt được + lề trái/phải ô, đo bằng trình duyệt (width: min-content) */
+function measureMinCols(c: Ctx, recs: { col: number; html: string; mar: number }[], n: number): number[] {
+  const mins = new Array<number>(n).fill(0);
+  if (typeof document === 'undefined') return mins;
+  const host = document.createElement('div');
+  host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;width:max-content;font-family:${JSON.stringify(c.normal?.font ?? 'Times New Roman')},serif;font-size:${c.normal?.size ?? 13}pt;line-height:1.2`;
+  const boxes = recs.map((r) => { const d = document.createElement('div'); d.style.cssText = 'display:inline-block;width:min-content;vertical-align:top;white-space:normal'; d.innerHTML = r.html; host.appendChild(d); return d; });
+  document.body.appendChild(host);
+  try { recs.forEach((r, i) => { const px = boxes[i].getBoundingClientRect().width; mins[r.col] = Math.max(mins[r.col], Math.ceil(px * 15) + r.mar); }); } finally { host.remove(); }
+  return mins;
+}
+/** Thuật toán tự vừa cột của Word: ưa thích pref, tối thiểu mins, bề rộng dành cho bảng avail (tw); autoW: tblW auto – không nong bảng cho đủ avail */
+function autofitCols(pref: number[], mins: number[], avail: number, autoW: boolean): number[] {
+  const p = pref.map((v, i) => Math.max(v, mins[i] ?? 0));
+  const sumP = p.reduce((a, b) => a + b, 0), sumM = mins.reduce((a, b) => a + b, 0);
+  if (sumP <= avail) return autoW ? p : p.map((v) => Math.round(v * avail / sumP));
+  if (sumM >= avail) return mins.map((v) => Math.max(1, v));
+  const k = (avail - sumM) / (sumP - sumM);
+  return p.map((v, i) => Math.round(mins[i] + (v - mins[i]) * k));
+}
 function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, st: StyleDef[], styleId: string | undefined) {
   const css: Record<string, string> = { 'border-collapse': 'collapse' };
   const tw = kid(tblPr, 'tblW');
@@ -1091,6 +1147,8 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const shd = at(kid(tblPr, 'shd'), 'fill'); if (shd && shd !== 'auto') css['background-color'] = '#' + shd;
   const grid = kids(kid(t, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 0);
   const rows = kids(t, 'tr');
+  const colPref: number[] = []; // tcW dxa ưa thích của từng cột (ô không gộp ngang), tw
+  const cellRecs: { ri: number; k: number; col: number; html: string; mar: number }[] = []; // ô không gộp ngang: nội dung + lề trái/phải (tw) để đo bề rộng tối thiểu
   const rowspans: Record<number, { el: number; n: number }> = {}; // gridCol → ô đang mở rộng
   const cellsHtml: string[][] = [];
   const spanRefs: { r: number; k: number; rows: number }[] = [];
@@ -1117,6 +1175,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       if (vm && (at(vm, 'val') ?? 'continue') === 'continue') { const open = rowspans[col]; if (open) { spanRefs[open.el].rows++; } col += span; continue; }
       const ccss: Record<string, string> = {};
       const w = kid(tcPr, 'tcW'); if (w) { const type = at(w, 'type'); const v = atn(w, 'w') ?? 0; if (type === 'dxa' && v) ccss.width = twToPt(v) + 'pt'; else if (type === 'pct' && v) ccss.width = v / 50 + '%'; }
+      if (span === 1 && w && at(w, 'type') === 'dxa' && (atn(w, 'w') ?? 0) > 0) colPref[col] = Math.max(colPref[col] ?? 0, atn(w, 'w')!);
       else if (grid.length) { let s = 0; for (let i = 0; i < span; i++) s += grid[col + i] ?? 0; if (s) ccss.width = twToPt(s) + 'pt'; }
       const sh = at(kid(tcPr, 'shd'), 'fill'); if (sh && sh !== 'auto') ccss['background-color'] = '#' + sh;
       // w:noWrap chỉ có tác dụng khi bề rộng ô là auto/pct (ECMA-376 17.4.30): ô bề rộng cố định (dxa) vẫn xuống dòng như Word –
@@ -1160,6 +1219,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const bsig = ['top', 'right', 'bottom', 'left'].map((k) => bsc.style.getPropertyValue('border-' + k)).join('|');
       const attrs = (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (nw && fixedW ? ' data-nw="1"' : '') + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
+      if (span === 1) { const mL = kid(mar, 'left') ?? kid(mar, 'start'), mR = kid(mar, 'right') ?? kid(mar, 'end'); cellRecs.push({ ri, k: cells.length - 1, col, html: inner.html(), mar: (mL ? atn(mL, 'w') ?? 0 : cm.left) + (mR ? atn(mR, 'w') ?? 0 : cm.right) }); }
       col += span;
     }
     prevB = curB; curB = [];
@@ -1167,12 +1227,29 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   });
   // ghi rowspan
   const html = cellsHtml.map((cells, ri) => '<tr' + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const rs = spanRefs[+i].rows; return rs > 1 ? ` rowspan="${rs}"` : ''; })).join('') + '</tr>').join('');
-  const colgroup = grid.length ? `<colgroup>${grid.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
+  // Tự vừa cột như Word (bảng không đặt tblLayout fixed): Word xếp cột theo bề rộng ưa thích tcW, không theo lưới gridCol; tệp do công
+  // cụ khác sinh (python-docx, một số bộ xuất) ghi lưới đều nhưng tcW theo ý người soạn → Word và P.Office khác hẳn độ rộng cột (tệp mẫu
+  // 02: bảng dài hơn 2 trang). Tổng tcW vượt bề rộng vùng chữ thì Word co từng cột theo (ưa thích − tối thiểu), cột không thấp hơn
+  // tối thiểu (chữ dài nhất + lề ô) – đo trên PDF Word 22/12/2026 khớp 6/6 cột. Chỉ tính lại khi lưới lệch tổng tcW quá 2 %.
+  let gridUse = grid;
+  const fixed0 = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
+  if (!fixed0 && !nested && grid.length > 1 && colPref.length === grid.length && grid.every((_, i) => (colPref[i] ?? 0) > 0)) {
+    const sumP = colPref.reduce((a, b) => a + b, 0), sumG = grid.reduce((a, b) => a + b, 0);
+    if (Math.abs(sumP - sumG) > sumG * 0.02) {
+      const textW = sectTextWidth(c, t);
+      const twE = kid(tblPr, 'tblW'); const twT = at(twE, 'type'); const twV = atn(twE, 'w') ?? 0;
+      const avail = twT === 'dxa' && twV > 0 ? twV : twT === 'pct' && twV > 0 ? textW * twV / 5000 : textW + ((c.compat ?? 0) < 15 ? cm.left + cm.right : 0);
+      const mins = measureMinCols(c, cellRecs, grid.length);
+      gridUse = autofitCols(colPref, mins, avail, twT === 'auto' || !twE);
+      for (const r of cellRecs) { const nw = twToPt(gridUse[r.col]) + 'pt'; cellsHtml[r.ri][r.k] = cellsHtml[r.ri][r.k].replace(/(<td[^>]*style="[^"]*?)width:[\d.]+pt/, `$1width:${nw}`); }
+    }
+  }
+  const colgroup = gridUse.length ? `<colgroup>${gridUse.map((g) => `<col style="width:${twToPt(g)}pt">`).join('')}</colgroup>` : '';
   // data-nb: bảng của tệp không có viền nào (kiểu mặc định Normal Table) → khi lưu không tự thêm viền
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
   // w:tblLayout fixed (Word: "Độ rộng cột cố định"): cột giữ đúng độ rộng, chữ dài hơn ô thì ngắt giữa từ – không nong cột
   const fixed = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
-  b.raw(`<table class="tb" data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : at(kid(tblPr, 'tblLayout'), 'type') === 'autofit' ? ' data-autofit="1"' : ''}${tpp ? ` data-float="1" data-fx="${fx}" data-fd="${['leftFromText', 'rightFromText', 'topFromText', 'bottomFromText'].map((k) => atn(tpp, k) ?? 0).join(',')}"` : ''}${at(kid(tblPr, 'tblCaption'), 'val') ? ` data-alt-title="${escHtml(at(kid(tblPr, 'tblCaption'), 'val')!)}"` : ''}${at(kid(tblPr, 'tblDescription'), 'val') ? ` data-alt-desc="${escHtml(at(kid(tblPr, 'tblDescription'), 'val')!)}"` : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  b.raw(`<table class="tb" data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : at(kid(tblPr, 'tblLayout'), 'type') === 'autofit' ? ' data-autofit="1"' : ''}${gridUse !== grid ? ' data-af="1"' : ''}${tpp ? ` data-float="1" data-fx="${fx}" data-fd="${['leftFromText', 'rightFromText', 'topFromText', 'bottomFromText'].map((k) => atn(tpp, k) ?? 0).join(',')}"` : ''}${at(kid(tblPr, 'tblCaption'), 'val') ? ` data-alt-title="${escHtml(at(kid(tblPr, 'tblCaption'), 'val')!)}"` : ''}${at(kid(tblPr, 'tblDescription'), 'val') ? ` data-alt-desc="${escHtml(at(kid(tblPr, 'tblDescription'), 'val')!)}"` : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */

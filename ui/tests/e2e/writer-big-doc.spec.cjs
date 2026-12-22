@@ -106,7 +106,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     const body = h1.nextElementSibling;
     const spans = [...ed.querySelectorAll(':scope > p span, :scope > p mark')];
     const hl = spans.filter((s) => cs(s).backgroundColor === 'rgb(255, 255, 0)').length;
-    const arial = spans.filter((s) => /Arial/.test(cs(s).fontFamily) && Math.abs(parseFloat(cs(s).fontSize) - 16) < 0.2).length;
+    // run Arial 12 là chữ nhỏ nhất của đoạn → phông/cỡ ghi ở thẻ đoạn, chữ không bọc span: đếm theo nút chữ
+    let arial = 0;
+    for (const p of ed.querySelectorAll(':scope > p')) { const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) { if (!t.data.trim()) continue; const e = t.parentElement; if (/Arial/.test(cs(e).fontFamily) && Math.abs(parseFloat(cs(e).fontSize) - 16) < 0.2) arial++; } }
     const big = [...ed.querySelectorAll(':scope > p')].find((p) => /^Lưu ý quan trọng/.test(p.textContent));
     const small = [...ed.querySelectorAll(':scope > p')].find((p) => /^Ghi chú cỡ chữ nhỏ/.test(p.textContent));
     const leaf = (p) => { let e = p; while (e.firstElementChild && e.firstElementChild.textContent === e.textContent) e = e.firstElementChild; return e; };
