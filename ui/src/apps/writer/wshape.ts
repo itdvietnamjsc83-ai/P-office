@@ -514,7 +514,10 @@ function boxCss(ws: WS, anc: Anc | null): string {
   const [dt, db, dl, dr] = anc.dist ?? [0, 0, 12, 12];
   if (anc.wrap === 'topBottom') return `${size};display:block;position:relative;margin:${r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0) + dt)}px 0 ${db}px ${r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0))}px${rot}`;
   const right = anc.ha === 'right' || anc.ha === 'outside' || anc.side === 'left';
-  return `${size};position:relative;float:${right ? 'right' : 'left'};margin:${r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0) + dt)}px ${dr}px ${db}px ${right ? dl : r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0) + 0)}px${rot}`;
+  // hình bên phải: sát mép phải vùng chữ (distR không đẩy hình vào trong – Word chỉ cách chữ bên trái distL); bên trái: cách chữ distR.
+  // Lệch dọc y so với đoạn: các dòng phía trên y chạy hết bề rộng (shape-outside thu vùng tránh chữ từ y xuống) như Word
+  const y = r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0));
+  return `${size};position:relative;float:${right ? 'right' : 'left'};margin:${r2(y + dt)}px ${right ? 0 : dr}px ${db}px ${right ? dl : r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0) + 0)}px${y > 0 ? `;shape-outside:inset(${y}px 0 0 0)` : ''}${rot}`;
 }
 /** băm ngắn (FNV-1a) – chữ ký so sánh "đã sửa chưa" */
 export function hash(s: string): string { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }

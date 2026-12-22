@@ -66,7 +66,8 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
 }
 
 /** Đọc chartN.xml → ChartSpec (loại, tiêu đề, nhóm, chuỗi, chú giải, nhãn, lưới) và công thức vùng nguồn nếu có. */
-export function readChartX(xml: string): { spec: ChartSpec; refs?: ChartRefs } | null {
+/** theme: màu nhấn accent1..6 của chủ đề tệp (#RRGGBB) – chuỗi/điểm không ghi màu riêng lấy lần lượt các màu này như Office */
+export function readChartX(xml: string, theme?: string[]): { spec: ChartSpec; refs?: ChartRefs } | null {
   try {
     const d = parseXml(xml).documentElement;
     const plot = d.getElementsByTagNameNS('*', 'plotArea')[0]; if (!plot) return null;
@@ -95,13 +96,35 @@ export function readChartX(xml: string): { spec: ChartSpec; refs?: ChartRefs } |
     const chartEl = d.getElementsByTagNameNS('*', 'chart')[0];
     const title = Array.from(kid(chartEl, 'title')?.getElementsByTagNameNS('*', 't') ?? []).map((t) => t.textContent ?? '').join('');
     const legend = kid(chartEl, 'legend');
-    const pos = at(kid(legend, 'legendPos'), 'val');
-    const spec: ChartSpec = { type, title, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
-    const fx = readFx(d, el, type);
+    const pos = at(kid(legend, 'legendPos'), 'val') ?? 'r'; // không ghi legendPos = bên phải (ECMA-376 mặc định)
+    // không có c:title mà autoTitleDeleted ≠ 1 và chỉ một chuỗi: Office tự lấy tên chuỗi làm tiêu đề
+    const autoTitle = !kid(chartEl, 'title') && at(kid(chartEl, 'autoTitleDeleted'), 'val') !== '1' && series.length === 1 && !/^Chuỗi \d+$/.test(series[0].name) ? series[0].name : '';
+    const spec: ChartSpec = { type, title: title || autoTitle, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
+    const fx = readFx(d, el, type) ?? {};
+    // c:varyColors vắng mặt = bật (Office): biểu đồ MỘT chuỗi cột/đường/vùng tô mỗi điểm một màu, chú giải liệt kê danh mục
+    const varyEl = kid(el, 'varyColors');
+    const vary = varyEl ? at(varyEl, 'val') !== '0' : true;
+    const byPoint = type === 'pie' || type === 'donut' || (vary && series.length === 1 && (type === 'col' || type === 'bar' || type === 'line' || type === 'area'));
+    if (theme?.length) {
+      // màu chủ đề của tệp cho chuỗi/điểm không ghi màu riêng (bảng màu riêng của P.Office chỉ dùng cho biểu đồ tự tạo);
+      // số điểm: danh mục/giá trị đã đọc, chưa có bộ đệm (openpyxl) thì đếm ô của vùng tham chiếu
+      const n = byPoint ? Math.max(cats.length, series[0]?.values.length ?? 0, refCount(refSer[0]?.vals), refCount(catF)) : series.length;
+      const key = byPoint ? 'ptColors' : 'colors';
+      const own = fx[key] ?? [];
+      fx[key] = Array.from({ length: Math.max(n, own.length) }, (_, i) => own[i] ?? theme[i % theme.length]);
+    } else if (byPoint && !(type === 'pie' || type === 'donut') && !fx.ptColors) fx.ptColors = [];
     if (fx) spec.fx = fx;
     const refs = refSer.length === series.length ? { cat: catF, ser: refSer } : undefined;
     return { spec, refs };
   } catch { return null; }
+}
+/** Số ô của một vùng tham chiếu ('Trang'!$A$2:$A$13 → 12); không đọc được → 0 */
+function refCount(f?: string): number {
+  if (!f) return 0;
+  const m = /\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(f.trim()); if (!m) return 0;
+  const col = (s: string) => s.split('').reduce((a, ch) => a * 26 + (ch.charCodeAt(0) - 64), 0);
+  if (!m[3]) return 1;
+  return (Math.abs(+m[4] - +m[2]) + 1) * (Math.abs(col(m[3]) - col(m[1])) + 1);
 }
 /** Màu tô đặc (srgbClr) của spPr; noFill → 'none'. */
 const fillOfSp = (sp: Element | null): string | undefined => {
@@ -127,10 +150,14 @@ function readFx(d: Element, el: Element, type: ChartType): ChartFx | undefined {
     fx.noTotal = true;
   }
   if (type === 'bar' && /stacked/.test(at(kid(el, 'grouping'), 'val') ?? '')) fx.stack = true;
+  if (type === 'line' && sers.length && sers.every((s) => at(kid(kid(s, 'marker'), 'symbol'), 'val') === 'none')) fx.noMarker = true;
   const gw = atn(kid(el, 'gapWidth'), 'val'); if (gw != null) fx.gap = gw;
   const plot = el.parentElement;
   const valAx = plot ? kid(plot, 'valAx') : null;
   if (valAx && at(kid(valAx, 'delete'), 'val') === '1') fx.noValAx = true;
+  const vt = kid(valAx, 'title'); const vtt = vt ? Array.from(vt.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('').trim() : ''; if (vtt) fx.yTitle = vtt;
+  // viền vùng biểu đồ: Office vẽ viền xám mảnh, góc bo khi c:roundedCorners vắng mặt hoặc = 1 (bo góc là mặc định của tệp)
+  const rc = kid(d, 'roundedCorners'); const csp = kids(d, 'spPr')[0] ?? null; if (!(csp && kid(kid(csp, 'ln'), 'noFill'))) fx.frame = rc && at(rc, 'val') === '0' ? 'square' : 'round';
   const bg = fillOfSp(kids(d, 'spPr')[0] ?? null); if (bg) fx.bg = bg;
   const catAx = plot ? kid(plot, 'catAx') : null;
   const fs = szOf(kid(catAx, 'txPr')) ?? szOf(kid(kid(d, 'chart') ? kid(d, 'chart') : null, 'legend') ? kid(kid(kid(d, 'chart'), 'legend'), 'txPr') : null) ?? szOf(kid(d, 'txPr'));
@@ -144,4 +171,4 @@ function readFx(d: Element, el: Element, type: ChartType): ChartFx | undefined {
   }
   return Object.keys(fx).length ? fx : undefined;
 }
-export const readChart = (xml: string): ChartSpec | null => readChartX(xml)?.spec ?? null;
+export const readChart = (xml: string, theme?: string[]): ChartSpec | null => readChartX(xml, theme)?.spec ?? null;

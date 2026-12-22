@@ -127,6 +127,7 @@ export type SheetData = {
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */
   cellStyles?: NamedStyle[];
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
+  /** hàng có chiều cao do tự tính (Excel: ht không kèm customHeight) – đặt tay thì bỏ dấu */ autoRows?: Record<number, 1>;
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
   /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */
   tables?: TableDef[]; tableStyle?: TableDef;
