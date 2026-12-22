@@ -688,8 +688,17 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     else if (op === 'delRow') { if (rows.length <= 1) return; rows.splice(r, 1); }
     else if (op === 'colLeft' || op === 'colRight') { const at = op === 'colLeft' ? c : c + 1; rows = rows.map((x) => { const y = [...x]; y.splice(at, 0, ''); return y; }); colW = [...colW]; colW.splice(at, 0, 1 / cols); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
     else { if (cols <= 1) return; rows = rows.map((x) => { const y = [...x]; y.splice(c, 1); return y; }); colW = [...colW]; colW.splice(c, 1); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
+    // ô gộp của bảng đọc từ tệp: chèn/xóa hàng, cột cùng chỗ để ô gộp không lệch
+    let span = sh.span?.map((x) => [...x]);
+    if (span) {
+      if (op === 'rowAbove' || op === 'rowBelow') span.splice(op === 'rowAbove' ? r : r + 1, 0, Array(cols).fill(null));
+      else if (op === 'delRow') span.splice(r, 1);
+      else if (op === 'colLeft' || op === 'colRight') span = span.map((x) => { const y = [...x]; y.splice(op === 'colLeft' ? c : c + 1, 0, null); return y; });
+      else span = span.map((x) => { const y = [...x]; y.splice(c, 1); return y; });
+      if (span.some((x) => x.some((v) => v === 0)) && !span.flat().some((v) => Array.isArray(v))) span = undefined;
+    }
     const h = op.startsWith('row') ? sh.h + Math.round(sh.h / sh.rows.length) : op === 'delRow' ? Math.max(30, sh.h - Math.round(sh.h / sh.rows.length)) : sh.h;
-    patchShape(sh.id, { rows, colW, h });
+    patchShape(sh.id, { rows, colW, h, span });
   };
   const setCell = (id: string, r: number, c: number, text: string) => { const sh = s.shapes.find((x) => x.id === id); if (!sh?.rows) return; const rows = sh.rows.map((x) => [...x]); rows[r][c] = text; patchShape(id, { rows }); };
   const insertChart = (spec: ChartSpec) => {

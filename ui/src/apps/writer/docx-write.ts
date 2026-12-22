@@ -196,7 +196,10 @@ type Inline = { xml: string[]; hasText: boolean };
 function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: boolean }) {
   for (const n of nodes) {
     if (n.nodeType === 3) {
-      let t = (n.textContent ?? '').replace(/ /g, ' ');
+      // dấu cách không ngắt THẬT (Ctrl+Shift+Space, tệp Word) giữ nguyên; dấu   trình duyệt/bộ đọc chèn để giữ nhiều dấu cách
+      // liền nhau (cạnh một dấu cách thường, hoặc ở đầu/cuối nút chữ) → dấu cách thường như Word
+      const raw = n.textContent ?? '';
+      let t = raw.replace(/ /g, (_m, i: number) => (i === 0 || i === raw.length - 1 || raw[i - 1] === ' ' || raw[i + 1] === ' ' ? ' ' : ' '));
       if (!t) continue;
       // bỏ xuống dòng/thụt lề của HTML (không phải khoảng trắng người dùng gõ)
       t = t.replace(/[\r\n\t]+/g, ' ');
@@ -211,6 +214,10 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (tag === 'script' || tag === 'style') continue;
     const cls = el.classList;
     if (cls.contains('tabst')) { out.xml.push(`<w:r>${rPrXml(f)}<w:tab/></w:r>`); continue; }
+    // ký hiệu phông Symbol/Wingdings (docx-read symHtml): ghi lại đúng mã ký tự của phông như Word (w:sym)
+    // ký tự phông Symbol/Wingdings: đọc từ chữ thường (w:t + rFonts) → ghi lại đúng chữ gốc với phông đó; từ w:sym → ghi w:sym
+    if (cls.contains('sym') && el.dataset.symt) { out.xml.push(runXml(String.fromCodePoint(parseInt(el.dataset.symt, 16)), { ...f, font: el.dataset.symf ?? 'Symbol' }, rev.del)); out.hasText = true; continue; }
+    if (cls.contains('sym') && el.dataset.symc) { out.xml.push(`<w:r>${rPrXml(f)}<w:sym w:font="${escT(el.dataset.symf ?? "Symbol")}" w:char="${escT(el.dataset.symc)}"/></w:r>`); out.hasText = true; continue; }
     if (cls.contains('eq')) {
       // phương trình: chưa sửa → XML gốc; đã sửa/mới → OMML dựng từ dạng tuyến tính
       const lin = el.getAttribute('data-lin') ?? ''; const disp = cls.contains('disp'); const jc = el.getAttribute('data-jc') ?? '';
@@ -329,7 +336,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const bd: string[] = [];
     for (const side of ['top', 'left', 'bottom', 'right'] as const) {
       const bs = st?.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st?.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st?.getPropertyValue(`border-${side}-color`));
-      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="${side === 'top' || side === 'bottom' ? Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? 1))) : 1}" w:color="${bc ?? '000000'}"/>`);
+      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="${Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? (side === 'top' || side === 'bottom' ? 1 : 4))))}" w:color="${bc ?? '000000'}"/>`);
     }
     if (bd.length) x += `<w:pBdr>${bd.join('')}</w:pBdr>`;
     const bg = cssColorHex(st?.backgroundColor); if (bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`;
@@ -348,7 +355,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
       else { const pt = cssLenPt(lh); if (pt) sp += ` w:line="${ptToTw(pt)}" w:lineRule="exact"`; }
     }
     if (sp) x += `<w:spacing${sp}/>`;
-    const ml = cssLenPt(st?.marginLeft), mr = cssLenPt(st?.marginRight), ti = cssLenPt(st?.textIndent);
+    // viền trái/phải của Word nằm ngoài vùng chữ: docx-read lùi lề ra (data-bxl/bxr) → cộng trả để w:ind đúng thụt lề gốc
+    const bxl = el?.dataset.bxl && st?.borderLeftStyle && st.borderLeftStyle !== 'none' ? +el.dataset.bxl : 0, bxr = el?.dataset.bxr && st?.borderRightStyle && st.borderRightStyle !== 'none' ? +el.dataset.bxr : 0;
+    const ml0 = cssLenPt(st?.marginLeft), mr0 = cssLenPt(st?.marginRight), ti = cssLenPt(st?.textIndent);
+    const ml = ml0 !== undefined ? +(ml0 + bxl).toFixed(2) : ml0, mr = mr0 !== undefined ? +(mr0 + bxr).toFixed(2) : mr0;
     let ind = '';
     if (ml !== undefined && o.numId === undefined) ind += ` w:left="${ptToTw(ml)}"`;
     if (mr !== undefined) ind += ` w:right="${ptToTw(mr)}"`;

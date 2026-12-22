@@ -76,3 +76,19 @@ export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number
   const lines = s?.wrap ? wrapLines(t, s, colWidth) : 1;
   return lines * lineHeight(s) + CELL_PAD_Y;
 }
+
+/** Bề rộng ước tính của một số đã định dạng theo đơn vị em của PHÔNG GHI TRONG Ô (không phụ thuộc máy có cài phông hay không):
+ *  chữ số/chữ cái = bề rộng chữ số của phông (Calibri 0,507 em, Arial 0,556…), dấu chấm/phẩy 0,25 em, cách 0,23 em.
+ *  Dùng cho luật #### (số không vừa cột) để Windows, Mac, di động cùng cho một kết quả như Excel. */
+const DIGIT_EM: [RegExp, number][] = [[/calibri|carlito/i, 0.507], [/times|tinos|cambria|caladea|georgia|garamond/i, 0.5], [/tahoma|segoe/i, 0.546], [/verdana/i, 0.636], [/courier|cousine|consolas|mono/i, 0.6], [/arial|helvetica|arimo|liberation sans|dejavu/i, 0.556]];
+export function numTextWidth(t: string, s?: Style): number {
+  const name = s?.font ?? DEF.name;
+  const d = DIGIT_EM.find(([re]) => re.test(name))?.[1] ?? 0.55;
+  const em = fontPx(s); // chữ số đậm của Calibri/Arial rộng bằng chữ thường (Excel cũng không nới)
+  // Excel đo bề rộng ký tự theo ĐIỂM ẢNH NGUYÊN (Calibri 11: chữ số 7 px, dấu chấm 3 px) → làm tròn như Excel
+  const dig = Math.round(d * em), pun = Math.max(2, Math.floor(0.25 * em)), sp = Math.max(2, Math.floor(0.23 * em)), sym = Math.round(0.7 * em);
+  let w = 0;
+  const sl = Math.max(3, Math.floor(0.3 * em)); // dấu / và - của ngày tháng (Calibri 11: 4 px)
+  for (const ch of t) w += ch === '.' || ch === ',' || ch === ':' ? pun : ch === '/' || ch === '-' ? sl : ch === ' ' || ch === '\u00a0' ? sp : /[%₫$€£]/.test(ch) ? sym : dig;
+  return w;
+}

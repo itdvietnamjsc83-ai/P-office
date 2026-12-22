@@ -23,6 +23,7 @@ import { newCmtId, type Thread } from './sheet/model';
 import { ChevronLeft, ChevronRight, MessageSquareReply, MessageSquareShare, MessageSquareX, MessagesSquare } from 'lucide-react';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
+import { liveChartSpec } from './sheet/drawing';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, askChoice, notify, soon } from '../shell/ui';
@@ -79,7 +80,7 @@ import { BORDER_DASH, borderCss, cellBgImage, innerTextCss, textDeco } from './s
 import { catOf, DATE_TYPES } from './sheet/numcats';
 import { editText, parseEntry } from './sheet/entry';
 import { HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printRange, sheetPrintPages } from './sheet/print';
-import { cellWidthNeed, cellHeightNeed, setFitFont, textWidth } from './sheet/fit';
+import { cellWidthNeed, cellHeightNeed, setFitFont, textWidth, numTextWidth } from './sheet/fit';
 import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
 import { SetupDialog, MARGIN_PRESETS, MarginPresetIcon, HF_PRESETS, escHfText, joinHf, presetLabel, type SetupTab } from './sheet/setup-dialog';
@@ -495,6 +496,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     } finally { setLoading(false); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Biểu đồ nối với ô nguồn: vẽ theo giá trị hiện hành của ô (sửa số liệu → biểu đồ đổi ngay, công thức chưa có giá trị lưu sẵn vẫn đúng) */
+  const liveSpec = (spec: ChartSpec, refs: ChartRefs) => liveChartSpec(spec, refs, (sh, r, c, text) => {
+    const i = sh ? book.findIndex((x) => x.name === sh) : active; if (i < 0) return '';
+    const a = addr(r, c);
+    try { if (text) return display(bookApi, i, a, book[i].cells[a]?.s?.fmt).text; const v = getValue(bookApi, i, a); return typeof v === 'number' ? String(v) : ''; } catch { return ''; }
+  });
   const cellValue = (i: number, a: string) => { try { const v = getValue(bookApi, i, a); return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined; } catch (e) { return { err: (e as Error).message }; } };
   const doSave = async (forceDialog = false) => {
     try {
@@ -4562,7 +4569,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 // xem trước Kiểu ô khi rê chuột trên thư viện (như Excel: hiện ngay trên vùng chọn)
                 const cell = csPreview && inSel ? { ...(cell0 ?? { v: '' }), s: applyNamedStyle(cell0?.s, csPreview) } : cell0;
                 const isFocus = r === act[0] && c === act[1];
-                const d = showFormulas && cell?.v.startsWith('=') ? { text: cell.v, num: false, err: false } : cell?.v ? show(active, a, cell?.s?.fmt) : { text: '', num: false, err: false };
+                let d = showFormulas && cell?.v.startsWith('=') ? { text: cell.v, num: false, err: false } : cell?.v ? show(active, a, cell?.s?.fmt) : { text: '', num: false, err: false };
+                // số/ngày có định dạng không vừa bề rộng cột: Excel hiện chuỗi # đầy ô (không cắt chữ số); mở rộng cột thì hiện lại
+                if (d.num && d.text && !mg && cell?.s?.fmt && !cell.s.shrink && !cell.s.wrap && editing !== a && colW(c) > 0) {
+                  const fs = cell.s.size ?? dfont.size, w = colW(c);
+                  // Excel chỉ chừa ~2 px mỗi bên: dùng bề rộng chữ đo thật + 6 px (không dùng lề 14 px của Tự vừa cột, kẻo báo #### khi vẫn vừa)
+                  // Excel: số vừa khi bề rộng chữ ≤ bề rộng cột (ngày 12/12/2026 = 64 px vừa cột mặc định 64 px; 10 chữ số = 70 px thì không)
+                  if (d.text.length * fs * 1.4 > w && numTextWidth(d.text, cell.s) > w) d = { ...d, text: '#'.repeat(Math.max(1, Math.floor((w - 4) / Math.max(1, numTextWidth('#', cell.s))))) };
+                }
                 let caW = 0;
                 if (cell?.s?.align === 'ca' && d.text) { caW = colW(c); for (let k = c + 1; k < COLS && sheet.cells[addr(r, k)]?.s?.align === 'ca' && !sheet.cells[addr(r, k)]?.v; k++) caW += colW(k); }
                 // chữ dài, không Xuống dòng, căn trái: tràn sang các ô trống bên phải như Excel (dừng ở ô có nội dung)
@@ -4601,7 +4615,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     title={cell?.note}
                     data-a={a}
                     onMouseLeave={cell?.cmt ? () => cmtHover(a, false) : undefined}
-                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 2 } : null), ...rfBox(r, c) })}
+                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 2 } : null), ...rfBox(r, c) })}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       if (drawBd && !editing && bdDown(e, r, c)) return;
@@ -4660,9 +4674,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                         onKeyDown={(e) => editorKey(e, 'cell')}
                       />
                     </>) : caW ? (
-                      <span className="ca-span" style={{ width: caW }}>{d.text}</span>
+                      <span className="ca-span" style={{ width: caW }}><span style={textDeco(cell?.s)}>{d.text}</span></span>
                     ) : ovW ? (
-                      <span className="ov-span" style={{ width: ovW }}>{d.text}</span>
+                      <span className="ov-span" style={{ width: ovW }}><span style={textDeco(cell?.s)}>{d.text}</span></span>
                     ) : (
                       <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{d.text}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
                     )}
@@ -4706,7 +4720,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             { label: 'Xóa biểu đồ', icon: MI.del, onClick: () => { setSheet((S) => S.charts?.splice(k, 1), false); setSelChart(null); } },
           ] }); }}
           onDoubleClick={() => { setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
-          dangerouslySetInnerHTML={{ __html: chartSvg(ch.spec) }} />
+          dangerouslySetInnerHTML={{ __html: chartSvg(ch.refs ? liveSpec(ch.spec, ch.refs) : ch.spec) }} />
       ))}
       {sheet.pics?.map((p) => p.hidden ? null : (
         <div key={p.id} data-pic={p.id} className={'sh-pic' + (selPic === p.id || objMulti?.includes('p' + p.id) ? ' on' : '') + (p.raw ? ' keep' : '')} style={{ left: HW + p.x, top: 24 + p.y, width: p.w, height: p.h }}

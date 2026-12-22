@@ -64,6 +64,8 @@ export type Shape = {
   cellFmt?: (CellFmt | null)[][];
   /** chiều cao hàng bảng (px) đọc từ tệp; chỉ dùng khi số hàng không đổi */
   rowH?: number[];
+  /** bảng chỉ dùng kiểu bảng: ô gộp [số cột, số hàng], 0 = ô bị gộp vào ô khác; band: dải màu hàng xen kẽ (mặc định bật như bảng mới của PowerPoint) */
+  span?: ([number, number] | 0 | null)[][]; band?: boolean;
   /** ẩn (ngăn Chọn); liên kết: URL hoặc "slide:N" / "next" / "prev" / "first" / "last"; orig: bản chụp nội dung lúc đọc để biết có sửa không (giữ XML gốc nếu không sửa) */
   hidden?: boolean; href?: string; orig?: string;
   /** đọc từ PowerPoint: chữ nhiều định dạng, tô chuyển sắc/ảnh, đường viền, bóng, hình tự vẽ, nhóm hình, cắt ảnh */

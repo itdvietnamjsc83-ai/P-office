@@ -17,7 +17,8 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   await page.click('.sheet-tabs button:has-text("Dữ liệu")');
   const texts = await page.$$eval('.cells tbody tr', (rows) => rows.slice(0, 8).map((r) => Array.from(r.querySelectorAll('td')).slice(0, 5).map((td) => td.textContent.replace(/▾/g, '').trim())));
   expect.deepEqual(texts[0].slice(0, 4), ['Hạng mục', 'Số lượng', 'Đơn giá', 'Thành tiền']);
-  expect.equal(texts[1][3], '30.000.000,00'); // =B2*C2 với #,##0.00
+  // =B2*C2 với #,##0.00 (13 ký tự) trong cột D rộng 8,7 ký tự: Excel hiện ######## – bấm đúp vạch cột D (Tự vừa) thì hiện số
+  expect.match(texts[1][3], /^#+$/, 'số không vừa cột → #### như Excel: ' + texts[1][3]);
   expect.equal(texts[1][4], '12/12/2026');
   expect.equal(texts[6][3], '45.350.000'); // tổng
   step('tiêu đề cột A có nền và chữ trắng, hàng 1 cao 40px, cột G ẩn');
@@ -29,6 +30,9 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   expect.equal(await page.$eval('.cells tbody tr:nth-child(2) td:nth-of-type(1)', (td) => td.textContent.trim()), 'Máy tính');
   await page.click('.sheet-tabs button:has-text("Dữ liệu")', { button: 'right' });
   await page.click('.pm-item:has-text("Bỏ bảo vệ trang tính")');
+  // trang hết bảo vệ: bấm đúp vạch cột D (Tự vừa) → cột rộng ra, số hiện đủ thay cho ########
+  await page.locator('.cells thead th').nth(4).locator('.col-rsz').dblclick(); await page.waitForTimeout(200);
+  expect.equal(await page.$eval('.cells tbody tr:nth-child(2) td:nth-of-type(4)', (td) => td.textContent.trim()), '30.000.000,00');
   await page.click('.cells tbody tr:nth-child(2) td:nth-of-type(1)');
   await page.keyboard.type('Laptop'); await page.keyboard.press('Enter');
   await page.waitForSelector('.doc-tab:has-text("•")');

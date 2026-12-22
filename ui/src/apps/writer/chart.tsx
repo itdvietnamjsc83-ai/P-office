@@ -70,11 +70,16 @@ export const DEFAULT_CHART: ChartSpec = {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString('vi-VN') : String(Math.round(n * 100) / 100).replace('.', ','));
 
-function niceMax(v: number) {
-  if (v <= 0) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  const m = v / p;
-  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+/** Trục giá trị tự động như Excel/PowerPoint: bước chính 1–2–5×10ⁿ (khoảng 1/6 biên độ), đầu trục = bội của bước vượt
+ *  giá trị lớn nhất thêm 5% biên độ (258 → 0–300 bước 50; 2.076 → 0–2.500 bước 500) */
+export function axisScale(minV: number, maxV: number): { min: number; max: number; unit: number } {
+  if (!(maxV > minV)) maxV = minV + 1;
+  const span = maxV - Math.min(0, minV);
+  const raw = span / 6, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  const unit = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+  const max = maxV > 0 ? Math.ceil((maxV + span * 0.05) / unit - 1e-9) * unit : 0;
+  const min = minV < 0 ? Math.floor((minV - span * 0.05) / unit + 1e-9) * unit : 0;
+  return { min, max: max > min ? max : min + unit, unit };
 }
 
 export function colorsFor(spec: ChartSpec, theme: string[]) {
@@ -160,8 +165,8 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   let maxV = 0, minV = 0;
   if (stacked) C.forEach((_, i) => { maxV = Math.max(maxV, S.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0)); });
   else S.forEach((s) => s.values.forEach((v) => { maxV = Math.max(maxV, v || 0); minV = Math.min(minV, v || 0); }));
-  const vmax = niceMax(maxV), vmin = minV < 0 ? -niceMax(-minV) : 0;
-  const ticks = 5;
+  const ax = axisScale(minV, maxV), vmax = ax.max, vmin = ax.min;
+  const ticks = Math.max(1, Math.round((vmax - vmin) / ax.unit));
   const cfs = fx.fs ?? 11, vfs = fx.fs ?? 10.5, lfs = fx.fs ? fx.fs * 0.95 : 10;
   const valAx = !fx.noValAx;
   const labW = horiz ? Math.min(w * 0.4, 10 + Math.max(...C.map((c) => c.length)) * cfs * 0.56) : valAx ? Math.max(34, 8 + fmt(vmax).length * 6.6) : 6;
