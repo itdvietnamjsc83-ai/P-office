@@ -1,9 +1,10 @@
 /* Android không có phông Windows (Times New Roman, Arial, Courier New, Calibri, Cambria) → trình duyệt thay bằng phông khác
    rộng hơn, dòng và trang chia lệch hẳn so với Word (góp ý 20/12/2026: tệp 31 trang thành 53 trang, bảng tràn lề).
-   Nạp bộ phông cùng số đo chữ (Liberation Serif/Sans/Mono, Carlito, Caladea – SIL OFL 1.1) dưới đúng tên phông Windows.
+   Nạp bộ phông cùng số đo chữ (Liberation Serif/Sans/Mono, Carlito, Caladea, Gelasio – SIL OFL 1.1) dưới đúng tên phông Windows
+   (Times New Roman, Arial, Courier New, Calibri, Cambria, Georgia).
    public/fonts/compat/compat.css dùng local() trước nên máy có phông thật vẫn dùng phông thật.
    Thử trên máy tính: ?compatFonts=1 (kịch bản kiểm thử). */
-const FAMILIES = ['Times New Roman', 'Arial', 'Courier New', 'Calibri', 'Cambria'];
+const FAMILIES = ['Times New Roman', 'Arial', 'Courier New', 'Calibri', 'Cambria', 'Georgia'];
 
 export function needCompatFonts(): boolean {
   try {

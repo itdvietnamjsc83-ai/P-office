@@ -4,6 +4,7 @@ Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
 
 Carlito 1.104: Copyright (c) 2010-2013 by tyPoland Lukasz Dziedzic with Reserved Font Name "Carlito".
 Caladea 1.001: Copyright (c) 2012 Huerta Tipografica.
+Gelasio 5.3.1 (@fontsource): Copyright 2016 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

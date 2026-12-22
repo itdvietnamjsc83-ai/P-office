@@ -20,20 +20,22 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   const r = await page.evaluate(async () => {
     const S = 'Báo cáo đề xuất chủ trương đầu tư – Đài Truyền hình Việt Nam 29.224.100.000 ỰỪỮ ẫậ';
     const out = {};
-    for (const [win, twin] of [['Times New Roman', 'Liberation Serif'], ['Arial', 'Liberation Sans'], ['Courier New', 'Liberation Mono'], ['Calibri', 'Carlito'], ['Cambria', 'Caladea']]) {
+    // Georgia → Gelasio: máy làm việc không có Gelasio để đối chiếu bề rộng, chỉ kiểm đã nạp và có chữ Việt
+    for (const [win, twin] of [['Times New Roman', 'Liberation Serif'], ['Arial', 'Liberation Sans'], ['Courier New', 'Liberation Mono'], ['Calibri', 'Carlito'], ['Cambria', 'Caladea'], ['Georgia', null]]) {
       for (const st of ['', 'bold ', 'italic ']) await document.fonts.load(`${st}20px "${win}"`, S);
       const faces = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === win);
       const c = document.createElement('canvas').getContext('2d');
       // Caladea (Cambria) không có chữ tiếng Việt – đo chữ không dấu
       const T = win === 'Cambria' ? 'Bao cao de xuat chu truong dau tu 29.224.100.000' : S;
       const w = (f) => { c.font = f; return c.measureText(T).width; };
-      out[win] = { faces: faces.length, loaded: faces.filter((f) => f.status === 'loaded').length, w: w(`20px "${win}"`), twin: w(`20px "${twin}"`), wb: w(`bold 20px "${win}"`), twinb: w(`bold 20px "${twin}"`), vi: document.fonts.check(`20px "${win}"`, 'ự') };
+      out[win] = { faces: faces.length, loaded: faces.filter((f) => f.status === 'loaded').length, w: w(`20px "${win}"`), twin: twin ? w(`20px "${twin}"`) : null, wb: w(`bold 20px "${win}"`), twinb: twin ? w(`bold 20px "${twin}"`) : null, vi: document.fonts.check(`20px "${win}"`, 'ự') };
     }
     return out;
   });
   for (const [f, v] of Object.entries(r)) {
     expect.ok(v.faces >= 4 && v.loaded >= 2, `${f}: đã nạp (${v.loaded}/${v.faces} mặt chữ)`);
-    expect.ok(Math.abs(v.w - v.twin) < 0.6 && Math.abs(v.wb - v.twinb) < 0.6, `${f}: bề rộng ${v.w.toFixed(1)} / ${v.twin.toFixed(1)}, đậm ${v.wb.toFixed(1)} / ${v.twinb.toFixed(1)}`);
+    if (v.twin !== null) expect.ok(Math.abs(v.w - v.twin) < 0.6 && Math.abs(v.wb - v.twinb) < 0.6, `${f}: bề rộng ${v.w.toFixed(1)} / ${v.twin.toFixed(1)}, đậm ${v.wb.toFixed(1)} / ${v.twinb.toFixed(1)}`);
+    else expect.ok(v.vi, `${f}: có chữ tiếng Việt`);
   }
   await ctx.close();
 };
