@@ -764,6 +764,13 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
   const h0 = runCssToHtml(css);
   const open = csId ? `<span data-cs="${escHtml(csId)}">${h0.open}` : h0.open;
   const close = csId ? `${h0.close}</span>` : h0.close;
+  // đổi định dạng có theo dõi (w:rPrChange): khung .fc trong cùng, mang khung định dạng cũ (fmt-track.ts)
+  const rc = kid(rPr, 'rPrChange'); let fcO = '';
+  if (rc) {
+    const o = kid(rc, 'rPr'), os = at(kid(o, 'rStyle'), 'val'), oc = userCharStyle(c, os), h1 = runCssToHtml(runCss(c, pStyle, oc ? undefined : os, o, base));
+    const au = at(rc, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1);
+    fcO = `<span class="fc au-${c.authors.get(au) ?? 1}" data-author="${escHtml(au)}" data-time="${escHtml((at(rc, 'date') ?? '').slice(0, 16))}" data-fo="${escHtml(oc ? `<span data-cs="${escHtml(oc)}">${h1.open}${h1.close}</span>` : h1.open + h1.close)}">`;
+  }
   const push = (html: string) => {
     if (state.fld) { if (state.fld.depth === 2) state.fld.result.push(html); return; }
     let h = html;
@@ -771,7 +778,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
     flow.out.push(h);
   };
   let buf = '';
-  const flush = () => { if (buf) { push(open + buf + close); buf = ''; } };
+  const flush = () => { if (buf) { push(open + (fcO ? fcO + buf + '</span>' : buf) + close); buf = ''; } };
   for (const n of Array.from(r.children)) {
     const ln = n.localName;
     if (ln === 't' || ln === 'delText' || ln === 'instrText' || ln === 'delInstrText') {
@@ -1076,6 +1083,7 @@ function convertParagraph(c: Ctx, p: Element, b: Builder) {
 function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string) {
   const pPr = kid(p, 'pPr');
   const info = paraInfo(c, pPr);
+  const pc = kid(pPr, 'pPrChange'), css0 = pc ? { ...info.css } : null; // đổi định dạng đoạn có theo dõi
   const base = paraBaseCss(c, info.style);
   // thuộc tính run của kiểu đoạn → đưa lên thẻ đoạn (khác với Normal)
   const normBase = paraBaseCss(c, undefined);
@@ -1151,6 +1159,16 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       runBase = { ...runBase, 'font-family': mnFont, '--ff0': c.normal?.font ?? 'Times New Roman' };
       delete pRun['font-family']; // khung bọc phông kiểu đoạn cũng tạo hộp dòng riêng → run phông khác ghi thẳng phông
     }
+  }
+  if (pc && css0) {
+    // định dạng cũ: dựng từ w:pPr cũ như đoạn thường, thêm phần bộ đọc đặt theo chữ của đoạn (cỡ, số đo phông)
+    const seen = c.numSeen; c.numSeen = new Set(seen); const o = paraInfo(c, kid(pc, 'pPr')); c.numSeen = seen;
+    const css: Record<string, string> = {}; for (const [k, v] of Object.entries(info.css)) if (css0[k] !== v) css[k] = v; Object.assign(css, o.css);
+    const li = o.tag === 'p' && !o.attrs['data-outline'] && o.numId !== undefined && c.nums.has(o.numId), s = styleCss(css), opx = kid(pc, 'pPr');
+    const l = li ? Array.from({ length: o.ilvl + 1 }, (_, i) => { const tg = c.nums.get(o.numId!)?.[i]?.fmt === 'bullet' ? 'ul' : 'ol'; return `<${tg}${i ? '' : ` data-num="${o.numId}"`}></${tg}>`; }) : undefined;
+    info.attrs['data-pf'] = JSON.stringify({ t: li ? 'li' : o.tag, c: o.cls.join(' ') || undefined, s: s || undefined, a: Object.keys(o.attrs).length ? o.attrs : undefined, l, x: opx ? ser(opx).replace(/ xmlns:\w+="[^"]*"/g, '') : '<w:pPr/>' });
+    const au = at(pc, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1);
+    info.attrs['data-pfa'] = au; info.attrs['data-pft'] = (at(pc, 'date') ?? '').slice(0, 16);
   }
   const pr = runCssToHtml(pRun);
   // dấu đoạn có rPr riêng (vd. cả đoạn đậm) không ảnh hưởng chữ → bỏ qua
@@ -1384,10 +1402,13 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const rowTopB: { css: number; tru: number }[][] = [];
   const bfixRecs: { ri: number; k: number; col: number; span: number; top: number; bC: number; bT: number; id: number }[] = [];
   const rowHidden: boolean[] = [];
+  const rowRv: string[] = [];
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
     const hdr = !!kid(trPr, 'tblHeader');
+    // hàng thêm/xóa có theo dõi (fmt-track.ts)
+    { const rv = kid(trPr, 'ins') ?? kid(trPr, 'del'); if (rv) { const au = at(rv, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1); rowRv[ri] = ` data-rv="${rv.localName}" data-rva="${escHtml(au)}" data-rvt="${escHtml((at(rv, 'date') ?? '').slice(0, 16))}"`; } }
     // w:hidden ở trPr: Word không hiện hàng, không chiếm chỗ (E-HSMT có 10 hàng trống ẩn chen giữa các hàng tiêu chí) – lớp hidr
     rowHidden[ri] = !!kid(trPr, 'hidden') && at(kid(trPr, 'hidden'), 'val') !== '0' && at(kid(trPr, 'hidden'), 'val') !== 'false';
     rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
@@ -1462,7 +1483,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml[r.ri][r.k] = fix > 0.05 && fix < 1 ? h.replace(tok, `--bfix:${-fix.toFixed(2)}px`) : h.replace(';' + tok, '').replace(tok + ';', '').replace(tok, '');
   }
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowHidden[ri] ? ' class="hidr"' : '') + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowRv[ri] ?? '') + (rowHidden[ri] ? ' class="hidr"' : '') + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
   // Tự vừa cột như Word (bảng không đặt tblLayout fixed): Word xếp cột theo bề rộng ưa thích tcW, không theo lưới gridCol; tệp do công
   // cụ khác sinh (python-docx, một số bộ xuất) ghi lưới đều nhưng tcW theo ý người soạn → Word và P.Office khác hẳn độ rộng cột (tệp mẫu
   // 02: bảng dài hơn 2 trang). Tổng tcW vượt bề rộng vùng chữ thì Word co từng cột theo (ưa thích − tối thiểu), cột không thấp hơn

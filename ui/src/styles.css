@@ -732,6 +732,15 @@ b.au-0, span.au-0 { color: #b91c1c; }
 .markup-simple ins.tc.au-1, .markup-simple ins.tc.au-2, .markup-simple ins.tc.au-3, .markup-none ins.tc { color: inherit; }
 .hide-insdel ins.tc { color: inherit !important; text-decoration: none; border: 0; }
 .hide-insdel del.tc { display: none; }
+/* đổi định dạng, hàng bảng thêm/xóa có theo dõi (writer/fmt-track.ts): chỉ vẽ nền, vạch – không đổi vị trí chữ */
+.markup-all:not(.hide-fmt) .fc { background-image: linear-gradient(rgba(124, 58, 237, 0.13), rgba(124, 58, 237, 0.13)); }
+.markup-all:not(.hide-fmt) [data-pf] { box-shadow: -3px 0 0 #7c3aed; }
+.markup-all:not(.hide-insdel) tr[data-rv="ins"] > :is(td, th) { background-image: linear-gradient(rgba(37, 99, 235, 0.12), rgba(37, 99, 235, 0.12)); }
+.markup-all:not(.hide-insdel) tr[data-rv="del"] > :is(td, th) { background-image: linear-gradient(rgba(220, 38, 38, 0.14), rgba(220, 38, 38, 0.14)); }
+.markup-simple tr[data-rv="del"], .markup-none tr[data-rv="del"], .hide-insdel tr[data-rv="del"], .markup-orig tr[data-rv="ins"] { display: none; }
+.doc .fc { color: inherit; } /* màu người sửa chỉ ở nền – chữ giữ màu thật */
+.fc.focus, [data-pf].focus, tr[data-rv].focus { outline: 2px solid #ea580c; }
+.rv-kind.fmt { background: #ede9fe; color: #5b21b6; }
 .hide-cmt mark.cmt { background: none; border: 0; }
 .change-bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); display: flex; gap: 8px; align-items: center; padding: 6px 10px; z-index: 12; white-space: nowrap; font-size: 12.5px; }
 .change-bar button { display: flex; align-items: center; gap: 3px; padding: 3px 7px; border-radius: 6px; }

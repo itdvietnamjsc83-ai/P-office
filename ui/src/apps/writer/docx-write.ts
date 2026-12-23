@@ -28,7 +28,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-type RunFmt = { b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number };
+export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number };
 type Ctx = {
   /** đề mục chưa có dấu trang _Toc → tên dấu trang mục lục tạo khi lưu (liên kết + PAGEREF của dòng mục lục như Word) */
   tocBm?: Map<Element, string>;
@@ -58,6 +58,8 @@ type Ctx = {
   shapeId?: number; usedK?: Set<string>;
   /** đang dựng bảng mốc (HTML lúc vừa mở) – docx-keep.ts */
   basing?: boolean;
+  /** định dạng chữ của thẻ đoạn đang ghi (nền của định dạng cũ trong w:rPrChange) */
+  paraF?: RunFmt;
   /** document.xml gốc lúc mở tệp */
   raw?: RawDoc;
 };
@@ -66,6 +68,7 @@ const P_ = (x: string) => x; // đánh dấu đoạn đã hoàn chỉnh
 const isBlockTag = (t: string) => /^(p|h[1-6]|div|table|ul|ol|li|blockquote|section|article|pre|figure|hr)$/i.test(t);
 
 /* ---------- run ---------- */
+let chgSeq = 0;
 function rPrXml(f: RunFmt): string {
   let x = '';
   if (f.rStyle) x += `<w:rStyle w:val="${esc(f.rStyle)}"/>`;
@@ -82,11 +85,12 @@ function rPrXml(f: RunFmt): string {
   if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`; else if (f.u === false) x += '<w:u w:val="none"/>';
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
+  if (f.chg) x += f.chg.replace('@@CHG@@', () => String(500000 + ++chgSeq));
   return x ? `<w:rPr>${x}</w:rPr>` : '';
 }
 /** data-cs → styleId của kiểu ký tự (kiểu liên kết dùng "<id>Char"); đặt lại mỗi lần ghi */
 let charStyleIds = new Map<string, string>();
-function fmtFromEl(el: Element, f: RunFmt): RunFmt {
+export function fmtFromEl(el: Element, f: RunFmt): RunFmt {
   const o: RunFmt = { ...f };
   const t = el.tagName.toLowerCase();
   if (t === 'b' || t === 'strong') o.b = true;
@@ -262,6 +266,11 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       out.xml.push(`<w:commentRangeEnd w:id="${cm.id}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${cm.id}"/></w:r>`);
       continue;
     }
+    if (cls.contains('fc') && el.dataset.fo !== undefined) { // đổi định dạng có theo dõi (fmt-track.ts) → w:rPrChange với định dạng cũ
+      const t = document.createElement('template'); t.innerHTML = el.dataset.fo; let o: RunFmt = c.paraF ?? {}; for (let e = t.content.firstElementChild; e; e = e.firstElementChild) o = fmtFromEl(e, o);
+      inlineXml(c, Array.from(el.childNodes), { ...f, chg: `<w:rPrChange w:id="@@CHG@@" w:author="${esc(el.dataset.author || 'P.Office')}" w:date="${esc((el.dataset.time || new Date().toISOString().slice(0, 16)) + ':00Z')}">${rPrXml({ ...o, chg: undefined }) || '<w:rPr/>'}</w:rPrChange>` }, out, rev);
+      continue;
+    }
     if (tag === 'ins' || tag === 'del') {
       const au = el.getAttribute('data-author') ?? 'P.Office';
       const date = (el.getAttribute('data-time') ?? new Date().toISOString().slice(0, 16)) + ':00Z';
@@ -330,6 +339,20 @@ const FLD_END = '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
 /** khóa XML gốc của phần tử (data-ox do docx-read đánh số) */
 const oxOf = (el: Element | null, kind: string): string | undefined => { const k = el?.getAttribute('data-ox'); return k ? kind + k : undefined; };
 const keepAs = (key: string | undefined, xml: string) => (key ? mark(key, xml) : xml);
+/** Đổi định dạng đoạn có theo dõi (data-pf – fmt-track.ts) → w:pPrChange với w:pPr cũ */
+function pPrChgXml(c: Ctx, el: HTMLElement | null): string {
+  if (!el?.dataset.pf) return '';
+  let o: { t: string; c?: string; s?: string; a?: Record<string, string>; l?: string[]; x?: string }; try { o = JSON.parse(el.dataset.pf); } catch { return ''; }
+  let old = o.x;
+  if (old) { const n = /<w:numId w:val="(\d+)"/.exec(old)?.[1]; if (n && n !== '0' && !c.existingNums.has(n)) old = old.replace(/<w:numPr>[\s\S]*?<\/w:numPr>/, ''); }
+  else {
+    const e = document.createElement(o.t); if (o.c) e.className = o.c; if (o.s) e.setAttribute('style', o.s); for (const [k, v] of Object.entries(o.a ?? {})) e.setAttribute(k, v);
+    const op: ParaOpts = { style: styleOfBlock(e), ...headOpts(c, e) };
+    if (o.t === 'li') { const t = document.createElement('template'); t.innerHTML = o.l?.[0] ?? '<ul></ul>'; op.style = e.getAttribute('data-ps') || 'ListParagraph'; op.numId = numIdFor(c, t.content.firstElementChild as HTMLElement); op.ilvl = Math.max(0, (o.l?.length ?? 1) - 1); }
+    old = pPrXml(c, e, op).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, '') || '<w:pPr/>';
+  }
+  return `<w:pPrChange w:id="${++c.revId}" w:author="${esc(el.dataset.pfa || 'P.Office')}" w:date="${esc((el.dataset.pft || new Date().toISOString().slice(0, 16)) + ':00Z')}">${old}</w:pPrChange>`;
+}
 function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   let x = '';
   if (o.style) x += `<w:pStyle w:val="${esc(o.style)}"/>`;
@@ -405,6 +428,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   }
   if (rev || mrpr) x += `<w:rPr>${rev.replace(/^<w:rPr>|<\/w:rPr>$/g, '')}${mrpr.replace(/ xmlns:w="[^"]*"/g, '')}</w:rPr>`;
   if (o.sectPr) x += o.sectPr;
+  x += pPrChgXml(c, el);
   return x ? `<w:pPr>${x}</w:pPr>` : '';
 }
 /** <br> cuối cùng của đoạn mà sau nó không còn chữ/đối tượng: trình duyệt dùng làm chỗ giữ dòng (đoạn trống "<p><br></p>",
@@ -439,7 +463,8 @@ function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: 
   const inl: Inline = { xml: [], hasText: false };
   const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
   const ends0 = c.bmEnds; c.bmEnds = [];
-  inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
+  c.paraF = el ? fmtFromEl(el, f) : f;
+  inlineXml(c, nodes, c.paraF, inl, {});
   const bmEnds = c.bmEnds.join(''); c.bmEnds = ends0;
   // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
   const bmName = el?.id && el.tagName !== 'A' ? el.id : el ? c.tocBm?.get(el) : undefined;
@@ -712,7 +737,9 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
     const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
     const rowHid = tr.classList.contains('hidr'); // hàng ẩn (w:hidden)
-    const trPr = isHdr || hPt || noSplit || rowHid ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="${tr.dataset.hrule === 'exact' ? 'exact' : 'atLeast'}"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}${rowHid ? '<w:hidden/>' : ''}</w:trPr>` : '';
+    // hàng thêm/xóa có theo dõi (data-rv – fmt-track.ts)
+    const rv = tr.dataset.rv === 'ins' || tr.dataset.rv === 'del' ? `<w:${tr.dataset.rv} w:id="${++c.revId}" w:author="${esc(tr.dataset.rva || 'P.Office')}" w:date="${esc((tr.dataset.rvt || new Date().toISOString().slice(0, 16)) + ':00Z')}"/>` : '';
+    const trPr = isHdr || hPt || noSplit || rowHid || rv ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="${tr.dataset.hrule === 'exact' ? 'exact' : 'atLeast'}"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}${rowHid ? '<w:hidden/>' : ''}${rv}</w:trPr>` : '';
     trs.push(keepAs(oxOf(tr, 'r'), `<w:tr>${keepAs(oxOf(tr, 'rp'), trPr)}${tcs.join('')}</w:tr>`));
   });
   out.push(keepAs(oxOf(tbl, 't'), `<w:tbl>${keepAs(oxOf(tbl, 'tp'), tblPr)}${keepAs(oxOf(tbl, 'tg'), tblGrid)}${trs.join('')}</w:tbl>`));
