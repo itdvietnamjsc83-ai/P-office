@@ -144,4 +144,20 @@ describe('Quy tắc đọc DOCX từ chỗ xuống dòng của E-HSMT', () => {
     expect(ed.querySelectorAll('.brk[data-brk="page"]').length).toBe(1);
     expect(ed.querySelector('.brk')!.nextElementSibling!.textContent).toBe('Mẫu số 08');
   });
+  it('giãn dòng "tối thiểu": chữ lớn hơn cỡ của kiểu thì dòng cao theo cỡ chữ thật; lưu vẫn là tối thiểu', async () => {
+    const sp = '<w:pPr><w:spacing w:line="234" w:lineRule="atLeast"/></w:pPr>';
+    const d = await readDocx(await makeDocx('', `<w:p>${sp}<w:r><w:rPr><w:sz w:val="36"/></w:rPr><w:t>chữ cỡ 18</w:t></w:r></w:p><w:p>${sp}<w:r><w:t>chữ cỡ của kiểu</w:t></w:r></w:p>`));
+    const [a, b] = Array.from(dom(d.html).querySelectorAll<HTMLElement>('p'));
+    const lh = (p: HTMLElement) => /line-height:\s*max\(([\d.]+)em, 11\.7pt\)/.exec(p.getAttribute('style') ?? '')?.[1];
+    expect(+lh(a)! * (parseFloat(a.style.fontSize) || 14)).toBeGreaterThan(18 * 1.1); // dòng đơn của cỡ 18, không phải 1,2 × 14
+    expect(lh(b)).toBe('1.2');
+    const x = await (await JSZip.loadAsync(await writeDocx({ ...d, html: d.html.replace('chữ cỡ 18', 'chữ đã sửa') }))).file('word/document.xml')!.async('string');
+    expect(x.match(/w:line="234" w:lineRule="atLeast"/g)?.length).toBe(2);
+  });
+  it('bảng nổi căn giữa theo lề mà rộng hơn vùng chữ: tràn đều hai bên', async () => {
+    const tbl = (w: number) => `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpY="1"/><w:tblW w:w="${w}" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="${w}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>ô</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const d = await readDocx(await makeDocx('', `<w:p><w:r><w:t>trước</w:t></w:r></w:p>${tbl(12000)}<w:p><w:r><w:t>sau</w:t></w:r></w:p>`));
+    const t = dom(d.html).querySelector<HTMLElement>('table')!;
+    expect(parseFloat(t.style.marginLeft)).toBeCloseTo((9071 - 12000) / 2 / 20, 1); // vùng chữ 9071 twip
+  });
 });

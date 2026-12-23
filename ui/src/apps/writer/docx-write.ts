@@ -358,7 +358,7 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (lh && lh !== 'normal') {
       const n = lhWord(lh, c.lhf);
       // trình duyệt ghi lại max(1.2em, 24pt) thành max(1.2em, 32px)
-      const least = lh.match(/^max\(\s*1\.2em\s*,\s*([\d.]+)(pt|px)\s*\)$/);
+      const least = lh.match(/^max\(\s*[\d.]+em\s*,\s*([\d.]+)(pt|px)\s*\)$/);
       if (n !== null) sp += ` w:line="${Math.round(n * 240)}" w:lineRule="auto"`;
       else if (least) sp += ` w:line="${ptToTw(+least[1] * (least[2] === 'px' ? 0.75 : 1))}" w:lineRule="atLeast"`;
       else { const pt = cssLenPt(lh); if (pt) sp += ` w:line="${ptToTw(pt)}" w:lineRule="exact"`; }
