@@ -994,7 +994,7 @@ const TOC_JW = new WeakMap<HTMLElement, { sg: string; multi: boolean }>();
    Luật này sai 32/6.100 dòng (luật cũ "tràn ≤ 1/3 bề rộng chữ + 1,5 px" sai 147). Trình duyệt co tới 25% (--jws), rồi fixJustify kiểm
    từng dòng: chữ cuối dòng Word không giữ → bọc dấu cách ngay trước nó trong span.jbk (word-spacing rất lớn) để trình duyệt ngắt tại đó
    (dấu cách cuối dòng bị bỏ nên không ảnh hưởng căn đều). span.jbk chỉ để hiển thị: bỏ khi lưu, khi chụp Hoàn tác, dựng lại sau mỗi lần sửa. */
-const JB_K = 0.51, JB_PUNCT = 0.65;
+const JB_K = 0.51, JB_PUNCT = 0.65, JB_HANG = 0.63; // JB_HANG: dấu câu nhô ra lề – Word giữ khi tỉ số ≤ 0,617, không giữ khi ≥ 0,642 (7 dòng đo được)
 const jbSig = new WeakMap<HTMLElement, string>();
 let jbEpoch = 0;
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener?.('loadingdone', () => { jbEpoch++; });
@@ -1011,7 +1011,7 @@ export function unwrapJbk(root: ParentNode) {
 }
 /* Một "chữ" để xét xuống dòng = đoạn chữ giữa hai chỗ ngắt dòng được phép: dấu cách (sp = dấu cách đứng trước) hoặc ngay sau gạch nối
    trong chữ ghép như "1104-QĐ", "API-first", "2025–2030" (hy = vị trí ngay sau gạch nối; Word cũng ngắt ở đó và xét riêng phần sau) */
-type JWord = { l: number; r: number; t: number; b: number; sp: { node: Text; off: number } | null; hy: { node: Text; off: number } | null; cs: CSSStyleDeclaration; node: Text; off: number; len: number; ec: string };
+type JWord = { l: number; r: number; t: number; b: number; sp: { node: Text; off: number } | null; hy: { node: Text; off: number } | null; cs: CSSStyleDeclaration; node: Text; off: number; len: number; ec: string; en: Text; eo: number };
 /** được ngắt dòng giữa hai ký tự liền nhau a|b: sau gạch nối khi kế tiếp là chữ cái; sau gạch ngang ngắn (–) khi kế tiếp là chữ hoặc số */
 const jbBreak = (a: string, b: string) => (a === '-' ? /\p{L}/u.test(b) : a === '\u2013' ? /[\p{L}\p{N}]/u.test(b) : false);
 function jbWords(el: HTMLElement): JWord[] | null {
@@ -1045,9 +1045,9 @@ function jbWords(el: HTMLElement): JWord[] | null {
         if (rs.length > 1 && Math.abs(z.top - a.top) > 2) return null; // chữ dài tự gãy giữa chữ – bỏ qua đoạn
         const c: JWord | null = cur;
         // nối vào chữ đang dở (chữ bị tách nhiều run) – trừ khi chỗ nối là chỗ ngắt sau gạch nối hoặc phần này đã nằm ở dòng khác
-        if (!prevSpace && c && from === m.index && !jbBreak(c.ec, w[0]) && Math.abs(a.top - c.t) < (c.b - c.t) / 2) { c.r = Math.max(c.r, z.right); c.l = Math.min(c.l, a.left); c.ec = w[k - 1]; continue; }
+        if (!prevSpace && c && from === m.index && !jbBreak(c.ec, w[0]) && Math.abs(a.top - c.t) < (c.b - c.t) / 2) { c.r = Math.max(c.r, z.right); c.l = Math.min(c.l, a.left); c.ec = w[k - 1]; c.en = t; c.eo = from + len; continue; }
         const afterSp: boolean = prevSpace || !c;
-        cur = { l: a.left, r: z.right, t: a.top, b: a.bottom, sp: afterSp ? lastSp : null, hy: afterSp ? null : { node: t, off: from }, cs, node: t, off: from, len, ec: w[k - 1] };
+        cur = { l: a.left, r: z.right, t: a.top, b: a.bottom, sp: afterSp ? lastSp : null, hy: afterSp ? null : { node: t, off: from }, cs, node: t, off: from, len, ec: w[k - 1], en: t, eo: from + len };
         out.push(cur); prevSpace = false;
       }
     }
@@ -1084,6 +1084,20 @@ export function fixJustify(el: HTMLElement) {
       const last = !nx; // dòng cuối đoạn: không xét (trình duyệt tính lại dòng cuối sau đó, dễ đẩy cả chữ trước xuống)
       const L = ws.slice(ls, i + 1); ls = i + 1;
       if (L.length < 2) continue;
+      /* dấu câu treo: chữ kế tiếp kết thúc bằng dấu phẩy/dấu chấm, co hết 25 % vẫn thiếu chỗ nhưng thiếu không quá bề rộng của chính dấu
+         đó → Word vẫn giữ chữ trên dòng, dấu câu nhô ra ngoài lề phải (đo 4 dòng trong Tập 1, 2, 8: nhô đúng 4,3–4,4 px = một dấu cỡ 13).
+         Bọc dấu trong span.jbp rộng 0 để trình duyệt xếp như vậy */
+      if (hangP && nx?.sp && (nx.ec === ',' || nx.ec === '.') && !skip.has('h' + i)) {
+        const S = (jbSpace(nx.cs) + (parseFloat(nx.cs.letterSpacing) || 0)) * z, w = nx.r - nx.l, n = L.reduce((a, x, k) => a + (k > 0 && !x.hy ? 1 : 0), 0) + 1;
+        const ov = L.reduce((a, x) => a + (x.r - x.l), 0) + w + n * S - (right - L[0].l), cap = n * 0.25 * S;
+        if (ov > cap - 0.01 && ov - cap < S && nx.eo > 0) {
+          const r = rng(7); r.setStart(nx.en, nx.eo - 1); r.setEnd(nx.en, nx.eo); const pw = r.getBoundingClientRect().width;
+          if (ov - pw <= cap && ov / n <= JB_HANG * (w + S - ov) / Math.max(1, n - 1)) {
+            const sp = document.createElement('span'); sp.className = 'jbk jbp'; sp.style.letterSpacing = (-pw / z + (parseFloat(nx.cs.letterSpacing) || 0)).toFixed(3) + 'px'; skip.add('h' + i);
+            try { r.surroundContents(sp); fixed = true; break; } catch { /* dấu câu nằm ở ranh giới thẻ: bỏ qua */ }
+          }
+        }
+      }
       const X = L[L.length - 1];
       if ((!X.sp && !X.hy) || skip.has('' + i)) continue;
       // co/giãn ký tự (letter-spacing) áp cả cho dấu cách như Word: kiểu co 0,2 pt thì mỗi dấu cách hẹp đi 0,27 px – không tính thì
@@ -1437,6 +1451,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         // khung chữ đo được thấp hơn hộp dòng (nửa khoảng giãn dòng ở dưới) – Word xét cả hộp dòng
         const ocs = getComputedStyle(ow);
         const lhpx = parseFloat(ocs.lineHeight) || 0;
+        // giãn dòng bội số > 1: phần giãn nằm DƯỚI dòng, Word cho nó vượt lề dưới ở dòng GIỮA đoạn (Tập 8 trang 42, 50: chữ 11 giãn 1,1
+        // còn dư 0,3 px dưới phần dòng đơn vẫn ở lại); dòng cuối đoạn thì tính cả
+        const slack = ow.dataset.lr ? 0 : Math.max(0, lhpx - (parseFloat(ocs.getPropertyValue('--lhf')) || 99) * (parseFloat(ocs.fontSize) || 0));
         // dòng cuối của đoạn: Word chỉ để lại trang khi cả khoảng cách sau đoạn còn vừa
         const after = ow === cell ? 0 : Math.max(0, parseFloat(ocs.marginBottom) || 0);
         // Word 2013+ (chế độ tương thích 15) giữ kiểm soát dòng mồ côi/góa cả trong ô bảng: đoạn 2–3 dòng không bị cắt đôi, đoạn dài
@@ -1463,7 +1480,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           // trang 26: 43 dòng trong 2 hàng, lệch chưa tới 0,1 px – trừ đủ W_DRIFT thì dòng cuối vừa khít bị đẩy oan)
           const wDrift = Math.min((vb - G.top(pgL) - T(pgL)) * W_DRIFT, (pgL === rowPg.pg ? rowPg.n : 0) * ROW_DRIFT);
           // whole: mọi dòng còn ở trang đầu của hàng đều sang trang sau (hàng nằm trong ô gộp dọc, Word đưa cả hàng sang trang)
-          if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : 0) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb]); continue; }
+          if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : -Math.min(slack, 2 * lead)) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb]); continue; }
           if (wcOn && j > seg0) {
             let kk = j;
             if (seg0 === 0 && j === 1) kk = 0; // chỉ dòng đầu ở lại: cả đoạn sang trang

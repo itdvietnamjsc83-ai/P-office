@@ -384,6 +384,13 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && styleNum && styleNum !== '0') { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
   // đoạn tự đặt numPr: thụt lề theo thứ tự của Word – kiểu < cấp danh sách < đoạn (từng thuộc tính)
   if (ownNum && ownNum !== '0' && p.numId === ownNum) { const lv = c.nums.get(ownNum)?.[p.ilvl]; if (lv?.ind) { applyInd(lv.ind, p); applyInd(kid(pPr, 'ind'), p); } }
+  // kiểu KHÔNG dựa trên Normal (không có w:basedOn, vd. "table of figures" của Tập 3): Word lấy phần còn thiếu ở mặc định tài liệu –
+  // dòng đơn, không khoảng trước/sau, không thụt, căn trái – chứ không phải của Normal (biến tài liệu)
+  if (styleId && st.length && !st.some((x) => x.id === defaultParaStyle(c))) {
+    const dd: ParaInfo = { css: { 'margin-top': '0pt', 'margin-bottom': '0pt', 'line-height': lhCss(1), 'text-indent': '0pt', 'text-align': 'left' }, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+    applyPPr(c.defPPr, dd);
+    for (const k of ['margin-top', 'margin-bottom', 'line-height', 'text-indent', 'text-align']) if (p.css[k] === undefined) p.css[k] = dd.css[k];
+  }
   // bỏ giá trị trùng với mặc định của Normal (đã đưa vào biến tài liệu)
   const norm = chain(c, defaultParaStyle(c));
   const nd: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
@@ -496,7 +503,7 @@ const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] =>
 const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
-  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}) };
+  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
   const [before, after] = (l.text || '%1.').split(/%\d/);
   const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
   const all = c.nums.get(n!.numId) ?? [];
