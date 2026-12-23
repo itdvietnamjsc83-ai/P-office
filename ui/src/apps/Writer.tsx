@@ -2,7 +2,7 @@ import { setUserName, useDocProps, userName } from '../shell/docprops';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
 import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cleanPastedHtml, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
@@ -32,7 +32,7 @@ import { useSpellAsType } from '../shell/spellpref';
 import type { Miss } from '../shell/spell';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
-import { useActiveRef } from '../shell/docs';
+import { ActiveDocCtx, useActiveRef } from '../shell/docs';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { FT, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { runPrint, type PrintJob } from '../shell/print';
@@ -82,8 +82,9 @@ import { BUILTIN_EQ } from './writer/math';
 import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
 import { CiteEditDialog, PlaceholderDialog, SourceDialog, SourceManager } from './writer/biblio-dialogs';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
-import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, trackSplit, trackText, type RevItem, type Who } from './writer/track';
+import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, plainHtml, trackSplit, trackText, type RevItem, type Who } from './writer/track';
 import { isSheetHtml } from '../shell/clip-table';
+import { CLIP_MIME, packClip, rasterSvg, readClip, selectionClip } from './writer/clip';
 import { sheetPaste } from './writer/paste-excel';
 import { fnrefBeside, leaveFnref, selectFnref, selectedFnref } from './writer/fnref-caret';
 import { tableLook, wordTable, type TableLook } from './writer/new-table';
@@ -420,7 +421,7 @@ const stripPageNo = (t: string) => t.replace(/Trang\s*\{PAGE\}\s*(\/\s*\{PAGES\}
 const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
 
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
-  const activeRef = useActiveRef();
+  const activeRef = useActiveRef(), docActive = useContext(ActiveDocCtx);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /* cửa sổ mới / chia đôi: cùng tài liệu, đồng bộ qua BroadcastChannel (#writer:Ten;sync=id[;pane=1]) */
   const syncId = useMemo(() => /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []);
@@ -681,9 +682,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [selObjs, setSelObjs] = useState<HTMLElement[]>([]);
   const [lastClr, setLastClr] = useState({ hl: '#FFFF00', fg: '#C00000', bg: '#DEEBF7' });
   const [numFmts, setNumFmts] = useState<NumFmt[]>([]);
+  const numFmtsRef = useRef(numFmts); numFmtsRef.current = numFmts;
   /* ---------- tệp DOCX ---------- */
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
   const [docKeep, setDocKeep] = useState<Partial<DocxModel>>({});
+  const docKeepRef = useRef(docKeep); docKeepRef.current = docKeep;
   const [unsupported, setUnsupported] = useState<string[]>([]);
   const [hasCover, setHasCover] = useState(!!sample);
   const [docTitle, setDocTitle] = useState(sample ? DOC_TITLE : (fileName ?? '').replace(/\.[^.]+$/, ''));
@@ -1458,7 +1461,29 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (!activeRef.current || e.defaultPrevented) return;
       const t = e.target as Node;
       if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
-      const html = e.clipboardData?.getData('text/html');
+      const own = e.clipboardData?.getData(CLIP_MIME);
+      let cellHtml = '', cellDone = () => afterChangeRef.current();
+      if (own) {
+        const rt = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current, c = rt ? readClip(own, clipDoc.current, rt, allStRef.current, docKeepRef.current.fileStyles) : null;
+        if (rt && c) {
+          // kiểu tài liệu đích chưa có thì mang theo; đã có cùng mã thì chữ dán theo kiểu của tài liệu đích, như Word
+          const add = c.styles;
+          if (add.length) { setUserStyles((cur) => [...cur, ...add.filter((x) => !cur.some((y) => y.id === x.id))]); setStylesDeleted((cur) => cur.filter((id) => !add.some((x) => x.id === id))); }
+          if (c.fmts.length) setNumFmts((x) => [...x, ...c.fmts.filter((f) => !x.some((y) => y.id === f.id))]);
+          if (Object.keys(c.objs).length) setDocKeep((k) => ({ ...k, objs: { ...k.objs, ...c.objs }, xsrc: { ...k.xsrc, ...c.xsrc } }));
+          histRef.current?.flush();
+          const done = () => { adoptNotes(c.notes); if (add.length) requestAnimationFrame(() => afterChangeRef.current()); else afterChangeRef.current(); };
+          if (c.cells) { cellHtml = c.html; cellDone = done; } // các ô: đi tiếp đường dán bảng bên dưới
+          else {
+            e.preventDefault();
+            const ok = trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
+            if (!ok) document.execCommand('insertHTML', false, c.html);
+            done(); rasterSvg(rt, () => afterChangeRef.current());
+            return;
+          }
+        }
+      }
+      const html = cellHtml || e.clipboardData?.getData('text/html');
       const root = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current;
       if (!html) {
         const tx = trackRef.current ? textToHtml(e.clipboardData?.getData('text/plain') ?? '') : '';
@@ -1473,7 +1498,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (cc && (sh ? 'table' in sh : /<table/i.test(html))) {
         const src = sh ? ('table' in sh ? sh.table : null) : clipTable(isOfficeHtml(html) ? cleanPastedHtml(html) : html);
         const got = src && pasteCells(src, selectedCells().filter((c) => c.closest('table') === cc.closest('table')), cc);
-        if (got) { e.preventDefault(); markCells(got); afterChangeRef.current(); return; }
+        if (got) { e.preventDefault(); markCells(got); cellDone(); return; }
       }
       if (!cc && /data-po-cells/.test(html) && bodyRef.current?.contains(t)) {
         const src = clipTable(html), sl = window.getSelection();
@@ -1481,7 +1506,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         if (nt) {
           e.preventDefault();
           const nx = nt.nextElementSibling; if (nx) placeCaret(nx as HTMLElement, false);
-          afterChangeRef.current(); return;
+          cellDone(); return;
         }
       }
       if (sh && root) {
@@ -1542,6 +1567,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setFootnotes(keep);
     return true;
   };
+  /** chữ vừa dán mang theo số chú thích (data-new): thêm nội dung chú thích đúng chỗ, đánh số lại theo thứ tự trong bài */
+  const adoptNotes = (notes: string[]) => {
+    const ed = bodyRef.current; if (!ed) return;
+    const refs = Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')); if (!refs.some((r) => r.hasAttribute('data-new'))) return;
+    let k = 0; const f = fnState.current;
+    const next = refs.map((r) => (r.hasAttribute('data-new') ? notes[k++] ?? '' : f[(parseInt(r.textContent ?? '', 10) || 0) - 1] ?? ''));
+    refs.forEach((r, i) => { r.removeAttribute('data-new'); if (r.textContent !== String(i + 1)) r.textContent = String(i + 1); });
+    fnState.current = next; setFootnotes(next);
+  };
+  const clipDoc = useRef(Math.random().toString(36).slice(2)); // nhận ra phần chép là của chính tài liệu này
   /** Chèn chú thích cuối trang tại con trỏ: số theo thứ tự trong tài liệu (chèn trước chú thích cũ thì các số sau tăng lên như Word),
    *  rồi đưa con trỏ xuống chú thích ở chân trang để gõ nội dung */
   const insertFootnote = () => {
@@ -1611,7 +1646,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setDocFont({ family: d.defaults.font, size: d.defaults.size }); setHfWord(true);
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
-      setDocKeep({ bibPart: d.bibPart, keep: d.keep, src: d.src, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
+      setDocKeep({ fileStyles: d.fileStyles, bibPart: d.bibPart, keep: d.keep, src: d.src, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
       setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0); wcOffRef.current = !!d.wcOff; setFeLay(!!d.fe); setDefTab(d.defTab ?? 720); setFnOpts(d.fnOpts ?? null); fnHCache.current.clear();
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
@@ -1768,7 +1803,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   });
   const doSave = async (forceDialog = false) => {
     try {
-      const wout: { lastSect?: string; hfSig0?: string } = {};
+      const wout: { lastSect?: string; hfSig0?: string; objs?: Record<string, string> } = {};
       syncShapes(); // hình vừa dời bằng phím mũi tên: cập nhật neo trước khi ghi
       const bytes = await dprops.apply(await writeDocx(buildModel(), wout), { title: docTitle });
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Word
@@ -1777,7 +1812,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       fprot.setReadOnly(false);
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
       // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
-      setDocKeep({ bibPart: docKeep.bibPart, keep: bytes, src: docKeep.src, objs: docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), lastSect: wout.lastSect || undefined, hfSig0: wout.hfSig0, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
+      setDocKeep({ fileStyles: docKeep.fileStyles, bibPart: docKeep.bibPart, keep: bytes, src: docKeep.src, objs: wout.objs ?? docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), lastSect: wout.lastSect || undefined, hfSig0: wout.hfSig0, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)) });
       savedMeta.current = metaJson; setSavedTick(changeTickRef.current); setForceDirty(false);
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
@@ -1912,9 +1947,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // sao chép/cắt các ô đang chọn: đưa vào bộ nhớ tạm một bảng gồm đúng các ô đó
     const clip = (e: ClipboardEvent) => {
       if (!activeRef.current || e.defaultPrevented || !e.clipboardData || !editorOf(window.getSelection()?.anchorNode ?? null)) return;
-      const cells = selectedCells().filter((c) => !!editorOf(c)); if (!cells.length) return;
+      const cells = selectedCells().filter((c) => !!editorOf(c));
+      if (!cells.length) {
+        const sl = window.getSelection()!, root = editorOf(sl.anchorNode); if (!root || !sl.rangeCount || sl.isCollapsed) return;
+        const d = selectionClip(sl.getRangeAt(0), root, allStRef.current, fnState.current, clipDoc.current, { ...docKeepRef.current, numFmts: numFmtsRef.current }); if (!d) return;
+        e.preventDefault();
+        e.clipboardData.setData(CLIP_MIME, JSON.stringify(d.inner)); e.clipboardData.setData('text/html', d.html); e.clipboardData.setData('text/plain', d.text);
+        if (e.type === 'cut') document.execCommand('delete'); // qua đường xóa thường: gộp đoạn, theo dõi thay đổi, một bước Hoàn tác
+        return;
+      }
       e.preventDefault();
-      const d = cellsToClip(cells);
+      const d = cellsToClip(cells), box = document.createElement('template'); box.innerHTML = d.html;
+      const fn = Array.from(box.content.querySelectorAll('sup.fnref')).map((s) => fnState.current[(parseInt(s.textContent ?? '', 10) || 0) - 1] ?? '');
+      e.clipboardData.setData(CLIP_MIME, JSON.stringify(packClip(d.html, allStRef.current, fn, clipDoc.current, { ...docKeepRef.current, numFmts: numFmtsRef.current }, { cells: true })));
       e.clipboardData.setData('text/html', d.html); e.clipboardData.setData('text/plain', d.text);
       if (e.type === 'cut') { wipeCells(cells); setTimeout(() => { markCells(cells.filter((c) => c.isConnected)); afterChangeRef.current(); }, 0); }
     };
@@ -5660,8 +5705,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const docPages = (
     <div className="doc-zoom" style={zoom !== 100 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
     <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
-      {hiddenAuthorCss && <style>{hiddenAuthorCss}</style>}
-      <style>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
+      {/* luật CSS có hiệu lực toàn trang: tài liệu ở thẻ khác đang mở có kiểu trùng tên thì không được dính sang nhau */}
+      {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
+      <style media={docActive ? 'all' : 'not all'}>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
       {mirN > 1 && <div className="mp-mirror" ref={mirRef} onMouseDown={(e) => e.preventDefault()} onClick={onMirrorClick} title="Bấm vào trang để soạn thảo tại chỗ đó"
         style={{ width: Math.max(W_ALL, mirW), columnGap: MPG, rowGap: GAP }} />}
       <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '') + (mirN > 1 ? ' mirrored' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>

@@ -21,7 +21,7 @@ const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
 
 /** Bản sao sạch của một khối: bỏ dấu vết phân trang và lớp chọn tạm thời */
-function cleanClone(el: Element): Element {
+export function cleanClone(el: Element): Element {
   const c = el.cloneNode(true) as Element;
   // khoảng ngắt dòng căn đều (layout.ts fixJustify) – không phải nội dung
   c.querySelectorAll('span.jbk').forEach((x) => { const pa = x.parentNode; x.replaceWith(...Array.from(x.childNodes)); pa?.normalize(); });
@@ -42,7 +42,7 @@ function cleanClone(el: Element): Element {
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
     if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); x.style.removeProperty('--mirm'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
     if (x.dataset?.mirk !== undefined) delete x.dataset.mirk;
-    if (x.dataset?.nb !== undefined) delete x.dataset.nb; // ô có đủ viền nhờ ô kề bên (layout.ts markCoveredEdges)
+    if (x.dataset?.nb !== undefined && x.tagName !== 'TABLE') delete x.dataset.nb; // ô có đủ viền nhờ ô kề bên (layout.ts markCoveredEdges)
     if (x.dataset?.mb !== undefined) delete x.dataset.mb; // hàng có đường kẻ vẽ lại theo lề đối xứng (layout.ts mirrorBorders)
     // bề rộng dấu tab (layoutTabs) và thụt đầu dòng của đoạn trống có số (markBlankNumbered) – tính lại mỗi lần chia trang; để lại thì lần
     // chia trang nào lệch 1/64 px cũng thành "đã sửa" (thêm bước Hoàn tác thừa, Hoàn tác thay cả những khối không ai sửa)

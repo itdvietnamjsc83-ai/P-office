@@ -13,7 +13,8 @@ import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './
 import { baseOf, docRoot, extra, fixBookmarks, mark, RawDoc, resolveKeep, stripMarks, tocRowXml } from './docx-keep';
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
-import { allStyles, effective, kindOf, numLevels, stampStyleNums, type FullLv, type StyleDef, type StyleNum, type StylePara } from './styles';
+import { carryObjs } from './objs-carry';
+import { allStyles, effective, kindOf, numKey, numLevels, stampStyleNums, type FullLv, type StyleDef, type StyleNum, type StylePara } from './styles';
 import { pageSize, pnPosSide, readSecGeo, type PnPos } from './layout';
 import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, secSig, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
@@ -386,9 +387,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     if (ml !== undefined && o.numId === undefined) ind += ` w:left="${ptToTw(ml)}"`;
     if (mr !== undefined) ind += ` w:right="${ptToTw(mr)}"`;
     if (ti !== undefined && o.numId === undefined) ind += ti < 0 ? ` w:hanging="${ptToTw(-ti)}"` : ` w:firstLine="${ptToTw(ti)}"`;
-    if (o.numId !== undefined && el.dataset.lt) ind += ` w:left="${el.dataset.lt}" w:hanging="${el.dataset.lh ?? 0}"`; // mục danh sách đã chỉnh vị trí số/chữ
+    if (o.numId !== undefined && el.dataset.lt) ind += ` w:left="${el.dataset.lt}" ${+(el.dataset.lh ?? 0) < 0 ? `w:firstLine="${-+el.dataset.lh!}"` : `w:hanging="${el.dataset.lh ?? 0}"`}`; // mục danh sách đã chỉnh vị trí số/chữ
     if (ind) x += `<w:ind${ind}/>`;
     if (el.getAttribute('data-csp')) x += '<w:contextualSpacing/>';
+    else if (el.tagName === 'LI' && o.style === 'ListParagraph') x += '<w:contextualSpacing w:val="0"/>'; // kiểu List Paragraph bỏ khoảng cách giữa các mục; mục đang hiện có khoảng cách thì ghi rõ
     const ta = st?.textAlign || el.getAttribute('align');
     if (ta) x += `<w:jc w:val="${ta === 'center' ? 'center' : ta === 'right' || ta === 'end' ? 'right' : ta === 'justify' ? 'both' : 'left'}"/>`;
     const ol = el.getAttribute('data-outline'); if (ol && !o.style?.startsWith('Heading')) x += `<w:outlineLvl w:val="${Math.max(0, Math.min(8, +ol - 1))}"/>`;
@@ -539,15 +541,46 @@ function styleLvlXml(k: number, l: FullLv, styleId: string | null, jc?: string):
   const text = l.fmt === 'bullet' ? l.sym || '•' : l.text;
   return `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${fmt}"/>${styleId ? `<w:pStyle w:val="${esc(styleId)}"/>` : ''}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${jc === 'right' || jc === 'center' ? jc : 'left'}"/><w:pPr><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hang)}"/></w:pPr></w:lvl>`;
 }
-/** Danh sách nhiều cấp cho kiểu có đánh số/dấu đầu dòng (cấp của kiểu + các cấp con khi đoạn Tăng thụt lề, như Word) */
-function styleNumIdFor(c: Ctx, styleId: string, n: StyleNum, p: StylePara): number {
+/** Danh sách nhiều cấp cho kiểu có đánh số/dấu đầu dòng (cấp của kiểu + các cấp con khi đoạn Tăng thụt lề, như Word). Nhiều kiểu cùng
+    một danh sách (Đề mục 1., 1.1., 1.1.1.) thì chung một w:abstractNum, mỗi kiểu nối đúng cấp của nó – tách riêng là mất số cấp trên */
+function styleNumIdFor(c: Ctx, sts: StyleDef[]): number {
   const absId = c.nextAbs++;
-  const base = n.lvl ?? 0;
-  const lv = numLevels(n, p).map((l, k) => styleLvlXml(k, l, k === base ? styleId : null, k === base ? n.jc : undefined));
+  const lvs = sts.map((s) => numLevels(s.para.num!, s.para)), at = (k: number) => sts.findIndex((s) => (s.para.num!.lvl ?? 0) === k);
+  const lv = lvs[0].map((l, k) => { const i = at(k); return i < 0 ? styleLvlXml(k, l, null) : styleLvlXml(k, lvs[i][k], sts[i].id, sts[i].para.num!.jc); });
   c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="multilevel"/>${lv.join('')}</w:abstractNum>`);
   const numId = c.nextNum++;
   c.nums.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="${absId}"/></w:num>`);
   return numId;
+}
+/** Sửa đánh số của kiểu trong tệp Word: vá ngay danh sách sẵn có (kiểu dạng số, mẫu số, số bắt đầu, căn số) để các kiểu khác cùng danh
+    sách vẫn đếm chung. null = danh sách không vá được */
+function patchStyleList(x: string, s: StyleDef, others: StyleDef[]): string | null {
+  const n = s.para.num!, base = n.lvl ?? 0;
+  const abs = new RegExp(`<w:num w:numId="${n.nid}"[^>]*>\\s*<w:abstractNumId w:val="(\\d+)"`).exec(x)?.[1]; if (!abs) return null;
+  const m = new RegExp(`<w:abstractNum\\b[^>]*w:abstractNumId="${abs}"[^>]*>[\\s\\S]*?</w:abstractNum>`).exec(x); if (!m || /<w:numStyleLink/.test(m[0])) return null;
+  let a = m[0];
+  const linked = new Set(others.filter((o) => o.id !== s.id && o.para.num && o.para.num.nid === n.nid).map((o) => o.para.num!.lvl ?? 0));
+  numLevels(n, s.para).forEach((l, k) => {
+    if (k !== base && (linked.has(k) || !n.lv?.[k])) return;
+    const re = new RegExp(`<w:lvl\\b[^>]*w:ilvl="${k}"[^>]*>[\\s\\S]*?</w:lvl>`), o = re.exec(a)?.[0]; if (!o) return;
+    const f = styleLvlXml(k, l, k === base ? s.id : null, k === base ? n.jc : undefined);
+    const tag = (y: string, t: string) => new RegExp(`<w:${t}\\b[^>]*/>`).exec(y)?.[0] ?? '';
+    if (['start', 'numFmt', 'lvlText', 'lvlJc'].every((t) => /w:val="([^"]*)"/.exec(tag(o, t))?.[1] === /w:val="([^"]*)"/.exec(tag(f, t))?.[1])) return;
+    let y = f;
+    if (l.fmt !== 'bullet' && tag(o, 'numFmt') && !/w:val="bullet"/.test(tag(o, 'numFmt'))) { y = o; for (const t of ['start', 'numFmt', 'lvlText', 'lvlJc']) if (tag(y, t)) y = y.replace(tag(y, t), () => tag(f, t)); }
+    a = a.replace(o, () => y);
+  });
+  return x.replace(m[0], () => a);
+}
+/** Ngắt trang vừa chèn: đặt vào cuối đoạn đứng trước như Word – để thành đoạn riêng thì mở lại có thêm một dòng trống trước chỗ ngắt */
+const NEW_BRK = '<w:p><w:r><w:br w:type="page" /></w:r></w:p>', BRK = '<w:r><w:br w:type="page"/></w:r>';
+function joinNewBrk(x: string): string {
+  const s = x.split(NEW_BRK); let o = s[0];
+  for (let i = 1; i < s.length; i++) {
+    const p = o.endsWith('</w:p>') ? o.slice(Math.max(o.lastIndexOf('<w:p>'), o.lastIndexOf('<w:p '))) : '';
+    o = (p && !/<w:sectPr[\s>]|<w:br w:type="page"/.test(p) ? `${o.slice(0, -6)}${BRK}</w:p>` : `${o}<w:p>${BRK}</w:p>`) + s[i];
+  }
+  return o;
 }
 const headOpts = (c: Ctx, el: HTMLElement): { numId?: number; ilvl?: number } => {
   // đề mục đánh số theo danh sách riêng của tệp (numPr tại đoạn) → ghi lại đúng numPr gốc
@@ -856,7 +889,7 @@ function blockXml(c: Ctx, el: HTMLElement, out: string[], inh: RunFmt = {}) {
   if (tag === 'ol' || tag === 'ul') { listXml(c, el, out, undefined, 0, inh); return; }
   if (el.classList.contains('brk')) {
     const kind = el.getAttribute('data-brk') ?? 'page';
-    if (kind === 'page') { out.push(keepAs(oxOf(el, 'p'), '<w:p><w:r><w:br w:type="page"/></w:r></w:p>')); return; }
+    if (kind === 'page') { const k = oxOf(el, 'p'); out.push(k ? keepAs(k, '<w:p><w:r><w:br w:type="page"/></w:r></w:p>') : NEW_BRK); return; }
     if (kind === 'col') { out.push(keepAs(oxOf(el, 'p'), '<w:p><w:r><w:br w:type="column"/></w:r></w:p>')); return; }
     const pre = c.secXml?.[c.secI ?? 0], same = c.secSame?.[c.secI ?? 0];
     c.secI = (c.secI ?? 0) + 1;
@@ -1092,20 +1125,20 @@ function stylesXml(c: Ctx): string {
   const d = c.m.html ? undefined : undefined; void d;
   const font = (c.m as unknown as { defaults?: { font: string; size: number; before: number; after: number; lh: number } }).defaults ?? { font: 'Times New Roman', size: 13, before: 0, after: 6, lh: 1.15 };
   const sz = Math.round(font.size * 2);
-  const H = (n: number, size: number, extra = '') => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${n === 1 ? 240 : 120}" w:after="60"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:bCs/>${extra}<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr></w:style>`;
-  const TOC = (n: number) => `<w:style w:type="paragraph" w:styleId="TOC${n}"><w:name w:val="toc ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="${(n - 1) * 283}"/></w:pPr></w:style>`;
+  const H = (n: number, size: number, extra = '') => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${n === 1 ? 240 : 120}" w:after="60"/><w:ind w:firstLine="0"/><w:jc w:val="left"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:bCs/>${extra}<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr></w:style>`;
+  const TOC = (n: number) => `<w:style w:type="paragraph" w:styleId="TOC${n}"><w:name w:val="toc ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="${(n - 1) * 283}" w:firstLine="0"/></w:pPr></w:style>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles ${NS_DECL}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${esc(font.font)}" w:hAnsi="${esc(font.font)}" w:cs="${esc(font.font)}" w:eastAsia="${esc(font.font)}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/><w:lang w:val="vi-VN" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="${ptToTw(font.before)}" w:after="${ptToTw(font.after)}" w:line="${Math.round(font.lh * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="240"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="240"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style>
 ${H(1, 16)}${H(2, 14)}${H(3, 13, '<w:i/><w:iCs/>')}${H(4, 13, '<w:i/><w:iCs/>')}${H(5, 13)}${H(6, 13, '<w:i/><w:iCs/>')}${H(7, 13, '<w:i/><w:iCs/>')}${H(8, 13, '<w:i/><w:iCs/>')}${H(9, 13, '<w:i/><w:iCs/>')}
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="200"/><w:jc w:val="center"/></w:pPr><w:rPr><w:i/><w:iCs/><w:sz w:val="${sz - 2}"/><w:szCs w:val="${sz - 2}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="29"/><w:qFormat/><w:pPr><w:spacing w:before="200" w:after="160"/><w:ind w:left="864" w:right="864"/></w:pPr><w:rPr><w:i/><w:iCs/><w:color w:val="404040"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:ind w:left="720" w:firstLine="0"/><w:contextualSpacing/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Heading1"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style>
 ${TOC(1)}${TOC(2)}${TOC(3)}${TOC(4)}${TOC(5)}${TOC(6)}
-<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="CommentText"><w:name w:val="annotation text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
@@ -1135,7 +1168,8 @@ function ensureStyles(orig: string, c: Ctx, docXml: string): string {
 
 /** out: (tùy chọn) nhận sectPr cuối + chữ ký đầu/chân trang của tệp vừa ghi – tệp vừa lưu thành bản gốc cho lần lưu sau
     (đầu/chân trang không sửa tiếp thì giữ nguyên phần đã ghi, không dựng lại) */
-export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?: string }): Promise<Uint8Array> {
+export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0?: string; objs?: Record<string, string> }): Promise<Uint8Array> {
+  const m = { ...m0 };
   const zip = m.keep ? await JSZip.loadAsync(m.keep) : new JSZip();
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const docPart = 'word/document.xml';
@@ -1160,6 +1194,14 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   if (!m.keep) rels.push({ id: 'rId1', type: REL('styles'), target: 'styles.xml' }, { id: 'rId2', type: REL('settings'), target: 'settings.xml' }, { id: 'rId3', type: REL('fontTable'), target: 'fontTable.xml' });
   { const so = await text('word/settings.xml'); const mm = so?.match(/w:name="compatibilityMode"[^>]*?w:val="(\d+)"/) ?? so?.match(/w:val="(\d+)"[^>]*?w:name="compatibilityMode"/); c.compat = so ? (mm ? +mm[1] : 0) : 15; }
   c.nextRel = rels.length + 1;
+  // đối tượng dán từ tài liệu khác: chép phần nó cần sang gói này
+  const carryCt = new Map<string, string>();
+  if (m.xsrc && m.objs) {
+    const o = await carryObjs(m.objs, m.xsrc, m.html + (m.cover ?? ''), {
+      has: (p) => !!zip.file(p), put: (p, d, t) => { zip.file(p, d, { createFolders: false }); if (t) carryCt.set('/' + p, t); }, rel: (t, g, x) => addRel(c, t, g, x),
+    });
+    if (o) { m.objs = o; if (out) out.objs = o; }
+  }
 
   // --- thân ---
   const body: string[] = [];
@@ -1263,6 +1305,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
     content = fixBookmarks(resolveKeep(body.join(''), src.base, raw, (globalThis as { __keepStat?: Record<string, [number, number]> }).__keepStat, styleDirty));
   } else { bodyXml(c, m.html, body); content = stripMarks(body.join('')); }
   if (!content) content = '<w:p/>';
+  content = joinNewBrk(content);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${root}${lead}<w:body>${content}${finalSect}</w:body></w:document>`;
   // phần đầu/chân trang không còn section nào tham chiếu (đã thay bằng phần mới) → bỏ khỏi gói
   // (sectPr gốc tách riêng có thể mang tiền tố khác r:, vd. ns1:id)
@@ -1300,11 +1343,23 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   }
   // --- đánh số theo kiểu (Sửa kiểu › Đánh số): mỗi kiểu một danh sách một cấp ---
   const styleNums: Record<string, number> = {};
-  for (const st of m.styles ?? []) if (st.mod && st.para.num) styleNums[st.id] = styleNumIdFor(c, st.id, st.para.num, st.para);
+  let numX0 = numberingXml, numPatched = false;
+  const fresh = new Map<string, StyleDef[]>();
+  for (const st of m.styles ?? []) {
+    const n = st.mod ? st.para.num : undefined; if (!n) continue;
+    if (n.nid && numX0 && c.existingNums.has(n.nid)) {
+      const x = n.sig === numKey(n) ? numX0 : patchStyleList(numX0, st, m.styles ?? []);
+      if (x !== null) { if (x !== numX0) { numX0 = x; numPatched = true; } styleNums[st.id] = +n.nid; continue; }
+    }
+    // cùng danh sách và khác cấp → chung một danh sách
+    let k = n.list ?? 'ps:' + st.id; while (fresh.get(k)?.some((o) => (o.para.num!.lvl ?? 0) === (n.lvl ?? 0))) k += '+';
+    fresh.set(k, [...(fresh.get(k) ?? []), st]);
+  }
+  for (const g of fresh.values()) { const id = styleNumIdFor(c, g); for (const st of g) styleNums[st.id] = id; }
   // --- đánh số ---
-  if (c.nums.length || !numberingXml) {
+  if (c.nums.length || !numberingXml || numPatched) {
     if (numberingXml) {
-      let x = numberingXml;
+      let x = numX0!;
       // abstractNum phải đứng trước num
       const firstNum = x.indexOf('<w:num ');
       x = firstNum >= 0 ? x.slice(0, firstNum) + c.absNums.join('') + x.slice(firstNum) : x.replace(/<\/w:numbering>\s*$/, c.absNums.join('') + '</w:numbering>');
@@ -1371,6 +1426,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   if (ctOrig) { const d = parseXml(ctOrig); for (const e of Array.from(d.getElementsByTagName('Default'))) defaults.set(e.getAttribute('Extension')!.toLowerCase(), e.getAttribute('ContentType')!); for (const e of Array.from(d.getElementsByTagName('Override'))) overrides.set(e.getAttribute('PartName')!, e.getAttribute('ContentType')!); }
   defaults.set('rels', CT_DEF.rels); defaults.set('xml', CT_DEF.xml);
   for (const e of c.ctDefaults) defaults.set(e, CT_DEF[e]);
+  for (const [p, t] of carryCt) overrides.set(p, t);
   zip.forEach((p) => { const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); if (p.startsWith('word/media/') && CT_DEF[ext] && !defaults.has(ext)) defaults.set(ext, CT_DEF[ext]); });
   const ov = (p: string, t: string) => { if (zip.file(p)) overrides.set('/' + p, t); else overrides.delete('/' + p); };
   ov('word/document.xml', CT_OVR.document); ov('word/styles.xml', CT_OVR.styles); ov('word/settings.xml', CT_OVR.settings); ov('word/fontTable.xml', CT_OVR.fontTable);

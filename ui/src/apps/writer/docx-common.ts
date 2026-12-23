@@ -33,6 +33,7 @@ export interface DocxModel {
       Khác keep: keep đổi thành tệp vừa lưu sau mỗi lần lưu, src giữ suốt phiên mở */
   src?: DocxSrc;
   objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
+  xsrc?: Record<string, Uint8Array>; // đối tượng dán từ tài liệu khác: khóa → gói nguồn chứa phần mà XML trỏ tới (objs-carry.ts)
   hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
   hfRefs?: string; // XML các headerReference/footerReference gốc
   hfSig0?: string; // chữ ký đầu/chân trang + số trang của section cuối lúc mở tệp (sections.ts › secSig)
@@ -56,6 +57,8 @@ export interface DocxModel {
   defTab?: number;
   /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
   styles?: UserStyle[];
+  /** Mọi kiểu đoạn/ký tự có trong tệp (mã → tên), kể cả kiểu không hiện trong danh sách kiểu: dán từ tài liệu khác không được đè lên */
+  fileStyles?: Record<string, string>;
   /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */
   stylesDeleted?: string[];
   /** Nguồn trích dẫn (b:Sources trong customXml như Word), kiểu trích dẫn, phần customXml gốc chứa nguồn */

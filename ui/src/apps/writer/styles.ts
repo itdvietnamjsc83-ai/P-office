@@ -16,7 +16,15 @@ export type StyleNum = { kind: 'bullet' | 'number'; sym?: string;
   /** danh sách nhiều cấp của tệp Word dùng chung giữa nhiều kiểu: mã danh sách, cấp (0–8), mẫu số Word (%1.%2.), định dạng/bắt đầu từng cấp */
   list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[];
   /** căn số như w:lvlJc của Word: phải = số kết thúc tại vị trí dòng đầu, giữa = số nằm giữa vị trí đó (không ghi = trái) */
-  jc?: 'right' | 'center' };
+  jc?: 'right' | 'center';
+  /** số danh sách (w:numId) của kiểu trong tệp đang mở và dấu của định nghĩa lúc đọc (numKey): đánh số chưa sửa thì khi lưu vẫn trỏ đúng danh sách đó */
+  nid?: string; sig?: string };
+/** Dấu của một định nghĩa đánh số (không tính nid, sig) */
+export function numKey(n: StyleNum): string {
+  const s = JSON.stringify([n.kind, n.sym, n.fmt, n.before, n.after, n.start, n.list, n.lvl ?? 0, n.text, n.lv?.map((l) => (l ? [l.fmt, l.start, l.text, l.sym] : 0)), n.jc]);
+  let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0;
+  return s.length.toString(36) + h.toString(36);
+}
 /** Một cấp của đánh số theo kiểu (như một cấp của danh sách nhiều cấp trong Word): mẫu số %1.%2., ký hiệu dấu đầu dòng, thụt (cm) */
 export type NumLv = { fmt: string; start: number; text?: string; sym?: string; left?: number; hang?: number };
 /** Đơn vị: thụt lề cm (first < 0 = thụt treo), giãn cách pt, ls = bội số dòng theo Word (1 = một dòng), exact = khoảng cách dòng chính xác (pt).
