@@ -1386,7 +1386,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap') && !(r.classList.contains('hidr') && !r.getClientRects().length));
     if (!rows.length) return false;
     // hàng tiêu đề lặp lại: các hàng đầu bảng có mọi ô đánh dấu tiêu đề (w:tblHeader) hoặc nằm trong thead
-    let hn = 0; while (hn < rows.length && (rows[hn].parentElement?.tagName === 'THEAD' || (rows[hn].cells.length > 0 && Array.from(rows[hn].cells).every((c) => c.dataset.hdr === '1')))) hn++;
+    // (hàng không còn ô nào vì mọi ô gộp dọc từ hàng tiêu đề phía trên cũng thuộc khối tiêu đề – E-HSMT Chương V: tiêu đề 2 hàng gộp)
+    let hn = 0; while (hn < rows.length && (rows[hn].parentElement?.tagName === 'THEAD' || ((hn > 0 || rows[hn].cells.length > 0) && Array.from(rows[hn].cells).every((c) => c.dataset.hdr === '1')))) hn++;
     if (hn >= rows.length) hn = 0;
     const hdr = rows.slice(0, hn);
     // không ngắt giữa các hàng tiêu đề. Ngay sau hàng tiêu đề thì Word cho ngắt (đề mục "giữ với đoạn sau" + hàng tiêu đề ở cuối

@@ -138,4 +138,10 @@ describe('Quy tắc đọc DOCX từ chỗ xuống dòng của E-HSMT', () => {
     const x = await (await JSZip.loadAsync(await writeDocx({ ...d, html: d.html.replace('>ô 360<', '>ô đã sửa<') }))).file('word/document.xml')!.async('string');
     expect(x).toMatch(/w:tblpY="360"/);
   });
+  it('ngắt cột ở section một cột thành ngắt trang', async () => {
+    const d = await readDocx(await makeDocx('', '<w:p><w:r><w:t>trước</w:t></w:r></w:p><w:p><w:r><w:br w:type="column"/></w:r><w:r><w:t>Mẫu số 08</w:t></w:r></w:p>'));
+    const ed = dom(d.html);
+    expect(ed.querySelectorAll('.brk[data-brk="page"]').length).toBe(1);
+    expect(ed.querySelector('.brk')!.nextElementSibling!.textContent).toBe('Mẫu số 08');
+  });
 });

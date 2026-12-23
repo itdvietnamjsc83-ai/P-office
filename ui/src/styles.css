@@ -191,6 +191,9 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed h2 { font-size: 13.5pt; margin: 10px 0 4px; font-family: var(--hfont, inherit), serif; }
 .ed h3 { font-size: 13pt; font-style: italic; margin: 8px 0 4px; }
 .ed p { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
+/* mục danh sách cũng là đoạn kiểu Normal: căn lề theo Normal như Word (E-HSMT: Normal căn đều, mục đánh số trong ô bảng bị căn trái
+   nên xuống dòng khác Word) */
+.ed li { text-align: var(--palign, justify); }
 /* đề mục đánh số theo danh sách riêng đặt tại đoạn (numPr của tệp Word, số tính khi mở – data-snx) */
 .ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hang, 0px); margin-right: var(--hgap, .4em); text-indent: 0; }
 /* số căn phải/giữa (w:lvlJc): ô số rộng 0, số tràn sang trái (r) hoặc đều hai bên (c) vị trí dòng đầu; chữ bắt đầu sau một thụt treo */
