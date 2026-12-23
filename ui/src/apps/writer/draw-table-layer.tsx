@@ -1,6 +1,7 @@
 /* Lớp phủ Vẽ bảng / Tẩy (như Word): con trỏ bút chì / tẩy, kéo để vẽ khung bảng hoặc kẻ đường trong bảng, bấm đường kẻ để
    gộp ô. Esc hoặc bấm lại nút để thoát. Cuộn chuột vẫn cuộn tài liệu. */
 import { useEffect, useRef, useState } from 'react';
+import { wordTable } from './new-table';
 import { eraseAt, newDrawnTable, splitAtX, splitAtY } from './draw-table';
 
 const PENCIL = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#fff" stroke="#111" stroke-width="1.4"><path d="M3 21l1.2-4.6L16.6 4a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L7.6 19.8z"/><path d="M3 21l4.6-1.2" /></svg>')}") 2 22, crosshair`;
@@ -58,6 +59,7 @@ export function DrawTableLayer(p: {
       else if (Math.min(d.y0, y1) < br.top + br.height / 2) blk.before(t); else blk.after(t);
     } else root.appendChild(t);
     if (!(t.nextElementSibling && t.nextElementSibling.tagName === 'P')) { const pp = document.createElement('p'); pp.innerHTML = '<br>'; t.after(pp); }
+    wordTable(t);
     p.onChange();
   };
   const r = drag && { l: Math.min(drag.x0, drag.x1), t: Math.min(drag.y0, drag.y1), w: Math.abs(drag.x1 - drag.x0), h: Math.abs(drag.y1 - drag.y0) };

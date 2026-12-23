@@ -139,7 +139,8 @@ export function TablePropsDialog(p: {
   const nCol = useMemo(() => colCount(t), [t]);
   const colW0 = useMemo(() => colWidthsPx(t), [t]);
   const [tab, setTab] = useState<TPTab>(p.tab ?? 'table');
-  const [tv, setTv] = useState<TblV>(() => readTable(t));
+  const [tv0] = useState<TblV>(() => readTable(t));
+  const [tv, setTv] = useState<TblV>(tv0);
   const rows0 = useMemo(() => rows.map(readRow), [rows]);
   const [rv, setRv] = useState<RowV[]>(rows0);
   const cols0 = useMemo<ColV[]>(() => colW0.map((w) => ({ wOn: !!t.querySelector(':scope > colgroup') || rows.some((r) => !!r.cells[0]?.style.width), w: r2(w / PX_CM) })), [colW0, t, rows]);
@@ -168,6 +169,9 @@ export function TablePropsDialog(p: {
     const st = t.style;
     if (tv.wOn) st.width = tv.pct ? `${r2(tv.w)}%` : `${r2(tv.w * PT_CM)}pt`;
     else if (!t.querySelector(':scope > colgroup')) st.width = '';
+    // chỉ ghi lại vị trí khi có đổi: bấm OK mà không sửa gì thì bảng của tệp giữ nguyên (lề bảng nổi, độ lệch dọc, tblInd)
+    const posOf = (v: TblV) => JSON.stringify([v.align, v.ind, v.around, v.pos, v.dist]);
+    if (posOf(tv) !== posOf(tv0)) {
     st.float = '';
     if (tv.align === 'center') { st.marginLeft = 'auto'; st.marginRight = 'auto'; }
     else if (tv.align === 'right') { st.marginLeft = 'auto'; st.marginRight = ''; }
@@ -179,15 +183,16 @@ export function TablePropsDialog(p: {
       if (tv.pos === 'right') { st.float = 'right'; st.marginLeft = `${r2(tv.dist.l * PT_CM)}pt`; st.marginRight = ''; }
       else if (tv.pos === 'left') { st.float = 'left'; st.marginRight = `${r2(tv.dist.r * PT_CM)}pt`; }
     } else { delete t.dataset.float; delete t.dataset.fx; delete t.dataset.fd; st.marginTop = ''; st.marginBottom = ''; }
+    }
     const m0 = tableMargins(t);
-    if (JSON.stringify(m0) !== JSON.stringify(tv.cm) || t.dataset.cm) {
+    if (JSON.stringify(m0) !== JSON.stringify(tv.cm)) {
       t.dataset.cm = [tv.cm.t, tv.cm.l, tv.cm.b, tv.cm.r].map(cmToTw).join(',');
-      const pt = (cm: number) => `${r2(cm * PT_CM)}pt`, lr = (cm: number) => (cm ? `max(0px, ${pt(cm)} - .5px)` : '0pt');
-      st.setProperty('--cm', `${pt(tv.cm.t)} ${lr(tv.cm.r)} ${pt(tv.cm.b)} ${lr(tv.cm.l)}`);
+      const pt = (cm: number) => `${r2(cm * PT_CM)}pt`, lr = (cm: number, d = '') => (cm ? `max(0px, ${pt(cm)} - .5px${d})` : '0pt');
+      st.setProperty('--cm', `${pt(tv.cm.t)} ${lr(tv.cm.r, ' + .03px')} ${pt(tv.cm.b)} ${lr(tv.cm.l)}`);
     }
     if (tv.spOn && tv.sp > 0) { st.borderCollapse = 'separate'; st.borderSpacing = `${r2(tv.sp * PT_CM)}pt`; }
     else { st.borderSpacing = ''; if (st.borderCollapse === 'separate') st.borderCollapse = 'collapse'; }
-    if (tv.autofit) { t.removeAttribute('data-fixed'); t.dataset.autofit = '1'; } else { t.dataset.fixed = '1'; delete t.dataset.autofit; }
+    if (tv.autofit !== tv0.autofit) { if (tv.autofit) { t.removeAttribute('data-fixed'); t.dataset.autofit = '1'; } else { t.dataset.fixed = '1'; delete t.dataset.autofit; } }
     // ---- Hàng ----
     rows.forEach((r, i) => {
       const a = rv[i], b = rows0[i];
@@ -209,6 +214,13 @@ export function TablePropsDialog(p: {
       const idx = Array.from(new Set(cells.map(colIndex)));
       idx.forEach((i) => { const c = cells.find((x) => colIndex(x) === i)!; const n = c.colSpan || 1; const cur = ws.slice(i, i + n).reduce((a, b) => a + b, 0) || 1; for (let k = 0; k < n; k++) ws[i + k] = (ws[i + k] * cellV.w * PX_CM) / cur; });
       wChanged = true;
+    }
+    // đổi độ rộng cả bảng: các cột co giãn theo tỉ lệ (lưới cột đang ghi rõ bề rộng nên chỉ đổi width của bảng thì màn hình không đổi)
+    else if (tv.wOn && tv.w > 0 && (!tv0.wOn || tv.pct !== tv0.pct || Math.abs(tv.w - tv0.w) > 0.005)) {
+      const cur = ws.reduce((a, b) => a + b, 0) || 1, box = t.parentElement ? getComputedStyle(t.parentElement) : null;
+      const textW = box ? t.parentElement!.clientWidth - (parseFloat(box.paddingLeft) || 0) - (parseFloat(box.paddingRight) || 0) : cur;
+      const want = tv.pct ? (textW * tv.w) / 100 : tv.w * PX_CM, w0 = st.width;
+      setColWidths(t, ws.map((w) => (w * want) / cur)); st.width = w0;
     }
     if (wChanged) { ws = ws.map((w) => Math.max(8, w)); setColWidths(t, ws); if (tv.wOn && !tv.pct) st.width = r2(ws.reduce((a, b) => a + b, 0)) + 'px'; }
     // ---- Ô ----

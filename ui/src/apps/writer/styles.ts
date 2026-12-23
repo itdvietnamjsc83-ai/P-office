@@ -11,7 +11,8 @@ export type StyleFont = {
 };
 export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'left'; style: 'solid' | 'double' | 'dashed' | 'dotted'; width: number; color: string };
 /** Đánh số/dấu đầu dòng gắn với kiểu (như Format › Numbering của Word) */
-export type StyleNum = { kind: 'bullet' | 'number'; sym?: string; fmt?: string; before?: string; after?: string; start?: number;
+export type StyleNum = { kind: 'bullet' | 'number'; sym?: string;
+  /** dấu đầu dòng dùng phông Symbol (mặc định của Word): phông cao hơn Times nên dòng đầu đoạn cao thêm */ tall?: boolean; fmt?: string; before?: string; after?: string; start?: number;
   /** danh sách nhiều cấp của tệp Word dùng chung giữa nhiều kiểu: mã danh sách, cấp (0–8), mẫu số Word (%1.%2.), định dạng/bắt đầu từng cấp */
   list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[];
   /** căn số như w:lvlJc của Word: phải = số kết thúc tại vị trí dòng đầu, giữa = số nằm giữa vị trí đó (không ghi = trái) */
@@ -220,6 +221,7 @@ export function styleCss(user: StyleDef[]): string {
     // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
     const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
     out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};${numBox(hang, p.num.jc)}}`);
+    if (p.num.tall) out.push(`${R} ${sel}:not(li,[data-nonum],[data-nlvl]){padding-top:${(0.0675 * (effective(id, all)?.para.ls ?? 1.1)).toFixed(4)}em}`);
   };
   for (const s of all) {
     if (s.builtin) {

@@ -384,6 +384,13 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && styleNum && styleNum !== '0') { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
   // đoạn tự đặt numPr: thụt lề theo thứ tự của Word – kiểu < cấp danh sách < đoạn (từng thuộc tính)
   if (ownNum && ownNum !== '0' && p.numId === ownNum) { const lv = c.nums.get(ownNum)?.[p.ilvl]; if (lv?.ind) { applyInd(lv.ind, p); applyInd(kid(pPr, 'ind'), p); } }
+  // kiểu KHÔNG dựa trên Normal (không có w:basedOn, vd. "table of figures" của Tập 3): Word lấy phần còn thiếu ở mặc định tài liệu –
+  // dòng đơn, không khoảng trước/sau, không thụt, căn trái – chứ không phải của Normal (biến tài liệu)
+  if (styleId && st.length && !st.some((x) => x.id === defaultParaStyle(c))) {
+    const dd: ParaInfo = { css: { 'margin-top': '0pt', 'margin-bottom': '0pt', 'line-height': lhCss(1), 'text-indent': '0pt', 'text-align': 'left' }, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+    applyPPr(c.defPPr, dd);
+    for (const k of ['margin-top', 'margin-bottom', 'line-height', 'text-indent', 'text-align']) if (p.css[k] === undefined) p.css[k] = dd.css[k];
+  }
   // bỏ giá trị trùng với mặc định của Normal (đã đưa vào biến tài liệu)
   const norm = chain(c, defaultParaStyle(c));
   const nd: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
@@ -496,7 +503,7 @@ const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] =>
 const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
-  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}) };
+  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
   const [before, after] = (l.text || '%1.').split(/%\d/);
   const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
   const all = c.nums.get(n!.numId) ?? [];
@@ -1160,6 +1167,12 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const mark = kid(pPr, 'rPr');
     if (mark) {
       const keep = Array.from(mark.children).filter((k) => !['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'].includes(k.localName));
+      // dấu đoạn thêm/xóa có theo dõi (Enter, gộp đoạn): writer/track.ts
+      const rv = kid(mark, 'ins') ?? kid(mark, 'moveTo') ?? kid(mark, 'del') ?? kid(mark, 'moveFrom');
+      if (rv && parts.length === 1) {
+        const au = at(rv, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1);
+        info.attrs['data-pm'] = rv.localName === 'ins' || rv.localName === 'moveTo' ? 'ins' : 'del'; info.attrs['data-pma'] = au; info.attrs['data-pmt'] = (at(rv, 'date') ?? '').slice(0, 16);
+      }
       if (keep.length) info.attrs['data-mrpr'] = keep.map(ser).join('').replace(/ xmlns:w="[^"]*"/g, '');
       // đoạn trống có dấu đoạn ẩn (w:vanish): Word không hiện, không chiếm dòng – vẫn đếm số danh sách (thường dùng để nhảy số đề mục)
       if (!inner && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');
@@ -2086,7 +2099,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   return {
     ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
     fnOpts: c.fnOrder.length ? fnOptsOf(c, settings, body) : undefined,
-    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
+    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,

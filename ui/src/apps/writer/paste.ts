@@ -67,3 +67,20 @@ export function cleanPastedHtml(html: string): string {
   body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li').forEach((p) => { if (!(p.textContent ?? '').replace(/\u00a0/g, '').trim() && !p.querySelector('img, br, table')) p.innerHTML = '<br>'; });
   return body.innerHTML.replace(/\r?\n/g, ' ');
 }
+
+const escTx = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** chữ thường trên bảng tạm → HTML: một dòng chèn nội dòng, nhiều dòng thành nhiều đoạn */
+export function textToHtml(tx: string): string {
+  const ls = tx.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(escTx);
+  return ls.length < 2 ? ls[0] : ls.map((l) => `<p>${l || '<br>'}</p>`).join('');
+}
+/** HTML của nguồn khác Office chèn bằng mã riêng (không qua trình duyệt): lấy phần đã chép, bỏ mã chạy được */
+export function pastedBody(html: string): string {
+  const a = html.indexOf('<!--StartFragment-->'), b = html.indexOf('<!--EndFragment-->');
+  const body = new DOMParser().parseFromString(`<!doctype html><body>${a >= 0 && b > a ? html.slice(a + 20, b) : html}</body>`, 'text/html').body;
+  body.querySelectorAll('script, style, meta, link, title, iframe, object, embed, base, form').forEach((e) => e.remove());
+  body.querySelectorAll('*').forEach((e) => {
+    for (const x of Array.from(e.attributes)) if (/^on/i.test(x.name) || x.name === 'srcdoc' || (/^(href|src|xlink:href|action|formaction)$/i.test(x.name) && /^\s*(javascript|vbscript|data:text)/i.test(x.value.replace(/[\u0000-\u0020]/g, '')))) e.removeAttribute(x.name);
+  });
+  return body.innerHTML;
+}

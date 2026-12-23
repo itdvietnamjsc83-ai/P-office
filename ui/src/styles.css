@@ -724,6 +724,8 @@ body.dlg-dragging iframe { pointer-events: none; }
 .body-sec.flat .body-flow { box-shadow: none; background: transparent; }
 
 /* tác giả theo dõi thay đổi */
+/* chữ có màu riêng trong tệp cũng hiện màu người sửa */
+.doc.markup-all:not(.hide-insdel) :is(ins, del).tc * { color: inherit !important; }
 ins.tc.au-1, del.tc.au-1, .au-1 { color: #1d4ed8; }
 ins.tc.au-2, del.tc.au-2, .au-2 { color: #15803d; }
 ins.tc.au-3, del.tc.au-3, .au-3 { color: #7c3aed; }
@@ -1326,11 +1328,16 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 /* đoạn bật contextualSpacing kề đoạn cùng kiểu không bật: bỏ khoảng cách cả hai bên (layout.ts markCtxNeighbors) */
 .ed [data-cspz~="t"]:not([data-push]) { margin-top: 0 !important; }
 .ed [data-cspz~="b"] { margin-bottom: 0 !important; }
-.ed [data-tbc] { clear: both; }
+.ed [data-tbc], .ed [data-flc] { clear: both; }
+/* bảng bao chữ: các đoạn (position: relative) phủ hết bề rộng nên che bảng, bấm vào ô không trúng */
+.ed > table[style*="float"] { position: relative; z-index: 1; }
 .ed li[data-csp="1"]:has(+ li[data-csp="1"]), .ed p[data-csp="1"]:has(+ p[data-csp="1"]) { margin-bottom: 0 !important; } /* kiểu riêng (data-csp = tên kiểu): luật sinh trong layout.ts syncCspRules */
 .ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
+/* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96) */
+.ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
+.ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:last-of-type:not(:has(~ :is(table, ul, ol))) { margin-bottom: 0 !important; }
 /* bảng rộng 100 % của tệp Word: bù chênh giữa viền vẽ 1 px và viền thật của Word (docx-read --wfix); đổi bề rộng bảng thì thôi áp */
 .ed table[style*="--wfix"]:is([style*="width:100%"], [style*="width: 100%"]):not([style*="max-width"]) { min-width: calc(100% + var(--wfix)); }
 .ed .fld { background: #eef2ff; border-radius: 2px; }

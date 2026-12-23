@@ -4,7 +4,7 @@
    - bấm dải mép trái bên trong ô → chọn ô đó; bấm đúp → chọn cả hàng
    - vùng bôi đen đi từ ngoài bảng vào bảng (hoặc phủ cả bảng) → tô trọn các hàng nó chạm tới (data-rsel, chỉ để hiển thị)
    ===================================================================== */
-import { clearCellSel, colCount, gridOf, insertColAt, insertRowAt, markCells, rowsOf, selectedCells } from './TableTools';
+import { gridWidths, clearCellSel, colCount, gridOf, insertColAt, insertRowAt, markCells, rowsOf, selectedCells } from './TableTools';
 
 type Cell = HTMLTableCellElement;
 const elOf = (n: Node | null) => (n ? (n.nodeType === 1 ? (n as HTMLElement) : n.parentElement) : null);
@@ -71,24 +71,39 @@ export function wholeLines(cells: Cell[]): 'row' | 'col' | null {
 
 /** Bảng chỉ gồm các ô đang chọn, để sao chép (HTML giữ định dạng ô; chữ thuần: cột cách bằng Tab, hàng xuống dòng) */
 export function cellsToClip(cells: Cell[]): { html: string; text: string } {
-  const src = tableOf(cells[0]);
+  const src = tableOf(cells[0]), all = rowsOf(src).every((r) => Array.from(r.cells).every((c) => cells.includes(c)));
   const t = src.cloneNode(false) as HTMLTableElement;
-  for (const a of Array.from(t.attributes)) if (a.name !== 'class' && a.name !== 'style') t.removeAttribute(a.name);
-  for (const k of ['margin', 'float', 'width', 'table-layout']) t.style.removeProperty(k);
+  // giữ mọi thuộc tính của bảng (lề ô, kiểu bảng, bảng nổi, văn bản thay thế…), trừ mã nối với XML gốc của chính bảng đó
+  const DROP = /^(data-ox\w*|data-rsel|data-push|data-omt|data-zz|id)$/;
+  for (const a of Array.from(t.attributes)) if (DROP.test(a.name)) t.removeAttribute(a.name);
+  if (src.dataset.push) t.style.marginTop = src.dataset.omt ?? '';
+  if (!all) { for (const k of ['margin', 'float', 'width', 'table-layout']) t.style.removeProperty(k); delete t.dataset.float; delete t.dataset.indb; }
   t.dataset.poCells = wholeLines(cells) === 'row' ? 'rows' : 'part'; // cách dán vào bảng khác (pasteCells)
+  // lưới cột: chép cả bảng thì y như bảng gốc; một phần thì theo bề rộng đang hiện
+  const g0 = src.querySelector(':scope > colgroup'), wsAll = gridWidths(src), ps = gridOf(src).pos;
+  if (all && g0) t.appendChild(g0.cloneNode(true));
+  else {
+    const b = cells.map((c) => ps.get(c)).filter((x) => !!x), c0 = Math.min(...b.map((x) => x!.c0)), c1 = Math.max(...b.map((x) => x!.c1));
+    const ws = wsAll.slice(c0, c1 + 1), cg = t.appendChild(document.createElement('colgroup'));
+    ws.forEach((w) => { const c = document.createElement('col'); c.style.width = Math.round(w * 75) / 100 + 'pt'; cg.appendChild(c); });
+    if (!all) { t.style.width = Math.round(ws.reduce((x, y) => x + y, 0) * 75) / 100 + 'pt'; t.style.tableLayout = 'fixed'; }
+  }
   const tb = t.appendChild(document.createElement('tbody'));
   const lines: string[] = [];
   for (const row of rowsOf(src)) {
     const cs = Array.from(row.cells).filter((c) => cells.includes(c));
     if (!cs.length) continue;
-    const tr = tb.appendChild(document.createElement('tr'));
+    const tr = tb.appendChild(row.cloneNode(false) as HTMLTableRowElement);
+    for (const a of Array.from(tr.attributes)) if (DROP.test(a.name)) tr.removeAttribute(a.name);
     for (const c of cs) {
       const st = getComputedStyle(c);
       const n = c.cloneNode(true) as HTMLElement;
       n.classList.remove('tsel'); if (!n.className) n.removeAttribute('class');
       n.querySelectorAll('.pg-gap').forEach((x) => x.remove());
       n.querySelectorAll<HTMLElement>('[data-push]').forEach((x) => { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; });
-      n.style.width = c.offsetWidth + 'px';
+      [n, ...Array.from(n.querySelectorAll('*'))].forEach((x) => { for (const a of Array.from(x.attributes)) if (/^data-(ox\w*|rsel)$/.test(a.name)) x.removeAttribute(a.name); });
+      delete n.dataset.pgva;
+      if (!n.style.width) n.style.width = Math.round(c.offsetWidth * 75) / 100 + 'pt';
       if (cssShown(st.backgroundColor)) n.style.backgroundColor = st.backgroundColor;
       for (const sd of ['top', 'right', 'bottom', 'left']) n.style.setProperty(`border-${sd}`, st.getPropertyValue(`border-${sd}`));
       tr.appendChild(n);
@@ -233,11 +248,44 @@ export function installCellSelect(host: HTMLElement, o: Opts): () => void {
 }
 
 /* ---------- dán vùng ô ---------- */
+/** HTML ở bộ nhớ tạm có thể do trang web khác đặt vào: bỏ mã chạy được trước khi đưa thẳng vào tài liệu */
+function stripActive(root: HTMLElement) {
+  root.querySelectorAll('script, style, iframe, object, embed, link, meta, base, form').forEach((x) => x.remove());
+  [root, ...Array.from(root.querySelectorAll('*'))].forEach((x) => {
+    for (const a of Array.from(x.attributes)) if (/^on/i.test(a.name) || a.name === 'srcdoc' || (/^(href|src|action|xlink:href|formaction)$/i.test(a.name) && /^\s*(javascript|vbscript|data:text)/i.test(a.value))) x.removeAttribute(a.name);
+  });
+}
+/** Dán cả bảng (hoặc vùng ô) chép từ P.Office vào chỗ con trỏ nằm NGOÀI bảng: chèn thẳng như một khối, giữ đúng lưới cột, lề ô, hàng tiêu đề,
+ *  tùy chọn hàng (trình duyệt tự dán thì mất các thứ này). Trả về bảng vừa chèn; null = để dán như thường */
+export function pasteTableBlock(src: HTMLTableElement, r: Range, ed: HTMLElement): HTMLTableElement | null {
+  if (!src.dataset.poCells) return null;
+  const at = elOf(r.startContainer); let b: HTMLElement | null = at && ed.contains(at) ? at as HTMLElement : null;
+  while (b && b !== ed && b.parentElement !== ed) b = b.parentElement;
+  if (!b || b === ed || !/^(P|H[1-6])$/.test(b.tagName)) return null;
+  const t = document.importNode(src, true); delete t.dataset.poCells;
+  if (!r.collapsed) r.deleteContents();
+  if (!b.isConnected) return null;
+  const blank = (n: Node) => !(n.textContent ?? '').replace(/[\s\u200b]/g, '') && !(n as Element).querySelector?.('img, .kobj, .eq, .chart, .fld, sup');
+  const head = document.createRange(); head.setStart(b, 0); head.setEnd(r.startContainer, r.startOffset);
+  const tail = document.createRange(); tail.setStart(r.startContainer, r.startOffset); tail.setEnd(b, b.childNodes.length);
+  if (blank(head.cloneContents())) b.before(t);
+  else {
+    const p = b.cloneNode(false) as HTMLElement; ['id', 'data-ox', 'data-push', 'data-omt'].forEach((k) => p.removeAttribute(k));
+    if (b.dataset.push) p.style.marginTop = b.dataset.omt ?? '';
+    const rest = blank(tail.cloneContents()) ? null : tail.extractContents();
+    if (rest) p.appendChild(rest); else p.innerHTML = '<br>';
+    // con trỏ ở cuối đoạn: bảng nằm ngay sau đoạn, dùng luôn đoạn kế tiếp làm chỗ đặt con trỏ
+    const nx = b.nextElementSibling;
+    if (rest || !nx || !/^(P|H[1-6]|UL|OL)$/.test(nx.tagName)) b.after(t, p); else b.after(t);
+  }
+  return t;
+}
 /** Bảng duy nhất trong HTML ở bộ nhớ tạm (không kèm chữ ngoài bảng); null nếu không phải vùng ô */
 export function clipTable(html: string): HTMLTableElement | null {
   const body = new DOMParser().parseFromString(html, 'text/html').body;
   const t = body.querySelector<HTMLTableElement>('table');
   if (!t) return null;
+  stripActive(body);
   const rest = body.cloneNode(true) as HTMLElement;
   rest.querySelector('table')!.remove();
   rest.querySelectorAll('style, meta, link, script, title').forEach((x) => x.remove());
