@@ -146,7 +146,7 @@ function untbq(b: HTMLElement) {
 }
 /** Gỡ phần dàn lề đối xứng trong các đoạn vắt qua trang chẵn/lẻ (mirrorBlocks): khối giữ chỗ .pg-mir và bề rộng nới thêm */
 export function clearMirror(root: ParentNode) {
-  const fix = (b: HTMLElement) => { b.style.width = ''; b.style.removeProperty('--mird'); delete b.dataset.mirw; };
+  const fix = (b: HTMLElement) => { b.style.width = ''; b.style.removeProperty('--mird'); b.style.removeProperty('--mirm'); delete b.dataset.mirw; };
   if ((root as HTMLElement).dataset?.mirw !== undefined) fix(root as HTMLElement);
   root.querySelectorAll<HTMLElement>('[data-mirw]').forEach(fix);
   root.querySelectorAll('.pg-mir').forEach((x) => x.remove());
@@ -162,6 +162,7 @@ const MIR_LEAF = 'p, li, h1, h2, h3, h4, h5, h6, .toc-row';
 export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) => number, pageAt: (y: number) => number) {
   if (!on) {
     if (ed.querySelector('[data-mirw], .pg-mir')) clearMirror(ed);
+    mirrorBorders(ed, [], shift, pageAt);
     for (const el of Array.from(ed.querySelectorAll<HTMLElement>('[style*="translate"]'))) if (el.style.translate) el.style.translate = '';
     return;
   }
@@ -169,12 +170,15 @@ export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) =>
   const yOf = (v: number) => (v - top0) / z;
   const setT = (el: HTMLElement, v: number) => { const t = Math.abs(v) < 0.01 ? '' : `${v}px 0`; if (el.style.translate !== t) el.style.translate = t; };
   const unsplit = (el: HTMLElement) => { if (el.dataset.mirw !== undefined || el.querySelector('.pg-mir')) clearMirror(el); };
+  const writes: (() => void)[] = [];
+  const mixT: HTMLTableElement[] = []; // bảng có hàng dời khác nhau: đường kẻ vẽ lại ở mirrorBorders
   /** đoạn lá: các phần ngăn bởi khoảng chia trang trong đoạn */
   const leaf = (el: HTMLElement, inh: number, r: DOMRect) => {
     const gaps = Array.from(el.querySelectorAll<HTMLElement>('.pg-gap')).filter((g) => !g.classList.contains('pg-mir') && g.tagName === 'SPAN' && g.closest(MIR_LEAF) === el);
     const a0 = shift(pageAt(yOf(r.top) + 1));
     const cs = gaps.length ? getComputedStyle(el) : null;
-    const plain = !!cs && !(parseFloat(cs.borderLeftWidth) || parseFloat(cs.borderRightWidth) || parseFloat(cs.borderTopWidth) || parseFloat(cs.borderBottomWidth)) && /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor) && !el.closest('td, th');
+    const plain = !!cs && !(parseFloat(cs.borderLeftWidth) || parseFloat(cs.borderRightWidth) || parseFloat(cs.borderTopWidth) || parseFloat(cs.borderBottomWidth)) && /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor);
+    const cell = plain ? el.closest<HTMLElement>('td, th') : null;
     const gr = plain ? gaps.map((g) => g.getBoundingClientRect()) : [];
     const sh = [a0, ...gr.map((q) => shift(pageAt(yOf(q.bottom) + 1)))];
     const lo = Math.min(...sh), hi = Math.max(...sh);
@@ -182,20 +186,27 @@ export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) =>
     const d = hi - lo, pt = parseFloat(cs!.paddingTop) || 0, pb = parseFloat(cs!.paddingBottom) || 0;
     // chiều cao từng phần (px chưa thu phóng): đỉnh vùng chữ → khoảng 1, sau khoảng i → khoảng i+1, … → đáy vùng chữ
     const hs = sh.map((_v, i) => ((i < gr.length ? gr[i].top : r.bottom - pb * z) - (i ? gr[i - 1].bottom : r.top + pt * z)) / z);
-    const sig = `${d.toFixed(2)}|${sh.map((v, i) => `${v > lo ? 'l' : 'r'}${hs[i].toFixed(1)}`).join(',')}`;
+    const sig = `${d.toFixed(2)}|${sh.map((v, i) => `${v > lo ? 'l' : 'r'}${hs[i].toFixed(1)}`).join(',')}${cell ? '|' + cell.clientWidth : ''}`;
     setT(el, lo - inh);
     if (el.dataset.mirw === sig && el.querySelectorAll('.pg-mir').length === sh.length) return;
     const w0 = el.dataset.mirw !== undefined ? parseFloat(cs!.width) - parseFloat(el.dataset.mirw) : parseFloat(cs!.width);
-    clearMirror(el);
-    el.style.width = (w0 + d).toFixed(3) + 'px'; el.dataset.mirw = sig;
-    // ảnh nội dòng rộng bằng vùng chữ (max-width:100%) phải tính theo bề rộng thật của đoạn, không theo bề rộng đã nới: nếu không ảnh
-    // không vừa cạnh khối giữ chỗ và rơi xuống dưới nó – sang hẳn trang sau nữa (Tập 7: hình 1 để trống cả trang 6)
-    el.style.setProperty('--mird', d.toFixed(3) + 'px');
-    sh.forEach((v, i) => {
-      const f = document.createElement('span');
-      f.className = 'pg-gap pg-mir'; f.contentEditable = 'false'; f.setAttribute('aria-hidden', 'true');
-      f.style.cssText = `float:${v > lo ? 'left' : 'right'};width:${d.toFixed(3)}px;height:${Math.max(0, hs[i] - 0.5).toFixed(2)}px;${i ? 'clear:both;' : ''}pointer-events:none`;
-      if (i) gaps[i - 1].after(f); else el.insertBefore(f, el.firstChild);
+    const mrg = !cell ? '' : el.dataset.mirw !== undefined ? el.style.getPropertyValue('--mirm') : cs!.marginRight;
+    // ghi sau khi đo xong mọi khối: ghi rồi đo xen kẽ thì mỗi hàng vắt qua trang bắt trình duyệt dựng lại cả bảng dài
+    writes.push(() => {
+      clearMirror(el);
+      if (parseFloat(mrg)) el.style.setProperty('--mirm', mrg); // trong ô: lề phải âm bù phần nới (styles.css), không thì bảng tự co giãn cột theo
+      // trong ô không ghi bề rộng: bảng tự co giãn cột (layout auto) lấy bề rộng ghi cứng làm bề rộng tối thiểu của cột
+      if (!cell) el.style.width = (w0 + d).toFixed(3) + 'px';
+      el.dataset.mirw = sig;
+      // ảnh nội dòng rộng bằng vùng chữ (max-width:100%) phải tính theo bề rộng thật của đoạn, không theo bề rộng đã nới: nếu không ảnh
+      // không vừa cạnh khối giữ chỗ và rơi xuống dưới nó – sang hẳn trang sau nữa (Tập 7: hình 1 để trống cả trang 6)
+      el.style.setProperty('--mird', d.toFixed(3) + 'px');
+      sh.forEach((v, i) => {
+        const f = document.createElement('span');
+        f.className = 'pg-gap pg-mir'; f.contentEditable = 'false'; f.setAttribute('aria-hidden', 'true');
+        f.style.cssText = `float:${v > lo ? 'left' : 'right'};width:${d.toFixed(3)}px;height:${Math.max(0, hs[i] - 0.5).toFixed(2)}px;${i ? 'clear:both;' : ''}pointer-events:none`;
+        if (i) gaps[i - 1].after(f); else el.insertBefore(f, el.firstChild);
+      });
     });
   };
   const place = (el: HTMLElement, inh: number) => {
@@ -207,7 +218,17 @@ export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) =>
     if (el instanceof HTMLTableElement) {
       // bảng dài qua nhiều trang: dời từng hàng theo trang của hàng đó (trang chẵn/lẻ xen nhau trong cùng một bảng)
       setT(el, mixed ? -inh : s0 - inh);
-      for (const row of Array.from(el.rows)) { if (row.classList.contains('pg-gap')) continue; setT(row, mixed ? shift(pageAt(yOf(row.getBoundingClientRect().top) + 1)) : 0); }
+      if (mixed) mixT.push(el);
+      for (const row of Array.from(el.rows)) {
+        if (row.classList.contains('pg-gap')) continue;
+        const q = mixed ? row.getBoundingClientRect() : null;
+        const a = q ? shift(pageAt(yOf(q.top) + 1)) : 0;
+        // hàng cao vắt qua trang: chữ ở phần sang trang dời theo trang của phần đó
+        let span = false; if (q && q.height > 2) { const p0 = pageAt(yOf(q.top) + 1), p1 = pageAt(yOf(q.bottom) - 1); for (let k = p0 + 1; k <= p1 && !span; k++) span = shift(k) !== a; }
+        setT(row, a);
+        if (span) { row.dataset.mirk = '1'; for (const c of Array.from(row.cells)) for (const b of Array.from(c.children)) if (b.matches('p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div:not(.pg-gap)')) place(b as HTMLElement, a); }
+        else if (row.dataset.mirk !== undefined) { delete row.dataset.mirk; row.querySelectorAll<HTMLElement>('[style*="translate"]').forEach((x) => { if (x.style.translate) x.style.translate = ''; }); if (row.querySelector('[data-mirw], .pg-mir')) clearMirror(row); }
+      }
       return;
     }
     if (!mixed) { if (el.dataset.mirk !== undefined) { delete el.dataset.mirk; for (const x of Array.from(el.querySelectorAll<HTMLElement>('[style*="translate"]'))) if (x.style.translate) x.style.translate = ''; } unsplit(el); if (el.querySelector('.pg-mir')) clearMirror(el); setT(el, s0 - inh); return; }
@@ -221,7 +242,108 @@ export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) =>
     for (const c of kids) place(c, own);
   };
   for (const c of Array.from(ed.children)) place(c as HTMLElement, 0);
+  writes.forEach((f) => f());
+  mirrorBorders(ed, mixT, shift, pageAt);
 }
+type Edge = { w: number; st: string; c: string } | null;
+const edgeCache = new WeakMap<HTMLElement, { k: string; e: Edge[] }>();
+/** Đường kẻ của bảng viền gộp do trình duyệt vẽ theo CẢ BẢNG, không dời theo từng hàng: chữ ở trang chẵn (lề đối xứng) dời sang một bên
+ *  còn đường kẻ đứng yên. Ở các hàng được dời (và hàng vắt qua hai trang lệch nhau) viền thật để trong suốt (tr[data-mb]), vẽ lại
+ *  bằng svg.pg-mbd nằm ngoài vùng soạn thảo, đúng độ dời của từng trang; hàng tiêu đề lặp lại ở lớp phủ dời theo trang của nó. */
+function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: number) => number, pageAt: (y: number) => number) {
+  const flow = ed.parentElement; if (!flow) return;
+  let svg = flow.querySelector<SVGSVGElement>(':scope > svg.pg-mbd');
+  const ovl = flow.querySelector<HTMLElement>(':scope > .pg-ovl');
+  const tset = new Set(tables.filter((t) => getComputedStyle(t).borderCollapse === 'collapse'));
+  ed.querySelectorAll<HTMLElement>('tr[data-mb]').forEach((x) => { if (!tset.has(x.closest('table')!)) delete x.dataset.mb; });
+  const own = (ovl ? Array.from(ovl.children) : []) as OvlEl[];
+  const z = zoomOf(ed), eTop = ed.getBoundingClientRect().top, fr = flow.getBoundingClientRect();
+  const Y = (v: number) => (v - eTop) / z, dY = (eTop - fr.top) / z, X = (v: number) => (v - fr.left) / z;
+  for (const o of own) {
+    if (o.classList.contains('pg-mask')) { const on = !!o.__t && tset.has(o.__t as HTMLTableElement); if (on) o.dataset.mb = '1'; else delete o.dataset.mb; continue; }
+    const v = o.__t && tables.includes(o.__t as HTMLTableElement) ? shift(pageAt((parseFloat(o.style.top) || 0) - dY + 1)) : 0;
+    const t = Math.abs(v) < 0.01 ? '' : `${v}px 0`; if (o.style.translate !== t) o.style.translate = t;
+  }
+  if (!tset.size) { svg?.remove(); return; }
+  /* chọn hàng cần vẽ lại, đọc viền (viền thật đang trong suốt thì gỡ dấu trước khi đọc, đọc gộp một lần) */
+  type Row = { row: HTMLTableRowElement; r: DOMRect; s: number; gap: boolean };
+  const todo: { t: HTMLTableElement; rows: Row[]; masks: OvlEl[] }[] = [];
+  const miss: HTMLElement[] = [], offRows = new Set<HTMLElement>();
+  const keyOf = (c: HTMLElement, t: HTMLElement) => `${c.style.cssText}|${c.className}|${(c.parentElement as HTMLTableRowElement).rowIndex}|${t.className}|${t.dataset.ts ?? ''}`;
+  for (const t of tset) {
+    const rows: Row[] = [];
+    for (const row of Array.from(t.rows)) {
+      const r = row.getBoundingClientRect(); if (!r.height) continue;
+      const gap = row.classList.contains('pg-gap');
+      const a = pageAt(Y(r.top) + (gap ? -1 : 1)), b = pageAt(Y(r.bottom) + (gap ? 1 : -1));
+      let any = false; for (let k = a; k <= b && !any; k++) any = Math.abs(shift(k)) > 0.01;
+      if (!any) { if (row.dataset.mb !== undefined) delete row.dataset.mb; continue; }
+      rows.push({ row, r, s: gap ? 0 : shift(a), gap });
+      for (const c of Array.from(row.cells)) if (edgeCache.get(c)?.k !== keyOf(c, t)) { miss.push(c); if (row.dataset.mb !== undefined) offRows.add(row); }
+    }
+    todo.push({ t, rows, masks: own.filter((o) => o.__t === t && o.classList.contains('pg-mask')) });
+  }
+  offRows.forEach((x) => delete x.dataset.mb);
+  const edge = (w: string, st: string, c: string): Edge => (parseFloat(w) > 0 && st !== 'none' && st !== 'hidden' && !/^(transparent|rgba\(\d+, \d+, \d+, 0\))$/.test(c) ? { w: parseFloat(w), st, c } : null);
+  for (const c of miss) {
+    const cs = getComputedStyle(c), t = c.closest('table')!;
+    edgeCache.set(c, { k: keyOf(c, t), e: [edge(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor), edge(cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor), edge(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor), edge(cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor)] });
+  }
+  /* gom đoạn thẳng theo kiểu nét; hai đoạn nối tiếp nhau trên cùng đường thì ghép */
+  const seg = new Map<string, Map<string, [number, number][]>>();
+  const put = (e: Edge, v: boolean, at: number, a: number, b: number) => {
+    if (!e || b - a < 0.05) return;
+    const k = `${Math.max(e.w, 1 / z).toFixed(3)}|${e.st}|${e.c}`, m = seg.get(k) ?? new Map<string, [number, number][]>();
+    seg.set(k, m);
+    const lk = (v ? 'v' : 'h') + at.toFixed(2), l = m.get(lk) ?? []; m.set(lk, l);
+    const p = l[l.length - 1];
+    if (p && a <= p[1] + 0.6 && a >= p[0] - 0.6) p[1] = Math.max(p[1], b); else l.push([a, b]);
+  };
+  for (const { t, rows, masks } of todo) {
+    const ms = masks.map((m) => { const y = (parseFloat(m.style.top) || 0) - dY; return { m, a: y, b: y + (parseFloat(m.style.height) || 0) }; }).sort((p, q) => p.a - q.a);
+    for (const { row, r, s, gap } of rows) for (const c of Array.from(row.cells)) {
+      const q = c.getBoundingClientRect(); if (!q.width) continue;
+      const [eT, eR, eB, eL] = edgeCache.get(c)!.e;
+      const x0 = X(q.left) - s, x1 = X(q.right) - s, y0 = Y(q.top), y1 = Y(q.bottom);
+      const hid = (y: number) => ms.some((m) => y > m.a - 0.3 && y < m.b + 0.3);
+      const hs = (e: Edge, y: number, pg: number) => { if (e && !hid(y)) { const d = shift(pg); put(e, false, y, x0 + d - e.w / 2, x1 + d + e.w / 2); } };
+      hs(eT, y0, pageAt(y0 + (gap ? -1 : 1))); hs(eB, y1, pageAt(y1 + (gap ? 1 : -1)));
+      if (gap || (!eL && !eR)) continue;
+      let y = y0;
+      const part = (a: number, b: number) => { if (b - a < 0.05) return; const d = shift(pageAt((a + b) / 2)); put(eL, true, x0 + d, a, b); put(eR, true, x1 + d, a, b); };
+      for (const m of ms) { if (m.b <= y || m.a >= y1) continue; part(y, m.a); y = Math.max(y, m.b + 1.5 / z); }
+      part(y, y1);
+      void r;
+    }
+    // hàng ngắt qua trang: viền dưới của phần trên, viền trên của phần dưới (mặt nạ của lớp phủ vẽ theo bảng chưa dời)
+    const tr = t.getBoundingClientRect(), ts = parseFloat(t.style.translate) || 0, w0 = X(tr.left) - ts, w1 = X(tr.right) - ts;
+    for (const { m, a, b } of ms) {
+      const e1 = edge(m.style.borderTopWidth, m.style.borderTopStyle, m.style.borderTopColor), e2 = edge(m.style.borderBottomWidth, m.style.borderBottomStyle, m.style.borderBottomColor);
+      const d1 = shift(pageAt(a - 1)), d2 = shift(pageAt(b + 1));
+      if (e1) put(e1, false, a + e1.w / 2, w0 + d1, w1 + d1);
+      if (e2) put(e2, false, b - e2.w / 2, w0 + d2, w1 + d2);
+    }
+    rows.forEach(({ row }) => { if (row.dataset.mb === undefined) row.dataset.mb = '1'; });
+  }
+  let html = '';
+  const n2 = (v: number) => +v.toFixed(2);
+  seg.forEach((m, k) => {
+    const [w, st, c] = k.split('|'); let d = '';
+    const wz = parseFloat(w), snap = (x: number) => (Math.round((x - wz / 2) * z + fr.left) - fr.left) / z + wz / 2; // nét dọc đặt đúng điểm ảnh như viền thật
+    m.forEach((l, at) => { const p = at[0] === 'v' ? snap(parseFloat(at.slice(1))) : parseFloat(at.slice(1)); for (const [a, b] of l) d += at[0] === 'v' ? `M${n2(p)} ${n2(a + dY)}V${n2(b + dY)}` : `M${n2(a)} ${n2(p + dY)}H${n2(b)}`; });
+    const W = parseFloat(w), dash = st === 'dashed' ? ` stroke-dasharray="${W * 3} ${W * 3}"` : st === 'dotted' ? ` stroke-dasharray="${W} ${W}"` : '';
+    html += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${W}"${dash}/>`;
+    if (st === 'double' && W >= 3) html += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${n2(W / 3)}"/>`;
+  });
+  if (!html) { svg?.remove(); return; }
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'pg-mbd'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('shape-rendering', 'crispEdges');
+  }
+  if (svg.parentNode !== flow || (ovl && svg.compareDocumentPosition(ovl) & Node.DOCUMENT_POSITION_FOLLOWING)) flow.appendChild(svg);
+  if (svgSrc.get(svg) !== html) { svg.innerHTML = html; svgSrc.set(svg, html); }
+}
+const svgSrc = new WeakMap<SVGSVGElement, string>();
 export function clearPagination(ed: HTMLElement) {
   clearMirror(ed);
   ed.parentElement?.querySelectorAll(':scope > .pg-ovl').forEach((x) => x.remove()); // lớp phủ bảng chạy qua trang
@@ -823,6 +945,27 @@ export function markHiddenMarks(root: ParentNode, roots?: HTMLElement[] | null) 
     }
   });
 }
+/** Đường lưới mờ (Xem › Đường lưới bảng) chỉ hiện ở cạnh THẬT SỰ không có viền: ô ghi "không viền" ở cạnh mà ô kề bên đã kẻ thì không
+ *  vẽ lưới (data-nb) – không thì vạch chấm chạy sát mọi đường kẻ. */
+export function markCoveredEdges(root: ParentNode, roots?: HTMLElement[] | null) {
+  const tabs = new Set<HTMLTableElement>();
+  within(root, roots, 'td[style*="none"], th[style*="none"]').forEach((c) => { const t = c.closest('table'); if (t) tabs.add(t); });
+  for (const t of tabs) {
+    const g: HTMLTableCellElement[][] = [];
+    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
+    const pos = new Map<HTMLTableCellElement, [number, number]>();
+    rows.forEach((r, y) => { let x = 0; g[y] ??= []; for (const c of Array.from(r.cells)) { while (g[y][x]) x++; pos.set(c, [y, x]); for (let i = 0; i < c.rowSpan && y + i < rows.length; i++) { g[y + i] ??= []; for (let j = 0; j < c.colSpan; j++) g[y + i][x + j] = c; } x += c.colSpan; } });
+    const has = (c: HTMLElement | undefined, k: 'Top' | 'Right' | 'Bottom' | 'Left') => { const v = c?.style[`border${k}Style`]; return !!v && v !== 'none' && v !== 'hidden'; };
+    pos.forEach(([y, x], c) => {
+      if (!/none/.test(c.getAttribute('style') ?? '')) { if (c.dataset.nb !== undefined) delete c.dataset.nb; return; }
+      const y2 = y + c.rowSpan, x2 = x + c.colSpan;
+      const all = (n: number, f: (i: number) => boolean) => { for (let i = 0; i < n; i++) if (!f(i)) return false; return true; };
+      const ok = (has(c, 'Top') || all(c.colSpan, (i) => has(g[y - 1]?.[x + i], 'Bottom'))) && (has(c, 'Bottom') || all(c.colSpan, (i) => has(g[y2]?.[x + i], 'Top')))
+        && (has(c, 'Left') || all(c.rowSpan, (i) => has(g[y + i]?.[x - 1], 'Right'))) && (has(c, 'Right') || all(c.rowSpan, (i) => has(g[y + i]?.[x2], 'Left')));
+      if (ok) { if (c.dataset.nb === undefined) c.dataset.nb = ''; } else if (c.dataset.nb !== undefined) delete c.dataset.nb;
+    });
+  }
+}
 /** đoạn/đề mục đánh số đang rỗng: số (::before) thả nổi để con trỏ nháy SAU số như Word (WebKit đặt con trỏ trước nội dung ::before của dòng rỗng) */
 export function markBlankNumbered(root: ParentNode, roots?: HTMLElement[] | null) {
   within(root, roots, ':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
@@ -1180,6 +1323,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markBlankNumbered(ed, roots);
   markSpaceRuns(ed, roots);
   markHiddenMarks(ed, roots);
+  markCoveredEdges(ed, roots);
   markCtxNeighbors(ed, roots);
   markTbClear(ed);
   layoutTabs(ed, null, roots);
@@ -1404,7 +1548,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     let cellNoFit = false; // có ô không giữ lại được dòng nào ở trang đầu của hàng
     const pages = new Set<number>();
     const cellMax = new Map<HTMLElement, number>(); // đáy chữ mới từng ô (tọa độ ảo)
-    const vaCells: HTMLElement[] = [], vpads: PlanOp[] = [];
+    const vaCells: HTMLElement[] = [], vpads: Extract<PlanOp, { kind: 'rpad' }>[] = [];
+    const vaFit: { op: Extract<PlanOp, { kind: 'rpad' }>; ci: number; top: number; ch: number; m1: number; mid: boolean }[] = [];
+    let pieceB = -Infinity; // đáy phần hàng ở lại trang đầu: theo dòng cuối còn ở lại của các ô bị ngắt
     const undoVa = () => { for (const c of vaCells) delete c.dataset.pgva; };
     const rowB0 = Y0(row) + shift + Hh(row);
     // cả hàng sang trang sau (whole): ô căn giữa/căn dưới giữ đúng chỗ của chữ trong hàng như khi chưa ngắt – đo TRƯỚC khi ép căn trên
@@ -1419,7 +1565,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       // Word: dòng ở lại trang chỉ khi cả lề dưới ô và viền dưới của hàng còn nằm trong lề trang (không cho vượt dù nửa điểm ảnh)
       const padB = (parseFloat(ccs.paddingBottom) || 0) + (parseFloat(ccs.borderBottomWidth) || 0) / 2;
       let cs = 0; // độ dời riêng của ô này
-      let cellFit = false, cellLines = 0;
+      let cellFit = false, cellLines = 0, cellBot = -Infinity;
       const owners = cellOwners(cell);
       // Word: ô căn giữa/căn dưới của hàng bị ngắt qua trang – nội dung vừa phần trang trên thì căn trong PHẦN ĐÓ (không căn theo cả
       // hàng trải hai trang); không vừa thì chạy như căn trên. Ép căn trên (data-pgva) rồi đệm đầu ô bằng khối float.
@@ -1440,7 +1586,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           // cộng lề trên đó vào khối đệm, không thì chữ cao hơn Word đúng bằng khoảng cách trước đoạn
           const m1 = owners.length ? Math.max(0, mt(owners[0])) : 0;
           const blk = listFirst(cell);
-          if (off > 0.3) { vpads.push({ kind: 'rpad', cell, height: blk ? off : off + m1, first: true, block: blk }); cs = off; }
+          if (off > 0.3) { const op = { kind: 'rpad' as const, cell, height: blk ? off : off + m1, first: true, block: blk }; vpads.push(op); vaFit.push({ op, ci, top: cTop + shift, ch, m1: blk ? 0 : m1, mid: va === 'middle' }); cs = off; }
         }
       }
       for (const ow of owners.length ? owners : [cell]) {
@@ -1463,8 +1609,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         // tạm (acc) tới khi biết chỗ ngắt.
         const wcOn = !!o.compat15 && ow !== cell && ow.dataset.wc !== '0';
         let seg0 = 0; // dòng đầu của phần đoạn nằm trên trang đang xét
-        let acc: [number, number, number][] = []; // [dòng, trang, đáy] chờ ghi nhận
-        const commit = (upTo: number) => { for (const [jj, pg, b] of acc) if (jj < upTo) { if (pg === pg0) { anyFit = true; cellFit = true; } newMax = Math.max(newMax, b); } acc = []; };
+        let acc: [number, number, number, number][] = []; // [dòng, trang, đáy] chờ ghi nhận
+        const commit = (upTo: number) => { for (const [jj, pg, b, ld] of acc) if (jj < upTo) { if (pg === pg0) { anyFit = true; cellFit = true; cellBot = Math.max(cellBot, b + ld); } newMax = Math.max(newMax, b); } acc = []; };
         cellLines += ls.length;
         for (let j = 0; j < ls.length; j++) {
           let L = ls[j];
@@ -1480,7 +1626,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           // trang 26: 43 dòng trong 2 hàng, lệch chưa tới 0,1 px – trừ đủ W_DRIFT thì dòng cuối vừa khít bị đẩy oan)
           const wDrift = Math.min((vb - G.top(pgL) - T(pgL)) * W_DRIFT, (pgL === rowPg.pg ? rowPg.n : 0) * ROW_DRIFT);
           // whole: mọi dòng còn ở trang đầu của hàng đều sang trang sau (hàng nằm trong ô gộp dọc, Word đưa cả hàng sang trang)
-          if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : -Math.min(slack, 2 * lead)) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb]); continue; }
+          if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : -Math.min(slack, 2 * lead)) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb, lead]); continue; }
           if (wcOn && j > seg0) {
             let kk = j;
             if (seg0 === 0 && j === 1) kk = 0; // chỉ dòng đầu ở lại: cả đoạn sang trang
@@ -1515,6 +1661,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         commit(Infinity);
       }
       if (cellLines && !cellFit) cellNoFit = true;
+      if (pend.some((x) => x.ci === ci && x.pg === pg0)) pieceB = Math.max(pieceB, cellBot);
     });
     // Word chỉ ngắt hàng khi MỌI ô có chữ đều giữ lại được ít nhất một dòng ở trang trên (sau khi xét dòng mồ côi/góa): một ô phải
     // sang trang trọn vẹn thì cả hàng sang trang – không để số thứ tự/ô một dòng ở lại một mình (PDF Word Phụ lục 2 trang 2–3)
@@ -1525,7 +1672,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     rowCut = true;
     pend.sort((a, b) => a.pg - b.pg || a.ci - b.ci);
     for (const x of pend) ops.push(x.op);
-    ops.push(...vpads);
+    // Word căn giữa/căn dưới trong phần hàng THẬT SỰ ở lại trang (cao theo dòng cuối còn ở lại của ô bị ngắt), không theo cả khoảng trống
+    // tới lề dưới: hàng để lại một dòng thì số thứ tự nằm ngang dòng đó (Tập 6 trang 24, hàng 19)
+    if (!whole && isFinite(pieceB)) for (const v of vaFit) {
+      const room = Math.max(0, pieceB - v.top - v.ch), off = v.mid ? room / 2 : room;
+      if (off + v.m1 < v.op.height) v.op.height = off > 0.3 ? off + v.m1 : 0;
+    }
+    ops.push(...vpads.filter((v) => v.height > 0));
     for (const pg of pages) { bands.push({ grp, table: t, row, pg, hdr: hdrH > 0, whole: whole && pg === pg0 }); if (hdrH > 0) reps.push({ table: t, hdr, pg: pg + 1 }); }
     shift += Math.max(0, newMax - oldMax); // hàng cao thêm theo ô dời nhiều nhất
     // Word: phần nối của hàng có chiều cao tối thiểu (trHeight atLeast) cao ít nhất bằng chiều cao đó (đo PDF Word Tập 3/6:
@@ -2279,6 +2432,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
       y1 = Math.max(y1, y);
     }
     const limit = G.top(b.pg) + G.h(b.pg) - B(b.pg);
+    if (b.row.dataset.mb !== undefined) delete b.row.dataset.mb; // viền đang trong suốt (mirrorBorders): đọc màu thật, dấu đặt lại ngay sau đó
     const c0 = b.row.cells[0]; const cs = c0 ? getComputedStyle(c0) : null;
     // cả hàng sang trang (hàng dưới ô gộp dọc): che từ đúng đường viền trên của hàng – viền đó thành viền dưới của bảng ở trang trước,
     // kẻ hết bề rộng bảng (dưới cả ô gộp) như Word
@@ -2309,6 +2463,8 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     const body = document.createElement('tbody');
     for (const row of r.hdr) {
       const c = row.cloneNode(true) as HTMLTableRowElement;
+      delete c.dataset.mb; delete c.dataset.mirk; c.style.translate = ''; clearMirror(c); // lề đối xứng: cả bản sao dời theo trang của nó (mirrorBorders)
+      c.querySelectorAll<HTMLElement>('[style*="translate"]').forEach((x) => { x.style.translate = ''; });
       c.querySelectorAll('.pg-gap').forEach((x) => x.remove());
       c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
       Array.from(c.cells).forEach((cell, i) => {
@@ -2320,11 +2476,12 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     // hàng tiêu đề có ô gộp ngang: bề rộng cột phải theo lưới cột của bảng gốc, không thì bố cục cố định chia đều các cột trong ô gộp
     // (Phụ lục 3 trang 8–14: hàng tiêu đề lặp lại lệch cột so với thân bảng)
     const cg0 = Array.from(r.table.children).find((k) => k.tagName === 'COLGROUP');
-    if (cg0) tb.appendChild(cg0.cloneNode(true));
-    else {
-      const full = Array.from(r.table.rows).find((x) => !x.classList.contains('pg-gap') && Array.from(x.cells).every((c) => c.colSpan === 1));
-      if (full && r.hdr.some((x) => Array.from(x.cells).some((c) => c.colSpan > 1))) { const g = document.createElement('colgroup'); Array.from(full.cells).forEach((c) => { const col = document.createElement('col'); col.style.width = c.getBoundingClientRect().width / z + 'px'; g.appendChild(col); }); tb.appendChild(g); }
-    }
+    const nc = Math.max(...r.hdr.map((x) => Array.from(x.cells).reduce((a, c) => a + c.colSpan, 0)));
+    // bề rộng đo từ một hàng đủ cột của bảng: bảng tự co giãn cột (layout auto) thì cột thật khác bề rộng ghi ở <col> – hàng tiêu đề lặp lại
+    // lệch khỏi thân bảng (BC KTKT trang 18)
+    const full = Array.from(r.table.rows).find((x) => !x.classList.contains('pg-gap') && x.cells.length === nc && Array.from(x.cells).every((c) => c.colSpan === 1) && x.getClientRects().length > 0);
+    if (full) { const g = document.createElement('colgroup'); Array.from(full.cells).forEach((c) => { const col = document.createElement('col'); col.style.width = c.getBoundingClientRect().width / z + 'px'; g.appendChild(col); }); tb.appendChild(g); }
+    else if (cg0) tb.appendChild(cg0.cloneNode(true));
     tb.appendChild(body);
     const tr = r.table.getBoundingClientRect();
     tb.style.position = 'absolute'; tb.style.left = (tr.left - edR.left) / z + 'px'; tb.style.top = y - eTop + 'px';

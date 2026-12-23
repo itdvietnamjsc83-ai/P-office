@@ -76,6 +76,7 @@ import {
 import { DrawTableLayer } from './writer/draw-table-layer';
 import { cellsToClip, clearCell, clipTable, installCellSelect, pasteCells, pasteTableBlock, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
 import { TableBorderDialog, TablePropsDialog, applyTableBorders, type TPTab } from './writer/table-props';
+import { blockNum, blockText, ensureAnchor, refreshXrefs, xrefDest, xrefValue, type XrefTarget, type XrefWhat } from './writer/xref';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
 import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
@@ -596,21 +597,50 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const goBookmark = (id: string) => { const a = bodyRef.current?.querySelector<HTMLElement>(`a.bm[id="${CSS.escape(id)}"]`); if (!a) return; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); const r = document.createRange(); r.setStartAfter(a); r.collapse(true); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); };
   const removeBookmark = (id: string) => { bodyRef.current?.querySelector(`a.bm[id="${CSS.escape(id)}"]`)?.remove(); afterChange(); };
   /** Mục tiêu tham chiếu: đề mục, chú thích (Bảng/Hình), dấu trang, chú thích cuối trang */
-  const xrefTargets = () => {
+  const xrefTargets = (): XrefTarget[] => {
     const ed = bodyRef.current; if (!ed) return [];
-    const out: { kind: string; id: string; text: string; label: string; el?: HTMLElement }[] = [];
-    Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).forEach((h, i) => out.push({ kind: 'Đề mục', id: h.id || `_h${i + 1}`, text: (h.textContent ?? '').trim(), label: (h.textContent ?? '').trim(), el: h }));
-    Array.from(ed.querySelectorAll<HTMLElement>('p.caption')).forEach((c, i) => { const t = (c.textContent ?? '').trim(); const m = /^((?:Bảng|Hình|Biểu đồ|Sơ đồ)\s+[\d.]+)/.exec(t); out.push({ kind: m ? m[1].split(/\s/)[0] : 'Chú thích', id: c.id || `_cap${i + 1}`, text: m ? m[1] : t, label: t, el: c }); });
-    bookmarks().forEach((b) => out.push({ kind: 'Dấu trang', id: b, text: b, label: b }));
-    Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')).forEach((f, i) => out.push({ kind: 'Chú thích cuối trang', id: f.id || `_fn${i + 1}`, text: (f.textContent ?? '').trim(), label: 'Chú thích ' + (f.textContent ?? '').trim(), el: f }));
+    const out: XrefTarget[] = [];
+    const short = (t: string) => (t.length > 90 ? t.slice(0, 90) + '…' : t);
+    Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => !h.closest('.toc') && blockText(h)).forEach((h) => { const num = blockNum(h), text = blockText(h); out.push({ kind: 'Đề mục', id: '', num, text, label: short((h.dataset.sn ?? h.dataset.hn ? (h.dataset.sn ?? h.dataset.hn) + ' ' : '') + text), el: h }); });
+    Array.from(ed.querySelectorAll<HTMLElement>('p')).filter((c) => !c.closest('.toc') && (c.classList.contains('caption') || /^(Bảng|Hình|Biểu đồ|Sơ đồ)\s/.test(c.dataset.sn ?? ''))).forEach((c) => { const num = blockNum(c), text = blockText(c); if (!text && !num) return; out.push({ kind: num.split(/\s/)[0] && /\s/.test(num) ? num.replace(/\s+\S+$/, '') : 'Chú thích', id: '', num, text, label: short((c.dataset.sn ? c.dataset.sn + ' ' : '') + text), el: c }); });
+    Array.from(ed.querySelectorAll<HTMLElement>('a.bm[id]')).filter((a) => !/^_(Toc|Ref|Hlk|GoBack)/.test(a.id)).forEach((a) => out.push({ kind: 'Dấu trang', id: a.id, num: '', text: a.id, label: a.id, el: a }));
+    Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')).forEach((f, i) => out.push({ kind: 'Chú thích cuối trang', id: f.id || `_fn${i + 1}`, num: (f.textContent ?? '').trim(), text: (f.textContent ?? '').trim(), label: 'Chú thích ' + (f.dataset.fl || (f.textContent ?? '').trim()), el: f }));
     return out;
   };
-  const insertXref = (t: { kind: string; id: string; text: string; el?: HTMLElement }, what: 'text' | 'num' | 'page') => {
-    if (t.el && !t.el.id) t.el.id = t.id; // gắn neo để Word nhảy tới được (ghi thành bookmark)
-    const page = t.el ? withFlat(() => pageAtY(t.el!.offsetTop + edTop)) + setup.start : 1;
-    const label = what === 'page' ? `trang ${page}` : what === 'num' ? (t.text.match(/[\d.]+/)?.[0] ?? t.text) : t.text;
-    insertHTML(`<a href="#${t.id}" class="xref" data-xref="${what}">${label.replace(/</g, '&lt;')}</a>&nbsp;`);
+  const xrLoop = useRef(0);
+  const xrefPage = useRef<(el: HTMLElement) => string>(() => '1');
+  const insertXref = (t: XrefTarget, what: 'text' | 'num' | 'page') => {
+    const ed = bodyRef.current; if (!ed) return;
+    restore(); // con trỏ về chỗ chèn trước khi đụng tới đích
+    const sel = window.getSelection(); const keep = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    // neo đích: đề mục/chú thích Bảng, Hình → dấu trang bao trọn đoạn (_Ref…, như Word); dấu trang có sẵn dùng tên của nó
+    let id = t.id;
+    if (t.el.matches('sup.fnref')) { if (!t.el.id) t.el.id = id; }
+    else if (!t.el.matches('a.bm')) id = ensureAnchor(t.el, ed);
+    if (keep) { sel!.removeAllRanges(); sel!.addRange(keep); }
+    const w: XrefWhat = what;
+    const v = xrefValue(ed, id, w, xrefPage.current) ?? (w === 'num' ? t.num : w === 'text' ? t.text : '') ?? '';
+    if (!v) { notify(w === 'num' ? 'Mục này không có số để tham chiếu. Hãy chọn Văn bản hoặc Số trang.' : 'Không lấy được nội dung để tham chiếu.'); return; }
+    insertHTML(`<a href="#${encodeURIComponent(id)}" class="xref" data-xref="${w}" data-xv="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${v.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`);
   };
+  /** nhảy tới đích của liên kết trong tài liệu (#tên dấu trang / id khối); liên kết ngoài mở bằng trình duyệt */
+  const followLink = (a: HTMLElement) => {
+    const h = a.getAttribute('href') ?? '';
+    if (/^(https?:|mailto:)/i.test(h)) { window.open(h, '_blank', 'noopener'); return; }
+    if (!h.startsWith('#')) return;
+    let id = h.slice(1); try { id = decodeURIComponent(id); } catch { /* giữ nguyên */ }
+    const d = bodyRef.current ? xrefDest(bodyRef.current, id) : null;
+    if (!d) { notify('Không tìm thấy vị trí được liên kết (có thể đã bị xóa).'); return; }
+    const el = d.block ?? d.anchor;
+    bodyRef.current?.focus({ preventScroll: true });
+    const r = document.createRange();
+    if (d.anchor.tagName === 'A' && d.anchor.parentNode) r.setStartAfter(d.anchor); else r.selectNodeContents(el);
+    r.collapse(true);
+    const s2 = window.getSelection(); s2?.removeAllRanges(); s2?.addRange(r);
+    el.scrollIntoView({ block: 'center' });
+  };
+  /** Cập nhật mọi tham chiếu chéo (như chọn tất cả rồi F9 trong Word) */
+  const updateXrefs = () => { const ed = bodyRef.current; if (!ed) return; const n = refreshXrefs(ed, xrefPage.current, true); if (n) afterChange(); notify(n ? `Đã cập nhật ${n} tham chiếu.` : 'Các tham chiếu đã đúng, không có gì phải cập nhật.'); };
   /** Danh mục hình/bảng: khối .toc có data-tof, tự cập nhật như mục lục */
   const insertTof = (label: 'Bảng' | 'Hình') => { insertHTML(`<div class="toc tof" contenteditable="false" data-toc="1" data-tof="${label}" data-instr='TOC \\h \\z \\c &quot;${label}&quot;'></div><p><br></p>`); setTimeout(() => { fillTocRef.current?.(); afterChange(); }, 0); };
   const [curRev, setCurRev] = useState<string | null>(null);
@@ -982,7 +1012,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     for (const r of recs) {
       if (d.all) return;
-      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|flc|lr|hi|rsel)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|flc|lr|hi|rsel|xv|mb|nb|mirk)$/.test(r.attributeName ?? '')) continue;
       if (r.type === 'attributes' && r.target === ed && r.attributeName === 'class') continue; // lsh-off lúc chia trang
       if (r.target === ed) { // thêm/bớt khối cấp cao: khối vừa thêm và hai khối kề chỗ thêm/xóa
         const near = [...Array.from(r.addedNodes), r.previousSibling, r.nextSibling].filter((x) => x?.parentNode === ed);
@@ -1018,6 +1048,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
     if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
     if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current()); return; } // xem nhiều trang: đo ở bố cục một cột
+    if (ed.querySelector('a.xref')) refreshXrefs(ed, xrefPage.current, false, 'other'); // tham chiếu chéo theo số đề mục/tên đề mục hiện hành; số trang: sau khi chia trang xong
     if (!paged) {
       clearPagination(ed);
       if (ed.querySelector('.tabst:not([style*="width"])')) layoutTabs(ed, (blk) => !!blk.querySelector('.tabst:not([style*="width"])'));
@@ -1188,6 +1219,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
     // số tham chiếu chú thích vừa đổi (rộng/hẹp hơn) → dàn lại một lượt cho khớp; tối đa 3 lượt liên tiếp
     if (fnRelabel) { if (fnLoop.current++ < 3) requestAnimationFrame(() => { dirtyRef.current.all = true; relayoutRef.current(); }); } else fnLoop.current = 0;
+    // số trang ở tham chiếu chéo tính theo lần chia trang VỪA XONG (chờ React nhận trang mới); đổi thì dàn lại một lượt, tối đa 3 lượt
+    if (ed.querySelector('a.xref[data-xref="page"]')) window.setTimeout(() => {
+      const e2 = bodyRef.current; if (!e2 || !e2.getClientRects().length) return;
+      const n = withFlat(() => refreshXrefs(e2, xrefPage.current, false, 'page'));
+      if (n && xrLoop.current++ < 3) { dirtyRef.current.all = true; relayoutRef.current(); } else xrLoop.current = 0;
+    }, 40);
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
   }, [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W34: Ranh giới văn bản › Khung từng đoạn văn như Word: một vạch chấm mờ NGANG HẾT vùng chữ của trang ở ranh giới giữa hai đoạn
@@ -3384,6 +3421,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const secOfPage = (k: number) => Math.min(pageSecs[k]?.sec ?? 0, lastSec);
   const pageNo = (k: number) => pnums[k]?.n ?? k + setup.start;
   const pageLabel = (k: number) => fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
+  xrefPage.current = (el) => { const ed = bodyRef.current; if (!ed || !paged) return fmtNum(setup.start, setup.numFmt); const z = ed.getBoundingClientRect().width / (ed.offsetWidth || 1) || 1; return pageLabel(Math.max(0, pageAtY((el.getBoundingClientRect().top - ed.getBoundingClientRect().top) / z + edTop + 1))); };
   // độ dời trang chẵn theo lề của CHÍNH section chứa trang (Tập 8: section cuối nằm ngang lề trái = phải, các section dọc 2,5/2 cm)
   mirrorRef.current = { on: mirror, dx: (k) => pgPx(k).mr - pgPx(k).ml, at: (y) => pageAtY(y + edTop) };
   evenPageRef.current = (k: number) => pageNo(k) % 2 === 0;
@@ -4533,7 +4571,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       } else items.push({ label: 'Sửa mục lục (bỏ bớt dòng)', onClick: () => tocEdit(tc, true) });
       const nSkip = readTocCfg(tc).skip?.length ?? 0;
       if (nSkip) items.push({ label: 'Khôi phục mọi dòng đã bỏ', onClick: () => tocSkip(tc, null) });
-      items.push({ label: 'Cập nhật mục lục', onClick: () => { fillTocRef.current(true); afterChange(); } });
+      items.push({ label: 'Cập nhật mục lục', onClick: () => { fillTocRef.current(true); if (bodyRef.current) refreshXrefs(bodyRef.current, xrefPage.current, true); afterChange(); } });
       items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
       items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
@@ -4558,7 +4596,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const link = t.closest('a[href]') as HTMLAnchorElement | null;
     if (link && bodyRef.current?.contains(link)) {
       items.push({ header: true, label: 'Liên kết' });
-      items.push({ label: 'Mở liên kết', onClick: () => { const h = link.getAttribute('href') ?? ''; if (/^https?:|^mailto:/i.test(h)) window.open(h, '_blank'); else document.getElementById(decodeURIComponent(h.replace(/^#/, '')))?.scrollIntoView({ behavior: 'smooth' }); } });
+      items.push({ label: link.classList.contains('xref') ? 'Đi tới nơi được tham chiếu' : 'Mở liên kết', shortcut: 'Ctrl+bấm', onClick: () => followLink(link) });
+      if (link.classList.contains('xref')) items.push({ label: 'Cập nhật các tham chiếu', onClick: updateXrefs });
       items.push({ label: 'Bỏ liên kết', onClick: () => { unwrapLink(link); afterChange(); } });
       items.push({ sep: true });
     }
@@ -6220,6 +6259,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               tocSkip(te, rows.slice(Math.min(i, j), Math.max(i, j) + 1).map((r) => r.dataset.k!), off);
               return;
             }
+            { const la = (e.target as Element).closest('a[href]') as HTMLElement | null; if (la && !la.closest('.toc') && bodyRef.current?.contains(la) && (e.ctrlKey || e.metaKey || ppMode || view === 'read')) { e.preventDefault(); followLink(la); return; } }
             // Ctrl+bấm dòng mục lục (như Word): con trỏ tới đầu đề mục đó và cuộn tới
             const r = (e.target as Element).closest('.toc [data-hi]') as HTMLElement | null;
             if (!r || !(e.ctrlKey || e.metaKey || ppMode || view === 'read')) return;
@@ -6344,7 +6384,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {dialog === 'spell' && <SpellDialog segments={spellSegs} onReplace={spellReplace} onClose={() => setDialog(null)} />}
       {dialog === 'bm' && <BookmarkDialog list={bookmarks()} onAdd={(n) => { setDialog(null); addBookmark(n); }} onGo={(id) => { setDialog(null); goBookmark(id); }} onRemove={removeBookmark} onClose={() => setDialog(null)} />}
       {dialog === 'xref' && <XrefDialog targets={xrefTargets()} onInsert={(t, what) => { setDialog(null); insertXref(t, what); }} onClose={() => setDialog(null)} />}
-      {dialog === 'link' && <LinkDialog onClose={() => setDialog(null)} onInsert={(url, text) => { setDialog(null); insertHTML(`<a href="${encodeURI(url)}">${text || url}</a>`); }} />}
+      {dialog === 'link' && <LinkDialog places={xrefTargets().filter((t) => t.kind === 'Đề mục' || t.kind === 'Dấu trang')} initText={savedRange.current && !savedRange.current.collapsed ? savedRange.current.toString() : ''} onClose={() => setDialog(null)}
+        onInsert={(url, text) => { setDialog(null); insertHTML(`<a href="${encodeURI(url)}">${(text || url).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`); }}
+        onPlace={(t, text) => { setDialog(null); const ed = bodyRef.current; if (!ed) return; restore(); const sl = window.getSelection(); const keep = sl?.rangeCount ? sl.getRangeAt(0).cloneRange() : null; const id = t.el.matches('a.bm') ? t.id : ensureAnchor(t.el, ed); if (keep) { sl!.removeAllRanges(); sl!.addRange(keep); } insertHTML(`<a href="#${encodeURIComponent(id)}">${(text || t.text).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`); }} />}
       {dialog === 'border' && <BorderDialog value={curBorder} scope={borderScope} onClose={() => setDialog(null)} onApply={(b, s) => { applyBorder(b, s); setDialog(null); }} />}
       {dialog === 'setup' && (() => {
         const brks = secBrkEls();
@@ -6461,13 +6503,22 @@ function TableDialog(p: { onClose: () => void; onInsert: (r: number, c: number) 
   );
 }
 
-function LinkDialog(p: { onClose: () => void; onInsert: (url: string, text: string) => void }) {
+function LinkDialog(p: { places: XrefTarget[]; initText: string; onClose: () => void; onInsert: (url: string, text: string) => void; onPlace: (t: XrefTarget, text: string) => void }) {
+  const [mode, setMode] = useState<'web' | 'doc'>('web');
   const [url, setUrl] = useState('https://');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(p.initText);
+  const [sel, setSel] = useState(0);
+  const ok = mode === 'web' ? /\S/.test(url.replace(/^https?:\/\/$/, '')) : !!p.places[sel];
   return (
-    <Dialog title="Chèn liên kết" onClose={p.onClose} width={420} footer={<button className="btn primary" onClick={() => p.onInsert(url, text)}>Chèn</button>}>
-      <label className="field">Văn bản hiển thị<input value={text} onChange={(e) => setText(e.target.value)} /></label>
-      <label className="field">Địa chỉ<input value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+    <Dialog title="Chèn liên kết" onClose={p.onClose} width={520} footer={<><button className="btn" onClick={p.onClose}>Đóng</button><button className="btn primary" disabled={!ok} onClick={() => (mode === 'web' ? p.onInsert(url, text) : p.onPlace(p.places[sel], text))}>Chèn</button></>}>
+      <div className="seg" role="tablist" style={{ marginBottom: 8 }}>
+        <button role="tab" aria-selected={mode === 'web'} className={mode === 'web' ? 'on' : ''} onClick={() => setMode('web')}>Trang web hoặc thư điện tử</button>
+        <button role="tab" aria-selected={mode === 'doc'} className={mode === 'doc' ? 'on' : ''} onClick={() => setMode('doc')}>Vị trí trong tài liệu này</button>
+      </div>
+      <label className="field">Văn bản hiển thị<input value={text} placeholder={mode === 'doc' ? 'Để trống: dùng tên vị trí được chọn' : ''} onChange={(e) => setText(e.target.value)} /></label>
+      {mode === 'web' ? <label className="field">Địa chỉ<input value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+        : !p.places.length ? <p className="muted">Tài liệu chưa có đề mục hay dấu trang. Đặt con trỏ ở nơi cần dẫn tới rồi dùng Chèn › Dấu trang để tạo vị trí.</p>
+          : <div className="xref-list">{p.places.map((t, i) => <button key={i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onPlace(t, text)}><span className="xref-kind">{t.kind}</span> {t.label}</button>)}</div>}
     </Dialog>
   );
 }
@@ -6735,7 +6786,7 @@ function BookmarkDialog(p: { list: string[]; onAdd: (name: string) => void; onGo
   );
 }
 /* ---------- hộp thoại Tham chiếu chéo ---------- */
-type XrefT = { kind: string; id: string; text: string; label: string; el?: HTMLElement };
+type XrefT = XrefTarget;
 function XrefDialog(p: { targets: XrefT[]; onInsert: (t: XrefT, what: 'text' | 'num' | 'page') => void; onClose: () => void }) {
   const kinds = Array.from(new Set(p.targets.map((t) => t.kind)));
   const [kind, setKind] = useState(kinds[0] ?? 'Đề mục');
@@ -6748,10 +6799,10 @@ function XrefDialog(p: { targets: XrefT[]; onInsert: (t: XrefT, what: 'text' | '
         <>
           <div className="row" style={{ gap: 10 }}>
             <label className="field">Loại tham chiếu<select value={kind} onChange={(e) => { setKind(e.target.value); setSel(0); }}>{kinds.map((k) => <option key={k}>{k}</option>)}</select></label>
-            <label className="field">Chèn tham chiếu tới<select value={what} onChange={(e) => setWhat(e.target.value as typeof what)}><option value="text">Nội dung (tên đề mục / nhãn)</option><option value="num">Chỉ số (số đề mục / số bảng)</option><option value="page">Số trang</option></select></label>
+            <label className="field">Chèn tham chiếu tới<select value={what} onChange={(e) => setWhat(e.target.value as typeof what)}><option value="text">Nội dung (tên đề mục, chú thích)</option><option value="num">Số (số đề mục, "Bảng 3", "Hình 2")</option><option value="page">Số trang</option></select></label>
           </div>
           <div className="xref-list">{list.map((t, i) => <button key={t.id + i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onInsert(t, what)}>{t.label}</button>)}</div>
-          <p className="muted">Tham chiếu là liên kết trong tài liệu (Ctrl+bấm để nhảy tới); khi lưu DOCX ghi thành hyperlink tới bookmark.</p>
+          <p className="muted">Tham chiếu tự đổi theo khi số đề mục, tên đề mục hoặc số trang thay đổi. Ctrl+bấm vào tham chiếu để nhảy tới nơi được dẫn.</p>
         </>
       )}
     </Dialog>

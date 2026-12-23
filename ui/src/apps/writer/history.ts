@@ -40,8 +40,10 @@ function cleanClone(el: Element): Element {
     if (x.hasAttribute?.('data-wsr')) x.removeAttribute('data-wsr'); // khúc chỉ có dấu cách (layout.ts markSpaceRuns)
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
-    if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
+    if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); x.style.removeProperty('--mirm'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
     if (x.dataset?.mirk !== undefined) delete x.dataset.mirk;
+    if (x.dataset?.nb !== undefined) delete x.dataset.nb; // ô có đủ viền nhờ ô kề bên (layout.ts markCoveredEdges)
+    if (x.dataset?.mb !== undefined) delete x.dataset.mb; // hàng có đường kẻ vẽ lại theo lề đối xứng (layout.ts mirrorBorders)
     // bề rộng dấu tab (layoutTabs) và thụt đầu dòng của đoạn trống có số (markBlankNumbered) – tính lại mỗi lần chia trang; để lại thì lần
     // chia trang nào lệch 1/64 px cũng thành "đã sửa" (thêm bước Hoàn tác thừa, Hoàn tác thay cả những khối không ai sửa)
     if (x.classList?.contains('tabst') && x.style?.width) x.style.width = '';
