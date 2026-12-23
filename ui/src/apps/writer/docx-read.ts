@@ -710,7 +710,8 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       continue;
     }
     if (ln === 'tab') { buf += '<span class="tabst none" contenteditable="false" style="width:36px">&nbsp;</span>'; continue; }
-    if (ln === 'br') { const type = at(n, 'type'); if (type === 'page') { flush(); flow.breakPage(); } else if (type === 'column') { buf += '<br>'; } else buf += '<br>'; continue; }
+    if (ln === 'br') { const type = at(n, 'type'); // ngắt cột ở section một cột = ngắt trang (Word; E-HSMT Mẫu số 08)
+      if (type === 'page' || (type === 'column' && (atn(kid(sectOf(c, n), 'cols'), 'num') ?? 1) <= 1)) { flush(); flow.breakPage(); } else buf += '<br>'; continue; }
     if (ln === 'cr') { buf += '<br>'; continue; }
     if (ln === 'noBreakHyphen') { buf += '‑'; continue; }
     if (ln === 'softHyphen') { buf += '­'; continue; }
@@ -1135,12 +1136,16 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   try { convertTableIn(c, t, b, tblPr, st, styleId); } finally { c.tblSt = outerSt; }
 }
 /** Bề rộng vùng chữ (tw) của section chứa phần tử el: sectPr kế tiếp theo thứ tự tài liệu (hoặc sectPr cuối thân) */
-function sectTextWidth(c: Ctx, el: Element): number {
+/** w:sectPr của section chứa phần tử el */
+function sectOf(c: Ctx, el: Element): Element | null {
   const doc = el.ownerDocument;
   const all = (c.sectList ??= Array.from(doc.getElementsByTagNameNS(W_NS, 'sectPr')).filter((e) => e.parentElement?.localName === 'pPr' || e.parentElement?.localName === 'body'));
   let lo = 0, hi = all.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) lo = mid + 1; else hi = mid; }
-  const sect = all[lo] ?? all[all.length - 1] ?? null;
+  return all[lo] ?? all[all.length - 1] ?? null;
+}
+function sectTextWidth(c: Ctx, el: Element): number {
+  const sect = sectOf(c, el);
   const w = atn(kid(sect, 'pgSz'), 'w') ?? 11906, l = atn(kid(sect, 'pgMar'), 'left') ?? 1440, r = atn(kid(sect, 'pgMar'), 'right') ?? 1440;
   return Math.max(1440, w - l - r);
 }
