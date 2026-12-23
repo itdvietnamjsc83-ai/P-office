@@ -360,7 +360,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const n = at(d, 'name') ?? '', v = d.textContent ?? '', lid = atn(d, 'localSheetId');
     if (n === '_xlnm.Print_Area' && lid !== undefined) printAreas[lid] = v;
     else if (n === '_xlnm.Print_Titles' && lid !== undefined) printTitles[lid] = v;
-    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1') names[n] = v.replace(/^=/, '');
+    // tên vùng riêng của một trang tính (localSheetId): không đưa vào bảng tên chung (trùng tên sẽ đè tên của cả sổ); lúc lưu chép lại nguyên
+    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1' && lid === undefined) names[n] = v.replace(/^=/, '');
   });
 
   const cvSheets: Record<string, { sheets: Record<string, CvSnap>; raw: Record<string, string> }> = {};
@@ -451,7 +452,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
         else if (t === 'e' || t === 'str') value = vtxt;
         else value = vtxt;
         if (formula !== undefined && formula !== '') { cell.v = '=' + formula; if (value !== '') cell.cv = value; }
-        else cell.v = t === 'n' || t === 'b' ? value : (/^[=+\-@']/.test(value) || ((t === 's' || t === 'str' || t === 'inlineStr') && (/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(value) || /^(TRUE|FALSE)$/i.test(value)))) && t !== 'e' ? "'" + value : value;
+        else cell.v = t === 'n' || t === 'b' ? value : (/^[=+\-@']/.test(value) || ((t === 's' || t === 'str' || t === 'inlineStr') && textLooksTyped(value))) && t !== 'e' ? "'" + value : value;
         if (xf && Object.keys(xf.style).length) cell.s = { ...xf.style };
         if (cell.v === '' && !cell.s) return;
         sd.cells[addr(p[0], p[1])] = cell;
@@ -1035,12 +1036,22 @@ class StyleTable {
   }
 }
 
+/** Ô CHỮ của tệp (t="s"/"str"/"inlineStr") mà nội dung trông như số, ngày, TRUE/FALSE hay mã lỗi: phải giữ là chữ (thêm dấu ' ở đầu),
+ *  nếu không lúc lưu sẽ bị ghi thành số/ngày (cùng phép thử với lúc ghi ô ở dưới: Number(), parseDate…). Vd. " 1" có dấu cách
+ *  không ngắt ở đầu, "0x1F", ".5", "31/12/2021" gõ dạng chữ. */
+function textLooksTyped(v: string): boolean {
+  if (v.trim() === '') return false;
+  const n = Number(v);
+  if (!isNaN(n) && isFinite(n)) return true;
+  if (/^(TRUE|FALSE)$/i.test(v) || /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(v)) return true;
+  return parseDate(v) !== null;
+}
 /** printOptions, pageMargins, pageSetup, headerFooter của một thiết lập trang (dùng cho trang tính và Dạng xem tùy chỉnh) */
 function printPartsXml(st: Setup): Partial<Record<'printOptions' | 'pageMargins' | 'pageSetup' | 'headerFooter', string>> {
   const o: Partial<Record<'printOptions' | 'pageMargins' | 'pageSetup' | 'headerFooter', string>> = {};
   const poAttrs = [st.gridlines ? 'gridLines="1"' : '', st.headings ? 'headings="1"' : '', st.centerH ? 'horizontalCentered="1"' : '', st.centerV ? 'verticalCentered="1"' : ''].filter(Boolean);
   if (poAttrs.length) o.printOptions = `<printOptions ${poAttrs.join(' ')}/>`;
-  const cm = (x: number) => Math.round((x / 2.54) * 1000) / 1000;
+  const cm = (x: number) => Math.round((x / 2.54) * 10000) / 10000;
   const hm = st.hfMargins ?? [0.76, 0.76];
   o.pageMargins = `<pageMargins left="${cm(st.margins[3])}" right="${cm(st.margins[1])}" top="${cm(st.margins[0])}" bottom="${cm(st.margins[2])}" header="${cm(hm[0])}" footer="${cm(hm[1])}"/>`;
   const psAttrs = [`paperSize="${PAPER_ID[st.paper]}"`, `orientation="${st.orient}"`];
@@ -1484,7 +1495,15 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   wbRelLines.push(`<Relationship Id="${stylesRid}" Type="${REL('styles')}" Target="${relTarget(wbPath, stylesPath)}"/>`, `<Relationship Id="${sstRid}" Type="${REL('sharedStrings')}" Target="${relTarget(wbPath, sstPath)}"/>`);
   put(relsPath(wbPath), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRelLines.join('')}</Relationships>`);
   Object.entries(opts.names ?? {}).forEach(([n, v]) => definedNames.push(`<definedName name="${esc(n)}">${esc(v.replace(/^=/, ''))}</definedName>`));
-  if (origWb) kids(kid(origWb, 'definedNames'), 'definedName').forEach((d) => { const n = at(d, 'name') ?? ''; if (!n.startsWith('_xlnm.') && !(n in (opts.names ?? {})) && at(d, 'hidden') === '1') definedNames.push(ser(d)); });
+  if (origWb) kids(kid(origWb, 'definedNames'), 'definedName').forEach((d) => {
+    const n = at(d, 'name') ?? ''; if (n.startsWith('_xlnm.')) return;
+    const lid = atn(d, 'localSheetId');
+    if (lid !== undefined) {
+      // tên riêng của một trang tính: giữ, chỉ số trang tính tính lại theo tên trang (trang đã xóa thì bỏ tên)
+      const k = book.findIndex((sd) => sd.name === origSheets[lid]?.name);
+      if (k >= 0) { const c = d.cloneNode(true) as Element; c.setAttribute('localSheetId', String(k)); definedNames.push(ser(c)); }
+    } else if (!(n in (opts.names ?? {})) && at(d, 'hidden') === '1') definedNames.push(ser(d));
+  });
   const wbParts: string[] = [];
   const origWbKids = origWb ? Array.from(origWb.children) : [];
   const WB_ORDER = ['fileVersion', 'fileSharing', 'workbookPr', 'workbookProtection', 'bookViews', 'sheets', 'functionGroups', 'externalReferences', 'definedNames', 'calcPr', 'oleSize', 'customWorkbookViews', 'pivotCaches', 'smartTagPr', 'smartTagTypes', 'webPublishing', 'fileRecoveryPr', 'webPublishObjects', 'extLst'];

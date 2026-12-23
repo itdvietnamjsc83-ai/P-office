@@ -280,6 +280,10 @@ export function tocRowXml(raw: string, o: { text?: string; page?: string; bm?: s
   if (tabAt < 0) return null;
   const put = (list: number[], text: string) => {
     const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // chữ không đổi → giữ nguyên các run gốc (lưu không sửa ra đúng XML của Word)
+    const un = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    const cur = list.map((i) => Array.from(rs[i].x.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, '').matchAll(TEXT), (m) => (/^<w:tab/.test(m[0]) ? '\t' : un(/>([^<]*)<\/w:t>$/.exec(m[0])?.[1] ?? ''))).join('')).join('');
+    if (cur === text) return;
     const body = text.split('\t').map((t, k) => (k ? '<w:tab/>' : '') + (t ? `<w:t xml:space="preserve">${esc(t)}</w:t>` : '')).join('');
     list.forEach((i, k) => { let done = k > 0; const x = rs[i].x.replace(TEXT, () => { if (done) return ''; done = true; return body; }); edit.set(i, x); });
   };

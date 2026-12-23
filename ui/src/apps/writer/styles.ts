@@ -468,12 +468,18 @@ export function refreshStyled(roots: ParentNode[], id: string, keys: string[], a
   }
   return n;
 }
-/** Tự động cập nhật (Automatically update): gom định dạng đoạn trực tiếp của đoạn vào kiểu; trả về kiểu mới hoặc null */
-export function foldDirect(b: HTMLElement, all: StyleDef[]): StyleDef | null {
+/** Tự động cập nhật (Automatically update) như Word: chỉ định dạng trực tiếp người dùng VỪA đặt cho đoạn (khác với lúc trước lệnh – seen)
+ *  mới gom vào kiểu; trả về kiểu mới hoặc null. Định dạng trực tiếp có sẵn trong tệp không bị gom: tệp Word thường ghi căn lề, khoảng
+ *  cách… riêng ở từng đoạn của kiểu có bật Tự động cập nhật, gom hết thì một lệnh bôi đậm vài chữ cũng đổi cả loạt đoạn khác. */
+export type DirectSeen = { p: StylePara; f: StyleFont };
+export function directSeen(b: HTMLElement): DirectSeen { return { p: directPara(b), f: directFont(b, false) }; }
+export function foldDirect(b: HTMLElement, all: StyleDef[], seen: DirectSeen | null): StyleDef | null {
   const id = styleOfEl(b);
   const s = all.find((x) => x.id === id);
-  if (!s?.auto || !b.getAttribute('style')) return null;
-  const p = directPara(b), f = directFont(b, false);
+  if (!s?.auto || !seen) return null;
+  const now = directSeen(b);
+  const diff = (a: object, was: object) => Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify((was as Record<string, unknown>)[k])));
+  const p = diff(now.p, seen.p) as StylePara, f = diff(now.f, seen.f) as StyleFont;
   if (!Object.keys(p).length && !Object.keys(f).length) return null;
   return { ...s, para: { ...s.para, ...p }, font: { ...s.font, ...f }, mod: true };
 }

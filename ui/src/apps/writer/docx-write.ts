@@ -913,6 +913,7 @@ function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[
 }
 /** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
     Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
+export const HF_OWN_RSID = '00B0FF1C';
 function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = ''): string {
   const title = c.m.title ?? 'Tài liệu';
   const saved = { rels: c.rels, nextRel: c.nextRel };
@@ -945,6 +946,8 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   }
   if (own.length && partName) c.parts[relsPath('word/' + partName)] = writeRels(own.map((r) => ({ ...r, target: r.target })));
   const tag = isHeader ? 'hdr' : 'ftr';
+  // dấu "đầu/chân trang do P.Office dựng" (HF_OWN_RSID): khi đọc lại giữ cách ghi ô gọn (chữ + mã trường), không dựng từng dòng theo số đo Word
+  body = body.replace(/<w:p>(?=<w:pPr><w:pStyle )/g, `<w:p w:rsidR="${HF_OWN_RSID}">`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}>${extra}${body}</w:${tag}>`;
 }
 /** Số trang ở vị trí tùy chỉnh: khung (framePr) theo mép giấy; cạnh bên → hộp văn bản chữ xoay (trang ngang đóng quyển) */
