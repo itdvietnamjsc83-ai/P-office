@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
@@ -774,8 +775,20 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const dt = dist('distT', 0), db = dist('distB', 0), dl = dist('distL', 114300), dr = dist('distR', 114300);
     // Trên và dưới: không chữ nào hai bên ảnh – ảnh thành khối riêng, vị trí ngang theo căn/độ lệch
     if (wrap === 'wrapTopAndBottom') {
-      const ml = align === 'center' ? 'auto' : right ? 'auto' : Math.max(0, Math.round(emuToPx(off))) + 'px';
-      return `display:block;clear:both;margin:${dt}px ${align === 'center' ? 'auto' : right ? '0' : 'auto'} ${db}px ${ml};`;
+      // lệch xuống so với đoạn đủ chỗ cho một dòng (BC KTKT trang bìa, đo trên PDF Word): dòng của đoạn neo nằm TRÊN ảnh ở chỗ tự nhiên, ảnh ở
+      // đỉnh đoạn + y, chữ kế tiếp bắt đầu sát đáy ảnh (không cộng khoảng cách đoạn). Dựng bằng khối nổi chiếm hết bề ngang, vùng tránh chữ
+      // tính từ y (shape-outside) như ảnh bao chữ
+      const pv0 = kid(box, 'positionV'); const vr0 = at(pv0, 'relativeFrom');
+      const y0 = (!vr0 || vr0 === 'paragraph') && !kid(pv0, 'align') ? Math.round(emuToPx(+(kid(pv0, 'posOffset')?.textContent ?? 0)) * 100) / 100 : 0;
+      if (y0 >= 16) {
+        const wpx = Math.round(emuToPx(atn(kid(box, 'extent'), 'cx') ?? 0));
+        const mlr = align === 'center' ? [`calc(50% - ${wpx / 2}px)`, `calc(50% - ${wpx / 2}px)`] : align === 'right' || align === 'outside' ? [`calc(100% - ${wpx}px)`, '0px'] : [`${Math.max(0, Math.round(emuToPx(off)))}px`, `calc(100% - ${wpx + Math.max(0, Math.round(emuToPx(off)))}px)`];
+        return `float:left;clear:both;margin:${y0 + dt}px ${mlr[1]} ${db}px ${mlr[0]};shape-outside:inset(${y0}px 0 0 0);`;
+      }
+      // không căn (chỉ có độ lệch ngang): đặt đúng độ lệch so với mép trái vùng chữ, kể cả khi ảnh nằm nửa phải
+      const rt = align === 'right' || align === 'outside';
+      const ml = align === 'center' ? 'auto' : rt ? 'auto' : Math.max(0, Math.round(emuToPx(off))) + 'px';
+      return `display:block;clear:both;margin:${dt}px ${align === 'center' ? 'auto' : rt ? '0' : 'auto'} ${db}px ${ml};`;
     }
     // độ lệch dọc so với đoạn (posOffset): ảnh nằm thấp hơn đỉnh đoạn y px, các dòng phía trên y vẫn chạy hết bề rộng như Word
     // (shape-outside thu vùng tránh chữ xuống từ y; lề trên = y giữ ảnh đúng chỗ) – tệp BCĐXCT trang 10: dòng "Theo đó…" trên ảnh
@@ -853,6 +866,15 @@ function altContentHtml(c: Ctx, ac: Element): string {
 
 /* ---------- đoạn ---------- */
 type ListFrame = { numId: string; ilvl: number; tag: string; liL?: number };
+/** Đoạn kết thúc bằng xuống dòng mềm (w:br cuối đoạn): Word hiện thêm một dòng trống sau đó (dấu đoạn nằm ở dòng mới). HTML bỏ qua <br> cuối
+    khối nên thêm một <br> giữ chỗ – khi ghi, <br> cuối đoạn là giữ chỗ và không thành w:br (docx-write skipBr). */
+const eolBr = (inner: string): string => {
+  if (/<br>(?:<\/span>)*$/.test(inner)) return inner + '<br>';
+  // đoạn chỉ có ảnh "Trên và dưới" lệch xuống (khối nổi): vẫn có một dòng trống ở trên ảnh
+  if (inner.includes('shape-outside') && inner.includes('clear:both') && !/<br>/.test(inner) && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;|Ảnh/g, '').trim()) return inner + '<br>';
+  return inner;
+};
+
 class Builder {
   out: string[] = [];
   stack: ListFrame[] = [];
@@ -970,14 +992,14 @@ class Builder {
       else { this.closeLists(0); this.openList(p.numId, p.ilvl); }
       this.wordInd(p);
       const st = styleCss(p.css);
-      this.out.push(`<li${p.cls.includes('hid') ? ' class="hid"' : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${inner || '<br>'}`);
+      this.out.push(`<li${p.cls.includes('hid') ? ' class="hid"' : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${eolBr(inner) || '<br>'}`);
       return;
     }
     this.closeLists(0);
     // đoạn kiểu đề mục không có chữ (dòng ảnh) không vào mục lục/Dẫn hướng – như Word
     if (p.attrs['data-outline'] && !inner.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s|\u200b/g, '')) delete p.attrs['data-outline'];
     const st = styleCss(p.css);
-    this.out.push(`<${p.tag}${p.cls.length ? ` class="${p.cls.join(' ')}"` : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${inner || '<br>'}</${p.tag}>`);
+    this.out.push(`<${p.tag}${p.cls.length ? ` class="${p.cls.join(' ')}"` : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${eolBr(inner) || '<br>'}</${p.tag}>`);
   }
   raw(html: string) { this.closeLists(0); this.out.push(html.replace(/[\u0001\u0002]/g, '')); }
   html() { this.closeLists(0); return this.out.join('').replace(/[\u0001\u0002]/g, ''); }
@@ -1636,6 +1658,7 @@ async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> 
     const p = joinPath(partPath, r.target);
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
     const mime = MIME[ext]; const z = c.zip.file(p);
+    if (mime && z && ext === 'emf') { const url = emfDataUrl(await z.async('uint8array')); if (url) m.set(r.id, url); continue; } // hình vẽ EMF → SVG
     if (!mime || !z || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
     m.set(r.id, `data:${mime};base64,${bytesToB64(await z.async('uint8array'))}`);
   }
@@ -1918,7 +1941,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     const p = joinPath(docPart, r.target);
     const f = zip.file(p); if (!f) continue;
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
-    const mime = MIME[ext]; if (!mime || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
+    const mime = MIME[ext];
+    if (mime && ext === 'emf') { const url = emfDataUrl(await f.async('uint8array')); if (url) c.images.set(r.id, url); continue; } // hình vẽ EMF (Visio…) → SVG
+    if (!mime || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
     c.images.set(r.id, `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`);
   }
   // mặc định tài liệu (Normal)

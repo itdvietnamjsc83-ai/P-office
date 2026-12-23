@@ -674,6 +674,20 @@ export function syncCspRules(root: ParentNode, roots?: HTMLElement[] | null) {
  *  của cả hai bên), không chỉ phần của đoạn bật. Đo trên PDF Word của BC KTKT trang 28: mục "➢ Đề xuất lựa chọn…" (kiểu Normal, bật riêng
  *  tại đoạn) cách đoạn Normal kế tiếp đúng một dòng, và sát bảng đứng trước (đoạn cuối trong bảng cũng kiểu Normal). Luật CSS sẵn có chỉ
  *  xử lý hai đoạn cùng bật → đánh dấu data-cspz ("t" bỏ lề trên, "b" bỏ lề dưới) cho đoạn bật và đoạn kề nó. */
+/** Ảnh "Trên và dưới" lệch xuống so với đoạn neo (docx-read dựng bằng khối nổi hết bề ngang): Word đẩy đoạn kế tiếp xuống sát đáy ảnh kể cả
+    khi đoạn đó trống. Dòng trống của HTML không tránh khối nổi nên đánh dấu đoạn trống ngay sau đoạn neo (data-tbc → clear: both). */
+export function markTbClear(root: ParentNode) {
+  const want = new Set<Element>();
+  const noText = (e: Element) => { let t = e.textContent ?? ''; e.querySelectorAll('.kobj').forEach((k) => { t = t.replace(k.textContent ?? '', ''); }); return !t.replace(/[\u200B\s]/g, ''); };
+  root.querySelectorAll<HTMLElement>('[style*="shape-outside"]').forEach((f) => {
+    if (f.style.clear !== 'both' || !f.style.float) return;
+    const p = f.closest('p, li, h1, h2, h3, h4, h5, h6'); if (!p || !noText(p)) return;
+    let n = p.nextElementSibling; while (n && n.classList.contains('pg-gap')) n = n.nextElementSibling;
+    if (n && n.tagName === 'P' && noText(n) && !n.querySelector('img, svg, .kobj, table')) want.add(n);
+  });
+  root.querySelectorAll('[data-tbc]').forEach((e) => { if (!want.has(e)) e.removeAttribute('data-tbc'); });
+  want.forEach((e) => { if (!e.hasAttribute('data-tbc')) e.setAttribute('data-tbc', '1'); });
+}
 export function markCtxNeighbors(root: ParentNode, roots?: HTMLElement[] | null) {
   const isPara = (e: Element | null): e is HTMLElement => !!e && /^(P|LI)$/.test(e.tagName);
   const skip = (e: Element) => e.classList.contains('pg-gap');
@@ -1094,6 +1108,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markSpaceRuns(ed, roots);
   markHiddenMarks(ed, roots);
   markCtxNeighbors(ed, roots);
+  markTbClear(ed);
   layoutTabs(ed, null, roots);
   const sel = saveSel(ed);
   within(ed, roots, '[data-jw]').forEach((el) => { if (!el.querySelector('[data-jw]')) fixJustify(el); });
