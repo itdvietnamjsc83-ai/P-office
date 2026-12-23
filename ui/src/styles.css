@@ -1633,7 +1633,7 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 /* Đường lưới bảng (Xem › Đường lưới bảng). Tên lớp riêng: lớp .tgrid là bảng chọn kích thước bảng (lưới 10 cột) –
    dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
 /* nét và màu như vạch chấm ranh giới văn bản (.bnd-ovl) – giống đường lưới của Word */
-.tbl-lines .ed td[style*="none"], .tbl-lines .ed th[style*="none"] { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
+.tbl-lines .ed :is(td, th)[style*="none"]:not([data-nb]) { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
 .theme-dark .tbl-lines { --gridc: #6b7280; }
 /* ô không có viền nào (bảng không viền mở từ Word: ô chỉ mang độ rộng) – hiện lưới mờ ngay khi mở như Word (Xem đường lưới bảng),
    không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng nét chấm mờ chỉ trên màn hình: không ghi vào tệp, không in.
@@ -2602,3 +2602,10 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 /* số tham chiếu hiện theo trang (đánh lại mỗi trang, kiểu * † ‡): chữ gốc giữ số thứ tự trong tài liệu, số hiện lấy từ data-fl */
 .ed sup.fnref[data-fl] { font-size: 0; }
 .ed sup.fnref[data-fl]::after { content: attr(data-fl); }
+.xref-kind { display: inline-block; min-width: 62px; color: #334155; font-size: 12px; }
+
+/* lề đối xứng: đường kẻ của hàng bảng được dời vẽ lại ở svg.pg-mbd (layout.ts mirrorBorders) */
+.pg-mbd { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+.ed tr[data-mb] > td, .ed tr[data-mb] > th, .pg-ovl .pg-mask[data-mb] { border-color: transparent !important; }
+.tbl-lines .ed tr[data-mirk] > :is(td, th) { outline: none; } /* hàng vắt qua hai trang lệch nhau: khung lưới theo ô không đúng vị trí ở phần thứ hai */
+.ed td [data-mirw], .ed th [data-mirw] { max-width: none !important; margin-right: calc(var(--mirm, 0px) - var(--mird, 0px)) !important; } /* đoạn trong ô nới rộng thêm phần lệch lề (mirrorBlocks) */

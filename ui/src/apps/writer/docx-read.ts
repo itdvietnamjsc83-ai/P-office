@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { parseXrefInstr } from './xref';
 import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
@@ -682,7 +683,7 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
     }
     if (ln === 'commentRangeStart') { const id = at(n, 'id') ?? ''; c.openCmts.add(id); c.cmtQuote.set(id, ''); continue; }
     if (ln === 'commentRangeEnd') { c.openCmts.delete(at(n, 'id') ?? ''); continue; }
-    if (ln === 'bookmarkStart') { const nm = at(n, 'name') ?? ''; if (nm && nm !== '_GoBack') flow.out.push(`<a id="${escHtml(nm)}" class="bm"></a>`); continue; }
+    if (ln === 'bookmarkStart') { const nm = at(n, 'name') ?? ''; if (nm && nm !== '_GoBack') flow.out.push(`<a id="${escHtml(nm)}" class="bm"${bmWhole(n) ? ' data-span="1"' : ''}></a>`); continue; }
     if (ln === 'fldSimple') {
       const instr = (at(n, 'instr') ?? '').trim();
       const inner: string[] = [];
@@ -703,9 +704,24 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
     if (ln === 'subDoc' || ln === 'contentPart') { flow.out.push(keepObj(c, n, 'Thành phần khác', '▫')); continue; }
   }
 }
+/** dấu trang bao trọn chữ của đoạn (bắt đầu trước khúc chữ đầu, kết thúc sau khúc chữ cuối của cùng đoạn) – Word đặt như vậy quanh
+ *  đề mục khi chèn tham chiếu chéo và mục lục (_Ref…, _Toc…) */
+function bmWhole(st: Element): boolean {
+  const p = st.parentElement; const id = at(st, 'id');
+  if (!p || p.localName !== 'p' || id === undefined) return false;
+  const kids = Array.from(p.children); const i = kids.indexOf(st);
+  const j = kids.findIndex((k, q) => q > i && k.localName === 'bookmarkEnd' && at(k, 'id') === id);
+  const hasText = (k: Element) => /^(r|hyperlink|ins|fldSimple|smartTag|sdt)$/.test(k.localName) && !!(k.textContent ?? '').trim();
+  return j > i && !kids.slice(0, i).some(hasText) && !kids.slice(j + 1).some(hasText) && kids.slice(i + 1, j).some(hasText);
+}
 function fieldHtml(instr: string, result: string): string {
   const key = instr.split(/\s+/)[0]?.toUpperCase() ?? '';
   if (key === 'HYPERLINK') { const m = instr.match(/HYPERLINK\s+(?:\\l\s+)?"([^"]+)"/i); return `<a href="${escHtml(m ? (instr.includes('\\l') ? '#' : '') + m[1] : '#')}">${result}</a>`; }
+  if (key === 'REF' || key === 'PAGEREF' || key === 'NOTEREF') {
+    // tham chiếu chéo của Word: liên kết tới dấu trang, giữ mã trường gốc để ghi lại đúng (\\* MERGEFORMAT, \\p …)
+    const x = parseXrefInstr(instr);
+    if (x) return `<a href="#${escHtml(encodeURIComponent(x.name))}" class="xref" data-xref="${x.what}" data-instr="${escHtml(instr)}">${result}</a>`;
+  }
   if (key === 'PAGE' || key === 'NUMPAGES' || key === 'DATE' || key === 'TITLE' || key === 'TIME' || key === 'AUTHOR') return `<span class="fld" data-f="${key === 'NUMPAGES' ? 'PAGES' : key}" data-instr="${escHtml(instr)}" contenteditable="false">${result || '#'}</span>`;
   if (key === 'MERGEFIELD') {
     // trường trộn thư: «Tên» như Word (kết quả lưu trong tệp có thể là giá trị lần xem trước cuối) – giữ nguyên mã trường (\\* MERGEFORMAT, \\# …)

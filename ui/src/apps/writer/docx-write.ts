@@ -21,6 +21,7 @@ import type { NumFmt } from './textfmt';
 import { extendSpec } from './textfmt';
 import { CHART_CT, CHART_REL, CHART_URI, chartXml } from '../ooxml/chart-xml';
 import { decodeSpec } from './chart';
+import { xrefDest, xrefInstr, type XrefWhat } from './xref';
 import {
   type DocxModel, type HF, type Rel, type Slots,
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
@@ -49,6 +50,7 @@ type Ctx = {
   compat?: number;
   mediaN: number; ctDefaults: Set<string>;
   bookmarkId: number;
+  /** thẻ kết thúc của các dấu trang bao trọn đoạn đang mở (ghi ở cuối đoạn) */ bmEnds?: string[];
   rsidSeed: string;
   secXml?: string[]; secSame?: boolean[]; secI?: number; // sectPr đã dựng sẵn cho từng dấu ngắt section (theo thứ tự)
   /** hình vẽ/ảnh: id docPr cho hình mới, các đối tượng gốc đã ghi (phát hiện bản sao dán) */
@@ -269,7 +271,29 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       out.xml.push(`<w:${tag} w:id="${++c.revId}" w:author="${esc(au)}" w:date="${esc(date)}">${sub.xml.join('')}</w:${tag}>`);
       out.hasText ||= sub.hasText; continue;
     }
-    if (tag === 'a' && el.id && !el.getAttribute('href')) { const id = c.bookmarkId++; out.xml.push(`<w:bookmarkStart w:id="${id}" w:name="${esc(el.id)}"/><w:bookmarkEnd w:id="${id}"/>`); continue; }
+    if (tag === 'a' && el.id && !el.getAttribute('href')) {
+      const id = c.bookmarkId++;
+      // dấu trang bao trọn đoạn (đích của tham chiếu chéo): kết thúc ở cuối đoạn để Word lấy chữ cả đoạn khi cập nhật trường REF
+      if (el.getAttribute('data-span') === '1' && c.bmEnds) { out.xml.push(`<w:bookmarkStart w:id="${id}" w:name="${esc(el.id)}"/>`); c.bmEnds.push(`<w:bookmarkEnd w:id="${id}"/>`); }
+      else out.xml.push(`<w:bookmarkStart w:id="${id}" w:name="${esc(el.id)}"/><w:bookmarkEnd w:id="${id}"/>`);
+      continue;
+    }
+    if (tag === 'a' && cls.contains('xref') && (el.getAttribute('href') ?? '').startsWith('#')) {
+      // tham chiếu chéo → trường REF / PAGEREF có \h (Ctrl+bấm trong Word nhảy tới đích, F9 cập nhật); đích không tính lại được bằng
+      // trường (dấu trang không bao trọn đoạn, đoạn không có số tự động) → liên kết thường tới dấu trang, chữ giữ nguyên
+      let name = ''; try { name = decodeURIComponent(el.getAttribute('href')!.slice(1)); } catch { name = el.getAttribute('href')!.slice(1); }
+      const what = (el.getAttribute('data-xref') ?? 'keep') as XrefWhat;
+      const dest = xrefDest(el.closest('.ed') ?? (el.getRootNode() as ParentNode), name);
+      const okFld = !!el.getAttribute('data-instr') || what === 'page' || (!!dest?.block && (what === 'num' ? !!(dest.block.dataset.sn ?? dest.block.dataset.hn) : what === 'text' && dest.whole));
+      if (okFld && /^[\w.\-]+$/.test(name)) {
+        const instr = el.getAttribute('data-instr') ? ` ${el.getAttribute('data-instr')!.trim()} ` : xrefInstr(name, what);
+        const sub: Inline = { xml: [], hasText: false };
+        inlineXml(c, Array.from(el.childNodes), { ...f, href: undefined, rStyle: undefined }, sub, rev);
+        const rp = rPrXml({ ...f, href: undefined, rStyle: undefined });
+        out.xml.push(`<w:r>${rp}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rp}<w:instrText xml:space="preserve">${esc(instr)}</w:instrText></w:r><w:r>${rp}<w:fldChar w:fldCharType="separate"/></w:r>${sub.xml.join('')}<w:r>${rp}<w:fldChar w:fldCharType="end"/></w:r>`);
+        out.hasText ||= sub.hasText; continue;
+      }
+    }
     if (cls.contains('chart')) { out.xml.push(chartRunXml(c, el, f)); continue; }
     if (cls.contains('wsh')) {
       // hình vẽ Word (đường thẳng, hình khối, hộp văn bản, nhóm): chưa sửa → XML gốc; sửa → vá; mới → wps
@@ -414,7 +438,9 @@ function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: 
   }
   const inl: Inline = { xml: [], hasText: false };
   const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
+  const ends0 = c.bmEnds; c.bmEnds = [];
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});
+  const bmEnds = c.bmEnds.join(''); c.bmEnds = ends0;
   // Đoạn/đề mục/chú thích có id → bookmark cùng tên để tham chiếu chéo, liên kết trong tài liệu nhảy tới được
   const bmName = el?.id && el.tagName !== 'A' ? el.id : el ? c.tocBm?.get(el) : undefined;
   const bm = bmName ? c.bookmarkId++ : -1;
@@ -424,7 +450,7 @@ function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: 
   const ppr = pPrXml(c, el, o);
   const tEnd = isP && el!.hasAttribute('data-tocend') && !!el!.previousElementSibling?.matches('.toc'); // đoạn ngay sau mục lục: giữ dấu kết thúc trường TOC
   if (tEnd && el!.dataset.ox) c.raw?.tocEnd.add(parseInt(el!.dataset.ox, 10));
-  return keepAs(isP ? oxOf(el, 'p') : undefined, `<w:p>${isP && el!.dataset.ox ? mark('x' + el!.dataset.ox.replace(/:.*/, ''), ppr) : ppr}${tEnd ? extra(FLD_END) : ''}${bm >= 0 ? extra(`<w:bookmarkStart w:id="${bm}" w:name="${esc(bmName!)}"/>`) : ''}${pm >= 0 ? `<w:permStart w:id="${pm}" w:ed="${esc(blk!)}"/>` : ''}${inl.xml.join('')}${bm >= 0 ? extra(`<w:bookmarkEnd w:id="${bm}"/>`) : ''}${pm >= 0 ? `<w:permEnd w:id="${pm}"/>` : ''}</w:p>`);
+  return keepAs(isP ? oxOf(el, 'p') : undefined, `<w:p>${isP && el!.dataset.ox ? mark('x' + el!.dataset.ox.replace(/:.*/, ''), ppr) : ppr}${tEnd ? extra(FLD_END) : ''}${bm >= 0 ? extra(`<w:bookmarkStart w:id="${bm}" w:name="${esc(bmName!)}"/>`) : ''}${pm >= 0 ? `<w:permStart w:id="${pm}" w:ed="${esc(blk!)}"/>` : ''}${inl.xml.join('')}${bmEnds}${bm >= 0 ? extra(`<w:bookmarkEnd w:id="${bm}"/>`) : ''}${pm >= 0 ? `<w:permEnd w:id="${pm}"/>` : ''}</w:p>`);
 }
 const styleOfBlock = (el: HTMLElement): string | undefined => {
   const t = el.tagName.toLowerCase();

@@ -42,7 +42,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.body-ed a.xref', { state: 'attached' });
   const xr = await page.$eval('.body-ed a.xref', (a) => ({ href: a.getAttribute('href'), text: a.textContent }));
   expect.equal(xr.text, '1. Mở đầu'); expect.ok(xr.href.startsWith('#'), 'href ' + xr.href);
-  expect.ok(await page.$('.body-ed h1[id]'), 'đề mục chưa được gắn neo');
+  expect.ok(await page.$('.body-ed h1 a.bm[id]'), 'đề mục chưa được gắn neo');
 
   step('danh mục bảng từ chú thích');
   await page.click('.body-ed h1'); await page.keyboard.press('Home');
