@@ -492,7 +492,7 @@ function headNumIdFor(c: Ctx): number | undefined {
     // khoảng từ số đến chữ: Word dùng ký tự tab + thụt treo (số ở lề trái − treo); không đặt → một khoảng trắng
     const tw = (cm: number) => Math.round(cm * 566.929);
     const g = l?.gap, a = l?.at ?? 0;
-    const suff = g === undefined ? '<w:suff w:val="space"/>' : '';
+    const suff = g === undefined && !l?.tab ? '<w:suff w:val="space"/>' : '';
     const ind = g === undefined ? `<w:ind w:left="${tw(a)}" w:firstLine="0"/>` : `<w:tabs><w:tab w:val="num" w:pos="${tw(a + g)}"/></w:tabs><w:ind w:left="${tw(a + g)}" w:hanging="${tw(g)}"/>`;
     return `<w:lvl w:ilvl="${i}"><w:start w:val="${l?.start ?? 1}"/><w:numFmt w:val="${fmt}"/><w:pStyle w:val="Heading${i + 1}"/>${suff}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="left"/><w:pPr>${ind}</w:pPr></w:lvl>`;
   });

@@ -421,7 +421,9 @@ export function SetValueDialog(p: { onClose: () => void; onApply: (mode: 'new' |
 /* ======== Đánh số đề mục + mục lục tự động (cách đơn giản) ======== */
 /** Mỗi cấp đề mục: kiểu số (kiểu CSS list-style), mẫu số kiểu Word ("%1.%2." – %k là số của cấp k), số bắt đầu */
 /** at: từ lề trái đến số (cm); gap: từ số đến chữ đề mục (cm, như "Text indent" của Word; không đặt = một khoảng trắng) */
-export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number };
+/** at: từ lề đến số (cm); gap: từ số đến chữ (thụt treo, cm); tab: sau số là dấu tab tới điểm dừng kế tiếp (không thụt treo) */
+/** sz: cỡ chữ riêng của số (pt, w:sz ở cấp đánh số của Word) */
+export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number; tab?: boolean; sz?: number };
 export type HeadNumSpec = { id: string; name: string; lv: HeadLevel[] };
 const HL = (fmt: string, text: string, start = 1): HeadLevel => ({ fmt, text, start });
 export const HEAD_NUMS: HeadNumSpec[] = [
@@ -466,19 +468,27 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   const levels = Array.from({ length: MAX_HEAD }, (_, i) => i + 1);
   // vị trí số và chữ do người dùng đặt: thắng thụt lề của kiểu đề mục (bộ chọn mạnh hơn); chữ xuống dòng thẳng với chữ dòng đầu
   const pos = (L: number) => {
-    const { at, gap } = spec.lv[L - 1];
+    const { at, gap, tab } = spec.lv[L - 1];
+    if (tab) return ''; // thụt lề do kiểu đề mục đặt (đã nằm ở kiểu/đoạn)
     if (at === undefined && gap === undefined) return '';
     return `${headSel(L, ':root .hnum .body-ed.body-ed ')}{margin-left:${(at ?? 0) + (gap ?? 0)}cm;text-indent:${-(gap ?? 0)}cm}`;
   };
   const before = (L: number) => {
     const g = spec.lv[L - 1].gap;
-    return g === undefined ? `content:attr(data-hn) "\\00a0"` : `content:attr(data-hn);display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;text-indent:0`;
+    // --hnt: khoảng từ đầu số tới điểm dừng tab kế tiếp, stampHeadNums đo theo từng số
+    // số có cỡ chữ riêng: hộp số không tham gia chiều cao dòng (line-height 0) – phần Word nới dòng do số lớn hơn chữ nằm ở quy tắc `grow`
+    const sz = spec.lv[L - 1].sz, fz = sz ? `;font-size:${sz}pt;line-height:0` : '', box = fz;
+    if (spec.lv[L - 1].tab) return `content:attr(data-hn);display:inline-block;min-width:var(--hnt, 0px);margin-right:0;text-indent:0;white-space:pre${box}`;
+    return g === undefined ? `content:attr(data-hn) "\\00a0"${fz}` : `content:attr(data-hn);display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;margin-right:0;text-indent:0${box}`;
   };
+  // Số lớn hơn chữ đề mục: Word nới dòng lên phía TRÊN, phần dưới đường gốc vẫn theo chữ (BC KTKT đo trên PDF Word: số cỡ 14 trong đề mục
+  // cỡ 13 → dòng cao thêm 0,95 pt, khoảng tới đoạn sau không đổi). 0,95 là số đo ở giãn dòng 1,15; chưa có mẫu ở giãn dòng khác
+  const grow = (L: number) => (spec.lv[L - 1].sz ? `${headSel(L, S)}[data-hn]{padding-top:max(0px, calc((${spec.lv[L - 1].sz}pt - 1em) * .95))}` : '');
   void resets; void content;
   // số đề mục do stampHeadNums tính sẵn (data-hn) – bộ đếm CSS sai khi đề mục cấp dưới nằm sau đề mục cấp trên mới
   // (Chromium giữ phạm vi bộ đếm của anh em trước: II.2 thay vì II.1), và ngăn Dẫn hướng/mục lục dùng cùng một số
   return levels.map((L) => `${headSel(L, S)}[data-hn]::before{${before(L)}}`).join('')
-    + levels.map(pos).join('');
+    + levels.map(pos).join('') + levels.map(grow).join('');
 }
 /** Trình duyệt bật danh sách trong đoạn có định dạng riêng tạo ra <p><ol>…</ol></p> (không hợp lệ): hộp Đoạn văn, thước, Thụt lề
     khi đó tác động lên đoạn bọc ngoài, số bị lùi vào. Như Word: mỗi mục danh sách là một đoạn → đưa danh sách ra ngoài,
@@ -518,6 +528,25 @@ export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   const nums = headNumbers(hs.map(headLevelOf), spec);
   // đề mục đã có số theo danh sách của kiểu Word (data-sn) → không chồng thêm số đề mục tự sinh
   hs.forEach((h, i) => { if (h.dataset.sn !== undefined) { if (h.dataset.hn !== undefined) delete h.dataset.hn; return; } if (h.dataset.hn !== nums[i]) h.dataset.hn = nums[i]; });
+  // cấp "số rồi dấu tab" (không thụt treo): chữ bắt đầu ở điểm dừng tab đầu tiên sau số – điểm dừng của đoạn, hết thì theo bước tab mặc định
+  const ext = extendSpec(spec);
+  if (!ext.lv.some((l) => l.tab)) return;
+  const PX_CM = 96 / 2.54, dt = parseFloat(getComputedStyle(ed).getPropertyValue('--dtab')) || 48;
+  const cv = (stampHeadNums as { cv?: CanvasRenderingContext2D | null }).cv ??= document.createElement('canvas').getContext('2d');
+  hs.forEach((h, i) => {
+    const lv = ext.lv[headLevelOf(h) - 1];
+    let v = '';
+    if (lv?.tab && h.dataset.hn && cv) {
+      const cs = getComputedStyle(h);
+      cv.font = `${cs.fontStyle} ${cs.fontWeight} ${lv.sz ? lv.sz + 'pt' : cs.fontSize} ${cs.fontFamily}`;
+      const x0 = (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.textIndent) || 0), end = x0 + cv.measureText(nums[i]).width;
+      let stops: number[] = [];
+      try { stops = (JSON.parse(h.dataset.tabs ?? '[]') as { pos: number }[]).map((t) => t.pos * PX_CM).filter((x) => x > end + 0.01); } catch { /* bỏ qua */ }
+      const T = stops.length ? Math.min(...stops) : (Math.floor(end / dt + 1e-6) + 1) * dt;
+      v = (T - x0).toFixed(2) + 'px';
+    }
+    if (h.style.getPropertyValue('--hnt') !== v) { if (v) h.style.setProperty('--hnt', v); else h.style.removeProperty('--hnt'); }
+  });
 }
 /** Số đề mục để in vào mục lục (khớp với mẫu đang bật). */
 export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string[] {

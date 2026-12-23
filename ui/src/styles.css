@@ -210,6 +210,10 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
   --lN: calc((1lh - var(--lA) - var(--lD)) / 2 + var(--lA)); /* chân chữ trình duyệt đặt: nửa khoảng dư trên + ascent */
   position: relative; top: calc(var(--lwa, 0.9336) * 1em - var(--lN));
 }
+/* Đoạn chỉ có ảnh nội dòng (docx-read đặt vertical-align:bottom), giãn dòng bội số: dòng của Word = chiều cao ảnh + phần giãn thêm của
+   bội số tính theo chữ ((bội số − 1) × dòng đơn), ảnh nằm phía trên. Đo trên PDF Word: BC KTKT bội số 1,15 cỡ 13 dư 3,0 px (3 ảnh),
+   BCĐXCT bội số 1,2 cỡ 13 dư 4,1 px; giãn dòng đơn thì dòng đúng bằng ảnh */
+.ed :is(p, li):not([data-lr]) img:is([style*="vertical-align:bottom"], [style*="vertical-align: bottom"]) { margin-bottom: max(0px, calc(1lh - var(--lhf, 1.15) * 1em)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * 1lh - var(--lN)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
 .ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
@@ -1301,6 +1305,12 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed :is(ul, ol)[data-num] > li { margin: var(--pb, 0) 0 var(--pa, 6pt); }
 /* w:contextualSpacing – không thêm khoảng cách giữa hai đoạn liền nhau cùng bật (List Paragraph, List Bullet…) */
 .ed li[data-csp="1"] + li[data-csp="1"]:not([data-push]), .ed p[data-csp="1"] + p[data-csp="1"]:not([data-push]) { margin-top: 0 !important; } /* khối bị đẩy sang trang: lề trên do chia trang đặt */
+/* Dấu trang của Word nằm GIỮA hai đoạn (w:bookmarkStart ngoài đoạn): thẻ <a> nội dòng đứng riêng giữa hai khối tạo một dòng trống
+   (BC KTKT: mục lục cách tiêu đề "MỤC LỤC" thêm 31 px, trang mục lục lệch một dòng) → thành khối cao 0, lề hai đoạn vẫn gộp như thường */
+.ed > a.bm, .ed :is(td, th) > a.bm { display: block; height: 0; }
+/* đoạn bật contextualSpacing kề đoạn cùng kiểu không bật: bỏ khoảng cách cả hai bên (layout.ts markCtxNeighbors) */
+.ed [data-cspz~="t"]:not([data-push]) { margin-top: 0 !important; }
+.ed [data-cspz~="b"] { margin-bottom: 0 !important; }
 .ed li[data-csp="1"]:has(+ li[data-csp="1"]), .ed p[data-csp="1"]:has(+ p[data-csp="1"]) { margin-bottom: 0 !important; } /* kiểu riêng (data-csp = tên kiểu): luật sinh trong layout.ts syncCspRules */
 .ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */

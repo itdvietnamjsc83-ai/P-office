@@ -29,10 +29,16 @@ type Lvl = { fmt: string; text: string; start: number; left: number; hanging: nu
   /** căn số (w:lvlJc): 'right' = số KẾT THÚC tại vị trí dòng đầu, 'center' = số nằm giữa vị trí đó; không ghi = trái */
   jc?: 'right' | 'center' };
 /** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
-const headPos = (l: Lvl | undefined): { at?: number; gap?: number } => {
-  if (!l || l.suff !== 'tab' || !(l.hanging > 0)) return {};
+const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?: number; tab?: boolean } => {
+  if (!l || l.suff !== 'tab') return {};
   const cm = (tw: number) => Math.round((tw / 566.929) * 100) / 100;
-  return { at: Math.max(0, cm(l.left - l.hanging)), gap: cm(l.hanging) };
+  // kiểu đề mục tự ghi w:ind (cùng chỗ với w:numPr) thì thụt lề của kiểu thắng thụt lề của cấp đánh số
+  const left = atn(ind, 'left') ?? atn(ind, 'start') ?? l.left;
+  const hang = ind && atn(ind, 'hanging') !== undefined ? atn(ind, 'hanging')! : ind && atn(ind, 'firstLine') !== undefined ? -atn(ind, 'firstLine')! : l.hanging;
+  if (hang > 0) return { at: Math.max(0, cm(left - hang)), gap: cm(hang) };
+  // không thụt treo: sau số là dấu tab tới điểm dừng kế tiếp (BC KTKT: "IV.2.1." rồi chữ ở 1,5 cm). Chỉ áp khi kiểu tự ghi thụt lề –
+  // cấp đánh số không thụt treo giữ cách hiện cũ (một khoảng trắng)
+  return ind ? { at: Math.max(0, cm(left - hang)), tab: true } : {};
 };
 type Ctx = {
   bdScratch?: HTMLTableCellElement;
@@ -209,6 +215,23 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
 
 /* ---------- pPr → CSS ---------- */
 type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null };
+/** Điểm dừng tab của một w:pPr CỘNG DỒN vào danh sách đã thừa kế (Word: kiểu con thêm điểm dừng, w:val="clear" gỡ điểm dừng của kiểu cha;
+    trước đây danh sách của kiểu con thay hẳn danh sách của kiểu cha) */
+function applyTabs(pPr: Element | null, p: ParaInfo) {
+  const tabs = kid(pPr, 'tabs');
+  if (!tabs) return;
+  type T = { pos: number; align: string; leader: string };
+  let list: T[] = [];
+  try { list = JSON.parse(p.attrs['data-tabs'] ?? '[]') as T[]; } catch { /* bỏ qua */ }
+  for (const t of kids(tabs, 'tab')) {
+    if (atn(t, 'pos') === undefined) continue;
+    const v = at(t, 'val'), ld = at(t, 'leader'), pos = Math.round(((atn(t, 'pos') ?? 0) / 566.929) * 100) / 100;
+    list = list.filter((x) => Math.abs(x.pos - pos) > 0.005);
+    if (v !== 'clear') list.push({ pos, align: v === 'center' ? 'center' : v === 'right' || v === 'end' || v === 'decimal' ? 'right' : 'left', leader: ld === 'dot' || ld === 'middleDot' ? 'dots' : ld === 'hyphen' ? 'dash' : ld === 'underscore' || ld === 'heavy' ? 'line' : 'none' });
+  }
+  list.sort((x, y) => x.pos - y.pos);
+  if (list.length) p.attrs['data-tabs'] = JSON.stringify(list); else delete p.attrs['data-tabs'];
+}
 function applyPPr(pPr: Element | null, p: ParaInfo) {
   if (!pPr) return;
   const jc = at(kid(pPr, 'jc'), 'val');
@@ -226,14 +249,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   { const kn = kid(pPr, 'keepNext'); if (kn) { p.attrs['data-keep'] = onOff(kn) ? '1' : '0'; } }
   // "Không thêm khoảng cách giữa các đoạn cùng kiểu" (w:contextualSpacing) – thường có ở List Paragraph / List Bullet
   const csp = kid(pPr, 'contextualSpacing'); if (csp) { if (onOff(csp) !== false) p.attrs['data-csp'] = '1'; else delete p.attrs['data-csp']; }
-  const tabs = kid(pPr, 'tabs');
-  if (tabs) {
-    const list = kids(tabs, 'tab').filter((t) => at(t, 'val') !== 'clear' && atn(t, 'pos') !== undefined).map((t) => {
-      const v = at(t, 'val'), ld = at(t, 'leader');
-      return { pos: Math.round(((atn(t, 'pos') ?? 0) / 566.929) * 100) / 100, align: v === 'center' ? 'center' : v === 'right' || v === 'end' || v === 'decimal' ? 'right' : 'left', leader: ld === 'dot' || ld === 'middleDot' ? 'dots' : ld === 'hyphen' ? 'dash' : ld === 'underscore' || ld === 'heavy' ? 'line' : 'none' };
-    });
-    if (list.length) p.attrs['data-tabs'] = JSON.stringify(list); else delete p.attrs['data-tabs'];
-  }
+  applyTabs(pPr, p);
   // Kiểm soát dòng mồ côi/góa (Word mặc định bật; w:widowControl w:val="0" ở kiểu hoặc đoạn tắt) → data-wc="0"
   { const wc = kid(pPr, 'widowControl'); if (wc) { if (onOff(wc) === false) p.attrs['data-wc'] = '0'; else delete p.attrs['data-wc']; } }
   if (kid(pPr, 'pageBreakBefore') && onOff(kid(pPr, 'pageBreakBefore'))) p.attrs['data-pbb'] = '1';
@@ -305,7 +321,7 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   if (!styleId) {
     const dn = chain(c, defaultParaStyle(c));
     if (tp.length) for (const s of dn) applyPPr(s.pPr, p);
-    else for (const s of dn) { const wc = kid(s.pPr, 'widowControl'); if (wc) { if (onOff(wc) === false) p.attrs['data-wc'] = '0'; else delete p.attrs['data-wc']; } }
+    else for (const s of dn) { const wc = kid(s.pPr, 'widowControl'); if (wc) { if (onOff(wc) === false) p.attrs['data-wc'] = '0'; else delete p.attrs['data-wc']; } applyTabs(s.pPr, p); } // điểm dừng tab của Normal cũng áp cho đoạn không ghi kiểu (BC KTKT: tab đầu dòng tới 1 cm, không phải 1,27 cm)
   }
   for (const s of st) applyPPr(s.pPr, p);
   const styleNum = p.numId;
@@ -939,7 +955,9 @@ class Builder {
       const lv = this.c.nums.get(p.numId)!;
       if (this.c.headNum === undefined && lv[0] && lv[0].fmt !== 'bullet' && lv[0].fmt !== 'none') {
         this.c.headNumId = p.numId;
-        this.c.headNum = { id: 'docx', name: 'Theo tệp', lv: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ fmt: NUMFMT_TO_CSS[lv[i]?.fmt ?? 'decimal'] ?? 'decimal', text: lv[i]?.text || Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.', start: lv[i]?.start ?? 1, ...headPos(lv[i]) })) };
+        const abs = (id?: string) => (id === undefined ? undefined : this.c.numAbs?.get(id) ?? id), myAbs = abs(p.numId);
+        const lvInd = (i: number) => { for (const st of this.c.styles.values()) { const np = kid(st.pPr, 'numPr'); if (!np || st.type !== 'paragraph') continue; if ((atn(kid(np, 'ilvl'), 'val') ?? 0) === i && abs(at(kid(np, 'numId'), 'val')) === myAbs) return kid(st.pPr, 'ind'); } return null; };
+        this.c.headNum = { id: 'docx', name: 'Theo tệp', lv: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ fmt: NUMFMT_TO_CSS[lv[i]?.fmt ?? 'decimal'] ?? 'decimal', text: lv[i]?.text || Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.', start: lv[i]?.start ?? 1, ...headPos(lv[i], lvInd(i)), ...(atn(kid(lv[i]?.rPr ?? null, 'sz'), 'val') ? { sz: atn(kid(lv[i]!.rPr, 'sz'), 'val')! / 2 } : {}) })) };
       }
       p.numId = undefined;
     }
@@ -1755,7 +1773,10 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
     else add(jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0, clean[0]);
   }
   if (block) {
-    const used = [0, 1, 2].map((i) => seq.some((x) => ('row' in x ? !!x.row[i] : x.slot === i && !!x.html)));
+    // ô chỉ có dấu cách (giữa hai dấu tab của Word) coi như trống: không thì ô giữa chiếm chỗ, ô trái chỉ còn nửa bề ngang, dòng địa chỉ
+    // xuống thành hai dòng và chân trang cao gấp đôi – thân trang mất 27 px (BC KTKT trang 44: đoạn cuối trang bị đẩy sang trang sau)
+    const blankH = (h: string | null | undefined) => !h || (!/<(img|svg)|class="fld"/.test(h) && !h.replace(/<[^>]+>/g, '').replace(/&nbsp;|\u200b|\s/g, ''));
+    const used = [0, 1, 2].map((i) => seq.some((x) => ('row' in x ? !blankH(x.row[i]) : x.slot === i && !blankH(x.html))));
     if (!used.some(Boolean)) used[0] = true; // chỉ có đoạn trống: các dòng trống vẫn chiếm chỗ như Word
     for (const x of seq) {
       if ('row' in x) { for (let i = 0; i < 3; i++) if (used[i]) slots[i] += hl(x.css, x.row[i] ?? ''); }
