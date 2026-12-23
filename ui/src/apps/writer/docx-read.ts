@@ -242,6 +242,19 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
   if (sp) {
     const b = atn(sp, 'before'); if (b !== undefined) p.css['margin-top'] = twToPt(b) + 'pt';
     const a = atn(sp, 'after'); if (a !== undefined) p.css['margin-bottom'] = twToPt(a) + 'pt';
+    // Khoảng cách "Tự động" (w:beforeAutospacing / w:afterAutospacing, kiểu Normal (Web)): Word đặt 14 pt, bỏ qua số before/after.
+    // Số gốc giữ ở data-asp ("b12 a10": pt) để khi đoạn tắt Tự động thì dùng lại, và để ghi DOCX đúng cờ.
+    for (const [k, css] of [['before', 'margin-top'], ['after', 'margin-bottom']] as const) {
+      const au = sp.getAttribute('w:' + k + 'Autospacing'); const tag = k[0];
+      const cur = (p.attrs['data-asp'] ?? '').split(' ').filter(Boolean);
+      const old = cur.find((x) => x[0] === tag); const rest = cur.filter((x) => x[0] !== tag);
+      const on = au === null ? !!old : !/^(0|false|off)$/.test(au);
+      const raw = k === 'before' ? b : a;
+      const keep = raw !== undefined ? twToPt(raw) : old ? +old.slice(1) : undefined;
+      if (on) { p.css[css] = '14pt'; rest.push(tag + (keep ?? 14)); }
+      else if (old && raw === undefined) p.css[css] = keep + 'pt';
+      if (rest.length) p.attrs['data-asp'] = rest.join(' '); else delete p.attrs['data-asp'];
+    }
     const ln = atn(sp, 'line'); const rule = at(sp, 'lineRule') ?? 'auto';
     // bội số (auto) theo đơn vị Word: dòng đơn = chiều cao tự nhiên của phông (--lhf), không bằng cỡ chữ
     if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';

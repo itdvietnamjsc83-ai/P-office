@@ -26,6 +26,16 @@ const dom = (html: string) => { const d = document.createElement('div'); d.class
 const tabsOf = (el: Element | null) => (JSON.parse(el?.getAttribute('data-tabs') ?? '[]') as { pos: number }[]).map((t) => t.pos);
 
 describe('Quy tắc đọc DOCX từ BC KTKT', () => {
+  it('khoảng cách "Tự động" của kiểu Normal (Web) = 14 pt; đoạn tắt Tự động dùng lại số ghi sẵn (Tập 2 trang 113)', async () => {
+    const d = await readDocx(await makeDocx({
+      styles: '<w:style w:type="paragraph" w:styleId="NormalWeb"><w:name w:val="Normal (Web)"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/></w:pPr></w:style>',
+      body: '<w:p><w:pPr><w:pStyle w:val="NormalWeb"/></w:pPr><w:r><w:t>tự động</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:pStyle w:val="NormalWeb"/><w:spacing w:before="120" w:beforeAutospacing="0" w:afterAutospacing="0"/></w:pPr><w:r><w:t>tắt</w:t></w:r></w:p>',
+    }));
+    const [a, b] = Array.from(dom(d.html).querySelectorAll('p'));
+    expect([a.style.marginTop, a.style.marginBottom, a.getAttribute('data-asp')]).toEqual(['14pt', '14pt', 'b5 a5']);
+    expect([b.style.marginTop, b.style.marginBottom, b.getAttribute('data-asp')]).toEqual(['6pt', '5pt', null]);
+  });
   it('điểm dừng tab của Normal áp cho đoạn không ghi kiểu; kiểu con cộng thêm và gỡ bằng "clear"', async () => {
     const d = await readDocx(await makeDocx({
       normal: '<w:pPr><w:tabs><w:tab w:val="left" w:pos="567"/><w:tab w:val="left" w:pos="851"/><w:tab w:val="left" w:pos="1134"/></w:tabs></w:pPr>',

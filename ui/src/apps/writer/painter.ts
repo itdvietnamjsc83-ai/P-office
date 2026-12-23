@@ -21,7 +21,7 @@ export type PaintFmt = { char: CharFmt | null; para: ParaFmt | null; cell: CellF
 export const BLOCK_SEL = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
 const SKIP_SEL = '.brk, .toc-row, .toc, [data-toc], .fn-area, .pg-gap';
 const LIST_ATTRS = ['class', 'data-nf', 'data-num', 'data-ilvl'];
-export const PARA_DATA = ['data-keep', 'data-csp', 'data-pbb', 'data-outline', 'data-olp', 'data-ps', 'data-tabs', 'data-ol'];
+export const PARA_DATA = ['data-keep', 'data-csp', 'data-pbb', 'data-outline', 'data-olp', 'data-ps', 'data-tabs', 'data-ol', 'data-asp'];
 const isList = (el: Element | null): el is HTMLElement => !!el && (el.tagName === 'OL' || el.tagName === 'UL');
 
 /** Thuộc tính chữ mở rộng được chép (ngoài phông/cỡ/màu) và giá trị mặc định của chúng */

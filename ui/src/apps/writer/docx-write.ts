@@ -353,8 +353,14 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const before = cssLenPt(st?.marginTop), after = cssLenPt(st?.marginBottom);
     const lh = st?.lineHeight;
     let sp = '';
-    if (before !== undefined) sp += ` w:before="${ptToTw(before)}"`;
-    if (after !== undefined) sp += ` w:after="${ptToTw(after)}"`;
+    // khoảng cách "Tự động" đọc từ Word (data-asp): còn 14 pt thì ghi lại số gốc kèm cờ, đã đổi thì tắt cờ để Word dùng số mới
+    const asp = (el.getAttribute('data-asp') ?? '').split(' ').filter(Boolean);
+    const auto = (tag: string, v: number | undefined, name: string) => {
+      const o = asp.find((x) => x[0] === tag);
+      if (!o) return v !== undefined ? ` w:${name}="${ptToTw(v)}"` : '';
+      return v === undefined || Math.abs(v - 14) < 0.05 ? ` w:${name}="${ptToTw(+o.slice(1))}" w:${name}Autospacing="1"` : ` w:${name}="${ptToTw(v)}" w:${name}Autospacing="0"`;
+    };
+    sp += auto('b', before, 'before') + auto('a', after, 'after');
     if (lh && lh !== 'normal') {
       const n = lhWord(lh, c.lhf);
       // trình duyệt ghi lại max(1.2em, 24pt) thành max(1.2em, 32px)
