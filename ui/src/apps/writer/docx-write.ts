@@ -297,27 +297,11 @@ function tabsXml(json: string | null): string {
   return `<w:tabs>${list.map((t) => `<w:tab w:val="${t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left'}"${t.leader && t.leader !== 'none' ? ` w:leader="${t.leader === 'dots' ? 'dot' : t.leader === 'dash' ? 'hyphen' : 'underscore'}"` : ''} w:pos="${Math.round((+t.pos || 0) * 566.929)}"/>`).join('')}</w:tabs>`;
 }
 type ParaOpts = { style?: string; numId?: number; ilvl?: number; extraPPr?: string; sectPr?: string };
-/** Cả đoạn là chữ chèn (hoặc xóa) đã theo dõi → dấu đoạn cũng được chèn/xóa (w:pPr/w:rPr/w:ins|w:del) như Word,
-    để Chấp nhận xóa / Từ chối chèn bỏ luôn đoạn. Dấu đoạn cuối của vùng chứa (thân, ô bảng) không đổi được: đoạn cuối được chèn
-    thì Word đánh dấu chèn ở dấu đoạn của đoạn ngay trước. */
-function fullRev(el: Element | null): Element | null {
-  if (!el || !/^(P|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(el.tagName)) return null;
-  const tcs = Array.from(el.querySelectorAll('ins.tc, del.tc')).filter((t) => !t.parentElement?.closest('ins.tc, del.tc'));
-  if (!tcs.length || el.querySelector('p, h1, h2, h3, h4, h5, h6, table, ul, ol, div') || tcs.some((t) => t.tagName !== tcs[0].tagName)) return null;
-  const rest = el.cloneNode(true) as HTMLElement;
-  rest.querySelectorAll('ins.tc, del.tc').forEach((t) => t.remove());
-  if ((rest.textContent ?? '').replace(/[\s\u200b]/g, '') || rest.querySelector('img, .eq, .fld, .kobj, .chart, .shape, sup.fnref')) return null;
-  return tcs[0];
-}
+/** Dấu đoạn thêm/xóa có theo dõi (data-pm – writer/track.ts) → w:pPr/w:rPr/w:ins|w:del như Word */
 function markRevXml(c: Ctx, el: HTMLElement | null): string {
-  const next = el?.nextElementSibling ?? null;
-  if (!el || !next) return '';
-  let t = fullRev(el);
-  if (!t && !next.nextElementSibling) { const n = fullRev(next); if (n?.tagName === 'INS') t = n; }
-  if (!t) return '';
-  const k = t.tagName.toLowerCase();
-  const date = (t.getAttribute('data-time') ?? new Date().toISOString().slice(0, 16)) + ':00Z';
-  return `<w:rPr><w:${k} w:id="${++c.revId}" w:author="${esc(t.getAttribute('data-author') ?? 'P.Office')}" w:date="${esc(date)}"/></w:rPr>`;
+  const k = el?.dataset.pm; if (!el || (k !== 'ins' && k !== 'del')) return '';
+  const date = (el.dataset.pmt || new Date().toISOString().slice(0, 16)) + ':00Z';
+  return `<w:rPr><w:${k} w:id="${++c.revId}" w:author="${esc(el.dataset.pma || 'P.Office')}" w:date="${esc(date)}"/></w:rPr>`;
 }
 const FLD_END = '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
 /** khóa XML gốc của phần tử (data-ox do docx-read đánh số) */

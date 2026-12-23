@@ -1160,6 +1160,12 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const mark = kid(pPr, 'rPr');
     if (mark) {
       const keep = Array.from(mark.children).filter((k) => !['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'].includes(k.localName));
+      // dấu đoạn thêm/xóa có theo dõi (Enter, gộp đoạn): writer/track.ts
+      const rv = kid(mark, 'ins') ?? kid(mark, 'moveTo') ?? kid(mark, 'del') ?? kid(mark, 'moveFrom');
+      if (rv && parts.length === 1) {
+        const au = at(rv, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1);
+        info.attrs['data-pm'] = rv.localName === 'ins' || rv.localName === 'moveTo' ? 'ins' : 'del'; info.attrs['data-pma'] = au; info.attrs['data-pmt'] = (at(rv, 'date') ?? '').slice(0, 16);
+      }
       if (keep.length) info.attrs['data-mrpr'] = keep.map(ser).join('').replace(/ xmlns:w="[^"]*"/g, '');
       // đoạn trống có dấu đoạn ẩn (w:vanish): Word không hiện, không chiếm dòng – vẫn đếm số danh sách (thường dùng để nhảy số đề mục)
       if (!inner && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');

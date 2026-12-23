@@ -4,6 +4,7 @@
    So sánh: thay đổi đã theo dõi trong hai tài liệu coi như đã chấp nhận (như Word).
    Kết hợp: giữ thay đổi đã theo dõi của cả hai (đúng tác giả), phần khác nhau chưa đánh dấu ghi nhãn theo "author". */
 
+import { listRevs, markWholeParas, resolveRevs } from './track';
 import type { DocxModel } from './docx-common';
 
 export type CmpLevel = 'word' | 'char';
@@ -285,6 +286,7 @@ function diffChildren(cx: Ctx, oc: Element, rc: Element) {
 
 /** thay đổi đã theo dõi → chấp nhận hết (So sánh coi như đã chấp nhận, như Word) */
 export function acceptAll(root: Element) {
+  resolveRevs(listRevs(root), true, root as HTMLElement);
   root.querySelectorAll('del.tc').forEach((d) => d.remove());
   root.querySelectorAll('ins.tc').forEach((i) => i.replaceWith(...Array.from(i.childNodes)));
 }
@@ -298,6 +300,7 @@ export function compareHtml(origHtml: string, revHtml: string, o: CmpOpts): { ht
   doc.body.append(O, R);
   const cx = new Ctx(o, doc);
   diffChildren(cx, O, R);
+  markWholeParas(O);
   return { html: O.innerHTML, stats: cx.stats };
 }
 

@@ -4,7 +4,7 @@ import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { cleanPastedHtml, isOfficeHtml } from './writer/paste';
+import { cleanPastedHtml, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
 import { NavPages } from './writer/nav-pages';
 import {
@@ -81,6 +81,10 @@ import { BUILTIN_EQ } from './writer/math';
 import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
 import { CiteEditDialog, PlaceholderDialog, SourceDialog, SourceManager } from './writer/biblio-dialogs';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
+import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, trackSplit, trackText, type RevItem, type Who } from './writer/track';
+import { isSheetHtml } from '../shell/clip-table';
+import { sheetPaste } from './writer/paste-excel';
+import { fnrefBeside, leaveFnref, selectFnref, selectedFnref } from './writer/fnref-caret';
 import { tableLook, wordTable, type TableLook } from './writer/new-table';
 import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/convert-table';
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
@@ -130,7 +134,7 @@ type Slots = [string, string, string];
 type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
 type HFAll = { def: HF; first: HF; even: HF };
 type Variant = keyof HFAll;
-type Rev = { el: HTMLElement; id: string; kind: 'ins' | 'del' | 'cmt'; author: string; time: string; text: string };
+type Rev = { el: HTMLElement; /** các dấu của một thay đổi (chữ và dấu đoạn liền nhau) */ items: RevItem[]; root: HTMLElement; id: string; kind: 'ins' | 'del' | 'cmt'; author: string; time: string; text: string };
 
 const INITIAL_COVER = `
 <p class="cv-agency">ỦY BAN NHÂN DÂN TỈNH ABC<br/><b>SỞ KHOA HỌC VÀ CÔNG NGHỆ</b></p>
@@ -1303,6 +1307,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const ie = e as InputEvent;
       if (ie.inputType === 'historyUndo' || ie.inputType === 'historyRedo') { e.preventDefault(); undoRedoRef.current(ie.inputType === 'historyRedo'); return; }
       histRef.current?.beforeTyping(ie.inputType);
+      const root = bodyRef.current?.contains(e.target as Node) ? bodyRef.current : null, t0 = ie.inputType;
+      if (!trackRef.current && !ie.defaultPrevented && root && !ie.isComposing) {
+        const sl = window.getSelection(), r = sl?.rangeCount ? sl.getRangeAt(0) : null;
+        const del = t0.startsWith('delete');
+        if (r && (del || t0 === 'insertText' || t0 === 'insertParagraph' || t0 === 'insertLineBreak') && !selectedCells().length && (r.collapsed ? del && plainJoin(t0, root) : plainDelete(r, root)) && del) {
+          e.preventDefault(); (editorOf(sl!.anchorNode) ?? root).dispatchEvent(new InputEvent('input', { bubbles: true, inputType: t0 })); return;
+        }
+        if (del) keepJoinSpace(t0, root);
+      }
       // theo dõi thay đổi tự chèn ins/del rồi chặn sự kiện → không có 'input': vẫn tính là một lần gõ
       if (ie.cancelable) setTimeout(() => { if (ie.defaultPrevented) histRef.current?.typed(); }, 0);
     };
@@ -1325,7 +1338,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       t = window.setTimeout(() => { const fn = syncFnRef.current(); if (fn || !laid) relayoutRef.current(); laid = false; analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
-    const cs = () => { setComposing(true); histRef.current?.setComposing(true); }, ce = () => { setComposing(false); histRef.current?.setComposing(false); };
+    const cs = () => { const sl = window.getSelection(); if (!trackRef.current && bodyRef.current && sl?.rangeCount && !sl.isCollapsed && bodyRef.current.contains(sl.anchorNode)) plainDelete(sl.getRangeAt(0), bodyRef.current); setComposing(true); histRef.current?.setComposing(true); }, ce = () => { setComposing(false); histRef.current?.setComposing(false); };
     document.addEventListener('compositionstart', cs); document.addEventListener('compositionend', ce);
     analyse();
     return () => {
@@ -1396,6 +1409,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     window.addEventListener('paste', onClip, true); window.addEventListener('cut', onClip, true); window.addEventListener('drop', onClip, true);
     return () => { window.removeEventListener('beforeinput', onBefore, true); window.removeEventListener('paste', onClip, true); window.removeEventListener('cut', onClip, true); window.removeEventListener('drop', onClip, true); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** bề rộng (px) chỗ đặt bảng tại con trỏ: ô bảng hoặc vùng chữ */
+  const availAt = (root: HTMLElement) => {
+    const n = window.getSelection()?.anchorNode ?? null; const el = (n?.nodeType === 1 ? (n as HTMLElement) : n?.parentElement) ?? root;
+    const b = el.closest<HTMLElement>('td, th') ?? el.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6') ?? root; const c = getComputedStyle(b);
+    return b.clientWidth - (parseFloat(c.paddingLeft) || 0) - (parseFloat(c.paddingRight) || 0);
+  };
   // Dán từ Word: giữ định dạng gốc nhưng bỏ mã riêng của Office (MsoNormal, mso-…, o:p) – như Word "Giữ định dạng gốc"
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -1403,12 +1422,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const t = e.target as Node;
       if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
       const html = e.clipboardData?.getData('text/html');
-      if (!html) return;
+      const root = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current;
+      if (!html) {
+        const tx = trackRef.current ? textToHtml(e.clipboardData?.getData('text/plain') ?? '') : '';
+        if (tx && root) { e.preventDefault(); trackHtml(tx, root, whoRef.current()); afterChangeRef.current(); }
+        return;
+      }
+      // vùng ô chép từ Excel, Google Sheets, Sheet của P.Office
+      const sh = isSheetHtml(html) && root ? sheetPaste(html, availAt(root)) : null;
       // vùng ô dán vào bảng: ghi đè từng ô hoặc chèn thành hàng mới, không lồng bảng vào trong ô
       const an = window.getSelection()?.anchorNode ?? null;
       const cc = (an?.nodeType === 1 ? (an as Element) : an?.parentElement)?.closest<HTMLTableCellElement>('td, th') ?? null;
-      if (cc && /<table/i.test(html)) {
-        const src = clipTable(isOfficeHtml(html) ? cleanPastedHtml(html) : html);
+      if (cc && (sh ? 'table' in sh : /<table/i.test(html))) {
+        const src = sh ? ('table' in sh ? sh.table : null) : clipTable(isOfficeHtml(html) ? cleanPastedHtml(html) : html);
         const got = src && pasteCells(src, selectedCells().filter((c) => c.closest('table') === cc.closest('table')), cc);
         if (got) { e.preventDefault(); markCells(got); afterChangeRef.current(); return; }
       }
@@ -1421,6 +1447,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           afterChangeRef.current(); return;
         }
       }
+      if (sh && root) {
+        e.preventDefault();
+        const sl = window.getSelection()!; if (!sl.isCollapsed) { if (trackRef.current) trackDelete(sl.getRangeAt(0), root, whoRef.current(), false); else if (!plainDelete(sl.getRangeAt(0), root)) sl.deleteFromDocument(); }
+        if ('inline' in sh) { if (sh.inline) { if (trackRef.current) trackHtml(sh.inline, root, whoRef.current()); else document.execCommand('insertHTML', false, sh.inline); } }
+        else {
+          sh.table.dataset.poCells = 'part';
+          const nt = pasteTableBlock(sh.table, sl.getRangeAt(0), root);
+          if (nt) { const nx = nt.nextElementSibling; if (nx) placeCaret(nx as HTMLElement, false); } else document.execCommand('insertHTML', false, sh.table.outerHTML);
+        }
+        afterChangeRef.current(); return;
+      }
+      if (trackRef.current && root && trackHtml(isOfficeHtml(html) ? cleanPastedHtml(html) : pastedBody(html), root, whoRef.current())) { e.preventDefault(); afterChangeRef.current(); return; }
+      { const sl = window.getSelection(); if (root && sl?.rangeCount && !sl.isCollapsed) plainDelete(sl.getRangeAt(0), root); }
       if (!isOfficeHtml(html)) return;
       e.preventDefault();
       document.execCommand('insertHTML', false, cleanPastedHtml(html));
@@ -1471,6 +1510,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const insertFootnote = () => {
     const ed = bodyRef.current; if (!ed) return;
     const n = footnotes.length + 1;
+    histRef.current?.flush();
     insertHTML(`<sup class="fnref" data-new="1">${n}</sup>\u200B`);
     const refs = Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref'));
     let k = refs.findIndex((r) => r.hasAttribute('data-new'));
@@ -1492,7 +1532,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const fnSig = footnotes.join('\u0001') + '|' + JSON.stringify(fnOpts);
   const fnSig0 = useRef(fnSig);
   useEffect(() => { if (fnSig0.current === fnSig) return; fnSig0.current = fnSig; dirtyRef.current.all = true; relayoutRef.current(); }, [fnSig]);
-  const removeFootnote = (sup: HTMLElement) => { const nx = sup.nextSibling; if (nx?.nodeType === 3 && nx.textContent === '\u200B') nx.remove(); sup.remove(); syncFootnotes(); afterChange(); };
+  const removeFootnote = (sup: HTMLElement) => { histRef.current?.flush(); const nx = sup.nextSibling; if (nx?.nodeType === 3 && nx.textContent === '\u200B') nx.remove(); sup.remove(); syncFootnotes(); afterChange(); };
   /* ---------- mở / lưu DOCX ---------- */
   const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
   const metaJson = JSON.stringify({ setup, hf, footnotes, track, comments, border: borders.body, headNum, userStyles });
@@ -1839,7 +1879,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       e.preventDefault();
       const d = cellsToClip(cells);
       e.clipboardData.setData('text/html', d.html); e.clipboardData.setData('text/plain', d.text);
-      if (e.type === 'cut') { cells.forEach(clearCell); setTimeout(() => { markCells(cells.filter((c) => c.isConnected)); afterChangeRef.current(); }, 0); }
+      if (e.type === 'cut') { wipeCells(cells); setTimeout(() => { markCells(cells.filter((c) => c.isConnected)); afterChangeRef.current(); }, 0); }
     };
     document.addEventListener('selectionchange', on); document.addEventListener('copy', clip); document.addEventListener('cut', clip);
     return () => { cancelAnimationFrame(raf); document.removeEventListener('selectionchange', on); document.removeEventListener('copy', clip); document.removeEventListener('cut', clip); };
@@ -1964,6 +2004,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const insertHTML = (html: string) => {
     restore();
+    // theo dõi thay đổi: nội dung nội dòng chèn bằng lệnh (trường, chú thích, liên kết, ký hiệu…) cũng là chữ thêm
+    const ed0 = track ? editorOf(window.getSelection()?.anchorNode ?? null) as HTMLElement | null : null;
+    if (ed0 && !/<(table|p|h[1-6]|ul|ol|div)\b/i.test(html) && trackHtml(html, ed0, who())) { afterChange(); return; }
     document.execCommand('insertHTML', false, html);
     afterChange();
   };
@@ -2550,11 +2593,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const s = window.getSelection();
     if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
     const r = s.getRangeAt(0);
+    if (track) { trackText(t, editorOf(s.anchorNode) as HTMLElement, who()); afterChange(); return; }
     if (!r.collapsed) r.deleteContents();
-    if (track) {
-      const ins = document.createElement('ins'); trackStamp(ins); ins.textContent = t;
-      r.insertNode(ins); r.setStart(ins.firstChild!, t.length);
-    } else if (r.startContainer.nodeType === 3) {
+    if (r.startContainer.nodeType === 3) {
       const n = r.startContainer as Text, o = r.startOffset;
       n.insertData(o, t); r.setStart(n, o + t.length);
     } else { const tn = document.createTextNode(t); r.insertNode(tn); r.setStart(tn, t.length); }
@@ -2723,7 +2764,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       case 'delRow': deleteRows(t, rIdx); break;
       case 'delCol': deleteCols(t, range(Math.min(...cStart), Math.max(...cEnd))); break;
       case 'delTable': t.remove(); break;
-      case 'clear': cells.forEach(clearCell); break;
+      case 'clear': wipeCells(cells); break;
       case 'selCell': markCells([c]); return;
       case 'selRow': selectRow(t, Math.min(...rIdx), Math.max(...rIdx)); return;
       case 'selCol': selectCol(t, Math.min(...cStart), Math.max(...cEnd)); return;
@@ -3175,66 +3216,72 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setComments((cs) => cs.filter((c) => c.id !== id));
     analyse();
   };
-  // Theo dõi thay đổi: chữ gõ thêm bọc <ins>, chữ xóa bọc <del>, ghi người sửa và thời gian
+  /** người sửa hiện tại + thời điểm: dấu theo dõi thay đổi (writer/track.ts) */
+  const who = (): Who => ({ author: meName, time: nowIso(), cls: auClass(meName) });
+  const whoRef = useRef(who); whoRef.current = who;
+  const trackRef = useRef(track); trackRef.current = track;
+  // Theo dõi thay đổi: chữ thêm bọc <ins>, chữ xóa bọc <del>, dấu đoạn thêm/xóa ghi ở khối – ghi người sửa và thời gian
   useEffect(() => {
     if (!track) return;
-    const stamp = (el: HTMLElement) => {
-      el.className = 'tc ' + auClass(meName);
-      el.dataset.author = meName;
-      el.dataset.time = nowIso();
-    };
-    const wrapDel = (r: Range) => {
-      const del = document.createElement('del');
-      stamp(del);
-      del.appendChild(r.extractContents());
-      r.insertNode(del);
-      r.setStartBefore(del);
-      r.collapse(true);
-    };
+    const w = () => whoRef.current();
+    let split: { block: HTMLElement | null; prev: Element | null; pm: string } | null = null;
+    const prevOf = (b: HTMLElement | null) => { let p = b?.previousElementSibling ?? null; while (p?.matches('.pg-gap, a.bm')) p = p.previousElementSibling; return p; };
+    // thao tác do mã làm thay trình duyệt: báo như một lần gõ để chia trang, Hoàn tác, danh sách thay đổi cập nhật
+    const told = (ed: HTMLElement, t: string, data: string | null = null) => ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: t, data }));
     const handler = (e: Event) => {
       const ev = e as InputEvent;
       const s = window.getSelection();
-      if (!s || !s.rangeCount || !editorOf(s.anchorNode)) return;
-      const parent = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) as HTMLElement;
-      if (ev.inputType === 'insertText' && ev.data) {
-        const mine = parent.closest('ins.tc');
-        if (mine && (mine as HTMLElement).dataset.author === meName) return;
+      const ed = s?.rangeCount ? editorOf(s.anchorNode) as HTMLElement | null : null;
+      if (!s || !ed || ev.defaultPrevented || ev.isComposing) return;
+      const t = ev.inputType;
+      if (t === 'insertText' || t === 'insertReplacementText') {
+        const data = ev.data ?? ev.dataTransfer?.getData('text/plain'); if (!data) return;
+        const tr = t === 'insertReplacementText' ? ev.getTargetRanges?.()[0] : undefined;
+        if (tr) { const q = document.createRange(); q.setStart(tr.startContainer, tr.startOffset); q.setEnd(tr.endContainer, tr.endOffset); s.removeAllRanges(); s.addRange(q); }
         e.preventDefault();
-        const r = s.getRangeAt(0);
-        if (!r.collapsed) wrapDel(r);
-        const ins = document.createElement('ins');
-        stamp(ins);
-        ins.textContent = ev.data === ' ' ? ' ' : ev.data;
-        r.insertNode(ins);
-        r.setStart(ins.firstChild!, ev.data.length);
-        r.collapse(true);
-        s.removeAllRanges();
-        s.addRange(r);
-      } else if (ev.inputType.startsWith('delete')) {
+        trackText(data, ed, w()); told(ed, t, data);
+      } else if (t.startsWith('delete')) {
         e.preventDefault();
-        if (s.isCollapsed) (s as unknown as { modify: (a: string, b: string, c: string) => void }).modify('extend', ev.inputType.includes('Backward') ? 'backward' : 'forward', 'character');
-        const r = s.getRangeAt(0);
-        if (r.toString()) {
-          const anc = (r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement) as HTMLElement;
-          const ins = anc.closest('ins.tc') as HTMLElement | null;
-          if (ins && ins.dataset.author === meName) r.deleteContents();
-          else wrapDel(r);
-        }
-        s.collapseToStart();
+        const back = !t.includes('Forward');
+        const r = extendForDelete(t, ed); if (r) trackDelete(r, ed, w(), back); told(ed, t);
+      } else if (t === 'insertParagraph' || t === 'insertLineBreak') {
+        if (!s.isCollapsed) trackDelete(s.getRangeAt(0), ed, w(), false);
+        leaveDel(ed);
+        const b = trackBlock(s.anchorNode); split = { block: b, prev: prevOf(b), pm: '' };
+        if (t === 'insertLineBreak') split = null;
+      } else if (t === 'insertFromDrop' || t === 'insertFromYank') {
+        const d = ev.dataTransfer; if (!d) return;
+        e.preventDefault();
+        const h = d.getData('text/html') || textToHtml(d.getData('text/plain')); if (h && trackHtml(isOfficeHtml(h) ? cleanPastedHtml(h) : d.getData('text/html') ? pastedBody(h) : h, ed, w())) told(ed, t);
       }
     };
+    const after = (e: Event) => { if ((e as InputEvent).inputType === 'insertParagraph' && split) { trackSplit(split, w()); split = null; } };
+    // bộ gõ (IME): trình duyệt tự chèn cụm đang gõ, chốt xong mới bọc dấu; vùng bôi đen bị thay thì đánh dấu xóa trước
+    const cs = () => { const s = window.getSelection(); const ed = s?.rangeCount ? editorOf(s.anchorNode) as HTMLElement | null : null; if (!s || !ed) return; if (!s.isCollapsed) trackDelete(s.getRangeAt(0), ed, w(), false); leaveDel(ed); };
+    const ce = (e: CompositionEvent) => { const s = window.getSelection(); const ed = s?.rangeCount ? editorOf(s.anchorNode) as HTMLElement | null : null; if (ed && e.data) trackComposed(e.data.length, ed, w()); };
     document.addEventListener('beforeinput', handler);
-    return () => document.removeEventListener('beforeinput', handler);
-  }, [track]);
+    document.addEventListener('input', after, true);
+    document.addEventListener('compositionstart', cs, true); document.addEventListener('compositionend', ce, true);
+    return () => {
+      document.removeEventListener('beforeinput', handler); document.removeEventListener('input', after, true);
+      document.removeEventListener('compositionstart', cs, true); document.removeEventListener('compositionend', ce, true);
+    };
+  }, [track]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const revs: Rev[] = useMemo(() => {
     void revTick;
     const out: Rev[] = [];
-    document.querySelectorAll<HTMLElement>('.doc .ed ins.tc, .doc .ed del.tc, .doc .ed mark.cmt').forEach((el, i) => {
-      if (!el.dataset.rid) el.dataset.rid = 'r' + Date.now().toString(36) + i;
-      const kind = el.tagName === 'INS' ? 'ins' : el.tagName === 'DEL' ? 'del' : 'cmt';
-      const cm = kind === 'cmt' ? comments.find((c) => c.id === el.dataset.cid) : undefined;
-      out.push({ el, id: el.dataset.rid, kind, author: cm?.author ?? el.dataset.author ?? meName, time: cm?.time ?? el.dataset.time ?? '', text: el.textContent ?? '' });
+    const stampId = Date.now().toString(36);
+    let n = 0;
+    const rid = (el: HTMLElement) => (el.dataset.rid ??= 'r' + stampId + n++);
+    document.querySelectorAll<HTMLElement>('.doc .ed').forEach((root) => {
+      if (root.parentElement?.closest('.ed')) return;
+      const list: Rev[] = groupRevs(listRevs(root), root).map((items) => {
+        const a = items[0], d = a.el.dataset;
+        return { el: a.el, items, root, id: (a.pm ? 'pm' : '') + rid(a.el), kind: (a.pm ? d.pm : a.el.tagName === 'INS' ? 'ins' : 'del') as 'ins' | 'del', author: (a.pm ? d.pma : d.author) || meName, time: (a.pm ? d.pmt : d.time) ?? '', text: items.map((x) => (x.pm ? '¶' : x.el.textContent ?? '')).join('') };
+      });
+      const cm: Rev[] = Array.from(root.querySelectorAll<HTMLElement>('mark.cmt')).map((el) => { const c = comments.find((x) => x.id === el.dataset.cid); return { el, items: [], root, id: rid(el), kind: 'cmt', author: c?.author ?? el.dataset.author ?? meName, time: c?.time ?? el.dataset.time ?? '', text: el.textContent ?? '' }; });
+      out.push(...(cm.length ? [...list, ...cm].sort((x, y) => (x.el === y.el ? 0 : x.el.compareDocumentPosition(y.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)) : list));
     });
     return out;
   }, [revTick, comments]);
@@ -3275,15 +3322,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const i = list.findIndex((r) => r.id === curRev);
     focusRev(list[i < 0 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length]);
   };
-  const resolveEl = (el: HTMLElement, accept: boolean) => {
-    // đoạn chỉ gồm chữ chèn/xóa: Chấp nhận xóa hoặc Từ chối chèn bỏ luôn cả đoạn (dấu đoạn cùng thay đổi, như Word)
-    const blk = el.closest('p, h1, h2, h3, h4, h5, h6, li, blockquote') as HTMLElement | null;
-    const filled = (b: HTMLElement) => !!(b.textContent ?? '').replace(/[\s\u200b]/g, '') || !!b.querySelector('img, .eq, .fld, .kobj, .chart, .shape, sup.fnref');
-    const had = !!blk && filled(blk);
-    if (el.tagName === 'INS') accept ? el.replaceWith(...Array.from(el.childNodes)) : el.remove();
-    else if (el.tagName === 'DEL') accept ? el.remove() : el.replaceWith(...Array.from(el.childNodes));
-    if (blk && had && blk.isConnected && !filled(blk) && (blk.nextElementSibling || blk.previousElementSibling) && !blk.closest('.hf-ed, .fn-ed')) blk.remove();
-  };
+  /** xóa chữ trong các ô đang chọn; đang theo dõi thay đổi thì đánh dấu xóa từng ô */
+  function wipeCells(cells: HTMLElement[]) {
+    if (!trackRef.current) { cells.forEach((c) => clearCell(c as HTMLTableCellElement)); return; }
+    for (const c of cells) { const ed = editorOf(c) as HTMLElement | null; if (!ed) continue; const q = document.createRange(); q.selectNodeContents(c); trackDelete(q, ed, whoRef.current()); }
+  }
+  const resolveRev = (r: Rev, accept: boolean) => resolveRevs(r.items, accept, r.root);
   const resolveCurrent = (accept: boolean, moveNext: boolean) => () => {
     const list = changes.filter(visible);
     let i = list.findIndex((r) => r.id === curRev);
@@ -3293,10 +3337,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const a = window.getSelection()?.anchorNode;
       const el = (a?.nodeType === 1 ? a : a?.parentElement) as HTMLElement | undefined;
       const hit = el?.closest('ins.tc, del.tc') as HTMLElement | null;
-      i = hit ? list.findIndex((r) => r.el === hit) : -1;
+      i = hit ? list.findIndex((r) => r.items.some((x) => x.el === hit)) : -1;
     }
     if (i < 0) return navRev(1)();
-    resolveEl(list[i].el, accept);
+    resolveRev(list[i], accept);
     const rest = list.filter((_, k) => k !== i);
     setRevTick((t) => t + 1);
     if (moveNext && rest.length) focusRev(rest[i % rest.length]);
@@ -3305,7 +3349,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const resolveAll = (accept: boolean, onlyShown: boolean, stop = false) => () => {
     const list = changes.filter((r) => !onlyShown || visible(r));
-    list.forEach((r) => resolveEl(r.el, accept));
+    // từ dưới lên: dấu đoạn liền nhau gộp đúng thứ tự
+    for (const r of [...list].reverse()) resolveRev(r, accept);
     if (stop) { if (trackLocked) notify('Theo dõi thay đổi đang bị khóa.'); else setTrack(false); }
     setCurRev(null);
     notify(`${accept ? 'Đã chấp nhận' : 'Đã từ chối'} ${list.length} thay đổi${onlyShown ? ' đang hiển thị' : ''}${stop && !trackLocked ? ' và dừng theo dõi' : ''}.`);
@@ -4337,9 +4382,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           e.preventDefault(); e.stopPropagation();
           const w = e.key === 'Backspace' ? wholeLines(cells) : null;
           if (w) { tableAction(w === 'row' ? 'delRow' : 'delCol')(); return; }
-          cells.forEach(clearCell); markCells(cells); refresh(); afterChange();
+          wipeCells(cells); markCells(cells); refresh(); afterChange();
           return;
         }
+      }
+      // số tham chiếu chú thích là một ký tự: Backspace/Delete sát số → chọn số, bấm lần nữa → xóa cả chú thích; gõ sát số → chữ nằm ngoài số
+      const bodyEd = bodyRef.current;
+      if (bodyEd && !e.ctrlKey && !e.metaKey && !e.altKey && s && bodyEd.contains(s.anchorNode) && bodyEd.querySelector('sup.fnref')) {
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          const sel = selectedFnref(bodyEd), by = sel ? null : fnrefBeside(bodyEd, e.key === 'Backspace');
+          if (sel) { e.preventDefault(); e.stopPropagation(); const g = document.createRange(); g.setStartBefore(sel); g.collapse(true); s.removeAllRanges(); s.addRange(g); removeFootnote(sel); return; }
+          if (by) { e.preventDefault(); e.stopPropagation(); selectFnref(by); return; }
+        } else if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Process') leaveFnref(bodyEd);
       }
       // Backspace/Delete sát khoảng trống chia trang: gỡ khoảng trống trước để trình duyệt xóa đúng ký tự / gộp đoạn như Word
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey && s?.isCollapsed && bodyRef.current?.contains(s.anchorNode)) dropGapsAtCaret(bodyRef.current, e.key === 'Backspace');
@@ -4554,8 +4608,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const chg = t.closest('ins.tc, del.tc') as HTMLElement | null;
     if (chg) {
       items.push({ header: true, label: `${chg.tagName === 'INS' ? 'Chèn' : 'Xóa'} · ${chg.dataset.author ?? meName}` });
-      items.push({ label: 'Chấp nhận thay đổi', onClick: () => { resolveEl(chg, true); afterChange(); } });
-      items.push({ label: 'Từ chối thay đổi', onClick: () => { resolveEl(chg, false); afterChange(); } });
+      items.push({ label: 'Chấp nhận thay đổi', onClick: () => { const r = revs.find((x) => x.items.some((y) => y.el === chg)); resolveRevs(r?.items ?? [{ el: chg, pm: false }], true, bodyRef.current!); afterChange(); } });
+      items.push({ label: 'Từ chối thay đổi', onClick: () => { const r = revs.find((x) => x.items.some((y) => y.el === chg)); resolveRevs(r?.items ?? [{ el: chg, pm: false }], false, bodyRef.current!); afterChange(); } });
       items.push({ sep: true });
     }
     const cm = t.closest('mark.cmt') as HTMLElement | null;
@@ -5949,8 +6003,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             <div><b className={auClass(r.author)}>{r.author}</b> <span className={'rv-kind ' + r.kind}>{r.kind === 'ins' ? 'Đã chèn' : 'Đã xóa'}</span> <small className="muted">{fmtTime(r.time)}</small></div>
             <div className={'rv-text ' + r.kind}>{r.text || '(khoảng trắng)'}</div>
             <div className="rv-act">
-              <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); resolveEl(r.el, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
-              <button title="Từ chối" onClick={(e) => { e.stopPropagation(); resolveEl(r.el, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
+              <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); resolveRev(r, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
+              <button title="Từ chối" onClick={(e) => { e.stopPropagation(); resolveRev(r, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
             </div>
           </div>
         );

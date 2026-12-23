@@ -32,6 +32,7 @@ import { FreezeIcon, MI, ThousandsIcon, MergeCenterIcon, CellStylesIcon, WinLoss
 import { IS_MAC } from '../shell/shortcuts';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
+import { clipHtml, clipText, cssText, readClip, sameText, writeClip } from './sheet/clip';
 import { addr, carryMemo, colName, display, getValue, inheritFmt, normalizeFormula, parseAddr, renameStructured, shiftFormula, shiftRefs, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
 import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx } from './sheet/cf';
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
@@ -1044,8 +1045,63 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const copySel = (cut: boolean) => {
     if (extra.length) return notify('Không sao chép/cắt được khi đang chọn nhiều vùng rời nhau. Bấm một ô để bỏ chọn nhiều vùng rồi thử lại.');
     setClip({ rect: selRect, sheet: active, cut, cf: cfSlice(sheet.cf, selRect), cells: Array.from({ length: r1 - r0 + 1 }, (_, i) => Array.from({ length: c1 - c0 + 1 }, (_, j) => structuredClone(sheet.cells[addr(r0 + i, c0 + j)]))) });
+    void toSystem();
     notify(cut ? 'Đã cắt vùng chọn. Chọn ô đích rồi Ctrl+V.' : 'Đã sao chép vùng chọn. Chọn ô đích rồi Ctrl+V.');
   };
+  /** chữ vùng vừa đưa ra bộ nhớ tạm hệ thống; null = không ghi được (dán luôn dùng bản chép trong Sheet) */
+  const sysCopy = useRef<string | null>(null);
+  /** đưa vùng chọn ra bộ nhớ tạm hệ thống để dán sang Writer, Slide, Word, Excel… (bỏ hàng/cột đang ẩn như Excel) */
+  const toSystem = async () => {
+    const R = { ...selRect, r1: selRect.r1, c1: selRect.c1 };
+    // chọn cả cột/cả trang: chỉ lấy phần có dữ liệu
+    if (R.r1 - R.r0 > 200 || R.c1 - R.c0 > 60) { let mr = R.r0, mc = R.c0; for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p && inRect(p[0], p[1], R)) { mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); } } R.r1 = Math.min(R.r1, mr); R.c1 = Math.min(R.c1, mc); }
+    const rs = Array.from({ length: R.r1 - R.r0 + 1 }, (_, i) => R.r0 + i).filter((r) => !hiddenRows.has(r) && rowH(r) > 0), cs = Array.from({ length: R.c1 - R.c0 + 1 }, (_, j) => R.c0 + j).filter((c) => colW(c) > 0);
+    const txt = (r: number, c: number) => { const x = sheet.cells[addr(r, c)]; return x?.v ? show(active, addr(r, c), x.s?.fmt) : { text: '', num: false, err: false }; };
+    const text = clipText(rs.map((r) => cs.map((c) => { const m = mergeOf(r, c); return m && (m.r0 !== r || m.c0 !== c) ? '' : txt(r, c).text; })));
+    const html = clipHtml(cs.map(colW), rs.map((r) => ({ h: rowH(r), cells: cs.map((c) => {
+      const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
+      if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
+      const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
+      const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
+      return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
+    }) })), `'${dfont.name}'`, dfont.size);
+    sysCopy.current = null;
+    if (await writeClip(html, text)) sysCopy.current = text;
+  };
+  /** Ctrl+V: vùng vừa chép trong Sheet thì dán đủ công thức, định dạng; nội dung từ chương trình khác thì chuyển thành ô */
+  const pasteEvent = (html: string, text: string) => {
+    if (clip && (sysCopy.current === null || (!html && !text) || sameText(text, sysCopy.current))) return paste();
+    const x = html || text ? readClip(html, text, dfont) : null;
+    if (!x) return clip ? paste() : notify('Bộ nhớ tạm chưa có nội dung dán được vào ô.');
+    const H = x.cells.length, Wd = x.cells[0]?.length ?? 0; if (!Wd) return;
+    if (r0 + H > ROWS || c0 + Wd > COLS) return notify('Vùng dán vượt quá phạm vi trang tính.');
+    setClip(null);
+    commit((b) => {
+      const box = { r0, c0, r1: r0 + H - 1, c1: c0 + Wd - 1 };
+      targets().forEach((si) => {
+        const S = b[si]; const hit = (m: Rect) => m.r0 <= box.r1 && m.r1 >= box.r0 && m.c0 <= box.c1 && m.c1 >= box.c0;
+        if (S.merges?.some(hit) || x.merges.length) S.merges = [...(S.merges ?? []).filter((m) => !hit(m)), ...x.merges.map((m) => ({ r0: m.r0 + r0, c0: m.c0 + c0, r1: m.r1 + r0, c1: m.c1 + c0 }))];
+        x.cells.forEach((row, i) => row.forEach((cell, j) => { const a = addr(r0 + i, c0 + j); if (!cell) { delete S.cells[a]; return; } if (html) S.cells[a] = cell; else S.cells[a] = { ...(S.cells[a] ?? {}), ...cell, s: { ...(S.cells[a]?.s ?? {}), ...(cell.s ?? {}) } }; }));
+        if (S.autoFit !== false) for (let i = 0; i < H; i++) if (x.cells[i].some((q) => q?.s?.wrap)) refitRowsForIn(S, r0 + i);
+      });
+      return b;
+    });
+    setAnchor([r0, c0]); setFocus([r0 + H - 1, c0 + Wd - 1]);
+  };
+  const pasteEvRef = useRef(pasteEvent); pasteEvRef.current = pasteEvent;
+  const pasteWait = useRef(0);
+  useEffect(() => {
+    const on = (e: ClipboardEvent) => {
+      const g = gridRef.current, t = e.target as HTMLElement | null; if (!g || !g.getClientRects().length || e.defaultPrevented) return;
+      if (t?.closest?.('input, textarea, [contenteditable="true"]') || (t && t !== document.body && !g.contains(t) && !t.contains(g))) return;
+      if (!pasteWait.current) return;
+      clearTimeout(pasteWait.current); pasteWait.current = 0; e.preventDefault();
+      pasteEvRef.current(e.clipboardData?.getData('text/html') ?? '', e.clipboardData?.getData('text/plain') ?? '');
+    };
+    document.addEventListener('paste', on); return () => document.removeEventListener('paste', on);
+  }, []);
+  /** Ctrl+V chờ sự kiện dán của trình duyệt (mang nội dung bộ nhớ tạm); không có thì dán bản chép trong Sheet */
+  const awaitPaste = () => { clearTimeout(pasteWait.current); pasteWait.current = window.setTimeout(() => { pasteWait.current = 0; pasteEvRef.current('', ''); }, 150); };
   const paste = (mode: 'all' | 'values' | 'formats' = 'all') => {
     if (!clip) return notify('Chưa có vùng sao chép.');
     const dr = r0 - clip.rect.r0, dc = c0 - clip.rect.c0;
@@ -2493,7 +2549,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (e.ctrlKey || e.metaKey) {
       const l = k.toLowerCase();
       const ctrlKeys: Record<string, () => void> = {
-        b: toggle('b'), i: toggle('i'), u: toggle('u'), z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: () => paste(),
+        b: toggle('b'), i: toggle('i'), u: toggle('u'), z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: awaitPaste,
         d: fillDown, r: fillRight, '1': () => openFormat(), f: () => openFind('find'), g: () => setDialog('goto'), h: () => openFind('replace'),
         ';': () => setCell(curAddr, new Date().toLocaleDateString('vi-VN')), '`': () => setShowFormulas((v) => !v),
         // Ctrl+A như Excel: trong vùng dữ liệu thì chọn vùng hiện hành trước, nhấn lần nữa (hoặc ô trống) mới chọn cả trang
@@ -2527,7 +2583,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       // Ctrl++ (Ctrl+Shift+= hoặc dấu + bàn phím số): chèn; Ctrl+-: xóa – cả hàng/cột thì làm ngay, còn lại mở hộp thoại như Excel
       if (!e.altKey && (k === '+' || (k === '=' && e.shiftKey))) { e.preventDefault(); insertSmart(true); return; }
       if (!e.altKey && (k === '-' || k === '_')) { e.preventDefault(); deleteSmart(true); return; }
-      if (ctrlKeys[l]) { e.preventDefault(); ctrlKeys[l](); }
+      if (ctrlKeys[l]) { if (l !== 'v') e.preventDefault(); ctrlKeys[l](); } // Ctrl+V: để trình duyệt phát sự kiện dán
       return;
     }
     if (e.altKey && (k === '=' || k === '+')) { e.preventDefault(); autoFn('SUM')(); return; }
