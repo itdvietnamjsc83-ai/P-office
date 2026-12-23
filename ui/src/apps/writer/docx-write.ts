@@ -414,6 +414,13 @@ export function trailingBr(nodes: Node[]): Node | null {
   return null;
 }
 function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: RunFmt = {}): string {
+  // đoạn nối liền do dấu đoạn ẩn của Word (span.hpm): tách lại thành đoạn riêng với w:pPr gốc
+  const hp = nodes.findIndex((n) => n.nodeType === 1 && (n as Element).classList.contains('hpm') && (n as Element).hasAttribute('data-ppr'));
+  if (hp >= 0) {
+    const head: Inline = { xml: [], hasText: false };
+    inlineXml(c, nodes.slice(0, hp), el ? fmtFromEl(el, f) : f, head, {});
+    return `<w:p>${(nodes[hp] as Element).getAttribute('data-ppr')}${head.xml.join('')}</w:p>` + paraXml(c, el, nodes.slice(hp + 1), o, f);
+  }
   const inl: Inline = { xml: [], hasText: false };
   const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});

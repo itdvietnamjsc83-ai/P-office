@@ -975,6 +975,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .form-grid.three { grid-template-columns: 1fr 1fr 1fr; }
 /* ===== Phông chữ, đoạn văn, đánh số, mục lục ===== */
 .ed .hid { display: none; }
+/* chỗ nối hai đoạn do dấu đoạn ẩn của Word: không chiếm chỗ; bật ¶ thì hiện dấu đoạn mờ */
+.ed .hpm { display: none; }
+.show-marks .ed .hpm { display: inline; }
+.show-marks .ed .hpm::after { content: '¶'; color: #64748b; border-bottom: 1px dotted #64748b; }
 /* hàng bảng ẩn (w:hidden): không hiện, không chiếm chỗ; bật ¶ thì hiện với gạch chấm như chữ ẩn */
 .ed tr.hidr { display: none; }
 .show-marks .ed tr.hidr { display: table-row; }
@@ -1324,6 +1328,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
+/* bảng rộng 100 % của tệp Word: bù chênh giữa viền vẽ 1 px và viền thật của Word (docx-read --wfix); đổi bề rộng bảng thì thôi áp */
+.ed table[style*="--wfix"]:is([style*="width:100%"], [style*="width: 100%"]):not([style*="max-width"]) { min-width: calc(100% + var(--wfix)); }
 .ed .fld { background: #eef2ff; border-radius: 2px; }
 
 /* ---- Sheet: ảnh, nét vẽ, chia cửa sổ, hộp kiểm, nhóm cột, tự lưu ---- */

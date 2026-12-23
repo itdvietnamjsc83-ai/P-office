@@ -42,6 +42,8 @@ const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?:
   return ind ? { at: Math.max(0, cm(left - hang)), tab: true } : {};
 };
 type Ctx = {
+  /** chữ của đoạn có dấu đoạn ẩn, chờ nối vào đầu đoạn kế tiếp */
+  runIn?: string;
   bdScratch?: HTMLTableCellElement;
   /** chuỗi kiểu của bảng đang đọc (trong cùng) – w:pPr của kiểu bảng áp cho đoạn trong ô trước kiểu đoạn (docDefaults → kiểu bảng → kiểu đoạn → trực tiếp) */
   tblSt?: StyleDef[];
@@ -1163,6 +1165,15 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       if (!inner && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');
       if (!inner) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
     }
+    // Đoạn có chữ mà dấu đoạn ẩn (w:vanish): Word nối liền với đoạn sau trên cùng dòng, theo định dạng của đoạn sau. Chữ được giữ lại,
+    // gắn vào đầu đoạn kế tiếp kèm dấu span.hpm (mang w:pPr gốc) để khi lưu tách lại thành hai đoạn như tệp gốc.
+    if (parts.length === 1 && mark && inner && !info.sect && info.tag === 'p' && !info.numId && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false
+      && p.nextElementSibling?.localName === 'p' && /[^\s]/.test(inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '))) {
+      c.runIn = (c.runIn ?? '') + (pr.open ? pr.open + inner + pr.close : inner).replace(/<br>$/, '')
+        + `<span class="hpm" contenteditable="false" data-ppr="${escHtml(ser(pPr!).replace(/ xmlns:w="[^"]*"/g, ''))}"></span>`;
+      return;
+    }
+    if (c.runIn && parts.length === 1) { inner = c.runIn + inner; c.runIn = undefined; piece = undefined; }
     // ảnh/đối tượng khối đứng một mình trong đoạn: giữ nguyên đoạn
     if (piece) info.attrs['data-ox'] = piece();
     b.para({ ...info, css: { ...info.css }, attrs: { ...info.attrs } }, pr.open && inner ? pr.open + inner + pr.close : inner);
@@ -1262,8 +1273,9 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   // độ rộng cột của Word (gridCol, tcW) đã gồm lề trong ô → ô tính độ rộng theo viền ngoài (CSS --cm + box-sizing ở styles.css)
   // trình duyệt (border-collapse) trừ nửa viền vào chỗ chữ, Word thì không → bù nửa viền 1px ở lề trái/phải
   // + 0,03 px: dòng vừa khít đúng mép ô thì Word xuống dòng, trình duyệt vẫn giữ (đo trên PDF Word: 30/34 chỗ xuống dòng lệch là vậy)
+  // chỉ cộng ở lề phải: cộng cả hai bên thì dòng còn dư 0,1 px ở Word lại bị xuống dòng (E-HSMT trang 156)
   const lr = (tw: number) => (tw ? `max(0px, ${twToPt(tw)}pt - .5px + .03px)` : '.03px');
-  css['--cm'] = `${twToPt(cm.top)}pt ${lr(cm.right)} ${twToPt(cm.bottom)}pt ${lr(cm.left)}`;
+  css['--cm'] = `${twToPt(cm.top)}pt ${lr(cm.right)} ${twToPt(cm.bottom)}pt ${lr(cm.left).replace(' + .03px', '')}`;
   const indb = (c.compat ?? 0) < 15 && !nested && jc !== 'center' && jc !== 'right' && jc !== 'end' ? marL : 0;
   const ind = (atn(kid(tblPr, 'tblInd'), 'w') ?? 0) - indb;
   if (ind && jc !== 'center' && jc !== 'right' && jc !== 'end') css['margin-left'] = twToPt(ind) + 'pt';
@@ -1301,6 +1313,9 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   }
   const tcs = atn(kid(tblPr, 'tblCellSpacing'), 'w'); if (tcs) { css['border-collapse'] = 'separate'; css['border-spacing'] = twToPt(tcs * 2) + 'pt'; }
   const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } }
+  // Bảng rộng 100 %: Word tính bề rộng gồm trọn viền thật hai bên (viền 0,5 pt = 0,67 px), trình duyệt vẽ viền 1 px nên các ô hẹp đi
+  // 0,33 px so với Word – dòng vừa khít trong ô bị xuống dòng (E-HSMT trang 156: "(Màu trắng)"). Bù phần chênh bằng --wfix (styles.css).
+  if (css.width === '100%' && tbW.left > 0 && tbW.right > 0) { const fx = 1 - (tbW.left + tbW.right) / 2; if (fx > 0.01) css['--wfix'] = Math.round(fx * 100) / 100 + 'px'; }
   const shd = at(kid(tblPr, 'shd'), 'fill'); if (shd && shd !== 'auto') css['background-color'] = '#' + shd;
   const grid = kids(kid(t, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 0);
   const rows = kidsIn(t, 'tr');
