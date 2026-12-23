@@ -61,7 +61,7 @@ export type CellBorderKind = 't' | 'b' | 'l' | 'r' | 'none' | 'all' | 'outside' 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 const OPP: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 /** lưới logic của bảng có tính cả colSpan và rowSpan: grid[r][c] = ô phủ vị trí đó */
-function gridOf(t: HTMLTableElement) {
+export function gridOf(t: HTMLTableElement) {
   const grid: HTMLTableCellElement[][] = [];
   const pos = new Map<HTMLTableCellElement, { r0: number; r1: number; c0: number; c1: number }>();
   rowsOf(t).forEach((row, r) => {

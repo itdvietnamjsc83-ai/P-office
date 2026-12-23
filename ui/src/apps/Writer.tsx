@@ -75,6 +75,7 @@ import {
   rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
+import { cellsToClip, clearCell, installCellSelect, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
 import { TableBorderDialog, TablePropsDialog, applyTableBorders, type TPTab } from './writer/table-props';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
@@ -85,7 +86,7 @@ import { buildTable, replaceBlocks, tableToText, type Sep } from './writer/conve
 import { MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, mergedHtml, mfHtml, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
-import { styleRange, toggleRange, type StyleResult } from './writer/runstyle';
+import { rangeIs, styleRange, toggleRange, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -978,7 +979,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     for (const r of recs) {
       if (d.all) return;
-      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|lr|hi)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|lr|hi|rsel)$/.test(r.attributeName ?? '')) continue;
       if (r.type === 'attributes' && r.target === ed && r.attributeName === 'class') continue; // lsh-off lúc chia trang
       if (r.target === ed) { // thêm/bớt khối cấp cao: khối vừa thêm và hai khối kề chỗ thêm/xóa
         const near = [...Array.from(r.addedNodes), r.previousSibling, r.nextSibling].filter((x) => x?.parentNode === ed);
@@ -1411,13 +1412,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => document.removeEventListener('paste', onPaste);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const autoUpdRef = useRef<() => void>(() => undefined);
+  /** gộp nhiều lần afterChange trong fn thành một (một bước Hoàn tác, một lần chia trang) */
+  const holdChange = useRef(0);
+  const oneChange = (fn: () => void) => { holdChange.current++; try { fn(); } finally { holdChange.current--; } afterChange(); };
   const afterChange = () => {
+    if (holdChange.current) return;
     histRef.current?.commit();
     revealRef.current = true;
     bumpChange();
     // thay đổi tự động sau lệnh (mục lục, số trang, trường tự cập nhật) thuộc cùng bước Hoàn tác với lệnh – như Word
     requestAnimationFrame(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
   };
+  const afterChangeRef = useRef(afterChange);
+  afterChangeRef.current = afterChange;
   /* ---------- gỡ những gì đã chèn: liên kết, chú thích cuối trang ---------- */
   /** Bỏ liên kết: giữ chữ, gỡ thẻ a (một liên kết hoặc mọi liên kết trong vùng chọn) */
   const unwrapLink = (a: HTMLElement) => { const par = a.parentNode; if (!par) return; while (a.firstChild) par.insertBefore(a.firstChild, a); a.remove(); };
@@ -1712,9 +1719,44 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setMultiRects(rs.flatMap((r) => Array.from(r.getClientRects()).filter((c) => c.width > 0.5).map((c) => ({ l: c.left - hb.left + host.scrollLeft, t: c.top - hb.top + host.scrollTop, w: c.width, h: c.height }))));
   };
   const clearExtras = () => { if (extraRanges.current.length) { extraRanges.current = []; paintExtras(); } };
+  /* ---------- các ô bảng đang chọn (writer/cell-select.ts): lệnh định dạng áp lên trọn từng ô như Word ---------- */
+  /** đang chạy lệnh cho từng ô / gộp nhiều lần thay đổi thành một bước Hoàn tác */
+  const inCells = useRef(false);
+  const selCells = () => {
+    if (inCells.current) return [];
+    const cells = selectedCells().filter((c) => !!editorOf(c));
+    // con trỏ/vùng bôi đen đã sang chỗ khác (Hoàn tác, Đi tới, chọn bằng lệnh) → vùng ô cũ hết hiệu lực
+    const n = window.getSelection()?.anchorNode ?? null;
+    if (cells.length && editorOf(n) && !cells.some((c) => c.contains(n))) { clearCellSel(); return []; }
+    return cells;
+  };
+  /** Chạy fn lần lượt với vùng chọn = nội dung từng ô có chữ; xong thì trả con trỏ về ô đầu, các ô vẫn được chọn */
+  const eachCell = (cells: HTMLTableCellElement[], fn: () => void, empty = false) => {
+    const sel = window.getSelection(); if (!sel) return;
+    (cells[0].closest('[contenteditable="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
+    inCells.current = true; applyingMulti.current = true;
+    try {
+      for (const c of cells) {
+        if (!c.isConnected || (!empty && !c.textContent!.trim())) continue;
+        const r = document.createRange(); r.selectNodeContents(c);
+        sel.removeAllRanges(); sel.addRange(r);
+        fn();
+      }
+    } finally { inCells.current = false; applyingMulti.current = false; }
+    markCells(cells.filter((c) => c.isConnected));
+  };
+  /** Ô chỉ có chữ trần (bảng mới chèn): bọc chữ thành một đoạn để nhận định dạng đoạn, không thêm khoảng cách */
+  const wrapBareCells = () => selCells().forEach((c) => {
+    if (c.querySelector('p,h1,h2,h3,h4,h5,h6,li,blockquote,table,div')) return;
+    const p = document.createElement('p'); p.style.marginTop = '0'; p.style.marginBottom = '0';
+    p.append(...Array.from(c.childNodes)); if (!p.childNodes.length) p.innerHTML = '<br>';
+    c.appendChild(p);
+  });
   /** Chạy một lệnh định dạng cho mọi vùng đang chọn (vùng thêm bằng Ctrl/⌘ + vùng chọn hiện tại).
       Làm từ cuối tài liệu lên đầu để việc tách/bọc chữ ở vùng sau không làm lệch vùng trước. */
   const forRanges = (fn: () => void) => {
+    const cells = selCells();
+    if (cells.length) { eachCell(cells, fn); return; }
     const extras = extraRanges.current.filter((r) => !r.collapsed && !!editorOf(r.commonAncestorContainer));
     if (!extras.length) { fn(); return; }
     const sel = window.getSelection()!;
@@ -1767,6 +1809,25 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (extraRanges.current.length) requestAnimationFrame(paintExtras); }, [zoom, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const cellOff = useRef(false);
+  cellOff.current = ppMode || view === 'read' || !!drawTbl;
+  useEffect(() => { if (scrollEl) return installCellSelect(scrollEl, { editorOf, off: () => cellOff.current || !activeRef.current }); }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let raf = 0;
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (activeRef.current && !inCells.current) syncRowSel(bodyRef.current); }); };
+    // sao chép/cắt các ô đang chọn: đưa vào bộ nhớ tạm một bảng gồm đúng các ô đó
+    const clip = (e: ClipboardEvent) => {
+      if (!activeRef.current || e.defaultPrevented || !e.clipboardData || !editorOf(window.getSelection()?.anchorNode ?? null)) return;
+      const cells = selectedCells().filter((c) => !!editorOf(c)); if (!cells.length) return;
+      e.preventDefault();
+      const d = cellsToClip(cells);
+      e.clipboardData.setData('text/html', d.html); e.clipboardData.setData('text/plain', d.text);
+      if (e.type === 'cut') { cells.forEach(clearCell); setTimeout(() => { markCells(cells.filter((c) => c.isConnected)); afterChangeRef.current(); }, 0); }
+    };
+    document.addEventListener('selectionchange', on); document.addEventListener('copy', clip); document.addEventListener('cut', clip);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('selectionchange', on); document.removeEventListener('copy', clip); document.removeEventListener('cut', clip); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ---------- thực thi lệnh ---------- */
   const restore = () => {
     // vùng chọn hiện tại vẫn nằm trong vùng soạn thảo → dùng luôn (phím tắt bấm ngay sau khi đặt con trỏ)
@@ -1802,6 +1863,26 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // không chia trang lại (chia trang lại làm trình duyệt quên kiểu đang gõ, Ctrl+B rồi gõ chữ không đậm)
     let changed = false;
     if (!/^(undo|redo|copy|cut|paste|selectAll)$/.test(cmd)) repeatRef.current = exec(cmd, val);
+    const cells = selCells();
+    if (cells.length && !/^(undo|redo|paste|selectAll)$/.test(cmd)) {
+      if (cmd === 'copy' || cmd === 'cut') { eachCell(cells.slice(0, 1), () => document.execCommand(cmd), true); if (cmd === 'copy') markCells(cells); return; }
+      if (/^justify/.test(cmd)) { wrapBareCells(); alignBlocks(cmd); }
+      else {
+        // bật/tắt theo CẢ vùng: mọi ô đã có thì bỏ, còn ô nào chưa có thì bật hết
+        const kind = cmd === 'bold' || cmd === 'italic' ? cmd : null;
+        const flag = /^(underline|strikeThrough|subscript|superscript|insertUnorderedList|insertOrderedList)$/.test(cmd);
+        let all = true;
+        const state = () => (kind ? rangeIs(window.getSelection()!.getRangeAt(0), kind) : document.queryCommandState(cmd));
+        if (kind || flag) eachCell(cells, () => { if (!state()) all = false; });
+        eachCell(cells, () => {
+          if (kind) reselect(toggleRange(window.getSelection()!.getRangeAt(0), kind, !all));
+          else if (flag) { if (state() === all) document.execCommand(cmd, false, val); }
+          else if (!fastRun(cmd, val)) document.execCommand(cmd, false, val);
+        }, flag && cmd.startsWith('insert'));
+      }
+      refresh(); afterChange();
+      return;
+    }
     forRanges(() => {
       restore();
       if (!(window.getSelection()?.isCollapsed && TYPING_CMDS.has(cmd))) changed = true;
@@ -1883,7 +1964,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
   const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
     repeatRef.current = () => styleSelection(css, cls);
-    if (extraRanges.current.length) { forRanges(() => styleSelection1(css, cls)); refresh(); afterChange(); return; }
+    if (extraRanges.current.length || selCells().length) { forRanges(() => styleSelection1(css, cls)); refresh(); afterChange(); return; }
     styleSelection1(css, cls);
     refresh();
     afterChange();
@@ -1945,7 +2026,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyStyleId = (id: string) => { repeatRef.current = () => applyStyleId(id); if (extraRanges.current.length) forRanges(() => applyStyleId1(id)); else applyStyleId1(id); };
   const applyStyleId1 = (id: string) => {
     const def = allStRef.current.find((x) => x.id === id);
-    if (kindOf(def) === 'char') { applyCharStyle(id); return; }
+    if (kindOf(def) === 'char') { if (selCells().length) oneChange(() => forRanges(() => applyCharStyle(id))); else applyCharStyle(id); return; }
+    wrapBareCells();
     // kiểu liên kết: bôi đen một phần đoạn → áp như kiểu ký tự (như Word)
     if (kindOf(def) === 'linked') {
       restore();
@@ -2258,6 +2340,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /** Các khối đoạn văn trong vùng chọn */
   const selBlocks = (): HTMLElement[] => {
+    const cells = selCells();
+    if (cells.length) {
+      const bs = cells.flatMap((c) => Array.from(c.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,li,blockquote')).filter((b) => !b.closest('.pg-gap')));
+      return bs.filter((b, i) => bs.indexOf(b) === i && !(bs[i + 1] && b !== bs[i + 1] && b.contains(bs[i + 1])));
+    }
     restore();
     const s = window.getSelection();
     if (!s || !s.rangeCount) return [];
@@ -2271,7 +2358,36 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const b = el.closest<HTMLElement>('p,h1,h2,h3,h4,li');
     return b ? [b] : [];
   };
+  /** Tô nền như Word: các ô đang chọn (hoặc ô có con trỏ, ô bôi đen trọn chữ, các hàng nằm trong vùng bôi đen đi qua bảng) → tô cả ô;
+   *  bôi đen một phần chữ trong ô, hoặc ngoài bảng → tô nền đoạn. onlyCells: nút Tô nền ô ở tab Thiết kế bảng */
+  const shade = (color: string, onlyCells = false) => () => {
+    let cells = selCells();
+    const bs: HTMLElement[] = [];
+    if (!cells.length) {
+      restore();
+      const s = window.getSelection();
+      const r = s?.rangeCount && editorOf(s.anchorNode) ? s.getRangeAt(0) : null;
+      const cc = r ? curCell() : null;
+      const oneCell = !!cc && cc.contains(r!.endContainer);
+      if (oneCell && (onlyCells || r!.collapsed || !s!.toString().trim() || s!.toString().replace(/\s+/g, '') === (cc!.innerText ?? '').replace(/\s+/g, ''))) cells = [cc!];
+      else if (!oneCell && bodyRef.current) {
+        syncRowSel(bodyRef.current);
+        cells = rowSelCells(bodyRef.current);
+        if (!onlyCells) bs.push(...selBlocks().filter((b) => !cells.some((c) => c.contains(b))));
+      } else bs.push(...selBlocks());
+    }
+    if (!cells.length && !bs.length) return notify(onlyCells ? 'Đặt con trỏ trong bảng.' : 'Đặt con trỏ vào đoạn văn.');
+    cells.forEach((c) => {
+      c.style.background = ''; c.style.backgroundColor = color || (getComputedStyle(c).backgroundColor === 'rgba(0, 0, 0, 0)' ? '' : 'transparent');
+      // nền riêng của đoạn trong ô (tô trước đó) che màu ô → bỏ
+      c.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li').forEach((b) => { if (b.closest('td,th') === c && b.style.backgroundColor) { b.style.background = ''; b.style.backgroundColor = ''; } });
+    });
+    bs.forEach((b) => { b.style.background = color; });
+    repeatRef.current = shade(color, onlyCells);
+    afterChange();
+  };
   const blockStyle = (css: Partial<CSSStyleDeclaration>) => () => {
+    wrapBareCells();
     const bs = selBlocks();
     if (!bs.length) return notify('Đặt con trỏ vào đoạn văn.');
     bs.forEach((b) => { if (css.marginTop !== undefined && b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } Object.assign(b.style, css); });
@@ -2286,6 +2402,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Áp định dạng ký tự: vùng chọn → bọc từng khúc chữ; con trỏ trong từ → cả từ (giữ chỗ con trỏ); con trỏ ngoài từ → chữ gõ tiếp theo */
   const charCmd = (apply: (els: HTMLElement[]) => void, typing?: (s: Selection) => void) => {
     let did = false;
+    const cells = selCells();
+    if (cells.length) { // các ô đang chọn: gom chữ của mọi ô rồi áp một lần (bật/tắt theo cả vùng)
+      const els: HTMLElement[] = [];
+      eachCell(cells, () => { els.push(...wrapText(window.getSelection()!.getRangeAt(0))); });
+      if (els.length) { apply(els); refresh(); afterChange(); }
+      return;
+    }
     forRanges(() => {
       restore();
       const s = window.getSelection();
@@ -2349,6 +2472,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     refresh(); afterChange();
   });
   const paraCmd = (fn: (b: HTMLElement) => void) => remember(() => {
+    wrapBareCells();
     const bs = selBlocks();
     if (!bs.length) { notify('Đặt con trỏ vào đoạn văn.'); return; }
     bs.forEach(fn); refresh(); afterChange();
@@ -2582,7 +2706,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       case 'delRow': deleteRows(t, rIdx); break;
       case 'delCol': deleteCols(t, range(Math.min(...cStart), Math.max(...cEnd))); break;
       case 'delTable': t.remove(); break;
-      case 'clear': cells.forEach((x) => (x.innerHTML = '<br>')); break;
+      case 'clear': cells.forEach(clearCell); break;
       case 'selCell': markCells([c]); return;
       case 'selRow': selectRow(t, Math.min(...rIdx), Math.max(...rIdx)); return;
       case 'selCol': selectCol(t, Math.min(...cStart), Math.max(...cEnd)); return;
@@ -3628,7 +3752,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const rg = document.createRange(); rg.selectNodeContents(c0); rg.collapse(true); s.removeAllRanges(); s.addRange(rg); savedRange.current = rg.cloneRange();
   };
   const applyNum = (f: NumFmt | null) => keepCaret(() => applyNum0(f));
-  const applyBullet = (sym: string | null, color?: string) => keepCaret(() => applyBullet0(sym, color));
+  const applyBullet = (sym: string | null, color?: string) => { const cells = selCells(); if (cells.length) oneChange(() => eachCell(cells, () => applyBullet0(sym, color), true)); else keepCaret(() => applyBullet0(sym, color)); };
   const setNumValue = (mode: 'new' | 'continue', v: number) => {
     restore();
     const sn = curSn(); if (sn) return snRenum(sn, mode === 'new' ? v : null);
@@ -4163,6 +4287,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (byKey) { e.preventDefault(); applyStyleId(byKey.id); return; }
       if (wordShortcut(e)) { e.preventDefault(); e.stopPropagation(); return; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) { e.preventDefault(); selectAllDoc(); return; }
+      // các ô đang chọn: Delete xóa nội dung; Backspace xóa hàng/cột nếu chọn trọn, chọn một phần thì xóa nội dung
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const cells = selCells();
+        if (cells.length) {
+          e.preventDefault(); e.stopPropagation();
+          const w = e.key === 'Backspace' ? wholeLines(cells) : null;
+          if (w) { tableAction(w === 'row' ? 'delRow' : 'delCol')(); return; }
+          cells.forEach(clearCell); markCells(cells); refresh(); afterChange();
+          return;
+        }
+      }
       // Backspace/Delete sát khoảng trống chia trang: gỡ khoảng trống trước để trình duyệt xóa đúng ký tự / gộp đoạn như Word
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey && s?.isCollapsed && bodyRef.current?.contains(s.anchorNode)) dropGapsAtCaret(bodyRef.current, e.key === 'Backspace');
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -4269,12 +4404,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         r.selectNodeContents(next);
         s!.removeAllRanges();
         s!.addRange(r);
-      } else if (e.key === 'Delete' && selectedCells().length > 1) {
-        e.preventDefault();
-        selectedCells().forEach((x) => (x.innerHTML = '<br>'));
-      } else if (e.key === 'Backspace' && selectedCells().length > 1) {
-        e.preventDefault();
-        tableAction('delRow')();
       }
     };
     document.addEventListener('keydown', key, true);
@@ -4643,7 +4772,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
              ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: (wholeTableSel() ? tableAlignOf(wholeTableSel()!) : fmt.align) === 'right', shortcut: 'Ctrl+R', onClick: exec('justifyRight') }),
              ic({ id: 'aj', label: 'Căn đều hai bên', icon: AlignJustify, active: fmt.align === 'justify', shortcut: 'Ctrl+J', onClick: exec('justifyFull') }),
              ic({ id: 'lsp', label: 'Giãn dòng và đoạn', icon: ArrowUpDown, menu: lineSpacingMenu }),
-             ic({ id: 'shade', label: 'Tô nền đoạn', icon: PaintBucket, swatch: lastClr.bg, onClick: blockStyle({ background: lastClr.bg }), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, bg: c })); blockStyle({ background: c })(); }, 'Không màu'), menuCols: 10 }),
+             ic({ id: 'shade', label: 'Tô nền', tip: 'Tô màu nền cho các ô bảng đang chọn, hoặc cho đoạn văn', icon: PaintBucket, swatch: lastClr.bg, onClick: shade(lastClr.bg), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, bg: c })); shade(c)(); }, 'Không màu'), menuCols: 10 }),
              ic({ id: 'pborder', label: 'Viền đoạn', icon: Frame, menu: paraBorderMenu })],
           ),
         ] },
@@ -5143,6 +5272,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Tiêu đề xanh', style: { fontSize: 11, color: '#3C81B5', fontWeight: 700 }, onClick: tableStyle('t-blue') },
           { label: 'Dải màu', style: { fontSize: 11, color: '#0F766E', fontWeight: 700 }, onClick: tableStyle('t-band') },
         ] }] },
+        { id: 'tshade', label: 'Tô nền', items: [big({ id: 'tshadebtn', label: 'Tô nền ô', icon: PaintBucket, swatch: lastClr.bg, tip: 'Tô màu nền cho các ô đang chọn (hoặc ô có con trỏ)', onClick: shade(lastClr.bg, true), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, bg: c })); shade(c, true)(); }, 'Không màu'), menuCols: 10 })] },
         { id: 'tbd', label: 'Viền', items: [big({ id: 'tbdbtn', label: 'Viền và tô bóng', icon: Grid3x3, tip: 'Kẻ viền (không viền, khung ngoài, tất cả, lưới), kiểu nét, độ dày, màu nét và màu nền cho bảng hoặc các ô đang chọn', onClick: openTableProps('table', null, true) })] },
       ] },
       { id: 'tlayout', label: 'Bố cục bảng', keytip: 'JL', contextual: true, groups: [
@@ -6007,7 +6137,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             const t = e.target as HTMLElement;
             { const te = bodyRef.current?.querySelector<HTMLElement>('.toc[data-tedit]'); if (te && !te.contains(t) && e.button === 0) tocEdit(null, false); }
             if (t.closest('.toc[data-tedit]')) { if (e.button === 0) e.preventDefault(); return; }
-            if (!e.shiftKey && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
+            if (!e.shiftKey && !e.defaultPrevented && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;
             const eqEl = t.closest('.eq') as HTMLElement | null;
             if (eqEl && !ppMode && (bodyRef.current?.contains(eqEl) || coverRef.current?.contains(eqEl))) {

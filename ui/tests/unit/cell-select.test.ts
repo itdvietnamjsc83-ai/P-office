@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+/** Chọn ô bảng như Word (góp ý 23/12/2026): vùng chữ nhật có ô gộp, đi theo mũi tên, trọn hàng/cột, bảng chép ra bộ nhớ tạm */
+import { describe, it, expect } from 'vitest';
+import { cellPair, cellRect, cellsToClip, clearCell, stepCell, wholeLines } from '../../src/apps/writer/cell-select';
+
+const make = () => {
+  document.body.innerHTML = '<table><tbody><tr><td id="a">a</td><td id="b" colspan="2">b</td></tr>'
+    + '<tr><td id="c" rowspan="2">c</td><td id="d">d</td><td id="e">e<table><tbody><tr><td id="n1">n1</td><td id="n2">n2</td></tr></tbody></table></td></tr>'
+    + '<tr class="pg-gap"><td></td></tr><tr><td id="f">f</td><td id="g">g</td></tr></tbody></table><p id="p">x</p>';
+  return (id: string) => document.getElementById(id) as HTMLTableCellElement;
+};
+const ids = (cs: HTMLElement[]) => cs.map((c) => c.id).join('');
+
+describe('chọn ô bảng', () => {
+  it('vùng chữ nhật nới cho trọn ô gộp', () => {
+    const $ = make();
+    expect(ids(cellRect($('d'), $('g')))).toBe('defg');
+    expect(ids(cellRect($('a'), $('d')))).toBe('abcdefg'); // ô b gộp ngang, ô c gộp dọc
+  });
+  it('hai ô chung bảng trong cùng; cùng một ô hoặc ngoài bảng thì không', () => {
+    const $ = make();
+    expect(cellPair($('n1').firstChild, $('n2').firstChild)!.map((c) => c.id)).toEqual(['n1', 'n2']);
+    expect(cellPair($('n1'), $('d'))!.map((c) => c.id)).toEqual(['e', 'd']);
+    expect(cellPair($('a').firstChild, $('a'))).toBeNull();
+    expect(cellPair($('a'), $('p'))).toBeNull();
+  });
+  it('mũi tên đi sang ô kề, bỏ qua hàng khoảng chia trang', () => {
+    const $ = make();
+    expect(stepCell($('e'), 'ArrowDown')?.id).toBe('g');
+    expect(stepCell($('d'), 'ArrowLeft')?.id).toBe('c');
+    expect(stepCell($('a'), 'ArrowUp')).toBeNull();
+  });
+  it('nhận ra chọn trọn hàng, trọn cột', () => {
+    const $ = make();
+    expect(wholeLines([$('a'), $('b')])).toBe('row');
+    expect(wholeLines([$('a'), $('c')])).toBe('col');
+    expect(wholeLines([$('d'), $('e')])).toBeNull();
+  });
+  it('sao chép đúng các ô; xóa nội dung giữ đoạn đầu và định dạng', () => {
+    const $ = make();
+    $('d').classList.add('tsel');
+    const r = cellsToClip([$('d'), $('f')]);
+    expect(r.text).toBe('d\nf');
+    expect((r.html.match(/<td/g) ?? []).length).toBe(2);
+    expect(r.html).not.toContain('tsel');
+    $('d').innerHTML = '<p style="text-align:center">1</p><p>2</p>';
+    clearCell($('d'));
+    expect($('d').innerHTML).toBe('<p style="text-align:center"><br></p>');
+  });
+});

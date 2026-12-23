@@ -138,10 +138,13 @@ export function allHave(range: Range, test: (cs: CSSStyleDeclaration) => boolean
   return texts.every((t) => { const p = t.parentElement!; let v = memo.get(p); if (v === undefined) { v = test(getComputedStyle(p)); memo.set(p, v); } return v; });
 }
 
-/** Đậm / Nghiêng như Word: chưa đậm hết → đậm cả vùng; đã đậm hết → bỏ đậm */
-export function toggleRange(range: Range, kind: 'bold' | 'italic'): StyleResult {
-  const isOn = kind === 'bold' ? (cs: CSSStyleDeclaration) => parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold' : (cs: CSSStyleDeclaration) => cs.fontStyle === 'italic' || cs.fontStyle === 'oblique';
-  const on = !allHave(range, isOn);
+const isOnOf = (kind: 'bold' | 'italic') => (kind === 'bold' ? (cs: CSSStyleDeclaration) => parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold' : (cs: CSSStyleDeclaration) => cs.fontStyle === 'italic' || cs.fontStyle === 'oblique');
+/** vùng đã đậm / nghiêng hết chưa */
+export const rangeIs = (range: Range, kind: 'bold' | 'italic') => allHave(range, isOnOf(kind));
+/** Đậm / Nghiêng như Word: chưa đậm hết → đậm cả vùng; đã đậm hết → bỏ đậm; to: ép bật/tắt (nhiều ô bảng cùng lúc) */
+export function toggleRange(range: Range, kind: 'bold' | 'italic', to?: boolean): StyleResult {
+  const isOn = isOnOf(kind);
+  const on = to ?? !allHave(range, isOn);
   const k = kind === 'bold' ? 'font-weight' : 'font-style';
   const res = styleRange(range, { [k]: on ? (kind === 'bold' ? 'bold' : 'italic') : 'normal' });
   if (!on) {
