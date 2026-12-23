@@ -86,6 +86,16 @@ const shapeCtx = (c: Ctx): ReadCtx => ({
   txHtml: (tc) => { const b = new Builder(c); convertBlocks(c, Array.from(tc.children), b); return b.html(); },
 });
 const unsup = (c: Ctx, k: string) => c.unsupported.set(k, (c.unsupported.get(k) ?? 0) + 1);
+/** Kích thước (px) của hình VML/đối tượng nhúng nội dòng: style="width:…;height:…" của v:shape đầu tiên. Ảnh xem trước dạng EMF/WMF
+ *  (bản vẽ Visio, bảng Excel nhúng) chưa vẽ được vẫn phải chiếm đúng chỗ như Word – không thì cả tài liệu ngắn đi vài trang */
+const vmlBox = (el: Element): [number, number] | null => {
+  const sh = el.getElementsByTagNameNS('*', 'shape')[0]; const st = sh ? at(sh, 'style') ?? '' : '';
+  if (/position\s*:\s*absolute/i.test(st)) return null;
+  const U: Record<string, number> = { pt: 96 / 72, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, px: 1 };
+  const get = (k: string) => { const m = new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*([\\d.]+)(pt|in|cm|mm|px)?`, 'i').exec(st); return m ? parseFloat(m[1]) * (U[(m[2] ?? 'px').toLowerCase()] ?? 1) : 0; };
+  const w = get('width'), h = get('height');
+  return w > 4 && h > 4 ? [Math.round(w * 100) / 100, Math.round(h * 100) / 100] : null;
+};
 const keepObj = (c: Ctx, el: Element, kind: string, label: string, extra = ''): string => {
   const id = 'k' + (Object.keys(c.objs).length + 1);
   c.objs[id] = ser(el);
@@ -711,7 +721,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
     if (ln === 'footnoteRef' || ln === 'endnoteRef' || ln === 'annotationRef' || ln === 'lastRenderedPageBreak' || ln === 'rPr' || ln === 'separator' || ln === 'continuationSeparator') continue;
     if (ln === 'drawing') { flush(); push(drawingHtml(c, n)); continue; }
     if (ln === 'pict') { const rs = readVml(n, shapeCtx(c)); if (rs) { flush(); const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(n); push((rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : '')); continue; } }
-    if (ln === 'pict' || ln === 'object') { flush(); const img = n.getElementsByTagNameNS('*', 'imagedata')[0]; const rid = img ? at(img, 'id') : undefined; const src = rid ? c.images.get(rid) : undefined; push(keepObj(c, n, ln === 'object' ? 'Đối tượng nhúng' : 'Hình vẽ VML', src ? `<img src="${src}" style="max-width:100%">` : '▫')); continue; }
+    if (ln === 'pict' || ln === 'object') { flush(); const img = n.getElementsByTagNameNS('*', 'imagedata')[0]; const rid = img ? at(img, 'id') : undefined; const src = rid ? c.images.get(rid) : undefined; const sz = vmlBox(n); const boxCss = sz ? ` style="width:${sz[0]}px;height:${sz[1]}px;max-width:100%;vertical-align:bottom;padding:0"` : ''; push(keepObj(c, n, ln === 'object' ? 'Đối tượng nhúng' : 'Hình vẽ VML', src ? `<img src="${src}" style="${sz ? 'width:100%;height:100%;display:block' : 'max-width:100%'}">` : sz ? '<span style="display:block;padding:2px 6px">Hình nhúng</span>' : '▫', boxCss)); continue; }
     if (ln === 'ruby') { buf += escHtml(n.textContent ?? ''); continue; }
     if (ln === 'AlternateContent') { flush(); push(altContentHtml(c, n)); continue; }
   }
@@ -752,6 +762,13 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const src = rid ? c.images.get(rid) : undefined;
     const id = 'k' + (Object.keys(c.objs).length + 1);
     c.objs[id] = keepXml ?? ser(d);
+    // ảnh bị cắt xén trong Word (a:srcRect, phần nghìn của phần trăm mỗi cạnh): chỉ hiện vùng còn lại, phóng vừa khung. object-view-box
+    // (Chromium) cắt đúng mọi trường hợp; object-fit cover + object-position là phương án cho WebKit (đúng khi chỉ cắt một chiều)
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    const sr = gd!.getElementsByTagNameNS('*', 'srcRect')[0];
+    const [cl, ct, cr, cb] = ['l', 't', 'r', 'b'].map((k) => Math.max(0, (atn(sr ?? null, k) ?? 0) / 1000));
+    const cropCss = cl + ct + cr + cb > 0.01 && cl + cr < 99 && ct + cb < 99
+      ? `object-fit:cover;object-position:${cl + cr > 0 ? r3(100 * cl / (cl + cr)) : 50}% ${ct + cb > 0 ? r3(100 * ct / (ct + cb)) : 50}%;object-view-box:inset(${r3(ct)}% ${r3(cr)}% ${r3(cb)}% ${r3(cl)}%);` : '';
     if (src && anchored) {
       // ảnh nổi như Word: neo theo trang/lề/cột/đoạn…, sau chữ (con dấu, chữ ký) hoặc trước chữ; bao chữ → float gần đúng
       const anc = readAnc(box!);
@@ -759,9 +776,9 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
       const ancS = escHtml(JSON.stringify(anc));
       const xf = box!.getElementsByTagNameNS('*', 'xfrm')[0]; const rot = (atn(xf, 'rot') ?? 0) / 60000;
       const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
-      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${rot ? ` data-rot="${rot}"` : ''} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${css}${abs ? 'max-width:none' : 'max-width:100%'}${rot ? `;transform:rotate(${rot}deg)` : ''}">${ANC1}`;
+      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${rot ? ` data-rot="${rot}"` : ''} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${rot ? `;transform:rotate(${rot}deg)` : ''}">${ANC1}`;
     }
-    if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}max-width:100%">`;
+    if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
@@ -999,7 +1016,9 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const ms = mk ? ptv(runCss(c, info.style, undefined, mk, {})['font-size']) : NaN;
     const mark = isNaN(ms) ? bs : ms;
     const strut = Math.min(mn, mark);
-    if (info.tag === 'p' && isFinite(strut) && !isNaN(ns) && !isNaN(bs) && strut < ns - 0.01) {
+    // cả khi cỡ của KIỂU ĐOẠN lớn hơn mọi chữ trong đoạn (kiểu cỡ 14, chữ và dấu đoạn đều ghi cỡ 13 – BC KTKT): khung bọc cỡ 14 làm mỗi
+    // dòng cao thêm ~1,8 px so với Word
+    if (info.tag === 'p' && isFinite(strut) && !isNaN(ns) && !isNaN(bs) && strut < Math.max(ns, bs) - 0.01) {
       info.css['font-size'] = strut + 'pt';
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
