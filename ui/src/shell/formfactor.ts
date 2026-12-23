@@ -230,6 +230,8 @@ export function installTouchSelect() {
       if (r) { s.removeAllRanges(); s.addRange(r); }
       fixed = { n: document.body, o: 0 };
       document.dispatchEvent(new Event('selectionchange'));
+      // ứng dụng xử lý thêm sau khi thả tay cầm (Writer: hai đầu ở hai ô bảng khác nhau → chọn trọn các ô như kéo chuột)
+      document.dispatchEvent(new CustomEvent('po-touch-select', { detail: { handle: k } }));
       place();
     };
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);

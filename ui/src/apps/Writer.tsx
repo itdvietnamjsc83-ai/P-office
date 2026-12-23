@@ -75,7 +75,7 @@ import {
   rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
-import { cellsToClip, clearCell, installCellSelect, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
+import { cellPair, cellRect, cellsToClip, clearCell, installCellSelect, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
 import { TableBorderDialog, TablePropsDialog, applyTableBorders, type TPTab } from './writer/table-props';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
@@ -1812,6 +1812,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const cellOff = useRef(false);
   cellOff.current = ppMode || view === 'read' || !!drawTbl;
   useEffect(() => { if (scrollEl) return installCellSelect(scrollEl, { editorOf, off: () => cellOff.current || !activeRef.current }); }, [scrollEl]); // eslint-disable-line react-hooks/exhaustive-deps
+  // màn cảm ứng: thả tay cầm chọn chữ (formfactor installTouchSelect phát po-touch-select) mà hai đầu vùng chọn nằm ở hai ô
+  // khác nhau của cùng bảng → chọn trọn các ô, như kéo chuột qua ô trên máy tính
+  useEffect(() => {
+    const on = () => {
+      if (cellOff.current || !activeRef.current) return;
+      const s = window.getSelection();
+      if (!s || !s.rangeCount || s.isCollapsed || !editorOf(s.anchorNode)) return;
+      const pr = cellPair(s.anchorNode, s.focusNode);
+      if (pr) markCells(cellRect(pr[0], pr[1]));
+    };
+    document.addEventListener('po-touch-select', on);
+    return () => document.removeEventListener('po-touch-select', on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let raf = 0;
     const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (activeRef.current && !inCells.current) syncRowSel(bodyRef.current); }); };
