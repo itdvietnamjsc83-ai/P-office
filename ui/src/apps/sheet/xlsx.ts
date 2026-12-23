@@ -3,7 +3,7 @@
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost } from './model';
-import { newCmtId, RH } from './model';
+import { newCmtId, RH, colStyleOf, type ColFmt } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { fmtOfRule } from './cf';
 import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
@@ -405,17 +405,24 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     // chiều cao hàng mặc định: Excel ghi giá trị đã tính theo phông Normal (Calibri 11 → 15 pt); không ghi thì tính từ phông
     const defH = atn(fp, 'defaultRowHeight'); sd.defRowH = defH !== undefined ? pt2px(defH) : lineHeight(undefined, { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 });
     // cột
-    const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null;
+    const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null; const colFmt: ColFmt[] = [];
+    // Excel ghi độ rộng mặc định vào <col> không đặt tay (không customWidth): tệp không có defaultColWidth thì lấy từ đó
+    if (sd.defColW === undefined) { const nc = kids(kid(ws, 'cols'), 'col').find((c) => atn(c, 'width') !== undefined && !at(c, 'customWidth') && !at(c, 'hidden')); if (nc) sd.defColW = w2px(atn(nc, 'width')!); }
     kids(kid(ws, 'cols'), 'col').forEach((c) => {
+      const cs = xfs[atn(c, 'style') ?? 0]?.style;
+      if (cs && Object.keys(cs).length) { const m0 = (atn(c, 'min') ?? 1) - 1, m1 = (atn(c, 'max') ?? 1) - 1; const lf = colFmt[colFmt.length - 1]; if (lf && lf.c1 === m0 - 1 && JSON.stringify(lf.s) === JSON.stringify(cs)) lf.c1 = m1; else colFmt.push({ c0: m0, c1: m1, s: { ...cs } }); }
       const min = (atn(c, 'min') ?? 1) - 1, max = Math.min((atn(c, 'max') ?? 1) - 1, min + 2000);
       const hidden = at(c, 'hidden') === '1' || at(c, 'hidden') === 'true';
       const w = atn(c, 'width'); const lvl = atn(c, 'outlineLevel') ?? 0;
+      // "từ cột này đến cột cuối" với độ rộng không đặt tay = độ rộng mặc định của trang, không phải 2.000 cột đặt riêng
+      if ((atn(c, 'max') ?? 1) >= 16384 && !hidden && !lvl && !(at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true')) { if (w !== undefined && sd.defColW === undefined) sd.defColW = w2px(w); return; }
       for (let k = min; k <= max; k++) {
         if (hidden) colW[k] = 0; else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
         if (lvl > 0) { if (cg && cg.r1 === k - 1) cg.r1 = k; else { cg = { r0: k, r1: k, collapsed: hidden }; colGroups.push(cg); } }
       }
     });
     if (Object.keys(colW).length) sd.colW = colW;
+    if (colFmt.length) sd.colFmt = colFmt;
     if (colGroups.length) sd.colGroups = colGroups;
     // ô
     const rowH: Record<number, number> = {}; const autoRows: Record<number, 1> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
@@ -1224,13 +1231,21 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     // --- cols
     const colLines: string[] = [];
     const colKeys = new Set<number>(Object.keys(sd.colW ?? {}).map(Number)); sd.colGroups?.forEach((g) => { for (let c = g.r0; c <= g.r1; c++) colKeys.add(c); });
-    Array.from(colKeys).sort((a, b) => a - b).forEach((c) => {
-      const w = sd.colW?.[c]; const lvl = sd.colGroups?.some((g) => c >= g.r0 && c <= g.r1) ? 1 : 0;
-      const attrs = [`min="${c + 1}"`, `max="${c + 1}"`];
-      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else attrs.push(`width="${px2w(w ?? sd.defColW ?? 96)}"`, 'customWidth="1"');
+    // chia thành các đoạn cột liền nhau cùng thuộc tính (Excel ghi một <col min max> cho cả đoạn; định dạng mặc định của cột có thể dài tới cột cuối)
+    const cuts = new Set<number>(); colKeys.forEach((c) => { cuts.add(c); cuts.add(c + 1); }); sd.colFmt?.forEach((f) => { cuts.add(f.c0); cuts.add(f.c1 + 1); });
+    const cl = Array.from(cuts).sort((a, b) => a - b); let lastSeg: { c1: number; attrs: string } | null = null; const segs: { c0: number; c1: number; attrs: string }[] = [];
+    for (let i = 0; i + 1 < cl.length; i++) {
+      const c = cl[i], cEnd = cl[i + 1] - 1; const attrs: string[] = [];
+      const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = sd.colGroups?.some((g) => c >= g.r0 && c <= g.r1) ? 1 : 0;
+      const cs = colStyleOf(sd, c); const sx = cs ? styles.xfFor(cs) : 0;
+      if (!keyed && !sx) { lastSeg = null; continue; }
+      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed) attrs.push(`width="${px2w(w ?? sd.defColW ?? 96)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
+      if (sx) attrs.push(`style="${sx}"`);
       if (lvl) attrs.push(`outlineLevel="${lvl}"`);
-      colLines.push(`<col ${attrs.join(' ')}/>`);
-    });
+      const as = attrs.join(' ');
+      if (lastSeg && lastSeg.c1 === c - 1 && lastSeg.attrs === as) lastSeg.c1 = cEnd; else { lastSeg = { c0: c, c1: cEnd, attrs: as } as { c0: number; c1: number; attrs: string }; segs.push(lastSeg as { c0: number; c1: number; attrs: string }); }
+    }
+    segs.forEach((g) => colLines.push(`<col min="${g.c0 + 1}" max="${Math.min(16384, g.c1 + 1)}" ${g.attrs}/>`));
     if (colLines.length) parts.cols = `<cols>${colLines.join('')}</cols>`;
     // --- sheetData
     const rowKeys = new Set<number>(Array.from(rows.keys())); Object.keys(sd.rowH ?? {}).forEach((k) => rowKeys.add(+k)); sd.groups?.forEach((g) => { for (let r = g.r0; r <= g.r1; r++) rowKeys.add(r); });

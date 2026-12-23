@@ -149,6 +149,8 @@ export type SheetData = {
   breaks?: { rows: number[]; cols: number[] };
   /** phông mặc định của sổ (kiểu Normal của tệp Excel: Calibri 11, Aptos Narrow 11, Times New Roman 12…) – hiển thị, in và ghi theo đúng phông này */
   defFont?: { name: string; size: number };
+  /** định dạng mặc định của cả cột (XLSX <col style>): ô trống trong cột hiện và nhận định dạng này khi nhập; ô đã có thì theo định dạng riêng của ô */
+  colFmt?: ColFmt[];
   /** độ rộng cột / chiều cao hàng mặc định của trang (px), nếu khác CW/RH */
   defColW?: number; defRowH?: number;
   /** thiết lập hiển thị lưu trong tệp */
@@ -170,6 +172,15 @@ export type CustomView = { guid: string; name: string; active: string; print: bo
 export const DEF_FONT = { name: 'Arial', size: 11 };
 export const fontOfSheet = (s?: { defFont?: { name: string; size: number } }) => s?.defFont ?? DEF_FONT;
 /** Đơn vị của Excel: độ rộng cột tính bằng số ký tự (chữ số của phông chuẩn rộng 7 px + lề 5 px), chiều cao hàng tính bằng điểm (pt) */
+export type ColFmt = { c0: number; c1: number; s: Style };
+/** định dạng mặc định của cột c (không có thì undefined) */
+export const colStyleOf = (sd: { colFmt?: ColFmt[] } | undefined, c: number): Style | undefined => {
+  const l = sd?.colFmt; if (!l) return undefined;
+  for (let i = 0; i < l.length; i++) if (c >= l[i].c0 && c <= l[i].c1) return l[i].s;
+  return undefined;
+};
+/** ô tại (a, cột c) để sửa: ô đã có, hoặc ô mới mang định dạng mặc định của cột */
+export const cellOrCol = (sd: SheetData, a: string, c: number): Cell => { const x = sd.cells[a]; if (x) return x; const s = colStyleOf(sd, c); return s ? { v: '', s: { ...s } } : { v: '' }; };
 export const px2w = (px: number) => Math.round(((px - 5) / 7) * 100) / 100;
 export const w2px = (w: number) => Math.round(w * 7 + 5);
 export const pt2px = (pt: number) => Math.round((pt * 96) / 72);
