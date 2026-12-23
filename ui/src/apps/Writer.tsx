@@ -25,7 +25,7 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -53,7 +53,7 @@ import {
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
@@ -565,7 +565,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [stylesPane, setStylesPane] = useState(false);
   // Kiểu (Style): kiểu dựng sẵn đã sửa + kiểu người dùng; kiểu đã xóa (bỏ khỏi styles.xml khi lưu)
   // tài liệu mới: lấy các kiểu đã lưu "Dùng cho cả tài liệu mới"; mở tệp thì thay bằng kiểu của tệp
-  const [userStyles, setUserStyles] = useState<StyleDef[]>(() => templateStyles());
+  const [userStyles, setUserStylesState] = useState<StyleDef[]>(() => templateStyles());
+  // bản hiện hành đọc được ngay (chưa đợi vẽ lại) – bộ Hoàn tác chụp kèm kiểu và đầu/chân trang (writer/history.ts)
+  const stylesNow = useRef(userStyles);
+  const setUserStyles = useCallback((v: StyleDef[] | ((cur: StyleDef[]) => StyleDef[])) => { stylesNow.current = typeof v === 'function' ? v(stylesNow.current) : v; setUserStylesState(stylesNow.current); }, []);
   const [stylesDeleted, setStylesDeleted] = useState<string[]>([]);
   const allSt = useMemo(() => allStyles(userStyles), [userStyles]);
   const allStRef = useRef(allSt); allStRef.current = allSt;
@@ -653,7 +656,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [tprops, setTprops] = useState<null | { t: HTMLTableElement; cells: HTMLTableCellElement[]; tab: TPTab; bd?: boolean; nested?: boolean }>(null);
   const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'pnpos' | 'wm'>(null);
   const [setup, setSetup] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
-  const [hf, setHf] = useState<HFAll>(sample ? DEFAULT_HF : BLANK_HF);
+  const [hf, setHfState] = useState<HFAll>(sample ? DEFAULT_HF : BLANK_HF);
+  const hfNow = useRef(hf);
+  const setHf = useCallback((v: HFAll) => { hfNow.current = v; setHfState(v); }, []);
   const [hfEdit, setHfEdit] = useState<null | { k: number; part: 'hdr' | 'ftr' }>(null);
   const [borders, setBorders] = useState<{ cover: PageBorder; body: PageBorder }>({ cover: { ...FRAME_PRESETS[1].b }, body: { ...NO_BORDER } });
   const [borderScope, setBorderScope] = useState<BorderScope>('cover');
@@ -695,7 +700,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [loadStamp, setLoadStamp] = useState(0);
   /* Hoàn tác / Làm lại như Word: lịch sử riêng cho thân văn bản và trang bìa (writer/history.ts) */
   const histRef = useRef<DocHistory | null>(null);
-  if (!histRef.current) histRef.current = new DocHistory(() => [bodyRef.current, coverRef.current]);
+  if (!histRef.current) histRef.current = new DocHistory(() => [bodyRef.current, coverRef.current], {
+    get: () => [stylesNow.current, hfNow.current],
+    set: ([st, h]) => { if (st !== stylesNow.current) setUserStyles(st as StyleDef[]); if (h !== hfNow.current) setHf(h as HFAll); },
+  });
   const [, setHistTick] = useState(0);
   useEffect(() => { document.execCommand('defaultParagraphSeparator', false, 'p'); }, []); // Enter tạo <p>, không tạo <div>
   useEffect(() => { const h = histRef.current!; h.onChange = () => setHistTick((x) => x + 1); return () => h.detach(); }, []);
@@ -2236,7 +2244,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // phím tắt chỉ thuộc một kiểu: gỡ khỏi kiểu khác đang dùng
     const others = def.key ? userStyles.map((x) => (x.key === def.key && x.id !== def.id ? { ...x, key: undefined, mod: true } : x)) : userStyles;
     const old = allSt.find((x) => x.id === def.id);
-    const next = [...others.filter((x) => x.id !== def.id), def];
+    const keys = changedKeys(old, def);
+    const { user: next, keys: per } = inheritChange([...others.filter((x) => x.id !== def.id), def], def, keys);
     const nextAll = allStyles(next);
     setUserStyles(next);
     setStylesDeleted((x) => x.filter((i) => i !== def.id));
@@ -2246,7 +2255,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (bl.length) applyStyle(bl, def.id, nextAll);
       notify(`Đã tạo kiểu “${def.name}”${bl.length ? ` và áp dụng cho ${bl.length} đoạn đang chọn` : ''}.`);
     } else {
-      const n = refreshStyled(edRoots(), def.id, changedKeys(old, def), nextAll);
+      const n = refreshStyled(edRoots(), def.id, keys, nextAll, per);
       notify(`Đã sửa kiểu “${def.name}”${n ? `, cập nhật ${n} đoạn` : ''}.`);
     }
     restore(); refresh(); // đưa con trỏ về đoạn cũ (hộp thoại đã lấy tiêu điểm) để bộ Kiểu tô đúng kiểu vừa áp
@@ -2262,7 +2271,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const ok = await askChoice(<>Xóa kiểu <b>{s.name}</b>?{n ? <> {n} chỗ đang dùng kiểu này sẽ chuyển về <b>{baseName}</b>.</> : null}</>, [{ id: 'del', label: 'Xóa kiểu', primary: true }, { id: 'cancel', label: 'Hủy' }], 'Xóa kiểu');
     if (ok !== 'del') return;
     // các kiểu dựa trên kiểu bị xóa chuyển sang dựa trên kiểu gốc của nó
-    const next = userStyles.filter((x) => x.id !== id).map((x) => (x.base === id ? { ...x, base: base || undefined, mod: true } : x));
+    const next = userStyles.filter((x) => x.id !== id).map((x) => (parentOf(x) === id ? { ...x, base: x.up ? x.base : base || undefined, up: x.up ? s.up : undefined, mod: true } : x));
     const nextAll = allStyles(next);
     for (const r of edRoots()) {
       // chữ gắn kiểu ký tự/liên kết: chuyển sang kiểu ký tự gốc (nếu có) hoặc bỏ
@@ -2299,10 +2308,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const def = foldDirect(b, allStRef.current, seen);
     if (!def) { noteAutoSeen(true); return; }
     const old = allStRef.current.find((x) => x.id === def.id);
-    const next = [...userStyles.filter((x) => x.id !== def.id), def];
+    const keys = changedKeys(old, def);
+    const { user: next, keys: per } = inheritChange([...userStyles.filter((x) => x.id !== def.id), def], def, keys);
     const nextAll = allStyles(next);
     setUserStyles(next);
-    refreshStyled(edRoots(), def.id, changedKeys(old, def), nextAll);
+    refreshStyled(edRoots(), def.id, keys, nextAll, per);
     noteAutoSeen(true);
   };
   autoUpdRef.current = autoUpdateStyle;
@@ -3540,6 +3550,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const placePageNo = (part: HfPart, i: number, tpl = '{PAGE}') => () =>
     mapSecSlots((pp, x, t) => { const c = stripPageNo(t); return pp === part && x === i ? (c ? `${c}  ${tpl}` : tpl) : c; });
   const removePageNo = () => { mapSecSlots((_pp, _x, t) => stripPageNo(t)); if (setup.pnPos) setSetup((x) => ({ ...x, pnPos: null })); };
+  /** Thay tất cả ở đầu/chân trang của mọi phần: edit sửa chữ trong một ô, trả về số chỗ đã thay. Ô "Giống phần trước" sửa ở phần nguồn. */
+  const replaceHf = (edit: (box: HTMLElement) => number): number => {
+    let n = 0;
+    secs.forEach((sd, j) => {
+      const put: [Variant, HfPart, number, string][] = [];
+      (['def', 'first', 'even'] as Variant[]).forEach((v) => (['hdr', 'ftr'] as const).forEach((part) => [0, 1, 2].forEach((x) => {
+        const t = sd.hf[v][part][x];
+        if (!t || srcOf(secs, j, part, x) !== j) return;
+        const box = document.createElement('div'); box.innerHTML = slotHtml(t, '#', '#', docTitle);
+        const k = edit(box);
+        if (!k) return;
+        put.push([v, part, x, slotText(box)]);
+        if (v === 'def' || (v === 'first' ? sd.first : setup.diffOddEven)) n += k;
+      })));
+      if (put.length) updateSec(j, (d) => { put.forEach(([v, part, x, t]) => { d.hf[v][part][x] = t; }); return d; });
+    });
+    return n;
+  };
   /** Đặt số trang ở vị trí tùy chỉnh (cả tài liệu): bỏ số trang trong các ô để không trùng; trong/ngoài cần đầu trang chẵn lẻ riêng */
   const applyPnPos = (p: PnPos | null) => {
     if (p) {
@@ -4007,12 +4035,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   ];
   /** mục lục đọc từ tệp Word: đề mục/số trang lúc mở, mục thứ mấy ứng với dòng nào */
   const tocFile = tocFileRef.current;
-  /** đổi số trang của một dòng mục lục, giữ định dạng chữ (đậm, nghiêng, cỡ) của số trang cũ */
-  const setTocPage = (p: HTMLElement, text: string) => {
-    const tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let last: Text | null = null;
-    for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) if (n.data) { if (last) last.data = ''; last = n; }
-    if (last) last.data = text; else if (p.lastElementChild) { let e: Element = p.lastElementChild; while (e.lastElementChild) e = e.lastElementChild; e.textContent = text; } else p.textContent = text;
-  };
   /** Mục lục tự động: tự cập nhật đề mục và số trang mỗi khi tài liệu thay đổi. */
   const fillToc = (force = false, pagesNow = true) => {
     const ed = bodyRef.current;
@@ -6414,7 +6436,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         e.target.value = '';
       }} />
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
-      {dialog === 'find' && <FindReplaceDialog tab={findTab} shared={findSharedOpen.current} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { shareFind({ open: false }); setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
+      {dialog === 'find' && <FindReplaceDialog tab={findTab} shared={findSharedOpen.current} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { shareFind({ open: false }); setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} replaceHf={replaceHf} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
       {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} theme={pal.c} onClose={() => setChartEdit(null)} onDone={(spec) => {
         if (chartEdit.el) { chartEdit.el.dataset.chart = encodeSpec(spec); chartEdit.el.innerHTML = chartSvg(spec, pal.c); afterChange(); }

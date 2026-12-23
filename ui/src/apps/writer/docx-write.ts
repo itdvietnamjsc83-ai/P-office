@@ -70,18 +70,16 @@ function rPrXml(f: RunFmt): string {
   let x = '';
   if (f.rStyle) x += `<w:rStyle w:val="${esc(f.rStyle)}"/>`;
   if (f.font) x += `<w:rFonts w:ascii="${esc(f.font)}" w:hAnsi="${esc(f.font)}" w:cs="${esc(f.font)}" w:eastAsia="${esc(f.font)}"/>`;
-  if (f.b) x += '<w:b/><w:bCs/>';
-  if (f.i) x += '<w:i/><w:iCs/>';
-  if (f.caps) x += '<w:caps/>';
-  if (f.sc) x += '<w:smallCaps/>';
-  if (f.s) x += '<w:strike/>';
+  // false = chữ tự bỏ định dạng của kiểu (đoạn kiểu đậm có chữ thường): phải ghi rõ val="0", không thì mở lại chữ đậm trở lại
+  const on = (v: boolean | undefined, tag: string) => { if (v !== undefined) x += v ? `<w:${tag}/>` : `<w:${tag} w:val="0"/>`; };
+  on(f.b, 'b'); on(f.b, 'bCs'); on(f.i, 'i'); on(f.i, 'iCs'); on(f.caps, 'caps'); on(f.sc, 'smallCaps'); on(f.s, 'strike');
   if (f.hidden) x += '<w:vanish/>';
   if (f.ls !== undefined) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`; // 0 = đặt lại độ co/giãn của kiểu
   if (f.color) x += `<w:color w:val="${f.color}"/>`;
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
   else if (f.bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${f.bg}"/>`;
-  if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`;
+  if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`; else if (f.u === false) x += '<w:u w:val="none"/>';
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
   return x ? `<w:rPr>${x}</w:rPr>` : '';
@@ -837,7 +835,7 @@ function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
     // dòng đọc từ tệp Word: XML gốc của dòng đó (chỉ thay số trang); dòng thêm khi cập nhật (data-oxt): theo mẫu một dòng gốc cùng cấp
     const isLast = i === rows.length - 1, ox = r.dataset.ox ?? r.dataset.oxt, src = ox && c.raw ? c.raw.at('p', +ox) : undefined;
     if (src) {
-      const x0 = tocRowXml(src, {}), x = r.dataset.ox ? tocRowXml(src, r.querySelector('.toc-p') ? { page: textOf(r, '.toc-p') } : {}) : tocRowXml(src, { text: textOf(r, '.toc-t'), page: textOf(r, '.toc-p'), bm: bmOf(target(r)) });
+      const x0 = tocRowXml(src, {}), x = r.dataset.ox ? tocRowXml(src, { ...(r.querySelector('.toc-t') ? { text: textOf(r, '.toc-t') } : {}), ...(r.querySelector('.toc-p') ? { page: textOf(r, '.toc-p') } : {}) }) : tocRowXml(src, { text: textOf(r, '.toc-t'), page: textOf(r, '.toc-p'), bm: bmOf(target(r)) });
       if (x && x === x0) { // không đổi: nguyên văn nếu mã trường TOC của dòng gốc đúng chỗ (begin ở dòng đầu, end ở dòng cuối)
         const n = (k: string) => src.split(`w:fldCharType="${k}"`).length - 1, hasBegin = /<w:instrText[^>]*>[^<]*\bTOC\b/.test(src), hasEnd = hasBegin ? n('end') === n('begin') : n('end') > n('begin');
         if (hasBegin === (i === 0) && hasEnd === (isLast && !!end)) { out.push(src); return; }
@@ -1301,7 +1299,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     bodyXml(c, m.html, body);
     // kiểu (hoặc kiểu nó dựa trên) đã sửa trong phiên này → danh sách đánh số của kiểu có thể đã đổi
     const stById = new Map((m.styles ?? []).map((x) => [x.id, x]));
-    const styleDirty = (id: string) => { for (let k = 0, cur: string | undefined = id; k < 12 && cur; k++) { const x = stById.get(cur); if (!x) return false; if (x.mod) return true; cur = x.base; } return false; };
+    const styleDirty = (id: string) => { for (let k = 0, cur: string | undefined = id; k < 12 && cur; k++) { const x = stById.get(cur); if (!x) return false; if (x.mod) return true; cur = x.up ?? x.base; } return false; };
     content = fixBookmarks(resolveKeep(body.join(''), src.base, raw, (globalThis as { __keepStat?: Record<string, [number, number]> }).__keepStat, styleDirty));
   } else { bodyXml(c, m.html, body); content = stripMarks(body.join('')); }
   if (!content) content = '<w:p/>';

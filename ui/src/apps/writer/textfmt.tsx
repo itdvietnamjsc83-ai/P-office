@@ -651,6 +651,12 @@ const escH = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** dấu dẫn tới số trang: một dấu tab như Word (layoutTabs tính bề rộng tới lề phải); số trang ngay sau chữ thì chỉ cách một khoảng */
 const tocLeader = (cfg: TocCfg) => (cfg.rightPages ? `<span class="tabst toc-d ${cfg.leader}" contenteditable="false">&nbsp;</span>` : `<span class="toc-d ${cfg.leader}"></span>`);
 type TocRow = { l: number; num: string; text: string; page: string; i: number };
+/** Đổi số trang của một dòng mục lục, giữ định dạng của số cũ (nghiêng, đậm, cỡ chữ) */
+export const setTocPage = (p: HTMLElement, text: string) => {
+  const tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let last: Text | null = null;
+  for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) if (n.data) { if (last) last.data = ''; last = n; }
+  if (last) last.data = text; else if (p.lastElementChild) { let e: Element = p.lastElementChild; while (e.lastElementChild) e = e.lastElementChild; e.textContent = text; } else p.textContent = text;
+};
 /** Dòng mục lục theo mẫu các dòng đọc từ tệp Word (tpl): mục còn nguyên chữ → chính dòng gốc (data-ox), chỉ thay số trang; mục mới/đổi
     chữ → chép dòng gốc cùng cấp (kiểu đoạn, tab, định dạng chữ), thay chữ và số trang (data-oxt = dòng mẫu để ghi DOCX) */
 function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums: boolean): HTMLElement | null {
@@ -672,7 +678,7 @@ function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums:
     const parts: Node[] = sep ? [wrap(num), sep.cloneNode(true), wrap(r.text)] : [wrap(num ? `${num} ${r.text}` : r.text)];
     t.replaceChildren(...parts);
   }
-  const p = el.querySelector('.toc-p'); if (p) p.textContent = r.page;
+  const p = el.querySelector<HTMLElement>('.toc-p'); if (p && p.textContent !== r.page) setTocPage(p, r.page);
   return el;
 }
 export function tocHtml(cfg: TocCfg, rows: TocRow[], edit = false, tpl: HTMLElement[] = []) {
