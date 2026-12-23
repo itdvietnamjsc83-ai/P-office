@@ -2,7 +2,9 @@
    ghi ở khối: data-pm="ins|del", data-pma (người sửa), data-pmt (thời điểm) ↔ w:pPr/w:rPr/w:ins|w:del. Dấu đoạn của một khối là
    dấu KẾT THÚC khối đó: Từ chối dấu đoạn thêm / Chấp nhận dấu đoạn xóa = gộp khối với khối liền sau. */
 export type Who = { author: string; time: string; cls: string };
-export type RevItem = { el: HTMLElement; pm: boolean };
+import { resolveFmt, stripFmtMarks } from './fmt-track';
+/** k: đổi định dạng chữ (fc), định dạng đoạn (pf), hàng bảng (row) */
+export type RevItem = { el: HTMLElement; pm: boolean; k?: 'fc' | 'pf' | 'row' };
 
 const BLK = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
 const isBlk = (e: Element | null): e is HTMLElement => !!e && e.matches(BLK);
@@ -60,6 +62,18 @@ export function mergeNext(b: HTMLElement, root: HTMLElement): boolean {
   if (sub.length && !b.contains(n)) { if (b.tagName === 'LI') b.append(...sub); else b.after(...sub); }
   drop(n);
   return true;
+}
+
+/* ---------- hàng bảng ---------- */
+const setRv = (r: HTMLElement, k: 'ins' | 'del', w: Who) => { r.dataset.rv = k; r.dataset.rva = w.author; r.dataset.rvt = w.time; };
+/** Xóa hàng có theo dõi: hàng mình vừa thêm thì xóa thật, còn lại đánh dấu xóa cả hàng và chữ trong hàng */
+export function trackRows(rows: HTMLTableRowElement[], root: HTMLElement, w: Who) {
+  for (const r of rows.slice().reverse()) {
+    if (r.dataset.rv === 'del') continue;
+    if (r.dataset.rv === 'ins' && r.dataset.rva === w.author) { resolveFmt(r, 'row', false); continue; }
+    for (const c of Array.from(r.cells)) { const q = document.createRange(); q.selectNodeContents(c); trackDelete(q, root, w); }
+    setRv(r, 'del', w);
+  }
 }
 
 /* ---------- xóa có theo dõi ---------- */
@@ -151,6 +165,14 @@ export function trackDelete(r: Range, root: HTMLElement, w: Who, back = true): b
     if (!b.isConnected || b.dataset.pm === 'del') continue;
     did = true;
     if (b.dataset.pm === 'ins' && (b.dataset.pma ?? '') === w.author) mergeNext(b, root); else setPm(b, 'del', w);
+  }
+  // vùng xóa đi từ ngoài vào bảng: hàng nằm trọn trong vùng cũng xóa
+  for (const tr of Array.from(root.querySelectorAll<HTMLTableRowElement>('table tr')).reverse()) {
+    if (!r.intersectsNode(tr) || tr.classList.contains('pg-gap') || tr.dataset.rv === 'del') continue;
+    const t = tr.closest('table')!, c = r.commonAncestorContainer; if (t === c || t.contains(c)) continue;
+    const x = document.createRange(); x.selectNode(tr); if (r.compareBoundaryPoints(Range.START_TO_START, x) > 0 || r.compareBoundaryPoints(Range.END_TO_END, x) < 0) continue;
+    if (tr.dataset.rv === 'ins' && tr.dataset.rva === w.author) { if (!tr.contains(caret)) resolveFmt(tr, 'row', false); } else setRv(tr, 'del', w);
+    did = true;
   }
   const s = window.getSelection();
   if (caret.isConnected && s) {
@@ -284,7 +306,7 @@ function putHtml(html: string, root: HTMLElement, w: Who | null, mark?: boolean)
   if (w) leaveDel(root);
   const tpl = document.createElement('template'); tpl.innerHTML = html; const f = tpl.content;
   f.querySelectorAll('ins.tc, del.tc').forEach((e) => (e.tagName === 'DEL' ? e.remove() : e.replaceWith(...Array.from(e.childNodes))));
-  f.querySelectorAll('[data-pm]').forEach((e) => clearPm(e as HTMLElement));
+  f.querySelectorAll('[data-pm]').forEach((e) => clearPm(e as HTMLElement)); stripFmtMarks(f);
   // vùng chép của trình duyệt có nút chữ trống giữa các khối
   for (const n of Array.from(f.childNodes)) if (n.nodeType === 8 || (n.nodeType === 1 && /^(META|STYLE|LINK|TITLE)$/.test((n as Element).tagName))) n.remove();
   const isB = (n: Node) => n.nodeType === 1 && NESTED.test((n as Element).tagName);
@@ -330,6 +352,7 @@ function putHtml(html: string, root: HTMLElement, w: Who | null, mark?: boolean)
       if (ks.length) { const m = wrap([]); t.insertBefore(m, ks[0]); m.append(...ks); }
       if (isBlk(t) && !t.closest('td, th')) setPm(t, 'ins', w);
     }
+    if (w) for (const r of Array.from(b.querySelectorAll<HTMLElement>('tr'))) setRv(r, 'ins', w);
     after.after(b); after = b; lastEl = b;
   }
   if (headEmpty && lastEl) { for (const a of ['id', 'data-ox']) if (cur.hasAttribute(a)) tail.setAttribute(a, cur.getAttribute(a)!); cur.remove(); } else fix(cur); // dán ở đầu đoạn: đoạn cũ vẫn là chính nó
@@ -351,8 +374,8 @@ function putHtml(html: string, root: HTMLElement, w: Who | null, mark?: boolean)
 /* ---------- danh sách thay đổi, chấp nhận / từ chối ---------- */
 /** Gom các dấu liền nhau cùng loại, cùng người thành một thay đổi như Word (gõ "A⏎B" là một chỗ chèn) */
 export function groupRevs(items: RevItem[], root: Element): RevItem[][] {
-  const kind = (x: RevItem) => (x.pm ? x.el.dataset.pm : x.el.tagName.toLowerCase());
-  const who = (x: RevItem) => (x.pm ? x.el.dataset.pma : x.el.dataset.author) ?? '';
+  const kind = (x: RevItem) => (x.k === 'row' ? x.el.dataset.rv : x.k ? x.k : x.pm ? x.el.dataset.pm : x.el.tagName.toLowerCase());
+  const who = (x: RevItem) => (x.k === 'row' ? x.el.dataset.rva : x.k === 'pf' ? x.el.dataset.pfa : x.pm ? x.el.dataset.pma : x.el.dataset.author) ?? '';
   const clean = (a: Node, aIn: boolean, b: Node | null, blk: Node) => { // không có chữ giữa a và b (b rỗng: tới cuối khối; aIn: từ đầu khối)
     const r = document.createRange();
     if (aIn) r.setStart(blk, 0); else r.setStartAfter(a);
@@ -363,8 +386,17 @@ export function groupRevs(items: RevItem[], root: Element): RevItem[][] {
     return !realText(f.textContent ?? '') && !f.querySelector(ATOM);
   };
   const out: RevItem[][] = [];
+  const row = (x: RevItem) => (x.k === 'row' ? x.el : null);
+  const nextRow = (r: Element) => { let n = r.nextElementSibling; while (n?.classList.contains('pg-gap')) n = n.nextElementSibling; return n; };
+  let last: HTMLElement | null = null; // hàng thêm/xóa đang gom: chữ thêm/xóa trong hàng và các hàng liền sau cùng một thay đổi
   for (const x of items) {
-    const g = out[out.length - 1], p = g?.[g.length - 1];
+    const g = out[out.length - 1], p = g?.[g.length - 1], h = g?.[0];
+    if (last && h && kind(h) === kind(x) && who(h) === who(x)) {
+      if (row(x) ? nextRow(last) === x.el : !x.k && last.contains(x.el)) { g.push(x); last = row(x) ?? last; continue; }
+    }
+    last = row(x);
+    if (x.k) { if (x.k === 'fc' && p?.k === 'fc' && who(p) === who(x) && p.el.dataset.fo === x.el.dataset.fo && blockOf(p.el) === blockOf(x.el) && clean(p.el, false, x.el, blockOf(x.el)!)) g.push(x); else out.push([x]); continue; }
+    if (p?.k) { out.push([x]); continue; }
     let ok = !!p && kind(p) === kind(x) && who(p) === who(x);
     if (ok) {
       const bp = p!.pm ? p!.el : blockOf(p!.el), bx = x.pm ? x.el : blockOf(x.el);
@@ -381,13 +413,14 @@ export function groupRevs(items: RevItem[], root: Element): RevItem[][] {
 export function listRevs(root: Element): RevItem[] {
   const out: RevItem[] = []; const wait: HTMLElement[] = [];
   const done = (n: Element | null) => { while (wait.length && (!n || !wait[wait.length - 1].contains(n) || (n.matches(BLK) && wait[wait.length - 1] !== n))) out.push({ el: wait.pop()!, pm: true }); };
-  root.querySelectorAll<HTMLElement>('ins.tc, del.tc, [data-pm]').forEach((e) => { done(e); if (e.matches('[data-pm]')) wait.push(e); else out.push({ el: e, pm: false }); });
+  root.querySelectorAll<HTMLElement>('ins.tc, del.tc, .fc, [data-pm], [data-pf], tr[data-rv]').forEach((e) => { done(e); if (e.matches('[data-pf]')) out.push({ el: e, pm: false, k: 'pf' }); if (e.matches('.fc, tr[data-rv]')) out.push({ el: e, pm: false, k: e.matches('.fc') ? 'fc' : 'row' }); else if (e.matches('[data-pf]:not([data-pm])')) return; else if (e.matches('[data-pm]')) wait.push(e); else out.push({ el: e, pm: false }); });
   done(null);
   return out;
 }
 /** Chấp nhận/Từ chối một nhóm dấu: chữ trước, dấu đoạn từ dưới lên */
 export function resolveRevs(items: RevItem[], accept: boolean, root: HTMLElement) {
-  for (const { el } of items.filter((x) => !x.pm)) {
+  for (const { el, k } of items) if (k && k !== 'row') resolveFmt(el, k, accept);
+  for (const { el } of items.filter((x) => !x.pm && !x.k)) {
     if (!el.isConnected) continue;
     const b = blockOf(el), par = el.parentNode as Element | null;
     if ((el.tagName === 'INS') === accept) el.replaceWith(...Array.from(el.childNodes)); else el.remove();
@@ -398,6 +431,7 @@ export function resolveRevs(items: RevItem[], accept: boolean, root: HTMLElement
     if (!el.isConnected || !el.dataset.pm) continue;
     if ((el.dataset.pm === 'ins') === accept) clearPm(el); else mergeNext(el, root);
   }
+  for (const { el, k } of [...items].reverse()) if (k === 'row') resolveFmt(el, k, accept);
 }
 /** So sánh/Kết hợp: đoạn thêm (xóa) nguyên vẹn thì dấu đoạn cũng thêm (xóa). Đoạn thêm ở cuối vùng chứa: Word đánh dấu ở dấu đoạn
     của đoạn ngay trước (dấu đoạn cuối cùng không đổi được) */

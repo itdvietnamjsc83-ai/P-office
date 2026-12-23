@@ -87,6 +87,8 @@ export class DocHistory {
   /** đang khôi phục – bỏ qua sự kiện nhập liệu */
   restoring = false;
   onChange: () => void = () => undefined;
+  /** gọi trước khi chốt một bước: (HTML các khối trước, sau, khối đang hiện) → true khi có sửa thêm khối (fmt-track.ts) */
+  onStep: ((before: string[], after: string[], nodes: Node[]) => boolean) | null = null;
 
   /** aux: phần của tài liệu nằm ngoài vùng soạn thảo (kiểu, đầu/chân trang) – đổi thì thay cả đối tượng, so theo tham chiếu */
   constructor(private getRoots: () => (HTMLElement | null)[], private aux: { get: () => readonly unknown[]; set: (v: readonly unknown[]) => void } = { get: () => [], set: () => undefined }, private limit = 100) {
@@ -219,9 +221,19 @@ export class DocHistory {
     if (this.restoring) return false;
     clearTimeout(this.timer);
     this.dirty(this.mo.takeRecords());
-    const s = this.snap();
+    let s = this.snap();
     this.pending = false; this.word = false;
     if (!this.cur) { this.cur = s; return false; }
+    if (this.onStep && !this.same(s, this.cur)) { // theo dõi đổi định dạng: đánh dấu ngay trong bước này
+      let did = false; const cur = this.cur;
+      this.getRoots().forEach((r, ri) => {
+        if (!r) return; const a = cur.roots[ri] ?? [], z = s.roots[ri]; let p = 0, q = 0;
+        while (p < a.length && p < z.length && a[p] === z[p]) p++;
+        while (q < a.length - p && q < z.length - p && a[a.length - 1 - q] === z[z.length - 1 - q]) q++;
+        if (p + q < z.length || p + q < a.length) did = this.onStep!(a.slice(p, a.length - q), z.slice(p, z.length - q), this.kids(r).slice(p, z.length - q)) || did;
+      });
+      if (did) { this.dirty(this.mo.takeRecords()); s = this.snap(); }
+    }
     if (this.same(s, this.cur)) { this.cur.sel = s.sel ?? this.cur.sel; return false; }
     this.past.push(this.cur);
     if (this.past.length > this.limit) this.past.shift();

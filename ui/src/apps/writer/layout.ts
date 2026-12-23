@@ -1706,7 +1706,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   const minHNoSplit = (r: HTMLTableRowElement, room: number) => !!r.dataset.hmin && room < +r.dataset.hmin;
   const splitTable = (t: HTMLTableElement): boolean => {
     // hàng ẩn (tr.hidr, display:none) không có hộp: tọa độ 0 – không tham gia chia trang
-    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap') && !(r.classList.contains('hidr') && !r.getClientRects().length));
+    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap') && !((r.classList.contains('hidr') || r.dataset.rv) && !r.getClientRects().length));
     if (!rows.length) return false;
     // hàng tiêu đề lặp lại: các hàng đầu bảng có mọi ô đánh dấu tiêu đề (w:tblHeader) hoặc nằm trong thead
     // (hàng không còn ô nào vì mọi ô gộp dọc từ hàng tiêu đề phía trên cũng thuộc khối tiêu đề – E-HSMT Chương V: tiêu đề 2 hàng gộp)
