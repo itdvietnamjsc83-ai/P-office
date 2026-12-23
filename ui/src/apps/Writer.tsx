@@ -45,7 +45,7 @@ import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
-import type { DocxModel } from './writer/docx-common';
+import type { DocxModel, FnOpts } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
   DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
@@ -61,7 +61,7 @@ import { fontsInHtml, useFontList } from '../shell/fonts';
 import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, fontVMetrics, lhCss, vmetricVars } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
-import { exactZoom, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
+import { exactZoom, fnPageMap, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { DocHistory } from './writer/history';
@@ -301,6 +301,20 @@ const Editable = memo(function Editable(props: { html: string; className: string
 });
 
 /** Gói đồng bộ giữa các cửa sổ/ngăn của cùng một tài liệu */
+/** Số của chú thích cuối trang theo kiểu số (w:numFmt của w:footnotePr); chicago = * † ‡ § rồi lặp đôi */
+const fnLabel = (n: number, fmt: string): string => {
+  if (fmt === 'chicago') return ['*', '†', '‡', '§'][(n - 1) % 4].repeat(Math.floor((n - 1) / 4) + 1);
+  if (fmt === 'lowerLetter' || fmt === 'upperLetter') { const s = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1); return fmt === 'upperLetter' ? s.toUpperCase() : s; }
+  if (fmt === 'lowerRoman' || fmt === 'upperRoman') {
+    let r = '', x = n;
+    for (const [v, t] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const) while (x >= v) { r += t; x -= v; }
+    return fmt === 'upperRoman' ? r.toUpperCase() : r;
+  }
+  return String(n);
+};
+const fnEsc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Một chú thích ở chân trang: số (không sửa được) + nội dung */
+const fnNoteHtml = (label: string, text: string) => `<div class="fn-note"><sup contenteditable="false">${fnEsc(label)}</sup> ${fnEsc(text)}${text.endsWith('\n') ? '\u200b' : ''}</div>`; // dấu xuống dòng cuối: thêm ký tự rỗng để dòng trống đó hiện ra
 interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 /* Dựng sẵn bộ định dạng ngày: slotHtml chạy cho mọi ô đầu/chân trang của mọi trang ở mỗi lần vẽ lại,
@@ -621,6 +635,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const fmtClip = useRef<PaintFmt | null>(null); // Ctrl+Shift+C / Ctrl+Shift+V như Word
   const painterAt = useRef(0);
   const [footnotes, setFootnotes] = useState<string[]>([]);
+  /* Chú thích cuối trang ở chân từng trang (như Word): tùy chọn của tệp, chú thích của từng trang theo lần chia trang gần nhất */
+  const [fnOpts, setFnOpts] = useState<FnOpts | null>(null);
+  const fnOptsRef = useRef(fnOpts); fnOptsRef.current = fnOpts;
+  const [fnPages, setFnPages] = useState<{ pg: number; items: { i: number; label: string }[] }[]>([]);
+  const fnHCache = useRef(new Map<string, number>());
+  const fnLoop = useRef(0);
   const [requestTab, setRequestTab] = useState<{ id: string; n: number }>();
   const [selObjs, setSelObjs] = useState<HTMLElement[]>([]);
   const [lastClr, setLastClr] = useState({ hl: '#FFFF00', fg: '#C00000', bg: '#DEEBF7' });
@@ -744,6 +764,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [docFonts, setDocFonts] = useState<string[]>([]);
   const FONTS = useFontList(docFonts);
   const lhf = fontLineFactor(docFont?.family ?? fp.body); // hệ số dòng đơn của phông tài liệu (như Word)
+  // vạch ngăn chú thích cuối trang: một đoạn kiểu Normal giãn dòng đơn (đo trên PDF Word: cỡ 12 → 18,4 px)
+  const fnSepPx = Math.round((docFont?.size ?? 11) * (96 / 72) * lhf * 100) / 100;
   const sp = SPACINGS.find((s) => s.id === spacing)!;
   // giãn dòng mặc định của tài liệu (bội số theo Word)
   const docLh = paraDef && paraDef.ls === 'multiple' ? paraDef.at : paraDef?.ls === '1.5' ? 1.5 : paraDef?.ls === 'single' ? 1 : paraDef?.ls === 'double' ? 2 : sp.lh;
@@ -1041,12 +1063,38 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     flow.style.paddingTop = t0 + 'px';
     const slot = pgSlotOf(sp, mix);
     const geo = `${ph}|${mt}|${mb}|${pw}|${ml}|${mr}|${setup.start}|${mix ? sp.map((g) => [g.w, g.h, g.mt, g.mb].join(',')).join(';') : ''}|${slot ?? ''}`;
+    // chú thích cuối trang: chiều cao từng chú thích khi dàn theo bề rộng vùng chữ của section (đo ở khối ẩn cùng phông, cùng cỡ)
+    const fnRefs = fnState.current.length ? Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')) : [];
+    const fnIdx = new Map(fnRefs.map((r, i) => [r, i] as const));
+    const zf = zoomRef.current / 100;
+    const fnSz = fnOptsRef.current?.size ?? 10;
+    const fnApi = fnRefs.length ? {
+      sep: fnSepPx,
+      h: (ref: HTMLElement, sec: number) => {
+        const i = fnIdx.get(ref) ?? -1; const text = fnState.current[i] ?? '';
+        const g = mix ? sp[Math.min(sec, sp.length - 1)] : null;
+        const w = g ? g.w - g.ml - g.mr : pw - ml - mr;
+        const key = `${w.toFixed(2)}|${fnSz}|${text}`;
+        let h = fnHCache.current.get(key);
+        if (h === undefined) {
+          const host = flow.closest('.doc') as HTMLElement | null; if (!host) return 0;
+          let box = host.querySelector<HTMLElement>(':scope > .fn-meas');
+          if (!box) { box = document.createElement('div'); box.className = 'fn-area fn-meas'; host.appendChild(box); }
+          box.style.width = w + 'px'; box.style.setProperty('--fnsz', fnSz + 'pt');
+          box.innerHTML = fnNoteHtml('1', text);
+          h = box.getBoundingClientRect().height / zf;
+          if (fnHCache.current.size > 2000) fnHCache.current.clear();
+          fnHCache.current.set(key, h);
+        }
+        return h;
+      },
+    } : undefined;
     const lm = lastLayout.current;
     const prevG = pageGeo({ pageH: ph, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot }, lastSecStarts(ed));
     const sameGeo = lm.geo === geo && lm.m.t.every((v, k) => Math.abs(v - topAt(k, prevG.sec(k))) < 0.01) && lm.m.b.every((v, k) => Math.abs(v - bottomAt(k, prevG.sec(k))) < 0.01);
     const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty : null;
     const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, zoom: zoomRef.current / 100, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
-      compat15: compatRef.current >= 15,
+      compat15: compatRef.current >= 15, fn: fnApi,
       mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
     // mục lục dài ra/ngắn lại làm đề mục sang trang khác → tính lại số trang tới khi mục lục không đổi nữa (Tập 6: số trang từng thừa 1)
@@ -1076,6 +1124,38 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       return { b: idx < secBrks.length ? secBrks[idx].b : 'final' as const, first, sec: idx };
     });
     setPageSecs((p) => (JSON.stringify(p) === JSON.stringify(nextSecs) ? p : nextSecs));
+    // chú thích của từng trang + số hiện ở chỗ tham chiếu (đánh lại mỗi trang/section, kiểu số riêng của section như Word)
+    let fnRelabel = false;
+    {
+      const fm = fnPageMap(ed), fo = fnOptsRef.current;
+      const by = new Map<number, { i: number; label: string }[]>();
+      let secN = 0, secLast = -1;
+      fnRefs.forEach((r, i) => {
+        const pg = fm.get(r); if (pg === undefined) return;
+        const sec = nextSecs[Math.min(pg, n - 1)]?.sec ?? 0, so = fo?.secs[sec];
+        const restart = so?.restart ?? fo?.restart ?? 'cont', fmt = so?.fmt ?? fo?.fmt ?? 'decimal';
+        if (sec !== secLast) { secLast = sec; secN = 0; }
+        secN++;
+        let list = by.get(pg); if (!list) by.set(pg, (list = []));
+        const label = fnLabel(restart === 'page' ? list.length + 1 : restart === 'sect' ? secN : i + 1, fmt);
+        list.push({ i, label });
+        if (label !== r.textContent) {
+          if (r.getAttribute('data-fl') !== label) {
+            if (!r.hasAttribute('data-fl')) r.setAttribute('data-fz', String(Math.round(parseFloat(getComputedStyle(r).fontSize) * 100) / 100));
+            r.setAttribute('data-fl', label); fnRelabel = true;
+          }
+        } else if (r.hasAttribute('data-fl')) { r.removeAttribute('data-fl'); r.removeAttribute('data-fz'); fnRelabel = true; }
+      });
+      const next = Array.from(by.entries()).sort((a, b) => a[0] - b[0]).map(([pg, items]) => ({ pg, items }));
+      setFnPages((p) => (JSON.stringify(p) === JSON.stringify(next) ? p : next));
+      if (fnRefs.length) {
+        const host = flow.closest('.doc');
+        const css = Array.from(new Set(fnRefs.map((r) => r.getAttribute('data-fz')).filter(Boolean))).map((z) => `.ed sup.fnref[data-fz="${z}"]::after{font-size:${z}px}`).join('');
+        let st = host?.querySelector<HTMLStyleElement>(':scope > style.fn-fz');
+        if (css && host && !st) { st = document.createElement('style'); st.className = 'fn-fz'; host.appendChild(st); }
+        if (st && st.textContent !== css) st.textContent = css;
+      }
+    }
     syncBrkData(brkEls);
     applyMirror();
     placeShapes(ed, sgeoOf(flow, t0, true)); // hình vẽ/ảnh nổi đặt theo neo như Word (sau khi biết trang của đoạn neo)
@@ -1099,8 +1179,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     drawBoundsRef.current(); // bản mới nhất (khổ từng trang có thể vừa đổi sau lượt chia trang trước)
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
+    // số tham chiếu chú thích vừa đổi (rộng/hẹp hơn) → dàn lại một lượt cho khớp; tối đa 3 lượt liên tiếp
+    if (fnRelabel) { if (fnLoop.current++ < 3) requestAnimationFrame(() => { dirtyRef.current.all = true; relayoutRef.current(); }); } else fnLoop.current = 0;
     if (revealRef.current) { revealRef.current = false; requestAnimationFrame(() => revealCaret(flow)); }
-  }, [paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, mpCols, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W34: Ranh giới văn bản › Khung từng đoạn văn như Word: một vạch chấm mờ NGANG HẾT vùng chữ của trang ở ranh giới giữa hai đoạn
      (đỉnh đoạn dưới = chân đoạn trên), không vẽ khung theo thụt lề từng đoạn. Lớp phủ div.bnd-ovl ngoài .ed (không lẫn vào nội dung,
      không đổi bố cục); đo ở bố cục một cột (withFlat) nên lưới nhiều trang tự chia theo cột như chữ. */
@@ -1357,7 +1439,32 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setFootnotes(keep);
     return true;
   };
+  /** Chèn chú thích cuối trang tại con trỏ: số theo thứ tự trong tài liệu (chèn trước chú thích cũ thì các số sau tăng lên như Word),
+   *  rồi đưa con trỏ xuống chú thích ở chân trang để gõ nội dung */
+  const insertFootnote = () => {
+    const ed = bodyRef.current; if (!ed) return;
+    const n = footnotes.length + 1;
+    insertHTML(`<sup class="fnref" data-new="1">${n}</sup>\u200B`);
+    const refs = Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref'));
+    let k = refs.findIndex((r) => r.hasAttribute('data-new'));
+    refs.forEach((r, i) => { r.removeAttribute('data-new'); if (r.textContent !== String(i + 1)) r.textContent = String(i + 1); });
+    if (k < 0 || refs.length !== n) k = Math.min(n - 1, Math.max(0, k));
+    const text = 'Nội dung chú thích ' + n;
+    setFootnotes((f) => [...f.slice(0, k), text, ...f.slice(k)]);
+    afterChange();
+    window.setTimeout(() => {
+      const note = (flowRef.current?.closest('.doc') ?? document).querySelector<HTMLElement>(`.sheet-ov .fn-note[data-i="${k}"]`);
+      const t = note?.lastChild; if (!note || !t || t.nodeType !== 3) return;
+      note.focus();
+      const r = document.createRange(); r.setStart(t, Math.min(1, t.textContent?.length ?? 0)); r.setEnd(t, t.textContent?.length ?? 0);
+      const sl = getSelection(); sl?.removeAllRanges(); sl?.addRange(r);
+    }, 450);
+  };
   const syncFnRef = useRef(syncFootnotes); syncFnRef.current = syncFootnotes;
+  // nội dung/tùy chọn chú thích đổi → chỗ chừa ở chân trang đổi: chia trang lại
+  const fnSig = footnotes.join('\u0001') + '|' + JSON.stringify(fnOpts);
+  const fnSig0 = useRef(fnSig);
+  useEffect(() => { if (fnSig0.current === fnSig) return; fnSig0.current = fnSig; dirtyRef.current.all = true; relayoutRef.current(); }, [fnSig]);
   const removeFootnote = (sup: HTMLElement) => { const nx = sup.nextSibling; if (nx?.nodeType === 3 && nx.textContent === '\u200B') nx.remove(); sup.remove(); syncFootnotes(); afterChange(); };
   /* ---------- mở / lưu DOCX ---------- */
   const displayName = fileRef?.name ?? fileName ?? 'Ke_hoach_2026.docx';
@@ -1374,6 +1481,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     clearPagination(c);
     unwrapJbk(c);
     c.querySelectorAll('.pg-gap, .obj-layer, .ln-layer').forEach((x) => x.remove());
+    c.querySelectorAll('sup.fnref[data-fl]').forEach((x) => { x.removeAttribute('data-fl'); x.removeAttribute('data-fz'); });
     c.querySelectorAll<HTMLElement>('[style]').forEach((x) => { if (!x.getAttribute('style')) x.removeAttribute('style'); });
     return stripSecCols(c.innerHTML); // bỏ phần dời/giãn chữ theo trang ngang (chỉ để hiển thị)
   };
@@ -1401,7 +1509,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
       setDocKeep({ bibPart: d.bibPart, keep: d.keep, src: d.src, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
       setBorders((x) => ({ ...x, body: d.pageBorder ? { ...d.pageBorder } : { ...NO_BORDER } }));
-      setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0); setFeLay(!!d.fe); setDefTab(d.defTab ?? 720);
+      setHeadNum(d.headNum ?? null); setCompat(d.compat ?? 0); setFeLay(!!d.fe); setDefTab(d.defTab ?? 720); setFnOpts(d.fnOpts ?? null); fnHCache.current.clear();
       setUserStyles(d.styles ?? []); setStylesDeleted([]);
       { const b = { style: d.bibStyle ?? 'APA', sources: d.sources ?? [] } as const; bibRef.current = { ...b, sources: [...b.sources] }; setBib(bibRef.current); }
       setUnsupported(d.unsupported); setDocTitle(d.title || f.name.replace(/\.[^.]+$/, ''));
@@ -4694,7 +4802,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Xóa mục lục', onClick: () => { bodyRef.current?.querySelectorAll('.toc:not([data-tof])').forEach((t) => t.remove()); afterChange(); } },
           { label: 'Mục lục tự cập nhật khi sửa đề mục hoặc khi số trang thay đổi', disabled: true },
         ] })] },
-        { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: () => { const n = footnotes.length + 1; insertHTML(`<sup class="fnref">${n}</sup>\u200B`); setFootnotes((f) => [...f, 'Nội dung chú thích ' + n]); } })] },
+        { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: insertFootnote })] },
         { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, menu: [{ label: 'Chú thích bảng', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } }, { label: 'Chú thích hình', onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Hình\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Hình ${n}. Mô tả</p>`); } }], onClick: () => { const n = Array.from(bodyRef.current?.querySelectorAll('p.caption') ?? []).filter((c) => /^Bảng\s/.test(c.textContent ?? '')).length + 1; insertHTML(`<p class="caption">Bảng ${n}. Mô tả</p>`); } })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current?.(); afterChange(); notify('Đã cập nhật danh mục.'); } }, { label: 'Xóa danh mục hình, bảng', onClick: () => { const l = bodyRef.current?.querySelectorAll('.toc[data-tof]'); if (!l?.length) return notify('Tài liệu chưa có danh mục hình, bảng.'); l.forEach((t) => t.remove()); afterChange(); } }] })])] },
         { id: 'cite', label: 'Trích dẫn và Tài liệu tham khảo', items: [
           big({ id: 'cite', label: 'Chèn trích dẫn', icon: Quote, tip: 'Trích dẫn một nguồn (sách, bài báo, trang web…) tại con trỏ; thêm nguồn mới hoặc chỗ giữ chỗ', menu: citeMenu }),
@@ -5206,6 +5314,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     return <span className={'pn-pos' + (p.zone === 'side' ? ' side' : '')} style={st} title="Số trang vị trí tùy chỉnh – nhấp đúp để sửa" onDoubleClick={() => setDialog('pnpos')} dangerouslySetInnerHTML={{ __html: html }} />;
   };
+  /** Vùng chú thích ở chân trang k: vạch ngăn + các chú thích của trang, sát trên lề dưới (chia trang đã chừa chỗ) */
+  const fnByPage = useMemo(() => new Map(fnPages.map((x) => [x.pg, x.items] as const)), [fnPages]);
+  const fnArea = (k: number, items: { i: number; label: string }[]) => (
+    <div className="fn-area" style={{ bottom: effM.b[k] ?? pgPx(k).mb, ...(mirror && pageNo(k) % 2 === 0 ? { left: pgPx(k).mr, right: pgPx(k).ml } : { left: pgPx(k).ml, right: pgPx(k).mr }), ['--fnsz' as string]: (fnOpts?.size ?? 10) + 'pt' }}>
+      <div className="fn-sep" style={{ height: fnSepPx }} />
+      {items.map((it) => (
+        <div key={it.i + '|' + it.label + '|' + (footnotes[it.i] ?? '')} className="fn-note" data-i={it.i} contentEditable suppressContentEditableWarning spellCheck={false} title="Chú thích cuối trang – bấm để sửa"
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') e.currentTarget.blur(); }}
+          onBlur={(e) => { const c = e.currentTarget.cloneNode(true) as HTMLElement; c.querySelector('sup')?.remove(); const t = (c.textContent ?? '').replace(/\u200b/g, '').replace(/^[ \u00a0]/, ''); if (t !== (footnotes[it.i] ?? '')) setFootnotes((f) => f.map((x, j) => (j === it.i ? t : x))); }}
+          dangerouslySetInnerHTML={{ __html: fnNoteHtml(it.label, footnotes[it.i] ?? '').replace(/^<div class="fn-note">|<\/div>$/g, '') }} />
+      ))}
+    </div>
+  );
   /* lớp giấy (nền, lưới, viền) và lớp đầu/chân trang của từng trang: chỉ dựng lại khi dữ liệu trang đổi – gõ phím trên tài liệu
      vài trăm trang không vẽ lại cả trăm trang (deps = mọi dữ liệu các hàm bên dưới đọc; secs gồm hf, brkData, setup) */
   const pageLayers = useMemo(() => ({
@@ -5219,11 +5340,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         <PageFrame b={pageBorderAt(k)} margins={mixed ? { t: pgPx(k).mt, r: pgPx(k).mr, b: pgPx(k).mb, l: pgPx(k).ml } : marginsPx} />
         {hfBlock(k, 'hdr')}
         {hfBlock(k, 'ftr')}
+        {fnByPage.get(k) && fnArea(k, fnByPage.get(k)!)}
         {setup.pnPos && pnPosEl(k)}
         <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
       </div>
     )) : null,
-  }), [paged, pagesN, PITCH, pw, ph, pageColor, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [paged, pagesN, PITCH, pw, ph, pageColor, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL, fnByPage, footnotes, fnOpts, fnSepPx]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
   const docRef = useRef<HTMLDivElement | null>(null);
   /* tay nắm ⋮⋮ kéo ngang đổi cấp mục danh sách (chuột và ngón tay) */
@@ -5290,7 +5412,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {pageLayers.sheets}
         <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${edTop}px ${W_ALL - X_BASE - pw + mr + 0.03}px ${mb}px ${X_BASE + ml}px` } : undefined}>{/* + 0,03 px: dòng vừa khít mép phải thì Word xuống dòng (như lề ô bảng, docx-read) */}
           <Editable html={sample ? INITIAL_BODY : '<p><br></p>'} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
-          {footnotes.length > 0 && (
+          {footnotes.length > 0 && !paged && (
             <div className="footnotes">
               {footnotes.map((f, i) => <div key={i} contentEditable suppressContentEditableWarning><sup>{i + 1}</sup> {f}</div>)}
             </div>
