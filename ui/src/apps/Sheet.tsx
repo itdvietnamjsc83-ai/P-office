@@ -88,7 +88,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { BORDER_KS, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -555,6 +555,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const noteList = useMemo(() => Object.entries(sheet.cells).filter(([, c]) => c.note).map(([a]) => parseAddr(a)! as [number, number]).sort((x, y) => x[0] - y[0] || x[1] - y[1]), [sheet.cells]);
   useEffect(() => { setCmtCard(null); setCmtNew(null); }, [active]);
   const colW = (c: number) => sheet.colW?.[c] ?? sheet.defColW ?? CW;
+  /** ô trống trong cột có định dạng mặc định (tệp Excel ghi <col style>): hiện theo định dạng của cột */
+  const colCells = useMemo(() => {
+    if (!sheet.colFmt?.length) return null;
+    const m = new Map<number, Cell>();
+    sheet.colFmt.forEach((f) => { const cell: Cell = { v: '', s: f.s }; for (let c = f.c0; c <= Math.min(f.c1, f.c0 + 16384); c++) if (!m.has(c)) m.set(c, cell); });
+    return m;
+  }, [sheet.colFmt]);
   const rowH = (r: number) => sheet.rowH?.[r] ?? sheet.defRowH ?? RH;
   const autoFit = sheet.autoFit !== false;
   const fr = sheet.freeze ?? { r: 0, c: 0 };
@@ -735,7 +742,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return u;
   };
   /** typed = chữ người dùng gõ: đổi số kiểu Việt Nam (0,25 · 1.234,5 · 25% · 1.000 ₫) thành số và gán định dạng ngụ ý như Excel */
-  const setCell = (a: string, v0: string, sheets?: number[], typed = false) => commit((b) => { (sheets ?? targets()).forEach((i) => { let v = book[i]?.tables ? headerEdit(b, i, a, v0) : v0; let fe: string | undefined; if (typed && v === v0) { const e = parseEntry(v, b[i].cells[a]?.s?.fmt); v = e.v; fe = e.fmt; } b[i].cells[a] = { ...(b[i].cells[a] ?? {}), v }; if (fe) b[i].cells[a].s = { ...(b[i].cells[a].s ?? {}), fmt: fe }; withInherited(b, i, a, v); if (v !== '' && (b[i].tables || b[i].tableStyle)) { const p = parseAddr(a); if (p) autoExpand(b[i], p[0], p[1]); } if (v.includes('\n') && !v.startsWith('=')) b[i].cells[a].s = { ...(b[i].cells[a].s ?? {}), wrap: true }; if (b[i].autoFit !== false && b[i].cells[a].s?.wrap) { const p = parseAddr(a); if (p) refitRowsForIn(b[i], p[0]); } }); return b; });
+  const setCell = (a: string, v0: string, sheets?: number[], typed = false) => commit((b) => { (sheets ?? targets()).forEach((i) => { let v = book[i]?.tables ? headerEdit(b, i, a, v0) : v0; let fe: string | undefined; if (typed && v === v0) { const e = parseEntry(v, b[i].cells[a]?.s?.fmt); v = e.v; fe = e.fmt; } b[i].cells[a] = { ...cellOrCol(b[i], a, parseAddr(a)?.[1] ?? -1), v }; if (fe) b[i].cells[a].s = { ...(b[i].cells[a].s ?? {}), fmt: fe }; withInherited(b, i, a, v); if (v !== '' && (b[i].tables || b[i].tableStyle)) { const p = parseAddr(a); if (p) autoExpand(b[i], p[0], p[1]); } if (v.includes('\n') && !v.startsWith('=')) b[i].cells[a].s = { ...(b[i].cells[a].s ?? {}), wrap: true }; if (b[i].autoFit !== false && b[i].cells[a].s?.wrap) { const p = parseAddr(a); if (p) refitRowsForIn(b[i], p[0]); } }); return b; });
   const forSel = (b: SheetData[], fn: (s: SheetData, a: string, r: number, c: number, area: Rect) => void) =>
     targets().forEach((i) => {
       if (marks?.size) { marks.forEach((a) => { const p = parseAddr(a)!; fn(b[i], a, p[0], p[1], { r0: p[0], c0: p[1], r1: p[0], c1: p[1] }); }); return; }
@@ -747,7 +754,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     commit((b) => {
       const grow = new Map<SheetData, Set<number>>();
       forSel(b, (s, a, r, c, area) => {
-        const cell = s.cells[a] ?? { v: '' };
+        const cell = cellOrCol(s, a, c);
         const fmt0 = cell.s?.fmt;
         cell.s = typeof patch === 'function' ? patch(cell.s ?? {}, r, c, area) : { ...(cell.s ?? {}), ...patch };
         s.cells[a] = cell;
@@ -2388,7 +2395,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** ghi chữ gõ vào một ô (Ctrl+Enter điền cả vùng): số kiểu Việt Nam → số + định dạng ngụ ý, công thức mang định dạng ô nguồn */
   const entryAt = (b: SheetData[], si: number, a: string, v0: string) => {
     const e = parseEntry(v0, b[si].cells[a]?.s?.fmt);
-    b[si].cells[a] = { ...(b[si].cells[a] ?? {}), v: e.v };
+    b[si].cells[a] = { ...cellOrCol(b[si], a, parseAddr(a)?.[1] ?? -1), v: e.v };
     if (e.fmt) b[si].cells[a].s = { ...(b[si].cells[a].s ?? {}), fmt: e.fmt };
     withInherited(b, si, a, e.v);
   };
@@ -4570,7 +4577,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 if (mg && (mg.r0 !== r || mg.c0 !== c)) return null;
                 const a = addr(r, c);
                 const inSel = inAreas(r, c);
-                const cell0 = sheet.cells[a];
+                const cell0 = sheet.cells[a] ?? colCells?.get(c);
                 // xem trước Kiểu ô khi rê chuột trên thư viện (như Excel: hiện ngay trên vùng chọn)
                 const cell = csPreview && inSel ? { ...(cell0 ?? { v: '' }), s: applyNamedStyle(cell0?.s, csPreview) } : cell0;
                 const isFocus = r === act[0] && c === act[1];

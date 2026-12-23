@@ -21,7 +21,8 @@ z = zipfile.ZipFile(sys.argv[1])
 print(json.dumps({
   'images': len(ws._images), 'charts': len(ws._charts),
   'pane': [ws.sheet_view.pane.state, ws.sheet_view.pane.xSplit, ws.sheet_view.pane.ySplit, ws.sheet_view.pane.topLeftCell] if ws.sheet_view.pane else None,
-  'outline': [ws.column_dimensions[c].outline_level for c in 'ABC'],
+  # cột liền nhau cùng thuộc tính được ghi thành một <col min max> như Excel: tra theo đoạn chứa cột
+  'outline': [max([d.outline_level for d in ws.column_dimensions.values() if d.min <= i <= d.max] or [0]) for i in (1, 2, 3)],
   'f2': ws['F2'].value, 'f3': ws['F3'].value, 'g2': ws['G2'].value, 'g2type': ws['G2'].data_type,
   'names': sorted(n for n in z.namelist() if 'media' in n or 'drawing' in n or 'poffice' in n),
   'meta': json.loads(z.read('xl/poffice.json')) if 'xl/poffice.json' in z.namelist() else None,

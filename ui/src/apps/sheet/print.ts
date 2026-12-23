@@ -9,7 +9,7 @@ import { addr, colName, display, getValue, parseAddr, type Book } from '../formu
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
-import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style } from './model';
+import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
 import { numTextWidth } from './fit';
 import { liveChartSpec } from './drawing';
 import { borderCss, cellBgImage, innerTextCss, textDeco, cssText as objCss } from './style-css';
@@ -174,11 +174,12 @@ export function pageHtml(o: PageHtmlOpts): string {
   const head = st.headings ? `<tr style="height:${HEAD_H}px"><th></th>${cols.map((c) => `<th>${colName(c)}</th>`).join('')}</tr>` : '';
   const cf = cfOf(book, si, sd);
   const hasTables = tablesOf(sd).length > 0;
+  const colCell = (c: number): Cell | undefined => { const s = colStyleOf(sd, c); return s ? { v: '', s } : undefined; }; // ô trống: định dạng mặc định của cột
   const body = rows.map((r) => {
     const tds = cols.map((c) => {
       const a = addr(r, c);
       if (covered.has(a)) return '';
-      const cell = sd.cells[a];
+      const cell = sd.cells[a] ?? colCell(c);
       let d = display(book, si, a, cell?.s?.fmt);
       const mg = mergeAt(r, c);
       // số/ngày có định dạng không vừa cột → #### như trên lưới (và như Excel in ra)

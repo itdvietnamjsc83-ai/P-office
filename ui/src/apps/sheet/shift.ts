@@ -82,6 +82,8 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
     return w;
   };
   if (axis === 'col') s.colW = shiftMap(s.colW);
+  // định dạng mặc định của cột: đoạn cột dời/giãn/co theo; cột chèn mới nằm trong đoạn thì cùng định dạng
+  if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
   if (axis === 'row') s.rowH = shiftMap(s.rowH);
   /* Vùng gắn với ô (gộp ô, định dạng có điều kiện, xác thực, bảng, lọc) giãn/co/dời theo như Excel:
      chèn ở giữa vùng → vùng dài thêm; xóa → vùng ngắn lại, xóa hết thì bỏ vùng */
