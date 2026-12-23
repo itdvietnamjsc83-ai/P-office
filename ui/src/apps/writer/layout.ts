@@ -1727,6 +1727,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
     const rowRefs = fnOn && t.querySelector('sup.fnref') ? rows.map((r) => { const x = fnOf(r); return x.length ? x : null; }) : null;
     const hdrH = hn ? hgt.slice(0, hn).reduce((a, b) => a + b, 0) : 0;
+    // hàng MỚI đứng ngay dưới hàng tiêu đề lặp lại: Word tính thêm bề dày viền trên của hàng (0,5 pt = 0,67 px – đo PDF Word Tập 1, 3, 4, 7:
+    // mọi trang như vậy cao hơn 0,7 px); phần còn lại của hàng bị ngắt (splitRow) thì không
+    const topRule = (k: number) => {
+      if (!hdrH) return 0;
+      const w = Math.max(0, ...Array.from(rows[k].cells).map((c) => { const cs = getComputedStyle(c); return cs.borderTopStyle === 'none' ? 0 : parseFloat(cs.borderTopWidth) || 0; }));
+      return w > 0 && w <= 1 ? 2 / 3 : w;
+    };
     const pgT = G.at(top0[0] + shift);
     /* Ô gộp dọc căn giữa/căn dưới bắt đầu ở hàng trên và phủ hàng ri, mà hàng ri vừa sang trang sau (hoặc ngắt theo dòng): Word căn nội
        dung ô gộp trong PHẦN nằm ở trang trên (đo PDF Word Phụ lục 3 trang 134: "Quy định tại PSC/JOA" nằm giữa hàng II.1, phần ô ở
@@ -1783,7 +1790,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         const s0 = shift;
         const lineOk = !composing && !spans[ri] && rows[ri].dataset.nosplit !== '1' && !minHNoSplit(rows[ri], lim - vt) && vt <= lim;
         if (lineOk && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) { if (rowCut) spanVa(ri, lim - 0.5, s0); continue; }
-        const atTop = vt <= G.top(pgR) + T(pgR) + (pgR > pgT ? hdrH : 0) + 1;
+        const atTop = vt <= G.top(pgR) + T(pgR) + (pgR > pgT && hdrH ? hdrH + topRule(ri) : 0) + 1;
         if (atTop) { if (!composing) { splitRow(t, rows[ri], pgR, hdrH, hdr, true); if (rowCut) spanVa(ri, lim - 0.5, s0); } } // đã ở đầu trang mà vẫn cao hơn trang: buộc ngắt theo dòng
         else { splitRow(t, rows[ri], pgR, hdrH, hdr, true, false, true); if (rowCut) spanVa(ri, vt, s0); }
         continue;
@@ -1796,13 +1803,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         return false;
       }
       const vtk = top0[k] + shift; const pgk = G.at(vtk);
-      if (vtk <= G.top(pgk) + T(pgk) + (pgk > pgT ? hdrH : 0) + 1) { // hàng đã ở đầu trang mà vẫn cao hơn trang
+      if (vtk <= G.top(pgk) + T(pgk) + (pgk > pgT && hdrH ? hdrH + topRule(k) : 0) + 1) { // hàng đã ở đầu trang mà vẫn cao hơn trang
         // (như Word: hàng "không cho ngắt" mà cao hơn cả trang thì vẫn phải ngắt)
         // (hàng có ô gộp dọc cũng vậy – Word ngắt cả ô gộp qua trang)
         if (k >= hn && !covered[k] && !composing && !tried.has(k)) { tried.add(k); if (splitRow(t, rows[k], pgk, hdrH, hdr)) { ri = k; continue; } }
         continue;
       }
-      const target = G.top(pgk + 1) + T(pgk + 1) + hdrH;
+      const target = G.top(pgk + 1) + T(pgk + 1) + hdrH + topRule(k);
       const height = target - vtk;
       if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; if (hn) reps.push({ table: t, hdr, pg: pgk + 1 }); }
       if (rowRefs) for (let q = k; q <= ri; q++) rowRefs[q]?.forEach((r) => fnPut(r, pgk + 1)); // các hàng vừa sang trang sau: chú thích đi theo

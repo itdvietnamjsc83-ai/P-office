@@ -1212,7 +1212,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     if (scaleOf(sd.setup).kind === 'fit') prChildren.push('<pageSetUpPr fitToPage="1"/>');
     const prAttrs = (origWs && kid(origWs, 'sheetPr')) ? Array.from(kid(origWs, 'sheetPr')!.attributes).filter((a) => a.name !== 'xmlns').map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : '';
-    const prAttrs2 = sd.filter && !/filterMode/.test(prAttrs) ? prAttrs + ' filterMode="1"' : prAttrs;
+    // chỉ khi đang lọc thật (có điều kiện ở một cột): mới bật nút lọc mà ghi filterMode thì Excel báo "Filter Mode"
+    const prAttrs2 = sd.filter && filterColsXml(sd, sd.filter) && !/filterMode/.test(prAttrs) ? prAttrs + ' filterMode="1"' : prAttrs;
     if (prChildren.length || prAttrs2) parts.sheetPr = `<sheetPr${prAttrs2}>${prChildren.join('')}</sheetPr>`;
     // --- phạm vi
     let mr = 0, mc = 0; const rows = new Map<number, [number, Cell][]>();
