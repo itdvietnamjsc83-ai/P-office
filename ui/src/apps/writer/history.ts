@@ -31,6 +31,7 @@ function cleanClone(el: Element): Element {
     if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
     // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
+    if (x.hasAttribute?.('data-rsel')) x.removeAttribute('data-rsel'); // hàng nằm trong vùng bôi đen (cell-select.ts)
     if (x.hasAttribute?.('data-tbc')) x.removeAttribute('data-tbc'); // đoạn trống bị ảnh "Trên và dưới" đẩy xuống (layout.ts markTbClear)
     if (x.hasAttribute?.('data-cspz')) x.removeAttribute('data-cspz'); // đoạn kề đoạn bật contextualSpacing (layout.ts markCtxNeighbors)
     if (x.hasAttribute?.('data-hmz')) x.removeAttribute('data-hmz'); // đoạn trống cuối ô có w:hideMark (layout.ts markHiddenMarks)
@@ -113,6 +114,7 @@ export class DocHistory {
   private dirty(recs: MutationRecord[]) {
     const roots = this.watched;
     for (const rec of recs) {
+      if (rec.attributeName === 'data-rsel') continue;
       let n: Node | null = rec.target;
       while (n && n.parentNode && !roots.includes(n.parentNode as HTMLElement)) n = n.parentNode;
       if (n && n.nodeType === 1 && n.parentNode && roots.includes(n.parentNode as HTMLElement)) this.cache.delete(n as Element);
