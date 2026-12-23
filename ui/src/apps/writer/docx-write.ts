@@ -73,7 +73,7 @@ function rPrXml(f: RunFmt): string {
   if (f.sc) x += '<w:smallCaps/>';
   if (f.s) x += '<w:strike/>';
   if (f.hidden) x += '<w:vanish/>';
-  if (f.ls) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`;
+  if (f.ls !== undefined) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`; // 0 = đặt lại độ co/giãn của kiểu
   if (f.color) x += `<w:color w:val="${f.color}"/>`;
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
@@ -1114,7 +1114,12 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   const [pw] = pageSize(m.setup);
   const textWidthTw = mmToTw(pw - m.setup.m.l - m.setup.m.r - m.setup.m.gutter);
   const existingNums = new Set<string>();
-  const numberingXml = await text('word/numbering.xml');
+  // Phần lấy từ tệp gốc mang mã kiểu của tệp; mọi phần ghi ra đều được đổi mã chuẩn → mã của tệp ở cuối (localizeStyleRefs). Khi hai kiểu
+  // đổi mã cho nhau (styleAliases), mã của tệp cũng là một mã chuẩn nên XML gốc phải về mã chuẩn TRƯỚC, không thì bị đổi nhầm sang kiểu kia
+  const stylesOrig = await text('word/styles.xml');
+  const sAlias = stylesOrig ? styleAliases(stylesOfXml(stylesOrig)) : new Map<string, string>();
+  const canonSrc = (x: string | undefined) => (x === undefined ? x : canonStyleRefs(x, sAlias));
+  const numberingXml = canonSrc(await text('word/numbering.xml'));
   if (numberingXml) for (const mm of numberingXml.matchAll(/<w:num w:numId="(\d+)"/g)) existingNums.add(mm[1]);
   let nextNum = 1, nextAbs = 0;
   if (numberingXml) { for (const mm of numberingXml.matchAll(/w:numId="(\d+)"/g)) nextNum = Math.max(nextNum, +mm[1] + 1); for (const mm of numberingXml.matchAll(/w:abstractNumId="(\d+)"/g)) nextAbs = Math.max(nextAbs, +mm[1] + 1); }
@@ -1209,7 +1214,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
   if (out) { out.lastSect = finalSect; out.hfSig0 = secSig(secs, nSec - 1, types, hasCover, m.setup.pnPos); }
   // phần không sửa kể từ lúc mở tệp → XML gốc của Word (docx-keep.ts)
   const src = m.src; let root = `<w:document ${NS_DECL}>`, lead = '', content: string;
-  const srcXml = src ? await JSZip.loadAsync(src.bytes).then((z) => z.file(docPart)?.async('string')) : undefined;
+  const srcXml = canonSrc(src ? await JSZip.loadAsync(src.bytes).then((z) => z.file(docPart)?.async('string')) : undefined);
   const dr = srcXml ? docRoot(srcXml, NS_DECL) : null;
   if (src && srcXml && dr) {
     root = dr.open; lead = dr.lead;
@@ -1281,9 +1286,7 @@ export async function writeDocx(m: DocxModel, out?: { lastSect?: string; hfSig0?
     }
   }
   // --- styles, settings, fontTable ---
-  const stylesOrig = await text('word/styles.xml');
   // Word bản địa hóa: mã kiểu dựng sẵn của tệp khác mã chuẩn (tiếng Việt "Binhthng", "u1"…) – dựng ở mã chuẩn rồi đổi ngược về mã của tệp
-  const sAlias = stylesOrig ? styleAliases(stylesOfXml(stylesOrig)) : new Map<string, string>();
   const toFile = new Map(Array.from(sAlias, ([f, k]) => [k, f] as [string, string]));
   c.parts['word/styles.xml'] = upsertStyles(removeStyles(stylesOrig ? ensureStyles(canonStyleRefs(stylesOrig, sAlias), c, documentXml) : stylesXml(c), m.stylesDeleted ?? []), m.styles, styleNums);
   const settingsOrig = await text('word/settings.xml');

@@ -19,13 +19,23 @@ export function canonicalStyleId(name: string | undefined): string | undefined {
   m = n.match(/^toc ([1-9])$/); if (m) return 'TOC' + m[1];
   return undefined;
 }
-/** mã của tệp → mã chuẩn, chỉ với kiểu dựng sẵn có mã khác mã chuẩn và mã chuẩn chưa bị kiểu khác chiếm */
+/** mã của tệp → mã chuẩn, với kiểu dựng sẵn có mã khác mã chuẩn. Mã chuẩn đang bị một kiểu TỰ TẠO chiếm (E-HSMT: kiểu dựng sẵn
+ *  "heading 3" mang mã Heading30, còn mã Heading3 thuộc kiểu tự tạo "*Heading 3" phông Segoe UI) thì hai kiểu đổi mã cho nhau –
+ *  không đổi thì đề mục cấp 3 nhận nhầm định dạng của kiểu tự tạo. Phép đổi là song ánh nên ghi tệp đổi ngược lại được. */
 export function styleAliases(styles: { id: string; name?: string }[]): Map<string, string> {
-  const ids = new Set(styles.map((s) => s.id));
+  const byId = new Map(styles.map((s) => [s.id, s] as const));
   const out = new Map<string, string>();
+  const taken = new Set<string>();
   for (const s of styles) {
     const cid = canonicalStyleId(s.name);
-    if (cid && cid !== s.id && !ids.has(cid) && ![...out.values()].includes(cid)) out.set(s.id, cid);
+    if (!cid || cid === s.id || taken.has(cid) || out.has(s.id)) continue;
+    const occ = byId.get(cid);
+    if (occ) {
+      // mã chuẩn thuộc một kiểu dựng sẵn khác (hoặc trùng tên): giữ nguyên như cũ
+      if (canonicalStyleId(occ.name) !== undefined || out.has(occ.id)) continue;
+      out.set(occ.id, s.id);
+    }
+    out.set(s.id, cid); taken.add(cid);
   }
   return out;
 }
