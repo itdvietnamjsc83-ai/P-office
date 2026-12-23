@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import { readDocx } from '../../src/apps/writer/docx-read';
 import { headNumCss } from '../../src/apps/writer/textfmt';
-import { markCtxNeighbors } from '../../src/apps/writer/layout';
+import { markCtxNeighbors, markTbClear } from '../../src/apps/writer/layout';
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -86,6 +86,28 @@ describe('Đoạn bật contextualSpacing kề đoạn cùng kiểu không bật
     ed.querySelector('#q')!.remove(); // sửa tài liệu: đoạn kề không còn → gỡ dấu
     markCtxNeighbors(ed);
     expect(z('e')).toBe('t');
+    ed.remove();
+  });
+});
+
+describe('Trang bìa BC KTKT', () => {
+  it('đoạn kết thúc bằng xuống dòng mềm có thêm một dòng trống (Word đặt dấu đoạn ở dòng mới)', async () => {
+    const d = await readDocx(await makeDocx({ body: '<w:p><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p><w:p><w:r><w:t>chữ</w:t><w:br/></w:r></w:p><w:p><w:r><w:t>a</w:t><w:br/><w:t>b</w:t></w:r></w:p>' }));
+    const [a, b, c] = Array.from(dom(d.html).querySelectorAll('p'));
+    expect(a.querySelectorAll('br').length).toBe(2);
+    expect(b.querySelectorAll('br').length).toBe(2);
+    expect(c.querySelectorAll('br').length).toBe(1); // xuống dòng giữa đoạn: giữ nguyên
+  });
+
+  it('đoạn trống ngay sau đoạn chỉ có ảnh "Trên và dưới" lệch xuống bị đẩy xuống dưới ảnh', () => {
+    const ed = dom('<p id="a"><img style="float:left;clear:both;margin:38px 0 0 237px;shape-outside:inset(38px 0 0 0)"><br></p><p id="b"><br></p><p id="c">chữ</p>'
+      + '<p id="d"><span class="kobj" style="float:left;clear:both;shape-outside:inset(20px 0 0 0)">Ảnh</span><br></p><p id="e">có chữ</p>');
+    document.body.appendChild(ed);
+    markTbClear(ed);
+    const z = (id: string) => ed.querySelector('#' + id)!.hasAttribute('data-tbc');
+    expect([z('b'), z('c'), z('e')]).toEqual([true, false, false]);
+    ed.querySelector('#a')!.remove(); markTbClear(ed);
+    expect(z('b')).toBe(false);
     ed.remove();
   });
 });
