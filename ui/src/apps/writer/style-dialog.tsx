@@ -9,6 +9,7 @@ import { BULLETS, type TabStop } from './textfmt';
 import {
   BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numLevels, numSample, rootOf, styleMarker,
   type NumLv, type StyleBorder, type StyleDef, type StyleFont, type StyleKind, type StyleNum, type StylePara,
+  parentOf,
 } from './styles';
 
 type Tab = 'font' | 'para' | 'tabs' | 'border' | 'num' | 'more';
@@ -69,7 +70,7 @@ export function StyleDialog(p: {
   const own = s.font, op = s.para;
   const nameTaken = p.all.some((x) => x.id !== s.id && x.name.toLowerCase() === s.name.trim().toLowerCase());
   // "Dựa trên": cùng loại, không phải chính nó hay kiểu dựa trên nó (tránh vòng lặp)
-  const descOf = (id: string): boolean => { const seen = new Set<string>(); for (let x = p.all.find((y) => y.id === id); x && !seen.has(x.id); x = p.all.find((y) => y.id === x!.base)) { seen.add(x.id); if (x.id === s.id) return true; } return false; };
+  const descOf = (id: string): boolean => { const seen = new Set<string>(); for (let x = p.all.find((y) => y.id === id); x && !seen.has(x.id); x = p.all.find((y) => y.id === parentOf(x!))) { seen.add(x.id); if (x.id === s.id) return true; } return false; };
   const bases = p.all.filter((x) => x.id !== s.id && !(s.id && descOf(x.id)) && (isChar ? kindOf(x) === 'char' : kindOf(x) !== 'char'));
   const paraStyles = p.all.filter((x) => kindOf(x) !== 'char' && x.id !== s.id);
   const label = (x: StyleDef) => `${kindOf(x) === 'char' ? 'a' : '¶'}  ${x.name}`;
@@ -306,7 +307,7 @@ export function StyleDialog(p: {
               ))}
             </div>
           </div>
-          <label className="sd-f">Dựa trên kiểu<select value={s.base ?? ''} disabled={s.id === 'Normal'} onChange={(e) => setS({ ...s, base: e.target.value || undefined })}>{(isChar || s.id === 'Normal') && <option value="">{isChar ? '(Phông của đoạn)' : '(không)'}</option>}{bases.map((b) => <option key={b.id} value={b.id}>{label(b)}</option>)}</select></label>
+          <label className="sd-f">Dựa trên kiểu<select value={parentOf(s) ?? ''} disabled={s.id === 'Normal'} onChange={(e) => setS({ ...s, base: e.target.value || undefined, up: undefined, own: undefined })}>{(isChar || s.id === 'Normal') && <option value="">{isChar ? '(Phông của đoạn)' : '(không)'}</option>}{bases.map((b) => <option key={b.id} value={b.id}>{label(b)}</option>)}</select></label>
           {!isChar && <label className="sd-f">Đoạn tiếp theo dùng kiểu<select value={s.next ?? (s.builtin && s.id !== 'Normal' ? 'Normal' : '')} onChange={(e) => setS({ ...s, next: e.target.value || undefined })}><option value="">{`¶  ${s.name || 'Kiểu này'} (chính nó)`}</option>{paraStyles.map((b) => <option key={b.id} value={b.id}>{label(b)}</option>)}</select></label>}
         </div>
         <div className="sd-main">
@@ -354,7 +355,7 @@ export function StylesPane(p: {
       <div className="st-list">
         {sorted.map((s) => (
           <div key={s.id} className={'st-item2' + (p.cur === s.id ? ' on' : '')}>
-            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={`${s.name}${s.base ? ` (dựa trên ${p.all.find((x) => x.id === s.base)?.name ?? s.base})` : ''} – ${p.count(s.id)} chỗ dùng`}>{preview && styleMarker(s.id, p.all) && <span className="gal-num">{styleMarker(s.id, p.all)}</span>}{s.name}</button>
+            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={`${s.name}${parentOf(s) ? ` (dựa trên ${p.all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s)})` : ''} – ${p.count(s.id)} chỗ dùng`}>{preview && styleMarker(s.id, p.all) && <span className="gal-num">{styleMarker(s.id, p.all)}</span>}{s.name}</button>
             <span className="st-kind muted" title={kindOf(s) === 'char' ? 'Kiểu ký tự' : kindOf(s) === 'linked' ? 'Kiểu liên kết (đoạn và ký tự)' : 'Kiểu đoạn'}>{kindOf(s) === 'char' ? 'a' : kindOf(s) === 'linked' ? '¶a' : '¶'}</span>
             <button className="st-more" onMouseDown={(e) => e.preventDefault()} onClick={() => setMenu(menu === s.id ? null : s.id)} title="Tùy chọn kiểu"><ChevronDown size={12} /></button>
             {menu === s.id && (
@@ -390,7 +391,7 @@ export function ManageStylesDialog(p: { all: StyleDef[]; count: (id: string) => 
             <tr key={s.id}>
               <td>{s.name}{s.builtin && <small className="muted"> (dựng sẵn)</small>}</td>
               <td>{kindOf(s) === 'char' ? 'Ký tự' : kindOf(s) === 'linked' ? 'Liên kết' : 'Đoạn văn'}</td>
-              <td>{s.base ? p.all.find((x) => x.id === s.base)?.name ?? s.base : '—'}</td>
+              <td>{parentOf(s) ? p.all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s) : '—'}</td>
               <td>{p.count(s.id)}</td>
               <td>{s.key ?? ''}</td>
               <td><button className="link-btn" onClick={() => p.onEdit(s.id)}>Sửa</button>{!s.builtin && <button className="link-btn" onClick={() => p.onDelete(s.id)}>Xóa</button>}</td>

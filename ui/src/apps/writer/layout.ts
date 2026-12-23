@@ -1206,8 +1206,12 @@ export function fixJustify(el: HTMLElement) {
   // (lề đối xứng: đoạn vắt trang đang được nới rộng, mirrorBlocks – cũng đo ở bề rộng thật)
   const disp = gaps.map((g) => g.style.display), w0 = el.dataset.mirw !== undefined ? el.style.width : null;
   gaps.forEach((g) => { g.style.display = 'none'; }); if (w0 !== null) el.style.width = '';
-  const back = () => { gaps.forEach((g, i) => { g.style.display = disp[i]; }); if (w0 !== null) el.style.width = w0; };
+  // dấu dẫn của dòng mục lục đang rộng theo chỗ xuống dòng CŨ: đẩy số trang xuống dòng dưới, dòng cuối bị coi là dòng giữa và mất thêm một chữ
+  // (dòng mục lục ba dòng sau khi Hoàn tác) – đo với bề rộng 0, layoutTabs tính lại sau
+  const lead = Array.from(el.querySelectorAll<HTMLElement>('.tabst.toc-d')), leadW = lead.map((t) => t.style.width);
+  const back = () => { gaps.forEach((g, i) => { g.style.display = disp[i]; }); lead.forEach((t, i) => { t.style.width = leadW[i]; }); if (w0 !== null) el.style.width = w0; };
   if (jbSig.get(el) === sig()) { back(); return; }
+  lead.forEach((t) => { t.style.width = '0px'; });
   if (el.querySelector('span.jbk')) unwrapJbk(el);
   const z = zoomOf(el);
   const ecs = getComputedStyle(el);

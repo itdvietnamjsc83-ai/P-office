@@ -98,6 +98,8 @@ export function FindReplaceDialog(p: {
   onClose: () => void;
   /** sau khi thay: chốt Hoàn tác, chia trang lại */
   onChanged: () => void;
+  /** Thay tất cả ở đầu/chân trang: gọi edit cho từng ô có chữ, trả về số chỗ đã thay */
+  replaceHf: (edit: (box: HTMLElement) => number) => number;
   track: ((el: HTMLElement) => void) | null;
   /** kết quả đang chọn (chưa đưa vào vùng chọn của tài liệu khi tiêu điểm còn ở hộp thoại) */
   onPick: (r: Range) => void;
@@ -195,15 +197,21 @@ export function FindReplaceDialog(p: {
       const cur = from(idx, roots);
       if (cur) hits = hits.filter((h) => (dir === 'down' ? h.s >= cur.s : h.e <= cur.e));
     }
-    if (!hits.length) { setMsg(`Không tìm thấy “${text}”.`); return; }
-    for (const h of [...hits].reverse()) {
-      const root = roots.find((r) => r.contains(hitRange(idx, h)?.startContainer ?? null)) ?? roots[roots.length - 1];
-      replaceHit(idx, h, replacement(rep, idx.text.slice(h.s, h.e), h.groups, !!o.wildcards), root, p.track);
-    }
+    const put = (ix: TextIndex, list: Hit[], rs: HTMLElement[], track: typeof p.track) => {
+      for (const h of [...list].reverse()) {
+        const root = rs.find((r) => r.contains(hitRange(ix, h)?.startContainer ?? null)) ?? rs[rs.length - 1];
+        replaceHit(ix, h, replacement(rep, ix.text.slice(h.s, h.e), h.groups, !!o.wildcards), root, track);
+      }
+    };
+    // Tất cả: cả đầu trang và chân trang (ô riêng của từng phần; dấu đoạn/ngắt dòng trong chữ thay chỉ dùng cho thân bài)
+    const inHf = dir !== 'all' || /\^[pl]/.test(rep) ? 0 : p.replaceHf((box) => { const ix = buildIndex(box), hs = findAll(ix, opts()); put(ix, hs, [box], null); return hs.length; });
+    if (!hits.length && !inHf) { setMsg(`Không tìm thấy “${text}”.`); return; }
+    put(idx, hits, roots, p.track);
     clearMarks(); curHit.current = null;
     p.onChanged();
-    setMsg(`Đã xong. Đã thay ${hits.length.toLocaleString('vi-VN')} chỗ.`);
-    notify(`Đã thay ${hits.length.toLocaleString('vi-VN')} chỗ.`);
+    const done = `${(hits.length + inHf).toLocaleString('vi-VN')} chỗ${inHf ? `, gồm ${inHf.toLocaleString('vi-VN')} chỗ ở đầu trang, chân trang` : ''}`;
+    setMsg(`Đã xong. Đã thay ${done}.`);
+    notify(`Đã thay ${done}.`);
     keepFocus();
   };
   const highlightAll = () => {

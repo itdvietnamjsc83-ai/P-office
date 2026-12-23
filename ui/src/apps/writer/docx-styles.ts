@@ -148,7 +148,7 @@ export function upsertStyles(xml: string, defs: StyleDef[] | undefined, numIds: 
       byId.set(d.id, st);
     }
     put(doc, st, 'name', STYLE_ORDER, { val: builtin ? BUILTIN_NAME[d.id] : d.name });
-    if (d.id !== 'Normal') put(doc, st, 'basedOn', STYLE_ORDER, d.base ? { val: d.base } : null);
+    if (d.id !== 'Normal') put(doc, st, 'basedOn', STYLE_ORDER, d.up ?? d.base ? { val: (d.up ?? d.base)! } : null);
     if (kind !== 'char') put(doc, st, 'next', STYLE_ORDER, { val: d.next ?? d.id });
     put(doc, st, 'link', STYLE_ORDER, kind === 'linked' ? { val: d.id + 'Char' } : null);
     if (d.auto !== undefined && kind !== 'char') put(doc, st, 'autoRedefine', STYLE_ORDER, d.auto ? {} : null);

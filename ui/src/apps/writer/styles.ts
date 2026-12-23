@@ -41,7 +41,12 @@ export type StyleKind = 'para' | 'char' | 'linked';
 export type StyleDef = {
   id: string; name: string; type?: StyleKind; base?: string; next?: string; builtin?: boolean; font: StyleFont; para: StylePara;
   quick?: boolean; mod?: boolean; auto?: boolean; key?: string; lang?: string;
+  /** kiểu đọc từ tệp: định nghĩa đã gộp đủ phần thừa hưởng (base để nguyên Normal) – up = kiểu nó dựa trên trong tệp,
+      own = thuộc tính ghi ngay ở kiểu; còn lại đổi theo kiểu up (inheritChange) */
+  up?: string; own?: string[];
 };
+/** Kiểu mà kiểu s dựa trên (theo tệp nếu có) */
+export const parentOf = (s: StyleDef): string | undefined => s.up ?? s.base;
 
 export const BUILTIN: StyleDef[] = [
   { id: 'Normal', name: 'Normal', builtin: true, font: {}, para: {}, quick: true },
@@ -459,13 +464,41 @@ export function changedKeys(a: StyleDef | undefined, b: StyleDef): string[] {
 }
 /** Các kiểu nhận định dạng từ kiểu id (chính nó và các kiểu dựa trên nó) */
 export function descendants(id: string, all: StyleDef[]): string[] {
-  return all.filter((s) => { const seen = new Set<string>(); for (let x: StyleDef | undefined = s; x && !seen.has(x.id); x = all.find((y) => y.id === x!.base)) { seen.add(x.id); if (x.id === id) return true; } return false; }).map((s) => s.id);
+  return all.filter((s) => { const seen = new Set<string>(); for (let x: StyleDef | undefined = s; x && !seen.has(x.id); x = all.find((y) => y.id === parentOf(x!))) { seen.add(x.id); if (x.id === id) return true; } return false; }).map((s) => s.id);
+}
+const FONT_KEYS = ['family', 'size', 'bold', 'italic', 'underline', 'strike', 'color', 'caps', 'smallCaps', 'shadow', 'spacing'];
+/** Kiểu def vừa đổi các thuộc tính keys: kiểu dựa trên nó (theo tệp) mà không tự đặt thuộc tính đó thì đổi theo ngay, như Word.
+    Trả về danh sách kiểu mới và thuộc tính đổi ở từng kiểu (kiểu con không có trong map = nhận qua chuỗi base như cũ) */
+export function inheritChange(user: StyleDef[], def: StyleDef, keys: string[]): { user: StyleDef[]; keys: Map<string, string[]> } {
+  const out = new Map(user.map((s) => [s.id, s])), ks = new Map([[def.id, keys]]);
+  for (const queue = [def.id]; queue.length;) {
+    const pid = queue.shift()!, from = out.get(pid);
+    if (!from) continue;
+    for (const s of user) {
+      if (s.up !== pid || !s.own || ks.has(s.id)) continue;
+      const take = ks.get(pid)!.filter((k) => k !== 'num' && k !== 'outline' && !s.own!.includes(k));
+      ks.set(s.id, take);
+      if (!take.length) continue;
+      const font = { ...s.font } as Record<string, unknown>, para = { ...s.para } as Record<string, unknown>;
+      let lang = s.lang;
+      for (const k of take) {
+        if (k === 'lang') lang = from.lang;
+        else if (FONT_KEYS.includes(k)) font[k] = (from.font as Record<string, unknown>)[k];
+        else para[k] = (from.para as Record<string, unknown>)[k];
+      }
+      out.set(s.id, { ...s, font, para, lang });
+      queue.push(s.id);
+    }
+  }
+  return { user: user.map((s) => out.get(s.id)!), keys: ks };
 }
 /** Sửa kiểu → cập nhật mọi đoạn dùng kiểu (và kiểu dựa trên nó): bỏ định dạng trực tiếp ở những thuộc tính vừa đổi */
-export function refreshStyled(roots: ParentNode[], id: string, keys: string[], all: StyleDef[]): number {
+export function refreshStyled(roots: ParentNode[], id: string, changed: string[], all: StyleDef[], per?: Map<string, string[]>): number {
   let n = 0;
   const kind = kindOf(all.find((x) => x.id === id));
   for (const r of roots) for (const sid of descendants(id, all)) for (const b of blocksWithStyle(r, sid, kind)) {
+    const keys = per?.get(sid) ?? changed;
+    if (!keys.length) continue;
     n++;
     if (kind === 'char') continue; // kiểu ký tự: định dạng trực tiếp của chữ vẫn được giữ như Word
     for (const k of keys) for (const css of KEY_CSS[k] ?? []) b.style.removeProperty(css);
@@ -526,7 +559,7 @@ export function describeStyle(s: StyleDef, all: StyleDef[]): string {
   if (s.quick) meta.push('Hiện trong bộ sưu tập Kiểu');
   if (s.auto) meta.push('Tự động cập nhật');
   if (s.key) meta.push(`Phím tắt ${s.key}`);
-  const baseName = s.base ? all.find((x) => x.id === s.base)?.name ?? s.base : kindOf(s) === 'char' ? 'Phông đoạn mặc định' : '';
+  const up = parentOf(s), baseName = up ? all.find((x) => x.id === up)?.name ?? up : kindOf(s) === 'char' ? 'Phông đoạn mặc định' : '';
   const nextName = s.next ? all.find((x) => x.id === s.next)?.name ?? s.next : '';
   return [out.join(', '), [meta.length ? `Kiểu: ${meta.join(', ')}` : '', baseName ? `Dựa trên: ${baseName}` : '', nextName && s.next !== s.id ? `Kiểu tiếp theo: ${nextName}` : ''].filter(Boolean).join('; ')].filter(Boolean).join('\n') || 'Theo kiểu gốc';
 }
@@ -537,7 +570,7 @@ export function inspectBlock(b: HTMLElement | null, all: StyleDef[]): string {
   const s = all.find((x) => x.id === id);
   const cs = b.querySelector<HTMLElement>('[data-cs]')?.dataset.cs;
   const direct = (b.getAttribute('style') ?? '').split(';').map((x) => x.trim()).filter(Boolean);
-  return `Kiểu đoạn: ${s?.name ?? id}${s?.base ? ` (dựa trên ${all.find((x) => x.id === s.base)?.name ?? s.base})` : ''}. ` + (cs ? `Có kiểu ký tự: ${all.find((x) => x.id === cs)?.name ?? cs}. ` : '') + (direct.length ? `Định dạng trực tiếp: ${direct.join('; ')}.` : 'Không có định dạng đoạn trực tiếp.');
+  return `Kiểu đoạn: ${s?.name ?? id}${s && parentOf(s) ? ` (dựa trên ${all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s)})` : ''}. ` + (cs ? `Có kiểu ký tự: ${all.find((x) => x.id === cs)?.name ?? cs}. ` : '') + (direct.length ? `Định dạng trực tiếp: ${direct.join('; ')}.` : 'Không có định dạng đoạn trực tiếp.');
 }
 /** Kiểu cho tài liệu mới ("Tài liệu mới dựa trên mẫu này") */
 const TPL_KEY = 'poffice.writer.styles';

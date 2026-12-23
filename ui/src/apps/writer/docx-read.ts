@@ -546,7 +546,7 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
     if (para.shade === undefined) para.shade = null;
     const num = numOf(c, sn); if (num) para.num = num;
     // còn lại: đánh số đề mục do Writer tự sinh (headNum) – không gắn vào kiểu dựng sẵn
-    out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: s.next, font, para, quick: !!s.quick });
+    out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: s.next, font, para, quick: !!s.quick, ...(s.basedOn && s.basedOn !== id && c.styles.has(s.basedOn) ? { up: s.basedOn === norm ? 'Normal' : s.basedOn, own: ownKeys(c, id) } : {}) });
   }
   // kiểu dựng sẵn tệp chưa có: hiện đúng như định nghĩa mà bộ ghi sẽ thêm vào tệp khi kiểu được dùng (docx-write.ts stylesXml), không theo màu
   // chủ đề của P.Office – không thì lưu, mở lại chữ đổi màu, đổi cỡ
@@ -555,6 +555,17 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
   add('Title', { size: 20, bold: true }, { align: 'center', first: 0, before: 12, after: 12 });
   add('Caption', { size: (c.normal.size || 13) - 1, italic: true, bold: false }, { align: 'center', after: 10 });
   return out;
+}
+/** Thuộc tính ghi ngay ở kiểu id (không tính phần thừa hưởng) – khóa của StylePara, StyleFont */
+function ownKeys(c: Ctx, id: string): string[] {
+  const s = c.styles.get(id), r: RunCss = {}, p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
+  applyPPr(s?.pPr ?? null, p); applyRPr(s?.rPr ?? null, r, c);
+  const o = Object.entries({ ...styleParaOf(p), ...styleFontOf(r) }).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (kid(s?.pPr ?? null, 'numPr') || c.styleNums.get(id)) o.push('left', 'first'); // thụt lề theo cấp của danh sách
+  if (o.includes('ls') || o.includes('exact')) o.push('ls', 'exact');
+  if (kid(s?.pPr ?? null, 'pBdr')) o.push('border');
+  if (kid(s?.pPr ?? null, 'shd')) o.push('shade');
+  return [...new Set(o)];
 }
 /** Kiểu của tệp: mọi kiểu đoạn và kiểu ký tự định nghĩa trong styles.xml (trừ kiểu ẩn chưa dùng) đều nạp vào ngăn Kiểu như Word;
     kiểu có qFormat hiện ở bộ sưu tập Kiểu */
@@ -583,7 +594,7 @@ function userStylesOf(c: Ctx, html: string): UserStyle[] {
     const num = numOf(c, sn); if (num) para.num = num;
     const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
     if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
-    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: styleFontOf(r), para, quick: !!s.quick, auto: s.auto || undefined };
+    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: styleFontOf(r), para, quick: !!s.quick, auto: s.auto || undefined, ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
   });
 }
 

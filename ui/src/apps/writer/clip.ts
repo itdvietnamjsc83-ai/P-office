@@ -139,7 +139,7 @@ export function readClip(raw: string, doc: string, ed: HTMLElement, all: StyleDe
     for (const s of c.styles) {
       if (ren.has(s.id) || has(s.id)) continue;
       const n = s.para.num;
-      got.styles.push({ ...s, base: to(s.base), next: to(s.next), key: undefined, mod: true, para: { ...s.para, ...(n ? { num: { ...n, nid: undefined, sig: undefined, ...(n.list ? { list: `${c.doc}~${n.list}` } : {}) } } : {}) } });
+      got.styles.push({ ...s, up: undefined, own: undefined, base: to(s.base), next: to(s.next), key: undefined, mod: true, para: { ...s.para, ...(n ? { num: { ...n, nid: undefined, sig: undefined, ...(n.list ? { list: `${c.doc}~${n.list}` } : {}) } } : {}) } });
     }
   }
   if (!same && Array.isArray(c.fmts)) got.fmts = c.fmts.filter((f) => !NUM_LIB.some((l) => l.id === f.id)).map((f) => ({ ...f, id: `${c.doc}-${f.id}` }));

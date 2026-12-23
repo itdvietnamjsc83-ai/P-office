@@ -21,9 +21,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     });
   });
   step('Mở bản mã kiểu tiếng Anh và bản mã kiểu tiếng Việt: từng đoạn cùng vị trí, cỡ chữ, khoảng cách');
-  await W.openDocx(page, baseURL, en, /TH1\./);
+  await W.openDocx(page, baseURL, en, /TH1\./); await W.settle(page);
   const a = await geo();
-  await W.openDocx(page, baseURL, vi, /TH1\./);
+  await W.openDocx(page, baseURL, vi, /TH1\./); await W.settle(page);
   const b = await geo();
   expect.equal(b.length, a.length, 'cùng số đoạn');
   const diff = a.map((x, i) => [x, b[i]]).filter(([x, y]) => JSON.stringify(x) !== JSON.stringify(y));

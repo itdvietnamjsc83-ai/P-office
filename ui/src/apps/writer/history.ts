@@ -14,7 +14,7 @@
 
 type Pos = { b: number; o: number };
 export type HistSel = { r: number; a: Pos; f: Pos } | null;
-type Snap = { roots: string[][]; sel: HistSel };
+type Snap = { roots: string[][]; sel: HistSel; aux: readonly unknown[] };
 
 const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/.test((n as Element).className || '');
 const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on'];
@@ -88,7 +88,8 @@ export class DocHistory {
   restoring = false;
   onChange: () => void = () => undefined;
 
-  constructor(private getRoots: () => (HTMLElement | null)[], private limit = 100) {
+  /** aux: phần của tài liệu nằm ngoài vùng soạn thảo (kiểu, đầu/chân trang) – đổi thì thay cả đối tượng, so theo tham chiếu */
+  constructor(private getRoots: () => (HTMLElement | null)[], private aux: { get: () => readonly unknown[]; set: (v: readonly unknown[]) => void } = { get: () => [], set: () => undefined }, private limit = 100) {
     this.mo = new MutationObserver((recs) => this.dirty(recs));
   }
   get canUndo() { return this.past.length > 0 || this.pending; }
@@ -146,10 +147,11 @@ export class DocHistory {
         return out;
       }),
       sel: this.getSel(),
+      aux: this.aux.get(),
     };
   }
   private same(a: Snap, b: Snap) {
-    if (a.roots.length !== b.roots.length) return false;
+    if (a.roots.length !== b.roots.length || a.aux.some((v, i) => v !== b.aux[i])) return false;
     return a.roots.every((r, i) => r.length === b.roots[i].length && r.every((s, j) => s === b.roots[i][j]));
   }
 
@@ -310,6 +312,7 @@ export class DocHistory {
         }
       });
       this.mo.takeRecords();
+      this.aux.set(s.aux);
       this.setSel(s.sel);
     } finally { this.restoring = false; }
   }
