@@ -1014,6 +1014,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- theo dõi phần bị sửa giữa hai lần chia trang (chia trang lại từng phần) ---------- */
   const dirtyRef = useRef<{ min: Node | null; max: Node | null; all: boolean }>({ min: null, max: null, all: true });
   const hiddenLayout = useRef(false);
+  /* Kiểu của tài liệu đã nằm trong thẻ <style> và đang có hiệu lực (thẻ tệp hiện hành). Vừa mở tệp, phông nạp xong đúng lúc nội dung đã vào
+     trang mà luật kiểu chưa ghi ra thì mọi số đo theo phông mặc định: tiêu đề phông Calibri thấp đi 3 px và giữ nguyên như vậy */
+  const stylesShown = useRef<StyleDef[] | null>(null);
+  useLayoutEffect(() => {
+    stylesShown.current = docActive ? userStyles : null;
+    if (!docActive || !hiddenLayout.current) return;
+    const id = requestAnimationFrame(() => { if (!hiddenLayout.current) return; hiddenLayout.current = false; dirtyRef.current.all = true; relayoutRef.current(); });
+    return () => cancelAnimationFrame(id);
+  }, [userStyles, docActive]);
   const relaySane = useRef(0);
   const moRef = useRef<{ mo: MutationObserver; ed: HTMLElement } | null>(null);
   const lastLayout = useRef<{ geo: string; m: { t: number[]; b: number[] } }>({ geo: '', m: { t: [], b: [] } });
@@ -1054,6 +1063,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayout = useCallback(() => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
+    if (stylesShown.current !== stylesNow.current) { hiddenLayout.current = true; return; } // luật kiểu chưa có hiệu lực: chia trang ngay sau khi có
     unwrapListsInP(ed); // <p><ol> do trình duyệt tạo → danh sách đứng riêng như Word
     renumberLists(ed); // danh sách bật lại sau đoạn thường: số chạy tiếp
     stampStyleNums(ed, allStRef.current); // số của kiểu nối danh sách nhiều cấp trong tệp Word (data-sn)
