@@ -87,4 +87,55 @@ describe('Quy tắc đọc DOCX từ chỗ xuống dòng của E-HSMT', () => {
     // kiểu không có đánh số: thụt treo của kiểu giữ nguyên (không bị đặt lại 0 tại đoạn)
     expect(c.style.textIndent).not.toBe('0pt');
   });
+  it('dấu ngắt trang trong ô bảng bị bỏ qua; ngoài bảng vẫn ngắt trang', async () => {
+    const d = await readDocx(await makeDocx('',
+      '<w:p><w:r><w:t>trước</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:t>sau</w:t></w:r></w:p>'
+      + '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>'
+      + '<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>Chương II</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>'));
+    const ed = dom(d.html);
+    expect(ed.querySelectorAll(':scope > .brk[data-brk="page"]').length).toBe(1);
+    expect(ed.querySelector('td .brk')).toBeNull();
+    expect(ed.querySelectorAll('td p').length).toBe(1);
+    expect(ed.querySelector('td p')!.textContent).toBe('Chương II');
+  });
+
+  it('chỉ số trên/dưới nằm trong span cỡ chữ (cỡ chỉ số tính theo cỡ của khúc chữ)', async () => {
+    const d = await readDocx(await makeDocx('',
+      '<w:p><w:r><w:t>km</w:t></w:r><w:r><w:rPr><w:sz w:val="18"/><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>i</w:t></w:r></w:p>'));
+    const ed = dom(d.html);
+    const sup = ed.querySelector('sup')!, sub = ed.querySelector('sub')!;
+    expect(sup.textContent).toBe('2');
+    expect((sup.parentElement as HTMLElement).style.fontSize).toBe('9pt');
+    expect(sup.querySelector('span')).toBeNull();
+    expect(sub.textContent).toBe('i');
+  });
+
+  it('hàng bảng ẩn (w:hidden): lớp hidr, ghi lại w:hidden khi bảng bị sửa', async () => {
+    const row = (trPr: string, t: string) => `<w:tr>${trPr}<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc></w:tr>`;
+    const d = await readDocx(await makeDocx('',
+      `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>${row('', 'một')}${row('<w:trPr><w:hidden/></w:trPr>', 'ẩn')}${row('', 'ba')}</w:tbl><w:p/>`));
+    const rows = Array.from(dom(d.html).querySelectorAll('tr'));
+    expect(rows.map((r) => r.classList.contains('hidr'))).toEqual([false, true, false]);
+    const x = await (await JSZip.loadAsync(await writeDocx({ ...d, html: d.html.replace('>một<', '>một sửa<').replace('>ẩn<', '>ẩn sửa<') }))).file('word/document.xml')!.async('string');
+    const trs = x.split(/<w:tr[ >]/).slice(1);
+    expect(trs.map((r) => r.includes('<w:hidden/>'))).toEqual([false, true, false]);
+  });
+
+  it('dấu cách mở đầu đoạn được giữ (dấu cách không ngắt), dấu cách giữa đoạn không đổi', async () => {
+    const d = await readDocx(await makeDocx('', '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>[- Ký các văn bản</w:t></w:r></w:p><w:p><w:r><w:t>không có</w:t></w:r></w:p>'));
+    const [a, b] = Array.from(dom(d.html).querySelectorAll('p'));
+    expect(a.textContent).toBe('\u00a0[- Ký các văn bản');
+    expect(b.textContent).toBe('không có');
+  });
+
+  it('bảng nổi neo theo dòng chữ có w:tblpY: lùi xuống đúng khoảng đó cộng khoảng cách sau của đoạn trước, ghi lại tblpY', async () => {
+    const tb = (y: string) => `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="${y}"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>ô ${y}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const d = await readDocx(await makeDocx('', `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t>I. Bảng</w:t></w:r></w:p>${tb('360')}<w:p/>${tb('1')}<w:p/>`));
+    const [t1, t2] = Array.from(dom(d.html).querySelectorAll<HTMLElement>('table'));
+    expect(t1.style.marginTop).toBe('24pt'); // 18 pt lùi + 6 pt sau của đoạn trước
+    expect(t1.dataset.fy).toBe('360');
+    expect(t2.style.marginTop).toBe('');
+    const x = await (await JSZip.loadAsync(await writeDocx({ ...d, html: d.html.replace('>ô 360<', '>ô đã sửa<') }))).file('word/document.xml')!.async('string');
+    expect(x).toMatch(/w:tblpY="360"/);
+  });
 });

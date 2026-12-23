@@ -195,13 +195,15 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   let open = '', close = '';
   if (m['font-weight'] === 'bold') { open += '<b>'; close = '</b>' + close; delete m['font-weight']; }
   if (m['font-style'] === 'italic') { open += '<i>'; close = '</i>' + close; delete m['font-style']; }
-  if (m['vertical-align'] === 'super') { open += '<sup>'; close = '</sup>' + close; delete m['vertical-align']; }
-  if (m['vertical-align'] === 'sub') { open += '<sub>'; close = '</sub>' + close; delete m['vertical-align']; }
+  // chỉ số trên/dưới đặt TRONG CÙNG (sau span cỡ chữ): cỡ của chỉ số = 65 % cỡ chữ của khúc chữ, như Word – span cỡ chữ nằm trong
+  // <sup> thì chỉ số hiện nguyên cỡ
+  const vAlign = m['vertical-align'] === 'super' ? 'sup' : m['vertical-align'] === 'sub' ? 'sub' : ''; if (vAlign) delete m['vertical-align'];
   if (m['text-decoration'] === 'underline' && !ulStyled) { open += '<u>'; close = '</u>' + close; delete m['text-decoration']; }
   if (m['text-decoration'] === 'line-through') { open += '<s>'; close = '</s>' + close; delete m['text-decoration']; }
   if (m['font-size']) m['font-size'] = m['font-size'];
   const s = styleCss(m);
   if (s || cls.length) { open += `<span${cls.length ? ` class="${cls.join(' ')}"` : ''}${s ? ` style="${escHtml(s)}"` : ''}>`; close = '</span>' + close; }
+  if (vAlign) { open += `<${vAlign}>`; close = `</${vAlign}>` + close; }
   return { open, close };
 };
 
@@ -1044,13 +1046,19 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
   const pr = runCssToHtml(pRun);
   // dấu đoạn có rPr riêng (vd. cả đoạn đậm) không ảnh hưởng chữ → bỏ qua
   const parts: string[][] = [[]];
-  const flow: Flow = { out: parts[0], breakPage: () => { parts.push([]); flow.out = parts[parts.length - 1]; } };
+  // Word bỏ qua dấu ngắt trang nằm trong ô bảng: không sang trang, không thành dòng (E-HSMT trang 37: ô tiêu đề "Chương II" mở đầu
+  // bằng w:br type="page" mà hàng vẫn nằm ngay dưới đoạn trước, không có dòng trống)
+  let inTc = false; for (let a = p.parentElement; a && !inTc; a = a.parentElement) { if (a.localName === 'tc') inTc = true; else if (a.localName === 'body' || a.localName === 'txbxContent') break; }
+  const flow: Flow = { out: parts[0], breakPage: () => { if (inTc) return; parts.push([]); flow.out = parts[parts.length - 1]; } };
   const state = { fld: null as null | { instr: string; depth: number; result: string[] }, ins: null as Element | null, del: null as Element | null };
   convertRuns(c, Array.from(p.children), info.style, runBase, flow, state);
   if (state.fld) flow.out.push(state.fld.result.join(''));
   parts.forEach((part, i) => {
     if (i > 0) b.raw(`<div class="brk" data-brk="page"${piece ? ` data-ox="${piece()}"` : ''} contenteditable="false"><span>Ngắt trang</span></div>`);
     let inner = part.join('');
+    // dấu cách mở đầu đoạn: Word vẫn hiện (dòng đầu lùi vào một dấu cách), trình duyệt thì nuốt → đổi thành dấu cách không ngắt
+    // (E-HSMT trang 89: thiếu dấu cách này dòng đầu chứa thêm một từ, đoạn ngắn đi một dòng)
+    inner = inner.replace(/^((?:<(?!img|br|span class="(?:tabst|kobj|eq|chart|fld|shape))[^>]+>)*) (?=[^ ]|$)/, '$1&nbsp;');
     // Word 2013+ (compat ≥ 15): dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ) – không thành dòng trống
     // ở đầu trang sau
     if (i > 0 && i === parts.length - 1 && !inner.trim() && (c.compat ?? 0) >= 15) return;
@@ -1196,6 +1204,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } } }
   // bảng nổi (chữ bao quanh), khoảng cách giữa các ô
   const tpp = kid(tblPr, 'tblpPr');
+  let tblFy = 0;
   const fx = tpp ? (at(tpp, 'tblpXSpec') === 'right' ? 'right' : at(tpp, 'tblpXSpec') === 'center' ? 'center' : 'left') : '';
   if (tpp) {
     const g = (k: string) => atn(tpp, k) ?? 0;
@@ -1207,7 +1216,14 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     const selfW = tT === 'pct' && tV > 0 ? secW * tV / 5000 : tT === 'dxa' && tV > 0 ? tV : kids(kid(t, 'tblGrid'), 'gridCol').reduce((n, g) => n + (atn(g, 'w') ?? 0), 0);
     const beside = secW - selfW >= 1440;
     if (fx !== 'center' && beside) { css.float = fx; delete css['margin-left']; delete css['margin-right']; css[fx === 'right' ? 'margin-left' : 'margin-right'] = twToPt(g(fx === 'right' ? 'leftFromText' : 'rightFromText')) + 'pt'; }
-    if (g('topFromText')) css['margin-top'] = twToPt(g('topFromText')) + 'pt';
+    // w:tblpY với vertAnchor="text": bảng lùi xuống so với chỗ neo trong dòng chữ, phần sau bảng lùi theo (E-HSMT Mẫu 11.1: tblpY 360 –
+    // bảng thấp hơn 18 pt so với P.Office trước đây). Word ghi 1 khi không lùi
+    const fy = at(tpp, 'vertAnchor') === 'text' && !at(tpp, 'tblpYSpec') ? Math.max(0, g('tblpY')) : 0;
+    if (fy > 1) tblFy = fy;
+    // lề trên của bảng gộp (lấy max) với khoảng cách sau của đoạn liền trước, còn Word thì CỘNG khoảng lùi vào → cộng sẵn khoảng cách sau đó
+    let prevAfter = 0;
+    if (fy > 1) { const pv = t.previousElementSibling; if (pv && pv.localName === 'p') prevAfter = parseFloat(paraInfo(c, kid(pv, 'pPr')).css['margin-bottom'] ?? String(c.normal?.after ?? 0)) || 0; }
+    if (g('topFromText') || fy > 1) css['margin-top'] = twToPt(g('topFromText') + (fy > 1 ? fy : 0)) + prevAfter + 'pt';
     if (g('bottomFromText')) css['margin-bottom'] = twToPt(g('bottomFromText')) + 'pt';
   }
   const tcs = atn(kid(tblPr, 'tblCellSpacing'), 'w'); if (tcs) { css['border-collapse'] = 'separate'; css['border-spacing'] = twToPt(tcs * 2) + 'pt'; }
@@ -1232,10 +1248,13 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   // chỉ biết khi đọc xong hàng dưới, nên --bfix ghi tạm rồi tính lại sau cùng
   const rowTopB: { css: number; tru: number }[][] = [];
   const bfixRecs: { ri: number; k: number; col: number; span: number; top: number; bC: number; bT: number; id: number }[] = [];
+  const rowHidden: boolean[] = [];
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
     const hdr = !!kid(trPr, 'tblHeader');
+    // w:hidden ở trPr: Word không hiện hàng, không chiếm chỗ (E-HSMT có 10 hàng trống ẩn chen giữa các hàng tiêu chí) – lớp hidr
+    rowHidden[ri] = !!kid(trPr, 'hidden') && at(kid(trPr, 'hidden'), 'val') !== '0' && at(kid(trPr, 'hidden'), 'val') !== 'false';
     rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
     const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val'); rowExact[ri] = !!rhv && at(rh, 'hRule') === 'exact'; rowMin[ri] = !!rhv && !rowExact[ri]; if (rowMin[ri]) rhMin[ri] = twToPt(rhv!);
     const cells: string[] = [];
@@ -1308,7 +1327,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml[r.ri][r.k] = fix > 0.05 && fix < 1 ? h.replace(tok, `--bfix:${-fix.toFixed(2)}px`) : h.replace(';' + tok, '').replace(tok + ';', '').replace(tok, '');
   }
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowHidden[ri] ? ' class="hidr"' : '') + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
   // Tự vừa cột như Word (bảng không đặt tblLayout fixed): Word xếp cột theo bề rộng ưa thích tcW, không theo lưới gridCol; tệp do công
   // cụ khác sinh (python-docx, một số bộ xuất) ghi lưới đều nhưng tcW theo ý người soạn → Word và P.Office khác hẳn độ rộng cột (tệp mẫu
   // 02: bảng dài hơn 2 trang). Tổng tcW vượt bề rộng vùng chữ thì Word co từng cột theo (ưa thích − tối thiểu), cột không thấp hơn
@@ -1331,7 +1350,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const noB = !Object.values(tb).some((v) => v && !/none|hidden/.test(v));
   // w:tblLayout fixed (Word: "Độ rộng cột cố định"): cột giữ đúng độ rộng, chữ dài hơn ô thì ngắt giữa từ – không nong cột
   const fixed = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
-  b.raw(`<table class="tb"${oxAttr(c, t)} data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : at(kid(tblPr, 'tblLayout'), 'type') === 'autofit' ? ' data-autofit="1"' : ''}${gridUse !== grid ? ' data-af="1"' : ''}${tpp ? ` data-float="1" data-fx="${fx}" data-fd="${['leftFromText', 'rightFromText', 'topFromText', 'bottomFromText'].map((k) => atn(tpp, k) ?? 0).join(',')}"` : ''}${at(kid(tblPr, 'tblCaption'), 'val') ? ` data-alt-title="${escHtml(at(kid(tblPr, 'tblCaption'), 'val')!)}"` : ''}${at(kid(tblPr, 'tblDescription'), 'val') ? ` data-alt-desc="${escHtml(at(kid(tblPr, 'tblDescription'), 'val')!)}"` : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
+  b.raw(`<table class="tb"${oxAttr(c, t)} data-cm="${cm.top},${cm.left},${cm.bottom},${cm.right}"${fixed ? ' data-fixed="1"' : at(kid(tblPr, 'tblLayout'), 'type') === 'autofit' ? ' data-autofit="1"' : ''}${gridUse !== grid ? ' data-af="1"' : ''}${tpp ? ` data-float="1" data-fx="${fx}" data-fd="${['leftFromText', 'rightFromText', 'topFromText', 'bottomFromText'].map((k) => atn(tpp, k) ?? 0).join(',')}"${tblFy ? ` data-fy="${tblFy}"` : ''}` : ''}${at(kid(tblPr, 'tblCaption'), 'val') ? ` data-alt-title="${escHtml(at(kid(tblPr, 'tblCaption'), 'val')!)}"` : ''}${at(kid(tblPr, 'tblDescription'), 'val') ? ` data-alt-desc="${escHtml(at(kid(tblPr, 'tblDescription'), 'val')!)}"` : ''}${indb ? ` data-indb="${indb}"` : ''}${styleId ? ` data-tblstyle="${escHtml(styleId)}"` : ''}${noB && !styleId ? ' data-nb="1"' : ''} style="${escHtml(styleCss(css))}">${colgroup}<tbody>${html}</tbody></table>`);
 }
 
 /** khối Tài liệu tham khảo của Word: w:sdt có docPartGallery = Bibliographies (tiêu đề + trường BIBLIOGRAPHY) */

@@ -654,8 +654,10 @@ body.dlg-dragging iframe { pointer-events: none; }
 .hf { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font: var(--hfsz, 10pt) var(--bfont, 'Times New Roman'), serif; color: var(--hfc, #475569); pointer-events: auto; min-height: 16px; align-items: end; }
 .hf.ftr { align-items: start; }
 .hf .slot { outline: none; white-space: pre-wrap; min-width: 10px; }
-/* chỉ số trên/dưới không làm cao dòng (Word giữ khoảng cách dòng như dòng thường) */
-.ed sup, .ed sub { line-height: 0; }
+/* chỉ số trên/dưới không làm cao dòng (Word giữ khoảng cách dòng như dòng thường).
+   Cỡ chữ: Word lấy 65 % cỡ chữ gốc, làm tròn tới nửa điểm (đo trên PDF Word: 14 → 9, 13 → 8,5, 12 → 8, 9 → 6); mặc định của trình duyệt
+   là 83 % nên dòng có chỉ số rộng hơn Word và xuống dòng khác */
+.ed sup, .ed sub, .fn-note sup, .hf sup, .hf sub { line-height: 0; font-size: 65%; font-size: round(nearest, 0.65em, 0.5pt); }
 .hf .s0 { text-align: left; } .hf .s1 { text-align: center; } .hf .s2 { text-align: right; }
 /* đầu/chân trang chỉ có nội dung ở ô trái (đoạn Word thường: ảnh logo rộng cả trang): ô trái chiếm cả bề ngang như đoạn văn của Word */
 .hf:not(.hf-mode):has(> .s1:empty):has(> .s2:empty) > .s0 { grid-column: 1 / -1; }
@@ -961,6 +963,11 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .form-grid.three { grid-template-columns: 1fr 1fr 1fr; }
 /* ===== Phông chữ, đoạn văn, đánh số, mục lục ===== */
 .ed .hid { display: none; }
+/* hàng bảng ẩn (w:hidden): không hiện, không chiếm chỗ; bật ¶ thì hiện với gạch chấm như chữ ẩn */
+.ed tr.hidr { display: none; }
+.show-marks .ed tr.hidr { display: table-row; }
+.show-marks .ed tr.hidr > td { border-bottom: 1px dotted #64748b; }
+.pp-mode .ed tr.hidr { display: none !important; }
 .show-marks .ed .hid { display: inline; border-bottom: 1px dotted #64748b; color: #64748b; }
 .pp-mode .ed .hid { display: none !important; }
 .ed .tabst { display: inline-block; height: 1em; vertical-align: baseline; text-indent: 0; }
@@ -2555,7 +2562,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .fn-sep { position: relative; }
 .fn-sep::after { content: ''; position: absolute; left: 0; top: 50%; width: min(2in, 100%); border-top: 0.75pt solid #000; }
 .fn-note { font-size: var(--fnsz, 10pt); line-height: var(--lhf, 1.15); text-align: var(--palign, left); white-space: pre-wrap; overflow-wrap: break-word; outline: none; cursor: text; }
-.fn-note sup { line-height: 0; }
+
 .pp-mode .fn-area { pointer-events: none; }
 /* số tham chiếu hiện theo trang (đánh lại mỗi trang, kiểu * † ‡): chữ gốc giữ số thứ tự trong tài liệu, số hiện lấy từ data-fl */
 .ed sup.fnref[data-fl] { font-size: 0; }
