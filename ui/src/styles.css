@@ -193,6 +193,10 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed p { margin: var(--pb, 0) 0 var(--pa, 6pt); text-align: var(--palign, justify); text-indent: var(--ti, 0); }
 /* đề mục đánh số theo danh sách riêng đặt tại đoạn (numPr của tệp Word, số tính khi mở – data-snx) */
 .ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hang, 0px); margin-right: var(--hgap, .4em); text-indent: 0; }
+/* số căn phải/giữa (w:lvlJc): ô số rộng 0, số tràn sang trái (r) hoặc đều hai bên (c) vị trí dòng đầu; chữ bắt đầu sau một thụt treo */
+.ed [data-snx][data-sn][data-nj]:not(li, [data-nonum])::before { display: inline-flex; width: 0; min-width: 0; white-space: pre; margin-right: var(--hang, .4em); }
+.ed [data-nj="r"]::before { justify-content: flex-end; }
+.ed [data-nj="c"]::before { justify-content: center; }
 /* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
    chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
    bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo ĐỊNH VỊ TUYỆT ĐỐI (trước/sau chữ – khối định vị
@@ -215,7 +219,8 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc { margin: 6px 0; cursor: default; }
 .ed .toc:hover { outline: 1px dashed #94a3b8; outline-offset: 3px; }
 .toc-h { font-weight: 700; font-size: 14pt; margin-bottom: 8px; }
-.toc-row { display: flex; align-items: baseline; text-indent: 0; }
+.toc-row { display: flex; align-items: baseline; }
+:where(.toc-row) { text-indent: 0; }
 .ed :where(.toc-row.ps) { margin: var(--pb, 0) 0 var(--pa, 0); }
 .toc-row .toc-t { flex: 0 1 auto; min-width: 0; } /* chữ dài dùng hết bề ngang trừ chỗ cho dấu dẫn + số trang (Word: chữ chạy tới lề phải) */
 .toc-row .toc-d { flex: 1; margin: 0 4px; min-width: 12px; }
@@ -224,6 +229,12 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-row .toc-d.line { border-bottom: 1px solid #475569; }
 .toc-row.inline .toc-d { flex: none; width: 10px; border: 0; }
 .toc-row .toc-p { flex: none; }
+/* Trong trang: dòng mục lục là một đoạn văn bình thường như Word – chữ dài chạy hết bề ngang rồi xuống dòng, số trang ở cuối dòng cuối,
+   dấu dẫn là một dấu tab căn phải (layoutTabs tính bề rộng) */
+.ed .toc-row { display: block; }
+.ed .toc-row .toc-d.tabst { margin: 0; min-width: 0; }
+.ed .toc-row .toc-d.tabst:is(.dots, .dash, .line) { border: 0; }
+.ed .toc:has(> .toc-row.ps) { margin-top: 0; margin-bottom: 0; }
 /* Sửa mục lục (menu chuột phải): bấm dòng để bỏ/khôi phục; dòng đã bỏ mờ, gạch ngang – thoát chế độ sửa thì ẩn hẳn */
 .toc[data-tedit] { outline: 1.5px dashed var(--accent, #3C81B5); outline-offset: 3px; }
 .toc[data-tedit] .toc-row { cursor: pointer; position: relative; border-radius: 3px; }
@@ -943,10 +954,13 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed .hid { display: none; }
 .show-marks .ed .hid { display: inline; border-bottom: 1px dotted #64748b; color: #64748b; }
 .pp-mode .ed .hid { display: none !important; }
-.ed .tabst { display: inline-block; height: 1em; vertical-align: baseline; }
-.ed .tabst.dots { border-bottom: 1.5px dotted currentColor; }
-.ed .tabst.dash { border-bottom: 1px dashed currentColor; }
-.ed .tabst.line { border-bottom: 1px solid currentColor; }
+.ed .tabst { display: inline-block; height: 1em; vertical-align: baseline; text-indent: 0; }
+/* dấu dẫn của tab: Word lặp đúng ký tự ". - _" theo phông, cỡ, màu của dấu tab, dồn sát chữ sau tab */
+.ed .tabst:is(.dots, .dash, .line) { position: relative; }
+.ed .tabst:is(.dots, .dash, .line)::before { position: absolute; inset: 0 0 auto 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: right; text-indent: 0; word-spacing: 0; pointer-events: none; }
+.ed .tabst.dots::before { content: '................................................................................................................................................................................................................................................................................................................................................................................................................'; }
+.ed .tabst.dash::before { content: '------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------'; }
+.ed .tabst.line::before { content: '________________________________________________________________________________________________________________________________________________________________________________________________________'; }
 .show-marks .ed .tabst.none { background: linear-gradient(to right, transparent 45%, #94a3b8 45% 55%, transparent 55%) center / 100% 1px no-repeat; }
 .ed table { counter-reset: tdn; }
 .ed td.td-num { counter-increment: tdn; text-align: center; }
@@ -964,6 +978,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed [data-jw], .ed [data-jw] * { word-spacing: var(--jws, normal); } /* --jws = −0,125ch: ch tính theo phông từng chữ (dấu cách TNR/Arial = ½ chữ số 0) */
 /* chữ cuối dòng Word không giữ lại (layout.ts fixJustify): dấu cách trước chữ đó rất rộng → trình duyệt ngắt dòng tại đó */
 .ed [data-jw] span.jbk { word-spacing: 3000px; }
+.ed [data-jw] span.jbh::after { content: ' '; } /* chỗ ngắt sau gạch nối: dấu cách sinh bằng CSS, không nằm trong chữ của tài liệu */
+.ed .jw-off .toc-row[data-jw], .ed .jw-off .toc-row[data-jw] *, .ed .jw-off.toc-row[data-jw], .ed .jw-off.toc-row[data-jw] * { word-spacing: normal; } /* lúc đo dòng mục lục ở khoảng cách chữ tự nhiên (markJustify) */
 .ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }
@@ -2318,6 +2334,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
    rộng tới điểm dừng tab (--wt) */
 .ed.ed :is(ul, ol)[data-num]:has(> li[data-wi]) { padding-left: 0; list-style: none; }
 .ed.ed :is(ul, ol) > li[data-wi]::before { position: static !important; display: inline-block; min-width: var(--wt, 0); text-indent: 0; margin-top: 0 !important; white-space: pre; vertical-align: baseline; }
+.ed.ed :is(ul, ol) > li[data-wi][data-nj]::before { display: inline-flex; width: 0; min-width: 0; margin-right: var(--wt, 0); }
 .ed.ed ul > li[data-wi]::before { content: var(--bu, "•"); color: var(--buc, currentColor); font-weight: normal; font-style: normal; text-decoration: none; }
 
 /* W77 ngăn Dẫn hướng như Word: mỗi đề mục MỘT dòng (dài thì "…", rê chuột xem đủ), chữ đen, phông/đậm/in hoa theo chữ trên trang
