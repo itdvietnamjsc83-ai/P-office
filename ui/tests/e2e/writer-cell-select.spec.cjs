@@ -79,6 +79,15 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await drag(await mid(2, 1), await mid(3, 2)); await page.mouse.up();
   const clip = await page.evaluate(() => { const d = new DataTransfer(); const e = new ClipboardEvent('copy', { clipboardData: d, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return { t: d.getData('text/plain'), n: (d.getData('text/html').match(/<td/g) || []).length, sel: /tsel/.test(d.getData('text/html')) }; });
   expect.deepEqual(clip, { t: 'o21\to22\no31\to32', n: 4, sel: false });
+  const texts = () => page.evaluate(() => [...document.querySelectorAll('#zt td')].map((c) => c.textContent.trim() || '.').join(' '));
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.mouse.click(...await mid(1, 2, 0.8)); await page.keyboard.press('ControlOrMeta+v'); await W.settle(page);
+  expect.equal(await texts(), 'o11 o21 o22 o21 o31 o32 o31 o32 .', 'Ctrl+C, Ctrl+V ghi đè từng ô, không lồng bảng');
+  expect.equal(await st(), '011011000', 'chọn các ô vừa dán');
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page);
+  await page.evaluate(() => { const t = [...document.querySelectorAll('.doc-host:not([hidden]) .body-ed table')].find((x) => /^o11/.test(x.textContent.trim())); t.id = 'zt'; });
+  expect.equal(await texts(), 'o11 o12 o13 o21 o22 o23 o31 o32 .', 'Hoàn tác một bước');
+  await drag(await mid(2, 1), await mid(3, 2)); await page.mouse.up();
   await page.keyboard.press('Delete'); await W.settle(page);
   expect.equal(await page.evaluate(() => [...document.querySelectorAll('#zt td')].map((c) => c.textContent.trim() || '.').join(' ')), 'o11 o12 o13 . . o23 . . .');
 

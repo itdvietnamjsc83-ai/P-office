@@ -26,6 +26,35 @@ const dom = (html: string) => { const d = document.createElement('div'); d.class
 const tabsOf = (el: Element | null) => (JSON.parse(el?.getAttribute('data-tabs') ?? '[]') as { pos: number }[]).map((t) => t.pos);
 
 describe('Quy tắc đọc DOCX từ BC KTKT', () => {
+  it('đoạn có chữ mà dấu đoạn ẩn nối liền vào đoạn sau (E-HSMT trang 57), kèm dấu giữ w:pPr gốc để lưu tách lại', async () => {
+    const d = await readDocx(await makeDocx({
+      body: '<w:p><w:pPr><w:ind w:firstLine="709"/><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t>gói thầu này.</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:ind w:firstLine="709"/></w:pPr><w:r><w:t>- Ví dụ 2</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr></w:p><w:p><w:r><w:t>sau</w:t></w:r></w:p>',
+    }));
+    const ps = Array.from(dom(d.html).querySelectorAll('p'));
+    expect(ps.map((x) => x.textContent)).toEqual(['gói thầu này.- Ví dụ 2', '', 'sau']);
+    expect(ps[0].querySelector('.hpm')!.getAttribute('data-ppr')).toContain('<w:vanish/>');
+    expect(ps[0].hasAttribute('data-ox')).toBe(false);
+  });
+  it('khoảng cách "Tự động" của kiểu Normal (Web) = 14 pt; đoạn tắt Tự động dùng lại số ghi sẵn (Tập 2 trang 113)', async () => {
+    const d = await readDocx(await makeDocx({
+      styles: '<w:style w:type="paragraph" w:styleId="NormalWeb"><w:name w:val="Normal (Web)"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/></w:pPr></w:style>',
+      body: '<w:p><w:pPr><w:pStyle w:val="NormalWeb"/></w:pPr><w:r><w:t>tự động</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:pStyle w:val="NormalWeb"/><w:spacing w:before="120" w:beforeAutospacing="0" w:afterAutospacing="0"/></w:pPr><w:r><w:t>tắt</w:t></w:r></w:p>',
+    }));
+    const [a, b] = Array.from(dom(d.html).querySelectorAll('p'));
+    expect([a.style.marginTop, a.style.marginBottom, a.getAttribute('data-asp')]).toEqual(['14pt', '14pt', 'b5 a5']);
+    expect([b.style.marginTop, b.style.marginBottom, b.getAttribute('data-asp')]).toEqual(['6pt', '5pt', null]);
+  });
+  it('bảng rộng 100 % có viền 0,5 pt: bù 0,33 px bề rộng (viền vẽ 1 px), lề trái ô không cộng dung sai (E-HSMT trang 156)', async () => {
+    const tbl = (w: string, sz: number) => `<w:tbl><w:tblPr><w:tblW w:w="${w === 'pct' ? 5000 : 4000}" w:type="${w}"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((k) => `<w:${k} w:val="single" w:sz="${sz}" w:space="0" w:color="auto"/>`).join('')}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>ô</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`;
+    const d = await readDocx(await makeDocx({ body: tbl('pct', 4) + tbl('dxa', 4) + tbl('pct', 8) }));
+    const ts = Array.from(dom(d.html).querySelectorAll('table'));
+    expect(ts.map((t) => t.style.getPropertyValue('--wfix'))).toEqual(['0.33px', '', '']);
+    expect(ts[0].style.width).toBe('100%');
+    expect(ts[0].style.getPropertyValue('--cm')).toBe('0pt max(0px, 5.4pt - .5px + .03px) 0pt max(0px, 5.4pt - .5px)');
+  });
   it('điểm dừng tab của Normal áp cho đoạn không ghi kiểu; kiểu con cộng thêm và gỡ bằng "clear"', async () => {
     const d = await readDocx(await makeDocx({
       normal: '<w:pPr><w:tabs><w:tab w:val="left" w:pos="567"/><w:tab w:val="left" w:pos="851"/><w:tab w:val="left" w:pos="1134"/></w:tabs></w:pPr>',

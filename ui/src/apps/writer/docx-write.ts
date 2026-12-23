@@ -353,8 +353,14 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const before = cssLenPt(st?.marginTop), after = cssLenPt(st?.marginBottom);
     const lh = st?.lineHeight;
     let sp = '';
-    if (before !== undefined) sp += ` w:before="${ptToTw(before)}"`;
-    if (after !== undefined) sp += ` w:after="${ptToTw(after)}"`;
+    // khoảng cách "Tự động" đọc từ Word (data-asp): còn 14 pt thì ghi lại số gốc kèm cờ, đã đổi thì tắt cờ để Word dùng số mới
+    const asp = (el.getAttribute('data-asp') ?? '').split(' ').filter(Boolean);
+    const auto = (tag: string, v: number | undefined, name: string) => {
+      const o = asp.find((x) => x[0] === tag);
+      if (!o) return v !== undefined ? ` w:${name}="${ptToTw(v)}"` : '';
+      return v === undefined || Math.abs(v - 14) < 0.05 ? ` w:${name}="${ptToTw(+o.slice(1))}" w:${name}Autospacing="1"` : ` w:${name}="${ptToTw(v)}" w:${name}Autospacing="0"`;
+    };
+    sp += auto('b', before, 'before') + auto('a', after, 'after');
     if (lh && lh !== 'normal') {
       const n = lhWord(lh, c.lhf);
       // trình duyệt ghi lại max(1.2em, 24pt) thành max(1.2em, 32px)
@@ -408,6 +414,13 @@ export function trailingBr(nodes: Node[]): Node | null {
   return null;
 }
 function paraXml(c: Ctx, el: HTMLElement | null, nodes: Node[], o: ParaOpts, f: RunFmt = {}): string {
+  // đoạn nối liền do dấu đoạn ẩn của Word (span.hpm): tách lại thành đoạn riêng với w:pPr gốc
+  const hp = nodes.findIndex((n) => n.nodeType === 1 && (n as Element).classList.contains('hpm') && (n as Element).hasAttribute('data-ppr'));
+  if (hp >= 0) {
+    const head: Inline = { xml: [], hasText: false };
+    inlineXml(c, nodes.slice(0, hp), el ? fmtFromEl(el, f) : f, head, {});
+    return `<w:p>${(nodes[hp] as Element).getAttribute('data-ppr')}${head.xml.join('')}</w:p>` + paraXml(c, el, nodes.slice(hp + 1), o, f);
+  }
   const inl: Inline = { xml: [], hasText: false };
   const tb = trailingBr(nodes); if (tb) (c.skipBr ??= new Set()).add(tb);
   inlineXml(c, nodes, el ? fmtFromEl(el, f) : f, inl, {});

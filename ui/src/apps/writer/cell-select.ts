@@ -4,7 +4,7 @@
    - bấm dải mép trái bên trong ô → chọn ô đó; bấm đúp → chọn cả hàng
    - vùng bôi đen đi từ ngoài bảng vào bảng (hoặc phủ cả bảng) → tô trọn các hàng nó chạm tới (data-rsel, chỉ để hiển thị)
    ===================================================================== */
-import { clearCellSel, gridOf, markCells, rowsOf, selectedCells } from './TableTools';
+import { clearCellSel, colCount, gridOf, insertColAt, insertRowAt, markCells, rowsOf, selectedCells } from './TableTools';
 
 type Cell = HTMLTableCellElement;
 const elOf = (n: Node | null) => (n ? (n.nodeType === 1 ? (n as HTMLElement) : n.parentElement) : null);
@@ -75,6 +75,7 @@ export function cellsToClip(cells: Cell[]): { html: string; text: string } {
   const t = src.cloneNode(false) as HTMLTableElement;
   for (const a of Array.from(t.attributes)) if (a.name !== 'class' && a.name !== 'style') t.removeAttribute(a.name);
   for (const k of ['margin', 'float', 'width', 'table-layout']) t.style.removeProperty(k);
+  t.dataset.poCells = wholeLines(cells) === 'row' ? 'rows' : 'part'; // cách dán vào bảng khác (pasteCells)
   const tb = t.appendChild(document.createElement('tbody'));
   const lines: string[] = [];
   for (const row of rowsOf(src)) {
@@ -229,4 +230,76 @@ export function installCellSelect(host: HTMLElement, o: Opts): () => void {
     document.removeEventListener('keydown', key, true);
     document.removeEventListener('beforeinput', typing as EventListener, true);
   };
+}
+
+/* ---------- dán vùng ô ---------- */
+/** Bảng duy nhất trong HTML ở bộ nhớ tạm (không kèm chữ ngoài bảng); null nếu không phải vùng ô */
+export function clipTable(html: string): HTMLTableElement | null {
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  const t = body.querySelector<HTMLTableElement>('table');
+  if (!t) return null;
+  const rest = body.cloneNode(true) as HTMLElement;
+  rest.querySelector('table')!.remove();
+  rest.querySelectorAll('style, meta, link, script, title').forEach((x) => x.remove());
+  return rest.textContent!.trim() || rest.querySelector('img, table') ? null : t;
+}
+const isBlank = (c: Cell) => !c.textContent!.trim() && !c.querySelector('img, table, .kobj, .chart, svg');
+/** đưa nội dung, màu nền và căn dọc của ô nguồn vào ô đích; viền và độ rộng của bảng đích giữ nguyên */
+function fillCell(dst: Cell, src: Cell) {
+  dst.innerHTML = src.innerHTML.trim() || '<br>';
+  dst.style.background = ''; dst.style.backgroundColor = src.style.backgroundColor;
+  if (src.style.verticalAlign) dst.style.verticalAlign = src.style.verticalAlign;
+}
+
+/** Dán vùng ô src vào bảng đang chứa con trỏ/các ô đang chọn như Word. Trả về các ô vừa nhận nội dung; null = để dán như thường.
+ *  - đang chọn nhiều ô: ghi đè từ ô góc trên trái; vùng chọn là bội số của vùng chép thì lặp lại cho kín
+ *  - chỉ có con trỏ: chép trọn hàng → chèn thành hàng mới phía trên; chép một phần → ghi đè từ ô có con trỏ
+ *  - thiếu hàng/cột thì bảng đích được thêm cho đủ */
+export function pasteCells(src: HTMLTableElement, sel: Cell[], caret: Cell | null): Cell[] | null {
+  const at = sel[0] ?? caret; if (!at) return null;
+  const own = src.dataset.poCells; // chép từ P.Office: 'rows' = trọn hàng, 'part' = một phần
+  const t = tableOf(at);
+  const s = gridOf(src);
+  const sr = s.grid.length, sc = Math.max(0, ...s.grid.map((g) => g.length));
+  if (!sr || !sc) return null;
+  if (!sel.length) {
+    if (own === 'rows') {
+      const n = colCount(t); if (sc > n) return null;
+      const from = rowsOf(t).indexOf(at.parentElement as HTMLTableRowElement); if (from < 0) return null;
+      const g = gridOf(t).grid[from]; // hàng nằm giữa một ô gộp dọc: chèn hàng sẽ cắt ô gộp → ghi đè thay vì chèn
+      if (g.every((c) => c.parentElement === at.parentElement) && s.grid.every((r) => new Set(r).size === sc)) {
+        const out: Cell[] = [];
+        s.grid.forEach((r, i) => {
+          const tr = insertRowAt(t, from + i, from + i);
+          Array.from(tr.cells).forEach((c, k) => { delete c.dataset.hdr; if (r[k]) fillCell(c, r[k]); else c.innerHTML = '<br>'; out.push(c); });
+        });
+        return out;
+      }
+    }
+    // chép từ chương trình khác: chỉ ghi đè khi các ô đích đang trống, không thì dán như thường
+    if (!own) {
+      const d = gridOf(t), p = d.pos.get(at)!;
+      for (let r = 0; r < sr; r++) for (let c = 0; c < sc; c++) { const x = d.grid[p.r0 + r]?.[p.c0 + c]; if (x && !isBlank(x)) return null; }
+    }
+  }
+  const d0 = gridOf(t);
+  const box = (sel.length ? sel : [at]).map((c) => d0.pos.get(c)).filter((p) => !!p);
+  if (!box.length) return null;
+  const R0 = Math.min(...box.map((p) => p!.r0)), C0 = Math.min(...box.map((p) => p!.c0));
+  const H = Math.max(...box.map((p) => p!.r1)) - R0 + 1, Wd = Math.max(...box.map((p) => p!.c1)) - C0 + 1;
+  const tile = sel.length > 0 && H % sr === 0 && Wd % sc === 0;
+  const nr = tile ? H : sr, nc = tile ? Wd : sc;
+  while (rowsOf(t).length < R0 + nr) insertRowAt(t, rowsOf(t).length);
+  for (let n = colCount(t); n < C0 + nc; n++) insertColAt(t, n);
+  const d = gridOf(t);
+  const done = new Set<Cell>(), used = new Set<string>();
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+    const x = d.grid[R0 + r]?.[C0 + c], y = s.grid[r % sr]?.[c % sc];
+    if (!x || !y || done.has(x)) continue;
+    const yp = s.pos.get(y)!, key = `${r - (r % sr) + yp.r0},${c - (c % sc) + yp.c0}`;
+    done.add(x);
+    if (used.has(key)) { x.innerHTML = '<br>'; continue; } // phần còn lại của ô gộp ở vùng chép
+    used.add(key); fillCell(x, y);
+  }
+  return [...done];
 }

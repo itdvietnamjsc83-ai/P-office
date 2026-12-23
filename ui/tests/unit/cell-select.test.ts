@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Chọn ô bảng như Word (góp ý 23/12/2026): vùng chữ nhật có ô gộp, đi theo mũi tên, trọn hàng/cột, bảng chép ra bộ nhớ tạm */
 import { describe, it, expect } from 'vitest';
-import { cellPair, cellRect, cellsToClip, clearCell, stepCell, wholeLines } from '../../src/apps/writer/cell-select';
+import { cellPair, cellRect, cellsToClip, clearCell, clipTable, pasteCells, stepCell, wholeLines } from '../../src/apps/writer/cell-select';
 
 const make = () => {
   document.body.innerHTML = '<table><tbody><tr><td id="a">a</td><td id="b" colspan="2">b</td></tr>'
@@ -46,5 +46,31 @@ describe('chọn ô bảng', () => {
     $('d').innerHTML = '<p style="text-align:center">1</p><p>2</p>';
     clearCell($('d'));
     expect($('d').innerHTML).toBe('<p style="text-align:center"><br></p>');
+  });
+  const grid = (rows: string[]) => `<table><tbody>${rows.map((r) => '<tr>' + r.split(' ').map((x) => `<td>${x === '.' ? '<br>' : x}</td>`).join('') + '</tr>').join('')}</tbody></table>`;
+  const put = (rows: string[]) => { document.body.innerHTML = grid(rows); return document.querySelector('table')!; };
+  const txt = (t: HTMLTableElement) => Array.from(t.rows).map((r) => Array.from(r.cells).map((c) => c.textContent || '.').join(' '));
+  const clip = (rows: string[], kind?: string) => { const t = clipTable(grid(rows))!; if (kind) t.dataset.poCells = kind; return t; };
+  it('dán một phần: ghi đè từ ô có con trỏ, thiếu hàng/cột thì thêm', () => {
+    const t = put(['1 2 3', '4 5 6']);
+    expect(pasteCells(clip(['a b', 'c d'], 'part'), [], t.rows[1].cells[2])!.length).toBe(4);
+    expect(txt(t)).toEqual(['1 2 3 .', '4 5 a b', '. . c d']);
+  });
+  it('dán trọn hàng: chèn hàng mới phía trên, không mất nội dung cũ', () => {
+    const t = put(['1 2 3', '4 5 6']);
+    pasteCells(clip(['a b c'], 'rows'), [], t.rows[1].cells[0]);
+    expect(txt(t)).toEqual(['1 2 3', 'a b c', '4 5 6']);
+  });
+  it('dán vào các ô đang chọn: lặp cho kín vùng khi là bội số', () => {
+    const t = put(['1 2 3', '4 5 6']);
+    pasteCells(clip(['x'], 'part'), [t.rows[0].cells[0], t.rows[0].cells[1], t.rows[1].cells[0], t.rows[1].cells[1]], null);
+    expect(txt(t)).toEqual(['x x 3', 'x x 6']);
+  });
+  it('chép từ chương trình khác: chỉ ghi đè ô trống; có chữ ngoài bảng thì không coi là vùng ô', () => {
+    const t = put(['1 . .', '4 . .']);
+    expect(pasteCells(clip(['a b']), [], t.rows[0].cells[0])).toBeNull();
+    pasteCells(clip(['a b', 'c d']), [], t.rows[0].cells[1]);
+    expect(txt(t)).toEqual(['1 a b', '4 c d']);
+    expect(clipTable('<p>x</p>' + grid(['a']))).toBeNull();
   });
 });
