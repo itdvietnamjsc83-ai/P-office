@@ -278,6 +278,8 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .view-read .page tr, .cols tr { break-inside: avoid; }
 .view-read .page img, .view-read .page svg, .view-read .page .chart, .view-read .page .shape, .view-read .page .textbox, .view-read .page figure,
 .cols img, .cols svg, .cols .chart, .cols .shape, .cols .textbox, .cols figure { max-width: 100%; height: auto; box-sizing: border-box; }
+/* đoạn vắt qua trang chẵn/lẻ lề đối xứng được nới rộng thêm --mird (layout.ts mirrorBlocks): ảnh vẫn chỉ rộng bằng vùng chữ thật */
+[data-mirw] img[style*="max-width"] { max-width: calc(100% - var(--mird, 0px)) !important; }
 .view-read .page .chart svg, .cols .chart svg { width: 100%; }
 .view-read .hdr, .view-read .ftr, .view-read .sec-tag { display: none; }
 .read-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); display: flex; gap: 8px; align-items: center; padding: 6px 10px; z-index: 10; }
@@ -658,6 +660,12 @@ body.dlg-dragging iframe { pointer-events: none; }
 /* đầu/chân trang chỉ có nội dung ở ô trái (đoạn Word thường: ảnh logo rộng cả trang): ô trái chiếm cả bề ngang như đoạn văn của Word */
 .hf:not(.hf-mode):has(> .s1:empty):has(> .s2:empty) > .s0 { grid-column: 1 / -1; }
 .hf:not(.hf-mode):has(> .s1:empty):has(> .s2:empty) > :is(.s1, .s2) { display: none; }
+/* ô giữa trống, ô phải có nội dung (dòng dài bên trái + số trang bên phải): ô trái dùng hết phần còn lại như đoạn có tab phải của Word */
+.hf:not(.hf-mode):has(> .s1:empty):not(:has(> .s2:empty)):has(.hl) { grid-template-columns: 1fr 0 auto; }
+.hf .slot .hl { margin: 0; min-height: 1lh; }
+/* dòng căn đều một dòng của đầu/chân trang đọc từ tệp Word (Writer.tsx fitHfLines): đo ở dạng một dòng; vừa – kể cả sau khi co khoảng
+   trắng như Word – thì giữ một dòng (mức co đặt bằng quy tắc theo data-jfc), không vừa (data-jfc="w") thì xuống dòng như thường */
+.hf .slot .hl[style*="justify"]:not([data-jfc="w"]) { white-space: pre; }
 .hf.hdr.st-line { border-bottom: 1px solid #94a3b8; padding-bottom: 2px; }
 .hf.ftr.st-line { border-top: 1px solid #94a3b8; padding-top: 2px; }
 .hf.st-band { background: var(--bandc); color: #fff; padding: 3px 8px; border-radius: 2px; }

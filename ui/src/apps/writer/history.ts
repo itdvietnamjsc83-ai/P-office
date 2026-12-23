@@ -33,8 +33,14 @@ function cleanClone(el: Element): Element {
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
-    if (x.dataset?.mirw !== undefined) { x.style.width = ''; delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
+    if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
     if (x.dataset?.mirk !== undefined) delete x.dataset.mirk;
+    // bề rộng dấu tab (layoutTabs) và thụt đầu dòng của đoạn trống có số (markBlankNumbered) – tính lại mỗi lần chia trang; để lại thì lần
+    // chia trang nào lệch 1/64 px cũng thành "đã sửa" (thêm bước Hoàn tác thừa, Hoàn tác thay cả những khối không ai sửa)
+    if (x.classList?.contains('tabst') && x.style?.width) x.style.width = '';
+    if (x.hasAttribute?.('data-blank')) { x.removeAttribute('data-blank'); x.style?.removeProperty('--bti'); }
+    // dòng mục lục: thứ tự đề mục/đoạn đích (fillToc đánh lại mỗi lần chia trang) – thêm một đoạn ở đâu đó là đổi cả loạt
+    if (x.dataset?.hi !== undefined && x.classList?.contains('toc-row')) delete x.dataset.hi;
     if (x.style) {
       if (x.classList?.contains('brk')) x.style.height = '';
       // hình nổi: vị trí do placeShapes tính từ neo (data-anc) sau mỗi lần chia trang → không phải nội dung
@@ -45,6 +51,10 @@ function cleanClone(el: Element): Element {
         for (const k of ['--oml', '--omr', '--sx', '--sw', '--spw']) x.style.removeProperty(k);
         delete x.dataset.sx; delete x.dataset.cml; delete x.dataset.cmr;
       }
+      // thuộc tính style viết theo một dạng duy nhất: trình duyệt viết lại (thêm dấu cách, rút gọn calc) ngay khi bố cục chạm vào một
+      // thuộc tính bất kỳ, nên cùng một nội dung có thể có hai dạng chữ khác nhau
+      const st0 = x.getAttribute('style');
+      if (st0) { const st1 = x.style.cssText; if (st1 !== st0) x.setAttribute('style', st1); }
       if (x.getAttribute('style') === '') x.removeAttribute('style');
     }
     // trường trộn thư đang xem trước giá trị người nhận → bản chụp luôn là «Tên»
@@ -260,15 +270,33 @@ export class DocHistory {
         while (p < have.length && p < want.length && have[p] === want[p]) p++;
         let q = 0;
         while (q < have.length - p && q < want.length - p && have[have.length - 1 - q] === want[want.length - 1 - q]) q++;
-        for (let i = p; i < nodes.length - q; i++) nodes[i].parentNode?.removeChild(nodes[i]);
-        const ref = q > 0 ? nodes[nodes.length - q] : p > 0 ? nodes[p - 1].nextSibling : root.firstChild;
-        const mid = want.slice(p, want.length - q);
-        if (mid.length) {
+        // phần giữa: chỉ thay những khối thật sự khác. Một bước có thể gồm hai chỗ sửa cách xa nhau (đoạn vừa gõ + số trang trong mục lục
+        // tự cập nhật): thay cả dải ở giữa thì hàng trăm khối không ai sửa bị dựng lại và phải chia trang lại từ đầu dải
+        const hEnd = have.length - q, wEnd = want.length - q;
+        const put = (html: string[], ref: Node | null): Node | null => {
+          if (!html.length) return null;
           const t = document.createElement('template');
-          t.innerHTML = mid.join('');
+          t.innerHTML = html.join('');
           const fresh = Array.from(t.content.childNodes);
-          if (fresh.length === mid.length) fresh.forEach((n, i) => { if (n.nodeType === 1) this.cache.set(n as Element, mid[i]); });
+          if (fresh.length === html.length) fresh.forEach((n, k) => { if (n.nodeType === 1) this.cache.set(n as Element, html[k]); });
           root.insertBefore(t.content, ref && ref.parentNode === root ? ref : null);
+          return fresh[fresh.length - 1] ?? null;
+        };
+        const tail: Node | null = q > 0 ? nodes[hEnd] : null;
+        let i = p, j = p;
+        let anchor: Node | null = p > 0 ? nodes[p - 1] : null; // khối cuối cùng đã yên vị phía trước chỗ đang xét
+        while (i < hEnd || j < wEnd) {
+          if (i < hEnd && j < wEnd && have[i] === want[j]) { anchor = nodes[i]; i++; j++; continue; }
+          // đoạn lệch ngắn nhất tới chỗ hai bên lại trùng nhau (nhìn trước tối đa 64 khối mỗi bên)
+          let di = hEnd - i, dj = wEnd - j, found = false;
+          for (let d = 1; d <= 128 && !found; d++) for (let a = Math.max(0, d - 64); a <= Math.min(d, 64) && !found; a++) {
+            const b2 = d - a;
+            if (i + a < hEnd && j + b2 < wEnd && have[i + a] === want[j + b2]) { di = a; dj = b2; found = true; }
+          }
+          for (let k = i; k < i + di; k++) nodes[k].parentNode?.removeChild(nodes[k]);
+          const ref: Node | null = i + di < hEnd ? nodes[i + di] : tail ?? (anchor ? anchor.nextSibling : root.firstChild);
+          anchor = put(want.slice(j, j + dj), ref) ?? anchor;
+          i += di; j += dj;
         }
       });
       this.mo.takeRecords();
