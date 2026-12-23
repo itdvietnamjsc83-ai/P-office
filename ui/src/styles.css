@@ -2548,3 +2548,15 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .ed span[data-wsr] { line-height: 0; }
 /* đoạn trống cuối ô có w:hideMark không chiếm chỗ (layout.ts markHiddenMarks) */
 .ed td > p[data-hmz], .ed th > p[data-hmz] { height: 0; min-height: 0; margin: 0 !important; padding: 0; overflow: hidden; line-height: 0 !important; }
+
+/* Chú thích cuối trang ở chân từng trang (như Word): vạch ngăn dài 2 inch + chú thích cỡ Footnote Text, giãn dòng đơn */
+.fn-area { position: absolute; pointer-events: auto; font-family: var(--bfont, 'Times New Roman'), serif; color: #000; }
+.fn-area.fn-meas { visibility: hidden; pointer-events: none; left: -99999px; top: 0; }
+.fn-sep { position: relative; }
+.fn-sep::after { content: ''; position: absolute; left: 0; top: 50%; width: min(2in, 100%); border-top: 0.75pt solid #000; }
+.fn-note { font-size: var(--fnsz, 10pt); line-height: var(--lhf, 1.15); text-align: var(--palign, left); white-space: pre-wrap; overflow-wrap: break-word; outline: none; cursor: text; }
+.fn-note sup { line-height: 0; }
+.pp-mode .fn-area { pointer-events: none; }
+/* số tham chiếu hiện theo trang (đánh lại mỗi trang, kiểu * † ‡): chữ gốc giữ số thứ tự trong tài liệu, số hiện lấy từ data-fl */
+.ed sup.fnref[data-fl] { font-size: 0; }
+.ed sup.fnref[data-fl]::after { content: attr(data-fl); }

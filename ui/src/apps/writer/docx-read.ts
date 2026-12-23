@@ -20,7 +20,7 @@ import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
-  type DocComment, type DocxFile, type HF, type HFAll, type Rel, type Slots,
+  type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type Rel, type Slots,
   BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, W_NS, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
 } from './docx-common';
 
@@ -1761,14 +1761,27 @@ function setupFrom(sect: Element | null, settings: Element | null): PageSetup {
 }
 
 /* ---------- chú thích, nhận xét ---------- */
+/** Tùy chọn chú thích cuối trang: w:footnotePr ở settings.xml (mặc định) và ở từng w:sectPr; cỡ chữ của kiểu Footnote Text */
+function fnOptsOf(c: Ctx, settings: Element | null | undefined, body: Element | null | undefined): FnOpts {
+  const rs = (v?: string | null) => (v === 'eachPage' ? 'page' as const : v === 'eachSect' ? 'sect' as const : v === 'continuous' ? 'cont' as const : undefined);
+  const pr = (host: Element | null | undefined) => {
+    const f = host ? Array.from(host.children).find((e) => e.localName === 'footnotePr') : undefined;
+    return { fmt: at(kid(f ?? null, 'numFmt'), 'val') ?? undefined, restart: rs(at(kid(f ?? null, 'numRestart'), 'val')) };
+  };
+  const d = pr(settings);
+  let half = 0;
+  for (const st of chain(c, 'FootnoteText')) { const v = atn(kid(st.rPr, 'sz'), 'val'); if (v) half = v; }
+  const secs = (body ? Array.from(body.getElementsByTagNameNS('*', 'sectPr')) : []).map((sp) => pr(sp));
+  return { size: half ? half / 2 : 10, fmt: d.fmt ?? 'decimal', restart: d.restart ?? 'cont', secs };
+}
 function loadNotes(xml: string | undefined, tag: string): Map<string, string> {
   const m = new Map<string, string>();
   if (!xml) return m;
   const d = parseXml(xml);
   for (const n of kids(d.documentElement, tag)) {
     const type = at(n, 'type'); if (type === 'separator' || type === 'continuationSeparator') continue;
-    const txt = kids(n, 'p').map((p) => Array.from(p.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('')).join('\n').trim();
-    m.set(at(n, 'id') ?? '', txt);
+    const txt = kids(n, 'p').map((p) => Array.from(p.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('')).join('\n').replace(/^\s+/, '').replace(/[ \t]+$/, ''); // đoạn trống cuối chú thích vẫn chiếm một dòng ở chân trang (Word) → giữ dấu xuống dòng cuối
+    m.set(at(n, 'id') ?? '', tag === 'footnote' ? txt : txt.trim());
   }
   return m;
 }
@@ -1954,6 +1967,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   }
   return {
     ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
+    fnOpts: c.fnOrder.length ? fnOptsOf(c, settings, body) : undefined,
     html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,

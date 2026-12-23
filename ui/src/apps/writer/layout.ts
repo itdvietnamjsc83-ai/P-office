@@ -116,6 +116,9 @@ export interface PaginateOpts {
   slot?: number;
   /** tỉ lệ thu phóng giao diện đang đặt cho tài liệu (1 = 100%) – xem exactZoom */
   zoom?: number;
+  /** Chú thích cuối trang đặt ở chân trang như Word: h = chiều cao (px) chú thích của số tham chiếu ref khi dàn theo bề rộng vùng
+   *  chữ của section sec; sep = chiều cao vạch ngăn. Dòng chứa số tham chiếu chỉ ở lại trang khi còn đủ chỗ cho cả chú thích của nó. */
+  fn?: { h: (ref: HTMLElement, sec: number) => number; sep: number };
   /** Chia trang lại từng phần (tài liệu dài): khối cấp cao đầu tiên bị sửa từ lần chia trang trước (lề, khổ giấy, đầu/chân trang
    *  không đổi). Chỉ chia lại từ trang trước trang có khối đó, tới khối đầu tiên vẫn bắt đầu một trang như cũ (sau dấu ngắt
    *  trang, đề mục sang trang mới, khối bị đẩy sang trang) – phần sau giữ nguyên, chỉ dời đúng số trang chênh lệch. */
@@ -627,6 +630,9 @@ export function pageGeo(o: Pick<PaginateOpts, 'pageH' | 'secs' | 'slot'>, starts
   };
   return { sec, h, top, at, uniform: false };
 }
+/** chú thích cuối trang: trang chứa từng số tham chiếu (sup.fnref) theo lần chia trang gần nhất – vùng chú thích ở chân trang nào */
+const FN_PG = new WeakMap<HTMLElement, Map<HTMLElement, number>>();
+export const fnPageMap = (ed: HTMLElement): Map<HTMLElement, number> => FN_PG.get(ed) ?? new Map();
 /** kết quả lần chia trang trước của từng vùng soạn thảo: khối bắt đầu trang → số trang; số trang; trang đầu từng section */
 const LAST = new WeakMap<HTMLElement, { start: Map<HTMLElement, number>; n: number; starts: SecStart[] }>();
 /** trang đầu của từng section ở lần chia trang gần nhất (vẽ trang đúng khổ, đầu/chân trang theo section) */
@@ -1016,7 +1022,32 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   let G = pageGeo(o, starts);
   const Tsec = (pg: number, sec: number) => o.topAt?.(pg, sec) ?? o.secs?.[sec]?.t ?? o.top;
   const Bsec = (pg: number, sec: number) => o.bottomAt?.(pg, sec) ?? o.secs?.[sec]?.b ?? o.bottom;
-  const T = (pg: number) => Tsec(pg, G.sec(pg)), B = (pg: number) => Bsec(pg, G.sec(pg));
+  // Chú thích cuối trang: chỗ chừa ở chân trang pg = vạch ngăn + chú thích của các số tham chiếu đã xếp vào trang đó. Lớn dần khi
+  // các dòng phía trên được nhận vào trang (B đọc lúc dùng) – dòng/hàng có số tham chiếu chỉ ở lại khi còn đủ chỗ cho chú thích của nó
+  const fnRefs: HTMLElement[] = o.fn && !composing ? Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')) : [];
+  const fnOn = fnRefs.length > 0;
+  const fnOld = FN_PG.get(ed) ?? new Map<HTMLElement, number>();
+  const fnPg = new Map<HTMLElement, number>(), fnAt = new Map<number, Map<HTMLElement, number>>();
+  // − FN_SLACK: dòng thân bài vừa khít trên vạch ngăn thì Word vẫn giữ (E-HSMT trang 9: còn dư 0,3 px theo số đo của Word, trong khi
+  // dòng của trình duyệt dồn thấp hơn ~0,5 px ở cuối trang)
+  const FN_SLACK = 0.5;
+  const fnRes = (pg: number) => { const m = fnAt.get(pg); if (!m || !m.size) return 0; let s = o.fn!.sep - FN_SLACK; for (const v of m.values()) s += v; return s; };
+  const fnPut = (r: HTMLElement, pg: number) => {
+    const old = fnPg.get(r);
+    if (old === pg) return;
+    if (old !== undefined) fnAt.get(old)?.delete(r);
+    fnPg.set(r, pg);
+    let m = fnAt.get(pg); if (!m) fnAt.set(pg, (m = new Map()));
+    m.set(r, o.fn!.h(r, G.sec(pg)));
+  };
+  /** chỗ phải chừa THÊM ở trang pg nếu các số tham chiếu rs cùng nằm trên trang đó */
+  const fnNeed = (rs: HTMLElement[], pg: number) => {
+    let s = 0; for (const r of rs) if (fnPg.get(r) !== pg) s += o.fn!.h(r, G.sec(pg));
+    return s > 0 && !fnAt.get(pg)?.size ? s + o.fn!.sep : s;
+  };
+  const NO_REFS: HTMLElement[] = [];
+  const fnOf = (el: HTMLElement): HTMLElement[] => (fnOn && el.querySelector('sup.fnref') ? Array.from(el.querySelectorAll<HTMLElement>('sup.fnref')) : NO_REFS);
+  const T = (pg: number) => Tsec(pg, G.sec(pg)), B = (pg: number) => Bsec(pg, G.sec(pg)) + (fnOn ? fnRes(pg) : 0);
   const usable = (pg: number) => G.h(pg) - T(pg) - B(pg);
   /** section sec bắt đầu ở trang pg (bỏ các mốc cũ từ section đó trở đi) */
   const startSec = (pg: number, sec: number) => { starts = starts.filter((x) => x.sec < sec && x.pg < pg).concat({ pg, sec }); G = pageGeo(o, starts); };
@@ -1067,6 +1098,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   if (incr && i0 > 0) {
     let before = 0; for (let k = 0; k < i0; k++) if (secIdx.has(blocks[k])) before++;
     starts = oldStarts.filter((x) => x.sec <= before); G = pageGeo(o, starts);
+  }
+  // chia lại từng phần: số tham chiếu ở các khối phía trên chỗ chia lại giữ trang cũ
+  const fnBlk = new Map<HTMLElement, number>();
+  if (fnOn) {
+    const idx = new Map(blocks.map((b, i) => [b, i] as const));
+    for (const r of fnRefs) { let b: HTMLElement | null = r; while (b && b.parentElement !== ed) b = b.parentElement; const i = b ? idx.get(b) : undefined; if (i !== undefined) fnBlk.set(r, i); }
+    if (incr && i0 > 0) for (const r of fnRefs) { const i = fnBlk.get(r), pg = fnOld.get(r); if (i !== undefined && i < i0 && pg !== undefined) fnPut(r, pg); }
   }
   const lateParity = incr ? blocks.map((b, i) => (b.classList.contains('brk') && /^sec-(even|odd)$/.test(b.dataset.brk ?? '') ? i : -1)).filter((i) => i >= 0) : [];
   const cleared = new Set<HTMLElement>(), inner = new Set<HTMLElement>();
@@ -1340,6 +1378,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
     const splitOk = (ri: number) => ri >= hn && rows[ri].dataset.nosplit !== '1' && !spans[ri] && !covered[ri] && !composing;
     const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
+    const rowRefs = fnOn && t.querySelector('sup.fnref') ? rows.map((r) => { const x = fnOf(r); return x.length ? x : null; }) : null;
     const hdrH = hn ? hgt.slice(0, hn).reduce((a, b) => a + b, 0) : 0;
     const pgT = G.at(top0[0] + shift);
     /* Ô gộp dọc căn giữa/căn dưới bắt đầu ở hàng trên và phủ hàng ri, mà hàng ri vừa sang trang sau (hoặc ngắt theo dòng): Word căn nội
@@ -1375,6 +1414,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     for (let ri = 0; ri < rows.length; ri++) {
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
+      // số tham chiếu chú thích trong hàng: xét theo thứ tự đáy dòng chứa nó – còn chỗ cho chú thích thì thuộc trang này, hết thì trang sau
+      const rr = rowRefs?.[ri];
+      if (rr) {
+        const rt = rows[ri].getBoundingClientRect().top;
+        const at = rr.map((r) => ({ r, b: vt + (r.getBoundingClientRect().bottom - rt) / z })).sort((a, b) => a.b - b.b);
+        for (const x of at) { if (x.b <= G.top(pgR) + G.h(pgR) - B(pgR) - fnNeed([x.r], pgR) + 0.5) fnPut(x.r, pgR); else fnPut(x.r, pgR + 1); }
+      }
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
       if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5 - (vb - G.top(pgR) - T(pgR)) * W_DRIFT * 2) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
@@ -1405,6 +1451,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       const target = G.top(pgk + 1) + T(pgk + 1) + hdrH;
       const height = target - vtk;
       if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; if (hn) reps.push({ table: t, hdr, pg: pgk + 1 }); }
+      if (rowRefs) for (let q = k; q <= ri; q++) rowRefs[q]?.forEach((r) => fnPut(r, pgk + 1)); // các hàng vừa sang trang sau: chú thích đi theo
       // hàng sang trang mới mà vẫn cao hơn cả trang (kể cả hàng "không cho ngắt", như Word): ngắt tiếp ngay tại chỗ mới
       if (hgt[k] > usable(pgk + 1) - hdrH + 0.5 && k >= hn && !covered[k] && !composing) splitRow(t, rows[k], pgk + 1, hdrH, hdr);
       ri = k;
@@ -1571,8 +1618,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const ob = objBottom(el);
     if (ob > 0 && !atTop && y + ob > limit + 0.5 && ob <= usable(pg + 1) + 0.5) { pushWhole(); if (splittable(el) && !retried.has(el)) { retried.add(el); i--; } continue; }
     const h = Hh(el) + planTopBottom(el, i, y, pg, limit, atTop);
-    const overflows = y + h > limit + 0.5;
-    if (!overflows) continue;
+    const refs = fnOf(el);
+    // khối có số tham chiếu chú thích: vừa trang khi còn chỗ cho cả các chú thích của nó (limit đã trừ chú thích của các khối trước)
+    const overflows = y + h > limit - (refs.length ? fnNeed(refs, pg) : 0) + 0.5;
+    if (!overflows) { for (const r of refs) fnPut(r, pg); continue; }
     if (!splittable(el)) {
       if (el.tagName === 'TABLE' && !composing) {
         if (splitTable(el as HTMLTableElement)) continue;
@@ -1594,6 +1643,17 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const pid = lines.map((L) => { let n = -1; for (let q = 0; q < items.length && items[q].top <= L.top + 2; q++) n = q; return n; });
     let elTop = y; // mép trên ảo của khối: chỉ dời khi đẩy cả khối (khoảng trống bên trong khối không dời mép trên)
     const pushBlock = () => { const before = shift; pushWhole(); elTop += shift - before; return shift !== before; };
+    // số tham chiếu chú thích theo từng dòng của khối
+    let lineRefs: (HTMLElement[] | undefined)[] | null = null;
+    if (refs.length) {
+      lineRefs = [];
+      for (const r of refs) {
+        const rc = r.getBoundingClientRect(); const mid = ((rc.top + rc.bottom) / 2 - fr.top) / z;
+        let q = lines.findIndex((L) => mid >= L.top - 1 && mid <= L.bottom + 1);
+        if (q < 0) q = lines.findIndex((L) => L.bottom >= mid); if (q < 0) q = lines.length - 1;
+        (lineRefs[q] ??= []).push(r);
+      }
+    }
     let guard2 = 0, j = 0;
     while (j < lines.length && guard2++ < lines.length * 3 + 50) { // khối dài (mục lục, đoạn nhiều trang) có thể hơn 200 dòng
       const L = lines[j];
@@ -1602,9 +1662,11 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       // tệp BCĐXCT trang 10: dòng còn vừa 0,3 px theo đáy nét chữ vẫn bị Word đẩy sang trang sau)
       const vb = !(lhx > 0 && L.bottom - L.top < lhx) ? vb0 : Math.max(vb0, (vt + vb0) / 2 + lhx / 2);
       const pgL = G.at(vt);
-      const lim = G.top(pgL) + G.h(pgL) - B(pgL);
+      // dòng có số tham chiếu chú thích: phải còn chỗ cho cả chú thích ở chân trang, không thì dòng (cùng chú thích) sang trang sau
+      const lr = lineRefs?.[j];
+      const lim = G.top(pgL) + G.h(pgL) - B(pgL) - (lr ? fnNeed(lr, pgL) : 0);
       // Word: dòng ở lại trang khi đáy nét chữ (đáy hộp dòng của Word – phần giãn dòng nằm phía trên chữ) không quá lề dưới
-      if (!(vb > lim + 0.01 || vt > lim)) { j++; continue; }
+      if (!(vb > lim + 0.01 || vt > lim)) { if (lr) for (const r of lr) fnPut(r, pgL); j++; continue; }
       const k = j;
       const atTopNow = elTop <= G.top(pgL) + T(pgL) + 1;
       // đoạn chứa dòng k: [ps, pe]; tắt kiểm soát dòng mồ côi/góa (w:widowControl 0) thì cho 1 dòng ở lại / 1 dòng sang trang
@@ -1619,6 +1681,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       }
       if (!atTopNow && kk > 0 && h <= usable(pgL + 1) + 0.5 && ancAfterSplit(el, lines[kk])) { if (!pushBlock()) break; j = 0; continue; }
       if (!planSplit(el, lines, kk)) { if (!atTopNow) pushBlock(); break; }
+      if (lineRefs) for (let q = kk; q <= Math.max(k, kk); q++) lineRefs[q]?.forEach((r) => fnPut(r, G.at(lines[q].top + shift))); // dòng vừa sang trang: chú thích đi theo
       j = kk + 1;
     }
   }
@@ -1764,6 +1827,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   { // ghi lại các khối bắt đầu trang (lề đẩy/sau dấu ngắt) → lần chia trang từng phần sau biết điểm hội tụ
     // hội tụ: trang đầu các section phía sau giữ như lần trước, dời đúng số trang chênh lệch
     const cvs = conv as { i: number; d: number; dy: number } | null;
+    if (fnOn && cvs) for (const r of fnRefs) { const i = fnBlk.get(r), pg = fnOld.get(r); if (i !== undefined && i >= cvs.i && pg !== undefined && !fnPg.has(r)) fnPut(r, pg + cvs.d); }
+    if (fnOn || fnOld.size) FN_PG.set(ed, fnPg);
     if (cvs) { const top = starts.length ? starts[starts.length - 1].sec : 0; starts = starts.concat(oldStarts.filter((x) => x.sec > top).map((x) => ({ pg: x.pg + cvs.d, sec: x.sec }))); G = pageGeo(o, starts); }
     const start = new Map<HTMLElement, number>();
     blocks.forEach((b, i) => {

@@ -62,11 +62,16 @@ export interface DocxModel {
   bibPart?: string;
 }
 
+/** Chú thích cuối trang của tệp: cỡ chữ kiểu Footnote Text (pt), kiểu số và chỗ đánh số lại – mặc định của tài liệu và riêng từng
+ *  section (theo thứ tự w:sectPr). restart: 'page' = mỗi trang đánh lại từ 1, 'sect' = mỗi section, 'cont' = liên tục */
+export interface FnOpts { size: number; fmt: string; restart: 'page' | 'sect' | 'cont'; secs: { fmt?: string; restart?: 'page' | 'sect' | 'cont' }[] }
+
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
   defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
   hasCover: boolean;
   numFmts: NumFmt[];
+  fnOpts?: FnOpts;
 }
 
 /* ---------- XML ---------- */
