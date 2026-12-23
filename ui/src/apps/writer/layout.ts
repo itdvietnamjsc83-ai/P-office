@@ -1382,7 +1382,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       (đo trên PDF Word Tập 7: hàng cao tối thiểu 37 pt ở cuối trang còn ~36 pt, dòng đầu vừa mà Word vẫn đẩy cả hàng) */
   const minHNoSplit = (r: HTMLTableRowElement, room: number) => !!r.dataset.hmin && room < +r.dataset.hmin;
   const splitTable = (t: HTMLTableElement): boolean => {
-    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
+    // hàng ẩn (tr.hidr, display:none) không có hộp: tọa độ 0 – không tham gia chia trang
+    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap') && !(r.classList.contains('hidr') && !r.getClientRects().length));
     if (!rows.length) return false;
     // hàng tiêu đề lặp lại: các hàng đầu bảng có mọi ô đánh dấu tiêu đề (w:tblHeader) hoặc nằm trong thead
     let hn = 0; while (hn < rows.length && (rows[hn].parentElement?.tagName === 'THEAD' || (rows[hn].cells.length > 0 && Array.from(rows[hn].cells).every((c) => c.dataset.hdr === '1')))) hn++;

@@ -597,7 +597,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   // Thuộc tính bảng: chữ bao quanh (bảng nổi w:tblpPr), khoảng cách giữa các ô, tự đổi kích thước, văn bản thay thế
   const fd = (tbl.dataset.fd ?? '').split(',').map(Number);
   const [fl, fr, ft, fb] = fd.length === 4 && fd.every((v) => isFinite(v)) ? fd : [180, 180, 0, 0];
-  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}" w:tblpY="1"/>` : '';
+  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}" w:tblpY="${Math.max(1, Math.round(+(tbl.dataset.fy ?? 1)) || 1)}"/>` : '';
   const spPt = st.borderCollapse === 'separate' ? cssLenPt(st.borderSpacing?.split(' ')[0]) : undefined;
   const tblCellSpacing = spPt ? `<w:tblCellSpacing w:w="${Math.round(ptToTw(spPt) / 2)}" w:type="dxa"/>` : '';
   const altXml = (tbl.dataset.altTitle ? `<w:tblCaption w:val="${esc(tbl.dataset.altTitle)}"/>` : '') + (tbl.dataset.altDesc ? `<w:tblDescription w:val="${esc(tbl.dataset.altDesc)}"/>` : '');
@@ -651,7 +651,8 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     const noSplit = tr.getAttribute('data-nosplit') === '1';
     // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
     const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
-    const trPr = isHdr || hPt || noSplit ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="${tr.dataset.hrule === 'exact' ? 'exact' : 'atLeast'}"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
+    const rowHid = tr.classList.contains('hidr'); // hàng ẩn (w:hidden)
+    const trPr = isHdr || hPt || noSplit || rowHid ? `<w:trPr>${noSplit ? '<w:cantSplit/>' : ''}${hPt ? `<w:trHeight w:val="${ptToTw(hPt)}" w:hRule="${tr.dataset.hrule === 'exact' ? 'exact' : 'atLeast'}"/>` : ''}${isHdr ? '<w:tblHeader/>' : ''}${rowHid ? '<w:hidden/>' : ''}</w:trPr>` : '';
     trs.push(keepAs(oxOf(tr, 'r'), `<w:tr>${keepAs(oxOf(tr, 'rp'), trPr)}${tcs.join('')}</w:tr>`));
   });
   out.push(keepAs(oxOf(tbl, 't'), `<w:tbl>${keepAs(oxOf(tbl, 'tp'), tblPr)}${keepAs(oxOf(tbl, 'tg'), tblGrid)}${trs.join('')}</w:tbl>`));
