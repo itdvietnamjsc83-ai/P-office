@@ -159,7 +159,8 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   const shd = kid(rPr, 'shd'); if (shd) { const fill = at(shd, 'fill'); if (fill && fill !== 'auto') css['background-color'] = '#' + fill; }
   const caps = kid(rPr, 'caps'); if (caps) css['text-transform'] = onOff(caps) ? 'uppercase' : 'none';
   const sc = kid(rPr, 'smallCaps'); if (sc) css['font-variant'] = onOff(sc) ? 'small-caps' : 'normal';
-  const sp = atn(kid(rPr, 'spacing'), 'val'); if (sp) css['letter-spacing'] = twToPt(sp) + 'pt';
+  // w:spacing val="0" ghi rõ = bỏ độ co/giãn ký tự của kiểu (E-HSMT: kiểu Sub-Clause Text co 0,2 pt, nhiều khúc chữ đặt lại 0)
+  const sp = atn(kid(rPr, 'spacing'), 'val'); if (sp !== undefined) css['letter-spacing'] = sp ? twToPt(sp) + 'pt' : '0pt';
   // co cặp chữ: Word chỉ co khi bật w:kern (cỡ chữ ≥ ngưỡng); mặc định vùng soạn thảo tắt (styles.css .ed)
   const kn = kid(rPr, 'kern'); if (kn) { const v = atn(kn, 'val') ?? 0; const fs = atn(kid(rPr, 'sz'), 'val'); css['font-kerning'] = v > 0 && (!fs || fs >= v) ? 'normal' : 'none'; }
   const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
@@ -307,6 +308,10 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   for (const s of st) applyPPr(s.pPr, p);
   const styleNum = p.numId;
   styleListInd(c, styleId, styleNum, p.ilvl, p);
+  // Word: đoạn tự tắt đánh số (numId 0) mà kiểu của nó có đánh số (w:numPr trong chuỗi kiểu) → thụt trái/thụt treo của kiểu – chỗ dành
+  // cho số – cũng mất; chỉ còn thụt lề đặt tại đoạn. Đo trên PDF Word E-HSMT: 64 đoạn "13.1. …" gõ số bằng tay, kiểu treo 504 mà mọi
+  // dòng thẳng một mép; trước đây dòng đầu lùi ra ngoài ô 33 px và các dòng sau thụt vào
+  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && st.some((x) => kid(x.pPr, 'numPr'))) { p.css['margin-left'] = '0pt'; p.css['text-indent'] = '0pt'; }
   applyPPr(pPr, p);
   // kiểu người dùng có đánh số trong định nghĩa kiểu (không do đoạn tự đặt) → đánh số theo kiểu của P.Office, không đổi thành danh sách
   // đoạn tự đặt numPr trỏ một w:num khác cùng abstractNum với danh sách của kiểu (Word: Đánh số lại từ đầu) → vẫn đánh số theo kiểu;

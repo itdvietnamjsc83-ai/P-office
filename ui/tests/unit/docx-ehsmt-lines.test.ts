@@ -1,0 +1,90 @@
+/** Quy tắc đọc DOCX rút ra khi so chỗ xuống dòng của E-HSMT với PDF Word (23/12/2026):
+    w:spacing val="0" đặt lại độ co chữ của kiểu; kiểu dựng sẵn bị kiểu tự tạo chiếm mã chuẩn thì đổi mã; numId 0 bỏ thụt lề đánh số của kiểu */
+import { describe, it, expect } from 'vitest';
+import JSZip from 'jszip';
+import { readDocx } from '../../src/apps/writer/docx-read';
+import { writeDocx } from '../../src/apps/writer/docx-write';
+import { styleAliases } from '../../src/apps/writer/style-ids';
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+
+async function makeDocx(styles: string, body: string): Promise<Uint8Array> {
+  const z = new JSZip();
+  z.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  z.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  z.file('word/_rels/document.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  z.file('word/styles.xml', `<?xml version="1.0"?><w:styles ${W}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="28"/></w:rPr></w:style>${styles}</w:styles>`);
+  z.file('word/document.xml', `<?xml version="1.0"?><w:document ${W}><w:body>${body}`
+    + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>');
+  return z.generateAsync({ type: 'uint8array' });
+}
+const dom = (html: string) => { const d = document.createElement('div'); d.innerHTML = html; return d; };
+
+describe('Quy tắc đọc DOCX từ chỗ xuống dòng của E-HSMT', () => {
+  it('w:spacing val="0" ghi ở khúc chữ đặt lại độ co chữ của kiểu; không ghi thì theo kiểu', async () => {
+    const d = await readDocx(await makeDocx(
+      '<w:style w:type="paragraph" w:styleId="Co"><w:name w:val="Sub-Clause Text"/><w:basedOn w:val="Normal"/><w:rPr><w:spacing w:val="-4"/></w:rPr></w:style>',
+      '<w:p><w:pPr><w:pStyle w:val="Co"/></w:pPr><w:r><w:t xml:space="preserve">theo kiểu </w:t></w:r><w:r><w:rPr><w:spacing w:val="0"/></w:rPr><w:t>đặt lại</w:t></w:r><w:r><w:rPr><w:spacing w:val="10"/></w:rPr><w:t>giãn</w:t></w:r></w:p>'));
+    const spans = Array.from(dom(d.html).querySelectorAll<HTMLElement>('p span')).filter((s) => s.style.letterSpacing);
+    const by = (t: string) => spans.find((s) => s.textContent === t)?.style.letterSpacing;
+    expect(by('đặt lại')).toBe('0pt');
+    expect(by('giãn')).toBe('0.5pt');
+    expect(spans.some((s) => s.textContent === 'theo kiểu ')).toBe(false);
+  });
+
+  it('kiểu dựng sẵn mang mã lạ, mã chuẩn bị kiểu tự tạo chiếm: hai kiểu đổi mã cho nhau', () => {
+    const m = styleAliases([{ id: 'Normal', name: 'Normal' }, { id: 'Heading3', name: '*Heading 3' }, { id: 'Heading30', name: 'heading 3' }, { id: 'Heading1', name: 'heading 1' }]);
+    expect(m.get('Heading30')).toBe('Heading3');
+    expect(m.get('Heading3')).toBe('Heading30');
+    expect(m.has('Heading1')).toBe(false);
+    // phép đổi là song ánh: không hai mã nào cùng về một mã
+    expect(new Set(m.values()).size).toBe(m.size);
+    // mã chuẩn thuộc một kiểu dựng sẵn khác thì không đổi
+    const k = styleAliases([{ id: 'Heading2', name: 'heading 2' }, { id: 'H2x', name: 'heading 2' }]);
+    expect(k.has('H2x')).toBe(false);
+    // mã chuẩn còn trống: đổi một chiều như trước
+    const f = styleAliases([{ id: 'berschrift1', name: 'heading 1' }]);
+    expect(f.get('berschrift1')).toBe('Heading1');
+  });
+
+  it('hai kiểu đổi mã: lưu lại, đoạn không sửa lẫn đoạn đã sửa vẫn trỏ đúng kiểu của tệp', async () => {
+    const st = '<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="*Heading 3"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/></w:rPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Heading30"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>';
+    const d = await readDocx(await makeDocx(st,
+      '<w:p><w:pPr><w:pStyle w:val="Heading30"/></w:pPr><w:r><w:t>Đề mục cấp ba</w:t></w:r></w:p>'
+      + '<w:p><w:pPr><w:pStyle w:val="Heading30"/></w:pPr><w:r><w:t>Đề mục sẽ sửa</w:t></w:r></w:p>'
+      + '<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr><w:r><w:t>Đoạn kiểu tự tạo</w:t></w:r></w:p>'));
+    const ed = dom(d.html);
+    expect(ed.querySelectorAll('h3').length).toBe(2); // kiểu dựng sẵn "heading 3" là đề mục cấp 3 dù mã trong tệp là Heading30
+    const ref = async (m: typeof d) => {
+      const z = await JSZip.loadAsync(await writeDocx(m));
+      const x = await z.file('word/document.xml')!.async('string');
+      const sx = await z.file('word/styles.xml')!.async('string');
+      return { ps: Array.from(x.matchAll(/<w:pStyle w:val="([^"]+)"/g)).map((k) => k[1]), names: Object.fromEntries(Array.from(sx.matchAll(/w:styleId="([^"]+)"[^>]*><w:name w:val="([^"]+)"/g)).map((k) => [k[1], k[2]])) };
+    };
+    const same = await ref(d);
+    expect(same.ps).toEqual(['Heading30', 'Heading30', 'Heading3']);
+    expect(same.names.Heading30).toBe('heading 3');
+    expect(same.names.Heading3).toBe('*Heading 3');
+    const edited = await ref({ ...d, html: d.html.replace('Đề mục sẽ sửa', 'Đề mục đã sửa') });
+    expect(edited.ps).toEqual(['Heading30', 'Heading30', 'Heading3']);
+  });
+
+  it('đoạn tắt đánh số (numId 0) của kiểu có đánh số: bỏ thụt trái/thụt treo của kiểu, giữ thụt lề đặt tại đoạn', async () => {
+    const st = '<w:style w:type="paragraph" w:styleId="So"><w:name w:val="Sub-Clause Text"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr><w:ind w:left="504" w:hanging="504"/></w:pPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Thut"><w:name w:val="Thụt thường"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="504" w:hanging="504"/></w:pPr></w:style>';
+    const d = await readDocx(await makeDocx(st,
+      '<w:p><w:pPr><w:pStyle w:val="So"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>13.1. gõ số bằng tay</w:t></w:r></w:p>'
+      + '<w:p><w:pPr><w:pStyle w:val="So"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr><w:ind w:left="58"/></w:pPr><w:r><w:t>13.2. có thụt riêng</w:t></w:r></w:p>'
+      + '<w:p><w:pPr><w:pStyle w:val="Thut"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>kiểu không đánh số</w:t></w:r></w:p>'));
+    const [a, b, c] = Array.from(dom(d.html).querySelectorAll<HTMLElement>('p'));
+    const px = (v: string) => parseFloat(v) || 0;
+    expect(px(a.style.marginLeft)).toBe(0);
+    expect(px(a.style.textIndent)).toBe(0);
+    expect(a.style.marginLeft || b.style.marginLeft).toBeTruthy();
+    expect(b.style.marginLeft).toBe('2.9pt');
+    expect(px(b.style.textIndent)).toBe(0);
+    // kiểu không có đánh số: thụt treo của kiểu giữ nguyên (không bị đặt lại 0 tại đoạn)
+    expect(c.style.textIndent).not.toBe('0pt');
+  });
+});

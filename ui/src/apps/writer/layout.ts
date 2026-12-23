@@ -639,6 +639,8 @@ const LAST = new WeakMap<HTMLElement, { start: Map<HTMLElement, number>; n: numb
 export const lastSecStarts = (ed: HTMLElement): SecStart[] => LAST.get(ed)?.starts ?? [{ pg: 0, sec: 0 }];
 /** dòng của Word cao hơn dòng của trình duyệt ~0,01 px (đo trên PDF Word): độ dồn theo px tính từ lề trên – chỉ dùng cho dòng trong ô bảng */
 const W_DRIFT = 0.0006;
+/** phần dồn tối đa tính theo số hàng của bảng đã nằm trên trang (px mỗi hàng) – xem splitRow */
+const ROW_DRIFT = 0.12;
 /** w:contextualSpacing của kiểu riêng (data-csp = tên kiểu): bỏ khoảng cách chỉ giữa hai đoạn cùng kiểu – sinh luật CSS theo các kiểu có trong tài liệu */
 let cspKeys = '';
 /** phần tử khớp sel trong các khối gốc (kể cả chính khối gốc), theo thứ tự tài liệu; roots trống = cả root */
@@ -894,6 +896,7 @@ function jbWords(el: HTMLElement): JWord[] | null {
     const t = n as Text, s = t.data;
     if (!s) continue;
     const cs = getComputedStyle(t.parentElement!);
+    const fnl = t.parentElement!.closest<HTMLElement>('sup.fnref[data-fl]');
     const re = /[^ ]+| +/g; let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       if (m[0][0] === ' ') { lastSp = { node: t, off: m.index + m[0].length - 1 }; prevSpace = true; cur = null; continue; }
@@ -902,7 +905,13 @@ function jbWords(el: HTMLElement): JWord[] | null {
         if (k < w.length && !jbBreak(w[k - 1], w[k])) continue;
         const from = m.index + st, len = k - st; st = k;
         rg.setStart(t, from); rg.setEnd(t, from + len);
-        const rs = rg.getClientRects(); if (!rs.length) continue;
+        // số tham chiếu chú thích hiện theo trang (data-fl): chữ gốc cỡ 0, số hiện là ::after → lấy khung của thẻ sup (gồm cả ::after);
+        // khung cỡ 0 của chữ gốc nằm lệch dòng làm "tư¹" bị coi là sang dòng khác và dòng bị ngắt sớm (E-HSMT trang 31)
+        // (khung của sup cỡ 0 không có chiều cao: lấy đỉnh/đáy theo chữ đứng liền trước nó)
+        const fb = fnl ? fnl.getBoundingClientRect() : null;
+        const pw: JWord | null = cur;
+        const fl: { left: number; right: number; top: number; bottom: number }[] | null = fb ? [{ left: fb.left, right: fb.right, top: pw && !prevSpace ? pw.t : fb.top - 10, bottom: pw && !prevSpace ? pw.b : fb.top + 6 }] : null;
+        const rs: ArrayLike<{ left: number; right: number; top: number; bottom: number }> = fl ?? rg.getClientRects(); if (!rs.length) continue;
         const a = rs[0], z = rs[rs.length - 1];
         if (rs.length > 1 && Math.abs(z.top - a.top) > 2) return null; // chữ dài tự gãy giữa chữ – bỏ qua đoạn
         const c: JWord | null = cur;
@@ -939,14 +948,19 @@ export function fixJustify(el: HTMLElement) {
       if (L.length < 2) continue;
       const X = L[L.length - 1];
       if ((!X.sp && !X.hy) || skip.has('' + i)) continue;
-      const S = jbSpace(X.cs) * z, A = (last ? right : X.r) - L[0].l;
+      // co/giãn ký tự (letter-spacing) áp cả cho dấu cách như Word: kiểu co 0,2 pt thì mỗi dấu cách hẹp đi 0,27 px – không tính thì
+      // phần tràn bị đội lên vài px và chữ cuối dòng bị đưa xuống oan (E-HSMT trang 32)
+      const S = (jbSpace(X.cs) + (parseFloat(X.cs.letterSpacing) || 0)) * z, A = (last ? right : X.r) - L[0].l;
       const sum = L.reduce((a, w) => a + (w.r - w.l), 0);
       const n = L.reduce((a, w, k) => a + (k > 0 && !w.hy ? 1 : 0), 0); // số khoảng trắng của dòng khi giữ chữ cuối
       if (!n) continue;
       const ov = sum + n * S - A;
       // đưa chữ cuối xuống thì dòng thiếu: bề rộng chữ (+ dấu cách trước nó) − phần tràn, chia cho các khoảng trắng còn lại
       const gap = X.r - X.l + (X.hy ? 0 : S) - ov, rest = Math.max(1, X.hy ? n : n - 1);
-      if ((!last || ov > 0) && (ov - (hangP && (X.ec === ',' || X.ec === '.') ? JB_PUNCT * S : 0)) / n > JB_K * gap / rest) {
+      // chữ co ký tự: dấu cách hẹp hơn nên mức co tối đa 25 % của Word cũng nhỏ hơn mức CSS đang cho (25 % dấu cách gốc) → quá mức
+      // đó thì chữ cuối phải xuống dòng (E-HSMT trang 17: "E-|CDNT," co 1,135 px mỗi khoảng trong khi tối đa 1,10)
+      const capOver = S < jbSpace(X.cs) * z - 0.01 && ov / n > 0.25 * S;
+      if ((!last || ov > 0) && (capOver || (ov - (hangP && (X.ec === ',' || X.ec === '.') ? JB_PUNCT * S : 0)) / n > JB_K * gap / rest)) {
         const sp = document.createElement('span');
         if (X.sp) {
           const r = rng(7); r.setStart(X.sp.node, X.sp.off); r.setEnd(X.sp.node, X.sp.off + 1);
@@ -1217,6 +1231,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   /** khối nội dung liền trước trong cùng ô/khối chứa (bỏ qua khối đệm chia trang) */
   const prevBlock = (el: HTMLElement): HTMLElement | null => { let e = el.previousElementSibling as HTMLElement | null; while (e && e.classList.contains('pg-gap')) e = e.previousElementSibling as HTMLElement | null; return e; };
   let rowCut = false; // splitRow vừa chạy có thật sự dời dòng nào sang trang sau không (trả true cũng có thể là "hàng vẫn vừa")
+  /** số hàng của bảng đang chia đã bắt đầu trên trang pg, đứng trên hàng đang xét (splitTable ghi) */
+  const rowPg = { pg: -1, n: 0 };
   const splitRow = (t: HTMLTableElement, row: HTMLTableRowElement, pg0: number, hdrH: number, hdr: HTMLTableRowElement[], force = false, keepFit = false, whole = false): boolean => {
     const grp = ++grpSeq;
     rowCut = false;
@@ -1293,7 +1309,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           let lead = Math.max(0, (lhpx - (L.bottom - L.top)) / 2);
           // dòng của Word cao hơn dòng của trình duyệt ~0,01 px (làm tròn đơn vị nội bộ) → tới cuối trang Word thấp hơn ~0,4 px:
           // trừ phần dồn đó khi xét dòng sát lề dưới (đo trên PDF Word: bảng dài vài chục trang mới khớp từng trang)
-          const wDrift = (vb - G.top(pgL) - T(pgL)) * W_DRIFT;
+          // Phần dồn sinh ra ở ranh giới HÀNG (Word làm tròn chiều cao từng hàng), không phải ở từng dòng: bảng nhiều hàng ngắn thì
+          // cuối trang Word thấp hơn ~0,6–0,8 px (Tập 1 trang 127: 17 hàng), còn ô dài chạy suốt trang thì gần như không lệch (E-HSMT
+          // trang 26: 43 dòng trong 2 hàng, lệch chưa tới 0,1 px – trừ đủ W_DRIFT thì dòng cuối vừa khít bị đẩy oan)
+          const wDrift = Math.min((vb - G.top(pgL) - T(pgL)) * W_DRIFT, (pgL === rowPg.pg ? rowPg.n : 0) * ROW_DRIFT);
           // whole: mọi dòng còn ở trang đầu của hàng đều sang trang sau (hàng nằm trong ô gộp dọc, Word đưa cả hàng sang trang)
           if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : 0) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb]); continue; }
           if (wcOn && j > seg0) {
@@ -1411,6 +1430,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       }
     };
     const tried = new Set<number>(); // hàng đã buộc ngắt một lần: không ngắt lại (vòng lặp quay về hàng đó sẽ không bao giờ dừng)
+    let rowSeen = -1, rowCnt = 0; rowPg.pg = -1; rowPg.n = 0;
     for (let ri = 0; ri < rows.length; ri++) {
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
@@ -1421,6 +1441,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         const at = rr.map((r) => ({ r, b: vt + (r.getBoundingClientRect().bottom - rt) / z })).sort((a, b) => a.b - b.b);
         for (const x of at) { if (x.b <= G.top(pgR) + G.h(pgR) - B(pgR) - fnNeed([x.r], pgR) + 0.5) fnPut(x.r, pgR); else fnPut(x.r, pgR + 1); }
       }
+      if (rowSeen !== ri) { rowSeen = ri; if (rowPg.pg !== pgR) { rowPg.pg = pgR; rowPg.n = 0; rowCnt = 0; } rowPg.n = rowCnt; rowCnt++; }
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
       if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -1 : 0.5 - (vb - G.top(pgR) - T(pgR)) * W_DRIFT * 2) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~1 px
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
@@ -1760,7 +1781,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         const t = n as Text; if (!t.data.trim() || t.parentElement?.closest('.wsh')) continue;
         rr.selectNodeContents(t);
         let rcs = Array.from(rr.getClientRects()).filter((x) => x.height >= 1);
-        if (!rcs.length && t.parentElement) rcs = [t.parentElement.getBoundingClientRect()];
+        // chữ ẩn (display:none) không có khung: bỏ qua – lấy khung rỗng (0,0) của thẻ cha thì "đỉnh dòng" thành số âm, khoảng trống
+        // chia trang bị nới thêm hàng trăm trang (E-HSMT: ô có dấu "(" ẩn ngay sau dòng bị ngắt)
+        if (!rcs.length && t.parentElement) { if (!t.parentElement.getClientRects().length) continue; rcs = [t.parentElement.getBoundingClientRect()]; }
         if (take(rcs, shOf(t))) break;
         continue;
       }
