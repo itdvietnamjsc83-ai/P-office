@@ -670,6 +670,72 @@ export function syncCspRules(root: ParentNode, roots?: HTMLElement[] | null) {
       + `.ed ${U}:has(+ ${U} > ${L}:first-child) > ${L}:last-child${M}`;
   }).join('\n');
 }
+/** Đoạn có w:contextualSpacing đứng cạnh đoạn CÙNG KIỂU không bật tùy chọn đó: Word bỏ cả khoảng cách giữa hai đoạn (khoảng cách sau/trước
+ *  của cả hai bên), không chỉ phần của đoạn bật. Đo trên PDF Word của BC KTKT trang 28: mục "➢ Đề xuất lựa chọn…" (kiểu Normal, bật riêng
+ *  tại đoạn) cách đoạn Normal kế tiếp đúng một dòng, và sát bảng đứng trước (đoạn cuối trong bảng cũng kiểu Normal). Luật CSS sẵn có chỉ
+ *  xử lý hai đoạn cùng bật → đánh dấu data-cspz ("t" bỏ lề trên, "b" bỏ lề dưới) cho đoạn bật và đoạn kề nó. */
+export function markCtxNeighbors(root: ParentNode, roots?: HTMLElement[] | null) {
+  const isPara = (e: Element | null): e is HTMLElement => !!e && /^(P|LI)$/.test(e.tagName);
+  const skip = (e: Element) => e.classList.contains('pg-gap');
+  const lastLeaf = (e: Element | null): [HTMLElement | null, boolean] => {
+    let inTbl = false;
+    for (let n = e; n;) {
+      if (n.tagName === 'TABLE') { const tb = n as HTMLTableElement, r = tb.rows[tb.rows.length - 1], c = r?.cells[r.cells.length - 1]; inTbl = true; n = c?.lastElementChild ?? null; continue; }
+      if (/^(UL|OL)$/.test(n.tagName)) { n = n.lastElementChild; continue; }
+      if (n.tagName === 'LI') { const sub = n.lastElementChild; if (sub && /^(UL|OL)$/.test(sub.tagName)) { n = sub; continue; } }
+      return [isPara(n) ? n : null, inTbl];
+    }
+    return [null, inTbl];
+  };
+  const prevLeaf = (e: HTMLElement): [HTMLElement | null, boolean] => {
+    let n = e.previousElementSibling;
+    while (n && skip(n)) n = n.previousElementSibling;
+    if (n) return lastLeaf(n);
+    const pa = e.parentElement;
+    if (pa && /^(UL|OL)$/.test(pa.tagName)) return pa.parentElement?.tagName === 'LI' ? [pa.parentElement as HTMLElement, false] : prevLeaf(pa);
+    return [null, false];
+  };
+  const firstLeaf = (e: Element | null): [HTMLElement | null, boolean] => {
+    let inTbl = false;
+    for (let n = e; n;) {
+      if (n.tagName === 'TABLE') { inTbl = true; n = (n as HTMLTableElement).rows[0]?.cells[0]?.firstElementChild ?? null; continue; }
+      if (/^(UL|OL)$/.test(n.tagName)) { n = n.firstElementChild; continue; }
+      return [isPara(n) ? n : null, inTbl];
+    }
+    return [null, inTbl];
+  };
+  const nextLeaf = (e: HTMLElement): [HTMLElement | null, boolean] => {
+    if (e.tagName === 'LI') { const sub = e.lastElementChild; if (sub && /^(UL|OL)$/.test(sub.tagName)) return firstLeaf(sub); }
+    for (let cur: HTMLElement | null = e; cur;) {
+      let n = cur.nextElementSibling;
+      while (n && skip(n)) n = n.nextElementSibling;
+      if (n) return firstLeaf(n);
+      const pa: HTMLElement | null = cur.parentElement;
+      if (!pa || !/^(UL|OL|LI)$/.test(pa.tagName)) return [null, false];
+      cur = pa;
+    }
+    return [null, false];
+  };
+  const same = (e: HTMLElement, n: HTMLElement) => {
+    if (n.hasAttribute('data-csp') || n.hasAttribute('data-outline') || n.classList.contains('title') || n.classList.contains('caption')) return false;
+    const k = e.dataset.csp!;
+    return k === '1' ? !n.dataset.ps : n.dataset.ps === k;
+  };
+  const want = new Map<HTMLElement, string>();
+  const add = (e: HTMLElement, f: string) => { const v = want.get(e) ?? ''; if (!v.includes(f)) want.set(e, v + f); };
+  const cands = new Set<HTMLElement>(within(root, roots, '[data-csp]'));
+  const scope = new Set<HTMLElement>(within(root, roots, '[data-cspz]'));
+  if (roots) for (const r of roots) for (const [n] of [prevLeaf(r), nextLeaf(r)]) if (n) { scope.add(n); if (n.hasAttribute('data-csp')) cands.add(n); }
+  for (const e of cands) {
+    if (!isPara(e)) continue;
+    const [pv, pvT] = prevLeaf(e), [nx, nxT] = nextLeaf(e);
+    if (pv) scope.add(pv); if (nx) scope.add(nx);
+    if (pv && same(e, pv)) { add(e, 't'); if (!pvT) add(pv, 'b'); }
+    if (nx && same(e, nx)) { add(e, 'b'); if (!nxT) add(nx, 't'); }
+  }
+  for (const e of scope) if (!want.has(e) && e.hasAttribute('data-cspz') && !(roots && e.hasAttribute('data-csp') && !cands.has(e))) e.removeAttribute('data-cspz');
+  for (const [e, f] of want) { const v = f.split('').sort().join(' '); if (e.getAttribute('data-cspz') !== v) e.setAttribute('data-cspz', v); }
+}
 /** Khúc chữ chỉ gồm dấu cách không tính vào chiều cao dòng (Word): dấu cách cỡ lớn hơn chữ quanh nó (hay gặp khi đoạn mang kiểu cỡ 18
  *  mà chữ đặt riêng cỡ 14, còn sót một dấu cách không đặt cỡ) không làm dòng cao thêm; trình duyệt thì tính hộp của nó.
  *  Đo trên PDF Word của E-HSMT trang 94: dòng chứa dấu cách cỡ 18 vẫn cách đều 23,6 px như các dòng cỡ 14; tính cả hộp thì dòng cao
@@ -1027,6 +1093,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markBlankNumbered(ed, roots);
   markSpaceRuns(ed, roots);
   markHiddenMarks(ed, roots);
+  markCtxNeighbors(ed, roots);
   layoutTabs(ed, null, roots);
   const sel = saveSel(ed);
   within(ed, roots, '[data-jw]').forEach((el) => { if (!el.querySelector('[data-jw]')) fixJustify(el); });
@@ -1393,7 +1460,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     // không ngắt giữa các hàng tiêu đề. Ngay sau hàng tiêu đề thì Word cho ngắt (đề mục "giữ với đoạn sau" + hàng tiêu đề ở cuối
     // trang, trang sau lặp tiêu đề rồi tới hàng 1) – trừ khi bảng đã đứng đầu trang (trang chỉ có hàng tiêu đề)
     const atPageTop = (y: number) => { const pg = G.at(y); return y <= G.top(pg) + T(pg) + 1; };
-    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift) && !(o.compat15 && rows[i].dataset.nosplit === '1'))); // Word 2013+: hàng đầu "không cho ngắt" không vừa: Word đưa cả hàng tiêu đề sang trang
+    // Word 2013+: hàng dữ liệu đầu tiên không ở lại được trang này (không cho ngắt, hoặc cho ngắt nhưng không dòng nào vừa/đoạn 2–3 dòng
+    // không cắt được) thì hàng tiêu đề lặp lại đi theo sang trang sau – không để hàng tiêu đề đứng một mình cuối trang (BC KTKT trang
+    // 53–54: đề mục V.3 và hàng tiêu đề bảng sang trang cùng hàng 1)
+    const okBefore = rows.map((_, i) => i > hn || i === 0 || (i === hn && !atPageTop(Y0(rows[0]) + shift) && !o.compat15));
     const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
     rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
