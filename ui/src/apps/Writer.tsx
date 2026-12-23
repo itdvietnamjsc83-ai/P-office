@@ -74,7 +74,7 @@ import {
   rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCell, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
-import { cellsToClip, clearCell, installCellSelect, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
+import { cellsToClip, clearCell, clipTable, installCellSelect, pasteCells, rowSelCells, syncRowSel, wholeLines } from './writer/cell-select';
 import { TableBorderDialog, TablePropsDialog, applyTableBorders, type TPTab } from './writer/table-props';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
@@ -1401,7 +1401,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const t = e.target as Node;
       if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
       const html = e.clipboardData?.getData('text/html');
-      if (!html || !isOfficeHtml(html)) return;
+      if (!html) return;
+      // vùng ô dán vào bảng: ghi đè từng ô hoặc chèn thành hàng mới, không lồng bảng vào trong ô
+      const an = window.getSelection()?.anchorNode ?? null;
+      const cc = (an?.nodeType === 1 ? (an as Element) : an?.parentElement)?.closest<HTMLTableCellElement>('td, th') ?? null;
+      if (cc && /<table/i.test(html)) {
+        const src = clipTable(isOfficeHtml(html) ? cleanPastedHtml(html) : html);
+        const got = src && pasteCells(src, selectedCells().filter((c) => c.closest('table') === cc.closest('table')), cc);
+        if (got) { e.preventDefault(); markCells(got); afterChangeRef.current(); return; }
+      }
+      if (!isOfficeHtml(html)) return;
       e.preventDefault();
       document.execCommand('insertHTML', false, cleanPastedHtml(html));
     };
