@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import { readDocx } from '../../src/apps/writer/docx-read';
 import { headNumCss } from '../../src/apps/writer/textfmt';
-import { markCtxNeighbors, markTbClear } from '../../src/apps/writer/layout';
+import { markCtxNeighbors, markTbClear, syncCspRules } from '../../src/apps/writer/layout';
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -108,6 +108,15 @@ describe('Trang bìa BC KTKT', () => {
     expect([z('b'), z('c'), z('e')]).toEqual([true, false, false]);
     ed.querySelector('#a')!.remove(); markTbClear(ed);
     expect(z('b')).toBe(false);
+    ed.remove();
+  });
+  it('đoạn thường ngay sau mục cuối của danh sách cùng kiểu bật contextualSpacing không có khoảng cách trên (Phụ lục 3 trang 17)', () => {
+    const ed = dom('<ol><li data-csp="ListParagraph">Đề mục</li></ol><p data-csp="ListParagraph">(Để tham chiếu)</p>');
+    document.body.appendChild(ed);
+    (globalThis as { CSS?: unknown }).CSS ??= { escape: (x: string) => x }; // môi trường kiểm thử không có CSS.escape
+    syncCspRules(ed);
+    const css = document.getElementById('po-csp-rules')!.textContent!;
+    expect(css).toContain('.ed :is(ul,ol):has(> li[data-csp="ListParagraph"]:last-child) + p[data-csp="ListParagraph"]:not([data-push]){margin-top:0!important}');
     ed.remove();
   });
 });

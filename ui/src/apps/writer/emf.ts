@@ -191,8 +191,13 @@ export function emfToSvg(u: Uint8Array): string | null {
         break;
       }
       case 81: { const url = bmpUrl(o, u32(o + 48), u32(o + 52), u32(o + 56), u32(o + 60)); if (url) { image(T, url, i32(o + 24), i32(o + 28), i32(o + 72), i32(o + 76), u32(o + 68)); drawn++; } break; }
-      case 76: case 77: { // BITBLT / STRETCHBLT có ảnh nguồn (không có ảnh = tô mẫu, bỏ qua)
-        const url = bmpUrl(o, u32(o + 84), u32(o + 88), u32(o + 92), u32(o + 96)); if (url) { image(T, url, i32(o + 24), i32(o + 28), i32(o + 32), i32(o + 36), u32(o + 40)); drawn++; } break;
+      case 76: case 77: { // BITBLT / STRETCHBLT
+        const url = bmpUrl(o, u32(o + 84), u32(o + 88), u32(o + 92), u32(o + 96)); const rop = u32(o + 40);
+        if (url) { image(T, url, i32(o + 24), i32(o + 28), i32(o + 32), i32(o + 36), rop); drawn++; break; }
+        // không có ảnh nguồn: PATCOPY = tô hình chữ nhật bằng chổi hiện hành (Excel vẽ nền ô và đường kẻ bảng bằng cách này); BLACKNESS/WHITENESS
+        const fillCol = rop === 0x00f00021 ? dc.brush.color : rop === 0x00000042 ? 'rgb(0,0,0)' : rop === 0x00ff0062 ? 'rgb(255,255,255)' : null;
+        if (fillCol) { const x = i32(o + 24), y = i32(o + 28), w = i32(o + 32), h = i32(o + 36); out.push(`<path d="M${P(T, x, y)}L${P(T, x + w, y)}L${P(T, x + w, y + h)}L${P(T, x, y + h)}Z" fill="${fillCol}" stroke="none"${clipAttr()}/>`); drawn++; }
+        break;
       }
       default: break;
     }

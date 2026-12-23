@@ -666,6 +666,7 @@ export function syncCspRules(root: ParentNode, roots?: HTMLElement[] | null) {
     return `.ed ${B} + ${B}:not([data-push])${T}.ed ${B}:has(+ ${B})${M}`
       + `.ed ${L} > ${U} > ${L}:first-child:not([data-push])${T}.ed ${B} + ${U} > ${L}:first-child:not([data-push])${T}`
       + `.ed ${U}:has(> ${L}:last-child) + ${U} > ${L}:first-child:not([data-push])${T}`
+      + `.ed ${U}:has(> ${L}:last-child) + p${a}:not([data-push])${T}` // đoạn thường ngay sau mục cuối của danh sách cùng kiểu
       + `.ed ${L}:has(+ ${B}) ${U}:last-child > ${L}:last-child${M}.ed ${U}:has(+ ${B}) > ${L}:last-child${M}.ed ${U}:has(+ ${B}) ${U}:last-child > ${L}:last-child${M}`
       + `.ed ${U}:has(+ ${U} > ${L}:first-child) > ${L}:last-child${M}`;
   }).join('\n');
@@ -2195,6 +2196,14 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
         if (rc) { cell.style.width = rc.width / z + 'px'; cell.style.height = rc.height / z + 'px'; cell.style.boxSizing = 'border-box'; }
       });
       body.appendChild(c);
+    }
+    // hàng tiêu đề có ô gộp ngang: bề rộng cột phải theo lưới cột của bảng gốc, không thì bố cục cố định chia đều các cột trong ô gộp
+    // (Phụ lục 3 trang 8–14: hàng tiêu đề lặp lại lệch cột so với thân bảng)
+    const cg0 = Array.from(r.table.children).find((k) => k.tagName === 'COLGROUP');
+    if (cg0) tb.appendChild(cg0.cloneNode(true));
+    else {
+      const full = Array.from(r.table.rows).find((x) => !x.classList.contains('pg-gap') && Array.from(x.cells).every((c) => c.colSpan === 1));
+      if (full && r.hdr.some((x) => Array.from(x.cells).some((c) => c.colSpan > 1))) { const g = document.createElement('colgroup'); Array.from(full.cells).forEach((c) => { const col = document.createElement('col'); col.style.width = c.getBoundingClientRect().width / z + 'px'; g.appendChild(col); }); tb.appendChild(g); }
     }
     tb.appendChild(body);
     const tr = r.table.getBoundingClientRect();

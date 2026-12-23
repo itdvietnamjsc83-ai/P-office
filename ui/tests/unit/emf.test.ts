@@ -65,4 +65,11 @@ describe('EMF → SVG', () => {
     expect(svg).toMatch(/<g mask="url\(#m1\)"><g><image /);
     expect((svg.match(/<image /g) ?? []).length).toBe(3);
   });
+
+  it('BITBLT không có ảnh nguồn với PATCOPY: tô hình chữ nhật bằng chổi (nền ô, đường kẻ bảng Excel)', () => {
+    const blt = (x: number, y: number, w: number, h: number, rop: number) => rec(76, 0, 0, 0, 0, x, y, w, h, rop, 0, 0, { f: 1 }, { f: 0 }, { f: 0 }, { f: 1 }, { f: 0 }, { f: 0 }, 0, 0, 0, 0, 0, 0);
+    const svg = emfToSvg(cat(header(), rec(39, 1, 0, 0x00d4d4d4, 0), rec(37, 1), blt(10, 20, 100, 1, 0x00f00021), blt(0, 0, 5, 5, 0x00aa0029), rec(14, 0, 0, 20)))!;
+    expect(svg).toContain('<path d="M10 20L110 20L110 21L10 21Z" fill="rgb(212,212,212)" stroke="none"/>');
+    expect((svg.match(/<path /g) ?? []).length).toBe(1); // 0xAA0029 (giữ nguyên nền) không vẽ gì
+  });
 });

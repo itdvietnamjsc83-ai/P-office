@@ -33,9 +33,10 @@ const GEO = () => {
       }
     }
   });
-  const hdrs = Array.from(document.querySelectorAll('.pg-ovl table.pg-hdr')).map((h) => { const r = h.getBoundingClientRect(); const pg = pageOf(r.top); return { pg, top: (r.top - pages[pg].top) * k, bottom: (r.bottom - pages[pg].top) * k, text: h.textContent.replace(/\s+/g, ' ').trim() }; });
+  const hdrs = Array.from(document.querySelectorAll('.pg-ovl table.pg-hdr')).map((h) => { const r = h.getBoundingClientRect(); const pg = pageOf(r.top); return { pg, top: (r.top - pages[pg].top) * k, bottom: (r.bottom - pages[pg].top) * k, text: h.textContent.replace(/\s+/g, ' ').trim(), cols: h.querySelectorAll('colgroup col').length }; });
   const masks = document.querySelectorAll('.pg-ovl .pg-mask').length;
-  return { pages: pages.length, lines, rowPages: rowPages.map((s) => [...s].sort((a, b) => a - b)), hdrs, masks, rowText: rows.map((r) => r.cells[0]?.textContent.trim().slice(0, 12)) };
+  const cols = t.querySelectorAll(':scope > colgroup col').length;
+  return { pages: pages.length, cols, lines, rowPages: rowPages.map((s) => [...s].sort((a, b) => a - b)), hdrs, masks, rowText: rows.map((r) => r.cells[0]?.textContent.trim().slice(0, 12)) };
 };
 
 module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
@@ -68,6 +69,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   // hàng 7 sang trang sau → trang mới bắt đầu bằng hàng tiêu đề rồi tới hàng 7
   const p7 = g.rowPages[r7][0];
   expect.ok(g.hdrs.some((h) => h.pg === p7), 'trang của hàng 7 có hàng tiêu đề lặp lại');
+  expect.ok(g.hdrs.every((h) => h.cols === g.cols), `hàng tiêu đề lặp lại chia cột theo lưới của bảng (${g.cols} cột): ${g.hdrs.map((h) => h.cols)}`);
   // ảnh chụp các chỗ ngắt (để xem bằng mắt khi cần)
   await page.screenshot({ path: join(out, 'table-pages.png') });
 
