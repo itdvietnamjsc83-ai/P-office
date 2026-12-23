@@ -31,6 +31,8 @@ function cleanClone(el: Element): Element {
     if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
     // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
+    if (x.hasAttribute?.('data-hmz')) x.removeAttribute('data-hmz'); // đoạn trống cuối ô có w:hideMark (layout.ts markHiddenMarks)
+    if (x.hasAttribute?.('data-wsr')) x.removeAttribute('data-wsr'); // khúc chỉ có dấu cách (layout.ts markSpaceRuns)
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
     if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)

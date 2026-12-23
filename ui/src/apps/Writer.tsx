@@ -1023,7 +1023,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const oldSecs = pageSecsRef.current, edgeMemo = new Map<string, { t: number; b: number } | null>();
     const edgeFor = (pg: number, sec: number) => {
       if (!es.length || oldSecs.length !== es.length) return edgeAt(es, pg);
-      if (pg < es.length && oldSecs[pg].sec === sec) return es[pg];
+      if (pg >= 0 && pg < es.length && oldSecs[pg].sec === sec) return es[pg];
       const key = pg + '|' + sec;
       let e = edgeMemo.get(key);
       if (e === undefined) {
@@ -3618,7 +3618,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!tocs.length) return false;
     const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
     const lv = headLevelOf;
-    const nums = headNumbers(hs.map(lv), headNum).map((n, i) => hs[i].dataset.sn || n || ''); // số của kiểu danh sách Word (data-sn) – đúng số đang hiện trên trang
+    // số của kiểu danh sách Word (data-sn) – đúng số đang hiện trên trang; đoạn chỉ đặt riêng cấp dàn ý (data-olp) không mang số đề mục
+    const numbered = hs.filter((h) => h.dataset.olp === undefined);
+    const numOf = new Map(headNumbers(numbered.map(lv), headNum).map((n, i) => [numbered[i], n] as const));
+    const nums = hs.map((h) => h.dataset.sn || numOf.get(h) || '');
     // số trang theo section, tính từ vị trí dấu ngắt hiện tại (không chờ lần vẽ sau)
     const LG = liveGeo(ed), pageAtY = LG.at;
     let prevSec = -1;

@@ -446,7 +446,7 @@ export function extendSpec(spec: HeadNumSpec): HeadNumSpec {
   return { ...spec, lv };
 }
 /** Bộ chọn CSS các đoạn đề mục cấp L: thẻ h1–h3 hoặc đoạn có cấp dàn ý (Heading 4–9, đề mục tự tạo) */
-export const headSel = (L: number, pre = '') => `${pre}:is(${L <= 3 ? `h${L}${L === 1 ? ':not(.title)' : ''}:not([data-outline]), ` : ''}[data-outline="${L}"])`;
+export const headSel = (L: number, pre = '') => `${pre}:is(${L <= 3 ? `h${L}${L === 1 ? ':not(.title)' : ''}:not([data-outline]), ` : ''}[data-outline="${L}"]:not([data-olp]))`;
 /** Tất cả đề mục theo thứ tự tài liệu */
 export const HEAD_QUERY = 'h1:not(.title),h2,h3,[data-outline]';
 /** Cấp của đề mục (1–9) */
@@ -512,7 +512,8 @@ export function unwrapListsInP(root: HTMLElement) {
 }
 /** Ghi số đề mục (theo mẫu đang bật) vào data-hn của từng đề mục – CSS hiện số từ đây; tắt đánh số thì gỡ. */
 export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
-  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
+  // đoạn kiểu thường chỉ đặt riêng cấp dàn ý (data-olp) không phải đề mục của kiểu Heading → không mang số đề mục (Word đánh số theo kiểu)
+  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => { if (h.dataset.olp === undefined) return true; if (h.dataset.hn !== undefined) delete h.dataset.hn; return false; });
   if (!spec) { hs.forEach((h) => { if (h.dataset.hn !== undefined) delete h.dataset.hn; }); return; }
   const nums = headNumbers(hs.map(headLevelOf), spec);
   // đề mục đã có số theo danh sách của kiểu Word (data-sn) → không chồng thêm số đề mục tự sinh

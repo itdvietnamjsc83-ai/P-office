@@ -120,7 +120,7 @@ print(json.dumps(out, ensure_ascii=False))`, p]).toString());
     const spec = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
     expect(extendSpec(spec).lv).toHaveLength(9);
     expect(headNumbers([1, 2, 3, 4, 5, 4, 2, 3, 4], spec)).toEqual(['I.', 'I.1.', 'I.1.1.', 'I.1.1.1.', 'I.1.1.1.1.', 'I.1.1.2.', 'I.2.', 'I.2.1.', 'I.2.1.1.']);
-    expect(headNumCss(spec)).toMatch(/\[data-outline="9"\]\)\[data-hn\]::before/);
+    expect(headNumCss(spec)).toMatch(/\[data-outline="9"\]:not\(\[data-olp\]\)\)\[data-hn\]::before/);
     const all = allStyles([{ id: 'DeMucX', name: 'Đề mục X', base: 'Normal', font: { bold: true }, para: { outline: 4 }, mod: true }]);
     const d0 = new DOMParser().parseFromString('<div class="ed"><p>a</p><p>b</p></div>', 'text/html');
     const [a, b] = Array.from(d0.querySelectorAll('p'));

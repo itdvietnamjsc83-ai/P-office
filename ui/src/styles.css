@@ -1572,10 +1572,10 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 .st-kind { font-size: 11px; min-width: 16px; text-align: center; }
 .dlg-foot label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; margin-right: 10px; }
 /* Heading 4–9 (đoạn có cấp dàn ý) và ngăn Dẫn hướng 9 cấp */
-.ed p[data-outline]:not([data-ps]) { text-indent: 0; text-align: left; font-family: var(--hfont, inherit), serif; }
-.ed p[data-outline="4"]:not([data-ps]) { font-weight: 700; font-style: italic; margin: 8px 0 3px; }
-.ed p[data-outline="5"]:not([data-ps]) { font-weight: 700; margin: 6px 0 3px; }
-.ed p[data-outline="6"]:not([data-ps]), .ed p[data-outline="7"]:not([data-ps]), .ed p[data-outline="8"]:not([data-ps]), .ed p[data-outline="9"]:not([data-ps]) { font-style: italic; margin: 6px 0 3px; }
+.ed p[data-outline]:not([data-ps]):not([data-olp]) { text-indent: 0; text-align: left; font-family: var(--hfont, inherit), serif; }
+.ed p[data-outline="4"]:not([data-ps]):not([data-olp]) { font-weight: 700; font-style: italic; margin: 8px 0 3px; }
+.ed p[data-outline="5"]:not([data-ps]):not([data-olp]) { font-weight: 700; margin: 6px 0 3px; }
+.ed p[data-outline="6"]:not([data-ps]):not([data-olp]), .ed p[data-outline="7"]:not([data-ps]):not([data-olp]), .ed p[data-outline="8"]:not([data-ps]):not([data-olp]), .ed p[data-outline="9"]:not([data-ps]):not([data-olp]) { font-style: italic; margin: 6px 0 3px; }
 .hn-levels { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; font-size: 12px; }
 .hn-levels button { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: inherit; cursor: pointer; }
 .hn-levels button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
@@ -2543,3 +2543,8 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .nav-pane { display: flex; flex-direction: column; }
 .nav-pane > * { flex: none; }
 .nav-pane > .nav-pages { flex: 1 1 0; }
+
+/* khúc chỉ có dấu cách không làm dòng cao thêm (layout.ts markSpaceRuns) */
+.ed span[data-wsr] { line-height: 0; }
+/* đoạn trống cuối ô có w:hideMark không chiếm chỗ (layout.ts markHiddenMarks) */
+.ed td > p[data-hmz], .ed th > p[data-hmz] { height: 0; min-height: 0; margin: 0 !important; padding: 0; overflow: hidden; line-height: 0 !important; }
