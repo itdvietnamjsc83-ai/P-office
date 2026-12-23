@@ -998,6 +998,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const ptv = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : NaN);
     const bs = ptv(base['font-size']), ns = ptv(normBase['font-size']);
     let mn = Infinity, lf = 0, lfFont: string | undefined, mnFont: string | undefined;
+    let mx = 0; // cỡ chữ lớn nhất trong đoạn
     for (const r of Array.from(p.getElementsByTagNameNS(W_NS, 'r'))) {
       let skip = false;
       for (let e = r.parentElement; e && e !== p; e = e.parentElement) if (['txbxContent', 'Fallback', 'del', 'drawing', 'pict', 'moveFrom'].includes(e.localName)) { skip = true; break; }
@@ -1007,6 +1008,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       const v = ptv(rc['font-size']);
       const ff = rc['font-family'] ?? base['font-family'] ?? c.normal?.font, f1 = fontLineFactor(ff);
       if ((isNaN(v) ? bs : v) < mn) { mn = isNaN(v) ? bs : v; mnFont = ff; }
+      if ((isNaN(v) ? bs : v) > mx) mx = isNaN(v) ? bs : v;
       if (f1 > lf) { lf = f1; lfFont = ff; }
     }
     // dòng đơn của Word theo phông của chính chữ trên dòng (đoạn Arial trong tài liệu Calibri cao 1,15 chứ không 1,22 cỡ chữ);
@@ -1034,6 +1036,16 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
     }
+    // Giãn dòng "tối thiểu" (max(1.2em, X)): em là cỡ chữ của THẺ ĐOẠN, nhưng dòng của Word cao theo cỡ chữ thật trên dòng. Đoạn kiểu
+    // Normal cỡ 12 mà chữ ghi cỡ 14, tối thiểu 11,7 pt: Word mỗi dòng 16,1 pt (dòng đơn cỡ 14), P.Office chỉ 15,1 pt – E-HSMT Chương VIII
+    // hụt 1,3 px mỗi dòng. Đổi hệ số em theo cỡ chữ lớn nhất của đoạn (dòng đơn = hệ số dòng của phông × cỡ chữ)
+    { const lh0 = info.css['line-height'];
+      if (lh0 && /^max\(1\.2em, /.test(lh0) && info.tag === 'p' && isFinite(strut) && !isNaN(bs) && mx > 0) {
+        // thẻ đoạn mang cỡ nhỏ nhất của chữ/dấu đoạn (strut cỡ khác chữ làm hộp dòng cao hơn giá trị line-height: hai hộp lệch đường gốc)
+        if (strut > bs + 0.01 && !info.css['font-size']) { info.css['font-size'] = strut + 'pt'; delete pRun['font-size']; runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' }; }
+        const own = ptv(info.css['font-size']) || bs;
+        if (own > 0 && (mx > bs + 0.01 || own !== bs)) info.css['line-height'] = lh0.replace('1.2em', +((lf || 1.15) * Math.max(mx, own) / own).toFixed(4) + 'em');
+      } }
     // strut của thẻ đoạn mang PHÔNG tài liệu (.page): đoạn chữ phông khác cùng cỡ (bảng phông, ô bảng Georgia/Tahoma… trong tài liệu
     // Times) bị cộng thêm phần lên/xuống của phông tài liệu → cao hơn Word ~1 px mỗi dòng (đo tệp mẫu 01: Tahoma 9 cao 18,4 thay vì 17,4).
     // Đặt phông thẻ đoạn = phông của chữ cỡ nhỏ nhất (strut nằm gọn trong hộp chữ ấy); run phông khác vẫn ghi phông riêng.
@@ -1220,6 +1232,9 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     const secW = sectTextWidth(c, t);
     const selfW = tT === 'pct' && tV > 0 ? secW * tV / 5000 : tT === 'dxa' && tV > 0 ? tV : kids(kid(t, 'tblGrid'), 'gridCol').reduce((n, g) => n + (atn(g, 'w') ?? 0), 0);
     const beside = secW - selfW >= 1440;
+    // bảng nổi căn giữa theo lề (tblpXSpec="center"): Word đặt giữa vùng chữ kể cả khi bảng RỘNG HƠN vùng chữ – tràn đều hai bên
+    // (E-HSMT Mẫu 12.2: bảng 16.013 tw trên vùng chữ 14.570 tw, lùi ra lề trái 48 px). margin auto của CSS không lùi được ra ngoài
+    if (fx === 'center' && selfW > 0 && at(tpp, 'horzAnchor') !== 'page') { css['margin-left'] = twToPt((secW - selfW) / 2) + 'pt'; css['margin-right'] = 'auto'; } // theo bề rộng vùng chữ của section (trang ngang: khối chứa vẫn rộng theo trang dọc nên không dùng % được)
     if (fx !== 'center' && beside) { css.float = fx; delete css['margin-left']; delete css['margin-right']; css[fx === 'right' ? 'margin-left' : 'margin-right'] = twToPt(g(fx === 'right' ? 'leftFromText' : 'rightFromText')) + 'pt'; }
     // w:tblpY với vertAnchor="text": bảng lùi xuống so với chỗ neo trong dòng chữ, phần sau bảng lùi theo (E-HSMT Mẫu 11.1: tblpY 360 –
     // bảng thấp hơn 18 pt so với P.Office trước đây). Word ghi 1 khi không lùi
