@@ -62,7 +62,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   let hs = await page.evaluate(HEADS);
   cmpLo(hs, 'mở tệp');
 
-  step('Mục lục: 335 dòng theo kiểu TOC 1–3 của tệp, dấu chấm dẫn, số trang đúng trang thật của đề mục (tự cập nhật như Word)');
+  step('Mục lục: 335 dòng theo kiểu TOC 1–3 của tệp, dấu chấm dẫn, số trang như ghi trong tệp; Cập nhật mục lục → số trang thật của đề mục');
   const toc = await page.evaluate(() => {
     const t = document.querySelectorAll('.body-ed > .toc[data-toc]');
     const rows = [...(t[0]?.querySelectorAll('.toc-row') ?? [])];
@@ -82,8 +82,18 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   expect.ok(toc.ind[0] < toc.ind[1] && toc.ind[1] < toc.ind[2], 'TOC 2, 3 thụt vào: ' + toc.ind);
   expect.ok(/\bdots?\b/.test(toc.lead), 'dấu chấm dẫn tới số trang như tệp: ' + toc.lead);
   hs.forEach((h, i) => { expect.ok(toc.texts[i].startsWith(h.text.slice(0, 20)), `dòng mục lục ${i + 1}: ${toc.texts[i]}`); });
-  const tocBad = hs.map((h, i) => (String(h.page) !== toc.pages[i] ? `${h.text.slice(0, 20)}: ${toc.pages[i]} ≠ ${h.page}` : '')).filter(Boolean);
-  expect.equal(tocBad.length, 0, 'số trang trong mục lục: ' + tocBad.slice(0, 3).join(' | '));
+  // mở tệp: mục lục giữ đúng các dòng và số trang GHI TRONG TỆP (Word mở tệp cũng không tự tính lại; tệp mẫu ghi số trang theo LibreOffice,
+  // lệch trang thật ở đây tối đa 1 trang); bấm Cập nhật mục lục thì mọi số trang là trang thật của đề mục
+  const tocBad = lo.heads.map((h, i) => (String(h[2]) !== toc.pages[i] ? `${h[1].slice(0, 20)}: ${toc.pages[i]} ≠ ${h[2]} ghi trong tệp` : '')).filter(Boolean);
+  expect.equal(tocBad.length, 0, 'mở tệp: số trang trong mục lục phải đúng như ghi trong tệp: ' + tocBad.slice(0, 3).join(' | '));
+  await page.locator('.body-ed > .toc .toc-row').first().click({ button: 'right' });
+  await page.click('.pop-menu button:has-text("Cập nhật mục lục")');
+  await W.settle(page, 1500);
+  const hs2 = await page.evaluate(HEADS);
+  const pg2 = await page.evaluate(() => [...document.querySelectorAll('.body-ed > .toc[data-toc] .toc-row')].map((r) => r.querySelector('.toc-p')?.textContent.trim()));
+  const tocBad2 = hs2.map((h, i) => (String(h.page) !== pg2[i] ? `${h.text.slice(0, 20)}: ${pg2[i]} ≠ ${h.page}` : '')).filter(Boolean);
+  expect.equal(pg2.length, hs2.length, 'Cập nhật mục lục giữ đủ dòng');
+  expect.equal(tocBad2.length, 0, 'sau Cập nhật mục lục, số trang là trang thật: ' + tocBad2.slice(0, 3).join(' | '));
 
   step('Đầu/chân trang: trang bìa không có (trang đầu khác), các trang sau có đầu trang nghiêng xám viền dưới, "Trang N / tổng"');
   const hf = await page.evaluate((ks) => ks.map((k) => {

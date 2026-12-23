@@ -13,7 +13,9 @@ export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'lef
 /** Đánh số/dấu đầu dòng gắn với kiểu (như Format › Numbering của Word) */
 export type StyleNum = { kind: 'bullet' | 'number'; sym?: string; fmt?: string; before?: string; after?: string; start?: number;
   /** danh sách nhiều cấp của tệp Word dùng chung giữa nhiều kiểu: mã danh sách, cấp (0–8), mẫu số Word (%1.%2.), định dạng/bắt đầu từng cấp */
-  list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[] };
+  list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[];
+  /** căn số như w:lvlJc của Word: phải = số kết thúc tại vị trí dòng đầu, giữa = số nằm giữa vị trí đó (không ghi = trái) */
+  jc?: 'right' | 'center' };
 /** Một cấp của đánh số theo kiểu (như một cấp của danh sách nhiều cấp trong Word): mẫu số %1.%2., ký hiệu dấu đầu dòng, thụt (cm) */
 export type NumLv = { fmt: string; start: number; text?: string; sym?: string; left?: number; hang?: number };
 /** Đơn vị: thụt lề cm (first < 0 = thụt treo), giãn cách pt, ls = bội số dòng theo Word (1 = một dòng), exact = khoảng cách dòng chính xác (pt).
@@ -193,6 +195,10 @@ export function styleCss(user: StyleDef[]): string {
   const all = allStyles(user);
   const out: string[] = [];
   const counters: string[] = [];
+  /** ô số/dấu đầu đoạn: căn trái – ô rộng bằng thụt treo; căn phải/giữa – ô rộng 0, số tràn sang trái (hoặc hai bên), sau ô cách một thụt treo */
+  const numBox = (hang: string, jc?: string) => (jc
+    ? `display:inline-flex;justify-content:${jc === 'right' ? 'flex-end' : 'center'};width:0;min-width:0;white-space:pre;margin-right:var(--hang,${hang === '0px' ? '.4em' : hang});text-indent:0`
+    : `display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0`);
   const numRule = (sel: string, id: string, p: StylePara, own = false) => {
     if (!p.num) return;
     if (own) { // kiểu tự tạo: các cấp con của đoạn (data-nlvl) – thụt lề và dấu/số riêng từng cấp
@@ -206,14 +212,14 @@ export function styleCss(user: StyleDef[]): string {
     }
     if (p.num.kind === 'number' && (p.num.list !== undefined || own)) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
       const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
+      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);${numBox(hang, p.num.jc)}}`);
       return;
     }
     const c = 'ps-' + cssId(id);
     counters.push(`${c} ${(p.num.start ?? 1) - 1}`);
     // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
     const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-    out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0}`);
+    out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};${numBox(hang, p.num.jc)}}`);
   };
   for (const s of all) {
     if (s.builtin) {

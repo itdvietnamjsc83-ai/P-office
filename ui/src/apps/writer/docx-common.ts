@@ -15,6 +15,8 @@ export type HFAll = { def: HF; first: HF; even: HF };
 export type DocComment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
 
 /** Mô hình tài liệu trao đổi giữa Writer và bộ đọc/ghi DOCX */
+/** headNumId: numId của danh sách nhiều cấp trong tệp mà Đánh số đề mục (headNum) đọc ra – chưa đổi cách đánh số thì ghi lại đúng danh sách đó */
+export interface DocxSrc { bytes: Uint8Array; html: string; headNum: HeadNumSpec | null; headNumId?: string; base?: Map<string, number> }
 export interface DocxModel {
   html: string; // HTML thân tài liệu theo quy ước của Writer
   cover?: string; // HTML trang bìa (nếu có)
@@ -27,6 +29,9 @@ export interface DocxModel {
   title?: string;
   /** Phần giữ nguyên khi lưu lại tệp đã mở */
   keep?: Uint8Array;
+  /** Tệp lúc mở: gói gốc + HTML vừa đọc (base: bảng mốc đã tính) – phần không sửa ghi lại đúng XML gốc của Word (docx-keep.ts).
+      Khác keep: keep đổi thành tệp vừa lưu sau mỗi lần lưu, src giữ suốt phiên mở */
+  src?: DocxSrc;
   objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
   hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
   hfRefs?: string; // XML các headerReference/footerReference gốc
@@ -43,6 +48,8 @@ export interface DocxModel {
   headNum?: HeadNumSpec | null;
   /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
   compat?: number;
+  /** tệp ghi w:useFELayout (bố cục Đông Á): dấu phẩy/dấu chấm cuối dòng căn đều được nới (dấu câu treo) – xem layout.ts fixJustify */
+  fe?: boolean;
   /** w:defaultTabStop (twip) – điểm dừng tab mặc định */
   defTab?: number;
   /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
