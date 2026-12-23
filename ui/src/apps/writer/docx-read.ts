@@ -8,7 +8,7 @@ import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
 import type { HeadNumSpec } from './textfmt';
-import { numSample, type NumLv, type StyleDef as UserStyle, type StyleFont, type StylePara } from './styles';
+import { numKey, numSample, type NumLv, type StyleDef as UserStyle, type StyleFont, type StylePara } from './styles';
 import { fontLineFactor, fontVMetrics, lhCss, lhWord, vmetricVars } from './lineh';
 import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
@@ -501,7 +501,8 @@ const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] =>
   return x.fmt === 'bullet' ? { fmt: 'bullet', start: 1, sym: bulletOf(x.text) ?? x.text ?? '•', left: cm(x.left), hang: cm(x.hanging) }
     : { fmt: css(x.fmt), start: x.start, text: x.text || `%${i + 1}.`, left: cm(x.left), hang: cm(x.hanging) };
 });
-const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
+const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => { const r = numDef(c, n); return r ? { ...r, nid: n!.numId, sig: numKey(r) } : r; };
+const numDef = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
   if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
@@ -547,6 +548,12 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
     // còn lại: đánh số đề mục do Writer tự sinh (headNum) – không gắn vào kiểu dựng sẵn
     out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: s.next, font, para, quick: !!s.quick });
   }
+  // kiểu dựng sẵn tệp chưa có: hiện đúng như định nghĩa mà bộ ghi sẽ thêm vào tệp khi kiểu được dùng (docx-write.ts stylesXml), không theo màu
+  // chủ đề của P.Office – không thì lưu, mở lại chữ đổi màu, đổi cỡ
+  const add = (id: string, font: StyleFont, para: StylePara) => { if (!c.styles.has(id)) out.push({ id, name: id.replace(/^Heading(\d)$/, 'Heading $1'), type: 'para', base: 'Normal', next: 'Normal', font: { color: '#000000', ...font }, para, quick: /^(Heading[123]|Title)$/.test(id) }); };
+  [16, 14, 13, 13, 13, 13, 13, 13, 13].forEach((size, i) => add('Heading' + (i + 1), { size, bold: true, italic: i > 1 && i !== 4 }, { align: 'left', first: 0, before: i ? 6 : 12, after: 3 }));
+  add('Title', { size: 20, bold: true }, { align: 'center', first: 0, before: 12, after: 12 });
+  add('Caption', { size: (c.normal.size || 13) - 1, italic: true, bold: false }, { align: 'center', after: 10 });
   return out;
 }
 /** Kiểu của tệp: mọi kiểu đoạn và kiểu ký tự định nghĩa trong styles.xml (trừ kiểu ẩn chưa dùng) đều nạp vào ngăn Kiểu như Word;
@@ -2116,6 +2123,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
     fnOpts: c.fnOrder.length ? fnOptsOf(c, settings, body) : undefined,
     html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
+    fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,

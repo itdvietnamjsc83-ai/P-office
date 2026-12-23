@@ -47,13 +47,13 @@ export function parseTsv(tx: string): string[][] {
   return out;
 }
 const BK = (w: number, s: string): BorderK => (s === 'double' ? 'double' : s === 'dotted' ? 'dotted' : s === 'dashed' ? (w >= 1 ? 'mediumDashed' : 'dashed') : w >= 1.4 ? 'thick' : w >= 0.9 ? 'medium' : 'thin');
-function styleOf(c: ClipCell, dfont: { name: string; size: number }): Style {
+function styleOf(c: ClipCell, dfont: { name: string; size: number }, wrap: boolean): Style {
   const s: Style = {}, f: RunCss = c.runs.find((r) => r.t.trim())?.css ?? {}, all = (p: (x: RunCss) => boolean) => c.runs.length > 0 && c.runs.every((r) => !r.t.trim() || p(r.css));
   if (all((x) => !!x.b)) s.b = true; if (all((x) => !!x.i)) s.i = true; if (all((x) => !!x.u)) s.u = true; if (all((x) => !!x.strike)) s.strike = true;
   if (f.font && f.font !== dfont.name) s.font = f.font; if (f.size && Math.abs(f.size - dfont.size) > 0.01) s.size = Math.round(f.size * 10) / 10;
   const co = hexColor(f.color); if (co && co !== '#000000') s.color = co; if (c.bg && c.bg !== '#FFFFFF') s.fill = c.bg;
   if (c.valign && c.valign !== 'bottom') s.valign = c.valign as Style['valign'];
-  if (c.nowrap === false || c.runs.some((r) => r.t === '\n')) s.wrap = true; if (c.indent) s.indent = c.indent;
+  if (c.nowrap === false || (wrap && c.nowrap !== true) || c.runs.some((r) => r.t === '\n')) s.wrap = true; if (c.indent) s.indent = c.indent;
   for (const [k, a, b] of [['t', 'bt', 'btC'], ['b', 'bb', 'bbC'], ['l', 'bl', 'blC'], ['r', 'br', 'brC']] as const) { const e = c.bd[k]; if (e) { s[a] = BK(e.w, e.s); if (e.c !== '#000000') s[b] = e.c; } }
   return s;
 }
@@ -66,10 +66,12 @@ export function readClip(html: string, text: string, dfont: { name: string; size
     if (/^[=+@]/.test(t) && !/^\+?[\d.,]+$/.test(t)) return { v: t.startsWith('=') ? "'" + t : t }; // chữ, không chạy như công thức
     const e = parseEntry(t); return { v: e.v, fmt: e.fmt };
   };
+  // bảng chép từ Word, Writer, trang web: chữ dài xuống dòng trong ô; vùng ô chép từ Excel, Google Sheets, Sheet thì theo đúng ô gốc
+  const wrap = !/urn:schemas-microsoft-com:office:excel|google-sheets-html-origin|data-po-sheet/i.test(html);
   if (g) {
     const cells: (Cell | undefined)[][] = Array.from({ length: g.nr }, () => Array<Cell | undefined>(g.nc).fill(undefined)), merges: InClip['merges'] = [];
     for (const c of g.cells) {
-      const t = c.runs.map((r) => r.t).join('').replace(/\u00a0/g, ' '), e = val(t, c.fmt), s = styleOf(c, dfont);
+      const t = c.runs.map((r) => r.t).join('').replace(/\u00a0/g, ' '), e = val(t, c.fmt), s = styleOf(c, dfont, wrap && t.length > 0);
       if (e.fmt) s.fmt = e.fmt;
       const num = e.v !== '' && !isNaN(Number(e.v)); if (c.align && !(num ? c.align === 'right' : c.align === 'left')) s.align = c.align as Style['align'];
       const href = c.runs.find((r) => r.href)?.href;

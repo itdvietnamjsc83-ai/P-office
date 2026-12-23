@@ -275,10 +275,13 @@ export function trackSplit(before: { block: HTMLElement | null; prev: Element | 
   setPm(pv, 'ins', w);
 }
 /** HTML dán/chèn vào con trỏ, mọi chữ là chữ thêm. Khối: đoạn đang đứng tách tại con trỏ, khối đầu và cuối nối vào hai nửa như Word */
-export function trackHtml(html: string, root: HTMLElement, w: Who): boolean {
+export const trackHtml = (html: string, root: HTMLElement, w: Who, mark?: boolean): boolean => putHtml(html, root, w, mark);
+/** Dán không theo dõi thay đổi, cùng cách nối hai nửa đoạn. mark = phần chép gồm cả dấu đoạn cuối (không thì chữ sau con trỏ nối tiếp khối cuối) */
+export const plainHtml = (html: string, root: HTMLElement, mark: boolean): boolean => putHtml(html, root, null, mark);
+function putHtml(html: string, root: HTMLElement, w: Who | null, mark?: boolean): boolean {
   const s = window.getSelection(); if (!s?.rangeCount) return false;
-  if (!s.isCollapsed) trackDelete(s.getRangeAt(0), root, w, false);
-  leaveDel(root);
+  if (!s.isCollapsed) { if (w) trackDelete(s.getRangeAt(0), root, w, false); else if (!plainDelete(s.getRangeAt(0), root)) s.getRangeAt(0).deleteContents(); }
+  if (w) leaveDel(root);
   const tpl = document.createElement('template'); tpl.innerHTML = html; const f = tpl.content;
   f.querySelectorAll('ins.tc, del.tc').forEach((e) => (e.tagName === 'DEL' ? e.remove() : e.replaceWith(...Array.from(e.childNodes))));
   f.querySelectorAll('[data-pm]').forEach((e) => clearPm(e as HTMLElement));
@@ -293,13 +296,14 @@ export function trackHtml(html: string, root: HTMLElement, w: Who): boolean {
     if (g && 'i' in g) g.i.push(n); else groups.push({ i: [n] });
   }
   if (!groups.length) return false;
-  const wrap = (ns: Node[]) => { const e = stamp(document.createElement('ins'), w); e.append(...ns); return e; };
+  const wrap = (ns: Node[]) => { const e = w ? stamp(document.createElement('ins'), w) : document.createElement('i'); e.append(...ns); return e; };
+  const bare = (e: HTMLElement) => { if (!w) e.replaceWith(...Array.from(e.childNodes)); }; // không theo dõi: vỏ chỉ dùng tạm khi chèn
   const cur = blockOf(s.anchorNode), r = s.getRangeAt(0);
   const own = up(s.anchorNode)?.closest<HTMLElement>('ins.tc') ?? null;
   const kids = (g: (typeof groups)[number]) => ('i' in g ? g.i : Array.from(g.b.childNodes));
-  if (groups.length === 1 && ('i' in groups[0] || (isBlk(groups[0].b) && cur))) {
+  if (groups.length === 1 && !(mark && 'b' in groups[0] && cur) && ('i' in groups[0] || (isBlk(groups[0].b) && cur))) {
     const ns = kids(groups[0]).filter((n) => !holderBr(n as ChildNode)); if (!ns.length) return true;
-    const x = own && mine(own, w) ? null : wrap(ns), l = ns[ns.length - 1];
+    const x = !w || (own && mine(own, w)) ? null : wrap(ns), l = ns[ns.length - 1];
     if (cur && !hasContent(cur)) cur.querySelector(':scope > br')?.remove();
     if (x) r.insertNode(x); else { const q = document.createDocumentFragment(); q.append(...ns); r.insertNode(q); }
     const e = document.createRange(); if (l.nodeType === 3) e.setStart(l, (l as Text).length); else e.setStartAfter(l); e.collapse(true); s.removeAllRanges(); s.addRange(e);
@@ -310,17 +314,17 @@ export function trackHtml(html: string, root: HTMLElement, w: Who): boolean {
   const q = document.createRange(); q.setStart(r.startContainer, r.startOffset); q.setEnd(cur, cur.childNodes.length);
   const tail = cur.cloneNode(false) as HTMLElement; tail.removeAttribute('id'); tail.removeAttribute('data-ox'); tail.appendChild(q.extractContents());
   tail.querySelectorAll('ins.tc, del.tc').forEach((e) => { if (!realText(e.textContent ?? '') && !e.querySelector(ATOM)) e.remove(); });
-  cur.after(tail); setPm(cur, 'ins', w);
+  cur.after(tail); if (w) setPm(cur, 'ins', w);
   const fix = (b: HTMLElement) => { if (!hasContent(b) && !b.querySelector('br')) b.appendChild(document.createElement('br')); };
   let g = groups.slice();
   const headEmpty = !hasContent(cur);
-  if (!headEmpty && ('i' in g[0] || isBlk(g[0].b))) { cur.append(wrap(kids(g[0]))); g = g.slice(1); }
+  if (!headEmpty && ('i' in g[0] || isBlk(g[0].b))) { const m = wrap(kids(g[0])); cur.append(m); bare(m); g = g.slice(1); }
   let after: HTMLElement = cur, lastEl: HTMLElement | null = null, tailIns: HTMLElement | null = null;
   const lg = g[g.length - 1];
   if (lg && 'i' in lg) { tailIns = wrap(lg.i); tail.insertBefore(tailIns, tail.firstChild); g = g.slice(0, -1); }
   for (const x of g) {
     let b: HTMLElement; if ('i' in x) { b = document.createElement('p'); b.append(...x.i); } else b = x.b;
-    for (const t of [b, ...Array.from(b.querySelectorAll<HTMLElement>(BLK + ', td, th'))]) {
+    if (w) for (const t of [b, ...Array.from(b.querySelectorAll<HTMLElement>(BLK + ', td, th'))]) {
       if (!t.matches(BLK + ', td, th')) continue;
       const ks = inlineKids(t).filter((k) => !holderBr(k) && !(k.nodeType === 3 && !(k as Text).data.trim()));
       if (ks.length) { const m = wrap([]); t.insertBefore(m, ks[0]); m.append(...ks); }
@@ -328,9 +332,19 @@ export function trackHtml(html: string, root: HTMLElement, w: Who): boolean {
     }
     after.after(b); after = b; lastEl = b;
   }
-  if (headEmpty && lastEl) cur.remove(); else fix(cur);
+  if (headEmpty && lastEl) { for (const a of ['id', 'data-ox']) if (cur.hasAttribute(a)) tail.setAttribute(a, cur.getAttribute(a)!); cur.remove(); } else fix(cur); // dán ở đầu đoạn: đoạn cũ vẫn là chính nó
+  if (!w && !tailIns && !mark) {
+    // phần chép không gồm dấu đoạn cuối: chữ sau con trỏ nối tiếp ngay sau chữ vừa dán (đoạn trống thừa thì bỏ)
+    const l = lastEl ?? cur, e = document.createRange();
+    if (isBlk(l) && l.tagName !== 'LI') {
+      const ks = inlineKids(l), k = ks[ks.length - 1];
+      if (hasContent(tail)) { if (k && holderBr(k) && ks.length > 1) k.remove(); const m = document.createTextNode('\u200B'); l.append(m, ...Array.from(tail.childNodes)); e.setStart(m, 1); }
+      else { if (k) { if (holderBr(k)) e.setStartBefore(k); else e.setStartAfter(k); } else e.setStart(l, 0); }
+      tail.remove(); e.collapse(true); s.removeAllRanges(); s.addRange(e); return true;
+    }
+  }
   fix(tail);
-  const e = document.createRange(); if (tailIns) e.setStartAfter(tailIns); else e.setStart(tail, 0); e.collapse(true); s.removeAllRanges(); s.addRange(e);
+  const e = document.createRange(); if (tailIns) e.setStartAfter(tailIns); else e.setStart(tail, 0); e.collapse(true); if (tailIns && !w) { const m = document.createTextNode('\u200B'); tailIns.after(m); bare(tailIns); e.setStart(m, 1); e.collapse(true); } s.removeAllRanges(); s.addRange(e);
   return true;
 }
 

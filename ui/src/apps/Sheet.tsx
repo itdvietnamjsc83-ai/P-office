@@ -1721,7 +1721,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const t = raw.trim();
     const v = t.toUpperCase().split(':');
     const a = parseAddr(v[0]), b2 = parseAddr(v[1] ?? v[0]);
-    if (a && b2) { reveal.current = true; setAnchor(a); setFocus(a); gridRef.current?.focus(); if (b2[0] !== a[0] || b2[1] !== a[1]) requestAnimationFrame(() => setFocus(b2)); return; }
+    if (a && b2) { // cuộn tới ô ĐẦU vùng, kể cả khi ô đó đang được chọn sẵn mà khung nhìn đã cuộn đi chỗ khác
+      revealAt.current = a; reveal.current = true; setRevealTick((n) => n + 1); setAnchor(a); setFocus(b2); gridRef.current?.focus({ preventScroll: true }); return;
+    }
     const key = Object.keys(defs).find((k) => k.toLowerCase() === t.toLowerCase());
     if (key) return goRef(defs[key]);
     if (!/^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*$/.test(t) || /^[A-Za-z]{1,3}\d+$/.test(t)) return notify('Tên không hợp lệ: bắt đầu bằng chữ hoặc _, không có khoảng trắng, không trùng địa chỉ ô.');
@@ -2244,6 +2246,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* ---------- bàn phím ---------- */
   /** lần đổi ô hiện hành kế tiếp do bàn phím/Đi tới → cuộn ô vào tầm nhìn (bấm tiêu đề cột/hàng thì không cuộn, như Excel) */
   const reveal = useRef(false);
+  const revealAt = useRef<[number, number] | null>(null); // ô cần đưa vào tầm nhìn khi khác đầu di chuyển của vùng chọn (gõ vùng ở ô Tên)
+  const [revealTick, setRevealTick] = useState(0);
   /** cột bắt đầu của chuỗi Tab: gõ xong một hàng bằng Tab rồi Enter thì về cột đầu của hàng dưới (như Excel) */
   const tabCol = useRef<number | null>(null);
   const move = (dr: number, dc: number, extend = false, keepTab = false) => {
@@ -4280,18 +4284,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const textOf = (s: SheetData, r: number, c: number) => {
     const a = addr(r, c), cell = s.cells[a]; if (!cell) return null;
     const api: Book = cell.v && !cell.v.startsWith('=') && bookApi.raw(active, a) !== cell.v ? { ...bookApi, raw: (si, x) => (si === active ? s.cells[x]?.v ?? '' : bookApi.raw(si, x)) } : bookApi;
-    return { t: display(api, active, a, cell.s?.fmt).text, pt: cell.s?.size ?? 11, wrap: !!cell.s?.wrap, s: cell.s };
+    const d = display(api, active, a, cell.s?.fmt), st = d.num && cell.s?.wrap ? { ...cell.s, wrap: false } : cell.s; // số không bao giờ xuống dòng trong ô (Excel)
+    return { t: d.text, pt: st?.size ?? 11, wrap: !!st?.wrap, s: st };
   };
   /* Sau khi đổi độ rộng các cột: hàng nào có ô xuống dòng ở các cột đó thì tính lại chiều cao theo ô nhiều nội dung nhất */
   /** Hàng tự giãn (Excel ghi ht không kèm customHeight) hay đặt tay */
   const markAuto = (s: SheetData, r: number, auto = true) => { if (auto) { if (!s.autoRows?.[r]) s.autoRows = { ...(s.autoRows ?? {}), [r]: 1 }; } else if (s.autoRows?.[r]) { s.autoRows = { ...s.autoRows }; delete s.autoRows[r]; } };
+  /** ô gộp không tham gia tự giãn hàng, như Excel */
+  const merged = (s: SheetData, r: number, c: number) => !!s.merges?.some((m) => inRect(r, c, m));
   const refitRowsFor = (s: SheetData, cols: number[]) => {
     s.rowH = { ...(s.rowH ?? {}) };
     const rows = new Set<number>();
     Object.keys(s.cells).forEach((a) => { const p = parseAddr(a); if (p && cols.includes(p[1]) && s.cells[a].s?.wrap) rows.add(p[0]); });
     rows.forEach((r) => {
       let h = RH;
-      for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
+      for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t || merged(s, r, c)) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
       if (h === RH) delete s.rowH![r]; else s.rowH![r] = Math.min(400, h);
       markAuto(s, r);
     });
@@ -4322,7 +4329,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const refitRowsForIn = (s: SheetData, r: number) => {
     s.rowH = { ...(s.rowH ?? {}) };
     let h = RH;
-    for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
+    for (let c = 0; c < COLS; c++) { const x = textOf(s, r, c); if (!x?.t || merged(s, r, c)) continue; h = Math.max(h, Math.round(cellHeightNeed(x.t, x.s, s.colW?.[c] ?? s.defColW ?? CW))); }
     if (h === RH) delete s.rowH[r]; else s.rowH[r] = Math.min(400, h);
     markAuto(s, r);
   };
@@ -4547,9 +4554,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   useLayoutEffect(() => {
     if (!reveal.current) return;
     reveal.current = false;
+    const at = revealAt.current; revealAt.current = null;
     if (editing && editSheet !== active) return;
     const el = gridRef.current?.parentElement; if (!el || view === 'layout') return;
-    const z = zoom / 100, [r, c] = actOn ? act : focus;
+    const z = zoom / 100, [r, c] = at ?? (actOn ? act : focus);
     const headH = showHead ? HEAD_H : 0, headW = showHead ? HEAD_W : 0;
     let frH = 0; for (let i = 0; i < fr.r; i++) if (!hiddenRows.has(i)) frH += rowH(i);
     let frW = 0; for (let i = 0; i < fr.c; i++) frW += colW(i);
@@ -4565,7 +4573,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (x < left) el.scrollLeft = Math.max(0, (x - headW - frW) * z);
       else if (x + w > right) el.scrollLeft = Math.max(0, (x + w) * z - el.clientWidth + 2);
     }
-  }, [focus[0], focus[1], active, act[0], act[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+    // hàng tự giãn theo chữ cao hơn số ghi trong tệp: vẽ xong mới biết vị trí thật → cuộn bù cho ô nằm trọn trong khung
+    const fix = (n: number) => requestAnimationFrame(() => {
+      const td = gridRef.current?.querySelector<HTMLElement>(`td[data-a="${addr(r, c)}"]`); if (!td || r < fr.r) return;
+      const q = td.getBoundingClientRect(), b = el.getBoundingClientRect(), bot = b.top + el.clientHeight, top = b.top + (headH + frH) * z;
+      const d = q.bottom > bot ? Math.min(q.bottom - bot + 2, q.top - top) : q.top < top - 1 ? q.top - top : 0;
+      if (Math.abs(d) > 1) { el.scrollTop += d; if (n) fix(n - 1); }
+    });
+    if (el.scrollTop > 0) fix(2);
+  }, [revealTick, focus[0], focus[1], active, act[0], act[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Mở rộng lưới khi cuộn gần cuối */
   useEffect(() => {
     const z = zoom / 100;
@@ -4641,7 +4657,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const isFocus = r === act[0] && c === act[1];
                 let d = showFormulas && cell?.v.startsWith('=') ? { text: cell.v, num: false, err: false } : cell?.v ? show(active, a, cell?.s?.fmt) : { text: '', num: false, err: false };
                 // số/ngày có định dạng không vừa bề rộng cột: Excel hiện chuỗi # đầy ô (không cắt chữ số); mở rộng cột thì hiện lại
-                if (d.num && d.text && !mg && cell?.s?.fmt && !cell.s.shrink && !cell.s.wrap && editing !== a && colW(c) > 0) {
+                if (d.num && d.text && !mg && cell?.s?.fmt && !cell.s.shrink && editing !== a && colW(c) > 0) {
                   const fs = cell.s.size ?? dfont.size, w = colW(c);
                   // Excel chỉ chừa ~2 px mỗi bên: dùng bề rộng chữ đo thật + 6 px (không dùng lề 14 px của Tự vừa cột, kẻo báo #### khi vẫn vừa)
                   // Excel: số vừa khi bề rộng chữ ≤ bề rộng cột (ngày 12/12/2026 = 64 px vừa cột mặc định 64 px; 10 chữ số = 70 px thì không)
@@ -4685,7 +4701,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     title={cell?.note}
                     data-a={a}
                     onMouseLeave={cell?.cmt ? () => cmtHover(a, false) : undefined}
-                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 2 } : null), ...rfBox(r, c) })}
+                    style={frzVars(r, c, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 2 } : null), ...rfBox(r, c) })}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       if (drawBd && !editing && bdDown(e, r, c)) return;

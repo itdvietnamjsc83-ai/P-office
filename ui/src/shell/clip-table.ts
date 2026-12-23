@@ -36,7 +36,7 @@ export function hexColor(v: string | undefined): string | undefined {
 }
 const NAMED_W: Record<string, number> = { thin: 0.5, medium: 1, thick: 1.5 };
 const side = (v: string): Side | null => {
-  if (/^\s*(none|0|hidden)\b/i.test(v) || !v.trim()) return null;
+  if (/^\s*(none\b|hidden\b|0(?:px|pt)?(?![.\d\w]))|\b(none|hidden)\b/i.test(v) || !v.trim()) return null;
   const st = /\b(solid|dashed|dotted|double|hairline|dot-dash|dot-dot-dash|dash-dot|dash-dot-dot|dot-dash-slanted)\b/i.exec(v)?.[1].toLowerCase() ?? 'solid';
   const rest = v.replace(st, ' '), w = /(?:^|\s)([\d.]+(?:pt|px)?|thin|medium|thick)(?=\s|$)/i.exec(rest)?.[1] ?? '';
   const c = hexColor(rest.replace(w, ' ').trim()) ?? '#000000';
@@ -84,6 +84,7 @@ export function parseClipGrid(html: string): ClipGrid | null {
     for (let i = 0; i < n && cols.length < 1000; i++) { cols.push(w); colHid.push(hid(c) || (c.hasAttribute('width') && c.getAttribute('width') === '0')); }
   });
   const raw: ClipCell[] = [], rows: number[] = [], rowHid: boolean[] = [], busy: boolean[][] = [];
+  t.querySelectorAll('.pg-gap').forEach((e) => e.remove()); // khoảng chia trang của Writer, không phải nội dung
   Array.from(t.rows).forEach((tr, r) => {
     const rs0 = of(tr); rowHid[r] = last(rs0, 'display') === 'none'; rows[r] = len(last(decls(tr.getAttribute('style') ?? ''), 'height')) ?? (+(tr.getAttribute('height') ?? 0) || 0) * 0.75;
     let c = 0;
@@ -91,10 +92,17 @@ export function parseClipGrid(html: string): ClipGrid | null {
       while (busy[r]?.[c]) c++;
       const cs = Math.max(1, td.colSpan), rs = Math.max(1, Math.min(td.rowSpan || 1, t.rows.length - r)), ds = of(td, 'td');
       for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) (busy[r + i] ??= [])[c + j] = true;
-      const x: ClipCell = { r, c, rs, cs, runs: [], bd: {} };
+      const x: ClipCell = { r, c, rs, cs, runs: [], bd: {} }, lh: Record<string, Record<string, string>> = {};
       for (const [k, v] of ds) {
         const m = /^border(?:-(top|right|bottom|left))?$/.exec(k);
         if (m) { const s = side(v); for (const e of m[1] ? [m[1][0]] : ['t', 'r', 'b', 'l']) { if (s) x.bd[e as 't'] = s; else delete x.bd[e as 't']; } continue; }
+        // viền viết tách (border-width / border-style / border-color, một đến bốn giá trị) – trình duyệt ghi khi chép bảng từ Writer, trang web
+        const m2 = /^border-(?:(top|right|bottom|left)-)?(width|style|color)$/.exec(k);
+        if (m2) {
+          const p = v.match(/[a-z-]+\([^)]*\)|[^\s]+/gi) ?? [], q = [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]];
+          (m2[1] ? [m2[1][0]] : ['t', 'r', 'b', 'l']).forEach((e, i) => { (lh[e] ??= {})[m2[2]] = (m2[1] ? v : q[i]) ?? ''; if (lh[e].style) { const s = side(`${lh[e].width ?? 'medium'} ${lh[e].style} ${lh[e].color && lh[e].color !== 'currentcolor' ? lh[e].color : ''}`); if (s) x.bd[e as 't'] = s; else delete x.bd[e as 't']; } });
+          continue;
+        }
         if (k === 'background' || k === 'background-color') x.bg = hexColor(v.split(/\s+(?![^(]*\))/)[0]) ?? undefined;
         else if (k === 'text-align') x.align = /^(left|right|center|justify)$/.test(v) ? v : /center/.test(v) ? 'center' : undefined;
         else if (k === 'vertical-align') x.valign = /^(top|middle|bottom)$/.test(v) ? v : x.valign;
@@ -121,6 +129,8 @@ export function parseClipGrid(html: string): ClipGrid | null {
         const u = tg === 'A' ? e.getAttribute('href') ?? '' : ''; const ok = /^(https?:|mailto:)/i.test(u) ? u : href;
         for (const k of Array.from(e.childNodes)) walk(k, s2, ok);
       };
+      // bảng của Word, Writer: căn lề ghi ở đoạn trong ô
+      if (!x.align) { const p = td.querySelector('p, div, h1, h2, h3, h4, h5, h6'), a = p && (last(of(p), 'text-align') ?? p.getAttribute('align') ?? ''); if (a && /^(left|right|center|justify)$/i.test(a)) x.align = a.toLowerCase(); }
       const st0 = runCss(ds, {}); for (const k of Array.from(td.childNodes)) walk(k, st0);
       // dấu cách đầu/cuối dòng chỉ là chỗ xuống dòng của mã HTML hoặc khoảng đệm của mã số kế toán
       const R = x.runs; const edge = (i: number, re: RegExp) => { if (R[i]) R[i].t = R[i].t === '\n' ? '\n' : R[i].t.replace(re, ''); };
