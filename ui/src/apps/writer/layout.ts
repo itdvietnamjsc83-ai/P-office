@@ -3,6 +3,8 @@
    ngắt trang/section, số trang, số dòng, đổi kiểu chữ
    ===================================================================== */
 
+import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars } from './lineh';
+
 export const MM = 96 / 25.4; // px trên 1 mm
 export const GAP = 22; // khoảng cách giữa các trang (px)
 
@@ -101,6 +103,8 @@ export function fmtNum(n: number, f: PageSetup['numFmt']) {
 export interface PaginateOpts {
   /** tệp Word 2013+ (compatibilityMode ≥ 15): hàng đầu "không cho ngắt" không vừa thì hàng tiêu đề bảng sang trang cùng */
   compat15?: boolean;
+  /** Normal của tệp tắt kiểm soát dòng mồ côi/góa: đoạn gõ thêm (chưa có XML gốc) cũng tắt như khi mở lại tệp */
+  wcOff?: boolean;
   pageH: number; // px
   top: number; // lề trên px
   bottom: number; // lề dưới px
@@ -650,6 +654,50 @@ function within<T extends HTMLElement = HTMLElement>(root: ParentNode, roots: HT
   for (const r of roots) { if (r.matches(sel)) out.push(r as T); r.querySelectorAll<T>(sel).forEach((e) => out.push(e)); }
   return out;
 }
+/** Đoạn vừa sửa: dòng đơn theo phông của chính chữ trong đoạn như lúc đọc tệp (docx-read) – đổi phông, đặt kiểu có phông khác phông tài liệu
+ *  thì chiều cao dòng đổi ngay, không đợi lưu rồi mở lại mới nhảy (đề mục Calibri Light trong tài liệu Times New Roman: thiếu 1,3 px) */
+const LH_OWN = 'calc(var(--lh, 1.25) * var(--lhf))';
+export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOff = false) {
+  if (!roots) return;
+  const ecs = getComputedStyle(ed), docF = parseFloat(ecs.getPropertyValue('--lhf')) || DEFAULT_LHF, dm = fontVMetrics(ecs.fontFamily);
+  for (const el of within(ed, roots, 'p, li, h1, h2, h3, h4, h5, h6')) {
+    if (el.closest('.toc, .kobj, .wsh, .pg-ovl') || el.querySelector('p, li')) continue;
+    if (wcOff && !el.dataset.wc && !el.dataset.ox) el.dataset.wc = '0';
+    let f = 0, fam = '', mn = Infinity;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t: Node | null; (t = w.nextNode());) {
+      const pe = t.parentElement!;
+      if (!(t.nodeValue ?? '').replace(/\u200b/g, '') || pe.closest('.pg-gap, .tabst, .kobj, .eq, .hid, .hpm, del')) continue;
+      const tcs = getComputedStyle(pe), ff = tcs.fontFamily, x = fontLineFactor(ff);
+      if (!pe.closest('sup, sub')) mn = Math.min(mn, parseFloat(tcs.fontSize) || Infinity);
+      if (x > f) { f = x; fam = ff; }
+    }
+    if (!f) continue; // đoạn rỗng: giữ theo dấu đoạn đã đọc
+    // mọi chữ nhỏ hơn cỡ của thẻ đoạn (vừa giảm cỡ chữ): khung dòng của thẻ đoạn vẫn cao theo cỡ cũ, trong khi Word và lần mở lại tính theo
+    // chữ thật → hạ cỡ thẻ đoạn xuống cỡ chữ nhỏ nhất
+    if (el.tagName === 'P' && isFinite(mn) && mn < parseFloat(getComputedStyle(el).fontSize) - 0.05) {
+      const kids = Array.from(el.childNodes).filter((k) => k.nodeType === 3 && (k.nodeValue ?? '').replace(/\u200b/g, ''));
+      if (!kids.length) {
+        const pt = Math.round(mn * 0.75 * 100) / 100, m = el.dataset.mrpr;
+        el.style.fontSize = pt + 'pt';
+        // cỡ dấu đoạn đi cùng (Word đổi cỡ trọn đoạn/trọn ô thì dấu đoạn đổi theo): hàng chèn theo mẫu đoạn này, dòng trống sau khi xóa chữ
+        if (m) el.dataset.mrpr = m.replace(/(<w:sz(?:Cs)? [^>]*w:val=")(\d+)/g, (_, a, v) => a + Math.min(+v, Math.round(pt * 2)));
+      }
+    }
+    const own = parseFloat(el.style.getPropertyValue('--lhf')) || docF;
+    if (Math.abs(own - f) < 0.005) continue;
+    ['--lhf', '--lfa', '--lfd', '--lwa'].forEach((k) => el.style.removeProperty(k));
+    if (Math.abs(f - docF) < 0.005) { if (el.style.lineHeight.replace(/\s/g, '') === LH_OWN.replace(/\s/g, '')) el.style.lineHeight = ''; }
+    else {
+      const h0 = getComputedStyle(el).lineHeight;
+      el.style.setProperty('--lhf', String(f));
+      if (!el.style.lineHeight && getComputedStyle(el).lineHeight === h0) el.style.lineHeight = LH_OWN; // giãn dòng thừa hưởng từ vùng soạn thảo
+    }
+    const fm = fontVMetrics(fam);
+    if (fm && (!dm || fm.a !== dm.a || fm.w !== dm.w)) for (const [k, v] of Object.entries(vmetricVars(fm))) el.style.setProperty(k, v);
+    if (!el.getAttribute('style')) el.removeAttribute('style');
+  }
+}
 export function syncCspRules(root: ParentNode, roots?: HTMLElement[] | null) {
   const ks = new Set<string>();
   within(root, roots, '[data-csp]').forEach((e) => { const v = e.getAttribute('data-csp'); if (v && v !== '1') ks.add(v); });
@@ -1103,6 +1151,7 @@ function preScope(ed: HTMLElement, o: PaginateOpts): HTMLElement[] | null {
   return roots;
 }
 function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: HTMLElement[] | null): number {
+  syncFontLines(ed, roots, o.wcOff);
   syncCspRules(ed, roots);
   markJustify(ed, roots);
   markBlankNumbered(ed, roots);
@@ -1173,6 +1222,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   // "đi cùng đoạn sau" đi xuyên qua nó
   const isHidden = (el: HTMLElement) => (el.classList.contains('hid') || (/^(UL|OL)$/.test(el.tagName) && !el.querySelector(':scope li:not(.hid)'))) && !!el.firstElementChild || el.classList.contains('hid');
   const isHeading = (el: HTMLElement) => /^H[1-6]$/.test(el.tagName) || el.dataset.keep === '1' || isHidden(el);
+  /** bảng bao chữ còn chỗ cho chữ bên cạnh */
+  const isSideFloat = (el: HTMLElement) => el.tagName === 'TABLE' && /^(left|right)$/.test(el.style.float) && el.offsetWidth < (el.parentElement?.clientWidth ?? 0) - 48;
   const oldStart = new Map<HTMLElement, number>(); // khối bắt đầu trang ở lần chia trước (phía sau chỗ sửa) → số trang
   const prevRun = LAST.get(ed);
   const oldN = prevRun?.n ?? 1;
@@ -1180,6 +1231,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   if (incr && fi >= 0) {
     // khối phía trước chỉ phụ thuộc khối sửa qua: đề mục giữ cùng đoạn sau (đẩy theo sang trang), dấu ngắt (cao theo lề trên khối sau)
     i0 = fi;
+    // chữ đang nằm cạnh một bảng bao chữ: chia lại từ chính bảng đó (độ dời của chữ khác độ dời của phần sau bảng)
+    for (let k = i0 - 1; k >= 0 && k > i0 - 200; k--) if (isSideFloat(blocks[k])) { const b = blocks[k].getBoundingClientRect(), e = blocks[i0].getBoundingClientRect(); if (b.bottom > e.top + 1) i0 = k; break; }
     while (i0 > 0 && (isHeading(blocks[i0 - 1]) || blocks[i0 - 1].classList.contains('brk'))) i0--;
     // vị trí hiện tại phía sau chỗ sửa đã dời theo phần vừa sửa → lấy số trang ghi lại ở lần chia trước
     if (prevRun) for (let i = fiMax + 1; i < blocks.length; i++) {
@@ -1549,7 +1602,12 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         continue;
       }
       let k = ri; while (k > 0 && !okBefore[k]) k--;
-      if (k === 0) return false;
+      if (k === 0) {
+        // bảng đã ở đầu trang mà hàng dữ liệu đầu tiên (không cho ngắt) vẫn cao hơn phần trang còn lại: không còn trang nào chứa vừa –
+        // Word vẫn ngắt hàng theo dòng (trước đây trả về "không chia được" và chữ chạy xuyên qua khoảng giữa hai trang)
+        if (ri >= hn && !composing && !tried.has(ri) && atPageTop(Math.min(top0[0], Y0(t)) + shift)) { tried.add(ri); if (splitRow(t, rows[ri], pgR, hdrH, hdr, true)) continue; }
+        return false;
+      }
       const vtk = top0[k] + shift; const pgk = G.at(vtk);
       if (vtk <= G.top(pgk) + T(pgk) + (pgk > pgT ? hdrH : 0) + 1) { // hàng đã ở đầu trang mà vẫn cao hơn trang
         // (như Word: hàng "không cho ngắt" mà cao hơn cả trang thì vẫn phải ngắt)
@@ -1650,13 +1708,25 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     return !e.textContent && !e.querySelector('img,svg,canvas,table,.kobj,.eq,.wsh');
   };
   let guard = 0;
+  const sideRef: { p: { el: HTMLElement; sh: number; to: number } | null } = { p: null }; // bảng bao chữ vừa đẩy sang trang
   const retried = new Set<HTMLElement>();
+  // chia lại từng phần: khối ẩn hoặc dấu ngắt đứng đầu đoạn cần chia hỏi vị trí của khối ngay trên nó. Thiếu thì phép cộng ra NaN và phần
+  // sau mất hết khoảng chia trang (Tập 3: cập nhật mục lục sau khi thêm đề mục, 124 trang còn 95)
+  if (i0 > 0) { let k = i0 - 1; while (k > 0 && isHidden(blocks[k])) k--; vTop[i0 - 1] = isHidden(blocks[k]) ? 0 : Y0(blocks[k]); }
+  for (let i = i0; i < blocks.length; i++) if (blocks[i].dataset.flc) delete blocks[i].dataset.flc;
   for (let i = i0; i < blocks.length && guard++ < 5000; i++) {
     const el = blocks[i];
     prep(i); sync();
     // khối ẩn (display:none) không có tọa độ: bỏ qua. Trước đây vẫn xét với tọa độ 0 → "trang −1", bị đẩy hàng chục nghìn px và kéo
     // cả phần sau chồng lên phần trước (E-HSMT: đoạn ẩn sau "Mẫu số 09A", mất 28 trang)
     if (isHidden(el) && !el.classList.contains('brk')) { vTop[i] = i > 0 ? vTop[i - 1] : 0; continue; }
+    // Word: bảng bao chữ neo vào đoạn ngay sau nó – bảng sang trang thì đoạn đó sang theo. Lề trên của bảng nổi không đẩy các khối
+    // phía sau (CSS float) nên đoạn sau phải tự đẩy tới cùng đầu trang, không cộng độ dời của bảng
+    if (sideRef.p && el !== sideRef.p.el) {
+      const to = sideRef.p.to; shift = sideRef.p.sh; sideRef.p = null;
+      const y0 = Y0(el) + shift;
+      if (!el.classList.contains('brk') && y0 < to - 1) { planPush(el, y0, to); vTop[i] = to; }
+    }
     const y = Y0(el) + shift;
     vTop[i] = y;
     const pg = G.at(y);
@@ -1708,6 +1778,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         while (k < i - 1 && isHidden(blocks[k])) k++; // khối đầu chuỗi phải là khối thật (đẩy khối ẩn không dời gì)
         planPush(blocks[k], vTop[k], target); return;
       }
+      if (isSideFloat(el) && sideRef.p?.el !== el) sideRef.p = { el, sh: shift, to: target };
       planPush(el, y, target);
     };
     if (pbb || inGap) {
@@ -1733,7 +1804,12 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     if (!overflows) { for (const r of refs) fnPut(r, pg); continue; }
     if (!splittable(el)) {
       if (el.tagName === 'TABLE' && !composing) {
-        if (splitTable(el as HTMLTableElement)) continue;
+        if (splitTable(el as HTMLTableElement)) {
+          // bảng "chữ bao quanh" chia qua nhiều trang: đoạn sau nằm DƯỚI bảng. Chữ bên cạnh không tự ngắt theo các khoảng trống trong bảng –
+          // chạy xuyên qua khe giữa hai trang rồi chừa một mảng trống (thử trên Tập 6)
+          if (isSideFloat(el)) { const nx = blocks.slice(i + 1, i + 40).find((b) => !isHidden(b)); if (nx) nx.dataset.flc = '1'; sideRef.p = null; }
+          continue;
+        }
         // hàng đầu không vừa chỗ còn lại của trang: cả bảng sang trang sau rồi xét lại để chia tiếp theo hàng
         if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
         continue;

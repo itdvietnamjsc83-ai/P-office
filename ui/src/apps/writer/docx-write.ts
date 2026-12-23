@@ -387,7 +387,14 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
   }
   if (o.extraPPr) x += o.extraPPr;
   // định dạng dấu đoạn gốc (cỡ, phông, đậm… của dòng trống) + dấu sửa đổi của dấu đoạn
-  const rev = markRevXml(c, el); const mrpr = el?.getAttribute('data-mrpr') ?? '';
+  const rev = markRevXml(c, el); let mrpr = el?.getAttribute('data-mrpr') ?? '';
+  // đoạn trống chưa có định dạng dấu đoạn mà đang hiện cỡ/phông riêng (ô của hàng vừa chèn, đoạn mới Enter): ghi vào dấu đoạn, không thì
+  // mở lại dòng trống trở về cỡ Normal
+  if (!mrpr && el && !(el.textContent ?? '').replace(/[\s\u200b]/g, '') && !el.querySelector('img, .eq, .kobj, .chart, .shape')) {
+    const ff = el.style?.fontFamily?.split(',')[0].replace(/["']/g, '').trim(), sz = cssLenPt(el.style?.fontSize ?? '');
+    if (ff) mrpr += `<w:rFonts w:ascii="${esc(ff)}" w:hAnsi="${esc(ff)}" w:cs="${esc(ff)}"/>`;
+    if (sz) { const h = Math.round(sz * 2); mrpr += `<w:sz w:val="${h}"/><w:szCs w:val="${h}"/>`; }
+  }
   if (rev || mrpr) x += `<w:rPr>${rev.replace(/^<w:rPr>|<\/w:rPr>$/g, '')}${mrpr.replace(/ xmlns:w="[^"]*"/g, '')}</w:rPr>`;
   if (o.sectPr) x += o.sectPr;
   return x ? `<w:pPr>${x}</w:pPr>` : '';
@@ -644,8 +651,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
       const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${cs.whiteSpace === 'nowrap' || td.hasAttribute('data-nw') ? '<w:noWrap/>' : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}${td.hasAttribute('data-hm') ? '<w:hideMark/>' : ''}</w:tcPr>`;
       const inner: string[] = [];
       const hasBlock = Array.from(td.children).some((k) => isBlockTag(k.tagName.toLowerCase()));
-      const hdr = td.tagName.toLowerCase() === 'th' || td.getAttribute('data-hdr') === '1';
-      const inh: RunFmt = hdr ? { b: true } : {};
+      const inh: RunFmt = td.tagName === 'TH' ? { b: true } : {}; // hàng tiêu đề lặp lại không tự đậm: màn hình thế nào ghi thế ấy
       if (hasBlock) { const loose: Node[] = [], sdt = sdtRun(c, inner); for (const ch of Array.from(td.childNodes)) { if (ch.nodeType === 1 && !loose.length) sdt(ch as Element); if (ch.nodeType === 1 && isBlockTag((ch as Element).tagName.toLowerCase())) { if (loose.length && looseMarks(c, loose, inner)) loose.length = 0; if (loose.length) { inner.push(paraXml(c, null, loose.splice(0), {}, inh)); } blockXml(c, ch as HTMLElement, inner, inh); } else loose.push(ch); } if (loose.length && looseMarks(c, loose, inner)) loose.length = 0; if (loose.length && loose.some((n) => (n.textContent ?? '').trim() || n.nodeType === 1)) inner.push(paraXml(c, null, loose, {}, inh)); sdt(null); }
       else inner.push(paraXml(c, td, Array.from(td.childNodes), {}, inh));
       if (!inner.some((x) => /^(?:\u0001[^\u0002]*\u0002)*<w:p[\s>/]/.test(x)) || /^(?:\u0001[^\u0002]*\u0002)*<w:tbl/.test(inner[inner.length - 1])) inner.push('<w:p/>');

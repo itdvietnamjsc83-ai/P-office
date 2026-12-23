@@ -10,13 +10,19 @@ import { useEffect, useRef, useState } from 'react';
 
 /* ---------- tiện ích bảng (lưới logic có tính colSpan) ---------- */
 export const rowsOf = (t: HTMLTableElement) => Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap')); // bỏ hàng khoảng sang trang (chia trang)
+/** bảng có ô gộp dọc: vị trí cột phải tính theo lưới (ô ở hàng trên phủ xuống không nằm trong hàng dưới) */
+const hasRowSpan = (t: Element | null | undefined) => !!t?.querySelector(':scope > * > tr > [rowspan]:not([rowspan="1"])');
 export function colIndex(cell: HTMLTableCellElement) {
+  const t = cell.closest('table');
+  if (t && hasRowSpan(t)) return gridOf(t).pos.get(cell)?.c0 ?? 0;
   let i = 0;
   let c = cell.previousElementSibling as HTMLTableCellElement | null;
   while (c) { i += c.colSpan || 1; c = c.previousElementSibling as HTMLTableCellElement | null; }
   return i;
 }
 export function cellAt(row: HTMLTableRowElement, col: number): HTMLTableCellElement | null {
+  const t = row.closest('table');
+  if (t && hasRowSpan(t)) return gridOf(t).grid[rowsOf(t).indexOf(row)]?.[col] ?? null;
   let i = 0;
   for (const c of Array.from(row.cells)) {
     if (col >= i && col < i + (c.colSpan || 1)) return c;
@@ -49,11 +55,7 @@ export function markCells(cells: HTMLTableCellElement[]) {
 export const selectRow = (t: HTMLTableElement, r0: number, r1 = r0) =>
   markCells(rowsOf(t).slice(Math.min(r0, r1), Math.max(r0, r1) + 1).flatMap((r) => Array.from(r.cells)));
 export const selectCol = (t: HTMLTableElement, c0: number, c1 = c0) =>
-  markCells(rowsOf(t).flatMap((r) => {
-    const out: HTMLTableCellElement[] = [];
-    for (let c = Math.min(c0, c1); c <= Math.max(c0, c1); c++) { const x = cellAt(r, c); if (x && !out.includes(x)) out.push(x); }
-    return out;
-  }));
+  markCells(Array.from(new Set(gridOf(t).grid.flatMap((r) => r.slice(Math.min(c0, c1), Math.max(c0, c1) + 1))).values()).filter(Boolean));
 export const selectTable = (t: HTMLTableElement) => markCells(rowsOf(t).flatMap((r) => Array.from(r.cells)));
 
 /* ---------- viền ô (menu Viền như Word: dưới/trên/trái/phải/tất cả/ngoài/trong/chéo) ---------- */
@@ -130,52 +132,106 @@ const cellLike = (src: HTMLTableCellElement | null | undefined, tag: string) => 
     const st = src.getAttribute('style'); if (st) n.setAttribute('style', st);
     const cls = src.className.replace(/\btsel\b/g, '').trim(); if (cls) n.className = cls;
     const p0 = src.querySelector('p, h1, h2, h3, h4, h5, h6');
-    if (p0) { const np = document.createElement(p0.tagName.toLowerCase()); const ps = p0.getAttribute('style'); if (ps) np.setAttribute('style', ps); if (p0.className) np.className = p0.className; np.innerHTML = '<br>'; n.appendChild(np); return n; }
+    if (p0) {
+      const np = document.createElement(p0.tagName.toLowerCase());
+      for (const k of ['style', 'class', 'data-ps', 'data-csp', 'data-wc', 'data-tabs', 'data-keep', 'data-mrpr']) { const v = p0.getAttribute(k); if (v) np.setAttribute(k, v); } // cả định dạng dấu đoạn: ô mới giữ cỡ, phông như Word
+      if (p0.hasAttribute('data-push')) np.style.marginTop = p0.getAttribute('data-omt') ?? ''; // lề đẩy trang của ô mẫu
+      np.innerHTML = '<br>'; n.appendChild(np); return n;
+    }
   }
   n.innerHTML = '<br>';
   return n;
 };
-/** Chèn hàng trước hàng thứ at; from: hàng lấy định dạng (mặc định hàng ngay trên chỗ chèn, như Word) */
+/** Bề rộng từng cột lưới (px tài liệu) đang hiện trên trang, đúng cả khi có ô gộp */
+export function gridWidths(t: HTMLTableElement): number[] {
+  const { pos } = gridOf(t), n = colCount(t), r = t.getBoundingClientRect(), z = r.width / (t.offsetWidth || 1) || 1;
+  const xs: (number | undefined)[] = Array(n + 1).fill(undefined);
+  pos.forEach((b, c) => { const q = c.getBoundingClientRect(); xs[b.c0] ??= (q.left - r.left) / z; xs[b.c1 + 1] ??= (q.right - r.left) / z; });
+  xs[0] ??= 0; xs[n] ??= r.width / z;
+  for (let i = 1; i < n; i++) if (xs[i] === undefined) { let j = i; while (xs[j] === undefined) j++; const a = xs[i - 1]!, b = xs[j]!; for (let k = i; k < j; k++) xs[k] = a + ((b - a) * (k - i + 1)) / (j - i + 1); }
+  return Array.from({ length: n }, (_, i) => Math.max(1, xs[i + 1]! - xs[i]!));
+}
+const R2 = (v: number) => Math.round(v * 100) / 100;
+/** Ghi bề rộng cột vào lưới bảng và vào từng ô (tcW) – lúc sửa, khi lưu và khi mở lại cùng một độ rộng */
+export function setGrid(t: HTMLTableElement, ws: number[], keepW = false) {
+  t.querySelector(':scope > colgroup')?.remove();
+  const cg = document.createElement('colgroup');
+  ws.forEach((w) => { const c = document.createElement('col'); c.style.width = R2(w * 0.75) + 'pt'; cg.appendChild(c); });
+  t.prepend(cg);
+  t.style.tableLayout = 'fixed';
+  if (!keepW) t.style.width = R2(ws.reduce((a, b) => a + b, 0) * 0.75) + 'pt';
+  gridOf(t).pos.forEach((b, c) => { c.style.width = R2(ws.slice(b.c0, b.c1 + 1).reduce((x, y) => x + y, 0) * 0.75) + 'pt'; });
+}
+const pctW = (t: HTMLTableElement) => /%\s*$/.test(t.style.width);
+/** Chèn hàng trước hàng thứ at; from: hàng lấy định dạng (mặc định hàng ngay trên chỗ chèn, như Word). Ô gộp dọc vắt qua chỗ chèn thì
+ *  kéo dài thêm một hàng; hàng mới có cùng cách gộp ngang với hàng mẫu */
 export function insertRowAt(t: HTMLTableElement, at: number, from?: number) {
   const rows = rowsOf(t);
   const ref = rows[Math.min(at, rows.length - 1)] ?? rows[0];
-  const src = rows[Math.max(0, Math.min(rows.length - 1, from ?? (at > 0 ? at - 1 : 0)))];
-  const n = colCount(t);
+  const si = Math.max(0, Math.min(rows.length - 1, from ?? (at > 0 ? at - 1 : 0))), src = rows[si];
+  const { grid } = gridOf(t), n = colCount(t);
   const tr = document.createElement('tr');
   const srcStyle = src?.getAttribute('style'); if (srcStyle) tr.setAttribute('style', srcStyle);
-  for (let i = 0; i < n; i++) { const sc = src ? cellAt(src, i) : null; tr.appendChild(cellLike(sc, 'td')); }
+  for (const k of ['data-nosplit', 'data-hrule']) { const v = src?.getAttribute(k); if (v) tr.setAttribute(k, v); }
+  let last: HTMLTableCellElement | null = null; // ô mẫu của ô vừa thêm
+  for (let i = 0; i < n; i++) {
+    const up = at > 0 ? grid[at - 1]?.[i] : undefined;
+    if (up && at < rows.length && grid[at]?.[i] === up) { if (grid[at - 1][i - 1] !== up) up.rowSpan += 1; last = null; continue; }
+    const sc = src ? grid[si]?.[i] ?? null : null;
+    if (sc && last === sc && grid[si][i - 1] === sc) { (tr.lastElementChild as HTMLTableCellElement).colSpan += 1; continue; }
+    last = sc;
+    tr.appendChild(cellLike(sc, 'td'));
+  }
   if (at >= rows.length) ref.parentElement!.appendChild(tr);
   else ref.parentElement!.insertBefore(tr, ref);
   return tr;
 }
-/** Chèn cột trước cột thứ at; from: cột lấy định dạng (mặc định cột ngay bên trái chỗ chèn) */
+/** Chèn cột trước cột thứ at; from: cột lấy định dạng (mặc định cột ngay bên trái chỗ chèn). Cột mới rộng bằng cột mẫu; bảng tự co các cột
+ *  để giữ nguyên bề rộng (bảng đặt độ rộng cố định thì rộng thêm) */
 export function insertColAt(t: HTMLTableElement, at: number, from?: number) {
   const fi = from ?? (at > 0 ? at - 1 : 0);
-  rowsOf(t).forEach((r) => {
-    const ref = cellAt(r, at);
-    const tag = (ref ?? r.cells[r.cells.length - 1])?.tagName === 'TH' ? 'th' : 'td';
-    const n = cellLike(cellAt(r, fi) ?? ref, tag);
-    if (tag === 'th') { n.textContent = 'Cột mới'; }
-    r.insertBefore(n, ref ?? null);
+  const ws = gridWidths(t), sum0 = ws.reduce((a, b) => a + b, 0);
+  const { grid, pos } = gridOf(t);
+  const rows = rowsOf(t), done = new Set<HTMLTableCellElement>();
+  rows.forEach((r, ri) => {
+    const L = at > 0 ? grid[ri]?.[at - 1] : undefined, R = grid[ri]?.[at];
+    if (L && L === R) { if (!done.has(L)) { done.add(L); L.colSpan += 1; } return; } // ô gộp ngang phủ qua chỗ chèn: rộng thêm một cột
+    const ref = Array.from(r.cells).find((c) => (pos.get(c)?.c0 ?? 0) >= at) ?? null;
+    const like = grid[ri]?.[fi] ?? r.cells[0];
+    const n = cellLike(like, like?.tagName === 'TH' ? 'th' : 'td') as HTMLTableCellElement;
+    if (like?.dataset.hdr) n.dataset.hdr = like.dataset.hdr; // hàng tiêu đề lặp lại: ô mới cũng thuộc hàng tiêu đề
+    r.insertBefore(n, ref);
   });
-  t.querySelector('colgroup')?.remove();
-  t.style.tableLayout = '';
+  const nw = ws[Math.min(fi, ws.length - 1)]; ws.splice(at, 0, nw);
+  if (t.dataset.fixed !== '1') { const k = sum0 / (sum0 + nw); ws.forEach((w, i) => (ws[i] = w * k)); }
+  setGrid(t, ws, t.dataset.fixed !== '1' && pctW(t));
 }
 export function deleteRows(t: HTMLTableElement, idx: number[]) {
-  const rows = rowsOf(t);
-  [...new Set(idx)].sort((a, b) => b - a).forEach((i) => rows[i]?.remove());
+  for (const i of [...new Set(idx)].sort((a, b) => b - a)) {
+    const rows = rowsOf(t), r = rows[i]; if (!r) continue;
+    const { grid, pos } = gridOf(t);
+    new Set(grid[i]).forEach((c) => {
+      if (!c || (c.rowSpan || 1) < 2) return;
+      c.rowSpan -= 1;
+      if (c.parentElement === r && rows[i + 1]) { // ô gộp dọc bắt đầu ở hàng bị xóa: phần còn lại chuyển xuống hàng dưới
+        const c0 = pos.get(c)!.c0, ref = Array.from(rows[i + 1].cells).find((x) => (pos.get(x)?.c0 ?? 0) > c0) ?? null;
+        rows[i + 1].insertBefore(c, ref);
+      }
+    });
+    r.remove();
+  }
   if (!t.rows.length) t.remove();
 }
+/** Xóa cột: các cột còn lại giữ nguyên độ rộng (bảng hẹp lại), ô gộp ngang bớt một cột */
 export function deleteCols(t: HTMLTableElement, idx: number[]) {
-  const set = [...new Set(idx)].sort((a, b) => b - a);
-  rowsOf(t).forEach((r) => set.forEach((c) => {
-    const x = cellAt(r, c);
-    if (!x) return;
-    if ((x.colSpan || 1) > 1) x.colSpan -= 1;
-    else x.remove();
-  }));
-  t.querySelector('colgroup')?.remove();
-  if (!t.rows[0]?.cells.length) t.remove();
+  const ws = gridWidths(t);
+  for (const c of [...new Set(idx)].sort((a, b) => b - a)) {
+    new Set(gridOf(t).grid.map((r) => r[c])).forEach((x) => { if (!x) return; if ((x.colSpan || 1) > 1) x.colSpan -= 1; else x.remove(); });
+    ws.splice(c, 1);
+  }
+  rowsOf(t).forEach((r) => { if (!r.cells.length) r.remove(); });
+  if (!ws.length || !t.rows.length) { t.remove(); return; }
+  setGrid(t, ws);
 }
 /** Gộp các ô đã chọn (cùng một hàng hoặc một khối chữ nhật) */
 export function mergeCells(cells: HTMLTableCellElement[]): boolean {
@@ -198,27 +254,42 @@ export function mergeCells(cells: HTMLTableCellElement[]): boolean {
   void t;
   return true;
 }
+/** Tách ô: ô đã gộp trở lại từng ô; ô thường tách thành hai cột bằng nhau (các ô khác của cột đó giữ nguyên bề rộng) */
 export function splitCell(c: HTMLTableCellElement): boolean {
-  const n = c.colSpan || 1;
-  if (n < 2 && (c.rowSpan || 1) < 2) return false;
-  c.rowSpan = 1;
-  for (let i = 1; i < n; i++) c.after(newCell(c.tagName.toLowerCase()));
-  c.colSpan = 1;
+  const t = c.closest('table')!; const tag = c.tagName.toLowerCase();
+  const n = c.colSpan || 1, m = c.rowSpan || 1, b = gridOf(t).pos.get(c); if (!b) return false;
+  if (n < 2 && m < 2) {
+    const ws = gridWidths(t);
+    new Set(gridOf(t).grid.map((r) => r[b.c0])).forEach((x) => { if (x && x !== c) x.colSpan = (x.colSpan || 1) + 1; });
+    c.after(cellLike(c, tag));
+    const h = ws[b.c0] / 2; ws.splice(b.c0, 1, h, h);
+    setGrid(t, ws, pctW(t));
+    return true;
+  }
+  const ws = gridWidths(t), rows = rowsOf(t), { pos } = gridOf(t);
+  c.rowSpan = 1; c.colSpan = 1;
+  for (let i = 1; i < n; i++) c.after(cellLike(c, tag));
+  for (let r = b.r0 + 1; r <= b.r1; r++) {
+    const row = rows[r]; if (!row) break;
+    const ref = Array.from(row.cells).find((x) => (pos.get(x)?.c0 ?? 0) > b.c0) ?? null;
+    for (let i = 0; i < n; i++) row.insertBefore(cellLike(c, tag), ref);
+  }
+  setGrid(t, ws, pctW(t));
   return true;
 }
+/** Phân bố đều: mọi cột rộng bằng nhau, bề rộng bảng không đổi */
 export function distributeCols(t: HTMLTableElement) {
-  const n = colCount(t);
-  t.querySelector('colgroup')?.remove();
-  const cg = document.createElement('colgroup');
-  for (let i = 0; i < n; i++) { const c = document.createElement('col'); c.style.width = 100 / n + '%'; cg.appendChild(c); }
-  t.prepend(cg);
-  t.style.tableLayout = 'fixed';
-  t.style.width = '100%';
+  const ws = gridWidths(t), w = ws.reduce((a, b) => a + b, 0) / ws.length;
+  setGrid(t, ws.map(() => w), pctW(t));
 }
+/** Tự vừa nội dung: cột rộng theo chữ dài nhất, không vượt vùng chữ; ghi lại bề rộng vừa tính để tệp lưu mở ra vẫn vậy */
 export function autofit(t: HTMLTableElement) {
-  t.querySelector('colgroup')?.remove();
-  t.style.tableLayout = '';
-  t.style.width = '';
+  t.querySelector(':scope > colgroup')?.remove();
+  delete t.dataset.fixed; delete t.dataset.af;
+  gridOf(t).pos.forEach((_, c) => { c.style.width = ''; });
+  t.style.tableLayout = 'auto'; t.style.width = 'auto';
+  setGrid(t, gridWidths(t));
+  t.dataset.autofit = '1';
 }
 
 /* ---------- kéo đường kẻ cột, cạnh bảng, đường kẻ hàng như Word ----------
@@ -383,6 +454,15 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
       cancelAnimationFrame(raf);
     };
   }, [p.host, p.disabled]);
+
+  // bảng đổi cỡ khi chuột đứng yên (gõ thêm dòng, đổi độ rộng trong hộp Thuộc tính): tay nắm kéo hàng/cột theo ngay, không nằm lại chỗ cũ
+  const gEl = g?.el ?? null;
+  useEffect(() => {
+    if (!gEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { if (!drag.current) setG((v) => (v && v.el === gEl && gEl.isConnected ? measure(gEl) : v)); });
+    ro.observe(gEl);
+    return () => ro.disconnect();
+  }, [gEl]);
 
   if (!g || !g.el.isConnected) return null;
   const refresh = () => {

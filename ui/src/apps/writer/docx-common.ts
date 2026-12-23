@@ -48,6 +48,8 @@ export interface DocxModel {
   headNum?: HeadNumSpec | null;
   /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
   compat?: number;
+  /** kiểu mặc định (Normal) của tệp tắt kiểm soát dòng mồ côi/góa → đoạn gõ thêm cũng tắt */
+  wcOff?: boolean;
   /** tệp ghi w:useFELayout (bố cục Đông Á): dấu phẩy/dấu chấm cuối dòng căn đều được nới (dấu câu treo) – xem layout.ts fixJustify */
   fe?: boolean;
   /** w:defaultTabStop (twip) – điểm dừng tab mặc định */

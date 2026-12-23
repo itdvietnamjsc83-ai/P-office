@@ -33,6 +33,7 @@ function cleanClone(el: Element): Element {
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     if (x.hasAttribute?.('data-rsel')) x.removeAttribute('data-rsel'); // hàng nằm trong vùng bôi đen (cell-select.ts)
     if (x.hasAttribute?.('data-tbc')) x.removeAttribute('data-tbc'); // đoạn trống bị ảnh "Trên và dưới" đẩy xuống (layout.ts markTbClear)
+    if (x.hasAttribute?.('data-flc')) x.removeAttribute('data-flc'); // đoạn sau bảng bao chữ dài nhiều trang (layout.ts paginateIn)
     if (x.hasAttribute?.('data-cspz')) x.removeAttribute('data-cspz'); // đoạn kề đoạn bật contextualSpacing (layout.ts markCtxNeighbors)
     if (x.hasAttribute?.('data-hmz')) x.removeAttribute('data-hmz'); // đoạn trống cuối ô có w:hideMark (layout.ts markHiddenMarks)
     if (x.hasAttribute?.('data-fl')) { x.removeAttribute('data-fl'); x.removeAttribute('data-fz'); } // số chú thích hiện theo trang (Writer.tsx relayout)
