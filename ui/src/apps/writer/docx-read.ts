@@ -366,6 +366,9 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   else if (outline !== undefined && outline >= 1 && outline <= 9 && (styleId && c.styles.get(styleId)?.custom || pOl !== undefined)) p.attrs['data-outline'] = String(outline);
   else if (styleId === 'Quote') p.tag = 'blockquote';
   if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph', 'Quote'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
+  // cấp dàn ý đặt riêng trên đoạn kiểu thường: KHÔNG phải kiểu Heading n – đánh dấu để CSS/ghi tệp không coi là đề mục dựng sẵn
+  // (E-HSMT: đoạn Normal có outlineLvl 7 hiện theo kiểu Heading 8 của tệp – cỡ 28 căn giữa)
+  if (p.attrs['data-outline'] && !p.attrs['data-ps'] && pOl !== undefined && p.tag === 'p') p.attrs['data-olp'] = '1';
   // w:contextualSpacing chỉ bỏ khoảng cách giữa hai đoạn CÙNG KIỂU (Word): ghi tên kiểu làm giá trị, CSS so khớp theo giá trị
   if (p.attrs['data-csp']) p.attrs['data-csp'] = styleId && styleId !== defaultParaStyle(c) ? styleId : '1';
   delete p.attrs['data-ol'];
@@ -1191,7 +1194,14 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const fx = tpp ? (at(tpp, 'tblpXSpec') === 'right' ? 'right' : at(tpp, 'tblpXSpec') === 'center' ? 'center' : 'left') : '';
   if (tpp) {
     const g = (k: string) => atn(tpp, k) ?? 0;
-    if (fx !== 'center') { css.float = fx; delete css['margin-left']; delete css['margin-right']; css[fx === 'right' ? 'margin-left' : 'margin-right'] = twToPt(g(fx === 'right' ? 'leftFromText' : 'rightFromText')) + 'pt'; }
+    // Bảng nổi rộng gần hết vùng chữ: Word không xếp chữ bên cạnh (cần chừa ít nhất ~1 inch), các đoạn sau nằm dưới bảng.
+    // Để float thì đoạn trống và dấu ngắt trang ngay sau bảng chui lên đỉnh bảng (E-HSMT: ngắt trang trước Chương II mất tác dụng,
+    // chữ các trang sau lệch khỏi trang giấy 80 px)
+    const tW = kid(tblPr, 'tblW'), tT = at(tW, 'type'), tV = atn(tW, 'w') ?? 0;
+    const secW = sectTextWidth(c, t);
+    const selfW = tT === 'pct' && tV > 0 ? secW * tV / 5000 : tT === 'dxa' && tV > 0 ? tV : kids(kid(t, 'tblGrid'), 'gridCol').reduce((n, g) => n + (atn(g, 'w') ?? 0), 0);
+    const beside = secW - selfW >= 1440;
+    if (fx !== 'center' && beside) { css.float = fx; delete css['margin-left']; delete css['margin-right']; css[fx === 'right' ? 'margin-left' : 'margin-right'] = twToPt(g(fx === 'right' ? 'leftFromText' : 'rightFromText')) + 'pt'; }
     if (g('topFromText')) css['margin-top'] = twToPt(g('topFromText')) + 'pt';
     if (g('bottomFromText')) css['margin-bottom'] = twToPt(g('bottomFromText')) + 'pt';
   }
@@ -1275,7 +1285,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const bsc = (c.bdScratch ??= document.createElement('td'));
       bsc.removeAttribute('style'); for (const k of ['top', 'right', 'bottom', 'left']) if (ccss['border-' + k]) bsc.style.setProperty('border-' + k, ccss['border-' + k]);
       const bsig = ['top', 'right', 'bottom', 'left'].map((k) => bsc.style.getPropertyValue('border-' + k)).join('|');
-      const attrs = oxAttr(c, tc) + (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (nw && fixedW ? ' data-nw="1"' : '') + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
+      const attrs = oxAttr(c, tc) + (span > 1 ? ` colspan="${span}"` : '') + (hdr ? ' data-hdr="1"' : '') + (diag ? ` data-diag="${diag}"` : '') + ` data-rs="${idx}"` + ` data-bd0="${escHtml(bsig)}"` + (nw && fixedW ? ' data-nw="1"' : '') + (kid(tcPr, 'hideMark') && at(kid(tcPr, 'hideMark'), 'val') !== '0' ? ' data-hm="1"' : '') + (cb ? ` data-tcb="${escHtml(ser(cb).replace(/ xmlns:\w+="[^"]*"/g, ''))}"` : '');
       cells.push(`<td${attrs} style="${escHtml(styleCss(ccss))}">${inner.html() || '<p><br></p>'}</td>`);
       if (span === 1) { const mL = kid(mar, 'left') ?? kid(mar, 'start'), mR = kid(mar, 'right') ?? kid(mar, 'end'); cellRecs.push({ ri, k: cells.length - 1, col, html: inner.html(), mar: (mL ? atn(mL, 'w') ?? 0 : cm.left) + (mR ? atn(mR, 'w') ?? 0 : cm.right) }); }
       col += span;

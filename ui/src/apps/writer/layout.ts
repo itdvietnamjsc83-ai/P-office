@@ -662,6 +662,30 @@ export function syncCspRules(root: ParentNode, roots?: HTMLElement[] | null) {
       + `.ed ${U}:has(+ ${U} > ${L}:first-child) > ${L}:last-child${M}`;
   }).join('\n');
 }
+/** Khúc chữ chỉ gồm dấu cách không tính vào chiều cao dòng (Word): dấu cách cỡ lớn hơn chữ quanh nó (hay gặp khi đoạn mang kiểu cỡ 18
+ *  mà chữ đặt riêng cỡ 14, còn sót một dấu cách không đặt cỡ) không làm dòng cao thêm; trình duyệt thì tính hộp của nó.
+ *  Đo trên PDF Word của E-HSMT trang 94: dòng chứa dấu cách cỡ 18 vẫn cách đều 23,6 px như các dòng cỡ 14; tính cả hộp thì dòng cao
+ *  thêm 5 px, đoạn ngắt trang ở cuối trang rơi sang trang sau thành một trang trắng. */
+export function markSpaceRuns(root: ParentNode, roots?: HTMLElement[] | null) {
+  within(root, roots, 'span[style*="font-size"], span[data-wsr]').forEach((x) => {
+    const t = x.firstChild;
+    const ws = !!t && t === x.lastChild && t.nodeType === 3 && (t as Text).data.length <= 8 && /^ +$/.test((t as Text).data);
+    if (ws) { if (!x.hasAttribute('data-wsr')) x.setAttribute('data-wsr', ''); } else if (x.hasAttribute('data-wsr')) x.removeAttribute('data-wsr');
+  });
+}
+/** Ô có w:hideMark (Word: bỏ dấu kết thúc ô khi tính chiều cao hàng): MỘT đoạn trống cuối ô, ngay sau đoạn có chữ, không chiếm chỗ.
+ *  Đo trên PDF Word 365 của E-HSMT (hàng tiêu đề Chương V, bảng chữ ký trang 96). Ô kết thúc bằng NHIỀU đoạn trống thì giữ nguyên:
+ *  Phụ lục 3 trang 156 (chữ + 3 đoạn trống) Word vẫn tính đủ 4 đoạn. E-HSMT Chương V: hàng tiêu
+ *  đề "Danh mục / hàng hóa / (đoạn trống)" cao 2 dòng ở Word, 3 dòng nếu tính cả đoạn trống – lặp ở đầu mỗi trang nên mỗi trang lệch 1 dòng */
+export function markHiddenMarks(root: ParentNode, roots?: HTMLElement[] | null) {
+  within(root, roots, 'td[data-hm], th[data-hm]').forEach((td) => {
+    const last = td.lastElementChild as HTMLElement | null;
+    for (const p of Array.from(td.children) as HTMLElement[]) {
+      const z = p === last && p !== td.firstElementChild && !!p.previousElementSibling?.textContent && p.tagName === 'P' && !p.textContent && !p.querySelector('img,svg,canvas,table,.kobj,.eq,.wsh,.brk');
+      if (z) { if (!p.hasAttribute('data-hmz')) p.setAttribute('data-hmz', ''); } else if (p.hasAttribute('data-hmz')) p.removeAttribute('data-hmz');
+    }
+  });
+}
 /** đoạn/đề mục đánh số đang rỗng: số (::before) thả nổi để con trỏ nháy SAU số như Word (WebKit đặt con trỏ trước nội dung ::before của dòng rỗng) */
 export function markBlankNumbered(root: ParentNode, roots?: HTMLElement[] | null) {
   within(root, roots, ':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
@@ -981,6 +1005,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   syncCspRules(ed, roots);
   markJustify(ed, roots);
   markBlankNumbered(ed, roots);
+  markSpaceRuns(ed, roots);
+  markHiddenMarks(ed, roots);
   layoutTabs(ed, null, roots);
   const sel = saveSel(ed);
   within(ed, roots, '[data-jw]').forEach((el) => { if (!el.querySelector('[data-jw]')) fixJustify(el); });
@@ -1458,11 +1484,23 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     }
     return false;
   };
+  // Phần đầu TRỐNG của một đoạn bắt đầu bằng dấu ngắt trang (<w:p><w:br type="page"/>chữ…): Word không cần chỗ cho nó – hết chỗ ở cuối
+  // trang thì dấu ngắt vẫn thuộc trang đó, không đẩy sang trang sau thành một trang trắng (E-HSMT trang 112 → 113 "Mẫu số 10B")
+  const preBrk = (k: number) => {
+    const e = blocks[k], nx = blocks[k + 1];
+    if (!e || !nx?.classList.contains('brk') || nx.dataset.brk !== 'page' || !/^(P|H[1-6])$/.test(e.tagName)) return false;
+    const a = e.dataset.ox, b = nx.dataset.ox;
+    if (!a || !b || !a.includes(':') || a.split(':')[0] !== b.split(':')[0]) return false;
+    return !e.textContent && !e.querySelector('img,svg,canvas,table,.kobj,.eq,.wsh');
+  };
   let guard = 0;
   const retried = new Set<HTMLElement>();
   for (let i = i0; i < blocks.length && guard++ < 5000; i++) {
     const el = blocks[i];
     prep(i); sync();
+    // khối ẩn (display:none) không có tọa độ: bỏ qua. Trước đây vẫn xét với tọa độ 0 → "trang −1", bị đẩy hàng chục nghìn px và kéo
+    // cả phần sau chồng lên phần trước (E-HSMT: đoạn ẩn sau "Mẫu số 09A", mất 28 trang)
+    if (isHidden(el) && !el.classList.contains('brk')) { vTop[i] = i > 0 ? vTop[i - 1] : 0; continue; }
     const y = Y0(el) + shift;
     vTop[i] = y;
     const pg = G.at(y);
@@ -1471,7 +1509,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const brk = el.dataset.brk;
     if (brk === 'sec-cont' && el.classList.contains('brk')) startSec(pg + 1, (secIdx.get(el) ?? 0) + 1); // section liền: khổ mới từ trang sau
     if (el.classList.contains('brk') && brk && brk !== 'sec-cont' && brk !== 'col') {
-      let target = pg + 1;
+      // dấu ngắt thuộc trang của phần đầu đoạn chứa nó (phần đầu trống có thể tràn qua lề dưới – xem preBrk)
+      let target = (i > 0 && preBrk(i - 1) ? Math.min(pg, G.at(vTop[i - 1])) : pg) + 1;
       if (brk === 'sec-even' || brk === 'sec-odd') {
         const want = brk === 'sec-even' ? 0 : 1;
         while ((target + o.startNum) % 2 !== want) target++;
@@ -1482,7 +1521,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         if (n != null) while (((target + o.startNum) % 2 === 1) !== (n % 2 === 1)) target++;
       }
       if (brk.startsWith('sec')) startSec(target, (secIdx.get(el) ?? 0) + 1); // trang sau dấu ngắt: khổ giấy, lề của section mới
-      const next = blocks[i + 1];
+      let next = blocks[i + 1];
+      for (let j = i + 1; next && isHidden(next) && !next.classList.contains('brk'); ) next = blocks[++j]; // khối ẩn không có tọa độ
       const goal = G.top(target) + T(target);
       const h0 = Hh(el);
       const height = Math.max(0, goal - y - (next ? mt(next) : 0));
@@ -1497,6 +1537,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const atTop = y <= pageTop + T(pg) + 1;
     if (atTop && y >= pageTop + T(pg) - 1 && converges(i, el, pg)) break; // đã sát lề trên trang như cũ: phần sau không đổi
     const pbb = el.dataset.pbb === '1' && !atTop;
+    if (!pbb && preBrk(i)) continue;
     const inGap = y > pageTop + G.h(pg) - B(pg);
     const pushWhole = () => {
       const prev = blocks[i - 1];

@@ -430,7 +430,7 @@ const styleOfBlock = (el: HTMLElement): string | undefined => {
   const ps = el.getAttribute('data-ps'); if (ps) return ps;
   if (t === 'blockquote') return 'Quote';
   // Heading 4–9: đoạn có cấp dàn ý, không gắn kiểu riêng
-  const ol = +(el.getAttribute('data-outline') ?? 0); if (t === 'p' && ol >= 4 && ol <= 9) return 'Heading' + ol;
+  const ol = +(el.getAttribute('data-outline') ?? 0); if (t === 'p' && ol >= 4 && ol <= 9 && !el.hasAttribute('data-olp')) return 'Heading' + ol;
   if (el.classList.contains('cv-agency') || el.classList.contains('cv-kicker') || el.classList.contains('cv-sub') || el.classList.contains('cv-place')) return undefined;
   return undefined;
 };
@@ -628,7 +628,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
       // viền chưa sửa từ lúc mở tệp → ghi lại đúng tcBorders gốc (hoặc không ghi: viền theo kiểu bảng)
       const bd0 = td.getAttribute('data-bd0');
       const bxml = bd0 !== null && bd0 === ['top', 'right', 'bottom', 'left'].map((k) => cs.getPropertyValue('border-' + k)).join('|') ? (td.getAttribute('data-tcb') ?? '') : cellBorders(cs, 'tcBorders', td.getAttribute('data-diag'));
-      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${cs.whiteSpace === 'nowrap' || td.hasAttribute('data-nw') ? '<w:noWrap/>' : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}</w:tcPr>`;
+      const tcPr = `<w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${rs > 1 ? '<w:vMerge w:val="restart"/>' : ''}${bxml}${bgc ? `<w:shd w:val="clear" w:color="auto" w:fill="${bgc}"/>` : ''}${cs.whiteSpace === 'nowrap' || td.hasAttribute('data-nw') ? '<w:noWrap/>' : ''}${mar}${va ? `<w:vAlign w:val="${va === 'middle' ? 'center' : va === 'bottom' ? 'bottom' : 'top'}"/>` : ''}${td.hasAttribute('data-hm') ? '<w:hideMark/>' : ''}</w:tcPr>`;
       const inner: string[] = [];
       const hasBlock = Array.from(td.children).some((k) => isBlockTag(k.tagName.toLowerCase()));
       const hdr = td.tagName.toLowerCase() === 'th' || td.getAttribute('data-hdr') === '1';

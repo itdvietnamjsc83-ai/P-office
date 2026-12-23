@@ -51,7 +51,7 @@ const SEL: Record<string, string> = {
   Normal: 'p:not([data-ps]):not(.caption)', Heading1: 'h1:not(.title):not([data-ps])', Heading2: 'h2:not([data-ps])', Heading3: 'h3:not([data-ps])',
   Title: 'h1.title:not([data-ps])', Caption: 'p.caption:not([data-ps])', Quote: 'blockquote:not([data-ps])',
 };
-for (let n = 4; n <= 9; n++) SEL['Heading' + n] = `p[data-outline="${n}"]:not([data-ps])`;
+for (let n = 4; n <= 9; n++) SEL['Heading' + n] = `p[data-outline="${n}"]:not([data-ps]):not([data-olp])`;
 /** Cấp đề mục của kiểu dựng sẵn Heading N */
 export const headingLevel = (id: string): number | undefined => { const m = /^Heading([1-9])$/.exec(id); return m ? +m[1] : undefined; };
 /** Hình dạng mặc định của kiểu dựng sẵn (xem trước trong hộp thoại) */
@@ -306,7 +306,7 @@ export function styleOfEl(b: HTMLElement | null): string {
   if (!b) return 'Normal';
   if (b.dataset.ps) return b.dataset.ps;
   const t = b.tagName;
-  if (t === 'P' && b.dataset.outline && +b.dataset.outline >= 4) return 'Heading' + Math.min(9, +b.dataset.outline);
+  if (t === 'P' && b.dataset.outline && +b.dataset.outline >= 4 && !b.dataset.olp) return 'Heading' + Math.min(9, +b.dataset.outline);
   if (t === 'H1') return b.classList.contains('title') ? 'Title' : 'Heading1';
   if (t === 'H2') return 'Heading2';
   if (t === 'H3') return 'Heading3';
@@ -340,7 +340,7 @@ export function applyStyle(blocks: HTMLElement[], id: string, all: StyleDef[]): 
     }
     if (el.tagName !== 'LI') { el.classList.toggle('title', tag === 'title'); el.classList.toggle('caption', tag === 'caption'); if (!el.className) el.removeAttribute('class'); }
     if (TAG[id]) el.removeAttribute('data-ps'); else el.setAttribute('data-ps', id);
-    if (el.tagName !== 'LI') { if (outline && (el.tagName === 'P' || el.tagName === 'BLOCKQUOTE')) el.dataset.outline = String(outline); else delete el.dataset.outline; }
+    if (el.tagName !== 'LI') { delete el.dataset.olp; if (outline && (el.tagName === 'P' || el.tagName === 'BLOCKQUOTE')) el.dataset.outline = String(outline); else delete el.dataset.outline; }
     clearDirect(el, true);
     for (const k of ['border-top', 'border-right', 'border-bottom', 'border-left', 'background-color', 'padding-top', 'padding-bottom', 'padding-right']) if (e?.para.border !== undefined || (k === 'background-color' && e?.para.shade !== undefined)) el.style.removeProperty(k);
     if (!el.getAttribute('style')) el.removeAttribute('style');
