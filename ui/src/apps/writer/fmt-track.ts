@@ -263,8 +263,8 @@ export function fixStrut(els: Element[]): boolean {
     for (const t of ts) { let e = t.parentElement; while (e && e !== p && !e.style.fontSize) e = e.parentElement; if (!e || e === p) { all = false; break; } mn = Math.min(mn, pt(e)); }
     if (!all) continue;
     const was = p.style.fontSize; p.style.fontSize = ''; const base = pt(p);
-    const mk = +(/<w:sz w:val="(\d+)"/.exec(p.dataset.mrpr ?? '')?.[1] ?? 0) / 2 || base, v = Math.min(mn, mk);
-    if (v < base - 0.01) p.style.fontSize = Math.round(v * 100) / 100 + 'pt';
+    const mk = +(/<w:sz w:val="(\d+)"/.exec(p.dataset.mrpr ?? '')?.[1] ?? 0) / 2 || base, v = Math.min(mn, mk) < base - 0.01 ? Math.min(mn, mk) : mn; // cùng luật với docx-read: dấu đoạn không nhỏ hơn cỡ kiểu thì lấy cỡ nhỏ nhất của chữ
+    if (Math.abs(v - base) > 0.01) p.style.fontSize = Math.round(v * 100) / 100 + 'pt'; // lớn hơn cỡ của kiểu (chữ và dấu đoạn 14, kiểu 12) cũng phải ghi, như khi mở tệp
     if (p.style.fontSize !== was) {
       did = true;
       p.querySelectorAll<HTMLElement>('.fc').forEach((f) => { const fo = f.dataset.fo ?? ''; if (!unshell(fo).some((e) => e.style.fontSize)) f.dataset.fo = `<span style="font-size: ${was};">${fo}</span>`; });

@@ -26,7 +26,7 @@ import {
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -1118,6 +1118,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
     if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
     if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current()); return; } // xem nhiều trang: đo ở bố cục một cột
+    stampSnTabs(ed, allStRef.current); // chữ sau số theo kiểu bắt đầu ở điểm dừng tab kế tiếp
     if (ed.querySelector('a.xref')) refreshXrefs(ed, xrefPage.current, false, 'other'); // tham chiếu chéo theo số đề mục/tên đề mục hiện hành; số trang: sau khi chia trang xong
     if (!paged) {
       clearPagination(ed);

@@ -1,3 +1,4 @@
+import { formatNumber } from '../numfmt';
 import { useState } from 'react';
 import { ChartColumn, ChartColumnStacked, ChartBar, ChartLine, ChartArea, ChartPie, CircleDashed, ChartScatter, Plus, Minus } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
@@ -36,7 +37,14 @@ export type ChartFx = {
   lblColor?: string;
   lblHideZero?: boolean;
   lblCtr?: boolean;
+  /** tiêu đề theo tệp: cỡ (px), đậm, màu, phông */ tt?: ChartText;
+  /** vùng vẽ đặt tay (c:manualLayout layoutTarget inner): x, y, rộng, cao theo tỉ lệ khung */ plot?: number[];
+  /** biểu đồ tròn khối 3 chiều: góc nghiêng (độ) */ tilt?: number;
+  /** nhãn dữ liệu của biểu đồ tròn theo tệp */ lbl?: PieLabel;
 };
+export type ChartText = { fs?: number; b?: boolean; ink?: string; font?: string };
+/** Nhãn lát: gồm tên danh mục/giá trị/phần trăm; out = đặt ngoài; off = độ dời của từng nhãn (tỉ lệ khung); box = ô nền, viền; call = có đuôi chỉ vào lát */
+export type PieLabel = ChartText & { cat?: boolean; val?: boolean; pct?: boolean; sep?: string; fmt?: string; out?: boolean; off?: (number[] | null)[]; bg?: string; line?: string; call?: boolean };
 
 export const CHART_TYPES: { id: ChartType; label: string; icon: typeof ChartColumn }[] = [
   { id: 'col', label: 'Cột', icon: ChartColumn },
@@ -91,6 +99,99 @@ export function colorsFor(spec: ChartSpec, theme: string[]) {
   return SERIES;
 }
 
+const fontAttr = (f?: string) => (f ? ` font-family="${esc(f)}, Arial, sans-serif"` : '');
+const shade = (c: string, k: number) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+/** Bề rộng chữ ước theo phông (đủ để chia dòng nhãn); không có canvas (kiểm thử đơn vị) → theo số ký tự */
+let mctx: CanvasRenderingContext2D | null | undefined;
+function textW(t: string, fs: number, font = 'Arial', b = false) {
+  if (mctx === undefined) mctx = typeof document === 'undefined' || typeof CanvasRenderingContext2D === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (!mctx) return t.length * fs * 0.5;
+  mctx.font = `${b ? '700 ' : ''}${fs}px "${font}", Arial, sans-serif`;
+  return mctx.measureText(t).width;
+}
+
+/** Biểu đồ tròn/vành khuyên theo tệp Office: khối 3 chiều nhìn phối cảnh, nhãn gồm tên – giá trị – phần trăm đặt trong hoặc ngoài lát.
+    Phối cảnh, bề dày khối, chỗ đặt nhãn đo trên PDF của Word (góc nghiêng 30°, vùng vẽ đặt tay). */
+function pieRich(spec: ChartSpec, vals: number[], sum: number, col: (i: number) => string, box: { l: number; t: number; r: number; b: number }): string {
+  const { w, h } = spec, fx = spec.fx ?? {}, lb = fx.lbl, out: string[] = [], over: string[] = [];
+  const fs = lb?.fs ?? fx.fs ?? 11, padX = 4, padY = 2, lh = fs * 1.15;
+  const LEAD = 0.3; // nhãn ngoài lát: chừa chỗ hai bên khi vùng vẽ để Tự động
+  const area = fx.plot ? { l: fx.plot[0] * w, t: fx.plot[1] * h, r: (fx.plot[0] + fx.plot[2]) * w, b: (fx.plot[1] + fx.plot[3]) * h }
+    : lb?.out ? { l: box.l + (box.r - box.l) * LEAD / 2, t: box.t + lh * 1.6, r: box.r - (box.r - box.l) * LEAD / 2, b: box.b - lh * 1.6 } : box;
+  const W = Math.max(20, area.r - area.l), H = Math.max(20, area.b - area.t);
+  const solid = !!fx.tilt && spec.type === 'pie';
+  // phối cảnh: máy ảnh cách tâm 4,81 lần bán kính, góc nhìn 0,923 × góc nghiêng, khối dày 0,235 bán kính
+  const th = solid ? (Math.min(80, Math.max(5, fx.tilt!)) * 0.923 * Math.PI) / 180 : Math.PI / 2, sn = Math.sin(th), cs = Math.cos(th), D = 4.81, T = solid ? 0.235 : 0;
+  const proj = (x: number, z: number, y: number) => { const k = solid ? D / (D - z * cs + y * sn) : 1; return [x * k, (z * sn + y * cs) * k]; };
+  const up = -proj(0, -1, 0)[1], dn = proj(0, 1, T)[1], half = solid ? D / Math.sqrt(D * D - cs * cs) : 1;
+  const K = Math.max(8, Math.min((H * (fx.plot ? 0.976 : 0.94)) / (up + dn), (W * (fx.plot ? 1 : 0.94)) / (2 * half)));
+  const cx = (area.l + area.r) / 2, cy = (area.t + area.b) / 2 + (K * (up - dn)) / 2;
+  const P = (a: number, y = 0, rr = 1) => { const [x, v] = proj(rr * Math.sin(a), -rr * Math.cos(a), y); return [cx + x * K, cy + v * K]; };
+  const pt = (q: number[]) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+  const arc = (a: number, b: number, y = 0, rr = 1) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / 0.09)); return Array.from({ length: n + 1 }, (_, i) => pt(P(a + ((b - a) * i) / n, y, rr))); };
+  const r0 = spec.type === 'donut' ? (fx.hole ?? 50) / 100 : 0;
+  let a = 0;
+  vals.forEach((v, i) => {
+    const f = Math.max(0, v || 0) / sum; if (!f) return;
+    const b = a + f * Math.PI * 2, c = col(i), tip = `<title>${esc(spec.cats[i] ?? '')}: ${fmt(v)} (${Math.round(f * 100)}%)</title>`;
+    if (solid) {
+      // thành khối: chỉ phần quay về phía người xem; nền sáng bên trái, tối dần sang phải
+      const s = Math.max(a, Math.PI * 0.44), e = Math.min(b, Math.PI * 1.56);
+      if (e > s) {
+        const hexc = /^#[0-9a-f]{6}$/i.test(c), n = Math.max(1, Math.ceil((e - s) / 0.12));
+        for (let k = 0; k < n; k++) {
+          const p = s + ((e - s) * k) / n, q = s + ((e - s) * (k + 1)) / n + (k < n - 1 ? 0.01 : 0), m = (p + q) / 2;
+          out.push(`<path d="M${arc(p, q).join(' L')} L${arc(q, p, T).join(' L')} Z" fill="${hexc ? shade(c, 0.4 + 0.45 * Math.min(1, Math.max(0, (m - Math.PI * 0.85) / (Math.PI * 0.6)))) : c}"/>`);
+        }
+      }
+    }
+    const edge = r0 ? `M${arc(a, b).join(' L')} L${arc(b, a, 0, r0).join(' L')} Z` : f >= 0.9999 ? `M${arc(0, Math.PI * 2).join(' L')} Z` : `M${pt(P(0, 0, 0))} L${arc(a, b).join(' L')} Z`;
+    over.push(`<path d="${edge}" fill="${c}" stroke="${SURF}" stroke-width="${solid ? 1 : 2}" stroke-linejoin="round">${tip}</path>`);
+    a = b;
+  });
+  if (spec.labels) {
+    a = 0;
+    vals.forEach((v, i) => {
+      const f = Math.max(0, v || 0) / sum; if (!f) return;
+      const m = a + f * Math.PI; a += f * Math.PI * 2;
+      const any = lb && (lb.cat || lb.val || lb.pct);
+      const pct = Math.round(f * 100) + '%';
+      const parts = !any ? [pct] : [lb.cat ? spec.cats[i] ?? '' : '', lb.val ? (lb.fmt && lb.fmt !== 'General' ? formatNumber(v, lb.fmt).text : fmt(v)) : '', lb.pct ? pct : ''].filter(Boolean);
+      const txt = parts.join(lb?.sep ?? '; ');
+      const wOf = (t: string) => textW(t, fs, lb?.font, lb?.b);
+      const lines: string[] = [];
+      for (const word of txt.split(/ +|\n/)) { const cur = lines[lines.length - 1]; if (cur != null && wOf(cur + ' ' + word) <= w * 0.2 - 2 * padX) lines[lines.length - 1] = cur + ' ' + word; else lines.push(word); }
+      const bw = Math.max(...lines.map(wOf)) + 2 * padX, bh = lines.length * lh + 2 * padY;
+      const off = lb?.off?.[i], outside = lb?.out || !!off;
+      const tip = P(m);
+      let x: number, y: number;
+      if (outside) {
+        // ô nhãn chạm mép lát: gần đỉnh/đáy thì đặt trên/dưới, hai bên thì lệch hẳn ra ngoài
+        const c2 = Math.min(1, Math.cos(m) ** 2 * 1.1) * Math.sign(Math.cos(m));
+        x = tip[0] + (bw / 2) * 1.06 * Math.max(-1, Math.min(1, 6 * Math.sin(m)));
+        y = tip[1] - (bh / 2) * 1.12 * c2;
+      } else { const q = P(m, 0, r0 ? (1 + r0) / 2 : 0.64); x = q[0]; y = q[1]; if (!any && f <= 0.04) return; }
+      if (off) { x += off[0] * w; y += off[1] * h; }
+      x = Math.max(bw / 2 + 2, Math.min(w - bw / 2 - 2, x)); y = Math.max(bh / 2 + 2, Math.min(h - bh / 2 - 2, y));
+      const L = x - bw / 2, R = x + bw / 2, U = y - bh / 2, B = y + bh / 2;
+      if (lb?.bg || lb?.line) {
+        // ô nhãn; loại "chú thích" có đuôi nhọn chỉ vào mép lát (hình wedgeRectCallout)
+        const inside = tip[0] > L && tip[0] < R && tip[1] > U && tip[1] < B;
+        let d = `M${L} ${U} H${R} V${B} H${L} Z`;
+        if (lb.call && !inside) {
+          const T2 = tip.map((n) => n.toFixed(1)).join(' '), dx = (tip[0] - x) / bw, dy = (tip[1] - y) / bh;
+          if (Math.abs(dx) > Math.abs(dy)) { const y1 = U + bh * (dy > 0 ? 7 / 12 : 1 / 6), y2 = y1 + bh / 4; d = dx < 0 ? `M${L} ${U} H${R} V${B} H${L} V${y2} L${T2} L${L} ${y1} Z` : `M${L} ${U} H${R} V${y1} L${T2} L${R} ${y2} V${B} H${L} Z`; }
+          else { const x1 = L + bw * (dx > 0 ? 7 / 12 : 1 / 6), x2 = x1 + bw / 4; d = dy < 0 ? `M${L} ${U} H${x1} L${T2} L${x2} ${U} H${R} V${B} H${L} Z` : `M${L} ${U} H${R} V${B} H${x2} L${T2} L${x1} ${B} H${L} Z`; }
+        }
+        over.push(`<path d="${d}" fill="${lb.bg ?? 'none'}" stroke="${lb.line ?? 'none'}" stroke-width="1"/>`);
+      }
+      const ink = lb?.ink ?? fx.lblColor ?? (outside || lb?.bg ? fx.ink ?? INK : '#fff');
+      lines.forEach((t, k) => over.push(`<text x="${x.toFixed(1)}" y="${(U + padY + lh * k + fs * 0.93).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="${lb?.b || !any ? 700 : 400}"${fontAttr(lb?.font)} fill="${ink}">${esc(t)}</text>`));
+    });
+  }
+  return out.concat(over).join('');
+}
+
 /** Vẽ biểu đồ ra chuỗi SVG. */
 export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const { w, h } = spec;
@@ -107,14 +208,15 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const names = pie || byPt ? spec.cats : spec.series.map((s) => s.name);
   const legCol = (i: number) => (byPt ? ptCol(i) : col[i % col.length]);
   const showLegend = spec.legend !== 'none' && names.length >= 2;
-  const titleH = spec.title ? 30 : 8;
+  const tt = fx.tt, ttFs = tt?.fs ?? 14;
+  const titleH = spec.title ? (tt ? Math.max(30, ttFs * 1.2 + 11) : 30) : 8;
   const legH = showLegend && (spec.legend === 'bottom' || spec.legend === 'top') ? 26 : 0;
   const legW = showLegend && spec.legend === 'right' ? 120 : 0;
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Arial, sans-serif" role="img" aria-label="${esc(spec.title || 'Biểu đồ')}">`);
   if (fx.bg !== 'none') out.push(`<rect width="${w}" height="${h}" fill="${fx.bg ?? SURF}"/>`);
   if (fx.frame) out.push(`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${fx.frame === 'round' ? 8 : 0}" fill="none" stroke="#D9D9D9"/>`);
-  if (spec.title) out.push(`<text x="${w / 2}" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="${INK}">${esc(spec.title)}</text>`);
+  if (spec.title) out.push(`<text x="${w / 2}" y="${tt ? (9 + ttFs * 0.95).toFixed(1) : 20}" text-anchor="middle" font-size="${ttFs}" font-weight="${tt && !tt.b ? 400 : 700}"${fontAttr(tt?.font)} fill="${tt?.ink ?? INK}">${esc(spec.title)}</text>`);
   // legend
   if (showLegend) {
     if (legW) {
@@ -140,6 +242,7 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   if (pie) {
     const vals = spec.series[0]?.values ?? [];
     const sum = vals.reduce((a, b) => a + Math.max(0, b || 0), 0) || 1;
+    if (fx.tilt && spec.type === 'pie' || fx.lbl) { out.push(pieRich(spec, vals, sum, (i) => col[i % col.length], { l: left, t: top, r: right, b: bottom }), '</svg>'); return out.join(''); }
     const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.max(10, Math.min(right - left, bottom - top) / 2 - 6);
     const r0 = spec.type === 'donut' ? r * (fx.hole != null ? fx.hole / 100 : 0.58) : 0;
     let a = -Math.PI / 2;

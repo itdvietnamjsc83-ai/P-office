@@ -350,8 +350,8 @@ export function TabsDialog(p: { init: TabStop[]; onClose: () => void; onApply: (
         <label className="field">Căn<VisualSelect value={cur.align} onChange={(v) => setCur({ ...cur, align: v })} options={([['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải']] as [TabStop['align'], string][]).map(([v, l]) => ({ value: v, label: l, icon: tabAlignIcon(v) }))} /></label>
         <label className="field">Dẫn<VisualSelect value={cur.leader} onChange={(v) => setCur({ ...cur, leader: v })} options={([['none', '(không)'], ['dots', '. . . . . .'], ['dash', '- - - - - -'], ['line', '______']] as [TabStop['leader'], string][]).map(([v, l]) => ({ value: v, label: l, icon: leaderIcon(v) }))} /></label>
       </div>
-      <button className="btn" onClick={() => setList([...list.filter((x) => x.pos !== cur.pos), cur].sort((a, b) => a.pos - b.pos))}>Đặt điểm dừng</button>
-      <div className="tab-list">{list.map((t) => <div key={t.pos}>{String(t.pos).replace('.', ',')} cm · {t.align === 'left' ? 'Trái' : t.align === 'center' ? 'Giữa' : 'Phải'} · {t.leader === 'none' ? 'không dẫn' : t.leader === 'dots' ? 'dẫn chấm' : t.leader === 'dash' ? 'dẫn gạch' : 'gạch liền'} <button className="link-btn" onClick={() => setList(list.filter((x) => x !== t))}>Xóa</button></div>)}{!list.length && <span className="muted small">Chưa có điểm dừng. Mặc định mỗi 1,27 cm.</span>}</div>
+      <button className="btn" onClick={() => setList([...list.filter((x) => Math.abs(x.pos - cur.pos) > 0.005), cur].sort((a, b) => a.pos - b.pos))}>Đặt điểm dừng</button>
+      <div className="tab-list">{list.map((t) => <div key={t.pos}>{String(Math.round(t.pos * 100) / 100).replace('.', ',')} cm · {t.align === 'left' ? 'Trái' : t.align === 'center' ? 'Giữa' : 'Phải'} · {t.leader === 'none' ? 'không dẫn' : t.leader === 'dots' ? 'dẫn chấm' : t.leader === 'dash' ? 'dẫn gạch' : 'gạch liền'} <button className="link-btn" onClick={() => setList(list.filter((x) => x !== t))}>Xóa</button></div>)}{!list.length && <span className="muted small">Chưa có điểm dừng. Mặc định mỗi 1,27 cm.</span>}</div>
       <div className="muted small">Nhấn Tab trong đoạn để nhảy tới điểm dừng kế tiếp; phần trống được điền dấu dẫn, rất tiện cho mẫu đơn “Họ và tên: . . . . . .”.</div>
     </Dialog>
   );
@@ -535,6 +535,7 @@ export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   const PX_CM = 96 / 2.54, dt = parseFloat(getComputedStyle(ed).getPropertyValue('--dtab')) || 48;
   const cv = (stampHeadNums as { cv?: CanvasRenderingContext2D | null }).cv ??= document.createElement('canvas').getContext('2d');
   hs.forEach((h, i) => {
+    if (h.dataset.sn !== undefined) return; // số theo kiểu: stampSnTabs lo
     const lv = ext.lv[headLevelOf(h) - 1];
     let v = '';
     const hang = !lv?.tab && !!lv?.gap && !!h.dataset.tabs;

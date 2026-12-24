@@ -202,7 +202,7 @@ export function StyleDialog(p: {
         <p className="sd-hint">Điểm dừng tab giúp căn chữ thẳng cột, ví dụ “Họ và tên: ……”. Nhấn Tab trong đoạn để nhảy tới điểm dừng kế tiếp.</p>
         {(pa.tabs ?? []).map((t, i) => (
           <div key={i} className="sd-row" style={{ marginBottom: 4 }}>
-            <span className="sd-u"><input type="number" step={0.25} min={0} value={t.pos} onChange={(e) => setP({ tabs: (pa.tabs ?? []).map((x, k) => (k === i ? { ...x, pos: num(e.target.value) ?? 0 } : x)) })} style={{ width: 70 }} />cm</span>
+            <span className="sd-u"><input type="number" step={0.25} min={0} value={Math.round(t.pos * 100) / 100} onChange={(e) => setP({ tabs: (pa.tabs ?? []).map((x, k) => (k === i ? { ...x, pos: num(e.target.value) ?? 0 } : x)) })} style={{ width: 70 }} />cm</span>
             <VisualSelect value={t.align} onChange={(v) => setP({ tabs: (pa.tabs ?? []).map((x, k) => (k === i ? { ...x, align: v } : x)) })} options={([['left', 'Căn trái'], ['center', 'Căn giữa'], ['right', 'Căn phải']] as [TabStop['align'], string][]).map(([v, l]) => ({ value: v, label: l, icon: tabAlignIcon(v) }))} />
             <VisualSelect value={t.leader} onChange={(v) => setP({ tabs: (pa.tabs ?? []).map((x, k) => (k === i ? { ...x, leader: v } : x)) })} options={([['none', 'Để trống'], ['dots', 'Dẫn chấm'], ['dash', 'Dẫn gạch'], ['line', 'Gạch liền']] as [TabStop['leader'], string][]).map(([v, l]) => ({ value: v, label: l, icon: leaderIcon(v) }))} />
             <button type="button" className="icon-btn" onClick={() => setP({ tabs: (pa.tabs ?? []).filter((_, k) => k !== i) })} title="Xóa điểm dừng"><X size={13} /></button>
