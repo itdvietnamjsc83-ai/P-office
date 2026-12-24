@@ -28,7 +28,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number };
+export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean };
 type Ctx = {
   /** đề mục chưa có dấu trang _Toc → tên dấu trang mục lục tạo khi lưu (liên kết + PAGEREF của dòng mục lục như Word) */
   tocBm?: Map<Element, string>;
@@ -79,6 +79,7 @@ function rPrXml(f: RunFmt): string {
   if (f.hidden) x += '<w:vanish/>';
   if (f.ls !== undefined) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`; // 0 = đặt lại độ co/giãn của kiểu
   if (f.color) x += `<w:color w:val="${f.color}"/>`;
+  if (f.kern !== undefined) x += `<w:kern w:val="${f.kern ? 2 : 0}"/>`;
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
   else if (f.bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${f.bg}"/>`;
@@ -118,6 +119,7 @@ export function fmtFromEl(el: Element, f: RunFmt): RunFmt {
     const tt = st.textTransform; if (tt === 'uppercase') o.caps = true; if (tt === 'none') o.caps = false;
     const fv = st.fontVariant || st.fontVariantCaps; if (fv && fv.includes('small-caps')) o.sc = true; else if (fv === 'normal') o.sc = false;
     if (st.display === 'none') o.hidden = true;
+    const kn = st.fontKerning; if (kn === 'normal' || kn === 'none') o.kern = kn === 'normal';
     const lsp = st.letterSpacing; if (lsp) { if (lsp === 'normal') o.ls = undefined; else { const v = cssLenPt(lsp); if (v !== undefined) o.ls = v; } }
   }
   if (el.classList?.contains('hid')) o.hidden = true;
@@ -1114,6 +1116,50 @@ function patchSect(raw: string, refs: string, pn: SecPn, first: boolean): string
   if (first) x = insertInSect(x, '<w:titlePg/>', ['textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
   return chg ? x.replace('\u0000', chg) : x;
 }
+/** Số cột của từng section: section mà nội dung là một khung .cols (Bố cục › Cột) */
+type SecCols = { n: number; sep: boolean; gap: number };
+function secCols(body: HTMLElement): (SecCols | null)[] {
+  const out: (SecCols | null)[] = []; let cur: SecCols | null = null, other = false;
+  const end = () => { out.push(other ? null : cur); cur = null; other = false; };
+  for (const el of Array.from(body.children) as HTMLElement[]) {
+    if (el.matches('.brk[data-brk^="sec"]')) { end(); continue; }
+    if (el.classList.contains('cols') && !cur) {
+      const g = el.style.columnGap;
+      cur = { n: Math.max(1, parseInt(el.style.columnCount, 10) || 1), sep: /solid/.test(el.style.columnRule || el.style.columnRuleStyle), gap: Math.round((/pt$/.test(g) ? parseFloat(g) : 22.7) * 20) };
+    } else if (!el.matches('.footnotes, .obj-layer, .brk, .cols') && !(el.tagName === 'P' && !el.textContent && !el.querySelector('img, svg, .kobj, .eq'))) other = true; // ngắt trang chia vùng cột thành nhiều khung liền nhau
+  }
+  end();
+  return out;
+}
+const TAG1 = (t: string) => new RegExp(`<w:${t}\\b[^>]*/>|<w:${t}\\b[^>]*>[\\s\\S]*?</w:${t}>`);
+/** Sửa phần của chính sectPr, không đụng bản cũ trong sectPrChange */
+function onSect(x: string, fn: (x: string) => string): string {
+  const chg = /<w:sectPrChange\b[\s\S]*<\/w:sectPrChange>/.exec(x)?.[0];
+  return chg ? fn(x.replace(chg, '\u0000')).replace('\u0000', () => chg) : fn(x);
+}
+/** w:type là cách bắt đầu của chính section mang nó = loại dấu ngắt đứng trước section */
+function patchSectType(x0: string, kind: string, prevRaw?: string): string {
+  return onSect(x0, (x) => {
+    const old = /<w:type\b[^>]*w:val="(\w+)"/.exec(x)?.[1] ?? 'nextPage', want = secType(kind);
+    if (old === want) return x;
+    // "Liên tục" giữa hai khổ giấy khác nhau hiện như sang trang mới (docx-read): giữ nguyên loại gốc
+    const sheet = (s: string) => /<w:pgSz\b[^>]*w:w="(\d+)"/.exec(s)?.[1];
+    if (old === 'continuous' && want === 'nextPage' && prevRaw && sheet(prevRaw) !== sheet(x)) return x;
+    const y = x.replace(TAG1('type'), '');
+    return want === 'nextPage' ? y : insertInSect(y, `<w:type w:val="${want}"/>`, ['pgSz', 'pgMar', 'paperSrc', 'pgBorders', 'lnNumType', 'pgNumType', 'cols', 'docGrid', '\u0000']);
+  });
+}
+function patchSectCols(x0: string, want: SecCols | null | undefined, keep: boolean): string {
+  return onSect(x0, (x) => {
+    const old = TAG1('cols').exec(x)?.[0] ?? '', a = (n: string) => new RegExp(`w:${n}="([^"]*)"`).exec(/^<[^>]*>/.exec(old)?.[0] ?? '')?.[1];
+    const n0 = +(a('num') ?? 1), sep0 = !/^(0|false|off)$/.test(a('sep') ?? '0'), gap0 = +(a('space') ?? 720);
+    if (!want) {
+      if (n0 < 2 || keep) return x;
+    } else if (want.n === n0 && (n0 < 2 || (want.sep === sep0 && Math.abs(want.gap - gap0) < 2))) return x;
+    const xml = want && want.n > 1 ? `<w:cols w:num="${want.n}"${want.sep ? ' w:sep="1"' : ''} w:space="${want.gap}"/>` : `<w:cols w:space="${gap0}"/>`;
+    return insertInSect(x.replace(TAG1('cols'), ''), xml, ['formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', '\u0000']);
+  });
+}
 /** Khổ giấy, hướng, lề của section đã đổi (trang ngang xen trang dọc, Thiết lập trang › Áp dụng cho…): thay w:pgSz/w:pgMar
     trong sectPr gốc, phần còn lại (đầu/chân trang, cột, viền trang…) giữ nguyên */
 function patchSectGeo(raw: string, s: PageSetup): string {
@@ -1285,6 +1331,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     }
   }
   const secXml: string[] = []; const secSame: boolean[] = [];
+  const colsAt = secCols(brkEls[0]?.ownerDocument.body ?? new DOMParser().parseFromString(`<!doctype html><body>${m.html}</body>`, 'text/html').body);
   let finalSect = '';
   const setupSame = !!m.setupOrig && geoKey(m.setup) === geoKey(m.setupOrig);
   const borderSame = m.pageBorder === undefined || sameBorder(m.pageBorder, m.pageBorderOrig);
@@ -1329,12 +1376,14 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     let xml: string;
     if (raw && kept === types.length * 2 && metaSame && Object.keys(orig!.k).length === types.length * 2) xml = raw;
     else if (raw) xml = patchSect(raw, refs, pn, d.first);
-    else xml = last ? '' : `<w:sectPr>${refs}<w:type w:val="${secType(brkEls[i].getAttribute('data-brk') ?? '')}"/>${sectBody(c, sGeo, { pn, first: d.first })}</w:sectPr>`;
+    else xml = last ? '' : `<w:sectPr>${refs}${sectBody(c, sGeo, { pn, first: d.first })}</w:sectPr>`;
     if (geoChanged) xml = patchSectGeo(xml, sGeo);
+    const keepCols = last ? !!m.setup.rawCols : !!brkEls[i].dataset.rawcols;
+    const done = (x: string) => patchSectCols(i ? patchSectType(x, brkEls[i - 1].dataset.brk ?? '', brkEls[i - 1].dataset.sect) : x, colsAt[i], keepCols);
     if (last) {
-      if (raw) { if (!borderSame) xml = withPgBorders(xml, pgb); finalSect = xml; }
-      else finalSect = `<w:sectPr>${sectBody(c, m.setup, { final: true, refs, pgb, pn, first: d.first })}</w:sectPr>`;
-    } else { secXml.push(xml); secSame.push(!!rawSect && xml === raw); }
+      if (raw) { if (!borderSame) xml = withPgBorders(xml, pgb); finalSect = done(xml); }
+      else finalSect = done(`<w:sectPr>${sectBody(c, m.setup, { final: true, refs, pgb, pn, first: d.first })}</w:sectPr>`);
+    } else { xml = done(xml); secXml.push(xml); secSame.push(!!rawSect && xml === raw); }
   }
   c.secXml = secXml; c.secSame = secSame; c.secI = 0;
   if (out) { out.lastSect = finalSect; out.hfSig0 = secSig(secs, nSec - 1, types, hasCover, m.setup.pnPos); }

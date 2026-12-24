@@ -180,7 +180,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed .nbs { white-space: nowrap; }
 /* bù viền mảnh của Word (docx-read --bfix): khối rỗng lề âm gộp với lề dưới đoạn cuối ô → hàng thấp đi phần viền làm tròn lên 1 px */
 .ed td[style*="--bfix"]::after { content: ''; display: block; margin-top: var(--bfix); }
-.ed { outline: none; min-height: 40mm; position: relative; font-kerning: none; } /* Word không co cặp chữ (kerning) trừ khi bật w:kern – chữ xuống dòng như Word */
+.ed { outline: none; min-height: 40mm; position: relative; font-kerning: var(--kern, none); } /* Word không co cặp chữ (kerning) trừ khi bật w:kern – chữ xuống dòng như Word */
 .cover-ed { text-align: center; }
 .cv-agency { font-size: 12pt; }
 .cv-kicker { margin-top: 30mm; font-size: 15pt; font-weight: 700; letter-spacing: 2px; }
@@ -659,7 +659,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .page-frame-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .frame-svg { position: absolute; inset: 0; overflow: visible; }
 .page.cover > .ed { position: relative; z-index: 2; }
-.hf { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font: var(--hfsz, 10pt) var(--bfont, 'Times New Roman'), serif; color: var(--hfc, #475569); pointer-events: auto; min-height: 16px; align-items: end; font-kerning: none; }
+.hf { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font: var(--hfsz, 10pt) var(--bfont, 'Times New Roman'), serif; color: var(--hfc, #475569); pointer-events: auto; min-height: 16px; align-items: end; font-kerning: var(--kern, none); }
 .hf.ftr { align-items: start; }
 .hf .slot { outline: none; white-space: pre-wrap; min-width: 10px; }
 /* chỉ số trên/dưới không làm cao dòng (Word giữ khoảng cách dòng như dòng thường).
@@ -2619,7 +2619,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .ed td > p[data-hmz], .ed th > p[data-hmz] { height: 0; min-height: 0; margin: 0 !important; padding: 0; overflow: hidden; line-height: 0 !important; }
 
 /* Chú thích cuối trang ở chân từng trang (như Word): vạch ngăn dài 2 inch + chú thích cỡ Footnote Text, giãn dòng đơn */
-.fn-area { font-kerning: none; position: absolute; pointer-events: auto; font-family: var(--bfont, 'Times New Roman'), serif; color: #000; }
+.fn-area { font-kerning: var(--kern, none); position: absolute; pointer-events: auto; font-family: var(--bfont, 'Times New Roman'), serif; color: #000; }
 .fn-area.fn-meas { visibility: hidden; pointer-events: none; left: -99999px; top: 0; }
 .fn-sep { position: relative; }
 .fn-sep::after { content: ''; position: absolute; left: 0; top: 50%; width: min(2in, 100%); border-top: 0.75pt solid #000; }

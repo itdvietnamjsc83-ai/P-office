@@ -28,6 +28,7 @@ export interface PageSetup {
   landscape: boolean;
   m: Margins;
   hdrDist: number; // mm từ mép trên
+  rawCols?: boolean; // section cuối có nhiều cột nhưng không dựng được khung .cols: khi lưu giữ w:cols gốc
   ftrDist: number; // mm từ mép dưới
   diffFirst: boolean;
   diffOddEven: boolean;
@@ -1028,6 +1029,14 @@ export function markHiddenMarks(root: ParentNode, roots?: HTMLElement[] | null) 
       if (z) { if (!p.hasAttribute('data-hmz')) p.setAttribute('data-hmz', ''); } else if (p.hasAttribute('data-hmz')) p.removeAttribute('data-hmz');
     }
   });
+  // Đoạn trống bắt buộc sau bảng lồng ở cuối ô: Word cũng không tính chiều cao (tệp mẫu 02 trang 19). Đang đặt con trỏ trong đoạn thì hiện lại để gõ
+  const at = window.getSelection()?.anchorNode ?? null;
+  within(root, roots, 'td, th').forEach((td) => {
+    const p = td.lastElementChild as HTMLElement | null;
+    if (p?.tagName !== 'P' || p.previousElementSibling?.tagName !== 'TABLE') return;
+    const z = !p.textContent && !p.querySelector('img,svg,canvas,table,.kobj,.eq,.wsh,.brk') && !(at && p.contains(at));
+    if (z !== p.hasAttribute('data-hmz')) p.toggleAttribute('data-hmz', z);
+  });
 }
 /** Đường lưới mờ (Xem › Đường lưới bảng) chỉ hiện ở cạnh THẬT SỰ không có viền: ô ghi "không viền" ở cạnh mà ô kề bên đã kẻ thì không
  *  vẽ lưới (data-nb) – không thì vạch chấm chạy sát mọi đường kẻ. */
@@ -1101,7 +1110,7 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
       // gốc đo: lề trái vùng chữ – mép trong ô bảng, hoặc mép khối cấp đầu trừ thụt lề riêng của nó (giữ độ dời section --sx)
       const cell = blk.closest<HTMLElement>('td, th');
       let ref: number;
-      if (cell && ed.contains(cell)) { const cs = getComputedStyle(cell); ref = cell.getBoundingClientRect().left + (parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)) * z; }
+      if (cell && ed.contains(cell)) { const cs = getComputedStyle(cell); ref = cell.getBoundingClientRect().left + (parseFloat(cs.borderLeftWidth) / (cs.borderCollapse === 'collapse' ? 2 : 1) + parseFloat(cs.paddingLeft)) * z; } // viền gộp: ô chỉ chứa nửa bề dày viền
       else {
         let a: HTMLElement = blk; while (a.parentElement && a.parentElement !== ed) a = a.parentElement;
         const sx = parseFloat(a.style.getPropertyValue('--sx')) || 0;
@@ -1127,6 +1136,15 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
   if (!groups.size) return;
   for (const g of groups.values()) for (const t of g.tabs) t.style.width = '0px';
   const rg = document.createRange();
+  // Đoạn căn đều có tab ở giữa dòng, sau nhiều chữ: Word chọn điểm dừng theo khoảng cách chữ TỰ NHIÊN (chỉ chữ sau tab được giãn). Đo khi dòng đang
+  // giãn thì chữ trước tab vượt quá điểm dừng, tab nhảy sang điểm dừng kế và đẩy chữ cuối dòng xuống (BC KTKT trang 68) → tạm căn trái lúc đo
+  const loose: [HTMLElement, string][] = [];
+  for (const g of groups.values()) {
+    if (g.blk.classList.contains('toc-row') || getComputedStyle(g.blk).textAlign !== 'justify') continue;
+    rg.selectNodeContents(g.blk); rg.setEndBefore(g.tabs[g.tabs.length - 1]);
+    if (rg.toString().split(' ').length > 5) loose.push([g.blk, g.blk.style.textAlign]);
+  }
+  loose.forEach(([b]) => { b.style.textAlign = 'left'; });
   const maxN = Math.max(...Array.from(groups.values()).map((g) => g.tabs.length));
   const forced = new Set<HTMLElement>(); // tab đã thử đẩy xuống dòng (mỗi tab một lần)
   const measure = (g: G, r: number): [HTMLElement, number, string, boolean] | null => {
@@ -1177,6 +1195,7 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
     });
     put(again);
   }
+  loose.forEach(([b, v]) => { b.style.textAlign = v; if (!b.getAttribute('style')) b.removeAttribute('style'); });
 }
 /** Word 2013+ (chế độ tương thích 15): dòng căn đều hai bên được CO khoảng trắng tới 25 % để giữ thêm chữ trên dòng. Trình duyệt chỉ giãn,
     không co → đoạn căn đều mang data-jw; chữ xuống dòng ở khoảng cách tự nhiên, rồi fixJustify kéo chữ lên và co đúng những dòng Word co.
@@ -1188,7 +1207,7 @@ export function markJustify(ed: HTMLElement, roots?: HTMLElement[] | null) {
     if (j !== el.hasAttribute('data-jw')) { el.toggleAttribute('data-jw', j); if (!j) { jbSig.delete(el); unwrapJbk(el); } }
   });
   // Dòng mục lục: Word không co/giãn chữ đứng trước dấu tab → chỉ co khi CHỮ của mục tự nó dài quá một dòng (đo ở khoảng cách chữ
-  // tự nhiên, tab rộng 0). Mục vừa kín một dòng, số trang không còn chỗ: chữ giữ nguyên, dấu dẫn + số trang xuống dòng dưới
+  // tự nhiên, dấu dẫn rộng 0). Mục vừa kín một dòng, số trang không còn chỗ: chữ giữ nguyên, dấu dẫn + số trang xuống dòng dưới
   const rows = within(ed, roots, '.toc-row');
   if (!rows.length) return;
   // Chỉ đo lại dòng đã đổi (chữ, bề rộng, phông): đo một dòng phải tắt co chữ (lớp jw-off trên KHỐI MỤC LỤC – đặt trên cả vùng soạn
@@ -1197,7 +1216,7 @@ export function markJustify(ed: HTMLElement, roots?: HTMLElement[] | null) {
   for (const r of rows) {
     const cs = getComputedStyle(r);
     if (!on || cs.textAlign !== 'justify') { TOC_JW.delete(r); continue; }
-    const sg = `${r.textContent}\u0001${cs.width}|${cs.fontSize}|${cs.fontFamily}|${cs.fontWeight}|${cs.fontStyle}|${cs.paddingLeft}|${cs.paddingRight}|${cs.textIndent}|${cs.letterSpacing}`;
+    const sg = `${r.textContent}\u0001${cs.width}|${cs.fontSize}|${cs.fontFamily}|${cs.fontWeight}|${cs.fontStyle}|${cs.paddingLeft}|${cs.paddingRight}|${cs.textIndent}|${cs.letterSpacing}|${Array.from(r.querySelectorAll<HTMLElement>('.toc-t .tabst'), (t) => t.style.width)}`; // tab sau số mục cũng chiếm chỗ của dòng
     const c = TOC_JW.get(r);
     if (!c || c.sg !== sg) { TOC_JW.set(r, { sg, multi: false }); need.push(r); }
   }
@@ -1205,7 +1224,7 @@ export function markJustify(ed: HTMLElement, roots?: HTMLElement[] | null) {
     const hosts = new Set<HTMLElement>();
     for (const r of need) { const h = r.closest<HTMLElement>('.toc') ?? r.parentElement; if (h && !h.classList.contains('jw-off')) hosts.add(h); }
     hosts.forEach((h) => h.classList.add('jw-off'));
-    for (const r of need) r.querySelectorAll<HTMLElement>('.tabst').forEach((t) => { if (t.style.width !== '0px') t.style.width = '0px'; });
+    for (const r of need) r.querySelectorAll<HTMLElement>('.tabst.toc-d').forEach((t) => { if (t.style.width !== '0px') t.style.width = '0px'; });
     for (const r of need) { const t = r.querySelector('.toc-t'); const rs = t ? Array.from(t.getClientRects()) : []; TOC_JW.get(r)!.multi = rs.length > 1 && rs[rs.length - 1].top > rs[0].top + rs[0].height / 2; }
     hosts.forEach((h) => h.classList.remove('jw-off'));
   }
@@ -1251,6 +1270,12 @@ function exactRun(t: string, cs: CSSStyleDeclaration): number | null {
   }
   return w * size + (parseFloat(cs.letterSpacing) || 0) * t.length;
 }
+
+/** Phần co cặp chữ giữa chữ cái và dấu cách bên cạnh ("Bộ Y tế": Y với hai dấu cách) – chỉ khi bật w:kern; Word tính cả phần này khi xét dòng */
+const spaceKern = (a: string, b: string, cs: CSSStyleDeclaration): number => {
+  const w = (t: string) => exactRun(t, cs) ?? 0, s = w(' ');
+  return w(a + ' ') - w(a) - s + (w(' ' + b) - s - w(b));
+};
 
 /** bỏ các span.jbk trong root (bản sao để lưu/hoàn tác, hoặc trước khi tính lại) */
 export function unwrapJbk(root: ParentNode) {
@@ -1325,6 +1350,7 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
         const afterSp: boolean = prevSpace || !c;
         // hai dấu cách liền nhau của tệp Word được đọc thành " " + U+00A0: vẫn là dấu cách co giãn được, không thuộc bề rộng chữ
         if (afterSp && ns) for (let q = from; q < from + len - 1 && s[q] === '\u00a0'; q++) { ns++; sw += sp1; w0 -= sp1; }
+        if (afterSp && ns === 1 && out.length && cs.fontKerning !== 'none') sw += spaceKern(out[out.length - 1].ec, w[0], cs) * zm;
         cur = { l: a.left, r: z.right, w: w0, t: a.top, b: a.bottom, sp: afterSp ? lastSp : null, hy: afterSp ? null : { node: t, off: from }, cs, node: t, off: from, len, ec: w[k - 1], en: t, eo: from + len, br, tab, odd, ns, sw };
         br = false; tab = 0; odd = false; ns = 0; sw = 0;
         out.push(cur); prevSpace = false;
@@ -1363,7 +1389,9 @@ function cellSlack(el: HTMLElement, z: number, memo: Map<Element, number>): numb
     const room = el.parentElement === td ? el.getBoundingClientRect().width / z + (parseFloat(ec.marginLeft) || 0) + (parseFloat(ec.marginRight) || 0)
       : bw - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - Math.max(parseFloat(cs.borderLeftWidth) || 0, parseFloat(cs.borderRightWidth) || 0);
     let col: number | null = null;
-    for (let i = 0; i + td.colSpan <= cols.length; i++) { const w = cols.slice(i, i + td.colSpan).reduce((a, b) => a + b, 0); if (col === null || Math.abs(w - bw) < Math.abs(col - bw)) col = w; }
+    // các cột hơn kém nhau dưới 0,3 px (làm tròn trong tệp): chọn theo bề rộng ghi ở chính ô, không theo số đo trên màn hình (BC KTKT trang 26)
+    const own = /pt$/.test(td.style.width) ? parseFloat(td.style.width) / 0.75 : NaN, far = (w: number) => { const d = Math.abs(w - bw); return d < 0.3 && !isNaN(own) ? Math.min(0.3, Math.abs(w - own)) : d; };
+    for (let i = 0; i + td.colSpan <= cols.length; i++) { const w = cols.slice(i, i + td.colSpan).reduce((a, b) => a + b, 0); if (col === null || far(w) < far(col)) col = w; }
     // lề ô bằng 0 mà có viền: Word chừa nửa bề dày viền mỗi bên cho chữ khỏi đè lên viền
     const pad = (own: string, tw: number, bd: string) => Math.max(inl ? parseFloat(own) || 0 : tw / 15, (parseFloat(bd) || 0) / 2);
     const pads = pad(cs.paddingLeft, cm[3], cs.borderLeftWidth) + pad(cs.paddingRight, cm[1], cs.borderRightWidth);
@@ -1466,10 +1494,14 @@ function planJustify(ws: JWord[], right: number, z: number, hangP: boolean, slac
 }
 /** Đoạn không co khoảng trắng (căn trái/giữa/phải, tệp chế độ cũ): Word xếp chữ theo bề rộng đúng của phông. Trình duyệt làm tròn cỡ chữ
     (11 pt hẹp hơn 0,07 %) và viền ô làm vùng chữ hẹp hơn, nên dòng vừa khít bị giữ thừa hoặc thiếu một chữ. Chỉ xét dòng còn/thiếu dưới
-    NAT_EDGE px: brks = chữ phải đưa xuống dòng, segs = khúc phải ép lại một chút để giữ chữ. null: có tab/hình giữa đoạn */
+    NAT_EDGE px: brks = chữ phải đưa xuống dòng, segs = khúc phải ép lại một chút để giữ chữ. null: có hình giữa đoạn, hoặc tab ở đoạn không căn trái */
 const NAT_EDGE = 1.2;
 function planNatural(ws: JWord[], el: HTMLElement, cs: CSSStyleDeclaration, z: number, slack: number): { segs: JSeg[]; brks: number[]; starts: number[] } | null {
-  if (ws.some((q, k) => q.odd || (k > 0 && q.tab))) return null;
+  if (ws.some((q) => q.odd)) return null;
+  // dấu tab giữa dòng ("4.<tab>Hành vi bị cấm"): chỉ xét đoạn căn trái với điểm dừng trái – chữ sau tab bắt đầu đúng ở điểm dừng (vị trí đo được)
+  const tabbed = ws.some((q, k) => k > 0 && q.tab);
+  if (tabbed && (!/^(left|start|-webkit-auto)$/.test(cs.textAlign) || /"align":"(?!left)/.test(el.dataset.tabs ?? ''))) return null;
+  const sameLine = (a: JWord, b: JWord) => Math.abs(a.t - b.t) < (a.b - a.t) / 2;
   const box = el.getBoundingClientRect(), f = (v: string) => (parseFloat(v) || 0) * z;
   const L = box.left + f(cs.paddingLeft) + f(cs.borderLeftWidth), right = box.right - f(cs.paddingRight) - f(cs.borderRightWidth);
   const own = cs.textAlign === 'left' || cs.textAlign === 'start' || cs.textAlign === 'justify' || cs.textAlign === '-webkit-auto';
@@ -1481,27 +1513,31 @@ function planNatural(ws: JWord[], el: HTMLElement, cs: CSSStyleDeclaration, z: n
     num = cs.getPropertyValue('--hnt') ? f(cs.getPropertyValue('--hnt')) : Math.max(0, ws[0].l - (L + f(cs.textIndent) + right - ws[e].r));
   }
   const segs: JSeg[] = [], brks: number[] = [], starts = [0]; let at = 0;
-  // đoạn căn đều vào đây là tệp chế độ cũ (compat ≤ 14): Word nới tới một twip (nửa twip đo được ở một dòng)
-  const tol = cs.textAlign === 'justify' ? 0.05 : NAT_TOL;
+  // đoạn căn đều vào đây là tệp chế độ cũ (compat ≤ 14): ngoài bảng Word nới tới một twip (nửa twip đo được ở một dòng); trong ô bảng thì
+  // không (bốn dòng vượt 0,015–0,048 px đều xuống dòng)
+  const tol = cs.textAlign === 'justify' && !el.closest('td, th') ? 0.05 : NAT_TOL;
   const ew = (k: number) => exactWord(ws[k], z), fe = !!cs.getPropertyValue('--jfe').trim();
   while (at < ws.length) {
     const avail = right - (at ? L : own ? ws[0].l : L + f(cs.textIndent) + num);
     let sum = ws[at].w, i = at;
     const stop = (k: number) => k >= ws.length || ws[k].br;
-    while (!stop(i + 1) && sum + ws[i + 1].sw + ws[i + 1].w <= avail + 0.02 * z) { i++; sum += ws[i].sw + ws[i].w; }
+    const tb = (k: number) => (tabbed ? ws[k].tab : 0);
+    while (!stop(i + 1) && sum + ws[i + 1].sw + tb(i + 1) + ws[i + 1].w <= avail + 0.02 * z) { i++; sum += ws[i].sw + tb(i) + ws[i].w; }
+    let k0 = at; if (tabbed) for (let k = at + 1; k <= i + 1 && k < ws.length; k++) if (ws[k].tab) k0 = k;
+    if (k0 > at && !sameLine(ws[at], ws[k0])) return null; // chỗ xuống dòng quanh dấu tab chưa ổn định
     const c0 = ws[at].cs, s1 = exactRun(' ', c0), fs = (s1 ? s1 / (jbSpace(c0) + (parseFloat(c0.letterSpacing) || 0)) : 1) / z;
-    const exact = (to: number) => { let e = 0; for (let k = at; k <= to; k++) e += ew(k) + (k > at ? ws[k].sw * fs : 0); return e - avail / z - slack; };
+    const exact = (to: number) => { let e = (ws[k0].l - ws[at].l) / z; for (let k = k0; k <= to; k++) e += ew(k) + (k > k0 ? ws[k].sw * fs : 0); return e - avail / z - slack; };
     const next = stop(i + 1) ? null : ws[i + 1];
     if (i > at && ws[i].sp && avail - sum < NAT_EDGE * z && exact(i) > tol) { brks.push(i); i--; }
-    else if (next?.sp && sum + next.sw + next.w - avail < (NAT_EDGE + slack) * z && exact(i + 1) <= tol) {
-      let n = 0; for (let k = at + 1; k <= i + 1; k++) n += ws[k].ns;
-      const ov = Math.max(0, sum + next.sw + next.w - avail); i++;
-      if (n) segs.push({ from: at, to: i, ws: -(ov + (0.1 + 0.03 * n) * z) / n / z, ls: null }); else i--;
+    else if (next?.sp && sum + next.sw + tb(i + 1) + next.w - avail < (NAT_EDGE + slack) * z && exact(i + 1) <= tol) {
+      let n = 0; for (let k = k0 + 1; k <= i + 1; k++) n += ws[k].ns;
+      const ov = Math.max(0, sum + next.sw + tb(i + 1) + next.w - avail); i++;
+      if (n) segs.push({ from: k0, to: i, ws: -(ov + (0.1 + 0.03 * n) * z) / n / z, ls: null }); else i--;
     }
     // bố cục Đông Á: dòng không bắt đầu bằng dấu câu ("án , 02") → chữ đứng trước xuống dòng cùng dấu câu
     else if (fe && next?.sp && i > at && ws[i].sp && /^[,.;:!?)\]}]$/.test(next.node.data.slice(next.off, next.off + next.len))) { brks.push(i); i--; }
     // chữ kế tiếp tràn chút ít mà trình duyệt vẫn giữ trên dòng (tổng từng chữ lớn hơn bề rộng cả dòng do làm tròn)
-    else if (next?.sp && sum + next.sw + next.w - avail < NAT_EDGE * z && (segs.length || brks.length || next.t < ws[i].t + (ws[i].b - ws[i].t) / 2)) brks.push(i + 1);
+    else if (next?.sp && sum + next.sw + tb(i + 1) + next.w - avail < NAT_EDGE * z && (segs.length || brks.length || next.t < ws[i].t + (ws[i].b - ws[i].t) / 2)) brks.push(i + 1);
     at = i + 1; if (at < ws.length) starts.push(at);
   }
   return { segs, brks, starts };
@@ -2202,6 +2238,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const covered = rows.map(() => false); // hàng nằm trong ô gộp dọc của hàng trên
     rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { for (let k = 1; k < (c.rowSpan || 1); k++) if (ri + k < rows.length) { okBefore[ri + k] = false; covered[ri + k] = true; } }));
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
+    // hàng "giữ với đoạn sau" (đoạn đầu của ô đầu đặt w:keepNext – hàng tên nhóm): đi cùng hàng kế tiếp, không đứng một mình cuối trang
+    const keepRow = rows.map((r, i) => { if (i < hn) return false; const p = r.cells[0]?.querySelector<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li'); return !!p && (p.dataset.keep === '1' || (/^H[1-6]$/.test(p.tagName) && p.dataset.keep !== '0')); });
     const splitOk = (ri: number) => ri >= hn && rows[ri].dataset.nosplit !== '1' && !spans[ri] && !covered[ri] && !composing;
     const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
     const rowRefs = fnOn && t.querySelector('sup.fnref') ? rows.map((r) => { const x = fnOf(r); return x.length ? x : null; }) : null;
@@ -2281,6 +2319,11 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         continue;
       }
       let k = ri; while (k > 0 && !okBefore[k]) k--;
+      if (k > hn && keepRow[k - 1]) { // chuỗi hàng giữ cùng nhau kéo tới đầu trang thì thôi giữ (như Word)
+        let q = k; while (q > hn && (keepRow[q - 1] || !okBefore[q])) q--;
+        const vq = top0[q] + shift;
+        if (q > 0 && okBefore[q] && G.at(vq) === pgR && vq > G.top(pgR) + T(pgR) + (pgR > pgT && hdrH ? hdrH + topRule(q) : 0) + 1) k = q;
+      }
       if (k === 0) {
         // bảng đã ở đầu trang mà hàng dữ liệu đầu tiên (không cho ngắt) vẫn cao hơn phần trang còn lại: không còn trang nào chứa vừa –
         // Word vẫn ngắt hàng theo dòng (trước đây trả về "không chia được" và chữ chạy xuyên qua khoảng giữa hai trang)
@@ -2851,12 +2894,15 @@ export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false 
   if (!after || !(after.textContent ?? '').trim()) {
     after = document.createElement('p');
     after.innerHTML = '<br>';
-    container.insertBefore(after, brk.nextSibling);
+    // ngắt trang ở cuối vùng nhiều cột: đoạn mới vẫn thuộc vùng cột
+    const box = kind === 'page' && (block as HTMLElement).classList?.contains('cols') ? (block.cloneNode(false) as HTMLElement) : null;
+    if (box) box.appendChild(after);
+    container.insertBefore(box ?? after, brk.nextSibling);
   } else {
     container.insertBefore(rest, brk.nextSibling);
     after = brk.nextSibling as HTMLElement;
   }
-  if (block.nodeType === 1 && !(block.textContent ?? '').trim() && !(block as HTMLElement).querySelector('img,table')) (block as HTMLElement).innerHTML = '<br>';
+  if (block.nodeType === 1 && !(block.textContent ?? '').trim() && !(block as HTMLElement).querySelector('img,table')) (block as HTMLElement).innerHTML = (block as HTMLElement).classList.contains('cols') ? '<p><br></p>' : '<br>';
   placeCaret(after);
   return brk;
 }

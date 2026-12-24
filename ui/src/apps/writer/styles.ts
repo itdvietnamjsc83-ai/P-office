@@ -7,7 +7,7 @@ import type { TabStop } from './textfmt';
 
 export type StyleFont = {
   family?: string; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; spacing?: number;
-  caps?: boolean; smallCaps?: boolean; strike?: boolean; shadow?: boolean;
+  caps?: boolean; smallCaps?: boolean; strike?: boolean; shadow?: boolean; /** co cặp chữ (w:kern) */ kern?: boolean;
 };
 export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'left'; style: 'solid' | 'double' | 'dashed' | 'dotted'; width: number; color: string;
   /** khoảng cách chữ – viền trên, dưới (pt, w:space); không có = 1 */ sp?: [number, number] };
@@ -119,6 +119,7 @@ const fontDecl = (f: StyleFont): string[] => {
   if (f.smallCaps !== undefined) d.push(`font-variant-caps:${f.smallCaps ? 'small-caps' : 'normal'}`);
   if (f.shadow !== undefined) d.push(`text-shadow:${f.shadow ? '1px 1px 2px rgba(0,0,0,.35)' : 'none'}`);
   if (f.spacing) d.push(`letter-spacing:${f.spacing}pt`);
+  if (f.kern !== undefined) d.push(`font-kerning:${f.kern ? 'normal' : 'none'}`);
   return d;
 };
 const paraDecl = (p: StylePara): string[] => {
