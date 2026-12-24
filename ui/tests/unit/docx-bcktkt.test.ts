@@ -23,7 +23,7 @@ async function makeDocx(o: { styles?: string; normal?: string; body: string; num
   return z.generateAsync({ type: 'uint8array' });
 }
 const dom = (html: string) => { const d = document.createElement('div'); d.className = 'ed'; d.innerHTML = html; return d; };
-const tabsOf = (el: Element | null) => (JSON.parse(el?.getAttribute('data-tabs') ?? '[]') as { pos: number }[]).map((t) => t.pos);
+const tabsOf = (el: Element | null) => (JSON.parse(el?.getAttribute('data-tabs') ?? '[]') as { pos: number }[]).map((t) => Math.round(t.pos * 100) / 100);
 
 describe('Quy tắc đọc DOCX từ BC KTKT', () => {
   it('đoạn có chữ mà dấu đoạn ẩn nối liền vào đoạn sau (E-HSMT trang 57), kèm dấu giữ w:pPr gốc để lưu tách lại', async () => {
@@ -63,7 +63,7 @@ describe('Quy tắc đọc DOCX từ BC KTKT', () => {
         + '<w:p><w:pPr><w:tabs><w:tab w:val="clear" w:pos="567"/><w:tab w:val="clear" w:pos="851"/><w:tab w:val="clear" w:pos="1134"/></w:tabs></w:pPr><w:r><w:t>gỡ hết</w:t></w:r></w:p>',
     }));
     const [a, b, c] = Array.from(dom(d.html).querySelectorAll('p'));
-    expect(tabsOf(a)).toEqual([1, 1.5, 2]);
+    expect(tabsOf(a)).toEqual([1, 1.5, 2]); // 851 twip = 1,5011 cm: vị trí giữ đúng tới 1 twip
     expect(tabsOf(b)).toEqual([0.75, 1, 2]);
     expect(c.hasAttribute('data-tabs')).toBe(false);
   });

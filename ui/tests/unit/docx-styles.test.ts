@@ -158,7 +158,7 @@ print(json.dumps({'styles': [p.style.style_id for p in d.paragraphs], 'ilvl': re
     const css = styleCss([{ id: 'Gach2', name: 'Gạch 2', type: 'para', base: 'Normal', font: {}, para: { left: 2.13, first: -1.5, num: { kind: 'bullet', sym: '–' } }, mod: true, quick: true }]);
     expect(css).toMatch(/\[data-ps="Gach2"\]\{[^}]*margin-left:2.13cm[^}]*text-indent:-1.5cm/);
     expect(css).not.toMatch(/\[data-ps="Gach2"\]\{[^}]*padding-left/);
-    expect(css).toMatch(/\[data-ps="Gach2"\]:not\(li,\[data-nonum\]\)::before\{[^}]*min-width:var\(--hang,1.5cm\)/);
+    expect(css).toMatch(/\[data-ps="Gach2"\]:not\(li,\[data-nonum\]\)::before\{[^}]*min-width:var\(--hnt,var\(--hang,1.5cm\)\)/);
     // đề mục: cấp 1 số cách lề 0, chữ cách số 1,27 cm; cấp 2 số cách lề 0,63 cm, chữ cách số 1 cm
     const base = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
     const spec = { ...base, id: 'custom', lv: base.lv.map((l, i) => (i === 0 ? { ...l, at: 0, gap: 1.27 } : i === 1 ? { ...l, at: 0.63, gap: 1 } : l)) };

@@ -5,7 +5,8 @@
    kèm bộ đệm; không có refs → ghi strLit/numLit (dữ liệu nhúng).
    ===================================================================== */
 import { at, atn, escT, kid, kids, parseXml } from '../writer/docx-common';
-import type { ChartFx, ChartSpec, ChartType } from '../writer/chart';
+import type { ChartFx, ChartSpec, ChartText, ChartType, PieLabel } from '../writer/chart';
+import { DEFAULT_THEME_COLORS, colorIn, loadTheme, type DCtx } from '../slide/dml';
 
 export const CHART_CT = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 export const CHART_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
@@ -36,7 +37,10 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
   const numPts = (arr: number[]) => `<c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}`;
   const strData = (arr: string[], f?: string) => (f ? `<c:strRef><c:f>${escT(f)}</c:f><c:strCache>${strPts(arr)}</c:strCache></c:strRef>` : `<c:strLit>${strPts(arr)}</c:strLit>`);
   const numData = (arr: number[], f?: string) => (f ? `<c:numRef><c:f>${escT(f)}</c:f><c:numCache>${numPts(arr)}</c:numCache></c:numRef>` : `<c:numLit>${numPts(arr)}</c:numLit>`);
-  const dLbls = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${spec.labels ? 1 : 0}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`;
+  // biểu đồ tròn: nhãn mặc định của P.Office là phần trăm; tệp có nhãn riêng thì ghi đúng các phần của nó
+  const pl = pie ? (spec.fx?.lbl ?? { pct: true, cat: false, val: false }) : { val: true, cat: false, pct: false };
+  const on = (b?: boolean) => (spec.labels && b ? 1 : 0);
+  const dLbls = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${on(pl.val)}"/><c:showCatName val="${on(pl.cat)}"/><c:showSerName val="0"/><c:showPercent val="${on(pl.pct)}"/><c:showBubbleSize val="0"/></c:dLbls>`;
   const ser = (s: { name: string; values: number[] }, i: number) => {
     const rf = refs?.ser[i];
     const dPts = pie ? cats.map((_, k) => `<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr>${solid(col(k))}</c:spPr></c:dPt>`).join('') : '';
@@ -99,8 +103,8 @@ export function readChartX(xml: string, theme?: string[]): { spec: ChartSpec; re
     const pos = at(kid(legend, 'legendPos'), 'val') ?? 'r'; // không ghi legendPos = bên phải (ECMA-376 mặc định)
     // không có c:title mà autoTitleDeleted ≠ 1 và chỉ một chuỗi: Office tự lấy tên chuỗi làm tiêu đề
     const autoTitle = !kid(chartEl, 'title') && at(kid(chartEl, 'autoTitleDeleted'), 'val') !== '1' && series.length === 1 && !/^Chuỗi \d+$/.test(series[0].name) ? series[0].name : '';
-    const spec: ChartSpec = { type, title: title || autoTitle, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: Array.from(el.getElementsByTagNameNS('*', 'showVal')).some((x) => at(x, 'val') === '1'), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
-    const fx = readFx(d, el, type) ?? {};
+    const spec: ChartSpec = { type, title: title || autoTitle, cats, series, legend: !legend ? 'none' : pos === 'r' ? 'right' : pos === 't' ? 'top' : 'bottom', labels: ['showVal', ...(type === 'pie' || type === 'donut' ? ['showPercent', 'showCatName'] : [])].some((t) => Array.from(el!.getElementsByTagNameNS('*', t)).some((x) => at(x, 'val') === '1')), grid: !!plot.getElementsByTagNameNS('*', 'majorGridlines')[0], palette: 'default', w: 560, h: 320 };
+    const fx = readFx(d, el, type, theme) ?? {};
     // c:varyColors vắng mặt = bật (Office): biểu đồ MỘT chuỗi cột/đường/vùng tô mỗi điểm một màu, chú giải liệt kê danh mục
     const varyEl = kid(el, 'varyColors');
     const vary = varyEl ? at(varyEl, 'val') !== '0' : true;
@@ -137,8 +141,26 @@ const szOf = (txPr: Element | null) => { const r = txPr?.getElementsByTagNameNS(
 const clrOf = (txPr: Element | null) => { const r = txPr?.getElementsByTagNameNS('*', 'defRPr')[0]; const c = r ? kid(kid(r, 'solidFill'), 'srgbClr') : null; return c ? '#' + at(c, 'val') : undefined; };
 
 /** Định dạng biểu đồ trong tệp Office: màu chuỗi/điểm, cột chồng ngang, trục giá trị ẩn, lỗ vành khuyên, nền, cỡ chữ, nhãn dữ liệu. */
-function readFx(d: Element, el: Element, type: ChartType): ChartFx | undefined {
+function readFx(d: Element, el: Element, type: ChartType, theme?: string[]): ChartFx | undefined {
   const fx: ChartFx = {};
+  const dc: DCtx = { theme: { ...loadTheme(null), colors: { ...DEFAULT_THEME_COLORS, ...Object.fromEntries((theme ?? []).map((c, i) => ['accent' + (i + 1), c.replace('#', '')])) } }, scale: 1 };
+  const textOf = (txPr: Element | null): ChartText => {
+    const r = txPr?.getElementsByTagNameNS('*', 'defRPr')[0], base = kid(d, 'txPr')?.getElementsByTagNameNS('*', 'defRPr')[0], t: ChartText = {};
+    const sz = (r && atn(r, 'sz')) || (base && atn(base, 'sz')); if (sz) t.fs = (sz / 100) * (96 / 72);
+    if (at(r ?? null, 'b') === '1') t.b = true;
+    const c = r ? colorIn(kid(r, 'solidFill'), dc) : undefined; if (c) t.ink = c;
+    const face = at(kid(r ?? null, 'latin'), 'typeface') ?? at(kid(base ?? null, 'latin'), 'typeface'); if (face && !face.startsWith('+')) t.font = face;
+    return t;
+  };
+  const man = (e: Element | null) => { const m = kid(kid(e, 'layout'), 'manualLayout'); return m ? (k: string) => atn(kid(m, k), 'val') : undefined; };
+  const ttl = kid(kid(d, 'chart'), 'title');
+  if (ttl) {
+    const rich = kid(kid(ttl, 'tx'), 'rich') ?? kid(ttl, 'txPr'), t = textOf(rich);
+    // chữ tiêu đề đặt định dạng ngay ở đoạn chữ (a:rPr) thì theo đoạn chữ
+    const rp = rich?.getElementsByTagNameNS('*', 'rPr')[0];
+    if (rp) { const s = atn(rp, 'sz'); if (s) t.fs = (s / 100) * (96 / 72); const b = at(rp, 'b'); if (b != null) t.b = b === '1'; const c = colorIn(kid(rp, 'solidFill'), dc); if (c) t.ink = c; const f = at(kid(rp, 'latin'), 'typeface'); if (f && !f.startsWith('+')) t.font = f; }
+    if (Object.keys(t).length) fx.tt = t;
+  }
   const sers = kids(el, 'ser');
   const colors = sers.map((s) => { const f = fillOfSp(kid(s, 'spPr')); return f && f !== 'none' ? f : null; });
   if (colors.some(Boolean)) fx.colors = colors;
@@ -148,6 +170,24 @@ function readFx(d: Element, el: Element, type: ChartType): ChartFx | undefined {
     if (pts.some(Boolean)) fx.ptColors = Array.from(pts, (x) => x ?? null);
     const hs = atn(kid(el, 'holeSize'), 'val'); if (type === 'donut') fx.hole = hs ?? 50;
     fx.noTotal = true;
+    const v3 = kid(kid(d, 'chart'), 'view3D'); if (el.localName === 'pie3DChart') fx.tilt = atn(kid(v3, 'rotX'), 'val') || 30;
+    const pm = man(el.parentElement); const box = pm ? ['x', 'y', 'w', 'h'].map(pm) : []; if (box.length && box.every((n) => n != null)) fx.plot = box as number[];
+    const lbs = kid(sers[0] ?? null, 'dLbls') ?? kid(el, 'dLbls');
+    if (lbs) {
+      const flag = (t: string) => [lbs, ...kids(lbs, 'dLbl')].some((e) => at(kid(e, t), 'val') === '1');
+      const lb: PieLabel = { ...textOf(kid(lbs, 'txPr')), cat: flag('showCatName'), val: flag('showVal'), pct: flag('showPercent') };
+      if (lb.cat || lb.val || lb.pct) {
+        const posL = at(kid(lbs, 'dLblPos'), 'val'); if (posL === 'outEnd') lb.out = true;
+        const sep = kid(lbs, 'separator')?.textContent; if (sep) lb.sep = sep;
+        const nf = kid(lbs, 'numFmt'); const code = nf && at(nf, 'sourceLinked') !== '1' ? at(nf, 'formatCode') : kid(sers[0] ?? null, 'val')?.getElementsByTagNameNS('*', 'formatCode')[0]?.textContent; if (code && code !== 'General') lb.fmt = code;
+        const sp = kid(lbs, 'spPr'), bg = colorIn(kid(sp, 'solidFill'), dc), line = colorIn(kid(kid(sp, 'ln'), 'solidFill'), dc); if (bg) lb.bg = bg; if (line) lb.line = line;
+        if (Array.from(lbs.getElementsByTagNameNS('*', 'prstGeom')).some((g) => /Callout/.test(at(g, 'prst') ?? ''))) lb.call = true;
+        const off: (number[] | null)[] = [];
+        for (const one of kids(lbs, 'dLbl')) { const i = atn(kid(one, 'idx'), 'val'), g = man(one); if (i != null && g) off[i] = [g('x') ?? 0, g('y') ?? 0]; }
+        if (off.length) lb.off = Array.from(off, (x) => x ?? null);
+        fx.lbl = lb;
+      }
+    }
   }
   if (type === 'bar' && /stacked/.test(at(kid(el, 'grouping'), 'val') ?? '')) fx.stack = true;
   if (type === 'line' && sers.length && sers.every((s) => at(kid(kid(s, 'marker'), 'symbol'), 'val') === 'none')) fx.noMarker = true;

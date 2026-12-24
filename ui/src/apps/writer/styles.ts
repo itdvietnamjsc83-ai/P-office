@@ -215,8 +215,8 @@ export function styleCss(user: StyleDef[]): string {
   /** ô số/dấu đầu đoạn: căn trái – ô rộng bằng thụt treo; căn phải/giữa – ô rộng 0, số tràn sang trái (hoặc hai bên), sau ô cách một thụt treo */
   const numBox = (hang: string, jc?: string, suff?: 'space' | 'nothing') => (jc
     ? `display:inline-flex;justify-content:${jc === 'right' ? 'flex-end' : 'center'};width:0;min-width:0;white-space:pre;margin-right:var(--hang,${hang === '0px' ? '.4em' : hang});text-indent:0`
-    : suff ? `display:inline-block;margin-right:var(--hgap,${suff === 'space' ? '.25em' : '0px'});text-indent:0`
-    : `display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0`);
+    : suff ? `display:inline-block;margin-right:var(--hgap,${suff === 'space' ? 'calc(.25em + .41pt)' : '0px'});text-indent:0`
+    : `display:inline-block;min-width:var(--hnt,var(--hang,${hang}));margin-right:var(--hnp,var(--hgap,${hang === '0px' ? '.4em' : '0px'}));text-indent:0`);
   const numRule = (sel: string, id: string, p: StylePara, own = false) => {
     if (!p.num) return;
     if (own) { // kiểu tự tạo: các cấp con của đoạn (data-nlvl) – thụt lề và dấu/số riêng từng cấp
@@ -225,7 +225,7 @@ export function styleCss(user: StyleDef[]): string {
         if (k === base) return;
         const s2 = `${R} ${sel}[data-nlvl="${k}"]`;
         out.push(`${s2}{margin-left:${l.left}cm;text-indent:${-l.hang}cm}`);
-        out.push(`${s2}:not(li,[data-nonum])::before{min-width:var(--hang,${l.hang}cm);margin-right:var(--hgap,${l.hang ? '0px' : '.4em'})${p.num!.kind === 'bullet' ? `;content:${q(l.sym || '•')}` : ''}}`);
+        out.push(`${s2}:not(li,[data-nonum])::before{min-width:var(--hnt,var(--hang,${l.hang}cm));margin-right:var(--hnp,var(--hgap,${l.hang ? '0px' : '.4em'}))${p.num!.kind === 'bullet' ? `;content:${q(l.sym || '•')}` : ''}}`);
       });
     }
     if (p.num.kind === 'number' && (p.num.list !== undefined || own)) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
@@ -312,6 +312,43 @@ export function stampStyleNums(root: HTMLElement, all: StyleDef[]) {
     const label = lv[L].fmt === 'bullet' ? lv[L].sym ?? '•' : lv[L].text.replace(/%(\d)/g, (_, d: string) => { const k = +d - 1; return numSample({ kind: 'number', fmt: lv[k]?.fmt, before: '', after: '', start: Math.max(c![k] ?? 0, k < L ? lv[k].start : 0) }, 1); });
     if (el.dataset.sn !== label) el.dataset.sn = label;
   });
+}
+const CM_PX = 96 / 2.54;
+const cssPx = (v: string) => { const n = parseFloat(v); return isNaN(n) ? null : /pt$/.test(v) ? n / 0.75 : /cm$/.test(v) ? n * CM_PX : /px$/.test(v) || n === 0 ? n : null; };
+const snTabSig = new WeakMap<HTMLElement, string>();
+let snTabAll: StyleDef[] | null = null, snTabRun = 0;
+const snTabKey = (el: HTMLElement) => { const st = el.style; return [snTabRun, document.fonts?.status, el.dataset.sn, el.dataset.ps, el.dataset.nlvl, el.dataset.tabs, el.dataset.nj, st.marginLeft, st.textIndent, st.fontSize, st.getPropertyValue('--hang'), st.getPropertyValue('--hgap'), st.getPropertyValue('--hnt')].join('|'); };
+/** Số theo kiểu (data-sn) có dấu tab theo sau: chữ bắt đầu ở điểm dừng kế tiếp sau số – điểm dừng của đoạn, vị trí thụt treo, hết thì
+    theo bước tab mặc định (Word dàn dòng từ lề trái rồi mới căn giữa/phải cả dòng, nên bề rộng này không đổi theo căn lề).
+    --hnt = khoảng từ đầu số tới chữ, --hnp = 0; chỉ ghi khi khác bề rộng CSS mặc định của ô số */
+export function stampSnTabs(ed: HTMLElement, all: StyleDef[]) {
+  if (snTabAll !== all) { snTabAll = all; snTabRun++; } // kiểu vừa đổi: tính lại mọi đoạn
+  let dt = 0, cv: CanvasRenderingContext2D | null = null;
+  const set = (el: HTMLElement, v: string) => { if (el.style.getPropertyValue('--hnt') === v) return; if (v) { el.style.setProperty('--hnt', v); el.style.setProperty('--hnp', '0px'); } else { el.style.removeProperty('--hnt'); el.style.removeProperty('--hnp'); } };
+  const jobs: [HTMLElement, string][] = [];
+  ed.querySelectorAll<HTMLElement>('[data-sn]:not(li):not([data-nonum])').forEach((el) => {
+    if (snTabSig.get(el) === snTabKey(el)) return;
+    const st = el.style;
+    const e = effective(styleOfEl(el), all), n = e?.para.num, snx = el.dataset.snx !== undefined;
+    // số căn phải/giữa, sau số là dấu cách hoặc không có gì: không có dấu tab
+    if (el.dataset.nj || (snx ? !st.getPropertyValue('--hang') && !!st.getPropertyValue('--hgap') : !n || !!n.jc || !!n.suff)) { jobs.push([el, '']); return; }
+    cv ??= document.createElement('canvas').getContext('2d'); if (!cv) return;
+    dt ||= parseFloat(getComputedStyle(ed).getPropertyValue('--dtab')) || 48;
+    const cs = getComputedStyle(el), bf = getComputedStyle(el, '::before'), F = parseFloat(cs.textIndent) || 0;
+    const lvl = el.dataset.nlvl !== undefined && n && e ? numLevels(n, e.para)[+el.dataset.nlvl] : undefined;
+    // lề trái theo định dạng (lề đang tính có thể gồm phần dời của trang ngang)
+    const L = cssPx(st.marginLeft) ?? (lvl ? lvl.left * CM_PX : (e?.para.left ?? 0) * CM_PX), x0 = L + F;
+    cv.font = `${bf.fontStyle} ${bf.fontWeight} ${bf.fontSize} ${bf.fontFamily}`;
+    const w = cv.measureText(el.dataset.sn!).width, end = x0 + w;
+    let stops: number[] = [];
+    try { stops = (JSON.parse(el.dataset.tabs ?? '[]') as { pos: number }[]).map((t) => t.pos * CM_PX).filter((x) => x > end + 0.01); } catch { /* bỏ qua */ }
+    if (F < 0 && L > end + 0.01) stops.push(L);
+    const T = (stops.length ? Math.min(...stops) : (Math.floor(end / dt + 1e-6) + 1) * dt) - x0;
+    const hang = cssPx(st.getPropertyValue('--hang')) ?? Math.max(0, -F), hg = st.getPropertyValue('--hgap');
+    const now = Math.max(w, hang) + (hg ? (/em$/.test(hg) ? parseFloat(hg) * parseFloat(bf.fontSize) : cssPx(hg) ?? 0) : hang ? 0 : 0.4 * parseFloat(bf.fontSize));
+    jobs.push([el, Math.abs(T - now) > 0.3 ? T.toFixed(2) + 'px' : '']);
+  });
+  for (const [el, v] of jobs) { set(el, v); snTabSig.set(el, snTabKey(el)); }
 }
 /** Đoạn đánh số theo kiểu (data-sn): số bắt đầu của cấp đó (để Đánh số lại từ đầu) – null nếu không phải */
 export function styleNumStart(el: HTMLElement, all: StyleDef[]): number | null {
@@ -553,7 +590,7 @@ export function describeStyle(s: StyleDef, all: StyleDef[]): string {
   if (p.before !== undefined) out.push(`Trước ${n(p.before)} pt`);
   if (p.after !== undefined) out.push(`Sau ${n(p.after)} pt`);
   if (p.keepNext) out.push('Giữ với đoạn sau');
-  if (p.tabs?.length) out.push(`Tab: ${p.tabs.map((t) => n(t.pos) + ' cm').join(', ')}`);
+  if (p.tabs?.length) out.push(`Tab: ${p.tabs.map((t) => n(Math.round(t.pos * 100) / 100) + ' cm').join(', ')}`);
   if (p.border) out.push(`Viền ${{ box: 'khung', top: 'trên', bottom: 'dưới', topbottom: 'trên và dưới', left: 'trái' }[p.border.sides]}`);
   if (p.shade) out.push(`Tô nền ${p.shade}`);
   if (p.num) out.push(p.num.kind === 'bullet' ? `Dấu đầu dòng ${p.num.sym ?? '•'}` : `Đánh số ${numSample(p.num)}`);

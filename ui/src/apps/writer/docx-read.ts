@@ -223,6 +223,8 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
 type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null };
 /** Điểm dừng tab của một w:pPr CỘNG DỒN vào danh sách đã thừa kế (Word: kiểu con thêm điểm dừng, w:val="clear" gỡ điểm dừng của kiểu cha;
     trước đây danh sách của kiểu con thay hẳn danh sách của kiểu cha) */
+/** Vị trí tab (twip → cm) đúng tới 1 twip; lệch dưới nửa twip so với số tròn 0,01 cm thì lấy số tròn (4.535 twip = 8 cm) */
+const tabCm = (tw: number) => { const v = tw / 566.929, r = Math.round(v * 100) / 100; return Math.abs(r - v) < 0.0009 ? r : Math.round(v * 1e4) / 1e4; };
 function applyTabs(pPr: Element | null, p: ParaInfo) {
   const tabs = kid(pPr, 'tabs');
   if (!tabs) return;
@@ -231,7 +233,7 @@ function applyTabs(pPr: Element | null, p: ParaInfo) {
   try { list = JSON.parse(p.attrs['data-tabs'] ?? '[]') as T[]; } catch { /* bỏ qua */ }
   for (const t of kids(tabs, 'tab')) {
     if (atn(t, 'pos') === undefined) continue;
-    const v = at(t, 'val'), ld = at(t, 'leader'), pos = Math.round(((atn(t, 'pos') ?? 0) / 566.929) * 100) / 100;
+    const v = at(t, 'val'), ld = at(t, 'leader'), pos = tabCm(atn(t, 'pos') ?? 0);
     list = list.filter((x) => Math.abs(x.pos - pos) > 0.005);
     if (v !== 'clear') list.push({ pos, align: v === 'center' ? 'center' : v === 'right' || v === 'end' || v === 'decimal' ? 'right' : 'left', leader: ld === 'dot' || ld === 'middleDot' ? 'dots' : ld === 'hyphen' ? 'dash' : ld === 'underscore' || ld === 'heavy' ? 'line' : 'none' });
   }
@@ -942,6 +944,8 @@ type ListFrame = { numId: string; ilvl: number; tag: string; liL?: number };
     khối nên thêm một <br> giữ chỗ – khi ghi, <br> cuối đoạn là giữ chỗ và không thành w:br (docx-write skipBr). */
 const eolBr = (inner: string): string => {
   if (/<br>(?:<\/(?:span|b|i|u|s|font)>)*$/.test(inner)) return inner + '<br>';
+  // đoạn trống chỉ có dấu trang: vẫn cao một dòng
+  if (inner.includes('class="bm"') && !/contenteditable|<img/.test(inner) && !inner.replace(/<[^>]+>/g, '')) return inner + '<br>';
   // đoạn chỉ có ảnh "Trên và dưới" lệch xuống (khối nổi): vẫn có một dòng trống ở trên ảnh
   if (inner.includes('shape-outside') && inner.includes('clear:both') && !/<br>/.test(inner) && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;|Ảnh/g, '').trim()) return inner + '<br>';
   return inner;
@@ -1214,6 +1218,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     // (E-HSMT trang 89: thiếu dấu cách này dòng đầu chứa thêm một từ, đoạn ngắn đi một dòng)
     // <wbr>: ô bảng tự co giãn cột không coi dấu cách + chữ đầu là một từ dài (BC KTKT trang 65: cột " Trung bình" rộng hơn Word 2 px)
     inner = inner.replace(/^((?:<(?!img|br|span class="(?:tabst|kobj|eq|chart|fld|shape))[^>]+>)*) (?=[^ ]|$)/, `$1&nbsp;${inTc && info.css['text-align'] === 'center' ? '<wbr>' : ''}`);
+    inner = keepSpaces(inner);
     // Word 2013+ (compat ≥ 15): dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ) – không thành dòng trống
     // ở đầu trang sau
     if (i > 0 && i === parts.length - 1 && !inner.trim() && (c.compat ?? 0) >= 15) return;
@@ -1977,6 +1982,23 @@ function pnPosFrom(odd: PnFrame, even: PnFrame | undefined, pw: number, ph: numb
   const zone: PnPos['zone'] = odd.side ? 'side' : odd.y + odd.h / 2 < ph / 2 ? 'hdr' : 'ftr';
   const edge = zone === 'hdr' ? odd.y : zone === 'ftr' ? ph - odd.y - odd.h : 0;
   return { zone, align, side: r1(Math.max(0, side)), edge: r1(Math.max(0, edge)), tpl: odd.tpl || '{PAGE}', ...(odd.size ? { size: odd.size } : {}) };
+}
+
+/** Các dấu cách liền nhau nằm ở nhiều run ("những " + " " + " hacker"): trình duyệt gộp làm một, Word hiện đủ → dấu cách đứng ngay sau một
+    dấu cách khác thành U+00A0 (khi lưu, U+00A0 cạnh dấu cách hoặc ở mép run ghi lại thành dấu cách thường) */
+export function keepSpaces(html: string): string {
+  if (!/ (?:<[^>]+>)* /.test(html)) return html;
+  let sp = false, off = false; // sp: ký tự ngay trước là dấu cách thường; off: đang ở trong phần khóa (hình, trường, dấu tab)
+  return html.split(/(<[^>]+>)/).map((x) => {
+    if (x[0] === '<') {
+      if (!/^<\/?(?:b|i|u|s|em|strong|sup|sub|a|span)\b/.test(x) || x.includes('contenteditable="false"')) { sp = false; off = !/^<(?:br|wbr|img)\b/.test(x); }
+      return x;
+    }
+    if (!x || off) { if (x) { off = false; sp = false; } return x; }
+    let out = '';
+    for (const ch of x) { if (ch === ' ' && sp) { out += '&nbsp;'; sp = false; } else { out += ch; sp = ch === ' '; } }
+    return out;
+  }).join('');
 }
 
 /* ---------- thiết lập trang ---------- */

@@ -195,7 +195,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
    nên xuống dòng khác Word) */
 .ed li { text-align: var(--palign, justify); }
 /* đề mục đánh số theo danh sách riêng đặt tại đoạn (numPr của tệp Word, số tính khi mở – data-snx) */
-.ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hang, 0px); margin-right: var(--hgap, .4em); text-indent: 0; }
+.ed [data-snx][data-sn]:not(li, [data-nonum])::before { content: attr(data-sn); display: inline-block; min-width: var(--hnt, var(--hang, 0px)); margin-right: var(--hnp, var(--hgap, .4em)); text-indent: 0; }
 /* số căn phải/giữa (w:lvlJc): ô số rộng 0, số tràn sang trái (r) hoặc đều hai bên (c) vị trí dòng đầu; chữ bắt đầu sau một thụt treo */
 .ed [data-snx][data-sn][data-nj]:not(li, [data-nonum])::before { display: inline-flex; width: 0; min-width: 0; white-space: pre; margin-right: var(--hang, .4em); }
 .ed [data-nj="r"]::before { justify-content: flex-end; }
@@ -1020,6 +1020,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* dòng căn đều Word 2013+ co khoảng trắng để giữ thêm một chữ (layout.ts fixJustify): đúng khúc chữ của dòng đó nằm trong span.jbk có
    word-spacing âm vừa đủ; các dòng khác và dòng cuối đoạn giữ khoảng trắng tự nhiên. Lúc đo dòng mục lục thì tắt */
 .ed .jw-off span.jbk, .ed .jw-off.toc-row span.jbk { word-spacing: normal !important; }
+.ed span.jb0 { font-size: 0; letter-spacing: 0; }
 .ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }
@@ -1314,7 +1315,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* đối tượng nhúng đã có ảnh hiển thị (hình Visio, biểu đồ dán dạng ảnh): hiện như ảnh, không khung giữ chỗ */
 .ed .kobj:has(> img) { border: 0; border-radius: 0; background: none; }
 .ed .kobj .kobj-txt { display: block; color: #000; font-size: 13px; white-space: pre-wrap; }
-.ed a.bm { display: inline-block; width: 0; height: 0; }
+/* dấu trang rỗng phải là khung nội tuyến thường: inline-block cho phép xuống dòng ngay tại đó, kể cả sau dấu cách không ngắt hay giữa chữ */
+.ed a.bm { display: inline; }
 .ed table.tb td { padding: 2px 6px; }
 /* bảng độ rộng cột cố định (w:tblLayout fixed) như Word: từ dài hơn ô ngắt xuống dòng trong ô, cột không bị nong ra */
 .ed table[data-fixed] td, .ed table[data-fixed] th { overflow-wrap: anywhere; }
