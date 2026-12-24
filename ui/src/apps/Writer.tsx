@@ -2534,7 +2534,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!root) return [];
     const all = Array.from(root.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,li,blockquote'));
     const hit = all.filter((b) => r.intersectsNode(b));
-    if (hit.length) return hit.filter((b) => !hit.some((o) => o !== b && o.contains(b)));
+    if (hit.length) { // bỏ khối nằm trong khối khác cũng được chọn (tra theo thẻ cha: Ctrl+A ở tài liệu vài trăm trang có hàng nghìn khối)
+      const set = new Set<Node>(hit);
+      return hit.filter((b) => { for (let e: Node | null = b.parentNode; e && e !== root; e = e.parentNode) if (set.has(e)) return false; return true; });
+    }
     const el = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as HTMLElement;
     const b = el.closest<HTMLElement>('p,h1,h2,h3,h4,li');
     return b ? [b] : [];

@@ -307,6 +307,8 @@ export class DocHistory {
           return fresh[fresh.length - 1] ?? null;
         };
         const tail: Node | null = q > 0 ? nodes[hEnd] : null;
+        // vùng chọn phủ nhiều khối (Ctrl+A rồi đổi định dạng): mỗi lần gỡ một khối trình duyệt phải tính lại vùng chọn → bỏ trước, setSel đặt lại sau
+        if (s.sel && hEnd - p > 64) window.getSelection()?.removeAllRanges();
         let i = p, j = p;
         let anchor: Node | null = p > 0 ? nodes[p - 1] : null; // khối cuối cùng đã yên vị phía trước chỗ đang xét
         while (i < hEnd || j < wEnd) {

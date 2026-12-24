@@ -1347,6 +1347,10 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 /* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96) */
 .ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
 .ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:last-of-type:not(:has(~ :is(table, ul, ol))) { margin-bottom: 0 !important; }
+/* bảng có bề rộng ghi bằng đơn vị dài trong tệp Word (data-wdx): bề rộng của Word tính từ tim viền ngoài này tới tim viền ngoài kia, trình duyệt tính
+   cả nửa viền hai bên → các cột hẹp đi tổng cộng 1 px, dòng vừa khít trong ô bị xuống dòng (BCĐXCT trang 48). content-box: không tính viền */
+/* (đổi sang bề rộng theo % thì thôi áp) */
+.ed table[data-wdx]:not([style*="width: 100%"], [style*="width:100%"]) { box-sizing: content-box; }
 /* bảng rộng 100 % của tệp Word: bù chênh giữa viền vẽ 1 px và viền thật của Word (docx-read --wfix); đổi bề rộng bảng thì thôi áp */
 .ed table[style*="--wfix"]:is([style*="width:100%"], [style*="width: 100%"]):not([style*="max-width"]) { min-width: calc(100% + var(--wfix)); }
 .ed .fld { background: #eef2ff; border-radius: 2px; }
