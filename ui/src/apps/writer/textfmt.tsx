@@ -250,7 +250,7 @@ export function applyPara(b: HTMLElement, st: ParaSpec, MM = 96 / 25.4) {
   if (b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } // chia trang tính lại khoảng đẩy theo lề mới
   b.style.marginTop = st.before + 'pt';
   b.style.marginBottom = st.after + 'pt';
-  b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.2em, ${st.at}pt)` : lhCss(st.at);
+  b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.15em, ${st.at}pt)` : lhCss(st.at);
   b.style.hyphens = st.noHyph ? 'manual' : '';
   const ds = b.dataset;
   ds.widow = st.widow ? '1' : '0'; ds.keep = st.keep ? '1' : '0'; ds.keeplines = st.keepLines ? '1' : '0'; ds.pbb = st.pbb ? '1' : '0';
@@ -479,7 +479,7 @@ export function headNumCss(spec0: HeadNumSpec | null) {
     // số có cỡ chữ riêng: hộp số không tham gia chiều cao dòng (line-height 0) – phần Word nới dòng do số lớn hơn chữ nằm ở quy tắc `grow`
     const sz = spec.lv[L - 1].sz, fz = sz ? `;font-size:${sz}pt;line-height:0` : '', box = fz;
     if (spec.lv[L - 1].tab) return `content:attr(data-hn);display:inline-block;min-width:var(--hnt, 0px);margin-right:0;text-indent:0;white-space:pre${box}`;
-    return g === undefined ? `content:attr(data-hn) "\\00a0"${fz}` : `content:attr(data-hn);display:inline-block;min-width:${g}cm;box-sizing:border-box;padding-right:.2em;margin-right:0;text-indent:0${box}`;
+    return g === undefined ? `content:attr(data-hn) "\\00a0"${fz}` : `content:attr(data-hn);display:inline-block;min-width:var(--hnt, ${g}cm);box-sizing:border-box;padding-right:var(--hnp, .2em);margin-right:0;text-indent:0${box}`;
   };
   // Số lớn hơn chữ đề mục: Word nới dòng lên phía TRÊN, phần dưới đường gốc vẫn theo chữ (BC KTKT đo trên PDF Word: số cỡ 14 trong đề mục
   // cỡ 13 → dòng cao thêm 0,95 pt, khoảng tới đoạn sau không đổi). 0,95 là số đo ở giãn dòng 1,15; chưa có mẫu ở giãn dòng khác
@@ -530,21 +530,25 @@ export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   hs.forEach((h, i) => { if (h.dataset.sn !== undefined) { if (h.dataset.hn !== undefined) delete h.dataset.hn; return; } if (h.dataset.hn !== nums[i]) h.dataset.hn = nums[i]; });
   // cấp "số rồi dấu tab" (không thụt treo): chữ bắt đầu ở điểm dừng tab đầu tiên sau số – điểm dừng của đoạn, hết thì theo bước tab mặc định
   const ext = extendSpec(spec);
-  if (!ext.lv.some((l) => l.tab)) return;
+  // cấp có thụt treo mà đoạn đặt điểm dừng tab TRƯỚC vị trí chữ (hoặc số dài quá vị trí chữ): Word cũng dừng ở điểm dừng đó (BC KTKT "I.1.")
+  if (!ext.lv.some((l) => l.tab || l.gap)) return;
   const PX_CM = 96 / 2.54, dt = parseFloat(getComputedStyle(ed).getPropertyValue('--dtab')) || 48;
   const cv = (stampHeadNums as { cv?: CanvasRenderingContext2D | null }).cv ??= document.createElement('canvas').getContext('2d');
   hs.forEach((h, i) => {
     const lv = ext.lv[headLevelOf(h) - 1];
     let v = '';
-    if (lv?.tab && h.dataset.hn && cv) {
+    const hang = !lv?.tab && !!lv?.gap && !!h.dataset.tabs;
+    if ((lv?.tab || hang) && h.dataset.hn && cv) {
       const cs = getComputedStyle(h);
       cv.font = `${cs.fontStyle} ${cs.fontWeight} ${lv.sz ? lv.sz + 'pt' : cs.fontSize} ${cs.fontFamily}`;
       const x0 = (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.textIndent) || 0), end = x0 + cv.measureText(nums[i]).width;
       let stops: number[] = [];
       try { stops = (JSON.parse(h.dataset.tabs ?? '[]') as { pos: number }[]).map((t) => t.pos * PX_CM).filter((x) => x > end + 0.01); } catch { /* bỏ qua */ }
+      const body = x0 + (lv.gap ?? 0) * PX_CM; if (hang && body > end + 0.01) stops.push(body);
       const T = stops.length ? Math.min(...stops) : (Math.floor(end / dt + 1e-6) + 1) * dt;
-      v = (T - x0).toFixed(2) + 'px';
+      if (!hang || Math.abs(T - body) > 0.3) v = (T - x0).toFixed(2) + 'px';
     }
+    if ((h.style.getPropertyValue('--hnp') !== '') !== (hang && !!v)) { if (hang && v) h.style.setProperty('--hnp', '0px'); else h.style.removeProperty('--hnp'); }
     if (h.style.getPropertyValue('--hnt') !== v) { if (v) h.style.setProperty('--hnt', v); else h.style.removeProperty('--hnt'); }
   });
 }

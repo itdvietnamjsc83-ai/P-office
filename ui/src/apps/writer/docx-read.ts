@@ -123,7 +123,9 @@ const eqFromOmml = (c: Ctx, el: Element): string => {
   const jcEl = pr ? Array.from(pr.children).find((k) => k.localName === 'jc') : undefined;
   const jc0 = jcEl?.getAttribute('m:val') ?? '';
   const jc = jc0 === 'centerGroup' ? '' : jc0;
-  return eqHtml(lin, disp, ` data-kobj="${id}" data-orig="${escHtml(eqSig(lin, disp, jc))}"${jc ? ` data-jc="${escHtml(jc)}"` : ''}`);
+  // cỡ chữ ghi trong công thức (cùng một cỡ cho mọi phần): đoạn cỡ 12 mà công thức ghi cỡ 14 thì công thức vẫn cỡ 14
+  const szs = new Set(Array.from(el.getElementsByTagNameNS(W_NS, 'sz')).map((x) => at(x, 'val') ?? '')), sz = szs.size === 1 ? parseFloat([...szs][0]) / 2 : 0;
+  return eqHtml(lin, disp, ` data-kobj="${id}" data-orig="${escHtml(eqSig(lin, disp, jc))}"${jc ? ` data-jc="${escHtml(jc)}"` : ''}${sz > 0 ? ` style="font-size:${sz}pt"` : ''}`);
 };
 const styleCss = (m: Record<string, string>) => Object.entries(m).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => `${k}:${v}`).join(';');
 
@@ -492,7 +494,8 @@ const parseBorder = (css: Record<string, string>): StylePara['border'] => {
   const sides = t && b && l && r ? 'box' : t && b ? 'topbottom' : t ? 'top' : b ? 'bottom' : 'left';
   const st = any[3] === 'double' || any[3] === 'dashed' || any[3] === 'dotted' ? any[3] : 'solid';
   const wpt = any[2] === 'pt' ? +any[1] : +any[1] / 1.33;
-  return { sides, style: st, width: Math.round(wpt * 4) / 4 || 0.75, color: any[4].toLowerCase() };
+  const sp: [number, number] = [parseFloat(css['padding-top'] ?? '0') || 0, parseFloat(css['padding-bottom'] ?? '0') || 0];
+  return { sides, style: st, width: Math.round(wpt * 4) / 4 || 0.75, color: any[4].toLowerCase(), ...((t && sp[0] !== 1) || (b && sp[1] !== 1) ? { sp } : {}) };
 };
 /** Các cấp có trong danh sách của tệp (cấp không có để trống – P.Office dùng mặc định như Word) */
 const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] => Array.from({ length: 9 }, (_, i) => {
@@ -505,14 +508,14 @@ const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePar
 const numDef = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
-  if (l.fmt === 'bullet') return { kind: 'bullet', sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
+  if (l.fmt === 'bullet') return { kind: 'bullet', ...(l.suff === 'space' || l.suff === 'nothing' ? { suff: l.suff } : {}), sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
   const [before, after] = (l.text || '%1.').split(/%\d/);
   const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
   const all = c.nums.get(n!.numId) ?? [];
   // danh sách nhiều cấp nối với các kiểu (Word: *H1 1., *H2 1.1., …): số tính theo cả danh sách (data-sn), không theo từng kiểu
   const parts = l.text.match(/%\d/g) ?? [];
   return { kind: 'number', fmt: css(l.fmt), before: before ?? '', after: parts.length > 1 ? (l.text.slice(l.text.lastIndexOf(parts[parts.length - 1]) + 2)) : after ?? '', start: l.start,
-    list: (n as { list?: string }).list ?? n!.numId, lvl: n!.ilvl, text: l.text || '%' + (n!.ilvl + 1) + '.', lv: lvsOf(all, css), ...(l.jc ? { jc: l.jc } : {}) };
+    list: (n as { list?: string }).list ?? n!.numId, lvl: n!.ilvl, text: l.text || '%' + (n!.ilvl + 1) + '.', lv: lvsOf(all, css), ...(l.jc ? { jc: l.jc } : {}), ...(l.suff === 'space' || l.suff === 'nothing' ? { suff: l.suff } : {}) };
 };
 /** Kiểu dựng sẵn của tệp → định nghĩa ghi đè kiểu dựng sẵn của P.Office (mod = false: chỉ để hiển thị, khi lưu giữ nguyên styles.xml gốc).
     Ghi rõ mọi thuộc tính (màu tự động = đen, không đậm/nghiêng nếu tệp không đặt) để không dính màu chủ đề, phông đề mục hay
@@ -761,6 +764,12 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
   const csId = userCharStyle(c, rStyle);
   // kiểu ký tự người dùng: gắn data-cs, chỉ giữ định dạng trực tiếp của run (phần của kiểu do CSS kiểu cung cấp)
   const css = runCss(c, pStyle, csId ? undefined : rStyle, rPr, base);
+  // định dạng trực tiếp trùng với nền của đoạn nhưng khác kiểu ký tự (kiểu Arial cỡ 10, chữ ghi Times New Roman cỡ 12): phải ghi ra, không thì
+  // CSS của kiểu ký tự thắng và chữ hiện sai phông, sai cỡ (E-HSMT trang 105)
+  if (csId) {
+    const st = runCss(c, undefined, rStyle, null, {}), full = runCss(c, pStyle, rStyle, rPr, {});
+    for (const [k, v] of Object.entries(st)) if (k[0] !== '-' && !(k in css) && full[k] !== undefined && full[k] !== v) css[k] = full[k];
+  }
   const h0 = runCssToHtml(css);
   const open = csId ? `<span data-cs="${escHtml(csId)}">${h0.open}` : h0.open;
   const close = csId ? `${h0.close}</span>` : h0.close;
@@ -932,7 +941,7 @@ type ListFrame = { numId: string; ilvl: number; tag: string; liL?: number };
 /** Đoạn kết thúc bằng xuống dòng mềm (w:br cuối đoạn): Word hiện thêm một dòng trống sau đó (dấu đoạn nằm ở dòng mới). HTML bỏ qua <br> cuối
     khối nên thêm một <br> giữ chỗ – khi ghi, <br> cuối đoạn là giữ chỗ và không thành w:br (docx-write skipBr). */
 const eolBr = (inner: string): string => {
-  if (/<br>(?:<\/span>)*$/.test(inner)) return inner + '<br>';
+  if (/<br>(?:<\/(?:span|b|i|u|s|font)>)*$/.test(inner)) return inner + '<br>';
   // đoạn chỉ có ảnh "Trên và dưới" lệch xuống (khối nổi): vẫn có một dòng trống ở trên ảnh
   if (inner.includes('shape-outside') && inner.includes('clear:both') && !/<br>/.test(inner) && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;|Ảnh/g, '').trim()) return inner + '<br>';
   return inner;
@@ -955,6 +964,8 @@ class Builder {
       // dấu đầu dòng phông Symbol (mặc định của Word): phông này cao hơn Times nên dòng đầu mỗi mục của Word cao thêm (đo PDF Word: ~1,2 px ở cỡ 13)
       const bf = lv?.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined;
       if (bf && /^symbol$/i.test(bf)) ulAttrs += ' data-buf="symbol"';
+      // dấu "-" phông Calibri trong đoạn Times New Roman: dòng đầu cao thêm 0,35 px (BC KTKT trang 58, 59: 18 mục lệch dồn 6 px)
+      else if (bf && /^calibri$/i.test(bf) && Math.abs(fontLineFactor(this.c.normal?.font) - 1.149) < 0.01) ulAttrs += ' data-buf="calibri"';
     }
     // số bắt đầu theo bộ đếm của Word: danh sách bị đoạn khác/đề mục chen giữa vẫn đánh tiếp (cùng abstractNum), không về 1
     const k = this.cnt.get(this.c.numAbs?.get(numId) ?? numId)?.[ilvl];
@@ -1032,6 +1043,7 @@ class Builder {
         p.attrs['data-sn'] = lv.fmt === 'bullet' ? bulletOf(lv.text) ?? lv.text ?? '•' : this.label(p.numId, p.ilvl);
         p.attrs['data-snx'] = '1'; p.attrs['data-pnum'] = p.numId; p.attrs['data-pilvl'] = String(p.ilvl);
         if (p.css['text-indent']?.startsWith('-')) { p.css['--hang'] = p.css['text-indent'].slice(1); p.css['--hgap'] = '0px'; }
+        if (lv.suff === 'space' || lv.suff === 'nothing') { delete p.css['--hang']; p.css['--hgap'] = lv.suff === 'space' ? '.25em' : '0px'; }
         if (lv.jc) p.attrs['data-nj'] = lv.jc[0];
       }
       p.numId = undefined;
@@ -1139,6 +1151,12 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       info.css['font-size'] = strut + 'pt';
       delete pRun['font-size']; // khung bọc cỡ lớn cũng tạo strut → cỡ ghi thẳng vào từng run
       runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' };
+    } else if (info.tag === 'p' && pRun['font-size'] && isFinite(mn) && mn > bs + 0.01) {
+      // kiểu đoạn cỡ 13, mọi chữ ghi cỡ 14: khung bọc cỡ 13 không chứa chữ nào nhưng trình duyệt làm tròn độ lên/xuống của từng cỡ nên hộp
+      // của nó thò ra dưới hộp chữ 14 → mỗi dòng cao thêm 0,2–0,5 px (E-HSMT trang 25). Bỏ khung cỡ kiểu, thẻ đoạn mang cỡ nhỏ nhất của chữ
+      info.css['font-size'] = mn + 'pt';
+      delete pRun['font-size'];
+      runBase = { ...base, 'font-size': mn + 'pt', '--fs0': bs + 'pt' };
     }
     // Giãn dòng "tối thiểu" (max(1.2em, X)): em là cỡ chữ của THẺ ĐOẠN, nhưng dòng của Word cao theo cỡ chữ thật trên dòng. Đoạn kiểu
     // Normal cỡ 12 mà chữ ghi cỡ 14, tối thiểu 11,7 pt: Word mỗi dòng 16,1 pt (dòng đơn cỡ 14), P.Office chỉ 15,1 pt – E-HSMT Chương VIII
@@ -1148,8 +1166,17 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
         // thẻ đoạn mang cỡ nhỏ nhất của chữ/dấu đoạn (strut cỡ khác chữ làm hộp dòng cao hơn giá trị line-height: hai hộp lệch đường gốc)
         if (strut > bs + 0.01 && !info.css['font-size']) { info.css['font-size'] = strut + 'pt'; delete pRun['font-size']; runBase = { ...base, 'font-size': strut + 'pt', '--fs0': bs + 'pt' }; }
         const own = ptv(info.css['font-size']) || bs;
-        if (own > 0 && (mx > bs + 0.01 || own !== bs)) info.css['line-height'] = lh0.replace('1.2em', +((lf || 1.15) * Math.max(mx, own) / own).toFixed(4) + 'em');
-      } }
+        if (own > 0) info.css['line-height'] = lh0.replace('1.2em', +((lf || 1.15) * Math.max(mx, own) / own).toFixed(4) + 'em');
+      }
+      // đoạn trống, đề mục: dòng đơn theo hệ số của phông (Times New Roman 1,15), không phải 1,2 (Tập 8 trang 9: thừa 0,9 px mỗi đoạn)
+      else if (lh0) info.css['line-height'] = lh0.replace(/^max\(1\.2em, /, `max(${+(lf || 1.15).toFixed(4)}em, `); }
+    // Giãn dòng "chính xác": hộp chữ cỡ 14 trong thẻ đoạn cỡ 12 cùng chiều cao 18 pt nhưng đường gốc lệch nhau → trình duyệt nới dòng thêm
+    // 1 px (E-HSMT trang 174: 8 dòng thừa 8 px). Thẻ đoạn mang đúng cỡ nhỏ nhất của chữ
+    if (info.tag === 'p' && isFinite(mn) && !isNaN(bs) && /^[\d.]+pt$/.test(info.css['line-height'] ?? '') && Math.abs((ptv(info.css['font-size']) || bs) - mn) > 0.01) {
+      info.css['font-size'] = mn + 'pt'; delete pRun['font-size']; runBase = { ...base, 'font-size': mn + 'pt', '--fs0': bs + 'pt' };
+    }
+    // Đề mục mà mọi chữ đều ghi cỡ riêng nhỏ hơn cỡ của kiểu (Heading 1 cỡ 18, chữ cỡ 14): dòng cao theo cỡ chữ thật, không theo cỡ kiểu
+    if (/^h[1-6]$/.test(info.tag) && isFinite(mn) && !isNaN(bs) && mx < bs - 0.01) info.css['font-size'] = mx + 'pt';
     // strut của thẻ đoạn mang PHÔNG tài liệu (.page): đoạn chữ phông khác cùng cỡ (bảng phông, ô bảng Georgia/Tahoma… trong tài liệu
     // Times) bị cộng thêm phần lên/xuống của phông tài liệu → cao hơn Word ~1 px mỗi dòng (đo tệp mẫu 01: Tahoma 9 cao 18,4 thay vì 17,4).
     // Đặt phông thẻ đoạn = phông của chữ cỡ nhỏ nhất (strut nằm gọn trong hộp chữ ấy); run phông khác vẫn ghi phông riêng.
@@ -1185,7 +1212,8 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     let inner = part.join('');
     // dấu cách mở đầu đoạn: Word vẫn hiện (dòng đầu lùi vào một dấu cách), trình duyệt thì nuốt → đổi thành dấu cách không ngắt
     // (E-HSMT trang 89: thiếu dấu cách này dòng đầu chứa thêm một từ, đoạn ngắn đi một dòng)
-    inner = inner.replace(/^((?:<(?!img|br|span class="(?:tabst|kobj|eq|chart|fld|shape))[^>]+>)*) (?=[^ ]|$)/, '$1&nbsp;');
+    // <wbr>: ô bảng tự co giãn cột không coi dấu cách + chữ đầu là một từ dài (BC KTKT trang 65: cột " Trung bình" rộng hơn Word 2 px)
+    inner = inner.replace(/^((?:<(?!img|br|span class="(?:tabst|kobj|eq|chart|fld|shape))[^>]+>)*) (?=[^ ]|$)/, `$1&nbsp;${inTc && info.css['text-align'] === 'center' ? '<wbr>' : ''}`);
     // Word 2013+ (compat ≥ 15): dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ) – không thành dòng trống
     // ở đầu trang sau
     if (i > 0 && i === parts.length - 1 && !inner.trim() && (c.compat ?? 0) >= 15) return;
@@ -1215,6 +1243,10 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     // đặt ảnh sát đáy hộp dòng; để nguyên khi có chữ (Word: đáy ảnh ở đường cơ sở, phần lửng của chữ nằm dưới)
     if (inner.includes('<img ') && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()) inner = inner.replace(/<img [^>]*>/g, (t) => (t.includes('data-anc=') || !t.includes('max-width:100%') ? t : t.replace('max-width:100%', 'max-width:100%;vertical-align:bottom')));
     if (info.sect && !inner.trim() && parts.length === 1) return; // đoạn rỗng chỉ mang ngắt section
+    // đoạn chỉ có dấu trang (bookmark), không chữ: vẫn là đoạn trống, cao theo dấu đoạn
+    const blank = !inner || /^(?:<a id="[^"]*" class="bm"[^>]*><\/a>)+$/.test(inner);
+    // trường ADVANCE \D n: Word hạ chữ xuống n pt (bỏ phần lẻ), cả dòng cao thêm chừng ấy (E-HSMT trang 180)
+    if (inner.includes('ADVANCE')) { let dn = 0; for (const m of inner.matchAll(/data-instr="ADVANCE [^"]*?\\D ([\d.]+)/gi)) dn += Math.trunc(+m[1]); if (dn) info.css['padding-top'] = dn + 'pt'; }
     // dấu đoạn (w:pPr/w:rPr): Word lấy cỡ/phông của dấu đoạn làm chiều cao dòng trống → áp cho đoạn trống; giữ XML để ghi lại
     const mark = kid(pPr, 'rPr');
     if (mark) {
@@ -1227,8 +1259,8 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       }
       if (keep.length) info.attrs['data-mrpr'] = keep.map(ser).join('').replace(/ xmlns:w="[^"]*"/g, '');
       // đoạn trống có dấu đoạn ẩn (w:vanish): Word không hiện, không chiếm dòng – vẫn đếm số danh sách (thường dùng để nhảy số đề mục)
-      if (!inner && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');
-      if (!inner) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
+      if (blank && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');
+      if (blank) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
     }
     // Đoạn có chữ mà dấu đoạn ẩn (w:vanish): Word nối liền với đoạn sau trên cùng dòng, theo định dạng của đoạn sau. Chữ được giữ lại,
     // gắn vào đầu đoạn kế tiếp kèm dấu span.hpm (mang w:pPr gốc) để khi lưu tách lại thành hai đoạn như tệp gốc.
@@ -1341,6 +1373,11 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   // chỉ cộng ở lề phải: cộng cả hai bên thì dòng còn dư 0,1 px ở Word lại bị xuống dòng (E-HSMT trang 156)
   const lr = (tw: number) => (tw ? `max(0px, ${twToPt(tw)}pt - .5px + .03px)` : '.03px');
   css['--cm'] = `${twToPt(cm.top)}pt ${lr(cm.right)} ${twToPt(cm.bottom)}pt ${lr(cm.left).replace(' + .03px', '')}`;
+  // trình duyệt làm tròn cụt bề rộng từng cột, dồn phần dư (tới 0,06 px) cho cột cuối: dòng vừa khít ở cột cuối chứa thêm một từ (E-HSMT trang 79)
+  if (cm.right) css['--cme'] = css['--cm'].replace('+ .03px', '+ .09px');
+  // lề ô bằng 0: không còn lề để bù nửa viền → nới đoạn trong ô sang phải (styles.css --zr), không thì mỗi ô hụt 1 px và dòng vừa khít bị xuống
+  // dòng (E-HSMT trang 101)
+  if (!cm.left && !cm.right) css['--zr'] = '1px';
   const indb = (c.compat ?? 0) < 15 && !nested && jc !== 'center' && jc !== 'right' && jc !== 'end' ? marL : 0;
   const ind = (atn(kid(tblPr, 'tblInd'), 'w') ?? 0) - indb;
   if (ind && jc !== 'center' && jc !== 'right' && jc !== 'end') css['margin-left'] = twToPt(ind) + 'pt';
@@ -1686,7 +1723,7 @@ function hfRunCss(rPr: Element | null): string {
   return css.join(';');
 }
 /** Đoạn đầu/chân trang → các khúc HTML (tách theo tab); chữ đã thoát ký tự, trường → {PAGE} {PAGES} {DATE} {TITLE}, ảnh → img */
-function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: number; pcs?: number; seen: number[]; emit: boolean }): string[] {
+function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: number; pcs?: number; seen: number[]; emit: boolean; /** các khúc giữa hai dấu tab, chưa bỏ dấu cách hai đầu */ raw?: string[] }): string[] {
   const chunks: string[] = [''];
   // cỡ chữ thật của run (nửa điểm): ghi ở run → kiểu ký tự → kiểu đoạn/mặc định; m.emit: ghi cỡ vào từng run (dòng dựng theo số đo riêng)
   const szOf = (rPr: Element | null): number => {
@@ -1743,6 +1780,7 @@ function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: num
     }
   };
   walk(p);
+  if (m) m.raw = chunks;
   return chunks.map((x) => x.replace(/^(\s|&nbsp;)+|(\s|&nbsp;)+$/g, ''));
 }
 async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> {
@@ -1792,7 +1830,23 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
     let pcs = atn(kid(c.defRPr ?? null, 'spacing'), 'val') ?? 0;
     for (const x of sts) { psz = atn(kid(x.rPr, 'sz'), 'val') ?? psz; pcs = atn(kid(x.rPr, 'spacing'), 'val') ?? pcs; }
     const mark = atn(kid(kid(ppr, 'rPr'), 'sz'), 'val') ?? psz;
-    return { before, after, line, rule, psz, pcs, mark };
+    // thụt lề: từng thuộc tính theo chuỗi kiểu (đoạn căn giữa thừa hưởng thụt dòng đầu của Normal thì số trang lệch sang phải nửa mức thụt)
+    let l = 0, r = 0, fl = 0;
+    for (const x of [c.defPPr ?? null, ...sts.map((q) => q.pPr), ppr]) {
+      const ind = kid(x, 'ind'); if (!ind) continue;
+      l = atn(ind, 'left') ?? atn(ind, 'start') ?? l; r = atn(ind, 'right') ?? atn(ind, 'end') ?? r;
+      const h = atn(ind, 'hanging'), f = atn(ind, 'firstLine'); if (h !== undefined) fl = -h; else if (f !== undefined) fl = f;
+    }
+    return { before, after, line, rule, psz, pcs, mark, l, r, fl };
+  };
+  /** điểm dừng tab có hiệu lực của đoạn (tw), theo chuỗi kiểu rồi tới đoạn */
+  const stopsOf = (pp: Element) => {
+    const ppr = kid(pp, 'pPr'); const m = new Map<number, string>();
+    for (const x of [c.defPPr ?? null, ...chain(c, at(kid(ppr, 'pStyle'), 'val') ?? defaultParaStyle(c)).map((q) => q.pPr), ppr]) for (const t of kids(kid(x, 'tabs'), 'tab')) {
+      const pos = atn(t, 'pos'), v = at(t, 'val') ?? 'left'; if (pos === undefined) continue;
+      if (v === 'clear') m.delete(pos); else if (v !== 'bar' && v !== 'num') m.set(pos, v);
+    }
+    return Array.from(m).sort((a, b) => a[0] - b[0]);
   };
   type PM = ReturnType<typeof pMetric>;
   const lineCss = (m: PM, maxHp: number, justify = false): string => {
@@ -1802,7 +1856,7 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
     // giãn đơn cũng ghi rõ theo hệ số dòng của phông (--lhf): line-height normal của trình duyệt làm tròn theo điểm ảnh (cỡ 14 → 22 px,
     // Word 21,47) – đầu trang 2 dòng cao hơn Word 1,2 px, thân bài mỗi trang thấp đi chừng ấy
     if (m.rule === 'auto') css.push(`line-height:${lhCss(m.line / 240)}`);
-    else css.push(`line-height:${m.rule === 'atLeast' ? `max(1.2em, ${twToPt(m.line)}pt)` : twToPt(m.line) + 'pt'}`);
+    else css.push(`line-height:${m.rule === 'atLeast' ? `max(${+(fontLineFactor(c.normal?.font) || 1.15).toFixed(4)}em, ${twToPt(m.line)}pt)` : twToPt(m.line) + 'pt'}`);
     if (m.before > 0) css.push(`padding-top:${twToPt(m.before)}pt`);
     if (m.after > 0) css.push(`padding-bottom:${twToPt(m.after)}pt`);
     return css.join(';');
@@ -1810,24 +1864,33 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
   const hl = (css: string, h: string) => `<div class="hl"${css ? ` style="${css}"` : ''}>${h || '<br>'}</div>`;
   const all = flat(Array.from(d.documentElement.children));
   const isPnPara = (p: Element) => (!!kid(kid(p, 'pPr'), 'framePr') && hasPageField(p)) || (!!p.getElementsByTagNameNS('*', 'txbxContent')[0] && !!p.getElementsByTagNameNS('*', 'anchor')[0]);
-  const scan = (pp: Element) => { const m = pMetric(pp); const seen: number[] = []; const ch = hfChunks(c, pp, undefined, { psz: m.psz, seen, emit: false }); const has = ch.some(Boolean) || !!pp.getElementsByTagNameNS('*', 'drawing')[0] || !!pp.getElementsByTagNameNS('*', 'pict')[0]; return { has, plain: m.before <= 0 && m.after <= 0 && m.rule === 'auto' && m.line === 240 && seen.every((x) => x === baseHp) && m.mark <= baseHp }; };
+  const scan = (pp: Element) => { const m = pMetric(pp); const seen: number[] = []; const ch = hfChunks(c, pp, undefined, { psz: m.psz, seen, emit: false }); const has = ch.some(Boolean) || !!pp.getElementsByTagNameNS('*', 'drawing')[0] || !!pp.getElementsByTagNameNS('*', 'pict')[0]; return { has, plain: m.before <= 0 && m.after <= 0 && m.rule === 'auto' && m.line === 240 && seen.every((x) => x === baseHp) && m.mark <= baseHp && !m.fl && !m.l && !m.r }; };
   const topPs = all.filter((e) => e.localName === 'p' && !isPnPara(e)).map(scan);
   const cellPs = all.filter((e) => e.localName === 'tbl').flatMap((t) => Array.from(t.getElementsByTagNameNS('*', 'p'))).map(scan).filter((x) => x.has);
   const anyText = topPs.some((x) => x.has) || cellPs.length > 0;
   const own = Array.from(d.getElementsByTagNameNS('*', 'p')).some((e) => at(e, 'rsidR') === '00B0FF1C'); // do P.Office dựng (docx-write HF_OWN_RSID)
   const block = !own && !!baseHp && (anyText ? topPs.some((x) => !x.has || !x.plain) || cellPs.some((x) => !x.plain) : topPs.length >= 2);
   // chế độ dòng riêng: gom theo thứ tự, cuối cùng mới ghép vào ô (đoạn chỉ có chữ ở một ô vẫn giữ hàng ở các ô đang dùng khác)
-  const seq: ({ row: (string | null)[]; css: string } | { slot: number; html: string; css: string })[] = [];
-  const blockPara = (pp: Element): { clean: string[]; css: string } => {
+  const seq: ({ row: (string | null)[]; css: string; ind: string; tb: string } | { slot: number; html: string; css: string })[] = [];
+  const blockPara = (pp: Element): { clean: string[]; css: string; ind: string; tb: string } => {
     const m = pMetric(pp); const seen: number[] = [];
-    const clean = hfChunks(c, pp, imgs, { psz: m.psz, pcs: m.pcs, seen, emit: true });
+    const o: NonNullable<Parameters<typeof hfChunks>[3]> = { psz: m.psz, pcs: m.pcs, seen, emit: true };
+    const clean = hfChunks(c, pp, imgs, o);
     // Đoạn căn đều chỉ một khúc (không tab), ngắn đủ để nằm một dòng: ghi text-align:justify làm dấu. Word 2013+ co khoảng trắng của dòng
     // căn đều để giữ thêm từ cuối (dòng "Điện thoại… [50 dấu cách] số trang" vừa khít lề, số trang sát lề phải); trình duyệt không co
     // nên số trang rơi xuống dòng dưới, chân trang cao thêm một dòng. Writer.tsx fitHfLines đo từng dòng mang dấu này và co theo cùng
     // luật với thân bài (layout.ts JB_K).
     const jc = jcOf(pp); const txt = pp.textContent ?? '';
     const jf = clean.length === 1 && (jc === 'both' || jc === 'distribute') && txt.replace(/ {2,}/g, ' ').length <= 200;
-    return { clean, css: lineCss(m, Math.max(m.mark, ...seen), jf) };
+    const ind = [m.l ? `margin-left:${twToPt(m.l)}pt` : '', m.r ? `margin-right:${twToPt(m.r)}pt` : '', m.fl ? `text-indent:${twToPt(m.fl)}pt` : ''].filter(Boolean).join(';');
+    // "chữ [tab…] số trang": chữ cuối đứng ở điểm dừng tab thật, không sát lề phải → ghi các dấu tab để Writer.tsx fitHfTabs tính chỗ đứng
+    let tb = '';
+    const raw = (o.raw ?? []).map((x) => x.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ')), n = clean.length - 1;
+    if (n >= 1 && raw[0].trim() && raw[n].trim() && raw.slice(1, n).every((x) => !x.trim()) && !clean.slice(1, n).some((x) => /<(img|svg)|class="fld/.test(x)) && !m.l && !m.fl) {
+      const lead = raw.slice(1).map((x) => x.length - x.replace(/^ +/, '').length), trail = raw[0].length - raw[0].replace(/ +$/, '').length;
+      tb = `--tb:'${trail}|${lead.join(',')}|${stopsOf(pp).map(([a, v]) => a + (v === 'right' || v === 'end' ? 'r' : v === 'center' ? 'c' : 'l')).join(',')}|${c.defTab ?? 720}'`;
+    }
+    return { clean, css: lineCss(m, Math.max(m.mark, ...seen), jf), ind, tb };
   };
   for (const p of all) {
     if (p.localName === 'tbl') {
@@ -1882,7 +1945,7 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
       if (cl.length >= 3) { set(0, cl[0]); set(1, cl[1]); set(2, cl.slice(2).filter(Boolean).join(' ')); }
       else if (cl.length === 2) { if (jc === 'center') { set(1, cl[0]); set(2, cl[1]); } else { set(0, cl[0]); set(2, cl[1]); } }
       else set(jc === 'center' ? 1 : jc === 'right' || jc === 'end' ? 2 : 0, cl[0]);
-      seq.push({ row, css: b.css });
+      seq.push({ row, css: b.css, ind: b.ind, tb: b.tb });
       continue;
     }
     const clean = hfChunks(c, p, imgs);
@@ -1898,7 +1961,7 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
     const used = [0, 1, 2].map((i) => seq.some((x) => ('row' in x ? !blankH(x.row[i]) : x.slot === i && !blankH(x.html))));
     if (!used.some(Boolean)) used[0] = true; // chỉ có đoạn trống: các dòng trống vẫn chiếm chỗ như Word
     for (const x of seq) {
-      if ('row' in x) { for (let i = 0; i < 3; i++) if (used[i]) slots[i] += hl(x.css, x.row[i] ?? ''); }
+      if ('row' in x) { for (let i = 0; i < 3; i++) if (used[i]) slots[i] += hl([x.css, x.row[i] && x.row.filter(Boolean).length === 1 ? x.ind : '', i === 2 && x.row[0] ? x.tb : ''].filter(Boolean).join(';'), x.row[i] ?? ''); }
       else slots[x.slot] += hl(x.css, x.html);
     }
   }
@@ -1917,6 +1980,9 @@ function pnPosFrom(odd: PnFrame, even: PnFrame | undefined, pw: number, ph: numb
 }
 
 /* ---------- thiết lập trang ---------- */
+/** mm đến 0,01 (1.080 twip = 19,05 mm: làm tròn 0,1 mm thì vùng chữ hẹp đi 0,4 px, đủ đổi chỗ xuống dòng); lệch dưới 0,015 mm so với số tròn 0,1 thì lấy số tròn (1.418 twip = 25 mm) */
+const mm2 = (x: number) => { const r = Math.round(x * 10) / 10; return Math.abs(r - x) < 0.015 ? r : Math.round(x * 100) / 100; };
+const mmOf = (tw: number) => mm2(twToMm(tw));
 function setupFrom(sect: Element | null, settings: Element | null): PageSetup {
   const s: PageSetup = { ...DEFAULT_SETUP_BASE, m: { ...DEFAULT_SETUP_BASE.m } };
   if (!sect) return s;
@@ -1926,11 +1992,11 @@ function setupFrom(sect: Element | null, settings: Element | null): PageSetup {
     const land = at(sz, 'orient') === 'landscape' || w > h;
     const [pw, ph] = land ? [h, w] : [w, h];
     const name = Object.entries(PAPERS).find(([, [a, b]]) => Math.abs(a - pw) < 1.5 && Math.abs(b - ph) < 1.5)?.[0];
-    s.paper = name ?? 'Tùy chỉnh'; s.custom = [Math.round(pw * 10) / 10, Math.round(ph * 10) / 10]; s.landscape = land;
+    s.paper = name ?? 'Tùy chỉnh'; s.custom = [mm2(pw), mm2(ph)]; s.landscape = land;
   }
   const mar = kid(sect, 'pgMar');
   if (mar) {
-    const mm = (k: string, d: number) => { const v = atn(mar, k); return v === undefined ? d : Math.round(twToMm(v) * 10) / 10; };
+    const mm = (k: string, d: number) => { const v = atn(mar, k); return v === undefined ? d : mmOf(v); };
     s.m = { t: mm('top', 20), b: mm('bottom', 20), l: mm('left', 30), r: mm('right', 15), gutter: mm('gutter', 0) };
     s.hdrDist = mm('header', 12.5); s.ftrDist = mm('footer', 12.5);
   }

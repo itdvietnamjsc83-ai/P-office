@@ -62,7 +62,7 @@ import { fontsInHtml, useFontList } from '../shell/fonts';
 import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, fontVMetrics, lhCss, vmetricVars } from './writer/lineh';
 import { readPgBordersXml } from './writer/pgborders';
-import { exactZoom, fnPageMap, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
+import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { DocHistory } from './writer/history';
@@ -324,7 +324,8 @@ const fnLabel = (n: number, fmt: string): string => {
 };
 const fnEsc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** Một chú thích ở chân trang: số (không sửa được) + nội dung */
-const fnNoteHtml = (label: string, text: string) => `<div class="fn-note"><sup contenteditable="false">${fnEsc(label)}</sup> ${fnEsc(text)}${text.endsWith('\n') ? '\u200b' : ''}</div>`; // dấu xuống dòng cuối: thêm ký tự rỗng để dòng trống đó hiện ra
+/* chú thích ghi "(số)": trong tệp dấu ngoặc nằm hai bên số tự động, chữ chú thích bắt đầu bằng "()" → số đặt vào giữa hai ngoặc */
+const fnNoteHtml = (label: string, text: string) => { const par = text.startsWith('()'); return `<div class="fn-note"><sup contenteditable="false"${par ? ' data-par="1"' : ''}>${par ? `(${fnEsc(label)})` : fnEsc(label)}</sup>${par ? '' : ' '}${fnEsc(par ? text.slice(2) : text)}${text.endsWith('\n') ? '\u200b' : ''}</div>`; }; // dấu xuống dòng cuối: thêm ký tự rỗng để dòng trống đó hiện ra
 interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 /* Dựng sẵn bộ định dạng ngày: slotHtml chạy cho mọi ô đầu/chân trang của mọi trang ở mỗi lần vẽ lại,
@@ -345,7 +346,7 @@ function slotHtml(text: string, page: string, pages: string, title = DOC_TITLE) 
 }
 /* Dòng căn đều một dòng trong đầu/chân trang của tệp Word (div.hl mang text-align:justify, vd. "Điện thoại… [50 dấu cách] số trang"):
    Word 2013+ co các khoảng trắng của dòng để giữ từ cuối lại – số trang nằm cùng dòng, sát lề phải. Đo từng dòng ở dạng một dòng
-   (styles.css: white-space pre); tràn mà mức co mỗi khoảng trắng còn trong luật của thân bài (layout.ts: tràn/n ≤ 0,51 × phần giãn nếu
+   (styles.css: white-space pre); tràn mà mức co mỗi khoảng trắng còn trong luật của thân bài (layout.ts: tràn/n ≤ 0,5 × phần giãn nếu
    đưa từ xuống, và không quá 25 % dấu cách) thì co bằng word-spacing, không thì cho xuống dòng (data-jfc="w"). Mức co ghi qua quy tắc
    CSS theo data-jfc – KHÔNG ghi vào style của dòng (style được giữ nguyên văn khi lưu ô và khi so "ô có bị sửa không"). */
 const JFC_RULES = new Set<string>(); let jfcSheet: HTMLStyleElement | null = null;
@@ -354,7 +355,50 @@ const jfcRule = (v: string) => {
   if (!jfcSheet) { jfcSheet = document.createElement('style'); document.head.appendChild(jfcSheet); }
   jfcSheet.sheet?.insertRule(`.hf .hl[data-jfc="${v}"]{word-spacing:${v}px}`); JFC_RULES.add(v);
 };
+/* Dòng "chữ [tab] số trang" của đầu/chân trang đọc từ tệp Word: chữ ở ô phải đứng đúng điểm dừng tab như Word, không sát lề phải.
+   --tb: "dấu cách sau chữ đầu | dấu cách sau từng dấu tab | điểm dừng (tw + l/c/r) | bước tab mặc định" (docx-read hfRead). Khoảng cách tới
+   lề phải đặt bằng quy tắc theo data-tbr (không ghi style: nội dung ô được đọc lại khi người dùng sửa). */
+const TBR_RULES = new Set<string>();
+function fitHfTabs(host: ParentNode) {
+  const todo: { el: HTMLElement; key: string; left: HTMLElement; hf: HTMLElement; spec: string }[] = [];
+  host.querySelectorAll<HTMLElement>('.hf:not(.hf-mode) .s2 > .hl[style*="--tb"]').forEach((el) => {
+    const hf = el.closest<HTMLElement>('.hf')!, i = Array.from(el.parentElement!.children).indexOf(el);
+    const left = hf.querySelector<HTMLElement>('.s0')?.children[i] as HTMLElement | undefined; if (!left) return;
+    const key = `${hf.clientWidth}|${left.textContent}|${el.textContent}`;
+    if (el.dataset.tbk !== key) todo.push({ el, key, left, hf, spec: el.style.getPropertyValue('--tb').replace(/['"]/g, '') });
+  });
+  if (!todo.length) return;
+  for (const { el } of todo) delete el.dataset.tbr;
+  const rg = document.createRange(), cv = document.createElement('canvas').getContext('2d');
+  const res = todo.map(({ el, key, left, hf, spec }) => {
+    const box = hf.getBoundingClientRect(), z = box.width / (hf.offsetWidth || 1) || 1, W = hf.clientWidth;
+    rg.selectNodeContents(left); const lr = rg.getBoundingClientRect(); rg.selectNodeContents(el); const w = rg.getBoundingClientRect().width / z;
+    const [tr, ld, st, df] = spec.split('|'); const cs = getComputedStyle(left.querySelector('span') ?? left);
+    if (cv) cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const S = (cv ? cv.measureText(' ').width : parseFloat(cs.fontSize) / 4) + (parseFloat(cs.letterSpacing) || 0);
+    const stops = st ? st.split(',').map((q) => ({ x: parseFloat(q) / 15, k: q[q.length - 1] })) : [], def = (parseFloat(df) || 720) / 15;
+    const lead = ld.split(',').map(Number), txt = (e: HTMLElement) => (e.textContent ?? '').replace(/\u200b/g, '').replace(/\u00a0/g, ' ');
+    // dấu cách nằm trong ô (đã tính trong bề rộng đo) thì không cộng lần nữa
+    let x = lr.width / z + (+tr - (txt(left).length - txt(left).replace(/ +$/, '').length)) * S;
+    lead[lead.length - 1] -= txt(el).length - txt(el).replace(/^ +/, '').length;
+    lead.forEach((n, i) => {
+      const nx = stops.find((q) => q.x > x + 0.05); const cw = n * S + (i === lead.length - 1 ? w : 0);
+      if (nx) x = Math.max(x, nx.k === 'r' ? nx.x - cw : nx.k === 'c' ? nx.x - cw / 2 : nx.x); else x = (Math.floor((x + 0.05) / def) + 1) * def;
+      x += n * S;
+    });
+    const pad = W - x - w, room = W - lr.width / z - w - 17; // 17: hai khe 8 px của lưới ô
+    return { el, key, v: pad > 0.3 && pad < room ? pad.toFixed(2) : '0' };
+  });
+  for (const { el, key, v } of res) {
+    if (v !== '0' && !TBR_RULES.has(v)) {
+      if (!jfcSheet) { jfcSheet = document.createElement('style'); document.head.appendChild(jfcSheet); }
+      jfcSheet.sheet?.insertRule(`.hf:not(.hf-mode) .hl[data-tbr="${v}"]{padding-right:${v}px}`); TBR_RULES.add(v);
+    }
+    el.dataset.tbr = v; el.dataset.tbk = key;
+  }
+}
 function fitHfLines(host: ParentNode) {
+  fitHfTabs(host);
   const ls = Array.from(host.querySelectorAll<HTMLElement>('.hf .hl[style*="justify"]'));
   if (!ls.length) return;
   const stale: { el: HTMLElement; key: string }[] = [];
@@ -384,7 +428,7 @@ function fitHfLines(host: ParentNode) {
     rg.setStart(last.t, last.o); rg.setEnd(last.t, last.o + 1); const S = rg.getBoundingClientRect().width / z;
     rg.setStart(last.t, last.o + 1); rg.setEnd(el, el.childNodes.length); const w = rg.getBoundingClientRect().width / z;
     const gap = w + k * S - ov, rest = Math.max(1, n - k);
-    const keep = ov / n <= 0.51 * gap / rest && ov / n <= 0.25 * S;
+    const keep = ov / n <= 0.5 * gap / rest && ov / n <= 0.25 * S;
     return { el, key, v: keep ? (-ov / n).toFixed(3) : 'w' };
   });
   for (const { el, key, v } of res) { jfcRule(v); el.dataset.jfc = v; el.dataset.jfk = key; }
@@ -1145,7 +1189,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           let box = host.querySelector<HTMLElement>(':scope > .fn-meas');
           if (!box) { box = document.createElement('div'); box.className = 'fn-area fn-meas'; host.appendChild(box); }
           box.style.width = w + 'px'; box.style.setProperty('--fnsz', fnSz + 'pt');
-          box.innerHTML = fnNoteHtml('1', text);
+          box.innerHTML = fnNoteHtml('1', text); justifyNotes(box);
           h = box.getBoundingClientRect().height / zf;
           if (fnHCache.current.size > 2000) fnHCache.current.clear();
           fnHCache.current.set(key, h);
@@ -5696,6 +5740,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return <span className={'pn-pos' + (p.zone === 'side' ? ' side' : '')} style={st} title="Số trang vị trí tùy chỉnh – nhấp đúp để sửa" onDoubleClick={() => setDialog('pnpos')} dangerouslySetInnerHTML={{ __html: html }} />;
   };
   /** Vùng chú thích ở chân trang k: vạch ngăn + các chú thích của trang, sát trên lề dưới (chia trang đã chừa chỗ) */
+  useLayoutEffect(() => { const d = flowRef.current?.closest('.doc'); if (d && fnPages.length) justifyNotes(d); }, [fnPages, footnotes, zoom]);
   const fnByPage = useMemo(() => new Map(fnPages.map((x) => [x.pg, x.items] as const)), [fnPages]);
   const fnArea = (k: number, items: { i: number; label: string }[]) => (
     <div className="fn-area" style={{ bottom: effM.b[k] ?? pgPx(k).mb, ...(mirror && pageNo(k) % 2 === 0 ? { left: pgPx(k).mr, right: pgPx(k).ml } : { left: pgPx(k).ml, right: pgPx(k).mr }), ['--fnsz' as string]: (fnOpts?.size ?? 10) + 'pt' }}>
@@ -5703,7 +5748,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {items.map((it) => (
         <div key={it.i + '|' + it.label + '|' + (footnotes[it.i] ?? '')} className="fn-note" data-i={it.i} contentEditable suppressContentEditableWarning spellCheck={false} title="Chú thích cuối trang – bấm để sửa"
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') e.currentTarget.blur(); }}
-          onBlur={(e) => { const c = e.currentTarget.cloneNode(true) as HTMLElement; c.querySelector('sup')?.remove(); const t = (c.textContent ?? '').replace(/\u200b/g, '').replace(/^[ \u00a0]/, ''); if (t !== (footnotes[it.i] ?? '')) setFootnotes((f) => f.map((x, j) => (j === it.i ? t : x))); }}
+          onBlur={(e) => { const c = e.currentTarget.cloneNode(true) as HTMLElement; const no = c.querySelector('sup'), par = !!no?.dataset.par; no?.remove(); const tx = (c.textContent ?? '').replace(/\u200b/g, ''), t = par ? '()' + tx : tx.replace(/^[ \u00a0]/, ''); if (t !== (footnotes[it.i] ?? '')) setFootnotes((f) => f.map((x, j) => (j === it.i ? t : x))); }}
           dangerouslySetInnerHTML={{ __html: fnNoteHtml(it.label, footnotes[it.i] ?? '').replace(/^<div class="fn-note">|<\/div>$/g, '') }} />
       ))}
     </div>
@@ -5745,9 +5790,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => ro.disconnect();
   }, [scrollEl, zoom]);
   const docClass = `doc view-${view} markup-${markup} ${ss.cls}${tblGrid ? ' tbl-lines' : ''}${showMarks ? ' show-marks' : ''}${!showInsDel ? ' hide-insdel' : ''}${!showFmtMarks ? ' hide-fmt' : ''}${!showCmtMarks ? ' hide-cmt' : ''}${setup.hyphen ? ' hyph' : ''}${hfEdit ? ' hf-editing' : ''}${headNum ? ' hnum' : ''}${showBounds && bounds.mode === 'para' ? ' show-bounds' : ''}${painter ? ' painting' : ''}`;
-  // Word 2013+ co khoảng trắng dòng căn đều tới 80%: −20% bề rộng dấu cách của phông tài liệu (layout.ts markJustify)
-  // Word 2013+ co khoảng trắng dòng căn đều tới 25%: −0,125ch = −25% dấu cách (dấu cách Times/Arial rộng đúng ½ chữ số 0; ch tính theo
-  // phông của từng chữ nên đoạn nhiều phông vẫn đúng). layout.ts fixJustify quyết định chữ cuối dòng.
+  // Cờ bật luật co khoảng trắng dòng căn đều của Word 2013+ (chế độ tương thích 15) – mức co từng dòng do layout.ts fixJustify tính
   const jws = useMemo(() => (compat < 15 ? '' : '-0.125ch'), [compat]);
   const docVars = {
     ...(jws ? { '--jws': jws } : {}),

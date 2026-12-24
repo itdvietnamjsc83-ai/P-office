@@ -48,7 +48,7 @@ function patchPPr(doc: Document, st: Element, p: StylePara, full: boolean, numId
     for (const side of sides) {
       const k = doc.createElementNS(W, 'w:' + side);
       k.setAttributeNS(W, 'w:val', BDR_VAL[b.style] ?? 'single'); k.setAttributeNS(W, 'w:sz', String(Math.max(2, Math.round(b.width * 8))));
-      k.setAttributeNS(W, 'w:space', side === 'left' || side === 'right' ? '4' : '1'); k.setAttributeNS(W, 'w:color', b.color.replace('#', '').toUpperCase());
+      k.setAttributeNS(W, 'w:space', side === 'left' || side === 'right' ? '4' : String(b.sp?.[side === 'top' ? 0 : 1] ?? 1)); k.setAttributeNS(W, 'w:color', b.color.replace('#', '').toUpperCase());
       el.appendChild(k);
     }
   });

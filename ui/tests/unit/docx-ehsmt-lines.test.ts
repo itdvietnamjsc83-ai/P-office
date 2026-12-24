@@ -150,7 +150,7 @@ describe('Quy tắc đọc DOCX từ chỗ xuống dòng của E-HSMT', () => {
     const [a, b] = Array.from(dom(d.html).querySelectorAll<HTMLElement>('p'));
     const lh = (p: HTMLElement) => /line-height:\s*max\(([\d.]+)em, 11\.7pt\)/.exec(p.getAttribute('style') ?? '')?.[1];
     expect(+lh(a)! * (parseFloat(a.style.fontSize) || 14)).toBeGreaterThan(18 * 1.1); // dòng đơn của cỡ 18, không phải 1,2 × 14
-    expect(lh(b)).toBe('1.2');
+    expect(lh(b)).toBe('1.15'); // một dòng Times = 1,15 × cỡ chữ (đo trên PDF Word)
     const x = await (await JSZip.loadAsync(await writeDocx({ ...d, html: d.html.replace('chữ cỡ 18', 'chữ đã sửa') }))).file('word/document.xml')!.async('string');
     expect(x.match(/w:line="234" w:lineRule="atLeast"/g)?.length).toBe(2);
   });

@@ -24,7 +24,9 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function cleanClone(el: Element): Element {
   const c = el.cloneNode(true) as Element;
   // khoảng ngắt dòng căn đều (layout.ts fixJustify) – không phải nội dung
-  c.querySelectorAll('span.jbk').forEach((x) => { const pa = x.parentNode; x.replaceWith(...Array.from(x.childNodes)); pa?.normalize(); });
+  const jpa = new Set<Node>();
+  c.querySelectorAll('span.jbk').forEach((x) => { if (x.parentNode) jpa.add(x.parentNode); x.replaceWith(...Array.from(x.childNodes)); });
+  jpa.forEach((p) => p.normalize());
   const all = [c, ...Array.from(c.querySelectorAll('*'))] as HTMLElement[];
   const parents = new Set<Node>();
   for (const x of all) {
