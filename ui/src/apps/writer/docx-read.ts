@@ -417,6 +417,7 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   else if (outline !== undefined && outline >= 1 && outline <= 9 && (styleId && c.styles.get(styleId)?.custom || pOl !== undefined)) p.attrs['data-outline'] = String(outline);
   else if (styleId === 'Quote') p.tag = 'blockquote';
   if (styleId && !['Normal', 'Title', 'Caption', 'ListParagraph', 'Quote'].includes(styleId) && !m) p.attrs['data-ps'] = styleId;
+  if (p.numId !== undefined && p.tag === 'p' && (!styleId || styleId === 'Normal')) p.attrs['data-np'] = '1'; // mục danh sách kiểu Normal: khi lưu không đổi thành List Paragraph
   // cấp dàn ý đặt riêng trên đoạn kiểu thường: KHÔNG phải kiểu Heading n – đánh dấu để CSS/ghi tệp không coi là đề mục dựng sẵn
   // (E-HSMT: đoạn Normal có outlineLvl 7 hiện theo kiểu Heading 8 của tệp – cỡ 28 căn giữa)
   if (p.attrs['data-outline'] && !p.attrs['data-ps'] && pOl !== undefined && p.tag === 'p') p.attrs['data-olp'] = '1';
@@ -883,16 +884,20 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const [cl, ct, cr, cb] = ['l', 't', 'r', 'b'].map((k) => Math.max(0, (atn(sr ?? null, k) ?? 0) / 1000));
     const cropCss = cl + ct + cr + cb > 0.01 && cl + cr < 99 && ct + cb < 99
       ? `object-fit:cover;object-position:${cl + cr > 0 ? r3(100 * cl / (cl + cr)) : 50}% ${ct + cb > 0 ? r3(100 * ct / (ct + cb)) : 50}%;object-view-box:inset(${r3(ct)}% ${r3(cr)}% ${r3(cb)}% ${r3(cl)}%);` : '';
+    // xoay, lật (a:xfrm) – cả ảnh nổi lẫn ảnh cùng dòng
+    const xf = box!.getElementsByTagNameNS('*', 'xfrm')[0] ?? null, rot = (atn(xf, 'rot') ?? 0) / 60000;
+    const flip = (k: string) => /^(1|true)$/.test(at(xf, k) ?? ''), fh = flip('flipH'), fv = flip('flipV');
+    const xfD = `${rot ? ` data-rot="${rot}"` : ''}${fh ? ' data-fh="1"' : ''}${fv ? ' data-fv="1"' : ''}`;
+    const xfCss = rot || fh || fv ? `;transform:rotate(${rot}deg) scale(${fh ? -1 : 1}, ${fv ? -1 : 1})` : '';
     if (src && anchored) {
       // ảnh nổi như Word: neo theo trang/lề/cột/đoạn…, sau chữ (con dấu, chữ ký) hoặc trước chữ; bao chữ → float gần đúng
       const anc = readAnc(box!);
       const abs = anc.wrap === 'none';
       const ancS = escHtml(JSON.stringify(anc));
-      const xf = box!.getElementsByTagNameNS('*', 'xfrm')[0]; const rot = (atn(xf, 'rot') ?? 0) / 60000;
       const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
-      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${rot ? ` data-rot="${rot}"` : ''} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${rot ? `;transform:rotate(${rot}deg)` : ''}">${ANC1}`;
+      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
     }
-    if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%">`;
+    if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%${xfCss}">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
@@ -1297,14 +1302,15 @@ function borderTrue(b: Element | null): number {
   const v = at(b, 'val') ?? 'single'; if (v === 'nil' || v === 'none' || BORDER_VAL_TO_CSS[v] === 'none') return 0;
   return ((atn(b, 'sz') ?? 4) / 8) * (96 / 72);
 }
-function borderCss(b: Element | null): string | undefined {
+/** thin: viền bảng mảnh hơn 0,75 pt ghi đúng số pt (trình duyệt vẫn vẽ 1 px) – sửa bảng rồi lưu không thành viền dày hơn, hàng cao hơn */
+function borderCss(b: Element | null, thin = false): string | undefined {
   if (!b) return undefined;
   const v = BORDER_VAL_TO_CSS[at(b, 'val') ?? 'single'] ?? 'solid';
   if (v === 'none') return 'none';
   const sz = atn(b, 'sz') ?? 4; // 1/8 pt
   const px = Math.max(1, Math.round((sz / 8) * (96 / 72) * 2) / 2);
   const col = (at(b, 'color') ?? '000000').replace('auto', '000000');
-  return `${px}px ${v} #${col}`;
+  return `${thin && sz < 6 ? sz / 8 + 'pt' : px + 'px'} ${v} #${col}`;
 }
 function convertTable(c: Ctx, t: Element, b: Builder) {
   const tblPr = kid(t, 'tblPr');
@@ -1390,7 +1396,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const tb: Record<string, string | undefined> = {};
   const tbW: Record<string, number> = {}; // bề dày viền thật của Word (px, chưa làm tròn như CSS)
   const sides = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'];
-  for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } } }
+  for (const s of st) { const bd = kid(s.tblPr ?? null, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k), true); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } } }
   // bảng nổi (chữ bao quanh), khoảng cách giữa các ô
   const tpp = kid(tblPr, 'tblpPr');
   let tblFy = 0;
@@ -1419,7 +1425,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     if (g('bottomFromText')) css['margin-bottom'] = twToPt(g('bottomFromText')) + 'pt';
   }
   const tcs = atn(kid(tblPr, 'tblCellSpacing'), 'w'); if (tcs) { css['border-collapse'] = 'separate'; css['border-spacing'] = twToPt(tcs * 2) + 'pt'; }
-  const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k)); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } }
+  const bd = kid(tblPr, 'tblBorders'); if (bd) for (const k of sides) { const v = borderCss(kid(bd, k), true); if (v !== undefined) { tb[k] = v; tbW[k] = borderTrue(kid(bd, k)); } }
   // Bảng rộng 100 %: Word tính bề rộng gồm trọn viền thật hai bên (viền 0,5 pt = 0,67 px), trình duyệt vẽ viền 1 px nên các ô hẹp đi
   // 0,33 px so với Word – dòng vừa khít trong ô bị xuống dòng (E-HSMT trang 156: "(Màu trắng)"). Bù phần chênh bằng --wfix (styles.css).
   if (css.width === '100%' && tbW.left > 0 && tbW.right > 0) { const fx = 1 - (tbW.left + tbW.right) / 2; if (fx > 0.01) css['--wfix'] = Math.round(fx * 100) / 100 + 'px'; }
@@ -1477,12 +1483,12 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
       const isLast = (ri === rows.length - 1);
       const edge = { top: ri === 0 ? tb.top : tb.insideH, bottom: isLast ? tb.bottom : tb.insideH, left: col === 0 ? tb.left : tb.insideV, right: col + span >= (grid.length || 1e9) ? tb.right : tb.insideV };
       for (const [k, v] of Object.entries(edge)) if (v) ccss['border-' + k] = v;
-      const cb = kid(tcPr, 'tcBorders'); if (cb) for (const k of ['top', 'left', 'bottom', 'right']) { const v = borderCss(kid(cb, k)); if (v !== undefined) ccss['border-' + k] = v; }
+      const cb = kid(tcPr, 'tcBorders'); if (cb) for (const k of ['top', 'left', 'bottom', 'right']) { const v = borderCss(kid(cb, k), true); if (v !== undefined) ccss['border-' + k] = v; }
       // hàng của Word cao thêm đúng bề dày viền (viền 0,5 pt = 0,67 px), trình duyệt vẽ tối thiểu 1 px → mỗi hàng cao hơn ~0,33 px,
       // bảng dài vài chục hàng lệch vài px và chia trang khác Word → bù bằng khối rỗng lề âm cuối ô (td[style*="--bfix"]::after)
       { const wT = ri === 0 ? tbW.top : tbW.insideH, wB = isLast ? tbW.bottom : tbW.insideH;
         const tw = (k: 'top' | 'bottom', d?: number) => { const e = kid(cb, k); return e ? borderTrue(e) : d ?? 0; };
-        const cssW = (k: string) => { const v = ccss['border-' + k]; const m = v && !/none|hidden/.test(v) ? /^([\d.]+)px/.exec(v) : null; return m ? +m[1] : 0; };
+        const cssW = (k: string) => { const v = ccss['border-' + k]; const m = v && !/none|hidden/.test(v) ? /^([\d.]+)(px|pt)/.exec(v) : null; return m ? (m[2] === 'pt' ? 1 : +m[1]) : 0; };
         // viền chung giữa hai hàng = viền dày hơn của (đáy hàng trên, đỉnh hàng này): ô không kẻ đỉnh vẫn có viền đáy hàng trên
         const pb = ri > 0 ? prevB[col] : undefined;
         const tC = Math.max(cssW('top'), pb?.css ?? 0), tT = Math.max(cssW('top') ? tw('top', wT) : 0, pb?.tru ?? 0);

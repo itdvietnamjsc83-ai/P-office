@@ -73,13 +73,107 @@ function setZ(el: HTMLElement, z: number) {
   el.style.zIndex = String(wrapOf(el) === 'behind' ? -100 + z : 10 + z);
 }
 
+const BLK = 'p, li, h1, h2, h3, h4, h5, h6';
+const wraps = (w: Wrap) => w === 'square' || w === 'tight' || w === 'through' || w === 'topBottom';
+/** Ảnh có chữ bao quanh: neo ở đầu đoạn blk như Word, lệch xuống y px so với đỉnh đoạn, sát lề trái/phải. Cách dựng (float, shape-outside)
+ *  trùng với cách đọc tệp (docx-read floatCss) nên lưu rồi mở lại vẫn đúng chỗ. */
+function anchorWrap(el: HTMLElement, blk: HTMLElement | null, side: 'left' | 'right', y: number) {
+  const w = wrapOf(el), s = el.style, tb = w === 'topBottom';
+  let old: { z?: number; dist?: [number, number, number, number] } = {};
+  try { old = JSON.parse(el.dataset.anc ?? '{}'); } catch { /* neo hỏng → dựng mới */ }
+  const [dt, db, dl, dr] = old.dist ?? [0, 0, 12, 12], y0 = tb ? 0 : Math.max(0, Math.round(y * 100) / 100), right = side === 'right';
+  el.dataset.side = side;
+  el.dataset.anc = JSON.stringify({ hr: 'margin', ha: tb ? 'center' : side, x: 0, vr: 'paragraph', y: y0, wrap: w, z: old.z ?? 0, cell: 1, dist: [dt, db, dl, dr] });
+  delete el.dataset.pl; delete el.dataset.z; delete el.dataset.z0;
+  s.float = ''; s.display = ''; s.clear = ''; s.shapeOutside = ''; s.position = ''; s.left = ''; s.top = ''; s.zIndex = '';
+  if (tb) { s.display = 'block'; s.clear = 'both'; s.margin = `${dt}px auto ${db}px auto`; }
+  else { s.float = side; s.margin = `${y0 + dt}px ${right ? 0 : dr}px ${db}px ${right ? dl : 0}px`; if (y0 > 0) s.shapeOutside = `inset(${y0}px 0px 0px)`; }
+  if (blk) moveTo(el, blk, blk.firstChild);
+}
+/** Dời đối tượng tới trước nút before của khối blk; đoạn cũ thành trống vẫn giữ một dòng */
+function moveTo(el: HTMLElement, blk: Node, before: Node | null) {
+  let b = before; while (b && (b === el || (b.nodeType === 1 && (b as Element).matches('.pg-gap, img[data-anc], .wsh[data-anc]')))) b = b.nextSibling;
+  if (el.parentNode === blk && el.nextSibling === b) return;
+  const from = el.closest<HTMLElement>(BLK);
+  blk.insertBefore(el, b);
+  if (from && from !== blk && from.isConnected && !from.textContent && !from.querySelector('br, img, .shape, .chart, .kobj, .eq, table')) from.appendChild(document.createElement('br'));
+}
+/** Đoạn neo cho đối tượng có đỉnh ở y (tọa độ vùng chữ): đoạn gần nhất bắt đầu phía trên y trong CÙNG trang (Word luôn giữ đối tượng nổi
+ *  cùng trang với đoạn neo); trang bắt đầu giữa đoạn thì lấy đoạn bắt đầu đầu tiên trên trang. x: phân biệt ô bảng nằm cạnh nhau. */
+function anchorBlock(el: HTMLElement, x: number, y: number, g: Geo): { blk: HTMLElement; top: number } | null {
+  const ed = edOf(el), er = ed.getBoundingClientRect(), k = pageAt(g, y);
+  type At = { blk: HTMLElement; top: number } | null;
+  let best: At = null, next: At = null, over: At = null;
+  for (const top of Array.from(ed.children) as HTMLElement[]) {
+    const r = top.getBoundingClientRect(); if (!r.height || top.matches('.pg-gap, .brk, .toc')) continue;
+    if (pageAt(g, (r.bottom - er.top) / g.zoom - 1) < k) continue;
+    if (pageAt(g, (r.top - er.top) / g.zoom + 1) > k) break;
+    const list = top.matches(BLK) && !top.querySelector(BLK) ? [top] : [top, ...Array.from(top.querySelectorAll<HTMLElement>(BLK))].filter((b) => b.matches(BLK));
+    for (const b of list) {
+      if (b.closest('.wsh, .obj-group, .pg-gap, [contenteditable="false"]')) continue;
+      const q = b.getBoundingClientRect(); if (!q.height) continue;
+      const cell = b.closest('td, th');
+      if (cell) { const c = cell.getBoundingClientRect(), cx = er.left + x * g.zoom; if (cx < c.left || cx > c.right) continue; }
+      const t = (q.top - er.top) / g.zoom, pg = pageAt(g, t + 1);
+      if (pg < k) over = { blk: b, top: t };
+      else if (pg === k && t <= y + 0.5) best = { blk: b, top: t };
+      else if (pg === k && !next) next = { blk: b, top: t };
+    }
+  }
+  return best ?? next ?? over;
+}
+/** Kéo ảnh có chữ bao quanh tới (x, y) của góc trên trái: neo vào đoạn gần nhất ở trang đó, sát lề trái hoặc phải tùy nửa trang */
+export function dropWrapped(el: HTMLElement, x: number, y: number, g: Geo) {
+  const b = boxOf(el, g.zoom), ed = edOf(el), a = areaOf(g, pageAt(g, y + Math.min(b.h, 40) / 2), ed.clientWidth);
+  const yy = Math.max(a.y, Math.min(y, a.y + a.H - b.h)), t = anchorBlock(el, x + b.w / 2, yy, g); // không để ảnh thò qua chân trang
+  if (!t) return;
+  const bw = (t.blk.closest('td, th') ?? null)?.getBoundingClientRect(), ex = ed.getBoundingClientRect().left;
+  const mid = bw ? ((bw.left + bw.right) / 2 - ex) / g.zoom : a.x + a.W / 2;
+  anchorWrap(el, t.blk, x + b.w / 2 > mid ? 'right' : 'left', yy - t.top);
+}
+/** Đối tượng nổi vừa kéo sang trang khác: đổi đoạn neo sang trang đó (neo ở trang cũ thì Word giữ đối tượng ở trang cũ) */
+export function reanchor(el: HTMLElement, g: Geo) {
+  if (!el.dataset.anc || !/^(front|behind)$/.test(el.dataset.wrap ?? '')) return;
+  const from = el.closest<HTMLElement>(BLK); if (!from) return;
+  const b = boxOf(el, g.zoom), er = edOf(el).getBoundingClientRect(), y = b.y + Math.min(b.h / 2, 20), k = pageAt(g, Math.max(0, y));
+  if (pageAt(g, (from.getBoundingClientRect().top - er.top) / g.zoom + 1) === k) return;
+  const t = anchorBlock(el, b.x + b.w / 2, Math.max(0, y), g); if (!t || t.blk === from) return;
+  moveTo(el, t.blk, t.blk.firstChild);
+  try { el.dataset.anc = JSON.stringify({ ...JSON.parse(el.dataset.anc), nw: 1 }); } catch { /* neo hỏng: giữ nguyên */ }
+  delete el.dataset.pl;
+}
+/** Vị trí con chữ dưới con trỏ chuột để thả đối tượng cùng dòng */
+export function dropRange(el: HTMLElement, cx: number, cy: number): Range | null {
+  const r = (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(cx, cy)
+    ?? (() => { const p = (document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }).caretPositionFromPoint?.(cx, cy); if (!p) return null; const q = document.createRange(); q.setStart(p.offsetNode, p.offset); return q; })();
+  if (!r) return null;
+  const n = r.startContainer, e = (n.nodeType === 1 ? n : n.parentElement) as HTMLElement | null;
+  if (!e || el.contains(n) || e.closest('.ed') !== el.closest('.ed') || e.closest('.pg-gap, .toc, [contenteditable="false"]') || !e.closest(BLK)) return null;
+  r.collapse(true); return r;
+}
+export function dropInline(el: HTMLElement, r: Range) {
+  const from = el.closest<HTMLElement>(BLK), n = r.startContainer;
+  if (n === el.parentNode && (n.childNodes[r.startOffset] === el || n.childNodes[r.startOffset - 1] === el)) return;
+  r.insertNode(el);
+  const to = el.closest<HTMLElement>(BLK);
+  if (from && from !== to && !from.textContent && !from.querySelector('br, img, .shape, .chart, .kobj, .eq, table')) from.appendChild(document.createElement('br'));
+}
+
 /** Đặt kiểu ngắt chữ; khi chuyển sang nổi (sau/trước văn bản) giữ nguyên vị trí đang thấy. */
 export function setWrap(el: HTMLElement, w: Wrap, z: number) {
   const ed = edOf(el);
   const box = boxOf(el, z);
   const wasFloat = isFloating(el);
   const s = el.style;
-  s.float = ''; s.margin = ''; s.display = ''; s.shapeOutside = ''; s.position = ''; s.left = ''; s.top = ''; s.zIndex = '';
+  if (el.tagName === 'IMG' && wraps(w)) {
+    // Word neo ảnh vào đoạn chứa nó: ảnh đang nổi giữ độ cao đang thấy, ảnh cùng dòng về đầu đoạn
+    const blk = el.closest<HTMLElement>(BLK), top = blk ? (blk.getBoundingClientRect().top - ed.getBoundingClientRect().top) / z : 0, mid = box.x + box.w / 2 > ed.clientWidth / 2;
+    el.dataset.wrap = w;
+    anchorWrap(el, blk, wasFloat ? (mid ? 'right' : 'left') : el.dataset.side === 'right' ? 'right' : 'left', wasFloat && blk ? box.y - top : 0);
+    return;
+  }
+  if (el.tagName === 'IMG' && !wasFloat) delete el.dataset.anc; // neo của kiểu bao chữ cũ không dùng cho ảnh nổi/cùng dòng
+  s.float = ''; s.margin = ''; s.display = ''; s.shapeOutside = ''; s.position = ''; s.left = ''; s.top = ''; s.zIndex = ''; s.clear = '';
   el.dataset.wrap = w;
   if (w === 'inline') { delete el.dataset.wrap; return; }
   if (w === 'square' || w === 'tight' || w === 'through') {
@@ -91,9 +185,13 @@ export function setWrap(el: HTMLElement, w: Wrap, z: number) {
   }
   if (w === 'topBottom') { s.display = 'block'; s.margin = '8px auto'; s.width = s.width || 'fit-content'; return; }
   // nổi: tọa độ tuyệt đối trong vùng chữ; neo vào đoạn chứa đối tượng như Word (placeShapes quy vị trí đang thấy ra lệch so với cột/đoạn)
-  if (!el.dataset.anc) el.dataset.anc = JSON.stringify({ hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1 });
+  if (!el.dataset.anc) el.dataset.anc = JSON.stringify({ hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1 });
   delete el.dataset.pl;
   s.position = 'absolute';
+  if (!wasFloat) { // tọa độ theo khối chứa định vị (ô bảng, mục danh sách…), không phải lúc nào cũng là vùng chữ
+    const op = el.offsetParent as HTMLElement | null;
+    if (op && op !== ed && ed.contains(op)) { const q = op.getBoundingClientRect(), e = ed.getBoundingClientRect(); box.x -= (q.left - e.left) / z + op.clientLeft; box.y -= (q.top - e.top) / z + op.clientTop; }
+  }
   s.left = (wasFloat ? parseFloat(s.left) || box.x : box.x) + 'px';
   s.top = (wasFloat ? parseFloat(s.top) || box.y : box.y) + 'px';
   const maxZ = Math.max(0, ...floats(ed).filter((x) => x !== el).map(zOf));
@@ -207,9 +305,11 @@ export function setSize(el: HTMLElement, w: number, h: number) {
 }
 
 /** Khung chọn, tay cầm đổi cỡ, tay cầm xoay; kéo để di chuyển đối tượng nổi. */
-export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; onChange: () => void }) {
+export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void }) {
   const [boxes, setBoxes] = useState<{ el: HTMLElement; x: number; y: number; w: number; h: number; r: number }[]>([]);
-  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number }[]; cx: number; cy: number }>(null);
+  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; mx: number; my: number; raf?: number }>(null);
+  const [ghost, setGhost] = useState<{ x: number; y: number; w: number; h: number; caret: { x: number; y: number; h: number } | null } | null>(null);
+  const applyRef = useRef<(shift: boolean) => void>(() => undefined);
   const z = p.zoom / 100;
   const measure = () => {
     const host = p.host;
@@ -227,33 +327,81 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
   };
   useLayoutEffect(measure, [p.sel, p.tick, p.zoom, p.host]);
   useEffect(() => {
-    const up = () => { if (drag.current) { drag.current = null; p.onChange(); } };
-    const mv = (e: MouseEvent) => {
+    const up = () => {
+      const d = drag.current; if (!d) return;
+      drag.current = null; if (d.raf) cancelAnimationFrame(d.raf);
+      if (d.flow) {
+        setGhost(null);
+        if (!d.on) return; // chỉ bấm, chưa kéo
+        const el = d.items[0].el, dx = (d.mx - d.sx) / z, dy = (d.my - d.sy + (p.host?.scrollTop ?? 0) - d.st) / z;
+        if (wrapOf(el) === 'inline') { const r = dropRange(el, d.mx, d.my); if (!r) return; dropInline(el, r); } else dropWrapped(el, d.items[0].l + dx, d.items[0].t + dy, p.geo());
+      } else if (d.kind === 'move') d.items.forEach((it) => reanchor(it.el, p.geo()));
+      p.onChange();
+    };
+    const apply = (shift: boolean) => {
       const d = drag.current;
       if (!d) return;
-      const dx = (e.clientX - d.sx) / z, dy = (e.clientY - d.sy) / z;
+      // kéo qua trang khác thì trang cuộn theo: cộng quãng đã cuộn
+      const dx = (d.mx - d.sx + (p.host?.scrollLeft ?? 0) - d.sl) / z, dy = (d.my - d.sy + (p.host?.scrollTop ?? 0) - d.st) / z;
+      if (d.flow) {
+        if (!d.on && Math.hypot(d.mx - d.sx, d.my - d.sy) < 4) return;
+        d.on = true;
+        const el = d.items[0].el, b = boxes.find((q) => q.el === el), hr = p.host?.getBoundingClientRect(); if (!b || !hr || !p.host) return;
+        let caret: { x: number; y: number; h: number } | null = null;
+        if (wrapOf(el) === 'inline') {
+          const r = dropRange(el, d.mx, d.my), q = r && (r.getClientRects()[0] ?? (r.startContainer.nodeType === 1 ? (r.startContainer as Element) : r.startContainer.parentElement)?.getBoundingClientRect());
+          if (q) caret = { x: q.left - hr.left + p.host.scrollLeft, y: q.top - hr.top + p.host.scrollTop, h: Math.min(q.height, 60) };
+        }
+        setGhost({ x: b.x + dx * z, y: b.y + dy * z, w: b.w, h: b.h, caret });
+        return;
+      }
       d.items.forEach((it) => {
         if (d.kind === 'move') { it.el.style.left = it.l + dx + 'px'; it.el.style.top = it.t + dy + 'px'; }
-        else if (d.kind === 'size') { const k = e.shiftKey ? 1 : 0; const nw = it.w + dx; setSize(it.el, nw, k ? (nw * it.h) / it.w : it.h + dy); }
-        else { const a = (Math.atan2(e.clientY - d.cy, e.clientX - d.cx) * 180) / Math.PI + 90; rotate(it.el, e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a), true); }
+        else if (d.kind === 'size') { const nw = it.w + dx; setSize(it.el, nw, shift ? (nw * it.h) / it.w : it.h + dy); }
+        else { const a = (Math.atan2(d.my - d.cy, d.mx - d.cx) * 180) / Math.PI + 90; rotate(it.el, shift ? Math.round(a / 15) * 15 : Math.round(a), true); }
       });
       measure();
     };
+    const mv = (e: MouseEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      d.mx = e.clientX; d.my = e.clientY;
+      apply(e.shiftKey);
+      if (d.raf || d.kind !== 'move' || !p.host) return;
+      // con trỏ sát mép trên/dưới vùng xem → tự cuộn để kéo được sang trang khác
+      const step = () => {
+        const q = drag.current, h = p.host; if (!q || !h) return;
+        q.raf = undefined;
+        const r = h.getBoundingClientRect(), v = q.my < r.top + 36 ? q.my - r.top - 36 : q.my > r.bottom - 36 ? q.my - r.bottom + 36 : 0;
+        if (!v || (q.flow && !q.on)) return;
+        const t0 = h.scrollTop; h.scrollTop += Math.max(-24, Math.min(24, v / 2));
+        if (h.scrollTop === t0) return;
+        applyRef.current(false); q.raf = requestAnimationFrame(step);
+      };
+      d.raf = requestAnimationFrame(step);
+    };
+    applyRef.current = apply;
     window.addEventListener('mousemove', mv);
     window.addEventListener('mouseup', up);
     return () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
   });
   const start = (kind: 'move' | 'size' | 'rot', e: React.MouseEvent, target: HTMLElement) => {
+    if (e.button !== 0) return; // chuột phải: menu của đối tượng
     e.preventDefault(); e.stopPropagation();
     const els = kind === 'move' ? p.sel.filter((x) => x.isConnected) : [target];
-    if (kind === 'move' && !els.every(isFloating)) return;
+    const flow = kind === 'move' && !isFloating(target);
+    if (kind === 'move' && !flow && !els.every(isFloating)) return;
     const r = target.getBoundingClientRect();
-    drag.current = { kind, sx: e.clientX, sy: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z }; }) };
+    const ed = target.closest('.ed') as HTMLElement;
+    if (flow) { const b = boxOf(target, z); drag.current = { kind, flow, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: 0, cy: 0, items: ed ? [{ el: target, l: b.x, t: b.y, w: b.w, h: b.h }] : [] }; return; }
+    drag.current = { kind, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z }; }) };
   };
   return (
-    <div className="obj-layer">
+    <div className={'obj-layer' + (ghost ? ' dragging' : '')}>
+      {ghost && <div className="obj-ghost" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
+      {ghost?.caret && <div className="obj-drop" style={{ left: ghost.caret.x - 1, top: ghost.caret.y, height: ghost.caret.h }} />}
       {boxes.map((b, i) => (
-        <div key={i} className={'obj-box' + (isFloating(b.el) ? ' movable' : '') + (b.el.querySelector(':scope > .wsh-tx') ? ' txt' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
+        <div key={i} className={'obj-box' + (isFloating(b.el) || b.el.tagName === 'IMG' ? ' movable' : '') + (b.el.querySelector(':scope > .wsh-tx') ? ' txt' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, transform: b.r ? `rotate(${b.r}deg)` : undefined }} onMouseDown={(e) => start('move', e, b.el)}>
           {b.el.querySelector(':scope > .wsh-tx') && <><b className="obj-edge t" /><b className="obj-edge r" /><b className="obj-edge b" /><b className="obj-edge l" /></>}
           <i className="obj-rot" title="Kéo để xoay (giữ Shift: bước 15°)" onMouseDown={(e) => start('rot', e, b.el)} />
           <i className="obj-h br" title="Kéo để đổi cỡ (giữ Shift: giữ tỉ lệ)" onMouseDown={(e) => start('size', e, b.el)} />

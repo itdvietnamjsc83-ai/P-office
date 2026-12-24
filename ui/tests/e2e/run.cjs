@@ -1,5 +1,6 @@
 /* Bộ chạy kiểm thử giao diện (Playwright, Chromium cài sẵn). Dùng: node tests/e2e/run.cjs [tên-spec]
-   Mỗi spec xuất async (ctx) => void, ctx = { page, browser, baseURL, expect, step, fixtures, out }. */
+   Mỗi spec xuất async (ctx) => void, ctx = { page, browser, baseURL, expect, step, fixtures, out }.
+   step('tên') in tên bước; step('tên', async () => {…}) in rồi chạy bước đó. */
 const { spawn } = require('node:child_process');
 const { readdirSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
@@ -37,7 +38,7 @@ async function startServer() {
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
     const t0 = Date.now();
     try {
-      await require(join(__dirname, spec))({ page, ctx, browser, baseURL, expect: assert, step: (n) => process.stdout.write(`    · ${n}\n`), fixtures: join(__dirname, '..', 'fixtures'), out });
+      await require(join(__dirname, spec))({ page, ctx, browser, baseURL, expect: assert, step: async (n, fn) => { process.stdout.write(`    · ${n}\n`); if (fn) await fn(); }, fixtures: join(__dirname, '..', 'fixtures'), out });
       if (errors.length) throw new Error('Lỗi trên trang: ' + errors.join(' | '));
       passed++; console.log(`✓ ${spec} (${Date.now() - t0} ms)`);
     } catch (e) {

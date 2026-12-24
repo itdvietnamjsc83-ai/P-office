@@ -54,7 +54,7 @@ import {
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HEAD_QUERY, headLevelOf, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { HEAD_QUERY, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
@@ -65,7 +65,7 @@ import { readPgBordersXml } from './writer/pgborders';
 import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
-import { DocHistory } from './writer/history';
+import { DocHistory, cloneAway } from './writer/history';
 import { FindReplaceDialog, clearMarks, lastFind, markRanges, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
 import { GOTO_KINDS, GOTO_SEL, buildIndex, findAll, gotoTarget, hitRange, type GotoKind } from './writer/find';
 import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndent, typingSpan, underlineOf, wrapText } from './writer/charfmt';
@@ -529,7 +529,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [showRuler, setShowRuler] = useState(() => currentFormFactor() === 'desktop');
   /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
       cl/cr = vùng chứa (lề trang hoặc ô bảng), first = dòng đầu, left = các dòng sau (thụt treo/lề trái), right = lề phải */
-  const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number; w?: number; ml?: number; mr?: number }>(null);
+  const [rul, setRul] = useState<null | { cl: number; cr: number; first: number; left: number; right: number; w?: number; ml?: number; mr?: number; even?: boolean }>(null);
   const [rulCol, setRulCol] = useState(0); // xem nhiều trang: cột (trong hàng trang) của trang có con trỏ – thước đặt trên trang đó
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
@@ -704,8 +704,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   // Thuộc tính bảng / Viền và tô bóng: bảng và ô đích lấy lúc mở hộp thoại
   const [tprops, setTprops] = useState<null | { t: HTMLTableElement; cells: HTMLTableCellElement[]; tab: TPTab; bd?: boolean; nested?: boolean }>(null);
   const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'pnpos' | 'wm'>(null);
-  const [setup, setSetup] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
+  const [setup, setSetupState] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
   const [hf, setHfState] = useState<HFAll>(sample ? DEFAULT_HF : BLANK_HF);
+  // thiết lập trang (khổ, hướng, lề, số trang) nằm trong bước Hoàn tác như Word: giữ bản mới nhất ngay lúc đặt, không chờ vẽ lại
+  const setupNow = useRef(setup);
+  const setSetup = useCallback((u: PageSetup | ((x: PageSetup) => PageSetup)) => { const v = typeof u === 'function' ? u(setupNow.current) : u; if (v === setupNow.current) return; setupNow.current = v; setSetupState(v); }, []);
   const hfNow = useRef(hf);
   const setHf = useCallback((v: HFAll) => { hfNow.current = v; setHfState(v); }, []);
   const [hfEdit, setHfEdit] = useState<null | { k: number; part: 'hdr' | 'ftr' }>(null);
@@ -750,14 +753,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* Hoàn tác / Làm lại như Word: lịch sử riêng cho thân văn bản và trang bìa (writer/history.ts) */
   const histRef = useRef<DocHistory | null>(null);
   if (!histRef.current) histRef.current = new DocHistory(() => [bodyRef.current, coverRef.current], {
-    get: () => [stylesNow.current, hfNow.current],
-    set: ([st, h]) => { if (st !== stylesNow.current) setUserStyles(st as StyleDef[]); if (h !== hfNow.current) setHf(h as HFAll); },
+    get: () => [stylesNow.current, hfNow.current, setupNow.current],
+    set: ([st, h, g]) => { if (g !== setupNow.current) { dirtyRef.current.all = true; setSetup(g as PageSetup); } if (st !== stylesNow.current) setUserStyles(st as StyleDef[]); if (h !== hfNow.current) setHf(h as HFAll); },
   });
   const [, setHistTick] = useState(0);
   useEffect(() => { document.execCommand('defaultParagraphSeparator', false, 'p'); }, []); // Enter tạo <p>, không tạo <div>
   useEffect(() => { const h = histRef.current!; h.onChange = () => setHistTick((x) => x + 1); return () => h.detach(); }, []);
   useEffect(() => { histRef.current?.attach(); });
   useEffect(() => { const id = requestAnimationFrame(() => requestAnimationFrame(() => histRef.current?.reset())); return () => cancelAnimationFrame(id); }, [loadStamp]);
+  // đổi thiết lập trang mà không qua afterChange (Số dòng, Gạch nối, hộp Thiết lập trang…) cũng là một bước Hoàn tác; mở tệp thì không
+  const setupLoad = useRef(loadStamp);
+  useEffect(() => { if (setupLoad.current !== loadStamp) { setupLoad.current = loadStamp; return; } histRef.current?.commitAux(); }, [setup, loadStamp]);
   const changeTickRef = useRef(0);
   const savedMeta = useRef('');
   const tocFileRef = useRef(new Map<string, { sg: string; map: number[]; rows: Map<string, { pg0: string; pf: string }> }>()); // mốc mục lục của tệp (fillToc)
@@ -831,6 +837,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const PG = useMemo(() => pageGeo({ pageH: ph, secs: mixed ? secPx.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot: pgSlotOf(secPx, mixed) }, pgStarts), [ph, mixed, JSON.stringify(secPx), pgStarts, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
   /** khổ (px) của trang k; mép trái trang k trong khung */
   const pgPx = (k: number): SecPx => (mixed ? secPx[Math.min(PG.sec(k), secPx.length - 1)] ?? basePx : basePx);
+  /** như pgPx nhưng lề trái/phải đúng phía đang hiện: lề đối xứng thì trang chẵn đổi chỗ lề trong, lề ngoài */
+  const sidePx = (k: number): SecPx & { even?: boolean } => { const g = pgPx(k); return mirror && evenPageRef.current(k) ? { ...g, ml: g.mr, mr: g.ml, even: true } : g; };
   const pageX = (k: number) => (W_ALL - pgPx(k).w) / 2;
   const pageTopOf = (k: number) => (mixed ? PG.top(k) : k * PITCH);
   const pageAtY = (y: number) => (mixed ? PG.at(y) : Math.floor(y / PITCH));
@@ -895,7 +903,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const root = blk && (bodyRef.current?.contains(blk) ? bodyRef.current : coverRef.current?.contains(blk) ? coverRef.current : null);
     if (!blk || !root || blk.closest('.wsp, .hf')) return null;
     const bb0 = blk.getBoundingClientRect();
-    const pb = root === bodyRef.current ? bodyPageBox(bb0) : (() => { const pg = root.closest<HTMLElement>('.page'); if (!pg) return null; const r = pg.getBoundingClientRect(); return { left: r.left, z: r.width / (pg.offsetWidth || 1) || 1, g: null as SecPx | null }; })();
+    const pb = root === bodyRef.current ? bodyPageBox(bb0) : (() => { const pg = root.closest<HTMLElement>('.page'); if (!pg) return null; const r = pg.getBoundingClientRect(); return { left: r.left, z: r.width / (pg.offsetWidth || 1) || 1, g: null as (SecPx & { even?: boolean }) | null }; })();
     if (!pb) return null;
     const { z } = pb; const pr = { left: pb.left };
     const box = blk.closest<HTMLElement>('td,th') ?? root;
@@ -909,18 +917,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return {
       cl: r1(own ? g.ml : (cb.left - pr.left) / z + n(ccs.borderLeftWidth) + n(ccs.paddingLeft)), cr: r1(own ? g.w - g.mr : (cb.right - pr.left) / z - n(ccs.borderRightWidth) - n(ccs.paddingRight)),
       left: r1(left), first: r1(left + n(cs.textIndent)), right: r1((bb.right - pr.left) / z - n(cs.paddingRight) - n(cs.borderRightWidth)),
-      ...(g ? { w: g.w, ml: g.ml, mr: g.mr } : {}),
+      ...(g ? { w: g.w, ml: g.ml, mr: g.mr, even: g.even } : {}),
     };
   };
   /** mép trái (màn hình) và thu phóng của trang chứa điểm r trong thân tài liệu; g = khổ trang khi tài liệu có trang khác khổ */
-  const bodyPageBox = (r: { left: number; top: number }): { left: number; z: number; g: SecPx | null } | null => {
+  const bodyPageBox = (r: { left: number; top: number }): { left: number; z: number; g: (SecPx & { even?: boolean }) | null } | null => {
     const sh = sheetAt(r.left + 1, r.top + 1);
-    if (sh) { const pr = sh.el.getBoundingClientRect(); return { left: pr.left, z: pr.width / (sh.el.offsetWidth || 1) || 1, g: mixed ? pgPx(sh.k) : null }; }
+    if (sh) { const pr = sh.el.getBoundingClientRect(); return { left: pr.left, z: pr.width / (sh.el.offsetWidth || 1) || 1, g: mixed || mirror ? sidePx(sh.k) : null }; }
     const fl = flowRef.current; if (!fl) return null;
     const fr = fl.getBoundingClientRect(); const z = fr.width / (fl.offsetWidth || 1) || 1;
-    if (!mixed) return { left: fr.left, z, g: null };
+    if (!mixed && !mirror) return { left: fr.left, z, g: null };
     const k = pageAtY((r.top - fr.top) / z);
-    return { left: fr.left + pageX(k) * z, z, g: pgPx(k) };
+    return { left: fr.left + pageX(k) * z, z, g: sidePx(k) };
   };
   /** mép các cột của bảng chứa con trỏ, theo mép trái trang (px ở thu phóng 100%) – như con trỏ "Di chuyển cột bảng" trên thước Word */
   const rulerTable = (el: HTMLElement): number[] | null => {
@@ -931,7 +939,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const a0 = (el.closest('td,th') ?? el).getBoundingClientRect();
     const pb = inBody ? bodyPageBox(a0) : (() => { const pg = t.closest<HTMLElement>('.page'); if (!pg) return null; const r = pg.getBoundingClientRect(); return { left: r.left, z: r.width / (pg.offsetWidth || 1) || 1 }; })();
     if (!pb) return null;
-    return colEdges(t).map((x) => Math.round(((x - pb.left) / pb.z) * 10) / 10);
+    return colEdges(t, el.closest('tr')).map((x) => Math.round(((x - pb.left) / pb.z) * 10) / 10);
   };
   const refresh = useCallback(() => {
     const s = window.getSelection();
@@ -981,7 +989,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const y = (el.getBoundingClientRect().top - fr.top) / z;
       setCurPage(pageAtY(y) + 1);
     } else setCurPage(0);
-  }, [PITCH, PG, mixed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [PITCH, PG, mixed, mirror, ml, mr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const analyse = useCallback(() => {
     const b = bodyRef.current;
@@ -990,7 +998,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setHeads(Array.from(b.querySelectorAll<HTMLElement>(HEAD_QUERY)).map((h, idx) => {
       const t = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, { acceptNode: (n) => ((n.textContent ?? '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) }).nextNode();
       const cs = getComputedStyle(t?.parentElement ?? h);
-      return { level: headLevelOf(h), text: h.textContent ?? '', idx, num: h.dataset.sn ?? h.dataset.hn, caps: cs.textTransform === 'uppercase' || getComputedStyle(h).textTransform === 'uppercase', font: cs.fontFamily, bold: +cs.fontWeight >= 600, italic: cs.fontStyle === 'italic' };
+      return { level: headLevelOf(h), text: headText(h), idx, num: h.dataset.sn ?? h.dataset.hn, caps: cs.textTransform === 'uppercase' || getComputedStyle(h).textTransform === 'uppercase', font: cs.fontFamily, bold: +cs.fontWeight >= 600, italic: cs.fontStyle === 'italic' };
     }));
     const txt = (coverRef.current?.innerText ?? '') + ' ' + b.innerText;
     setWords(txt.split(/\s+/).filter(Boolean).length);
@@ -1684,7 +1692,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { if (loadStamp) { savedMeta.current = metaJson; setSavedTick(changeTickRef.current); } }, [loadStamp]); // eslint-disable-line react-hooks/exhaustive-deps
   const cleanHtml = (el: HTMLElement | null) => {
     if (!el) return '';
-    const c = el.cloneNode(true) as HTMLElement;
+    const c = cloneAway(el);
     clearPagination(c);
     unwrapJbk(c);
     c.querySelectorAll('.pg-gap, .obj-layer, .ln-layer').forEach((x) => x.remove());
@@ -2174,11 +2182,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     document.execCommand('insertHTML', false, html);
     afterChange();
   };
+  /** Chèn ảnh như Word: ảnh lớn hơn chỗ trống thì thu đúng tỉ lệ cho vừa bề rộng đoạn (ô bảng) và chiều cao trang. Cỡ ghi ngay vào ảnh –
+   *  cỡ đang thấy là cỡ lưu trong tệp */
+  const insertImage = async (url: string, alt = '') => {
+    const im = new window.Image(); im.src = url;
+    try { await im.decode(); } catch { /* SVG không ghi cỡ… → dùng cỡ mặc định */ }
+    restore();
+    const n = window.getSelection()?.anchorNode ?? null, blk = (n?.nodeType === 1 ? n as HTMLElement : n?.parentElement)?.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, td, th, .ed');
+    let mw = pw - ml - mr;
+    if (blk) { const cs = getComputedStyle(blk); mw = blk.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (parseFloat(blk.dataset.mirw ?? '') || 0) || mw; }
+    const sec = secGeoAt(caretSec()), mh = pageSize({ ...setup, ...sec })[1] * MM - (sec.m.t + sec.m.b) * MM - 40;
+    const w0 = im.naturalWidth || 400, h0 = im.naturalHeight || 300, k = Math.min(1, Math.floor(mw) / w0, mh / h0);
+    insertHTML(`<img src="${url}"${alt ? ` alt="${alt}"` : ''} style="width:${Math.round(w0 * k)}px;height:${Math.round(h0 * k)}px;max-width:100%" />`);
+  };
   /** Chèn › Chụp màn hình: bản cài đặt chụp màn hình chính (macOS/Windows); trình duyệt cho chọn màn hình/cửa sổ */
   const insertScreenshot = async () => {
     try {
       const url = await captureScreen();
-      insertHTML(`<img src="${url}" alt="Ảnh chụp màn hình" style="max-width:100%" />`);
+      await insertImage(url, 'Ảnh chụp màn hình');
       notify('Đã chèn ảnh chụp màn hình.');
     } catch (e) {
       const m = String((e as Error)?.message ?? e);
@@ -4152,9 +4173,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           const want = new Map(cfg.tsty!.map((x) => [x.id, x.l]));
           const psEls = Array.from(ed.querySelectorAll<HTMLElement>('[data-ps]')).filter((e) => !e.closest('.toc'));
           const els = Array.from(ed.querySelectorAll<HTMLElement>(cfg.outline ? '[data-ps], ' + HEAD_QUERY : '[data-ps]')).filter((e) => !e.closest('.toc') && (want.has(e.dataset.ps ?? '') || (cfg.outline && e.matches(HEAD_QUERY))));
-          return els.map((e) => { const hi = hs.indexOf(e); return { l: want.get(e.dataset.ps ?? '') ?? lv(e), num: hi >= 0 ? nums[hi] : e.dataset.sn ?? '', text: e.textContent ?? '', page: paged ? labelAt(pageAtY(e.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i: hi >= 0 ? hi : -1 - psEls.indexOf(e) }; });
+          return els.map((e) => { const hi = hs.indexOf(e); return { l: want.get(e.dataset.ps ?? '') ?? lv(e), num: hi >= 0 ? nums[hi] : e.dataset.sn ?? '', text: headText(e), page: paged ? labelAt(pageAtY(e.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i: hi >= 0 ? hi : -1 - psEls.indexOf(e) }; });
         })()
-        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: h.textContent ?? '', page: paged ? labelAt(pageAtY(h.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }));
+        : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: headText(h), page: paged ? labelAt(pageAtY(h.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }));
       // đề mục không có chữ (dòng trống mang kiểu đề mục) không vào mục lục như Word; bỏ khoảng trắng thừa hai đầu
       for (let k = rows.length - 1; k >= 0; k--) { rows[k].text = rows[k].text.replace(/[\u200b]/g, '').replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, ''); if (!rows[k].text) rows.splice(k, 1); }
       // mục lục đọc từ tệp Word: giữ đúng dòng và số trang ghi trong tệp (Word mở tệp cũng không tự tính lại); đề mục không đổi thì chỉ
@@ -4332,8 +4353,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           if (e.key === 'ArrowUp') o.style.top = (parseFloat(o.style.top) || 0) - d + 'px';
           if (e.key === 'ArrowDown') o.style.top = (parseFloat(o.style.top) || 0) + d + 'px';
         });
-        syncShapes();
-        setObjTick((t) => t + 1);
+        objChanged();
       } else if (e.key === 'Escape') setSelObjs([]);
     };
     window.addEventListener('keydown', k);
@@ -4703,7 +4723,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- menu chuột phải ---------- */
   const onContext = (e: React.MouseEvent) => {
-    const t = e.target as HTMLElement;
+    const t0 = e.target as HTMLElement;
+    const t = t0.closest('.obj-layer') && selObjs[0] ? selObjs[0] : t0; // khung chọn phủ trên đối tượng đang chọn
     const onTableEdge = !!t.closest('.tt-layer'); // chuột phải lên mũi tên chọn cột/hàng ở mép bảng
     if (!t.closest('.ed') && !onTableEdge) return;
     e.preventDefault();
@@ -5667,7 +5688,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!b || (b.pages === 'first' && !first) || (b.pages === 'notFirst' && first)) return NO_BORDER;
     return b;
   };
-  const sheetDecor = (cover: boolean, k = 0) => { const g = cover ? basePx : pgPx(k), ml = g.ml, mr = g.mr, mt = g.mt, mb = g.mb, pw = g.w; return (
+  const sheetDecor = (cover: boolean, k = 0) => { const g = cover ? basePx : sidePx(k), ml = g.ml, mr = g.mr, mt = g.mt, mb = g.mb, pw = g.w; return (
     <>
       {!cover && lineGrid && <div className="ruled-lines" style={{ left: ml, right: mr }}>{ruleYs(k).map((y, i) => <i key={i} style={{ top: y }} />)}</div>}
       {showBounds && bounds.mode === 'area' && <div className="bounds area" style={{ top: cover ? mt : effTop(k), left: ml, right: mr, bottom: cover ? mb : effBot(k) }} />}
@@ -5878,7 +5899,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (kind === 'ml' || kind === 'mr') {
       // lề của section chứa con trỏ (tài liệu một section: cả tài liệu) – như Word
       const g0 = curGeo();
-      const m0 = kind === 'ml' ? g0.m.l : g0.m.r;
+      const side = (kind === 'ml') !== !!rul?.even ? 'l' : 'r'; // trang chẵn của lề đối xứng: cạnh trái là lề ngoài
+      const m0 = g0.m[side];
       const wMm = pageSize({ ...setup, ...g0 })[0];
       let v = m0;
       const mm = (ev: MouseEvent) => {
@@ -5888,7 +5910,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       };
       const up = () => {
         window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); setRulDrag(null);
-        if (v !== m0) geoCmd((g) => ({ ...g, m: { ...g.m, [kind === 'ml' ? 'l' : 'r']: v } }))();
+        if (v !== m0) geoCmd((g) => ({ ...g, m: { ...g.m, [side]: v } }))();
       };
       window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
       return;
@@ -5946,7 +5968,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       shift: e.shiftKey,
       onMove: (d) => {
         const k = i === 0 ? 0 : i - 1;
-        setRulDrag({ x: colEdges(t)[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
+        setRulDrag({ x: colEdges(t, el.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
         const nt = rulerTable(el); if (nt) setRulT(nt);
         const nr = rulerOf(el); if (nr) setRul(nr);
       },
@@ -6453,7 +6475,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {ruler}
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
-          {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} onChange={objChanged} />}
+          {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
@@ -6515,7 +6537,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const f = e.target.files?.[0];
         if (!f) return;
         const r = new FileReader();
-        r.onload = () => insertHTML(`<img src="${r.result}" style="max-width:100%" />`);
+        r.onload = () => void insertImage(String(r.result));
         r.readAsDataURL(f);
         e.target.value = '';
       }} />

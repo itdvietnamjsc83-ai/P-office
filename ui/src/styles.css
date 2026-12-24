@@ -286,6 +286,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .view-read .page img, .view-read .page svg, .view-read .page .chart, .view-read .page .shape, .view-read .page .textbox, .view-read .page figure,
 .cols img, .cols svg, .cols .chart, .cols .shape, .cols .textbox, .cols figure { max-width: 100%; height: auto; box-sizing: border-box; }
 /* đoạn vắt qua trang chẵn/lẻ lề đối xứng được nới rộng thêm --mird (layout.ts mirrorBlocks): ảnh vẫn chỉ rộng bằng vùng chữ thật */
+.ed img[style*="--ih"] { height: var(--ih) !important; } /* ảnh rộng hơn vùng chữ: co đúng tỉ lệ (layout.ts fitWideImages) */
 [data-mirw] img[style*="max-width"] { max-width: calc(100% - var(--mird, 0px)) !important; }
 .view-read .page .chart svg, .cols .chart svg { width: 100%; }
 .view-read .hdr, .view-read .ftr, .view-read .sec-tag { display: none; }
@@ -958,6 +959,9 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .obj-box:not(.movable) { pointer-events: none; }
 .obj-box:not(.movable) .obj-h.br, .obj-box:not(.movable) .obj-rot { pointer-events: auto; }
 .obj-box.movable { cursor: move; }
+.obj-layer.dragging .obj-box { pointer-events: none; }
+.obj-ghost { position: absolute; border: 1px dashed #2563eb; background: rgba(37, 99, 235, .10); pointer-events: none; }
+.obj-drop { position: absolute; width: 2px; background: #000; pointer-events: none; }
 .obj-h { position: absolute; width: 9px; height: 9px; background: #fff; border: 1.5px solid #2563eb; border-radius: 50%; }
 .obj-h.br { right: -5px; bottom: -5px; cursor: nwse-resize; }
 .obj-h.tl { left: -5px; top: -5px; } .obj-h.tr { right: -5px; top: -5px; } .obj-h.bl { left: -5px; bottom: -5px; }

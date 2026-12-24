@@ -41,7 +41,7 @@ function hash(s: string): number {
   return 4294967296 * (2097151 & b) + (a >>> 0);
 }
 /** bỏ những gì khác nhau giữa hai lần dựng mà không phải sửa của người dùng: số hiệu dấu trang/hình, phần thêm */
-const norm = (s: string) => s.replace(/\u0004[^\u0005]*\u0005/g, '').replace(/(<w:bookmark(?:Start|End)) w:id="\d+"/g, '$1').replace(/(<(?:wp:docPr|pic:cNvPr)) id="\d+"/g, '$1');
+const norm = (s: string) => s.replace(/\u0004[^\u0005]*\u0005/g, '').replace(/(<w:(?:bookmark(?:Start|End)|ins|del|rPrChange|pPrChange)) w:id="\d+"/g, '$1').replace(/(<(?:wp:docPr|pic:cNvPr)) id="\d+"/g, '$1');
 const sigOf = (s: string, n: Node) => hash(stripMarks(s.slice(n.a, n.b)));
 
 export type BaseMap = Map<string, number>;
@@ -81,7 +81,7 @@ export class RawDoc {
     const e = src.indexOf(`</w:${name}>`, i);
     return e < 0 ? undefined : src.slice(i, e + name.length + 5).trim();
   }
-  /** XML gốc của khóa; undefined = không dùng được nguyên văn (dấu sửa đổi, nhận xét, trường dở dang, quan hệ đã bỏ…) */
+  /** XML gốc của khóa; undefined = không dùng được nguyên văn (nhận xét, vùng di chuyển, trường dở dang, quan hệ đã bỏ…) */
   get(key: string): string | undefined {
     const m = /^(p|x|tp|tg|t|rp|r|cp|c)(\d+)$/.exec(key); if (!m) return undefined;
     const i = +m[2];
@@ -97,10 +97,10 @@ export class RawDoc {
       default: return this.okPr(this.head(this.at('tc', i), 'tcPr'), 'tcPrChange');
     }
   }
-  private okPr(x: string | undefined, chg: string) { return x === undefined || x.includes('<w:' + chg) || /<w:(ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge)[\s/>]/.test(x) ? undefined : x; }
+  private okPr(x: string | undefined, chg: string) { return x === undefined || x.includes('<w:' + chg) || /<w:(moveFrom|moveTo|cellIns|cellDel|cellMerge)[\s/>]/.test(x) ? undefined : x; }
   private ok(x: string | undefined, para = false, ends = 0): string | undefined {
     if (x === undefined) return undefined;
-    if (/<w:(ins|del|moveFrom|moveTo|moveFromRangeStart|moveToRangeStart|commentRangeStart|commentRangeEnd|commentReference|permStart|permEnd)[\s/>]|Change\b[^>]*w:author=/.test(x)) return undefined;
+    if (/<w:(moveFrom|moveTo|moveFromRangeStart|moveToRangeStart|commentRangeStart|commentRangeEnd|commentReference|permStart|permEnd)[\s/>]|<w:(?:tbl|tr|tc|sect|tblGrid|tblPrEx|numbering)\w*Change\b/.test(x)) return undefined;
     if (!this.noteOk && /<w:(footnote|endnote)Reference[\s/>]/.test(x)) return undefined;
     if (para || x.includes('<w:fldChar')) { if ((x.match(/w:fldCharType="begin"/g)?.length ?? 0) + ends !== (x.match(/w:fldCharType="end"/g)?.length ?? 0)) return undefined; }
     for (const r of x.matchAll(/\sr:(?:id|embed|link|pict|dm|lo|qs|cs)="([^"]+)"/g)) if (!this.relOk(r[1])) return undefined;
@@ -157,11 +157,15 @@ function pPrEnd(p: string): number {
 
 /** Thân tài liệu sau khi thay phần không sửa bằng XML gốc */
 const numIds = (x: string) => new Set(Array.from(x.matchAll(/<w:numId w:val="(\d+)"/g), (m) => m[1]));
+/** đoạn/bảng có dấu theo dõi thay đổi: dùng XML gốc khi loại dấu nào có trong gốc cũng có trong bản dựng. Dấu bao phần không hiện (mã trường,
+    dấu đoạn đổi định dạng…) thì Writer không giữ – để nguyên văn sẽ còn sót sau khi Chấp nhận/Từ chối tất cả */
+const revOk = (rawX: string, gen: string) => ['ins', 'del', 'rPrChange', 'pPrChange'].every((k) => !new RegExp(`<w:${k}[\\s/>]`).test(rawX) || gen.includes(`<w:${k} `));
 /** XML gốc còn dùng được về đánh số: mọi danh sách (numId) mà bản dựng hiện tại trỏ tới cũng là danh sách XML gốc trỏ tới. Đổi cách đánh số
     của kiểu/đề mục thì bản dựng trỏ sang danh sách mới, trong khi mốc (dựng cùng bối cảnh) vẫn trùng – XML gốc lúc đó trỏ danh sách cũ.
     Đoạn đánh số theo kiểu ở cấp dưới / sau chỗ Đánh số lại (numId tạm @@NST, @@NRG – chỉ biết sau khi ghi danh sách của kiểu): XML gốc
     dùng được khi kiểu của đoạn (và các kiểu nó dựa trên) không bị sửa từ lúc mở tệp – danh sách của kiểu vẫn là danh sách trong tệp */
 const numOk = (rawX: string, gen: string, styleDirty?: (id: string) => boolean) => {
+  if (!revOk(rawX, gen)) return false;
   if (gen.includes('@@NST') || gen.includes('@@NRG')) {
     const st = /<w:pStyle w:val="([^"]*)"/.exec(gen)?.[1];
     if (!styleDirty || st === undefined || styleDirty(st.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))) return false;

@@ -142,25 +142,38 @@ const cellLike = (src: HTMLTableCellElement | null | undefined, tag: string) => 
   n.innerHTML = '<br>';
   return n;
 };
+/** lề đối xứng: hàng ở trang chẵn được vẽ dời ngang (layout.mirrorBlocks đặt translate) – khoảng dời theo px tài liệu */
+export const rowShift = (row: Element | null | undefined) => parseFloat((row as HTMLElement | null)?.style?.translate ?? '') || 0;
+/** hàng ở độ cao y (tọa độ màn hình); phía trên bảng: hàng đầu, phía dưới: hàng cuối */
+const rowAt = (rows: HTMLTableRowElement[], y: number) => {
+  let a = 0, b = rows.length - 1;
+  while (a < b) { const m = (a + b + 1) >> 1; if (rows[m].getBoundingClientRect().top <= y) a = m; else b = m - 1; }
+  return rows[a];
+};
 /** Bề rộng từng cột lưới (px tài liệu) đang hiện trên trang, đúng cả khi có ô gộp */
 export function gridWidths(t: HTMLTableElement): number[] {
   const { pos } = gridOf(t), n = colCount(t), r = t.getBoundingClientRect(), z = r.width / (t.offsetWidth || 1) || 1;
   const xs: (number | undefined)[] = Array(n + 1).fill(undefined);
-  pos.forEach((b, c) => { const q = c.getBoundingClientRect(); xs[b.c0] ??= (q.left - r.left) / z; xs[b.c1 + 1] ??= (q.right - r.left) / z; });
+  pos.forEach((b, c) => { const q = c.getBoundingClientRect(), d = rowShift(c.parentElement); xs[b.c0] ??= (q.left - r.left) / z - d; xs[b.c1 + 1] ??= (q.right - r.left) / z - d; });
   xs[0] ??= 0; xs[n] ??= r.width / z;
   for (let i = 1; i < n; i++) if (xs[i] === undefined) { let j = i; while (xs[j] === undefined) j++; const a = xs[i - 1]!, b = xs[j]!; for (let k = i; k < j; k++) xs[k] = a + ((b - a) * (k - i + 1)) / (j - i + 1); }
   return Array.from({ length: n }, (_, i) => Math.max(1, xs[i + 1]! - xs[i]!));
 }
 const R2 = (v: number) => Math.round(v * 100) / 100;
 /** Ghi bề rộng cột vào lưới bảng và vào từng ô (tcW) – lúc sửa, khi lưu và khi mở lại cùng một độ rộng */
-export function setGrid(t: HTMLTableElement, ws: number[], keepW = false) {
+export function setGrid(t: HTMLTableElement, px: number[], keepW = false) {
+  const ws = px.map((w) => Math.round(w * 15) / 15); // tròn tới 1 twip như Word lưu, để lưu rồi mở lại xuống dòng y hệt
   t.querySelector(':scope > colgroup')?.remove();
   const cg = document.createElement('colgroup');
   ws.forEach((w) => { const c = document.createElement('col'); c.style.width = R2(w * 0.75) + 'pt'; cg.appendChild(c); });
   t.prepend(cg);
   t.style.tableLayout = 'fixed';
   if (!keepW) t.style.width = R2(ws.reduce((a, b) => a + b, 0) * 0.75) + 'pt';
-  gridOf(t).pos.forEach((b, c) => { c.style.width = R2(ws.slice(b.c0, b.c1 + 1).reduce((x, y) => x + y, 0) * 0.75) + 'pt'; });
+  gridOf(t).pos.forEach((b, c) => {
+    // ô nay có bề rộng cố định: w:noWrap hết tác dụng như trong Word (và như khi mở lại tệp), chữ dài xuống dòng thay vì tràn sang ô bên
+    if (c.style.whiteSpace === 'nowrap') { c.style.whiteSpace = ''; c.dataset.nw = '1'; }
+    c.style.width = R2(ws.slice(b.c0, b.c1 + 1).reduce((x, y) => x + y, 0) * 0.75) + 'pt';
+  });
 }
 const pctW = (t: HTMLTableElement) => /%\s*$/.test(t.style.width);
 /** Chèn hàng trước hàng thứ at; from: hàng lấy định dạng (mặc định hàng ngay trên chỗ chèn, như Word). Ô gộp dọc vắt qua chỗ chèn thì
@@ -239,7 +252,10 @@ export function mergeCells(cells: HTMLTableCellElement[]): boolean {
   const rows = [...new Set(cells.map((c) => (c.parentElement as HTMLTableRowElement).rowIndex))].sort((a, b) => a - b);
   const t = cells[0].closest('table')!;
   const first = cells[0];
-  const html = cells.map((c) => c.innerHTML).filter((h) => h.replace(/<br>/g, '').trim()).join(' ');
+  // như Word: ô trống không để lại đoạn trống; mỗi ô có chữ thành (các) đoạn riêng, không chèn dấu cách lạ giữa hai đoạn
+  const full = cells.filter((c) => (c.textContent ?? '').replace(/[\u200b\s]/g, '') || c.querySelector('img, svg, table, .eq, .kobj, .chart, .shape, .fld, .bm'));
+  const block = (c: Element) => !!c.querySelector(':scope > p, :scope > ul, :scope > ol, :scope > table, :scope > div, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6');
+  const html = full.length < 2 ? full[0]?.innerHTML ?? first.innerHTML : full.map((c) => (block(c) ? c.innerHTML : `<p>${c.innerHTML.replace(/<br>$/, '')}</p>`)).join('');
   if (rows.length === 1) {
     first.colSpan = cells.reduce((a, c) => a + (c.colSpan || 1), 0);
   } else {
@@ -296,15 +312,16 @@ export function autofit(t: HTMLTableElement) {
    Word: kéo đường kẻ trong = đổi hai cột kề nhau (bảng giữ bề rộng), giữ Shift = chỉ đổi cột bên trái (bảng rộng/hẹp theo);
    kéo cạnh trái/phải = đổi cột đầu/cuối, bảng được tràn ra ngoài lề (tới mép giấy); kéo đường kẻ hàng = chiều cao tối thiểu của hàng. */
 const MINW = 18; // px – cột hẹp nhất khi kéo
-/** mép các cột (tọa độ màn hình) theo hàng có nhiều ô nhất */
-export function colEdges(t: HTMLTableElement): number[] {
+/** mép các cột (tọa độ màn hình) theo hàng có nhiều ô nhất; at: hàng đang trỏ tới – bảng qua nhiều trang có lề đối xứng thì mép theo trang của hàng đó */
+export function colEdges(t: HTMLTableElement, at?: HTMLElement | null): number[] {
   const rows = rowsOf(t);
   const r = t.getBoundingClientRect();
   const ref = rows.reduce<HTMLTableRowElement | undefined>((a, b) => (!a || b.cells.length > a.cells.length ? b : a), undefined);
-  if (!ref || !ref.cells.length) return [r.left, r.right];
-  const xs = Array.from(ref.cells).map((c) => c.getBoundingClientRect().left);
-  xs[0] = Math.min(xs[0], r.left);
-  xs.push(r.right);
+  const z = r.width / (t.offsetWidth || 1) || 1, d = rowShift(at) * z;
+  if (!ref || !ref.cells.length) return [r.left + d, r.right + d];
+  const s = rowShift(ref) * z, xs = Array.from(ref.cells).map((c) => c.getBoundingClientRect().left - s + d);
+  xs[0] = Math.min(xs[0], r.left + d);
+  xs.push(r.right + d);
   return xs;
 }
 /** khung trang giấy chứa bảng – giới hạn kéo tràn lề */
@@ -413,19 +430,20 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
   const drag = useRef<null | { kind: 'col' | 'row' | 'move' | 'size'; i: number; startX: number; startY: number; widths: number[]; tw: number; th: number }>(null);
   const anchor = useRef<{ kind: 'row' | 'col'; i: number } | null>(null);
 
+  const lastY = useRef(0); // độ cao con trỏ: tay nắm cột đặt theo trang của hàng đang trỏ (lề đối xứng)
   const measure = (t: HTMLTableElement): Geo | null => {
     const host = p.host;
     if (!host) return null;
     const hr = host.getBoundingClientRect();
     const ox = hr.left - host.scrollLeft, oy = hr.top - host.scrollTop;
     const r = t.getBoundingClientRect();
-    const ref = rowsOf(t).reduce((a, b) => (b.cells.length > a.cells.length ? b : a), t.rows[0]);
-    if (!ref) return null;
-    const cols = Array.from(ref.cells).map((c) => c.getBoundingClientRect().left - ox);
-    cols.push(r.right - ox);
-    const rows = rowsOf(t).map((row) => row.getBoundingClientRect().top - oy);
+    const all = rowsOf(t);
+    if (!all.length || !all[0].cells.length) return null;
+    const tops = all.map((row) => row.getBoundingClientRect().top), at = rowAt(all, lastY.current);
+    const cols = colEdges(t, at).map((x) => x - ox);
+    const rows = tops.map((y) => y - oy);
     rows.push(r.bottom - oy);
-    return { el: t, x: r.left - ox, y: r.top - oy, w: r.width, h: r.height, cols, rows };
+    return { el: t, x: r.left - ox + rowShift(at) * (r.width / (t.offsetWidth || 1) || 1), y: r.top - oy, w: r.width, h: r.height, cols, rows };
   };
 
   useEffect(() => {
@@ -439,8 +457,11 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
         const tables = Array.from(host.querySelectorAll<HTMLTableElement>('.ed table'));
         const hit = tables.find((t) => {
           const r = t.getBoundingClientRect();
-          return e.clientX >= r.left - 34 && e.clientX <= r.right + 16 && e.clientY >= r.top - 34 && e.clientY <= r.bottom + 16;
+          if (e.clientY < r.top - 34 || e.clientY > r.bottom + 16) return false;
+          const d = rowShift(rowAt(rowsOf(t), e.clientY)) * (r.width / (t.offsetWidth || 1) || 1);
+          return e.clientX >= r.left + d - 34 && e.clientX <= r.right + d + 16;
         });
+        lastY.current = e.clientY;
         // xem nhiều trang: bảng vắt qua hai trang (nhiều mảnh) – công cụ theo khung bao không khớp chỗ nào → không hiện
         setG(hit && !(hit.closest('.mp-wrap.on') && hit.getClientRects().length > 1) ? measure(hit) : null);
       });
