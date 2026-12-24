@@ -48,7 +48,7 @@ import { writeDocx } from './writer/docx-write';
 import type { DocxModel, FnOpts } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
-  DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
+  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
@@ -783,7 +783,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [lastBu, setLastBu] = useState('•');
   const [recentBu, setRecentBu] = useState<string[]>([]);
   const [buDlg, setBuDlg] = useState(false);
-  const [docFont, setDocFont] = useState<{ family: string; size: number } | null>(() => { try { const v = localStorage.getItem('poffice.writer.font'); return v ? JSON.parse(v) : null; } catch { return null; } });
+  const [docFont, setDocFont] = useState<{ family: string; size: number; kern?: boolean } | null>(() => { try { const v = localStorage.getItem('poffice.writer.font'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const [paraDef, setParaDef] = useState<ParaSpec | null>(() => { try { const v = localStorage.getItem('poffice.writer.para'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const [objTick, setObjTick] = useState(0);
   const [selPane, setSelPane] = useState(false);
@@ -1716,7 +1716,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setHasCover(false);
       setSetup(d.setup); setHf(d.hf); setComments(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track);
       setNumFmts((p) => [...p.filter((n) => !d.numFmts.some((x) => x.id === n.id)), ...d.numFmts]);
-      setDocFont({ family: d.defaults.font, size: d.defaults.size }); setHfWord(true);
+      setDocFont({ family: d.defaults.font, size: d.defaults.size, ...(d.defaults.kern ? { kern: true } : {}) }); setHfWord(true);
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
       setDocKeep({ fileStyles: d.fileStyles, bibPart: d.bibPart, keep: d.keep, src: d.src, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null });
@@ -2815,6 +2815,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     writeSecData(brk, { hf: effHF(secs, s0), link: JSON.parse(JSON.stringify(old.link)), pn: { ...old.pn }, first: old.first });
     const cont: SecPn = { restart: false, start: 1, fmt: old.pn.fmt };
     const next = list[idx + 1];
+    if (next?.dataset.pg && !brk.dataset.pg) brk.dataset.pg = next.dataset.pg; // chèn giữa section có khổ giấy riêng: phần trước giữ khổ đó
     if (next) writeSecData(next, { hf: cloneHF(old.hf), link: linkAll(), pn: cont, first: old.first });
     else setSetup((x) => ({ ...x, hfLink: linkAll(), pnLast: cont }));
     syncBrkData();
@@ -2901,6 +2902,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (rule) box.style.columnRule = '1px solid #94a3b8';
     ed.insertBefore(box, tops[0]);
     tops.forEach((t) => box.appendChild(t));
+    // vùng nhiều cột là một section riêng: thêm ngắt section Liên tục ở phía nào chưa có
+    const cont = (before: Element | null) => { const b = document.createElement('div'); b.className = 'brk'; b.dataset.brk = 'sec-cont'; b.contentEditable = 'false'; b.innerHTML = `<span>${BREAK_LABEL['sec-cont']}</span>`; ed.insertBefore(b, before); initSecBreak(b); };
+    const real = (e: Element | null) => !!e && !e.matches('.footnotes, .obj-layer');
+    if (!real(box.nextElementSibling)) { const p = document.createElement('p'); p.innerHTML = '<br>'; box.after(p); }
+    if (!box.nextElementSibling!.matches('.brk[data-brk^="sec"]')) cont(box.nextElementSibling);
+    if (real(box.previousElementSibling) && !box.previousElementSibling!.matches('.brk[data-brk^="sec"]')) cont(box); // sau cùng: initSecBreak tra section theo danh sách trước khi chèn
     notify(`Đã chia ${n} cột cho văn bản đã chọn (tạo section liên tục trước và sau).`);
     afterChange();
   };
@@ -5813,7 +5820,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ...(fontVMetrics(docFont?.family ?? fp.body) ? vmetricVars(fontVMetrics(docFont?.family ?? fp.body)!) : {}),
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
     ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
-    ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt' } : {}),
+    ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt', ...(docFont.kern ? { '--kern': 'normal' } : {}) } : {}),
     ...(hfWord && docFont ? { '--hfsz': docFont.size + 'pt', '--hfc': '#000' } : {}),
   } as React.CSSProperties;
   const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}.doc .fc[data-author="${a}"]{background:none}.doc [data-pfa="${a}"]{box-shadow:none}`).join('');
@@ -6590,7 +6597,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {dialog === 'font' && <FontDialog fonts={FONTS} init={{ ...defaultFontSpec(fmt.font, +fmt.size || 13), style: fmt.b && fmt.i ? 'bi' : fmt.b ? 'b' : fmt.i ? 'i' : 'r', sup: fmt.sup, sub: fmt.sub, strike: fmt.s, ul: fmt.u ? 'single' : 'none' }}
         onClose={() => setDialog(null)}
         onApply={(f) => { setDialog(null); styleSelection(fontCss(f) as Partial<CSSStyleDeclaration>, f.hidden ? 'hid' : undefined); }}
-        onDefault={(f, scope) => { const v = { family: f.family, size: f.size }; setDocFont(v); if (scope === 'all') { try { localStorage.setItem('poffice.writer.font', JSON.stringify(v)); } catch { /* bỏ qua */ } } notify(`Phông mặc định: ${f.family}, ${String(f.size).replace('.', ',')} pt${scope === 'all' ? ' (mọi tài liệu mới)' : ' (tài liệu này)'}.`); }} />}
+        onDefault={(f, scope) => { const v = { family: f.family, size: f.size }; setDocFont((p) => ({ ...v, ...(p?.kern ? { kern: true } : {}) })); if (scope === 'all') { try { localStorage.setItem('poffice.writer.font', JSON.stringify(v)); } catch { /* bỏ qua */ } } notify(`Phông mặc định: ${f.family}, ${String(f.size).replace('.', ',')} pt${scope === 'all' ? ' (mọi tài liệu mới)' : ' (tài liệu này)'}.`); }} />}
       {dialog === 'para' && <ParaDialog blocks={selBlocks()} MM={MM} onClose={() => setDialog(null)} onDone={() => { setDialog(null); afterChange(); }} onTabs={() => setTabsDlg(true)}
         onDefault={(st, scope) => { setParaDef(st); if (scope === 'all') { try { localStorage.setItem('poffice.writer.para', JSON.stringify(st)); } catch { /* bỏ qua */ } } notify('Đã đặt thụt lề và giãn cách mặc định cho đoạn văn thường.'); }} />}
       {numPos && (

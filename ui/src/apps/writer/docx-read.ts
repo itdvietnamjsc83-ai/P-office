@@ -59,7 +59,7 @@ type Ctx = {
   numFmts: Map<string, NumFmt>;
   images: Map<string, string>; // rId → data URL
   charts: Map<string, string>; // rId → XML phần biểu đồ
-  normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
+  normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; kern?: boolean };
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number; list?: string }>;
   defTab?: number; // w:defaultTabStop (tw)
@@ -70,6 +70,8 @@ type Ctx = {
   sectList?: Element[]; // mọi sectPr của thân tài liệu theo thứ tự (tra section chứa bảng)
   /** chế độ tương thích Word (settings compatibilityMode; 0 = không ghi – Word cũ). < 15: w:tblInd tính tới chữ ô đầu, không tới viền */
   compat?: number;
+  /** w:splitPgBreakAndParaMark (tệp cũ): dấu đoạn sau ngắt trang sang trang mới, thành một dòng trống */
+  splitPg?: boolean;
   fe?: boolean; // settings có w:useFELayout
   headNumId?: string; // numId của danh sách đã cho headNum
   /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
@@ -173,10 +175,13 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   const sc = kid(rPr, 'smallCaps'); if (sc) css['font-variant'] = onOff(sc) ? 'small-caps' : 'normal';
   // w:spacing val="0" ghi rõ = bỏ độ co/giãn ký tự của kiểu (E-HSMT: kiểu Sub-Clause Text co 0,2 pt, nhiều khúc chữ đặt lại 0)
   const sp = atn(kid(rPr, 'spacing'), 'val'); if (sp !== undefined) css['letter-spacing'] = sp ? twToPt(sp) + 'pt' : '0pt';
-  // co cặp chữ: Word chỉ co khi bật w:kern (cỡ chữ ≥ ngưỡng); mặc định vùng soạn thảo tắt (styles.css .ed)
-  const kn = kid(rPr, 'kern'); if (kn) { const v = atn(kn, 'val') ?? 0; const fs = atn(kid(rPr, 'sz'), 'val'); css['font-kerning'] = v > 0 && (!fs || fs >= v) ? 'normal' : 'none'; }
+  // co cặp chữ: giữ ngưỡng w:kern (nửa pt), bật hay tắt xét ở kernOn khi đã biết cỡ chữ cuối cùng
+  const kn = kid(rPr, 'kern'); if (kn) css['-kn'] = String(atn(kn, 'val') ?? 0);
   const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
 }
+/** Word co cặp chữ (kerning) khi w:kern > 0 và cỡ chữ ≥ ngưỡng đó. Mặc định của tài liệu nằm ở biến --kern (styles.css), kiểu và khúc chữ khác
+    mặc định ghi font-kerning riêng. Word mới ghi sẵn w:kern = 2 ở w:docDefaults: bỏ qua thì dòng căn đều sát ngưỡng xuống dòng khác Word */
+const kernOn = (css: RunCss, size = css['font-size']) => { const k = +(css['-kn'] ?? 0); return k > 0 && (parseFloat(size ?? '') || 10) * 2 >= k; };
 function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, rPr: Element | null, base: RunCss): RunCss {
   const css: RunCss = {};
   for (const s of chain(c, pStyle)) applyRPr(s.rPr, css, c);
@@ -184,7 +189,8 @@ function runCss(c: Ctx, pStyle: string | undefined, rStyle: string | undefined, 
   applyRPr(rPr, css, c);
   // chỉ giữ khác biệt so với nền (mặc định tài liệu + kiểu đoạn)
   const out: RunCss = {};
-  for (const [k, v] of Object.entries(css)) if (base[k] !== v) out[k] = v;
+  for (const [k, v] of Object.entries(css)) if (base[k] !== v && k !== '-kn') out[k] = v;
+  { const s0 = base['--fs0'] ?? base['font-size'], on = kernOn({ ...base, ...css }, css['font-size'] ?? s0); if (on !== kernOn(base, s0)) out['font-kerning'] = on ? 'normal' : 'none'; }
   // thẻ đoạn mang cỡ nhỏ nhất của đoạn (xem convertParagraph): chữ theo cỡ kiểu phải ghi cỡ riêng
   if (base['--fs0'] && !css['font-size'] && base['font-size'] !== base['--fs0']) out['font-size'] = base['--fs0'];
   // thẻ đoạn mang phông của chữ nhỏ nhất: chữ theo phông tài liệu (không ghi phông) phải ghi phông riêng
@@ -542,7 +548,7 @@ function builtinStylesOf(c: Ctx): UserStyle[] {
     const sn = c.styleNums.get(id);
     if (sn) styleListInd(c, id, sn.numId, sn.ilvl, p);
     const f = styleFontOf(r);
-    const font = { ...f, bold: f.bold ?? false, italic: f.italic ?? false, underline: f.underline ?? false, color: f.color ?? '#000000', caps: f.caps ?? false, smallCaps: f.smallCaps ?? false, strike: f.strike ?? false };
+    const font = { ...f, kern: kernOn(r), bold: f.bold ?? false, italic: f.italic ?? false, underline: f.underline ?? false, color: f.color ?? '#000000', caps: f.caps ?? false, smallCaps: f.smallCaps ?? false, strike: f.strike ?? false };
     const para = styleParaOf(p);
     para.before = para.before ?? 0; para.after = para.after ?? 0;
     if (para.align === undefined) para.align = 'left';
@@ -567,6 +573,7 @@ function ownKeys(c: Ctx, id: string): string[] {
   const s = c.styles.get(id), r: RunCss = {}, p: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 };
   applyPPr(s?.pPr ?? null, p); applyRPr(s?.rPr ?? null, r, c);
   const o = Object.entries({ ...styleParaOf(p), ...styleFontOf(r) }).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (r['-kn'] !== undefined) o.push('kern');
   if (kid(s?.pPr ?? null, 'numPr') || c.styleNums.get(id)) o.push('left', 'first'); // thụt lề theo cấp của danh sách
   if (o.includes('ls') || o.includes('exact')) o.push('ls', 'exact');
   if (kid(s?.pPr ?? null, 'pBdr')) o.push('border');
@@ -597,10 +604,11 @@ function userStylesOf(c: Ctx, html: string): UserStyle[] {
     const sn = c.styleNums.get(s.id);
     if (sn) styleListInd(c, s.id, sn.numId, sn.ilvl, p);
     const para = styleParaOf(p);
+    const all = paraBaseCss(c, s.id), kern = kernOn(all) !== !!c.normal.kern ? { kern: kernOn(all) } : {};
     const num = numOf(c, sn); if (num) para.num = num;
     const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
     if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
-    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: styleFontOf(r), para, quick: !!s.quick, auto: s.auto || undefined, ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
+    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: { ...styleFontOf(r), ...kern }, para, quick: !!s.quick, auto: s.auto || undefined, ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
   });
 }
 
@@ -1085,6 +1093,7 @@ class Builder {
     const st = styleCss(p.css);
     this.out.push(`<${p.tag}${p.cls.length ? ` class="${p.cls.join(' ')}"` : ''}${st ? ` style="${escHtml(st)}"` : ''}${attrStr(p.attrs)}>${eolBr(inner) || '<br>'}</${p.tag}>`);
   }
+  secAt = 0; // vị trí trong out của khối đầu tiên thuộc section đang đọc
   raw(html: string) { this.closeLists(0); this.out.push(html.replace(/[\u0001\u0002]/g, '')); }
   html() { this.closeLists(0); return this.out.join('').replace(/[\u0001\u0002]/g, ''); }
 }
@@ -1224,9 +1233,9 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     // <wbr>: ô bảng tự co giãn cột không coi dấu cách + chữ đầu là một từ dài (BC KTKT trang 65: cột " Trung bình" rộng hơn Word 2 px)
     inner = inner.replace(/^((?:<(?!img|br|span class="(?:tabst|kobj|eq|chart|fld|shape))[^>]+>)*) (?=[^ ]|$)/, `$1&nbsp;${inTc && info.css['text-align'] === 'center' ? '<wbr>' : ''}`);
     inner = keepSpaces(inner);
-    // Word 2013+ (compat ≥ 15): dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ) – không thành dòng trống
-    // ở đầu trang sau
-    if (i > 0 && i === parts.length - 1 && !inner.trim() && (c.compat ?? 0) >= 15) return;
+    // dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ), không thành dòng trống ở đầu trang sau – mọi chế độ
+    // tương thích, trừ tệp cũ bật w:splitPgBreakAndParaMark (đo PDF Word tệp compat 14)
+    if (i > 0 && i === parts.length - 1 && !inner.trim() && !c.splitPg) return;
     if (inner.includes(ANC0)) {
       // đoạn chỉ chứa hình nổi: Word vẫn hiện một dòng trống → giữ dòng bằng <br>
       const rest = inner.replace(/\u0001[\s\S]*?\u0002/g, '');
@@ -1286,12 +1295,15 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     b.para({ ...info, css: { ...info.css }, attrs: { ...info.attrs } }, pr.open && inner ? pr.open + inner + pr.close : inner);
   });
   if (info.sect) {
-    const type = at(kid(info.sect, 'type'), 'val') ?? 'nextPage';
+    // w:type là cách BẮT ĐẦU của chính section mang nó → dấu ngắt lấy w:type của section ngay SAU. "Liên tục" mà khác khổ giấy: Word vẫn sang trang mới
+    const nxt = sectAfter(c, info.sect), t0 = at(kid(nxt, 'type'), 'val') ?? 'nextPage';
+    const type = t0 === 'continuous' && nxt && !sameSheet(info.sect, nxt) ? 'nextPage' : t0;
+    const cn = wrapCols(b, info.sect);
     // ngắt trang ngay trước ngắt section sang trang mới (không có gì giữa hai dấu): Word không tạo trang trắng (đo PDF Word)
     let absorbed: string | undefined; // dấu ngắt trang bỏ khi hiển thị nhưng còn trong tệp gốc
     if (type !== 'continuous' && /^<div class="brk" data-brk="page"/.test(b.out[b.out.length - 1] ?? '')) absorbed = /data-ox="([^"]+)"/.exec(b.out.pop()!)?.[1];
-    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}"${piece ? ` data-ox="${piece()}"${absorbed ? ` data-oxa="${absorbed}"` : ''}` : ''} contenteditable="false" data-sect="${escHtml(ser(info.sect))}" data-si="${c.secEls.length}"><span>Ngắt section</span></div>`);
-    c.secEls.push(info.sect);
+    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}"${piece ? ` data-ox="${piece()}"${absorbed ? ` data-oxa="${absorbed}"` : ''}` : ''} contenteditable="false" data-sect="${escHtml(ser(info.sect))}"${cn} data-si="${c.secEls.length}"><span>Ngắt section</span></div>`);
+    c.secEls.push(info.sect); b.secAt = b.out.length;
   }
 }
 
@@ -1319,11 +1331,29 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
   const outerSt = c.tblSt; c.tblSt = st;
   try { convertTableIn(c, t, b, tblPr, st, styleId); } finally { c.tblSt = outerSt; }
 }
+/** mọi w:sectPr của thân tài liệu theo thứ tự */
+const sectsOf = (c: Ctx, el: Element) => (c.sectList ??= Array.from(el.ownerDocument.getElementsByTagNameNS(W_NS, 'sectPr')).filter((e) => e.parentElement?.localName === 'pPr' || e.parentElement?.localName === 'body'));
+const sectAfter = (c: Ctx, sect: Element): Element | undefined => { const all = sectsOf(c, sect), i = all.indexOf(sect); return i < 0 ? undefined : all[i + 1]; };
+const sameSheet = (a: Element, b: Element) => { const z = (e: Element) => { const p = kid(e, 'pgSz'); return [atn(p, 'w') ?? 11906, atn(p, 'h') ?? 16838]; }; const [w, h] = z(a), [w2, h2] = z(b); return Math.abs(w - w2) < 30 && Math.abs(h - h2) < 30; };
+const COLS_MAX = 3000; // số chữ tối đa của vùng nhiều cột (khung .cols không ngắt qua trang nên chỉ dùng cho vùng vừa một trang)
+/** Section nhiều cột (w:cols w:num ≥ 2, cột bằng nhau): bọc nội dung section trong khung .cols. Trả về thuộc tính đánh dấu dấu ngắt khi không bọc được. */
+function wrapCols(b: Builder, sect: Element): string {
+  const cols = kid(sect, 'cols'), n = atn(cols, 'num') ?? 1;
+  if (n < 2) return '';
+  b.closeLists(0);
+  // ngắt trang trong vùng cột: mỗi trang một khung
+  const parts: string[] = ['']; for (const h of b.out.slice(b.secAt)) { if (/^<div class="brk" data-brk="page"/.test(h)) parts.push(h, ''); else parts[parts.length - 1] += h; }
+  const len = parts.map((h, i) => (i % 2 ? 0 : h.replace(/<[^>]+>/g, '').trim().length));
+  if (!len.some(Boolean) || Math.max(...len) > COLS_MAX || parts.some((h, i) => !(i % 2) && /data-brk="page"|data-pbb|class="toc/.test(h))) return ' data-rawcols="1"';
+  const sep = at(cols, 'sep'), gap = atn(cols, 'space') ?? 720;
+  const open = `<div class="cols" style="column-count:${n};column-gap:${+(gap / 20).toFixed(2)}pt${sep && !/^(0|false|off)$/.test(sep) ? ';column-rule:0.5pt solid #000' : ''}">`;
+  b.out.splice(b.secAt, b.out.length, ...parts.map((h, i) => (i % 2 || !h ? h : `${open}${h}</div>`)).filter(Boolean));
+  return '';
+}
 /** Bề rộng vùng chữ (tw) của section chứa phần tử el: sectPr kế tiếp theo thứ tự tài liệu (hoặc sectPr cuối thân) */
 /** w:sectPr của section chứa phần tử el */
 function sectOf(c: Ctx, el: Element): Element | null {
-  const doc = el.ownerDocument;
-  const all = (c.sectList ??= Array.from(doc.getElementsByTagNameNS(W_NS, 'sectPr')).filter((e) => e.parentElement?.localName === 'pPr' || e.parentElement?.localName === 'body'));
+  const all = sectsOf(c, el);
   let lo = 0, hi = all.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) lo = mid + 1; else hi = mid; }
   return all[lo] ?? all[all.length - 1] ?? null;
@@ -1338,10 +1368,10 @@ function measureMinCols(c: Ctx, recs: { col: number; html: string; mar: number }
   const mins = new Array<number>(n).fill(0);
   if (typeof document === 'undefined') return mins;
   const host = document.createElement('div');
-  host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;width:max-content;font-family:${JSON.stringify(c.normal?.font ?? 'Times New Roman')},serif;font-size:${c.normal?.size ?? 13}pt;line-height:1.2`;
+  host.style.cssText = `position:absolute;left:-100000px;top:0;visibility:hidden;width:max-content;font-family:${JSON.stringify(c.normal?.font ?? 'Times New Roman')},serif;font-size:${c.normal?.size ?? 13}pt;line-height:1.2;font-kerning:${c.normal?.kern ? 'normal' : 'none'}`; // như vùng soạn thảo: thiếu thì ô hẹp hơn chữ một chút, chữ dài bị tách
   const boxes = recs.map((r) => { const d = document.createElement('div'); d.style.cssText = 'display:inline-block;width:min-content;vertical-align:top;white-space:normal'; d.innerHTML = r.html; host.appendChild(d); return d; });
   document.body.appendChild(host);
-  try { recs.forEach((r, i) => { const px = boxes[i].getBoundingClientRect().width; mins[r.col] = Math.max(mins[r.col], Math.ceil(px * 15) + r.mar); }); } finally { host.remove(); }
+  try { recs.forEach((r, i) => { const px = boxes[i].getBoundingClientRect().width; mins[r.col] = Math.max(mins[r.col], Math.ceil(px * 15 + 0.5) + r.mar) /* 0,5: lề ô 6,7 + 6,73 px và viền 1 px dư 0,03 px so với 216 tw */; }); } finally { host.remove(); }
   return mins;
 }
 /** Thuật toán tự vừa cột của Word: ưa thích pref, tối thiểu mins, bề rộng dành cho bảng avail (tw); autoW: tblW auto – không nong bảng cho đủ avail */
@@ -1538,6 +1568,9 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   // tối thiểu (chữ dài nhất + lề ô) – đo trên PDF Word 22/12/2026 khớp 6/6 cột. Chỉ tính lại khi lưới lệch tổng tcW quá 2 %.
   let gridUse = grid;
   const fixed0 = at(kid(tblPr, 'tblLayout'), 'type') === 'fixed';
+  // Cột cố định: Word cũng xếp theo tcW khi lưới ghi khác (tệp mẫu 02: bảng thò đều hai bên lề, tcW 1361 còn lưới 1134)
+  if (fixed0 && grid.length > 1 && (at(tw, 'type') ?? 'auto') === 'auto' && colPref.length === grid.length && grid.every((_, i) => (colPref[i] ?? 0) > 0)
+    && Math.abs(colPref.reduce((a, b) => a + b, 0) - grid.reduce((a, b) => a + b, 0)) > grid.reduce((a, b) => a + b, 0) * 0.02) gridUse = colPref;
   if (!fixed0 && !nested && grid.length > 1 && colPref.length === grid.length && grid.every((_, i) => (colPref[i] ?? 0) > 0)) {
     const sumP = colPref.reduce((a, b) => a + b, 0), sumG = grid.reduce((a, b) => a + b, 0);
     if (Math.abs(sumP - sumG) > sumG * 0.02) {
@@ -2121,7 +2154,8 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   c.comments = loadComments(await text(findPart('comments') ?? ''), cmExt ? await text(joinPath(docPart, cmExt.target)) : undefined);
   const settingsXml = await text(findPart('settings') ?? '');
   const settings = settingsXml ? parseXml(settingsXml).documentElement : null;
-  { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; c.fe = !!settings?.getElementsByTagNameNS('*', 'useFELayout').length; }
+  { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; c.fe = !!settings?.getElementsByTagNameNS('*', 'useFELayout').length;
+    const sp = settings?.getElementsByTagNameNS('*', 'splitPgBreakAndParaMark')[0]; c.splitPg = c.compat < 15 && !!sp && onOff(sp) !== false; }
   { const dt = settings ? Array.from(settings.getElementsByTagNameNS('*', 'defaultTabStop'))[0] : undefined; const v = dt ? atn(dt, 'val') : undefined; if (v) c.defTab = v; }
   { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === 'POfficeTocSkip') : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) c.tocSkips = v; } catch { /* hỏng thì bỏ qua */ } }
   // ảnh → data URL
@@ -2143,7 +2177,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   // Word: không ghi giãn dòng = dòng đơn (1 × chiều cao tự nhiên của phông)
   // thụt dòng đầu, căn lề của Normal cũng là mặc định tài liệu (đoạn Normal không ghi riêng vẫn thụt/căn như Word)
   c.normal = { font: base['font-family'] ?? 'Times New Roman', size: parseFloat(base['font-size'] ?? '10'), before: parseFloat(np.css['margin-top'] ?? '0'), after: parseFloat(np.css['margin-bottom'] ?? '0'), lh: lhWord(lh) ?? 1,
-    ti: Math.max(0, parseFloat(np.css['text-indent'] ?? '0') || 0), align: np.css['text-align'] ?? 'left' };
+    ti: Math.max(0, parseFloat(np.css['text-indent'] ?? '0') || 0), align: np.css['text-align'] ?? 'left', kern: kernOn(base) };
 
   const doc = parseXml(docXml);
   const body = kid(doc.documentElement, 'body');
@@ -2151,6 +2185,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const b = new Builder(c);
   convertBlocks(c, Array.from(body?.children ?? []), b);
   const sect = kid(body, 'sectPr');
+  const lastCols = sect ? wrapCols(b, sect) : '';
   // thiết lập trang hiển thị: theo section đầu tiên; sectPr cuối giữ nguyên để ghi lại
   const firstSect = (body ? Array.from(body.getElementsByTagNameNS('*', 'sectPr')) : []).find((e) => e.parentElement?.localName === 'pPr') ?? sect;
   const setup = setupFrom(firstSect, settings);
@@ -2214,6 +2249,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     const frames = firstRd.find((r) => r.default.hdr.pn);
     if (frames?.default.hdr.pn) setup.pnPos = pnPosFrom(frames.default.hdr.pn, setup.diffOddEven ? frames.even.hdr.pn : undefined, pw, ph);
   }
+  if (lastCols) setup.rawCols = true;
   if (nS > 1) { setup.hfLink = secData[nS - 1].link; setup.pnLast = secData[nS - 1].pn; }
   const hf: HFAll = effs[nS - 1];
   // chữ ký lúc mở: không đổi thì khi lưu giữ nguyên sectPr gốc (tham chiếu tới phần đầu/chân trang gốc, kể cả ảnh, bảng)

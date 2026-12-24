@@ -73,7 +73,7 @@ export interface FnOpts { size: number; fmt: string; restart: 'page' | 'sect' | 
 
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
-  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string };
+  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; /** co cặp chữ theo mặc định tài liệu (w:kern) */ kern?: boolean };
   hasCover: boolean;
   numFmts: NumFmt[];
   fnOpts?: FnOpts;
