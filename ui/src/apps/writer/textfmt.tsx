@@ -452,6 +452,11 @@ export const headSel = (L: number, pre = '') => `${pre}:is(${L <= 3 ? `h${L}${L 
 /** Tất cả đề mục theo thứ tự tài liệu */
 export const HEAD_QUERY = 'h1:not(.title),h2,h3,[data-outline]';
 /** Cấp của đề mục (1–9) */
+/** chữ của đề mục đưa vào mục lục, ngăn Dẫn hướng: bỏ chữ ẩn và số chú thích cuối trang như Word */
+export const headText = (h: HTMLElement) => {
+  if (!h.querySelector('.hid, .fnref')) return h.textContent ?? '';
+  const c = h.cloneNode(true) as HTMLElement; c.querySelectorAll('.hid, .fnref').forEach((x) => x.remove()); return c.textContent ?? '';
+};
 export const headLevelOf = (h: HTMLElement) => (h.dataset.outline ? Math.max(1, Math.min(MAX_HEAD, +h.dataset.outline || 1)) : /^H\d$/.test(h.tagName) ? +h.tagName[1] : 1);
 const romanOf = (n: number) => { let r = ''; for (const [v, t] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as [number, string][]) while (n >= v) { r += t; n -= v; } return r || '0'; };
 const alphaOf = (n: number) => { let r = ''; while (n > 0) { n--; r = String.fromCharCode(65 + (n % 26)) + r; n = Math.floor(n / 26); } return r || '0'; };

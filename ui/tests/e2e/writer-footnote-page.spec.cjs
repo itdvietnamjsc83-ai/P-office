@@ -19,11 +19,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     }).filter(Boolean);
     // đáy dòng chữ thấp nhất của thân bài trên từng trang có chú thích
     const low = {};
+    const ovl = '.pg-ovl, .pg-gap'; // hàng/khoảng phủ của chia trang không phải chữ thân bài
     const tw = document.createTreeWalker(document.querySelector(`${H} .body-ed`), NodeFilter.SHOW_TEXT);
     for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-      if (!t.textContent.trim()) continue;
+      if (!t.textContent.trim() || t.parentElement.closest(ovl)) continue;
       const rg = document.createRange(); rg.selectNodeContents(t);
-      for (const c of rg.getClientRects()) { const p = pgOf(c.top); if (c.width > 0) low[p] = Math.max(low[p] ?? 0, c.bottom); }
+      for (const c of rg.getClientRects()) { const p = pgOf(c.top); if (c.width > 0) low[p] = Math.max(low[p] ?? -Infinity, c.bottom); }
     }
     return { refs, areas, low, pages: sheets.length, endList: !!document.querySelector(`${H} .body-flow > .footnotes`) };
   }, H);

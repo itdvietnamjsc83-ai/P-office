@@ -32,6 +32,7 @@ async function settle(page, ms = 320) {
 }
 
 const INV = () => {
+  const rg = document.createRange(); // một Range dùng chung: mỗi nút chữ một Range làm trình duyệt chậm hẳn ở tài liệu dài (mỗi lần sửa nút phải dò mọi Range)
   const flow = document.querySelector('.body-flow');
   const ed = document.querySelector('.body-ed');
   const sheetEls = [...document.querySelectorAll('.body-sec .sheet')];
@@ -54,7 +55,7 @@ const INV = () => {
   const tw = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
   for (let n; (n = tw.nextNode());) {
     if (!n.data.trim() || !isVis(n.parentElement)) continue;
-    const rg = document.createRange(); rg.selectNodeContents(n);
+    rg.selectNodeContents(n);
     for (const rc of rg.getClientRects()) if (rc.width > 0.5 && rc.height > 0.5) items.push({ top: rc.top, bottom: rc.bottom, el: n.parentElement });
   }
   ed.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li').forEach((p) => {
@@ -67,7 +68,7 @@ const INV = () => {
     const tw2 = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
     for (let n; (n = tw2.nextNode());) {
       if (!n.data.trim()) continue;
-      const rg = document.createRange(); rg.selectNodeContents(n);
+      rg.selectNodeContents(n);
       for (const rc of rg.getClientRects()) if (rc.width > 0.5 && rc.height > 0.5) items.push({ top: rc.top, bottom: rc.bottom, el: t, hdr: true });
     }
   });

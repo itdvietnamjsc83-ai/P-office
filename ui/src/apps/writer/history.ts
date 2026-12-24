@@ -20,9 +20,13 @@ const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/
 const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
 
+/** Bản sao để dọn: đặt ở một tài liệu tách rời. Gỡ nút khỏi bản sao cùng tài liệu buộc trình duyệt dò lại mọi Range còn sống của trang đang mở
+    (đo dòng tạo hàng nghìn Range, chờ dọn bộ nhớ) – 7.500 khoảng ngắt dòng mất tới 75 giây thay vì 20 ms */
+let away: Document | null = null;
+export const cloneAway = <T extends Element>(el: T): T => (away ??= document.implementation.createHTMLDocument('')).importNode(el, true) as T;
 /** Bản sao sạch của một khối: bỏ dấu vết phân trang và lớp chọn tạm thời */
 export function cleanClone(el: Element): Element {
-  const c = el.cloneNode(true) as Element;
+  const c = cloneAway(el);
   // khoảng ngắt dòng căn đều (layout.ts fixJustify) – không phải nội dung
   const jpa = new Set<Node>();
   c.querySelectorAll('span.jbk').forEach((x) => { if (x.parentNode) jpa.add(x.parentNode); x.replaceWith(...Array.from(x.childNodes)); });
@@ -42,7 +46,7 @@ export function cleanClone(el: Element): Element {
     if (x.hasAttribute?.('data-wsr')) x.removeAttribute('data-wsr'); // khúc chỉ có dấu cách (layout.ts markSpaceRuns)
     if (x.dataset?.push !== undefined) { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; }
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
-    if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); x.style.removeProperty('--mirm'); delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
+    if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); x.style.removeProperty('--mirm'); if (x.style.minWidth.startsWith('calc(')) x.style.minWidth = ''; delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
     if (x.dataset?.mirk !== undefined) delete x.dataset.mirk;
     if (x.dataset?.nb !== undefined && x.tagName !== 'TABLE') delete x.dataset.nb; // ô có đủ viền nhờ ô kề bên (layout.ts markCoveredEdges)
     if (x.dataset?.mb !== undefined) delete x.dataset.mb; // hàng có đường kẻ vẽ lại theo lề đối xứng (layout.ts mirrorBorders)
@@ -54,6 +58,7 @@ export function cleanClone(el: Element): Element {
     if (x.dataset?.hi !== undefined && x.classList?.contains('toc-row')) delete x.dataset.hi;
     if (x.style) {
       if (x.classList?.contains('brk')) x.style.height = '';
+      if (x.tagName === 'IMG') x.style.removeProperty('--ih'); // chiều cao co theo vùng chữ hẹp (layout.ts fitWideImages)
       // hình nổi: vị trí do placeShapes tính từ neo (data-anc) sau mỗi lần chia trang → không phải nội dung
       if (x.dataset?.anc !== undefined && x.dataset.pl !== undefined) { x.style.left = ''; x.style.top = ''; delete x.dataset.pl; }
       if (x.style.translate) x.style.translate = '';
@@ -244,6 +249,8 @@ export class DocHistory {
     this.onChange();
     return true;
   }
+  /** Phần ngoài vùng soạn thảo vừa đổi mà chưa thành bước nào → chốt */
+  commitAux() { if (this.cur && !this.restoring && this.aux.get().some((v, i) => v !== this.cur!.aux[i])) this.commit(); }
   private kind = '';
   private word = false;
   /** Trước khi gõ cụm chữ mới: chốt thay đổi chưa ghi và nhớ vị trí bắt đầu gõ. Gõ chữ và xóa chữ là hai cụm riêng như Word. */

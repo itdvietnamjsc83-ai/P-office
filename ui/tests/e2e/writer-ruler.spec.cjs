@@ -11,7 +11,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     ed.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await page.waitForTimeout(300);
-  const caret = async (id) => { await page.evaluate((id) => { const p = document.getElementById(id); const r = document.createRange(); r.setStart(p.firstChild, 2); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); p.closest('[contenteditable="true"]').focus(); }, id); await page.waitForTimeout(80); };
+  const caret = async (id) => { await page.evaluate((id) => { const p = document.getElementById(id); const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n = w.nextNode(); while (n && n.length < 2) n = w.nextNode(); /* dòng căn đều được bọc span: nút chữ đầu có thể rỗng */ const r = document.createRange(); r.setStart(n, 2); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); p.closest('[contenteditable="true"]').focus(); }, id); await page.waitForTimeout(80); };
   const zNow = () => page.$eval('.doc', (d) => d.getBoundingClientRect().width / d.offsetWidth);
   const z = await zNow();
   const CM = (96 / 2.54) * z; // 1 cm trên màn hình
