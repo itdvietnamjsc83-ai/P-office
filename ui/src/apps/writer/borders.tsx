@@ -1,3 +1,4 @@
+import { artSig } from './pgborders';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
 
@@ -68,11 +69,12 @@ const PT = 96 / 72;
 
 /* ---------- Kiểu nét: danh sách nét song song, tính từ mép ngoài vào trong ---------- */
 type Stroke = { d: number; w: number; dash?: string; cap?: 'butt' | 'round' | 'square'; tone?: 'light' | 'dark' | 'outer' | 'inner'; wave?: boolean };
-function strokesFor(style: LineStyle, wPt: number): { list: Stroke[]; total: number } {
-  const w = Math.max(0.6, wPt * PT);
-  const thin = Math.max(0.8, w * 0.45);
-  const thick = Math.max(2.4, w * 1.6);
-  const gap = (k: number) => Math.max(1.2, thin * k);
+/* Kích thước nét ghép của Word, đo trên bản in PDF (viền trang sz 18 = 2,25 pt: nét dày 3 px, khe 1,5 px, nét mảnh 1,5 px):
+   w:sz là bề dày nét DÀY; khe vừa = nửa nét dày, nét mảnh = nửa nét dày; khe nhỏ: khe và nét mảnh cố định 0,75 pt; khe lớn: nét dày 1,5 pt,
+   nét mảnh 0,75 pt, khe = w:sz. Nét đôi/ba: mỗi nét và mỗi khe đều bằng w:sz. k: tỉ lệ (hình thu nhỏ; giữ bề dày tối thiểu cho dễ nhìn) */
+function strokesFor(style: LineStyle, wPt: number, k = 1): { list: Stroke[]; total: number } {
+  const w = Math.max(0.6, wPt * PT), min = k < 1 ? 0.7 : 0.5, px = (pt: number) => Math.max(min, pt * PT * k);
+  const half = Math.max(min, w / 2), t75 = px(0.75), t15 = k < 1 ? Math.max(1.4, px(1.5)) : px(1.5), W1 = k < 1 ? Math.max(1.4, w) : w;
   const stack = (ws: number[], gaps: number[]): Stroke[] => {
     let d = 0;
     return ws.map((x, i) => {
@@ -89,17 +91,17 @@ function strokesFor(style: LineStyle, wPt: number): { list: Stroke[]; total: num
     case 'dashed': list = [{ d: w / 2, w, dash: `${w * 6 + 5} ${w * 3 + 3}`, cap: 'butt' }]; break;
     case 'dashDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
     case 'dashDotDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
-    case 'double': list = stack([w, w], [Math.max(2, w * 1.5)]); break;
-    case 'triple': list = stack([w, w, w], [Math.max(1.6, w), Math.max(1.6, w)]); break;
-    case 'thickThinS': list = stack([thick, thin], [gap(1)]); break;
-    case 'thinThickS': list = stack([thin, thick], [gap(1)]); break;
-    case 'thinThickThinS': list = stack([thin, thick, thin], [gap(1), gap(1)]); break;
-    case 'thickThinM': list = stack([thick, thin], [gap(2.6)]); break;
-    case 'thinThickM': list = stack([thin, thick], [gap(2.6)]); break;
-    case 'thinThickThinM': list = stack([thin, thick, thin], [gap(2.6), gap(2.6)]); break;
-    case 'thickThinL': list = stack([thick, thin], [gap(5)]); break;
-    case 'thinThickL': list = stack([thin, thick], [gap(5)]); break;
-    case 'thinThickThinL': list = stack([thin, thick, thin], [gap(5), gap(5)]); break;
+    case 'double': list = stack([w, w], [Math.max(k < 1 ? 1 : 0.6, w)]); break;
+    case 'triple': list = stack([w, w, w], [Math.max(k < 1 ? 1 : 0.6, w), Math.max(k < 1 ? 1 : 0.6, w)]); break;
+    case 'thickThinS': list = stack([W1, t75], [t75]); break;
+    case 'thinThickS': list = stack([t75, W1], [t75]); break;
+    case 'thinThickThinS': list = stack([t75, W1, t75], [t75, t75]); break;
+    case 'thickThinM': list = stack([W1, half], [half]); break;
+    case 'thinThickM': list = stack([half, W1], [half]); break;
+    case 'thinThickThinM': list = stack([half, W1, half], [half, half]); break;
+    case 'thickThinL': list = stack([t15, t75], [W1]); break;
+    case 'thinThickL': list = stack([t75, t15], [W1]); break;
+    case 'thinThickThinL': list = stack([t75, t15, t75], [W1, W1]); break;
     case 'wave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.7), wave: true }]; break;
     case 'doubleWave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.6), wave: true }, { d: w * 1.5 + 2 + Math.max(3, w * 2.2), w: Math.max(0.8, w * 0.6), wave: true }]; break;
     case 'dashStroked': list = [{ d: w, w: w * 2, dash: `${w * 1.2 + 1} ${w * 1.2 + 1}`, cap: 'butt' }]; break;
@@ -180,6 +182,14 @@ export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
 ];
 
 /* ---------- Vẽ ---------- */
+/** Họa tiết Word chỉ gồm các vạch thẳng: [vị trí, bề dày] theo phần của bề rộng dải (w:sz pt), từ mép ngoài vào trong – đo trên bản in PDF */
+const ART_BANDS: Record<string, [number, number][]> = { basicWideInline: [[0, 0.06], [0.39, 0.61]], basicWideOutline: [[0, 0.61], [0.94, 0.06]] };
+const frameStrokes = (b: PageBorder, k: number): { list: Stroke[]; total: number } => {
+  const band = b.wordArt && b.wordArt.sig === artSig(b) ? ART_BANDS[b.wordArt.val] : undefined;
+  if (!band) return strokesFor(b.line, b.width * k, k);
+  const T = b.wordArt!.sz * PT * k;
+  return { list: band.map(([d, w]) => ({ d: (d + w / 2) * T, w: Math.max(0.35, w * T), cap: 'square' as const })), total: T };
+};
 export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t: number; r: number; b: number; l: number }; scale?: number }) {
   const { b, w: W, h: H } = p;
   if (b.setting === 'none') return null;
@@ -187,7 +197,7 @@ export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t:
   const off = (sd: 't' | 'r' | 'b' | 'l') => (b.offsets ? b.offsets[sd] : b.offset) * PT * k;
   const sides = b.setting === 'custom' ? b.sides : { t: true, r: true, b: true, l: true };
   // bề dày khung: đo từ chữ thì khoảng cách tính tới mép TRONG của khung (như Word), đo từ mép giấy tính tới mép ngoài
-  const thick = b.art ? Math.max(6, b.artWidth * PT * k) : strokesFor(b.line, b.width * k).total;
+  const thick = b.art ? Math.max(6, b.artWidth * PT * k) : frameStrokes(b, k).total;
   const ins =
     b.measure === 'edge'
       ? { t: off('t'), r: off('r'), b: off('b'), l: off('l') }
@@ -220,7 +230,7 @@ export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t:
       );
     }
   } else {
-    const { list, total } = strokesFor(b.line, b.width * k);
+    const { list, total } = frameStrokes(b, k);
     const light = shade(col, 0.55), dark = shade(col, -0.35);
     list.forEach((st, i) => {
       const toneCol = (side: 't' | 'r' | 'b' | 'l') => {

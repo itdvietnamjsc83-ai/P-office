@@ -188,7 +188,7 @@ export function TablePropsDialog(p: {
     if (JSON.stringify(m0) !== JSON.stringify(tv.cm)) {
       t.dataset.cm = [tv.cm.t, tv.cm.l, tv.cm.b, tv.cm.r].map(cmToTw).join(',');
       const pt = (cm: number) => `${r2(cm * PT_CM)}pt`, lr = (cm: number, d = '') => (cm ? `max(0px, ${pt(cm)} - .5px${d})` : '0pt');
-      st.setProperty('--cm', `${pt(tv.cm.t)} ${lr(tv.cm.r, ' + .03px')} ${pt(tv.cm.b)} ${lr(tv.cm.l)}`);
+      st.removeProperty('--cme'); if (tv.cm.l || tv.cm.r) st.removeProperty('--zr'); st.setProperty('--cm', `${pt(tv.cm.t)} ${lr(tv.cm.r, ' + .03px')} ${pt(tv.cm.b)} ${lr(tv.cm.l)}`);
     }
     if (tv.spOn && tv.sp > 0) { st.borderCollapse = 'separate'; st.borderSpacing = `${r2(tv.sp * PT_CM)}pt`; }
     else { st.borderSpacing = ''; if (st.borderCollapse === 'separate') st.borderCollapse = 'collapse'; }

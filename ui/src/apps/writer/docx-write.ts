@@ -1348,7 +1348,10 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   if (c.fnUsed) {
     const fnChanged = !m.fnOrig || JSON.stringify(m.footnotes) !== JSON.stringify(m.fnOrig) || !zip.file('word/footnotes.xml');
     if (fnChanged) {
-      const notes = Array.from({ length: c.fnUsed }, (_, i) => `<w:footnote w:id="${i + 1}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>${runXml(' ' + (m.footnotes[i] ?? ''), {})}</w:p></w:footnote>`).join('');
+      const notes = Array.from({ length: c.fnUsed }, (_, i) => { // "()" ở đầu: số tự động nằm giữa hai dấu ngoặc
+        const tx = m.footnotes[i] ?? '', par = tx.startsWith('()'), sup = (t: string) => (par ? `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>${t}</w:t></w:r>` : '');
+        return `<w:footnote w:id="${i + 1}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>${sup('(')}<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>${sup(')')}${runXml(par ? tx.slice(2) : ' ' + tx, {})}</w:p></w:footnote>`;
+      }).join('');
       c.parts['word/footnotes.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:footnotes ${NS_DECL}><w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${notes}</w:footnotes>`;
     }
     addRel(c, REL('footnotes'), 'footnotes.xml');

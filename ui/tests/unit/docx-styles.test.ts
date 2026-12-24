@@ -163,7 +163,7 @@ print(json.dumps({'styles': [p.style.style_id for p in d.paragraphs], 'ilvl': re
     const base = HEAD_NUMS.find((h) => h.id === 'roman-dec')!;
     const spec = { ...base, id: 'custom', lv: base.lv.map((l, i) => (i === 0 ? { ...l, at: 0, gap: 1.27 } : i === 1 ? { ...l, at: 0.63, gap: 1 } : l)) };
     const hc = headNumCss(spec);
-    expect(hc).toMatch(/h1:not\(\.title\)[^{]*\)\[data-hn\]::before\{content:attr\(data-hn\)[^}]*min-width:1.27cm/);
+    expect(hc).toMatch(/h1:not\(\.title\)[^{]*\)\[data-hn\]::before\{content:attr\(data-hn\)[^}]*min-width:var\(--hnt, 1.27cm\)/);
     expect(hc).toMatch(/h2:not\(\[data-outline\]\)[^{]*\)\{margin-left:1.63cm;text-indent:-1cm\}/);
     expect(hc).toMatch(/h3:not\(\[data-outline\]\)[^{]*\)\[data-hn\]::before\{content:[^}]*"\\00a0"\}/); // cấp chưa đặt: một khoảng trắng như cũ
     const m: DocxModel = {

@@ -9,7 +9,8 @@ export type StyleFont = {
   family?: string; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; spacing?: number;
   caps?: boolean; smallCaps?: boolean; strike?: boolean; shadow?: boolean;
 };
-export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'left'; style: 'solid' | 'double' | 'dashed' | 'dotted'; width: number; color: string };
+export type StyleBorder = { sides: 'box' | 'top' | 'bottom' | 'topbottom' | 'left'; style: 'solid' | 'double' | 'dashed' | 'dotted'; width: number; color: string;
+  /** khoảng cách chữ – viền trên, dưới (pt, w:space); không có = 1 */ sp?: [number, number] };
 /** Đánh số/dấu đầu dòng gắn với kiểu (như Format › Numbering của Word) */
 export type StyleNum = { kind: 'bullet' | 'number'; sym?: string;
   /** dấu đầu dòng dùng phông Symbol (mặc định của Word): phông cao hơn Times nên dòng đầu đoạn cao thêm */ tall?: boolean; fmt?: string; before?: string; after?: string; start?: number;
@@ -17,6 +18,8 @@ export type StyleNum = { kind: 'bullet' | 'number'; sym?: string;
   list?: string; lvl?: number; text?: string; lv?: (NumLv | undefined)[];
   /** căn số như w:lvlJc của Word: phải = số kết thúc tại vị trí dòng đầu, giữa = số nằm giữa vị trí đó (không ghi = trái) */
   jc?: 'right' | 'center';
+  /** sau số là dấu cách ('space') hay không có gì ('nothing') – w:suff của Word; không ghi = dấu tab */
+  suff?: 'space' | 'nothing';
   /** số danh sách (w:numId) của kiểu trong tệp đang mở và dấu của định nghĩa lúc đọc (numKey): đánh số chưa sửa thì khi lưu vẫn trỏ đúng danh sách đó */
   nid?: string; sig?: string };
 /** Dấu của một định nghĩa đánh số (không tính nid, sig) */
@@ -135,8 +138,8 @@ const paraDecl = (p: StylePara): string[] => {
     const b = p.border, v = `${b.width}pt ${b.style} ${b.color}`;
     const sides = b.sides === 'box' ? ['top', 'right', 'bottom', 'left'] : b.sides === 'topbottom' ? ['top', 'bottom'] : [b.sides];
     for (const s of sides) d.push(`border-${s}:${v}`);
-    if (sides.includes('top')) d.push('padding-top:1pt');
-    if (sides.includes('bottom')) d.push('padding-bottom:1pt');
+    if (sides.includes('top')) d.push(`padding-top:${b.sp?.[0] ?? 1}pt`);
+    if (sides.includes('bottom')) d.push(`padding-bottom:${b.sp?.[1] ?? 1}pt`);
     if (sides.includes('right')) d.push('padding-right:4pt');
   }
   if (p.shade === null) d.push('background-color:transparent'); else if (p.shade) d.push(`background-color:${p.shade}`);
@@ -210,8 +213,9 @@ export function styleCss(user: StyleDef[]): string {
   const out: string[] = [];
   const counters: string[] = [];
   /** ô số/dấu đầu đoạn: căn trái – ô rộng bằng thụt treo; căn phải/giữa – ô rộng 0, số tràn sang trái (hoặc hai bên), sau ô cách một thụt treo */
-  const numBox = (hang: string, jc?: string) => (jc
+  const numBox = (hang: string, jc?: string, suff?: 'space' | 'nothing') => (jc
     ? `display:inline-flex;justify-content:${jc === 'right' ? 'flex-end' : 'center'};width:0;min-width:0;white-space:pre;margin-right:var(--hang,${hang === '0px' ? '.4em' : hang});text-indent:0`
+    : suff ? `display:inline-block;margin-right:var(--hgap,${suff === 'space' ? '.25em' : '0px'});text-indent:0`
     : `display:inline-block;min-width:var(--hang,${hang});margin-right:var(--hgap,${hang === '0px' ? '.4em' : '0px'});text-indent:0`);
   const numRule = (sel: string, id: string, p: StylePara, own = false) => {
     if (!p.num) return;
@@ -226,14 +230,14 @@ export function styleCss(user: StyleDef[]): string {
     }
     if (p.num.kind === 'number' && (p.num.list !== undefined || own)) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
       const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);${numBox(hang, p.num.jc)}}`);
+      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);${numBox(hang, p.num.jc, p.num.suff)}}`);
       return;
     }
     const c = 'ps-' + cssId(id);
     counters.push(`${c} ${(p.num.start ?? 1) - 1}`);
     // dấu/số rộng bằng khoảng thụt treo → chữ bắt đầu đúng ở lề trái (vị trí chữ); đoạn chỉnh riêng vị trí dấu/chữ đặt --hang
     const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-    out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};${numBox(hang, p.num.jc)}}`);
+    out.push(`${R} ${sel}:not(li,[data-nonum]){counter-increment:${c}}`, `${R} ${sel}:not(li,[data-nonum])::before{content:${numContent(p.num, c)};${numBox(hang, p.num.jc, p.num.suff)}}`);
     if (p.num.tall) out.push(`${R} ${sel}:not(li,[data-nonum],[data-nlvl]){padding-top:${(0.0675 * (effective(id, all)?.para.ls ?? 1.1)).toFixed(4)}em}`);
   };
   for (const s of all) {

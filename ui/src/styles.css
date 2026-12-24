@@ -213,7 +213,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 /* Đoạn chỉ có ảnh nội dòng (docx-read đặt vertical-align:bottom), giãn dòng bội số: dòng của Word = chiều cao ảnh + phần giãn thêm của
    bội số tính theo chữ ((bội số − 1) × dòng đơn), ảnh nằm phía trên. Đo trên PDF Word: BC KTKT bội số 1,15 cỡ 13 dư 3,0 px (3 ảnh),
    BCĐXCT bội số 1,2 cỡ 13 dư 4,1 px; giãn dòng đơn thì dòng đúng bằng ảnh */
-.ed :is(p, li):not([data-lr]) img:is([style*="vertical-align:bottom"], [style*="vertical-align: bottom"]) { margin-bottom: max(0px, calc(1lh - var(--lhf, 1.15) * 1em)); }
+.ed :is(p, li):not([data-lr]) :is(img, .kobj):is([style*="vertical-align:bottom"], [style*="vertical-align: bottom"]) { margin-bottom: max(0px, calc(1lh - var(--lhf, 1.15) * 1em)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * 1lh - var(--lN)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
 .ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
@@ -657,7 +657,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .page-frame-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .frame-svg { position: absolute; inset: 0; overflow: visible; }
 .page.cover > .ed { position: relative; z-index: 2; }
-.hf { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font: var(--hfsz, 10pt) var(--bfont, 'Times New Roman'), serif; color: var(--hfc, #475569); pointer-events: auto; min-height: 16px; align-items: end; }
+.hf { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font: var(--hfsz, 10pt) var(--bfont, 'Times New Roman'), serif; color: var(--hfc, #475569); pointer-events: auto; min-height: 16px; align-items: end; font-kerning: none; }
 .hf.ftr { align-items: start; }
 .hf .slot { outline: none; white-space: pre-wrap; min-width: 10px; }
 /* chỉ số trên/dưới không làm cao dòng (Word giữ khoảng cách dòng như dòng thường).
@@ -1017,12 +1017,9 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .hnum .body-ed h1::before, .hnum .body-ed h2::before, .hnum .body-ed h3::before { margin-right: 2px; }
 /* đề mục/đoạn đánh số còn rỗng: số thả nổi → con trỏ nháy ngay sau số (bấm chuột sau số cũng vào đúng chỗ) như Word */
 .ed [data-blank]::before { float: left; margin-left: var(--bti, 0px); }
-/* co khoảng trắng dòng căn đều như Word 2013+ (layout.ts markJustify) */
-.ed [data-jw], .ed [data-jw] * { word-spacing: var(--jws, normal); } /* --jws = −0,125ch: ch tính theo phông từng chữ (dấu cách TNR/Arial = ½ chữ số 0) */
-/* chữ cuối dòng Word không giữ lại (layout.ts fixJustify): dấu cách trước chữ đó rất rộng → trình duyệt ngắt dòng tại đó */
-.ed [data-jw] span.jbk { word-spacing: 3000px; }
-.ed [data-jw] span.jbh::after { content: ' '; } /* chỗ ngắt sau gạch nối: dấu cách sinh bằng CSS, không nằm trong chữ của tài liệu */
-.ed .jw-off .toc-row[data-jw], .ed .jw-off .toc-row[data-jw] *, .ed .jw-off.toc-row[data-jw], .ed .jw-off.toc-row[data-jw] * { word-spacing: normal; } /* lúc đo dòng mục lục ở khoảng cách chữ tự nhiên (markJustify) */
+/* dòng căn đều Word 2013+ co khoảng trắng để giữ thêm một chữ (layout.ts fixJustify): đúng khúc chữ của dòng đó nằm trong span.jbk có
+   word-spacing âm vừa đủ; các dòng khác và dòng cuối đoạn giữ khoảng trắng tự nhiên. Lúc đo dòng mục lục thì tắt */
+.ed .jw-off span.jbk, .ed .jw-off.toc-row span.jbk { word-spacing: normal !important; }
 .ed [data-blank] { text-indent: 0 !important; }
 .fd-top { display: grid; grid-template-columns: 1.6fr 1fr 0.7fr; gap: 10px; margin: 8px 0 10px; }
 .fd-col { display: flex; flex-direction: column; gap: 4px; }
@@ -1341,6 +1338,9 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
+.ed table[data-cm][data-wdx][style*="--cme"] > tbody > tr > :is(td, th):last-child { padding: var(--cme); }
+/* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; --mr0 = thụt phải của chính đoạn (layout.ts cellRoom) */
+.ed table[style*="--zr"] > tbody > tr > :is(td, th):not([style*="padding"]) > p:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }
 /* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96) */
 .ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
 .ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:last-of-type:not(:has(~ :is(table, ul, ol))) { margin-bottom: 0 !important; }
@@ -1529,6 +1529,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed ul[data-bu] > li, .ed ul.bu-lv li { position: relative; }
 .ed ul[data-buf="symbol"] > li { padding-top: 0.0675em; } /* dòng đầu cao hơn theo phông Symbol của dấu đầu dòng (Word) */
 .ed ul[data-buf="symbol"] > li::before { margin-top: 0.0675em; }
+.ed ul[data-buf="calibri"] > li { padding-top: 0.019em; }
+.ed ul[data-buf="calibri"] > li::before { margin-top: 0.019em; }
 .ed ul.bu-lv > li::before { content: var(--bu1, "•"); }
 .ed ul.bu-lv ul > li::before { content: var(--bu2, "◦"); }
 .ed ul.bu-lv ul ul > li::before { content: var(--bu3, "▪"); }
@@ -2088,10 +2090,16 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .draw-tbl-prev.line { border-width: 1px 0 0 1px; }
 /* Phương trình (L8): khung như Word – nền xanh nhạt khi đang sửa; Hiển thị = một dòng riêng căn giữa (data-jc trái/phải) */
 .ed .eq { display: inline-block; padding: 0 2px; border-radius: 2px; cursor: default; vertical-align: middle; font-style: normal; text-indent: 0; }
-.ed .eq math, .eq-prev math { font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'Times New Roman', serif; font-size: 1.08em; }
+.ed .eq math, .eq-prev math { font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'Times New Roman', serif; font-size: 1em; }
+.ed .eq mtext, .eq-prev mtext { font-family: var(--bfont, 'Times New Roman'), serif; }
 .ed .eq.disp { display: block; text-align: center; margin: 2px 0; }
 .ed .eq.disp[data-jc='left'] { text-align: left; }
 .ed .eq.disp[data-jc='right'] { text-align: right; }
+/* tổng, tích… có cận trên/dưới: Word dành khoảng 3,24 lần cỡ chữ (đo trên PDF). Máy không có phông toán thì trình duyệt vẽ dấu ∑ nhỏ, dòng thấp
+   hơn → đặt sẵn chiều cao để phần sau không dồn lên */
+.ed .eq.disp:has(munderover) { display: grid; min-height: 3.24em; align-content: center; justify-items: center; }
+.ed .eq.disp[data-jc='left']:has(munderover) { justify-items: start; }
+.ed .eq.disp[data-jc='right']:has(munderover) { justify-items: end; }
 .ed .eq:hover { background: rgba(60, 129, 181, 0.07); }
 .ed .eq.eq-on { background: rgba(60, 129, 181, 0.12); outline: 1px solid #9dbcd8; }
 .ed .eq .eq-ph { color: #6b7280; font-style: italic; }
@@ -2426,7 +2434,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .ed td > p[data-hmz], .ed th > p[data-hmz] { height: 0; min-height: 0; margin: 0 !important; padding: 0; overflow: hidden; line-height: 0 !important; }
 
 /* Chú thích cuối trang ở chân từng trang (như Word): vạch ngăn dài 2 inch + chú thích cỡ Footnote Text, giãn dòng đơn */
-.fn-area { position: absolute; pointer-events: auto; font-family: var(--bfont, 'Times New Roman'), serif; color: #000; }
+.fn-area { font-kerning: none; position: absolute; pointer-events: auto; font-family: var(--bfont, 'Times New Roman'), serif; color: #000; }
 .fn-area.fn-meas { visibility: hidden; pointer-events: none; left: -99999px; top: 0; }
 .fn-sep { position: relative; }
 .fn-sep::after { content: ''; position: absolute; left: 0; top: 50%; width: min(2in, 100%); border-top: 0.75pt solid #000; }

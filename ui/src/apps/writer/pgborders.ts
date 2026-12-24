@@ -43,9 +43,13 @@ const ART_AS_ART: Record<string, string> = {
 /** Họa tiết riêng của P.Office → họa tiết Word gần nhất khi lưu */
 const ART_TO_WORD: Record<string, string> = { sao: 'stars', tim: 'hearts', hoa: 'flowersDaisies', hoamai: 'flowersDaisies', sen: 'flowersTiny', la: 'vine', cham: 'confettiDots', thoi: 'diamondsGray', rangcua: 'sawtooth', xich: 'chainLink', trongdong: 'sun', song: 'waveline', may: 'twistedLines1', meander: 'weavingAngles' };
 
+/* Nét ghép dày–mảnh: tên của Word tính theo CHIỀU TỪ PHẢI SANG TRÁI / TỪ DƯỚI LÊN TRÊN – cạnh trên/trái ghi thinThick… và cạnh dưới/phải ghi
+   thickThin… đều là nét DÀY ở ngoài (đo trên bản in PDF). LineStyle của P.Office gọi theo thứ tự từ mép ngoài vào trong */
+const flipPair = (v: string) => (/^thickThin(?!Thick)/.test(v) ? v.replace('thickThin', 'thinThick') : /^thinThick(?!Thin)/.test(v) ? v.replace('thinThick', 'thickThin') : v);
+
 const attr = (el: Element | null, name: string) => el?.getAttributeNS(W_NS, name) ?? el?.getAttribute('w:' + name) ?? null;
 
-const artSig = (b: PageBorder) => `${b.line}|${b.width}|${b.art}|${b.artWidth}`;
+export const artSig = (b: PageBorder) => `${b.line}|${b.width}|${b.art}|${b.artWidth}`;
 
 export const isLineVal = (v: string) => v in LINE_FROM_WORD;
 
@@ -71,7 +75,7 @@ export function readPgBorders(pg: Element | null | undefined): PageBorder | null
     measure: offsetFrom, offset: offsets.t, offsets, pages: disp === 'firstPage' ? 'first' : disp === 'notFirstPage' ? 'notFirst' : 'all',
   };
   if (val in LINE_FROM_WORD) {
-    b.line = LINE_FROM_WORD[val];
+    b.line = LINE_FROM_WORD[present[0] === 't' || present[0] === 'l' ? flipPair(val) : val];
     if (val === 'thick') b.width = Math.max(b.width, 2.25);
   } else if (val in ART_AS_ART) {
     b.art = ART_AS_ART[val]; b.wordArt = { val, sz, sig: artSig(b) };
@@ -104,7 +108,7 @@ export function pgBordersXml(b: PageBorder | undefined | null): string {
   const shadow = b.setting === 'shadow' ? ' w:shadow="1"' : '';
   const disp = b.pages === 'first' ? ' w:display="firstPage"' : b.pages === 'notFirst' ? ' w:display="notFirstPage"' : '';
   const from = b.measure === 'edge' ? ' w:offsetFrom="page"' : '';
-  const one = (sd: Side) => (sides[sd] ? `<w:${SIDE_TAG[sd]} w:val="${val}" w:sz="${sz}" w:space="${off(sd)}" w:color="${col}"${shadow}/>` : '');
+  const one = (sd: Side) => (sides[sd] ? `<w:${SIDE_TAG[sd]} w:val="${sd === 't' || sd === 'l' ? flipPair(val) : val}" w:sz="${sz}" w:space="${off(sd)}" w:color="${col}"${shadow}/>` : '');
   return `<w:pgBorders${disp}${from}>${one('t')}${one('l')}${one('b')}${one('r')}</w:pgBorders>`;
 }
 

@@ -223,7 +223,7 @@ export function toMathML(m: M): string {
       case 'n': return `<mn>${ex(x.v)}</mn>`;
       case 'i': return x.v === PH ? `<mi class="ph" mathvariant="normal">${PH}</mi>` : `<mi>${ex(x.v)}</mi>`;
       case 'o': return x.v === ' ' ? '<mspace width="0.25em"/>' : x.v ? `<mo>${ex(x.v)}</mo>` : '';
-      case 'tx': return `<mtext>${ex(x.v)}</mtext>`;
+      case 'tx': return `<mtext>${ex(x.v.replace(/^ | $/g, '\u00a0'))}</mtext>`;
       case 'frac': return `<mfrac${x.nobar ? ' linethickness="0"' : ''}>${r(x.a)}${r(x.b)}</mfrac>`;
       case 'scr': return x.sub && x.sup ? `<msubsup>${r(x.base)}${r(x.sub)}${r(x.sup)}</msubsup>` : x.sub ? `<msub>${r(x.base)}${r(x.sub)}</msub>` : `<msup>${r(x.base)}${r(x.sup!)}</msup>`;
       case 'rad': return x.deg ? `<mroot>${r(x.e)}${r(x.deg)}</mroot>` : `<msqrt>${r(x.e)}</msqrt>`;
@@ -253,7 +253,7 @@ export function toOmml(m: M): string {
     switch (x.t) {
       case 'row': return x.k.map(o).join('');
       case 'n': case 'i': case 'o': return x.v ? run(x.v === PH ? PH : x.v) : '';
-      case 'tx': return run(x.v, true);
+      case 'tx': return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${ex(x.v)}</m:t></m:r>`;
       case 'frac': return `<m:f>${x.nobar ? '<m:fPr><m:type m:val="noBar"/></m:fPr>' : ''}<m:num>${o(x.a)}</m:num><m:den>${o(x.b)}</m:den></m:f>`;
       case 'scr': return x.sub && x.sup ? `<m:sSubSup>${e(x.base)}<m:sub>${o(x.sub)}</m:sub><m:sup>${o(x.sup)}</m:sup></m:sSubSup>` : x.sub ? `<m:sSub>${e(x.base)}<m:sub>${o(x.sub)}</m:sub></m:sSub>` : `<m:sSup>${e(x.base)}<m:sup>${o(x.sup!)}</m:sup></m:sSup>`;
       case 'rad': return x.deg ? `<m:rad><m:deg>${o(x.deg)}</m:deg>${e(x.e)}</m:rad>` : `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/>${e(x.e)}</m:rad>`;
@@ -277,10 +277,16 @@ export function fromOmml(el: Element): M {
   const ln = (n: Element) => n.localName;
   const kid = (n: Element | null | undefined, name: string) => (n ? Array.from(n.children).find((k) => ln(k) === name) ?? null : null);
   const val = (n: Element | null) => n?.getAttribute('m:val') ?? n?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/math', 'val') ?? null;
+  /** Chỉ số dưới/trên của run (w:rPr/w:vertAlign) */
+  const vert = (n: Element) => { const v = Array.from(n.children).filter((k) => ln(k) === 'rPr').map((r) => kid(r, 'vertAlign')).find(Boolean)?.getAttribute('w:val') ?? ''; return v === 'subscript' ? 'sub' : v === 'superscript' ? 'sup' : ''; };
   const list = (n: Element | null): M => {
     if (!n) return { t: 'row', k: [] };
     const k: M[] = [];
-    for (const c of Array.from(n.children)) k.push(...one(c));
+    for (const c of Array.from(n.children)) {
+      const va = ln(c) === 'r' && kid(kid(c, 'rPr'), 'nor') ? vert(c) : '', x = one(c), prev = k[k.length - 1];
+      // chữ thường (m:nor) đặt Chỉ số dưới/trên bằng định dạng chữ: gắn vào phần chữ đứng trước như chỉ số của công thức
+      if (va && x.length && prev) { k.pop(); k.push({ t: 'scr', base: prev, [va]: x.length === 1 ? x[0] : { t: 'row', k: x } } as M); } else k.push(...x);
+    }
     return k.length === 1 ? k[0] : { t: 'row', k };
   };
   const toks = (s: string, plain: boolean): M[] => {
@@ -295,7 +301,9 @@ export function fromOmml(el: Element): M {
   const one = (n: Element): M[] => {
     switch (ln(n)) {
       case 'oMathPara': case 'oMath': case 'e': case 'num': case 'den': case 'sub': case 'sup': case 'deg': case 'lim': case 'fName': return [list(n)];
-      case 'r': { const t = Array.from(n.children).filter((c) => ln(c) === 't').map((c) => c.textContent ?? '').join(''); const plain = val(kid(kid(n, 'rPr'), 'sty')) === 'p' || !!kid(kid(n, 'rPr'), 'nor'); return toks(t, plain); }
+      case 'r': { const t = Array.from(n.children).filter((c) => ln(c) === 't').map((c) => c.textContent ?? '').join(''); // m:nor = chữ thường nằm trong công thức ("Tỷ lệ sở hữu vốn = "): giữ nguyên cả câu với dấu cách, chữ đứng, phông của tài liệu
+        if (t && kid(kid(n, 'rPr'), 'nor') && !isFn(t) && !t.includes('"')) return [{ t: 'tx', v: t }];
+        const plain = val(kid(kid(n, 'rPr'), 'sty')) === 'p' || !!kid(kid(n, 'rPr'), 'nor'); return toks(t, plain); }
       case 'f': return [{ t: 'frac', a: list(kid(n, 'num')), b: list(kid(n, 'den')), ...(val(kid(kid(n, 'fPr'), 'type')) === 'noBar' ? { nobar: true } : {}) }];
       case 'sSup': return [{ t: 'scr', base: list(kid(n, 'e')), sup: list(kid(n, 'sup')) }];
       case 'sSub': return [{ t: 'scr', base: list(kid(n, 'e')), sub: list(kid(n, 'sub')) }];
