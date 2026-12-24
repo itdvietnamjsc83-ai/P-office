@@ -765,8 +765,45 @@ const LAST = new WeakMap<HTMLElement, { start: Map<HTMLElement, number>; n: numb
 export const lastSecStarts = (ed: HTMLElement): SecStart[] => LAST.get(ed)?.starts ?? [{ pg: 0, sec: 0 }];
 /** dòng của Word cao hơn dòng của trình duyệt ~0,01 px (đo trên PDF Word): độ dồn theo px tính từ lề trên – chỉ dùng cho dòng trong ô bảng */
 const W_DRIFT = 0.0006;
-/** phần dồn tối đa tính theo số hàng của bảng đã nằm trên trang (px mỗi hàng) – xem splitRow */
-const ROW_DRIFT = 0.12;
+/** chiều cao dòng (px) theo chính chữ trong đoạn: thẻ đoạn có thể mang cỡ nhỏ hơn chữ của nó */
+function textLh(el: HTMLElement): number {
+  let lh = parseFloat(getComputedStyle(el).lineHeight) || 0, last: HTMLElement | null = null;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const pe = t.parentElement!; if (pe === last) continue; last = pe;
+    if (!pe.closest('sup, sub, .pg-gap, .hid')) lh = Math.max(lh, parseFloat(getComputedStyle(pe).lineHeight) || 0);
+  }
+  return lh;
+}
+/** Phần trình duyệt làm tròn cụt chiều cao dòng (đơn vị 1/64 px): số px mà các dòng của đoạn el thấp hơn chiều cao đúng (số dòng × line-height).
+ *  Word cộng chiều cao đúng, nên tới cuối trang dòng của Word thấp hơn 0,3–0,9 px so với chỗ trình duyệt đặt. */
+function lineLoss(el: HTMLElement, z: number): number {
+  if (el.querySelector('p, li, h1, h2, h3, h4, h5, h6')) { let s = 0; el.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6').forEach((e) => { if (!e.querySelector('p, li')) s += lineLoss(e, z); }); return s; }
+  const cs = getComputedStyle(el); if (cs.display === 'none') return 0;
+  const lh = textLh(el);
+  if (!(lh > 4)) return 0;
+  let h = el.getBoundingClientRect().height / z - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderTopWidth) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
+  el.querySelectorAll<HTMLElement>('.pg-gap').forEach((g) => { h -= g.getBoundingClientRect().height / z; });
+  const n = Math.round(h / lh);
+  if (n < 1) return 0;
+  const d = n * lh - h;
+  return d >= -n * 0.004 - 0.02 && d <= n * 0.04 + 0.02 ? d : n * 0.01; // dòng có hình hoặc nhiều cỡ chữ: lấy mức trung bình
+}
+/** Trình duyệt đặt khung chữ ở tọa độ nguyên trong hộp dòng (làm tròn xuống), nên phần trống dưới chữ lớn hơn nửa khoảng giãn 0,1–0,9 px tùy cỡ chữ:
+ *  số px phải cộng thêm vào (đáy khung chữ + nửa khoảng giãn) để ra đúng đáy hộp dòng. last = dòng cuối của đoạn own (tọa độ đo). */
+function boxDelta(own: HTMLElement, ownTop: number, ownH: number, first: { top: number; bottom: number }, last: { top: number; bottom: number }): number {
+  const lh = textLh(own);
+  const cs = getComputedStyle(own);
+  const n = (v: string) => parseFloat(v) || 0, ok = (d: number) => d > -0.6 && d < 1.2;
+  const d = ownTop + ownH - n(cs.paddingBottom) - n(cs.borderBottomWidth) - last.bottom - (lh - (last.bottom - last.top)) / 2;
+  if (ok(d)) return d;
+  const e = (lh - (first.bottom - first.top)) / 2 - (first.top - ownTop - n(cs.paddingTop) - n(cs.borderTopWidth)); // dòng cuối khác thường: theo dòng đầu
+  return ok(e) ? e : 0.45;
+}
+/** ngưỡng giữ dòng cuối trang (px) khi so chỗ còn lại tính theo chiều cao đúng của Word – đo trên PDF Word, xem exactRoom */
+const EDGE_TOL = 0.3;
+/** phần hụt chiều cao dòng lớn nhất trong một trang (px) – xem lineLoss */
+const LOSS_MAX = 2.5;
 /** w:contextualSpacing của kiểu riêng (data-csp = tên kiểu): bỏ khoảng cách chỉ giữa hai đoạn cùng kiểu – sinh luật CSS theo các kiểu có trong tài liệu */
 let cspKeys = '';
 /** phần tử khớp sel trong các khối gốc (kể cả chính khối gốc), theo thứ tự tài liệu; roots trống = cả root */
@@ -1204,12 +1241,12 @@ export function fixJustify(el: HTMLElement) {
   // chữ ký: phông/cỡ/khoảng cách thừa hưởng, thụt dòng đầu, số/dấu đầu dòng (::before, kiểu nạp sau) đổi cũng phải tính lại
   const sig = () => { const c = getComputedStyle(el), bf = getComputedStyle(el, '::before'); return `${jbEpoch}|${c.getPropertyValue('--jfe').trim()}|${el.clientWidth}|${c.fontFamily}|${c.fontSize}|${c.wordSpacing}|${c.letterSpacing}|${c.textIndent}|${bf.content}|${bf.width}|${bf.fontSize}|${gaps.length ? el.innerHTML.replace(/<span class="pg-gap\b[^>]*><\/span>/g, '') : el.innerHTML}`; };
   // (lề đối xứng: đoạn vắt trang đang được nới rộng, mirrorBlocks – cũng đo ở bề rộng thật)
-  const disp = gaps.map((g) => g.style.display), w0 = el.dataset.mirw !== undefined ? el.style.width : null;
-  gaps.forEach((g) => { g.style.display = 'none'; }); if (w0 !== null) el.style.width = '';
+  const disp = gaps.map((g) => g.style.display), w0 = el.dataset.mirw !== undefined ? el.style.width : null, mird0 = el.style.getPropertyValue('--mird');
+  gaps.forEach((g) => { g.style.display = 'none'; }); if (w0 !== null) { el.style.width = ''; if (mird0) el.style.setProperty('--mird', '0px'); } // trong ô bảng phần nới nằm ở --mird
   // dấu dẫn của dòng mục lục đang rộng theo chỗ xuống dòng CŨ: đẩy số trang xuống dòng dưới, dòng cuối bị coi là dòng giữa và mất thêm một chữ
   // (dòng mục lục ba dòng sau khi Hoàn tác) – đo với bề rộng 0, layoutTabs tính lại sau
   const lead = Array.from(el.querySelectorAll<HTMLElement>('.tabst.toc-d')), leadW = lead.map((t) => t.style.width);
-  const back = () => { gaps.forEach((g, i) => { g.style.display = disp[i]; }); lead.forEach((t, i) => { t.style.width = leadW[i]; }); if (w0 !== null) el.style.width = w0; };
+  const back = () => { gaps.forEach((g, i) => { g.style.display = disp[i]; }); lead.forEach((t, i) => { t.style.width = leadW[i]; }); if (w0 !== null) { el.style.width = w0; if (mird0) el.style.setProperty('--mird', mird0); } };
   if (jbSig.get(el) === sig()) { back(); return; }
   lead.forEach((t) => { t.style.width = '0px'; });
   if (el.querySelector('span.jbk')) unwrapJbk(el);
@@ -1534,6 +1571,68 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   const bands: { grp: number; table: HTMLTableElement; row: HTMLTableRowElement; pg: number; hdr: boolean; whole?: boolean }[] = [];
   let grpSeq = 0;
   const CELL_BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, .caption';
+  const rowLossC = new Map<HTMLTableRowElement, number>();
+  const rowLoss = (r: HTMLTableRowElement): number => {
+    let v = rowLossC.get(r); if (v !== undefined) return v;
+    v = 0; let best = -1; const rh = Hh(r);
+    for (const c of Array.from(r.cells)) {
+      if ((c.rowSpan || 1) > 1) continue;
+      const ow = cellOwners(c); if (!ow.length) continue;
+      const h = Y0(ow[ow.length - 1]) + Hh(ow[ow.length - 1]) - Y0(ow[0]);
+      if (h > best) { best = h; v = h < rh * 0.5 - 4 ? 0 : ow.reduce((a, e) => a + lineLoss(e, z), 0); }
+    }
+    rowLossC.set(r, v); return v;
+  };
+  const blkLossC = new Map<HTMLElement, number>();
+  const blkLoss = (b: HTMLElement): number => {
+    let v = blkLossC.get(b); if (v !== undefined) return v;
+    v = b.tagName === 'TABLE' ? Array.from((b as HTMLTableElement).rows).reduce((a, r) => a + (r.classList.contains('pg-gap') ? 0 : rowLoss(r)), 0) : lineLoss(b, z);
+    blkLossC.set(b, v); return v;
+  };
+  /** phần hụt dồn từ lề trên trang pg tới mép trên khối i */
+  const lossTo = (i: number, pg: number): number => {
+    let s = 0; const y0 = G.top(pg) + T(pg);
+    for (let k = i - 1; k >= 0; k--) {
+      if (vTop[k] === undefined || isHidden(blocks[k])) { if (vTop[k] === undefined) break; continue; }
+      if (blocks[k].classList.contains('brk')) { if (G.at(vTop[k]) < pg) break; continue; }
+      const h = Hh(blocks[k]);
+      if (vTop[k] >= y0 - 2) { s += blkLoss(blocks[k]); continue; }
+      const bot = k + 1 < blocks.length && vTop[k + 1] !== undefined ? vTop[k + 1] : y0;
+      if (blocks[k].tagName !== 'TABLE' && bot > y0 && h > 0) s += blkLoss(blocks[k]) * Math.min(1, (bot - y0) / h);
+      break;
+    }
+    return s;
+  };
+  /** các phần của trang pg nằm trên đỉnh hàng đang xét: phần hụt của chúng chỉ tính khi có dòng sát lề dưới (đo mọi hàng của bảng dài thì gõ chậm) */
+  const rowAcc: { pg: number; base: number; rows: [HTMLTableRowElement, number][] } = { pg: -1, base: -1, rows: [] };
+  const rowAccLoss = (): number => (rowAcc.base >= 0 ? lossTo(rowAcc.base, rowAcc.pg) : 0) + rowAcc.rows.reduce((a, [r, f]) => a + f * rowLoss(r), 0);
+  /** Phần giãn dòng bội số (px) nằm dưới dòng chữ của đoạn own */
+  const extraOf = (own: HTMLElement, lh: number) => {
+    const cs = getComputedStyle(own), l0 = parseFloat(cs.lineHeight) || 1;
+    return Math.max(0, lh - (lh / l0) * (parseFloat(cs.getPropertyValue('--lhf')) || DEFAULT_LHF) * (parseFloat(cs.fontSize) || 0));
+  };
+  /** Chỗ còn lại dưới dòng j của đoạn own (trong khối thứ i) tới lề dưới lim, tính như Word: đáy HỘP DÒNG đúng số lẻ (không phải khung chữ trình
+   *  duyệt đã làm tròn), cộng phần hụt dồn từ đầu trang. Dòng giữa đoạn: phần giãn dòng bội số được vượt lề dưới. null = không áp dụng (dòng xa mép
+   *  trang, giãn dòng chính xác/tối thiểu, dòng có hình, dòng cuối của đoạn giãn bội số – giữ luật theo đáy nét chữ).
+   *  Đo trên PDF Word: dòng ở lại khi ≥ −0,1 px, sang trang khi ≤ −0,5 px (9 tập, 66 dòng sát mép). */
+  const exactRoom = (i: number, el: HTMLElement, own: HTMLElement, lines: Line[], pid: number[], j: number, lim: number, pg: number): number | null => {
+    const L = lines[j], lh0 = lim - L.bottom - shift;
+    if (Math.abs(lh0) > 6 || own.dataset.lr || el.dataset.lr || !/^(P|LI|H[1-6])$/.test(own.tagName)) return null;
+    const lh = textLh(own), hL = L.bottom - L.top;
+    if (hL > lh + 1.2 || hL < lh * 0.6) return null;
+    const extra = extraOf(own, lh), last = j === pid.lastIndexOf(pid[j]);
+    if (last && extra > 0.3) return null;
+    const first = pid.indexOf(pid[j]), n = pid.lastIndexOf(pid[j]) - first + 1;
+    const lastL = lines[pid.lastIndexOf(pid[j])];
+    const raw = lh0 - (lh - hL) / 2 - boxDelta(own, Y0(own), Hh(own), lines[first], lastL) + (last ? 0 : extra);
+    if (raw > LOSS_MAX || raw < -1) return raw; // phần hụt cả trang không quá LOSS_MAX: không đổi được kết quả thì khỏi đo
+    let loss = lossTo(i, pg) + lineLoss(own, z) * (j - first + 1) / n;
+    if (own !== el) for (const li of Array.from(el.querySelectorAll<HTMLElement>('li'))) { // các mục phía trên trong cùng danh sách, cùng trang
+      if (li === own) break;
+      if (!li.querySelector('p, li') && Y0(li) + shift >= G.top(pg) + T(pg) - 2) loss += lineLoss(li, z);
+    }
+    return raw - loss;
+  };
   const cellOwners = (c: HTMLTableCellElement) => Array.from(c.querySelectorAll<HTMLElement>(CELL_BLOCK)).filter((e) => e.closest('td, th') === c && !e.querySelector(CELL_BLOCK));
   /** Lên kế hoạch ngắt một hàng qua (các) trang theo dòng chữ trong từng ô. false: không dòng nào của hàng vừa trang hiện tại */
   /** ô bắt đầu bằng danh sách: khối đệm đầu ô phải là KHỐI (đẩy cả danh sách xuống) – float chỉ đẩy dòng chữ, dấu đầu dòng (định vị
@@ -1542,8 +1641,6 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   /** khối nội dung liền trước trong cùng ô/khối chứa (bỏ qua khối đệm chia trang) */
   const prevBlock = (el: HTMLElement): HTMLElement | null => { let e = el.previousElementSibling as HTMLElement | null; while (e && e.classList.contains('pg-gap')) e = e.previousElementSibling as HTMLElement | null; return e; };
   let rowCut = false; // splitRow vừa chạy có thật sự dời dòng nào sang trang sau không (trả true cũng có thể là "hàng vẫn vừa")
-  /** số hàng của bảng đang chia đã bắt đầu trên trang pg, đứng trên hàng đang xét (splitTable ghi) */
-  const rowPg = { pg: -1, n: 0 };
   const splitRow = (t: HTMLTableElement, row: HTMLTableRowElement, pg0: number, hdrH: number, hdr: HTMLTableRowElement[], force = false, keepFit = false, whole = false): boolean => {
     const grp = ++grpSeq;
     rowCut = false;
@@ -1558,6 +1655,12 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const undoVa = () => { for (const c of vaCells) delete c.dataset.pgva; };
     const rowB0 = Y0(row) + shift + Hh(row);
     // cả hàng sang trang sau (whole): ô căn giữa/căn dưới giữ đúng chỗ của chữ trong hàng như khi chưa ngắt – đo TRƯỚC khi ép căn trên
+    // viền trên/dưới của phần bảng ở mỗi trang là viền NGOÀI của bảng (data-bt: bề dày thật, px); trình duyệt vẽ tối thiểu 1 px và chỉ tính nửa
+    // viền đáy trong padB → edge = phần Word cần thêm (viền 0,75 pt: +0,5 px; 0,5 pt: −0,17 px)
+    const cb0 = row.cells[0] ? getComputedStyle(row.cells[0]) : null, bw = (v?: string) => parseFloat(v ?? '') || 0;
+    const cT = bw(cb0?.borderTopWidth), cB = bw(cb0?.borderBottomWidth), bt = (t.dataset.bt ?? '').split(',').map(Number);
+    const tru = (w: number, c: number) => (w > 0 ? w : c > 0 && c <= 1 ? 2 / 3 : c);
+    const edge = tru(bt[1], cB) - cB / 2 - (cT ? cT - Math.min(cT, tru(bt[0], cT)) : 0);
     const natRel = whole ? Array.from(row.cells).map((cell) => { const o = cellOwners(cell)[0]; return o ? Y0(o) - Y0(cell) : 0; }) : [];
     // ô căn giữa/căn dưới: ép căn trên (data-pgva) cho CẢ HÀNG một lượt rồi mới đo – ghi từng ô rồi đo ngay buộc trình duyệt dựng lại bố
     // cục mỗi ô một lần (bảng 6–8 cột vắt qua vài chục trang: hàng trăm lần cho một lần Enter làm tràn trang)
@@ -1600,7 +1703,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         let pushed = ow === cell; // ô không có đoạn: không đẩy được cả ô → chèn khoảng trống trước dòng
         // khung chữ đo được thấp hơn hộp dòng (nửa khoảng giãn dòng ở dưới) – Word xét cả hộp dòng
         const ocs = getComputedStyle(ow);
-        const lhpx = parseFloat(ocs.lineHeight) || 0;
+        const lhpx = parseFloat(ocs.lineHeight) || 0, tlh = ow === cell ? lhpx : textLh(ow);
         // giãn dòng bội số > 1: phần giãn nằm DƯỚI dòng, Word cho nó vượt lề dưới ở dòng GIỮA đoạn (Tập 8 trang 42, 50: chữ 11 giãn 1,1
         // còn dư 0,3 px dưới phần dòng đơn vẫn ở lại); dòng cuối đoạn thì tính cả
         const slack = ow.dataset.lr ? 0 : Math.max(0, lhpx - (parseFloat(ocs.getPropertyValue('--lhf')) || 99) * (parseFloat(ocs.fontSize) || 0));
@@ -1628,9 +1731,22 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           // Phần dồn sinh ra ở ranh giới HÀNG (Word làm tròn chiều cao từng hàng), không phải ở từng dòng: bảng nhiều hàng ngắn thì
           // cuối trang Word thấp hơn ~0,6–0,8 px (Tập 1 trang 127: 17 hàng), còn ô dài chạy suốt trang thì gần như không lệch (E-HSMT
           // trang 26: 43 dòng trong 2 hàng, lệch chưa tới 0,1 px – trừ đủ W_DRIFT thì dòng cuối vừa khít bị đẩy oan)
-          const wDrift = Math.min((vb - G.top(pgL) - T(pgL)) * W_DRIFT, (pgL === rowPg.pg ? rowPg.n : 0) * ROW_DRIFT);
+          // Nay tính thẳng phần hụt đó (rowAcc: từ đầu trang tới đỉnh hàng; các dòng phía trên trong ô) thay cho mức ước lượng.
+          const near = Math.abs(lim - vb) < 8 && !ow.dataset.lr && L.bottom - L.top <= tlh + 1.2;
+          let fits = vb + lead + (j === ls.length - 1 ? after : -Math.min(slack, 2 * lead)) + padB <= lim - (vb - G.top(pgL) - T(pgL)) * W_DRIFT * 0.5;
+          if (near) {
+            const last = j === ls.length - 1;
+            let room = lim - vb - (tlh - (L.bottom - L.top)) / 2 - boxDelta(ow, Y0(ow), Hh(ow), ls[0], ls[ls.length - 1]) - padB - edge;
+            if (room <= LOSS_MAX + after && room >= -6) {
+              const y0 = G.top(pgL) + T(pgL);
+              room -= (rowAcc.pg === pgL ? rowAccLoss() : 0) + lineLoss(ow, z) * (j - seg0 + 1) / ls.length;
+              for (const e of owners) { if (e === ow) break; if (Y0(e) + shift + cs >= y0 - 2) room -= lineLoss(e, z); }
+            }
+            const extra = extraOf(ow, tlh); // có phần giãn dòng thì không còn dung sai (Tập 8 trang 50: thiếu 0,01 px đã sang trang)
+            fits = last ? room - after >= -EDGE_TOL * 0.7 : room + extra >= (extra > 0.3 ? 0.1 : -EDGE_TOL * 1.05);
+          }
           // whole: mọi dòng còn ở trang đầu của hàng đều sang trang sau (hàng nằm trong ô gộp dọc, Word đưa cả hàng sang trang)
-          if (!(whole && pgL === pg0) && vb + lead + (j === ls.length - 1 ? after : -Math.min(slack, 2 * lead)) + padB <= lim - wDrift && vt <= lim) { acc.push([j, pgL, vb, lead]); continue; }
+          if (!(whole && pgL === pg0) && fits && vt <= lim) { acc.push([j, pgL, vb, lead]); continue; }
           if (wcOn && j > seg0) {
             let kk = j;
             if (seg0 === 0 && j === 1) kk = 0; // chỉ dòng đầu ở lại: cả đoạn sang trang
@@ -1655,7 +1771,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           } else {
             const pos = composing ? null : positionOfLine(ow, L.top, fr, z); // đang gõ bộ gõ: không chèn nút vào giữa chữ
             if (!pos) { newMax = Math.max(newMax, vb); continue; }
-            const tg = target + lead;
+            // đỉnh HỘP DÒNG (theo cỡ chữ thật, trừ phần trình duyệt làm tròn vị trí chữ) sát đỉnh phần nối – chữ 14 trong đoạn mang cỡ 12 trước đây
+            // cao hơn Word 1 px ngay từ đầu trang, tới cuối trang giữ thừa một dòng (E-HSMT trang 161). Dưới hàng tiêu đề lặp lại thì Word chừa thêm ~0,3 pt: giữ nguyên nửa khoảng giãn (Tập 1 trang 68)
+            const tg = target + (ow.dataset.lr || (hdrH && tlh <= lhpx + 0.5) ? lead : Math.max(0, (tlh - (L.bottom - L.top)) / 2 - boxDelta(ow, Y0(ow), Hh(ow), ls[0], ls[ls.length - 1])));
             d = Math.max(0, tg - vt);
             pend.push({ op: { kind: 'gap', node: pos.node, offset: pos.offset, height: d, target: tg, grp, cell, pg: pgL }, pg: pgL, ci });
           }
@@ -1765,7 +1883,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       }
     };
     const tried = new Set<number>(); // hàng đã buộc ngắt một lần: không ngắt lại (vòng lặp quay về hàng đó sẽ không bao giờ dừng)
-    let rowSeen = -1, rowCnt = 0; rowPg.pg = -1; rowPg.n = 0;
+    let rowAccAt = -1; rowAcc.pg = -1;
     for (let ri = 0; ri < rows.length; ri++) {
       const vt = top0[ri] + shift, vb = vt + hgt[ri];
       const pgR = G.at(vt);
@@ -1776,9 +1894,15 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         const at = rr.map((r) => ({ r, b: vt + (r.getBoundingClientRect().bottom - rt) / z })).sort((a, b) => a.b - b.b);
         for (const x of at) { if (x.b <= G.top(pgR) + G.h(pgR) - B(pgR) - fnNeed([x.r], pgR) + 0.5) fnPut(x.r, pgR); else fnPut(x.r, pgR + 1); }
       }
-      if (rowSeen !== ri) { rowSeen = ri; if (rowPg.pg !== pgR) { rowPg.pg = pgR; rowPg.n = 0; rowCnt = 0; } rowPg.n = rowCnt; rowCnt++; }
+      if (rowAcc.pg !== pgR || ri === 0) {
+        const f = ri > 0 ? Math.min(1, Math.max(0, (vt - G.top(pgR) - T(pgR) - hdrH) / (hgt[ri - 1] || 1))) : 0;
+        rowAcc.pg = pgR; rowAcc.base = ri === 0 ? blocks.indexOf(t) : -1;
+        rowAcc.rows = ri === 0 ? [] : hdr.map((r): [HTMLTableRowElement, number] => [r, 1]);
+        if (f > 0.02) rowAcc.rows.push([rows[ri - 1], f]);
+      } else if (rowAccAt !== ri) rowAcc.rows.push([rows[ri - 1], 1]);
+      rowAccAt = ri;
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
-      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -0.6 : 0.5 - (vb - G.top(pgR) - T(pgR)) * W_DRIFT * 2) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~0,6 px (đo: dư 0,76 px còn ở lại – Tập 4 trang 61, Tập 5 trang 72; dư 0,45 px đã sang trang – Tập 3 trang 24)
+      if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -0.6 : -(vb > lim - 3 && vb < lim + 1 ? rowAccLoss() + rowLoss(rows[ri]) : 0) - 0.3) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~0,6 px (đo: dư 0,76 px còn ở lại – Tập 4 trang 61, Tập 5 trang 72; dư 0,45 px đã sang trang – Tập 3 trang 24)
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
       if (splitOk(ri) && !minHNoSplit(rows[ri], lim - vt) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       // Word: ô gộp dọc KHÔNG giữ các hàng của nó trên cùng trang – hàng nằm dưới ô gộp vẫn ngắt như hàng thường (theo dòng trong ô
@@ -2008,7 +2132,15 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const h = Hh(el) + planTopBottom(el, i, y, pg, limit, atTop);
     const refs = fnOf(el);
     // khối có số tham chiếu chú thích: vừa trang khi còn chỗ cho cả các chú thích của nó (limit đã trừ chú thích của các khối trước)
-    const overflows = y + h > limit - (refs.length ? fnNeed(refs, pg) : 0) + 0.5;
+    const room = limit - (refs.length ? fnNeed(refs, pg) : 0) - y - h;
+    // khối vừa khít cuối trang: xét lại dòng cuối theo chiều cao đúng của Word (xem exactRoom)
+    const tight = () => {
+      if (room > 2 || !splittable(el)) return false;
+      const own = /^(UL|OL)$/.test(el.tagName) ? Array.from(el.querySelectorAll<HTMLElement>('li')).pop() ?? el : el, ls = linesOf(own, fr, z);
+      const ex = ls.length ? exactRoom(i, el, own, ls, ls.map(() => 0), ls.length - 1, room + y + h, pg) : null;
+      return ex !== null && ex < -EDGE_TOL;
+    };
+    const overflows = room < -0.5 || tight();
     if (!overflows) { for (const r of refs) fnPut(r, pg); continue; }
     if (!splittable(el)) {
       if (el.tagName === 'TABLE' && !composing) {
@@ -2059,7 +2191,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       const lr = lineRefs?.[j];
       const lim = G.top(pgL) + G.h(pgL) - B(pgL) - (lr ? fnNeed(lr, pgL) : 0);
       // Word: dòng ở lại trang khi đáy nét chữ (đáy hộp dòng của Word – phần giãn dòng nằm phía trên chữ) không quá lề dưới
-      if (!(vb > lim + 0.01 || vt > lim)) { if (lr) for (const r of lr) fnPut(r, pgL); j++; continue; }
+      const ex = exactRoom(i, el, items[pid[j]]?.li ?? el, lines, pid, j, lim, pgL);
+      if (ex === null ? !(vb > lim + 0.01 || vt > lim) : ex >= -EDGE_TOL) { if (lr) for (const r of lr) fnPut(r, pgL); j++; continue; }
       const k = j;
       const atTopNow = elTop <= G.top(pgL) + T(pgL) + 1;
       // đoạn chứa dòng k: [ps, pe]; tắt kiểm soát dòng mồ côi/góa (w:widowControl 0) thì cho 1 dòng ở lại / 1 dòng sang trang
