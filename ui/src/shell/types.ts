@@ -23,6 +23,8 @@ export interface Cmd {
   /** size = 'stepper': nút − giá trị + ; onChange('-1' | '+1') */
   /** Cho size = 'select' */
   options?: string[];
+  /** size = 'select': gõ được giá trị ngoài danh sách (cỡ chữ, khoảng cách) */
+  edit?: boolean;
   value?: string;
   width?: number;
   onChange?: (v: string) => void;

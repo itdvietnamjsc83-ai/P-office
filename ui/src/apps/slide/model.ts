@@ -49,6 +49,8 @@ export type Para = {
   /** định dạng chữ mặc định của đoạn (kế thừa master → bố cục → hình) – dùng cho đoạn trống và khi ghi lại */
   sz: number; color: string; font: string; b?: boolean; i?: boolean; u?: boolean;
   pRaw?: string; eRaw?: string; o?: string;
+  /** đoạn dựng từ nội dung dán vào: khung mới không có kiểu nền nên khi ghi phải ghi đủ cỡ, màu, phông của chữ */
+  own?: boolean;
 };
 export type Rich = {
   paras: Para[]; anchor: 't' | 'ctr' | 'b'; ins: [number, number, number, number]; wrap: boolean; vert?: string;

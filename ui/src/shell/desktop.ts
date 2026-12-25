@@ -31,10 +31,12 @@ export const isDesktop = () => !!tauri();
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /* ---------- tệp theo đường dẫn ---------- */
+/** vỏ ứng dụng báo lỗi bằng một chuỗi: đổi thành Error để nơi gọi đọc được e.message */
+const asError = (e: unknown): never => { throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : (e as { message?: string } | null)?.message ?? 'lỗi không rõ'); };
 export async function readPath(path: string): Promise<ArrayBuffer> {
   const t = tauri();
   if (!t) throw new Error('Chỉ đọc theo đường dẫn ở bản cài đặt');
-  const r = await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path });
+  const r = await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path }).catch(asError);
   if (r instanceof ArrayBuffer) return r;
   const u = r instanceof Uint8Array ? r : new Uint8Array(r);
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
@@ -42,7 +44,7 @@ export async function readPath(path: string): Promise<ArrayBuffer> {
 export async function writePath(path: string, data: Uint8Array): Promise<void> {
   const t = tauri();
   if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
-  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } });
+  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
 }
 
 /* ---------- cửa sổ ---------- */

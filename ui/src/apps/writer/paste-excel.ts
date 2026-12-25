@@ -1,6 +1,6 @@
 /* Dán bảng ô chép từ Excel, Google Sheets, Sheet của P.Office vào Writer như Word "Giữ định dạng nguồn": thành bảng Word thật, giữ màu nền,
    viền, phông, cỡ, màu chữ, căn lề, ô gộp, độ rộng cột; bảng rộng hơn vùng chữ thì thu các cột cho vừa trang. */
-import { parseClipGrid, type ClipGrid, type RunCss } from '../../shell/clip-table';
+import { fitNowrap, parseClipGrid, type ClipGrid, type RunCss } from '../../shell/clip-table';
 import { lhCss } from './lineh';
 import { wordTable } from './new-table';
 
@@ -41,6 +41,7 @@ export function gridTable(g: ClipGrid, avail: number): HTMLTableElement {
   const cx = document.createElement('canvas').getContext('2d'); const mins = ws.map(() => 0);
   if (cx) for (const c of g.cells) if (c.cs === 1) for (const q of c.runs) for (const w of q.t.split(/[\s-]+/)) if (w) { cx.font = `${q.css.i ? 'italic ' : ''}${q.css.b ? '700' : '400'} ${q.css.size ?? 11}pt '${(q.css.font ?? 'Calibri').replace(/['"\\]/g, '')}'`; mins[c.c] = Math.max(mins[c.c], cx.measureText(w).width * 0.75 + 12); }
   ws = ws.map((w, i) => Math.max(w, Math.min(mins[i] ?? 0, w * 2.5)));
+  ws = fitNowrap(g, ws, 12, avail * 0.75);
   const sum = ws.reduce((a, b) => a + b, 0), max = avail * 0.75; if (max > 40 && sum > max) { const lo = ws.map((w, i) => Math.min(w, mins[i] ?? 0)), L = lo.reduce((a, b) => a + b, 0); ws = L < max ? ws.map((w, i) => lo[i] + ((w - lo[i]) * (max - L)) / Math.max(1e-6, sum - L)) : ws.map((w) => (w * max) / sum); }
   wordTable(t); t.style.tableLayout = 'fixed'; t.style.width = r2(ws.reduce((a, b) => a + b, 0)) + 'pt';
   const cg = document.createElement('colgroup'); ws.forEach((w) => { const c = document.createElement('col'); c.style.width = r2(w) + 'pt'; cg.appendChild(c); }); t.prepend(cg);

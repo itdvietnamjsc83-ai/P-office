@@ -95,6 +95,13 @@ export function readPgBordersXml(sectXml: string | undefined | null): PageBorder
   return readPgBorders(doc.documentElement.firstElementChild);
 }
 
+/** Viền trang của section kết thúc tại một dấu ngắt: viền đặt trong P.Office (data-pgb) trước, không có thì viền trong sectPr gốc (data-sect) */
+export function brkBorder(el: Element | null | undefined): PageBorder | null {
+  const v = el?.getAttribute('data-pgb');
+  if (v) { try { return JSON.parse(v) as PageBorder; } catch { /* hỏng → dùng sectPr gốc */ } }
+  return readPgBordersXml(el?.getAttribute('data-sect'));
+}
+
 /** PageBorder → <w:pgBorders>…</w:pgBorders> ('' nếu không viền) */
 export function pgBordersXml(b: PageBorder | undefined | null): string {
   if (!b || b.setting === 'none') return '';

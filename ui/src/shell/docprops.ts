@@ -4,7 +4,8 @@
    người sửa cuối, ngày tạo/sửa) và docProps/app.xml (công ty, quản lý).
    Đọc khi mở tệp; ghi đè vào gói sau khi bộ ghi của ứng dụng dựng xong.
    ===================================================================== */
-import { useCallback, useState } from 'react';
+import { readZip } from './blobs';
+import { useCallback, useState, useRef } from 'react';
 import JSZip from 'jszip';
 
 export interface DocProps {
@@ -30,7 +31,7 @@ const tagText = (xml: string, tag: string) => {
 export async function readDocProps(data: ArrayBuffer | Uint8Array): Promise<DocProps> {
   const p: DocProps = { ...EMPTY_PROPS };
   try {
-    const zip = await JSZip.loadAsync(data);
+    const zip = await readZip(data);
     const core = (await zip.file('docProps/core.xml')?.async('string')) ?? '';
     const app = (await zip.file('docProps/app.xml')?.async('string')) ?? '';
     for (const [k, tag] of CORE) p[k] = tagText(core, tag).trim();
@@ -40,9 +41,32 @@ export async function readDocProps(data: ArrayBuffer | Uint8Array): Promise<DocP
   return p;
 }
 
+/** Bỏ một phần khỏi gói: tệp, quan hệ trỏ tới nó và khai báo kiểu nội dung */
+async function dropPart(zip: JSZip, path: string) {
+  if (!zip.file(path)) return;
+  zip.remove(path);
+  const name = path.replace(/^.*\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const relRe = new RegExp(`<Relationship\\b[^>]*Target="[^"]*\\b${name}"[^>]*?/>`, 'g');
+  for (const r of Object.keys(zip.files).filter((x) => x.endsWith('.rels'))) {
+    const x = await zip.file(r)!.async('string'), y = x.replace(relRe, '');
+    if (y !== x) zip.file(r, y);
+  }
+  const ct = await zip.file('[Content_Types].xml')?.async('string');
+  if (ct) zip.file('[Content_Types].xml', ct.replace(new RegExp(`<Override\\b[^>]*PartName="/${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*?/>`), ''));
+}
+/** Danh sách người viết, thuộc tính tùy chỉnh còn sót tên người: bỏ khi không còn nhận xét nào dùng tới */
+async function dropPersonalParts(zip: JSZip) {
+  const names = Object.keys(zip.files), has = (re: RegExp) => names.some((n) => re.test(n));
+  if (!has(/^word\/comments\.xml$/)) for (const n of names.filter((x) => /^word\/(comments\w+|people)\.xml$/.test(x))) await dropPart(zip, n);
+  if (!has(/^ppt\/comments\//)) for (const n of names.filter((x) => /^ppt\/(commentAuthors|authors)\.xml$/.test(x))) await dropPart(zip, n);
+  if (!has(/^xl\/threadedComments\//)) for (const n of names.filter((x) => /^xl\/persons\//.test(x) && !zip.files[x].dir)) await dropPart(zip, n);
+  await dropPart(zip, 'docProps/custom.xml');
+}
+
 /** Ghi thuộc tính vào gói đã dựng (giữ nguyên mọi phần khác) */
-export async function writeDocProps(bytes: Uint8Array, p: DocProps): Promise<Uint8Array> {
+export async function writeDocProps(bytes: Uint8Array, p: DocProps, anon = false): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
+  if (anon) await dropPersonalParts(zip);
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const dt = (k: 'created' | 'modified', v: string) => `<dcterms:${k} xsi:type="dcterms:W3CDTF">${esc(v)}</dcterms:${k}>`;
   const body = [
@@ -70,30 +94,34 @@ export async function writeDocProps(bytes: Uint8Array, p: DocProps): Promise<Uin
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
+/** Xóa thông tin cá nhân (Kiểm tra tài liệu): tác giả, người sửa cuối, công ty, quản lý */
+export const stripPersonal = (p: DocProps): DocProps => ({ ...p, creator: '', lastModifiedBy: '', company: '', manager: '' });
+
 /** Trạng thái thuộc tính tệp của một tài liệu đang mở */
 export function useDocProps(initialTitle = '') {
   const [props, setProps] = useState<DocProps>(() => ({ ...EMPTY_PROPS, title: initialTitle, creator: userName(), created: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }));
   const [size, setSize] = useState<number | undefined>(undefined);
+  /** đã chạy Kiểm tra tài liệu › xóa thông tin cá nhân: những lần lưu sau trong phiên này không ghi lại tên người dùng */
+  const anon = useRef(false);
+  const strip = useCallback(() => { anon.current = true; setProps(stripPersonal); }, []);
   const load = useCallback(async (data: ArrayBuffer | Uint8Array) => {
     const p = await readDocProps(data);
-    setProps(p);
+    setProps(p); anon.current = false;
     setSize(data.byteLength);
     return p;
   }, []);
   /** gọi ngay sau khi bộ ghi dựng xong tệp: cập nhật người sửa cuối, ngày sửa rồi ghi vào gói */
   const apply = useCallback(async (bytes: Uint8Array, extra?: Partial<DocProps>) => {
-    const p: DocProps = { ...props, ...extra, lastModifiedBy: userName(), modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
-    if (!p.creator) p.creator = userName();
-    const out = await writeDocProps(bytes, p);
+    const p: DocProps = { ...props, ...extra, lastModifiedBy: anon.current ? '' : userName(), modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+    if (!p.creator && !anon.current) p.creator = userName();
+    const out = await writeDocProps(bytes, p, anon.current);
     setProps(p); setSize(out.byteLength);
     return out;
   }, [props]);
-  return { props, setProps, size, load, apply };
+  return { props, setProps, size, load, apply, strip };
 }
 export type DocPropsState = ReturnType<typeof useDocProps>;
 
-/** Xóa thông tin cá nhân (Kiểm tra tài liệu): tác giả, người sửa cuối, công ty, quản lý */
-export const stripPersonal = (p: DocProps): DocProps => ({ ...p, creator: '', lastModifiedBy: '', company: '', manager: '' });
 
 export const fmtDate = (iso: string) => {
   if (!iso) return '—';

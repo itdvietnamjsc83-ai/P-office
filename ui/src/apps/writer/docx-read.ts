@@ -3,7 +3,9 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { takeCover, coverFromHtml } from './cover';
 import { altHtml } from './alt';
+import { svgAttr } from './gfx';
 import { readProtect } from './protect';
 import { parseXrefInstr } from './xref';
 import { emfDataUrl } from './emf';
@@ -22,12 +24,14 @@ import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { mediaSrc, readZip, srcData, zipBytes } from '../../shell/blobs';
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
 import type { Watermark } from './design';
+import { mfFromInstr, mfTok } from './mailmerge';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type Rel, type Slots,
-  BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, W_NS, at, atn, bytesToB64, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
+  BORDER_VAL_TO_CSS, HIGHLIGHTS, MIME, NUMFMT_TO_CSS, REL, W_NS, at, atn, dirOf, emuToPx, escHtml, joinPath, kid, kids, onOff, parseXml, readRels, relsPath, ser, twToMm, twToPt,
 } from './docx-common';
 
 type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean; hidden?: boolean; isDefault?: boolean };
@@ -49,6 +53,8 @@ const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?:
 type Ctx = {
   /** chữ của đoạn có dấu đoạn ẩn, chờ nối vào đầu đoạn kế tiếp */
   runIn?: string;
+  /** chữ hoa lớn đầu đoạn (đoạn khung w:dropCap) chờ ghép vào đoạn kế tiếp */
+  dropCap?: { html: string; t: string; id: string; lines: number };
   bdScratch?: HTMLTableCellElement;
   /** chuỗi kiểu của bảng đang đọc (trong cùng) – w:pPr của kiểu bảng áp cho đoạn trong ô trước kiểu đoạn (docDefaults → kiểu bảng → kiểu đoạn → trực tiếp) */
   tblSt?: StyleDef[];
@@ -61,7 +67,8 @@ type Ctx = {
   authors: Map<string, number>;
   objs: Record<string, string>; unsupported: Map<string, number>;
   numFmts: Map<string, NumFmt>;
-  images: Map<string, string>; // rId → data URL
+  images: Map<string, string>; // rId → data URL (ảnh lớn: blob URL)
+  imgSrc: (path: string, mime: string, f: JSZip.JSZipObject) => Promise<string>; // cùng một tệp ảnh → cùng một địa chỉ
   charts: Map<string, string>; // rId → XML phần biểu đồ
   normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; kern?: boolean };
   fnCounter: number;
@@ -887,6 +894,9 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const blip = gd!.getElementsByTagNameNS('*', 'blip')[0];
     const rid = blip ? (at(blip, 'embed') ?? at(blip, 'link')) : undefined;
     const src = rid ? c.images.get(rid) : undefined;
+    // bản vector đi kèm (biểu tượng của Word, biểu tượng và sơ đồ của P.Office): giữ để đổi màu, sửa tiếp
+    const vb = gd!.getElementsByTagNameNS('*', 'svgBlip')[0], vs = vb ? c.images.get(at(vb, 'embed') ?? '') : undefined, vd = vs ? srcData(vs) : null;
+    const svgA = vd ? svgAttr(new TextDecoder().decode(vd.bytes)) : '';
     const id = 'k' + (Object.keys(c.objs).length + 1);
     c.objs[id] = keepXml ?? ser(d);
     // ảnh bị cắt xén trong Word (a:srcRect, phần nghìn của phần trăm mỗi cạnh): chỉ hiện vùng còn lại, phóng vừa khung. object-view-box
@@ -907,9 +917,9 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
       const abs = anc.wrap === 'none';
       const ancS = escHtml(JSON.stringify(anc));
       const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
-      return `${ANC0}<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
+      return `${ANC0}<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
     }
-    if (src) return `<img src="${src}" data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%${xfCss}">`;
+    if (src) return `<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%${xfCss}">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
@@ -943,7 +953,7 @@ function altContentHtml(c: Ctx, ac: Element): string {
     if (uri.endsWith('/picture')) return drawingHtml(c, d);
     // hình vẽ Word 2010+ (wps/wpg/wpc trong mc:Choice): vẽ từ DrawingML, giữ nguyên cả khối AlternateContent khi lưu
     const rs = readDml(d, shapeCtx(c));
-    if (rs) { const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
+    if (rs) { const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + altHtml(d, shapeHtml(rs, id)) + (rs.anc ? ANC1 : ''); }
     const txt = Array.from(d.getElementsByTagNameNS('*', 'txbxContent')).flatMap((t) => Array.from(t.getElementsByTagNameNS('*', 'p')).map((p) => p.textContent ?? '')).filter(Boolean);
     const box = kid(d, 'inline') ?? kid(d, 'anchor'); const ext = kid(box, 'extent');
     const w = emuToPx(atn(ext, 'cx') ?? 0), h = emuToPx(atn(ext, 'cy') ?? 0);
@@ -1109,6 +1119,16 @@ const attrStr = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =>
 function nbSlash(h: string) { return h.includes('/') ? h.replace(/\/(\p{L}\p{M}*)/gu, '<span class="nbs">/$1</span>') : h; }
 /** một đoạn Word có thể thành nhiều khối (chữ | ngắt trang | chữ | ngắt section): mảnh k ghi data-ox="<đoạn>:k/n" */
 function convertParagraph(c: Ctx, p: Element, b: Builder) {
+  // Chữ hoa lớn đầu đoạn của Word: một chữ cái trong đoạn khung riêng → nằm liền trong đoạn sau, hiện bằng .dropcap; giữ XML gốc để ghi lại
+  const fr = kid(kid(p, 'pPr'), 'framePr'), nx = p.nextElementSibling;
+  if (at(fr, 'dropCap') === 'drop' && /^["“‘(]?(\p{L}\p{M}*|\d)$/u.test(p.textContent ?? '') && nx?.localName === 'p' && !kid(kid(nx, 'pPr'), 'framePr') && !kid(kid(nx, 'pPr'), 'numPr') && (nx.textContent ?? '').trim() && !p.getElementsByTagNameNS(W_NS, 'drawing').length) {
+    const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(p).replace(/ xmlns:w="[^"]*"/, '');
+    const rp = kid(Array.from(p.children).find((k) => k.localName === 'r') ?? null, 'rPr'), col = at(kid(rp, 'color'), 'val'), on = (n: string) => { const e = kid(rp, n); return !!e && onOff(e) !== false; };
+    const st = [col && /^[0-9a-f]{6}$/i.test(col) ? `color:#${col}` : '', on('b') ? 'font-weight:bold' : '', on('i') ? 'font-style:italic' : ''].filter(Boolean).join(';');
+    const t = p.textContent ?? '';
+    c.dropCap = { html: st ? `<span style="${st}">${escHtml(t)}</span>` : escHtml(t), t, id, lines: atn(fr, 'lines') ?? 3 };
+    return;
+  }
   const ox = c.ox?.get(p); const from = b.out.length;
   let k = 0;
   convertParagraphIn(c, p, b, ox === undefined ? undefined : () => `${ox}:${k++}/\u0005`);
@@ -1293,6 +1313,8 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
         + `<span class="hpm" contenteditable="false" data-ppr="${escHtml(ser(pPr!).replace(/ xmlns:w="[^"]*"/g, ''))}"></span>`;
       return;
     }
+    const dc = i === 0 ? c.dropCap : undefined;
+    if (dc && inner) { c.dropCap = undefined; inner = dc.html + inner; info.cls.push('dropcap'); info.attrs['data-dc'] = dc.id; info.attrs['data-dct'] = dc.t; if (dc.lines !== 3) info.css['--dcl'] = String(dc.lines); }
     if (c.runIn && parts.length === 1) { inner = c.runIn + inner; c.runIn = undefined; piece = undefined; }
     // ảnh/đối tượng khối đứng một mình trong đoạn: giữ nguyên đoạn
     if (piece) info.attrs['data-ox'] = piece();
@@ -1339,7 +1361,7 @@ function convertTable(c: Ctx, t: Element, b: Builder) {
 const sectsOf = (c: Ctx, el: Element) => (c.sectList ??= Array.from(el.ownerDocument.getElementsByTagNameNS(W_NS, 'sectPr')).filter((e) => e.parentElement?.localName === 'pPr' || e.parentElement?.localName === 'body'));
 const sectAfter = (c: Ctx, sect: Element): Element | undefined => { const all = sectsOf(c, sect), i = all.indexOf(sect); return i < 0 ? undefined : all[i + 1]; };
 const sameSheet = (a: Element, b: Element) => { const z = (e: Element) => { const p = kid(e, 'pgSz'); return [atn(p, 'w') ?? 11906, atn(p, 'h') ?? 16838]; }; const [w, h] = z(a), [w2, h2] = z(b); return Math.abs(w - w2) < 30 && Math.abs(h - h2) < 30; };
-const COLS_MAX = 3000; // số chữ tối đa của vùng nhiều cột (khung .cols không ngắt qua trang nên chỉ dùng cho vùng vừa một trang)
+const COLS_MAX = 200000; // số chữ tối đa của vùng nhiều cột (dài hơn nữa thì hiện một cột cho khỏi chậm, vẫn giữ w:cols khi lưu)
 /** Section nhiều cột (w:cols w:num ≥ 2, cột bằng nhau): bọc nội dung section trong khung .cols. Trả về thuộc tính đánh dấu dấu ngắt khi không bọc được. */
 function wrapCols(b: Builder, sect: Element): string {
   const cols = kid(sect, 'cols'), n = atn(cols, 'num') ?? 1;
@@ -1795,7 +1817,7 @@ function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: num
     return css;
   };
   const TOK: Record<string, string> = { PAGE: '{PAGE}', NUMPAGES: '{PAGES}', DATE: '{DATE}', TITLE: '{TITLE}' };
-  const tokOf = (instr: string) => TOK[(instr.trim().split(/\s+/)[0] ?? '').toUpperCase()];
+  const tokOf = (instr: string) => { const mf = mfFromInstr(instr); return mf ? mfTok(mf) : TOK[(instr.trim().split(/\s+/)[0] ?? '').toUpperCase()]; };
   let fld: null | { instr: string; result: boolean; done: boolean } = null; // trường phức (fldChar begin/separate/end)
   let css = '';
   const put = (h: string) => { if (h) chunks[chunks.length - 1] += css ? `<span style="${css}">${h}</span>` : h; };
@@ -1842,7 +1864,7 @@ async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> 
     const mime = MIME[ext]; const z = c.zip.file(p);
     if (mime && z && ext === 'emf') { const url = emfDataUrl(await z.async('uint8array')); if (url) m.set(r.id, url); continue; } // hình vẽ EMF → SVG
     if (!mime || !z || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
-    m.set(r.id, `data:${mime};base64,${bytesToB64(await z.async('uint8array'))}`);
+    m.set(r.id, await c.imgSrc(p, mime, z));
   }
   return m;
 }
@@ -2117,8 +2139,11 @@ function loadComments(xml: string | undefined, ext: string | undefined): Map<str
 }
 
 /* ---------- điểm vào ---------- */
-export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile> {
-  const zip = await JSZip.loadAsync(buf);
+/** own: nhận danh sách blob URL của ảnh lớn (nơi gọi gỡ khi đóng tài liệu); không có thì mọi ảnh là data URL */
+export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<DocxFile> {
+  const zip = await readZip(buf);
+  const srcs = new Map<string, string>();
+  const imgSrc: Ctx['imgSrc'] = async (p, mime, f) => { let u = srcs.get(p); if (!u) { u = mediaSrc(mime, await zipBytes(f), own); srcs.set(p, u); } return u; };
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const pkgRels = readRels(await text('_rels/.rels'));
   const docPart = (pkgRels.find((r) => r.type === REL_DOC)?.target ?? 'word/document.xml').replace(/^\//, '');
@@ -2134,7 +2159,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const c: Ctx = {
     zip, rels, partDir, styles: new Map(), defRPr: null, defPPr: null, theme: { major: 'Calibri Light', minor: 'Calibri' }, nums: new Map(),
     footnotes: new Map(), endnotes: new Map(), fnOrder: [], comments: new Map(), openCmts: new Set(), cmtQuote: new Map(), authors: new Map(), objs: {}, unsupported: new Map(),
-    numFmts: new Map(), images: new Map(), charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0, styleNums: new Map(), secEls: [],
+    numFmts: new Map(), images: new Map(), imgSrc, charts: new Map(), normal: { font: 'Calibri', size: 11, before: 0, after: 8, lh: 1.08 }, fnCounter: 0, styleNums: new Map(), secEls: [],
   };
   // theme fonts
   const themeXml = await text(findPart('theme') ?? '');
@@ -2172,7 +2197,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     const mime = MIME[ext];
     if (mime && ext === 'emf') { const url = emfDataUrl(await f.async('uint8array')); if (url) c.images.set(r.id, url); continue; } // hình vẽ EMF (Visio…) → SVG
     if (!mime || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') continue;
-    c.images.set(r.id, `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`);
+    c.images.set(r.id, await c.imgSrc(p, mime, f));
   }
   // mặc định tài liệu (Normal)
   const base: RunCss = {}; applyRPr(c.defRPr, base, c); for (const s of chain(c, defaultParaStyle(c))) applyRPr(s.rPr, base, c);
@@ -2186,6 +2211,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const doc = parseXml(docXml);
   const body = kid(doc.documentElement, 'body');
   if (/<w:document[\s>]/.test(docXml)) { const ox = (c.ox = new Map<Element, number>()); for (const t of ['p', 'tbl', 'tr', 'tc']) Array.from(doc.getElementsByTagNameNS(W_NS, t)).forEach((e, i) => ox.set(e, i)); }
+  const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)header_cover\.xml$/.test(r.target)));
+  let cover: string | undefined;
+  if (cov) { const cb = new Builder(c); convertBlocks(c, cov.blocks, cb); cover = coverFromHtml(cb.html() || '<p><br></p>', c.normal.align || 'left'); }
   const b = new Builder(c);
   convertBlocks(c, Array.from(body?.children ?? []), b);
   const sect = kid(body, 'sectPr');
@@ -2196,6 +2224,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   // khổ giấy, hướng, lề: thiết lập chung = section cuối (sectPr của thân tài liệu, như Word ghi); các section trước giữ
   // khổ riêng trên dấu ngắt (data-pg) – trang ngang xen trang dọc
   if (sect && firstSect !== sect) Object.assign(setup, geoOf(setupFrom(sect, settings)));
+  if (cov) setup.coverVAlign = setupFrom(cov.sect, settings).vAlignBody ?? 'top';
   // đầu/chân trang theo từng section. Word: section thiếu tham chiếu loại nào thì dùng của section trước;
   // ô có nội dung trùng section trước được coi là "Liên kết với trước".
   const sects: (Element | null)[] = [...c.secEls, sect];
@@ -2205,8 +2234,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
   const partCache = new Map<string, PartRd>();
   let watermark: Watermark | null = null; // hình mờ nằm trong đầu trang, tách khỏi nội dung đầu trang
+  const relTo = new Map(rels.map((r) => [r.id, r.target] as const).reverse()); // tài liệu trộn thư có hàng nghìn section: tra theo bảng
   const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
-    const target = rels.find((r) => r.id === at(ref, 'id'))?.target;
+    const target = relTo.get(at(ref, 'id') ?? '');
     if (!target) return EMPTY;
     const key = target + (isHeader ? '#h' : '#f');
     const partPath = joinPath(docPart, target);
@@ -2264,7 +2294,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   // chữ ký lúc mở: không đổi thì khi lưu giữ nguyên sectPr gốc (tham chiếu tới phần đầu/chân trang gốc, kể cả ảnh, bảng)
   const secs = buildSecs(secData.slice(0, nS - 1), hf, setup);
   const types = hfTypes(secs, setup);
-  const sigs = secs.map((_d, i) => secSig(secs, i, types, false, setup.pnPos));
+  const sigs = secs.map((_d, i) => secSig(secs, i, types, !!cov, setup.pnPos));
   let html0 = b.html() || '<p><br></p>';
   const lastGeo = geoKeyOf(setup);
   html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => {
@@ -2296,7 +2326,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     ...((p) => ({ protect: p.mode, protectOrig: p.xml }))(readProtect(settingsXml)), html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
-    unsupported, defaults: c.normal, hasCover: false,
+    unsupported, defaults: c.normal, hasCover: !!cov, ...(cov ? { cover, coverBorder: readPgBorders(kid(cov.sect, 'pgBorders')) } : {}),
     watermark: watermark as Watermark | null, wmOrig: watermark as Watermark | null, pageColor: readBackground(parseXml(docXml).documentElement, settings),
     ...(themeXml ? { accents: accentsOf(c.dc!.theme.colors), accentsOrig: accentsOf(c.dc!.theme.colors) } : {}),
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,

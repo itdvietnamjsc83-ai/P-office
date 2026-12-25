@@ -42,6 +42,7 @@
       {
         "ext": [
           "docx",
+          "docm",
           "doc"
         ],
         "name": "Văn bản Word",
@@ -52,6 +53,7 @@
       {
         "ext": [
           "xlsx",
+          "xlsm",
           "xls"
         ],
         "name": "Bảng tính Excel",
@@ -62,6 +64,7 @@
       {
         "ext": [
           "pptx",
+          "pptm",
           "ppt"
         ],
         "name": "Bản trình chiếu PowerPoint",

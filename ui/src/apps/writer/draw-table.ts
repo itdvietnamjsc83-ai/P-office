@@ -61,7 +61,7 @@ export function gridEdges(g: Grid, axis: 'x' | 'y'): number[] {
 const SNAP = 4;
 /** cố định độ rộng cột bằng colgroup (px theo tài liệu) */
 function setCols(t: HTMLTableElement, widths: number[]) {
-  t.querySelector('colgroup')?.remove();
+  t.querySelector(':scope > colgroup')?.remove();
   const cg = document.createElement('colgroup');
   widths.forEach((w) => { const c = document.createElement('col'); c.style.width = Math.max(8, Math.round(w)) + 'px'; cg.appendChild(c); });
   t.prepend(cg);
@@ -180,7 +180,7 @@ export function normalize(t: HTMLTableElement) {
     for (let c = 1; c < g.nCols; c++) if (![...g.box.values()].some((b) => b.c0 === c)) { k = c; break; }
     if (k < 0) break;
     uniq(g.at.map((row) => row[k])).forEach((c) => { if ((c.colSpan || 1) > 1) c.colSpan -= 1; });
-    const cols = t.querySelectorAll('colgroup > col');
+    const cols = t.querySelectorAll(':scope > colgroup > col');
     if (cols.length === g.nCols) { const a = cols[k - 1] as HTMLElement, b = cols[k] as HTMLElement; const w = (parseFloat(a.style.width) || 0) + (parseFloat(b.style.width) || 0); if (w) a.style.width = w + 'px'; b.remove(); }
   }
 }

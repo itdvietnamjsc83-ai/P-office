@@ -87,12 +87,13 @@ export interface DocxFile extends DocxModel {
 
 /* ---------- XML ---------- */
 export const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
-export const kids = (el: Element | null | undefined, name: string): Element[] => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
-export const kid = (el: Element | null | undefined, name: string): Element | null => kids(el, name)[0] ?? null;
+// gọi hàng triệu lần khi mở tệp dài: đi thẳng theo anh em, không dựng mảng trung gian
+export const kids = (el: Element | null | undefined, name: string): Element[] => { const o: Element[] = []; for (let k = el?.firstElementChild ?? null; k; k = k.nextElementSibling) if (k.localName === name) o.push(k); return o; };
+export const kid = (el: Element | null | undefined, name: string): Element | null => { for (let k = el?.firstElementChild ?? null; k; k = k.nextElementSibling) if (k.localName === name) return k; return null; };
 export const at = (el: Element | null | undefined, name: string): string | undefined => {
   if (!el) return undefined;
   // thuộc tính có tiền tố (w:val, r:id…) – tìm theo tên cục bộ
-  for (const a of Array.from(el.attributes)) if (a.localName === name) return a.value;
+  const l = el.attributes; for (let i = 0; i < l.length; i++) if (l[i].localName === name) return l[i].value;
   return undefined;
 };
 export const atn = (el: Element | null | undefined, name: string): number | undefined => { const v = at(el, name); return v === undefined || v === '' || isNaN(+v) ? undefined : +v; };
@@ -206,8 +207,7 @@ export function imageSize(bytes: Uint8Array): [number, number] | undefined {
   }
   return undefined;
 }
-export const b64ToBytes = (b64: string): Uint8Array => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
-export const bytesToB64 = (u: Uint8Array): string => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+export { b64ToBytes, bytesToB64 } from '../../shell/blobs';
 export const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
 
 /** Bỏ các khai báo xmlns trong đoạn XML gốc TRÙNG với khai báo ở gốc tài liệu đích (decl); giữ lại các khai báo khác

@@ -5,7 +5,8 @@
      độ rộng/chiều cao) khi chèn/xóa cả hàng hoặc cả cột.
    - shiftBand: dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái, hàng/cột của bảng).
    Hàm chỉ đọc sổ gốc `src` để dò, chỉ ghi vào sổ `b` (bản sao khi ghi) những ô thật sự đổi. */
-import { addr, delBefore, parseAddr, shiftRefs, shiftRefText, shiftSpan, mapSheetRefs, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
+import { geoOf, moveObjs } from './objs';
+import { addr, colName, delBefore, parseAddr, shiftRefs, shiftRefText, shiftSpan, mapSheetRefs, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
 import type { Cell, Rect, SheetData } from './model';
 import { tablesOf } from './table-style';
 
@@ -48,6 +49,12 @@ export function mapDefs(defs: Record<string, string>, src: SheetData[], op: { ol
   const fn = 'gone' in op ? delSheetMap(src, op.gone) : (n: string[]) => n.map((x) => (x.toLowerCase() === op.old.toLowerCase() ? op.name : x));
   let out: Record<string, string> | undefined;
   for (const [k, d] of Object.entries(defs)) { const nd = mapSheetRefs('=' + d.replace(/^=/, ''), fn).slice(1); if (nd !== d.replace(/^=/, '')) (out ??= { ...defs })[k] = nd; }
+  // tên riêng của trang tính đi theo tên trang; trang bị xóa thì bỏ tên
+  for (const k of Object.keys(out ?? defs)) {
+    const i = k.lastIndexOf('!'); if (i < 0) continue; const h = k.slice(0, i).toLowerCase();
+    if ('gone' in op) { if ([...op.gone].some((g) => src[g]?.name.toLowerCase() === h)) delete (out ??= { ...defs })[k]; }
+    else if (h === op.old.toLowerCase()) { out ??= { ...defs }; out[op.name + k.slice(i)] = out[k]; delete out[k]; }
+  }
   return out ?? defs;
 }
 function mapBookRefs(src: SheetData[], b: SheetData[], si: number, map: (f: string, home: string) => string, axis?: 'row' | 'col', memo?: Map<string, string>) {
@@ -97,10 +104,21 @@ export function pushesOff(s: SheetData, axis: 'row' | 'col', n: number, band?: [
 }
 
 /** Dời ô và mọi vùng gắn với ô khi chèn (delta > 0) / xóa (delta < 0) cả hàng hoặc cả cột của trang `s` (công thức đã điều chỉnh trước bằng shiftBookRefs) */
+/** chèn hàng ngay trên hàng tổng của bảng: hàm ở hàng tổng tính luôn các hàng mới như Excel (vùng của nó vốn dừng ở hàng cuối cũ) */
+export function growTotals(s: SheetData, at: number, delta: number) {
+  for (const t of tablesOf(s)) {
+    if (!t.total || t.r1 !== at + delta) continue;
+    for (let c = t.c0; c <= t.c1; c++) {
+      const a = addr(t.r1, c), x = s.cells[a], col = colName(c); if (!x?.v.startsWith('=SUBTOTAL(')) continue;
+      const v = x.v.replace(new RegExp(`(${col}\\d+:${col})${at}(?=\\))`), `$1${at + delta}`); if (v !== x.v) s.cells[a] = { ...x, v };
+    }
+  }
+}
 export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta: number, del?: number[]) {
   // vị trí mới của hàng/cột k, -1 = bị xóa
   const gone = del && new Set(del);
   const to = (k: number) => (gone ? (gone.has(k) ? -1 : k - delBefore(del!, k)) : k < at ? k : delta < 0 && k < at - delta ? -1 : k + delta);
+  const geo0 = geoOf(s);
   const out: Record<string, Cell> = {};
   const max = axis === 'row' ? XL_ROWS : XL_COLS;
   for (const [a, cell] of Object.entries(s.cells)) {
@@ -145,6 +163,8 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
     if (axis === 'col' && s.colW?.[from] !== undefined) for (let j = at; j < at + delta; j++) s.colW[j] = s.colW[from];
     if (axis === 'row' && s.rowH?.[from] !== undefined && s.rowH[from] > 0) for (let j = at; j < at + delta; j++) s.rowH[j] = s.rowH[from];
   }
+  if (axis === 'row' && delta > 0) growTotals(s, at, delta);
+  moveObjs(s, geo0, axis, to);
 }
 
 /** chép định dạng (không chép nội dung) của hàng/cột `from` sang các hàng/cột mới [at, at+n), giới hạn trong dải `band` nếu có */

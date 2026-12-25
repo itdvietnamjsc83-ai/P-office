@@ -10,7 +10,7 @@ import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
-import { fromDropped, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
+import { fromDropped, noteDisk, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
 import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
@@ -229,6 +229,7 @@ export default function App() {
       }
       const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
       const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
+      if (hd.path) void noteDisk(hd.path);
       setDocs((x) => [...x, d]);
       setActive(d.id);
     });
@@ -250,9 +251,34 @@ export default function App() {
     return () => window.removeEventListener('keydown', k);
   });
 
+  /* chuyển thẻ: con trỏ, vùng chọn trở lại đúng chỗ đang làm của tệp đó (như chuyển cửa sổ Word/Excel) – phím tắt, gõ chữ dùng được ngay */
+  const place = useRef(new Map<string, { el: HTMLElement; range?: Range }>());
+  // tệp đã đóng thì bỏ chỗ nhớ con trỏ, nếu không cả tài liệu vẫn nằm trong bộ nhớ
+  useEffect(() => { for (const k of place.current.keys()) if (k !== 'center' && !docs.some((d) => String(d.id) === k)) place.current.delete(k); }, [docs]);
+  useEffect(() => {
+    const keep = (e: FocusEvent) => {
+      const el = e.target as HTMLElement, host = el.closest?.<HTMLElement>('.doc-host'); if (!host || !el.closest('.work-center')) return;
+      const sl = window.getSelection(), r = el.isContentEditable && sl?.rangeCount && el.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : undefined;
+      place.current.set(host.dataset.doc!, { el, range: r });
+    };
+    document.addEventListener('focusin', keep); document.addEventListener('focusout', keep);
+    return () => { document.removeEventListener('focusin', keep); document.removeEventListener('focusout', keep); };
+  }, []);
+  useEffect(() => {
+    if (active === 'center') return;
+    const id = requestAnimationFrame(() => {
+      const now = document.activeElement; if (now && now !== document.body && !now.closest('.doc-tabs')) return;
+      const host = document.querySelector<HTMLElement>(`.doc-host[data-doc="${active}"]`), p = place.current.get(String(active));
+      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.pane)');
+      if (!el) { (now as HTMLElement | null)?.blur?.(); return; }
+      el.focus({ preventScroll: true });
+      if (p?.range && el.isContentEditable && el.contains(p.range.startContainer)) { const sl = window.getSelection()!; sl.removeAllRanges(); sl.addRange(p.range); }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [active]);
   const common = { theme, setTheme, onHome: () => setActive('center') };
   const host = (id: number | 'center', node: React.ReactNode) => (
-    <div key={String(id)} className="doc-host" hidden={active !== id} {...({ inert: active !== id ? '' : undefined } as object)}>
+    <div key={String(id)} className="doc-host" data-doc={String(id)} hidden={active !== id} {...({ inert: active !== id ? '' : undefined } as object)}>
       <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
     </div>
   );

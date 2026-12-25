@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
 import { Dialog, VisualSelect } from '../../shell/ui';
 import { wrapIcon } from '../../shell/menu-icons';
+import { wshToGroup } from './wshape';
 
 /* Đối tượng trong văn bản (ảnh, hình, biểu đồ, sơ đồ, hộp văn bản, nhóm) và các lệnh Sắp xếp như Word:
    Vị trí, Ngắt chữ, Đưa lên/xuống lớp, Ngăn Lựa chọn, Căn chỉnh, Nhóm, Xoay/Lật, Kích thước. */
@@ -39,7 +40,7 @@ const edOf = (el: HTMLElement) => el.closest('.ed') as HTMLElement;
 export function objName(el: HTMLElement, i: number) {
   if (el.dataset.name) return el.dataset.name;
   const wk = el.classList.contains('wsh') ? (() => { try { const w = JSON.parse(el.dataset.ws ?? ''); return w.k === 'grp' ? 'Nhóm' : el.querySelector(':scope > .wsh-tx') ? 'Hộp văn bản' : w.prst === 'line' || String(w.prst ?? '').includes('Connector') ? 'Đường thẳng' : 'Hình'; } catch { return 'Hình'; } })() : '';
-  const kind = wk ? wk : el.classList.contains('chart') ? 'Biểu đồ' : el.classList.contains('diagram') ? 'Sơ đồ' : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
+  const kind = wk ? wk : el.classList.contains('chart') ? 'Biểu đồ' : el.hasAttribute('data-svg') ? (el.getAttribute('alt') === 'Sơ đồ' ? 'Sơ đồ' : 'Biểu tượng') : el.classList.contains('obj-group') ? 'Nhóm' : el.tagName === 'IMG' ? 'Ảnh' : el.classList.contains('textbox') ? 'Hộp văn bản' : el.classList.contains('icon') ? 'Biểu tượng' : 'Hình';
   return `${kind} ${i + 1}`;
 }
 export const listObjects = (ed: HTMLElement) => Array.from(ed.querySelectorAll<HTMLElement>(OBJ_SEL)).filter((e) => !e.parentElement?.closest('.obj-group'));
@@ -285,24 +286,43 @@ export function group(els: HTMLElement[], z: number): HTMLElement | null {
   if (els.length < 2) return null;
   els.forEach((e) => ensureFloating(e, z));
   const ed = edOf(els[0]);
-  const bx = els.map((e) => ({ e, x: parseFloat(e.style.left) || 0, y: parseFloat(e.style.top) || 0, ...(() => { const b = boxOf(e, z); return { w: b.w, h: b.h }; })() }));
+  // khung bao của từng đối tượng (đã xoay thì rộng hơn khung gốc, tâm không đổi)
+  const bx = els.map((e) => { const b = boxOf(e, z), l = parseFloat(e.style.left) || 0, t = parseFloat(e.style.top) || 0; return { e, l, t, x: l + e.offsetWidth / 2 - b.w / 2, y: t + e.offsetHeight / 2 - b.h / 2, w: b.w, h: b.h }; });
   const x0 = Math.min(...bx.map((b) => b.x)), y0 = Math.min(...bx.map((b) => b.y));
   const x1 = Math.max(...bx.map((b) => b.x + b.w)), y1 = Math.max(...bx.map((b) => b.y + b.h));
   const g = document.createElement('span');
   g.className = 'obj-group';
   g.contentEditable = 'false';
   g.dataset.wrap = 'front';
+  g.dataset.anc = JSON.stringify({ hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1 }); // neo như một hình (placeShapes), ghi được thành nhóm trong DOCX
   Object.assign(g.style, { position: 'absolute', left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' });
   (els[0].parentElement ?? ed).appendChild(g);
-  bx.forEach((b) => { b.e.style.left = b.x - x0 + 'px'; b.e.style.top = b.y - y0 + 'px'; g.appendChild(b.e); });
+  bx.forEach((b) => { b.e.style.left = b.l - x0 + 'px'; b.e.style.top = b.t - y0 + 'px'; g.appendChild(b.e); });
   setZ(g, Math.max(...els.map(zOf)));
   return g;
 }
-export function ungroup(g: HTMLElement): HTMLElement[] {
-  if (!g.classList.contains('obj-group')) return [g];
-  const gx = parseFloat(g.style.left) || 0, gy = parseFloat(g.style.top) || 0;
+export const canUngroup = (e: HTMLElement) => e.classList.contains('obj-group') || (e.classList.contains('wsh') && /^\{"k":"grp"/.test(e.dataset.ws ?? ''));
+export function ungroup(g0: HTMLElement): HTMLElement[] {
+  const g = g0.classList.contains('obj-group') ? g0 : canUngroup(g0) ? wshToGroup(g0) : null;
+  if (!g) return [g0];
+  const gx = parseFloat(g.style.left) || 0, gy = parseFloat(g.style.top) || 0, W = g.offsetWidth, H = g.offsetHeight;
+  const rot = +(g.dataset.rot ?? 0) || 0, fh = g.dataset.fh === '1', fv = g.dataset.fv === '1', a = (rot * Math.PI) / 180;
   const kids = Array.from(g.children) as HTMLElement[];
-  kids.forEach((k) => { k.style.left = (parseFloat(k.style.left) || 0) + gx + 'px'; k.style.top = (parseFloat(k.style.top) || 0) + gy + 'px'; g.before(k); });
+  kids.forEach((k) => {
+    // nhóm đã xoay, lật: từng đối tượng giữ đúng chỗ và hướng đang thấy
+    const w = k.offsetWidth, h = k.offsetHeight, dx = ((parseFloat(k.style.left) || 0) + w / 2 - W / 2) * (fh ? -1 : 1), dy = ((parseFloat(k.style.top) || 0) + h / 2 - H / 2) * (fv ? -1 : 1);
+    k.style.left = gx + W / 2 + dx * Math.cos(a) - dy * Math.sin(a) - w / 2 + 'px'; k.style.top = gy + H / 2 + dx * Math.sin(a) + dy * Math.cos(a) - h / 2 + 'px';
+    if (rot || fh || fv) {
+      const r0 = +(k.dataset.rot ?? 0) || 0;
+      k.dataset.rot = String((((fh !== fv ? -r0 : r0) + rot) % 360 + 360) % 360);
+      if (fh) k.dataset.fh = k.dataset.fh === '1' ? '0' : '1';
+      if (fv) k.dataset.fv = k.dataset.fv === '1' ? '0' : '1';
+      applyTransform(k);
+    }
+    if (g.dataset.wrap === 'behind') k.dataset.wrap = 'behind';
+    g.before(k);
+  });
+  const z0 = zOf(g); kids.sort((x, y) => zOf(x) - zOf(y)).forEach((k, i) => setZ(k, z0 + i));
   g.remove();
   return kids;
 }
@@ -315,8 +335,18 @@ export function setSize(el: HTMLElement, w: number, h: number) {
     el.style.height = (ws.h < 1 ? 0 : Math.max(4, h)) + 'px';
     return; // SVG vẽ lại theo cỡ mới khi thả chuột (foldShape)
   }
+  const w0 = parseFloat(el.style.width) || w, h0 = parseFloat(el.style.height) || h;
   el.style.width = Math.max(12, w) + 'px';
   el.style.height = Math.max(12, h) + 'px';
+  if (el.classList.contains('obj-group')) { // cả nhóm co giãn theo khung như Word
+    const fx = Math.max(12, w) / w0, fy = Math.max(12, h) / h0;
+    (Array.from(el.children) as HTMLElement[]).forEach((k) => {
+      const kw = parseFloat(k.style.width) || k.offsetWidth, kh = parseFloat(k.style.height) || k.offsetHeight;
+      k.style.left = (parseFloat(k.style.left) || 0) * fx + 'px'; k.style.top = (parseFloat(k.style.top) || 0) * fy + 'px';
+      if (k.classList.contains('obj-group')) setSize(k, kw * fx, kh * fy); else { k.style.width = kw * fx + 'px'; k.style.height = kh * fy + 'px'; if (k.tagName === 'IMG') k.style.maxWidth = 'none'; }
+    });
+    return;
+  }
   if (el.tagName === 'IMG') { el.style.maxWidth = 'none'; return; }
   const svg = el.querySelector(':scope > svg') as SVGSVGElement | null;
   if (svg) {
@@ -457,7 +487,7 @@ export function SelectionPane(p: { ed: HTMLElement | null; sel: HTMLElement[]; t
         return (
           <div key={i} className={'sel-item' + (p.sel.includes(el) ? ' on' : '') + (hidden ? ' off' : '')} onClick={(e) => p.onSelect([el], e.ctrlKey || e.metaKey || e.shiftKey)} onDoubleClick={() => setEditing(i)}>
             {editing === i
-              ? <input autoFocus defaultValue={objName(el, i)} onBlur={(e) => { el.dataset.name = e.target.value; setEditing(null); p.onChange(); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+              ? <input autoFocus onFocus={(e) => e.target.select()} onDoubleClick={(e) => e.stopPropagation()} defaultValue={objName(el, i)} onBlur={(e) => { el.dataset.name = e.target.value; setEditing(null); p.onChange(); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
               : <span>{objName(el, i)}</span>}
             <small className="muted">{WRAPS.find((w) => w.id === wrapOf(el))?.label}</small>
             <button className="icon-btn" title={hidden ? 'Hiện' : 'Ẩn'} onClick={(e) => { e.stopPropagation(); setHidden(el, !hidden); p.onChange(); }}>{hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>

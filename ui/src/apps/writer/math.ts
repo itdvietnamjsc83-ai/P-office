@@ -184,10 +184,13 @@ export function parseLinear(src: string): M {
 // ---------------- dạng tuyến tính từ cây (khi đọc OMML) ----------------
 const simple = (m: M) => m.t === 'n' || m.t === 'i' || (m.t === 'scr') || m.t === 'delim' || m.t === 'rad' || m.t === 'acc' || (m.t === 'row' && m.k.length === 1);
 const wrapL = (m: M) => (simple(m) ? toLinear(m) : `(${toLinear(m)})`);
+/** toán hạng mà parseLinear bỏ một lớp ngoặc tròn (tử, mẫu, chỉ số, căn, tích phân, dấu mũ): ngoặc thật của công thức phải ghi hai lớp, nếu không mở lại mất ngoặc */
+const roundOf = (m: M): boolean => (m.t === 'delim' ? m.o === '(' && m.c === ')' : m.t === 'row' && m.k.length === 1 && roundOf(m.k[0]));
+const wrapU = (m: M) => (roundOf(m) ? `(${toLinear(m)})` : wrapL(m));
 /** phần tử "dính liền" được thành toán hạng (2a, x^2, (…)) */
 const glueable = (m: M) => m.t !== 'o' && m.t !== 'nary' && m.t !== 'func' && m.t !== 'frac' && m.t !== 'row';
 /** tử/mẫu số: "2a" không cần ngoặc như UnicodeMath */
-const wrapF = (m: M) => (m.t === 'row' && m.k.length > 1 && m.k.every(glueable) && m.k.every((x, i) => i === 0 || !(x.t === 'n' && m.k[i - 1].t === 'n')) ? toLinear(m) : wrapL(m));
+const wrapF = (m: M) => (m.t === 'row' && m.k.length > 1 && m.k.every(glueable) && m.k.every((x, i) => i === 0 || !(x.t === 'n' && m.k[i - 1].t === 'n')) ? toLinear(m) : wrapU(m));
 export function toLinear(m: M): string {
   switch (m.t) {
     case 'row': {
@@ -204,13 +207,13 @@ export function toLinear(m: M): string {
     case 'o': return m.v === '−' ? '-' : m.v;
     case 'tx': return `"${m.v}"`;
     case 'frac': return `${wrapF(m.a)}${m.nobar ? '¦' : '/'}${wrapF(m.b)}`;
-    case 'scr': return `${m.base.t === 'scr' || m.base.t === 'frac' ? `(${toLinear(m.base)})` : toLinear(m.base)}${m.sub ? '_' + wrapL(m.sub) : ''}${m.sup ? '^' + wrapL(m.sup) : ''}`;
-    case 'rad': return m.deg ? (m.deg.t === 'n' && m.deg.v === '3' ? '∛' + wrapL(m.e) : `√(${toLinear(m.deg)}&${toLinear(m.e)})`) : '√' + wrapL(m.e);
-    case 'nary': return `${m.op}${m.sub ? '_' + wrapL(m.sub) : ''}${m.sup ? '^' + wrapL(m.sup) : ''} ${wrapL(m.e)}`;
+    case 'scr': return `${m.base.t === 'scr' || m.base.t === 'frac' ? `(${toLinear(m.base)})` : toLinear(m.base)}${m.sub ? '_' + wrapU(m.sub) : ''}${m.sup ? '^' + wrapU(m.sup) : ''}`;
+    case 'rad': return m.deg ? (m.deg.t === 'n' && m.deg.v === '3' ? '∛' + wrapU(m.e) : `√(${toLinear(m.deg)}&${toLinear(m.e)})`) : '√' + wrapU(m.e);
+    case 'nary': return `${m.op}${m.sub ? '_' + wrapU(m.sub) : ''}${m.sup ? '^' + wrapU(m.sup) : ''} ${wrapU(m.e)}`;
     case 'delim': return `${m.o}${toLinear(m.e)}${m.c}`;
     case 'mat': return `■(${m.rows.map((r) => r.map(toLinear).join('&')).join('@')})`;
-    case 'func': return `${m.name}${m.sub ? '_' + wrapL(m.sub) : ''} ${m.e.t === 'delim' ? toLinear(m.e) : wrapL(m.e)}`.replace(/ \(/, '(');
-    case 'acc': { const k = Object.entries(ACC).find(([, v]) => v === m.ch)?.[0] ?? 'hat'; return `\\${k} ${wrapL(m.e)}`; }
+    case 'func': return `${m.name}${m.sub ? '_' + wrapU(m.sub) : ''} ${m.e.t === 'delim' ? toLinear(m.e) : wrapL(m.e)}`.replace(/ \(/, '(');
+    case 'acc': { const k = Object.entries(ACC).find(([, v]) => v === m.ch)?.[0] ?? 'hat'; return `\\${k} ${wrapU(m.e)}`; }
   }
 }
 

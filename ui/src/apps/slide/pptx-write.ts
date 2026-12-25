@@ -5,7 +5,8 @@
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
 import JSZip from 'jszip';
-import { REL, at, atn, dropNs, b64ToBytes, esc, escT, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
+import { srcData } from '../../shell/blobs';
+import { REL, at, atn, dropNs, esc, escT, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
 import type { ChartSpec } from '../writer/chart';
@@ -220,27 +221,26 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
   if (sh.kind === 'image' && sh.src && sh.media) {
     // video/âm thanh như PowerPoint: a:videoFile|a:audioFile r:link + p14:media r:embed (cùng tệp trong ppt/media), ảnh bìa là blip
     const md = sh.media;
-    const mm = md.src.match(/^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s);
-    const pm = sh.src.match(/^data:(image\/[a-z+]+);base64,(.*)$/s);
+    const mm = srcData(md.src), pm = srcData(sh.src);
     if (!mm || !pm) return '';
     const ext = mediaExt(md);
     const mp = `ppt/media/media${++c.mediaN}.${ext}`;
-    c.media.push({ path: mp, data: b64ToBytes(mm[2]) }); c.ctDefaults.add(ext);
+    c.media.push({ path: mp, data: mm.bytes }); c.ctDefaults.add(ext);
     const linkRid = nextRel(); slideRels.push({ id: linkRid, type: md.type === 'video' ? REL_VIDEO : REL_AUDIO, target: '../media/' + mp.replace(/^.*\//, '') });
     const embRid = nextRel(); slideRels.push({ id: embRid, type: REL_MEDIA, target: '../media/' + mp.replace(/^.*\//, '') });
-    const pext = pm[1] === 'image/jpeg' ? 'jpeg' : pm[1] === 'image/gif' ? 'gif' : pm[1] === 'image/svg+xml' ? 'svg' : 'png';
+    const pext = pm.mime === 'image/jpeg' ? 'jpeg' : pm.mime === 'image/gif' ? 'gif' : pm.mime === 'image/svg+xml' ? 'svg' : 'png';
     const ip = `ppt/media/image${++c.mediaN}.${pext}`;
-    c.media.push({ path: ip, data: b64ToBytes(pm[2]) }); c.ctDefaults.add(pext);
+    c.media.push({ path: ip, data: pm.bytes }); c.ctDefaults.add(pext);
     const imgRid = nextRel(); slideRels.push({ id: imgRid, type: REL('image'), target: '../media/' + ip.replace(/^.*\//, '') });
     return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"${sh.hidden ? ' hidden="1"' : ''}><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><a:${md.type}File r:link="${linkRid}"/>${p14MediaXml(md, embRid)}</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="${imgRid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
   }
   if (sh.kind === 'image' && sh.src) {
-    const m = sh.src.match(/^data:(image\/[a-z+]+);base64,(.*)$/s);
+    const m = srcData(sh.src);
     if (!m) return '';
-    const ext = m[1] === 'image/jpeg' ? 'jpeg' : m[1] === 'image/gif' ? 'gif' : m[1] === 'image/svg+xml' ? 'svg' : 'png';
+    const ext = m.mime === 'image/jpeg' ? 'jpeg' : m.mime === 'image/gif' ? 'gif' : m.mime === 'image/svg+xml' ? 'svg' : 'png';
     // cùng một ảnh trên nhiều trang: ghi một tệp dùng chung
     let path = c.imgs.get(sh.src);
-    if (!path) { path = `ppt/media/image${++c.mediaN}.${ext}`; c.imgs.set(sh.src, path); c.media.push({ path, data: b64ToBytes(m[2]) }); c.ctDefaults.add(ext); }
+    if (!path) { path = `ppt/media/image${++c.mediaN}.${ext}`; c.imgs.set(sh.src, path); c.media.push({ path, data: m.bytes }); c.ctDefaults.add(ext); }
     const rid = nextRel();
     slideRels.push({ id: rid, type: REL('image'), target: '../media/' + path.replace(/^.*\//, '') });
     const crop = sh.crop ? `<a:srcRect ${(['l', 't', 'r', 'b'] as const).map((k, i) => `${k}="${Math.round(sh.crop![i] * 100000)}"`).join(' ')}/>` : '';
@@ -281,6 +281,16 @@ function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: num
     const tcs = r.map((cell, ci) => {
       const sp = spanAt(ri, ci), cv = cover.get(`${ri},${ci}`);
       const tcA = sp ? `${sp[0] > 1 ? ` gridSpan="${sp[0]}"` : ''}${sp[1] > 1 ? ` rowSpan="${sp[1]}"` : ''}` : cv === 'h' ? ' hMerge="1"' : cv === 'v' ? ' vMerge="1"' : '';
+      // ô có định dạng riêng (dán từ Word/Excel, chép từ bài khác): chữ nhiều định dạng, tô, viền từng cạnh, neo, lề
+      const cf = sh.cellFmt?.[ri]?.[ci];
+      if (cf?.rich || cf?.bd || cf?.fill) {
+        const E1 = 12700 / c.ptPx, m = cf.mar;
+        const ln = (k: string, v: string | undefined) => { const q = /^([\d.]+)px \w+ (.+)$/.exec(v ?? ''); return q ? `<a:${k} w="${Math.max(3175, Math.round(+q[1] * E1))}">${solid(q[2])}</a:${k}>` : v === 'none' ? `<a:${k}><a:noFill/></a:${k}>` : hasBd ? `<a:${k} w="12700">${solid(sh.stroke)}</a:${k}>` : ''; };
+        const txt = cf.rich ? { ...cf.rich, bRaw: undefined, lRaw: undefined } : undefined;
+        const p0 = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r><a:rPr lang="vi-VN" sz="${sz}" dirty="0">${solid(sh.textColor ?? '#000000')}</a:rPr><a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
+        const f = cf.fill ?? (hdr && !cf.rich ? sh.fill : undefined);
+        return `<a:tc${tcA}>${txt ? richXml(txt, 'a:txBody') : `<a:txBody><a:bodyPr/><a:lstStyle/>${p0}</a:txBody>`}<a:tcPr${m ? ` marL="${Math.round(m[0] * E1)}" marR="${Math.round(m[2] * E1)}" marT="${Math.round(m[1] * E1)}" marB="${Math.round(m[3] * E1)}"` : ''}${cf.anchor && cf.anchor !== 't' ? ` anchor="${cf.anchor}"` : ''}>${ln('lnL', cf.bd?.[3])}${ln('lnR', cf.bd?.[1])}${ln('lnT', cf.bd?.[0])}${ln('lnB', cf.bd?.[2])}${!f ? '' : f === 'transparent' ? '<a:noFill/>' : /^(#|rgb)/.test(f) ? solid(f) : ''}</a:tcPr></a:tc>`;
+      }
       const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
       const ps = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rPr}<a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
       return `<a:tc${tcA}><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;

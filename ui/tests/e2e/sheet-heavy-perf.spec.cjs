@@ -19,7 +19,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const timed = async (fn) => { const t = Date.now(); await fn(); await idle(); return Date.now() - t; };
   const num = async (a) => {
     if (!(await page.locator(`.cells:visible td[data-a="${a}"]`).count())) await go(a);
-    const t = (await page.locator(`.cells:visible td[data-a="${a}"]`).first().innerText()).trim();
+    let t = (await page.locator(`.cells:visible td[data-a="${a}"]`).first().innerText()).trim();
+    if (/E[+-]|^#/.test(t)) { // số không vừa cột: nới cột rồi đọc
+      await page.locator(`.cells:visible thead th`).filter({ hasText: new RegExp(`^${a.replace(/\d+/, '')}$`) }).first().locator('.col-rsz').first().dblclick(); await page.waitForTimeout(200);
+      t = (await page.locator(`.cells:visible td[data-a="${a}"]`).first().innerText()).trim();
+    }
     return /^-?[\d.]+(,\d+)?$/.test(t) ? +t.replace(/\./g, '').replace(',', '.') : t;
   };
   const tdCount = () => page.evaluate(() => document.querySelectorAll('.doc-host:not([hidden]) .sheet-scroll:not(.pane) .cells td').length);

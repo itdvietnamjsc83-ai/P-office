@@ -12,6 +12,9 @@ export interface RecoveryEntry { key: string; session: string; docId: number; ap
 
 const DB = 'poffice', STORE = 'recovery', HB = 'poffice.alive.';
 const cfg = (k: string, d: number) => { try { const v = +(localStorage.getItem('poffice.rec.' + k) ?? ''); return v > 0 ? v : d; } catch { return d; } };
+/** khoảng ghi bản sao phục hồi (Tùy chọn), mili giây; đổi là có hiệu lực ngay ở mọi tài liệu đang mở */
+export const recEvery = () => cfg('every', 20000);
+export const setRecEvery = (ms: number) => { try { localStorage.setItem('poffice.rec.every', String(ms)); } catch { /* bỏ qua */ } window.dispatchEvent(new Event('po-rec-every')); };
 export const SESSION_ID = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 const openDb = () => new Promise<IDBDatabase | null>((res) => {
@@ -38,7 +41,7 @@ let hbTimer: ReturnType<typeof setInterval> | null = null;
 export function startHeartbeat() {
   const beat = () => { try { localStorage.setItem(HB + SESSION_ID, String(Date.now())); } catch { /* bỏ qua */ } };
   beat();
-  if (!hbTimer) hbTimer = setInterval(beat, Math.max(1000, cfg('every', 20000) / 4));
+  if (!hbTimer) hbTimer = setInterval(beat, Math.min(5000, Math.max(1000, cfg('every', 20000) / 4)));
   window.addEventListener('pagehide', () => { try { localStorage.removeItem(HB + SESSION_ID); } catch { /* bỏ qua */ } });
 }
 const alive = (session: string) => { try { const t = +(localStorage.getItem(HB + session) ?? 0); return Date.now() - t < cfg('stale', 60000); } catch { return false; } };
@@ -85,14 +88,17 @@ export function useRecovery(o: { docId?: number; app: RecoveryEntry['app']; name
   useEffect(() => {
     if (o.docId === undefined) return;
     if (!o.dirty) { lastTick.current = null; void removeSnapshot(o.docId); return; }
-    const id = setInterval(async () => {
+    const shot = async () => {
       const cur = latest.current;
       if (busy.current || !cur.dirty || cur.docId === undefined || lastTick.current === cur.tick) return;
       busy.current = true;
       try { const bytes = await cur.getBytes(); await putSnapshot({ docId: cur.docId, app: cur.app, name: cur.name, bytes }); lastTick.current = cur.tick; }
       catch { /* bỏ qua lần này */ }
       finally { busy.current = false; }
-    }, cfg('every', 20000));
-    return () => clearInterval(id);
+    };
+    let id = setInterval(shot, recEvery());
+    const re = () => { clearInterval(id); id = setInterval(shot, recEvery()); };
+    window.addEventListener('po-rec-every', re);
+    return () => { clearInterval(id); window.removeEventListener('po-rec-every', re); };
   }, [o.docId, o.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
 }

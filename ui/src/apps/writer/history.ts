@@ -37,6 +37,8 @@ export function cleanClone(el: Element): Element {
     if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
     // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
+    // mã tạm của ngăn Xem lại, gắn sau khi thao tác đã ghi thành bước: để lại thì mỗi lần Hoàn tác lại sinh thêm một bước, bấm mãi không lùi được
+    if (x.hasAttribute?.('data-rid')) x.removeAttribute('data-rid');
     if (x.hasAttribute?.('data-rsel')) x.removeAttribute('data-rsel'); // hàng nằm trong vùng bôi đen (cell-select.ts)
     if (x.hasAttribute?.('data-tbc')) x.removeAttribute('data-tbc'); // đoạn trống bị ảnh "Trên và dưới" đẩy xuống (layout.ts markTbClear)
     if (x.hasAttribute?.('data-flc')) x.removeAttribute('data-flc'); // đoạn sau bảng bao chữ dài nhiều trang (layout.ts paginateIn)
@@ -97,6 +99,9 @@ export class DocHistory {
   /** gọi trước khi chốt một bước: (HTML các khối trước, sau, khối đang hiện) → true khi có sửa thêm khối (fmt-track.ts) */
   onStep: ((before: string[], after: string[], nodes: Node[]) => boolean) | null = null;
 
+  /** xét trước khi chốt một bước: trả về false → bỏ thay đổi, trả tài liệu về trạng thái cũ (vùng bị tác giả khác chặn, protect.ts) */
+  onGuard: ((before: string[], after: string[]) => boolean) | null = null;
+
   /** aux: phần của tài liệu nằm ngoài vùng soạn thảo (kiểu, đầu/chân trang) – đổi thì thay cả đối tượng, so theo tham chiếu */
   constructor(private getRoots: () => (HTMLElement | null)[], private aux: { get: () => readonly unknown[]; set: (v: readonly unknown[]) => void; pre?: (v: readonly unknown[]) => void } = { get: () => [], set: () => undefined }, private limit = 100) {
     this.mo = new MutationObserver((recs) => this.dirty(recs));
@@ -128,7 +133,7 @@ export class DocHistory {
   private dirty(recs: MutationRecord[]) {
     const roots = this.watched;
     for (const rec of recs) {
-      if (rec.attributeName === 'data-rsel') continue;
+      if (rec.attributeName === 'data-rsel' || rec.attributeName === 'data-rid') continue;
       let n: Node | null = rec.target;
       while (n && n.parentNode && !roots.includes(n.parentNode as HTMLElement)) n = n.parentNode;
       if (n && n.nodeType === 1 && n.parentNode && roots.includes(n.parentNode as HTMLElement)) this.cache.delete(n as Element);
@@ -232,6 +237,7 @@ export class DocHistory {
     let s = this.snap();
     this.pending = false; this.word = false;
     if (!this.cur) { this.cur = s; return false; }
+    if (this.onGuard && !this.same(s, this.cur) && !this.onGuard(this.cur.roots.flat(), s.roots.flat())) { this.apply(this.cur); this.onChange(); return false; }
     if (this.onStep && !this.same(s, this.cur)) { // theo dõi đổi định dạng: đánh dấu ngay trong bước này
       let did = false; const cur = this.cur;
       this.getRoots().forEach((r, ri) => {

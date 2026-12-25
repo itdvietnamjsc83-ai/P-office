@@ -1,6 +1,7 @@
 /* Bộ nhớ tạm hệ thống cho Sheet: chép vùng ô ra Writer/Word/Excel (HTML có định dạng + chữ cách nhau bằng Tab), nhận vùng ô chép từ
    Excel, Google Sheets, bảng Word và chữ nhiều cột. Chép – dán trong cùng Sheet vẫn dùng bản chép riêng (giữ công thức, nhận xét…). */
-import { hexColor, parseClipGrid, type ClipCell, type RunCss } from '../../shell/clip-table';
+import { hexColor, parseClipGrid, type ClipCell, type ClipGrid, type RunCss } from '../../shell/clip-table';
+import { parseFlow } from '../../shell/clip-flow';
 import { parseEntry } from './entry';
 import type { BorderK, Cell, Style } from './model';
 
@@ -60,7 +61,20 @@ function styleOf(c: ClipCell, dfont: { name: string; size: number }, wrap: boole
 export interface InClip { cells: (Cell | undefined)[][]; merges: { r0: number; c0: number; r1: number; c1: number }[] }
 /** Vùng ô từ chương trình khác → ô của Sheet: số, ngày, phần trăm hiểu như khi gõ vào ô (kiểu Việt Nam) */
 export function readClip(html: string, text: string, dfont: { name: string; size: number }): InClip | null {
-  const g = /<t[dr]\b/i.test(html) ? parseClipGrid(html) : null;
+  let g = /<t[dr]\b/i.test(html) ? parseClipGrid(html) : null;
+  // bảng chép lẫn đoạn văn hoặc nhiều bảng (Word, Writer, trang web): như Excel – mỗi đoạn một hàng, bảng trải thành các hàng theo thứ tự
+  if (g && !/urn:schemas-microsoft-com:office:excel|google-sheets-html-origin|data-po-sheet/i.test(html)) {
+    const flow = parseFlow(html).filter((x) => x.k !== 'img' && x.k !== 'chart');
+    if (flow.length > 1) {
+      const all: ClipGrid = { nr: 0, nc: 1, cols: [], rows: [], cells: [] };
+      for (const x of flow) {
+        if (x.k === 'p') { all.cells.push({ r: all.nr++, c: 0, rs: 1, cs: 1, nowrap: true, bd: {}, runs: x.runs.map((r) => (r.t === '\n' ? { ...r, t: ' ' } : r)) }); continue; }
+        if (x.k !== 'table') continue;
+        all.cells.push(...x.grid.cells.map((c) => ({ ...c, r: c.r + all.nr }))); all.nr += x.grid.nr; all.nc = Math.max(all.nc, x.grid.nc);
+      }
+      g = all;
+    }
+  }
   const val = (t: string, fmt?: string): { v: string; fmt?: string } => {
     if (fmt === '@') return { v: t, fmt: 'text' };
     if (/^[=+@]/.test(t) && !/^\+?[\d.,]+$/.test(t)) return { v: t.startsWith('=') ? "'" + t : t }; // chữ, không chạy như công thức

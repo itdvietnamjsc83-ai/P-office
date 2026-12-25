@@ -62,7 +62,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, out }) => {
   expect.ok(!after.bold && !after.italic, 'chữ ngoài vùng chọn không đổi');
 
   step('Cỡ chữ 16 trên Ribbon → áp cho cả ba vùng');
-  await page.selectOption('.ribbon select[title="Cỡ chữ"]', '16');
+  { const b = page.locator('.ribbon input.rb-combo-in[aria-label^="Cỡ chữ"]').first(); await b.fill('16'); await b.press('Enter'); }
   await page.waitForTimeout(150);
   for (const w of words) expect.equal((await fmtOf(page, w)).size, (await fmtOf(page, words[0])).size);
   expect.notEqual((await fmtOf(page, words[1])).size, before.size, 'cỡ chữ đã đổi');

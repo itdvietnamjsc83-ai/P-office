@@ -53,6 +53,19 @@ export function ensureAnchor(block: HTMLElement, root: ParentNode): string {
   block.insertBefore(a, block.firstChild);
   return id;
 }
+/** Sắp xóa vùng r: dấu trang bao trọn đoạn mà cả đoạn nằm trong vùng xóa thì mất theo như Word – không để lại ở đoạn vừa gộp, khiến tham chiếu
+ *  tới đề mục/chú thích đã xóa hiện chữ của đoạn bên cạnh. Vùng chọn nằm gọn trong một đoạn (chọn chữ để gõ lại) thì giữ. */
+export function dropAnchorsIn(r: Range, root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>('a.bm[id][data-span="1"]').forEach((a) => {
+    const b = a.closest<HTMLElement>(BLOCK);
+    if (!b || (b.contains(r.startContainer) && b.contains(r.endContainer))) return;
+    const all = document.createRange(); all.selectNodeContents(b); all.setStartAfter(a);
+    const head = r.cloneRange(); if (r.compareBoundaryPoints(Range.START_TO_START, all) > 0) { head.setStart(all.startContainer, all.startOffset); head.setEnd(r.startContainer, r.startOffset); if (head.toString().replace(/[\u200b\ufeff]/g, '')) return; }
+    if (r.compareBoundaryPoints(Range.END_TO_END, all) < 0) { const tail = document.createRange(); tail.setStart(r.endContainer, r.endOffset); tail.setEnd(all.endContainer, all.endOffset); if (!all.toString() || tail.toString().replace(/[\u200b\ufeff]/g, '')) return; }
+    if (r.compareBoundaryPoints(Range.START_TO_END, all) <= 0 || r.compareBoundaryPoints(Range.END_TO_START, all) >= 0) return;
+    a.remove();
+  });
+}
 /** đặt chữ hiển thị của tham chiếu, giữ định dạng của khúc chữ đầu tiên */
 function setText(a: HTMLElement, v: string) {
   const tw = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);

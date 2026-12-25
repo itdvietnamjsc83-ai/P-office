@@ -4,7 +4,8 @@
    và giữ nguyên XML khi lưu lại.
    ===================================================================== */
 import JSZip from 'jszip';
-import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
+import { mediaSrc, readZip, zipBytes } from '../../shell/blobs';
+import { MIME, REL, at, atn, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideSize, type SlideT, type Transition } from './model';
 import { loadTheme as loadDmlTheme, accentsOf, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
@@ -486,8 +487,9 @@ function animsOf(sld: Element, idMap: Map<string, string>): { anims: Anim[]; raw
 }
 
 /* ---------- điểm vào ---------- */
-export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile> {
-  const zip = await JSZip.loadAsync(buf);
+/** own: nhận danh sách blob URL của ảnh, phương tiện lớn (nơi gọi gỡ khi đóng bài) */
+export async function readPptx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<PptxFile> {
+  const zip = await readZip(buf);
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const pkgRels = readRels(await text('_rels/.rels'));
   const presPart = (pkgRels.find((r) => r.type === REL('officeDocument'))?.target ?? 'ppt/presentation.xml').replace(/^\//, '');
@@ -542,6 +544,8 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     }
     return out;
   };
+  const srcs = new Map<string, string>(); // cùng một tệp trong gói → cùng một địa chỉ
+  const srcOf = async (p: string, mime: string, f: JSZip.JSZipObject) => { let u = srcs.get(p); if (!u) { u = mediaSrc(mime, await zipBytes(f), own); srcs.set(p, u); } return u; };
   const loadImages = async (part: string, rels: Rel[]) => {
     const m = new Map<string, string>();
     for (const r of rels) {
@@ -549,7 +553,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
       const p = joinPath(part, r.target); const f = zip.file(p); if (!f) continue;
       const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); const mime = MIME[ext];
       if (!mime || ['emf', 'wmf', 'tif', 'tiff'].includes(ext)) continue;
-      m.set(r.id, `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`);
+      m.set(r.id, await srcOf(p, mime, f));
     }
     c.images.set(part, m);
     // tệp video/âm thanh (cùng một tệp có thể có hai quan hệ: video|audio r:link và media r:embed)
@@ -558,7 +562,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
       if (![REL_VIDEO, REL_AUDIO, REL_MEDIA].includes(r.type) || r.mode === 'External') continue;
       const p = joinPath(part, r.target); const f = zip.file(p); if (!f) continue;
       let v = byPath.get(p);
-      if (!v) { const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); const mime = MEDIA_MIME[ext] ?? (r.type === REL_AUDIO ? 'audio/mpeg' : 'video/mp4'); v = { src: `data:${mime};base64,${bytesToB64(await f.async('uint8array'))}`, mime, file: p.replace(/^.*\//, '') }; byPath.set(p, v); }
+      if (!v) { const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase(); const mime = MEDIA_MIME[ext] ?? (r.type === REL_AUDIO ? 'audio/mpeg' : 'video/mp4'); v = { src: await srcOf(p, mime, f), mime, file: p.replace(/^.*\//, '') }; byPath.set(p, v); }
       mf.set(r.id, v);
     }
     c.mediaFiles.set(part, mf);

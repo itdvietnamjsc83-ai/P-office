@@ -2,7 +2,9 @@
    trống chia trang…) vào nội dung; dán xong chữ mang theo khoảng trống cũ và không còn theo kiểu. Ở đây bộ nhớ tạm có hai bản:
    – bản riêng (MIME CLIP_MIME): đúng nội dung tài liệu, kèm kiểu và chú thích đang dùng → dán trong P.Office;
    – bản HTML thường: định dạng ghi thẳng vào từng đoạn, số đề mục thành chữ → dán sang Word, thư điện tử, trang web. */
+import { fixSvg, gfxPng, packSvg, svgText } from './gfx';
 import type { Look } from './paste-mode';
+import { chartImg } from '../../shell/chart-clip';
 import { cleanClone } from './history';
 import { hasRels } from './objs-carry';
 import { effective, type StyleDef } from './styles';
@@ -103,11 +105,12 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
   const inner = body.cloneNode(true) as HTMLElement; strip(inner, /^data-(xs|xn|zz|hn)$/);
   inner.querySelectorAll('mark.cmt').forEach((m) => m.replaceWith(...Array.from(m.childNodes)));
   body.querySelectorAll('.hpm, a.bm').forEach((x) => x.remove());
+  body.querySelectorAll('.chart[data-chart]').forEach((x) => { const im = chartImg(x); if (im) x.replaceWith(im); });
   const lines: string[] = [];
   body.querySelectorAll<HTMLElement>('[data-xn]').forEach((x) => x.insertBefore(document.createTextNode(x.getAttribute('data-xn') + '\u00a0'), x.firstChild));
   body.querySelectorAll('[data-xs]').forEach((x) => { const s = x.getAttribute('data-xs')!; if (s) x.setAttribute('style', s); else x.removeAttribute('style'); });
   body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6').forEach((p) => { if (!p.textContent && !p.childNodes.length) p.innerHTML = '&nbsp;'; });
-  strip(body, /^(data-.*|class|contenteditable)$/);
+  strip(body, /^(data-(?!po-chart$).*|class|contenteditable)$/);
   const txt = (e: Element) => Array.from(e.childNodes).map(function f(n): string { return n.nodeType === 3 ? (n as Text).data : (n as Element).tagName === 'BR' ? '\n' : Array.from(n.childNodes).map(f).join(''); }).join('');
   const read = (e: Element) => { for (const k of Array.from(e.children)) { if (k.matches('tr')) lines.push(Array.from(k.children).map((c) => txt(c).replace(/\s*\n\s*/g, ' ').trim()).join('\t')); else if (k.matches(PARA) && !k.querySelector('ul, ol, table')) lines.push(txt(k)); else read(k); } };
   if (one) lines.push(txt(body)); else read(body);
@@ -182,8 +185,7 @@ export function readClip(raw: string, doc: string, ed: HTMLElement, all: StyleDe
 /** Ảnh vector (SVG dựng từ EMF) không còn bản gốc: Word không đọc SVG trần → đổi thành PNG nét gấp ba */
 export function rasterSvg(root: HTMLElement, done: () => void) {
   root.querySelectorAll<HTMLImageElement>('img[src^="data:image/svg"]:not([data-kobj])').forEach((im) => {
-    const g = new Image(), w = im.offsetWidth, h = im.offsetHeight; if (!w || !h) return;
-    g.onload = () => { const cv = document.createElement('canvas'); cv.width = w * 3; cv.height = h * 3; cv.getContext('2d')!.drawImage(g, 0, 0, w * 3, h * 3); try { im.src = cv.toDataURL('image/png'); done(); } catch { /* giữ SVG */ } };
-    g.src = im.src;
+    const w = im.offsetWidth, h = im.offsetHeight; if (!w || !h) return;
+    void svgText(im.src).then((x) => fixSvg(x, 0, 0)).then(async (f) => { if (!f) return; const png = await gfxPng(f.svg, w, h), a = packSvg(f.svg); im.src = png; if (a.length < 400_000) im.dataset.svg = a; done(); }).catch(() => { /* ảnh hỏng: để nguyên */ });
   });
 }

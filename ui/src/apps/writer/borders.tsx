@@ -349,10 +349,11 @@ function LineSample({ style, color, width }: { style: LineStyle; color: string; 
   );
 }
 
-export type BorderScope = 'all' | 'cover' | 'body';
+/** cover, body: trang bìa / phần nội dung; sec, first, notFirst: section chứa con trỏ (mọi trang / chỉ trang đầu / trừ trang đầu) */
+export type BorderScope = 'all' | 'cover' | 'body' | 'sec' | 'first' | 'notFirst';
 
 /* ---------- Hộp thoại Viền trang ---------- */
-export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
+export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCover: boolean; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
   const [b, setB] = useState<PageBorder>(p.value.setting === 'none' ? { ...p.value } : p.value);
   const [scope, setScope] = useState<BorderScope>(p.scope);
   const [tab, setTab] = useState<'border' | 'gallery'>('border');
@@ -452,8 +453,11 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose
             <label className="field">Áp dụng cho
               <select value={scope} onChange={(e) => setScope(e.target.value as BorderScope)}>
                 <option value="all">Toàn bộ tài liệu</option>
-                <option value="cover">Section 1 – Trang bìa (chỉ trang đầu)</option>
-                <option value="body">Section 2 – Nội dung (mọi trang trừ trang bìa)</option>
+                <option value="sec">Section này</option>
+                <option value="first">Section này – Chỉ trang đầu</option>
+                <option value="notFirst">Section này – Trừ trang đầu</option>
+                {p.hasCover && <option value="cover">Trang bìa</option>}
+                {p.hasCover && <option value="body">Nội dung (mọi trang trừ trang bìa)</option>}
               </select>
             </label>
             <button className="link-btn" onClick={() => setOpts((v) => !v)}>Tùy chọn…</button>

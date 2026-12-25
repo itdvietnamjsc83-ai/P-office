@@ -17,7 +17,10 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-const DOC_EXT: [&str; 3] = ["docx", "xlsx", "pptx"];
+/// Tệp nhận từ hệ điều hành (bấm đúp, kéo vào biểu tượng): khớp danh sách của nút Mở trong giao diện.
+const DOC_EXT: [&str; 11] = [
+    "docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm", "ppt", "csv", "txt",
+];
 const HELP_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md";
 const KEYS_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt";
 
@@ -128,13 +131,40 @@ fn write_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
         "{}.poffice-tmp",
         p.extension().and_then(|e| e.to_str()).unwrap_or("")
     ));
-    std::fs::write(&tmp, data).map_err(|e| format!("{path}: {e}"))?;
-    if let Err(e) = std::fs::rename(&tmp, &p) {
-        // một số ổ mạng không cho đổi tên đè: ghi thẳng
+    // ổ đầy hoặc mất kết nối giữa chừng: bỏ tệp tạm, tệp cũ còn nguyên
+    let done = std::fs::File::create(&tmp).and_then(|mut f| {
+        std::io::Write::write_all(&mut f, data)?;
+        f.sync_all()
+    });
+    if let Err(e) = done {
         let _ = std::fs::remove_file(&tmp);
-        std::fs::write(&p, data).map_err(|e2| format!("{path}: {e} / {e2}"))?;
+        return Err(format!("{}. Tệp cũ còn nguyên: {path}", io_msg(&e)));
+    }
+    if std::fs::rename(&tmp, &p).is_err() {
+        // một số ổ mạng không cho đổi tên đè: ghi thẳng; bản tạm chỉ bỏ khi ghi xong, để không mất cả hai nếu hỏng giữa chừng
+        std::fs::write(&p, data)
+            .map_err(|e| format!("{}. Bản vừa lưu nằm ở {}", io_msg(&e), tmp.display()))?;
+        let _ = std::fs::remove_file(&tmp);
     }
     Ok(())
+}
+
+/// Lỗi ghi tệp hay gặp nói bằng tiếng Việt; lỗi khác giữ câu của hệ điều hành.
+fn io_msg(e: &std::io::Error) -> String {
+    let code = e.raw_os_error().unwrap_or(0);
+    let full = if cfg!(windows) { code == 112 || code == 39 } else { code == 28 || code == 122 || code == 69 };
+    let busy = cfg!(windows) && (code == 32 || code == 33);
+    if full {
+        "Ổ đĩa đã đầy, hãy giải phóng chỗ trống hoặc lưu sang ổ khác".into()
+    } else if busy {
+        "Tệp đang mở ở chương trình khác, hãy đóng chương trình đó rồi lưu lại".into()
+    } else if e.kind() == std::io::ErrorKind::PermissionDenied {
+        "Không có quyền ghi vào tệp hoặc thư mục này".into()
+    } else if e.kind() == std::io::ErrorKind::NotFound {
+        "Không tìm thấy thư mục, có thể ổ đĩa hoặc ổ mạng đã ngắt kết nối".into()
+    } else {
+        e.to_string()
+    }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -198,6 +228,23 @@ fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bo
     // giữ bàn phím ở cửa sổ người thuyết trình
     let _ = window.set_focus();
     Ok(true)
+}
+
+/// Rút/cắm màn hình giữa lúc trình chiếu: còn một màn hình thì đóng cửa sổ khán giả (nếu không nó nhảy về che màn hình người thuyết trình),
+/// có màn hình thứ hai mà chưa có cửa sổ khán giả thì mở. Trả về: có đang chiếu cho khán giả không.
+#[tauri::command]
+fn sync_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
+    let n = window.available_monitors().map_err(|e| e.to_string())?.len();
+    match app.get_webview_window(&format!("show-{id}")) {
+        Some(w) if n < 2 => {
+            let _ = w.destroy();
+            let _ = window.set_focus();
+            Ok(false)
+        }
+        Some(_) => Ok(true),
+        None if n >= 2 => open_audience(app, window, id),
+        None => Ok(false),
+    }
 }
 
 #[tauri::command]
@@ -495,6 +542,7 @@ pub fn run() {
             write_file,
             open_window,
             open_audience,
+            sync_audience,
             close_audience,
             print_html,
             take_print,

@@ -9,16 +9,18 @@ export type Val = number | string | boolean;
 export class FErr extends Error {}
 /** Giá trị lỗi được truyền như tham số (để IFERROR, ISERROR… bắt được) */
 export class ErrV { constructor(public e: string) {} }
-export type Arr = (Val | ErrV)[] & { rows: number; cols: number; /** góc trên trái khi mảng là một vùng ô (hàng, cột từ 0) */ origin?: [number, number] };
+export type Arr = (Val | ErrV)[] & { rows: number; cols: number; /** góc trên trái khi mảng là một vùng ô (hàng, cột từ 0) */ origin?: [number, number]; /** hằng mảng {1,2,3} hoặc kết quả chỉ từ hằng mảng */ cst?: boolean };
 type Arg = Val | Arr | ErrV;
 
 export interface Book {
   names: string[];
   raw: (sheet: number, addr: string) => string;
-  /** Tên vùng: tên → tham chiếu, ví dụ Don_gia → 'Tháng 1'!$D$2:$D$13 */
+  /** Tên vùng: tên → tham chiếu, ví dụ Don_gia → 'Tháng 1'!$D$2:$D$13. Tên riêng của một trang tính có khóa «Tên trang!Tên» */
   defs?: Record<string, string>;
   /** Giá trị đã tính đọc từ tệp (dùng khi công thức có hàm chưa hỗ trợ) */
   cached?: (sheet: number, addr: string) => string | undefined;
+  /** Ô là công thức mảng của tệp ({=…}): mọi vùng tính từng phần tử, lấy phần tử đầu */
+  isArray?: (sheet: number, addr: string) => boolean;
   /** Các ô có công thức của một trang (theo thứ tự hàng → cột) – dùng tính trước khi chuỗi phụ thuộc quá sâu */
   formulas?: (sheet: number) => string[];
   /** Ô cuối có dữ liệu của một trang: [hàng, cột] tính từ 0 (−1 khi trang trống) – để tham chiếu cả cột A:D, cả hàng 1:5
@@ -202,9 +204,13 @@ type Memo = {
   rdIdx: Map<string, RangeDep>; buckets: Map<string, RangeDep[]>;
   /** ô có hàm biến động (NOW, TODAY, RAND…) – luôn tính lại sau mỗi lần sửa */
   volatile: Set<string>;
+  /** ô mà Excel phải lưu là công thức mảng ({=…}) mới ra cùng kết quả */
+  arr: Set<string>;
+  /** sổ có tên riêng của trang tính */
+  scoped?: boolean;
 };
 const MEMO = new WeakMap<Book, Memo>();
-const memoOf = (book: Book): Memo => { let m = MEMO.get(book); if (!m) { m = { vals: new Map(), ranges: new Map(), rdeps: new Map(), rdIdx: new Map(), buckets: new Map(), volatile: new Set() }; MEMO.set(book, m); } return m; };
+const memoOf = (book: Book): Memo => { let m = MEMO.get(book); if (!m) { m = { vals: new Map(), ranges: new Map(), rdeps: new Map(), rdIdx: new Map(), buckets: new Map(), volatile: new Set(), arr: new Set() }; MEMO.set(book, m); } return m; };
 const VOLATILE = new Set(['OFFSET', 'INDIRECT', 'NOW', 'TODAY', 'RAND', 'RANDBETWEEN']);
 const BLK = 8; // khối 2^8 = 256 hàng
 /** Vùng dài hơn ngần này hàng (cột) coi là cả cột (cả hàng): chỉ duyệt tới ô cuối có dữ liệu của sổ */
@@ -277,10 +283,11 @@ const sigOf = (book: Book) => {
   }
   return m.sig;
 };
-function tokensOf(src: string, book: Book): Tok[] {
-  const key = sigOf(book) + '\u0003' + src;
+function tokensOf(src: string, book: Book, home: number): Tok[] {
+  const m = memoOf(book); if (m.scoped === undefined) m.scoped = Object.keys(book.defs ?? {}).some((k) => k.includes('!'));
+  const key = sigOf(book) + (m.scoped ? '\u0004' + home : '') + '\u0003' + src;
   let t = TOK_CACHE.get(key);
-  if (!t) { t = tokenize(src, book); if (TOK_CACHE.size > 400000) TOK_CACHE.clear(); TOK_CACHE.set(key, t); }
+  if (!t) { t = tokenize(src, book, 0, home); if (TOK_CACHE.size > 400000) TOK_CACHE.clear(); TOK_CACHE.set(key, t); }
   return t;
 }
 
@@ -318,9 +325,14 @@ export const parseDate = (t: string): number | null => {
   return toSerial(y, mo, d);
 };
 
-type Tok = { t: 'num' | 'str' | 'ref' | 'fn' | 'op' | '(' | ')' | ','; v: string; sheet?: string; sheet2?: string; to?: string };
+type Tok = { t: 'num' | 'str' | 'ref' | 'fn' | 'op' | '(' | ')' | ',' | 'arr'; v: string; sheet?: string; sheet2?: string; to?: string };
 
-function tokenize(src: string, book: Book, depth = 0): Tok[] {
+/** khóa của tên vùng khi dùng ở trang home: tên riêng của trang đó trước, rồi tên của cả sổ */
+export function defKey(book: Pick<Book, 'defs' | 'names'>, name: string, home?: number | string): string | undefined {
+  const ks = Object.keys(book.defs ?? {}), n = name.toLowerCase(), h = typeof home === 'number' ? book.names[home] : home;
+  return (h !== undefined ? ks.find((k) => k.toLowerCase() === h.toLowerCase() + '!' + n) : undefined) ?? ks.find((k) => k.toLowerCase() === n);
+}
+function tokenize(src: string, book: Book, depth = 0, home?: number): Tok[] {
   const out: Tok[] = [];
   let i = 0;
   const refRe = /^\$?[A-Za-z]{1,3}\$?\d+(:\$?[A-Za-z]{1,3}\$?\d+)?(?![\wÀ-ỹ])/;
@@ -368,21 +380,30 @@ function tokenize(src: string, book: Book, depth = 0): Tok[] {
     if (wr && +wr[1] >= 1 && +wr[2] >= 1 && +wr[1] <= XL_ROWS && +wr[2] <= XL_ROWS) {
       out.push({ t: 'ref', v: 'A' + wr[1], to: 'XFD' + wr[2], sheet, sheet2 }); i += wr[0].length; continue;
     }
-    if (sheet) throw new FErr('#REF!');
+    if (sheet) {
+      const q2 = /^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*(?!\s*\()/.exec(rest), key = q2 && !sheet2 && depth <= 4 ? defKey(book, q2[0], sheet) : undefined;
+      if (!key) throw new FErr('#REF!');
+      out.push({ t: '(', v: '(' }, ...tokenize(book.defs![key].replace(/^=/, ''), book, depth + 1, home), { t: ')', v: ')' }); i += q2![0].length; continue;
+    }
     const f = /^[A-Za-z][A-Za-z0-9.]*(?=\s*\()/.exec(rest);
     if (f) { out.push({ t: 'fn', v: f[0].toUpperCase() }); i += f[0].length; continue; }
     const b = /^(TRUE|FALSE)(?![\wÀ-ỹ])/i.exec(rest);
     if (b) { out.push({ t: 'num', v: b[0].toUpperCase() }); i += b[0].length; continue; }
     const nm = /^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*/.exec(rest);
     if (nm) {
-      const key = Object.keys(book.defs ?? {}).find((k) => k.toLowerCase() === nm[0].toLowerCase());
+      const key = defKey(book, nm[0], home);
       if (!key || depth > 4) throw new FErr('#NAME?');
-      out.push({ t: '(', v: '(' }, ...tokenize(book.defs![key].replace(/^=/, ''), book, depth + 1), { t: ')', v: ')' });
+      out.push({ t: '(', v: '(' }, ...tokenize(book.defs![key].replace(/^=/, ''), book, depth + 1, home), { t: ')', v: ')' });
       i += nm[0].length; continue;
     }
     const op = /^(<=|>=|<>|[-+*/^&=<>%])/.exec(rest);
     if (op) { out.push({ t: 'op', v: op[0] }); i += op[0].length; continue; }
     if (ch === '(' || ch === ')') { out.push({ t: ch, v: ch }); i++; continue; }
+    // hằng mảng {1,2;3,4}: dấu phẩy ngăn cột, dấu chấm phẩy ngăn hàng
+    if (ch === '{') {
+      const m = /^\{((?:"(?:[^"]|"")*"|[^"}])*)\}/.exec(rest); if (!m) throw new FErr('#VALUE!');
+      out.push({ t: 'arr', v: m[1] }); i += m[0].length; continue;
+    }
     if (ch === ',' || ch === ';') { out.push({ t: ',', v: ',' }); i++; continue; }
     throw new FErr('#NAME?');
   }
@@ -439,6 +460,23 @@ const num = (v: Arg | undefined): number => {
   if (isNaN(n) && /^\s*-?[\d.]*\d,\d+\s*$/.test(v)) n = Number(v.replace(/\s|\./g, '').replace(',', '.'));
   if (isNaN(n)) throw new FErr('#VALUE!');
   return n;
+};
+/** VALUE: chữ → số theo cách viết Việt Nam (1.234,5 · 15,5% · 1.000 ₫ · 24/12/2026 · 8:30 · 24/12/2026 8:30); chữ khác là #VALUE! như Excel */
+const valueOf = (v: Arg | undefined): number => {
+  if (typeof v !== 'string') return num(v);
+  let t = v.trim(); if (!t) throw new FErr('#VALUE!');
+  const m = /^(?:(\d{1,4}[/-]\d{1,2}[/-]\d{1,4})\s*)?(?:(\d{1,2}):(\d{2})(?::(\d{2}(?:[.,]\d+)?))?\s*(SA|CH|AM|PM)?)?$/i.exec(t);
+  if (m) {
+    const d = m[1] ? parseDate(m[1]) : 0; if (d === null) throw new FErr('#VALUE!');
+    let h = +(m[2] ?? 0); if (/CH|PM/i.test(m[5] ?? '') && h < 12) h += 12; if (/SA|AM/i.test(m[5] ?? '') && h === 12) h = 0;
+    return d + (h * 3600 + +(m[3] ?? 0) * 60 + +(m[4] ?? '0').replace(',', '.')) / 86400;
+  }
+  let k = 1; if (/^\(.*\)$/.test(t)) { t = t.slice(1, -1); k = -1; }
+  t = t.replace(/[₫$€£]|\s|\u00a0|(VNĐ|VND|đồng|đ)$/gi, ''); if (/^[^%]*%$/.test(t)) { t = t.slice(0, -1); k /= 100; }
+  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d*)?$/.test(t)) t = t.replace(/\./g, '');
+  else if (/^[-+]?\d{1,3}(,\d{3})+\.\d+$/.test(t)) t = t.replace(/,/g, '');
+  t = t.replace(',', '.'); if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) throw new FErr('#VALUE!');
+  return k === 1 ? Number(t) : +(Number(t) * k).toPrecision(15);
 };
 /** đổi mã định dạng kiểu Việt Nam sang mã chuẩn (đổi chỗ "." và ","), bỏ qua phần trong nháy kép, ngoặc vuông, sau dấu \ */
 const viCode = (c: string): string => {
@@ -758,7 +796,7 @@ const FN: Record<string, Fn> = {
   PROPER: (a) => str(a[0]).toLocaleLowerCase('vi').replace(/(^|[^\p{L}])(\p{L})/gu, (_, p: string, c: string) => p + c.toLocaleUpperCase('vi')),
   // mã định dạng trong TEXT theo Excel tiếng Việt: "." là phân cách hàng nghìn, "," là dấu thập phân (TEXT(x;"#.##0,0")) – tệp lập ở Excel tiếng Việt
   TEXT: (a) => { const v = a[0]; const code = viCode(str(a[1])); if (typeof v === 'string' && isNaN(Number(v)) && parseDate(v) === null) return v; return formatCode(num(v), code); },
-  VALUE: (a) => num(str(a[0]).replace(/\./g, '').replace(',', '.').replace(/[^\d.\-eE]/g, '') === '' ? a[0] : str(a[0]).replace(/[^\d,.\-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')),
+  VALUE: (a) => valueOf(a[0]),
   SUBSTITUTE: (a) => {
     const s = str(a[0]), o = str(a[1]), n = str(a[2]);
     if (!o) return s;
@@ -869,12 +907,37 @@ const FN: Record<string, Fn> = {
     const vertical = look.cols === 1;
     return (vertical ? at(ret, i, 0) : at(ret, 0, i)) as Val;
   },
+  LOOKUP: (a) => {
+    const x = (isArr(a[0]) ? a[0][0] : a[0]) as Val, t = arr(a[1]), wide = t.cols > t.rows;
+    // dạng mảng: tìm ở hàng/cột đầu, trả hàng/cột cuối
+    const keys = a[2] !== undefined || t.rows === 1 || t.cols === 1 ? t : wide ? t.slice(0, t.cols) : Array.from({ length: t.rows }, (_, r) => at(t, r, 0));
+    const i = lookupApprox(keys, x); if (i < 0) throw new FErr('#N/A');
+    const v = a[2] !== undefined ? arr(a[2])[i] : keys === t ? t[i] : wide ? at(t, t.rows - 1, i) : at(t, i, t.cols - 1);
+    if (v === undefined) throw new FErr('#REF!'); if (isErr(v)) raise(v);
+    return v as Val;
+  },
+  TRANSPOSE: (a) => { const t = arr(a[0]), o: (Val | ErrV)[] = []; for (let c = 0; c < t.cols; c++) for (let r = 0; r < t.rows; r++) o.push(at(t, r, c)); return mkArr(o, t.cols, t.rows) as unknown as Val; },
+  MMULT: (a) => {
+    const x = arr(a[0]), y = arr(a[1]); if (x.cols !== y.rows) throw new FErr('#VALUE!');
+    const n = (v: Val | ErrV): number => { if (isErr(v)) raise(v); if (typeof v !== 'number') throw new FErr('#VALUE!'); return v; }, o: number[] = [];
+    for (let r = 0; r < x.rows; r++) for (let c = 0; c < y.cols; c++) { let s = 0; for (let k = 0; k < x.cols; k++) s += n(at(x, r, k)) * n(at(y, k, c)); o.push(s); }
+    return mkArr(o, x.rows, y.cols) as unknown as Val;
+  },
+  FREQUENCY: (a) => { const n = nums([a[0]]), b = nums([a[1]]), o = Array<number>(b.length + 1).fill(0), s = b.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]); for (const v of n) { const k = s.find((p) => v <= p[0]); o[k ? k[1] : b.length]++; } return mkArr(o, o.length, 1) as unknown as Val; },
   INDEX: (a) => {
     const t = arr(a[0]);
     let r = num(a[1]), c = a[2] === undefined ? 0 : num(a[2]);
     if (t.rows === 1 && a[2] === undefined) { c = r; r = 1; }
     if (t.cols === 1 && !c) c = 1;
-    if (r < 1 || c < 1 || r > t.rows || c > t.cols) throw new FErr('#REF!');
+    if (r < 0 || c < 0 || r > t.rows || c > t.cols) throw new FErr('#REF!');
+    r = Math.trunc(r); c = Math.trunc(c);
+    // hàng 0 hoặc cột 0: cả cột, cả hàng (SUM(INDEX(vùng;0;MATCH(…))))
+    if (!r || !c) {
+      const ra = r ? r - 1 : 0, rb = r ? r : t.rows, ca = c ? c - 1 : 0, cb = c ? c : t.cols, out: (Val | ErrV)[] = [];
+      for (let i = ra; i < rb; i++) for (let j = ca; j < cb; j++) out.push(at(t, i, j));
+      const res = mkArr(out, rb - ra, cb - ca); if (t.origin) res.origin = [t.origin[0] + ra, t.origin[1] + ca];
+      return res as unknown as Val;
+    }
     const v = at(t, r - 1, c - 1);
     if (isErr(v)) raise(v);
     return v as Val;
@@ -924,6 +987,18 @@ FN.RANK = FN['RANK.EQ']; FN.STDEV = FN['STDEV.S']; FN.STDEVP = FN['STDEV.P']; FN
 FN.MODE = FN['MODE.SNGL']; FN.PERCENTILE = FN['PERCENTILE.INC']; FN.QUARTILE = FN['QUARTILE.INC'];
 Object.assign(FN, moreFns({ num, nums, str, flat, fail: (e) => { throw new FErr(e); }, parseDate, ymd, toSerial }));
 FN['FORECAST.LINEAR'] = FN.FORECAST; FN['PERCENTRANK.INC'] = FN.PERCENTRANK;
+/** Tham số nhận MỘT giá trị: gặp vùng, mảng thì tính cho từng phần tử như Excel – SUMPRODUCT((MONTH(A2:A9)=3)*B2:B9), MAX(IF(A2:A9>5;B2:B9)) */
+const EACH = new Set(('ABS CEILING CHAR CLEAN CODE DATE DATEDIF DAY DAYS DAYS360 EDATE EOMONTH EXACT EXP FIND FLOOR HOUR INT ISBLANK ISERR ISERROR ISLOGICAL ISNA ISNUMBER ISTEXT ISNONTEXT LEFT LEN LN LOG LOG10 LOWER MID MINUTE MOD MONTH MROUND NOT POWER PROPER '
+  + 'REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP SEARCH SECOND SIGN SQRT SUBSTITUTE TEXT TIME TRIM TRUNC UPPER VALUE WEEKDAY WEEKNUM ISOWEEKNUM YEAR SIN COS TAN ASIN ACOS ATAN ATAN2 SINH COSH TANH DEGREES RADIANS EVEN ODD FACT COMBIN QUOTIENT ISEVEN ISODD '
+  + 'CEILING.MATH FLOOR.MATH UNICHAR UNICODE DATEVALUE TIMEVALUE YEARFRAC IF IFERROR IFNA IFS SWITCH CHOOSE').split(' '));
+const odd = (i: number) => i % 2 === 1, even2 = (i: number) => i >= 2 && i % 2 === 0;
+const EACH_AT: Record<string, (i: number) => boolean> = {
+  COUNTIF: odd, SUMIF: (i) => i === 1, AVERAGEIF: (i) => i === 1, COUNTIFS: odd, SUMIFS: even2, AVERAGEIFS: even2, MAXIFS: even2, MINIFS: even2,
+  VLOOKUP: (i) => i !== 1, HLOOKUP: (i) => i !== 1, MATCH: (i) => i !== 1, XMATCH: (i) => i !== 1, XLOOKUP: (i) => i === 0, LOOKUP: (i) => i === 0, LARGE: (i) => i === 1, SMALL: (i) => i === 1, 'RANK.EQ': (i) => i === 0, RANK: (i) => i === 0, INDEX: (i) => i > 0,
+};
+const eachAt = (f: string): ((i: number) => boolean) | undefined => (EACH.has(f) ? () => true : EACH_AT[f]);
+/** chỉ tham số đầu quyết định có tính từng phần tử không; các nhánh là vùng thì trả nguyên vùng */
+const BY_FIRST = new Set(['IF', 'IFERROR', 'IFNA', 'CHOOSE']);
 /** Hàm được nhận tham số lỗi mà không tự báo lỗi ngay */
 const LAZY = new Set(['ERROR.TYPE', 'IF', 'IFS', 'SWITCH', 'CHOOSE', 'IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL']);
 
@@ -988,6 +1063,10 @@ export const FN_CATALOG: [string, (typeof FN_CATS)[number], string, string][] = 
   ['INDEX', 'Tra cứu', 'INDEX(vùng, hàng, [cột])', 'Giá trị tại hàng, cột'],
   ['MATCH', 'Tra cứu', 'MATCH(giá_trị, vùng, [kiểu_khớp])', 'Vị trí của giá trị trong vùng'],
   ['XMATCH', 'Tra cứu', 'XMATCH(giá_trị, vùng, [kiểu_khớp])', 'Vị trí (mặc định khớp chính xác)'],
+  ['LOOKUP', 'Tra cứu', 'LOOKUP(giá_trị, vùng_tìm, [vùng_trả_về])', 'Tìm giá trị lớn nhất không vượt giá_trị (vùng tìm sắp tăng dần)'],
+  ['TRANSPOSE', 'Tra cứu', 'TRANSPOSE(vùng)', 'Đổi hàng thành cột'],
+  ['MMULT', 'Toán', 'MMULT(ma_trận1, ma_trận2)', 'Tích hai ma trận'],
+  ['FREQUENCY', 'Thống kê', 'FREQUENCY(dữ_liệu, các_mốc)', 'Đếm số giá trị rơi vào từng khoảng'],
   ['CHOOSE', 'Tra cứu', 'CHOOSE(chỉ_số, giá_trị1, giá_trị2, …)', 'Chọn theo thứ tự'],
   ['ROW', 'Tra cứu', 'ROW([ô])', 'Số hàng'],
   ['COLUMN', 'Tra cứu', 'COLUMN([ô])', 'Số cột'],
@@ -1048,7 +1127,7 @@ export const FN_CATALOG: [string, (typeof FN_CATS)[number], string, string][] = 
 export const FN_NAMES = new Set(Object.keys(FN).concat(['ROW', 'COLUMN', 'OFFSET', 'INDIRECT']));
 
 export function evaluate(formula: string, book: Book, sheet: number, visiting: Set<string>, here?: string): Val {
-  const toks = tokensOf(book.tables?.length ? resolveStructured(formula, book, sheet, here) : formula, book);
+  const toks = tokensOf(book.tables?.length ? resolveStructured(formula, book, sheet, here) : formula, book, sheet);
   let p = 0;
   const peek = () => toks[p];
   const next = () => toks[p++];
@@ -1151,20 +1230,20 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     let l = cat();
     while (peek()?.t === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(peek().v)) {
       const o = next().v; const r = cat();
-      l = lift2(l, r, (a, b) => cmpOp(o, a, b));
+      l = L2(l, r, (a, b) => cmpOp(o, a, b));
     }
     return l;
   };
   const cat = (): V => {
     let l = add();
-    while (peek()?.t === 'op' && peek().v === '&') { next(); l = lift2(l, add(), (a, b) => str(a) + str(b)); }
+    while (peek()?.t === 'op' && peek().v === '&') { next(); l = L2(l, add(), (a, b) => str(a) + str(b)); }
     return l;
   };
   const add = (): V => {
     let l = mul();
     while (peek()?.t === 'op' && (peek().v === '+' || peek().v === '-')) {
       const o = next().v, r = mul();
-      l = lift2(l, r, o === '+' ? (a, b) => { const x = num(a); return nearZero(x + num(b), x); } : (a, b) => { const x = num(a); return nearZero(x - num(b), x); });
+      l = L2(l, r, o === '+' ? (a, b) => { const x = num(a); return nearZero(x + num(b), x); } : (a, b) => { const x = num(a); return nearZero(x - num(b), x); });
     }
     return l;
   };
@@ -1172,20 +1251,20 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     let l = pow();
     while (peek()?.t === 'op' && (peek().v === '*' || peek().v === '/')) {
       const o = next().v, r = pow();
-      l = lift2(l, r, o === '*' ? (a, b) => num(a) * num(b) : (a, b) => { const d = num(b); if (d === 0) throw new FErr('#DIV/0!'); return num(a) / d; });
+      l = L2(l, r, o === '*' ? (a, b) => num(a) * num(b) : (a, b) => { const d = num(b); if (d === 0) throw new FErr('#DIV/0!'); return num(a) / d; });
     }
     return l;
   };
   const pow = (): V => {
     let l = unary();
-    while (peek()?.t === 'op' && peek().v === '^') { next(); l = lift2(l, unary(), (a, b) => num(a) ** num(b)); }
+    while (peek()?.t === 'op' && peek().v === '^') { next(); l = L2(l, unary(), (a, b) => num(a) ** num(b)); }
     return l;
   };
   const unary = (): V => {
-    if (peek()?.t === 'op' && peek().v === '-') { next(); return lift1(unary(), (a) => -num(a)); }
-    if (peek()?.t === 'op' && peek().v === '+') { next(); return lift1(unary(), (a) => num(a)); }
+    if (peek()?.t === 'op' && peek().v === '-') { next(); return L1(unary(), (a) => -num(a)); }
+    if (peek()?.t === 'op' && peek().v === '+') { next(); return L1(unary(), (a) => num(a)); }
     let v = atom();
-    if (peek()?.t === 'op' && peek().v === '%') { next(); v = lift1(v, (a) => num(a) / 100); }
+    if (peek()?.t === 'op' && peek().v === '%') { next(); v = L1(v, (a) => num(a) / 100); }
     return v;
   };
   /** OFFSET, INDIRECT: kết quả là một tham chiếu, tính lại mỗi khi sổ đổi vì chỗ được trỏ tới không thấy trong công thức */
@@ -1195,7 +1274,7 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     if (fn === 'INDIRECT') {
       const v = cmp(), a1 = more(); let t = str(isArr(v) ? v[0] : v).trim();
       if (a1 !== undefined && !truthy(a1)) t = t.replace(/R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?/gi, (_m, r?: string, c?: string) => { const h = here ? parseAddr(here)! : [0, 0], at1 = (x: string | undefined, b: number) => (!x ? b : x[0] === '[' ? b + +x.slice(1, -1) : +x - 1); return addr(at1(r, h[0]), at1(c, h[1])); });
-      let ts: Tok[]; try { ts = tokenize(t, book); } catch { throw new FErr('#REF!'); }
+      let ts: Tok[]; try { ts = tokenize(t, book, 0, sheet); } catch { throw new FErr('#REF!'); }
       while (ts.length > 2 && ts[0].t === '(' && ts[ts.length - 1].t === ')') ts = ts.slice(1, -1);
       if (ts.length !== 1 || ts[0].t !== 'ref') throw new FErr('#REF!');
       return ts[0];
@@ -1211,6 +1290,45 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     if (r0 < 0 || c0 < 0 || r1 > 1048575 || c1 > 16383) throw new FErr('#REF!');
     return { t: 'ref', v: addr(r0, c0), sheet: b.sheet, ...(r1 > r0 || c1 > c0 ? { to: addr(r1, c1) } : {}) };
   };
+  /** đang ở trong tham số nhận mảng của một hàm (SUMPRODUCT, SUM, INDEX…): vùng được tính từng phần tử; ngoài ra lấy ô cùng hàng/cột */
+  const cse = !!(here && book.isArray?.(sheet, here)); let inArr = cse ? 1 : 0, inSp = 0;
+  if (me) memo.arr.delete(me);
+  const wideRef = (v: V) => isArr(v) && v.length > 1 && !v.cst;
+  const needCse = (l: V, r?: V) => { if (me && inArr && (wideRef(l) || (r !== undefined && wideRef(r)))) memo.arr.add(me); };
+  const cst = (x: V, ...from: V[]): V => { if (isArr(x) && from.every((v) => !wideRef(v))) x.cst = true; return x; };
+  const L2 = (l: V, r: V, fn: (a: Val, b: Val) => Val): V => { if (!inSp) needCse(l, r); return isArr(l) || isArr(r) ? cst(lift2(l, r, fn), l, r) : fn(l, r); };
+  const L1 = (v: V, fn: (a: Val) => Val): V => { if (!inSp) needCse(v); return isArr(v) ? cst(lift1(v, fn), v) : fn(v); };
+  const callFn = (name: string, f: (a: Arg[]) => V, args: Arg[]): V => {
+    const at0 = eachAt(name); if (!at0) return f(args);
+    const pick = (i: number) => at0(i) && (!BY_FIRST.has(name) || i === 0), wide = (v: Arg | undefined): v is Arr => isArr(v) && v.length > 1;
+    if (!args.some((v, i) => pick(i) && wide(v))) return f(args);
+    if (!inArr && here) {
+      const h = parseAddr(here)!;
+      args = args.map((v, i) => {
+        if (!pick(i) || !wide(v) || !v.origin) return v;
+        const r = h[0] - v.origin[0], c = h[1] - v.origin[1];
+        return v.cols === 1 && r >= 0 && r < v.rows ? v[r] : v.rows === 1 && c >= 0 && c < v.cols ? v[c] : v;
+      }) as Arg[];
+      if (!args.some((v, i) => pick(i) && wide(v))) { if (!LAZY.has(name)) { const bad = args.find(isErr); if (bad) raise(bad as ErrV); } return f(args); }
+    }
+    if (!inSp || BY_FIRST.has(name)) args.forEach((v, i) => { if (at0(i) && !isErr(v)) needCse(v as V); });
+    const L = args.map((v, i) => (at0(i) && isArr(v) ? v : null)), rows = Math.max(...L.map((v) => v?.rows ?? 1)), cols = Math.max(...L.map((v) => v?.cols ?? 1)), lazy = LAZY.has(name);
+    const out: (Val | ErrV)[] = new Array(rows * cols);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const a = args.map((v, k) => (L[k] ? cellOf(L[k]!, i, j) : v)) as Arg[], bad = lazy ? undefined : a.find((v, k) => at0(k) && isErr(v));
+      const x = bad ? (bad as ErrV) : safe(() => f(a) as Val); out[i * cols + j] = isArr(x) ? (x as Arr)[0] : x;
+    }
+    const res = mkArr(out, rows, cols), o = L.find((v) => v && v.rows === rows && v.cols === cols && v.origin); if (o) res.origin = o.origin;
+    return cst(res, ...(L.filter(Boolean) as Arr[]));
+  };
+  const constArr = (s: string): Arr => {
+    const R = (s.match(/(?:"(?:[^"]|"")*"|[^";])+/g) ?? []).map((r) => (r.match(/(?:"(?:[^"]|"")*"|[^",])+/g) ?? []).map((x): Val | ErrV => {
+      const t = x.trim(); if (t[0] === '"') return t.slice(1, -1).replace(/""/g, '"');
+      if (/^(true|false)$/i.test(t)) return /^true$/i.test(t); if (t[0] === '#') return new ErrV(t); const n = Number(t); if (t === '' || isNaN(n)) throw new FErr('#VALUE!'); return n;
+    }));
+    if (!R.length || R.some((r) => r.length !== R[0].length)) throw new FErr('#VALUE!');
+    return Object.assign(mkArr(R.flat(), R.length, R[0].length), { cst: true });
+  };
   const atom = (): V => {
     const tk = next();
     if (!tk) throw new FErr('#VALUE!');
@@ -1220,13 +1338,24 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
       if (tk.to || tk.sheet2) { const r = rangeVals(tk); if (r.length === 1) { if (isErr(r[0])) raise(r[0]); return r[0] as Val; } return r; }
       return cellVal(sheetIdx(tk.sheet), tk.v);
     }
+    if (tk.t === 'arr') { const v = constArr(tk.v); return v.length === 1 && !isErr(v[0]) ? (v[0] as Val) : v; }
     if (tk.t === '(') { const v = cmp(); if (next()?.t !== ')') throw new FErr('#VALUE!'); return v; }
     if (tk.t === 'fn') {
       if (next()?.t !== '(') throw new FErr('#VALUE!');
       if (tk.v === 'ROW' || tk.v === 'COLUMN') {
         const t = peek();
-        let pos: [number, number] | null = null;
-        if (t?.t === 'ref') { next(); pos = parseAddr(t.v); } else if (here) pos = parseAddr(here);
+        let pos: [number, number] | null = null, q: Tok | undefined;
+        if (t?.t === 'ref') { next(); q = t; } else if (t?.t === 'fn' && (t.v === 'OFFSET' || t.v === 'INDIRECT')) { next(); if (next()?.t !== '(') throw new FErr('#VALUE!'); q = refFn(t.v); if (next()?.t !== ')') throw new FErr('#VALUE!'); }
+        if (q) {
+          pos = parseAddr(q.v); const z = q.to ? parseAddr(q.to) : pos;
+          if (pos && z && !z.every((v, i) => v === pos![i])) {
+            if (next()?.t !== ')') throw new FErr('#VALUE!');
+            // vùng: dãy số hàng (số cột) – ROW(1:10), ROW(INDIRECT("1:"&n))
+            const k = tk.v === 'ROW' ? 0 : 1, n = Math.abs(z[k] - pos[k]) + 1, s = Math.min(pos[k], z[k]) + 1, res = mkArr(Array.from({ length: n }, (_, i) => s + i), k ? 1 : n, k ? n : 1);
+            if (q === t) res.origin = [Math.min(pos[0], z[0]), Math.min(pos[1], z[1])]; if (n === 1) return res[0] as Val;
+            return res;
+          }
+        } else if (here) pos = parseAddr(here);
         if (next()?.t !== ')' || !pos) throw new FErr('#VALUE!');
         return tk.v === 'ROW' ? pos[0] + 1 : pos[1] + 1;
       }
@@ -1238,9 +1367,9 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
       const f = FN[tk.v];
       if (!f) throw new FErr('#NAME?');
       if (me && VOLATILE.has(tk.v)) memo.volatile.add(me);
-      const args: Arg[] = [];
+      const args: Arg[] = [], arr0 = inArr, sp0 = inSp, one = eachAt(tk.v); if (tk.v === 'SUMPRODUCT' || tk.v === 'LOOKUP') inSp = 1;
       while (peek() && peek().t !== ')') {
-        const t = peek(), start = p;
+        const t = peek(), start = p; inArr = arr0 + (one?.(args.length) ? 0 : 1);
         if (t.t === ',') { args.push(''); next(); continue; }
         try {
           // một tham chiếu vùng đứng riêng làm tham số: truyền nguyên vùng (giữ số hàng, cột)
@@ -1255,9 +1384,10 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
         }
         if (peek()?.t === ',') next();
       }
+      inArr = arr0; inSp = sp0;
       if (next()?.t !== ')') throw new FErr('#VALUE!');
       if (!LAZY.has(tk.v)) { const bad = args.find(isErr); if (bad) raise(bad as ErrV); }
-      const out = f(args);
+      const out = callFn(tk.v, f, args) as Val | Arr;
       if (isErr(out)) raise(out);
       if (isArr(out)) { if (out.length === 1) { const v = out[0]; if (isErr(v)) raise(v); return v as Val; } return out; }
       return out;
@@ -1270,8 +1400,8 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
     // kết quả mảng trong một ô: vùng một cột/một hàng lấy phần tử cùng hàng/cột với ô công thức (giao ngầm định như Excel),
     // còn lại lấy phần tử đầu
     let x: Val | ErrV | undefined = v[0];
-    const h = here ? parseAddr(here) : null;
-    if (h && v.rows > 1 && v.cols === 1 && v.origin && h[0] >= v.origin[0] && h[0] < v.origin[0] + v.rows) x = v[h[0] - v.origin[0]];
+    const h = here && !cse ? parseAddr(here) : null;
+    if (cse) { /* phần tử đầu */ } else if (h && v.rows > 1 && v.cols === 1 && v.origin && h[0] >= v.origin[0] && h[0] < v.origin[0] + v.rows) x = v[h[0] - v.origin[0]];
     else if (h && v.cols > 1 && v.rows === 1 && v.origin && h[1] >= v.origin[1] && h[1] < v.origin[1] + v.cols) x = v[h[1] - v.origin[1]];
     else if (v.length > 1 && v.origin) throw new FErr('#VALUE!');
     if (x === undefined) throw new FErr('#VALUE!');
@@ -1280,6 +1410,23 @@ export function evaluate(formula: string, book: Book, sheet: number, visiting: S
   }
   return v;
 }
+
+/** mọi hàm trong công thức đều tính được trong P.Office */
+/** Các vùng một công thức dùng tới (tên vùng và tham chiếu có cấu trúc đã đổi ra vùng thật) – cho lệnh truy vết */
+export function rangesOf(formula: string, book: Book, sheet: number, here?: string): { s: number; r0: number; c0: number; r1: number; c1: number }[] {
+  const out: { s: number; r0: number; c0: number; r1: number; c1: number }[] = [];
+  let ts: Tok[]; try { const f = formula.replace(/^=/, ''); ts = tokensOf(f.includes('[') ? resolveStructured(f, book, sheet, here) : f, book, sheet); } catch { return out; }
+  const at = (n?: string) => (n === undefined ? sheet : book.names.findIndex((x) => x.toLowerCase() === n.toLowerCase()));
+  for (const t of ts) {
+    if (t.t !== 'ref') continue;
+    const a = parseAddr(t.v), b = t.to ? parseAddr(t.to) : a, i = at(t.sheet), j = t.sheet2 ? at(t.sheet2) : i; if (!a || !b || i < 0 || j < 0) continue;
+    for (let s = Math.min(i, j); s <= Math.max(i, j); s++) { const x = { s, r0: Math.min(a[0], b[0]), c0: Math.min(a[1], b[1]), r1: Math.max(a[0], b[0]), c1: Math.max(a[1], b[1]) }; if (!out.some((y) => y.s === x.s && y.r0 === x.r0 && y.c0 === x.c0 && y.r1 === x.r1 && y.c1 === x.c1)) out.push(x); }
+  }
+  return out;
+}
+export const canCalc = (f: string) => (f.replace(/"(?:[^"]|"")*"/g, '').match(/[A-Za-z][\w.]*(?=\s*\()/g) ?? []).every((n) => { const u = n.toUpperCase(); return !!FN[u] || /^(ROW|COLUMN|OFFSET|INDIRECT)$/.test(u); });
+/** ô cần ghi thành công thức mảng để Excel tính ra cùng kết quả (sau khi đã tính ô đó) */
+export const needsArray = (book: Book, sheet: number, a: string) => !!MEMO.get(book)?.arr.has(sheet + '!' + a);
 
 export function getValue(book: Book, sheet: number, a: string, visiting = new Set<string>()): Val {
   if (sheet >= EXT_BASE) {
@@ -1416,10 +1563,11 @@ export function display(book: Book, sheet: number, a: string, fmt?: string): Sho
 export function viArgs(f: string): string {
   const parts = f.split(/("(?:[^"]|"")*"|'(?:[^']|'')*'|\{[^}]*\}|\[(?:[^[\]]|\[[^[\]]*\])*\])/);
   const semi = parts.some((s, i) => i % 2 === 0 && s.includes(';'));
-  if (!semi && !f.includes(',')) return f;
+  if (!semi && !f.includes(',') && !f.includes('\\')) return f;
   let depth = 0;
   return parts.map((s, i) => {
-    if (i % 2) return s;
+    // hằng mảng kiểu Việt Nam {1\2,5;3\4}: \ ngăn cột, dấu phẩy là thập phân
+    if (i % 2) return s[0] === '{' && s.includes('\\') ? s.replace(/(\d),(\d)/g, '$1.$2').replace(/\\/g, ',') : s;
     let out = '';
     for (let k = 0; k < s.length; k++) {
       const c = s[k]; if (c === '(') depth++; else if (c === ')') depth--;
@@ -1608,13 +1756,14 @@ export const sheetInFormula = (...n: string[]) => (n.every((x) => /^[A-Za-zÀ-�
 /** Đổi tên (hoặc xóa) trang tính trong công thức: `to` nhận một hay hai tên trang (Quý1:Quý4 là hai), trả về tên mới, null = #REF! */
 export function mapSheetRefs(f: string, to: (names: string[]) => string[] | null): string {
   if (!f.startsWith('=') || !f.includes('!')) return f;
+  // tên vùng viết kèm tên trang ('Kết quả'!Lãi) cũng đổi theo tên trang
   return f.replace(SHEET_RX, (m: string, q1: string | undefined, q2: string | undefined, ref: string | undefined, off: number, s: string) => {
     if (!ref || (q2 !== undefined && /[#\wÀ-ỹ.\]]/.test(s[off - 1] ?? ''))) return m;
     const a = (q1 ?? q2!).replace(/''/g, "'").split(':'), n = to(a);
     return !n ? '#REF!' : n.join(':') === a.join(':') ? m : `${sheetInFormula(...n)}!${ref}`;
   });
 }
-const SHEET_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|((?:[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*:)?[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE})`, 'g');
+const SHEET_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|((?:[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*:)?[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE}|[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*)`, 'g');
 /** shiftRefs cho chuỗi tham chiếu không có dấu = (tên vùng, vùng nguồn biểu đồ, vùng in, công thức xác thực XLSX) */
 export const shiftRefText = (t: string, home: string, op: RefShift) => (t ? shiftRefs('=' + t.replace(/^=/, ''), home, op).slice(1) : t);
 

@@ -556,6 +556,8 @@ export function rerender(el: HTMLElement) {
 export type SGeo = {
   z: number; pitch: number; t0: number; ph: number; pw: number; ml: number; mr: number; mt: number; mb: number; paged: boolean;
   /** tài liệu nhiều khổ (W29): trang chứa tọa độ y (tính từ đầu khung trang) và khổ, mép trái/đỉnh trang k theo tọa độ vùng chữ */
+  /** Chế độ đọc: chữ chảy qua các cột cao h, cách nhau step – vị trí tính theo dòng chảy (cột sau nối dưới cột trước) */
+  col?: { step: number; h: number };
   at?: (y: number) => number; pg?: (k: number) => { top: number; x0: number; w: number; h: number; ml: number; mr: number; mt: number; mb: number };
 };
 export const isAbsShape = (el: HTMLElement) => !!el.dataset.anc && (el.dataset.wrap === 'front' || el.dataset.wrap === 'behind');
@@ -593,13 +595,18 @@ function frame(m: Meas, g: SGeo, W: number): Fr {
 const alignOf = (a: string, ref: number, len: number, size: number) => (a === 'center' ? ref + (len - size) / 2 : a === 'right' || a === 'bottom' || a === 'outside' ? ref + len - size : ref);
 function measure(ed: HTMLElement, els: HTMLElement[], g: SGeo): Meas[] {
   const er = ed.getBoundingClientRect(); const z = g.z || 1;
-  const rel = (r: DOMRect) => ({ x: (r.left - er.left) / z, y: (r.top - er.top) / z, w: r.width / z, h: r.height / z });
+  const rel = (r: DOMRect) => {
+    const o = { x: (r.left - er.left) / z, y: (r.top - er.top) / z, w: r.width / z, h: r.height / z };
+    if (g.col) { const i = Math.floor((o.x + 3) / g.col.step); if (i > 0) { o.x -= i * g.col.step; o.y += i * g.col.h; } }
+    return o;
+  };
+  const box = (e: HTMLElement) => (g.col ? Array.from(e.getClientRects()).find((r) => r.height > 0) ?? e.getBoundingClientRect() : e.getBoundingClientRect()); // khối vắt qua hai cột: lấy mảnh đầu
   const saved = els.map((el) => ({ l: el.style.left, t: el.style.top, tf: el.style.transform }));
   els.forEach((el) => { el.style.left = 'auto'; el.style.top = 'auto'; el.style.transform = 'none'; });
   const out: Meas[] = els.map((el, i) => {
     let anc: Anc; try { anc = JSON.parse(el.dataset.anc ?? ''); } catch { anc = { hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0 }; }
     const blkEl = el.parentElement?.closest<HTMLElement>(ANC_BLOCK);
-    const blk = blkEl && ed.contains(blkEl) ? rel(blkEl.getBoundingClientRect()) : rel(el.getBoundingClientRect());
+    const blk = blkEl && ed.contains(blkEl) ? rel(box(blkEl)) : rel(el.getBoundingClientRect());
     const td = anc.cell ? el.parentElement?.closest<HTMLElement>('td, th') : null;
     let cell: Meas['cell'] = null;
     if (td && ed.contains(td)) { const r = rel(td.getBoundingClientRect()); const cs = getComputedStyle(td); const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0; const bl = parseFloat(cs.borderLeftWidth) || 0; cell = { x: r.x + bl + pl, w: r.w - pl - pr - bl }; }
@@ -650,6 +657,7 @@ export function placeShapes(ed: HTMLElement, g: SGeo): void {
   ed.querySelectorAll<HTMLElement>('.wsh-tx[data-txh="?"]').forEach((t) => { t.dataset.txh = hash(t.innerHTML); });
   const all = Array.from(ed.querySelectorAll<HTMLElement>('[data-anc]')).filter((e) => !e.parentElement?.closest('.wsh, .obj-group'));
   all.forEach(foldShape);
+  ed.querySelectorAll<HTMLElement>('.obj-group .wsh').forEach(foldShape); // hình trong nhóm vừa đổi cỡ theo nhóm → vẽ lại
   const els = all.filter(isAbsShape);
   if (!els.length) return;
   // thứ tự lớp theo relativeHeight (hình mở từ tệp chưa có data-z)
@@ -836,6 +844,87 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(name)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic };
   const geo = anc ? anchorXml(anc, cx, cy, parts, w.geo) : inlineXmlOf(cx, cy, parts);
   return `<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>${geo}</w:drawing></mc:Choice></mc:AlternateContent>`;
+}
+const WPG = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup';
+const isGrp = (el: Element) => el.classList.contains('obj-group');
+/** ruột nhóm (wpg:wgp / wpg:grpSp): từng con giữ ảnh, hình, xoay và chỗ đứng trong nhóm; con không đưa vào nhóm Word được → null */
+function groupBody(doc: Document, g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => string, top: boolean): Element | null {
+  const E = (n: string) => doc.createElementNS(WPG, 'wpg:' + n), A = (n: string) => doc.createElementNS(A_NS, 'a:' + n);
+  const cx = emu(boxW(g)), cy = emu(boxH(g)), rot = +(g.dataset.rot ?? 0) || 0;
+  const root = E(top ? 'wgp' : 'grpSp');
+  if (!top) { const id = w.nextId(), nv = E('cNvPr'); nv.setAttribute('id', String(id)); nv.setAttribute('name', `Nhóm ${id}`); root.appendChild(nv); }
+  root.appendChild(E('cNvGrpSpPr'));
+  const pr = root.appendChild(E('grpSpPr')), xf = pr.appendChild(A('xfrm'));
+  if (rot) xf.setAttribute('rot', String(Math.round(rot * 60000)));
+  if (g.dataset.fh === '1') xf.setAttribute('flipH', '1');
+  if (g.dataset.fv === '1') xf.setAttribute('flipV', '1');
+  const pt = (n: string, a: string, b: string, x: number, y: number) => { const e = A(n); e.setAttribute(a, String(x)); e.setAttribute(b, String(y)); xf.appendChild(e); };
+  const L = top ? 0 : emu(parseFloat(g.style.left) || 0), T = top ? 0 : emu(parseFloat(g.style.top) || 0);
+  pt('off', 'x', 'y', L, T); pt('ext', 'cx', 'cy', cx, cy); pt('chOff', 'x', 'y', 0, 0); pt('chExt', 'cx', 'cy', cx, cy);
+  const kids = (Array.from(g.children) as HTMLElement[]).sort((a, b) => +(a.dataset.z ?? 0) - +(b.dataset.z ?? 0));
+  for (const k of kids) {
+    if (isGrp(k)) { const n = groupBody(doc, k, w, kidXml, false); if (!n) return null; root.appendChild(n); continue; }
+    const holder = doc.createElementNS(W_NS, 'w:x'); for (const n of blocksNodes(doc, kidXml(k))) holder.appendChild(n);
+    const gd = holder.getElementsByTagNameNS(A_NS, 'graphicData')[0]; let body = gd?.firstElementChild ?? null;
+    if (!body || !['pic', 'wsp', 'wgp'].includes(body.localName)) return null;
+    if (body.localName === 'wgp') { // nhóm có sẵn của tệp nằm trong nhóm mới
+      const n = E('grpSp'); const id = w.nextId(), nv = E('cNvPr'); nv.setAttribute('id', String(id)); nv.setAttribute('name', `Nhóm ${id}`);
+      n.appendChild(nv); while (body.firstChild) { if ((body.firstChild as Element).localName === 'cNvPr') body.firstChild.remove(); else n.appendChild(body.firstChild); }
+      body = n;
+    } else if (body.localName === 'wsp' && !kid(body, 'cNvPr')) { const id = w.nextId(), nv = doc.createElementNS(WPS, 'wps:cNvPr'); nv.setAttribute('id', String(id)); nv.setAttribute('name', `Hình ${id}`); body.insertBefore(nv, body.firstChild); }
+    const kx = kid(kid(body, 'spPr') ?? kid(body, 'grpSpPr'), 'xfrm'); if (!kx) return null;
+    let off = kid(kx, 'off'); if (!off) { off = A('off'); kx.insertBefore(off, kx.firstChild); }
+    off.setAttribute('x', String(emu(parseFloat(k.style.left) || 0))); off.setAttribute('y', String(emu(parseFloat(k.style.top) || 0)));
+    root.appendChild(body);
+  }
+  return root;
+}
+/** Nhóm đối tượng vừa tạo (span.obj-group) → w:drawing nổi chứa wpg:wgp như lệnh Nhóm của Word. Không đưa vào nhóm được (biểu đồ, hình VML) → null */
+export function groupXml(g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => string): string | null {
+  let anc: Anc = { hr: 'column', x: parseFloat(g.style.left) || 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1 };
+  if (g.dataset.anc) { foldShape(g); try { anc = JSON.parse(g.dataset.anc); } catch { /* neo hỏng: dùng neo theo cột */ } }
+  const doc = parseXml(`<x xmlns:w="${W_NS}"/>`);
+  const body = groupBody(doc, g, w, kidXml, true); if (!body) return null;
+  const id = w.nextId();
+  const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(g.dataset.name || `Nhóm ${id}`)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPG}">${ser(body)}</a:graphicData></a:graphic>` };
+  return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${anchorXml(anc, emu(boxW(g)), emu(boxH(g)), parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
+}
+/** Nhóm mở từ tệp (một hình vẽ nhiều con) → nhóm gồm từng đối tượng riêng, để Bỏ nhóm được như Word */
+export function wshToGroup(el: HTMLElement): HTMLElement | null {
+  let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return null; }
+  if (ws.k !== 'grp' || !ws.kids?.length) return null;
+  const imgs = Array.from(el.querySelectorAll<SVGImageElement>(':scope > svg image')).filter((i) => !i.closest('pattern')), txs = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wsh-tx'));
+  const d = el.ownerDocument; let z = 0;
+  const NW: Anc = { hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1 };
+  const put = (e: HTMLElement, w: WS, x: number, y: number, fx: number, fy: number) => {
+    Object.assign(e.style, { position: 'absolute', left: r2(x * fx) + 'px', top: r2(y * fy) + 'px', width: r2(w.w * fx) + 'px', height: r2(w.h * fy) + 'px' });
+    e.dataset.wrap = 'front'; e.dataset.anc = JSON.stringify(NW); e.dataset.z = String(++z);
+  };
+  const turn = (e: HTMLElement, w: WS) => { if (w.rot) e.dataset.rot = String(w.rot); if (w.fh) e.dataset.fh = '1'; if (w.fv) e.dataset.fv = '1'; if (w.rot || w.fh || w.fv) e.style.transform = `rotate(${w.rot ?? 0}deg) scale(${w.fh ? -1 : 1}, ${w.fv ? -1 : 1})`; };
+  const fill = (g: HTMLElement, w: WS, fx: number, fy: number) => {
+    const sx = (w.w * fx) / (w.cw || 1), sy = (w.h * fy) / (w.ch || 1);
+    for (const k of w.kids ?? []) {
+      let e: HTMLElement;
+      if (k.k === 'pic') { const src = imgs.shift()?.getAttribute('href'); if (!src) continue; const i = d.createElement('img'); i.src = src; i.style.maxWidth = 'none'; e = i; turn(e, k); }
+      else if (k.k === 'grp') { e = d.createElement('span'); e.className = 'obj-group'; e.contentEditable = 'false'; fill(e, k, sx, sy); turn(e, k); }
+      else {
+        const one: WS = { ...k, w: r2(k.w * sx), h: r2(k.h * sy) }; delete one.x; delete one.y;
+        const t = k.tx ? txs.shift() : undefined, tmp = d.createElement('div');
+        tmp.innerHTML = shapeHtml({ ws: one, anc: NW, tx: t && k.tx ? [{ html: unspanBlocks(t.innerHTML), box: null, tx: k.tx }] : [] });
+        e = tmp.firstElementChild as HTMLElement;
+      }
+      put(e, k, k.x ?? 0, k.y ?? 0, sx, sy); g.appendChild(e);
+    }
+  };
+  const g = d.createElement('span'); g.className = 'obj-group'; g.contentEditable = 'false';
+  fill(g, ws, 1, 1);
+  if (!g.children.length) return null;
+  g.dataset.wrap = el.dataset.wrap === 'behind' ? 'behind' : 'front';
+  for (const k of ['anc', 'z', 'z0', 'pl', 'name']) if (el.dataset[k] !== undefined) g.dataset[k] = el.dataset[k];
+  Object.assign(g.style, { position: 'absolute', left: el.style.left, top: el.style.top, zIndex: el.style.zIndex, width: el.style.width, height: el.style.height });
+  turn(g, ws);
+  el.replaceWith(g);
+  return g;
 }
 /** đường SVG (M/L/C/Q/Z tuyệt đối, đã chuẩn hóa 1000×1000) → a:path */
 function dToDml(d: string): string {

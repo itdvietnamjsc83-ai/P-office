@@ -24,3 +24,27 @@ export function countText(roots: (HTMLElement | null | undefined)[], notes: stri
   for (const h of notes) { const d = document.createElement('div'); d.innerHTML = h; if (d.textContent) add(d.textContent); }
   return t;
 }
+
+/** số dòng đang hiện (đoạn trống không tính như Word); rg: chỉ đếm phần nằm trong vùng chọn */
+export function countLines(roots: (HTMLElement | null | undefined)[], rg?: Range | null): number {
+  let n = 0; const r = document.createRange();
+  for (const root of roots) {
+    if (!root) continue;
+    let cur: Element | null = null, bottom = -1, left = 0;
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (x) => (x.nodeType === 1 ? ((x as Element).matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT) });
+    for (let x = tw.nextNode() as Text | null; x; x = tw.nextNode() as Text | null) {
+      if (!x.data.trim() || (rg && !rg.intersectsNode(x))) continue;
+      const b = x.parentElement!.closest(BLK) ?? root; if (b !== cur) { cur = b; bottom = -1; }
+      const a = rg && rg.startContainer === x ? rg.startOffset : 0, z = rg && rg.endContainer === x ? rg.endOffset : x.length;
+      if (a >= z) continue;
+      r.setStart(x, a); r.setEnd(x, z);
+      for (const q of r.getClientRects()) {
+        if (q.width < 0.5) continue;
+        const mid = (q.top + q.bottom) / 2;
+        if (bottom < 0 || mid > bottom || q.right < left - 4 && q.top > bottom - q.height / 2 || mid < bottom - 4 * q.height) { n++; bottom = q.bottom; } else bottom = Math.max(bottom, q.bottom);
+        left = q.left;
+      }
+    }
+  }
+  return n;
+}

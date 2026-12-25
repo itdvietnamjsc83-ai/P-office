@@ -1,4 +1,4 @@
-/* Văn bản thay thế của ảnh, hình vẽ, biểu đồ (wp:docPr descr) và dấu "hình trang trí" (adec:decorative) như Word.
+/* Tên, ẩn/hiện (wp:docPr name, hidden), văn bản thay thế của ảnh, hình vẽ, biểu đồ (descr) và dấu "hình trang trí" (adec:decorative) như Word.
    Ảnh: thuộc tính alt; hình vẽ, biểu đồ: data-alt; hình trang trí: data-deco="1". */
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\n/g, '&#10;');
 const DECO = 'http://schemas.microsoft.com/office/drawing/2017/decorative';
@@ -15,12 +15,25 @@ export function altHtml(drawing: Element, html: string): string {
   const d = drawing.getElementsByTagNameNS('*', 'docPr')[0]; if (!d || !html) return html;
   const v = d.getAttribute('descr') ?? '', dec = d.getElementsByTagNameNS(DECO, 'decorative')[0];
   const deco = !!dec && !/^(0|false)$/.test(dec.getAttribute('val') ?? '1');
-  if (!v && !deco) return html;
-  return html.replace(/<(img|span)\b/, (t, n: string) => `${t} ${n === 'img' ? 'alt' : 'data-alt'}="${esc(v)}"${deco ? ' data-deco="1"' : ''}`);
+  const name = d.getAttribute('name') ?? '', own = name && !(AUTO.exec(name)?.[1] === d.getAttribute('id')), hid = /^(1|true)$/.test(d.getAttribute('hidden') ?? '');
+  if (!v && !deco && !own && !hid) return html;
+  return html.replace(/<(img|span)\b([^>]*)/, (_t, n: string, at: string) => {
+    if (hid) at = (/\sstyle="/.test(at) ? at.replace(/\sstyle="/, ' style="visibility:hidden;') : at.replace(/(\s*\/)?$/, ' style="visibility:hidden"$1'));
+    return `<${n}${v || deco ? ` ${n === 'img' ? 'alt' : 'data-alt'}="${esc(v)}"` : ''}${deco ? ' data-deco="1"' : ''}${own && !/\sdata-name=/.test(at) ? ` data-name="${esc(name)}"` : ''}${hid ? ' data-hidden="1"' : ''}${at}`;
+  });
 }
+/** Tên do P.Office tự đặt (kèm chính số hiệu của đối tượng): không coi là tên người dùng đặt trong ngăn Danh sách ảnh, hình */
+const AUTO = /^(?:Hình|Hộp văn bản|Nhóm|Biểu đồ) (\d+)$/;
+const nameHid = (at: string, el: Element) => {
+  const name = el.getAttribute('data-name'), hid = el.getAttribute('data-hidden') === '1', hid0 = /\bhidden="(1|true)"/.test(at);
+  if (name && esc(name) !== /\bname="([^"]*)"/.exec(at)?.[1]) at = /\bname="/.test(at) ? at.replace(/\bname="[^"]*"/, () => `name="${esc(name)}"`) : `${at.trimEnd()} name="${esc(name)}"`;
+  return hid === hid0 ? at : at.replace(/\s*\bhidden="[^"]*"/, '').trimEnd() + (hid ? ' hidden="1"' : '');
+};
 /** Ghi: đặt descr / dấu trang trí vào wp:docPr đầu tiên; không đổi gì thì giữ nguyên văn */
 export function putAlt(xml: string, el: Element): string {
-  const has = el.hasAttribute(el.tagName === 'IMG' ? 'alt' : 'data-alt'), deco = el.getAttribute('data-deco') === '1'; if (!has && !deco) return xml;
+  const has = el.hasAttribute(el.tagName === 'IMG' ? 'alt' : 'data-alt'), deco = el.getAttribute('data-deco') === '1';
+  xml = xml.replace(/<wp:docPr\b([^>]*?)(\/?)>/, (t, at: string, end: string) => { const a = nameHid(at, el); return a === at ? t : `<wp:docPr${a}${end}>`; });
+  if (!has && !deco) return xml;
   const v = esc(altOf(el));
   return xml.replace(/<wp:docPr\b([^>]*?)(?:\/>|>([\s\S]*?)<\/wp:docPr>)/, (t, at: string, inner = '') => {
     const cur = /\bdescr="([^"]*)"/.exec(at)?.[1] ?? '', curDeco = /decorative\b[^>]*val="(1|true)"/.test(inner);
