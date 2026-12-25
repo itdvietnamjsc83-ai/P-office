@@ -22,6 +22,8 @@ import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
+import type { Watermark } from './design';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type Rel, type Slots,
@@ -2202,12 +2204,17 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   type PartRd = { slots: Slots; st: HF['hs']; pn?: PnFrame };
   const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
   const partCache = new Map<string, PartRd>();
+  let watermark: Watermark | null = null; // hình mờ nằm trong đầu trang, tách khỏi nội dung đầu trang
   const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
     const target = rels.find((r) => r.id === at(ref, 'id'))?.target;
     if (!target) return EMPTY;
     const key = target + (isHeader ? '#h' : '#f');
     const partPath = joinPath(docPart, target);
-    if (!partCache.has(key)) partCache.set(key, hfRead(c, await text(partPath), isHeader, await hfImages(c, partPath)));
+    if (!partCache.has(key)) {
+      let x = await text(partPath);
+      if (isHeader && x) { const im = await imgsOfPart(zip, partPath); const w = readWatermark(x, (id) => im.get(id)); if (w) { watermark ??= w; x = stripWatermark(x); } }
+      partCache.set(key, hfRead(c, x, isHeader, await hfImages(c, partPath)));
+    }
     return partCache.get(key)!;
   };
   const TYPES = ['default', 'first', 'even'] as const;
@@ -2290,6 +2297,8 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
     fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
+    watermark: watermark as Watermark | null, wmOrig: watermark as Watermark | null, pageColor: readBackground(parseXml(docXml).documentElement, settings),
+    ...(themeXml ? { accents: accentsOf(c.dc!.theme.colors), accentsOrig: accentsOf(c.dc!.theme.colors) } : {}),
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,
   };
 }

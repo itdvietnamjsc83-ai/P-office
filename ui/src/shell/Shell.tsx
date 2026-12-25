@@ -64,6 +64,8 @@ export interface ShellProps {
   printCur?: boolean;
   /** mẫu tài liệu ở trang Mới (id → tên); onNewTemplate tạo tài liệu mới từ mẫu */
   templates?: { id: string; name: string }[];
+  /** lệnh xuất sang định dạng khác của từng ứng dụng */
+  exports?: { label: string; hint: string; run: () => void }[];
   onNewTemplate?: (id: string) => void;
   /** Tệp › Thông tin: thuộc tính tệp (sửa/xóa được, ghi vào tệp khi lưu) và số liệu thống kê */
   docInfo?: DocInfo;
@@ -468,6 +470,7 @@ export function Shell(p: ShellProps) {
           onPrint={p.onPrint}
           printCur={p.printCur}
           templates={p.templates}
+          exports={p.exports}
           onNewTemplate={p.onNewTemplate}
           onHome={p.onHome}
           theme={p.theme}
@@ -499,6 +502,8 @@ function Backstage(props: {
   onPrint?: (mode: 'print' | 'pdf', opts?: PrintOpts) => void | Promise<unknown>;
   printCur?: boolean;
   templates?: { id: string; name: string }[];
+  /** lệnh xuất sang định dạng khác của từng ứng dụng */
+  exports?: { label: string; hint: string; run: () => void }[];
   onNewTemplate?: (id: string) => void;
   docInfo?: DocInfo;
   dirty?: boolean;
@@ -661,7 +666,9 @@ function Backstage(props: {
               <p>Dựng PDF từ đúng bố cục trang đang hiển thị (khổ giấy, lề, đầu/chân trang). {isDesktop() ? 'Chọn nơi lưu, P.Office dựng tệp PDF ngay, không qua hộp thoại in.' : 'Hộp thoại in của hệ thống mở ra: chọn “Lưu thành PDF” rồi đặt tên tệp.'}</p>
               <button className="btn primary" onClick={() => { if (props.onPrint) { props.close(); void props.onPrint('pdf'); } else notify('Đã xuất PDF (bản dựng giao diện)'); }}>Xuất PDF</button>
             </div>
-            <div className="info-card wide"><b>Đổi định dạng tệp</b><p>DOCX, DOTX, RTF, TXT · XLSX, CSV · PPTX, PNG/JPG.</p></div>
+            {props.exports?.map((x) => (
+              <div key={x.label} className="info-card wide"><b>{x.label.replace(/^Xuất /, 'Ghi ra tệp ')}</b><p>{x.hint}</p><button className="btn primary" onClick={() => { props.close(); x.run(); }}>{x.label}</button></div>
+            ))}
           </>
         )}
         {props.page === 'saveas' && (

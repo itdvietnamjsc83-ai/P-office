@@ -92,8 +92,10 @@ export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number
 export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number) => number): void {
   const def = { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 };
   const out: Record<number, number> = {};
-  for (const [a, cell] of Object.entries(sd.cells)) {
+  for (const a in sd.cells) {
+    const cell = sd.cells[a];
     const s = cell.s; if (!s && !cell.v.includes('\n')) continue;
+    if (!s?.wrap && !s?.rot && lineHeight(s, def) <= defPx) continue; // phần lớn ô: một dòng, không cao hơn hàng mặc định
     const p = parseAddr(a); if (!p) continue;
     const [r, c] = p;
     if (sd.rowH?.[r] !== undefined) continue;

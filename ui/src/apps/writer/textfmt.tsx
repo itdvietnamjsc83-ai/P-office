@@ -384,7 +384,9 @@ const cssStr = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"'
 export function numCss(fmts: NumFmt[]) {
   return fmts.map((f) => `.ed ol[data-nf="${f.id}"]{list-style:none;counter-reset:pli var(--start,0);padding-left:${Math.max(28, 14 + (f.before.length + 3) * 7)}px}
 .ed ol[data-nf="${f.id}"]>li{counter-increment:pli;position:relative}
-.ed ol[data-nf="${f.id}"]>li::before{content:${cssStr(f.before)} counter(pli,${f.style}) ${cssStr(f.after)};position:absolute;right:calc(100% + 6px);white-space:nowrap;text-align:${f.align};min-width:22px;${f.bold ? 'font-weight:700;' : ''}${f.color ? `color:${f.color};` : ''}}`).join('\n');
+.ed ol[data-nf="${f.id}"]>li::before{content:${cssStr(f.before)} counter(pli,${f.style}) ${cssStr(f.after)};position:absolute;right:calc(100% + 6px);white-space:nowrap;text-align:${f.align};min-width:22px;${f.bold ? 'font-weight:700;' : ''}${f.color ? `color:${f.color};` : ''}}
+.ed ol[data-nf="${f.id}"]:not([data-num]){padding-left:48px}
+.ed ol[data-nf="${f.id}"]:not([data-num])>li::before{${f.align === 'right' ? 'right:calc(100% + 24px)' : 'right:100%;white-space:pre'};min-width:${f.align === 'right' ? 0 : 24}px}`).join('\n');
 }
 export function NumberPreview({ f }: { f: NumFmt }) {
   return <span className="num-prev">{[1, 2, 3].map((n) => <span key={n}><b style={{ fontWeight: f.bold ? 700 : 400, color: f.color || undefined }}>{numLabel(f, n)}</b><i /></span>)}</span>;
@@ -798,10 +800,14 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number
    data-buc / --buc: màu dấu. Ghi DOCX thành lvlText của từng cấp (Word hiển thị đúng ký hiệu). */
 export const BULLETS = ['•', '◦', '▪', '■', '□', '◆', '❖', '➢', '►', '▸', '✓', '✔', '★', '○', '●', '–', '-', '+', '*', '.', '→', '⇒', '♦', '☐'];
 const q = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+/** Đã đổi dấu, kiểu số của một cấp → khi lưu DOCX tạo lại định nghĩa đánh số của cả danh sách */
+export function markListEdit(u: HTMLElement) {
+  let top = u; for (let p = top.parentElement?.closest('ul, ol'); p && p.closest('.ed'); p = p.parentElement?.closest('ul, ol')) top = p as HTMLElement;
+  top.dataset.buEdit = '1';
+}
 export function setUlBullet(u: HTMLElement, sym: string, color?: string) {
   u.dataset.bu = sym; u.style.setProperty('--bu', q(sym));
-  let top = u; for (let p = top.parentElement?.closest('ul'); p && p.closest('.ed'); p = p.parentElement?.closest('ul')) top = p as HTMLElement;
-  top.dataset.buEdit = '1'; // đã sửa → khi lưu DOCX tạo lại định nghĩa đánh số
+  markListEdit(u);
   if (color) { u.dataset.buc = color; u.style.setProperty('--buc', color); }
 }
 export function setListBullets(u: HTMLElement, lv: string[], color?: string) {

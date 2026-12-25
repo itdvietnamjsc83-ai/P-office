@@ -7,6 +7,7 @@ import type { BibSource, BibStyle } from './biblio';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle } from './styles';
 import type { PageBorder } from './borders';
+import type { Watermark } from './design';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 
@@ -47,6 +48,8 @@ export interface DocxModel {
   /** Viền trang section cuối (w:pgBorders) và viền trang bìa của P.Office */
   pageBorder?: PageBorder | null;
   coverBorder?: PageBorder | null;
+  /** Tab Thiết kế: hình mờ, màu trang (watermark.ts), sáu màu nhấn và cặp phông của chủ đề (design-apply.ts); …Orig = lúc mở tệp */
+  watermark?: Watermark | null; wmOrig?: Watermark | null; pageColor?: string | null; accents?: string[]; accentsOrig?: string[]; themeFonts?: { head: string; body: string };
   pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
   /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
   headNum?: HeadNumSpec | null;

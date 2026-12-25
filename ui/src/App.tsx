@@ -10,7 +10,7 @@ import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
-import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
+import { fromDropped, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
 import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
@@ -97,7 +97,7 @@ export default function App() {
     }
     openDoc(app, f.name, f);
   };
-  const openAny = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f); };
+  const openAny = async () => { const f = await openFile(OPEN_TYPES); if (f) openExternal(f); };
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
@@ -105,7 +105,7 @@ export default function App() {
       try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
     } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);
-    const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f);
+    const f = await openFile(OPEN_TYPES); if (f) openExternal(f);
   };
   const setDirty = (id: number, dirty: boolean) => setDocs((x) => x.map((d) => (d.id === id && !!d.dirty !== dirty ? { ...d, dirty } : d)));
   const renameDoc = (id: number, name: string) => setDocs((x) => x.map((d) => (d.id === id && d.name !== name ? { ...d, name } : d)));
@@ -256,7 +256,7 @@ export default function App() {
       <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
     </div>
   );
-  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx], dir); if (f) openExternal(f); })() };
+  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile(OPEN_TYPES, dir); if (f) openExternal(f); })() };
   return (
     <OpenCtx.Provider value={openApi}>
     <div className={'frame' + (paneFrame ? ' pane-frame' : '')}>

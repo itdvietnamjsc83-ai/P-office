@@ -3,7 +3,7 @@
    ngắt trang/section, số trang, số dòng, đổi kiểu chữ
    ===================================================================== */
 
-import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars } from './lineh';
+import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
 
 export const MM = 96 / 25.4; // px trên 1 mm
 export const GAP = 22; // khoảng cách giữa các trang (px)
@@ -850,7 +850,6 @@ function within<T extends HTMLElement = HTMLElement>(root: ParentNode, roots: HT
 }
 /** Đoạn vừa sửa: dòng đơn theo phông của chính chữ trong đoạn như lúc đọc tệp (docx-read) – đổi phông, đặt kiểu có phông khác phông tài liệu
  *  thì chiều cao dòng đổi ngay, không đợi lưu rồi mở lại mới nhảy (đề mục Calibri Light trong tài liệu Times New Roman: thiếu 1,3 px) */
-const LH_OWN = 'calc(var(--lh, 1.25) * var(--lhf))';
 export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOff = false) {
   if (!roots) return;
   const ecs = getComputedStyle(ed), docF = parseFloat(ecs.getPropertyValue('--lhf')) || DEFAULT_LHF, dm = fontVMetrics(ecs.fontFamily);
@@ -1722,6 +1721,7 @@ function preScope(ed: HTMLElement, o: PaginateOpts): HTMLElement[] | null {
 }
 function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: HTMLElement[] | null): number {
   syncFontLines(ed, roots, o.wcOff);
+  if (fontTouched.size) { const l = [...fontTouched].filter((e) => ed.contains(e)); [...fontTouched].forEach((e) => { if (!e.isConnected || ed.contains(e)) fontTouched.delete(e); }); if (l.length) syncFontLines(ed, l); }
   syncCspRules(ed, roots);
   markJustify(ed, roots);
   markBlankNumbered(ed, roots);

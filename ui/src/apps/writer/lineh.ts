@@ -16,6 +16,15 @@ const FACTORS: Record<string, number> = {
   georgia: 1.1426, gelasio: 1.1426, garamond: 1.1963, 'book antiqua': 1.2246, 'palatino linotype': 1.3174, 'tex gyre pagella': 1.3174, 'century gothic': 1.23,
   'trebuchet ms': 1.16, consolas: 1.17, 'noto sans': 1.36, 'noto serif': 1.36, roboto: 1.17, 'open sans': 1.36,
 };
+/** Giãn dòng thừa hưởng từ tài liệu nhưng tính theo phông của chính đoạn (--lhf đặt tại đoạn) */
+export const LH_OWN = 'calc(var(--lh, 1.25) * var(--lhf))';
+/** đoạn vừa đổi phông theo kiểu hoặc phông mặc định: lần chia trang tới phải tính lại chiều cao dòng theo phông mới */
+export const fontTouched = new Set<HTMLElement>();
+/** Bỏ giãn dòng trực tiếp; chiều cao dòng theo phông của đoạn tính lại ở lần chia trang tới */
+export function dropLineHeight(b: HTMLElement) {
+  for (const k of ['line-height', '--lhf', '--lfa', '--lfd', '--lwa']) b.style.removeProperty(k);
+  fontTouched.add(b);
+}
 export const DEFAULT_LHF = 1.15;
 
 export function fontLineFactor(font?: string | null): number {

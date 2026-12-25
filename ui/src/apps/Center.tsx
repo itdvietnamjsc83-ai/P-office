@@ -3,7 +3,7 @@ import { FileText, Sheet as SheetIcon, Presentation, FolderOpen, Moon, Sun, Sear
 import type { AppId } from '../shell/types';
 import { APPS } from '../shell/types';
 import { loadRecent, saveRecent, SAMPLES, type Recent } from '../shell/recent';
-import { openFile, FT, type OpenedFile } from '../shell/files';
+import { openFile, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
 import { TEMPLATES as DOC_TEMPLATES } from './writer/templates';
@@ -33,7 +33,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
   // đọc lại → ghi lại… vòng lặp vô tận sau mỗi lần mở/lưu tệp, làm cả ứng dụng chậm/treo (góp ý 1.0.2: mở sổ vài trang tính đã treo)
   const update = (f: (r: Recent[]) => Recent[]) => saveRecent(f(loadRecent()));
   useEffect(() => { const on = () => setRecent(loadRecent()); window.addEventListener('poffice-recent', on); return () => window.removeEventListener('poffice-recent', on); }, []);
-  const browse = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (f) p.openExternal?.(f); };
+  const browse = async () => { const f = await openFile(OPEN_TYPES); if (f) p.openExternal?.(f); };
 
   const remove = (name: string) => { update((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
   const togglePin = (name: string) => update((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));
@@ -74,7 +74,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
           <button className="launch open" onClick={browse}>
             <span className="launch-ic"><FolderOpen size={28} /></span>
             <b>Mở tệp</b>
-            <small>DOCX, XLSX, PPTX, PDF</small>
+            <small>DOCX, XLSX, PPTX, CSV, TXT</small>
           </button>
         </div>
         {recov.length > 0 && (

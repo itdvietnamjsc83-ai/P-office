@@ -74,8 +74,10 @@ export type Outline = { r0: number; r1: number; collapsed?: boolean; /** độ r
 export type Valid = Rect & {
   list: string[];
   /** kiểu xác thực XLSX; mặc định 'list' */
-  type?: 'list' | 'whole' | 'decimal' | 'date' | 'time' | 'textLength' | 'custom';
+  type?: 'none' | 'list' | 'whole' | 'decimal' | 'date' | 'time' | 'textLength' | 'custom';
   op?: string; f1?: string; f2?: string; allowBlank?: boolean;
+  /** tắt: thông báo nhập, cảnh báo lỗi, mũi tên thả xuống */
+  noPrompt?: boolean; noError?: boolean; noDrop?: boolean;
   promptTitle?: string; prompt?: string; errorTitle?: string; error?: string; errorStyle?: 'stop' | 'warning' | 'information';
 };
 /** Biểu đồ trên lưới (x, y px kể cả tiêu đề 40×24). refs: công thức vùng nguồn; raw/orig/rid/part: anchor XML, bản chụp spec và phần biểu đồ gốc trong XLSX (giữ nguyên khi chưa sửa) */
