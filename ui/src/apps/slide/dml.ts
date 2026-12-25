@@ -5,7 +5,7 @@
    ===================================================================== */
 import { at, atn, kid, kids } from '../writer/docx-common';
 
-export type Theme = {
+export type Theme = { name?: string;
   colors: Record<string, string>; major: string; minor: string;
   /** a:fmtScheme – kiểu tô/đường/hiệu ứng/nền theo chỉ số (fillRef, lnRef, effectRef, bgRef) */
   fills: Element[]; lines: Element[]; effects: Element[]; bgFills: Element[];
@@ -20,6 +20,7 @@ export const accentsOf = (colors: Record<string, string>): string[] => [1, 2, 3,
 export function loadTheme(doc: Document | null): Theme {
   const t: Theme = { colors: { ...DEFAULT_THEME_COLORS }, major: 'Calibri Light', minor: 'Calibri', fills: [], lines: [], effects: [], bgFills: [] };
   if (!doc) return t;
+  t.name = doc.documentElement.getAttribute('name') ?? undefined;
   const cs = doc.getElementsByTagNameNS('*', 'clrScheme')[0];
   if (cs) for (const k of Array.from(cs.children)) {
     const v = at(kid(k, 'srgbClr'), 'val') ?? at(kid(k, 'sysClr'), 'lastClr') ?? ({ windowText: '000000', window: 'FFFFFF' } as Record<string, string>)[at(kid(k, 'sysClr'), 'val') ?? ''];

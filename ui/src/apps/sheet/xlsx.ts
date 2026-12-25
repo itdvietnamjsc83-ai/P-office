@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost } from './model';
 import { newCmtId, RH, colStyleOf, type ColFmt } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
-import { fmtOfRule } from './cf';
+import { cfValue, fmtOfRule } from './cf';
 import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
 import { xlsxNumCode } from '../numfmt';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
@@ -808,7 +808,7 @@ const PERIOD_F: Record<string, string> = {
 };
 /** toán hạng trong tệp (công thức Excel) → cách ghi của P.Office: số giữ nguyên, "chữ" giữ ngoặc kép, còn lại thành =công thức */
 const operandFromX = (f: string) => (/^-?\d+(\.\d+)?(E[+-]?\d+)?$/i.test(f.trim()) || /^".*"$/.test(f.trim()) ? f.trim() : '=' + f.trim());
-const operandToX = (s: string) => { const t = s.trim(); if (t.startsWith('=')) return t.slice(1); if (t !== '' && !isNaN(+t)) return t; if (/^".*"$/.test(t)) return t; return `"${t.replace(/"/g, '""')}"`; };
+const operandToX = (s: string) => { const t = s.trim(); if (t.startsWith('=')) return t.slice(1); if (t !== '' && !isNaN(+t)) return t; if (/^".*"$/.test(t)) return t; const n = cfValue(t); if (typeof n === 'number') return String(n); return `"${t.replace(/"/g, '""')}"`; };
 function cfFromXml(rule: Element, areas: Rect[], dxfs: CfFmt[], x14bars: Map<string, Element>, col: (e: Element | null) => string | undefined): CF | null {
   const type = at(rule, 'type') ?? '';
   const base: CF = { ...areas[0], type: 'gt' };
@@ -1324,7 +1324,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
           const f = esc(toXlfn(v.slice(1))); const val = opts.cellValue?.(si, a);
           if (typeof val === 'number' && isFinite(val)) return `<c r="${a}"${sAttr}><f>${f}</f><v>${val}</v></c>`;
           if (typeof val === 'boolean') return `<c r="${a}"${sAttr} t="b"><f>${f}</f><v>${val ? 1 : 0}</v></c>`;
-          if (val && typeof val === 'object') return `<c r="${a}"${sAttr} t="e"><f>${f}</f><v>${esc(val.err)}</v></c>`;
+          if (val && typeof val === 'object') return /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(val.err) ? `<c r="${a}"${sAttr} t="e"><f>${f}</f><v>${esc(val.err)}</v></c>` : `<c r="${a}"${sAttr}><f>${f}</f><v>0</v></c>`; // tham chiếu vòng: Excel ghi 0, mã lỗi riêng của ứng dụng làm Excel báo tệp hỏng
           if (typeof val === 'string' && val !== '') return `<c r="${a}"${sAttr} t="str"><f>${f}</f><v>${escT(val)}</v></c>`;
           if (cell.cv !== undefined) return `<c r="${a}"${sAttr}${isNaN(+cell.cv) ? ' t="str"' : ''}><f>${f}</f><v>${escT(cell.cv)}</v></c>`;
           return `<c r="${a}"${sAttr}><f>${f}</f></c>`;

@@ -6,9 +6,11 @@
 import JSZip from 'jszip';
 import { MIME, REL, at, atn, bytesToB64, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideT, type Transition } from './model';
+import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideSize, type SlideT, type Transition } from './model';
 import { loadTheme as loadDmlTheme, accentsOf, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
+import { BAR_NAME, LOGO_NAME } from './pptx-master';
+import { tablePrint } from './table-xml';
 import { readChart } from '../ooxml/chart-xml';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, P14_MEDIA_URI, mediaPartPrint, mediaTimingSig, newMedia, readMediaTiming, readP14 } from './media';
 
@@ -17,7 +19,7 @@ export interface PptxFile {
   slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF;
   size: { cx: number; cy: number }; // EMU gốc
   scale: number; offX: number; offY: number; // EMU → px canvas
-  keep: Uint8Array; objs: Record<string, string>; unsupported: string[]; title?: string; canvas: { w: number; h: number };
+  keep: Uint8Array; objs: Record<string, string>; unsupported: string[]; title?: string; canvas: SlideSize;
   layoutParts: Record<string, string>; // id bố cục → đường dẫn phần
   masterPart: string;
 }
@@ -184,6 +186,9 @@ function mediaOfPic(c: Ctx, part: string, n: Element): Shape['media'] {
   if (!f) { unsup(c, 'Video/âm thanh liên kết ngoài (giữ nguyên, không phát được)'); return undefined; }
   return { ...newMedia(vf ? 'video' : 'audio', f.src, f.mime, f.file), ...readP14(p14), start: 'click' };
 }
+/** khóa XML gốc: khác nhau giữa các lần đọc để lần lưu sau không lấy nhầm */
+let keySeed = 0;
+const newKey = (c: Ctx) => { void c; return 'k' + ++keySeed; };
 function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco = false): Shape | null {
   const ln = n.localName;
   const d = dctx(c, part);
@@ -196,7 +201,10 @@ function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco
     const cx0 = atn(chOff, 'x') ?? g.x, cy0 = atn(chOff, 'y') ?? g.y, cw = atn(chExt, 'cx') || g.w || 1, chh = atn(chExt, 'cy') || g.h || 1;
     const kx = box.w / cw, ky = box.h / chh;
     const kidBox = (k: Box): Box => ({ x: (k.x - cx0) * kx, y: (k.y - cy0) * ky, w: Math.max(0.5, k.w * kx), h: Math.max(0.5, k.h * ky) });
-    const kidsArr = Array.from(n.children).flatMap((k) => { const sh = ['sp', 'cxnSp', 'pic', 'grpSp'].includes(k.localName) ? readGeom(c, part, k, kidBox, deco) : null; return sh ? [sh] : []; });
+    const kidsArr = Array.from(n.children).flatMap((k) => { const sh = ['sp', 'cxnSp', 'pic', 'grpSp'].includes(k.localName) ? readGeom(c, part, k, kidBox, deco) : null;
+      // giữ XML gốc của từng hình con: bỏ nhóm rồi lưu vẫn đủ định dạng (vị trí luôn ghi lại vì hệ tọa độ đổi)
+      if (sh && !deco) { const key = newKey(c); c.objs[key] = ser(k); sh.kobj = key; sh.kpart = part; const o = JSON.parse(shapePrint(sh)); o[0] = o[1] = o[2] = o[3] = null; sh.orig = JSON.stringify(o); }
+      return sh ? [sh] : []; });
     return { id: uid(), kind: 'keep', ...box, rot: g.rot, fill: 'transparent', stroke: 'transparent', label: '', name, kids: kidsArr, ...flips(xf), ...(deco ? { deco } : {}) };
   }
   const spPr = kid(n, 'spPr'); const g = xfrmOf(spPr); if (!g) return null;
@@ -238,22 +246,23 @@ function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco
   };
 }
 /** hình trang trí của master/bố cục (không phải chỗ giữ chỗ) */
-function readDeco(c: Ctx, part: string, tree: Element | null): Shape[] {
+function readDeco(c: Ctx, part: string, tree: Element | null, own?: (name: string, sp: Element) => boolean): Shape[] {
   const out: Shape[] = [];
   for (const n of Array.from(tree?.children ?? [])) {
     if (!['sp', 'pic', 'cxnSp', 'grpSp'].includes(n.localName)) continue;
     if (n.localName !== 'grpSp' && n.getElementsByTagNameNS('*', 'ph')[0]) continue;
+    if (own?.(at(n.getElementsByTagNameNS('*', 'cNvPr')[0], 'name') ?? '', n)) continue;
     const sh = readGeom(c, part, n, (g) => toCanvas(c, g), true); if (sh) out.push(sh);
   }
   return out;
 }
 
 /* ---------- đọc slide ---------- */
-function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], rels: Rel[], s: SlideT, clrMap?: Record<string, string>, layoutEls: PhEl[] = []) {
+function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], rels: Rel[], s: SlideT, clrMap?: Record<string, string>, layoutEls: PhEl[] = [], layPh: Ph[] = []) {
   let bodyN = 0;
   const idMap = new Map<string, string>();
   /** giữ XML gốc của đối tượng (ghi lại nguyên vẹn nếu không sửa, chỉ vá phần đã sửa) */
-  const keepRaw = (sh: Shape, n: Element) => { const k = 'k' + (Object.keys(c.objs).length + 1); c.objs[k] = ser(n); sh.kobj = k; sh.kpart = part; sh.orig = shapePrint(sh); };
+  const keepRaw = (sh: Shape, n: Element) => { const k = newKey(c); c.objs[k] = ser(n); sh.kobj = k; sh.kpart = part; sh.orig = shapePrint(sh); };
   for (const n of Array.from(spTree.children)) {
     const ln = n.localName;
     if (ln === 'nvGrpSpPr' || ln === 'grpSpPr' || ln === 'extLst') continue;
@@ -279,7 +288,9 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
         s[key] = plainOf(rich);
         (s.phRich ??= {})[key] = rich; (s.phOrig ??= {})[key] = richPrint(rich); (s.phRaw ??= {})[key] = ser(n);
         const prevSh = s.shapes[s.shapes.length - 1]; if (prevSh) (s.phAfter ??= {})[key] = prevSh.id;
-        if (geo) (s.phBox ??= {})[key] = toCanvas(c, geo);
+        // vị trí riêng của trang, hoặc bố cục hiển thị không có đúng khung đó → ghi rõ; còn lại theo bố cục (đổi bố cục là đổi theo)
+        const own = xfrmOf(spPr); const lb = geo ? toCanvas(c, geo) : undefined; const lp = layPh.find((x) => x.type === key);
+        if (lb && (own || !lp || lp.x !== lb.x || lp.y !== lb.y || lp.w !== lb.w || lp.h !== lb.h)) (s.phBox ??= {})[key] = lb;
         idMap.set(spid, key); continue;
       }
       if (kind === 'title' || kind === 'body') {
@@ -301,7 +312,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
       }
       if (ln === 'pic') {
         const g = xfrmOf(kid(n, 'spPr')); if (!g) continue;
-        const k = 'k' + (Object.keys(c.objs).length + 1); c.objs[k] = ser(n); unsup(c, 'Ảnh/video không hiển thị được');
+        const k = newKey(c); c.objs[k] = ser(n); unsup(c, 'Ảnh/video không hiển thị được');
         const id = uid(); s.shapes.push({ id, kind: 'keep', ...toCanvas(c, g), fill: 'transparent', stroke: 'transparent', label: 'Ảnh/video', kobj: k, name }); idMap.set(spid, id);
         continue;
       }
@@ -309,13 +320,13 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     }
     // graphicFrame (bảng, biểu đồ, SmartArt, OLE), nhóm hình, đường nối, AlternateContent…
     const g = xfrmOf(ln === 'grpSp' ? kid(n, 'grpSpPr') : n) ?? xfrmOf(kid(n, 'spPr'));
-    const k = 'k' + (Object.keys(c.objs).length + 1);
+    const k = newKey(c);
     c.objs[k] = ser(n);
     if (ln === 'graphicFrame' && g) {
       const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri0.endsWith('/table')) {
         const t = readTable(n, c, clrMap, spOpts(c, part, n));
-        if (t) { const id = uid(); s.shapes.push({ id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), ...(t.span ? { span: t.span } : {}), band: t.band, name, kobj: k, kpart: part, orig: JSON.stringify({ rows: t.rows, colW: t.colW, hdr: t.hdr }) }); idMap.set(spid, id); continue; }
+        if (t) { const id = uid(); const sh: Shape = { id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), ...(t.span ? { span: t.span } : {}), band: t.band, name, kobj: k, kpart: part, ...(t.cellFmt ? { cellFmt0: t.cellFmt } : {}) }; sh.orig = tablePrint(sh); s.shapes.push(sh); idMap.set(spid, id); continue; }
       }
       if (uri0.endsWith('/chart')) {
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];
@@ -352,6 +363,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     if (jump) sh.href = ({ nextslide: 'next', previousslide: 'prev', firstslide: 'first', lastslide: 'last' } as Record<string, string>)[jump];
     else if (action.includes('hlinksldjump') && rid) { const r = rels.find((x) => x.id === rid); if (r) sh.href = 'part:' + joinPath(part, r.target); }
     else if (rid) { const r = rels.find((x) => x.id === rid); if (r && r.type === REL('hyperlink')) sh.href = r.target; }
+    if (sh.href) sh.hrefO = sh.href;
   }
   c.shapeIds.set(part, idMap as unknown as string);
   return idMap;
@@ -480,7 +492,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   // canvas rộng 960, cao theo tỷ lệ thật của tệp (16:9 → 540, 4:3 → 720)
   const scale = CANVAS_W / cx; // EMU → px canvas
   const offX = 0, offY = 0;
-  const canvas = { w: CANVAS_W, h: Math.round((CANVAS_W * cy) / cx) };
+  const canvas: SlideSize = { w: CANVAS_W, h: Math.round((CANVAS_W * cy) / cx), cx };
   void CANVAS_H;
   const masterRel = presRels.find((r) => r.type === REL('slideMaster'));
   const masterPart = masterRel ? joinPath(presPart, masterRel.target) : 'ppt/slideMasters/slideMaster1.xml';
@@ -568,8 +580,15 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   const titleFontRaw = at(defRPr(titleStyle)?.getElementsByTagNameNS('*', 'latin')[0], 'typeface');
   const bodyFontRaw = at(defRPr(bodyStyle)?.getElementsByTagNameNS('*', 'latin')[0], 'typeface');
   const resolveFont = (f: string | undefined, def: string) => (!f ? def : f.startsWith('+mj') ? theme.major : f.startsWith('+mn') ? theme.minor : f);
-  const master: Master = { bg: bg === 'transparent' ? '#ffffff' : bg, titleColor, textColor, accent: '#' + theme.colors.accent1, titleFont: resolveFont(titleFontRaw, theme.major), bodyFont: resolveFont(bodyFontRaw, theme.minor), showBar: false, logo: '', showLogo: false };
+  const master: Master = { bg: bg === 'transparent' ? '#ffffff' : bg, titleColor, textColor, accent: '#' + theme.colors.accent1, titleFont: resolveFont(titleFontRaw, theme.major), bodyFont: resolveFont(bodyFontRaw, theme.minor), showBar: false, logo: '', showLogo: false, ...(masterBgCss && !/^#[0-9a-f]{6}$/i.test(masterBgCss) ? { bgCss: masterBgCss } : {}) };
   const masterHf = kid(masterEl, 'hf');
+  // tệp do P.Office tạo: dải màu nhấn và logo của Slide Master nằm trong từng bố cục → trả về công tắc của Slide Master
+  const isOwn = theme.name === 'P.Office';
+  const takeDecor = (name: string, sp: Element) => {
+    if (name === BAR_NAME) { master.showBar = true; return true; }
+    if (name === LOGO_NAME && kid(sp, 'txBody')) { master.showLogo = true; master.logo = textOf(kid(sp, 'txBody')).text || master.logo; return true; }
+    return false;
+  };
   // layouts
   const layouts: Layout[] = [];
   const layoutParts: Record<string, string> = {};
@@ -590,8 +609,8 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     layoutParts[id] = part; layoutPhMap.set(id, defs);
     await loadImages(part, readRels(await text(relsPath(part))));
     const lEls = phEls(tree); layoutElMap.set(id, lEls);
-    const deco = [...(at(el, 'showMasterSp') === '0' ? [] : masterDeco), ...readDeco(c, part, tree)];
-    const lbg = bgCssOf(c, part, kid(el, 'cSld')) ?? masterBgCss;
+    const deco = [...(at(el, 'showMasterSp') === '0' ? [] : masterDeco), ...readDeco(c, part, tree, isOwn ? takeDecor : undefined)];
+    const lbg = bgCssOf(c, part, kid(el, 'cSld'));
     const phRich: NonNullable<Layout['phRich']> = {};
     const ph: Ph[] = [];
     let bodies = 0;
@@ -636,7 +655,8 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
     const s: SlideT = { id: uid(), layout: layoutId, title: '', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition(), part };
     if (at(el, 'show') === '0') s.hidden = true;
     const tree = kid(kid(el, 'cSld'), 'spTree');
-    const idMap = tree ? readShapes(c, part, tree, layoutPhMap.get(layoutId) ?? [], rels, s, clrMap, layoutElMap.get(layoutId) ?? []) : new Map<string, string>();
+    const idMap = tree ? readShapes(c, part, tree, layoutPhMap.get(layoutId) ?? [], rels, s, clrMap, layoutElMap.get(layoutId) ?? [], layouts.find((l) => l.id === layoutId)?.ph) : new Map<string, string>();
+    if (s.phBox) s.phBoxO = JSON.stringify(s.phBox);
     const sbg = bgCssOf(c, part, kid(el, 'cSld')); if (sbg) s.bgCss = sbg;
     // chân trang riêng của slide
     if (tree) for (const sp of kids(tree, 'sp')) { const ph = sp.getElementsByTagNameNS('*', 'ph')[0]; if (ph && at(ph, 'type') === 'ftr') { anyFtr = true; const t = textOf(kid(sp, 'txBody')).text; if (t && !footerText) footerText = t; } if (ph && at(ph, 'type') === 'dt') { anyDt = true; const fld = sp.getElementsByTagNameNS('*', 'fld')[0]; if (!fld) dateAuto = false; } if (ph && at(ph, 'type') === 'sldNum') anyNum = true; }

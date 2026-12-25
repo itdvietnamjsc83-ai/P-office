@@ -67,7 +67,7 @@ export function findAll(ctx: FindCtx, o: FindOpts, active: number, rect?: Rect |
       hits.push({ si, a, r, c });
     }
     hits.sort(o.by === 'rows' ? (x, y) => x.r - y.r || x.c - y.c : (x, y) => x.c - y.c || x.r - y.r);
-    out.push(...hits);
+    for (const h of hits) out.push(h);
   }
   return out;
 }
@@ -208,7 +208,7 @@ export function specialCells(kind: GsKind, o: GsOpts, ctx: GsCtx): string[] {
         for (const a of front) for (const ref of refsOf(sd.cells[a]?.v ?? '', sd)) if (!seen.has(ref)) { seen.add(ref); if (o.levels === 'all' && sd.cells[ref]?.v.startsWith('=')) nx.push(ref); }
         front = nx;
       }
-      out.push(...[...seen].sort(byAddr));
+      for (const a of [...seen].sort(byAddr)) out.push(a);
       break;
     }
     case 'dependents': {
@@ -222,7 +222,7 @@ export function specialCells(kind: GsKind, o: GsOpts, ctx: GsCtx): string[] {
         for (const a of front) for (const d of rdeps.get(a) ?? []) if (!seen.has(d)) { seen.add(d); if (o.levels === 'all') nx.push(d); }
         front = nx;
       }
-      out.push(...[...seen].sort(byAddr));
+      for (const a of [...seen].sort(byAddr)) out.push(a);
       break;
     }
     case 'cf': case 'valid': {

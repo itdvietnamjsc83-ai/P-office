@@ -5,7 +5,7 @@ import { tauri } from '../../shell/desktop';
 import type { ShowSetup, SlideT, Stroke } from './model';
 import type { Deck } from './SlideView';
 
-export type ShowState = { pos: number; played: number; mStep: number; screen: '' | 'black' | 'white'; ended: boolean; ink: Record<string, Stroke[]>; laser: [number, number] | null };
+export type ShowState = { pos: number; extra: number; played: number; mStep: number; screen: '' | 'black' | 'white'; ended: boolean; ink: Record<string, Stroke[]>; laser: [number, number] | null };
 export type ShowKey = { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean };
 export type ShowMsg =
   | { t: 'hello' }

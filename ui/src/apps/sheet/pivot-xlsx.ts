@@ -3,7 +3,7 @@
    trong P.Office giữ nguyên. Bộ nhớ đệm do P.Office ghi được đánh dấu refreshedBy="P.Office" – lần lưu sau thay bằng bản mới;
    PivotTable do Excel tạo (không có dấu này) giữ nguyên XML gốc. */
 import { fieldItems, itemId, renderPivot, valName, type Pivot, type PvCache } from './pivot';
-import { colName } from '../formula';
+import { colName, maxOf, minOf } from '../formula';
 
 export const PV_MARK = 'P.Office';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -29,7 +29,7 @@ function sharedAttrs(vals: (string | number)[]): string {
   if (nums.length) {
     a.push('containsNumber="1"');
     if (nums.every((n) => Number.isInteger(n))) a.push('containsInteger="1"');
-    a.push(`minValue="${Math.min(...nums)}"`, `maxValue="${Math.max(...nums)}"`);
+    a.push(`minValue="${minOf(nums)}"`, `maxValue="${maxOf(nums)}"`);
   }
   return a.length ? ' ' + a.join(' ') : '';
 }

@@ -111,12 +111,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('hình chữ nhật: mũi tên dịch 6 px, Ctrl+mũi tên 1 px, Shift+→ rộng thêm, Alt+→ xoay 15°, Ctrl+Z bỏ xoay (hình vẫn được chọn)');
   await page.keyboard.press('Escape');
   await page.click(shp);
-  const geo = () => page.$eval(shp, (e) => [e.style.left, e.style.top, e.style.width, e.style.transform]);
+  const geo = () => page.$eval(shp, (e) => [e.style.left, e.style.top, e.style.width, e.style.rotate]);
   expect.deepEqual(await geo(), ['600px', '300px', '260px', '']);
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ControlOrMeta+ArrowDown'); await page.keyboard.press('Shift+ArrowRight');
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   await page.keyboard.press('Alt+ArrowRight');
-  expect.equal((await geo())[3], 'rotate(15deg)');
+  expect.equal((await geo())[3], '15deg');
   await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   expect.match(await page.$eval(shp, (e) => e.className), /\bsel\b/);

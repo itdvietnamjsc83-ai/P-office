@@ -88,6 +88,28 @@ export function generalText(x: number): string {
   return NF_GEN.format(p);
 }
 
+/** Số không âm → chữ có đúng n chữ số thập phân, làm tròn trên 15 chữ số có nghĩa như Excel (1,005 → 1,01; 0,1 với 20 số lẻ → 0,10000…) */
+export function fixDec(x: number, n: number): string {
+  const [m, e = '0'] = String(Number(x.toPrecision(15))).split('e');
+  const k = Math.min(n, 100, Math.max(0, 15 - Math.max(1, Math.floor(Math.log10(Math.max(x, 1e-300))) + 1)));
+  const i = Math.round(Number(`${m}e${+e + k}`));
+  if (!Number.isFinite(i) || i >= 1e21) return x.toFixed(Math.min(100, n));
+  const s = String(BigInt(i)).padStart(k + 1, '0'), d = k ? s.slice(-k) : '';
+  return (k ? s.slice(0, -k) : s) + (n ? '.' + d.padEnd(n, '0') : '');
+}
+/** Tăng (d = 1) hoặc giảm (d = -1) một chữ số thập phân trong mã định dạng số; mã ngày giờ, văn bản giữ nguyên */
+export function stepDecimals(code: string, d: 1 | -1): string {
+  return (code.match(/(?:"[^"]*"|\\.|\[[^\]]*\]|[^;])+|;/g) ?? []).map((sec) => {
+    if (sec === ';' || isDateCode(sec)) return sec;
+    const parts = sec.split(/("[^"]*"|\\.|[_*].|\[[^\]]*\])/), i = parts.findIndex((p, k) => k % 2 === 0 && /[0#?]/.test(p)); if (i < 0) return sec;
+    parts[i] = parts[i].replace(/([0#?][0#?,]*)(?:\.([0#?]*))?/, (_, int: string, dec: string | undefined) => {
+      const tail = dec === undefined ? /,+$/.exec(int)?.[0] ?? '' : '', body = tail ? int.slice(0, -tail.length) : int, n = d > 0 ? (dec ?? '') + '0' : (dec ?? '').slice(0, -1);
+      return body + (n && n.length <= 30 ? '.' + n : n ? '.' + n.slice(0, 30) : '') + tail;
+    });
+    return parts.join('');
+  }).join('');
+}
+
 type Tok = { t: 'lit'; s: string } | { t: 'ph'; s: string } | { t: 'exp'; sign: string; s: string } | { t: 'slash' } | { t: 'num'; s: string } | { t: 'star'; c: string } | { t: 'pct' } | { t: 'gen' } | { t: 'at' };
 function tokenize(b: string): Tok[] {
   const out: Tok[] = [];
@@ -237,7 +259,7 @@ function numberSection(x: number, b: string): NumFmtOut {
   }
   // ----- số thường -----
   const y = x / 1000 ** scale;
-  const fixed = y.toFixed(Math.min(20, decN));
+  const fixed = fixDec(y, decN);
   const [ip, dp = ''] = fixed.split('.');
   let ints: string[];
   if (grouping) {
@@ -263,8 +285,9 @@ function numberSection(x: number, b: string): NumFmtOut {
 export function formatDateCode(v: number, code: string): string {
   if (v < 0) return '#'.repeat(8);
   const day = Math.floor(v);
-  const d = new Date(EPOCH + day * 86400000);
-  const Y = d.getUTCFullYear(), M = d.getUTCMonth() + 1, D = d.getUTCDate(), W = d.getUTCDay();
+  // Excel coi năm 1900 là năm nhuận: 60 là 29/02/1900, các số trước đó lệch một ngày so với lịch, 0 là 00/01/1900
+  const d = new Date(EPOCH + (day < 60 ? day + 1 : day) * 86400000), odd = day === 60 ? 29 : day === 0 ? 0 : -1;
+  const Y = day === 0 ? 1900 : d.getUTCFullYear(), M = day === 0 ? 1 : odd === 29 ? 2 : d.getUTCMonth() + 1, D = odd >= 0 ? odd : d.getUTCDate(), W = (day + 6) % 7;
   const fracDigits = /s+\.(0+)/i.exec(code)?.[1].length ?? 0;
   const unit = 10 ** fracDigits;
   const totalU = Math.round((v - day) * 86400 * unit) + day * 86400 * unit;
