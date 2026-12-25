@@ -16,6 +16,18 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   };
   const box = (page, sel) => page.evaluate((s) => { const pg = document.querySelector('.doc-host:not([hidden]) .body-sec .page, .doc-host:not([hidden]) .page'); const e = s === '.writer-scroll' ? pg.closest('.writer-scroll') : document.querySelector('.doc-host:not([hidden]) ' + s); const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, b: r.bottom }; }, sel);
 
+  /** 25/12: thanh Chế độ đọc của bản máy tính rộng 1046 px (Nhận xét, Theo dõi, Chấp nhận…) tràn hai bên màn trong 884 px và điện thoại
+      412 px → trên cảm ứng thanh nằm gọn trong màn (vuốt ngang để tới lệnh rà soát), tên chế độ + lật màn + Thoát thấy ngay không cần vuốt */
+  const readBarFits = async (page, who) => {
+    const r = await page.evaluate(() => {
+      const bar = document.querySelector('.read-bar'), b = bar.getBoundingClientRect();
+      const vis = (sel) => { const e = bar.querySelector(sel); if (!e) return false; const q = e.getBoundingClientRect(); return q.left >= b.left - 0.5 && q.right <= b.right + 0.5 && getComputedStyle(e).display !== 'none'; };
+      return { l: b.left, r: b.right, vw: innerWidth, at: vis('.read-at'), prev: vis('button[aria-label="Màn trước"]'), next: vis('button[aria-label="Màn sau"]'), exit: vis('button:last-child'), lead: [...bar.querySelectorAll('span.muted')].some((e) => getComputedStyle(e).display !== 'none'), n: bar.querySelectorAll('button').length };
+    });
+    expect.ok(r.l >= 0 && r.r <= r.vw + 0.5, who + ': thanh Chế độ đọc nằm gọn trong màn: ' + Math.round(r.l) + '…' + Math.round(r.r) + ' / ' + r.vw);
+    expect.ok(r.at && r.prev && r.next && r.exit, who + ': thấy ngay Màn x / y, hai nút lật màn và Thoát');
+    expect.ok(!r.lead && r.n >= 9, who + ': bỏ chữ dẫn, vẫn còn đủ lệnh rà soát (' + r.n + ' nút)');
+  };
   for (const [vp, ff] of [[{ width: 884, height: 1030 }, 'tablet'], [{ width: 1366, height: 900 }, null]]) {
     const { ctx, page } = await open(vp, ff);
     const who = ff ? 'Màn trong' : 'Máy tính';
@@ -27,6 +39,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     expect.ok(pg.h >= sc.h * 0.8, 'trang cao gần bằng khung nhìn: ' + pg.h + ' / ' + sc.h);
     const bar = await page.locator('.read-bar').boundingBox();
     expect.ok(bar.y + bar.height <= pg.y + 2, 'thanh Chế độ đọc nằm trên trang, không che');
+    if (ff) await readBarFits(page, who);
     await page.keyboard.press('Escape');
     step(who + ': Bố cục web – trang rộng theo khung nhìn, cả khi thu phóng 55%');
     await page.locator('.st-view[title="Bố cục web"]').click();
@@ -39,6 +52,34 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     w = await box(page, '.page');
     const sc2 = await box(page, '.writer-scroll');
     expect.ok(w.w > sc2.w * 0.8 && w.w <= sc2.w, 'thu phóng 55%: trang vẫn rộng theo khung nhìn: ' + w.w + ' / ' + sc2.w);
+    await ctx.close();
+  }
+
+  step('Điện thoại 412 px: Xem › Chế độ đọc – trang vừa màn, thanh đọc nằm gọn, nút Màn sau lật sang màn 2');
+  {
+    const { ctx, page } = await open({ width: 412, height: 892 }, 'phone');
+    // tài liệu đủ dài để có nhiều màn đọc
+    await page.evaluate(() => { const ed = document.querySelector('.body-ed'); for (let i = 0; i < 60; i++) { const q = document.createElement('p'); q.textContent = `Đoạn ${i + 1}: Dự án đầu tư nền tảng phát triển hệ thống ứng dụng quản lý điều hành phục vụ chuyển đổi số, nội dung thử Chế độ đọc trên điện thoại.`; ed.appendChild(q); } ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); });
+    await page.waitForTimeout(600);
+    // độ thu phóng đọc từ transform của .doc (nút thu phóng ẩn cùng giao diện khi vào Chế độ đọc)
+    const zPct = () => page.evaluate(() => { const d = document.querySelector('.doc-host:not([hidden]) .doc'); return Math.round(new DOMMatrix(getComputedStyle(d).transform).a * 100) + '%'; });
+    const z0 = parseInt(await zPct());
+    expect.ok(z0 < 100, 'bố cục in trên điện thoại thu nhỏ cho vừa bề rộng: ' + z0 + '%');
+    await page.locator('.m-bar button.m-tab', { hasText: /^Xem$/ }).tap();
+    await page.locator('.m-sheet button[title^="Chế độ đọc"]').first().tap();
+    await page.waitForTimeout(600);
+    expect.equal(await zPct(), '100%', 'Chế độ đọc hiện chữ ở 100 % (cột chữ rộng bằng màn)');
+    const pg = await box(page, '.page');
+    expect.ok(pg.x >= 0 && pg.x + pg.w <= 412.5, 'trang nằm trong màn: ' + pg.x + '+' + pg.w);
+    await readBarFits(page, 'Điện thoại');
+    const at0 = await page.locator('.read-bar .read-at').textContent();
+    await page.locator('.read-bar button[aria-label="Màn sau"]').tap();
+    await page.waitForTimeout(400);
+    const at1 = await page.locator('.read-bar .read-at').textContent();
+    expect.ok(/Màn 1 \//.test(at0) && /Màn 2 \//.test(at1), 'lật màn: ' + at0 + ' → ' + at1);
+    await page.locator('.read-bar > button:last-child').tap(); // Thoát
+    await page.waitForTimeout(500);
+    expect.equal(parseInt(await zPct()), z0, 'thoát Chế độ đọc: trả lại độ thu phóng cũ');
     await ctx.close();
   }
 

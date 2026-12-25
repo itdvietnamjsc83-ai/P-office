@@ -555,6 +555,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [view, setViewRaw] = useState<View>('print');
   const viewKeep = useRef(new ViewKeep());
   const setView = (v: View) => { if (v !== view) viewKeep.current.take(scrollEl, bodyRef.current); setViewRaw(v); };
+  // màn cảm ứng: điện thoại đang thu nhỏ trang (~45 %) cho vừa bề rộng → vào Chế độ đọc chữ quá nhỏ; đọc ở 100 % (cột chữ rộng bằng màn,
+  // như Word di động dàn lại chữ), thoát thì trả lại độ thu phóng cũ. Máy tính, màn trong (đã 100 %) không đổi.
+  const readZoomBack = useRef<number | null>(null);
+  useEffect(() => {
+    if (currentFormFactor() === 'desktop') return;
+    if (view === 'read') { if (zoomRef.current < 100) { readZoomBack.current = zoomRef.current; setZoom(100); } }
+    else if (readZoomBack.current !== null) { setZoom(readZoomBack.current); readZoomBack.current = null; }
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const viewSeen = useRef(view);
   useLayoutEffect(() => { if (viewSeen.current === view) return; viewSeen.current = view; viewKeep.current.restore(scrollEl, bodyRef.current); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const [focusMode, setFocusMode] = useState(false);

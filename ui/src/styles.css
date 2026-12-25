@@ -659,6 +659,17 @@ body.dlg-dragging iframe { pointer-events: none; }
 .launch small { color: var(--muted); }
 .cover-ed p { text-align: center; }
 .read-bar button, .read-bar b, .read-bar span { white-space: nowrap; }
+/* Màn cảm ứng: thanh Chế độ đọc rộng hơn màn hình (1046 px) → nằm gọn trong màn, một hàng vuốt ngang được; tên chế độ, lật màn và
+   Thoát đứng trước, lệnh rà soát (Nhận xét, Theo dõi…) xếp sau – vuốt thanh sang trái để tới; bỏ chữ dẫn "Rà soát ngay khi đọc" */
+html[data-ff='phone'] .read-bar, html[data-ff='tablet'] .read-bar { left: 8px; right: 8px; transform: none; max-width: none; gap: 4px; padding: 4px 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; justify-content: flex-start; }
+html[data-ff='phone'] .read-bar::-webkit-scrollbar, html[data-ff='tablet'] .read-bar::-webkit-scrollbar { display: none; }
+html[data-ff='phone'] .read-bar > span.muted, html[data-ff='tablet'] .read-bar > span.muted { display: none; }
+html[data-ff='phone'] .read-bar > *, html[data-ff='tablet'] .read-bar > * { order: 2; flex: 0 0 auto; }
+html[data-ff='phone'] .read-bar > b, html[data-ff='tablet'] .read-bar > b { order: 0; }
+html[data-ff='phone'] .read-bar > button[aria-label="Màn trước"], html[data-ff='phone'] .read-bar > .read-at, html[data-ff='phone'] .read-bar > button[aria-label="Màn sau"], html[data-ff='phone'] .read-bar > button:last-child,
+html[data-ff='tablet'] .read-bar > button[aria-label="Màn trước"], html[data-ff='tablet'] .read-bar > .read-at, html[data-ff='tablet'] .read-bar > button[aria-label="Màn sau"], html[data-ff='tablet'] .read-bar > button:last-child { order: 1; }
+html[data-ff='phone'] .read-bar > button:last-child, html[data-ff='tablet'] .read-bar > button:last-child { margin-right: 6px; border-right: 1px solid var(--line); border-radius: 6px 0 0 6px; padding-right: 10px; }
+html[data-ff='phone'] .view-read, html[data-ff='tablet'] .view-read { padding-top: 56px; } /* điện thoại: lề trên của .body-sec nhỏ hơn 56 px, thanh đọc sẽ đè dòng đầu */
 .pp-content.cover-ed { text-align: center; }
 
 /* ===== Menu thả xuống / chuột phải ===== */
