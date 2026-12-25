@@ -180,7 +180,9 @@ function refmt(r: Rich, a: (lvl: number) => Partial<Fmt> | undefined, b: (lvl: n
     return { ...f(p), ...para?.(p), runs: p.runs.map(f) };
   }) };
 }
-const levelOf = (r: Rich) => (l: number): Para | undefined => r.paras.find((p) => p.lvl === l) ?? r.paras[r.paras.length - 1];
+export const levelOf = (r: Rich) => (l: number): Para | undefined => r.paras.find((p) => p.lvl === l) ?? r.paras[r.paras.length - 1];
+/** chữ đang theo mẫu a thì theo mẫu b: cỡ, màu, phông, căn, thụt lề, dấu đầu dòng theo từng cấp */
+export const refollow = (r: Rich, a: Rich, b: Rich): Rich => refmt(r, levelOf(a), levelOf(b), (p) => { const x = levelOf(a)(p.lvl), y = levelOf(b)(p.lvl); return x && y ? { ...(p.algn === x.algn ? { algn: y.algn } : {}), ...(p.marL === x.marL ? { marL: y.marL } : {}), ...(p.indent === x.indent ? { indent: y.indent } : {}), ...(JSON.stringify(p.bu) === JSON.stringify(x.bu) ? { bu: y.bu } : {}), ...(JSON.stringify(p.bef) === JSON.stringify(x.bef) ? { bef: y.bef } : {}) } : {}; });
 /** Đổi bố cục của một trang: chữ theo định dạng, vị trí của bố cục mới; chỗ giữ chỗ có chữ mà bố cục mới không có thì ở lại vị trí cũ. */
 export function changeLayout(s: SlideT, from: Layout | undefined, to: Layout, ptPx: number, empty: (key: 'title' | 'body' | 'body2') => Rich | undefined): SlideT {
   if (s.layout === to.id) return s;
@@ -192,7 +194,7 @@ export function changeLayout(s: SlideT, from: Layout | undefined, to: Layout, pt
     if (!n) { const b = s.phBox?.[k] ?? (o && { x: o.x, y: o.y, w: o.w, h: o.h }); if (b) phBox[k] = b; const t = r0 ?? (from?.phRich?.[k] && richFromPlain(from.phRich[k]!, s[k])); if (t) phRich[k] = t; continue; }
     if (!r0) continue;
     const a = from?.phRich?.[k], b = to.phRich?.[k];
-    if (a && b) phRich[k] = { ...refmt(r0, levelOf(a), levelOf(b), (p) => { const x = levelOf(a)(p.lvl), y = levelOf(b)(p.lvl); return x && y ? { ...(p.algn === x.algn ? { algn: y.algn } : {}), ...(p.marL === x.marL ? { marL: y.marL } : {}), ...(p.indent === x.indent ? { indent: y.indent } : {}), ...(JSON.stringify(p.bu) === JSON.stringify(x.bu) ? { bu: y.bu } : {}) } : {}; }), anchor: b.anchor, ins: b.ins, bRaw: b.bRaw };
+    if (a && b) phRich[k] = { ...refollow(r0, a, b), anchor: b.anchor, ins: b.ins, bRaw: b.bRaw };
     else phRich[k] = o ? refmt(r0, () => ({ sz: o.size / ptPx }), () => ({ sz: n.size / ptPx })) : r0;
   }
   const some = (x: object) => (Object.keys(x).length ? x : undefined);

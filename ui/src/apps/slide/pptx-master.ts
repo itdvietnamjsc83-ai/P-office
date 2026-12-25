@@ -16,7 +16,7 @@ export interface MasterSync {
   layoutParts: Record<string, string>; masterPart: string;
   emu: (px: number, axis: 'x' | 'y' | 'w' | 'h') => number;
   /** XML do bộ ghi sinh: chỗ giữ chỗ, chân trang, dải màu + logo, cả bố cục mới */
-  phXml: (ph: Ph, id: number, idx: number, title: boolean) => string;
+  phXml: (ph: Ph, id: number, idx: number, kind: Layout['kind']) => string;
   footXml: (id: number) => string; decorXml: (kind: Layout['kind'], id: number) => string; layoutXml: (l: Layout) => string;
   /** đổi khổ trang: hệ số co giãn (EMU) ngang, dọc của mọi khung; kpx: hệ số dọc tính theo px; kf: hệ số cỡ chữ (pt) */
   kx: number; ky: number; kpx: number; kf: number;
@@ -161,7 +161,7 @@ export async function syncMaster(o: MasterSync): Promise<Record<string, string>>
     }
     const ext = kid(tree, 'extLst'); let id = maxId(tree);
     const idx = () => { const u = new Set(phsOf(tree).map((p) => p.idx)); let i = 13; while (u.has(String(i))) i++; return i; };
-    for (const p of l.ph) if (!els.some((e) => e.type === p.type)) for (const f of frag(doc, o.phXml(p, ++id, idx(), false))) tree.insertBefore(f, ext);
+    for (const p of l.ph) if (!els.some((e) => e.type === p.type)) for (const f of frag(doc, o.phXml(p, ++id, idx(), l.kind))) tree.insertBefore(f, ext);
     if (l.showFooter !== was.showFooter) {
       const isF = (t: string) => t === 'dt' || t === 'ftr' || t === 'sldNum';
       if (!l.showFooter) phsOf(tree).filter((p) => isF(p.type)).forEach((p) => p.sp.remove());

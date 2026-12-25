@@ -15,6 +15,8 @@ export type Layout = {
   deco?: Shape[]; bgCss?: string;
   /** chữ mẫu của chỗ giữ chỗ theo bố cục (định dạng đoạn/cỡ/màu kế thừa) – dùng khi trang chưa có chữ */
   phRich?: Partial<Record<'title' | 'body' | 'body2', Rich>>;
+  /** phRich tính từ Slide Master của P.Office (template.ts), không đọc từ tệp */
+  tpl?: boolean;
 };
 
 export type Master = {
@@ -32,6 +34,8 @@ export type Run = {
   base?: number; br?: boolean; fld?: { id: string; type: string };
   /** XML gốc a:rPr và dấu vân tay các thuộc tính lúc đọc (không đổi → ghi lại nguyên XML) */
   raw?: string; o?: string;
+  /** liên kết gắn vào chữ: URL, next/prev/first/last, part:<phần slide> */
+  href?: string;
 };
 export type Bullet = { ch?: string; auto?: string; start?: number; font?: string; color?: string; szPct?: number; szPts?: number };
 export type Spacing = { pct?: number; pts?: number };
@@ -50,6 +54,8 @@ export type Rich = {
   paras: Para[]; anchor: 't' | 'ctr' | 'b'; ins: [number, number, number, number]; wrap: boolean; vert?: string;
   /** tự co chữ (normAutofit): tỉ lệ cỡ chữ và mức giảm giãn dòng */
   scale?: number; lnRed?: number;
+  /** sau khi sửa: text = co chữ cho vừa khung, shape = khung cao theo chữ */
+  fit?: 'text' | 'shape';
   /** 1 pt = ptPx px canvas */
   ptPx: number;
   bRaw?: string; lRaw?: string;
@@ -83,6 +89,8 @@ export type Shape = {
   kpart?: string;
   /** video/âm thanh (Chèn › Video/Âm thanh): hình là ảnh bìa (src), tệp phương tiện và tùy chọn phát ở đây */
   media?: Media;
+  /** video/âm thanh liên kết tới tệp ngoài mà bài trình bày không chứa: chọn lại tệp để nhúng vào bài */
+  lost?: { type: 'video' | 'audio'; file: string };
 };
 export type MediaStart = 'seq' | 'auto' | 'click';
 /** Phương tiện như PowerPoint: Bắt đầu = Theo trình tự bấm (seq) / Tự động (auto) / Khi bấm vào (click); thời gian tính bằng giây */
@@ -96,7 +104,7 @@ export type Media = {
   orig?: string;
 };
 /** w luôn 960 px, h theo tỉ lệ; cx = bề rộng thật (EMU) – quyết định 1 pt bằng bao nhiêu px */
-export type SlideSize = { w: number; h: number; cx?: number };
+export type SlideSize = { w: number; h: number; cx?: number; /** chiều cao thật (EMU) khi không đúng bằng h đã làm tròn */ cy?: number };
 export const DEFAULT_CX = 12192000;
 export const DEFAULT_SIZE: SlideSize = { w: 960, h: 540, cx: DEFAULT_CX };
 export const ptPxOf = (z: SlideSize) => (z.w * 12700) / (z.cx ?? DEFAULT_CX);

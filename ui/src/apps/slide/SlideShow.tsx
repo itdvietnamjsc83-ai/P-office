@@ -114,6 +114,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
       if (screen) setScreen('');
       if (grid) { if (e.key === 'Escape' || e.key.toLowerCase() === 'g') setGrid(false); return; }
       if (/^\d$/.test(e.key)) { typed.current += e.key; return; }
+      if (e.key !== 'Enter') typed.current = '';
       if (e.key === 'Enter' && typed.current) { const n = +typed.current - 1; typed.current = ''; const p = visible.findIndex((x) => x.i === n); if (p >= 0) go(p); return; }
       if (e.ctrlKey && e.key.toLowerCase() === 'p') setTool('pen');
       else if (e.ctrlKey && e.key.toLowerCase() === 'i') setTool('hl');
@@ -207,14 +208,26 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
     }
   };
   const onUp = () => { drawing.current = null; };
-  const onClick = () => { if (audience) { audience.send({ t: 'click' }); return; } if (tool === 'none' && !laser) clickNext(); };
+  /** đi theo liên kết của hình hoặc của chữ */
+  const follow = (to: string) => {
+    const h = to.startsWith('part:') ? `slide:${slides.findIndex((x) => x.part === to.slice(5)) + 1}` : to;
+    if (/^(https?|mailto):/i.test(h)) openExternalUrl(h)
+    else if (h === 'next') { if (pos < visible.length - 1) go(pos + 1)
+    else if (setup.loop) go(0); else setEnded(true); }
+    else if (h === 'prev') go(pos - 1)
+    else if (h === 'first') go(0)
+    else if (h === 'last') go(visible.length - 1)
+    else if (h.startsWith('slide:')) { const n = +h.slice(6) - 1; if (n < 0 || n >= slides.length) return; const list = slides[n].hidden ? listOf(n) : visible; if (list !== visible) setExtra(n); go(list.findIndex((x) => x.i === n), list); }
+  };
+  const linkUnder = (e: React.MouseEvent) => (tool === 'none' ? (e.target as HTMLElement).closest?.('[data-href]')?.getAttribute('data-href') : null);
+  const onClick = (e: React.MouseEvent) => { const to = linkUnder(e); if (to) return follow(to); if (audience) { audience.send({ t: 'click' }); return; } if (tool === 'none' && !laser) clickNext(); };
 
   const main = ended ? (
     <div className="show-end" style={{ width: SW * scale, height: SH * scale }} onClick={() => (audience ? audience.send({ t: 'click' }) : finish())}>Kết thúc trình chiếu. Bấm để thoát.</div>
   ) : (
     <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
       onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
-      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} mediaShow onShapeClick={(sh) => { const h = sh.href ?? ''; if (/^https?:/i.test(h)) openExternalUrl(h); else if (h === 'next') { if (pos < visible.length - 1) go(pos + 1); else if (setup.loop) go(0); else setEnded(true); } else if (h === 'prev') go(pos - 1); else if (h === 'first') go(0); else if (h === 'last') go(visible.length - 1); else if (h.startsWith('slide:')) { const n = +h.slice(6) - 1; if (n < 0 || n >= slides.length) return; const list = slides[n].hidden ? listOf(n) : visible; if (list !== visible) setExtra(n); go(list.findIndex((x) => x.i === n), list); } }} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
+      <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} mediaShow onShapeClick={(sh) => follow(sh.href ?? '')} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
         overlay={<>
           <InkLayer strokes={strokes} />
           {laser && <i className="laser" style={{ left: laser[0], top: laser[1] }} />}

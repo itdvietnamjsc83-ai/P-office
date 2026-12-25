@@ -11,7 +11,7 @@ export type Theme = { name?: string;
   fills: Element[]; lines: Element[]; effects: Element[]; bgFills: Element[];
 };
 export type ClrMap = Record<string, string>;
-export interface DCtx { theme: Theme; clrMap?: ClrMap; /** EMU → px canvas */ scale: number; /** r:embed → data URL */ img?: (rid: string) => string | undefined }
+export interface DCtx { theme: Theme; clrMap?: ClrMap; /** EMU → px canvas */ scale: number; /** r:embed → data URL */ img?: (rid: string) => string | undefined; /** a:hlinkClick của đoạn chữ → đích liên kết */ link?: (h: Element) => string | undefined }
 
 export const DEFAULT_THEME_COLORS: Record<string, string> = { dk1: '000000', lt1: 'FFFFFF', dk2: '44546A', lt2: 'E7E6E6', accent1: '4472C4', accent2: 'ED7D31', accent3: 'A5A5A5', accent4: 'FFC000', accent5: '5B9BD5', accent6: '70AD47', hlink: '0563C1', folHlink: '954F72' };
 
@@ -157,8 +157,34 @@ export function fillCss(f?: Fill): string | undefined {
 }
 
 /* ---------- đường viền ---------- */
-export type Line = { c: string; w: number; dash?: string; head?: string; tail?: string; cap?: 'round' | 'square' | 'butt' };
+export type Line = { c: string; w: number; dash?: string; /** tên kiểu nét đứt của DrawingML */ pd?: string; head?: string; tail?: string; cap?: 'round' | 'square' | 'butt' };
 const DASH: Record<string, number[]> = { dash: [4, 3], dashDot: [4, 3, 1, 3], dot: [1, 3], lgDash: [8, 3], lgDashDot: [8, 3, 1, 3], lgDashDotDot: [8, 3, 1, 3, 1, 3], sysDash: [3, 1], sysDot: [1, 1], sysDashDot: [3, 1, 1, 1], sysDashDotDot: [3, 1, 1, 1, 1, 1] };
+/** đường SVG (ô 1000×1000, lệnh M L C Q A Z) → a:custGeom: ghi hình tự vẽ khi không còn XML gốc */
+export function custGeomXml(d: string): string {
+  const K = 100, P = (x: number, y: number) => `<a:pt x="${Math.round(x * K)}" y="${Math.round(y * K)}"/>`;
+  const out: string[] = []; let cur: [number, number] = [0, 0];
+  for (const m of d.matchAll(/([MLCQAZ])([^MLCQAZ]*)/gi)) {
+    const n = (m[2].match(/-?\d*\.?\d+(?:e-?\d+)?/gi) ?? []).map(Number);
+    switch (m[1].toUpperCase()) {
+      case 'M': case 'L': for (let i = 0; i + 1 < n.length; i += 2) { out.push(m[1].toUpperCase() === 'M' && !i ? `<a:moveTo>${P(n[i], n[i + 1])}</a:moveTo>` : `<a:lnTo>${P(n[i], n[i + 1])}</a:lnTo>`); cur = [n[i], n[i + 1]]; } break;
+      case 'C': for (let i = 0; i + 5 < n.length; i += 6) { out.push(`<a:cubicBezTo>${P(n[i], n[i + 1])}${P(n[i + 2], n[i + 3])}${P(n[i + 4], n[i + 5])}</a:cubicBezTo>`); cur = [n[i + 4], n[i + 5]]; } break;
+      case 'Q': for (let i = 0; i + 3 < n.length; i += 4) { out.push(`<a:quadBezTo>${P(n[i], n[i + 1])}${P(n[i + 2], n[i + 3])}</a:quadBezTo>`); cur = [n[i + 2], n[i + 3]]; } break;
+      case 'A': {
+        // cung elip theo điểm cuối → tâm, góc đầu, góc quét
+        const [rx0, ry0, , large, sweep, ex, ey] = n; if (n.length < 7 || !rx0 || !ry0) { if (n.length >= 7) out.push(`<a:lnTo>${P(ex, ey)}</a:lnTo>`); cur = [ex ?? cur[0], ey ?? cur[1]]; break; }
+        const dx = (cur[0] - ex) / 2, dy = (cur[1] - ey) / 2; const grow = Math.max(1, Math.sqrt((dx / rx0) ** 2 + (dy / ry0) ** 2)); const rx = rx0 * grow, ry = ry0 * grow;
+        const q = (dx / rx) ** 2 + (dy / ry) ** 2; if (!q) break;
+        const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, 1 / q - 1)); const ux = (k * rx * dy) / ry, uy = (-k * ry * dx) / rx;
+        const a0 = Math.atan2((dy - uy) / ry, (dx - ux) / rx), a1 = Math.atan2((-dy - uy) / ry, (-dx - ux) / rx);
+        let sw = a1 - a0; if (sweep && sw < 0) sw += 2 * Math.PI; if (!sweep && sw > 0) sw -= 2 * Math.PI;
+        const deg = (a: number) => Math.round((((a * 180) / Math.PI) * 60000));
+        out.push(`<a:arcTo wR="${Math.round(rx * K)}" hR="${Math.round(ry * K)}" stAng="${(deg(a0) + 21600000) % 21600000}" swAng="${deg(sw)}"/>`); cur = [ex, ey]; break;
+      }
+      case 'Z': out.push('<a:close/>'); break;
+    }
+  }
+  return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${1000 * K}" h="${1000 * K}">${out.join('')}</a:path></a:pathLst></a:custGeom>`;
+}
 export function lineOfEl(ln: Element | null | undefined, ctx: DCtx, phClr?: string, base?: Line): Line | null | undefined {
   if (!ln) return base;
   if (kid(ln, 'noFill')) return null;
@@ -169,7 +195,7 @@ export function lineOfEl(ln: Element | null | undefined, ctx: DCtx, phClr?: stri
   const d = at(kid(ln, 'prstDash'), 'val');
   const head = at(kid(ln, 'headEnd'), 'type'), tail = at(kid(ln, 'tailEnd'), 'type');
   const cap = at(ln, 'cap');
-  return { c, w: wpx, ...(d && DASH[d] ? { dash: DASH[d].map((x) => +(x * wpx).toFixed(2)).join(' ') } : base?.dash ? { dash: base.dash } : {}), ...(head && head !== 'none' ? { head } : {}), ...(tail && tail !== 'none' ? { tail } : {}), ...(cap === 'rnd' ? { cap: 'round' as const } : cap === 'sq' ? { cap: 'square' as const } : {}) };
+  return { c, w: wpx, ...(d && DASH[d] ? { dash: DASH[d].map((x) => +(x * wpx).toFixed(2)).join(' '), pd: d } : base?.dash ? { dash: base.dash, pd: base.pd } : {}), ...(head && head !== 'none' ? { head } : {}), ...(tail && tail !== 'none' ? { tail } : {}), ...(cap === 'rnd' ? { cap: 'round' as const } : cap === 'sq' ? { cap: 'square' as const } : {}) };
 }
 export function lineOfRef(ref: Element | null | undefined, ctx: DCtx): Line | null | undefined {
   if (!ref) return undefined;
@@ -209,6 +235,40 @@ const rrect = (w: number, h: number, r: number) => (r <= 0 ? poly([[0, 0], [w, 0
 const regular = (n: number, w: number, h: number, rot = -90) => poly(Array.from({ length: n }, (_, i) => { const a = ((rot + (360 / n) * i) * Math.PI) / 180; return [w / 2 + (w / 2) * Math.cos(a), h / 2 + (h / 2) * Math.sin(a)] as [number, number]; }));
 const star = (n: number, w: number, h: number, inner: number) => poly(Array.from({ length: n * 2 }, (_, i) => { const a = -Math.PI / 2 + (Math.PI / n) * i; const r = i % 2 ? inner : 1; return [w / 2 + (w / 2) * r * Math.cos(a), h / 2 + (h / 2) * r * Math.sin(a)] as [number, number]; }));
 
+/** đám mây: chuỗi cung như hình mẫu PPTX [bán kính ngang, dọc, góc đầu, góc quét] trên lưới 43200 */
+const CLOUD: [number, number, number, number][] = [[6753, 9190, -11429249, 7426832], [5333, 7267, -8646143, 5396714], [4365, 5945, -8748475, 5983381], [4857, 6595, -7859164, 7034504], [5333, 7273, -4722533, 6541615], [6775, 9220, -2776035, 7816140], [5785, 7867, 37501, 6842000], [6752, 9215, 1347096, 6910353], [7720, 10543, 3974558, 4542661], [4360, 5918, -16496525, 8804134], [4345, 5945, -14809710, 9151131]];
+function cloudPath(w: number, h: number): string {
+  let x = 3900, y = 14370; const sx = w / 43200, sy = h / 43200; let d = `M${f(x * sx)},${f(y * sy)}`;
+  for (const [rx, ry, st, sw] of CLOUD) {
+    // góc trong tệp là góc nhìn thấy; đổi sang tham số của elip
+    const par = (a: number) => { const r = (a / 60000) * (Math.PI / 180); return Math.atan2(rx * Math.sin(r), ry * Math.cos(r)); };
+    const a = par(st), b = par(st + sw); const cx = x - rx * Math.cos(a), cy = y - ry * Math.sin(a);
+    x = cx + rx * Math.cos(b); y = cy + ry * Math.sin(b);
+    d += ` A${f(rx * sx)},${f(ry * sy)} 0 ${Math.abs(sw) > 180 * 60000 ? 1 : 0} ${sw > 0 ? 1 : 0} ${f(x * sx)},${f(y * sy)}`;
+  }
+  return d + ' Z';
+}
+/** khung chú thích có mũi nhọn chỉ tới (tâm + dx, dy) – một đường viền liền như PowerPoint */
+function calloutPath(prst: string, w: number, h: number, dx: number, dy: number): string {
+  const tx = w / 2 + dx, ty = h / 2 + dy;
+  if (prst === 'cloudCallout') {
+    // đám mây và ba bong bóng nhỏ dần về phía đầu chỉ
+    const ss = Math.min(w, h), L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const edge = 1 / Math.sqrt((ux / (w * 0.46)) ** 2 + (uy / (h * 0.46)) ** 2 || 1);
+    const gap = Math.max(0, L - edge);
+    return cloudPath(w, h) + ([[1800, 0.25], [1200, 0.62], [600, 1]] as const).map(([r, k]) => { const R = (ss * r) / 21600, t = edge + gap * k; return ` ${ell(w / 2 + ux * t, h / 2 + uy * t, R, R)}`; }).join('');
+  }
+  if (prst === 'wedgeEllipseCallout') {
+    const a = Math.atan2(dy * w, dx * h), d = (11 * Math.PI) / 180; const pt = (t: number) => `${f(w / 2 + (w / 2) * Math.cos(t))},${f(h / 2 + (h / 2) * Math.sin(t))}`;
+    return `M${f(tx)},${f(ty)} L${pt(a + d)} A${f(w / 2)},${f(h / 2)} 0 1 1 ${pt(a - d)} Z`;
+  }
+  const r = prst === 'wedgeRoundRectCallout' ? Math.min(w, h) * 0.16667 : 0;
+  const vert = Math.abs(dy) > Math.abs((dx * h) / w); // mũi nhọn ở cạnh trên/dưới hay trái/phải
+  const [x1, x2] = dx > 0 ? [(w * 7) / 12, (w * 10) / 12] : [(w * 2) / 12, (w * 5) / 12], [y1, y2] = dy > 0 ? [(h * 7) / 12, (h * 10) / 12] : [(h * 2) / 12, (h * 5) / 12];
+  const tip = `L${f(tx)},${f(ty)}`; const arc = (x: number, y: number) => (r ? ` A${f(r)},${f(r)} 0 0 1 ${f(x)},${f(y)}` : '');
+  return `M${f(r)},0${vert && dy < 0 ? ` L${f(x1)},0 ${tip} L${f(x2)},0` : ''} L${f(w - r)},0${arc(w, r)}${!vert && dx > 0 ? ` L${f(w)},${f(y1)} ${tip} L${f(w)},${f(y2)}` : ''} L${f(w)},${f(h - r)}${arc(w - r, h)}`
+    + `${vert && dy > 0 ? ` L${f(x2)},${f(h)} ${tip} L${f(x1)},${f(h)}` : ''} L${f(r)},${f(h)}${arc(0, h - r)}${!vert && dx < 0 ? ` L0,${f(y2)} ${tip} L0,${f(y1)}` : ''} L0,${f(r)}${arc(r, 0)} Z`;
+}
 /** prstGeom → đường SVG (d) trong hộp w×h; adj theo thứ tự adj/adj1, adj2… (đơn vị 1/100000) */
 export function prstPath(prst: string, w: number, h: number, adj: number[] = []): { d: string; open?: boolean; inner?: string } {
   const A = (i: number) => adj[i] ?? DEF_ADJ[prst]?.[i] ?? 0;
@@ -272,15 +332,8 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     case 'donut': { const t = (ss * A(0)) / 100000; return { d: `${ell(w / 2, h / 2, w / 2, h / 2)} ${ell(w / 2, h / 2, Math.max(1, w / 2 - t), Math.max(1, h / 2 - t))}` }; }
     case 'bevel': { const t = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w, 0], [w, h], [0, h]]), inner: `M${t},${t} H${w - t} V${h - t} H${t} Z M0,0 L${t},${t} M${w},0 L${w - t},${t} M${w},${h} L${w - t},${h - t} M0,${h} L${t},${h - t}` }; }
     case 'foldedCorner': { const t = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w, 0], [w, h - t], [w - t, h], [0, h]]), inner: `M${w - t},${h} L${w - t * 0.8},${h - t * 0.8} L${w},${h - t}` }; }
-    case 'wedgeRectCallout': case 'wedgeRoundRectCallout': case 'wedgeEllipseCallout': case 'cloudCallout': {
-      const tx = w / 2 + (w * A(0)) / 100000, ty = h / 2 + (h * A(1)) / 100000;
-      const body = prst === 'wedgeEllipseCallout' || prst === 'cloudCallout' ? ell(w / 2, h / 2, w / 2, h / 2) : rrect(w, h, prst === 'wedgeRoundRectCallout' ? ss * 0.16667 : 0);
-      const bx = Math.max(0, Math.min(w, w / 2 + (tx - w / 2) * 0.35)), by = Math.max(0, Math.min(h, h / 2 + (ty - h / 2) * 0.35));
-      const vx = Math.abs(tx - w / 2) > Math.abs(ty - h / 2);
-      const p1: [number, number] = vx ? [bx, h / 2 - h * 0.12] : [w / 2 - w * 0.12, by], p2: [number, number] = vx ? [bx, h / 2 + h * 0.12] : [w / 2 + w * 0.12, by];
-      return { d: `${body} M${f(p1[0])},${f(p1[1])} L${f(tx)},${f(ty)} L${f(p2[0])},${f(p2[1])} Z` };
-    }
-    case 'cloud': { const r = Math.min(w, h) / 4; return { d: [[0.3, 0.3], [0.55, 0.22], [0.75, 0.35], [0.78, 0.62], [0.55, 0.78], [0.3, 0.72], [0.2, 0.5]].map(([x, y]) => ell(x * w, y * h, r * (w / ss), r * (h / ss))).join(' ') }; }
+    case 'wedgeRectCallout': case 'wedgeRoundRectCallout': case 'wedgeEllipseCallout': case 'cloudCallout': return { d: calloutPath(prst, w, h, (w * A(0)) / 100000, (h * A(1)) / 100000) };
+    case 'cloud': return { d: cloudPath(w, h) };
     case 'heart': return { d: `M${w / 2},${f(h * 0.25)} C${f(w * 0.5)},0 0,0 0,${f(h * 0.3)} C0,${f(h * 0.6)} ${f(w * 0.4)},${f(h * 0.75)} ${w / 2},${h} C${f(w * 0.6)},${f(h * 0.75)} ${w},${f(h * 0.6)} ${w},${f(h * 0.3)} C${w},0 ${f(w * 0.5)},0 ${w / 2},${f(h * 0.25)} Z` };
     case 'lightningBolt': return { d: poly([[0.39, 0], [0.62, 0.32], [0.53, 0.36], [0.82, 0.63], [0.73, 0.67], [1, 1], [0.45, 0.72], [0.56, 0.68], [0.17, 0.43], [0.29, 0.38], [0, 0.18]].map(([x, y]) => [x * w, y * h])) };
     case 'moon': { const t = (w * A(0)) / 100000; return { d: `M${w},0 A${w},${h / 2} 0 0 0 ${w},${h} A${f(w - t)},${h / 2} 0 0 1 ${w},0 Z` }; }

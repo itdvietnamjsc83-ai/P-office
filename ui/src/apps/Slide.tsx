@@ -2,6 +2,7 @@ import { useFontList } from '../shell/fonts';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
@@ -29,9 +30,9 @@ import {
   makeLayouts, newAnim, newTransition, timeline, uid, type Anim, type AnimClass, type HF, type Layout, type Master, type Ph,
   type Shape, type ShowSetup, type SlideT, type SlideSize, type Comment, type Para, type Rich, type Run, DEFAULT_CX, DEFAULT_SIZE, SIZE_PRESETS, ptPxOf, sameSize,
 } from './slide/model';
-import { SlideView, chartTheme, hrefLabel, phRichOf, shapeRichOf, type Deck, type PhKey } from './slide/SlideView';
-import { alignBoxes, canGroup, changeLayout, groupShapes, mapShapes, moveSlides, outerBox, relink, removeSlides, repoint, resizeDeck, scaleKids, themeSwap, ungroupShape, type AlignHow } from './slide/ops';
-import { blankFmt, mapSplice, restyleTable } from './slide/table-xml';
+import { SlideView, chartTheme, hrefLabel, inkShape, phRichOf, shapeRichOf, type Deck, type PhKey } from './slide/SlideView';
+import { alignBoxes, canGroup, changeLayout, groupShapes, levelOf, mapShapes, moveSlides, outerBox, refollow, relink, removeSlides, repoint, resizeDeck, scaleKids, themeSwap, ungroupShape, type AlignHow } from './slide/ops';
+import { blankFmt, mapSplice, respan, restyleTable } from './slide/table-xml';
 import { plainOf, restyleRich, paraText, richFromDom, richFromPlain, runCss } from './slide/rich';
 import {
   PPT_SIZES, allRange, collapsed as isCollapsed, fmtSize, lineCol, mapParas, mapRuns, order, paraLen, plainText, plainWithMarks, richOfPlain, rtPoint, rtPos, runAt, runsIn,
@@ -47,6 +48,9 @@ import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } 
 import type { Bullet, Media, MediaStart } from './slide/model';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { useRecovery } from '../shell/recovery';
+import { heightForText, shrinkToFit } from './slide/autofit';
+import { followLayouts, retemplate, withTemplates } from './slide/template';
+import { SHAPE_LIB, shapeThumb } from './slide/shape-lib';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
 import { readPptx, type PptxFile } from './slide/pptx-read';
@@ -94,16 +98,16 @@ const S = (p: Partial<SlideT> & { title: string }): SlideT => ({ id: uid(), layo
 const initial = (): SlideT[] => {
   const shape: Shape = { id: uid(), kind: 'rect', x: 600, y: 300, w: 260, h: 140, fill: '#fbeaf1', stroke: '#9D174D', text: 'Ảnh · Bảng · Biểu đồ', name: 'Hình chữ nhật 1' };
   const s2 = S({
-    title: 'Kết quả chính', body: '• Hoàn thành khung giao diện Ribbon\n• Writer, Sheet, Slide dùng chung nền tảng\n• Gõ tiếng Việt ổn định',
+    title: 'Kết quả chính', body: 'Hoàn thành khung giao diện Ribbon\nWriter, Sheet, Slide dùng chung nền tảng\nGõ tiếng Việt ổn định',
     notes: 'Nhấn mạnh tiến độ đúng kế hoạch.', transition: { ...newTransition('Đẩy'), dir: 'right' }, shapes: [shape], section: 'Kết quả',
     anims: [{ ...newAnim('body', 'in', 'Bay vào'), byPara: true }, { ...newAnim(shape.id, 'in', 'Thu phóng'), start: 'after', delay: 0.25 }, newAnim(shape.id, 'em', 'Phóng to')],
   });
   return [
     S({ title: 'BÁO CÁO TỔNG KẾT 2026', layout: 'title', body: 'P.OFFICE – bộ phần mềm văn phòng', notes: 'Chào hỏi, giới thiệu mục tiêu buổi báo cáo.', transition: newTransition('Mờ dần'), section: 'Mở đầu' }),
     s2,
-    S({ title: 'Writer và Sheet', layout: 'two', body: '• Ribbon đủ tab\n• Mục lục tự cập nhật\n• Xem trước khi in', body2: '• Khoảng 120 hàm\n• Cố định ngăn\n• In nhiều trang tính', transition: newTransition('Quét') }),
+    S({ title: 'Writer và Sheet', layout: 'two', body: 'Ribbon đủ tab\nMục lục tự cập nhật\nXem trước khi in', body2: 'Khoảng 120 hàm\nCố định ngăn\nIn nhiều trang tính', transition: newTransition('Quét') }),
     S({ title: 'Kế hoạch 2027', layout: 'section', body: 'Phát hành bản 1.0 và các bản 1.x', transition: newTransition('Thu phóng'), section: 'Định hướng' }),
-    S({ title: 'Việc tiếp theo', body: '• Phát hành bản 1.0\n• Bổ sung chức năng P2\n• Thu thập phản hồi người dùng', transition: newTransition('Tách') }),
+    S({ title: 'Việc tiếp theo', body: 'Phát hành bản 1.0\nBổ sung chức năng P2\nThu thập phản hồi người dùng', transition: newTransition('Tách') }),
   ];
 };
 
@@ -140,7 +144,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** thumb: menu chuột phải của trang chiếu – dựng lại sau khi đã chọn trang vừa bấm (lệnh tác động đúng trang đó) */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[]; thumb?: number } | null>(null);
   const [master, setMaster] = useState<Master>(defaultMaster);
-  const [layouts, setLayouts] = useState<Layout[]>(makeLayouts);
+  const [layoutsSt, setLayouts] = useState<Layout[]>(makeLayouts);
   const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
   const [zoom, setZoom] = useState(72);
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
@@ -158,7 +162,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   });
   const [slideSize, setSlideSize] = useState<SlideSize>(DEFAULT_SIZE);
   /* Hoàn tác/Làm lại: gồm cả Slide Master, bố cục, chân trang và khổ trang */
-  const docSt = useMemo<DocSt>(() => ({ slides, master, layouts, hf, slideSize }), [slides, master, layouts, hf, slideSize]);
+  const docSt = useMemo<DocSt>(() => ({ slides, master, layouts: layoutsSt, hf, slideSize }), [slides, master, layoutsSt, hf, slideSize]);
+  /** bố cục kèm chữ mẫu theo Slide Master hiện hành */
+  const layouts = useMemo(() => layoutsSt.map((l) => withTemplates(l, master, ptPxOf(slideSize))), [layoutsSt, master, slideSize]);
   const hist = useRef<{ past: { st: DocSt; cur: number }[]; future: { st: DocSt; cur: number }[]; last: DocSt | null; lastCur: number; skip: boolean; gesture: number }>({ past: [], future: [], last: null, lastCur: 0, skip: false, gesture: 0 });
   useEffect(() => {
     const h = hist.current;
@@ -172,6 +178,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   useEffect(() => { hist.current.lastCur = cur; }, [cur]);
   const [, setClipN] = useState(0);
   const [fmtPainter, setFmtPainter] = useState<Partial<Shape> | null>(null);
+  /** Chép định dạng của chữ (bôi đen chữ nguồn → bôi đen chữ đích) */
+  const [txtPainter, setTxtPainter] = useState<{ run: Run; para: Para } | null>(null);
   const fmtSticky = useRef(false);
   const fmtAt = useRef(0);
   const [selPane, setSelPane] = useState(false);
@@ -183,7 +191,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [cmtFocus, setCmtFocus] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
-  const [animPane, setAnimPane] = useState(true);
+  const [animPane, setAnimPane] = useState(false);
   const [animSel, setAnimSel] = useState<string | null>(null);
   const [painter, setPainter] = useState<Anim[] | null>(null);
   const [preview, setPreview] = useState<{ key: number; from: number } | null>(null);
@@ -275,6 +283,15 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
       notify(type === 'video' ? `Đã chèn video “${file.name}”. Tab Phát lại: Bắt đầu, Cắt video, Lặp lại…` : `Đã chèn âm thanh “${file.name}”. Tab Phát lại: Phát ở nền, Lặp lại…`);
     } catch { notify('Không đọc được tệp phương tiện này.'); }
+  };
+  /** video/âm thanh liên kết ngoài không có trong bài: chọn lại tệp, nhúng vào bài, giữ vị trí và cỡ */
+  const relinkId = useRef<string | null>(null);
+  const relinkMedia = (sh: Shape) => { relinkId.current = sh.id; (sh.lost?.type === 'audio' ? audioInput : videoInput).current?.click(); };
+  const pickMedia = async (file: File, type: Media['type']) => {
+    const id = relinkId.current; relinkId.current = null;
+    if (!id) return insertMedia(file, type);
+    try { const { media, poster } = await probeMedia(file, type); patchShape(id, { media, lost: undefined, ...(type === 'video' ? { src: poster } : {}) }); notify(`Đã gắn lại “${file.name}” vào bài trình bày.`); }
+    catch { notify('Không đọc được tệp phương tiện này.'); }
   };
   const patchMedia = (id: string, mp: Partial<Media>) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.media) patchShape(id, { media: { ...sh.media, ...mp } }); };
   const mediaToggle = (id: string) => mediaApi('edit', id)?.toggle();
@@ -438,6 +455,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const flipObjs = (k: 'flipH' | 'flipV') => patchSelShapes((x) => ({ [k]: !x[k] || undefined }));
   const rotObjs = (d: number) => patchSelShapes((x) => ({ rot: ((((x.rot ?? 0) + d) % 360) + 360) % 360 || undefined }));
   const [alignSlide, setAlignSlide] = useState(false);
+  /** hình trong thư viện Hình khối */
+  const addPrst = (it: (typeof SHAPE_LIB)[number]['items'][number]) => {
+    const sh: Shape = { id: uid(), kind: it.kind ?? 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: it.kind === 'line' ? 'transparent' : '#fbeaf1', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, ...(it.kind ? {} : { prst: it.prst }), ...(it.tail || it.head ? { lineX: { c: master.accent, w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } } : {}) };
+    patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
+  };
+  const shapeMenu = (): MenuItem[] => SHAPE_LIB.flatMap((g) => [{ header: true, label: g.name }, ...g.items.map((it) => ({ label: it.name, compact: true, preview: <span className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeThumb(it) }} />, onClick: () => addPrst(it) }))]);
   const addShape = (kind: Shape['kind']) => () => {
     const n = s.shapes.length + 1;
     const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : master.accent, text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
@@ -538,12 +561,17 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const readShapeFmt = (sh: Shape): Partial<Shape> => ({ fill: sh.fill, stroke: sh.stroke, textColor: sh.textColor, textSize: sh.textSize, font: sh.font, bold: sh.bold, italic: sh.italic, textAlign: sh.textAlign });
   const copyFormat = () => {
     if (fmtPainter && Date.now() - fmtAt.current > 450) { setFmtPainter(null); return notify('Đã tắt chép định dạng.'); }
-    const sh = curShape(); if (!sh) return notify('Chọn một hình để chép định dạng.');
+    if (txtPainter) { setTxtPainter(null); return notify('Đã tắt chép định dạng.'); }
+    const tx = textSelOn() || isPh(objSel) ? srcTextFmt() : null;
+    if (tx) { fmtSticky.current = false; fmtAt.current = Date.now(); setTxtPainter(tx); return notify('Chép định dạng: bôi đen chữ đích (bấm đúp nút để chép hàng loạt, Esc để hủy)'); }
+    const sh = curShape(); if (!sh) return notify('Chọn chữ hoặc một hình để chép định dạng.');
     fmtSticky.current = false; fmtAt.current = Date.now();
     setFmtPainter(readShapeFmt(sh));
     notify('Chép định dạng: bấm vào hình đích (bấm đúp nút để chép hàng loạt, Esc để hủy)');
   };
   const copyFormatSticky = () => {
+    const tx = txtPainter ?? (textSelOn() || isPh(objSel) ? srcTextFmt() : null);
+    if (tx) { fmtSticky.current = true; fmtAt.current = Date.now(); setTxtPainter(tx); return notify('Chép định dạng hàng loạt: bôi đen từng đoạn chữ cần áp dụng. Bấm lại nút, Esc hoặc phím bất kỳ để dừng.'); }
     const sh = curShape();
     const f = fmtPainter ?? (sh ? readShapeFmt(sh) : null);
     if (!f) return;
@@ -566,7 +594,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     return {
       sz: sh.textSize ?? 18 / k, font: sh.font ?? master.bodyFont, color: sh.textColor ?? master.textColor, b: sh.bold, i: sh.italic,
       algn: (sh.textAlign ?? (isT ? 'left' : 'center')) === 'center' ? 'ctr' : sh.textAlign === 'right' ? 'r' : 'l', ptPx: k, anchor: isT ? 't' : 'ctr', ins: [8, 4, 8, 4], lnPct: 1.3 / 1.2,
-      bRaw: `<a:bodyPr wrap="square" lIns="${emu(8)}" tIns="${emu(4)}" rIns="${emu(8)}" bIns="${emu(4)}" rtlCol="0" anchor="${isT ? 't' : 'ctr'}"><a:normAutofit/></a:bodyPr>`,
+      bRaw: `<a:bodyPr wrap="square" lIns="${emu(8)}" tIns="${emu(4)}" rIns="${emu(8)}" bIns="${emu(4)}" rtlCol="0" anchor="${isT ? 't' : 'ctr'}">${isT ? '<a:spAutoFit/>' : '<a:normAutofit/>'}</a:bodyPr>`, fit: isT ? 'shape' : 'text',
     };
   };
   /** vùng chọn chữ cuối cùng trên trang chiếu (tọa độ mô hình) – giữ lại khi bấm sang Ribbon/ô chọn phông */
@@ -637,10 +665,16 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       return true;
     };
     const go = () => {
-      if (place()) { if (!done) { done = true; setTimeout(() => { place(); if (typing) typingSpan(window.getSelection()!, typing); }, 40); } return; }
+      if (place()) {
+        if (done) return; done = true;
+        if (typing) typingSpan(window.getSelection()!, typing);
+        // khung bị vẽ lại lần nữa (mất tiêu điểm) thì đặt lại một lần; đang gõ tiếp thì không động tới con trỏ
+        setTimeout(() => { const h = liveEl(t); if (h && !h.contains(document.activeElement) && (document.activeElement === document.body || !document.activeElement)) { place(); if (typing) typingSpan(window.getSelection()!, typing); } }, 40);
+        return;
+      }
       if (++tries < 15) requestAnimationFrame(go);
     };
-    requestAnimationFrame(go);
+    go();
   };
   const cssOfRun = (r: Rich, x: Run): Partial<CSSStyleDeclaration> => {
     const c = runCss(r, x);
@@ -698,9 +732,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     }
     const nr = typing ? r : apply(r, a, f);
     if (!nr) return;
-    if (focused) ed!.blur();
-    if (t.ph) patch({ [t.ph]: plainOf(nr), phRich: { ...s.phRich, [t.ph]: nr } } as Partial<SlideT>);
-    else patchShape(t.sh!, { rich: nr, text: plainOf(nr) || undefined });
+    // vẽ lại ngay trong lượt này để phím gõ liền sau đó rơi đúng chỗ (gõ nhanh, bộ gõ tiếng Việt)
+    flushSync(() => {
+      if (focused) ed!.blur();
+      if (t.ph) patch({ [t.ph]: plainOf(nr), phRich: { ...s.phRich, [t.ph]: nr } } as Partial<SlideT>);
+      else patchShape(t.sh!, { rich: nr, text: plainOf(nr) || undefined });
+    });
     if (ss) restoreSel(t, keep[0], keep[1], typing);
   };
   /** định dạng ký tự: mk nhận các đoạn chữ trong vùng (để bật/tắt), trả về hàm đổi đoạn chữ */
@@ -712,6 +749,32 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     textOp('para', (r, a, f) => { const [s0, e0] = order(a, f); return mapParas(r, a, f, mk(r.paras.slice(s0[0], e0[0] + 1), r)); }, { table, all: (rs) => (r, a, f) => mapParas(r, a, f, mk(rs.flatMap((x) => x.paras), r)) });
   const toggleRun = (k: 'b' | 'i' | 'u' | 'strike') => fmtRun((runs) => { const on = !runs.every((x) => !!x[k]); return (x) => ({ ...x, [k]: on || undefined }); },
     k === 'b' || k === 'i' ? (sh) => ({ [k === 'b' ? 'bold' : 'italic']: !sh[k === 'b' ? 'bold' : 'italic'] }) : undefined);
+  /** định dạng chữ tại vùng chọn (hoặc đầu khung chữ đang chọn) làm nguồn Chép định dạng */
+  const srcTextFmt = (): { run: Run; para: Para } | null => {
+    const id = objSel; if (!id) return null;
+    const sh = isPh(id) ? undefined : s.shapes.find((x) => x.id === id);
+    if (!isPh(id) && (!sh || !sh.text || ['table', 'image', 'chart', 'keep', 'line'].includes(sh.kind))) return null;
+    const r0 = isPh(id) ? phRichOf(s, id, lay) : shapeRichOf(sh!);
+    const { rich, cut } = r0 ? { rich: r0, cut: undefined } : richOfPlain(isPh(id) ? s[id] : sh!.text!, isPh(id) ? phBase(id) : shBase(sh!));
+    const ss = textSelOn() ? stageSel.current : null;
+    let [a] = ss ? order(ss.a, ss.f) : [[0, 0] as TPos];
+    if (ss?.plain && cut) a = [a[0], Math.max(0, a[1] - (cut[a[0]] ?? 0))];
+    const col = !!ss && !isCollapsed(ss.a, ss.f);
+    const run = runAt(rich, col ? [a[0], a[1] + 1] : a); const para = rich.paras[Math.min(a[0], rich.paras.length - 1)];
+    return run && para ? { run, para } : null;
+  };
+  /** áp định dạng đã chép cho chữ vừa bôi đen; cả đoạn được chọn thì kèm căn lề, giãn dòng */
+  const pasteTextFmt = () => {
+    const f = txtPainter; if (!f || Date.now() - fmtAt.current < 80) return;
+    const x = readStageSel(); if (x) stageSel.current = x.v; else if (!objSel) return;
+    const { sz, font, color, b, i, u, strike } = f.run;
+    textOp('run', (r, a0, f0) => {
+      const [a, e] = order(a0, f0); const n = mapRuns(r, a, e, (y) => ({ ...y, sz, font, color, b, i, u, strike }));
+      return a[1] === 0 && e[1] >= paraLen(r.paras[e[0]]) && paraLen(r.paras[e[0]]) > 0 ? mapParas(n, a, e, (p) => ({ ...p, algn: f.para.algn, ln: f.para.ln, bef: f.para.bef, aft: f.para.aft })) : n;
+    });
+    if (!fmtSticky.current) { setTxtPainter(null); notify('Đã chép định dạng.'); }
+  };
+  const pasteTextRef = useRef(pasteTextFmt); pasteTextRef.current = pasteTextFmt;
   const setFontName = (font: string) => fmtRun(() => (x) => ({ ...x, font }), () => ({ font }));
   const setFontSize = (v: string) => { const pt = parseFloat(v.replace(',', '.')); if (!(pt >= 1 && pt <= 4000)) return notify('Cỡ chữ phải từ 1 đến 4000.'); fmtRun(() => (x) => ({ ...x, sz: pt }), () => ({ textSize: pt })); };
   const growFont = (dir: 1 | -1) => fmtRun(() => (x) => ({ ...x, sz: stepSize(x.sz, dir) }), (sh) => ({ textSize: stepSize(sh.textSize ?? 18, dir) }));
@@ -720,6 +783,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const alignPara = (al: Para['algn']) => fmtPara(() => (p) => ({ ...p, algn: al }));
   const listLevel = (d: 1 | -1) => fmtPara((_ps, r) => (p) => {
     const lvl = Math.max(0, Math.min(8, p.lvl + d)); if (lvl === p.lvl) return p;
+    // chỗ giữ chỗ: cỡ chữ, dấu, thụt lề theo cấp mới của Slide Master; định dạng tự đặt giữ nguyên
+    const t = isPh(objSel) ? lay.phRich?.[objSel] : undefined;
+    if (t) { const a = levelOf(t)(p.lvl), b = levelOf(t)(lvl); if (a && b) return { ...refollow({ ...r, paras: [p] }, { ...t, paras: [a] }, { ...t, paras: [{ ...b, lvl: a.lvl }] }).paras[0], lvl }; }
     return { ...p, lvl, marL: Math.max(0, p.marL + d * 36 * r.ptPx) };
   });
   const lineSpacing = (pct: number) => fmtPara(() => (p) => ({ ...p, ln: { pct } }));
@@ -784,6 +850,47 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const b = shBase(sh); return { font: b.font, sz: b.sz, b: !!b.b, i: !!b.i, u: false, st: false, al: b.algn };
   };
   const curFmt = textSelOn() && tf ? tf : objFmt();
+  /* Chữ không tràn khung: sau khi sửa chữ, cỡ chữ, khung hoặc bố cục thì co chữ cho vừa (hộp văn bản: khung cao theo chữ).
+     Trang của tệp chưa sửa thì giữ nguyên mức co đã lưu. Gộp vào bước vừa làm, không thêm bước Hoàn tác. */
+  const fitPrev = useRef<{ s: SlideT; lay: Layout; size: SlideSize } | null>(null);
+  const fitPend = useRef(new Set<string>());
+  const runFit = () => {
+    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    if (!activeRef.current || view !== 'normal' || show || !stage || !fitPend.current.size || hist.current.gesture) return;
+    const phs: Partial<SlideT> = {}; let phRich = s.phRich; const shs: Record<string, Partial<Shape>> = {};
+    for (const id of [...fitPend.current]) {
+      const host = liveEl(isPh(id) ? { ph: id } : { sh: id }); if (host?.contains(document.activeElement)) continue; // đang gõ: chờ gõ xong
+      fitPend.current.delete(id);
+      if (isPh(id)) {
+        const box = s.phBox?.[id] ?? lay.ph.find((x) => x.type === id); if (!box || !s[id].trim()) continue;
+        const r0 = phRichOf(s, id, lay); const r = r0 ?? richOfPlain(s[id], phBase(id)).rich; if (r.fit !== 'text') continue;
+        const n = shrinkToFit(stage, r, box.w, box.h, id === 'title'); if (n === r) continue;
+        phs[id] = plainOf(n); phRich = { ...phRich, [id]: n };
+      } else {
+        const sh = s.shapes.find((x) => x.id === id); if (!sh?.text || ['table', 'image', 'chart', 'keep', 'line'].includes(sh.kind) || sh.kids) continue;
+        const r = shapeRichOf(sh) ?? richOfPlain(sh.text, shBase(sh)).rich;
+        if (r.fit === 'shape' && !r.vert && r.wrap) { const h = heightForText(stage, r, sh.w); if (h > 4 && Math.abs(h - sh.h) > 1) shs[id] = { h }; }
+        else if (r.fit === 'text') { const n = shrinkToFit(stage, r, sh.w, sh.h); if (n !== r) shs[id] = { rich: n, text: plainOf(n) || undefined }; }
+      }
+    }
+    if (phRich === s.phRich && !Object.keys(shs).length) return;
+    hist.current.skip = true;
+    flushSync(() => setSlides((ss) => ss.map((x) => (x.id === s.id ? { ...x, ...phs, phRich, shapes: x.shapes.map((k) => (shs[k.id] ? applyTo(k, shs[k.id]) : k)) } : x))));
+  };
+  const runFitRef = useRef(runFit); runFitRef.current = runFit;
+  useEffect(() => {
+    const p = fitPrev.current; fitPrev.current = { s, lay, size: slideSize };
+    if (!p || p.s.id !== s.id || p.size !== slideSize) { fitPend.current.clear(); return; }
+    if (p.s === s && p.lay === lay) return;
+    for (const k of ['title', 'body', 'body2'] as const) if (p.lay !== lay || p.s[k] !== s[k] || p.s.phRich?.[k] !== s.phRich?.[k] || p.s.phBox?.[k] !== s.phBox?.[k]) fitPend.current.add(k);
+    if (p.s.shapes !== s.shapes) { const was = new Map(p.s.shapes.map((x) => [x.id, x])); for (const x of s.shapes) { const w = was.get(x.id); if (w && w !== x && (w.text !== x.text || w.rich !== x.rich || w.w !== x.w || w.h !== x.h || w.textSize !== x.textSize || w.font !== x.font || w.bold !== x.bold)) fitPend.current.add(x.id); } }
+    if (fitPend.current.size) { const t = setTimeout(() => runFitRef.current(), 0); return () => clearTimeout(t); }
+  }, [s, lay, slideSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const f = () => { if (fitPend.current.size) setTimeout(() => runFitRef.current(), 0); };
+    document.addEventListener('focusout', f); window.addEventListener('mouseup', f);
+    return () => { document.removeEventListener('focusout', f); window.removeEventListener('mouseup', f); };
+  }, []);
   /** Đặt lại trang chiếu (Trang đầu › Đặt lại): chỗ giữ chỗ về vị trí và định dạng của bố cục, giữ nội dung */
   const resetSlide = () => {
     patchSel((x) => {
@@ -817,6 +924,25 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     requestAnimationFrame(go);
     return true;
   };
+  /** gõ thẳng vào hình đang chọn: mở sửa chữ rồi chèn các phím đã bấm trong lúc chờ */
+  const typeQ = useRef<{ id: string; t: string } | null>(null);
+  const typeInto = (sh: Shape, ch: string): boolean => {
+    if (['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind) || sh.kids) return false;
+    if (typeQ.current?.id === sh.id) { typeQ.current.t += ch; return true; }
+    typeQ.current = { id: sh.id, t: ch };
+    flushSync(() => setEditReq({ id: sh.id, n: Date.now() }));
+    let tries = 0;
+    const go = () => {
+      const ed = editableIn(liveEl({ sh: sh.id })); const q = typeQ.current;
+      if (!ed && ++tries < 15) { requestAnimationFrame(go); return; }
+      typeQ.current = null; if (!ed || !q) return;
+      if (document.activeElement !== ed) ed.focus();
+      const rg = document.createRange(); rg.selectNodeContents(ed.querySelector('.rt-p:last-child') ?? ed); rg.collapse(false); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(rg);
+      document.execCommand('insertText', false, q.t);
+    };
+    go();
+    return true;
+  };
   const arrange = (how: 'front' | 'back' | 'fwd' | 'bwd') => {
     if (!selShapes.length) return notify('Chọn một đối tượng.');
     const ids = new Set(selShapes.map((x) => x.id)); const on = (x: Shape) => ids.has(x.id); let a = [...s.shapes];
@@ -843,15 +969,6 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     else if (op === 'delRow') { if (rows.length <= 1) return; rows.splice(r, 1); }
     else if (op === 'colLeft' || op === 'colRight') { const at = op === 'colLeft' ? c : c + 1; rows = rows.map((x) => { const y = [...x]; y.splice(at, 0, ''); return y; }); colW = [...colW]; colW.splice(at, 0, 1 / cols); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
     else { if (cols <= 1) return; rows = rows.map((x) => { const y = [...x]; y.splice(c, 1); return y; }); colW = [...colW]; colW.splice(c, 1); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
-    // ô gộp của bảng đọc từ tệp: chèn/xóa hàng, cột cùng chỗ để ô gộp không lệch
-    let span = sh.span?.map((x) => [...x]);
-    if (span) {
-      if (op === 'rowAbove' || op === 'rowBelow') span.splice(op === 'rowAbove' ? r : r + 1, 0, Array(cols).fill(null));
-      else if (op === 'delRow') span.splice(r, 1);
-      else if (op === 'colLeft' || op === 'colRight') span = span.map((x) => { const y = [...x]; y.splice(op === 'colLeft' ? c : c + 1, 0, null); return y; });
-      else span = span.map((x) => { const y = [...x]; y.splice(c, 1); return y; });
-      if (span.some((x) => x.some((v) => v === 0)) && !span.flat().some((v) => Array.isArray(v))) span = undefined;
-    }
     // bảng đọc từ tệp: định dạng từng ô, chiều cao hàng và ánh xạ về ô gốc đi theo; hàng/cột mới chép kiểu của hàng/cột cạnh
     const row = op === 'rowAbove' || op === 'rowBelow' || op === 'delRow', del = op.startsWith('del');
     const at = op === 'rowBelow' ? r + 1 : op === 'colRight' ? c + 1 : row ? r : c, src = row ? r : c;
@@ -860,7 +977,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const tmap = sh.kobj ? { r: row ? mapSplice(sh.tmap?.r, sh.rows.length, at, del, src) : sh.tmap?.r ?? sh.rows.map((_, i) => i), c: row ? sh.tmap?.c ?? sh.rows[0].map((_, i) => i) : mapSplice(sh.tmap?.c, cols, at, del, src) } : undefined;
     const rowH = row && sh.rowH?.length === sh.rows.length ? (del ? sh.rowH.filter((_, i) => i !== at) : [...sh.rowH.slice(0, at), sh.rowH[src], ...sh.rowH.slice(at)]) : sh.rowH;
     const h = op.startsWith('row') ? sh.h + Math.round(sh.h / sh.rows.length) : op === 'delRow' ? Math.max(30, sh.h - Math.round(sh.h / sh.rows.length)) : sh.h;
-    patchShape(sh.id, { rows, colW, h, span, rowH, ...(cellFmt ? { cellFmt } : {}), ...(tmap ? { tmap } : {}) });
+    const n = respan(sh, rows, cellFmt, row, at, del);
+    patchShape(sh.id, { colW, h, rowH, rows: n.rows, span: n.span, ...(n.cellFmt ? { cellFmt: n.cellFmt } : {}), ...(tmap ? { tmap } : {}) });
   };
   const setCell = (id: string, r: number, c: number, text: string) => { const sh = s.shapes.find((x) => x.id === id); if (!sh?.rows) return; const rows = sh.rows.map((x) => [...x]); rows[r][c] = text; patchShape(id, { rows }); };
   const insertChart = (spec: ChartSpec) => {
@@ -1004,15 +1122,20 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const masterLayout: Layout = { id: 'master', name: 'Slide Master', kind: 'content', ph: layouts.find((l) => l.kind === 'content')?.ph ?? LAYOUT_PRESETS.content.ph, showFooter: true };
   const editing = masterSel === 'master' ? masterLayout : layouts.find((l) => l.id === masterSel) ?? masterLayout;
   const isMaster = editing.id === 'master';
-  const patchLayout = (id: string, p: Partial<Layout>) => setLayouts((ls) => ls.map((l) => (l.id === id ? { ...l, ...p } : l)));
+  /** sửa bố cục: chữ mẫu và chữ trên các trang đang dùng bố cục đổi theo */
+  const editLayouts = (fn: (l: Layout) => Layout) => {
+    const z = ptPxNow(); const next = layouts.map((l) => { const n = fn(l); return n === l ? l : retemplate(l, n, z); });
+    setLayouts(next); setSlides(followLayouts(slides, layouts, next.map((l) => withTemplates(l, master, z))));
+  };
+  const patchLayout = (id: string, p: Partial<Layout>) => editLayouts((l) => (l.id === id ? { ...l, ...p } : l));
   const onPh = (i: number, p: Partial<Ph>) => {
     if (isMaster) {
       // sửa trên Master: tiêu đề áp dụng cho mọi bố cục có tiêu đề kiểu nội dung, vùng nội dung áp dụng cho bố cục "Tiêu đề và nội dung"
       const t = masterLayout.ph[i];
-      setLayouts((ls) => ls.map((l) => {
+      editLayouts((l) => {
         const ok = t.type === 'title' ? ['content', 'two', 'compare', 'titleOnly', 'custom'].includes(l.kind) : l.kind === 'content';
         return ok ? { ...l, ph: l.ph.map((x) => (x.type === t.type ? { ...x, ...p } : x)) } : l;
-      }));
+      });
     } else patchLayout(editing.id, { ph: editing.ph.map((x, k) => (k === i ? { ...x, ...p } : x)) });
   };
   const insertLayout = () => {
@@ -1028,7 +1151,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       t = 'body2';
     }
     if (t === 'pic' && editing.ph.some((x) => x.type === 'pic')) return notify('Bố cục đã có chỗ giữ chỗ ảnh.');
-    patchLayout(editing.id, { ph: [...editing.ph, { type: t, x: 300, y: 200, w: 360, h: 200, size: t === 'pic' ? 18 : 22 }] });
+    // đặt vào chỗ còn trống dưới tiêu đề, không đè lên chỗ giữ chỗ đã có
+    const { w: W, h: H } = slideSize, title = editing.ph.find((x) => x.type === 'title');
+    const top = title && title.y + title.h < H * 0.5 ? title.y + title.h + 12 : 110, x0 = title?.x ?? 70, half = (W - 2 * x0 - 20) / 2, hh = (H - top - 60 - 16) / 2;
+    const spots = [[x0, top, half, 2 * hh + 16], [x0 + half + 20, top, half, 2 * hh + 16], ...[0, 1, 2, 3].map((k) => [x0 + (k % 2) * (half + 20), top + (k >> 1) * (hh + 16), half, hh])];
+    const free = spots.find(([x, y, w, h]) => editing.ph.every((q) => x >= q.x + q.w || q.x >= x + w || y >= q.y + q.h || q.y >= y + h));
+    const [x, y, w, h] = (free ?? [300 + editing.ph.length * 16, 200 + editing.ph.length * 16, 360, 200]).map(Math.round);
+    patchLayout(editing.id, { ph: [...editing.ph, { type: t, x, y, w, h, size: t === 'pic' ? 18 : 22 }] });
   };
   const toggleTitle = () => {
     if (isMaster) return;
@@ -1116,6 +1245,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   /** Tab trong khung chữ: ở đầu đoạn (hoặc chọn nhiều đoạn) thì hạ cấp danh sách, còn lại chèn ký tự tab */
   const tabAtStart = (el: HTMLElement) => {
+    // đọc vùng chọn ngay lúc bấm (sự kiện selectionchange có thể chưa kịp tới khi gõ nhanh)
+    const now = readStageSel(); if (now) stageSel.current = now.v;
     const ss = stageSel.current; if (!ss) return false;
     if (ss.a[0] !== ss.f[0]) return true;
     if (!isCollapsed(ss.a, ss.f)) return false;
@@ -1132,13 +1263,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       const ctrl = e.ctrlKey || e.metaKey;
       const done = () => { e.preventDefault(); e.stopPropagation(); };
       if (fmtPainter && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph'].includes(e.key)) setFmtPainter(null);
+      if (txtPainter && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph'].includes(e.key)) setTxtPainter(null);
       if (e.key === 'F5' && !ctrl && !e.altKey) { done(); setShow({ i: e.shiftKey ? cur : 0, presenter: false }); return; }
       if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyM') { done(); newSlide(); return; }
       // Alt+P: Phát/Tạm dừng video, âm thanh đang chọn (như PowerPoint)
       if (e.altKey && !ctrl && e.code === 'KeyP' && objSel && s.shapes.find((x) => x.id === objSel)?.media) { done(); mediaToggle(objSel); return; }
       if (ctrl && !e.altKey && !e.shiftKey && (e.code === 'KeyH' || e.code === 'KeyF') && (!inText || stageEd)) { done(); setDlg('find'); return; }
       // Hoàn tác/Làm lại: đang gõ trên trang thì hoàn tác phần gõ trước, hết thì hoàn tác thao tác trên trang
-      if (ctrl && !e.altKey && (!inText || stageEd) && (e.code === 'KeyZ' || e.code === 'KeyY')) { done(); undoRedo(e.code === 'KeyY' || e.shiftKey); return; }
+      if (ctrl && !e.altKey && (!inText || stageEd || (tg.tagName === 'TD' && !!tg.closest('.slide-stage .slide'))) && (e.code === 'KeyZ' || e.code === 'KeyY')) { done(); undoRedo(e.code === 'KeyY' || e.shiftKey); return; }
       // định dạng chữ: khi đang sửa chữ trên trang hoặc đang chọn cả hình/chỗ giữ chỗ
       if (view === 'normal' && (stageEd || (!inText && objSel))) {
         if (ctrl && e.shiftKey && !e.altKey && (e.code === 'Period' || e.key === '>')) { done(); growFont(1); return; }
@@ -1174,6 +1306,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         if (inStage && objSel) { done(); setObjSel(null); return; }
       }
       if (inStage && e.key === 'Enter' && objSel && !ctrl && !e.altKey && editObjText(objSel)) { done(); return; }
+      // gõ khi đang chọn cả khung: vào sửa chữ, chữ mới nối vào cuối (không mất chữ cũ)
+      if (inStage && objSel && !multiObj && !ctrl && !e.altKey && (e.key.length === 1 || e.keyCode === 229)) {
+        if (isPh(objSel)) {
+          const ed = editableIn(liveEl({ ph: objSel }));
+          if (ed) { ed.focus(); const rg = document.createRange(); rg.selectNodeContents(ed.classList.contains('rt') ? ed.querySelector('.rt-p:last-child') ?? ed : ed); rg.collapse(false); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(rg); return; }
+        } else if (sh && e.key.length === 1 && typeInto(sh, e.key)) { done(); return; }
+      }
       if (inStage && e.key === 'Tab' && !ctrl && !e.altKey) { done(); cycleObj(e.shiftKey ? -1 : 1); return; }
       if (inStage && ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyA') { done(); pickObjs(objOrder()); return; }
       if (inStage && ctrl && !e.altKey && e.code === 'KeyG') { done(); if (e.shiftKey) ungroupObjs(); else groupObjs(); return; }
@@ -1280,6 +1419,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { sep: true },
     ];
     const comment = { label: 'Nhận xét mới', onClick: () => { setSelPane(false); setCmtPane(true); setCmtFocus('new'); } };
+    if (sh?.lost) items.push({ label: sh.lost.type === 'video' ? 'Chọn lại tệp video…' : 'Chọn lại tệp âm thanh…', icon: I16(Film), onClick: () => relinkMedia(sh) }, { sep: true });
     if (sh?.media) {
       const isV = sh.media.type === 'video', playing = !!mediaApi('edit', sh.id)?.playing();
       items.push(
@@ -1445,7 +1585,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'sl', label: 'Trang chiếu', items: [big({ id: 'new2', label: 'Trang mới', icon: Plus, onClick: () => newSlide(), menu: newMenu })] },
       { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: () => setDlg('table'), menu: [{ header: true, label: 'Chèn nhanh' }, ...[[2, 3], [3, 3], [3, 4], [4, 4], [5, 4], [6, 5]].map(([r, c]) => ({ label: `Bảng ${r} × ${c}`, icon: tableIcon(c, r), onClick: () => insertTable(r, c) })), { sep: true }, { label: 'Chèn bảng…', onClick: () => setDlg('table') }] })] },
       { id: 'img', label: 'Hình ảnh', items: [big({ id: 'pic', label: 'Ảnh', icon: Image, onClick: () => { picPh.current = null; picInput.current?.click(); } })] },
-      { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, onClick: addShape('rect') })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => setChartEdit({}) })])] },
+      { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, tip: 'Chèn hình có sẵn: hình cơ bản, mũi tên, sơ đồ, chú thích, đường kẻ', menuCols: 8, menu: shapeMenu })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => setChartEdit({}) })])] },
       { id: 'links', label: 'Liên kết', items: [big({ id: 'link', label: 'Liên kết', icon: Link2, shortcut: 'Ctrl+K', onClick: () => (curShape() ? setDlg('link') : notify('Chọn một hình hoặc ảnh để gắn liên kết.')) })] },
       { id: 'txt', label: 'Văn bản', items: [big({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: addShape('text') }), stack(
         [sm({ id: 'hf', label: 'Đầu trang và chân trang', icon: Frame, onClick: () => setDlg('hf') })],
@@ -1454,8 +1594,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       )] },
       { id: 'sym', label: 'Ký hiệu', items: [big({ id: 'symbol', label: 'Ký hiệu', icon: Omega, onClick: () => setSymbol(true) })] },
       { id: 'media', label: 'Phương tiện', items: [
-        big({ id: 'video', label: 'Video', icon: Film, tip: 'Chèn video vào trang chiếu (MP4, MOV, WebM…)', menu: [{ label: 'Video trên máy tính này…', icon: I16(Film), onClick: () => videoInput.current?.click() }] }),
-        big({ id: 'audio', label: 'Âm thanh', icon: Music, tip: 'Chèn âm thanh vào trang chiếu (MP3, M4A, WAV…)', menu: [{ label: 'Âm thanh trên máy tính này…', icon: I16(Music), onClick: () => audioInput.current?.click() }] }),
+        big({ id: 'video', label: 'Video', icon: Film, tip: 'Chèn video vào trang chiếu (MP4, MOV, WebM…)', menu: [{ label: 'Video trên máy tính này…', icon: I16(Film), onClick: () => { relinkId.current = null; videoInput.current?.click(); } }] }),
+        big({ id: 'audio', label: 'Âm thanh', icon: Music, tip: 'Chèn âm thanh vào trang chiếu (MP3, M4A, WAV…)', menu: [{ label: 'Âm thanh trên máy tính này…', icon: I16(Music), onClick: () => { relinkId.current = null; audioInput.current?.click(); } }] }),
       ] },
     ] },
     { id: 'design', label: 'Thiết kế', keytip: 'G', groups: [
@@ -1470,7 +1610,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'all', label: 'Áp dụng cho tất cả', icon: Copy, onClick: () => { setSlides((ss) => ss.map((x) => ({ ...x, transition: { ...s.transition } }))); notify('Đã áp dụng chuyển tiếp cho tất cả trang chiếu'); } })],
       ), stack(
         [sm({ id: 'onclick', label: 'Khi bấm chuột', icon: MousePointerClick, active: s.transition.onClick, onClick: () => patchSel((x) => ({ transition: { ...x.transition, onClick: !x.transition.onClick } })) })],
-        [sel({ id: 'after', label: 'Tự chuyển sau (giây)', options: AFTERS, value: s.transition.after == null ? 'Không' : String(s.transition.after), width: 70, onChange: (v) => patchSel((x) => ({ transition: { ...x.transition, after: v === 'Không' ? null : +v } })) })],
+        [sel({ id: 'after', label: 'Tự chuyển sau (giây)', options: s.transition.after == null || AFTERS.includes(String(s.transition.after)) ? AFTERS : [...AFTERS, String(s.transition.after)], value: s.transition.after == null ? 'Không' : String(s.transition.after), width: 70, onChange: (v) => patchSel((x) => ({ transition: { ...x.transition, after: v === 'Không' ? null : +v } })) })],
       )] },
     ] },
     { id: 'anim', label: 'Hiệu ứng', keytip: 'A', groups: [
@@ -1692,7 +1832,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /* ---------- ngăn Chọn, ngăn Nhận xét ---------- */
   const selectionPane = (
     <aside className="pane right sel-pane">
-      <div className="pane-h fx-h">Ngăn Chọn <span><button className="icon-btn" title="Đưa lên một lớp" onClick={() => arrange('fwd')}><ArrowUp size={14} /></button><button className="icon-btn" title="Đưa xuống một lớp" onClick={() => arrange('bwd')}><ArrowDown size={14} /></button> <button className="link-btn" onClick={() => patch({ shapes: s.shapes.map((x) => ({ ...x, hidden: false })) })}>Hiện tất cả</button> <button className="link-btn" onClick={() => patch({ shapes: s.shapes.map((x) => ({ ...x, hidden: true })) })}>Ẩn tất cả</button> <button className="icon-btn" title="Đóng" onClick={() => setSelPane(false)}><X size={14} /></button></span></div>
+      <div className="pane-h fx-h">Ngăn Chọn <span><button className="icon-btn" title="Đưa lên một lớp" onClick={() => arrange('fwd')}><ArrowUp size={14} /></button><button className="icon-btn" title="Đưa xuống một lớp" onClick={() => arrange('bwd')}><ArrowDown size={14} /></button> <button className="icon-btn" title="Đóng" onClick={() => setSelPane(false)}><X size={14} /></button></span></div>
+      <div className="sel-all"><button className="link-btn" onClick={() => patch({ shapes: s.shapes.map((x) => ({ ...x, hidden: false })) })}>Hiện tất cả</button> <button className="link-btn" onClick={() => patch({ shapes: s.shapes.map((x) => ({ ...x, hidden: true })) })}>Ẩn tất cả</button></div>
       {[...s.shapes].reverse().map((sh) => (
         <div key={sh.id} className={'sel-item' + (selIds.includes(sh.id) ? ' on' : '') + (sh.hidden ? ' off' : '')} draggable onDragStart={(e) => { e.dataTransfer.setData('po-obj', sh.id); e.dataTransfer.effectAllowed = 'move'; }} onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('po-obj'); const m = s.shapes.find((x) => x.id === id); if (!m || id === sh.id) return; const r = e.currentTarget.getBoundingClientRect(); const a = s.shapes.filter((x) => x.id !== id); a.splice(a.indexOf(sh) + (e.clientY < r.top + r.height / 2 ? 1 : 0), 0, m); patch({ shapes: a }); }}
@@ -1753,14 +1894,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   } else {
     center = (
-      <div className={'slide-stage' + (painter ? ' painter' : '')} onContextMenu={stageMenu} onWheel={stageWheel}
+      <div className={'slide-stage' + (painter || txtPainter ? ' painter' : '')} onMouseUp={txtPainter ? () => setTimeout(() => pasteTextRef.current(), 0) : undefined} onContextMenu={stageMenu} onWheel={stageWheel}
         onMouseDownCapture={(e) => { paneRef.current = 'stage'; if (!(e.target as HTMLElement).closest('[contenteditable="true"]') && stageSel.current) { stageSel.current = null; setTf(null); } }}>
         {painter && <div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div>}
         <div key={trKey} style={trStyle}>
           {preview && previewTl ? (
             <SlideView key={preview.key} s={s} deck={deck} scale={scale} num={cur + 1} animOf={(t) => animStyle(previewTl.items, t, previewTl.groups, previewTl.groupLen, true)} />
           ) : (
-            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable editReq={editReq} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
+            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onRelink={relinkMedia} editReq={editReq} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
               onCell={setCell} onCellFocus={(id, r, c) => setCellSel({ id, r, c })} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}
@@ -1840,8 +1981,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       </Shell>
       {fprot.dialogs}
       <input ref={picInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); if (f.length) void insertPictures(f, picPh.current ?? freePicPh()); picPh.current = null; e.target.value = ''; }} />
-      <input ref={videoInput} type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv,.wmv,.avi,.mkv" hidden aria-label="Chọn video" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'video'); e.target.value = ''; }} />
-      <input ref={audioInput} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.wma,.aac,.flac,.aif,.aiff" hidden aria-label="Chọn âm thanh" onChange={(e) => { const f = e.target.files?.[0]; if (f) void insertMedia(f, 'audio'); e.target.value = ''; }} />
+      <input ref={videoInput} type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv,.wmv,.avi,.mkv" hidden aria-label="Chọn video" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickMedia(f, 'video'); e.target.value = ''; }} />
+      <input ref={audioInput} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.wma,.aac,.flac,.aif,.aiff" hidden aria-label="Chọn âm thanh" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickMedia(f, 'audio'); e.target.value = ''; }} />
       <input ref={posterInput} type="file" accept="image/*" hidden aria-label="Chọn ảnh bìa" onChange={(e) => { const f = e.target.files?.[0]; const id = objSel; if (f && id) { const r = new FileReader(); r.onload = () => { patchShape(id, { src: String(r.result) }); notify('Đã đặt ảnh bìa từ tệp.'); }; r.readAsDataURL(f); } e.target.value = ''; }} />
       {trimFor && (() => { const sh = s.shapes.find((x) => x.id === trimFor && x.media); return sh ? <TrimDialog sh={sh} onClose={() => setTrimFor(null)} onOk={(a, b) => { patchMedia(sh.id, { trimSt: a, trimEnd: b }); setTrimFor(null); notify(a || b ? 'Đã cắt phương tiện (tệp gốc giữ nguyên).' : 'Đã bỏ cắt.'); }} /> : null; })()}
       {symbol && <SymbolDialog onClose={() => setSymbol(false)} onInsert={(c) => { document.execCommand('insertText', false, c); setSymbol(false); }} />}
@@ -1882,7 +2023,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       )}
       {ctxMenu && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items} onClose={() => setCtxMenu(null)} />}
       {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} onExit={(i, ink) => {
-        if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, ink: [...(x.ink ?? []), ...ink[x.id]] } : x)));
+        if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, shapes: [...x.shapes, ...ink[x.id].map((k, j) => inkShape(k, uid(), x.shapes.length + j + 1))] } : x)));
         setShow(null); setCur(i); if (setup.mode === 'window') setSetup((x) => ({ ...x, mode: 'full' }));
       }} />}
     </>
@@ -1965,15 +2106,15 @@ function FindDialog(p: { items: () => FindItem[]; onGo: (i: number, target: stri
   );
 }
 
-const sizeCm = (z: SlideSize) => { const w = (z.cx ?? DEFAULT_CX) / 360000; const f = (v: number) => v.toFixed(2).replace('.', ','); return `${f(w)} × ${f((w * z.h) / z.w)} cm`; };
+const sizeCm = (z: SlideSize) => { const w = (z.cx ?? DEFAULT_CX) / 360000; const f = (v: number) => v.toFixed(2).replace('.', ','); return `${f(w)} × ${f(z.cy ? z.cy / 360000 : (w * z.h) / z.w)} cm`; };
 function SizeDialog({ size, onClose, onApply }: { size: SlideSize; onClose: () => void; onApply: (s: SlideSize, fit: boolean) => void }) {
   const preset = SIZE_PRESETS.find((p) => sameSize(p, size));
   const [sel, setSel] = useState(preset ? preset.name : 'custom');
-  const [wcm, setWcm] = useState(((size.cx ?? DEFAULT_CX) / 360000).toFixed(3).replace('.', ',')); const [hcm, setHcm] = useState((((size.cx ?? DEFAULT_CX) / 360000) * size.h / size.w).toFixed(3).replace('.', ','));
+  const [wcm, setWcm] = useState(((size.cx ?? DEFAULT_CX) / 360000).toFixed(3).replace('.', ',')); const [hcm, setHcm] = useState((size.cy ? size.cy / 360000 : ((size.cx ?? DEFAULT_CX) / 360000) * size.h / size.w).toFixed(3).replace('.', ','));
   const [fit, setFit] = useState(true);
   const custom = sel === 'custom';
   const parseCm = (v: string) => parseFloat(v.replace(',', '.')) || 0;
-  const target = (): SlideSize => { if (!custom) { const p = SIZE_PRESETS.find((x) => x.name === sel)!; return { w: p.w, h: p.h, cx: p.cx }; } const w = parseCm(wcm), h = parseCm(hcm); return { w: 960, h: Math.round((960 * h) / w) || 540, cx: Math.round(w * 360000) }; };
+  const target = (): SlideSize => { if (!custom) { const p = SIZE_PRESETS.find((x) => x.name === sel)!; return { w: p.w, h: p.h, cx: p.cx }; } const w = parseCm(wcm), h = parseCm(hcm); return { w: 960, h: Math.round((960 * h) / w) || 540, cx: Math.round(w * 360000), cy: Math.round(h * 360000) }; };
   const ok = !custom || [parseCm(wcm), parseCm(hcm)].every((v) => v >= 2.54 && v <= 142.24);
   return (
     <Dialog title="Kích thước trang chiếu" width={440} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Hủy</button><button className="btn primary" disabled={!ok} onClick={() => onApply(target(), fit)}>OK</button></>}>

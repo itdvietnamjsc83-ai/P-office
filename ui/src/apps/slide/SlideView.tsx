@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
 import { fillColor, prstPath, type Fill, type Line } from './dml';
@@ -25,12 +25,12 @@ export const shapeRichOf = (sh: Shape): Rich | undefined => (sh.rich ? richFromP
 /** khối chữ nhiều định dạng (neo trên/giữa/dưới, lề trong, dấu đầu dòng, giãn dòng như PowerPoint) */
 export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, autoFocus }: { r: Rich; editable?: boolean; onDone?: (nr: Rich) => void; onExit?: () => void; onFocus?: () => void; paraStyle?: (i: number) => CSSProperties | undefined; autoFocus?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!autoFocus || !ref.current) return;
     const el = ref.current; el.focus();
     const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); }
   }, [autoFocus]);
-  const bus = bulletTexts(r);
+  const bus = bulletTexts(r, editable);
   const [l, t, rr, b] = r.ins;
   const vert = r.vert && r.vert !== 'horz';
   return (
@@ -42,7 +42,7 @@ export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, auto
           const text = p.runs.some((x) => x.t || x.br);
           return (
             <div key={i} data-pi={i} className="rt-p" data-bu={bus[i] ?? undefined} data-bi={bus[i] && p.indent >= 0 ? '1' : undefined} style={{ ...paraCss(r, p, i === 0, bus[i]), ...paraStyle?.(i) }}>
-              {text ? p.runs.map((x, j) => (x.br ? <br key={j} /> : <span key={j} data-ri={j} style={runCss(r, x)}>{x.t}</span>)) : <br />}
+              {text ? p.runs.map((x, j) => (x.br ? <br key={j} /> : <span key={j} data-ri={j} data-href={x.href} style={runCss(r, x)}>{x.t}</span>)) : <br />}
               {text && p.runs[p.runs.length - 1]?.br && <br />}
             </div>
           );
@@ -141,6 +141,14 @@ export function ShapeSvg({ sh, selected }: { sh: Shape; selected?: boolean }) {
   );
 }
 
+/** nét bút giữ lại sau trình chiếu → hình tự vẽ trên trang: chọn, dời, xóa được và lưu cùng tệp */
+export function inkShape(s: Stroke, id: string, n: number): Shape {
+  const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]); const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x), h = Math.max(1, Math.max(...ys) - y);
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color); const c = s.tool === 'hl' && m ? `rgba(${m.slice(1).map((v) => parseInt(v, 16)).join(',')},0.4)` : s.color;
+  const pts = s.pts.length > 1 ? s.pts : [s.pts[0], [s.pts[0][0] + 1, s.pts[0][1]] as [number, number]];
+  const path = pts.map(([a, b], i) => `${i ? 'L' : 'M'}${+(((a - x) / w) * 1000).toFixed(1)},${+(((b - y) / h) * 1000).toFixed(1)}`).join(' ');
+  return { id, kind: 'rect', x, y, w, h, fill: 'transparent', stroke: c, name: `Nét bút ${n}`, prst: 'custom', path, fillX: { kind: 'none' }, lineX: { c, w: s.tool === 'hl' ? 18 : 3, cap: 'round' } };
+}
 export function InkLayer({ strokes, size = DEFAULT_SIZE }: { strokes: Stroke[]; size?: SlideSize }) {
   return (
     <svg className="ink" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
@@ -216,6 +224,8 @@ export function SlideView(p: {
   showComments?: boolean; onCommentClick?: (id: string) => void;
   grid?: boolean; guides?: boolean;
   onShapeClick?: (sh: Shape) => void;
+  /** chọn lại tệp cho video/âm thanh bị thiếu */
+  onRelink?: (sh: Shape) => void;
   /** bắt đầu/kết thúc kéo chuột (gộp thành một bước Hoàn tác) */
   onGesture?: (on: boolean) => void;
   /** yêu cầu vào chế độ sửa chữ của hình (Enter như PowerPoint, sau khi định dạng chữ đang chọn) */
@@ -230,7 +240,7 @@ export function SlideView(p: {
   const st = (id: string) => p.animOf?.(id);
   const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => { if (editing && p.selected !== editing) setEditing(null); }, [p.selected, editing]);
-  useEffect(() => { if (p.editReq && p.editable && p.selected === p.editReq.id) setEditing(p.editReq.id); }, [p.editReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (p.editReq && p.editable && p.selected === p.editReq.id) setEditing(p.editReq.id); }, [p.editReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const canText = (sh: Shape) => !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind);
   const multi = p.multiSel && p.multiSel.length > 1 ? p.multiSel : undefined;
   /** kéo chuột: di chuyển (mọi đối tượng đang chọn), đổi cỡ bằng 8 tay nắm, xoay */
@@ -364,7 +374,7 @@ export function SlideView(p: {
     const perPara = ph.type !== 'title' && lines.some((_, i) => p.animOf?.(`${key}#${i}`));
     return (
       <div
-        key={s.id + key}
+        key={s.id + key + '|' + val}
         data-ph={key}
         data-prompt={prompt(key, val)}
         className={'sl-ph' + (p.selected === key || multi?.includes(key) ? ' sel' : '')}
@@ -430,13 +440,14 @@ export function SlideView(p: {
               : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
             {sh.media && p.editable && <MediaEl sh={sh} scope="edit" selected={p.selected === sh.id} scale={scale} slide={size} />}
             {sh.kind === 'text' && isFileGeom(sh) && p.selected === sh.id && <i className="sl-txt-sel" />}
-            {sh.href && <span className="sl-link"><Link2 size={12} /></span>}
+            {sh.lost && p.editable && <button className="sl-lost" style={{ transform: `scale(${1 / (p.scale || 1)})` }} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onRelink?.(sh)}>Không tìm thấy {sh.lost.type === 'video' ? 'video' : 'âm thanh'}{sh.lost.file ? ` “${sh.lost.file}”` : ''}. Bấm để chọn lại tệp</button>}
+            {sh.href && p.editable && <span className="sl-link"><Link2 size={12} /></span>}
             {!sh.kids && (() => {
               const r = shapeRichOf(sh);
               const ed = editing === sh.id;
               if (r && (sh.text || ed)) return <RichText r={r} editable={ed} autoFocus={ed} onDone={(nr) => p.onShapeDrag?.(sh.id, { rich: nr, text: plainOf(nr) || undefined })} onExit={() => setEditing(null)} />;
               if (sh.text || (ed && canText(sh))) return (
-                <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '') + (ed ? ' editing' : '')} style={shapeTextStyle(sh)} contentEditable={ed} suppressContentEditableWarning
+                <span key={sh.text ?? ''} className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '') + (ed ? ' editing' : '')} style={shapeTextStyle(sh)} contentEditable={ed} suppressContentEditableWarning
                   ref={(el) => { if (el && ed && document.activeElement !== el) { el.focus(); const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } }}
                   onBlur={(e) => { if (!ed) return; const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== (sh.text ?? '')) p.onShapeDrag?.(sh.id, { text: t || undefined }); setEditing(null); }}>{sh.text}</span>
               );

@@ -32,6 +32,35 @@ export function blankFmt(f: CellFmt | null | undefined): CellFmt | null {
   const p = rich.paras[0], r0 = p?.runs.find((k) => !k.br);
   return { ...x, rich: { ...rich, paras: p ? [{ ...p, runs: r0 ? [{ ...r0, t: '', o: undefined }] : [] }] : [] } };
 }
+/** ô gốc của vùng gộp: [số cột, số hàng] */
+export const spanOf = (sh: Shape, r: number, c: number): [number, number] | undefined => sh.cellFmt?.[r]?.[c]?.span ?? (sh.span?.[r]?.[c] || undefined);
+/** Ô gộp sau khi chèn/xóa một hàng hoặc cột tại `at`: chèn vào giữa vùng gộp thì vùng nới ra, xóa thì vùng thu lại;
+    xóa đúng hàng/cột chứa ô gốc thì chữ và định dạng dời sang ô gốc mới. old = bảng trước khi sửa; rows, cellFmt đã chèn/xóa xong. */
+export function respan(old: Shape, rows: string[][], cellFmt: Shape['cellFmt'], row: boolean, at: number, del: boolean): Pick<Shape, 'rows' | 'cellFmt' | 'span'> {
+  const R = old.rows!, moved: { r: number; c: number; w: number; h: number; from?: [number, number] }[] = [];
+  R.forEach((x, r) => x.forEach((_, c) => {
+    const sp = spanOf(old, r, c); if (!sp) return;
+    let p = row ? r : c, n = row ? sp[1] : sp[0], from: [number, number] | undefined;
+    if (!del) { if (at <= p) p++; else if (at < p + n) n++; }
+    else if (at < p) p--;
+    else if (at < p + n) { n--; if (at === p) from = [r, c]; }
+    const w = row ? sp[0] : n, h = row ? n : sp[1];
+    if (n > 0 && (w > 1 || h > 1 || from)) moved.push({ r: row ? p : r, c: row ? c : p, w, h, from });
+  }));
+  const fmt = cellFmt?.map((x) => x.map((f) => { if (!f) return f; const { span: _s, merged: _m, ...y } = f; return y as CellFmt; }));
+  const out = rows.map((x) => [...x]);
+  const span: NonNullable<Shape['span']> = rows.map((x) => x.map(() => null));
+  for (const m of moved) {
+    if (m.from) { out[m.r][m.c] = R[m.from[0]][m.from[1]]; const f = old.cellFmt?.[m.from[0]]?.[m.from[1]]; if (fmt && f) { const { span: _s, merged: _m, ...y } = f; fmt[m.r][m.c] = y; } }
+    if (m.w < 2 && m.h < 2) continue;
+    for (let a = 0; a < m.h; a++) for (let b = 0; b < m.w; b++) {
+      const r = m.r + a, c = m.c + b, head = !a && !b;
+      span[r][c] = head ? [m.w, m.h] : 0;
+      if (fmt) fmt[r][c] = { ...fmt[r][c], ...(head ? { span: [m.w, m.h] as [number, number] } : { merged: true }) };
+    }
+  }
+  return { rows: out, cellFmt: fmt, span: span.some((x) => x.some((v) => v !== null)) ? span : undefined };
+}
 /** đổi kiểu cả bảng đọc từ tệp (mỗi ô mang định dạng riêng) */
 export function restyleTable(sh: Shape, p: Partial<Shape>): Shape {
   const n = { ...sh, ...p };
@@ -129,23 +158,17 @@ export function patchTable(raw: string, sh: Shape, emu: (px: number) => number):
     if (!isNew) Array.from(before).filter((c) => c.localName !== 'tc').forEach((c) => tr.appendChild(c.cloneNode(true)));
     return tr;
   });
-  // ô gộp chạm mép hàng/cột bị xóa: bỏ gộp để bảng hợp lệ
-  if (sh.tmap) fixSpans(out.map((tr) => kids(tr, 'tc')));
+  // đã chèn/xóa hàng, cột: ghi lại ô gộp theo bảng đang hiện
+  if (sh.tmap) setSpans(out.map((tr) => kids(tr, 'tc')), (r, c) => spanOf(sh, r, c));
   trs.forEach((t) => t.remove()); out.forEach((t) => tbl.insertBefore(t, extra));
   return ser(root);
 }
-function fixSpans(m: Element[][]) {
-  const H = m.length, W = m[0]?.length ?? 0; const ok = new Set<Element>();
-  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-    const e = m[r][c]; let gs = +(at(e, 'gridSpan') ?? 1), rs = +(at(e, 'rowSpan') ?? 1);
-    if (gs < 2 && rs < 2) continue;
-    if (at(e, 'hMerge') === '1' || at(e, 'vMerge') === '1') continue;
-    let g = 1; while (g < gs && c + g < W && at(m[r][c + g], 'hMerge') === '1') g++;
-    let v = 1; while (v < rs && r + v < H && at(m[r + v][c], 'vMerge') === '1') v++;
-    gs = g; rs = v;
-    if (gs > 1) e.setAttribute('gridSpan', String(gs)); else e.removeAttribute('gridSpan');
-    if (rs > 1) e.setAttribute('rowSpan', String(rs)); else e.removeAttribute('rowSpan');
-    for (let a = 0; a < rs; a++) for (let b = 0; b < gs; b++) if (a || b) ok.add(m[r + a][c + b]);
-  }
-  for (const row of m) for (const e of row) if (!ok.has(e)) { e.removeAttribute('hMerge'); e.removeAttribute('vMerge'); }
+function setSpans(m: Element[][], spanAt: (r: number, c: number) => [number, number] | undefined) {
+  for (const row of m) for (const e of row) for (const k of ['gridSpan', 'rowSpan', 'hMerge', 'vMerge']) e.removeAttribute(k);
+  m.forEach((row, r) => row.forEach((e, c) => {
+    const sp = spanAt(r, c); if (!sp) return;
+    if (sp[0] > 1) e.setAttribute('gridSpan', String(sp[0]));
+    if (sp[1] > 1) e.setAttribute('rowSpan', String(sp[1]));
+    for (let a = 0; a < sp[1]; a++) for (let b = 0; b < sp[0]; b++) if (a || b) m[r + a]?.[c + b]?.setAttribute(a ? 'vMerge' : 'hMerge', '1');
+  }));
 }

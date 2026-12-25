@@ -11,6 +11,7 @@ import { loadTheme as loadDmlTheme, accentsOf, colorIn, fillElIn, fillOfEl, fill
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { BAR_NAME, LOGO_NAME } from './pptx-master';
 import { tablePrint } from './table-xml';
+import { templateRich } from './template';
 import { readChart } from '../ooxml/chart-xml';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, P14_MEDIA_URI, mediaPartPrint, mediaTimingSig, newMedia, readMediaTiming, readP14 } from './media';
 
@@ -38,6 +39,8 @@ type Ctx = {
   charts: Map<string, Map<string, string>>; // part → (rId → XML biểu đồ)
   /** DrawingML: chủ đề đủ (kiểu tô/đường), bản đồ màu; kiểu chữ master; chỗ giữ chỗ của master; 1 pt = ptPx px */
   d: DCtx; ts: TxStyles; masterPhs: PhEl[]; ptPx: number;
+  /** quan hệ của phần đang đọc – để chữ có liên kết biết đích */
+  links?: { part: string; rels: Rel[] };
 };
 
 const unsup = (c: Ctx, k: string) => c.unsupported.set(k, (c.unsupported.get(k) ?? 0) + 1);
@@ -139,7 +142,16 @@ function matchPh(list: PhEl[], type: string, idx: string): PhEl | undefined {
   const t = type === 'obj' ? 'body' : type;
   return list.find((p) => p.type === t) ?? (t === 'ctrTitle' ? list.find((p) => p.type === 'title') : t === 'title' ? list.find((p) => p.type === 'ctrTitle') : t === 'subTitle' ? list.find((p) => p.type === 'body') : undefined);
 }
-const dctx = (c: Ctx, part: string): DCtx => ({ ...c.d, img: (rid) => c.images.get(part)?.get(rid) });
+/** đích của a:hlinkClick: URL, next/prev/first/last hoặc part:<phần slide> */
+function hrefOf(hl: Element, part: string, rels: Rel[]): string | undefined {
+  const action = at(hl, 'action') ?? ''; const rid = at(hl, 'id');
+  const jump = /jump=(\w+)/.exec(action)?.[1];
+  if (jump) return ({ nextslide: 'next', previousslide: 'prev', firstslide: 'first', lastslide: 'last' } as Record<string, string>)[jump];
+  const r = rid ? rels.find((x) => x.id === rid) : undefined; if (!r) return undefined;
+  if (action.includes('hlinksldjump')) return 'part:' + joinPath(part, r.target);
+  return r.type === REL('hyperlink') ? r.target : undefined;
+}
+const dctx = (c: Ctx, part: string): DCtx => ({ ...c.d, img: (rid) => c.images.get(part)?.get(rid), ...(c.links?.part === part ? { link: (h: Element) => hrefOf(h, part, c.links!.rels) } : {}) });
 const lstOf = (sp?: Element | null) => kid(kid(sp ?? null, 'txBody'), 'lstStyle');
 const bpOf = (sp?: Element | null) => kid(kid(sp ?? null, 'txBody'), 'bodyPr');
 /** chuỗi kế thừa của chỗ giữ chỗ: kiểu chữ master (tiêu đề/nội dung/khác) → chỗ giữ chỗ master → bố cục */
@@ -158,12 +170,6 @@ function spOpts(c: Ctx, part: string, sp: Element): RichOpts {
 }
 const withLst = (o: RichOpts, txBody: Element | null): RichOpts => ({ ...o, chain: [...o.chain, kid(txBody, 'lstStyle')] });
 /** chữ mẫu theo bố cục: đoạn trống cấp 1…5 mang định dạng kế thừa – dùng khi trang chưa có chữ ở chỗ giữ chỗ đó */
-function templateRich(o: RichOpts): Rich {
-  const doc = parseXml(`<p:txBody xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bodyPr/><a:lstStyle/>${[0, 1, 2, 3, 4].map((l) => `<a:p><a:pPr${l ? ` lvl="${l}"` : ''}/></a:p>`).join('')}</p:txBody>`);
-  const r = readRich(doc.documentElement, o);
-  delete r.bRaw; delete r.lRaw;
-  return r;
-}
 /** nền trang chiếu/bố cục/master → CSS */
 function bgCssOf(c: Ctx, part: string, cSld: Element | null): string | undefined {
   const bg = kid(cSld, 'bg'); if (!bg) return undefined;
@@ -175,7 +181,7 @@ function bgCssOf(c: Ctx, part: string, cSld: Element | null): string | undefined
 export const shapePrint = (sh: Shape) => JSON.stringify([sh.x, sh.y, sh.w, sh.h, sh.rot ?? 0, sh.fill, sh.stroke, sh.text ?? '', sh.rich ? richPrint(sh.rich) : '', !!sh.flipH, !!sh.flipV, sh.src ? sh.src.length : 0]);
 /** hình (sp), đường nối (cxnSp), ảnh (pic), nhóm (grpSp) → Shape; toBox: khung EMU → px (tuyệt đối hoặc trong nhóm) */
 /** p:pic có a:videoFile / a:audioFile: tệp từ p14:media r:embed (nằm trong gói) hoặc r:link; cắt, mờ dần trong p14:media */
-function mediaOfPic(c: Ctx, part: string, n: Element): Shape['media'] {
+function mediaOfPic(c: Ctx, part: string, n: Element): Pick<Shape, 'media' | 'lost'> | undefined {
   const nvPr = kid(kid(n, 'nvPicPr'), 'nvPr'); if (!nvPr) return undefined;
   const vf = kid(nvPr, 'videoFile'), af = kid(nvPr, 'audioFile'); const fe = vf ?? af; if (!fe) return undefined;
   const ext = Array.from(nvPr.getElementsByTagNameNS('*', 'ext')).find((e) => e.getAttribute('uri') === P14_MEDIA_URI);
@@ -183,8 +189,13 @@ function mediaOfPic(c: Ctx, part: string, n: Element): Shape['media'] {
   const files = c.mediaFiles.get(part);
   const rid = (e: Element | undefined, a: string) => (e ? e.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', a) ?? e.getAttribute('r:' + a) ?? '' : '');
   const f = files?.get(rid(p14, 'embed')) ?? files?.get(rid(fe, 'link'));
-  if (!f) { unsup(c, 'Video/âm thanh liên kết ngoài (giữ nguyên, không phát được)'); return undefined; }
-  return { ...newMedia(vf ? 'video' : 'audio', f.src, f.mime, f.file), ...readP14(p14), start: 'click' };
+  if (!f) {
+    const target = c.links?.part === part ? c.links.rels.find((r) => r.id === rid(fe, 'link'))?.target : undefined;
+    let file = (target ?? '').replace(/^.*[\\/]/, ''); try { file = decodeURIComponent(file); } catch { /* giữ nguyên tên */ }
+    unsup(c, `${vf ? 'Video' : 'Âm thanh'} không có trong tệp${file ? ` (${file})` : ''}`);
+    return { lost: { type: vf ? 'video' as const : 'audio' as const, file } };
+  }
+  return { media: { ...newMedia(vf ? 'video' : 'audio', f.src, f.mime, f.file), ...readP14(p14), start: 'click' } };
 }
 /** khóa XML gốc: khác nhau giữa các lần đọc để lần lưu sau không lấy nhầm */
 let keySeed = 0;
@@ -225,7 +236,7 @@ function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco
     const sr = kid(kid(n, 'blipFill'), 'srcRect');
     const crop = sr ? (['l', 't', 'r', 'b'].map((k) => (atn(sr, k) ?? 0) / 100000) as [number, number, number, number]) : undefined;
     const media = mediaOfPic(c, part, n);
-    return { id: uid(), kind: 'image', ...box, rot: g.rot, fill: 'transparent', stroke: lineX ? lineX.c : 'transparent', src, name, prst, lineX: lineX ?? null, ...(media ? { media } : {}), ...(crop && crop.some((v) => v) ? { crop } : {}), ...(shadow ? { shadow } : {}), ...flips(xf), ...(deco ? { deco } : {}) };
+    return { id: uid(), kind: 'image', ...box, rot: g.rot, fill: 'transparent', stroke: lineX ? lineX.c : 'transparent', src, name, prst, lineX: lineX ?? null, ...(media ?? {}), ...(crop && crop.some((v) => v) ? { crop } : {}), ...(shadow ? { shadow } : {}), ...flips(xf), ...(deco ? { deco } : {}) };
   }
   const fe = fillElIn(spPr);
   const fillX = ln === 'cxnSp' ? { kind: 'none' as const } : fe ? fillOfEl(fe, d) : fillOfRef(kid(style, 'fillRef'), d);
@@ -260,6 +271,7 @@ function readDeco(c: Ctx, part: string, tree: Element | null, own?: (name: strin
 /* ---------- đọc slide ---------- */
 function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], rels: Rel[], s: SlideT, clrMap?: Record<string, string>, layoutEls: PhEl[] = [], layPh: Ph[] = []) {
   let bodyN = 0;
+  c.links = { part, rels };
   const idMap = new Map<string, string>();
   /** giữ XML gốc của đối tượng (ghi lại nguyên vẹn nếu không sửa, chỉ vá phần đã sửa) */
   const keepRaw = (sh: Shape, n: Element) => { const k = newKey(c); c.objs[k] = ser(n); sh.kobj = k; sh.kpart = part; sh.orig = shapePrint(sh); };
@@ -358,11 +370,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     const sid = idMap.get(at(cNvPr, 'id') ?? ''); const sh = sid ? s.shapes.find((x) => x.id === sid) : undefined; if (!sh) continue;
     if (at(cNvPr, 'hidden') === '1') sh.hidden = true;
     const hl = kid(cNvPr, 'hlinkClick'); if (!hl) continue;
-    const action = at(hl, 'action') ?? ''; const rid = at(hl, 'id');
-    const jump = /jump=(\w+)/.exec(action)?.[1];
-    if (jump) sh.href = ({ nextslide: 'next', previousslide: 'prev', firstslide: 'first', lastslide: 'last' } as Record<string, string>)[jump];
-    else if (action.includes('hlinksldjump') && rid) { const r = rels.find((x) => x.id === rid); if (r) sh.href = 'part:' + joinPath(part, r.target); }
-    else if (rid) { const r = rels.find((x) => x.id === rid); if (r && r.type === REL('hyperlink')) sh.href = r.target; }
+    sh.href = hrefOf(hl, part, rels);
     if (sh.href) sh.hrefO = sh.href;
   }
   c.shapeIds.set(part, idMap as unknown as string);
@@ -437,7 +445,7 @@ function transitionOf(sld: Element): { tr: Transition; raw?: string } {
   const dur = durAttr !== undefined ? durAttr / 1000 : spd === 'slow' ? 1 : spd === 'fast' ? 0.25 : 0.6;
   const advTm = atn(trEl, 'advTm');
   const dir = DIR_MAP[at(eff, 'dir') ?? ''] ?? 'right';
-  return { tr: { type, dir, dur: Math.round(dur * 100) / 100, onClick: at(trEl, 'advClick') !== '0', after: advTm !== undefined ? Math.round(advTm / 1000) : null }, raw };
+  return { tr: { type, dir, dur: Math.round(dur * 100) / 100, onClick: at(trEl, 'advClick') !== '0', after: advTm !== undefined ? Math.round(advTm / 10) / 100 : null }, raw };
 }
 const PRESET_IN: Record<string, string> = { 1: 'Xuất hiện', 10: 'Mờ dần', 2: 'Bay vào', 53: 'Thu phóng', 26: 'Nảy lên', 23: 'Thu phóng', 22: 'Quét' };
 const PRESET_EM: Record<string, string> = { 6: 'Phóng to', 35: 'Nhấp nháy', 3: 'Đổi màu chữ', 26: 'Nhấp nháy', 32: 'Nhấp nháy' };
@@ -492,7 +500,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array): Promise<PptxFile>
   // canvas rộng 960, cao theo tỷ lệ thật của tệp (16:9 → 540, 4:3 → 720)
   const scale = CANVAS_W / cx; // EMU → px canvas
   const offX = 0, offY = 0;
-  const canvas: SlideSize = { w: CANVAS_W, h: Math.round((CANVAS_W * cy) / cx), cx };
+  const canvas: SlideSize = { w: CANVAS_W, h: Math.round((CANVAS_W * cy) / cx), cx, cy };
   void CANVAS_H;
   const masterRel = presRels.find((r) => r.type === REL('slideMaster'));
   const masterPart = masterRel ? joinPath(presPart, masterRel.target) : 'ppt/slideMasters/slideMaster1.xml';
