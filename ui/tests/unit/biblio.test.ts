@@ -41,7 +41,7 @@ describe('Trích dẫn – định dạng theo kiểu', () => {
   it('mục tài liệu: APA nghiêng tên sách/tạp chí, IEEE đánh số theo thứ tự trích dẫn, xếp ABC theo tác giả', () => {
     expect(entryHtml(book, 'APA')).toBe('Nguyễn, V. A., &amp; Trần, T. B. (2020). <i>Kinh tế số Việt Nam</i>. Hà Nội: NXB Chính trị quốc gia.');
     expect(entryHtml(art, 'APA')).toBe('Lê, M. (2021). Chuyển đổi số trong cơ quan nhà nước. <i>Tạp chí Quản lý nhà nước</i>, <i>5</i>(2), 10-25.');
-    expect(entryHtml(web, 'APA')).toContain('Truy xuất từ https://mic.gov.vn/cds');
+    expect(entryHtml(web, 'APA')).toContain('Truy xuất ngày 1/12/2026 từ https://mic.gov.vn/cds');
     expect(entryHtml(art, 'IEEE', 1)).toBe('[1] M. Lê, "Chuyển đổi số trong cơ quan nhà nước," <i>Tạp chí Quản lý nhà nước</i>, vol. 5, no. 2, tr. 10-25, 2021.');
     const ord = citeOrder(['Le21', 'Ngu20'], [book, art, web]);
     expect(bibEntries([book, art, web], 'IEEE', ord).map((e) => e.slice(0, 4))).toEqual(['[1] ', '[2] ', '[3] ']);

@@ -108,7 +108,7 @@ const COMMON = new Set(('và của là có được trong cho không với nhữ
  'tôi bạn anh chị em ông bà chúng họ nó mình ai gì đâu nào sao bao nhiêu mấy đây đó kia ấy thế vậy này rồi chưa đã xong đúng sai tốt xấu lớn nhỏ cao thấp dài ngắn rộng hẹp nhiều ít mới cũ nhanh chậm sớm muộn dễ khó ' +
  'đi đến về lên xuống ra vào qua lại làm nói viết đọc nghe nhìn xem biết hiểu nghĩ muốn cần thích yêu ghét cho nhận mua bán trả gửi học dạy hỏi đáp trả lời giúp chờ gặp mời cảm ơn xin chào ' +
  'việt nam hà nội thành phố tỉnh huyện xã phường quận đường phố nhà trường lớp bệnh viện chợ cửa hàng ngân hàng bưu điện sân bay bến xe chương trình hội nghị cuộc họp buổi lễ hoạt động sự kiện').split(/\s+/));
-export function suggest(word: string, max = 6): string[] {
+export function suggest(word: string, max = 6, near?: Map<string, number>): string[] {
   const lower = word.toLowerCase();
   const [base, tone] = splitTone(lower);
   const cands: string[] = [];
@@ -122,8 +122,9 @@ export function suggest(word: string, max = 6): string[] {
     if (i < chars.length - 1) { const sw = chars.slice(); [sw[i], sw[i + 1]] = [sw[i + 1], sw[i]]; push(placeTone(sw.join(''), tone)); }
   }
   for (const [a, b] of [['ch', 'tr'], ['tr', 'ch'], ['ng', 'n'], ['n', 'ng'], ['c', 't'], ['t', 'c'], ['n', 'nh'], ['nh', 'n'], ['c', 'ch'], ['ch', 'c'], ['nh', 'ng'], ['ng', 'nh']]) { if (base.startsWith(a)) push(placeTone(b + base.slice(a.length), tone)); if (base.endsWith(a)) push(placeTone(base.slice(0, -a.length) + b, tone)); }
-  // từ thông dụng xếp trước (hoặc > hoắc; ngày > ngài)
-  cands.sort((a, b) => (COMMON.has(b) ? 1 : 0) - (COMMON.has(a) ? 1 : 0));
+  // từ đang dùng trong chính tài liệu xếp trước, rồi tới từ thông dụng (hoặc > hoắc; ngày > ngài)
+  const rank = (w: string) => (near?.get(w) ? 2 + Math.min(1, near.get(w)! / 50) : 0) + (COMMON.has(w) ? 1 : 0);
+  cands.sort((a, b) => rank(b) - rank(a));
   const cased = /^[A-ZĐ]/.test(word) ? cands.map((c) => c[0].toUpperCase() + c.slice(1)) : cands;
   return cased.slice(0, max);
 }

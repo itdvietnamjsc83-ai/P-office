@@ -1,7 +1,7 @@
 /* Hộp thoại Chuyển văn bản thành bảng / Chuyển bảng thành văn bản – bố cục như Word cho Windows */
 import { useMemo, useState } from 'react';
 import { Dialog } from '../../shell/ui';
-import { detectCols, detectSep, rowCount, type FitKind, type Sep, type SepKind } from './convert-table';
+import { cellsWithSep, detectCols, detectSep, rowCount, type FitKind, type Sep, type SepKind } from './convert-table';
 
 export type TextToTableOpts = { sep: Sep; cols: number; fit: FitKind; colCm?: number };
 
@@ -23,7 +23,7 @@ function SepRadios(p: { name: string; value: Sep; onChange: (s: Sep) => void; ki
 }
 
 export function TextToTableDialog(p: { blocks: HTMLElement[]; onClose: () => void; onOk: (o: TextToTableOpts) => void }) {
-  const [sep, setSep0] = useState<Sep>(() => ({ ...detectSep(p.blocks), other: '-' }));
+  const [sep, setSep0] = useState<Sep>(() => ({ other: '-', ...detectSep(p.blocks) }));
   const [cols, setCols] = useState(() => detectCols(p.blocks, sep));
   const [fit, setFit] = useState<FitKind>('fixed');
   const [colW, setColW] = useState('Tự động');
@@ -58,10 +58,11 @@ export function TextToTableDialog(p: { blocks: HTMLElement[]; onClose: () => voi
   );
 }
 
-export function TableToTextDialog(p: { hasNested: boolean; onClose: () => void; onOk: (s: Sep, nested: boolean) => void }) {
+export function TableToTextDialog(p: { table: HTMLTableElement; hasNested: boolean; onClose: () => void; onOk: (s: Sep, nested: boolean) => void }) {
   const [sep, setSep] = useState<Sep>({ kind: 'tab', other: '-' });
   const [nested, setNested] = useState(true);
   const ok = () => p.onOk(sep, nested);
+  const clash = useMemo(() => cellsWithSep(p.table, sep), [p.table, sep]);
   return (
     <Dialog title="Chuyển bảng thành văn bản" onClose={p.onClose} width={320}
       footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={ok}>Đồng ý</button></>}>
@@ -70,6 +71,7 @@ export function TableToTextDialog(p: { hasNested: boolean; onClose: () => void; 
           <legend>Tách chữ bằng</legend>
           <SepRadios name="t2x-sep" value={sep} onChange={setSep} kinds={[['para', 'Dấu đoạn'], ['tab', 'Tab'], ['comma', 'Dấu phẩy'], ['other', 'Khác:']]} />
           <label className="chk"><input type="checkbox" checked={nested} disabled={sep.kind !== 'para' || !p.hasNested} onChange={(e) => setNested(e.target.checked)} />Chuyển cả bảng lồng</label>
+          {clash > 0 && <div className="err-text" role="alert">{clash} ô có sẵn ký tự này trong nội dung. Nếu sau này chuyển lại thành bảng, các ô đó sẽ bị tách thành nhiều cột.</div>}
         </fieldset>
       </div>
     </Dialog>

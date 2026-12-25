@@ -2,6 +2,7 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { Protect } from './protect';
 import type { BibSource, BibStyle } from './biblio';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle } from './styles';
@@ -26,6 +27,8 @@ export interface DocxModel {
   footnotes: string[];
   numFmts?: NumFmt[]; // kiểu đánh số tùy chỉnh (data-nf)
   track?: boolean;
+  /** Hạn chế chỉnh sửa (w:documentProtection) + thẻ gốc lúc mở (giữ mã băm mật khẩu) – writer/protect.ts */
+  protect?: Protect; protectOrig?: string;
   title?: string;
   /** Phần giữ nguyên khi lưu lại tệp đã mở */
   keep?: Uint8Array;

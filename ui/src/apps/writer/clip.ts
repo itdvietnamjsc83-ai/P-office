@@ -83,6 +83,13 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
     box.append(...nodes);
   } else for (const k of Array.from(ca.childNodes)) { const x = copy(k); if (x) box.appendChild(x); }
   if (!box.childNodes.length) return null;
+  // bôi đen từ đầu đoạn (kèm dấu đoạn): dấu trang đứng trước chữ đầu tiên thuộc phần được chọn
+  const a0 = one ? null : el(r.startContainer).closest<HTMLElement>(PARA);
+  if (a0 && root.contains(a0)) {
+    const pre = document.createRange(); pre.setStart(a0, 0); pre.setEnd(r.startContainer, r.startOffset);
+    const first = box.querySelector<HTMLElement>(PARA);
+    if (first && first.tagName === a0.tagName && !pre.toString().replace(/\u200b/g, '')) first.prepend(...Array.from(a0.querySelectorAll<HTMLElement>(':scope > a.bm')).filter((x) => pre.intersectsNode(x) && !r.intersectsNode(x)).map((x) => x.cloneNode(true)));
+  }
   // vùng chọn dừng ở đầu đoạn kế tiếp: đã gồm dấu đoạn của đoạn trước
   let mark = false;
   if (!one) {

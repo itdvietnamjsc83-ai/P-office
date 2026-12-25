@@ -18,10 +18,10 @@ const WRONG = 'Mật khẩu bạn cung cấp không đúng. Hãy kiểm tra phí
 const VELVET = 'VelvetSweatshop';
 
 /* ---------- hộp hỏi mật khẩu (tự vẽ, chờ bằng Promise như askChoice) ---------- */
-type Ask = { mode: 'open' | 'modify'; name: string; who?: string; err?: string; resolve: (r: string | null | { readOnly: true }) => void };
+type Ask = { mode: 'open' | 'modify'; name: string; who?: string; msg?: string; err?: string; resolve: (r: string | null | { readOnly: true }) => void };
 let showAsk: ((a: Ask | null) => void) | null = null;
-export function askPassword(mode: Ask['mode'], name: string, err?: string, who?: string): Promise<string | null | { readOnly: true }> {
-  return new Promise((resolve) => { if (!showAsk) { resolve(null); return; } showAsk({ mode, name, err, who, resolve }); });
+export function askPassword(mode: Ask['mode'], name: string, err?: string, who?: string, msg?: string): Promise<string | null | { readOnly: true }> {
+  return new Promise((resolve) => { if (!showAsk) { resolve(null); return; } showAsk({ mode, name, err, who, msg, resolve }); });
 }
 export function PasswordHost() {
   const [a, setA] = useState<Ask | null>(null);
@@ -38,7 +38,7 @@ export function PasswordHost() {
       </>}>
       <div className="pw-ask">
         {a.mode === 'open'
-          ? <p>Nhập mật khẩu để mở tệp<br /><b>{a.name}</b></p>
+          ? <p>{a.msg ?? 'Nhập mật khẩu để mở tệp'}<br /><b>{a.name}</b></p>
           : <p><b>{a.name}</b> được {a.who ? <b>{a.who}</b> : 'tác giả'} bảo vệ.<br />Nhập mật khẩu để có quyền ghi, hoặc mở chỉ đọc.</p>}
         <label className="field">Mật khẩu
           <input type="password" autoFocus aria-label={a.mode === 'open' ? 'Mật khẩu mở tệp' : 'Mật khẩu sửa tệp'} value={pw}

@@ -3,6 +3,8 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { altHtml } from './alt';
+import { readProtect } from './protect';
 import { parseXrefInstr } from './xref';
 import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
@@ -830,7 +832,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       continue;
     }
     if (ln === 'footnoteRef' || ln === 'endnoteRef' || ln === 'annotationRef' || ln === 'lastRenderedPageBreak' || ln === 'rPr' || ln === 'separator' || ln === 'continuationSeparator') continue;
-    if (ln === 'drawing') { flush(); push(drawingHtml(c, n)); continue; }
+    if (ln === 'drawing') { flush(); push(altHtml(n, drawingHtml(c, n))); continue; }
     if (ln === 'pict') { const rs = readVml(n, shapeCtx(c)); if (rs) { flush(); const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(n); push((rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : '')); continue; } }
     if (ln === 'pict' || ln === 'object') { flush(); const img = n.getElementsByTagNameNS('*', 'imagedata')[0]; const rid = img ? at(img, 'id') : undefined; const src = rid ? c.images.get(rid) : undefined; const sz = vmlBox(n); const boxCss = sz ? ` style="width:${sz[0]}px;height:${sz[1]}px;max-width:100%;vertical-align:bottom;padding:0"` : ''; push(keepObj(c, n, ln === 'object' ? 'Đối tượng nhúng' : 'Hình vẽ VML', src ? `<img src="${src}" style="${sz ? 'width:100%;height:100%;display:block' : 'max-width:100%'}">` : sz ? '<span style="display:block;padding:2px 6px">Hình nhúng</span>' : '▫', boxCss)); continue; }
     if (ln === 'ruby') { buf += escHtml(n.textContent ?? ''); continue; }
@@ -2284,7 +2286,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   return {
     ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
     fnOpts: c.fnOrder.length ? fnOptsOf(c, settings, body) : undefined,
-    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
+    ...((p) => ({ protect: p.mode, protectOrig: p.xml }))(readProtect(settingsXml)), html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,

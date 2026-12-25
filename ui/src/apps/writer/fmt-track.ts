@@ -53,6 +53,30 @@ function paraKey(o: OldPara): string {
   for (const k of Array.from(e.style)) { if (!PCSS.test(k)) continue; const v = e.style.getPropertyValue(k); if (!(k === 'line-height' && /--lhf/.test(v) && /var\(--lh,/.test(v))) css.push(k + ':' + v); }
   return JSON.stringify([o.t, (o.c ?? '').split(/\s+/).filter((x) => x && x !== 'hid').sort(), css.sort(), PATTR.map((k) => o.a?.[k] ?? ''), (o.l ?? []).map(listSig)]);
 }
+/** Khóa so định dạng chữ của một nút trong khối (dùng khi so sánh hai tài liệu); base: tính cả cỡ/phông ở thẻ đoạn */
+export const runKey = (n: Node, b: Element, base: boolean) => keyOf(foldFmt(chainOf(n, b), base ? foldFmt([b]) : {}));
+/** Kết quả so sánh: đưa đoạn chữ [s, e) của nút t về định dạng của nút src (trong khối sb), ghi dấu đổi định dạng. Trả về false khi chữ
+ *  nằm trong liên kết, nhận xét… (không đổi khung ngoài được) */
+export function retype(t: Text, s: number, e: number, b: Element, src: Node, sb: Element, w: Who): boolean {
+  const D = t.ownerDocument!; for (let p = t.parentElement; p && p !== b; p = p.parentElement) if (p.matches(KEEP) || p.matches(ATOM)) return false;
+  const ch = chainOf(t, b), fc = D.createElement('span');
+  fc.className = 'fc ' + w.cls; fc.dataset.author = w.author; fc.dataset.time = w.time; fc.dataset.fo = shell(ch);
+  const r = D.createRange(); r.setStart(t, s); r.setEnd(t, e); r.surroundContents(fc);
+  // đưa dấu ra ngoài mọi khung định dạng cũ; phần chữ phía sau vào bản sao của khung
+  for (let p = fc.parentElement!; p !== b; p = fc.parentElement!) {
+    const rest: ChildNode[] = []; for (let x = fc.nextSibling; x; x = x.nextSibling) rest.push(x);
+    if (rest.length) { const c = p.cloneNode(false) as Element; c.removeAttribute('id'); c.append(...rest); p.after(c); }
+    p.after(fc); if (!p.firstChild) p.remove();
+  }
+  let h: HTMLElement = fc; for (const x of chainOf(src, sb).reverse()) { const c = x.cloneNode(false) as HTMLElement; c.removeAttribute('id'); h.before(c); c.appendChild(h); h = c; }
+  return true;
+}
+/** Kết quả so sánh: khối b (bản gốc) nhận định dạng đoạn của khối r (bản sửa), ghi dấu đổi định dạng. Không áp dụng cho mục danh sách, ô bảng */
+export function repara(b: HTMLElement, r: HTMLElement, w: Who): HTMLElement | null {
+  const a = paraOf(b), n = paraOf(r); if (a.l || n.l || /^(td|th|li)$/.test(a.t) || /^(td|th|li)$/.test(n.t) || paraKey(a) === paraKey(n)) return null;
+  const e = b.ownerDocument.importNode(mk(n), false); e.append(...Array.from(b.childNodes)); b.replaceWith(e);
+  e.dataset.pf = JSON.stringify(a); e.dataset.pfa = w.author; e.dataset.pft = w.time; return e;
+}
 export const oldPara = (b: HTMLElement): OldPara | null => { try { return JSON.parse(b.dataset.pf ?? '') as OldPara; } catch { return null; } };
 const clearPf = (b: HTMLElement) => { delete b.dataset.pf; delete b.dataset.pfa; delete b.dataset.pft; };
 
@@ -87,6 +111,28 @@ export function unlist(items: HTMLElement[]) {
     p.append(...Array.from(b.childNodes)); if (!p.firstChild) p.appendChild(document.createElement('br')); b.replaceWith(p); to.set(b, p);
   }
   if (sp && s) { const a = to.get(sp[0]) ?? sp[0], z = to.get(sp[2]) ?? sp[2]; if (a.isConnected && z.isConnected) s.setBaseAndExtent(a, sp[1], z, sp[3]); }
+}
+/** Giảm một cấp các mục danh sách: mục ra ngoài danh sách con, đứng ngay sau mục cha; các mục phía dưới cùng danh sách con ở nguyên cấp
+    (thành danh sách con của mục vừa ra). Lệnh của trình duyệt chỉ hiểu danh sách con đặt trực tiếp trong danh sách, còn danh sách con
+    nằm trong mục cha (tệp mở vào, dán từ web) thì nó dồn chữ vào mục cha. Trả về false khi có mục ở cấp ngoài cùng hoặc không phải mục. */
+export function outdentLis(items: HTMLElement[]): boolean {
+  if (!items.length || items.some((b) => b.tagName !== 'LI' || !b.parentElement?.parentElement?.closest('ul, ol'))) return false;
+  const s = window.getSelection(), sp = s?.rangeCount ? [s.anchorNode!, s.anchorOffset, s.focusNode!, s.focusOffset] as const : null;
+  for (const li of items.filter((b) => !items.some((o) => o !== b && o.contains(b)))) {
+    const l = li.parentElement as HTMLElement, host = l.parentElement as HTMLElement;
+    if (!/^(LI|UL|OL)$/.test(host.tagName)) continue;
+    const below: Element[] = []; for (let n = li.nextElementSibling; n; n = n.nextElementSibling) below.push(n);
+    if (below.some((n) => !n.matches('.pg-gap'))) {
+      const last = li.lastElementChild; // mục đã có danh sách con: nối các mục phía dưới vào cuối danh sách con ấy
+      const q = last?.tagName === l.tagName ? last as HTMLElement : l.cloneNode(false) as HTMLElement;
+      if (q !== last) { q.removeAttribute('id'); q.removeAttribute('data-ox'); q.removeAttribute('start'); q.style.removeProperty('--start'); if (!q.getAttribute('style')) q.removeAttribute('style'); li.appendChild(q); }
+      q.append(...below);
+    }
+    (host.tagName === 'LI' ? host : l).after(li);
+    if (!l.querySelector('li')) l.remove();
+  }
+  if (sp && s && sp[0].isConnected && sp[2].isConnected) s.setBaseAndExtent(sp[0], sp[1], sp[2], sp[3]);
+  return true;
 }
 /** Đưa các đoạn văn vào danh sách mới, giữ căn lề, khoảng cách, kiểu của đoạn (lệnh của trình duyệt bỏ hết). Trả về false khi có khối
     không phải đoạn văn thường – để trình duyệt làm */

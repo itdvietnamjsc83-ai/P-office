@@ -133,7 +133,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
           {icon}
           {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
         </button>
-        <button className="rb-caret" title={c.label + ' – tùy chọn'} onMouseDown={(e) => e.preventDefault()} onClick={open}>
+        <button className="rb-caret" title={c.label + ' – tùy chọn'} disabled={c.lock} onMouseDown={(e) => e.preventDefault()} onClick={open}>
           <ChevronDown size={11} />
         </button>
         {m.node}

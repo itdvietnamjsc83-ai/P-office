@@ -58,9 +58,20 @@ export function fieldsOf(block: HTMLElement, s: Sep): DocumentFragment[] {
 /** Dò dấu phân cách như Word: có tab → Tab; mọi đoạn (từ 2 đoạn) đều có dấu phẩy → Dấu phẩy; còn lại → Đoạn văn */
 export function detectSep(blocks: HTMLElement[]): Sep {
   if (blocks.some((b) => fieldCount(b, { kind: 'tab' }) > 1)) return { kind: 'tab' };
+  // vừa chuyển bảng thành chữ bằng ký tự riêng (vd. |) thì chuyển ngược lại dùng đúng ký tự ấy
+  const full = blocks.filter((b) => (b.textContent ?? '').trim());
+  if (lastSep.ch && full.length && full.every((b) => fieldCount(b, { kind: 'other', other: lastSep.ch }) > 1)) return { kind: 'other', other: lastSep.ch };
   const withComma = blocks.filter((b) => fieldCount(b, { kind: 'comma' }) > 1).length;
   if (withComma && withComma === blocks.filter((b) => (b.textContent ?? '').trim()).length) return { kind: 'comma' };
   return { kind: 'para' };
+}
+
+const lastSep = { ch: '' };
+export const rememberSep = (s: Sep) => { lastSep.ch = s.kind === 'other' ? sepChar(s) : ''; };
+/** Số ô có sẵn ký tự phân cách trong nội dung: chuyển ngược lại thành bảng sẽ lệch cột */
+export function cellsWithSep(t: HTMLTableElement, s: Sep): number {
+  if (s.kind === 'para') return 0;
+  return Array.from(t.rows).flatMap((r) => Array.from(r.cells)).filter((c) => !c.closest('.pg-gap') && fieldCount(c, s) > 1).length;
 }
 
 /** Số cột mặc định: nhiều trường nhất trong các đoạn (Đoạn văn → 1 cột) */

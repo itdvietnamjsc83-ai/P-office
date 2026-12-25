@@ -59,15 +59,28 @@ function isLightColor(c: string): boolean {
   if (r < 0) return false;
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.92;
 }
+/** đổi mọi mã màu #hex / rgb() trong một giá trị CSS sang xám cùng độ sáng */
+export function greyColors(v: string): string {
+  const g = (r: number, gg: number, b: number) => Math.round(0.2126 * r + 0.7152 * gg + 0.0722 * b);
+  return v
+    .replace(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi, (_, h: string) => { const x = h.length === 3 ? h.split('').map((d) => d + d).join('') : h; const k = g(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4, 6), 16)).toString(16).padStart(2, '0'); return '#' + k + k + k; })
+    .replace(/(rgba?\()\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/gi, (_, f: string, r: string, gg: string, b: string) => { const k = g(+r, +gg, +b); return `${f}${k}, ${k}, ${k}`; });
+}
 /** In đen trắng như Word với máy in đặt in mực đen: chữ mọi màu in đen đậm (không mờ theo màu nhạt trên trang), trừ chữ trắng
     (thường nằm trên nền sẫm) – đánh dấu mono-keep; ảnh/hình chuyển thang xám (CSS .po-mono trong styles.css). */
 export function monoPages(pages: string[]): string[] {
   if (typeof document === 'undefined') return pages;
   const t = document.createElement('template');
   return pages.map((h) => {
-    if (!/color/i.test(h)) return h;
+    if (!/color|border|background|stroke|#[0-9a-f]{3}/i.test(h)) return h;
     t.innerHTML = h;
     let hit = false;
+    // viền, nền, màu nhấn ghi trên phần tử → thang xám cùng độ sáng (chữ đã ép đen ở CSS)
+    t.content.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+      const s0 = el.getAttribute('style')!, s1 = s0.replace(/(^|;)(\s*(?:border|outline|background|box-shadow|column-rule|--)[\w-]*\s*:)([^;]*)/gi, (_, a: string, p: string, v: string) => a + p + (/url\(/i.test(v) ? v : greyColors(v)));
+      if (s1 !== s0) { el.setAttribute('style', s1); hit = true; }
+    });
+    t.content.querySelectorAll('[bgcolor]').forEach((el) => { el.setAttribute('bgcolor', greyColors(el.getAttribute('bgcolor')!)); hit = true; });
     // màu chữ thật của từng phần tử = màu ghi riêng hoặc kế thừa từ cha (trong phạm vi trang)
     const walk = (el: Element, light: boolean) => {
       const own = (el as HTMLElement).style?.color || el.getAttribute('color') || '';

@@ -22,7 +22,7 @@ describe('Mở tài liệu Word 97–2003 (.doc)', () => {
     expect(h).toMatch(/<h2[^>]*>.*Mục tiêu/);
     expect(h).toMatch(/<b><span style="color:#C00000">chữ đậm màu đỏ<\/span><\/b>/);
     expect((h.match(/<ol[^>]*>(.*?)<\/ol>/)?.[1].match(/<li/g) ?? []).length).toBe(3);
-    expect(h).toMatch(/<table[\s\S]*border-top:1px solid #000000[\s\S]*Máy chủ[\s\S]*<\/table>/);
+    expect(h).toMatch(/<table[\s\S]*border-top:0.5pt solid #000000[\s\S]*Máy chủ[\s\S]*<\/table>/);
     expect(h).toMatch(/<img[^>]+src="data:image\/png/);
     expect(JSON.stringify(f.hf)).toContain('Chân trang thử');
     expect(f.setup.landscape).toBe(true); // section cuối là trang ngang
