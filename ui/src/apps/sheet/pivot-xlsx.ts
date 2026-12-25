@@ -1,8 +1,10 @@
 /* PivotTable ↔ XLSX: ghi phần pivotTable + pivotCacheDefinition + pivotCacheRecords đúng chuẩn OOXML để Excel mở được báo cáo
-   (refreshOnLoad="1": Excel dựng lại từ nguồn khi mở). Mô hình đầy đủ của P.Office (kể cả slicer) lưu kèm ở poffice.json để mở lại
+   (refreshOnLoad="1": Excel dựng lại từ nguồn khi mở). Mô hình đầy đủ của P.Office lưu kèm ở poffice.json để mở lại
    trong P.Office giữ nguyên. Bộ nhớ đệm do P.Office ghi được đánh dấu refreshedBy="P.Office" – lần lưu sau thay bằng bản mới;
    PivotTable do Excel tạo (không có dấu này) giữ nguyên XML gốc. */
 import { fieldItems, itemId, renderPivot, valName, type Pivot, type PvCache } from './pivot';
+import { groupItems, groupOf, plainCache } from './pivot-group';
+import { pvCacheExt } from './slicer-xlsx';
 import { colName, maxOf, minOf } from '../formula';
 
 export const PV_MARK = 'P.Office';
@@ -33,14 +35,17 @@ function sharedAttrs(vals: (string | number)[]): string {
   }
   return a.length ? ' ' + a.join(' ') : '';
 }
+/** số sê-ri ngày → ngày giờ ISO (giá trị kiểu ngày của bộ nhớ đệm) */
+const iso = (n: number) => new Date(Math.round((n - 25569) * 86400) * 1000).toISOString().slice(0, 19);
 const itemXml = (v: string | number) => (v === '' ? '<m/>' : isNum(v) ? `<n v="${v}"/>` : `<s v="${esc(String(v))}"/>`);
 
 const SHOW: Record<string, string> = { pctGrand: 'percentOfTotal', pctCol: 'percentOfCol', pctRow: 'percentOfRow' };
 
-export type PivotXml = { table: string; cache: string; records: string };
+export type PivotXml = { table: string; cache: string; records: string; /** mục của từng trường có slicer, theo thứ tự mục của bộ nhớ đệm */ slicers: Map<string, { x: number; s: boolean; nd: boolean }[]> };
 
-/** Sinh ba phần XML cho một PivotTable. `cacheId` duy nhất trong sổ; rId của records trong rels của cache luôn là rId1. */
-export function pivotXml(p: Pivot, cacheId: number): PivotXml {
+/** Sinh ba phần XML cho một PivotTable. `cacheId` duy nhất trong sổ; rId của records trong rels của cache luôn là rId1.
+    sl: các trường có slicer và mã bộ nhớ đệm mà slicer trỏ tới */
+export function pivotXml(p: Pivot, cacheId: number, sl?: { fields: string[]; id: number }): PivotXml {
   const c: PvCache = p.cache;
   const fi = (f: string) => c.fields.indexOf(f);
   const rf = p.rows.filter((x) => fi(x.f) >= 0), cf = p.cols.filter((x) => fi(x.f) >= 0), vf = p.vals.filter((x) => fi(x.f) >= 0), pf = p.filters.filter((x) => fi(x.f) >= 0);
@@ -50,21 +55,38 @@ export function pivotXml(p: Pivot, cacheId: number): PivotXml {
   [...rf, ...cf, ...pf].forEach((x) => sortOf.set(fi(x.f), x.sort));
   const dataF = new Set(vf.map((x) => fi(x.f)));
   const hideOf = (j: number) => new Set(p.hide?.[c.fields[j]] ?? []);
-  // trường có danh sách mục: trường nằm ở hàng/cột/bộ lọc hoặc đang bị lọc (slicer)
-  const listed = c.fields.map((_, j) => axisOf.has(j) || hideOf(j).size > 0);
-  const items = c.fields.map((f, j) => (listed[j] ? fieldItems(c, f) : []));
+  // trường có danh sách mục: trường nằm ở hàng/cột/bộ lọc, có slicer hoặc đang bị lọc
+  const listed = c.fields.map((f, j) => axisOf.has(j) || hideOf(j).size > 0 || !!sl?.fields.includes(f));
+  // trường nhóm luôn có danh sách mục = các khoảng của nhóm; bản ghi trỏ vào giá trị gốc (sharedItems) của trường gốc
+  const grp = c.fields.map((f) => groupOf(c, f)), plain = plainCache(c), nBase = plain.fields.length;
+  grp.forEach((g, j) => { if (g) listed[j] = true; });
+  const items: (string | number)[][] = c.fields.map((f, j) => (grp[j] ? groupItems(c, f).map((x) => x.key) : listed[j] ? fieldItems(c, f) : []));
+  const live = c.fields.map((f, j) => (grp[j] && hideOf(j).size ? new Set(fieldItems(c, f).map(itemId)) : null));
   const idx = items.map((list) => new Map(list.map((v, i) => [itemId(v), i])));
   // --- pivotCacheDefinition
   const src = splitSrc(p.src);
   const ws = src.name ? `<worksheetSource name="${esc(src.name)}"/>` : `<worksheetSource ref="${esc(src.ref ?? 'A1')}"${src.sheet ? ` sheet="${esc(src.sheet)}"` : ''}/>`;
+  const baseItems = c.fields.map((f, j) => (grp[j] && j < nBase ? fieldItems(plain, f) : null));
+  const baseIdx = baseItems.map((l) => l && new Map(l.map((v, i) => [itemId(v), i])));
   const cacheFields = c.fields.map((f, j) => {
+    const g = grp[j];
+    if (g) {
+      const isDate = !!g.u, bi = baseItems[j], gi = groupItems(c, f);
+      const range = isDate ? `<rangePr${g.g.autoStart ? '' : ' autoStart="0"'}${g.g.autoEnd ? '' : ' autoEnd="0"'} groupBy="${g.u}" startDate="${iso(g.g.start)}" endDate="${iso(g.g.end)}"${g.u === 'days' && (g.g.days ?? 1) > 1 ? ` groupInterval="${g.g.days}"` : ''}/>`
+        : `<rangePr${g.g.autoStart ? '' : ' autoStart="0"'}${g.g.autoEnd ? '' : ' autoEnd="0"'} startNum="${g.g.start}" endNum="${g.g.end}" groupInterval="${g.g.by ?? 1}"/>`;
+      const items0 = `${range}<groupItems count="${gi.length}">${gi.map((x) => `<s v="${esc(x.label)}"/>`).join('')}</groupItems>`, base = c.fields.indexOf(g.g.f);
+      if (!bi) return `<cacheField name="${esc(f)}" numFmtId="0" databaseField="0"><fieldGroup base="${base}">${items0}</fieldGroup></cacheField>`;
+      const last = Math.max(...Object.values(g.g.names ?? {}).map((n) => fi(n!)), -1), ns = bi.filter(isNum), blank = bi.includes('');
+      const attrs = isDate ? `${blank ? '' : ' containsSemiMixedTypes="0"'} containsNonDate="0" containsDate="1" containsString="0"${blank ? ' containsBlank="1"' : ''} minDate="${iso(minOf(ns))}" maxDate="${iso(maxOf(ns))}"` : sharedAttrs(bi);
+      return `<cacheField name="${esc(f)}" numFmtId="${isDate ? 14 : 0}"><sharedItems${attrs} count="${bi.length}">${bi.map((v) => (isDate && isNum(v) ? `<d v="${iso(v)}"/>` : itemXml(v))).join('')}</sharedItems><fieldGroup${last >= 0 ? ` par="${last}"` : ''} base="${base}">${items0}</fieldGroup></cacheField>`;
+    }
     const col = c.recs.map((r) => r[j] ?? '');
     const shared = listed[j] ? `<sharedItems${sharedAttrs(col)} count="${items[j].length}">${items[j].map(itemXml).join('')}</sharedItems>` : `<sharedItems${sharedAttrs(col)}/>`;
     return `<cacheField name="${esc(f)}" numFmtId="0">${shared}</cacheField>`;
   });
   const days = (Date.now() / 86400000 + 25569).toFixed(6);
-  const cache = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheDefinition xmlns="${NS}" xmlns:r="${R_NS}" r:id="rId1" refreshOnLoad="1" refreshedBy="${PV_MARK}" refreshedDate="${days}" createdVersion="8" refreshedVersion="8" minRefreshableVersion="3" recordCount="${c.recs.length}"><cacheSource type="worksheet">${ws}</cacheSource><cacheFields count="${c.fields.length}">${cacheFields.join('')}</cacheFields></pivotCacheDefinition>`;
-  const records = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheRecords xmlns="${NS}" xmlns:r="${R_NS}" count="${c.recs.length}">${c.recs.map((r) => `<r>${c.fields.map((_, j) => { const v = r[j] ?? ''; return listed[j] ? `<x v="${idx[j].get(itemId(v)) ?? 0}"/>` : itemXml(v); }).join('')}</r>`).join('')}</pivotCacheRecords>`;
+  const cache = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheDefinition xmlns="${NS}" xmlns:r="${R_NS}" r:id="rId1" refreshOnLoad="1" refreshedBy="${PV_MARK}" refreshedDate="${days}" createdVersion="8" refreshedVersion="8" minRefreshableVersion="3" recordCount="${c.recs.length}"><cacheSource type="worksheet">${ws}</cacheSource><cacheFields count="${c.fields.length}">${cacheFields.join('')}</cacheFields>${sl?.fields.length ? pvCacheExt(sl.id) : ''}</pivotCacheDefinition>`;
+  const records = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheRecords xmlns="${NS}" xmlns:r="${R_NS}" count="${c.recs.length}">${c.recs.map((r, i) => `<r>${plain.fields.map((_, j) => { const bx = baseIdx[j]; if (bx) return `<x v="${bx.get(itemId(plain.recs[i][j] ?? '')) ?? 0}"/>`; const v = r[j] ?? ''; return listed[j] ? `<x v="${idx[j].get(itemId(v)) ?? 0}"/>` : itemXml(v); }).join('')}</r>`).join('')}</pivotCacheRecords>`;
   // --- vị trí báo cáo (không gồm vùng bộ lọc phía trên)
   const layout = p.layout ?? 'compact';
   const rd = renderPivot(p);
@@ -98,7 +120,7 @@ export function pivotXml(p: Pivot, cacheId: number): PivotXml {
   const colIdx = [...cf.map((x) => fi(x.f)), ...(multiV ? [-2] : [])];
   const colFields = colIdx.length ? `<colFields count="${colIdx.length}">${colIdx.map((x) => `<field x="${x}"/>`).join('')}</colFields>` : '';
   const pageFields = pf.length ? `<pageFields count="${pf.length}">${pf.map((x) => {
-    const j = fi(x.f), hid = hideOf(j), vis = items[j].filter((v) => !hid.has(itemId(v)));
+    const j = fi(x.f), hid = hideOf(j), vis = items[j].filter((v) => !hid.has(itemId(v)) && (!live[j] || live[j]!.has(itemId(v))));
     return `<pageField fld="${j}"${vis.length === 1 && hid.size ? ` item="${idx[j].get(itemId(vis[0]))}"` : ''} hier="-1"/>`;
   }).join('')}</pageFields>` : '';
   const dataFields = nV ? `<dataFields count="${nV}">${vf.map((v) => `<dataField name="${esc(valName(v))}" fld="${fi(v.f)}"${v.fn !== 'sum' ? ` subtotal="${v.fn}"` : ''}${v.show && SHOW[v.show] ? ` showDataAs="${SHOW[v.show]}"` : ''} baseField="0" baseItem="0"/>`).join('')}</dataFields>` : '';
@@ -112,5 +134,13 @@ export function pivotXml(p: Pivot, cacheId: number): PivotXml {
     ...(p.headers === false ? ['showHeaders="0"'] : []), 'multipleFieldFilters="0"',
   ];
   const table = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotTableDefinition xmlns="${NS}" ${attrs.join(' ')}>${loc}<pivotFields count="${c.fields.length}">${fieldsXml.join('')}</pivotFields>${rowFields}${colFields}${pageFields}${dataFields}${style}</pivotTableDefinition>`;
-  return { table, cache, records };
+  // --- slicer: mục đang chọn, mục không còn dữ liệu do bộ lọc ở trường khác
+  const slicers: PivotXml['slicers'] = new Map();
+  for (const f of sl?.fields ?? []) {
+    const j = fi(f); if (j < 0) continue;
+    const others = c.fields.map((_, q) => [q, hideOf(q)] as const).filter(([q, h]) => q !== j && h.size);
+    const has = new Set(c.recs.filter((r) => others.every(([q, h]) => !h.has(itemId(r[q] ?? '')))).map((r) => itemId(r[j] ?? ''))), hid = hideOf(j);
+    slicers.set(f, items[j].map((v, x) => ({ x, s: !hid.has(itemId(v)), nd: !has.has(itemId(v)) })).sort((a, b) => +a.nd - +b.nd));
+  }
+  return { table, cache, records, slicers };
 }

@@ -2,7 +2,7 @@ import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom } from '../shell/formfactor';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
@@ -47,6 +47,8 @@ import { PrintPreview } from '../shell/PrintPreview';
 import { TrimDialog, frameAt, frameOf, mediaApi, probeMedia } from './slide/media-ui';
 import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } from './slide/media';
 import type { Bullet, Media, MediaStart } from './slide/model';
+import { cloneShapes, followAll, isConn, lineKind, rerouted, shortest, targets, type PhBoxes } from './slide/connect';
+import { CornerDownRight, Minus, Route, Spline, Unlink } from 'lucide-react';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { dropBlobs, srcData } from '../shell/blobs';
 import { useRecovery } from '../shell/recovery';
@@ -55,7 +57,7 @@ import { shapesFromHtml, shapesToHtml } from './slide/clip-html';
 import { writeClip } from './sheet/clip';
 import { chartClip } from '../shell/chart-clip';
 import { followLayouts, retemplate, withTemplates } from './slide/template';
-import { SHAPE_LIB, shapeThumb } from './slide/shape-lib';
+import { SHAPE_LIB, shapeThumb, type LibShape } from './slide/shape-lib';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
 import { readPptx, type PptxFile } from './slide/pptx-read';
@@ -138,7 +140,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const activeRef = useActiveRef();
   /* ô chọn phông: mọi phông đã cài trên máy + phông của bản trình chiếu */
   const fontList = useFontList();
-  const [slides, setSlides] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
+  const [slides, setSlides0] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
+  const phBoxRef = useRef<(x: SlideT) => PhBoxes>(() => ({}));
+  /** mọi thao tác trên trang đi qua đây: hình dời, đổi cỡ, xoay hoặc bị xóa thì đường nối đang dính tự cập nhật */
+  const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[])) => setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)), []);
   const [cur, setCur] = useState(0);
   /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
      kéo chuột liên tục (di chuyển/đổi cỡ) gộp thành một bước */
@@ -358,6 +363,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => { const d = buildPrint(); return runPrint({ title: displayName.replace(/\.[^.]+$/, ''), wMm: d.pw, hMm: d.ph, pages: d.pages }, mode, o); };
   const s = slides[cur];
   const layoutOf = (x: SlideT) => layouts.find((l) => l.id === x.layout) ?? layouts[0];
+  phBoxRef.current = (x) => { const l = layoutOf(x); const b = (k: PhKey) => x.phBox?.[k] ?? l?.ph.find((q) => q.type === k); return { title: b('title'), body: b('body'), body2: b('body2') }; };
 
   /* ---------- thao tác trang chiếu ---------- */
   const undoRedo = (redo: boolean) => {
@@ -464,9 +470,39 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const flipObjs = (k: 'flipH' | 'flipV') => patchSelShapes((x) => ({ [k]: !x[k] || undefined }));
   const rotObjs = (d: number) => patchSelShapes((x) => ({ rot: ((((x.rot ?? 0) + d) % 360) + 360) % 360 || undefined }));
   const [alignSlide, setAlignSlide] = useState(false);
+  /* ---------- đường kẻ, đường nối: đang chọn hai hình thì nối ngay; không thì kéo trên trang từ hình này sang hình kia ---------- */
+  const [drawIt, setDrawIt] = useState<Shape | null>(null);
+  const tgOf = () => targets(s.shapes, phBoxRef.current(s));
+  const startLine = (it: LibShape) => {
+    const sh: Shape = { id: uid(), kind: 'line', x: 0, y: 0, w: it.w, h: it.h, fill: 'transparent', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst, ...(it.adj ? { adj: it.adj } : {}), lineX: { c: master.accent, w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
+    const T = tgOf(), two = selIds.filter((id) => T.has(id));
+    if (two.length === 2 && selIds.length === 2) {
+      const joined = shortest({ ...sh, cx: { st: { id: two[0], idx: 0 }, end: { id: two[1], idx: 0 } } }, T);
+      patch({ shapes: [...s.shapes, joined] }); setObjSel(joined.id); return;
+    }
+    if (view !== 'normal') setView('normal');
+    setObjSel(null); setDrawIt(sh);
+  };
+  const endLine = (geo: Partial<Shape>, dragged: boolean) => {
+    const sh = drawIt; setDrawIt(null); if (!sh) return;
+    if (dragged && Math.hypot(geo.w ?? 0, geo.h ?? 0) < 4) return;
+    patch({ shapes: [...s.shapes, { ...sh, ...geo }] }); setObjSel(sh.id);
+  };
+  const lineSel = selShapes.filter(isConn);
+  const changeLines = (fn: (x: Shape) => Shape) => { const ids = new Set(lineSel.map((x) => x.id)); patch({ shapes: s.shapes.map((x) => (ids.has(x.id) ? fn(x) : x)) }); };
+  /** kiểu đường, nối lại, gỡ khỏi hình – dùng chung cho menu chuột phải và menu Sắp xếp */
+  const lineMenu = (): MenuItem[] => {
+    const T = tgOf(); const kinds = new Set(lineSel.map(lineKind));
+    return [
+      { label: 'Kiểu đường nối', icon: I16(Spline), sub: ([['straight', 'Đường thẳng', Minus], ['bent', 'Gấp khúc', CornerDownRight], ['curved', 'Đường cong', Spline]] as const).map(([k, label, ic]) => ({ label, icon: I16(ic), checked: kinds.size === 1 && kinds.has(k), onClick: () => changeLines((x) => (lineKind(x) === k ? x : rerouted({ ...x, adj: undefined }, T, k))) })) },
+      { label: 'Nối lại đường ngắn nhất', icon: I16(Route), disabled: !lineSel.some((x) => x.cx?.st && x.cx.end), onClick: () => changeLines((x) => shortest(x, T)) },
+      { label: 'Gỡ đường nối khỏi hình', icon: I16(Unlink), disabled: !lineSel.some((x) => x.cx), onClick: () => changeLines((x) => ({ ...x, cx: undefined })) },
+    ];
+  };
   /** hình trong thư viện Hình khối */
-  const addPrst = (it: (typeof SHAPE_LIB)[number]['items'][number]) => {
-    const sh: Shape = { id: uid(), kind: it.kind ?? 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: it.kind === 'line' ? 'transparent' : '#fbeaf1', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, ...(it.kind ? {} : { prst: it.prst }), ...(it.tail || it.head ? { lineX: { c: master.accent, w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } } : {}) };
+  const addPrst = (it: LibShape) => {
+    if (it.kind === 'line') return startLine(it);
+    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
   };
   const shapeMenu = (): MenuItem[] => SHAPE_LIB.flatMap((g) => [{ header: true, label: g.name }, ...g.items.map((it) => ({ label: it.name, compact: true, preview: <span className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeThumb(it) }} />, onClick: () => addPrst(it) }))]);
@@ -503,14 +539,15 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const foreign = (l: Shape[]) => {
     const ok = l.filter((x) => !(x.kind === 'keep' && !x.kids));
     if (ok.length < l.length) notify(`${l.length - ok.length} đối tượng chưa dán được sang bài khác (P.Office giữ nguyên nhưng chưa dựng lại được).`);
-    return mapShapes(ok, (x) => ({ ...x, kobj: undefined, kpart: undefined, orig: undefined, hrefO: undefined, cellFmt0: undefined, tmap: undefined, ...(x.href?.startsWith('slide:') ? { href: undefined } : {}), ...(x.media ? { media: { ...x.media, orig: undefined } } : {}) }));
+    return mapShapes(ok, (x) => ({ ...x, kobj: undefined, kpart: undefined, sp: undefined, orig: undefined, hrefO: undefined, cellFmt0: undefined, tmap: undefined, ...(x.href?.startsWith('slide:') ? { href: undefined } : {}), ...(x.media ? { media: { ...x.media, orig: undefined } } : {}) }));
   };
   const pasteClip = () => {
     const c = CLIP.data; if (!c) return;
     const other = c.doc !== docId;
     if (c.kind === 'shapes') {
       const d = c.from === s.id ? 20 : 0;
-      const added = (other ? foreign(c.items) : c.items).map((x): Shape => ({ ...x, id: uid(), x: x.x + d, y: x.y + d }));
+      const from = (other ? foreign(c.items) : c.items);
+      const added = cloneShapes(from, uid, d);
       if (!added.length) return;
       patch({ shapes: [...s.shapes, ...added] }); pickObjs(added.map((x) => x.id));
       CLIP.data = { ...c, items: added, from: s.id, doc: docId };
@@ -1011,7 +1048,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const applySize = (sz: SlideSize, fit: boolean) => {
     if (sameSize(sz, slideSize)) return setDlg(null);
-    const n = resizeDeck(slides, layouts, slideSize, sz, fit); setSlides(n.slides); setLayouts(n.layouts);
+    const n = resizeDeck(slides, layouts, slideSize, sz, fit); setSlides(followAll(slides, n.slides, phBoxRef.current)); setLayouts(n.layouts);
     setSlideSize(sz); setDlg(null);
     notify(`Kích thước trang chiếu: ${SIZE_PRESETS.find((p) => sameSize(p, sz))?.name ?? sizeCm(sz)}`);
   };
@@ -1263,7 +1300,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   /** d = 0: bản sao để lại chỗ cũ khi giữ Ctrl kéo hình */
   const dupShapes = (l: Shape[], d: number) => {
-    const c = l.map((sh): Shape => ({ ...sh, id: uid(), x: sh.x + d, y: sh.y + d }));
+    const c = cloneShapes(l, uid, d);
     setSlides((ss) => ss.map((x, i) => (i === cur ? { ...x, shapes: d ? [...x.shapes, ...c] : x.shapes.flatMap((k) => { const n = l.findIndex((q) => q.id === k.id); return n < 0 ? [k] : [c[n], k]; }) } : x)));
     if (d) pickObjs(c.map((x) => x.id));
   };
@@ -1329,6 +1366,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       const sh = objSel ? s.shapes.find((x) => x.id === objSel) : undefined;
       if (e.key === 'Escape') {
         if (painter) { setPainter(null); return; }
+        if (drawIt) { done(); setDrawIt(null); return; }
         if (inStage && objSel) { done(); setObjSel(null); return; }
       }
       if (inStage && e.key === 'Enter' && objSel && !ctrl && !e.altKey && editObjText(objSel)) { done(); return; }
@@ -1432,6 +1470,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     { label: 'Nhóm', icon: I16(Group), shortcut: 'Ctrl+G', disabled: selShapes.length < 2, onClick: groupObjs }, { label: 'Bỏ nhóm', icon: I16(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !selShapes.some((x) => x.kids), onClick: ungroupObjs },
     { sep: true },
     { label: 'Căn', icon: I16(AlignHorizontalJustifyStart), sub: alignMenu }, { label: 'Xoay', icon: I16(RotateCw), sub: rotMenu },
+    ...(lineSel.length ? [{ sep: true } as MenuItem, ...lineMenu()] : []),
     { sep: true }, { label: 'Ngăn Chọn…', icon: I16(Layers), onClick: () => { setCmtPane(false); setSelPane(true); } },
   ];
   const stageMenu = (e: React.MouseEvent) => {
@@ -1457,6 +1496,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         { sep: true },
       );
     }
+    if (lineSel.length) items.push(...lineMenu(), { sep: true });
     if (sh) {
       const canTxt = !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind) && !sh.kids;
       if (canTxt) items.push({ label: 'Sửa văn bản', icon: I16(TextCursor), shortcut: 'Enter', onClick: () => editObjText(sh.id) }, { sep: true });
@@ -1922,12 +1962,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     center = (
       <div className={'slide-stage' + (painter || txtPainter ? ' painter' : '')} onMouseUp={txtPainter ? () => setTimeout(() => pasteTextRef.current(), 0) : undefined} onContextMenu={stageMenu} onWheel={stageWheel}
         onMouseDownCapture={(e) => { paneRef.current = 'stage'; if (!(e.target as HTMLElement).closest('[contenteditable="true"]') && stageSel.current) { stageSel.current = null; setTf(null); } }}>
-        {painter && <div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div>}
+        {drawIt && <div className="note-float"><div className="master-note">Kéo từ hình này sang hình kia để nối, hoặc kéo ở chỗ trống để vẽ (Esc để hủy)</div></div>}
+        {painter && <div className="note-float"><div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div></div>}
         <div key={trKey} style={trStyle}>
           {preview && previewTl ? (
             <SlideView key={preview.key} s={s} deck={deck} scale={scale} num={cur + 1} animOf={(t) => animStyle(previewTl.items, t, previewTl.groups, previewTl.groupLen, true)} />
           ) : (
-            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onRelink={relinkMedia} editReq={editReq} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
+            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onRelink={relinkMedia} editReq={editReq} drawLine={drawIt} onDrawLine={endLine} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
               onCell={setCell} onCellFocus={(id, r, c) => setCellSel({ id, r, c })} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}

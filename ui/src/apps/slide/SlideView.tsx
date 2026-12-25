@@ -1,6 +1,7 @@
+import { bendAt, bendTo, hotAt, isConn, lineEnds, lineKind, targets, withEnd, type PhBoxes, type Pt, type Site } from './connect';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
-import type { HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
+import type { Glue, HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
 import { fillColor, prstPath, type Fill, type Line } from './dml';
 import { bulletTexts, paraCss, plainOf, richFromDom, richFromPlain, richPrint, runCss } from './rich';
 import { DEFAULT_SIZE, ptPxOf, today } from './model';
@@ -71,7 +72,7 @@ function Marker({ id, type, c }: { id: string; type: string; c: string }) {
     </marker>
   );
 }
-export function GeomSvg({ sh }: { sh: Shape }) {
+export function GeomSvg({ sh, hit }: { sh: Shape; /** bề dày vùng bấm quanh đường kẻ (px) khi soạn */ hit?: number }) {
   const gid = 'g' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const w = Math.max(1, sh.w), h = Math.max(1, sh.h);
   const line = effLine(sh);
@@ -104,8 +105,11 @@ export function GeomSvg({ sh }: { sh: Shape }) {
     def = <pattern id={gid} patternUnits="userSpaceOnUse" width={w} height={h}><image href={fill.src} width={w} height={h} preserveAspectRatio="none" /></pattern>;
     fillAttr = `url(#${gid})`;
   }
+  // đường kẻ nằm ngang/thẳng đứng có khung cao hoặc rộng bằng 0: vẽ theo cỡ thật
+  const isLine = sh.kind === 'line' && !sh.path; if (isLine) geo.d = prstPath(sh.prst ?? 'line', sh.w, sh.h, sh.adj).d;
   return (
-    <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={svgStyle}>
+    <svg {...(isLine ? { width: w, height: h } : { width: '100%', height: '100%' })} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={isLine ? { ...svgStyle, display: 'block', transformOrigin: `${sh.w / 2}px ${sh.h / 2}px` } : svgStyle}>
+      {hit && isLine && <path className="ln-hit" d={geo.d} fill="none" stroke="transparent" strokeWidth={Math.max(hit, (line?.w ?? 0) + 4)} />}
       <defs>{def}{line?.head && <Marker id={gid + 'h'} type={line.head} c={line.c} />}{line?.tail && <Marker id={gid + 't'} type={line.tail} c={line.c} />}</defs>
       <path d={geo.d} transform={pathT} fill={fillAttr} {...strokeProps} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} />
       {geo.inner && <path d={geo.inner} fill="none" {...(line ? strokeProps : { stroke: 'rgba(0,0,0,.35)', strokeWidth: 1 })} />}
@@ -230,6 +234,8 @@ export function SlideView(p: {
   onGesture?: (on: boolean) => void;
   /** yêu cầu vào chế độ sửa chữ của hình (Enter như PowerPoint, sau khi định dạng chữ đang chọn) */
   editReq?: { id: string; n: number };
+  /** đang vẽ đường nối: kéo trên trang từ điểm này tới điểm kia (hoặc bấm một lần), xong thì trả về hình học và chỗ bám */
+  drawLine?: Shape | null; onDrawLine?: (geo: Partial<Shape>, dragged: boolean) => void;
   /** trình chiếu: video/âm thanh phát được (bấm vào để phát/tạm dừng) */
   mediaShow?: boolean;
 }) {
@@ -328,6 +334,54 @@ export function SlideView(p: {
       </div>
     );
   };
+  /* ---------- đường nối: kéo từng đầu, bám điểm nối của hình ---------- */
+  const [hot, setHot] = useState<{ sites: Site[]; at: number } | null>(null);
+  const [draft, setDraft] = useState<Partial<Shape> | null>(null);
+  const phBoxes = (): PhBoxes => Object.fromEntries((['title', 'body', 'body2'] as const).map((k) => [k, boxOf(k)]));
+  /** điểm trên trang dưới con trỏ và chỗ bám (giữ Alt: không bám; Shift: đường thẳng theo bậc 45°) */
+  const snapAt = (pt: Pt, ev: { altKey: boolean; shiftKey: boolean }, from?: Pt): { pt: Pt; glue?: Glue } => {
+    const h = ev.altKey ? null : hotAt(s.shapes, phBoxes(), pt, 12 / scale); setHot(h);
+    if (h) return { pt: h.sites[h.at].p, glue: { id: h.id, idx: h.at } };
+    if (ev.shiftKey && from) { const d = Math.hypot(pt[0] - from[0], pt[1] - from[1]), a = (Math.round(Math.atan2(pt[1] - from[1], pt[0] - from[0]) / (Math.PI / 4)) * Math.PI) / 4; return { pt: [from[0] + d * Math.cos(a), from[1] + d * Math.sin(a)] }; }
+    return { pt };
+  };
+  const endDrag = (e: React.MouseEvent, sh: Shape, which: 'st' | 'end') => {
+    e.stopPropagation(); e.preventDefault(); if (e.button !== 0) return;
+    const ends = lineEnds(sh), from = ends[which === 'st' ? 0 : 1], other = ends[which === 'st' ? 1 : 0];
+    track(e, (dx, dy, ev) => {
+      const n = snapAt([from[0] + dx, from[1] + dy], ev, lineKind(sh) === 'straight' ? other : undefined);
+      put(sh.id, withEnd(sh, which, n.pt, n.glue, targets(s.shapes, phBoxes())));
+    }, () => setHot(null));
+  };
+  const bendDrag = (e: React.MouseEvent, sh: Shape) => {
+    e.stopPropagation(); e.preventDefault(); const from = bendAt(sh)!;
+    track(e, (dx, dy) => put(sh.id, bendTo(sh, [from[0] + dx, from[1] + dy])));
+  };
+  const lineFrame = (sh: Shape) => {
+    const k = 1 / (scale || 1), [a, b] = lineEnds(sh), m = bendAt(sh);
+    const dot = (key: string, pt: Pt, cls: string, tip: string, fn: (e: React.MouseEvent) => void) => <i key={key} className={'ln-h ' + cls} title={tip} style={{ left: pt[0], top: pt[1], transform: `translate(-50%, -50%) scale(${k})${cls === 'bend' ? ' rotate(45deg)' : ''}` }} onMouseDown={fn} />;
+    return <>
+      {dot('a', a, 'st' + (sh.cx?.st ? ' on' : ''), sh.cx?.st ? 'Đầu đường đang dính vào hình. Kéo để đổi chỗ nối' : 'Kéo vào một hình để nối', (e) => endDrag(e, sh, 'st'))}
+      {dot('b', b, 'end' + (sh.cx?.end ? ' on' : ''), sh.cx?.end ? 'Cuối đường đang dính vào hình. Kéo để đổi chỗ nối' : 'Kéo vào một hình để nối', (e) => endDrag(e, sh, 'end'))}
+      {m && dot('m', m, 'bend', 'Kéo để dời chỗ gấp', (e) => bendDrag(e, sh))}
+    </>;
+  };
+  const pagePt = (e: { clientX: number; clientY: number }, el: Element): Pt => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]; };
+  const drawStart = (e: React.MouseEvent) => {
+    e.stopPropagation(); e.preventDefault(); if (e.button !== 0 || !p.drawLine) return;
+    const base = p.drawLine; const s0 = snapAt(pagePt(e, e.currentTarget), e), T = targets(s.shapes, phBoxes());
+    const sh: Shape = { ...base, x: s0.pt[0], y: s0.pt[1], w: 0, h: 0, cx: s0.glue ? { st: s0.glue } : undefined };
+    let geo: Partial<Shape> | null = null; const host = e.currentTarget;
+    track(e, (dx, dy, ev) => { const a = pagePt(e, host); const n = snapAt([a[0] + dx, a[1] + dy], ev, lineKind(base) === 'straight' ? s0.pt : undefined); geo = withEnd(sh, 'end', n.pt, n.glue, T); setDraft({ ...sh, ...geo }); },
+      (moved) => { setHot(null); setDraft(null); p.onDrawLine?.(moved && geo ? geo : { x: s0.pt[0] - base.w / 2, y: s0.pt[1] - base.h / 2 }, moved); });
+  };
+  const lineLayer = p.editable && (
+    <>
+      {draft && <div className="sl-shape line" style={{ left: draft.x, top: draft.y, width: draft.w, height: draft.h, transform: draft.rot ? `rotate(${draft.rot}deg)` : undefined }}><GeomSvg sh={draft as Shape} /></div>}
+      {hot?.sites.map((q, i) => <i key={i} className={'ln-site' + (i === hot.at ? ' at' : '')} style={{ left: q.p[0], top: q.p[1], transform: `translate(-50%, -50%) scale(${1 / (scale || 1)})` }} />)}
+      {p.drawLine && <div className="ln-draw" onMouseDown={drawStart} onMouseMove={(e) => { if (!e.buttons) snapAt(pagePt(e, e.currentTarget), e); }} onMouseLeave={(e) => { if (!e.buttons) setHot(null); }} />}
+    </>
+  );
   /** kéo chuột trên nền trang: khoanh vùng chọn nhiều đối tượng */
   const [rubber, setRubber] = useState<Box | null>(null);
   const marquee = (e: React.MouseEvent) => {
@@ -405,7 +459,7 @@ export function SlideView(p: {
           : !phAfter(ph.type) && text(ph)))}
         {(['title', 'body', 'body2'] as const).filter((k) => s.phBox?.[k] && !layout.ph.some((ph) => ph.type === k) && !phAfter(k)).map((k) => text({ type: k, ...s.phBox![k]!, size: 18 }))}
         {s.shapes.filter((sh) => !sh.hidden || p.showHidden).flatMap((sh) => [(
-          <div key={sh.id} data-sh={sh.id} className={'sl-shape' + (p.selected === sh.id || multi?.includes(sh.id) ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' && !sh.kids ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + hrefLabel(sh.href) : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, rotate: sh.rot ? `${sh.rot}deg` : undefined, ...st(sh.id) }} data-edit={editing === sh.id ? '1' : undefined} onMouseDown={(e) => drag(e, sh)} onDoubleClick={() => { if (p.editable && canText(sh)) setEditing(sh.id); p.onShapeDblClick?.(sh.id); }} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
+          <div key={sh.id} data-sh={sh.id} className={'sl-shape' + (p.selected === sh.id || multi?.includes(sh.id) ? ' sel' : '') + (sh.kind === 'keep' ? ' keep' : '') + (sh.kind === 'table' ? ' tbl' : '') + (isConn(sh) ? ' line' : '') + (sh.hidden ? ' ghost' : '')} title={sh.kind === 'keep' && !sh.kids ? `${sh.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : sh.href ? 'Liên kết: ' + hrefLabel(sh.href) : undefined} style={{ left: sh.x, top: sh.y, width: sh.w, height: sh.h, rotate: sh.rot ? `${sh.rot}deg` : undefined, ...st(sh.id) }} data-edit={editing === sh.id ? '1' : undefined} onMouseDown={(e) => drag(e, sh)} onDoubleClick={() => { if (p.editable && canText(sh)) setEditing(sh.id); p.onShapeDblClick?.(sh.id); }} onClick={(e) => { if (p.onShapeClick && sh.href) { e.stopPropagation(); p.onShapeClick(sh); } }}>
             {sh.kind === 'table' && sh.rows ? (
               <>
                 {p.editable && p.selected === sh.id && <i className="sl-move" title="Kéo để di chuyển bảng" />}
@@ -437,7 +491,7 @@ export function SlideView(p: {
             ) : sh.kind === 'chart' && sh.chart ? (
               <div className="sl-chart" dangerouslySetInnerHTML={{ __html: chartSvg({ ...sh.chart, w: sh.w, h: sh.h }, chartTheme(m)) }} />
             ) : sh.media && p.mediaShow ? <MediaEl sh={sh} scope="show" scale={scale} slide={size} />
-              : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
+              : sh.kids ? <ShapeBody sh={sh} /> : isFileGeom(sh) ? <GeomSvg sh={sh} hit={p.editable || p.onShapeClick ? 12 / (scale || 1) : undefined} /> : <ShapeSvg sh={sh} selected={p.selected === sh.id} />}
             {sh.media && p.editable && <MediaEl sh={sh} scope="edit" selected={p.selected === sh.id} scale={scale} slide={size} />}
             {sh.kind === 'text' && isFileGeom(sh) && p.selected === sh.id && <i className="sl-txt-sel" />}
             {sh.lost && p.editable && <button className="sl-lost" style={{ transform: `scale(${1 / (p.scale || 1)})` }} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onRelink?.(sh)}>Không tìm thấy {sh.lost.type === 'video' ? 'video' : 'âm thanh'}{sh.lost.file ? ` “${sh.lost.file}”` : ''}. Bấm để chọn lại tệp</button>}
@@ -455,16 +509,18 @@ export function SlideView(p: {
             })()}
             {sh.kind === 'keep' && !sh.kids && <span className="sl-shape-text keep-label">{sh.label ?? 'Đối tượng'}</span>}
             {badge(sh.id)}
-            {p.editable && p.selected === sh.id && !multi && editing !== sh.id && <>{handles(sh.id)}{sh.kind !== 'table' && sh.kind !== 'chart' && <i className="rot-h" title="Kéo để xoay (giữ Shift: từng 15°)" onMouseDown={(e) => rotDrag(e, sh)} />}</>}
+            {p.editable && p.selected === sh.id && !multi && editing !== sh.id && !isConn(sh) && <>{handles(sh.id)}{sh.kind !== 'table' && sh.kind !== 'chart' && <i className="rot-h" title="Kéo để xoay (giữ Shift: từng 15°)" onMouseDown={(e) => rotDrag(e, sh)} />}</>}
           </div>
         ), ...(['title', 'body', 'body2'] as const).filter((k) => phAfter(k) === sh.id).map((k) => { const ph = layout.ph.find((x) => x.type === k) ?? (s.phBox?.[k] ? { type: k, ...s.phBox[k]!, size: 18 } : undefined); return ph ? text(ph) : null; })])}
         {selPh && phFrame(selPh)}
+        {p.editable && !multi && (() => { const sh = s.shapes.find((x) => x.id === p.selected); return sh && isConn(sh) && !sh.hidden ? lineFrame(sh) : null; })()}
         {p.editable && multi && (() => { const b = unionBox(multi.flatMap((id) => { const k = boxOf(id); return k ? [outerBox(k)] : []; })); return Number.isFinite(b.x) ? <div className="multi-frame" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} /> : null; })()}
         {rubber && <div className="rubber" style={{ left: rubber.x, top: rubber.y, width: rubber.w, height: rubber.h }} />}
         {s.ink && s.ink.length > 0 && <InkLayer strokes={s.ink} size={size} />}
         {p.grid && <div className="sl-grid" />}
         {p.guides && <><div className="sl-guide v" style={{ left: size.w / 2 }} /><div className="sl-guide h" style={{ top: size.h / 2 }} /></>}
         {p.showComments && s.comments?.map((cm, i) => <button key={cm.id} className="sl-cmt" style={{ left: cm.x, top: cm.y }} title={`${cm.author}: ${cm.text}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onCommentClick?.(cm.id)}><MessageSquare size={12} /> {i + 1}</button>)}
+        {lineLayer}
         {p.overlay}
       </div>
     </div>

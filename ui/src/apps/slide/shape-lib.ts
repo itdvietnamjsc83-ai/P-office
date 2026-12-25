@@ -1,12 +1,15 @@
 /* Thư viện Hình khối (Chèn › Hình khối): tên, dạng PPTX, cỡ mặc định (px). Vẽ bằng đúng hình dạng sẽ ghi vào tệp. */
 import { prstPath } from './dml';
 
-export type LibShape = { name: string; prst: string; w: number; h: number; kind?: 'line'; head?: string; tail?: string };
+export type LibShape = { name: string; prst: string; w: number; h: number; kind?: 'line'; adj?: number[]; head?: string; tail?: string };
 const I = (name: string, prst: string, w = 160, h = 120): LibShape => ({ name, prst, w, h });
 export const SHAPE_LIB: { name: string; items: LibShape[] }[] = [
   { name: 'Đường kẻ', items: [
     { name: 'Đường thẳng', prst: 'line', kind: 'line', w: 200, h: 0 }, { name: 'Mũi tên', prst: 'line', kind: 'line', w: 200, h: 0, tail: 'triangle' },
     { name: 'Mũi tên hai đầu', prst: 'line', kind: 'line', w: 200, h: 0, head: 'triangle', tail: 'triangle' },
+    { name: 'Đường nối gấp khúc', prst: 'bentConnector3', kind: 'line', w: 180, h: 100, adj: [50000] }, { name: 'Đường nối gấp khúc có mũi tên', prst: 'bentConnector3', kind: 'line', w: 180, h: 100, adj: [50000], tail: 'triangle' },
+    { name: 'Đường nối gấp khúc hai đầu mũi tên', prst: 'bentConnector3', kind: 'line', w: 180, h: 100, adj: [50000], head: 'triangle', tail: 'triangle' },
+    { name: 'Đường nối cong', prst: 'curvedConnector3', kind: 'line', w: 180, h: 100, adj: [50000] }, { name: 'Đường nối cong có mũi tên', prst: 'curvedConnector3', kind: 'line', w: 180, h: 100, adj: [50000], tail: 'triangle' },
   ] },
   { name: 'Hình cơ bản', items: [
     I('Hình chữ nhật', 'rect'), I('Chữ nhật bo góc', 'roundRect'), I('Hình elip', 'ellipse'), I('Tam giác', 'triangle'), I('Tam giác vuông', 'rtTriangle'), I('Hình thoi', 'diamond', 140, 140), I('Hình bình hành', 'parallelogram'), I('Hình thang', 'trapezoid'),
@@ -28,6 +31,10 @@ export function shapeThumb(it: LibShape): string {
   const W = 24, H = 20;
   if (it.kind === 'line') {
     const a = (x: number, d: number) => `<path d="M${x + 4 * d},6 L${x},10 L${x + 4 * d},14" fill="none" stroke="currentColor" stroke-width="1.3"/>`;
+    if (it.prst !== 'line') {
+      const b = (x: number, y: number, d: number) => `<path d="M${x + 4 * d},${y - 3.5} L${x},${y} L${x + 4 * d},${y + 3.5}" fill="none" stroke="currentColor" stroke-width="1.3"/>`;
+      return `<svg viewBox="0 0 ${W} ${H}" width="24" height="20"><path transform="translate(2 4)" d="${prstPath(it.prst, 20, 12, it.adj).d}" fill="none" stroke="currentColor" stroke-width="1.3"/>${it.head ? b(2, 4, 1) : ''}${it.tail ? b(22, 16, -1) : ''}</svg>`;
+    }
     return `<svg viewBox="0 0 ${W} ${H}" width="24" height="20"><path d="M2,10 H22" stroke="currentColor" stroke-width="1.3"/>${it.head ? a(2, 1) : ''}${it.tail ? a(22, -1) : ''}</svg>`;
   }
   const k = Math.min(20 / it.w, 16 / it.h), w = it.w * k, h = it.h * k; const g = prstPath(it.prst, w, h);

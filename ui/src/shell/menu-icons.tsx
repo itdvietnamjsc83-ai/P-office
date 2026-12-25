@@ -494,7 +494,7 @@ const EXACT: Record<string, ReactNode> = {
   'Căn trái': L(AlignStartVertical), 'Căn giữa': L(AlignCenterVertical), 'Căn phải': L(AlignEndVertical), 'Căn trên': L(AlignStartHorizontal),
   'Căn giữa theo chiều dọc': L(AlignCenterHorizontal), 'Căn dưới': L(AlignEndHorizontal), 'Dàn đều theo chiều ngang': L(AlignHorizontalDistributeCenter),
   'Dàn đều theo chiều dọc': L(AlignVerticalDistributeCenter), 'Căn theo trang': alignToIcon('page'), 'Căn theo lề': alignToIcon('margin'), 'Căn các đối tượng đã chọn': alignToIcon('selected'),
-  'Nhóm': L(Group), 'Bỏ nhóm': L(Ungroup), 'Nhóm…': L(Group), 'Bỏ nhóm…': L(Ungroup), 'Tự động phân cấp': L(ListTree), 'Xóa phân cấp': L(Eraser), 'Xoay phải 90°': L(RotateCw), 'Xoay trái 90°': L(RotateCcw), 'Lật dọc': L(FlipVertical2), 'Lật ngang': L(FlipHorizontal2), 'Tùy chọn xoay khác…': L(Settings2),
+  'Nhóm': L(Group), 'Bỏ nhóm': L(Ungroup), 'Nhóm…': L(Group), 'Nhóm trường…': L(Group), 'Bỏ nhóm…': L(Ungroup), 'Tự động phân cấp': L(ListTree), 'Xóa phân cấp': L(Eraser), 'Xoay phải 90°': L(RotateCw), 'Xoay trái 90°': L(RotateCcw), 'Lật dọc': L(FlipVertical2), 'Lật ngang': L(FlipHorizontal2), 'Tùy chọn xoay khác…': L(Settings2),
   // tham chiếu
   'Tùy chỉnh mục lục…': tocIcon(3, 'pen'), 'Mục lục tự động – 3 cấp': tocIcon(3), 'Mục lục tự động – 2 cấp': tocIcon(2), 'Mục lục tự động – chỉ cấp 1': tocIcon(1),
   'Xóa mục lục': tocIcon(3, 'x'), 'Cập nhật mục lục': tocIcon(3, 'arrow'),

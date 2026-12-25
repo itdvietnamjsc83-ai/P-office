@@ -349,8 +349,18 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     }
     case 'line': case 'straightConnector1': return { d: `M0,0 L${w},${h}`, open: true };
     case 'bentConnector2': return { d: `M0,0 H${w} V${h}`, open: true };
-    case 'bentConnector3': case 'bentConnector4': case 'bentConnector5': { const x = (w * (adj[0] ?? 50000)) / 100000; return { d: `M0,0 H${f(x)} V${h} H${w}`, open: true }; }
-    case 'curvedConnector2': case 'curvedConnector3': case 'curvedConnector4': case 'curvedConnector5': return { d: `M0,0 C${f(w / 2)},0 ${f(w / 2)},${h} ${w},${h}`, open: true };
+    case 'bentConnector3': case 'bentConnector4': case 'bentConnector5': {
+      const x = (w * (adj[0] ?? 50000)) / 100000, y = (h * (adj[1] ?? 50000)) / 100000, x3 = (w * (adj[2] ?? 50000)) / 100000;
+      return { d: `M0,0 H${f(x)} ${prst === 'bentConnector3' ? `V${h} H${w}` : prst === 'bentConnector4' ? `V${f(y)} H${w} V${h}` : `V${f(y)} H${f(x3)} V${h} H${w}`}`, open: true };
+    }
+    case 'curvedConnector2': return { d: `M0,0 C${f(w / 2)},0 ${w},${f(h / 2)} ${w},${h}`, open: true };
+    case 'curvedConnector3': case 'curvedConnector4': case 'curvedConnector5': {
+      const c = (...p: number[]) => ' C' + p.map(f).join(','); const x = (w * (adj[0] ?? 50000)) / 100000, y = (h * (adj[1] ?? 50000)) / 100000, x3 = (w * (adj[2] ?? 50000)) / 100000;
+      if (prst === 'curvedConnector3') return { d: 'M0,0' + c(x / 2, 0, x, h / 4, x, h / 2) + c(x, h * 0.75, (w + x) / 2, h, w, h), open: true };
+      const y1 = y / 2, y5 = (h + y) / 2; const head = 'M0,0' + c(x / 2, 0, x, y1 / 2, x, y1);
+      if (prst === 'curvedConnector4') { const m = (w + x) / 2; return { d: head + c(x, (y1 + y) / 2, (x + m) / 2, y, m, y) + c((m + w) / 2, y, w, y5, w, h), open: true }; }
+      const m = (x + x3) / 2; return { d: head + c(x, (y1 + y) / 2, (x + m) / 2, y, m, y) + c((m + x3) / 2, y, x3, (y5 + y) / 2, x3, y5) + c(x3, (y5 + h) / 2, (x3 + w) / 2, h, w, h), open: true };
+    }
     case 'leftBracket': return { d: `M${w},0 Q0,0 0,${h * 0.1} V${h * 0.9} Q0,${h} ${w},${h}`, open: true };
     case 'rightBracket': return { d: `M0,0 Q${w},0 ${w},${h * 0.1} V${h * 0.9} Q${w},${h} 0,${h}`, open: true };
     case 'leftBrace': return { d: `M${w},0 Q${w / 2},0 ${w / 2},${h * 0.1} V${h * 0.4} Q${w / 2},${h / 2} 0,${h / 2} Q${w / 2},${h / 2} ${w / 2},${h * 0.6} V${h * 0.9} Q${w / 2},${h} ${w},${h}`, open: true };

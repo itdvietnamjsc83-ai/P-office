@@ -24,6 +24,9 @@ const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main', A_NS 
 /** a:txBody/p:txBody sinh từ Rich → phần tử DOM để thay vào XML gốc */
 const richEl = (doc: Document, xml: string): Element => doc.importNode(parseXml(xml.replace(/^<p:txBody/, `<p:txBody xmlns:p="${P_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}"`)).documentElement, true);
 /** vá XML gốc của hình: chỉ đổi phần người dùng đã sửa (vị trí, màu tô, màu viền, chữ, ẩn) – còn lại giữ nguyên */
+const geomKey = (prst: string, adj: number[] = []) => prst + '|' + adj.map((v) => Math.round(v)).join(',');
+/** hình dạng có sẵn kèm số chỉnh (adj1, adj2…) */
+const prstXml = (prst: string, adj: number[] = []) => `<a:prstGeom prst="${esc(prst)}">${adj.length ? `<a:avLst>${adj.map((v, i) => `<a:gd name="adj${i + 1}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst>` : '<a:avLst/>'}</a:prstGeom>`;
 function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w' | 'h') => number, resize: boolean, txBody: () => string | undefined): string {
   const o: unknown[] | undefined = sh.orig ? JSON.parse(sh.orig) : undefined;
   if (o && resize) o[0] = o[1] = o[2] = o[3] = null; // đổi khổ trang: 1 px ứng với số EMU khác, ghi lại toàn bộ khung
@@ -31,7 +34,9 @@ function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w'
   const fillCh = !!o && o[5] !== sh.fill, lineCh = !!o && o[6] !== sh.stroke;
   const textCh = !!o && (o[7] !== (sh.text ?? '') || o[8] !== (sh.rich ? richPrint(richFromPlain(sh.rich, sh.text ?? '')) : ''));
   const hidCh = !!sh.hidden !== /<p:cNvPr\b[^>]*\shidden="(1|true)"/.test(raw);
-  if (!boxCh && !fillCh && !lineCh && !textCh && !hidCh) return raw;
+  // đường nối đổi kiểu (thẳng, gấp khúc, cong) hoặc đổi chỗ gấp
+  const geomCh = sh.kind === 'line' && !sh.path && !!sh.prst && sh.prst !== 'custom' && geomKey(/<a:prstGeom\b[^>]*?\sprst="([^"]*)"/.exec(raw)?.[1] ?? '', Array.from(raw.matchAll(/<a:gd\b[^>]*?\sfmla="val (-?\d+)"/g)).map((m) => +m[1])) !== geomKey(sh.prst, sh.adj);
+  if (!boxCh && !fillCh && !lineCh && !textCh && !hidCh && !geomCh) return raw;
   const doc = parseXml(raw); const root = doc.documentElement;
   if (doc.getElementsByTagName('parsererror').length) return raw;
   const first = (el: Element | null, name: string) => (el ? Array.from(el.getElementsByTagNameNS('*', name))[0] ?? null : null);
@@ -47,6 +52,10 @@ function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w'
       if (sh.flipH) xf.setAttribute('flipH', '1'); else xf.removeAttribute('flipH');
       if (sh.flipV) xf.setAttribute('flipV', '1'); else xf.removeAttribute('flipV');
     }
+  }
+  if (geomCh && spPr) {
+    const old = kid(spPr, 'prstGeom') ?? kid(spPr, 'custGeom'); const g = doc.importNode(parseXml(prstXml(sh.prst!, sh.adj).replace('<a:prstGeom', `<a:prstGeom xmlns:a="${A_NS}"`)).documentElement, true);
+    if (old) spPr.replaceChild(g, old); else spPr.insertBefore(g, kid(spPr, 'xfrm')?.nextSibling ?? spPr.firstChild);
   }
   const FILL = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
   const solidEl = (c: string) => { const h = hex(c); if (!h || c === 'transparent') return doc.createElementNS(A_NS, 'a:noFill'); const sf = doc.createElementNS(A_NS, 'a:solidFill'); const v = doc.createElementNS(A_NS, 'a:srgbClr'); v.setAttribute('val', h); sf.appendChild(v); return sf; };
@@ -91,6 +100,7 @@ type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' |
   /** quan hệ gốc của các trang trong gói (để mang XML gốc sang trang khác); việc chép phần kèm theo (biểu đồ, sơ đồ) */
   /** hình vừa ghi lấy từ XML gốc (giữ số hiệu gốc) */
   isRaw: boolean;
+  /** trang đang ghi có đường nối bám hình */ hasGlue?: boolean;
   resize: boolean; /** 1 pt = ptPx px */ ptPx: number;
   relsOf: Map<string, Rel[]>; clone: (path: string) => string; imgs: Map<string, string> };
 
@@ -138,6 +148,7 @@ function shapeXml(c: Ctx, sh: Shape, id: number, slideRels: Rel[], nextRel: () =
   const name = esc(sh.name ?? `Hình ${id}`);
   let xml = shapeXmlInner(c, sh, id, name, slideRels, nextRel);
   if (!xml) return xml;
+  if (c.hasGlue) xml = xml.replace(/<p:cNvPr\b/, `<p:cNvPr poid="${esc(sh.id)}"`); // dấu tạm để tìm số hiệu của hình, bỏ khi ghi xong trang
   // đổi tên trong ngăn Chọn: hình giữ XML gốc cũng phải mang tên mới
   if (c.isRaw && sh.name !== undefined) xml = xml.replace(/(<p:cNvPr\b[^>]*?\sname=")([^"]*)(")/, (m, a: string, was: string, z: string) => (was === name || parseXml(`<x n="${was}"/>`).documentElement.getAttribute('n') === sh.name ? m : a + name + z));
   // liên kết không đổi so với tệp gốc (cùng trang đích dù số thứ tự đã khác) và hình giữ XML gốc: để nguyên
@@ -246,7 +257,7 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     const crop = sh.crop ? `<a:srcRect ${(['l', 't', 'r', 'b'] as const).map((k, i) => `${k}="${Math.round(sh.crop![i] * 100000)}"`).join(' ')}/>` : '';
     return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/>${crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm}<a:prstGeom prst="${esc(sh.prst && sh.prst !== 'custom' ? sh.prst : 'rect')}"><a:avLst/></a:prstGeom>${sh.stroke && sh.stroke !== 'transparent' ? lnXml(sh, (v) => c.emu(v, 'w')) : ''}</p:spPr></p:pic>`;
   }
-  if (sh.kind === 'line') return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm}${sh.path ? custGeomXml(sh.path) : `<a:prstGeom prst="${esc(sh.prst && sh.prst !== 'custom' ? sh.prst : 'line')}"><a:avLst/></a:prstGeom>`}${lnXml(sh, (v) => c.emu(v, 'w'))}</p:spPr></p:cxnSp>`;
+  if (sh.kind === 'line') return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm}${sh.path ? custGeomXml(sh.path) : prstXml(sh.prst && sh.prst !== 'custom' ? sh.prst : 'line', sh.adj)}${lnXml(sh, (v) => c.emu(v, 'w'))}</p:spPr></p:cxnSp>`;
   if (sh.kind === 'keep') return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:solidFill><a:srgbClr val="94A3B8"/></a:solidFill><a:prstDash val="dash"/></a:ln></p:spPr>${txBody(sh.label ?? 'Đối tượng', { size: 12, color: '#475569' })}</p:sp>`;
   const prst = sh.prst ?? KIND_PRST[sh.kind] ?? 'rect';
   const isText = sh.kind === 'text';
@@ -413,6 +424,34 @@ async function layoutPhOf(xml: string | undefined): Promise<LayoutPh> {
   }
   return out;
 }
+/** ghi hai đầu bám của đường nối (stCxn, endCxn) theo số hiệu cuối cùng của hình */
+function glueXml(shapes: Shape[], keys: string[], tree: string[], spid: Map<string, number>, renum: Map<string, Map<string, number>>): string[] {
+  const ids = new Map<string, number>(spid);
+  for (const xml of tree) for (const m of xml.matchAll(/<p:cNvPr\b[^>]*?\spoid="([^"]*)"[^>]*?\sid="(\d+)"/g)) if (!ids.has(m[1])) ids.set(m[1], +m[2]);
+  // hình con của nhóm giữ XML gốc: theo số hiệu gốc
+  const kidsOf = (top: string, l: Shape[]) => l.forEach((k) => { if (k.sp && !ids.has(k.id)) { const r = renum.get(top); const n = r ? r.get(k.sp) : +k.sp; if (n) ids.set(k.id, n); } if (k.kids) kidsOf(top, k.kids); });
+  shapes.forEach((x) => { if (x.kids) kidsOf(x.id, x.kids); });
+  const put = (xml: string, sh: Shape, top: boolean): string => {
+    if (sh.kids) return sh.kids.reduce((a, k) => put(a, k, false), xml);
+    if (sh.kind !== 'line') return xml;
+    const mark = xml.indexOf(` poid="${esc(sh.id)}"`); if (mark < 0 && !top) return xml;
+    const from = mark < 0 ? 0 : mark; const m = /<p:cNvCxnSpPr\b[^>]*?(?:\/>|>([\s\S]*?)<\/p:cNvCxnSpPr>)/.exec(xml.slice(from)); if (!m) return xml;
+    const was = m[1] ?? '', tag = (k: 'stCxn' | 'endCxn') => {
+      const g = k === 'stCxn' ? sh.cx?.st : sh.cx?.end; if (!g) return '';
+      if (g.id[0] === '#') return new RegExp(`<a:${k}\\b[^>]*/>`).exec(was)?.[0] ?? '';
+      const id = ids.get(g.id); if (!id) return '';
+      const o = new RegExp(`<a:${k}\\b[^>]*/>`).exec(was)?.[0];
+      return o && o.includes(` id="${id}"`) && o.includes(` idx="${g.idx}"`) ? o : `<a:${k} id="${id}" idx="${g.idx}"/>`;
+    };
+    const old = Array.from(was.matchAll(/<a:(?:stCxn|endCxn)\b[^>]*(?:\/>|>[\s\S]*?<\/a:(?:stCxn|endCxn)>)/g)).map((x) => x[0]).join(''), now = tag('stCxn') + tag('endCxn');
+    if (old === now) return xml;
+    const rest = was.replace(/<a:(?:stCxn|endCxn)\b[^>]*(?:\/>|>[\s\S]*?<\/a:(?:stCxn|endCxn)>)/g, ''); const lock = /^\s*<a:cxnSpLocks\b[^>]*(?:\/>|>[\s\S]*?<\/a:cxnSpLocks>)/.exec(rest)?.[0] ?? '';
+    const body = lock + now + rest.slice(lock.length); const i = from + m.index;
+    return xml.slice(0, i) + (body ? `<p:cNvCxnSpPr>${body}</p:cNvCxnSpPr>` : '<p:cNvCxnSpPr/>') + xml.slice(i + m[0].length);
+  };
+  const by = new Map(shapes.map((x) => [x.id, x]));
+  return tree.map((xml, i) => { const sh = by.get(keys[i]); return (sh ? put(xml, sh, true) : xml).replace(/(<p:cNvPr\b[^>]*?) poid="[^"]*"/g, '$1'); });
+}
 function slideXml(c: Ctx, s: SlideT, layout: Layout, lph: LayoutPh, slideRels: Rel[], nextRel: () => string, num: number): string {
   const m = c.m.master;
   let id = 1;
@@ -471,6 +510,8 @@ function slideXml(c: Ctx, s: SlideT, layout: Layout, lph: LayoutPh, slideRels: R
     if (hf.footer && hf.footerText.trim() && (lph.ftr || !c.m.keep)) foot('ftr', lph.ftr, `<a:r><a:rPr lang="vi-VN" sz="1200"/><a:t>${escT(hf.footerText)}</a:t></a:r>`, [330, 500, 300, 30]);
     if (hf.num && (lph.num || !c.m.keep)) foot('sldNum', lph.num, `<a:fld id="{8F1A4C2E-0C5B-4D7A-9E3F-2B6C1D0A5E71}" type="slidenum"><a:rPr lang="vi-VN" sz="1200"/><a:t>${num}</a:t></a:fld>`, [660, 500, 260, 30]);
   }
+  const anyGlue = (l: Shape[]): boolean => l.some((x) => !!x.cx || (!!x.kids && anyGlue(x.kids)));
+  c.hasGlue = anyGlue(s.shapes);
   for (const sh of s.shapes) {
     const sid = ++id;
     const x = shapeXml(c, sh, sid, slideRels, nextRel);
@@ -489,13 +530,21 @@ function slideXml(c: Ctx, s: SlideT, layout: Layout, lph: LayoutPh, slideRels: R
   let nextId = 2;
   const fresh = () => { while (used.has(nextId)) nextId++; used.add(nextId); return nextId; };
   const spid = new Map<string, number>();
-  const tree = items.map((it) => {
+  /** số hiệu mới của từng hình gốc, theo từng mục (mục được đánh số lại) */
+  const renum = new Map<string, Map<string, number>>();
+  const tree0 = items.map((it) => {
     let xml = it.xml;
-    if (!keepIds.has(it)) xml = xml.replace(ID_RE, (_m, a: string, _v: string, b: string) => a + fresh() + b);
+    if (!keepIds.has(it)) {
+      const to = new Map<string, number>(); renum.set(it.key, to);
+      xml = xml.replace(ID_RE, (_m, a: string, v: string, b: string) => { const n = fresh(); if (!to.has(v)) to.set(v, n); return a + n + b; });
+      // đường nối nằm trong nhóm gốc: trỏ theo số hiệu mới
+      if (it.raw) xml = xml.replace(/(<a:(?:stCxn|endCxn)\b[^>]*?\sid=")(\d+)(")/g, (m0, a: string, v: string, b: string) => (to.has(v) ? a + to.get(v) + b : m0));
+    }
     const first = ID_RE.exec(xml); ID_RE.lastIndex = 0;
     if (first) spid.set(it.key, +first[2]);
     return xml;
   });
+  const tree = c.hasGlue ? glueXml(s.shapes, items.map((it) => it.key), tree0, spid, renum) : tree0;
   // XML gốc của nền, chuyển tiếp, hiệu ứng: trang nhân bản thì mang quan hệ (ảnh nền, âm thanh) theo
   const own = (x: string | undefined) => (x ? rawFor(c, x, s.phFrom ?? s.part, slideRels, nextRel) : undefined);
   const bgRaw = own(s.bgRaw);

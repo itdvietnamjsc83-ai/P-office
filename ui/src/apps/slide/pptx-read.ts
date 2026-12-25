@@ -8,6 +8,7 @@ import { mediaSrc, readZip, zipBytes } from '../../shell/blobs';
 import { MIME, REL, at, atn, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
 import { newTransition, uid, type Anim, type AnimClass, type CellFmt, type Comment, type HF, type Layout, type LayoutKind, type Master, type Ph, type Rich, type Shape, type SlideSize, type SlideT, type Transition } from './model';
+import { resolveGlue } from './connect';
 import { loadTheme as loadDmlTheme, accentsOf, colorIn, fillElIn, fillOfEl, fillOfRef, fillColor, fillCss, lineOfEl, lineOfRef, shadowOf, shadowOfRef, adjOf, custPath, isKnownPrst, type DCtx, type Theme as DTheme } from './dml';
 import { readRich, plainOf, richPrint, type RichOpts } from './rich';
 import { BAR_NAME, LOGO_NAME } from './pptx-master';
@@ -114,6 +115,9 @@ function xfrmOf(el: Element | null): { x: number; y: number; w: number; h: numbe
 }
 const toCanvas = (c: Ctx, g: { x: number; y: number; w: number; h: number }) => ({ x: Math.round(px(c, g.x) + c.offX), y: Math.round(px(c, g.y) + c.offY), w: Math.max(1, Math.round(px(c, g.w))), h: Math.max(1, Math.round(px(c, g.h))) });
 
+/** khung đường nối: không làm tròn theo px, đường nằm ngang hoặc thẳng đứng có một cạnh bằng 0 */
+const lineBox = (c: Ctx, g: Box) => { const f = (v: number) => Math.round(v * 100) / 100; return { x: f(px(c, g.x) + c.offX), y: f(px(c, g.y) + c.offY), w: f(px(c, g.w)), h: f(px(c, g.h)) }; };
+
 /* ---------- placeholder của master/layout ---------- */
 function phDefs(c: Ctx, spTree: Element | null, inherit: PhDef[]): PhDef[] {
   const out: PhDef[] = [];
@@ -202,6 +206,16 @@ function mediaOfPic(c: Ctx, part: string, n: Element): Pick<Shape, 'media' | 'lo
 let keySeed = 0;
 const newKey = (c: Ctx) => { void c; return 'k' + ++keySeed; };
 function readGeom(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco = false): Shape | null {
+  const sh = readGeomInner(c, part, n, toBox, deco); if (!sh || deco) return sh;
+  // số hiệu hình và hai đầu bám của đường nối (đổi thành mã hình sau khi đọc hết trang)
+  const sp = at(n.getElementsByTagNameNS('*', 'cNvPr')[0], 'id'); if (sp) sh.sp = sp;
+  if (sh.kind === 'line') {
+    const cp = kid(kid(n, 'nvCxnSpPr'), 'cNvCxnSpPr'); const g = (k: string) => { const e = kid(cp, k); return e ? { id: '#' + (at(e, 'id') ?? ''), idx: atn(e, 'idx') ?? 0 } : undefined; };
+    const st = g('stCxn'), end = g('endCxn'); if (st || end) sh.cx = { ...(st ? { st } : {}), ...(end ? { end } : {}) };
+  }
+  return sh;
+}
+function readGeomInner(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box, deco: boolean): Shape | null {
   const ln = n.localName;
   const d = dctx(c, part);
   const cNvPr = n.getElementsByTagNameNS('*', 'cNvPr')[0]; const name = at(cNvPr, 'name') ?? '';
@@ -318,7 +332,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
       continue;
     }
     if (ln === 'sp' || ln === 'cxnSp' || ln === 'grpSp' || ln === 'pic') {
-      const sh = readGeom(c, part, n, (g) => toCanvas(c, g));
+      const sh = readGeom(c, part, n, (g) => (ln === 'cxnSp' ? lineBox(c, g) : toCanvas(c, g)));
       if (sh) {
         if (ln === 'sp' && sh.prst && sh.prst !== 'custom' && !isKnownPrst(sh.prst)) unsup(c, 'Hình dạng “' + sh.prst + '” (hiển thị gần đúng)');
         keepRaw(sh, n); s.shapes.push(sh); idMap.set(spid, sh.id); continue;
@@ -373,6 +387,11 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
     const hl = kid(cNvPr, 'hlinkClick'); if (!hl) continue;
     sh.href = hrefOf(hl, part, rels);
     if (sh.href) sh.hrefO = sh.href;
+  }
+  if (spTree.getElementsByTagNameNS('*', 'stCxn')[0] || spTree.getElementsByTagNameNS('*', 'endCxn')[0]) {
+    const bySp = new Map(idMap); const kidsIn = (l: Shape[]) => l.forEach((x) => { if (x.sp && !bySp.has(x.sp)) bySp.set(x.sp, x.id); if (x.kids) kidsIn(x.kids); }); kidsIn(s.shapes);
+    const box = (k: 'title' | 'body' | 'body2') => s.phBox?.[k] ?? layPh.find((x) => x.type === k);
+    s.shapes = resolveGlue(s.shapes, bySp, { title: box('title'), body: box('body'), body2: box('body2') });
   }
   c.shapeIds.set(part, idMap as unknown as string);
   return idMap;
