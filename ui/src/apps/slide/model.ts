@@ -64,6 +64,8 @@ export type Rich = {
 };
 
 export type CellFmt = { fill?: string; bd?: [string | undefined, string | undefined, string | undefined, string | undefined]; rich?: Rich; anchor?: 't' | 'ctr' | 'b'; mar?: [number, number, number, number]; span?: [number, number]; merged?: boolean };
+/** đầu đường nối bám vào hình id tại điểm nối thứ idx; u, v: vị trí riêng (tỷ lệ trong khung) khi tệp đặt lệch điểm chuẩn */
+export type Glue = { id: string; idx: number; u?: number; v?: number };
 export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep' | 'table' | 'chart';
 export type Shape = {
   id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string;
@@ -87,6 +89,8 @@ export type Shape = {
   /** đọc từ PowerPoint: chữ nhiều định dạng, tô chuyển sắc/ảnh, đường viền, bóng, hình tự vẽ, nhóm hình, cắt ảnh */
   rich?: Rich; fillX?: import('./dml').Fill; lineX?: import('./dml').Line | null; shadow?: string; adj?: number[]; path?: string;
   kids?: Shape[]; flipH?: boolean; flipV?: boolean; crop?: [number, number, number, number]; deco?: boolean;
+  /** đường nối: hình mà đầu/cuối đường đang bám; sp: số hiệu của hình trong tệp gốc */
+  cx?: { st?: Glue; end?: Glue }; sp?: string;
   /** phần trang chiếu chứa XML gốc (kobj) – XML có r:id chỉ dùng lại đúng trang đó */
   kpart?: string;
   /** video/âm thanh (Chèn › Video/Âm thanh): hình là ảnh bìa (src), tệp phương tiện và tùy chọn phát ở đây */

@@ -102,7 +102,8 @@ export function groupShapes(items: Shape[], id: string, name: string): Shape {
   const x = Math.round(b.x), y = Math.round(b.y);
   return { id, kind: 'keep', x, y, w: Math.round(b.w), h: Math.round(b.h), fill: 'transparent', stroke: 'transparent', label: '', name, kids: items.map((s) => ({ ...s, x: s.x - x, y: s.y - y, hidden: undefined })) };
 }
-export function ungroupShape(g: Shape): Shape[] {
+/** exact: giữ số lẻ của khung (đường nối luôn giữ số lẻ để đầu đường đúng điểm nối) */
+export function ungroupShape(g: Shape, exact = false): Shape[] {
   const a = rad(g.rot ?? 0), c = Math.cos(a), s = Math.sin(a);
   return (g.kids ?? []).map((k) => {
     let dx = k.x + k.w / 2 - g.w / 2, dy = k.y + k.h / 2 - g.h / 2, rot = k.rot ?? 0;
@@ -111,6 +112,7 @@ export function ungroupShape(g: Shape): Shape[] {
     if (g.flipV) { dy = -dy; rot = -rot; flipV = !flipV || undefined; }
     const cx = g.x + g.w / 2 + dx * c - dy * s, cy = g.y + g.h / 2 + dx * s + dy * c;
     const r = (((rot + (g.rot ?? 0)) % 360) + 360) % 360;
+    if (exact || k.kind === 'line') { const f = (v: number) => Math.round(v * 100) / 100; return { ...k, x: f(cx - k.w / 2), y: f(cy - k.h / 2), rot: r || undefined, flipH, flipV }; }
     return { ...k, x: Math.round(cx - k.w / 2), y: Math.round(cy - k.h / 2), w: Math.max(1, Math.round(k.w)), h: Math.max(1, Math.round(k.h)), rot: r || undefined, flipH, flipV };
   });
 }

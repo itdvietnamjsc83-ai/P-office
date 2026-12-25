@@ -8,6 +8,7 @@ import type { Pic, Place, SChart, SheetData, Stroke } from './model';
 import type { ChartSpec } from '../writer/chart';
 import { CHART_REL, CHART_URI, chartXml, readChartX, type ChartRefs } from '../ooxml/chart-xml';
 import { CW, RH } from './model';
+import { SLE, slicerFrame, type SlOut } from './slicer-xlsx';
 import { addr, parseAddr } from '../formula';
 
 export const EMU_PX = 9525;
@@ -15,6 +16,7 @@ const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 export const MIME_EXT: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff' };
+type Rect4 = { x: number; y: number; w: number; h: number };
 export const INK_NAME = 'P.Office Ink';
 
 /** Hình học lưới: px cộng dồn theo cột/hàng (lưới 100%, kể cả tiêu đề 40×24 không tính) */
@@ -40,9 +42,10 @@ const markerOf = (el: Element | null) => ({ col: atn(el, 'col') ?? +(kid(el, 'co
 
 /** Đọc phần vẽ của một trang tính → ảnh + đối tượng giữ nguyên; kèm danh sách nhãn chưa hỗ trợ */
 /** theme: bảng màu chủ đề (12 màu theo thứ tự lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink) – màu chuỗi biểu đồ không ghi riêng */
-export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData, theme?: string[]): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[] }> {
+export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData, theme?: string[], mySlicers?: { has(name: string): boolean }): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[]; slicers: (Rect4 & { name: string })[] }> {
+  const slicers: (Rect4 & { name: string })[] = [];
   const pics: Pic[] = []; const charts: SChart[] = []; const unsupported: string[] = [];
-  const f = zip.file(drawingPath); if (!f) return { pics, charts, unsupported };
+  const f = zip.file(drawingPath); if (!f) return { pics, charts, unsupported, slicers };
   const doc = parseXml(await f.async('string')).documentElement;
   const rels = readRels(await zip.file(relsPath(drawingPath))?.async('string'));
   const g = geomOf(sd);
@@ -58,6 +61,9 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       if (kind === 'twoCellAnchor') { const to = markerOf(kid(anc, 'to')); const p1 = g.toPx(to.col, to.colOff, to.row, to.rowOff); w = p1.x - x; h = p1.y - y; }
       else { const ext = kid(anc, 'ext'); w = (atn(ext, 'cx') ?? 0) / EMU_PX; h = (atn(ext, 'cy') ?? 0) / EMU_PX; }
     }
+    // slicer P.Office vận hành được: chỉ lấy vị trí; slicer khác giữ nguyên XML
+    const slc = kid(anc, 'AlternateContent')?.getElementsByTagNameNS(SLE, 'slicer')[0], slName = at(slc, 'name');
+    if (slName !== undefined && mySlicers?.has(slName)) { slicers.push({ name: slName, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }); continue; }
     const pic = kid(anc, 'pic');
     // ẩn trong Ngăn Chọn của Excel: cNvPr hidden="1"
     const cnv = anc.getElementsByTagNameNS('*', 'cNvPr')[0];
@@ -97,12 +103,13 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
     else if (sp) { label = kid(sp, 'txBody') ? 'Hộp văn bản / hình có chữ' : 'Hình vẽ'; }
     else if (grp) label = 'Nhóm hình';
     else if (cxn) label = 'Đường nối';
+    else if (slName !== undefined) label = `Slicer “${slName}”`;
     else if (alt) label = 'Nét vẽ / đối tượng mở rộng';
     const nm = at(anc.getElementsByTagNameNS('*', 'cNvPr')[0], 'name');
     pics.push({ ...base, ...hid, name: nm, raw: ser(anc), label });
-    unsupported.push(label);
+    unsupported.push(slName !== undefined ? 'Slicer' : label);
   }
-  return { pics, charts, unsupported };
+  return { pics, charts, unsupported, slicers };
 }
 
 /** Vẽ các nét tay ra PNG (chỉ khi có canvas – trình duyệt); trả null nếu không vẽ được */
@@ -126,7 +133,7 @@ export async function rasterInk(strokes: Stroke[]): Promise<{ png: Uint8Array; x
 export interface DrawingWrite { path: string; xml: string; rels: Rel[]; media: { path: string; data: Uint8Array }[]; charts: { path: string; xml: string }[]; /** phần biểu đồ gốc giữ nguyên nhưng vùng nguồn đã dời: tham chiếu cũ → mới */ reref: { path: string; map: Map<string, string> }[]; removeParts: string[] }
 
 /** Dựng XML phần vẽ từ ảnh/đối tượng của trang. origRels: quan hệ gốc của phần vẽ (giữ cho ảnh đã có và đối tượng raw). */
-export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string, nextChart: () => string = () => 'xl/charts/chart1.xml'): Promise<DrawingWrite | null> {
+export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string, nextChart: () => string = () => 'xl/charts/chart1.xml', slicers: SlOut[] = []): Promise<DrawingWrite | null> {
   const g = geomOf(sd);
   const rels: Rel[] = origRels.slice();
   const media: DrawingWrite['media'] = [];
@@ -182,6 +189,7 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
     charts.push({ path, xml: chartXml(ch.spec, '#3C81B5', ch.refs) });
     parts.push(`<xdr:twoCellAnchor${editAs(ch.place ?? 'two')}>${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.name || ch.spec.title || 'Biểu đồ ' + id)}"${ch.hidden ? ' hidden="1"' : ''}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
   }
+  for (const s of slicers) parts.push(`<xdr:twoCellAnchor editAs="oneCell">${anchorXml(s.q)}${slicerFrame(++id, s)}<xdr:clientData/></xdr:twoCellAnchor>`);
   if (sd.ink?.length) {
     const r = await rasterInk(sd.ink);
     if (r) { const rid = addMedia(`data:image/png;base64,${bytesToB64(r.png)}`); if (rid) parts.push(picXml({ x: r.x, y: r.y, w: r.w, h: r.h, name: INK_NAME }, rid)); }

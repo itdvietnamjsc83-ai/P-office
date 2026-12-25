@@ -11,7 +11,7 @@ import { xlsxNumCode } from '../numfmt';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
 import { protXml, readProt } from './protect';
-import { addr, canCalc, parseAddr, colName, shiftFormula, parseDate, XL_COLS, XL_ROWS } from '../formula';
+import { addr, canCalc, display, parseAddr, colName, shiftFormula, parseDate, XL_COLS, XL_ROWS } from '../formula';
 import { parseAreas } from './print';
 import { textLooksTyped } from './entry';
 import { fromXlfn, toXlfn } from './xlfn';
@@ -24,6 +24,7 @@ import type { Rel } from '../writer/docx-common';
 import type { Stroke, Slicer, SheetViewSt } from './model';
 import type { Pivot } from './pivot';
 import { PV_MARK, pivotXml } from './pivot-xlsx';
+import { CT_SLICER, CT_SLICER_CACHE, REL_SLICER, REL_SLICER_CACHE, dropMine, dropTabs, isSlicerName, planSlicers, pvCacheXml, scanSlicers, slicerExt, slicersXml, tblCacheXml } from './slicer-xlsx';
 import { SPARK_EXT_URI, readSparkGroups, sparkExtXml } from './sparkline';
 
 /* ---------- tiện ích XML ---------- */
@@ -386,7 +387,6 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
   // PivotTable do Excel tạo: hiển thị giá trị đã lưu, giữ nguyên khi lưu; PivotTable do P.Office ghi (dấu refreshedBy) đọc lại từ poffice.json
   for (const f of Object.keys(zip.files)) if (/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(f) && !((await text(f)) ?? '').includes(`refreshedBy="${PV_MARK}"`)) { unsupported.add('PivotTable'); break; }
-  if (Object.keys(zip.files).some((f) => /^xl\/slicers\//.test(f))) unsupported.add('Slicer');
   if (Object.keys(zip.files).some((f) => /^xl\/externalLinks\//.test(f))) unsupported.add('Liên kết ngoài');
   // người viết nhận xét luồng (xl/persons/person.xml)
   const persons = new Map<string, string>();
@@ -420,10 +420,11 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (n === '_xlnm.Print_Area' && lid !== undefined) printAreas[lid] = v;
     else if (n === '_xlnm.Print_Titles' && lid !== undefined) printTitles[lid] = v;
     // tên vùng riêng của một trang tính (localSheetId): khóa «Tên trang!Tên»
-    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1') names[(lid === undefined ? '' : (at(sheetsEl[lid], 'name') ?? '') + '!') + n] = fromXlfn(v.replace(/^=/, ''));
+    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1' && !isSlicerName(n, v)) names[(lid === undefined ? '' : (at(sheetsEl[lid], 'name') ?? '') + '!') + n] = fromXlfn(v.replace(/^=/, ''));
   });
 
   const cvSheets: Record<string, { sheets: Record<string, CvSnap>; raw: Record<string, string> }> = {};
+  const slPkg = await scanSlicers(zip, wbPath, sheetsEl.flatMap((e) => { const r = wbRels[e.getAttributeNS(R_NS, 'id') ?? at(e, 'r:id') ?? '']; return r ? [joinPath(wbPath, r.target)] : []; }), PV_MARK);
   const book: SheetData[] = [];
   for (let si = 0; si < sheetsEl.length; si++) {
     const sEl = sheetsEl[si];
@@ -585,11 +586,16 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
         const hide: Record<number, string[]> = {};
         kids(af, 'filterColumn').forEach((fc) => {
           const col = rect.c0 + (atn(fc, 'colId') ?? 0);
-          const shown = kids(kid(fc, 'filters'), 'filter').map((f) => at(f, 'val') ?? '');
-          if (shown.length) {
-            const all = new Set<string>();
-            for (let r = rect.r0 + 1; r <= rect.r1; r++) all.add(sd.cells[addr(r, col)]?.v ?? '');
-            hide[col] = Array.from(all).filter((v) => !shown.includes(v));
+          const fs = kid(fc, 'filters'), shown = new Set(kids(fs, 'filter').map((f) => at(f, 'val') ?? '')), dates = kids(fs, 'dateGroupItem').map((d) => ['year', 'month', 'day', 'hour', 'minute', 'second'].flatMap((k) => { const n = atn(d, k); return n === undefined ? [] : [n]; }));
+          if (at(fs, 'blank') === '1' || at(fs, 'blank') === 'true') shown.add('');
+          if (shown.size || dates.length) {
+            const hid = new Set<string>();
+            for (let r = rect.r0 + 1; r <= rect.r1; r++) {
+              const cell = sd.cells[addr(r, col)], t = filterText(cell); if (hid.has(t) || shown.has(t) || shown.has(cell?.v ?? '')) continue;
+              if (dates.length) { const p = dateParts(cell); if (p && dates.some((d) => d.every((n, i) => n === p[i]))) continue; }
+              hid.add(t);
+            }
+            hide[col] = Array.from(hid);
           } else if (fc.children.length) unsupported.add('Điều kiện lọc nâng cao');
         });
         sd.filter = { ...rect, hide };
@@ -689,7 +695,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       if (at(te, 'headerRowCount') === '0') { t.noHeader = true; t.hdr = kids(kid(te, 'tableColumns'), 'tableColumn').map((c) => at(c, 'name') ?? ''); }
       // nút lọc của bảng (trang tính giữ một bộ lọc: bảng đầu tiên có nút lọc)
       const taf = kid(te, 'autoFilter');
-      if (taf && !t.noHeader && !sd.filter) readFilter(taf);
+      const tfc = kids(taf, 'filterColumn'), noBtn = tfc.length > 0 && tfc.length === t.c1 - t.c0 + 1 && tfc.every((x) => !x.children.length && (at(x, 'hiddenButton') === '1' || at(x, 'hiddenButton') === 'true'));
+      if (taf && !t.noHeader && !sd.filter && !noBtn) readFilter(taf);
       (sd.tables ??= []).push(t);
     }
     // in ấn
@@ -742,7 +749,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (drEl) {
       const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
       const drRel = sRels[drid];
-      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
+      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined, slPkg?.mine.get(path)); dr.slicers.forEach(({ name, ...pos }) => (sd.slicers ??= []).push({ ...slPkg!.mine.get(path)!.get(name)!, ...pos })); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
     // ảnh nền trang tính (<picture r:id> → ảnh trong xl/media)
     { const pe = kid(ws, 'picture'); const rid = pe ? pe.getAttributeNS(R_NS, 'id') ?? at(pe, 'r:id') ?? '' : ''; const rel = rid ? sRels[rid] : undefined;
@@ -773,6 +780,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
+  // slicer đọc từ phần chuẩn mà PivotTable không còn mô hình (thiếu poffice.json): không vận hành được
+  { const pvs = new Set(book.flatMap((sd) => (sd.pivots ?? []).map((p) => p.name))); for (const sd of book) if (sd.slicers?.some((q) => q.pv && !pvs.has(q.pv))) { sd.slicers = sd.slicers.filter((q) => !q.pv || pvs.has(q.pv)); if (!sd.slicers.length) delete sd.slicers; } }
   // dạng xem tùy chỉnh: danh sách ở workbook.xml (customWorkbookViews), ảnh chụp đầy đủ của P.Office ở poffice.json
   let views: CustomView[] | undefined;
   {
@@ -1180,13 +1189,25 @@ export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguy
 
 /** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
 /** điều kiện lọc (giá trị đang ẩn) → các filterColumn của autoFilter */
+/** chữ đang hiện của ô: khóa so khớp của bộ lọc, giống chữ trong danh sách lọc và slicer của bảng */
+function filterText(c?: Cell): string {
+  if (!c) return ''; const v = c.v.startsWith('=') ? c.cv ?? '' : c.v; if (v === '' || !c.s?.fmt) return v.replace(/^'/, '');
+  return display({ names: [''], raw: () => v }, 0, 'A1', c.s.fmt).text;
+}
+/** ô ngày → [năm, tháng, ngày, giờ, phút, giây]; ô khác → null */
+function dateParts(c?: Cell): number[] | null {
+  if (!c || (c.s?.fmt ? !(/^date/i.test(c.s.fmt) || (/^c:/.test(c.s.fmt) && /[dy]/i.test(c.s.fmt.slice(2).replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')))) : c.v.startsWith('=') || c.v === '' || !isNaN(+c.v))) return null;
+  const v = c.v.startsWith('=') ? c.cv ?? '' : c.v, n = v === '' ? NaN : isNaN(+v) ? parseDate(v) ?? NaN : +v; if (!Number.isFinite(n)) return null;
+  const d = new Date(Math.round((n - 25569) * 86400) * 1000); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()];
+}
 function filterColsXml(sd: SheetData, f: NonNullable<SheetData['filter']>): string {
   const cols: string[] = [];
   Object.entries(f.hide).forEach(([c, hidden]) => {
     if (!hidden?.length) return;
-    const all = new Set<string>(); for (let r = f.r0 + 1; r <= f.r1; r++) all.add(sd.cells[addr(r, +c)]?.v ?? '');
-    const shown = Array.from(all).filter((v) => !hidden.includes(v));
-    cols.push(`<filterColumn colId="${+c - f.c0}"><filters${shown.includes('') ? ' blank="1"' : ''}>${shown.filter(Boolean).map((v) => `<filter val="${esc(v)}"/>`).join('')}</filters></filterColumn>`);
+    const hid = new Set(hidden), shown = new Set<string>(), dates = new Map<string, number[]>();
+    for (let r = f.r0 + 1; r <= f.r1; r++) { const cell = sd.cells[addr(r, +c)], t = filterText(cell); if (hid.has(t)) continue; const d = t ? dateParts(cell) : null; if (d) dates.set(d.slice(0, 3).join('-'), d); else shown.add(t); }
+    // ngày ghi theo dateGroupItem như Excel; mọi giá trị đều ẩn thì vẫn ghi bộ lọc rỗng
+    cols.push(`<filterColumn colId="${+c - f.c0}"><filters${shown.has('') ? ' blank="1"' : ''}>${[...shown].filter(Boolean).map((v) => `<filter val="${esc(v)}"/>`).join('')}${[...dates.values()].map((d) => `<dateGroupItem year="${d[0]}" month="${d[1]}" day="${d[2]}" dateTimeGrouping="day"/>`).join('')}</filters></filterColumn>`);
   });
   return cols.join('');
 }
@@ -1247,6 +1268,16 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   const personPath = personRelKey ? joinPath(wbPath, wbRels[personRelKey].target) : xlDir + 'persons/person.xml';
   { const px = await text(personPath); if (px) Array.from(parseXml(px).getElementsByTagNameNS('*', 'person')).forEach((e) => { const n = at(e, 'displayName'), id = at(e, 'id'); if (n && id && !personIds.has(n)) personIds.set(n, id); }); }
   const personsUsedBefore = personIds.size;
+  // --- slicer: gỡ các slicer P.Office vận hành được để ghi lại theo mô hình; slicer khác giữ nguyên
+  const slPkg = await scanSlicers(zip, wbPath, origSheets.flatMap((o) => (wbRels[o.rid] ? [joinPath(wbPath, wbRels[o.rid].target)] : [])), PV_MARK);
+  const slDrop = slPkg ? await dropMine(zip, slPkg, removeOverride) : { wb: new Set<string>(), sheets: new Map<string, Set<string>>() };
+  slDrop.wb.forEach((id) => delete wbRels[id]);
+  const pvSheet = new Map(book.flatMap((sd, i) => (sd.pivots ?? []).map((p) => [p.name, i] as const))), pvByName = new Map(book.flatMap((sd) => (sd.pivots ?? []).map((p) => [p.name, p] as const)));
+  const slCol = (sd: SheetData, q: Slicer) => { const t = tablesOf(sd).find((x) => x.name === q.tbl); if (!t) return null; for (let c = t.c0; c <= t.c1; c++) if (((t.noHeader ? t.hdr?.[c - t.c0] : sd.cells[addr(t.r0, c)]?.v) ?? '').replace(/^'/, '') === q.f) return { t, col: c - t.c0 + 1 }; return null; };
+  const slPlan = planSlicers(book, (q, i) => (q.pv ? !!pvByName.get(q.pv)?.cache.fields.includes(q.f) : !!slCol(book[i], q)), [...Object.keys(opts.names ?? {}), ...(slPkg?.caches ?? []).filter((c) => !c.mine).map((c) => c.name)], slPkg?.others ?? []);
+  const slFields = (pv: string) => [...new Set(slPlan.flat().filter((o) => o.q.pv === pv).map((o) => o.q.f))];
+  const slCaches = new Map<string, string>(); // tên bộ nhớ đệm slicer → XML
+  const slItems = new Map<string, { id: number; items: ReturnType<typeof pivotXml>['slicers'] }>();
   // --- PivotTable do P.Office ghi lần trước (dấu refreshedBy): gỡ hết để ghi lại theo mô hình; PivotTable của Excel giữ nguyên
   const pvDropped = new Set<string>(), pvDroppedRids = new Set<string>();
   for (const [rid, r] of Object.entries(wbRels)) {
@@ -1261,10 +1292,18 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const rr = readRels(await text(relsPath(f)));
     if (Object.values(rr).some((x) => x.type === REL('pivotCacheDefinition') && pvDropped.has(joinPath(f, x.target)))) { zip.remove(f); zip.remove(relsPath(f)); removeOverride(f); pvDropped.add(f); }
   }
+  // số thứ tự của phần vừa gỡ được dùng lại: lưu nhiều lần ra cùng tên phần
+  takenPaths.clear(); Object.keys(zip.files).forEach((f) => takenPaths.add(f));
   const origCaches = origWb ? kids(kid(origWb, 'pivotCaches'), 'pivotCache').filter((k) => !pvDroppedRids.has(k.getAttributeNS(R_NS, 'id') ?? at(k, 'r:id') ?? '')) : [];
+  // mã bộ nhớ đệm cho slicer (x14): khác 0 và không trùng mã của bộ nhớ đệm Excel
+  const usedPvIds = new Set<number>(); for (const f of Object.keys(zip.files)) if (/pivotCacheDefinition[^/]*\.xml$/.test(f)) { const id = /\spivotCacheId="(\d+)"/.exec((await text(f)) ?? '')?.[1]; if (id) usedPvIds.add(+id); }
+  const newPvId = () => { let i = 1; while (usedPvIds.has(i)) i++; usedPvIds.add(i); return i; };
   let nextCacheId = Math.max(0, ...origCaches.map((k) => atn(k, 'cacheId') ?? 0)) + 1;
   const pivotCacheLines = origCaches.map(ser);
   Object.keys(zip.files).forEach((f) => { const m = /xl\/comments(\d+)\.xml$/.exec(f); if (m) commentsN = Math.max(commentsN, +m[1]); const t = /xl\/tables\/table(\d+)\.xml$/.exec(f); if (t) tableN = Math.max(tableN, +t[1]); });
+  // mã bảng của tệp gốc: nơi khác (slicer, truy vấn) trỏ tới bảng theo mã này
+  const tableIds = new Map<string, number>();
+  for (const f of Object.keys(zip.files)) if (/xl\/tables\/[^/]+\.xml$/.test(f)) { const id = +(/<(?:\w+:)?table\b[^>]*?\sid="(\d+)"/.exec((await text(f)) ?? '')?.[1] ?? 0); if (id) { tableIds.set(f, id); tableN = Math.max(tableN, id); } }
 
   for (let si = 0; si < book.length; si++) {
     const sd = book[si];
@@ -1281,6 +1320,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const sRels = readRels(await text(sRelsPath));
     let nextSRid = Math.max(0, ...Object.keys(sRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;
     Object.keys(sRels).forEach((k) => { if (sRels[k].type === REL('pivotTable') && pvDropped.has(joinPath(path, sRels[k].target))) delete sRels[k]; });
+    slDrop.sheets.get(path)?.forEach((id) => delete sRels[id]);
     // bỏ các quan hệ liên kết cũ (sẽ ghi lại)
     for (const [k, r] of Object.entries(sRels)) if (r.type === REL('hyperlink')) delete sRels[k];
     const parts: Record<string, string> = {};
@@ -1507,7 +1547,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const ids: string[] = [];
       tbls.forEach((t, i) => {
         let tPath: string, tid: number, id: string;
-        if (tRelIds[i]) { id = tRelIds[i]; tPath = joinPath(path, sRels[id].target); tid = +(/table(\d+)\.xml$/.exec(tPath)?.[1] ?? ++tableN); }
+        if (tRelIds[i]) { id = tRelIds[i]; tPath = joinPath(path, sRels[id].target); tid = tableIds.get(tPath) ?? ++tableN; }
         else { tid = ++tableN; tPath = `${xlDir}tables/table${tid}.xml`; id = `rId${nextSRid++}`; sRels[id] = { type: REL('table'), target: relTarget(path, tPath) }; }
         ids.push(id);
         const seen = new Set<string>(); const colsT: string[] = [];
@@ -1519,7 +1559,10 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         const name = (t.name ?? `Bang${tid}`).replace(/[^\p{L}\p{N}_.]/gu, '_');
         const st = t.style === undefined ? 'TableStyleMedium2' : t.style;
         // nút lọc của bảng: chỉ khi bảng đang giữ bộ lọc (Thiết kế bảng › Nút lọc), kèm điều kiện lọc
-        const af = ownsFilter(t, sd.filter) ? `<autoFilter ref="${refOf(filterRectOf(t))}">${filterColsXml(sd, sd.filter!)}</autoFilter>` : '';
+        // bảng có slicer mà tắt nút lọc: Excel cần autoFilter, các nút để ẩn
+        const mySl = slPlan[si].filter((o) => o.q.tbl && o.q.tbl === t.name);
+        const af = ownsFilter(t, sd.filter) ? `<autoFilter ref="${refOf(filterRectOf(t))}">${filterColsXml(sd, sd.filter!)}</autoFilter>` : mySl.length && !t.noHeader ? `<autoFilter ref="${refOf(filterRectOf(t))}">${colsT.map((_, k) => `<filterColumn colId="${k}" hiddenButton="1"/>`).join('')}</autoFilter>` : '';
+        mySl.forEach((o) => slCaches.set(o.cache, tblCacheXml(o.cache, o.q.f, tid, slCol(sd, o.q)!.col)));
         const info = `<tableStyleInfo${st ? ` name="${esc(st)}"` : ''} showFirstColumn="${t.firstCol ? 1 : 0}" showLastColumn="${t.lastCol ? 1 : 0}" showRowStripes="${t.banded === false ? 0 : 1}" showColumnStripes="${t.bandCols ? 1 : 0}"/>`;
         put(tPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${tid}" name="${esc(name)}" displayName="${esc(name)}" ref="${refOf(t)}"${t.noHeader ? ' headerRowCount="0"' : ''}${t.total ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>${af}<tableColumns count="${colsT.length}">${colsT.join('')}</tableColumns>${info}</table>`);
         ensureOverride(tPath, CT.table);
@@ -1531,7 +1574,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     // --- PivotTable: pivotTable + pivotCacheDefinition + pivotCacheRecords (Excel làm mới khi mở)
     for (const pv of sd.pivots ?? []) {
       const cid = nextCacheId++;
-      const x = pivotXml(pv, cid);
+      const slF = slFields(pv.name), pcId = slF.length ? newPvId() : 0;
+      const x = pivotXml(pv, cid, { fields: slF, id: pcId }); slItems.set(pv.name, { id: pcId, items: x.slicers });
       const tPath = freshPath(xlDir + 'pivotTables/', 'pivotTable', 'xml');
       const cPath = freshPath(xlDir + 'pivotCache/', 'pivotCacheDefinition', 'xml');
       const rPath = freshPath(xlDir + 'pivotCache/', 'pivotCacheRecords', 'xml');
@@ -1547,7 +1591,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const dRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('drawing'));
     const dPath = dRelId ? joinPath(path, sRels[dRelId].target) : freshPath(xlDir + 'drawings/', 'drawing', 'xml');
     const dRelsOrig: Rel[] = dRelId ? Object.entries(readRels(await text(relsPath(dPath)))).map(([id, r]) => ({ id, type: r.type, target: r.target })) : [];
-    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext), () => freshPath(xlDir + 'charts/', 'chart', 'xml'));
+    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext), () => freshPath(xlDir + 'charts/', 'chart', 'xml'), slPlan[si]);
     if (built) {
       put(dPath, built.xml); put(relsPath(dPath), drawingRelsXml(built.rels)); ensureOverride(dPath, CT.drawing);
       built.charts.forEach((c) => { put(c.path, c.xml); ensureOverride(c.path, CHART_CT); });
@@ -1569,6 +1613,14 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         if (/<(\w+:)?ext\b/.test(x)) preserved.extLst = [x]; else delete preserved.extLst;
       } else if (ext) parts.extLst = parts.extLst ? parts.extLst.replace('</extLst>', ext + '</extLst>') : `<extLst>${ext}</extLst>`;
     }
+    // --- slicer của trang tính: mỗi loại nguồn (PivotTable, bảng) một phần slicers
+    {
+      const add = (list: typeof slPlan[0]) => { if (!list.length) return []; const p = freshPath(xlDir + 'slicers/', 'slicer', 'xml'), id = `rId${nextSRid++}`; put(p, slicersXml(list)); ensureOverride(p, CT_SLICER); sRels[id] = { type: REL_SLICER, target: relTarget(path, p) }; return [id]; };
+      const a = add(slPlan[si].filter((o) => o.q.pv)), b = add(slPlan[si].filter((o) => !o.q.pv)), dropped = slDrop.sheets.get(path);
+      if (a.length || b.length || dropped?.size) {
+        const x = slicerExt('sheet', preserved.extLst?.[0] ?? parts.extLst, dropped ?? new Set(), a, b); delete preserved.extLst; delete parts.extLst; if (x) parts.extLst = x;
+      }
+    }
     for (const name of SHEET_ORDER) { if (parts[name]) chunks.push(parts[name]); if (preserved[name]) chunks.push(...preserved[name]); }
     const nsAttrs = origWs ? Array.from(origWs.attributes).map((a) => ` ${a.name}="${esc(a.value)}"`).join('') : ` xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R_NS}"`;
     const nsFix = /xmlns:r=/.test(nsAttrs) ? nsAttrs : nsAttrs + ` xmlns:r="${R_NS}"`;
@@ -1584,6 +1636,21 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   else if (personRelKey) { zip.remove(personPath); removeOverride(personPath); delete wbRels[personRelKey]; }
   // --- xóa trang tính gốc không còn
   for (const o of origSheets) if (!usedOrig.has(o.rid) && wbRels[o.rid]) { const p = joinPath(wbPath, wbRels[o.rid].target); zip.remove(p); zip.remove(relsPath(p)); removeOverride(p); delete wbRels[o.rid]; }
+  // --- bộ nhớ đệm của slicer, khai ở workbook.xml (extLst) và tên Slicer_* (#N/A) như Excel
+  const slRidsPv: string[] = [], slRidsTbl: string[] = [], slDropped = new Set(slDrop.wb);
+  for (const o of slPlan.flat()) if (o.q.pv && !slCaches.has(o.cache)) { const it = slItems.get(o.q.pv)!; slCaches.set(o.cache, pvCacheXml(o.cache, o.q.f, sheetIdByName.get(book[pvSheet.get(o.q.pv)!].name)!, o.q.pv, it.id, it.items.get(o.q.f)!)); }
+  for (const [name, xml] of slCaches) {
+    const p = freshPath(xlDir + 'slicerCaches/', 'slicerCache', 'xml'), id = `rId${nextRid++}`; put(p, xml); ensureOverride(p, CT_SLICER_CACHE);
+    wbRels[id] = { type: REL_SLICER_CACHE, target: relTarget(wbPath, p) }; (xml.includes('tableSlicerCache') ? slRidsTbl : slRidsPv).push(id);
+    definedNames.push(`<definedName name="${esc(name)}">#N/A</definedName>`);
+  }
+  for (const c of slPkg?.caches ?? []) {
+    if (c.mine) continue;
+    // slicer giữ nguyên: trang tính chứa nó hoặc chứa PivotTable đã xóa thì gỡ phần trỏ tới
+    const sheetIds = new Set(sheetIdByName.values()), alive = c.users.some(([sp]) => zip.file(sp)) || !c.users.length;
+    if (alive) { const x = await text(c.path); if (x) put(c.path, dropTabs(x, (id) => sheetIds.has(id))); definedNames.push(`<definedName name="${esc(c.name)}">#N/A</definedName>`); }
+    else { zip.remove(c.path); removeOverride(c.path); delete wbRels[c.rid]; slDropped.add(c.rid); }
+  }
   // --- siêu dữ liệu riêng P.Office (nét vẽ tay, hộp kiểm)
   const metaSheets: Record<string, SheetMeta> = {};
   for (const sd of book) {
@@ -1622,6 +1689,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   });
   const wbParts: string[] = [];
   const origWbKids = origWb ? Array.from(origWb.children) : [];
+  const wbExt0 = origWbKids.find((k) => k.localName === 'extLst'), wbExt = slRidsPv.length || slRidsTbl.length || slDropped.size ? slicerExt('book', wbExt0 && ser(wbExt0), slDropped, slRidsPv, slRidsTbl) : wbExt0 && ser(wbExt0);
   const WB_ORDER = ['fileVersion', 'fileSharing', 'workbookPr', 'workbookProtection', 'bookViews', 'sheets', 'functionGroups', 'externalReferences', 'definedNames', 'calcPr', 'oleSize', 'customWorkbookViews', 'pivotCaches', 'smartTagPr', 'smartTagTypes', 'webPublishing', 'fileRecoveryPr', 'webPublishObjects', 'extLst'];
   for (const name of WB_ORDER) {
     if (name === 'sheets') wbParts.push(`<sheets>${sheetLines.join('')}</sheets>`);
@@ -1634,6 +1702,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     else if (name === 'pivotCaches') { if (pivotCacheLines.length) wbParts.push(`<pivotCaches>${pivotCacheLines.join('')}</pivotCaches>`); }
     else if (name === 'customWorkbookViews' && opts.views) { if (opts.views.length) wbParts.push(`<customWorkbookViews>${opts.views.map((v) => `<customWorkbookView name="${esc(v.name)}" guid="${esc(v.guid)}"${v.print ? '' : ' includePrintSettings="0"'}${v.hidden ? '' : ' includeHiddenRowCol="0"'} maximized="1" windowWidth="1440" windowHeight="800" activeSheetId="${sheetIdByName.get(v.active) ?? sheetIdByName.values().next().value ?? 1}"/>`).join('')}</customWorkbookViews>`); }
+    else if (name === 'extLst') { if (wbExt) wbParts.push(wbExt); }
     else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
     else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));
   }

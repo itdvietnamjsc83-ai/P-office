@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Filter, FilterX, ListChecks, Sigma, X } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
 import { PickBar, RefInput, refFromSel, type Pick } from './cf-dialogs';
+import { PV_UNITS, autoGroup, autoRange, dmy, groupKind, groupOf, parseDmy, type PvGroup, type PvUnit } from './pivot-group';
 import { BLANK, PV_FNS, PV_SHOWS, defaultFn, fieldItems, inUse, itemId, valName, type Pivot, type PvFn, type PvShow, type PvVal } from './pivot';
 
 export type PvArea = 'filters' | 'cols' | 'rows' | 'vals';
@@ -113,6 +114,56 @@ export function ItemFilterDialog(p: { pv: Pivot; f: string; label: (v: string | 
   );
 }
 
+/** Nhóm trường: trường ngày theo Giây…Năm (chọn nhiều mức), trường số theo khoảng đều */
+export function GroupDialog(p: { pv: Pivot; f: string; onClose: () => void; onOk: (g: Omit<PvGroup, 'names'>) => void }) {
+  const c = p.pv.cache, cur = groupOf(c, p.f)?.g, f = cur?.f ?? p.f, date = groupKind(c, f) === 'date';
+  const auto = useMemo(() => autoRange(c, f), [c, f]);
+  const show = (n: number) => (date ? dmy(n) : String(+n.toPrecision(12)).replace('.', ','));
+  const read = (s: string) => { if (date) return parseDmy(s); const n = Number(s.trim().replace(/\s/g, '').replace(',', '.')); return s.trim() && isFinite(n) ? n : null; };
+  const [a0, setA0] = useState(cur ? !!cur.autoStart : true), [a1, setA1] = useState(cur ? !!cur.autoEnd : true);
+  const [start, setStart] = useState(show(cur?.start ?? auto.start)), [end, setEnd] = useState(show(cur?.end ?? auto.end));
+  const [units, setUnits] = useState<PvUnit[]>(cur?.units ?? ['months']);
+  const [days, setDays] = useState(cur?.days ?? 1);
+  const span = auto.end - auto.start, [by, setBy] = useState(String(cur?.by ?? (span > 0 ? 10 ** Math.max(0, Math.floor(Math.log10(span))) : 1)).replace('.', ','));
+  const [err, setErr] = useState('');
+  const onlyDays = units.length === 1 && units[0] === 'days';
+  const ok = () => {
+    const s = a0 ? auto.start : read(start), e = a1 ? auto.end : read(end);
+    if (s === null || e === null) return setErr(date ? 'Hãy nhập ngày theo dạng ngày/tháng/năm, ví dụ 01/01/2026.' : 'Hãy nhập số hợp lệ.');
+    if (s > e) return setErr('Mốc bắt đầu phải trước mốc kết thúc.');
+    const m = { f, start: s, end: e, ...(a0 ? { autoStart: true } : {}), ...(a1 ? { autoEnd: true } : {}) };
+    if (date) { if (!units.length) return setErr('Hãy chọn ít nhất một mức nhóm.'); return p.onOk({ ...m, units, ...(onlyDays && days > 1 ? { days } : {}) }); }
+    const n = read(by); if (n === null || n <= 0) return setErr('Khoảng cách phải lớn hơn 0.');
+    if ((e - s) / n > 30000) return setErr('Khoảng cách quá nhỏ, báo cáo sẽ có quá nhiều nhóm.');
+    p.onOk({ ...m, by: n });
+  };
+  const edge = (label: string, on: boolean, setOn: (v: boolean) => void, v: string, setV: (v: string) => void, dv: number) => (
+    <div className="row gap">
+      <label className="chk"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); if (e.target.checked) setV(show(dv)); setErr(''); }} />{label}:</label>
+      <input aria-label={label} value={v} onChange={(e) => { setV(e.target.value); setOn(false); setErr(''); }} style={{ marginLeft: 'auto', width: 130 }} />
+    </div>
+  );
+  return (
+    <Dialog title="Nhóm trường" width={330} onClose={p.onClose} footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
+      <div className="tbl-dlg" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); ok(); } }}>
+        <div>Trường: <b>{f}</b></div>
+        <fieldset className="radio-col"><legend>Tự động</legend>
+          {edge('Bắt đầu từ', a0, setA0, start, setStart, auto.start)}
+          {edge('Kết thúc ở', a1, setA1, end, setEnd, auto.end)}
+        </fieldset>
+        {date ? (<>
+          <div>Nhóm theo (chọn được nhiều mức):</div>
+          <div role="listbox" aria-label="Nhóm theo" aria-multiselectable="true" style={{ border: '1px solid var(--line)', borderRadius: 4, padding: '4px 6px' }}>
+            {PV_UNITS.map(([u, l]) => <label key={u} className="chk"><input type="checkbox" checked={units.includes(u)} onChange={() => { setErr(''); setUnits((x) => (x.includes(u) ? x.filter((y) => y !== u) : [...x, u])); }} />{l}</label>)}
+          </div>
+          <label className="row gap">Số ngày mỗi nhóm:<input type="number" min={1} max={3660} aria-label="Số ngày mỗi nhóm" disabled={!onlyDays} value={days} onChange={(e) => setDays(Math.max(1, Math.round(+e.target.value) || 1))} style={{ marginLeft: 'auto', width: 70 }} /></label>
+        </>) : <label className="row gap">Khoảng cách:<input aria-label="Khoảng cách" value={by} onChange={(e) => { setBy(e.target.value); setErr(''); }} style={{ marginLeft: 'auto', width: 130 }} /></label>}
+        {err && <div className="err-text" role="alert">{err}</div>}
+      </div>
+    </Dialog>
+  );
+}
+
 /** Tùy chọn PivotTable: tên, tổng cuối, tiêu đề trường */
 export function PivotOptionsDialog(p: { pv: Pivot; taken: string[]; onClose: () => void; onOk: (x: { name: string; grandRow: boolean; grandCol: boolean; headers: boolean }) => void }) {
   const [name, setName] = useState(p.pv.name);
@@ -159,6 +210,7 @@ export function PivotFieldPane(p: {
   onClose: () => void;
   onValueSettings: (i: number) => void;
   onItems: (f: string, area: PvArea | null) => void;
+  onGroup: (f: string) => void; onUngroup: (f: string) => void;
   menu: (x: number, y: number, items: { label?: string; onClick?: () => void; sep?: boolean; disabled?: boolean; checked?: boolean }[]) => void;
 }) {
   const { pv } = p;
@@ -179,6 +231,7 @@ export function PivotFieldPane(p: {
     let item = { f: d.f } as { f: string; sort?: 'asc' | 'desc' };
     (['rows', 'cols', 'filters'] as const).forEach((a) => { const k = x[a].findIndex((y) => y.f === d.f); if (k >= 0) { if (a === d.from) item = x[a][k]; x[a].splice(k, 1); if (a === to && at !== undefined && k < at) at--; } });
     x[to].splice(Math.min(at ?? x[to].length, x[to].length), 0, item);
+    if (to !== 'filters' && d.from !== 'rows' && d.from !== 'cols') autoGroup(x, d.f); // trường ngày mới đưa vào Hàng/Cột: tự nhóm
   });
   const remove = (area: PvArea, i: number) => p.onEdit((x) => { if (area === 'vals') x.vals.splice(i, 1); else x[area].splice(i, 1); });
   const chipMenu = (e: React.MouseEvent, area: PvArea, i: number, f: string) => {
@@ -222,7 +275,7 @@ export function PivotFieldPane(p: {
           const on = inUse(pv, f), flt = !!pv.hide?.[f]?.length;
           return (
             <div key={f} className="pv-field" draggable onDragStart={(e) => start(e, { f, from: null, i: -1 })}>
-              <label className="chk"><input type="checkbox" aria-label={f} checked={on} onChange={() => p.onEdit((x) => { if (inUse(x, f)) { x.rows = x.rows.filter((y) => y.f !== f); x.cols = x.cols.filter((y) => y.f !== f); x.filters = x.filters.filter((y) => y.f !== f); x.vals = x.vals.filter((y) => y.f !== f); } else if (defaultFn(x.cache, f) === 'sum') x.vals.push({ f, fn: 'sum' }); else x.rows.push({ f }); })} />{f}</label>
+              <label className="chk"><input type="checkbox" aria-label={f} checked={on} onChange={() => p.onEdit((x) => { if (inUse(x, f)) { x.rows = x.rows.filter((y) => y.f !== f); x.cols = x.cols.filter((y) => y.f !== f); x.filters = x.filters.filter((y) => y.f !== f); x.vals = x.vals.filter((y) => y.f !== f); } else if (defaultFn(x.cache, f) === 'sum') x.vals.push({ f, fn: 'sum' }); else { x.rows.push({ f }); autoGroup(x, f); } })} />{f}</label>
               {flt && <Filter size={12} className="muted" aria-label="Đang lọc" />}
               <button className="icon-btn pv-fbtn" aria-label={`Tùy chọn trường ${f}`} onClick={(e) => {
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -230,6 +283,8 @@ export function PivotFieldPane(p: {
                   ...(['filters', 'rows', 'cols', 'vals'] as PvArea[]).map((a) => ({ label: `Thêm vào ${AREA_LABEL[a]}`, onClick: () => moveTo({ f, from: (['rows', 'cols', 'filters'] as const).find((z) => pv[z].some((y) => y.f === f)) ?? null, i: -1 }, a) })),
                   { sep: true },
                   { label: 'Lọc và sắp xếp mục…', onClick: () => p.onItems(f, (['rows', 'cols', 'filters'] as const).find((z) => pv[z].some((y) => y.f === f)) ?? null) },
+                  { label: 'Nhóm trường…', disabled: !groupKind(pv.cache, f), onClick: () => p.onGroup(f) },
+                  { label: 'Bỏ nhóm', disabled: !groupOf(pv.cache, f), onClick: () => p.onUngroup(f) },
                   { label: `Xóa bộ lọc khỏi “${f}”`, disabled: !flt, onClick: () => p.onEdit((x) => { if (x.hide) delete x.hide[f]; }) },
                 ]);
               }}><ChevronDown size={12} /></button>

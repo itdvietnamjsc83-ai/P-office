@@ -36,7 +36,7 @@ import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { ActiveDocCtx, useActiveRef } from '../shell/docs';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
-import { adoptBlobs, blobsIn, dropBlobs, inlineBlobs, type SharedBlob } from '../shell/blobs';
+import { adoptBlobs, blobsIn, breathe, dropBlobs, inlineBlobs, type SharedBlob } from '../shell/blobs';
 import { FT, OPEN_TYPES, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { runPrint, type PrintJob } from '../shell/print';
 import type { PageMeta, PrintOpts } from '../shell/print-opts';
@@ -276,6 +276,18 @@ const FTR_PRESETS: { name: string; s: Slots; st: HF['fs']; ic: Parameters<typeof
 
 /** Mẫu đầu/chân trang người dùng tự thiết kế (lưu trên máy) */
 type HfTpl = { name: string; part: 'hdr' | 'ftr'; s: Slots; st: HF['hs'] };
+/** Các khối cấp cao nằm quanh khoảng dọc y0–y1 (tọa độ màn hình): khối xếp từ trên xuống nên dò nhị phân, không đo cả nghìn khối mỗi lần gõ.
+    Chừa biên 40 khối mỗi đầu cho khối nổi hoặc kéo lên chồng khối trước; khối ẩn không có vị trí thì lấy khối hiện kế tiếp. */
+const childrenNear = (ed: HTMLElement, y0: number, y1: number): HTMLElement[] => {
+  const l = Array.from(ed.children) as HTMLElement[], n = l.length;
+  /** khối hiện đầu tiên từ i trở đi có chân (hoặc đỉnh) vượt qua y */
+  const find = (y: number, edge: 'top' | 'bottom') => {
+    let a = 0, b = n;
+    while (a < b) { const m = (a + b) >> 1; let k = m, r = l[k].getBoundingClientRect(); while (!r.height && k + 1 < b) r = l[++k].getBoundingClientRect(); if (r.height && r[edge] < y) a = k + 1; else b = m; }
+    return a;
+  };
+  return l.slice(Math.max(0, find(y0, 'bottom') - 40), Math.min(n, find(y1, 'top') + 40));
+};
 /** số khối cấp cao từ đó trở lên thì vạch khung đoạn chỉ kẻ quanh vùng đang xem (drawBounds) */
 const BND_ALL = 400;
 const HF_TPL_KEY = 'poffice.writer.hfTemplates';
@@ -970,7 +982,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const paged = view === 'print';
   /** mép trên vùng chữ trang đầu tiên trong .body-flow = gốc tọa độ của .body-ed */
   const edTop = paged ? effTop(0) : mt;
-  const pal = { c: accents };
+  const pal = useMemo(() => ({ c: accents }), [accents]); // giữ nguyên đối tượng: lớp trang (pageLayers) chỉ dựng lại khi màu thật sự đổi
   const palRef = useRef(accents); palRef.current = accents;
   /** cặp phông đang dùng: đề mục và nội dung */
   const fp = { head: allSt.find((x) => x.id === 'Heading1')?.font.family ?? docFont?.family ?? 'Times New Roman', body: docFont?.family ?? 'Times New Roman' };
@@ -1233,7 +1245,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const doneDirty = () => { moRef.current?.mo.takeRecords(); dirtyRef.current = { min: null, max: null, all: false }; };
   /** mọi thứ làm đổi chỗ chia trang, trừ số cột trang khi xem nhiều trang (mpCols) */
   const relayDeps = [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos];
-  const relayout = useCallback(() => {
+  /** soft: lượt kiểm lại sau khi mở tệp – nội dung, khổ trang, mép đầu/chân trang vẫn như lần chia vừa xong thì thôi */
+  const relayout = useCallback((soft?: boolean) => {
     const flow = flowRef.current, ed = bodyRef.current;
     if (!flow || !ed) return;
     if (stylesShown.current !== stylesNow.current) { hiddenLayout.current = true; return; } // luật kiểu chưa có hiệu lực: chia trang ngay sau khi có
@@ -1244,7 +1257,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
     if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
-    if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current()); return; } // xem nhiều trang: đo ở bố cục một cột
+    if (hiddenLayout.current) { hiddenLayout.current = false; dirtyRef.current.all = true; } // lượt này chia lại toàn bộ, lượt đã hẹn khi còn ẩn không phải làm nữa
+    if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current(soft)); return; } // xem nhiều trang: đo ở bố cục một cột
     stampSnTabs(ed, allStRef.current); // chữ sau số theo kiểu bắt đầu ở điểm dừng tab kế tiếp
     if (ed.querySelector('.fld[data-instr*="SEQ" i]')) refreshSeq(ed, fmtNumber, headLevelOf, HEAD_QUERY); // số chú thích Hình, Bảng – trước tham chiếu chéo
     if (ed.querySelector('a.xref')) refreshXrefs(ed, xrefPage.current, false, 'other'); // tham chiếu chéo theo số đề mục/tên đề mục hiện hành; số trang: sau khi chia trang xong
@@ -1266,7 +1280,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const mix = sp.some((g) => !samePx(g, basePx));
     const wAll = mix ? Math.max(...sp.map((g) => g.w)) : pw, xb = (wAll - pw) / 2 + ml;
     const colsChanged = applySecCols(ed, mix ? sp.map((g) => ({ sx: (wAll - g.w) / 2 + g.ml - xb, sw: g.w - g.ml - g.mr - (pw - ml - mr), tw: g.w - g.ml - g.mr })) : null);
-    const dirty0 = takeDirty(ed);
+    const dirty0 = takeDirty(ed), clean = !dirtyRef.current.all && !dirtyRef.current.min && !colsChanged;
     // dời/giãn theo section vừa đặt lại cho nhiều khối (đổi khổ trang, mở tệp) → chia lại toàn bộ; chỉ vài khối (khối vừa dán, vừa
     // Hoàn tác dựng lại – đã nằm trong dải bị sửa vì MutationObserver ghi nhận) → chia trang từng phần như thường
     const dirty = colsChanged > 40 ? null : dirty0;
@@ -1329,6 +1343,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const lm = lastLayout.current;
     const prevG = pageGeo({ pageH: ph, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot }, lastSecStarts(ed));
     const sameGeo = lm.geo === geo && lm.m.t.every((v, k) => Math.abs(v - topAt(k, prevG.sec(k))) < 0.01) && lm.m.b.every((v, k) => Math.abs(v - bottomAt(k, prevG.sec(k))) < 0.01);
+    if (soft && sameGeo && clean) return;
     const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty : null;
     const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, zoom: zoomRef.current / 100, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
       compat15: compatRef.current >= 15, wcOff: wcOffRef.current, fn: fnApi,
@@ -1456,7 +1471,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           const y0 = sr.top - pad, y1 = sr.bottom + pad;
           bndWin.current = [(y0 - hr.top) / z, (y1 - hr.top) / z];
           cand = [];
-          for (const c of Array.from(ed.children) as HTMLElement[]) {
+          for (const c of childrenNear(ed, y0, y1)) {
             const r = c.getBoundingClientRect();
             if (!r.height || r.bottom < y0 || r.top > y1) continue;
             if (c.matches(SEL)) cand.push(c);
@@ -1554,13 +1569,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }
   const fillTocRef = useRef<(force?: boolean, pages?: boolean) => boolean>(() => false);
   relayoutRef.current = relayout;
-  const relayPrev = useRef<unknown[]>([]);
+  const relayPrev = useRef<unknown[]>([]), loadLay = useRef(loadStamp);
   useLayoutEffect(() => {
     const now = [...relayDeps, lhf, docFont, paraDef, grid.on, grid.mode, grid.pitch], was = relayPrev.current; relayPrev.current = now;
     const ed = bodyRef.current, first = ed?.firstElementChild ?? null, d = dirtyRef.current;
     if (first && ed && moRef.current?.ed === ed) noteDirty(ed, moRef.current.mo.takeRecords());
     // chỉ đổi số cột trang (thu phóng, Nhiều trang): chỗ chia trang giữ nguyên, chia lại đúng khối đầu để đi hết các bước sau đó
     if (first && !d.all && !d.min && moRef.current?.ed === ed && now.length === was.length && now.every((x, i) => x === was[i])) { d.min = d.max = first; } else d.all = true;
+    // vừa nạp tệp: chia trang ở khung hình kế tiếp (đã hẹn trong loadFile, trước khi trang được vẽ ra) để không dồn dựng nội dung và chia trang vào một lần đứng
+    if (loadLay.current !== loadStamp) { loadLay.current = loadStamp; if (loading) { hiddenLayout.current = true; return; } }
     relayout();
   }, [relayout, pw, ml, mr, lhf, docFont, paraDef, grid.on, grid.mode, grid.pitch, mpCols]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1959,7 +1976,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (/\.txt$/i.test(f.name)) f = { name: f.name.replace(/\.txt$/i, '') + '.docx', data: await (await import('./writer/txt')).txtToDocx(f.data) };
       void dprops.load(f.data);
       const d = await readDocx(f.data, blobs.current);
-      if (bodyRef.current) bodyRef.current.innerHTML = d.html;
+      // dựng cây nội dung trước, nhường một nhịp rồi mới đưa vào trang: tài liệu vài nghìn trang không dồn mọi việc vào một lần đứng
+      const box = document.createElement('template'); box.innerHTML = d.html; await breathe();
+      if (bodyRef.current) { bodyRef.current.replaceChildren(box.content); syncBrkData(); setBrkGeo(Array.from(bodyRef.current.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map(readSecGeo)); }
       if (d.cover !== undefined) putCover(d.cover); else clearCover();
       setHasCover(!!d.hasCover);
       setSetup(d.setup); setHf(d.hf); setComments(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track); setProtect(d.protect ?? 'none'); setProtectOrig(d.protectOrig); setA11yOn(false);
@@ -1980,7 +1999,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (f.then === 'print') setTimeout(() => setPrintReq(Date.now()), 300);
       loadTick.current = changeTickRef.current; tocFileRef.current.clear();
       setLoadStamp((x) => x + 1); ok = true; // nhận phím trở lại khi lịch sử Hoàn tác đã lấy nội dung tệp làm mốc
-      requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
+      requestAnimationFrame(() => { relayoutRef.current(true); analyse(); });
       if (legacy) { if (legacy.length) setUnsupported([...d.unsupported, `Tệp Word 97–2003 – chưa đọc: ${legacy.join(', ')}`]); notify(`Đã mở tệp Word 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
       else if (d.unsupported.length) notify(`Đã mở ${f.name}. Có ${d.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
     } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); } finally { if (!ok) setLoading(false); }

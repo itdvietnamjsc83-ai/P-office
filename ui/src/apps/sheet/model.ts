@@ -49,7 +49,7 @@ export type ProtKey = 'selectLockedCells' | 'selectUnlockedCells' | 'formatCells
 export type SheetProt = { allow: ProtKey[]; pw?: string; hash?: { alg: string; value: string; salt: string; spin: number } };
 /** Cho phép sửa vùng (Excel: Allow Edit Ranges / protectedRange): khi trang được bảo vệ, ô đã khóa trong vùng vẫn sửa được (có mật khẩu thì hỏi một lần) */
 /** Slicer: khung nút lọc nổi trên trang tính, nối với một trường của PivotTable hoặc một cột của bảng */
-export type Slicer = { id: string; /** PivotTable được lọc (tên) */ pv?: string; /** hoặc bảng (Định dạng như bảng) được lọc */ tbl?: string; f: string; cap?: string; x: number; y: number; w: number; h: number; cols?: number; color?: string; multi?: boolean };
+export type Slicer = { id: string; /** PivotTable được lọc (tên) */ pv?: string; /** hoặc bảng (Định dạng như bảng) được lọc */ tbl?: string; f: string; cap?: string; x: number; y: number; w: number; h: number; cols?: number; color?: string; multi?: boolean; /** thông tin của slicer Excel giữ lại khi lưu: tên, kiểu, chiều cao nút (EMU), không hiện tiêu đề */ name?: string; style?: string; rowH?: number; noCap?: boolean };
 export type EditRange = { title: string; refs: Rect[]; pw?: string; hash?: SheetProt['hash'] };
 /** Định dạng áp khi quy tắc thỏa (dxf của XLSX): nền, màu chữ, đậm, nghiêng, gạch chân, gạch ngang, viền */
 export type CfFmt = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; border?: string };

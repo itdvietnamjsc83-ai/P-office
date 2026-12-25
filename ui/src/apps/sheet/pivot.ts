@@ -5,6 +5,7 @@
    - lọc mục theo trường (Bộ lọc, nhãn hàng/cột, Slicer dùng chung `hide`), sắp xếp mục A→Z / Z→A;
    - vẽ ra ô của trang tính (báo cáo chỉ đọc) – vùng `out` là phần báo cáo chiếm. */
 import type { BorderK, Cell, Rect, SheetData, Style } from './model';
+import { groupKind, groupLabel, groupOf, type PvGroup } from './pivot-group';
 
 export type PvFn = 'sum' | 'count' | 'average' | 'max' | 'min' | 'product' | 'countNums' | 'stdDev' | 'stdDevp' | 'var' | 'varp';
 export const PV_FNS: [PvFn, string][] = [
@@ -15,7 +16,8 @@ export const fnLabel = (fn: PvFn) => PV_FNS.find((x) => x[0] === fn)?.[1] ?? fn;
 export type PvShow = 'normal' | 'pctGrand' | 'pctCol' | 'pctRow';
 export const PV_SHOWS: [PvShow, string][] = [['normal', 'Không tính toán'], ['pctGrand', '% của Tổng Cuối'], ['pctCol', '% của Tổng Cột'], ['pctRow', '% của Tổng Hàng']];
 
-export type PvCache = { fields: string[]; recs: (string | number)[][]; fmts: (string | undefined)[] };
+/** grp: các trường đang nhóm (sheet/pivot-group.ts); recs của trường nhóm chứa khóa mục, giá trị gốc theo từng bản ghi nằm ở raw */
+export type PvCache = { fields: string[]; recs: (string | number)[][]; fmts: (string | undefined)[]; grp?: PvGroup[]; raw?: Record<string, (string | number)[]> };
 export type PvField = { f: string; sort?: 'asc' | 'desc' };
 export type PvVal = { f: string; fn: PvFn; name?: string; show?: PvShow; fmt?: string };
 export type PvLayout = 'compact' | 'outline' | 'tabular';
@@ -57,8 +59,9 @@ export const PV_MSG = 'Không thể thay đổi phần này của báo cáo Pivo
 const SEP = '\u0001';
 export const itemId = (v: string | number) => (v === '' ? '' : String(v));
 
-/** Trường số: mọi giá trị là số, không trống → mặc định Tổng; còn lại Đếm (như Excel) */
+/** Trường số: mọi giá trị là số, không trống → mặc định Tổng; trường ngày, trường nhóm và còn lại Đếm (như Excel) */
 export function defaultFn(c: PvCache, f: string): PvFn {
+  if (groupOf(c, f) || groupKind(c, f) === 'date') return 'count';
   const j = c.fields.indexOf(f);
   return c.recs.length && c.recs.every((r) => typeof r[j] === 'number') ? 'sum' : 'count';
 }
@@ -120,7 +123,7 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
   const top = nF ? Math.max(p.r, nF + 1) : p.r;
   const cells: PvCellOut[] = [];
   const put = (r: number, cc: number, v: string | number, s?: Style, m?: PvCellOut['m']) => cells.push({ r, c: cc, v, ...(s ? { s } : {}), ...(m ? { m } : {}) });
-  const label = (f: string, v: string | number) => (v === '' ? BLANK : fmtItem(f, v));
+  const label = (f: string, v: string | number) => (v === '' ? BLANK : groupLabel(c, f, v) ?? fmtItem(f, v));
   // --- vùng bộ lọc báo cáo (phía trên báo cáo)
   p.filters.forEach((fl, i) => {
     const hid = new Set(p.hide?.[fl.f] ?? []);
@@ -147,6 +150,8 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
   const aggs = new Map<string, Agg>();
   const aggOf = (k: string) => { let a = aggs.get(k); if (!a) { a = new Agg(); aggs.set(k, a); } return a; };
   const rj = rf.map((x) => fi(x.f)), cj = cf.map((x) => fi(x.f)), vj = vf.map((x) => fi(x.f));
+  // trường đang nhóm đặt ở vùng Giá trị (Lớn nhất, Nhỏ nhất của ngày…): tính trên giá trị gốc, không tính trên khóa nhóm
+  const vraw = vf.map((x) => c.raw?.[x.f]), at = vraw.some(Boolean) ? new Map(c.recs.map((r, i) => [r, i] as const)) : null;
   for (const rec of recs) {
     const rp: string[] = [], cp: string[] = [];
     let n = rRoot;
@@ -157,7 +162,7 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
       const rk = rp.slice(0, a).join(SEP);
       for (let b = 0; b <= nC; b++) {
         const ck = cp.slice(0, b).join(SEP);
-        vj.forEach((j, vi) => aggOf(`${a}${SEP}${rk}\u0002${b}${SEP}${ck}\u0002${vi}`).add(rec[j] ?? ''));
+        vj.forEach((j, vi) => aggOf(`${a}${SEP}${rk}\u0002${b}${SEP}${ck}\u0002${vi}`).add((vraw[vi] ? vraw[vi]![at!.get(rec)!] : rec[j]) ?? ''));
       }
     }
   }

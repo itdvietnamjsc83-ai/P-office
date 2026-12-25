@@ -66,12 +66,38 @@ export function blobsIn(s: string, sent: Set<string>): SharedBlob[] {
 }
 export function adoptBlobs(l: SharedBlob[] | undefined) { for (const [u, mime, bytes] of l ?? []) if (!store.has(u)) store.set(u, { mime, bytes }); }
 
+/* Giải nén ảnh ở các luồng phụ: tệp vài trăm MB ảnh mở nhanh hơn, giao diện không phải chờ. Luồng tự đóng sau vài giây không dùng. */
+const INF_SRC = `onmessage = async (e) => { const [id, z] = e.data; try { const u = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); postMessage([id, u], [u]); } catch { postMessage([id, null]); } };`;
+type InfJob = (u: ArrayBuffer | null) => void;
+const inf: { w: Worker[]; jobs: Map<number, InfJob>; load: number[]; n: number; off?: number; bad: boolean } = { w: [], jobs: new Map(), load: [], n: 0, bad: false };
+const infStop = () => { inf.w.forEach((w) => w.terminate()); inf.w = []; inf.load = []; for (const j of inf.jobs.values()) j(null); inf.jobs.clear(); };
+function inflateOff(z: Uint8Array): Promise<ArrayBuffer | null> {
+  if (inf.bad || typeof Worker !== 'function' || !canBlob()) return Promise.resolve(null);
+  try {
+    if (!inf.w.length) {
+      const url = URL.createObjectURL(new Blob([INF_SRC], { type: 'text/javascript' }));
+      const k = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+      for (let i = 0; i < k; i++) {
+        const w = new Worker(url); inf.w.push(w); inf.load.push(0);
+        w.onmessage = (e: MessageEvent<[number, ArrayBuffer | null]>) => { const j = inf.jobs.get(e.data[0]); inf.jobs.delete(e.data[0]); inf.load[i]--; j?.(e.data[1]); };
+        w.onerror = () => { inf.bad = true; infStop(); }; // WebView không cho chạy luồng phụ: mọi mục quay về cách cũ
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    window.clearTimeout(inf.off); inf.off = window.setTimeout(function idle() { if (inf.jobs.size) inf.off = window.setTimeout(idle, 5000); else infStop(); }, 5000);
+    let i = 0; inf.load.forEach((n, k) => { if (n < inf.load[i]) i = k; });
+    const id = ++inf.n, c = z.slice(); inf.load[i]++;
+    return new Promise((done) => { inf.jobs.set(id, done); inf.w[i].postMessage([id, c], [c.buffer]); });
+  } catch { inf.bad = true; infStop(); return Promise.resolve(null); }
+}
+
 /** Đọc nhị phân một mục trong gói Office: mục lưu không nén (ảnh, video) lấy thẳng, khỏi chạy qua bộ giải nén từng khúc của JSZip */
 export async function zipBytes(f: JSZipObject): Promise<Uint8Array> {
   const d = (f as unknown as { _data?: { compression?: { magic?: string }; compressedContent?: unknown; uncompressedSize?: number } })._data;
   if (d?.compression?.magic === '\x00\x00' && d.compressedContent instanceof Uint8Array && d.compressedContent.length === d.uncompressedSize) return d.compressedContent;
   // mục nén: để trình duyệt giải nén ở luồng khác, giao diện không đứng
   if (d?.compression?.magic === '\x08\x00' && d.compressedContent instanceof Uint8Array && (d.uncompressedSize ?? 0) >= MIN && typeof DecompressionStream === 'function') {
+    if ((d.uncompressedSize ?? 0) >= 4 * MIN) { const o = await inflateOff(d.compressedContent); if (o && o.byteLength === d.uncompressedSize) return new Uint8Array(o); }
     try {
       const u = new Uint8Array(await new Response(new Blob([d.compressedContent as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
       if (u.length === d.uncompressedSize) return u;
@@ -87,3 +113,12 @@ export function readZip(data: ArrayBuffer | Uint8Array): Promise<JSZip> {
   if (!z) { z = JSZip.loadAsync(data); opened.set(data, z); z.catch(() => opened.delete(data)); }
   return z;
 }
+
+/** Chạy việc cho từng phần tử, tối đa n việc cùng lúc: gói có hàng trăm ảnh nén được giải nén song song thay vì lần lượt */
+export async function eachPar<T>(list: T[], fn: (x: T) => Promise<unknown>, n = 8): Promise<void> {
+  let i = 0; const run = async () => { while (i < list.length) await fn(list[i++]); };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, run));
+}
+
+/** Nhường một nhịp cho giao diện (vẽ tiến độ, nhận nút bấm) giữa các chặng của việc dài */
+export const breathe = () => new Promise<void>((r) => setTimeout(r));
