@@ -4,6 +4,7 @@
    So sánh: thay đổi đã theo dõi trong hai tài liệu coi như đã chấp nhận (như Word).
    Kết hợp: giữ thay đổi đã theo dõi của cả hai (đúng tác giả), phần khác nhau chưa đánh dấu ghi nhãn theo "author". */
 
+import { srcSig } from '../../shell/blobs';
 import { repara, retype, runKey } from './fmt-track';
 import { listRevs, markWholeParas, resolveRevs } from './track';
 import type { DocxModel } from './docx-common';
@@ -21,7 +22,7 @@ const PARA = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'pre', 'blo
 const WORD_RE = /\s+|[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]/gu;
 
 const atomSig = (el: Element) => {
-  if (el.matches('img')) return 'img:' + ((el as HTMLImageElement).getAttribute('src') ?? '').slice(-64);
+  if (el.matches('img')) return 'img:' + srcSig((el as HTMLImageElement).getAttribute('src') ?? '');
   if (el.matches('.eq')) return 'eq:' + (el.getAttribute('data-lin') ?? '');
   if (el.matches('.fld')) return 'fld:' + (el.getAttribute('data-instr') ?? el.getAttribute('data-f') ?? '') + (el.textContent ?? '');
   if (el.matches('br')) return '\n';
@@ -56,6 +57,12 @@ function tokens(block: Element, level: CmpLevel, opt: { skipDel: boolean; flags:
   return out;
 }
 const textSig = (el: Element) => tokens(el, 'word', { skipDel: true, flags: false }).map((t) => t.t).join('').replace(/\s+/g, ' ').trim();
+/** chữ trước khi có các thay đổi đang theo dõi (bỏ chữ chèn, giữ chữ xóa) – Kết hợp ghép hai bản theo chữ gốc chung; khối chèn hoàn toàn: chữ chèn, có mốc riêng */
+const baseSig = (el: Element) => {
+  const ts = tokens(el, 'word', { skipDel: false, flags: true }), norm = (x: Tok[]) => x.map((t) => t.t).join('').replace(/\s+/g, ' ').trim();
+  const b = norm(ts.filter((t) => t.flag?.k !== 'ins'));
+  return b || !ts.length ? b : '\u0002' + norm(ts);
+};
 
 /** dãy thao tác LCS (cắt đầu/đuôi trùng trước cho nhanh) */
 type Op = { k: 'eq' | 'del' | 'ins'; a: number; b: number };
@@ -112,7 +119,8 @@ class Ctx {
 /** so sánh chữ trong một khối đoạn: sửa trực tiếp khối ob (thuộc bản kết quả) theo khối rb */
 function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
   const comb = cx.o.mode === 'combine';
-  const A = tokens(ob, cx.o.level, { skipDel: true, flags: false });
+  // Kết hợp: chữ đã chèn/xóa có theo dõi ở bản gốc là góp ý của người trước – so khớp để không ghi trùng, không khớp thì để nguyên
+  const A = tokens(ob, cx.o.level, { skipDel: !comb, flags: comb });
   const B = rb ? tokens(rb, cx.o.level, { skipDel: !comb, flags: comb }) : [];
   // Kết hợp: chữ đã xóa có theo dõi ở bản sửa vẫn so khớp với bản gốc (để đánh dấu xóa đúng tác giả)
   const ops = lcsOps(A, B, (x, y) => x.t === y.t);
@@ -148,9 +156,9 @@ function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
     }
     flushIns(op.a);
     nextA = op.a + 1;
-    if (op.k === 'del') { addWrap(op.a); continue; }
+    if (op.k === 'del') { if (!A[op.a].flag) addWrap(op.a); continue; }
     const t = B[op.b];
-    if (t.flag?.k === 'del') addWrap(op.a, t.flag.author, t.flag.time);
+    if (t.flag?.k === 'del') { if (A[op.a].flag?.k !== 'del') addWrap(op.a, t.flag.author, t.flag.time); }
     else if (!comb && !t.atom && !A[op.a].atom && key(kA, A[op.a].node, ob) !== key(kB, t.node, rb!) && (t.t.trim() || acts[acts.length - 1]?.kind === 'fmt')) addFmt(op.a, t.node);
   }
   flushIns(A.length);
@@ -184,6 +192,16 @@ function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
     }
     cx.stats.ins++;
     // vị trí chèn: trước từ thứ a.at của bản gốc, hoặc cuối khối
+    // chỗ chèn nằm trong chữ đã theo dõi của người khác: đứng ngoài khung đó (giữa khung thì tách khung), không lồng chèn trong chèn
+    const wrapOf = (n: Node) => (comb ? (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('ins.tc, del.tc') ?? null : null);
+    const wa = a.at < A.length ? wrapOf(A[a.at].node) : A.length ? wrapOf(A[A.length - 1].node) : null;
+    if (wa && ob.contains(wa)) {
+      if (a.at >= A.length) { wa.after(ins); continue; }
+      const t = A[a.at], r = cx.doc.createRange();
+      r.setStart(wa, 0); if (t.atom) r.setEndBefore(t.node); else r.setEnd(t.node, t.s);
+      if (r.toString() || r.cloneContents().querySelector(ATOM)) { const head = wa.cloneNode(false) as Element; head.append(r.extractContents()); wa.before(head); }
+      wa.before(ins); continue;
+    }
     if (a.at < A.length) {
       const t = A[a.at];
       // từ nguyên khối vừa bị bọc xóa: chèn trước khung xóa (không lọt vào trong)
@@ -228,10 +246,43 @@ const sameShape = (a: Element, b: Element) => {
   return JSON.stringify(rows(a)) === JSON.stringify(rows(b));
 };
 
+const ownRows = (t: Element) => Array.from((t as HTMLTableElement).rows).filter((r) => !r.classList.contains('pg-gap'));
+const copyRv = (from: HTMLElement, to: HTMLElement) => { for (const k of ['rv', 'rva', 'rvt'] as const) if (from.dataset[k] !== undefined) to.dataset[k] = from.dataset[k]; };
+/** hai bảng cùng số cột nhưng thêm/bớt hàng: ghép theo hàng, hàng thừa ghi dấu thêm/xóa hàng như Word. Bảng có ô gộp dọc hoặc khác số cột → false */
+function diffRows(cx: Ctx, ob: HTMLTableElement, rb: HTMLTableElement): boolean {
+  const O = ownRows(ob), R = ownRows(rb), n = O[0]?.cells.length;
+  if (!n || [...O, ...R].some((r) => r.cells.length !== n || Array.from(r.cells).some((c) => c.rowSpan > 1))) return false;
+  const comb = cx.o.mode === 'combine', sig = comb ? baseSig : textSig;
+  const os = O.map((r) => Array.from(r.cells).map(sig).join('\u0003')), rs = R.map((r) => Array.from(r.cells).map(sig).join('\u0003'));
+  const cells = (o: HTMLTableRowElement, r: HTMLTableRowElement) => { if (comb && !o.dataset.rv && r.dataset.rv) copyRv(r, o); Array.from(o.cells).forEach((c, i) => diffChildren(cx, c, r.cells[i])); };
+  const setRow = (r: HTMLElement, k: 'ins' | 'del') => { if (r.dataset.rv) return; r.dataset.rv = k; r.dataset.rva = cx.o.author; r.dataset.rvt = cx.o.time; };
+  let at: Element | null = null, gO: number[] = [], gR: number[] = [];
+  const add = (r: HTMLTableRowElement) => { const c = cx.doc.importNode(r, true); if (!(comb && c.dataset.rv)) { markAllIns(cx, c); setRow(c, 'ins'); } if (at) at.after(c); else (O[0].parentElement as Element).prepend(c); at = c; };
+  const flush = () => {
+    // hàng chênh giữa hai mốc: cặp giống nhau (≥ 0,4) là hàng đã sửa
+    let j = 0;
+    for (const i of gO) {
+      let k = j; while (k < gR.length && similarity(os[i], rs[gR[k]]) < 0.4) k++;
+      if (k < gR.length) { while (j < k) add(R[gR[j++]]); cells(O[i], R[gR[j++]]); }
+      else if (!O[i].dataset.rv) { Array.from(O[i].cells).forEach((c) => (c.querySelector('p, li, h1, h2, h3, h4, h5, h6') ? Array.from(c.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')) : [c]).forEach((p) => diffInline(cx, p, null))); setRow(O[i], 'del'); }
+      at = O[i];
+    }
+    while (j < gR.length) add(R[gR[j++]]);
+    gO = []; gR = [];
+  };
+  for (const op of lcsOps(os, rs, (x, y) => x === y)) {
+    if (op.k === 'eq') { flush(); cells(O[op.a], R[op.b]); at = O[op.a]; } else if (op.k === 'del') gO.push(op.a); else gR.push(op.b);
+  }
+  flush(); return true;
+}
+
 /** so sánh hai khối đã ghép đôi */
 function diffBlock(cx: Ctx, ob: Element, rb: Element) {
   const ot = ob.tagName, rt = rb.tagName;
+  if (ot === 'TABLE' && rt === 'TABLE' && !sameShape(ob, rb) && diffRows(cx, ob as HTMLTableElement, rb as HTMLTableElement)) return;
   if (ot === 'TABLE' && rt === 'TABLE' && sameShape(ob, rb)) {
+    // hàng thêm/xóa đã theo dõi ở bản sửa: mang dấu của hàng sang
+    if (cx.o.mode === 'combine') { const rr = ownRows(rb); ownRows(ob).forEach((r, i) => { if (!r.dataset.rv && rr[i]?.dataset.rv) copyRv(rr[i], r); }); }
     const oc = Array.from(ob.querySelectorAll('td, th')).filter((c) => c.closest('table') === ob);
     const rc = Array.from(rb.querySelectorAll('td, th')).filter((c) => c.closest('table') === rb);
     oc.forEach((c, i) => diffChildren(cx, c, rc[i]));
@@ -253,7 +304,8 @@ function diffBlock(cx: Ctx, ob: Element, rb: Element) {
 /** ghép các khối con của hai vùng chứa (thân tài liệu, ô bảng, danh sách) rồi so từng cặp */
 function diffChildren(cx: Ctx, oc: Element, rc: Element) {
   const O = blocksOf(oc), R = blocksOf(rc);
-  const os = O.map(textSig), rs = R.map(textSig);
+  const sig = cx.o.mode === 'combine' ? baseSig : textSig;
+  const os = O.map(sig), rs = R.map(sig);
   const key = (el: Element, s: string) => el.tagName + '|' + s;
   const ops = lcsOps(O.map((e, i) => key(e, os[i])), R.map((e, i) => key(e, rs[i])), (x, y) => x === y);
   // các đoạn chênh giữa hai mốc khớp: ghép theo độ giống (≥ 0,4) bằng quy hoạch động
@@ -282,7 +334,7 @@ function diffChildren(cx: Ctx, oc: Element, rc: Element) {
   const outNodes: Element[] = [];
   for (const s of seq) {
     if (s.o && s.r) {
-      const same = textSig(s.o) === textSig(s.r) && !(cx.o.mode === 'combine' && s.r.querySelector('ins.tc, del.tc'));
+      const same = sig(s.o) === sig(s.r) && !(cx.o.mode === 'combine' && s.r.querySelector('ins.tc, del.tc'));
       // đổi định dạng đoạn thay cả thẻ đoạn: giữ chỗ bằng nút mốc để lấy lại khối đang đứng ở đó
       const mk = s.o.ownerDocument.createComment(''); s.o.before(mk);
       if (!same || cx.o.mode === 'compare' || s.o.tagName === 'TABLE' || /^(UL|OL|DIV)$/.test(s.o.tagName)) diffBlock(cx, s.o, s.r);

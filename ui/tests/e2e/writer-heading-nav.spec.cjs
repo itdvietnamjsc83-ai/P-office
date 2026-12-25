@@ -116,7 +116,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.click(`${H} .body-ed :is(h1,h2):text-is("Mục C1")`);
   await page.keyboard.press('Alt+Shift+ArrowRight');
   await page.waitForTimeout(500);
-  expect.ok((await nav()).includes('III.0.1.Mục C1'), (await nav()).join(' | '));
+  expect.ok((await nav()).includes('III.1.1.Mục C1'), (await nav()).join(' | '));
 
   step('Kéo cạnh phải ngăn Dẫn hướng để đổi bề rộng, lưu cho lần sau; bấm đúp về mặc định');
   const paneW = () => page.$eval(`${H} aside.nav-pane`, (e) => Math.round(e.getBoundingClientRect().width));

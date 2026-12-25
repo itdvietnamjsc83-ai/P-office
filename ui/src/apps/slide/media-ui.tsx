@@ -91,7 +91,8 @@ export const mediaApi = (scope: 'edit' | 'show', id: string) => REG.get(scope + 
 const ping = () => window.dispatchEvent(new Event('po-media'));
 /** âm thanh Phát qua các trang chiếu: trình chiếu giữ phần tử riêng không theo trang */
 /** silent: cửa sổ người thuyết trình khi có màn hình khán giả – không phát tiếng hai lần */
-export const SHOW_HOOK: { across?: (sh: Shape, play: boolean) => void; silent?: boolean } = {};
+/** play: true phát, false dừng, 'toggle' đảo; mirror: báo cửa sổ khán giả phát/dừng theo */
+export const SHOW_HOOK: { across?: (sh: Shape, play: boolean | 'toggle') => void; silent?: boolean; mirror?: (id: string, play: boolean, at: number) => void } = {};
 
 export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boolean; scale: number; slide: { w: number; h: number } }) {
   const { sh } = p; const m = sh.media!;
@@ -120,7 +121,7 @@ export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boole
     void el.play().catch((e: unknown) => { if ((e as { name?: string })?.name === 'NotSupportedError' || el.error) cannotPlay(m, sh.name); });
   };
   api.current.pause = () => { if (across) { SHOW_HOOK.across?.(sh, false); return; } ref.current?.pause(); };
-  api.current.toggle = () => { if (across) { SHOW_HOOK.across?.(sh, true); return; } if (ref.current && !ref.current.paused) api.current.pause(); else api.current.play(); };
+  api.current.toggle = () => { if (across) { SHOW_HOOK.across?.(sh, 'toggle'); return; } if (ref.current && !ref.current.paused) api.current.pause(); else api.current.play(); };
   useEffect(() => {
     const key = p.scope + ':' + sh.id; const a = api.current; REG.set(key, a);
     const el = ref.current;
@@ -146,8 +147,8 @@ export function MediaEl(p: { sh: Shape; scope: 'edit' | 'show'; selected?: boole
     return () => cancelAnimationFrame(raf);
   }, [playing, m.trimEnd, m.trimSt, m.fadeIn, m.fadeOut, m.vol, m.loop]); // eslint-disable-line react-hooks/exhaustive-deps
   const events = {
-    onPlay: () => { setPlaying(true); setFresh(false); ping(); },
-    onPause: () => { setPlaying(false); ping(); },
+    onPlay: () => { setPlaying(true); setFresh(false); ping(); if (p.scope === 'show') SHOW_HOOK.mirror?.(sh.id, true, ref.current?.currentTime ?? 0); },
+    onPause: () => { setPlaying(false); ping(); if (p.scope === 'show') SHOW_HOOK.mirror?.(sh.id, false, ref.current?.currentTime ?? 0); },
     onEnded: (e: React.SyntheticEvent<HTMLMediaElement>) => finish(e.currentTarget),
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => setT(e.currentTarget.currentTime),
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => { if (st > 0) e.currentTarget.currentTime = st; },

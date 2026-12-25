@@ -5,34 +5,39 @@
    đầu/chân trang có mã, đường lưới, tiêu đề hàng/cột, biểu đồ và ảnh.
    Dùng chung cho bản xem trước (Tệp › In) và tài liệu in/PDF.
    ===================================================================== */
-import { addr, colName, display, getValue, parseAddr, type Book } from '../formula';
+import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Book } from '../formula';
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
-import { numTextWidth } from './fit';
+import { fitNumber } from './fit';
 import { liveChartSpec } from './drawing';
 import { borderCss, cellBgImage, innerTextCss, textDeco, cssText as objCss } from './style-css';
 import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
 
 export const HEAD_W = 40, HEAD_H = 24; // tiêu đề hàng/cột (px) như trên lưới
-export interface SheetPage {
+export interface SheetPage { /** vùng in thứ mấy */ ai?: number;
   /** các hàng/cột (chỉ số) in trên trang, theo thứ tự; titleRows: hàng tiêu đề lặp lại ở đầu */
   rowList: number[]; colList: number[]; titleRows: number[]; titleCols: number[];
   /** tương thích với các khung nhìn cũ: ô đầu và số hàng/cột */
   r: number; c: number; rows: number; cols: number;
 }
 /** dims: khổ in dùng được (px ở 100%) và phần tiêu đề hàng/cột, tiêu đề in – để tính tỉ lệ khi kéo ngắt trang (Xem ngắt trang) */
-export interface SheetLayout { pages: SheetPage[]; pw: number; ph: number; scale: number; colChunks: number[][]; rowChunks: number[][]; cpp: number; rpp: number; dims: { usableW: number; usableH: number; headW: number; headH: number; titleW: number; titleH: number } }
+export type PrintArea = { r0: number; c0: number; r1: number; c1: number };
+export interface SheetLayout { pages: SheetPage[]; pw: number; ph: number; scale: number; colChunks: number[][]; rowChunks: number[][]; /** từng vùng in (nhiều vùng rời nhau thì mỗi vùng bắt đầu trang mới) */ areas: { rect: PrintArea; colChunks: number[][]; rowChunks: number[][] }[]; cpp: number; rpp: number; dims: { usableW: number; usableH: number; headW: number; headH: number; titleW: number; titleH: number } }
 
 const parseRef = (s: string) => parseAddr(s.replace(/\$/g, '').trim().toUpperCase());
-/** Vùng in "A1:D8" → rect; sai cú pháp → null */
-export function parseArea(s: string): { r0: number; c0: number; r1: number; c1: number } | null {
-  const m = /^\s*(?:'?[^'!]*'?!)?(\$?[A-Za-z]{1,3}\$?\d+)\s*:\s*(\$?[A-Za-z]{1,3}\$?\d+)\s*$/.exec(s ?? '');
-  if (!m) return null;
-  const a = parseRef(m[1]), b = parseRef(m[2]); if (!a || !b) return null;
+/** Vùng in "A1:D8", "B2", "A:C", "1:20" → rect; sai cú pháp → null */
+export function parseArea(s: string): PrintArea | null {
+  const m = /^\s*(?:'(?:[^']|'')*'!|[^'!]*!)?\$?([A-Za-z]{1,3})?\$?(\d+)?(?:\s*:\s*\$?([A-Za-z]{1,3})?\$?(\d+)?)?\s*$/.exec(s ?? '');
+  if (!m || (!m[1] && !m[2]) || (!!m[1] !== !!(m[3] ?? m[1])) || (!m[3] && !m[4] && !(m[1] && m[2]))) return null;
+  const [c1, r1, c2, r2] = [m[1], m[2], m[3] || (m[4] ? undefined : m[1]), m[4] || (m[3] ? undefined : m[2])];
+  if (!!c1 !== !!c2 || !!r1 !== !!r2) return null;
+  const a = parseRef((c1 ?? 'A') + (r1 ?? 1)), b = parseRef((c2 ?? 'XFD') + (r2 ?? XL_ROWS)); if (!a || !b) return null;
   return { r0: Math.min(a[0], b[0]), r1: Math.max(a[0], b[0]), c0: Math.min(a[1], b[1]), c1: Math.max(a[1], b[1]) };
 }
+/** Vùng in gồm nhiều vùng rời nhau: "A1:Y200,A250:Y400" (ngăn bằng dấu phẩy hoặc chấm phẩy) */
+export const parseAreas = (s: string): PrintArea[] => ((s ?? '').match(/(?:'(?:[^']|'')*'|[^,;'])+/g) ?? []).map(parseArea).filter((x): x is PrintArea => !!x);
 /** "$1:$2" → [0, 1] */
 /** "$A:$B" → [0, 1] (tối đa 20 cột) */
 export function parseTitleCols(s: string | undefined): number[] {
@@ -53,9 +58,14 @@ const cw = (sd: SheetData, c: number) => sd.colW?.[c] ?? sd.defColW ?? CW;
 const rh = (sd: SheetData, r: number) => sd.rowH?.[r] ?? sd.defRowH ?? RH;
 
 /** Vùng dữ liệu cần in: vùng in đã đặt hoặc vùng dùng (ô có nội dung, vùng trộn, biểu đồ, ảnh) */
-export function printRange(sd: SheetData) {
-  const area = parseArea(sd.setup.printArea);
-  if (area) return area;
+export function printRanges(sd: SheetData): PrintArea[] {
+  const list = parseAreas(sd.setup.printArea); if (!list.length) return [usedRange(sd)];
+  // cả cột, cả hàng: chỉ in tới ô cuối có nội dung
+  if (!list.some((a) => a.r1 >= XL_ROWS - 1 || a.c1 >= XL_COLS - 1)) return list;
+  const u = usedRange(sd);
+  return list.map((a) => ({ ...a, r1: a.r1 >= XL_ROWS - 1 ? Math.max(a.r0, u.r1) : a.r1, c1: a.c1 >= XL_COLS - 1 ? Math.max(a.c0, u.c1) : a.c1 }));
+}
+function usedRange(sd: SheetData): PrintArea {
   let [mr, mc] = cellsExtent(sd.cells).ink;
   sd.merges?.forEach((m) => { mr = Math.max(mr, m.r1); mc = Math.max(mc, m.c1); });
   const extend = (x: number, y: number) => { // px lưới (không kể tiêu đề) → hàng/cột chứa điểm
@@ -76,17 +86,17 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   const [pw, ph] = st.orient === 'landscape' ? [h, w] : [w, h];
   const usableW = Math.max(60, (pw - (st.margins[1] + st.margins[3]) * 10) * PX_PER_MM);
   const usableH = Math.max(60, (ph - (st.margins[0] + st.margins[2]) * 10) * PX_PER_MM);
-  const rg = printRange(sd);
-  const titleRows = parseTitleRows(st.titleRows).filter((r) => r < rg.r0 || r <= rg.r1);
-  const titleCols = parseTitleCols(st.titleCols).filter((c) => c <= rg.c1 && cw(sd, c) > 0);
-  const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0) cols.push(c);
-  const rows: number[] = []; for (let r = rg.r0; r <= rg.r1; r++) if (rh(sd, r) > 0 && !hidden.has(r)) rows.push(r); // hàng tiêu đề lặp trong vùng in vẫn in ở chỗ của nó (trang đầu), các trang sau lặp lại
   const headW = st.headings ? HEAD_W : 0, headH = st.headings ? HEAD_H : 0;
-  const titleH = titleRows.reduce((a, r) => a + rh(sd, r), 0);
-  const titleW = titleCols.reduce((a, c) => a + cw(sd, c), 0);
-  const totalW = cols.reduce((a, c) => a + cw(sd, c), 0) + headW + titleW;
-  const totalH = rows.reduce((a, r) => a + rh(sd, r), 0) + headH + titleH;
-  // Co giãn như Excel: tỉ lệ % cố định, hoặc vừa w trang rộng × h trang cao (không phóng to quá 100%)
+  const parts = printRanges(sd).map((rg) => {
+    const titleRows = parseTitleRows(st.titleRows).filter((r) => r <= rg.r1);
+    const titleCols = parseTitleCols(st.titleCols).filter((c) => c <= rg.c1 && cw(sd, c) > 0);
+    const cols: number[] = []; for (let c = rg.c0; c <= rg.c1; c++) if (cw(sd, c) > 0) cols.push(c);
+    const rows: number[] = []; for (let r = rg.r0; r <= rg.r1; r++) if (rh(sd, r) > 0 && !hidden.has(r)) rows.push(r); // hàng tiêu đề lặp trong vùng in vẫn in ở chỗ của nó (trang đầu), các trang sau lặp lại
+    const titleH = titleRows.reduce((a, r) => a + rh(sd, r), 0), titleW = titleCols.reduce((a, c) => a + cw(sd, c), 0);
+    return { rect: rg, titleRows, titleCols, cols, rows, titleH, titleW, totalW: cols.reduce((a, c) => a + cw(sd, c), 0) + headW + titleW, totalH: rows.reduce((a, r) => a + rh(sd, r), 0) + headH + titleH, colChunks: [] as number[][], rowChunks: [] as number[][] };
+  });
+  const totalW = Math.max(...parts.map((p) => p.totalW)), totalH = parts.reduce((a, p) => a + p.totalH, 0);
+  // Co giãn như Excel: tỉ lệ % cố định, hoặc vừa w trang rộng × h trang cao (không phóng to quá 100%); mọi vùng in cùng một tỉ lệ
   const sc = scaleOf(st);
   let scale = sc.kind === 'pct' ? sc.pct / 100 : Math.min(1, sc.w ? (usableW * sc.w) / totalW : 1, sc.h ? (usableH * sc.h) / totalH : 1);
   scale = Math.max(0.1, Math.round(scale * 1000) / 1000);
@@ -100,29 +110,34 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
     if (cur.length) out.push(cur);
     return out.length ? out : [[]];
   };
-  let colChunks: number[][] = [], rowChunks: number[][] = [];
   for (let it = 0; it < 40; it++) {
-    const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
-    // chế độ Vừa n × m trang bỏ qua ngắt trang thủ công (như Excel)
-    // trang/cột đầu đã chứa sẵn hàng/cột tiêu đề thì không phải chừa chỗ lặp
-    const firstHasT = rows.length > 0 && titleRows.length > 0 && rows[0] <= titleRows[titleRows.length - 1];
-    const firstHasTc = cols.length > 0 && titleCols.length > 0 && cols[0] <= titleCols[titleCols.length - 1];
-    colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols, firstHasTc ? limW + titleW : limW);
-    rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows, firstHasT ? limH + titleH : limH);
+    for (const p of parts) {
+      const { cols, rows, titleRows, titleCols, titleW, titleH } = p;
+      const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
+      // chế độ Vừa n × m trang bỏ qua ngắt trang thủ công (như Excel)
+      // trang/cột đầu đã chứa sẵn hàng/cột tiêu đề thì không phải chừa chỗ lặp
+      const firstHasT = rows.length > 0 && titleRows.length > 0 && rows[0] <= titleRows[titleRows.length - 1];
+      const firstHasTc = cols.length > 0 && titleCols.length > 0 && cols[0] <= titleCols[titleCols.length - 1];
+      p.colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols, firstHasTc ? limW + titleW : limW);
+      p.rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows, firstHasT ? limH + titleH : limH);
+    }
     // vừa n trang: chỗ cắt theo ranh giới cột/hàng có thể sinh thêm trang → thu nhỏ dần tới khi vừa (như Excel)
-    if (sc.kind !== 'fit' || ((!sc.w || colChunks.length <= sc.w) && (!sc.h || rowChunks.length <= sc.h)) || scale <= 0.1) break;
+    if (sc.kind !== 'fit' || ((!sc.w || parts.every((p) => p.colChunks.length <= sc.w)) && (!sc.h || parts.reduce((a, p) => a + p.rowChunks.length, 0) <= Math.max(sc.h, parts.length))) || scale <= 0.1) break;
     scale = Math.max(0.1, Math.round(scale * 0.97 * 1000) / 1000);
   }
   const pages: SheetPage[] = [];
-  const add = (cc: number[], rr: number[]) => {
-    const tr = rr.length && rr[0] > (titleRows[titleRows.length - 1] ?? -1) ? titleRows : [];
-    const tc = cc.length && cc[0] > (titleCols[titleCols.length - 1] ?? -1) ? titleCols : [];
-    pages.push({ rowList: rr, colList: cc, titleRows: tr, titleCols: tc, r: rr[0] ?? 0, c: cc[0] ?? 0, rows: rr.length ? rr[rr.length - 1] - rr[0] + 1 : 0, cols: cc.length ? cc[cc.length - 1] - cc[0] + 1 : 0 });
-  };
-  // Thứ tự trang như Excel: mặc định xuống hết các hàng rồi mới sang cột kế; "overThenDown" = sang hết các cột rồi mới xuống
-  if (st.pageOrder === 'overThenDown') { for (const rr of rowChunks) for (const cc of colChunks) add(cc, rr); }
-  else for (const cc of colChunks) for (const rr of rowChunks) add(cc, rr);
-  return { pages, pw, ph, scale, colChunks, rowChunks, cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1, dims: { usableW, usableH, headW, headH, titleW, titleH } };
+  parts.forEach(({ titleRows, titleCols, colChunks, rowChunks }, ai) => {
+    const add = (cc: number[], rr: number[]) => {
+      const tr = rr.length && rr[0] > (titleRows[titleRows.length - 1] ?? -1) ? titleRows : [];
+      const tc = cc.length && cc[0] > (titleCols[titleCols.length - 1] ?? -1) ? titleCols : [];
+      pages.push({ ai, rowList: rr, colList: cc, titleRows: tr, titleCols: tc, r: rr[0] ?? 0, c: cc[0] ?? 0, rows: rr.length ? rr[rr.length - 1] - rr[0] + 1 : 0, cols: cc.length ? cc[cc.length - 1] - cc[0] + 1 : 0 });
+    };
+    // Thứ tự trang như Excel: mặc định xuống hết các hàng rồi mới sang cột kế; "overThenDown" = sang hết các cột rồi mới xuống
+    if (st.pageOrder === 'overThenDown') { for (const rr of rowChunks) for (const cc of colChunks) add(cc, rr); }
+    else for (const cc of colChunks) for (const rr of rowChunks) add(cc, rr);
+  });
+  const { colChunks, rowChunks, titleW, titleH } = parts[0];
+  return { pages, pw, ph, scale, colChunks, rowChunks, areas: parts.map((p) => ({ rect: p.rect, colChunks: p.colChunks, rowChunks: p.rowChunks })), cpp: colChunks[0]?.length || 1, rpp: rowChunks[0]?.length || 1, dims: { usableW, usableH, headW, headH, titleW, titleH } };
 }
 
 const bw = (k?: Style['bt'], col?: string) => borderCss(k, col) ?? '';
@@ -183,7 +198,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       let d = display(book, si, a, cell?.s?.fmt);
       const mg = mergeAt(r, c);
       // số/ngày có định dạng không vừa cột → #### như trên lưới (và như Excel in ra)
-      if (d.num && d.text && !mg && cell?.s?.fmt && !cell.s.shrink && !cell.s.wrap) { const w = cw(sd, c); if (w > 0 && numTextWidth(d.text, cell.s) > w) d = { ...d, text: '#'.repeat(Math.max(1, Math.floor((w - 4) / Math.max(1, numTextWidth('#', cell.s))))) }; }
+      if (d.num && d.text && !mg && !cell?.s?.shrink) { const t = fitNumber(d.text, cw(sd, c), cell?.s); if (t !== d.text) d = { ...d, text: t }; }
       let span = '';
       if (mg) {
         let rs = 0, cs = 0; for (let rr = mg.r0; rr <= mg.r1; rr++) if (rowSet.has(rr)) rs++; for (let c2 = mg.c0; c2 <= mg.c1; c2++) if (colSet.has(c2)) cs++;

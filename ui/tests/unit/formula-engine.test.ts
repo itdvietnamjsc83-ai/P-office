@@ -231,4 +231,21 @@ describe('tham chiếu cả cột A:D và cả hàng 1:5 như Excel', () => {
     expect(shiftFormula('=SUM(B:B)+VLOOKUP(A2,$A:$D,2,0)', 1, 1)).toBe('=SUM(C:C)+VLOOKUP(B3,$A:$D,2,0)');
     expect(shiftFormula('=SUM(2:3)+SUM($1:$1)', 2, 0)).toBe('=SUM(4:5)+SUM($1:$1)');
   });
+
+  it('hàm một giá trị nhận vùng: tính từng phần tử trong hàm mảng, lấy ô cùng hàng khi đứng riêng', () => {
+    const d: Record<string, string> = {};
+    ['15/01/2026', '03/02/2026', '20/01/2026', '', '09/02/2026'].forEach((x, i) => { if (x) d[`A${i + 1}`] = x; d[`B${i + 1}`] = String((i + 1) * 10); d[`C${i + 1}`] = ['ab', 'abc', '', 'x1', 'ab'][i]; });
+    const F: [string, unknown][] = [
+      ['SUMPRODUCT((MONTH(A1:A5)=2)*B1:B5)', 70], ['SUMPRODUCT((YEAR(A1:A5)=2026)*1)', 4], ['SUMPRODUCT(LEN(C1:C5))', 9], ['SUM(ROUND(B1:B5/3,0))', 50],
+      ['SUMPRODUCT(--ISNUMBER(SEARCH("ab",C1:C5)))', 3], ['MAX(IF(B1:B5<40,B1:B5))', 30], ['SUM(IFERROR(B1:B5/(B1:B5-20),0))', -10 / 10 + 30 / 10 + 40 / 20 + 50 / 30], ['SUMPRODUCT(1/COUNTIF(C1:C3,C1:C3&""))', 3],
+      ['SUM(COUNTIF(C1:C5,{"ab","x1"}))', 3], ['SUM(LARGE(B1:B5,{1,2,3}))', 120], ['SUM(INDEX(A1:C5,0,2))', 150], ['SUMPRODUCT(ROW(1:10))', 55], ['SUM(ROW(INDIRECT("1:"&4)))', 10],
+      ['VLOOKUP("x1",CHOOSE({1,2},C1:C5,B1:B5),2,FALSE)', 40], ['VLOOKUP("abc",IF({1,0},C1:C5,B1:B5),2,FALSE)', 20], ['INDEX(B1:B5,SMALL(IF(C1:C5="ab",ROW(C1:C5)),2))', 50], ['SUM({1,2;3,4})', 10], ['IF(1,B2:B2,0)', 20],
+      ['SUM(IF(TRUE,B1:B5))', 150], ['SUMPRODUCT(SUMIF(C1:C5,{"ab";"abc"},B1:B5))', 80], ['INDEX(B1:B5,MATCH(1,(C1:C5="ab")*(B1:B5>10),0))', 50],
+    ];
+    F.forEach(([f], i) => { d[`H${i + 20}`] = '=' + f; });
+    d.F2 = '=MONTH(A1:A5)'; d.F3 = '=IF(B1:B5>20,"lớn","nhỏ")'; d.F1 = '=IF(B1:B5>20,"lớn","nhỏ")'; d.F9 = '=LEN(B1:B5)'; d.G2 = '=VLOOKUP(C1:C5,C1:C5,1,0)';
+    const b = mk([d]);
+    F.forEach(([f, v], i) => { const x = val(b, 0, `H${i + 20}`); if (typeof v === 'number') expect(x, f).toBeCloseTo(v, 9); else expect(x, f).toBe(v); });
+    expect([val(b, 0, 'F2'), val(b, 0, 'F3'), val(b, 0, 'F1'), val(b, 0, 'G2')]).toEqual([2, 'lớn', 'nhỏ', 'abc']);
+  });
 });

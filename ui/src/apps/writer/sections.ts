@@ -60,18 +60,24 @@ export function buildSecs(brk: (SecData | null)[], hf: HFAll, setup: PageSetup):
   return secs;
 }
 
+/* Bảng section nguồn tính một lượt cho cả danh sách: tài liệu trộn thư có vài nghìn section liên kết nối nhau, lần ngược từng ô của từng
+   trang mất hàng chục giây. Khóa theo mảng secs, dựng lại khi phần tử bị thay */
+type SrcTab = { of: SecData[]; src: Record<HfPart, [number, number, number]>[]; sty: Record<HfPart, number>[] };
+const SRC = new WeakMap<SecData[], SrcTab>();
+function srcTab(secs: SecData[]): SrcTab {
+  const c = SRC.get(secs); if (c && c.of.length === secs.length && c.of[0] === secs[0] && c.of[secs.length - 1] === secs[secs.length - 1]) return c;
+  const t: SrcTab = { of: secs.slice(), src: [], sty: [] };
+  secs.forEach((d, i) => {
+    const up = (p: HfPart) => d.link[p].map((l, s) => (i && l ? t.src[i - 1][p][s] : i)) as [number, number, number], st = (p: HfPart) => (i && d.link[p].every(Boolean) ? t.sty[i - 1][p] : i);
+    t.src.push({ hdr: up('hdr'), ftr: up('ftr') }); t.sty.push({ hdr: st('hdr'), ftr: st('ftr') });
+  });
+  SRC.set(secs, t);
+  return t;
+}
 /** Section nguồn của một ô (lần ngược khi ô đang liên kết với trước) */
-export function srcOf(secs: SecData[], i: number, part: HfPart, s: number): number {
-  let j = Math.min(i, secs.length - 1);
-  while (j > 0 && secs[j].link[part][s]) j--;
-  return Math.max(0, j);
-}
+export const srcOf = (secs: SecData[], i: number, part: HfPart, s: number): number => (secs.length ? srcTab(secs).src[Math.max(0, Math.min(i, secs.length - 1))][part][s] : 0);
 /** Section nguồn của kiểu trình bày (đường kẻ/dải màu) của phần: chỉ liên kết khi cả 3 ô đều liên kết */
-export function styleSrcOf(secs: SecData[], i: number, part: HfPart): number {
-  let j = Math.min(i, secs.length - 1);
-  while (j > 0 && secs[j].link[part].every(Boolean)) j--;
-  return Math.max(0, j);
-}
+export const styleSrcOf = (secs: SecData[], i: number, part: HfPart): number => (secs.length ? srcTab(secs).sty[Math.max(0, Math.min(i, secs.length - 1))][part] : 0);
 /** Đầu/chân trang hiệu lực của section i (đã giải liên kết) */
 export function effHF(secs: SecData[], i: number): HFAll {
   const out = {} as HFAll;

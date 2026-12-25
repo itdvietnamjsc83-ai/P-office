@@ -8,6 +8,7 @@
    Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
+import { inlineBlobs } from './blobs';
 import { askChoice, notify } from './ui';
 import { androidBridge, baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
 import { arrange, manualPasses, sideHtml, sideSizes, type PageMeta, type PageSizes, type PrintOpts, type Side } from './print-opts';
@@ -48,16 +49,19 @@ function appStyles(): string {
 }
 
 /** màu chữ gần trắng (chữ trắng trên nền sẫm): in đen trắng vẫn giữ trắng, không ép thành đen */
-function isLightColor(c: string): boolean {
+const isLightColor = (c: string) => lumOf(c) > 0.92;
+/** độ sáng 0–1 của mã màu; -1 = không có màu/không đọc được */
+function lumOf(c: string): number {
   const s = c.trim().toLowerCase();
-  if (s === 'white') return true;
+  if (s === 'white') return 1; if (s === 'black') return 0;
+  if (/^rgba\(.*[,/]\s*0(\.0+)?\s*\)$/.test(s)) return -1;
   let r = -1, g = -1, b = -1;
   const h = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
   if (h) { const x = h[1].length === 3 ? h[1].split('').map((d) => d + d).join('') : h[1]; r = parseInt(x.slice(0, 2), 16); g = parseInt(x.slice(2, 4), 16); b = parseInt(x.slice(4, 6), 16); }
   const m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
   if (m) { r = +m[1]; g = +m[2]; b = +m[3]; }
-  if (r < 0) return false;
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.92;
+  if (r < 0) return -1;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 /** đổi mọi mã màu #hex / rgb() trong một giá trị CSS sang xám cùng độ sáng */
 export function greyColors(v: string): string {
@@ -65,6 +69,33 @@ export function greyColors(v: string): string {
   return v
     .replace(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi, (_, h: string) => { const x = h.length === 3 ? h.split('').map((d) => d + d).join('') : h; const k = g(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4, 6), 16)).toString(16).padStart(2, '0'); return '#' + k + k + k; })
     .replace(/(rgba?\()\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/gi, (_, f: string, r: string, gg: string, b: string) => { const k = g(+r, +gg, +b); return `${f}${k}, ${k}, ${k}`; });
+}
+const isDark = (c: string) => { const l = lumOf(c); return l >= 0 && l < 0.45; };
+/** Trang chiếu nền tối chữ trắng → nền trắng chữ đen để đọc được và đỡ tốn mực (chỉ sửa bản dựng để in) */
+function invertDark(sl: HTMLElement): boolean {
+  const bg = sl.style.backgroundColor || (/#[0-9a-f]{3,6}|rgba?\([^)]*\)/i.exec(sl.style.background)?.[0] ?? '');
+  const texts = Array.from(sl.querySelectorAll<HTMLElement>('.sl-ph')).map((e) => (e.querySelector<HTMLElement>('[style*="color"]')?.style.color || e.style.color));
+  // nền ảnh: không biết độ sáng, xét theo màu chữ của bài
+  const pic = /url\(/.test(sl.style.background + sl.style.backgroundImage);
+  // khối trang trí tối phủ gần kín trang (mẫu có nền là hình chữ nhật) cũng là nền
+  const px = (v: string) => parseFloat(v) || 0, area = px(sl.style.width) * px(sl.style.height) || 1;
+  const cover = Array.from(sl.querySelectorAll<HTMLElement>('.sl-deco')).filter((e) => px(e.style.width) * px(e.style.height) > area * 0.6 && Array.from(e.querySelectorAll('[fill]')).some((x) => isDark(x.getAttribute('fill')!)));
+  if (!cover.length && !(pic ? texts.length > 0 && texts.every((c) => c && isLightColor(c)) : isDark(bg))) return false;
+  sl.style.background = '#fff'; if (isLightColor(sl.style.color)) sl.style.color = '#000';
+  cover.forEach((e) => e.remove());
+  const go = (el: Element, dark: boolean) => {
+    const st = (el as HTMLElement).style;
+    if (el.classList.contains('sl-shape')) dark = Array.from(el.querySelectorAll('svg [fill]')).slice(0, 2).some((x) => isDark(x.getAttribute('fill')!));
+    else if (st && (st.backgroundColor || st.background)) { const b = st.backgroundColor || st.background; if (lumOf(b) >= 0) dark = isDark(b); }
+    if (!dark) {
+      if (st?.color && isLightColor(st.color)) st.color = '#000';
+      for (const k of ['stroke', el.localName === 'text' || el.localName === 'tspan' ? 'fill' : 'color']) { const v = el.getAttribute(k); if (v && isLightColor(v)) el.setAttribute(k, '#000'); }
+      if (st?.stroke && isLightColor(st.stroke)) st.stroke = '#000';
+    }
+    for (const c of Array.from(el.children)) go(c, dark);
+  };
+  for (const c of Array.from(sl.children)) go(c, false);
+  return true;
 }
 /** In đen trắng như Word với máy in đặt in mực đen: chữ mọi màu in đen đậm (không mờ theo màu nhạt trên trang), trừ chữ trắng
     (thường nằm trên nền sẫm) – đánh dấu mono-keep; ảnh/hình chuyển thang xám (CSS .po-mono trong styles.css). */
@@ -81,6 +112,8 @@ export function monoPages(pages: string[]): string[] {
       if (s1 !== s0) { el.setAttribute('style', s1); hit = true; }
     });
     t.content.querySelectorAll('[bgcolor]').forEach((el) => { el.setAttribute('bgcolor', greyColors(el.getAttribute('bgcolor')!)); hit = true; });
+    // trang chiếu nền tối: in đen trắng thì nền thành trắng, chữ và nét sáng thành đen (chữ nằm trong hình hoặc ô tô tối vẫn giữ trắng)
+    t.content.querySelectorAll<HTMLElement>('.slide').forEach((sl) => { if (invertDark(sl)) hit = true; });
     // màu chữ thật của từng phần tử = màu ghi riêng hoặc kế thừa từ cha (trong phạm vi trang)
     const walk = (el: Element, light: boolean) => {
       const own = (el as HTMLElement).style?.color || el.getAttribute('color') || '';
@@ -186,7 +219,8 @@ async function printNative(job: PrintJob, html: string, mode: PrintMode, d: Dest
 
 /** In / xuất PDF một tài liệu đã sắp trang. Trả về số trang (0: hủy hoặc lỗi). */
 async function printNow(job: PrintJob, mode: PrintMode, d: Dest = {}): Promise<number> {
-  const html = printDocument(job, !!d.mono);
+  // cửa sổ in của vỏ (và bộ kiểm thử) là trang khác, không đọc được ảnh đang giữ dạng blob:
+  const html0 = printDocument(job, !!d.mono), html = isDesktop() || navigator.webdriver ? inlineBlobs(html0) : html0;
   window.__poPrint = { html, mode, pages: job.pages.length, title: job.title, wMm: job.wMm, hMm: job.hMm, mono: !!d.mono };
   if (!job.pages.length) { notify('Không có trang nào để in.'); return 0; }
   if (isDesktop()) {

@@ -26,7 +26,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Shift+F11');
   await typeAt('A1', [`='${s1}'!A5`]);
   expect.equal(await txt('A1'), '5');
-  await page.keyboard.press('ControlOrMeta+PageUp');
+  await page.keyboard.press('ControlOrMeta+PageDown');
   expect.equal((await tabName()).trim(), s1);
 
   step('Ctrl++ ở A3 → hộp thoại Chèn → Cả hàng: SUM giãn, A3*10 dời thành A4*10, công thức trang khác đổi theo');
@@ -56,9 +56,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await txt('B2'), '30', 'B2 vẫn ở B2');
   await go('B1'); expect.equal(await fx.inputValue(), '=SUM(A1:A7)');
   await go('B2'); expect.equal(await fx.inputValue(), '=A5*10');
-  await page.keyboard.press('ControlOrMeta+PageDown');
-  await go('A1'); expect.equal(await fx.inputValue(), `='${s1}'!A7`); expect.equal(await txt('A1'), '5');
   await page.keyboard.press('ControlOrMeta+PageUp');
+  await go('A1'); expect.equal(await fx.inputValue(), `='${s1}'!A7`); expect.equal(await txt('A1'), '5');
+  await page.keyboard.press('ControlOrMeta+PageDown');
 
   step('bảng D1:F4 có cột tính toán =E*2 → Chèn ▾ › Chèn hàng bảng phía trên: chỉ dịch trong bảng, hàng mới có công thức');
   await go('D1');

@@ -110,9 +110,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `
 import json, sys, re, zipfile, openpyxl
 wb = openpyxl.load_workbook(sys.argv[1])
-ws = wb.worksheets[-1]
+ws = wb.active
 z = zipfile.ZipFile(sys.argv[1])
-x = z.read('xl/worksheets/sheet%d.xml' % len(wb.worksheets)).decode()
+x = z.read('xl/worksheets/sheet%d.xml' % (wb.index(ws) + 1)).decode()
 rg = [[m.group(1), m.group(2), 'hashValue' in m.group(0) or 'password=' in m.group(0)] for m in re.finditer(r'<protectedRange name="([^"]*)" sqref="([^"]*)"[^>]*>', x)]
 print(json.dumps({'lock': bool(wb.security and wb.security.lockStructure), 'prot': bool(ws.protection.sheet), 'ranges': rg}, ensure_ascii=False))`, p]).toString());
   expect.ok(info.lock, 'lockStructure');

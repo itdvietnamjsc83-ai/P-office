@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  Scissors, Copy, ClipboardPaste, Type, Pilcrow, MessageSquarePlus, Link, Trash2, Eraser, BetweenVerticalStart, BetweenVerticalEnd,
+  Scissors, Copy, ClipboardPaste, ClipboardPen, ClipboardCheck, ClipboardType, Type, Pilcrow, MessageSquarePlus, Link, Trash2, Eraser, BetweenVerticalStart, BetweenVerticalEnd,
   BetweenHorizontalStart, BetweenHorizontalEnd, TableCellsMerge, TableCellsSplit, Scaling, BringToFront, SendToBack, Group, Ungroup, ListTree,
   RotateCw, RotateCcw, FlipVertical2, FlipHorizontal2, Settings2, AlignStartVertical, AlignCenterVertical, AlignEndVertical,
   AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter,
@@ -432,7 +432,9 @@ export const lineWidthIcon = (pt: number) => S(<line x1={1} x2={15} y1={8} y2={8
 /* ---------- Bảng tra theo nhãn ---------- */
 const EXACT: Record<string, ReactNode> = {
   // chung
-  'Cắt': L(Scissors), 'Sao chép': L(Copy), 'Dán': L(ClipboardPaste), 'Phông chữ…': L(Type), 'Đoạn văn…': L(Pilcrow),
+  'Cắt': L(Scissors), 'Sao chép': L(Copy), 'Dán': L(ClipboardPaste), 'Giữ kiểu gốc': L(ClipboardPen), 'Theo kiểu của tài liệu này': L(ClipboardCheck), 'Chỉ dán chữ': L(ClipboardType),
+  'Dán: giữ kiểu gốc': L(ClipboardPen), 'Dán: theo kiểu của tài liệu này': L(ClipboardCheck), 'Dán: chỉ dán chữ': L(ClipboardType),
+  'Tùy chỉnh giãn đoạn…': L(Pilcrow), 'Định dạng': L(Palette), 'Văn bản thay thế…': L(Tag), 'Áp dụng cho tất cả trang': L(Images), 'Bỏ nền riêng của trang': L(Eraser), 'Phông chữ…': L(Type), 'Đoạn văn…': L(Pilcrow),
   'Nhận xét mới': L(MessageSquarePlus), 'Liên kết…': L(Link), 'Bỏ liên kết': L(Unlink), 'Bỏ liên kết khỏi chữ đang chọn': L(Unlink), 'Mở liên kết': L(ExternalLink),
   'Xóa chú thích cuối trang': L(Trash2), 'Xóa ngắt trang': breakIcon('page'), 'Xóa ngắt cột': breakIcon('column'), 'Xóa ngắt section': breakIcon('next'), 'Xóa đường kẻ ngang': L(Eraser),
   'Xóa danh mục bảng': listOfIcon('table'), 'Xóa danh mục hình': listOfIcon('image'), 'Xóa danh mục hình, bảng': listOfIcon('image'),

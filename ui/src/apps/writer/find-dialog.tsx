@@ -55,10 +55,12 @@ export function nextHit(hits: Hit[], cur: { s: number; e: number } | null, dir: 
   return dir === 'all' ? { h: hits[0], wrapped: true } : { h: null, wrapped: true };
 }
 
+/** kết quả nằm trong đoạn bị tác giả khác chặn (Xem lại › Chặn tác giả): không được thay */
+const isLocked = (r: Range) => !!(r.startContainer.nodeType === 1 ? (r.startContainer as Element) : r.startContainer.parentElement)?.closest('[data-blk][contenteditable="false"]');
 /** Thay một kết quả: trong một nút chữ thì sửa thẳng (giữ định dạng), có ^p/^l thì dùng lệnh soạn thảo. Theo dõi thay đổi: bọc del/ins. */
 export function replaceHit(idx: TextIndex, h: Hit, rep: string, root: HTMLElement, track: ((el: HTMLElement) => void) | null) {
   const r = hitRange(idx, h);
-  if (!r) return;
+  if (!r || isLocked(r)) return;
   if (track) {
     const del = document.createElement('del'); track(del);
     del.appendChild(r.extractContents()); r.insertNode(del);
@@ -175,7 +177,8 @@ export function FindReplaceDialog(p: {
     const idx = buildIndex(roots);
     const hits = findAll(idx, opts());
     const cur = from(idx, roots);
-    const h = cur ? hits.find((x) => x.s === cur.s && x.e === cur.e) : undefined;
+    const h = cur ? hits.find((x) => x.s === cur.s && x.e === cur.e) : undefined, at = h ? hitRange(idx, h) : null;
+    if (at && isLocked(at)) { setMsg('Chỗ này nằm trong vùng bị tác giả khác chặn nên không thay được.'); findNext(); return; }
     if (h) {
       const root = roots.find((r) => r.contains(hitRange(idx, h)?.startContainer ?? null)) ?? roots[roots.length - 1];
       replaceHit(idx, h, replacement(rep, idx.text.slice(h.s, h.e), h.groups, !!o.wildcards), root, p.track);
@@ -197,6 +200,10 @@ export function FindReplaceDialog(p: {
       const cur = from(idx, roots);
       if (cur) hits = hits.filter((h) => (dir === 'down' ? h.s >= cur.s : h.e <= cur.e));
     }
+    // vùng bị tác giả khác chặn thì bỏ qua, báo số chỗ
+    const found = hits.length;
+    if (roots.some((x) => x.querySelector('[data-blk][contenteditable="false"]'))) hits = hits.filter((h) => { const r = hitRange(idx, h); return !r || !isLocked(r); });
+    const lock = found - hits.length;
     const put = (ix: TextIndex, list: Hit[], rs: HTMLElement[], track: typeof p.track) => {
       for (const h of [...list].reverse()) {
         const root = rs.find((r) => r.contains(hitRange(ix, h)?.startContainer ?? null)) ?? rs[rs.length - 1];
@@ -205,14 +212,18 @@ export function FindReplaceDialog(p: {
     };
     // Tất cả: cả đầu trang và chân trang (ô riêng của từng phần; dấu đoạn/ngắt dòng trong chữ thay chỉ dùng cho thân bài)
     const inHf = dir !== 'all' || /\^[pl]/.test(rep) ? 0 : p.replaceHf((box) => { const ix = buildIndex(box), hs = findAll(ix, opts()); put(ix, hs, [box], null); return hs.length; });
-    if (!hits.length && !inHf) { setMsg(`Không tìm thấy “${text}”.`); return; }
+    if (!hits.length && !inHf) { setMsg(lock ? `Không thay được: ${lock} chỗ nằm trong vùng bị tác giả khác chặn.` : `Không tìm thấy “${text}”.`); return; }
+    // nhiều chỗ trong tài liệu dài: vẽ dòng báo trước rồi mới thay, người dùng biết máy đang làm
+    if (hits.length > 400) { setMsg(`Đang thay ${hits.length.toLocaleString('vi-VN')} chỗ…`); requestAnimationFrame(() => setTimeout(finish)); } else finish();
+    function finish() {
     put(idx, hits, roots, p.track);
     clearMarks(); curHit.current = null;
     p.onChanged();
-    const done = `${(hits.length + inHf).toLocaleString('vi-VN')} chỗ${inHf ? `, gồm ${inHf.toLocaleString('vi-VN')} chỗ ở đầu trang, chân trang` : ''}`;
+    const done = `${(hits.length + inHf).toLocaleString('vi-VN')} chỗ${inHf ? `, gồm ${inHf.toLocaleString('vi-VN')} chỗ ở đầu trang, chân trang` : ''}${lock ? `; bỏ qua ${lock.toLocaleString('vi-VN')} chỗ trong vùng bị tác giả khác chặn` : ''}`;
     setMsg(`Đã xong. Đã thay ${done}.`);
     notify(`Đã thay ${done}.`);
     keepFocus();
+    }
   };
   const highlightAll = () => {
     remember();

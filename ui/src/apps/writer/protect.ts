@@ -51,3 +51,34 @@ export function isEditKey(e: KeyboardEvent): boolean {
   if (/^(Arrow|Home|End|Page|F\d|Control|Shift|Meta|Tab|Escape|Insert)/.test(e.key)) return false;
   return !/^[acfgpsownACFGPSOWN+=\-0]$/.test(e.key) || (e.shiftKey && !/^[sSnN+=]$/.test(e.key));
 }
+
+/* ---------- Chặn tác giả: vùng do người khác chặn (data-blk ≠ tôi) phải còn nguyên sau mọi lệnh ---------- */
+/** nội dung và định dạng của các đoạn bị người khác chặn trong một khối; bỏ phần tự đổi (số tự động, trường, nhận xét) */
+function lockedSigs(html: string, me: string): string[] {
+  const t = document.createElement('template'); t.innerHTML = html;
+  return Array.from(t.content.querySelectorAll<HTMLElement>('[data-blk]')).filter((e) => e.dataset.blk !== me).map((e) => {
+    const c = e.cloneNode(true) as HTMLElement;
+    c.querySelectorAll('.fld, a.xref, sup.fnref').forEach((x) => { x.textContent = ''; });
+    c.querySelectorAll('mark.cmt').forEach((x) => x.replaceWith(...Array.from(x.childNodes)));
+    c.querySelectorAll('.cmt-anchor').forEach((x) => x.remove());
+    for (const x of [c, ...Array.from(c.querySelectorAll<HTMLElement>('*'))]) {
+      for (const a of ['contenteditable', 'data-hn', 'data-sn', 'data-snx', 'data-nrg', 'data-nlv', 'data-qv', 'data-xv']) x.removeAttribute(a);
+      const st = x.getAttribute('style'); if (st?.includes('--')) x.setAttribute('style', st.replace(/--[\w-]+:[^;]*;?\s*/g, '').trim());
+      if (!x.getAttribute('style')) x.removeAttribute('style');
+    }
+    c.normalize(); return c.outerHTML;
+  });
+}
+/** true khi mọi đoạn bị người khác chặn còn nguyên. before/after: HTML các khối cấp đầu trước và sau thao tác */
+export function lockedIntact(before: string[], after: string[], me: string): boolean {
+  let p = 0, q = 0; const m = Math.min(before.length, after.length);
+  while (p < m && before[p] === after[p]) p++;
+  while (q < m - p && before[before.length - 1 - q] === after[after.length - 1 - q]) q++;
+  before = before.slice(p, before.length - q); after = after.slice(p, after.length - q);
+  const has = new Set(after), lost = before.filter((h) => h.includes('data-blk="') && !has.has(h));
+  if (!lost.length) return true;
+  const old = new Set(before), left = new Map<string, number>();
+  for (const h of after) if (!old.has(h) && h.includes('data-blk="')) for (const s of lockedSigs(h, me)) left.set(s, (left.get(s) ?? 0) + 1);
+  for (const h of lost) for (const s of lockedSigs(h, me)) { const n = left.get(s) ?? 0; if (!n) return false; left.set(s, n - 1); }
+  return true;
+}

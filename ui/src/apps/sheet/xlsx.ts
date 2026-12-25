@@ -11,16 +11,17 @@ import { xlsxNumCode } from '../numfmt';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
 import { protXml, readProt } from './protect';
-import { addr, parseAddr, colName, shiftFormula, parseDate } from '../formula';
+import { addr, canCalc, parseAddr, colName, shiftFormula, parseDate, XL_COLS, XL_ROWS } from '../formula';
+import { parseAreas } from './print';
 import { textLooksTyped } from './entry';
 import { fromXlfn, toXlfn } from './xlfn';
 import { collapsedRows, fromLevels, maxLevel, summaryRow, toLevels } from './outline';
-import { MIME_EXT, buildDrawing, drawingRelsXml, geomOf, readDrawing, resolveChartRefs } from './drawing';
+import { MIME_EXT, buildDrawing, drawingRelsXml, geomOf, patchChartRefs, readDrawing, resolveChartRefs } from './drawing';
 import { b64ToBytes, bytesToB64, imageSize } from '../writer/docx-common';
 import { CHART_CT } from '../ooxml/chart-xml';
 import { autofitLoadedRows, lineHeight } from './fit';
 import type { Rel } from '../writer/docx-common';
-import type { Stroke, Slicer } from './model';
+import type { Stroke, Slicer, SheetViewSt } from './model';
 import type { Pivot } from './pivot';
 import { PV_MARK, pivotXml } from './pivot-xlsx';
 import { SPARK_EXT_URI, readSparkGroups, sparkExtXml } from './sparkline';
@@ -313,7 +314,8 @@ function readExtLink(x: string, n: number, out: Record<string, Record<string, Ex
   }
 }
 /** Một ô thô trong sheetData */
-interface RawCell { r: string; t?: string; s?: number; v: string; f?: { t?: string; si?: string; x: string }; is?: string }
+const arrPart = (main: string, i: number, j: number) => `=INDEX(${main.slice(1)},${i + 1},${j + 1})`;
+interface RawCell { r: string; t?: string; s?: number; v: string; f?: { t?: string; si?: string; x: string; ref?: string }; is?: string }
 const unXml = (t: string) => (t.includes('&') ? t.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (m, h, d, n) => (h ? String.fromCodePoint(parseInt(h, 16)) : d ? String.fromCodePoint(+d) : ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[String(n).toLowerCase()] ?? m)) : t).replace(/\r\n?/g, '\n');
 /** Thuộc tính của một thẻ, từ phần chữ giữa tên thẻ và dấu > */
 const attrOf = (s: string, n: string): string | undefined => {
@@ -357,7 +359,7 @@ function scanRows(d: string, onRow: (at: (n: string) => string | undefined, cell
         if (b.startsWith('<v>') && b.endsWith('</v>')) { out.v = unXml(b.slice(3, -4)); continue; }
         if (!b) continue;
         const f = F.exec(b);
-        if (f) { const fa = f[1] ?? '', fs = f.index + f[0].length; out.f = { t: attrOf(fa, 't'), si: attrOf(fa, 'si'), x: fa.endsWith('/') ? '' : unXml(b.slice(fs, b.indexOf('</f>', fs))) }; }
+        if (f) { const fa = f[1] ?? '', fs = f.index + f[0].length; out.f = { t: attrOf(fa, 't'), si: attrOf(fa, 'si'), ref: attrOf(fa, 'ref'), x: fa.endsWith('/') ? '' : unXml(b.slice(fs, b.indexOf('</f>', fs))) }; }
         const v = V.exec(b);
         if (v && !v[0].endsWith('/>')) { const vs = v.index + v[0].length; out.v = unXml(b.slice(vs, b.indexOf('</v>', vs))); }
         if (t === 'inlineStr') out.is = [...b.matchAll(T)].map((x) => unXml(x[2])).join('');
@@ -417,8 +419,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const n = at(d, 'name') ?? '', v = d.textContent ?? '', lid = atn(d, 'localSheetId');
     if (n === '_xlnm.Print_Area' && lid !== undefined) printAreas[lid] = v;
     else if (n === '_xlnm.Print_Titles' && lid !== undefined) printTitles[lid] = v;
-    // tên vùng riêng của một trang tính (localSheetId): không đưa vào bảng tên chung (trùng tên sẽ đè tên của cả sổ); lúc lưu chép lại nguyên
-    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1' && lid === undefined) names[n] = fromXlfn(v.replace(/^=/, ''));
+    // tên vùng riêng của một trang tính (localSheetId): khóa «Tên trang!Tên»
+    else if (!n.startsWith('_xlnm.') && at(d, 'hidden') !== '1') names[(lid === undefined ? '' : (at(sheetsEl[lid], 'name') ?? '') + '!') + n] = fromXlfn(v.replace(/^=/, ''));
   });
 
   const cvSheets: Record<string, { sheets: Record<string, CvSnap>; raw: Record<string, string> }> = {};
@@ -445,8 +447,10 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     let splitRaw: { xs: number; ys: number } | null = null;
     const sv = kid(kid(ws, 'sheetViews'), 'sheetView');
     if (sv) {
-      const grid = at(sv, 'showGridLines'); const zm = atn(sv, 'zoomScale');
-      if (grid === '0' || grid === 'false' || zm) sd.view = { ...(grid === '0' || grid === 'false' ? { gridlines: false } : {}), ...(zm ? { zoom: zm } : {}) };
+      const off = (n: string) => at(sv, n) === '0' || at(sv, n) === 'false', on = (n: string) => at(sv, n) === '1' || at(sv, n) === 'true';
+      const zm = atn(sv, 'zoomScale'), md = at(sv, 'view'), raw: Record<string, string> = {};
+      for (const x of Array.from(sv.attributes)) if (!['tabSelected', 'workbookViewId', 'topLeftCell'].includes(x.name) && !/^xmlns|:/.test(x.name)) raw[x.name] = x.value;
+      if (Object.keys(raw).length) sd.view = { raw, ...(off('showGridLines') ? { gridlines: false } : {}), ...(off('showRowColHeaders') ? { heads: false } : {}), ...(on('showFormulas') ? { formulas: true } : {}), ...(zm ? { zoom: zm } : {}), ...(md === 'pageBreakPreview' ? { mode: 'break' as const } : md === 'pageLayout' ? { mode: 'layout' as const } : {}) };
       const pane = kid(sv, 'pane');
       if (pane && (at(pane, 'state') === 'frozen' || at(pane, 'state') === 'frozenSplit')) { const r = atn(pane, 'ySplit') ?? 0, c = atn(pane, 'xSplit') ?? 0; if (r || c) sd.freeze = { r, c }; }
       else if (pane && at(pane, 'state') === 'split') {
@@ -485,6 +489,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (colGroups.length) sd.colGroups = colGroups;
     // ô
     const rowH: Record<number, number> = {}; const autoRows: Record<number, 1> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
+    const arrs: string[] = [];
     const shared: Record<string, { f: string; r: number; c: number }> = {};
     const onRow = (at: (n: string) => string | undefined, cells: Iterable<RawCell>) => {
       const atn = (n: string) => { const v = at(n); return v === undefined || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v); };
@@ -509,6 +514,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
             if (ftxt) { shared[si2] = { f: ftxt, r: p[0], c: p[1] }; formula = ftxt; }
             else if (shared[si2]) formula = shiftFormula('=' + shared[si2].f, p[0] - shared[si2].r, p[1] - shared[si2].c).slice(1); // công thức dùng chung: dời theo ô (shiftFormula cần dấu =)
           } else formula = ftxt;
+          if (ft === 'array' && ftxt) { const q = (c.f.ref ?? c.r).replace(/\$/g, '').split(':').map((x) => parseAddr(x)), z = q[1] ?? q[0]; cell.arr = q[0] && z ? { r: z[0] - q[0][0] + 1, c: z[1] - q[0][1] + 1 } : { r: 1, c: 1 }; if (cell.arr.r * cell.arr.c > 1) arrs.push(c.r); }
         }
         const vtxt = c.v;
         let value: string;
@@ -527,9 +533,19 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (cut) scanRows(cut.data, onRow);
     else kids(kid(ws, 'sheetData'), 'row').forEach((row) => onRow((k) => at(row, k), kids(row, 'c').map((c): RawCell => {
       const f = kid(c, 'f');
-      return { r: at(c, 'r') ?? '', t: at(c, 't'), s: atn(c, 's'), v: kid(c, 'v')?.textContent ?? '', ...(f ? { f: { t: at(f, 't'), si: at(f, 'si'), x: f.textContent ?? '' } } : {}),
+      return { r: at(c, 'r') ?? '', t: at(c, 't'), s: atn(c, 's'), v: kid(c, 'v')?.textContent ?? '', ...(f ? { f: { t: at(f, 't'), si: at(f, 'si'), ref: at(f, 'ref'), x: f.textContent ?? '' } } : {}),
         is: at(c, 't') === 'inlineStr' ? Array.from(c.getElementsByTagNameNS('*', 't')).map((x) => x.textContent ?? '').join('') : undefined };
     })));
+    // công thức mảng nhiều ô {=TRANSPOSE(…)}: tệp chỉ ghi công thức ở ô đầu; các ô còn lại lấy phần tử của mình để vẫn tính lại được
+    for (const a of arrs) {
+      const m = sd.cells[a], p = parseAddr(a); if (!m?.arr || !p) continue;
+      const live = m.arr.r * m.arr.c <= 2000 && canCalc(m.v), vals: string[] = [];
+      for (let i = 0; i < m.arr.r; i++) for (let j = 0; j < m.arr.c; j++) {
+        if (!i && !j) continue; const k = addr(p[0] + i, p[1] + j), c = sd.cells[k];
+        if (live) sd.cells[k] = { ...(c ?? {}), v: arrPart(m.v, i, j), ...(c?.v ? { cv: c.v.replace(/^'/, '') } : {}) }; else vals.push(c?.v ?? '');
+      }
+      if (!live) m.arr = { ...m.arr, vals };
+    }
     // phân cấp nhiều mức: nhóm thu gọn = hàng tổng có collapsed="1" (tệp không ghi thì: mọi hàng của nhóm ẩn mà hàng tổng hiện)
     const olPr = kid(kid(ws, 'sheetPr'), 'outlinePr');
     const above = at(olPr, 'summaryBelow') === '0' || at(olPr, 'summaryBelow') === 'false';
@@ -713,7 +729,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const rb = kids(kid(ws, 'rowBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     const cb = kids(kid(ws, 'colBreaks'), 'brk').map((b) => (atn(b, 'id') ?? 0)).filter((x) => x > 0);
     if (rb.length || cb.length) sd.breaks = { rows: rb, cols: cb };
-    if (printAreas[si]) sd.setup.printArea = printAreas[si].replace(/^.*!/, '').replace(/\$/g, '');
+    if (printAreas[si]) sd.setup.printArea = (printAreas[si].match(/(?:'(?:[^']|'')*'|[^,'])+/g) ?? []).map((x) => x.replace(/^.*!/, '').replace(/\$/g, '')).filter((x) => !x.includes('#')).join(',');
     sd.setup.titleRows = ''; if (printTitles[si]) {
       // Print_Titles: 'Trang'!$A:$B,'Trang'!$1:$2 (cột và/hoặc hàng)
       const m = /\$?(\d+):\$?(\d+)/.exec(printTitles[si]); if (m) sd.setup.titleRows = `$${m[1]}:$${m[2]}`;
@@ -1160,7 +1176,7 @@ function customSheetViewXml(v: CustomView, sd: SheetData): string {
 const SHEET_ORDER = ['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetCalcPr', 'sheetProtection', 'protectedRanges', 'scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
 const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'protectedRanges', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
 
-export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguyên phần gốc) */ views?: CustomView[]; names?: Record<string, string>; active?: number; cellValue?: ValueOf; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
+export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguyên phần gốc) */ views?: CustomView[]; names?: Record<string, string>; active?: number; cellValue?: ValueOf; /** ô cần ghi thành công thức mảng (hỏi sau khi đã lấy giá trị ô đó) */ needsArray?: (si: number, a: string) => boolean; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
 
 /** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
 /** điều kiện lọc (giá trị đang ẩn) → các filterColumn của autoFilter */
@@ -1174,6 +1190,19 @@ function filterColsXml(sd: SheetData, f: NonNullable<SheetData['filter']>): stri
   });
   return cols.join('');
 }
+/** thuộc tính sheetView: giữ nguyên của tệp gốc, chỉ thay thứ đã đổi trong P.Office */
+function viewAttrs(v: SheetViewSt | undefined): string {
+  if (!v) return '';
+  const o = { ...(v.raw ?? {}) }, flag = (k: string, val: boolean, def: boolean) => { if ((o[k] === undefined ? def : o[k] === '1' || o[k] === 'true') !== val) { if (val === def) delete o[k]; else o[k] = val ? '1' : '0'; } };
+  flag('showFormulas', !!v.formulas, false); flag('showGridLines', v.gridlines !== false, true); flag('showRowColHeaders', v.heads !== false, true);
+  const mode = v.mode === 'break' ? 'pageBreakPreview' : v.mode === 'layout' ? 'pageLayout' : undefined;
+  if (mode) o.view = mode; else if (o.view !== 'normal') delete o.view;
+  const z = Math.round(v.zoom ?? 100);
+  if (z !== (+o.zoomScale || 100)) { o.zoomScale = String(z); o[mode === 'pageBreakPreview' ? 'zoomScaleSheetLayoutView' : mode ? 'zoomScalePageLayoutView' : 'zoomScaleNormal'] = String(z); }
+  const ORD = ['windowProtection', 'showFormulas', 'showGridLines', 'showRowColHeaders', 'showZeros', 'rightToLeft', 'showRuler', 'showOutlineSymbols', 'defaultGridColor', 'showWhiteSpace', 'view', 'colorId', 'zoomScale', 'zoomScaleNormal', 'zoomScaleSheetLayoutView', 'zoomScalePageLayoutView'];
+  return ORD.filter((k) => o[k] !== undefined).map((k) => ` ${k}="${esc(o[k])}"`).join('');
+}
+
 export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promise<Uint8Array> {
   const zip = opts.keep ? await JSZip.loadAsync(opts.keep) : new JSZip();
   const text = async (p?: string) => (p && zip.file(p) ? zip.file(p)!.async('string') : undefined);
@@ -1284,7 +1313,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const g = geomOf(sd); let xs = 0, ys = 0; for (let c = 0; c < sd.split.c; c++) xs += g.cw(c); for (let r = 0; r < sd.split.r; r++) ys += g.rh(r);
       pane = `<pane${sd.split.c ? ` xSplit="${Math.round((xs + 40) * 15)}"` : ''}${sd.split.r ? ` ySplit="${Math.round((ys + 24) * 15)}"` : ''} topLeftCell="${addr(sd.split.r, sd.split.c)}" activePane="${sd.split.r && sd.split.c ? 'bottomRight' : sd.split.r ? 'bottomLeft' : 'topRight'}" state="split"/>`;
     }
-    parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${sd.view?.gridlines === false ? ' showGridLines="0"' : ''}${sd.view?.zoom ? ` zoomScale="${sd.view.zoom}"` : ''} workbookViewId="0">${pane}</sheetView></sheetViews>`;
+    parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${viewAttrs(sd.view)} workbookViewId="0">${pane}</sheetView></sheetViews>`;
     const defW = px2w(sd.defColW ?? 96), defH = px2pt(sd.defRowH ?? 24);
     parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
     // --- cols
@@ -1311,6 +1340,13 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const olLv = toLevels(sd.groups), olHid = collapsedRows(sd.groups);
     const olSum = new Set<number>((sd.groups ?? []).filter((g) => g.collapsed).map((g) => summaryRow(g, sd.olAbove)).filter((r) => r >= 0));
     olSum.forEach((r) => rowKeys.add(r));
+    // công thức mảng: vùng kết quả còn nguyên thì ghi lại đúng vùng, đã sửa một ô bên trong thì mỗi ô một công thức
+    const arrRef = new Map<string, string>(), arrIn = new Set<string>();
+    for (const [a, c] of Object.entries(sd.cells)) {
+      if (!c.arr || !c.v.startsWith('=')) continue; const p = parseAddr(a)!, L: string[] = []; let ok = true, k = 0;
+      for (let i = 0; i < c.arr.r && ok; i++) for (let j = 0; j < c.arr.c; j++) { if (!i && !j) continue; const q = addr(p[0] + i, p[1] + j), v = sd.cells[q]?.v ?? ''; if (v !== (c.arr.vals ? c.arr.vals[k++] : arrPart(c.v, i, j))) { ok = false; break; } L.push(q); }
+      arrRef.set(a, ok && L.length ? `${a}:${addr(p[0] + c.arr.r - 1, p[1] + c.arr.c - 1)}` : a); if (ok && !c.arr.vals) L.forEach((q) => arrIn.add(q));
+    }
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
@@ -1321,13 +1357,14 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         const a = addr(r, c); const s = styles.xfFor(cell.s); const sAttr = s ? ` s="${s}"` : '';
         const v = cell.v;
         if (v.startsWith('=')) {
-          const f = esc(toXlfn(v.slice(1))); const val = opts.cellValue?.(si, a);
-          if (typeof val === 'number' && isFinite(val)) return `<c r="${a}"${sAttr}><f>${f}</f><v>${val}</v></c>`;
-          if (typeof val === 'boolean') return `<c r="${a}"${sAttr} t="b"><f>${f}</f><v>${val ? 1 : 0}</v></c>`;
-          if (val && typeof val === 'object') return /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(val.err) ? `<c r="${a}"${sAttr} t="e"><f>${f}</f><v>${esc(val.err)}</v></c>` : `<c r="${a}"${sAttr}><f>${f}</f><v>0</v></c>`; // tham chiếu vòng: Excel ghi 0, mã lỗi riêng của ứng dụng làm Excel báo tệp hỏng
-          if (typeof val === 'string' && val !== '') return `<c r="${a}"${sAttr} t="str"><f>${f}</f><v>${escT(val)}</v></c>`;
-          if (cell.cv !== undefined) return `<c r="${a}"${sAttr}${isNaN(+cell.cv) ? ' t="str"' : ''}><f>${f}</f><v>${escT(cell.cv)}</v></c>`;
-          return `<c r="${a}"${sAttr}><f>${f}</f></c>`;
+          const val = opts.cellValue?.(si, a), ar = arrRef.get(a) ?? (opts.needsArray?.(si, a) ? a : ''), part = arrIn.has(a);
+          const f = part ? '' : `<f${ar ? ` t="array" ref="${ar}"` : ''}>${esc(toXlfn(v.slice(1)))}</f>`;
+          if (typeof val === 'number' && isFinite(val)) return `<c r="${a}"${sAttr}>${f}<v>${val}</v></c>`;
+          if (typeof val === 'boolean') return `<c r="${a}"${sAttr} t="b">${f}<v>${val ? 1 : 0}</v></c>`;
+          if (val && typeof val === 'object') return /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(val.err) ? `<c r="${a}"${sAttr} t="e">${f}<v>${esc(val.err)}</v></c>` : `<c r="${a}"${sAttr}>${f}<v>0</v></c>`; // tham chiếu vòng: Excel ghi 0, mã lỗi riêng của ứng dụng làm Excel báo tệp hỏng
+          if (typeof val === 'string' && val !== '') return `<c r="${a}"${sAttr} t="str">${f}<v>${escT(val)}</v></c>`;
+          if (cell.cv !== undefined) return `<c r="${a}"${sAttr}${isNaN(+cell.cv) ? ' t="str"' : ''}>${f}<v>${escT(cell.cv)}</v></c>`;
+          return `<c r="${a}"${sAttr}>${f}</c>`;
         }
         if (v === '') return `<c r="${a}"${sAttr}/>`;
         if (v.startsWith("'")) return `<c r="${a}"${sAttr} t="s"><v>${sstId(v.slice(1))}</v></c>`;
@@ -1398,7 +1435,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     if (sd.breaks?.rows.length) parts.rowBreaks = `<rowBreaks count="${sd.breaks.rows.length}" manualBreakCount="${sd.breaks.rows.length}">${sd.breaks.rows.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>`;
     if (sd.breaks?.cols.length) parts.colBreaks = `<colBreaks count="${sd.breaks.cols.length}" manualBreakCount="${sd.breaks.cols.length}">${sd.breaks.cols.map((c) => `<brk id="${c}" max="1048575" man="1"/>`).join('')}</colBreaks>`;
-    if (st.printArea) definedNames.push(`<definedName name="_xlnm.Print_Area" localSheetId="${si}">${esc(quoteSheet(sd.name))}!${esc(absRef(st.printArea))}</definedName>`);
+    if (parseAreas(st.printArea).length) definedNames.push(`<definedName name="_xlnm.Print_Area" localSheetId="${si}">${esc(parseAreas(st.printArea).map((a) => `${quoteSheet(sd.name)}!${a.r1 >= XL_ROWS - 1 ? `$${colName(a.c0)}:$${colName(a.c1)}` : a.c1 >= XL_COLS - 1 ? `$${a.r0 + 1}:$${a.r1 + 1}` : absRef(addr(a.r0, a.c0) + (a.r0 === a.r1 && a.c0 === a.c1 ? '' : ':' + addr(a.r1, a.c1)))}`).join(','))}</definedName>`);
     {
       const tt: string[] = [];
       const mc = /^\$?([A-Z]{1,3}):\$?([A-Z]{1,3})$/i.exec(st.titleCols ?? ''); if (mc) tt.push(`${quoteSheet(sd.name)}!$${mc[1].toUpperCase()}:$${mc[2].toUpperCase()}`);
@@ -1514,6 +1551,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (built) {
       put(dPath, built.xml); put(relsPath(dPath), drawingRelsXml(built.rels)); ensureOverride(dPath, CT.drawing);
       built.charts.forEach((c) => { put(c.path, c.xml); ensureOverride(c.path, CHART_CT); });
+      for (const q of built.reref) { const x0 = await zip.file(q.path)?.async('string'); if (x0) put(q.path, patchChartRefs(x0, q.map)); }
       built.removeParts.forEach((rp) => { zip.remove(rp); removeOverride(rp); });
       built.media.forEach((m) => { zip.file(m.path, m.data); const ext = m.path.slice(m.path.lastIndexOf('.') + 1); ensureDefault(ext, MEDIA_CT[ext] ?? 'image/' + ext); });
       let id = dRelId; if (!id) { id = `rId${nextSRid++}`; sRels[id] = { type: REL('drawing'), target: relTarget(path, dPath) }; }
@@ -1568,11 +1606,15 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   const sstRid = Object.keys(wbRels).find((k) => wbRels[k].type === REL('sharedStrings')) ?? `rId${nextRid++}`;
   wbRelLines.push(`<Relationship Id="${stylesRid}" Type="${REL('styles')}" Target="${relTarget(wbPath, stylesPath)}"/>`, `<Relationship Id="${sstRid}" Type="${REL('sharedStrings')}" Target="${relTarget(wbPath, sstPath)}"/>`);
   put(relsPath(wbPath), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRelLines.join('')}</Relationships>`);
-  Object.entries(opts.names ?? {}).forEach(([n, v]) => definedNames.push(`<definedName name="${esc(n)}">${esc(toXlfn(v.replace(/^=/, '')))}</definedName>`));
+  Object.entries(opts.names ?? {}).forEach(([k, v]) => {
+    const i = k.lastIndexOf('!'), si = i < 0 ? -1 : book.findIndex((s) => s.name === k.slice(0, i)); if (i >= 0 && si < 0) return;
+    definedNames.push(`<definedName name="${esc(k.slice(i + 1))}"${si < 0 ? '' : ` localSheetId="${si}"`}>${esc(toXlfn(v.replace(/^=/, '')))}</definedName>`);
+  });
   if (origWb) kids(kid(origWb, 'definedNames'), 'definedName').forEach((d) => {
     const n = at(d, 'name') ?? ''; if (n.startsWith('_xlnm.')) return;
     const lid = atn(d, 'localSheetId');
     if (lid !== undefined) {
+      if (at(d, 'hidden') !== '1') return; // tên hiện: đã ghi từ bảng tên ở trên
       // tên riêng của một trang tính: giữ, chỉ số trang tính tính lại theo tên trang (trang đã xóa thì bỏ tên)
       const k = book.findIndex((sd) => sd.name === origSheets[lid]?.name);
       if (k >= 0) { const c = d.cloneNode(true) as Element; c.setAttribute('localSheetId', String(k)); definedNames.push(ser(c)); }

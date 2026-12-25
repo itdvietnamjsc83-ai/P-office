@@ -6,6 +6,7 @@
    - mỗi ô chỉ được sao sâu khi được đọc ra (để sửa) hoặc được gán mới.
    Trang và ô không bị đụng tới dùng chung với bản cũ và không bao giờ bị sửa tại chỗ, nên Hoàn tác vẫn giữ đúng trạng thái cũ.
    Ô không đổi giữ nguyên đối tượng → so sánh nhanh bằng đối tượng (diffCells) để tính lại công thức từng phần. */
+import { followSize } from './objs';
 import { deriveExtent, type Cell, type SheetData } from './model';
 
 type Cells = Record<string, Cell>;
@@ -16,6 +17,7 @@ const TOUCHED = new WeakMap<object, { from: Cells; keys: string[] }>();
 export function cowEdit(book: SheetData[], mut: (b: SheetData[]) => SheetData[]): SheetData[] {
   const arr = book.slice();
   const orig = new Set<SheetData>(book);
+  const born = new Map<SheetData, SheetData>(); // bản sao → bản gốc
   const targets = new Map<object, Cells>(); // proxy bảng ô → bảng ô thật
   const touched = new Map<Cells, { from: Cells; fresh: Set<string> }>();
   const cowCells = (src: Cells): Cells => {
@@ -51,7 +53,7 @@ export function cowEdit(book: SheetData[], mut: (b: SheetData[]) => SheetData[])
     get(o, k, r) {
       if (typeof k === 'string' && k.length < 10 && /^\d+$/.test(k)) {
         const s = o[+k];
-        if (s && orig.has(s)) { const c = copySheet(s); o[+k] = c; orig.delete(s); return c; }
+        if (s && orig.has(s)) { const c = copySheet(s); o[+k] = c; born.set(c, s); orig.delete(s); return c; }
         return s;
       }
       return Reflect.get(o, k, r);
@@ -59,6 +61,7 @@ export function cowEdit(book: SheetData[], mut: (b: SheetData[]) => SheetData[])
   });
   const out = mut(proxy);
   const res = out === proxy ? arr : out;
+  for (const s of res) { const s0 = s && born.get(s); if (s0) followSize(s0, s); }
   touched.forEach(({ from, fresh }, t) => { const keys = [...fresh]; TOUCHED.set(t, { from, keys }); deriveExtent(from, t, keys); });
   // gỡ lớp proxy của bảng ô trước khi đưa vào trạng thái
   return res.map((s) => { const t = s && targets.get(s.cells); return t ? { ...s, cells: t } : s; });

@@ -2,6 +2,7 @@
    dựa trên kiểu khác. Loại kiểu: đoạn văn, ký tự, liên kết. Mỗi kiểu gồm phông chữ, hiệu ứng chữ, bố cục đoạn (căn lề, thụt lề,
    thụt dòng đầu/treo, giãn cách, khoảng cách dòng, tab), viền và tô nền, đánh số/dấu đầu dòng, ngôn ngữ, phím tắt, tự động cập nhật.
    Kiểu đoạn gắn vào đoạn bằng data-ps="<id>", kiểu ký tự bằng span[data-cs="<id>"] (trùng styleId khi đọc/ghi DOCX). */
+import { borderOut } from './pborder';
 import { lhCss, fontTouched, dropLineHeight } from './lineh';
 import type { TabStop } from './textfmt';
 
@@ -451,8 +452,8 @@ export function directPara(b: HTMLElement): StylePara {
   const cs = getComputedStyle(b), st = b.style;
   const para: StylePara = {};
   if (st.textAlign) para.align = cs.textAlign === 'start' ? 'left' : cs.textAlign;
-  if (st.marginLeft) para.left = px2cm(cs.marginLeft);
-  if (st.marginRight) para.right = px2cm(cs.marginRight);
+  if (st.marginLeft) para.left = px2cm(parseFloat(cs.marginLeft) + borderOut(b, 'left') + 'px');
+  if (st.marginRight) para.right = px2cm(parseFloat(cs.marginRight) + borderOut(b, 'right') + 'px');
   if (st.textIndent) para.first = px2cm(cs.textIndent);
   if (st.marginTop) para.before = px2pt(cs.marginTop);
   if (st.marginBottom) para.after = px2pt(cs.marginBottom);

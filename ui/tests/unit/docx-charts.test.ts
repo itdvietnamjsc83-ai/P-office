@@ -43,7 +43,7 @@ describe('biểu đồ ↔ DOCX', () => {
     expect(execFileSync('pdftotext', [join(OUT, 'docx-chart.pdf'), '-']).toString()).toContain('Tiến độ');
     // đọc lại
     const again = await readDocx(buf(bytes));
-    const m = /<span class="chart"[^>]*data-chart="([^"]+)"[^>]*data-kobj="(k\d+)"/.exec(again.html);
+    const m = /<span [^>]*class="chart"[^>]*data-chart="([^"]+)"[^>]*data-kobj="(k\d+)"/.exec(again.html);
     expect(m).toBeTruthy();
     const sp = decodeSpec(m![1])!;
     expect(sp.type).toBe('line'); expect(sp.cats).toEqual(['T1', 'T2', 'T3']); expect(sp.series[1].values).toEqual([8, 22, 27]); expect(sp.title).toBe('Tiến độ');

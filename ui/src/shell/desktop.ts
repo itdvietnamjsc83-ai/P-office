@@ -58,13 +58,15 @@ export function docName(path: string, data: ArrayBuffer): string {
 }
 
 /* ---------- tệp theo đường dẫn ---------- */
+/** vỏ ứng dụng báo lỗi bằng một chuỗi: đổi thành Error để nơi gọi đọc được e.message */
+const asError = (e: unknown): never => { throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : (e as { message?: string } | null)?.message ?? 'lỗi không rõ'); };
 export async function readPath(path: string): Promise<ArrayBuffer> {
   const t = tauri();
   if (!t) throw new Error('Chỉ đọc theo đường dẫn ở bản cài đặt');
   // di động: plugin fs đọc được cả content:// (Android) và tệp ngoài hộp cát được cấp quyền (iOS)
   const r = isMobileApp()
-    ? await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('plugin:fs|read_file', { path, options: {} })
-    : await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path });
+    ? await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('plugin:fs|read_file', { path, options: {} }).catch(asError)
+    : await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path }).catch(asError);
   if (r instanceof ArrayBuffer) return r;
   const u = r instanceof Uint8Array ? r : new Uint8Array(r);
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
@@ -72,8 +74,8 @@ export async function readPath(path: string): Promise<ArrayBuffer> {
 export async function writePath(path: string, data: Uint8Array): Promise<void> {
   const t = tauri();
   if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
-  if (isMobileApp()) { await t.core.invoke('plugin:fs|write_file', data, { headers: { path: encodeURIComponent(path), options: JSON.stringify({}) } }); return; }
-  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } });
+  if (isMobileApp()) { await t.core.invoke('plugin:fs|write_file', data, { headers: { path: encodeURIComponent(path), options: JSON.stringify({}) } }).catch(asError); return; }
+  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
 }
 
 /* ---------- cửa sổ ---------- */

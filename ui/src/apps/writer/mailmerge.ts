@@ -99,7 +99,7 @@ export async function xlsxTables(buf: ArrayBuffer): Promise<{ name: string; grid
   const f = await readXlsx(buf);
   const book: Book = {
     names: f.book.map((s) => s.name),
-    raw: (si, a) => f.book[si]?.cells[a]?.v ?? '',
+    isArray: (si, a) => !!f.book[si]?.cells[a]?.arr, raw: (si, a) => f.book[si]?.cells[a]?.v ?? '',
     cached: (si, a) => f.book[si]?.cells[a]?.cv,
     defs: f.names,
   };
@@ -213,13 +213,32 @@ export function normalizeFields(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => { const t = `«${e.dataset.mf}»`; if (e.textContent !== t) e.textContent = t; delete e.dataset.mfv; e.classList.remove('mf-pv'); });
 }
 
+/* Trường trộn trong đầu/chân trang: nội dung ô là HTML gọn + mã {…}, trường trộn ghi {MF:Tên} */
+export const HF_TOK = /(\{(?:PAGE|PAGES|DATE|TITLE|MF:[^{}]+)\})/;
+const HF_MF = /\{MF:([^{}]+)\}/g;
+const unesc = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+export const mfTok = (name: string) => `{MF:${esc(name)}}`;
+export const mfOfTok = (tok: string): string | null => { const m = /^\{MF:([^{}]+)\}$/.exec(tok); return m ? unesc(m[1]) : null; };
+/** các trường trộn trong chuỗi đầu/chân trang (JSON hay HTML) */
+export const hfFields = (json: string): string[] => Array.from(new Set(Array.from(json.matchAll(HF_MF), (m) => unesc(m[1]))));
+/** thay trường trộn trong dữ liệu đầu/chân trang bằng giá trị của một bản ghi */
+export const mergeHf = <T>(o: T, d: MMData, row: number): T => {
+  const walk = (x: unknown): unknown => (typeof x === 'string' ? x.replace(HF_MF, (_m, n: string) => esc(valueOf(d, row, unesc(n))).replace(/\r?\n/g, '<br>')) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, walk(v)])) : x);
+  return walk(o) as T;
+};
 const SEC_BRK = '<div class="brk" data-brk="sec-next" contenteditable="false"><span>Ngắt section</span></div>';
-/** Nội dung tài liệu đã trộn: thay trường bằng giá trị (giữ định dạng chữ của trường), Thư = ngắt section giữa các bản ghi */
-export function mergedHtml(html: string, d: MMData, rows: number[], type: MMType): string {
+/** Nội dung tài liệu đã trộn: thay trường bằng giá trị (giữ định dạng chữ của trường), Thư = ngắt section giữa các bản ghi.
+    secHf: đầu/chân trang của section ngay trước dấu ngắt (mỗi người nhận một nội dung khi đầu trang có trường trộn).
+    Trộn từng đợt và nhường luồng cho giao diện; onStep(số đã trộn) trả về false = người dùng hủy → null */
+export async function mergedHtml(html: string, d: MMData, rows: number[], type: MMType, o: { secHf?: (row: number) => string | null; onStep?: (done: number) => boolean } = {}): Promise<string | null> {
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, 'text/html');
   const tpl = doc.body;
   normalizeFields(tpl);
-  const parts = rows.map((row, k) => {
+  const hfBrk = Array.from(tpl.querySelectorAll('.brk[data-hf]')).some((e) => hfFields(e.getAttribute('data-hf')!).length);
+  const out: string[] = [];
+  let t0 = performance.now();
+  for (let k = 0; k < rows.length; k++) {
+    const row = rows[k];
     const c = tpl.cloneNode(true) as HTMLElement;
     c.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => {
       const v = valueOf(d, row, e.dataset.mf!);
@@ -229,9 +248,12 @@ export function mergedHtml(html: string, d: MMData, rows: number[], type: MMType
       const st = e.getAttribute('style');
       if (st) { const s = doc.createElement('span'); s.setAttribute('style', st); s.appendChild(frag); e.replaceWith(s); } else e.replaceWith(frag);
     });
+    if (hfBrk) c.querySelectorAll('.brk[data-hf]').forEach((e) => { try { e.setAttribute('data-hf', JSON.stringify(mergeHf(JSON.parse(e.getAttribute('data-hf')!), d, row))); } catch { /* dữ liệu section hỏng: giữ nguyên */ } });
     // mã định danh (dấu trang, đề mục) không được trùng giữa các bản ghi
     if (k > 0) c.querySelectorAll('[id]').forEach((e) => { e.id = `${e.id}_${k + 1}`; });
-    return c.innerHTML;
-  });
-  return parts.join(type === 'letters' ? SEC_BRK : '');
+    if (k && type === 'letters') { const h = o.secHf?.(rows[k - 1]); out.push(h ? SEC_BRK.replace(' contenteditable', () => ` data-hf="${esc(h)}" contenteditable`) : SEC_BRK); }
+    out.push(c.innerHTML);
+    if (performance.now() - t0 > 40) { if (o.onStep && !o.onStep(k + 1)) return null; await new Promise((r) => setTimeout(r)); t0 = performance.now(); }
+  }
+  return out.join('');
 }

@@ -15,11 +15,11 @@ export interface ClipGrid { nr: number; nc: number; cols: number[]; rows: number
 
 export const isSheetHtml = (h: string) => /urn:schemas-microsoft-com:office:excel|<meta[^>]+content=["']?(Microsoft )?Excel|class=["']?xl\d+|google-sheets-html-origin|data-sheets-|data-po-sheet|<meta[^>]+LibreOffice/i.test(h) && /<t[dr]\b/i.test(h);
 
-const len = (v: string | null | undefined): number | undefined => {
+export const len = (v: string | null | undefined): number | undefined => {
   const m = /^\s*(-?[\d.]+)\s*(pt|px|in|cm|mm|em)?/.exec(v ?? ''); if (!m) return undefined;
   const n = +m[1]; return m[2] === 'pt' ? n : m[2] === 'in' ? n * 72 : m[2] === 'cm' ? n * 72 / 2.54 : m[2] === 'mm' ? n * 7.2 / 2.54 : m[2] === 'em' ? n * 12 : n * 0.75;
 };
-const decls = (s: string): [string, string][] => {
+export const decls = (s: string): [string, string][] => {
   const o: [string, string][] = []; const re = /([\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;"'])*)/g; let m: RegExpExecArray | null;
   while ((m = re.exec(s))) o.push([m[1].toLowerCase(), m[2].trim()]);
   return o;
@@ -44,8 +44,8 @@ const side = (v: string): Side | null => {
   if (!pt) return null;
   return { w: pt, s: st === 'hairline' ? 'dotted' : /dash|dot-/.test(st) ? 'dashed' : st, c };
 };
-type Sheet = Map<string, [string, string][]>;
-function readStyles(doc: Document): Sheet {
+export type Sheet = Map<string, [string, string][]>;
+export function readStyles(doc: Document): Sheet {
   const m: Sheet = new Map();
   doc.querySelectorAll('style').forEach((st) => {
     const tx = (st.textContent ?? '').replace(/<!--|-->/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
@@ -54,7 +54,7 @@ function readStyles(doc: Document): Sheet {
   });
   return m;
 }
-function runCss(ds: [string, string][], base: RunCss): RunCss {
+export function runCss(ds: [string, string][], base: RunCss): RunCss {
   const o = { ...base };
   for (const [k, v] of ds) {
     if (k === 'font-family') o.font = v.split(',')[0].replace(/["']/g, '').trim() || o.font;
@@ -69,13 +69,18 @@ function runCss(ds: [string, string][], base: RunCss): RunCss {
   return o;
 }
 
-export function parseClipGrid(html: string): ClipGrid | null {
+export function parseClipGrid(html: string | HTMLTableElement, styles?: Sheet): ClipGrid | null {
+  if (typeof html !== 'string') return gridOf(html, styles ?? new Map());
   let h = html;
   if (!/<table/i.test(h) && /<tr\b/i.test(h)) h = '<table>' + h.replace(/^[\s\S]*?(?=<(col|tr)\b)/i, '') + '</table>'; // chỉ còn phần giữa hai dấu StartFragment/EndFragment
   const doc = new DOMParser().parseFromString(h, 'text/html');
   const t = doc.querySelector('table'); if (!t) return null;
-  const css = readStyles(doc);
-  const of = (e: Element, tag = e.tagName.toLowerCase()): [string, string][] => [...(css.get(tag) ?? []), ...Array.from(e.classList).flatMap((c) => [...(css.get('.' + c.toLowerCase()) ?? []), ...(css.get(`${tag}.${c.toLowerCase()}`) ?? [])]), ...decls(e.getAttribute('style') ?? '')];
+  return gridOf(t, readStyles(doc));
+}
+/** khai báo CSS của một phần tử: theo thẻ, lớp, rồi style ghi thẳng */
+export const declsOf = (css: Sheet, e: Element, tag = e.tagName.toLowerCase()): [string, string][] => [...(css.get(tag) ?? []), ...Array.from(e.classList).flatMap((c) => [...(css.get('.' + c.toLowerCase()) ?? []), ...(css.get(`${tag}.${c.toLowerCase()}`) ?? [])]), ...decls(e.getAttribute('style') ?? '')];
+function gridOf(t: HTMLTableElement, css: Sheet): ClipGrid | null {
+  const of = (e: Element, tag?: string) => declsOf(css, e, tag);
   const last = (ds: [string, string][], k: string) => { let v: string | undefined; for (const d of ds) if (d[0] === k) v = d[1]; return v; };
   const hid = (e: Element) => last(of(e), 'display') === 'none';
   const cols: number[] = [], colHid: boolean[] = [];
@@ -149,4 +154,16 @@ export function parseClipGrid(html: string): ClipGrid | null {
   if (!nr || !nc) return null;
   const cells = raw.map((x) => ({ ...x, r: rm[x.r], c: cm[x.c], rs: rm[Math.min(nr0, x.r + x.rs)] - rm[x.r], cs: cm[Math.min(nc0, x.c + x.cs)] - cm[x.c] })).filter((x) => x.rs > 0 && x.cs > 0);
   return { nr, nc, cols: Array.from({ length: nc0 }, (_, i) => cols[i] ?? 0).filter((_, i) => !colHid[i]), rows: rows.filter((_, i) => !rowHid[i]), cells };
+}
+
+/** Bề rộng (pt) để chữ trong các ô không xuống dòng của Excel vẫn nằm trên một dòng khi sang Writer, Slide (lề ô rộng hơn); chữ dài tràn sang ô bên thì bỏ qua */
+export function fitNowrap(g: ClipGrid, ws: number[], pad: number, max: number): number[] {
+  const cx = document.createElement('canvas').getContext('2d'); if (!cx) return ws;
+  const need = ws.slice();
+  for (const c of g.cells) {
+    if (c.cs !== 1 || c.nowrap === false || (c.nowrap === undefined && !c.runs.length) || c.runs.some((r) => r.t === '\n')) continue;
+    let w = pad; for (const q of c.runs) { cx.font = `${q.css.i ? 'italic ' : ''}${q.css.b ? '700' : '400'} ${q.css.size ?? 11}pt '${(q.css.font ?? 'Calibri').replace(/['"\\]/g, '')}'`; w += cx.measureText(q.t).width * 0.75; }
+    if (w > need[c.c] && w <= ws[c.c] + pad + 4) need[c.c] = w;
+  }
+  return need.reduce((a, b) => a + b, 0) <= max ? need : ws;
 }

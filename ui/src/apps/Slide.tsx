@@ -48,8 +48,12 @@ import { TrimDialog, frameAt, frameOf, mediaApi, probeMedia } from './slide/medi
 import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } from './slide/media';
 import type { Bullet, Media, MediaStart } from './slide/model';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
+import { dropBlobs, srcData } from '../shell/blobs';
 import { useRecovery } from '../shell/recovery';
 import { heightForText, shrinkToFit } from './slide/autofit';
+import { shapesFromHtml, shapesToHtml } from './slide/clip-html';
+import { writeClip } from './sheet/clip';
+import { chartClip } from '../shell/chart-clip';
 import { followLayouts, retemplate, withTemplates } from './slide/template';
 import { SHAPE_LIB, shapeThumb } from './slide/shape-lib';
 import { MasterCanvas } from './slide/MasterView';
@@ -221,7 +225,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [, setMediaTick] = useState(0);
   useEffect(() => { const f = () => setMediaTick((n) => n + 1); window.addEventListener('po-media', f); return () => window.removeEventListener('po-media', f); }, []);
   const dprops = useDocProps();
+  const [loading, setLoading] = useState(!!initialFile);
+  const blobs = useRef<string[]>([]);
+  useEffect(() => { const l = blobs.current; return () => dropBlobs(l); }, []);
   const loadFile = async (f: OpenedFile) => {
+    setLoading(true);
     try {
       // tệp có mật khẩu: hỏi mật khẩu mở/sửa trước khi đọc
       { const u = await fprot.unlock(f); if (!u) { notify(`Đã hủy mở ${f.name}.`); return; } f = u; }
@@ -233,7 +241,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         f = { ...f, data: r.pptx, name: f.name.replace(/\.ppt$/i, '') + '.pptx', path: f.path?.replace(/\.ppt$/i, '.pptx'), handle: undefined };
       }
       void dprops.load(f.data);
-      const x = await readPptx(f.data);
+      const x = await readPptx(f.data, blobs.current);
       setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf); setSlideSize(x.canvas);
       hist.current = { past: [], future: [], last: null, lastCur: 0, skip: true, gesture: 0 };
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
@@ -243,7 +251,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'slide', f.path);
       if (legacy) { if (legacy.length) setUnsupported([...x.unsupported, `Tệp PowerPoint 97–2003 – chưa đọc: ${legacy.join(', ')}`]); notify(`Đã mở tệp PowerPoint 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
       else if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
-    } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
+    } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); } finally { setLoading(false); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doSave = async (forceDialog = false) => {
@@ -297,7 +305,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const patchMedia = (id: string, mp: Partial<Media>) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.media) patchShape(id, { media: { ...sh.media, ...mp } }); };
   const mediaToggle = (id: string) => mediaApi('edit', id)?.toggle();
   const saveMedia = async (sh: Shape) => {
-    const m = sh.media!; const i0 = m.src.indexOf(','); const bin = atob(m.src.slice(i0 + 1)); const bytes = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+    const m = sh.media!; const bytes = srcData(m.src)?.bytes; if (!bytes) return;
     const ext = mediaExt(m); const base = (m.file ?? sh.name ?? (m.type === 'video' ? 'video' : 'am-thanh')).replace(/\.[^.]+$/, '');
     const r = await saveFile(bytes, `${base}.${ext}`, [{ desc: m.type === 'video' ? 'Video' : 'Âm thanh', ext: [ext], mime: m.mime }]);
     if (r) notify(`Đã lưu phương tiện “${r.name}”.`);
@@ -470,13 +478,20 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   /* ---------- bộ nhớ tạm, chép định dạng, dấu đầu dòng, sắp xếp, bảng, biểu đồ, liên kết, kích thước, nhận xét ---------- */
   const curShape = () => s.shapes.find((x) => x.id === objSel);
-  const setClip = (d: ClipData, text: string) => {
+  const setClip = (d: ClipData, text: string, html: string | Promise<string> = '') => {
     CLIP.data = d; CLIP.mark = null; setClipN((n) => n + 1);
+    if (html) { void Promise.resolve(html).then((h) => (CLIP.data === d ? writeClip(h, text) : false)).then((ok) => { if (ok && CLIP.data === d) CLIP.mark = text; }); return; }
     void navigator.clipboard?.writeText(text).then(() => { if (CLIP.data === d) CLIP.mark = text; }).catch(() => undefined);
+  };
+  /** HTML của các hình; có biểu đồ thì kèm ảnh vẽ sẵn cho phần mềm khác */
+  const clipOf = (items: Shape[]): string | Promise<string> => {
+    const ch: Shape[] = [], walk = (l: Shape[]) => l.forEach((x) => { if (x.chart) ch.push(x); if (x.kids) walk(x.kids); }); walk(items);
+    const k = ptPxNow(); if (!ch.length) return shapesToHtml(items, k);
+    return Promise.all(ch.map(async (x) => [x.id, await chartClip({ ...x.chart!, w: x.w, h: x.h }, chartTheme(master))] as const)).then((l) => shapesToHtml(items, k, new Map(l)));
   };
   const copy = () => {
     if (selShapes.length) {
-      setClip({ kind: 'shapes', items: selShapes, doc: docId, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'));
+      setClip({ kind: 'shapes', items: selShapes, doc: docId, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'), clipOf(selShapes));
       notify(multiObj ? `Đã sao chép ${selShapes.length} đối tượng` : `Đã sao chép ${selShapes[0].name ?? 'đối tượng'}`); return;
     }
     const set = multi.size > 1 ? multi : new Set([cur]);
@@ -513,7 +528,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     insertSlides(added, slides, cur + 1);
   };
   /** chữ, bảng, ảnh chép từ phần mềm khác */
-  const pasteOutside = (files: File[], text: string) => {
+  const pasteOutside = (files: File[], text: string, html = '') => {
+    // có định dạng: hộp văn bản, bảng (ô gộp, tô, viền), ảnh; ảnh chụp kèm theo của Excel/Word thì bỏ qua
+    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    if (/<(table|p|li|span|b|strong|h\d|div)\b|data-po-chart/i.test(html) && stage) {
+      const cnt: Record<string, number> = {};
+      const made = shapesFromHtml(html, { font: master.bodyFont, color: master.textColor, accent: master.accent, ptPx: ptPxNow(), size: slideSize }, (k) => { cnt[k] ??= s.shapes.length; return `${k} ${++cnt[k]}`; }, (q, w) => heightForText(stage, q, w));
+      if (made && (made.some((x) => x.kind !== 'text') || made.some((x) => x.text?.trim()))) { patch({ shapes: [...s.shapes, ...made] }); pickObjs(made.map((x) => x.id)); return true; }
+    }
     const imgs = files.filter((f) => f.type.startsWith('image/'));
     if (imgs.length) { void insertPictures(imgs, freePicPh()); return true; }
     const t = text.replace(/\r\n?/g, '\n').replace(/\n+$/, ''); if (!t.trim()) return false;
@@ -530,19 +552,20 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); return true;
   };
   /** bộ nhớ tạm của máy có nội dung mới hơn nội dung chép trong P.Office thì dán nội dung đó */
-  const pasteData = (files: File[], text: string) => {
+  const pasteData = (files: File[], text: string, html = '') => {
     const same = CLIP.data && (CLIP.mark === null ? !files.length : !files.length && (text === CLIP.mark || text.replace(/\r\n/g, '\n') === CLIP.mark));
     if (same) return pasteClip();
-    if (!pasteOutside(files, text)) { if (CLIP.data) pasteClip(); else notify('Bộ nhớ tạm trống.'); }
+    if (!pasteOutside(files, text, html)) { if (CLIP.data) pasteClip(); else notify('Bộ nhớ tạm trống.'); }
   };
   const paste = async () => {
     try {
-      const files: File[] = []; let text = '';
+      const files: File[] = []; let text = '', html = '';
       for (const it of await navigator.clipboard.read()) {
         const im = it.types.find((t) => t.startsWith('image/')); if (im) files.push(new File([await it.getType(im)], 'Ảnh dán.png', { type: im }));
         else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
+        if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
       }
-      pasteData(files, text);
+      pasteData(files, text, html);
     } catch { if (CLIP.data) pasteClip(); else notify('Bấm Ctrl+V để dán nội dung chép từ phần mềm khác.'); }
   };
   // Ctrl+V: dùng sự kiện dán của trình duyệt để nhận được cả ảnh, bảng, chữ chép từ phần mềm khác
@@ -553,7 +576,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       if (!activeRef.current || show || dlg) return;
       const t = e.target as HTMLElement; if (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
       e.preventDefault(); pasteAt.current = Date.now();
-      pasteData(Array.from(e.clipboardData?.files ?? []), e.clipboardData?.getData('text/plain') ?? '');
+      pasteData(Array.from(e.clipboardData?.files ?? []), e.clipboardData?.getData('text/plain') ?? '', e.clipboardData?.getData('text/html') ?? '');
     };
     document.addEventListener('paste', on);
     return () => document.removeEventListener('paste', on);
@@ -1296,6 +1319,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         }
         return;
       }
+      // Esc khi đang gõ trong ô bảng: thoát ô, chọn cả bảng (gõ dở vẫn được giữ)
+      if (e.key === 'Escape' && tg.tagName === 'TD' && tg.closest('.slide-stage .slide')) { done(); tg.blur(); window.getSelection()?.removeAllRanges(); const id = tg.closest<HTMLElement>('[data-sh]')?.dataset.sh; if (id) setObjSel(id); return; }
       if (inText) return;
       if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyC') { done(); copy(); return; }
       if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyX') { done(); cut(); return; }
@@ -1561,7 +1586,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'section', label: 'Phần', icon: FolderPlus, menu: sectionMenu })],
       ), stack([sm({ id: 'dup', label: 'Nhân bản', icon: CopyPlus, shortcut: 'Ctrl+D', onClick: dup })], [sm({ id: 'del', label: 'Xóa trang', icon: Trash2, onClick: del })])] },
       { id: 'font', label: 'Phông chữ', items: [stack(
-        [sel({ id: 'fn', label: 'Phông', options: fontOpts, value: fontVal, width: 110, onChange: setFontName }), sel({ id: 'fs', label: 'Cỡ phông', options: sizeOpts, value: sizeVal, width: 52, onChange: setFontSize }),
+        [sel({ id: 'fn', label: 'Phông', options: fontOpts, value: fontVal, width: 110, onChange: setFontName }), sel({ id: 'fs', label: 'Cỡ phông', edit: true, tip: 'Cỡ phông – chọn trong danh sách hoặc gõ số rồi Enter', options: sizeOpts, value: sizeVal, width: 56, onChange: setFontSize }),
           ic({ id: 'grow', label: 'Tăng cỡ phông', icon: AArrowUp, shortcut: 'Ctrl+Shift+>', onClick: () => growFont(1) }), ic({ id: 'shrink', label: 'Giảm cỡ phông', icon: AArrowDown, shortcut: 'Ctrl+Shift+<', onClick: () => growFont(-1) })],
         [ic({ id: 'b', label: 'Đậm', icon: Bold, shortcut: 'Ctrl+B', active: !!curFmt?.b, onClick: () => toggleRun('b') }), ic({ id: 'i', label: 'Nghiêng', icon: Italic, shortcut: 'Ctrl+I', active: !!curFmt?.i, onClick: () => toggleRun('i') }),
           ic({ id: 'u', label: 'Gạch chân', icon: Underline, shortcut: 'Ctrl+U', active: !!curFmt?.u, onClick: () => toggleRun('u') }), ic({ id: 'st', label: 'Gạch ngang chữ', icon: Strikethrough, active: !!curFmt?.st, onClick: () => toggleRun('strike') }),
@@ -1938,8 +1963,16 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         docInfo={{
           st: dprops, path: fileRef?.path,
           stats: [['Số trang chiếu', String(slides.length)], ['Trang ẩn', String(slides.filter((x) => x.hidden).length)], ['Nhận xét', String(slides.reduce((n, x) => n + (x.comments?.length ?? 0), 0))]],
-          onInspect: () => [slides.some((x) => x.comments?.length) ? 'nhận xét' : '', slides.some((x) => x.notes?.trim()) ? 'ghi chú người thuyết trình' : '', slides.some((x) => x.hidden) ? 'trang chiếu ẩn' : ''].filter(Boolean),
+          onInspect: () => {
+            const nc = slides.reduce((n, x) => n + (x.comments?.length ?? 0), 0), nn = slides.filter((x) => x.notes.trim()).length, nh = slides.filter((x) => x.hidden).length;
+            return [
+              ...(nc ? [{ label: `${nc} nhận xét`, act: 'Xóa', run: () => setSlides((ss) => ss.map((x) => (x.comments?.length ? { ...x, comments: [] } : x))) }] : []),
+              ...(nn ? [{ label: `Ghi chú người thuyết trình ở ${nn} trang`, act: 'Xóa', run: () => setSlides((ss) => ss.map((x) => (x.notes ? { ...x, notes: '' } : x))) }] : []),
+              ...(nh ? [{ label: `${nh} trang chiếu ẩn`, act: 'Hiện lại', run: () => setSlides((ss) => ss.map((x) => (x.hidden ? { ...x, hidden: undefined } : x))) }] : []),
+            ];
+          },
         }}
+        loading={loading}
         titleNote={view === 'master' ? 'Slide Master' : undefined}
         onOpen={doOpen}
         onSave={() => void doSave(false)}

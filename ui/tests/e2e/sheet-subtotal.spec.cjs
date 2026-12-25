@@ -130,7 +130,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const info = JSON.parse(execFileSync('python3', ['-I', '-W', 'ignore', '-c', `
 import json, sys, openpyxl
 wb = openpyxl.load_workbook(sys.argv[1])
-ws = wb.worksheets[-1]
+ws = wb.active
 res = {'below': ws.sheet_properties.outlinePr.summaryBelow if ws.sheet_properties.outlinePr is not None else None,
        'lv': {r: ws.row_dimensions[r].outline_level for r in range(1, 13)},
        'hid': [r for r in range(1, 13) if ws.row_dimensions[r].hidden],

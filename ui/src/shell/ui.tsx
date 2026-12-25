@@ -92,6 +92,8 @@ function clampDlg(p: { x: number; y: number }, w: number, headH: number) {
   const keep = Math.min(120, w);
   return { x: Math.round(Math.max(keep - w, Math.min(window.innerWidth - keep, p.x))), y: Math.round(Math.max(0, Math.min(window.innerHeight - Math.max(28, headH), p.y))) };
 }
+/** hộp thoại → chỗ có tiêu điểm trước khi mở nó: mở hộp này từ hộp kia (Đi tới › Đặc biệt…) thì đóng lại vẫn về đúng trang */
+const DLG_PREV = new WeakMap<Element, HTMLElement | null>();
 export function Dialog(props: {
   title: string;
   onClose: () => void;
@@ -131,15 +133,16 @@ export function Dialog(props: {
   const me = useRef({});
   // chỗ đang được chọn trước khi mở hộp thoại (lưới ô, trang soạn thảo…): đóng hộp thoại thì trả lại tiêu điểm như Office,
   // để phím tắt (Ctrl+Z, phím mũi tên…) dùng được ngay mà không phải bấm lại vào trang
-  const [prev] = useState(() => document.activeElement as HTMLElement | null);
+  const [[prev, before]] = useState(() => { const a = document.activeElement as HTMLElement | null, d = a?.closest?.('.dlg'); return [a, d ? DLG_PREV.get(d) ?? null : null]; });
   useEffect(() => {
+    if (box.current) DLG_PREV.set(box.current, before ?? prev);
     const tok = me.current;
     DLG_STACK.push(tok);
     if (!props.modeless) MODAL.push({ tok, box: () => box.current, last: null });
     return () => {
       const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1);
       const j = MODAL.findIndex((x) => x.tok === tok); if (j >= 0) MODAL.splice(j, 1);
-      setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body) && prev?.isConnected) prev.focus({ preventScroll: true }); }, 0);
+      setTimeout(() => { const a = document.activeElement; if (!a || a === document.body) (prev?.isConnected ? prev : before?.isConnected ? before : null)?.focus({ preventScroll: true }); }, 0);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // như Office: hộp thoại chặn nhận tiêu điểm khi mở (ô nhập trong hộp có autoFocus thì giữ) – phím không còn rơi vào chỗ đang

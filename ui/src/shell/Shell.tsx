@@ -16,12 +16,15 @@ import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent } from './recent';
 import { ProtectCard, type FileProtApi } from './FileProtUi';
-import { fmtDate, fmtSize, setUserName, stripPersonal, userName, type DocProps, type DocPropsState } from './docprops';
+import { recEvery, setRecEvery } from './recovery';
+import { fmtDate, fmtSize, setUserName, userName, type DocProps, type DocPropsState } from './docprops';
 
 export interface ShellProps {
   meta: AppMeta;
   fileName: string;
   titleNote?: string;
+  /** đang đọc tệp vào: che vùng soạn và chưa nhận phím, để phím gõ sớm không rơi vào trang trống hay hoàn tác mất nội dung tệp */
+  loading?: boolean;
   tabs: Tab[];
   children: ReactNode;
   leftPane?: ReactNode;
@@ -75,7 +78,9 @@ export interface ShellProps {
   /** bảo vệ tệp: mật khẩu mở/sửa, chỉ đọc (Tệp › Thông tin, Lưu thành › Tùy chọn chung) */
   fileProt?: FileProtApi;
 }
-export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: string; onTitle?: (t: string) => void; onInspect?: () => string[] };
+export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: string; onTitle?: (t: string) => void; onInspect?: () => InspectItem[] };
+/** một mục Kiểm tra tài liệu tìm thấy; run: xử lý ngay (Xóa, Chấp nhận, Hiện lại) */
+export type InspectItem = { label: string; act?: string; run?: () => void };
 
 export type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
@@ -175,6 +180,7 @@ export function Shell(p: ShellProps) {
   useEffect(() => installTouchSelect(), []);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchHide = useRef(0);
   const [keytips, setKeytips] = useState(false);
   const [saved, setSaved] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -204,7 +210,7 @@ export function Shell(p: ShellProps) {
 
   const all = useMemo(() => flattenCommands(p.tabs), [p.tabs]);
   const results = query.trim()
-    ? all.filter((x) => (x.cmd.label + ' ' + (x.cmd.tip ?? '')).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
+    ? findCommands(all, query)
     : [];
 
   // Ctrl + con lăn chuột: thu phóng vùng làm việc (bước 10%, 25–300%) như Excel/Word/PowerPoint – CHỈ tài liệu, không phóng cả giao diện (S34).
@@ -366,7 +372,19 @@ export function Shell(p: ShellProps) {
     };
   }, [keytips, p.tabs, p.fileName]);
 
-  const style = { '--acc': p.meta.accent, '--soft': p.meta.soft, '--ui': touch ? ui / 100 : 1 } as CSSProperties;
+  useEffect(() => {
+    if (!p.loading) return;
+    const stop = (e: Event) => {
+      if (!activeRef.current || (e.target as Element | null)?.closest?.('.dlg, .doc-tabs')) return;
+      const k = e as KeyboardEvent;
+      if (e.type === 'keydown' && ((k.ctrlKey || k.metaKey) && /^(tab|w|f4)$/i.test(k.key) || k.key === 'F11' || k.altKey)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    };
+    for (const t of ['keydown', 'beforeinput', 'paste', 'cut'] as const) window.addEventListener(t, stop, true);
+    return () => { for (const t of ['keydown', 'beforeinput', 'paste', 'cut'] as const) window.removeEventListener(t, stop, true); };
+  }, [p.loading]);
+
+  const style = { '--acc': p.meta.accent, '--soft': p.meta.soft, '--ui': touch ? ui / 100 : 1, ...(p.theme === 'dark' ? { '--acc-tx': `color-mix(in srgb, ${p.meta.accent} 50%, #fff)`, '--soft': `color-mix(in srgb, ${p.meta.accent} 34%, #171b22)` } : {}) } as CSSProperties;
   const showRibbon = !collapsed || peek;
 
   const tbLead = (
@@ -407,8 +425,8 @@ export function Shell(p: ShellProps) {
         ref={searchRef}
         value={query}
         placeholder="Tìm lệnh, trợ giúp (Alt+Q)"
-        onFocus={() => setSearchOpen(true)}
-        onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+        onFocus={() => { clearTimeout(searchHide.current); setSearchOpen(true); }}
+        onBlur={() => { searchHide.current = window.setTimeout(() => setSearchOpen(false), 150); }}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && results[0]) {
@@ -656,7 +674,7 @@ export function Shell(p: ShellProps) {
 
       <main className="workspace" ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}</div>
         {!p.hideChrome && p.rightPane}
         {!p.hideChrome && touch && (
           // thu phóng NỘI DUNG (như thanh thu phóng của Word); chụm hai ngón cũng chỉ phóng nội dung, giao diện app đứng yên
@@ -951,14 +969,26 @@ function Backstage(props: {
             <WinModeOpt />
             <UiScaleOpt />
             <div className="opt-row"><span>Tên người dùng (ghi vào Tác giả, Người sửa cuối, nhận xét)</span><input defaultValue={userName()} onBlur={(e) => { setUserName(e.target.value.trim()); notify('Đã lưu tên người dùng'); }} style={{ width: 220 }} /></div>
-            <div className="opt-row"><span>Ngôn ngữ giao diện</span><select><option>Tiếng Việt</option><option>English</option></select></div>
-            <div className="opt-row"><span>Tự động lưu mỗi</span><select><option>30 giây</option><option>1 phút</option><option>5 phút</option></select></div>
+            <div className="opt-row"><span>Ngôn ngữ giao diện</span><span>Tiếng Việt</span></div>
+            <RecEveryOpt />
             <SpellOpt />
           </>
         )}
       </section>
     </div>
   );
+}
+
+/** Tìm lệnh (Alt+Q): gõ có dấu hay không dấu đều được ("in dam", "đậm"); tên bắt đầu bằng từ khóa đứng trước, rồi tới tên có chứa, cuối cùng là phần mô tả */
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+export function findCommands<T extends { cmd: { label: string; tip?: string } }>(all: T[], query: string): T[] {
+  // cách gọi quen: "in đậm", "in nghiêng", "canh giữa"
+  const q = fold(query.trim()).replace(/^in (?=dam|nghieng)/, '').replace(/\bcanh\b/g, 'can'), exact = query.trim().toLowerCase(), words = q.split(/\s+/);
+  const rank = (x: T) => {
+    const l = fold(x.cmd.label), t = l + ' ' + fold(x.cmd.tip ?? ''), acc = x.cmd.label.toLowerCase().includes(exact) ? 0 : 1;
+    return l === q ? 0 : l.startsWith(q) ? 1 + acc : l.includes(q) ? 3 + acc : t.includes(q) ? 5 : words.every((w) => t.includes(w)) ? 6 : -1;
+  };
+  return all.map((x) => [rank(x), x] as const).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0]).slice(0, 8).map(([, x]) => x);
 }
 
 /** Cỡ giao diện cả phần mềm (Ribbon, menu, chữ của giao diện) – tách khỏi thu phóng tài liệu bằng Ctrl + con lăn */
@@ -987,14 +1017,12 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
   const field = (k: keyof DocProps, label: string, ph = 'Thêm ' + label.toLowerCase()) => (
     <><dt>{label}</dt><dd><input className="prop-in" value={pr?.[k] ?? ''} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></dd></>
   );
-  const inspect = () => {
-    if (!info) return;
-    const found = info.onInspect?.() ?? [];
-    const personal = [pr?.creator && 'tác giả', pr?.lastModifiedBy && 'người sửa cuối', pr?.company && 'công ty', pr?.manager && 'quản lý'].filter(Boolean) as string[];
-    if (!found.length && !personal.length) { notify('Không tìm thấy thông tin cần xóa trước khi chia sẻ.'); return; }
-    if (personal.length) info.st.setProps((x) => stripPersonal(x));
-    notify(`Đã xóa thông tin cá nhân (${personal.join(', ') || 'không có'}).${found.length ? ' Còn trong tài liệu: ' + found.join(', ') + '.' : ''} Lưu tệp để áp dụng.`);
-  };
+  const personal = [pr?.creator && 'tác giả', pr?.lastModifiedBy && 'người sửa cuối', pr?.company && 'công ty', pr?.manager && 'quản lý'].filter(Boolean) as string[];
+  const [checked, setChecked] = useState(false);
+  const found: InspectItem[] = !checked || !info ? [] : [
+    ...(personal.length ? [{ label: `Thông tin cá nhân: ${personal.join(', ')}`, act: 'Xóa', run: () => info.st.strip() }] : []),
+    ...(info.onInspect?.() ?? []),
+  ];
   return (
     <>
       <h1>Thông tin</h1>
@@ -1003,8 +1031,14 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
         <div>
           <div className="info-card">
             <b>Kiểm tra tài liệu</b>
-            <p>Trước khi chia sẻ: tìm nhận xét, thay đổi chưa xử lý và xóa thông tin cá nhân (tác giả, người sửa cuối, công ty, quản lý) khỏi thuộc tính tệp.</p>
-            <button className="btn" onClick={inspect} disabled={!info}>Kiểm tra và xóa thông tin cá nhân</button>
+            <p>Trước khi chia sẻ: tìm thông tin cá nhân (tác giả, người sửa cuối, công ty, quản lý), nhận xét, thay đổi chưa xử lý và nội dung ẩn còn trong tệp.</p>
+            <button className="btn" onClick={() => setChecked(true)} disabled={!info}>{checked ? 'Kiểm tra lại' : 'Kiểm tra tài liệu'}</button>
+            {checked && (found.length ? (
+              <ul className="inspect-list">
+                {found.map((f) => <li key={f.label}><span>{f.label}</span>{f.run && <button className="btn sm" onClick={f.run}>{f.act}</button>}</li>)}
+                {found.filter((f) => f.act === 'Xóa').length > 1 && <li><b>Xóa tất cả mục có nút Xóa</b><button className="btn sm" onClick={() => found.forEach((f) => { if (f.act === 'Xóa') f.run?.(); })}>Xóa tất cả</button></li>}
+              </ul>
+            ) : <p className="inspect-ok">Không tìm thấy thông tin cần xóa trước khi chia sẻ.{p.dirty ? ' Lưu tệp để áp dụng.' : ''}</p>)}
           </div>
           {p.prot ? <ProtectCard api={p.prot} /> : <div className="info-card"><b>Bảo vệ tài liệu</b><p>Đặt mật khẩu mở tệp, hạn chế chỉnh sửa.</p></div>}
           <div className="info-card"><b>Phiên bản</b><p>P.Office tự lưu bản phục hồi khi đang soạn; mở lại ở P.Office Center › Phục hồi tài liệu nếu ứng dụng bị tắt đột ngột.</p></div>
@@ -1046,6 +1080,17 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
 }
 
 /** Tùy chọn: kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành) – mặc định tắt */
+function RecEveryOpt() {
+  const [v, setV] = useState(recEvery());
+  return (
+    <div className="opt-row">
+      <span>Ghi bản sao phục hồi mỗi</span>
+      <select aria-label="Ghi bản sao phục hồi mỗi" value={v} onChange={(e) => { setRecEvery(+e.target.value); setV(+e.target.value); }}>
+        {[[10, '10 giây'], [20, '20 giây (mặc định)'], [30, '30 giây'], [60, '1 phút'], [300, '5 phút']].map(([n, l]) => <option key={n} value={+n * 1000}>{l}</option>)}
+      </select>
+    </div>
+  );
+}
 function SpellOpt() {
   const [on, set] = useSpellAsType();
   return <div className="opt-row"><span>Kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành; tiếng Việt nên dùng Xem lại › Chính tả, F7)</span><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /></div>;

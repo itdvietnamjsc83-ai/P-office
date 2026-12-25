@@ -13,6 +13,10 @@ export type ShowMsg =
   | { t: 'state'; st: ShowState }
   | { t: 'key'; k: ShowKey }
   | { t: 'click' }
+  /** khán giả bấm vào liên kết trên trang chiếu: cửa sổ người thuyết trình chuyển trang */
+  | { t: 'link'; to: string }
+  /** video, âm thanh phát hoặc dừng ở cửa sổ người thuyết trình: cửa sổ khán giả làm theo */
+  | { t: 'media'; id: string; play: boolean; at: number }
   | { t: 'end' };
 export type ShowLink = { send: (m: ShowMsg) => void; on: (h: (m: ShowMsg) => void) => () => void; close: () => void };
 
@@ -54,4 +58,10 @@ export async function openAudience(id: string): Promise<boolean> {
 export function closeAudience(id: string) {
   const t = tauri();
   if (t) void t.core.invoke('close_audience', { id }).catch(() => undefined);
+}
+/** Cắm/rút màn hình khi đang chiếu: còn một màn hình thì đóng cửa sổ khán giả, có màn hình thứ hai thì mở lại.
+    Trả về trạng thái hiện tại; null khi không phải bản cài đặt hoặc vỏ chưa có lệnh này. */
+export async function syncAudience(id: string): Promise<boolean | null> {
+  const t = tauri(); if (!t) return null;
+  try { return await t.core.invoke<boolean>('sync_audience', { id }); } catch { return null; }
 }

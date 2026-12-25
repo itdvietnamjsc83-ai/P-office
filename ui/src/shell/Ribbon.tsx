@@ -1,6 +1,6 @@
 import { fmtShortcut } from './shortcuts';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Cmd, Group, GroupItem, Tab } from './types';
 import { useMenu } from './Menu';
 
@@ -23,6 +23,7 @@ function CmdView({ c }: { c: Cmd }) {
         ))}
       </select>
     );
+    if (c.edit) return <ComboCmd c={c} title={title}>{s}</ComboCmd>;
     if (!c.labeled) return s;
     // có nhãn như nhóm Co giãn vừa trang của Excel: biểu tượng + "Chiều rộng:" + danh sách
     const I = c.icon;
@@ -67,6 +68,24 @@ function CmdView({ c }: { c: Cmd }) {
 }
 
 /** ô nhập chữ trên Ribbon (vd. Thiết kế bảng › Tên bảng): Enter hoặc rời ô thì áp dụng, Esc trả lại giá trị cũ */
+/** danh sách thả xuống gõ được: ô nhập nằm trên danh sách, chừa mũi tên bên phải */
+function ComboCmd({ c, title, children }: { c: Cmd; title: string; children: ReactNode }) {
+  const [v, setV] = useState(c.value ?? '');
+  const st = useRef<'' | 'skip' | 'typed'>(''), prev = useRef<HTMLElement | null>(null);
+  useEffect(() => { setV(c.value ?? ''); st.current = ''; }, [c.value]);
+  // Enter/Esc: trả bàn phím về chỗ đang làm (ô bảng tính, trang chiếu…) như ô cỡ chữ của Office
+  const leave = (el: HTMLInputElement) => { el.blur(); if (!document.activeElement || document.activeElement === document.body) prev.current?.focus({ preventScroll: true }); };
+  return (
+    <span className="rb-combo">
+      {children}
+      <input className="rb-combo-in" value={v} title={title} aria-label={c.label + ' (gõ số)'} disabled={c.disabled} inputMode="decimal"
+        onChange={(e) => { st.current = 'typed'; setV(e.target.value); }} onFocus={(e) => { prev.current = e.relatedTarget as HTMLElement | null; e.currentTarget.select(); }} onMouseDown={(e) => e.stopPropagation()}
+        onBlur={() => { const go = st.current === 'typed' && v.trim() !== '' && v !== c.value; st.current = ''; if (go) c.onChange?.(v); setV(c.value ?? ''); }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); leave(e.currentTarget); } if (e.key === 'Escape') { st.current = ''; leave(e.currentTarget); } }} />
+    </span>
+  );
+}
+
 function InputCmd({ c, title }: { c: Cmd; title: string }) {
   const [v, setV] = useState(c.value ?? '');
   const skip = useRef(false);

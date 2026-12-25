@@ -41,7 +41,7 @@ export type NamedStyle = { name: string; builtin?: number; inc: StyleCat[]; s: S
 /** Nhận xét luồng (Excel 365 threaded comments): bài gốc + trả lời; done = đã giải quyết */
 export type CmtPost = { id: string; author: string; time: string; text: string };
 export type Thread = CmtPost & { done?: boolean; replies: CmtPost[] };
-export type Cell = { v: string; s?: Style; note?: string; link?: string; cv?: string; cmt?: Thread };
+export type Cell = { v: string; /** công thức mảng của tệp {=…}: số hàng, cột của vùng kết quả; vals = giá trị các ô còn lại khi mở */ arr?: { r: number; c: number; vals?: string[] }; s?: Style; note?: string; link?: string; cv?: string; cmt?: Thread };
 export const newCmtId = () => '{' + (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2) + '-' + Date.now().toString(16)).toUpperCase() + '}';
 export type Rect = { r0: number; c0: number; r1: number; c1: number };
 /** Thao tác cho phép khi trang được bảo vệ (tên thuộc tính của <sheetProtection> trong XLSX) */
@@ -81,9 +81,11 @@ export type Valid = Rect & {
   promptTitle?: string; prompt?: string; errorTitle?: string; error?: string; errorStyle?: 'stop' | 'warning' | 'information';
 };
 /** Biểu đồ trên lưới (x, y px kể cả tiêu đề 40×24). refs: công thức vùng nguồn; raw/orig/rid/part: anchor XML, bản chụp spec và phần biểu đồ gốc trong XLSX (giữ nguyên khi chưa sửa) */
-export type SChart = { spec: ChartSpec; x: number; y: number; refs?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string; /** tên trong Ngăn Chọn */ name?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
+/** đi theo ô: 'two' dời và co giãn, 'one' chỉ dời, 'abs' đứng yên (biểu đồ mặc định 'two', ảnh mặc định 'one') */
+export type Place = 'one' | 'two' | 'abs';
+export type SChart = { place?: Place; spec: ChartSpec; x: number; y: number; refs?: ChartRefs; /** vùng nguồn lúc mở tệp, để biết phần biểu đồ gốc cần đổi tham chiếu nào khi lưu */ refs0?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string; /** tên trong Ngăn Chọn */ name?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Ảnh hoặc đối tượng vẽ nổi trên lưới (px theo lưới 100%). raw: XML anchor gốc của đối tượng P.Office chưa hiểu (biểu đồ Excel, hình vẽ…) */
-export type Pic = { id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
+export type Pic = { place?: Place; id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */
 export type Stroke = { tool: 'pen' | 'hl'; color: string; width?: number; pts: [number, number][] };
 export type Setup = {
@@ -122,6 +124,9 @@ export function scaleOf(st: Setup): { kind: 'pct'; pct: number } | { kind: 'fit'
 /** Bảng như Excel: kiểu (TableStyleMedium2…; '' = không kiểu; bỏ trống = Trung bình 2) và các tùy chọn kiểu bảng.
     banded: hàng dải màu (mặc định bật); noHeader: tắt hàng tiêu đề (hdr giữ tên cột để bật lại) */
 export type TableDef = Rect & { name?: string; style?: string; total?: boolean; banded?: boolean; noHeader?: boolean; firstCol?: boolean; lastCol?: boolean; bandCols?: boolean; hdr?: string[] };
+/** cách xem riêng của từng trang tính, lưu theo tệp như Excel (sheetView); raw: thuộc tính gốc của tệp, gồm cả loại chưa dùng tới */
+export interface SheetViewSt { gridlines?: boolean; zoom?: number; heads?: boolean; formulas?: boolean; mode?: 'normal' | 'layout' | 'break'; raw?: Record<string, string> }
+
 export type SheetData = {
   name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
   /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
@@ -156,7 +161,7 @@ export type SheetData = {
   /** độ rộng cột / chiều cao hàng mặc định của trang (px), nếu khác CW/RH */
   defColW?: number; defRowH?: number;
   /** thiết lập hiển thị lưu trong tệp */
-  view?: { gridlines?: boolean; zoom?: number };
+  view?: SheetViewSt;
   /** quy tắc XLSX chưa ánh xạ được vào mô hình, giữ nguyên dạng XML để ghi lại */
   raw?: { cf?: string[]; dv?: string[] };
   /** Ảnh nền trang tính (Bố cục trang › Nền): lát kín từ ô A1, chỉ hiện trên màn hình, không in; rid = quan hệ gốc trong tệp */

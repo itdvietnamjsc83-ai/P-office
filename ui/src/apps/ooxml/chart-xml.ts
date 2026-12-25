@@ -31,7 +31,7 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
   const cats = spec.cats;
   const pie = spec.type === 'pie' || spec.type === 'donut';
   const lineLike = spec.type === 'line' || spec.type === 'scatter';
-  const series = pie ? spec.series.slice(0, 1) : spec.series;
+  const series = spec.series; // biểu đồ tròn chỉ vẽ chuỗi đầu nhưng tệp vẫn giữ đủ chuỗi (như Office), đổi lại kiểu cột không mất số liệu
   const col = (i: number) => chartColor(spec, i, accent);
   const strPts = (arr: string[]) => `<c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${escT(v)}</c:v></c:pt>`).join('')}`;
   const numPts = (arr: number[], gaps?: number[]) => `<c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => gaps?.includes(i) ? '' : `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}`;

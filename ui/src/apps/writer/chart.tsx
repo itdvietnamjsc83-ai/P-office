@@ -244,13 +244,15 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const left = 8 + (sideT && !pie ? 18 : 0), right = w - legW - 10;
 
   if (pie) {
+    // vành khuyên nhiều chuỗi: mỗi chuỗi một vành, chuỗi đầu ở trong cùng (như Office); biểu đồ tròn chỉ vẽ chuỗi đầu
+    const rings = spec.type === 'donut' ? spec.series.filter((q) => q.values.some((v) => v > 0)) : [];
+    const many = rings.length > 1;
     const vals = spec.series[0]?.values ?? [];
     const sum = vals.reduce((a, b) => a + Math.max(0, b || 0), 0) || 1;
-    if (fx.tilt && spec.type === 'pie' || fx.lbl) { out.push(pieRich(spec, vals, sum, (i) => col[i % col.length], { l: left, t: top, r: right, b: bottom }), '</svg>'); return out.join(''); }
-    const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.max(10, Math.min(right - left, bottom - top) / 2 - 6);
-    const r0 = spec.type === 'donut' ? r * (fx.hole != null ? fx.hole / 100 : 0.58) : 0;
-    let a = -Math.PI / 2;
-    vals.forEach((v, i) => {
+    if (fx.tilt && spec.type === 'pie' || (fx.lbl && !many)) { out.push(pieRich(spec, vals, sum, (i) => col[i % col.length], { l: left, t: top, r: right, b: bottom }), '</svg>'); return out.join(''); }
+    const cx = (left + right) / 2, cy = (top + bottom) / 2, R = Math.max(10, Math.min(right - left, bottom - top) / 2 - 6);
+    const R0 = spec.type === 'donut' ? R * (many ? Math.min(0.5, (fx.hole ?? 50) / 100) : fx.hole != null ? fx.hole / 100 : 0.58) : 0;
+    const ring = (vals: number[], sum: number, r0: number, r: number, name: string) => { let a = -Math.PI / 2; vals.forEach((v, i) => {
       const f = Math.max(0, v || 0) / sum;
       if (!f) return;
       const a2 = a + f * Math.PI * 2;
@@ -261,14 +263,16 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
         : r0
           ? `M${p(r, a)} A${r} ${r} 0 ${large} 1 ${p(r, a2)} L${p(r0, a2)} A${r0} ${r0} 0 ${large} 0 ${p(r0, a)} Z`
           : `M${cx} ${cy} L${p(r, a)} A${r} ${r} 0 ${large} 1 ${p(r, a2)} Z`;
-      out.push(`<path d="${d}" fill="${col[i % col.length]}" stroke="${SURF}" stroke-width="2" fill-rule="evenodd"><title>${esc(spec.cats[i] ?? '')}: ${fmt(v)} (${Math.round(f * 100)}%)</title></path>`);
+      out.push(`<path d="${d}" fill="${col[i % col.length]}" stroke="${SURF}" stroke-width="2" fill-rule="evenodd"><title>${name ? esc(name) + ' – ' : ''}${esc(spec.cats[i] ?? '')}: ${fmt(v)} (${Math.round(f * 100)}%)</title></path>`);
       if (spec.labels && f > 0.04) {
         const mid = (a + a2) / 2, lr = r0 ? (r + r0) / 2 : r * 0.64;
         out.push(`<text x="${cx + lr * Math.cos(mid)}" y="${cy + lr * Math.sin(mid) + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${Math.round(f * 100)}%</text>`);
       }
       a = a2;
-    });
-    if (r0 && !fx.noTotal) out.push(`<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="${INK}">${fmt(sum)}</text>`);
+    }); };
+    if (many) { const th = (R - R0) / rings.length; rings.forEach((q, k) => ring(q.values, q.values.reduce((x, v) => x + Math.max(0, v || 0), 0) || 1, R0 + th * k, R0 + th * (k + 1), q.name)); }
+    else ring(vals, sum, R0, R, '');
+    if (R0 && !many && !fx.noTotal) out.push(`<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="${INK}">${fmt(sum)}</text>`);
     out.push('</svg>');
     return out.join('');
   }
@@ -285,20 +289,21 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const cfs = fx.fs ?? 11, vfs = fx.fs ?? 10.5, lfs = fx.fs ? fx.fs * 0.95 : 10;
   const valAx = !fx.noValAx;
   const labW = horiz ? Math.min(w * 0.4, 10 + Math.max(...C.map((c) => c.length)) * cfs * 0.56) : valAx ? Math.max(34, 8 + fmt(vmax).length * 6.6) : 6;
-  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : 20) - (footT ? 16 : 0);
+  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : Math.max(20, (horiz ? vfs : cfs) * 1.2 + 2)) - (footT ? 16 : 0);
   if (footT) out.push(`<text x="${(px0 + px1) / 2}" y="${bottom - 1}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(footT)}</text>`);
   if (sideT) out.push(`<text transform="rotate(-90 14 ${(py0 + py1) / 2})" x="14" y="${(py0 + py1) / 2 + 4}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(sideT)}</text>`);
   const scaleV = (v: number) => (horiz ? px0 + ((v - vmin) / (vmax - vmin)) * (px1 - px0) : py1 - ((v - vmin) / (vmax - vmin)) * (py1 - py0));
   // grid + value axis labels
+  const axY = (fs: number) => py1 + Math.max(14, fs * 0.95 + 3); // chữ dưới trục: cỡ lớn (trang chiếu 18 pt) không đè lên trục
   for (let t = 0; t <= ticks; t++) {
     const v = vmin + ((vmax - vmin) * t) / ticks;
     const p = scaleV(v);
     if (horiz) {
       if (spec.grid || (t === 0 && valAx)) out.push(`<line x1="${p}" y1="${py0}" x2="${p}" y2="${py1}" stroke="${t === 0 ? INK2 : GRID}" stroke-width="1"/>`);
-      if (valAx) out.push(`<text x="${p}" y="${py1 + 14}" text-anchor="middle" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
+      if (valAx) out.push(`<text x="${p}" y="${axY(vfs)}" text-anchor="middle" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
     } else {
       if (spec.grid || (v === 0 && valAx)) out.push(`<line x1="${px0}" y1="${p}" x2="${px1}" y2="${p}" stroke="${v === 0 ? INK2 : GRID}" stroke-width="1"/>`);
-      if (valAx) out.push(`<text x="${px0 - 6}" y="${p + 4}" text-anchor="end" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
+      if (valAx) out.push(`<text x="${px0 - 6}" y="${p + Math.max(4, vfs * 0.36)}" text-anchor="end" font-size="${vfs}" fill="${INK2}">${fmt(v)}</text>`);
     }
   }
   const n = Math.max(1, C.length);
@@ -311,12 +316,12 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   // nhiều mục: chỉ ghi nhãn cách quãng cho khỏi đè nhau
   const labStep = horiz ? Math.max(1, Math.ceil((cfs * 1.15) / band)) : Math.max(1, Math.ceil((Math.max(1, ...C.map((c) => c.length)) * cfs * 0.55 + 4) / band));
   const slot = (i: number) => (horiz ? py0 + band * (n - 1 - i) : px0 + band * i);
-  if (xa) for (let k = 0, m = Math.max(1, Math.round((xa.max - xa.min) / xa.unit)); k <= m; k++) { const v = xa.min + ((xa.max - xa.min) * k) / m; out.push(`<text x="${px0 + ((px1 - px0) * k) / m}" y="${py1 + 14}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${fmt(v)}</text>`); }
+  if (xa) for (let k = 0, m = Math.max(1, Math.round((xa.max - xa.min) / xa.unit)); k <= m; k++) { const v = xa.min + ((xa.max - xa.min) * k) / m; out.push(`<text x="${px0 + ((px1 - px0) * k) / m}" y="${axY(cfs)}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${fmt(v)}</text>`); }
   else C.forEach((c, i) => {
     if (i % labStep) return;
     const mid = slot(i) + band / 2;
     if (horiz) out.push(`<text x="${px0 - 6}" y="${mid + cfs * 0.36}" text-anchor="end" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
-    else out.push(`<text x="${mid}" y="${py1 + 14}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
+    else out.push(`<text x="${mid}" y="${axY(cfs)}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
   });
   const z = scaleV(0);
   const lbl = (v: number) => (fx.lblHideZero && !(v > 0) ? '' : fmt(v));
@@ -424,7 +429,7 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
   const [s, setS] = useState<ChartSpec>(() => JSON.parse(JSON.stringify(p.init ?? DEFAULT_CHART)));
   const up = (f: (x: ChartSpec) => void) => setS((o) => { const n: ChartSpec = JSON.parse(JSON.stringify(o)); f(n); return n; });
   const pie = s.type === 'pie' || s.type === 'donut';
-  const shownSeries = pie ? s.series.slice(0, 1) : s.series;
+  const shownSeries = s.series;
   return (
     <Dialog title={editing ? 'Sửa biểu đồ' : 'Chèn biểu đồ'} onClose={p.onClose} width={940}
       footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onDone(s)}>{editing ? 'Cập nhật' : 'Chèn'}</button></>}>
@@ -448,12 +453,12 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
           </div>
         </div>
         <div className="ch-data">
-          <div className="ch-data-h"><b>Dữ liệu</b>{pie && <span className="muted small"> · biểu đồ tròn dùng chuỗi đầu tiên</span>}
+          <div className="ch-data-h"><b>Dữ liệu</b>{s.type === 'pie' && s.series.length > 1 && <span className="muted small"> · biểu đồ tròn vẽ chuỗi đầu tiên, các chuỗi khác vẫn được giữ</span>}
             <span className="sp" />
             <button className="btn" onClick={() => up((x) => { x.cats.push('Mục ' + (x.cats.length + 1)); x.series.forEach((r) => r.values.push(0)); })}><Plus size={13} /> Hàng</button>
             <button className="btn" disabled={s.cats.length <= 1} onClick={() => up((x) => { x.cats.pop(); x.series.forEach((r) => { r.values.pop(); if (r.gaps) r.gaps = r.gaps.filter((k) => k < x.cats.length); }); })}><Minus size={13} /> Hàng</button>
-            {!pie && <button className="btn" disabled={s.series.length >= 8} onClick={() => up((x) => { x.series.push({ name: 'Chuỗi ' + (x.series.length + 1), values: x.cats.map(() => 0) }); })}><Plus size={13} /> Chuỗi</button>}
-            {!pie && <button className="btn" disabled={s.series.length <= 1} onClick={() => up((x) => { x.series.pop(); })}><Minus size={13} /> Chuỗi</button>}
+            <button className="btn" disabled={s.series.length >= 8} onClick={() => up((x) => { x.series.push({ name: 'Chuỗi ' + (x.series.length + 1), values: x.cats.map(() => 0) }); })}><Plus size={13} /> Chuỗi</button>
+            <button className="btn" disabled={s.series.length <= 1} onClick={() => up((x) => { x.series.pop(); })}><Minus size={13} /> Chuỗi</button>
           </div>
           <div className="ch-grid-wrap">
             <table className="ch-grid">

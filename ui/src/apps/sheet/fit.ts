@@ -109,6 +109,17 @@ export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number
   for (const k of rows) { sd.rowH[+k] = out[+k]; sd.autoRows[+k] = 1; }
 }
 
+/** Số không vừa cột: số để định dạng Chung thì bớt chữ số thập phân, rồi viết dạng mũ (1,2E+10); số có định dạng riêng thì hiện chuỗi # đầy ô như Excel */
+export function fitNumber(text: string, w: number, s?: Style): string {
+  if (!s?.fmt) w -= 6; // định dạng Chung: Excel chừa lề, bớt số lẻ sớm hơn
+  if (w <= 0 || text.length * (s?.size ?? DEF.size) * 1.4 <= w || numTextWidth(text, s) <= w) return text;
+  if (!s?.fmt && /^-?\d+(,\d+)?$/.test(text)) {
+    const v = Number(text.replace(',', '.')), dot = text.indexOf(',');
+    if (dot > 0) for (let d = text.length - dot - 2; d >= 0; d--) { const t = v.toFixed(d).replace('.', ','); if (numTextWidth(t, s) <= w && (Math.abs(v) >= 0.0001 || Number(t.replace(',', '.')) !== 0)) return d ? t.replace(/,?0+$/, '') : t; }
+    for (let d = 5; d >= 0; d--) { const t = v.toExponential(d).replace(/(\.\d*?)0+e/, '$1e').replace('.e', 'e').replace(/e([+-])(\d)$/, 'e$10$2').replace('.', ',').toUpperCase(); if (numTextWidth(t, s) <= w && (d === 0 || textWidth(t, s) <= w)) return t; } // dạng mũ: đo thêm chữ thật để không bị cắt ở mép ô
+  }
+  return '#'.repeat(Math.max(1, Math.floor((w + (s?.fmt ? 0 : 6) - 4) / Math.max(1, numTextWidth('#', s)))));
+}
 /** Bề rộng ước tính của một số đã định dạng theo đơn vị em của PHÔNG GHI TRONG Ô (không phụ thuộc máy có cài phông hay không):
  *  chữ số/chữ cái = bề rộng chữ số của phông (Calibri 0,507 em, Arial 0,556…), dấu chấm/phẩy 0,25 em, cách 0,23 em.
  *  Dùng cho luật #### (số không vừa cột) để Windows, Mac, di động cùng cho một kết quả như Excel. */

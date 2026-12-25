@@ -3,6 +3,7 @@
    – màu trang: w:background ngay trong w:document và cờ w:displayBackgroundShape ở settings.xml.
    Hình mờ tách khỏi nội dung đầu trang lúc đọc và ghép lại vào mọi phần đầu trang đang dùng lúc lưu. */
 import type JSZip from 'jszip';
+import { bytesToB64, zipBytes } from '../../shell/blobs';
 import { NS_DECL, relsPath } from './docx-common';
 import type { Watermark } from './design';
 
@@ -157,7 +158,7 @@ export async function imgsOfPart(zip: JSZip, part: string): Promise<Map<string, 
   for (const r of (await f.async('string')).matchAll(/<Relationship\b[^>]*>/g)) {
     const id = /\sId="([^"]*)"/.exec(r[0])?.[1], t = /\sTarget="([^"]*)"/.exec(r[0])?.[1], mt = MT[t?.split('.').pop()?.toLowerCase() ?? ''];
     if (!id || !t || !mt) continue;
-    const g = zip.file(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, '')); if (g) m.set(id, `data:${mt};base64,${await g.async('base64')}`);
+    const g = zip.file(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, '')); if (g) m.set(id, `data:${mt};base64,${bytesToB64(await zipBytes(g))}`);
   }
   return m;
 }

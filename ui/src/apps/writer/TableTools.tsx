@@ -35,7 +35,10 @@ export const colCount = (t: HTMLTableElement) => Math.max(...rowsOf(t).map((r) =
 export function clearCellSel(root: ParentNode = document) {
   root.querySelectorAll('.tsel').forEach((c) => c.classList.remove('tsel'));
 }
+/** danh sách sống của trình duyệt: hỏi nhiều lần mỗi phím gõ mà chưa bôi đen ô nào thì không phải duyệt lại cả tài liệu dài */
+let tselLive: HTMLCollectionOf<Element> | null = null;
 export function selectedCells(t?: HTMLTableElement | null): HTMLTableCellElement[] {
+  if (!(tselLive ??= document.getElementsByClassName('tsel')).length) return [];
   return Array.from((t ?? document).querySelectorAll<HTMLTableCellElement>('td.tsel, th.tsel'));
 }
 export function markCells(cells: HTMLTableCellElement[]) {
@@ -529,7 +532,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     e.preventDefault();
     const t = g.el;
     drag.current = { kind: 'size', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
-    t.querySelector('colgroup')?.remove();
+    t.querySelector(':scope > colgroup')?.remove();
     t.style.tableLayout = '';
     const mm = (ev: MouseEvent) => {
       const d = drag.current!;

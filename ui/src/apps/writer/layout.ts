@@ -2347,6 +2347,82 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     }
     return true;
   };
+  /* Vùng nhiều cột dài hơn chỗ còn lại của trang: Word lấp hết các cột của trang này rồi sang trang sau. Khoảng sang trang là khối trải hết
+     các cột (column-span) đặt trước dòng đầu trang sau – trình duyệt tự chia phần trên và phần dưới thành hai đợt cột cân nhau, không dời nút nào.
+     Ghi DOM ngay lúc lập kế hoạch (mọi khối sau đo trực tiếp nên không cộng vào shift). false = không còn chỗ cho dòng nào */
+  const splitCols = (el: HTMLElement, y0: number, pg0: number): boolean => {
+    const cs = getComputedStyle(el), n = Math.max(1, parseInt(cs.columnCount, 10) || 1), cg = parseFloat(cs.columnGap) || 0;
+    type CL = { b: HTMLElement; q: number; n: number; node: Node | null; off: number; h: number };
+    /** các dòng của vùng theo thứ tự đọc (cột 1 từ trên xuống, rồi cột 2…), từ sau khoảng sang trang cuối cùng */
+    const flowLines = (after: HTMLElement | null): CL[] => {
+      const out: CL[] = [], r = rng(3), er = el.getBoundingClientRect(), pitch = (er.width / z + cg) / n;
+      const atom = 'table, .chart, .kobj, .brk';
+      const owners = Array.from(el.querySelectorAll<HTMLElement>(`${BLOCK_OWNER}, table, .brk`)).filter((b) => !b.parentElement?.closest('table, .wsh') && !(b.matches(BLOCK_OWNER) && b.querySelector(':scope > p, :scope > h1, :scope > h2, :scope > h3')));
+      for (const b of owners) {
+        if (after && !(after.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !b.contains(after)) continue;
+        const bs = getComputedStyle(b), mb = parseFloat(bs.marginBottom) || 0, lh = parseFloat(bs.lineHeight) || 0;
+        if (b.matches(atom)) { const h = Hh(b); if (h > 0) out.push({ b, q: 0, n: 1, node: null, off: 0, h: h + mb }); continue; }
+        const ls: CL[] = []; let col = -1, top = 0, bot = 0;
+        const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (x) => (x.nodeType === 1 ? ((x as Element).matches('.pg-gap, [data-anc], ul, ol, table') ? NodeFilter.FILTER_REJECT : (x as Element).matches(`${INLINE_OBJ}, br`) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT) });
+        for (let t = w.nextNode(); t; t = w.nextNode()) {
+          if (after && !(after.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+          if (t.nodeType === 3) r.selectNodeContents(t); else r.selectNode(t);
+          const rcs = Array.from(r.getClientRects()).filter((x) => x.height >= 1); let from = 0;
+          for (const x of rcs) {
+            const tp = x.top / z, bt = x.bottom / z, cc = Math.max(0, Math.min(n - 1, Math.floor(((x.left - er.left) / z + 1) / pitch)));
+            if (ls.length && cc === col && tp < bot - 2 && bt > top + 2) { bot = Math.max(bot, bt); top = Math.min(top, tp); const L = ls[ls.length - 1]; L.h = Math.max(L.h, bot - top); continue; }
+            // dòng mới: vị trí ký tự đầu dòng trong nút chữ
+            let off = 0;
+            if (t.nodeType === 3 && x !== rcs[0]) {
+              let lo = from, hi = (t as Text).data.length; const rk = (i: number) => { r.setStart(t!, i); r.setEnd(t!, i + 1); const k = r.getClientRects(); return k[k.length - 1]; };
+              const past = (i: number) => { const k = rk(i); if (!k || !k.height) return false; const kc = Math.floor(((k.left - er.left) / z + 1) / pitch); return kc > cc || (kc === cc && k.top / z >= tp - 1); };
+              while (lo < hi) { const m = (lo + hi) >> 1; if (past(m)) hi = m; else lo = m + 1; }
+              off = lo; from = lo;
+            }
+            col = cc; top = tp; bot = bt;
+            ls.push({ b, q: ls.length, n: 0, node: t, off, h: Math.max(lh, bt - tp) });
+          }
+        }
+        if (!ls.length) { const h = Hh(b); if (h > 0) ls.push({ b, q: 0, n: 1, node: null, off: 0, h }); else continue; }
+        ls.forEach((L) => { L.n = ls.length; }); ls[ls.length - 1].h += mb;
+        out.push(...ls);
+      }
+      return out;
+    };
+    let after: HTMLElement | null = null, top = y0, pg = pg0, done = false;
+    for (let g = 0; g < 400; g++) {
+      const room = G.top(pg) + G.h(pg) - B(pg) - top; fr = flow.getBoundingClientRect();
+      const bottom = Y0(el) + Hh(el) + shift;
+      if (bottom <= top + room + 0.5) return true;
+      const ls = flowLines(after); if (!ls.length) return done;
+      let c = 0, h = 0, k = -1;
+      for (let i = 0; i < ls.length; i++) { const mb = ls[i].q === ls[i].n - 1 ? parseFloat(getComputedStyle(ls[i].b).marginBottom) || 0 : 0; if (h + ls[i].h - mb > room + 0.5 && h > 0) { c++; h = 0; if (c >= n) { k = i; break; } } h += ls[i].h; }
+      if (k < 0) k = ls.length - 1;
+      let gap: HTMLElement | null = null;
+      for (let tries = 0; tries < 12; tries++) {
+        // dòng mồ côi/góa như đoạn thường
+        let L = ls[k]; const cont = after && L.b.contains(after);
+        if (L.b.dataset.wc !== '0') { if (L.q === 1 && !cont) { k--; L = ls[k]; } else if (L.q === L.n - 1 && L.q >= 3) { k--; L = ls[k]; } }
+        while (k > 0 && ls[k].q === 0 && isHeading(ls[k - 1].b)) k -= ls[k - 1].q + 1;
+        if (k <= 0) { if (!done && !gap) return false; k = Math.min(1, ls.length - 1); }
+        L = ls[k];
+        gap = document.createElement(L.q === 0 ? 'div' : 'span'); gap.className = 'pg-gap'; gap.contentEditable = 'false'; gap.setAttribute('aria-hidden', 'true');
+        gap.style.cssText = 'display:block;column-span:all;height:1px;pointer-events:none';
+        if (L.q === 0) { let b: HTMLElement = L.b; while (b.parentElement !== el && b.parentElement!.firstElementChild === b) b = b.parentElement!; b.parentElement!.insertBefore(gap, b); }
+        else if (L.off > 0 && L.node!.nodeType === 3) { const rest = (L.node as Text).splitText(Math.min(L.off, (L.node as Text).data.length)); rest.parentNode!.insertBefore(gap, rest); }
+        else L.node!.parentNode!.insertBefore(gap, L.node!);
+        fr = flow.getBoundingClientRect();
+        if (Y0(gap) + shift - top <= room + 1) break;
+        // cân cột cao hơn dự tính: bớt một dòng rồi thử lại (đo lại vì nút chữ vừa tách)
+        const want = k - 1; const par = gap.parentElement!; gap.remove(); par.normalize(); gap = null; ls.splice(0, ls.length, ...flowLines(after)); k = Math.min(want, ls.length - 1); if (k <= 0) return done;
+      }
+      if (!gap) return done;
+      const to = G.top(pg + 1) + T(pg + 1);
+      gap.style.height = Math.max(0, to - (Y0(gap) + shift)).toFixed(2) + 'px';
+      after = gap; top = to; pg++; done = true;
+    }
+    return done;
+  };
   /** đáy thấp nhất (so với mép trên khối) của các đối tượng neo bao chữ trong khối: float vuông/khít/xuyên, khối Trên và dưới */
   const objBottom = (el: HTMLElement): number => {
     if (el.tagName === 'TABLE' || el.classList.contains('brk') || el.classList.contains('cols')) return 0;
@@ -2437,7 +2513,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   // sau mất hết khoảng chia trang (Tập 3: cập nhật mục lục sau khi thêm đề mục, 124 trang còn 95)
   if (i0 > 0) { let k = i0 - 1; while (k > 0 && isHidden(blocks[k])) k--; vTop[i0 - 1] = isHidden(blocks[k]) ? 0 : Y0(blocks[k]); }
   for (let i = i0; i < blocks.length; i++) if (blocks[i].dataset.flc) delete blocks[i].dataset.flc;
-  for (let i = i0; i < blocks.length && guard++ < 5000; i++) {
+  for (let i = i0; i < blocks.length && guard++ < 5000 + blocks.length * 3; i++) {
     const el = blocks[i];
     prep(i); sync();
     // khối ẩn (display:none) không có tọa độ: bỏ qua. Trước đây vẫn xét với tọa độ 0 → "trang −1", bị đẩy hàng chục nghìn px và kéo
@@ -2562,6 +2638,12 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           continue;
         }
         // hàng đầu không vừa chỗ còn lại của trang: cả bảng sang trang sau rồi xét lại để chia tiếp theo hàng
+        if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
+        continue;
+      }
+      if (el.classList.contains('cols') && !composing) {
+        const ok = splitCols(el, y, pg); fr = flow.getBoundingClientRect();
+        if (ok) continue;
         if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
         continue;
       }
@@ -2815,11 +2897,12 @@ export function lineTops(flow: HTMLElement, ed: HTMLElement, all = false, zoom?:
   const out: number[] = [];
   const blocks = all
     ? Array.from(ed.querySelectorAll<HTMLElement>(LEAF_SEL)).filter((b) => !b.querySelector(LEAF_SEL) && !b.closest('.obj-layer, .pg-gap, .footnotes, .wsh'))
-    : ed.querySelectorAll(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > ul > li, :scope > ol > li, :scope > .cols > p');
+    : ed.querySelectorAll(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6, :scope > ul > li, :scope > ol > li, :scope > .cols > p');
   const r = rng(3);
   blocks.forEach((b) => {
     r.selectNodeContents(b);
-    const rects = Array.from(r.getClientRects()).filter((rc) => rc.height >= 2).sort((a, c) => a.top - c.top);
+    let rects = Array.from(r.getClientRects()).filter((rc) => rc.height >= 2).sort((a, c) => a.top - c.top);
+    if (b.classList.contains('dropcap') && rects.length > 1) { const m = Math.min(...rects.map((x) => x.height)); rects = rects.filter((x) => x.height < m * 1.8); } // chữ hoa lớn đầu đoạn cao mấy dòng: không gộp các dòng cạnh nó thành một
     if (all && !rects.length) {
       // đoạn trống (<p><br></p>): một dòng = hộp nội dung của đoạn
       const br = (b as HTMLElement).getBoundingClientRect();

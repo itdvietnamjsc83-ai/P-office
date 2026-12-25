@@ -74,7 +74,7 @@ describe('Trộn thư – lọc, sắp xếp, trộn', () => {
     expect(passFilter(data, data.rows[3], [{ join: 'and', field: 'Tỉnh', cmp: 'notempty', value: '' }])).toBe(false);
     expect(duplicateRows(data)).toEqual([0, 4]);
   });
-  it('xem trước thay chữ trong trường, chuẩn hóa về «Tên»; trộn Thư = ngắt section giữa người nhận, Thư mục nối liền', () => {
+  it('xem trước thay chữ trong trường, chuẩn hóa về «Tên»; trộn Thư = ngắt section giữa người nhận, Thư mục nối liền', async () => {
     const b = docOf(`<p>Kính gửi ${mfHtml('Tên')} (<b>${mfHtml('Tỉnh')}</b>), điểm ${mfHtml('Điểm')}.</p><p id="x">Trân trọng</p>`);
     expect(docFields(b)).toEqual(['Tên', 'Tỉnh', 'Điểm']);
     applyPreview(b, data, 1);
@@ -82,7 +82,7 @@ describe('Trộn thư – lọc, sắp xếp, trộn', () => {
     normalizeFields(b);
     expect(b.textContent).toBe('Kính gửi «Tên» («Tỉnh»), điểm «Điểm».Trân trọng');
     applyPreview(b, data, 0);
-    const html = mergedHtml(b.innerHTML, data, [0, 1, 2], 'letters');
+    const html = (await mergedHtml(b.innerHTML, data, [0, 1, 2], 'letters'))!;
     const m = docOf(html);
     expect(m.querySelectorAll('.brk[data-brk="sec-next"]').length).toBe(2);
     expect(m.querySelectorAll('.mf').length).toBe(0);
@@ -90,7 +90,7 @@ describe('Trộn thư – lọc, sắp xếp, trộn', () => {
     expect(m.textContent).toContain('Kính gửi Chi (Huế), điểm 7.');
     expect(m.querySelector('b')?.textContent).toBe('Huế');
     expect([...m.querySelectorAll('[id]')].map((e) => e.id)).toEqual(['x', 'x_2', 'x_3']);
-    const dir = docOf(mergedHtml(b.innerHTML, data, [0, 1], 'directory'));
+    const dir = docOf((await mergedHtml(b.innerHTML, data, [0, 1], 'directory'))!);
     expect(dir.querySelectorAll('.brk').length).toBe(0);
     expect(dir.querySelectorAll('p').length).toBe(4);
   });

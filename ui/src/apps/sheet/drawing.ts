@@ -1,9 +1,10 @@
 /* Phần vẽ (xl/drawings/drawingN.xml) của trang tính: ảnh, nét vẽ tay (ghi thành PNG) và đối tượng giữ nguyên.
    Dùng chung tiện ích XML với bộ đọc/ghi DOCX. */
 import type JSZip from 'jszip';
+import { zipBytes } from '../../shell/blobs';
 import { at, atn, b64ToBytes, bytesToB64, esc, joinPath, kid, kids, parseXml, readRels, relsPath, ser, writeRels, REL } from '../writer/docx-common';
 import type { Rel } from '../writer/docx-common';
-import type { Pic, SChart, SheetData, Stroke } from './model';
+import type { Pic, Place, SChart, SheetData, Stroke } from './model';
 import type { ChartSpec } from '../writer/chart';
 import { CHART_REL, CHART_URI, chartXml, readChartX, type ChartRefs } from '../ooxml/chart-xml';
 import { CW, RH } from './model';
@@ -61,7 +62,9 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
     // ẩn trong Ngăn Chọn của Excel: cNvPr hidden="1"
     const cnv = anc.getElementsByTagNameNS('*', 'cNvPr')[0];
     const hid = at(cnv, 'hidden') === '1' || at(cnv, 'hidden') === 'true' ? { hidden: true } : {};
-    const base: Pic = { id: `d${n}`, x: Math.round(x), y: Math.round(y), w: Math.max(4, Math.round(w)), h: Math.max(4, Math.round(h)) };
+    // cách đi theo ô khi chèn hàng, đổi cỡ cột: editAs của neo hai ô (không ghi = dời và co giãn)
+    const ea = at(anc, 'editAs'), place: Place = kind === 'absoluteAnchor' || ea === 'absolute' ? 'abs' : kind === 'oneCellAnchor' || ea === 'oneCell' ? 'one' : 'two';
+    const base: Pic = { place, id: `d${n}`, x: Math.round(x), y: Math.round(y), w: Math.max(4, Math.round(w)), h: Math.max(4, Math.round(h)) };
     if (pic) {
       const name = at(kid(kid(pic, 'nvPicPr'), 'cNvPr'), 'name') ?? '';
       const blip = kid(kid(pic, 'blipFill'), 'blip');
@@ -70,7 +73,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const mediaPath = rel ? joinPath(drawingPath, rel.target) : '';
       const mf = mediaPath ? zip.file(mediaPath) : null;
       const ext = mediaPath.slice(mediaPath.lastIndexOf('.') + 1).toLowerCase();
-      if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, ...hid, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await mf.async('uint8array'))}` });
+      if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, ...hid, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await zipBytes(mf))}` });
       else { pics.push({ ...base, ...hid, name, raw: ser(anc), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
       continue;
     }
@@ -86,7 +89,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const rc = xml ? readChartX(xml, theme?.length ? theme.slice(4, 10).map((h) => (h.startsWith('#') ? h : '#' + h)) : undefined) : null;
       if (rc) {
         const cname = at(cnv, 'name');
-        charts.push({ spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });
+        charts.push({ place, spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, refs0: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });
         continue;
       }
     }
@@ -120,7 +123,7 @@ export async function rasterInk(strokes: Stroke[]): Promise<{ png: Uint8Array; x
   return { png: b64ToBytes(url.split(',')[1]), x: x0, y: y0, w, h };
 }
 
-export interface DrawingWrite { path: string; xml: string; rels: Rel[]; media: { path: string; data: Uint8Array }[]; charts: { path: string; xml: string }[]; removeParts: string[] }
+export interface DrawingWrite { path: string; xml: string; rels: Rel[]; media: { path: string; data: Uint8Array }[]; charts: { path: string; xml: string }[]; /** phần biểu đồ gốc giữ nguyên nhưng vùng nguồn đã dời: tham chiếu cũ → mới */ reref: { path: string; map: Map<string, string> }[]; removeParts: string[] }
 
 /** Dựng XML phần vẽ từ ảnh/đối tượng của trang. origRels: quan hệ gốc của phần vẽ (giữ cho ảnh đã có và đối tượng raw). */
 export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string, nextChart: () => string = () => 'xl/charts/chart1.xml'): Promise<DrawingWrite | null> {
@@ -129,11 +132,13 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   const media: DrawingWrite['media'] = [];
   const charts: DrawingWrite['charts'] = [];
   const removeParts: string[] = [];
+  const reref: DrawingWrite['reref'] = [];
   const parts: string[] = [];
   let relN = rels.length + 1, id = 1;
   const nextRel = () => { let r = 'rId' + relN++; while (rels.some((x) => x.id === r)) r = 'rId' + relN++; return r; };
   const anchorXml = (p: { x: number; y: number; w: number; h: number }) => { const a = g.toAnchor(p.x, p.y), b = g.toAnchor(p.x + p.w, p.y + p.h); return `<xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.colOff}</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>${a.rowOff}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${b.col}</xdr:col><xdr:colOff>${b.colOff}</xdr:colOff><xdr:row>${b.row}</xdr:row><xdr:rowOff>${b.rowOff}</xdr:rowOff></xdr:to>`; };
-  const picXml = (p: { x: number; y: number; w: number; h: number; name?: string; hidden?: boolean }, rid: string) => `<xdr:twoCellAnchor editAs="oneCell">${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"${p.hidden ? ' hidden="1"' : ''}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
+  const editAs = (p?: Place) => (p === 'two' ? '' : ` editAs="${p === 'abs' ? 'absolute' : 'oneCell'}"`);
+  const picXml = (p: { x: number; y: number; w: number; h: number; name?: string; hidden?: boolean; place?: Place }, rid: string) => `<xdr:twoCellAnchor${editAs(p.place)}>${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"${p.hidden ? ' hidden="1"' : ''}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   const addMedia = (src: string) => {
     const m = src.match(/^data:(image\/[a-z+.-]+);base64,(.*)$/s); if (!m) return null;
     const ext = m[1] === 'image/jpeg' ? 'jpeg' : m[1] === 'image/gif' ? 'gif' : m[1] === 'image/svg+xml' ? 'svg' : m[1] === 'image/webp' ? 'webp' : 'png';
@@ -165,13 +170,17 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   // biểu đồ P.Office: chưa sửa → giữ nguyên anchor + phần biểu đồ gốc; đã sửa/mới → ghi chartN.xml mới
   for (const ch of sd.charts ?? []) {
     const pos = { x: ch.x - 40, y: ch.y - 24, w: ch.spec.w, h: ch.spec.h };
-    const keep = ch.raw && ch.rid && ch.orig === JSON.stringify(ch.spec) && origRels.some((r) => r.id === ch.rid);
-    if (keep) { parts.push(rawProps(rawWithAnchor(ch.raw!, pos), { hidden: ch.hidden, name: ch.name })); continue; }
+    const o = ch.orig ? JSON.parse(ch.orig) as { w: number; h: number } : ch.spec; // chỉ đổi kích thước thì vẫn giữ phần biểu đồ gốc, kích thước nằm ở neo
+    const keep = ch.raw && ch.rid && ch.orig === JSON.stringify({ ...ch.spec, w: o.w, h: o.h }) && origRels.some((r) => r.id === ch.rid);
+    if (keep) {
+      const map = refMap(ch.refs0, ch.refs); if (map.size && ch.part) reref.push({ path: ch.part, map });
+      parts.push(rawProps(rawWithAnchor(ch.raw!, pos), { hidden: ch.hidden, name: ch.name })); continue;
+    }
     if (ch.rid && ch.part) { const k = rels.findIndex((r) => r.id === ch.rid); if (k >= 0) rels.splice(k, 1); removeParts.push(ch.part); }
     const path = nextChart();
     const rid = nextRel(); rels.push({ id: rid, type: CHART_REL, target: '../charts/' + path.slice(path.lastIndexOf('/') + 1) });
     charts.push({ path, xml: chartXml(ch.spec, '#3C81B5', ch.refs) });
-    parts.push(`<xdr:twoCellAnchor editAs="oneCell">${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.name || ch.spec.title || 'Biểu đồ ' + id)}"${ch.hidden ? ' hidden="1"' : ''}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
+    parts.push(`<xdr:twoCellAnchor${editAs(ch.place ?? 'two')}>${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.name || ch.spec.title || 'Biểu đồ ' + id)}"${ch.hidden ? ' hidden="1"' : ''}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
   }
   if (sd.ink?.length) {
     const r = await rasterInk(sd.ink);
@@ -179,8 +188,17 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   }
   if (!parts.length) return null;
   const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="${XDR}" xmlns:a="${A}" xmlns:r="${R}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">${parts.join('')}</xdr:wsDr>`;
-  return { path: drawingPath, xml, rels, media, charts, removeParts };
+  return { path: drawingPath, xml, rels, media, charts, reref, removeParts };
 }
+/** tham chiếu của phần biểu đồ gốc → tham chiếu hiện hành (sau khi chèn/xóa hàng cột, đổi tên trang) */
+function refMap(a?: ChartRefs, b?: ChartRefs) {
+  const m = new Map<string, string>(); if (!a || !b || a.ser.length !== b.ser.length) return m;
+  const add = (x?: string, y?: string) => { if (x && y !== undefined && x !== y) m.set(x, y); };
+  add(a.cat, b.cat); a.ser.forEach((s, i) => { add(s.name, b.ser[i].name); add(s.vals, b.ser[i].vals); });
+  return m;
+}
+/** đổi các <c:f> của phần biểu đồ theo bảng tham chiếu */
+export const patchChartRefs = (xml: string, map: Map<string, string>) => xml.replace(/(<(?:\w+:)?f>)([^<]*)(<\/(?:\w+:)?f>)/g, (all, o: string, t: string, c: string) => { const n = map.get(t.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')); return n === undefined ? all : o + esc(n) + c; });
 export const drawingRelsXml = (rels: Rel[]) => writeRels(rels);
 export { kids };
 

@@ -328,7 +328,8 @@ const parseFrag = (xml: string): Element | null => {
 const cleanNs = (xml: string) => xml.replace(/\s+xmlns:(a|r|p)="[^"]*"/g, '');
 const hex6 = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c.slice(1).toUpperCase() : undefined);
 /** a:rPr cho một đoạn chữ: giữ XML gốc, chỉ sửa thuộc tính đã đổi so với lúc đọc */
-function rPrXml(r: Run, p: Para, tag = 'rPr'): string {
+function rPrXml(r: Run, p0: Para, tag = 'rPr'): string {
+  const p: Para = p0.own ? { ...p0, sz: 0, color: '', font: '', b: false, i: false, u: false } : p0;
   if (r.raw && r.o && r.o.split('|').slice(1).join('|') === runPrint(r).split('|').slice(1).join('|')) return cleanNs(tag === 'rPr' ? r.raw : r.raw.replace(/^<a:\w+/, `<a:${tag}`).replace(/<\/a:\w+>$/, `</a:${tag}>`));
   const el = (r.raw ? parseFrag(r.raw) : null) ?? parseFrag(`<a:${tag} lang="vi-VN"/>`)!;
   const doc = el.ownerDocument;

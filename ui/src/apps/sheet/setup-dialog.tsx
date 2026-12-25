@@ -285,7 +285,7 @@ export function SetupDialog(p: {
         {tab === 'sheet' && (
           <>
             <div className="form-grid one">
-              {refField('printArea', 'vd: A1:D8 – để trống: in cả vùng có dữ liệu')}
+              {refField('printArea', 'vd: A1:D8 hoặc A1:D8,A20:D30 – để trống: in cả vùng có dữ liệu')}
             </div>
             <div className="setup-sec">In tiêu đề trên mỗi trang</div>
             <div className="form-grid">

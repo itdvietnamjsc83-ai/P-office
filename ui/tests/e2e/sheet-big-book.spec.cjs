@@ -141,7 +141,7 @@ print(json.dumps({
   await toSheet('Danh mục');
   await go('A1');
   await page.locator('.cells td[data-a="D1"] .flt-btn').click();
-  await page.locator('.flt-pop button:has-text("Sắp xếp Z → A")').click();
+  await page.locator('.flt-pop button:has-text("lớn → nhỏ")').click();
   await page.waitForTimeout(400);
   expect.equal(await txt('A2'), E.sort.A2, 'mã có đơn giá lớn nhất lên đầu');
   expect.equal(await txt('D2'), E.sort.D2);

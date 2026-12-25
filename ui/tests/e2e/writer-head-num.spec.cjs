@@ -34,5 +34,5 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.keyboard.press('Delete');
   await page.waitForTimeout(700);
   const n2 = await page.$$eval(`${H} .body-ed :is(h1,h2,h3)`, (hs) => hs.map((h) => h.dataset.hn));
-  expect.equal(n2[1], 'I.0.1.', 'đề mục cấp 3 ngay sau cấp 1 (như Word: I.0.1.) ' + n2.join(' '));
+  expect.equal(n2[1], 'I.1.1.', 'đề mục cấp 3 ngay sau cấp 1 lấy số bắt đầu của cấp bị bỏ ' + n2.join(' '));
 };

@@ -3,6 +3,7 @@
    Ctrl+M, Ctrl+T, Ctrl+Q…). Không dùng mẹo execCommand('fontName') vì nó thay phông gốc của đoạn chữ:
    tách nút chữ theo đúng vùng chọn rồi bọc từng nút vào một span, các thuộc tính khác giữ nguyên.
    ===================================================================== */
+import { borderOut, setIndent } from './pborder';
 import { MM } from './layout';
 
 /** Dãy cỡ của Tăng/Giảm cỡ chữ trong Word (trên 72 thì tăng 10, dưới 8 thì giảm 1) */
@@ -124,20 +125,20 @@ const cm = (px: number) => `${(Math.round((px / (10 * MM)) * 100) / 100)}cm`;
 /** Tăng/Giảm thụt lề (Ctrl+M / Ctrl+Shift+M): lề trái tới điểm dừng tab kế tiếp/trước đó */
 export function shiftIndent(b: HTMLElement, dir: 1 | -1) {
   const cs = getComputedStyle(b);
-  const left = parseFloat(cs.marginLeft) || 0;
+  const left = (parseFloat(cs.marginLeft) || 0) + borderOut(b, 'left');
   const e = 0.5;
   const next = dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP);
-  b.style.marginLeft = next ? cm(next) : '0';
+  b.style.marginLeft = next ? cm(next) : '0'; if (borderOut(b, 'left')) setIndent(b, 'left', next);
 }
 /** Thụt treo (Ctrl+T / Ctrl+Shift+T): lề trái tới điểm dừng tab kế tiếp/trước đó, dòng đầu giữ nguyên chỗ */
 export function shiftHanging(b: HTMLElement, dir: 1 | -1) {
   const cs = getComputedStyle(b);
-  const left = parseFloat(cs.marginLeft) || 0, first = parseFloat(cs.textIndent) || 0;
+  const left = (parseFloat(cs.marginLeft) || 0) + borderOut(b, 'left'), first = parseFloat(cs.textIndent) || 0;
   const firstPos = left + first;
   const e = 0.5;
   let next = dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP);
   if (dir < 0 && next < firstPos) next = firstPos; // bỏ hết thụt treo thì về chỗ dòng đầu
-  b.style.marginLeft = next ? cm(next) : '0';
+  b.style.marginLeft = next ? cm(next) : '0'; if (borderOut(b, 'left')) setIndent(b, 'left', next);
   const ti = firstPos - next;
   b.style.textIndent = Math.abs(ti) < 0.5 ? '' : cm(ti);
 }

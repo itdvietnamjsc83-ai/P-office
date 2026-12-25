@@ -1,4 +1,5 @@
 import { DEFAULT_LHF, lhCss, lhWord } from './lineh';
+import { borderOut, setIndent } from './pborder';
 import { useState, type CSSProperties } from 'react';
 import { Dialog, VisualSelect, notify } from '../../shell/ui';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from 'lucide-react';
@@ -157,12 +158,17 @@ export type ParaSpec = {
 };
 /** Khoảng cách trước đoạn thật của đoạn: đoạn bị chia trang đẩy sang trang sau (data-push) mang lề trên tạm = khoảng đệm tới đầu
  *  trang → gỡ tạm khoảng đệm để đọc lề gốc (theo kiểu/CSS), rồi trả lại ngay */
-function ownMarginTop(b: HTMLElement): number {
+/** vùng soạn thảo → bộ theo dõi sửa đổi: việc đo gỡ/trả thuộc tính ngay trong hàm không được tính là đoạn vừa bị sửa
+ *  (nếu tính, phím gõ kế tiếp phải chia trang lại cả tài liệu) */
+export const DOM_WATCH = new WeakMap<Element, { flush: () => void; skip: () => void }>();
+export function ownMarginTop(b: HTMLElement): number {
   if (b.dataset.push === undefined) return parseFloat(getComputedStyle(b).marginTop) || 0;
+  const ed = b.closest('.ed'), w = ed ? DOM_WATCH.get(ed) : undefined; w?.flush();
   const cur = b.style.marginTop, push = b.dataset.push;
   b.style.marginTop = b.dataset.omt ?? ''; delete b.dataset.push;
   const v = parseFloat(getComputedStyle(b).marginTop) || 0;
   b.dataset.push = push; b.style.marginTop = cur;
+  w?.skip();
   return v;
 }
 export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
@@ -186,8 +192,8 @@ export function readPara(b: HTMLElement | undefined, MM: number): ParaSpec {
     outline: b ? (/^H[1-3]$/.test(b.tagName) ? +b.tagName[1] : +(b.dataset.outline ?? 0)) : 0,
     collapsed: b?.dataset.collapsed === '1',
     // "Thụt lề trái" theo hộp thoại Word = vị trí dòng đầu khi thụt treo (lề trái DOCX/CSS trừ khoảng treo)
-    left: li ? +(li.num / MM / 10).toFixed(2) : cs ? +((parseFloat(cs.marginLeft) + (ti < -0.5 ? ti : 0)) / MM / 10).toFixed(2) : 0,
-    right: cs ? +(parseFloat(cs.marginRight) / MM / 10).toFixed(2) : 0,
+    left: li ? +(li.num / MM / 10).toFixed(2) : cs ? +((parseFloat(cs.marginLeft) + borderOut(b!, 'left') + (ti < -0.5 ? ti : 0)) / MM / 10).toFixed(2) : 0,
+    right: cs ? +((parseFloat(cs.marginRight) + borderOut(b!, 'right')) / MM / 10).toFixed(2) : 0,
     mirror: b?.dataset.mirror === '1',
     special: li ? (li.text - li.num > li.numW + 8 ? 'hanging' : 'none') : ti > 0.5 ? 'first' : ti < -0.5 ? 'hanging' : 'none',
     by: li ? +((li.text - li.num > li.numW + 8 ? li.text - li.num : 1.27 * MM * 10) / MM / 10).toFixed(2) : ti ? +(Math.abs(ti) / MM / 10).toFixed(2) : 1.27,
@@ -244,8 +250,10 @@ export function applyPara(b: HTMLElement, st: ParaSpec, MM = 96 / 25.4) {
   } else
   b.style.marginLeft = +(st.left + (st.special === 'hanging' ? st.by : 0)).toFixed(3) + 'cm'; // lề trái như DOCX: chỗ chữ các dòng sau
   b.style.marginRight = st.right + 'cm';
+  if (b.tagName !== 'LI' && borderOut(b, 'left')) setIndent(b, 'left', (st.left + (st.special === 'hanging' ? st.by : 0)) * 10 * MM);
+  if (borderOut(b, 'right')) setIndent(b, 'right', st.right * 10 * MM);
   if (b.tagName !== 'LI') b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
-  b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
+  if (!borderOut(b, 'left')) b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
   if (b.tagName !== 'LI') setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
   if (b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } // chia trang tính lại khoảng đẩy theo lề mới
   b.style.marginTop = st.before + 'pt';
@@ -566,7 +574,8 @@ export function headNumbers(levels: number[], spec0: HeadNumSpec | null): string
   const c = Array.from({ length: MAX_HEAD }, (_, i) => (spec?.lv[i]?.start ?? 1) - 1);
   return levels.map((l) => {
     c[l - 1]++; for (let i = l; i < MAX_HEAD; i++) c[i] = (spec?.lv[i]?.start ?? 1) - 1;
-    return spec ? headLabel(spec, l, c) : '';
+    // cấp trên chưa có đề mục nào (vd. Heading 3 ngay dưới Heading 1): lấy số bắt đầu của cấp đó như Word (2.1.1, không phải 2.0.1)
+    return spec ? headLabel(spec, l, c.map((n, i) => (i < l - 1 ? Math.max(n, spec.lv[i]?.start ?? 1) : n))) : '';
   });
 }
 /** Tách mẫu số của một cấp thành các ô của hộp thoại: chữ trước, kèm số cấp trên, dấu nối, chữ sau */
