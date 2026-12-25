@@ -86,7 +86,7 @@ export function bulletChar(b: Bullet): string {
 export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich {
   const { ctx } = o;
   // thân chữ: neo, lề trong, xuống dòng, co chữ
-  let anchor: Rich['anchor'] = 't'; const ins: [number, number, number, number] = [91440, 45720, 91440, 45720]; let wrap = true; let vert: string | undefined; let scale: number | undefined, lnRed: number | undefined;
+  let anchor: Rich['anchor'] = 't'; const ins: [number, number, number, number] = [91440, 45720, 91440, 45720]; let wrap = true; let vert: string | undefined; let scale: number | undefined, lnRed: number | undefined, fit: Rich['fit'];
   const bodyEls = [...o.bodies, kid(txBody, 'bodyPr')];
   for (const b of bodyEls) {
     if (!b) continue;
@@ -95,8 +95,8 @@ export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich 
     const wr = at(b, 'wrap'); if (wr) wrap = wr !== 'none';
     const vt = at(b, 'vert'); if (vt) vert = vt === 'horz' ? undefined : vt;
     const na = kid(b, 'normAutofit');
-    if (na) { const fs = atn(na, 'fontScale'), lr = atn(na, 'lnSpcReduction'); scale = fs !== undefined ? fs / 100000 : scale; lnRed = lr !== undefined ? lr / 100000 : lnRed; }
-    else if (kid(b, 'noAutofit') || kid(b, 'spAutoFit')) { scale = undefined; lnRed = undefined; }
+    if (na) { const fs = atn(na, 'fontScale'), lr = atn(na, 'lnSpcReduction'); scale = fs !== undefined ? fs / 100000 : scale; lnRed = lr !== undefined ? lr / 100000 : lnRed; fit = 'text'; }
+    else if (kid(b, 'noAutofit') || kid(b, 'spAutoFit')) { scale = undefined; lnRed = undefined; fit = kid(b, 'spAutoFit') ? 'shape' : undefined; }
   }
   const lvlOf = (blk: Element | null | undefined, n: number) => (blk ? kid(blk, `lvl${n + 1}pPr`) : null);
   const paras: Para[] = [];
@@ -128,6 +128,13 @@ export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich 
       if (n.localName === 'br') r.br = true;
       if (n.localName === 'fld') r.fld = { id: at(n, 'id') ?? '{00000000-0000-0000-0000-000000000000}', type: at(n, 'type') ?? '' };
       if (rPr) r.raw = ser(rPr);
+      // chữ có liên kết: màu liên kết của chủ đề + gạch chân, trừ khi tệp ghi dùng màu chữ (hlinkClr val="tx")
+      const hl = kid(rPr, 'hlinkClick');
+      if (hl) {
+        const to = ctx.link?.(hl); if (to) r.href = to;
+        r.u = true;
+        if (at(hl.getElementsByTagNameNS('*', 'hlinkClr')[0], 'val') !== 'tx') r.color = '#' + (ctx.theme.colors[ctx.clrMap?.hlink ?? 'hlink'] ?? '0563C1');
+      }
       r.o = runPrint(r);
       runs.push(r);
     }
@@ -143,7 +150,7 @@ export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich 
     para.o = paraPrint(para);
     paras.push(para);
   }
-  const r: Rich = { paras, anchor, ins: ins.map((v) => v * ctx.scale) as Rich['ins'], wrap, ...(vert ? { vert } : {}), ...(scale !== undefined ? { scale } : {}), ...(lnRed !== undefined ? { lnRed } : {}), ptPx: o.ptPx };
+  const r: Rich = { paras, anchor, ins: ins.map((v) => v * ctx.scale) as Rich['ins'], wrap, ...(vert ? { vert } : {}), ...(scale !== undefined ? { scale } : {}), ...(lnRed !== undefined ? { lnRed } : {}), ...(fit ? { fit } : {}), ptPx: o.ptPx };
   const bp = kid(txBody, 'bodyPr'); if (bp) r.bRaw = ser(bp);
   const ls = kid(txBody, 'lstStyle'); if (ls) r.lRaw = ser(ls);
   return r;
@@ -154,7 +161,7 @@ const buKey = (b: Bullet | null) => (!b ? 'none' : b.auto ? 'n:' + b.auto + ':' 
 const lnKey = (l: Spacing | undefined) => (!l ? '' : l.pct !== undefined ? 'p' + Math.round(l.pct * 1000) : 't' + (l.pts ?? 0));
 export const paraPrint = (p: Para) => [p.lvl, p.algn, buKey(p.bu), Math.round(p.marL * 100) / 100, Math.round(p.indent * 100) / 100, lnKey(p.ln)].join('|');
 /** dấu vân tay nội dung + định dạng (so sánh có sửa hay không) */
-export const richPrint = (r: Rich | undefined) => (r ? r.paras.map((p) => paraPrint(p) + '#' + p.runs.map(runPrint).join('~')).join('¶') : '');
+export const richPrint = (r: Rich | undefined) => (r ? r.paras.map((p) => paraPrint(p) + '#' + p.runs.map(runPrint).join('~')).join('¶') + (r.scale || r.lnRed ? `§${r.scale ?? 1}|${r.lnRed ?? 0}` : '') : '');
 
 /* ---------- chữ thường (dàn ý, tìm kiếm, hình thu nhỏ cũ) ---------- */
 export const paraText = (p: Para) => p.runs.map((r) => (r.br ? '\v' : r.t)).join('');
@@ -175,7 +182,7 @@ export function richFromPlain(r: Rich, text: string): Rich {
     const runs: Run[] = [];
     const def: Run = { t: '', sz: base.sz, color: base.color, font: base.font, ...(base.b ? { b: true } : {}), ...(base.i ? { i: true } : {}), ...(base.u ? { u: true } : {}) };
     parts.forEach((pt, k) => { if (k) runs.push({ ...def, br: true }); if (pt) runs.push({ ...(r0 ?? def), t: pt, br: undefined, fld: undefined, o: undefined }); });
-    return { ...base, runs, o: src && src.lvl === lvl ? src.o : undefined };
+    return { ...base, runs, o: src?.o };
   });
   return { ...r, paras };
 }
@@ -199,12 +206,17 @@ export function autoNumText(type: string, n: number): string {
   if (type.endsWith('Plain')) return core;
   return `${core}.`;
 }
-/** chữ của dấu đầu dòng cho từng đoạn (tự đánh số theo cấp như PowerPoint) */
-export function bulletTexts(r: Rich): (string | null)[] {
+/** chữ của dấu đầu dòng cho từng đoạn (tự đánh số theo cấp); empties: kể cả đoạn trống (khi đang soạn) */
+export function bulletTexts(r: Rich, empties = false): (string | null)[] {
   const count = new Map<number, { type: string; n: number }>();
   return r.paras.map((p) => {
     for (const k of [...count.keys()]) if (k > p.lvl) count.delete(k);
-    if (!p.bu || !p.runs.some((x) => x.t)) { if (!p.bu) count.delete(p.lvl); return null; }
+    if (!p.bu || !p.runs.some((x) => x.t)) {
+      if (!p.bu) { count.delete(p.lvl); return null; }
+      if (!empties) return null;
+      // đang soạn: đoạn trống vẫn có dấu mờ chờ chữ, không chiếm số thứ tự
+      const c = count.get(p.lvl); return p.bu.auto ? autoNumText(p.bu.auto, c && c.type === p.bu.auto ? c.n + 1 : p.bu.start ?? 1) : bulletChar(p.bu);
+    }
     if (p.bu.auto) {
       const c = count.get(p.lvl);
       const n = c && c.type === p.bu.auto ? c.n + 1 : p.bu.start ?? 1;
@@ -227,6 +239,7 @@ export function paraCss(r: Rich, p: Para, first: boolean, bu: string | null): CS
     lineHeight: p.ln?.pts !== undefined ? `${p.ln.pts * ptPx * k}px` : String(+(lnPct * LINE).toFixed(3)),
     marginTop: first ? 0 : sp(p.bef), marginBottom: sp(p.aft),
     fontSize: sz0 * ptPx, color: p.color, fontFamily: cssFont(p.font),
+    ...(p.b ? { fontWeight: 700 } : {}), ...(p.i ? { fontStyle: 'italic' } : {}), // đoạn trống: chữ gõ vào theo mẫu
   };
   if (bu) {
     const bsz = p.bu?.szPts !== undefined ? p.bu.szPts * ptPx * k : sz0 * ptPx * (p.bu?.szPct ?? 1);
@@ -264,7 +277,6 @@ export function richFromDom(el: HTMLElement, prev: Rich): Rich {
     const tail = blocks[blocks.length - 1];
     if (tail && !tail.el) tail.nodes.push(n); else blocks.push({ pi: lastPi, nodes: [n] });
   }
-  const dup = new Map<number, number>(); blocks.forEach((b) => dup.set(b.pi, (dup.get(b.pi) ?? 0) + 1));
   const paras: Para[] = [];
   const fallback = { runs: [], lvl: 0, algn: 'l', marL: 0, indent: 0, bu: null, sz: 18, color: '#000000', font: 'Calibri' } as Para;
   for (const blk of blocks) {
@@ -300,7 +312,6 @@ export function richFromDom(el: HTMLElement, prev: Rich): Rich {
     const para: Para = { ...src, runs };
     const ta = blk.el?.style.textAlign; // Căn trái/giữa/phải của Ribbon (execCommand) đặt text-align lên khối đoạn
     if (ta) para.algn = ta === 'center' ? 'ctr' : ta === 'right' ? 'r' : ta === 'justify' ? (src.algn === 'dist' ? 'dist' : 'just') : 'l';
-    if (!prev.paras[blk.pi] || (dup.get(blk.pi) ?? 0) > 1) delete para.o; // đoạn mới tách bằng Enter
     paras.push(para);
   }
   if (!paras.length) paras.push({ ...(prev.paras[0] ?? fallback), runs: [] });

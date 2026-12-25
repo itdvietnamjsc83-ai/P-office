@@ -5,7 +5,7 @@
      độ rộng/chiều cao) khi chèn/xóa cả hàng hoặc cả cột.
    - shiftBand: dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái, hàng/cột của bảng).
    Hàm chỉ đọc sổ gốc `src` để dò, chỉ ghi vào sổ `b` (bản sao khi ghi) những ô thật sự đổi. */
-import { addr, parseAddr, shiftRefs, shiftRefText, shiftSpan, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
+import { addr, delBefore, parseAddr, shiftRefs, shiftRefText, shiftSpan, mapSheetRefs, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
 import type { Cell, Rect, SheetData } from './model';
 import { tablesOf } from './table-style';
 
@@ -24,6 +24,30 @@ export const moveBookRefs = (src: SheetData[], b: SheetData[], si: number, mv: M
 export function moveDefs(defs: Record<string, string>, mv: MoveOp): Record<string, string> {
   let out: Record<string, string> | undefined;
   for (const [k, d] of Object.entries(defs)) { const nd = moveRefs('=' + d.replace(/^=/, ''), '', mv).slice(1); if (nd !== d.replace(/^=/, '')) (out ??= { ...defs })[k] = nd; }
+  return out ?? defs;
+}
+/** Đổi tên trang tính `old` → `name`: mọi công thức, quy tắc, vùng nguồn biểu đồ… trỏ tới trang đó đổi theo */
+export function renameSheetRefs(src: SheetData[], b: SheetData[], old: string, name: string) {
+  mapBookRefs(src, b, -1, (v) => mapSheetRefs(v, (n) => n.map((x) => (x.toLowerCase() === old.toLowerCase() ? name : x))));
+  src.forEach((S, k) => { for (const a in S.cells) { const l = S.cells[a].link; if (l && !/^[a-z]+:/i.test(l) && l.includes('!')) { const h = l.startsWith('#'), n = mapSheetRefs('=' + l.replace(/^#/, ''), (x) => x.map((y) => (y.toLowerCase() === old.toLowerCase() ? name : y))).slice(1); if ((h ? '#' : '') + n !== l) b[k].cells[a] = { ...b[k].cells[a], link: (h ? '#' : '') + n }; } } });
+}
+/** Xóa các trang tính `gone`: tham chiếu tới trang bị xóa thành #REF!; đầu mút của dãy trang (Quý1:Quý4!A1) lùi vào trang còn lại kế bên */
+export function deleteSheetRefs(src: SheetData[], b: SheetData[], gone: Set<number>) {
+  const fix = delSheetMap(src, gone); mapBookRefs(src, b, -1, (v) => mapSheetRefs(v, fix));
+}
+function delSheetMap(src: SheetData[], gone: Set<number>) {
+  const at = (n: string) => src.findIndex((s) => s.name.toLowerCase() === n.toLowerCase());
+  return (n: string[]): string[] | null => {
+    const i = at(n[0]), j = n[1] === undefined ? i : at(n[1]); if (i < 0 || j < 0 || (!gone.has(i) && !gone.has(j))) return n;
+    let lo = Math.min(i, j), hi = Math.max(i, j); while (lo <= hi && gone.has(lo)) lo++; while (hi >= lo && gone.has(hi)) hi--;
+    return lo > hi ? null : n[1] === undefined ? n : lo === hi ? [src[lo].name] : [src[i <= j ? lo : hi].name, src[i <= j ? hi : lo].name];
+  };
+}
+/** bảng tên (Định nghĩa tên) sau khi đổi tên hoặc xóa trang tính */
+export function mapDefs(defs: Record<string, string>, src: SheetData[], op: { old: string; name: string } | { gone: Set<number> }): Record<string, string> {
+  const fn = 'gone' in op ? delSheetMap(src, op.gone) : (n: string[]) => n.map((x) => (x.toLowerCase() === op.old.toLowerCase() ? op.name : x));
+  let out: Record<string, string> | undefined;
+  for (const [k, d] of Object.entries(defs)) { const nd = mapSheetRefs('=' + d.replace(/^=/, ''), fn).slice(1); if (nd !== d.replace(/^=/, '')) (out ??= { ...defs })[k] = nd; }
   return out ?? defs;
 }
 function mapBookRefs(src: SheetData[], b: SheetData[], si: number, map: (f: string, home: string) => string, axis?: 'row' | 'col', memo?: Map<string, string>) {
@@ -73,42 +97,44 @@ export function pushesOff(s: SheetData, axis: 'row' | 'col', n: number, band?: [
 }
 
 /** Dời ô và mọi vùng gắn với ô khi chèn (delta > 0) / xóa (delta < 0) cả hàng hoặc cả cột của trang `s` (công thức đã điều chỉnh trước bằng shiftBookRefs) */
-export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta: number) {
+export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta: number, del?: number[]) {
+  // vị trí mới của hàng/cột k, -1 = bị xóa
+  const gone = del && new Set(del);
+  const to = (k: number) => (gone ? (gone.has(k) ? -1 : k - delBefore(del!, k)) : k < at ? k : delta < 0 && k < at - delta ? -1 : k + delta);
   const out: Record<string, Cell> = {};
   const max = axis === 'row' ? XL_ROWS : XL_COLS;
   for (const [a, cell] of Object.entries(s.cells)) {
     const p = parseAddr(a)!;
     const k = axis === 'row' ? p[0] : p[1];
-    if (delta < 0 && k >= at && k < at - delta) continue;
-    const nk = k >= at ? k + delta : k;
-    if (nk >= max) continue;
+    const nk = to(k);
+    if (nk < 0 || nk >= max) continue;
     out[axis === 'row' ? addr(nk, p[1]) : addr(p[0], nk)] = cell;
   }
   s.cells = out;
   const shiftMap = (m?: Record<number, number>) => {
     if (!m) return m;
     const w: Record<number, number> = {};
-    Object.entries(m).forEach(([c, v]) => { const n = +c; if (delta < 0 && n >= at && n < at - delta) return; w[n >= at ? n + delta : n] = v; });
+    Object.entries(m).forEach(([c, v]) => { const n = to(+c); if (n >= 0) w[n] = v; });
     return w;
   };
   if (axis === 'col') s.colW = shiftMap(s.colW);
   // định dạng mặc định của cột: đoạn cột dời/giãn/co theo; cột chèn mới nằm trong đoạn thì cùng định dạng
-  if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
+  if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max, del); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
   if (axis === 'row') s.rowH = shiftMap(s.rowH);
   /* Vùng gắn với ô (gộp ô, định dạng có điều kiện, xác thực, bảng, lọc) giãn/co/dời theo như Excel:
      chèn ở giữa vùng → vùng dài thêm; xóa → vùng ngắn lại, xóa hết thì bỏ vùng */
   const [k0, k1] = axis === 'row' ? (['r0', 'r1'] as const) : (['c0', 'c1'] as const);
   const shiftRect = <T extends Rect>(x: T): T | null => {
-    const sp = shiftSpan(x[k0], x[k1], at, delta, max); if (!sp) return null;
+    const sp = shiftSpan(x[k0], x[k1], at, delta, max, del); if (!sp) return null;
     return { ...x, [k0]: sp[0], [k1]: sp[1] };
   };
   shiftRects(s, shiftRect, axis === 'col' ? { at, delta } : undefined);
   if (s.breaks) {
     const key = axis === 'row' ? 'rows' : 'cols';
-    s.breaks = { ...s.breaks, [key]: s.breaks[key].map((x) => (x >= at ? (delta < 0 && x < at - delta ? -1 : x + delta) : x)).filter((x) => x > 0) };
+    s.breaks = { ...s.breaks, [key]: s.breaks[key].map(to).filter((x) => x > 0) };
   }
   const og = axis === 'row' ? 'groups' : 'colGroups';
-  if (s[og]) s[og] = s[og]!.map((g) => { const sp = shiftSpan(g.r0, g.r1, at, delta, max); return sp ? { ...g, r0: sp[0], r1: sp[1] } : null; }).filter(keep);
+  if (s[og]) s[og] = s[og]!.map((g) => { const sp = shiftSpan(g.r0, g.r1, at, delta, max, del); return sp ? { ...g, r0: sp[0], r1: sp[1] } : null; }).filter(keep);
   /* Hàng/cột chèn mới lấy định dạng của hàng trên/cột trái (Excel: "Định dạng giống phía trên/bên trái") – viền, màu, kiểu số, cỡ; không chép nội dung.
      Chèn ngay dưới hàng tiêu đề bảng thì lấy định dạng hàng dữ liệu bên dưới; dải màu của bảng là lớp kiểu bảng tự tính lại. */
   if (delta > 0) {
@@ -195,7 +221,7 @@ export function bandProblem(s: SheetData, mode: BandMode, x: Rect): string | nul
 }
 
 /** Dịch một phần: chỉ các ô trong dải band (công thức đã điều chỉnh trước bằng shiftBookRefs) */
-export function shiftBand(s: SheetData, mode: BandMode, x: Rect) {
+export function shiftBand(s: SheetData, mode: BandMode, x: Rect, del?: number[]) {
   const { axis, at, delta, band } = bandOp(mode, x);
   const row = axis === 'row', max = row ? XL_ROWS : XL_COLS;
   const out: Record<string, Cell> = {};
@@ -203,8 +229,8 @@ export function shiftBand(s: SheetData, mode: BandMode, x: Rect) {
     const p = parseAddr(a); if (!p) continue;
     const k = row ? p[0] : p[1], o = row ? p[1] : p[0];
     if (o < band[0] || o > band[1] || k < at) { out[a] = cell; continue; }
-    if (delta < 0 && k < at - delta) continue;
-    const nk = k + delta; if (nk >= max) continue;
+    const sp = shiftSpan(k, k, at, delta, max, del); if (!sp) continue;
+    const nk = sp[0];
     out[row ? addr(nk, o) : addr(o, nk)] = cell;
   }
   s.cells = out;
@@ -212,7 +238,7 @@ export function shiftBand(s: SheetData, mode: BandMode, x: Rect) {
   const [x0, x1] = row ? (['c0', 'c1'] as const) : (['r0', 'r1'] as const);
   const fn = <T extends Rect>(q: T): T | null => {
     if (q[x0] < band[0] || q[x1] > band[1]) return q; // nằm ngoài (hoặc vắt qua – đã chặn ở bandProblem với gộp ô/bảng/lọc)
-    const sp = shiftSpan(q[k0], q[k1], at, delta, max); if (!sp) return null;
+    const sp = shiftSpan(q[k0], q[k1], at, delta, max, del); if (!sp) return null;
     return { ...q, [k0]: sp[0], [k1]: sp[1] };
   };
   shiftRects(s, fn, !row ? { at, delta } : undefined);

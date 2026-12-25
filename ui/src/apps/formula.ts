@@ -305,14 +305,16 @@ export const parseAddr = (a: string): [number, number] | null => {
 
 /* ---------- ngày tháng: số sê-ri như Excel (1 = 01/01/1900) ---------- */
 const EPOCH = Date.UTC(1899, 11, 30);
-export const toSerial = (y: number, m: number, d: number) => (Date.UTC(y, m - 1, d) - EPOCH) / 86400000;
-export const fromSerial = (s: number) => new Date(EPOCH + Math.floor(s) * 86400000);
+// 1 = 01/01/1900; Excel có ngày 29/02/1900 không có thật nên các ngày trước 01/03/1900 lệch một
+export const toSerial = (y: number, m: number, d: number) => { const s = (Date.UTC(y, m - 1, d) - EPOCH) / 86400000; return s <= 60 ? s - 1 : s; };
+export const fromSerial = (s: number) => { const n = Math.floor(s); return new Date(EPOCH + (n < 60 ? n + 1 : n) * 86400000); };
 /** Nhận dạng chuỗi ngày dd/mm/yyyy (hoặc d-m-yyyy) */
 export const parseDate = (t: string): number | null => {
   const m = /^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$/.exec(t);
   if (!m) return null;
   const d = +m[1], mo = +m[2], y = +m[3];
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  // 30/02/2025 không phải ngày: để nguyên chữ như Excel
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null;
   return toSerial(y, mo, d);
 };
 
@@ -647,13 +649,18 @@ const VI_DOW = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ nă
 const VI_DOW_S = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 type Fn = (a: Arg[]) => Val | Arr;
+// vùng hàng trăm nghìn ô: không trải mảng thành tham số (tràn ngăn xếp)
+export const maxOf = (n: number[]) => { let m = -Infinity; for (const x of n) if (x > m) m = x; return m; };
+export const minOf = (n: number[]) => { let m = Infinity; for (const x of n) if (x < m) m = x; return m; };
+/** Cộng có bù sai số làm tròn (Neumaier): tổng hàng chục nghìn số lẻ không lệch theo thứ tự cộng */
+const sumOf = (n: number[]) => { let s = 0, c = 0; for (const x of n) { const t = s + x; if (Math.abs(s) >= Math.abs(x)) c += s - t + x; else c += x - t + s; s = t; } return Number.isFinite(c) ? s + c : s; };
 const FN: Record<string, Fn> = {
   /* --- Toán, tổng hợp --- */
-  SUM: (a) => nums(a).reduce((x, y) => x + y, 0),
+  SUM: (a) => sumOf(nums(a)),
   AVERAGE: (a) => { const n = nums(a); if (!n.length) throw new FErr('#DIV/0!'); return mean(n); },
   AVERAGEA: (a) => { const v = flat(a).filter((x) => x !== ''); if (!v.length) throw new FErr('#DIV/0!'); return mean(v.map((x) => (typeof x === 'number' ? x : x === true ? 1 : 0))); },
-  MIN: (a) => { const n = nums(a); return n.length ? Math.min(...n) : 0; },
-  MAX: (a) => { const n = nums(a); return n.length ? Math.max(...n) : 0; },
+  MIN: (a) => { const n = nums(a); return n.length ? minOf(n) : 0; },
+  MAX: (a) => { const n = nums(a); return n.length ? maxOf(n) : 0; },
   COUNT: (a) => flat(a).filter((x) => typeof x === 'number').length,
   COUNTA: (a) => flat(a).filter((x) => x !== '').length,
   COUNTBLANK: (a) => flat(a).filter((x) => x === '').length,
@@ -712,8 +719,8 @@ const FN: Record<string, Fn> = {
   COUNTIFS: (a) => matchIdx(a).length,
   AVERAGEIF: (a) => { const n = pickNums(arr(a[2] ?? a[0]), matchIdx([a[0], a[1]])); if (!n.length) throw new FErr('#DIV/0!'); return mean(n); },
   AVERAGEIFS: (a) => { const n = pickNums(arr(a[0]), matchIdx(a.slice(1))); if (!n.length) throw new FErr('#DIV/0!'); return mean(n); },
-  MAXIFS: (a) => { const n = pickNums(arr(a[0]), matchIdx(a.slice(1))); return n.length ? Math.max(...n) : 0; },
-  MINIFS: (a) => { const n = pickNums(arr(a[0]), matchIdx(a.slice(1))); return n.length ? Math.min(...n) : 0; },
+  MAXIFS: (a) => { const n = pickNums(arr(a[0]), matchIdx(a.slice(1))); return n.length ? maxOf(n) : 0; },
+  MINIFS: (a) => { const n = pickNums(arr(a[0]), matchIdx(a.slice(1))); return n.length ? minOf(n) : 0; },
   /* --- Logic --- */
   IF: (a) => { const v = truthy(a[0]) ? a[1] ?? true : a[2] ?? false; return v as Val; },
   IFS: (a) => { for (let i = 0; i + 1 < a.length; i += 2) if (truthy(a[i])) return a[i + 1] as Val; throw new FErr('#N/A'); },
@@ -732,6 +739,7 @@ const FN: Record<string, Fn> = {
   ISTEXT: (a) => { const v = isArr(a[0]) ? a[0][0] : a[0]; return typeof v === 'string' && v !== ''; },
   ISLOGICAL: (a) => typeof a[0] === 'boolean',
   ISERROR: (a) => isErr(a[0]),
+  'ERROR.TYPE': (a) => { const i = isErr(a[0]) ? ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'].indexOf(a[0].e) : -1; if (i < 0) throw new FErr('#N/A'); return i + 1; },
   ISERR: (a) => isErr(a[0]) && a[0].e !== '#N/A',
   ISNA: (a) => isErr(a[0]) && a[0].e === '#N/A',
   NA: () => { throw new FErr('#N/A'); },
@@ -917,7 +925,7 @@ FN.MODE = FN['MODE.SNGL']; FN.PERCENTILE = FN['PERCENTILE.INC']; FN.QUARTILE = F
 Object.assign(FN, moreFns({ num, nums, str, flat, fail: (e) => { throw new FErr(e); }, parseDate, ymd, toSerial }));
 FN['FORECAST.LINEAR'] = FN.FORECAST; FN['PERCENTRANK.INC'] = FN.PERCENTRANK;
 /** Hàm được nhận tham số lỗi mà không tự báo lỗi ngay */
-const LAZY = new Set(['IF', 'IFS', 'SWITCH', 'CHOOSE', 'IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL']);
+const LAZY = new Set(['ERROR.TYPE', 'IF', 'IFS', 'SWITCH', 'CHOOSE', 'IFERROR', 'IFNA', 'ISERROR', 'ISERR', 'ISNA', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL']);
 
 /** Danh mục hàm cho hộp thoại Chèn hàm và menu Thư viện hàm: [tên, nhóm, cú pháp, mô tả] */
 export const FN_CATS = ['Tài chính', 'Logic', 'Văn bản', 'Ngày giờ', 'Tra cứu', 'Toán', 'Thống kê', 'Thông tin'] as const;
@@ -1032,6 +1040,7 @@ export const FN_CATALOG: [string, (typeof FN_CATS)[number], string, string][] = 
   ['ISNUMBER', 'Thông tin', 'ISNUMBER(giá_trị)', 'Là số?'],
   ['ISTEXT', 'Thông tin', 'ISTEXT(giá_trị)', 'Là chuỗi?'],
   ['ISERROR', 'Thông tin', 'ISERROR(giá_trị)', 'Là lỗi bất kỳ?'],
+  ['ERROR.TYPE', 'Thông tin', 'ERROR.TYPE(giá_trị_lỗi)', 'Số thứ tự của loại lỗi (2 = #DIV/0!, 7 = #N/A)'],
   ['ISNA', 'Thông tin', 'ISNA(giá_trị)', 'Là lỗi #N/A?'],
   ['NA', 'Thông tin', 'NA()', 'Trả về lỗi #N/A'],
   ...MORE_CATALOG,
@@ -1402,10 +1411,31 @@ export function display(book: Book, sheet: number, a: string, fmt?: string): Sho
   }
 }
 
+/** Công thức gõ theo cách viết Việt Nam: =IF(A1>1,5;"a";"b") có dấu ; ngăn tham số thì dấu phẩy giữa hai chữ số là dấu thập phân;
+    không có dấu ; thì chỉ dấu phẩy nằm ngoài mọi ngoặc (=A1*1,5) là thập phân. Dạng lưu luôn là dấu phẩy ngăn tham số, dấu chấm thập phân. */
+export function viArgs(f: string): string {
+  const parts = f.split(/("(?:[^"]|"")*"|'(?:[^']|'')*'|\{[^}]*\}|\[(?:[^[\]]|\[[^[\]]*\])*\])/);
+  const semi = parts.some((s, i) => i % 2 === 0 && s.includes(';'));
+  if (!semi && !f.includes(',')) return f;
+  let depth = 0;
+  return parts.map((s, i) => {
+    if (i % 2) return s;
+    let out = '';
+    for (let k = 0; k < s.length; k++) {
+      const c = s[k]; if (c === '(') depth++; else if (c === ')') depth--;
+      if (semi && c === ';') out += ',';
+      else if (c === ',' && (semi || depth === 0) && /\d/.test(s[k - 1] ?? '') && /\d/.test(s[k + 1] ?? '')) out += '.';
+      else out += c;
+    }
+    return out;
+  }).join('');
+}
+
 /** Chuẩn hóa công thức khi nhập xong như Excel: tên hàm và tham chiếu ô viết hoa (=i9+sum(a1:a3) → =I9+SUM(A1:A3));
     chuỗi trong ngoặc kép và tên trang trong ngoặc đơn giữ nguyên. */
-export function normalizeFormula(f: string): string {
-  if (!f.startsWith('=')) return f;
+export function normalizeFormula(f0: string): string {
+  if (!f0.startsWith('=')) return f0;
+  const f = viArgs(f0);
   return f.split(/('(?:[^']|'')*'|"[^"]*")/).map((seg, i) => (i % 2 ? seg : seg
     .replace(/(^|[^\wÀ-ỹ.])([a-zA-Z][\w.]*)(?=\s*\()/g, (m, pre: string, name: string) => (FN[name.toUpperCase()] ? pre + name.toUpperCase() : m))
     .replace(/(^|[^\wÀ-ỹ.])(\$?)([a-zA-Z]{1,3})(\$?)(\d+)(?![\d(\wÀ-ỹ])/g, (m, pre: string, a: string, col: string, b: string, row: string) => (parseAddr(col + row) ? pre + a + col.toUpperCase() + b + row : m)))).join('');
@@ -1510,7 +1540,8 @@ export function moveRefs(f: string, home: string, mv: MoveOp, homeAfter = home):
 export const XL_ROWS = 1048576, XL_COLS = 16384;
 /** Một thao tác chèn/xóa trên trang `sheet`: trục, vị trí, số hàng/cột (âm = xóa);
  *  band = [đầu, cuối] trên trục kia khi chỉ dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái) */
-export type RefShift = { sheet: string; axis: 'row' | 'col'; at: number; delta: number; band?: [number, number] };
+/** del: danh sách hàng (cột) bị xóa, tăng dần, khi chúng không liền nhau (xóa hàng đang hiện của vùng lọc, chọn nhiều vùng) */
+export type RefShift = { sheet: string; axis: 'row' | 'col'; at: number; delta: number; band?: [number, number]; del?: number[] };
 const REF_ONE = String.raw`\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+`;
 const SHIFT_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|([A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE})|(${REF_ONE})`, 'g');
 type RefPart = { c?: number; r?: number; ac: string; ar: string };
@@ -1520,8 +1551,14 @@ function refPart(s: string): RefPart {
 }
 const partText = (p: RefPart) => (p.c !== undefined ? p.ac + colName(p.c) : '') + (p.r !== undefined ? p.ar + (p.r + 1) : '');
 function colIndex(l: string): number { let n = 0; for (const ch of l) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+/** số hàng bị xóa nằm trước hàng x (danh sách tăng dần) */
+export function delBefore(del: number[], x: number): number { let a = 0, b = del.length; while (a < b) { const m = (a + b) >> 1; if (del[m] < x) a = m + 1; else b = m; } return a; }
 /** Khoảng [lo, hi] trên trục bị chèn/xóa → khoảng mới như Excel (chèn ở giữa → dài thêm, xóa một phần → ngắn lại); null = #REF! */
-export function shiftSpan(lo: number, hi: number, at: number, delta: number, max: number): [number, number] | null {
+export function shiftSpan(lo: number, hi: number, at: number, delta: number, max: number, del?: number[]): [number, number] | null {
+  if (del) {
+    let i = delBefore(del, lo); while (lo <= hi && del[i] === lo) { lo++; i++; }
+    return lo > hi ? null : [lo - i, hi - delBefore(del, hi + 1)];
+  }
   if (delta > 0) {
     if (lo >= at) { lo += delta; hi += delta; } else if (hi >= at) hi += delta;
     if (lo >= max) return null;
@@ -1544,7 +1581,7 @@ function shiftOneRef(ref: string, op: RefShift): string | null {
     const x0 = row ? pa.c : pa.r, x1 = row ? pb.c : pb.r;
     if (x0 === undefined || x1 === undefined || Math.min(x0, x1) < op.band[0] || Math.max(x0, x1) > op.band[1]) return ref;
   }
-  const sp = shiftSpan(Math.min(lo, hi), Math.max(lo, hi), op.at, op.delta, row ? XL_ROWS : XL_COLS);
+  const sp = shiftSpan(Math.min(lo, hi), Math.max(lo, hi), op.at, op.delta, row ? XL_ROWS : XL_COLS, op.del);
   if (!sp) return null;
   const set = (p: RefPart, v: number): RefPart => (row ? { ...p, r: v } : { ...p, c: v });
   if (!parts[1]) return partText(set(pa, sp[0]));
@@ -1566,6 +1603,18 @@ export function shiftRefs(f: string, home: string, op: RefShift): string {
     return m.slice(0, m.length - ref.length) + (out ?? '#REF!');
   });
 }
+/** Tên trang tính viết trong công thức: có dấu cách, ký tự lạ, bắt đầu bằng số hoặc trông như địa chỉ ô thì đặt trong nháy đơn */
+export const sheetInFormula = (...n: string[]) => (n.every((x) => /^[A-Za-zÀ-ỹ_][\wÀ-ỹ]*$/.test(x) && !/^([A-Za-z]{1,3}\d+|[rc]\d*|r\d+c\d+|true|false)$/i.test(x)) ? n.join(':') : `'${n.join(':').replace(/'/g, "''")}'`);
+/** Đổi tên (hoặc xóa) trang tính trong công thức: `to` nhận một hay hai tên trang (Quý1:Quý4 là hai), trả về tên mới, null = #REF! */
+export function mapSheetRefs(f: string, to: (names: string[]) => string[] | null): string {
+  if (!f.startsWith('=') || !f.includes('!')) return f;
+  return f.replace(SHEET_RX, (m: string, q1: string | undefined, q2: string | undefined, ref: string | undefined, off: number, s: string) => {
+    if (!ref || (q2 !== undefined && /[#\wÀ-ỹ.\]]/.test(s[off - 1] ?? ''))) return m;
+    const a = (q1 ?? q2!).replace(/''/g, "'").split(':'), n = to(a);
+    return !n ? '#REF!' : n.join(':') === a.join(':') ? m : `${sheetInFormula(...n)}!${ref}`;
+  });
+}
+const SHEET_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|((?:[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*:)?[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE})`, 'g');
 /** shiftRefs cho chuỗi tham chiếu không có dấu = (tên vùng, vùng nguồn biểu đồ, vùng in, công thức xác thực XLSX) */
 export const shiftRefText = (t: string, home: string, op: RefShift) => (t ? shiftRefs('=' + t.replace(/^=/, ''), home, op).slice(1) : t);
 

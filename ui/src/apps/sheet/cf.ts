@@ -3,8 +3,14 @@
    Dùng chung cho lưới (Sheet.tsx) và bản in (print.ts). */
 import type { CF, CfFmt, CfVo, Rect, Cell } from './model';
 import { cellsExtent } from './model';
-import { addr, colName, evaluate, fromSerial, getValue, parseAddr, shiftFormula, toSerial, type Book } from '../formula';
+import { parseEntry } from './entry';
+import { addr, colName, evaluate, parseDate, fromSerial, getValue, parseAddr, shiftFormula, toSerial, type Book } from '../formula';
 
+/** Giá trị gõ trong quy tắc hiểu như gõ vào ô: 80% → 0,8; 1.500,5 → 1500,5; 31/12/2024 → ngày; còn lại là chữ */
+export function cfValue(s: string): number | string {
+  const t = s.trim(); if (t === '' || !isNaN(+t)) return t === '' ? '' : +t;
+  const v = parseEntry(t).v, d = parseDate(v); return d ?? (v !== '' && !isNaN(+v) ? +v : t);
+}
 /* ---------- định dạng mẫu như hộp thoại "Lớn hơn…" của Excel ---------- */
 export const CF_PRESETS: { id: string; label: string; fmt: CfFmt }[] = [
   { id: 'lightRed', label: 'Nền đỏ nhạt, chữ đỏ đậm', fmt: { fill: '#FFC7CE', color: '#9C0006' } },
@@ -143,7 +149,7 @@ export function prepareCf(rules: CF[], ctx: CfCtx): Prep[] {
         return ctx.expr ? ctx.expr(t.slice(1), r, c, a0.r0, a0.c0) : '';
       }
       const q = /^"(.*)"$/.exec(t); if (q) return q[1];
-      return t !== '' && !isNaN(+t) ? +t : t;
+      return cfValue(t);
     };
     const a0 = areasOf(x)[0];
     const toNum = (s: string | undefined) => { const t = (s ?? '').trim(); if (t.startsWith('=')) { const v = ctx.expr ? ctx.expr(t.slice(1), a0.r0, a0.c0, a0.r0, a0.c0) : 0; return typeof v === 'number' ? v : typeof v === 'boolean' ? +v : +v || 0; } return +t || 0; };
@@ -171,7 +177,9 @@ function inPeriod(v: number, p: CF['period']): boolean {
     default: return false;
   }
 }
-const cmp = (a: CV, b: CV) => (typeof a === 'number' && typeof b === 'number' ? a - b : lc(a).localeCompare(lc(b)));
+/** so sánh như công thức Excel: số < chữ < TRUE/FALSE */
+const rank = (v: CV) => (typeof v === 'number' ? 0 : typeof v === 'boolean' ? 2 : 1);
+const cmp = (a: CV, b: CV) => (rank(a) !== rank(b) ? rank(a) - rank(b) : typeof a === 'number' && typeof b === 'number' ? a - b : lc(a).localeCompare(lc(b)));
 /** Ô (r, c) thỏa quy tắc dạng "tô ô" (không gồm thanh/thang/biểu tượng)? */
 function matches(p: Prep, r: number, c: number, v: CV, ctx: CfCtx): boolean {
   const x = p.x;
@@ -179,7 +187,6 @@ function matches(p: Prep, r: number, c: number, v: CV, ctx: CfCtx): boolean {
     case 'gt': case 'lt': case 'ge': case 'le': case 'eq': case 'ne': case 'between': case 'notBetween': {
       if (v === '' || isErr(v)) return false;
       const a = p.operand(x.a ?? (x.v !== undefined ? String(x.v) : '0'), r, c);
-      if (typeof a === 'number' && typeof v !== 'number') return false;
       const k = cmp(v, a);
       if (x.type === 'gt') return k > 0; if (x.type === 'lt') return k < 0; if (x.type === 'ge') return k >= 0; if (x.type === 'le') return k <= 0;
       if (x.type === 'eq') return k === 0; if (x.type === 'ne') return k !== 0;

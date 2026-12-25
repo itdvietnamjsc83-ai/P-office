@@ -96,6 +96,10 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .tb-merged > .tab { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; } /* thẻ ngữ cảnh làm hàng chật: thẻ co lại (rê chuột vẫn đọc được), nút bên phải không bị cắt */
 .tb-merged .win-btns { display: none; }
 @media (max-width: 1700px) { .tb-merged .save-state { display: none; } .tb-merged .tab-actions .pill-l { display: none; } }
+/* có thẻ ngữ cảnh: ô tìm lệnh thu thành biểu tượng (bấm vào thì mở rộng) để tên thẻ không bị cắt */
+@media (max-width: 1700px) {
+  .tb-merged:has(> .tab.ctx) .cmd-search:not(:focus-within) { width: 30px; padding: 0 8px; } .tb-merged:has(> .tab.ctx) .cmd-search:not(:focus-within) input { width: 0; min-width: 0; }
+}
 /* màn hẹp: tên tệp chỉ dùng chỗ còn thừa (cắt bằng dấu …), bỏ tên ứng dụng; dấu (Chỉ đọc) vẫn hiện */
 @media (max-width: 1500px) { .tb-merged .tb-mid .dt-app { display: none; } .tb-merged .qat .autosave { font-size: 0; gap: 0; padding: 0 4px; } .tb-merged .tab { padding: 6px 10px; } }
 @media (max-width: 1240px) {
@@ -442,10 +446,26 @@ body.pb-drag-ns .pb-line, body.pb-drag-ns .pb-edge, body.pb-drag-ew .pb-line, bo
 .rt[contenteditable='false'], .rt:not([contenteditable]) { cursor: inherit; }
 .rt-p { position: relative; margin: 0; }
 .rt-p[data-bu]::before { content: attr(data-bu); position: absolute; left: var(--bu-l); color: var(--bu-c); font-family: var(--bu-f); font-size: var(--bu-s); font-weight: normal; font-style: normal; text-decoration: none; line-height: inherit; }
+.rt-p[data-bu]:has(> br:only-child)::before { opacity: .4; } .rt:not(:focus) .rt-p[data-bu]:has(> br:only-child)::before { visibility: hidden; }
 .rt-p[data-bu][data-bi]::before { position: static; margin-right: .45em; }
 .sl-ph.rich { white-space: normal; line-height: normal; }
 .sl-deco, .sl-kid { position: absolute; pointer-events: none; }
 .sl-txt-sel { position: absolute; inset: 0; outline: 1px dashed #94a3b8; pointer-events: none; }
+.slide .handle { right: auto; bottom: auto; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; pointer-events: auto; z-index: 2; }
+.slide .handle.h-nw { left: 0; top: 0; cursor: nwse-resize; } .slide .handle.h-n { left: 50%; top: 0; cursor: ns-resize; } .slide .handle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.slide .handle.h-e { left: 100%; top: 50%; cursor: ew-resize; } .slide .handle.h-se { left: 100%; top: 100%; cursor: nwse-resize; } .slide .handle.h-s { left: 50%; top: 100%; cursor: ns-resize; }
+.slide .handle.h-sw { left: 0; top: 100%; cursor: nesw-resize; } .slide .handle.h-w { left: 0; top: 50%; cursor: ew-resize; }
+.slide.master .handle { left: 100%; top: 100%; }
+.sl-shape .rot-h { position: absolute; left: 50%; top: -34px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; border: 2px solid #2563eb; cursor: grab; z-index: 2; }
+.sl-shape .rot-h::after { content: ''; position: absolute; left: 50%; top: 100%; height: 14px; border-left: 1.5px solid #2563eb; }
+.ph-frame { position: absolute; pointer-events: none; z-index: 1; }
+.ph-edge { position: absolute; pointer-events: auto; cursor: move; }
+.ph-edge.e-t { left: 0; right: 0; top: -7px; height: 9px; } .ph-edge.e-b { left: 0; right: 0; bottom: -7px; height: 9px; }
+.ph-edge.e-l { top: 0; bottom: 0; left: -7px; width: 9px; } .ph-edge.e-r { top: 0; bottom: 0; right: -7px; width: 9px; }
+.multi-frame { position: absolute; outline: 1px dashed #2563eb; pointer-events: none; }
+.rubber { position: absolute; border: 1.5px dashed #2563eb; background: rgba(37, 99, 235, 0.08); pointer-events: none; z-index: 3; }
+.sl-ph[data-prompt]:not(:focus):not(:focus-within)::before { content: attr(data-prompt); color: #6b7280; pointer-events: none; }
+.sl-ph.rich[data-prompt]::before { position: absolute; inset: 4px 8px auto; font-size: 22px; }
 .sl-shape.keep .keep-label { font-size: 12px; color: #475569; }
 .handle { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: #fff; border: 2px solid #2563eb; border-radius: 2px; cursor: nwse-resize; }
 .slide-stage { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px; }
@@ -470,6 +490,7 @@ html[data-ff='tablet'] .notes-split { height: 14px; } /* đủ lớn để kéo 
 @keyframes anim-5 { to { opacity: 0; } }
 .show { position: fixed; inset: 0; background: #000; z-index: 100; display: flex; }
 .show-center { flex: 1; display: grid; place-items: center; }
+.show-paused { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 6px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 13px; }
 .show-hint { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); color: #64748b; font-size: 11px; }
 .show-screen { position: fixed; inset: 0; z-index: 2; }
 .show-screen.black { background: #000; }
@@ -1134,7 +1155,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .sl-ph { position: absolute; outline: none; white-space: pre-wrap; line-height: 1.45; overflow: visible; }
 .sl-ph[contenteditable='true']:hover { outline: 1px dashed #94a3b8; }
 .sl-ph.sel { outline: 1.5px solid #2563eb; }
-.sl-pic { position: absolute; border: 2px dashed #94a3b8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #64748b; background: rgba(148, 163, 184, 0.08); font-size: 18px; }
+.sl-pic { position: absolute; padding: 0; font-family: inherit; cursor: pointer; border: 2px dashed #94a3b8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #64748b; background: rgba(148, 163, 184, 0.08); font-size: 18px; }
 .sl-logo { position: absolute; right: 36px; top: 22px; font-weight: 800; font-size: 14px; letter-spacing: 1px; opacity: 0.85; }
 .sl-foot { position: absolute; bottom: 18px; font-size: 13px; opacity: 0.75; }
 .sl-foot.l { left: 70px; }
@@ -1218,6 +1239,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .show-center { position: relative; }
 .show.windowed { background: #334155; }
 .show-slide { position: relative; overflow: hidden; }
+.show-slide [data-href] { cursor: pointer; }
 .show-slide.tool-pen, .show-slide.tool-hl { cursor: crosshair; }
 .show-slide.tool-eraser { cursor: cell; }
 .show-slide.tool-laser { cursor: none; }
@@ -1433,6 +1455,7 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 .sl-chart { width: 100%; height: 100%; background: #fff; }
 .sl-chart svg { display: block; }
 .sl-shape.ghost { opacity: 0.35; }
+.sl-lost { position: absolute; left: 50%; bottom: 8%; translate: -50% 0; transform-origin: 50% 100%; width: max-content; max-width: 320px; padding: 6px 10px; border-radius: 6px; border: 1px solid #b45309; background: #fffbeb; color: #000; font: 12.5px/1.35 var(--ui-font, sans-serif); cursor: pointer; }
 .sl-link { position: absolute; right: 2px; bottom: 2px; background: rgba(255,255,255,.85); border-radius: 3px; padding: 1px 3px; color: #2563eb; display: flex; }
 .sl-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgba(100,116,139,.25) 1px, transparent 1px), linear-gradient(to bottom, rgba(100,116,139,.25) 1px, transparent 1px); background-size: 48px 48px; }
 .sl-guide { position: absolute; pointer-events: none; border: 0 dashed #f97316; }
@@ -2665,3 +2688,8 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .paste-opt-list { position: absolute; top: 27px; left: 0; display: flex; flex-direction: column; min-width: 210px; padding: 4px; border: 1px solid #b8c4d2; border-radius: 7px; background: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
 .paste-opt-list button { padding: 7px 10px; border: 0; border-radius: 5px; background: none; color: #000; text-align: left; font: inherit; font-size: 13px; cursor: pointer; }
 .paste-opt-list button:hover, .paste-opt-list button:focus-visible { background: #eaf2fa; } .paste-opt-list button.on { background: #dcebf8; font-weight: 600; }
+.tcol-h { position: absolute; top: 0; bottom: 0; width: 7px; margin-left: -3px; cursor: col-resize; z-index: 3; }
+.tcol-h:hover { background: rgba(37, 99, 235, .35); }
+.sel-all { display: flex; gap: 14px; padding: 0 0 6px; }
+.shape-ic { display: inline-flex; color: #111; }
+.slide-stage.painter .slide, .slide-stage.painter .rt { cursor: copy; }

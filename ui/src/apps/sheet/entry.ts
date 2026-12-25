@@ -6,12 +6,11 @@
      10 → 10% (0.1), 0,1 → 10% (0.1).
    Dấu chấm thập phân kiểu cũ (0.25, 1.5, 0.125) vẫn được nhận; dấu chấm trước đúng 3 chữ số là nhóm nghìn (1.250 = 1250). */
 
-import { parseDate } from '../formula';
+import { parseDate, toSerial } from '../formula';
 import { formatDateCode, isDateCode } from '../numfmt';
 
 export interface Entry { v: string; fmt?: string }
 
-const EPOCH = Date.UTC(1899, 11, 30);
 /** giờ gõ vào: 13:30 · 7:05:20 · 1:30 CH/PM → phần ngày (0..1) + có giây + có SA/CH */
 function readTime(t: string): { f: number; sec: boolean; ap: boolean } | null {
   const m = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(SA|CH|AM|PM|A|P)?$/i.exec(t);
@@ -74,7 +73,7 @@ export function parseEntry(text: string, fmt?: string): Entry {
   if (dt) {
     const t2 = readTime(dt[4]), d = +dt[1], mo = +dt[2], y = +dt[3];
     if (t2 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-      const day = (Date.UTC(y, mo - 1, d) - EPOCH) / 86400000;
+      const day = toSerial(y, mo, d);
       return { v: numStr(day + t2.f), ...(isGeneral(fmt) ? { fmt: `c:dd/mm/yyyy h:mm${t2.sec ? ':ss' : ''}` } : {}) };
     }
   }

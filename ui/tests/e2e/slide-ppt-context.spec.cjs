@@ -64,8 +64,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.equal(await page.$eval(`${st} [data-ph="body"] .rt-p`, (e) => e.textContent), 'Hoàn thành khung giao diện Ribbon');
   await page.keyboard.press('ControlOrMeta+z'); await tick();
-  expect.equal(await page.$(`${st} [data-ph="body"].rich`), null);
-  expect.match(await page.$eval(`${st} [data-ph="body"]`, (e) => e.textContent), /^• Hoàn thành khung giao/);
+  expect.deepEqual(await boldOf(`${st} [data-ph="body"] .rt span`), []);
+  expect.match(await page.$eval(`${st} [data-ph="body"]`, (e) => e.textContent), /^Hoàn thành khung giao/);
   await page.keyboard.press('ControlOrMeta+y'); await tick();
   expect.deepEqual(await boldOf(`${st} [data-ph="body"] .rt span`), ['giao']);
 
@@ -111,12 +111,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('hình chữ nhật: mũi tên dịch 6 px, Ctrl+mũi tên 1 px, Shift+→ rộng thêm, Alt+→ xoay 15°, Ctrl+Z bỏ xoay (hình vẫn được chọn)');
   await page.keyboard.press('Escape');
   await page.click(shp);
-  const geo = () => page.$eval(shp, (e) => [e.style.left, e.style.top, e.style.width, e.style.transform]);
+  const geo = () => page.$eval(shp, (e) => [e.style.left, e.style.top, e.style.width, e.style.rotate]);
   expect.deepEqual(await geo(), ['600px', '300px', '260px', '']);
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ControlOrMeta+ArrowDown'); await page.keyboard.press('Shift+ArrowRight');
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   await page.keyboard.press('Alt+ArrowRight');
-  expect.equal((await geo())[3], 'rotate(15deg)');
+  expect.equal((await geo())[3], '15deg');
   await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.deepEqual(await geo(), ['606px', '301px', '266px', '']);
   expect.match(await page.$eval(shp, (e) => e.className), /\bsel\b/);
@@ -205,9 +205,15 @@ body = [sh for sh in s.shapes if sh.has_text_frame and 'Hoàn thành' in sh.text
 rect = [sh for sh in s.shapes if sh.has_text_frame and 'Biểu đồ' in sh.text_frame.text][0]
 sz = lambda r: r.font.size.pt if r.font.size else None
 col = lambda r: str(r.font.color.rgb) if r.font.color and r.font.color.type == 1 else None
+A = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+idx = body.placeholder_format.idx
+lay = [q for q in s.slide_layout.placeholders if q.placeholder_format.idx == idx][0]._element
+mst = p.slide_master._element.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bodyStyle')
+# dấu đầu dòng: đặt ở đoạn, hoặc kế thừa từ cấp tương ứng của bố cục, bản cái
+has = lambda q: (q._p.pPr is not None and q._p.pPr.find(A + 'buChar') is not None) or any(e.find(A + 'buChar') is not None for src in (lay, mst) for e in src.iter(A + 'lvl%dpPr' % (q.level + 1)))
 print(json.dumps({
   'tsz': [sz(r) for q in title.text_frame.paragraphs for r in q.runs],
-  'body': [{'lvl': q.level, 'algn': str(q.alignment), 'ln': q.line_spacing, 'bu': q._p.pPr is not None and q._p.pPr.find('{http://schemas.openxmlformats.org/drawingml/2006/main}buChar') is not None,
+  'body': [{'lvl': q.level, 'algn': str(q.alignment), 'ln': q.line_spacing, 'bu': has(q),
             'runs': [[r.text, r.font.bold, col(r), r.font._rPr.get('strike'), r.font.name] for r in q.runs]} for q in body.text_frame.paragraphs],
   'rect': [[r.text, r.font.bold, sz(r)] for q in rect.text_frame.paragraphs for r in q.runs],
   'ralgn': str(rect.text_frame.paragraphs[0].alignment), 'ranchor': rect.text_frame._bodyPr.get('anchor'),
@@ -229,9 +235,8 @@ print(json.dumps({
   step('Đặt lại trang chiếu: tiêu đề và nội dung về định dạng của bố cục, nội dung giữ nguyên');
   await page.click('.tabs button:text-is("Trang đầu")');
   await page.click('.ribbon button:has-text("Đặt lại")'); await tick();
-  expect.equal(await page.$(`${st} [data-ph="title"].rich`), null);
-  expect.equal(await page.$eval(`${st} [data-ph="title"]`, (e) => getComputedStyle(e).fontSize), '38px');
-  expect.match(await page.$eval(`${st} [data-ph="body"]`, (e) => e.textContent), /^• Hoàn thành khung giao diện Ribbon\n• Writer, Sheet, Slide dùng chung nền tảng\n {2}• Gõ tiếng Việt/);
+  expect.deepEqual(await fs(`${st} [data-ph="title"] .rt span`), ["38px"]);
+  expect.deepEqual(await page.$$eval(`${st} [data-ph="body"] .rt-p`, (els) => els.map((e) => e.getAttribute('data-bu') + ' ' + e.textContent)), ['• Hoàn thành khung giao diện Ribbon', '• Writer, Sheet, Slide dùng chung nền tảng', '– Gõ tiếng Việt ổn định']);
   await page.keyboard.press('ControlOrMeta+z'); await tick();
   expect.deepEqual(await fs(`${st} [data-ph="title"] .rt span`), ['54px']);
 };

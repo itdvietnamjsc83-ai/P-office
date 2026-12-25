@@ -108,7 +108,7 @@ export function wordAt(r: Rich, [pi, off]: TPos): [TPos, TPos] | null {
 /* ---------- chữ thường (bản trình chiếu tạo trong P.Office) → Rich ---------- */
 export type PlainBase = {
   sz: number; font: string; color: string; b?: boolean; i?: boolean; algn: Para['algn']; ptPx: number;
-  anchor: Rich['anchor']; ins: Rich['ins']; lnPct?: number; bullets?: boolean; bRaw?: string;
+  anchor: Rich['anchor']; ins: Rich['ins']; lnPct?: number; bullets?: boolean; bRaw?: string; fit?: Rich['fit'];
 };
 /** dựng Rich từ chữ thường: "• " / "1. " đầu dòng thành dấu đầu dòng thật, "  – " thành cấp danh sách (như plainOf); cut[i] = số ký tự đã bỏ ở đầu dòng i */
 export function richOfPlain(text: string, o: PlainBase): { rich: Rich; cut: number[] } {
@@ -133,7 +133,7 @@ export function richOfPlain(text: string, o: PlainBase): { rich: Rich; cut: numb
       sz: o.sz, color: o.color, font: o.font, ...(o.b ? { b: true } : {}), ...(o.i ? { i: true } : {}), ...(o.lnPct ? { lnView: o.lnPct } : {}),
     };
   });
-  return { rich: { paras, anchor: o.anchor, ins: o.ins, wrap: true, ptPx: o.ptPx, ...(o.bRaw ? { bRaw: o.bRaw } : {}) }, cut };
+  return { rich: { paras, anchor: o.anchor, ins: o.ins, wrap: true, ptPx: o.ptPx, fit: o.fit ?? 'text', ...(o.bRaw ? { bRaw: o.bRaw } : {}) }, cut };
 }
 /** Rich → chữ thường giữ ký hiệu đầu dòng (Đặt lại trang chiếu của bản trình chiếu P.Office) */
 export function plainWithMarks(r: Rich): string {
