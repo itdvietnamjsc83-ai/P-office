@@ -138,7 +138,7 @@ export function entryHtml(s: BibSource, st: BibStyle, n = 0): string {
       const date = web && s.month ? `${y}, ${E(s.month)}${s.day ? ' ' + E(s.day) : ''}` : E(y);
       if (t === 'JournalArticle') body = J(au, `(${date}).`, dot(E(s.title)), `${I(s.journal)}${s.volume ? `, ${I(s.volume)}` : ''}${s.issue ? `(${E(s.issue)})` : ''}${s.pages ? `, ${E(s.pages)}` : ''}.`);
       else if (t === 'ConferenceProceedings') body = J(au, `(${date}).`, dot(E(s.title)), s.conf ? `${I(s.conf)}${s.pages ? ` (tr. ${E(s.pages)})` : ''}.` : '', place && dot(place));
-      else if (web) body = J(au, `(${date}).`, s.title && `${I(s.title)}.`, s.site && dot(E(s.site)), s.url && `Truy xuất từ ${E(s.url)}`);
+      else if (web) body = J(au, `(${date}).`, s.title && `${I(s.title)}.`, s.site && dot(E(s.site)), s.url && `Truy xuất${accessed(s) ? ` ngày ${E(accessed(s))}` : ''} từ ${E(s.url)}`);
       else body = J(au, `(${date}).`, s.title && `${I(s.title)}${s.edition ? ` (xuất bản lần ${E(s.edition)})` : ''}.`, place && dot(place));
       if (!au) body = body.replace(/^\(/, `${I(s.title)} (`).replace(`(${date}). ${I(s.title)}.`, `(${date}).`);
       break;
@@ -177,7 +177,7 @@ export function entryHtml(s: BibSource, st: BibStyle, n = 0): string {
       break;
     }
   }
-  return body.replace(/\s+/g, ' ').replace(/ ,/g, ',').trim();
+  return body.replace(/\s+/g, ' ').replace(/ ,/g, ',').replace(/k\.n\.\./g, 'k.n.').trim();
 }
 
 /* ---------- trích dẫn trong bài ---------- */

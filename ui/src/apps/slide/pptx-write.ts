@@ -608,6 +608,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   });
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
+  for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 }
 export { kid, kids };

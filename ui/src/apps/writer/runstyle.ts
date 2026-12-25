@@ -82,7 +82,11 @@ function targetsOf(r: Range, host: HTMLElement, texts: Text[]): HTMLElement[] {
   };
   for (const t of texts) {
     let n: Node = t;
-    for (let par = n.parentElement; par && can(par); par = par.parentElement) n = par;
+    for (let par = n.parentElement; par; par = par.parentElement) {
+      if (par.matches('span.jbk')) continue; // khung dàn dòng tạm (layout.ts gỡ và dựng lại): đặt định dạng lên đó thì mất khi chia trang lại
+      if (!can(par)) break;
+      n = par;
+    }
     let el: HTMLElement;
     if (n === t) { el = document.createElement('span'); t.parentNode!.insertBefore(el, t); el.appendChild(t); }
     else el = n as HTMLElement;

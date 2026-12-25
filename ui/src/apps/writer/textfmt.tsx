@@ -384,7 +384,9 @@ const cssStr = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"'
 export function numCss(fmts: NumFmt[]) {
   return fmts.map((f) => `.ed ol[data-nf="${f.id}"]{list-style:none;counter-reset:pli var(--start,0);padding-left:${Math.max(28, 14 + (f.before.length + 3) * 7)}px}
 .ed ol[data-nf="${f.id}"]>li{counter-increment:pli;position:relative}
-.ed ol[data-nf="${f.id}"]>li::before{content:${cssStr(f.before)} counter(pli,${f.style}) ${cssStr(f.after)};position:absolute;right:calc(100% + 6px);white-space:nowrap;text-align:${f.align};min-width:22px;${f.bold ? 'font-weight:700;' : ''}${f.color ? `color:${f.color};` : ''}}`).join('\n');
+.ed ol[data-nf="${f.id}"]>li::before{content:${cssStr(f.before)} counter(pli,${f.style}) ${cssStr(f.after)};position:absolute;right:calc(100% + 6px);white-space:nowrap;text-align:${f.align};min-width:22px;${f.bold ? 'font-weight:700;' : ''}${f.color ? `color:${f.color};` : ''}}
+.ed ol[data-nf="${f.id}"]:not([data-num]){padding-left:48px}
+.ed ol[data-nf="${f.id}"]:not([data-num])>li::before{${f.align === 'right' ? 'right:calc(100% + 24px)' : 'right:100%;white-space:pre'};min-width:${f.align === 'right' ? 0 : 24}px}`).join('\n');
 }
 export function NumberPreview({ f }: { f: NumFmt }) {
   return <span className="num-prev">{[1, 2, 3].map((n) => <span key={n}><b style={{ fontWeight: f.bold ? 700 : 400, color: f.color || undefined }}>{numLabel(f, n)}</b><i /></span>)}</span>;
@@ -642,7 +644,9 @@ export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: num
   /** mục lục theo kiểu (trường TOC \\t của Word): kiểu → cấp; outline = có lấy cả đề mục (\\o) */
   tsty?: { id: string; l: number }[]; outline?: boolean;
   /** dòng người dùng bỏ khỏi mục lục (Sửa mục lục): khóa "cấp|chữ đề mục" – giữ qua mỗi lần mục lục tự cập nhật */
-  skip?: string[] };
+  skip?: string[];
+  /** danh mục hình, bảng: nhãn chú thích gom vào (Hình, Bảng…) */
+  tof?: string };
 /** Khóa một dòng mục lục để ghi nhớ dòng đã bỏ: cấp + chữ đề mục (bỏ khoảng trắng thừa) */
 export const tocKey = (l: number, text: string) => `${l}|${text.replace(/\s+/g, ' ').trim()}`;
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
@@ -712,10 +716,12 @@ export function tocHtml(cfg: TocCfg, rows: TocRow[], edit = false, tpl: HTMLElem
     const page = cfg.pages ? `${tocLeader(cfg)}<span class="toc-p">${r.page}</span>` : '';
     return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
   }).join('');
-  return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${bar}${head}${body || '<div class="muted">Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).</div>'}</div>`;
+  return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${bar}${head}${body || `<div class="muted">${cfg.tof ? `Chưa có chú thích ${escH(cfg.tof)} nào. Thêm bằng Tham chiếu › Chèn chú thích.` : 'Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).'}</div>`}</div>`;
 }
 export function readTocCfg(el: HTMLElement): TocCfg {
-  try { const c = JSON.parse(el.dataset.cfg ?? ''); if (c && c.lv) return c; } catch { /* dùng mặc định */ }
+  const tof = el.dataset.tof;
+  try { const c = JSON.parse(el.dataset.cfg ?? ''); if (c && c.lv) return tof ? { ...c, tof } : c; } catch { /* dùng mặc định */ }
+  if (tof) return { ...DEFAULT_TOC, title: `DANH MỤC ${tof.toLocaleUpperCase('vi')}`, levels: 1, lv: [L(13, false, false, false, 0, 3)], tof };
   const n = Math.max(1, Math.min(MAX_HEAD, +(el.dataset.toc ?? 3) || 3));
   return { ...DEFAULT_TOC, levels: n };
 }
@@ -794,10 +800,14 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number
    data-buc / --buc: màu dấu. Ghi DOCX thành lvlText của từng cấp (Word hiển thị đúng ký hiệu). */
 export const BULLETS = ['•', '◦', '▪', '■', '□', '◆', '❖', '➢', '►', '▸', '✓', '✔', '★', '○', '●', '–', '-', '+', '*', '.', '→', '⇒', '♦', '☐'];
 const q = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+/** Đã đổi dấu, kiểu số của một cấp → khi lưu DOCX tạo lại định nghĩa đánh số của cả danh sách */
+export function markListEdit(u: HTMLElement) {
+  let top = u; for (let p = top.parentElement?.closest('ul, ol'); p && p.closest('.ed'); p = p.parentElement?.closest('ul, ol')) top = p as HTMLElement;
+  top.dataset.buEdit = '1';
+}
 export function setUlBullet(u: HTMLElement, sym: string, color?: string) {
   u.dataset.bu = sym; u.style.setProperty('--bu', q(sym));
-  let top = u; for (let p = top.parentElement?.closest('ul'); p && p.closest('.ed'); p = p.parentElement?.closest('ul')) top = p as HTMLElement;
-  top.dataset.buEdit = '1'; // đã sửa → khi lưu DOCX tạo lại định nghĩa đánh số
+  markListEdit(u);
   if (color) { u.dataset.buc = color; u.style.setProperty('--buc', color); }
 }
 export function setListBullets(u: HTMLElement, lv: string[], color?: string) {

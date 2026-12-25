@@ -10,7 +10,8 @@ export type ChartSpec = {
   type: ChartType;
   title: string;
   cats: string[];
-  series: { name: string; values: number[] }[];
+  /** gaps: chỉ số các điểm mà ô nguồn để trống: đường bị ngắt ở đó, không coi là 0 */
+  series: { name: string; values: number[]; gaps?: number[] }[];
   legend: 'bottom' | 'right' | 'top' | 'none';
   labels: boolean;
   grid: boolean;
@@ -24,7 +25,8 @@ export type ChartFx = {
   colors?: (string | null)[];
   ptColors?: (string | null)[];
   /** đường không vẽ dấu điểm (c:marker symbol none) */ noMarker?: boolean;
-  /** tiêu đề trục giá trị (xoay dọc bên trái) */ yTitle?: string;
+  /** tên trục giá trị */ yTitle?: string;
+  /** tên trục danh mục (trục X) */ xTitle?: string;
   /** viền vùng biểu đồ của tệp Office: bo góc (c:roundedCorners vắng/1) hay vuông */ frame?: 'round' | 'square';
   stack?: boolean;
   gap?: number;
@@ -236,8 +238,10 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
     }
   }
   const top = titleH + (spec.legend === 'top' ? legH : 0) + 8;
+  const horizT = spec.type === 'bar';
   const bottom = h - (spec.legend === 'bottom' ? legH : 0) - 8;
-  const left = 8 + (fx.yTitle ? 18 : 0), right = w - legW - 10;
+  const sideT = horizT ? fx.xTitle : fx.yTitle, footT = horizT ? fx.yTitle : fx.xTitle; // thanh ngang: trục danh mục nằm dọc
+  const left = 8 + (sideT && !pie ? 18 : 0), right = w - legW - 10;
 
   if (pie) {
     const vals = spec.series[0]?.values ?? [];
@@ -274,15 +278,16 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const stacked = spec.type === 'colStack' || (horiz && !!fx.stack);
   const scatter = spec.type === 'scatter';
   let maxV = 0, minV = 0;
-  if (stacked) C.forEach((_, i) => { maxV = Math.max(maxV, S.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0)); });
+  if (stacked) C.forEach((_, i) => { maxV = Math.max(maxV, S.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0)); minV = Math.min(minV, S.reduce((a, s) => a + Math.min(0, s.values[i] || 0), 0)); });
   else S.forEach((s) => s.values.forEach((v) => { maxV = Math.max(maxV, v || 0); minV = Math.min(minV, v || 0); }));
   const ax = axisScale(minV, maxV), vmax = ax.max, vmin = ax.min;
   const ticks = Math.max(1, Math.round((vmax - vmin) / ax.unit));
   const cfs = fx.fs ?? 11, vfs = fx.fs ?? 10.5, lfs = fx.fs ? fx.fs * 0.95 : 10;
   const valAx = !fx.noValAx;
   const labW = horiz ? Math.min(w * 0.4, 10 + Math.max(...C.map((c) => c.length)) * cfs * 0.56) : valAx ? Math.max(34, 8 + fmt(vmax).length * 6.6) : 6;
-  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : 20);
-  if (fx.yTitle) out.push(`<text transform="rotate(-90 14 ${(py0 + py1) / 2})" x="14" y="${(py0 + py1) / 2 + 4}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(fx.yTitle)}</text>`);
+  const px0 = left + labW, px1 = right, py0 = top + 4, py1 = bottom - (horiz && !valAx ? 4 : 20) - (footT ? 16 : 0);
+  if (footT) out.push(`<text x="${(px0 + px1) / 2}" y="${bottom - 1}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(footT)}</text>`);
+  if (sideT) out.push(`<text transform="rotate(-90 14 ${(py0 + py1) / 2})" x="14" y="${(py0 + py1) / 2 + 4}" text-anchor="middle" font-size="${FS}" font-weight="700" fill="${INKc}">${esc(sideT)}</text>`);
   const scaleV = (v: number) => (horiz ? px0 + ((v - vmin) / (vmax - vmin)) * (px1 - px0) : py1 - ((v - vmin) / (vmax - vmin)) * (py1 - py0));
   // grid + value axis labels
   for (let t = 0; t <= ticks; t++) {
@@ -299,8 +304,16 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
   const n = Math.max(1, C.length);
   const band = ((horiz ? py1 - py0 : px1 - px0) / n);
   // thanh ngang: danh mục đầu tiên ở dưới cùng
+  // phân tán: hoành độ theo giá trị X khi mọi mục là số (không cách đều theo thứ tự)
+  const xs = scatter ? C.map((c) => (/^\s*-?[\d.,]+\s*$/.test(c) ? Number(c.replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) : NaN)) : [];
+  const xOk = scatter && xs.length > 0 && xs.every((x) => isFinite(x)), xa = xOk ? axisScale(Math.min(0, ...xs), Math.max(...xs)) : null;
+  const xAt = (i: number) => (xa ? px0 + ((xs[i] - xa.min) / (xa.max - xa.min)) * (px1 - px0) : px0 + band * (i + 0.5));
+  // nhiều mục: chỉ ghi nhãn cách quãng cho khỏi đè nhau
+  const labStep = horiz ? Math.max(1, Math.ceil((cfs * 1.15) / band)) : Math.max(1, Math.ceil((Math.max(1, ...C.map((c) => c.length)) * cfs * 0.55 + 4) / band));
   const slot = (i: number) => (horiz ? py0 + band * (n - 1 - i) : px0 + band * i);
-  C.forEach((c, i) => {
+  if (xa) for (let k = 0, m = Math.max(1, Math.round((xa.max - xa.min) / xa.unit)); k <= m; k++) { const v = xa.min + ((xa.max - xa.min) * k) / m; out.push(`<text x="${px0 + ((px1 - px0) * k) / m}" y="${py1 + 14}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${fmt(v)}</text>`); }
+  else C.forEach((c, i) => {
+    if (i % labStep) return;
     const mid = slot(i) + band / 2;
     if (horiz) out.push(`<text x="${px0 - 6}" y="${mid + cfs * 0.36}" text-anchor="end" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
     else out.push(`<text x="${mid}" y="${py1 + 14}" text-anchor="middle" font-size="${cfs}" fill="${INKc}">${esc(c)}</text>`);
@@ -335,12 +348,18 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
     }));
   } else if (stacked) {
     const bw = band * (gapF ?? 0.56);
-    const file = !!spec.fx;
+    const file = fx.gap != null;
     C.forEach((c, i) => {
-      let acc = 0;
+      let acc = 0, neg = 0;
       const s0 = slot(i) + (band - bw) / 2;
-      const segs = S.map((s, si) => ({ v: Math.max(0, s.values[i] || 0), si, name: s.name })).filter((x) => x.v > 0);
+      const segs = S.map((s, si) => ({ v: s.values[i] || 0, si, name: s.name })).filter((x) => x.v !== 0);
       segs.forEach((g, k) => {
+        if (g.v < 0) { // phần âm chồng xuống dưới trục 0
+          const p = scaleV(neg), q = scaleV(neg + g.v), f2 = col[g.si % col.length], tp = `<title>${esc(g.name)} · ${esc(c)}: ${fmt(g.v)}</title>`; neg += g.v;
+          out.push(`<rect x="${horiz ? q : s0}" y="${horiz ? s0 : p}" width="${horiz ? p - q : bw}" height="${horiz ? bw : q - p}" fill="${f2}">${tp}</rect>`);
+          if (spec.labels && Math.abs(q - p) > 14) out.push(`<text x="${horiz ? (p + q) / 2 : s0 + bw / 2}" y="${horiz ? s0 + bw / 2 + 4 : (p + q) / 2 + 4}" text-anchor="middle" font-size="${lfs}" fill="${fx.lblColor ?? '#fff'}">${lbl(g.v)}</text>`);
+          return;
+        }
         const last = k === segs.length - 1, gap = k > 0 && !file ? 2 : 0; // khe 2px giữa các đoạn (biểu đồ tự tạo)
         const fill = col[g.si % col.length];
         const tip = `<title>${esc(g.name)} · ${esc(c)}: ${fmt(g.v)}</title>`;
@@ -358,23 +377,25 @@ export function chartSvg(spec: ChartSpec, theme: string[] = []): string {
         if (spec.labels && lbl(g.v) && room > (horiz ? lfs : 14)) out.push(`<text x="${lx}" y="${ly}" text-anchor="middle" font-size="${lfs}" font-weight="${file ? 400 : 700}" fill="${fx.lblColor ?? '#fff'}">${lbl(g.v)}</text>`);
         acc += g.v;
       });
-      if (spec.labels && !file) out.push(horiz ? `<text x="${scaleV(acc) + 4}" y="${s0 + bw / 2 + 4}" font-size="10" fill="${INK}">${fmt(acc)}</text>` : `<text x="${s0 + bw / 2}" y="${scaleV(acc) - 4}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(acc)}</text>`);
+      if (spec.labels && !file && !neg) out.push(horiz ? `<text x="${scaleV(acc) + 4}" y="${s0 + bw / 2 + 4}" font-size="10" fill="${INK}">${fmt(acc)}</text>` : `<text x="${s0 + bw / 2}" y="${scaleV(acc) - 4}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(acc)}</text>`);
     });
   } else {
     // đường, vùng, phân tán
     S.forEach((s, si) => {
       const c = col[si % col.length];
-      const pts = C.map((_, i) => [px0 + band * (i + 0.5), scaleV(s.values[i] || 0)] as const);
+      const pts = C.map((_, i) => [xAt(i), scaleV(s.values[i] || 0)] as const);
+      const gap = new Set(spec.type === 'area' ? [] : s.gaps ?? []);
       if (spec.type === 'area') {
         out.push(`<path d="M${pts[0][0]} ${z} ${pts.map((p) => `L${p[0]} ${p[1]}`).join(' ')} L${pts[pts.length - 1][0]} ${z} Z" fill="${c}" fill-opacity="0.22"/>`);
       }
       // mỗi điểm một màu: đoạn đường kết thúc ở điểm nào mang màu điểm đó (như Office)
-      if (!scatter && byPt) pts.slice(1).forEach((p, i) => out.push(`<line x1="${pts[i][0]}" y1="${pts[i][1]}" x2="${p[0]}" y2="${p[1]}" stroke="${ptCol(i + 1)}" stroke-width="2" stroke-linecap="round"/>`));
-      else if (!scatter) out.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      if (!scatter && byPt) pts.slice(1).forEach((p, i) => gap.has(i) || gap.has(i + 1) ? 0 : out.push(`<line x1="${pts[i][0]}" y1="${pts[i][1]}" x2="${p[0]}" y2="${p[1]}" stroke="${ptCol(i + 1)}" stroke-width="2" stroke-linecap="round"/>`));
+      else if (!scatter) pts.reduce<(readonly [number, number])[][]>((a, p, i) => { if (gap.has(i)) a.push([]); else a[a.length - 1].push(p); return a; }, [[]]).filter((g) => g.length > 1).forEach((g) => out.push(`<polyline points="${g.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`));
       pts.forEach((p, i) => {
+        if (gap.has(i)) return;
+        if (spec.labels) out.push(`<text x="${p[0]}" y="${p[1] - 9}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(s.values[i] || 0)}</text>`);
         if (fx.noMarker) return;
         out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="${scatter ? 5 : 4}" fill="${byPt ? ptCol(i) : c}" stroke="${SURF}" stroke-width="2"><title>${esc(s.name)} · ${esc(C[i])}: ${fmt(s.values[i] || 0)}</title></circle>`);
-        if (spec.labels && (i === pts.length - 1 || scatter)) out.push(`<text x="${p[0]}" y="${p[1] - 9}" text-anchor="middle" font-size="10" fill="${INK}">${fmt(s.values[i] || 0)}</text>`);
       });
     });
   }
@@ -387,6 +408,17 @@ export const decodeSpec = (s: string): ChartSpec | null => { try { return JSON.p
 export const chartHtml = (s: ChartSpec, theme: string[]) => `<span class="chart" contenteditable="false" data-chart="${encodeSpec(s)}" title="Bấm đúp để sửa biểu đồ">${chartSvg(s, theme)}</span>`;
 
 /** Hộp thoại Chèn/Sửa biểu đồ: chọn loại, sửa bảng dữ liệu, tùy chọn hiển thị, xem trước trực tiếp. */
+/** Ô nhập số của bảng dữ liệu: gõ được dấu âm, dấu phẩy thập phân; để trống = không có số liệu */
+function NumIn(p: { value: number | null; onChange: (v: number | null) => void }) {
+  const show = (v: number | null) => (v === null ? '' : String(v).replace('.', ','));
+  const [t, setT] = useState<string | null>(null);
+  return <input inputMode="decimal" value={t ?? show(p.value)} onBlur={() => setT(null)} onChange={(e) => {
+    const x = e.target.value; setT(x);
+    if (!x.trim()) return p.onChange(null);
+    const n = Number(/^-?\d+\.\d{1,2}$/.test(x.trim()) ? x : x.replace(/\./g, '').replace(',', '.')); if (isFinite(n)) p.onChange(n);
+  }} />;
+}
+
 export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string[]; onClose: () => void; onDone: (s: ChartSpec) => void }) {
   const editing = p.edit ?? !!p.init;
   const [s, setS] = useState<ChartSpec>(() => JSON.parse(JSON.stringify(p.init ?? DEFAULT_CHART)));
@@ -409,6 +441,8 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
             <label className="field">Chú giải<select value={s.legend} onChange={(e) => up((x) => { x.legend = e.target.value as ChartSpec['legend']; })}><option value="bottom">Dưới</option><option value="top">Trên</option><option value="right">Phải</option><option value="none">Không</option></select></label>
             <label className="field">Màu<select value={s.palette} onChange={(e) => up((x) => { x.palette = e.target.value as ChartSpec['palette']; })}><option value="default">Mặc định (phân biệt rõ)</option><option value="theme">Theo màu chủ đề</option><option value="mono">Một màu (xanh đậm → nhạt)</option></select></label>
             <label className="field">Cỡ<select value={`${s.w}x${s.h}`} onChange={(e) => up((x) => { const [a, b] = e.target.value.split('x').map(Number); x.w = a; x.h = b; })}><option value="420x260">Nhỏ</option><option value="560x320">Vừa</option><option value="640x380">Lớn (rộng lề)</option></select></label>
+            {!pie && <label className="field">Tên trục giá trị<input value={s.fx?.yTitle ?? ''} onChange={(e) => up((x) => { x.fx = { ...x.fx, yTitle: e.target.value || undefined }; if (!Object.values(x.fx).some((v) => v !== undefined)) delete x.fx; })} /></label>}
+            {!pie && <label className="field">Tên trục danh mục<input value={s.fx?.xTitle ?? ''} onChange={(e) => up((x) => { x.fx = { ...x.fx, xTitle: e.target.value || undefined }; if (!Object.values(x.fx).some((v) => v !== undefined)) delete x.fx; })} /></label>}
             <label className="check"><input type="checkbox" checked={s.labels} onChange={(e) => up((x) => { x.labels = e.target.checked; })} /> Nhãn dữ liệu</label>
             <label className="check"><input type="checkbox" checked={s.grid} onChange={(e) => up((x) => { x.grid = e.target.checked; })} /> Đường lưới</label>
           </div>
@@ -417,7 +451,7 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
           <div className="ch-data-h"><b>Dữ liệu</b>{pie && <span className="muted small"> · biểu đồ tròn dùng chuỗi đầu tiên</span>}
             <span className="sp" />
             <button className="btn" onClick={() => up((x) => { x.cats.push('Mục ' + (x.cats.length + 1)); x.series.forEach((r) => r.values.push(0)); })}><Plus size={13} /> Hàng</button>
-            <button className="btn" disabled={s.cats.length <= 1} onClick={() => up((x) => { x.cats.pop(); x.series.forEach((r) => r.values.pop()); })}><Minus size={13} /> Hàng</button>
+            <button className="btn" disabled={s.cats.length <= 1} onClick={() => up((x) => { x.cats.pop(); x.series.forEach((r) => { r.values.pop(); if (r.gaps) r.gaps = r.gaps.filter((k) => k < x.cats.length); }); })}><Minus size={13} /> Hàng</button>
             {!pie && <button className="btn" disabled={s.series.length >= 8} onClick={() => up((x) => { x.series.push({ name: 'Chuỗi ' + (x.series.length + 1), values: x.cats.map(() => 0) }); })}><Plus size={13} /> Chuỗi</button>}
             {!pie && <button className="btn" disabled={s.series.length <= 1} onClick={() => up((x) => { x.series.pop(); })}><Minus size={13} /> Chuỗi</button>}
           </div>
@@ -428,13 +462,13 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
                 {s.cats.map((c, i) => (
                   <tr key={i}>
                     <th><input value={c} onChange={(e) => up((x) => { x.cats[i] = e.target.value; })} /></th>
-                    {shownSeries.map((r, si) => <td key={si}><input inputMode="decimal" value={String(r.values[i] ?? 0)} onChange={(e) => up((x) => { x.series[si].values[i] = Number(e.target.value.replace(/\./g, '').replace(',', '.')) || 0; })} /></td>)}
+                    {shownSeries.map((r, si) => <td key={si}><NumIn value={r.gaps?.includes(i) ? null : r.values[i] ?? 0} onChange={(v) => up((x) => { const q = x.series[si]; q.values[i] = v ?? 0; const g = (q.gaps ?? []).filter((k) => k !== i); if (v === null) g.push(i); if (g.length) q.gaps = g.sort((a, b) => a - b); else delete q.gaps; })} /></td>)}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="muted small">Mẹo: dán dữ liệu từ P.Office Sheet sẽ có ở bản sau; bấm đúp vào biểu đồ trong văn bản để sửa lại.</p>
+          <p className="muted small">Để trống một ô nếu không có số liệu. Bấm đúp vào biểu đồ để sửa lại.</p>
         </div>
       </div>
     </Dialog>

@@ -4,12 +4,13 @@
    So sánh: thay đổi đã theo dõi trong hai tài liệu coi như đã chấp nhận (như Word).
    Kết hợp: giữ thay đổi đã theo dõi của cả hai (đúng tác giả), phần khác nhau chưa đánh dấu ghi nhãn theo "author". */
 
+import { repara, retype, runKey } from './fmt-track';
 import { listRevs, markWholeParas, resolveRevs } from './track';
 import type { DocxModel } from './docx-common';
 
 export type CmpLevel = 'word' | 'char';
-export interface CmpOpts { mode: 'compare' | 'combine'; author: string; time: string; level: CmpLevel; cls: (author: string) => string }
-export interface CmpStats { ins: number; del: number }
+export interface CmpOpts { mode: 'compare' | 'combine'; author: string; time: string; level: CmpLevel; cls: (author: string) => string; /** kiểu (Style) có trong tài liệu gốc: đoạn chỉ nhận kiểu mới khi kiểu ấy tồn tại */ styles?: Set<string> }
+export interface CmpStats { ins: number; del: number; /** chỗ đổi định dạng chữ, đoạn */ fmt: number }
 
 type Flag = { k: 'ins' | 'del'; author: string; time?: string };
 /** một từ (hoặc ký tự) trong một nút chữ, hoặc một phần tử nguyên khối (ảnh, phương trình, trường…) */
@@ -95,7 +96,8 @@ function similarity(x: string, y: string): number {
 }
 
 class Ctx {
-  stats: CmpStats = { ins: 0, del: 0 };
+  stats: CmpStats = { ins: 0, del: 0, fmt: 0 };
+  who = () => ({ author: this.o.author, time: this.o.time, cls: this.o.cls(this.o.author) });
   constructor(public o: CmpOpts, public doc: Document) {}
   mark(tag: 'ins' | 'del', author?: string, time?: string) {
     const el = this.doc.createElement(tag);
@@ -114,7 +116,7 @@ function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
   const B = rb ? tokens(rb, cx.o.level, { skipDel: !comb, flags: comb }) : [];
   // Kết hợp: chữ đã xóa có theo dõi ở bản sửa vẫn so khớp với bản gốc (để đánh dấu xóa đúng tác giả)
   const ops = lcsOps(A, B, (x, y) => x.t === y.t);
-  type Act = { at: number; n: number; kind: 'wrap'; from: number; to: number; author?: string; time?: string } | { at: number; n: number; kind: 'ins'; toks: Tok[]; author?: string; time?: string };
+  type Act = { at: number; n: number; kind: 'wrap'; from: number; to: number; author?: string; time?: string } | { at: number; n: number; kind: 'fmt'; from: number; to: number; src: Node } | { at: number; n: number; kind: 'ins'; toks: Tok[]; author?: string; time?: string };
   const acts: Act[] = [];
   let pend: Tok[] = []; let pendAu: Flag | undefined; let pendCtx: Node | null = null;
   let nextA = 0;
@@ -123,6 +125,15 @@ function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
     const last = acts[acts.length - 1];
     if (last && last.kind === 'wrap' && last.to === i - 1 && A[i].node === A[last.from].node && !A[i].atom && !A[last.from].atom && last.author === author) { last.to = i; return; }
     acts.push({ at: i, n: acts.length, kind: 'wrap', from: i, to: i, author, time });
+  };
+  // chữ giữ nguyên mà khác định dạng (đậm, màu, cỡ…): ghi dấu đổi định dạng như Word
+  const base = !!rb && ob.tagName === rb.tagName && ob.className === rb.className && ob.getAttribute('data-ps') === rb.getAttribute('data-ps');
+  const kA = new Map<Node, string>(), kB = new Map<Node, string>();
+  const key = (m: Map<Node, string>, n: Node, b: Element) => { let v = m.get(n); if (v === undefined) m.set(n, (v = runKey(n, b, base))); return v; };
+  const addFmt = (i: number, src: Node) => {
+    const last = acts[acts.length - 1];
+    if (last && last.kind === 'fmt' && A[last.from].node === A[i].node && key(kB, last.src, rb!) === key(kB, src, rb!)) { last.to = i; return; }
+    acts.push({ at: i, n: acts.length, kind: 'fmt', from: i, to: i, src });
   };
   for (const op of ops) {
     if (op.k === 'ins') {
@@ -140,13 +151,15 @@ function diffInline(cx: Ctx, ob: Element, rb: Element | null) {
     if (op.k === 'del') { addWrap(op.a); continue; }
     const t = B[op.b];
     if (t.flag?.k === 'del') addWrap(op.a, t.flag.author, t.flag.time);
+    else if (!comb && !t.atom && !A[op.a].atom && key(kA, A[op.a].node, ob) !== key(kB, t.node, rb!) && (t.t.trim() || acts[acts.length - 1]?.kind === 'fmt')) addFmt(op.a, t.node);
   }
   flushIns(A.length);
   if (!acts.length) return;
   // áp dụng từ cuối lên đầu để vị trí phía trước không đổi; cùng vị trí: bọc xóa trước, chèn sau (chèn nằm trước chữ xóa)
   // cùng vị trí: bọc xóa trước; các nhóm chèn xử lý nhóm sau trước (mỗi lần chèn vào cùng một chỗ đứng trước nhóm đã chèn)
-  acts.sort((x, y) => y.at - x.at || (x.kind === y.kind ? y.n - x.n : x.kind === 'wrap' ? -1 : 1));
+  acts.sort((x, y) => y.at - x.at || (x.kind === y.kind ? y.n - x.n : x.kind === 'ins' ? 1 : -1));
   for (const a of acts) {
+    if (a.kind === 'fmt') { const t0 = A[a.from]; if (retype(t0.node as Text, t0.s, A[a.to].e, ob, a.src, rb!, cx.who())) cx.stats.fmt++; continue; }
     if (a.kind === 'wrap') {
       const t0 = A[a.from], t1 = A[a.to];
       const del = cx.mark('del', a.author, a.time);
@@ -225,7 +238,12 @@ function diffBlock(cx: Ctx, ob: Element, rb: Element) {
     return;
   }
   if ((ot === 'UL' || ot === 'OL') && (rt === 'UL' || rt === 'OL')) { diffChildren(cx, ob, rb); return; }
-  if (isPara(ob) && isPara(rb) && !Array.from(ob.children).some((k) => /^(UL|OL|TABLE|P)$/.test(k.tagName))) { diffInline(cx, ob, rb); return; }
+  if (isPara(ob) && isPara(rb) && !Array.from(ob.children).some((k) => /^(UL|OL|TABLE|P)$/.test(k.tagName))) {
+    diffInline(cx, ob, rb);
+    const ps = rb.getAttribute('data-ps');
+    if (cx.o.mode === 'compare' && (!ps || ps === ob.getAttribute('data-ps') || cx.o.styles?.has(ps)) && repara(ob as HTMLElement, rb as HTMLElement, cx.who())) cx.stats.fmt++;
+    return;
+  }
   if (ot === rt && ot === 'DIV' && !ob.matches('.toc, .biblio')) { diffChildren(cx, ob, rb); return; }
   // khác loại (vd. đoạn ↔ bảng): xóa cũ, thêm mới
   const nb = rb.cloneNode(true) as Element; markAllIns(cx, nb); nb.setAttribute('data-cmp-new', '1');
@@ -265,7 +283,10 @@ function diffChildren(cx: Ctx, oc: Element, rc: Element) {
   for (const s of seq) {
     if (s.o && s.r) {
       const same = textSig(s.o) === textSig(s.r) && !(cx.o.mode === 'combine' && s.r.querySelector('ins.tc, del.tc'));
-      if (!same || s.o.tagName === 'TABLE' || /^(UL|OL|DIV)$/.test(s.o.tagName)) diffBlock(cx, s.o, s.r);
+      // đổi định dạng đoạn thay cả thẻ đoạn: giữ chỗ bằng nút mốc để lấy lại khối đang đứng ở đó
+      const mk = s.o.ownerDocument.createComment(''); s.o.before(mk);
+      if (!same || cx.o.mode === 'compare' || s.o.tagName === 'TABLE' || /^(UL|OL|DIV)$/.test(s.o.tagName)) diffBlock(cx, s.o, s.r);
+      s.o = mk.nextElementSibling!; mk.remove();
       outNodes.push(s.o);
       // diffBlock có thể chèn khối mới ngay sau khối gốc
       let nx = s.o.nextElementSibling; while (nx && nx.hasAttribute('data-cmp-new')) { outNodes.push(nx); nx = nx.nextElementSibling; }
@@ -323,7 +344,7 @@ export function compareModels(O: DocxModel, R: DocxModel, o: CmpOpts): { model: 
     }
     return d.innerHTML;
   };
-  const res = compareHtml(prep(O, 'o'), prep(R, 'r'), o);
+  const res = compareHtml(prep(O, 'o'), prep(R, 'r'), { ...o, styles: new Set([...Object.keys(O.fileStyles ?? {}), ...(O.styles ?? []).map((s) => s.id)]) });
   const out = doc.createElement('div'); out.innerHTML = res.html;
   const footnotes: string[] = [];
   out.querySelectorAll('sup.fnref').forEach((s) => { footnotes.push(s.getAttribute('data-fnt') ?? ''); s.removeAttribute('data-fnt'); s.textContent = String(footnotes.length); });

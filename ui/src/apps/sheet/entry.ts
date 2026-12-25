@@ -6,6 +6,7 @@
      10 → 10% (0.1), 0,1 → 10% (0.1).
    Dấu chấm thập phân kiểu cũ (0.25, 1.5, 0.125) vẫn được nhận; dấu chấm trước đúng 3 chữ số là nhóm nghìn (1.250 = 1250). */
 
+import { parseDate } from '../formula';
 import { formatDateCode, isDateCode } from '../numfmt';
 
 export interface Entry { v: string; fmt?: string }
@@ -48,8 +49,21 @@ function readBody(s: string, money = false): { n: number; dec: number; grouped: 
   return null;
 }
 
+/** Ô CHỮ của tệp (t="s"/"str"/"inlineStr") mà nội dung trông như số, ngày, TRUE/FALSE hay mã lỗi: phải giữ là chữ (thêm dấu ' ở đầu),
+ *  nếu không lúc lưu sẽ bị ghi thành số/ngày (cùng phép thử với lúc ghi ô trong xlsx.ts: Number(), parseDate…). Vd. " 1" có dấu cách
+ *  không ngắt ở đầu, "0x1F", ".5", "31/12/2021" gõ dạng chữ. */
+export function textLooksTyped(v: string): boolean {
+  if (v.trim() === '') return false;
+  const n = Number(v);
+  if (!isNaN(n) && isFinite(n)) return true;
+  if (/^(TRUE|FALSE)$/i.test(v) || /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(v)) return true;
+  return parseDate(v) !== null;
+}
+
 /** chữ người dùng gõ → giá trị lưu + định dạng ngụ ý (chỉ đặt khi ô đang Chung) */
 export function parseEntry(text: string, fmt?: string): Entry {
+  // ô dạng Văn bản: số, ngày gõ vào là chữ (giữ số 0 đầu), đánh dấu bằng ' ở đầu
+  if ((fmt === 'text' || fmt === 'c:@') && textLooksTyped(text)) return { v: "'" + text };
   if (fmt === 'text' || fmt === 'c:@' || text === '' || text.startsWith('=') || text.startsWith("'") || text.includes('\n')) return { v: text };
   let s = text.trim();
   if (!s) return { v: text };
@@ -92,6 +106,8 @@ export function parseEntry(text: string, fmt?: string): Entry {
 /** chữ hiện ở thanh công thức/ô đang sửa cho giá trị lưu (như Excel VN): số dùng dấu phẩy thập phân,
     ô phần trăm hiện 25% */
 export function editText(v: string, fmt?: string): string {
+  // ô dạng Văn bản: dấu ' chỉ là cách lưu, không hiện cho người dùng
+  if ((fmt === 'text' || fmt === 'c:@') && v.startsWith("'") && textLooksTyped(v.slice(1))) return v.slice(1);
   if (!v || v.startsWith('=') || !/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(v)) return v;
   const n = Number(v);
   if (!isFinite(n)) return v;

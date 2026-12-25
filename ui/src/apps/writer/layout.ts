@@ -3,7 +3,7 @@
    ngắt trang/section, số trang, số dòng, đổi kiểu chữ
    ===================================================================== */
 
-import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars } from './lineh';
+import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
 
 export const MM = 96 / 25.4; // px trên 1 mm
 export const GAP = 22; // khoảng cách giữa các trang (px)
@@ -850,7 +850,6 @@ function within<T extends HTMLElement = HTMLElement>(root: ParentNode, roots: HT
 }
 /** Đoạn vừa sửa: dòng đơn theo phông của chính chữ trong đoạn như lúc đọc tệp (docx-read) – đổi phông, đặt kiểu có phông khác phông tài liệu
  *  thì chiều cao dòng đổi ngay, không đợi lưu rồi mở lại mới nhảy (đề mục Calibri Light trong tài liệu Times New Roman: thiếu 1,3 px) */
-const LH_OWN = 'calc(var(--lh, 1.25) * var(--lhf))';
 export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOff = false) {
   if (!roots) return;
   const ecs = getComputedStyle(ed), docF = parseFloat(ecs.getPropertyValue('--lhf')) || DEFAULT_LHF, dm = fontVMetrics(ecs.fontFamily);
@@ -1722,6 +1721,7 @@ function preScope(ed: HTMLElement, o: PaginateOpts): HTMLElement[] | null {
 }
 function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: HTMLElement[] | null): number {
   syncFontLines(ed, roots, o.wcOff);
+  if (fontTouched.size) { const l = [...fontTouched].filter((e) => ed.contains(e)); [...fontTouched].forEach((e) => { if (!e.isConnected || ed.contains(e)) fontTouched.delete(e); }); if (l.length) syncFontLines(ed, l); }
   syncCspRules(ed, roots);
   markJustify(ed, roots);
   markBlankNumbered(ed, roots);
@@ -2351,7 +2351,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   const objBottom = (el: HTMLElement): number => {
     if (el.tagName === 'TABLE' || el.classList.contains('brk') || el.classList.contains('cols')) return 0;
     let b = 0; const top = Y0(el);
-    el.querySelectorAll<HTMLElement>('img[data-anc], .wsh[data-anc]').forEach((o) => {
+    // ảnh đặt bao chữ ngay trong P.Office (chưa lưu, chưa có data-anc) cũng tính như ảnh neo đọc từ tệp
+    el.querySelectorAll<HTMLElement>('[data-wrap]:not(table)').forEach((o) => {
       const w = o.dataset.wrap; if (!w || w === 'front' || w === 'behind' || o.parentElement?.closest('.wsh, table')) return;
       const r = natRect(o, z); if (!r.height) return;
       b = Math.max(b, (r.bottom - fr.top) / z - top);
@@ -2849,6 +2850,39 @@ export const BREAK_LABEL: Record<string, string> = {
 };
 /** Tách khối chứa con trỏ và chèn dấu ngắt vào giữa, luôn ở cấp cao nhất */
 /** Chèn dấu ngắt tại con trỏ; trả về phần tử dấu ngắt (false nếu không chèn được) */
+/** Danh sách vừa bị ngắt đôi (trước = a, sau = b): bỏ mục rỗng còn sót hai bên chỗ ngắt, phần sau đánh số tiếp phần trước ở mọi cấp.
+    Trả về khối đứng trước dấu ngắt (danh sách, hoặc đoạn trống khi ngắt ở đầu danh sách). */
+function splitList(a: HTMLElement, b: HTMLElement): HTMLElement {
+  const bare = (li: Element) => !Array.from(li.childNodes).some((n) => (n.nodeType === 1 ? !/^(OL|UL|BR)$/.test((n as Element).tagName) && !(n as Element).matches('.pg-gap') && ((n as Element).matches('img, svg, table, .eq, .kobj, .fld, .tabst') || !!(n as Element).querySelector('img, svg, table, .eq, .kobj, .fld') || !!(n.textContent ?? '').trim()) : !!(n.textContent ?? '').replace(/\u200b/g, '').trim()));
+  const isList = (e: Element | null | undefined): e is HTMLElement => !!e && /^(OL|UL)$/.test(e.tagName);
+  // mục rỗng ở cuối phần trước (con trỏ đứng đầu mục)
+  const chain: HTMLElement[] = []; for (let l: HTMLElement | null = a; l;) { chain.push(l); const k: Element | null = l.lastElementChild, kk: Element | null = k?.lastElementChild ?? null; l = isList(k) ? k : isList(kk) ? kk : null; }
+  const cnt = (l: HTMLElement) => Array.from(l.children).filter((x) => x.tagName === 'LI').length;
+  let atStart = false;
+  const left = chain[chain.length - 1].lastElementChild;
+  if (left?.tagName === 'LI' && bare(left) && !left.querySelector('ol, ul')) { atStart = true; left.remove(); }
+  const base = (l: HTMLElement) => { const v = l.style.getPropertyValue('--start'); return v !== '' ? +v : (parseInt(l.getAttribute('start') ?? '1', 10) || 1) - 1; };
+  const nums = chain.map((l) => (l.tagName === 'OL' ? base(l) + cnt(l) + 1 : 0));
+  // phần sau: mục cha chỉ là vỏ của danh sách con thì bỏ vỏ; đặt số bắt đầu cho từng cấp
+  let l: HTMLElement | null = b, d = 0;
+  while (l) {
+    l.removeAttribute('id'); l.removeAttribute('data-ox');
+    const f: Element | null = l.firstElementChild, sub: Element | null | undefined = f?.tagName === 'LI' ? f.firstElementChild : f;
+    const shell = d < chain.length - 1 && f?.tagName === 'LI' && bare(f) && isList(sub);
+    if (shell) f!.replaceWith(...Array.from(f!.children));
+    if (l.tagName === 'OL' && nums[d]) {
+      if (d === 0) { l.dataset.cont = 'all'; }
+      l.setAttribute('start', String(nums[d])); l.style.setProperty('--start', String(nums[d] - 1));
+    }
+    l = d < chain.length - 1 && isList(l.firstElementChild) ? l.firstElementChild : null; d++;
+  }
+  for (let i = chain.length - 1; i > 0; i--) if (!cnt(chain[i]) && !chain[i].querySelector('li')) chain[i].remove();
+  if (atStart && !a.querySelector('li')) { // ngắt ở ngay đầu danh sách: phần trước không còn mục nào, danh sách giữ nguyên số bắt đầu
+    if (b.tagName === 'OL') { if (a.dataset.cont !== undefined) b.dataset.cont = a.dataset.cont; else delete b.dataset.cont; }
+    const p = document.createElement('p'); p.innerHTML = '<br>'; a.replaceWith(p); return p;
+  }
+  return a;
+}
 export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false {
   const s = window.getSelection();
   if (!s || !s.rangeCount) return false;
@@ -2889,6 +2923,7 @@ export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false 
   // phần sau con trỏ
   r.setEndAfter(block);
   const rest = r.extractContents();
+  if (block.nodeType === 1 && /^(OL|UL)$/.test((block as HTMLElement).tagName) && rest.firstElementChild) block = splitList(block as HTMLElement, rest.firstElementChild as HTMLElement);
   container.insertBefore(brk, block.nextSibling);
   let after = rest.firstChild as HTMLElement | null;
   if (!after || !(after.textContent ?? '').trim()) {

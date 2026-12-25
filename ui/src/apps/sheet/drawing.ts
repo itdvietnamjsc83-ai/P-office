@@ -206,7 +206,8 @@ export function liveChartSpec(spec: ChartSpec, refs: ChartRefs, get: (sheet: str
     const rf = refs.ser[i]; if (!rf) return s;
     const vals = cellsOf(rf.vals, false);
     const nm = rf.name ? cellsOf(rf.name)?.[0] : undefined;
-    return { name: nm || s.name, values: vals && vals.length ? vals.map((v) => +String(v).replace(',', '.') || 0) : s.values };
+    const gaps = vals?.flatMap((v, k) => (v === '' ? [k] : [])) ?? [];
+    return { name: nm || s.name, values: vals && vals.length ? vals.map((v) => +String(v).replace(',', '.') || 0) : s.values, ...(gaps.length ? { gaps } : {}) };
   });
   const out = { ...spec, series, cats: cats && cats.length ? cats : spec.cats };
   if (!out.cats.length) out.cats = (series[0]?.values ?? []).map((_, i) => String(i + 1));

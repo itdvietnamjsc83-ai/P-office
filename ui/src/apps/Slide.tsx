@@ -51,7 +51,7 @@ import { readPptx, type PptxFile } from './slide/pptx-read';
 import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
 import { writePptx } from './slide/pptx-write';
-import { openFile, saveFile, FT, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { openFile, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { addRecent } from '../shell/recent';
 
 /* ---------- định dạng chữ trên trang chiếu ---------- */
@@ -246,7 +246,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
-  const doOpen = async () => { const f = await openFile([FT.pptx, FT.docx, FT.xlsx]); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+  const doOpen = async () => { const f = await openFile(OPEN_TYPES); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
 
   useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: snapshot, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */

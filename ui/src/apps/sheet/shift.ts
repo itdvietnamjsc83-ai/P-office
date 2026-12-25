@@ -5,7 +5,7 @@
      độ rộng/chiều cao) khi chèn/xóa cả hàng hoặc cả cột.
    - shiftBand: dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái, hàng/cột của bảng).
    Hàm chỉ đọc sổ gốc `src` để dò, chỉ ghi vào sổ `b` (bản sao khi ghi) những ô thật sự đổi. */
-import { addr, parseAddr, shiftRefs, shiftRefText, shiftSpan, XL_COLS, XL_ROWS, type RefShift } from '../formula';
+import { addr, parseAddr, shiftRefs, shiftRefText, shiftSpan, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
 import type { Cell, Rect, SheetData } from './model';
 import { tablesOf } from './table-style';
 
@@ -17,6 +17,16 @@ const keep = <T,>(x: T | null): x is T => x !== null;
 export function shiftBookRefs(src: SheetData[], b: SheetData[], si: number, op: Omit<RefShift, 'sheet'>, memo?: Map<string, string>) {
   const tgt = src[si]?.name; if (tgt === undefined) return;
   const o: RefShift = { ...op, sheet: tgt };
+  mapBookRefs(src, b, si, (v, home) => shiftRefs(v, home, o), op.axis, memo);
+}
+/** Cắt – dán: mọi tham chiếu của sổ tới vùng chuyển đi được đổi theo (đọc `src`, ghi `b`) */
+export const moveBookRefs = (src: SheetData[], b: SheetData[], si: number, mv: MoveOp) => mapBookRefs(src, b, si, (v, home) => moveRefs(v, home, mv));
+export function moveDefs(defs: Record<string, string>, mv: MoveOp): Record<string, string> {
+  let out: Record<string, string> | undefined;
+  for (const [k, d] of Object.entries(defs)) { const nd = moveRefs('=' + d.replace(/^=/, ''), '', mv).slice(1); if (nd !== d.replace(/^=/, '')) (out ??= { ...defs })[k] = nd; }
+  return out ?? defs;
+}
+function mapBookRefs(src: SheetData[], b: SheetData[], si: number, map: (f: string, home: string) => string, axis?: 'row' | 'col', memo?: Map<string, string>) {
   src.forEach((S0, k) => {
     const home = S0.name, local = k === si;
     let S: SheetData | null = null;
@@ -24,20 +34,20 @@ export function shiftBookRefs(src: SheetData[], b: SheetData[], si: number, op: 
     for (const a in S0.cells) {
       const v = memo?.get(k + '!' + a) ?? S0.cells[a].v;
       if (!v || v.charCodeAt(0) !== 61 /* = */ || (!local && !v.includes('!'))) continue;
-      const nv = shiftRefs(v, home, o);
+      const nv = map(v, home);
       if (nv !== v) { sheetOf().cells[a] = { ...S0.cells[a], v: nv }; memo?.set(k + '!' + a, nv); }
     }
-    const fx = (f?: string) => (f && f.startsWith('=') ? shiftRefs(f, home, o) : f);
+    const fx = (f?: string) => (f && f.startsWith('=') ? map(f, home) : f);
     if (S0.cf?.some((x) => [x.formula, x.a, x.b].some((f) => f && f.startsWith('=') && fx(f) !== f))) {
       sheetOf().cf = sheetOf().cf!.map((x) => ({ ...x, ...(x.formula ? { formula: fx(x.formula) } : {}), ...(x.a ? { a: fx(x.a) } : {}), ...(x.b ? { b: fx(x.b) } : {}) }));
     }
-    const tx = (t?: string) => (t ? shiftRefText(t, home, o) : t);
+    const tx = (t?: string) => (t ? map('=' + t.replace(/^=/, ''), home).slice(1) : t);
     if (S0.valid?.some((x) => tx(x.f1) !== x.f1 || tx(x.f2) !== x.f2)) sheetOf().valid = sheetOf().valid!.map((x) => ({ ...x, ...(x.f1 ? { f1: tx(x.f1) } : {}), ...(x.f2 ? { f2: tx(x.f2) } : {}) }));
     if (S0.pivots?.some((p) => tx(p.src) !== p.src)) sheetOf().pivots = sheetOf().pivots!.map((p) => ({ ...p, src: tx(p.src) ?? p.src }));
     if (S0.sparks?.some((g) => g.items.some((x) => tx(x.src) !== x.src))) sheetOf().sparks = sheetOf().sparks!.map((g) => ({ ...g, items: g.items.map((x) => ({ ...x, src: tx(x.src) ?? x.src })) }));
     if (S0.charts?.some((c) => c.refs && JSON.stringify(c.refs) !== JSON.stringify(chartRefs(c.refs, tx)))) sheetOf().charts = sheetOf().charts!.map((c) => (c.refs ? { ...c, refs: chartRefs(c.refs, tx) } : c));
     if (local) {
-      const st = S0.setup, pa = tx(st.printArea), tr = op.axis === 'row' ? tx(st.titleRows) : st.titleRows, tc = op.axis === 'col' ? tx(st.titleCols) : st.titleCols;
+      const st = S0.setup, pa = tx(st.printArea), tr = axis === 'row' ? tx(st.titleRows) : st.titleRows, tc = axis === 'col' ? tx(st.titleCols) : st.titleCols;
       if (pa !== st.printArea || tr !== st.titleRows || tc !== st.titleCols) sheetOf().setup = { ...st, printArea: pa ?? '', titleRows: tr ?? '', ...(tc !== undefined ? { titleCols: tc } : {}) };
     }
   });

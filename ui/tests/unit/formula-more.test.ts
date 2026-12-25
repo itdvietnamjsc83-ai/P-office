@@ -1,0 +1,156 @@
+// Hàm bổ sung của Sheet (formula-more.ts, OFFSET, INDIRECT) và so sánh số 15 chữ số: giá trị đối chiếu lấy từ LibreOffice Calc,
+// riêng OFFSET có chiều cao âm lấy theo Excel (LibreOffice không nhận)
+import { describe, expect, it } from 'vitest';
+import { FN_CATALOG, FN_NAMES, getValue, inheritFmt, type Book } from '../../src/apps/formula';
+import { csvToSheet } from '../../src/apps/sheet/csv';
+import { editText, parseEntry } from '../../src/apps/sheet/entry';
+
+const D: Record<string, string> = {"A1": "3", "A2": "8", "A3": "15", "A4": "-4", "A5": "2.5", "B1": "10", "B2": "21", "B3": "33", "B4": "2", "B5": "9", "C1": "-1000", "C2": "300", "C3": "420", "C4": "-50", "C5": "680", "E1": "B3", "E2": "chữ", "E3": "TRUE", "G1": "=DATE(2024,1,1)", "G2": "=DATE(2024,3,1)", "G3": "=DATE(2024,10,30)", "G4": "=DATE(2025,2,15)", "G5": "=DATE(2025,4,1)", "H1": "=0.1+0.2", "H2": "5"};
+const CASES: [string, number | string | boolean][] = [
+  ["OFFSET(A1,2,1)", 33],
+  ["SUM(OFFSET(A1,0,0,3,2))", 90],
+  ["SUM(OFFSET(B5,0,0,-3,1))", 44],
+  ["SUM(OFFSET(A1:B2,1,0))", 77],
+  ["INDIRECT(E1)", 33],
+  ["INDIRECT(\"A\"&2)", 8],
+  ["SUM(INDIRECT(\"A1:B3\"))", 90],
+  ["INDIRECT(\"S1!B2\")", 21],
+  ["INDIRECT(\"R3C2\",FALSE)", 33],
+  ["SUM(OFFSET(INDIRECT(\"A1\"),1,0,2,1))", 23],
+  ["AVERAGE(OFFSET(A1,0,0,COUNT(A1:A5),1))", 4.9],
+  ["IFERROR(INDIRECT(\"khong co\"),\"ref\")", "ref"],
+  ["IFERROR(OFFSET(A1,-1,0),\"ref\")", "ref"],
+  ["SIN(1)", 0.8414709848],
+  ["COS(1)", 0.5403023059],
+  ["TAN(1)", 1.557407725],
+  ["ASIN(0.5)", 0.5235987756],
+  ["ACOS(0.5)", 1.047197551],
+  ["ATAN(2)", 1.107148718],
+  ["ATAN2(1,2)", 1.107148718],
+  ["SINH(1)", 1.175201194],
+  ["COSH(1)", 1.543080635],
+  ["TANH(1)", 0.761594156],
+  ["DEGREES(PI())", 180],
+  ["RADIANS(180)", 3.141592654],
+  ["EVEN(1.5)", 2],
+  ["EVEN(-1)", -2],
+  ["EVEN(3)", 4],
+  ["EVEN(0)", 0],
+  ["ODD(1.5)", 3],
+  ["ODD(-2)", -3],
+  ["ODD(0)", 1],
+  ["ODD(2)", 3],
+  ["ISEVEN(4)", true],
+  ["ISODD(-3)", true],
+  ["GCD(24,36,60)", 12],
+  ["LCM(4,6,10)", 60],
+  ["FACT(5)", 120],
+  ["FACT(0)", 1],
+  ["COMBIN(52,5)", 2598960],
+  ["PERMUT(10,3)", 720],
+  ["QUOTIENT(-10,3)", -3],
+  ["SUMSQ(3,4)", 25],
+  ["CEILING.MATH(-5.5,2)", -4],
+  ["CEILING.MATH(-5.5,2,1)", -6],
+  ["FLOOR.MATH(-5.5,2)", -6],
+  ["FLOOR.MATH(6.3)", 6],
+  ["ROMAN(1994)", "MCMXCIV"],
+  ["BASE(255,16,4)", "00FF"],
+  ["DECIMAL(\"FF\",16)", 255],
+  ["DEC2BIN(9,8)", "00001001"],
+  ["DEC2BIN(-3)", "1111111101"],
+  ["BIN2DEC(\"1111111101\")", -3],
+  ["DEC2HEX(255)", "FF"],
+  ["HEX2DEC(\"FFFFFFFF5B\")", -165],
+  ["GEOMEAN(4,5,8,7)", 5.785015217],
+  ["HARMEAN(4,5,8,7)", 5.572139303],
+  ["MAXA(A1:A5)", 15],
+  ["MINA(A1:A5)", -4],
+  ["AVEDEV(A1:A5)", 5.28],
+  ["DEVSQ(A1:A5)", 200.2],
+  ["RANK.AVG(8,A1:A5)", 2],
+  ["PERCENTRANK(A1:A5,8)", 0.75],
+  ["PERCENTRANK(A1:A5,5)", 0.6],
+  ["PERCENTILE.EXC(A1:A5,0.3)", 1.2],
+  ["SLOPE(B1:B5,A1:A5)", 1.698301698],
+  ["INTERCEPT(B1:B5,A1:A5)", 6.678321678],
+  ["RSQ(B1:B5,A1:A5)", 0.9786823346],
+  ["FORECAST(20,B1:B5,A1:A5)", 40.64435564],
+  ["N(E3)", 1],
+  ["N(E2)", 0],
+  ["T(E2)", "chữ"],
+  ["T(A1)", ""],
+  ["ISNONTEXT(A1)", true],
+  ["UNICHAR(7845)", "ấ"],
+  ["UNICODE(\"ấ\")", 7845],
+  ["ADDRESS(3,28)", "$AB$3"],
+  ["ADDRESS(3,28,4)", "AB3"],
+  ["ADDRESS(3,2,1,TRUE,\"Tháng 1\")", "'Tháng 1'!$B$3"],
+  ["SECOND(TIME(1,2,33))", 33],
+  ["DAYS360(DATE(2024,1,31),DATE(2024,3,31))", 60],
+  ["DAYS360(DATE(2024,1,31),DATE(2024,3,31),TRUE)", 60],
+  ["DAYS360(DATE(2023,2,28),DATE(2024,2,29))", 359],
+  ["YEARFRAC(DATE(2024,1,15),DATE(2025,7,30))", 1.541666667],
+  ["YEARFRAC(DATE(2024,1,15),DATE(2024,7,30),1)", 0.5382513661],
+  ["YEARFRAC(DATE(2022,1,15),DATE(2025,7,30),1)", 3.537303217],
+  ["YEARFRAC(DATE(2024,1,15),DATE(2025,7,30),2)", 1.561111111],
+  ["YEARFRAC(DATE(2024,1,15),DATE(2025,7,30),3)", 1.539726027],
+  ["YEARFRAC(DATE(2024,1,15),DATE(2025,7,30),4)", 1.541666667],
+  ["ISOWEEKNUM(DATE(2026,12,25))", 52],
+  ["ISOWEEKNUM(DATE(2027,1,1))", 53],
+  ["ISOWEEKNUM(DATE(2024,12,30))", 1],
+  ["IPMT(0.01,1,24,100000)", -1000],
+  ["IPMT(0.01,5,24,100000,0,1)", -841.0562736],
+  ["IPMT(0.01,1,24,100000,0,1)", 0],
+  ["PPMT(0.01,5,24,100000)", -3857.880386],
+  ["PPMT(0.01,5,24,100000,1000,1)", -3857.880386],
+  ["CUMIPMT(0.01,24,100000,1,12,0)", -9469.72435],
+  ["CUMPRINC(0.01,24,100000,1,12,0)", -47018.44232],
+  ["CUMIPMT(0.01,24,100000,1,12,1)", -8385.865693],
+  ["EFFECT(0.12,12)", 0.1268250301],
+  ["NOMINAL(0.1268,12)", 0.1199775647],
+  ["SLN(10000,1000,5)", 1800],
+  ["SYD(10000,1000,5,2)", 2400],
+  ["DB(10000,1000,5,2)", 2328.39],
+  ["DB(10000,1000,5,1,6)", 1845],
+  ["DB(10000,1000,5,6,6)", 238.5271246],
+  ["DDB(10000,1000,5,4)", 864],
+  ["DDB(10000,1000,5,2,1.5)", 2100],
+  ["MIRR(C1:C5,0.1,0.12)", 0.1192612293],
+  ["XNPV(0.09,C1:C5,G1:G5)", 251.9995613],
+  ["XIRR(C1:C5,G1:G5)", 0.4238683773],
+  ["0.1+0.2=0.3", true],
+  ["0.5-0.4-0.1", 0],
+  ["1-0.9=0.1", true],
+  ["COUNTIF(H1:H2,0.3)", 1],
+  ["IF(1.1-1>0.1,\"lớn\",\"không\")", "không"],
+  ["MATCH(0.3,H1:H2,0)", 1],
+  ["PMT(0.08/12,10,10000)", -1037.032089],
+  ["PV(0.08/12,240,500)", -59777.14585],
+  ["FV(0.06/12,10,-200,-500,1)", 2581.403374],
+  ["NPV(0.1,C2:C5)", 1046.71812],
+  ["IRR(C1:C5)", 0.1196684316],
+  ["RATE(48,-200,8000)", 0.007701472488],
+  ["NPER(0.01,-100,1000)", 10.58864446],
+];
+const book = (d: Record<string, string>): Book => ({ names: ['S1'], raw: (_s, a) => d[a] ?? '', formulas: () => Object.keys(d).filter((a) => d[a].startsWith('=')) });
+const calc = (f: string) => { try { return getValue(book({ ...D, M1: '=' + f }), 0, 'M1'); } catch (e) { return (e as Error).message; } };
+
+describe('hàm bổ sung', () => {
+  it.each(CASES)('%s', (f, want) => { const v = calc(f); if (typeof want === 'number') expect(Math.abs(Number(v) - want)).toBeLessThanOrEqual(Math.abs(want) * 1e-7 + 1e-9); else expect(v).toBe(want); });
+  it('TEXT nhận cả mã viết kiểu Việt Nam lẫn kiểu Mỹ', () => {
+    for (const [c, want] of [['#,##0', '1.000.000'], ['#.##0', '1.000.000'], ['0,00', '1000000,00'], ['#,##0.00', '1.000.000,00'], ['#.##0,00', '1.000.000,00']]) expect(calc(`TEXT(1000000,"${c}")`)).toBe(want);
+  });
+  it('mọi hàm trong danh mục đều tính được', () => { for (const [n] of FN_CATALOG) expect(FN_NAMES.has(n), n).toBe(true); });
+});
+
+describe('ô dạng Văn bản và định dạng kế thừa', () => {
+  it('số 0 đầu gõ vào ô Văn bản là chữ, thanh công thức không hiện dấu nháy', () => {
+    expect(parseEntry('0901234567', 'text').v).toBe("'0901234567"); expect(editText("'0901234567", 'text')).toBe('0901234567'); expect(editText("'0901", undefined)).toBe("'0901"); expect(parseEntry('Hà Nội', 'text').v).toBe('Hà Nội');
+    const s = csvToSheet(new TextEncoder().encode('Mã,SĐT\n007,0901234567\n').buffer as ArrayBuffer, 'a.csv'); expect(s.cells.A2.v).toBe("'007");
+  });
+  it('ô nằm trong YEAR, LEN… không truyền định dạng ngày', () => {
+    const b = book({ C2: '46000', D2: '5' }), f = (_: number, a: string) => (a === 'C2' ? 'date' : undefined);
+    expect(inheritFmt(b, 0, '=D2*2+YEAR(C2)', f)).toBeUndefined(); expect(inheritFmt(b, 0, '=C2+LEN(D2)', f)).toBe('date');
+  });
+});

@@ -98,7 +98,7 @@ export class DocHistory {
   onStep: ((before: string[], after: string[], nodes: Node[]) => boolean) | null = null;
 
   /** aux: phần của tài liệu nằm ngoài vùng soạn thảo (kiểu, đầu/chân trang) – đổi thì thay cả đối tượng, so theo tham chiếu */
-  constructor(private getRoots: () => (HTMLElement | null)[], private aux: { get: () => readonly unknown[]; set: (v: readonly unknown[]) => void } = { get: () => [], set: () => undefined }, private limit = 100) {
+  constructor(private getRoots: () => (HTMLElement | null)[], private aux: { get: () => readonly unknown[]; set: (v: readonly unknown[]) => void; pre?: (v: readonly unknown[]) => void } = { get: () => [], set: () => undefined }, private limit = 100) {
     this.mo = new MutationObserver((recs) => this.dirty(recs));
   }
   get canUndo() { return this.past.length > 0 || this.pending; }
@@ -112,7 +112,8 @@ export class DocHistory {
     this.watched = roots;
     for (const r of roots) if (r) this.mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true });
     if (!this.cur) this.cur = this.snap();
-    else { const s = this.snap(); if (!this.same(s, this.cur)) { this.cur = s; } }
+    // bật/tắt dạng xem chỉ gỡ vùng soạn thì lấy trạng thái mới làm mốc; lệnh đang thêm hoặc bỏ trang bìa (aux đổi) thì để lệnh đó chốt thành bước Hoàn tác
+    else { const s = this.snap(), cur = this.cur; if (!this.same(s, cur) && !s.aux.some((v, i) => v !== cur.aux[i])) this.cur = s; }
   }
   detach() { this.mo.disconnect(); this.watched = []; clearTimeout(this.timer); }
 
@@ -251,11 +252,17 @@ export class DocHistory {
   }
   /** Phần ngoài vùng soạn thảo vừa đổi mà chưa thành bước nào → chốt */
   commitAux() { if (this.cur && !this.restoring && this.aux.get().some((v, i) => v !== this.cur!.aux[i])) this.commit(); }
+  /** Chạy phần đầu của một lệnh (vẽ lại giao diện) mà chưa chốt bước nào */
+  hold(f: () => void) { this.commit(); this.restoring = true; try { f(); } finally { this.restoring = false; } }
   private kind = '';
+  private dragDel = false;
   private word = false;
   /** Trước khi gõ cụm chữ mới: chốt thay đổi chưa ghi và nhớ vị trí bắt đầu gõ. Gõ chữ và xóa chữ là hai cụm riêng như Word. */
   beforeTyping(inputType = '') {
     if (this.restoring) return;
+    if (inputType === 'insertFromDrop' && this.dragDel) { this.dragDel = false; return; } // kéo thả = xóa chỗ cũ + chèn chỗ mới: một bước
+    this.dragDel = inputType === 'deleteByDrag';
+    if (this.dragDel) { this.commit(); if (this.cur) this.cur.sel = this.getSel() ?? this.cur.sel; this.kind = 'drag'; return; }
     const kind = inputType.startsWith('delete') ? 'del' : 'ins';
     if (this.pending && kind === this.kind) return;
     if (this.pending && this.composing) return;
@@ -291,9 +298,10 @@ export class DocHistory {
 
   /* ---------- hoàn tác / làm lại ---------- */
   private apply(s: Snap) {
-    const roots = this.getRoots();
     this.restoring = true;
     try {
+      this.aux.pre?.(s.aux);
+      const roots = this.getRoots();
       roots.forEach((root, ri) => {
         if (!root) return;
         const want = s.roots[ri] ?? [];

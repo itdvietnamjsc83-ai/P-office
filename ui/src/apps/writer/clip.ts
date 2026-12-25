@@ -2,13 +2,14 @@
    trống chia trang…) vào nội dung; dán xong chữ mang theo khoảng trống cũ và không còn theo kiểu. Ở đây bộ nhớ tạm có hai bản:
    – bản riêng (MIME CLIP_MIME): đúng nội dung tài liệu, kèm kiểu và chú thích đang dùng → dán trong P.Office;
    – bản HTML thường: định dạng ghi thẳng vào từng đoạn, số đề mục thành chữ → dán sang Word, thư điện tử, trang web. */
+import type { Look } from './paste-mode';
 import { cleanClone } from './history';
 import { hasRels } from './objs-carry';
 import { effective, type StyleDef } from './styles';
 import { NUM_LIB, type NumFmt } from './textfmt';
 
 export const CLIP_MIME = 'application/x-poffice-writer';
-export interface WriterClip { v: 1; doc: string; html: string; mark: boolean; styles: StyleDef[]; notes: string[]; cells?: boolean; objs?: Record<string, string>; fmts?: NumFmt[] }
+export interface WriterClip { v: 1; doc: string; html: string; mark: boolean; styles: StyleDef[]; notes: string[]; cells?: boolean; objs?: Record<string, string>; fmts?: NumFmt[]; looks?: Record<string, Look> }
 /** Gói tệp của tài liệu vừa chép (cùng cửa sổ): để ảnh, đối tượng nhúng dán sang tài liệu khác giữ nguyên bản gốc */
 let source: { doc: string; pack: (k: string) => Uint8Array | undefined } | null = null;
 export interface DocObjs { keep?: Uint8Array; objs?: Record<string, string>; xsrc?: Record<string, Uint8Array>; numFmts?: NumFmt[] }
@@ -83,6 +84,13 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
     box.append(...nodes);
   } else for (const k of Array.from(ca.childNodes)) { const x = copy(k); if (x) box.appendChild(x); }
   if (!box.childNodes.length) return null;
+  // bôi đen từ đầu đoạn (kèm dấu đoạn): dấu trang đứng trước chữ đầu tiên thuộc phần được chọn
+  const a0 = one ? null : el(r.startContainer).closest<HTMLElement>(PARA);
+  if (a0 && root.contains(a0)) {
+    const pre = document.createRange(); pre.setStart(a0, 0); pre.setEnd(r.startContainer, r.startOffset);
+    const first = box.querySelector<HTMLElement>(PARA);
+    if (first && first.tagName === a0.tagName && !pre.toString().replace(/\u200b/g, '')) first.prepend(...Array.from(a0.querySelectorAll<HTMLElement>(':scope > a.bm')).filter((x) => pre.intersectsNode(x) && !r.intersectsNode(x)).map((x) => x.cloneNode(true)));
+  }
   // vùng chọn dừng ở đầu đoạn kế tiếp: đã gồm dấu đoạn của đoạn trước
   let mark = false;
   if (!one) {
@@ -122,13 +130,13 @@ export function packClip(html: string, all: StyleDef[], notes: string[], doc: st
   return { v: 1, doc, html, mark: !!x.mark, ...(x.cells ? { cells: true } : {}), styles: [...need.values()], notes, objs, fmts: (d.numFmts ?? []).filter((f) => nf.has(f.id)) };
 }
 
-export interface ClipIn { html: string; mark: boolean; cells: boolean; notes: string[]; styles: StyleDef[]; objs: Record<string, string>; xsrc: Record<string, Uint8Array>; fmts: NumFmt[] }
+export interface ClipIn { html: string; mark: boolean; cells: boolean; notes: string[]; styles: StyleDef[]; objs: Record<string, string>; xsrc: Record<string, Uint8Array>; fmts: NumFmt[]; same: boolean; looks: Record<string, Look> }
 /** Đọc bản riêng để dán vào tài liệu doc. Dán sang tài liệu khác: gỡ những gì trỏ về tài liệu nguồn, trả về kiểu và đối tượng phải mang theo */
 export function readClip(raw: string, doc: string, ed: HTMLElement, all: StyleDef[], file: Record<string, string> = {}): ClipIn | null {
   let c: WriterClip; try { c = JSON.parse(raw) as WriterClip; } catch { return null; }
   if (c?.v !== 1 || typeof c.html !== 'string') return null;
   const same = c.doc === doc, t = document.createElement('template'); t.innerHTML = c.html;
-  const notes = Array.isArray(c.notes) ? c.notes : [], got: ClipIn = { html: '', mark: !!c.mark, cells: !!c.cells, notes, styles: [], objs: {}, xsrc: {}, fmts: [] };
+  const notes = Array.isArray(c.notes) ? c.notes : [], got: ClipIn = { html: '', mark: !!c.mark, cells: !!c.cells, notes, styles: [], objs: {}, xsrc: {}, fmts: [], same, looks: {} };
   t.content.querySelectorAll('script, style, iframe, object, embed, link, meta, base, form').forEach((e) => e.remove());
   // kiểu: tài liệu đích đã có kiểu cùng mã hoặc cùng tên thì theo kiểu của tài liệu đích, như Word
   const ren = new Map<string, string>(), names = new Map([...Object.entries(file).map(([id, n]) => [n.toLowerCase(), id] as const), ...all.map((y) => [y.name.toLowerCase(), y.id] as const)]);
@@ -167,6 +175,7 @@ export function readClip(raw: string, doc: string, ed: HTMLElement, all: StyleDe
     if (e.id && ed.querySelector(`[id="${e.id.replace(/["\\]/g, '\\$&')}"]`)) { if (e.matches('a.bm')) e.remove(); else e.removeAttribute('id'); } // dấu trang ở lại với bản gốc
     if (e.matches('sup.fnref')) e.setAttribute('data-new', '1');
   });
+  for (const [k, v] of Object.entries(c.looks ?? {})) got.looks[ren.get(k) ?? k] = v;
   got.html = t.innerHTML;
   return got;
 }

@@ -2,10 +2,12 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { Protect } from './protect';
 import type { BibSource, BibStyle } from './biblio';
 import type { HeadNumSpec } from './textfmt';
 import type { StyleDef as UserStyle } from './styles';
 import type { PageBorder } from './borders';
+import type { Watermark } from './design';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 
@@ -26,6 +28,8 @@ export interface DocxModel {
   footnotes: string[];
   numFmts?: NumFmt[]; // kiểu đánh số tùy chỉnh (data-nf)
   track?: boolean;
+  /** Hạn chế chỉnh sửa (w:documentProtection) + thẻ gốc lúc mở (giữ mã băm mật khẩu) – writer/protect.ts */
+  protect?: Protect; protectOrig?: string;
   title?: string;
   /** Phần giữ nguyên khi lưu lại tệp đã mở */
   keep?: Uint8Array;
@@ -44,6 +48,8 @@ export interface DocxModel {
   /** Viền trang section cuối (w:pgBorders) và viền trang bìa của P.Office */
   pageBorder?: PageBorder | null;
   coverBorder?: PageBorder | null;
+  /** Tab Thiết kế: hình mờ, màu trang (watermark.ts), sáu màu nhấn và cặp phông của chủ đề (design-apply.ts); …Orig = lúc mở tệp */
+  watermark?: Watermark | null; wmOrig?: Watermark | null; pageColor?: string | null; accents?: string[]; accentsOrig?: string[]; themeFonts?: { head: string; body: string };
   pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
   /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
   headNum?: HeadNumSpec | null;

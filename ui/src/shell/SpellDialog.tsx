@@ -23,7 +23,9 @@ export function SpellDialog(p: {
     return out;
   }, [p.segments, dict, ignored, skip]);
   const cur = items[0];
-  const sugg = useMemo(() => (cur ? suggest(cur.m.word) : []), [cur?.m.word]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** số lần mỗi từ xuất hiện trong tài liệu: gợi ý ưu tiên từ người viết đang dùng */
+  const freq = useMemo(() => { const m = new Map<string, number>(); for (const s of p.segments) for (const w of s.text.toLowerCase().match(/\p{L}+/gu) ?? []) m.set(w, (m.get(w) ?? 0) + 1); return m; }, [p.segments]);
+  const sugg = useMemo(() => (cur ? suggest(cur.m.word, 6, freq) : []), [cur?.m.word]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCustom(sugg[0] ?? ''); }, [sugg]);
   const replace = (to: string, all = false) => {
     if (!cur || !to) return;

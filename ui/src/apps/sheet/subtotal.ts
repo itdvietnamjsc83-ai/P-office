@@ -94,7 +94,9 @@ export function planSubtotal(s: SheetData, x: Rect, o: SubOpts, keyOf: (r: numbe
   }
   // hàng tổng chung: dưới cùng (trước các hàng tổng chung cũ) hoặc trên cùng (sau các hàng tổng chung cũ)
   const origAt = (it: Item) => ('orig' in it ? it.orig : -1);
-  if (o.below) {
+  const hasGrand = [...subs].some((r) => isGrand(r) && o.cols.every((c) => c === o.by || new RegExp(`^=\\s*SUBTOTAL\\s*\\(\\s*${o.code}\\s*,`, 'i').test(s.cells[addr(r, c)]?.v ?? '')));
+  if (hasGrand) { /* đã có hàng tổng chung cùng hàm, cùng cột: không thêm hàng thứ hai */ }
+  else if (o.below) {
     let p = seq.length; while (p > 0 && subs.has(origAt(seq[p - 1])) && isGrand(origAt(seq[p - 1]))) p--;
     seq.splice(p, 0, { kind: 'grand', key: '', from: -1, to: -1 });
   } else {
@@ -128,6 +130,15 @@ export function planSubtotal(s: SheetData, x: Rect, o: SubOpts, keyOf: (r: numbe
 /** Ghi nội dung các hàng tổng mới (sau khi đã chèn hàng): nhãn ở cột nhóm, =SUBTOTAL ở các cột chọn, chữ đậm như Excel */
 export function fillSubtotals(s: SheetData, x: Rect, o: SubOpts, plan: SubPlan) {
   const fn = SUB_FNS.find((f) => f.code === o.code) ?? SUB_FNS[0];
+  // tổng phụ cũ (mức ngoài): hàng tổng mới chèn sát hàng tổng cũ nằm ngoài vùng đang cộng → nới vùng tới sát hàng tổng để giữ đúng cấp lồng nhau
+  const fresh = new Set(plan.inserts.map((i) => i.at));
+  for (const r of subtotalRows(s, { ...x, r1: plan.r1 })) if (!fresh.has(r)) for (let c = x.c0; c <= x.c1; c++) {
+    const cell = s.cells[addr(r, c)], rg = sumRange(cell?.v); if (!cell || !rg || !SUB_RE.test(cell.v)) continue;
+    let [a, b] = rg;
+    if (o.below) while (b + 1 < r && fresh.has(b + 1)) b++; else while (a - 1 > r && fresh.has(a - 1)) a--;
+    if (a === rg[0] && b === rg[1]) continue;
+    const col = colName(c); s.cells[addr(r, c)] = { ...cell, v: cell.v.replace(/\$?[A-Z]{1,3}\$?\d+\s*:\s*\$?[A-Z]{1,3}\$?\d+/i, `${col}${a + 1}:${col}${b + 1}`) };
+  }
   for (const ins of plan.inserts) {
     const lab = addr(ins.at, o.by);
     s.cells[lab] = { ...(s.cells[lab] ?? {}), v: ins.kind === 'grand' ? fn.grand : `${fn.name} ${ins.key}`.trim(), s: { ...(s.cells[lab]?.s ?? {}), b: true } };

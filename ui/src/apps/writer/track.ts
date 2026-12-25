@@ -473,6 +473,9 @@ export function plainDelete(r: Range, root: HTMLElement): boolean {
   const own = (b: HTMLElement, n: Node) => inlineKids(b).some((k) => k === n || k.contains(n)) || n === b;
   if (!own(a, r.startContainer) || !own(z, r.endContainer)) return false;
   const eo = r.endContainer, ez = r.endOffset, ka = inlineKids(a), kz = inlineKids(z);
+  // đoạn đầu bị xóa trọn: dấu trang của nó đi theo chữ (cắt rồi dán chỗ khác thì liên kết, tham chiếu vẫn tới đúng chỗ), không dính sang đoạn sau
+  const pre = document.createRange(); pre.setStart(a, 0); pre.setEnd(r.startContainer, r.startOffset);
+  if (!pre.toString().replace(/\u200b/g, '') && !pre.cloneContents().querySelector('img, svg, table, .eq, .kobj, .fld')) a.querySelectorAll(':scope > a.bm').forEach((x) => { if (!r.startContainer.contains(x) || r.startContainer === a) x.remove(); });
   // giữa hai đoạn: đoạn, bảng, ngắt trang nằm trọn trong vùng
   const mid = document.createRange(); mid.setStartAfter(a); mid.setEndBefore(z); mid.deleteContents();
   const q = document.createRange();

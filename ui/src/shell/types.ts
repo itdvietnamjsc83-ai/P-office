@@ -15,6 +15,8 @@ export interface Cmd {
   shortcut?: string;
   active?: boolean;
   disabled?: boolean;
+  /** khóa cả mũi tên mở menu của nút tách (tài liệu đang hạn chế chỉnh sửa) */
+  lock?: boolean;
   onClick?: () => void;
   /** bấm đúp (vd. Chép định dạng hàng loạt) */
   onDoubleClick?: () => void;

@@ -191,20 +191,26 @@ export function docFields(root: ParentNode | null): string[] {
   root?.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => { const n = e.dataset.mf!; if (!out.includes(n)) out.push(n); });
   return out;
 }
+/** Đặt chữ cho trường; ô nhiều dòng (Alt+Enter) xuống dòng đúng như lúc trộn */
+function putField(e: HTMLElement, v: string) {
+  const lines = v.split(/\r?\n/);
+  if (lines.length < 2) { e.textContent = v; return; }
+  e.replaceChildren(...lines.flatMap((l, i) => [...(i ? [e.ownerDocument.createElement('br')] : []), e.ownerDocument.createTextNode(l)]));
+}
 /** Xem trước: trường hiện giá trị bản ghi; null = trả lại «Tên». Không phải bước Hoàn tác (history chuẩn hóa lại «Tên»). */
 export function applyPreview(root: ParentNode | null, d: MMData | null, row: number | null): boolean {
   let changed = false;
   root?.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => {
     const n = e.dataset.mf!;
     const want = d && row !== null ? (d.fields.includes(n) ? valueOf(d, row, n) : `«${n}»`) : `«${n}»`;
-    if (e.textContent !== want) { e.textContent = want; changed = true; }
+    if (e.dataset.mfv !== undefined ? e.dataset.mfv !== want || !e.classList.contains('mf-pv') : e.textContent !== want) { putField(e, want); if (/\n/.test(want)) e.dataset.mfv = want; else delete e.dataset.mfv; changed = true; }
     e.classList.toggle('mf-pv', !!(d && row !== null));
   });
   return changed;
 }
 /** Chuẩn hóa trường trộn về «Tên» (bản chụp Hoàn tác, lưu tệp) */
 export function normalizeFields(root: ParentNode): void {
-  root.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => { const t = `«${e.dataset.mf}»`; if (e.textContent !== t) e.textContent = t; e.classList.remove('mf-pv'); });
+  root.querySelectorAll<HTMLElement>('.mf[data-mf]').forEach((e) => { const t = `«${e.dataset.mf}»`; if (e.textContent !== t) e.textContent = t; delete e.dataset.mfv; e.classList.remove('mf-pv'); });
 }
 
 const SEC_BRK = '<div class="brk" data-brk="sec-next" contenteditable="false"><span>Ngắt section</span></div>';

@@ -202,8 +202,24 @@ export function ensureFloating(el: HTMLElement, z: number) {
   if (!isFloating(el)) setWrap(el, 'front', z);
 }
 
-/** Đặt nhanh vị trí theo lưới 3×3 trong vùng lề của trang đang chứa đối tượng. */
+/** Ảnh đang có chữ bao quanh: căn/đặt chỗ mà vẫn giữ chữ bao quanh như Word (không đổi thành ảnh nổi che chữ). Chữ chỉ bao được khi ảnh
+ *  sát lề trái hoặc phải, nên căn giữa dùng kiểu chữ ở trên và dưới. y: đỉnh mong muốn (tọa độ vùng chữ), bỏ trống = giữ độ cao đang có */
+function placeWrapped(el: HTMLElement, col: 'l' | 'c' | 'r', g: Geo, y?: number) {
+  const b = boxOf(el, g.zoom), ed = edOf(el), y1 = y ?? b.y, a = areaOf(g, pageAt(g, y1 + 1), ed.clientWidth);
+  const cur = wrapOf(el), side = col === 'r' ? 'right' : 'left';
+  const own = el.closest<HTMLElement>(BLK), t = y === undefined && own ? { blk: own, top: (own.getBoundingClientRect().top - ed.getBoundingClientRect().top) / g.zoom } : anchorBlock(el, b.x + b.w / 2, y1, g);
+  if (!t) return;
+  el.dataset.wrap = col === 'c' ? 'topBottom' : cur === 'topBottom' || !wraps(cur) ? 'square' : cur;
+  anchorWrap(el, t.blk, side, Math.min(y1, a.y + a.H - b.h) - t.top);
+}
+
+/** Đặt nhanh vị trí theo lưới 3×3 trong vùng lề của trang đang chứa đối tượng. Ảnh: chữ bao quanh như thư viện Vị trí của Word */
 export function placeAt(el: HTMLElement, idx: number, g: Geo) {
+  if (el.tagName === 'IMG' && !isFloating(el)) {
+    const b = boxOf(el, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(el).clientWidth);
+    placeWrapped(el, (['l', 'c', 'r'] as const)[idx % 3], g, a.y + [0, (a.H - b.h) / 2, a.H - b.h][Math.floor(idx / 3)]);
+    return;
+  }
   ensureFloating(el, g.zoom);
   const ed = edOf(el);
   const b = boxOf(el, g.zoom);
@@ -228,6 +244,12 @@ export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'a
 export type AlignRel = 'sel' | 'margin' | 'page';
 export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b' | 'dh' | 'dv', rel: AlignRel, g: Geo) {
   if (!els.length) return;
+  if (els.length === 1 && els[0].tagName === 'IMG' && !isFloating(els[0]) && wraps(wrapOf(els[0])) && how !== 'dh' && how !== 'dv') {
+    const e = els[0], b = boxOf(e, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(e).clientWidth);
+    if (how === 'l' || how === 'c' || how === 'r') placeWrapped(e, how, g);
+    else placeWrapped(e, wrapOf(e) === 'topBottom' ? 'c' : e.dataset.side === 'right' ? 'r' : 'l', g, a.y + (how === 't' ? 0 : how === 'm' ? (a.H - b.h) / 2 : a.H - b.h));
+    return;
+  }
   els.forEach((e) => ensureFloating(e, g.zoom));
   const ed = edOf(els[0]);
   const bx = els.map((e) => ({ e, ...boxOf(e, g.zoom) }));

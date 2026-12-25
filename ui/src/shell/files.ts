@@ -30,6 +30,8 @@ export const FT = {
   pdf: { desc: 'Tệp PDF', ext: ['pdf'], mime: 'application/pdf' },
   txt: { desc: 'Văn bản thuần', ext: ['txt'], mime: 'text/plain' },
 } satisfies Record<string, FileType>;
+/** Mọi loại tệp mở được từ nút Mở */
+export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext: [...FT.docx.ext, ...FT.xlsx.ext, ...FT.pptx.ext, 'csv', 'txt'], mime: 'application/octet-stream' }, FT.docx, FT.xlsx, FT.pptx, FT.csv, FT.txt];
 
 import { tauri, isDesktop, baseName, docName, readPath, writePath } from './desktop';
 export { isDesktop };

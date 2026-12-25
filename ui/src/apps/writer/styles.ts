@@ -2,7 +2,7 @@
    dựa trên kiểu khác. Loại kiểu: đoạn văn, ký tự, liên kết. Mỗi kiểu gồm phông chữ, hiệu ứng chữ, bố cục đoạn (căn lề, thụt lề,
    thụt dòng đầu/treo, giãn cách, khoảng cách dòng, tab), viền và tô nền, đánh số/dấu đầu dòng, ngôn ngữ, phím tắt, tự động cập nhật.
    Kiểu đoạn gắn vào đoạn bằng data-ps="<id>", kiểu ký tự bằng span[data-cs="<id>"] (trùng styleId khi đọc/ghi DOCX). */
-import { lhCss } from './lineh';
+import { lhCss, fontTouched, dropLineHeight } from './lineh';
 import type { TabStop } from './textfmt';
 
 export type StyleFont = {
@@ -107,7 +107,7 @@ export function effective(id: string, all: StyleDef[]): StyleDef | undefined {
 }
 const q = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ') + '"';
 const cssId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_');
-const fontDecl = (f: StyleFont): string[] => {
+export const fontDecl = (f: StyleFont): string[] => {
   const d: string[] = [];
   if (f.family) d.push(`font-family:"${f.family.replace(/"/g, '')}"`);
   if (f.size) d.push(`font-size:${f.size}pt`);
@@ -122,7 +122,7 @@ const fontDecl = (f: StyleFont): string[] => {
   if (f.kern !== undefined) d.push(`font-kerning:${f.kern ? 'normal' : 'none'}`);
   return d;
 };
-const paraDecl = (p: StylePara): string[] => {
+export const paraDecl = (p: StylePara): string[] => {
   const d: string[] = [];
   if (p.align) d.push(`text-align:${p.align}`);
   if (p.left !== undefined) d.push(`margin-left:${p.left}cm`);
@@ -542,14 +542,24 @@ export function refreshStyled(roots: ParentNode[], id: string, changed: string[]
     const keys = per?.get(sid) ?? changed;
     if (!keys.length) continue;
     n++;
+    if (keys.includes('family')) fontTouched.add(b.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6') ?? b);
     if (kind === 'char') continue; // kiểu ký tự: định dạng trực tiếp của chữ vẫn được giữ như Word
+    const e = effective(sid, all), lh = !!b.style.lineHeight;
     for (const k of keys) for (const css of KEY_CSS[k] ?? []) b.style.removeProperty(css);
+    if (lh && !b.style.lineHeight) dropLineHeight(b);
     if (!b.getAttribute('style')) b.removeAttribute('style');
-    const e = effective(sid, all);
     if (keys.includes('tabs')) { if (e?.para.tabs?.length) b.dataset.tabs = JSON.stringify(e.para.tabs); else delete b.dataset.tabs; }
     if (keys.includes('keepNext') && e?.para.keepNext !== undefined) { if (e.para.keepNext) b.dataset.keep = '1'; else delete b.dataset.keep; }
     if (keys.includes('outline') && !TAG[sid] && b.tagName !== 'LI') { const o = e?.para.outline; if (o) b.dataset.outline = String(o); else delete b.dataset.outline; }
     if (keys.includes('lang')) { if (e?.lang === 'none') { b.removeAttribute('lang'); b.spellcheck = false; } else { b.removeAttribute('spellcheck'); if (e?.lang) b.lang = e.lang; else b.removeAttribute('lang'); } }
+  }
+  // dòng mục lục của tệp ghi sẵn giãn cách tại dòng: kiểu toc nhận thay đổi từ kiểu nó dựa vào thì ghi lại theo kiểu
+  for (const r of roots) for (const sid of descendants(id, all)) {
+    const keys = (per?.get(sid) ?? changed).filter((k) => /^(ls|exact|before|after|family|size|color)$/.test(k)); if (!keys.length || kind === 'char') continue;
+    const rows = r.querySelectorAll<HTMLElement>(`.toc-row[data-ps="${cssId(sid)}"]`); if (!rows.length) continue;
+    const e = effective(sid, all), css = e ? [...fontDecl(e.font), ...paraDecl(e.para)] : [], want = new Set(keys.flatMap((k) => KEY_CSS[k] ?? []));
+    rows.forEach((b) => { for (const k of want) if (b.style.getPropertyValue(k)) b.style.removeProperty(k); for (const x of css) { const i = x.indexOf(':'); if (want.has(x.slice(0, i))) b.style.setProperty(x.slice(0, i), x.slice(i + 1)); } });
+    n += rows.length;
   }
   return n;
 }

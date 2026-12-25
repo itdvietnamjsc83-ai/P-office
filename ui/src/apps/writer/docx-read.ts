@@ -3,6 +3,8 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { altHtml } from './alt';
+import { readProtect } from './protect';
 import { parseXrefInstr } from './xref';
 import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
@@ -20,6 +22,8 @@ import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
+import type { Watermark } from './design';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type Rel, type Slots,
@@ -830,7 +834,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       continue;
     }
     if (ln === 'footnoteRef' || ln === 'endnoteRef' || ln === 'annotationRef' || ln === 'lastRenderedPageBreak' || ln === 'rPr' || ln === 'separator' || ln === 'continuationSeparator') continue;
-    if (ln === 'drawing') { flush(); push(drawingHtml(c, n)); continue; }
+    if (ln === 'drawing') { flush(); push(altHtml(n, drawingHtml(c, n))); continue; }
     if (ln === 'pict') { const rs = readVml(n, shapeCtx(c)); if (rs) { flush(); const id = 'k' + (Object.keys(c.objs).length + 1); c.objs[id] = ser(n); push((rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : '')); continue; } }
     if (ln === 'pict' || ln === 'object') { flush(); const img = n.getElementsByTagNameNS('*', 'imagedata')[0]; const rid = img ? at(img, 'id') : undefined; const src = rid ? c.images.get(rid) : undefined; const sz = vmlBox(n); const boxCss = sz ? ` style="width:${sz[0]}px;height:${sz[1]}px;max-width:100%;vertical-align:bottom;padding:0"` : ''; push(keepObj(c, n, ln === 'object' ? 'Đối tượng nhúng' : 'Hình vẽ VML', src ? `<img src="${src}" style="${sz ? 'width:100%;height:100%;display:block' : 'max-width:100%'}">` : sz ? '<span style="display:block;padding:2px 6px">Hình nhúng</span>' : '▫', boxCss)); continue; }
     if (ln === 'ruby') { buf += escHtml(n.textContent ?? ''); continue; }
@@ -2200,12 +2204,17 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   type PartRd = { slots: Slots; st: HF['hs']; pn?: PnFrame };
   const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
   const partCache = new Map<string, PartRd>();
+  let watermark: Watermark | null = null; // hình mờ nằm trong đầu trang, tách khỏi nội dung đầu trang
   const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
     const target = rels.find((r) => r.id === at(ref, 'id'))?.target;
     if (!target) return EMPTY;
     const key = target + (isHeader ? '#h' : '#f');
     const partPath = joinPath(docPart, target);
-    if (!partCache.has(key)) partCache.set(key, hfRead(c, await text(partPath), isHeader, await hfImages(c, partPath)));
+    if (!partCache.has(key)) {
+      let x = await text(partPath);
+      if (isHeader && x) { const im = await imgsOfPart(zip, partPath); const w = readWatermark(x, (id) => im.get(id)); if (w) { watermark ??= w; x = stripWatermark(x); } }
+      partCache.set(key, hfRead(c, x, isHeader, await hfImages(c, partPath)));
+    }
     return partCache.get(key)!;
   };
   const TYPES = ['default', 'first', 'even'] as const;
@@ -2284,10 +2293,12 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array): Promise<DocxFile>
   return {
     ...(bib ? { sources: bib.sources, bibStyle: bib.style, bibPart } : {}),
     fnOpts: c.fnOrder.length ? fnOptsOf(c, settings, body) : undefined,
-    html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
+    ...((p) => ({ protect: p.mode, protectOrig: p.xml }))(readProtect(settingsXml)), html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
     unsupported, defaults: c.normal, hasCover: false,
+    watermark: watermark as Watermark | null, wmOrig: watermark as Watermark | null, pageColor: readBackground(parseXml(docXml).documentElement, settings),
+    ...(themeXml ? { accents: accentsOf(c.dc!.theme.colors), accentsOrig: accentsOf(c.dc!.theme.colors) } : {}),
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,
   };
 }

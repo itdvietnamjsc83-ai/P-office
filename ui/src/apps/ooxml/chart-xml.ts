@@ -34,21 +34,21 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
   const series = pie ? spec.series.slice(0, 1) : spec.series;
   const col = (i: number) => chartColor(spec, i, accent);
   const strPts = (arr: string[]) => `<c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${escT(v)}</c:v></c:pt>`).join('')}`;
-  const numPts = (arr: number[]) => `<c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}`;
+  const numPts = (arr: number[], gaps?: number[]) => `<c:formatCode>General</c:formatCode><c:ptCount val="${arr.length}"/>${arr.map((v, i) => gaps?.includes(i) ? '' : `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('')}`;
   const strData = (arr: string[], f?: string) => (f ? `<c:strRef><c:f>${escT(f)}</c:f><c:strCache>${strPts(arr)}</c:strCache></c:strRef>` : `<c:strLit>${strPts(arr)}</c:strLit>`);
-  const numData = (arr: number[], f?: string) => (f ? `<c:numRef><c:f>${escT(f)}</c:f><c:numCache>${numPts(arr)}</c:numCache></c:numRef>` : `<c:numLit>${numPts(arr)}</c:numLit>`);
+  const numData = (arr: number[], f?: string, gaps?: number[]) => (f ? `<c:numRef><c:f>${escT(f)}</c:f><c:numCache>${numPts(arr, gaps)}</c:numCache></c:numRef>` : `<c:numLit>${numPts(arr, gaps)}</c:numLit>`);
   // biểu đồ tròn: nhãn mặc định của P.Office là phần trăm; tệp có nhãn riêng thì ghi đúng các phần của nó
   const pl = pie ? (spec.fx?.lbl ?? { pct: true, cat: false, val: false }) : { val: true, cat: false, pct: false };
   const on = (b?: boolean) => (spec.labels && b ? 1 : 0);
   const dLbls = `<c:dLbls><c:showLegendKey val="0"/><c:showVal val="${on(pl.val)}"/><c:showCatName val="${on(pl.cat)}"/><c:showSerName val="0"/><c:showPercent val="${on(pl.pct)}"/><c:showBubbleSize val="0"/></c:dLbls>`;
-  const ser = (s: { name: string; values: number[] }, i: number) => {
+  const ser = (s: ChartSpec['series'][number], i: number) => {
     const rf = refs?.ser[i];
     const dPts = pie ? cats.map((_, k) => `<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr>${solid(col(k))}</c:spPr></c:dPt>`).join('') : '';
     const spPr = lineLike ? `<c:spPr><a:ln w="28575" cap="rnd">${solid(col(i))}<a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/></c:marker>` : `<c:spPr>${solid(col(i))}</c:spPr>`;
     const inv = spec.type === 'col' || spec.type === 'colStack' || spec.type === 'bar' ? '<c:invertIfNegative val="0"/>' : '';
     const catTag = spec.type === 'scatter' ? 'xVal' : 'cat', valTag = spec.type === 'scatter' ? 'yVal' : 'val';
     const catData = spec.type === 'scatter' ? numData(cats.map((c2) => +String(c2).replace(',', '.') || 0), refs?.cat) : strData(cats, refs?.cat);
-    return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx>${strData([s.name], rf?.name)}</c:tx>${spPr}${inv}${dPts}<c:${catTag}>${catData}</c:${catTag}><c:${valTag}>${numData(s.values, rf?.vals)}</c:${valTag}>${lineLike ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+    return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx>${strData([s.name], rf?.name)}</c:tx>${spPr}${inv}${dPts}<c:${catTag}>${catData}</c:${catTag}><c:${valTag}>${numData(s.values, rf?.vals, s.gaps)}</c:${valTag}>${lineLike ? '<c:smooth val="0"/>' : ''}</c:ser>`;
   };
   const sers = series.map(ser).join('');
   const axIds = '<c:axId val="111111111"/><c:axId val="222222222"/>';
@@ -60,10 +60,12 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
   else if (spec.type === 'pie') plot = `<c:pieChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/></c:pieChart>`;
   else plot = `<c:doughnutChart><c:varyColors val="1"/>${sers}${dLbls}<c:firstSliceAng val="0"/><c:holeSize val="50"/></c:doughnutChart>`;
   const grid = spec.grid ? '<c:majorGridlines/>' : '';
-  const valAx = (axId: string, crossId: string, pos: string, between: string) => `<c:valAx><c:axId val="${axId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${pos === 'l' ? grid : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${crossId}"/><c:crosses val="autoZero"/><c:crossBetween val="${between}"/></c:valAx>`;
+  const axTitle = (t: string | undefined, rot: boolean) => (t ? `<c:title><c:tx><c:rich><a:bodyPr${rot ? ' rot="-5400000" vert="horz"' : ''}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="1000" b="1"/><a:t>${escT(t)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` : '');
+  const yT = spec.fx?.yTitle, xT = spec.fx?.xTitle, barT = spec.type === 'bar';
+  const valAx = (axId: string, crossId: string, pos: string, between: string) => `<c:valAx><c:axId val="${axId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${axId === '222222222' ? grid + axTitle(yT, pos === 'l') : axTitle(xT, false)}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${crossId}"/><c:crosses val="autoZero"/><c:crossBetween val="${between}"/></c:valAx>`;
   const axes = pie ? '' : spec.type === 'scatter'
     ? valAx('111111111', '222222222', 'b', 'midCat') + valAx('222222222', '111111111', 'l', 'midCat')
-    : `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${spec.type === 'bar' ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` + valAx('222222222', '111111111', spec.type === 'bar' ? 'b' : 'l', 'between');
+    : `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${barT ? 'l' : 'b'}"/>${axTitle(xT, barT)}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` + valAx('222222222', '111111111', spec.type === 'bar' ? 'b' : 'l', 'between');
   const title = spec.title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="1400" b="1"/><a:t>${escT(spec.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>';
   const legend = spec.legend === 'none' ? '' : `<c:legend><c:legendPos val="${spec.legend === 'right' ? 'r' : spec.legend === 'top' ? 't' : 'b'}"/><c:overlay val="0"/></c:legend>`;
   return `${XML}<c:chartSpace xmlns:c="${CHART_URI}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:lang val="vi-VN"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr></c:chartSpace>`;
@@ -91,10 +93,10 @@ export function readChartX(xml: string, theme?: string[]): { spec: ChartSpec; re
       const catEl = kid(ser, 'cat') ?? kid(ser, 'xVal');
       const c = pts(catEl); if (c.length > cats.length) { cats = c; catF = fOf(catEl); } else if (!catF && !cats.length) catF = fOf(catEl); // không có bộ đệm (openpyxl): vẫn giữ tham chiếu để lấy nhãn từ ô
       const valEl = kid(ser, 'val') ?? kid(ser, 'yVal');
-      const values = pts(valEl).map((v) => +String(v).replace(',', '.') || 0);
+      const vp = pts(valEl), values = vp.map((v) => +String(v).replace(',', '.') || 0), gaps = vp.flatMap((v, k) => (v === undefined || v === '' ? [k] : []));
       const vf = fOf(valEl); if (vf) refSer.push({ name: fOf(txEl), vals: vf });
-      return { name, values, hasRef: !!vf };
-    }).filter((s) => s.values.length || s.hasRef).map(({ name, values }) => ({ name, values }));
+      return { name, values, gaps, hasRef: !!vf };
+    }).filter((s) => s.values.length || s.hasRef).map(({ name, values, gaps }) => ({ name, values, ...(gaps.length && gaps.length < values.length ? { gaps } : {}) }));
     if (!series.length) return null;
     if (!cats.length && !catF) cats = series[0].values.map((_, i) => String(i + 1));
     const chartEl = d.getElementsByTagNameNS('*', 'chart')[0];
@@ -196,6 +198,7 @@ function readFx(d: Element, el: Element, type: ChartType, theme?: string[]): Cha
   const valAx = plot ? kid(plot, 'valAx') : null;
   if (valAx && at(kid(valAx, 'delete'), 'val') === '1') fx.noValAx = true;
   const vt = kid(valAx, 'title'); const vtt = vt ? Array.from(vt.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('').trim() : ''; if (vtt) fx.yTitle = vtt;
+  const ct = kid(plot ? kid(plot, 'catAx') ?? kid(plot, 'dateAx') : null, 'title'); const ctt = ct ? Array.from(ct.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('').trim() : ''; if (ctt) fx.xTitle = ctt;
   // viền vùng biểu đồ: Office vẽ viền xám mảnh, góc bo khi c:roundedCorners vắng mặt hoặc = 1 (bo góc là mặc định của tệp)
   const rc = kid(d, 'roundedCorners'); const csp = kids(d, 'spPr')[0] ?? null; if (!(csp && kid(kid(csp, 'ln'), 'noFill'))) fx.frame = rc && at(rc, 'val') === '0' ? 'square' : 'round';
   const bg = fillOfSp(kids(d, 'spPr')[0] ?? null); if (bg) fx.bg = bg;

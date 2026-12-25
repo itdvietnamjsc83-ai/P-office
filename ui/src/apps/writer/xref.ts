@@ -60,6 +60,7 @@ function setText(a: HTMLElement, v: string) {
   if (!ts.length) { a.textContent = v; return; }
   ts[0].data = v; for (const t of ts.slice(1)) t.data = '';
 }
+export const LOST = 'Lỗi! Không tìm thấy nguồn tham chiếu.';
 const shown = (a: HTMLElement) => (a.textContent ?? '').replace(/[\u200b\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 /** Cập nhật các tham chiếu. force = lệnh "Cập nhật trường": mọi tham chiếu tính được đều đặt lại. Không force (sau mỗi lần sửa): chỉ
  *  tham chiếu đang theo dõi (data-xv = giá trị lần trước) và đích đã đổi; tham chiếu chưa theo dõi mà chữ đang khớp giá trị tính được
@@ -71,7 +72,11 @@ export function refreshXrefs(root: ParentNode, pageOf: (el: HTMLElement) => stri
     if (only && (what === 'page') !== (only === 'page')) return;
     let id = ''; try { id = decodeURIComponent((a.getAttribute('href') ?? '').slice(1)); } catch { return; }
     const v = xrefValue(root, id, what, pageOf);
-    if (v === null) return;
+    if (v === null) {
+      // đích đã bị xóa (trước đó tính được): lệnh Cập nhật trường báo lỗi ngay tại chỗ như Word, không để lại chữ cũ như thể còn đúng
+      if (force && a.dataset.xv !== undefined && !xrefDest(root, id) && a.dataset.xv !== LOST) { setText(a, LOST); a.dataset.xv = LOST; n++; }
+      return;
+    }
     const full = what === 'page' && /^trang\s/i.test(shown(a)) && a.dataset.xpre !== '0' ? 'trang ' + v : v; // bản cũ ghi "trang 5" trong tham chiếu
     const cur = shown(a);
     if (a.dataset.xv === undefined && !force) { if (cur === full) a.dataset.xv = full; return; }
@@ -91,4 +96,50 @@ export function parseXrefInstr(instr: string): { name: string; what: XrefWhat } 
   const key = m[1].toUpperCase();
   const what: XrefWhat = key === 'PAGEREF' ? 'page' : key === 'NOTEREF' ? 'keep' : /\\[rnw]\b/.test(instr) ? 'num' : /\\p\b/.test(instr) ? 'keep' : 'text';
   return { name: m[3], what };
+}
+
+/* ---------- Số của chú thích Hình, Bảng: trường SEQ của Word ---------- */
+const SEQ_RE = /^\s*SEQ\s+("?)([^\s"\\]+)\1/i;
+const SEQ_FMT: Record<string, string> = { ROMAN: 'upper-roman', roman: 'lower-roman', ALPHABETIC: 'upper-alpha', alphabetic: 'lower-alpha' };
+export const seqInstr = (label: string) => `SEQ ${label} \\* ARABIC`;
+export const seqHtml = (label: string, n: number | string) => `<span class="fld" data-instr="${seqInstr(label)}" data-qv="${n}" contenteditable="false">${n}</span>`;
+/** Đánh lại số các trường SEQ theo thứ tự trong tài liệu (\r đặt số, \c lặp số trước, \s bắt đầu lại sau đề mục cấp n). Như tham chiếu chéo:
+ *  số trong tệp Word chưa cập nhật thì để nguyên tới khi có lệnh cập nhật (force); số đang đúng thì từ đó theo dõi và tự chạy. */
+export function refreshSeq(root: ParentNode, fmt: (n: number, f: string) => string, levelOf: (h: HTMLElement) => number, headSel: string, force = false): number {
+  const fs = Array.from(root.querySelectorAll<HTMLElement>('.fld[data-instr]')).filter((f) => SEQ_RE.test(f.dataset.instr!) && !f.closest('.toc, del.tc, .pg-ovl'));
+  if (!fs.length) return 0;
+  const needHead = fs.some((f) => /\\s\s*\d/i.test(f.dataset.instr!));
+  const all = needHead ? Array.from(root.querySelectorAll<HTMLElement>(`.fld[data-instr], ${headSel}`)).filter((e) => fs.includes(e) || (e.matches(headSel) && !e.closest('.toc'))) : fs;
+  const cnt = new Map<string, number>(), lastHead = new Map<string, number>(); const heads: number[] = []; let n = 0;
+  const want: [HTMLElement, string, string][] = [];
+  for (const e of all) {
+    if (!fs.includes(e)) { heads.push(levelOf(e)); continue; }
+    const ins = e.dataset.instr!, id = SEQ_RE.exec(ins)![2].toLowerCase();
+    const s = /\\s\s*(\d)/i.exec(ins), r = /\\r\s*(\d+)/i.exec(ins);
+    let v = cnt.get(id) ?? 0;
+    if (s) { const from = lastHead.get(id) ?? 0; if (heads.slice(from).some((l) => l <= +s[1])) v = 0; lastHead.set(id, heads.length); }
+    if (r) v = +r[1]; else if (!/\\c\b/i.test(ins)) v++;
+    cnt.set(id, v);
+    if (/\\h\b/i.test(ins)) continue;
+    const f = /\\\*\s*(ROMAN|roman|ALPHABETIC|alphabetic)\b/.exec(ins);
+    want.push([e, fmt(v, f ? SEQ_FMT[f[1]] : 'decimal'), id]);
+  }
+  // nhãn nào trong tệp đang có số khác số tính được (chưa cập nhật, đánh tay) thì cả nhãn đó để nguyên
+  const off = new Set<string>(); if (!force) for (const [e, v, id] of want) if (e.dataset.qv === undefined && shown(e) !== v) off.add(id);
+  if (!force) for (const [e, , id] of want) if (e.dataset.qv !== undefined) off.delete(id);
+  for (const [e, v, id] of want) {
+    if (off.has(id)) continue;
+    if (shown(e) !== v) { setText(e, v); n++; }
+    if (e.dataset.qv !== v) e.dataset.qv = v;
+  }
+  return n;
+}
+/** Các đoạn chú thích có nhãn cho trước, theo thứ tự: đoạn kiểu Caption bắt đầu bằng nhãn, hoặc đoạn bất kỳ có số tự chạy (SEQ) của nhãn đó như Word */
+export function captionsOf(root: ParentNode, label: string): HTMLElement[] {
+  const id = label.toLowerCase();
+  return Array.from(root.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li')).filter((c) => {
+    if (c.closest('.toc, .pg-ovl') || !(c.matches('p.caption') || c.querySelector('.fld[data-instr]'))) return false;
+    if (Array.from(c.querySelectorAll<HTMLElement>('.fld[data-instr]')).some((f) => SEQ_RE.exec(f.dataset.instr!)?.[2].toLowerCase() === id && f.closest(BLOCK) === c)) return true;
+    return c.matches('p.caption') && (c.textContent ?? '').trim().startsWith(label);
+  });
 }
