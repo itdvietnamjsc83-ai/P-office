@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
-  ArrowLeft, Home, MoreHorizontal, ChevronLeft, FilePlus2, FolderOpen, Info, Printer, Share2, Settings, LogOut, Sun, Moon,
+  ArrowLeft, Home, FilePlus2, FolderOpen, Info, Printer, Share2, Settings, LogOut, Sun, Moon,
   Clock, Monitor, Pin, PinOff, Folder, FileText, Sheet as SheetIc, Presentation, ZoomIn,
 } from 'lucide-react';
 import type { AppMeta, Tab } from './types';
@@ -13,7 +13,8 @@ import { canUiScale, isDesktop, listPrinters, sendShortcut, setUiScale, stepUiSc
 import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
-import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
+import { createPortal } from 'react-dom';
+import { ActiveDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent } from './recent';
 import { ProtectCard, type FileProtApi } from './FileProtUi';
 import { recEvery, setRecEvery } from './recovery';
@@ -38,6 +39,8 @@ export interface ShellProps {
   setZoom: (z: number) => void;
   /** bề rộng tự nhiên của trang (px ở 100%) và mức thu phóng mặc định: gập/mở máy gập, xoay màn hình thì thu phóng lại cho vừa */
   fit?: { width: number; def: number };
+  /** mức thu phóng vừa bề rộng màn hình do ứng dụng tự tính (Sheet: các cột có dữ liệu) */
+  fitTo?: (width: number) => number;
   hideChrome?: boolean;
   printPreview: ReactNode;
   printSettings?: ReactNode;
@@ -170,10 +173,25 @@ export function Shell(p: ShellProps) {
     return () => { clearTimeout(t); window.removeEventListener('resize', on); };
   }, [touch]);
   const zLabel = p.meta.id === 'sheet' ? 'Trang tính' : p.meta.id === 'slide' ? 'Trang chiếu' : 'Tài liệu';
+  /** mức vừa màn hình: Sheet tự tính theo cột có dữ liệu; Slide ở màn trong trừ bề rộng dải trang thu nhỏ */
+  const fitNow = () => {
+    if (p.fitTo) return p.fitTo(wsRef.current?.clientWidth || window.innerWidth);
+    if (!p.fit) return 100;
+    const side = ff === 'tablet' ? wsRef.current?.querySelector<HTMLElement>('.pane.left.thumbs')?.offsetWidth ?? 0 : 0;
+    return fitZoom(p.fit.width, p.fit.def, ff, side);
+  };
+  const docActive = useContext(ActiveDocCtx);
+  const [touchSlot, setTouchSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => { setTouchSlot(touch ? document.getElementById('dt-touch') : null); }, [touch]);
+  const nextUi = TOUCH_UI.find((x) => x > ui) ?? Infinity;
+  const sizeBtns = touch && !p.hideChrome && (
+    <SizeButtons zLabel={zLabel} zoom={p.zoom} setZoom={p.setZoom} fit={fitNow} ui={ui} stepUi={stepUi}
+      uiMin={ui <= TOUCH_UI[0]} uiMax={nextUi === Infinity || nextUi >= uiCap} uiCap={uiCap} compact={phone} />
+  );
   const firstFf = useRef(true);
   useEffect(() => {
     if (firstFf.current) { firstFf.current = false; return; }
-    if (p.fit) p.setZoom(fitZoom(p.fit.width, p.fit.def, ff));
+    if (p.fit) p.setZoom(fitNow());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ff]);
   useEffect(() => installLongPress(), []);
@@ -483,104 +501,18 @@ export function Shell(p: ShellProps) {
   );
   return (
     <div className={'app ff-' + ff + (posture === 'half' ? ' posture-half' : '')} style={style} ref={appRef}>
-      {/* Máy cảm ứng: thanh tiêu đề riêng (nút quay lại, Tìm, Chia sẻ, Tệp). Máy tính/DeX: tiêu đề gộp vào hàng thẻ (W73), chỉ đứng riêng khi ẩn Ribbon */}
+      {/* Máy cảm ứng (duyệt 26/12/2026): không có thanh tiêu đề; Hoàn tác, Làm lại, Tìm nằm cuối hàng thẻ tệp (DocTabs .dt-touch).
+          Máy tính/DeX: tiêu đề gộp vào hàng thẻ (W73), chỉ đứng riêng khi ẩn Ribbon */}
       {touch ? (
-        <header className="titlebar">
-          {touch ? (
-            <button className="m-back" title="Về P.Office Center" aria-label="Về P.Office Center" onClick={p.onHome}>
-              <ChevronLeft size={22} />
-            </button>
-          ) : (
-            <button className="app-logo" title="Về P.Office Center" onClick={p.onHome}>
-              {p.meta.short}
-            </button>
-          )}
-          <div className="qat">
-            {p.autoSave && (
-              <button className={'autosave' + (p.autoSave.on ? ' on' : '')} title={p.autoSave.on ? (p.autoSave.ready ? 'Tự lưu: Bật – tự ghi sau mỗi thay đổi' : 'Tự lưu: Bật – sẽ hoạt động sau khi tệp được lưu lên máy') : 'Tự lưu: Tắt'} onClick={p.autoSave.toggle} aria-pressed={p.autoSave.on}>
-                <span className="sw"><i /></span> Tự lưu
-              </button>
+        docActive && touchSlot && createPortal(
+          <>
+            {phone && (
+              <button title="Lưu (Ctrl+S)" aria-label="Lưu" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}><Save size={19} /></button>
             )}
-            <button title="Lưu (Ctrl+S)" onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}>
-              <Save size={15} />
-            </button>
-            <button title="Hoàn tác (Ctrl+Z)" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}>
-              <Undo2 size={15} />
-            </button>
-            <button title="Làm lại (Ctrl+Y)" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}>
-              <Redo2 size={15} />
-            </button>
-          </div>
-          <div className="doc-title">
-            {p.fileName}
-            {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
-            {p.titleNote && <b className="title-note"> {p.titleNote}</b>}<span className="app-name"> – {p.meta.name}</span>
-            <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
-          </div>
-          <div className="cmd-search">
-            <Search size={14} />
-            <input
-              ref={searchRef}
-              value={query}
-              placeholder="Tìm lệnh, trợ giúp (Alt+Q)"
-              onFocus={() => setSearchOpen(true)}
-              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && results[0]) {
-                  results[0].cmd.onClick?.();
-                  setTabId(results[0].tab.id);
-                  setQuery('');
-                  searchRef.current?.blur();
-                }
-                if (e.key === 'Escape') searchRef.current?.blur();
-              }}
-            />
-            {searchOpen && results.length > 0 && (
-              <div className="search-pop">
-                {results.map((r) => {
-                  const I = r.cmd.icon;
-                  return (
-                    <button
-                      key={r.tab.id + r.cmd.id}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        r.cmd.onClick?.();
-                        setTabId(r.tab.id);
-                        setQuery('');
-                        searchRef.current?.blur();
-                      }}
-                    >
-                      {I && <I size={15} />}
-                      <span>{r.cmd.label}</span>
-                      <small>
-                        {r.tab.label} › {r.group.label}
-                      </small>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          {tablet && (
-            <>
-              <button className="m-more" title="Tìm (Ctrl+F)" aria-label="Tìm" onClick={() => sendShortcut('f')}>
-                <Search size={19} />
-              </button>
-              <button className="m-more" title="Chia sẻ" aria-label="Chia sẻ" onClick={() => setBackstage('share')}>
-                <Share2 size={19} />
-              </button>
-            </>
-          )}
-          {touch && (
-            <button className="m-more" title="Tệp: Lưu, Lưu thành, In, Xuất PDF" aria-label="Tệp" onClick={() => setBackstage('home')}>
-              <MoreHorizontal size={20} />
-            </button>
-          )}
-          <button className="theme-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>
-            {p.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-          </button>
-        </header>
+            <button title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}><Undo2 size={20} /></button>
+            <button title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}><Redo2 size={20} /></button>
+            <button title="Tìm (Ctrl+F)" aria-label="Tìm" onClick={() => sendShortcut('f')}><Search size={19} /></button>
+          </>, touchSlot)
       ) : (
         p.hideChrome && <header className="titlebar">{tbLead}{tbTitle}{tbSearch}{tbRight}</header>
       )}
@@ -677,15 +609,6 @@ export function Shell(p: ShellProps) {
         {!p.hideChrome && p.leftPane}
         <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}</div>
         {!p.hideChrome && p.rightPane}
-        {!p.hideChrome && touch && (
-          // thu phóng NỘI DUNG (như thanh thu phóng của Word); chụm hai ngón cũng chỉ phóng nội dung, giao diện app đứng yên
-          <div className="z-pill" role="group" aria-label={'Thu phóng ' + zLabel.toLowerCase()}>
-            <span className="z-lab"><ZoomIn size={15} strokeWidth={1.6} />{zLabel}</span>
-            <button aria-label={'Thu nhỏ ' + zLabel.toLowerCase()} onClick={() => p.setZoom(Math.max(25, Math.round((p.zoom - 10) / 10) * 10))}>−</button>
-            <button className="z-pct" title="Vừa màn hình" onClick={() => p.setZoom(p.fit ? fitZoom(p.fit.width, p.fit.def, ff) : 100)}>{p.zoom}%</button>
-            <button aria-label={'Phóng to ' + zLabel.toLowerCase()} onClick={() => p.setZoom(Math.min(300, Math.round((p.zoom + 10) / 10) * 10))}>+</button>
-          </div>
-        )}
       </main>
       {!p.hideChrome && half && (
         <div className="t-dock"><CmdSheet tab={tab} docked cls="t-more" /></div>
@@ -699,6 +622,7 @@ export function Shell(p: ShellProps) {
           onFile={() => { setSheet(false); setBackstage('home'); }}
           onTab={(id) => { if (id === tab.id) setSheet((o) => !o); else { setTabId(id); setSheet(true); } }}
           close={() => setSheet(false)}
+          tail={sizeBtns}
         />
       )}
 
@@ -707,12 +631,7 @@ export function Shell(p: ShellProps) {
         <div className="st-right">
           {p.statusRight}
           {touch ? (
-            <span className="ui-size" role="group" aria-label="Cỡ giao diện">
-              <span className="ui-lab">Cỡ giao diện</span>
-              <button aria-label="Thu nhỏ giao diện" disabled={ui <= TOUCH_UI[0]} onClick={() => stepUi(-1)}>A−</button>
-              <b>{ui}%</b>
-              <button aria-label="Phóng to giao diện" disabled={ui >= TOUCH_UI[TOUCH_UI.length - 1] || (TOUCH_UI.find((x) => x > ui) ?? Infinity) >= uiCap} title={(TOUCH_UI.find((x) => x > ui) ?? Infinity) >= uiCap ? 'Đã là cỡ lớn nhất vừa màn hình' : undefined} onClick={() => stepUi(1)}>A+</button>
-            </span>
+            tablet && sizeBtns
           ) : (
             <>
               <button className="st-z" onClick={() => p.setZoom(Math.max(25, p.zoom - 10))} title="Thu nhỏ">−</button>
@@ -1100,7 +1019,7 @@ function SpellOpt() {
 /** Thanh lệnh dưới đáy cho điện thoại và màn ngoài máy gập (như Office cho Android/iPhone):
     hàng tab cuộn ngang; chạm một tab thì bảng lệnh của tab đó trượt lên (cùng lệnh với Ribbon bản máy tính),
     chạm lệnh xong (hoặc chạm ra ngoài, chạm lại tab) thì bảng tự thu lại. */
-function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => void; onTab: (id: string) => void; close: () => void }) {
+function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => void; onTab: (id: string) => void; close: () => void; /** hai nút chỉnh cỡ, đứng yên ở cuối thanh */ tail?: ReactNode }) {
   const { tabs, tab, open, close } = props;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1123,19 +1042,66 @@ function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => v
           <TouchRow tab={tab} onMore={() => props.onTab(tab.id)} moreOn={false} />
         </div>
       )}
-      <nav className="m-tabs" aria-label="Thẻ lệnh">
-        <button className="m-tab file" onClick={props.onFile}>Tệp</button>
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            className={'m-tab' + (t.id === tab.id && open ? ' on' : '') + (t.contextual ? ' ctx' : '')}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => props.onTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <div className="m-row">
+        <nav className="m-tabs" aria-label="Thẻ lệnh">
+          <button className="m-tab file" onClick={props.onFile}>Tệp</button>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              className={'m-tab' + (t.id === tab.id && open ? ' on' : '') + (t.contextual ? ' ctx' : '')}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => props.onTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        {props.tail}
+      </div>
+    </div>
+  );
+}
+
+/** Hai nút chỉnh cỡ ở thanh dưới trên máy cảm ứng (duyệt 26/12/2026): cỡ trang (45%) và cỡ giao diện (Aa); chạm mới mở bảng chỉnh,
+    chạm ra ngoài hoặc chạm lại nút thì đóng – lúc đóng không gì nằm đè lên trang, ghi chú, thẻ trang tính. */
+function SizeButtons(q: {
+  zLabel: string; zoom: number; setZoom: (z: number) => void; fit: () => number;
+  ui: number; stepUi: (d: 1 | -1) => void; uiMin: boolean; uiMax: boolean; uiCap: number; compact: boolean;
+}) {
+  const [open, setOpen] = useState<'' | 'z' | 'u'>('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(''); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(''); };
+    window.addEventListener('pointerdown', down, true); window.addEventListener('keydown', key, true);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  const low = q.zLabel.toLowerCase();
+  const z = (n: number) => q.setZoom(Math.max(25, Math.min(300, n)));
+  const pop = (name: string, val: number, less: ReactNode, more: ReactNode, chips: ReactNode) => (
+    <div className="sz-pop" role="group" aria-label={name}>
+      <div className="sz-main">{less}<div className="sz-val"><b>{val}%</b><small>{name}</small></div>{more}</div>
+      <div className="sz-chips">{chips}</div>
+    </div>
+  );
+  return (
+    // giữ con trỏ và bàn phím của trang khi chạm vào các nút này
+    <div className={'sz' + (q.compact ? ' compact' : '')} ref={ref} onMouseDown={(e) => e.preventDefault()}>
+      <button className={'sz-btn' + (open === 'z' ? ' on' : '')} aria-label={'Cỡ ' + low} aria-expanded={open === 'z'} onClick={() => setOpen(open === 'z' ? '' : 'z')}>
+        {!q.compact && <ZoomIn size={15} />}<span className="z-pct">{q.zoom}%</span>
+      </button>
+      <button className={'sz-btn' + (open === 'u' ? ' on' : '')} aria-label="Cỡ giao diện" aria-expanded={open === 'u'} onClick={() => setOpen(open === 'u' ? '' : 'u')}>
+        <span className="sz-aa" aria-hidden="true">A<small>a</small></span>{!q.compact && <span className="ui-pct">{q.ui}%</span>}
+      </button>
+      {open === 'z' && pop('Cỡ ' + low, q.zoom,
+        <button aria-label={'Thu nhỏ ' + low} onClick={() => z(Math.round((q.zoom - 10) / 10) * 10)}>−</button>,
+        <button aria-label={'Phóng to ' + low} onClick={() => z(Math.round((q.zoom + 10) / 10) * 10)}>+</button>,
+        <><button className="main" onClick={() => z(q.fit())}>Vừa màn hình</button>{[100, 150].map((n) => <button key={n} onClick={() => z(n)}>{n}%</button>)}</>)}
+      {open === 'u' && pop('Cỡ giao diện', q.ui,
+        <button className="aa" aria-label="Thu nhỏ giao diện" disabled={q.uiMin} onClick={() => q.stepUi(-1)}>A−</button>,
+        <button className="aa" aria-label="Phóng to giao diện" disabled={q.uiMax} title={q.uiMax ? 'Đã là cỡ lớn nhất vừa màn hình' : undefined} onClick={() => q.stepUi(1)}>A+</button>,
+        <><button className="main" onClick={() => setUiScale(100)}>Mặc định</button>{[110, 125].map((n) => <button key={n} disabled={n >= q.uiCap} onClick={() => setUiScale(n)}>{n}%</button>)}</>)}
     </div>
   );
 }

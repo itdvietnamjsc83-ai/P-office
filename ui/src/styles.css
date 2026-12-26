@@ -2461,19 +2461,7 @@ html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: n
 
 /* --- máy tính bảng / màn trong máy gập (thiết kế lại, dự thảo 3.20) ---
    Không dùng Ribbon máy tính: thanh tiêu đề gọn, một hàng thẻ, MỘT hàng lệnh lớn (vuốt ngang), nút Thêm mở bảng đủ lệnh.
-   --ui = cỡ giao diện (nút A−/A+), chỉ phóng khung app; nội dung thu phóng bằng nút nổi .z-pill hoặc chụm hai ngón. */
-/* góp ý 26/12: thanh thẻ tệp và thanh tiêu đề thấp nhất có thể để chừa chỗ cho tài liệu; nút cao hết thanh, rộng 44 để vẫn dễ chạm */
-.ff-tablet .titlebar { height: 34px; gap: 4px; padding: 0 6px; }
-.ff-tablet .qat .autosave, .ff-tablet .cmd-search, .ff-tablet .theme-btn, .ff-tablet .qat button[title^='Lưu'] { display: none; }
-.ff-tablet .qat { order: 2; }
-.ff-tablet .qat button { width: 44px; height: 34px; }
-.ff-tablet .qat button svg { width: 20px; height: 20px; }
-.ff-tablet .doc-title { order: 1; flex: 1; text-align: left; font-size: 15px; font-weight: 600; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ff-tablet .doc-title .title-note, .ff-tablet .doc-title .app-name { display: none; }
-.ff-tablet .doc-title .save-state { font-weight: 400; font-size: 12px; opacity: 0.8; }
-.ff-tablet .m-more { order: 3; width: 44px; height: 34px; }
-.ff-tablet .m-back { width: 44px; height: 34px; }
-.ff-tablet .m-more:active, .ff-tablet .qat button:active { background: rgba(255, 255, 255, 0.2); }
+   --ui = cỡ giao diện (nút A−/A+), chỉ phóng khung app; nội dung thu phóng bằng nút cỡ trang (.sz) hoặc chụm hai ngón. */
 .t-tabs { height: 46px; align-items: stretch; overflow-x: auto; scrollbar-width: none; padding: 0 6px; }
 .t-tabs::-webkit-scrollbar { display: none; }
 .t-tabs .tab { flex: none; padding: 0 16px; font-size: 15px; border-radius: 0; border: 0; border-bottom: 3px solid transparent; background: transparent; }
@@ -2504,48 +2492,58 @@ html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: n
 /* gập nửa máy (Flex Mode): nửa dưới là bảng đủ lệnh, luôn mở */
 .t-dock { flex: 0 0 46dvh; position: relative; border-top: 2px solid var(--line2); background: var(--panel); }
 .t-dock .m-sheet.docked { position: absolute; inset: 0; max-height: none; border-radius: 0; box-shadow: none; animation: none; border: 0; }
-/* nút thu phóng nội dung nổi góc dưới phải */
+/* hai nút chỉnh cỡ ở thanh dưới (cỡ trang, cỡ giao diện): chạm mới mở bảng phía trên thanh */
 .workspace { position: relative; }
-.z-pill { position: absolute; right: 16px; bottom: 16px; z-index: 25; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line2); border-radius: 28px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16); zoom: var(--ui, 1); }
-.z-pill .z-lab { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; font-size: 12px; color: var(--muted, #64748b); }
-.z-pill button { width: 44px; height: 44px; border-radius: 22px; background: var(--panel2); color: var(--text); font-size: 22px; display: grid; place-items: center; }
-.z-pill .z-pct { width: auto; min-width: 64px; padding: 0 8px; background: transparent; font-size: 15px; font-weight: 600; }
-.ff-phone .z-pill { right: 10px; bottom: 10px; transform: scale(0.88); transform-origin: right bottom; }
-.ff-phone .z-pill .z-lab { display: none; }
+.sz { position: relative; flex: none; display: flex; align-items: center; gap: 4px; margin-left: 4px; }
+.sz-btn { min-width: 64px; height: 32px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: 9px; background: rgba(255, 255, 255, 0.18); color: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.sz-btn.on { background: rgba(255, 255, 255, 0.36); }
+.sz-aa { font-size: 15px; font-weight: 700; } .sz-aa small { font-size: 11px; }
+.sz-pop { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 60; width: min(300px, calc(100vw / var(--ui, 1) - 20px)); box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 16px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24); }
+.sz-main { display: flex; align-items: center; justify-content: space-between; }
+.sz-main > button { width: 48px; height: 48px; border-radius: 24px; background: var(--panel2); color: var(--text); font-size: 24px; display: grid; place-items: center; }
+.sz-main > button.aa { font-size: 16px; font-weight: 700; }
+.sz-val { text-align: center; } .sz-val b { display: block; font-size: 22px; line-height: 28px; } .sz-val small { font-size: 12px; line-height: 16px; }
+.sz-chips { display: flex; gap: 8px; }
+.sz-chips button { flex: 1 1 0; height: 44px; border-radius: 10px; background: var(--panel2); color: var(--text); font-size: 13px; font-weight: 600; }
+.sz-chips button.main { flex-grow: 1.7; background: var(--acc); color: #fff; }
+.sz-pop button:disabled { opacity: 0.4; }
+.sz-pop button:active { filter: brightness(0.92); }
+.ff-tablet .statusbar { position: relative; z-index: 35; }
+.m-row { display: flex; align-items: center; }
+.m-row .m-tabs { flex: 1 1 auto; min-width: 0; }
+.sz.compact { margin: 0; padding: 0 8px; align-self: stretch; border-left: 1px solid var(--line2); }
+.sz.compact .sz-btn { min-width: 52px; height: 36px; padding: 0 6px; background: var(--panel2); color: var(--acc); }
+.sz.compact .sz-btn.on { background: var(--line); }
+.sz.compact .sz-pop { right: 8px; }
 .ff-tablet .statusbar { height: 40px; padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box; font-size: 13px; }
-.ui-size { display: flex; align-items: center; gap: 4px; margin-left: 10px; }
-.ui-size .ui-lab { opacity: 0.85; margin-right: 2px; }
-.ui-size button { min-width: 40px; height: 32px; padding: 0 8px; border-radius: 6px; color: inherit; font-weight: 600; background: rgba(255, 255, 255, 0.14); }
-.ui-size button:disabled { opacity: 0.4; }
-.ui-size b { min-width: 44px; text-align: center; }
 .ff-tablet .pm-item { min-height: 44px; font-size: 15px; }
 .ff-tablet .pane { width: 280px; }
 /* Slide: dải hình thu nhỏ dọc gọn bên trái */
 .ff-phone .pane.left.thumbs { width: auto !important; } /* bỏ bề rộng kéo được của bản máy tính: dải ngang hết màn hình */
 .ff-phone .pane-split { display: none; }
 /* cỡ giao diện chỉ phóng khung app */
-.ff-tablet .titlebar, .ff-tablet .t-tabs, .ff-tablet .t-bar, .ff-tablet .statusbar, .ff-tablet .t-dock,
-.ff-phone .titlebar, .ff-phone .m-bar { zoom: var(--ui, 1); }
+.ff-tablet .t-tabs, .ff-tablet .t-bar, .ff-tablet .statusbar, .ff-tablet .t-dock,
+.ff-phone .m-bar { zoom: var(--ui, 1); }
 
 /* --- điện thoại / màn ngoài máy gập --- */
 /* thanh tài liệu đang mở trên di động (góp ý 18/12/2026): nằm dưới thanh thông báo, nút đóng luôn hiện, đủ lớn để chạm, vuốt ngang */
 html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 32px; padding: calc(2px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; }
 html[data-ff] .doc-tabs::-webkit-scrollbar { display: none; }
 html[data-ff='phone'] .doc-tab, html[data-ff='tablet'] .doc-tab { flex: none; height: 30px; font-size: 14px; max-width: 240px; padding: 0 2px 0 12px; }
-html[data-ff='phone'] .doc-tab { max-width: 170px; }
+html[data-ff='phone'] .doc-tab { max-width: 150px; }
 html[data-ff='phone'] .dt-x, html[data-ff='tablet'] .dt-x { opacity: 1; width: 36px; height: 30px; border-radius: 15px; }
 html[data-ff='phone'] .dt-x svg, html[data-ff='tablet'] .dt-x svg { width: 16px; height: 16px; }
 html[data-ff='phone'] .doc-add, html[data-ff='tablet'] .doc-add { flex: none; width: 40px; height: 30px; margin-bottom: 0; }
+/* Hoàn tác, Làm lại, Tìm ở cuối hàng thẻ tệp: dính mép phải khi vuốt thẻ */
+.dt-touch { display: none; }
+html[data-ff='phone'] .dt-touch:not(:empty), html[data-ff='tablet'] .dt-touch:not(:empty) { display: flex; flex: none; align-self: stretch; align-items: center; position: sticky; right: -6px; z-index: 2; margin-right: -6px; padding: 0 4px; background: var(--line); }
+.dt-touch button { width: 44px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--text); }
+.dt-touch button:disabled { opacity: 0.35; }
+.dt-touch button:active { background: rgba(15, 23, 42, 0.1); }
+html[data-ff='phone'] .dt-touch button { width: 38px; }
+html[data-ff='phone'] .doc-tab.home .dt-name { display: none; }
+html[data-ff='phone'] .doc-tab.home { padding: 0 11px; }
 html[data-ff='phone'] .doc-mode, html[data-ff='tablet'] .doc-mode { display: none; }
-.ff-phone .titlebar { height: 34px; gap: 2px; padding: 0 4px; }
-.ff-phone .qat .autosave, .ff-phone .cmd-search, .ff-phone .theme-btn { display: none; }
-.ff-phone .qat button { width: 40px; height: 34px; }
-.ff-phone .doc-title { order: 1; text-align: left; font-size: 15px; padding: 0 4px; }
-.ff-phone .doc-title .title-note, .ff-phone .doc-title .save-state, .ff-phone .doc-title .app-name { display: none; }
-.ff-phone .qat { order: 2; }
-.ff-phone .m-more { order: 3; }
-.m-back, .m-more { width: 40px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: inherit; flex: none; }
-.m-back:active, .m-more:active, .ff-phone .qat button:active { background: rgba(255, 255, 255, 0.2); }
 .ff-phone .statusbar { display: none; }
 .ff-phone .workspace { position: relative; }
 /* ngăn bên (Dẫn hướng, Nhận xét, Chọn…) nổi đè lên tài liệu, chiếm gần hết bề rộng */
@@ -2728,7 +2726,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .pw-ask p { margin: 0 0 10px; line-height: 1.5; }
 .saveas-tools { margin-top: 16px; }
 /* thanh tiêu đề, thanh trạng thái trên màn cảm ứng luôn một dòng: cỡ giao diện quá lớn thì đo được là tràn và tự lùi cỡ (Shell uiFits) */
-.ff-tablet .statusbar, .ff-phone .statusbar, .ff-tablet .statusbar *, .ff-phone .statusbar *, .ff-tablet .titlebar, .ff-phone .titlebar { white-space: nowrap; }
+.ff-tablet .statusbar, .ff-phone .statusbar, .ff-tablet .statusbar *, .ff-phone .statusbar * { white-space: nowrap; }
 .ff-tablet .st-left, .ff-phone .st-left { flex: 1 1 auto; min-width: 0; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); } /* thông tin trang/số từ co lại trước */
 .ff-tablet .st-right, .ff-phone .st-right { flex-shrink: 0; }
 @media (max-width: 760px) { .ff-tablet .ui-lab { display: none; } }

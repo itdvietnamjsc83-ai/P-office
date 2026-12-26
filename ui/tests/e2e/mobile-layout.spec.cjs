@@ -79,24 +79,39 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.waitForTimeout(100);
   expect.equal(await page.locator('.m-sheet.t-more').count(), 0, 'bảng Thêm tự thu lại');
 
-  step('Nút thu phóng nổi chỉ phóng nội dung, giao diện app đứng yên');
-  const tbH = await page.locator('.titlebar').evaluate((e) => e.getBoundingClientRect().height);
-  const topH = tbH + await page.locator('.doc-tabs').evaluate((e) => e.getBoundingClientRect().height);
-  expect.ok(topH <= 70, 'thanh thẻ tệp + thanh tiêu đề thu gọn (góp ý 26/12): ' + topH);
+  step('Không còn thanh màu phía trên; Hoàn tác, Làm lại, Tìm ở cuối hàng thẻ tệp (duyệt 26/12)');
+  expect.equal(await page.locator('.titlebar').count(), 0, 'bỏ thanh tiêu đề');
+  expect.equal(await page.locator('.dt-touch button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')).join()), 'Hoàn tác,Làm lại,Tìm');
+  expect.ok(await page.locator('.doc-tabs').evaluate((e) => e.getBoundingClientRect().height) <= 36, 'chỉ một hàng thẻ tệp phía trên');
+  const it0 = await page.locator('.body-ed').first().innerHTML();
+  await page.locator('.dt-touch button[aria-label="Hoàn tác"]').click(); await page.waitForTimeout(200);
+  expect.ok((await page.locator('.body-ed').first().innerHTML()) !== it0, 'Hoàn tác có tác dụng');
+  await page.locator('.dt-touch button[aria-label="Làm lại"]').click(); await page.waitForTimeout(200);
+
+  step('Nút cỡ trang ở thanh dưới: chạm mới mở bảng, chỉ phóng nội dung, chạm ra ngoài thì đóng');
+  const chrome = () => page.evaluate(() => ['.t-tabs', '.t-bar', '.statusbar'].map((q) => document.querySelector(q).getBoundingClientRect().height).join());
+  const h0 = await chrome();
   const pw0 = await page.locator('.body-sec').first().evaluate((e) => e.getBoundingClientRect().width);
-  expect.ok((await page.locator('.z-pill').innerText()).includes('Tài liệu'), 'nút có nhãn Tài liệu');
-  await page.locator('.z-pill button[aria-label="Thu nhỏ tài liệu"]').click();
+  expect.equal(await page.locator('.sz-pop').count(), 0, 'lúc đầu không có bảng nào che trang');
+  await page.locator('.sz-btn[aria-label="Cỡ tài liệu"]').click();
+  await page.locator('.sz-pop button[aria-label="Thu nhỏ tài liệu"]').click();
   await page.waitForTimeout(150);
   const pw1 = await page.locator('.body-sec').first().evaluate((e) => e.getBoundingClientRect().width);
   expect.ok(pw1 < pw0 - 20, 'trang nhỏ lại: ' + pw0 + ' → ' + pw1);
-  expect.equal(await page.locator('.titlebar').evaluate((e) => e.getBoundingClientRect().height), tbH, 'thanh tiêu đề giữ nguyên');
+  expect.equal(await chrome(), h0, 'giao diện giữ nguyên');
+  const pop = await page.locator('.sz-pop').boundingBox(), sb0 = await page.locator('.statusbar').boundingBox();
+  expect.ok(pop.y > 0 && pop.y + pop.height <= sb0.y + 1 && pop.x + pop.width <= sb0.x + sb0.width, 'bảng nằm trên thanh dưới, trong màn hình');
+  await page.mouse.click(300, 400); await page.waitForTimeout(100);
+  expect.equal(await page.locator('.sz-pop').count(), 0, 'chạm ra ngoài thì đóng');
 
   step('A+ / A− chỉ đổi cỡ giao diện, không đổi thu phóng tài liệu');
   const z0 = await page.locator('.z-pct').innerText();
+  const tbH = await page.locator('.t-tabs').evaluate((e) => e.getBoundingClientRect().height);
+  await page.locator('.sz-btn[aria-label="Cỡ giao diện"]').click();
   await page.locator('button[aria-label="Phóng to giao diện"]').click();
   await page.waitForTimeout(150);
-  const tbH2 = await page.locator('.titlebar').evaluate((e) => e.getBoundingClientRect().height);
-  expect.ok(tbH2 > tbH + 2, 'thanh tiêu đề lớn hơn: ' + tbH + ' → ' + tbH2);
+  const tbH2 = await page.locator('.t-tabs').evaluate((e) => e.getBoundingClientRect().height);
+  expect.ok(tbH2 > tbH + 2, 'hàng thẻ lệnh lớn hơn: ' + tbH + ' → ' + tbH2);
   expect.equal(await page.locator('.z-pct').innerText(), z0, 'thu phóng tài liệu không đổi');
   const pw2b = await page.locator('.body-sec').first().evaluate((e) => e.getBoundingClientRect().width);
   expect.ok(Math.abs(pw2b - pw1) < 2, 'trang không đổi cỡ khi đổi cỡ giao diện');
@@ -136,7 +151,9 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.setViewportSize({ width: 884, height: 1104 });
   await page.goto('about:blank'); await page.goto(baseURL + '?ff=tablet#sheet');
   await page.waitForSelector('.t-row');
-  expect.ok((await page.locator('.z-pill').innerText()).includes('Trang tính') && (await page.locator('.z-pct').innerText()) === '125%', 'Sheet 125%');
+  expect.equal(await page.locator('.z-pct').innerText(), '125%', 'Sheet 125%');
+  await page.locator('.sz-btn[aria-label="Cỡ trang tính"]').click(); await page.locator('.sz-pop button:text-is("Vừa màn hình")').click(); await page.waitForTimeout(200);
+  expect.ok(await page.evaluate(() => { const f = document.querySelector('td[data-a="F2"]').getBoundingClientRect(); return f.right <= innerWidth + 2 && f.right > innerWidth * 0.9; }), 'Vừa màn hình: cột cuối có dữ liệu nằm sát mép phải');
   await page.goto('about:blank'); await page.goto(baseURL + '?ff=tablet#slide');
   await page.waitForSelector('.thumbs .thumb');
   const tv = await page.locator('.thumbs').boundingBox();
@@ -240,7 +257,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await p3.waitForSelector('nav.tabs');
   expect.equal(await p3.evaluate(() => document.documentElement.dataset.ff), 'desktop');
   expect.ok(await p3.locator('.ribbon').isVisible(), 'Ribbon đầy đủ như bản máy tính');
-  expect.equal(await p3.locator('.t-row, .m-bar, .z-pill').count(), 0, 'không có thanh lệnh cảm ứng');
+  expect.equal(await p3.locator('.t-row, .m-bar, .sz, .dt-touch button').count(), 0, 'không có thanh lệnh cảm ứng');
   expect.ok(await p3.locator('.statusbar input[type=range]').isVisible(), 'thanh thu phóng như bản máy tính');
   await p3.locator('.body-ed p').first().click();
   await p3.keyboard.type('DeX ');

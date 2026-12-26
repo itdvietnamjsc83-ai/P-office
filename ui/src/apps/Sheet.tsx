@@ -5339,6 +5339,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   return (
     <>
       <Shell
+        fitTo={(w) => {
+          // vừa bề rộng các cột có dữ liệu; trang trống: cỡ mặc định của máy
+          if (!Object.keys(sheet.cells).length) return currentFormFactor() === 'tablet' ? 125 : 100;
+          let x = showHead ? HW : 0; for (let c = 0; c < used.cols; c++) x += colW(c);
+          return Math.max(25, Math.min(200, Math.floor((w / x) * 100)));
+        }}
         onComments={() => { setCmtPane((v) => !v); setCmtNew(null); }}
         requestTab={reqTab}
         requestPage={printReq ? { page: 'print', n: printReq } : undefined}

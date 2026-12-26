@@ -95,6 +95,8 @@ export function DocTabs(p: {
         <button title="Toàn màn hình (F11)" aria-label="Toàn màn hình" onClick={fullScreen}><Maximize2 size={15} /></button>
         <button title="Trợ giúp" aria-label="Trợ giúp" onClick={helpMenu}><CircleHelp size={15} /></button>
       </span>
+      {/* máy cảm ứng: Hoàn tác, Làm lại, Tìm (và Lưu) của tệp đang mở – Shell đưa vào đây; đứng yên khi vuốt các thẻ */}
+      <span className="dt-touch" id="dt-touch" />
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );
