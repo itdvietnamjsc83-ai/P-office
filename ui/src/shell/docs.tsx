@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState } from 'react';
 import { AppWindow, Columns2 } from 'lucide-react';
 import type { Recent } from './recent';
+import { isMobileApp } from './desktop';
 
 /** Mở tệp dùng chung cho trang Tệp › Mở của cả ba ứng dụng (mở tệp gần đây, duyệt trong một thư mục) */
 export type OpenApi = { openRecent: (r: Recent) => void; openIn: (dir?: string) => void };
@@ -18,13 +19,16 @@ export function useActiveRef() {
 /** Cách mở tệp: 'tabs' = nhiều tệp trong một cửa sổ (theo tab); 'windows' = mỗi tệp một cửa sổ riêng. */
 export type WinMode = 'tabs' | 'windows';
 const KEY = 'poffice.winMode';
-export const getWinMode = (): WinMode => { try { return localStorage.getItem(KEY) === 'windows' ? 'windows' : 'tabs'; } catch { return 'tabs'; } };
+/** Android/iOS chỉ có một cửa sổ: luôn mở thành tab. Bật "Mỗi tệp một cửa sổ" ở đó từng làm mọi tệp mở thêm không hiện ra, kể cả sau khi khởi động lại */
+export const oneWindow = () => isMobileApp();
+export const getWinMode = (): WinMode => { if (oneWindow()) return 'tabs'; try { return localStorage.getItem(KEY) === 'windows' ? 'windows' : 'tabs'; } catch { return 'tabs'; } };
 export const setWinMode = (m: WinMode) => { try { localStorage.setItem(KEY, m); } catch { /* bỏ qua */ } window.dispatchEvent(new Event('poffice-winmode')); };
 
 /** Dòng tùy chọn "Mở tệp" trong trang Tệp › Tùy chọn */
 export function WinModeOpt() {
   const [m, setM] = useState<WinMode>(getWinMode());
   const pick = (v: WinMode) => { setWinMode(v); setM(v); };
+  if (oneWindow()) return null;
   return (
     <div className="opt-row">
       <span>Mở tệp</span>

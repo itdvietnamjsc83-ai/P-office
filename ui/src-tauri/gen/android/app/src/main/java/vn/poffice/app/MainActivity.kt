@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.view.Display
@@ -18,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.view.View
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
@@ -37,6 +39,27 @@ class MainActivity : TauriActivity() {
   private var printView: WebView? = null
   @Volatile private var pendingUri: String? = null
   @Volatile private var padTouch = false
+  private var pickId = ""
+
+  /** Trình chọn tệp của hệ thống (OPEN_DOCUMENT): quyền đọc/ghi giữ được sau khi khởi động lại, nên mở lại được từ Gần đây */
+  private val docPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val u = if (r.resultCode == RESULT_OK) r.data?.data else null
+    if (u != null) keep(u)
+    picked(u?.toString())
+  }
+
+  private fun picked(u: String?) {
+    val arg = if (u == null) "null" else JSONObject.quote(u)
+    appWebView?.post { appWebView?.evaluateJavascript("window.__poPicked&&window.__poPicked(${JSONObject.quote(pickId)},$arg)", null) }
+  }
+
+  /** Xin giữ quyền lâu dài; tệp do ứng dụng khác gửi tạm (Zalo, thư) không cho thì vẫn đọc được trong lần này */
+  private fun keep(u: Uri) {
+    val r = Intent.FLAG_GRANT_READ_URI_PERMISSION
+    for (f in intArrayOf(r or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, r)) {
+      try { contentResolver.takePersistableUriPermission(u, f); return } catch (_: Exception) { /* thử quyền hẹp hơn */ }
+    }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -106,10 +129,16 @@ class MainActivity : TauriActivity() {
     appWebView?.post { appWebView?.evaluateJavascript("window.__poOpenPaths&&window.__poOpenPaths($arr)", null) }
   }
 
+  /** Đóng app từ danh sách ứng dụng mà tiến trình còn sống: lần mở sau nhận cửa sổ mới trên lõi cũ. Kết thúc hẳn để lần sau khởi động sạch. */
+  override fun onDestroy() {
+    super.onDestroy()
+    if (isFinishing) android.os.Process.killProcess(android.os.Process.myPid())
+  }
+
   private fun uriOf(i: Intent?): String? {
     if (i == null) return null
     return when (i.action) {
-      Intent.ACTION_VIEW, Intent.ACTION_EDIT -> i.data?.toString()
+      Intent.ACTION_VIEW, Intent.ACTION_EDIT -> i.data?.also { keep(it) }?.toString()
       Intent.ACTION_SEND -> {
         @Suppress("DEPRECATION")
         (i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))?.toString()
@@ -121,6 +150,26 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun isDesktopMode(): Boolean = deskMode()
+
+    @JavascriptInterface
+    fun pickFile(id: String) {
+      runOnUiThread {
+        pickId = id
+        try {
+          docPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            // nhiều ứng dụng tải tệp về với loại chung (octet-stream): không lọc quá chặt kẻo tệp bị mờ, không chọn được
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/*", "text/*"))
+          })
+        } catch (_: Exception) {
+          picked("!")
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun keepAccess(uri: String) = keep(Uri.parse(uri))
 
     @JavascriptInterface
     fun fromPad(): Boolean = padTouch

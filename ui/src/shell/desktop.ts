@@ -82,6 +82,7 @@ export async function writePath(path: string, data: Uint8Array): Promise<void> {
 /** Mở một cửa sổ mới của P.Office theo địa chỉ trong ứng dụng (vd. "#writer:Ten.docx;sync=ab12").
     Web: window.open; bản cài đặt: cửa sổ hệ điều hành thật. Trả về false nếu bị chặn. */
 export function openAppWindow(url: string, title = 'P.Office', width = 1280, height = 820): boolean {
+  if (isMobileApp()) { void import('./ui').then((m) => m.notify('Điện thoại, máy tính bảng và Samsung DeX chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ.')); return false; }
   const t = tauri();
   if (!t) return !!window.open(url, '_blank', `popup=yes,width=${width},height=${height}`);
   const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : 'center';
@@ -333,6 +334,21 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+type PoAndroid = { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
+
+/** Chọn tệp trên Android bằng trình chọn của hệ thống. Trình chọn của plugin (GET_CONTENT) chỉ cho quyền tới khi app đóng: mở lại từ Gần đây
+    báo không tìm thấy với mọi tệp. undefined: vỏ không có trình chọn này; null: người dùng bấm Hủy. */
+const picking = new Map<string, (u: string | null) => void>();
+export async function pickAndroid(): Promise<string | null | undefined> {
+  const b = androidBridge(); if (!b?.pickFile) return undefined;
+  (window as unknown as { __poPicked?: (id: string, u: string | null) => void }).__poPicked = (id, u) => {
+    const f = picking.get(id); picking.delete(id);
+    if (f) f(u); else if (u && u !== '!') (window as unknown as PoWin).__poOpenPaths?.([u]); // app vừa dựng lại trong lúc chọn tệp
+  };
+  picking.forEach((f) => f(null)); picking.clear(); // lần chọn trước chưa trả lời: bỏ, không để treo
+  const id = String(Date.now());
+  const u = await new Promise<string | null>((res) => { picking.set(id, res); b.pickFile!(id); });
+  return u === '!' ? undefined : u;
+}

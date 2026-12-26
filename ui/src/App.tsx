@@ -13,7 +13,7 @@ import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, noteDisk, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
-import { askConfirm, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
+import { askConfirm, baseName, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -88,6 +88,7 @@ export default function App() {
   const openExternal = async (f: OpenedFile) => {
     const app = appOfName(f.name);
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
+    if (isMobileApp()) { notify(`Đang mở ${f.name}…`); await new Promise((r) => setTimeout(r, 60)); } // tệp lớn trên điện thoại mất vài giây: báo ngay, kẻo tưởng bị treo
     // tệp có mật khẩu (mở, sửa, khuyên chỉ đọc): hỏi TRƯỚC khi mở tab – bấm Hủy thì không mở gì, như Office
     // (chế độ mỗi tệp một cửa sổ: cửa sổ mới tự đọc tệp và hỏi)
     if (!f.unlocked && !(f.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame)) {
@@ -106,7 +107,7 @@ export default function App() {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
     if ((isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) || (isMobileApp() && /^(content:|file:|\/)/.test(r.path))) {
-      try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
+      try { openExternal(await openPath(r.path)); return; } catch { notify(isMobileApp() ? `Android không còn cho P.Office đọc ${r.name} (tệp đã dời, đã xóa hoặc do ứng dụng khác gửi). Chọn lại tệp.` : `Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
     } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);
     const f = await openFile(OPEN_TYPES); if (f) openExternal(f);
@@ -127,7 +128,7 @@ export default function App() {
     for (const p of paths) {
       // Android: content://… có khi không có đuôi tệp – nhận loại theo nội dung khi đọc (docName)
       if (!/^content:/.test(p) && !appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
-      try { openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${p}: ${String(e)}`); }
+      try { openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${isMobileApp() ? baseName(p) : p}: ${(e as Error)?.message ?? String(e)}`); }
     }
   };
   // vỏ ứng dụng máy tính: menu, tệp do hệ điều hành gửi tới, hỏi khi đóng cửa sổ

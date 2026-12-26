@@ -3,7 +3,7 @@ import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, Co
 import { openAppWindow, openExternalUrl, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
-import { getWinMode, setWinMode } from './docs';
+import { getWinMode, oneWindow, setWinMode } from './docs';
 import { notify, soon } from './ui';
 
 const HELP_URL = 'https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md';
@@ -31,8 +31,7 @@ export function DocTabs(p: {
   const tabMenu = (e: MouseEvent, d: OpenDoc) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: 'Mở trong cửa sổ riêng', icon: <AppWindow size={16} />, onClick: () => p.detach(d.id) },
-      { sep: true },
+      ...(oneWindow() ? [] : [{ label: 'Mở trong cửa sổ riêng', icon: <AppWindow size={16} />, onClick: () => p.detach(d.id) }, { sep: true } as MenuItem]),
       { label: 'Đóng', shortcut: 'Ctrl+W', icon: <X size={16} />, onClick: () => p.closeDoc(d.id) },
       { label: 'Đóng các tab khác', disabled: p.docs.length < 2, onClick: () => p.closeOthers(d.id) },
       { label: 'Đóng tất cả', onClick: p.closeAll },
@@ -47,8 +46,7 @@ export function DocTabs(p: {
       { label: 'Trình chiếu Slide', icon: <Presentation size={16} color={APPS.slide.accent} />, onClick: () => p.openDoc('slide') },
       { sep: true },
       { label: 'Mở tệp…', shortcut: 'Ctrl+O', icon: <FolderOpen size={16} />, onClick: () => p.openAny ? p.openAny() : notify('Hộp thoại mở tệp') },
-      { sep: true },
-      { label: 'Mỗi tệp một cửa sổ riêng', checked: mode === 'windows', icon: <AppWindow size={16} />, onClick: () => { const m = mode === 'windows' ? 'tabs' : 'windows'; setWinMode(m); setMode(m); } },
+      ...(oneWindow() ? [] : [{ sep: true } as MenuItem, { label: 'Mỗi tệp một cửa sổ riêng', checked: mode === 'windows', icon: <AppWindow size={16} />, onClick: () => { const m = mode === 'windows' ? 'tabs' : 'windows'; setWinMode(m); setMode(m); } }]),
     ] });
   };
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'F11' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); fullScreen(); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
@@ -97,7 +95,7 @@ export function DocTabs(p: {
       <span className="doc-mode" title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
       {/* lệnh riêng của thanh menu cũ (Cửa sổ, Xem › Toàn màn hình, Trợ giúp) – các lệnh trùng (Tệp, thu phóng) đã có ở thẻ Tệp, thanh trạng thái */}
       <span className="dt-tools">
-        <button title="Cửa sổ mới" aria-label="Cửa sổ mới" onClick={() => openAppWindow(location.pathname + '#center')}><CopyPlus size={15} /></button>
+        {!oneWindow() && <button title="Cửa sổ mới" aria-label="Cửa sổ mới" onClick={() => openAppWindow(location.pathname + '#center')}><CopyPlus size={15} /></button>}
         <button title="Toàn màn hình (F11)" aria-label="Toàn màn hình" onClick={fullScreen}><Maximize2 size={15} /></button>
         <button title="Trợ giúp" aria-label="Trợ giúp" onClick={helpMenu}><CircleHelp size={15} /></button>
       </span>
