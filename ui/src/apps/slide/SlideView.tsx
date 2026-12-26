@@ -1,5 +1,6 @@
 import { bendAt, bendTo, hotAt, isConn, lineEnds, lineKind, targets, withEnd, type PhBoxes, type Pt, type Site } from './connect';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ImageIcon } from 'lucide-react';
 import type { Glue, HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
 import { fillColor, prstPath, type Fill, type Line } from './dml';
@@ -253,11 +254,14 @@ export function SlideView(p: {
   const track = (e: React.MouseEvent, move: (dx: number, dy: number, ev: MouseEvent) => void, end?: (moved: boolean, ev: MouseEvent) => void) => {
     const sx = e.clientX, sy = e.clientY; let moved = false;
     p.onGesture?.(true);
+    // mỗi khung hình vẽ một lần và vẽ xong ngay: máy chậm thì lần kéo cuối vẫn nằm trong cùng một bước Hoàn tác
+    let last: MouseEvent | null = null, raf = 0;
+    const paint = () => { raf = 0; const ev = last; last = null; if (ev) flushSync(() => move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev)); };
     const mv = (ev: MouseEvent) => {
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
-      moved = true; move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+      moved = true; last = ev; if (!raf) raf = requestAnimationFrame(paint);
     };
-    const up = (ev: MouseEvent) => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); end?.(moved, ev); p.onGesture?.(false); };
+    const up = (ev: MouseEvent) => { cancelAnimationFrame(raf); paint(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); end?.(moved, ev); p.onGesture?.(false); };
     window.addEventListener('mousemove', mv);
     window.addEventListener('mouseup', up);
   };
