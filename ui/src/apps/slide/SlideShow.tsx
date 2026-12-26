@@ -235,6 +235,15 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
     }
   };
   const onUp = () => { drawing.current = null; };
+  /* màn cảm ứng: vuốt ngang chuyển trang (trái = tiếp, phải = trước) khi không cầm bút; chạm vẫn là bước tiếp theo */
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => { swipe.current = e.touches.length === 1 && tool === 'none' && !(e.target as HTMLElement).closest('.show-tools, .show-menu, video, audio, button') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const a = swipe.current, t = e.changedTouches[0]; swipe.current = null; if (!a || !t || audience || presenter) return;
+    const dx = t.clientX - a.x, dy = t.clientY - a.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0) { if (!ended) clickNext(); } else if (ended) setEnded(false); else prev();
+  };
   /** đi theo liên kết của hình hoặc của chữ */
   const follow = (to: string) => {
     if (audience) { audience.send({ t: 'link', to }); return; }
@@ -296,7 +305,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   );
   const nextSlide = visible[pos + 1];
   return (
-    <div className={'show' + (presenter ? ' presenter' : '') + (setup.mode === 'window' && !presenter ? ' windowed' : '')} onClick={() => setMenu('')}>
+    <div className={'show' + (presenter ? ' presenter' : '') + (setup.mode === 'window' && !presenter ? ' windowed' : '')} onClick={() => setMenu('')} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       {presenter ? (
         <div className="pv">
           <div className="pv-main">
@@ -353,7 +362,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
         </div>
       )}
       {paused && !audience && cur.s.transition.after != null && setup.useTimings && <div className="show-paused">Đã dừng tự chuyển trang · S để tiếp tục</div>}
-      {hint && !presenter && !ended && !audience && <div className="show-hint">← → chuyển · G lưới trang · Ctrl+P bút · Ctrl+L laser · B/W màn hình · S dừng tự chuyển · số + Enter · Esc thoát</div>}
+      {hint && !presenter && !ended && !audience && <div className="show-hint">{document.documentElement.dataset.ff !== 'desktop' && document.documentElement.dataset.ff ? 'Vuốt trái, phải để chuyển trang · chạm để sang bước tiếp' : '← → chuyển · G lưới trang · Ctrl+P bút · Ctrl+L laser · B/W màn hình · S dừng tự chuyển · số + Enter · Esc thoát'}</div>}
     </div>
   );
 }

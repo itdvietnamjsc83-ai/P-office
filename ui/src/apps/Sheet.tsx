@@ -5376,7 +5376,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           )}
           {showFbar && (
           <div className="formula-bar">
-            <input className="namebox" key={`${active}-${r0}-${c0}-${r1}-${c1}-${curAddr}`} defaultValue={nameOfSel ? nameOfSel.slice(nameOfSel.lastIndexOf('!') + 1) : curAddr} list="poffice-names" onKeyDown={(e) => { if (e.key === 'Enter') nameBoxEnter((e.target as HTMLInputElement).value); if (e.key === 'Escape') gridRef.current?.focus(); }} aria-label="Ô tên" title="Gõ địa chỉ hoặc tên vùng rồi Enter để đi tới; gõ tên mới để đặt tên cho vùng đang chọn" />
+            <input className="namebox" key={`${active}-${r0}-${c0}-${r1}-${c1}-${curAddr}`} defaultValue={nameOfSel ? nameOfSel.slice(nameOfSel.lastIndexOf('!') + 1) : curAddr} list="poffice-names" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => { if (e.key === 'Enter') nameBoxEnter((e.target as HTMLInputElement).value); if (e.key === 'Escape') gridRef.current?.focus(); }} aria-label="Ô tên" title="Gõ địa chỉ hoặc tên vùng rồi Enter để đi tới; gõ tên mới để đặt tên cho vùng đang chọn" />
             {nameList}
             <span className="fx">fx</span>
             <div className="fx-wrap">

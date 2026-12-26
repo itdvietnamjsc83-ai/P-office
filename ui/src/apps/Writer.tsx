@@ -578,6 +578,26 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const viewSeen = useRef(view);
   useLayoutEffect(() => { if (viewSeen.current === view) return; viewSeen.current = view; viewKeep.current.restore(scrollEl, bodyRef.current); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Màn cảm ứng: tài liệu có trang ngang rộng hơn màn hình thì trang dọc nằm giữa vùng rộng ấy, mở ra bị cắt mép phải. Bề rộng vùng cuộn
+     đổi (mở tệp, chia trang xong, thu phóng) → đưa trang đang xem vào giữa màn; trang rộng hơn màn thì giữ tâm đang xem. Tự cuộn ngang thì thôi. */
+  useEffect(() => {
+    const sc = scrollEl, body = bodyRef.current;
+    if (!sc || !body || currentFormFactor() === 'desktop') return;
+    let sw = 0, cw = 0, mid = 0.5, raf = 0;
+    const onScroll = () => { if (sc.scrollWidth === sw) mid = (sc.scrollLeft + sc.clientWidth / 2) / sw; };
+    const fit = () => {
+      raf = 0;
+      if (sc.scrollWidth === sw && sc.clientWidth === cw) return;
+      sw = sc.scrollWidth; cw = sc.clientWidth;
+      if (sw <= cw + 1) { mid = 0.5; return; }
+      const b = sc.getBoundingClientRect(), y = b.top + b.height / 2;
+      const pg = Array.from(body.querySelectorAll<HTMLElement>('.sheet')).map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.bottom > y);
+      sc.scrollLeft = pg && pg.width <= cw ? sc.scrollLeft + pg.left + pg.width / 2 - b.left - cw / 2 : mid * sw - cw / 2;
+    };
+    const ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(fit); });
+    ro.observe(body); ro.observe(sc); sc.addEventListener('scroll', onScroll, { passive: true });
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); sc.removeEventListener('scroll', onScroll); };
+  }, [scrollEl, view]);
   const [focusMode, setFocusMode] = useState(false);
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
   const [showRuler, setShowRuler] = useState(() => currentFormFactor() === 'desktop');
@@ -1184,6 +1204,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const revealCaret = (flow: HTMLElement) => {
     const sc = flow.closest<HTMLElement>('.writer-scroll'); const s = getSelection();
     if (!sc || !s?.rangeCount || !s.focusNode || !flow.contains(s.focusNode)) return;
+    if (sc.querySelector('.obj-layer .obj-box')) return; // đang chọn ảnh/hình: con trỏ chữ có thể ở trang khác, cuộn về đó là màn hình nhảy khỏi vật vừa kéo
     const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.collapse(true);
     let rc: DOMRect | undefined = Array.from(r.getClientRects()).find((x) => x.height > 0);
     if (!rc) {
@@ -2352,7 +2373,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           const sl = window.getSelection(), rt = sl?.rangeCount ? editorOf(sl.anchorNode) as HTMLElement | null : null;
           if (rt && sl && !sl.isCollapsed && trackRef.current) { trackDelete(sl.getRangeAt(0), rt, whoRef.current(), false); afterChangeRef.current(); }
           else if (rt && sl && !sl.isCollapsed && (dropAnchorsIn(sl.getRangeAt(0), rt), plainDelete(sl.getRangeAt(0), rt))) afterChangeRef.current();
-          else document.execCommand('delete');
+          // lệnh Cắt trên thanh lệnh/menu chạy qua execCommand('cut'): trình duyệt từ chối execCommand lồng nhau → xóa ngay sau khi lệnh cắt xong
+          else if (!document.execCommand('delete')) setTimeout(() => { document.execCommand('delete'); afterChangeRef.current(); }, 0);
         }
         return;
       }
@@ -7079,7 +7101,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} />}
-          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
+          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={() => { afterChange(); revealRef.current = false; }} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
         {eqSel && <EqEditor el={eqSel} api={eqApi} onInput={eqInput} onDone={closeEq} />}

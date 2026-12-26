@@ -18,7 +18,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
       await T('touchStart', [a]);
       for (let i = 1; i <= n; i++) { await T('touchMove', [{ x: a.x + ((z.x - a.x) * i) / n, y: a.y + ((z.y - a.y) * i) / n }]); await page.waitForTimeout(16); }
       if (hold) await page.waitForTimeout(hold);
-      await T('touchEnd', []); await page.waitForTimeout(200);
+      await T('touchEnd', []); await page.waitForTimeout(400); // Chrome bỏ qua cú chạm tới sát ngay sau một lần kéo (<200 ms)
     };
     const sel = () => page.evaluate((h) => { const x = [...document.querySelectorAll(h + ' td.sel')].map((e) => e.dataset.a); return x.length ? x[0] + ':' + x[x.length - 1] + ' ' + x.length : ''; }, H);
     const near = (p, x, y) => p && Math.abs(p.x - x) <= 2 && Math.abs(p.y - y) <= 2;

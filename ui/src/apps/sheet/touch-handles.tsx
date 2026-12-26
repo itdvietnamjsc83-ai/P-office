@@ -1,6 +1,6 @@
 /* Hai chấm tròn chọn vùng bằng ngón tay (bản di động, 26/12/2026) như Excel trên điện thoại: ô đang chọn có chấm ở góc trên trái và góc
    dưới phải; kéo một chấm thì góc đối diện đứng yên, vùng chọn nới/thu theo ngón, tới mép lưới thì tự cuộn. Chọn cả cột/cả hàng: hai chấm
-   nằm trên tiêu đề cột/hàng để nới số cột/hàng. Đang gõ công thức ở chế độ Trỏ: chấm nằm ở vùng tham chiếu đang đưa vào công thức.
+   nằm sát dưới tiêu đề cột (cạnh số hàng) để nới số cột/hàng, vạch kép trên tiêu đề để kéo đổi độ rộng cột/chiều cao hàng. Đang gõ công thức ở chế độ Trỏ: chấm nằm ở vùng tham chiếu đang đưa vào công thức.
    Lưới chỉ vẽ hàng/cột trong tầm nhìn nên vị trí chấm đo từ ô thật trên màn hình; chấm là phần tử riêng trong .grid (không nằm trong td)
    để đang kéo mà ô cũ bị gỡ khỏi lưới thì ngón tay vẫn điều khiển tiếp. */
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as RPointer, type RefObject } from 'react';
@@ -38,7 +38,7 @@ const EDGE = 26, MAX_STEP = 16;
 
 export function TouchHandles(p: Props) {
   const live = useRef(p); live.current = p;
-  const probe = useRef<HTMLDivElement>(null), hS = useRef<HTMLDivElement>(null), hE = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLDivElement>(null), hS = useRef<HTMLDivElement>(null), hE = useRef<HTMLDivElement>(null), hR = useRef<HTMLDivElement>(null);
   const lastTap = useRef({ t: 0, el: null as Element | null, dot: false });
   const stop = useRef<(() => void) | null>(null);
   const colTh = (g: Element, c: number) => g.querySelector<HTMLElement>(`:scope > table > thead > tr > th:nth-child(${c + 2})`);
@@ -68,12 +68,15 @@ export function TouchHandles(p: Props) {
       const el = mode === 'col' ? colTh(g, c) : mode === 'row' ? rowTh(g, r) : g.querySelector<HTMLElement>(`:scope > table > tbody > tr > td[data-a="${m ? addr(m.r0, m.c0) : addr(r, c)}"]`);
       const b = el?.getBoundingClientRect();
       if (!b) { h.style.display = 'none'; return; }
-      const x = mode === 'row' ? (b.left + b.right) / 2 : end ? b.right : b.left, y = mode === 'col' ? (b.top + b.bottom) / 2 : end ? b.bottom : b.top;
+      const x = mode === 'row' ? b.right + 11 : end ? b.right : b.left, y = mode === 'col' ? b.bottom + 11 : end ? b.bottom : b.top;
       const lx = c < fr.c ? B.x0 : B.fx, ly = r < fr.r ? B.y0 : B.fy;
       const seen = (mode === 'row' || (x >= lx - 2 && x <= B.x1 + 2)) && (mode === 'col' || (y >= ly - 2 && y <= B.y1 + 2));
       h.style.display = seen ? 'block' : 'none';
       h.style.left = (x - o.left) / k + 'px'; h.style.top = (y - o.top) / k + 'px';
       h.style.transform = `scale(${1 / k})`; // cỡ chấm không đổi theo mức thu phóng của trang tính
+      const z = hR.current; if (!end || !z) return;
+      z.style.display = seen ? 'block' : 'none'; z.style.transform = h.style.transform;
+      z.style.left = ((mode === 'row' ? (b.left + b.right) / 2 : b.right) - o.left) / k + 'px'; z.style.top = ((mode === 'col' ? (b.top + b.bottom) / 2 : b.bottom) - o.top) / k + 'px';
     };
     put(hS.current, false); put(hE.current, true);
   };
@@ -120,7 +123,8 @@ export function TouchHandles(p: Props) {
     let x = sx, y = sy, moved = false, raf = 0, last = '', at: P2 | null = null;
     h.setPointerCapture(id);
     const update = () => {
-      const B = bounds(), px = x + ox, py = y + oy;
+      const B = bounds(), k0 = live.current.grid.current!.querySelector('th.corner')!.getBoundingClientRect();
+      const px = mode === 'row' ? k0.left + k0.width / 2 : x + ox, py = mode === 'col' ? k0.top + k0.height / 2 : y + oy;
       // đã cuộn tới đầu trang thì cho dò cả ngăn cố định; chưa thì giữ trong phần cuộn
       const lx = B.sc.scrollLeft > 0 && px > B.fx - EDGE ? B.fx : B.x0, ly = B.sc.scrollTop > 0 && py > B.fy - EDGE ? B.fy : B.y0;
       const k = hit(mode === 'row' ? px : Math.min(B.x1 - 2, Math.max(lx + 2, px)), mode === 'col' ? py : Math.min(B.y1 - 2, Math.max(ly + 2, py)));
@@ -154,6 +158,34 @@ export function TouchHandles(p: Props) {
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', done);
   };
 
+  /** vạch kép trên tiêu đề: kéo đổi độ rộng cột/chiều cao hàng (mọi cột/hàng đang chọn), chạm hai lần = tự vừa – chuyển cho dải kéo sẵn có của tiêu đề */
+  const sizeDown = (e: RPointer<HTMLDivElement>) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); stop.current?.();
+    const g = live.current.grid.current!, q = live.current.rect, col = live.current.mode === 'col', h = e.currentTarget, id = e.pointerId, sx = e.clientX, sy = e.clientY;
+    let r1 = q.r1; while (r1 > q.r0 && live.current.isHiddenRow(r1)) r1--;
+    const bar = (col ? colTh(g, q.c1) : rowTh(g, r1))?.querySelector(col ? '.col-rsz' : '.row-rsz'); if (!bar) return;
+    const ms = (t: EventTarget, type: string, x: number, y: number) => t.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 }));
+    let on = false;
+    h.setPointerCapture(id);
+    const mv = (ev: PointerEvent) => {
+      if (ev.pointerId !== id || (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5)) return;
+      if (!on) { on = true; ms(bar, 'mousedown', sx, sy); }
+      ms(window, 'mousemove', ev.clientX, ev.clientY); place();
+    };
+    const done = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', cancel); stop.current = null; };
+    const cancel = () => { done(); if (on) ms(window, 'mouseup', sx, sy); };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      done();
+      if (on) { ms(window, 'mouseup', ev.clientX, ev.clientY); return; }
+      const now = Date.now(), l = lastTap.current;
+      if (now - l.t < 400 && l.el === h) { lastTap.current = { t: 0, el: null, dot: false }; ms(bar, 'dblclick', sx, sy); } else lastTap.current = { t: now, el: h, dot: false };
+    };
+    stop.current = cancel;
+    h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', cancel);
+  };
+
   /** chạm nhẹ lên chấm (không kéo): coi như chạm vào ô nằm dưới – chạm hai lần vẫn vào sửa ô */
   const under = (x: number, y: number) => document.elementsFromPoint(x, y).find((k) => !k.closest('.tsel-h')) ?? null;
   const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: type === 'contextmenu' ? 2 : 0 }));
@@ -173,5 +205,6 @@ export function TouchHandles(p: Props) {
       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); stop.current?.(); const el = under(e.clientX, e.clientY); if (el) fire(el, 'contextmenu', e.clientX, e.clientY); }}><i /></div>
   );
-  return <><div ref={probe} className="tsel-probe" aria-hidden />{h(false)}{h(true)}</>;
+  return <><div ref={probe} className="tsel-probe" aria-hidden />{h(false)}{h(true)}
+    {p.mode !== 'cell' && <div ref={hR} className={`tsel-h rsz m-${p.mode}`} aria-hidden onPointerDown={sizeDown} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><i /></div>}</>;
 }

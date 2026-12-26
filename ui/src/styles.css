@@ -639,7 +639,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 .form-grid.one { grid-template-columns: 1fr; }
 .sample { grid-column: 1 / -1; border: 1px solid var(--line); padding: 12px; text-align: center; background: #fff; color: #000; }
-.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; align-self: flex-start; }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; align-self: flex-start; flex-shrink: 0; }
 .seg button { padding: 5px 12px; display: flex; align-items: center; gap: 5px; }
 .seg button.on { background: var(--acc); color: #fff; }
 .seg.vertical { flex-direction: column; }
@@ -699,6 +699,28 @@ html[data-ff='phone'] .view-read, html[data-ff='tablet'] .view-read { padding-to
    duyệt bắt đầu cuộn từ các phần tử này (một khi đã cuộn thì touchmove không hủy được nữa, hình bị kéo lệch đúng bằng đoạn cuộn) */
 html[data-ff='phone'] .slide :is(.sl-shape, .handle, .rot-h, .ln-h, .ln-draw, .ph-edge, .tcol-h, .sl-move),
 html[data-ff='tablet'] .slide :is(.sl-shape, .handle, .rot-h, .ln-h, .ln-draw, .ph-edge, .tcol-h, .sl-move) { touch-action: none; }
+/* Writer, Sheet, hộp thoại: cùng cách kéo bằng ngón tay (installTouchDrag). Dải mảnh chỉ nhận kéo ngang vẫn cho cuộn dọc */
+html:is([data-ff='phone'], [data-ff='tablet']) :is(.slide .mph, .obj-box, .obj-h, .obj-rot, .tt-handle, .tt-size, .sh-chart.on, .sh-pic.on, .slicer.on .sl-h, .slicer .handle, .split-bar, .sbs-div, .rm, .rm-edge, .rm-tcol, .obj-pick-layer, .dlg-head, .fc-dial, .show-slide) { touch-action: none; }
+html:is([data-ff='phone'], [data-ff='tablet']) :is(.tt-colresize, .tt-colsel, .pb-line.col, .pb-edge.l, .pb-edge.r) { touch-action: pan-y; }
+/* tay nắm to hơn cho ngón tay */
+html:is([data-ff='phone'], [data-ff='tablet']) .obj-h { width: 13px; height: 13px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .obj-h.br { right: -8px; bottom: -8px; width: 16px; height: 16px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .obj-rot { top: -32px; width: 20px; height: 20px; margin-left: -10px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .obj-rot::after { left: 8px; top: 19px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .tt-size { width: 14px; height: 14px; border-radius: 3px; }
+html:is([data-ff='phone'], [data-ff='tablet']) :is(.sh-pic, .slicer) .handle { right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; }
+html:is([data-ff='phone'], [data-ff='tablet']) .pop-menu { max-width: calc(100vw - 8px); overflow-x: auto; }
+/* Điện thoại: hộp thoại nhiều cột của bản máy tính dàn lại cho vừa bề ngang, không phải cuộn ngang mới thấy hết ô */
+html[data-ff='phone'] .dlg-body :is(.fd-top, .ch-dlg, .bd-grid, .ps-grid) { grid-template-columns: minmax(0, 1fr) !important; }
+html[data-ff='phone'] .dlg-body .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+html[data-ff='phone'] .dlg-body .sort-row { grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr) 28px !important; }
+html[data-ff='phone'] .dlg-body :is(.fd-top, .ch-dlg, .bd-grid, .ps-grid, .form-grid, .sort-row) > * { min-width: 0; }
+html[data-ff='phone'] .dlg-body :is(input, select, textarea, table) { max-width: 100%; }
+html[data-ff='phone'] .dlg-body .fd-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+html[data-ff='phone'] .dlg-body .fd-top > :first-child { grid-column: 1 / -1; }
+html[data-ff='phone'] .dlg-body .ch-data-h { flex-wrap: wrap; }
+html[data-ff='phone'] .dlg-body .ch-data-h > b { flex-basis: 100%; }
+html[data-ff='phone'] .dlg-body .ch-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pp-content.cover-ed { text-align: center; }
 
 /* ===== Menu thả xuống / chuột phải ===== */
@@ -2657,8 +2679,14 @@ html:not([data-ff='phone']):not([data-ff='tablet']) .sel-h { display: none !impo
 /* vùng chạm lệch ra NGOÀI vùng chọn để không che ô đang chọn */
 .tsel-h i::after { content: ''; position: absolute; inset: -6px -22px -22px -6px; }
 .tsel-h.s i::after { inset: -22px -6px -6px -22px; }
-.tsel-h.m-col i::after { inset: -8px -16px; }
-.tsel-h.m-row i::after { inset: -16px -12px; }
+.tsel-h.m-col i::after { inset: -4px -16px -18px; }
+.tsel-h.m-row i::after { inset: -16px -18px -16px -4px; }
+/* vạch kép đổi độ rộng cột/chiều cao hàng */
+.tsel-h.rsz i { border: 0; border-radius: 0; box-shadow: none; background: none; }
+.tsel-h.rsz.m-col i { left: -3px; top: -8px; width: 6px; height: 16px; border-left: 2px solid var(--acc, #0f766e); border-right: 2px solid var(--acc, #0f766e); }
+.tsel-h.rsz.m-row i { left: -8px; top: -3px; width: 16px; height: 6px; border-top: 2px solid var(--acc, #0f766e); border-bottom: 2px solid var(--acc, #0f766e); }
+.tsel-h.rsz.m-col i::after { inset: -6px -12px -2px; }
+.tsel-h.rsz.m-row i::after { inset: -8px -10px; }
 /* Chrome tự dời điểm chạm sang dải kéo cỡ sát đó → chạm số hàng không chọn được hàng */
 html:is([data-ff='phone'], [data-ff='tablet']) :is(.row-rsz, .col-rsz) { pointer-events: none; }
 html:is([data-ff='phone'], [data-ff='tablet']) .fill-handle { display: none; } /* ô vuông 6 px trùng chỗ chấm tròn, ngón tay không bấm được */

@@ -126,10 +126,10 @@ export function installLongPress() {
 }
 
 /** Thu phóng vừa bề rộng màn hình cho trang có bề rộng tự nhiên `natural` (px ở 100%):
-    máy tính giữ `def`; điện thoại/máy tính bảng không vượt quá `def`, làm tròn 5%, tối thiểu 25%. */
-export function fitZoom(natural: number, def: number, ff: FormFactor = currentFormFactor()): number {
+    side = bề rộng ngăn bên trái đang mở trên màn trong (dải trang chiếu của Slide); máy tính giữ `def`; điện thoại/máy tính bảng không vượt quá `def`, làm tròn 5%, tối thiểu 25%. */
+export function fitZoom(natural: number, def: number, ff: FormFactor = currentFormFactor(), side = 0): number {
   if (ff === 'desktop') return def;
-  const avail = window.innerWidth - (ff === 'phone' ? 16 : 48);
+  const avail = window.innerWidth - (ff === 'phone' ? 16 : 48 + side);
   return Math.max(25, Math.min(def, Math.floor(((avail / natural) * 100) / 5) * 5));
 }
 
@@ -297,29 +297,56 @@ export function installTouchSelect() {
   };
 }
 
-/** Đối tượng kéo bằng chuột (Slide: hình, chỗ giữ chỗ, 8 tay nắm, xoay, tay cầm đường nối, lớp vẽ đường nối, mép chỗ giữ chỗ, cột bảng).
- *  Chrome chỉ tự sinh sự kiện chuột cho CHẠM (click), không cho KÉO; mã Slide chỉ nghe mousedown/mousemove/mouseup → ngón tay kéo trên các
+/** Đối tượng kéo bằng chuột ở cả ba ứng dụng: Slide (hình, chỗ giữ chỗ, 8 tay nắm, xoay, đường nối, cột bảng, chỗ giữ chỗ của Trang chiếu cái);
+ *  Writer (khung ảnh/hình đang chọn, tay đổi cỡ, tay xoay, công cụ bảng, dấu trên thước); Sheet (biểu đồ, ảnh, Slicer đang chọn, thanh chia
+ *  cửa sổ, đường ngắt trang); hộp thoại (thanh tiêu đề, mặt đồng hồ hướng chữ).
+ *  Chrome chỉ tự sinh sự kiện chuột cho CHẠM (click), không cho KÉO; các mã này chỉ nghe mousedown/mousemove/mouseup → ngón tay kéo trên các
  *  phần tử này phát chuỗi chuột tương đương (mousedown tại chỗ đặt ngón khi đã kéo quá 6 px, mousemove theo ngón, mouseup khi nhấc).
  *  Chạm không kéo: không can thiệp, Chrome tự sinh click như cũ. Đang gõ chữ trong hình (contenteditable có tiêu điểm) hoặc hai ngón: bỏ qua. */
-const TOUCH_DRAG_SEL = '.slide .sl-shape, .slide .sl-ph, .slide .handle, .slide .rot-h, .slide .ln-h, .slide .ln-draw, .slide .ph-edge, .slide .tcol-h, .slide .sl-move';
+const SLIDE_SEL = '.slide .sl-shape, .slide .sl-ph, .slide .handle, .slide .rot-h, .slide .ln-h, .slide .ln-draw, .slide .ph-edge, .slide .tcol-h, .slide .sl-move, .slide .mph';
+/** kéo theo mọi hướng. Biểu đồ/ảnh/Slicer trong Sheet: phải chạm chọn trước (chưa chọn thì kéo là cuộn trang tính) */
+const FREE_SEL = '.obj-box, .obj-box .obj-h.br, .obj-box .obj-rot, .tt-handle, .tt-size, .sh-chart.on, .sh-pic.on, .slicer.on .sl-h, .slicer .handle, .split-bar, .sbs-div, .rm, .rm-edge, .rm-tcol, .obj-pick-layer, .dlg-head, .fc-dial, .show-slide:is(.tool-pen, .tool-hl, .tool-eraser, .tool-laser)';
+/** dải mảnh nằm đè lên nội dung: chỉ nhận khi kéo NGANG, kéo dọc vẫn là cuộn */
+const X_SEL = '.tt-colresize, .tt-colsel, .pb-line.col, .pb-edge.l, .pb-edge.r';
+/** dải mảnh nằm ngang: kéo dọc trùng với cuộn → giữ ngón một nhịp rồi mới kéo */
+const HOLD_SEL = '.tt-rowresize, .tt-rowsel, .pb-line.row, .pb-edge.t, .pb-edge.b';
+const TOUCH_DRAG_SEL = [SLIDE_SEL, FREE_SEL, X_SEL, HOLD_SEL].join(', ');
+const HOLD_MS = 280;
+/** tay nắm nhỏ (8–14 px): ngón đặt gần (tính tới mép tay nắm) là bắt được, kể cả khi điểm chạm nằm ngoài đối tượng */
+const NEAR: [string, number][] = [['.obj-box .obj-h.br, .obj-box .obj-rot, .tt-size, .sh-pic.on .handle, .slicer .handle', 16], ['.rm, .rm-tcol, .rm-edge, .split-bar', 9]];
 export function installTouchDrag() {
-  type St = { el: Element; x: number; y: number; id: number; on: boolean };
+  type St = { el: Element; x: number; y: number; id: number; on: boolean; t: number; how: 'free' | 'x' | 'hold' };
   let st: St | null = null;
   const fire = (type: string, target: EventTarget, x: number, y: number, buttons: number) =>
     target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons }));
   const at = (x: number, y: number): EventTarget => document.elementFromPoint(x, y) ?? document.body;
+  const nearHandle = (tg: Element | null, x: number, y: number): Element | null => {
+    const host = tg?.closest?.('.doc-host'); if (!host || tg!.closest('.dlg, [role="menu"]')) return null;
+    let best = Infinity, hit: Element | null = null;
+    for (const [q, rad] of NEAR) for (const h of Array.from(host.querySelectorAll(q))) {
+      const r = h.getBoundingClientRect(); if (!r.width && !r.height) continue;
+      const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      // vật nhỏ (thu nhỏ trang còn 45 %): ngón ở trong khung thì thu hẹp tầm bắt tay nắm, còn chỗ mà kéo cả vật
+      const bx = h.parentElement!.matches('.obj-box, .sh-pic, .slicer') ? h.parentElement!.getBoundingClientRect() : null;
+      const inside = bx && x > bx.left && x < bx.right && y > bx.top && y < bx.bottom;
+      if (d <= (inside ? Math.min(rad, Math.min(bx.width, bx.height) / 5) : rad) && d < best) { best = d; hit = h; }
+    }
+    return hit;
+  };
   const start = (e: TouchEvent) => {
     st = null;
     if (e.touches.length !== 1 || currentFormFactor() === 'desktop') return;
-    const tg = e.target as Element | null, el = tg?.closest?.(TOUCH_DRAG_SEL);
-    if (!el || el.closest('.doc-host[hidden]')) return;
+    const tg = e.target as Element | null;
+    const near = tg?.closest?.('.slide') ? null : nearHandle(tg, e.touches[0].clientX, e.touches[0].clientY);
+    const el = near ?? tg?.closest?.(TOUCH_DRAG_SEL);
+    if (!el || el.closest('.doc-host[hidden]') || (el.matches('.dlg-head') && tg?.closest('button, input, select, textarea, a'))) return;
     const ed = tg?.closest?.('[contenteditable="true"]');
     if (ed && ed.contains(document.activeElement)) return; // đang soạn chữ trong hình: để trình duyệt chọn chữ
     const t = e.touches[0];
     // tay nắm (8 px, lại bị thu nhỏ theo trang chiếu – trên điện thoại chỉ ~4 px) quá bé cho ngón tay: ngón đặt lên hình mà cách tâm một
     // tay nắm/đầu đường nối dưới 20 px thì coi như đặt vào tay nắm đó (đổi cỡ, xoay, nối) thay vì kéo cả hình
     let pick: Element = el;
-    if (!el.matches('.handle, .rot-h, .ln-h, .tcol-h, .ph-edge')) {
+    if (el.closest('.slide') && !el.matches('.handle, .rot-h, .ln-h, .tcol-h, .ph-edge')) {
       const slide = el.closest('.slide') ?? el; let best = 20 * 20;
       for (const h of Array.from(slide.querySelectorAll('.handle, .rot-h, .ln-h, .tcol-h, .ph-edge'))) {
         const r = h.getBoundingClientRect(); if (!r.width && !r.height) continue;
@@ -327,14 +354,16 @@ export function installTouchDrag() {
         if (d < best) { best = d; pick = h; }
       }
     }
-    st = { el: pick, x: t.clientX, y: t.clientY, id: t.identifier, on: false };
+    st = { el: pick, x: t.clientX, y: t.clientY, id: t.identifier, on: false, t: Date.now(), how: pick.matches(X_SEL) ? 'x' : pick.matches(HOLD_SEL) ? 'hold' : 'free' };
   };
   const touchOf = (e: TouchEvent) => st && Array.from(e.changedTouches).find((k) => k.identifier === st!.id);
   const move = (e: TouchEvent) => {
     const t = touchOf(e); if (!st || !t) return;
     if (e.touches.length > 1) { if (st.on) fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); st = null; return; } // thêm ngón = chụm phóng
     if (!st.on) {
-      if (Math.hypot(t.clientX - st.x, t.clientY - st.y) < 6) return;
+      const dx = Math.abs(t.clientX - st.x), dy = Math.abs(t.clientY - st.y);
+      if (Math.hypot(dx, dy) < 6) return;
+      if ((st.how === 'x' && dy >= dx) || (st.how === 'hold' && Date.now() - st.t < HOLD_MS)) { st = null; return; } // là thao tác cuộn
       st.on = true; fire('mousedown', st.el, st.x, st.y, 1);
     }
     if (e.cancelable) e.preventDefault(); // không cuộn trang khi đang kéo hình
@@ -345,11 +374,15 @@ export function installTouchDrag() {
     if (st.on) { if (e.cancelable) e.preventDefault(); fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); }
     st = null;
   };
+  // chạm giữ đủ lâu thì menu ngữ cảnh mở ra: không kéo nữa
+  const ctx = () => { if (st && !st.on) st = null; };
+  window.addEventListener('contextmenu', ctx, true);
   document.addEventListener('touchstart', start, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
   document.addEventListener('touchcancel', end, { capture: true });
   return () => {
+    window.removeEventListener('contextmenu', ctx, true);
     document.removeEventListener('touchstart', start, true); document.removeEventListener('touchmove', move, true);
     document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', end, true);
   };
