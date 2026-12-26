@@ -1125,8 +1125,9 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
       if (row) {
         const ld = Array.from(row.querySelector('.toc-d')?.classList ?? []).find((x) => /^(dots|dash|line|none)$/.test(x)) ?? 'dots';
         if (!stops.some((x) => x.align === 'right')) stops.push({ pos: right, align: 'right', leader: ld });
-        for (const x of stops) if (x.align === 'right' && x.pos > right) x.pos = right;
       }
+      // (cả dòng mục lục đọc như đoạn thường: trường mục lục đã mất, chỉ còn liên kết _Toc)
+      if (row || blk.querySelector(':scope a[href^="#_Toc"]')) for (const x of stops) if (x.align === 'right' && x.pos > right) x.pos = right;
       g = { blk, tabs: [], stops, ref, hang, right };
       groups.set(blk, g);
     }

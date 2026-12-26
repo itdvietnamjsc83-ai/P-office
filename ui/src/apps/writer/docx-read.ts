@@ -92,7 +92,7 @@ type Ctx = {
   /** w:num có startOverride: numId → cấp → số bắt đầu; numSeen: w:num đã gặp ở đoạn trước */
   numOv?: Map<string, Map<number, number>>;
   numSeen?: Set<string>;
-  tocN?: number;
+  /** đang đọc bên trong liên kết mục lục (w:hyperlink w:anchor="_Toc…") */ tocLink?: number; tocN?: number;
   /** Chặn tác giả (w:permStart w:ed = người được sửa): đoạn trong vùng mang data-blk */
   blk?: { ed?: string; open: Map<string, string>; endAfterPara?: boolean };
   /** DrawingML: chủ đề màu của tệp (hình vẽ Word theo wps:style), EMU → px */
@@ -503,6 +503,11 @@ function styleFontOf(r: RunCss): StyleFont {
   const ls = ptOf(r['letter-spacing']); if (ls) o.spacing = ls;
   return o;
 }
+/** kiểu ký tự Hyperlink của Word, kể cả tên đã dịch và kiểu riêng dựa trên nó */
+function isLinkStyle(c: Ctx, id: string | undefined): boolean {
+  return !!id && chain(c, id).some((s) => s.type === 'character' && /^(followed\s*)?hyperlink\d*$|^siêu (liên )?kết|^liên kết$/i.test((s.name ?? s.id).trim()));
+}
+const isTocStyle = (c: Ctx, id: string | undefined) => /^toc\s*\d$/i.test(c.styles.get(id ?? '')?.name ?? id ?? '');
 /** Kiểu ký tự người dùng của run: kiểu ký tự tự tạo, hoặc phần ký tự của kiểu liên kết ("…Char" → kiểu đoạn) */
 function userCharStyle(c: Ctx, rStyle: string | undefined): string | undefined {
   const s = rStyle ? c.styles.get(rStyle) : undefined;
@@ -719,7 +724,11 @@ function convertRuns(c: Ctx, nodes: Element[], pStyle: string | undefined, base:
       const rid = at(n, 'id'); const anchor = at(n, 'anchor');
       const rel = rid ? c.rels.find((r) => r.id === rid) : undefined;
       const href = rel ? rel.target : anchor ? '#' + anchor : '#';
-      flow.out.push(`<a href="${escHtml(href)}">`); convertRuns(c, Array.from(n.children), pStyle, base, flow, state); flow.out.push('</a>'); continue;
+      const toc = !rel && /^_Toc\d/.test(anchor ?? '');
+      c.tocLink = (c.tocLink ?? 0) + (toc ? 1 : 0);
+      flow.out.push(`<a href="${escHtml(href)}">`); convertRuns(c, Array.from(n.children), pStyle, base, flow, state); flow.out.push('</a>');
+      if (toc) c.tocLink--;
+      continue;
     }
     if (ln === 'ins' || ln === 'del' || ln === 'moveTo' || ln === 'moveFrom') {
       const kind = ln === 'ins' || ln === 'moveTo' ? 'ins' : 'del';
@@ -786,7 +795,9 @@ function fieldHtml(instr: string, result: string): string {
 }
 function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss, flow: Flow, state: { fld: null | { instr: string; depth: number; result: string[] }; ins: Element | null; del: Element | null }) {
   const rPr = kid(r, 'rPr');
-  const rStyle = at(kid(rPr, 'rStyle'), 'val');
+  let rStyle = at(kid(rPr, 'rStyle'), 'val');
+  // dòng mục lục đọc như đoạn thường (dấu mở trường nằm chung đoạn với tiêu đề, trường đã mất…): Word vẫn không tô xanh, gạch chân
+  if (rStyle && (c.tocLink || isTocStyle(c, pStyle)) && isLinkStyle(c, rStyle)) rStyle = undefined;
   const csId = userCharStyle(c, rStyle);
   // kiểu ký tự người dùng: gắn data-cs, chỉ giữ định dạng trực tiếp của run (phần của kiểu do CSS kiểu cung cấp)
   const css = runCss(c, pStyle, csId ? undefined : rStyle, rPr, base);
@@ -1659,6 +1670,23 @@ function permMark(c: Ctx, n: Element, inline: boolean) {
 }
 /** khối Mục lục của Word (Tham chiếu › Mục lục): w:sdt docPartGallery = Table of Contents */
 const tocGallery = (sdt: Element) => at(kid(kid(kid(sdt, 'sdtPr'), 'docPartObj'), 'docPartGallery'), 'val') === 'Table of Contents';
+/** Dấu mở trường mục lục nằm ở cuối đoạn tiêu đề ("MỤC LỤC" + begin, TOC…, separate; mục đầu tiên ở đoạn sau): dời các run đó sang đầu đoạn mục
+ *  đầu tiên. Với Word hai cách ghi như nhau; đọc như vậy mục lục mới là mục lục sống (đúng định dạng, cập nhật được) chứ không thành đoạn thường. */
+function tocHeadSplit(doc: Document) {
+  for (const it of Array.from(doc.getElementsByTagNameNS(W_NS, 'instrText'))) {
+    if (!/^\s*TOC\b/.test(it.textContent ?? '')) continue;
+    const run = it.parentElement, p = run?.parentElement, next = p?.nextElementSibling;
+    if (!p || p.localName !== 'p' || next?.localName !== 'p') continue;
+    const kidsOf = Array.from(p.children), type = (r: Element) => at(kid(r, 'fldChar'), 'fldCharType');
+    let a = kidsOf.indexOf(run!), b = a;
+    while (a >= 0 && type(kidsOf[a]) !== 'begin') a--;
+    while (b < kidsOf.length && type(kidsOf[b]) !== 'separate') b++;
+    const vis = (l: Element[]) => l.some((e) => (e.localName === 't' ? [e] : Array.from(e.getElementsByTagNameNS(W_NS, 't'))).some((t) => t.textContent));
+    if (a < 0 || b >= kidsOf.length || !vis(kidsOf.slice(0, a)) || vis(kidsOf.slice(b + 1)) || kidsOf.slice(b + 1).some((e) => e.getElementsByTagNameNS(W_NS, 'fldChar').length)) continue;
+    const ref = kid(next, 'pPr')?.nextSibling ?? (kid(next, 'pPr') ? null : next.firstChild);
+    for (const r of kidsOf.slice(a, b + 1)) next.insertBefore(r, ref);
+  }
+}
 /** Trường TOC trải nhiều đoạn như Word lưu (fldChar begin ở đoạn mục đầu, end ở đoạn cuối; mỗi mục một đoạn kiểu TOC 1…9 có tab
  *  dấu chấm + PAGEREF): thay cả khối bằng mục lục sống của P.Office (tự cập nhật số trang), định dạng theo kiểu TOC n của tệp
  *  (cfg.ps) để trông như Word. Trả về đoạn cuối của khối, hoặc null nếu nodes[i] không mở một trường TOC nhiều đoạn. */
@@ -1672,7 +1700,7 @@ function tocRowHtml(c: Ctx, p: Element, level: number): string | null {
   for (const t of Array.from(q.getElementsByTagNameNS(W_NS, 'instrText'))) bm ||= /PAGEREF\s+(\S+)/.exec(t.textContent ?? '')?.[1] ?? '';
   for (const r of Array.from(q.getElementsByTagNameNS(W_NS, 'r'))) {
     if (kid(r, 'fldChar') || kid(r, 'instrText')) { for (const k of Array.from(r.children)) if (['fldChar', 'instrText'].includes(k.localName)) k.remove(); if (!Array.from(r.children).some((k) => k.localName !== 'rPr')) { r.remove(); continue; } }
-    const rs = kid(kid(r, 'rPr'), 'rStyle'); if (rs && c.styles.get(at(rs, 'val') ?? '')?.name?.toLowerCase() === 'hyperlink') rs.remove();
+    const rs = kid(kid(r, 'rPr'), 'rStyle'); if (rs && isLinkStyle(c, at(rs, 'val'))) rs.remove();
     for (const br of kids(r, 'br')) if (at(br, 'type') === 'page') br.remove();
   }
   for (const h of Array.from(q.getElementsByTagNameNS(W_NS, 'hyperlink'))) { while (h.firstChild) h.parentNode!.insertBefore(h.firstChild, h); h.remove(); }
@@ -2233,6 +2261,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   const pageColor = readBackground(doc.documentElement, settings);
   await breathe();
   const body = kid(doc.documentElement, 'body');
+  tocHeadSplit(doc);
   if (/<w:document[\s>]/.test(docXml)) { const ox = (c.ox = new Map<Element, number>()); for (const t of ['p', 'tbl', 'tr', 'tc']) Array.from(doc.getElementsByTagNameNS(W_NS, t)).forEach((e, i) => ox.set(e, i)); }
   const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)header_cover\.xml$/.test(r.target)));
   let cover: string | undefined;

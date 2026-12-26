@@ -681,10 +681,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [showCmtMarks, setShowCmtMarks] = useState(true);
   // Ngăn Nhận xét theo Hiển thị đánh dấu (như Word): Tất cả → luôn hiện; Đơn giản → chỉ khi bật Hiện nhận xét
   // (không thì lề phải có biểu tượng nhận xét); Không đánh dấu / Bản gốc → ẩn
-  const changeMarkup = (m: string) => { setMarkup(m); setShowComments(m === 'all'); };
+  // Người dùng tự bật/tắt ngăn (nút Nhận xét trên thanh tiêu đề, dấu × của ngăn): bật thì hiện cả khi chưa có nhận xét nào, tắt thì ẩn cả ở Tất cả đánh dấu
+  const [cmtPick, setCmtPick] = useState<boolean | null>(null);
+  const changeMarkup = (m: string) => { setMarkup(m); setShowComments(m === 'all'); setCmtPick(null); };
   const [cmtIcons, setCmtIcons] = useState<{ cid: string; y: number }[]>([]);
   const cmtPaneOn = showCmtMarks && (markup === 'all' || (markup === 'simple' && showComments));
-  const cmtIconsOn = showCmtMarks && markup === 'simple' && !showComments;
+  const cmtShown = cmtPick ?? (cmtPaneOn && (comments.length > 0 || track));
+  const cmtIconsOn = showCmtMarks && ((markup === 'simple' && !showComments) || (markup === 'all' && cmtPick === false));
   const [hiddenAuthors, setHiddenAuthors] = useState<string[]>([]);
   const [reviewPane, setReviewPane] = useState(false);
   const [stylesPane, setStylesPane] = useState(false);
@@ -3857,7 +3860,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const quote = markRange(r, () => { const m = document.createElement('mark'); m.className = 'cmt'; m.dataset.cid = id; return m; });
     if (!quote) return notify('Hãy chọn đoạn chữ cần nhận xét.');
     setComments((cs) => [...cs, { id, quote, text: '', resolved: false, author: meName, time: nowIso() }]);
-    setShowComments(true);
+    setShowComments(true); setCmtPick(null);
     setShowCmtMarks(true);
     if (markup === 'none' || markup === 'orig') setMarkup('simple'); // như Word: thêm nhận xét thì hiện lại đánh dấu
     analyse();
@@ -5900,7 +5903,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               { label: 'Xóa tất cả nhận xét trong tài liệu', onClick: () => comments.forEach((c) => removeComment(c.id)) },
             ] }), sm({ id: 'resc', label: 'Giải quyết', icon: MessageSquareCheck, onClick: resolveCmt })],
             [sm({ id: 'prevc', label: 'Trước', icon: ChevronLeft, onClick: navRev(-1, ['cmt']) }), sm({ id: 'nextc', label: 'Tiếp', icon: ChevronRight, onClick: navRev(1, ['cmt']) })],
-            [sm({ id: 'showc', label: 'Hiện nhận xét', icon: Eye, active: cmtPaneOn, disabled: markup !== 'simple', tip: markup === 'simple' ? 'Hiện/ẩn ngăn Nhận xét (Đánh dấu đơn giản)' : 'Chỉ dùng ở chế độ Đánh dấu đơn giản; Tất cả đánh dấu luôn hiện nhận xét', onClick: () => setShowComments((v) => !v) })],
+            [sm({ id: 'showc', label: 'Hiện nhận xét', icon: Eye, active: cmtShown, tip: 'Hiện hoặc ẩn ngăn Nhận xét ở bên phải', onClick: toggleCmtPane })],
           ),
         ] },
         { id: 'track', label: 'Theo dõi', items: [
@@ -6479,7 +6482,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {paged && cmtIcons.length > 0 && (
           <div className="cmt-icons">
             {cmtIcons.map((ic) => (
-              <button key={ic.cid} className="cmt-ic" style={{ top: ic.y, left: pw - mr + 12 }} title="Nhận xét – bấm để xem" onClick={() => { setShowComments(true); focusRev(revs.find((r) => r.el.dataset.cid === ic.cid)); }}>
+              <button key={ic.cid} className="cmt-ic" style={{ top: ic.y, left: pw - mr + 12 }} title="Nhận xét – bấm để xem" onClick={() => { setShowComments(true); setCmtPick(null); focusRev(revs.find((r) => r.el.dataset.cid === ic.cid)); }}>
                 <MessageSquareText size={15} />
               </button>
             ))}
@@ -6812,6 +6815,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     </div>
   );
   const a11y = useMemo(() => (a11yOn ? checkA11y(bodyRef.current) : []), [a11yOn, revTick, changeTick]);
+  const otherPane = ((a11yOn || selPane || stylesPane) && !ppMode) || reviewPane; // ngăn khác đang chiếm bên phải: nút Nhận xét đổi sang ngăn Nhận xét
+  function toggleCmtPane() {
+    const on = !(cmtShown && !otherPane);
+    if (on) { setA11yOn(false); setSelPane(false); setStylesPane(false); setReviewPane(false); setShowCmtMarks(true); if (markup === 'none' || markup === 'orig') setMarkup('simple'); }
+    setCmtPick(on); setShowComments(on);
+  }
   const rightPane = a11yOn && !ppMode ? (
     <A11yPane issues={a11y} onClose={() => setA11yOn(false)}
       onGo={(e) => { e.scrollIntoView({ block: 'center' }); if (objOf(e)) { setSelObjs([objOf(e)!]); return; } const r = document.createRange(); r.selectNodeContents(e.matches('table') ? (e as HTMLTableElement).rows[0]?.cells[0] ?? e : e); r.collapse(true); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); }}
@@ -6848,11 +6857,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       })}
       {!revs.length && <div className="muted">Không có bản sửa đổi nào.</div>}
     </aside>
-  ) : cmtPaneOn && (comments.length > 0 || track) ? (
-    <aside className="pane right">
-      <div className="pane-h">Nhận xét</div>
+  ) : cmtShown ? (
+    <aside className="pane right cmt-pane">
+      <div className="pane-h">Nhận xét <span className="pane-acts">
+        <button className="icon-btn" title="Nhận xét mới cho đoạn chữ đang chọn" onMouseDown={(e) => e.preventDefault()} onClick={addComment}><MessageSquarePlus size={14} /></button>
+        <button className="icon-btn" title="Đóng ngăn Nhận xét" onClick={toggleCmtPane}><X size={14} /></button>
+      </span></div>
       {track && <div className="track-banner">Đang theo dõi thay đổi{trackLocked ? ' (đã khóa)' : ''}</div>}
       {comments.map(commentCard)}
+      {!comments.length && <div className="muted">Chưa có nhận xét. Chọn đoạn chữ rồi bấm nút Nhận xét mới ở trên.</div>}
     </aside>
   ) : null;
 
@@ -6946,7 +6959,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { id: 'ppshow', label: 'Hiển thị', items: [stack(
         [sm({ id: 'ppruler', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
         [sm({ id: 'ppmark', label: 'Hiện đánh dấu khi in', icon: Eye, active: markup === 'all', onClick: () => setMarkup((m) => (m === 'all' ? 'none' : 'all')) })],
-        [sm({ id: 'ppcm', label: 'Hiện nhận xét', icon: MessageSquarePlus, active: showComments, onClick: () => setShowComments((v) => !v) })],
+        [sm({ id: 'ppcm', label: 'Hiện nhận xét', icon: MessageSquarePlus, active: cmtShown, onClick: toggleCmtPane })],
       )] },
       { id: 'ppclose', label: 'Xem trước', items: [big({ id: 'ppx', label: 'Đóng xem trước', icon: X, shortcut: 'Esc', onClick: () => setPpMode(false) })] },
     ] },
@@ -6960,7 +6973,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { id: 'ppshow2', label: 'Hiển thị', items: [stack(
         [sm({ id: 'ppruler2', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
         [sm({ id: 'ppnav2', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: () => setShowNav((v) => !v) })],
-        [sm({ id: 'ppcm2', label: 'Ngăn Nhận xét', icon: MessageSquarePlus, active: showComments, onClick: () => setShowComments((v) => !v) })],
+        [sm({ id: 'ppcm2', label: 'Ngăn Nhận xét', icon: MessageSquarePlus, active: cmtShown, onClick: toggleCmtPane })],
       )] },
       { id: 'ppzoom2', label: 'Thu phóng', items: [
         big({ id: 'ppz2', label: 'Thu phóng', icon: ZoomIn, menu: [50, 75, 100, 125, 150, 200].map((z) => ({ label: z + '%', checked: zoom === z, onClick: () => setZoom(z) })) }),
@@ -7050,7 +7063,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         onRedo={() => undoRedo(true)}
         canUndo={histRef.current?.canUndo ?? true}
         canRedo={histRef.current?.canRedo ?? true}
-        onComments={() => setShowComments((v) => !v)}
+        onComments={toggleCmtPane}
         requestTab={requestTab}
       >
         <div

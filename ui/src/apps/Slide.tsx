@@ -2019,7 +2019,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   return (
     <>
       <Shell
-        onComments={() => setCmtPane((v) => !v)}
+        onComments={() => { setCmtPane(!cmtPane || selPane); setSelPane(false); }}
         tabAction={<button className="pill pill-show" title="Trình chiếu từ trang hiện tại (Shift+F5). Từ đầu: F5" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span className="pill-l">Trình chiếu</span></button>}
         meta={APPS.slide}
         fileName={displayName}
