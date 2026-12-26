@@ -1,5 +1,6 @@
 import { useDocProps, userName } from '../shell/docprops';
-import { currentFormFactor } from '../shell/formfactor';
+import { currentFormFactor, useFormFactor } from '../shell/formfactor';
+import { TouchHandles } from './sheet/touch-handles';
 import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { ActiveDocCtx } from '../shell/docs';
@@ -199,6 +200,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [active, setActive] = useState(0);
   const [group, setGroup] = useState<number[]>([0]);
   const ctxToggleAt = useRef(0);
+  const touchFf = useFormFactor().ff !== 'desktop';
   const [anchor, setAnchor] = useState<[number, number]>([0, 0]);
   const [focus, setFocus] = useState<[number, number]>([0, 0]);
   const [stShow, setStShow] = useState<{ avg: boolean; count: boolean; ncount: boolean; min: boolean; max: boolean; sum: boolean }>(() => {
@@ -4982,6 +4984,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 style={{ width: colW(c), ...(c < fr.c && offs.left[c] !== undefined ? { left: offs.left[c], zIndex: 7 } : {}), ...(sheet.cells[addr(0, c)]?.s?.bt ? { borderBottom: bw(sheet.cells[addr(0, c)]!.s!.bt, sheet.cells[addr(0, c)]!.s!.btC) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([ROWS - 1, c]); else beginSel(e, [0, c], [ROWS - 1, c]); }}
                 onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([ROWS - 1, c])}
+                // cảm ứng: dải kéo 5 px không nhận chạm (cướp mất lần chạm chọn cột) → chạm hai lần gần mép phải tiêu đề = tự vừa cột
+                onDoubleClick={touchFf ? (e) => { if (e.currentTarget.getBoundingClientRect().right - e.clientX < 16) autofitCols(fitTargets('col', c)); } : undefined}
                 onContextMenu={(e) => { const out = !(c >= c0 && c <= c1 && r0 === 0 && r1 === ROWS - 1); if (out) { setAnchor([0, c]); setFocus([ROWS - 1, c]); } cellMenu(e, 'col', out ? { r0: 0, c0: c, r1: ROWS - 1, c1: c } : undefined); }}
               >
                 {colName(c)}{(() => {
@@ -5001,6 +5005,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 style={{ ...(olW ? { width: HW, paddingLeft: olW } : {}), ...(r < fr.r && offs.top[r] !== undefined ? { top: offs.top[r], zIndex: 7 } : {}), ...(sheet.cells[addr(r, 0)]?.s?.bl ? { borderRight: bw(sheet.cells[addr(r, 0)]!.s!.bl, sheet.cells[addr(r, 0)]!.s!.blC) } : {}) }}
                 onMouseDown={(e) => { if (e.button !== 0) return; if (e.shiftKey) setFocus([r, COLS - 1]); else beginSel(e, [r, 0], [r, COLS - 1]); }}
                 onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([r, COLS - 1])}
+                onDoubleClick={touchFf ? (e) => { if (e.currentTarget.getBoundingClientRect().bottom - e.clientY < 9) autofitRowList(fitTargets('row', r)); } : undefined}
                 onContextMenu={(e) => { const out = !(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1); if (out) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row', out ? { r0: r, c0: 0, r1: r, c1: COLS - 1 } : undefined); }}
               >{r + 1}{olW > 0 && olLv.map(({ g, lvl, i }) => {
                 const L = 1 + (lvl - 1) * 12;
@@ -5191,6 +5196,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           {sheet.ink?.map((st, i) => <polyline key={i} points={st.pts.map((q) => q.join(',')).join(' ')} fill="none" stroke={st.color} strokeWidth={st.width ?? (st.tool === 'hl' ? 18 : 3)} strokeOpacity={st.tool === 'hl' ? 0.4 : 1} strokeLinecap="round" strokeLinejoin="round" />)}
         </svg>
       ) : null}
+      {main && touchFf && !drawTool && !drawBd && !painter && !pickObj && selChart === null && selPic === null && (() => {
+        const pt = editing ? point : null;
+        if (editing && !pt) return null;
+        const q: Rect = pt ? { r0: Math.min(pt.anchor[0], pt.cur[0]), c0: Math.min(pt.anchor[1], pt.cur[1]), r1: Math.max(pt.anchor[0], pt.cur[0]), c1: Math.max(pt.anchor[1], pt.cur[1]) } : selRect;
+        const wholeC = !pt && q.r0 === 0 && q.r1 >= ROWS - 1, wholeR = !pt && q.c0 === 0 && q.c1 >= COLS - 1;
+        if ((wholeC && wholeR) || ((wholeC || wholeR) && !showHead)) return null;
+        return <TouchHandles grid={gridRef} rect={q} mode={wholeC ? 'col' : wholeR ? 'row' : 'cell'} freeze={fr} merges={sheet.merges} isHiddenRow={(r) => hiddenRows.has(r)}
+          onDrag={(x, _fixed, to) => {
+            if (pt) return pointTo([x.r0, x.c0], [x.r1, x.c1]);
+            if (prot && !wholeC && !wholeR && !canSelect(to[0], to[1])) return;
+            if (marks) setMarks(null);
+            selectRect(x);
+          }} />;
+      })()}
     </div>
   );
   const grid = renderGrid(true);
@@ -5411,7 +5430,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
               </button>
             ))}
             <button className="add" title={wbProt ? 'Sổ làm việc đang được bảo vệ cấu trúc' : 'Trang tính mới (Shift+F11)'} disabled={!!wbProt} onClick={() => insertSheet(book.length)}><Plus size={14} /></button>
-            <span className="muted hint">{`Mẹo: Xem › Cố định ngăn; kéo ô vuông nhỏ ở góc vùng chọn để điền chuỗi; ${IS_MAC ? '⌘' : 'Ctrl'}/Shift + bấm tab để chọn nhiều trang tính.`}</span>
+            <span className="muted hint">{touchFf ? 'Mẹo: chạm một ô rồi kéo chấm tròn ở góc để chọn nhiều ô; chạm giữ để mở menu lệnh.' : `Mẹo: Xem › Cố định ngăn; kéo ô vuông nhỏ ở góc vùng chọn để điền chuỗi; ${IS_MAC ? '⌘' : 'Ctrl'}/Shift + bấm tab để chọn nhiều trang tính.`}</span>
           </div>
         </div>
       </Shell>
