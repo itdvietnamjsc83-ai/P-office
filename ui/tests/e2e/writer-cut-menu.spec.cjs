@@ -1,7 +1,7 @@
 /* 26/12/2026 – Cắt bằng menu chuột phải/thanh lệnh phải xóa chữ đang chọn (execCommand('delete') lồng trong execCommand('cut') bị trình duyệt
    từ chối khi vùng chọn nằm gọn trong một đoạn); Hoàn tác một lần trả lại; Dán ra đúng chữ. Ctrl+X vẫn như cũ. Sheet: bấm ô tên chọn sẵn chữ. */
 module.exports = async ({ page, browser, baseURL, expect, step }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }); await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }).catch(() => undefined); // WebKit: không có quyền này, clipboard dùng được sẵn
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }); if (browser.browserType().name() === 'chromium') await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }); // WebKit không có quyền này
   const p = await ctx.newPage(); void page;
   await p.goto(baseURL + '#writer'); await p.waitForSelector('.body-ed p'); await p.waitForTimeout(500);
   const pick = () => p.evaluate(() => { const e = [...document.querySelectorAll('.body-ed p')].find((x) => x.textContent.length > 60); e.id = 'zz'; e.scrollIntoView({ block: 'center' }); const t = document.createTreeWalker(e, 4).nextNode(); const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 12); e.closest('[contenteditable="true"]').focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); const q = r.getBoundingClientRect(); return { x: q.x + 8, y: q.y + q.height / 2, t: s.toString(), all: e.textContent }; });
