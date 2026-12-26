@@ -49,7 +49,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .title-note { background: #fde68a; color: #78350f; border-radius: 4px; padding: 0 6px; font-size: 12px; }
 .save-state { font-weight: 400; opacity: 0.75; margin-left: 6px; font-size: 12px; }
 .cmd-search { position: relative; width: 320px; height: 28px; border-radius: 6px; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
-.cmd-search input { flex: 1; border: 0; background: transparent; color: #fff; outline: none; padding: 0; }
+.cmd-search input { flex: 1; min-width: 0; /* không thì ô nhập tràn ra ngoài, đè lên nút Nhận xét khi ô tìm thu hẹp */ border: 0; background: transparent; color: #fff; outline: none; padding: 0; }
 .cmd-search input::placeholder { color: rgba(255, 255, 255, 0.85); }
 .search-pop { position: absolute; top: 32px; left: 0; right: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); z-index: 50; padding: 4px; }
 .search-pop button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; text-align: left; }
