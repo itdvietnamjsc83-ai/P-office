@@ -53,6 +53,12 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('F2'); await page.keyboard.press('ArrowLeft'); await page.keyboard.type('X'); await page.keyboard.press('Enter');
   expect.equal((await td('K2').innerText()).trim(), 'abXc');
 
+  step('Máy chậm, khung hình trễ: trỏ ô rồi gõ tiếp ngay thì con trỏ không bị kéo ngược, công thức không đảo ký tự');
+  await page.evaluate(() => { const r = window.requestAnimationFrame; window.__raf = r; window.requestAnimationFrame = (f) => window.setTimeout(() => r(f), 150); });
+  await td('H2').click(); await page.keyboard.type('='); await td('E3').click(); await page.keyboard.type('*'); await page.waitForTimeout(200); await page.keyboard.type('25');
+  expect.equal(await fx().inputValue(), '=E3*25'); await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.requestAnimationFrame = window.__raf; });
+
   step("Trỏ sang trang khác: bấm tab Tháng 2 rồi bấm ô → ='Tháng 2'!E3, Enter quay về trang gốc");
   await td('H2').click(); await page.keyboard.type('=');
   await tabBtn('Tháng 2').click();

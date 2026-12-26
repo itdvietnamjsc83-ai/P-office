@@ -2567,7 +2567,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const a = el.selectionStart, z = el.selectionEnd;
     const v = el.value.slice(0, a) + '\n' + el.value.slice(z);
     if (!editing) startEdit(v); else setDraft(v);
-    requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = a + 1; });
+    requestAnimationFrame(() => { if (el.value === v) el.selectionStart = el.selectionEnd = a + 1; });
   };
   /* ---------- Tự hoàn thành giá trị ô như Excel: chữ gõ khớp DUY NHẤT một mục chữ trong cùng cột (vùng dữ liệu liền kề trên/dưới)
      thì điền nốt phần còn lại và bôi chọn phần đó – gõ tiếp đè lên, Backspace bỏ, Enter nhận (viết hoa/thường theo mục có sẵn) ---------- */
@@ -2619,7 +2619,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const pos = start + ref.length;
     pendSel.current = pos;
     setDraft(nd); setPoint({ start, end: pos, anchor: a, cur: b }); setCaret(pos); setAcOff(true);
-    requestAnimationFrame(() => { const el = edRef.current; if (el) { if (document.activeElement !== el) el.focus(); el.setSelectionRange(pos, pos); } });
+    requestAnimationFrame(() => { const el = edRef.current; if (el) { if (document.activeElement !== el) el.focus(); if (el.value === nd) el.setSelectionRange(pos, pos); } }); // đã gõ tiếp thì không kéo con trỏ về chỗ cũ
   };
   useEffect(() => { const up = () => { pointDrag.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
   /* gợi ý hàm/tên vùng theo chữ đang gõ và chú thích cú pháp hàm đang nhập tham số */
@@ -2638,7 +2638,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const pos = acPre.start + ins.length;
     pendSel.current = pos;
     setDraft(nd); setCaret(pos); setPoint(null); setAcSel(0);
-    requestAnimationFrame(() => { const el = edRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos); } });
+    requestAnimationFrame(() => { const el = edRef.current; if (el) { el.focus(); if (el.value === nd) el.setSelectionRange(pos, pos); } });
   };
   const fnTip = editing && draft.startsWith('=') ? fnAtCaret(draft, caret) : null;
   const fnTipDef = fnTip ? FN_CATALOG.find((f) => f[0] === fnTip.name) : undefined;
@@ -4418,7 +4418,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       // đang gõ công thức: bấm tab trang khác để trỏ ô ở trang đó (như Excel) – tiếp tục sửa trên thanh công thức
       const pos = point ? point.end : edRef.current?.selectionStart ?? draft.length;
       setPoint(null); setActive(i); setGroup([i]);
-      requestAnimationFrame(() => { const el = fxRef.current; if (el) { edRef.current = el; el.focus(); el.setSelectionRange(pos, pos); setCaret(pos); } });
+      requestAnimationFrame(() => { const el = fxRef.current; if (el) { edRef.current = el; el.focus(); if (el.value === draft) { el.setSelectionRange(pos, pos); setCaret(pos); } } });
       return;
     }
     if (editing && !finishEdit(0, 0)) return;

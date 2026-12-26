@@ -84,7 +84,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.click('.tabs button:text-is("Chèn")');
   await page.locator('.ribbon button:has-text("Đầu trang & Chân trang"):visible').click();
   await page.waitForSelector('.sp-hf-ed');
-  expect.equal((await page.locator('nav.tabs button.on').innerText()).trim(), 'Đầu trang & Chân trang', 'tab ngữ cảnh mở');
+  await page.waitForSelector('nav.tabs button.on:has-text("Đầu trang & Chân trang")', { timeout: 3000 });
   await page.locator('.sp-hf-ed').fill('');
   await page.keyboard.type('Báo cáo – trang ');
   await page.locator('.ribbon button:has-text("Số trang"):visible').first().click();
