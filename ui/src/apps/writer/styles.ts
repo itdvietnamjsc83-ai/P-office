@@ -232,7 +232,8 @@ export function styleCss(user: StyleDef[]): string {
     }
     if (p.num.kind === 'number' && (p.num.list !== undefined || own)) { // số tính sẵn theo cả danh sách nhiều cấp (stampStyleNums)
       const hang = p.first !== undefined && p.first < 0 ? `${-p.first}cm` : '0px';
-      out.push(`${R} ${sel}:not(li,[data-nonum])[data-sn]::before{content:attr(data-sn);${numBox(hang, p.num.jc, p.num.suff)}}`);
+      // data-snx: đoạn tự đặt danh sách khác danh sách của kiểu → căn số, khoảng sau số theo danh sách đó (styles.css), không theo kiểu (góp ý 26/12)
+      out.push(`${R} ${sel}:not(li,[data-nonum],[data-snx])[data-sn]::before{content:attr(data-sn);${numBox(hang, p.num.jc, p.num.suff)}}`);
       return;
     }
     const c = 'ps-' + cssId(id);
