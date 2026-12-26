@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.22 (cập nhật 19/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.24 (cập nhật 26/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,8 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.24: bôi đen nhiều ô bằng ngón tay trong Sheet bản di động (Mục 7.10, yêu cầu 26/12/2026) – hai chấm tròn ở góc vùng chọn, tự cuộn ở mép lưới, chọn nhiều cột/hàng và vùng trong công thức.',
+ 'Dự thảo 3.23: mật khẩu bảo vệ tệp như Office (Mục 7.11, yêu cầu 19/12/2026) – mở được tệp Word/Excel/PowerPoint có mật khẩu (hộp hỏi mật khẩu khi mở; mã hóa Agile của Office 2010 trở đi, Standard của Office 2007, RC4 của tệp .doc/.xls/.ppt 97–2003); đặt và gỡ mật khẩu mở tệp ở Tệp › Thông tin › Bảo vệ tài liệu › Mã hóa bằng mật khẩu và ở Lưu thành › Tùy chọn chung (mật khẩu mở, mật khẩu sửa, khuyên mở chỉ đọc); tệp có mật khẩu sửa mở ở chế độ Chỉ đọc khi không nhập mật khẩu.',
  'Dự thảo 3.22: thẻ ngữ cảnh Danh sách dùng chung bản máy tính và bản di động (Mục 7.10, góp ý 19/12/2026, người dùng đã duyệt bản thiết kế) – đặt con trỏ vào danh sách thì hiện thẻ Danh sách: kiểu dấu và kiểu số bày sẵn, Lên cấp/Xuống cấp, Đánh số lại từ 1/Tiếp tục/Bắt đầu từ, thụt lề bằng nút − / + (bước 0,25 cm), Bỏ danh sách; tay nắm ⋮⋮ trước dấu đầu dòng kéo ngang để đổi cấp bằng chuột hoặc ngón tay. Bản di động: chạm đúp bôi đen kèm hai tay cầm đầu/cuối, chạm giữ mở lệnh đúng chỗ chạm, khóa phóng cả giao diện.',
  'Dự thảo 3.21: bản di động khi cắm màn hình ngoài (Samsung DeX, chế độ máy tính của Android qua Type-C) dùng nguyên giao diện bản Windows/Mac – Ribbon đầy đủ, thanh trạng thái, thu phóng, cỡ giao diện, ngăn bên như bản máy tính; rút màn hình ngoài tự về giao diện cảm ứng, tài liệu giữ nguyên (Mục 7.10). Cùng một tệp hiển thị giống hệt nhau ở bản máy tính và bản di động (cùng chia trang, ngắt dòng) như Word.',
  'Dự thảo 3.20: thiết kế lại giao diện màn trong máy gập và máy tính bảng (Mục 7.10, góp ý bản APK 1.0.5 ngày 18/12/2026, người dùng đã duyệt bản thiết kế) – không bê Ribbon máy tính vào: thanh tiêu đề gọn, một hàng thẻ và MỘT hàng lệnh lớn cho mỗi thẻ kèm nút Thêm mở đủ lệnh; nút thu phóng nổi chỉ phóng nội dung (có nhãn Tài liệu/Trang tính/Trang chiếu), chụm hai ngón cũng chỉ phóng nội dung; cỡ giao diện chỉnh bằng nút A−/A+ riêng; Sheet hàng ô lớn dễ chạm; Slide dải hình thu nhỏ dọc; gập nửa máy thì nửa dưới là bảng lệnh; bản di động nhận đủ các sửa của bản máy tính sau 1.0.5.',
@@ -1066,6 +1068,28 @@ T(['Thành phần','Cách làm'],[
  ['Điện thoại','Hàng lệnh dưới đáy giữ 4 lệnh hay dùng (Đầu dòng, Đánh số, Lên cấp, Xuống cấp) và nút Thêm mở bảng trượt đủ lệnh của thẻ Danh sách.'],
 ],[2400,7392])
 P('Bản thiết kế đã duyệt (19/12/2026 12:01): https://claude.ai/artifact/NYVMnCDQAGPD8iRxQByUvS.')
+P('Bôi đen nhiều ô bằng ngón tay trong Sheet (dự thảo 3.24)',b=True)
+P('Yêu cầu 26/12/2026: bản di động chỉ chọn được từng ô; cần chọn nhiều ô như Excel trên điện thoại – đặt ngón vào góc dưới phải của ô đang chọn rồi kéo. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Hai chấm tròn','Chạm một ô: chấm tròn hiện ở góc trên trái và góc dưới phải của vùng chọn. Kéo một chấm thì góc đối diện đứng yên, vùng nới hoặc thu theo ngón; chạm vào ô gộp thì lấy trọn ô gộp. Cỡ chấm không đổi theo mức thu phóng trang tính.'],
+ ['Tự cuộn','Kéo chấm tới sát mép lưới thì lưới tự cuộn, càng sát mép càng nhanh; thả ngón thì ô cuối hiện trọn. Kéo ngón ở chỗ khác vẫn là cuộn trang như cũ.'],
+ ['Cả cột, cả hàng','Chạm tiêu đề cột hoặc số hàng: hai chấm nằm trên tiêu đề, kéo để chọn thêm cột/hàng liền kề.'],
+ ['Trong công thức','Đang gõ công thức: chạm ô rồi kéo chấm để đưa cả vùng vào công thức, ví dụ =SUM(C2:C6).'],
+ ['Thao tác khác giữ nguyên','Chạm giữ trong vùng mở menu cho cả vùng; chạm hai lần vào ô để sửa. Ô vuông điền chuỗi của bản máy tính không hiện trên màn cảm ứng, dùng lệnh Điền trên thẻ Trang đầu.'],
+],[2400,7392])
+
+H2('7.11. Mật khẩu mở tệp và mật khẩu sửa như Office (dự thảo 3.23)')
+P('Yêu cầu 19/12/2026: P.Office chưa mở được tệp có đặt mật khẩu; cần đọc được tệp có mật khẩu và đặt được mật khẩu bảo vệ tệp tương tự Microsoft Office. Mức ưu tiên: P1 (làm ngay, đưa vào bản chạy thử kế tiếp khi người dùng báo build). Áp dụng chung cho Writer, Sheet, Slide; lõi mã hóa dùng chung ở bản máy tính và bản di động.')
+T(['Thành phần','Cách vận hành (theo Microsoft 365 bản Windows)'],[
+ ['Mở tệp có mật khẩu','Tệp .docx/.xlsx/.pptx có mật khẩu là tệp ghép chứa EncryptionInfo và EncryptedPackage. Khi mở hiện hộp “Mật khẩu” (“Nhập mật khẩu để mở tệp ‹tên›”, ô mật khẩu che ký tự, OK/Hủy); sai mật khẩu báo “Mật khẩu bạn cung cấp không đúng” và hỏi lại; Hủy thì không mở. Đọc được cả ba kiểu mã hóa của Office: Agile (Office 2010 trở đi, AES-256, SHA-512 lặp 100.000 lần), Standard (Office 2007, AES-128) và RC4 CryptoAPI; kiểm tra tính toàn vẹn (HMAC) như Office.'],
+ ['Tệp 97–2003 có mật khẩu','.doc (RC4, RC4 CryptoAPI), .xls (RC4, RC4 CryptoAPI – kể cả mật khẩu mặc định VelvetSweatshop của sổ chỉ bảo vệ cấu trúc), .ppt (RC4 CryptoAPI): giải mã rồi mở như tệp 97–2003 thường; khi lưu ghi ra tệp mới .docx/.xlsx/.pptx giữ mật khẩu mở.'],
+ ['Mã hóa bằng mật khẩu','Tệp › Thông tin › Bảo vệ tài liệu (Writer) / Bảo vệ sổ làm việc (Sheet) / Bảo vệ bản trình bày (Slide) › Mã hóa bằng mật khẩu: hộp “Mã hóa tài liệu” – nhập mật khẩu, rồi “Xác nhận mật khẩu” nhập lại; lời nhắc mất mật khẩu thì không khôi phục được. Thẻ Bảo vệ ở trang Thông tin tô vàng “Cần có mật khẩu để mở tài liệu này”. Ghi theo mã hóa Agile như Office 2016–365 (AES-256-CBC, SHA-512, muối ngẫu nhiên, khối 4096 byte, HMAC toàn vẹn) – Office, LibreOffice và P.Office đều mở được.'],
+ ['Gỡ mật khẩu','Như Office: mở lại hộp Mã hóa bằng mật khẩu, xóa trống ô mật khẩu, OK rồi Lưu – tệp trở lại thành tệp thường. Lưu thành › Tùy chọn chung xóa trống cũng gỡ.'],
+ ['Tùy chọn chung khi Lưu thành','Trang Lưu thành tệp mới có nút “Công cụ › Tùy chọn chung…”: Mật khẩu để mở, Mật khẩu để sửa, ô “Khuyên mở ở chế độ chỉ đọc”; OK hỏi xác nhận lại từng mật khẩu như Office. Mật khẩu sửa không mã hóa tệp: Writer ghi w:writeProtection (băm SHA-512 theo cách của Word), Sheet ghi fileSharing (SHA-512, 100.000 lần), Slide ghi p:modifyVerifier.'],
+ ['Mở tệp có mật khẩu sửa','Hộp “Mật khẩu” thứ hai: “‹tên› được ‹tác giả› bảo vệ. Nhập mật khẩu để có quyền ghi, hoặc mở chỉ đọc” – nút Chỉ đọc, OK, Hủy. Chỉ đọc: thanh tiêu đề ghi “(Chỉ đọc)”, vẫn sửa được nhưng Lưu buộc lưu thành tệp mới (không ghi đè) như Word/Excel. Tệp “Khuyên mở chỉ đọc” thì hỏi Có (mở chỉ đọc) / Không.'],
+ ['Giữ nguyên khi lưu','Tệp mở bằng mật khẩu thì Lưu ghi lại đúng mật khẩu đó (mã hóa lại); mật khẩu sửa và khuyên chỉ đọc của tệp gốc được giữ. Tự lưu phục hồi không ghi bản rõ ra đĩa khi tài liệu có mật khẩu mở.'],
+ ['Kiểm thử','Tệp mã hóa bởi công cụ chuẩn (msoffcrypto-tool) và tệp mẫu Office thật (Apache POI test-data) cho cả Agile, Standard, RC4; tệp do P.Office mã hóa được công cụ ngoài giải mã ra đúng nội dung; kịch bản giao diện: mở có mật khẩu, sai mật khẩu, Hủy, đặt – lưu – mở lại, gỡ mật khẩu, mật khẩu sửa và chế độ Chỉ đọc ở cả ba ứng dụng.'],
+],[2400,7392])
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')
