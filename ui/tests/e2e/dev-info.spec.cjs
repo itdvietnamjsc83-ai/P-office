@@ -39,6 +39,13 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     }
     await page.setViewportSize({ width: 1366, height: 800 }); await b.click(); await check('.dlg'); expect.ok((await page.locator('.dlg').innerText()).includes(VER)); await page.keyboard.press('Escape'); await page.waitForSelector('.dlg', { state: 'detached' });
   }
-  step('Tệp › Thông tin phần mềm');
-  await page.locator('.doc-host:not([hidden]) .tab.file').click(); await page.locator('.bs-nav button', { hasText: 'Thông tin phần mềm' }).click(); await check('.dlg');
+  step('Trang Tệp: khối nhà phát triển ngay trên nút Đóng; cửa sổ thấp thì cột cuộn được, không đè lên mục nào');
+  await page.locator('.doc-host:not([hidden]) .tab.file').click();
+  for (const height of [900, 480]) {
+    await page.setViewportSize({ width: 1366, height }); await check('.bs-nav');
+    const r = await page.locator('.bs-nav').evaluate((n) => { const k = [...n.children].filter((x) => x.offsetHeight).map((x) => x.getBoundingClientRect()); n.scrollTop = 1e4; const l = n.lastElementChild.getBoundingClientRect(), d = n.querySelector('.dev-info'); return { over: k.some((q, i) => i && q.top < k[i - 1].bottom - 1), last: l.bottom <= innerHeight + 1, next: d.nextElementSibling.textContent.trim(), cut: [...d.querySelectorAll('.dev-link, b')].some((x) => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > d.getBoundingClientRect().right - 4) }; });
+    expect.equal(JSON.stringify(r), '{"over":false,"last":true,"next":"Đóng","cut":false}');
+  }
+  await page.setViewportSize({ width: 1366, height: 800 });
+  step('Tệp › Thông tin phần mềm'); await page.locator('.bs-nav button', { hasText: 'Thông tin phần mềm' }).click(); await check('.dlg');
 };

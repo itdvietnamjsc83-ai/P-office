@@ -24,6 +24,10 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await page.locator('.launch-writer').click(); await page.locator('.doc-host:not([hidden]) .body-ed').waitFor();
     await page.locator('.doc-host:not([hidden]) :is(.tab-info, .tab.info, .m-tab.info)').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
     await page.getByText('Tệp', { exact: true }).filter({ visible: true }).first().click();
+    // trang Tệp: máy tính bảng, DeX ở cột trái trên nút Đóng; điện thoại ở thanh dưới; không đè lên mục nào
+    await see(w < 600 ? '.backstage' : '.bs-nav');
+    const lay = await page.locator('.backstage').evaluate((e) => { const d = e.querySelector('.dev-info').getBoundingClientRect(), n = e.querySelector('.bs-main').getBoundingClientRect(); return { n: e.querySelectorAll('.dev-info').length, foot: Math.round(innerHeight - d.bottom), clear: n.bottom <= d.top + 1 || n.left >= d.right - 1, main: n.height }; });
+    expect.ok(lay.n === 1 && lay.clear && lay.main > 400 && (w >= 600 || lay.foot === 0), ten + JSON.stringify(lay));
     const b = page.locator('.bs-nav button', { hasText: 'Thông tin phần mềm' }); await b.scrollIntoViewIfNeeded(); await b.click(); await see('.dlg');
   }
   step('liên kết gọi ứng dụng ngoài; thiếu ứng dụng thì báo');

@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
-import { showAbout } from './DevInfo';
+import { DevInfo, showAbout } from './DevInfo';
 import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
@@ -16,7 +16,7 @@ import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { createPortal } from 'react-dom';
 import { ActiveDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
-import { loadRecent, saveRecent, type Recent } from './recent';
+import { loadRecent, saveRecent, type Recent, placeOf } from './recent';
 import { ProtectCard, type FileProtApi } from './FileProtUi';
 import { recEvery, setRecEvery } from './recovery';
 import { fmtDate, fmtSize, setUserName, userName, type DocProps, type DocPropsState } from './docprops';
@@ -700,6 +700,7 @@ function Backstage(props: {
   fileProt?: FileProtApi;
 }) {
   const openApi = useContext(OpenCtx);
+  const phone = useFormFactor().ff === 'phone';
   const [recentAll, setRecentAll] = useState<Recent[]>(loadRecent);
   useEffect(() => { const h = () => setRecentAll(loadRecent()); window.addEventListener('poffice-recent', h); return () => window.removeEventListener('poffice-recent', h); }, []);
   // ngữ cảnh: mặc định chỉ tệp của ứng dụng đang dùng (như Word chỉ liệt kê tài liệu Word), có thể xem mọi loại tệp
@@ -723,7 +724,7 @@ function Backstage(props: {
           return (
             <tr key={r.app + r.name + r.path} onClick={() => openRecent(r)} style={{ cursor: 'pointer' }} title={isPath(r.path) ? r.path : r.name}>
               <td><I size={15} className={'rc-ic rc-' + r.app} /> {r.name}</td>
-              <td className="muted">{isPath(r.path) ? dirOf(r.path) : r.path}</td>
+              <td className="muted">{isPath(r.path) ? dirOf(r.path) : placeOf(r.path)}</td>
               <td className="muted">{r.when}</td>
               <td className="rc-pin"><button title={r.pinned ? 'Bỏ ghim' : 'Ghim lên đầu danh sách'} onClick={(e) => { e.stopPropagation(); togglePin(r); }}>{r.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button></td>
             </tr>
@@ -768,6 +769,7 @@ function Backstage(props: {
           </button>
         ))}
         <div className="bs-sep" />
+        {!phone && <DevInfo side />}
         <button onClick={props.onHome}>
           <LogOut size={16} /> Đóng
         </button>
@@ -903,6 +905,8 @@ function Backstage(props: {
           </>
         )}
       </section>
+      {/* điện thoại: các mục trang Tệp xếp thành hàng ngang, khối nhà phát triển nằm ở thanh dưới như Trang chủ */}
+      {phone && <DevInfo bar />}
     </div>
   );
 }
@@ -954,7 +958,7 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
   return (
     <>
       <h1>Thông tin</h1>
-      <div className="info-path"><b>{p.fileName}</b>{info?.path && <span className="muted"> · {info.path}</span>}{p.dirty && <span className="muted"> · có thay đổi chưa lưu</span>}</div>
+      <div className="info-path"><b>{p.fileName}</b>{info?.path && <span className="muted"> · {placeOf(info.path)}</span>}{p.dirty && <span className="muted"> · có thay đổi chưa lưu</span>}</div>
       <div className="info-grid">
         <div>
           <div className="info-card">

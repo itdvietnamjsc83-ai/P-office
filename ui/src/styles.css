@@ -2851,6 +2851,14 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 @media (max-width: 1180px) { .tab-info { display: none; } } /* màn hẹp: ưu tiên tên thẻ; vẫn mở được từ Tệp và nút Trợ giúp */
 .pane-frame .tab-info { display: none; }
 @media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } } /* nhường chỗ cho tên tệp */
+/* cột trái trang Tệp: khối nằm ngay trên nút Đóng, chữ trắng trên nền màu; cột thấp thì cuộn, không đè lên các mục */
+.bs-nav { overflow-y: auto; }
+.bs-nav > * { flex-shrink: 0; }
+.dev-info.side { margin: 12px 8px 10px; padding: 9px; gap: 8px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.35); color: #fff; font-size: 12px; }
+.dev-info.side .dev-logo { padding: 6px 8px; text-align: center; } .dev-info.side .dev-logo img { width: 112px; }
+.dev-info.side .dev-text { flex: none; }
+.dev-info.side .dev-links { flex-direction: column; gap: 0; }
+.bs-nav .dev-info.side .dev-link { width: auto; height: auto; padding: 3px 0; margin: 0; background: none; font-size: inherit; color: inherit; gap: 5px; white-space: nowrap; }
 /* thông tin nhà phát triển: liên kết đủ cao để chạm */
 html[data-ff='phone'] .dev-link, html[data-ff='tablet'] .dev-link { min-height: 40px; }
 /* điện thoại: thanh dưới Trang chủ chỉ hai hàng thấp – logo và tên công ty, rồi bốn nút ngắn; số điện thoại, địa chỉ đầy đủ ở bảng Thông tin phần mềm */
@@ -2873,5 +2881,7 @@ html[data-ff='tablet'] .dev-info.bar b { grid-column: 2; grid-row: 1; }
 html[data-ff='tablet'] .dev-info.bar .dev-app { grid-column: 3; grid-row: 1; margin: 0; }
 html[data-ff='tablet'] .dev-info.bar .dev-links { grid-column: 2 / 4; grid-row: 2; }
 html[data-ff='tablet'] .dev-info.bar :is(.dev-head, .dev-app > span) { display: none; }
+html[data-ff='phone'] .backstage > .dev-info.bar { flex: none; }
+html[data-ff='phone'] .backstage > .bs-main { min-height: 0; }
 /* nút Thông tin phần mềm ở cuối dải thẻ cảm ứng, ngay sau thẻ Xem */
 .t-tabs .tab.info, .m-tab.info { display: inline-flex; align-items: center; gap: 6px; }
