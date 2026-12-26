@@ -2608,6 +2608,7 @@ html[data-ff='phone'] .po-center-main { padding: 14px 12px calc(14px + env(safe-
 html[data-ff='phone'] .launch-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 html[data-ff='phone'] .launch { width: auto; padding: 12px; }
 html[data-ff='phone'] .tpl-row { overflow-x: auto; flex-wrap: nowrap; }
+html[data-ff='phone'] .tpl-row .tpl { flex: none; } /* hàng mẫu vuốt ngang: giữ đúng bề rộng từng mẫu, không bóp thành dải hẹp */
 html[data-ff='phone'] table.recent td:nth-child(2), html[data-ff='phone'] table.recent th:nth-child(2) { display: none; }
 html[data-ff='phone'] .backstage { flex-direction: column; }
 html[data-ff='phone'] .bs-nav { width: auto; flex-direction: row; overflow-x: auto; flex: none; }
@@ -2814,3 +2815,17 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .sel-all { display: flex; gap: 14px; padding: 0 0 6px; }
 .shape-ic { display: inline-flex; color: #111; }
 .slide-stage.painter .slide, .slide-stage.painter .rt { cursor: copy; }
+
+/* Nhà phát triển (Trang chủ, hộp Giới thiệu): logo có chữ đen nên luôn nằm trên nền trắng, kể cả giao diện tối */
+.dev-info { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+.dlg .dev-info { margin-top: 0; }
+.dev-logo { flex: none; background: #fff; border-radius: 6px; padding: 8px 10px; line-height: 0; }
+.dev-logo img { width: 128px; height: auto; }
+.dev-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dev-head { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.dev-links { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.dev-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; color: inherit; overflow-wrap: anywhere; text-align: left; }
+.dev-link:hover { text-decoration: underline; }
+.dev-info .nowrap { white-space: nowrap; }
+/* thông tin nhà phát triển: liên kết đủ cao để chạm */
+html[data-ff='phone'] .dev-link, html[data-ff='tablet'] .dev-link { min-height: 40px; }

@@ -1,6 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "bundle": {
+    "publisher": "Cong ty co phan Cong nghe ITD Viet Nam",
+    "copyright": "© 2026 ITD Viet Nam",
     "fileAssociations": [
       {
         "ext": ["docx"],

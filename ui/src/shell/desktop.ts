@@ -97,7 +97,11 @@ export function setWindowTitle(title: string) {
 /** Mở liên kết ngoài (http, mailto) bằng trình duyệt/ứng dụng mặc định của hệ điều hành */
 export function openExternalUrl(url: string) {
   const t = tauri();
-  if (t?.opener) { void t.opener.openUrl(url).catch(() => window.open(url, '_blank', 'noopener')); return; }
+  if (t?.opener) { void t.opener.openUrl(url).catch(() => {
+    // Android/iOS: máy không có ứng dụng nhận liên kết (vd. chưa cài ứng dụng thư). Mở trong WebView sẽ thay luôn giao diện, mất tài liệu đang mở
+    if (isMobileApp()) void import('./ui').then((m) => m.notify(`Máy chưa có ứng dụng để mở ${url.replace(/^(mailto:|https?:\/\/)/, '')}.`));
+    else window.open(url, '_blank', 'noopener');
+  }); return; }
   window.open(url, '_blank', 'noopener');
 }
 /** Hỏi xác nhận: hộp thoại hệ điều hành ở bản cài đặt, confirm() trên web */

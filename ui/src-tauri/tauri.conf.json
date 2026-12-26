@@ -26,8 +26,9 @@
       "deb",
       "appimage"
     ],
-    "publisher": "P.Office",
-    "copyright": "© 2026 P.Office",
+    "publisher": "Công ty cổ phần Công nghệ ITD Việt Nam",
+    "copyright": "© 2026 Công ty cổ phần Công nghệ ITD Việt Nam",
+    "homepage": "https://itdvietnam.com.vn",
     "category": "Productivity",
     "shortDescription": "Bộ phần mềm văn phòng P.Office",
     "longDescription": "P.Office gồm Writer (văn bản .docx), Sheet (bảng tính .xlsx), Slide (trình chiếu .pptx) và Center. Giao diện tiếng Việt, làm việc ngoại tuyến.",

@@ -6,6 +6,7 @@ import { loadRecent, saveRecent, SAMPLES, type Recent } from '../shell/recent';
 import { openFile, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
+import { DevInfo } from '../shell/DevInfo';
 import { TEMPLATES as DOC_TEMPLATES } from './writer/templates';
 import { listRecoverable, removeEntry, type RecoveryEntry } from '../shell/recovery';
 import { LifeBuoy } from 'lucide-react';
@@ -133,7 +134,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </tbody>
           </table>
         )}
-        <p className="muted small">Bản {__APP_VERSION__} · Không cần Internet</p>
+        <DevInfo />
       </main>
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
