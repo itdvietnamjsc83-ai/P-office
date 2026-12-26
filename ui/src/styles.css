@@ -357,7 +357,8 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .cells td.sel:not(.focus)[style*="background"]::before { content: ''; position: absolute; inset: 0; background: rgba(15, 23, 42, 0.24); pointer-events: none; }
 [data-theme='dark'] .cells td.sel:not(.focus)[style*="background"]::before { background: rgba(0, 0, 0, 0.38); }
 /* ô hiện hành: khung 2px đè lên đường lưới như Excel (nổi trên ô bên cạnh); trong vùng chọn nhiều ô thì vùng có viền đậm */
-.cells td.focus { outline: 2px solid var(--sel-bd, #0b5d55); outline-offset: -1px; z-index: 1; }
+.cells td.focus { outline: 2px solid var(--sel-bd, #0b5d55); outline-offset: -1px; z-index: 3; }
+.cells.fz-c td.focus { z-index: 1; } /* có cột cố định: ô đang chọn cuộn qua thì nằm dưới cột cố định */
 .cells td.focus.in-rng { outline: none; background-color: transparent; }
 .cells td:is(.sb-t, .sb-b, .sb-l, .sb-r) { box-shadow: inset 0 var(--sbt, 0) 0 var(--sel-bd, #0b5d55), inset 0 calc(-1 * var(--sbb, 0px)) 0 var(--sel-bd, #0b5d55), inset var(--sbl, 0) 0 0 var(--sel-bd, #0b5d55), inset calc(-1 * var(--sbr, 0px)) 0 0 var(--sel-bd, #0b5d55); }
 .cells td.sb-t { --sbt: 2px; } .cells td.sb-b { --sbb: 2px; } .cells td.sb-l { --sbl: 2px; } .cells td.sb-r { --sbr: 2px; }
