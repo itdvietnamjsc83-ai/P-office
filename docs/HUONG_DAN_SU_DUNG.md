@@ -1,8 +1,8 @@
-# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử)
+# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử 1.0.4)
 
 P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
 
-> Bản 1.0.0 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
+> Bản 1.0.2 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
 
 ## 1. Cài đặt
 
@@ -10,9 +10,9 @@ Tải gói ở mục **Releases** của kho GitHub (bản mới nhất có nhãn
 
 | Hệ điều hành | Tệp tải về | Cách cài |
 |---|---|---|
-| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.0_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
-| Windows 10/11 | `P.Office_1.0.0_x64_en-US.msi` hoặc `P.Office_1.0.0_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
-| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.0_amd64.AppImage` hoặc `P.Office_1.0.0_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.0_amd64.deb`. |
+| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.2_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
+| Windows 10/11 | `P.Office_1.0.2_x64_en-US.msi` hoặc `P.Office_1.0.2_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
+| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.2_amd64.AppImage` hoặc `P.Office_1.0.2_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.2_amd64.deb`. |
 
 **Mở lần đầu**
 
@@ -41,7 +41,7 @@ Center là màn hình đầu tiên khi mở ứng dụng.
 ## 3. Mở và lưu tệp
 
 - **Mở**: Tệp › Mở (Ctrl+O), bấm đúp tệp trong Finder/Explorer, hoặc kéo tệp vào cửa sổ P.Office. Ứng dụng tự chọn Writer, Sheet hay Slide theo đuôi tệp.
-- **Lưu** (Ctrl+S) ghi đè đúng tệp đang mở. **Lưu thành** (F12 hoặc Ctrl+Shift+S) hỏi tên và nơi lưu mới.
+- **Lưu** (Ctrl+S) ghi đè đúng tệp đang mở. **Lưu thành tệp mới** (F12 hoặc Ctrl+Shift+S) hỏi tên và nơi lưu mới.
 - **Tự lưu**: bật công tắc *Tự lưu* trên thanh tiêu đề để mỗi thay đổi được ghi ngay vào tệp.
 - Thành phần P.Office chưa hỗ trợ (ví dụ macro, SmartArt, PivotTable) vẫn hiển thị nội dung và **được giữ nguyên khi lưu**. Thanh thông tin dưới Ribbon cho biết tệp có những thành phần nào như vậy.
 - Đóng tab hoặc cửa sổ khi còn thay đổi chưa lưu, P.Office sẽ hỏi trước khi đóng.
@@ -57,9 +57,14 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Định dạng chữ và đoạn, kiểu (ngăn Kiểu), đánh số đề mục, danh sách nhiều cấp.
 - Bảng, ảnh, hình, biểu đồ, ký hiệu, trang bìa, đầu trang và chân trang, số trang, viền trang, hình mờ.
 - Mục lục, danh mục bảng/hình, chú thích tự đánh số, dấu trang, tham chiếu chéo, chú thích cuối trang.
-- Nhận xét, theo dõi thay đổi, kiểm tra chính tả tiếng Việt (F7).
+- Nhận xét, theo dõi thay đổi, kiểm tra chính tả tiếng Việt (F7, tắt được kiểm tra khi gõ).
+- **Chọn nhiều vùng**: bôi đen một đoạn, giữ **Ctrl** (macOS: **⌘**) rồi bôi đen thêm các đoạn khác; đậm, nghiêng, màu, phông, cỡ chữ, căn lề, Kiểu áp cho mọi vùng cùng lúc. Bấm chuột không giữ phím hoặc Esc để bỏ.
+- **Chép định dạng**: bấm một lần để chép cho một chỗ; bấm đúp để chép hàng loạt (bôi đen chỗ nào áp dụng ngay chỗ đó); bấm lại nút, Esc hoặc phím bất kỳ để dừng.
 - **Chèn › Chụp màn hình** chụp màn hình chính và chèn vào văn bản. Lần đầu trên macOS cần cho phép **Ghi màn hình** trong Cài đặt hệ thống.
 - **Xem › Cửa sổ mới** mở cửa sổ thứ hai của cùng tài liệu. **Xem › Chia đôi** chia hai ngăn. Hai bên đồng bộ với nhau.
+- Từ bản 1.0.3: **Chèn › Bảng › Chuyển văn bản thành bảng** (và Bố cục bảng › Chuyển thành văn bản), **Vẽ bảng** bằng bút, **Chèn › Phương trình**; **Thư tín** – Trộn thư từ tệp XLSX/CSV; **Tham chiếu › Chèn trích dẫn**, Quản lý nguồn, **Tài liệu tham khảo**; **Xem lại › So sánh** hai phiên bản hoặc Kết hợp bản rà soát; **Xem › Xem song song**; **Xem lại › Chặn tác giả**.
+- Từ bản 1.0.4: mở tệp Word giữ đúng **hình vẽ, đường kẻ, hộp văn bản** (đường kẻ dưới Quốc hiệu, Tiêu ngữ) và **phông gốc** của tệp; **xem nhiều trang cạnh nhau** khi màn hình rộng hoặc thu nhỏ (**Xem › Thu phóng › Một trang / Nhiều trang**); **bảng dài qua trang** ngắt theo dòng trong hàng, hàng tiêu đề chỉ lặp khi bật **Lặp lại hàng tiêu đề** như Word; **kéo cạnh, đường kẻ cột/hàng bảng** (kéo tràn ra ngoài lề được) và kéo dấu cột trên **thước**; thước có dấu thụt đầu dòng/thụt treo/thụt trái phải; hộp thoại kéo đi được; Thiết lập trang chọn đơn vị mm/cm; in chữ màu thành đen khi máy in đặt mực đen; tài liệu vài trăm trang gõ, đổi phông, Thay tất cả nhanh như Word.
+- Từ bản 1.0.5: tài liệu có **trang ngang xen trang dọc** (mỗi section một khổ giấy, hướng, lề – như phụ lục bảng rộng) hiện, chia trang, in/xuất PDF đúng khổ từng trang như Word; chữ và bảng của trang ngang dàn theo bề rộng trang ngang. **Bố cục › Lề / Hướng / Khổ giấy** tác động section chứa con trỏ; **Hướng › Trang ngang (dọc) từ đây trở đi** tự chèn ngắt section. **Thiết lập trang › Áp dụng cho**: Toàn bộ tài liệu / Section này / Từ điểm này trở đi / **Mọi trang dọc** / **Mọi trang ngang** (đặt khổ, lề một lần cho mọi trang cùng hướng). Đổi hướng giấy thì lề xoay theo trang như Word.
 
 **Sheet** (tab Trang đầu, Chèn, Bố cục trang, Công thức, Dữ liệu, Vẽ, Xem lại, Xem)
 
@@ -67,6 +72,11 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Lọc, sắp xếp nhiều cấp, định dạng bảng, cố định ngăn, chia cửa sổ, nhóm hàng/cột.
 - Biểu đồ, ảnh, ghi chú, liên kết, hộp kiểm, nét vẽ tay.
 - Bảo vệ trang tính, vùng in, hàng tiêu đề lặp lại khi in, ngắt trang.
+- Bấm đúp đường chia giữa hai tiêu đề cột (hoặc hàng) để cột/hàng tự vừa khít nội dung; chọn nhiều cột/hàng hoặc cả trang tính trước thì tất cả cùng tự vừa. Giữ **Ctrl** (macOS: **⌘**) để chọn nhiều vùng ô rời nhau.
+- Ẩn hàng/cột: chọn hàng (hoặc cột), chuột phải vào số hàng › **Ẩn hàng** (**Ẩn cột**). Chỗ có hàng ẩn hiện đường kép giữa hai số hàng. Để hiện lại, chọn các hàng hai bên chỗ ẩn rồi chuột phải › **Hiện hàng**.
+
+- Từ bản 1.0.3: **Dữ liệu › Tổng phụ** và nút dàn ý 1-2-3; **Dữ liệu › Phân tích Giả định › Goal Seek**; **Xem lại › Bảo vệ sổ làm việc**, **Cho phép sửa vùng**; **Chèn › PivotTable** (ngăn Trường PivotTable, tab Phân tích/Thiết kế PivotTable, Slicer); **Chèn › Sparkline** (Đường, Cột, Thắng/Thua); **Xem › Dạng xem tùy chỉnh**; **Bố cục trang › Nền**; **Xem lại › Nhận xét mới** (Ctrl+Alt+M) – nhận xét dạng luồng có trả lời, Giải quyết, ngăn Nhận xét; ghi chú kiểu cũ ở **Xem lại › Ghi chú**.
+- Từ bản 1.0.4: viền ô đúng khi **Cố định ngăn**; **Xuống dòng** tự giãn cao hàng như Excel; nút **Gộp & căn giữa** hiện trạng thái bật khi chọn ô đã gộp (bấm lại để bỏ gộp); công thức **tham chiếu cả cột/cả hàng** như `=VLOOKUP(B2,'Danh mục'!$A:$D,4,FALSE)`, `=SUM(B:B)`, `=SUM(2:3)`; gõ ngay dưới **Bảng** thì bảng tự giãn và cột công thức tự điền; **Ô tên/Đi tới** một tên vùng ở trang khác chọn đúng ô đích; **SUBTOTAL** tính lại ngay khi lọc ở trang khác.
 
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 
@@ -74,19 +84,23 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Hộp văn bản, hình, ảnh, bảng, biểu đồ, liên kết, nhận xét, ghi chú người thuyết trình.
 - Chuyển tiếp, hiệu ứng, phần (section), ẩn trang chiếu.
 - Trình chiếu (F5), chế độ người thuyết trình, bút vẽ và con trỏ laser khi trình chiếu.
+- Từ bản 1.0.3: **Chèn › Video** và **Chèn › Âm thanh** (tệp trên máy). Chọn video/âm thanh để có tab **Định dạng video** và **Phát lại**: Phát/Tạm dừng (Alt+P), Cắt video, Mờ dần, Âm lượng, Bắt đầu (Theo trình tự bấm, Tự động, Khi bấm vào), Phát toàn màn hình, Lặp lại, Phát qua các trang chiếu, **Phát ở nền**. Định dạng nên dùng: MP4 (H.264/AAC), MP3, M4A, WAV. Việc phát dùng bộ giải mã của hệ điều hành; trên Linux cần gói `gstreamer1.0-libav` để phát MP4. Tệp không phát được trên máy vẫn được chèn và giữ nguyên khi lưu, ứng dụng báo rõ định dạng nên đổi.
 
 ## 5. In và xuất PDF
 
 1. Mở **Tệp › In** (Ctrl+P) để xem trước đúng từng trang sẽ in.
-2. Bấm **In** hoặc **Xuất PDF**. Ở bản cài đặt, tài liệu in mở trong một cửa sổ in riêng rồi hộp thoại in của hệ điều hành hiện ra.
-3. Để có tệp PDF, chọn máy in **Lưu thành PDF** (macOS), **Microsoft Print to PDF** (Windows) hoặc **In ra tệp** (Linux).
+2. Ô **Máy in** liệt kê các máy in đã cài trên máy tính, chọn sẵn máy in mặc định. Bấm **In** là gửi thẳng tới máy in đó (kể cả in hai mặt tự động nếu máy in hỗ trợ), không qua hộp thoại in.
+3. Chọn **Lưu thành PDF** rồi bấm **Lưu PDF** (hoặc **Tệp › Xuất › Xuất PDF**): chọn nơi lưu, P.Office dựng tệp PDF ngay.
+4. Cần tùy chọn riêng của máy in (khay giấy, chất lượng…): chọn **Hộp thoại in của hệ thống…** để mở hộp thoại in của hệ điều hành như trước.
 
-Cửa sổ in có nút **In…** để in lại và nút **Đóng**. Slide in được toàn trang, trang ghi chú, dàn ý và bản phát tay 1/2/3/4/6/9 trang chiếu mỗi tờ.
+**In hai mặt**: ở mục **Mặt in** chọn lật theo cạnh dài, cạnh ngắn hoặc in hai mặt thủ công (in mặt trước, lật giấy theo hướng dẫn rồi in mặt sau). Trang đánh số 1 luôn in ở mặt trước của một tờ mới: tài liệu có trang bìa sẽ được tự chèn một trang trắng sau bìa. Bảng In còn có phạm vi trang (1-3, 5, p2s3…), số bản theo bộ và nhiều trang trên một tờ.
+
+Nếu in hoặc xuất trực tiếp không thành công, cửa sổ in ở lại với nút **In…** để dùng hộp thoại in của hệ điều hành. Cửa sổ in có nút **In…** để in lại và nút **Đóng**. Slide in được toàn trang, trang ghi chú, dàn ý và bản phát tay 1/2/3/4/6/9 trang chiếu mỗi tờ.
 
 ## 6. Tự lưu và phục hồi
 
 - P.Office tự lưu bản sao của tài liệu đang mở vào bộ nhớ riêng của ứng dụng khoảng 20 giây một lần.
-- Nếu ứng dụng hoặc máy tắt đột ngột, lần mở sau Center hiện khung **Phục hồi tài liệu**. Bấm vào bản cần lấy lại rồi **Lưu thành** để ghi ra tệp.
+- Nếu ứng dụng hoặc máy tắt đột ngột, lần mở sau Center hiện khung **Phục hồi tài liệu**. Bấm vào bản cần lấy lại rồi **Lưu thành tệp mới** để ghi ra tệp.
 - Bản tự lưu cũ hơn 30 ngày được xóa tự động.
 
 ## 7. Bảng phím tắt
@@ -100,7 +114,7 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 | Ctrl+N | Tài liệu mới |
 | Ctrl+O | Mở tệp |
 | Ctrl+S | Lưu |
-| Ctrl+Shift+S hoặc F12 | Lưu thành |
+| Ctrl+Shift+S hoặc F12 | Lưu thành tệp mới |
 | Ctrl+P | In (xem trước khi in) |
 | Ctrl+W | Đóng tab tệp |
 | Ctrl+Tab / Ctrl+Shift+Tab | Chuyển tab tệp |
@@ -184,7 +198,7 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 
 ## 8. Menu của bản cài đặt
 
-- **Tệp**: Văn bản/Bảng tính/Bản trình chiếu mới, Mở…, P.Office Center, Lưu, Lưu thành…, In…, Đóng cửa sổ, Thoát.
+- **Tệp**: Văn bản/Bảng tính/Bản trình chiếu mới, Mở…, P.Office Center, Lưu, Lưu thành tệp mới…, In…, Đóng cửa sổ, Thoát.
 - **Sửa** (macOS): Hoàn tác, Làm lại, Cắt, Sao chép, Dán, Chọn tất cả.
 - **Xem**: Phóng to, Thu nhỏ, Cỡ thật, Toàn màn hình.
 - **Cửa sổ**: Cửa sổ mới, Thu xuống, Phóng cực đại / Khôi phục.
@@ -193,10 +207,10 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 ## 9. Giới hạn của bản chạy thử và xử lý sự cố
 
 - Chưa ký số, chưa cấp phép bản quyền, chưa tự cập nhật. Các phần này làm khi chốt bản cuối.
-- Xuất PDF đi qua hộp thoại in của hệ điều hành. Chưa có xuất PDF một bước và dấu trang PDF theo đề mục.
-- Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy chọn trong hộp thoại in. Tài liệu khổ ngang: chọn **Hướng ngang** (Page Setup) trong hộp thoại in. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
+- PDF chưa có dấu trang (bookmark) theo đề mục.
+- Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
 - Chụp màn hình chưa hỗ trợ trên Linux.
-- Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ trộn thư, PivotTable, nhận xét dạng luồng).
+- Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ Mô hình 3D, Từ đồng nghĩa, PivotChart).
 - Trên Windows, kéo tệp từ Explorer vào cửa sổ mở được tệp nhưng lần Lưu đầu tiên sẽ hỏi nơi lưu. Mở bằng Ctrl+O hoặc bấm đúp tệp thì Lưu ghi đè đúng chỗ.
 - Tệp mở bị lệch hoặc thiếu nội dung: gửi tệp đó cho nhóm phát triển kèm ảnh chụp, đừng lưu đè lên bản gốc.
 - Dữ liệu riêng của ứng dụng (tự lưu, Gần đây, từ điển riêng, tùy chọn) nằm trong thư mục dữ liệu người dùng của hệ điều hành, gỡ ứng dụng không xóa tài liệu của bạn.

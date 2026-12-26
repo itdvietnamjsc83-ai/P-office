@@ -20,8 +20,9 @@ describe('Sheet – chia trang in', () => {
     const L = layoutPages(sd);
     expect(L.colChunks.length).toBe(2); expect(L.rowChunks.length).toBe(3); expect(L.pages.length).toBe(6);
     expect(L.pages[0].colList).toEqual(L.pages[1].colList); // trang 2 là hàng tiếp theo cùng nhóm cột
-    expect(L.pages[0].titleRows).toEqual([0]); // hàng 1 là hàng tiêu đề lặp lại (mặc định $1:$1)
-    expect(L.pages[0].rowList[0]).toBe(1); expect(L.pages[1].rowList[0]).toBe(1 + L.pages[0].rowList.length);
+    // hàng 1 là hàng tiêu đề lặp lại (mặc định $1:$1): trang đầu in ở chỗ của nó (không lặp), từ trang 2 lặp lại ở đầu – như Excel
+    expect(L.pages[0].titleRows).toEqual([]); expect(L.pages[0].rowList[0]).toBe(0);
+    expect(L.pages[1].titleRows).toEqual([0]); expect(L.pages[1].rowList[0]).toBe(L.pages[0].rowList.length);
     expect(L.cpp).toBe(6);
   });
   it('vùng in, hàng tiêu đề lặp, ngắt trang thủ công, cột ẩn, co giãn vừa 1 trang', () => {

@@ -1,5 +1,10 @@
 import { createContext, useContext, useRef, useState } from 'react';
 import { AppWindow, Columns2 } from 'lucide-react';
+import type { Recent } from './recent';
+
+/** Mở tệp dùng chung cho trang Tệp › Mở của cả ba ứng dụng (mở tệp gần đây, duyệt trong một thư mục) */
+export type OpenApi = { openRecent: (r: Recent) => void; openIn: (dir?: string) => void };
+export const OpenCtx = createContext<OpenApi | null>(null);
 
 /** Tài liệu này có đang là tab hiện hành không (các tab khác vẫn được giữ trong bộ nhớ nhưng bỏ qua phím tắt toàn cục). */
 export const ActiveDocCtx = createContext(true);

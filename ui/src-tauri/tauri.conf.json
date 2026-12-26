@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "P.Office",
-  "version": "1.0.0",
+  "version": "1.0.20",
   "identifier": "vn.poffice.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -26,8 +26,9 @@
       "deb",
       "appimage"
     ],
-    "publisher": "P.Office",
-    "copyright": "© 2026 P.Office",
+    "publisher": "Công ty cổ phần Công nghệ ITD Việt Nam",
+    "copyright": "© 2026 Công ty cổ phần Công nghệ ITD Việt Nam",
+    "homepage": "https://itdvietnam.com.vn",
     "category": "Productivity",
     "shortDescription": "Bộ phần mềm văn phòng P.Office",
     "longDescription": "P.Office gồm Writer (văn bản .docx), Sheet (bảng tính .xlsx), Slide (trình chiếu .pptx) và Center. Giao diện tiếng Việt, làm việc ngoại tuyến.",
@@ -41,7 +42,9 @@
     "fileAssociations": [
       {
         "ext": [
-          "docx"
+          "docx",
+          "docm",
+          "doc"
         ],
         "name": "Văn bản Word",
         "description": "Văn bản Word – mở bằng P.Office Writer",
@@ -50,7 +53,9 @@
       },
       {
         "ext": [
-          "xlsx"
+          "xlsx",
+          "xlsm",
+          "xls"
         ],
         "name": "Bảng tính Excel",
         "description": "Bảng tính Excel – mở bằng P.Office Sheet",
@@ -59,7 +64,9 @@
       },
       {
         "ext": [
-          "pptx"
+          "pptx",
+          "pptm",
+          "ppt"
         ],
         "name": "Bản trình chiếu PowerPoint",
         "description": "Bản trình chiếu PowerPoint – mở bằng P.Office Slide",

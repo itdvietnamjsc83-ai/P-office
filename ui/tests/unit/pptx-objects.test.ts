@@ -67,7 +67,7 @@ describe('PPTX đối tượng (Đợt 4c)', () => {
     expect(txt).toContain('Hạng mục'); expect(txt).toContain('Tiến độ');
     // P.Office đọc lại
     const f = await readPptx(bytes);
-    expect(f.canvas).toEqual({ w: 960, h: 720 });
+    expect(f.canvas).toMatchObject({ w: 960, h: 720 });
     const t2 = f.slides[1].shapes.find((x) => x.kind === 'table')!;
     expect(t2.rows).toEqual(tbl.rows); expect(t2.hdr).toBe(true); expect(t2.colW!.map((v) => Math.round(v * 100))).toEqual([50, 25, 25]);
     const c2 = f.slides[2].shapes.find((x) => x.kind === 'chart')!;

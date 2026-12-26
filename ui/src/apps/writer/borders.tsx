@@ -1,3 +1,4 @@
+import { artSig } from './pgborders';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
 
@@ -54,6 +55,9 @@ export interface PageBorder {
   sides: { t: boolean; r: boolean; b: boolean; l: boolean };
   measure: 'edge' | 'text';
   offset: number; // pt – khoảng cách tới mép giấy hoặc tới chữ
+  offsets?: { t: number; r: number; b: number; l: number }; // pt – từng cạnh (tệp Word: w:space mỗi cạnh)
+  pages?: 'all' | 'first' | 'notFirst'; // w:display – mọi trang / chỉ trang đầu / trừ trang đầu của section
+  wordArt?: { val: string; sz: number; sig: string }; // viền họa tiết gốc của Word (vd. basicWideInline); sig = nét đang dùng để vẽ thay
 }
 
 export const NO_BORDER: PageBorder = {
@@ -65,11 +69,12 @@ const PT = 96 / 72;
 
 /* ---------- Kiểu nét: danh sách nét song song, tính từ mép ngoài vào trong ---------- */
 type Stroke = { d: number; w: number; dash?: string; cap?: 'butt' | 'round' | 'square'; tone?: 'light' | 'dark' | 'outer' | 'inner'; wave?: boolean };
-function strokesFor(style: LineStyle, wPt: number): { list: Stroke[]; total: number } {
-  const w = Math.max(0.6, wPt * PT);
-  const thin = Math.max(0.8, w * 0.45);
-  const thick = Math.max(2.4, w * 1.6);
-  const gap = (k: number) => Math.max(1.2, thin * k);
+/* Kích thước nét ghép của Word, đo trên bản in PDF (viền trang sz 18 = 2,25 pt: nét dày 3 px, khe 1,5 px, nét mảnh 1,5 px):
+   w:sz là bề dày nét DÀY; khe vừa = nửa nét dày, nét mảnh = nửa nét dày; khe nhỏ: khe và nét mảnh cố định 0,75 pt; khe lớn: nét dày 1,5 pt,
+   nét mảnh 0,75 pt, khe = w:sz. Nét đôi/ba: mỗi nét và mỗi khe đều bằng w:sz. k: tỉ lệ (hình thu nhỏ; giữ bề dày tối thiểu cho dễ nhìn) */
+function strokesFor(style: LineStyle, wPt: number, k = 1): { list: Stroke[]; total: number } {
+  const w = Math.max(0.6, wPt * PT), min = k < 1 ? 0.7 : 0.5, px = (pt: number) => Math.max(min, pt * PT * k);
+  const half = Math.max(min, w / 2), t75 = px(0.75), t15 = k < 1 ? Math.max(1.4, px(1.5)) : px(1.5), W1 = k < 1 ? Math.max(1.4, w) : w;
   const stack = (ws: number[], gaps: number[]): Stroke[] => {
     let d = 0;
     return ws.map((x, i) => {
@@ -86,17 +91,17 @@ function strokesFor(style: LineStyle, wPt: number): { list: Stroke[]; total: num
     case 'dashed': list = [{ d: w / 2, w, dash: `${w * 6 + 5} ${w * 3 + 3}`, cap: 'butt' }]; break;
     case 'dashDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
     case 'dashDotDot': list = [{ d: w / 2, w, dash: `${w * 6 + 4} ${w * 2 + 2} ${w + 1} ${w * 2 + 2} ${w + 1} ${w * 2 + 2}`, cap: 'butt' }]; break;
-    case 'double': list = stack([w, w], [Math.max(2, w * 1.5)]); break;
-    case 'triple': list = stack([w, w, w], [Math.max(1.6, w), Math.max(1.6, w)]); break;
-    case 'thickThinS': list = stack([thick, thin], [gap(1)]); break;
-    case 'thinThickS': list = stack([thin, thick], [gap(1)]); break;
-    case 'thinThickThinS': list = stack([thin, thick, thin], [gap(1), gap(1)]); break;
-    case 'thickThinM': list = stack([thick, thin], [gap(2.6)]); break;
-    case 'thinThickM': list = stack([thin, thick], [gap(2.6)]); break;
-    case 'thinThickThinM': list = stack([thin, thick, thin], [gap(2.6), gap(2.6)]); break;
-    case 'thickThinL': list = stack([thick, thin], [gap(5)]); break;
-    case 'thinThickL': list = stack([thin, thick], [gap(5)]); break;
-    case 'thinThickThinL': list = stack([thin, thick, thin], [gap(5), gap(5)]); break;
+    case 'double': list = stack([w, w], [Math.max(k < 1 ? 1 : 0.6, w)]); break;
+    case 'triple': list = stack([w, w, w], [Math.max(k < 1 ? 1 : 0.6, w), Math.max(k < 1 ? 1 : 0.6, w)]); break;
+    case 'thickThinS': list = stack([W1, t75], [t75]); break;
+    case 'thinThickS': list = stack([t75, W1], [t75]); break;
+    case 'thinThickThinS': list = stack([t75, W1, t75], [t75, t75]); break;
+    case 'thickThinM': list = stack([W1, half], [half]); break;
+    case 'thinThickM': list = stack([half, W1], [half]); break;
+    case 'thinThickThinM': list = stack([half, W1, half], [half, half]); break;
+    case 'thickThinL': list = stack([t15, t75], [W1]); break;
+    case 'thinThickL': list = stack([t75, t15], [W1]); break;
+    case 'thinThickThinL': list = stack([t75, t15, t75], [W1, W1]); break;
     case 'wave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.7), wave: true }]; break;
     case 'doubleWave': list = [{ d: w * 1.5 + 2, w: Math.max(0.8, w * 0.6), wave: true }, { d: w * 1.5 + 2 + Math.max(3, w * 2.2), w: Math.max(0.8, w * 0.6), wave: true }]; break;
     case 'dashStroked': list = [{ d: w, w: w * 2, dash: `${w * 1.2 + 1} ${w * 1.2 + 1}`, cap: 'butt' }]; break;
@@ -177,17 +182,26 @@ export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
 ];
 
 /* ---------- Vẽ ---------- */
+/** Họa tiết Word chỉ gồm các vạch thẳng: [vị trí, bề dày] theo phần của bề rộng dải (w:sz pt), từ mép ngoài vào trong – đo trên bản in PDF */
+const ART_BANDS: Record<string, [number, number][]> = { basicWideInline: [[0, 0.06], [0.39, 0.61]], basicWideOutline: [[0, 0.61], [0.94, 0.06]] };
+const frameStrokes = (b: PageBorder, k: number): { list: Stroke[]; total: number } => {
+  const band = b.wordArt && b.wordArt.sig === artSig(b) ? ART_BANDS[b.wordArt.val] : undefined;
+  if (!band) return strokesFor(b.line, b.width * k, k);
+  const T = b.wordArt!.sz * PT * k;
+  return { list: band.map(([d, w]) => ({ d: (d + w / 2) * T, w: Math.max(0.35, w * T), cap: 'square' as const })), total: T };
+};
 export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t: number; r: number; b: number; l: number }; scale?: number }) {
   const { b, w: W, h: H } = p;
   if (b.setting === 'none') return null;
   const k = p.scale ?? 1; // dùng cho hình thu nhỏ
-  const offPx = b.offset * PT * k;
+  const off = (sd: 't' | 'r' | 'b' | 'l') => (b.offsets ? b.offsets[sd] : b.offset) * PT * k;
   const sides = b.setting === 'custom' ? b.sides : { t: true, r: true, b: true, l: true };
-  // mép ngoài của khung
+  // bề dày khung: đo từ chữ thì khoảng cách tính tới mép TRONG của khung (như Word), đo từ mép giấy tính tới mép ngoài
+  const thick = b.art ? Math.max(6, b.artWidth * PT * k) : frameStrokes(b, k).total;
   const ins =
     b.measure === 'edge'
-      ? { t: offPx, r: offPx, b: offPx, l: offPx }
-      : { t: p.margins.t - offPx, r: p.margins.r - offPx, b: p.margins.b - offPx, l: p.margins.l - offPx };
+      ? { t: off('t'), r: off('r'), b: off('b'), l: off('l') }
+      : { t: p.margins.t - off('t') - thick, r: p.margins.r - off('r') - thick, b: p.margins.b - off('b') - thick, l: p.margins.l - off('l') - thick };
   const out: ReactNode[] = [];
   const x0 = ins.l, y0 = ins.t, x1 = W - ins.r, y1 = H - ins.b;
   const col = b.color;
@@ -216,7 +230,7 @@ export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t:
       );
     }
   } else {
-    const { list, total } = strokesFor(b.line, b.width * k);
+    const { list, total } = frameStrokes(b, k);
     const light = shade(col, 0.55), dark = shade(col, -0.35);
     list.forEach((st, i) => {
       const toneCol = (side: 't' | 'r' | 'b' | 'l') => {
@@ -335,10 +349,11 @@ function LineSample({ style, color, width }: { style: LineStyle; color: string; 
   );
 }
 
-export type BorderScope = 'all' | 'cover' | 'body';
+/** cover, body: trang bìa / phần nội dung; sec, first, notFirst: section chứa con trỏ (mọi trang / chỉ trang đầu / trừ trang đầu) */
+export type BorderScope = 'all' | 'cover' | 'body' | 'sec' | 'first' | 'notFirst';
 
 /* ---------- Hộp thoại Viền trang ---------- */
-export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
+export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCover: boolean; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
   const [b, setB] = useState<PageBorder>(p.value.setting === 'none' ? { ...p.value } : p.value);
   const [scope, setScope] = useState<BorderScope>(p.scope);
   const [tab, setTab] = useState<'border' | 'gallery'>('border');
@@ -388,29 +403,42 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose
             </div>
             <div className="bd-row">
               <label className="field">Màu<input type="color" value={b.color} onChange={(e) => set({ color: e.target.value })} /></label>
-              <label className="field">Độ dày
-                <select value={b.width} onChange={(e) => set({ width: +e.target.value })}>
-                  {WIDTHS.map((w) => <option key={w} value={w}>{w.toLocaleString('vi-VN')} pt</option>)}
-                </select>
-              </label>
             </div>
-            <label className="field">Viền họa tiết
-              <select value={b.art ?? ''} onChange={(e) => set({ art: e.target.value || null })}>
-                <option value="">(không)</option>
-                {ARTS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-              </select>
-            </label>
+            <div className="bd-lab">Độ dày</div>
+            <div className="bd-widths" role="radiogroup" aria-label="Độ dày">
+              {WIDTHS.map((w) => (
+                <button key={w} type="button" title={`${w.toLocaleString('vi-VN')} pt`} className={b.width === w ? 'on' : ''} onClick={() => set({ width: w })}>
+                  <svg width={30} height={10} aria-hidden><line x1={2} x2={28} y1={5} y2={5} stroke={b.color} strokeWidth={Math.max(0.6, w * 1.333)} /></svg>
+                  <span>{w.toLocaleString('vi-VN')}</span>
+                </button>
+              ))}
+            </div>
+            <div className="bd-lab">Viền họa tiết</div>
+            <div className="bd-arts" role="radiogroup" aria-label="Viền họa tiết">
+              <button type="button" title="Không dùng họa tiết" className={!b.art ? 'on' : ''} onClick={() => set({ art: null })}><span className="bd-none">Không</span></button>
+              {ARTS.map((a) => (
+                <button key={a.id} type="button" title={a.label} aria-label={a.label} className={b.art === a.id ? 'on' : ''} onClick={() => set({ art: a.id })}>
+                  <svg width={58} height={18} viewBox="0 0 58 18" aria-hidden>{[0, 1, 2].map((k) => <g key={k} transform={`translate(${1 + k * 19} 1)`}>{a.draw(16, b.color)}</g>)}</svg>
+                </button>
+              ))}
+            </div>
             {b.art && (
-              <label className="field">Cỡ họa tiết
+              <label className="field inline">Cỡ họa tiết
                 <input type="number" min={6} max={31} value={b.artWidth} onChange={(e) => set({ artWidth: +e.target.value })} style={{ width: 70 }} /> pt
               </label>
             )}
-            <label className="field">Họa tiết ở góc
-              <select value={b.corner ?? ''} onChange={(e) => set({ corner: e.target.value || null })}>
-                <option value="">(không)</option>
-                {CORNERS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-              </select>
-            </label>
+            <div className="bd-lab">Họa tiết ở góc</div>
+            <div className="bd-corners" role="radiogroup" aria-label="Họa tiết ở góc">
+              <button type="button" title="Không có họa tiết góc" className={!b.corner ? 'on' : ''} onClick={() => set({ corner: null })}><span className="bd-none">Không</span></button>
+              {CORNERS.map((c) => (
+                <button key={c.id} type="button" title={c.label} aria-label={c.label} className={b.corner === c.id ? 'on' : ''} onClick={() => set({ corner: c.id })}>
+                  <svg width={34} height={34} viewBox="0 0 34 34" aria-hidden>
+                    <path d="M3 33V3h30" fill="none" stroke="#cbd5e1" strokeWidth={1} />
+                    <g transform="translate(5 5)">{c.draw(22, b.color, 1.2)}</g>
+                  </svg>
+                </button>
+              ))}
+            </div>
           </div>
           <div className="bd-col">
             <div className="bd-lab">Xem trước</div>
@@ -425,20 +453,23 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; onClose
             <label className="field">Áp dụng cho
               <select value={scope} onChange={(e) => setScope(e.target.value as BorderScope)}>
                 <option value="all">Toàn bộ tài liệu</option>
-                <option value="cover">Section 1 – Trang bìa (chỉ trang đầu)</option>
-                <option value="body">Section 2 – Nội dung (mọi trang trừ trang bìa)</option>
+                <option value="sec">Section này</option>
+                <option value="first">Section này – Chỉ trang đầu</option>
+                <option value="notFirst">Section này – Trừ trang đầu</option>
+                {p.hasCover && <option value="cover">Trang bìa</option>}
+                {p.hasCover && <option value="body">Nội dung (mọi trang trừ trang bìa)</option>}
               </select>
             </label>
             <button className="link-btn" onClick={() => setOpts((v) => !v)}>Tùy chọn…</button>
             {opts && (
               <div className="bd-opts">
                 <label className="field">Đo từ
-                  <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4 })}>
+                  <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4, offsets: undefined })}>
                     <option value="edge">Mép giấy</option>
                     <option value="text">Chữ (lề)</option>
                   </select>
                 </label>
-                <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value })} style={{ width: 70 }} /></label>
+                <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value, offsets: undefined })} style={{ width: 70 }} /></label>
               </div>
             )}
           </div>

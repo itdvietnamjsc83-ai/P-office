@@ -1,36 +1,51 @@
+import { AboutHost, showAbout } from './shell/DevInfo';
 import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
-import { purgeOld, startHeartbeat } from './shell/recovery';
+import { liveDoc, purgeOld, putHandoff, startHeartbeat, takeHandoff } from './shell/recovery';
 import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
-import { ToastHost } from './shell/ui';
+import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
+import { PasswordHost, unlockFile } from './shell/FileProtUi';
+import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
-import { ActiveDocCtx, getWinMode } from './shell/docs';
-import { fromDropped, openFile, openPath, FT, type OpenedFile } from './shell/files';
-import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, zoomWindow } from './shell/desktop';
-import { appOfName, type Recent } from './shell/recent';
+import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
+import { fromDropped, noteDisk, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
+import { askConfirm, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
+import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
 
 const EXT: Record<DocApp, string> = { writer: '.docx', sheet: '.xlsx', slide: '.pptx' };
 const DEMO: Record<DocApp, string> = { writer: 'Ke_hoach_2026.docx', sheet: 'Du_toan_2026.xlsx', slide: 'Bao_cao_tong_ket.pptx' };
+/** tên tài liệu mới (trang trắng) như Word: Tai_lieu_1.docx, Bang_tinh_1.xlsx, Trinh_chieu_1.pptx */
+const BLANK: Record<DocApp, string> = { writer: 'Tai_lieu', sheet: 'Bang_tinh', slide: 'Trinh_chieu' };
 const isApp = (h: string): h is DocApp => ['writer', 'sheet', 'slide'].includes(h);
 let seq = 1;
 const newId = () => Date.now() * 10 + (seq++ % 10);
 
-/** Đọc #app hoặc #app:Ten_tep để mở ngay (dùng khi tách tệp ra cửa sổ riêng). */
-function fromHash(): { docs: OpenDoc[]; active: number | 'center' } {
-  const [h, nm] = location.hash.slice(1).split(':');
+/** Đọc #app, #app:Ten_tep hoặc #app:Ten_tep;h=<mã> để mở ngay (dùng khi tách tệp ra cửa sổ riêng).
+    Có mã chuyển giao: nội dung tài liệu (kể cả thay đổi chưa lưu) nằm trong IndexedDB, nạp sau khi khởi động. */
+function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { token: string; app: DocApp; name: string }; path?: string } {
+  const [h, rest] = location.hash.slice(1).split(/:(.*)/s);
   if (!isApp(h)) return { docs: [], active: 'center' };
-  const d = { id: newId(), app: h, name: nm ? decodeURIComponent(nm) : DEMO[h] };
+  const [nm, ...flags] = (rest ?? '').split(';');
+  // cửa sổ mở riêng cho một tệp trên đĩa (Finder, Mở…, Gần đây khi "Mỗi tệp một cửa sổ"): #app:Ten;p=<đường dẫn>
+  const path = flags.find((f) => f.startsWith('p='))?.slice(2);
+  if (path) return { docs: [], active: 'center', path: decodeURIComponent(path) };
+  const handoff = flags.find((f) => f.startsWith('h='))?.slice(2);
+  if (handoff) return { docs: [], active: 'center', handoff: { token: handoff, app: h, name: decodeURIComponent(nm || '') } };
+  const name = nm ? decodeURIComponent(nm) : DEMO[h];
+  const d = { id: newId(), app: h, name, sample: isSampleName(name) };
   return { docs: [d], active: d.id };
 }
 const urlFor = (d: OpenDoc) => `${location.pathname}${location.search}#${d.app}:${encodeURIComponent(d.name)}`;
 
 export default function App() {
   const [init] = useState(fromHash);
+  // ngăn Chia đôi / Xem song song của Writer: chỉ hiện tài liệu (không thanh tab tệp, không thanh tiêu đề)
+  const [paneFrame] = useState(() => /[;&]pane=1/.test(location.hash));
   const [docs, setDocs] = useState<OpenDoc[]>(init.docs);
   const [active, setActive] = useState<number | 'center'>(init.active);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return (localStorage.getItem('po-theme') as 'light' | 'dark') || 'light'; } catch { return 'light'; } });
@@ -41,33 +56,49 @@ export default function App() {
   }, [theme]);
   const cur = docs.find((d) => d.id === active);
   useEffect(() => {
-    location.hash = cur ? cur.app : 'center';
+    if (!paneFrame) location.hash = cur ? cur.app : 'center';
     setWindowTitle(cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center');
   }, [cur]);
 
   const nextName = (app: DocApp, baseName?: string) => {
-    if (!baseName && !docs.some((d) => d.app === app && d.name === DEMO[app])) return DEMO[app];
-    const base = baseName ? baseName.replace(/\.[^.]+$/, '') : 'Tai_lieu';
+    const base = baseName ? baseName.replace(/\.[^.]+$/, '') : BLANK[app];
     let n = 1; while (docs.some((d) => d.name === `${base}_${n}${EXT[app]}`)) n++;
     return `${base}_${n}${EXT[app]}`;
   };
   const openInWindow = (d: OpenDoc) => openAppWindow(urlFor(d), `${d.name} – ${APPS[d.app].name}`);
   const openDoc = (app: DocApp, name?: string, file?: OpenedFile, template?: string) => {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
+    // tệp trên đĩa khi đã có tài liệu đang mở và chọn "Mỗi tệp một cửa sổ": mở cửa sổ riêng như Word (không đè lên cửa sổ đang soạn)
+    if (file?.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame) {
+      const same = docs.find((d) => d.file?.path === file.path); if (same) { setActive(same.id); return; }
+      openAppWindow(`${location.pathname}${location.search}#${app}:${encodeURIComponent(file.name)};p=${encodeURIComponent(file.path)}`, `${file.name} – ${APPS[app].name}`);
+      return;
+    }
     if (existing) { setActive(existing.id); return; }
     const tpl = template ? templateById(template) : undefined;
-    const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template };
+    const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template, sample: !file && !template && !!name && isSampleName(name) };
     if (getWinMode() === 'windows' && docs.length > 0 && !file) { openInWindow(d); return; }
     setDocs((x) => [...x, d]);
     setActive(d.id);
   };
   /** Mở tệp thật: chọn ứng dụng theo đuôi tệp, mỗi tệp một tab */
-  const openExternal = (f: OpenedFile) => {
+  const openExternal = async (f: OpenedFile) => {
     const app = appOfName(f.name);
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
+    // tệp có mật khẩu (mở, sửa, khuyên chỉ đọc): hỏi TRƯỚC khi mở tab – bấm Hủy thì không mở gì, như Office
+    // (chế độ mỗi tệp một cửa sổ: cửa sổ mới tự đọc tệp và hỏi)
+    if (!f.unlocked && !(f.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame)) {
+      try {
+        const r = await unlockFile(f, app);
+        if (!r) return;
+        f = { ...r.file, unlocked: { prot: r.prot, readOnly: r.readOnly } };
+      } catch (e) {
+        if (isCfb(new Uint8Array(f.data, 0, Math.min(8, f.data.byteLength)))) { notify(`Không mở được ${f.name}: ${(e as Error).message}`); return; }
+      }
+    }
     openDoc(app, f.name, f);
   };
-  const openAny = async () => { const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f); };
+  const openAny = async () => { const f = await openFile(OPEN_TYPES); if (f) openExternal(f); };
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
@@ -75,7 +106,7 @@ export default function App() {
       try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
     } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);
-    const f = await openFile([FT.xlsx, FT.docx, FT.pptx]); if (f) openExternal(f);
+    const f = await openFile(OPEN_TYPES); if (f) openExternal(f);
   };
   const setDirty = (id: number, dirty: boolean) => setDocs((x) => x.map((d) => (d.id === id && !!d.dirty !== dirty ? { ...d, dirty } : d)));
   const renameDoc = (id: number, name: string) => setDocs((x) => x.map((d) => (d.id === id && d.name !== name ? { ...d, name } : d)));
@@ -106,26 +137,60 @@ export default function App() {
       else if (id === 'save') sendShortcut('s');
       else if (id === 'save-as') sendShortcut('S', { shift: true });
       else if (id === 'print') sendShortcut('p');
-      else if (id === 'zoom-in') zoomWindow(0.1);
-      else if (id === 'zoom-out') zoomWindow(-0.1);
-      else if (id === 'zoom-reset') zoomWindow('reset');
+      else if (id === 'zoom-in') window.dispatchEvent(new CustomEvent('po-zoom', { detail: 10 }));
+      else if (id === 'zoom-out') window.dispatchEvent(new CustomEvent('po-zoom', { detail: -10 }));
+      else if (id === 'zoom-reset') window.dispatchEvent(new CustomEvent('po-zoom', { detail: 'reset' }));
+      else if (id === 'ui-zoom-in') stepUiScale(1);
+      else if (id === 'ui-zoom-out') stepUiScale(-1);
+      else if (id === 'ui-zoom-reset') stepUiScale(0);
       else if (id === 'fullscreen') void toggleFullscreen();
-      else if (id === 'about') notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`);
+      else if (id === 'about') showAbout();
     });
     return () => { setMenuHandler(undefined); setOpenPathsHandler(undefined); };
   });
   const docsRef = useRef(docs);
   docsRef.current = docs;
-  useEffect(() => onCloseRequested(() => docsRef.current.filter((d) => d.dirty).map((d) => d.name)), []);
+  /** Lưu một tài liệu: chuyển tới tab đó, gửi lệnh Lưu (Ctrl+S) rồi chờ đến khi hết dấu "chưa lưu" (tối đa 3 phút – người dùng có thể đang chọn nơi lưu) */
+  const saveDoc = async (id: number) => {
+    setActive(id);
+    await new Promise((r) => setTimeout(r, 80));
+    sendShortcut('s');
+    for (let i = 0; i < 1800; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const d = docsRef.current.find((x) => x.id === id);
+      if (!d || !d.dirty) return true;
+    }
+    return false;
+  };
+  /** Hỏi trước khi đóng các tệp chưa lưu (như Word): Lưu / Không lưu / Hủy. Trả về true nếu được phép đóng. */
+  const confirmClose = async (ids: number[]) => {
+    const dirty = docsRef.current.filter((d) => ids.includes(d.id) && d.dirty);
+    if (!dirty.length) return true;
+    const one = dirty.length === 1;
+    const ans = await askChoice(
+      one ? <>Bạn có muốn lưu các thay đổi của <b>“{dirty[0].name}”</b> không?</> : <>Các tệp sau có thay đổi chưa lưu:<ul>{dirty.map((d) => <li key={d.id}>{d.name}</li>)}</ul>Bạn có muốn lưu không?</>,
+      [{ id: 'save', label: one ? 'Lưu' : 'Lưu tất cả', primary: true }, { id: 'discard', label: 'Không lưu' }, { id: 'cancel', label: 'Hủy' }],
+      'Đóng tệp',
+    );
+    if (ans === 'cancel') return false;
+    if (ans === 'discard') return true;
+    for (const d of dirty) if (!(await saveDoc(d.id))) { notify(`“${d.name}” chưa được lưu – chưa đóng.`); return false; }
+    return true;
+  };
+  const confirmRef = useRef(confirmClose);
+  confirmRef.current = confirmClose;
+  useEffect(() => onCloseRequested(() => confirmRef.current(docsRef.current.map((d) => d.id))), []);
   useEffect(() => { void takePendingFiles().then((p) => { if (p.length) void openPaths(p); }); }, []);
-  // nhắc khi đóng cửa sổ còn tệp chưa lưu
+  useEffect(() => { if (init.path) void openPaths([init.path]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // nhắc khi đóng thẻ trình duyệt còn tệp chưa lưu (chỉ bản web: ở bản cài đặt, beforeunload làm WebView không đóng được cửa sổ)
   useEffect(() => {
+    if (isDesktop()) return;
     const bu = (e: BeforeUnloadEvent) => { if (docs.some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', bu); return () => window.removeEventListener('beforeunload', bu);
   }, [docs]);
   const closeDoc = async (id: number) => {
     const d = docs.find((x) => x.id === id);
-    if (d?.dirty && !(await askConfirm(`“${d.name}” có thay đổi chưa lưu. Đóng và bỏ thay đổi?`, 'Đóng không lưu', 'Quay lại'))) return;
+    if (d?.dirty && !(await confirmClose([id]))) return;
     setDocs((x) => {
       const i = x.findIndex((d) => d.id === id);
       const rest = x.filter((d) => d.id !== id);
@@ -133,12 +198,46 @@ export default function App() {
       return rest;
     });
   };
-  const closeOthers = (id: number) => { setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
-  const closeAll = () => { setDocs([]); setActive('center'); };
-  const detach = (id: number) => { const d = docs.find((x) => x.id === id); if (!d) return; openInWindow(d); closeDoc(id); };
+  const closeOthers = async (id: number) => { if (!(await confirmClose(docs.filter((d) => d.id !== id).map((d) => d.id)))) return; setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
+  const closeAll = async () => { if (!(await confirmClose(docs.map((d) => d.id)))) return; setDocs([]); setActive('center'); };
+  /** Tách tab ra cửa sổ riêng: chuyển NỘI DUNG HIỆN TẠI (kể cả thay đổi chưa lưu, đường dẫn tệp) sang cửa sổ mới rồi đóng tab ở đây – không hỏi lưu */
+  const detach = async (id: number) => {
+    const d = docs.find((x) => x.id === id); if (!d) return;
+    const live = liveDoc(id);
+    let token: string | null = null;
+    if (live) {
+      try { token = await putHandoff({ app: d.app, name: d.name, bytes: await live.getBytes(), path: live.path ?? d.file?.path, dirty: !!d.dirty }); }
+      catch (e) { notify(`Không chuyển được nội dung “${d.name}” sang cửa sổ mới: ${String(e)}`); return; }
+      if (!token) { notify('Không chuyển được tài liệu sang cửa sổ mới (bộ nhớ tạm của trình duyệt bị chặn).'); return; }
+    }
+    if (!openAppWindow(urlFor(d) + (token ? ';h=' + token : ''), `${d.name} – ${APPS[d.app].name}`)) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
+    setDocs((x) => {
+      const i = x.findIndex((y) => y.id === id);
+      const rest = x.filter((y) => y.id !== id);
+      if (active === id) setActive(rest.length ? rest[Math.min(i, rest.length - 1)].id : 'center');
+      return rest;
+    });
+  };
+  // cửa sổ mở bằng mã chuyển giao: nạp nội dung tài liệu
+  useEffect(() => {
+    if (!init.handoff) return;
+    const ho = init.handoff;
+    void takeHandoff(ho.token).then((hd) => {
+      if (!hd) {
+        notify(`Không còn nội dung chuyển giao của “${ho.name}”. Mở lại tệp từ máy nếu cần.`);
+        if (ho.name) openDoc(ho.app, ho.name);
+        return;
+      }
+      const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
+      const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
+      if (hd.path) void noteDisk(hd.path);
+      setDocs((x) => [...x, d]);
+      setActive(d.id);
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const reorder = (from: number, to: number) => setDocs((x) => { const y = [...x]; const [m] = y.splice(from, 1); y.splice(to, 0, m); return y; });
 
-  // Ctrl+Tab / Ctrl+Shift+Tab chuyển tab tệp; Ctrl+W đóng tab hiện hành
+  // Ctrl+Tab / Ctrl+Shift+Tab chuyển tab tệp; Ctrl+W, Ctrl+F4 đóng tab hiện hành
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -147,27 +246,58 @@ export default function App() {
         const order: (number | 'center')[] = ['center', ...docs.map((d) => d.id)];
         const i = order.indexOf(active);
         setActive(order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
-      } else if ((e.key === 'w' || e.key === 'W') && typeof active === 'number' && !document.querySelector('.dlg, .pop-menu')) { e.preventDefault(); closeDoc(active); }
+      } else if (((e.code === 'KeyW' || e.key === 'w' || e.key === 'W') || e.key === 'F4') && !e.shiftKey && !e.altKey && typeof active === 'number' && !document.querySelector('.dlg, .pop-menu')) { e.preventDefault(); closeDoc(active); } // Ctrl+W / Ctrl+F4 (Ctrl+Shift+W là gạch chân theo từ của Word)
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
 
+  /* chuyển thẻ: con trỏ, vùng chọn trở lại đúng chỗ đang làm của tệp đó (như chuyển cửa sổ Word/Excel) – phím tắt, gõ chữ dùng được ngay */
+  const place = useRef(new Map<string, { el: HTMLElement; range?: Range }>());
+  // tệp đã đóng thì bỏ chỗ nhớ con trỏ, nếu không cả tài liệu vẫn nằm trong bộ nhớ
+  useEffect(() => { for (const k of place.current.keys()) if (k !== 'center' && !docs.some((d) => String(d.id) === k)) place.current.delete(k); }, [docs]);
+  useEffect(() => {
+    const keep = (e: FocusEvent) => {
+      const el = e.target as HTMLElement, host = el.closest?.<HTMLElement>('.doc-host'); if (!host || !el.closest('.work-center')) return;
+      const sl = window.getSelection(), r = el.isContentEditable && sl?.rangeCount && el.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : undefined;
+      place.current.set(host.dataset.doc!, { el, range: r });
+    };
+    document.addEventListener('focusin', keep); document.addEventListener('focusout', keep);
+    return () => { document.removeEventListener('focusin', keep); document.removeEventListener('focusout', keep); };
+  }, []);
+  useEffect(() => {
+    if (active === 'center') return;
+    const id = requestAnimationFrame(() => {
+      const now = document.activeElement; if (now && now !== document.body && !now.closest('.doc-tabs')) return;
+      const host = document.querySelector<HTMLElement>(`.doc-host[data-doc="${active}"]`), p = place.current.get(String(active));
+      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.pane)');
+      if (!el) { (now as HTMLElement | null)?.blur?.(); return; }
+      el.focus({ preventScroll: true });
+      if (p?.range && el.isContentEditable && el.contains(p.range.startContainer)) { const sl = window.getSelection()!; sl.removeAllRanges(); sl.addRange(p.range); }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [active]);
   const common = { theme, setTheme, onHome: () => setActive('center') };
   const host = (id: number | 'center', node: React.ReactNode) => (
-    <div key={String(id)} className="doc-host" hidden={active !== id} {...({ inert: active !== id ? '' : undefined } as object)}>
+    <div key={String(id)} className="doc-host" data-doc={String(id)} hidden={active !== id} {...({ inert: active !== id ? '' : undefined } as object)}>
       <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
     </div>
   );
+  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile(OPEN_TYPES, dir); if (f) openExternal(f); })() };
   return (
-    <div className="frame">
-      <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />
+    <OpenCtx.Provider value={openApi}>
+    <div className={'frame' + (paneFrame ? ' pane-frame' : '')}>
+      {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />}
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
-        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id };
+        const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
       <ToastHost />
+      <ChoiceHost />
+      <PasswordHost />
+      <AboutHost />
     </div>
+    </OpenCtx.Provider>
   );
 }

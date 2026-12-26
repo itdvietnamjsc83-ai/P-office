@@ -9,6 +9,10 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      only:
+        description: Gõ macos để chỉ dựng lại gói macOS (trống = cả ba hệ)
+        default: ''
 
 permissions:
   contents: write
@@ -23,19 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macos
-            platform: macos-latest
-            args: --target universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          - name: windows
-            platform: windows-latest
-            args: ''
-            rust-targets: ''
-          - name: linux
-            platform: ubuntu-22.04
-            args: ''
-            rust-targets: ''
+        # only = macos: chỉ dựng lại gói macOS trên máy Intel (khi GitHub thiếu máy Apple Silicon, lượt dựng bị hủy)
+        include: ${{ fromJSON(inputs.only == 'macos' && '[{"name":"macos","platform":"macos-15-intel","args":"--target universal-apple-darwin","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]' || '[{"name":"macos","platform":"macos-latest","args":"--target universal-apple-darwin","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"},{"name":"windows","platform":"windows-latest","args":"","rust-targets":""},{"name":"linux","platform":"ubuntu-22.04","args":"","rust-targets":""}]') }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4

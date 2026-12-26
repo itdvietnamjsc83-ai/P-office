@@ -16,9 +16,11 @@ if (!existsSync(join(FIX, 'sample1.docx'))) execFileSync('python3', ['-I', join(
 const inspect = (p: string) => JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json
 from docx import Document
-d = Document(sys.argv[1])
+d = Document(sys.argv[1]); W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 out = {
   'paras': [(p.style.name, p.text) for p in d.paragraphs],
+  'nsect': len(list(d.element.body.iter(W+'sectPr'))),
+  'cover': [((p.find('.//'+W+'pStyle').get(W+'val') if p.find('.//'+W+'pStyle') is not None else ''), ''.join(t.text or '' for t in p.iter(W+'t'))) for s in d.element.body.iter(W+'sdt') if any(g.get(W+'val') == 'Cover Pages' for g in s.iter(W+'docPartGallery')) for p in s.iter(W+'p') if ''.join(t.text or '' for t in p.iter(W+'t'))],
   'tables': [[[c.text for c in r.cells] for r in t.rows] for t in d.tables],
   'sections': [(s.orientation, round(s.page_width.mm), round(s.left_margin.mm, 1)) for s in d.sections],
   'header': d.sections[-1].header.paragraphs[0].text if d.sections[-1].header.paragraphs else '',
@@ -89,10 +91,14 @@ describe('DOCX đọc', () => {
     expect(b.querySelector('sup.fnref')?.textContent).toBe('1'); expect(f.footnotes).toEqual(['Nguồn: Phòng Kế hoạch.']);
     // mục lục, hộp văn bản giữ nguyên
     expect(b.querySelector('.toc[data-toc]')).toBeTruthy();
-    expect(b.querySelector('.kobj .kobj-txt')?.textContent).toBe('Chữ trong hộp văn bản');
-    expect(f.unsupported.join(' ')).toContain('Hộp văn bản');
+    expect(b.querySelector('.wsh .wsh-tx')?.textContent).toBe('Chữ trong hộp văn bản') // hộp văn bản Word → hình sửa được (W13);
+    expect(f.unsupported.join(' ')).not.toContain('Hộp văn bản'); // đã hỗ trợ: không còn báo "chưa hỗ trợ"
     // thiết lập trang + đầu/chân trang
-    expect(f.setup).toMatchObject({ paper: 'A4', landscape: false, m: { t: 20, b: 20, l: 30, r: 15, gutter: 0 }, hdrDist: 10 });
+    // khổ giấy, lề chung = section cuối (sectPr của thân tài liệu, ở tệp mẫu nằm ngang); section đầu nằm dọc giữ khổ riêng
+    // trên dấu ngắt section (data-pg) – trang ngang xen trang dọc như Word (W29)
+    expect(f.setup).toMatchObject({ paper: 'A4', landscape: true, m: { t: 20, b: 20, l: 30, r: 15, gutter: 0 }, hdrDist: 10 });
+    const pg0 = JSON.parse(b.querySelector('.brk[data-brk^="sec"]')?.getAttribute('data-pg') ?? 'null');
+    expect(pg0).toMatchObject({ paper: 'A4', landscape: false, m: { t: 20, b: 20, l: 30, r: 15 } });
     expect(f.hf.def.hdr).toEqual(['Công ty ABC', 'Kế hoạch 2026', 'Mật']);
     expect(f.hf.def.ftr[1]).toBe('Trang {PAGE}/{PAGES}');
     expect(f.defaults).toMatchObject({ font: 'Times New Roman', size: 13 });
@@ -127,7 +133,7 @@ describe('DOCX ghi', () => {
     expect(b.querySelectorAll('ol')[1]?.textContent).toBe('Mục con cấp hai');
     expect(b.querySelector('ins.tc')?.textContent).toBe('sáu tháng '); expect(b.querySelector('del.tc')?.textContent).toBe('một năm ');
     expect(again.footnotes).toEqual(['Nguồn: Phòng Kế hoạch.']);
-    expect(b.querySelector('.kobj .kobj-txt')?.textContent).toBe('Chữ trong hộp văn bản');
+    expect(b.querySelector('.wsh .wsh-tx')?.textContent).toBe('Chữ trong hộp văn bản') // hộp văn bản Word → hình sửa được (W13);
     expect(b.querySelector('a[href="https://example.com/poffice"]')?.textContent).toBe('trang web P.Office');
     expect(again.hf.def.hdr).toEqual(['Công ty ABC', 'Kế hoạch 2026', 'Mật']);
     expect(b.querySelector('td[rowspan="2"]')?.textContent).toBe('Bình, Chi');
@@ -151,13 +157,13 @@ describe('DOCX ghi', () => {
     writeFileSync(p, bytes);
     const j = inspect(p);
     const texts = j.paras.map((x: [string, string]) => x[1]);
-    expect(texts[0]).toBe('BÁO CÁO'); expect(j.paras[0][0]).toBe('Title');
+    expect(j.cover).toEqual([['Title', 'BÁO CÁO'], ['', 'Phụ đề']]); expect(texts[0]).toBe('1. Mở đầu'); // bìa nằm trong khối Trang bìa (w:sdt) của Word
     expect(j.paras.find((x: [string, string]) => x[1] === '1. Mở đầu')[0]).toBe('Heading 1');
     expect(j.paras.find((x: [string, string]) => x[1] === '2. Trang hai')[0]).toBe('Heading 2');
     expect(j.paras.filter((x: [string, string]) => x[0] === 'List Paragraph').map((x: [string, string]) => x[1])).toEqual(['Một', 'Một.Một', 'Hai', 'Chấm', 'Điều một']);
     expect(j.tables[0]).toEqual([['A', 'B+C', 'B+C'], ['D', 'E', 'F'], ['D', 'G', 'H']]);
     expect(j.images).toBe(1); expect(j.comments).toEqual([['Lê Chi', 'Ý kiến']]);
-    expect(j.sections).toHaveLength(2); // bìa + thân
+    expect(j.nsect).toBe(2); // bìa (trong khối Trang bìa) + thân
     expect(j.header).toBe('Trái\tGiữa\tPhải');
     expect(j.bold).toContain('đậm'); expect(j.colors).toContain('C00000'); expect(j.sizes).toContain(16);
     // đọc lại bằng P.Office

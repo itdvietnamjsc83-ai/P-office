@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { FileText, Sheet as SheetIcon, Presentation, FolderOpen, Moon, Sun, Search, Pin, PinOff, X } from 'lucide-react';
 import type { AppId } from '../shell/types';
 import { APPS } from '../shell/types';
-import { loadRecent, saveRecent, DEFAULT_RECENT, type Recent } from '../shell/recent';
-import { openFile, FT, type OpenedFile } from '../shell/files';
+import { loadRecent, saveRecent, SAMPLES, type Recent } from '../shell/recent';
+import { openFile, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
+import { DevInfo } from '../shell/DevInfo';
 import { TEMPLATES as DOC_TEMPLATES } from './writer/templates';
 import { listRecoverable, removeEntry, type RecoveryEntry } from '../shell/recovery';
 import { LifeBuoy } from 'lucide-react';
@@ -29,14 +30,15 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
   const restoreEntry = (e: RecoveryEntry) => { p.openExternal?.({ name: e.name, data: e.bytes.buffer.slice(e.bytes.byteOffset, e.bytes.byteOffset + e.bytes.byteLength) as ArrayBuffer }); void removeEntry(e.key).then(refreshRecov); };
   const dropEntry = (e: RecoveryEntry) => { void removeEntry(e.key).then(refreshRecov); };
   const fmtTime = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
-  useEffect(() => { saveRecent(recent); }, [recent]);
+  // chỉ ghi khi Center tự đổi danh sách (bỏ, ghim, xóa). Trước đây ghi lại mỗi khi danh sách đổi → sự kiện 'poffice-recent' →
+  // đọc lại → ghi lại… vòng lặp vô tận sau mỗi lần mở/lưu tệp, làm cả ứng dụng chậm/treo (góp ý 1.0.2: mở sổ vài trang tính đã treo)
+  const update = (f: (r: Recent[]) => Recent[]) => saveRecent(f(loadRecent()));
   useEffect(() => { const on = () => setRecent(loadRecent()); window.addEventListener('poffice-recent', on); return () => window.removeEventListener('poffice-recent', on); }, []);
-  const browse = async () => { const f = await openFile([FT.docx, FT.xlsx, FT.pptx]); if (f) p.openExternal?.(f); };
+  const browse = async () => { const f = await openFile(OPEN_TYPES); if (f) p.openExternal?.(f); };
 
-  const remove = (name: string) => { setRecent((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
-  const togglePin = (name: string) => setRecent((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));
-  const clearAll = () => { setRecent((r) => r.filter((x) => x.pinned)); notify('Đã xóa danh sách gần đây (giữ các mục đã ghim)'); };
-  const restore = () => setRecent(DEFAULT_RECENT);
+  const remove = (name: string) => { update((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
+  const togglePin = (name: string) => update((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));
+  const clearAll = () => { update((r) => r.filter((x) => x.pinned)); notify('Đã xóa danh sách gần đây (giữ các mục đã ghim)'); };
   const ctx = (e: React.MouseEvent, r: Recent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [
@@ -58,7 +60,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
         <button className="icon-btn" title="Giao diện sáng/tối" onClick={() => p.setTheme(p.theme === 'light' ? 'dark' : 'light')}>{p.theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}</button>
       </header>
       <main className="po-center-main">
-        <h1>Chào buổi tối</h1>
+        <h1>{(() => { const h = new Date().getHours(); return h < 11 ? 'Chào buổi sáng' : h < 13 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'; })()}</h1>
         <div className="launch-row">
           {(Object.keys(APPS) as (keyof typeof APPS)[]).map((k) => {
             const I = ICON[k];
@@ -73,7 +75,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
           <button className="launch open" onClick={browse}>
             <span className="launch-ic"><FolderOpen size={28} /></span>
             <b>Mở tệp</b>
-            <small>DOCX, XLSX, PPTX, PDF</small>
+            <small>DOCX, XLSX, PPTX, CSV, TXT</small>
           </button>
         </div>
         {recov.length > 0 && (
@@ -88,6 +90,15 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </ul>
           </section>
         )}
+        <h3>Tài liệu mẫu</h3>
+        <div className="tpl-row samples">
+          {SAMPLES.map((t) => (
+            <button key={t.name} className="tpl sample" data-sample={t.name} onClick={() => p.open(t.app, t.name)} title={`Mở ${t.name} – tài liệu có sẵn nội dung minh họa các chức năng`}>
+              <div className="tpl-thumb" style={{ borderTopColor: APPS[t.app].accent }}><i /><i /><i /></div>
+              {t.title}
+            </button>
+          ))}
+        </div>
         <h3>Mẫu tiếng Việt</h3>
         <div className="tpl-row">
           {TEMPLATES.map((t) => (
@@ -100,7 +111,6 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
         <div className="recent-head">
           <h3>Gần đây</h3>
           {recent.some((x) => !x.pinned) && <button className="link-btn" onClick={clearAll}>Xóa danh sách</button>}
-          {recent.length < DEFAULT_RECENT.length && <button className="link-btn" onClick={restore}>Khôi phục dữ liệu mẫu</button>}
         </div>
         {sorted.length === 0 ? (
           <p className="muted">Chưa có tài liệu gần đây. Tệp anh mở hoặc lưu sẽ hiện ở đây.</p>
@@ -124,8 +134,8 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </tbody>
           </table>
         )}
-        <p className="muted small">Bản {__APP_VERSION__} · Không cần Internet</p>
       </main>
+      <DevInfo bar />
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

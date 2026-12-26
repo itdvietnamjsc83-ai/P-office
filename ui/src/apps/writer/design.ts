@@ -23,12 +23,13 @@ export const FONT_PAIRS: FontPair[] = [
 
 export interface Spacing { id: string; name: string; before: number; after: number; lh: number }
 export const SPACINGS: Spacing[] = [
+  // lh: bội số theo Word (1 = dòng đơn = chiều cao tự nhiên của phông ≈ 1,15 cỡ chữ với Times New Roman)
   { id: 'none', name: 'Không giãn đoạn', before: 0, after: 0, lh: 1.0 },
   { id: 'compact', name: 'Gọn', before: 0, after: 4, lh: 1.0 },
-  { id: 'tight', name: 'Chặt', before: 0, after: 6, lh: 1.15 },
-  { id: 'default', name: 'Mặc định (hành chính)', before: 6, after: 6, lh: 1.45 },
-  { id: 'open', name: 'Mở', before: 0, after: 10, lh: 1.5 },
-  { id: 'relaxed', name: 'Thoáng', before: 6, after: 12, lh: 1.7 },
+  { id: 'tight', name: 'Chặt', before: 0, after: 6, lh: 1.0 },
+  { id: 'default', name: 'Mặc định (hành chính)', before: 6, after: 6, lh: 1.25 },
+  { id: 'open', name: 'Mở', before: 0, after: 10, lh: 1.3 },
+  { id: 'relaxed', name: 'Thoáng', before: 6, after: 12, lh: 1.5 },
   { id: 'double', name: 'Giãn dòng đôi', before: 0, after: 8, lh: 2.0 },
 ];
 
@@ -52,14 +53,16 @@ export const THEMES: Theme[] = [
   { id: 'am', name: 'Ấm áp', palette: 'camdo', fonts: 'arialtnr', styleSet: 'minimal' },
 ];
 
-export interface Watermark { text: string; color: string; opacity: number; diagonal: boolean; font: string }
+/** rot: góc xoay theo chiều kim đồng hồ (độ, 0–359; 315 = chéo lên); size: cỡ chữ pt (không có = tự động); w, h: khung hình mờ (pt);
+    page: canh giữa theo trang giấy thay cho vùng chữ; img: hình mờ ảnh; wash: ảnh làm nhạt */
+export interface Watermark { text: string; color: string; opacity: number; rot: number; font: string; size?: number; w?: number; h?: number; page?: boolean; img?: string; wash?: boolean }
 export const WATERMARKS: { name: string; w: Watermark }[] = [
-  { name: 'BẢN NHÁP', w: { text: 'BẢN NHÁP', color: '#94a3b8', opacity: 0.35, diagonal: true, font: 'Arial' } },
-  { name: 'MẬT', w: { text: 'MẬT', color: '#dc2626', opacity: 0.25, diagonal: true, font: 'Times New Roman' } },
-  { name: 'KHẨN', w: { text: 'KHẨN', color: '#dc2626', opacity: 0.25, diagonal: false, font: 'Times New Roman' } },
-  { name: 'MẪU', w: { text: 'MẪU', color: '#64748b', opacity: 0.3, diagonal: true, font: 'Arial' } },
-  { name: 'KHÔNG SAO CHÉP', w: { text: 'KHÔNG SAO CHÉP', color: '#94a3b8', opacity: 0.3, diagonal: true, font: 'Arial' } },
-  { name: 'TÀI LIỆU NỘI BỘ', w: { text: 'TÀI LIỆU NỘI BỘ', color: '#3C81B5', opacity: 0.2, diagonal: true, font: 'Arial' } },
+  { name: 'BẢN NHÁP', w: { text: 'BẢN NHÁP', color: '#94a3b8', opacity: 0.35, rot: 315, font: 'Arial' } },
+  { name: 'MẬT', w: { text: 'MẬT', color: '#dc2626', opacity: 0.25, rot: 315, font: 'Times New Roman' } },
+  { name: 'KHẨN', w: { text: 'KHẨN', color: '#dc2626', opacity: 0.25, rot: 0, font: 'Times New Roman' } },
+  { name: 'MẪU', w: { text: 'MẪU', color: '#64748b', opacity: 0.3, rot: 315, font: 'Arial' } },
+  { name: 'KHÔNG SAO CHÉP', w: { text: 'KHÔNG SAO CHÉP', color: '#94a3b8', opacity: 0.3, rot: 315, font: 'Arial' } },
+  { name: 'TÀI LIỆU NỘI BỘ', w: { text: 'TÀI LIỆU NỘI BỘ', color: '#3C81B5', opacity: 0.2, rot: 315, font: 'Arial' } },
 ];
 
 export const PAGE_COLORS = [

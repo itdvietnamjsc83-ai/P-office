@@ -15,7 +15,7 @@ const docOf = (html: string) => new DOMParser().parseFromString(`<body>${html}</
 const hf = { hdr: ['', '', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' } as const;
 
 describe('DOCX – dấu trang, tham chiếu chéo, danh mục, bao quanh', () => {
-  it('ghi bookmark, hyperlink neo trong tài liệu, trường TOC \\c, ảnh neo float; Word/LibreOffice/P.Office đọc lại đúng', async () => {
+  it('ghi bookmark, trường REF/PAGEREF, trường TOC \\c, ảnh neo float; Word/LibreOffice/P.Office đọc lại đúng', async () => {
     const png = readFileSync(join(FIX, 'dot.png')).toString('base64');
     const m: DocxModel = {
       html: `<div class="toc tof" contenteditable="false" data-toc="1" data-tof="Bảng" data-instr='TOC \\h \\z \\c "Bảng"'><div class="toc-row" data-l="1"><span class="toc-t">Bảng 1. Nhân sự</span><span class="toc-p">1</span></div></div>
@@ -34,13 +34,13 @@ import sys, json, zipfile, re
 z = zipfile.ZipFile(sys.argv[1]); x = z.read('word/document.xml').decode()
 print(json.dumps({
   'bookmarks': re.findall(r'w:bookmarkStart[^>]*w:name="([^"]+)"', x),
-  'anchors': re.findall(r'w:hyperlink[^>]*w:anchor="([^"]+)"', x),
+  'refs': [t.strip() for t in re.findall(r'<w:instrText[^>]*>([^<]*REF [^<]*)</w:instrText>', x)],
   'toc_instr': re.findall(r'<w:instrText[^>]*>([^<]*TOC[^<]*)</w:instrText>', x),
   'float': 'wp:anchor' in x, 'wrap': bool(re.search(r'<wp:wrapSquare', x)),
   'caption': 'w:val="Caption"' in x,
 }))`, p]).toString());
     expect(j.bookmarks).toEqual(expect.arrayContaining(['muc1', 'dau_trang_a', 'cap1']));
-    expect(j.anchors).toEqual(['muc1', 'dau_trang_a']);
+    expect(j.refs).toEqual(['REF muc1 \\h', 'PAGEREF dau_trang_a \\h']); // tham chiếu chéo ghi thành trường để Word cập nhật được
     expect(j.toc_instr[0].replace(/&quot;/g, '"')).toMatch(/TOC \\h \\z \\c "Bảng"/);
     expect(j.float).toBe(true); expect(j.wrap).toBe(true); expect(j.caption).toBe(true);
     // python-docx mở được

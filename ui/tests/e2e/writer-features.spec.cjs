@@ -24,9 +24,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.click('.ribbon .rb-group:has-text("Kiểu") .rb-launch');
   await page.waitForSelector('.styles-pane');
   await page.click('.body-ed p:has-text("Cuối.")');
-  await page.click('.styles-pane .st-item:has-text("Heading 2")');
+  await page.click('.styles-pane .st-item2 .st-name:text-is("Heading 2")');
   await page.waitForSelector('.body-ed h2:has-text("Cuối.")');
-  expect.ok(await page.$('.styles-pane .st-item.on:has-text("Heading 2")'), 'kiểu hiện tại chưa đánh dấu');
+  expect.ok(await page.$('.styles-pane .st-item2.on:has(.st-name:text-is("Heading 2"))'), 'kiểu hiện tại chưa đánh dấu');
 
   step('dấu trang + tham chiếu chéo tới đề mục và bảng');
   await page.click('.body-ed h2'); await page.keyboard.press('End');
@@ -42,7 +42,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.body-ed a.xref', { state: 'attached' });
   const xr = await page.$eval('.body-ed a.xref', (a) => ({ href: a.getAttribute('href'), text: a.textContent }));
   expect.equal(xr.text, '1. Mở đầu'); expect.ok(xr.href.startsWith('#'), 'href ' + xr.href);
-  expect.ok(await page.$('.body-ed h1[id]'), 'đề mục chưa được gắn neo');
+  expect.ok(await page.$('.body-ed h1 a.bm[id]'), 'đề mục chưa được gắn neo');
 
   step('danh mục bảng từ chú thích');
   await page.click('.body-ed h1'); await page.keyboard.press('Home');
@@ -52,12 +52,20 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.body-ed .toc.tof .toc-row');
   expect.match(await page.$eval('.body-ed .toc.tof', (e) => e.textContent), /Bảng 1\. Nhân sự/);
 
-  step('ảnh: Bố cục › Ngắt chữ › Hình vuông (chữ bao quanh)');
+  step('ảnh: Bố cục › Chữ bao quanh ảnh › Hình vuông (chữ bao quanh)');
   await page.evaluate(() => { const p = document.querySelector('.body-ed h2'); p.insertAdjacentHTML('beforebegin', '<p><img id="im1" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:40px;height:30px"> chữ bên cạnh</p>'); });
   await page.click('.body-ed img#im1');
   await page.click('.tabs button:text-is("Bố cục")');
-  await page.click('.ribbon button:has-text("Ngắt chữ")');
-  await page.click('.pop-menu >> text=Hình vuông');
+  await page.click('.ribbon button:has-text("Chữ bao quanh ảnh")');
+  await page.click('.pop-menu >> text=Chữ bao quanh ảnh (hình vuông)');
   expect.equal(await page.$eval('.body-ed img#im1', (i) => i.dataset.wrap + '/' + i.style.float), 'square/left');
   await page.screenshot({ path: join(out, 'writer-features.png') });
+
+  step('Thước thẳng hàng với trang (Đường lưới bảng bật, cửa sổ rộng và hẹp)');
+  const edges = () => page.evaluate(() => { const r = document.querySelector('.ruler-in').getBoundingClientRect(), p = document.querySelector('.body-sec .sheet, .body-sec').getBoundingClientRect(); return `${Math.round(r.left - p.left)}|${Math.round(r.width - p.width)}`; });
+  expect.ok(await page.$eval('.doc', (d) => d.classList.contains('tbl-lines') && getComputedStyle(d).display === 'flex'), 'trang không bị lớp lưới bảng biến thành lưới 10 cột');
+  expect.equal(await edges(), '0|0', 'thước khớp mép trang');
+  const vp = page.viewportSize(); await page.setViewportSize({ width: 900, height: vp.height }); await page.waitForTimeout(200);
+  expect.equal(await edges(), '0|0', 'thước khớp mép trang khi cửa sổ hẹp hơn trang');
+  await page.setViewportSize(vp);
 };

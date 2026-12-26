@@ -7,15 +7,24 @@ export interface Cmd {
   id: string;
   label: string;
   icon?: LucideIcon;
-  /** big: nút lớn có nhãn; small: nút nhỏ có nhãn; icon: chỉ biểu tượng; select: danh sách thả xuống */
-  size?: 'big' | 'small' | 'icon' | 'select';
+  /** big: nút lớn có nhãn; small: nút nhỏ có nhãn; icon: chỉ biểu tượng; select: danh sách thả xuống; input: ô nhập chữ có nhãn (vd. Tên bảng) – onChange khi Enter/rời ô */
+  size?: 'big' | 'small' | 'icon' | 'select' | 'input' | 'stepper';
+  /** chữ/ký hiệu thay biểu tượng (vd. kiểu dấu đầu dòng •, kiểu số 1.) */
+  glyph?: string;
   tip?: string;
   shortcut?: string;
   active?: boolean;
   disabled?: boolean;
+  /** khóa cả mũi tên mở menu của nút tách (tài liệu đang hạn chế chỉnh sửa) */
+  lock?: boolean;
   onClick?: () => void;
+  /** bấm đúp (vd. Chép định dạng hàng loạt) */
+  onDoubleClick?: () => void;
+  /** size = 'stepper': nút − giá trị + ; onChange('-1' | '+1') */
   /** Cho size = 'select' */
   options?: string[];
+  /** size = 'select': gõ được giá trị ngoài danh sách (cỡ chữ, khoảng cách) */
+  edit?: boolean;
   value?: string;
   width?: number;
   onChange?: (v: string) => void;
@@ -24,6 +33,8 @@ export interface Cmd {
   /** Menu thả xuống. Có cả onClick thì thành nút tách (bấm phần chính chạy onClick, mũi tên mở menu) */
   menu?: MenuItem[] | (() => MenuItem[]);
   menuCols?: number;
+  /** size = 'select': hiện biểu tượng và nhãn trước danh sách (vd. Chiều rộng: [Tự động]) */
+  labeled?: boolean;
 }
 
 export interface GalleryEntry {
@@ -32,12 +43,17 @@ export interface GalleryEntry {
   style?: CSSProperties;
   active?: boolean;
   onClick?: () => void;
+  /** rê chuột vào/ra mục: xem trước trực tiếp (vd. kiểu bảng hiện ngay trên bảng như Excel) */
+  hover?: (on: boolean) => void;
+  /** chuột phải lên mục trong bộ sưu tập (vd. Sửa kiểu, Bỏ khỏi bộ sưu tập) */
+  onContext?: (e: { clientX: number; clientY: number; preventDefault: () => void }) => void;
+  title?: string;
 }
 
 export type GroupItem =
   | { type: 'big'; cmd: Cmd }
   | { type: 'stack'; rows: Cmd[][] }
-  | { type: 'gallery'; entries: GalleryEntry[]; width?: number };
+  | { type: 'gallery'; entries: GalleryEntry[]; width?: number; /** lớp CSS thêm (vd. gal-thumbs: ô hình mẫu nhỏ) */ cls?: string; /** nút ▾ Thêm: mở toàn bộ thư viện dạng lưới như Excel */ more?: () => MenuItem[]; moreCols?: number };
 
 export interface Group {
   id: string;
@@ -51,6 +67,8 @@ export interface Tab {
   label: string;
   keytip: string;
   contextual?: boolean;
+  /** thẻ ngữ cảnh tự mở trên màn hình cảm ứng khi xuất hiện, tự về thẻ cũ khi mất (vd. Danh sách) */
+  autoOpen?: boolean;
   groups: Group[];
 }
 
@@ -76,3 +94,4 @@ export const stack = (...rows: Cmd[][]): GroupItem => ({ type: 'stack', rows });
 export const sm = (c: Cmd): Cmd => ({ ...c, size: 'small' });
 export const ic = (c: Cmd): Cmd => ({ ...c, size: 'icon' });
 export const sel = (c: Cmd): Cmd => ({ ...c, size: 'select' });
+export const inp = (c: Cmd): Cmd => ({ ...c, size: 'input' });
