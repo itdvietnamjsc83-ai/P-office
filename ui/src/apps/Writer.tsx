@@ -1450,8 +1450,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** vùng (tọa độ .body-flow) đang có vạch khung đoạn khi chỉ kẻ quanh màn hình; null = đã kẻ cả tài liệu */
   const bndWin = useRef<[number, number] | null>(null);
   const bndLate = useRef(0), bndPrev = useRef('');
+  // khổ từng trang (pgStarts) nằm trong khóa: lượt chia trang kẻ vạch TRƯỚC khi React nhận khổ trang mới → nhận xong phải kẻ lại,
+  // không thì vạch trên trang ngang chỉ dài bằng trang dọc (góp ý 26/12)
+  const bndKey = JSON.stringify([showBounds, bounds.mode, view, mpCols, secPx, pgStarts, mirror]);
   const drawBounds = () => {
-    bndPrev.current = JSON.stringify([showBounds, bounds.mode, view, mpCols, secPx]);
+    bndPrev.current = bndKey;
     const pairs: [HTMLElement | null | undefined, HTMLElement | null][] = [[flowRef.current, bodyRef.current], [coverRef.current?.parentElement, coverRef.current]];
     for (const [host, ed] of pairs) {
       if (!host || !ed) continue;
@@ -1486,8 +1489,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         // tài liệu có trang dọc xen trang ngang: vùng soạn rộng bằng trang rộng nhất → vạch phải theo đúng vùng chữ của trang chứa nó,
         // không thì vạch trên trang dọc tràn ra ngoài mép trang (góp ý 20/12, bản di động)
         const fit = (l: { y: number; x: number; w: number }) => {
-          if (!(mixed && host === flowRef.current)) return l;
-          const k = pageAtY(l.y + 0.5), g = pgPx(k);
+          if (!((mixed || mirror) && host === flowRef.current)) return l;
+          const k = pageAtY(l.y + 0.5), g = sidePx(k); // lề đối xứng: trang chẵn đổi phía lề
           return { y: l.y, x: x0 + pageX(k) - X_BASE - ml + g.ml, w: Math.max(0, g.w - g.ml - g.mr) };
         };
         const x = x0, w = w0;
@@ -1540,9 +1543,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const drawBoundsRef = useRef(drawBounds); drawBoundsRef.current = drawBounds;
   useEffect(() => {
     // lượt chia trang vừa rồi đã kẻ, hoặc chỉ đổi mức thu phóng (tọa độ vạch tính theo cỡ 100 %): giữ nguyên, trừ khi chỉ kẻ quanh vùng đang xem
-    if (!bndWin.current && JSON.stringify([showBounds, bounds.mode, view, mpCols, secPx]) === bndPrev.current) return;
+    if (!bndWin.current && bndKey === bndPrev.current) return;
     drawBounds();
-  }, [showBounds, bounds.mode, view, mpCols, secPx, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bndKey, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // vạch khung đoạn chỉ kẻ quanh vùng đang xem (tài liệu dài): cuộn/đổi cỡ cửa sổ ra gần mép vùng đã kẻ thì kẻ lại
   useEffect(() => {
     let raf = 0;
