@@ -5,11 +5,17 @@ const isInp = (e: EventTarget | null): e is Inp => e instanceof HTMLInputElement
 
 export function installSelectOnFocus() {
   let down: EventTarget | null = null, all: Inp | null = null;
+  const again = () => { if (all && document.activeElement === all && all.value && all.selectionStart === all.selectionEnd) all.select(); };
   window.addEventListener('mousedown', (e) => { all = null; down = e.button === 0 && e.target !== document.activeElement ? e.target : null; }, true);
   // window, pha nổi: chạy sau onFocus của React
   window.addEventListener('focusin', (e) => { const t = e.target; if (isInp(t) && t === down && t.value && t.selectionStart === 0 && t.selectionEnd === t.value.length) all = t; });
+  window.addEventListener('focusout', () => { all = null; }, true);
   window.addEventListener('mouseup', (e) => {
-    const t = all; all = down = null;
-    if (t && e.target === t && document.activeElement === t && t.selectionStart === t.selectionEnd) t.select();
+    down = null;
+    // bấm rồi kéo chọn một phần: giữ phần đang chọn
+    if (all && (e.target !== all || (all.selectionStart !== all.selectionEnd && all.selectionEnd! - all.selectionStart! < all.value.length))) all = null;
+    if (all) { again(); setTimeout(again, 0); }
   });
+  // WebKit còn bỏ vùng bôi đen một lần nữa sau sự kiện click (ô có danh sách gợi ý): phím đầu tiên phải thay cả nội dung cũ
+  window.addEventListener('keydown', () => { again(); all = null; }, true);
 }
