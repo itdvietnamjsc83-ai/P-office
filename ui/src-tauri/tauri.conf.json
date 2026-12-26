@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "P.Office",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "identifier": "vn.poffice.desktop",
   "build": {
     "frontendDist": "../dist",
