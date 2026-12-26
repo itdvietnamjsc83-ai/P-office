@@ -1,4 +1,4 @@
-import { showAbout } from './DevInfo';
+import { DevInfo, showAbout } from './DevInfo';
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSpellAsType } from './spellpref';
 import {
@@ -600,6 +600,7 @@ function Backstage(props: {
           </button>
         ))}
         <div className="bs-sep" />
+        <DevInfo side />
         <button onClick={props.onHome}>
           <LogOut size={16} /> Đóng
         </button>

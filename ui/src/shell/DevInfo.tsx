@@ -7,13 +7,13 @@ import { Dialog } from './ui';
 /** Nhà phát triển: sửa ở đây là đổi ở mọi chỗ hiện (thanh dưới Trang chủ, bảng Thông tin phần mềm), mọi phiên bản */
 export const DEV = { name: 'Công ty cổ phần Công nghệ ITD Việt Nam', short: 'ITD Việt Nam', zalo: '0988095867', email: 'vanthu.itdvn@gmail.com', web: 'itdvietnam.com.vn' };
 
-/** bar: thanh dưới cùng của Trang chủ (luôn thấy khi cuộn), kèm nút Thông tin phần mềm */
-export function DevInfo({ bar }: { bar?: boolean }) {
+/** bar: thanh dưới cùng của Trang chủ (luôn thấy khi cuộn), kèm nút Thông tin phần mềm; side: trong cột trái của trang Tệp */
+export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
   const link = (I: typeof Globe, text: string, url: string, tip: string) => (
     <button className="dev-link" title={tip} onClick={() => openExternalUrl(url)}><I size={14} strokeWidth={1.6} /> {text}</button>
   );
   return (
-    <footer className={'dev-info' + (bar ? ' bar' : '')} aria-label="Nhà phát triển">
+    <footer className={'dev-info' + (bar ? ' bar' : side ? ' side' : '')} aria-label="Nhà phát triển">
       <span className="dev-logo"><img src={logo} alt="ITD Vietnam" draggable={false} /></span>
       <div className="dev-text">
         <span className="dev-head">Nhà phát triển</span>
@@ -23,6 +23,7 @@ export function DevInfo({ bar }: { bar?: boolean }) {
           {link(Mail, DEV.email, `mailto:${DEV.email}`, 'Gửi thư cho nhà phát triển')}
           {link(Globe, DEV.web, `https://${DEV.web}`, 'Mở trang web của nhà phát triển')}
         </div>
+        {side && <span>Phiên bản {__APP_VERSION__}</span>}
       </div>
       {bar && (
         <div className="dev-app">

@@ -2613,3 +2613,11 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 @media (max-width: 1180px) { .tab-info { display: none; } } /* màn hẹp: ưu tiên tên thẻ; vẫn mở được từ Tệp và nút Trợ giúp */
 .pane-frame .tab-info { display: none; }
 @media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } } /* nhường chỗ cho tên tệp */
+/* cột trái trang Tệp: khối nằm ngay trên nút Đóng, chữ trắng trên nền màu; cột thấp thì cuộn, không đè lên các mục */
+.bs-nav { overflow-y: auto; }
+.bs-nav > * { flex-shrink: 0; }
+.dev-info.side { margin: 12px 8px 10px; padding: 9px; gap: 8px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.35); color: #fff; font-size: 12px; }
+.dev-info.side .dev-logo { padding: 6px 8px; text-align: center; } .dev-info.side .dev-logo img { width: 112px; }
+.dev-info.side .dev-text { flex: none; }
+.dev-info.side .dev-links { flex-direction: column; gap: 0; }
+.bs-nav .dev-info.side .dev-link { width: auto; height: auto; padding: 3px 0; margin: 0; background: none; font-size: inherit; color: inherit; gap: 5px; white-space: nowrap; }
