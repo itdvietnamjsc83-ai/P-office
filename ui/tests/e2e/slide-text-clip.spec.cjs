@@ -1,7 +1,9 @@
 /* 26/12/2026 – đang gõ chữ trên trang chiếu: Cắt/Sao chép/Dán của thanh lệnh tác động lên chữ đang chọn, không cắt mất trang chiếu,
    không dán thành khung mới; không gõ chữ thì vẫn chép cả trang như cũ. */
+const { clipContext } = require('./lib/mac-clip.cjs');
+
 module.exports = async ({ page, browser, baseURL, expect, step }) => {
-  void page; const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }); if (browser.browserType().name() === 'chromium') await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }); // WebKit không có quyền này
+  void page; const ctx = await clipContext(browser, baseURL);
   const p = await ctx.newPage();
   await p.goto(baseURL + '#slide'); await p.waitForSelector('.slide-stage .sl-ph'); await p.waitForTimeout(700);
   const st = () => p.evaluate(() => ({ n: document.querySelectorAll('.thumbs .thumb').length, sh: document.querySelectorAll('.slide-stage .sl-shape').length, t: document.querySelector('.slide-stage .sl-ph').innerText.replace(/\u00a0/g, ' ').replace(/ +/g, ' ').trim() }));

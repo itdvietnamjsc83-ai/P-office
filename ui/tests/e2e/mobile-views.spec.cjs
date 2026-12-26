@@ -85,6 +85,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
 
   step('Màn trong 884 px: A+ dừng ở cỡ lớn nhất vừa màn hình, không có chữ nào tràn ra ngoài');
   const { ctx, page } = await open({ width: 884, height: 1030 }, 'tablet');
+  await page.locator('.sz-btn[aria-label="Cỡ giao diện"]').click(); // mở bảng cỡ giao diện
   const aplus = page.locator('button[aria-label="Phóng to giao diện"]');
   for (let i = 0; i < 6 && !(await aplus.isDisabled()); i++) { await aplus.click(); await page.waitForTimeout(250); }
   const ui = +(await page.evaluate(() => localStorage.getItem('poffice.uiScale')));

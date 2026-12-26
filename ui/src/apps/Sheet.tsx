@@ -2,6 +2,7 @@ import { useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, useFormFactor } from '../shell/formfactor';
 import { TouchHandles } from './sheet/touch-handles';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
+import { readClipboard } from '../shell/clipboard';
 import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { ActiveDocCtx } from '../shell/docs';
@@ -1322,14 +1323,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const awaitPaste = () => { clearTimeout(pasteWait.current); pasteWait.current = window.setTimeout(() => { pasteWait.current = 0; pasteEvRef.current('', ''); }, 150); };
   /** nút Dán: đọc bộ nhớ tạm của máy để nhận được cả nội dung chép từ Writer, Slide, phần mềm khác */
   const pasteBtn = async () => {
-    let html = '', text = ''; const files: File[] = [];
+    let html = '', text = '', files: File[] = [];
     const into = fieldPaste();
     try {
-      for (const it of await navigator.clipboard.read()) {
-        if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
-        if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
-        const im = it.types.find((t) => t.startsWith('image/')); if (im) files.push(new File([await it.getType(im)], 'Ảnh dán.png', { type: im }));
-      }
+      ({ html, text, files } = await readClipboard());
     } catch { if (into || !clip) return notify('Bấm vào ô đích rồi nhấn Ctrl+V để dán nội dung chép từ phần mềm khác.'); return paste(); }
     if (into) return into(text);
     pasteEvRef.current(html, text, files);

@@ -88,6 +88,14 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   expect.ok((await page.locator('.body-ed').first().innerHTML()) !== it0, 'Hoàn tác có tác dụng');
   await page.locator('.dt-touch button[aria-label="Làm lại"]').click(); await page.waitForTimeout(200);
 
+  step('Mở nhiều tệp: thẻ đang mở luôn hiện trọn, không bị nhóm nút che');
+  const pm = await (await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })).newPage();
+  await pm.goto(baseURL + '?ff=phone#writer'); await pm.waitForSelector('.body-ed p');
+  for (let k = 0; k < 3; k++) { await pm.locator('.doc-add').click(); await pm.locator('[role=menu] >> text="Tài liệu Writer"').click(); await pm.waitForTimeout(600); }
+  const cov = await pm.evaluate(() => [document.querySelector('.doc-tab.on').getBoundingClientRect().right, document.querySelector('.dt-touch').getBoundingClientRect().left]);
+  expect.ok(cov[0] <= cov[1] + 1, 'thẻ đang mở bị che: ' + cov.join());
+  await pm.context().close();
+
   step('Nút cỡ trang ở thanh dưới: chạm mới mở bảng, chỉ phóng nội dung, chạm ra ngoài thì đóng');
   const chrome = () => page.evaluate(() => ['.t-tabs', '.t-bar', '.statusbar'].map((q) => document.querySelector(q).getBoundingClientRect().height).join());
   const h0 = await chrome();

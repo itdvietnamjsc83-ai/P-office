@@ -52,6 +52,12 @@ export function DocTabs(p: {
     ] });
   };
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'F11' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); fullScreen(); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  // cảm ứng: hàng thẻ cuộn ngang → thẻ đang mở luôn nằm trong vùng thấy, không bị nhóm nút bên phải che (scroll-padding ở styles.css)
+  useEffect(() => {
+    const show = () => document.querySelector('.doc-tabs .doc-tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    show(); const slot = document.getElementById('dt-touch'); if (!slot || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(show); ro.observe(slot); return () => ro.disconnect(); // nhóm nút gắn vào sau khi tài liệu mở xong
+  }, [p.active, p.docs.length]);
   const helpMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu({ x: Math.max(8, r.right - 230), y: r.bottom + 2, items: [

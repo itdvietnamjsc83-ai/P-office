@@ -2527,7 +2527,7 @@ html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: n
 
 /* --- điện thoại / màn ngoài máy gập --- */
 /* thanh tài liệu đang mở trên di động (góp ý 18/12/2026): nằm dưới thanh thông báo, nút đóng luôn hiện, đủ lớn để chạm, vuốt ngang */
-html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 32px; padding: calc(2px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; }
+html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 32px; padding: calc(2px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; scroll-padding: 0 160px 0 8px; }
 html[data-ff] .doc-tabs::-webkit-scrollbar { display: none; }
 html[data-ff='phone'] .doc-tab, html[data-ff='tablet'] .doc-tab { flex: none; height: 30px; font-size: 14px; max-width: 240px; padding: 0 2px 0 12px; }
 html[data-ff='phone'] .doc-tab { max-width: 150px; }

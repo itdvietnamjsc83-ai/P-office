@@ -7,6 +7,8 @@
 //! vỏ gọi giao diện bằng `eval` các hàm `window.__poMenu` và `window.__poOpenPaths`.
 
 #[cfg(desktop)]
+mod clipboard;
+#[cfg(desktop)]
 mod fonts;
 #[cfg(desktop)]
 mod native_print;
@@ -79,6 +81,8 @@ fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &
         // S34: tắt thu phóng cả cửa sổ của vỏ (đoạn mã Ctrl/Cmd + con lăn, +/- của Tauri; WebView2 IsZoomControlEnabled) –
         // Ctrl + con lăn và menu Xem › Phóng to/Thu nhỏ chỉ thu phóng tài liệu như Office (Shell.tsx, sự kiện 'po-zoom')
         .zoom_hotkeys_enabled(false)
+        // nút Dán đọc được bộ nhớ tạm, không hỏi quyền (Windows, Linux; macOS dùng lệnh clipboard_text)
+        .enable_clipboard_access()
         .initialization_script(&init);
     // Windows: bật bộ nhận kéo thả của vỏ sẽ tắt kéo thả HTML5 trong trang (sắp xếp tab, trang chiếu) → để trang tự xử lý
     #[cfg(target_os = "windows")]
@@ -307,6 +311,40 @@ async fn list_fonts(app: AppHandle) -> Vec<String> {
     {
         let _ = app;
         tauri::async_runtime::spawn_blocking(fonts::families).await.unwrap_or_default()
+    }
+}
+
+/// Chữ, HTML trong bộ nhớ tạm (macOS; hệ khác giao diện tự đọc bằng navigator.clipboard).
+#[cfg(desktop)]
+#[tauri::command]
+async fn clipboard_text(app: AppHandle) -> Result<clipboard::ClipText, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || { let _ = tx.send(clipboard::read()); }).map_err(|e| e.to_string())?;
+        rx.await.map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Chỉ dùng trên macOS".into())
+    }
+}
+
+/// Ảnh PNG trong bộ nhớ tạm (macOS).
+#[cfg(desktop)]
+#[tauri::command]
+async fn clipboard_png(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || { let _ = tx.send(clipboard::png()); }).map_err(|e| e.to_string())?;
+        rx.await.map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Chỉ dùng trên macOS".into())
     }
 }
 
@@ -618,7 +656,9 @@ fn run_desktop() {
             print_native,
             native_render,
             quit_app,
-            capture_screen
+            capture_screen,
+            clipboard_text,
+            clipboard_png
         ])
         .setup(|app| {
             let h = app.handle();

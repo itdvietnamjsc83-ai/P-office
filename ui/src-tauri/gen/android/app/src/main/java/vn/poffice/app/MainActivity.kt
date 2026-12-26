@@ -1,9 +1,11 @@
 package vn.poffice.app
 
 import android.annotation.SuppressLint
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.util.Base64
 import android.view.Display
 import android.os.Bundle
 import android.print.PrintAttributes
@@ -17,11 +19,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Bản Android của P.Office (kế hoạch 3.19, Mục 7.10).
  * Thêm cho giao diện (ui/src/shell/desktop.ts, print.ts) đối tượng window.PoAndroid:
  *  - print(html, title): in / Lưu thành PDF qua hộp in của Android (PrintManager) từ đúng tài liệu in đã sắp trang;
+ *  - readClipboard(): chữ, HTML, ảnh trong bộ nhớ tạm cho nút Dán (WebView không cho trang tự đọc bộ nhớ tạm);
  *  - takeIntentUri(): tệp mở bằng "Mở bằng P.Office" / Chia sẻ từ ứng dụng khác (content://…).
  * Gập/mở máy gập không khởi động lại activity (android:configChanges trong AndroidManifest.xml).
  */
@@ -100,6 +104,34 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun isDesktopMode(): Boolean = deskMode()
+
+    /** JSON {html, text, img, mime}; img là base64. Chuỗi rỗng: bộ nhớ tạm trống hoặc không đọc được. */
+    @JavascriptInterface
+    fun readClipboard(): String {
+      try {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip ?: return ""
+        val html = StringBuilder()
+        val text = StringBuilder()
+        val out = JSONObject()
+        for (i in 0 until clip.itemCount) {
+          val it = clip.getItemAt(i)
+          it.htmlText?.let { h -> html.append(h) }
+          it.text?.let { t -> if (text.isNotEmpty()) text.append('\n'); text.append(t) }
+          val u = it.uri
+          val mime = if (u != null) contentResolver.getType(u) else null
+          if (u != null && mime != null && mime.startsWith("image/") && !out.has("img")) {
+            contentResolver.openInputStream(u)?.use { s ->
+              out.put("img", Base64.encodeToString(s.readBytes(), Base64.NO_WRAP))
+              out.put("mime", mime)
+            }
+          }
+        }
+        return out.put("html", html.toString()).put("text", text.toString()).toString()
+      } catch (_: Exception) {
+        return ""
+      }
+    }
 
     @JavascriptInterface
     fun takeIntentUri(): String? {

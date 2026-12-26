@@ -1,7 +1,9 @@
 /* 26/12/2026 – Cắt/Sao chép/Dán của thanh lệnh theo đúng chỗ con trỏ: ô Sheet đang sửa, thanh công thức, ghi chú trang chiếu, đầu trang và
    hộp văn bản của Writer (trước đây lấy cả ô, cắt mất trang chiếu, chép cả hộp văn bản). Ctrl+X/C/V trong hộp văn bản cũng vậy. */
-module.exports = async ({ browser, baseURL, expect, step }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }); if (browser.browserType().name() === 'chromium') await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }); // WebKit không có quyền này
+const { clipContext } = require('./lib/mac-clip.cjs');
+
+module.exports = async ({ browser, baseURL, expect, step, mac }) => {
+  const ctx = await clipContext(browser, baseURL, mac);
   let p;
   const open = async (h, sel) => { if (p) await p.close(); p = await ctx.newPage(); await p.goto(baseURL + h); await p.waitForSelector(sel); await p.waitForTimeout(500); };
   const cmd = async (t) => { await p.locator(`.ribbon button[title^="${t}"]`).first().click(); await p.waitForTimeout(350); };
