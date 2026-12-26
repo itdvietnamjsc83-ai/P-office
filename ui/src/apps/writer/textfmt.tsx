@@ -557,6 +557,7 @@ export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
     if ((lv?.tab || hang) && h.dataset.hn && cv) {
       const cs = getComputedStyle(h);
       cv.font = `${cs.fontStyle} ${cs.fontWeight} ${lv.sz ? lv.sz + 'pt' : cs.fontSize} ${cs.fontFamily}`;
+      if ('fontKerning' in cv) cv.fontKerning = (cs.fontKerning || 'none') as CanvasFontKerning; // như chữ vẽ trên trang, không tự co cặp chữ
       const x0 = (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.textIndent) || 0), end = x0 + cv.measureText(nums[i]).width;
       let stops: number[] = [];
       try { stops = (JSON.parse(h.dataset.tabs ?? '[]') as { pos: number }[]).map((t) => t.pos * PX_CM).filter((x) => x > end + 0.01); } catch { /* bỏ qua */ }

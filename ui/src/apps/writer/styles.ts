@@ -2,6 +2,7 @@
    dựa trên kiểu khác. Loại kiểu: đoạn văn, ký tự, liên kết. Mỗi kiểu gồm phông chữ, hiệu ứng chữ, bố cục đoạn (căn lề, thụt lề,
    thụt dòng đầu/treo, giãn cách, khoảng cách dòng, tab), viền và tô nền, đánh số/dấu đầu dòng, ngôn ngữ, phím tắt, tự động cập nhật.
    Kiểu đoạn gắn vào đoạn bằng data-ps="<id>", kiểu ký tự bằng span[data-cs="<id>"] (trùng styleId khi đọc/ghi DOCX). */
+import { clearNumMark } from './num-mark';
 import { borderOut } from './pborder';
 import { lhCss, fontTouched, dropLineHeight } from './lineh';
 import type { TabStop } from './textfmt';
@@ -214,10 +215,11 @@ export function styleCss(user: StyleDef[]): string {
   const all = allStyles(user);
   const out: string[] = [];
   const counters: string[] = [];
-  /** ô số/dấu đầu đoạn: căn trái – ô rộng bằng thụt treo; căn phải/giữa – ô rộng 0, số tràn sang trái (hoặc hai bên), sau ô cách một thụt treo */
+  /** sau số là dấu cách hoặc không gì (w:suff): khoảng này không đổi theo thụt treo riêng của đoạn (--hgap).
+      ô số/dấu đầu đoạn: căn trái – ô rộng bằng thụt treo; căn phải/giữa – ô rộng 0, số tràn sang trái (hoặc hai bên), sau ô cách một thụt treo */
   const numBox = (hang: string, jc?: string, suff?: 'space' | 'nothing') => (jc
     ? `display:inline-flex;justify-content:${jc === 'right' ? 'flex-end' : 'center'};width:0;min-width:0;white-space:pre;margin-right:var(--hang,${hang === '0px' ? '.4em' : hang});text-indent:0`
-    : suff ? `display:inline-block;margin-right:var(--hgap,${suff === 'space' ? 'calc(.25em + .41pt)' : '0px'});text-indent:0`
+    : suff ? `display:inline-block;margin-right:${suff === 'space' ? 'calc(.25em + .41pt)' : '0px'};text-indent:0`
     : `display:inline-block;min-width:var(--hnt,var(--hang,${hang}));margin-right:var(--hnp,var(--hgap,${hang === '0px' ? '.4em' : '0px'}));text-indent:0`);
   const numRule = (sel: string, id: string, p: StylePara, own = false) => {
     if (!p.num) return;
@@ -320,7 +322,7 @@ const CM_PX = 96 / 2.54;
 const cssPx = (v: string) => { const n = parseFloat(v); return isNaN(n) ? null : /pt$/.test(v) ? n / 0.75 : /cm$/.test(v) ? n * CM_PX : /px$/.test(v) || n === 0 ? n : null; };
 const snTabSig = new WeakMap<HTMLElement, string>();
 let snTabAll: StyleDef[] | null = null, snTabRun = 0;
-const snTabKey = (el: HTMLElement) => { const st = el.style; return [snTabRun, document.fonts?.status, el.dataset.sn, el.dataset.ps, el.dataset.nlvl, el.dataset.tabs, el.dataset.nj, st.marginLeft, st.textIndent, st.fontSize, st.getPropertyValue('--hang'), st.getPropertyValue('--hgap'), st.getPropertyValue('--hnt')].join('|'); };
+const snTabKey = (el: HTMLElement) => { const st = el.style; return [snTabRun, document.fonts?.status, el.dataset.sn, el.dataset.ps, el.dataset.nlvl, el.dataset.tabs, el.dataset.nj, st.marginLeft, st.textIndent, st.fontSize, st.getPropertyValue('--nmz'), st.getPropertyValue('--nmb'), st.getPropertyValue('--hang'), st.getPropertyValue('--hgap'), st.getPropertyValue('--hnt')].join('|'); };
 /** Số theo kiểu (data-sn) có dấu tab theo sau: chữ bắt đầu ở điểm dừng kế tiếp sau số – điểm dừng của đoạn, vị trí thụt treo, hết thì
     theo bước tab mặc định (Word dàn dòng từ lề trái rồi mới căn giữa/phải cả dòng, nên bề rộng này không đổi theo căn lề).
     --hnt = khoảng từ đầu số tới chữ, --hnp = 0; chỉ ghi khi khác bề rộng CSS mặc định của ô số */
@@ -342,6 +344,7 @@ export function stampSnTabs(ed: HTMLElement, all: StyleDef[]) {
     // lề trái theo định dạng (lề đang tính có thể gồm phần dời của trang ngang)
     const L = cssPx(st.marginLeft) ?? (lvl ? lvl.left * CM_PX : (e?.para.left ?? 0) * CM_PX), x0 = L + F;
     cv.font = `${bf.fontStyle} ${bf.fontWeight} ${bf.fontSize} ${bf.fontFamily}`;
+    if ('fontKerning' in cv) cv.fontKerning = (bf.fontKerning || 'none') as CanvasFontKerning; // canvas mặc định co cặp chữ ("11", "V."): số đo hụt thì chọn nhầm điểm dừng tab, chữ dính vào số
     const w = cv.measureText(el.dataset.sn!).width, end = x0 + w;
     let stops: number[] = [];
     try { stops = (JSON.parse(el.dataset.tabs ?? '[]') as { pos: number }[]).map((t) => t.pos * CM_PX).filter((x) => x > end + 0.01); } catch { /* bỏ qua */ }
@@ -400,7 +403,7 @@ export function applyStyle(blocks: HTMLElement[], id: string, all: StyleDef[]): 
     if (el.tagName !== 'LI') { el.classList.toggle('title', tag === 'title'); el.classList.toggle('caption', tag === 'caption'); if (!el.className) el.removeAttribute('class'); }
     if (TAG[id]) el.removeAttribute('data-ps'); else el.setAttribute('data-ps', id);
     if (el.tagName !== 'LI') { delete el.dataset.olp; if (outline && (el.tagName === 'P' || el.tagName === 'BLOCKQUOTE')) el.dataset.outline = String(outline); else delete el.dataset.outline; }
-    clearDirect(el, true);
+    clearDirect(el, true); clearNumMark(el);
     for (const k of ['border-top', 'border-right', 'border-bottom', 'border-left', 'background-color', 'padding-top', 'padding-bottom', 'padding-right']) if (e?.para.border !== undefined || (k === 'background-color' && e?.para.shade !== undefined)) el.style.removeProperty(k);
     if (!el.getAttribute('style')) el.removeAttribute('style');
     const tabs = e?.para.tabs;
