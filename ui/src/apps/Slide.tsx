@@ -1495,7 +1495,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   ];
   const stageMenu = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('textarea, input, [contenteditable="true"]') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
+    if (t.closest('textarea, input') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
+    // Android tắt menu nổi của hệ thống, chạm giữ luôn chọn sẵn một từ → trên cảm ứng vẫn mở menu này để có Cắt, Sao chép, Dán
+    if (t.closest('[contenteditable="true"]') && window.getSelection()?.toString() && currentFormFactor() === 'desktop') return;
     e.preventDefault();
     const sh = s.shapes.find((x) => x.id === objSel);
     const ph = isPh(objSel) ? objSel : null;

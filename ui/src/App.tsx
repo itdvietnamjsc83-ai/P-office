@@ -7,6 +7,7 @@ import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
 import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
 import { useFormFactor } from './shell/formfactor';
+import { FieldMenu } from './shell/FieldMenu';
 import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
@@ -297,6 +298,7 @@ export default function App() {
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
       <ToastHost />
+      <FieldMenu />
       <ChoiceHost />
       <PasswordHost />
     </div>

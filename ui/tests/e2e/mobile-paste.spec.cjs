@@ -29,5 +29,32 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await p.mouse.dblclick(q.x + q.width / 2, q.y + q.height / 2); await p.keyboard.press('End');
   await p.evaluate(() => { window.__clip = { html: '', text: ' thêm' }; }); await paste();
   expect.ok((await p.locator('.slide-stage .sl-ph').first().innerText()).includes('thêm'));
+  step('Chạm giữ › Dán ở Writer, Sheet, Slide');
+  const cdp = await ctx.newCDPSession(p);
+  const hold = async (x, y) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.waitForTimeout(750);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(300);
+    await p.locator('.pop-menu [role=menuitem]').filter({ hasText: /^\s*Dán\s*(Ctrl\+V)?\s*$/ }).first().tap({ timeout: 4000 }); await p.waitForTimeout(700);
+  };
+  const clip = (text) => p.evaluate((t) => { window.__clip = { html: '', text: t }; }, text);
+  await open('#writer', '.body-ed p'); await clip('CHUGIU');
+  const w = await p.evaluate(() => { const l = [...document.querySelectorAll('.body-ed > p')].filter((x) => x.textContent.length > 40 && x.getBoundingClientRect().top > 150)[0], r = l.getBoundingClientRect(); return { x: r.x + r.width / 3, y: r.y + 8 }; });
+  if (w.y > 700) await p.evaluate(() => [...document.querySelectorAll('.body-ed > p')].filter((x) => x.textContent.length > 40)[0].scrollIntoView({ block: 'center' }));
+  const w2 = await p.evaluate(() => { const r = [...document.querySelectorAll('.body-ed > p')].filter((x) => { const t = x.getBoundingClientRect().top; return x.textContent.length > 40 && t > 150 && t < 700; })[0].getBoundingClientRect(); return { x: r.x + r.width / 3, y: r.y + 8 }; });
+  await hold(w2.x, w2.y); expect.ok((await p.locator('.body-ed').first().innerText()).includes('CHUGIU'), 'Writer');
+  await open('#sheet', 'td[data-a="C17"]'); await clip('O1'); const b = await p.locator('td[data-a="B16"]').boundingBox();
+  await hold(b.x + b.width / 2, b.y + b.height / 2); expect.equal((await p.locator('td[data-a="B16"]').innerText()).trim(), 'O1');
+  await open('#slide', '.slide-stage .sl-ph'); const q2 = await p.locator('.slide-stage .sl-ph').first().boundingBox();
+  await p.mouse.dblclick(q2.x + q2.width / 2, q2.y + q2.height / 2); await clip('SLGIU'); await p.waitForTimeout(300);
+  await hold(q2.x + q2.width / 2, q2.y + q2.height / 2); expect.ok((await p.locator('.slide-stage').first().innerText()).includes('SLGIU'), 'Slide');
+  step('Chạm giữ vào ô nhập › Dán: ghi chú trang chiếu, ô tìm, thanh công thức');
+  const field = async (sel, t) => {
+    const f = p.locator(sel).first(); await f.click(); await p.waitForTimeout(250); await clip(t);
+    const r = await f.boundingBox(); await hold(r.x + Math.min(60, r.width / 2), r.y + Math.min(14, r.height / 2));
+    expect.ok((await f.evaluate((e) => e.value ?? e.innerText)).includes(t), sel);
+  };
+  await field('.notes textarea, textarea.notes, .notes [contenteditable="true"]', 'GHICHU');
+  await p.locator('.dt-touch button[aria-label="Tìm"]').click(); await p.waitForTimeout(400); await field('.dlg input:not([type=checkbox]):not([type=radio])', 'TIMCHU');
+  await open('#sheet', 'td[data-a="C17"]'); await p.locator('td[data-a="B16"]').click(); await field('.fx-bar textarea, .fbar textarea, .formula-bar textarea, .fbar input, .formula-bar input:not(.namebox)', 'CTHUC');
   expect.equal(errs.join(), ''); await ctx.close();
 };
