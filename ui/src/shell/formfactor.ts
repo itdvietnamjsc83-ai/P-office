@@ -296,3 +296,61 @@ export function installTouchSelect() {
     hS.remove(); hE.remove();
   };
 }
+
+/** Đối tượng kéo bằng chuột (Slide: hình, chỗ giữ chỗ, 8 tay nắm, xoay, tay cầm đường nối, lớp vẽ đường nối, mép chỗ giữ chỗ, cột bảng).
+ *  Chrome chỉ tự sinh sự kiện chuột cho CHẠM (click), không cho KÉO; mã Slide chỉ nghe mousedown/mousemove/mouseup → ngón tay kéo trên các
+ *  phần tử này phát chuỗi chuột tương đương (mousedown tại chỗ đặt ngón khi đã kéo quá 6 px, mousemove theo ngón, mouseup khi nhấc).
+ *  Chạm không kéo: không can thiệp, Chrome tự sinh click như cũ. Đang gõ chữ trong hình (contenteditable có tiêu điểm) hoặc hai ngón: bỏ qua. */
+const TOUCH_DRAG_SEL = '.slide .sl-shape, .slide .sl-ph, .slide .handle, .slide .rot-h, .slide .ln-h, .slide .ln-draw, .slide .ph-edge, .slide .tcol-h, .slide .sl-move';
+export function installTouchDrag() {
+  type St = { el: Element; x: number; y: number; id: number; on: boolean };
+  let st: St | null = null;
+  const fire = (type: string, target: EventTarget, x: number, y: number, buttons: number) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons }));
+  const at = (x: number, y: number): EventTarget => document.elementFromPoint(x, y) ?? document.body;
+  const start = (e: TouchEvent) => {
+    st = null;
+    if (e.touches.length !== 1 || currentFormFactor() === 'desktop') return;
+    const tg = e.target as Element | null, el = tg?.closest?.(TOUCH_DRAG_SEL);
+    if (!el || el.closest('.doc-host[hidden]')) return;
+    const ed = tg?.closest?.('[contenteditable="true"]');
+    if (ed && ed.contains(document.activeElement)) return; // đang soạn chữ trong hình: để trình duyệt chọn chữ
+    const t = e.touches[0];
+    // tay nắm (8 px, lại bị thu nhỏ theo trang chiếu – trên điện thoại chỉ ~4 px) quá bé cho ngón tay: ngón đặt lên hình mà cách tâm một
+    // tay nắm/đầu đường nối dưới 20 px thì coi như đặt vào tay nắm đó (đổi cỡ, xoay, nối) thay vì kéo cả hình
+    let pick: Element = el;
+    if (!el.matches('.handle, .rot-h, .ln-h, .tcol-h, .ph-edge')) {
+      const slide = el.closest('.slide') ?? el; let best = 20 * 20;
+      for (const h of Array.from(slide.querySelectorAll('.handle, .rot-h, .ln-h, .tcol-h, .ph-edge'))) {
+        const r = h.getBoundingClientRect(); if (!r.width && !r.height) continue;
+        const d = (r.left + r.width / 2 - t.clientX) ** 2 + (r.top + r.height / 2 - t.clientY) ** 2;
+        if (d < best) { best = d; pick = h; }
+      }
+    }
+    st = { el: pick, x: t.clientX, y: t.clientY, id: t.identifier, on: false };
+  };
+  const touchOf = (e: TouchEvent) => st && Array.from(e.changedTouches).find((k) => k.identifier === st!.id);
+  const move = (e: TouchEvent) => {
+    const t = touchOf(e); if (!st || !t) return;
+    if (e.touches.length > 1) { if (st.on) fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); st = null; return; } // thêm ngón = chụm phóng
+    if (!st.on) {
+      if (Math.hypot(t.clientX - st.x, t.clientY - st.y) < 6) return;
+      st.on = true; fire('mousedown', st.el, st.x, st.y, 1);
+    }
+    if (e.cancelable) e.preventDefault(); // không cuộn trang khi đang kéo hình
+    fire('mousemove', at(t.clientX, t.clientY), t.clientX, t.clientY, 1);
+  };
+  const end = (e: TouchEvent) => {
+    const t = touchOf(e); if (!st || !t) return;
+    if (st.on) { if (e.cancelable) e.preventDefault(); fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); }
+    st = null;
+  };
+  document.addEventListener('touchstart', start, { passive: true, capture: true });
+  document.addEventListener('touchmove', move, { passive: false, capture: true });
+  document.addEventListener('touchend', end, { passive: false, capture: true });
+  document.addEventListener('touchcancel', end, { capture: true });
+  return () => {
+    document.removeEventListener('touchstart', start, true); document.removeEventListener('touchmove', move, true);
+    document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', end, true);
+  };
+}

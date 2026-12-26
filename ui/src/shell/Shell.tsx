@@ -10,7 +10,7 @@ import { RibbonBody, TouchRow, flattenCommands } from './Ribbon';
 import { notify } from './ui';
 import { attachShortcuts } from './shortcuts';
 import { canUiScale, isDesktop, listPrinters, sendShortcut, setUiScale, stepUiScale, uiScale, UI_SCALES } from './desktop';
-import { fitZoom, installLongPress, installTouchSelect, useFormFactor } from './formfactor';
+import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { OpenCtx, useActiveRef, WinModeOpt } from './docs';
@@ -178,6 +178,7 @@ export function Shell(p: ShellProps) {
   }, [ff]);
   useEffect(() => installLongPress(), []);
   useEffect(() => installTouchSelect(), []);
+  useEffect(() => installTouchDrag(), []); // Slide: ngón tay kéo hình, tay nắm, đường nối như chuột
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const searchHide = useRef(0);
