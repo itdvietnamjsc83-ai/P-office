@@ -213,6 +213,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed [data-snx][data-sn][data-nj]:not(li, [data-nonum])::before { display: inline-flex; width: 0; min-width: 0; white-space: pre; margin-right: var(--hang, .4em); }
 .ed [data-nj="r"]::before { justify-content: flex-end; }
 .ed [data-nj="c"]::before { justify-content: center; }
+.ed :is(p, li, h1, h2, h3, h4, h5, h6)[data-stf] { font-size: var(--stf) !important; } /* cỡ khung dòng khi dàn trang trên Android – layout.ts markStrut */
 /* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
    chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
    bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo ĐỊNH VỊ TUYỆT ĐỐI (trước/sau chữ – khối định vị

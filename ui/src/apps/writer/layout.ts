@@ -447,7 +447,7 @@ function unSx(b: HTMLElement) {
   if (!b.getAttribute('style')) b.removeAttribute('style');
 }
 /** HTML lưu/sao chép: bỏ phần dời theo section (biến CSS, data-sx) – chỉ là bố cục hiển thị */
-export const stripSecCols = (html: string) => html.replace(/ data-(?:sx|cml|cmr)="[^"]*"/g, '').replace(/--(?:oml|omr|sx|sw|spw):\s*[^;"]*;?\s*/g, '').replace(/ style="\s*"/g, '');
+export const stripSecCols = (html: string) => html.replace(/ data-(?:sx|cml|cmr|stf)="[^"]*"/g, '').replace(/--(?:oml|omr|sx|sw|spw|stf):\s*[^;"]*;?\s*/g, '').replace(/ style="\s*"/g, '');
 
 /** Vừa xóa làm gộp hai đoạn (Backspace ở đầu đoạn, Delete ở cuối đoạn): dấu cách ở chỗ từng tách đoạn đã bị trình duyệt đổi thành
     dấu cách không ngắt (để còn thấy được ở cuối/đầu đoạn). Gộp lại rồi nó nằm giữa hai chữ → dòng không ngắt được ở đó và chữ
@@ -1719,9 +1719,42 @@ function preScope(ed: HTMLElement, o: PaginateOpts): HTMLElement[] | null {
   if (!roots) PRE_ENV.set(ed, env);
   return roots;
 }
+/** Chrome trên Android (và Linux màn hình mật độ cao) vẽ chữ theo phần lẻ điểm ảnh thì dời ascent sang descent 1 px ở những cỡ chữ mà descent
+ *  bị làm tròn xuống (Times 12 pt: 13/4 thay vì 14/3, còn 13 pt vẫn 15/4). Chân chữ của thẻ đoạn (cỡ của kiểu) và của chữ trong đoạn lệch nhau
+ *  → khung dòng thẻ đoạn lòi ra, mỗi dòng cao dôi ~0,2–0,5 px, dồn vài trang là đẩy sớm mấy dòng (góp ý 26/12, tệp BCĐXCT trên điện thoại) */
+let subCtx: CanvasRenderingContext2D | null | undefined;
+export function descentShifted(): boolean {
+  if (subCtx === undefined) subCtx = typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent) ? null : document.createElement('canvas').getContext('2d');
+  if (!subCtx) return false;
+  return ['Times New Roman', 'Arial'].some((f) => { subCtx!.font = `16px "${f}"`; const m = subCtx!.measureText('x'); return m.fontBoundingBoxAscent === 13 && m.fontBoundingBoxDescent === 4; });
+}
+const STRUT_SEL = 'p, li, h1, h2, h3, h4, h5, h6';
+export function clearStrut(e: HTMLElement) { e.removeAttribute('data-stf'); e.style.removeProperty('--stf'); if (!e.getAttribute('style')) e.removeAttribute('style'); }
+/** Đoạn mà mọi chữ cùng một cỡ khác cỡ của thẻ đoạn: cho thẻ đoạn mang đúng cỡ chữ đó khi dàn trang (data-stf, --stf – chỉ là dấu bố cục, không lưu) */
+function markStrut(ed: HTMLElement, roots: HTMLElement[] | null) {
+  if (!descentShifted()) return;
+  const set: [HTMLElement, number][] = [];
+  for (const el of within(ed, roots, STRUT_SEL)) {
+    if (el.closest('.toc, .kobj, .wsh, .pg-ovl') || el.querySelector('p, li')) continue;
+    let s = 0;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t: Node | null; (t = w.nextNode());) {
+      const pe = t.parentElement!;
+      if (!(t.nodeValue ?? '').replace(/\u200b/g, '') || pe.closest('.pg-gap, .tabst, .kobj, .eq, .hid, .hpm, del, .chart, svg, sup, sub')) continue;
+      const f = pe === el ? NaN : parseFloat(getComputedStyle(pe).fontSize);
+      if (s && Math.abs(f - s) < 0.05) continue;
+      if (s || !(f > 0)) { s = 0; break; }
+      s = f;
+    }
+    if (s && Math.abs(s - parseFloat(getComputedStyle(el).fontSize)) > 0.05) set.push([el, s]);
+  }
+  for (const [el, s] of set) { el.dataset.stf = '1'; el.style.setProperty('--stf', s + 'px'); }
+}
 function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: HTMLElement[] | null): number {
+  within(ed, roots, '[data-stf]').forEach(clearStrut);
   syncFontLines(ed, roots, o.wcOff);
   if (fontTouched.size) { const l = [...fontTouched].filter((e) => ed.contains(e)); [...fontTouched].forEach((e) => { if (!e.isConnected || ed.contains(e)) fontTouched.delete(e); }); if (l.length) syncFontLines(ed, l); }
+  markStrut(ed, roots);
   syncCspRules(ed, roots);
   markJustify(ed, roots);
   markBlankNumbered(ed, roots);
