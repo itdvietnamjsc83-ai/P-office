@@ -61,7 +61,22 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  companion object {
+    /** tiến trình này đã dựng một cửa sổ: lõi ứng dụng chỉ tạo giao diện một lần cho mỗi tiến trình */
+    private var used = false
+  }
+
+  /** Cửa sổ thứ hai trong cùng tiến trình (cửa sổ trước đã đóng nhưng tiến trình còn chạy ngầm) sẽ không có giao diện: màn hình đen,
+      chọn tệp không phản hồi (góp ý 26/12/2026 trên DeX). Khởi động lại sạch bằng chính yêu cầu mở vừa nhận. */
+  private fun restartClean() {
+    val next = Intent(intent).setComponent(componentName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    startActivity(Intent(this, RestartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      .putExtra(RestartActivity.PID, android.os.Process.myPid()).putExtra(RestartActivity.NEXT, next))
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    if (used) restartClean()
+    used = true
     enableEdgeToEdge()
     pendingUri = uriOf(intent)
     super.onCreate(savedInstanceState)
