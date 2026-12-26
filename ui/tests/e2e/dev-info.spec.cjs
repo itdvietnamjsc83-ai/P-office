@@ -28,13 +28,13 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const about = () => page.evaluate(() => window.dispatchEvent(new Event('po-about')));
   await about(); await check('.dlg'); await page.locator('.dlg-foot .btn').click(); await page.waitForSelector('.dlg', { state: 'detached' });
   await about(); await check('.dlg'); await page.keyboard.press('Escape'); await page.waitForSelector('.dlg', { state: 'detached' });
-  step('Ba ứng dụng: nút Thông tin phần mềm sau thẻ Xem, tên thẻ không bị cắt, không nút nào bị đè ở các bề rộng');
+  step('Ba ứng dụng: nút Thông tin phần mềm sau thẻ Xem, tên thẻ không bị cắt ở các bề rộng, tên tệp còn chỗ hiện, không nút nào bị đè');
   for (const app of ['writer', 'sheet', 'slide']) {
     await page.locator('.doc-tab.home').click(); await page.locator('.launch-' + app).click();
     const host = page.locator('.doc-host:not([hidden])'), b = host.locator('.tab-info'); await b.waitFor();
-    for (const width of [1920, 1500, 1440, 1366, 1280, 1100]) {
+    for (const width of [1920, 1881, 1701, 1500, 1440, 1331, 1280, 1181, 1100]) {
       await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(80);
-      const bad = await host.locator('nav.tabs').evaluate((n) => { const i = n.querySelector('.tab-info').getBoundingClientRect(), t = [...n.querySelectorAll('.tab')]; return [...t.filter((x) => x.scrollWidth > x.clientWidth + 1 || (i.width && x.getBoundingClientRect().right > i.left + 1)).map((x) => x.textContent), ...[...n.querySelectorAll('.pill')].filter((x) => { const r = x.getBoundingClientRect(), e = r.width && document.elementFromPoint(r.left + 3, r.top + r.height / 2); return e && !x.contains(e); }).map((x) => x.title + ' bị che'), ...(i.right > innerWidth || n.scrollWidth > n.clientWidth + 1 ? ['tràn hàng'] : [])]; });
+      const bad = await host.locator('nav.tabs').evaluate((n) => { const i = n.querySelector('.tab-info').getBoundingClientRect(), t = [...n.querySelectorAll('.tab')]; return [...t.filter((x) => x.scrollWidth > x.clientWidth + 1 || (i.width && x.getBoundingClientRect().right > i.left + 1)).map((x) => x.textContent), ...[...n.querySelectorAll('.pill')].filter((x) => { const r = x.getBoundingClientRect(), e = r.width && document.elementFromPoint(r.left + 3, r.top + r.height / 2); return e && !x.contains(e); }).map((x) => x.title + ' bị che'), ...(n.querySelector('.tb-mid').offsetWidth < 45 ? ['tên tệp hết chỗ'] : []), ...(i.right > innerWidth || n.scrollWidth > n.clientWidth + 1 ? ['tràn hàng'] : [])]; });
       expect.equal(bad.join(), '', `${app} ${width}px`);
       const hid = await host.locator('nav.tabs').evaluate((n) => [...n.querySelectorAll('button')].filter((x) => { const r = x.getBoundingClientRect(); return r.width && !x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).map((x) => x.title || x.textContent));
       expect.equal(hid.join(), '', `${app} ${width}px: nút bị ô khác đè, bấm không ăn`);

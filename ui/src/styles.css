@@ -103,7 +103,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 }
 /* màn hẹp: tên tệp chỉ dùng chỗ còn thừa (cắt bằng dấu …), bỏ tên ứng dụng; dấu (Chỉ đọc) vẫn hiện */
 @media (max-width: 1500px) { .tb-merged .tb-mid .dt-app { display: none; } .tb-merged .qat .autosave { font-size: 0; gap: 0; padding: 0 4px; } .tb-merged .tab { padding: 6px 10px; } }
-@media (max-width: 1240px) {
+@media (max-width: 1330px) {
   .tb-merged .cmd-search { width: 30px; padding: 0 8px; transition: width 0.15s; } .tb-merged .cmd-search input { width: 0; min-width: 0; }
   .tb-merged .cmd-search:focus-within { width: 240px; } .tb-merged .cmd-search:focus-within input { width: auto; }
   .tb-merged .tab { padding: 6px 8px; } .tb-merged .tb-lead { margin-right: 4px; }
@@ -2850,7 +2850,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 @media (max-width: 1700px) { .tb-merged:has(> .tab.ctx) .tab-info span { display: none; } }
 @media (max-width: 1180px) { .tab-info { display: none; } } /* màn hẹp: ưu tiên tên thẻ; vẫn mở được từ Tệp và nút Trợ giúp */
 .pane-frame .tab-info { display: none; }
-@media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } .tb-merged .cmd-search input { min-width: 0; } } /* nhường chỗ cho tên tệp */
+@media (min-width: 1331px) and (max-width: 1880px) { .tb-merged .cmd-search { width: 170px; } .tb-merged .cmd-search input { min-width: 0; } } /* nhường chỗ cho tên tệp */
 /* cột trái trang Tệp: khối nằm ngay trên nút Đóng, chữ trắng trên nền màu; cột thấp thì cuộn, không đè lên các mục */
 .bs-nav { overflow-y: auto; }
 .bs-nav > * { flex-shrink: 0; }
