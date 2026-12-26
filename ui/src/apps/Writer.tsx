@@ -1,4 +1,5 @@
 import { ViewKeep } from './writer/view-keep';
+import { pasteInTx, txOf } from './writer/box-clip';
 import { ReadPager } from './writer/read-pager';
 import { setUserName, useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, fitZoom } from '../shell/formfactor';
@@ -1793,12 +1794,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const t = e.target as Node;
       if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
       const mode = pasteMode.current, data: PasteData = { own: e.clipboardData?.getData(CLIP_MIME) ?? '', html: e.clipboardData?.getData('text/html') ?? '', text: e.clipboardData?.getData('text/plain') ?? '' };
+      const tx = txOf(t); // con trỏ trong hộp văn bản: dán vào hộp (writer/box-clip.ts)
       showPasteUi(data, mode);
       if (mode === 'text') {
         const rt = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current; e.preventDefault(); if (!rt || !data.text) return;
         histRef.current?.flush();
         const h = textAs(textToHtml(data.text), pasteBlock());
-        const done = trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false);
+        const done = tx ? pasteInTx(textToHtml(data.text), tx) : trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false);
         if (!done) document.execCommand('insertHTML', false, h);
         afterChangeRef.current(); return;
       }
@@ -1829,11 +1831,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           if (Object.keys(c.objs).length) setDocKeep((k) => ({ ...k, objs: { ...k.objs, ...c.objs }, xsrc: { ...k.xsrc, ...c.xsrc } }));
           histRef.current?.flush();
           const done = () => { adoptNotes(c.notes); if (add.length) requestAnimationFrame(() => afterChangeRef.current()); else afterChangeRef.current(); };
-          if (c.cells) { cellHtml = c.html; cellDone = done; } // các ô: đi tiếp đường dán bảng bên dưới
+          if (c.cells && !tx) { cellHtml = c.html; cellDone = done; } // các ô: đi tiếp đường dán bảng bên dưới
           else {
             e.preventDefault();
-            const ok = trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
+            const ok = tx ? pasteInTx(c.html, tx) : trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
             if (!ok) document.execCommand('insertHTML', false, c.html);
+            if (tx) c.notes = [];
             done(); rasterSvg(rt, () => afterChangeRef.current());
             return;
           }
@@ -1841,6 +1844,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
       const html = cellHtml || (mode === 'dest' && data.html ? destHtml(isOfficeHtml(data.html) ? cleanPastedHtml(data.html) : pastedBody(data.html), hasStyle) : data.html);
       const root = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current;
+      if (tx) {
+        const st = html && isSheetHtml(html) ? sheetPaste(html, tx.clientWidth) : null;
+        const h = st ? ('inline' in st ? st.inline ?? '' : st.table.outerHTML) : html ? (mode === 'dest' ? html : isOfficeHtml(html) ? cleanPastedHtml(html) : pastedBody(html)) : textToHtml(data.text);
+        if (!h) return;
+        e.preventDefault(); histRef.current?.flush(); pasteInTx(h, tx); afterChangeRef.current(); return;
+      }
       if (!html) {
         const tx = trackRef.current || !e.isTrusted ? textToHtml(e.clipboardData?.getData('text/plain') ?? '') : '';
         if (tx && root) { e.preventDefault(); if (!(trackRef.current ? trackHtml(tx, root, whoRef.current()) : plainHtml(tx, root, false))) document.execCommand('insertHTML', false, tx); afterChangeRef.current(); }

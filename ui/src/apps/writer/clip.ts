@@ -2,6 +2,8 @@
    trống chia trang…) vào nội dung; dán xong chữ mang theo khoảng trống cũ và không còn theo kiểu. Ở đây bộ nhớ tạm có hai bản:
    – bản riêng (MIME CLIP_MIME): đúng nội dung tài liệu, kèm kiểu và chú thích đang dùng → dán trong P.Office;
    – bản HTML thường: định dạng ghi thẳng vào từng đoạn, số đề mục thành chữ → dán sang Word, thư điện tử, trang web. */
+import { TX_PARA, txOf } from './box-clip';
+import { unspanBlocks } from './wshape';
 import { fixSvg, gfxPng, packSvg, svgText } from './gfx';
 import type { Look } from './paste-mode';
 import { chartImg } from '../../shell/chart-clip';
@@ -23,7 +25,7 @@ const pt = (px: string) => Math.round((parseFloat(px) || 0) * 75) / 100;
 
 /** kiểu tính được, ghi thẳng cho chương trình khác đọc */
 function look(e: HTMLElement): string {
-  const c = getComputedStyle(e), t = e.tagName, o: string[] = [], pc = e.parentElement ? getComputedStyle(e.parentElement) : c;
+  const c = getComputedStyle(e), t = e.dataset?.b?.toUpperCase() ?? e.tagName, o: string[] = [], pc = e.parentElement ? getComputedStyle(e.parentElement) : c;
   const font = (all: boolean) => {
     if (all || c.fontFamily !== pc.fontFamily) o.push(`font-family:${c.fontFamily.replace(/"/g, "'")}`);
     if (all || c.fontSize !== pc.fontSize) o.push(`font-size:${pt(c.fontSize)}pt`);
@@ -55,8 +57,12 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
   if (r.collapsed || !root.contains(r.commonAncestorContainer)) return null;
   const el = (n: Node) => (n.nodeType === 1 ? (n as HTMLElement) : n.parentElement!);
   let ca = el(r.commonAncestorContainer);
-  const inPara = ca.closest<HTMLElement>(PARA), one = inPara && root.contains(inPara) && !(inPara.tagName === 'LI' && r.intersectsNode(inPara.querySelector('ul, ol') ?? document.createComment(''))) ? inPara : null;
-  if (!one) {
+  const tx = txOf(ca); // chữ trong hộp văn bản: chỉ chép chữ, không chép cả hộp (box-clip.ts)
+  const inPara = ca.closest<HTMLElement>(tx ? TX_PARA : PARA), one = tx ? (inPara && tx.contains(inPara) && !inPara.querySelector('[data-b]') ? inPara : null) : inPara && root.contains(inPara) && !(inPara.tagName === 'LI' && r.intersectsNode(inPara.querySelector('ul, ol') ?? document.createComment(''))) ? inPara : null;
+  if (!one && tx) {
+    while (ca !== tx && !(/^(ul|ol|table)$/.test(ca.dataset.b ?? '') && !/^(li|ul|ol)$/.test(ca.parentElement!.dataset.b ?? ''))) ca = ca.parentElement!;
+    if (ca !== tx) ca = ca.parentElement!;
+  } else if (!one) {
     // mục danh sách, hàng/ô bảng: kèm vỏ danh sách/bảng để phần chép vẫn là danh sách, bảng
     while (ca !== root && !/^(TD|TH)$/.test(ca.tagName) && !(BLOCK.test(ca.parentElement!.tagName) && /^(UL|OL|TABLE)$/.test(ca.tagName))) ca = ca.parentElement!;
     if (ca !== root && /^(UL|OL|TABLE)$/.test(ca.tagName)) ca = ca.parentElement!;
@@ -86,8 +92,9 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
     box.append(...nodes);
   } else for (const k of Array.from(ca.childNodes)) { const x = copy(k); if (x) box.appendChild(x); }
   if (!box.childNodes.length) return null;
+  if (tx) box.innerHTML = unspanBlocks(box.innerHTML);
   // bôi đen từ đầu đoạn (kèm dấu đoạn): dấu trang đứng trước chữ đầu tiên thuộc phần được chọn
-  const a0 = one ? null : el(r.startContainer).closest<HTMLElement>(PARA);
+  const a0 = one || tx ? null : el(r.startContainer).closest<HTMLElement>(PARA);
   if (a0 && root.contains(a0)) {
     const pre = document.createRange(); pre.setStart(a0, 0); pre.setEnd(r.startContainer, r.startOffset);
     const first = box.querySelector<HTMLElement>(PARA);
@@ -96,7 +103,7 @@ export function selectionClip(r: Range, root: HTMLElement, all: StyleDef[], note
   // vùng chọn dừng ở đầu đoạn kế tiếp: đã gồm dấu đoạn của đoạn trước
   let mark = false;
   if (!one) {
-    const last = box.lastElementChild as HTMLElement | null, ez = el(r.endContainer).closest(PARA);
+    const last = box.lastElementChild as HTMLElement | null, ez = el(r.endContainer).closest(tx ? TX_PARA : PARA);
     if (last?.matches(PARA) && box.childElementCount > 1 && ez && !last.textContent && !last.querySelector('img, svg, .kobj, .eq') && (ez.textContent || r.endContainer === ez && r.endOffset === 0)) { last.remove(); mark = true; }
     else if (last && !last.matches(PARA)) mark = true;
   }

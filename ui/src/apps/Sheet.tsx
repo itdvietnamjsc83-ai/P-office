@@ -1,6 +1,7 @@
 import { useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, useFormFactor } from '../shell/formfactor';
 import { TouchHandles } from './sheet/touch-handles';
+import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { ActiveDocCtx } from '../shell/docs';
@@ -1188,6 +1189,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return rs.size * cs.size === set.size ? { rows: [...rs].sort((a, b) => a - b), cols: [...cs].sort((a, b) => a - b) } : 'rời';
   };
   const copySel = (cut: boolean) => {
+    if (fieldClip(cut ? 'cut' : 'copy', notify)) return; // đang sửa ô: chữ đang chọn, không phải cả ô
     if (copyObjs(cut)) return;
     objClip.current = null;
     const picked = pickedCells(); if (picked === 'rời' || (picked && cut)) return notify('Không sao chép/cắt được các vùng rời nhau không cùng hàng, cùng cột. Bấm một ô để bỏ chọn nhiều vùng rồi thử lại.');
@@ -1321,13 +1323,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** nút Dán: đọc bộ nhớ tạm của máy để nhận được cả nội dung chép từ Writer, Slide, phần mềm khác */
   const pasteBtn = async () => {
     let html = '', text = ''; const files: File[] = [];
+    const into = fieldPaste();
     try {
       for (const it of await navigator.clipboard.read()) {
         if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
         if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
         const im = it.types.find((t) => t.startsWith('image/')); if (im) files.push(new File([await it.getType(im)], 'Ảnh dán.png', { type: im }));
       }
-    } catch { if (!clip) return notify('Bấm vào ô đích rồi nhấn Ctrl+V để dán nội dung chép từ phần mềm khác.'); return paste(); }
+    } catch { if (into || !clip) return notify('Bấm vào ô đích rồi nhấn Ctrl+V để dán nội dung chép từ phần mềm khác.'); return paste(); }
+    if (into) return into(text);
     pasteEvRef.current(html, text, files);
   };
   const paste = (mode: 'all' | 'values' | 'formats' = 'all') => {

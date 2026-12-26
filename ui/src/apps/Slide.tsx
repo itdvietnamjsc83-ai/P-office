@@ -1,5 +1,6 @@
 import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom } from '../shell/formfactor';
+import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -528,6 +529,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** đang gõ chữ trong khung/ô bảng trên trang chiếu: Cắt/Sao chép/Dán của thanh lệnh, menu tác động lên CHỮ đang chọn (trước đây lấy cả trang chiếu,
    *  Cắt là mất luôn trang). Trả về true khi đã xử lý. */
   const textCmd = (cmd: 'cut' | 'copy') => {
+    if (fieldClip(cmd, notify)) return true; // ghi chú trang chiếu, ô nhập khác
     const ed = document.activeElement as HTMLElement | null, sl = window.getSelection();
     if (!ed?.isContentEditable || !ed.closest('.slide-stage .slide') || !sl || !ed.contains(sl.anchorNode)) return false;
     if (!sl.isCollapsed) { document.execCommand(cmd); return true; }
@@ -608,6 +610,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     // đang gõ chữ: giữ khung và vị trí con trỏ trước khi chờ đọc bộ nhớ tạm, để chữ vào đúng chỗ con trỏ như Ctrl+V
     const ae = document.activeElement as HTMLElement | null, sl = window.getSelection();
     const at = ae?.isContentEditable && ae.closest('.slide-stage .slide') && sl?.rangeCount && ae.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : null;
+    const into = fieldPaste();
     try {
       const files: File[] = []; let text = '', html = '';
       for (const it of await navigator.clipboard.read()) {
@@ -615,12 +618,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
         if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
       }
+      if (into) { into(text); return; }
       const clipSame = CLIP.data && CLIP.mark !== null && text.replace(/\r\n/g, '\n') === CLIP.mark;
       if (at && ae?.isConnected && ae.contains(at.startContainer) && !files.length && text && !clipSame) {
         ae.focus(); const g = window.getSelection()!; g.removeAllRanges(); g.addRange(at); document.execCommand('insertText', false, text.replace(/\r\n/g, '\n')); return;
       }
       pasteData(files, text, html);
-    } catch { if (CLIP.data) pasteClip(); else notify('Bấm Ctrl+V để dán nội dung chép từ phần mềm khác.'); }
+    } catch { if (CLIP.data && !into) pasteClip(); else notify('Bấm Ctrl+V để dán nội dung chép từ phần mềm khác.'); }
   };
   // Ctrl+V: dùng sự kiện dán của trình duyệt để nhận được cả ảnh, bảng, chữ chép từ phần mềm khác
   const pasteAt = useRef(0);

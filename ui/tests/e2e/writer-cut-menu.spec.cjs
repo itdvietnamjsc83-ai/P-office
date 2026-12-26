@@ -10,7 +10,7 @@ module.exports = async ({ page, browser, baseURL, expect, step }) => {
     if (how === 'menu chuột phải') { await p.mouse.click(a.x, a.y, { button: 'right' }); await p.locator('[role=menu] >> text="Cắt"').first().click(); }
     else if (how === 'thanh lệnh') await p.locator('.ribbon button[title^="Cắt"]').first().click(); else await p.keyboard.press('Control+x');
     await p.waitForTimeout(300); expect.equal(await txt(), a.all.slice(0, 4) + a.all.slice(12), how + ' phải xóa chữ');
-    await p.keyboard.press('Control+v'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' rồi dán'); 
+    await p.keyboard.press('Control+v'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' rồi dán');
     await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' hoàn tác');
   }
   step('Sheet: bấm ô tên, gõ C10, Enter → tới C10');
