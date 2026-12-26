@@ -69,6 +69,7 @@ export function cleanClone(el: Element): Element {
         for (const k of ['--oml', '--omr', '--sx', '--sw', '--spw']) x.style.removeProperty(k);
         delete x.dataset.sx; delete x.dataset.cml; delete x.dataset.cmr;
       }
+      if (x.dataset?.stf !== undefined) { x.style.removeProperty('--stf'); delete x.dataset.stf; } // cỡ khung dòng khi dàn trang (layout.ts markStrut)
       // thuộc tính style viết theo một dạng duy nhất: trình duyệt viết lại (thêm dấu cách, rút gọn calc) ngay khi bố cục chạm vào một
       // thuộc tính bất kỳ, nên cùng một nội dung có thể có hai dạng chữ khác nhau
       const st0 = x.getAttribute('style');
