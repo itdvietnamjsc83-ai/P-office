@@ -158,6 +158,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .pane.left { border-right-width: 1px; }
 .pane.right { border-left-width: 1px; width: 270px; }
 .pane-h { font-weight: 700; margin-bottom: 8px; }
+.pane-h .pane-acts { float: right; display: inline-flex; gap: 2px; }
 .sel-pane > .pane-h { display: flex; justify-content: space-between; align-items: center; }
 .pane-search { width: 100%; margin-bottom: 8px; }
 .nav-list button { display: block; width: 100%; text-align: left; padding: 4px 6px; border-radius: 4px; line-height: 1.35; }
@@ -763,7 +764,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .ruled { position: absolute; pointer-events: none; --rule: rgba(100, 116, 139, 0.3); }
 .bounds { position: absolute; border: 1px dashed #94a3b8; pointer-events: none; }
 .bounds.area { border: 1px dotted #9ca3af; }
-.cmt-icons { position: absolute; inset: 0; pointer-events: none; }
+.cmt-icons { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .cmt-ic { position: absolute; pointer-events: auto; width: 24px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: #b45309; background: #fff7ed; border: 1px solid #fdba74; cursor: pointer; }
 .cmt-ic:hover { background: #ffedd5; }
 .markup-orig mark.cmt { background: none; border: 0; }
@@ -1493,7 +1494,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .xref-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px; margin: 8px 0; }
 .xref-item { text-align: left; padding: 5px 8px; border: 0; background: transparent; border-radius: 4px; cursor: pointer; color: inherit; }
 .xref-item.on { background: var(--soft); color: var(--acc-tx, var(--acc)); }
+/* liên kết trong mục lục: màu, gạch chân theo đúng định dạng của chữ như Word, không theo mặc định của trình duyệt */
+.ed a[href^="#_Toc"]:not(.xref) { color: inherit; text-decoration: none; }
 .ed a.xref { color: inherit; text-decoration: none; border-bottom: 1px dotted #64748b; }
+.ed a.xref[href^="#_Toc"] { border-bottom: 0; }
 
 /* Slide – Đợt 4c: bảng, biểu đồ, ngăn Chọn, nhận xét, lưới */
 .sl-shape.tbl { cursor: default; }

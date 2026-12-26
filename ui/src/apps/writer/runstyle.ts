@@ -119,6 +119,8 @@ export function styleRange(range: Range, css: Record<string, string | undefined>
       if (TAG_OF[k]) el.querySelectorAll(TAG_OF[k]).forEach(unwrap);
       if (FONT_ATTR[k]) el.querySelectorAll(`font[${FONT_ATTR[k]}]`).forEach((f) => f.removeAttribute(FONT_ATTR[k]));
       if (el.tagName === 'FONT' && FONT_ATTR[k]) el.removeAttribute(FONT_ATTR[k]);
+      // chữ mang kiểu ký tự (luật CSS theo data-cs) hoặc liên kết (màu mặc định của trình duyệt) không thừa kế từ ngoài → đặt thẳng lên đó
+      if (v) el.querySelectorAll<HTMLElement>(k === 'color' ? '[data-cs], a[href]' : '[data-cs]').forEach((d) => { if (!d.closest(OBJ)) d.style.setProperty(k, v); });
       if (v) el.style.setProperty(k, v); else el.style.removeProperty(k);
     }
     if (cls) el.classList.add(cls);
