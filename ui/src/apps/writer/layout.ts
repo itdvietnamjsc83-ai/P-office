@@ -140,6 +140,17 @@ export interface PaginateOpts {
 let composing = false;
 /** Đang gõ bộ gõ (IME): không chèn/xóa nút trong đoạn để không làm hỏng ký tự đang ghép */
 export const setComposing = (v: boolean) => { composing = v; };
+export const isComposing = () => composing;
+/** cụm bộ gõ đang nằm trong el. Bàn phím Android để mọi từ ở trạng thái này tới dấu cách (thu nhỏ cửa sổ thì kéo dài mãi): chỉ đoạn, hàng
+    đang gõ phải giữ nguyên nút chữ, phần còn lại của tài liệu vẫn chia trang như thường (trước đây mọi bảng thôi ngắt, chạy liền qua khe trang) */
+const composingIn = (el: Node | null | undefined) => { if (!composing || !el) return false; const f = window.getSelection()?.focusNode; return !!f && el.contains(f); };
+/** chỗ đang gõ đã có khoảng ngắt trang bên trong (đoạn, hàng bảng vắt qua hai trang): chia lại sẽ cắt ngang cụm đang gõ → chờ gõ xong */
+export const composingSplit = (ed: HTMLElement): boolean => {
+  const f = composing ? window.getSelection()?.focusNode : null; if (!f || !ed.contains(f)) return false;
+  let u = (f.nodeType === 1 ? f as Element : f.parentElement)!.closest('p, li, h1, h2, h3, h4, h5, h6');
+  for (let r = u?.closest('tr') ?? null; r && ed.contains(r); r = r.parentElement?.closest('tr') ?? null) u = r;
+  return !!u && ed.contains(u) && !!u.querySelector('.pg-gap, [data-push]');
+};
 
 /** trả lại vị trí/lề dưới của ảnh "Trên và dưới" đã kéo lên khi chia trang (op tbq) */
 function untbq(b: HTMLElement) {
@@ -1784,7 +1795,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   const Bsec = (pg: number, sec: number) => o.bottomAt?.(pg, sec) ?? o.secs?.[sec]?.b ?? o.bottom;
   // Chú thích cuối trang: chỗ chừa ở chân trang pg = vạch ngăn + chú thích của các số tham chiếu đã xếp vào trang đó. Lớn dần khi
   // các dòng phía trên được nhận vào trang (B đọc lúc dùng) – dòng/hàng có số tham chiếu chỉ ở lại khi còn đủ chỗ cho chú thích của nó
-  const fnRefs: HTMLElement[] = o.fn && !composing ? Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')) : [];
+  const fnRefs: HTMLElement[] = o.fn ? Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')) : [];
   const fnOn = fnRefs.length > 0;
   const fnOld = FN_PG.get(ed) ?? new Map<HTMLElement, number>();
   const fnPg = new Map<HTMLElement, number>(), fnAt = new Map<number, Map<HTMLElement, number>>();
@@ -1820,7 +1831,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   let fromTop: HTMLElement | null = o.from && ed.contains(o.from) && o.from !== ed ? o.from : null;
   while (fromTop && fromTop.parentElement !== ed) fromTop = fromTop.parentElement;
   const ovl0 = flow.querySelector<HTMLElement>(':scope > .pg-ovl');
-  const incr = !!fromTop && !composing && !ed.querySelector(':scope > .pg-sp');
+  const incr = !!fromTop && !ed.querySelector(':scope > .pg-sp');
   // gỡ khoảng chia trang phía trên chỗ đang xem → trình duyệt tự cuộn bù (scroll anchoring): đo lại mép trên vùng chữ sau mỗi lần gỡ
   if (!incr) { clearPagination(ed); fr = flow.getBoundingClientRect(); }
   let mut = false;
@@ -1909,7 +1920,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     if (isCand(i)) { clearOwn(blocks[i]); return; } // khối có thể hội tụ: chỉ gỡ lề đẩy của nó, phần sau chưa động tới
     for (let j = i; j < blocks.length && !isCand(j); j++) { clearOwn(blocks[j]); clearInner(blocks[j]); }
   };
-  const splittable = (el: HTMLElement) => !composing && !(el.tagName === 'TABLE' || el.classList.contains('cols') || el.classList.contains('brk') || el.classList.contains('chart') || el.querySelector('table'));
+  const splittable = (el: HTMLElement) => !composingIn(el) && !(el.tagName === 'TABLE' || el.classList.contains('cols') || el.classList.contains('brk') || el.classList.contains('chart') || el.querySelector('table'));
 
   /* ---- pha 1: đo và lập kế hoạch ---- */
   const ops: PlanOp[] = [];
@@ -2187,7 +2198,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
             pend.push({ op: { kind: 'push', el: ow, margin: mtEff(ow) + d, target: tgt, grp, cell, m0, pg: pgL }, pg: pgL, ci });
             pushed = true;
           } else {
-            const pos = composing ? null : positionOfLine(ow, L.top, fr, z); // đang gõ bộ gõ: không chèn nút vào giữa chữ
+            const pos = composingIn(ow) ? null : positionOfLine(ow, L.top, fr, z); // đang gõ bộ gõ: không chèn nút vào giữa chữ
             if (!pos) { newMax = Math.max(newMax, vb); continue; }
             // đỉnh HỘP DÒNG (theo cỡ chữ thật, trừ phần trình duyệt làm tròn vị trí chữ) sát đỉnh phần nối – chữ 14 trong đoạn mang cỡ 12 trước đây
             // cao hơn Word 1 px ngay từ đầu trang, tới cuối trang giữ thừa một dòng (E-HSMT trang 161). Dưới hàng tiêu đề lặp lại thì Word chừa thêm ~0,3 pt: giữ nguyên nửa khoảng giãn (Tập 1 trang 68)
@@ -2274,7 +2285,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const spans = rows.map((r) => Array.from(r.cells).some((c) => (c.rowSpan || 1) > 1));
     // hàng "giữ với đoạn sau" (đoạn đầu của ô đầu đặt w:keepNext – hàng tên nhóm): đi cùng hàng kế tiếp, không đứng một mình cuối trang
     const keepRow = rows.map((r, i) => { if (i < hn) return false; const p = r.cells[0]?.querySelector<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li'); return !!p && (p.dataset.keep === '1' || (/^H[1-6]$/.test(p.tagName) && p.dataset.keep !== '0')); });
-    const splitOk = (ri: number) => ri >= hn && rows[ri].dataset.nosplit !== '1' && !spans[ri] && !covered[ri] && !composing;
+    const splitOk = (ri: number) => ri >= hn && rows[ri].dataset.nosplit !== '1' && !spans[ri] && !covered[ri] && !composingIn(rows[ri]);
     const top0 = rows.map((r) => Y0(r)), hgt = rows.map((r) => Hh(r));
     const rowRefs = fnOn && t.querySelector('sup.fnref') ? rows.map((r) => { const x = fnOf(r); return x.length ? x : null; }) : null;
     const hdrH = hn ? hgt.slice(0, hn).reduce((a, b) => a + b, 0) : 0;
@@ -2345,11 +2356,11 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       // Trước đây lùi về hàng đầu nhóm rồi đẩy/ngắt lại hàng đó mỗi lần một hàng phía dưới tràn: nhóm cao hơn một trang thì lặp vô hạn.
       if (covered[ri] && ri >= hn) {
         const s0 = shift;
-        const lineOk = !composing && !spans[ri] && rows[ri].dataset.nosplit !== '1' && !minHNoSplit(rows[ri], lim - vt) && vt <= lim;
+        const lineOk = !composingIn(rows[ri]) && !spans[ri] && rows[ri].dataset.nosplit !== '1' && !minHNoSplit(rows[ri], lim - vt) && vt <= lim;
         if (lineOk && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) { if (rowCut) spanVa(ri, lim - 0.5, s0); continue; }
         const atTop = vt <= G.top(pgR) + T(pgR) + (pgR > pgT && hdrH ? hdrH + topRule(ri) : 0) + 1;
-        if (atTop) { if (!composing) { splitRow(t, rows[ri], pgR, hdrH, hdr, true); if (rowCut) spanVa(ri, lim - 0.5, s0); } } // đã ở đầu trang mà vẫn cao hơn trang: buộc ngắt theo dòng
-        else { splitRow(t, rows[ri], pgR, hdrH, hdr, true, false, true); if (rowCut) spanVa(ri, vt, s0); }
+        if (atTop) { if (!composingIn(rows[ri])) { splitRow(t, rows[ri], pgR, hdrH, hdr, true); if (rowCut) spanVa(ri, lim - 0.5, s0); } } // đã ở đầu trang mà vẫn cao hơn trang: buộc ngắt theo dòng
+        else if (!composingIn(rows[ri])) { splitRow(t, rows[ri], pgR, hdrH, hdr, true, false, true); if (rowCut) spanVa(ri, vt, s0); }
         continue;
       }
       let k = ri; while (k > 0 && !okBefore[k]) k--;
@@ -2361,14 +2372,14 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       if (k === 0) {
         // bảng đã ở đầu trang mà hàng dữ liệu đầu tiên (không cho ngắt) vẫn cao hơn phần trang còn lại: không còn trang nào chứa vừa –
         // Word vẫn ngắt hàng theo dòng (trước đây trả về "không chia được" và chữ chạy xuyên qua khoảng giữa hai trang)
-        if (ri >= hn && !composing && !tried.has(ri) && atPageTop(Math.min(top0[0], Y0(t)) + shift)) { tried.add(ri); if (splitRow(t, rows[ri], pgR, hdrH, hdr, true)) continue; }
+        if (ri >= hn && !composingIn(rows[ri]) && !tried.has(ri) && atPageTop(Math.min(top0[0], Y0(t)) + shift)) { tried.add(ri); if (splitRow(t, rows[ri], pgR, hdrH, hdr, true)) continue; }
         return false;
       }
       const vtk = top0[k] + shift; const pgk = G.at(vtk);
       if (vtk <= G.top(pgk) + T(pgk) + (pgk > pgT && hdrH ? hdrH + topRule(k) : 0) + 1) { // hàng đã ở đầu trang mà vẫn cao hơn trang
         // (như Word: hàng "không cho ngắt" mà cao hơn cả trang thì vẫn phải ngắt)
         // (hàng có ô gộp dọc cũng vậy – Word ngắt cả ô gộp qua trang)
-        if (k >= hn && !covered[k] && !composing && !tried.has(k)) { tried.add(k); if (splitRow(t, rows[k], pgk, hdrH, hdr)) { ri = k; continue; } }
+        if (k >= hn && !covered[k] && !composingIn(rows[k]) && !tried.has(k)) { tried.add(k); if (splitRow(t, rows[k], pgk, hdrH, hdr)) { ri = k; continue; } }
         continue;
       }
       const target = G.top(pgk + 1) + T(pgk + 1) + hdrH + topRule(k);
@@ -2376,7 +2387,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       if (height > 0.5) { ops.push({ kind: 'trgap', row: rows[k], height, target }); shift += height; if (hn) reps.push({ table: t, hdr, pg: pgk + 1 }); }
       if (rowRefs) for (let q = k; q <= ri; q++) rowRefs[q]?.forEach((r) => fnPut(r, pgk + 1)); // các hàng vừa sang trang sau: chú thích đi theo
       // hàng sang trang mới mà vẫn cao hơn cả trang (kể cả hàng "không cho ngắt", như Word): ngắt tiếp ngay tại chỗ mới
-      if (hgt[k] > usable(pgk + 1) - hdrH + 0.5 && k >= hn && !covered[k] && !composing) splitRow(t, rows[k], pgk + 1, hdrH, hdr);
+      if (hgt[k] > usable(pgk + 1) - hdrH + 0.5 && k >= hn && !covered[k] && !composingIn(rows[k])) splitRow(t, rows[k], pgk + 1, hdrH, hdr);
       ri = k;
     }
     return true;
@@ -2476,7 +2487,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
      lên đúng chỗ cũ bằng lề âm, và chừa một dòng + khoảng cách trước chữ của đoạn neo. Trả về phần cao thêm của đoạn neo. */
   const tbUndo = new Map<HTMLElement, () => void>();
   const planTopBottom = (el: HTMLElement, i: number, y: number, pg: number, limit: number, atTop: boolean): number => {
-    if (atTop || i === 0 || composing || tbUndo.has(el) || !/^(P|LI|H[1-6])$/.test(el.tagName)) return 0;
+    if (atTop || i === 0 || composingIn(el) || composingIn(blocks[i - 1]) || tbUndo.has(el) || !/^(P|LI|H[1-6])$/.test(el.tagName)) return 0;
     let first: HTMLElement | null = null;
     for (const n of Array.from(el.childNodes)) {
       if (n.nodeType === 3) { if ((n as Text).data.replace(/[\u200B\s]/g, '')) return 0; continue; }
@@ -2664,7 +2675,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     const overflows = room < -0.5 || tight() || fnTight();
     if (!overflows) { for (const r of refs) fnPut(r, pg); continue; }
     if (!splittable(el)) {
-      if (el.tagName === 'TABLE' && !composing) {
+      if (el.tagName === 'TABLE') {
         if (splitTable(el as HTMLTableElement)) {
           // bảng "chữ bao quanh" chia qua nhiều trang: đoạn sau nằm DƯỚI bảng. Chữ bên cạnh không tự ngắt theo các khoảng trống trong bảng –
           // chạy xuyên qua khe giữa hai trang rồi chừa một mảng trống (thử trên Tập 6)
@@ -2675,12 +2686,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
         continue;
       }
-      if (el.classList.contains('cols') && !composing) {
+      if (el.classList.contains('cols') && !composingIn(el)) {
         const ok = splitCols(el, y, pg); fr = flow.getBoundingClientRect();
         if (ok) continue;
         if (!atTop) { pushWhole(); if (!retried.has(el)) { retried.add(el); i--; } }
         continue;
       }
+      if (composingIn(el) && /^(P|LI|H[1-6]|UL|OL)$/.test(el.tagName) && room + h > 40) continue; // đang gõ giữa đoạn vắt trang: gõ xong từ mới ngắt dòng, không đẩy cả đoạn đi rồi kéo về
       if (!atTop && (h <= usable(pg + 1) || y > pageTop + T(pg) + usable(pg) * 0.6)) pushWhole();
       continue;
     }
