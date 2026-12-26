@@ -2612,7 +2612,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 @media (max-width: 1700px) { .tb-merged:has(> .tab.ctx) .tab-info span { display: none; } }
 @media (max-width: 1180px) { .tab-info { display: none; } } /* màn hẹp: ưu tiên tên thẻ; vẫn mở được từ Tệp và nút Trợ giúp */
 .pane-frame .tab-info { display: none; }
-@media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } } /* nhường chỗ cho tên tệp */
+@media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } .tb-merged .cmd-search input { min-width: 0; } } /* nhường chỗ cho tên tệp */
 /* cột trái trang Tệp: khối nằm ngay trên nút Đóng, chữ trắng trên nền màu; cột thấp thì cuộn, không đè lên các mục */
 .bs-nav { overflow-y: auto; }
 .bs-nav > * { flex-shrink: 0; }
