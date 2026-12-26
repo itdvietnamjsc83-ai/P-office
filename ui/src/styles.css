@@ -683,6 +683,10 @@ html[data-ff='phone'] .read-bar > b, html[data-ff='tablet'] .read-bar > b { orde
 html[data-ff='phone'] .read-bar > button[aria-label="Màn trước"], html[data-ff='phone'] .read-bar > .read-at, html[data-ff='phone'] .read-bar > button[aria-label="Màn sau"], html[data-ff='phone'] .read-bar > button:last-child,
 html[data-ff='tablet'] .read-bar > button[aria-label="Màn trước"], html[data-ff='tablet'] .read-bar > .read-at, html[data-ff='tablet'] .read-bar > button[aria-label="Màn sau"], html[data-ff='tablet'] .read-bar > button:last-child { order: 1; }
 html[data-ff='phone'] .read-bar > button:last-child, html[data-ff='tablet'] .read-bar > button:last-child { margin-right: 6px; border-right: 1px solid var(--line); border-radius: 6px 0 0 6px; padding-right: 10px; }
+/* Chế độ tập trung: chỉ có nút Thoát → thu lại thành một nút nhỏ ở góc phải, không che trang */
+html[data-ff='phone'] .read-bar.focus-bar, html[data-ff='tablet'] .read-bar.focus-bar { left: auto; right: 8px; top: 6px; padding: 0; opacity: 0.92; }
+html[data-ff='phone'] .read-bar.focus-bar > b, html[data-ff='tablet'] .read-bar.focus-bar > b { display: none; }
+html[data-ff='phone'] .read-bar.focus-bar > button, html[data-ff='tablet'] .read-bar.focus-bar > button { margin: 0; border: 0; height: 34px; padding: 0 12px; border-radius: inherit; }
 html[data-ff='phone'] .view-read, html[data-ff='tablet'] .view-read { padding-top: 56px; } /* điện thoại: lề trên của .body-sec nhỏ hơn 56 px, thanh đọc sẽ đè dòng đầu */
 /* Slide trên cảm ứng: ngón tay đặt lên hình/tay nắm/đường nối là để KÉO (formfactor installTouchDrag phát sự kiện chuột) – không cho trình
    duyệt bắt đầu cuộn từ các phần tử này (một khi đã cuộn thì touchmove không hủy được nữa, hình bị kéo lệch đúng bằng đoạn cuộn) */
@@ -2429,16 +2433,17 @@ html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: n
 /* --- máy tính bảng / màn trong máy gập (thiết kế lại, dự thảo 3.20) ---
    Không dùng Ribbon máy tính: thanh tiêu đề gọn, một hàng thẻ, MỘT hàng lệnh lớn (vuốt ngang), nút Thêm mở bảng đủ lệnh.
    --ui = cỡ giao diện (nút A−/A+), chỉ phóng khung app; nội dung thu phóng bằng nút nổi .z-pill hoặc chụm hai ngón. */
-.ff-tablet .titlebar { height: 52px; gap: 4px; padding: 0 6px; }
+/* góp ý 26/12: thanh thẻ tệp và thanh tiêu đề thấp nhất có thể để chừa chỗ cho tài liệu; nút cao hết thanh, rộng 44 để vẫn dễ chạm */
+.ff-tablet .titlebar { height: 34px; gap: 4px; padding: 0 6px; }
 .ff-tablet .qat .autosave, .ff-tablet .cmd-search, .ff-tablet .theme-btn, .ff-tablet .qat button[title^='Lưu'] { display: none; }
 .ff-tablet .qat { order: 2; }
-.ff-tablet .qat button { width: 44px; height: 44px; }
+.ff-tablet .qat button { width: 44px; height: 34px; }
 .ff-tablet .qat button svg { width: 20px; height: 20px; }
-.ff-tablet .doc-title { order: 1; flex: 1; text-align: left; font-size: 16px; font-weight: 600; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-tablet .doc-title { order: 1; flex: 1; text-align: left; font-size: 15px; font-weight: 600; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ff-tablet .doc-title .title-note, .ff-tablet .doc-title .app-name { display: none; }
 .ff-tablet .doc-title .save-state { font-weight: 400; font-size: 12px; opacity: 0.8; }
-.ff-tablet .m-more { order: 3; width: 44px; height: 44px; }
-.ff-tablet .m-back { width: 44px; height: 44px; }
+.ff-tablet .m-more { order: 3; width: 44px; height: 34px; }
+.ff-tablet .m-back { width: 44px; height: 34px; }
 .ff-tablet .m-more:active, .ff-tablet .qat button:active { background: rgba(255, 255, 255, 0.2); }
 .t-tabs { height: 46px; align-items: stretch; overflow-x: auto; scrollbar-width: none; padding: 0 6px; }
 .t-tabs::-webkit-scrollbar { display: none; }
@@ -2495,22 +2500,22 @@ html[data-ff='phone'] body, html[data-ff='tablet'] body { overscroll-behavior: n
 
 /* --- điện thoại / màn ngoài máy gập --- */
 /* thanh tài liệu đang mở trên di động (góp ý 18/12/2026): nằm dưới thanh thông báo, nút đóng luôn hiện, đủ lớn để chạm, vuốt ngang */
-html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 44px; padding: calc(4px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; }
+html[data-ff='phone'] .doc-tabs, html[data-ff='tablet'] .doc-tabs { height: auto; min-height: 32px; padding: calc(2px + env(safe-area-inset-top)) 6px 0 calc(6px + env(safe-area-inset-left)); overflow-x: auto; scrollbar-width: none; }
 html[data-ff] .doc-tabs::-webkit-scrollbar { display: none; }
-html[data-ff='phone'] .doc-tab, html[data-ff='tablet'] .doc-tab { flex: none; height: 40px; font-size: 14px; max-width: 240px; padding: 0 2px 0 12px; }
+html[data-ff='phone'] .doc-tab, html[data-ff='tablet'] .doc-tab { flex: none; height: 30px; font-size: 14px; max-width: 240px; padding: 0 2px 0 12px; }
 html[data-ff='phone'] .doc-tab { max-width: 170px; }
-html[data-ff='phone'] .dt-x, html[data-ff='tablet'] .dt-x { opacity: 1; width: 36px; height: 36px; border-radius: 18px; }
+html[data-ff='phone'] .dt-x, html[data-ff='tablet'] .dt-x { opacity: 1; width: 36px; height: 30px; border-radius: 15px; }
 html[data-ff='phone'] .dt-x svg, html[data-ff='tablet'] .dt-x svg { width: 16px; height: 16px; }
-html[data-ff='phone'] .doc-add, html[data-ff='tablet'] .doc-add { flex: none; width: 40px; height: 40px; }
-html[data-ff='phone'] .doc-mode { display: none; }
-.ff-phone .titlebar { height: 48px; gap: 2px; padding: 0 4px; }
+html[data-ff='phone'] .doc-add, html[data-ff='tablet'] .doc-add { flex: none; width: 40px; height: 30px; margin-bottom: 0; }
+html[data-ff='phone'] .doc-mode, html[data-ff='tablet'] .doc-mode { display: none; }
+.ff-phone .titlebar { height: 34px; gap: 2px; padding: 0 4px; }
 .ff-phone .qat .autosave, .ff-phone .cmd-search, .ff-phone .theme-btn { display: none; }
-.ff-phone .qat button { width: 40px; height: 40px; }
+.ff-phone .qat button { width: 40px; height: 34px; }
 .ff-phone .doc-title { order: 1; text-align: left; font-size: 15px; padding: 0 4px; }
 .ff-phone .doc-title .title-note, .ff-phone .doc-title .save-state, .ff-phone .doc-title .app-name { display: none; }
 .ff-phone .qat { order: 2; }
 .ff-phone .m-more { order: 3; }
-.m-back, .m-more { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; color: inherit; flex: none; }
+.m-back, .m-more { width: 40px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: inherit; flex: none; }
 .m-back:active, .m-more:active, .ff-phone .qat button:active { background: rgba(255, 255, 255, 0.2); }
 .ff-phone .statusbar { display: none; }
 .ff-phone .workspace { position: relative; }

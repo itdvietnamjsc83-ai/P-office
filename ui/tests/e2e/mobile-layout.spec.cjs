@@ -81,6 +81,8 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
 
   step('Nút thu phóng nổi chỉ phóng nội dung, giao diện app đứng yên');
   const tbH = await page.locator('.titlebar').evaluate((e) => e.getBoundingClientRect().height);
+  const topH = tbH + await page.locator('.doc-tabs').evaluate((e) => e.getBoundingClientRect().height);
+  expect.ok(topH <= 70, 'thanh thẻ tệp + thanh tiêu đề thu gọn (góp ý 26/12): ' + topH);
   const pw0 = await page.locator('.body-sec').first().evaluate((e) => e.getBoundingClientRect().width);
   expect.ok((await page.locator('.z-pill').innerText()).includes('Tài liệu'), 'nút có nhãn Tài liệu');
   await page.locator('.z-pill button[aria-label="Thu nhỏ tài liệu"]').click();

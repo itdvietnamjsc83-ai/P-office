@@ -7129,7 +7129,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           </div>
         )}
         {focusMode && view !== 'read' && (
-          <div className="read-bar"><b>Chế độ tập trung</b><span className="muted">Chỉ còn trang soạn thảo</span><button onClick={() => setFocusMode(false)}><X size={14} /> Thoát</button></div>
+          <div className="read-bar focus-bar"><b>Chế độ tập trung</b><span className="muted">Chỉ còn trang soạn thảo</span><button onClick={() => setFocusMode(false)}><X size={14} /> Thoát</button></div>
         )}
       </Shell>
       {fprot.dialogs}
