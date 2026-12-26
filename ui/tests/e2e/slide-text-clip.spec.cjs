@@ -1,7 +1,8 @@
 /* 26/12/2026 – đang gõ chữ trên trang chiếu: Cắt/Sao chép/Dán của thanh lệnh tác động lên chữ đang chọn, không cắt mất trang chiếu,
    không dán thành khung mới; không gõ chữ thì vẫn chép cả trang như cũ. */
 module.exports = async ({ page, browser, baseURL, expect, step }) => {
-  void page; const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage();
+  void page; const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }); if (browser.browserType().name() === 'chromium') await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }); // WebKit không có quyền này
+  const p = await ctx.newPage();
   await p.goto(baseURL + '#slide'); await p.waitForSelector('.slide-stage .sl-ph'); await p.waitForTimeout(700);
   const st = () => p.evaluate(() => ({ n: document.querySelectorAll('.thumbs .thumb').length, sh: document.querySelectorAll('.slide-stage .sl-shape').length, t: document.querySelector('.slide-stage .sl-ph').innerText.replace(/\u00a0/g, ' ').replace(/ +/g, ' ').trim() }));
   const cmd = async (t) => { await p.locator(`.ribbon button[title^="${t}"]`).first().click(); await p.waitForTimeout(500); };
