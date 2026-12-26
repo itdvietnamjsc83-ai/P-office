@@ -15,8 +15,7 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   await open('#sheet', 'td[data-a="A1"]'); await p.click('.namebox'); await p.keyboard.type('H30'); await p.keyboard.press('Enter');
   await p.keyboard.type('mot hai ba'); await p.keyboard.press('F2'); await back(3);
   await cmd('Cắt'); expect.equal(await val(), 'mot hai'); await cmd('Dán'); expect.equal(await val(), 'mot hai ba');
-  await p.keyboard.press('Enter'); await p.waitForTimeout(300);
-  expect.equal(await p.locator('td[data-a="H30"]').innerText(), 'mot hai ba', await p.evaluate(() => JSON.stringify({ o: document.activeElement.outerHTML.slice(0, 200), nm: document.querySelector('.namebox').value, h: document.querySelector('td[data-a="H30"]').outerHTML, tds: [...document.querySelectorAll('td[data-a]')].filter((t) => t.textContent).slice(0, 20).map((t) => t.dataset.a + '=' + t.textContent) })));
+  await p.keyboard.press('Enter'); expect.equal(await p.locator('td[data-a="H30"]').innerText(), 'mot hai ba');
   step('Sheet: thanh công thức; không sửa ô thì vẫn chép cả ô');
   await p.keyboard.press('ArrowUp'); await p.locator('.formula-bar textarea, .formula-bar input:not(.namebox)').first().click(); await p.keyboard.press('End'); await back(3);
   await cmd('Sao chép'); await p.keyboard.press('End'); await cmd('Dán'); expect.equal(await val(), 'mot hai ba ba'); await p.keyboard.press('Enter');
