@@ -9,7 +9,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.goto(baseURL);
   const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]);
   await ch.setFiles(f);
-  await page.waitForSelector('.cells td[data-a="A1"]'); await page.waitForTimeout(500);
+  await page.waitForSelector('.cells td[data-a="A1"]'); await page.waitForSelector('.work-loading', { state: 'detached' }); await page.waitForTimeout(500);
   const SC = '.doc-host:not([hidden]) .sheet-scroll:not(.pane)';
   const scroll = async (l, t) => { await page.evaluate(([s, l, t]) => { const e = document.querySelector(s); e.scrollLeft = l; e.scrollTop = t; }, [SC, l, t]); await page.waitForTimeout(250); };
   const rect = (a) => page.$eval(`${SC} td[data-a="${a}"]`, (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
