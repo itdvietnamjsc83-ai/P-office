@@ -12,7 +12,11 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   const val = () => p.evaluate(() => document.activeElement.value);
 
   step('Sheet: ô đang sửa');
-  await open('#sheet', 'td[data-a="A1"]'); await p.click('.namebox'); await p.keyboard.type('H30'); await p.keyboard.press('Enter');
+  await open('#sheet', 'td[data-a="A1"]'); 
+  await p.evaluate(() => { window.__l = []; for (const t of ['mousedown', 'focusin', 'focusout', 'mouseup', 'click', 'keydown', 'input', 'select']) window.addEventListener(t, (e) => { const n = document.querySelector('.namebox'); window.__l.push([t, e.key ?? '', e.target.className?.slice?.(0, 12), document.activeElement?.className?.slice?.(0, 12), n.value, n.selectionStart, n.selectionEnd].join(',')); }); });
+  await p.click('.namebox'); await p.keyboard.type('H30'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  expect.equal(await p.locator('.namebox').inputValue(), 'H30', await p.evaluate(() => window.__l.join(' | ')));
+ 
   await p.keyboard.type('mot hai ba'); await p.keyboard.press('F2'); await back(3);
   await cmd('Cắt'); expect.equal(await val(), 'mot hai'); await cmd('Dán'); expect.equal(await val(), 'mot hai ba');
   await p.keyboard.press('Enter'); expect.equal(await p.locator('td[data-a="H30"]').innerText(), 'mot hai ba');
