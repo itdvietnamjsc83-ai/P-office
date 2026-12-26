@@ -221,5 +221,26 @@ module.exports = async ({ page, browser, baseURL, expect, step, out, fixtures })
   });
   expect.ok(bnd.n > 10, 'có vạch ranh giới: ' + bnd.n);
   expect.equal(bnd.bad.length, 0, 'vạch tràn lề: ' + bnd.bad.slice(0, 3).join(' | '));
+  step('Vạch trên trang ngang dài hết vùng chữ trang ngang, trang dọc hết vùng chữ trang dọc – cả khi chèn thêm trang ở đầu (góp ý 26/12)');
+  /** so từng vạch với khung đầu trang (.bounds.hfb) của chính trang đó: hai mép phải trùng */
+  const exact = () => page.evaluate(() => {
+    const sh = [...document.querySelectorAll('.writer-scroll .body-sec > .sheet')], bad = []; let land = 0, port = 0;
+    for (const e of document.querySelectorAll('.body-flow > .bnd-ovl > i')) {
+      const l = e.getBoundingClientRect(), k = sh.findIndex((q) => { const r = q.getBoundingClientRect(); return l.top >= r.top && l.top <= r.bottom; });
+      if (k < 0) continue;
+      const h = sh[k].querySelector('.bounds.hfb').getBoundingClientRect(), wide = sh[k].offsetWidth > sh[k].offsetHeight;
+      if (wide) land++; else port++;
+      if (Math.abs(l.left - h.left) > 1.5 || Math.abs(l.right - h.right) > 1.5) bad.push(`trang ${k + 1} ${wide ? 'ngang' : 'dọc'}: lệch ${Math.round(l.left - h.left)}/${Math.round(l.right - h.right)}`);
+    }
+    return { land, port, bad };
+  });
+  const okExact = async (who) => { const x = await exact(); expect.ok(x.land > 0 && x.port > 0, `${who}: có vạch ở trang ngang ${x.land}, trang dọc ${x.port}`); expect.equal(x.bad.length, 0, `${who}: ${x.bad.slice(0, 3).join(' | ')}`); };
+  await okExact('sau khi mở');
+  const nPg = (await pages()).length;
+  await page.click('.body-ed > p'); await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Control+Enter'); await page.keyboard.press('Control+Enter');
+  await W.settle(page, 800);
+  expect.ok((await pages()).length > nPg, 'đã thêm trang ở đầu');
+  await okExact('sau khi thêm trang');
   expect.deepEqual(errs, [], 'không lỗi giao diện');
 };
