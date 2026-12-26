@@ -1,5 +1,6 @@
 import { useFontList } from '../shell/fonts';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
+import { readClipboard } from '../shell/clipboard';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -611,13 +612,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const at = ae?.isContentEditable && ae.closest('.slide-stage .slide') && sl?.rangeCount && ae.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : null;
     const into = fieldPaste();
     try {
-      const files: File[] = []; let text = '', html = '';
-      for (const it of await navigator.clipboard.read()) {
-        const im = it.types.find((t) => t.startsWith('image/')); if (im) files.push(new File([await it.getType(im)], 'Ảnh dán.png', { type: im }));
-        else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
-        if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
-      }
-      if (into) { into(text); return; }
+      const c = await readClipboard(), { files, html } = c, text = files.length ? '' : c.text; // có ảnh thì dán ảnh
+      if (into) { into(c.text); return; }
       const clipSame = CLIP.data && CLIP.mark !== null && text.replace(/\r\n/g, '\n') === CLIP.mark;
       if (at && ae?.isConnected && ae.contains(at.startContainer) && !files.length && text && !clipSame) {
         ae.focus(); const g = window.getSelection()!; g.removeAllRanges(); g.addRange(at); document.execCommand('insertText', false, text.replace(/\r\n/g, '\n')); return;

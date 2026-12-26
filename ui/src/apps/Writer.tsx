@@ -1,5 +1,6 @@
 import { ViewKeep } from './writer/view-keep';
 import { pasteInTx, txOf } from './writer/box-clip';
+import { readClipboard } from '../shell/clipboard';
 import { ReadPager } from './writer/read-pager';
 import { setUserName, useDocProps, userName } from '../shell/docprops';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
@@ -1748,10 +1749,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const pasteFromClipboard = async (m: PasteMode | null) => {
     restore();
     try {
-      const data: PasteData = { own: '', html: '', text: '' };
-      if (navigator.clipboard?.read) {
-        for (const it of await navigator.clipboard.read()) for (const [k, ty] of [['html', 'text/html'], ['text', 'text/plain']] as const) if (it.types.includes(ty)) data[k] = await (await it.getType(ty)).text();
-      } else data.text = await navigator.clipboard.readText();
+      const c = await readClipboard(), data: PasteData = { own: '', html: c.html, text: c.text };
       if (lastOwn.current && lastOwn.current.text.replace(/\r/g, '') === data.text.replace(/\r/g, '')) data.own = lastOwn.current.own;
       if (!data.html && !data.text) { notify('Bộ nhớ tạm không có chữ để dán. Ảnh: bấm vào trang rồi nhấn Ctrl+V.'); return; }
       pasteAs(data, m);
