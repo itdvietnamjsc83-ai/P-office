@@ -113,6 +113,7 @@ import { buildTable, replaceBlocks, tableToText, rememberSep, type Sep } from '.
 import { HF_TOK, MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, hfFields, mergeHf, mergedHtml, mfHtml, mfOfTok, mfTok, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
+import { syncNumMark } from './writer/num-mark';
 import { rangeIs, styleRange, toggleRange, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
@@ -2414,7 +2415,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const state = () => (kind ? rangeIs(window.getSelection()!.getRangeAt(0), kind) : document.queryCommandState(cmd));
         if (kind || flag) eachCell(cells, () => { if (!state()) all = false; });
         eachCell(cells, () => {
-          if (kind) reselect(toggleRange(window.getSelection()!.getRangeAt(0), kind, !all));
+          if (kind) reselect(toggleRange(window.getSelection()!.getRangeAt(0), kind, !all), [kind === 'bold' ? 'font-weight' : 'font-style']);
           else if (flag) { if (state() === all) runCmd(cmd, val); }
           else if (!fastRun(cmd, val)) runCmd(cmd, val);
         }, flag && cmd.startsWith('insert'));
@@ -2458,7 +2459,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     else if ((cmd === 'hiliteColor' || cmd === 'backColor') && val) res = styleRange(r, { 'background-color': /^(transparent|none)$/i.test(val) ? 'transparent' : val });
     else if (cmd === 'bold' || cmd === 'italic') res = toggleRange(r, cmd);
     else return false;
-    reselect(res);
+    reselect(res, [cmd === 'bold' ? 'font-weight' : cmd === 'italic' ? 'font-style' : cmd === 'foreColor' ? 'color' : '']);
     return true;
   };
   /** Chọn tất cả (Ctrl+A) như Word: con trỏ trong hộp văn bản → cả chữ của hộp; còn lại → cả thân bài. Không dùng selectAll của
@@ -2490,8 +2491,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
     refresh();
   };
-  const reselect = (res: StyleResult | null) => {
+  /** props: thuộc tính chữ vừa đổi – số/dấu của đoạn được chọn trọn đổi theo (num-mark.ts) */
+  const reselect = (res: StyleResult | null, props: string[] = []) => {
     if (!res?.range) return;
+    syncNumMark(res.range, props);
     const s = window.getSelection(); if (!s) return;
     s.removeAllRanges(); s.addRange(res.range); savedRange.current = res.range.cloneRange();
   };
@@ -2556,7 +2559,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const root = editorOf(window.getSelection()?.anchorNode ?? null);
     if (!root) return notify('Hãy chọn đoạn chữ.');
     const s0 = window.getSelection()!;
-    if (s0.rangeCount && !s0.isCollapsed) { reselect(styleRange(s0.getRangeAt(0), css as Record<string, string>, cls)); return; }
+    if (s0.rangeCount && !s0.isCollapsed) { reselect(styleRange(s0.getRangeAt(0), css as Record<string, string>, cls), Object.keys(css).map((k) => k.replace(/[A-Z]/g, (x) => '-' + x.toLowerCase()))); return; }
     document.execCommand('fontName', false, 'pofmark');
     root.querySelectorAll<HTMLElement>('[style*="pofmark"], font[face="pofmark"]').forEach((el) => {
       if (el.tagName === 'FONT') {
@@ -3077,7 +3080,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const remember = (run: () => void) => { repeatRef.current = run; run(); };
   const ptOf = (el: HTMLElement) => pxToPt(parseFloat(getComputedStyle(el).fontSize) || 16);
   const sizeBy = (f: (pt: number) => number) => remember(() => charCmd(
-    (els) => { const v = els.map((e) => f(ptOf(e))); els.forEach((e, i) => { e.style.fontSize = v[i] + 'pt'; }); },
+    (els) => { const v = els.map((e) => f(ptOf(e))); els.forEach((e, i) => { e.style.fontSize = v[i] + 'pt'; }); if (els.length) { const r = document.createRange(); r.setStartBefore(els[0]); r.setEndAfter(els[els.length - 1]); syncNumMark(r, ['font-size']); } },
     (s) => { typingSpan(s, { fontSize: f(ptOf(caretEl(s))) + 'pt' }); },
   ));
   const growFont = (dir: 1 | -1) => sizeBy((pt) => nextFontSize(pt, dir));

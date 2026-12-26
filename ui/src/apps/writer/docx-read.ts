@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { numMarkOf } from './num-mark';
 import { takeCover, coverFromHtml } from './cover';
 import { altHtml } from './alt';
 import { svgAttr } from './gfx';
@@ -1319,6 +1320,19 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const dc = i === 0 ? c.dropCap : undefined;
     if (dc && inner) { c.dropCap = undefined; inner = dc.html + inner; info.cls.push('dropcap'); info.attrs['data-dc'] = dc.id; info.attrs['data-dct'] = dc.t; if (dc.lines !== 3) info.css['--dcl'] = String(dc.lines); }
     if (c.runIn && parts.length === 1) { inner = c.runIn + inner; c.runIn = undefined; piece = undefined; }
+    // định dạng riêng của số/dấu đầu đoạn: cấp danh sách, rồi dấu đoạn (num-mark.ts)
+    {
+      const sn = info.numId === undefined && info.attrs['data-nonum'] === undefined && info.style ? c.styleNums.get(info.style) : undefined;
+      const nid = info.numId ?? sn?.numId, lr = nid !== undefined ? c.nums.get(nid)?.[info.numId !== undefined ? info.ilvl : +(info.attrs['data-nlvl'] ?? sn!.ilvl)]?.rPr ?? null : null;
+      if (nid !== undefined && c.nums.has(nid)) {
+        const hl = /^h[1-3]$/.test(info.tag) ? +info.tag[1] : +(info.attrs['data-outline'] ?? 0);
+        const own = info.numId !== undefined && !(hl && headListOk(c, info.numId, hl, info.ilvl)); // số theo kiểu/theo đề mục: phần của cấp đã nằm trong kiểu đánh số
+        const v = (n: string) => { const l = kid(lr, n); return l ? (own ? l : null) : kid(mark, n); };
+        const b = v('b'), it = v('i'), z = atn(v('sz'), 'val'), col = at(v('color'), 'val'), u = at(v('u'), 'val');
+        const nm = numMarkOf({ ...(b ? { b: onOff(b) !== false ? '700' : '400' } : {}), ...(it ? { i: onOff(it) !== false ? 'italic' : 'normal' } : {}), ...(z ? { z: z / 2 + 'pt' } : {}), ...(col && /^[0-9a-f]{6}$/i.test(col) ? { c: '#' + col } : {}), ...(u ? { u: u === 'none' ? 'none' : 'underline' } : {}) });
+        if (nm) { info.attrs['data-nmk'] = nm.attr; Object.assign(info.css, nm.css); }
+      }
+    }
     // ảnh/đối tượng khối đứng một mình trong đoạn: giữ nguyên đoạn
     if (piece) info.attrs['data-ox'] = piece();
     b.para({ ...info, css: { ...info.css }, attrs: { ...info.attrs } }, pr.open && inner ? pr.open + inner + pr.close : inner);
