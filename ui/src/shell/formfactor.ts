@@ -315,10 +315,16 @@ const X_SEL = '.tt-colresize, .tt-colsel, .pb-line.col, .pb-edge.l, .pb-edge.r';
 const HOLD_SEL = '.tt-rowresize, .tt-rowsel, .pb-line.row, .pb-edge.t, .pb-edge.b';
 const TOUCH_DRAG_SEL = [SLIDE_SEL, FREE_SEL, X_SEL, HOLD_SEL].join(', ');
 const HOLD_MS = 280;
+/** Chế độ máy tính trên Android (DeX): bàn di chuột – kể cả điện thoại làm bàn di chuột – tới trang dưới dạng CHẠM, không phải chuột, nên kéo chỉ
+ *  làm cuộn. Kéo từ một ô, tiêu đề cột/hàng, ô vuông điền của Sheet = chọn/điền như chuột. Vỏ báo nguồn (PoAndroid.fromPad): bàn di chuột → kéo là chọn
+ *  ngay, chữ cũng bôi đen được; ngón tay trên màn hình → giữ một nhịp rồi kéo mới là chọn, vuốt vẫn cuộn. */
+const DESK_CELL = '.grid td, .grid th, .grid .fill-handle, .grid .col-rsz, .grid .row-rsz';
+const deskTouch = () => isMobileApp() && currentFormFactor() === 'desktop';
+const fromPad = () => { try { return !!androidBridge()?.fromPad?.(); } catch { return false; } };
 /** tay nắm nhỏ (8–14 px): ngón đặt gần (tính tới mép tay nắm) là bắt được, kể cả khi điểm chạm nằm ngoài đối tượng */
 const NEAR: [string, number][] = [['.obj-box .obj-h.br, .obj-box .obj-rot, .tt-size, .sh-pic.on .handle, .slicer .handle', 16], ['.rm, .rm-tcol, .rm-edge, .split-bar', 9]];
 export function installTouchDrag() {
-  type St = { el: Element; x: number; y: number; id: number; on: boolean; t: number; how: 'free' | 'x' | 'hold' };
+  type St = { el: Element; x: number; y: number; id: number; on: boolean; t: number; how: 'free' | 'x' | 'hold'; /** ô dưới con trỏ (sinh mouseenter) */ over?: Element | null; /** chữ: chỗ bắt đầu bôi đen */ text?: Range | null; desk?: boolean; menu?: boolean };
   let st: St | null = null;
   const fire = (type: string, target: EventTarget, x: number, y: number, buttons: number) =>
     target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons }));
@@ -338,8 +344,16 @@ export function installTouchDrag() {
   };
   const start = (e: TouchEvent) => {
     st = null;
-    if (e.touches.length !== 1 || currentFormFactor() === 'desktop') return;
+    const desk = deskTouch();
+    if (e.touches.length !== 1 || (currentFormFactor() === 'desktop' && !desk)) return;
     const tg = e.target as Element | null;
+    if (desk && tg && !tg.closest(TOUCH_DRAG_SEL) && !tg.closest('.doc-host[hidden], input, textarea, select, button, [role="menu"]')) {
+      const t = e.touches[0], pad = fromPad(), base = { x: t.clientX, y: t.clientY, id: t.identifier, on: false, t: Date.now(), desk: true, over: tg };
+      const cell = tg.closest(DESK_CELL), txt = cell || !pad ? null : tg.closest('[contenteditable="true"]');
+      if (cell) st = { ...base, el: tg, how: pad ? 'free' : 'hold' };
+      else if (txt) st = { ...base, el: tg, how: 'free', text: caretAt(t.clientX, t.clientY) };
+      return;
+    }
     const near = tg?.closest?.('.slide') ? null : nearHandle(tg, e.touches[0].clientX, e.touches[0].clientY);
     const el = near ?? tg?.closest?.(TOUCH_DRAG_SEL);
     if (!el || el.closest('.doc-host[hidden]') || (el.matches('.dlg-head') && tg?.closest('button, input, select, textarea, a'))) return;
@@ -357,7 +371,7 @@ export function installTouchDrag() {
         if (d < best) { best = d; pick = h; }
       }
     }
-    st = { el: pick, x: t.clientX, y: t.clientY, id: t.identifier, on: false, t: Date.now(), how: pick.matches(X_SEL) ? 'x' : pick.matches(HOLD_SEL) ? 'hold' : 'free' };
+    st = { el: pick, x: t.clientX, y: t.clientY, id: t.identifier, on: false, t: Date.now(), how: pick.matches(X_SEL) ? 'x' : pick.matches(HOLD_SEL) ? 'hold' : 'free', desk };
   };
   const touchOf = (e: TouchEvent) => st && Array.from(e.changedTouches).find((k) => k.identifier === st!.id);
   const move = (e: TouchEvent) => {
@@ -370,15 +384,34 @@ export function installTouchDrag() {
       st.on = true; fire('mousedown', st.el, st.x, st.y, 1);
     }
     if (e.cancelable) e.preventDefault(); // không cuộn trang khi đang kéo hình
-    fire('mousemove', at(t.clientX, t.clientY), t.clientX, t.clientY, 1);
+    const now = at(t.clientX, t.clientY);
+    if (st.over && now instanceof Element && now !== st.over) { // mouseenter/mouseleave của React tính từ cặp mouseout + mouseover
+      const o = st.over; st.over = now;
+      const ev = (type: string, el: Element, rel: Element) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: t.clientX, clientY: t.clientY, buttons: 1, relatedTarget: rel }));
+      if (o.isConnected) ev('mouseout', o, now);
+      ev('mouseover', now, o);
+    }
+    fire('mousemove', now, t.clientX, t.clientY, 1);
+    if (st.text) {
+      const r = caretAt(t.clientX, t.clientY), s = window.getSelection();
+      if (r && s && st.text.startContainer.isConnected) s.setBaseAndExtent(st.text.startContainer, st.text.startOffset, r.startContainer, r.startOffset);
+    }
   };
   const end = (e: TouchEvent) => {
     const t = touchOf(e); if (!st || !t) return;
     if (st.on) { if (e.cancelable) e.preventDefault(); fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); }
+    else if (st.desk && !st.text && e.type === 'touchend' && (st.menu || Date.now() - st.t > 600)) { // giữ mà không kéo: mở menu chuột phải lúc nhấc
+      if (e.cancelable) e.preventDefault();
+      const { el, x, y } = st; st = null; el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 2 }));
+    }
     st = null;
   };
   // chạm giữ đủ lâu thì menu ngữ cảnh mở ra: không kéo nữa
-  const ctx = () => { if (st && !st.on) st = null; };
+  // (DeX: giữ rồi mới kéo là cách chọn nhiều ô → hoãn menu tới khi nhấc tay)
+  const ctx = (e: MouseEvent) => {
+    if (st?.desk && !st.text) { if (!st.on) st.menu = true; e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (st && !st.on) st = null;
+  };
   window.addEventListener('contextmenu', ctx, true);
   document.addEventListener('touchstart', start, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });

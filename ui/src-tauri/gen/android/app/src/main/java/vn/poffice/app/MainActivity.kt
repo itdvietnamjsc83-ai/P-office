@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.Base64
 import android.view.Display
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.os.Bundle
 import android.print.PrintAttributes
 import android.view.ActionMode
@@ -34,6 +36,7 @@ class MainActivity : TauriActivity() {
   private var appWebView: WebView? = null
   private var printView: WebView? = null
   @Volatile private var pendingUri: String? = null
+  @Volatile private var padTouch = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -69,6 +72,15 @@ class MainActivity : TauriActivity() {
       (chạm giữ), chạm đúp chỉ bôi đen – tránh hai menu chồng lên nhau (góp ý 18/12/2026). Tay cầm kéo vùng chọn vẫn giữ. */
   override fun onWindowStartingActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
     if (type == ActionMode.TYPE_FLOATING) null else super.onWindowStartingActionMode(callback, type)
+
+  /** Bàn di chuột (kể cả điện thoại làm bàn di chuột trong DeX) gửi sự kiện nguồn chuột nhưng WebView đưa vào trang dưới dạng chạm:
+      nhớ nguồn để giao diện biết kéo là chọn chứ không phải cuộn (formfactor.ts installTouchDrag) */
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      padTouch = ev.isFromSource(InputDevice.SOURCE_MOUSE) || ev.isFromSource(InputDevice.SOURCE_TOUCHPAD)
+    }
+    return super.dispatchTouchEvent(ev)
+  }
 
   /** Samsung DeX, màn hình ngoài qua Type-C, chế độ máy tính của Android: giao diện dùng bố cục bản Windows/Mac (góp ý 18/12/2026) */
   private fun deskMode(): Boolean {
@@ -109,6 +121,9 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun isDesktopMode(): Boolean = deskMode()
+
+    @JavascriptInterface
+    fun fromPad(): Boolean = padTouch
 
     /** Mật độ của màn hình đang hiện ứng dụng. Cắm DeX khi đang mở tệp, WebView vẫn giữ mật độ cũ → giao diện tự bù. */
     @JavascriptInterface
