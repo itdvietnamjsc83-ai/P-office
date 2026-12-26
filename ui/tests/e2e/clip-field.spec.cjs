@@ -12,7 +12,10 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   const val = () => p.evaluate(() => document.activeElement.value);
 
   step('Sheet: ô đang sửa');
-  await open('#sheet', 'td[data-a="A1"]'); await p.click('.namebox'); await p.keyboard.type('H30'); await p.keyboard.press('Enter');
+  await open('#sheet', 'td[data-a="A1"]'); 
+  await p.click('.namebox'); await p.keyboard.type('H30'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  expect.equal(await p.locator('.namebox').inputValue(), 'H30');
+ 
   await p.keyboard.type('mot hai ba'); await p.keyboard.press('F2'); await back(3);
   await cmd('Cắt'); expect.equal(await val(), 'mot hai'); await cmd('Dán'); expect.equal(await val(), 'mot hai ba');
   await p.keyboard.press('Enter'); expect.equal(await p.locator('td[data-a="H30"]').innerText(), 'mot hai ba');
@@ -37,7 +40,7 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   const tx = () => p.evaluate(() => { const l = [...document.querySelectorAll('.body-ed .wsh-tx')]; return { n: l.length, t: [...l[0].querySelectorAll('[data-b]')].map((x) => x.textContent.replace(/[\u200b\u00a0]/g, (c) => (c === '\u200b' ? '' : ' '))) }; });
   const body = () => p.evaluate(() => [...document.querySelectorAll('.body-ed p')].map((x) => { const c = x.cloneNode(true); c.querySelectorAll('.wsh').forEach((e) => e.remove()); return c.textContent.replace(/\u200b/g, ''); }));
   for (const how of ['thanh lệnh', 'phím tắt']) {
-    const cut = () => (how === 'phím tắt' ? p.keyboard.press('Control+x').then(() => p.waitForTimeout(300)) : cmd('Cắt')), paste = () => (how === 'phím tắt' ? p.keyboard.press('Control+v').then(() => p.waitForTimeout(300)) : cmd('Dán'));
+    const cut = () => (how === 'phím tắt' ? p.keyboard.press('ControlOrMeta+x').then(() => p.waitForTimeout(300)) : cmd('Cắt')), paste = () => (how === 'phím tắt' ? p.keyboard.press('ControlOrMeta+v').then(() => p.waitForTimeout(300)) : cmd('Dán'));
     step('Writer: hộp văn bản, ' + how); await box(); const b0 = await body();
     await back(3); await cut(); expect.deepEqual(await tx(), { n: 1, t: ['mot hai'] }); await paste(); expect.deepEqual(await tx(), { n: 1, t: ['mot hai ba'] }, 'chỉ dán chữ, không sinh hộp mới');
     await p.keyboard.press('Enter'); await p.keyboard.type('bon'); await p.keyboard.press('Shift+ArrowUp'); await p.keyboard.press('Shift+Home');
@@ -49,11 +52,11 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   await cmd('Sao chép');
   await p.evaluate(() => { const x = document.querySelector('.body-ed .wsh-tx'), t = document.createTreeWalker(x, 4).nextNode(); x.focus(); const s = getSelection(), r = document.createRange(); r.setStart(t, 3); r.collapse(true); s.removeAllRanges(); s.addRange(r); });
   await cmd('Dán'); let t = await tx(); expect.equal(t.n, 1); expect.deepEqual(t.t, ['mot' + two[0].replace(/\u00a0/g, ' '), two[1] + ' hai ba']); expect.deepEqual(await body(), b1);
-  await p.keyboard.press('Control+z'); await p.waitForTimeout(300); expect.deepEqual((await tx()).t, ['mot hai ba']);
+  await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(300); expect.deepEqual((await tx()).t, ['mot hai ba']);
   step('Writer: chép hai đoạn trong hộp, dán ra thân bài');
-  await box(); await p.keyboard.press('Enter'); await p.keyboard.type('bon'); await p.keyboard.press('Control+a'); await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+  await box(); await p.keyboard.press('Enter'); await p.keyboard.type('bon'); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.press('ControlOrMeta+c'); await p.waitForTimeout(200);
   await p.evaluate(() => { const l = [...document.querySelectorAll('.body-ed > p')].filter((x) => x.textContent.length > 20 && !x.querySelector('.wsh'))[0]; const r = document.createRange(); r.selectNodeContents(l); r.collapse(false); document.querySelector('.body-ed').focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
-  await p.keyboard.press('Control+v'); await p.waitForTimeout(400); t = await tx(); expect.deepEqual(t, { n: 1, t: ['mot hai ba', 'bon'] }, 'hộp giữ nguyên, không có hộp mới');
+  await p.keyboard.press('ControlOrMeta+v'); await p.waitForTimeout(400); t = await tx(); expect.deepEqual(t, { n: 1, t: ['mot hai ba', 'bon'] }, 'hộp giữ nguyên, không có hộp mới');
   const b2 = await body(); expect.ok(b2.some((x) => x.endsWith('mot hai ba')) && b2.some((x) => x.startsWith('bon')), 'hai đoạn ở thân bài'); expect.equal(await p.locator('.body-ed > p > [data-b], .body-ed > [data-b]').count(), 0, 'thân bài không còn thẻ của hộp');
   await ctx.close();
 };

@@ -533,7 +533,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     if (fieldClip(cmd, notify)) return true; // ghi chú trang chiếu, ô nhập khác
     const ed = document.activeElement as HTMLElement | null, sl = window.getSelection();
     if (!ed?.isContentEditable || !ed.closest('.slide-stage .slide') || !sl || !ed.contains(sl.anchorNode)) return false;
-    if (!sl.isCollapsed) { document.execCommand(cmd); return true; }
+    // đặt lại vùng chọn: WebKit cắt từ chọn bằng bấm đúp thì nuốt luôn dấu cách, dán lại dính chữ
+    if (!sl.isCollapsed) { const r = sl.getRangeAt(0).cloneRange(); sl.removeAllRanges(); sl.addRange(r); document.execCommand(cmd); return true; }
     if (selShapes.length) return false;
     notify('Chọn chữ trước rồi bấm lại lệnh.'); return true;
   };

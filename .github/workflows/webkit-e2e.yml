@@ -6,6 +6,10 @@ on:
   push:
     branches: ['claude/**', main]
   workflow_dispatch:
+    inputs:
+      only:
+        description: Tên kịch bản, cách nhau dấu cách (trống = tất cả)
+        default: ''
 
 permissions:
   contents: read
@@ -34,7 +38,8 @@ jobs:
       - name: Toàn bộ kịch bản giao diện trên WebKit
         env:
           PW_BROWSER: webkit
-        run: node tests/e2e/run.cjs
+          ONLY: ${{ inputs.only }}
+        run: node tests/e2e/run.cjs $ONLY
       - name: Lưu ảnh lỗi
         if: always()
         uses: actions/upload-artifact@v4

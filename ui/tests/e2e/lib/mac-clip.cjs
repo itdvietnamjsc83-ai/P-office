@@ -20,6 +20,8 @@ const stub = () => {
   window.addEventListener('copy', rec, true); window.addEventListener('cut', rec, true);
   const set = DataTransfer.prototype.setData;
   DataTransfer.prototype.setData = function (t, v) { if (/^(copy|cut)$/.test(window.event?.type ?? '')) { if (t === 'text/plain') clip.text = v; if (t === 'text/html') clip.html = v; } return set.call(this, t, v); };
+  const wt = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+  if (wt) navigator.clipboard.writeText = async (v) => { clip.text = v; clip.html = ''; return wt(v).catch(() => undefined); };
   const w = navigator.clipboard?.write?.bind(navigator.clipboard);
   if (w) navigator.clipboard.write = async (items) => { for (const it of items) for (const [k, t] of [['html', 'text/html'], ['text', 'text/plain']]) clip[k] = it.types.includes(t) ? await (await it.getType(t)).text() : ''; return w(items).catch(() => undefined); };
 };
