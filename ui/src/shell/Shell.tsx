@@ -533,6 +533,7 @@ export function Shell(p: ShellProps) {
                 {t.label}
               </button>
             ))}
+            <button className="tab info" onMouseDown={(e) => e.preventDefault()} onClick={showAbout}><Info size={15} strokeWidth={1.6} />Thông tin phần mềm</button>
           </nav>
           <div className="t-bar" ref={tbarRef}>
             <TouchRow tab={tab} moreOn={more || half} onMore={() => { if (!half) setMore((m) => !m); }} />
@@ -565,6 +566,9 @@ export function Shell(p: ShellProps) {
                 {keytips && <i className="keytip">{t.keytip}</i>}
               </button>
             ))}
+            <button className="tab-info" title="Thông tin phần mềm: phiên bản, thành phần, nhà phát triển" aria-label="Thông tin phần mềm" onMouseDown={(e) => e.preventDefault()} onClick={showAbout}>
+              <Info size={15} strokeWidth={1.6} /><span>Thông tin phần mềm</span>
+            </button>
             <div className="tb-in tb-mid">{tbTitle}</div>
             <div className="tb-in tb-search">{tbSearch}</div>
             <div className="tab-actions">
@@ -771,7 +775,7 @@ function Backstage(props: {
           <Settings size={16} /> Tùy chọn
         </button>
         <button onClick={showAbout}>
-          <Info size={16} /> Giới thiệu
+          <Info size={16} /> Thông tin phần mềm
         </button>
       </aside>
       <section className="bs-main">
@@ -1059,6 +1063,7 @@ function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => v
               {t.label}
             </button>
           ))}
+          <button className="m-tab info" onMouseDown={(e) => e.preventDefault()} onClick={showAbout}><Info size={15} strokeWidth={1.6} />Thông tin phần mềm</button>
         </nav>
         {props.tail}
       </div>

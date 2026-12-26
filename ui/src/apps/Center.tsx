@@ -134,8 +134,8 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
             </tbody>
           </table>
         )}
-        <DevInfo />
       </main>
+      <DevInfo bar />
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

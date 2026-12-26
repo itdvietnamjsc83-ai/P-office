@@ -1,4 +1,4 @@
-/* 26/12/2026 – Thông tin nhà phát triển, logo ITD trên điện thoại, màn trong máy gập, DeX: Trang chủ và Tệp › Giới thiệu; liên kết mở ứng dụng ngoài,
+/* 26/12/2026 – Thông tin nhà phát triển, logo ITD trên điện thoại, màn trong máy gập, DeX: thanh dưới Trang chủ, nút sau thẻ Xem và Tệp › Thông tin phần mềm; liên kết mở ứng dụng ngoài,
    máy thiếu ứng dụng nhận thì báo chứ không thay giao diện. */
 module.exports = async ({ page, baseURL, expect, step }) => {
   await page.addInitScript(() => {
@@ -9,18 +9,22 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     window.__TAURI__ = { core: { invoke: async (k) => (/take_pending/.test(k) ? [] : null) }, opener: { openUrl: async (u) => { window.__urls.push(u); if (window.__noApp) throw 'No Activity found'; } }, dialog: {}, event: { listen: async () => () => {} }, window: { getCurrentWindow: () => any }, webview: { getCurrentWebview: () => any } };
   });
   for (const [ten, w, h] of [['điện thoại', 360, 780], ['màn ngoài', 344, 882], ['màn trong', 712, 829], ['DeX', 1920, 1000]]) {
-    step(ten + ': Trang chủ và Tệp › Giới thiệu đủ thông tin, không tràn');
+    step(ten + ': thanh dưới Trang chủ, nút cuối dải thẻ và mục trong Tệp đủ thông tin, không tràn');
     await page.setViewportSize({ width: w, height: h }); await page.goto('about:blank'); await page.goto(baseURL);
     const see = async (root) => {
       const el = page.locator(root + ' .dev-info'); await el.scrollIntoViewIfNeeded();
-      const r = await el.evaluate((e) => { const b = e.getBoundingClientRect(); return { img: e.querySelector('img').naturalWidth, over: e.scrollWidth - e.clientWidth, l: b.left, r: innerWidth - b.right, t: e.innerText, small: innerWidth < 1000 ? [...e.querySelectorAll('.dev-link')].filter((x) => x.getBoundingClientRect().height < 36).length : 0, dlg: (() => { const d = e.closest('.dlg'); if (!d) return true; const q = d.getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight + 1 && q.left >= 0 && q.right <= innerWidth + 1; })() }; });
+      const r = await el.evaluate((e) => { const b = e.getBoundingClientRect(); return { img: e.querySelector('img').naturalWidth, over: e.scrollWidth - e.clientWidth, l: b.left, r: innerWidth - b.right, t: e.innerText + [...e.querySelectorAll('.dev-link')].map((x) => x.getAttribute('aria-label')), small: innerWidth < 1000 ? [...e.querySelectorAll('.dev-link')].filter((x) => x.getBoundingClientRect().height < 36).length : 0, dlg: (() => { const d = e.closest('.dlg'); if (!d) return true; const q = d.getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight + 1 && q.left >= 0 && q.right <= innerWidth + 1; })() }; });
       expect.ok(r.img > 0 && r.over <= 0 && r.l >= 0 && r.r >= 0 && r.dlg && !r.small, ten + ' ' + root + JSON.stringify({ ...r, t: '' })); expect.ok(/ITD Việt Nam/.test(r.t) && /0988095867/.test(r.t));
     };
     await see('.po-center');
+    const bar = await page.locator('.dev-info.bar').evaluate((e) => ({ h: e.offsetHeight, gap: Math.round(e.closest('.po-center').parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom) }));
+    expect.ok(bar.gap === 0 && bar.h <= 84, ten + ': thanh thấp, sát đáy ' + JSON.stringify(bar));
+    await page.locator('.dev-info.bar .dev-app .btn').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
     expect.ok(await page.locator('.po-center .tpl').evaluateAll((l) => l.every((e) => e.getBoundingClientRect().width >= 120)), ten + ': mẫu tài liệu không bị bóp hẹp');
     await page.locator('.launch-writer').click(); await page.locator('.doc-host:not([hidden]) .body-ed').waitFor();
+    await page.locator('.doc-host:not([hidden]) :is(.tab-info, .tab.info, .m-tab.info)').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
     await page.getByText('Tệp', { exact: true }).filter({ visible: true }).first().click();
-    const b = page.locator('.bs-nav button', { hasText: 'Giới thiệu' }); await b.scrollIntoViewIfNeeded(); await b.click(); await see('.dlg');
+    const b = page.locator('.bs-nav button', { hasText: 'Thông tin phần mềm' }); await b.scrollIntoViewIfNeeded(); await b.click(); await see('.dlg');
   }
   step('liên kết gọi ứng dụng ngoài; thiếu ứng dụng thì báo');
   await page.locator('.dlg .dev-link').first().click(); expect.equal((await page.evaluate(() => window.__urls)).join(), 'https://zalo.me/0988095867');
