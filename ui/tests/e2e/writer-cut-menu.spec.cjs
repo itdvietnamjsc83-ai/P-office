@@ -11,10 +11,10 @@ module.exports = async ({ page, browser, baseURL, expect, step }) => {
   for (const how of ['menu chuột phải', 'thanh lệnh', 'Ctrl+X']) {
     step('Cắt bằng ' + how); const a = await pick(); await p.waitForTimeout(150);
     if (how === 'menu chuột phải') { await p.mouse.click(a.x, a.y, { button: 'right' }); await p.locator('[role=menu] >> text="Cắt"').first().click(); }
-    else if (how === 'thanh lệnh') await p.locator('.ribbon button[title^="Cắt"]').first().click(); else await p.keyboard.press('Control+x');
+    else if (how === 'thanh lệnh') await p.locator('.ribbon button[title^="Cắt"]').first().click(); else await p.keyboard.press('ControlOrMeta+x');
     await p.waitForTimeout(300); expect.equal(await txt(), a.all.slice(0, 4) + a.all.slice(12), how + ' phải xóa chữ');
-    await p.keyboard.press('Control+v'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' rồi dán');
-    await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' hoàn tác');
+    await p.keyboard.press('ControlOrMeta+v'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' rồi dán');
+    await p.keyboard.press('ControlOrMeta+z'); await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(300); expect.equal(await txt(), a.all, how + ' hoàn tác');
   }
   step('Sheet: bấm ô tên, gõ C10, Enter → tới C10');
   await p.goto('about:blank'); await p.goto(baseURL + '#sheet'); await p.waitForSelector('td[data-a="A1"]'); await p.click('.namebox'); await p.keyboard.type('C10'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
