@@ -1093,6 +1093,31 @@ export function zoomOf(el: HTMLElement): number {
   const z = r.width / full;
   return Math.abs(z - 1) < 0.0005 ? 1 : z;
 }
+/** Khoảng hở nhỏ nhất (px) giữa chữ và điểm dừng để còn dừng ở đó. Giữa dòng: Word dừng dù chỉ hở 0,46 px (0,35 pt, "14.1." trong mục lục BCKTKT)
+    → chỉ trừ sai số đo. Điểm dừng ở sát lề phải: chữ đã kín dòng (hở 0,44 px, "Hình 2" danh mục hình, có PDF Word) thì Word đưa dấu tab xuống dòng dưới */
+const TAB_EPS = 0.15, TAB_EPS_EDGE = 0.5;
+/** Vị trí ĐÚNG (px từ lề trái vùng chữ) của dấu tab thứ r: đầu dòng, hoặc mép phải tab trước, cộng bề rộng chữ đo theo phông.
+    null: chữ trước tab nằm nhiều dòng, có ảnh hay chữ trình bày đặc biệt → dùng số đo màn hình */
+function exactTabX(g: { blk: HTMLElement; tabs: HTMLElement[]; ref: number }, r: number, z: number): number | null {
+  const rg = document.createRange(), t = g.tabs[r], prev = g.tabs[r - 1], tr = t.getBoundingClientRect();
+  if (prev) rg.setStartAfter(prev); else rg.setStart(g.blk, 0);
+  rg.setEndBefore(t);
+  const box = rg.cloneContents(); if (box.querySelector('img, svg, canvas, table, br, [contenteditable="false"]')) return null;
+  const tw = document.createTreeWalker(g.blk, NodeFilter.SHOW_TEXT);
+  let x: number | null = prev ? (prev.getBoundingClientRect().right - g.ref) / z : null, w = 0;
+  if (prev && Math.abs(prev.getBoundingClientRect().top - tr.top) > tr.height / 2) return null;
+  for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) {
+    if (!n.data || !rg.intersectsNode(n) || t.contains(n) || prev?.contains(n)) continue;
+    if (t.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) break;
+    const q = document.createRange(); q.selectNodeContents(n);
+    const rs = q.getClientRects(); if (!rs.length) continue; // chữ ẩn
+    if (rs.length > 1 || Math.abs(rs[0].bottom - tr.bottom) > tr.height) return null;
+    const e = exactRun(n.data.replace(/\u200b/g, ''), getComputedStyle(n.parentElement!)); if (e === null) return null;
+    x ??= (rs[0].left - g.ref) / z;
+    w += e;
+  }
+  return x === null ? null : x + w;
+}
 /** Dấu tab như Word: chữ sau tab bắt đầu ở điểm dừng kế tiếp tính từ LỀ TRÁI vùng chữ (cột/ô bảng), không phải từ thụt lề đoạn.
     Thứ tự: điểm dừng riêng của đoạn (data-tabs, cm) lớn hơn vị trí hiện tại; thụt treo (text-indent âm) có điểm dừng ngầm tại thụt
     trái; hết điểm dừng riêng thì theo điểm dừng mặc định (w:defaultTabStop, biến --dtab trên .doc) – điểm dừng mặc định nằm trước
@@ -1162,10 +1187,16 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
     const t = g.tabs[r]; if (!t) return null;
     const tr = t.getBoundingClientRect();
     const x = (tr.left - g.ref) / z;
-    let st: Stop | undefined = g.stops.find((s) => s.pos > x + 0.5);
-    if (g.hang >= 0 && g.hang > x + 0.5 && (!st || g.hang < st.pos)) st = { pos: g.hang, align: 'left', leader: 'none' };
+    // Word dừng ở điểm dừng đầu tiên nằm SAU chữ, dù chỉ hở rất ít ("14.1." cỡ 14 rộng 28 pt, điểm dừng 28,35 pt trong mục lục).
+    // Số đo màn hình bị làm tròn theo từng chữ và theo cỡ phóng, nên khi có điểm dừng sát vị trí chữ thì so bằng bề rộng đúng theo phông
+    let at = x;
+    const near = (p: number) => Math.abs(p - x) < 0.8;
+    if (g.stops.some((s) => near(s.pos)) || (g.hang >= 0 && near(g.hang))) { const e = exactTabX(g, r, z); if (e !== null && Math.abs(e - x) < 0.8) at = e; }
+    const past = (p: number) => p > at + (p > g.right - 1 ? TAB_EPS_EDGE : TAB_EPS);
+    let st: Stop | undefined = g.stops.find((s) => past(s.pos));
+    if (g.hang >= 0 && past(g.hang) && (!st || g.hang < st.pos)) st = { pos: g.hang, align: 'left', leader: 'none' };
     const dflt = !st; // hết điểm dừng riêng: điểm dừng mặc định kế tiếp
-    if (!st) { const last = g.stops.length ? g.stops[g.stops.length - 1].pos : 0; st = { pos: (Math.floor(Math.max(x, last) / dtab + 1e-6) + 1) * dtab, align: 'left', leader: 'none' }; }
+    if (!st) { const last = g.stops.length ? g.stops[g.stops.length - 1].pos : 0; st = { pos: (Math.floor((Math.max(x, last) + 0.08) / dtab) + 1) * dtab, align: 'left', leader: 'none' }; }
     // chữ sau tab (tới tab kế): phần nằm cùng dòng với tab, và bề rộng phần đã rơi xuống dòng dưới
     const nx = g.tabs[r + 1];
     rg.setStartAfter(t);

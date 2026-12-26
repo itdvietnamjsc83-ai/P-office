@@ -2409,6 +2409,8 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 /* W29: section khác bề rộng (trang ngang xen trang dọc) – khối cấp cao dời/giãn theo vùng chữ của trang mình */
 .ed > [data-sx] { margin-left: calc(var(--oml, 0px) + var(--sx, 0px)) !important; margin-right: calc(var(--omr, 0px) - var(--sx, 0px) - var(--sw, 0px)) !important; }
 .ed > table[data-sx][style*="--spw"] { width: var(--spw) !important; }
+/* tài liệu có trang ngang: phần bù viền (--wfix) cộng vào bề rộng vùng chữ của section mình; tính theo 100 % khung soạn thảo thì bảng ở trang dọc rộng bằng trang ngang */
+.ed > table[data-sx][style*="--spw"][style*="--wfix"] { min-width: calc(var(--spw) + var(--wfix)) !important; }
 
 /* Lưới nhiều trang bằng bản sao (WebKit – Mac/iPhone chưa có column-wrap): tài liệu thật ẩn nhưng vẫn đo/chia trang được */
 .doc.has-mir { position: relative; overflow: clip; }
