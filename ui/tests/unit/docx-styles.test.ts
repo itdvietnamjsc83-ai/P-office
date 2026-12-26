@@ -35,7 +35,7 @@ describe('Kiểu (Style)', () => {
     expect(css).toMatch(/\[data-cs="Nhanmanh"\]\{[^}]*font-style:italic/);
     expect(css).toMatch(/h1:not\(\.title\):not\(\[data-ps\]\)\{[^}]*font-size:18pt/);
     // kiểu tự tạo có đánh số: số tính sẵn theo thứ tự trong tài liệu (data-sn) kèm các cấp con (data-nlvl) như danh sách nhiều cấp của Word
-    expect(css).toMatch(/\[data-ps="Dieu"\]:not\(li,\[data-nonum\]\)\[data-sn\]::before\{content:attr\(data-sn\)/);
+    expect(css).toMatch(/\[data-ps="Dieu"\]:not\(li,\[data-nonum\],\[data-snx\]\)\[data-sn\]::before\{content:attr\(data-sn\)/);
     expect(css).toMatch(/\[data-ps="Dieu"\]\[data-nlvl="1"\]\{margin-left:2.13cm;text-indent:-1.5cm\}/);
     expect(css).toMatch(/body,\.po-print-doc\{counter-reset:[^}]*ps-Gach 0/);
     {
