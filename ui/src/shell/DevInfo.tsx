@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Globe, Mail, MessageCircle } from 'lucide-react';
+import { Globe, Info, Mail, MessageCircle } from 'lucide-react';
 import logo from '../assets/itd-logo.png';
 import { openExternalUrl } from './desktop';
 import { Dialog } from './ui';
 
-/** Nhà phát triển: sửa ở đây là đổi ở mọi chỗ hiện (Trang chủ, hộp Giới thiệu), mọi phiên bản */
+/** Nhà phát triển: sửa ở đây là đổi ở mọi chỗ hiện (thanh dưới Trang chủ, bảng Thông tin phần mềm), mọi phiên bản */
 export const DEV = { name: 'Công ty cổ phần Công nghệ ITD Việt Nam', short: 'ITD Việt Nam', zalo: '0988095867', email: 'vanthu.itdvn@gmail.com', web: 'itdvietnam.com.vn' };
 
-export function DevInfo() {
+/** bar: thanh dưới cùng của Trang chủ (luôn thấy khi cuộn), kèm nút Thông tin phần mềm */
+export function DevInfo({ bar }: { bar?: boolean }) {
   const link = (I: typeof Globe, text: string, url: string, tip: string) => (
     <button className="dev-link" title={tip} onClick={() => openExternalUrl(url)}><I size={14} strokeWidth={1.6} /> {text}</button>
   );
   return (
-    <section className="dev-info" aria-label="Nhà phát triển">
+    <footer className={'dev-info' + (bar ? ' bar' : '')} aria-label="Nhà phát triển">
       <span className="dev-logo"><img src={logo} alt="ITD Vietnam" draggable={false} /></span>
       <div className="dev-text">
         <span className="dev-head">Nhà phát triển</span>
@@ -22,22 +23,36 @@ export function DevInfo() {
           {link(Mail, DEV.email, `mailto:${DEV.email}`, 'Gửi thư cho nhà phát triển')}
           {link(Globe, DEV.web, `https://${DEV.web}`, 'Mở trang web của nhà phát triển')}
         </div>
-        <span>Phiên bản {__APP_VERSION__}</span>
       </div>
-    </section>
+      {bar && (
+        <div className="dev-app">
+          <button className="btn" title="Xem số phiên bản, thành phần và loại tệp mở được" onClick={showAbout}><Info size={15} strokeWidth={1.6} /> Thông tin phần mềm</button>
+          <span>Phiên bản {__APP_VERSION__}</span>
+        </div>
+      )}
+    </footer>
   );
 }
 
-/** Mở hộp Giới thiệu P.Office (nút Trợ giúp, menu của hệ điều hành, trang Tệp) */
+/** Mở bảng Thông tin phần mềm: chỉ khi người dùng bấm nút (cạnh thẻ Xem, thanh dưới Trang chủ, trang Tệp, nút Trợ giúp, menu hệ điều hành) */
 export const showAbout = () => { window.dispatchEvent(new Event('po-about')); };
+const FACTS: [string, string][] = [
+  ['Phiên bản', __APP_VERSION__],
+  ['Writer', 'Soạn thảo văn bản: DOCX, DOC'],
+  ['Sheet', 'Bảng tính: XLSX, XLS, CSV'],
+  ['Slide', 'Trình chiếu: PPTX, PPT'],
+  ['Kết nối', 'Làm việc trên máy, không cần Internet'],
+  ['Bản quyền', 'Bản chạy thử, chưa cấp phép bản quyền'],
+];
 export function AboutHost() {
   const [on, setOn] = useState(false);
   useEffect(() => { const f = () => setOn(true); window.addEventListener('po-about', f); return () => window.removeEventListener('po-about', f); }, []);
   if (!on) return null;
   const close = () => setOn(false);
   return (
-    <Dialog title="Giới thiệu P.Office" width={460} onClose={close} footer={<button className="btn primary" onClick={close}>Đóng</button>}>
-      <div><b>P.Office</b> – bộ phần mềm văn phòng gồm Writer, Sheet, Slide.<br />Bản chạy thử, chưa cấp phép bản quyền.</div>
+    <Dialog title="Thông tin phần mềm" width={460} onClose={close} footer={<button className="btn primary" onClick={close}>Đóng</button>}>
+      <b className="about-name">P.Office – bộ phần mềm văn phòng</b>
+      <dl className="about-facts">{FACTS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <DevInfo />
     </Dialog>
   );

@@ -59,7 +59,7 @@ export function DocTabs(p: {
       { label: 'Hướng dẫn sử dụng', icon: <BookOpen size={16} />, onClick: () => openExternalUrl(HELP_URL) },
       { label: 'Bảng phím tắt', icon: <Keyboard size={16} />, onClick: () => openExternalUrl(KEYS_URL) },
       { sep: true },
-      { label: 'Giới thiệu P.Office', icon: <Info size={16} />, onClick: () => showAbout() },
+      { label: 'Thông tin phần mềm', icon: <Info size={16} />, onClick: () => showAbout() },
     ] });
   };
   return (

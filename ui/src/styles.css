@@ -2589,3 +2589,27 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .dev-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; color: inherit; overflow-wrap: anywhere; text-align: left; }
 .dev-link:hover { text-decoration: underline; }
 .dev-info .nowrap { white-space: nowrap; }
+/* thanh dưới cùng Trang chủ: đứng yên khi cuộn danh sách; cửa sổ quá thấp thì nằm cuối trang để không choán chỗ */
+.po-center { display: flex; flex-direction: column; }
+.po-center-main { flex: 1 0 auto; width: 100%; }
+.center-top { flex: none; }
+.dev-info.bar { position: sticky; bottom: 0; z-index: 5; margin: 0; padding: 8px 24px; border-width: 1px 0 0; border-radius: 0; gap: 6px 18px; }
+.dev-info.bar .dev-logo { padding: 4px 6px; } .dev-info.bar .dev-logo img { width: 104px; }
+.dev-info.bar .dev-text { gap: 1px; } .dev-info.bar .dev-link { padding: 1px 0; }
+.dev-app { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.dev-app .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 700px) {
+  .dev-info.bar { padding: 8px 12px; } .dev-info.bar .dev-logo { order: 0; } .dev-info.bar .dev-app { order: 1; margin-left: auto; } .dev-info.bar .dev-text { order: 2; flex-basis: 100%; }
+}
+@media (max-height: 560px) { .dev-info.bar { position: static; } }
+.about-name { font-size: 15px; }
+.about-facts { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.about-facts > div { display: flex; gap: 12px; } .about-facts dt { flex: 0 0 84px; font-weight: 600; } .about-facts dd { margin: 0; }
+/* nút Thông tin phần mềm đứng sau thẻ cuối của Ribbon; hàng chật thì còn biểu tượng để tên thẻ không bị cắt */
+.tab-info { flex: none; display: inline-flex; align-items: center; gap: 5px; align-self: center; height: 28px; padding: 0 9px; border-radius: 6px; color: #fff; white-space: nowrap; }
+.tab-info:hover { background: rgba(255, 255, 255, 0.16); }
+@media (max-width: 1439px) { .tab-info span { display: none; } }
+@media (max-width: 1700px) { .tb-merged:has(> .tab.ctx) .tab-info span { display: none; } }
+@media (max-width: 1180px) { .tab-info { display: none; } } /* màn hẹp: ưu tiên tên thẻ; vẫn mở được từ Tệp và nút Trợ giúp */
+.pane-frame .tab-info { display: none; }
+@media (min-width: 1241px) and (max-width: 1700px) { .tb-merged .cmd-search { width: 170px; } } /* nhường chỗ cho tên tệp */

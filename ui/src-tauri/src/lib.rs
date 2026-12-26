@@ -490,14 +490,14 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item("help", "Hướng dẫn sử dụng")?)
         .item(&item("keys", "Bảng phím tắt")?);
     #[cfg(not(target_os = "macos"))]
-    let help = help.item(&sep()?).item(&item("about", "Giới thiệu P.Office")?);
+    let help = help.item(&sep()?).item(&item("about", "Thông tin phần mềm")?);
     let help = help.build()?;
 
     #[cfg(target_os = "macos")]
     {
         // macOS: menu ứng dụng + menu Sửa chuẩn (WKWebView cần các mục này để Cmd+C/V/X/A/Z hoạt động)
         let appm = SubmenuBuilder::new(app, "P.Office")
-            .item(&item("about", "Giới thiệu P.Office")?)
+            .item(&item("about", "Thông tin phần mềm")?)
             .item(&sep()?)
             .item(&PredefinedMenuItem::services(app, Some("Dịch vụ"))?)
             .item(&sep()?)
