@@ -13,7 +13,7 @@ export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
     <button className="dev-link" title={tip} aria-label={text} onClick={() => openExternalUrl(url)}><I size={14} strokeWidth={1.6} /> <span className="dev-full">{text}</span><span className="dev-short">{short}</span></button>
   );
   return (
-    <footer className={'dev-info' + (bar ? ' bar' : side ? ' side' : '')} aria-label="Nhà phát triển">
+    <section className={'dev-info' + (bar ? ' bar' : side ? ' side' : '')} aria-label="Nhà phát triển">
       <span className="dev-logo"><img src={logo} alt="ITD Vietnam" draggable={false} /></span>
       <div className="dev-text">
         <span className="dev-head">Nhà phát triển</span>
@@ -31,7 +31,7 @@ export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
           <span>Phiên bản {__APP_VERSION__}</span>
         </div>
       )}
-    </footer>
+    </section>
   );
 }
 
