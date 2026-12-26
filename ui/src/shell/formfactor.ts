@@ -79,11 +79,14 @@ export function useFormFactor(): { ff: FormFactor; posture: Posture } {
     const np = (navigator as unknown as { devicePosture?: EventTarget }).devicePosture;
     np?.addEventListener?.('change', upd);
     // vào/ra DeX, cắm/rút chuột: vỏ Android phát po-desk; con trỏ chính đổi cũng tính lại
-    window.addEventListener('po-desk', upd);
+    // màn hình mới có thể báo kích thước, mật độ trễ vài nhịp → tính lại thêm hai lần
+    let t1 = 0, t2 = 0;
+    const desk = () => { upd(); clearTimeout(t1); clearTimeout(t2); t1 = window.setTimeout(upd, 300); t2 = window.setTimeout(upd, 1200); };
+    window.addEventListener('po-desk', desk);
     const mq = typeof matchMedia === 'function' ? matchMedia('(pointer: fine)') : null;
     mq?.addEventListener?.('change', upd);
     return () => {
-      window.removeEventListener('po-desk', upd);
+      clearTimeout(t1); clearTimeout(t2); window.removeEventListener('po-desk', desk);
       mq?.removeEventListener?.('change', upd);
       window.removeEventListener('resize', upd);
       window.removeEventListener('orientationchange', upd);

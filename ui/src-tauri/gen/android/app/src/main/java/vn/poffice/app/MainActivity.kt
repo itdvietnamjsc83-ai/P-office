@@ -25,6 +25,7 @@ import org.json.JSONObject
  * Bản Android của P.Office (kế hoạch 3.19, Mục 7.10).
  * Thêm cho giao diện (ui/src/shell/desktop.ts, print.ts) đối tượng window.PoAndroid:
  *  - print(html, title): in / Lưu thành PDF qua hộp in của Android (PrintManager) từ đúng tài liệu in đã sắp trang;
+ *  - density(): mật độ màn hình hiện tại, để giao diện vừa màn hình khi cắm/rút DeX;
  *  - readClipboard(): chữ, HTML, ảnh trong bộ nhớ tạm cho nút Dán (WebView không cho trang tự đọc bộ nhớ tạm);
  *  - takeIntentUri(): tệp mở bằng "Mở bằng P.Office" / Chia sẻ từ ứng dụng khác (content://…).
  * Gập/mở máy gập không khởi động lại activity (android:configChanges trong AndroidManifest.xml).
@@ -42,7 +43,8 @@ class MainActivity : TauriActivity() {
     // thanh tài liệu/thanh tiêu đề không nằm dưới thanh thông báo (góp ý 18/12/2026 – không chạm được nút đóng, chuyển tab)
     val root = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-      val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+        WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.ime()) // tappableElement: thanh tác vụ của DeX, máy tính bảng
       v.setPadding(b.left, b.top, b.right, b.bottom)
       WindowInsetsCompat.CONSUMED
     }
@@ -54,6 +56,9 @@ class MainActivity : TauriActivity() {
     // không cho WebView tự phóng to cả giao diện (chụm/chạm đúp); thu phóng NỘI DUNG do giao diện tự làm (Shell.tsx)
     webView.settings.setSupportZoom(false)
     webView.settings.builtInZoomControls = false
+    // theo đúng thẻ viewport của trang: giao diện tự đặt tỉ lệ khi cắm màn hình ngoài và khi đổi cỡ giao diện trên DeX (shell/desktop.ts applyViewport)
+    webView.settings.useWideViewPort = true
+    webView.settings.loadWithOverviewMode = true
     webView.settings.displayZoomControls = false
     // cỡ chữ hệ thống của máy không được làm tài liệu hiện khác bản máy tính (cỡ giao diện chỉnh bằng A−/A+)
     webView.settings.textZoom = 100
@@ -104,6 +109,10 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun isDesktopMode(): Boolean = deskMode()
+
+    /** Mật độ của màn hình đang hiện ứng dụng. Cắm DeX khi đang mở tệp, WebView vẫn giữ mật độ cũ → giao diện tự bù. */
+    @JavascriptInterface
+    fun density(): Float = resources.configuration.densityDpi / 160f
 
     /** JSON {html, text, img, mime}; img là base64. Chuỗi rỗng: bộ nhớ tạm trống hoặc không đọc được. */
     @JavascriptInterface

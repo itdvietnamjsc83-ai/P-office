@@ -238,6 +238,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [acOff, setAcOff] = useState(false);
   // màn trong máy gập / máy tính bảng: ô lớn hơn cho ngón tay (dự thảo 3.20)
   const [zoom, setZoom] = useState(() => (currentFormFactor() === 'tablet' ? 125 : 100));
+  // cắm/rút màn hình ngoài: mức mặc định của màn cũ (125 % ở màn trong, 100 % ở máy tính) đổi theo màn mới; mức người dùng tự chọn giữ nguyên
+  const ffNow = currentFormFactor(), ffWas = useRef(ffNow);
+  useEffect(() => { const o = ffWas.current; ffWas.current = ffNow; if (o === ffNow) return; const def = (f: string) => (f === 'tablet' ? 125 : 100); setZoom((v) => (v === def(o) ? def(ffNow) : v)); }, [ffNow]);
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   const [view, setView] = useState<View>('normal');
   const [showGrid, setShowGrid] = useState(true);

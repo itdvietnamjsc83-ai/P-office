@@ -262,11 +262,23 @@ export function uiScale(): number {
     dùng biến CSS --ui trên khung app (Shell.tsx) – chỉ phóng thanh lệnh, không phóng tài liệu */
 const touchUi = () => isMobileApp() || ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
 export const canUiScale = () => !!tauri() || touchUi();
+/** Bản di động: đặt tỉ lệ của cả khung nhìn bằng thẻ viewport (không dùng CSS zoom: 100vh bị thu theo nên thanh trạng thái nằm lửng, menu lệch chỗ).
+    - DeX / màn hình ngoài: cỡ giao diện phóng cả cửa sổ như bản Windows/Mac; cảm ứng dùng --ui (Shell.tsx).
+    - Cắm/rút màn hình ngoài khi đang mở tệp: WebView giữ mật độ điểm ảnh của màn hình cũ (vd. 2,6 của điện thoại trên màn DeX mật độ 1)
+      → giao diện phình to. Vỏ báo mật độ đúng (PoAndroid.density), bù phần lệch so với devicePixelRatio; tài liệu không phải mở lại. */
+let viewport0: string | null = null;
+function applyViewport() {
+  const m = document.querySelector<HTMLMetaElement>('meta[name="viewport"]'); if (!m) return;
+  viewport0 ??= m.content;
+  let d = 0; try { d = androidBridge()?.density?.() ?? 0; } catch { /* vỏ cũ */ }
+  const fix = d > 0 ? d / window.devicePixelRatio : 1, ui = document.documentElement.dataset.ff === 'desktop' ? uiScale() / 100 : 1, k = Math.round(fix * ui * 10000) / 10000;
+  const c = Math.abs(k - 1) < 0.01 ? viewport0 : `initial-scale=${k}, minimum-scale=${k}, maximum-scale=${k}, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content`;
+  if (m.content !== c) m.content = c;
+}
 export function applyUiScale() {
   const t = tauri();
   if (isMobileApp()) {
-    // DeX / màn hình ngoài dùng giao diện máy tính: cỡ giao diện phóng cả cửa sổ như bản Windows/Mac; cảm ứng dùng --ui (Shell.tsx)
-    document.documentElement.style.setProperty('zoom', document.documentElement.dataset.ff === 'desktop' && uiScale() !== 100 ? String(uiScale() / 100) : '');
+    applyViewport();
     return;
   }
   if (!t) return;
@@ -321,6 +333,6 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = { /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+type PoAndroid = { /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
