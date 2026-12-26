@@ -55,7 +55,7 @@ import { writeDocx } from './writer/docx-write';
 import type { DocxModel, FnOpts } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
 import {
-  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing,
+  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { specOf, warmCharts } from '../shell/chart-clip';
@@ -1295,6 +1295,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
     if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
+    if (composingSplit(ed)) return; // gõ xong cụm (compositionend) sẽ chia trang
     if (hiddenLayout.current) { hiddenLayout.current = false; dirtyRef.current.all = true; } // lượt này chia lại toàn bộ, lượt đã hẹn khi còn ẩn không phải làm nữa
     if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current(soft)); return; } // xem nhiều trang: đo ở bố cục một cột
     stampSnTabs(ed, allStRef.current); // chữ sau số theo kiểu bắt đầu ở điểm dừng tab kế tiếp
@@ -1471,7 +1472,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (rg && !mpFlat.current && ed.children.length > BND_ALL) bndLate.current = window.setTimeout(() => drawBoundsRef.current(), 90);
     else drawBoundsRef.current();
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
+    const typingAt = isComposing() ? window.getSelection()?.focusNode ?? null : null;
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
+    if (typingAt && ed.contains(typingAt)) dirtyRef.current.min = dirtyRef.current.max = typingAt; // đoạn đang gõ chưa ngắt dòng qua trang: gõ xong chia lại từ đây
     // số tham chiếu chú thích vừa đổi (rộng/hẹp hơn) → dàn lại một lượt cho khớp; tối đa 3 lượt liên tiếp
     if (fnRelabel) { if (fnLoop.current++ < 3) requestAnimationFrame(() => { dirtyRef.current.all = true; relayoutRef.current(); }); } else fnLoop.current = 0;
     // số trang ở tham chiếu chéo tính theo lần chia trang VỪA XONG (chờ React nhận trang mới); đổi thì dàn lại một lượt, tối đa 3 lượt
@@ -1674,14 +1677,23 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       t = window.setTimeout(() => { const fn = syncFnRef.current(); if (fn || !laid) relayoutRef.current(); laid = false; analyse(); }, 120);
     };
     document.addEventListener('input', onInput);
-    const cs = () => { const sl = window.getSelection(); if (!trackRef.current && bodyRef.current && sl?.rangeCount && !sl.isCollapsed && bodyRef.current.contains(sl.anchorNode)) plainDelete(sl.getRangeAt(0), bodyRef.current); setComposing(true); histRef.current?.setComposing(true); }, ce = () => { setComposing(false); histRef.current?.setComposing(false); };
+    const cs = () => { const sl = window.getSelection(); if (!trackRef.current && bodyRef.current && sl?.rangeCount && !sl.isCollapsed && bodyRef.current.contains(sl.anchorNode)) plainDelete(sl.getRangeAt(0), bodyRef.current); setComposing(true); histRef.current?.setComposing(true); }, ce = () => {
+      if (!isComposing()) return;
+      setComposing(false); histRef.current?.setComposing(false);
+      clearTimeout(t); t = window.setTimeout(() => { syncFnRef.current(); relayoutRef.current(true); analyse(); }, 120);
+    };
+    // rời cửa sổ giữa lúc gõ (thu nhỏ, chuyển ứng dụng): bàn phím ảo có thể không báo gõ xong
+    const away = () => { if (document.visibilityState === 'hidden') ce(); };
+    const plain = (e: Event) => { if (!(e as InputEvent).isComposing) ce(); };
     document.addEventListener('compositionstart', cs); document.addEventListener('compositionend', ce);
+    window.addEventListener('blur', ce); document.addEventListener('visibilitychange', away); document.addEventListener('input', plain);
     analyse();
     return () => {
       document.removeEventListener('selectionchange', onSel); if (selT) { clearTimeout(selT); requestAnimationFrame(refresh); }
       document.removeEventListener('input', onInput);
       document.removeEventListener('beforeinput', onBefore, true);
       document.removeEventListener('compositionstart', cs); document.removeEventListener('compositionend', ce);
+      window.removeEventListener('blur', ce); document.removeEventListener('visibilitychange', away); document.removeEventListener('input', plain);
     };
   }, [refresh, analyse]);
   // Phông chữ nạp xong: chia trang lại toàn bộ, mỗi đợt nạp một lần. (Trước đây nằm trong hiệu ứng trên – chạy lại mỗi khi số trang
