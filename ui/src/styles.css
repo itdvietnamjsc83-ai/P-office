@@ -638,7 +638,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 .form-grid.one { grid-template-columns: 1fr; }
 .sample { grid-column: 1 / -1; border: 1px solid var(--line); padding: 12px; text-align: center; background: #fff; color: #000; }
-.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; align-self: flex-start; }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; align-self: flex-start; flex-shrink: 0; }
 .seg button { padding: 5px 12px; display: flex; align-items: center; gap: 5px; }
 .seg button.on { background: var(--acc); color: #fff; }
 .seg.vertical { flex-direction: column; }

@@ -1,4 +1,5 @@
 import { ViewKeep } from './writer/view-keep';
+import { pasteInTx, txOf } from './writer/box-clip';
 import { ReadPager } from './writer/read-pager';
 import { setUserName, useDocProps, userName } from '../shell/docprops';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
@@ -1173,6 +1174,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const revealCaret = (flow: HTMLElement) => {
     const sc = flow.closest<HTMLElement>('.writer-scroll'); const s = getSelection();
     if (!sc || !s?.rangeCount || !s.focusNode || !flow.contains(s.focusNode)) return;
+    if (sc.querySelector('.obj-layer .obj-box')) return; // đang chọn ảnh/hình: con trỏ chữ có thể ở trang khác, cuộn về đó là màn hình nhảy khỏi vật vừa kéo
     const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.collapse(true);
     let rc: DOMRect | undefined = Array.from(r.getClientRects()).find((x) => x.height > 0);
     if (!rc) {
@@ -1761,12 +1763,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const t = e.target as Node;
       if (!bodyRef.current?.contains(t) && !coverRef.current?.contains(t)) return;
       const mode = pasteMode.current, data: PasteData = { own: e.clipboardData?.getData(CLIP_MIME) ?? '', html: e.clipboardData?.getData('text/html') ?? '', text: e.clipboardData?.getData('text/plain') ?? '' };
+      const tx = txOf(t); // con trỏ trong hộp văn bản: dán vào hộp (writer/box-clip.ts)
       showPasteUi(data, mode);
       if (mode === 'text') {
         const rt = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current; e.preventDefault(); if (!rt || !data.text) return;
         histRef.current?.flush();
         const h = textAs(textToHtml(data.text), pasteBlock());
-        const done = trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false);
+        const done = tx ? pasteInTx(textToHtml(data.text), tx) : trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false);
         if (!done) document.execCommand('insertHTML', false, h);
         afterChangeRef.current(); return;
       }
@@ -1797,11 +1800,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           if (Object.keys(c.objs).length) setDocKeep((k) => ({ ...k, objs: { ...k.objs, ...c.objs }, xsrc: { ...k.xsrc, ...c.xsrc } }));
           histRef.current?.flush();
           const done = () => { adoptNotes(c.notes); if (add.length) requestAnimationFrame(() => afterChangeRef.current()); else afterChangeRef.current(); };
-          if (c.cells) { cellHtml = c.html; cellDone = done; } // các ô: đi tiếp đường dán bảng bên dưới
+          if (c.cells && !tx) { cellHtml = c.html; cellDone = done; } // các ô: đi tiếp đường dán bảng bên dưới
           else {
             e.preventDefault();
-            const ok = trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
+            const ok = tx ? pasteInTx(c.html, tx) : trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
             if (!ok) document.execCommand('insertHTML', false, c.html);
+            if (tx) c.notes = [];
             done(); rasterSvg(rt, () => afterChangeRef.current());
             return;
           }
@@ -1809,6 +1813,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
       const html = cellHtml || (mode === 'dest' && data.html ? destHtml(isOfficeHtml(data.html) ? cleanPastedHtml(data.html) : pastedBody(data.html), hasStyle) : data.html);
       const root = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current;
+      if (tx) {
+        const st = html && isSheetHtml(html) ? sheetPaste(html, tx.clientWidth) : null;
+        const h = st ? ('inline' in st ? st.inline ?? '' : st.table.outerHTML) : html ? (mode === 'dest' ? html : isOfficeHtml(html) ? cleanPastedHtml(html) : pastedBody(html)) : textToHtml(data.text);
+        if (!h) return;
+        e.preventDefault(); histRef.current?.flush(); pasteInTx(h, tx); afterChangeRef.current(); return;
+      }
       if (!html) {
         const tx = trackRef.current || !e.isTrusted ? textToHtml(e.clipboardData?.getData('text/plain') ?? '') : '';
         if (tx && root) { e.preventDefault(); if (!(trackRef.current ? trackHtml(tx, root, whoRef.current()) : plainHtml(tx, root, false))) document.execCommand('insertHTML', false, tx); afterChangeRef.current(); }
@@ -2328,7 +2338,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           const sl = window.getSelection(), rt = sl?.rangeCount ? editorOf(sl.anchorNode) as HTMLElement | null : null;
           if (rt && sl && !sl.isCollapsed && trackRef.current) { trackDelete(sl.getRangeAt(0), rt, whoRef.current(), false); afterChangeRef.current(); }
           else if (rt && sl && !sl.isCollapsed && (dropAnchorsIn(sl.getRangeAt(0), rt), plainDelete(sl.getRangeAt(0), rt))) afterChangeRef.current();
-          else document.execCommand('delete');
+          // lệnh Cắt trên thanh lệnh/menu chạy qua execCommand('cut'): trình duyệt từ chối execCommand lồng nhau → xóa ngay sau khi lệnh cắt xong
+          else if (!document.execCommand('delete')) setTimeout(() => { document.execCommand('delete'); afterChangeRef.current(); }, 0);
         }
         return;
       }
@@ -7054,7 +7065,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} />}
-          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={afterChange} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
+          {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={() => { afterChange(); revealRef.current = false; }} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
         {eqSel && <EqEditor el={eqSel} api={eqApi} onInput={eqInput} onDone={closeEq} />}

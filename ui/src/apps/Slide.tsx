@@ -1,4 +1,5 @@
 import { useFontList } from '../shell/fonts';
+import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -524,7 +525,18 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const k = ptPxNow(); if (!ch.length) return shapesToHtml(items, k);
     return Promise.all(ch.map(async (x) => [x.id, await chartClip({ ...x.chart!, w: x.w, h: x.h }, chartTheme(master))] as const)).then((l) => shapesToHtml(items, k, new Map(l)));
   };
+  /** đang gõ chữ trong khung/ô bảng trên trang chiếu: Cắt/Sao chép/Dán của thanh lệnh, menu tác động lên CHỮ đang chọn (trước đây lấy cả trang chiếu,
+   *  Cắt là mất luôn trang). Trả về true khi đã xử lý. */
+  const textCmd = (cmd: 'cut' | 'copy') => {
+    if (fieldClip(cmd, notify)) return true; // ghi chú trang chiếu, ô nhập khác
+    const ed = document.activeElement as HTMLElement | null, sl = window.getSelection();
+    if (!ed?.isContentEditable || !ed.closest('.slide-stage .slide') || !sl || !ed.contains(sl.anchorNode)) return false;
+    if (!sl.isCollapsed) { document.execCommand(cmd); return true; }
+    if (selShapes.length) return false;
+    notify('Chọn chữ trước rồi bấm lại lệnh.'); return true;
+  };
   const copy = () => {
+    if (textCmd('copy')) return;
     if (selShapes.length) {
       setClip({ kind: 'shapes', items: selShapes, doc: docId, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'), clipOf(selShapes));
       notify(multiObj ? `Đã sao chép ${selShapes.length} đối tượng` : `Đã sao chép ${selShapes[0].name ?? 'đối tượng'}`); return;
@@ -533,7 +545,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const items = slides.filter((_, i) => set.has(i));
     setClip({ kind: 'slides', items, doc: docId, layouts, ptPx: ptPxNow() }, items.map((x) => [x.title, x.body, x.body2].filter(Boolean).join('\n')).join('\n\n')); notify(`Đã sao chép ${items.length} trang chiếu`);
   };
-  const cut = () => { if (selShapes.length) { copy(); delObjs(); } else { copy(); del(); } };
+  const cut = () => { if (textCmd('cut')) return; if (selShapes.length) { copy(); delObjs(); } else { copy(); del(); } };
   /** hình mang sang bài khác: bỏ phần gắn với tệp cũ; đối tượng chỉ có XML gốc (SmartArt…) không mang theo được */
   const foreign = (l: Shape[]) => {
     const ok = l.filter((x) => !(x.kind === 'keep' && !x.kids));
@@ -594,6 +606,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     if (!pasteOutside(files, text, html)) { if (CLIP.data) pasteClip(); else notify('Bộ nhớ tạm trống.'); }
   };
   const paste = async () => {
+    // đang gõ chữ: giữ khung và vị trí con trỏ trước khi chờ đọc bộ nhớ tạm, để chữ vào đúng chỗ con trỏ như Ctrl+V
+    const ae = document.activeElement as HTMLElement | null, sl = window.getSelection();
+    const at = ae?.isContentEditable && ae.closest('.slide-stage .slide') && sl?.rangeCount && ae.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : null;
+    const into = fieldPaste();
     try {
       const files: File[] = []; let text = '', html = '';
       for (const it of await navigator.clipboard.read()) {
@@ -601,8 +617,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
         if (it.types.includes('text/html')) html += await (await it.getType('text/html')).text();
       }
+      if (into) { into(text); return; }
+      const clipSame = CLIP.data && CLIP.mark !== null && text.replace(/\r\n/g, '\n') === CLIP.mark;
+      if (at && ae?.isConnected && ae.contains(at.startContainer) && !files.length && text && !clipSame) {
+        ae.focus(); const g = window.getSelection()!; g.removeAllRanges(); g.addRange(at); document.execCommand('insertText', false, text.replace(/\r\n/g, '\n')); return;
+      }
       pasteData(files, text, html);
-    } catch { if (CLIP.data) pasteClip(); else notify('Bấm Ctrl+V để dán nội dung chép từ phần mềm khác.'); }
+    } catch { if (CLIP.data && !into) pasteClip(); else notify('Bấm Ctrl+V để dán nội dung chép từ phần mềm khác.'); }
   };
   // Ctrl+V: dùng sự kiện dán của trình duyệt để nhận được cả ảnh, bảng, chữ chép từ phần mềm khác
   const pasteAt = useRef(0);
@@ -1433,10 +1454,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     { label: 'Áp dụng cho tất cả trang', onClick: bgToAll }, { label: 'Bỏ nền riêng của trang', disabled: !s.bgCss, onClick: () => setSlideBg('') }];
   const thumbMenuItems = (i: number): MenuItem[] => {
     const sl = slides[i]; if (!sl) return [];
+    // màn cảm ứng không kéo thả được dải trang chiếu: dời trang (hoặc các trang đang chọn) bằng lệnh
+    const mv = multi.size > 1 && multi.has(i) ? [...multi] : [i], mvLo = Math.min(...mv), mvHi = Math.max(...mv);
     return [
       { label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }, { label: 'Dán', shortcut: 'Ctrl+V', onClick: () => void paste() },
       { sep: true },
       { label: 'Trang mới', shortcut: 'Ctrl+M', onClick: () => newSlide() }, { label: 'Nhân bản trang chiếu', shortcut: 'Ctrl+D', onClick: dup }, { label: 'Xóa trang chiếu', shortcut: 'Delete', onClick: del },
+      { label: 'Dời lên trước', icon: I16(ArrowUp), disabled: mvLo === 0, onClick: () => move(i, mvLo - 1) }, { label: 'Dời ra sau', icon: I16(ArrowDown), disabled: mvHi >= slides.length - 1, onClick: () => move(i, mvHi + 2) },
       { sep: true },
       { label: 'Thêm phần', onClick: () => { setNameInput('Phần không tên'); setDlg('secAdd'); } },
       ...(sl.section ? [{ label: 'Đổi tên phần', onClick: () => { setNameInput(sl.section ?? ''); setDlg('secRename'); } }, { label: 'Xóa phần (giữ trang chiếu)', onClick: () => patch({ section: undefined }, i) }] : []),
