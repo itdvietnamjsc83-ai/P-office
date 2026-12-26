@@ -15,8 +15,17 @@ const same = (expect, a, b, m) => { const x = a.split(','), y = b.split(','); ex
 module.exports = async ({ page, baseURL, expect, step }) => {
   const f = join(tmpdir(), 'po-ime.docx'); execFileSync('python3', ['-c', PY, f]);
   await W.openDocx(page, baseURL, f, /Đoạn dài 6/); await page.waitForTimeout(800);
-  const cdp = await page.context().newCDPSession(page);
-  const ime = (text) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  // Chromium: bộ gõ thật qua CDP; WebKit không có CDP → sửa nút chữ và phát đúng chuỗi sự kiện compositionstart/input/compositionend
+  const cdp = page.context().browser().browserType().name() === 'chromium' && !process.env.IME_EVENTS ? await page.context().newCDPSession(page) : null;
+  const byEvents = (text, done) => page.evaluate(([text, done]) => {
+    const s = getSelection(), ed = s.anchorNode.parentElement.closest('.body-ed'); let c = window.__ime;
+    if (!c) { ed.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); c = window.__ime = { len: 0 }; }
+    const n = s.anchorNode, at = s.anchorOffset - c.len; n.replaceData(at, c.len, text); s.collapse(n, at + text.length); c.len = text.length;
+    ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: text, isComposing: true }));
+    if (done) { window.__ime = null; ed.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: text })); }
+  }, [text, done]);
+  const ime = (text) => cdp ? cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }) : byEvents(text, false);
+  const commit = (text) => cdp ? cdp.send('Input.insertText', { text }) : byEvents(text, true);
   // hàng bảng, dòng chữ nào nằm đè lên khe giữa hai trang
   const st = () => page.evaluate(() => {
     const ed = document.querySelector('.doc-host:not([hidden]) .body-ed') ?? document.querySelector('.body-ed'), sh = [...ed.closest('.body-sec').querySelectorAll('.sheet')].map((e) => e.getBoundingClientRect());
@@ -30,7 +39,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     step(ten + ': đang ghép từ, bảng và đoạn dài vẫn ngắt trang đúng chỗ cũ');
     await put(sel, i, off); await ime('t'); await page.waitForTimeout(250); await ime('th'); await page.waitForTimeout(500);
     const b = await st(); expect.equal(b.over.length, 0, 'chữ đè khe trang: ' + b.over.slice(0, 3)); same(expect, b.tops, base.tops, 'đang ghép'); expect.equal(b.gaps, base.gaps);
-    await cdp.send('Input.insertText', { text: 'thử' }); await page.waitForTimeout(400); same(expect, (await st()).tops, base.tops, 'ghép xong');
+    await commit('thử'); await page.waitForTimeout(400); same(expect, (await st()).tops, base.tops, 'ghép xong');
     await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(400);
   }
   step('đoạn vắt qua hai trang: ghép từ không làm mất chữ, gõ xong chia trang như chia lại từ đầu');
@@ -38,7 +47,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await put('p', k, 40);
   for (const t of ['n', 'ng', 'nghi', 'nghiên']) { await ime(t); await page.waitForTimeout(180); }
   expect.equal((await st()).over.length, 0);
-  await cdp.send('Input.insertText', { text: 'nghiên cứu thêm nhiều nội dung mới cho đoạn này dài ra hơn một dòng so với trước đó, ' }); await page.waitForTimeout(600);
+  await commit('nghiên cứu thêm nhiều nội dung mới cho đoạn này dài ra hơn một dòng so với trước đó, '); await page.waitForTimeout(600);
   const c = await st(); expect.equal(c.over.length, 0);
   expect.ok(await page.evaluate((k) => { const c = document.querySelectorAll('.body-ed p')[k].cloneNode(true); c.querySelectorAll('.pg-gap').forEach((x) => x.remove()); return c.textContent.split('nghiên cứu thêm').length === 2; }, k));
   await page.evaluate(() => { window.__pgFull = true; }); await put('p', 0, 2); await page.keyboard.type('x'); await page.waitForTimeout(600); same(expect, (await st()).tops, c.tops, 'chia lại từ đầu');
