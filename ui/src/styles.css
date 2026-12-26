@@ -2577,3 +2577,15 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .sel-all { display: flex; gap: 14px; padding: 0 0 6px; }
 .shape-ic { display: inline-flex; color: #111; }
 .slide-stage.painter .slide, .slide-stage.painter .rt { cursor: copy; }
+
+/* Nhà phát triển (Trang chủ, hộp Giới thiệu): logo có chữ đen nên luôn nằm trên nền trắng, kể cả giao diện tối */
+.dev-info { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+.dlg .dev-info { margin-top: 0; }
+.dev-logo { flex: none; background: #fff; border-radius: 6px; padding: 8px 10px; line-height: 0; }
+.dev-logo img { width: 128px; height: auto; }
+.dev-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dev-head { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.dev-links { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.dev-link { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; color: inherit; overflow-wrap: anywhere; text-align: left; }
+.dev-link:hover { text-decoration: underline; }
+.dev-info .nowrap { white-space: nowrap; }

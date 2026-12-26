@@ -1,3 +1,4 @@
+import { showAbout } from './DevInfo';
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSpellAsType } from './spellpref';
 import {
@@ -601,6 +602,9 @@ function Backstage(props: {
         </button>
         <button className={props.page === 'options' ? 'on' : ''} onClick={() => props.setPage('options')}>
           <Settings size={16} /> Tùy chọn
+        </button>
+        <button onClick={showAbout}>
+          <Info size={16} /> Giới thiệu
         </button>
       </aside>
       <section className="bs-main">

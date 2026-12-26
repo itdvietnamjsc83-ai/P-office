@@ -1,3 +1,4 @@
+import { AboutHost, showAbout } from './shell/DevInfo';
 import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
@@ -143,7 +144,7 @@ export default function App() {
       else if (id === 'ui-zoom-out') stepUiScale(-1);
       else if (id === 'ui-zoom-reset') stepUiScale(0);
       else if (id === 'fullscreen') void toggleFullscreen();
-      else if (id === 'about') notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`);
+      else if (id === 'about') showAbout();
     });
     return () => { setMenuHandler(undefined); setOpenPathsHandler(undefined); };
   });
@@ -295,6 +296,7 @@ export default function App() {
       <ToastHost />
       <ChoiceHost />
       <PasswordHost />
+      <AboutHost />
     </div>
     </OpenCtx.Provider>
   );

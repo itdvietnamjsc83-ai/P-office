@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
+import { showAbout } from './DevInfo';
 import { openAppWindow, openExternalUrl, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
@@ -58,7 +59,7 @@ export function DocTabs(p: {
       { label: 'Hướng dẫn sử dụng', icon: <BookOpen size={16} />, onClick: () => openExternalUrl(HELP_URL) },
       { label: 'Bảng phím tắt', icon: <Keyboard size={16} />, onClick: () => openExternalUrl(KEYS_URL) },
       { sep: true },
-      { label: 'Giới thiệu P.Office', icon: <Info size={16} />, onClick: () => notify(`P.Office ${__APP_VERSION__} – Writer, Sheet, Slide. Bản chạy thử, chưa cấp phép bản quyền.`) },
+      { label: 'Giới thiệu P.Office', icon: <Info size={16} />, onClick: () => showAbout() },
     ] });
   };
   return (
