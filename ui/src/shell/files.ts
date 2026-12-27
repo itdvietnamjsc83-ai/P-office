@@ -161,7 +161,7 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
       if (!r) return null;
       p = r; androidBridge()?.keepAccess?.(p);
     }
-    await fit(p); await writePath(p, data); seenPath.set(p, print(data));
+    await fit(baseName(p)); await writePath(p, data); seenPath.set(p, print(data));
     return { name: baseName(p), path: p };
   }
   const api = pickerApi();

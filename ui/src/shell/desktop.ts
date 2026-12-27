@@ -33,7 +33,20 @@ export const tauri = (): TauriGlobal | null => ((window as unknown as { __TAURI_
 export const isMobileApp = () => !!(window as unknown as { __poMobile?: boolean }).__poMobile;
 /** Bản cài đặt trên máy tính (macOS, Windows, Linux) */
 export const isDesktop = () => !!tauri() && !isMobileApp();
+/** tên thật theo địa chỉ content:// (hỏi vỏ một lần cho mỗi địa chỉ) */
+const realNames = new Map<string, string>();
+/** Android: mục Tải xuống, Gần đây, Drive, Zalo… đưa địa chỉ chỉ có mã số (…/document/msf%3A1000012345) → hỏi hệ thống tên hiển thị của tệp */
+export function contentName(p: string): string {
+  if (!/^content:/i.test(p)) return '';
+  let n = realNames.get(p);
+  if (n === undefined) {
+    try { n = (androidBridge()?.fileName?.(p) ?? '').split(/[\\/]/).pop()!.trim(); } catch { n = ''; }
+    if (n) realNames.set(p, n);
+  }
+  return n;
+}
 export const baseName = (p: string) => {
+  const real = contentName(p); if (real) return real;
   const last = p.split(/[\\/]/).pop() ?? p;
   if (!/^(content|file):/i.test(p)) return last;
   // Android trả về content://…/document/primary%3ADownload%2FBao_cao.docx → lấy phần cuối sau khi giải mã
@@ -50,12 +63,12 @@ export function docName(path: string, data: ArrayBuffer): string {
     try {
       const names = readCfb(u8).entries.map((e) => e.name);
       const ext = names.includes('Workbook') || names.includes('Book') ? 'xls' : names.includes('WordDocument') ? 'doc' : names.includes('PowerPoint Document') ? 'ppt' : '';
-      if (ext) return `${n.replace(/\.[^.]*$/, '') || 'Tai_lieu'}.${ext}`;
+      if (ext) return `${n.replace(/\.(bin|tmp|dat|zip|download)$/i, '') || 'Tai_lieu'}.${ext}`;
     } catch { /* không đọc được: giữ tên */ }
   }
   const head = new TextDecoder('latin1').decode(new Uint8Array(data, Math.max(0, data.byteLength - 65536)));
   const ext = head.includes('word/') ? 'docx' : head.includes('xl/') ? 'xlsx' : head.includes('ppt/') ? 'pptx' : '';
-  return ext ? `${n.replace(/\.[^.]*$/, '') || 'Tai_lieu'}.${ext}` : n;
+  return ext ? `${n.replace(/\.(bin|tmp|dat|zip|download)$/i, '') || 'Tai_lieu'}.${ext}` : n;
 }
 
 /* ---------- tệp theo đường dẫn ---------- */
@@ -340,7 +353,7 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = AndroidPrinter & { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+type PoAndroid = AndroidPrinter & { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** tên hiển thị của tệp theo địa chỉ content://; rỗng: không biết */ fileName?: (uri: string) => string; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
 

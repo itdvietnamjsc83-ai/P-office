@@ -1,4 +1,5 @@
 /* Danh sách tệp gần đây dùng chung (Center, trang Tệp › Mở). Lưu trong localStorage; phát sự kiện 'poffice-recent' khi đổi. */
+import { contentName } from './desktop';
 import type { AppId } from './types';
 
 export type Recent = { name: string; app: Exclude<AppId, 'center'>; when: string; path: string; pinned?: boolean };
@@ -19,7 +20,18 @@ export function addRecent(name: string, app: Recent['app'], path?: string) {
   const list = loadRecent();
   const old = list.find((r) => r.name === name && r.app === app);
   const item: Recent = { name, app, when: whenText(), path: path ?? old?.path ?? (name.includes('/') || name.includes('\\') ? name : 'Tệp đã mở'), pinned: old?.pinned };
-  saveRecent([item, ...list.filter((r) => !(r.name === name && r.app === app))].slice(0, 30));
+  saveRecent([item, ...list.filter((r) => !(r.name === name && r.app === app) && !(path && r.path === path))].slice(0, 30));
+}
+/** Mục Gần đây lưu từ bản cũ mang mã số thay cho tên tệp (Android): hỏi lại tên thật, giữ đuôi đã nhận ra */
+export function fixRecentNames() {
+  const list = loadRecent(); let hit = false;
+  const out = list.map((r) => {
+    if (!/^(\d+|(msf|document|image)[:_ ]?\d+)(\.\w+)?$/i.test(r.name)) return r;
+    let n = contentName(r.path); if (!n) return r;
+    if (!appOfName(n)) n += /\.\w+$/.exec(r.name)?.[0] ?? '';
+    hit = true; return { ...r, name: n };
+  });
+  if (hit) saveRecent(out);
 }
 /** Nơi để tệp, đọc được: Android đưa địa chỉ content://… rất dài → tên thư mục hoặc tên ứng dụng giữ tệp; đường dẫn máy tính giữ nguyên */
 export function placeOf(path: string): string {

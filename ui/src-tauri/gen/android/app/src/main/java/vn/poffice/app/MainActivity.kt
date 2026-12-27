@@ -12,6 +12,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.os.Bundle
 import android.print.PrintAttributes
+import android.provider.OpenableColumns
 import android.view.ActionMode
 import android.print.PrintManager
 import android.webkit.JavascriptInterface
@@ -192,6 +193,14 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun keepAccess(uri: String) = keep(Uri.parse(uri))
+
+    /** Tên thật của tệp: địa chỉ content:// của mục Tải xuống, Gần đây, Drive, Zalo… chỉ có mã số. Chuỗi rỗng: không hỏi được. */
+    @JavascriptInterface
+    fun fileName(uri: String): String = try {
+      contentResolver.query(Uri.parse(uri), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else ""
+      } ?: ""
+    } catch (_: Exception) { "" }
 
     @JavascriptInterface
     fun fromPad(): Boolean = padTouch

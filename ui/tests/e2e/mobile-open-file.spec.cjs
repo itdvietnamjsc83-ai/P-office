@@ -34,4 +34,19 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.goto('about:blank'); await page.goto(baseURL); await page.waitForSelector('button.launch.open'); await page.evaluate((u) => window.__pick.push(u), U('Bao%20cao%201.docx'));
   await page.locator('text="Tệp Zalo.docx"').first().click(); await page.locator('.toast', { hasText: 'Android không còn cho P.Office đọc Tệp Zalo.docx' }).waitFor();
   await page.waitForFunction(() => /Tệp thử số 1/.test(document.querySelector('.doc-host:not([hidden]) .body-ed')?.textContent ?? ''));
+  step('Android giao địa chỉ chỉ có mã số: thẻ tệp và Gần đây hiện tên thật; mục Gần đây cũ được đổi tên');
+  await page.addInitScript(() => {
+    const N = { 1000012345: 'Báo cáo quý 4.docx', 77: 'Tờ trình v1.2', 88: 'Dự toán cũ' };
+    if (window.PoAndroid) window.PoAndroid.fileName = (u) => N[/(\d+)$/.exec(decodeURIComponent(u))?.[1]] ?? '';
+  });
+  const M = (n) => `content://com.android.providers.downloads.documents/document/msf%3A${n}`;
+  await page.evaluate((u) => { const l = JSON.parse(localStorage.getItem('poffice.recent')); l.unshift({ name: '88.docx', app: 'writer', when: '', path: u }); localStorage.setItem('poffice.recent', JSON.stringify(l)); }, M(88));
+  await page.goto('about:blank'); await page.goto(baseURL); await page.waitForSelector('button.launch.open');
+  await page.locator('text="Dự toán cũ.docx"').first().waitFor(); expect.equal(await page.locator('text="88.docx"').count(), 0);
+  await open(M(1000012345)); await page.waitForFunction(() => document.querySelectorAll('.doc-tab:not(.home)').length === 1);
+  await open(M(77)); await page.waitForFunction(() => document.querySelectorAll('.doc-tab:not(.home)').length === 2);
+  const names = (await tabs()).join('|'); expect.ok(/Báo cáo quý 4\.docx/.test(names) && /Tờ trình v1\.2\.docx/.test(names) && !/\d{5}|msf/.test(names), names);
+  await page.waitForTimeout(800);
+  const rec = await page.evaluate(() => JSON.parse(localStorage.getItem('poffice.recent')).map((r) => r.name));
+  expect.ok(rec.includes('Báo cáo quý 4.docx') && rec.includes('Tờ trình v1.2.docx'), rec.join());
 };

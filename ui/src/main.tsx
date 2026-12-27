@@ -1,3 +1,4 @@
+import { fixRecentNames } from './shell/recent';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { AudienceShow } from './apps/slide/SlideShow';
@@ -9,6 +10,7 @@ import { applySpellPref } from './shell/spellpref';
 import { installCompatFonts } from './shell/compat-fonts';
 import './styles.css';
 
+fixRecentNames(); // Android: mục Gần đây lưu từ bản cũ mang mã số thay cho tên tệp
 installCompatFonts(); // Android: phông cùng số đo với phông Windows – chia dòng/trang như Word
 
 // Bản cài đặt: cửa sổ in riêng (#__print:<mã>[;view]) chỉ hiển thị tài liệu in rồi gọi hộp thoại in
