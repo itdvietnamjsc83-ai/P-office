@@ -73,6 +73,8 @@ jobs:
 
       - name: Dựng gói Android
         working-directory: ui
+        env:
+          PO_PROTECT: '1' # làm rối mã giao diện (ui/protect.ts)
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           echo "NDK: $NDK_HOME"
