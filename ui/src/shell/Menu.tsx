@@ -41,8 +41,12 @@ const MENU_STACK: object[] = [];
 /** bấm lại đúng nút đã mở menu thì chỉ đóng (như Office), không mở lại ngay */
 let toggled: { el: HTMLElement; at: number } | null = null;
 const markToggle = (el: HTMLElement) => { toggled = { el, at: Date.now() }; };
-/** true nếu cú bấm này trên nút vừa đóng menu của chính nó – nút không mở lại menu */
-export const justClosedBy = (el: HTMLElement | null) => !!el && !!toggled && toggled.el === el && Date.now() - toggled.at < 600;
+/** true nếu cú bấm này trên nút vừa đóng menu của chính nó – nút không mở lại menu. Chỉ tính cho đúng một cú bấm: bấm tiếp ngay sau đó thì mở lại */
+export const justClosedBy = (el: HTMLElement | null) => {
+  const yes = !!el && !!toggled && toggled.el === el && Date.now() - toggled.at < 600;
+  toggled = null;
+  return yes;
+};
 
 export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: number; onClose: () => void; minWidth?: number; anchor?: HTMLElement | null; /** chọn một mục: đóng cả chuỗi menu (menu con) */ onPick?: () => void; /** menu con: tràn phải thì đặt cạnh phải tại altX */ altX?: number; onHover?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);

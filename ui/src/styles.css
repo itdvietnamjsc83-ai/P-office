@@ -339,7 +339,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .sheet-scroll { flex: 1; overflow: auto; background: var(--panel); }
 .grid { outline: none; position: relative; display: inline-block; min-width: 100%; }
 .cells { border-collapse: collapse; table-layout: fixed; width: max-content; font-family: Arial, sans-serif; font-size: 11pt; }
-.cells th { background: var(--panel2); color: var(--muted); font-weight: 400; border: 1px solid var(--line); height: 24px; position: sticky; z-index: 5; }
+.cells th { background: var(--panel2); color: var(--text); font-weight: 400; border: 1px solid var(--line); height: 24px; position: sticky; z-index: 5; }
 .cells thead th { top: 0; }
 .cells tbody th { left: 0; width: 40px; }
 .cells th.corner { width: 40px; left: 0; z-index: 8; }
@@ -2618,7 +2618,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 /* cột trái trang Tệp: khối nằm ngay trên nút Đóng, chữ trắng trên nền màu; cột thấp thì cuộn, không đè lên các mục */
 .bs-nav { overflow-y: auto; }
 .bs-nav > * { flex-shrink: 0; }
-.dev-info.side { margin: 12px 8px 10px; padding: 9px; gap: 8px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.35); color: #fff; font-size: 12px; }
+.dev-info.side { margin: 12px 8px 10px; padding: 9px; gap: 8px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; background: rgba(0, 0, 0, 0.16); border-color: rgba(255, 255, 255, 0.35); color: #fff; font-size: 12px; }
 .dev-info.side .dev-logo { padding: 6px 8px; text-align: center; } .dev-info.side .dev-logo img { width: 112px; }
 .dev-info.side .dev-text { flex: none; }
 .dev-info.side .dev-links { flex-direction: column; gap: 0; }
