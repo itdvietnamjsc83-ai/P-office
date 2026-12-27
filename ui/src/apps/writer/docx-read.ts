@@ -1537,6 +1537,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const bfixRecs: { ri: number; k: number; col: number; span: number; top: number; bC: number; bT: number; id: number }[] = [];
   const rowHidden: boolean[] = [];
   const rowRv: string[] = [];
+  const rowMar: string[] = []; // lề trên/dưới chung của hàng khi các ô (kể cả ô tiếp nối của ô gộp dọc) có lề khác nhau
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
@@ -1547,6 +1548,14 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     rowHidden[ri] = !!kid(trPr, 'hidden') && at(kid(trPr, 'hidden'), 'val') !== '0' && at(kid(trPr, 'hidden'), 'val') !== 'false';
     rowNoSplit[ri] = !!kid(trPr, 'cantSplit') && at(kid(trPr, 'cantSplit'), 'val') !== '0' && at(kid(trPr, 'cantSplit'), 'val') !== 'false';
     const rh = kid(trPr, 'trHeight'); const rhv = atn(rh, 'val'); rowExact[ri] = !!rhv && at(rh, 'hRule') === 'exact'; rowMin[ri] = !!rhv && !rowExact[ri]; if (rowMin[ri]) rhMin[ri] = twToPt(rhv!);
+    // Word: lề trên (dưới) của hàng = lề lớn nhất trong MỌI ô của hàng, kể cả ô tiếp nối của ô gộp dọc – HTML không có ô tiếp nối nên phải
+    // ghi lên hàng (tệp BCKTKT IDP: ô tiếp nối theo lề bảng 113 twip, ô thường đặt lề 0 → mỗi hàng trong nhóm gộp cao thêm 11,3 pt, đo trên Word)
+    { const own = [1e9, 1e9], all = [0, 0];
+      for (const tc of kidsIn(tr, 'tc')) {
+        const pr = kid(tc, 'tcPr'), vm = kid(pr, 'vMerge'), m = kid(pr, 'tcMar'), cont = !!vm && (at(vm, 'val') ?? 'continue') === 'continue';
+        (['top', 'bottom'] as const).forEach((k, i) => { const e = kid(m, k), v = e ? atn(e, 'w') ?? 0 : cm[k]; all[i] = Math.max(all[i], v); if (!cont) own[i] = Math.min(own[i], v); });
+      }
+      if (own[0] < 1e9 && (all[0] > own[0] || all[1] > own[1])) rowMar[ri] = `--rmt:${twToPt(all[0])}pt;--rmb:${twToPt(all[1])}pt`; }
     const cells: string[] = [];
     let col = 0;
     for (const tc of kidsIn(tr, 'tc')) {
@@ -1617,7 +1626,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
     cellsHtml[r.ri][r.k] = fix > 0.05 && fix < 1 ? h.replace(tok, `--bfix:${-fix.toFixed(2)}px`) : h.replace(';' + tok, '').replace(tok + ';', '').replace(tok, '');
   }
   // ghi rowspan
-  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowRv[ri] ?? '') + (rowHidden[ri] ? ' class="hidr"' : '') + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)"`; })() : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
+  const html = cellsHtml.map((cells, ri) => '<tr' + oxAttr(c, rows[ri]) + (rowRv[ri] ?? '') + (rowHidden[ri] ? ' class="hidr"' : '') + (rowNoSplit[ri] ? ' data-nosplit="1"' : '') + (rowExact[ri] ? ' data-hrule="exact"' : '') + (rowMin[ri] && rhMin[ri] ? (() => { const bw = (rowBw[ri] ?? 0) + (ri === 0 ? rowTw0 : 0); return ` data-hmin="${(rhMin[ri] * 4 / 3 + bw).toFixed(2)}" data-hbw="${bw.toFixed(2)}" style="height:calc(${rhMin[ri]}pt + ${bw.toFixed(3)}px)${rowMar[ri] ? ';' + rowMar[ri] : ''}"`; })() : rowMar[ri] ? ` style="${rowMar[ri]}"` : '') + (rowMar[ri] ? ' data-rm="1"' : '') + '>' + cells.map((h) => h.replace(/ data-rs="(\d+)"/, (_m, i) => { const { rows: rs, oxm } = spanRefs[+i]; return rs > 1 ? ` rowspan="${rs}"${oxm ? ` data-oxm="${oxm.join(' ')}"` : ''}` : ''; })).join('') + '</tr>').join('');
   // Tự vừa cột như Word (bảng không đặt tblLayout fixed): Word xếp cột theo bề rộng ưa thích tcW, không theo lưới gridCol; tệp do công
   // cụ khác sinh (python-docx, một số bộ xuất) ghi lưới đều nhưng tcW theo ý người soạn → Word và P.Office khác hẳn độ rộng cột (tệp mẫu
   // 02: bảng dài hơn 2 trang). Tổng tcW vượt bề rộng vùng chữ thì Word co từng cột theo (ưa thích − tối thiểu), cột không thấp hơn
