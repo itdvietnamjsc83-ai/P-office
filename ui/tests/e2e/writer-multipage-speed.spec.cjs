@@ -1,7 +1,9 @@
 /* 27/12/2026: trên Safari 27 (máy Mac) Ctrl+con lăn tới khi xếp nhiều trang có lúc đứng hàng chục giây → mỗi nấc thu phóng phải vẽ xong nhanh.
    In số đo từng nấc (mã chạy / vẽ) để so giữa các máy. */
 const { join } = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, execSync } = require('node:child_process');
+// máy Mac: số mảnh ảnh hệ thống đang giữ để vẽ (bình thường khoảng 100)
+const surfaces = () => { if (process.platform !== 'darwin') return 0; try { return +(/IOSurface = (\d+)/.exec(execSync('ioclasscount IOSurface').toString())?.[1] ?? 0); } catch { return 0; } };
 const W = require('./lib/wedit.cjs');
 module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.setViewportSize({ width: 1800, height: 1000 });
@@ -24,6 +26,8 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.keyboard.up('Control'); await W.settle(page, 800);
   const n = await page.$$eval('.doc-host:not([hidden]) .mp-mirror .mp-cell', (c) => c.length);
   console.log(`      lưới ${n} trang, đứng yên ${(await frames()).join('/')} ms`);
+  const sf = surfaces(); if (sf) console.log(`      mảnh ảnh đang giữ: ${sf}`);
+  expect.ok(sf < 1500, 'tài liệu bị tách thành lớp vẽ cỡ lớn: ' + sf + ' mảnh ảnh');
   expect.ok(Math.max(...slow) < 6000, 'có nấc thu phóng đứng lâu: ' + slow.join());
   step('Cuộn trong lưới nhiều trang');
   const t = Date.now(); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, 300); await frames(2); }
