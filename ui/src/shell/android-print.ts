@@ -2,6 +2,7 @@
    Vì vậy tài liệu in phải tự mang ảnh và phông theo, và được chuyển sang vỏ từng phần (một chuỗi vài chục MB qua cầu nối
    làm ứng dụng đứng, loadDataWithBaseURL lại bỏ trắng trang khi nội dung quá lớn). */
 import { bytesToB64, inlineBlobs } from './blobs';
+import type { PageSizes } from './print-opts';
 import { notify } from './ui';
 
 export interface AndroidPrinter {
@@ -50,8 +51,18 @@ export async function embedFonts(html: string): Promise<string> {
   return html;
 }
 
+/** Khổ giấy của đa số trang: khổ chung của tệp là khổ của section cuối, có khi là trang ngang trong khi gần hết tài liệu là trang dọc */
+export function mainSize(job: { wMm: number; hMm: number; pages: unknown[]; sizes?: PageSizes }): [number, number] {
+  const n = new Map<string, number>(); let best: [number, number] = [job.wMm, job.hMm], top = 0;
+  job.pages.forEach((_p, i) => {
+    const z = job.sizes?.[i], w = z ? z[0] : job.wMm, h = z ? z[1] : job.hMm, k = `${Math.round(w)}x${Math.round(h)}`, c = (n.get(k) ?? 0) + 1;
+    n.set(k, c); if (c > top) { top = c; best = [w, h]; }
+  });
+  return best;
+}
+
 /** Mở hộp in của Android (chọn máy in hoặc “Lưu thành PDF”). Trả về false khi không chuyển được tài liệu sang vỏ. */
-export async function androidPrint(b: AndroidPrinter, html: string, job: { title: string; wMm: number; hMm: number; pages: unknown[] }): Promise<boolean> {
+export async function androidPrint(b: AndroidPrinter, html: string, job: { title: string; wMm: number; hMm: number; pages: unknown[]; sizes?: PageSizes }): Promise<boolean> {
   notify(`Đang chuẩn bị in ${job.pages.length} trang…`);
   await tick();
   (window as unknown as { __poPrintFail?: () => void }).__poPrintFail = () => notify('Chưa mở được hộp in của Android. Bạn thử in ít trang hơn hoặc xuất từng phần.');
@@ -66,7 +77,7 @@ export async function androidPrint(b: AndroidPrinter, html: string, job: { title
       b.printChunk(doc.slice(i, e)); i = e;
       await tick();
     }
-    b.printEnd(job.title, job.wMm, job.hMm);
+    b.printEnd(job.title, ...mainSize(job));
     return true;
   } catch (e) {
     notify(`Chưa in được: ${e instanceof Error ? e.message : String(e)}.`);

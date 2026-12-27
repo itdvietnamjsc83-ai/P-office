@@ -38,6 +38,13 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   step('Nút Tìm trên thanh cảm ứng mở ô tìm kiếm');
   await p.locator('.dt-touch button[aria-label="Tìm"]').tap();
   await p.waitForSelector('input[aria-label="Tìm trong tài liệu"]', { timeout: 4000 });
+  step('Điện thoại: bản xem trước nằm dưới cài đặt, rộng gần hết màn hình, không tràn ngang');
+  const c3 = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }); const m = await c3.newPage();
+  await m.goto(baseURL + '?ff=phone#writer'); await m.waitForSelector('.writer-scroll .body-sec > .sheet'); await m.waitForTimeout(500);
+  await m.keyboard.press('ControlOrMeta+p'); await m.waitForSelector('.pp-pages .po-page');
+  const g = await m.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(), s = b('.print-settings'), v = b('.print-preview'), o = b('.pp-pages .po-page'); return { under: v.top >= s.bottom, w: o.width, l: o.left, r: o.right }; });
+  expect.ok(g.under && g.w > 280 && g.l >= 0 && g.r <= 360, JSON.stringify(g));
+  await c3.close();
   expect.deepEqual(errs, []);
   await ctx.close();
 };

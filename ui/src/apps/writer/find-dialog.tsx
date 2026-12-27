@@ -5,21 +5,13 @@ import { Dialog, notify } from '../../shell/ui';
 import { findShare, shareFind } from '../../shell/find-share';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
 import { GOTO_KINDS, LINE_MARK, PARA_MARK, buildIndex, findAll, hitRange, indexOf, replacement, type FindOpts, type GotoKind, type Hit, type TextIndex } from './find';
+import { markRanges, reveal } from './mirror';
 
 export type FindTab = 'find' | 'replace' | 'goto';
 export type FindDir = 'all' | 'down' | 'up';
 /** Lần tìm gần nhất – dùng cho Shift+F4 (lặp lại Tìm) và ngăn Dẫn hướng */
 export const lastFind: { opts: FindOpts; dir: FindDir } = { opts: { text: '', matchCase: false, wholeWord: false, wildcards: false }, dir: 'all' };
 
-/* ---------- tô sáng bằng CSS Custom Highlight API (không đụng vào DOM) ---------- */
-type HL = { set: (k: string, v: unknown) => void; delete: (k: string) => void };
-const highlights = (): HL | null => ((globalThis as unknown as { CSS?: { highlights?: HL } }).CSS?.highlights ?? null);
-const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
-export function markRanges(key: 'find-all' | 'find-cur', ranges: Range[]) {
-  const h = highlights();
-  if (!h || !HighlightCtor) return;
-  if (!ranges.length) h.delete(key); else h.set(key, new HighlightCtor(...ranges));
-}
 export const clearMarks = () => { markRanges('find-all', []); markRanges('find-cur', []); };
 
 /** Vị trí vùng chọn hiện tại trong chỉ mục (-1 nếu không ở trong tài liệu) */
@@ -37,7 +29,7 @@ export function showHit(idx: TextIndex, h: Hit, select = true): Range | null {
   if (!r) return null;
   if (select) { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r.cloneRange()); }
   const el = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as HTMLElement | null;
-  el?.scrollIntoView({ block: 'center' });
+  reveal(el, { block: 'center' });
   markRanges('find-cur', [r]);
   return r;
 }

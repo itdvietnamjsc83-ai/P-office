@@ -46,7 +46,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     const cell = cells[k]; if (!cell) return { real, mir: null };
     cell.scrollIntoView({ block: 'center' });
     const cs = cell.querySelector('.mpm-sec');
-    const mir = cs ? collect(cs.querySelector('.body-ed'), cs.querySelectorAll(':scope > .sheet')[k], cell.getBoundingClientRect()) : [];
+    const mir = cs ? collect(cs.querySelector('.body-ed'), cell, cell.getBoundingClientRect()) : [];
     return { real, mir };
   }, k);
 

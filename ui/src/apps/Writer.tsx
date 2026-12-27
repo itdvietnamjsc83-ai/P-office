@@ -9,6 +9,8 @@ import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { hasMarks, liftMarks, markRanges, repaintMarks, reveal, type MirCell } from './writer/mirror';
+import { lazyPages, pageCutter, slicePages, type PageBox } from '../shell/page-slices';
 import { cleanPastedHtml, fitPastedTables, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
 import { NavPages } from './writer/nav-pages';
@@ -73,7 +75,7 @@ import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { DocHistory, cloneAway } from './writer/history';
-import { FindReplaceDialog, clearMarks, lastFind, markRanges, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
+import { FindReplaceDialog, clearMarks, lastFind, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
 import { GOTO_KINDS, GOTO_SEL, buildIndex, findAll, gotoTarget, hitRange, type GotoKind } from './writer/find';
 import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndent, typingSpan, underlineOf, wrapText } from './writer/charfmt';
 import { WatermarkDialog, WmLayer, wmSize } from './writer/watermark-view';
@@ -737,7 +739,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (whole) { a.dataset.span = '1'; blk!.insertBefore(a, blk!.firstChild); } else at.insertNode(a);
     const keep = document.createRange(); keep.setStartAfter(a); if (r.collapsed) keep.collapse(true); else keep.setEnd(r.endContainer, r.endOffset);
     s.removeAllRanges(); s.addRange(keep); afterChange(); notify(`Đã thêm dấu trang “${id}”.`); };
-  const goBookmark = (id: string) => { const a = bodyRef.current?.querySelector<HTMLElement>(`a.bm[id="${CSS.escape(id)}"]`); if (!a) return; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); const r = document.createRange(); r.setStartAfter(a); r.collapse(true); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); };
+  const goBookmark = (id: string) => { const a = bodyRef.current?.querySelector<HTMLElement>(`a.bm[id="${CSS.escape(id)}"]`); if (!a) return; reveal(a, { block: 'center', behavior: 'smooth' }); const r = document.createRange(); r.setStartAfter(a); r.collapse(true); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); };
   const removeBookmark = (id: string) => { bodyRef.current?.querySelector(`a.bm[id="${CSS.escape(id)}"]`)?.remove(); afterChange(); };
   /** Mục tiêu tham chiếu: đề mục, chú thích (Bảng/Hình), dấu trang, chú thích cuối trang */
   const xrefTargets = (): XrefTarget[] => {
@@ -780,7 +782,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (d.anchor.tagName === 'A' && d.anchor.parentNode) r.setStartAfter(d.anchor); else r.selectNodeContents(el);
     r.collapse(true);
     const s2 = window.getSelection(); s2?.removeAllRanges(); s2?.addRange(r);
-    el.scrollIntoView({ block: 'center' });
+    reveal(el, { block: 'center' });
   };
   /** Cập nhật mọi tham chiếu chéo (như chọn tất cả rồi F9 trong Word) */
   const updateXrefs = () => { const ed = bodyRef.current; if (!ed) return; const n = refreshXrefs(ed, xrefPage.current, true); if (n) afterChange(); const lost = Array.from(ed.querySelectorAll<HTMLElement>('a.xref')).filter((a) => a.dataset.xv === LOST).length; if (lost) return notify(`${lost} tham chiếu mất đích (đề mục hoặc dấu trang đã bị xóa) – được ghi “${LOST}”.`); notify(n ? `Đã cập nhật ${n} tham chiếu.` : 'Các tham chiếu đã đúng, không có gì phải cập nhật.'); };
@@ -828,7 +830,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const r = document.createRange(); r.setStart(t, i); r.setEnd(t, t.length); setSelObjs([]);
       (p.closest('[contenteditable="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
       s?.removeAllRanges(); s?.addRange(r); savedRange.current = r.cloneRange();
-      p.scrollIntoView({ block: 'nearest' });
+      reveal(p, { block: 'nearest' });
     });
   };
   /** Danh mục hình/bảng: khối .toc có data-tof, tự cập nhật như mục lục */
@@ -2835,7 +2837,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const s = window.getSelection()!;
     const r = document.createRange(); r.setStartBefore(bl[0]); r.setEndAfter(bl[bl.length - 1]);
     s.removeAllRanges(); s.addRange(r);
-    bl[0].scrollIntoView({ block: 'center' });
+    reveal(bl[0], { block: 'center' });
     notify(`Có ${bl.length} đoạn dùng kiểu “${allSt.find((x) => x.id === id)?.name ?? id}”.`);
   };
   /** Tự động cập nhật: sau khi định dạng trực tiếp một đoạn dùng kiểu có "Tự động cập nhật" → gom vào kiểu */
@@ -3998,7 +4000,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     document.querySelectorAll('.doc .focus').forEach((x) => x.classList.remove('focus'));
     if (!r) { setCurRev(null); return; }
     r.el.classList.add('focus');
-    r.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    reveal(r.el, { block: 'center', behavior: 'smooth' });
     revMoved.current = false; setCurRev(r.id);
   };
   /** người dùng đã bấm hoặc gõ trong văn bản sau khi chuyển tới thay đổi: lệnh tác động vào thay đổi tại con trỏ */
@@ -4289,7 +4291,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const r = i >= 0 && i <= lastSec ? secPages(i) : null;
     if (!r) return notify(d < 0 ? 'Đây là section đầu tiên.' : 'Đây là section cuối cùng.');
     setHfEdit({ k: r[0], part: hfEdit.part });
-    requestAnimationFrame(() => document.querySelectorAll('.body-sec .sheet-ov')[r[0]]?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+    requestAnimationFrame(() => reveal(document.querySelectorAll('.body-sec .sheet-ov')[r[0]], { block: 'center', behavior: 'smooth' }));
   };
   const insertField = (f: string) => () => {
     const ls = lastSlot.current;
@@ -4410,7 +4412,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       // trang ngang xen trang dọc: cột CSS phải rộng bằng trang rộng nhất → trang dọc cách nhau rất xa. Như Word: mỗi hàng xếp
       // trang theo đúng bề ngang của nó, sát nhau, ở giữa → dùng lưới bản sao (ô rộng theo trang, xuống hàng tự động)
       if (MP_GRID && !mixed) { setMpCols((o) => (o === n ? o : n)); setMirN(1); }
-      else { setMirN((o) => (o === n ? o : n)); setMpCols(1); }
+      else { if (n > 1 && !mirRef.current) liftMarks(); setMirN((o) => (o === n ? o : n)); setMpCols(1); }
       setMirW(avail);
     };
     calc();
@@ -4476,44 +4478,65 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true');
       return el;
     };
-    type Cell = HTMLDivElement & { __fill?: () => void; __k?: number };
+    type Cell = MirCell;
+    let paintAt = 0; const paintLater = () => { if (!paintAt && hasMarks()) paintAt = requestAnimationFrame(() => { paintAt = 0; repaintMarks(); }); };
+    // tỉ lệ đang hiển thị: đo lúc dùng, vì đổi mức thu phóng không dựng lại lưới (biến zoom của lượt này có thể đã cũ)
+    const zNow = () => sec.getBoundingClientRect().width / (sec.offsetWidth || 1) || 1;
+    // đo tài liệu một lần khi trang đầu tiên cần dựng, dùng chung cho mọi ô của lượt này
+    let cutter: ReturnType<typeof pageCutter> | undefined;
+    const cut = (k: number) => {
+      if (cutter === undefined) cutter = pageCutter(sec, Array.from({ length: pagesN }, (_, i) => ({ x: 0, y: pageTopOf(i), w: pgPx(i).w, h: pgPx(i).h })), zNow());
+      return cutter?.(k) ?? null;
+    };
     const cells: Cell[] = [];
     if (cov) {
       const c = document.createElement('div') as Cell; c.className = 'mp-cell cover'; c.__k = -1;
       c.style.width = cov.offsetWidth + 'px'; c.style.height = cov.offsetHeight + 'px';
-      c.__fill = () => { const x = sanitize(cov.cloneNode(true) as HTMLElement); x.style.margin = '0 auto'; c.append(x); };
+      c.__fill = () => { const x = sanitize(cov.cloneNode(true) as HTMLElement); x.style.margin = '0 auto'; c.append(x); c.__map = new Map([[cov, x]]); };
       cells.push(c);
     }
     for (let k = 0; k < pagesN; k++) {
       const top = pageTopOf(k), h = pgPx(k).h;
-      const c = document.createElement('div') as Cell; c.className = 'mp-cell'; c.__k = k;
-      const pxw = pgPx(k).w, px0 = W_ALL > pxw ? pageX(k) : 0; // ô rộng đúng bằng trang (trang dọc/ngang), cắt đúng chỗ trang trong khung
+      const c = document.createElement('div') as Cell; c.className = 'mp-cell'; c.__k = k; c.__top = top;
+      const pxw = pgPx(k).w, px0 = W_ALL > pxw ? pageX(k) : 0; c.__left = px0; // ô rộng đúng bằng trang (trang dọc/ngang), cắt đúng chỗ trang trong khung
       c.style.width = pxw + 'px'; c.style.height = h + 'px';
       c.__fill = () => {
-        const x = sanitize(sec.cloneNode(true) as HTMLElement);
-        // đổi tên lớp khung để các truy vấn '.body-sec …' (đo trang, số trang, kiểm thử) chỉ gặp tài liệu thật
-        x.classList.remove('body-sec'); x.classList.add('mpm-sec');
-        x.style.position = 'absolute'; x.style.left = -px0 + 'px'; x.style.top = -top + 'px'; x.style.margin = '0';
-        c.append(x);
+        const put = (x: HTMLElement) => {
+          sanitize(x);
+          // đổi tên lớp khung để các truy vấn '.body-sec …' (đo trang, số trang, kiểm thử) chỉ gặp tài liệu thật
+          x.classList.remove('body-sec'); x.classList.add('mpm-sec');
+          x.style.position = 'absolute'; x.style.left = -px0 + 'px'; x.style.top = -top + 'px'; x.style.margin = '0';
+          c.replaceChildren(x);
+        };
+        // chỉ chép phần tài liệu nằm trên trang này; lệch so với tài liệu thật thì chép đủ
+        const p = cut(k);
+        if (p) { put(p.el); if (p.settle(zNow())) { c.__map = p.map; return; } }
+        const all = sec.cloneNode(true) as HTMLElement; put(all); c.__map = new Map([[sec, all]]);
       };
       cells.push(c);
     }
     mir.append(...cells);
-    // chỉ dựng bản sao cho các trang đang/sắp hiện (tài liệu dài: không sao chép cả trăm trang một lúc)
-    const io = new IntersectionObserver((ents) => ents.forEach((e) => {
-      const c = e.target as Cell;
-      if (e.isIntersecting) { if (!c.firstChild) c.__fill?.(); } else c.replaceChildren();
-    }), { root: sc, rootMargin: '100% 0px' });
+    // chỉ dựng bản sao cho các trang đang/sắp hiện; giữ lại các trang vừa xem (cuộn qua lại không phải dựng lại), quá 40 trang thì bỏ trang xem lâu nhất
+    const live: Cell[] = [], seen = new Set<Cell>();
+    const io = new IntersectionObserver((ents) => {
+      ents.forEach((e) => { const c = e.target as Cell; if (e.isIntersecting) seen.add(c); else seen.delete(c); });
+      ents.forEach((e) => {
+        const c = e.target as Cell; if (!e.isIntersecting) return;
+        const i = live.indexOf(c); if (i >= 0) live.splice(i, 1);
+        live.push(c); if (!c.firstChild) { c.__fill?.(); paintLater(); }
+      });
+      for (let i = 0; live.length > 40 && i < live.length; ) { if (seen.has(live[i])) i++; else live.splice(i, 1)[0].replaceChildren(); }
+    }, { root: sc, rootMargin: '150% 0px' });
     cells.forEach((c) => io.observe(c));
     (mir as HTMLElement & { __io?: IntersectionObserver }).__io = io;
   };
   buildMirRef.current = buildMirror;
-  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); }, [mirN, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); if (mirN <= 1 && hasMarks()) repaintMarks(); }, [mirN, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
   const onMirrorClick = (e: React.MouseEvent) => {
-    const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as (HTMLElement & { __k?: number }) | null;
+    const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as MirCell | null;
     if (!c) return;
     const r = c.getBoundingClientRect(), z = zoom / 100;
-    mirClick.current = { k: c.__k ?? 0, x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z };
+    mirClick.current = { k: c.__k ?? 0, x: (e.clientX - r.left) / z + (c.__left ?? 0), y: (e.clientY - r.top) / z };
     setMpOne(zoom); // xem một cột ở đúng mức này (như bấm "Một trang" nhưng giữ mức thu phóng)
   };
   useLayoutEffect(() => {
@@ -4931,7 +4954,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sheets = Array.from(scrollEl?.querySelectorAll<HTMLElement>('.body-sec .sheet') ?? []);
     const pageEl = cover && k === 0 ? cover : sheets[k - (cover ? 1 : 0)] ?? (paged ? null : bodyRef.current);
     if (!pageEl) return;
-    pageEl.scrollIntoView({ block: 'start' });
+    reveal(pageEl, { block: 'start' });
     const z = zoom / 100, rc = pageEl.getBoundingClientRect();
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
     const root = cover && k === 0 ? coverRef.current : bodyRef.current;
@@ -4972,7 +4995,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (i < 0) return input.trim() ? `Số ${label} không hợp lệ.` : dir < 0 ? `Không còn ${label} phía trước.` : `Không còn ${label} phía sau.`;
     }
     const el = els[i];
-    el.scrollIntoView({ block: 'center' });
+    reveal(el, { block: 'center' });
     const r = document.createRange();
     const cell = el.tagName === 'TABLE' ? el.querySelector('td,th') : null;
     if (cell) { r.selectNodeContents(cell); r.collapse(true); }
@@ -4990,7 +5013,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (t && t.length < 256 && !/[\r\n]/.test(t)) { setNavQ(t); runNav(t); }
     setTimeout(() => { navInput.current?.focus(); navInput.current?.select(); }, 30);
   };
+  /** gõ nhanh trong ô tìm: chờ ngừng tay một nhịp mới tìm, tài liệu dài không bị khựng theo từng phím */
+  const navWait = useRef(0);
   const runNav = (q: string) => {
+    clearTimeout(navWait.current);
     if (!q) { clearMarks(); setNavRes({ n: 0, cur: -1, list: [] }); setNavTab('head'); return; }
     const opts = { ...lastFind.opts, text: q, wildcards: false };
     const idx = buildIndex(docRoots());
@@ -5709,11 +5735,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               // trang bìa phải có trên trang trước khi đặt nội dung mẫu; khung và nội dung là một bước Hoàn tác
               histRef.current?.hold(() => flushSync(() => { setHasCover(true); applyBorder(c.frame >= 0 ? FRAME_PRESETS[c.frame].b : NO_BORDER, 'cover'); }));
               putCover(c.html);
-              document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' });
+              reveal(document.querySelector('.page.cover'), { block: 'start', behavior: 'smooth' });
               afterChange();
             } })),
             { sep: true },
-            { label: 'Đi tới trang bìa', disabled: !hasCover, onClick: () => document.querySelector('.page.cover')?.scrollIntoView({ behavior: 'smooth' }) },
+            { label: 'Đi tới trang bìa', disabled: !hasCover, onClick: () => reveal(document.querySelector('.page.cover'), { block: 'start', behavior: 'smooth' }) },
             { label: 'Xóa nội dung trang bìa', disabled: !hasCover, onClick: () => { clearCover(); afterChange(); } },
             { label: hasCover ? 'Bỏ trang bìa' : 'Thêm trang bìa trống', onClick: () => { if (!hasCover) clearCover(); flushSync(() => setHasCover(!hasCover)); afterChange(); } },
           ] }),
@@ -6659,7 +6685,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return out;
   };
   const navSel = (a: Node, b: Node) => { bodyRef.current?.focus({ preventScroll: true }); const r = document.createRange(); r.setStartBefore(a); r.setEndAfter(b); const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange(); };
-  const navSelect = (i: number) => { const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return; navSel(sec[0], sec[sec.length - 1]); h.scrollIntoView({ block: 'start' }); };
+  const navSelect = (i: number) => { const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return; navSel(sec[0], sec[sec.length - 1]); reveal(h, { block: 'start' }); };
   const navDelete = (i: number) => {
     const h = headEls()[i]; const sec = h && headSection(h); if (!sec) return;
     const nx = sec[sec.length - 1].nextElementSibling;
@@ -6679,7 +6705,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const [out] = applyStyle([p], 'Heading' + lv, allStRef.current);
     bodyRef.current?.focus({ preventScroll: true });
     const r = document.createRange(); r.selectNodeContents(out); const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
-    out.scrollIntoView({ block: 'center' });
+    reveal(out, { block: 'center' });
     refresh(); afterChange();
   };
   /** Nâng/hạ cấp đề mục; cả mục con đi theo nếu chọn kèm nội dung (Word: kéo theo cấp dưới) */
@@ -6727,14 +6753,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const h = bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY)[i];
     if (!h) return;
     if (!ppMode && view !== 'read') { bodyRef.current?.focus({ preventScroll: true }); placeCaret(h); }
-    h.scrollIntoView({ block: 'start' });
+    reveal(h, { block: 'start' });
   };
   const navPane = showNav && (<>
     <aside className="pane left nav-pane" style={{ width: navW }}>
       <div className="pane-h nav-h">Dẫn hướng<button className="nav-x" title="Đóng ngăn Dẫn hướng" aria-label="Đóng ngăn Dẫn hướng" onClick={() => { setShowNav(false); bodyRef.current?.focus({ preventScroll: true }); }}><X size={15} strokeWidth={1.6} /></button></div>
       <div className="nav-search">
         <input ref={navInput} className="pane-search" placeholder="Tìm trong tài liệu" value={navQ} aria-label="Tìm trong tài liệu"
-          onChange={(e) => { setNavQ(e.target.value); runNav(e.target.value); }}
+          onChange={(e) => { const q = e.target.value; setNavQ(q); clearTimeout(navWait.current); if (q) navWait.current = window.setTimeout(() => runNav(q), 180); else runNav(q); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); navGo(e.shiftKey ? 'prev' : 'next', false); } else if (e.key === 'Escape') { const r = savedRange.current; setNavQ(''); runNav(''); bodyRef.current?.focus(); if (r && editorOf(r.startContainer)) { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); } } }} />
         <button title="Kết quả trước" disabled={!navRes.n} onClick={() => navGo('prev')}><ChevronUp size={14} /></button>
         <button title="Kết quả tiếp" disabled={!navRes.n} onClick={() => navGo('next')}><ChevronDown size={14} /></button>
@@ -6755,7 +6781,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       )}
       {navTab === 'page' ? (
         <NavPages doc={() => docRef.current} pages={pagesN + (hasCover ? 1 : 0)} cur={Math.max(0, curPage - 1 + (hasCover ? 1 : 0))} ver={revTick * 1000 + pagesN}
-          onGo={(k) => { const ki = hasCover ? k - 1 : k; const el = ki < 0 ? docRef.current?.querySelector('.page.cover') : docRef.current?.querySelectorAll('.body-sec > .sheet')[ki]; el?.scrollIntoView({ block: 'start' }); }} />
+          onGo={(k) => { const ki = hasCover ? k - 1 : k; const el = ki < 0 ? docRef.current?.querySelector('.page.cover') : docRef.current?.querySelectorAll('.body-sec > .sheet')[ki]; reveal(el, { block: 'start' }); }} />
       ) : navTab === 'head' || !navQ ? (
         <div className="nav-list">
           {(() => {
@@ -6842,12 +6868,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }
   const rightPane = a11yOn && !ppMode ? (
     <A11yPane issues={a11y} onClose={() => setA11yOn(false)}
-      onGo={(e) => { e.scrollIntoView({ block: 'center' }); if (objOf(e)) { setSelObjs([objOf(e)!]); return; } const r = document.createRange(); r.selectNodeContents(e.matches('table') ? (e as HTMLTableElement).rows[0]?.cells[0] ?? e : e); r.collapse(true); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); }}
+      onGo={(e) => { reveal(e, { block: 'center' }); if (objOf(e)) { setSelObjs([objOf(e)!]); return; } const r = document.createRange(); r.selectNodeContents(e.matches('table') ? (e as HTMLTableElement).rows[0]?.cells[0] ?? e : e); r.collapse(true); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); }}
       onAlt={(e, v, deco) => { if (locked) return notify('Tài liệu đang hạn chế chỉnh sửa.'); setAlt(e, v, deco); afterChange(); }}
       onHeader={(t) => { if (locked) return notify('Tài liệu đang hạn chế chỉnh sửa.'); const c = (t as HTMLTableElement).rows[0]?.cells[0]; if (c) tableAction('repeat', c)(); }} />
   ) : selPane && !ppMode ? (
     <SelectionPane ed={bodyRef.current} sel={selObjs} tick={objTick} zoom={zoom} onClose={() => setSelPane(false)} onChange={objChanged}
-      onSelect={(els, add) => { setSelObjs((cur) => (add ? [...cur.filter((x) => !els.includes(x)), ...els] : els)); els[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' }); setRequestTab({ id: 'objfmt', n: Date.now() }); }} />
+      onSelect={(els, add) => { setSelObjs((cur) => (add ? [...cur.filter((x) => !els.includes(x)), ...els] : els)); reveal(els[0], { block: 'center', behavior: 'smooth' }); setRequestTab({ id: 'objfmt', n: Date.now() }); }} />
   ) : stylesPane && !ppMode ? (
     <StylesPane all={allSt} cur={fmt.cs || fmt.ps} count={countStyle} pal={pal.c[0]} onApply={applyStyleId} onEdit={editStyle} onNew={newStyle} onDelete={(id) => void deleteStyle(id)}
       onSelectAll={selectStyled} onToggleQuick={toggleQuick} onClose={() => setStylesPane(false)} onManage={() => setManageSt(true)}
@@ -6923,11 +6949,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const d = document.querySelector('.writer-scroll .doc') as HTMLElement | null;
     if (!d) return { title, wMm: pwMm, hMm: phMm, pages: [] };
     const clean = (h: string) => h.replace(/ contenteditable="(true|false)"/g, '').replace(/zoom:\s*[\d.]+;?/, '').replace(/transform:\s*scale\([\d.]+\);?\s*transform-origin:\s*0px 0px;?/, '');
-    const styles = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.outerHTML).join('');
+    // luật kiểu của tài liệu ghi một lần cho cả lệnh in (bản xem trước nằm trong trang nên đã có sẵn)
+    const css = Array.from(d.querySelectorAll(':scope > style')).map((x) => x.textContent ?? '').join('\n');
     // công cụ hiển thị trên màn hình (khung ranh giới, ký tự định dạng, đang sửa đầu trang) không in ra – như Word
     const cls = d.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '').replace(/\s+/g, ' ').trim();
-    const open = `<div class="${cls} po-print-doc" style="${(d.getAttribute('style') ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${styles}`;
-    const pages: string[] = [];
+    const shell = { cls: `${cls} po-print-doc`, style: d.getAttribute('style') ?? '' };
+    const open = `<div class="${shell.cls}" style="${shell.style.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
+    let pages: string[] = [];
     const meta: PageMeta[] = [];
     const sizes: ([number, number] | null)[] = [];
     const cover = d.querySelector(':scope > .page.cover, :scope > .mp-wrap > .page.cover');
@@ -6935,19 +6963,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const body = d.querySelector(':scope > .body-sec, :scope > .mp-wrap > .body-sec') as HTMLElement | null;
     if (body) {
       const n = paged ? Math.max(1, body.querySelectorAll(':scope > .sheet').length) : 1;
-      const bh = clean(body.outerHTML);
+      const boxes: PageBox[] = [];
       const secStart = new Map<number, number>();
       for (let k = 0; k < n; k++) {
         // trang ngang xen trang dọc: trang k nằm ở (pageX, pageTop) trong khung rộng W_ALL, in đúng khổ của nó
         if (mixed) { const g = pgPx(k); sizes.push(samePx(g, basePx) ? null : [g.w / MM, g.h / MM]); }
-        pages.push(open + `<div class="po-shift" style="transform:translate(${mixed ? -pageX(k) : 0}px, ${-pageTopOf(k)}px)">${bh}</div></div>`);
+        boxes.push({ x: mixed ? pageX(k) : 0, y: pageTopOf(k), w: pgPx(k).w, h: pgPx(k).h });
         const sc = secOfPage(k);
         if (!secStart.has(sc)) secStart.set(sc, k);
         // số section như Word: trang bìa là section 1 → "p2s3" = trang 2 của section 3
         meta.push({ n: pageNo(k), label: pageLabel(k), sec: sc + (cover ? 2 : 1), secPage: k - secStart.get(sc)! + 1, cur: k === curPage - 1 });
       }
+      const own = slicePages(shell, body, boxes, clean), c0 = pages;
+      pages = c0.length ? lazyPages(c0.length + n, (i) => (i < c0.length ? c0[i] : own[i - c0.length])) : own;
     }
-    return { title, wMm: pwMm, hMm: phMm, pages, meta, sizes: sizes.some(Boolean) ? sizes : undefined };
+    return { title, css, wMm: pwMm, hMm: phMm, pages, meta, sizes: sizes.some(Boolean) ? sizes : undefined };
   };
   const doPrint = (mode: 'print' | 'pdf', o?: PrintOpts) => runPrint(buildPrintJob(), mode, o);
   const preview = <PrintPreview key={ppKey} build={() => { const j = buildPrintJob(); return { pages: j.pages, pw: j.wMm, ph: j.hMm, meta: j.meta, sizes: j.sizes }; }} />;

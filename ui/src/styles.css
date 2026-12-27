@@ -2621,6 +2621,9 @@ html[data-ff='phone'] .bs-main { padding: 12px; }
 .mp-mirror { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; cursor: text; margin: 0 auto; }
 .mp-mirror .mp-cell { flex: none; }
 .mp-mirror .mp-cell { position: relative; overflow: hidden; }
+.mp-marks { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; z-index: 3; }
+.mp-marks > i { position: absolute; background: #ffe066; }
+.mp-marks > i.find-cur { background: #f59e0b; }
 .mpm-sec .body-flow { position: relative; z-index: 2; background: transparent; box-shadow: none; min-height: 100%; box-sizing: border-box; }
 .mp-mirror .mp-cell.cover > .page { box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 @media print { .mp-mirror { display: none !important; } .mp-wrap.mirrored { position: static; visibility: visible; } }
@@ -2891,3 +2894,8 @@ html[data-ff='phone'] .backstage > .dev-info.bar { flex: none; }
 html[data-ff='phone'] .backstage > .bs-main { min-height: 0; }
 /* nút Thông tin phần mềm ở cuối dải thẻ cảm ứng, ngay sau thẻ Xem */
 .t-tabs .tab.info, .m-tab.info { display: inline-flex; align-items: center; gap: 6px; }
+/* Tệp › In trên điện thoại: xem trước nằm dưới phần cài đặt, rộng hết màn hình (trước đây bị ép thành dải hẹp ở mép phải) */
+html[data-ff='phone'] .print-page { flex-direction: column; height: auto; gap: 16px; }
+html[data-ff='phone'] .print-settings { width: 100%; overflow: visible; padding-right: 0; }
+html[data-ff='phone'] .print-preview { flex: none; overflow: hidden; padding: 12px 0; }
+html[data-ff='phone'] .print-preview .pp-pages { zoom: 0.76; }

@@ -22,7 +22,7 @@ const LAYOUT = () => {
   // mỗi khối: trang của dòng đầu, vị trí dòng đầu trong trang (px chưa thu phóng), số dòng – đo theo ô trang trên màn hình
   // nên đúng cả khi lưới nhiều trang (cột CSS) đang bật
   const host = document.querySelector('.doc-host:not([hidden])') || document;
-  const ed = host.querySelector('.body-ed');
+  const ed = host.querySelector('.mp-wrap .body-ed') || host.querySelector('.body-ed'); // lưới bản sao đứng trước tài liệu thật và mỗi ô chỉ mang phần của trang đó
   const sheets = [...host.querySelectorAll('.body-sec > .sheet')];
   const S = sheets.map((s) => s.getBoundingClientRect());
   const z = S[0].height / (sheets[0].offsetHeight || S[0].height);
