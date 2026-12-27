@@ -213,7 +213,8 @@ export async function takePendingFiles(): Promise<string[]> {
 export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const target = (document.activeElement as HTMLElement | null) ?? document.body;
-  target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true }));
+  const ev = new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true });
+  target.dispatchEvent(Object.assign(ev, { poCmd: true }));
 }
 /* Cỡ giao diện (S34): phóng to/thu nhỏ CẢ phần mềm chỉ bằng lệnh riêng – Tệp › Tùy chọn › Cỡ giao diện hoặc menu Xem của bản cài đặt.
    Ctrl/⌘ + con lăn chỉ thu phóng nội dung tài liệu (Shell.tsx). Nhớ trong localStorage, mọi cửa sổ áp dụng khi mở. */

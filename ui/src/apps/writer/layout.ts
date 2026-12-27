@@ -401,11 +401,14 @@ export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): number {
   // bảng căn giữa rộng hơn vùng chữ: Word căn giữa theo lề – thò ra đều hai bên (lề auto của CSS chỉ cho tràn sang phải)
   const wide = (b: HTMLElement, tw: number) => b.tagName === 'TABLE' && b.style.marginLeft === 'auto' && b.style.marginRight === 'auto' && b.offsetWidth > tw + 0.5;
   const autoTables: { b: HTMLElement; c: SecCol }[] = [];
+  /* Đọc hết rồi mới ghi: đọc lề ngay sau khi ghi khối trước thì mỗi đoạn là một lần trình duyệt dàn lại cả tài liệu (tệp 152 trang có trang
+     ngang: đổi Lề, Khổ giấy đứng thêm 6–8 giây trên bản Mac) */
+  const drop: HTMLElement[] = [], put: { b: HTMLElement; c: SecCol; ml: string; mr: string; pw: number; key: string; cml?: string; cmr?: string }[] = [];
   if (!cols) {
     const tw = ed.clientWidth;
     for (const b of kids) {
       if (wide(b, tw)) autoTables.push({ b, c: { sx: 0, sw: 0, tw } });
-      else if (b.dataset.sx !== undefined) { unSx(b); changed++; }
+      else if (b.dataset.sx !== undefined) drop.push(b);
     }
   }
   let s = 0;
@@ -413,28 +416,37 @@ export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): number {
     if (b.classList.contains('pg-gap')) continue;
     const c = cols[Math.min(s, cols.length - 1)];
     if (b.classList.contains('brk') && (b.dataset.brk ?? '').startsWith('sec')) s++; // dấu ngắt thuộc section nó kết thúc
-    if (!c || (Math.abs(c.sx) < 0.5 && Math.abs(c.sw) < 0.5)) { if (c && wide(b, c.tw)) autoTables.push({ b, c }); else if (b.dataset.sx !== undefined) { unSx(b); changed++; } continue; }
+    if (!c || (Math.abs(c.sx) < 0.5 && Math.abs(c.sw) < 0.5)) { if (c && wide(b, c.tw)) autoTables.push({ b, c }); else if (b.dataset.sx !== undefined) drop.push(b); continue; }
     const ml = b.style.marginLeft, mr = b.style.marginRight;
     if (ml === 'auto') { autoTables.push({ b, c }); continue; }
     // bảng bề rộng % (tblW pct): % của vùng chữ section mình, không phải của khung soạn thảo (rộng theo trang ngang)
     const pw = b.tagName === 'TABLE' && /%$/.test(b.style.width) ? parseFloat(b.style.width) : NaN;
     const key = `${c.sx.toFixed(1)},${c.sw.toFixed(1)},${ml},${mr},${pw}`;
     if (b.dataset.sx === key) continue;
-    if (pw >= 0) b.style.setProperty('--spw', (c.tw * pw) / 100 + 'px'); else b.style.removeProperty('--spw');
+    const q: (typeof put)[number] = { b, c, ml, mr, pw, key };
     // lề của lớp kiểu (danh sách, trích dẫn…) khi đoạn không ghi lề riêng: đo một lần lúc chưa dời
-    if (b.dataset.sx === undefined) { const cs = getComputedStyle(b); b.dataset.cml = ml ? '' : cs.marginLeft; b.dataset.cmr = mr ? '' : cs.marginRight; }
+    if (b.dataset.sx === undefined) { const cs = ml && mr ? null : getComputedStyle(b); q.cml = ml ? '' : cs!.marginLeft; q.cmr = mr ? '' : cs!.marginRight; }
+    put.push(q);
+  }
+  for (const b of drop) { unSx(b); changed++; }
+  for (const { b, c, ml, mr, pw, key, cml, cmr } of put) {
+    if (pw >= 0) b.style.setProperty('--spw', (c.tw * pw) / 100 + 'px'); else b.style.removeProperty('--spw');
+    if (cml !== undefined) { b.dataset.cml = cml; b.dataset.cmr = cmr; }
     b.style.setProperty('--oml', ml || b.dataset.cml || '0px');
     b.style.setProperty('--omr', mr || b.dataset.cmr || '0px');
     b.style.setProperty('--sx', c.sx + 'px'); b.style.setProperty('--sw', c.sw + 'px');
     b.dataset.sx = key; changed++;
   }
   // bảng căn giữa/căn phải (lề auto): căn lại trong vùng chữ của section
-  for (const { b, c } of autoTables) {
+  autoTables.forEach(({ b, c }) => {
     // bảng căn giữa rộng theo % (Tập 6, 100,26 %): tính theo vùng chữ của section mình, không theo khung soạn thảo (đang rộng theo trang ngang)
     const pw = b.tagName === 'TABLE' && /%$/.test(b.style.width) && (Math.abs(c.sw) >= 0.5) ? parseFloat(b.style.width) : NaN;
     if (pw >= 0) { const v = (c.tw * pw) / 100 + 'px'; if (b.style.getPropertyValue('--spw') !== v) b.style.setProperty('--spw', v); } else if (b.style.getPropertyValue('--spw')) b.style.removeProperty('--spw');
     if (pw >= 0 && b.dataset.sx === undefined) b.dataset.sx = ''; // luật CSS bề rộng --spw cần data-sx, đặt trước khi đo
-    const w = b.offsetWidth, right = b.style.marginRight !== 'auto';
+  });
+  const widths = autoTables.map(({ b }) => b.offsetWidth);
+  for (let i = 0; i < autoTables.length; i++) {
+    const { b, c } = autoTables[i], w = widths[i], right = b.style.marginRight !== 'auto';
     const off = right ? c.tw - w - (parseFloat(b.style.marginRight) || 0) : (c.tw - w) / 2;
     const key = `a${c.sx.toFixed(1)},${c.sw.toFixed(1)},${c.tw.toFixed(1)},${Math.round(w)}`;
     if (b.dataset.sx === key) continue;
@@ -1300,6 +1312,12 @@ const jbSpace = (cs: CSSStyleDeclaration) => {
    0,1–0,3 px, đủ làm sai các dòng nằm sát ngưỡng giữ/đưa chữ xuống. Chỉ đo khi dòng ở sát ngưỡng. null = chữ có trình bày đặc biệt */
 const exactMemo = new Map<string, number>();
 let exactCv: CanvasRenderingContext2D | null = null;
+const glyphMemo = new Map<string, number>();
+function glyphW(f: string, g: string): number {
+  const k = `${jbEpoch}|${f}|${g}`; let w = glyphMemo.get(k);
+  if (w === undefined) { w = exactCv!.measureText(g).width; glyphMemo.set(k, w); }
+  return w;
+}
 function exactRun(t: string, cs: CSSStyleDeclaration): number | null {
   const size = parseFloat(cs.fontSize);
   if (!(size > 0) || cs.textTransform !== 'none' || cs.fontVariantCaps !== 'normal') return null;
@@ -1308,7 +1326,9 @@ function exactRun(t: string, cs: CSSStyleDeclaration): number | null {
   if (w === undefined) {
     exactCv ??= document.createElement('canvas').getContext('2d'); if (!exactCv) return null;
     exactCv.font = f; if ('fontKerning' in exactCv) exactCv.fontKerning = cs.fontKerning as CanvasFontKerning;
-    w = exactCv.measureText(t).width / 1000;
+    // WebKit không cho tắt co cặp chữ (kerning) khi đo bằng canvas: cộng từng chữ cái, giữ các cụm phông ghép thành một nét (ff, fi, fl)
+    if (!('fontKerning' in exactCv) && cs.fontKerning === 'none') { w = 0; for (const g of t.match(/ff?[il]|ff|[\s\S]\p{M}*/gu) ?? []) w += glyphW(f, g); w /= 1000; }
+    else w = exactCv.measureText(t).width / 1000;
     if (exactMemo.size > 20000) exactMemo.clear();
     exactMemo.set(k, w);
   }
@@ -1337,6 +1357,22 @@ type JWord = { l: number; r: number; /** bề rộng tự nhiên */ w: number; t
 /** được ngắt dòng giữa hai ký tự liền nhau a|b (p = ký tự trước a): sau gạch nối khi kế tiếp là chữ cái, hoặc là số mà trước gạch cũng là chữ/số
  *  ("2009-2013"; "-5" thì không); sau gạch ngang ngắn (–) khi kế tiếp là chữ hoặc số */
 const jbBreak = (a: string, b: string, p = '') => (a === '-' ? /\p{L}/u.test(b) || (/\d/.test(b) && /[A-Za-z0-9]/.test(p)) : a === '\u2013' ? /[\p{L}\p{N}]/u.test(b) : false);
+/** WebKit (bản Mac) nới khung của khúc chữ có dấu tiếng Việt ra số nguyên px: cộng cả dòng thừa vài px, chữ Word giữ lại bị đưa xuống dòng
+    → bề rộng chữ tính theo phông, không theo khung đo được */
+const ROUND_RECT = typeof navigator !== 'undefined' && /Apple/.test(navigator.vendor ?? '');
+/** WebKit cắt bỏ phần lẻ của chiều cao dòng (21,93 px thành 21 px): mỗi trang dồn thêm gần hai dòng, tài liệu 150 trang hụt 5 trang so với Word
+    → dàn trang ở cỡ gấp HI_ZOOM lần (CSS zoom trên .doc) rồi thu lại đúng cỡ bằng transform: phần bị cắt chỉ còn dưới 1/16 px (không lấy lớn hơn: tọa độ của WebKit hết chỗ ở khoảng 33 triệu px, mức này đủ cho 1.800 trang). Mọi số đo
+    (getBoundingClientRect, offset*, getComputedStyle) vẫn ở cỡ gốc nên mã đo đạc không phải đổi */
+export const HI_ZOOM = ROUND_RECT ? 16 : 1;
+/** Ở cỡ gấp HI_ZOOM lần, viền 0,5 pt dày đúng 0,67 px; Chromium vẽ tròn thành 1 px (cao hàng bảng theo số tròn đó, đã khớp với PDF Word)
+    → ép viền ghi trong tệp về cùng số px tròn. Viền nằm trong thuộc tính style nên chọn theo chữ; chỉ các cỡ có phần lẻ hay gặp */
+export const hiZoomCss = HI_ZOOM === 1 ? '' : [['0.25pt', 1], ['0.5pt', 1], ['1pt', 1]].flatMap(([w, px]) => {
+  const on = (keys: string[], prop: string) => `.doc :is(td, th, p):is(${keys.flatMap((k) => [`[style*="${k}:${w}"]`, `[style*="${k}: ${w}"]`]).join(', ')}) { ${prop}: ${px}px !important; }`;
+  return [on(['border', 'border-width'], 'border-width'), ...['top', 'right', 'bottom', 'left'].map((q) => on([`border-${q}`, `border-${q}-width`], `border-${q}-width`))];
+}).join('\n');
+/** phần dư (px) để chữ được giữ chắc chắn vừa dòng. WebKit xếp mỗi khúc định dạng rộng hơn tổng theo phông một chút nên cần dư nhiều hơn;
+    dòng căn đều lại giãn ra đủ bề rộng nên không thấy khác */
+const FIT_ROOM = ROUND_RECT ? 1.6 : 0.1;
 /** Khung của khúc chữ, bỏ khung rỗng WebKit thêm ở cuối dòng TRÊN khi khúc chữ đứng đầu dòng (để nguyên thì chữ đầu dòng bị coi là chữ gãy
     qua hai dòng, cả đoạn không được co khoảng trắng: bản Mac xuống dòng sớm hơn Word và bản Windows một chữ) */
 function inkRects(r: Range): ArrayLike<DOMRect> {
@@ -1378,7 +1414,7 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
       const w = m[0];
       for (let k = 1, st = 0; k <= w.length; k++) {
         if (k < w.length && !jbBreak(w[k - 1], w[k], w[k - 2])) continue;
-        const from = m.index + st, len = k - st; st = k;
+        const st0 = st, from = m.index + st, len = k - st; st = k;
         rg.setStart(t, from); rg.setEnd(t, from + len);
         // số tham chiếu chú thích hiện theo trang (data-fl): chữ gốc cỡ 0, số hiện là ::after → lấy khung của thẻ sup (gồm cả ::after);
         // khung cỡ 0 của chữ gốc nằm lệch dòng làm "tư¹" bị coi là sang dòng khác và dòng bị ngắt sớm (E-HSMT trang 31)
@@ -1392,7 +1428,9 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
         const c: JWord | null = cur;
         // dấu cách không ngắt (U+00A0) trong chữ: trình duyệt giãn nó khi căn đều, Word thì không → tính theo bề rộng tự nhiên
         let w0 = z.right - a.left;
-        if (!fl) for (let q = s.indexOf('\u00a0', from); q >= 0 && q < from + len; q = s.indexOf('\u00a0', q + 1)) {
+        const xw = ROUND_RECT && !fl ? exactRun(w.slice(st0, k), cs) : null;
+        if (xw !== null && Math.abs(xw * zm - w0) < 3) w0 = xw * zm;
+        else if (!fl) for (let q = s.indexOf('\u00a0', from); q >= 0 && q < from + len; q = s.indexOf('\u00a0', q + 1)) {
           rg.setStart(t, q); rg.setEnd(t, q + 1);
           w0 += sp1 - rg.getBoundingClientRect().width;
         }
@@ -1407,6 +1445,10 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
         out.push(cur); prevSpace = false;
       }
     }
+  }
+  if (ROUND_RECT && out.length) { // mép trái chữ đầu dòng cũng bị làm tròn xuống: lấy lại mép thật của vùng chữ, dòng đầu cộng thụt đầu dòng
+    const c = getComputedStyle(el), b = el.getBoundingClientRect().left + ((parseFloat(c.paddingLeft) || 0) + (parseFloat(c.borderLeftWidth) || 0)) * zm, b1 = b + (parseFloat(c.textIndent) || 0) * zm;
+    for (const q of out) for (const x of q === out[0] ? [b1, b] : [b]) if (x > q.l && x - q.l < 1.01 * Math.max(1, zm)) { q.l = x; break; }
   }
   return out;
 }
@@ -1468,7 +1510,7 @@ function pullUp(ws: JWord[], at: number, i: number, avail: number, z: number, ha
     sum += X.w + X.sw; n += X.ns; sn += X.sw;
     const S = sn / Math.max(1, n), w = X.w;
     if (!n || S <= 0) continue;
-    const ov0 = sum - avail - dl, ov = Math.max(0, ov0), eps = (0.1 + 0.03 * n) * z, capTol = inCell ? 0.11 * z : 0.005 * n; // eps: khung từng chữ làm tròn 1/64 px
+    const ov0 = sum - avail - dl, ov = Math.max(0, ov0), eps = (FIT_ROOM + 0.03 * n) * z, capTol = inCell ? 0.11 * z : 0.005 * n; // eps: khung từng chữ làm tròn 1/64 px
     if (ov0 + dl < -0.03 * n * z) continue; // trình duyệt không xếp vừa vì lý do khác
     if (ov / n > S + 2 * z / n) break;
     // đưa chữ xuống thì dòng thiếu: bề rộng chữ (+ dấu cách trước nó) − phần tràn, chia cho các khoảng trắng còn lại
@@ -1583,7 +1625,7 @@ function planNatural(ws: JWord[], el: HTMLElement, cs: CSSStyleDeclaration, z: n
     else if (next?.sp && sum + next.sw + tb(i + 1) + next.w - avail < (NAT_EDGE + slack) * z && exact(i + 1) <= tol) {
       let n = 0; for (let k = k0 + 1; k <= i + 1; k++) n += ws[k].ns;
       const ov = Math.max(0, sum + next.sw + tb(i + 1) + next.w - avail); i++;
-      if (n) segs.push({ from: k0, to: i, ws: -(ov + (0.1 + 0.03 * n) * z) / n / z, ls: null }); else i--;
+      if (n) segs.push({ from: k0, to: i, ws: -(ov + (FIT_ROOM + 0.03 * n) * z) / n / z, ls: null }); else i--;
     }
     // bố cục Đông Á: dòng không bắt đầu bằng dấu câu ("án , 02") → chữ đứng trước xuống dòng cùng dấu câu
     else if (fe && next?.sp && i > at && ws[i].sp && /^[,.;:!?)\]}]$/.test(next.node.data.slice(next.off, next.off + next.len))) { brks.push(i); i--; }
@@ -1724,12 +1766,23 @@ export function fixJustify(els: HTMLElement[]) {
     if (acts.length) hideLeadSpace(x.el, true); // chỗ xuống dòng vừa đổi
   }
   // kiểm: mọi dòng bắt đầu đúng chữ đã tính; khác (trình duyệt làm tròn khác ở dòng vừa khít) thì làm lại theo cách đo từng dòng
-  const slow = plans.filter((x) => {
+  const startsOf = (ws: JWord[]) => { const st = [0]; for (let i = 1; i < ws.length; i++) if (ws[i].t >= ws[i - 1].t + (ws[i - 1].b - ws[i - 1].t) / 2) st.push(i); return st.join(); };
+  let slow = plans.filter((x) => {
     if (!x.plan) return true;
     if (!x.plan.segs.length && !x.plan.brks.length) return false;
     const ws = jbWords(x.el, x.z); if (!ws || ws.length !== x.ws!.length) return true;
-    const st = [0]; for (let i = 1; i < ws.length; i++) if (ws[i].t >= ws[i - 1].t + (ws[i - 1].b - ws[i - 1].t) / 2) st.push(i);
-    return st.join() !== x.plan.starts.join();
+    return startsOf(ws) !== x.plan.starts.join();
+  });
+  // WebKit: chữ vẫn chưa chịu ở lại dòng → co thêm từng chút cho đúng các dòng đã tính (dòng căn đều tự giãn lại đủ bề rộng)
+  if (ROUND_RECT) for (const more of [2, 4, 7]) slow = slow.filter((x) => {
+    if (!x.plan?.segs.length) return true;
+    x.strip(); hideLeadSpace(x.el);
+    const ws = jbWords(x.el, x.z); if (!ws || ws.length !== x.ws!.length) return true;
+    const acts = [...x.plan.segs.map((g) => { let n = 0; for (let k = g.from + 1; k <= g.to; k++) n += ws[k].ns; return { at: g.from, go: () => { shrinkLine(x.el, ws[g.from], ws[g.to], g.ws - more / Math.max(1, n), g.ls); } }; }), ...x.plan.brks.map((k) => ({ at: k, go: () => breakBefore(ws[k]) }))];
+    acts.sort((p, q) => q.at - p.at).forEach((q) => q.go());
+    hideLeadSpace(x.el, true);
+    const now = jbWords(x.el, x.z);
+    return !now || now.length !== ws.length || startsOf(now) !== x.plan.starts.join();
   });
   for (const x of slow) { x.strip(); if (!x.nat) fixSlow(x.el, x.z, x.right, x.hangP, x.slack); }
   todo.forEach((x) => jbSig.set(x.el, x.sig()));

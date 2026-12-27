@@ -1689,7 +1689,8 @@ export const XL_ROWS = 1048576, XL_COLS = 16384;
 /** Một thao tác chèn/xóa trên trang `sheet`: trục, vị trí, số hàng/cột (âm = xóa);
  *  band = [đầu, cuối] trên trục kia khi chỉ dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái) */
 /** del: danh sách hàng (cột) bị xóa, tăng dần, khi chúng không liền nhau (xóa hàng đang hiện của vùng lọc, chọn nhiều vùng) */
-export type RefShift = { sheet: string; axis: 'row' | 'col'; at: number; delta: number; band?: [number, number]; del?: number[] };
+/** ins: vị trí CUỐI (sau khi chèn xong), tăng dần, của các hàng (cột) chèn mới ở nhiều chỗ trong một lần (Tổng phụ) */
+export type RefShift = { sheet: string; axis: 'row' | 'col'; at: number; delta: number; band?: [number, number]; del?: number[]; ins?: number[] };
 const REF_ONE = String.raw`\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+`;
 const SHIFT_RX = new RegExp(String.raw`"(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\]|(?:'((?:[^']|'')+)'|([A-Za-zÀ-ỹ_][\wÀ-ỹ.]*))!(${REF_ONE})|(${REF_ONE})`, 'g');
 type RefPart = { c?: number; r?: number; ac: string; ar: string };
@@ -1701,8 +1702,11 @@ const partText = (p: RefPart) => (p.c !== undefined ? p.ac + colName(p.c) : '') 
 function colIndex(l: string): number { let n = 0; for (const ch of l) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 /** số hàng bị xóa nằm trước hàng x (danh sách tăng dần) */
 export function delBefore(del: number[], x: number): number { let a = 0, b = del.length; while (a < b) { const m = (a + b) >> 1; if (del[m] < x) a = m + 1; else b = m; } return a; }
+/** vị trí mới của hàng x sau khi chèn các hàng `ins` (vị trí cuối, tăng dần) – như chèn lần lượt từ trên xuống */
+export function insMap(ins: number[], x: number): number { let a = 0, b = ins.length; while (a < b) { const m = (a + b) >> 1; if (ins[m] - m <= x) a = m + 1; else b = m; } return x + a; }
 /** Khoảng [lo, hi] trên trục bị chèn/xóa → khoảng mới như Excel (chèn ở giữa → dài thêm, xóa một phần → ngắn lại); null = #REF! */
-export function shiftSpan(lo: number, hi: number, at: number, delta: number, max: number, del?: number[]): [number, number] | null {
+export function shiftSpan(lo: number, hi: number, at: number, delta: number, max: number, del?: number[], ins?: number[]): [number, number] | null {
+  if (ins) { lo = insMap(ins, lo); return lo >= max ? null : [lo, Math.min(insMap(ins, hi), max - 1)]; }
   if (del) {
     let i = delBefore(del, lo); while (lo <= hi && del[i] === lo) { lo++; i++; }
     return lo > hi ? null : [lo - i, hi - delBefore(del, hi + 1)];
@@ -1729,7 +1733,7 @@ function shiftOneRef(ref: string, op: RefShift): string | null {
     const x0 = row ? pa.c : pa.r, x1 = row ? pb.c : pb.r;
     if (x0 === undefined || x1 === undefined || Math.min(x0, x1) < op.band[0] || Math.max(x0, x1) > op.band[1]) return ref;
   }
-  const sp = shiftSpan(Math.min(lo, hi), Math.max(lo, hi), op.at, op.delta, row ? XL_ROWS : XL_COLS, op.del);
+  const sp = shiftSpan(Math.min(lo, hi), Math.max(lo, hi), op.at, op.delta, row ? XL_ROWS : XL_COLS, op.del, op.ins);
   if (!sp) return null;
   const set = (p: RefPart, v: number): RefPart => (row ? { ...p, r: v } : { ...p, c: v });
   if (!parts[1]) return partText(set(pa, sp[0]));

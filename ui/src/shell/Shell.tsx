@@ -1,5 +1,5 @@
 import { DevInfo, showAbout } from './DevInfo';
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSpellAsType } from './spellpref';
 import {
   Save, Undo2, Redo2, Search, Minus, Square, X, MessageSquare, FileDown, ChevronUp, ChevronDown,
@@ -389,6 +389,24 @@ export function Shell(p: ShellProps) {
       )}
     </>
   );
+  /* Tên thẻ không bao giờ bị cắt "…": hàng thẻ thiếu chỗ (cửa sổ hẹp, có thẻ ngữ cảnh, cỡ giao diện lớn) thì các phần phụ thu lại dần theo
+     data-fit = 1…3, vẫn thiếu thì (4) hàng thẻ cuộn ngang được */
+  const navRef = useRef<HTMLElement>(null);
+  const tabKey = p.tabs.map((t) => t.id).join('|');
+  useLayoutEffect(() => {
+    const nav = navRef.current; if (!nav) return;
+    const cut = () => nav.scrollWidth > nav.clientWidth + 1 || Array.from(nav.querySelectorAll<HTMLElement>(':scope > .tab')).some((b) => b.scrollWidth > b.clientWidth + 1);
+    let w = -1;
+    const fit = (force?: boolean) => {
+      if (!nav.offsetParent || nav.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT' || !force && nav.clientWidth === w) return;
+      w = nav.clientWidth; let k = 0;
+      for (delete nav.dataset.fit; k < 4 && cut();) nav.dataset.fit = String(++k);
+      if (k === 4) nav.querySelector(':scope > .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    fit(true); void document.fonts?.ready.then(() => fit(true));
+    const ro = new ResizeObserver(() => fit()); ro.observe(nav);
+    return () => ro.disconnect();
+  }, [tabKey, p.hideChrome]);
   return (
     <div className="app" style={style}>
       {/* 1–3. Thanh tiêu đề, thanh truy cập nhanh, ô tìm lệnh: nằm chung hàng thẻ Ribbon (góp ý 20/12 – rộng vùng hiển thị);
@@ -398,7 +416,7 @@ export function Shell(p: ShellProps) {
       {!p.hideChrome && (
         <>
           {/* 4–7. Hàng tab */}
-          <nav className="tabs tb-merged">
+          <nav className="tabs tb-merged" ref={navRef}>
             <div className="tb-in tb-lead">{tbLead}</div>
             <button className="tab file" onClick={() => setBackstage('home')}>
               Tệp{keytips && <i className="keytip">F</i>}

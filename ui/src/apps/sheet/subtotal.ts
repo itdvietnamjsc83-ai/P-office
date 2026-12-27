@@ -86,12 +86,16 @@ export function planSubtotal(s: SheetData, x: Rect, o: SubOpts, keyOf: (r: numbe
   }
   flush();
   if (!groups.length) return { inserts: [], r1: x.r1, breaks: [] };
-  // chèn hàng tổng của từng nhóm (từ cuối lên để chỉ số item phía trước không đổi)
-  const seq: Item[] = items.slice();
-  for (let gi = groups.length - 1; gi >= 0; gi--) {
-    const g = groups[gi];
-    seq.splice(o.below ? g.b + 1 : g.a, 0, { kind: 'grp', key: g.key, from: -1, to: -1 });
-  }
+  // chèn hàng tổng của từng nhóm ngay dưới (hoặc ngay trên) nhóm
+  const seq: Item[] = [];
+  let gi = 0;
+  items.forEach((it, i) => {
+    const g = groups[gi], here = g && i === (o.below ? g.b : g.a), row: Item | null = here ? { kind: 'grp', key: g.key, from: -1, to: -1 } : null;
+    if (row && !o.below) seq.push(row);
+    seq.push(it);
+    if (row && o.below) seq.push(row);
+    if (here) gi++;
+  });
   // hàng tổng chung: dưới cùng (trước các hàng tổng chung cũ) hoặc trên cùng (sau các hàng tổng chung cũ)
   const origAt = (it: Item) => ('orig' in it ? it.orig : -1);
   const hasGrand = [...subs].some((r) => isGrand(r) && o.cols.every((c) => c === o.by || new RegExp(`^=\\s*SUBTOTAL\\s*\\(\\s*${o.code}\\s*,`, 'i').test(s.cells[addr(r, c)]?.v ?? '')));
