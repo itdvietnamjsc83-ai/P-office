@@ -74,7 +74,7 @@ jobs:
       - name: Dựng gói Android
         working-directory: ui
         env:
-          PO_PROTECT: '1' # làm rối mã giao diện (ui/protect.ts)
+          # PO_PROTECT: '1' – làm rối mã giao diện, chỉ bật khi phát hành chính thức (người dùng yêu cầu 27/12/2026)
           PO_LICENSE_BUILD: '1' # đòi giấy phép mới sửa được tệp (ui/src-tauri/license.conf)
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
@@ -162,7 +162,7 @@ jobs:
         if: ${{ env.APPLE_DEVELOPMENT_TEAM != '' }}
         working-directory: ui
         env:
-          PO_PROTECT: '1'
+          # PO_PROTECT: '1' – làm rối mã giao diện, chỉ bật khi phát hành chính thức (người dùng yêu cầu 27/12/2026)
           PO_LICENSE_BUILD: '1'
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
