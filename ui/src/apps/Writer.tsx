@@ -6626,6 +6626,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           const z0 = rul?.cl ?? rml, out: JSX.Element[] = [];
           for (let i = -Math.floor(z0 / (10 * MM)); z0 + i * 10 * MM <= rw; i++) {
             const x = z0 + i * 10 * MM;
+            if (i && (x * rz < 8 || (rw - x) * rz < 8)) continue; // số ngay mép trang chìa nửa chữ ra ngoài thước
             out.push(i ? <span key={i} style={{ left: x * rz }}>{Math.abs(i)}</span> : <span key={i} className="rz" style={{ left: x * rz }} />);
             if (x + 5 * MM < rw) out.push(<em key={'h' + i} style={{ left: (x + 5 * MM) * rz }} />);
           }
