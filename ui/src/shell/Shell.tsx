@@ -649,7 +649,7 @@ export function Shell(p0: ShellProps) {
         </>
       )}
 
-      <main className="workspace" ref={wsRef}>
+      <main className={`workspace ws-${p.meta.id}`} ref={wsRef}>
         {!p.hideChrome && p.leftPane}
         <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}</div>
         {!p.hideChrome && p.rightPane}

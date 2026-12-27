@@ -2578,8 +2578,9 @@ html[data-ff='phone'] .doc-mode, html[data-ff='tablet'] .doc-mode { display: non
 .ff-phone .pane.left.thumbs > div { flex: none; display: flex; align-items: center; gap: 6px; }
 .ff-phone .pane.left.thumbs .thumb { margin: 0; }
 .ff-phone .pane.left.thumbs .thumb-add { flex: none; width: 72px; height: 92px; flex-direction: column; justify-content: center; white-space: normal; }
-.ff-phone .workspace:has(.thumbs) { flex-direction: column; }
-.ff-phone .workspace:has(.thumbs) .work-center { order: 1; }
+/* không viết .workspace:has(.thumbs) .work-center: mỗi lần Writer thêm một nút chữ, trình duyệt phải tính lại kiểu của cả tài liệu (176 trang: 0,2 giây một lần) */
+.ff-phone .workspace.ws-slide { flex-direction: column; }
+.ff-phone .workspace.ws-slide > .work-center { order: 1; }
 
 /* nút khóa bàn phím nổi trên trang (shell/kb-lock.tsx) */
 .kb-fab { position: absolute; right: 16px; z-index: 20; display: flex; align-items: center; gap: 12px; pointer-events: none; }
