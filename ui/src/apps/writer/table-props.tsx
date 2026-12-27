@@ -226,6 +226,7 @@ export function TablePropsDialog(p: {
     // ---- Ô ----
     cells.forEach((c) => {
       if (cellTouched.has('va')) c.style.verticalAlign = cellV.va === 'top' ? 'top' : cellV.va;
+      if (cellTouched.has('same') || cellTouched.has('m')) c.parentElement?.removeAttribute('data-rm'); // người dùng tự đặt lề ô: bỏ lề hàng tính từ ô tiếp nối
       if (cellTouched.has('same') || cellTouched.has('m')) c.style.padding = cellV.same ? '' : (['t', 'r', 'b', 'l'] as const).map((k) => `${r2(cellV.m[k] * PT_CM)}pt`).join(' ');
       if (cellTouched.has('wrap')) { c.style.whiteSpace = cellV.wrap ? '' : 'nowrap'; c.removeAttribute('data-nw'); }
     });

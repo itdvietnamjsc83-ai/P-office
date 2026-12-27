@@ -1485,6 +1485,8 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 .ed table[data-fixed]:has(> colgroup), .ed table[data-af]:has(> colgroup) { table-layout: fixed; width: 0; } /* rộng = tổng các cột (bảng có độ rộng riêng: style trên bảng) */
 /* bảng mở từ DOCX: lề trong ô theo w:tblCellMar (mặc định Word 0 / 5,4 pt), độ rộng ô gồm cả lề trong như gridCol của Word */
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
+/* lề trên/dưới của hàng theo ô tiếp nối của ô gộp dọc (docx-read rowMar) */
+.ed tr[data-rm] > :is(td, th) { padding-top: var(--rmt) !important; padding-bottom: var(--rmb) !important; }
 .ed table[data-cm][data-wdx][style*="--cme"] > tbody > tr > :is(td, th):last-child { padding: var(--cme); }
 /* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; --mr0 = thụt phải của chính đoạn (layout.ts cellRoom) */
 .ed table[style*="--zr"] > tbody > tr > :is(td, th):not([style*="padding"]) > p:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }

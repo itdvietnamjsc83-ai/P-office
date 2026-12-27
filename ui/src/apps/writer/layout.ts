@@ -2193,6 +2193,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       // Word: dòng ở lại trang chỉ khi cả lề dưới ô và viền dưới của hàng còn nằm trong lề trang (không cho vượt dù nửa điểm ảnh)
       const padB = (parseFloat(ccs.paddingBottom) || 0) + (parseFloat(ccs.borderBottomWidth) || 0) / 2;
       let cs = 0; // độ dời riêng của ô này
+      // cả hàng sang trang, hoặc hàng mở đầu nhóm gộp bị ngắt: ô gộp dọc bắt đầu ở hàng này trải xuống các hàng dưới, chữ căn giữa của nó nằm sâu trong nhóm. Chỗ dời của chữ đó
+      // không làm hàng cao thêm → không tính vào độ dời của bảng (trước đây các hàng sau bị coi là thấp hơn cả nửa trang, ngắt giữa trang)
+      const spanCell = (whole || !force) && (cell.rowSpan || 1) > 1 && Array.from(row.cells).some((c) => (c.rowSpan || 1) === 1), max0 = [oldMax, newMax];
       let cellFit = false, cellLines = 0, cellBot = -Infinity;
       const owners = cellOwners(cell);
       // Word: ô căn giữa/căn dưới của hàng bị ngắt qua trang – nội dung vừa phần trang trên thì căn trong PHẦN ĐÓ (không căn theo cả
@@ -2304,6 +2307,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         }
         commit(Infinity);
       }
+      if (spanCell) { [oldMax, newMax] = max0; cellMax.delete(cell); }
       if (cellLines && !cellFit) cellNoFit = true;
       if (pend.some((x) => x.ci === ci && x.pg === pg0)) {
         pieceB = Math.max(pieceB, cellBot);
@@ -2419,6 +2423,16 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         if (off > 0.3) ops.push({ kind: 'rpad', cell: c, height: blk ? off : off + m1, first: true, block: blk });
       }
     };
+    /** hàng mở đầu ô gộp dọc: có ô thường để ngắt theo dòng, chữ của mọi ô gộp vừa phần trang còn lại (room) */
+    const spanFits = (r: HTMLTableRowElement, room: number) => {
+      const cs = Array.from(r.cells), big = cs.filter((c) => (c.rowSpan || 1) > 1);
+      return big.length < cs.length && big.every((c) => {
+        const ow = cellOwners(c), st = getComputedStyle(c), pad = (parseFloat(st.paddingTop) || 0) + (parseFloat(st.paddingBottom) || 0) + 2;
+        if (!ow.length) return !c.textContent?.trim();
+        const e = ow[ow.length - 1];
+        return Y0(e) + Hh(e) - Y0(ow[0]) + pad <= room;
+      });
+    };
     const tried = new Set<number>(); // hàng đã buộc ngắt một lần: không ngắt lại (vòng lặp quay về hàng đó sẽ không bao giờ dừng)
     let rowAccAt = -1; rowAcc.pg = -1;
     for (let ri = 0; ri < rows.length; ri++) {
@@ -2441,6 +2455,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       const lim = G.top(pgR) + G.h(pgR) - B(pgR);
       if (vb <= lim + (rows[ri].dataset.nosplit === '1' ? -0.6 : -(vb > lim - 3 && vb < lim + 1 ? rowAccLoss() + rowLoss(rows[ri]) : 0) - 0.3) && vt <= lim) continue; // hàng không cho ngắt: Word cần dư ~0,6 px (đo: dư 0,76 px còn ở lại – Tập 4 trang 61, Tập 5 trang 72; dư 0,45 px đã sang trang – Tập 3 trang 24)
       // hàng được phép ngắt qua trang (như Word mặc định): chia theo dòng trong ô
+      // Word ngắt cả hàng MỞ ĐẦU một ô gộp dọc (tệp BCKTKT IDP trang 34–35: hàng 4.10 để lại ba dòng ở trang trên), miễn chữ của ô gộp nằm gọn
+      // trong phần ở trang trên
+      if (spans[ri] && ri >= hn && rows[ri].dataset.nosplit !== '1' && !composingIn(rows[ri]) && vt <= lim && !minHNoSplit(rows[ri], lim - vt) && spanFits(rows[ri], lim - vt)
+        && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       if (splitOk(ri) && !minHNoSplit(rows[ri], lim - vt) && vt <= lim && splitRow(t, rows[ri], pgR, hdrH, hdr, false, true)) continue;
       // Word: ô gộp dọc KHÔNG giữ các hàng của nó trên cùng trang – hàng nằm dưới ô gộp vẫn ngắt như hàng thường (theo dòng trong ô
       // khi được phép, không thì cả hàng sang trang sau), ô gộp chạy tiếp qua trang (đo trên PDF Word tệp E-HSMT trang 76–78: ô
