@@ -66,6 +66,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await card.locator('button[aria-label="Thao tác luồng nhận xét"]').click();
   await menuItem('Sửa nhận xét').click();
   const ed = card.locator('textarea[aria-label="Sửa nhận xét"]');
+  // ô soạn tự đặt con trỏ về cuối ở khung hình kế tiếp: chờ xong mới điền, nếu không chữ mới nối vào chữ cũ
+  await ed.evaluate((e) => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(e.selectionStart)))));
   await ed.fill('Kiểm tra lại số tiền điện tháng 12');
   await ed.press('ControlOrMeta+Enter');
   await page.waitForFunction(() => document.querySelector('.cmt-card .cmt-text')?.textContent === 'Kiểm tra lại số tiền điện tháng 12');

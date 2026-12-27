@@ -2643,3 +2643,15 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .dev-info.side .dev-text { flex: none; }
 .dev-info.side .dev-links { flex-direction: column; gap: 0; }
 .bs-nav .dev-info.side .dev-link { width: auto; height: auto; padding: 3px 0; margin: 0; background: none; font-size: inherit; color: inherit; gap: 5px; white-space: nowrap; }
+
+/* ---------- Giấy phép dùng thử ---------- */
+.lic-bar { color: #000; }
+.lic-bar svg { flex: none; }
+.lic-bar .btn { margin-left: auto; flex: none; }
+.lic-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.lic-form label { display: grid; gap: 5px; font-weight: 600; }
+.lic-form input { font: 600 17px ui-monospace, Consolas, monospace; letter-spacing: .5px; padding: 9px 10px; width: 100%; }
+.lic-form p { margin: 0 0 12px; }
+.lic-form .lic-err { margin: 10px 0 0; color: #b42318; font-weight: 600; }
+.lic-form .lic-note { margin: 12px 0 0; font-size: 12.5px; }
+[data-theme='dark'] .lic-form .lic-err { color: #ff9b8f; }

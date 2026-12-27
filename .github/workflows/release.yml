@@ -64,12 +64,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PO_PROTECT: '1' # gói phát hành: làm rối mã giao diện (vite.config.ts)
+          PO_LICENSE_BUILD: '1' # gói phát hành: đòi giấy phép mới sửa được tệp (ui/src-tauri/license.conf)
         with:
           projectPath: ui
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__-chay-thu' }}
           releaseName: P.Office __VERSION__ (bản chạy thử)
           releaseBody: |
-            Gói cài đặt P.Office (Writer, Sheet, Slide, Center) – bản chạy thử, chưa ký số và chưa cấp phép bản quyền.
+            Gói cài đặt P.Office (Writer, Sheet, Slide, Center) – bản chạy thử nội bộ, chưa ký số. Chưa nhập mã kích hoạt thì chỉ mở và đọc được tệp.
 
             - macOS (Apple Silicon và Intel): tải tệp .dmg, kéo P.Office vào Applications. Lần đầu mở: chuột phải › Mở, hoặc Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Vẫn mở.
             - Windows: tải tệp .msi (hoặc _x64-setup.exe) rồi cài. Nếu SmartScreen cảnh báo: Thông tin thêm › Vẫn chạy.

@@ -1,4 +1,6 @@
 import { AboutHost, showAbout } from './shell/DevInfo';
+import { needLicense, openActivation, viewOnly } from './shell/license';
+import { LicenseHost } from './shell/LicenseUi';
 import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
@@ -75,6 +77,8 @@ export default function App() {
       return;
     }
     if (existing) { setActive(existing.id); return; }
+    // chế độ xem: không tạo tệp mới, chỉ mở tệp có sẵn và tài liệu mẫu
+    if (!file && !(name && isSampleName(name)) && needLicense()) return;
     const tpl = template ? templateById(template) : undefined;
     const d: OpenDoc = { id: newId(), app, name: name ?? (tpl ? nextName(app, tpl.file) : nextName(app)), file, template, sample: !file && !template && !!name && isSampleName(name) };
     if (getWinMode() === 'windows' && docs.length > 0 && !file) { openInWindow(d); return; }
@@ -167,6 +171,12 @@ export default function App() {
     const dirty = docsRef.current.filter((d) => ids.includes(d.id) && d.dirty);
     if (!dirty.length) return true;
     const one = dirty.length === 1;
+    // chế độ xem (vd. mở bản phục hồi): không lưu được, chỉ hỏi có đóng hay không
+    if (viewOnly()) {
+      const r = await askChoice('Có thay đổi chưa lưu. Cần mã kích hoạt để lưu.', [{ id: 'key', label: 'Nhập mã kích hoạt', primary: true }, { id: 'discard', label: 'Đóng, không lưu' }, { id: 'cancel', label: 'Hủy' }], 'Đóng tệp');
+      if (r === 'key') openActivation();
+      return r === 'discard';
+    }
     const ans = await askChoice(
       one ? <>Bạn có muốn lưu các thay đổi của <b>“{dirty[0].name}”</b> không?</> : <>Các tệp sau có thay đổi chưa lưu:<ul>{dirty.map((d) => <li key={d.id}>{d.name}</li>)}</ul>Bạn có muốn lưu không?</>,
       [{ id: 'save', label: one ? 'Lưu' : 'Lưu tất cả', primary: true }, { id: 'discard', label: 'Không lưu' }, { id: 'cancel', label: 'Hủy' }],
@@ -297,6 +307,7 @@ export default function App() {
       <ChoiceHost />
       <PasswordHost />
       <AboutHost />
+      <LicenseHost />
     </div>
     </OpenCtx.Provider>
   );

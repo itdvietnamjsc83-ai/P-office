@@ -1,6 +1,6 @@
 [package]
 name = "poffice"
-version = "1.0.24"
+version = "1.0.25"
 description = "P.Office – bộ phần mềm văn phòng (Writer, Sheet, Slide, Center)"
 authors = ["Công ty cổ phần Công nghệ ITD Việt Nam <vanthu.itdvn@gmail.com>"]
 license = "UNLICENSED"
@@ -20,6 +20,11 @@ serde_json = "1"
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
+# Giấy phép dùng thử (src/license.rs)
+base64 = "0.22"
+ed25519-dalek = "2"
+getrandom = "0.3"
+sha2 = "0.10"
 tokio = { version = "1", features = ["sync", "time"] }
 
 # In trực tiếp / xuất PDF không qua hộp thoại (src/native_print.rs)
