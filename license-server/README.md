@@ -8,3 +8,5 @@ Cloudflare Worker và cơ sở dữ liệu D1: cấp mã kích hoạt cho từng
 - Lần triển khai đầu in ra `PO_LICENSE_URL` và `PO_LICENSE_PUBKEY`: ghi vào `ui/src-tauri/license.conf` rồi mới dựng gói phát hành.
 
 Khóa ký chỉ nằm trên Cloudflare. Mất hoặc đổi khóa thì mọi người phải cài bản dựng lại với khóa công khai mới.
+
+Máy chủ đang chạy: https://poffice-license.itdvietnam.workers.dev (trang quản lý: `/admin`).
