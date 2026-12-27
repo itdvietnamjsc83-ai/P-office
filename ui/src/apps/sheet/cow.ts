@@ -11,6 +11,16 @@ import { deriveExtent, type Cell, type SheetData } from './model';
 
 type Cells = Record<string, Cell>;
 const own = Object.prototype.hasOwnProperty;
+/** Sao sâu một ô. Ô chỉ gồm chữ, số, mảng và đối tượng thường nên tự sao nhanh gấp nhiều lần structuredClone (định dạng 200.000 ô một lượt);
+    gặp kiểu khác (Date, mảng byte…) thì vẫn dùng structuredClone. */
+export function cloneCell<T>(v: T): T {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(cloneCell) as unknown as T;
+  if (Object.getPrototypeOf(v) !== Object.prototype) return structuredClone(v);
+  const o: Record<string, unknown> = {};
+  for (const k of Object.keys(v)) { const x = (v as Record<string, unknown>)[k]; o[k] = x !== null && typeof x === 'object' ? cloneCell(x) : x; }
+  return o as T;
+}
 /** bảng ô mới → bảng ô gốc và các ô đã được đọc/ghi/xóa (có thể đã đổi) – để khỏi so cả bảng ô */
 const TOUCHED = new WeakMap<object, { from: Cells; keys: string[] }>();
 
@@ -30,7 +40,7 @@ export function cowEdit(book: SheetData[], mut: (b: SheetData[]) => SheetData[])
         if (typeof k === 'string' && !fresh.has(k) && own.call(o, k)) {
           const v = o[k];
           fresh.add(k);
-          if (v && typeof v === 'object') { const c = structuredClone(v); o[k] = c; return c; }
+          if (v && typeof v === 'object') { const c = cloneCell(v); o[k] = c; return c; }
         }
         return Reflect.get(o, k, r);
       },

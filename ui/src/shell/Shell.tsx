@@ -256,7 +256,7 @@ export function Shell(p0: ShellProps) {
       } else if ((e.ctrlKey || e.metaKey) && k === 'o' && p.onOpen) {
         e.preventDefault();
         p.onOpen();
-      } else if ((e.ctrlKey || e.metaKey) && k === 'n' && p.onNew) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'n' && p.onNew) {
         e.preventDefault();
         p.onNew();
       } else if (e.key === 'F12' && p.onSaveAs) {

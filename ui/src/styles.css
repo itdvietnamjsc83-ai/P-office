@@ -973,7 +973,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .fill-handle { position: absolute; right: 0; bottom: 0; width: 6px; height: 6px; background: var(--acc); border: 1px solid #fff; cursor: crosshair; z-index: 3; }
 .filling, .filling td { cursor: crosshair !important; }
 .cells td.fillhint { outline: 1px dashed #64748b; outline-offset: -1px; }
-.ants { position: absolute; inset: 0; pointer-events: none; z-index: 2; border: 0 dashed var(--acc); animation: ants 0.6s linear infinite; }
+.ants { position: absolute; inset: 0; pointer-events: none; z-index: 2; border: 0 dashed var(--acc); animation: ants 0.8s step-end infinite; } /* đổi màu hai nhịp mỗi vòng: chuyển màu liên tục bắt cả lưới vẽ lại 60 lần mỗi giây suốt lúc còn vùng chép */
 @keyframes ants { 50% { border-color: #64748b; } }
 .ca-t > .ants { border-top-width: 2px; } .ca-b > .ants { border-bottom-width: 2px; } .ca-l > .ants { border-left-width: 2px; } .ca-r > .ants { border-right-width: 2px; }
 .cells td.has-note::after { content: ''; position: absolute; right: 0; top: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent #dc2626 transparent transparent; }
@@ -1451,9 +1451,10 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed table[data-cm][data-wdx][style*="--cme"] > tbody > tr > :is(td, th):last-child { padding: var(--cme); }
 /* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; --mr0 = thụt phải của chính đoạn (layout.ts cellRoom) */
 .ed table[style*="--zr"] > tbody > tr > :is(td, th):not([style*="padding"]) > p:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }
-/* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96) */
+/* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96).
+   Không viết bằng :has(~ …): Safari dò lại cả tài liệu mỗi lần thêm/bớt một khối (260 trang: 10 ms một khối, Hoàn tác đứng 7 giây – W129) */
 .ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
-.ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:last-of-type:not(:has(~ :is(table, ul, ol))) { margin-bottom: 0 !important; }
+.ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:nth-last-child(1 of :is(p, table, ul, ol)) { margin-bottom: 0 !important; }
 /* bảng có bề rộng ghi bằng đơn vị dài trong tệp Word (data-wdx): bề rộng của Word tính từ tim viền ngoài này tới tim viền ngoài kia, trình duyệt tính
    cả nửa viền hai bên → các cột hẹp đi tổng cộng 1 px, dòng vừa khít trong ô bị xuống dòng (BCĐXCT trang 48). content-box: không tính viền */
 /* (đổi sang bề rộng theo % thì thôi áp) */

@@ -41,7 +41,7 @@ import { clipHtml, clipText, cssText, readClip, sameText, writeClip } from './sh
 import { parseDate, addr, carryMemo, defKey, colName, display, getValue, needsArray, inheritFmt, normalizeFormula, parseAddr, renameStructured, moveRefs, rangesOf, shiftFormula, shiftRefs, transposeFormula, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
 import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx } from './sheet/cf';
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
-import { cowEdit, diffCells, notedCells } from './sheet/cow';
+import { cloneCell, cowEdit, diffCells, notedCells } from './sheet/cow';
 import { DEFAULT_TABLE_STYLE, TABLE_GROUPS, TABLE_STYLE_NAMES, TOTAL_FNS, autoExpand, bakeTableStyle, filterRectOf, nextTableName, ownsFilter, sheetTableCell, styleOf, tableAt, tableNameError, tableOver, tableStyleLabel, tablesOf, totalCodeOf, type TsCell } from './sheet/table-style';
 import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb, parseOneRect } from './sheet/table-dialogs';
 import { goalSeek } from './sheet/goalseek';
@@ -1218,8 +1218,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       return h && w && h * w > 1 ? [{ r0: R.r0 + a, c0: R.c0 + b, r1: R.r0 + a + h - 1, c1: R.c0 + b + w - 1 }] : [];
     });
     setClip({ rect: R, sheet: active, name: sheet.name, cut, rows, cols, cf: whole ? cfSlice(sheet.cf, R) : undefined, valid: whole ? validSlice(sheet.valid, R) : [], merges, cells: rows.map((r) => cols.map((c) => {
-      const cell = sheet.cells[addr(r, c)] ?? undefined; if (whole || cell?.v) return structuredClone(cell);
-      const m = mergeOf(r, c); return m && rows.find((x) => x >= m.r0) === r && cols.find((x) => x >= m.c0) === c ? structuredClone(sheet.cells[addr(m.r0, m.c0)]) : structuredClone(cell); // hàng đầu của ô gộp đang ẩn: lấy nội dung ô gộp
+      const cell = sheet.cells[addr(r, c)] ?? undefined; if (whole || cell?.v) return cloneCell(cell);
+      const m = mergeOf(r, c); return m && rows.find((x) => x >= m.r0) === r && cols.find((x) => x >= m.c0) === c ? cloneCell(sheet.cells[addr(m.r0, m.c0)]) : cloneCell(cell); // hàng đầu của ô gộp đang ẩn: lấy nội dung ô gộp
     })) });
     void toSystem(R, picked?.rows, picked?.cols);
     notify(cut ? 'Đã cắt vùng chọn. Chọn ô đích rồi Ctrl+V.' : 'Đã sao chép vùng chọn. Chọn ô đích rồi Ctrl+V.');
@@ -1266,17 +1266,23 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     // chọn cả cột/cả trang: chỉ lấy phần có dữ liệu
     if (R.r1 - R.r0 > 200 || R.c1 - R.c0 > 60) { let mr = R.r0, mc = R.c0; for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p && inRect(p[0], p[1], R)) { mr = Math.max(mr, p[0]); mc = Math.max(mc, p[1]); } } R.r1 = Math.min(R.r1, mr); R.c1 = Math.min(R.c1, mc); }
     const rs = (pr ?? Array.from({ length: R.r1 - R.r0 + 1 }, (_, i) => R.r0 + i)).filter((r) => !hiddenRows.has(r) && rowH(r) > 0), cs = (pc ?? Array.from({ length: R.c1 - R.c0 + 1 }, (_, j) => R.c0 + j)).filter((c) => colW(c) > 0);
-    const txt = (r: number, c: number) => { const x = sheet.cells[addr(r, c)]; return x?.v ? show(active, addr(r, c), x.s?.fmt) : { text: '', num: false, err: false }; };
-    const text = clipText(rs.map((r) => cs.map((c) => { const m = mergeOf(r, c); return m && (m.r0 !== r || m.c0 !== c) ? '' : txt(r, c).text; })));
-    const html = clipHtml(cs.map(colW), rs.map((r) => ({ h: rowH(r), cells: cs.map((c) => {
-      const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
-      if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
-      const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
-      const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
-      return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
-    }) })), `'${dfont.name}'`, dfont.size);
+    // chữ của ô dùng cho cả bản chữ thường lẫn HTML: tính một lần
+    const none = { text: '', num: false, err: false } as ReturnType<typeof show>, seen = new Map<string, ReturnType<typeof show>>();
+    const txt = (r: number, c: number) => { const a = addr(r, c), x = sheet.cells[a]; if (!x?.v) return none; let d = seen.get(a); if (!d) seen.set(a, d = show(active, a, x.s?.fmt)); return d; };
+    let text = '';
+    const make = () => {
+      text = clipText(rs.map((r) => cs.map((c) => { const m = mergeOf(r, c); return m && (m.r0 !== r || m.c0 !== c) ? '' : txt(r, c).text; })));
+      const html = clipHtml(cs.map(colW), rs.map((r) => ({ h: rowH(r), cells: cs.map((c) => {
+        const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
+        if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
+        const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
+        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
+        return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
+      }) })), `'${dfont.name}'`, dfont.size);
+      return { html, text };
+    };
     sysCopy.current = null;
-    if (await writeClip(html, text)) sysCopy.current = text;
+    if (await writeClip(make)) sysCopy.current = text;
   };
   /** các ô vừa dán không thỏa quy tắc Xác thực dữ liệu của ô đích */
   const invalidIn = (b: SheetData[], si: number, box: Rect): string[] => {
@@ -4055,7 +4061,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         { label: 'Ghi chú tiếp', icon: <ChevronRight size={16} strokeWidth={1.4} />, disabled: !noteList.length, onClick: () => goNote(1) },
         { label: 'Xóa ghi chú', icon: MI.clearNotes, disabled: !selHasNote, onClick: () => areas.forEach((x) => stripCells('note', x)) },
         { sep: true },
-        { label: 'Chuyển thành nhận xét', icon: <MessageSquareShare size={16} strokeWidth={1.4} />, disabled: !book.some((S) => Object.values(S.cells).some((c) => c.note)), onClick: () => void convertNotes() },
+        { label: 'Chuyển thành nhận xét', icon: <MessageSquareShare size={16} strokeWidth={1.4} />, disabled: !book.some((S) => notedCells(S.cells).some((a) => S.cells[a].note)), onClick: () => void convertNotes() },
       ] })] },
       { id: 'prot', label: 'Bảo vệ', items: [big({ id: 'psheet', label: sheet.protected ? 'Bỏ bảo vệ trang tính' : 'Bảo vệ trang tính', icon: Lock, active: !!sheet.protected, disabled: grouped, tip: sheet.protected ? 'Bỏ bảo vệ trang tính (hỏi mật khẩu nếu có)' : 'Bảo vệ trang tính: chọn thao tác cho phép, đặt mật khẩu; ô đã khóa không sửa được', onClick: toggleProtect }), stack([sm({ id: 'pbook', label: 'Bảo vệ sổ làm việc', icon: Lock, active: !!wbProt, tip: wbProt ? 'Bỏ bảo vệ cấu trúc sổ làm việc (hỏi mật khẩu nếu có)' : 'Bảo vệ cấu trúc sổ làm việc: không cho thêm, xóa, đổi tên, di chuyển, ẩn/hiện trang tính', onClick: toggleBookProtect })], [sm({ id: 'pranges', label: 'Cho phép sửa vùng', icon: LockOpen, disabled: !!sheet.protected || grouped, tip: 'Cho phép sửa vùng: các vùng vẫn sửa được (có thể đặt mật khẩu) khi trang tính được bảo vệ', onClick: openEditRanges })])] },
     ] },

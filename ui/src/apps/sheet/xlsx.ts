@@ -1315,7 +1315,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     sheetIdByName.set(sd.name, sheetId);
     sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.veryHidden ? ' state="veryHidden"' : sd.hidden ? ' state="hidden"' : ''}/>`);
     ensureOverride(path, CT.sheet);
-    const origWs = orig ? parseXml((await text(path)) ?? '<worksheet/>').documentElement : null;
+    // phần ô được ghi lại từ sổ nên không cần đọc lại: bỏ sheetData trước khi phân tích, trang vài trăm nghìn ô đỡ được phần lớn thời gian lưu
+    const origWs = orig ? parseXml(((await text(path)) ?? '<worksheet/>').replace(/<((?:\w+:)?)sheetData(?:\s[^>]*)?>[\s\S]*?<\/\1sheetData\s*>/, '')).documentElement : null;
     const sRelsPath = relsPath(path);
     const sRels = readRels(await text(sRelsPath));
     let nextSRid = Math.max(0, ...Object.keys(sRels).map((k) => +(k.replace(/\D/g, '') || 0))) + 1;

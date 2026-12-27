@@ -478,9 +478,26 @@ export function keepJoinSpace(inputType: string, root: HTMLElement) {
 
 /* ---------- xóa/gộp đoạn không theo dõi ---------- */
 const boxOf = (b: Element, root: HTMLElement) => { const c = b.closest('td, th'); return c && root.contains(c) ? c : root; };
+const KEPT = 'img, svg, canvas, sup.fnref, .eq, .fld, .kobj, .chart, .shape, .wsh';
+/** Vùng bôi đen phủ cả tài liệu (Ctrl+A rồi gõ, xóa, dán) mà một đầu nằm trong bảng: còn một đoạn trống mang định dạng đoạn cuối như Word.
+    Để trình duyệt tự xóa từng nút thì tệp 176 trang đứng hơn một phút. */
+function wipeAll(r: Range, root: HTMLElement): boolean {
+  const table = (n: Node) => { let t: Element | null = null; for (let e = up(n); e && e !== root; e = e.parentElement) if (e.tagName === 'TABLE') t = e; return t; };
+  const ta = table(r.startContainer), tz = table(r.endContainer);
+  if (r.collapsed || (ta && ta === tz) || (!ta && !tz) || !root.contains(r.startContainer) || !root.contains(r.endContainer)) return false;
+  const q = document.createRange(), none = () => !realText(q.toString()).trim() && !q.cloneContents().querySelector(KEPT);
+  q.setStart(root, 0); q.setEnd(r.startContainer, r.startOffset); if (!none()) return false;
+  q.setStart(r.endContainer, r.endOffset); q.setEnd(root, root.childNodes.length); if (!none()) return false;
+  const last = root.lastElementChild, p = (last?.tagName === 'P' ? last.cloneNode(false) : document.createElement('p')) as HTMLElement;
+  if (p.dataset.push) p.style.marginTop = p.dataset.omt ?? ''; // bỏ khoảng đẩy sang trang của lần chia trang trước
+  ['id', 'data-push', 'data-omt', 'data-ox', 'data-pm', 'data-pma', 'data-pmt'].forEach((k) => p.removeAttribute(k)); p.append(document.createElement('br'));
+  root.replaceChildren(p); window.getSelection()?.collapse(p, 0);
+  return true;
+}
 /** Xóa vùng bôi đen qua nhiều đoạn rồi nối hai đầu. Trình duyệt tự làm thì "nướng" kiểu tính được (giãn chữ căn đều, thụt dòng, cỡ px)
     vào đoạn nối, ngắt dòng sai cho tới khi mở lại tệp. Trả về false khi vùng không thuộc dạng này (cùng đoạn, khác ô…): để trình duyệt */
 export function plainDelete(r: Range, root: HTMLElement): boolean {
+  if (wipeAll(r, root)) return true;
   const a = blockOf(r.startContainer), z = blockOf(r.endContainer);
   if (r.collapsed || !a || !z || a === z || a.contains(z) || z.contains(a) || !root.contains(a) || !root.contains(z) || boxOf(a, root) !== boxOf(z, root)) return false;
   if (a.closest('.toc, .biblio') || z.closest('.toc, .biblio')) return false;

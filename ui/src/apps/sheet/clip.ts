@@ -6,9 +6,23 @@ import { parseEntry } from './entry';
 import type { BorderK, Cell, Style } from './model';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+/** tên thuộc tính CSS kiểu React → tên CSS; null = không đưa ra bộ nhớ tạm. Nhớ lại vì chép cả trang tính gọi vài triệu lần */
+const NAMES = new Map<string, { name: string | null; px: boolean }>();
+const cssName = (k: string) => {
+  let n = NAMES.get(k);
+  if (!n) NAMES.set(k, n = { name: k.startsWith('--') || /^(backgroundImage|overflowWrap|zIndex|left|top)$/.test(k) ? null : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), px: !/weight|opacity|flex/i.test(k) });
+  return n;
+};
 /** đối tượng CSS của React → chuỗi style (số = px) */
-export const cssText = (o: object) => Object.entries(o as Record<string, unknown>).filter(([k, v]) => v !== undefined && v !== null && v !== '' && !k.startsWith('--') && !/^(backgroundImage|overflowWrap|zIndex|left|top)$/.test(k)).map(([k, v]) => `${kebab(k)}:${typeof v === 'number' && !/weight|opacity|flex/i.test(k) ? v + 'px' : v}`).join(';');
+export const cssText = (o: object) => {
+  let out = '';
+  for (const k of Object.keys(o)) {
+    const v = (o as Record<string, unknown>)[k]; if (v === undefined || v === null || v === '') continue;
+    const n = cssName(k); if (n.name === null) continue;
+    out += `${out ? ';' : ''}${n.name}:${typeof v === 'number' && n.px ? v + 'px' : v}`;
+  }
+  return out;
+};
 export interface OutCell { text: string; css: string; rs: number; cs: number; link?: string }
 export function clipHtml(cols: number[], rows: { h: number; cells: (OutCell | null)[] }[], font: string, size: number): string {
   const pt = (px: number) => Math.round(px * 75) / 100;
@@ -17,18 +31,26 @@ export function clipHtml(cols: number[], rows: { h: number; cells: (OutCell | nu
     + '</tbody></table><!--EndFragment--></body></html>';
 }
 export const clipText = (rows: string[][]) => rows.map((r) => r.map((t) => (/[\t\n"]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t)).join('\t')).join('\r\n');
-/** đưa ra bộ nhớ tạm hệ thống; false khi hệ điều hành/trình duyệt không cho */
-export async function writeClip(html: string, text: string): Promise<boolean> {
+/** Trên mức này, đường dự phòng navigator.clipboard chỉ ghi chữ thường: trình duyệt phải lọc lại toàn bộ HTML, 200.000 ô đứng gần một phút */
+const MAX_ASYNC_HTML = 4e6;
+/** Đưa ra bộ nhớ tạm hệ thống; false khi hệ điều hành/trình duyệt không cho. Vùng chép lớn thì truyền hàm dựng dữ liệu: hàm chỉ chạy
+    bên trong sự kiện 'copy', vì trình duyệt chỉ cho chép trong vài giây sau thao tác của người dùng, dựng trước là quá hạn trên máy yếu. */
+export async function writeClip(src: string | (() => { html: string; text: string }), plain = ''): Promise<boolean> {
+  let made: { html: string; text: string } | undefined;
+  const data = () => (made ??= typeof src === 'function' ? src() : { html: src, text: plain });
   // sự kiện 'copy' ghi được cả hai dạng, không cần xin quyền; phải có phần tử đang bôi đen
   const keep = document.activeElement as HTMLElement | null;
   const ta = document.createElement('textarea'); ta.value = 'x'; ta.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0'; document.body.appendChild(ta);
   let done = false;
-  const on = (e: ClipboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); e.clipboardData?.setData('text/html', html); e.clipboardData?.setData('text/plain', text); done = true; };
+  const on = (e: ClipboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); const d = data(); e.clipboardData?.setData('text/html', d.html); e.clipboardData?.setData('text/plain', d.text); done = true; };
   document.addEventListener('copy', on, true);
   try { ta.focus({ preventScroll: true }); ta.select(); document.execCommand('copy'); } catch { /* thử cách dưới */ }
   document.removeEventListener('copy', on, true); ta.remove(); keep?.focus({ preventScroll: true });
   if (done) return true;
-  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); return true; } catch { return false; }
+  try {
+    const { html, text } = data(), plainPart = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+    await navigator.clipboard.write([new ClipboardItem(html.length > MAX_ASYNC_HTML && text ? plainPart : { 'text/html': new Blob([html], { type: 'text/html' }), ...plainPart })]); return true;
+  } catch { return false; }
 }
 export const sameText = (a: string, b: string) => a.replace(/\r\n?/g, '\n').replace(/\n+$/, '') === b.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
 

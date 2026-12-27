@@ -118,7 +118,8 @@ export function unlist(items: HTMLElement[]) {
 export function outdentLis(items: HTMLElement[]): boolean {
   if (!items.length || items.some((b) => b.tagName !== 'LI' || !b.parentElement?.parentElement?.closest('ul, ol'))) return false;
   const s = window.getSelection(), sp = s?.rangeCount ? [s.anchorNode!, s.anchorOffset, s.focusNode!, s.focusOffset] as const : null;
-  for (const li of items.filter((b) => !items.some((o) => o !== b && o.contains(b)))) {
+  const all = new Set<Element>(items), inner = (b: Element) => { for (let e = b.parentElement; e; e = e.parentElement) if (all.has(e)) return true; return false; };
+  for (const li of items.filter((b) => !inner(b))) {
     const l = li.parentElement as HTMLElement, host = l.parentElement as HTMLElement;
     if (!/^(LI|UL|OL)$/.test(host.tagName)) continue;
     const below: Element[] = []; for (let n = li.nextElementSibling; n; n = n.nextElementSibling) below.push(n);
@@ -152,6 +153,54 @@ export function enlist(ps: HTMLElement[], tag: 'ul' | 'ol'): boolean {
   if (joined && nx?.tagName.toLowerCase() === tag && JSON.stringify(listSig((nx.cloneNode(false) as Element).outerHTML)) === JSON.stringify(listSig((host!.cloneNode(false) as Element).outerHTML))) { host!.append(...Array.from(nx.childNodes)); nx.remove(); }
   if (sp && s) { const a = to.get(sp[0]) ?? sp[0], z = to.get(sp[2]) ?? sp[2]; if (a.isConnected && z.isConnected) s.setBaseAndExtent(a, sp[1], z, sp[3]); }
   return true;
+}
+/** Đưa vùng chọn gồm nhiều khối (đoạn văn xen danh sách, đề mục, bảng) vào danh sách loại tag: đoạn văn thành mục, danh sách loại kia đổi loại,
+    danh sách cùng loại giữ nguyên, đề mục đứng ngoài. Lệnh của trình duyệt mất hàng phút khi chọn cả tài liệu dài (27/12/2026, W129).
+    Trả về mọi danh sách trong vùng chọn; null khi không có đoạn văn hay danh sách nào */
+export function relist(bs: HTMLElement[], tag: 'ul' | 'ol'): { made: HTMLElement[]; had: HTMLElement[] } | null {
+  const other = tag === 'ul' ? 'OL' : 'UL', T = tag.toUpperCase();
+  const s = window.getSelection(), sp = s?.rangeCount ? [s.anchorNode!, s.anchorOffset, s.focusNode!, s.focusOffset] as const : null;
+  const ps = bs.filter((b) => b.tagName === 'P' && !b.closest('li, .toc, [contenteditable="false"]')), lis = bs.filter((b) => b.tagName === 'LI');
+  if (!ps.length && !lis.length) return null;
+  const made = new Set<HTMLElement>(), had = new Set<HTMLElement>(), pick = new Set<Element>(lis);
+  for (const li of lis) for (const x of Array.from(li.querySelectorAll('li'))) pick.add(x);
+  for (const li of pick) {
+    const l = li.parentElement as HTMLElement | null; if (!l) continue;
+    if (l.tagName === T) { had.add(l); continue; }
+    if (l.tagName !== other || made.has(l)) continue;
+    // phần không chọn ở trên và dưới tách thành danh sách riêng, giữ loại cũ
+    const kids = Array.from(l.children), a = kids.indexOf(li); let z = a; for (let k = a; k < kids.length; k++) if (pick.has(kids[k])) z = k;
+    if (a > 0 && kids.slice(0, a).some((k) => k.tagName === 'LI')) { const up = l.cloneNode(false) as HTMLElement; up.append(...kids.slice(0, a)); l.before(up); l.removeAttribute('id'); }
+    const low = kids.slice(z + 1);
+    if (low.some((k) => k.tagName === 'LI')) {
+      const dn = l.cloneNode(false) as HTMLElement; dn.removeAttribute('id'); dn.append(...low); l.after(dn);
+      if (dn.tagName === 'OL') { const v = +(l.style.getPropertyValue('--start') || (parseInt(l.getAttribute('start') ?? '1', 10) || 1) - 1) + kids.slice(0, a).filter((k) => k.tagName === 'LI').length; dn.setAttribute('start', String(v + 1)); dn.style.setProperty('--start', String(v)); delete dn.dataset.cont; }
+    }
+    const n = document.createElement(tag);
+    n.append(...Array.from(l.childNodes)); l.replaceWith(n); made.add(n);
+    for (const k of Array.from(n.children) as HTMLElement[]) if (k.tagName === 'LI') { for (const at of Array.from(k.attributes)) if (/^(value|data-(lt|lh|wi|sn|num|ilvl))$/.test(at.name)) k.removeAttribute(at.name); k.style.removeProperty('--wt'); if (!k.getAttribute('style')) k.removeAttribute('style'); }
+  }
+  if (sp && s && sp[0].isConnected && sp[2].isConnected) s.setBaseAndExtent(sp[0], sp[1], sp[2], sp[3]);
+  if (ps.length) {
+    const firsts = ps.map((p) => p.firstChild ?? p.appendChild(document.createElement('br')));
+    if (enlist(ps, tag)) for (const n of firsts) { const l = n.parentElement?.closest<HTMLElement>('ul, ol'); if (l && !had.has(l)) made.add(l); }
+  }
+  return { made: [...made], had: [...had] };
+}
+/** Hạ một cấp các mục danh sách (nhiều mục): mỗi dãy mục liền nhau vào một danh sách con cùng loại đặt tại chỗ, như lệnh của trình duyệt */
+export function indentLis(items: HTMLElement[]) {
+  const s = window.getSelection(), sp = s?.rangeCount ? [s.anchorNode!, s.anchorOffset, s.focusNode!, s.focusOffset] as const : null;
+  const set = new Set<Element>(items);
+  for (const li of items) {
+    if (li.tagName !== 'LI' || !set.has(li)) continue;
+    const l = li.parentElement!, run: Element[] = []; for (let n: Element | null = li; n && (set.has(n) || n.matches('.pg-gap')); n = n.nextElementSibling) run.push(n);
+    while (run[run.length - 1].matches('.pg-gap')) run.pop();
+    const pv = li.previousElementSibling, nx = run[run.length - 1].nextElementSibling;
+    const sub = pv?.tagName === l.tagName ? pv : document.createElement(l.tagName); if (sub !== pv) li.before(sub);
+    sub.append(...run); run.forEach((x) => set.delete(x));
+    if (nx?.tagName === l.tagName) { sub.append(...Array.from(nx.childNodes)); nx.remove(); }
+  }
+  if (sp && s && sp[0].isConnected && sp[2].isConnected) s.setBaseAndExtent(sp[0], sp[1], sp[2], sp[3]);
 }
 function intoList(b: HTMLElement, l: string[]): void {
   let host: Element | null = null; // danh sách ngay phía trên cùng loại thì nối vào
@@ -302,13 +351,18 @@ export function stripFmtMarks(root: ParentNode) {
     với khi mở lại tệp → tính lại khi mọi chữ đều có cỡ riêng (chữ có dấu theo dõi: ghi rõ cỡ cũ vào dấu, từ chối vẫn về đúng cỡ) */
 export function fixStrut(els: Element[]): boolean {
   let did = false;
+  const pt = (e: HTMLElement) => parseFloat(getComputedStyle(e).fontSize) * 0.75, list: { p: HTMLElement; mn: number; was: string; base: number }[] = [];
   for (const p of els.flatMap((e) => [e, ...Array.from(e.querySelectorAll('p'))]) as HTMLElement[]) {
     if (p.tagName !== 'P' || !p.style.fontSize || p.closest('.pg-gap, .toc')) continue;
     const ts = texts(p).filter((t) => t.data.replace(/\u200b/g, '')); if (!ts.length) continue;
-    const pt = (e: HTMLElement) => parseFloat(getComputedStyle(e).fontSize) * 0.75; let mn = Infinity, all = true;
+    let mn = Infinity, all = true;
     for (const t of ts) { let e = t.parentElement; while (e && e !== p && !e.style.fontSize) e = e.parentElement; if (!e || e === p) { all = false; break; } mn = Math.min(mn, pt(e)); }
-    if (!all) continue;
-    const was = p.style.fontSize; p.style.fontSize = ''; const base = pt(p);
+    if (all) list.push({ p, mn, was: p.style.fontSize, base: 0 });
+  }
+  // từng pha cho cả loạt: bỏ cỡ cũ, đọc cỡ của kiểu, ghi cỡ mới (làm trọn từng đoạn thì cỡ chữ cả tệp 176 trang trên Safari mất thêm 4 giây)
+  list.forEach((x) => { x.p.style.fontSize = ''; });
+  list.forEach((x) => { x.base = pt(x.p); });
+  for (const { p, mn, was, base } of list) {
     const mk = +(/<w:sz w:val="(\d+)"/.exec(p.dataset.mrpr ?? '')?.[1] ?? 0) / 2 || base, v = Math.min(mn, mk) < base - 0.01 ? Math.min(mn, mk) : mn; // cùng luật với docx-read: dấu đoạn không nhỏ hơn cỡ kiểu thì lấy cỡ nhỏ nhất của chữ
     if (Math.abs(v - base) > 0.01) p.style.fontSize = Math.round(v * 100) / 100 + 'pt'; // lớn hơn cỡ của kiểu (chữ và dấu đoạn 14, kiểu 12) cũng phải ghi, như khi mở tệp
     if (p.style.fontSize !== was) {
