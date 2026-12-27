@@ -5114,8 +5114,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       let fzW = 0, fullW = 0; for (let k = mg!.c0; k <= mg!.c1; k++) { fullW += colW(k); if (k < fr.c) fzW += colW(k); }
                       const cs = cellStyle(cell?.s) as CSSProperties, ha = hAlign(cell?.s, d) as CSSProperties;
                       const va = flexV(cs);
-                      const bg = (cfx ? (cfCss(cfx, cell?.s?.fill ?? tsx?.fill) as CSSProperties)?.backgroundColor : undefined) ?? cs.backgroundColor ?? (tsx?.fill as string | undefined) ?? 'var(--panel, #fff)';
-                      return <div className="mg-fz" aria-hidden style={{ width: fzW, backgroundColor: bg as string }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0))}</div></div>;
+                      const bg = cfx?.fill ?? cell?.s?.fill ?? tsx?.fill ?? 'var(--panel, #fff)'; // cùng màu nền với ô gốc (cfCss, cellStyle)
+                      return <div className="mg-fz" aria-hidden style={{ width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0))}</div></div>;
                     })()}
                     {editing === a && active === editSheet ? (<>
                       {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft, 'cell')}</div>}

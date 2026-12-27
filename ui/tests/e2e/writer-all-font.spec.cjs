@@ -37,7 +37,8 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   step('Chọn cả văn bản'); res.push(await run('Ctrl+A', () => page.keyboard.press('ControlOrMeta+a')));
   step('Đổi phông hai lần liên tiếp: mọi đoạn nhận phông mới');
   res.push(await run('Arial', () => font.selectOption('Arial'))); expect.deepEqual(await fonts(), ['Arial']);
-  res.push(await run('Tahoma', () => font.selectOption('Tahoma'))); expect.deepEqual(await fonts(), ['Tahoma']);
+  const list = await font.locator('option').evaluateAll((o) => o.map((x) => x.value)), f2 = ['Tahoma', 'Calibri', 'Cambria', 'Verdana', 'DejaVu Sans'].find((x) => list.includes(x)); // máy không cài Tahoma thì lấy phông khác
+  res.push(await run(f2, () => font.selectOption(f2))); expect.deepEqual(await fonts(), [f2]);
   step('Hoàn tác hai bước: số trang như lúc mở');
   const undo = page.locator(`${H} .qat button[title^="Hoàn tác"]`);
   res.push(await run('Hoàn tác', () => undo.click())); expect.deepEqual(await fonts(), ['Arial']);
