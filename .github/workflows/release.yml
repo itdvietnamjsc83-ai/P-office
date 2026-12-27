@@ -63,6 +63,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PO_PROTECT: '1' # gói phát hành: làm rối mã giao diện (vite.config.ts)
         with:
           projectPath: ui
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__-chay-thu' }}

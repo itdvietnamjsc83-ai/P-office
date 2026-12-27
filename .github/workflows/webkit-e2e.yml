@@ -2,9 +2,8 @@ name: Kiểm thử hiển thị trên WebKit (như bản macOS)
 
 # Bản cài đặt macOS chạy giao diện trong WKWebView (nhân WebKit) – khác Chromium/WebView2 ở đo chữ, thu phóng, cột CSS…
 # Chạy các kịch bản hiển thị/soạn thảo trên Playwright WebKit trên máy macOS để bắt lỗi riêng của Mac trước khi dựng gói.
+# Chỉ chạy khi gọi tay (tab Actions › Run workflow): mỗi lượt đầy đủ mất khoảng một giờ máy macOS, loại máy đắt nhất.
 on:
-  push:
-    branches: ['claude/**', main]
   workflow_dispatch:
     inputs:
       only:
