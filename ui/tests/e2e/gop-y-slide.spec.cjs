@@ -9,7 +9,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await page.click(`${H} ${b}`); await page.waitForTimeout(500);
     const full = await page.evaluate(() => [...document.querySelectorAll('body *')].some((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return c.position === 'fixed' && r.width >= innerWidth - 2 && r.height >= innerHeight - 2 && c.display !== 'none' && e.querySelector('.slide'); }));
     expect.ok(full, `${b}: trang chiếu phủ kín màn hình`);
-    await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.show', { state: 'detached', timeout: 4000 });
     expect.ok(await page.isVisible(`${H} .slide-stage .slide`), `${b}: Esc quay lại`);
   }
   step('P8: kéo mép ngăn hình thu nhỏ, hình to theo; nhớ khi mở lại; bấm đúp về mặc định');
