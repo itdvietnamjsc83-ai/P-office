@@ -1,3 +1,4 @@
+import type { AndroidPrinter } from './android-print';
 import { isCfb, readCfb } from '../apps/ooxml/cfb';
 /* Điểm nối giữa giao diện và vỏ ứng dụng máy tính (Tauri 2, ui/src-tauri).
    Bản web không có window.__TAURI__ → mọi hàm ở đây rơi về cách làm của trình duyệt,
@@ -253,7 +254,8 @@ export async function takePendingFiles(): Promise<string[]> {
 export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const target = (document.activeElement as HTMLElement | null) ?? document.body;
-  target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true }));
+  const ev = new KeyboardEvent('keydown', { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, ctrlKey: !mac, metaKey: mac, shiftKey: !!opt.shift, bubbles: true, cancelable: true });
+  target.dispatchEvent(Object.assign(ev, { poCmd: true }));
 }
 /* Cỡ giao diện (S34): phóng to/thu nhỏ CẢ phần mềm chỉ bằng lệnh riêng – Tệp › Tùy chọn › Cỡ giao diện hoặc menu Xem của bản cài đặt.
    Ctrl/⌘ + con lăn chỉ thu phóng nội dung tài liệu (Shell.tsx). Nhớ trong localStorage, mọi cửa sổ áp dụng khi mở. */
@@ -338,7 +340,7 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; print: (html: string, title: string) => void; takeIntentUri: () => string | null; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+type PoAndroid = AndroidPrinter & { /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
 

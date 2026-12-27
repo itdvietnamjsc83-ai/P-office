@@ -8,6 +8,7 @@
    Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
+import { androidPrint } from './android-print';
 import { inlineBlobs } from './blobs';
 import { askChoice, notify } from './ui';
 import { androidBridge, baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
@@ -232,7 +233,7 @@ async function printNow(job: PrintJob, mode: PrintMode, d: Dest = {}): Promise<n
   }
   // Android: hộp in của hệ điều hành (chọn máy in hoặc “Lưu thành PDF”) – WebView Android không có window.print()
   const and = androidBridge();
-  if (and) { and.print(html, job.title); return job.pages.length; }
+  if (and) return (await androidPrint(and, html, job)) ? job.pages.length : 0;
   if (current) { current.remove(); current = null; }
   const f = document.createElement('iframe');
   f.setAttribute('aria-hidden', 'true'); f.title = 'In: ' + job.title;

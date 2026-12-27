@@ -1,0 +1,75 @@
+/* In trên Android: trang in nằm ở một WebView riêng của vỏ, không đọc được ảnh blob: lẫn tệp phông đóng trong ứng dụng.
+   Vì vậy tài liệu in phải tự mang ảnh và phông theo, và được chuyển sang vỏ từng phần (một chuỗi vài chục MB qua cầu nối
+   làm ứng dụng đứng, loadDataWithBaseURL lại bỏ trắng trang khi nội dung quá lớn). */
+import { bytesToB64, inlineBlobs } from './blobs';
+import { notify } from './ui';
+
+export interface AndroidPrinter {
+  /** vỏ cũ: một chuỗi duy nhất */
+  print: (html: string, title: string) => void;
+  printBegin?: () => void;
+  printChunk?: (part: string) => void;
+  /** wMm, hMm: khổ giấy chọn sẵn trong hộp in */
+  printEnd?: (title: string, wMm: number, hMm: number) => void;
+}
+
+const CHUNK = 512 * 1024;
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+const cache = new Map<string, Promise<string | null>>();
+/** tệp phông của ứng dụng → data URL (nhớ lại cho lần in sau); null: không tải được */
+const fontData = (url: string) => {
+  let p = cache.get(url);
+  if (!p) {
+    p = fetch(url).then(async (r) => (r.ok ? `data:font/woff2;base64,${bytesToB64(new Uint8Array(await r.arrayBuffer()))}` : null)).catch(() => null);
+    cache.set(url, p);
+    void p.then((d) => { if (!d) cache.delete(url); });
+  }
+  return p;
+};
+
+/** Thay tệp phông trong các luật @font-face mà tài liệu in dùng tới bằng nội dung phông */
+export async function embedFonts(html: string): Promise<string> {
+  const rest = html.replace(/@font-face\s*\{[^}]*\}/g, '').toLowerCase();
+  const todo: [rule: string, urls: [raw: string, abs: string][]][] = [];
+  for (const sh of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList; try { rules = sh.cssRules; } catch { continue; }
+    for (const r of Array.from(rules)) {
+      if (!(r instanceof CSSFontFaceRule)) continue;
+      const fam = r.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase();
+      if (!rest.includes(fam)) continue;
+      // địa chỉ trong luật tính theo tệp CSS, không theo trang
+      const urls = Array.from(r.cssText.matchAll(/url\("?([^")]+)"?\)/g)).filter((m) => !/^(data|blob):/.test(m[1])).map((m): [string, string] => [m[0], new URL(m[1], sh.href ?? document.baseURI).href]);
+      if (urls.length) todo.push([r.cssText, urls]);
+    }
+  }
+  for (const [rule, urls] of todo) {
+    let out = rule;
+    for (const [raw, abs] of urls) { const d = await fontData(abs); if (d) out = out.replace(raw, () => `url("${d}")`); }
+    if (out !== rule) html = html.replace(rule, () => out);
+  }
+  return html;
+}
+
+/** Mở hộp in của Android (chọn máy in hoặc “Lưu thành PDF”). Trả về false khi không chuyển được tài liệu sang vỏ. */
+export async function androidPrint(b: AndroidPrinter, html: string, job: { title: string; wMm: number; hMm: number; pages: unknown[] }): Promise<boolean> {
+  notify(`Đang chuẩn bị in ${job.pages.length} trang…`);
+  await tick();
+  (window as unknown as { __poPrintFail?: () => void }).__poPrintFail = () => notify('Chưa mở được hộp in của Android. Bạn thử in ít trang hơn hoặc xuất từng phần.');
+  try {
+    const doc = await embedFonts(inlineBlobs(html));
+    if (!b.printBegin || !b.printChunk || !b.printEnd) { b.print(doc, job.title); return true; }
+    b.printBegin();
+    for (let i = 0; i < doc.length;) {
+      let e = Math.min(doc.length, i + CHUNK);
+      // không cắt đôi một ký tự ngoài BMP (biểu tượng cảm xúc)
+      if (e < doc.length && (doc.charCodeAt(e - 1) & 0xfc00) === 0xd800) e--;
+      b.printChunk(doc.slice(i, e)); i = e;
+      await tick();
+    }
+    b.printEnd(job.title, job.wMm, job.hMm);
+    return true;
+  } catch (e) {
+    notify(`Chưa in được: ${e instanceof Error ? e.message : String(e)}.`);
+    return false;
+  }
+}

@@ -15,6 +15,9 @@ import android.print.PrintAttributes
 import android.view.ActionMode
 import android.print.PrintManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.view.View
@@ -24,6 +27,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.Writer
+import kotlin.math.abs
 
 /**
  * Bản Android của P.Office (kế hoạch 3.19, Mục 7.10).
@@ -228,21 +235,108 @@ class MainActivity : TauriActivity() {
       return u
     }
 
+    /** Tài liệu in tới từng phần, ghi ra tệp tạm: tệp dài không phải giữ nguyên một chuỗi lớn trong bộ nhớ */
     @JavascriptInterface
-    fun print(html: String, title: String) {
-      runOnUiThread {
-        val wv = WebView(this@MainActivity)
-        printView = wv
-        wv.settings.javaScriptEnabled = false
-        wv.webViewClient = object : WebViewClient() {
-          override fun onPageFinished(view: WebView, url: String) {
-            val pm = getSystemService(PRINT_SERVICE) as PrintManager
-            val name = if (title.isBlank()) "P.Office" else title
-            pm.print(name, view.createPrintDocumentAdapter(name), PrintAttributes.Builder().build())
-          }
-        }
-        wv.loadDataWithBaseURL("https://tauri.localhost/", html, "text/html", "utf-8", null)
+    fun printBegin() {
+      synchronized(printLock) {
+        printOut?.close()
+        printOut = printFile().bufferedWriter()
       }
     }
+
+    @JavascriptInterface
+    fun printChunk(part: String) {
+      synchronized(printLock) { printOut?.write(part) }
+    }
+
+    @JavascriptInterface
+    fun printEnd(title: String, wMm: Double, hMm: Double) {
+      synchronized(printLock) {
+        printOut?.close()
+        printOut = null
+      }
+      runOnUiThread { openPrint(title.ifBlank { "P.Office" }, wMm, hMm) }
+    }
+
+    @JavascriptInterface
+    fun print(html: String, title: String) {
+      printBegin()
+      printChunk(html)
+      printEnd(title, 210.0, 297.0)
+    }
+  }
+
+  private val printLock = Any()
+  private var printOut: Writer? = null
+  private fun printFile() = File(cacheDir, "po-print.html")
+
+  private fun printFail() {
+    appWebView?.evaluateJavascript("window.__poPrintFail&&window.__poPrintFail()", null)
+  }
+
+  /** Khổ giấy chọn sẵn trong hộp in: đúng khổ của tài liệu, không để Android tự lấy Letter theo vùng */
+  private fun mediaSize(wMm: Double, hMm: Double): PrintAttributes.MediaSize {
+    val known = listOf(
+      PrintAttributes.MediaSize.ISO_A4, PrintAttributes.MediaSize.ISO_A3, PrintAttributes.MediaSize.ISO_A5,
+      PrintAttributes.MediaSize.NA_LETTER, PrintAttributes.MediaSize.NA_LEGAL,
+    )
+    val w = (wMm / 25.4 * 1000).toInt()
+    val h = (hMm / 25.4 * 1000).toInt()
+    for (k in known) for (m in listOf(k.asPortrait(), k.asLandscape())) {
+      if (abs(m.widthMils - w) < 60 && abs(m.heightMils - h) < 60) return m
+    }
+    return PrintAttributes.MediaSize("po-${w}x$h", "P.Office", maxOf(w, 1), maxOf(h, 1))
+  }
+
+  private fun openPrint(name: String, wMm: Double, hMm: Double) {
+    printView?.destroy()
+    val wv = WebView(this)
+    printView = wv
+    // chỉ để hỏi phông và ảnh đã nạp xong chưa; mã nằm trong tài liệu bị chặn bằng CSP bên dưới
+    @SuppressLint("SetJavaScriptEnabled")
+    wv.settings.javaScriptEnabled = true
+    wv.settings.textZoom = 100
+    val url = "https://tauri.localhost/__po-print.html"
+    var started = false
+    wv.webViewClient = object : WebViewClient() {
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        if (request.url.toString() != url) return null
+        val head = mapOf("Content-Security-Policy" to "script-src 'none'", "Cache-Control" to "no-store")
+        return try {
+          WebResourceResponse("text/html", "utf-8", 200, "OK", head, FileInputStream(printFile()))
+        } catch (_: Exception) { null }
+      }
+
+      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+        if (request.isForMainFrame && !started) { started = true; printFail() }
+      }
+
+      override fun onPageFinished(view: WebView, u: String) {
+        // có thể được gọi hơn một lần: chỉ mở một hộp in
+        if (started) return
+        started = true
+        view.evaluateJavascript(
+          "document.fonts.forEach(function(f){f.load().catch(function(){})});" +
+            "document.querySelectorAll('img[loading=lazy]').forEach(function(i){i.loading='eager'})", null)
+        whenReady(view, 0) { startPrint(view, name, wMm, hMm) }
+      }
+    }
+    wv.loadUrl(url)
+  }
+
+  /** Chờ phông và ảnh nạp xong rồi mới in (tối đa 20 giây), nếu không chữ có thể ra trắng */
+  private fun whenReady(v: WebView, n: Int, done: () -> Unit) {
+    if (v !== printView) return
+    v.evaluateJavascript("document.fonts.status==='loaded'&&Array.from(document.images).every(function(i){return i.complete})") { r ->
+      if (r == "true" || n >= 100) done()
+      else v.postDelayed({ whenReady(v, n + 1, done) }, 200)
+    }
+  }
+
+  private fun startPrint(v: WebView, name: String, wMm: Double, hMm: Double) {
+    try {
+      val attrs = PrintAttributes.Builder().setMediaSize(mediaSize(wMm, hMm)).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build()
+      (getSystemService(PRINT_SERVICE) as PrintManager).print(name, v.createPrintDocumentAdapter(name), attrs)
+    } catch (_: Exception) { printFail() }
   }
 }
