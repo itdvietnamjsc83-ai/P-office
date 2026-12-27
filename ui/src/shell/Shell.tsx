@@ -395,7 +395,15 @@ export function Shell(p: ShellProps) {
   const tabKey = p.tabs.map((t) => t.id).join('|');
   useLayoutEffect(() => {
     const nav = navRef.current; if (!nav) return;
-    const cut = () => nav.scrollWidth > nav.clientWidth + 1 || Array.from(nav.querySelectorAll<HTMLElement>(':scope > .tab')).some((b) => b.scrollWidth > b.clientWidth + 1);
+    // đo bằng khung chữ thật: scrollWidth làm tròn nên hụt dưới 1 px (đủ để hiện "…") không thấy được
+    const rg = document.createRange();
+    const clipped = (b: HTMLElement) => {
+      if (b.scrollWidth > b.clientWidth + 1) return true;
+      const r = b.getBoundingClientRect(); if (!r.width || !b.textContent) return false;
+      const cs = getComputedStyle(b), z = nav.getBoundingClientRect().width / nav.offsetWidth; rg.selectNodeContents(b);
+      return rg.getBoundingClientRect().width > r.width - (parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) * z + 0.1;
+    };
+    const cut = () => nav.scrollWidth > nav.clientWidth + 1 || Array.from(nav.querySelectorAll<HTMLElement>(':scope > .tab')).some(clipped);
     let w = -1;
     const fit = (force?: boolean) => {
       if (!nav.offsetParent || nav.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT' || !force && nav.clientWidth === w) return;

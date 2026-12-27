@@ -2564,6 +2564,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 /* lề đối xứng: đường kẻ của hàng bảng được dời vẽ lại ở svg.pg-mbd (layout.ts mirrorBorders) */
 .pg-mbd { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
 .ed tr[data-mb] > td, .ed tr[data-mb] > th, .pg-ovl .pg-mask[data-mb] { border-color: transparent !important; }
+.pg-ovl .pg-mask.clear { background: none !important; }
 .tbl-lines .ed tr[data-mirk] > :is(td, th) { outline: none; } /* hàng vắt qua hai trang lệch nhau: khung lưới theo ô không đúng vị trí ở phần thứ hai */
 .ed td [data-mirw], .ed th [data-mirw] { max-width: none !important; margin-right: calc(var(--mirm, 0px) - var(--mird, 0px)) !important; } /* đoạn trong ô nới rộng thêm phần lệch lề (mirrorBlocks) */
 .a11y-pane .a11y-k { font-weight: 600; font-size: 12.5px; margin: 8px 0 4px; }
