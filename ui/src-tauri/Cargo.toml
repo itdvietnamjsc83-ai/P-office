@@ -1,6 +1,6 @@
 [package]
 name = "poffice"
-version = "1.0.21"
+version = "1.0.22"
 description = "P.Office – bộ phần mềm văn phòng (Writer, Sheet, Slide, Center)"
 authors = ["Công ty cổ phần Công nghệ ITD Việt Nam <vanthu.itdvn@gmail.com>"]
 license = "UNLICENSED"
