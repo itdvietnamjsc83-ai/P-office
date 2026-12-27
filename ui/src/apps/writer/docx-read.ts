@@ -20,7 +20,7 @@ import { readPgBorders } from './pgborders';
 import { VARIANTS, buildSecs, hfTypes, linkNone, secSig, type SecData } from './sections';
 import { styleAliases, stylesOfXml, canonStyleRefs } from './style-ids';
 import JSZip from 'jszip';
-import { DEFAULT_SETUP_BASE, PAPERS, geoKeyOf, geoOf, pageSize } from './layout';
+import { BREAK_LABEL, DEFAULT_SETUP_BASE, PAPERS, geoKeyOf, geoOf, pageSize } from './layout';
 import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
@@ -1358,7 +1358,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     // ngắt trang ngay trước ngắt section sang trang mới (không có gì giữa hai dấu): Word không tạo trang trắng (đo PDF Word)
     let absorbed: string | undefined; // dấu ngắt trang bỏ khi hiển thị nhưng còn trong tệp gốc
     if (type !== 'continuous' && /^<div class="brk" data-brk="page"/.test(b.out[b.out.length - 1] ?? '')) absorbed = /data-ox="([^"]+)"/.exec(b.out.pop()!)?.[1];
-    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}"${piece ? ` data-ox="${piece()}"${absorbed ? ` data-oxa="${absorbed}"` : ''}` : ''} contenteditable="false" data-sect="${escHtml(ser(info.sect))}"${cn} data-si="${c.secEls.length}"><span>Ngắt section</span></div>`);
+    b.raw(`<div class="brk" data-brk="${SEC_TYPES[type] ?? 'sec-next'}"${piece ? ` data-ox="${piece()}"${absorbed ? ` data-oxa="${absorbed}"` : ''}` : ''} contenteditable="false" data-sect="${escHtml(ser(info.sect))}"${cn} data-si="${c.secEls.length}"><span>${BREAK_LABEL[SEC_TYPES[type] ?? 'sec-next']}</span></div>`);
     c.secEls.push(info.sect); b.secAt = b.out.length;
   }
 }

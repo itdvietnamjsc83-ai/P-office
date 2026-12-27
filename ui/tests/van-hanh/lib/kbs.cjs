@@ -3,17 +3,19 @@ module.exports = (t) => {
   const { page, H } = t, G = H + ' .sheet-scroll:not(.pane)';
   const s = {
     G,
+    docDu: false, // đọc đủ chữ số của số lớn trong cột hẹp
     ready: (ms = 250) => page.waitForTimeout(ms),
     go: async (ref) => { const nb = page.locator(H + ' .namebox').first(); await nb.fill(ref); await nb.press('Enter'); await page.waitForTimeout(60); },
     td: (a) => page.locator(`${H} td[data-a="${a}"]`).first(),
     txt: async (a) => {
       await s.go(a); const x = (await s.td(a).innerText()).replace(/▾/g, '').trim();
-      if (!/^-?[\d,]+E\+\d+$/.test(x)) return x;
+      if (!s.docDu || !/^-?[\d,]+E\+\d+$/.test(x)) return x;
       // cột hẹp nên số lớn hiện dạng 1,17E+11 như Excel: tạm đổi sang định dạng số và nới cột để đọc đủ chữ số, rồi hoàn tác
       const f = (e) => e.replace(/[▾.]/g, '').replace(/,00$/, '').trim();
       await page.keyboard.press('Control+Shift+Digit1'); await page.waitForTimeout(80);
       const th = page.locator(`${G} .cells thead th`).filter({ hasText: new RegExp('^' + a.replace(/\d+/, '') + '$') }).first(); await th.locator('.col-rsz').dblclick(); await page.waitForTimeout(150);
-      const y = f(await s.td(a).innerText()); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(150); await s.go(a);
+      const y = f(await s.td(a).innerText()); for (let i = 0; i < 2; i++) { await page.keyboard.press('Control+z'); await page.waitForTimeout(120); if ((await s.td(a).innerText()).replace(/▾/g, '').trim() === x) break; }
+      await s.go(a);
       return y;
     },
     see: async (a) => { const l = page.locator(`${H} td[data-a="${a}"]`); return (await l.count()) ? (await l.first().innerText()).replace(/▾/g, '').trim() : null; },

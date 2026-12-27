@@ -39,6 +39,12 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const f = await page.evaluate((H) => { const td = document.querySelector(H + ' .body-ed tr:nth-child(2) td:nth-child(2)'); const tw = document.createTreeWalker(td, 4); let n; while ((n = tw.nextNode()) && !/b2/.test(n.data)); const c = getComputedStyle(n.parentElement); return [c.textAlign, +c.fontWeight >= 600]; }, H);
   expect.deepEqual(f, ['center', true]);
 
+  step('Bảng rộng chép từ Slide hoặc trang web: các cột thu theo tỉ lệ cho vừa vùng chữ, không tràn khỏi trang giấy');
+  await page.evaluate((H) => { const ed = document.querySelector(H + ' .body-ed'), p = ed.lastElementChild, s = getSelection(); ed.focus(); s.selectAllChildren(p); s.collapseToEnd(); const d = new DataTransfer(); d.setData('text/html', '<table style="border-collapse:collapse;width:800pt"><colgroup><col style="width:200pt"><col style="width:600pt"></colgroup><tbody><tr><td style="border:1pt solid #000">rộng một</td><td style="border:1pt solid #000">rộng hai</td></tr></tbody></table>'); p.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, H);
+  await W.settle(page, 400);
+  const pt = await page.evaluate((H) => { const t = [...document.querySelectorAll(H + ' .body-ed table')].find((x) => /rộng một/.test(x.textContent)), r = t.getBoundingClientRect(), e = document.querySelector(H + ' .body-ed').getBoundingClientRect(), c = [...t.rows[0].cells].map((x) => x.getBoundingClientRect().width); return [r.right - e.right, c[1] / c[0]]; }, H);
+  expect.ok(pt[0] < 2 && Math.abs(pt[1] - 3) < 0.15, 'bảng dán vừa vùng chữ, giữ tỉ lệ cột 1:3 ' + pt);
+
   step('W70: kéo mép ngăn Dẫn hướng, nhớ bề rộng, bấm đúp về mặc định');
   if (!(await page.locator(`${H} .nav-pane`).count())) await page.locator(`${H} .ribbon .rb-btn:has(.rb-label:text-matches("ẫn hướng"))`).first().click();
   const w = () => page.$eval(`${H} .nav-pane`, (e) => Math.round(e.getBoundingClientRect().width)), w0 = await w();
