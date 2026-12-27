@@ -9,7 +9,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const f = join(out, 'num-format.docx');
   execFileSync('python3', ['-I', join(fixtures, 'make_num_format_docx.py'), f]);
   const read = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.doc-host:not([hidden]) .body-ed :is(h1,h2,p,li)')].map((e) => {
-    const b = getComputedStyle(e, '::before'), c = getComputedStyle(e), g = document.createRange(), z = new DOMMatrix(getComputedStyle(e.closest('.doc')).transform).a || 1;
+    const b = getComputedStyle(e, '::before'), c = getComputedStyle(e), g = document.createRange(), d = e.closest('.doc'), z = d.getBoundingClientRect().width / d.offsetWidth || 1;
     g.selectNodeContents(e); const x0 = e.getBoundingClientRect().left / z + parseFloat(c.paddingLeft) + parseFloat(c.textIndent);
     return [e.textContent.trim(), { gap: +(g.getClientRects()[0].left / z - x0).toFixed(1), w: b.fontWeight, pt: Math.round(parseFloat(b.fontSize) * 1.5) / 2, col: b.color, mrpr: e.dataset.mrpr ?? '' }];
   })));

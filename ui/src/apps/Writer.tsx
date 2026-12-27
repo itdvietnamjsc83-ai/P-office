@@ -56,7 +56,7 @@ import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
 import type { DocxModel, FnOpts } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
-import { HI_ZOOM, hiZoomCss,
+import { HI_ZOOM, colZoomCss, hiZoomCss,
   BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
@@ -1479,6 +1479,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     clearTimeout(bndLate.current);
     if (rg && !mpFlat.current && ed.children.length > BND_ALL) bndLate.current = window.setTimeout(() => drawBoundsRef.current(), 90);
     else drawBoundsRef.current();
+    if (tocHov.current || flow.querySelector(':scope > .toc-fr') || ed.querySelector('.toc[data-tedit]')) drawTocRef.current();
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     const typingAt = isComposing() ? window.getSelection()?.focusNode ?? null : null;
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
@@ -1590,6 +1591,43 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => { ro.disconnect(); document.removeEventListener('visibilitychange', onVis); };
   }, []);
   const drawBoundsRef = useRef(drawBounds); drawBoundsRef.current = drawBounds;
+  /** Khung mục lục (đang trỏ vào, hoặc đang ở chế độ sửa mục lục): mỗi trang một khung bao đúng phần mục lục nằm trên trang đó, theo lề của
+      trang – khung CSS quanh cả khối thì lề phản chiếu (trang chẵn đổi lề) làm khung cắt vào chữ (góp ý 27/12). Lớp phủ ngoài .ed. */
+  const tocHov = useRef<HTMLElement | null>(null);
+  const drawTocFrame = () => {
+    const host = flowRef.current, ed = bodyRef.current; if (!host || !ed) return;
+    const edit = ed.querySelector<HTMLElement>('.toc[data-tedit]'), toc = edit ?? (tocHov.current && ed.contains(tocHov.current) ? tocHov.current : null);
+    const ov0 = host.querySelector<HTMLElement>(':scope > .toc-fr');
+    if (!toc || mpFlat.current || !toc.offsetHeight) { ov0?.remove(); return; }
+    const hr = host.getBoundingClientRect(), z = hr.height / (host.offsetHeight || 1) || 1, er = ed.getBoundingClientRect();
+    const x0 = (er.left - hr.left) / z + ed.clientLeft, Y = (v: number) => (v - hr.top) / z, box: { x: number; w: number; a: number; b: number }[] = [];
+    if (view === 'print') {
+      const by = new Map<number, [number, number]>();
+      for (const c of Array.from(toc.children)) {
+        const q = c.getBoundingClientRect(); if (!q.height || c.classList.contains('pg-gap')) continue;
+        const a = Y(q.top), b = Y(q.bottom);
+        for (let k = pageAtY(a + 0.5), e = pageAtY(b - 0.5); k <= e; k++) { // dòng vắt trang: phần của mỗi trang dừng ở lề trên, lề dưới trang đó
+          const t = Math.max(a, pageTopOf(k) + effTop(k)), u = Math.min(b, pageTopOf(k) + pgPx(k).h - effBot(k)); if (u - t < 1) continue;
+          const o = by.get(k); if (o) { o[0] = Math.min(o[0], t); o[1] = Math.max(o[1], u); } else by.set(k, [t, u]);
+        }
+      }
+      by.forEach(([a, b], k) => { const g = sidePx(k); box.push({ x: x0 + ((mixed || mirror) ? pageX(k) - X_BASE - ml + g.ml : 0), w: (mixed || mirror) ? g.w - g.ml - g.mr : ed.clientWidth, a, b }); });
+    } else { const q = toc.getBoundingClientRect(); box.push({ x: (q.left - hr.left) / z, w: q.width / z, a: Y(q.top), b: Y(q.bottom) }); }
+    const ov = ov0 ?? document.createElement('div');
+    if (!ov0) { ov.setAttribute('aria-hidden', 'true'); host.appendChild(ov); }
+    ov.className = 'toc-fr' + (edit ? ' edit' : '');
+    const html = box.map((o) => `<i style="left:${(o.x - 4).toFixed(1)}px;top:${(o.a - 3).toFixed(1)}px;width:${(o.w + 8).toFixed(1)}px;height:${(o.b - o.a + 6).toFixed(1)}px"></i>`).join('');
+    if (ov.innerHTML !== html) ov.innerHTML = html;
+  };
+  const drawTocRef = useRef(drawTocFrame); drawTocRef.current = drawTocFrame;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = e.target instanceof Element ? e.target.closest<HTMLElement>('.toc') : null, h = t && bodyRef.current?.contains(t) ? t : null;
+      if (h !== tocHov.current) { tocHov.current = h; drawTocRef.current(); }
+    };
+    document.addEventListener('mouseover', on); return () => document.removeEventListener('mouseover', on);
+  }, []);
+  useEffect(() => { drawTocRef.current(); }, [bndKey]);
   useEffect(() => {
     // lượt chia trang vừa rồi đã kẻ, hoặc chỉ đổi mức thu phóng (tọa độ vạch tính theo cỡ 100 %): giữ nguyên, trừ khi chỉ kẻ quanh vùng đang xem
     if (!bndWin.current && bndKey === bndPrev.current) return;
@@ -4828,7 +4866,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     bodyRef.current?.querySelectorAll<HTMLElement>('.toc[data-tedit]').forEach((x) => { if (x !== tc || !on) delete x.dataset.tedit; });
     if (tc && on) tc.dataset.tedit = '1';
     tocLast.current = -1;
-    fillTocRef.current(); relayoutRef.current();
+    fillTocRef.current(); relayoutRef.current(); drawTocRef.current();
   };
   /** Bỏ (off) / khôi phục các dòng theo khóa; keys null = khôi phục tất cả */
   const tocSkip = (tc: HTMLElement, keys: string[] | null, off = true) => {
@@ -6512,7 +6550,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     <div className="doc-zoom" style={zoom !== 100 || HI_ZOOM > 1 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
     <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
       {/* luật CSS có hiệu lực toàn trang: tài liệu ở thẻ khác đang mở có kiểu trùng tên thì không được dính sang nhau */}
-      {hiZoomCss && <style>{hiZoomCss}</style>}
+      {hiZoomCss && <style>{hiZoomCss + '\n' + colZoomCss()}</style>}
       {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
       {readWide && <style media={docActive ? 'all' : 'not all'}>{readWide}</style>}
       <style media={docActive ? 'all' : 'not all'}>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
@@ -6703,7 +6741,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const lv = headLevelOf(h), out = [h];
     for (let n = h.nextElementSibling as HTMLElement | null; n; n = n.nextElementSibling as HTMLElement | null) {
       if (n.matches(HEAD_QUERY) && headLevelOf(n) <= lv) break;
-      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|bnd-ovl)\b/.test(n.className || '')) out.push(n);
+      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|bnd-ovl|toc-fr)\b/.test(n.className || '')) out.push(n);
     }
     return out;
   };

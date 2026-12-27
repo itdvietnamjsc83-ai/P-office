@@ -20,7 +20,7 @@ export interface DocObjs { keep?: Uint8Array; objs?: Record<string, string>; xsr
 
 const BLOCK = /^(P|H[1-6]|LI|BLOCKQUOTE|PRE|DIV|UL|OL|TABLE|TBODY|THEAD|TFOOT|TR|TD|TH)$/;
 const PARA = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
-const SKIP = '.pg-gap, .obj-layer, .ln-layer, .pg-ovl, .bnd-ovl';
+const SKIP = '.pg-gap, .obj-layer, .ln-layer, .pg-ovl, .bnd-ovl, .toc-fr';
 const pt = (px: string) => Math.round((parseFloat(px) || 0) * 75) / 100;
 
 /** kiểu tính được, ghi thẳng cho chương trình khác đọc */
