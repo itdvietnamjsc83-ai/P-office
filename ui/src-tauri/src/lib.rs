@@ -8,6 +8,7 @@
 
 mod clipboard;
 mod fonts;
+mod license;
 mod native_print;
 
 use std::collections::HashMap;
@@ -118,7 +119,10 @@ fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
 
 /// Ghi tệp: thân lời gọi là dữ liệu nhị phân, đường dẫn nằm ở tiêu đề `x-path` (mã hóa phần trăm vì có tiếng Việt).
 #[tauri::command]
-fn write_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+fn write_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    if !license::can_write(&app) {
+        return Err(license::DENIED.into());
+    }
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("Thiếu dữ liệu tệp".into());
     };
@@ -576,6 +580,9 @@ pub fn run() {
             take_pending_files,
             read_file,
             write_file,
+            license::license_status,
+            license::license_install,
+            license::license_clear,
             open_window,
             open_audience,
             sync_audience,
