@@ -128,18 +128,44 @@ export function setCellBorders(cells: HTMLTableCellElement[], kind: CellBorderKi
 }
 
 const newCell = (tag: string) => { const n = document.createElement(tag); n.innerHTML = '<br>'; return n; };
+/** Định dạng chữ của ô mới: theo dấu đoạn của ô mẫu như Word (đoạn đọc từ tệp: data-mrpr; đoạn soạn tại đây: định dạng phủ trọn cả đoạn) */
+const markSeed = (p0: HTMLElement): HTMLElement | null => {
+  let top: HTMLElement | null = null, end: HTMLElement | null = null;
+  const add = (e: HTMLElement) => { if (end) end.appendChild(e); else top = e; end = e; };
+  if (p0.hasAttribute('data-ox')) {
+    const m = p0.dataset.mrpr ?? '', val = (k: string) => new RegExp(`<w:${k}(?: [^>]*?w:val="([^"]*)")?[^>]*/>`).exec(m), on = (k: string) => { const v = val(k); return !!v && !/^(0|false|off|none)$/.test(v[1] ?? ''); };
+    const base = getComputedStyle(p0), sz = +(val('sz')?.[1] ?? 0) / 2, col = val('color')?.[1] ?? '', ff = /<w:rFonts [^>]*w:ascii="([^"]+)"/.exec(m)?.[1];
+    if (on('b') && +base.fontWeight < 600) add(document.createElement('b'));
+    if (on('i') && base.fontStyle === 'normal') add(document.createElement('i'));
+    if (on('u')) add(document.createElement('u'));
+    const css: [string, string][] = [];
+    if (/^[0-9a-f]{6}$/i.test(col)) css.push(['color', '#' + col]);
+    if (sz && Math.abs(sz - parseFloat(base.fontSize) * 0.75) > 0.2) css.push(['font-size', sz + 'pt']);
+    if (ff && !base.fontFamily.split(',')[0].includes(ff)) css.push(['font-family', `"${ff}"`]);
+    if (css.length) { const sp = document.createElement('span'); for (const [k, v] of css) sp.style.setProperty(k, v); add(sp); }
+    return top;
+  }
+  for (let e: HTMLElement = p0; ;) {
+    const kids = Array.from(e.childNodes).filter((n) => !(n.nodeType === 3 && !(n as Text).data.replace(/\u200b/g, '')) && n.nodeName !== 'BR');
+    const k = kids.length === 1 && kids[0].nodeType === 1 ? kids[0] as HTMLElement : null;
+    if (!k || !/^(B|STRONG|I|EM|U|S|SPAN|FONT)$/.test(k.tagName) || k.className || k.contentEditable === 'false' || Object.keys(k.dataset).length) return top;
+    add(k.cloneNode(false) as HTMLElement); e = k;
+  }
+};
 /** Ô mới mang định dạng của ô mẫu (nền, viền, căn, kiểu đoạn) nhưng không chép chữ – như Word khi chèn hàng/cột */
 const cellLike = (src: HTMLTableCellElement | null | undefined, tag: string) => {
   const n = document.createElement(tag);
   if (src) {
     const st = src.getAttribute('style'); if (st) n.setAttribute('style', st);
     const cls = src.className.replace(/\btsel\b/g, '').trim(); if (cls) n.className = cls;
-    const p0 = src.querySelector('p, h1, h2, h3, h4, h5, h6');
+    const p0 = src.querySelector<HTMLElement>('p, h1, h2, h3, h4, h5, h6');
     if (p0) {
       const np = document.createElement(p0.tagName.toLowerCase());
       for (const k of ['style', 'class', 'data-ps', 'data-csp', 'data-wc', 'data-tabs', 'data-keep', 'data-mrpr']) { const v = p0.getAttribute(k); if (v) np.setAttribute(k, v); } // cả định dạng dấu đoạn: ô mới giữ cỡ, phông như Word
       if (p0.hasAttribute('data-push')) np.style.marginTop = p0.getAttribute('data-omt') ?? ''; // lề đẩy trang của ô mẫu
-      np.innerHTML = '<br>'; n.appendChild(np); return n;
+      const seed = markSeed(p0);
+      if (seed) { let e = seed; while (e.firstElementChild) e = e.firstElementChild as HTMLElement; e.innerHTML = '<br>'; np.appendChild(seed); } else np.innerHTML = '<br>';
+      n.appendChild(np); return n;
     }
   }
   n.innerHTML = '<br>';

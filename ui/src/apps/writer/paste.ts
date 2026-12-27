@@ -5,6 +5,7 @@
    chú thích điều kiện <!--[if …]-->, thẻ style/meta/script) để tài liệu không mang rác và lưu DOCX sạch.
    Giãn dòng phần trăm của Word (line-height:115%) đổi về bội số theo cách tính của Word (lhCss).
    ===================================================================== */
+import { len } from '../../shell/clip-table';
 import { lhCss } from './lineh';
 
 /** HTML có phải chép từ Word/Office không (có dấu hiệu riêng của Office) */
@@ -75,6 +76,26 @@ export function textToHtml(tx: string): string {
   return ls.length < 2 ? ls[0] : ls.map((l) => `<p>${l || '<br>'}</p>`).join('');
 }
 /** HTML của nguồn khác Office chèn bằng mã riêng (không qua trình duyệt): lấy phần đã chép, bỏ mã chạy được */
+/** Bảng dán từ trang chiếu hay trang web rộng hơn vùng chữ: thu các cột theo tỉ lệ cho vừa, không để tràn khỏi trang giấy.
+    Trả về null khi không có bảng nào quá rộng */
+export function fitPastedTables(html: string, avail: number): string | null {
+  if (avail < 40 || !/<table/i.test(html)) return null;
+  const doc = new DOMParser().parseFromString(pastedBody(html), 'text/html');
+  const wOf = (e: HTMLElement) => { const v = e.style.width || e.getAttribute('width') || ''; return v.includes('%') ? 0 : ((len(v) ?? 0) * 96) / 72; };
+  let hit = false;
+  doc.querySelectorAll('table').forEach((t) => {
+    if (t.parentElement?.closest('table')) return;
+    const cols = Array.from(t.querySelectorAll<HTMLElement>(':scope > colgroup > col, :scope > col'));
+    const w = Math.max(wOf(t), cols.reduce((n, c) => n + wOf(c) * (+(c.getAttribute('span') ?? 1) || 1), 0));
+    if (w <= avail + 1) return;
+    hit = true;
+    const k = avail / w;
+    for (const e of [...cols, ...Array.from(t.rows).flatMap((r) => Array.from(r.cells))]) { const x = wOf(e); if (x) { e.style.width = `${(x * k).toFixed(2)}px`; e.removeAttribute('width'); } }
+    t.style.width = `${avail.toFixed(2)}px`; t.removeAttribute('width');
+  });
+  return hit ? doc.body.innerHTML : null;
+}
+
 export function pastedBody(html: string): string {
   const a = html.indexOf('<!--StartFragment-->'), b = html.indexOf('<!--EndFragment-->');
   const body = new DOMParser().parseFromString(`<!doctype html><body>${a >= 0 && b > a ? html.slice(a + 20, b) : html}</body>`, 'text/html').body;

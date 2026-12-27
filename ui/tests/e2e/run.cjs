@@ -3,7 +3,7 @@
    step('tên') in tên bước; step('tên', async () => {…}) in rồi chạy bước đó. */
 const { spawn } = require('node:child_process');
 const { readdirSync, mkdirSync } = require('node:fs');
-const { join } = require('node:path');
+const { join, resolve } = require('node:path');
 const pwPath = (() => { try { require.resolve('playwright'); return 'playwright'; } catch { return '/opt/node-tools/node_modules/playwright'; } })();
 const pw = require(pwPath);
 // PW_BROWSER=webkit: chạy trên nhân WebKit (giống WKWebView của bản cài đặt macOS) – mặc định Chromium (WebView2 trên Windows)
@@ -16,13 +16,16 @@ const root = join(__dirname, '..', '..');
 const out = join(__dirname, '..', 'out', 'e2e'); mkdirSync(out, { recursive: true });
 
 async function startServer() {
-  const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'ignore' });
+  const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'ignore', detached: true });
+  // npx mở vite ở tiến trình con: dừng cả nhóm, không để máy chủ cũ chiếm cổng và phục vụ bản dựng cũ cho lượt sau
+  srv.kill = () => { try { process.kill(-srv.pid, 'SIGTERM'); } catch { /* đã dừng */ } };
   for (let i = 0; i < 60; i++) { try { const r = await fetch(baseURL); if (r.ok) return srv; } catch { /* chờ */ } await new Promise((r) => setTimeout(r, 300)); }
   srv.kill(); throw new Error('Không khởi động được máy chủ xem trước');
 }
 (async () => {
   const only = process.argv.slice(2);
-  const specs = readdirSync(__dirname).filter((f) => f.endsWith('.spec.cjs') && (!only.length || only.some((o) => f.includes(o)))).sort();
+  const dir = process.env.SPEC_DIR ? resolve(process.env.SPEC_DIR) : __dirname; // SPEC_DIR=tests/van-hanh: bộ kịch bản vận hành thử
+  const specs = readdirSync(dir).filter((f) => f.endsWith('.spec.cjs') && (!only.length || only.some((o) => f.includes(o)))).sort();
   const srv = await startServer();
   // PW_CHROMIUM: đường dẫn Chromium có sẵn khi phiên bản playwright trong node_modules chưa tải trình duyệt riêng
   const browser = await engine.launch(process.env.PW_CHROMIUM && engine === pw.chromium ? { executablePath: process.env.PW_CHROMIUM } : {});
@@ -38,7 +41,7 @@ async function startServer() {
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
     const t0 = Date.now();
     try {
-      await require(join(__dirname, spec))({ page, ctx, browser, baseURL, expect: assert, step: async (n, fn) => { process.stdout.write(`    · ${n}\n`); if (fn) await fn(); }, fixtures: join(__dirname, '..', 'fixtures'), out });
+      await require(join(dir, spec))({ page, ctx, browser, baseURL, expect: assert, step: async (n, fn) => { process.stdout.write(`    · ${n}\n`); if (fn) await fn(); }, fixtures: join(__dirname, '..', 'fixtures'), out });
       if (errors.length) throw new Error('Lỗi trên trang: ' + errors.join(' | '));
       passed++; console.log(`✓ ${spec} (${Date.now() - t0} ms)`);
     } catch (e) {

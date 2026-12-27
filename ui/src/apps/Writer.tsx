@@ -9,7 +9,7 @@ import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { cleanPastedHtml, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
+import { cleanPastedHtml, fitPastedTables, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
 import { NavPages } from './writer/nav-pages';
 import {
@@ -1855,8 +1855,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           }
         }
       }
-      const html = cellHtml || (mode === 'dest' && data.html ? destHtml(isOfficeHtml(data.html) ? cleanPastedHtml(data.html) : pastedBody(data.html), hasStyle) : data.html);
+      const html0 = cellHtml || (mode === 'dest' && data.html ? destHtml(isOfficeHtml(data.html) ? cleanPastedHtml(data.html) : pastedBody(data.html), hasStyle) : data.html);
       const root = bodyRef.current?.contains(t) ? bodyRef.current : coverRef.current;
+      const fitted = html0 && root && !tx && !cellHtml && !isOfficeHtml(html0) && !isSheetHtml(html0) ? fitPastedTables(html0, availAt(root)) : null;
+      const html = fitted ?? html0;
       if (tx) {
         const st = html && isSheetHtml(html) ? sheetPaste(html, tx.clientWidth) : null;
         const h = st ? ('inline' in st ? st.inline ?? '' : st.table.outerHTML) : html ? (mode === 'dest' ? html : isOfficeHtml(html) ? cleanPastedHtml(html) : pastedBody(html)) : textToHtml(data.text);
@@ -1900,7 +1902,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
       if (trackRef.current && root && trackHtml(isOfficeHtml(html) ? cleanPastedHtml(html) : pastedBody(html), root, whoRef.current())) { e.preventDefault(); afterChangeRef.current(); return; }
       { const sl = window.getSelection(); if (root && sl?.rangeCount && !sl.isCollapsed) plainDelete(sl.getRangeAt(0), root); }
-      if (!isOfficeHtml(html) && mode !== 'dest' && e.isTrusted) return;
+      if (!isOfficeHtml(html) && mode !== 'dest' && e.isTrusted && !fitted) return;
       e.preventDefault();
       // theo kiểu đích: chèn bằng mã riêng, trình duyệt chèn sẽ tự ghi thêm cỡ chữ, màu nền vào từng đoạn chữ
       if (mode !== 'dest' || !root || !plainHtml(html, root, false)) document.execCommand('insertHTML', false, isOfficeHtml(html) ? cleanPastedHtml(html) : mode === 'dest' ? html : pastedBody(html));
