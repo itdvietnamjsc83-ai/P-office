@@ -1,14 +1,13 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
 import { showAbout } from './DevInfo';
-import { openAppWindow, openExternalUrl, toggleFullscreen, isDesktop } from './desktop';
+import { showGuide, showKeys } from './Guide';
+import { openAppWindow, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
 import { getWinMode, oneWindow, setWinMode } from './docs';
 import { notify, soon } from './ui';
 
-const HELP_URL = 'https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md';
-const KEYS_URL = HELP_URL + '#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt';
 /** Toàn màn hình: bản cài đặt đổi cửa sổ, bản web dùng toàn màn hình của trình duyệt */
 const fullScreen = () => { if (isDesktop()) void toggleFullscreen(); else if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => undefined); };
 
@@ -60,8 +59,8 @@ export function DocTabs(p: {
   const helpMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu({ x: Math.max(8, r.right - 230), y: r.bottom + 2, items: [
-      { label: 'Hướng dẫn sử dụng', icon: <BookOpen size={16} />, onClick: () => openExternalUrl(HELP_URL) },
-      { label: 'Bảng phím tắt', icon: <Keyboard size={16} />, onClick: () => openExternalUrl(KEYS_URL) },
+      { label: 'Hướng dẫn sử dụng', icon: <BookOpen size={16} />, onClick: () => showGuide() },
+      { label: 'Bảng phím tắt', icon: <Keyboard size={16} />, onClick: () => showKeys() },
       { sep: true },
       { label: 'Thông tin phần mềm', icon: <Info size={16} />, onClick: () => showAbout() },
     ] });

@@ -1,4 +1,5 @@
 import { AboutHost, showAbout } from './shell/DevInfo';
+import { GuideHost, showGuide, showKeys } from './shell/Guide';
 import { needLicense, openActivation, viewOnly } from './shell/license';
 import { LicenseHost } from './shell/LicenseUi';
 import { useEffect, useRef, useState } from 'react';
@@ -155,6 +156,8 @@ export default function App() {
       else if (id === 'ui-zoom-reset') stepUiScale(0);
       else if (id === 'fullscreen') void toggleFullscreen();
       else if (id === 'about') showAbout();
+      else if (id === 'help') showGuide();
+      else if (id === 'keys') showKeys();
     });
     return () => { setMenuHandler(undefined); setOpenPathsHandler(undefined); };
   });
@@ -314,6 +317,7 @@ export default function App() {
       <ChoiceHost />
       <PasswordHost />
       <AboutHost />
+      <GuideHost />
       <LicenseHost />
     </div>
     </OpenCtx.Provider>

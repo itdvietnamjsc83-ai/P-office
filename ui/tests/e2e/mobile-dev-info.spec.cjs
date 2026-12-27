@@ -22,10 +22,14 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await see('.po-center');
     const bar = await page.locator('.dev-info.bar').evaluate((e) => ({ h: e.offsetHeight, gap: Math.round(e.closest('.po-center').parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom) }));
     expect.ok(bar.gap === 0 && bar.h <= 110, ten + ': thanh thấp, sát đáy ' + JSON.stringify(bar));
-    await page.locator('.dev-info.bar .dev-app .btn').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
+    await page.locator('.dev-info.bar .dev-app .btn').click(); await see('.dlg'); await page.locator('.dlg-foot .btn.primary').click();
+    // điện thoại, màn trong không có nút Trợ giúp ở hàng thẻ: hướng dẫn mở từ bảng Thông tin phần mềm
+    await page.locator('.dev-info.bar .dev-app .btn').click(); await page.locator('.dlg-foot .btn', { hasText: 'Hướng dẫn sử dụng' }).click(); await page.locator('.guide nav button', { hasText: 'Cài đặt' }).first().click();
+    const gd = await page.locator('.dlg').evaluate((e) => { const r = e.getBoundingClientRect(), b = e.querySelector('.guide-body'); return [r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, b.scrollWidth <= b.clientWidth, b.innerText.includes('.apk')]; });
+    expect.deepEqual(gd, [true, true, true], ten); await page.locator('.dlg-foot .btn.primary').click();
     expect.ok(await page.locator('.po-center .tpl').evaluateAll((l) => l.every((e) => e.getBoundingClientRect().width >= 120)), ten + ': mẫu tài liệu không bị bóp hẹp');
     await page.locator('.launch-writer').click(); await page.locator('.doc-host:not([hidden]) .body-ed').waitFor();
-    await page.locator('.doc-host:not([hidden]) :is(.tab-info, .tab.info, .m-tab.info)').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
+    await page.locator('.doc-host:not([hidden]) :is(.tab-info, .tab.info, .m-tab.info)').click(); await see('.dlg'); await page.locator('.dlg-foot .btn.primary').click();
     await page.getByText('Tệp', { exact: true }).filter({ visible: true }).first().click();
     // trang Tệp: máy tính bảng, DeX ở cột trái trên nút Đóng; điện thoại ở thanh dưới; không đè lên mục nào
     await see(w < 600 ? '.backstage' : '.bs-nav');

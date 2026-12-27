@@ -25,6 +25,15 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await fab.tap(); await p.waitForTimeout(200); s = await st(); expect.deepEqual([s.edit, s.mode, s.name, s.kb.at(-1), s.hint], [true, null, 'Khóa bàn phím', true, false], JSON.stringify(s)); expect.equal(await pos(), p0);
   await p.keyboard.type('zq'); expect.ok((await p.locator('.body-ed').innerText()).includes('zq'));
   await fab.tap(); await p.waitForTimeout(200); s = await st(); expect.deepEqual([s.edit, s.mode, s.name, s.kb.at(-1)], [true, 'none', 'Mở bàn phím', false], JSON.stringify(s));
+  step('Chạm chỗ giấy trắng dưới đoạn cuối (W125): khóa thì chỉ đặt con trỏ, không gọi bàn phím; mở khóa thì gõ được');
+  for (const lock of [true, false]) {
+    await open('phone', 'd08_cong_van_nd30.docx'); if (!lock) await fab.tap();
+    await p.evaluate(() => { document.activeElement.blur?.(); getSelection().removeAllRanges(); });
+    const pt = await p.evaluate(() => { const e = document.querySelector('.body-ed'), l = [...e.children].at(-1); l.scrollIntoView({ block: 'center' }); const r = l.getBoundingClientRect(), w = document.querySelector('.work-center').getBoundingClientRect(); for (let y = r.bottom + 6; y < w.bottom - 90; y += 6) if (document.elementFromPoint(r.left + 60, y)?.classList.contains('body-flow')) return [r.left + 60, y]; return null; });
+    expect.ok(pt, 'có chỗ trắng để chạm'); await p.touchscreen.tap(...pt); await p.waitForTimeout(300);
+    s = await st(); expect.deepEqual([s.edit, s.mode], [true, lock ? 'none' : null], JSON.stringify(s)); if (lock) expect.equal(s.kb.length, 0);
+    else { await p.keyboard.type('zw'); expect.ok((await p.locator('.body-ed').innerText()).includes('zw')); }
+  }
   step('Chưa chạm vào trang: mở bàn phím thì con trỏ vào chữ đang thấy, trang không cuộn');
   await open('phone', 'd08_cong_van_nd30.docx');
   await p.evaluate(() => { document.activeElement.blur?.(); getSelection().removeAllRanges(); }); const y0 = await p.locator('.writer-scroll').evaluate((e) => e.scrollTop);

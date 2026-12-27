@@ -2938,3 +2938,14 @@ html[data-ff='phone'] .dev-info.bar .lic-line .link-btn { padding: 0; white-spac
 html[data-ff='tablet'] .dev-info.bar .lic-line { grid-column: 1 / -1; grid-row: 4; align-items: center; }
 html[data-ff='phone'] .lic-line .link-btn, html[data-ff='tablet'] .lic-line .link-btn { min-height: 40px; }
 html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-height: 36px; }
+/* Hướng dẫn sử dụng trong phần mềm */
+.guide { display: flex; gap: 14px; height: min(560px, 64vh); min-height: 0; }
+.guide nav { flex: 0 0 200px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.guide nav button { flex: none; text-align: left; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.guide nav button:hover { background: var(--hover); } .guide nav button.on { background: var(--hover); font-weight: 600; }
+.guide-body { flex: 1; min-width: 0; overflow: auto; padding: 0 8px 8px 0; line-height: 1.55; color: var(--text); outline: none; user-select: text; -webkit-user-select: text; }
+.guide-body h2 { margin: 0 0 8px; font-size: 18px; } .guide-body p { margin: 8px 0; } .guide-body ul, .guide-body ol { margin: 6px 0; padding-left: 20px; } .guide-body li { margin: 5px 0; } .guide-body li > p { margin: 0; }
+.guide-body blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--line2); background: var(--panel2); }
+.guide-body code, .guide-body pre { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; } .guide-body code { padding: 0 4px; overflow-wrap: anywhere; } .guide-body pre { padding: 8px 10px; margin: 6px 0; overflow: auto; }
+.guide-body table { width: 100%; border-collapse: collapse; margin: 8px 0; } .guide-body th, .guide-body td { border: 1px solid var(--line2); padding: 6px 9px; text-align: left; vertical-align: top; } .guide-body th { background: var(--panel2); font-weight: 600; } .guide-body table.keys th:first-child { width: 44%; }
+@media (max-width: 640px) { .guide { flex-direction: column; height: 66vh; } .guide nav { flex: none; flex-direction: row; } .guide nav button { white-space: nowrap; } }

@@ -2,7 +2,7 @@
 
 Bộ phần mềm văn phòng thương hiệu riêng: **P.Office Writer**, **P.Office Sheet**, **P.Office Slide** và P.Office Center.
 
-**Tải bản chạy thử 1.0.0** (macOS .dmg, Windows .msi/.exe, Linux .AppImage/.deb): mục [Releases](../../releases) của kho. Cách cài và dùng: [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md).
+Cách cài, kích hoạt và dùng: [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md). Tệp này cũng là nội dung mục Trợ giúp › Hướng dẫn sử dụng trong phần mềm.
 
 | Thư mục | Nội dung |
 |---|---|

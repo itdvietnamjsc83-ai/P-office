@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Globe, Info, Mail, MessageCircle } from 'lucide-react';
 import logo from '../assets/itd-logo.png';
-import { openExternalUrl } from './desktop';
+import { isMobileApp, openExternalUrl } from './desktop';
+import { showGuide } from './Guide';
 import { useLicense } from './license';
 import { LicenseLine } from './LicenseUi';
 import { Dialog } from './ui';
@@ -58,7 +59,7 @@ export function AboutHost() {
   if (!on) return null;
   const close = () => setOn(false);
   return (
-    <Dialog title="Thông tin phần mềm" width={460} onClose={close} footer={<button className="btn primary" onClick={close}>Đóng</button>}>
+    <Dialog title="Thông tin phần mềm" width={460} onClose={close} footer={<>{isMobileApp() && <button className="btn" onClick={() => { close(); showGuide(); }}>Hướng dẫn sử dụng</button>}<button className="btn primary" onClick={close}>Đóng</button></>}>
       <b className="about-name">P.Office – bộ phần mềm văn phòng</b>
       <dl className="about-facts">{FACTS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{k === 'Bản quyền' && lic.required ? 'Bản thử nghiệm, cấp phép theo từng người' : v}</dd></div>)}</dl>
       <DevInfo />
