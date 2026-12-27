@@ -15,10 +15,13 @@ module.exports = async ({ page, baseURL, expect, step }) => {
       const el = page.locator(root + ' .dev-info'); await el.scrollIntoViewIfNeeded();
       const r = await el.evaluate((e) => { const b = e.getBoundingClientRect(); return { img: e.querySelector('img').naturalWidth, over: e.scrollWidth - e.clientWidth, l: b.left, r: innerWidth - b.right, t: e.innerText + [...e.querySelectorAll('.dev-link')].map((x) => x.getAttribute('aria-label')), small: innerWidth < 1000 ? [...e.querySelectorAll('.dev-link')].filter((x) => x.getBoundingClientRect().height < 36).length : 0, dlg: (() => { const d = e.closest('.dlg'); if (!d) return true; const q = d.getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight + 1 && q.left >= 0 && q.right <= innerWidth + 1; })() }; });
       expect.ok(r.img > 0 && r.over <= 0 && r.l >= 0 && r.r >= 0 && r.dlg && !r.small, ten + ' ' + root + JSON.stringify({ ...r, t: '' })); expect.ok(/ITD Việt Nam/.test(r.t) && /0988095867/.test(r.t));
+      // dòng lưu ý bản thử nghiệm (27/12) hiện đủ chữ, không đè lên tên công ty và hàng liên kết
+      const o = await el.evaluate((e) => { const q = (s) => { const x = document.createRange(); x.selectNodeContents(e.querySelector(s)); return x.getBoundingClientRect(); }; const n = q('.dev-note'), hit = (a) => a.left < n.right - 1 && a.right > n.left + 1 && a.top < n.bottom - 1 && a.bottom > n.top + 1; return { t: e.querySelector('.dev-note').textContent, in: n.left >= 0 && n.right <= innerWidth && n.bottom <= innerHeight + 1, hit: ['b:not(.dev-note)', '.dev-links', '.dev-logo'].filter((s) => hit(e.querySelector(s).getBoundingClientRect())) }; });
+      expect.ok(/^Bản thử nghiệm chỉ phát hành nội bộ/.test(o.t) && o.in && !o.hit.length, ten + ' ' + root + ' ' + JSON.stringify(o));
     };
     await see('.po-center');
     const bar = await page.locator('.dev-info.bar').evaluate((e) => ({ h: e.offsetHeight, gap: Math.round(e.closest('.po-center').parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom) }));
-    expect.ok(bar.gap === 0 && bar.h <= 84, ten + ': thanh thấp, sát đáy ' + JSON.stringify(bar));
+    expect.ok(bar.gap === 0 && bar.h <= 110, ten + ': thanh thấp, sát đáy ' + JSON.stringify(bar));
     await page.locator('.dev-info.bar .dev-app .btn').click(); await see('.dlg'); await page.locator('.dlg-foot .btn').click();
     expect.ok(await page.locator('.po-center .tpl').evaluateAll((l) => l.every((e) => e.getBoundingClientRect().width >= 120)), ten + ': mẫu tài liệu không bị bóp hẹp');
     await page.locator('.launch-writer').click(); await page.locator('.doc-host:not([hidden]) .body-ed').waitFor();
