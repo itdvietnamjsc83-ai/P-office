@@ -725,7 +725,9 @@ function positionOfLine(el: HTMLElement, lineTop: number, fr: DOMRect, z: number
   });
   const r = rng(1);
   let s = 0; // độ dời chữ trong dòng của nút đang xét (tọa độ so sánh là vị trí tự nhiên như linesOf)
-  const topOf = (t: Text, o: number): number | null => { r.setStart(t, o); r.setEnd(t, Math.min(t.data.length, o + 1)); const rc = r.getClientRects()[0]; return rc && rc.height >= 1 ? (rc.top - fr.top) / z - s : null; };
+  // ký tự đầu dòng: WebKit trả hai khung, khung đầu rỗng nằm cuối dòng TRÊN → lấy khung cuối (lấy khung đầu thì khoảng sang trang chèn trễ một ký tự,
+  // cắt đôi chữ, trang in và màn hình trên Mac có dòng bị giãn hoặc chữ tràn qua mép trang)
+  const topOf = (t: Text, o: number): number | null => { r.setStart(t, o); r.setEnd(t, Math.min(t.data.length, o + 1)); const q = r.getClientRects(), rc = q[q.length - 1]; return rc && rc.height >= 1 ? (rc.top - fr.top) / z - s : null; };
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     s = shOf(n);
     if (n.nodeType === 1) {
@@ -1335,6 +1337,13 @@ type JWord = { l: number; r: number; /** bề rộng tự nhiên */ w: number; t
 /** được ngắt dòng giữa hai ký tự liền nhau a|b (p = ký tự trước a): sau gạch nối khi kế tiếp là chữ cái, hoặc là số mà trước gạch cũng là chữ/số
  *  ("2009-2013"; "-5" thì không); sau gạch ngang ngắn (–) khi kế tiếp là chữ hoặc số */
 const jbBreak = (a: string, b: string, p = '') => (a === '-' ? /\p{L}/u.test(b) || (/\d/.test(b) && /[A-Za-z0-9]/.test(p)) : a === '\u2013' ? /[\p{L}\p{N}]/u.test(b) : false);
+/** Khung của khúc chữ, bỏ khung rỗng WebKit thêm ở cuối dòng TRÊN khi khúc chữ đứng đầu dòng (để nguyên thì chữ đầu dòng bị coi là chữ gãy
+    qua hai dòng, cả đoạn không được co khoảng trắng: bản Mac xuống dòng sớm hơn Word và bản Windows một chữ) */
+function inkRects(r: Range): ArrayLike<DOMRect> {
+  const q = r.getClientRects(); if (q.length < 2 || q[0].width > 0) return q;
+  const a = Array.from(q), b = a.filter((x) => x.width > 0);
+  return b.length ? b : a.slice(-1);
+}
 function jbWords(el: HTMLElement, zm: number): JWord[] | null {
   const out: JWord[] = [];
   const LOOK = 'br, .tabst, img, .kobj, .eq, .shape, .chart';
@@ -1377,7 +1386,7 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
         const fb = fnl ? fnl.getBoundingClientRect() : null;
         const pw: JWord | null = cur;
         const fl: { left: number; right: number; top: number; bottom: number }[] | null = fb ? [{ left: fb.left, right: fb.right, top: pw && !prevSpace ? pw.t : fb.top - 10, bottom: pw && !prevSpace ? pw.b : fb.top + 6 }] : null;
-        const rs: ArrayLike<{ left: number; right: number; top: number; bottom: number }> = fl ?? rg.getClientRects(); if (!rs.length) continue;
+        const rs: ArrayLike<{ left: number; right: number; top: number; bottom: number }> = fl ?? inkRects(rg); if (!rs.length) continue;
         const a = rs[0], z = rs[rs.length - 1];
         if (rs.length > 1 && Math.abs(z.top - a.top) > 2) return null; // chữ dài tự gãy giữa chữ – bỏ qua đoạn
         const c: JWord | null = cur;
@@ -2794,7 +2803,13 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       const node = op.node;
       // dòng trống (dấu xuống dòng liền nhau) không tránh khối nổi → khoảng sang trang trước nó phải là khối thường
       gap.style.cssText = node.nodeName === 'BR' ? `display:block;height:${op.height.toFixed(2)}px;pointer-events:none` : `float:left;width:100%;height:${op.height.toFixed(2)}px;clear:both;pointer-events:none`;
-      if (op.offset <= 0 || node.nodeType !== 3) node.parentNode?.insertBefore(gap, node);
+      if (op.offset <= 0 || node.nodeType !== 3) {
+        // đầu một khúc định dạng: đặt khoảng trống TRƯỚC thẻ định dạng. Khối nổi là con đầu của thẻ thì WebKit kéo cả chữ đứng trước thẻ
+        // xuống dưới khoảng trống rồi chừa thêm một khoảng nữa (Mac: "vận [khoảng trống] hành cụm GPU" giữa trang)
+        let at: Node = node;
+        while (!at.previousSibling && at.parentElement?.matches('span, b, i, u, s, em, strong, a, ins, del, mark, font')) at = at.parentElement;
+        at.parentNode?.insertBefore(gap, at);
+      }
       else {
         const t = tails.get(node); // nhiều khoảng trống trong cùng một nút chữ: tách tiếp trên phần còn lại
         const src = t ? t.rest : (node as Text);

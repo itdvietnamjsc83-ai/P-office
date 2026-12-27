@@ -189,8 +189,9 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+// Lệnh tạo cửa sổ phải là async: lệnh thường chạy trên luồng chính, trên Windows tạo WebView ở đó tự chờ chính mình → treo cả phần mềm
 #[tauri::command]
-fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
+async fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
     let label = format!("w{}", SEQ.fetch_add(1, Ordering::SeqCst));
     make_window(&app, &label, &hash, title.as_deref().unwrap_or("P.Office"), width.unwrap_or(1280.0), height.unwrap_or(820.0))
         .map(|_| ())
@@ -200,7 +201,7 @@ fn open_window(app: AppHandle, hash: String, title: Option<String>, width: Optio
 /// Trình chiếu hai màn hình: mở cửa sổ khán giả toàn màn hình trên màn hình KHÁC màn hình đang có cửa sổ gọi.
 /// Máy chỉ có một màn hình → trả về false (trình chiếu trong một cửa sổ như cũ).
 #[tauri::command]
-fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
+async fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
     let mons = window.available_monitors().map_err(|e| e.to_string())?;
     if mons.len() < 2 {
         return Ok(false);
@@ -236,7 +237,7 @@ fn open_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bo
 /// Rút/cắm màn hình giữa lúc trình chiếu: còn một màn hình thì đóng cửa sổ khán giả (nếu không nó nhảy về che màn hình người thuyết trình),
 /// có màn hình thứ hai mà chưa có cửa sổ khán giả thì mở. Trả về: có đang chiếu cho khán giả không.
 #[tauri::command]
-fn sync_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
+async fn sync_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool, String> {
     let n = window.available_monitors().map_err(|e| e.to_string())?.len();
     match app.get_webview_window(&format!("show-{id}")) {
         Some(w) if n < 2 => {
@@ -245,7 +246,7 @@ fn sync_audience(app: AppHandle, window: WebviewWindow, id: String) -> Result<bo
             Ok(false)
         }
         Some(_) => Ok(true),
-        None if n >= 2 => open_audience(app, window, id),
+        None if n >= 2 => open_audience(app, window, id).await,
         None => Ok(false),
     }
 }
@@ -259,7 +260,7 @@ fn close_audience(app: AppHandle, id: String) {
 
 /// Mở cửa sổ in: tài liệu in (HTML đầy đủ) gửi sang vỏ, cửa sổ in lấy về theo mã rồi gọi in.
 #[tauri::command]
-fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
+async fn print_html(app: AppHandle, jobs: tauri::State<'_, PrintJobs>, html: String, title: String, auto: bool) -> Result<(), String> {
     let n = SEQ.fetch_add(1, Ordering::SeqCst);
     let id = format!("p{n}");
     jobs.0.lock().unwrap().insert(id.clone(), html);

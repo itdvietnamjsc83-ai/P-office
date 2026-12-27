@@ -37,6 +37,7 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
 function appStyles(): string {
   const out: string[] = [];
   for (const sh of Array.from(document.styleSheets)) {
+    if (sh.media.mediaText === 'not all') continue; // kiểu của tài liệu ở thẻ khác, đang tắt
     try {
       // chép nguyên các quy tắc (không phụ thuộc CORS/đường dẫn của <link>)
       out.push('<style>' + Array.from(sh.cssRules).map((r) => r.cssText).join('\n') + '</style>');
@@ -161,18 +162,29 @@ const settle = async (doc: Document) => {
 let current: HTMLIFrameElement | null = null;
 /** Dựng tài liệu in theo tùy chọn (phạm vi, hai mặt, nhiều trang/tờ, số bản) */
 export function arrangeJob(job: PrintJob, o: PrintOpts) {
-  const a = arrange(job.meta ?? job.pages.map((_p, i) => ({ n: i + 1 })), job.wMm, job.hMm, o);
+  const a = arrange(job.meta ?? Array.from({ length: job.pages.length }, (_p, i) => ({ n: i + 1 })), job.wMm, job.hMm, o);
   const mk = (sides: Side[]): PrintJob => ({ ...job, wMm: a.wMm, hMm: a.hMm, pages: sides.map((sd) => sideHtml(sd, job.pages, a, job.wMm, job.hMm, job.sizes)), sizes: sideSizes(sides, a, job.sizes) });
   return { a, mk };
 }
+/** Dựng trước nội dung các trang sẽ in, nhường luồng sau mỗi nhịp để cửa sổ không đứng khi tài liệu dài */
+async function prepare(job: PrintJob, list: number[]) {
+  let t = performance.now(), told = 0;
+  for (let i = 0; i < list.length; i++) {
+    void job.pages[list[i]];
+    if (performance.now() - t < 40) continue;
+    if (performance.now() - told > 1500) { told = performance.now(); notify(`Đang chuẩn bị trang ${i + 1}/${list.length}…`); }
+    await new Promise((r) => setTimeout(r, 0)); t = performance.now();
+  }
+}
 /** In / xuất PDF theo tùy chọn của bảng In. In hai mặt thủ công: hai lượt (mặt trước, rồi mặt sau sau khi lật giấy). */
 export async function runPrint(job: PrintJob, mode: PrintMode, o?: PrintOpts): Promise<number> {
-  if (!o) return printNow(job, mode);
+  if (!o) { await prepare(job, Array.from({ length: job.pages.length }, (_x, i) => i)); return printNow(job, mode); }
   // PDF là một tệp: số bản in chỉ áp dụng khi in ra giấy
   if (mode === 'pdf') o = { ...o, copies: 1 };
   const { a, mk } = arrangeJob(job, o);
   if (a.error) { notify(a.error); return 0; }
   if (!a.count) { notify('Không có trang nào trong phạm vi đã chọn.'); return 0; }
+  await prepare(job, Array.from(new Set(a.sides.flatMap((s) => s.pages))).filter((i) => i >= 0));
   const note = a.aligned ? ` Đã tự chèn ${a.aligned} trang trắng để trang số 1 in ở mặt trước.` : '';
   const direct = isDesktop() && !!o.printer;
   if (o.duplex === 'manual' && mode === 'print') {

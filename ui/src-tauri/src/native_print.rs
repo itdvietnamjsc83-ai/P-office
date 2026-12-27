@@ -46,7 +46,7 @@ pub type Done = Box<dyn FnOnce(Result<String, String>) + Send + 'static>;
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let mut c = Command::new(cmd);
-    c.args(args).env("LC_ALL", "C").env("LANG", "C");
+    c.args(args).env("LC_ALL", "C").env("LANG", "C").stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -133,7 +133,7 @@ pub fn lp_print(pdf: &str, job: &NativeJob) -> Result<String, String> {
         args.extend(["-o", "print-color-mode=monochrome", "-o", "ColorModel=Gray"]);
     }
     args.push(pdf);
-    let out = Command::new("lp").args(&args).env("LC_ALL", "C").output().map_err(|e| format!("Không chạy được lệnh in (lp): {e}"))?;
+    let out = Command::new("lp").args(&args).env("LC_ALL", "C").stdin(std::process::Stdio::null()).output().map_err(|e| format!("Không chạy được lệnh in (lp): {e}"))?;
     if out.status.success() {
         Ok(format!("Đã gửi tới máy in {}", if printer.is_empty() { "mặc định".to_string() } else { printer.replace('_', " ") }))
     } else {
@@ -394,9 +394,12 @@ pub fn render<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, job: NativeJo
         (
             tmp,
             Box::new(move |r: Result<String, String>| {
-                let res = r.and_then(|_| lp_print(&t, &j));
-                let _ = std::fs::remove_file(&t);
-                done(res)
+                // hàm này chạy trên luồng chính; máy in mạng chậm thì `lp` chờ lâu, không được giữ cả phần mềm lại
+                std::thread::spawn(move || {
+                    let res = r.and_then(|_| lp_print(&t, &j));
+                    let _ = std::fs::remove_file(&t);
+                    done(res)
+                });
             }),
         )
     };
