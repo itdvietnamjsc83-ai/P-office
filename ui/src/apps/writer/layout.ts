@@ -1275,10 +1275,9 @@ export function layoutTabs(ed: HTMLElement, only?: ((blk: HTMLElement) => boolea
     --jws trên .doc chỉ còn là cờ bật/tắt (tệp chế độ cũ hơn 15 thì không co). */
 export function markJustify(ed: HTMLElement, roots?: HTMLElement[] | null) {
   const on = !!getComputedStyle(ed).getPropertyValue('--jws').trim();
-  within(ed, roots, 'p, li, h1, h2, h3, h4, h5, h6, blockquote').forEach((el) => {
-    const j = on && getComputedStyle(el).textAlign === 'justify';
-    if (j !== el.hasAttribute('data-jw')) { el.toggleAttribute('data-jw', j); if (!j) { jbSig.delete(el); unwrapJbk(el); } }
-  });
+  // đọc hết rồi mới ghi: đọc, ghi xen kẽ thì mỗi đoạn trình duyệt tính lại kiểu một lần (Ctrl+A rồi Căn giữa ở tệp 176 trang: 8 giây)
+  const flip = within(ed, roots, 'p, li, h1, h2, h3, h4, h5, h6, blockquote').filter((el) => (on && getComputedStyle(el).textAlign === 'justify') !== el.hasAttribute('data-jw'));
+  flip.forEach((el) => { if (el.toggleAttribute('data-jw')) return; jbSig.delete(el); unwrapJbk(el); });
   // Dòng mục lục: Word không co/giãn chữ đứng trước dấu tab → chỉ co khi CHỮ của mục tự nó dài quá một dòng (đo ở khoảng cách chữ
   // tự nhiên, dấu dẫn rộng 0). Mục vừa kín một dòng, số trang không còn chỗ: chữ giữ nguyên, dấu dẫn + số trang xuống dòng dưới
   const rows = within(ed, roots, '.toc-row');
