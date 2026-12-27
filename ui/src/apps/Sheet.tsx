@@ -5063,15 +5063,17 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const isFilterHead = f && r === f.r0 && c >= f.c0 && c <= f.c1;
                 const inClip = clip0 && inRect(r, c, clip0);
                 const fillHint = fillDrag && (inRect(r, c, { r0: Math.min(r0, fillDrag.r), r1: Math.max(r1, fillDrag.r), c0, c1: Math.max(c1, fillDrag.c) }) && !inSel);
-                const isCorner = r === r1 && c === c1 && !editing;
+                const endR = r <= r1 && (mg ? mg.r1 : r) >= r1, endC = c <= c1 && (mg ? mg.c1 : c) >= c1; // ô chiếm hàng cuối, cột cuối của vùng chọn (ô gộp chỉ vẽ một lần ở góc trên trái)
+                const isCorner = endR && endC && !editing;
                 const cfx = cfCell(r, c);
                 const tsx = hasTables ? sheetTableCell(sheet, r, c, tsPreview) : null;
                 const totT = isFocus && !editing && hasTables ? tableAt(sheet, r, c) : null;
                 const isTot = !!totT?.total && r === totT.r1;
                 // viền đậm quanh vùng chọn như Excel (cạnh ngoài của vùng chính); ô hiện hành trong vùng không có khung riêng
-                const multi = r0 !== r1 || c0 !== c1;
+                // chỉ chọn đúng một ô gộp: khung, nền và nút kéo như một ô thường
+                const multi = (r0 !== r1 || c0 !== c1) && !(mg && mg.r0 === r0 && mg.c0 === c0 && mg.r1 === r1 && mg.c1 === c1);
                 const inMain = multi && r >= r0 && r <= r1 && c >= c0 && c <= c1;
-                const sb = inMain ? [r === r0 ? 'sb-t' : '', r === r1 ? 'sb-b' : '', c === c0 ? 'sb-l' : '', c === c1 ? 'sb-r' : ''].filter(Boolean).join(' ') : '';
+                const sb = inMain ? [r === r0 ? 'sb-t' : '', endR ? 'sb-b' : '', c === c0 ? 'sb-l' : '', endC ? 'sb-r' : ''].filter(Boolean).join(' ') : '';
                 const crossFz = !!mg && fr.c > 0 && mg.c0 < fr.c && mg.c1 >= fr.c;
                 const cls = [crossFz ? 'mg-cross' : '', colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? (multi ? 'focus in-rng' : 'focus') : '', sb, d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' + (r === clipV!.r0 ? ' ca-t' : '') + (r === clipV!.r1 ? ' ca-b' : '') + (c === clipV!.c0 ? ' ca-l' : '') + (c === clipV!.c1 ? ' ca-r' : '') : '', fillHint ? 'fillhint' : '', cell?.note ? 'has-note' : '', cell?.cmt ? (cell.cmt.done ? 'has-cmt cmt-done' : 'has-cmt') : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', ovW ? 'ov-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', spkGrp?.has(a) ? 'spk-grp' : ''].join(' ');
                 return (

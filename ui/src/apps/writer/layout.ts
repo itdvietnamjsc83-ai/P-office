@@ -1680,27 +1680,33 @@ function breakBefore(X: JWord) {
   const q = X.sp!, r = rng(7), sp = document.createElement('span'); sp.className = 'jbk'; sp.style.wordSpacing = '3000px';
   r.setStart(q.node, q.off); r.setEnd(q.node, q.off + 1); r.surroundContents(sp);
 }
-/** đo – co một dòng – đo lại, cho đoạn không tính trước được */
-function fixSlow(el: HTMLElement, z: number, right: number, hangP: boolean, slack: number) {
-  const done = new Set<number>(); // dòng (theo thứ tự chữ đầu dòng) đã xét
-  for (let guard = 0; guard < 300; guard++) {
-    const ws = jbWords(el, z);
-    if (!ws || ws.length < 3) break;
-    let fixed = false;
-    for (let i = 0, ls = 0; i < ws.length - 1; i++) {
-      if (ws[i + 1].t < ws[i].t + (ws[i].b - ws[i].t) / 2) continue; // còn cùng dòng
-      const at = ls; ls = i + 1;
-      if (done.has(at)) continue;
-      done.add(at);
-      const hit = pullUp(ws, at, i, right - ws[at].l, z, hangP, slack);
-      if (!hit) continue;
-      const X = ws[hit.to], made = shrinkLine(el, ws[hit.from], X, hit.ws, hit.ls);
-      // chữ kéo lên phải thật sự nằm trên dòng này (dòng hẹp lại vì ảnh nổi, chữ dính liền phần sau…); không thì trả như cũ
-      const y0 = made[0]?.getClientRects()[0], y1 = made.length ? made[made.length - 1].getClientRects() : null;
-      if (!y0 || !y1?.length || Math.abs(y1[y1.length - 1].bottom - y0.bottom) > Math.max(6 * z, (X.b - X.t) / 2)) made.forEach((m) => { const pa = m.parentNode; m.replaceWith(...Array.from(m.childNodes)); pa?.normalize(); });
-      fixed = true; break; // các dòng sau đã dời: đo lại
-    }
-    if (!fixed) break;
+/** đo – co một dòng – đo lại, cho đoạn không tính trước được. Mọi đoạn cùng đi từng bước: một lần trình duyệt dàn lại dùng chung cho cả loạt */
+function fixSlow(list: { el: HTMLElement; z: number; right: number; hangP: boolean; slack: number }[]) {
+  let live = list.map((x) => ({ ...x, done: new Set<number>() })); // done: dòng (theo thứ tự chữ đầu dòng) đã xét
+  for (let guard = 0; guard < 300 && live.length; guard++) {
+    const words = live.map((x) => jbWords(x.el, x.z));
+    const made = live.map((x, n) => {
+      const ws = words[n];
+      if (!ws || ws.length < 3) return null;
+      for (let i = 0, ls = 0; i < ws.length - 1; i++) {
+        if (ws[i + 1].t < ws[i].t + (ws[i].b - ws[i].t) / 2) continue; // còn cùng dòng
+        const at = ls; ls = i + 1;
+        if (x.done.has(at)) continue;
+        x.done.add(at);
+        const hit = pullUp(ws, at, i, x.right - ws[at].l, x.z, x.hangP, x.slack);
+        if (hit) return { hit, X: ws[hit.to], from: ws[hit.from] }; // các dòng sau sẽ dời: đo lại ở lượt kế
+      }
+      return null;
+    });
+    const spans = live.map((x, n) => { const m = made[n]; return m ? shrinkLine(x.el, m.from, m.X, m.hit.ws, m.hit.ls) : []; });
+    // chữ kéo lên phải thật sự nằm trên dòng này (dòng hẹp lại vì ảnh nổi, chữ dính liền phần sau…); không thì trả như cũ
+    const back = live.map((x, n) => {
+      const m = made[n], sp = spans[n]; if (!m) return false;
+      const y0 = sp[0]?.getClientRects()[0], y1 = sp.length ? sp[sp.length - 1].getClientRects() : null;
+      return !y0 || !y1?.length || Math.abs(y1[y1.length - 1].bottom - y0.bottom) > Math.max(6 * x.z, (m.X.b - m.X.t) / 2);
+    });
+    back.forEach((b, n) => { if (b) spans[n].forEach((m) => { const pa = m.parentNode; m.replaceWith(...Array.from(m.childNodes)); pa?.normalize(); }); });
+    live = live.filter((_, n) => made[n]);
   }
 }
 /** Hai dấu cách liền nhau của tệp Word được đọc thành " " + U+00A0; đúng chỗ xuống dòng thì U+00A0 sang đầu dòng sau, đẩy chữ vào một dấu
@@ -1798,11 +1804,13 @@ export function fixJustify(els: HTMLElement[]) {
     const ws = jbWords(x.el, z), jp = ws && ws.length >= 3 ? planJustify(ws, right, z, hangP, slack) : { segs: [], starts: [] }, plan = jp && { ...jp, brks: [] as number[] };
     return { ...x, z, right, hangP, slack, ws, nat: false, plan };
   });
+  const acted: typeof plans = [];
   for (const x of plans) if (x.plan) { // từ cuối lên: vị trí phía trước không đổi
     const acts = [...x.plan.segs.map((g) => ({ at: g.from, go: () => { shrinkLine(x.el, x.ws![g.from], x.ws![g.to], g.ws, g.ls); } })), ...x.plan.brks.map((k) => ({ at: k, go: () => breakBefore(x.ws![k]) }))];
     acts.sort((a, b) => b.at - a.at).forEach((a) => a.go());
-    if (acts.length) hideLeadSpace(x.el, true); // chỗ xuống dòng vừa đổi
+    if (acts.length) acted.push(x);
   }
+  acted.forEach((x) => hideLeadSpace(x.el, true)); // chỗ xuống dòng vừa đổi (đo sau khi đã ghi hết mọi đoạn)
   // kiểm: mọi dòng bắt đầu đúng chữ đã tính; khác (trình duyệt làm tròn khác ở dòng vừa khít) thì làm lại theo cách đo từng dòng
   const startsOf = (ws: JWord[]) => { const st = [0]; for (let i = 1; i < ws.length; i++) if (ws[i].t >= ws[i - 1].t + (ws[i - 1].b - ws[i - 1].t) / 2) st.push(i); return st.join(); };
   let slow = plans.filter((x) => {
@@ -1812,17 +1820,23 @@ export function fixJustify(els: HTMLElement[]) {
     return startsOf(ws) !== x.plan.starts.join();
   });
   // WebKit: chữ vẫn chưa chịu ở lại dòng → co thêm từng chút cho đúng các dòng đã tính (dòng căn đều tự giãn lại đủ bề rộng)
-  if (ROUND_RECT) for (const more of [2, 4, 7]) slow = slow.filter((x) => {
-    if (!x.plan?.segs.length) return true;
-    x.strip(); hideLeadSpace(x.el);
-    const ws = jbWords(x.el, x.z); if (!ws || ws.length !== x.ws!.length) return true;
-    const acts = [...x.plan.segs.map((g) => { let n = 0; for (let k = g.from + 1; k <= g.to; k++) n += ws[k].ns; return { at: g.from, go: () => { shrinkLine(x.el, ws[g.from], ws[g.to], g.ws - more / Math.max(1, n), g.ls); } }; }), ...x.plan.brks.map((k) => ({ at: k, go: () => breakBefore(ws[k]) }))];
-    acts.sort((p, q) => q.at - p.at).forEach((q) => q.go());
-    hideLeadSpace(x.el, true);
-    const now = jbWords(x.el, x.z);
-    return !now || now.length !== ws.length || startsOf(now) !== x.plan.starts.join();
-  });
-  for (const x of slow) { x.strip(); if (!x.nat) fixSlow(x.el, x.z, x.right, x.hangP, x.slack); }
+  // mỗi lượt làm cả loạt: gỡ hết → đo hết → ghi hết → đo lại hết (từng đoạn một thì mỗi đoạn trình duyệt dàn lại cả tài liệu một lần)
+  if (ROUND_RECT) for (const more of [2, 4, 7]) {
+    const go = slow.filter((x) => x.plan?.segs.length);
+    if (!go.length) break;
+    go.forEach((x) => x.strip()); go.forEach((x) => hideLeadSpace(x.el));
+    const words = go.map((x) => jbWords(x.el, x.z)), left = new Set<(typeof slow)[number]>(slow.filter((x) => !go.includes(x)));
+    const ok = go.map((x, n) => ({ x, ws: words[n]! })).filter(({ x, ws }) => { if (ws && ws.length === x.ws!.length) return true; left.add(x); return false; });
+    for (const { x, ws } of ok) {
+      const acts = [...x.plan!.segs.map((g) => { let n = 0; for (let k = g.from + 1; k <= g.to; k++) n += ws[k].ns; return { at: g.from, go: () => { shrinkLine(x.el, ws[g.from], ws[g.to], g.ws - more / Math.max(1, n), g.ls); } }; }), ...x.plan!.brks.map((k) => ({ at: k, go: () => breakBefore(ws[k]) }))];
+      acts.sort((p, q) => q.at - p.at).forEach((q) => q.go());
+    }
+    ok.forEach(({ x }) => hideLeadSpace(x.el, true));
+    ok.forEach(({ x, ws }) => { const now = jbWords(x.el, x.z); if (!now || now.length !== ws.length || startsOf(now) !== x.plan!.starts.join()) left.add(x); });
+    slow = slow.filter((x) => left.has(x));
+  }
+  slow.forEach((x) => x.strip());
+  fixSlow(slow.filter((x) => !x.nat));
   todo.forEach((x) => jbSig.set(x.el, x.sig()));
   all.forEach((x) => x.back());
 }
@@ -3281,6 +3295,10 @@ export function changeCaseInSelection(mode: CaseMode | 'cycle'): CaseMode | null
   return m;
 }
 
+/** Độ dời ngang (lề đối xứng, mirrorBlocks) còn lại từ lần chia trang TRƯỚC: bảng lúc đó nằm ở trang khác lề. Sau khi chia trang mirrorBlocks
+    đặt lại độ dời của bảng, còn lớp phủ thì không, nên vị trí lớp phủ phải tính theo chỗ chưa dời (Tập 8 bảng 12.5.1: hàng tiêu đề lặp
+    lại lệch trái 19 px so với thân bảng, đường kẻ thừa ở lề dưới) */
+const transX = (t: HTMLElement) => parseFloat(t.style.translate) || 0;
 /* Lớp phủ khi bảng chạy qua trang (pha 4, sau khi đã đo lại): hàng tiêu đề lặp lại ở đầu trang và "mặt nạ" che đường viền
    dọc của hàng bị ngắt chỗ lề dưới – khe giữa hai trang – lề trên, vẽ viền dưới phần hàng ở trang trước và viền trên phần hàng
    ở trang sau như Word. Nằm trong .body-flow ngoài .ed (không sửa, không lưu, không lẫn vào chữ/tìm kiếm/hoàn tác của tài liệu). */
@@ -3324,7 +3342,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     const a1 = G.top(b.pg) + G.h(b.pg) - y1, a2 = G.top(b.pg + 1) - y1;
     m.className = 'pg-mask';
     (m as OvlEl).__t = b.table;
-    m.style.cssText = `position:absolute;box-sizing:border-box;left:${(tr.left - edR.left) / z - 1}px;width:${tr.width / z + 2}px;top:${y1 - eTop}px;height:${y2 - y1}px;`
+    m.style.cssText = `position:absolute;box-sizing:border-box;left:${(tr.left - edR.left) / z - transX(b.table) - 1}px;width:${tr.width / z + 2}px;top:${y1 - eTop}px;height:${y2 - y1}px;`
       + `background:linear-gradient(to bottom, ${pageBg} 0px, ${pageBg} ${a1}px, ${gapBg} ${a1}px, ${gapBg} ${a2}px, ${pageBg} ${a2}px);`
       + (cs ? `border-top:${b.whole ? line(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor) : line(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor)};${b.hdr ? '' : `border-bottom:${line(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor)};`}` : '');
     add.push(m);
@@ -3366,7 +3384,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     else if (cg0) tb.appendChild(cg0.cloneNode(true));
     tb.appendChild(body);
     const tr = r.table.getBoundingClientRect();
-    tb.style.position = 'absolute'; tb.style.left = (tr.left - edR.left) / z + 'px'; tb.style.top = y - eTop + 'px';
+    tb.style.position = 'absolute'; tb.style.left = (tr.left - edR.left) / z - transX(r.table) + 'px'; tb.style.top = y - eTop + 'px';
     tb.style.width = tr.width / z + 'px'; tb.style.margin = '0'; tb.style.tableLayout = 'fixed'; tb.style.background = pageBg;
     tb.classList.add('pg-hdr');
     (tb as unknown as OvlEl).__t = r.table;

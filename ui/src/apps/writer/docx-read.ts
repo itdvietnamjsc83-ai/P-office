@@ -460,9 +460,12 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
   }
   return p;
 }
-const paraBaseCss = (c: Ctx, pStyle: string | undefined): RunCss => {
+/** tbl: chuỗi kiểu bảng chứa đoạn. Word: phông, cỡ, màu… của kiểu bảng đè mặc định tài liệu (w:docDefaults), kiểu đoạn (kể cả Normal) đè lại
+ *  (tệp mặc định Calibri, Table Grid ghi Times New Roman: chữ trong bảng là Times New Roman) */
+const paraBaseCss = (c: Ctx, pStyle: string | undefined, tbl?: StyleDef[]): RunCss => {
   const css: RunCss = {};
   applyRPr(c.defRPr, css, c);
+  for (const s of tbl ?? []) applyRPr(s.rPr, css, c);
   for (const s of chain(c, defaultParaStyle(c))) applyRPr(s.rPr, css, c);
   // nền của đoạn: kiểu đoạn áp dụng cho mọi run → đưa lên thẻ đoạn
   const pc: RunCss = { ...css };
@@ -1155,7 +1158,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
   const pPr = kid(p, 'pPr');
   const info = paraInfo(c, pPr);
   const pc = kid(pPr, 'pPrChange'), css0 = pc ? { ...info.css } : null; // đổi định dạng đoạn có theo dõi
-  const base = paraBaseCss(c, info.style);
+  const base = paraBaseCss(c, info.style, c.tblSt);
   // thuộc tính run của kiểu đoạn → đưa lên thẻ đoạn (khác với Normal)
   const normBase = paraBaseCss(c, undefined);
   const pRun: RunCss = {};
@@ -1242,7 +1245,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const normF = (f?: string) => (f ?? '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
     if (info.tag === 'p' && mnFont && normF(mnFont) !== normF(c.normal?.font)) {
       info.css['font-family'] = mnFont;
-      runBase = { ...runBase, 'font-family': mnFont, '--ff0': c.normal?.font ?? 'Times New Roman' };
+      runBase = { ...runBase, 'font-family': mnFont, '--ff0': (c.tblSt?.some((x) => x.rPr) ? paraBaseCss(c, undefined, c.tblSt)['font-family'] : undefined) ?? c.normal?.font ?? 'Times New Roman' };
       delete pRun['font-family']; // khung bọc phông kiểu đoạn cũng tạo hộp dòng riêng → run phông khác ghi thẳng phông
     }
   }
@@ -1541,7 +1544,7 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
   const rowNoSplit: boolean[] = []; // w:cantSplit – "không cho hàng ngắt qua trang"
   rows.forEach((tr, ri) => {
     const trPr = kid(tr, 'trPr');
-    const hdr = !!kid(trPr, 'tblHeader');
+    const hv = kid(trPr, 'tblHeader'), hdr = !!hv && !/^(0|false|off)$/.test(at(hv, 'val') ?? '');
     // hàng thêm/xóa có theo dõi (fmt-track.ts)
     { const rv = kid(trPr, 'ins') ?? kid(trPr, 'del'); if (rv) { const au = at(rv, 'author') ?? ''; if (au && !c.authors.has(au)) c.authors.set(au, c.authors.size + 1); rowRv[ri] = ` data-rv="${rv.localName}" data-rva="${escHtml(au)}" data-rvt="${escHtml((at(rv, 'date') ?? '').slice(0, 16))}"`; } }
     // w:hidden ở trPr: Word không hiện hàng, không chiếm chỗ (E-HSMT có 10 hàng trống ẩn chen giữa các hàng tiêu chí) – lớp hidr

@@ -66,8 +66,11 @@ export function textNodesIn(r: Range, host: HTMLElement): Text[] {
   return out;
 }
 
+/* Một Range dùng chung: mỗi Range còn sống làm MỌI lần thêm/bớt nút sau đó chậm đi (trình duyệt phải dò từng Range). Đổi phông cả tài liệu
+   trước đây tạo khoảng 5.000 Range rồi mới chia trang lại – trên Mac đứng hàng chục giây (góp ý 27/12/2026, W126) */
+let probe: Range | undefined;
 const covers = (r: Range, el: Element) => {
-  const er = document.createRange(); er.selectNodeContents(el);
+  const er = (probe ??= document.createRange()); er.selectNodeContents(el);
   return r.compareBoundaryPoints(Range.START_TO_START, er) <= 0 && r.compareBoundaryPoints(Range.END_TO_END, er) >= 0;
 };
 
