@@ -13,6 +13,7 @@ Bộ cài do người phụ trách trong đơn vị gửi cho bạn.
 | macOS 10.15 trở lên (Apple Silicon và Intel) | `.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
 | Windows 10/11 | `.exe` hoặc `.msi` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
 | Linux (Ubuntu 22.04 trở lên) | `.deb` hoặc `.AppImage` | Gói .deb: `sudo apt install ./` kèm tên tệp. AppImage: `chmod +x` rồi chạy. |
+| Android (điện thoại, máy gập, máy tính bảng) | `.apk` | Mở tệp .apk trên máy, cho phép cài ứng dụng từ nguồn này nếu được hỏi, rồi bấm **Cài đặt**. |
 
 **Mở lần đầu**
 
@@ -25,10 +26,16 @@ Bộ cài do người phụ trách trong đơn vị gửi cho bạn.
 - **Windows** SmartScreen báo “Windows đã bảo vệ máy tính của bạn”. Bấm **Thông tin thêm › Vẫn chạy**.
 - Máy Windows cần WebView2 (có sẵn trên Windows 10/11 cập nhật). Nếu thiếu, trình cài sẽ tự tải về.
 
+**Trên điện thoại và máy tính bảng**
+
+- Mở tệp có sẵn thì bàn phím được khóa để tiện xem. Chạm nút bàn phím ở góc dưới bên phải trang để gõ, chạm lần nữa để khóa.
+- Chạm đúp để chọn chữ, chạm giữ để mở menu lệnh. Nút phóng to, thu nhỏ trang và cỡ giao diện nằm ở thanh dưới.
+- Cắm màn hình ngoài hoặc dùng Samsung DeX, P.Office chuyển sang giao diện như trên máy tính.
+
 **Kích hoạt**
 
 - Chưa có giấy phép, P.Office mở và đọc được mọi tệp nhưng không sửa, không lưu được (**Chế độ xem**).
-- Bấm **Nhập mã kích hoạt** ở Trang chủ hoặc ở dải thông báo dưới Ribbon, gõ mã 20 ký tự được cấp rồi bấm **Kích hoạt**. Lúc này máy cần có Internet.
+- Bấm **Nhập mã kích hoạt** ở Trang chủ hoặc ở dải thông báo phía trên trang, gõ mã 20 ký tự được cấp rồi bấm **Kích hoạt**. Lúc này máy cần có Internet.
 - Mã cấp theo từng người, có hạn dùng và giới hạn số thiết bị. Tên người được cấp và hạn dùng hiện ở Trang chủ.
 - P.Office tự kiểm tra lại giấy phép mỗi ngày khi có mạng. Không có mạng vẫn dùng được tối đa 14 ngày.
 - Khi kích hoạt, P.Office chỉ gửi tên máy và mã thiết bị, không gửi nội dung hay tên tệp.
