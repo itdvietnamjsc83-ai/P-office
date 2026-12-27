@@ -77,7 +77,7 @@ export function textToHtml(tx: string): string {
 }
 /** HTML của nguồn khác Office chèn bằng mã riêng (không qua trình duyệt): lấy phần đã chép, bỏ mã chạy được */
 /** Bảng dán từ trang chiếu hay trang web rộng hơn vùng chữ: thu các cột theo tỉ lệ cho vừa, không để tràn khỏi trang giấy.
-    Trả về null khi không có bảng nào quá rộng */
+    Trả về null khi không có gì phải sửa */
 export function fitPastedTables(html: string, avail: number): string | null {
   if (avail < 40 || !/<table/i.test(html)) return null;
   const doc = new DOMParser().parseFromString(pastedBody(html), 'text/html');
@@ -87,6 +87,7 @@ export function fitPastedTables(html: string, avail: number): string | null {
     if (t.parentElement?.closest('table')) return;
     const cols = Array.from(t.querySelectorAll<HTMLElement>(':scope > colgroup > col, :scope > col'));
     const w = Math.max(wOf(t), cols.reduce((n, c) => n + wOf(c) * (+(c.getAttribute('span') ?? 1) || 1), 0));
+    if (cellWidths(t, cols)) hit = true;
     if (w <= avail + 1) return;
     hit = true;
     const k = avail / w;
@@ -94,6 +95,26 @@ export function fitPastedTables(html: string, avail: number): string | null {
     t.style.width = `${avail.toFixed(2)}px`; t.removeAttribute('width');
   });
   return hit ? doc.body.innerHTML : null;
+}
+
+/** Bề rộng chỉ khai ở <col> thì ghi thêm vào từng ô như tệp Word (Safari 27 tính sai bề rộng <col> của bảng tự co cột, xem colZoomCss) */
+function cellWidths(t: HTMLTableElement, cols: HTMLElement[]): boolean {
+  if (/fixed/.test(t.style.tableLayout) || !cols.length) return false;
+  const ws = cols.flatMap((c) => Array.from({ length: Math.max(1, +(c.getAttribute('span') ?? 1) || 1) }, () => len(c.style.width || c.getAttribute('width') || '') ?? 0));
+  if (ws.some((w) => !w)) return false;
+  let hit = false; const busy: number[] = []; // busy[cột] = số hàng còn bị ô gộp dọc chiếm
+  for (const r of Array.from(t.rows)) {
+    let i = 0; const next = busy.map((n) => Math.max(0, (n || 0) - 1));
+    for (const c of Array.from(r.cells)) {
+      while (busy[i] > 0) i++;
+      const w = ws.slice(i, i + c.colSpan);
+      if (!c.style.width && !c.getAttribute('width') && w.length === c.colSpan) { c.style.width = `${w.reduce((a, b) => a + b, 0).toFixed(2)}pt`; hit = true; }
+      for (let k = 0; k < c.colSpan; k++) next[i + k] = c.rowSpan - 1;
+      i += c.colSpan;
+    }
+    for (let k = 0; k < next.length; k++) busy[k] = next[k] || 0;
+  }
+  return hit;
 }
 
 export function pastedBody(html: string): string {

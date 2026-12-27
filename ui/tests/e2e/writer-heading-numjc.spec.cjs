@@ -13,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     await page.waitForSelector('.doc-host:not([hidden]) .body-ed h3[data-sn]');
     await page.waitForTimeout(800);
     const r = await page.$$eval('.doc-host:not([hidden]) .body-ed h3', (hs) => {
-      const z = new DOMMatrix(getComputedStyle(hs[0].closest('.doc')).transform).a || 1, L = hs[0].closest('.body-ed').getBoundingClientRect().left;
+      const d = hs[0].closest('.doc'), z = d.getBoundingClientRect().width / d.offsetWidth || 1, L = hs[0].closest('.body-ed').getBoundingClientRect().left;
       return hs.map((h) => { const g = document.createRange(); g.selectNodeContents(h); const b = getComputedStyle(h, '::before'); return { sn: h.dataset.sn, w: parseFloat(b.width), jc: b.justifyContent, disp: b.display, ti: parseFloat(getComputedStyle(h).textIndent) + parseFloat(getComputedStyle(h).marginLeft), text: (g.getClientRects()[0].left - L) / z }; });
     });
     const own = r.filter((x) => /^3\./.test(x.sn));

@@ -1387,6 +1387,24 @@ export const hiZoomCss = HI_ZOOM === 1 ? '' : [['0.25pt', 1], ['0.5pt', 1], ['1p
   const on = (keys: string[], prop: string) => `.doc :is(td, th, p):is(${keys.flatMap((k) => [`[style*="${k}:${w}"]`, `[style*="${k}: ${w}"]`]).join(', ')}) { ${prop}: ${px}px !important; }`;
   return [on(['border', 'border-width'], 'border-width'), ...['top', 'right', 'bottom', 'left'].map((q) => on([`border-${q}`, `border-${q}-width`], `border-${q}-width`))];
 }).join('\n');
+/** Safari 27.2 nhân cỡ phóng HAI lần vào bề rộng ghi ở <col> khi bảng tự co cột (các đời trước nhân một lần): ở HI_ZOOM cột rộng gấp 16 lần
+    nên cột hẹp bị bóp, cột rộng phình ra → đo thử một bảng, gặp lỗi thì bù lại bằng zoom trên <col> */
+let colFix: string | null = null;
+export function colZoomCss(): string {
+  if (colFix !== null) return colFix;
+  if (HI_ZOOM === 1 || typeof document === 'undefined' || !document.body) return '';
+  const d = document.createElement('div');
+  d.style.cssText = `position:absolute;left:0;top:0;width:4000px;visibility:hidden;contain:strict;zoom:${HI_ZOOM}`;
+  d.innerHTML = '<table style="border-collapse:collapse"><colgroup><col style="width:50px"></colgroup><tr><td style="padding:0;border:0">a</td></tr></table>';
+  document.body.appendChild(d);
+  const td = d.querySelector('td')!, w = td.offsetWidth; d.remove();
+  if (w <= 100) return (colFix = '');
+  // ô nào cũng ghi bề rộng (tệp Word) thì bỏ hẳn <col>: khi chỉ bù zoom, WebKit còn trừ lề ô ở cỡ gấp nên cột vẫn hụt. Bảng cột cố định tính đúng → không đụng
+  const own = ':is([style^="width:"], [style*=";width:"], [style*="; width:"])';
+  const auto = '.doc table:not([style*="table-layout: fixed"], [style*="table-layout:fixed"], [data-fixed], [data-af])';
+  return (colFix = `${auto} > colgroup > col { zoom: ${1 / HI_ZOOM}; }
+${auto}:not(:has(> * > tr > :is(td, th):not(${own}))) > colgroup { display: none; }`);
+}
 /** phần dư (px) để chữ được giữ chắc chắn vừa dòng. WebKit xếp mỗi khúc định dạng rộng hơn tổng theo phông một chút nên cần dư nhiều hơn;
     dòng căn đều lại giãn ra đủ bề rộng nên không thấy khác */
 const FIT_ROOM = ROUND_RECT ? 1.6 : 0.1;
