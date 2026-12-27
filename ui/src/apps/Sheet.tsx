@@ -4,7 +4,8 @@ import { TouchHandles } from './sheet/touch-handles';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
 import { useFontList } from '../shell/fonts';
-import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { lazyPages } from '../shell/page-slices';
 import { ActiveDocCtx } from '../shell/docs';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
@@ -46,10 +47,10 @@ import { DEFAULT_TABLE_STYLE, TABLE_GROUPS, TABLE_STYLE_NAMES, TOTAL_FNS, autoEx
 import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb, parseOneRect } from './sheet/table-dialogs';
 import { goalSeek } from './sheet/goalseek';
 import { GoalSeekDialog, GoalSeekStatus } from './sheet/goalseek-dialog';
-import { growTotals, deleteSheetRefs, mapDefs, renameSheetRefs, bandOp, bandProblem, pushesOff, shiftBand, moveBookRefs, moveDefs, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
+import { growTotals, deleteSheetRefs, mapDefs, renameSheetRefs, rowSteps, bandOp, bandProblem, pushesOff, shiftBand, moveBookRefs, moveDefs, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
 import { fillSeries } from './sheet/fill';
 import { isDateCode, stepDecimals } from './numfmt';
-import { MAX_OL, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
+import { MAX_OL, collapsedRows, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
 import { SubtotalDialog } from './sheet/subtotal-dialog';
 import { BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvShow } from './sheet/pivot';
@@ -498,7 +499,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const tbls: TableRef[] = book.flatMap((s, si) => tablesOf(s).map((t) => ({ name: t.name ?? '', si, r0: t.r0, c0: t.c0, r1: t.r1, c1: t.c1, header: !t.noHeader, total: !!t.total,
       cols: Array.from({ length: t.c1 - t.c0 + 1 }, (_, k) => (t.noHeader ? t.hdr?.[k] : s.cells[addr(t.r0, t.c0 + k)]?.v) ?? '') })));
     // hàng ẩn cho SUBTOTAL: 1 = Ẩn/thu gọn nhóm, 2 = bị Lọc ẩn (tính một lần cho mỗi trang có Lọc)
-    const filtered = new Map<number, Set<number>>(); let filtering = false;
+    const filtered = new Map<number, Set<number>>(), closed = new Map<number, Set<number>>(); let filtering = false;
     const rowHidden = (si: number, r: number) => {
       const S = book[si]; if (!S) return 0;
       const f = S.filter;
@@ -506,14 +507,16 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         let set = filtered.get(si);
         if (!set) {
           set = new Set(); filtering = true;
-          try { for (let rr = f.r0 + 1; rr <= f.r1; rr++) for (const [c, vals] of Object.entries(f.hide)) if (vals.length && vals.includes(display(api, si, addr(rr, +c), S.cells[addr(rr, +c)]?.s?.fmt).text)) { set.add(rr); break; } }
+          try { const hide = hideSets(f); for (let rr = f.r0 + 1; rr <= f.r1; rr++) for (const [c, vals] of hide) if (vals.has(display(api, si, addr(rr, c), S.cells[addr(rr, c)]?.s?.fmt).text)) { set.add(rr); break; } }
           finally { filtering = false; }
           filtered.set(si, set);
         }
         if (set.has(r)) return 2;
       }
       if (S.rowH?.[r] === 0) return 1;
-      return S.groups?.some((g) => g.collapsed && r >= g.r0 && r <= g.r1) ? 1 : 0;
+      if (!S.groups) return 0;
+      let col = closed.get(si); if (!col) closed.set(si, (col = collapsedRows(S.groups)));
+      return col.has(r) ? 1 : 0;
     };
     const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, isArray: (s, a) => !!book[s]?.cells[a]?.arr, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}), ...(extRef.current ? { external: extLookup(extRef.current) } : {}) };
     const tsig = JSON.stringify(tbls);
@@ -1154,7 +1157,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     let z = act[0]; while (z < ROWS - 1 && sheet.cells[addr(z + 1, c)]?.v) z++;
     for (let r = a; r <= z; r++) { const v = sheet.cells[addr(r, c)]?.v; if (v && !v.startsWith('=')) vals.add(v); }
     if (!vals.size) return notify('Cột này chưa có giá trị để chọn.');
-    setMenu({ x: e.clientX, y: e.clientY, items: [...vals].sort(VI_SORT.compare).map((v) => ({ label: v, onClick: () => setCell(curAddr, v) })) });
+    setMenu({ x: e.clientX, y: e.clientY, items: [...[...vals].sort(VI_SORT.compare).slice(0, PICK_MAX).map((v): MenuItem => ({ label: v, onClick: () => setCell(curAddr, v) })), ...(vals.size > PICK_MAX ? [{ label: `Còn ${(vals.size - PICK_MAX).toLocaleString('vi-VN')} giá trị khác. Gõ trực tiếp vào ô.`, disabled: true } as MenuItem] : [])] });
   };
   const filterByColor = () => {
     const x = sheet.filter ?? { ...dataRect(), hide: {} }; const fill = curCell?.s?.fill;
@@ -1623,9 +1626,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const set = new Set<number>();
     const f = sheet.filter;
     if (!f) return set;
-    for (let r = f.r0 + 1; r <= f.r1; r++)
-      for (const [c, vals] of Object.entries(f.hide)) {
-        if (vals.includes(display(bookApi, active, addr(r, +c), sheet.cells[addr(r, +c)]?.s?.fmt).text)) { set.add(r); break; }
+    const hide = hideSets(f);
+    if (hide.length) for (let r = f.r0 + 1; r <= f.r1; r++)
+      for (const [c, vals] of hide) {
+        if (vals.has(display(bookApi, active, addr(r, c), sheet.cells[addr(r, c)]?.s?.fmt).text)) { set.add(r); break; }
       }
     return set;
   }, [sheet, bookApi, active]);
@@ -1633,6 +1637,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
      Hàng ẩn phải bỏ khỏi lưới: hàng bảng HTML không co được dưới chiều cao chữ trong ô nên đặt cao 0 vẫn còn ~17 px. */
   /* phân cấp hàng nhiều mức: vùng nút ở bên trái số hàng rộng theo số mức (mỗi mức 12 px) như Excel */
   const olLv = useMemo(() => withLevels(sheet.groups), [sheet.groups]);
+  /** nhóm vẽ ở tiêu đề từng hàng (nút +/− hoặc thanh nhóm): danh sách có thể tới hàng chục nghìn nhóm nên không dò hết ở mỗi hàng */
+  const olAt = useMemo(() => {
+    const m = new Map<number, typeof olLv>(), put = (r: number, x: (typeof olLv)[number]) => { const l = m.get(r); if (l) l.push(x); else m.set(r, [x]); };
+    for (const x of olLv) { put(summaryRow(x.g, sheet.olAbove), x); for (let r = x.g.r0; r <= x.g.r1; r++) put(r, x); }
+    return m;
+  }, [olLv, sheet.olAbove]);
   const olN = olLv.reduce((m, x) => Math.max(m, x.lvl), 0);
   const olW = showHead && olN ? (olN + 1) * 12 + 2 : 0;
   const HW = 40 + olW;
@@ -1646,10 +1656,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [subDlg, setSubDlg] = useState<null | { x: Rect; heads: { c: number; name: string }[]; init: SubOpts; hasSubs: boolean }>(null);
   const subLast = useRef<Partial<SubOpts>>({});
   /** nhiều thao tác chèn/xóa hàng nối tiếp trên trang hiện hành trong một bước Hoàn tác (công thức cả sổ, tên vùng tự điều chỉnh) */
-  const rowOps = (ops: { at: number; delta: number }[], after: (s: SheetData) => void, need: ProtKey) => {
+  const rowOps = (del: number[], ins: number[], after: (s: SheetData) => void, need: ProtKey) => {
     const si = active; let nd = defs;
-    ops.forEach((op) => { nd = shiftDefs(nd, book[si].name, { axis: 'row', ...op }); });
-    const ok = commit((b) => { ops.forEach((op) => { shiftBookRefs(b, b, si, { axis: 'row', ...op }); shiftSheet(b[si], 'row', op.at, op.delta); }); after(b[si]); return b; }, need);
+    const ops = rowSteps(sheet, del, ins);
+    ops.forEach((op) => { nd = shiftDefs(nd, book[si].name, op); });
+    const ok = commit((b) => { ops.forEach((op) => { shiftBookRefs(b, b, si, op); shiftSheet(b[si], 'row', op.at, op.delta, op.del, op.ins); }); after(b[si]); return b; }, need);
     if (ok && nd !== defs) { defsAt.current.set(book, defs); pendingDefs.current = nd; setDefs(nd); }
     return ok;
   };
@@ -1675,15 +1686,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const x2 = { ...x, r1: x.r1 - removed.length };
     const plan = planSubtotal(o.replace ? { ...sheet, cells: {} } : sheet, x2, o, keyAfter);
     if (!plan.inserts.length) return notify('Danh sách chưa có dữ liệu để tính tổng phụ.');
-    const ops = [...removed.slice().reverse().map((at) => ({ at, delta: -1 })), ...plan.inserts.map((i) => ({ at: i.at, delta: 1 }))];
-    const ok = rowOps(ops, (S) => { if (o.replace) clearListOutline(S, { ...x2, r1: plan.r1 }); fillSubtotals(S, x2, o, plan); }, 'insertRows');
+    const ok = rowOps(removed, plan.inserts.map((i) => i.at), (S) => { if (o.replace) clearListOutline(S, { ...x2, r1: plan.r1 }); fillSubtotals(S, x2, o, plan); }, 'insertRows');
     if (ok) selectRect({ ...x, r1: plan.r1 });
   };
   const removeSubtotals = (x: Rect) => {
     setSubDlg(null);
     const rows = subtotalRows(sheet, x);
     const x2 = { ...x, r1: x.r1 - rows.length };
-    const ok = rowOps(rows.slice().reverse().map((at) => ({ at, delta: -1 })), (S) => clearListOutline(S, x2), 'deleteRows');
+    const ok = rowOps(rows, [], (S) => clearListOutline(S, x2), 'deleteRows');
     if (ok) selectRect(x2);
   };
   /* ---------- Tìm mục tiêu (Goal Seek) như Excel ---------- */
@@ -1720,7 +1730,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* ---------- nhóm hàng (Outline) ---------- */
   const groupRows = () => {
     if (r0 === 0 && r1 === ROWS - 1) return notify('Chọn các hàng chi tiết cần nhóm.');
-    if (Array.from({ length: r1 - r0 + 1 }, (_, k) => toLevels(sheet.groups).get(r0 + k) ?? 0).some((l) => l >= MAX_OL)) return notify('Phân cấp đã đủ 7 mức (tối đa 7 mức).');
+    const had = toLevels(sheet.groups);
+    if (Array.from({ length: r1 - r0 + 1 }, (_, k) => had.get(r0 + k) ?? 0).some((l) => l >= MAX_OL)) return notify('Phân cấp đã đủ 7 mức (tối đa 7 mức).');
     setSheet((S) => (S.groups = groupAdd(S.groups, r0, r1)), false);
     notify(`Đã nhóm hàng ${r0 + 1}–${r1 + 1}. Bấm nút − ở hàng ${(sheet.olAbove ? r0 : r1 + 2)} hoặc nút mức 1, 2… ở góc để thu gọn.`);
   };
@@ -2969,7 +2980,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* chia trang in theo thiết lập trang thật (sheet/print.ts) */
   const curPages = useMemo(() => layoutPages(sheet, hiddenRows), [sheet, hiddenRows]);
   /* dạng xem Bố cục trang: mỗi trang vẽ đúng như khi in (độ rộng cột, định dạng, gộp ô, tỉ lệ) – chỉ tính khi đang ở dạng xem này */
-  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : curPages.pages.map((pg, k) => pageHtml({ book: bookApi, si: active, sd: sheet, pg, pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true }))),
+  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : lazyPages(curPages.pages.length, (k) => pageHtml({ book: bookApi, si: active, sd: sheet, pg: curPages.pages[k], pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true }))),
     [view, curPages, bookApi, sheet, active, hiddenRows, displayName]);
   const curPct = Math.round(curSc.kind === 'pct' ? curSc.pct : curPages.scale * 100);
 
@@ -3479,10 +3490,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const [d0, d1] = dataRows(t); const f = ownsFilter(t, sheet.filter) ? sheet.filter! : null;
     const hid = new Set(f?.hide[col] ?? []);
     const txt = (r: number, c: number) => display(bookApi, active, addr(r, c), sheet.cells[addr(r, c)]?.s?.fmt).text;
-    const vals = new Map<string, unknown>(), live = new Set<string>();
+    const vals = new Map<string, unknown>(), live = new Set<string>(), others = f ? hideSets(f).filter(([c]) => c !== col) : [];
     for (let r = d0; r <= d1; r++) {
       const v = txt(r, col); if (!vals.has(v)) vals.set(v, safeVal(r, col));
-      if (!f || Object.entries(f.hide).every(([c, h]) => +c === col || !h?.includes(txt(r, +c)))) live.add(v);
+      if (others.every(([c, h]) => !h.has(txt(r, c)))) live.add(v);
     }
     return { items: orderVals(vals).map((v) => ({ id: v, label: v || BLANK, on: !hid.has(v), has: live.has(v) })), filtered: hid.size > 0 };
   };
@@ -4372,7 +4383,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     // vị trí đường kẻ theo ô thật đang hiển thị (hàng giãn theo chữ, viền gộp của bảng… làm cộng dồn theo cỡ mặc định lệch dần
     // khỏi mép ô) – hàng/cột chưa vẽ (lưới ảo) thì nối tiếp theo cỡ trong mô hình
     const tbl = gridRef.current?.querySelector<HTMLTableElement>('table.cells');
-    const trOf = (r: number) => tbl?.querySelector<HTMLElement>(`:scope > tbody > tr[data-r="${r}"]`) ?? null;
+    // lưới ảo chỉ có vài chục hàng thật: lập bảng một lần, không dò DOM cho từng hàng trong hàng chục nghìn hàng
+    const trs = new Map(Array.from(tbl?.querySelectorAll<HTMLElement>(':scope > tbody > tr[data-r]') ?? [], (e) => [+e.dataset.r!, e] as const).reverse());
+    const trOf = (r: number) => trs.get(r) ?? null;
     const py: number[] = [hy]; for (let r = 0; r <= last; r++) { const tr = trOf(r); py.push(tr && tr.offsetHeight ? tr.offsetTop + tr.offsetHeight : py[r] + (hiddenRows.has(r) ? 0 : rowH(r))); if (tr && tr.offsetHeight) py[r] = tr.offsetTop; }
     const ths = tbl ? Array.from(tbl.querySelectorAll<HTMLElement>(':scope > thead > tr:first-child > th')) : [];
     const px: number[] = [hx]; for (let c = 0; c <= lastC; c++) { const th = ths[c + 1]; px.push(th && th.offsetWidth ? th.offsetLeft + th.offsetWidth : px[c] + colW(c)); if (th && th.offsetWidth) px[c] = th.offsetLeft; }
@@ -5019,7 +5032,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 onMouseEnter={(e) => !resizing.current && !pbRef.current && e.buttons === 1 && setFocus([r, COLS - 1])}
                 onDoubleClick={touchFf ? (e) => { if (e.currentTarget.getBoundingClientRect().bottom - e.clientY < 9) autofitRowList(fitTargets('row', r)); } : undefined}
                 onContextMenu={(e) => { const out = !(r >= r0 && r <= r1 && c0 === 0 && c1 === COLS - 1); if (out) { setAnchor([r, 0]); setFocus([r, COLS - 1]); } cellMenu(e, 'row', out ? { r0: r, c0: 0, r1: r, c1: COLS - 1 } : undefined); }}
-              >{r + 1}{olW > 0 && olLv.map(({ g, lvl, i }) => {
+              >{r + 1}{olW > 0 && olAt.get(r)?.map(({ g, lvl, i }) => {
                 const L = 1 + (lvl - 1) * 12;
                 if (r === summaryRow(g, sheet.olAbove)) return <button key={i} className="ol-btn" style={{ left: L }} title={g.collapsed ? 'Hiện chi tiết' : 'Ẩn chi tiết'} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); toggleGroup(i); }}>{g.collapsed ? '+' : '−'}</button>;
                 return r >= g.r0 && r <= g.r1 ? <span key={i} className={'ol-bar' + (r === (sheet.olAbove ? g.r1 : g.r0) ? (sheet.olAbove ? ' end b' : ' end') : '')} style={{ left: L + 6 }} /> : null;
@@ -5269,12 +5282,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const pageLayout = view !== 'layout' ? null : (
     <div className="sheet-pages" style={{ zoom: zoom / 100 }}>
-      {layoutHtml.map((h, k) => (
-        <div key={k} className="sheet-page sp-paper" style={{ width: `${curPages.pw}mm`, height: `${curPages.ph}mm` }}>
-          <div className="sp-body" dangerouslySetInnerHTML={{ __html: h }} />
+      {Array.from({ length: layoutHtml.length }, (_, k) => (
+        <NearPage key={k} first={k < 4 || hfEdit?.page === k} w={curPages.pw} h={curPages.ph} render={() => <>
+          <div className="sp-body" dangerouslySetInnerHTML={{ __html: layoutHtml[k] }} />
           {hfPart(k, 'hdr')}
           {hfPart(k, 'ftr')}
-        </div>
+        </>} />
       ))}
     </div>
   );
@@ -5607,6 +5620,10 @@ function filterCond(op: string, v: string, a: string, b: string): boolean {
   const z = n(b); return isNaN(z) === isNaN(x) && c >= 0 && (num ? x <= z : V.localeCompare(b.trim().toLowerCase(), 'vi') <= 0);
 }
 
+/** số giá trị tối đa trong danh sách Chọn từ danh sách thả xuống */
+const PICK_MAX = 2000;
+/** giá trị bị ẩn của từng cột đang lọc, dạng tập hợp: lọc một giá trị trên cột hàng chục nghìn giá trị khác nhau thì danh sách ẩn cũng dài chừng ấy */
+const hideSets = (f: NonNullable<SheetData['filter']>): [number, Set<string>][] => Object.entries(f.hide).filter(([, v]) => v?.length).map(([c, v]) => [+c, new Set(v)]);
 function FilterPopup(p: { x: number; y: number; values: string[]; num?: boolean; hidden: string[]; onClose: () => void; onSort: (desc: boolean) => void; onApply: (hide: string[]) => void }) {
   const [hide, setHide] = useState<string[]>(p.hidden);
   const [q, setQ] = useState(''), [off, setOff] = useState<string[]>([]);
@@ -5622,9 +5639,9 @@ function FilterPopup(p: { x: number; y: number; values: string[]; num?: boolean;
     return () => { window.removeEventListener('mousedown', d, true); window.removeEventListener('keydown', k, true); };
   }, []);
   // đang tìm: chỉ các kết quả tìm được tích mới còn hiện sau khi bấm OK; có điều kiện: giá trị không thỏa bị ẩn
-  const shown = q ? p.values.filter((v) => v.toLowerCase().includes(q.toLowerCase())) : p.values, out = new Set(q ? off : hide);
+  const shown = q ? p.values.filter((v) => v.toLowerCase().includes(q.toLowerCase())) : p.values, seen = new Set(q ? shown : []), out = new Set(q ? off : hide);
   const two = op === 'trong', cond = !!op && !!v1.trim() && (!two || !!v2.trim());
-  const apply = () => p.onApply(cond ? p.values.filter((v) => !filterCond(op, v, v1, v2)) : q ? p.values.filter((v) => !shown.includes(v) || out.has(v)) : hide);
+  const apply = () => p.onApply(cond ? p.values.filter((v) => !filterCond(op, v, v1, v2)) : q ? p.values.filter((v) => !seen.has(v) || out.has(v)) : hide);
   const mark = (v: string, on: boolean) => (q ? setOff : setHide)((h) => (on ? h.filter((x) => x !== v) : [...h, v]));
   const LIM = 2000;
   return (
@@ -5866,4 +5883,15 @@ function SortDialog(p: { cols: { c: number; label: string }[]; header: boolean; 
       <p className="muted" style={{ marginTop: 8 }}>Ô trống luôn xếp cuối; chữ so sánh theo tiếng Việt, số so sánh theo giá trị.</p>
     </Dialog>
   );
+}
+/** Một trang của chế độ Bố cục trang: chỉ dựng nội dung khi ở gần khung nhìn (bảng 20.000 hàng là 870 trang, dựng hết một lúc đứng 9 giây trên bản Mac) */
+function NearPage({ first, w, h, render }: { first: boolean; w: number; h: number; render: () => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(first);
+  useEffect(() => {
+    const el = ref.current; if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver((es) => setNear(es[es.length - 1].isIntersecting), { root: el.closest('.sheet-scroll'), rootMargin: '1600px 0px' });
+    io.observe(el); return () => io.disconnect();
+  }, []);
+  return <div ref={ref} className="sheet-page sp-paper" style={{ width: `${w}mm`, height: `${h}mm` }}>{near || first ? render() : null}</div>;
 }

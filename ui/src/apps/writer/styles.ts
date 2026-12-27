@@ -430,11 +430,19 @@ export function unwrapBare(el: HTMLElement) {
   el.remove();
 }
 /** Các khối đang dùng một kiểu đoạn (hoặc các đoạn chữ dùng kiểu ký tự) trong vùng soạn thảo */
-export function blocksWithStyle(root: ParentNode, id: string, kind: StyleKind = 'para'): HTMLElement[] {
+export function blocksWithStyle(root: ParentNode, id: string, kind: StyleKind = 'para', idx?: StyleIndex): HTMLElement[] {
   const spans = kind === 'para' ? [] : Array.from(root.querySelectorAll<HTMLElement>(`[data-cs="${id.replace(/["\\]/g, '')}"]`));
   if (kind === 'char') return spans;
-  return [...Array.from(root.querySelectorAll<HTMLElement>('p, h1, h2, h3, li, blockquote')).filter((b) => !b.closest('.toc, .toc-row, .brk') && styleOfEl(b) === id), ...spans];
+  if (idx) {
+    let m = idx.get(root);
+    if (!m) { idx.set(root, (m = new Map())); for (const b of root.querySelectorAll<HTMLElement>(STYLED)) { const k = styleOfEl(b), l = m.get(k); if (l) l.push(b); else m.set(k, [b]); } }
+    return [...(m.get(id) ?? []).filter((b) => !b.closest('.toc, .toc-row, .brk')), ...spans];
+  }
+  return [...Array.from(root.querySelectorAll<HTMLElement>(STYLED)).filter((b) => styleOfEl(b) === id && !b.closest('.toc, .toc-row, .brk')), ...spans];
 }
+/** đoạn theo kiểu, quét tài liệu một lần dùng cho cả loạt kiểu đổi cùng lúc (đổi Chủ đề: hàng chục kiểu × hàng nghìn đoạn) */
+export type StyleIndex = Map<ParentNode, Map<string, HTMLElement[]>>;
+const STYLED = 'p, h1, h2, h3, li, blockquote';
 /** Mã kiểu mới từ tên (bỏ dấu, không trùng) – dùng làm data-ps và styleId trong DOCX */
 export function makeStyleId(name: string, all: StyleDef[]): string {
   const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '') || 'Kieu';
@@ -540,10 +548,10 @@ export function inheritChange(user: StyleDef[], def: StyleDef, keys: string[]): 
   return { user: user.map((s) => out.get(s.id)!), keys: ks };
 }
 /** Sửa kiểu → cập nhật mọi đoạn dùng kiểu (và kiểu dựa trên nó): bỏ định dạng trực tiếp ở những thuộc tính vừa đổi */
-export function refreshStyled(roots: ParentNode[], id: string, changed: string[], all: StyleDef[], per?: Map<string, string[]>): number {
+export function refreshStyled(roots: ParentNode[], id: string, changed: string[], all: StyleDef[], per?: Map<string, string[]>, idx: StyleIndex = new Map()): number {
   let n = 0;
   const kind = kindOf(all.find((x) => x.id === id));
-  for (const r of roots) for (const sid of descendants(id, all)) for (const b of blocksWithStyle(r, sid, kind)) {
+  for (const r of roots) for (const sid of descendants(id, all)) for (const b of blocksWithStyle(r, sid, kind, idx)) {
     const keys = per?.get(sid) ?? changed;
     if (!keys.length) continue;
     n++;

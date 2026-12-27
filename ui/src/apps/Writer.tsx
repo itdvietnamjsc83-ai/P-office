@@ -56,7 +56,7 @@ import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
 import type { DocxModel, FnOpts } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type PageBorder } from './writer/borders';
-import {
+import { HI_ZOOM, hiZoomCss,
   BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
@@ -1247,11 +1247,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [userStyles, docActive]);
   const relaySane = useRef(0);
   const moRef = useRef<{ mo: MutationObserver; ed: HTMLElement } | null>(null);
-  const lastLayout = useRef<{ geo: string; m: { t: number[]; b: number[] } }>({ geo: '', m: { t: [], b: [] } });
+  const lastLayout = useRef<{ geo: string; m: { t: number[]; b: number[] }; h?: number; geos?: string }>({ geo: '', m: { t: [], b: [] } });
   const noteDirty = (ed: HTMLElement, recs: MutationRecord[]) => {
     const d = dirtyRef.current;
-    const add = (n: Node | null) => {
-      if (!n || !n.isConnected || !ed.contains(n) || n === ed) return;
+    // ghi theo khối cấp cao chứa chỗ sửa, không ghi chính nút chữ: WebKit (bản Mac) thay nút chữ sau mỗi phím gõ, mỗi lệnh đậm/nghiêng → dấu
+    // vết mất, tài liệu dài bị chia trang lại từ đầu (tệp 152 trang đứng 1,3 giây mỗi lần)
+    const add = (n0: Node | null) => {
+      let n = n0; if (!n || !n.isConnected || !ed.contains(n) || n === ed) return;
+      while (n.parentNode && n.parentNode !== ed) n = n.parentNode;
       if (!d.min || !d.min.isConnected || (d.min !== n && (d.min.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING))) d.min = n;
       if (!d.max || !d.max.isConnected || (d.max !== n && (d.max.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING))) d.max = n;
     };
@@ -1385,13 +1388,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const prevG = pageGeo({ pageH: ph, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot }, lastSecStarts(ed));
     const sameGeo = lm.geo === geo && lm.m.t.every((v, k) => Math.abs(v - topAt(k, prevG.sec(k))) < 0.01) && lm.m.b.every((v, k) => Math.abs(v - bottomAt(k, prevG.sec(k))) < 0.01);
     if (soft && sameGeo && clean) return;
-    const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty : null;
+    // không có gì đổi kể từ lần chia trước (lệnh không tác động, vd. đậm trên chữ đã đậm) và chiều cao vẫn vậy: chỉ đi lại khối đầu, không chia cả tài liệu
+    const first = clean && lm.h !== undefined && Math.abs(ed.offsetHeight - lm.h) < 1 ? ed.firstElementChild as HTMLElement | null : null;
+    const rg = sameGeo && !(window as unknown as { __pgFull?: boolean }).__pgFull ? dirty ?? (first ? { from: first, to: first } : null) : null;
     const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, zoom: zoomRef.current / 100, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
       compat15: compatRef.current >= 15, wcOff: wcOffRef.current, fn: fnApi,
       mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
     // mục lục dài ra/ngắn lại làm đề mục sang trang khác → tính lại số trang tới khi mục lục không đổi nữa (Tập 6: số trang từng thừa 1)
-    for (let k = 0; k < 3 && fillTocRef.current(); k++) { const toc = rg ? ed.querySelector<HTMLElement>(':scope > .toc') : null; n = paginate(flow, ed, { ...po, from: toc, to: toc }); }
+    // (lượt trên đã chia xong cả tài liệu nên chỉ cần chia lại từ mục lục đầu tới mục lục/danh mục cuối, phía sau dời theo)
+    for (let k = 0; k < 3 && fillTocRef.current(); k++) { const tocs = ed.querySelectorAll<HTMLElement>(':scope > .toc'); n = paginate(flow, ed, { ...po, from: tocs[0] ?? null, to: tocs[tocs.length - 1] ?? null }); }
     setPagesN(n);
     // Tự kiểm: chữ dài hơn hẳn số trang vừa chia (đo hụt khi cửa sổ đang ẩn/đang vẽ dở – góp ý 18/12 trên Mac: nền trang mất,
     // chữ tràn ra ngoài trang) → chia lại toàn bộ ở khung hình sau, tối đa 3 lần liên tiếp.
@@ -1403,7 +1409,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setPgStarts((p) => (JSON.stringify(p) === JSON.stringify(starts) ? p : starts));
     const Gl = pageGeo(po, starts);
     const nextM = { t: Array.from({ length: n }, (_, k) => topAt(k, Gl.sec(k))), b: Array.from({ length: n }, (_, k) => bottomAt(k, Gl.sec(k))) };
-    lastLayout.current = { geo, m: nextM };
+    lastLayout.current = { geo, m: nextM, h: ed.offsetHeight, geos: JSON.stringify(geos) };
     setEffM((p) => (p.t.join() === nextM.t.join() && p.b.join() === nextM.b.join() ? p : nextM));
     flow.dataset.margins = JSON.stringify(nextM); // lề thật từng trang (px) – bài kiểm thử soạn thảo đọc để kiểm chữ không tràn lề
     // section của từng trang (dấu ngắt section giữ sectPr gốc → viền trang riêng của section đó)
@@ -1621,7 +1627,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const ed = bodyRef.current, first = ed?.firstElementChild ?? null, d = dirtyRef.current;
     if (first && ed && moRef.current?.ed === ed) noteDirty(ed, moRef.current.mo.takeRecords());
     // chỉ đổi số cột trang (thu phóng, Nhiều trang): chỗ chia trang giữ nguyên, chia lại đúng khối đầu để đi hết các bước sau đó
-    if (first && !d.all && !d.min && moRef.current?.ed === ed && now.length === was.length && now.every((x, i) => x === was[i])) { d.min = d.max = first; } else d.all = true;
+    // khổ trang các section (brkGeo) vừa ghi lại đúng như lần chia trang đã dùng: cũng không phải chia lại cả tài liệu lần nữa
+    const same = (x: unknown, i: number) => x === was[i] || (x === brkGeo && JSON.stringify(x) === lastLayout.current.geos);
+    if (first && !d.all && !d.min && moRef.current?.ed === ed && now.length === was.length && now.every(same)) { d.min = d.max = first; } else d.all = true;
     // vừa nạp tệp: chia trang ở khung hình kế tiếp (đã hẹn trong loadFile, trước khi trang được vẽ ra) để không dồn dựng nội dung và chia trang vào một lần đứng
     if (loadLay.current !== loadStamp) { loadLay.current = loadStamp; if (loading) { hiddenLayout.current = true; return; } }
     relayout();
@@ -2758,7 +2766,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     if (!jobs.length) return;
     const nextAll = allStyles(u);
-    for (const [id, keys, per] of jobs) refreshStyled(edRoots(), id, keys, nextAll, per);
+    const roots = edRoots(), idx = new Map();
+    for (const [id, keys, per] of jobs) refreshStyled(roots, id, keys, nextAll, per, idx);
     setUserStyles(u); setStylesDeleted((x) => x.filter((i) => !jobs.some(([id]) => id === i)));
   };
   const applyPalette = (id: string, c: string[]) => {
@@ -6476,7 +6485,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px',
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
-    ...(zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
+    ...(zoom !== 100 || HI_ZOOM > 1 ? { transform: `scale(${zoom / 100 / HI_ZOOM})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),
+    // Mac: dàn trang ở cỡ gấp nhiều lần rồi thu lại (HI_ZOOM); --hz, --hzt cho trang in và ảnh thu nhỏ dùng đúng cách đó
+    ...(HI_ZOOM > 1 ? { zoom: HI_ZOOM, '--hz': String(HI_ZOOM), '--hzt': `scale(${1 / HI_ZOOM})` } : {}),
     '--a1': pal.c[0], '--a2': pal.c[1], '--a3': pal.c[2], '--hfont': `'${fp.head}'`, '--bfont': `'${fp.body}'`,
     ...(fontVMetrics(docFont?.family ?? fp.body) ? vmetricVars(fontVMetrics(docFont?.family ?? fp.body)!) : {}),
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
@@ -6487,9 +6498,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}.doc .fc[data-author="${a}"]{background:none}.doc [data-pfa="${a}"]{box-shadow:none}`).join('');
 
   const docPages = (
-    <div className="doc-zoom" style={zoom !== 100 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
+    <div className="doc-zoom" style={zoom !== 100 || HI_ZOOM > 1 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
     <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
       {/* luật CSS có hiệu lực toàn trang: tài liệu ở thẻ khác đang mở có kiểu trùng tên thì không được dính sang nhau */}
+      {hiZoomCss && <style>{hiZoomCss}</style>}
       {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
       {readWide && <style media={docActive ? 'all' : 'not all'}>{readWide}</style>}
       <style media={docActive ? 'all' : 'not all'}>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>

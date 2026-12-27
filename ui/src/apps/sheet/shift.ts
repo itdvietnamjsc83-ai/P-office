@@ -6,7 +6,7 @@
    - shiftBand: dịch một phần (Chèn ô… dịch xuống/sang phải, Xóa ô… dịch lên/sang trái, hàng/cột của bảng).
    Hàm chỉ đọc sổ gốc `src` để dò, chỉ ghi vào sổ `b` (bản sao khi ghi) những ô thật sự đổi. */
 import { geoOf, moveObjs } from './objs';
-import { addr, colName, delBefore, parseAddr, shiftRefs, shiftRefText, shiftSpan, mapSheetRefs, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
+import { addr, colName, delBefore, insMap, parseAddr, shiftRefs, shiftRefText, shiftSpan, mapSheetRefs, XL_COLS, XL_ROWS, moveRefs, type MoveOp, type RefShift } from '../formula';
 import type { Cell, Rect, SheetData } from './model';
 import { tablesOf } from './table-style';
 
@@ -114,10 +114,10 @@ export function growTotals(s: SheetData, at: number, delta: number) {
     }
   }
 }
-export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta: number, del?: number[]) {
+export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta: number, del?: number[], ins?: number[]) {
   // vị trí mới của hàng/cột k, -1 = bị xóa
   const gone = del && new Set(del);
-  const to = (k: number) => (gone ? (gone.has(k) ? -1 : k - delBefore(del!, k)) : k < at ? k : delta < 0 && k < at - delta ? -1 : k + delta);
+  const to = (k: number) => (ins ? insMap(ins, k) : gone ? (gone.has(k) ? -1 : k - delBefore(del!, k)) : k < at ? k : delta < 0 && k < at - delta ? -1 : k + delta);
   const geo0 = geoOf(s);
   const out: Record<string, Cell> = {};
   const max = axis === 'row' ? XL_ROWS : XL_COLS;
@@ -137,13 +137,13 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
   };
   if (axis === 'col') s.colW = shiftMap(s.colW);
   // định dạng mặc định của cột: đoạn cột dời/giãn/co theo; cột chèn mới nằm trong đoạn thì cùng định dạng
-  if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max, del); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
+  if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max, del, ins); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
   if (axis === 'row') s.rowH = shiftMap(s.rowH);
   /* Vùng gắn với ô (gộp ô, định dạng có điều kiện, xác thực, bảng, lọc) giãn/co/dời theo như Excel:
      chèn ở giữa vùng → vùng dài thêm; xóa → vùng ngắn lại, xóa hết thì bỏ vùng */
   const [k0, k1] = axis === 'row' ? (['r0', 'r1'] as const) : (['c0', 'c1'] as const);
   const shiftRect = <T extends Rect>(x: T): T | null => {
-    const sp = shiftSpan(x[k0], x[k1], at, delta, max, del); if (!sp) return null;
+    const sp = shiftSpan(x[k0], x[k1], at, delta, max, del, ins); if (!sp) return null;
     return { ...x, [k0]: sp[0], [k1]: sp[1] };
   };
   shiftRects(s, shiftRect, axis === 'col' ? { at, delta } : undefined);
@@ -152,10 +152,11 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
     s.breaks = { ...s.breaks, [key]: s.breaks[key].map(to).filter((x) => x > 0) };
   }
   const og = axis === 'row' ? 'groups' : 'colGroups';
-  if (s[og]) s[og] = s[og]!.map((g) => { const sp = shiftSpan(g.r0, g.r1, at, delta, max, del); return sp ? { ...g, r0: sp[0], r1: sp[1] } : null; }).filter(keep);
+  if (s[og]) s[og] = s[og]!.map((g) => { const sp = shiftSpan(g.r0, g.r1, at, delta, max, del, ins); return sp ? { ...g, r0: sp[0], r1: sp[1] } : null; }).filter(keep);
   /* Hàng/cột chèn mới lấy định dạng của hàng trên/cột trái (Excel: "Định dạng giống phía trên/bên trái") – viền, màu, kiểu số, cỡ; không chép nội dung.
      Chèn ngay dưới hàng tiêu đề bảng thì lấy định dạng hàng dữ liệu bên dưới; dải màu của bảng là lớp kiểu bảng tự tính lại. */
-  if (delta > 0) {
+  if (ins) inheritMany(s, ins);
+  else if (delta > 0) {
     const t = axis === 'row' ? tablesOf(s).find((x) => at - 1 >= x.r0 && at - 1 <= x.r1 && at + delta <= x.r1) : undefined;
     let from = at > 0 ? at - 1 : at + delta;
     if (axis === 'row' && t && at - 1 === t.r0 && at + delta <= t.r1) from = at + delta;
@@ -163,7 +164,7 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
     if (axis === 'col' && s.colW?.[from] !== undefined) for (let j = at; j < at + delta; j++) s.colW[j] = s.colW[from];
     if (axis === 'row' && s.rowH?.[from] !== undefined && s.rowH[from] > 0) for (let j = at; j < at + delta; j++) s.rowH[j] = s.rowH[from];
   }
-  if (axis === 'row' && delta > 0) growTotals(s, at, delta);
+  if (axis === 'row' && delta > 0 && !ins) growTotals(s, at, delta);
   moveObjs(s, geo0, axis, to);
 }
 
@@ -179,6 +180,31 @@ function inheritFormat(s: SheetData, axis: 'row' | 'col', from: number, at: numb
     for (let j = at; j < at + n; j++) add[axis === 'row' ? addr(j, q[1]) : addr(q[0], j)] = { v: '', s: st };
   }
   Object.assign(s.cells, add);
+}
+
+/** các hàng chèn mới `ins` (vị trí cuối, tăng dần) lấy định dạng và chiều cao của hàng ngay trên; đọc trang tính một lượt */
+function inheritMany(s: SheetData, ins: number[]) {
+  const set = new Set(ins), from = new Map<number, number[]>(); // hàng nguồn → các hàng mới lấy theo
+  let src = -1;
+  for (const r of ins) { if (!set.has(r - 1)) src = r - 1; if (src < 0) continue; const l = from.get(src); if (l) l.push(r); else from.set(src, [r]); }
+  const add: Record<string, Cell> = {};
+  for (const [a, cell] of Object.entries(s.cells)) {
+    if (!cell.s) continue;
+    const q = parseAddr(a), rows = q && from.get(q[0]); if (!rows) continue;
+    const st = { ...cell.s }; if (st.fmt === 'checkbox') delete st.fmt;
+    for (const r of rows) add[addr(r, q[1])] = { v: '', s: st };
+  }
+  Object.assign(s.cells, add);
+  const h = s.rowH; if (h) for (const [r, rows] of from) if (h[r] > 0) for (const n of rows) h[n] = h[r];
+}
+/** Xóa các hàng `del` rồi chèn các hàng trống ở vị trí cuối `ins` (đều tăng dần) trong một lượt đọc sổ – kết quả như làm từng hàng một */
+export function rowSteps(sheet: SheetData, del: number[], ins: number[]): Omit<RefShift, 'sheet'>[] {
+  const out: Omit<RefShift, 'sheet'>[] = [];
+  if (del.length) out.push({ axis: 'row', at: del[0], delta: -del.length, del });
+  // có Bảng, hoặc chèn ngay hàng đầu trang tính: luật lấy định dạng khác, chèn từng hàng
+  if (ins.length && (ins[0] === 0 || tablesOf(sheet).length)) ins.forEach((at) => out.push({ axis: 'row', at, delta: 1 }));
+  else if (ins.length) out.push({ axis: 'row', at: ins[0], delta: ins.length, ins });
+  return out;
 }
 
 /** áp dời vùng cho mọi vùng gắn với ô của trang; colHdr: chèn/xóa cột trong bảng không có hàng tiêu đề thì chèn/bỏ tên cột nhớ (hdr) */

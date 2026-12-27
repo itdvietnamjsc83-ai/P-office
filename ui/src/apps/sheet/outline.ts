@@ -37,7 +37,15 @@ export function fromLevels(levels: Map<number, number>, keep?: Outline[] | ((g: 
 /** Mỗi nhóm kèm mức của nó (1 = ngoài cùng) */
 export function withLevels(groups: Outline[] | undefined): { g: Outline; lvl: number; i: number }[] {
   const gs = groups ?? [];
-  return gs.map((g, i) => ({ g, i, lvl: 1 + gs.filter((o, j) => j !== i && o.r0 <= g.r0 && o.r1 >= g.r1 && (o.r0 < g.r0 || o.r1 > g.r1 || j < i)).length }));
+  const out = gs.map((g, i) => ({ g, i, lvl: 1 }));
+  // nhóm chứa nhóm khác luôn đứng trước theo (hàng đầu tăng, hàng cuối giảm, thứ tự); chỉ giữ các nhóm còn phủ tới hàng đang xét
+  let open: Outline[] = [];
+  for (const x of out.slice().sort((a, b) => a.g.r0 - b.g.r0 || b.g.r1 - a.g.r1 || a.i - b.i)) {
+    open = open.filter((o) => o.r1 >= x.g.r0);
+    x.lvl += open.filter((o) => o.r1 >= x.g.r1).length;
+    open.push(x.g);
+  }
+  return out;
 }
 
 export const maxLevel = (groups: Outline[] | undefined) => withLevels(groups).reduce((m, x) => Math.max(m, x.lvl), 0);

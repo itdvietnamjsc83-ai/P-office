@@ -43,6 +43,17 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const n = await page.evaluate(() => document.querySelectorAll('.body-sec > .sheet').length);
   expect.ok(n > 80, `tài liệu dài (${n} trang)`);
 
+  step('Ngắt trang giống nhau trên mọi máy: WebKit không được cắt phần lẻ của chiều cao dòng, viền bảng');
+  const pitch = await page.evaluate(() => {
+    const S = [...document.querySelectorAll('.body-sec > .sheet')], sec = document.querySelector('.body-sec'), z = sec.getBoundingClientRect().width / sec.offsetWidth;
+    const h = (e) => e.getBoundingClientRect().height / z, T = [...document.querySelectorAll('.body-ed table')].filter((t) => t.rows.length === 5).slice(0, 2).map(h);
+    const p = [...document.querySelectorAll('.body-ed p')].find((x) => !x.closest('table') && h(x) > 70 && !x.querySelector('.pg-gap, img'));
+    return { n: S.length, T, p: h(p), y: ([...document.querySelectorAll('.body-ed p, .body-ed td')].at(-1).getBoundingClientRect().top - S.at(-1).getBoundingClientRect().top) / z };
+  });
+  // số của bản Windows/Android (Chromium), bản Mac 1.0.21 ra 137 trang, bảng thấp hơn 5 đến 7 px
+  expect.equal(pitch.n, 140, 'số trang ' + JSON.stringify(pitch));
+  for (const [v, w, d] of [[pitch.T[0], 227.7, 1], [pitch.T[1], 181.9, 1], [pitch.p, 91.66, 0.5], [pitch.y, 561.9, 6]]) expect.ok(Math.abs(v - w) < d, `cao dòng/bảng lệch: ${v} thay vì ${w} ` + JSON.stringify(pitch));
+
   step('Không dòng chữ nào bị giãn ra hay rơi vào lề trang');
   expect.deepEqual((await page.evaluate(STRAY)).slice(0, 5), []);
   const texts = await page.evaluate(() => {

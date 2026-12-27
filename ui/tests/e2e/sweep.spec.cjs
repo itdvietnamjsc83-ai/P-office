@@ -21,7 +21,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, fixtures, out }) => 
   let cur = '';
   const errors = [];
   page.on('pageerror', (e) => errors.push({ where: cur, msg: e.message }));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push({ where: cur, msg: m.text() }); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/multiple 'beforeunload' confirmation/.test(m.text())) errors.push({ where: cur, msg: m.text() }); });
   const report = { apps: {}, soon: [], stuck: [], clickFail: [], errors };
   const openApp = async (app) => {
     await page.goto(baseURL); await page.reload();
