@@ -1721,10 +1721,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const root = bodyRef.current?.contains(e.target as Node) ? bodyRef.current : null, t0 = ie.inputType;
       if (!trackRef.current && !ie.defaultPrevented && root && !ie.isComposing) {
         const sl = window.getSelection(), r = sl?.rangeCount ? sl.getRangeAt(0) : null;
-        const del = t0.startsWith('delete');
+        const del = t0.startsWith('delete'), ends = r && !r.collapsed ? [r.startContainer, r.endContainer] : [];
         if (r && del && !r.collapsed) dropAnchorsIn(r, root);
         if (r && (del || t0 === 'insertText' || t0 === 'insertParagraph' || t0 === 'insertLineBreak') && !selectedCells().length && (r.collapsed ? del && plainJoin(t0, root) : plainDelete(r, root)) && del) {
           e.preventDefault(); (editorOf(sl!.anchorNode) ?? root).dispatchEvent(new InputEvent('input', { bubbles: true, inputType: t0 })); return;
+        }
+        // nút ở đầu hoặc cuối vùng chọn vừa bị xóa khỏi tài liệu: Safari bỏ luôn chữ đang gõ (Ctrl+A rồi gõ thì mất chữ đầu) → tự chèn tại con trỏ mới
+        if (!del && ie.cancelable && ends.some((n) => !root.contains(n))) {
+          e.preventDefault();
+          if (t0 === 'insertText') document.execCommand('insertText', false, ie.data ?? ''); else document.execCommand(t0);
+          return;
         }
         if (del) keepJoinSpace(t0, root);
       }

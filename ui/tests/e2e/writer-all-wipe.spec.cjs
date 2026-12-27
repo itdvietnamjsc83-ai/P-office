@@ -26,6 +26,12 @@ d.save(sys.argv[1])`, f]);
   await all(); ms = await timed(() => page.keyboard.press('Delete'), () => document.querySelector('.doc-host:not([hidden]) .body-ed').textContent.replace(/[\u200b\s]/g, '') === '');
   console.log('      xóa ' + ms + ' ms'); expect.ok(ms < 4000, 'xóa ' + ms); expect.equal(await kids(), 'P'); await page.keyboard.type('moi'); expect.equal(await text(), 'moi'); await W.settle(page, 500);
   for (let i = 0; i < 4 && (await text()) !== t0; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 600); } expect.equal(await text(), t0);
+  step('Chọn vài đoạn rồi gõ, chọn cả tài liệu rồi Enter: không mất chữ đầu, không thừa đoạn');
+  await ed.evaluate((e) => { const p = [...e.children].filter((x) => x.tagName === 'P'), t = (k) => document.createTreeWalker(p[k], 4).nextNode(); e.focus({ preventScroll: true }); getSelection().setBaseAndExtent(t(3), 0, t(6), 5); }); await page.waitForTimeout(200);
+  await page.keyboard.type('gõ'); expect.ok(/^gõsố6:/.test(await ed.evaluate((e) => [...e.children].filter((x) => x.tagName === 'P')[3].textContent.replace(/[\u200b\s]/g, ''))), 'gõ đè vài đoạn: ' + await ed.evaluate((e) => [...e.children].filter((x) => x.tagName === 'P')[3].textContent.slice(0, 30)));
+  await W.settle(page, 500); for (let i = 0; i < 4 && (await text()) !== t0; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 600); } expect.equal(await text(), t0);
+  await all(); await page.keyboard.press('Enter'); await page.keyboard.type('sau'); expect.equal(await text(), 'sau'); expect.equal(await kids(), 'P,P'); await W.settle(page, 500);
+  for (let i = 0; i < 4 && (await text()) !== t0; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 600); } expect.equal(await text(), t0);
   step('Căn giữa rồi căn đều cả tài liệu: mọi đoạn đổi, đứng không quá lâu');
   await all(); for (const [k, v] of [['e', 'center'], ['j', 'justify']]) {
     const t = Date.now(); await page.keyboard.press('ControlOrMeta+' + k); await W.settle(page, 400); await page.waitForFunction(() => !document.querySelector('.work-busy')); ms = Date.now() - t; console.log(`      căn ${v} ${ms} ms`); expect.ok(ms < 12000, v + ' ' + ms);
