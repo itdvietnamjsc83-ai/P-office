@@ -50,8 +50,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     const p = [...document.querySelectorAll('.body-ed p')].find((x) => !x.closest('table') && h(x) > 70 && !x.querySelector('.pg-gap, img'));
     return { n: S.length, T, p: h(p), y: ([...document.querySelectorAll('.body-ed p, .body-ed td')].at(-1).getBoundingClientRect().top - S.at(-1).getBoundingClientRect().top) / z };
   });
-  // số của bản Windows/Android (Chromium), bản Mac 1.0.21 ra 137 trang, bảng thấp hơn 5 đến 7 px
-  expect.equal(pitch.n, 140, 'số trang ' + JSON.stringify(pitch));
+  // 138 trang như LibreOffice (trước 27/12 là 140: hàng mở đầu ô gộp dọc bị đẩy cả hàng sang trang sau, chưa ngắt theo dòng như Word);
+  // các số khác là của bản Windows/Android (Chromium), bản Mac 1.0.21 có bảng thấp hơn 5 đến 7 px
+  expect.equal(pitch.n, 138, 'số trang ' + JSON.stringify(pitch));
   for (const [v, w, d] of [[pitch.T[0], 227.7, 1], [pitch.T[1], 181.9, 1], [pitch.p, 91.66, 0.5], [pitch.y, 561.9, 6]]) expect.ok(Math.abs(v - w) < d, `cao dòng/bảng lệch: ${v} thay vì ${w} ` + JSON.stringify(pitch));
 
   step('Không dòng chữ nào bị giãn ra hay rơi vào lề trang');

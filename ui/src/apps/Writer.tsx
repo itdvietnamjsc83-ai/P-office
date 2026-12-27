@@ -4969,11 +4969,22 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const root = cover && k === 0 ? coverRef.current : bodyRef.current;
     // dòng chữ đầu tiên của trang: dò xuống từ lề trên (đầu trang có thể là khoảng trước đoạn "ngắt trang trước", ảnh, khoảng trống bảng)
     const y0 = rc.top + ((cover && k === 0 ? mt : effTop(k - (cover ? 1 : 0))) + 6) * z;
-    let r: Range | null = null;
-    for (let dy = 0; dy < 400 * z && y0 + dy < rc.bottom; dy += 8 * z) {
-      const t = doc.caretRangeFromPoint?.(rc.left + (ml + 4) * z, y0 + dy) ?? null;
-      if (t && root?.contains(t.startContainer) && !(t.startContainer.nodeType === 1 && (t.startContainer as Element).closest('.pg-gap, .pg-sp'))) { r = t; break; }
+    let r: Range | null = null, near: Range | null = null;
+    // hàng bảng vắt từ trang trước: ô đầu hàng có thể đã hết chữ ở trang trước → dò sang các ô bên phải của cùng dòng
+    const xs = [ml + 4, ...[0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((f) => ml + f * (rc.width / z - ml - mr))];
+    const onPage = (t: Range) => {
+      const g = t.cloneRange(), n = t.startContainer;
+      if (n.nodeType === 3 && (n as Text).length) { const i = Math.min(t.startOffset, (n as Text).length - 1); g.setStart(n, i); g.setEnd(n, i + 1); }
+      const q = Array.from(g.getClientRects()).pop() ?? (n.nodeType === 1 ? (n as Element) : n.parentElement!).getBoundingClientRect();
+      return q.bottom > rc.top;
+    };
+    for (let dy = 0; !r && dy < 400 * z && y0 + dy < rc.bottom; dy += 8 * z) for (const x of xs) {
+      const t = doc.caretRangeFromPoint?.(rc.left + x * z, y0 + dy) ?? null;
+      if (!t || !root?.contains(t.startContainer) || (t.startContainer.nodeType === 1 && (t.startContainer as Element).closest('.pg-gap, .pg-sp'))) continue;
+      if (onPage(t)) { r = t; break; }
+      near ??= t;
     }
+    r ??= near;
     const s = window.getSelection()!;
     if (r && root?.contains(r.startContainer)) { s.removeAllRanges(); s.addRange(r); }
     else if (root) { const r2 = document.createRange(); r2.selectNodeContents(root); r2.collapse(true); s.removeAllRanges(); s.addRange(r2); }

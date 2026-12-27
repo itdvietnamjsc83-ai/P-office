@@ -193,7 +193,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.click('.dlg .dlg-foot button:has-text("Đi tới")');
   await page.click('.dlg .dlg-foot button:has-text("Đóng")');
   await W.settle(page, 300);
-  const pg200 = await page.evaluate(() => { const n = getSelection().anchorNode; const e = n.nodeType === 1 ? n : n.parentElement; const S = [...document.querySelectorAll('.body-sec .sheet')].map((s) => s.getBoundingClientRect()); const y = e.getBoundingClientRect().top; return S.findIndex((s) => y >= s.top - 1 && y < s.bottom + 1) + 1; });
+  const pg200 = await page.evaluate(() => { const n = getSelection().anchorNode; const e = n.nodeType === 1 ? n : n.parentElement; const S = [...document.querySelectorAll('.body-sec .sheet')].map((s) => s.getBoundingClientRect()); const o = getSelection().anchorOffset, g = document.createRange(); if (n.nodeType === 3) { g.setStart(n, Math.min(o, n.length - 1)); g.setEnd(n, Math.min(o, n.length - 1) + 1); } else { const t = document.createTreeWalker(e, 4); let c = t.nextNode(); const at = n.childNodes[o]; while (c && at && !at.contains(c) && !(at.compareDocumentPosition(c) & 4)) c = t.nextNode(); g.selectNodeContents(c || e); } /* chữ ngay sau con trỏ: đoạn có thể vắt từ trang trước */ const y = (g.getClientRects()[0] || e.getBoundingClientRect()).top; return S.findIndex((s) => y >= s.top - 1 && y < s.bottom + 1) + 1; });
   expect.equal(pg200, 200, 'Ctrl+G › Trang 200: con trỏ ở trang 200');
 
   step('Gõ chữ và Enter giữa tài liệu dài: phản hồi nhanh (không khựng), chia trang lại đúng, mục lục cập nhật số trang, Ctrl+Z trả lại');
