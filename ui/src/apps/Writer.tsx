@@ -6590,11 +6590,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     </i>
   );
   // thước theo khổ trang chứa con trỏ (trang ngang xen trang dọc: bề rộng, lề của trang đó)
-  const rw = rul?.w ?? pw, rml = rul?.ml ?? ml, rmr = rul?.mr ?? mr;
+  // chưa đặt con trỏ: theo trang đầu, không theo khổ chung (khổ của section cuối có thể là trang ngang)
+  const rg0 = rul ? null : mixed || mirror ? sidePx(0) : null;
+  const rw = rul?.w ?? rg0?.w ?? pw, rml = rul?.ml ?? rg0?.ml ?? ml, rmr = rul?.mr ?? rg0?.mr ?? mr;
   // như Word: thu phóng chỉ giãn khoảng cách vạch/số đo, thước giữ nguyên chiều cao và cỡ chữ (không dùng CSS zoom)
   const rz = zoom / 100;
+  // thanh thước rộng bằng khung tài liệu đã phóng: khung (trang ngang rộng hơn, nhiều trang) lớn hơn màn hình thì thước vẫn thẳng tâm với trang
+  const rulW = Math.max(mpCols * W_ALL + (mpCols - 1) * MPG, docBox.w) * rz;
   const ruler = showRuler && view === 'print' && (
-    <div className="ruler sticky">
+    <div className="ruler sticky" style={{ minWidth: `max(100%, ${rulW}px)` }}>
       <div className="ruler-in" style={mpCols > 1 ? { width: rw * rz, position: 'relative', left: (Math.min(rulCol, mpCols - 1) - (mpCols - 1) / 2) * (W_ALL + MPG) * rz } : { width: rw * rz }}>
         <div className="ruler-margin" style={{ width: rml * rz }}><b className="rm-edge" title="Lề trái – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'ml')} onDoubleClick={() => setDialog('setup')} /></div>
         {rul && rul.cl > rml + 1 && <div className="ruler-cell" style={{ left: rml * rz, width: (rul.cl - rml) * rz }} />}
