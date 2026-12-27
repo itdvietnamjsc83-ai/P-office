@@ -4573,6 +4573,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(rg);
     } else ed?.focus({ preventScroll: true });
   }, [mirN]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Bấm vào phần giấy trắng quanh chữ (dưới đoạn cuối, hai bên lề): con trỏ về chỗ gần nhất trong dòng ngang đó, dưới đoạn cuối thì về
+      dòng cuối. Vùng soạn thảo chỉ cao tới đoạn cuối nên trình duyệt coi đó là bấm ra ngoài: mất con trỏ, gõ không ra chữ. */
+  const paperDown = useRef<MouseEvent | null>(null);
+  const onPaperClick = (e: React.MouseEvent) => {
+    const d = paperDown.current, ed = bodyRef.current; paperDown.current = null;
+    // kéo để chọn, nút chuột khác, lệnh đang dùng cú bấm (đặt hình, vẽ bảng…): không động vào con trỏ
+    if (!d || !ed || e.target !== e.currentTarget || e.shiftKey || d.defaultPrevented || e.defaultPrevented || Math.hypot(e.clientX - d.clientX, e.clientY - d.clientY) > 4) return;
+    if (ed.getAttribute('contenteditable') === 'false' || (document.activeElement && document.activeElement !== document.body && document.activeElement !== ed)) return;
+    const r = ed.getBoundingClientRect(), last = ed.lastElementChild?.getBoundingClientRect() ?? r;
+    if (e.clientY < r.top) return; // vùng đầu trang: bấm đúp để sửa đầu trang
+    const x = Math.min(r.right - 2, Math.max(r.left + 1, e.clientX)), y = Math.min(last.bottom - 2, e.clientY);
+    const rg = document.caretRangeFromPoint?.(x, y);
+    ed.focus({ preventScroll: true });
+    if (rg && ed.contains(rg.startContainer)) { const sl = getSelection(); sl?.removeAllRanges(); sl?.addRange(rg); } else if (e.clientY >= last.bottom) placeCaret(ed, true);
+  };
   const fitWidth = () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); };
 
   /* ---------- đánh số, danh sách nhiều cấp, đánh số đề mục, mục lục ---------- */
@@ -6537,7 +6552,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         style={paged ? { width: W_ALL, height: mixed ? PG.top(pagesN - 1) + pgPx(pagesN - 1).h : pagesN * PITCH - GAP } : { width: view === 'web' || view === 'draft' ? undefined : pw, padding: view === 'web' || view === 'draft' ? undefined : `${mt}px ${mr}px ${mb}px ${ml}px`, background: pageColor ?? '#ffffff' }}
       >
         {pageLayers.sheets}
-        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} style={paged ? { padding: `${edTop}px ${W_ALL - X_BASE - pw + mr + 0.03}px ${mb}px ${X_BASE + ml}px` } : undefined}>{/* + 0,03 px: dòng vừa khít mép phải thì Word xuống dòng (như lề ô bảng, docx-read) */}
+        <div className={'body-flow page-text' + (mm.hl ? ' mf-hl' : '')} ref={flowRef} onMouseDown={(e) => { paperDown.current = e.button === 0 && e.target === e.currentTarget ? e.nativeEvent : null; }} onClick={onPaperClick} style={paged ? { padding: `${edTop}px ${W_ALL - X_BASE - pw + mr + 0.03}px ${mb}px ${X_BASE + ml}px` } : undefined}>{/* + 0,03 px: dòng vừa khít mép phải thì Word xuống dòng (như lề ô bảng, docx-read) */}
           <Editable html={sample ? INITIAL_BODY : '<p><br></p>'} className="ed body-ed" innerRef={(el) => (bodyRef.current = el)} label="Nội dung tài liệu" />
           {footnotes.length > 0 && !paged && (
             <div className="footnotes">

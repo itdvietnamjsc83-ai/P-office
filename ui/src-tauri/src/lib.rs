@@ -23,8 +23,6 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindo
 const DOC_EXT: [&str; 11] = [
     "docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm", "ppt", "csv", "txt",
 ];
-const HELP_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md";
-const KEYS_URL: &str = "https://github.com/itdvietnamjsc83-ai/P-office/blob/main/docs/HUONG_DAN_SU_DUNG.md#7-b%E1%BA%A3ng-ph%C3%ADm-t%E1%BA%AFt";
 
 /// Tệp hệ điều hành yêu cầu mở trước khi giao diện sẵn sàng.
 #[derive(Default)]
@@ -533,10 +531,6 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "new-window" => {
             let label = format!("w{}", SEQ.fetch_add(1, Ordering::SeqCst));
             let _ = make_window(app, &label, "center", "P.Office", 1280.0, 820.0);
-        }
-        "help" | "keys" => {
-            use tauri_plugin_opener::OpenerExt;
-            let _ = app.opener().open_url(if id == "help" { HELP_URL } else { KEYS_URL }, None::<&str>);
         }
         "minimize" | "maximize" | "close-window" => {
             if let Some(w) = focused_window(app) {

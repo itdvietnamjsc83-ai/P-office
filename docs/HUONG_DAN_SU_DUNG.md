@@ -1,18 +1,18 @@
-# Hướng dẫn sử dụng P.Office 1.0 (bản chạy thử 1.0.4)
+# Hướng dẫn sử dụng P.Office
 
-P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc hoàn toàn ngoại tuyến, không cần Internet, không gửi tệp đi đâu.
+P.Office gồm bốn phần: **P.Office Center** (màn hình khởi động), **Writer** (văn bản .docx), **Sheet** (bảng tính .xlsx) và **Slide** (trình chiếu .pptx). Ứng dụng làm việc trên máy, không gửi nội dung tệp đi đâu. Chỉ cần Internet khi kích hoạt và khi kiểm tra lại giấy phép.
 
-> Bản 1.0.2 là bản chạy thử: chưa ký số của nhà phát triển và chưa có cấp phép bản quyền. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
+> Đây là bản thử nghiệm nội bộ, chưa ký số của nhà phát triển. Hệ điều hành sẽ cảnh báo khi mở lần đầu, xem Mục 1.
 
-## 1. Cài đặt
+## 1. Cài đặt và kích hoạt
 
-Tải gói ở mục **Releases** của kho GitHub (bản mới nhất có nhãn *chạy thử*), hoặc ở tab **Actions › Đóng gói ứng dụng máy tính › lượt chạy mới nhất › Artifacts**.
+Bộ cài do người phụ trách trong đơn vị gửi cho bạn.
 
-| Hệ điều hành | Tệp tải về | Cách cài |
+| Hệ điều hành | Tệp cài | Cách cài |
 |---|---|---|
-| macOS 10.15 trở lên (Apple Silicon và Intel) | `P.Office_1.0.2_universal.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
-| Windows 10/11 | `P.Office_1.0.2_x64_en-US.msi` hoặc `P.Office_1.0.2_x64-setup.exe` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
-| Linux (Ubuntu 22.04 trở lên) | `P.Office_1.0.2_amd64.AppImage` hoặc `P.Office_1.0.2_amd64.deb` | AppImage: `chmod +x` rồi chạy. Gói .deb: `sudo apt install ./P.Office_1.0.2_amd64.deb`. |
+| macOS 10.15 trở lên (Apple Silicon và Intel) | `.dmg` | Mở tệp .dmg, kéo **P.Office** vào **Applications**. |
+| Windows 10/11 | `.exe` hoặc `.msi` | Bấm đúp để cài. Bản .exe cài cho riêng người dùng hiện tại, không cần quyền quản trị. |
+| Linux (Ubuntu 22.04 trở lên) | `.deb` hoặc `.AppImage` | Gói .deb: `sudo apt install ./` kèm tên tệp. AppImage: `chmod +x` rồi chạy. |
 
 **Mở lần đầu**
 
@@ -24,6 +24,14 @@ Tải gói ở mục **Releases** của kho GitHub (bản mới nhất có nhãn
 
 - **Windows** SmartScreen báo “Windows đã bảo vệ máy tính của bạn”. Bấm **Thông tin thêm › Vẫn chạy**.
 - Máy Windows cần WebView2 (có sẵn trên Windows 10/11 cập nhật). Nếu thiếu, trình cài sẽ tự tải về.
+
+**Kích hoạt**
+
+- Chưa có giấy phép, P.Office mở và đọc được mọi tệp nhưng không sửa, không lưu được (**Chế độ xem**).
+- Bấm **Nhập mã kích hoạt** ở Trang chủ hoặc ở dải thông báo dưới Ribbon, gõ mã 20 ký tự được cấp rồi bấm **Kích hoạt**. Lúc này máy cần có Internet.
+- Mã cấp theo từng người, có hạn dùng và giới hạn số thiết bị. Tên người được cấp và hạn dùng hiện ở Trang chủ.
+- P.Office tự kiểm tra lại giấy phép mỗi ngày khi có mạng. Không có mạng vẫn dùng được tối đa 14 ngày.
+- Khi kích hoạt, P.Office chỉ gửi tên máy và mã thiết bị, không gửi nội dung hay tên tệp.
 
 Sau khi cài, các tệp `.docx`, `.xlsx`, `.pptx` có thêm lựa chọn **Mở bằng › P.Office**. Muốn bấm đúp luôn mở bằng P.Office, đặt P.Office làm ứng dụng mặc định cho từng đuôi tệp trong Finder (Lấy thông tin › Mở bằng › Thay đổi tất cả) hoặc Windows (Cài đặt › Ứng dụng › Ứng dụng mặc định).
 
@@ -202,12 +210,13 @@ Trên macOS dùng phím **Cmd** thay cho **Ctrl**.
 - **Sửa** (macOS): Hoàn tác, Làm lại, Cắt, Sao chép, Dán, Chọn tất cả.
 - **Xem**: Phóng to, Thu nhỏ, Cỡ thật, Toàn màn hình.
 - **Cửa sổ**: Cửa sổ mới, Thu xuống, Phóng cực đại / Khôi phục.
-- **Trợ giúp**: Hướng dẫn sử dụng (trang này), Bảng phím tắt, Giới thiệu.
+- **Trợ giúp**: Hướng dẫn sử dụng (nội dung này), Bảng phím tắt, Thông tin phần mềm. Ngay trong cửa sổ, nút dấu hỏi trên thanh tab tệp có cùng các mục này.
 
 ## 9. Giới hạn của bản chạy thử và xử lý sự cố
 
-- Chưa ký số, chưa cấp phép bản quyền, chưa tự cập nhật. Các phần này làm khi chốt bản cuối.
+- Chưa ký số và chưa tự cập nhật. Có bản mới thì cài đè lên bản cũ.
 - PDF chưa có dấu trang (bookmark) theo đề mục.
+- **Không sửa được tệp**: xem dải thông báo dưới Ribbon. Nếu ghi *Chế độ xem* thì cần nhập mã kích hoạt (Mục 1).
 - Trên macOS và Linux, mọi trang của một lần in dùng chung một hướng giấy. Văn bản có trang ngang xen trang dọc nên in phần ngang riêng.
 - Chụp màn hình chưa hỗ trợ trên Linux.
 - Lệnh còn ghi **(P2)** hoặc **(P3)** thuộc các bản sau (ví dụ Mô hình 3D, Từ đồng nghĩa, PivotChart).
