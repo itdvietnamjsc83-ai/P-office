@@ -67,7 +67,7 @@ export function LicenseHost() {
         <label>Mã kích hoạt
           <input aria-label="Mã kích hoạt" autoFocus spellCheck={false} autoComplete="off" autoCapitalize="characters" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" value={code} onChange={(e) => { setCode(formatCode(e.target.value)); setErr(''); }} />
         </label>
-        {err && <p className="lic-err" role="alert">{err}</p>}
+        {err && err !== whyLocked(l) && <p className="lic-err" role="alert">{err}</p>}
         <p className="lic-note">Khi kích hoạt, P.Office gửi tên máy và mã thiết bị tới máy chủ cấp phép. Không gửi nội dung hay tên tệp.</p>
       </form>
     </Dialog>

@@ -7,6 +7,6 @@
   "scripts": {
     "test": "node --no-warnings --test test/server.test.mjs",
     "keys": "node scripts/keys.mjs",
-    "deploy": "npx wrangler deploy"
+    "deploy": "bash scripts/deploy.sh"
   }
 }

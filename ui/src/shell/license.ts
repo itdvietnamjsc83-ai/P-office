@@ -80,7 +80,7 @@ export async function recheck(): Promise<string> {
     return typeof e === 'string' ? e : (e as Error).message;
   }
 }
-/** quá 7 ngày, hoặc đang bị khóa vì hạn/ngoại tuyến (có thể đã được gia hạn): hỏi lại */
+/** quá một ngày chưa hỏi lại, hoặc đang bị khóa vì hạn/ngoại tuyến (có thể đã được gia hạn): hỏi lại */
 const due = () => cur.required && !!cur.token && (cur.stale || ['expired', 'offline'].includes(cur.state));
 export async function startLicense() {
   if (!tauri()) return;

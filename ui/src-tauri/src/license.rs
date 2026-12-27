@@ -334,6 +334,6 @@ mod tests {
         let p = read_token(include_str!("../tests/server-pubkey.txt").trim(), include_str!("../tests/server-token.txt").trim()).unwrap();
         assert_eq!(p.name, "Nguyễn Văn Ánh");
         assert_eq!(p.dev, "a".repeat(32));
-        assert_eq!((p.chk, p.off), (7 * DAY, 14 * DAY));
+        assert_eq!((p.chk, p.off), (DAY, 14 * DAY));
     }
 }

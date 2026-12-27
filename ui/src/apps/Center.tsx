@@ -7,6 +7,7 @@ import { openFile, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
 import { DevInfo } from '../shell/DevInfo';
+import { viewOnly } from '../shell/license';
 import { TEMPLATES as DOC_TEMPLATES } from './writer/templates';
 import { listRecoverable, removeEntry, type RecoveryEntry } from '../shell/recovery';
 import { LifeBuoy } from 'lucide-react';
@@ -27,7 +28,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
   const [recov, setRecov] = useState<RecoveryEntry[]>([]);
   const refreshRecov = () => { void listRecoverable().then(setRecov); };
   useEffect(() => { refreshRecov(); const t = setInterval(refreshRecov, 5000); return () => clearInterval(t); }, []);
-  const restoreEntry = (e: RecoveryEntry) => { p.openExternal?.({ name: e.name, data: e.bytes.buffer.slice(e.bytes.byteOffset, e.bytes.byteOffset + e.bytes.byteLength) as ArrayBuffer }); void removeEntry(e.key).then(refreshRecov); };
+  const restoreEntry = (e: RecoveryEntry) => { p.openExternal?.({ name: e.name, data: e.bytes.buffer.slice(e.bytes.byteOffset, e.bytes.byteOffset + e.bytes.byteLength) as ArrayBuffer }); if (!viewOnly()) void removeEntry(e.key).then(refreshRecov); }; // chế độ xem không lưu được: giữ bản phục hồi
   const dropEntry = (e: RecoveryEntry) => { void removeEntry(e.key).then(refreshRecov); };
   const fmtTime = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
   // chỉ ghi khi Center tự đổi danh sách (bỏ, ghim, xóa). Trước đây ghi lại mỗi khi danh sách đổi → sự kiện 'poffice-recent' →

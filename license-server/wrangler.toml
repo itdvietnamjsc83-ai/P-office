@@ -1,13 +1,15 @@
 name = "poffice-license"
 main = "src/index.js"
 compatibility_date = "2026-08-01"
+workers_dev = true
+preview_urls = false
 
-# database_id: lấy từ lệnh "npx wrangler d1 create poffice-license"
+# database_id do lượt triển khai điền
 [[d1_databases]]
 binding = "DB"
 database_name = "poffice-license"
 database_id = "DIEN_SAU_KHI_TAO"
 
-# Hai bí mật đặt bằng "npx wrangler secret put", không ghi vào kho mã:
+# Hai bí mật do lượt triển khai (.github/workflows/license-server.yml) đặt trên Cloudflare, không ghi vào kho mã:
 #   ADMIN_PASSWORD   mật khẩu vào trang quản lý
-#   SIGNING_KEY      khóa ký giấy phép (npm run keys)
+#   SIGNING_KEY      khóa ký giấy phép, tự tạo ở lần triển khai đầu

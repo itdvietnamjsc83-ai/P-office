@@ -25,7 +25,7 @@ test('kích hoạt: giấy phép ký đúng khóa, gắn thiết bị, đủ h�
   const [h, s] = r.body.token.split('.');
   assert.ok(await crypto.subtle.verify('Ed25519', kp.publicKey, Buffer.from(s, 'base64url'), Buffer.from(h)));
   const p = payload(r.body.token);
-  assert.equal(p.name, 'Nguyễn Văn Ánh'); assert.equal(p.dev, dev('a')); assert.equal(p.chk, 7 * 86400); assert.equal(p.off, 14 * 86400);
+  assert.equal(p.name, 'Nguyễn Văn Ánh'); assert.equal(p.dev, dev('a')); assert.equal(p.chk, 86400); assert.equal(p.off, 14 * 86400);
   assert.ok(Math.abs(p.exp - p.iat - 30 * 86400) < 5);
 });
 
@@ -91,3 +91,9 @@ test('trang quản lý: cần đăng nhập, chặn trang khác gọi, cookie gi
 });
 
 test('mã gõ nhầm chữ dễ lẫn vẫn nhận', () => { assert.equal(cleanCode('o1il-ab'), '0111AB'); });
+
+test('khóa công khai máy chủ trả về đúng cặp với khóa ký, không lộ khóa riêng', async () => {
+  const { env } = await setup();
+  const r = await (await worker.fetch(new Request(U + '/api/key'), env)).json();
+  assert.deepEqual(r, { key: Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64') });
+});

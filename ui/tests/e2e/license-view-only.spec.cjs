@@ -119,4 +119,12 @@ module.exports = async ({ page, ctx, baseURL, expect, step, fixtures, out }) => 
   reply = { body: { error: 'revoked' } };
   await page.evaluate(() => { window.__lic = { ...window.__lic, stale: true }; window.dispatchEvent(new Event('online')); });
   await page.waitForSelector(`${host} .lic-bar`); expect.match(await page.locator(`${host} .lic-bar`).textContent(), /thu hồi/);
+
+  step('Mở bản phục hồi ở chế độ xem: không lưu được nên bản phục hồi còn nguyên trong danh sách');
+  await page.evaluate((b64) => new Promise((res, rej) => { const rq = indexedDB.open('poffice', 1); rq.onsuccess = () => { const t = rq.result.transaction('recovery', 'readwrite');
+    t.objectStore('recovery').put({ key: 'cu:1', session: 'cu', docId: 1, app: 'writer', name: 'Phuc_hoi.docx', time: Date.now(), bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }); t.oncomplete = () => { rq.result.close(); res(); }; t.onerror = rej; }; rq.onerror = rej; }), files['sample1.docx']);
+  await page.goto('about:blank'); await page.goto(baseURL);
+  await page.locator('.recov-row, [class*="recov"]').getByRole('button', { name: /Mở|Phục hồi/ }).first().click();
+  await page.waitForSelector(`${host} .lic-bar`); await page.waitForTimeout(500);
+  expect.equal(await page.evaluate(() => new Promise((res) => { const rq = indexedDB.open('poffice', 1); rq.onsuccess = () => { const g = rq.result.transaction('recovery').objectStore('recovery').get('cu:1'); g.onsuccess = () => { rq.result.close(); res(!!g.result); }; }; })), true);
 };

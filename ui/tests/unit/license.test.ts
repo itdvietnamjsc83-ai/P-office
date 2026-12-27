@@ -44,7 +44,7 @@ describe('giấy phép', () => {
     server(403, { error: 'revoked' }); await m.recheck(); expect(m.viewOnly()).toBe(true);
     expect(m.whyLocked(shell as never)).toContain('thu hồi');
   });
-  it('tới hạn 7 ngày thì tự hỏi lại khi khởi động', async () => {
+  it('tới hạn hỏi lại thì tự hỏi lại khi khởi động', async () => {
     server(200, { token: 'moi.ky', devices: 1, maxDevices: 2 }); await boot({ ...good, stale: true });
     await vi.waitFor(() => expect(cmd).toHaveBeenCalledWith('license_install', { token: 'moi.ky' }));
   });

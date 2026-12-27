@@ -1,13 +1,14 @@
 /* Máy chủ cấp phép P.Office (Cloudflare Worker + D1).
    - POST /api/activate {code, device, deviceName, platform, version} → {token, …}
    - POST /api/refresh  {token, device, version}                      → {token, …}
+   - GET /api/key → khóa công khai của máy chủ
    - /admin: trang quản lý mã (mật khẩu ADMIN_PASSWORD).
    Giấy phép = base64url(JSON) + "." + base64url(chữ ký Ed25519 của phần trước dấu chấm). */
 import { ADMIN_HTML, ADMIN_JS } from './admin.js';
 
 const DAY = 86400;
-/** hỏi lại máy chủ mỗi 7 ngày; ngoại tuyến tối đa 14 ngày */
-const CHECK = 7 * DAY, OFFLINE = 14 * DAY;
+/** hỏi lại máy chủ mỗi ngày (thu hồi có hiệu lực trong một ngày khi máy có mạng); ngoại tuyến tối đa 14 ngày */
+const CHECK = DAY, OFFLINE = 14 * DAY;
 const DEFAULT_DAYS = 30, DEFAULT_DEVICES = 2;
 const SESSION = 8 * 3600;
 const FAIL_WINDOW = 900, FAIL_MAX = 10;
@@ -42,6 +43,8 @@ async function verifyKey(env) {
   const { kty, crv, x } = await crypto.subtle.exportKey('jwk', await signingKey(env));
   return crypto.subtle.importKey('jwk', { kty, crv, x }, 'Ed25519', false, ['verify']);
 }
+/** khóa công khai (base64) để đưa vào ui/src-tauri/license.conf */
+const publicKey = async (env) => btoa(String.fromCharCode(...unb64((await crypto.subtle.exportKey('jwk', await signingKey(env))).x)));
 async function issue(env, lic, device) {
   const t = now();
   const payload = { v: 1, lic: lic.id, name: lic.name, dev: device, iat: t, exp: lic.expires, chk: CHECK, off: OFFLINE };
@@ -173,6 +176,7 @@ export default {
         if (path === '/api/refresh') return json(await refresh(env, await body(req)), 200, CORS);
         if (path.startsWith('/admin/api/')) return await admin(env, path.slice(11), req, ip);
       }
+      if (req.method === 'GET' && path === '/api/key') return json({ key: await publicKey(env) }, 200, CORS);
       if (req.method === 'GET' && path === '/admin') return new Response(ADMIN_HTML, { headers: { ...PAGE, 'content-type': 'text/html; charset=utf-8' } });
       if (req.method === 'GET' && path === '/admin/app.js') return new Response(ADMIN_JS, { headers: { ...PAGE, 'content-type': 'text/javascript; charset=utf-8' } });
       return json({ error: 'not_found' }, 404, api ? CORS : {});
