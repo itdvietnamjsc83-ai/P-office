@@ -300,6 +300,16 @@ export function trackSplit(before: { block: HTMLElement | null; prev: Element | 
 export const trackHtml = (html: string, root: HTMLElement, w: Who, mark?: boolean): boolean => putHtml(html, root, w, mark);
 /** Dán không theo dõi thay đổi, cùng cách nối hai nửa đoạn. mark = phần chép gồm cả dấu đoạn cuối (không thì chữ sau con trỏ nối tiếp khối cuối) */
 export const plainHtml = (html: string, root: HTMLElement, mark: boolean): boolean => putHtml(html, root, null, mark);
+const APPLE = typeof navigator !== 'undefined' && /Apple/.test(navigator.vendor ?? '');
+/** Lệnh insertHTML của trình duyệt. WebKit (bản Mac) nhét thêm phông, cỡ chữ của đoạn vào phần chèn, nuốt dấu cách cuối đoạn và có lúc
+    không chèn gì (sau dấu trang, nhiều ảnh liền nhau, bảng vào đoạn trống) → trên Mac chèn thẳng vào tài liệu */
+export function insertHtmlCmd(html: string): boolean {
+  if (APPLE) {
+    const root = up(window.getSelection()?.anchorNode ?? null)?.closest<HTMLElement>('[contenteditable="true"]');
+    if (root && plainHtml(html, root, false)) { root.dispatchEvent(new InputEvent('input', { bubbles: true })); return true; }
+  }
+  return document.execCommand('insertHTML', false, html);
+}
 function putHtml(html: string, root: HTMLElement, w: Who | null, mark?: boolean): boolean {
   const s = window.getSelection(); if (!s?.rangeCount) return false;
   if (!s.isCollapsed) { if (w) trackDelete(s.getRangeAt(0), root, w, false); else if (!plainDelete(s.getRangeAt(0), root)) s.getRangeAt(0).deleteContents(); }
