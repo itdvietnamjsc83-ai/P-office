@@ -8,7 +8,7 @@ export type RevItem = { el: HTMLElement; pm: boolean; k?: 'fc' | 'pf' | 'row' };
 
 const BLK = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
 const isBlk = (e: Element | null): e is HTMLElement => !!e && e.matches(BLK);
-const NESTED = /^(UL|OL|TABLE|P|DIV|H[1-6]|BLOCKQUOTE|PRE)$/;
+const NESTED = /^(UL|OL|TABLE|P|DIV|H[1-6]|BLOCKQUOTE|PRE|HR)$/;
 /** đối tượng tính như một ký tự */
 const ATOM = 'img, svg, canvas, sup.fnref, .eq, .fld, .kobj, .chart, .shape, .wsh, .tabst, br, [contenteditable="false"]';
 const isGap = (n: Node) => n.nodeType === 1 && (n as Element).matches('.pg-gap, a.bm, .hpm');
@@ -304,9 +304,13 @@ const APPLE = typeof navigator !== 'undefined' && /Apple/.test(navigator.vendor 
 /** Lệnh insertHTML của trình duyệt. WebKit (bản Mac) nhét thêm phông, cỡ chữ của đoạn vào phần chèn, nuốt dấu cách cuối đoạn và có lúc
     không chèn gì (sau dấu trang, nhiều ảnh liền nhau, bảng vào đoạn trống) → trên Mac chèn thẳng vào tài liệu */
 export function insertHtmlCmd(html: string): boolean {
-  if (APPLE) {
+  if (APPLE && window.getSelection()?.rangeCount) {
     const root = up(window.getSelection()?.anchorNode ?? null)?.closest<HTMLElement>('[contenteditable="true"]');
-    if (root && plainHtml(html, root, false)) { root.dispatchEvent(new InputEvent('input', { bubbles: true })); return true; }
+    // khối (bảng, mục lục…) chèn khi sau con trỏ còn chữ: phần chữ đó vẫn là đoạn riêng, giữ nguyên kiểu (đề mục không bị nhập vào đoạn trống đi kèm khối)
+    const cur = blockOf(window.getSelection()!.anchorNode), rest = document.createRange(), sr = window.getSelection()!.getRangeAt(0);
+    if (cur?.contains(sr.endContainer)) { rest.setStart(sr.endContainer, sr.endOffset); rest.setEnd(cur, cur.childNodes.length); }
+    const m = realText(rest.toString()) ? /^([^]*<\/(?:table|div)>|<hr[^>]*>)<p><br><\/p>$/i.exec(html) : null;
+    if (root && (m ? plainHtml(m[1], root, true) : plainHtml(html, root, false))) { root.dispatchEvent(new InputEvent('input', { bubbles: true })); return true; }
   }
   return document.execCommand('insertHTML', false, html);
 }
