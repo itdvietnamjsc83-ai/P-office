@@ -4534,7 +4534,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     (mir as HTMLElement & { __io?: IntersectionObserver }).__io = io;
   };
   buildMirRef.current = buildMirror;
-  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); if (mirN <= 1 && hasMarks()) repaintMarks(); }, [mirN, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); if (mirN <= 1 && hasMarks()) repaintMarks(); }, [mirN > 1, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
   const onMirrorClick = (e: React.MouseEvent) => {
     const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as MirCell | null;
     if (!c) return;
@@ -6480,14 +6480,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => cancelAnimationFrame(id);
   }, [view, readWide, read.col, read.gap, scH, zoom, loading, docActive]); // eslint-disable-line react-hooks/exhaustive-deps
   const docVars = {
-    '--readw': read.W + 'px', '--readc': read.col + 'px', '--readg': read.gap.toFixed(3) + 'px', '--rz': read.z.toFixed(4),
+    // biến đổi theo mức thu phóng chỉ đặt ở chế độ dùng tới: đổi một biến trên .doc là trình duyệt tính lại kiểu của cả tài liệu (Mac: 1 giây mỗi nấc ở tệp 176 trang)
+    ...(view === 'read' ? { '--readw': read.W + 'px', '--readc': read.col + 'px', '--readg': read.gap.toFixed(3) + 'px', '--rz': read.z.toFixed(4),
+      '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px' } : {}),
     ...(jws ? { '--jws': jws } : {}),
     ...(jws && feLay ? { '--jfe': '1' } : {}),
     '--dtab': (defTab / 15).toFixed(3) + 'px',
     /* Bố cục web: trang rộng theo khung nhìn; Chế độ đọc: trang cao ít nhất bằng khung nhìn (như Word) – tính bằng px theo mức thu phóng
        vì .doc phóng bằng transform và co theo nội dung (phần trăm bề rộng ra 0) */
-    '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px',
-    '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px',
+    ...(view === 'web' ? { '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px' } : {}),
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
     ...(zoom !== 100 || HI_ZOOM > 1 ? { transform: `scale(${zoom / 100 / HI_ZOOM})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),

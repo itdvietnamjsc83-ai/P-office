@@ -3,8 +3,8 @@ const { join } = require('node:path'); const { execFileSync, spawn, execSync } =
 const W = require('./lib/wedit.cjs');
 module.exports = async ({ browser, baseURL, out, fixtures }) => {
   const f = join(out, 'mp-diag.docx'); execFileSync('python3', ['-I', join(fixtures, 'make_orient_sections.py'), f], { timeout: 300000 });
-  const mem = () => { try { return execSync("ps -axo pid,rss,comm | grep -i 'WebKit' | grep -v grep | awk '{n=split($3,a,\"/\"); printf \"%s:%d \", a[n], $2/1024}'; sysctl -n vm.swapusage 2>/dev/null").toString().trim(); } catch { return ''; } };
-  const V = { goc: '', anLuoi: '.mp-mirror{visibility:hidden!important}', boThuoc: '.ruler{display:none!important}', boMo: '.writer-scroll *{opacity:1!important}', boBong: '.writer-scroll *{box-shadow:none!important}', anGoc: '.mp-wrap.mirrored{display:none!important}' };
+  const mem = () => { try { return execSync("ioclasscount IOSurface 2>/dev/null | tr '\\n' ' '; ps -axo pid,rss,comm | grep -i 'WebKit' | grep -v grep | awk '{n=split($3,a,\"/\"); printf \"%s:%d \", a[n], $2/1024}'; sysctl -n vm.swapusage 2>/dev/null").toString().trim(); } catch { return ''; } };
+  const V = { goc: '', anTrong: '.mp-cell > *{visibility:hidden!important}', chuTrong: '.mp-cell *{color:transparent!important}', boAnh: '.mp-cell :is(img,svg,canvas){display:none!important}', boBang: '.mp-cell table{display:none!important}', boMang: '.mp-cell .bounds,.mp-cell .toc-fr,.mp-cell .pg-ovl{display:none!important}', clip: '.mp-cell{overflow:clip!important;contain:paint}', boOverflow: '.mp-cell, .mp-cell *{overflow:visible!important}', phang: '.mp-cell *{position:static!important;translate:none!important;transform:none!important}', boVien: '.mp-cell *{border-color:transparent!important;background:none!important}' };
   for (const [name, css] of Object.entries(V)) {
     const ctx = await browser.newContext({ viewport: { width: 1800, height: 1000 } }), page = await ctx.newPage();
     try {
@@ -13,7 +13,7 @@ module.exports = async ({ browser, baseURL, out, fixtures }) => {
       const b = await (await page.$('.doc-host:not([hidden]) .writer-scroll')).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await page.keyboard.down('Control'); let smp = [];
       for (let i = 0; i < 9; i++) {
-        if (name === 'goc' && i === 6 && process.platform === 'darwin') for (const p of execSync("ps -axo pid,comm | grep -iE 'WebContent|WebKit.GPU' | grep -v grep | awk '{print $1}'").toString().trim().split('\n')) smp.push([p, spawn('sample', [p, '12', '5', '-file', join(out, `s${p}.txt`)], { stdio: 'ignore' })]);
+        if (false && process.platform === 'darwin') for (const p of execSync("ps -axo pid,comm | grep -iE 'WebContent|WebKit.GPU' | grep -v grep | awk '{print $1}'").toString().trim().split('\n')) smp.push([p, spawn('sample', [p, '12', '5', '-file', join(out, `s${p}.txt`)], { stdio: 'ignore' })]);
         const t0 = Date.now(); await page.mouse.wheel(0, 120); const fr = await frames(); console.log(`  [${name}] nấc ${i + 1}: ${Date.now() - t0} ms khung ${fr.join('/')} ${await page.$eval('.doc-host:not([hidden]) .doc', (d) => getComputedStyle(d).transform)} | ${mem()}`);
       }
       await page.keyboard.up('Control');
