@@ -79,10 +79,12 @@ export const blockOf = (el: Element | null): HTMLElement | null => {
 };
 
 /** Vùng chọn phủ trọn phần chữ của đoạn (Word: chọn cả dấu đoạn → chép cả định dạng đoạn). */
+let bound: Range | undefined; // dùng chung một Range (xem runstyle.ts: nhiều Range còn sống làm mọi lần sửa sau đó chậm đi)
 export function coversBlock(r: Range, blk: HTMLElement): boolean {
   const own = Array.from(blk.childNodes).filter((x) => !isList(x as Element));
   if (!own.length) return true;
-  const br = document.createRange(); br.setStartBefore(own[0]); br.setEndAfter(own[own.length - 1]);
+  const br = (bound ??= document.createRange()); br.setStartBefore(own[0]); br.setEndAfter(own[own.length - 1]);
+  if (r.compareBoundaryPoints(Range.START_TO_START, br) <= 0 && r.compareBoundaryPoints(Range.END_TO_END, br) >= 0) return true;
   const ir = br.cloneRange();
   if (r.compareBoundaryPoints(Range.START_TO_START, br) > 0) ir.setStart(r.startContainer, r.startOffset);
   if (r.compareBoundaryPoints(Range.END_TO_END, br) < 0) ir.setEnd(r.endContainer, r.endOffset);

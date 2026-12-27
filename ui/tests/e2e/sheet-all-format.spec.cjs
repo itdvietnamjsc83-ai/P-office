@@ -13,7 +13,7 @@ for r in range(1,${N}+1):
 s['A1'].font=Font(bold=True,color='FFFF0000'); s['A1'].fill=PatternFill('solid',fgColor='FFFFFF00')
 w.save(sys.argv[1])`, f]);
   await page.addInitScript(() => {
-    document.addEventListener('copy', (e) => { const s = e.clipboardData.setData.bind(e.clipboardData), d = {}; e.clipboardData.setData = (k, v) => { d[k] = v; window.__clipD = d; return s(k, v); }; }, true);
+const s = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (k, v) { (window.__clipD ??= {})[k] = v; return s.call(this, k, v); }; // Safari trả đối tượng clipboardData mới mỗi lần đọc nên gắn ở lớp gốc
   });
   await page.goto(baseURL);
   const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]);

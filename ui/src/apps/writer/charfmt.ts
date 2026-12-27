@@ -49,10 +49,10 @@ export function caretIn(els: HTMLElement[], k: number) {
   }
 }
 /** Đặt hoặc bỏ một thuộc tính CSS sao cho giá trị tính ra bằng want, để lại ít định dạng trực tiếp nhất */
-export function setCss(el: HTMLElement, prop: string, want: string, read: (cs: CSSStyleDeclaration) => string = (cs) => cs.getPropertyValue(prop)) {
-  el.style.removeProperty(prop);
-  if (read(getComputedStyle(el)) !== want) el.style.setProperty(prop, want);
-  if (!el.getAttribute('style')) el.removeAttribute('style');
+export function setCss(els: HTMLElement[], prop: string, want: string, read: (cs: CSSStyleDeclaration) => string = (cs) => cs.getPropertyValue(prop)) {
+  els.forEach((el) => el.style.removeProperty(prop));
+  const need = els.map((el) => read(getComputedStyle(el)) !== want); // đọc hết rồi mới ghi (xem shiftIndents)
+  els.forEach((el, i) => { if (need[i]) el.style.setProperty(prop, want); if (!el.getAttribute('style')) el.removeAttribute('style'); });
 }
 /** Chữ có gạch chân (tính cả thẻ u/kiểu của phần tử bao ngoài trong cùng đoạn) */
 export function underlineOf(el: HTMLElement): { on: boolean; style: string; words: boolean } {
@@ -123,24 +123,24 @@ export const TAB_CM = 1.27;
 const STEP = TAB_CM * 10 * MM;
 const cm = (px: number) => `${(Math.round((px / (10 * MM)) * 100) / 100)}cm`;
 /** Tăng/Giảm thụt lề (Ctrl+M / Ctrl+Shift+M): lề trái tới điểm dừng tab kế tiếp/trước đó */
-export function shiftIndent(b: HTMLElement, dir: 1 | -1) {
-  const cs = getComputedStyle(b);
-  const left = (parseFloat(cs.marginLeft) || 0) + borderOut(b, 'left');
-  const e = 0.5;
-  const next = dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP);
-  b.style.marginLeft = next ? cm(next) : '0'; if (borderOut(b, 'left')) setIndent(b, 'left', next);
+/* đọc số đo của mọi đoạn trước rồi mới ghi – đọc, ghi xen kẽ thì trình duyệt tính lại kiểu cả tài liệu cho từng đoạn (chọn cả tệp 260 trang trên Safari: 80 giây) */
+export function shiftIndents(bs: HTMLElement[], dir: 1 | -1) {
+  const e = 0.5, plan = bs.map((b) => {
+    const out = borderOut(b, 'left'), left = (parseFloat(getComputedStyle(b).marginLeft) || 0) + out;
+    return { out, next: dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP) };
+  });
+  bs.forEach((b, i) => { const { out, next } = plan[i]; b.style.marginLeft = next ? cm(next) : '0'; if (out) setIndent(b, 'left', next); });
 }
 /** Thụt treo (Ctrl+T / Ctrl+Shift+T): lề trái tới điểm dừng tab kế tiếp/trước đó, dòng đầu giữ nguyên chỗ */
-export function shiftHanging(b: HTMLElement, dir: 1 | -1) {
-  const cs = getComputedStyle(b);
-  const left = (parseFloat(cs.marginLeft) || 0) + borderOut(b, 'left'), first = parseFloat(cs.textIndent) || 0;
-  const firstPos = left + first;
-  const e = 0.5;
-  let next = dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP);
-  if (dir < 0 && next < firstPos) next = firstPos; // bỏ hết thụt treo thì về chỗ dòng đầu
-  b.style.marginLeft = next ? cm(next) : '0'; if (borderOut(b, 'left')) setIndent(b, 'left', next);
-  const ti = firstPos - next;
-  b.style.textIndent = Math.abs(ti) < 0.5 ? '' : cm(ti);
+export function shiftHanging(bs: HTMLElement[], dir: 1 | -1) {
+  const e = 0.5, plan = bs.map((b) => {
+    const cs = getComputedStyle(b), out = borderOut(b, 'left'), left = (parseFloat(cs.marginLeft) || 0) + out, first = parseFloat(cs.textIndent) || 0;
+    const firstPos = left + first;
+    let next = dir > 0 ? (Math.floor((left + e) / STEP) + 1) * STEP : Math.max(0, (Math.ceil((left - e) / STEP) - 1) * STEP);
+    if (dir < 0 && next < firstPos) next = firstPos; // bỏ hết thụt treo thì về chỗ dòng đầu
+    return { out, next, ti: firstPos - next };
+  });
+  bs.forEach((b, i) => { const { out, next, ti } = plan[i]; b.style.marginLeft = next ? cm(next) : '0'; if (out) setIndent(b, 'left', next); b.style.textIndent = Math.abs(ti) < 0.5 ? '' : cm(ti); });
 }
 
 /** Ctrl+Q: bỏ định dạng đoạn trực tiếp, đoạn trở về theo kiểu của nó */

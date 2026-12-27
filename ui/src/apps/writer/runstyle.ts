@@ -34,8 +34,8 @@ function splitEdges(r: Range): Range {
   return out;
 }
 
-/** Các nút chữ nằm trọn trong vùng chọn (bỏ chữ trong đối tượng, ô soạn thảo lồng như hộp văn bản, khoảng trắng giữa hàng/ô bảng) */
-export function textNodesIn(r: Range, host: HTMLElement): Text[] {
+/** Các nút chữ nằm trọn trong vùng chọn; partly: cả nút chỉ được chọn một phần – để XEM vùng đã đậm, đã gạch chân… hết chưa (bỏ chữ trong đối tượng, ô soạn thảo lồng như hộp văn bản, khoảng trắng giữa hàng/ô bảng) */
+export function textNodesIn(r: Range, host: HTMLElement, partly = false): Text[] {
   const anc = r.commonAncestorContainer;
   const root = anc.nodeType === 3 ? anc.parentNode! : anc;
   const out: Text[] = [];
@@ -58,7 +58,7 @@ export function textNodesIn(r: Range, host: HTMLElement): Text[] {
     if (!t.length) continue;
     const par = t.parentElement;
     if (!par || STRUCT.has(par.tagName) || (!INLINE.has(par.tagName) && !/\S|\u00a0/.test(t.data) && par.tagName !== 'P' && !/^H\d$/.test(par.tagName))) continue;
-    if (!r.isPointInRange(t, 0) || !r.isPointInRange(t, t.length)) continue;
+    if (partly ? r.comparePoint(t, 0) > 0 || r.comparePoint(t, t.length) < 0 : !r.isPointInRange(t, 0) || !r.isPointInRange(t, t.length)) continue;
     if (r.startContainer === t && r.startOffset >= t.length) continue;
     if (r.endContainer === t && r.endOffset === 0) continue;
     out.push(t);
@@ -141,7 +141,7 @@ export function styleRange(range: Range, css: Record<string, string | undefined>
 export function allHave(range: Range, test: (cs: CSSStyleDeclaration) => boolean): boolean {
   const host = hostOf(range.commonAncestorContainer) ?? hostOf(range.startContainer);
   if (!host) return false;
-  const texts = textNodesIn(range, host).filter((t) => /\S/.test(t.data));
+  const texts = textNodesIn(range, host, true).filter((t) => /\S/.test(t.data));
   if (!texts.length) return false;
   const memo = new Map<Element, boolean>();
   return texts.every((t) => { const p = t.parentElement!; let v = memo.get(p); if (v === undefined) { v = test(getComputedStyle(p)); memo.set(p, v); } return v; });
@@ -173,4 +173,197 @@ export function toggleRange(range: Range, kind: 'bold' | 'italic', to?: boolean)
     res.targets = res.targets.filter((t) => t.isConnected);
   }
   return res;
+}
+
+/* ---------- Gạch chân, gạch ngang, chỉ số trên/dưới, Xóa định dạng ----------
+   27/12/2026 (W129): chọn cả tài liệu 260 trang rồi Xóa định dạng bằng execCommand mất 5–6 phút, Gạch chân 50 giây. Ở đây tách các thẻ
+   nội dòng ở hai đầu vùng chọn trước, sau đó mỗi thẻ hoặc nằm trọn trong vùng chọn hoặc nằm ngoài, chỉ phải duyệt một lượt. */
+
+const fixed = (el: Element) => !INLINE.has(el.tagName) || el.matches(OBJ) || el.hasAttribute('data-b') || el.getAttribute('contenteditable') === 'false' || el.matches('span.jbk, .fnref');
+/** Tách các thẻ nội dòng bao quanh nút chữ t ở ngay trước (hoặc ngay sau) nút đó, tới thẻ đoạn */
+function splitChain(t: Text, side: 'before' | 'after') {
+  const near = (n: Node) => (side === 'before' ? n.previousSibling : n.nextSibling);
+  let n: Node = t;
+  for (let par = n.parentElement; par && !fixed(par); par = n.parentElement) {
+    if (near(n)) {
+      const twin = par.cloneNode(false) as HTMLElement; twin.removeAttribute('id');
+      while (near(n)) { if (side === 'before') twin.insertBefore(n.previousSibling!, twin.firstChild); else twin.appendChild(n.nextSibling!); }
+      if (side === 'before') par.before(twin); else par.after(twin);
+    }
+    n = par;
+  }
+}
+type Cut = { texts: Text[]; inl: HTMLElement[]; host: HTMLElement };
+/** nút chữ trong vùng chọn và mọi thẻ nội dòng nằm trọn trong đó (thẻ ngoài đứng trước thẻ trong) */
+function cutOut(range: Range): Cut | null {
+  const host = hostOf(range.commonAncestorContainer) ?? hostOf(range.startContainer);
+  if (!host || range.collapsed) return null;
+  const texts = textNodesIn(splitEdges(range), host).filter((t) => !t.parentElement?.closest('.fnref'));
+  if (!texts.length) return null;
+  splitChain(texts[0], 'before'); splitChain(texts[texts.length - 1], 'after');
+  const seen = new Set<Element>(), inl: HTMLElement[] = [];
+  for (const t of texts) {
+    const up: HTMLElement[] = [];
+    for (let e = t.parentElement; e && e !== host && INLINE.has(e.tagName) && !seen.has(e); e = e.parentElement) { seen.add(e); up.push(e); }
+    for (let i = up.length - 1; i >= 0; i--) inl.push(up[i]);
+  }
+  return { texts, inl, host };
+}
+const doneCut = (c: Cut, targets: HTMLElement[]): StyleResult => {
+  const first = c.texts[0], last = c.texts[c.texts.length - 1];
+  if (!first.isConnected || !last.isConnected) return { targets, range: null };
+  const out = document.createRange(); out.setStart(first, 0); out.setEnd(last, last.length);
+  return { targets, range: out };
+};
+/** bỏ thẻ định dạng (u, sup…); thẻ còn mang thuộc tính khác thì đổi thành span */
+const plainTag = (el: HTMLElement): HTMLElement | null => {
+  if (!el.attributes.length) { unwrap(el); return null; }
+  const sp = document.createElement('span');
+  for (const a of Array.from(el.attributes)) sp.setAttribute(a.name, a.value);
+  while (el.firstChild) sp.appendChild(el.firstChild);
+  el.replaceWith(sp); return sp;
+};
+const tidy = (el: HTMLElement) => { if (!el.getAttribute('style')) el.removeAttribute('style'); if (!el.className) el.removeAttribute('class'); if (el.tagName === 'SPAN' && !el.attributes.length && el.isConnected) unwrap(el); };
+/** thẻ bọc sát nút chữ: dùng lại span chỉ chứa đúng nút chữ đó, không có thì tạo mới */
+const wrapOf = (t: Text): HTMLElement => {
+  const par = t.parentElement!;
+  if (par.tagName === 'SPAN' && par.childNodes.length === 1 && !fixed(par)) return par;
+  const sp = document.createElement('span'); t.before(sp); sp.appendChild(t); return sp;
+};
+
+export type DecoKind = 'underline' | 'line-through';
+const DECO_TAG: Record<DecoKind, string> = { underline: 'U', 'line-through': 'S,STRIKE' };
+/** chữ có gạch chân/gạch ngang hay không, tính cả thẻ bao ngoài tới thẻ đoạn (đường gạch không thừa kế qua kiểu tính sẵn) */
+const decoTest = (kind: DecoKind) => {
+  const memo = new Map<Element, boolean>();
+  const has = (e: Element): boolean => {
+    let v = memo.get(e);
+    if (v === undefined) { v = getComputedStyle(e).textDecorationLine.includes(kind) || (INLINE.has(e.tagName) && !!e.parentElement && has(e.parentElement)); memo.set(e, v); }
+    return v;
+  };
+  return has;
+};
+export const rangeHasDeco = (range: Range, kind: DecoKind): boolean => {
+  const host = hostOf(range.commonAncestorContainer) ?? hostOf(range.startContainer); if (!host) return false;
+  const texts = textNodesIn(range, host, true).filter((t) => /\S/.test(t.data)); if (!texts.length) return false;
+  const has = decoTest(kind); return texts.every((t) => has(t.parentElement!));
+};
+/** Gạch chân / Gạch ngang như Word: chưa gạch hết → gạch cả vùng; đã gạch hết → bỏ. Mỗi khúc chữ mang đường gạch riêng để đường gạch theo màu, cỡ của khúc đó */
+export function toggleDeco(range: Range, kind: DecoKind, to?: boolean): StyleResult {
+  const on = to ?? !rangeHasDeco(range, kind);
+  const c = cutOut(range); if (!c) return { targets: [], range: null };
+  const other = kind === 'underline' ? 'line-through' : 'underline', targets: HTMLElement[] = [];
+  if (on) {
+    const has = decoTest(kind);
+    const need = c.texts.filter((t) => !has(t.parentElement!)), both = decoTest(other), was = need.map((t) => both(t.parentElement!));
+    need.forEach((t, i) => { const el = wrapOf(t); el.style.textDecorationLine = was[i] ? 'underline line-through' : kind; targets.push(el); });
+    return doneCut(c, targets);
+  }
+  const left: HTMLElement[] = [];
+  for (const el of c.inl) {
+    if (el.matches('.fnref')) continue;
+    if (kind === 'underline') el.classList.remove('ulw');
+    const l = el.style.textDecorationLine;
+    if (l.includes(kind)) {
+      const keep = l.includes(other);
+      el.style.removeProperty('text-decoration'); // gỡ cả kiểu nét, độ dày
+      if (keep) el.style.textDecorationLine = other;
+    }
+    if (DECO_TAG[kind].split(',').includes(el.tagName)) { const p = plainTag(el); if (p) left.push(p); } else left.push(el);
+  }
+  // đường gạch do kiểu ký tự hoặc liên kết: ghi rõ là không gạch
+  const still = left.map((el) => { const l = getComputedStyle(el).textDecorationLine; return l.includes(kind) ? (l.includes(other) ? other : 'none') : ''; });
+  left.forEach((el, i) => { if (still[i]) el.style.textDecorationLine = still[i]; tidy(el); if (el.isConnected) targets.push(el); });
+  return doneCut(c, targets);
+}
+
+const isScript = (e: Element, k: 'sub' | 'super') => e.matches(k === 'sub' ? 'sub' : 'sup') || (e as HTMLElement).style.verticalAlign === k;
+const scriptTest = (k: 'sub' | 'super') => {
+  const has = (e: Element | null): boolean => { for (; e && INLINE.has(e.tagName); e = e.parentElement) { if (isScript(e, k)) return true; if ((e as HTMLElement).style.verticalAlign || e.matches('sub, sup')) return false; } return false; };
+  return (t: Text) => has(t.parentElement);
+};
+export const rangeHasScript = (range: Range, k: 'sub' | 'super'): boolean => {
+  const host = hostOf(range.commonAncestorContainer) ?? hostOf(range.startContainer); if (!host) return false;
+  const texts = textNodesIn(range, host, true).filter((t) => /\S/.test(t.data)); return !!texts.length && texts.every(scriptTest(k));
+};
+/** Chỉ số trên/dưới: thẻ sup/sub bọc sát nút chữ (cỡ chỉ số tính theo cỡ của khúc chữ đó, như lúc đọc tệp Word) */
+export function toggleScript(range: Range, k: 'sub' | 'super', to?: boolean): StyleResult {
+  const on = to ?? !rangeHasScript(range, k);
+  const c = cutOut(range); if (!c) return { targets: [], range: null };
+  for (const el of c.inl) {
+    if (el.matches('.fnref')) continue;
+    if (/^(sub|super|baseline)$/.test(el.style.verticalAlign)) el.style.removeProperty('vertical-align');
+    if (el.matches('sub, sup')) { const p = plainTag(el); if (p) tidy(p); } else tidy(el);
+  }
+  const targets: HTMLElement[] = [];
+  if (on) for (const t of c.texts) { const el = document.createElement(k === 'sub' ? 'sub' : 'sup'); t.before(el); el.appendChild(t); targets.push(el); }
+  return doneCut(c, targets);
+}
+
+/** thuộc tính định dạng ký tự mà Xóa định dạng gỡ khỏi chữ */
+const CHAR_PROPS = ['font', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant', 'font-stretch', 'font-kerning', 'text-decoration', 'color', 'background', 'background-color', 'vertical-align', 'letter-spacing', 'text-transform', 'text-shadow', '-webkit-text-stroke', '-webkit-text-fill-color'];
+const FMT_TAG = 'b, strong, i, em, u, s, strike, sub, sup, font, small, big, mark, code, kbd, samp, var, cite, dfn, q';
+/** Xóa định dạng ký tự đặt trực tiếp: chữ trở về theo kiểu của đoạn. Liên kết, trường, chữ theo dõi thay đổi giữ nguyên */
+export function clearRange(range: Range): StyleResult {
+  const c = cutOut(range); if (!c) return { targets: [], range: null };
+  // thẻ đoạn cũng mang cỡ, phông (docx-read đặt theo chữ nhỏ nhất của đoạn): đoạn chọn trọn thì gỡ; chọn một phần thì chữ được chọn ghi rõ cỡ, phông của kiểu
+  const blocks = new Map<HTMLElement, Text[]>();
+  for (const t of c.texts) { let b = t.parentElement; while (b && INLINE.has(b.tagName)) b = b.parentElement; if (b && b !== c.host) { const l = blocks.get(b); if (l) l.push(t); else blocks.set(b, [t]); } }
+  for (const el of c.inl) {
+    if (el.matches('.fnref, .jbk')) continue;
+    el.classList.remove('hid', 'ulw'); delete el.dataset.cs;
+    for (const p of CHAR_PROPS) el.style.removeProperty(p);
+    if (el.matches(FMT_TAG)) { for (const a of ['face', 'size', 'color']) el.removeAttribute(a); if (!el.getAttribute('style')) el.removeAttribute('style'); if (!el.className) el.removeAttribute('class'); const p = plainTag(el); if (p) tidy(p); } else tidy(el);
+  }
+  const own = Array.from(blocks).filter(([b]) => !b.matches('td, th') && CHAR_PROPS.some((p) => b.style.getPropertyValue(p)));
+  const part: [HTMLElement, Text[], string][] = [];
+  for (const [b, ts] of own) {
+    const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let rest = false; const mine = new Set(ts);
+    if (b === own[0][0] || b === own[own.length - 1][0]) for (let n = tw.nextNode() as Text | null; n && !rest; n = tw.nextNode() as Text | null) if (/\S/.test(n.data) && !mine.has(n) && !n.parentElement?.closest(OBJ)) rest = true;
+    if (rest) part.push([b, ts, b.getAttribute('style') ?? '']);
+    for (const p of CHAR_PROPS) if (p !== 'background' && p !== 'background-color' && p !== 'vertical-align') b.style.removeProperty(p);
+    if (!b.getAttribute('style')) b.removeAttribute('style');
+  }
+  const targets: HTMLElement[] = [];
+  for (const [b, ts, st] of part) {
+    const cs = getComputedStyle(b), want = [cs.fontFamily, cs.fontSize, cs.fontWeight, cs.fontStyle, cs.color];
+    b.setAttribute('style', st);
+    const now = getComputedStyle(b), diff = ([['font-family', now.fontFamily], ['font-size', now.fontSize], ['font-weight', now.fontWeight], ['font-style', now.fontStyle], ['color', now.color]] as const).map(([k, v], i) => [k, v, want[i]] as const).filter(([, v, w]) => v !== w);
+    if (diff.length) for (const t of ts) { const el = wrapOf(t); for (const [k, , w] of diff) el.style.setProperty(k, k === 'font-size' ? Math.round(parseFloat(w) * 7.5) / 10 + 'pt' : w); targets.push(el); }
+  }
+  return doneCut(c, targets);
+}
+
+export type SelState = { b: boolean; i: boolean; u: boolean; s: boolean; sub: boolean; sup: boolean; ul: boolean; ol: boolean; align: string };
+/** Trạng thái nút B, I, U, căn lề, danh sách… của vùng chọn trải nhiều khối: nút sáng khi CẢ vùng có định dạng đó. Dừng ngay khi mọi mục đã
+    khác nhau nên chọn cả tài liệu cũng chỉ xem vài chục nút; queryCommandState của trình duyệt duyệt cả vùng cho từng nút (260 trang: 1 giây mỗi lệnh) */
+export function selState(r: Range, host: HTMLElement): SelState | null {
+  const after = (n: Node): Node | null => { for (let x: Node | null = n; x && x !== host; x = x.parentNode) if (x.nextSibling) return x.nextSibling; return null; };
+  const sc = r.startContainer, ec = r.endContainer;
+  const stop = ec.nodeType === 3 ? (r.endOffset > 0 ? after(ec) : ec) : ec.childNodes[r.endOffset] ?? after(ec);
+  const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let n: Node | null = sc.nodeType === 3 ? sc : sc.childNodes[r.startOffset] ?? after(sc);
+  if (!n || !host.contains(n)) return null;
+  tw.currentNode = n;
+  const memo = new Map<Element, Omit<SelState, 'align'> & { align: string }>();
+  const at = (e: Element): SelState => {
+    let v = memo.get(e); if (v) return v;
+    const cs = getComputedStyle(e), blk = !INLINE.has(e.tagName) || e === host, up = !blk && e.parentElement ? at(e.parentElement) : null;
+    const li = blk ? e.closest('ul, ol, .ed') : null, a = cs.textAlign, d = cs.textDecorationLine, va = cs.verticalAlign, w = parseInt(cs.fontWeight, 10);
+    v = { b: w >= 600, i: cs.fontStyle !== 'normal', u: d.includes('underline') || !!up?.u, s: d.includes('line-through') || !!up?.s, sub: va === 'sub' || (!!up?.sub && va === 'baseline'), sup: va === 'super' || (!!up?.sup && va === 'baseline'),
+      ul: up ? up.ul : li?.tagName === 'UL', ol: up ? up.ol : li?.tagName === 'OL', align: up ? up.align : a === 'start' ? 'left' : a === 'end' ? 'right' : a };
+    memo.set(e, v); return v;
+  };
+  let out: SelState | null = null;
+  while (n && n !== stop) {
+    if (n.nodeType === 1) { if ((n as Element).matches(OBJ)) { n = after(n); if (n) tw.currentNode = n; continue; } } // bỏ qua cả đối tượng
+    else if (/\S/.test((n as Text).data)) {
+      const v = at(n.parentElement!);
+      if (!out) out = { ...v };
+      else { for (const k of ['b', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol'] as const) if (!v[k]) out[k] = false; if (v.align !== out.align) out.align = 'left'; }
+      if (!(out.b || out.i || out.u || out.s || out.sub || out.sup || out.ul || out.ol) && out.align === 'left') break;
+    }
+    n = tw.nextNode();
+  }
+  return out;
 }

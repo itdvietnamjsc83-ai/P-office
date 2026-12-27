@@ -1495,9 +1495,10 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 .ed table[data-cm][data-wdx][style*="--cme"] > tbody > tr > :is(td, th):last-child { padding: var(--cme); }
 /* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; --mr0 = thụt phải của chính đoạn (layout.ts cellRoom) */
 .ed table[style*="--zr"] > tbody > tr > :is(td, th):not([style*="padding"]) > p:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }
-/* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96) */
+/* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96).
+   Không viết bằng :has(~ …): Safari dò lại cả tài liệu mỗi lần thêm/bớt một khối (260 trang: 10 ms một khối, Hoàn tác đứng 7 giây – W129) */
 .ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
-.ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:last-of-type:not(:has(~ :is(table, ul, ol))) { margin-bottom: 0 !important; }
+.ed :is(td, th) > p[data-asp*="a"][style*="14pt"]:nth-last-child(1 of :is(p, table, ul, ol)) { margin-bottom: 0 !important; }
 /* bảng có bề rộng ghi bằng đơn vị dài trong tệp Word (data-wdx): bề rộng của Word tính từ tim viền ngoài này tới tim viền ngoài kia, trình duyệt tính
    cả nửa viền hai bên → các cột hẹp đi tổng cộng 1 px, dòng vừa khít trong ô bị xuống dòng (BCĐXCT trang 48). content-box: không tính viền */
 /* (đổi sang bề rộng theo % thì thôi áp) */

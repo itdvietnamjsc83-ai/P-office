@@ -79,7 +79,7 @@ import { DocHistory, cloneAway } from './writer/history';
 import { busyThen } from './writer/busy';
 import { FindReplaceDialog, clearMarks, lastFind, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
 import { GOTO_KINDS, GOTO_SEL, buildIndex, findAll, gotoTarget, hitRange, type GotoKind } from './writer/find';
-import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndent, typingSpan, underlineOf, wrapText } from './writer/charfmt';
+import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndents, typingSpan, underlineOf, wrapText } from './writer/charfmt';
 import { WatermarkDialog, WmLayer, wmSize } from './writer/watermark-view';
 import { clearDirectFonts, clearDirectSpacing, colorMap, fontPatches, recolor, recolorPatches, spacingPatches, styleSetPatches, type StylePatch } from './writer/design-apply';
 import { newDesign, paletteOf, type DesignState, type DocFont } from './writer/design-state';
@@ -104,7 +104,7 @@ import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, c
 import { CiteEditDialog, PlaceholderDialog, SourceDialog, SourceManager } from './writer/biblio-dialogs';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
 import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, trackRows, plainHtml, insertHtmlCmd, trackSplit, trackText, type RevItem, type Who } from './writer/track';
-import { describePara, describeRun, enlist, fixStrut, outdentLis, trackFormats, unlist } from './writer/fmt-track';
+import { describePara, describeRun, enlist, fixStrut, indentLis, outdentLis, relist, trackFormats, unlist } from './writer/fmt-track';
 import { isSheetHtml } from '../shell/clip-table';
 import { PasteOptions } from './writer/paste-options';
 import { PASTE_MODES, destHtml, keepLooks, looksOf, textLines as textAs, type DocBase, type PasteMode } from './writer/paste-mode';
@@ -119,8 +119,9 @@ import { buildTable, replaceBlocks, tableToText, rememberSep, type Sep } from '.
 import { HF_TOK, MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, hfFields, mergeHf, mergedHtml, mfHtml, mfOfTok, mfTok, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
-import { syncNumMark } from './writer/num-mark';
-import { rangeIs, styleRange, toggleRange, type StyleResult } from './writer/runstyle';
+import { offline } from './writer/offline';
+import { clearNumMark, syncNumMark } from './writer/num-mark';
+import { clearRange, rangeHasDeco, rangeHasScript, rangeIs, selState, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -506,6 +507,8 @@ const scriptTags = (root: Element | null) => root?.querySelectorAll<HTMLElement>
   e.style.verticalAlign = ''; const x = document.createElement(tag); x.append(...Array.from(e.childNodes)); e.append(x);
   if (k && root.contains(k[0]) && root.contains(k[2])) { const n = document.createRange(); try { n.setStart(k[0], k[1]); n.setEnd(k[2], k[3]); s!.removeAllRanges(); s!.addRange(n); } catch { /* giữ con trỏ trình duyệt đặt */ } }
 });
+const DECO_CMD: Record<string, DecoKind> = { underline: 'underline', strikeThrough: 'line-through' };
+const SCRIPT_CMD: Record<string, 'sub' | 'super'> = { subscript: 'sub', superscript: 'super' };
 const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
 
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
@@ -939,6 +942,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [tabsDlg, setTabsDlg] = useState(false);
   const [tocDlg, setTocDlg] = useState<HTMLElement | 'new' | null>(null);
   const [headNum, setHeadNum] = useState<HeadNumSpec | null>(null);
+  const docCss = useMemo(() => numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles), [numFmts, headNum, userStyles]); // tệp nhiều kiểu: dựng lại mỗi lần vẽ mất 70 ms
   /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
   const [compat, setCompat] = useState(15);
   const compatRef = useRef(15); compatRef.current = compat;
@@ -1121,11 +1125,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const el = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) as HTMLElement;
     const cs = getComputedStyle(el);
     const block = el.closest('h1,h2,h3,h4,h5,h6,p,li,td,th')?.tagName.toLowerCase() ?? 'p';
+    const r0 = s.getRangeAt(0), anc = r0.commonAncestorContainer, host = editorOf(anc);
+    const many = !r0.collapsed && host && anc.nodeType === 1 && (anc === host || (anc as Element).matches('table, tbody, tr, ul, ol')) ? selState(r0, host) : null;
     setFmt({
-      b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: document.queryCommandState('underline'),
-      s: document.queryCommandState('strikeThrough'), sub: document.queryCommandState('subscript'), sup: document.queryCommandState('superscript'),
-      ul: document.queryCommandState('insertUnorderedList'), ol: document.queryCommandState('insertOrderedList'),
-      align: document.queryCommandState('justifyCenter') ? 'center' : document.queryCommandState('justifyRight') ? 'right' : document.queryCommandState('justifyFull') ? 'justify' : 'left',
+      ...(many ?? {
+        b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: document.queryCommandState('underline'),
+        s: document.queryCommandState('strikeThrough'), sub: document.queryCommandState('subscript'), sup: document.queryCommandState('superscript'),
+        ul: document.queryCommandState('insertUnorderedList'), ol: document.queryCommandState('insertOrderedList'),
+        align: document.queryCommandState('justifyCenter') ? 'center' : document.queryCommandState('justifyRight') ? 'right' : document.queryCommandState('justifyFull') ? 'justify' : 'left',
+      }),
       font: cs.fontFamily.split(',')[0].replace(/["']/g, ''),
       size: String(Math.round((parseFloat(cs.fontSize) * 72) / 96 * 2) / 2).replace('.', ','),
       ...paraNow(el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote')),
@@ -2521,13 +2529,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (/^justify/.test(cmd)) { wrapBareCells(); alignBlocks(cmd); }
       else {
         // bật/tắt theo CẢ vùng: mọi ô đã có thì bỏ, còn ô nào chưa có thì bật hết
-        const kind = cmd === 'bold' || cmd === 'italic' ? cmd : null;
+        const kind = cmd === 'bold' || cmd === 'italic' ? cmd : null, deco = DECO_CMD[cmd], scr = SCRIPT_CMD[cmd];
         const flag = /^(underline|strikeThrough|subscript|superscript|insertUnorderedList|insertOrderedList)$/.test(cmd);
         let all = true;
-        const state = () => (kind ? rangeIs(window.getSelection()!.getRangeAt(0), kind) : document.queryCommandState(cmd));
+        const state = () => { const r = window.getSelection()!.getRangeAt(0); return kind ? rangeIs(r, kind) : deco ? rangeHasDeco(r, deco) : scr ? rangeHasScript(r, scr) : document.queryCommandState(cmd); };
         if (kind || flag) eachCell(cells, () => { if (!state()) all = false; });
         eachCell(cells, () => {
           if (kind) reselect(toggleRange(window.getSelection()!.getRangeAt(0), kind, !all), [kind === 'bold' ? 'font-weight' : 'font-style']);
+          else if (deco || scr) { const r = window.getSelection()!.getRangeAt(0); if (!r.collapsed) reselect(deco ? toggleDeco(r, deco, !all) : toggleScript(r, scr, !all)); }
           else if (flag) { if (state() === all) runCmd(cmd, val); }
           else if (!fastRun(cmd, val)) runCmd(cmd, val);
         }, flag && cmd.startsWith('insert'));
@@ -2538,13 +2547,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     forRanges(() => {
       restore();
       if (!(window.getSelection()?.isCollapsed && TYPING_CMDS.has(cmd))) changed = true;
-      if (cmd === 'outdent') { const bs = selBlocks(); if (bs.length && bs.every((b) => b.tagName === 'LI' && !b.parentElement?.parentElement?.closest('ul, ol'))) { unlist(bs); return; } if (outdentLis(bs)) return; } // cấp ngoài cùng: ra khỏi danh sách
+      if (cmd === 'outdent') { const bs = selBlocks(); if (bs.length && bs.every((b) => b.tagName === 'LI' && !b.parentElement?.parentElement?.closest('ul, ol'))) { dropList(bs); return; } if (offline(editorOf(bs[0]) as HTMLElement | null, bs.length, () => outdentLis(bs))) return; if (bs.length > 1) { shiftMany(bs, -1); return; } } // cấp ngoài cùng: ra khỏi danh sách
+      if (cmd === 'indent') { const bs = selBlocks(); if (bs.length > 1) { shiftMany(bs, 1); return; } }
       if (alignBlocks(cmd)) return;
       if (fastRun(cmd, val)) return;
       runCmd(cmd, val);
     });
     refresh();
     if (changed) afterChange();
+  };
+  const dropList = (bs: HTMLElement[]) => offline(editorOf(bs[0] ?? null) as HTMLElement | null, bs.length, () => unlist(bs));
+  /** Tăng/Giảm thụt lề vùng chọn vừa có mục danh sách vừa có đoạn văn: mục đổi cấp (mục đang ở cấp ngoài cùng giữ nguyên khi giảm), đoạn văn dời lề */
+  const shiftMany = (bs: HTMLElement[], dir: 1 | -1) => {
+    const lis = bs.filter((b) => b.tagName === 'LI');
+    offline(editorOf(bs[0]) as HTMLElement | null, lis.length, () => { if (dir > 0) indentLis(lis); else outdentLis(lis.filter((b) => b.parentElement?.parentElement?.closest('ul, ol'))); });
+    shiftIndents(bs.filter((b) => b.tagName !== 'LI'), dir);
   };
   /** Căn trái/giữa/phải/đều: đặt thẳng lên các đoạn đang chọn, không qua execCommand – đoạn vắt qua hai trang có khoảng chia trang
    *  (phần tử không sửa được) nằm giữa, trình duyệt chỉ căn nửa trên và lồng thêm một thẻ <p> vào trong đoạn. Như Word: bấm lại
@@ -2570,8 +2587,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     else if (cmd === 'foreColor' && val) res = styleRange(r, { color: val });
     else if ((cmd === 'hiliteColor' || cmd === 'backColor') && val) res = styleRange(r, { 'background-color': /^(transparent|none)$/i.test(val) ? 'transparent' : val });
     else if (cmd === 'bold' || cmd === 'italic') res = toggleRange(r, cmd);
+    else if (DECO_CMD[cmd]) res = toggleDeco(r, DECO_CMD[cmd]);
+    else if (SCRIPT_CMD[cmd]) res = toggleScript(r, SCRIPT_CMD[cmd]);
+    else if (cmd === 'removeFormat') {
+      res = clearRange(r); reselect(res); const r1 = res.range; if (!r1) return false;
+      editorOf(r1.startContainer)?.querySelectorAll<HTMLElement>('[data-nmk], [data-mrpr]').forEach((b) => { if (r1.intersectsNode(b) && coversBlock(r1, b)) clearNumMark(b); }); // số, dấu đầu đoạn của đoạn chọn trọn cũng về mặc định
+      return true;
+    }
     else return false;
-    reselect(res, [cmd === 'bold' ? 'font-weight' : cmd === 'italic' ? 'font-style' : cmd === 'foreColor' ? 'color' : '']);
+    reselect(res, [cmd === 'bold' ? 'font-weight' : cmd === 'italic' ? 'font-style' : cmd === 'foreColor' ? 'color' : cmd === 'underline' ? 'text-decoration-line' : '']);
     return true;
   };
   /** Chọn tất cả (Ctrl+A) như Word: con trỏ trong hộp văn bản → cả chữ của hộp; còn lại → cả thân bài. Không dùng selectAll của
@@ -2707,15 +2731,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!s || !s.rangeCount || !root) return;
     if (s.isCollapsed) { const mod = (s as Selection & { modify?: (a: string, d: string, g: string) => void }).modify; if (mod) { mod.call(s, 'move', 'backward', 'word'); mod.call(s, 'extend', 'forward', 'word'); } }
     if (s.isCollapsed || !s.toString().trim()) { notify('Bôi đen chữ cần áp dụng kiểu ký tự.'); return; }
-    document.execCommand('fontName', false, 'pofmark');
-    const spans: HTMLElement[] = [];
-    root.querySelectorAll<HTMLElement>('[style*="pofmark"], font[face="pofmark"]').forEach((el0) => {
-      let el = el0;
-      if (el.tagName === 'FONT') { const span = document.createElement('span'); while (el.firstChild) span.appendChild(el.firstChild); el.replaceWith(span); el = span; }
-      else el.style.fontFamily = '';
-      if (!el.getAttribute('style')) el.removeAttribute('style');
-      spans.push(el);
-    });
+    const spans = wrapText(s.getRangeAt(0)); selectEls(spans);
     markCharStyle(spans, id);
     refresh(); afterChange();
   };
@@ -2739,7 +2755,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!blocks.length) { notify('Đặt con trỏ vào đoạn cần áp dụng kiểu.'); return; }
     const s = window.getSelection()!;
     const keep = s.rangeCount ? textBounds(s.getRangeAt(0)) : null;
-    const out = applyStyle(blocks, id, allStRef.current);
+    const out = offline(editorOf(blocks[0]) as HTMLElement | null, blocks.length, () => applyStyle(blocks, id, allStRef.current));
     if (keep && keep.every((x) => x[0].isConnected && x[0].nodeType === 3)) { const r = document.createRange(); r.setStart(keep[0][0], keep[0][1]); r.setEnd(keep[1][0], keep[1][1]); s.removeAllRanges(); s.addRange(r); }
     else if (out[0]?.isConnected) { const r = document.createRange(); r.selectNodeContents(out[0]); r.collapse(true); s.removeAllRanges(); s.addRange(r); }
     refresh(); afterChange();
@@ -3141,8 +3157,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       } else bs.push(...selBlocks());
     }
     if (!cells.length && !bs.length) return notify(onlyCells ? 'Đặt con trỏ trong bảng.' : 'Đặt con trỏ vào đoạn văn.');
-    cells.forEach((c) => {
-      c.style.background = ''; c.style.backgroundColor = color || (getComputedStyle(c).backgroundColor === 'rgba(0, 0, 0, 0)' ? '' : 'transparent');
+    cells.forEach((c) => { c.style.background = ''; });
+    const bare = color ? [] : cells.map((c) => getComputedStyle(c).backgroundColor === 'rgba(0, 0, 0, 0)'); // đọc hết rồi mới ghi
+    cells.forEach((c, i) => {
+      c.style.backgroundColor = color || (bare[i] ? '' : 'transparent');
       // nền riêng của đoạn trong ô (tô trước đó) che màu ô → bỏ
       c.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li').forEach((b) => { if (b.closest('td,th') === c && b.style.backgroundColor) { b.style.background = ''; b.style.backgroundColor = ''; } });
     });
@@ -3198,9 +3216,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   ));
   const growFont = (dir: 1 | -1) => sizeBy((pt) => nextFontSize(pt, dir));
   const bumpFont = (d: number) => sizeBy((pt) => Math.max(1, Math.min(1638, pt + d)));
-  const toggleChar = (isOn: (el: HTMLElement) => boolean, set: (el: HTMLElement, on: boolean) => void) => remember(() => charCmd(
-    (els) => { const on = !isOn(els[0]); els.forEach((e) => set(e, on)); },
-    (s) => { const on = !isOn(caretEl(s)); const sp = typingSpan(s, {}); if (sp) set(sp, on); },
+  const toggleChar = (isOn: (el: HTMLElement) => boolean, set: (els: HTMLElement[], on: boolean) => void) => remember(() => charCmd(
+    (els) => { const on = !isOn(els[0]); set(els, on); },
+    (s) => { const on = !isOn(caretEl(s)); const sp = typingSpan(s, {}); if (sp) set([sp], on); },
   ));
   const toggleAllCaps = () => toggleChar((e) => getComputedStyle(e).textTransform === 'uppercase', (e, on) => {
     setCss(e, 'text-transform', on ? 'uppercase' : 'none');
@@ -3210,8 +3228,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setCss(e, 'font-variant', on ? 'small-caps' : 'normal', (cs) => cs.fontVariantCaps);
     if (on) setCss(e, 'text-transform', 'none');
   });
-  const setUnderline = (e: HTMLElement, on: boolean, style: 'double' | 'solid', words: boolean) => {
-    const strike = getComputedStyle(e).textDecorationLine.includes('line-through');
+  const setUnderline = (els: HTMLElement[], on: boolean, style: 'double' | 'solid', words: boolean) => { const st = els.map((e) => getComputedStyle(e).textDecorationLine.includes('line-through')); els.forEach((e, i) => setUnderline1(e, on, style, words, st[i])); };
+  const setUnderline1 = (e: HTMLElement, on: boolean, style: 'double' | 'solid', words: boolean, strike: boolean) => {
     e.classList.toggle('ulw', on && words);
     if (on) { e.style.textDecorationLine = strike ? 'underline line-through' : 'underline'; if (style === 'double') e.style.textDecorationStyle = 'double'; else e.style.removeProperty('text-decoration-style'); }
     else { e.style.textDecorationLine = strike ? 'line-through' : 'none'; e.style.removeProperty('text-decoration-style'); }
@@ -3219,7 +3237,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const toggleDblUnderline = () => toggleChar((e) => { const u = underlineOf(e); return u.on && u.style === 'double'; }, (e, on) => setUnderline(e, on, 'double', false));
   const toggleWordUnderline = () => toggleChar((e) => underlineOf(e).words, (e, on) => setUnderline(e, on, 'solid', true));
-  const toggleHidden = () => toggleChar((e) => !!e.closest('.hid'), (e, on) => { e.classList.toggle('hid', on); if (!e.className) e.removeAttribute('class'); });
+  const toggleHidden = () => toggleChar((e) => !!e.closest('.hid'), (els, on) => els.forEach((e) => { e.classList.toggle('hid', on); if (!e.className) e.removeAttribute('class'); }));
   /** Ctrl+Space: bỏ định dạng ký tự trực tiếp (chữ về theo kiểu đoạn) */
   const clearCharFmt = () => remember(() => {
     forRanges(() => {
@@ -3228,18 +3246,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
       const k = s.isCollapsed ? expandToWord(s) : -1;
       if (s.isCollapsed) return;
-      const r0 = s.getRangeAt(0);
-      editorOf(s.anchorNode)!.querySelectorAll<HTMLElement>('.hid, .ulw, [data-cs]').forEach((x) => { if (r0.intersectsNode(x)) { x.classList.remove('hid', 'ulw'); delete x.dataset.cs; if (!x.className) x.removeAttribute('class'); } });
-      document.execCommand('removeFormat');
+      fastRun('removeFormat');
       if (k >= 0) { s.collapseToStart(); for (let i = 0; i < k; i++) (s as Selection & { modify: (a: string, d: string, g: string) => void }).modify('move', 'forward', 'character'); }
     });
     refresh(); afterChange();
   });
-  const paraCmd = (fn: (b: HTMLElement) => void) => remember(() => {
+  const paraCmd = (fn: (b: HTMLElement) => void) => parasCmd((bs) => bs.forEach(fn));
+  const parasCmd = (fn: (bs: HTMLElement[]) => void) => remember(() => {
     wrapBareCells();
     const bs = selBlocks();
     if (!bs.length) { notify('Đặt con trỏ vào đoạn văn.'); return; }
-    bs.forEach(fn); refresh(); afterChange();
+    fn(bs); refresh(); afterChange();
   });
   /** Tăng/Giảm thụt lề như Word: đoạn thường dời lề trái theo điểm dừng tab 1,27 cm; mục danh sách đổi cấp */
   /** Tăng/Giảm cấp các đoạn đánh số theo kiểu đang chọn (Word: Tăng/Giảm thụt lề, Tab/Shift+Tab ở đầu đoạn danh sách) */
@@ -3256,7 +3273,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const indentPara = (dir: 1 | -1) => {
     if (snLevel(dir)) return;
     if (selBlocks().some((b) => b.tagName === 'LI')) { exec(dir > 0 ? 'indent' : 'outdent')(); return; }
-    paraCmd((b) => shiftIndent(b, dir));
+    parasCmd((bs) => shiftIndents(bs, dir));
   };
   /** Alt+Shift+↑/↓: đưa đoạn đang chọn lên/xuống; trong bảng: đưa hàng lên/xuống */
   const moveParas = (dir: -1 | 1) => {
@@ -4672,6 +4689,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const restartNum = () => { restore(); const sn = curSn(); if (sn) return snRenum(sn, styleNumStart(sn, allStRef.current)); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); restartNumbering(li); afterChange(); notify('Đã đánh số lại từ đầu tại mục này.'); };
   const continueNum = () => { restore(); const sn = curSn(); if (sn) return snRenum(sn, null); const li = curLi(); if (!li) return notify('Đặt con trỏ vào mục danh sách đánh số.'); continueNumberingAt(li); afterChange(); notify('Số chạy tiếp từ danh sách phía trên.'); };
+  /** vùng chọn nhiều khối: đưa cả vùng vào danh sách như Word (relist); null khi chỉ có một khối hoặc không có gì để đưa vào */
+  const relistSel = (tag: 'ul' | 'ol', look: (x: { made: HTMLElement[]; had: HTMLElement[] }) => void = () => undefined) => { const s = window.getSelection(); if (!s?.rangeCount || s.isCollapsed) return null; const bs = selBlocks(); return bs.length > 1 ? offline(editorOf(bs[0]) as HTMLElement | null, bs.length, () => { const x = relist(bs, tag); if (x) look(x); return x; }) : null; };
   const applyNum0 = (f: NumFmt | null) => {
     restore();
     const cells = selectedCells();
@@ -4681,8 +4700,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       afterChange();
       return;
     }
+    if (f && relistSel('ol', (x) => {
+      const top = (x.made.length ? x.made : x.had).filter((l) => !l.parentElement?.closest('ul, ol'));
+      top.forEach((l, i) => { l.dataset.nf = f.id; markListEdit(l); l.classList.remove('ml-dec'); if (x.made.length && !l.style.getPropertyValue('--start')) l.dataset.cont = i ? 'all' : ''; });
+      if (bodyRef.current) renumberLists(bodyRef.current); // số đặt luôn lúc này: để tới lúc chia trang thì phải dàn lại lần nữa
+    })) {
+      setRecentNum((r) => [f.id, ...r.filter((x) => x !== f.id)].slice(0, 3)); afterChange(); return;
+    }
     let ol = curOl();
-    if (!f) { if (ol) unlist(selBlocks()); afterChange(); return; }
+    if (!f) { if (ol) dropList(selBlocks()); afterChange(); return; }
     const fresh = !ol;
     if (!ol) { if (!enlist(selBlocks(), 'ol')) { document.execCommand('insertOrderedList'); if (bodyRef.current) unwrapListsInP(bodyRef.current); } ol = curOl(); }
     if (ol) { ol.dataset.nf = f.id; markListEdit(ol); ol.classList.remove('ml-dec'); if (fresh && !ol.style.getPropertyValue('--start')) ol.dataset.cont = ''; }
@@ -4751,7 +4777,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyBullet0 = (sym: string | null, color?: string) => {
     restore();
     let uls = curUls();
-    if (!sym) { if (uls.length) unlist(selBlocks()); afterChange(); return; }
+    if (!sym) { if (uls.length) dropList(selBlocks()); afterChange(); return; }
+    if (relistSel('ul', (x) => [...x.had, ...x.made].forEach((u) => setUlBullet(u, sym, color)))) { setLastBu(sym); setRecentBu((r) => [sym, ...r.filter((x) => x !== sym)].slice(0, 6)); afterChange(); refresh(); return; }
     if (!uls.length) { if (!enlist(selBlocks(), 'ul')) { document.execCommand('insertUnorderedList'); if (bodyRef.current) unwrapListsInP(bodyRef.current); } uls = curUls(); }
     uls.forEach((u) => setUlBullet(u, sym, color));
     setLastBu(sym);
@@ -4800,7 +4827,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     { label: 'Tự định nghĩa kiểu đánh số đề mục…', onClick: () => setHeadDlg(true) },
     { label: 'Tắt đánh số đề mục', checked: !headNum, onClick: () => toggleHeadNum(null) },
     { header: true, label: 'Danh sách nhiều cấp' },
-    { label: '1. – 1.1. – 1.1.1. (Tab để xuống cấp)', onClick: () => { restore(); let ol = curOl(); if (!ol) { document.execCommand('insertOrderedList'); ol = curOl(); } if (ol) { let top = ol; while (top.parentElement?.closest('ol')) top = top.parentElement.closest('ol')!; top.classList.add('ml-dec'); delete top.dataset.nf; } afterChange(); } },
+    { label: '1. – 1.1. – 1.1.1. (Tab để xuống cấp)', onClick: () => { restore(); let ol = curOl(); if (!ol) { if (!relistSel('ol')) document.execCommand('insertOrderedList'); ol = curOl(); } if (ol) { let top = ol; while (top.parentElement?.closest('ol')) top = top.parentElement.closest('ol')!; top.classList.add('ml-dec'); delete top.dataset.nf; } afterChange(); } },
     { sep: true },
     { label: 'Mẹo: Ctrl+Alt+1/2/3 đặt cấp đề mục; Tab / Shift+Tab ở đầu đề mục để hạ/nâng cấp', disabled: true },
   ];
@@ -5202,7 +5229,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         case 'KeyW': toggleWordUnderline(); return true;
         case 'KeyH': toggleHidden(); return true;
         case 'KeyM': indentPara(-1); return true;
-        case 'KeyT': paraCmd((b) => shiftHanging(b, -1)); return true;
+        case 'KeyT': parasCmd((bs) => shiftHanging(bs, -1)); return true;
         case 'KeyL': applyBullet(lastBu); return true;
         case 'Space': insertText('\u00a0'); return true;
         case 'KeyF': case 'KeyP': openFontDlg(); return true;
@@ -5216,7 +5243,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         case 'Space': clearCharFmt(); return true;
         case 'KeyQ': paraCmd(clearParaFmt); return true;
         case 'KeyM': indentPara(1); return true;
-        case 'KeyT': paraCmd((b) => shiftHanging(b, 1)); return true;
+        case 'KeyT': parasCmd((bs) => shiftHanging(bs, 1)); return true;
         case 'Digit1': case 'Numpad1': lineSp(1); return true;
         case 'Digit2': case 'Numpad2': lineSp(2); return true;
         case 'Digit5': case 'Numpad5': lineSp(1.5); return true;
@@ -5364,7 +5391,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             return;
           }
         }
-        if (blk.tagName === 'LI') { if (e.shiftKey && !blk.parentElement?.parentElement?.closest('ul, ol')) unlist(selBlocks()); else if (!e.shiftKey || !outdentLis(selBlocks())) document.execCommand(e.shiftKey ? 'outdent' : 'indent'); afterChange(); return; }
+        if (blk.tagName === 'LI') { if (e.shiftKey && !blk.parentElement?.parentElement?.closest('ul, ol')) dropList(selBlocks()); else if (selBlocks().length > 1) { exec(e.shiftKey ? 'outdent' : 'indent')(); return; } else if (!e.shiftKey || !outdentLis(selBlocks())) document.execCommand(e.shiftKey ? 'outdent' : 'indent'); afterChange(); return; }
         // đoạn đánh số theo kiểu: Tab ở đầu đoạn (hoặc chọn nhiều đoạn) hạ cấp, Shift+Tab nâng cấp – như Word
         if (styleNumOf(blk, allStRef.current)) {
           const r0 = s!.getRangeAt(0), pre = document.createRange();
@@ -5665,13 +5692,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Gạch chân như Word: nút tách với các kiểu nét */
   const ulKinds: [string, string, string | undefined][] = [['single', 'Gạch đơn', 'Ctrl+U'], ['words', 'Chỉ gạch dưới từ', 'Ctrl+Shift+W'], ['double', 'Gạch đôi', 'Ctrl+Shift+D'], ['thick', 'Gạch đậm', undefined], ['dotted', 'Chấm', undefined], ['dashed', 'Nét đứt', undefined], ['wavy', 'Gợn sóng', undefined]];
   const underlineMenu = (): MenuItem[] => [
-    ...ulKinds.map(([k, label, sc]) => ({ label, shortcut: sc, icon: ulIcon(k), onClick: () => remember(() => charCmd((els) => els.forEach((e) => {
-      setUnderline(e, true, k === 'double' ? 'double' : 'solid', k === 'words');
+    ...ulKinds.map(([k, label, sc]) => ({ label, shortcut: sc, icon: ulIcon(k), onClick: () => remember(() => charCmd((els) => { setUnderline(els, true, k === 'double' ? 'double' : 'solid', k === 'words'); els.forEach((e) => {
       if (k === 'dotted' || k === 'dashed' || k === 'wavy') e.style.textDecorationStyle = k;
       if (k === 'thick') e.style.textDecorationThickness = '2px'; else e.style.removeProperty('text-decoration-thickness');
-    }))) })),
+    }); })) })),
     { sep: true },
-    { label: 'Bỏ gạch chân', icon: ulIcon('none'), onClick: () => remember(() => charCmd((els) => els.forEach((e) => { setUnderline(e, false, 'solid', false); e.style.removeProperty('text-decoration-thickness'); }))) },
+    { label: 'Bỏ gạch chân', icon: ulIcon('none'), onClick: () => remember(() => charCmd((els) => { setUnderline(els, false, 'solid', false); els.forEach((e) => e.style.removeProperty('text-decoration-thickness')); })) },
     { label: 'Gạch chân khác…', icon: lucideMenuIcon(Underline), onClick: openFontDlg },
   ];
   /** Viền như Word: trong bảng áp dụng cho các ô đang chọn, ngoài bảng áp dụng cho đoạn văn. Bấm lại để bỏ (bật/tắt). */
@@ -6590,7 +6616,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {hiZoomCss && <style>{hiZoomCss + '\n' + colZoomCss()}</style>}
       {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
       {readWide && <style media={docActive ? 'all' : 'not all'}>{readWide}</style>}
-      <style media={docActive ? 'all' : 'not all'}>{numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles)}</style>
+      <style media={docActive ? 'all' : 'not all'}>{docCss}</style>
       {mirN > 1 && <div className="mp-mirror" ref={mirRef} onMouseDown={(e) => e.preventDefault()} onClick={onMirrorClick} title="Bấm vào trang để soạn thảo tại chỗ đó"
         style={{ width: Math.max(W_ALL, mirW), columnGap: MPG, rowGap: GAP }} />}
       <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '') + (mirN > 1 ? ' mirrored' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
@@ -7386,7 +7412,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {altDlg && <AltDialog el={altDlg} onClose={() => setAltDlg(null)} onApply={(v, deco) => { setAlt(altDlg, v, deco); setAltDlg(null); afterChange(); }} />}
       {dialog === 'words' && <WordsDialog roots={[coverRef.current, bodyRef.current]} notes={footnotes} pages={pagesN + (hasCover ? 1 : 0)} range={savedRange.current} onClose={() => setDialog(null)} />}
       {buDlg && <BulletDialog init={(() => { const u = curUls()[0]; return u ? readBullets(u) : null; })()} onClose={() => setBuDlg(false)}
-        onApply={(o) => { setBuDlg(false); restore(); let uls = curUls(); if (!uls.length) { document.execCommand('insertUnorderedList'); uls = curUls(); }
+        onApply={(o) => { setBuDlg(false); restore(); let uls = curUls(); if (!uls.length) { if (!relistSel('ul')) document.execCommand('insertUnorderedList'); uls = curUls(); }
           uls.forEach((u) => { if (o.scope === 'level') setUlBullet(u, o.lv[0], o.color); else setListBullets(u, o.lv, o.color); });
           setLastBu(o.lv[0]); setRecentBu((r) => [o.lv[0], ...r.filter((x) => x !== o.lv[0])].slice(0, 6)); afterChange(); refresh(); }} />}
       {headDlg && <HeadNumDialog init={headNum} onClose={() => setHeadDlg(false)} onApply={(sp) => { setHeadDlg(false); toggleHeadNum(sp); }} />}

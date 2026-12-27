@@ -12,6 +12,8 @@
      (khối, vị trí ký tự trong khối).
    ===================================================================== */
 
+import { offline } from './offline';
+
 type Pos = { b: number; o: number };
 export type HistSel = { r: number; a: Pos; f: Pos } | null;
 type Snap = { roots: string[][]; sel: HistSel; aux: readonly unknown[] };
@@ -332,23 +334,29 @@ export class DocHistory {
           return fresh[fresh.length - 1] ?? null;
         };
         const tail: Node | null = q > 0 ? nodes[hEnd] : null;
-        // vùng chọn phủ nhiều khối (Ctrl+A rồi đổi định dạng): mỗi lần gỡ một khối trình duyệt phải tính lại vùng chọn → bỏ trước, setSel đặt lại sau
-        if (s.sel && hEnd - p > 64) window.getSelection()?.removeAllRanges();
-        let i = p, j = p;
-        let anchor: Node | null = p > 0 ? nodes[p - 1] : null; // khối cuối cùng đã yên vị phía trước chỗ đang xét
+        // các chỗ khác nhau: [khối cũ từ, đến, khối mới từ, đến]
+        const plan: [number, number, number, number][] = []; let i = p, j = p, many = 0;
         while (i < hEnd || j < wEnd) {
-          if (i < hEnd && j < wEnd && have[i] === want[j]) { anchor = nodes[i]; i++; j++; continue; }
+          if (i < hEnd && j < wEnd && have[i] === want[j]) { i++; j++; continue; }
           // đoạn lệch ngắn nhất tới chỗ hai bên lại trùng nhau (nhìn trước tối đa 64 khối mỗi bên)
           let di = hEnd - i, dj = wEnd - j, found = false;
           for (let d = 1; d <= 128 && !found; d++) for (let a = Math.max(0, d - 64); a <= Math.min(d, 64) && !found; a++) {
             const b2 = d - a;
             if (i + a < hEnd && j + b2 < wEnd && have[i + a] === want[j + b2]) { di = a; dj = b2; found = true; }
           }
-          for (let k = i; k < i + di; k++) nodes[k].parentNode?.removeChild(nodes[k]);
-          const ref: Node | null = i + di < hEnd ? nodes[i + di] : tail ?? (anchor ? anchor.nextSibling : root.firstChild);
-          anchor = put(want.slice(j, j + dj), ref) ?? anchor;
-          i += di; j += dj;
+          plan.push([i, i + di, j, j + dj]); many += Math.max(di, dj); i += di; j += dj;
         }
+        // vùng chọn phủ nhiều khối (Ctrl+A rồi đổi định dạng): mỗi lần gỡ một khối trình duyệt phải tính lại vùng chọn → bỏ trước, setSel đặt lại sau
+        if (s.sel && hEnd - p > 64) window.getSelection()?.removeAllRanges();
+        offline(root, many, () => {
+          let last: Node | null = null; // khối vừa đặt sau cùng
+          for (const [i0, i1, j0, j1] of plan) {
+            for (let k = i0; k < i1; k++) nodes[k].parentNode?.removeChild(nodes[k]);
+            const prev: Node | null = i0 > 0 && nodes[i0 - 1].parentNode === root ? nodes[i0 - 1] : last;
+            const ref: Node | null = i1 < hEnd ? nodes[i1] : tail ?? (prev ? prev.nextSibling : root.firstChild);
+            last = put(want.slice(j0, j1), ref) ?? last;
+          }
+        });
       });
       this.mo.takeRecords();
       this.aux.set(s.aux);

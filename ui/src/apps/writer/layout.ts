@@ -741,11 +741,13 @@ function linesOf(el: HTMLElement, fr: DOMRect, z: number): Line[] {
 }
 /** Vị trí DOM bắt đầu dòng có mép trên ≈ lineTop */
 function positionOfLine(el: HTMLElement, lineTop: number, fr: DOMRect, z: number): { node: Node; offset: number } | null {
-  const y0 = lineTop - 0.5;
+  const y0 = lineTop - 0.5, above = lineTop * z + fr.top - 60; // khối có đáy trên mức này nằm hẳn phía trên dòng cần tìm
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode: (n) => {
-      if (n.nodeType === 3) return (n.textContent ?? '').length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      if (n.nodeType === 3) return (n as Text).length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       const e = n as HTMLElement;
+      // mục lục, danh sách dài hàng nghìn mục: bỏ qua cả mục nằm phía trên, không đo từng chữ của nó (444 trang đề mục: 17 giây mỗi lần chia trang)
+      if (/^(P|LI|UL|OL|H[1-6]|TR|TABLE|DIV)$/.test(e.tagName)) { const b = e.getBoundingClientRect(); if (b.height > 0 && b.bottom < above) return NodeFilter.FILTER_REJECT; }
       if (e.dataset.anc !== undefined && FLOAT_WRAP.test(e.dataset.wrap ?? '')) return NodeFilter.FILTER_REJECT;
       if ((e.tagName === 'BR' || e.matches(INLINE_OBJ))) return NodeFilter.FILTER_ACCEPT;
       if (e.classList.contains('pg-gap') || e.classList.contains('obj-layer') || e.getAttribute('contenteditable') === 'false') return NodeFilter.FILTER_REJECT;
@@ -1710,11 +1712,15 @@ function fixSlow(list: { el: HTMLElement; z: number; right: number; hangP: boole
 }
 /** Hai dấu cách liền nhau của tệp Word được đọc thành " " + U+00A0; đúng chỗ xuống dòng thì U+00A0 sang đầu dòng sau, đẩy chữ vào một dấu
     cách. Word để mọi dấu cách thừa ở cuối dòng trên → U+00A0 đứng đầu dòng nằm trong span.jbk.jb0 (rộng 0) */
-function hideLeadSpace(el: HTMLElement, redo = false) {
-  if (redo) el.querySelectorAll('span.jb0').forEach((q) => { q.replaceWith(...Array.from(q.childNodes)); });
-  const text = el.textContent ?? '';
-  if (!/ \u00a0/.test(text)) return;
-  if (redo) el.normalize();
+function hideLeadSpace(els: HTMLElement[], redo = false) {
+  if (redo) for (const el of els) el.querySelectorAll('span.jb0').forEach((q) => { q.replaceWith(...Array.from(q.childNodes)); });
+  const some = els.filter((el) => / \u00a0/.test(el.textContent ?? ''));
+  if (redo) some.forEach((el) => el.normalize());
+  // đo hết mọi đoạn rồi mới ghi vào những đoạn có dòng bắt đầu bằng dấu cách thừa (ghi xen kẽ thì mỗi đoạn trình duyệt dàn lại cả tài liệu)
+  some.filter((el) => leadSpace(el, false)).forEach((el) => leadSpace(el, true));
+}
+/** act = false: chỉ xem đoạn có dòng nào bắt đầu bằng dấu cách thừa không */
+function leadSpace(el: HTMLElement, act: boolean): boolean {
   const r = rng(7), box = (t: Text, k: number) => { r.setStart(t, k); r.setEnd(t, k + 1); const q = r.getClientRects(); return q[q.length - 1]; };
   const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let last: [Text, number] | null = null, blank: [Text, number] | null = null, sp = false; // last: ký tự khác dấu cách gần nhất; blank: dấu cách gần nhất
   for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) {
@@ -1726,6 +1732,7 @@ function hideLeadSpace(el: HTMLElement, redo = false) {
       let e = k; while (n.data[e] === '\u00a0') e++;
       const a = box(...last), b = box(n, k);
       if (a && b && b.top > a.top + a.height / 2) {
+        if (!act) return true;
         const s = document.createElement('span'); s.className = 'jbk jb0'; r.setStart(n, k); r.setEnd(n, e); r.surroundContents(s);
         // bỏ dấu cách thừa làm chữ vừa dòng trên: Word tính cả dấu cách đó nên chữ vẫn xuống dòng → ép xuống dòng
         tw.currentNode = s.lastChild!; const nx = tw.nextNode() as Text | null, c = nx?.data ? box(nx, 0) : null;
@@ -1738,6 +1745,7 @@ function hideLeadSpace(el: HTMLElement, redo = false) {
       k = e - 1; sp = false;
     }
   }
+  return false;
 }
 /** Đoạn không co khoảng trắng cần xét chỗ xuống dòng: nhiều dòng, hoặc một dòng gần kín bề rộng */
 function naturalEdge(ed: HTMLElement, roots: HTMLElement[] | null | undefined): HTMLElement[] {
@@ -1789,7 +1797,7 @@ export function fixJustify(els: HTMLElement[]) {
   const typing = composing ? window.getSelection()?.focusNode ?? null : null;
   const todo = all.filter((x) => jbSig.get(x.el) !== x.sig() && !(typing && x.el.contains(typing)));
   todo.forEach((x) => { x.lead.forEach((t) => { t.style.width = '0px'; }); x.strip(); });
-  todo.forEach((x) => hideLeadSpace(x.el));
+  hideLeadSpace(todo.map((x) => x.el));
   const slacks = new Map<Element, number>();
   const plans = todo.map((x) => {
     const z = zoomOf(x.el), cs = getComputedStyle(x.el);
@@ -1809,7 +1817,7 @@ export function fixJustify(els: HTMLElement[]) {
     acts.sort((a, b) => b.at - a.at).forEach((a) => a.go());
     if (acts.length) acted.push(x);
   }
-  acted.forEach((x) => hideLeadSpace(x.el, true)); // chỗ xuống dòng vừa đổi (đo sau khi đã ghi hết mọi đoạn)
+  hideLeadSpace(acted.map((x) => x.el), true); // chỗ xuống dòng vừa đổi (đo sau khi đã ghi hết mọi đoạn)
   // kiểm: mọi dòng bắt đầu đúng chữ đã tính; khác (trình duyệt làm tròn khác ở dòng vừa khít) thì làm lại theo cách đo từng dòng
   const startsOf = (ws: JWord[]) => { const st = [0]; for (let i = 1; i < ws.length; i++) if (ws[i].t >= ws[i - 1].t + (ws[i - 1].b - ws[i - 1].t) / 2) st.push(i); return st.join(); };
   let slow = plans.filter((x) => {
@@ -1823,14 +1831,14 @@ export function fixJustify(els: HTMLElement[]) {
   if (ROUND_RECT) for (const more of [2, 4, 7]) {
     const go = slow.filter((x) => x.plan?.segs.length);
     if (!go.length) break;
-    go.forEach((x) => x.strip()); go.forEach((x) => hideLeadSpace(x.el));
+    go.forEach((x) => x.strip()); hideLeadSpace(go.map((x) => x.el));
     const words = go.map((x) => jbWords(x.el, x.z)), left = new Set<(typeof slow)[number]>(slow.filter((x) => !go.includes(x)));
     const ok = go.map((x, n) => ({ x, ws: words[n]! })).filter(({ x, ws }) => { if (ws && ws.length === x.ws!.length) return true; left.add(x); return false; });
     for (const { x, ws } of ok) {
       const acts = [...x.plan!.segs.map((g) => { let n = 0; for (let k = g.from + 1; k <= g.to; k++) n += ws[k].ns; return { at: g.from, go: () => { shrinkLine(x.el, ws[g.from], ws[g.to], g.ws - more / Math.max(1, n), g.ls); } }; }), ...x.plan!.brks.map((k) => ({ at: k, go: () => breakBefore(ws[k]) }))];
       acts.sort((p, q) => q.at - p.at).forEach((q) => q.go());
     }
-    ok.forEach(({ x }) => hideLeadSpace(x.el, true));
+    hideLeadSpace(ok.map(({ x }) => x.el), true);
     ok.forEach(({ x, ws }) => { const now = jbWords(x.el, x.z); if (!now || now.length !== ws.length || startsOf(now) !== x.plan!.starts.join()) left.add(x); });
     slow = slow.filter((x) => left.has(x));
   }
