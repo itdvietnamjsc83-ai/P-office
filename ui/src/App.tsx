@@ -12,7 +12,7 @@ import { FieldMenu } from './shell/FieldMenu';
 import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
-import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
+import { ActiveDocCtx, OpenedDocCtx, OpenCtx, getWinMode } from './shell/docs';
 import { fromDropped, noteDisk, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
 import { askConfirm, baseName, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
@@ -297,7 +297,7 @@ export default function App() {
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };
-        return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
+        return host(d.id, <OpenedDocCtx.Provider value={!!d.file}>{d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />}</OpenedDocCtx.Provider>);
       })}
       <ToastHost />
       <FieldMenu />

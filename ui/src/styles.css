@@ -2579,6 +2579,13 @@ html[data-ff='phone'] .doc-mode, html[data-ff='tablet'] .doc-mode { display: non
 .ff-phone .workspace:has(.thumbs) { flex-direction: column; }
 .ff-phone .workspace:has(.thumbs) .work-center { order: 1; }
 
+/* nút khóa bàn phím nổi trên trang (shell/kb-lock.tsx) */
+.kb-fab { position: absolute; right: 16px; z-index: 20; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+.kb-fab > button { pointer-events: auto; width: 54px; height: 54px; box-sizing: border-box; border-radius: 27px; display: grid; place-items: center; background: var(--panel); color: var(--acc-tx, var(--acc)); border: 1px solid var(--line2); box-shadow: 0 2px 10px rgba(20, 40, 70, 0.32); touch-action: manipulation; }
+.kb-fab > button.on { background: var(--acc); color: #fff; border-color: transparent; }
+.kb-fab .kb-halo { fill: var(--panel); } .kb-fab > button.on .kb-halo { fill: var(--acc); }
+.kb-hint { padding: 9px 14px; border-radius: 9px; background: #222; color: #fff; font-size: 14px; white-space: nowrap; }
+
 .m-bar { flex: none; position: relative; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 40; }
 .m-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 6px 8px; -webkit-overflow-scrolling: touch; }
 .m-tabs::-webkit-scrollbar { display: none; }

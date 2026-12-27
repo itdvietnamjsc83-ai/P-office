@@ -36,6 +36,7 @@ export function cleanClone(el: Element): Element {
   for (const x of all) {
     if (x !== c && x.classList?.contains('pg-gap')) { if (x.parentNode) parents.add(x.parentNode); x.remove(); continue; }
     // dấu đoạn căn đều co khoảng trắng (layout.ts markJustify) – tính lại mỗi lần chia trang, không phải nội dung
+    if (x !== c && x.getAttribute?.('inputmode') === 'none') x.removeAttribute('inputmode'); // khung chữ đang khóa bàn phím (shell/kb-lock.tsx)
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     // mã tạm của ngăn Xem lại, gắn sau khi thao tác đã ghi thành bước: để lại thì mỗi lần Hoàn tác lại sinh thêm một bước, bấm mãi không lùi được
     if (x.hasAttribute?.('data-rid')) x.removeAttribute('data-rid');

@@ -15,7 +15,8 @@ import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFor
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { createPortal } from 'react-dom';
-import { ActiveDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
+import { KbLock } from './kb-lock';
+import { ActiveDocCtx, OpenedDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent, placeOf } from './recent';
 import { ProtectCard, type FileProtApi } from './FileProtUi';
 import { recEvery, setRecEvery } from './recovery';
@@ -181,7 +182,7 @@ export function Shell(p: ShellProps) {
     const side = ff === 'tablet' ? wsRef.current?.querySelector<HTMLElement>('.pane.left.thumbs')?.offsetWidth ?? 0 : 0;
     return fitZoom(p.fit.width, p.fit.def, ff, side);
   };
-  const docActive = useContext(ActiveDocCtx);
+  const docActive = useContext(ActiveDocCtx), docOpened = useContext(OpenedDocCtx);
   const [touchSlot, setTouchSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => { setTouchSlot(touch ? document.getElementById('dt-touch') : null); }, [touch]);
   const nextUi = TOUCH_UI.find((x) => x > ui) ?? Infinity;
@@ -638,7 +639,7 @@ export function Shell(p: ShellProps) {
 
       <main className="workspace" ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} />}</div>
         {!p.hideChrome && p.rightPane}
       </main>
       {!p.hideChrome && half && (

@@ -26,6 +26,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -201,6 +202,16 @@ class MainActivity : TauriActivity() {
         if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else ""
       } ?: ""
     } catch (_: Exception) { "" }
+
+    /** Nút khóa bàn phím: hiện bàn phím tại con trỏ đang có, hoặc ẩn đi. Chờ một nhịp để WebView nhận chế độ nhập mới của ô. */
+    @JavascriptInterface
+    fun keyboard(show: Boolean) {
+      val w = appWebView ?: return
+      w.postDelayed({
+        val c = WindowInsetsControllerCompat(window, w)
+        if (show) { w.requestFocus(); c.show(WindowInsetsCompat.Type.ime()) } else c.hide(WindowInsetsCompat.Type.ime())
+      }, 90)
+    }
 
     @JavascriptInterface
     fun fromPad(): Boolean = padTouch

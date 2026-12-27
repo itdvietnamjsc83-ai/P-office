@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.24 (cập nhật 26/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.27 (cập nhật 27/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,9 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.27: bản di động có nút khóa bàn phím nổi ở góc dưới bên phải trang; mở tệp có sẵn thì bàn phím khóa sẵn để xem, chạm nút mới gõ (Mục 7.10, duyệt 27/12/2026). Gói phát hành của cả hai bản làm rối mã giao diện để chống dịch ngược: đổi tên biến, mã hóa câu chữ, không xáo trộn luồng chạy để giữ tốc độ.',
+ 'Dự thảo 3.26: bản di động bỏ thanh màu phía trên, dời các nút lên hàng thẻ tệp; cỡ trang và cỡ giao diện thành hai nút ở thanh dưới (Mục 7.10, duyệt 26/12/2026).',
+ 'Dự thảo 3.25: thao tác kéo bằng ngón tay trong cả ba ứng dụng bản di động (Mục 7.10, yêu cầu 26/12/2026) – kéo biểu đồ, ảnh, hình, bảng, hộp thoại; đổi rộng cột, cao hàng; vuốt chuyển trang khi trình chiếu; Cắt, Dán theo chữ đang chọn.',
  'Dự thảo 3.24: bôi đen nhiều ô bằng ngón tay trong Sheet bản di động (Mục 7.10, yêu cầu 26/12/2026) – hai chấm tròn ở góc vùng chọn, tự cuộn ở mép lưới, chọn nhiều cột/hàng và vùng trong công thức.',
  'Dự thảo 3.23: mật khẩu bảo vệ tệp như Office (Mục 7.11, yêu cầu 19/12/2026) – mở được tệp Word/Excel/PowerPoint có mật khẩu (hộp hỏi mật khẩu khi mở; mã hóa Agile của Office 2010 trở đi, Standard của Office 2007, RC4 của tệp .doc/.xls/.ppt 97–2003); đặt và gỡ mật khẩu mở tệp ở Tệp › Thông tin › Bảo vệ tài liệu › Mã hóa bằng mật khẩu và ở Lưu thành › Tùy chọn chung (mật khẩu mở, mật khẩu sửa, khuyên mở chỉ đọc); tệp có mật khẩu sửa mở ở chế độ Chỉ đọc khi không nhập mật khẩu.',
  'Dự thảo 3.22: thẻ ngữ cảnh Danh sách dùng chung bản máy tính và bản di động (Mục 7.10, góp ý 19/12/2026, người dùng đã duyệt bản thiết kế) – đặt con trỏ vào danh sách thì hiện thẻ Danh sách: kiểu dấu và kiểu số bày sẵn, Lên cấp/Xuống cấp, Đánh số lại từ 1/Tiếp tục/Bắt đầu từ, thụt lề bằng nút − / + (bước 0,25 cm), Bỏ danh sách; tay nắm ⋮⋮ trước dấu đầu dòng kéo ngang để đổi cấp bằng chuột hoặc ngón tay. Bản di động: chạm đúp bôi đen kèm hai tay cầm đầu/cuối, chạm giữ mở lệnh đúng chỗ chạm, khóa phóng cả giao diện.',
@@ -1078,6 +1081,35 @@ T(['Thành phần','Cách làm'],[
  ['Thao tác khác giữ nguyên','Chạm giữ trong vùng mở menu cho cả vùng; chạm hai lần vào ô để sửa. Ô vuông điền chuỗi của bản máy tính không hiện trên màn cảm ứng, dùng lệnh Điền trên thẻ Trang đầu.'],
 ],[2400,7392])
 
+P('Thao tác kéo bằng ngón tay trong cả ba ứng dụng (dự thảo 3.25)',b=True)
+P('Yêu cầu 26/12/2026: vận hành thử các thao tác trên bản di động, có lỗi thì rà lại cả bản máy tính. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Writer','Kéo để dời, đổi cỡ, xoay ảnh và hình; kéo vạch cột của bảng. Vạch hàng cần giữ ngón khoảng 0,3 giây rồi kéo để không lẫn với cuộn trang. Kéo xong màn hình đứng yên.'],
+ ['Sheet','Chọn cột hoặc hàng thì có thêm vạch đôi trên tiêu đề: kéo để đổi rộng cột, cao hàng; chạm hai lần để tự vừa nội dung. Biểu đồ, ảnh, bộ lọc trực quan kéo dời được.'],
+ ['Slide','Trang chiếu vừa màn hình khi có dải trang thu nhỏ. Khi trình chiếu, vuốt ngang để chuyển trang. Menu của trang thu nhỏ có Dời lên trước, Dời ra sau.'],
+ ['Hộp thoại','Kéo thanh tiêu đề để dời hộp. Trên màn hẹp, hộp nhiều cột dàn lại thành một cột, không phải cuộn ngang.'],
+ ['Cắt, Sao chép, Dán (cả bản máy tính)','Đang chọn chữ thì lệnh trên thanh lệnh và menu tác động lên chữ, giống Ctrl+X, Ctrl+C, Ctrl+V; không cắt cả trang chiếu, không sinh khung mới.'],
+],[2400,7392])
+P('Bỏ thanh màu phía trên, hai nút chỉnh cỡ ở thanh dưới (dự thảo 3.26)',b=True)
+P('Yêu cầu 26/12/2026: nút chỉnh cỡ trang che ô ghi chú của Slide; thanh màu phía trên có nhiều nút trùng chức năng. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Hàng thẻ tệp','Hoàn tác, Làm lại, Tìm nằm bên phải, luôn đứng yên khi vuốt các thẻ tệp. Màn ngoài có thêm nút Lưu, nút Trang chủ chỉ còn biểu tượng.'],
+ ['Nút đã bỏ','Ba chấm và Chia sẻ (có trong Tệp), mũi tên quay về (có Trang chủ), dòng Đã lưu. Tệp chưa lưu có dấu chấm cạnh tên trên thẻ tệp.'],
+ ['Nút cỡ trang','Ghi phần trăm hiện tại ở thanh dưới. Chạm vào mở bảng: trừ, cộng, Vừa màn hình, 100%, 150%. Chụm hai ngón vẫn phóng trang như cũ.'],
+ ['Nút cỡ giao diện','Ghi Aa và phần trăm, cạnh nút cỡ trang. Bảng có A−, A+, Mặc định, 110%, 125%; cỡ vượt màn hình bị khóa. Màn ngoài nay cũng chỉnh được cỡ giao diện.'],
+ ['Đóng bảng','Chạm ra ngoài hoặc chạm lại nút. Khi đóng không nút nào nằm đè lên trang, ghi chú, thẻ trang tính.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (26/12/2026 19:03): https://claude.ai/artifact/WVZM4aSKhQvcdZWmQ5nzTq.')
+P('Nút khóa bàn phím trên trang (dự thảo 3.27)',b=True)
+P('Yêu cầu 27/12/2026: trên điện thoại chủ yếu để xem tệp, nhưng chạm vào chữ là bàn phím hiện lên. Cần khóa bàn phím, lúc nào gõ mới mở. Mức ưu tiên: P1. Áp dụng cho Writer, Sheet, Slide ở điện thoại, màn trong máy gập và máy tính bảng; cắm màn hình ngoài (DeX) dùng bàn phím rời nên không có nút này.')
+T(['Thành phần','Cách làm'],[
+ ['Nút nổi','Nút tròn ở góc dưới bên phải trang, biểu tượng bàn phím kèm ổ khóa. Ở Sheet nằm trên hàng thẻ trang tính; ở Slide nằm trên ô ghi chú và dải trang thu nhỏ.'],
+ ['Đang khóa','Nền trắng, ổ khóa đóng. Chạm vào chữ chỉ đặt con trỏ, bàn phím không hiện. Vẫn cuộn, bôi đen, sao chép, dùng lệnh trên thanh lệnh. Vài lần chạm đầu có dòng nhắc “Chạm nút này để gõ chữ”.'],
+ ['Đang mở','Nền tô màu ứng dụng, ổ khóa mở. Bàn phím hiện ngay tại con trỏ, nút nằm ngay phía trên bàn phím. Ở Sheet mở luôn ô đang chọn để sửa. Chạm lần nữa thì bàn phím ẩn và khóa lại.'],
+ ['Trạng thái ban đầu','Mở tệp có sẵn: khóa. Tạo tệp mới: mở, gõ được ngay. Mỗi tệp đang mở giữ trạng thái riêng.'],
+ ['Không bị khóa','Ô tìm kiếm, hộp tên ô, hộp thoại, ngăn nhận xét vẫn hiện bàn phím như thường. Bàn phím rời (Bluetooth) vẫn gõ được khi đang khóa.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (27/12/2026 17:05): https://claude.ai/artifact/1aR2gEWwGSbnSCXsCVxjhC.')
 H2('7.11. Mật khẩu mở tệp và mật khẩu sửa như Office (dự thảo 3.23)')
 P('Yêu cầu 19/12/2026: P.Office chưa mở được tệp có đặt mật khẩu; cần đọc được tệp có mật khẩu và đặt được mật khẩu bảo vệ tệp tương tự Microsoft Office. Mức ưu tiên: P1 (làm ngay, đưa vào bản chạy thử kế tiếp khi người dùng báo build). Áp dụng chung cho Writer, Sheet, Slide; lõi mã hóa dùng chung ở bản máy tính và bản di động.')
 T(['Thành phần','Cách vận hành (theo Microsoft 365 bản Windows)'],[

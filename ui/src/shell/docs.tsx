@@ -9,6 +9,8 @@ export const OpenCtx = createContext<OpenApi | null>(null);
 
 /** Tài liệu này có đang là tab hiện hành không (các tab khác vẫn được giữ trong bộ nhớ nhưng bỏ qua phím tắt toàn cục). */
 export const ActiveDocCtx = createContext(true);
+/** tài liệu mở từ tệp có sẵn (khác với tài liệu mới tạo) – bàn phím máy cảm ứng khóa sẵn */
+export const OpenedDocCtx = createContext(false);
 export function useActiveRef() {
   const a = useContext(ActiveDocCtx);
   const r = useRef(a);
