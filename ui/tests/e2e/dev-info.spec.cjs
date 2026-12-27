@@ -4,7 +4,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const check = async (root) => {
     const el = page.locator(root + ' .dev-info'); await el.waitFor();
     const t = await el.innerText();
-    for (const s of ['Công ty cổ phần Công nghệ ITD Việt Nam', 'Zalo 0988095867', 'vanthu.itdvn@gmail.com', 'itdvietnam.com.vn']) expect.ok(t.includes(s), `${root}: thiếu “${s}”`);
+    for (const s of ['Công ty cổ phần Công nghệ ITD Việt Nam', 'Zalo 0988095867', 'vanthu.itdvn@gmail.com', 'itdvietnam.com.vn', 'Bản thử nghiệm chỉ phát hành nội bộ, chịu trách nhiệm khi phát tán rộng rãi']) expect.ok(t.includes(s), `${root}: thiếu “${s}”`);
     const r = await el.evaluate((e) => { const i = e.querySelector('img'), b = e.getBoundingClientRect(); return { w: i.naturalWidth, bg: getComputedStyle(i.parentElement).backgroundColor, over: e.scrollWidth - e.clientWidth, right: b.right - innerWidth }; });
     expect.ok(r.w > 0, 'logo hiện được'); expect.equal(r.bg, 'rgb(255, 255, 255)'); expect.ok(r.over <= 0 && r.right <= 0, 'không tràn ' + JSON.stringify(r));
   };

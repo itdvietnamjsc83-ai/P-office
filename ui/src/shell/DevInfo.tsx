@@ -6,6 +6,8 @@ import { Dialog } from './ui';
 
 /** Nhà phát triển: sửa ở đây là đổi ở mọi chỗ hiện (thanh dưới Trang chủ, bảng Thông tin phần mềm), mọi phiên bản */
 export const DEV = { name: 'Công ty cổ phần Công nghệ ITD Việt Nam', short: 'ITD Việt Nam', zalo: '0988095867', email: 'vanthu.itdvn@gmail.com', web: 'itdvietnam.com.vn' };
+/** Lưu ý của bản thử nghiệm (người dùng yêu cầu 27/12/2026) – bỏ khi chốt bản chính thức */
+export const TRIAL_NOTE = 'Bản thử nghiệm chỉ phát hành nội bộ, chịu trách nhiệm khi phát tán rộng rãi';
 
 /** bar: thanh dưới cùng của Trang chủ (luôn thấy khi cuộn), kèm nút Thông tin phần mềm; side: trong cột trái của trang Tệp */
 export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
@@ -23,6 +25,7 @@ export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
           {link(Mail, DEV.email, `mailto:${DEV.email}`, 'Gửi thư cho nhà phát triển')}
           {link(Globe, DEV.web, `https://${DEV.web}`, 'Mở trang web của nhà phát triển')}
         </div>
+        <b className="dev-note">{TRIAL_NOTE}</b>
         {side && <span>Phiên bản {__APP_VERSION__}</span>}
       </div>
       {bar && (
