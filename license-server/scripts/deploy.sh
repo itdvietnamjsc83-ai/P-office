@@ -22,3 +22,4 @@ printf %s "$ADMIN_PASSWORD" | w secret put ADMIN_PASSWORD
 URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
 KEY=$(curl -fsS --retry 8 --retry-delay 5 --retry-all-errors "$URL/api/key" | jq -r .key)
 printf 'Trang quản lý: %s/admin\nPO_LICENSE_URL=%s\nPO_LICENSE_PUBKEY=%s\n' "$URL" "$URL" "$KEY" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+node scripts/smoke.mjs "$URL"
