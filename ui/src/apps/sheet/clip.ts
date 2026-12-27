@@ -31,18 +31,26 @@ export function clipHtml(cols: number[], rows: { h: number; cells: (OutCell | nu
     + '</tbody></table><!--EndFragment--></body></html>';
 }
 export const clipText = (rows: string[][]) => rows.map((r) => r.map((t) => (/[\t\n"]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t)).join('\t')).join('\r\n');
-/** đưa ra bộ nhớ tạm hệ thống; false khi hệ điều hành/trình duyệt không cho */
-export async function writeClip(html: string, text: string): Promise<boolean> {
+/** Trên mức này, đường dự phòng navigator.clipboard chỉ ghi chữ thường: trình duyệt phải lọc lại toàn bộ HTML, 200.000 ô đứng gần một phút */
+const MAX_ASYNC_HTML = 4e6;
+/** Đưa ra bộ nhớ tạm hệ thống; false khi hệ điều hành/trình duyệt không cho. Vùng chép lớn thì truyền hàm dựng dữ liệu: hàm chỉ chạy
+    bên trong sự kiện 'copy', vì trình duyệt chỉ cho chép trong vài giây sau thao tác của người dùng, dựng trước là quá hạn trên máy yếu. */
+export async function writeClip(src: string | (() => { html: string; text: string }), plain = ''): Promise<boolean> {
+  let made: { html: string; text: string } | undefined;
+  const data = () => (made ??= typeof src === 'function' ? src() : { html: src, text: plain });
   // sự kiện 'copy' ghi được cả hai dạng, không cần xin quyền; phải có phần tử đang bôi đen
   const keep = document.activeElement as HTMLElement | null;
   const ta = document.createElement('textarea'); ta.value = 'x'; ta.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0'; document.body.appendChild(ta);
   let done = false;
-  const on = (e: ClipboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); e.clipboardData?.setData('text/html', html); e.clipboardData?.setData('text/plain', text); done = true; };
+  const on = (e: ClipboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); const d = data(); e.clipboardData?.setData('text/html', d.html); e.clipboardData?.setData('text/plain', d.text); done = true; };
   document.addEventListener('copy', on, true);
   try { ta.focus({ preventScroll: true }); ta.select(); document.execCommand('copy'); } catch { /* thử cách dưới */ }
   document.removeEventListener('copy', on, true); ta.remove(); keep?.focus({ preventScroll: true });
   if (done) return true;
-  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); return true; } catch { return false; }
+  try {
+    const { html, text } = data(), plainPart = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+    await navigator.clipboard.write([new ClipboardItem(html.length > MAX_ASYNC_HTML && text ? plainPart : { 'text/html': new Blob([html], { type: 'text/html' }), ...plainPart })]); return true;
+  } catch { return false; }
 }
 export const sameText = (a: string, b: string) => a.replace(/\r\n?/g, '\n').replace(/\n+$/, '') === b.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
 

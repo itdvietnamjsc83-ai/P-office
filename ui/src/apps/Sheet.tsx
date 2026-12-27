@@ -1276,16 +1276,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     // chữ của ô dùng cho cả bản chữ thường lẫn HTML: tính một lần
     const none = { text: '', num: false, err: false } as ReturnType<typeof show>, seen = new Map<string, ReturnType<typeof show>>();
     const txt = (r: number, c: number) => { const a = addr(r, c), x = sheet.cells[a]; if (!x?.v) return none; let d = seen.get(a); if (!d) seen.set(a, d = show(active, a, x.s?.fmt)); return d; };
-    const text = clipText(rs.map((r) => cs.map((c) => { const m = mergeOf(r, c); return m && (m.r0 !== r || m.c0 !== c) ? '' : txt(r, c).text; })));
-    const html = clipHtml(cs.map(colW), rs.map((r) => ({ h: rowH(r), cells: cs.map((c) => {
-      const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
-      if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
-      const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
-      const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
-      return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
-    }) })), `'${dfont.name}'`, dfont.size);
+    let text = '';
+    const make = () => {
+      text = clipText(rs.map((r) => cs.map((c) => { const m = mergeOf(r, c); return m && (m.r0 !== r || m.c0 !== c) ? '' : txt(r, c).text; })));
+      const html = clipHtml(cs.map(colW), rs.map((r) => ({ h: rowH(r), cells: cs.map((c) => {
+        const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
+        if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
+        const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
+        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
+        return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
+      }) })), `'${dfont.name}'`, dfont.size);
+      return { html, text };
+    };
     sysCopy.current = null;
-    if (await writeClip(html, text)) sysCopy.current = text;
+    if (await writeClip(make)) sysCopy.current = text;
   };
   /** các ô vừa dán không thỏa quy tắc Xác thực dữ liệu của ô đích */
   const invalidIn = (b: SheetData[], si: number, box: Rect): string[] => {

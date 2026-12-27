@@ -44,6 +44,11 @@ w.save(sys.argv[1])`, f]);
   const a1 = await page.evaluate((h) => { const e = new DOMParser().parseFromString(h, 'text/html').querySelector('td'); return [e.style.color, e.style.backgroundColor, e.style.fontStyle, e.textContent]; }, c['text/html'].slice(0, 6000));
   expect.deepEqual(a1, ['rgb(255, 0, 0)', 'rgb(255, 255, 0)', 'italic', 'Hàng 1']);
 
+  step('Còn viền vùng chép: màn hình không phải vẽ lại liên tục');
+  await page.keyboard.press('ControlOrMeta+Home'); await page.locator('.ants').first().waitFor({ state: 'attached' });
+  expect.ok((await page.locator('.ants').first().evaluate((e) => getComputedStyle(e).animationTimingFunction)).startsWith('steps'), 'viền vùng chép đổi màu theo nhịp');
+  await key('a')();
+
   step('Xóa hết rồi hoàn tác: ô trống, giữ định dạng, công thức trở lại');
   await timed('xóa hết', () => page.keyboard.press('Delete')); await last().catch(() => {}); expect.equal((await td('J' + N).innerText()).trim(), ''); expect.equal(await css('J' + N, 'fontStyle'), 'italic');
   await timed('hoàn tác xóa', key('z')); expect.ok(/^18\.?000$/.test((await td('J' + N).innerText()).trim()), 'công thức ô cuối');
