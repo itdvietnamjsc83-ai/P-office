@@ -75,6 +75,7 @@ jobs:
         working-directory: ui
         env:
           PO_PROTECT: '1' # làm rối mã giao diện (ui/protect.ts)
+          PO_LICENSE_BUILD: '1' # đòi giấy phép mới sửa được tệp (ui/src-tauri/license.conf)
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           echo "NDK: $NDK_HOME"
@@ -161,6 +162,8 @@ jobs:
         if: ${{ env.APPLE_DEVELOPMENT_TEAM != '' }}
         working-directory: ui
         env:
+          PO_PROTECT: '1'
+          PO_LICENSE_BUILD: '1'
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8

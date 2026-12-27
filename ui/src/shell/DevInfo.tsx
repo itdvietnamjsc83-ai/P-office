@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Globe, Info, Mail, MessageCircle } from 'lucide-react';
 import logo from '../assets/itd-logo.png';
 import { openExternalUrl } from './desktop';
+import { useLicense } from './license';
+import { LicenseLine } from './LicenseUi';
 import { Dialog } from './ui';
 
 /** Nhà phát triển: sửa ở đây là đổi ở mọi chỗ hiện (thanh dưới Trang chủ, bảng Thông tin phần mềm), mọi phiên bản */
@@ -26,6 +28,7 @@ export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
           {link(Globe, DEV.web, 'Trang web', `https://${DEV.web}`, 'Mở trang web của nhà phát triển')}
         </div>
         <b className="dev-note">{TRIAL_NOTE}</b>
+        {!side && <LicenseLine />}
         {side && <span>Phiên bản {__APP_VERSION__}</span>}
       </div>
       {bar && (
@@ -50,13 +53,14 @@ const FACTS: [string, string][] = [
 ];
 export function AboutHost() {
   const [on, setOn] = useState(false);
+  const lic = useLicense();
   useEffect(() => { const f = () => setOn(true); window.addEventListener('po-about', f); return () => window.removeEventListener('po-about', f); }, []);
   if (!on) return null;
   const close = () => setOn(false);
   return (
     <Dialog title="Thông tin phần mềm" width={460} onClose={close} footer={<button className="btn primary" onClick={close}>Đóng</button>}>
       <b className="about-name">P.Office – bộ phần mềm văn phòng</b>
-      <dl className="about-facts">{FACTS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <dl className="about-facts">{FACTS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{k === 'Bản quyền' && lic.required ? 'Bản thử nghiệm, cấp phép theo từng người' : v}</dd></div>)}</dl>
       <DevInfo />
     </Dialog>
   );

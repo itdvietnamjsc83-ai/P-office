@@ -9,6 +9,8 @@ import {
 import type { AppMeta, Tab } from './types';
 import { RibbonBody, TouchRow, flattenCommands } from './Ribbon';
 import { notify } from './ui';
+import { needLicense, useViewOnly, viewTabs } from './license';
+import { LicenseBanner } from './LicenseUi';
 import { attachShortcuts } from './shortcuts';
 import { canUiScale, isDesktop, listPrinters, sendShortcut, setUiScale, stepUiScale, uiScale, UI_SCALES } from './desktop';
 import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
@@ -89,7 +91,15 @@ export type InspectItem = { label: string; act?: string; run?: () => void };
 
 export type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
-export function Shell(p: ShellProps) {
+const ask = () => { needLicense(); };
+/** chế độ xem (chưa có giấy phép): lệnh sửa mờ đi, Lưu và Mới mở hộp nhập mã */
+const forView = (p: ShellProps): ShellProps => ({
+  ...p, tabs: viewTabs(p.tabs, p.meta.id), onUndo: undefined, onRedo: undefined, canUndo: false, canRedo: false, autoSave: undefined, fileProt: undefined,
+  onSave: ask, onSaveAs: ask, onNew: ask, onNewTemplate: ask, exports: undefined, docInfo: p.docInfo && { ...p.docInfo, onInspect: undefined },
+});
+export function Shell(p0: ShellProps) {
+  const view = useViewOnly();
+  const p = view ? forView(p0) : p0;
   const activeRef = useActiveRef();
   const [tabId, setTabId] = useState(p.tabs[0].id);
   const [collapsed, setCollapsed] = useState(false);
@@ -231,7 +241,7 @@ export function Shell(p: ShellProps) {
 
   const all = useMemo(() => flattenCommands(p.tabs), [p.tabs]);
   const results = query.trim()
-    ? findCommands(all, query)
+    ? findCommands(all, query).filter((r) => !view || !r.cmd.disabled)
     : [];
 
   // Ctrl + con lăn chuột: thu phóng vùng làm việc (bước 10%, 25–300%) như Excel/Word/PowerPoint – CHỈ tài liệu, không phóng cả giao diện (S34).
@@ -545,7 +555,7 @@ export function Shell(p: ShellProps) {
         p.hideChrome && <header className="titlebar">{tbLead}{tbTitle}{tbSearch}{tbRight}</header>
       )}
 
-      {!p.hideChrome && phone && p.belowRibbon}
+      {!p.hideChrome && phone && <><LicenseBanner />{p.belowRibbon}</>}
       {!p.hideChrome && tablet && (
         <>
           <nav className="tabs t-tabs" aria-label="Thẻ lệnh">
@@ -566,6 +576,7 @@ export function Shell(p: ShellProps) {
             <TouchRow tab={tab} moreOn={more || half} onMore={() => { if (!half) setMore((m) => !m); }} />
             {more && !half && <CmdSheet tab={tab} close={() => setMore(false)} cls="t-more" />}
           </div>
+          <LicenseBanner />
           {p.belowRibbon}
         </>
       )}
@@ -633,13 +644,14 @@ export function Shell(p: ShellProps) {
               )}
             </div>
           )}
+          <LicenseBanner />
           {p.belowRibbon}
         </>
       )}
 
       <main className="workspace" ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} />}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}</div>
         {!p.hideChrome && p.rightPane}
       </main>
       {!p.hideChrome && half && (
@@ -973,13 +985,14 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
   const info = p.info;
   const pr = info?.st.props;
   const set = (k: keyof DocProps, v: string) => { if (!info) return; info.st.setProps((x) => ({ ...x, [k]: v })); if (k === 'title') info.onTitle?.(v); };
+  const view = useViewOnly();
   const field = (k: keyof DocProps, label: string, ph = 'Thêm ' + label.toLowerCase()) => (
-    <><dt>{label}</dt><dd><input className="prop-in" value={pr?.[k] ?? ''} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></dd></>
+    <><dt>{label}</dt><dd><input className="prop-in" disabled={view} value={pr?.[k] ?? ''} placeholder={ph} onChange={(e) => set(k, e.target.value)} /></dd></>
   );
   const personal = [pr?.creator && 'tác giả', pr?.lastModifiedBy && 'người sửa cuối', pr?.company && 'công ty', pr?.manager && 'quản lý'].filter(Boolean) as string[];
   const [checked, setChecked] = useState(false);
   const found: InspectItem[] = !checked || !info ? [] : [
-    ...(personal.length ? [{ label: `Thông tin cá nhân: ${personal.join(', ')}`, act: 'Xóa', run: () => info.st.strip() }] : []),
+    ...(personal.length ? [{ label: `Thông tin cá nhân: ${personal.join(', ')}`, act: 'Xóa', run: view ? undefined : () => info.st.strip() }] : []),
     ...(info.onInspect?.() ?? []),
   ];
   return (
@@ -1022,7 +1035,7 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
             <h3>Người liên quan</h3>
             <dl className="props">
               {field('creator', 'Tác giả', 'Thêm tác giả')}
-              <dt>Người sửa cuối</dt><dd>{pr.lastModifiedBy || '—'} {pr.lastModifiedBy && <button className="link-btn" onClick={() => set('lastModifiedBy', '')}>Xóa</button>}</dd>
+              <dt>Người sửa cuối</dt><dd>{pr.lastModifiedBy || '—'} {pr.lastModifiedBy && !view && <button className="link-btn" onClick={() => set('lastModifiedBy', '')}>Xóa</button>}</dd>
             </dl>
             <button className="link-btn" onClick={() => setAll((v) => !v)}>{all ? 'Ẩn bớt thuộc tính' : 'Hiện tất cả thuộc tính'}</button>
             <p className="muted small">Sửa xong bấm Lưu (Ctrl+S) để ghi thuộc tính vào tệp.</p>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { androidBridge } from './desktop';
+import { viewOnly } from './license';
 import { notify } from './ui';
 
 /* Khóa bàn phím trên máy cảm ứng (yêu cầu 27/12/2026): xem tệp thì chạm vào chữ chỉ đặt con trỏ, bàn phím không hiện; chạm nút nổi ở góc
@@ -41,8 +42,9 @@ function caretInView(area: HTMLElement): boolean {
   return true;
 }
 
-export function KbLock({ app, active, opened }: { app: RefObject<HTMLElement> | MutableRefObject<HTMLElement | null>; active: boolean; opened: boolean }) {
-  const [locked, setLocked] = useState(opened);
+export function KbLock({ app, active, opened, view }: { app: RefObject<HTMLElement> | MutableRefObject<HTMLElement | null>; active: boolean; opened: boolean; /** chế độ xem (chưa có giấy phép): luôn khóa, không có nút */ view: boolean }) {
+  const [unlocked, setUnlocked] = useState(!opened);
+  const locked = view || !unlocked;
   const [hint, setHint] = useState(false);
   const [lift, setLift] = useState(0);
   const lk = useRef(locked); lk.current = locked;
@@ -57,7 +59,7 @@ export function KbLock({ app, active, opened }: { app: RefObject<HTMLElement> | 
       if (lk.current) { if (h.getAttribute('inputmode') !== 'none') h.setAttribute('inputmode', 'none'); } else if (h.getAttribute('inputmode') === 'none') h.removeAttribute('inputmode');
     };
     const tapped = (e: Event) => {
-      if (!lk.current || !hostOf(e.target)) return;
+      if (!lk.current || viewOnly() || !hostOf(e.target)) return;
       const n = hints(); if (n >= 3) return;
       try { localStorage.setItem(HINT, String(n + 1)); } catch { /* bỏ qua */ }
       setHint(true); clearTimeout(t); t = window.setTimeout(() => setHint(false), 2600);
@@ -77,11 +79,11 @@ export function KbLock({ app, active, opened }: { app: RefObject<HTMLElement> | 
     const ro = new ResizeObserver(fit); ro.observe(area);
     for (const c of area.children) if (!c.classList.contains('kb-fab')) { ro.observe(c); for (const d of c.children) if (d.matches('.slide-stage, .sheet-scroll, .notes-pane')) ro.observe(d); }
     return () => ro.disconnect();
-  }, [active]);
+  }, [active, view]);
 
   const toggle = () => {
     const next = !locked, root = app.current, area = btn.current?.closest<HTMLElement>('.work-center');
-    lk.current = next; setLocked(next); setHint(false);
+    lk.current = next; setUnlocked(!next); setHint(false);
     root?.querySelectorAll<HTMLElement>('[inputmode="none"]').forEach((e) => { if (hostOf(e) === e) e.removeAttribute('inputmode'); });
     const now = hostOf(document.activeElement);
     if (next) {
@@ -97,6 +99,7 @@ export function KbLock({ app, active, opened }: { app: RefObject<HTMLElement> | 
     androidBridge()?.keyboard?.(true);
   };
 
+  if (view) return null;
   return (
     <div className="kb-fab" style={{ bottom: 16 + lift }}>
       {hint && locked && <span className="kb-hint" role="status">Chạm nút này để gõ chữ</span>}

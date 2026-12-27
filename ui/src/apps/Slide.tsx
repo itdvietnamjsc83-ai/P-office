@@ -24,6 +24,7 @@ import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
+import { lockedNow, useViewOnly, viewItems } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
@@ -145,7 +146,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [slides, setSlides0] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
   const phBoxRef = useRef<(x: SlideT) => PhBoxes>(() => ({}));
   /** mọi thao tác trên trang đi qua đây: hình dời, đổi cỡ, xoay hoặc bị xóa thì đường nối đang dính tự cập nhật */
-  const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[])) => setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)), []);
+  const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[]), load?: boolean) => { if (load || !lockedNow()) setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)); }, []);
   const [cur, setCur] = useState(0);
   /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
      kéo chuột liên tục (di chuyển/đổi cỡ) gộp thành một bước */
@@ -155,9 +156,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [objs, setObjs] = useState<string[]>([]);
   /** thumb: menu chuột phải của trang chiếu – dựng lại sau khi đã chọn trang vừa bấm (lệnh tác động đúng trang đó) */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[]; thumb?: number } | null>(null);
-  const [master, setMaster] = useState<Master>(defaultMaster);
-  const [layoutsSt, setLayouts] = useState<Layout[]>(makeLayouts);
-  const [hf, setHf] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
+  const viewLock = useViewOnly();
+  const [master, setMaster0] = useState<Master>(defaultMaster);
+  const [layoutsSt, setLayouts0] = useState<Layout[]>(makeLayouts);
+  const [hf, setHf0] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
   const [zoom, setZoom] = useState(() => fitZoom(960, 72, currentFormFactor(), Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210))));
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
@@ -172,7 +174,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     if (!act) { if (dlg === 'find') setDlg(null); return; }
     if (findShare.open && dlg === null) setDlg('find');
   });
-  const [slideSize, setSlideSize] = useState<SlideSize>(DEFAULT_SIZE);
+  const [slideSize, setSlideSize0] = useState<SlideSize>(DEFAULT_SIZE);
+  /** mọi thay đổi do người dùng đi qua đây; chế độ xem thì không đổi được gì */
+  const guard = <T,>(set: (v: T) => void) => (v: T) => { if (!lockedNow()) set(v); };
+  const setMaster = guard(setMaster0), setLayouts = guard(setLayouts0), setHf = guard(setHf0), setSlideSize = guard(setSlideSize0);
   /* Hoàn tác/Làm lại: gồm cả Slide Master, bố cục, chân trang và khổ trang */
   const docSt = useMemo<DocSt>(() => ({ slides, master, layouts: layoutsSt, hf, slideSize }), [slides, master, layoutsSt, hf, slideSize]);
   /** bố cục kèm chữ mẫu theo Slide Master hiện hành */
@@ -249,7 +254,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       }
       void dprops.load(f.data);
       const x = await readPptx(f.data, blobs.current);
-      setSlides(x.slides); setMaster(x.master); setLayouts(x.layouts); setHf(x.hf); setSlideSize(x.canvas);
+      setSlides(x.slides, true); setMaster0(x.master); setLayouts0(x.layouts); setHf0(x.hf); setSlideSize0(x.canvas);
       hist.current = { past: [], future: [], last: null, lastCur: 0, skip: true, gesture: 0 };
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
       setDocKeep({ keep: x.keep, objs: x.objs, layoutParts: x.layoutParts, masterPart: x.masterPart, size: x.size, scale: x.scale, offX: x.offX, offY: x.offY, masterO: x.master, layoutsO: x.layouts, hO: x.canvas.h });
@@ -1991,12 +1996,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {preview && previewTl ? (
             <SlideView key={preview.key} s={s} deck={deck} scale={scale} num={cur + 1} animOf={(t) => animStyle(previewTl.items, t, previewTl.groups, previewTl.groupLen, true)} />
           ) : (
-            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable onRelink={relinkMedia} editReq={editReq} drawLine={drawIt} onDrawLine={endLine} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
+            <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable={!viewLock} onRelink={relinkMedia} editReq={editReq} drawLine={drawIt} onDrawLine={endLine} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
               onCell={setCell} onCellFocus={(id, r, c) => setCellSel({ id, r, c })} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}
         </div>
-        {view === 'notes' && <textarea className="notes" style={{ width: slideSize.w * scale, height: 220 }} placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />}
+        {view === 'notes' && <textarea readOnly={viewLock} className="notes" style={{ width: slideSize.w * scale, height: 220 }} placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />}
       </div>
     );
     // ngăn ghi chú ở dưới vùng trang chiếu: kéo thanh chia để đổi cao, kéo sát xuống để ẩn; nút Ghi chú để ẩn/hiện
@@ -2006,7 +2011,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         {notesOn ? (
           <div className="notes-pane" style={{ height: notesH }}>
             <div className="notes-split" title="Kéo để đổi chiều cao ngăn ghi chú (kéo hết xuống để ẩn)" onPointerDown={notesDrag} onDoubleClick={() => setNotesOn(false)} />
-            <textarea className="notes" placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />
+            <textarea readOnly={viewLock} className="notes" placeholder="Bấm để thêm ghi chú của người thuyết trình" value={s.notes} onChange={(e) => patch({ notes: e.target.value })} />
           </div>
         ) : (
           <div className="notes-split off" title="Kéo lên hoặc bấm để hiện ngăn ghi chú" onPointerDown={notesDrag} />
@@ -2016,6 +2021,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   }
 
   const secLabel = secStart >= 0 ? ` · Phần: ${slides[secStart].section}` : '';
+  const ctxAll = !ctxMenu ? [] : ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items, ctxItems = viewLock ? viewItems(ctxAll) : ctxAll;
   return (
     <>
       <Shell
@@ -2120,7 +2126,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           {dlg === 'secAdd' && <div className="muted">Phần mới bắt đầu từ trang chiếu {cur + 1}.</div>}
         </Dialog>
       )}
-      {ctxMenu && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items} onClose={() => setCtxMenu(null)} />}
+      {ctxMenu && (!viewLock || ctxItems.length > 0) && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxItems} onClose={() => setCtxMenu(null)} />}
       {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} onExit={(i, ink) => {
         if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, shapes: [...x.shapes, ...ink[x.id].map((k, j) => inkShape(k, uid(), x.shapes.length + j + 1))] } : x)));
         setShow(null); setCur(i); if (setup.mode === 'window') setSetup((x) => ({ ...x, mode: 'full' }));

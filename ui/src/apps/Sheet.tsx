@@ -7,6 +7,7 @@ import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { lazyPages } from '../shell/page-slices';
 import { ActiveDocCtx } from '../shell/docs';
+import { lockedNow, useViewOnly, viewItems, viewOnly } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
@@ -322,6 +323,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [printScope, setPrintScope] = useState<'selected' | 'book' | 'selection'>('selected');
   /** cell/tab: menu chuột phải dựng lại ở lần vẽ kế tiếp (sau khi vùng chọn / trang tính đã cập nhật) – lệnh tác động đúng chỗ vừa bấm như Excel */
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; cols?: number; cell?: 'cell' | 'row' | 'col'; tab?: number } | null>(null);
+  const viewLock = useViewOnly();
   const [lastFill, setLastFill] = useState('#FFE699');
   const [lastColor, setLastColor] = useState('#C00000');
   const [fpop, setFpop] = useState<{ x: number; y: number; c: number } | null>(null);
@@ -661,6 +663,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** đang ghi báo cáo PivotTable (bộ vẽ PivotTable được sửa ô trong vùng báo cáo) */
   const pvBypass = useRef(false);
   const commit = (mut: (b: SheetData[]) => SheetData[], need?: ProtKey | 'any'): boolean => {
+    if (lockedNow()) return false;
     // ô của báo cáo PivotTable chỉ đọc như Excel: "Không thể thay đổi phần này của báo cáo PivotTable."
     const pvIdx = pvBypass.current ? [] : (grouped ? group : [active]).filter((i) => book[i]?.pivots?.some((q) => q.out));
     if (pvIdx.length) {
@@ -942,7 +945,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const scaleKey = curSc.kind === 'pct' ? (curSc.pct === 100 ? 'none' : 'custom') : curSc.w === 1 && curSc.h === 1 ? 'fitSheet' : curSc.w === 1 && curSc.h === 0 ? 'fitCols' : curSc.w === 0 && curSc.h === 1 ? 'fitRows' : 'custom';
   const setFit = (w: number, h: number) => setSetup(w || h ? { scale: 'fit', fitW: w, fitH: h } : { scale: 'pct', pct: 100 });
   const undo = () => {
-    if (!history.length) return;
+    if (!history.length || lockedNow()) return;
     const to = history[history.length - 1];
     setFuture((f) => [book, ...f]);
     setBook(to);
@@ -950,7 +953,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const d = defsAt.current.get(to); if (d && defsAt.current.has(book)) setDefs(d);
   };
   const redo = () => {
-    if (!future.length) return;
+    if (!future.length || lockedNow()) return;
     const to = future[0];
     setHistory((h) => [...h, book]);
     setBook(to);
@@ -2024,6 +2027,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const key = defKey({ defs, names: book.map((x) => x.name) }, t, active);
     if (key) return goRef(defs[key]);
     if (!/^[A-Za-zÀ-ỹ_][\wÀ-ỹ.]*$/.test(t) || /^[A-Za-z]{1,3}\d+$/.test(t)) return notify('Tên không hợp lệ: bắt đầu bằng chữ hoặc _, không có khoảng trắng, không trùng địa chỉ ô.');
+    if (lockedNow()) return;
     setDefs((d) => ({ ...d, [t]: selRef() }));
     notify(`Đã đặt tên “${t}” cho ${selRef()}. Dùng trong công thức, ví dụ =SUM(${t}).`);
     gridRef.current?.focus();
@@ -2621,6 +2625,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return v + m.slice(v.length);
   };
   const startEdit = (initial?: string, mode: 'enter' | 'edit' = initial !== undefined ? 'enter' : 'edit', caretPos?: number) => {
+    if (viewOnly()) { lockedNow(); fxRef.current?.blur(); return; }
     if (pivotAt(sheet, act[0], act[1])) { fxRef.current?.blur(); notify(PV_MSG); return; }
     // trang được bảo vệ: ô đã khóa không vào chế độ sửa (Excel báo ngay khi gõ)
     if (sheet.protected && isLocked(curCell) && !editableAt(active, curAddr)) {
@@ -5472,7 +5477,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       </Shell>
       {fprot.dialogs}
       {stMenu && <PopupMenu x={stMenu.x} y={stMenu.y} items={statusItems()} onClose={() => setStMenu(null)} />}
-      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.cell ? cellMenuItems(menu.cell, { clientX: menu.x, clientY: menu.y }) : menu.tab !== undefined ? tabMenuItems(menu.tab, menu.x, menu.y) : menu.items} cols={menu.cols} onClose={() => setMenu(null)} />}
+      {menu && (() => {
+        const all = menu.cell ? cellMenuItems(menu.cell, { clientX: menu.x, clientY: menu.y }) : menu.tab !== undefined ? tabMenuItems(menu.tab, menu.x, menu.y) : menu.items, items = viewLock ? viewItems(all) : all;
+        return items.length > 0 && <PopupMenu x={menu.x} y={menu.y} items={items} cols={menu.cols} onClose={() => setMenu(null)} />;
+      })()}
       {filterPopup}
       {dialog === 'setup' && <SetupDialog value={sheet.setup} tab={setupTab} sheetName={sheet.name} file={displayName} count={group.length} names={group.map((i) => book[i].name)} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDialog(null)}
         onApply={(s) => { setSetup(s); setDialog(null); notify(grouped ? `Đã áp dụng thiết lập trang cho ${group.length} trang tính` : 'Đã áp dụng thiết lập trang'); }}

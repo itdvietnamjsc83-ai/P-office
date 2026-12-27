@@ -6,6 +6,7 @@ import { applyUiScale, runPrintWindow } from './shell/desktop';
 import { installMacHomeEnd } from './shell/mac-keys';
 import { installHairline } from './shell/hairline';
 import { installSelectOnFocus } from './shell/select-on-focus';
+import { startLicense } from './shell/license';
 import { applySpellPref } from './shell/spellpref';
 import { installCompatFonts } from './shell/compat-fonts';
 import './styles.css';
@@ -19,4 +20,4 @@ const sh = /^#__show:([\w-]+)$/.exec(location.hash);
 if (pr) void runPrintWindow(pr[1]);
 // cửa sổ khán giả của trình chiếu hai màn hình
 else if (sh) { document.title = 'P.Office – Trình chiếu'; createRoot(document.getElementById('root')!).render(<AudienceShow id={sh[1]} />); }
-else { applySpellPref(); applyUiScale(); installHairline(); installMacHomeEnd(); installSelectOnFocus(); window.addEventListener('storage', (e) => { if (e.key === 'poffice.uiScale') applyUiScale(); }); createRoot(document.getElementById('root')!).render(<App />); }
+else { void startLicense(); applySpellPref(); applyUiScale(); installHairline(); installMacHomeEnd(); installSelectOnFocus(); window.addEventListener('storage', (e) => { if (e.key === 'poffice.uiScale') applyUiScale(); }); createRoot(document.getElementById('root')!).render(<App />); }

@@ -10,11 +10,13 @@
 mod clipboard;
 #[cfg(desktop)]
 mod fonts;
+mod license;
 #[cfg(desktop)]
 mod native_print;
 
 #[cfg(desktop)]
 use std::collections::HashMap;
+#[cfg(desktop)]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(desktop)]
@@ -137,9 +139,34 @@ fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
     std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| format!("{path}: {e}"))
 }
 
-/// Ghi tệp: thân lời gọi là dữ liệu nhị phân, đường dẫn nằm ở tiêu đề `x-path` (mã hóa phần trăm vì có tiếng Việt).
+/// Ghi tệp trên di động: qua plugin fs vì đích thường là content:// (Android) hoặc tệp ngoài hộp cát (iOS), không ghi tệp tạm cạnh đích được.
+/// Phải là async: plugin chờ luồng chính của Android trả về bộ mô tả tệp.
+#[cfg(mobile)]
 #[tauri::command]
-fn write_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+async fn write_file(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use std::io::Write;
+    use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
+    if !license::can_write(&app) {
+        return Err(license::DENIED.into());
+    }
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("Thiếu dữ liệu tệp".into());
+    };
+    let enc = request.headers().get("x-path").and_then(|v| v.to_str().ok()).ok_or("Thiếu đường dẫn tệp")?;
+    let Ok(path) = percent_decode(enc).parse::<FilePath>();
+    let mut opt = OpenOptions::new();
+    opt.write(true).create(true).truncate(true);
+    let mut f = app.fs().open(path, opt).map_err(|e| io_msg(&e))?;
+    f.write_all(data).and_then(|()| f.flush()).map_err(|e| io_msg(&e))
+}
+
+/// Ghi tệp: thân lời gọi là dữ liệu nhị phân, đường dẫn nằm ở tiêu đề `x-path` (mã hóa phần trăm vì có tiếng Việt).
+#[cfg(desktop)]
+#[tauri::command]
+fn write_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    if !license::can_write(&app) {
+        return Err(license::DENIED.into());
+    }
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
         return Err("Thiếu dữ liệu tệp".into());
     };
@@ -614,7 +641,14 @@ fn run_mobile() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .manage(Pending::default())
-        .invoke_handler(tauri::generate_handler![take_pending_files, read_file, write_file])
+        .invoke_handler(tauri::generate_handler![
+            take_pending_files,
+            read_file,
+            write_file,
+            license::license_status,
+            license::license_install,
+            license::license_clear
+        ])
         .setup(|app| {
             let init = "window.__poMobile=true;";
             WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
@@ -645,6 +679,9 @@ fn run_desktop() {
             take_pending_files,
             read_file,
             write_file,
+            license::license_status,
+            license::license_install,
+            license::license_clear,
             open_window,
             open_audience,
             sync_audience,

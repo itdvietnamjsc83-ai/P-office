@@ -40,6 +40,7 @@ import type { Miss } from '../shell/spell';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems } from '../shell/colors';
 import { ActiveDocCtx, useActiveRef } from '../shell/docs';
+import { lockedNow, useViewOnly } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { adoptBlobs, blobsIn, breathe, dropBlobs, inlineBlobs, type SharedBlob } from '../shell/blobs';
 import { FT, OPEN_TYPES, openFile, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
@@ -673,7 +674,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [brkData, setBrkData] = useState<(SecData | null)[]>([]);
   const brkSig = useRef('');
   const [textLines, setTextLines] = useState<number[]>([]); // đáy từng dòng chữ (px) – kẻ lưới theo dòng
-  const [comments, setComments] = useState<Comment[]>(sample ? [{ id: 'c-seed', quote: 'Khung mẫu gồm khung hành chính nét đôi…', text: 'Đề nghị bổ sung hình minh họa cho từng khung mẫu.', resolved: false, author: 'Lê Chi', time: '2026-12-14T11:02' }] : []);
+  const [comments, setComments0] = useState<Comment[]>(sample ? [{ id: 'c-seed', quote: 'Khung mẫu gồm khung hành chính nét đôi…', text: 'Đề nghị bổ sung hình minh họa cho từng khung mẫu.', resolved: false, author: 'Lê Chi', time: '2026-12-14T11:02' }] : []);
   const [track, setTrack] = useState(false);
   const [trackLocked, setTrackLocked] = useState(false);
   const [trackFor, setTrackFor] = useState<'all' | 'me'>('all');
@@ -837,7 +838,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const insertTof = (label: 'Bảng' | 'Hình') => { insertHTML(`<div class="toc tof" contenteditable="false" data-toc="1" data-tof="${label}" data-instr='TOC \\h \\z \\c &quot;${label}&quot;'></div><p><br></p>`); setTimeout(() => { fillTocRef.current?.(); afterChange(); }, 0); };
   const [curRev, setCurRev] = useState<string | null>(null);
   const [revTick, setRevTick] = useState(0);
-  const [protect, setProtect] = useState<Protect>('none');
+  const [protect0, setProtect] = useState<Protect>('none');
+  /** chưa có giấy phép: như Chỉ đọc nhưng không đổi thiết lập bảo vệ của tệp */
+  const viewLock = useViewOnly();
+  const protect: Protect = viewLock ? 'readonly' : protect0;
+  /** sửa nhận xét từ ngăn bên phải */
+  const setComments: typeof setComments0 = (v) => { if (!lockedNow()) setComments0(v); };
   /** thẻ w:documentProtection lúc mở tệp: giữ mã băm mật khẩu khi lưu, hỏi mật khẩu khi bỏ hạn chế */
   const [protectOrig, setProtectOrig] = useState<string | undefined>(undefined);
   const [a11yOn, setA11yOn] = useState(false);
@@ -2089,7 +2095,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (bodyRef.current) { bodyRef.current.replaceChildren(box.content); syncBrkData(); setBrkGeo(Array.from(bodyRef.current.querySelectorAll<HTMLElement>(':scope > .brk[data-brk^="sec"]')).map(readSecGeo)); }
       if (d.cover !== undefined) putCover(d.cover); else clearCover();
       setHasCover(!!d.hasCover);
-      setSetup(d.setup); setHf(d.hf); setComments(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track); setProtect(d.protect ?? 'none'); setProtectOrig(d.protectOrig); setA11yOn(false);
+      setSetup(d.setup); setHf(d.hf); setComments0(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track); setProtect(d.protect ?? 'none'); setProtectOrig(d.protectOrig); setA11yOn(false);
       setNumFmts((p) => [...p.filter((n) => !d.numFmts.some((x) => x.id === n.id)), ...d.numFmts]);
       setDocFont({ family: d.defaults.font, size: d.defaults.size, ...(d.defaults.kern ? { kern: true } : {}) }); setHfWord(true);
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
@@ -2126,7 +2132,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setParaDef(null);
     // văn bản theo mẫu quy định thể thức: không lấy mặc định riêng của người dùng
     setDesign({ ...newDesign(true), docFont: { family: 'Times New Roman', size: 14 } }); setUserStyles((cur) => cur.filter((x) => !isBuiltinId(x.id)));
-    setComments([]); setFootnotes([]); setTrack(false);
+    setComments0([]); setFootnotes([]); setTrack(false);
     setDocTitle(t.name);
     setLoadStamp((x) => x + 1);
     requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
@@ -2135,7 +2141,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyPeer = (m: DocSync) => {
     fromPeer.current = true;
     if (bodyRef.current) bodyRef.current.innerHTML = m.html;
-    putCover(m.cover ?? '<p><br></p>'); setHasCover(!!m.cover); setSetup(m.setup); setHf(m.hf); setComments(m.comments); setFootnotes(m.footnotes); setTrack(m.track); setDocTitle(m.title);
+    putCover(m.cover ?? '<p><br></p>'); setHasCover(!!m.cover); setSetup(m.setup); setHf(m.hf); setComments0(m.comments); setFootnotes(m.footnotes); setTrack(m.track); setDocTitle(m.title);
     afterChange();
   };
   const syncUrl = (id: string, pane: boolean) => `${location.pathname}${location.search}#writer:${encodeURIComponent(displayName)};sync=${id}${pane ? ';pane=1' : ''}`;
@@ -2246,7 +2252,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; return; } chanRef.current.postMessage(snapshot()); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({
-    html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverLast.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, protect, protectOrig, title: docTitle, ...docKeep,
+    html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverLast.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, protect: protect0, protectOrig, title: docTitle, ...docKeep,
     pageBorder: borders.body, coverBorder: hasCover ? borders.cover : null, headNum, styles: userStyles, stylesDeleted, sources: bib.sources, bibStyle: bib.style,
     // mặc định tài liệu (phông, giãn đoạn, giãn dòng theo bội số Word) – dùng khi dựng styles.xml mới
     ...({ defaults: { font: docFont?.family ?? fp.body, size: docFont?.size ?? 13, before: paraDef ? paraDef.before : sp.before, after: paraDef ? paraDef.after : sp.after, lh: docLh, align: paraDef?.align ?? 'justify', ti: paraDef?.special === 'first' ? (paraDef.by / 2.54) * 72 : 0 } } as object),
@@ -3915,6 +3921,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- nhận xét, theo dõi thay đổi ---------- */
   const nowIso = () => new Date().toISOString().slice(0, 16);
   const addComment = () => {
+    if (lockedNow()) return;
     restore();
     const s = window.getSelection();
     if (!s || s.isCollapsed || !editorOf(s.anchorNode)) return notify('Hãy chọn đoạn chữ cần nhận xét.');
@@ -3935,6 +3942,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setComments((cs) => cs.map((x) => (x.id === id ? { ...x, resolved: !x.resolved } : x)));
   };
   const removeComment = (id: string) => {
+    if (lockedNow()) return;
     document.querySelectorAll(`mark[data-cid="${id}"]`).forEach((m) => m.replaceWith(...Array.from(m.childNodes)));
     setComments((cs) => cs.filter((c) => c.id !== id));
     analyse();
@@ -5113,6 +5121,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- Hoàn tác / Làm lại (Ctrl+Z, Ctrl+Y, nút trên thanh truy cập nhanh) ---------- */
   const undoRedo = (redo: boolean) => {
+    if (lockedNow()) return;
     const h = histRef.current;
     // đang sửa đầu/chân trang (vùng soạn thảo riêng) → hoàn tác có sẵn của trình duyệt; nút trên thanh truy cập nhanh luôn hoàn tác tài liệu
     const ae = document.activeElement as HTMLElement | null;
@@ -6912,7 +6921,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const commentCard = (c: Comment) => (
     <div key={c.id} className={'cmt-card' + (c.resolved ? ' resolved' : '') + (revs.find((r) => r.id === curRev)?.el.dataset.cid === c.id ? ' cur' : '')} onClick={() => focusRev(revs.find((r) => r.el.dataset.cid === c.id))}>
-      <button className={'cmt-author ' + auClass(c.author)} title="Đổi tên người nhận xét (nhận xét này, mọi nhận xét của người này hoặc toàn bộ)" onClick={(e) => { e.stopPropagation(); setAuthorDlg({ cid: c.id, author: c.author }); }}>{c.author}</button> <small className="muted">{fmtTime(c.time)}</small>
+      <button className={'cmt-author ' + auClass(c.author)} title="Đổi tên người nhận xét (nhận xét này, mọi nhận xét của người này hoặc toàn bộ)" onClick={(e) => { e.stopPropagation(); if (!lockedNow()) setAuthorDlg({ cid: c.id, author: c.author }); }}>{c.author}</button> <small className="muted">{fmtTime(c.time)}</small>
       <div className="quote">“{c.quote}”</div>
       <textarea placeholder="Nhập nhận xét…" value={c.text} onChange={(e) => setComments((cs) => cs.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)))} autoFocus={!c.text} />
       <div className="cmt-actions">
@@ -6956,8 +6965,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             <div><b className={auClass(r.author)}>{r.author}</b> <span className={'rv-kind ' + r.kind}>{r.kind === 'ins' ? 'Đã chèn' : r.kind === 'fmt' ? 'Đã định dạng' : 'Đã xóa'}</span> <small className="muted">{fmtTime(r.time)}</small></div>
             <div className={'rv-text ' + r.kind}>{r.text || '(khoảng trắng)'}</div>
             <div className="rv-act">
-              <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); resolveRev(r, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
-              <button title="Từ chối" onClick={(e) => { e.stopPropagation(); resolveRev(r, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
+              <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); if (lockedNow()) return; resolveRev(r, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
+              <button title="Từ chối" onClick={(e) => { e.stopPropagation(); if (lockedNow()) return; resolveRev(r, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
             </div>
           </div>
         );
@@ -7103,7 +7112,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       <span>Tiếng Việt</span>
       {ppMode && <span className="st-badge">Xem trước khi in<span className="st-esc"> · Esc để đóng</span></span>}
       {track && <span className="st-badge">Theo dõi thay đổi: Bật{trackLocked ? ' (khóa)' : ''}</span>}
-      {protect !== 'none' && <span className="st-badge warn">Đang hạn chế chỉnh sửa</span>}
+      {protect0 !== 'none' && <span className="st-badge warn">Đang hạn chế chỉnh sửa</span>}
       {painter && <span className="st-badge">{painter.sticky ? 'Chép định dạng hàng loạt – Esc để dừng' : 'Chép định dạng – Esc để hủy'}</span>}
       {multiN > 0 && <span className="st-badge" title="Lệnh định dạng áp cho mọi vùng. Bấm chuột không giữ phím, gõ chữ hoặc Esc để bỏ.">{multiN + 1} vùng đang chọn ({IS_MAC ? '⌘' : 'Ctrl'})</span>}
     </>

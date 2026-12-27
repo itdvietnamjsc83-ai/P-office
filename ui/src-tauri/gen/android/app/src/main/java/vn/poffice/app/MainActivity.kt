@@ -15,6 +15,7 @@ import android.print.PrintAttributes
 import android.provider.OpenableColumns
 import android.view.ActionMode
 import android.print.PrintManager
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -88,6 +89,7 @@ class MainActivity : TauriActivity() {
     used = true
     enableEdgeToEdge()
     pendingUri = uriOf(intent)
+    keepDeviceId()
     super.onCreate(savedInstanceState)
     // Android 15+ luôn vẽ tràn viền: chừa chỗ thanh thông báo, thanh điều hướng, tai thỏ và bàn phím ảo để
     // thanh tài liệu/thanh tiêu đề không nằm dưới thanh thông báo (góp ý 18/12/2026 – không chạm được nút đóng, chuyển tab)
@@ -98,6 +100,17 @@ class MainActivity : TauriActivity() {
       v.setPadding(b.left, b.top, b.right, b.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  /** Mã thiết bị cho giấy phép (src/license.rs đọc tệp device-id): theo máy và khóa ký của gói nên cài lại P.Office vẫn là thiết bị cũ,
+      không tốn thêm lượt kích hoạt; ghi lại mỗi lần mở để bản sao lưu chép sang máy khác không mang theo mã của máy cũ. */
+  @SuppressLint("HardwareIds")
+  private fun keepDeviceId() {
+    try {
+      val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+      if (id.isNullOrBlank()) return
+      File(applicationInfo.dataDir, "device-id").writeText("android-$id".padEnd(40, '0'))
+    } catch (_: Exception) { /* không ghi được: license.rs tự tạo mã ngẫu nhiên */ }
   }
 
   @SuppressLint("JavascriptInterface")
@@ -204,6 +217,10 @@ class MainActivity : TauriActivity() {
     } catch (_: Exception) { "" }
 
     /** Nút khóa bàn phím: hiện bàn phím tại con trỏ đang có, hoặc ẩn đi. Chờ một nhịp để WebView nhận chế độ nhập mới của ô. */
+    /** Hãng và kiểu máy (vd. samsung SM-F956B): người cấp mã nhận ra thiết bị ở trang quản lý */
+    @JavascriptInterface
+    fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}".take(60)
+
     @JavascriptInterface
     fun keyboard(show: Boolean) {
       val w = appWebView ?: return

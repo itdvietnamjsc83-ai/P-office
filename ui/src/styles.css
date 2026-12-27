@@ -2920,3 +2920,21 @@ html[data-ff='phone'] .print-page { flex-direction: column; height: auto; gap: 1
 html[data-ff='phone'] .print-settings { width: 100%; overflow: visible; padding-right: 0; }
 html[data-ff='phone'] .print-preview { flex: none; overflow: hidden; padding: 12px 0; }
 html[data-ff='phone'] .print-preview .pp-pages { zoom: 0.76; }
+
+/* ---------- Giấy phép dùng thử ---------- */
+.lic-bar { color: #000; }
+.lic-bar svg { flex: none; }
+.lic-bar .btn { margin-left: auto; flex: none; }
+.lic-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.lic-form label { display: grid; gap: 5px; font-weight: 600; }
+.lic-form input { font: 600 17px ui-monospace, Consolas, monospace; letter-spacing: .5px; padding: 9px 10px; width: 100%; }
+.lic-form p { margin: 0 0 12px; }
+.lic-form .lic-err { margin: 10px 0 0; color: #b42318; font-weight: 600; }
+.lic-form .lic-note { margin: 12px 0 0; font-size: 12.5px; }
+[data-theme='dark'] .lic-form .lic-err { color: #ff9b8f; }
+/* giấy phép ở thanh dưới Trang chủ của máy cảm ứng: một hàng riêng trên cùng, không chen vào lưới logo – tên công ty */
+html[data-ff='phone'] .dev-info.bar .lic-line { grid-column: 1 / -1; order: -1; flex-wrap: nowrap; justify-content: space-between; align-items: center; }
+html[data-ff='phone'] .dev-info.bar .lic-line .link-btn { padding: 0; white-space: nowrap; }
+html[data-ff='tablet'] .dev-info.bar .lic-line { grid-column: 1 / -1; grid-row: 4; align-items: center; }
+html[data-ff='phone'] .lic-line .link-btn, html[data-ff='tablet'] .lic-line .link-btn { min-height: 40px; }
+html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-height: 36px; }

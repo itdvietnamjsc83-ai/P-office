@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Quyền của bản di động (Android, iOS): một cửa sổ chính, chọn tệp, đọc/ghi tệp người dùng đã chọn",
+  "description": "Quyền của bản di động (Android, iOS): một cửa sổ chính, chọn tệp, đọc tệp người dùng đã chọn (ghi tệp chỉ qua lệnh write_file của phần lõi, có hỏi giấy phép)",
   "platforms": ["android", "iOS"],
   "windows": ["main"],
   "permissions": [
@@ -9,7 +9,6 @@
     "dialog:default",
     "opener:default",
     "fs:allow-read-file",
-    "fs:allow-write-file",
     "fs:allow-stat"
   ]
 }

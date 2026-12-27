@@ -33,6 +33,7 @@ export const FT = {
 /** Mọi loại tệp mở được từ nút Mở */
 export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext: [...FT.docx.ext, ...FT.xlsx.ext, ...FT.pptx.ext, 'csv', 'txt'], mime: 'application/octet-stream' }, FT.docx, FT.xlsx, FT.pptx, FT.csv, FT.txt];
 
+import { lockedNow } from './license';
 import { tauri, isDesktop, isMobileApp, androidBridge, pickAndroid, baseName, docName, readPath, writePath } from './desktop';
 export { isDesktop };
 
@@ -142,6 +143,7 @@ export async function matchMacro(data: Uint8Array, name: string): Promise<{ data
 /** Lưu dữ liệu. Nếu có tham chiếu (handle/path) và không ép hộp thoại thì ghi đè; ngược lại hỏi nơi lưu.
     Trả về tham chiếu mới (để lần sau Lưu ghi đè) hoặc null nếu hủy. */
 export async function saveFile(data: Uint8Array, suggested: string, types: FileType[], ref?: FileRef, forceDialog = false): Promise<FileRef | null> {
+  if (lockedNow()) return null; // chế độ xem: không ghi tệp (phần lõi cũng từ chối)
   if (ref && !forceDialog && (ref.path || ref.handle) && (await changedOutside(ref))) {
     const { askChoice } = await import('./ui');
     const r = await askChoice(`Tệp “${ref.name}” trên máy đã được cửa sổ khác hoặc người khác lưu lại sau khi bạn mở. Nếu ghi đè, các thay đổi đó sẽ mất.`,
