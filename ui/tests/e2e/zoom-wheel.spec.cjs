@@ -32,7 +32,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   }
   step('W32: Writer thu phóng chỉ phóng to như ảnh – vị trí từng đoạn (ngắt dòng, ngắt trang) giữ nguyên ở mọi mức');
   await page.goto('about:blank'); await page.goto(baseURL + '#writer'); await page.waitForSelector('.body-ed'); await page.waitForTimeout(800);
-  const lay = () => page.evaluate(() => [...document.querySelector('.body-ed').children].map((e) => e.offsetTop + ':' + e.offsetHeight).join(','));
+  const lay = () => page.evaluate(() => [...document.querySelector('.body-sec .body-ed').children].map((e) => e.offsetTop + ':' + e.offsetHeight).join(','));
   const base = await lay();
   for (const d of [-10, -10, -30, 80, 50]) {
     await page.evaluate((d) => window.dispatchEvent(new CustomEvent('po-zoom', { detail: d })), d); await page.waitForTimeout(300);
