@@ -23,6 +23,7 @@ module.exports = async ({ browser, baseURL, expect, step, out, fixtures }) => {
           const s = [...document.querySelectorAll(H + '.body-sec > .sheet')].map((e) => e.getBoundingClientRect()).find((e) => (e.width > e.height) === land), i = document.querySelector(H + '.ruler-in').getBoundingClientRect();
           return [i.left - s.left, i.right - s.right].map((v) => Math.round(v * 10) / 10);
         }, [H, left, land]);
+        expect.equal(await p.evaluate((H) => { const i = document.querySelector(H + '.ruler-in').getBoundingClientRect(); return [...document.querySelectorAll(H + '.ruler-in > span')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < i.left - 1 || b.right > i.right + 1; }).length; }, H), 0, name + ': số đo chìa ra ngoài thước');
         expect.ok(r.every((v) => Math.abs(v) <= 1), `${name}, ${what}, cuộn ngang ${left}: thước lệch ${r} px`);
       }
     };
