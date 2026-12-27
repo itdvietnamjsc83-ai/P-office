@@ -74,6 +74,15 @@ export const liveDoc = (docId: number) => liveDocs.get(docId);
 /** Dọn bản chụp cũ quá 30 ngày */
 export async function purgeOld() { const all = await listAll(); const lim = Date.now() - 30 * 86400000; for (const e of all) if (e.time < lim) await removeEntry(e.key); }
 
+/* lần gõ, bấm, chạm gần nhất: bản chụp của tệp dài mất vài trăm mili giây nên chờ người dùng ngừng tay */
+let lastInput = 0;
+const QUIET = 1500, MAX_WAIT = 30000;
+if (typeof window !== 'undefined') for (const t of ['keydown', 'pointerdown', 'wheel', 'touchmove']) window.addEventListener(t, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+const quiet = async () => {
+  const lim = Date.now() + MAX_WAIT;
+  for (let left = lastInput + QUIET - Date.now(); left > 0 && Date.now() < lim; left = lastInput + QUIET - Date.now()) await new Promise((r) => setTimeout(r, left));
+};
+
 /** Hook dùng chung ba ứng dụng: khi tài liệu có thay đổi chưa lưu, chụp định kỳ; hết dirty (đã lưu) → xóa bản chụp. */
 export function useRecovery(o: { docId?: number; app: RecoveryEntry['app']; name: string; dirty: boolean; tick: unknown; getBytes: () => Promise<Uint8Array>; path?: string }) {
   const lastTick = useRef<unknown>(null);
@@ -92,7 +101,11 @@ export function useRecovery(o: { docId?: number; app: RecoveryEntry['app']; name
       const cur = latest.current;
       if (busy.current || !cur.dirty || cur.docId === undefined || lastTick.current === cur.tick) return;
       busy.current = true;
-      try { const bytes = await cur.getBytes(); await putSnapshot({ docId: cur.docId, app: cur.app, name: cur.name, bytes }); lastTick.current = cur.tick; }
+      try {
+        await quiet();
+        const now = latest.current, tick = now.tick; if (!now.dirty || now.docId === undefined) return; // vừa lưu trong lúc chờ
+        const bytes = await now.getBytes(); await putSnapshot({ docId: now.docId, app: now.app, name: now.name, bytes }); lastTick.current = tick;
+      }
       catch { /* bỏ qua lần này */ }
       finally { busy.current = false; }
     };

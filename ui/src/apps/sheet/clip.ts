@@ -6,9 +6,23 @@ import { parseEntry } from './entry';
 import type { BorderK, Cell, Style } from './model';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+/** tên thuộc tính CSS kiểu React → tên CSS; null = không đưa ra bộ nhớ tạm. Nhớ lại vì chép cả trang tính gọi vài triệu lần */
+const NAMES = new Map<string, { name: string | null; px: boolean }>();
+const cssName = (k: string) => {
+  let n = NAMES.get(k);
+  if (!n) NAMES.set(k, n = { name: k.startsWith('--') || /^(backgroundImage|overflowWrap|zIndex|left|top)$/.test(k) ? null : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), px: !/weight|opacity|flex/i.test(k) });
+  return n;
+};
 /** đối tượng CSS của React → chuỗi style (số = px) */
-export const cssText = (o: object) => Object.entries(o as Record<string, unknown>).filter(([k, v]) => v !== undefined && v !== null && v !== '' && !k.startsWith('--') && !/^(backgroundImage|overflowWrap|zIndex|left|top)$/.test(k)).map(([k, v]) => `${kebab(k)}:${typeof v === 'number' && !/weight|opacity|flex/i.test(k) ? v + 'px' : v}`).join(';');
+export const cssText = (o: object) => {
+  let out = '';
+  for (const k of Object.keys(o)) {
+    const v = (o as Record<string, unknown>)[k]; if (v === undefined || v === null || v === '') continue;
+    const n = cssName(k); if (n.name === null) continue;
+    out += `${out ? ';' : ''}${n.name}:${typeof v === 'number' && n.px ? v + 'px' : v}`;
+  }
+  return out;
+};
 export interface OutCell { text: string; css: string; rs: number; cs: number; link?: string }
 export function clipHtml(cols: number[], rows: { h: number; cells: (OutCell | null)[] }[], font: string, size: number): string {
   const pt = (px: number) => Math.round(px * 75) / 100;
