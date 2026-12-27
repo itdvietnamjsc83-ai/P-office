@@ -101,7 +101,7 @@ import { BUILTIN_EQ } from './writer/math';
 import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
 import { CiteEditDialog, PlaceholderDialog, SourceDialog, SourceManager } from './writer/biblio-dialogs';
 import { TextToTableDialog, TableToTextDialog, type TextToTableOpts } from './writer/convert-dialogs';
-import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, trackRows, plainHtml, trackSplit, trackText, type RevItem, type Who } from './writer/track';
+import { blockOf as trackBlock, extendForDelete, groupRevs, keepJoinSpace, leaveDel, plainDelete, plainJoin, listRevs, resolveRevs, trackComposed, trackDelete, trackHtml, trackRows, plainHtml, insertHtmlCmd, trackSplit, trackText, type RevItem, type Who } from './writer/track';
 import { describePara, describeRun, enlist, fixStrut, outdentLis, trackFormats, unlist } from './writer/fmt-track';
 import { isSheetHtml } from '../shell/clip-table';
 import { PasteOptions } from './writer/paste-options';
@@ -1836,7 +1836,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     pasteMode.current = m;
     try {
       const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
-      if (el.dispatchEvent(ev)) { document.execCommand('insertHTML', false, data.html ? pastedBody(data.html) : textToHtml(data.text)); afterChangeRef.current(); } // không chỗ nào nhận: chèn thẳng
+      if (el.dispatchEvent(ev)) { insertHtmlCmd(data.html ? pastedBody(data.html) : textToHtml(data.text)); afterChangeRef.current(); } // không chỗ nào nhận: chèn thẳng
     } finally { pasteMode.current = null; }
   };
   const repaste = (m: PasteMode) => { const u = pasteUi; if (!u) return; setPasteUi(null); bodyRef.current?.focus({ preventScroll: true }); histRef.current?.flush(); if (!histRef.current?.undo()) return; requestAnimationFrame(() => pasteAs(u.data, m)); };
@@ -1862,7 +1862,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         histRef.current?.flush();
         const h = textAs(textToHtml(data.text), pasteBlock());
         const done = tx ? pasteInTx(textToHtml(data.text), tx) : trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false);
-        if (!done) document.execCommand('insertHTML', false, h);
+        if (!done) insertHtmlCmd(h);
         afterChangeRef.current(); return;
       }
       const hasStyle = (id: string) => allStRef.current.some((y) => y.id === id);
@@ -1876,7 +1876,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         });
         const only = box.content.children.length === 1 && box.content.firstElementChild!.children.length === 1 && !(box.content.firstElementChild!.querySelector(':scope > .chart') === null);
         const h = only ? box.content.firstElementChild!.innerHTML : box.innerHTML;
-        if (rt) { e.preventDefault(); histRef.current?.flush(); if (!(trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false))) document.execCommand('insertHTML', false, h); afterChangeRef.current(); return; }
+        if (rt) { e.preventDefault(); histRef.current?.flush(); if (!(trackRef.current ? trackHtml(h, rt, whoRef.current()) : plainHtml(h, rt, false))) insertHtmlCmd(h); afterChangeRef.current(); return; }
       }
       const own = data.own;
       let cellHtml = '', cellDone = () => afterChangeRef.current();
@@ -1896,7 +1896,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           else {
             e.preventDefault();
             const ok = tx ? pasteInTx(c.html, tx) : trackRef.current ? trackHtml(c.html, rt, whoRef.current(), c.mark) : plainHtml(c.html, rt, c.mark);
-            if (!ok) document.execCommand('insertHTML', false, c.html);
+            if (!ok) insertHtmlCmd(c.html);
             if (tx) c.notes = [];
             done(); rasterSvg(rt, () => afterChangeRef.current());
             return;
@@ -1915,7 +1915,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
       if (!html) {
         const tx = trackRef.current || !e.isTrusted ? textToHtml(e.clipboardData?.getData('text/plain') ?? '') : '';
-        if (tx && root) { e.preventDefault(); if (!(trackRef.current ? trackHtml(tx, root, whoRef.current()) : plainHtml(tx, root, false))) document.execCommand('insertHTML', false, tx); afterChangeRef.current(); }
+        if (tx && root) { e.preventDefault(); if (!(trackRef.current ? trackHtml(tx, root, whoRef.current()) : plainHtml(tx, root, false))) insertHtmlCmd(tx); afterChangeRef.current(); }
         return;
       }
       // vùng ô chép từ Excel, Google Sheets, Sheet của P.Office
@@ -1940,11 +1940,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (sh && root) {
         e.preventDefault();
         const sl = window.getSelection()!; if (!sl.isCollapsed) { if (trackRef.current) trackDelete(sl.getRangeAt(0), root, whoRef.current(), false); else if (!plainDelete(sl.getRangeAt(0), root)) sl.deleteFromDocument(); }
-        if ('inline' in sh) { if (sh.inline) { if (trackRef.current) trackHtml(sh.inline, root, whoRef.current()); else document.execCommand('insertHTML', false, sh.inline); } }
+        if ('inline' in sh) { if (sh.inline) { if (trackRef.current) trackHtml(sh.inline, root, whoRef.current()); else insertHtmlCmd(sh.inline); } }
         else {
           sh.table.dataset.poCells = 'part';
           const nt = pasteTableBlock(sh.table, sl.getRangeAt(0), root);
-          if (nt) { const nx = nt.nextElementSibling; if (nx) placeCaret(nx as HTMLElement, false); } else document.execCommand('insertHTML', false, sh.table.outerHTML);
+          if (nt) { const nx = nt.nextElementSibling; if (nx) placeCaret(nx as HTMLElement, false); } else insertHtmlCmd(sh.table.outerHTML);
         }
         afterChangeRef.current(); return;
       }
@@ -1953,7 +1953,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (!isOfficeHtml(html) && mode !== 'dest' && e.isTrusted && !fitted) return;
       e.preventDefault();
       // theo kiểu đích: chèn bằng mã riêng, trình duyệt chèn sẽ tự ghi thêm cỡ chữ, màu nền vào từng đoạn chữ
-      if (mode !== 'dest' || !root || !plainHtml(html, root, false)) document.execCommand('insertHTML', false, isOfficeHtml(html) ? cleanPastedHtml(html) : mode === 'dest' ? html : pastedBody(html));
+      if (mode !== 'dest' || !root || !plainHtml(html, root, false)) insertHtmlCmd(isOfficeHtml(html) ? cleanPastedHtml(html) : mode === 'dest' ? html : pastedBody(html));
       afterChangeRef.current();
     };
     document.addEventListener('paste', onPaste);
@@ -2597,7 +2597,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // theo dõi thay đổi: nội dung nội dòng chèn bằng lệnh (trường, chú thích, liên kết, ký hiệu…) cũng là chữ thêm
     const ed0 = track ? editorOf(window.getSelection()?.anchorNode ?? null) as HTMLElement | null : null;
     if (ed0 && !/<(table|p|h[1-6]|ul|ol|div)\b/i.test(html) && trackHtml(html, ed0, who())) { afterChange(); return; }
-    document.execCommand('insertHTML', false, html);
+    insertHtmlCmd(html);
     afterChange();
   };
   /** Chèn ảnh như Word: ảnh lớn hơn chỗ trống thì thu đúng tỉ lệ cho vừa bề rộng đoạn (ô bảng) và chiều cao trang. Cỡ ghi ngay vào ảnh –
@@ -3307,7 +3307,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const ed = editorOf(window.getSelection()?.anchorNode ?? null);
     if (!ed || ed !== bodyRef.current) return notify('Đặt con trỏ trong phần nội dung để chèn ngắt.');
     if (kind === 'wrap') {
-      document.execCommand('insertHTML', false, '<br class="brk-wrap" style="clear:both">');
+      insertHtmlCmd('<br class="brk-wrap" style="clear:both">');
     } else if (kind === 'col' && !(window.getSelection()?.anchorNode?.parentElement?.closest('.cols'))) {
       notify('Ngắt cột dùng trong vùng nhiều cột. Hãy chọn đoạn văn rồi vào Bố cục › Cột trước.');
       return;
@@ -4315,7 +4315,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sel = window.getSelection()!;
     if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
     slotCaretFix();
-    document.execCommand('insertHTML', false, `<img src="${src}" style="height:${Math.round(hMm * MM)}px">`);
+    insertHtmlCmd(`<img src="${src}" style="height:${Math.round(hMm * MM)}px">`);
     saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
   };
   /** Lệnh trên thẻ Đầu trang & Chân trang đổi dữ liệu section: ghi ô đang gõ trước (bấm nút trên thanh lệnh không làm ô mất tiêu điểm),
@@ -4346,7 +4346,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ls.el.focus();
     const sel = window.getSelection()!;
     if (!sel.rangeCount || !ls.el.contains(sel.anchorNode)) placeCaret(ls.el, true);
-    document.execCommand('insertHTML', false, slotHtml(`{${f}}`, '#', '#', docTitle) + '&nbsp;');
+    insertHtmlCmd(slotHtml(`{${f}}`, '#', '#', docTitle) + '&nbsp;');
     saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
   };
   /** Đóng đầu/chân trang: ghi ô đang gõ trước (rời ô → onBlur). Đóng thẳng thì ô thôi sửa được mà không phát blur – chữ vừa gõ mất */
@@ -4578,7 +4578,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     (mir as HTMLElement & { __io?: IntersectionObserver }).__io = io;
   };
   buildMirRef.current = buildMirror;
-  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); if (mirN <= 1 && hasMarks()) repaintMarks(); }, [mirN, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (mirN > 1) buildMirror(); else (mirRef.current as (HTMLElement & { __io?: IntersectionObserver }) | null)?.__io?.disconnect(); if (mirN <= 1 && hasMarks()) repaintMarks(); }, [mirN > 1, pagesN, hasCover, W_ALL, JSON.stringify(secPx), pgStarts]); // eslint-disable-line react-hooks/exhaustive-deps
   const onMirrorClick = (e: React.MouseEvent) => {
     const c = (e.target as HTMLElement).closest<HTMLElement>('.mp-cell') as MirCell | null;
     if (!c) return;
@@ -5264,7 +5264,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       } else if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
         // Word: Shift+Enter = ngắt dòng mềm trong cùng đoạn. Tự chèn <br> – WebKit (bản macOS) mặc định tách thành đoạn mới
         e.preventDefault();
-        if (!document.execCommand('insertLineBreak')) document.execCommand('insertHTML', false, '<br>');
+        if (!document.execCommand('insertLineBreak')) insertHtmlCmd('<br>');
         afterChange();
       } else if (e.key === 'F3' && e.shiftKey) {
         e.preventDefault();
@@ -5344,7 +5344,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const cmPx = MM * 10;
         const st = stops.find((t) => t.pos * cmPx > caretX + 2) ?? { pos: (Math.floor(caretX / (1.27 * cmPx)) + 1) * 1.27, align: 'left', leader: 'none' as const };
         const w = Math.max(4, st.pos * cmPx - caretX);
-        document.execCommand('insertHTML', false, `<span class="tabst ${st.leader}" contenteditable="false" style="width:${w.toFixed(1)}px">\u00a0</span>`);
+        insertHtmlCmd(`<span class="tabst ${st.leader}" contenteditable="false" style="width:${w.toFixed(1)}px">\u00a0</span>`);
         afterChange();
       } else if (e.key === 'Tab') {
         const c = curCell();
@@ -6524,14 +6524,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => cancelAnimationFrame(id);
   }, [view, readWide, read.col, read.gap, scH, zoom, loading, docActive]); // eslint-disable-line react-hooks/exhaustive-deps
   const docVars = {
-    '--readw': read.W + 'px', '--readc': read.col + 'px', '--readg': read.gap.toFixed(3) + 'px', '--rz': read.z.toFixed(4),
+    // biến đổi theo mức thu phóng chỉ đặt ở chế độ dùng tới: đổi một biến trên .doc là trình duyệt tính lại kiểu của cả tài liệu (Mac: 1 giây mỗi nấc ở tệp 176 trang)
+    ...(view === 'read' ? { '--readw': read.W + 'px', '--readc': read.col + 'px', '--readg': read.gap.toFixed(3) + 'px', '--rz': read.z.toFixed(4),
+      '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px' } : {}),
     ...(jws ? { '--jws': jws } : {}),
     ...(jws && feLay ? { '--jfe': '1' } : {}),
     '--dtab': (defTab / 15).toFixed(3) + 'px',
     /* Bố cục web: trang rộng theo khung nhìn; Chế độ đọc: trang cao ít nhất bằng khung nhìn (như Word) – tính bằng px theo mức thu phóng
        vì .doc phóng bằng transform và co theo nội dung (phần trăm bề rộng ra 0) */
-    '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px',
-    '--readh': Math.max(280, Math.round((scH || 800) / (zoom / 100)) - 96) + 'px',
+    ...(view === 'web' ? { '--webw': Math.max(280, Math.round((scW || 900) / (zoom / 100)) - 40) + 'px' } : {}),
     /* W32: thu phóng = phóng to như ảnh (transform), bố cục luôn tính ở 100% – ngắt dòng, ngắt trang, bảng không đổi theo mức thu phóng
        như Word (CSS zoom tính lại cỡ chữ theo từng mức nên chữ nhảy dòng, trang lệch tệp gốc) */
     ...(zoom !== 100 || HI_ZOOM > 1 ? { transform: `scale(${zoom / 100 / HI_ZOOM})`, transformOrigin: '0 0', width: 'max-content', minWidth: docMinW } : {}),

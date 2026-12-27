@@ -1381,9 +1381,12 @@ const ROUND_RECT = typeof navigator !== 'undefined' && /Apple/.test(navigator.ve
     → dàn trang ở cỡ gấp HI_ZOOM lần (CSS zoom trên .doc) rồi thu lại đúng cỡ bằng transform: phần bị cắt chỉ còn dưới 1/16 px (không lấy lớn hơn: tọa độ của WebKit hết chỗ ở khoảng 33 triệu px, mức này đủ cho 1.800 trang). Mọi số đo
     (getBoundingClientRect, offset*, getComputedStyle) vẫn ở cỡ gốc nên mã đo đạc không phải đổi */
 export const HI_ZOOM = ROUND_RECT ? 16 : 1;
+/** Khi khung nhìn không còn gì để cuộn (thu nhỏ tới khi mọi trang vừa màn hình), WebKit tách .doc thành lớp vẽ riêng ở cỡ gấp HI_ZOOM lần:
+    hơn 5.000 mảnh ảnh, vài GB bộ nhớ, đứng hàng chục giây → khung bọc ngoài luôn là lớp vẽ (đúng cỡ màn hình), .doc vẽ vào lớp đó */
+const LAYER_CSS = '@media screen { .doc-zoom, .pp-clone { will-change: transform; } }\n';
 /** Ở cỡ gấp HI_ZOOM lần, viền 0,5 pt dày đúng 0,67 px; Chromium vẽ tròn thành 1 px (cao hàng bảng theo số tròn đó, đã khớp với PDF Word)
     → ép viền ghi trong tệp về cùng số px tròn. Viền nằm trong thuộc tính style nên chọn theo chữ; chỉ các cỡ có phần lẻ hay gặp */
-export const hiZoomCss = HI_ZOOM === 1 ? '' : [['0.25pt', 1], ['0.5pt', 1], ['1pt', 1]].flatMap(([w, px]) => {
+export const hiZoomCss = HI_ZOOM === 1 ? '' : LAYER_CSS + [['0.25pt', 1], ['0.5pt', 1], ['1pt', 1]].flatMap(([w, px]) => {
   const on = (keys: string[], prop: string) => `.doc :is(td, th, p):is(${keys.flatMap((k) => [`[style*="${k}:${w}"]`, `[style*="${k}: ${w}"]`]).join(', ')}) { ${prop}: ${px}px !important; }`;
   return [on(['border', 'border-width'], 'border-width'), ...['top', 'right', 'bottom', 'left'].map((q) => on([`border-${q}`, `border-${q}-width`], `border-${q}-width`))];
 }).join('\n');
