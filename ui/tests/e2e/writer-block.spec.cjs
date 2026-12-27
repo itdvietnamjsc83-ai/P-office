@@ -83,6 +83,7 @@ with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as o:
   await page.keyboard.press('Delete');
   await page.waitForTimeout(200);
   expect.equal(await page.$eval(`${H} .body-ed`, (e) => e.textContent), before);
+  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('đang bị An chặn')), null, { timeout: 4000 }).catch(() => {});
   expect.ok((await toast()).includes('đang bị An chặn'), await toast());
   // Backspace ở đầu đoạn ngay sau đoạn bị chặn (gộp vào đoạn bị chặn)
   await page.evaluate(() => {

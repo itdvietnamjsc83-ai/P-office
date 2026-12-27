@@ -15,15 +15,17 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     const ps = [...H.querySelectorAll('.body-ed p')]; const at = (w) => { const p = ps.find((x) => x.textContent.includes(w)); return (box(p, w).l - x0) / z; };
     return { rows: o, near: at('SÁTTAB'), past: at('VƯỢTTAB') };
   });
+  // WebKit làm tròn khung của Range ra số nguyên (trái xuống, phải lên) nên phép đo có thể lệch gần 1 px; điểm dừng sai thì lệch cả cm
+  const T = (await page.evaluate(() => /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent))) ? 1.1 : 0.6;
   const check = (r, where) => {
     expect.equal(r.rows.length, 5);
     for (const q of r.rows) {
       expect.ok(q.oneLine && q.lead === 1, `${where} ${q.n}: một dòng, chỉ tab trước số trang có dấu chấm ${JSON.stringify(q)}`);
-      expect.ok(Math.abs(q.text - CM) < 0.6, `${where} ${q.n}: chữ bắt đầu ở 1 cm (${q.text.toFixed(2)} px)`);
-      expect.ok(Math.abs(q.page - (9062 / 1440) * 96) < 1, `${where} ${q.n}: số trang ở tab phải (${q.page.toFixed(2)} px)`);
+      expect.ok(Math.abs(q.text - CM) < T, `${where} ${q.n}: chữ bắt đầu ở 1 cm (${q.text.toFixed(2)} px)`);
+      expect.ok(Math.abs(q.page - (9062 / 1440) * 96) < Math.max(1, T), `${where} ${q.n}: số trang ở tab phải (${q.page.toFixed(2)} px)`);
     }
-    expect.ok(Math.abs(r.near - CM) < 0.6, `${where}: đoạn thường dừng ở 1 cm (${r.near.toFixed(2)})`);
-    expect.ok(Math.abs(r.past - 3 * CM) < 0.6, `${where}: chữ đã vượt 1 cm thì dừng ở 3 cm (${r.past.toFixed(2)})`);
+    expect.ok(Math.abs(r.near - CM) < T, `${where}: đoạn thường dừng ở 1 cm (${r.near.toFixed(2)})`);
+    expect.ok(Math.abs(r.past - 3 * CM) < T, `${where}: chữ đã vượt 1 cm thì dừng ở 3 cm (${r.past.toFixed(2)})`);
   };
   for (const [ten, url, w, h] of [['máy tính', baseURL, 1366, 900], ['màn trong', baseURL + '?ff=tablet', 712, 829], ['điện thoại', baseURL + '?ff=phone', 390, 800]]) {
     step(ten + ': chữ ở điểm dừng trái, số trang ở điểm dừng phải');

@@ -30,7 +30,7 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
   }, where);
   for (const app of Object.keys(APPS)) {
     step(`${app}: mọi tab Ribbon – nút nằm gọn trong nhóm, nhãn không bị cắt`);
-    await page.goto(baseURL); await page.reload();
+    await page.goto('about:blank'); await page.goto(baseURL);
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]);
     await chooser.setFiles(join(fixtures, APPS[app].file));
     await page.waitForSelector(APPS[app].ready, { timeout: 15000 });
