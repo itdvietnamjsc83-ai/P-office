@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { rotMargin } from './rot-box';
 import { numMarkOf } from './num-mark';
 import { takeCover, coverFromHtml } from './cover';
 import { altHtml } from './alt';
@@ -934,7 +935,8 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
       const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
       return `${ANC0}<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
     }
-    if (src) return `<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}max-width:100%${xfCss}">`;
+    const rotM = rotMargin(Math.round(w), Math.round(h), rot); // xoay: chừa chỗ theo khung đã xoay, bề ngang trước khi xoay được rộng hơn vùng chữ
+    if (src) return `<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}${rotM ? `margin:${rotM};max-width:none` : 'max-width:100%'}${xfCss}">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
@@ -1299,7 +1301,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     }
     // đoạn chỉ có ảnh nội dòng, không chữ: Word lấy chiều cao dòng đúng bằng ảnh (không cộng phần lửng dưới đường cơ sở của phông) →
     // đặt ảnh sát đáy hộp dòng; để nguyên khi có chữ (Word: đáy ảnh ở đường cơ sở, phần lửng của chữ nằm dưới)
-    if (inner.includes('<img ') && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()) inner = inner.replace(/<img [^>]*>/g, (t) => (t.includes('data-anc=') || !t.includes('max-width:100%') ? t : t.replace('max-width:100%', 'max-width:100%;vertical-align:bottom')));
+    if (inner.includes('<img ') && !inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()) inner = inner.replace(/<img [^>]*>/g, (t) => (t.includes('data-anc=') ? t : t.replace(/max-width:(?:100%|none)/, '$&;vertical-align:bottom')));
     if (info.sect && !inner.trim() && parts.length === 1) return; // đoạn rỗng chỉ mang ngắt section
     // đoạn chỉ có dấu trang (bookmark), không chữ: vẫn là đoạn trống, cao theo dấu đoạn
     const blank = !inner || /^(?:<a id="[^"]*" class="bm"[^>]*><\/a>)+$/.test(inner);

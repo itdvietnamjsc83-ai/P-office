@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { rotMargin } from './rot-box';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
 import { Dialog, VisualSelect } from '../../shell/ui';
 import { wrapIcon } from '../../shell/menu-icons';
@@ -55,6 +56,14 @@ export function boxOf(el: HTMLElement, z: number) {
 function applyTransform(el: HTMLElement) {
   const r = +(el.dataset.rot ?? 0), fh = el.dataset.fh === '1', fv = el.dataset.fv === '1';
   el.style.transform = r || fh || fv ? `rotate(${r}deg) scale(${fh ? -1 : 1}, ${fv ? -1 : 1})` : '';
+  fitRot(el);
+}
+/** Ảnh cùng dòng: chừa chỗ theo khung đã xoay như Word (rot-box.ts) */
+function fitRot(el: HTMLElement) {
+  if (el.tagName !== 'IMG' || wrapOf(el) !== 'inline' || el.style.position === 'absolute') return;
+  const s = el.style, w = parseFloat(s.width) || el.offsetWidth, h = parseFloat(s.height) || el.offsetHeight, m = rotMargin(w, h, +(el.dataset.rot ?? 0));
+  if (m) { s.width = w + 'px'; s.height = h + 'px'; s.maxWidth = 'none'; }
+  s.margin = m;
 }
 export function rotate(el: HTMLElement, deg: number, absolute = false) {
   const r = ((absolute ? deg : +(el.dataset.rot ?? 0) + deg) % 360 + 360) % 360;
@@ -176,7 +185,7 @@ export function setWrap(el: HTMLElement, w: Wrap, z: number) {
   if (el.tagName === 'IMG' && !wasFloat) delete el.dataset.anc; // neo của kiểu bao chữ cũ không dùng cho ảnh nổi/cùng dòng
   s.float = ''; s.margin = ''; s.display = ''; s.shapeOutside = ''; s.position = ''; s.left = ''; s.top = ''; s.zIndex = ''; s.clear = '';
   el.dataset.wrap = w;
-  if (w === 'inline') { delete el.dataset.wrap; return; }
+  if (w === 'inline') { delete el.dataset.wrap; fitRot(el); return; }
   if (w === 'square' || w === 'tight' || w === 'through') {
     s.float = el.dataset.side === 'right' ? 'right' : 'left';
     s.margin = w === 'square' ? '4px 14px 8px 0' : '2px 6px 4px 0';
@@ -347,7 +356,7 @@ export function setSize(el: HTMLElement, w: number, h: number) {
     });
     return;
   }
-  if (el.tagName === 'IMG') { el.style.maxWidth = 'none'; return; }
+  if (el.tagName === 'IMG') { el.style.maxWidth = 'none'; fitRot(el); return; }
   const svg = el.querySelector(':scope > svg') as SVGSVGElement | null;
   if (svg) {
     if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${svg.getAttribute('width') ?? 100} ${svg.getAttribute('height') ?? 60}`);
