@@ -13,6 +13,10 @@ on:
       only:
         description: Gõ macos để chỉ dựng lại gói macOS (trống = cả ba hệ)
         default: ''
+      protect:
+        description: Làm rối mã giao diện (chỉ dùng khi phát hành chính thức)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -63,7 +67,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PO_PROTECT: '1' # gói phát hành: làm rối mã giao diện (vite.config.ts)
+          PO_PROTECT: ${{ inputs.protect && '1' || '' }} # bản thử nghiệm dựng thường (người dùng chốt 27/12/2026); phát hành chính thức thì bật protect
           PO_LICENSE_BUILD: '1' # gói phát hành: đòi giấy phép mới sửa được tệp (ui/src-tauri/license.conf)
         with:
           projectPath: ui

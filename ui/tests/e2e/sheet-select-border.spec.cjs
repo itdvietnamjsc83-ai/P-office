@@ -19,4 +19,23 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.match((await st('E6')).bs, /-2px/, 'E6 có viền dưới/phải');
   expect.equal((await st('D4')).bs, 'none', 'ô giữa vùng không viền');
   await page.screenshot({ path: join(out, 'sheet-select-border.png'), clip: { x: 0, y: 150, width: 700, height: 300 } });
+  step('Ô gộp (27/12/2026 22:20: "chọn vào nó không tô đậm như đối với ô đơn"): khung đủ bốn cạnh, nền và nút kéo như ô thường');
+  await td('C8').click(); const one = await st('C8'), bg = await td('C8').evaluate((e) => getComputedStyle(e).backgroundColor);
+  for (const [a, b] of [['G8', 'G9'], ['C12', 'D12'], ['C14', 'D16']]) {
+    await td(a).click(); await td(b).click({ modifiers: ['Shift'] });
+    await page.locator('.ribbon .rb-split:has(.rb-label:text-is("Gộp & căn giữa")) button').first().click();
+    await td('A1').click(); await td(a).click(); s = await st(a);
+    expect.deepEqual([s.ow, s.os, s.oo, s.z, s.bs], [one.ow, one.os, one.oo, one.z, one.bs], a);
+    expect.equal(await td(a).evaluate((e) => getComputedStyle(e).backgroundColor), bg, a + ' nền');
+    expect.equal(await td(a).locator('.fill-handle').count(), 1, a + ' nút kéo');
+  }
+  step('Vùng chọn kết thúc ở ô gộp: đủ cạnh dưới, cạnh phải và nút kéo');
+  await td('B13').click(); await td('C14').click({ modifiers: ['Shift'] });
+  s = await td('C14').evaluate((e) => [e.classList.contains('sb-b'), e.classList.contains('sb-r'), !!e.querySelector('.fill-handle')]);
+  expect.deepEqual(s, [true, true, true]);
+  step('Bấm chuột phải vào ô gộp, đi tới ô gộp bằng phím mũi tên: vẫn đủ khung và nút kéo');
+  await td('A1').click(); await td('G8').click({ button: 'right' }); await page.keyboard.press('Escape');
+  for (const go of [async () => {}, async () => { await td('F8').click(); await page.keyboard.press('ArrowRight'); }]) {
+    await go(); s = await st('G8'); expect.deepEqual([s.ow, s.os, s.bs], [one.ow, one.os, one.bs]); expect.equal(await td('G8').locator('.fill-handle').count(), 1);
+  }
 };

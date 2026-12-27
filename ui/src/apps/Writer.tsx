@@ -76,6 +76,7 @@ import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { DocHistory, cloneAway } from './writer/history';
+import { busyThen } from './writer/busy';
 import { FindReplaceDialog, clearMarks, lastFind, nextHit, selSpan, showHit, type FindTab } from './writer/find-dialog';
 import { GOTO_KINDS, GOTO_SEL, buildIndex, findAll, gotoTarget, hitRange, type GotoKind } from './writer/find';
 import { caretIn, clearParaFmt, expandToWord, moveUnits, nextFontSize, pxToPt, selectEls, setCss, shiftHanging, shiftIndent, typingSpan, underlineOf, wrapText } from './writer/charfmt';
@@ -1252,6 +1253,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => cancelAnimationFrame(id);
   }, [userStyles, docActive]);
   const relaySane = useRef(0);
+  const fullMs = useRef(0); // lần chia lại cả tài liệu gần nhất mất bao lâu
   const moRef = useRef<{ mo: MutationObserver; ed: HTMLElement } | null>(null);
   const lastLayout = useRef<{ geo: string; m: { t: number[]; b: number[] }; h?: number; geos?: string }>({ geo: '', m: { t: [], b: [] } });
   const noteDirty = (ed: HTMLElement, recs: MutationRecord[]) => {
@@ -1291,12 +1293,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const from = d.all ? null : el(d.min), to = d.all ? null : el(d.max);
     return from && to ? { from, to } : null;
   };
+  /** phần vừa sửa trải rộng tới mức lần chia trang sắp tới sẽ lâu (đổi phông, cỡ chữ… cho cả tài liệu dài, rồi Hoàn tác) */
+  const longLayout = (): boolean => {
+    const ed = bodyRef.current; if (!ed || fullMs.current < 350) return false;
+    const d = takeDirty(ed); if (!d) return dirtyRef.current.all;
+    const at = Array.from(ed.children), top = (e: HTMLElement) => { let n: Element | null = e; while (n && n.parentElement !== ed) n = n.parentElement; return n ? at.indexOf(n) : -1; };
+    return (top(d.to) - top(d.from) + 1) / at.length * fullMs.current > 350;
+  };
+  /** chạy ở khung hình kế tiếp như mọi lệnh; lệnh làm chia lại phần lớn tài liệu dài thì báo trước cho người dùng */
+  const nextLayout = (job: () => void) => { if (longLayout()) busyThen(flowRef.current, job); else requestAnimationFrame(job); };
   const doneDirty = () => { moRef.current?.mo.takeRecords(); dirtyRef.current = { min: null, max: null, all: false }; };
   /** mọi thứ làm đổi chỗ chia trang, trừ số cột trang khi xem nhiều trang (mpCols) */
   const relayDeps = [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos];
   /** soft: lượt kiểm lại sau khi mở tệp – nội dung, khổ trang, mép đầu/chân trang vẫn như lần chia vừa xong thì thôi */
   const relayout = useCallback((soft?: boolean) => {
-    const flow = flowRef.current, ed = bodyRef.current;
+    const flow = flowRef.current, ed = bodyRef.current, began = performance.now();
     if (!flow || !ed) return;
     if (stylesShown.current !== stylesNow.current) { hiddenLayout.current = true; return; } // luật kiểu chưa có hiệu lực: chia trang ngay sau khi có
     unwrapListsInP(ed); // <p><ol> do trình duyệt tạo → danh sách đứng riêng như Word
@@ -1489,6 +1500,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     const typingAt = isComposing() ? window.getSelection()?.focusNode ?? null : null;
     doneDirty(); // thay đổi do chính lần chia trang này (khoảng trống, lề đẩy, vị trí hình) không tính là sửa
+    if (!rg) fullMs.current = performance.now() - began;
     if (typingAt && ed.contains(typingAt)) dirtyRef.current.min = dirtyRef.current.max = typingAt; // đoạn đang gõ chưa ngắt dòng qua trang: gõ xong chia lại từ đây
     // số tham chiếu chú thích vừa đổi (rộng/hẹp hơn) → dàn lại một lượt cho khớp; tối đa 3 lượt liên tiếp
     if (fnRelabel) { if (fnLoop.current++ < 3) requestAnimationFrame(() => { dirtyRef.current.all = true; relayoutRef.current(); }); } else fnLoop.current = 0;
@@ -1976,7 +1988,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     revealRef.current = true;
     bumpChange();
     // thay đổi tự động sau lệnh (mục lục, số trang, trường tự cập nhật) thuộc cùng bước Hoàn tác với lệnh – như Word
-    requestAnimationFrame(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
+    nextLayout(() => { autoUpdRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
   };
   const afterChangeRef = useRef(afterChange);
   afterChangeRef.current = afterChange;
@@ -5144,7 +5156,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!h || !(redo ? h.redo() : h.undo())) return; // như Word: hết bước thì nút mờ, phím không làm gì
     setSelObjs([]);
     bumpChange();
-    requestAnimationFrame(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
+    nextLayout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); });
   };
   const undoRedoRef = useRef(undoRedo); undoRedoRef.current = undoRedo;
   const findKeysRef = useRef({ goto: () => openFind('goto'), again: repeatFind }); findKeysRef.current = { goto: () => openFind('goto'), again: repeatFind };

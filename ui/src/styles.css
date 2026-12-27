@@ -160,6 +160,8 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .work-center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--work); position: relative; }
 .work-loading { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; gap: 10px; background: color-mix(in srgb, var(--work) 82%, transparent); color: var(--text); font-size: 14px; animation: work-loading .2s .35s both; }
 .work-loading .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--acc); animation: work-spin .8s linear infinite; }
+.work-busy { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border: 1px solid var(--line2); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.18); pointer-events: none; }
+.work-busy .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--acc); animation: work-spin .8s linear infinite; will-change: transform; }
 @keyframes work-loading { from { opacity: 0; } to { opacity: 1; } }
 @keyframes work-spin { to { transform: rotate(360deg); } }
 .pane { width: 240px; flex: none; background: var(--panel2); border-color: var(--line); border-style: solid; border-width: 0; padding: 10px; overflow: auto; }

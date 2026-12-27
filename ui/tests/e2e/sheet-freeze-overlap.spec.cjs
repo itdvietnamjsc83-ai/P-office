@@ -83,4 +83,11 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     expect.ok(Math.abs(n.l - o.l) <= 1.5 && Math.abs(n.t - o.t) <= 1.5, `${x} + ${y}: A1 đứng yên (${JSON.stringify([o, n])})`);
     await menu('Bỏ cố định ngăn'); expect.equal(await page.locator(`${SC} td.frz`).count(), 0);
   }
+
+  step('27/12/2026: ô gộp có tô nền vắt qua đường cố định cột – phần ở ngăn cố định cùng màu nền, không thành ô trắng');
+  await page.goto('about:blank'); await page.goto(baseURL); await page.waitForSelector('button.launch.open');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.locator('button.launch.open:visible').first().click()]); await fc.setFiles(require('node:path').join(__dirname, '../fixtures/compat/x02_dinh_dang.xlsx'));
+  await page.waitForSelector('td[data-a="A1"] .mg-fz');
+  const [base, copy] = await page.$eval('td[data-a="A1"]', (e) => [e, e.querySelector('.mg-fz')].map((x) => getComputedStyle(x).backgroundColor));
+  expect.equal(copy, base); expect.notEqual(base, 'rgb(255, 255, 255)');
 };
