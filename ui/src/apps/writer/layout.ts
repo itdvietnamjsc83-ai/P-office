@@ -246,7 +246,15 @@ export function mirrorBlocks(ed: HTMLElement, on: boolean, shift: (k: number) =>
         // hàng cao vắt qua trang: chữ ở phần sang trang dời theo trang của phần đó
         let span = false; if (q && q.height > 2) { const p0 = pageAt(yOf(q.top) + 1), p1 = pageAt(yOf(q.bottom) - 1); for (let k = p0 + 1; k <= p1 && !span; k++) span = shift(k) !== a; }
         setT(row, a);
-        if (span) { row.dataset.mirk = '1'; for (const c of Array.from(row.cells)) for (const b of Array.from(c.children)) if (b.matches('p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div:not(.pg-gap)')) place(b as HTMLElement, a); }
+        // ô gộp dọc bắt đầu ở hàng này kéo sang trang sau: hàng nằm gọn một trang nhưng ô thì vắt trang, chữ ở phần sau dời theo trang đó
+        const tall = !span && q ? Array.from(row.cells).filter((c) => { if (c.rowSpan < 2) return false; const v = c.getBoundingClientRect(), p1 = pageAt(yOf(v.bottom) - 1); for (let k = pageAt(yOf(q.top) + 1) + 1; k <= p1; k++) if (shift(k) !== a) return true; return false; }) : [];
+        if (tall.length) {
+          row.dataset.mirk = '1';
+          for (const c of Array.from(row.cells)) {
+            const on = tall.includes(c);
+            for (const b of Array.from(c.children)) if (b.matches('p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div:not(.pg-gap)')) { if (on) place(b as HTMLElement, a); else { unsplit(b as HTMLElement); setT(b as HTMLElement, 0); noT(b as HTMLElement); } }
+          }
+        } else if (span) { row.dataset.mirk = '1'; for (const c of Array.from(row.cells)) for (const b of Array.from(c.children)) if (b.matches('p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div:not(.pg-gap)')) place(b as HTMLElement, a); }
         else if (row.dataset.mirk !== undefined) { delete row.dataset.mirk; noT(row); if (row.querySelector('[data-mirw], .pg-mir')) writes.push(() => clearMirror(row)); }
       }
       return;
@@ -287,7 +295,7 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
   const z = zoomOf(ed), eTop = ed.getBoundingClientRect().top, fr = flow.getBoundingClientRect();
   const Y = (v: number) => (v - eTop) / z, dY = (eTop - fr.top) / z, X = (v: number) => (v - fr.left) / z;
   for (const o of own) {
-    if (o.classList.contains('pg-mask')) { const on = !!o.__t && tset.has(o.__t as HTMLTableElement); if (on) o.dataset.mb = '1'; else delete o.dataset.mb; continue; }
+    if (o.classList.contains('pg-mask')) { const on = !!o.__t && tset.has(o.__t as HTMLTableElement); if (on) o.dataset.mb = '1'; else { delete o.dataset.mb; o.classList.remove('clear'); } continue; }
     const v = o.__t && tables.includes(o.__t as HTMLTableElement) ? shift(pageAt((parseFloat(o.style.top) || 0) - dY + 1)) : 0;
     const t = Math.abs(v) < 0.01 ? '' : `${v}px 0`; if (o.style.translate !== t) o.style.translate = t;
   }
@@ -302,7 +310,9 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
     for (const row of Array.from(t.rows)) {
       const r = row.getBoundingClientRect(); if (!r.height) continue;
       const gap = row.classList.contains('pg-gap');
-      const a = pageAt(Y(r.top) + (gap ? -1 : 1)), b = pageAt(Y(r.bottom) + (gap ? 1 : -1));
+      // ô gộp dọc bắt đầu ở hàng này có thể kéo sang trang sau, đường kẻ của nó cũng phải vẽ lại theo từng trang
+      let bot = r.bottom; for (const c of Array.from(row.cells)) if (c.rowSpan > 1) bot = Math.max(bot, c.getBoundingClientRect().bottom);
+      const a = pageAt(Y(r.top) + (gap ? -1 : 1)), b = pageAt(Y(bot) + (gap ? 1 : -1));
       let any = false; for (let k = a; k <= b && !any; k++) any = Math.abs(shift(k)) > 0.01;
       if (!any) { if (row.dataset.mb !== undefined) offRows.add(row); continue; }
       rows.push({ row, r, s: gap ? 0 : shift(a), gap });
@@ -326,10 +336,14 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
     const p = l[l.length - 1];
     if (p && a <= p[1] + 0.6 && a >= p[0] - 0.6) p[1] = Math.max(p[1], b); else l.push([a, b]);
   };
+  const clear: [HTMLElement, boolean][] = [];
   for (const { t, rows, masks } of todo) {
     const ms = masks.map((m) => { const y = (parseFloat(m.style.top) || 0) - dY; return { m, a: y, b: y + (parseFloat(m.style.height) || 0) }; }).sort((p, q) => p.a - q.a);
+    const fill = (e: HTMLElement) => !/^(transparent|rgba\(\d+, \d+, \d+, 0\))$/.test(getComputedStyle(e).backgroundColor), tFill = ms.length > 0 && fill(t);
+    const paint = new Set<OvlEl>(); // mặt nạ còn phải che: ô có tô nền vắt qua chỗ ngắt
     for (const { row, r, s, gap } of rows) for (const c of Array.from(row.cells)) {
       const q = c.getBoundingClientRect(); if (!q.width) continue;
+      for (const { m, a, b } of ms) if (!paint.has(m) && Y(q.top) < b - 1 && Y(q.bottom) > a + 1 && (tFill || fill(c) || fill(row))) paint.add(m);
       const [eT, eR, eB, eL] = edgeCache.get(c)!.e;
       const x0 = X(q.left) - s, x1 = X(q.right) - s, y0 = Y(q.top), y1 = Y(q.bottom);
       const hid = (y: number) => ms.some((m) => y > m.a - 0.3 && y < m.b + 0.3);
@@ -342,6 +356,8 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
       part(y, y1);
       void r;
     }
+    // đường kẻ thật đã trong suốt: mặt nạ không còn gì để che thì bỏ nền, không thì nó che mất mép trang và khung đầu/chân trang
+    for (const { m, a, b } of ms) clear.push([m, !paint.has(m) && Math.abs(shift(pageAt(a - 1))) + Math.abs(shift(pageAt(b + 1))) > 0.01]);
     // hàng ngắt qua trang: viền dưới của phần trên, viền trên của phần dưới (mặt nạ của lớp phủ vẽ theo bảng chưa dời)
     const tr = t.getBoundingClientRect(), ts = parseFloat(t.style.translate) || 0, w0 = X(tr.left) - ts, w1 = X(tr.right) - ts;
     for (const { m, a, b } of ms) {
@@ -352,6 +368,7 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
     }
   }
   for (const { rows } of todo) for (const { row } of rows) if (row.dataset.mb === undefined) row.dataset.mb = '1'; // sau khi đo mọi bảng: đổi viền là dàn lại bảng
+  clear.forEach(([m, on]) => m.classList.toggle('clear', on));
   let html = '';
   const n2 = (v: number) => +v.toFixed(2);
   seg.forEach((m, k) => {

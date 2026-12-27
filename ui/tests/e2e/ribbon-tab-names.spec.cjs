@@ -16,11 +16,15 @@ module.exports = async ({ page, baseURL, expect, step, fixtures }) => {
     await ch.setFiles(join(fixtures, APPS[app].file)); await page.waitForSelector(APPS[app].ready, { timeout: 15000 });
     for (const ctx of [false, true]) {
       if (ctx) { await page.setViewportSize({ width: 1440, height: 800 }); const el = await page.$(APPS[app].ctx); if (!el) continue; await el.click(); await page.waitForSelector('nav.tabs .tab.ctx', { timeout: 5000 }); }
-      for (const w of [1920, 1600, 1440, 1280, 1180, 1060, 960, 860, 760, 660]) {
+      for (const w of [1920, 1600, 1440, 1280, 1180, 1060, 960, 860, 760, 720, 690, 660, 612]) {
         await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(120);
         bad.push(...(await page.evaluate((where) => {
           const nav = [...document.querySelectorAll('nav.tabs.tb-merged')].find((n) => n.offsetParent); if (!nav) return [];
-          const out = [...nav.querySelectorAll('.tab')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => `${where}: "${b.textContent}" bị cắt (mức ${nav.dataset.fit ?? 0})`);
+          const out = [...nav.querySelectorAll('.tab')].filter((b) => {
+            // thiếu chưa tới 1 px cũng đủ hiện "…" (ảnh góp ý 27/12, cửa sổ nửa màn hình): đo khung chữ thật, không dùng scrollWidth làm tròn
+            const r = b.getBoundingClientRect(), g = document.createRange(), cs = getComputedStyle(b); if (!r.width) return false; g.selectNodeContents(b);
+            return g.getBoundingClientRect().width > r.width - (parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) * (nav.getBoundingClientRect().width / nav.offsetWidth) + 0.15;
+          }).map((b) => `${where}: "${b.textContent}" bị cắt (mức ${nav.dataset.fit ?? 0})`);
           if (nav.dataset.fit !== '4' && nav.scrollWidth > nav.clientWidth + 1) out.push(`${where}: hàng thẻ tràn`);
           return out;
         }, `${app} ${w}px${ctx ? ' có thẻ ngữ cảnh' : ''}`)));
