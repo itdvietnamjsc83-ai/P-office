@@ -8,6 +8,7 @@
 #  - bảng ngắn có kẻ, bảng dài 60–140 hàng (hàng tiêu đề lặp lại, hàng nhiều đoạn, hàng không cho ngắt, ô gộp ngang/dọc)
 #  - ảnh nội dòng + chú thích, hình vẽ neo theo đoạn (chữ nhật có chữ, mũi tên, đường kẻ), một section ngang có bảng rộng
 # python3 -I make_big_doc.py <tệp.docx> [số chương = 22]
+import shutil
 import sys, os, io, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -334,6 +335,8 @@ if __name__ == '__main__':
     import json
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 22
     build(sys.argv[1], n)                      # lần 1: số trang trong mục lục = 0
+    # máy không có LibreOffice (máy Mac của GitHub): vẫn có tài liệu dài để thử, mục lục để số trang 0, không ghi tệp .pages.json
+    if not shutil.which('soffice'): sys.exit(0)
     lo = lo_pages(sys.argv[1])
     build(sys.argv[1], n, lo)                  # lần 2: số trang thật (như Word sau Cập nhật mục lục)
     # trang của từng đề mục theo LibreOffice (đối chiếu khi kiểm thử): [cấp, chữ, trang]; total = tổng số trang
