@@ -29,7 +29,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.body-ed table');
   expect.deepEqual(await grid(), ['1x1']);
   const tb = async () => page.$eval('.body-ed table', (t) => { const r = t.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await page.waitForTimeout(250); // trang từng trượt đi một đoạn bằng chiều cao bảng ngay sau khi vẽ
   let t = await tb();
+  expect.ok(Math.abs(t.y - pb.y) < 12 && Math.abs(t.x - pb.x) < 12, 'bảng nằm đúng chỗ vẽ, trang đứng yên: ' + JSON.stringify([pb, t]));
   expect.ok(Math.abs(t.w - 300) < 30 && Math.abs(t.h - 120) < 30, JSON.stringify(t));
   expect.equal(await page.$eval('.body-ed table', (t) => t.previousElementSibling?.id), 'a', 'bảng nằm tại đoạn vẽ');
 

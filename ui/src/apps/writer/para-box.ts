@@ -14,8 +14,12 @@ type Side = 'top' | 'right' | 'bottom' | 'left';
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left'];
 type Edge = { w: number; style: string; color: string };
 const f2 = (n: number) => +n.toFixed(2);
+/** nét đôi mảnh dưới 3 điểm ảnh: trình duyệt tô đặc thành một nét → vẽ đủ hai nét và khe, bề dày viền (chỗ chiếm trên trang) giữ nguyên */
+const thin = (x: Edge) => x.style === 'double' && x.w > 0 && x.w < 3;
 /** ảnh khung: phần giữa 24 px, các cạnh dày đúng bề dày viền; cạnh nào bỏ thì hai cạnh bên chạy thẳng tới mép */
-function frame(e: Record<Side, Edge>, kind: Kind | null): string {
+function frame(e0: Record<Side, Edge>, kind: Kind | null, out = 0): string {
+  // vẽ lấn VÀO trong khung (không nở ra ngoài: Safari cắt mất nét ngoài ở cạnh phải, cạnh dưới)
+  const e = kind ? e0 : (Object.fromEntries(SIDES.map((k) => [k, thin(e0[k]) ? { ...e0[k], w: 3 } : e0[k]])) as Record<Side, Edge>);
   const M = 24, l = e.left.w, r = e.right.w, t = e.top.w, b = e.bottom.w, W = l + r + M, H = t + b + M; let s = '';
   const bands = (x: Edge): [number, number][] => {
     if (!x.w) return [];
@@ -33,9 +37,10 @@ function frame(e: Record<Side, Edge>, kind: Kind | null): string {
     if (B('left')) { const [d, w] = B('left')!; bar(d, in0('top'), w, t - in0('top'), e.left.color); bar(d, t, w, dash(e.left) || M, e.left.color); bar(d, t + M, w, b - in0('bottom'), e.left.color); }
     if (B('right')) { const [d, w] = B('right')!; bar(W - d - w, in0('top'), w, t - in0('top'), e.right.color); bar(W - d - w, t, w, dash(e.right) || M, e.right.color); bar(W - d - w, t + M, w, b - in0('bottom'), e.right.color); }
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W)}" height="${f2(H)}" shape-rendering="crispEdges">${s}</svg>`;
+  // ảnh phóng 16 lần (viewBox giữ nguyên): Safari ở vùng soạn zoom 16 cắt lát ảnh nhỏ lệch, mất nét ngoài ở cạnh phải và cạnh dưới của khung nhiều nét
+  const U = 16, svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W * U)}" height="${f2(H * U)}" viewBox="0 0 ${f2(W)} ${f2(H)}" shape-rendering="crispEdges">${s}</svg>`;
   const rep = SIDES.some((k) => dash(e[k])) ? 'round' : 'stretch';
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${[t, r, b, l].map(f2).join(' ')} / ${[t, r, b, l].map((v) => f2(v) + 'px').join(' ')} / %OUT% ${rep}`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${[t, r, b, l].map((v) => f2(v * U)).join(' ')} / ${[t, r, b, l].map((v) => f2(v) + 'px').join(' ')} / 0 0 ${f2(out)}px 0 ${rep}`;
 }
 
 let sheet: HTMLStyleElement | null = null;
@@ -74,7 +79,7 @@ export function markBoxes(root: HTMLElement) {
   for (const e of cand) {
     const me = info(e); if (!me) continue;
     const p = near(e, 'previousElementSibling'), n = near(e, 'nextElementSibling'), pi = p && info(p), ni = n && info(n), up = !!pi && pi.sig === me.sig, dn = !!ni && ni.sig === me.sig;
-    if (!up && !dn && !me.kind) continue;
+    if (!up && !dn && !me.kind && !SIDES.some((k) => thin(me.ed[k]))) continue;
     if (!SIDES.some((k) => me.ed[k].w) && !(up && me.btw)) continue;
     const ed = { ...me.ed }, NO: Edge = { w: 0, style: 'none', color: '#000' }; let css = '';
     if (up) {
@@ -83,7 +88,7 @@ export function markBoxes(root: HTMLElement) {
     }
     let gap = 0; if (dn) { ed.bottom = NO; css += 'border-bottom-width:0!important;padding-bottom:0!important;'; gap = Math.max(0, me.mb, ni!.mt); if (e.dataset.cspz?.includes('b') && n!.dataset.cspz?.includes('t')) gap = 0; gap += 1; } // chồng 1 px lên đoạn sau: vị trí lẻ điểm ảnh không hở nét
     // khung một nét liền, chỉ có cạnh trên/dưới, không có cạnh bên: viền thường của trình duyệt là đủ
-    if (me.kind || ((ed.left.w || ed.right.w) && (dn || up))) css += `border-image:${frame(ed, up && me.btw ? null : me.kind).replace('%OUT%', `0 0 ${f2(gap)}px 0`)};`;
+    if (me.kind || ((ed.left.w || ed.right.w) && (dn || up)) || SIDES.some((k) => thin(ed[k]))) css += `border-image:${frame(ed, up && me.btw ? null : me.kind, gap)};`;
     want.set(e, ruleOf(css));
   }
   want.forEach((v, e) => { e.dataset.bxi = v; });

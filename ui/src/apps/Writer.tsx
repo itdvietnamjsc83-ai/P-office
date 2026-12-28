@@ -5918,10 +5918,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           ),
         ] },
         { id: 'styles', label: 'Kiểu', launcher: () => setStylesPane((v) => !v), items: [
-          { type: 'gallery', width: 330, entries: allSt.filter((x) => x.quick).map((x) => ({
+          { type: 'gallery', width: 330, ...(([entries, extra]) => ({ entries, extra }))([(x: StyleDef) => !!x.quick, (x: StyleDef) => !!x.builtin && !x.quick && !x.mod].map((f) => allSt.filter(f).map((x) => ({
             label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{x.name}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
             onContext: (e: { clientX: number; clientY: number }) => setCtx({ x: e.clientX, y: e.clientY, items: styleMenu(x.id) }),
-          })) },
+          })))) },
           stack([sm({ id: 'stHead', label: 'Đề mục khác', icon: Heading, menu: headMenu })]),
           stack([sm({ id: 'stNew', label: 'Kiểu mới…', icon: FilePlus2, onClick: newStyle })], [sm({ id: 'stEdit', label: 'Sửa kiểu…', icon: SlidersHorizontal, onClick: () => editStyle(curStyleId()) })], [sm({ id: 'stPane', label: 'Ngăn Kiểu', icon: PanelRight, active: stylesPane, onClick: () => setStylesPane((v) => !v) })]),
         ] },
@@ -7407,7 +7407,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
           {selObjs.length > 0 && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onChange={() => { afterChange(); revealRef.current = false; }} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
-          {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={afterChange} onExit={() => setDrawTbl(null)} notify={notify} />}
+          {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={() => { viewNote.current.clear(); afterChange(); /* bảng nằm đúng chỗ vừa vẽ, trang không trượt theo đoạn phía dưới */ }} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
         {eqSel && <EqEditor el={eqSel} api={eqApi} onInput={eqInput} onDone={closeEq} />}
         {bibDlg?.k === 'new' && <SourceDialog used={new Set(bib.sources.map((x) => x.tag))} onClose={() => setBibDlg(null)} onOk={(src) => { setBibDlg(null); addSourceAndCite(src); }} />}

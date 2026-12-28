@@ -29,7 +29,9 @@ d.save(sys.argv[1])`, f]);
   step('Bấm một Điều trong ngăn: đúng dòng đó được tô; cuộn hết tài liệu: tô Điều cuối');
   const far = page.locator(H + '.nav-list button:has-text("Điều 41.")'); await far.click(); await page.waitForTimeout(1200); expect.match((await cur()).t, /^Điều 41\./);
   for (let i = 0; i < 4; i++) await wheel(400); expect.equal((await cur()).t, await want());
-  await wheel(200000); expect.match((await cur()).t, /^Điều 60\./);
+  // lăn một phát thật xa: chờ khung cuộn đứng yên ở cuối rồi mới xét
+  const end = async () => { for (let i = 0, was = -1; i < 20; i++) { const y = await page.evaluate((H) => document.querySelector(H + '.writer-scroll').scrollTop, H); if (y === was) return; was = y; await wheel(200000); } };
+  await end(); expect.match((await cur()).t, /^Điều 60\./);
   expect.ok(await page.evaluate((H) => { const a = document.querySelector(H + '.nav-search').getBoundingClientRect(), p = document.querySelector(H + '.nav-pane').getBoundingClientRect(); return a.top >= p.top && a.bottom <= p.bottom; }, H), 'ô tìm trong ngăn không trôi theo danh sách');
 
   step('Thu gọn Chương 4: đang xem trong chương thì tô dòng Chương 4');

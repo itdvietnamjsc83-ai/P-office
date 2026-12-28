@@ -1,6 +1,6 @@
 import { fmtShortcut } from './shortcuts';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Cmd, Group, GroupItem, Tab } from './types';
 import { useMenu } from './Menu';
 
@@ -107,12 +107,28 @@ function GalleryView({ it }: { it: Extract<GroupItem, { type: 'gallery' }> }) {
   const m = useMenu();
   const box = useRef<HTMLDivElement>(null);
   const on = useRef<number | null>(null);
-  const leave = () => { if (on.current !== null) { it.entries[on.current]?.hover?.(false); on.current = null; } };
+  // cửa sổ rộng: thư viện giãn ngang hết chỗ trống của Ribbon (styles.css .rb-gallery); mọi mẫu nằm gọn một hàng thì ô mẫu cao hết khung
+  const [one, setOne] = useState(false), [more, setMore] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current; if (!el || it.cls) return;
+    const rb = el.closest<HTMLElement>('.ribbon'), base = it.entries.length;
+    const fit = () => {
+      const k = Array.from(el.children) as HTMLElement[]; if (!k.length) return;
+      setOne(k[k.length - 1].offsetTop === k[0].offsetTop);
+      if (!rb || !it.extra?.length) return;
+      // chỗ thư viện có thể chiếm trừ phần các mẫu chính đã dùng, mỗi mẫu phụ tính 112 px
+      const room = rb.clientWidth - 10 - Array.from(rb.children).reduce((s, g) => s + (g as HTMLElement).offsetWidth, 0) + el.offsetWidth;
+      setMore(Math.max(0, Math.min(it.extra.length, Math.floor((room - 10 - k.slice(0, base).reduce((s, b) => s + b.offsetWidth + 4, 0)) / 112))));
+    };
+    fit(); const ro = new ResizeObserver(fit); ro.observe(el); if (rb) ro.observe(rb); return () => ro.disconnect();
+  }, [it.entries.length, it.extra?.length, it.cls]);
+  const entries = more && it.extra ? [...it.entries, ...it.extra.slice(0, more)] : it.entries;
+  const leave = () => { if (on.current !== null) { entries[on.current]?.hover?.(false); on.current = null; } };
   useEffect(() => leave, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={'rb-gal-wrap' + (it.cls ? ' ' + it.cls : '')}>
-      <div className="rb-gallery" ref={box} style={{ width: it.width }} onMouseLeave={leave}>
-        {it.entries.map((e, i) => (
+      <div className={'rb-gallery' + (one ? ' one' : '')} ref={box} style={{ minWidth: it.width }} onMouseLeave={leave}>
+        {entries.map((e, i) => (
           <button
             key={e.label + i}
             className={'gal-item' + (e.active ? ' on' : '')}
@@ -189,7 +205,7 @@ function ItemView({ it }: { it: GroupItem }) {
 
 function GroupView({ g }: { g: Group }) {
   return (
-    <div className="rb-group">
+    <div className={'rb-group' + (g.items.some((it) => it.type === 'gallery') ? ' grow' : '')}>
       <div className="rb-gbody">
         {g.items.map((it, i) => (
           <ItemView key={i} it={it} />
