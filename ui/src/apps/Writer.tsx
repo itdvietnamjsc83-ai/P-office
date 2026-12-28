@@ -2705,6 +2705,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (a && a.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) r.setStartBefore(a);
       if (z && z.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_PRECEDING) r.setEndAfter(z);
     }
+    // các đoạn trống sau chữ cuối cùng cũng thuộc vùng chọn: căn lề, đổi kiểu cả tài liệu không bỏ sót
+    let end = root.lastElementChild; while (end && end.matches('.pg-gap, .hid')) end = end.previousElementSibling;
+    if (last && end?.matches('p') && !end.textContent && !end.querySelector('img, svg, .kobj, .eq') && last.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING) r.setEnd(end, 0);
     // chữ đầu hoặc cuối nằm trong biểu đồ, phương trình…: lấy trọn đối tượng, không thì lệnh Xóa bỏ sót nó
     const atom = (n: Node) => { let hit: Element | null = null; for (let e = n.nodeType === 1 ? (n as Element) : n.parentElement; e && e !== root; e = e.parentElement) if (e.getAttribute('contenteditable') === 'false') hit = e; return hit; };
     const a0 = atom(r.startContainer), z0 = atom(r.endContainer); if (a0) r.setStartBefore(a0); if (z0) r.setEndAfter(z0);

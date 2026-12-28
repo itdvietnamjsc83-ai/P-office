@@ -16,7 +16,7 @@ d.save(sys.argv[1])`, f]);
   const kids = () => ed.evaluate((e) => [...e.children].filter((x) => !x.matches('.pg-gap')).map((x) => x.tagName).join());
   const timed = async (fn, done) => { const t = Date.now(); await fn(); await page.waitForFunction(done); return Date.now() - t; };
   const all = async () => { await ed.evaluate((e) => e.focus({ preventScroll: true })); await page.keyboard.press('ControlOrMeta+a'); await page.waitForTimeout(300); };
-  await all(); expect.ok(await page.evaluate(() => !!getSelection().getRangeAt(0).endContainer.parentElement.closest('td')), 'vùng chọn kết thúc trong bảng');
+  await all(); expect.ok(await page.evaluate(() => { const e = getSelection().getRangeAt(0).endContainer, p = e.nodeType === 1 ? e : e.parentElement; return !!p.closest('td') || p.previousElementSibling?.tagName === 'TABLE'; }), 'vùng chọn kết thúc trong bảng hoặc ở đoạn trống ngay sau bảng cuối tệp');
   step('Gõ đè lên cả tài liệu: còn đúng chữ vừa gõ, nhanh; Hoàn tác trả đủ nội dung');
   let ms = await timed(() => page.keyboard.type('x'), () => document.querySelector('.doc-host:not([hidden]) .body-ed').textContent.replace(/[\u200b\s]/g, '') === 'x');
   console.log('      gõ đè ' + ms + ' ms'); expect.ok(ms < 4000, 'gõ đè ' + ms); expect.equal(await kids(), 'P');
