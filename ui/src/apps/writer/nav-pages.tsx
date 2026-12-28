@@ -1,7 +1,8 @@
 /* Ngăn Dẫn hướng › Trang (W77, như Word): ảnh thu nhỏ từng trang, bấm để tới trang.
    Mỗi ô thu nhỏ dựng LƯỜI (chỉ khi cuộn tới) bằng bản sao phần tài liệu nằm trong trang đó, thu nhỏ bằng
    transform – không sao chép cả tài liệu cho từng trang (tài liệu vài trăm trang vẫn nhẹ). Dựng lại khi nội dung đổi (ver). */
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { pageInView } from './nav-follow';
 import { pageCutter, scaleOf, type PageBox } from '../../shell/page-slices';
 import { HI_ZOOM } from './layout';
 
@@ -44,11 +45,20 @@ function renderPage(doc: HTMLElement, k: number, host: HTMLElement, boxes: PageB
 }
 
 /** boxes: vị trí từng trang trong tài liệu xếp một cột; flat: chạy phép đo ở bố cục một cột (đang xem nhiều trang thì tạm gỡ lưới) */
-export function NavPages({ doc, pages, cur, ver, boxes, flat, onGo }: { doc: () => HTMLElement | null; pages: number; cur: number; ver: number; boxes: () => PageBox[]; flat: <T>(fn: () => T) => T; onGo: (k: number) => void }) {
+export function NavPages({ doc, pages, cur: caret, ver, boxes, flat, sc, onGo }: { sc: HTMLElement | null; doc: () => HTMLElement | null; pages: number; cur: number; ver: number; boxes: () => PageBox[]; flat: <T>(fn: () => T) => T; onGo: (k: number) => void }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const done = useRef(new Map<number, number>()); // trang → ver đã dựng
   const cutRef = useRef<{ ver: number; boxes: PageBox[]; cut: Cutter; ms: number } | null>(null);
   const boxesRef = useRef(boxes); boxesRef.current = boxes;
+  // khung chọn theo trang chứa con trỏ; cuộn tài liệu thì theo trang đang xem
+  const [cur, setCur] = useState(caret);
+  useEffect(() => setCur(caret), [caret]);
+  useEffect(() => {
+    if (!sc) return; let raf = 0;
+    const on = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; const d = doc(); if (d) setCur(pageInView(sc, d)); }); };
+    on(); sc.addEventListener('scroll', on, { passive: true });
+    return () => { cancelAnimationFrame(raf); sc.removeEventListener('scroll', on); };
+  }, [sc]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const host = listRef.current; if (!host) return;
     let t = 0;

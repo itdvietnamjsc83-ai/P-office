@@ -14,6 +14,7 @@ import { lazyPages, pageCutter, scaleOf, slicePages, type PageBox } from '../she
 import { cleanPastedHtml, fitPastedTables, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
 import { NavPages } from './writer/nav-pages';
+import { headInView, markNav, pageInView } from './writer/nav-follow';
 import {
   Settings2, ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, Strikethrough, Subscript, Superscript,
   Highlighter, Baseline, List, ListOrdered, ListTree, ListRestart, ListEnd, ListX, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter,
@@ -642,7 +643,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** ngăn Dẫn hướng: số cấp đề mục hiện (0 = tất cả) – nhớ giữa các lần mở */
   const [navMax, setNavMax] = useState(() => Math.max(0, Math.min(9, +(localStorage.getItem('poffice.writerNavMax') ?? 0) || 0)));
   const [navFold, setNavFold] = useState<Set<number>>(() => new Set()); // đề mục đang thu gọn trong ngăn Dẫn hướng (theo thứ tự)
-  const [navCur, setNavCur] = useState(-1); // đề mục chứa con trỏ – tô sáng như Word
+  /* đề mục đang tô ở ngăn Dẫn hướng: theo con trỏ khi vừa bấm hoặc gõ, theo trang đang xem khi cuộn (như Word). Giữ ngoài state, tô thẳng vào danh sách
+     để cuộn tài liệu dài không phải vẽ lại cả màn hình. hold: tới lúc đó, cú cuộn là do lệnh đưa con trỏ vào tầm nhìn, không phải người dùng kéo */
+  const navAt = useRef<{ cur: number; hold: number; byView: boolean; node: Node | null; off: number }>({ cur: -1, hold: 0, byView: true, node: null, off: 0 });
+  const navListRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => markNav(navListRef.current, navAt.current.cur));
   const [navDrop, setNavDrop] = useState<{ i: number; after: boolean } | null>(null);
   const navDrag = useRef<number | null>(null);
   const [headsN, setHeadsN] = useState(0);
@@ -675,7 +680,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [inTable, setInTable] = useState(false);
   /** mục danh sách có con trỏ → thẻ ngữ cảnh Danh sách (kiểu, cấp, đánh số, thụt lề) */
   const [listInfo, setListInfo] = useState<null | { kind: 'ul' | 'ol'; sym: string; nf: string; level: number; start: number; num: number; gap: number }>(null);
-  const [heads, setHeads] = useState<{ level: number; text: string; idx: number; num?: string; caps?: boolean; font?: string; bold?: boolean; italic?: boolean }[]>([]);
+  const [heads, setHeads] = useState<{ level: number; text: string; idx: number; num?: string; caps?: boolean; font?: string; italic?: boolean }[]>([]);
   if (headsN !== heads.length) { setHeadsN(heads.length); if (navFold.size) setNavFold(new Set()); } // thêm/bớt đề mục → thứ tự đổi, mở lại hết
   const [words, setWords] = useState(0);
   const [pagesN, setPagesN] = useState(2);
@@ -1158,11 +1163,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         setListInfo({ kind: lst.tagName === 'OL' ? 'ol' : 'ul', sym: lst.dataset.bu ?? '•', nf: lst.dataset.nf ?? (lst.classList.contains('ml-dec') ? '' : 'n1'), level: listLevel(li),
           start: Math.round(+(lst.style.getPropertyValue('--start') || 0)) + 1, num: g.num / 37.795, gap: (g.text - g.num) / 37.795 });
       } else setListInfo(null); }
-    if (showNavRef.current && bodyRef.current?.contains(el)) { // đề mục chứa con trỏ: tìm nhị phân theo thứ tự trong tài liệu
+    if (showNavRef.current && bodyRef.current?.contains(el) && (navAt.current.node !== s.anchorNode || navAt.current.off !== s.anchorOffset)) { // đề mục chứa con trỏ: tìm nhị phân theo thứ tự trong tài liệu
       const hs = bodyRef.current.querySelectorAll<HTMLElement>(HEAD_QUERY);
       let lo = 0, hi = hs.length - 1, at = -1;
       while (lo <= hi) { const m = (lo + hi) >> 1; const h = hs[m]; if (h === el || h.contains(el) || (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) { at = m; lo = m + 1; } else hi = m - 1; }
-      setNavCur(at);
+      Object.assign(navAt.current, { cur: at, hold: performance.now() + 900, byView: false, node: s.anchorNode, off: s.anchorOffset }); markNav(navListRef.current, at);
     }
     const nr = rulerOf(el);
     setRul((o) => (JSON.stringify(o) === JSON.stringify(nr) ? o : nr));
@@ -1186,11 +1191,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const analyse = useCallback(() => {
     const b = bodyRef.current;
     if (!b) return;
-    // ngăn Dẫn hướng hiện đề mục bằng đúng phông, đậm/nghiêng, in hoa của chữ trên trang (W77) – lấy kiểu của chữ đầu tiên
+    // ngăn Dẫn hướng hiện đề mục bằng đúng phông, nghiêng, in hoa của chữ trên trang (W77), riêng chữ đậm thì bỏ cho dễ đọc (W156) – lấy kiểu của chữ đầu tiên
     setHeads(Array.from(b.querySelectorAll<HTMLElement>(HEAD_QUERY)).map((h, idx) => {
       const t = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, { acceptNode: (n) => ((n.textContent ?? '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) }).nextNode();
       const cs = getComputedStyle(t?.parentElement ?? h);
-      return { level: headLevelOf(h), text: headText(h), idx, num: h.dataset.sn ?? h.dataset.hn, caps: cs.textTransform === 'uppercase' || getComputedStyle(h).textTransform === 'uppercase', font: cs.fontFamily, bold: +cs.fontWeight >= 600, italic: cs.fontStyle === 'italic' };
+      return { level: headLevelOf(h), text: headText(h), idx, num: h.dataset.sn ?? h.dataset.hn, caps: cs.textTransform === 'uppercase' || getComputedStyle(h).textTransform === 'uppercase', font: cs.fontFamily, italic: cs.fontStyle === 'italic' };
     }));
     setWords(countText([coverRef.current, b], []).words);
     setRevTick((t) => t + 1);
@@ -7013,6 +7018,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ];
   };
   /** đi tới đề mục thứ i (ngăn Dẫn hướng, Ctrl+bấm mục lục) như Word: con trỏ về đầu đề mục, cuộn đề mục lên đầu khung nhìn */
+  /* cuộn trang: đề mục ở đầu vùng xem được tô, danh sách trượt theo */
+  useEffect(() => {
+    const sc = scrollEl; if (!sc || !showNav) return;
+    let raf = 0;
+    const now = () => { raf = 0; const b = bodyRef.current, st = navAt.current; if (!b || performance.now() < st.hold) return; st.byView = true; st.cur = headInView(sc, b.querySelectorAll<HTMLElement>(HEAD_QUERY), !!mpRef.current?.classList.contains('on')); markNav(navListRef.current, st.cur); };
+    const on = () => { if (!raf) raf = requestAnimationFrame(now); };
+    const user = (e: Event) => { if (e.type !== 'pointerdown' || e.target === sc) navAt.current.hold = 0; }; // người dùng tự lăn chuột, vuốt, kéo thanh cuộn
+    if (navAt.current.byView) on();
+    sc.addEventListener('scroll', on, { passive: true }); for (const t of ['wheel', 'touchmove', 'pointerdown']) sc.addEventListener(t, user, { passive: true });
+    return () => { cancelAnimationFrame(raf); sc.removeEventListener('scroll', on); for (const t of ['wheel', 'touchmove', 'pointerdown']) sc.removeEventListener(t, user); };
+  }, [scrollEl, showNav, heads]);
   const goHeading = (i: number) => {
     const h = bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY)[i];
     if (!h) return;
@@ -7044,11 +7060,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         </label>
       )}
       {navTab === 'page' ? (
-        <NavPages doc={() => docRef.current} pages={pagesN + (hasCover ? 1 : 0)} cur={Math.max(0, curPage - 1 + (hasCover ? 1 : 0))} ver={revTick * 1000 + pagesN} flat={withFlat}
+        <NavPages doc={() => docRef.current} pages={pagesN + (hasCover ? 1 : 0)} cur={Math.max(0, curPage - 1 + (hasCover ? 1 : 0))} ver={revTick * 1000 + pagesN} flat={withFlat} sc={scrollEl}
           boxes={() => Array.from({ length: pagesN }, (_, i) => ({ x: W_ALL > pgPx(i).w ? pageX(i) : 0, y: pageTopOf(i), w: pgPx(i).w, h: pgPx(i).h }))}
           onGo={(k) => { const ki = hasCover ? k - 1 : k; const el = ki < 0 ? docRef.current?.querySelector('.page.cover') : docRef.current?.querySelectorAll('.body-sec > .sheet')[ki]; reveal(el, { block: 'start' }); }} />
       ) : navTab === 'head' || !navQ ? (
-        <div className="nav-list">
+        <div className="nav-list" ref={navListRef}>
           {(() => {
             const rows: JSX.Element[] = [];
             let hideBelow = 0; // đang trong đề mục thu gọn: bỏ qua các đề mục cấp sâu hơn
@@ -7060,8 +7076,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               if (folded) hideBelow = h.level;
               const drop = navDrop?.i === h.idx ? (navDrop.after ? ' drop-after' : ' drop-before') : '';
               rows.push(
-                <button key={h.idx} className={'lvl' + h.level + (h.idx === navCur ? ' cur' : '') + drop} draggable title={h.text}
-                  style={{ paddingLeft: 4 + (h.level - 1) * 9, fontFamily: h.font, fontWeight: h.bold ? 700 : 400, fontStyle: h.italic ? 'italic' : undefined }}
+                <button key={h.idx} className={'lvl' + h.level + drop} data-i={h.idx} draggable title={h.text}
+                  style={{ paddingLeft: 4 + (h.level - 1) * 9, fontFamily: h.font, fontStyle: h.italic ? 'italic' : undefined }}
                   onClick={() => goHeading(h.idx)}
                   onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, items: navMenu(h.idx) }); }}
                   onDragStart={(e) => { navDrag.current = h.idx; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-po-head', String(h.idx)); }}
