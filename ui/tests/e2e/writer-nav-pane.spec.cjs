@@ -31,7 +31,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.ok(r.every((x) => x.color === 'rgb(0, 0, 0)'), 'chữ đen: ' + r.map((x) => x.color).join(','));
   expect.match(r[0].font, /Courier New/, 'phông của đề mục trên trang');
   expect.equal(r[0].text, r[0].text.toLocaleUpperCase('vi'), 'đề mục in hoa trên trang → in hoa trong ngăn');
-  expect.ok(r[2].bold, 'chữ đậm trong đề mục → đậm');
+  expect.ok(r.every((x) => !x.bold), 'W156: chữ trong ngăn không đậm, kể cả đề mục đậm trên trang');
   expect.ok(r[1].pad - r[0].pad > 4 && r[1].pad - r[0].pad < 14 && r[2].pad - r[1].pad > 4 && r[2].pad - r[1].pad < 14, 'thụt nhẹ theo cấp: ' + r.map((x) => x.pad).join(','));
 
   step('Hiện 2 cấp → ẩn đề mục cấp 3; Tất cả các cấp → hiện lại; lựa chọn được nhớ');

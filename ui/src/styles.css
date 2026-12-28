@@ -2550,6 +2550,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .nav-pane { display: flex; flex-direction: column; }
 .nav-pane > * { flex: none; }
 .nav-pane > .nav-pages { flex: 1 1 0; }
+.nav-pane > .nav-list { flex: 1 1 0; min-height: 60px; overflow: auto; } /* chỉ danh sách cuộn; ô tìm, các thẻ đứng yên */
 
 /* khúc chỉ có dấu cách không làm dòng cao thêm (layout.ts markSpaceRuns) */
 .ed span[data-wsr] { line-height: 0; }
