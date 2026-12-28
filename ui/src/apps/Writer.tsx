@@ -5962,10 +5962,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           ),
         ] },
         { id: 'styles', label: 'Kiểu', launcher: () => setStylesPane((v) => !v), items: [
-          { type: 'gallery', width: 330, entries: allSt.filter((x) => x.quick).map((x) => ({
+          { type: 'gallery', width: 330, ...(([entries, extra]) => ({ entries, extra }))([(x: StyleDef) => !!x.quick, (x: StyleDef) => !!x.builtin && !x.quick && !x.mod].map((f) => allSt.filter(f).map((x) => ({
             label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{x.name}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
             onContext: (e: { clientX: number; clientY: number }) => setCtx({ x: e.clientX, y: e.clientY, items: styleMenu(x.id) }),
-          })) },
+          })))) },
           stack([sm({ id: 'stHead', label: 'Đề mục khác', icon: Heading, menu: headMenu })]),
           stack([sm({ id: 'stNew', label: 'Kiểu mới…', icon: FilePlus2, onClick: newStyle })], [sm({ id: 'stEdit', label: 'Sửa kiểu…', icon: SlidersHorizontal, onClick: () => editStyle(curStyleId()) })], [sm({ id: 'stPane', label: 'Ngăn Kiểu', icon: PanelRight, active: stylesPane, onClick: () => setStylesPane((v) => !v) })]),
         ] },

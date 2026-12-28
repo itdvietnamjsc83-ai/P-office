@@ -53,7 +53,7 @@ export interface GalleryEntry {
 export type GroupItem =
   | { type: 'big'; cmd: Cmd }
   | { type: 'stack'; rows: Cmd[][] }
-  | { type: 'gallery'; entries: GalleryEntry[]; width?: number; /** lớp CSS thêm (vd. gal-thumbs: ô hình mẫu nhỏ) */ cls?: string; /** nút ▾ Thêm: mở toàn bộ thư viện dạng lưới như Excel */ more?: () => MenuItem[]; moreCols?: number };
+  | { type: 'gallery'; entries: GalleryEntry[]; /** mẫu phụ: chỉ bày thêm khi cửa sổ rộng còn chỗ trống trên cùng hàng */ extra?: GalleryEntry[]; width?: number; /** lớp CSS thêm (vd. gal-thumbs: ô hình mẫu nhỏ) */ cls?: string; /** nút ▾ Thêm: mở toàn bộ thư viện dạng lưới như Excel */ more?: () => MenuItem[]; moreCols?: number };
 
 export interface Group {
   id: string;

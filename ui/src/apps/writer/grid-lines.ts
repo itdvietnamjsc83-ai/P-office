@@ -46,8 +46,8 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'grid-lines'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.innerHTML = '<g><path fill="none" stroke="#000" stroke-width="1" stroke-dasharray="1 1"/></g>';
-  const g = svg.querySelector('g')!, path = g.querySelector('path')!;
+  svg.innerHTML = '<g><path fill="none" stroke="#000" stroke-width="1" stroke-dasharray="1 1"/><g fill="none"></g></g>';
+  const g = svg.querySelector('g')!, path = g.querySelector('path')!, dbl = g.querySelector('g')!;
   host.appendChild(svg);
   let raf = 0, prev = '', at = 0;
   const paint = () => {
@@ -59,10 +59,20 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
     const pad = hb.height * 0.6, y0 = hb.top - pad, y1 = hb.bottom + pad; at = host.scrollTop;
     const H: Lines = new Map(), V: Lines = new Map(), n = (v: number) => Math.round(v * u);
     const put = (m: Lines, pos: number, a: number, b: number, solid: boolean) => { const p = n(pos), l = m.get(p) ?? m.set(p, { grid: [], solid: [] }).get(p)!; if (b > a) l[solid ? 'solid' : 'grid'].push([n(a), n(b)]); };
+    /* Viền đôi mảnh (0,25–0,5 pt): cả hai nét và khe chưa đủ 3 điểm ảnh nên trình duyệt tô đặc thành một nét. Kẻ chồng lên một nét 3 điểm màu viền rồi
+       một nét 1 điểm màu nền ở giữa → thấy rõ hai nét như Word, không làm hàng cao thêm, không đổi độ dày ghi trong tệp */
+    const twin: { v: boolean; at: number; a: number; b: number; ink: string; bg: string }[] = [], wide = { H: new Map<number, Seg[]>(), V: new Map<number, Seg[]>() };
+    const grid = doc.classList.contains('tbl-lines') && !host.classList.contains('pp-mode');
     const table = (t: HTMLTableElement, masks: Box[], clip: Box | null) => {
       if (t.closest('[style*="rotate"]')) return;
       const lo = clip ? Math.max(y0, clip.t) : y0, hi = clip ? Math.min(y1, clip.b) : y1;
       const tq = t.getBoundingClientRect(); if (!tq.height || tq.bottom < lo || tq.top > hi) return;
+      const z = (tq.width / (t.offsetWidth || 1) || 1) * dpr, col = getComputedStyle(t).borderCollapse === 'collapse';
+      const edge = (v: boolean, pos: number, a: number, b: number, st: string, w: string, ink: string, bg: string) => {
+        const p = n(pos), px = parseFloat(w);
+        if (st === 'double') { if (col && Math.floor(px * z + 0.01) < 3 * k) twin.push({ v, at: p, a: n(a), b: n(b), ink, bg: /^(transparent|rgba\(.*, 0\))$/.test(bg) ? '#fff' : bg }); }
+        else if (px > 2) { const m = v ? wide.V : wide.H; (m.get(p) ?? m.set(p, []).get(p)!).push([n(a), n(b)]); }
+      };
       for (const row of Array.from(t.rows)) {
         if (row.classList.contains('pg-gap')) continue;
         const q = row.getBoundingClientRect(); if (!q.height || q.top > hi) continue;
@@ -78,14 +88,19 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
             for (const x of pieces({ l: r.left, t: r.top, r: r.right, b: r.bottom }, masks)) {
               const l = clip ? Math.max(x.l, clip.l) : x.l, e = clip ? Math.min(x.r, clip.r) : x.r, a = clip ? Math.max(x.t, clip.t) : x.t, b = clip ? Math.min(x.b, clip.b) : x.b;
               if (e <= l || b <= a) continue;
-              if (a === x.t) put(H, a, l, e, sT); if (b === x.b) put(H, b, l, e, sB);
-              if (l === x.l) put(V, l, a, b, sL); if (e === x.r) put(V, e, a, b, sR);
+              if (grid) {
+                if (a === x.t) put(H, a, l, e, sT); if (b === x.b) put(H, b, l, e, sB);
+                if (l === x.l) put(V, l, a, b, sL); if (e === x.r) put(V, e, a, b, sR);
+              }
+              const bg = cs.backgroundColor;
+              if (sT && a === x.t) edge(false, a, l, e, cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, bg); if (sB && b === x.b) edge(false, b, l, e, cs.borderBottomStyle, cs.borderBottomWidth, cs.borderBottomColor, bg);
+              if (sL && l === x.l) edge(true, l, a, b, cs.borderLeftStyle, cs.borderLeftWidth, cs.borderLeftColor, bg); if (sR && e === x.r) edge(true, e, a, b, cs.borderRightStyle, cs.borderRightWidth, cs.borderRightColor, bg);
             }
           }
         }
       }
     };
-    if (doc.classList.contains('tbl-lines') && !host.classList.contains('pp-mode')) {
+    {
       for (const ed of Array.from(host.querySelectorAll<HTMLElement>('.ed'))) {
         if (ed.closest('.mp-wrap.mirrored')) continue; // tài liệu thật đang ẩn sau lưới bản sao (bản Mac)
         const cell = ed.closest('.mp-cell'), clip = cell && boxOf(cell);
@@ -116,12 +131,18 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
     const ev = (v: number) => v + (v & 1);
     for (const [y, l] of hs) for (const [a, b] of l) d += `M${ev(a - ox + px)} ${y - oy + py + 0.5}H${b - ox + px + 1}`;
     for (const [x, l] of settle(V, tol)) for (const [a, b] of l) d += `M${x - ox + px + 0.5} ${ev(a - oy + py)}V${b - oy + py + 1}`;
+    const ink = new Map<string, string>(), gap = new Map<string, string>(), add = (m: Map<string, string>, c: string, p: string) => m.set(c, (m.get(c) ?? '') + p);
+    for (const w of twin) for (const [a, b] of minus([[w.a, w.b]], union((w.v ? wide.V : wide.H).get(w.at) ?? []))) { // cạnh có nét liền dày hơn của ô bên cạnh thì nét đó thắng
+      const c = w.v ? w.at - ox + px + 0.5 : w.at - oy + py + 0.5, o = w.v ? py - oy : px - ox;
+      add(ink, w.ink, w.v ? `M${c} ${a + o - 1}V${b + o + 2}` : `M${a + o - 1} ${c}H${b + o + 2}`); add(gap, w.bg, w.v ? `M${c} ${a + o}V${b + o + 1}` : `M${a + o} ${c}H${b + o + 1}`);
+    }
+    const tw = [...ink].map(([c, p]) => `<path stroke="${c}" stroke-width="3" d="${p}"/>`).join('') + [...gap].map(([c, p]) => `<path stroke="${c}" stroke-width="1" d="${p}"/>`).join('');
     const left = (ox - px) / u - hb.left + sx - host.clientLeft, top = (oy - py) / u - hb.top + sy - host.clientTop;
-    const now = d && `${left.toFixed(3)}|${top.toFixed(3)}|${u}|${d}`;
+    const now = (d || tw) && `${left.toFixed(3)}|${top.toFixed(3)}|${u}|${d}${tw}`;
     if (now === prev) return;
     prev = now;
     svg.style.left = left + 'px'; svg.style.top = top + 'px';
-    g.setAttribute('transform', `scale(${1 / u})`); path.setAttribute('d', d);
+    g.setAttribute('transform', `scale(${1 / u})`); path.setAttribute('d', d); dbl.innerHTML = tw;
   };
   const ask = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const onScroll = () => { if (Math.abs(host.scrollTop - at) > host.clientHeight * 0.3) ask(); };
