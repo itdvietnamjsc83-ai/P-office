@@ -6,7 +6,7 @@ import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { lazyPages } from '../shell/page-slices';
 import { ActiveDocCtx } from '../shell/docs';
 import { lockedNow, useViewOnly, viewItems, viewOnly } from '../shell/license';
-import { findShare, shareFind, useDocActivation } from '../shell/find-share';
+import { findCame, findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
   AlignRight, WrapText, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, ImageOff, Omega,
@@ -71,7 +71,7 @@ import { ValidDialog, ValidErrorDialog } from './sheet/valid-dialog';
 import { convertPart, TextColsDialog } from './sheet/text-cols-dialog';
 import { REF_COLORS, balanceParens, canPoint, fnAtCaret, namePrefix, paramIndex, refText, refTokens, syntaxParts } from './sheet/fedit';
 import type { AppProps } from './Writer';
-import { openFile, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { openFiles, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
 import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type XlsxFile } from './sheet/xlsx';
@@ -597,7 +597,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (ref) notify(`Đã xuất trang “${sheet.name}” ra ${ref.name}.`);
     } catch (e) { notify(`Không xuất được CSV: ${(e as Error).message}`); }
   };
-  const doOpen = async () => { const f = await openFile(OPEN_TYPES); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+  const doOpen = async () => { const fs = await openFiles(OPEN_TYPES); if (!fs.length) return; if (openExternal) openExternal(fs); else void loadFile(fs[0]); };
   useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: async () => fprot.seal(await writeXlsx(bookOut(), { names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })), path: fileRef?.path });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
@@ -1897,7 +1897,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     e.stopPropagation(); e.preventDefault(); setSelPic(id); setSelChart(null);
     const z = zoom / 100, x0 = e.clientX, y0 = e.clientY; const p = sheet.pics!.find((q) => q.id === id)!;
     let nx = p.x, ny = p.y, nw = p.w, nh = p.h;
-    const mm = (ev: MouseEvent) => { const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z; if (mode === 'move') { nx = Math.max(0, p.x + dx); ny = Math.max(0, p.y + dy); } else { nw = Math.max(12, p.w + dx); nh = ev.shiftKey ? Math.max(12, p.h + dy) : Math.max(12, (nw * p.h) / p.w); } const el = document.querySelector<HTMLElement>(`[data-pic="${id}"]`); if (el) { el.style.left = nx + 'px'; el.style.top = ny + 'px'; el.style.width = nw + 'px'; el.style.height = nh + 'px'; } };
+    const mm = (ev: MouseEvent) => { const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z; if (mode === 'move') { nx = Math.max(0, p.x + dx); ny = Math.max(0, p.y + dy); } else { nw = Math.max(12, p.w + dx); nh = ev.shiftKey ? Math.max(12, p.h + dy) : Math.max(12, (nw * p.h) / p.w); } const el = document.querySelector<HTMLElement>(`.doc-host:not([hidden]) [data-pic="${id}"]`); if (el) { el.style.left = nx + 'px'; el.style.top = ny + 'px'; el.style.width = nw + 'px'; el.style.height = nh + 'px'; } };
     const up = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); if (nx !== p.x || ny !== p.y || nw !== p.w || nh !== p.h) setSheet((S) => { S.pics = S.pics!.map((q) => (q.id === id ? { ...q, x: Math.round(nx), y: Math.round(ny), w: Math.round(nw), h: Math.round(nh) } : q)); }, false); gridRef.current?.focus(); };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
   };
@@ -2003,7 +2003,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (k < 0 || !a || !b2) return notify('Tên tham chiếu tới vùng không hợp lệ hoặc nhiều trang tính.');
     if (k !== active) jumpSel.current = { anchor: a, focus: b2 };
     setActive(k); setGroup([k]); setAnchor(a); setFocus(b2);
-    setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
+    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
   };
   const followLink = (link: string) => {
     if (/^(https?:|mailto:)/i.test(link)) { openExternalUrl(link); return; }
@@ -2035,7 +2035,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const jumpTo = (si: number, r: number, c: number) => {
     if (si !== active) { jumpSel.current = { anchor: [r, c], focus: [r, c] }; setActive(si); setGroup([si]); }
     reveal.current = true; setMarks(null); setExtra([]); setAnchor([r, c]); setFocus([r, c]);
-    setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
+    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
   };
   const findCtx = (): FindCtx => ({
     book,
@@ -2094,7 +2094,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (hits.length > ok.length) notify(`Bỏ qua ${hits.length - ok.length} ô đã khóa trên trang tính được bảo vệ.`);
     return ok.length;
   };
-  const openFind = (t: 'find' | 'replace') => { findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; shareFind({ open: true, tab: t }); setFindDlg(t); };
+  const openFind = (t: 'find' | 'replace') => { findCame.quiet = false; findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; shareFind({ open: true, tab: t }); setFindDlg(t); };
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp (chuyển sang sổ này thì hộp mở lại với cùng chữ tìm/thay)
   const isActiveDoc = useContext(ActiveDocCtx);
   useDocActivation((act) => {
@@ -2121,7 +2121,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     // ô hiện hành ở góc trên trái của vùng như Excel
     setAnchor([first.r0, first.c0]); setFocus([first.r1, first.c1]);
     setDialog(null);
-    setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 40);
+    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 40);
     gridRef.current?.focus();
     return true;
   };
@@ -2587,7 +2587,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const recalc = () => { if (calcMode === 'manual') { setFrozen(book); notify('Đã tính lại toàn bộ sổ làm việc (F9).'); } else notify('Đang ở chế độ tính tự động: kết quả luôn được cập nhật.'); };
   const openValid = (list: string[]) => {
-    const td = document.querySelector('.cells td.focus') as HTMLElement | null;
+    const td = document.querySelector('.doc-host:not([hidden]) .cells td.focus') as HTMLElement | null;
     const b = td?.getBoundingClientRect();
     setVpop({ x: b ? b.left : 200, y: b ? b.bottom : 200, list });
   };
@@ -4082,7 +4082,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         let w = HW; for (let c = c0; c <= c1; c++) w += colW(c);
         const h = 24 + (r1 - r0 + 1) * RH;
         setZoom(Math.max(25, Math.min(400, Math.floor(Math.min(el.clientWidth / w, el.clientHeight / h) * 100))));
-        setTimeout(() => document.querySelector('.cells td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }), 50);
+        setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }), 50);
       } })] },
       { id: 'win', label: 'Cửa sổ', items: [
         big({ id: 'freeze', label: 'Cố định ngăn', icon: Snowflake, active: !!(fr.r || fr.c), menu: () => freezeMenu }),

@@ -134,6 +134,8 @@ export function Dialog(props: {
   // chỗ đang được chọn trước khi mở hộp thoại (lưới ô, trang soạn thảo…): đóng hộp thoại thì trả lại tiêu điểm như Office,
   // để phím tắt (Ctrl+Z, phím mũi tên…) dùng được ngay mà không phải bấm lại vào trang
   const [[prev, before]] = useState(() => { const a = document.activeElement as HTMLElement | null, d = a?.closest?.('.dlg'); return [a, d ? DLG_PREV.get(d) ?? null : null]; });
+  // chỗ con trỏ, vùng bôi đen trong trang soạn: gõ vào ô của hộp thoại thì trình duyệt bỏ mất, trả tiêu điểm lại sẽ rơi về đầu tài liệu
+  const [spot] = useState(() => { const s = window.getSelection(); return s?.rangeCount && s.anchorNode && s.focusNode && prev?.isContentEditable && prev.contains(s.anchorNode) ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : null; });
   useEffect(() => {
     if (box.current) DLG_PREV.set(box.current, before ?? prev);
     const tok = me.current;
@@ -142,7 +144,13 @@ export function Dialog(props: {
     return () => {
       const i = DLG_STACK.lastIndexOf(tok); if (i >= 0) DLG_STACK.splice(i, 1);
       const j = MODAL.findIndex((x) => x.tok === tok); if (j >= 0) MODAL.splice(j, 1);
-      setTimeout(() => { const a = document.activeElement; if (!a || a === document.body) (prev?.isConnected ? prev : before?.isConnected ? before : null)?.focus({ preventScroll: true }); }, 0);
+      setTimeout(() => {
+        const a = document.activeElement; if (a && a !== document.body) return;
+        const to = prev?.isConnected ? prev : before?.isConnected ? before : null, s = window.getSelection();
+        const lost = !!spot && to === prev && !!s && !to!.contains(s.anchorNode) && to!.contains(spot[0]) && to!.contains(spot[2]);
+        to?.focus({ preventScroll: true });
+        if (lost) try { s!.setBaseAndExtent(...spot!); } catch { /* chữ ở đó vừa đổi */ }
+      }, 0);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // như Office: hộp thoại chặn nhận tiêu điểm khi mở (ô nhập trong hộp có autoFocus thì giữ) – phím không còn rơi vào chỗ đang

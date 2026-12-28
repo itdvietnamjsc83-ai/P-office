@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { cssLenPt } from './docx-common';
-import { colCount, colEdges, rowsOf, cellAt, colIndex } from './TableTools';
+import { colCount, gridWidths, rowsOf, cellAt, colIndex } from './TableTools';
 
 /* =====================================================================
    Thuộc tính bảng như Word (Table Properties): thẻ Bảng, Hàng, Cột, Ô, Văn bản thay thế.
@@ -38,11 +38,7 @@ function tableMargins(t: HTMLTableElement): Marg {
   return { t: px('top'), b: px('bottom'), l: px('left'), r: px('right') };
 }
 /** độ rộng thật các cột (px bố cục, không theo mức thu phóng) */
-function colWidthsPx(t: HTMLTableElement): number[] {
-  const zf = t.getBoundingClientRect().width / (t.offsetWidth || 1) || 1;
-  const xs = colEdges(t);
-  return xs.slice(1).map((x, k) => (x - xs[k]) / zf);
-}
+const colWidthsPx = (t: HTMLTableElement): number[] => gridWidths(t);
 function readRow(r: HTMLTableRowElement): RowV {
   const cells = Array.from(r.cells).filter((c) => (c.rowSpan || 1) === 1);
   const h = Math.max(0, ...[r, ...cells].map((x) => cssLenPt(x.style.height) ?? 0));

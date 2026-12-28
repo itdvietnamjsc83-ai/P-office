@@ -57,6 +57,8 @@ export function openAppWindow(url: string, title = 'P.Office', width = 1280, hei
   void t.core.invoke('open_window', { hash, title, width, height }).catch((e) => console.error(e));
   return true;
 }
+/** Đóng cửa sổ này (bản web: chỉ đóng được cửa sổ do phần mềm mở) */
+export function closeWindow() { const t = tauri(); if (t) void t.window.getCurrentWindow().close().catch(() => undefined); else if (window.opener) window.close(); }
 /** Đặt tiêu đề cửa sổ (bản cài đặt không tự theo document.title) */
 export function setWindowTitle(title: string) {
   document.title = title;

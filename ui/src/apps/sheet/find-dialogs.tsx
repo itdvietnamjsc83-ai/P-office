@@ -4,6 +4,7 @@
    Khớp toàn bộ nội dung ô, Định dạng… cho cả chuỗi tìm và chuỗi thay; Tìm tất cả liệt kê ô tìm thấy (bấm để tới ô, Ctrl+A chọn hết). */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
+import { findCame } from '../../shell/find-share';
 import { useMenu } from '../../shell/Menu';
 import type { Style } from './model';
 import type { FindOpts, GsKind, GsOpts, GsTypes, Hit } from './find';
@@ -50,7 +51,8 @@ export function FindReplaceDialog(p: {
   const [cur, setCur] = useState(-1);
   const [msg, setMsg] = useState('');
   const what = useRef<HTMLInputElement>(null);
-  useEffect(() => { what.current?.focus(); what.current?.select(); }, [tab]);
+  const came = useRef(findCame.quiet); // hộp vừa sang từ cửa sổ khác: con trỏ ở lại ô người dùng vừa bấm
+  useEffect(() => { if (came.current) { came.current = false; return; } what.current?.focus(); what.current?.select(); }, [tab]);
   const o = p.opts;
   const set = (x: Partial<FindOpts>) => { p.onOpts({ ...o, ...x }); setRows(null); setMsg(''); };
   const all = () => { const r = p.onAll(); setRows(r); setCur(-1); setMsg(r.length ? `${r.length} ô được tìm thấy` : ''); };

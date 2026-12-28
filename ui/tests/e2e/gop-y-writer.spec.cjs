@@ -25,8 +25,8 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     expect.ok(await page.locator(`${H} .${cls}`).count(), 'bật được ' + lb);
   }
   await W.settle(page, 300);
-  const ln = await page.evaluate((H) => { const c = getComputedStyle(document.querySelector(H + ' .body-ed td')), i = document.querySelector(H + ' .bnd-ovl > i'), b = getComputedStyle(i); return [[c.outlineStyle, c.outlineWidth, c.outlineColor], [b.borderTopStyle, b.borderTopWidth, b.borderTopColor]]; }, H);
-  expect.deepEqual(ln[0], ln[1]); expect.equal(ln[0][0], 'dotted');
+  const ln = await page.evaluate((H) => { const g = document.querySelector(H + ' .grid-lines'); return [getComputedStyle(document.querySelector(H + ' .body-ed td')).outlineStyle, getComputedStyle(document.querySelector(H + ' .bnd-ovl > i')).borderTopStyle, g.querySelector('path[d][fill]').getAttribute('d').split('M').length - 1 >= 6]; }, H);
+  expect.deepEqual(ln, ['none', 'none', true], 'mọi vạch mờ do một lớp vẽ (chi tiết: writer-grid-lines)');
   await page.emulateMedia({ media: 'print' });
   await page.emulateMedia({ media: null });
 

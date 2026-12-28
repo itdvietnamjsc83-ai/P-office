@@ -216,7 +216,7 @@ export function installCellSelect(host: HTMLElement, o: Opts): () => void {
     if (d?.on && from && to && from.isConnected && to.isConnected) pick(from, to); // thu vùng bôi đen chữ của trình duyệt, chỉ còn vùng ô
   };
   const key = (e: KeyboardEvent) => {
-    if (o.off() || !o.editorOf(window.getSelection()?.anchorNode ?? null) || (e.target as HTMLElement | null)?.closest?.('.dlg')) return;
+    if (o.off() || !o.editorOf(window.getSelection()?.anchorNode ?? null) || (e.target as HTMLElement | null)?.closest?.('.dlg, input, textarea, select')) return;
     const arrow = /^Arrow(Left|Right|Up|Down)$/.test(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     const cur = ends();
     if (cur) {
@@ -230,7 +230,8 @@ export function installCellSelect(host: HTMLElement, o: Opts): () => void {
       setTimeout(() => { const s = window.getSelection(); if (!s || s.isCollapsed || !o.editorOf(s.anchorNode)) return; const pr = cellPair(s.anchorNode, s.focusNode); if (pr) pick(pr[0], stepCell(pr[0], e.key) ?? pr[1]); }, 0); // trình duyệt đi theo thứ tự ô trong hàng, Word đi theo hướng mũi tên
     }
   };
-  const typing = (e: InputEvent) => { if (/^insert(Text|CompositionText|Paragraph|LineBreak|FromPaste|FromDrop)$/.test(e.inputType) && e.isTrusted && selectedCells().length) clearCellSel(); };
+  /** gõ vào vùng soạn thì thôi chọn ô; gõ số vào hộp thoại, ô cỡ chữ trên thanh công cụ thì các ô vẫn đang chọn để nhận lệnh */
+  const typing = (e: InputEvent) => { if (o.editorOf(e.target as Node) && /^insert(Text|CompositionText|Paragraph|LineBreak|FromPaste|FromDrop)$/.test(e.inputType) && e.isTrusted && selectedCells().length) clearCellSel(); };
 
   host.addEventListener('mousedown', down, true);
   window.addEventListener('mousemove', move, true);
@@ -291,6 +292,17 @@ export function clipTable(html: string): HTMLTableElement | null {
   rest.querySelectorAll('style, meta, link, script, title').forEach((x) => x.remove());
   return rest.textContent!.trim() || rest.querySelector('img, table') ? null : t;
 }
+/** Chép nội dung ô src sang ô dst (dán một mẩu chữ vào nhiều ô đang chọn), giữ nền và viền của ô nhận */
+export function sameContent(dst: Cell, src: Cell) {
+  dst.innerHTML = src.innerHTML;
+  dst.querySelectorAll('*').forEach((x) => { for (const a of Array.from(x.attributes)) if (/^(id|data-ox\w*)$/.test(a.name)) x.removeAttribute(a.name); });
+}
+/** Chữ thuần nhiều dòng hoặc có Tab → bảng để dán vào các ô */
+export function textTable(text: string): HTMLTableElement {
+  const t = document.createElement('table'), tb = t.appendChild(document.createElement('tbody'));
+  for (const l of text.replace(/\r/g, '').replace(/\n$/, '').split('\n')) { const tr = tb.appendChild(document.createElement('tr')); for (const v of l.split('\t')) { const p = tr.appendChild(document.createElement('td')).appendChild(document.createElement('p')); if (v) p.textContent = v; else p.innerHTML = '<br>'; } }
+  return t;
+}
 const isBlank = (c: Cell) => !c.textContent!.trim() && !c.querySelector('img, table, .kobj, .chart, svg');
 /** đưa nội dung, màu nền và căn dọc của ô nguồn vào ô đích; viền và độ rộng của bảng đích giữ nguyên */
 function fillCell(dst: Cell, src: Cell) {
@@ -302,6 +314,7 @@ function fillCell(dst: Cell, src: Cell) {
 /** Dán vùng ô src vào bảng đang chứa con trỏ/các ô đang chọn như Word. Trả về các ô vừa nhận nội dung; null = để dán như thường.
  *  - đang chọn nhiều ô: ghi đè từ ô góc trên trái; vùng chọn là bội số của vùng chép thì lặp lại cho kín
  *  - chỉ có con trỏ: chép trọn hàng → chèn thành hàng mới phía trên; chép một phần → ghi đè từ ô có con trỏ
+ *  Dữ liệu đang có ở các ô nhận được THAY bằng dữ liệu mới, không ghép thêm.
  *  - thiếu hàng/cột thì bảng đích được thêm cho đủ */
 export function pasteCells(src: HTMLTableElement, sel: Cell[], caret: Cell | null): Cell[] | null {
   const at = sel[0] ?? caret; if (!at) return null;
@@ -324,9 +337,11 @@ export function pasteCells(src: HTMLTableElement, sel: Cell[], caret: Cell | nul
         return out;
       }
     }
-    // chép từ chương trình khác: chỉ ghi đè khi các ô đích đang trống, không thì dán như thường
-    if (!own) {
-      const d = gridOf(t), p = d.pos.get(at)!;
+    // chép từ chương trình khác (Word, Excel): bảng đích đủ hàng, đủ cột từ con trỏ thì ghi đè từng ô, thay dữ liệu đang có. Không đủ chỗ
+    // (ô đang chứa cả một khối nội dung) thì chỉ ghi đè khi các ô còn trống, không thì dán như thường
+    const p0 = gridOf(t).pos.get(at)!;
+    if (!own && (p0.r0 + sr > rowsOf(t).length || p0.c0 + sc > colCount(t))) {
+      const d = gridOf(t), p = p0;
       for (let r = 0; r < sr; r++) for (let c = 0; c < sc; c++) { const x = d.grid[p.r0 + r]?.[p.c0 + c]; if (x && !isBlank(x)) return null; }
     }
   }

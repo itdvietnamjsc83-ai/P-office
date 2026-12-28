@@ -56,22 +56,37 @@ export function fontCss(f: FontSpec): CSSProperties {
   } as CSSProperties;
 }
 
+const DECO = ['textDecorationLine', 'textDecorationStyle', 'textDecorationColor', 'textDecorationThickness', 'textDecorationSkipInk'], SCALE = ['display', 'transform', 'transformOrigin'];
+const FONT_CSS: Record<keyof FontSpec, string[]> = {
+  family: ['fontFamily'], style: ['fontWeight', 'fontStyle'], size: ['fontSize'], color: ['color'], ul: DECO, ulColor: DECO, strike: DECO, dstrike: DECO,
+  sup: ['verticalAlign'], sub: ['verticalAlign'], position: ['verticalAlign'], positionBy: ['verticalAlign'], smallCaps: ['fontVariantCaps', 'textTransform'], allCaps: ['fontVariantCaps', 'textTransform'], hidden: [],
+  scale: SCALE, spacing: ['letterSpacing'], spacingBy: ['letterSpacing'], kern: ['fontKerning'], kernFrom: ['fontKerning'], liga: ['fontVariantLigatures'],
+  numSpacing: ['fontVariantNumeric'], numForms: ['fontVariantNumeric'], ss: ['fontFeatureSettings'], fx: ['textShadow', 'WebkitTextStroke', 'WebkitBoxReflect'],
+};
+/** chỉ phần CSS của những mục người dùng vừa đổi trong hộp Phông chữ: đổi cỡ thì màu, đậm nghiêng của từng chữ giữ nguyên */
+export function fontCssOf(f: FontSpec, keys: Iterable<keyof FontSpec>): CSSProperties {
+  const all = fontCss(f) as Record<string, unknown>, out: Record<string, unknown> = {};
+  for (const k of keys) for (const c of FONT_CSS[k]) out[c] = all[c] ?? '';
+  return out as CSSProperties;
+}
+
 const STYLES: [FontSpec['style'], string][] = [['r', 'Thường'], ['i', 'Nghiêng'], ['b', 'Đậm'], ['bi', 'Đậm nghiêng']];
 const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 13.5, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
-export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => void; onApply: (f: FontSpec) => void; onDefault: (f: FontSpec, scope: 'doc' | 'all') => void }) {
+export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => void; onApply: (f: FontSpec, css: CSSProperties) => void; onDefault: (f: FontSpec, scope: 'doc' | 'all') => void }) {
   const [f, setF] = useState<FontSpec>(p.init);
+  const [keys] = useState(() => new Set<keyof FontSpec>());
   const [tab, setTab] = useState<'f' | 'a'>('f');
   const [fx, setFx] = useState(false);
   const [def, setDef] = useState(false);
-  const u = (patch: Partial<FontSpec>) => setF((o) => ({ ...o, ...patch }));
+  const u = (patch: Partial<FontSpec>) => { (Object.keys(patch) as (keyof FontSpec)[]).forEach((k) => keys.add(k)); setF((o) => ({ ...o, ...patch })); };
   const ck = (k: keyof FontSpec, label: string, extra?: Partial<FontSpec>) => <label className="check"><input type="checkbox" checked={!!f[k]} onChange={(e) => u({ [k]: e.target.checked, ...(e.target.checked ? extra : {}) } as Partial<FontSpec>)} /> {label}</label>;
   return (
     <Dialog title="Phông chữ" onClose={p.onClose} width={600} footer={<>
       <button className="btn" onClick={() => setDef(true)}>Đặt làm mặc định</button>
       <button className="btn" onClick={() => setFx(true)}>Hiệu ứng văn bản…</button>
       <span style={{ flex: 1 }} />
-      <button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f)}>OK</button></>}>
+      <button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f, fontCssOf(f, keys))}>OK</button></>}>
       <div className="seg">
         <button className={tab === 'f' ? 'on' : ''} onClick={() => setTab('f')}>Phông</button>
         <button className={tab === 'a' ? 'on' : ''} onClick={() => setTab('a')}>Nâng cao</button>
@@ -240,31 +255,58 @@ export function setLiGeo(li: HTMLElement, numPx: number, textPx: number) {
   li.dataset.lt = String(Math.round(textPx * 15)); li.dataset.lh = String(Math.round(Math.max(0, textPx - numPx) * 15));
   li.style.textIndent = '';
 }
-export function applyPara(b: HTMLElement, st: ParaSpec, MM = 96 / 25.4) {
-  b.style.textAlign = st.align;
-  if (b.tagName === 'LI' && b.parentElement) {
-    // như Word: Trái = chỗ đặt số; Treo = chữ cách chỗ số một khoảng; không treo = chữ ngay sau số
-    const g = liGeo(b);
-    const L = st.left * 10 * MM;
-    setLiGeo(b, L, st.special === 'hanging' ? L + st.by * 10 * MM : L + g.numW + 6);
-  } else
-  b.style.marginLeft = +(st.left + (st.special === 'hanging' ? st.by : 0)).toFixed(3) + 'cm'; // lề trái như DOCX: chỗ chữ các dòng sau
-  b.style.marginRight = st.right + 'cm';
-  if (b.tagName !== 'LI' && borderOut(b, 'left')) setIndent(b, 'left', (st.left + (st.special === 'hanging' ? st.by : 0)) * 10 * MM);
-  if (borderOut(b, 'right')) setIndent(b, 'right', st.right * 10 * MM);
-  if (b.tagName !== 'LI') b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
-  if (!borderOut(b, 'left')) b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
-  if (b.tagName !== 'LI') setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
-  if (b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } // chia trang tính lại khoảng đẩy theo lề mới
-  b.style.marginTop = st.before + 'pt';
-  b.style.marginBottom = st.after + 'pt';
-  b.style.lineHeight = st.ls === 'single' ? lhCss(1) : st.ls === '1.5' ? lhCss(1.5) : st.ls === 'double' ? lhCss(2) : st.ls === 'exact' ? st.at + 'pt' : st.ls === 'atleast' ? `max(1.15em, ${st.at}pt)` : lhCss(st.at);
-  b.style.hyphens = st.noHyph ? 'manual' : '';
-  const ds = b.dataset;
-  ds.widow = st.widow ? '1' : '0'; ds.keep = st.keep ? '1' : '0'; ds.keeplines = st.keepLines ? '1' : '0'; ds.pbb = st.pbb ? '1' : '0';
-  ds.ctx = st.noSpaceSame ? '1' : ''; ds.mirror = st.mirror ? '1' : ''; ds.noln = st.noLn ? '1' : ''; ds.nohyph = st.noHyph ? '1' : '';
-  if (!/^H[1-3]$/.test(b.tagName)) { if (st.outline) ds.outline = String(st.outline); else delete ds.outline; }
-  ds.collapsed = st.collapsed && st.outline ? '1' : '';
+/** keys: những mục người dùng vừa đổi trong hộp Đoạn văn. Chỉ các mục đó được đặt lên đoạn, mục khác của từng đoạn giữ nguyên (chọn cả bảng có ô
+    căn giữa, ô căn trái rồi đổi giãn dòng thì căn lề không được đổi theo). */
+export function applyPara(b: HTMLElement, st0: ParaSpec, MM: number, keys: Iterable<keyof ParaSpec>, own?: ParaSpec) {
+  const k = new Set(keys), ds = b.dataset; if (!k.size) return;
+  const has = (...x: (keyof ParaSpec)[]) => x.some((q) => k.has(q));
+  if (k.has('align')) b.style.textAlign = st0.align;
+  if (has('left', 'special', 'by')) {
+    const st = { ...(own ?? readPara(b, MM)) }; for (const q of ['left', 'special', 'by'] as const) if (k.has(q)) (st as Record<string, unknown>)[q] = st0[q];
+    const hang = st.special === 'hanging' ? st.by : 0;
+    if (b.tagName === 'LI' && b.parentElement) {
+      // như Word: Trái = chỗ đặt số; Treo = chữ cách chỗ số một khoảng; không treo = chữ ngay sau số
+      const g = liGeo(b), L = st.left * 10 * MM;
+      setLiGeo(b, L, st.special === 'hanging' ? L + st.by * 10 * MM : L + g.numW + 6);
+    } else {
+      b.style.marginLeft = +(st.left + hang).toFixed(3) + 'cm'; // lề trái như DOCX: chỗ chữ các dòng sau
+      if (borderOut(b, 'left')) setIndent(b, 'left', (st.left + hang) * 10 * MM);
+      b.style.textIndent = st.special === 'first' ? st.by + 'cm' : st.special === 'hanging' ? -st.by + 'cm' : '';
+      setHang(b, st.special === 'hanging' ? st.by : st.special === 'first' ? 0 : undefined);
+    }
+    if (!borderOut(b, 'left')) b.style.paddingLeft = ''; // thụt treo như Word: dòng đầu lùi ra trái lề trái, không đệm thêm
+  }
+  if (k.has('right')) { b.style.marginRight = st0.right + 'cm'; if (borderOut(b, 'right')) setIndent(b, 'right', st0.right * 10 * MM); }
+  if (ds.push !== undefined) { b.style.marginTop = ds.omt ?? ''; delete ds.push; delete ds.omt; } // chia trang tính lại khoảng đẩy theo lề mới
+  if (k.has('before')) b.style.marginTop = st0.before + 'pt';
+  if (k.has('after')) b.style.marginBottom = st0.after + 'pt';
+  if (has('ls', 'at')) b.style.lineHeight = st0.ls === 'single' ? lhCss(1) : st0.ls === '1.5' ? lhCss(1.5) : st0.ls === 'double' ? lhCss(2) : st0.ls === 'exact' ? st0.at + 'pt' : st0.ls === 'atleast' ? `max(1.15em, ${st0.at}pt)` : lhCss(st0.at);
+  if (k.has('noHyph')) { b.style.hyphens = st0.noHyph ? 'manual' : ''; ds.nohyph = st0.noHyph ? '1' : ''; }
+  if (k.has('widow')) ds.widow = st0.widow ? '1' : '0';
+  if (k.has('keep')) ds.keep = st0.keep ? '1' : '0';
+  if (k.has('keepLines')) ds.keeplines = st0.keepLines ? '1' : '0';
+  if (k.has('pbb')) ds.pbb = st0.pbb ? '1' : '0';
+  if (k.has('noSpaceSame')) ds.ctx = st0.noSpaceSame ? '1' : '';
+  if (k.has('mirror')) ds.mirror = st0.mirror ? '1' : '';
+  if (k.has('noLn')) ds.noln = st0.noLn ? '1' : '';
+  if (k.has('outline') && !/^H[1-3]$/.test(b.tagName)) { if (st0.outline) ds.outline = String(st0.outline); else { delete ds.outline; ds.collapsed = ''; } }
+  if (k.has('collapsed')) ds.collapsed = st0.collapsed && (st0.outline || /^H[1-3]$/.test(b.tagName)) ? '1' : '';
+}
+/** Áp lên nhiều đoạn: đọc hết rồi mới ghi (đọc xen ghi thì tài liệu dài bị tính lại bố cục từng đoạn) */
+export function applyParas(blocks: HTMLElement[], st: ParaSpec, MM: number, keys: Set<keyof ParaSpec>) {
+  const ind = keys.has('left') || keys.has('special') || keys.has('by');
+  const own = ind ? blocks.map((b) => readPara(b, MM)) : [];
+  blocks.forEach((b, i) => applyPara(b, st, MM, keys, own[i]));
+}
+/** các mục mà những đoạn đang chọn có giá trị khác nhau: hộp thoại để trống như Word */
+function mixedOf(blocks: HTMLElement[], first: ParaSpec, MM: number): Set<keyof ParaSpec> {
+  const m = new Set<keyof ParaSpec>(), step = Math.max(1, Math.ceil(blocks.length / 600));
+  for (let i = 1; i < blocks.length; i += step) {
+    const v = readPara(blocks[i], MM);
+    for (const k of Object.keys(first) as (keyof ParaSpec)[]) if (typeof v[k] === 'number' ? Math.abs((v[k] as number) - (first[k] as number)) > 0.011 : v[k] !== first[k]) m.add(k);
+  }
+  if (m.has('ls')) m.add('at'); if (m.has('special')) m.add('by');
+  return m;
 }
 const LS: [ParaSpec['ls'], string][] = [['single', 'Một dòng'], ['1.5', '1,5 dòng'], ['double', 'Hai dòng'], ['atleast', 'Ít nhất'], ['exact', 'Chính xác'], ['multiple', 'Bội số']];
 
@@ -272,9 +314,16 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
   const [st, setSt] = useState<ParaSpec>(() => readPara(p.blocks[0], p.MM));
   const [tab, setTab] = useState<'i' | 'b'>('i');
   const [def, setDef] = useState(false);
-  const u = (patch: Partial<ParaSpec>) => setSt((o) => ({ ...o, ...patch }));
+  const [mix, setMix] = useState(() => mixedOf(p.blocks, st, p.MM));
+  const [keys] = useState(() => new Set<keyof ParaSpec>());
+  const u = (patch: Partial<ParaSpec>) => {
+    const ks = Object.keys(patch) as (keyof ParaSpec)[]; ks.forEach((k) => keys.add(k));
+    if (ks.some((k) => mix.has(k))) setMix(new Set([...mix].filter((k) => !ks.includes(k))));
+    setSt((o) => ({ ...o, ...patch }));
+  };
+  const num = (k: 'left' | 'right' | 'by' | 'before' | 'after' | 'at') => ({ value: mix.has(k) ? '' : st[k], onChange: (e: { target: { value: string } }) => { if (e.target.value !== '' || !mix.has(k)) u({ [k]: +e.target.value }); } });
   const isHead = !!p.blocks[0] && /^H[1-3]$/.test(p.blocks[0].tagName);
-  const ck = (k: keyof ParaSpec, label: string) => <label className="check"><input type="checkbox" checked={!!st[k]} onChange={(e) => u({ [k]: e.target.checked } as Partial<ParaSpec>)} /> {label}</label>;
+  const ck = (k: keyof ParaSpec, label: string) => <label className="check"><input type="checkbox" ref={(el) => { if (el) el.indeterminate = mix.has(k); }} checked={!!st[k] && !mix.has(k)} onChange={(e) => u({ [k]: e.target.checked } as Partial<ParaSpec>)} /> {label}</label>;
   const lhPrev = DEFAULT_LHF * (st.ls === 'single' ? 1 : st.ls === '1.5' ? 1.5 : st.ls === 'double' ? 2 : st.ls === 'multiple' ? st.at : Math.max(1, st.at / 11));
   return (
     <Dialog title="Đoạn văn" onClose={p.onClose} width={600} footer={<>
@@ -282,7 +331,7 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
       <button className="btn" onClick={() => setDef(true)}>Đặt làm mặc định</button>
       <span style={{ flex: 1 }} />
       <button className="btn" onClick={p.onClose}>Hủy</button>
-      <button className="btn primary" onClick={() => { p.blocks.forEach((b) => applyPara(b, st)); p.onDone(); }}>OK</button></>}>
+      <button className="btn primary" onClick={() => { applyParas(p.blocks, st, p.MM, keys); p.onDone(); }}>OK</button></>}>
       {!p.blocks.length && <div className="group-note">Đặt con trỏ vào đoạn văn trước khi mở hộp thoại.</div>}
       <div className="seg">
         <button className={tab === 'i' ? 'on' : ''} onClick={() => setTab('i')}>Thụt lề và giãn cách</button>
@@ -292,24 +341,24 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
         <>
           <div className="bd-lab">Chung</div>
           <div className="form-grid three">
-            <label className="field">Căn lề<VisualSelect value={st.align} onChange={(v) => u({ align: v })} options={[{ value: 'left', label: 'Trái', icon: <AlignLeft size={16} /> }, { value: 'center', label: 'Giữa', icon: <AlignCenter size={16} /> }, { value: 'right', label: 'Phải', icon: <AlignRight size={16} /> }, { value: 'justify', label: 'Đều hai bên', icon: <AlignJustify size={16} /> }]} /></label>
-            <label className="field">Cấp dàn ý<select value={st.outline} disabled={isHead} onChange={(e) => u({ outline: +e.target.value })}><option value={0}>Văn bản thường</option>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>Cấp {i + 1}</option>)}</select></label>
+            <label className="field">Căn lề<VisualSelect value={mix.has('align') ? '' : st.align} onChange={(v) => u({ align: v })} options={[{ value: 'left', label: 'Trái', icon: <AlignLeft size={16} /> }, { value: 'center', label: 'Giữa', icon: <AlignCenter size={16} /> }, { value: 'right', label: 'Phải', icon: <AlignRight size={16} /> }, { value: 'justify', label: 'Đều hai bên', icon: <AlignJustify size={16} /> }]} /></label>
+            <label className="field">Cấp dàn ý<select value={mix.has('outline') ? '' : st.outline} disabled={isHead} onChange={(e) => u({ outline: +e.target.value })}>{mix.has('outline') && <option value="" hidden />}<option value={0}>Văn bản thường</option>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>Cấp {i + 1}</option>)}</select></label>
             <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" disabled={!st.outline} checked={st.collapsed} onChange={(e) => u({ collapsed: e.target.checked })} /> Thu gọn khi mở</label>
           </div>
           <div className="bd-lab">Thụt lề</div>
           <div className="form-grid three">
-            <label className="field">{st.mirror ? 'Trong' : 'Trái'} (cm)<input type="number" step={0.25} value={st.left} onChange={(e) => u({ left: +e.target.value })} /></label>
-            <label className="field">Đặc biệt<VisualSelect value={st.special} onChange={(v) => u({ special: v })} options={([['none', '(không)'], ['first', 'Dòng đầu'], ['hanging', 'Treo']] as const).map(([v, l]) => ({ value: v, label: l, icon: specialIcon(v) }))} /></label>
-            <label className="field">Bằng (cm)<input type="number" step={0.01} disabled={st.special === 'none'} value={st.by} onChange={(e) => u({ by: +e.target.value })} /></label>
-            <label className="field">{st.mirror ? 'Ngoài' : 'Phải'} (cm)<input type="number" step={0.25} value={st.right} onChange={(e) => u({ right: +e.target.value })} /></label>
+            <label className="field">{st.mirror ? 'Trong' : 'Trái'} (cm)<input type="number" step={0.25} {...num('left')} /></label>
+            <label className="field">Đặc biệt<VisualSelect value={mix.has('special') ? '' : st.special} onChange={(v) => { if (v) u(v === 'none' ? { special: v } : { special: v, by: mix.has('by') ? 1.27 : st.by }); }} options={([['none', '(không)'], ['first', 'Dòng đầu'], ['hanging', 'Treo']] as const).map(([v, l]) => ({ value: v as ParaSpec['special'] | '', label: l, icon: specialIcon(v) }))} /></label>
+            <label className="field">Bằng (cm)<input type="number" step={0.01} disabled={mix.has('special') || st.special === 'none'} {...num('by')} /></label>
+            <label className="field">{st.mirror ? 'Ngoài' : 'Phải'} (cm)<input type="number" step={0.25} {...num('right')} /></label>
             {ck('mirror', 'Thụt lề đối xứng')}
           </div>
           <div className="bd-lab">Giãn cách</div>
           <div className="form-grid three">
-            <label className="field">Trước (pt)<input type="number" step={6} min={0} value={st.before} onChange={(e) => u({ before: +e.target.value })} /></label>
-            <label className="field">Giãn dòng<VisualSelect value={st.ls} onChange={(ls) => u({ ls, at: ls === 'exact' || ls === 'atleast' ? 18 : ls === 'multiple' ? 1.15 : st.at })} options={LS.map(([k, l]) => ({ value: k, label: l, icon: lsOptIcon(k) }))} /></label>
-            <label className="field">Giá trị{st.ls === 'exact' || st.ls === 'atleast' ? ' (pt)' : ''}<input type="number" step={st.ls === 'multiple' ? 0.05 : 1} disabled={['single', '1.5', 'double'].includes(st.ls)} value={st.at} onChange={(e) => u({ at: +e.target.value })} /></label>
-            <label className="field">Sau (pt)<input type="number" step={6} min={0} value={st.after} onChange={(e) => u({ after: +e.target.value })} /></label>
+            <label className="field">Trước (pt)<input type="number" step={6} min={0} {...num('before')} /></label>
+            <label className="field">Giãn dòng<VisualSelect value={mix.has('ls') ? '' : st.ls} onChange={(ls) => { if (ls) u({ ls, at: ls === 'exact' || ls === 'atleast' ? 18 : ls === 'multiple' ? 1.15 : st.at }); }} options={LS.map(([k, l]) => ({ value: k as ParaSpec['ls'] | '', label: l, icon: lsOptIcon(k) }))} /></label>
+            <label className="field">Giá trị{st.ls === 'exact' || st.ls === 'atleast' ? ' (pt)' : ''}<input type="number" step={st.ls === 'multiple' ? 0.05 : 1} disabled={mix.has('ls') || ['single', '1.5', 'double'].includes(st.ls)} {...num('at')} /></label>
+            <label className="field">Sau (pt)<input type="number" step={6} min={0} {...num('after')} /></label>
             <div style={{ gridColumn: 'span 2', alignSelf: 'end' }}>{ck('noSpaceSame', 'Không thêm khoảng cách giữa các đoạn cùng kiểu')}</div>
           </div>
         </>

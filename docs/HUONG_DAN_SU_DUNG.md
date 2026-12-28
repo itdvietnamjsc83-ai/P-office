@@ -60,7 +60,7 @@ Center là màn hình đầu tiên khi mở ứng dụng.
 - **Tự lưu**: bật công tắc *Tự lưu* trên thanh tiêu đề để mỗi thay đổi được ghi ngay vào tệp.
 - Thành phần P.Office chưa hỗ trợ (ví dụ macro, SmartArt, PivotTable) vẫn hiển thị nội dung và **được giữ nguyên khi lưu**. Thanh thông tin dưới Ribbon cho biết tệp có những thành phần nào như vậy.
 - Đóng tab hoặc cửa sổ khi còn thay đổi chưa lưu, P.Office sẽ hỏi trước khi đóng.
-- **Nhiều tệp**: mỗi tệp một tab trên thanh tab tệp. Chuột phải vào tab để **Mở trong cửa sổ riêng**, đóng tab khác, sắp xếp. Ctrl+Tab chuyển tab, Ctrl+W đóng tab.
+- **Nhiều tệp**: mỗi tệp một tab trên thanh tab tệp. Trong hộp Mở, giữ Ctrl hoặc Shift để chọn nhiều tệp, mỗi tệp mở thành một tab. Kéo tab thả vào thanh tab của cửa sổ khác để ghép chung một cửa sổ. Hộp Tìm và Thay thế chỉ cần mở một lần, bấm sang tab hay cửa sổ nào thì tìm trong tài liệu đó. Chuột phải vào tab để **Mở trong cửa sổ riêng**, đóng tab khác, sắp xếp. Ctrl+Tab chuyển tab, Ctrl+W đóng tab.
 
 ## 4. Ba ứng dụng
 

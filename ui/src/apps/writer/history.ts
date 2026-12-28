@@ -52,7 +52,6 @@ export function cleanClone(el: Element): Element {
     if (x.dataset?.pgva !== undefined) delete x.dataset.pgva;
     if (x.dataset?.mirw !== undefined) { x.style.width = ''; x.style.removeProperty('--mird'); x.style.removeProperty('--mirm'); if (x.style.minWidth.startsWith('calc(')) x.style.minWidth = ''; delete x.dataset.mirw; } // bề rộng nới cho lề đối xứng (layout.ts mirrorBlocks)
     if (x.dataset?.mirk !== undefined) delete x.dataset.mirk;
-    if (x.dataset?.nb !== undefined && x.tagName !== 'TABLE') delete x.dataset.nb; // ô có đủ viền nhờ ô kề bên (layout.ts markCoveredEdges)
     if (x.dataset?.mb !== undefined) delete x.dataset.mb; // hàng có đường kẻ vẽ lại theo lề đối xứng (layout.ts mirrorBorders)
     // bề rộng dấu tab (layoutTabs) và thụt đầu dòng của đoạn trống có số (markBlankNumbered) – tính lại mỗi lần chia trang; để lại thì lần
     // chia trang nào lệch 1/64 px cũng thành "đã sửa" (thêm bước Hoàn tác thừa, Hoàn tác thay cả những khối không ai sửa)
@@ -227,9 +226,11 @@ export class DocHistory {
     if (document.activeElement !== root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     const s = window.getSelection()!;
     try { s.setBaseAndExtent(an, ao, fn, fo); } catch { /* vị trí không hợp lệ – bỏ qua */ }
-    const el = (fn.nodeType === 1 ? fn : fn.parentElement) as HTMLElement | null;
-    el?.scrollIntoView?.({ block: 'nearest' });
   }
+  /** vị trí con trỏ ở mốc hiện tại (để biết lệnh vừa chạy có dời con trỏ, tức có chèn gì ở đó không) */
+  spot() { return JSON.stringify(this.cur?.sel ?? null); }
+  /** Con trỏ, vùng chọn vừa đổi mà chưa sửa gì: nhớ lại để lệnh kế tiếp hoàn tác về đúng chỗ này, không về chỗ của lần sửa trước */
+  mark() { if (this.cur && !this.restoring && !this.pending && !this.composing) this.cur.sel = this.getSel(); }
 
   /* ---------- ghi nhận ---------- */
   /** Chốt thay đổi đang có thành một bước Hoàn tác. Trả về true nếu có bước mới. */
