@@ -1,3 +1,10 @@
+/* Phông ký hiệu kèm theo ứng dụng (dựng từ Noto, scripts/make-symbol-fonts.py): tệp Word/Excel/PowerPoint dùng Wingdings, Webdings, Symbol hiện đúng hình trên mọi máy, không ra ô vuông */
+@font-face { font-family: 'Wingdings'; src: url('./assets/fonts/po-wingdings.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Wingdings 2'; src: url('./assets/fonts/po-wingdings-2.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Wingdings 3'; src: url('./assets/fonts/po-wingdings-3.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Webdings'; src: url('./assets/fonts/po-webdings.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Symbol'; src: url('./assets/fonts/po-symbol.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'PO Symbols'; src: url('./assets/fonts/po-symbols.woff2') format('woff2'); font-display: block; }
 /* ===== Biến giao diện ===== */
 :root {
   --acc: #3C81B5;
@@ -252,11 +259,11 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
 .ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
 .tbl { border-collapse: collapse; width: 100%; margin: 6px 0; }
-.tbl td, .tbl th { border: 1px solid #64748b; padding: 3px 6px; text-align: left; vertical-align: top; }
+.tbl td, .tbl th { border: 1px solid #000; padding: 3px 6px; text-align: left; vertical-align: top; }
 .tbl.t-blue th { background: #3C81B5; color: #fff; }
 .tbl.t-band th { background: #0f766e; color: #fff; }
 .tbl.t-band tr:nth-child(odd) td { background: #e6f4f1; }
-.textbox { border: 1px solid #64748b; padding: 6px 10px; display: inline-block; min-width: 140px; }
+.textbox { border: 1px solid #000; padding: 6px 10px; display: inline-block; min-width: 140px; }
 .toc { margin: 6px 0; cursor: default; }
 /* khung mục lục: mỗi trang một khung theo lề trang đó (Writer drawTocFrame) */
 .toc-fr { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
@@ -269,9 +276,9 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed :where(.toc-row.ps) { margin: var(--pb, 0) 0 var(--pa, 0); }
 .toc-row .toc-t { flex: 0 1 auto; min-width: 0; } /* chữ dài dùng hết bề ngang trừ chỗ cho dấu dẫn + số trang (Word: chữ chạy tới lề phải) */
 .toc-row .toc-d { flex: 1; margin: 0 4px; min-width: 12px; }
-.toc-row .toc-d.dots { border-bottom: 1.5px dotted #475569; }
-.toc-row .toc-d.dash { border-bottom: 1px dashed #475569; }
-.toc-row .toc-d.line { border-bottom: 1px solid #475569; }
+.toc-row .toc-d.dots { border-bottom: 1.5px dotted #000; }
+.toc-row .toc-d.dash { border-bottom: 1px dashed #000; }
+.toc-row .toc-d.line { border-bottom: 1px solid #000; }
 .toc-row.inline .toc-d { flex: none; width: 10px; border: 0; }
 .toc-row .toc-p { flex: none; }
 /* Trong trang: dòng mục lục là một đoạn văn bình thường như Word – chữ dài chạy hết bề ngang rồi xuống dòng, số trang ở cuối dòng cuối,
@@ -293,7 +300,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-bar button[data-act="done"] { background: var(--accent, #3C81B5); border-color: transparent; color: #fff; }
 @media print { .toc-bar { display: none; } }
 .caption { text-align: center !important; font-style: italic; font-size: 11pt; }
-.footnotes { border-top: 1px solid #94a3b8; width: 40%; margin-top: 10mm; padding-top: 4px; font-size: 10pt; }
+.footnotes { border-top: 1px solid #000; width: 40%; margin-top: 10mm; padding-top: 4px; font-size: 10pt; }
 .footnotes div { outline: none; }
 .shape { display: inline-block; vertical-align: middle; }
 mark.cmt { background: #fde68a; border-bottom: 2px solid #f59e0b; color: inherit; }
@@ -665,11 +672,11 @@ body.dlg-dragging iframe { pointer-events: none; }
 .seg button.on { background: var(--acc); color: #fff; }
 .seg.vertical { flex-direction: column; }
 .sym-grid { display: grid; grid-template-columns: repeat(16, 1fr); border: 1px solid var(--line); max-height: 220px; overflow: auto; }
-.sym-grid button { height: 30px; border: 1px solid var(--line); font-size: 17px; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols', 'Noto Sans', serif; }
+.sym-grid button { height: 30px; border: 1px solid var(--line); font-size: 17px; font-family: 'Times New Roman', 'PO Symbols', 'Segoe UI Symbol', 'Noto Sans', serif; line-height: 1; padding: 0; }
 .sym-grid button:hover { background: var(--hover); }
 .sym-grid button.on { background: var(--acc); color: #fff; }
 .sym-info { display: flex; align-items: center; gap: 14px; }
-.sym-big { font-size: 34px; width: 54px; height: 54px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; }
+.sym-big { font-family: 'Times New Roman', 'PO Symbols', 'Segoe UI Symbol', serif; line-height: 1; font-size: 34px; width: 54px; height: 54px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; }
 .spec-table { width: 100%; border-collapse: collapse; }
 .spec-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .spec-table td.c { width: 40px; text-align: center; font-size: 16px; }
@@ -768,8 +775,8 @@ body.dlg-dragging iframe { pointer-events: none; }
 /* dòng căn đều một dòng của đầu/chân trang đọc từ tệp Word (Writer.tsx fitHfLines): đo ở dạng một dòng; vừa – kể cả sau khi co khoảng
    trắng như Word – thì giữ một dòng (mức co đặt bằng quy tắc theo data-jfc), không vừa (data-jfc="w") thì xuống dòng như thường */
 .hf .slot .hl[style*="justify"]:not([data-jfc="w"]) { white-space: pre; }
-.hf.hdr.st-line { border-bottom: 1px solid #94a3b8; padding-bottom: 2px; }
-.hf.ftr.st-line { border-top: 1px solid #94a3b8; padding-top: 2px; }
+.hf.hdr.st-line { border-bottom: 1px solid #000; padding-bottom: 2px; }
+.hf.ftr.st-line { border-top: 1px solid #000; padding-top: 2px; }
 .hf.st-band { background: var(--bandc); color: #fff; padding: 3px 8px; border-radius: 2px; }
 .hf:not(.hf-mode):hover { outline: 1px dashed #cbd5e1; outline-offset: 2px; cursor: text; }
 .hf.hf-mode { outline: 1px dashed #64748b; outline-offset: 3px; }
@@ -808,7 +815,7 @@ body.dlg-dragging iframe { pointer-events: none; }
 .cols { column-gap: 8mm; }
 .show-marks .cols { outline: 1px dotted #cbd5e1; }
 .dropcap::first-letter { -webkit-initial-letter: var(--dcl, 3); initial-letter: var(--dcl, 3); padding-right: 0.06em; }
-.hr-line { border: 0; border-top: 1px solid #64748b; margin: 6px 0; }
+.hr-line { border: 0; border-top: 1px solid #000; margin: 6px 0; }
 .hyph .ed { hyphens: auto; }
 .view-draft .body-flow, .view-web .body-flow { box-shadow: none; background: transparent; }
 .body-sec.flat .body-flow { box-shadow: none; background: transparent; }

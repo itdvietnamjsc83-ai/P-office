@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
+import { symSpan } from '../shell/dingbats';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
 import { allStyles, applyStyle, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
@@ -184,22 +185,22 @@ const COVERS: { name: string; frame: number; html: string }[] = [
   { name: 'Đơn giản', frame: -1, html: `<h1 class="title">Tiêu đề tài liệu</h1><p class="cv-sub">Phụ đề</p><p class="cv-place">Tác giả · Ngày</p>` },
 ];
 const SHAPES: { name: string; svg: string }[] = [
-  ['Đường thẳng', '<line x1="4" y1="56" x2="116" y2="4" stroke="#334155" stroke-width="2.5"/>'],
-  ['Mũi tên', '<path d="M4 30h96M86 16l18 14-18 14" fill="none" stroke="#334155" stroke-width="3"/>'],
-  ['Mũi tên hai đầu', '<path d="M18 30h84M30 16 14 30l16 14M90 16l16 14-16 14" fill="none" stroke="#334155" stroke-width="3"/>'],
-  ['Hình chữ nhật', '<rect x="3" y="3" width="114" height="54" fill="#dbeafe" stroke="#3C81B5" stroke-width="2"/>'],
-  ['Chữ nhật bo góc', '<rect x="3" y="3" width="114" height="54" rx="12" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>'],
-  ['Elip', '<ellipse cx="60" cy="30" rx="56" ry="26" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>'],
-  ['Tam giác', '<path d="M60 3 117 57H3Z" fill="#fce7f3" stroke="#9D174D" stroke-width="2"/>'],
-  ['Hình thoi', '<path d="M60 3 117 30 60 57 3 30Z" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>'],
-  ['Lục giác', '<path d="M30 3h60l27 27-27 27H30L3 30Z" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>'],
-  ['Ngôi sao', '<path d="M60 2l8 19h20l-16 12 6 20-18-12-18 12 6-20-16-12h20z" fill="#fde68a" stroke="#b45309" stroke-width="2"/>'],
-  ['Mũi tên khối', '<path d="M3 18h74V4l40 26-40 26V42H3Z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="2"/>'],
-  ['Chú thích', '<path d="M3 3h114v38H44l-18 16 4-16H3Z" fill="#fff" stroke="#334155" stroke-width="2"/>'],
-  ['Hình trụ', '<path d="M20 12v36c0 6 18 9 40 9s40-3 40-9V12" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/><ellipse cx="60" cy="12" rx="40" ry="9" fill="#bae6fd" stroke="#0369a1" stroke-width="2"/>'],
-  ['Trái tim', '<path d="M60 56C20 32 14 14 30 6s30 6 30 14C60 12 74 -2 90 6s10 26-30 50Z" fill="#fecaca" stroke="#b91c1c" stroke-width="2"/>'],
-  ['Mũi tên cong', '<path d="M10 52C10 18 50 10 92 22" fill="none" stroke="#334155" stroke-width="3"/><path d="M84 8l14 16-20 8" fill="none" stroke="#334155" stroke-width="3"/>'],
-  ['Biểu ngữ', '<path d="M3 10h114l-12 20 12 20H3l12-20Z" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>'],
+  ['Đường thẳng', '<line x1="4" y1="56" x2="116" y2="4" stroke="#000000" stroke-width="2.5"/>'],
+  ['Mũi tên', '<path d="M4 30h96M86 16l18 14-18 14" fill="none" stroke="#000000" stroke-width="3"/>'],
+  ['Mũi tên hai đầu', '<path d="M18 30h84M30 16 14 30l16 14M90 16l16 14-16 14" fill="none" stroke="#000000" stroke-width="3"/>'],
+  ['Hình chữ nhật', '<rect x="3" y="3" width="114" height="54" fill="#dbeafe" stroke="#000000" stroke-width="2"/>'],
+  ['Chữ nhật bo góc', '<rect x="3" y="3" width="114" height="54" rx="12" fill="#dcfce7" stroke="#000000" stroke-width="2"/>'],
+  ['Elip', '<ellipse cx="60" cy="30" rx="56" ry="26" fill="#fef3c7" stroke="#000000" stroke-width="2"/>'],
+  ['Tam giác', '<path d="M60 3 117 57H3Z" fill="#fce7f3" stroke="#000000" stroke-width="2"/>'],
+  ['Hình thoi', '<path d="M60 3 117 30 60 57 3 30Z" fill="#ede9fe" stroke="#000000" stroke-width="2"/>'],
+  ['Lục giác', '<path d="M30 3h60l27 27-27 27H30L3 30Z" fill="#ccfbf1" stroke="#000000" stroke-width="2"/>'],
+  ['Ngôi sao', '<path d="M60 2l8 19h20l-16 12 6 20-18-12-18 12 6-20-16-12h20z" fill="#fde68a" stroke="#000000" stroke-width="2"/>'],
+  ['Mũi tên khối', '<path d="M3 18h74V4l40 26-40 26V42H3Z" fill="#bfdbfe" stroke="#000000" stroke-width="2"/>'],
+  ['Chú thích', '<path d="M3 3h114v38H44l-18 16 4-16H3Z" fill="#fff" stroke="#000000" stroke-width="2"/>'],
+  ['Hình trụ', '<path d="M20 12v36c0 6 18 9 40 9s40-3 40-9V12" fill="#e0f2fe" stroke="#000000" stroke-width="2"/><ellipse cx="60" cy="12" rx="40" ry="9" fill="#bae6fd" stroke="#000000" stroke-width="2"/>'],
+  ['Trái tim', '<path d="M60 56C20 32 14 14 30 6s30 6 30 14C60 12 74 -2 90 6s10 26-30 50Z" fill="#fecaca" stroke="#000000" stroke-width="2"/>'],
+  ['Mũi tên cong', '<path d="M10 52C10 18 50 10 92 22" fill="none" stroke="#000000" stroke-width="3"/><path d="M84 8l14 16-20 8" fill="none" stroke="#000000" stroke-width="3"/>'],
+  ['Biểu ngữ', '<path d="M3 10h114l-12 20 12 20H3l12-20Z" fill="#fee2e2" stroke="#000000" stroke-width="2"/>'],
 ].map(([name, svg]) => ({ name, svg }));
 /** Chèn › Hình dạng → hình Word thật (DrawingML khi lưu): hình có sẵn, cỡ mặc định (px), mũi tên */
 const SHAPE_DEF: Record<string, { prst: string; w: number; h: number; head?: string; tail?: string }> = {
@@ -3341,18 +3342,23 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     applyStyleId('Heading' + to);
   };
   /** Chèn ký tự tại con trỏ bằng DOM (execCommand đổi dấu cách không ngắt thành dấu cách thường); theo dõi thay đổi → bọc ins */
-  const insertText = (t: string) => {
+  const insertText = (t: string, html?: string) => {
+    // html: thẻ cùng dòng thay cho ký tự vừa chèn (ký hiệu của phông Wingdings… – insertHTML của trình duyệt đẩy thẻ này ra ngoài đoạn)
+    const swap = () => {
+      const s = window.getSelection(), n = s?.anchorNode, o = s?.anchorOffset ?? 0; if (!html || !s || n?.nodeType !== 3 || (n as Text).data.slice(o - t.length, o) !== t) return;
+      const x = (n as Text).splitText(o - t.length); x.splitText(t.length); const b = document.createElement('span'); b.innerHTML = html; const el = b.firstElementChild!; x.replaceWith(el); caretAfter(el as HTMLElement);
+    };
     restore();
     const s = window.getSelection();
     if (!s?.rangeCount || !editorOf(s.anchorNode)) return;
     const r = s.getRangeAt(0);
-    if (track) { trackText(t, editorOf(s.anchorNode) as HTMLElement, who()); afterChange(); return; }
+    if (track) { trackText(t, editorOf(s.anchorNode) as HTMLElement, who()); swap(); afterChange(); return; }
     if (!r.collapsed) r.deleteContents();
     if (r.startContainer.nodeType === 3) {
       const n = r.startContainer as Text, o = r.startOffset;
       n.insertData(o, t); r.setStart(n, o + t.length);
     } else { const tn = document.createTextNode(t); r.insertNode(tn); r.setStart(tn, t.length); }
-    r.collapse(true); s.removeAllRanges(); s.addRange(r);
+    r.collapse(true); s.removeAllRanges(); s.addRange(r); swap();
     afterChange();
   };
 
@@ -3469,7 +3475,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (n === 1) existing.replaceWith(...Array.from(existing.childNodes));
       else {
         existing.style.columnCount = String(n);
-        if (rule !== undefined) existing.style.columnRule = rule ? '1px solid #94a3b8' : '';
+        if (rule !== undefined) existing.style.columnRule = rule ? '1px solid #000000' : '';
       }
       return afterChange();
     }
@@ -3480,7 +3486,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const box = document.createElement('div');
     box.className = 'cols';
     box.style.columnCount = String(n);
-    if (rule) box.style.columnRule = '1px solid #94a3b8';
+    if (rule) box.style.columnRule = '1px solid #000000';
     ed.insertBefore(box, tops[0]);
     tops.forEach((t) => box.appendChild(t));
     // vùng nhiều cột là một section riêng: thêm ngắt section Liên tục ở phía nào chưa có
@@ -6018,11 +6024,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             { label: 'Bỏ toàn bộ viền trang', onClick: () => applyBorder({ ...NO_BORDER }, 'all') },
           ] }),
           stack(
-            [sm({ id: 'pbscope', label: 'Áp dụng cho', options: scopeOpts.map(([, l]) => 'Cho: ' + l), value: 'Cho: ' + (scopeOpts.find(([k]) => k === borderScope) ?? scopeOpts[0])[1], width: 236, tip: 'Viền trang áp dụng cho toàn bộ tài liệu, section chứa con trỏ, trang đầu hay các trang còn lại', onChange: (t) => setBorderScope((scopeOpts.find(([, l]) => 'Cho: ' + l === t) ?? scopeOpts[0])[0]) })],
-            [sm({ id: 'pbline', label: 'Kiểu nét', options: ['Nét: Không viền', ...LINE_STYLES.map((x) => 'Nét: ' + x.label)], value: 'Nét: ' + (curBorder.setting === 'none' ? 'Không viền' : LINE_STYLES.find((x) => x.id === curBorder.line)?.label ?? 'Nét đơn'), width: 150, tip: 'Kiểu nét của viền trang', onChange: (t) => { const l = LINE_STYLES.find((x) => 'Nét: ' + x.label === t); editBorder(l ? { line: l.id, art: null } : { setting: 'none' }); } }),
-             sm({ id: 'pbw', label: 'Độ dày', options: WIDTHS.map((w) => `${w.toLocaleString('vi-VN')} pt`), value: `${WIDTHS.reduce((x, w) => (Math.abs(w - curBorder.width) < Math.abs(x - curBorder.width) ? w : x)).toLocaleString('vi-VN')} pt`, width: 74, tip: 'Độ dày nét viền trang', onChange: (t) => editBorder({ width: parseFloat(t.replace(',', '.')) }) })],
-            [sm({ id: 'pbfrom', label: 'Đo từ', options: ['Đo từ: Mép giấy', 'Đo từ: Chữ (lề)'], value: curBorder.measure === 'text' ? 'Đo từ: Chữ (lề)' : 'Đo từ: Mép giấy', width: 150, tip: 'Khoảng cách viền trang tính từ mép giấy hay từ vùng chữ', onChange: (t) => editBorder(t.includes('Chữ') ? { measure: 'text', offset: 4, offsets: undefined } : { measure: 'edge', offset: 24, offsets: undefined }) }),
-             sm({ id: 'pboff', label: 'Khoảng cách', edit: true, options: PB_OFFS.includes(pbOff) ? PB_OFFS : [pbOff, ...PB_OFFS], value: pbOff, width: 74, tip: 'Khoảng cách từ viền trang tới mép giấy hoặc tới chữ (0–31 pt)', onChange: (t) => { const v = parseFloat(t.replace(',', '.')); if (!(v >= 0 && v <= 31)) { notify('Hãy nhập khoảng cách từ 0 đến 31 pt.'); return; } editBorder({ offset: v, offsets: undefined }); } })],
+            [sel({ id: 'pbscope', label: 'Áp dụng cho', options: scopeOpts.map(([, l]) => 'Cho: ' + l), value: 'Cho: ' + (scopeOpts.find(([k]) => k === borderScope) ?? scopeOpts[0])[1], width: 236, tip: 'Viền trang áp dụng cho toàn bộ tài liệu, section chứa con trỏ, trang đầu hay các trang còn lại', onChange: (t) => setBorderScope((scopeOpts.find(([, l]) => 'Cho: ' + l === t) ?? scopeOpts[0])[0]) })],
+            [sel({ id: 'pbline', label: 'Kiểu nét', options: ['Nét: Không viền', ...LINE_STYLES.map((x) => 'Nét: ' + x.label)], value: 'Nét: ' + (curBorder.setting === 'none' ? 'Không viền' : LINE_STYLES.find((x) => x.id === curBorder.line)?.label ?? 'Nét đơn'), width: 150, tip: 'Kiểu nét của viền trang', onChange: (t) => { const l = LINE_STYLES.find((x) => 'Nét: ' + x.label === t); editBorder(l ? { line: l.id, art: null } : { setting: 'none' }); } }),
+             sel({ id: 'pbw', label: 'Độ dày', options: WIDTHS.map((w) => `${w.toLocaleString('vi-VN')} pt`), value: `${WIDTHS.reduce((x, w) => (Math.abs(w - curBorder.width) < Math.abs(x - curBorder.width) ? w : x)).toLocaleString('vi-VN')} pt`, width: 74, tip: 'Độ dày nét viền trang', onChange: (t) => editBorder({ width: parseFloat(t.replace(',', '.')) }) })],
+            [sel({ id: 'pbfrom', label: 'Đo từ', options: ['Đo từ: Mép giấy', 'Đo từ: Chữ (lề)'], value: curBorder.measure === 'text' ? 'Đo từ: Chữ (lề)' : 'Đo từ: Mép giấy', width: 150, tip: 'Khoảng cách viền trang tính từ mép giấy hay từ vùng chữ', onChange: (t) => editBorder(t.includes('Chữ') ? { measure: 'text', offset: 4, offsets: undefined } : { measure: 'edge', offset: 24, offsets: undefined }) }),
+             sel({ id: 'pboff', label: 'Khoảng cách', edit: true, options: PB_OFFS.includes(pbOff) ? PB_OFFS : [pbOff, ...PB_OFFS], value: pbOff, width: 74, tip: 'Khoảng cách từ viền trang tới mép giấy hoặc tới chữ (0–31 pt)', onChange: (t) => { const v = parseFloat(t.replace(',', '.')); if (!(v >= 0 && v <= 31)) { notify('Hãy nhập khoảng cách từ 0 đến 31 pt.'); return; } editBorder({ offset: v, offsets: undefined }); } })],
           ),
           big({ id: 'pbcolor', label: 'Màu viền', icon: PenLine, swatch: curBorder.color, menuCols: 10, tip: 'Màu nét viền trang', menu: () => colorItems((c) => editBorder({ color: c || '#000000' }), { theme: pal.c, none: 'Tự động (đen)', current: curBorder.color }) }),
         ] },
@@ -7453,7 +7459,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         r.readAsDataURL(f);
         e.target.value = '';
       }} />
-      {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c) => { restore(); document.execCommand('insertText', false, c); }} />}
+      {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(c, sy) => { const h = symSpan(c, sy); if (h) insertText(c, h); else { restore(); document.execCommand('insertText', false, c); } }} />}
       {dialog === 'find' && <FindReplaceDialog tab={findTab} shared={findSharedOpen.current} roots={docRoots} savedRange={() => savedRange.current} onClose={() => { shareFind({ open: false }); setDialog(null); clearMarks(); }} onChanged={() => { afterChange(); }} replaceHf={replaceHf} track={track ? trackStamp : null} onPick={(r) => { savedRange.current = r; }} goto={gotoItem} bookmarks={bookmarks} />}
       {objDlg && <ObjLayoutDialog el={objDlg} zoom={zoom} onClose={() => setObjDlg(null)} onDone={() => { setObjDlg(null); objChanged(); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} theme={pal.c} onClose={() => setChartEdit(null)} onDone={(spec) => {

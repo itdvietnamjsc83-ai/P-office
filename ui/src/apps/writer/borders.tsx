@@ -180,7 +180,7 @@ export const FRAME_PRESETS: { name: string; b: PageBorder }[] = [
   { name: 'Lá xanh', b: mk({ art: 'la', color: '#15803d', artWidth: 13 }) },
   { name: 'Gợn sóng', b: mk({ line: 'wave', color: '#000000', width: 1.5 }) },
   { name: 'Bóng đổ', b: mk({ setting: 'shadow', line: 'single', color: '#000000', width: 1.5 }) },
-  { name: 'Nổi 3-D', b: mk({ setting: '3d', line: 'emboss3d', color: '#64748b', width: 2.25 }) },
+  { name: 'Nổi 3-D', b: mk({ setting: '3d', line: 'emboss3d', color: '#000000', width: 2.25 }) },
   { name: 'Hiện đại – cạnh trái', b: mk({ setting: 'custom', line: 'single', color: '#9D174D', width: 6, sides: { t: false, r: false, b: false, l: true } }) },
   { name: 'Đầu – cuối trang', b: mk({ setting: 'custom', line: 'thickThinS', color: '#000000', width: 1.5, sides: { t: true, r: false, b: true, l: false } }) },
   { name: 'Nét đơn mảnh', b: mk({ line: 'single', width: 0.75 }) },
@@ -284,7 +284,7 @@ export function FrameSvg(p: { b: PageBorder; w: number; h: number; margins: { t:
           }
           out.push(<path key={`${i}${sd}`} d={dd} fill="none" stroke={toneCol(sd)} strokeWidth={st.w} />);
         } else {
-          out.push(<line key={`${i}${sd}`} x1={ax} y1={ay} x2={bx} y2={by} stroke={toneCol(sd)} strokeWidth={st.w} strokeDasharray={st.dash} strokeLinecap={st.cap ?? 'square'} />);
+          out.push(<line key={`${i}${sd}`} x1={ax} y1={ay} x2={bx} y2={by} stroke={toneCol(sd)} strokeWidth={st.w} shapeRendering={st.dash ? undefined : 'crispEdges'} strokeDasharray={st.dash} strokeLinecap={st.cap ?? 'square'} />);
         }
       });
     });

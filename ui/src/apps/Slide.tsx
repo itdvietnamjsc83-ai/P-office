@@ -480,7 +480,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [drawIt, setDrawIt] = useState<Shape | null>(null);
   const tgOf = () => targets(s.shapes, phBoxRef.current(s));
   const startLine = (it: LibShape) => {
-    const sh: Shape = { id: uid(), kind: 'line', x: 0, y: 0, w: it.w, h: it.h, fill: 'transparent', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst, ...(it.adj ? { adj: it.adj } : {}), lineX: { c: master.accent, w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
+    const sh: Shape = { id: uid(), kind: 'line', x: 0, y: 0, w: it.w, h: it.h, fill: 'transparent', stroke: '#000000', name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst, ...(it.adj ? { adj: it.adj } : {}), lineX: { c: '#000000', w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
     const T = tgOf(), two = selIds.filter((id) => T.has(id));
     if (two.length === 2 && selIds.length === 2) {
       const joined = shortest({ ...sh, cx: { st: { id: two[0], idx: 0 }, end: { id: two[1], idx: 0 } } }, T);
@@ -508,13 +508,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** hình trong thư viện Hình khối */
   const addPrst = (it: LibShape) => {
     if (it.kind === 'line') return startLine(it);
-    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
+    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: '#000000', name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
   };
   const shapeMenu = (): MenuItem[] => SHAPE_LIB.flatMap((g) => [{ header: true, label: g.name }, ...g.items.map((it) => ({ label: it.name, compact: true, preview: <span className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeThumb(it) }} />, onClick: () => addPrst(it) }))]);
   const addShape = (kind: Shape['kind']) => () => {
     const n = s.shapes.length + 1;
-    const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : master.accent, text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
+    const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : '#000000', text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
     patch({ shapes: [...s.shapes, sh] });
     setObjSel(sh.id);
   };
@@ -598,7 +598,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const n = Math.max(...rows.map((x) => x.length));
     if (n > 1 && rows.length <= 200) {
       const h = Math.min(slideSize.h - 60, rows.length * 34);
-      const sh: Shape = { id: uid(), kind: 'table', x: 60, y: Math.max(20, Math.round((slideSize.h - h) / 2)), w: slideSize.w - 120, h, fill: master.accent, stroke: '#94a3b8', rows: rows.map((x) => [...x, ...Array(n - x.length).fill('')]), colW: Array(n).fill(1 / n), hdr: true, textSize: rows.length > 12 ? 12 : 16, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
+      const sh: Shape = { id: uid(), kind: 'table', x: 60, y: Math.max(20, Math.round((slideSize.h - h) / 2)), w: slideSize.w - 120, h, fill: master.accent, stroke: '#000000', rows: rows.map((x) => [...x, ...Array(n - x.length).fill('')]), colW: Array(n).fill(1 / n), hdr: true, textSize: rows.length > 12 ? 12 : 16, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
       patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); return true;
     }
     const lines = t.split('\n').reduce((k, l) => k + Math.max(1, Math.ceil(l.length / 60)), 0);
@@ -1040,7 +1040,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const insertTable = (r: number, c: number) => {
     const rows = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => (i === 0 ? `Cột ${j + 1}` : '')));
     const h = Math.min(slideSize.h - 200, r * 40);
-    const sh: Shape = { id: uid(), kind: 'table', x: 80, y: 160, w: slideSize.w - 160, h, fill: master.accent, stroke: '#94a3b8', rows, colW: Array(c).fill(1 / c), hdr: true, textSize: 18, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
+    const sh: Shape = { id: uid(), kind: 'table', x: 80, y: 160, w: slideSize.w - 160, h, fill: master.accent, stroke: '#000000', rows, colW: Array(c).fill(1 / c), hdr: true, textSize: 18, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); setDlg(null);
   };
   const tableOp = (op: 'rowAbove' | 'rowBelow' | 'colLeft' | 'colRight' | 'delRow' | 'delCol') => {

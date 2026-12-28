@@ -4,6 +4,7 @@
    chuyển ra/vào chữ thường (dàn ý, tìm kiếm), đọc lại sau khi sửa trên trang,
    ghi lại a:txBody giữ nguyên XML gốc của những phần không sửa.
    ===================================================================== */
+import { POF_SYM, symToUnicode } from '../../shell/dingbats';
 import type { CSSProperties } from 'react';
 import { at, atn, kid, kids, ser, esc, escT } from '../writer/docx-common';
 import { colorIn, type DCtx } from './dml';
@@ -77,8 +78,9 @@ const SYMBOL: Record<string, string> = { '·': '•', '': '•', '-': '–', 
 export function bulletChar(b: Bullet): string {
   const ch = b.ch ?? '•';
   const f = (b.font ?? '').toLowerCase();
-  if (f.startsWith('wingdings')) return WINGDINGS[ch] ?? ch;
-  if (f === 'symbol') return SYMBOL[ch] ?? ch;
+  if (f === 'wingdings') return WINGDINGS[ch] ?? symToUnicode(f, ch);
+  if (f.startsWith('wingdings') || f === 'webdings') return symToUnicode(f, ch);
+  if (f === 'symbol') return SYMBOL[ch] ?? symToUnicode(f, ch);
   return ch;
 }
 
@@ -244,13 +246,13 @@ export function paraCss(r: Rich, p: Para, first: boolean, bu: string | null): CS
   if (bu) {
     const bsz = p.bu?.szPts !== undefined ? p.bu.szPts * ptPx * k : sz0 * ptPx * (p.bu?.szPct ?? 1);
     css['--bu-l'] = `${p.marL + p.indent}px`; css['--bu-c'] = p.bu?.color ?? p.runs.find((x) => !x.br)?.color ?? p.color;
-    css['--bu-f'] = p.bu?.font && !/^(wingdings|symbol)/i.test(p.bu.font) ? cssFont(p.bu.font) : 'inherit'; css['--bu-s'] = `${bsz}px`;
+    css['--bu-f'] = p.bu?.font && !/^(wingdings|webdings|symbol)/i.test(p.bu.font) ? cssFont(p.bu.font) : 'inherit'; css['--bu-s'] = `${bsz}px`;
     if (p.marL + p.indent < 0) css.paddingLeft = Math.max(p.marL, -p.indent);
     if (p.indent >= 0) css['--bu-inl'] = 1;
   }
   return css;
 }
-export const cssFont = (f: string) => `"${f.replace(/"/g, '')}", "Segoe UI", Arial, sans-serif`;
+export const cssFont = (f: string) => `"${f.replace(/"/g, '')}", "Segoe UI", Arial, ${POF_SYM}, sans-serif`;
 export function runCss(r: Rich, x: Run): CSSProperties {
   const k = r.scale ?? 1;
   const deco = [x.u ? 'underline' : '', x.strike ? 'line-through' : ''].filter(Boolean).join(' ');

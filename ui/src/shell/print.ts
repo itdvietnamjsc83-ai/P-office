@@ -33,6 +33,9 @@ declare global { interface Window { __poPrint?: { html: string; mode: PrintMode;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
+/** phông kèm theo (Wingdings…): đường dẫn tương đối với tệp .css phải thành tuyệt đối, vì bản in là tài liệu khác */
+const absUrls = (css: string, base: string | null) => css.replace(/url\((["']?)(?!data:|["']?data:)([^"')]+)\1\)/g, (_, _q, u: string) => `url("${new URL(u, base ?? document.baseURI).href}")`);
+
 /** CSS đang dùng của ứng dụng (style nội tuyến + liên kết) để tài liệu in giống màn hình */
 function appStyles(): string {
   const out: string[] = [];
@@ -40,7 +43,7 @@ function appStyles(): string {
     if (sh.media.mediaText === 'not all') continue; // kiểu của tài liệu ở thẻ khác, đang tắt
     try {
       // chép nguyên các quy tắc (không phụ thuộc CORS/đường dẫn của <link>)
-      out.push('<style>' + Array.from(sh.cssRules).map((r) => r.cssText).join('\n') + '</style>');
+      out.push('<style>' + Array.from(sh.cssRules).map((r) => (r instanceof CSSFontFaceRule ? absUrls(r.cssText, sh.href) : r.cssText)).join('\n') + '</style>');
     } catch {
       const el = sh.ownerNode as Element | null;
       if (el) out.push(el.outerHTML.replace(/\s+crossorigin(="[^"]*")?/g, ''));

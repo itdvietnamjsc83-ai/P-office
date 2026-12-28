@@ -353,7 +353,7 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
       const uri0 = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri0.endsWith('/table')) {
         const t = readTable(n, c, clrMap, spOpts(c, part, n));
-        if (t) { const id = uid(); const sh: Shape = { id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#94a3b8', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), ...(t.span ? { span: t.span } : {}), band: t.band, name, kobj: k, kpart: part, ...(t.cellFmt ? { cellFmt0: t.cellFmt } : {}) }; sh.orig = tablePrint(sh); s.shapes.push(sh); idMap.set(spid, id); continue; }
+        if (t) { const id = uid(); const sh: Shape = { id, kind: 'table', ...toCanvas(c, g), fill: t.fill ?? '#' + c.theme.colors.accent1, stroke: t.stroke ?? '#000000', rows: t.rows, colW: t.colW, hdr: t.hdr, textSize: t.size, ...(t.cellFmt ? { cellFmt: t.cellFmt } : {}), ...(t.rowH ? { rowH: t.rowH } : {}), ...(t.span ? { span: t.span } : {}), band: t.band, name, kobj: k, kpart: part, ...(t.cellFmt ? { cellFmt0: t.cellFmt } : {}) }; sh.orig = tablePrint(sh); s.shapes.push(sh); idMap.set(spid, id); continue; }
       }
       if (uri0.endsWith('/chart')) {
         const ch = n.getElementsByTagNameNS('*', 'chart')[0];

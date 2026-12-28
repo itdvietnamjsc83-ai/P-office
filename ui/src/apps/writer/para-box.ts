@@ -80,7 +80,7 @@ export function markBoxes(root: HTMLElement) {
       const b = me.btw ? /^([\d.]+)pt (\w+) (\S+?)(?:,([\d.]+))?$/.exec(me.btw) : null;
       if (b) { ed.top = { w: Math.max(1, (+b[1] * 96) / 72), style: b[2], color: b[3] }; css += `border-top:${f2(ed.top.w)}px solid ${b[3]}!important;padding-top:${b[4] ?? 1}pt!important;`; } else { ed.top = NO; css += 'border-top-width:0!important;padding-top:0!important;'; }
     }
-    let gap = 0; if (dn) { ed.bottom = NO; css += 'border-bottom-width:0!important;padding-bottom:0!important;'; gap = Math.max(0, me.mb, ni!.mt); if (e.dataset.cspz?.includes('b') && n!.dataset.cspz?.includes('t')) gap = 0; }
+    let gap = 0; if (dn) { ed.bottom = NO; css += 'border-bottom-width:0!important;padding-bottom:0!important;'; gap = Math.max(0, me.mb, ni!.mt); if (e.dataset.cspz?.includes('b') && n!.dataset.cspz?.includes('t')) gap = 0; gap += 1; } // chồng 1 px lên đoạn sau: vị trí lẻ điểm ảnh không hở nét
     // khung một nét liền, chỉ có cạnh trên/dưới, không có cạnh bên: viền thường của trình duyệt là đủ
     if (me.kind || ((ed.left.w || ed.right.w) && (dn || up))) css += `border-image:${frame(ed, up && me.btw ? null : me.kind).replace('%OUT%', `0 0 ${f2(gap)}px 0`)};`;
     want.set(e, ruleOf(css));

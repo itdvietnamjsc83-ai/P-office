@@ -28,6 +28,7 @@ import { ChevronLeft, ChevronRight, MessageSquareReply, MessageSquareShare, Mess
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
 import { liveChartSpec } from './sheet/drawing';
+import { POF_SYM, symFf } from '../shell/dingbats';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { Dialog, SymbolDialog, askChoice, notify, soon } from '../shell/ui';
@@ -344,7 +345,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   // chọn ô khác hoặc đổi trang tính thì thôi chọn ảnh, biểu đồ (Delete, Ctrl+C sau đó tác động vào ô)
   useEffect(() => { setSelChart(null); setSelPic(null); setObjMulti(null); }, [anchor, active]);
   const [drawTool, setDrawTool] = useState<null | 'pen' | 'hl' | 'erase'>(null);
-  const [penColor, setPenColor] = useState('#C00000');
+  const [penColor, setPenColor] = useState('#000000');
   const [penW, setPenW] = useState(3);
   const picInput = useRef<HTMLInputElement>(null);
   /* Dạng xem tùy chỉnh (Xem › Dạng xem tùy chỉnh) như Excel – không dùng được khi sổ có bảng */
@@ -4733,7 +4734,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const wrapped = !!st?.wrap || t.includes('\n');
     const ww = wrapped && st?.wrap ? w : Math.max(w, Math.min(900, cellWidthNeed(t, { ...st, wrap: true }, 8)));
     const hh = Math.max(h, cellHeightNeed(t, { ...st, wrap: wrapped }, ww) + 2);
-    return { width: ww, height: hh, fontSize: st?.size ? `${st.size}pt` : undefined, fontWeight: st?.b ? 700 : undefined, fontStyle: st?.i ? 'italic' : undefined, fontFamily: st?.font };
+    return { width: ww, height: hh, fontSize: st?.size ? `${st.size}pt` : undefined, fontWeight: st?.b ? 700 : undefined, fontStyle: st?.i ? 'italic' : undefined, fontFamily: symFf(st?.font) };
   };
   /* Tự vừa hai chiều: số dòng cần của một ô xuống dòng với độ rộng cho trước, và chiều cao/độ rộng suy ra */
   /* Ô vừa gõ (giá trị hằng) chưa có trong bộ tính của lần vẽ này: đọc thẳng từ trang tính đang sửa – không thì hàng tự giãn theo chữ cũ (S29) */
@@ -4923,7 +4924,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const wrapLike = s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
     return {
       fontWeight: s?.b ? 700 : undefined, fontStyle: s?.i ? 'italic' : undefined, ...textDeco(s),
-      background: s?.fill, ...(img ? { backgroundImage: img } : {}), color: s?.color, fontFamily: s?.font, fontSize: s?.size ? `${s.size}pt` : undefined,
+      background: s?.fill, ...(img ? { backgroundImage: img } : {}), color: s?.color, fontFamily: symFf(s?.font), fontSize: s?.size ? `${s.size}pt` : undefined,
       // căn dọc Căn đều/Phân bố của Excel: CSS không có → gần nhất là trên/giữa (chữ tự xuống dòng)
       verticalAlign: s?.valign === 'justify' ? 'top' : s?.valign === 'dist' ? 'middle' : s?.valign, whiteSpace: wrapLike ? 'pre-wrap' : undefined, overflowWrap: wrapLike ? 'anywhere' : undefined, // chữ liền quá dài ngắt theo ký tự như Excel
       ...(s?.dir ? { direction: s.dir } : {}),
@@ -5111,7 +5112,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   let passOv: { fz: number; w: number; v: string; s?: Style; color?: string; text: string } | null = null;
   const renderGrid = (main: boolean) => (
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${drag ? (drag.kind === 'fill' ? ' filling' : drag.copy ? ' moving copy' : ' moving') : ''}${drawTool ? ' drawing' : ''}${painter ? ' painting' : ''}${drawBd ? ' bd-draw bd-' + drawBd : ''}`} ref={main ? gridRef : undefined} tabIndex={main ? 0 : -1} onKeyDown={onGridKey} onContextMenuCapture={(e) => { if (dragAt.current || Date.now() < noCtx.current) { e.preventDefault(); e.stopPropagation(); } }} style={{ zoom: zoom / 100, ...(sheet.bg && view !== 'break' ? { backgroundImage: `url("${sheet.bg.src}")`, backgroundRepeat: 'repeat', backgroundSize: `${sheet.bg.w}px ${sheet.bg.h}px`, backgroundPosition: showHead ? `${HW}px 24px` : '0 0' } : {}) }}>
-      <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, sans-serif`, fontSize: `${dfont.size}pt` }}>
+      <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt` }}>
         <colgroup>
           <col style={{ width: HW }} />
           {Array.from({ length: RC }, (_, c) => <col key={c} style={{ width: colW(c) }} />)}

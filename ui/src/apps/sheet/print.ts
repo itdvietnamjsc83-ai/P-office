@@ -149,7 +149,7 @@ export function styleCss(s: Style | undefined, numeric: boolean, err = false): s
   const deco = objCss(textDeco(s)); if (deco) out.push(deco);
   if (s?.fill) out.push(`background:${s.fill}`); const img = cellBgImage(s); if (img) out.push(`background-image:${img}`);
   if (s?.color) out.push(`color:${s.color}`);
-  if (s?.font) out.push(`font-family:'${s.font}'`); if (s?.size) out.push(`font-size:${s.size}pt`);
+  if (s?.font) out.push(`font-family:'${s.font}','PO Symbols'`); if (s?.size) out.push(`font-size:${s.size}pt`);
   if (s?.valign) out.push(`vertical-align:${s.valign === 'justify' ? 'top' : s.valign === 'dist' ? 'middle' : s.valign}`);
   const a = s?.align;
   out.push(`text-align:${a === 'ca' ? 'center' : a === 'fill' ? 'left' : a === 'dist' ? 'justify;text-align-last:justify' : a ?? (numeric ? 'right' : err ? 'center' : 'left')}`);
@@ -252,12 +252,12 @@ export function pageHtml(o: PageHtmlOpts): string {
   // đầu/chân trang theo trang đầu khác / chẵn lẻ khác; vị trí theo Lề › Đầu trang, Chân trang; căn theo lề; co giãn theo tài liệu
   const [hdrTxt, ftrTxt] = pickHf(st, o.nth ?? 1, o.pageNo);
   const hm = st.hfMargins ?? [0.76, 0.76];
-  const hfPos = (cls: string) => [cls === 'hdr' ? `top:${hm[0]}cm` : `bottom:${hm[1]}cm`, st.hfAlign === false ? 'left:1.8cm;right:1.8cm' : '', `font-size:${Math.max(5, 11 * (st.hfScale !== false ? lay.scale : 1)).toFixed(1)}pt`, `font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif`].filter(Boolean).join(';');
+  const hfPos = (cls: string) => [cls === 'hdr' ? `top:${hm[0]}cm` : `bottom:${hm[1]}cm`, st.hfAlign === false ? 'left:1.8cm;right:1.8cm' : '', `font-size:${Math.max(5, 11 * (st.hfScale !== false ? lay.scale : 1)).toFixed(1)}pt`, `font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, 'PO Symbols', sans-serif`].filter(Boolean).join(';');
   const pad = `${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm`;
   const cls = ['po-sheet', st.blackWhite ? 'bw' : '', st.draft ? 'draft' : ''].filter(Boolean).join(' ');
   return `<div class="${cls}" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${hdrTxt && !o.noHf ? hf(hdrTxt, 'hdr') : ''}${ftrTxt && !o.noHf ? hf(ftrTxt, 'ftr') : ''}
 <div class="po-sheet-body" style="justify-content:${st.centerH ? 'center' : 'flex-start'};align-items:${st.centerV ? 'center' : 'flex-start'}">
-<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines && !st.draft ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
+<div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines && !st.draft ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, 'PO Symbols', sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
 }
 
 /** Đầu trang, chân trang của trang thứ nth trong trang tính (số trang in pageNo): trang đầu khác, chẵn lẻ khác như Excel */

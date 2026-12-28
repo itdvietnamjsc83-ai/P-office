@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
 import { flipPair, LINE_FROM_WORD } from './pgborders';
 import { kindWidth } from './para-box';
 import type { LineStyle } from './borders';
@@ -544,14 +545,14 @@ const parseBorder = (css: Record<string, string>): StylePara['border'] => {
 const lvsOf = (all: Lvl[], css: (f: string) => string): (NumLv | undefined)[] => Array.from({ length: 9 }, (_, i) => {
   const x = all[i]; if (!x) return undefined;
   const cm = (tw: number) => Math.round(tw / 566.929 * 100) / 100;
-  return x.fmt === 'bullet' ? { fmt: 'bullet', start: 1, sym: bulletOf(x.text) ?? x.text ?? '•', left: cm(x.left), hang: cm(x.hanging) }
+  return x.fmt === 'bullet' ? { fmt: 'bullet', start: 1, sym: bulletOf(x.text, x.rPr ? at(kid(x.rPr, 'rFonts'), 'ascii') : undefined) ?? x.text ?? '•', left: cm(x.left), hang: cm(x.hanging) }
     : { fmt: css(x.fmt), start: x.start, text: x.text || `%${i + 1}.`, left: cm(x.left), hang: cm(x.hanging) };
 });
 const numOf = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => { const r = numDef(c, n); return r ? { ...r, nid: n!.numId, sig: numKey(r) } : r; };
 const numDef = (c: Ctx, n: { numId: string; ilvl: number } | undefined): StylePara['num'] => {
   const l = n ? c.nums.get(n.numId)?.[n.ilvl] : undefined;
   if (!l) return undefined;
-  if (l.fmt === 'bullet') return { kind: 'bullet', ...(l.suff === 'space' || l.suff === 'nothing' ? { suff: l.suff } : {}), sym: bulletOf(l.text) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
+  if (l.fmt === 'bullet') return { kind: 'bullet', ...(l.suff === 'space' || l.suff === 'nothing' ? { suff: l.suff } : {}), sym: bulletOf(l.text, l.rPr ? at(kid(l.rPr, 'rFonts'), 'ascii') : undefined) ?? l.text ?? '•', lvl: n!.ilvl, lv: lvsOf(c.nums.get(n!.numId) ?? [], (f) => f), ...(l.jc ? { jc: l.jc } : {}), ...(/^symbol$/i.test(at(kid(l.rPr, 'rFonts'), 'ascii') ?? '') ? { tall: true } : {}) };
   const [before, after] = (l.text || '%1.').split(/%\d/);
   const css = (f: string) => (NUMFMT_TO_CSS[f] && NUMFMT_TO_CSS[f] !== 'disc' ? NUMFMT_TO_CSS[f] : 'decimal');
   const all = c.nums.get(n!.numId) ?? [];
@@ -688,27 +689,40 @@ const SYM_SYMBOL: Record<number, string> = Object.fromEntries([
   [0xe5, '∑'], [0xf1, '〉'], [0xf2, '∫'],
 ]);
 const SYM_WING: Record<number, string> = { 0x4a: '☺', 0x4b: '😐', 0x4c: '☹', 0x6c: '●', 0x6e: '■', 0x6f: '□', 0x71: '❑', 0x75: '◆', 0x76: '❖', 0xa7: '▪', 0xa8: '◻', 0xd8: '➢', 0xe0: '→', 0xe8: '➔', 0xf0: '⇒', 0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑', 0xa1: '○', 0x6d: '❍', 0x70: '◼' };
-const symTable = (font: string) => (/^symbol$/i.test(font) ? SYM_SYMBOL : /^wingdings$/i.test(font) ? SYM_WING : null);
-/** chuỗi trong phông ký hiệu → HTML (span.sym cho ký tự đổi được); null: không phải phông ký hiệu */
+const symTable = (font: string) => (/^symbol$/i.test(font) ? SYM_SYMBOL : /^wingdings$/i.test(font) ? SYM_WING : symMap(font) ? {} : null);
+const SYM_FF = `'Segoe UI Symbol','PO Symbols','Noto Sans Symbols','DejaVu Sans',serif`, EMOJI = /\p{Emoji_Presentation}/u; // biểu tượng cảm xúc màu: để hệ điều hành vẽ
+/** chuỗi trong phông ký hiệu → HTML (span.sym cho ký tự đổi được); null: không phải phông ký hiệu. Ký hiệu trùng biểu tượng cảm xúc màu
+ *  thì giữ mã của phông (vùng U+F0xx) và hiện bằng phông cùng tên kèm theo ứng dụng */
 function symHtml(font: string | undefined, text: string, asText = false): string | null {
   const name = (font ?? '').replace(/["']/g, '').split(',')[0].trim();
-  const tb = symTable(name);
+  const tb = symTable(name), mp = symMap(name), greek = tb === SYM_SYMBOL;
   if (!tb) return null;
   let out = '';
   for (const ch of text) {
-    const cp = ch.codePointAt(0)!;
-    const code = cp >= 0xf000 && cp <= 0xf0ff ? cp & 0xff : cp;
-    const u = tb[code];
-    out += u ? `<span class="sym" contenteditable="false" data-symf="${escHtml(name)}" data-symc="${(0xf000 + code).toString(16).toUpperCase()}"${asText ? ` data-symt="${cp.toString(16)}"` : ''} style="font-family:'Times New Roman','Segoe UI Symbol','Noto Sans Symbols','DejaVu Sans',serif">${u}</span>` : escHtml(ch);
+    const cp = ch.codePointAt(0)!, code = symCode(cp), u0 = tb[code] ?? mp?.get(code), u = u0 && EMOJI.test(u0) ? undefined : u0;
+    if (!u0 && (code <= 0x20 || code > 0xff)) { out += code === 0x20 && cp > 0xff ? ' ' : escHtml(ch); continue; }
+    out += `<span class="sym" contenteditable="false" data-symf="${escHtml(name)}" data-symc="${(0xf000 + code).toString(16).toUpperCase()}"${asText ? ` data-symt="${cp.toString(16)}"` : ''} style="font-family:${greek ? `'Times New Roman',Symbol` : `'${escHtml(name)}'`},${SYM_FF}">${u ?? String.fromCharCode(0xf000 + code)}</span>`;
   }
   return out;
 }
+const RARE_G = new RegExp(RARE.source, 'gu');
+/** chữ của phông thường có lẫn ký tự hình hiếm phông có (hoa văn 🙞, mũi tên bổ sung, mã vùng riêng U+F0xx của Wingdings…): từng ký tự đó hiện bằng phông kèm theo;
+ *  data-symu = ký tự gốc, lưu lại y nguyên với phông của đoạn chữ. other: phông ký hiệu ghi ở w:hAnsi/w:cs/w:eastAsia của cùng đoạn chữ */
+function rareHtml(html: string, other?: string): string {
+  return RARE.test(html) ? html.replace(RARE_G, (ch) => {
+    if (EMOJI.test(ch)) return ch;
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0xf000 && cp <= 0xf0ff && other) return symHtml(other, ch, true) ?? ch;
+    return `<span class="sym" contenteditable="false" data-symu="${cp.toString(16)}" style="font-family:'PO Symbols'">${ch}</span>`;
+  }) : html;
+}
 /** Ký hiệu dấu đầu dòng của Word → ký tự Unicode (phông Symbol/Wingdings dùng vùng riêng F0xx) */
 const PUA_BULLET: Record<number, string> = { 0xf0b7: '•', 0xf0a7: '▪', 0xf0d8: '➢', 0xf0fc: '✓', 0xf076: '❖', 0xf06e: '■', 0xf071: '❑', 0xf0a8: '◆', 0xf0e0: '→', 0xf0f0: '⇒', 0xf0d2: '•', 0xf02d: '-', 0xf02b: '+', 0xf02a: '*', 0xf0be: '–', 0xf0a4: '●', 0xf075: '◆', 0xf0f8: '✗' };
-function bulletOf(text: string): string | null {
+function bulletOf(text: string, font?: string): string | null {
   if (!text) return null;
-  const cp = text.codePointAt(0)!;
-  if (cp >= 0xf000 && cp <= 0xf0ff) return PUA_BULLET[cp] ?? '•';
+  const cp = text.codePointAt(0)!, m = symMap(font);
+  if (cp >= 0xf000 && cp <= 0xf0ff) return ((!m || /^(wingdings|symbol)$/i.test(font!)) && PUA_BULLET[cp]) || (m ?? symMap('Wingdings')!).get(cp & 0xff) || '•';
+  if (m && !/^symbol$/i.test(font!)) return m.get(cp) ?? text;
   if (text === 'o') return '◦';
   if (text === '§') return '▪';
   return text;
@@ -846,7 +860,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
       const t = n.textContent ?? '';
       for (const id of c.openCmts) c.cmtQuote.set(id, (c.cmtQuote.get(id) ?? '') + t);
       const sh = symHtml(css['font-family'], t, true);
-      buf += sh ?? nbSlash(escHtml(t).replace(/ {2}/g, ' &nbsp;'));
+      buf += sh ?? rareHtml(nbSlash(escHtml(t).replace(/ {2}/g, ' &nbsp;')), RARE.test(t) ? ['hAnsi', 'cs', 'eastAsia'].map((k) => at(kid(rPr, 'rFonts'), k)).find((x) => symMap(x)) : undefined);
       continue;
     }
     if (ln === 'tab') { buf += '<span class="tabst none" contenteditable="false" style="width:36px">&nbsp;</span>'; continue; }
@@ -855,7 +869,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
     if (ln === 'cr') { buf += '<br>'; continue; }
     if (ln === 'noBreakHyphen') { buf += '‑'; continue; }
     if (ln === 'softHyphen') { buf += '­'; continue; }
-    if (ln === 'sym') { const ch = at(n, 'char'); if (ch) { const f = at(n, 'font') ?? 'Symbol', code = String.fromCharCode(parseInt(ch, 16) & 0xff); buf += symHtml(f, code) ?? `<span style="font-family:${escHtml(f)}">${escHtml(code)}</span>`; } continue; }
+    if (ln === 'sym') { const ch = at(n, 'char'); if (ch) { const f = at(n, 'font') ?? 'Symbol', code = String.fromCharCode(parseInt(ch, 16) & 0xff); buf += symHtml(f, code) ?? `<span style="font-family:'${escHtml(f)}'">${escHtml(code)}</span>`; } continue; }
     if (ln === 'fldChar') {
       const t = at(n, 'fldCharType');
       if (t === 'begin') { flush(); if (!state.fld) state.fld = { instr: '', depth: 1, result: [] }; else state.fld.depth++; }
@@ -1018,7 +1032,7 @@ class Builder {
     let ulAttrs = '';
     if (f.kind === 'ul') { // dấu đầu dòng riêng của Word (+ - * ✓ ➢ …) → data-bu
       const lv = this.c.nums.get(numId)?.[ilvl];
-      const bu = lv ? bulletOf(lv.text) : null;
+      const bu = lv ? bulletOf(lv.text, lv.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined) : null;
       const col = lv?.rPr ? at(kid(lv.rPr, 'color'), 'val') : undefined;
       const st = [bu ? `--bu:"${bu.replace(/"/g, '\\"')}"` : '', col && col !== 'auto' ? `--buc:#${col}` : ''].filter(Boolean).join(';');
       if (st) ulAttrs = `${bu && !['•', '◦', '▪'].includes(bu) ? ` data-bu="${escHtml(bu)}"` : ''}${col && col !== 'auto' ? ` data-buc="#${col}"` : ''} style="${escHtml(st)}"`;
@@ -1101,7 +1115,7 @@ class Builder {
     if (p.numId !== undefined && hl && !p.cls.includes('title') && this.c.nums.has(p.numId) && !headListOk(this.c, p.numId, hl, p.ilvl)) {
       const lv = this.c.nums.get(p.numId)![p.ilvl];
       if (lv && lv.fmt !== 'none') {
-        p.attrs['data-sn'] = lv.fmt === 'bullet' ? bulletOf(lv.text) ?? lv.text ?? '•' : this.label(p.numId, p.ilvl);
+        p.attrs['data-sn'] = lv.fmt === 'bullet' ? bulletOf(lv.text, lv.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined) ?? lv.text ?? '•' : this.label(p.numId, p.ilvl);
         p.attrs['data-snx'] = '1'; p.attrs['data-pnum'] = p.numId; p.attrs['data-pilvl'] = String(p.ilvl);
         if (p.css['text-indent']?.startsWith('-')) { p.css['--hang'] = p.css['text-indent'].slice(1); p.css['--hgap'] = '0px'; }
         if (lv.suff === 'space' || lv.suff === 'nothing') { delete p.css['--hang']; p.css['--hgap'] = lv.suff === 'space' ? '.25em' : '0px'; }
@@ -2222,6 +2236,7 @@ function loadComments(xml: string | undefined, ext: string | undefined): Map<str
 /* ---------- điểm vào ---------- */
 /** own: nhận danh sách blob URL của ảnh lớn (nơi gọi gỡ khi đóng tài liệu); không có thì mọi ảnh là data URL */
 export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<DocxFile> {
+  await symFontsReady();
   const zip = await readZip(buf);
   const srcs = new Map<string, Promise<string>>();
   const imgSrc: Ctx['imgSrc'] = (p, mime, f) => { let u = srcs.get(p); if (!u) srcs.set(p, (u = zipBytes(f).then((x) => mediaSrc(mime, x, own)))); return u; };

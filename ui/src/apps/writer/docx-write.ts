@@ -259,6 +259,7 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (cls.contains('tabst')) { out.xml.push(`<w:r>${rPrXml(f)}<w:tab/></w:r>`); continue; }
     // ký hiệu phông Symbol/Wingdings (docx-read symHtml): ghi lại đúng mã ký tự của phông như Word (w:sym)
     // ký tự phông Symbol/Wingdings: đọc từ chữ thường (w:t + rFonts) → ghi lại đúng chữ gốc với phông đó; từ w:sym → ghi w:sym
+    if (cls.contains('sym') && el.dataset.symu) { out.xml.push(runXml(String.fromCodePoint(parseInt(el.dataset.symu, 16)), f, rev.del)); out.hasText = true; continue; }
     if (cls.contains('sym') && el.dataset.symt) { out.xml.push(runXml(String.fromCodePoint(parseInt(el.dataset.symt, 16)), { ...f, font: el.dataset.symf ?? 'Symbol' }, rev.del)); out.hasText = true; continue; }
     if (cls.contains('sym') && el.dataset.symc) { out.xml.push(`<w:r>${rPrXml(f)}<w:sym w:font="${escT(el.dataset.symf ?? "Symbol")}" w:char="${escT(el.dataset.symc)}"/></w:r>`); out.hasText = true; continue; }
     if (cls.contains('eq')) {

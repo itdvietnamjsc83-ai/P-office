@@ -19,8 +19,8 @@ const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 3
 const NUM_FMTS: [string, string][] = [['decimal', '1, 2, 3'], ['decimal-leading-zero', '01, 02, 03'], ['lower-alpha', 'a, b, c'], ['upper-alpha', 'A, B, C'], ['lower-roman', 'i, ii, iii'], ['upper-roman', 'I, II, III']];
 const LS_BTNS: [number, string][] = [[1, '1'], [1.15, '1,15'], [1.3, '1,3'], [1.5, '1,5'], [2, '2']];
 const SIDES: [StyleBorder['sides'] | 'none', string, CSSProperties][] = [
-  ['none', 'Không viền', { border: '1px dashed #cbd5e1' }], ['box', 'Khung', { border: '2px solid #334155' }], ['top', 'Trên', { borderTop: '2px solid #334155' }],
-  ['bottom', 'Dưới', { borderBottom: '2px solid #334155' }], ['topbottom', 'Trên và dưới', { borderTop: '2px solid #334155', borderBottom: '2px solid #334155' }], ['left', 'Trái', { borderLeft: '3px solid #334155' }],
+  ['none', 'Không viền', { border: '1px dashed #cbd5e1' }], ['box', 'Khung', { border: '2px solid #000000' }], ['top', 'Trên', { borderTop: '2px solid #000000' }],
+  ['bottom', 'Dưới', { borderBottom: '2px solid #000000' }], ['topbottom', 'Trên và dưới', { borderTop: '2px solid #000000', borderBottom: '2px solid #000000' }], ['left', 'Trái', { borderLeft: '3px solid #000000' }],
 ];
 /** Phím tắt Writer đã dùng – không cho gán trùng */
 const RESERVED: Record<string, string> = {
