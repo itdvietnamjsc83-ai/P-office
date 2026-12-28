@@ -4916,14 +4916,39 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* Viền dùng chung với ô bên cạnh: bảng gộp viền (border-collapse) ưu tiên ô bên trên/bên trái khi hai viền cùng độ dày,
      nên đường lưới mờ của ô trên che mất viền trên của ô dưới (góp ý 1.0.0: "viền trên cùng không có").
      Ô nào có viền thì ô kề cạnh vẽ cùng viền đó ở cạnh chung. */
+  const mgRows = new Map<number, Rect[]>();
+  /** ô gộp chứa ô (r, c) – nhớ theo hàng trong một lượt vẽ, vì mỗi ô hỏi cả bốn ô kề */
+  const mergeNear = (r: number, c: number): Rect | undefined => {
+    if (!sheet.merges?.length) return undefined;
+    let l = mgRows.get(r); if (!l) mgRows.set(r, l = sheet.merges.filter((m) => r >= m.r0 && r <= m.r1));
+    return l.find((m) => c >= m.c0 && c <= m.c1);
+  };
+  /** viền ở một cạnh của ô. Tệp Excel ghi viền ô gộp trên từng ô thành phần (cạnh dưới nằm ở ô hàng cuối…); ô thành phần không ghi thì lấy của ô đầu */
+  const sideOf = (r: number, c: number, k: 'bt' | 'bb' | 'bl' | 'br'): string | undefined => {
+    if (r < 0 || c < 0) return undefined;
+    const q = sheet.cells[addr(r, c)]?.s; if (q?.[k]) return bw(q[k], q[`${k}C`]);
+    const m = mergeNear(r, c); if (!m || (k === 'bt' ? r !== m.r0 : k === 'bb' ? r !== m.r1 : k === 'bl' ? c !== m.c0 : c !== m.c1)) return undefined;
+    const h = sheet.cells[addr(m.r0, m.c0)]?.s; return bw(h?.[k], h?.[`${k}C`]);
+  };
+  const hLine = (r: number, c: number) => sideOf(r, c, 'bb') ?? sideOf(r + 1, c, 'bt'); // đường ngang ngay dưới ô (r, c)
+  const vLine = (r: number, c: number) => sideOf(r, c, 'br') ?? sideOf(r, c + 1, 'bl'); // đường dọc ngay bên phải ô (r, c)
+  /** đường dưới, đường phải của ô gộp theo từng cột, từng hàng */
+  const mgLines = (m: Rect) => {
+    const b: (string | undefined)[] = [], e: (string | undefined)[] = [];
+    for (let c = m.c0; c <= m.c1; c++) b.push(hLine(m.r1, c));
+    for (let r = m.r0; r <= m.r1; r++) e.push(vLine(r, m.c1));
+    return { b, e };
+  };
+  const same = (l: unknown[]) => l.every((x) => x === l[0]);
   const sharedEdges = (r: number, c: number, s: Style | undefined, mg?: Rect): CSSProperties => {
-    const at = (rr: number, cc: number) => (rr < 0 || cc < 0 ? undefined : sheet.cells[addr(rr, cc)]?.s);
     const o: CSSProperties = {};
-    const sb = at(mg ? mg.r1 + 1 : r + 1, c), sr = at(r, mg ? mg.c1 + 1 : c + 1), sa = at(r - 1, c), sl = at(r, c - 1);
-    if (!s?.bb && sb?.bt) o.borderBottom = bw(sb.bt, sb.btC);
-    if (!s?.br && sr?.bl) o.borderRight = bw(sr.bl, sr.blC);
-    if (!s?.bt && sa?.bb) o.borderTop = bw(sa.bb, sa.bbC);
-    if (!s?.bl && sl?.br) o.borderLeft = bw(sl.br, sl.brC);
+    if (mg) { const { b, e } = mgLines(mg); o.borderBottom = same(b) ? b[0] : undefined; o.borderRight = same(e) ? e[0] : undefined; }
+    else {
+      if (!s?.bb) { const v = sideOf(r + 1, c, 'bt'); if (v) o.borderBottom = v; }
+      if (!s?.br) { const v = sideOf(r, c + 1, 'bl'); if (v) o.borderRight = v; }
+    }
+    if (!s?.bt) { const v = sideOf(r - 1, c, 'bb'); if (v) o.borderTop = v; }
+    if (!s?.bl) { const v = sideOf(r, c - 1, 'br'); if (v) o.borderLeft = v; }
     return o;
   };
   const cellStyle = (s?: Style): CSSProperties => {
@@ -4984,12 +5009,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
      Hai cạnh cùng kiểu: viền của chính ô (mặc định trong styles.css là đường lưới). Khác kiểu: thẻ i.ln chồng nhau – viền CSS hai màu bị cắt chéo ở góc. */
   const FRZ_LINE = '1px solid #4b5563', GRID_LINE = '1px solid var(--line)';
   const cellSt = (r: number, c: number) => (r < 0 || c < 0 ? undefined : sheet.cells[addr(r, c)]?.s);
-  const drawLines = (bottom?: string, right?: string, top?: string, left?: string, corner?: string): { css: CSSProperties; extra: React.ReactNode } => {
+  const drawLines = (bottom?: string, right?: string, top?: string, left?: string, corner?: string, grid = GRID_LINE): { css: CSSProperties; extra: React.ReactNode } => {
     const css: CSSProperties = {}, extra: React.ReactNode[] = [];
     const add = (side: 't' | 'b' | 'l' | 'r', v: string) => extra.push(<i key={side} className={'ln ln-' + side} style={side === 't' || side === 'b' ? { borderTop: v } : { borderLeft: v }} aria-hidden />);
-    if (bottom !== right) {
+    if (bottom !== right || (!grid && !bottom)) {
       css.borderWidth = 0;
-      if (!right) add('r', GRID_LINE); if (!bottom) add('b', GRID_LINE); if (right) add('r', right); if (bottom) add('b', bottom);
+      if (!right && grid) add('r', grid); if (!bottom && grid) add('b', grid); if (right) add('r', right); if (bottom) add('b', bottom);
     } else if (bottom) { css.borderBottom = bottom; css.borderRight = right; }
     if (top) add('t', top); if (left) add('l', left);
     if (corner) extra.push(<i key="c" className="ln ln-c" style={{ borderTop: corner, borderLeft: corner }} aria-hidden />);
@@ -5000,21 +5025,28 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const frB = fr.r > 0 && r === fr.r - 1, frR = fr.c > 0 && c === fr.c - 1, bottom = frB ? FRZ_LINE : S(borderBottom), right = frR ? FRZ_LINE : S(borderRight);
     let top: string | undefined, left: string | undefined, corner: string | undefined;
     if (borderTop) {
-      const m = r > 0 ? mergeOf(r - 1, c) : null;
-      if (!(r === 0 ? showHead : !hiddenRows.has(r - 1) && (m ? cellSt(m.r0, m.c0)?.bb || cellSt(m.r1 + 1, m.c0)?.bt : cellSt(r, c)?.bt || cellSt(r - 1, c)?.bb))) top = S(borderTop);
+      if (!(r === 0 ? showHead : !hiddenRows.has(r - 1) && hLine(r - 1, c))) top = S(borderTop);
     }
     if (borderLeft) {
-      const m = c > 0 ? mergeOf(r, c - 1) : null;
-      if (!(c === 0 ? showHead : colW(c - 1) > 0 && (m ? cellSt(m.r0, m.c0)?.br || cellSt(m.r0, m.c1 + 1)?.bl : cellSt(r, c)?.bl || cellSt(r, c - 1)?.br))) left = S(borderLeft);
+      if (!(c === 0 ? showHead : colW(c - 1) > 0 && vLine(r, c - 1))) left = S(borderLeft);
     }
     // góc trên trái của một khung có viền là điểm ảnh ở góc dưới phải của ô chéo phía trên
     if (!bottom && !right && !mg) {
       const D = cellSt(r + 1, c + 1), x = D?.bt ? borderCss(D.bt, D.btC) : (() => { const q = cellSt(r, c + 1); return borderCss(q?.bb, q?.bbC); })();
       if (x) { const q = cellSt(r + 1, c); if (D?.bl || q?.br) corner = x; }
     }
-    const o = drawLines(bottom, right, top, left, corner);
+    const grid = css.background || css.backgroundColor ? '' : GRID_LINE; // ô tô nền: màu nền che đường lưới như Excel
+    const o = drawLines(bottom, right, top, left, corner, grid);
+    // ô gộp mà cạnh dưới (cạnh phải) mỗi cột (hàng) một kiểu viền: vẽ từng đoạn
+    const segs: React.ReactNode[] = [];
+    if (mg) {
+      const { b, e } = mgLines(mg);
+      if (!same(b) && !frB) { let x = 0; b.forEach((v, i) => { const w = colW(mg.c0 + i); if (v && w > 0) segs.push(<i key={'sb' + i} className="ln ln-b" style={{ left: x, right: 'auto', width: w, borderTop: v }} aria-hidden />); x += w; }); }
+      if (!same(e) && !frR) { const hs = e.map((_, i) => (hiddenRows.has(mg.r0 + i) ? 0 : rowH(mg.r0 + i))), H = hs.reduce((p, q) => p + q, 0) || 1; let y = 0; e.forEach((v, i) => { if (v && hs[i]) segs.push(<i key={'sr' + i} className="ln ln-r" style={{ top: `${(y / H) * 100}%`, bottom: 'auto', height: `${(hs[i] / H) * 100}%`, borderLeft: v }} aria-hidden />); y += hs[i]; }); }
+      if (segs.length && o.css.borderWidth !== 0) { o.css.borderWidth = 0; delete o.css.borderBottom; delete o.css.borderRight; segs.unshift(<i key="gb" className="ln ln-b" style={{ borderTop: bottom ?? grid }} aria-hidden />, <i key="gr" className="ln ln-r" style={{ borderLeft: right ?? grid }} aria-hidden />); }
+    }
     if (o.css.borderWidth === 0) css.paddingRight ??= 5; // bề rộng chữ như ô có viền thường
-    return { css: { ...css, ...o.css }, extra: o.extra };
+    return { css: { ...css, ...o.css }, extra: segs.length ? <>{o.extra}{segs}</> : o.extra };
   };
   /** tiêu đề cột vẽ hộ cạnh trên của hàng 1, số hàng vẽ hộ cạnh trái của cột A */
   const colLn = (c: number) => { const q = cellSt(0, c); return drawLines(borderCss(q?.bt, q?.btC), fr.c > 0 && c === fr.c - 1 ? FRZ_LINE : undefined); };
