@@ -1978,6 +1978,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   // khối ẩn hoàn toàn (đoạn trống có dấu đoạn ẩn – dùng để nhảy số danh sách) không chiếm chỗ: Word coi như không có, chuỗi
   // "đi cùng đoạn sau" đi xuyên qua nó
   const isHidden = (el: HTMLElement) => (el.classList.contains('hid') || (/^(UL|OL)$/.test(el.tagName) && !el.querySelector(':scope li:not(.hid)'))) && !!el.firstElementChild || el.classList.contains('hid');
+  /** khối cuối còn chiếm chỗ trên trang: tệp Word hay kết thúc bằng đoạn ẩn (chữ ẩn) – khối ẩn đo ra 0 nên số trang thành 1, mất hết khuôn trang */
+  const lastShown = (): HTMLElement | undefined => { let k = blocks.length - 1; while (k > 0 && !blocks[k].getClientRects().length) k--; return blocks[k]; };
   const isHeading = (el: HTMLElement) => /^H[1-6]$/.test(el.tagName) || el.dataset.keep === '1' || isHidden(el);
   /** bảng bao chữ còn chỗ cho chữ bên cạnh */
   const isSideFloat = (el: HTMLElement) => el.tagName === 'TABLE' && /^(left|right)$/.test(el.style.float) && el.offsetWidth < (el.parentElement?.clientWidth ?? 0) - 48;
@@ -3062,7 +3064,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       const off = y - (G.top(k) + T(k));
       if (Math.abs(off) < 1.5 || (b.dataset.pbb === '1' && off > 0 && off < 80)) start.set(b, k); // đoạn "ngắt trang trước": cách đầu trang một khoảng trước đoạn
     });
-    const lb = blocks[blocks.length - 1];
+    const lb = lastShown();
     LAST.set(ed, { start, n: Math.max(1, G.at(Math.max(0, (lb ? Y0(lb) + Hh(lb) : 0) - 1)) + 1), starts });
   }
   let keep: HTMLElement | null = null;
@@ -3082,7 +3084,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     fr = flow.getBoundingClientRect();
   }
   if (reps.length || bands.length || keep) tableOverlay(flow, ed, fr, z, G, B, T, ops, bands, reps, keep);
-  const last = blocks[blocks.length - 1];
+  const last = lastShown();
   const end = last ? Y0(last) + Hh(last) : 0;
   restoreSel(ed, sel);
   const dbgW = window as unknown as { __pgRuns?: unknown[] };
@@ -3225,6 +3227,17 @@ export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false 
   if (block.nodeType === 1 && !(block.textContent ?? '').trim() && !(block as HTMLElement).querySelector('img,table')) (block as HTMLElement).innerHTML = (block as HTMLElement).classList.contains('cols') ? '<p><br></p>' : '<br>';
   placeCaret(after);
   return brk;
+}
+/** khối cuối còn chiếm chỗ trên trang (bỏ qua đoạn chữ ẩn ở cuối tệp) */
+export function lastShownChild(ed: Element): Element | null { let e = ed.lastElementChild; while (e?.previousElementSibling && !e.getClientRects().length) e = e.previousElementSibling; return e; }
+/** Tệp kết thúc bằng đoạn trống để ẩn sau bảng: con trỏ ở cuối tệp nằm ngoài mọi đoạn, gõ vào thì chữ rơi trần ra vùng soạn. Sắp gõ thì cho đoạn
+ *  đó hiện lại và đặt con trỏ vào trong, như đoạn cuối bình thường */
+export function showTailPara(ed: HTMLElement) {
+  const s = window.getSelection(), p = ed.lastElementChild as HTMLElement | null;
+  if (!s?.isCollapsed || s.anchorNode !== ed || !p?.matches('p.hid') || p.textContent || s.anchorOffset < Array.prototype.indexOf.call(ed.childNodes, p)) return;
+  p.classList.remove('hid'); if (!p.className) p.removeAttribute('class');
+  const m = p.getAttribute('data-mrpr'); if (m) p.setAttribute('data-mrpr', m.replace(/<w:vanish\b[^>]*\/>/g, ''));
+  placeCaret(p);
 }
 export function placeCaret(el: Node, atEnd = false) {
   const s = window.getSelection()!;
