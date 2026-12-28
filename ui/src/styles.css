@@ -957,6 +957,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .col-rsz:hover { background: var(--acc); opacity: .5; }
 .fill-handle { position: absolute; right: 0; bottom: 0; width: 7px; height: 7px; box-sizing: border-box; background: var(--sel-bd, #0b5d55); border: 1px solid #fff; border-right: 0; border-bottom: 0; cursor: crosshair; z-index: 3; }
 .fill-handle::after { content: ''; position: absolute; inset: -4px 0 0 -4px; }
+:is(.flt-btn, .vd-btn) ~ .fill-handle::after { content: none; } /* ô có nút Lọc, nút danh sách: vùng bắt chuột nới rộng che mất nút, bấm mũi tên thành kéo điền */
 .filling, .filling td { cursor: crosshair !important; }
 .moving, .moving td { cursor: move !important; } .moving.copy, .moving.copy td { cursor: copy !important; }
 /* vùng đang kéo (điền, dời ô): viền đậm liền nét quanh cả vùng, ô sẽ đổi có nền; ô sẽ bị xóa phủ xám */

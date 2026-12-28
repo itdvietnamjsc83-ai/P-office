@@ -106,4 +106,9 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.deepEqual(await txt('S1', 'S2', 'S3'), ['7', '7', '7']); expect.equal(await td('S3').getAttribute('colspan'), '2');
   await go('C1'); await key('Control+c'); await td('S1').click(); await page.keyboard.down('Shift'); await td('S3').click(); await page.keyboard.up('Shift'); await special('Dán công thức');
   expect.equal(await td('S2').getAttribute('colspan'), '2'); await td('S2').click(); expect.equal(await fx.inputValue(), '=Q2*R2');
+
+  step('S66: nút Lọc và nút danh sách trên ô đang chọn bấm được, ô vuông điền không che');
+  await key('Shift+F11'); await type('A1', 'Tên'); await type('B1', 'Số'); await type('A2', 'x'); await type('B2', '1'); await go('A1'); await key('Control+Shift+L'); await page.waitForTimeout(150);
+  for (const a of ['A1', 'B1']) { await go(a); await td(a).locator('.flt-btn').click({ timeout: 3000 }); expect.equal(await page.locator('.flt-pop').count(), 1, 'nút Lọc ' + a); await key('Escape'); await page.waitForTimeout(80); }
+  const hit = await td('B1').evaluate((e) => { const b = e.getBoundingClientRect(); return document.elementFromPoint(b.right - 2, b.bottom - 2)?.className; }); expect.equal(hit, 'fill-handle', 'góc ô vẫn kéo điền được');
 };
