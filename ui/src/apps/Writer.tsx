@@ -60,7 +60,7 @@ import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, type ObjCtx } from './writer/obj-borders';
 import { HI_ZOOM, colZoomCss, hiZoomCss,
-  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing, isComposing, composingSplit,
+  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { specOf, warmCharts } from '../shell/chart-clip';
@@ -1740,6 +1740,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText') typedAt = performance.now();
       histRef.current?.beforeTyping(ie.inputType);
       const root = bodyRef.current?.contains(e.target as Node) ? bodyRef.current : null, t0 = ie.inputType;
+      if (root && t0.startsWith('insert')) showTailPara(root);
       if (!trackRef.current && !ie.defaultPrevented && root && !ie.isComposing) {
         const sl = window.getSelection(), r = sl?.rangeCount ? sl.getRangeAt(0) : null;
         const del = t0.startsWith('delete'), ends = r && !r.collapsed ? [r.startContainer, r.endContainer] : [];
@@ -4753,7 +4754,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // kéo để chọn, nút chuột khác, lệnh đang dùng cú bấm (đặt hình, vẽ bảng…): không động vào con trỏ
     if (!d || !ed || e.target !== e.currentTarget || e.shiftKey || d.defaultPrevented || e.defaultPrevented || Math.hypot(e.clientX - d.clientX, e.clientY - d.clientY) > 4) return;
     if (ed.getAttribute('contenteditable') === 'false' || (document.activeElement && document.activeElement !== document.body && document.activeElement !== ed)) return;
-    const r = ed.getBoundingClientRect(), last = ed.lastElementChild?.getBoundingClientRect() ?? r;
+    const r = ed.getBoundingClientRect(), last = lastShownChild(ed)?.getBoundingClientRect() ?? r;
     if (e.clientY < r.top) return; // vùng đầu trang: bấm đúp để sửa đầu trang
     const x = Math.min(r.right - 2, Math.max(r.left + 1, e.clientX)), y = Math.min(last.bottom - 2, e.clientY);
     const rg = document.caretRangeFromPoint?.(x, y);
