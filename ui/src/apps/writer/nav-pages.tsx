@@ -1,86 +1,73 @@
 /* Ngăn Dẫn hướng › Trang (W77, như Word): ảnh thu nhỏ từng trang, bấm để tới trang.
-   Mỗi ô thu nhỏ dựng LƯỜI (chỉ khi cuộn tới) bằng bản sao các khối nằm trong trang đó, đặt đúng vị trí đo được, thu nhỏ bằng
+   Mỗi ô thu nhỏ dựng LƯỜI (chỉ khi cuộn tới) bằng bản sao phần tài liệu nằm trong trang đó, thu nhỏ bằng
    transform – không sao chép cả tài liệu cho từng trang (tài liệu vài trăm trang vẫn nhẹ). Dựng lại khi nội dung đổi (ver). */
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { pageCutter, scaleOf, type PageBox } from '../../shell/page-slices';
+import { HI_ZOOM } from './layout';
 
 const TW = 150; // bề rộng ô thu nhỏ (px)
 
-/** sao chép trang k của tài liệu vào host (bản sao tĩnh, không sửa được, bỏ id để không trùng dấu trang) */
-function renderPage(doc: HTMLElement, k: number, host: HTMLElement, rects: { el: HTMLElement; top: number; bottom: number }[]) {
+type Cutter = ReturnType<typeof pageCutter>;
+/** sao chép trang k của tài liệu vào host (bản sao tĩnh, không sửa được, bỏ id để không trùng dấu trang).
+    Phần thân cắt bằng pageCutter – cùng cách với bản in và lưới nhiều trang của bản Mac: hàng bảng của trang khác không chép, lớp phủ
+    ở chỗ bảng sang trang (hàng tiêu đề lặp lại, dải che khoảng giữa hai trang, viền) chép theo nên ảnh thu nhỏ y như trang chính. */
+function renderPage(doc: HTMLElement, k: number, host: HTMLElement, boxes: PageBox[], cut: Cutter) {
   host.textContent = '';
-  const sec = doc.querySelector<HTMLElement>('.body-sec');
-  const cover = doc.querySelector<HTMLElement>('.page.cover');
-  const ki = cover ? k - 1 : k;
-  const pageEl = ki < 0 ? cover : sec?.querySelectorAll<HTMLElement>(':scope > .sheet')[ki];
-  if (!pageEl || !sec) return;
-  const pr = pageEl.getBoundingClientRect();
-  const W = pageEl.offsetWidth, H = pageEl.offsetHeight, z = pr.width / (W || 1);
-  const s = TW / (W || 1);
+  const sec = doc.querySelector<HTMLElement>('.body-sec'), cover = doc.querySelector<HTMLElement>('.page.cover');
+  const ki = cover ? k - 1 : k, b = boxes[ki];
+  if (!sec || (ki < 0 ? !cover : !b)) return;
+  const W = ki < 0 ? cover!.offsetWidth : b.w, H = ki < 0 ? cover!.offsetHeight : b.h, s = TW / (W || 1);
   host.style.height = Math.round(H * s) + 'px';
   const box = document.createElement('div');
-  box.className = doc.className + ' np-clone';
+  box.className = doc.className.replace(/\b(show-bounds|show-marks|hf-editing|tbl-lines)\b/g, '') + ' np-clone';
   box.style.cssText = doc.style.cssText;
-  Object.assign(box.style, { position: 'absolute', left: '0', top: '0', width: W + 'px', height: H + 'px', transform: `scale(${s})`, transformOrigin: '0 0', overflow: 'hidden', margin: '0', zoom: '1', pointerEvents: 'none' });
+  // dựng ở cỡ 100 % để so vị trí với tài liệu thật, xong mới thu nhỏ
+  Object.assign(box.style, { position: 'absolute', left: '0', top: '0', width: W + 'px', minWidth: '0', height: H + 'px', transform: `scale(${1 / HI_ZOOM})`, transformOrigin: '0 0', overflow: 'hidden', margin: '0', padding: '0', pointerEvents: 'none' });
+  let settle: ((z?: number) => boolean) | undefined;
   if (ki < 0) {
-    const c = pageEl.cloneNode(true) as HTMLElement; Object.assign(c.style, { position: 'absolute', left: '0', top: '0', margin: '0' }); box.append(c);
+    const c = cover!.cloneNode(true) as HTMLElement; Object.assign(c.style, { position: 'absolute', left: '0', top: '0', margin: '0' }); box.append(c);
   } else {
-    const sc = document.createElement('div'); sc.className = sec.className.replace(/\bbody-sec\b/, 'mpm-sec');
+    const c = cut?.(ki), x = c?.el ?? (sec.cloneNode(true) as HTMLElement); settle = c?.settle;
     // tên lớp khác (.mpm-sec, .np-ed): truy vấn '.body-sec …', '.body-ed' chỉ gặp tài liệu thật
-    Object.assign(sc.style, { position: 'absolute', inset: '0', width: W + 'px', height: H + 'px', margin: '0', padding: '0' });
-    const sh = pageEl.cloneNode(true) as HTMLElement; Object.assign(sh.style, { top: '0', left: '0' }); sc.append(sh);
-    const flow = sec.querySelector<HTMLElement>(':scope > .body-flow'), ed = flow?.querySelector<HTMLElement>('.body-ed');
-    if (flow && ed) {
-      const fc = document.createElement('div'); fc.className = flow.className; Object.assign(fc.style, { position: 'absolute', inset: '0', padding: '0', margin: '0' });
-      const ec = document.createElement('div'); ec.className = ed.className.replace(/\bbody-ed\b/, 'np-ed'); Object.assign(ec.style, { position: 'absolute', inset: '0', padding: '0', margin: '0', minHeight: '0' });
-      for (const r of rects) {
-        if (r.bottom <= pr.top || r.top >= pr.bottom) continue;
-        const br = r.el.getBoundingClientRect();
-        const c = r.el.cloneNode(true) as HTMLElement;
-        Object.assign(c.style, { position: 'absolute', left: (br.left - pr.left) / z + 'px', top: (br.top - pr.top) / z + 'px', width: br.width / z + 'px', margin: '0', boxSizing: 'border-box' });
-        ec.append(c);
-      }
-      fc.append(ec); sc.append(fc);
-    }
-    const ov = sec.querySelectorAll<HTMLElement>(':scope > .sheet-ov')[ki];
-    if (ov) { const o = ov.cloneNode(true) as HTMLElement; Object.assign(o.style, { top: '0', left: '0' }); o.querySelector('.sec-tag')?.remove(); sc.append(o); }
-    box.append(sc);
+    x.classList.remove('body-sec'); x.classList.add('mpm-sec'); x.querySelectorAll('.body-ed').forEach((e) => { e.classList.remove('body-ed'); e.classList.add('np-ed'); });
+    Object.assign(x.style, { position: 'absolute', left: -b.x + 'px', top: -b.y + 'px', margin: '0' });
+    x.querySelectorAll('.sec-tag, .bnd-ovl').forEach((e) => e.remove());
+    box.append(x);
   }
   box.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
   box.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+  box.querySelectorAll('[data-rsel]').forEach((e) => e.removeAttribute('data-rsel')); box.querySelectorAll('.tsel').forEach((e) => e.classList.remove('tsel'));
   box.setAttribute('inert', ''); box.setAttribute('aria-hidden', 'true');
   host.append(box);
+  settle?.(1);
+  box.style.transform = `scale(${s / HI_ZOOM})`;
 }
 
-export function NavPages({ doc, pages, cur, ver, onGo }: { doc: () => HTMLElement | null; pages: number; cur: number; ver: number; onGo: (k: number) => void }) {
+/** boxes: vị trí từng trang trong tài liệu xếp một cột; flat: chạy phép đo ở bố cục một cột (đang xem nhiều trang thì tạm gỡ lưới) */
+export function NavPages({ doc, pages, cur, ver, boxes, flat, onGo }: { doc: () => HTMLElement | null; pages: number; cur: number; ver: number; boxes: () => PageBox[]; flat: <T>(fn: () => T) => T; onGo: (k: number) => void }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const done = useRef(new Map<number, number>()); // trang → ver đã dựng
-  const rectsRef = useRef<{ ver: number; list: { el: HTMLElement; top: number; bottom: number }[] } | null>(null);
-  const rects = () => {
-    if (rectsRef.current?.ver === ver) return rectsRef.current.list;
-    const ed = doc()?.querySelector<HTMLElement>('.body-sec .body-ed');
-    const list = Array.from(ed?.children ?? []).map((el) => { const r = el.getBoundingClientRect(); return { el: el as HTMLElement, top: r.top, bottom: r.bottom }; });
-    rectsRef.current = { ver, list };
-    return list;
-  };
-  // vị trí khối đo theo khung nhìn hiện tại: cuộn tài liệu thì đo lại
-  const invalidate = () => { rectsRef.current = null; };
+  const cutRef = useRef<{ ver: number; boxes: PageBox[]; cut: Cutter; ms: number } | null>(null);
+  const boxesRef = useRef(boxes); boxesRef.current = boxes;
   useEffect(() => {
     const host = listRef.current; if (!host) return;
     let t = 0;
     const draw = () => {
-      const d = doc(); if (!d) return;
-      invalidate();
+      const d = doc(), sec = d?.querySelector<HTMLElement>('.body-sec'); if (!d || !sec || !sec.offsetWidth) return;
       const hb = host.getBoundingClientRect();
-      host.querySelectorAll<HTMLElement>('.np-page').forEach((el) => {
-        const k = +el.dataset.k!; const b = el.getBoundingClientRect();
-        if (b.bottom < hb.top - 200 || b.top > hb.bottom + 200) return;
-        if (done.current.get(k) === ver) return;
-        renderPage(d, k, el.querySelector<HTMLElement>('.np-box')!, rects());
-        done.current.set(k, ver);
-      });
+      const todo = Array.from(host.querySelectorAll<HTMLElement>('.np-page')).filter((el) => { const b = el.getBoundingClientRect(); return b.bottom >= hb.top - 200 && b.top <= hb.bottom + 200 && done.current.get(+el.dataset.k!) !== ver; });
+      if (!todo.length) return;
+      if (cutRef.current?.ver !== ver) { // đo cả tài liệu một lần, dùng cho mọi trang tới khi nội dung đổi
+        const t0 = performance.now(), bs = boxesRef.current();
+        const cut = flat(() => pageCutter(sec, bs, scaleOf(sec)));
+        cutRef.current = { ver, boxes: bs, cut, ms: performance.now() - t0 };
+      }
+      const c = cutRef.current;
+      todo.forEach((el) => { const k = +el.dataset.k!; renderPage(d, k, el.querySelector<HTMLElement>('.np-box')!, c.boxes, c.cut); done.current.set(k, ver); });
     };
     const later = () => { clearTimeout(t); t = window.setTimeout(draw, 120); };
-    later();
+    // đang gõ trong tài liệu dài: chờ ngừng tay lâu hơn rồi mới đo lại, để không khựng
+    t = window.setTimeout(draw, Math.min(1500, Math.max(120, (cutRef.current?.ms ?? 0) * 8)));
     host.addEventListener('scroll', later, { passive: true });
     return () => { clearTimeout(t); host.removeEventListener('scroll', later); };
   }, [ver, pages]); // eslint-disable-line react-hooks/exhaustive-deps
