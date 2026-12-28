@@ -59,8 +59,8 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await run('Tăng thụt lề', key(M + '+m')); const g1 = await geo(); expect.notEqual(g1, g0);
   await run('Giảm thụt lề', key(M + '+Shift+m')); expect.equal(await geo(), g0);
   await run('Chữ hoa', key(M + '+Shift+a')); expect.equal(await page.evaluate((H) => { const w = document.createTreeWalker(document.querySelector(H + ' .body-ed'), 4); let t, k = 0; while ((t = w.nextNode())) if (t.data.trim() && !t.parentElement.closest('.pg-gap, .pg-ovl') && getComputedStyle(t.parentElement).textTransform !== 'uppercase') k++; return k; }, H), 0);
-  await run('Căn giữa', key(M + '+e')); expect.equal(await page.evaluate((H) => [...document.querySelectorAll(H + ' .body-ed p')].filter((p) => getComputedStyle(p).textAlign !== 'center').length, H), 0);
-  await run('Kiểu Đề mục 2', key(M + '+Alt+2')); expect.equal((await info()).p, 0);
+  await run('Căn giữa', key(M + '+e')); expect.equal(await page.evaluate((H) => [...document.querySelectorAll(H + ' .body-ed p')].filter((p) => p.textContent && getComputedStyle(p).textAlign !== 'center').length, H), 0);
+  await run('Kiểu Đề mục 2', key(M + '+Alt+2')); expect.equal(await page.evaluate((H) => [...document.querySelectorAll(H + ' .body-ed p')].filter((p) => p.textContent).length, H), 0);
   step('Ctrl+Shift+N đặt kiểu Thường tại tài liệu đang mở, không mở tài liệu mới');
   const docs = await page.locator('.doc-host').count(); await run('Kiểu Thường', key(M + '+Shift+n')); expect.equal(await page.locator('.doc-host').count(), docs); expect.equal((await info()).h, 0);
   step('Một phần đoạn: gạch chân, chỉ số, xóa định dạng chỉ đổi đúng phần chọn');

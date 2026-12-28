@@ -2009,7 +2009,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Thư viện giãn theo bề rộng cửa sổ: rộng bằng cả hàng mẫu nếu đủ chỗ, thiếu chỗ thì co lại và xuống hàng, hẹp nhất bằng bề rộng đã đặt (lúc đó mới cuộn) */
 .rb-group.grow { flex: 0 1 auto; } .rb-group.grow > .rb-gbody > :not(.rb-gal-wrap) { flex: none; }
 .rb-gal-wrap > .rb-gallery { flex: 0 1 auto; box-sizing: border-box; }
-.rb-gal-wrap:not(.gal-thumbs, .gal-sym) .gal-item { padding: 0 9px; max-width: 130px; } /* bề rộng mẫu không đổi giữa hai cách bày, để số mẫu trên hàng không nhảy qua nhảy lại */
+.rb-gal-wrap:not(.gal-thumbs, .gal-sym) .gal-item:not(:has(.ss-prev)) { padding: 0 9px; max-width: 130px; } /* bề rộng mẫu không đổi giữa hai cách bày, để số mẫu trên hàng không nhảy qua nhảy lại */
 .rb-gallery.one .gal-item { height: 64px; text-align: center; }
 .rb-gal-wrap:has(.rb-gal-more) .rb-gallery { border-radius: 5px 0 0 5px; }
 .rb-gal-more { width: 16px; border: 1px solid var(--line); border-left: 0; border-radius: 0 5px 5px 0; background: var(--panel2); display: grid; place-items: center; padding: 0; }

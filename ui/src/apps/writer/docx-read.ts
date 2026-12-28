@@ -179,6 +179,11 @@ function fontName(rf: Element | null, c: Ctx): string | undefined {
   if (th) return /major/i.test(th) ? c.theme.major : c.theme.minor;
   return at(rf, 'ascii') ?? at(rf, 'hAnsi');
 }
+/** mọi chữ, hình trong đoạn đều nằm trong phần chữ ẩn (span.hid) */
+function allHidden(inner: string): boolean {
+  const t = document.createElement('template'); t.innerHTML = inner; t.content.querySelectorAll('.hid, .hpm, a.bm').forEach((e) => e.remove());
+  return !t.content.textContent!.trim() && !t.content.querySelector('img, svg, table, .kobj, .eq, .chart, .fld, .wsh, br + br');
+}
 function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   if (!rPr) return;
   const b = kid(rPr, 'b'); if (b) css['font-weight'] = onOff(b) ? 'bold' : 'normal';
@@ -1375,6 +1380,8 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     const dc = i === 0 ? c.dropCap : undefined;
     if (dc && inner) { c.dropCap = undefined; inner = dc.html + inner; info.cls.push('dropcap'); info.attrs['data-dc'] = dc.id; info.attrs['data-dct'] = dc.t; if (dc.lines !== 3) info.css['--dcl'] = String(dc.lines); }
     if (c.runIn && parts.length === 1) { inner = c.runIn + inner; c.runIn = undefined; piece = undefined; }
+    // cả chữ lẫn dấu đoạn đều ẩn: Word không hiện, không chiếm dòng (để lại khối cao 0 thì cuối tệp thừa một trang trắng)
+    if (mark && inner.includes('hid') && !info.cls.includes('hid') && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false && allHidden(inner)) info.cls.push('hid');
     // định dạng riêng của số/dấu đầu đoạn: cấp danh sách, rồi dấu đoạn (num-mark.ts)
     {
       const sn = info.numId === undefined && info.attrs['data-nonum'] === undefined && info.style ? c.styleNums.get(info.style) : undefined;
@@ -2450,6 +2457,9 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   const types = hfTypes(secs, setup);
   const sigs = secs.map((_d, i) => secSig(secs, i, types, !!cov, setup.pnPos));
   let html0 = b.html() || '<p><br></p>';
+  // tệp kết thúc bằng dấu ngắt trang: Word có một dòng trống ở trang sau để đặt con trỏ và gõ tiếp
+  const tail = html0.slice(-4000).replace(/(?:<p class="hid"[^>]*>(?:(?!<\/p>).)*<\/p>)+$/, '');
+  if (/<div class="brk" data-brk="page"[^>]*>(?:(?!<\/div>).)*<\/div>$/.test(tail)) html0 += '<p><br></p>';
   const lastGeo = geoKeyOf(setup);
   html0 = html0.replace(/ data-si="(\d+)"/g, (_m, i) => {
     const k = +i; const d = secData[k];

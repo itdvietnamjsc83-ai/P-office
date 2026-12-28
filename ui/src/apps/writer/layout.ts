@@ -806,7 +806,7 @@ type PlanOp =
   | { kind: 'gap'; node: Node; offset: number; height: number; target: number; gap?: HTMLElement; grp?: number; cell?: Element; pg?: number }
   | { kind: 'push'; el: HTMLElement; margin: number; target: number; grp?: number; cell?: Element; m0?: number; pg?: number }
   | { kind: 'brk'; el: HTMLElement; height: number; goal: number; next?: HTMLElement }
-  | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement }
+  | { kind: 'trgap'; row: HTMLTableRowElement; height: number; target: number; gap?: HTMLTableRowElement; grp?: number; cell?: Element; pg?: number }
   /** phần nối sang trang của hàng bị ngắt thấp hơn chiều cao tối thiểu của hàng: khối đệm cuối ô (Word giữ chiều cao tối thiểu cho phần nối) */
   | { kind: 'rpad'; cell: HTMLElement; height: number; gap?: HTMLElement; first?: boolean; block?: boolean }
   /** ảnh "Trên và dưới" đầu đoạn kéo lên dy px (vị trí tương đối, không chiếm chỗ trong dòng chảy: lề dưới mb âm) – xem planTopBottom */
@@ -2238,7 +2238,9 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       // không làm hàng cao thêm → không tính vào độ dời của bảng (trước đây các hàng sau bị coi là thấp hơn cả nửa trang, ngắt giữa trang)
       const spanCell = (whole || !force) && (cell.rowSpan || 1) > 1 && Array.from(row.cells).some((c) => (c.rowSpan || 1) === 1), max0 = [oldMax, newMax];
       let cellFit = false, cellLines = 0, cellBot = -Infinity;
-      const owners = cellOwners(cell);
+      // bảng lồng trong ô: mỗi hàng của bảng con là một "dòng" không cắt đôi, sang trang bằng hàng trống chèn vào bảng con
+      const nest = Array.from(cell.querySelectorAll<HTMLTableRowElement>('table tr')).filter((r) => r.closest('table')!.parentElement!.closest('td, th') === cell && !r.classList.contains('pg-gap'));
+      const owners: HTMLElement[] = nest.length ? [...cellOwners(cell), ...nest].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)) : cellOwners(cell);
       // Word: ô căn giữa/căn dưới của hàng bị ngắt qua trang – nội dung vừa phần trang trên thì căn trong PHẦN ĐÓ (không căn theo cả
       // hàng trải hai trang); không vừa thì chạy như căn trên. Ép căn trên (data-pgva) rồi đệm đầu ô bằng khối float.
       const va = vas[ci];
@@ -2263,13 +2265,14 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         }
       }
       for (const ow of owners.length ? owners : [cell]) {
-        let ls = linesOf(ow, fr, z);
+        const sub = ow.tagName === 'TR' ? (ow as HTMLTableRowElement) : null;
+        let ls = sub ? [] : linesOf(ow, fr, z);
         // đoạn trống (chỗ ký tên, dòng cách) không có dòng chữ: cả đoạn là một dòng
         if (!ls.length && ow !== cell) { const y = Y0(ow), h = Hh(ow); if (h > 0.5) ls = [{ top: y, bottom: y + h }]; }
         let pushed = ow === cell; // ô không có đoạn: không đẩy được cả ô → chèn khoảng trống trước dòng
         // khung chữ đo được thấp hơn hộp dòng (nửa khoảng giãn dòng ở dưới) – Word xét cả hộp dòng
         const ocs = getComputedStyle(ow);
-        const lhpx = parseFloat(ocs.lineHeight) || 0, tlh = ow === cell ? lhpx : textLh(ow);
+        const lhpx = sub ? 0 : parseFloat(ocs.lineHeight) || 0, tlh = ow === cell || sub ? lhpx : textLh(ow);
         // giãn dòng bội số > 1: phần giãn nằm DƯỚI dòng, Word cho nó vượt lề dưới ở dòng GIỮA đoạn (Tập 8 trang 42, 50: chữ 11 giãn 1,1
         // còn dư 0,3 px dưới phần dòng đơn vẫn ở lại); dòng cuối đoạn thì tính cả
         const slack = ow.dataset.lr ? 0 : Math.max(0, lhpx - (parseFloat(ocs.getPropertyValue('--lhf')) || 99) * (parseFloat(ocs.fontSize) || 0));
@@ -2322,7 +2325,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
           commit(j); seg0 = j;
           const target = G.top(pgL + 1) + T(pgL + 1) + hdrH + padT;
           let d: number;
-          if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
+          if (sub) {
+            d = target - vt; if (d <= 0.5) { newMax = Math.max(newMax, vb); continue; }
+            pend.push({ op: { kind: 'trgap', row: sub, height: d, target, grp, cell, pg: pgL }, pg: pgL, ci }); pushed = true;
+          } else if (j === 0 && !pushed) { // dòng đầu của đoạn: đẩy cả đoạn
             // trong ô bảng Word GIỮ khoảng cách trước của đoạn sang đầu phần nối ở trang sau (thân bài thì bỏ) – đo trên PDF Word:
             // "+ Đơn vị 2" (trước 6 pt) ở phần nối thấp hơn dòng nối của ô bên cạnh đúng 8 px
             // Khoảng cách giữa hai đoạn trong Word 2013+ = số lớn hơn của "sau" đoạn trên và "trước" đoạn dưới, phần "sau" thuộc về đoạn
@@ -2769,6 +2775,10 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
       if (!pbb && prev && isHeading(prev) && G.at(vTop[i - 1]) === pg && vTop[i - 1] > pageTop + T(pg) + 1) {
         // chuỗi đoạn "đi cùng đoạn sau" liền nhau (đề mục II → mục 1 → dòng dẫn): Word đưa cả chuỗi sang trang sau
         let k = i - 1;
+        // chuỗi kéo tới tận đầu trang: đẩy cũng không đủ chỗ cho cả chuỗi – Word bỏ qua "giữ với đoạn sau", ngắt như thường (trước đây tệp
+        // mà mọi đoạn đều bật dấu này thì đoạn nào ở cuối trang cũng bị cắt đôi, thừa trang)
+        let q = k; while (q > 0 && G.at(vTop[q]) === pg && vTop[q] > pageTop + T(pg) + 1 && (isHidden(blocks[q - 1]) || (isHeading(blocks[q - 1]) && !blocks[q - 1].classList.contains('brk')))) q--;
+        if (q < i - 1 && !isHidden(blocks[q]) && G.at(vTop[q]) === pg && vTop[q] <= pageTop + T(pg) + 1) { planPush(el, y, target); return; }
         /* Đoạn nhiều dòng có "Giữ với đoạn sau": Word chỉ cần dòng CUỐI của nó (hai dòng cuối khi bật kiểm soát dòng mồ côi) sang cùng
            trang với khối sau, các dòng trên ở lại – đề mục phía trên cũng ở lại (Tập 6, 7 trang 7: đề mục 2.3 và 4/5 dòng của đoạn dẫn
            nằm cuối trang 7, dòng "…như sau:" sang trang 8 cùng hình) */
@@ -3024,7 +3034,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     cum = gBase + sh; gid = 0; gRow = null; cellCum.clear();
   };
   for (const op of ops) {
-    const g = op.kind === 'gap' || op.kind === 'push' ? op.grp : undefined;
+    const g = op.kind === 'gap' || op.kind === 'push' || op.kind === 'trgap' ? op.grp : undefined;
     if ((g ?? 0) !== gid) { endGroup(); if (g) { gid = g; gBase = cum; gMax = -Infinity; } }
     let d = 0;
     if (op.kind === 'gap') { if (!op.gap) continue; const t = topAfter(op.gap); if (t === null) continue; d = op.target - t; }
@@ -3032,8 +3042,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     else if (op.kind === 'trgap') { if (!op.gap) continue; d = op.target - Y0(op.row); }
     else if (op.kind === 'rpad' || op.kind === 'tbq') continue;
     else if (op.next) d = op.goal - Y0(op.next);
-    if (g && (op.kind === 'gap' || op.kind === 'push') && op.cell) {
-      if (!gRow) gRow = op.cell.closest('tr');
+    if (g && (op.kind === 'gap' || op.kind === 'push' || op.kind === 'trgap') && op.cell) {
+      if (!gRow) gRow = op.cell.parentElement as HTMLTableRowElement;
       const cc = cellCum.get(op.cell) ?? 0;
       d -= gBase + cc;
       if (Math.abs(d) > 0.5) { fixes.push({ op, d }); cellCum.set(op.cell, cc + d); gMax = Math.max(gMax, cc + d); }
@@ -3234,7 +3244,13 @@ export function lastShownChild(ed: Element): Element | null { let e = ed.lastEle
  *  đó hiện lại và đặt con trỏ vào trong, như đoạn cuối bình thường */
 export function showTailPara(ed: HTMLElement) {
   const s = window.getSelection(), p = ed.lastElementChild as HTMLElement | null;
-  if (!s?.isCollapsed || s.anchorNode !== ed || !p?.matches('p.hid') || p.textContent || s.anchorOffset < Array.prototype.indexOf.call(ed.childNodes, p)) return;
+  if (!s?.isCollapsed || !p) return;
+  // chữ trong đoạn ẩn cuối tệp (hoặc tệp chỉ có đoạn ẩn): để yên đoạn đó, mở một đoạn mới ngay sau
+  const at = s.anchorNode === ed ? s.anchorOffset >= Array.prototype.indexOf.call(ed.childNodes, p) : p.contains(s.anchorNode);
+  if (p.matches('p.hid') && p.textContent && at) { const n = document.createElement('p'); n.innerHTML = '<br>'; p.after(n); placeCaret(n); return; }
+  // tệp kết thúc bằng bảng, không có đoạn nào sau đó: mở đoạn mới sau bảng để chữ không rơi trần ra vùng soạn
+  if (p.tagName === 'TABLE' && s.anchorNode === ed && s.anchorOffset > Array.prototype.indexOf.call(ed.childNodes, p)) { const n = document.createElement('p'); n.innerHTML = '<br>'; p.after(n); placeCaret(n); return; }
+  if (s.anchorNode !== ed || !p.matches('p.hid') || p.textContent || !at) return;
   p.classList.remove('hid'); if (!p.className) p.removeAttribute('class');
   const m = p.getAttribute('data-mrpr'); if (m) p.setAttribute('data-mrpr', m.replace(/<w:vanish\b[^>]*\/>/g, ''));
   placeCaret(p);
@@ -3322,8 +3338,8 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
   for (const b of bands) {
     let y1 = -Infinity;
     for (const op of ops) {
-      if ((op.kind !== 'gap' && op.kind !== 'push') || op.grp !== b.grp || op.pg !== b.pg) continue;
-      const y = op.kind === 'gap' ? (op.gap ? (natRect(op.gap, z).top - fr.top) / z : -Infinity)
+      if ((op.kind !== 'gap' && op.kind !== 'push' && op.kind !== 'trgap') || op.grp !== b.grp || op.pg !== b.pg) continue;
+      const y = op.kind !== 'push' ? (op.gap ? (natRect(op.gap, z).top - fr.top) / z : -Infinity)
         : (natRect(op.el, z).top - fr.top) / z - (parseFloat(op.el.style.marginTop) || 0) + (op.m0 ?? 0);
       y1 = Math.max(y1, y);
     }
