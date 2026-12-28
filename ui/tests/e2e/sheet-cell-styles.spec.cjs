@@ -1,3 +1,4 @@
+const cellLine = require('./lib/cell-line.cjs');
 /* Sheet – Kiểu ô như Excel (góp ý S21 sau 1.0.2): thư viện theo nhóm, rê chuột xem trước trên vùng chọn, bấm áp dụng,
    chuột phải trên kiểu (Áp dụng, Sửa kiểu…, Nhân bản kiểu…, Xóa kiểu), Kiểu ô mới… theo ví dụ (Alt+'), Hoàn tác. */
 module.exports = async ({ page, baseURL, expect, step }) => {
@@ -38,7 +39,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Đề mục 1: chữ 15 pt đậm, viền dưới màu nhấn 1; Ctrl+Z hoàn tác');
   await go('A3'); await gallery(); await tile('Đề mục 1').click();
   expect.equal(await css('A3', 'fontWeight'), '700');
-  expect.equal(await css('A3', 'borderBottomColor'), 'rgb(68, 114, 196)', 'viền dưới màu nhấn 1');
+  expect.equal((await cellLine(page, 'A3', 'bottom')).color, 'rgb(68, 114, 196)', 'viền dưới màu nhấn 1');
   await page.keyboard.press('ControlOrMeta+z');
   expect.ok((await css('A3', 'fontWeight')) !== '700', 'hoàn tác bỏ kiểu');
 

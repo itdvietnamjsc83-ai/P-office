@@ -44,9 +44,9 @@ export async function embedFonts(html: string): Promise<string> {
     }
   }
   for (const [rule, urls] of todo) {
-    let out = rule;
-    for (const [raw, abs] of urls) { const d = await fontData(abs); if (d) out = out.replace(raw, () => `url("${d}")`); }
-    if (out !== rule) html = html.replace(rule, () => out);
+    let out = rule, full = rule; // full: print.ts đổi đường dẫn phông sang tuyệt đối khi chép kiểu vào bản in
+    for (const [raw, abs] of urls) { full = full.replace(raw, () => `url("${abs}")`); const d = await fontData(abs); if (d) out = out.replace(raw, () => `url("${d}")`); }
+    if (out !== rule) html = html.replace(html.includes(full) ? full : rule, () => out);
   }
   return html;
 }

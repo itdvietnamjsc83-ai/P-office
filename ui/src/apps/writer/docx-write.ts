@@ -4,6 +4,8 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { flipPair, LINE_TO_WORD } from './pgborders';
+import { boxKind } from './para-box';
 import { coverInline, coverXml } from './cover';
 import { bibSig, newGuid, sourcesXml } from './biblio';
 import { eqSig, ommlOf } from './math';
@@ -33,7 +35,7 @@ import { patchTheme } from './design-apply';
 import { themeXml } from '../sheet/theme';
 import { captionsOf, xrefDest, xrefInstr, type XrefWhat } from './xref';
 import {
-  type DocxModel, type HF, type Rel, type Slots,
+  type DocxModel, type HF, type HfDeco, inkOn, type Rel, type Slots,
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
@@ -257,6 +259,7 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (cls.contains('tabst')) { out.xml.push(`<w:r>${rPrXml(f)}<w:tab/></w:r>`); continue; }
     // ký hiệu phông Symbol/Wingdings (docx-read symHtml): ghi lại đúng mã ký tự của phông như Word (w:sym)
     // ký tự phông Symbol/Wingdings: đọc từ chữ thường (w:t + rFonts) → ghi lại đúng chữ gốc với phông đó; từ w:sym → ghi w:sym
+    if (cls.contains('sym') && el.dataset.symu) { out.xml.push(runXml(String.fromCodePoint(parseInt(el.dataset.symu, 16)), f, rev.del)); out.hasText = true; continue; }
     if (cls.contains('sym') && el.dataset.symt) { out.xml.push(runXml(String.fromCodePoint(parseInt(el.dataset.symt, 16)), { ...f, font: el.dataset.symf ?? 'Symbol' }, rev.del)); out.hasText = true; continue; }
     if (cls.contains('sym') && el.dataset.symc) { out.xml.push(`<w:r>${rPrXml(f)}<w:sym w:font="${escT(el.dataset.symf ?? "Symbol")}" w:char="${escT(el.dataset.symc)}"/></w:r>`); out.hasText = true; continue; }
     if (cls.contains('eq')) {
@@ -427,8 +430,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const bd: string[] = [], cell = /^(TD|TH)$/.test(el.tagName); // chữ trần trong ô: viền, nền là của ô, không phải của đoạn
     if (!cell) for (const side of ['top', 'left', 'bottom', 'right'] as const) {
       const bs = st?.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st?.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st?.getPropertyValue(`border-${side}-color`));
-      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="${Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? (side === 'top' || side === 'bottom' ? 1 : 4))))}" w:color="${bc ?? '000000'}"/>`);
+      const bk = boxKind(el), kv = bk && (LINE_TO_WORD[bk.line] ?? 'single');
+      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${kv ? (side === 'top' || side === 'left' ? flipPair(kv) : kv) : CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bk ? bk.sz : Math.max(2, Math.round(((bw ?? 0.75) * 8) / (bs === 'double' ? 3 : 1)))}" w:space="${Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? (side === 'top' || side === 'bottom' ? 1 : 4))))}" w:color="${bc ?? '000000'}"/>`);
     }
+    { const m = cell ? null : /^([\d.]+)pt (\w+) #?(\w+)(?:,([\d.]+))?$/.exec(el.dataset.bxb ?? ''); if (m) bd.push(`<w:between w:val="${CSS_TO_BORDER_VAL[m[2]] ?? 'single'}" w:sz="${Math.max(2, Math.round((+m[1] * 8) / (m[2] === 'double' ? 3 : 1)))}" w:space="${Math.round(+(m[4] ?? 1))}" w:color="${m[3].toUpperCase()}"/>`); }
     if (bd.length) x += `<w:pBdr>${bd.join('')}</w:pBdr>`;
     const bg = cell ? null : cssColorHex(st?.backgroundColor); if (bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`;
     x += tabsXml(el.getAttribute('data-tabs'));
@@ -731,11 +736,12 @@ function cellBorders(st: CSSStyleDeclaration | undefined, tag: 'tcBorders' | 'tb
   for (const side of ['top', 'left', 'bottom', 'right'] as const) {
     const bs = st.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st.getPropertyValue(`border-${side}-color`));
     if (!bs) continue;
-    bd.push(bs === 'none' || bs === 'hidden' ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bw === 1.125 ? 8 : Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="0" w:color="${bc ?? '000000'}"/>`); // 1 pt đọc vào là 1,5 px (tròn nửa px)
+    bd.push(bs === 'none' || bs === 'hidden' ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bw === 1.125 ? 8 : Math.max(2, Math.round(((bw ?? 0.75) * 8) / (bs === 'double' ? 3 : 1)))}" w:space="0" w:color="${bc ?? '000000'}"/>`); // 1 pt đọc vào là 1,5 px (tròn nửa px)
   }
   // viền chéo của ô (Viền chéo xuống / lên)
-  if (diag === 'down') bd.push('<w:tl2br w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
-  if (diag === 'up') bd.push('<w:tr2bl w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+  const dg = `w:val="single" w:sz="${Math.max(2, Math.round((parseFloat(st.getPropertyValue('--dgw')) || 0.5) * 8))}" w:space="0" w:color="${(st.getPropertyValue('--dgc').trim() || '#000000').slice(1).toUpperCase()}"/>`;
+  if (diag === 'down' || diag === 'both') bd.push(`<w:tl2br ${dg}`);
+  if (diag === 'up' || diag === 'both') bd.push(`<w:tr2bl ${dg}`);
   return bd.length ? `<w:${tag}>${bd.join('')}</w:${tag}>` : '';
 }
 function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
@@ -773,7 +779,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   // Thuộc tính bảng: chữ bao quanh (bảng nổi w:tblpPr), khoảng cách giữa các ô, tự đổi kích thước, văn bản thay thế
   const fd = (tbl.dataset.fd ?? '').split(',').map(Number);
   const [fl, fr, ft, fb] = fd.length === 4 && fd.every((v) => isFinite(v)) ? fd : [180, 180, 0, 0];
-  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}" w:tblpY="${Math.max(1, Math.round(+(tbl.dataset.fy ?? 1)) || 1)}"/>` : '';
+  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" ${tbl.dataset.tpx !== undefined ? `w:tblpX="${Math.round(+tbl.dataset.tpx) || 1}"` : `w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}"`} w:tblpY="${Math.max(1, Math.round(+(tbl.dataset.fy ?? 1)) || 1)}"/>` : '';
   const spPt = st.borderCollapse === 'separate' ? cssLenPt(st.borderSpacing?.split(' ')[0]) : undefined;
   const tblCellSpacing = spPt ? `<w:tblCellSpacing w:w="${Math.round(ptToTw(spPt) / 2)}" w:type="dxa"/>` : '';
   const altXml = (tbl.dataset.altTitle ? `<w:tblCaption w:val="${esc(tbl.dataset.altTitle)}"/>` : '') + (tbl.dataset.altDesc ? `<w:tblDescription w:val="${esc(tbl.dataset.altDesc)}"/>` : '');
@@ -1095,7 +1101,7 @@ function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[
 /** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
     Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
 export const HF_OWN_RSID = '00B0FF1C';
-function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = ''): string {
+function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = '', deco?: HfDeco): string {
   const title = c.m.title ?? 'Tài liệu';
   const saved = { rels: c.rels, nextRel: c.nextRel };
   const own: Rel[] = [];
@@ -1103,13 +1109,15 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   let body: string;
   const pStyle = `<w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>`;
   const bdrSide = isHeader ? 'bottom' : 'top';
-  const shd = style === 'band' ? '<w:shd w:val="clear" w:color="auto" w:fill="E7E6E6"/>' : '';
+  const shd = style === 'band' || deco?.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${(deco?.fill ?? '#E7E6E6').slice(1).toUpperCase()}"/>` : '';
+  const line = style === 'line' || !!deco?.bd, bdAttr = (sp: number) => (deco?.bd ? `w:val="${deco.bd[0]}" w:sz="${deco.bd[1]}" w:space="${sp ? deco.bd[2] : 0}" w:color="${deco.bd[3].slice(1).toUpperCase()}"` : `w:val="single" w:sz="6" w:space="${sp}" w:color="auto"`);
+  const ink = deco?.fill && deco.ink && deco.ink !== inkOn(deco.fill) ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
   try {
-    const cells = slots.map((sl) => slotLines(c, sl, title));
+    const cells = slots.map((sl) => slotLines(c, sl, title, ink));
     if (cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl))) {
-      const bdr = style === 'line' ? `<w:pBdr><w:${bdrSide} w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>` : '';
+      const bdr = line ? `<w:pBdr><w:${bdrSide} ${bdAttr(1)}/></w:pBdr>` : '';
       const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(c.textWidthTw / 2)}"/><w:tab w:val="right" w:pos="${c.textWidthTw}"/></w:tabs>`;
-      body = `<w:p><w:pPr>${pStyle}${tabs}${bdr}${shd}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
+      body = `<w:p><w:pPr>${pStyle}${bdr}${shd}${tabs}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
     } else {
       const used = cells.map((l) => l.some(Boolean));
       // độ rộng cột: ô trống hẹp lại để ô có nội dung đủ chỗ
@@ -1118,7 +1126,7 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
       const ws = wts.map((x) => Math.round((c.textWidthTw * x) / sum));
       const JC = ['left', 'center', 'right'];
       const none = '<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/>';
-      const tblB = style === 'line' ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} w:val="single" w:sz="6" w:space="0" w:color="auto"/>`) : none;
+      const tblB = line ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} ${bdAttr(0)}/>`) : none;
       const tc = (i: number) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/>${shd}<w:vAlign w:val="${isHeader ? 'bottom' : 'top'}"/></w:tcPr>${cells[i].map((ln) => `<w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${JC[i]}"/></w:pPr>${ln}</w:p>`).join('')}</w:tc>`;
       body = `<w:tbl><w:tblPr><w:tblW w:w="${c.textWidthTw}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${tblB}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr>${[0, 1, 2].map(tc).join('')}</w:tr></w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
     }
@@ -1445,7 +1453,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
       if (rid) { refs += `<w:${tag} w:type="${T}" r:id="${rid}"/>`; live[id] = keys[id]; continue; }
       const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
       const name = hfName(part);
-      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name);
+      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name, part === 'hdr' ? h.hx : h.fx);
       refs += `<w:${tag} w:type="${T}" r:id="${addRel(c, REL(part === 'hdr' ? 'header' : 'footer'), name)}"/>`;
       live[id] = keys[id];
     }

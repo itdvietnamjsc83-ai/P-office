@@ -42,9 +42,7 @@
     "fileAssociations": [
       {
         "ext": [
-          "docx",
-          "docm",
-          "doc"
+          "docx"
         ],
         "name": "Văn bản Word",
         "description": "Văn bản Word – mở bằng P.Office Writer",
@@ -53,9 +51,25 @@
       },
       {
         "ext": [
-          "xlsx",
-          "xlsm",
-          "xls"
+          "docm"
+        ],
+        "name": "Văn bản Word có macro",
+        "description": "Văn bản Word có macro – mở bằng P.Office Writer",
+        "mimeType": "application/vnd.ms-word.document.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "doc"
+        ],
+        "name": "Văn bản Word 97-2003",
+        "description": "Văn bản Word 97-2003 – mở bằng P.Office Writer",
+        "mimeType": "application/msword",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xlsx"
         ],
         "name": "Bảng tính Excel",
         "description": "Bảng tính Excel – mở bằng P.Office Sheet",
@@ -64,13 +78,47 @@
       },
       {
         "ext": [
-          "pptx",
-          "pptm",
-          "ppt"
+          "xlsm"
+        ],
+        "name": "Bảng tính Excel có macro",
+        "description": "Bảng tính Excel có macro – mở bằng P.Office Sheet",
+        "mimeType": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xls"
+        ],
+        "name": "Bảng tính Excel 97-2003",
+        "description": "Bảng tính Excel 97-2003 – mở bằng P.Office Sheet",
+        "mimeType": "application/vnd.ms-excel",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptx"
         ],
         "name": "Bản trình chiếu PowerPoint",
         "description": "Bản trình chiếu PowerPoint – mở bằng P.Office Slide",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptm"
+        ],
+        "name": "Bản trình chiếu PowerPoint có macro",
+        "description": "Bản trình chiếu PowerPoint có macro – mở bằng P.Office Slide",
+        "mimeType": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "ppt"
+        ],
+        "name": "Bản trình chiếu PowerPoint 97-2003",
+        "description": "Bản trình chiếu PowerPoint 97-2003 – mở bằng P.Office Slide",
+        "mimeType": "application/vnd.ms-powerpoint",
         "role": "Editor"
       }
     ],

@@ -1,3 +1,4 @@
+const cellLine = require('./lib/cell-line.cjs');
 /* Sheet – vận hành đủ ngữ cảnh như Excel (góp ý chung 5/6 sau 1.0.2):
    ô hiện hành là ô NEO của vùng chọn; Ô tên hiện ô hiện hành; Enter/Tab đi vòng trong vùng chọn;
    mũi tên đi từ ô hiện hành, Shift+mũi tên dời đầu kia; nút Viền ô nhớ lệnh dùng lần cuối. */
@@ -72,8 +73,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await main.getAttribute('title'), 'Viền ô: Viền ngoài');
   await main.click();
   const bc = (x, p) => td(x).evaluate((el, q) => getComputedStyle(el)[q], p);
-  expect.equal(await bc('G6', 'borderTopColor'), 'rgb(17, 17, 17)');
-  expect.equal(await bc('G6', 'borderBottomColor'), 'rgb(17, 17, 17)');
+  expect.equal((await cellLine(page, 'G6', 'top')).color, 'rgb(17, 17, 17)');
+  expect.equal((await cellLine(page, 'G6', 'bottom')).color, 'rgb(17, 17, 17)');
 
   step('phím tắt ngữ cảnh: Ctrl+A chọn vùng dữ liệu rồi cả trang; Ctrl+Shift+8 vùng hiện hành; Ctrl+Shift+L bật/tắt Lọc; Ctrl+\' chép công thức ô trên; Ctrl+Shift+; giờ; Shift+F2 ghi chú; Ctrl+F3 Quản lý tên');
   await type('J2', 'Ten'); await type('K2', 'SL'); await type('J3', 'a'); await type('K3', '1'); await type('J4', 'b'); await type('K4', '2');

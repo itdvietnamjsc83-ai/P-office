@@ -5,13 +5,14 @@
      khi lưu ghi lại nguyên văn khối gốc nếu người dùng không sửa viền
    ===================================================================== */
 import type { LineStyle, PageBorder } from './borders';
+import { WORD_ART_IDS } from './border-arts';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 type Side = 't' | 'r' | 'b' | 'l';
 const SIDE_TAG: Record<Side, string> = { t: 'top', r: 'right', b: 'bottom', l: 'left' };
 
 /** w:val kiểu đường → kiểu nét Writer */
-const LINE_FROM_WORD: Record<string, LineStyle> = {
+export const LINE_FROM_WORD: Record<string, LineStyle> = {
   single: 'single', thick: 'single', hairline: 'single', dotted: 'dotted', dashed: 'dashed', dashSmallGap: 'dashSmall',
   dotDash: 'dashDot', dotDotDash: 'dashDotDot', double: 'double', triple: 'triple',
   thickThinSmallGap: 'thickThinS', thinThickSmallGap: 'thinThickS', thinThickThinSmallGap: 'thinThickThinS',
@@ -20,7 +21,7 @@ const LINE_FROM_WORD: Record<string, LineStyle> = {
   wave: 'wave', doubleWave: 'doubleWave', dashDotStroked: 'dashStroked', threeDEmboss: 'emboss3d', threeDEngrave: 'engrave3d',
   outset: 'outset', inset: 'inset',
 };
-const LINE_TO_WORD: Record<LineStyle, string> = Object.fromEntries(
+export const LINE_TO_WORD: Record<LineStyle, string> = Object.fromEntries(
   Object.entries(LINE_FROM_WORD).filter(([k]) => k !== 'thick' && k !== 'hairline').map(([k, v]) => [v, k]),
 ) as Record<LineStyle, string>;
 
@@ -45,7 +46,7 @@ const ART_TO_WORD: Record<string, string> = { sao: 'stars', tim: 'hearts', hoa: 
 
 /* Nét ghép dày–mảnh: tên của Word tính theo CHIỀU TỪ PHẢI SANG TRÁI / TỪ DƯỚI LÊN TRÊN – cạnh trên/trái ghi thinThick… và cạnh dưới/phải ghi
    thickThin… đều là nét DÀY ở ngoài (đo trên bản in PDF). LineStyle của P.Office gọi theo thứ tự từ mép ngoài vào trong */
-const flipPair = (v: string) => (/^thickThin(?!Thick)/.test(v) ? v.replace('thickThin', 'thinThick') : /^thinThick(?!Thin)/.test(v) ? v.replace('thinThick', 'thickThin') : v);
+export const flipPair = (v: string) => (/^thickThin(?!Thick)/.test(v) ? v.replace('thickThin', 'thinThick') : /^thinThick(?!Thin)/.test(v) ? v.replace('thinThick', 'thickThin') : v);
 
 const attr = (el: Element | null, name: string) => el?.getAttributeNS(W_NS, name) ?? el?.getAttribute('w:' + name) ?? null;
 
@@ -77,6 +78,7 @@ export function readPgBorders(pg: Element | null | undefined): PageBorder | null
   if (val in LINE_FROM_WORD) {
     b.line = LINE_FROM_WORD[present[0] === 't' || present[0] === 'l' ? flipPair(val) : val];
     if (val === 'thick') b.width = Math.max(b.width, 2.25);
+  } else if (WORD_ART_IDS.has(val)) { b.art = val; b.wordArt = { val, sz, sig: artSig(b) };
   } else if (val in ART_AS_ART) {
     b.art = ART_AS_ART[val]; b.wordArt = { val, sz, sig: artSig(b) };
   } else {
@@ -109,7 +111,7 @@ export function pgBordersXml(b: PageBorder | undefined | null): string {
   const col = (b.color || '#000000').replace('#', '').toUpperCase().slice(0, 6) || 'auto';
   // họa tiết gốc của Word còn nguyên (người dùng chưa đổi nét) → ghi lại đúng mã và bề rộng gốc
   const keepArt = b.wordArt && b.wordArt.sig === artSig(b) ? b.wordArt : null;
-  const val = keepArt ? keepArt.val : b.art ? ART_TO_WORD[b.art] ?? 'stars' : LINE_TO_WORD[b.line] ?? 'single';
+  const val = keepArt ? keepArt.val : b.art ? ART_TO_WORD[b.art] ?? (WORD_ART_IDS.has(b.art) ? b.art : 'stars') : LINE_TO_WORD[b.line] ?? 'single';
   const sz = keepArt ? keepArt.sz : b.art ? Math.round(Math.max(1, Math.min(31, b.artWidth))) : Math.round(Math.max(2, Math.min(96, b.width * 8)));
   const off = (sd: Side) => Math.round(Math.max(0, Math.min(31, b.offsets ? b.offsets[sd] : b.offset)));
   const shadow = b.setting === 'shadow' ? ' w:shadow="1"' : '';

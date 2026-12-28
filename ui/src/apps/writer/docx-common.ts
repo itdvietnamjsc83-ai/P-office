@@ -12,7 +12,22 @@ import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
 
 export type Slots = [string, string, string];
-export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
+/** Dải nền và đường kẻ của đầu/chân trang đúng như tệp ghi: nền, màu chữ mặc định trên nền, đường kẻ [w:val, w:sz (1/8 pt), w:space (pt), màu] */
+export type HfDeco = { fill?: string; ink?: string; bd?: [string, number, number, string] };
+export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band'; hx?: HfDeco; fx?: HfDeco };
+/** màu chữ Tự động trên nền: nền đậm chữ trắng, nền nhạt chữ đen – như Word */
+export const inkOn = (fill: string): string => { const n = parseInt(fill.replace('#', ''), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 96 ? '#FFFFFF' : '#000000'; };
+/** kiểu CSS của dải nền, đường kẻ theo tệp (đè lớp st-line, st-band) */
+export function hfDecoCss(x: HfDeco | undefined, isHeader: boolean): Record<string, string> {
+  if (!x) return {};
+  const o: Record<string, string> = {};
+  if (x.fill) Object.assign(o, { background: x.fill, color: x.ink ?? inkOn(x.fill), padding: '0', borderRadius: '0' });
+  if (x.bd) {
+    const st = BORDER_VAL_TO_CSS[x.bd[0]] ?? 'solid', w = Math.max(1, Math.round((x.bd[1] / 8) * (96 / 72) * (st === 'double' ? 3 : 1)));
+    if (st !== 'none') o[isHeader ? 'borderBottom' : 'borderTop'] = `${w}px ${st} ${x.bd[3]}`;
+  }
+  return o;
+}
 export type HFAll = { def: HF; first: HF; even: HF };
 export type DocComment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
 
@@ -186,8 +201,8 @@ export const nearestHighlight = (hex: string): string => {
 export const NUMFMT_TO_CSS: Record<string, string> = { decimal: 'decimal', lowerLetter: 'lower-alpha', upperLetter: 'upper-alpha', lowerRoman: 'lower-roman', upperRoman: 'upper-roman', decimalZero: 'decimal-leading-zero', bullet: 'disc', none: 'none' };
 export const CSS_TO_NUMFMT: Record<string, string> = { decimal: 'decimal', 'lower-alpha': 'lowerLetter', 'upper-alpha': 'upperLetter', 'lower-roman': 'lowerRoman', 'upper-roman': 'upperRoman', 'decimal-leading-zero': 'decimalZero' };
 
-export const BORDER_VAL_TO_CSS: Record<string, string> = { single: 'solid', thick: 'solid', double: 'double', dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', nil: 'none', none: 'none' };
-export const CSS_TO_BORDER_VAL: Record<string, string> = { solid: 'single', double: 'double', dashed: 'dashed', dotted: 'dotted', none: 'nil', hidden: 'nil' };
+export const BORDER_VAL_TO_CSS: Record<string, string> = { single: 'solid', thick: 'solid', double: 'double', dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', threeDEmboss: 'ridge', threeDEngrave: 'groove', outset: 'outset', inset: 'inset', nil: 'none', none: 'none' };
+export const CSS_TO_BORDER_VAL: Record<string, string> = { solid: 'single', double: 'double', dashed: 'dashed', dotted: 'dotted', ridge: 'threeDEmboss', groove: 'threeDEngrave', outset: 'outset', inset: 'inset', none: 'nil', hidden: 'nil' };
 
 export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 export const NS_DECL = `xmlns:w="${W_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" mc:Ignorable="w14 w15"`;

@@ -2,6 +2,7 @@
    (Phông chữ, Đoạn văn, Tab, Viền, Ngôn ngữ, Đánh số, Phím tắt, Hiệu ứng chữ, Tự động cập nhật, Mẫu cho tài liệu mới)
    nhưng trình bày gọn hơn: một hộp thoại, các thẻ rõ ràng, xem trước ngay bên cạnh. */
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ColorField } from '../../shell/colors';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Italic, Plus, SearchCheck, Settings2, Strikethrough, Underline, X } from 'lucide-react';
 import { Dialog, VisualSelect } from '../../shell/ui';
 import { leaderIcon, lineStyleIcon, lineWidthIcon, tabAlignIcon } from '../../shell/menu-icons';
@@ -18,8 +19,8 @@ const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 3
 const NUM_FMTS: [string, string][] = [['decimal', '1, 2, 3'], ['decimal-leading-zero', '01, 02, 03'], ['lower-alpha', 'a, b, c'], ['upper-alpha', 'A, B, C'], ['lower-roman', 'i, ii, iii'], ['upper-roman', 'I, II, III']];
 const LS_BTNS: [number, string][] = [[1, '1'], [1.15, '1,15'], [1.3, '1,3'], [1.5, '1,5'], [2, '2']];
 const SIDES: [StyleBorder['sides'] | 'none', string, CSSProperties][] = [
-  ['none', 'Không viền', { border: '1px dashed #cbd5e1' }], ['box', 'Khung', { border: '2px solid #334155' }], ['top', 'Trên', { borderTop: '2px solid #334155' }],
-  ['bottom', 'Dưới', { borderBottom: '2px solid #334155' }], ['topbottom', 'Trên và dưới', { borderTop: '2px solid #334155', borderBottom: '2px solid #334155' }], ['left', 'Trái', { borderLeft: '3px solid #334155' }],
+  ['none', 'Không viền', { border: '1px dashed #cbd5e1' }], ['box', 'Khung', { border: '2px solid #000000' }], ['top', 'Trên', { borderTop: '2px solid #000000' }],
+  ['bottom', 'Dưới', { borderBottom: '2px solid #000000' }], ['topbottom', 'Trên và dưới', { borderTop: '2px solid #000000', borderBottom: '2px solid #000000' }], ['left', 'Trái', { borderLeft: '3px solid #000000' }],
 ];
 /** Phím tắt Writer đã dùng – không cho gán trùng */
 const RESERVED: Record<string, string> = {
@@ -152,7 +153,7 @@ export function StyleDialog(p: {
             {tgl(!!f.italic, 'Nghiêng', <Italic size={15} />, () => setF({ italic: !f.italic }))}
             {tgl(!!f.underline, 'Gạch chân', <Underline size={15} />, () => setF({ underline: !f.underline }))}
             {tgl(!!f.strike, 'Gạch ngang', <Strikethrough size={15} />, () => setF({ strike: !f.strike }))}
-            <label className="sd-color" title="Màu chữ"><span style={{ background: f.color ?? '#000000' }} /><input type="color" value={f.color ?? '#000000'} onChange={(e) => setF({ color: e.target.value })} />Màu chữ</label>
+            <label className="sd-color"><ColorField label="Màu chữ" value={f.color ?? '#000000'} onChange={(c) => setF({ color: c })} />Màu chữ</label>
             {own.color && <button type="button" className="link-btn" onClick={() => setF({ color: undefined })}>Màu theo gốc</button>}
           </div>
         </div>
@@ -225,12 +226,12 @@ export function StyleDialog(p: {
         {pa.border && <>
           <label className="sd-f">Kiểu nét<VisualSelect value={pa.border.style} onChange={(v) => setP({ border: { ...pa.border!, style: v } })} options={([['solid', 'Nét liền'], ['double', 'Nét đôi'], ['dashed', 'Nét đứt'], ['dotted', 'Chấm chấm']] as [StyleBorder['style'], string][]).map(([v, l]) => ({ value: v, label: l, icon: lineStyleIcon(v) }))} /></label>
           <label className="sd-f">Độ dày<VisualSelect value={pa.border.width} onChange={(v) => setP({ border: { ...pa.border!, width: v } })} options={[0.5, 0.75, 1, 1.5, 2.25, 3, 4.5].map((w) => ({ value: w, label: `${vn(w)} pt`, icon: lineWidthIcon(w) }))} /></label>
-          <label className="sd-f">Màu viền<input type="color" value={pa.border.color} onChange={(e) => setP({ border: { ...pa.border!, color: e.target.value } })} /></label>
+          <label className="sd-f">Màu viền<ColorField label="Màu viền" value={pa.border.color} onChange={(c) => setP({ border: { ...pa.border!, color: c } })} /></label>
         </>}
         <div className="sd-f wide">Tô nền đoạn
           <div className="sd-row">
             {['#FFF2CC', '#E2EFDA', '#DDEBF7', '#FCE4D6', '#EDEDED', '#D9D9D9'].map((c) => <button type="button" key={c} className={'sd-sw' + (pa.shade === c ? ' on' : '')} style={{ background: c }} title={c} onClick={() => setP({ shade: c })} />)}
-            <label className="sd-color" title="Màu khác"><span style={{ background: pa.shade ?? '#ffffff' }} /><input type="color" value={pa.shade ?? '#ffffff'} onChange={(e) => setP({ shade: e.target.value })} />Màu khác</label>
+            <label className="sd-color"><ColorField label="Màu nền đoạn" value={pa.shade ?? '#FFFFFF'} onChange={(c) => setP({ shade: c })} />Màu nền</label>
             <button type="button" className="link-btn" onClick={() => setP({ shade: inhPara.shade ? null : undefined })}>Không tô</button>
           </div>
         </div>

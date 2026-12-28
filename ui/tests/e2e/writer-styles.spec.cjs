@@ -68,7 +68,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.waitForSelector('.sd');
   expect.ok(await field('Tên kiểu').isDisabled(), 'tên kiểu dựng sẵn không sửa được');
   await field('Cỡ chữ').fill('20');
-  await page.$eval('.sd .sd-color input[type=color]', (e) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, '#cc0000'); e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.click('.sd .sd-color .color-field'); await page.locator('.pop-menu button:has-text("Chọn thêm màu…")').click(); await page.click('.dlg[aria-label="Màu sắc"] [role=tab]:has-text("Tùy chỉnh")'); await page.fill('.dlg[aria-label="Màu sắc"] input[aria-label="Mã màu"]', '#cc0000'); await page.click('.dlg[aria-label="Màu sắc"] .btn.primary'); await page.waitForSelector('.dlg[aria-label="Màu sắc"]', { state: 'detached' }); await page.waitForTimeout(80);
   await dlgOk();
   near(await cs('#h', 'fontSize'), 26.67, 'Heading 1 cỡ 20pt');
   expect.equal(await cs('#h', 'color'), 'rgb(204, 0, 0)');

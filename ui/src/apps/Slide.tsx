@@ -22,7 +22,7 @@ import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
-import { colorItems } from '../shell/colors';
+import { colorItems, FontColorIcon } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { lockedNow, useViewOnly, viewItems } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
@@ -481,7 +481,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [drawIt, setDrawIt] = useState<Shape | null>(null);
   const tgOf = () => targets(s.shapes, phBoxRef.current(s));
   const startLine = (it: LibShape) => {
-    const sh: Shape = { id: uid(), kind: 'line', x: 0, y: 0, w: it.w, h: it.h, fill: 'transparent', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst, ...(it.adj ? { adj: it.adj } : {}), lineX: { c: master.accent, w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
+    const sh: Shape = { id: uid(), kind: 'line', x: 0, y: 0, w: it.w, h: it.h, fill: 'transparent', stroke: '#000000', name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst, ...(it.adj ? { adj: it.adj } : {}), lineX: { c: '#000000', w: 2, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
     const T = tgOf(), two = selIds.filter((id) => T.has(id));
     if (two.length === 2 && selIds.length === 2) {
       const joined = shortest({ ...sh, cx: { st: { id: two[0], idx: 0 }, end: { id: two[1], idx: 0 } } }, T);
@@ -509,13 +509,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** hình trong thư viện Hình khối */
   const addPrst = (it: LibShape) => {
     if (it.kind === 'line') return startLine(it);
-    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: master.accent, name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
+    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: '#000000', name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
   };
   const shapeMenu = (): MenuItem[] => SHAPE_LIB.flatMap((g) => [{ header: true, label: g.name }, ...g.items.map((it) => ({ label: it.name, compact: true, preview: <span className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeThumb(it) }} />, onClick: () => addPrst(it) }))]);
   const addShape = (kind: Shape['kind']) => () => {
     const n = s.shapes.length + 1;
-    const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : master.accent, text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
+    const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : '#000000', text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
     patch({ shapes: [...s.shapes, sh] });
     setObjSel(sh.id);
   };
@@ -599,7 +599,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const n = Math.max(...rows.map((x) => x.length));
     if (n > 1 && rows.length <= 200) {
       const h = Math.min(slideSize.h - 60, rows.length * 34);
-      const sh: Shape = { id: uid(), kind: 'table', x: 60, y: Math.max(20, Math.round((slideSize.h - h) / 2)), w: slideSize.w - 120, h, fill: master.accent, stroke: '#94a3b8', rows: rows.map((x) => [...x, ...Array(n - x.length).fill('')]), colW: Array(n).fill(1 / n), hdr: true, textSize: rows.length > 12 ? 12 : 16, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
+      const sh: Shape = { id: uid(), kind: 'table', x: 60, y: Math.max(20, Math.round((slideSize.h - h) / 2)), w: slideSize.w - 120, h, fill: master.accent, stroke: '#000000', rows: rows.map((x) => [...x, ...Array(n - x.length).fill('')]), colW: Array(n).fill(1 / n), hdr: true, textSize: rows.length > 12 ? 12 : 16, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
       patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); return true;
     }
     const lines = t.split('\n').reduce((k, l) => k + Math.max(1, Math.ceil(l.length / 60)), 0);
@@ -1041,7 +1041,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const insertTable = (r: number, c: number) => {
     const rows = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => (i === 0 ? `Cột ${j + 1}` : '')));
     const h = Math.min(slideSize.h - 200, r * 40);
-    const sh: Shape = { id: uid(), kind: 'table', x: 80, y: 160, w: slideSize.w - 160, h, fill: master.accent, stroke: '#94a3b8', rows, colW: Array(c).fill(1 / c), hdr: true, textSize: 18, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
+    const sh: Shape = { id: uid(), kind: 'table', x: 80, y: 160, w: slideSize.w - 160, h, fill: master.accent, stroke: '#000000', rows, colW: Array(c).fill(1 / c), hdr: true, textSize: 18, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); setDlg(null);
   };
   const tableOp = (op: 'rowAbove' | 'rowBelow' | 'colLeft' | 'colRight' | 'delRow' | 'delCol') => {
@@ -1577,7 +1577,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     { label: 'Thu gọn tất cả', onClick: () => setCollapsed(new Set(slides.filter((x) => x.section).map((x) => x.id))) },
     { label: 'Mở rộng tất cả', onClick: () => setCollapsed(new Set()) },
   ];
-  const colorMenu = (apply: (c: string) => void, current: string) => () => colorItems(apply, { current });
+  const colorMenu = (apply: (c: string) => void, current: string, none?: string) => () => colorItems(apply, { current, none });
   const fx = (cls: AnimClass) => EFFECTS[cls].map((e) => ({ label: '★ ' + e, style: { color: CLS_COLOR[cls], fontWeight: 600, padding: '6px 4px', display: 'block' }, active: curAnim?.effect === e && curAnim?.target === target, onClick: () => setEffect(cls, e) }));
   const addFxMenu = (): MenuItem[] => (['in', 'em', 'out'] as AnimClass[]).flatMap((c): MenuItem[] => [{ header: true, label: CLS_LABEL[c] }, ...EFFECTS[c].map((e) => ({ label: e, icon: fxStar(CLS_COLOR[c]), onClick: () => setEffect(c, e, true) }))]);
   const themeGallery = (width: number) => ({ type: 'gallery' as const, width, entries: THEMES.map((t) => ({ label: t.name, active: t.m.bg === master.bg && t.m.accent === master.accent, style: { background: t.m.bg, color: t.m.titleColor, fontFamily: t.m.titleFont, borderBottom: `4px solid ${t.m.accent}`, padding: '10px 6px', display: 'block' }, onClick: () => applyTheme(t.m) })) });
@@ -1659,7 +1659,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [ic({ id: 'b', label: 'Đậm', icon: Bold, shortcut: 'Ctrl+B', active: !!curFmt?.b, onClick: () => toggleRun('b') }), ic({ id: 'i', label: 'Nghiêng', icon: Italic, shortcut: 'Ctrl+I', active: !!curFmt?.i, onClick: () => toggleRun('i') }),
           ic({ id: 'u', label: 'Gạch chân', icon: Underline, shortcut: 'Ctrl+U', active: !!curFmt?.u, onClick: () => toggleRun('u') }), ic({ id: 'st', label: 'Gạch ngang chữ', icon: Strikethrough, active: !!curFmt?.st, onClick: () => toggleRun('strike') }),
           ic({ id: 'clrf', label: 'Xóa mọi định dạng', icon: RemoveFormatting, shortcut: 'Ctrl+Space', onClick: clearCharFmt }),
-          ic({ id: 'fc', label: 'Màu phông', icon: Baseline, swatch: lastFc, onClick: () => setFontColor(lastFc), menu: () => colorItems((c) => { if (c) setLastFc(c); setFontColor(c); }, { current: lastFc }), menuCols: 10 })],
+          ic({ id: 'fc', label: 'Màu phông', icon: FontColorIcon, swatch: lastFc, onClick: () => setFontColor(lastFc), menu: () => colorItems((c) => { if (c) setLastFc(c); setFontColor(c); }, { current: lastFc }), menuCols: 10 })],
       )] },
       { id: 'para', label: 'Đoạn văn', items: [stack(
         [ic({ id: 'ul', label: 'Dấu đầu dòng', icon: List, active: curFmt?.bu === 'ul', onClick: () => bullets('ul'), menu: buMenu, menuCols: 6 }), ic({ id: 'ol', label: 'Đánh số', icon: ListOrdered, active: curFmt?.bu === 'ol', onClick: () => bullets('ol'), menu: numMenu, menuCols: 3 }),
@@ -1759,8 +1759,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     tabs.push({ id: 'tdesign', label: 'Thiết kế bảng', keytip: 'JT', contextual: true, groups: [
       { id: 'opt', label: 'Tùy chọn kiểu bảng', items: [stack([sm({ id: 'hdr', label: 'Hàng tiêu đề', icon: Rows3, active: !!shape.hdr, onClick: () => patchShape(shape.id, { hdr: !shape.hdr }) })], [sm({ id: 'tdel', label: 'Xóa bảng', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id) }); setObjSel(null); } })])] },
       { id: 'tstyles', label: 'Kiểu bảng', items: [{ type: 'gallery', width: 320, entries: QUICK.filter((q) => q[1] !== 'transparent').map((q) => ({ label: q[0], active: shape.fill === q[1], style: { background: q[1], color: q[3], border: `1px solid ${q[2]}`, padding: '4px 8px', fontSize: 12 }, onClick: () => patchShape(shape.id, { fill: q[1], stroke: q[2] === shape.stroke ? q[2] : q[2] }) })) }, stack(
-        [sm({ id: 'tfill', label: 'Màu tiêu đề', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchShape(shape.id, { fill: c || 'transparent' }), shape.fill), menuCols: 10 })],
-        [sm({ id: 'tline', label: 'Màu viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchShape(shape.id, { stroke: c || 'transparent' }), shape.stroke), menuCols: 10 })],
+        [sm({ id: 'tfill', label: 'Màu tiêu đề', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchShape(shape.id, { fill: c || 'transparent' }), shape.fill, 'Không tô màu'), menuCols: 10 })],
+        [sm({ id: 'tline', label: 'Màu viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchShape(shape.id, { stroke: c || 'transparent' }), shape.stroke, 'Không viền'), menuCols: 10 })],
         [sel({ id: 'tsz', label: 'Cỡ chữ', options: ['10', '12', '14', '16', '18', '20', '24'], value: String(shape.textSize ?? 14), width: 60, onChange: (v) => patchShape(shape.id, { textSize: +v }) })],
       )] },
     ] }, { id: 'tlayout', label: 'Bố cục bảng', keytip: 'JL', contextual: true, groups: [
@@ -1827,7 +1827,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     tabs.push({ id: 'shapefmt', label: 'Định dạng hình', keytip: 'JD', contextual: true, groups: [
       { id: 'ins', label: 'Chèn hình', items: [stack([ic({ id: 'r2', label: 'Hình chữ nhật', icon: RectangleHorizontal, onClick: addShape('rect') }), ic({ id: 'e2', label: 'Elip', icon: Circle, onClick: addShape('ellipse') }), ic({ id: 'a2', label: 'Mũi tên', icon: ArrowRight, onClick: addShape('arrow') })])] },
       { id: 'styles', label: 'Kiểu hình', items: [{ type: 'gallery', width: 300, entries: [['#fbeaf1', '#9D174D'], ['#e3f0f9', '#3C81B5'], ['#e6f4f1', '#0F766E'], ['#fef3c7', '#b45309'], ['#1e293b', '#1e293b']].map(([f, st]) => ({ label: 'Abc', style: { background: f, color: st, border: `2px solid ${st}`, padding: '8px 6px', display: 'block' }, onClick: () => patchSelShapes({ fill: f, stroke: st }) })) }] },
-      { id: 'fill', label: 'Tô và viền', items: [stack([sm({ id: 'fillc', label: 'Màu tô', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchSelShapes({ fill: c || 'transparent' }), shape.fill), menuCols: 10 })], [sm({ id: 'line', label: 'Đường viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchSelShapes({ stroke: c || 'transparent' }), shape.stroke), menuCols: 10 })])] },
+      { id: 'fill', label: 'Tô và viền', items: [stack([sm({ id: 'fillc', label: 'Màu tô', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchSelShapes({ fill: c || 'transparent' }), shape.fill, 'Không tô màu'), menuCols: 10 })], [sm({ id: 'line', label: 'Đường viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchSelShapes({ stroke: c || 'transparent' }), shape.stroke, 'Không viền'), menuCols: 10 })])] },
       { id: 'arrange', label: 'Sắp xếp', items: [stack([sm({ id: 'front', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'back', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'delshape', label: 'Xóa hình', icon: Trash2, onClick: delObjs })]),
         stack([sm({ id: 'objalign', label: 'Căn', icon: AlignHorizontalJustifyStart, menu: alignMenu })], [sm({ id: 'objgroup', label: 'Nhóm', icon: Group, menu: () => arrangeMenu().slice(5, 7) })], [sm({ id: 'objrot', label: 'Xoay', icon: RotateCw, menu: rotMenu })])] },
       sizeGroup(shape),

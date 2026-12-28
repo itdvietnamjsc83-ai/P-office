@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   ClipboardPaste, Paintbrush, ArrowRightLeft, ClipboardList, FilePlus, FileMinus, Palette, Settings2, Sigma, Hash, ChevronsUp, ChevronsDown,
-  ArrowDownToLine, ArrowRightToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
+  ArrowDownToLine, ArrowRightToLine, ArrowUpToLine, ArrowLeftToLine, Eraser, Brush, Type, StickyNote, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Search, Replace, Locate,
   ListChecks, Calculator, Square, SquareDashed, RefreshCw, Hand, Target, Layers, Table2, Tag, Scissors, Copy, Trash2, Link2, Unlink,
   MessageSquare, Settings, Lock, LockOpen, LockKeyhole, EyeOff, Eye, Pencil, CopyPlus, Printer, CheckSquare, Ungroup, Snowflake, Divide, Equal, RotateCcw, ChartColumn,
   CalendarDays, FilePlus2, SlidersHorizontal, Ellipsis, Combine, MousePointer2, PanelRight, Pi,
@@ -127,6 +127,9 @@ export const MI: Record<string, ReactNode> = {
   // Dán
   paste: L(ClipboardPaste), pasteValues: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('123', 8, 10.8, 6.2)}</svg>,
   pasteFormulas: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('fx', 8, 11.3, 7.5)}</svg>,
+  pasteFNum: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('fx%', 8, 10.6, 5.4)}</svg>, pasteVNum: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('12%', 8, 10.6, 5.4)}</svg>,
+  pasteVFmt: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1.5} fill="none" stroke={DARK} />{Txt('12', 8, 9.4, 6)}{HLine(4.5, 11.5, 12, 1.6, ACC)}</svg>,
+  pasteNoBorder: <svg width={S} height={S} viewBox="0 0 16 16"><rect x={2} y={2} width={12} height={12} rx={1} fill="none" stroke={DARK} strokeWidth={0.8} strokeDasharray="1.5 1.5" />{HLine(5, 11, 6.5, 1)}{HLine(5, 11, 9.5, 1)}</svg>,
   pasteFormats: L(Paintbrush), transpose: L(ArrowRightLeft), pasteSpecial: L(ClipboardList),
   // Chèn / xóa
   insRow: <Grid on={(r) => r === 1} />, insCol: <Grid on={(_, c) => c === 1} />, insSheet: L(FilePlus), delSheet: L(FileMinus),
@@ -146,7 +149,8 @@ export const MI: Record<string, ReactNode> = {
   curVnd: <TxtIco t="₫" big />, curUsd: <TxtIco t="$" big />, curEur: <TxtIco t="€" big />, curYen: <TxtIco t="¥" big />, curGbp: <TxtIco t="£" big />,
   // Tự tính
   sum: L(Sigma), avg: L(Divide), count: L(Hash), max: L(ChevronsUp), min: L(ChevronsDown),
-  fillDown: L(ArrowDownToLine), fillRight: L(ArrowRightToLine),
+  fillDown: L(ArrowDownToLine), fillRight: L(ArrowRightToLine), fillUp: L(ArrowUpToLine), fillLeft: L(ArrowLeftToLine),
+  fillSeries: <Grid rows={3} cols={1} on={(r) => r > 0}>{Arrow('M8 5.5v6.5M5.8 10l2.2 2.2L10.2 10', DARK)}</Grid>,
   clearAll: L(Eraser), clearFormat: L(Brush), clearContent: L(Type), clearNotes: L(StickyNote),
   // Sắp xếp & lọc & tìm
   az: L(ArrowDownAZ), za: L(ArrowUpZA), filter: L(Filter), filterOff: L(FunnelX), filterValue: <Grid on={(r, c) => r === 1 && c === 1}>{Arrow('M11 10.5l4 0-1.5 2v2.5l-1 0v-2.5z', DARK)}</Grid>,

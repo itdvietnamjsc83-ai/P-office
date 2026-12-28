@@ -3,6 +3,7 @@
    ngắt trang/section, số trang, số dòng, đổi kiểu chữ
    ===================================================================== */
 
+import { markBoxes } from './para-box';
 import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
 
 export const MM = 96 / 25.4; // px trên 1 mm
@@ -1905,6 +1906,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markHiddenMarks(ed, roots);
   fitWideImages(ed, roots);
   markCtxNeighbors(ed, roots);
+  markBoxes(ed);
   markTbClear(ed);
   // đoạn có tab đang nới rộng theo lề đối xứng của lần chia trang trước: trả bề rộng thật rồi mới đo tab (đo ở bề rộng nới thì dòng mục lục
   // thừa đúng phần nới, số trang rơi xuống dòng); mirrorBlocks đặt lại sau khi chia trang

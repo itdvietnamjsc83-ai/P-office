@@ -1,3 +1,4 @@
+const cellLine = require('./lib/cell-line.cjs');
 /* Sheet – hộp thoại Định dạng ô như Excel (góp ý S23 sau 1.0.2): 6 thẻ Số, Căn chỉnh, Phông, Viền, Tô màu, Bảo vệ;
    mở từ Ctrl+1 / nút mở hộp thoại của nhóm / Thêm viền… / Định dạng số khác…; chỉ áp phần đã đổi; một bước Hoàn tác;
    phím tắt định dạng Ctrl+Shift; menu Viền đủ như Excel (Vẽ viền, Xóa viền). */
@@ -107,9 +108,9 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await dlg().locator('.fc-lines button[aria-label="thin"]').click();
   await dlg().locator('button[aria-label="Đường chéo xuống"]').click();
   await ok();
-  expect.equal(await css('B3', 'borderTopWidth'), '3px', 'viền ngoài đậm');
-  expect.equal(await css('C4', 'borderRightWidth'), '3px');
-  expect.equal(await css('B3', 'borderBottomStyle'), 'dashed', 'viền trong nét đứt');
+  expect.equal((await cellLine(page, 'B3', 'top')).w, '3px', 'viền ngoài đậm');
+  expect.equal((await cellLine(page, 'C4', 'right')).w, '3px');
+  expect.equal((await cellLine(page, 'B3', 'bottom')).style, 'dashed', 'viền trong nét đứt');
   expect.ok((await css('C4', 'backgroundImage')).includes('linear-gradient'), 'đường chéo');
   await ctrl1();
   expect.equal(await dlg().locator('.fc-tabs button.on').textContent(), 'Viền', 'Ctrl+1 mở lại thẻ dùng gần nhất');
@@ -117,8 +118,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await dlg().locator('button[aria-label="Viền ngang bên trong"]').getAttribute('aria-pressed'), 'true');
   await dlg().locator('button[aria-label="Không viền"]').click();
   await ok();
-  expect.equal(await css('B3', 'borderTopWidth'), '1px', 'Không viền bỏ hết (còn đường lưới)');
-  expect.equal(await css('B3', 'borderTopColor'), await css('H20', 'borderTopColor'), 'màu đường lưới');
+  expect.equal((await cellLine(page, 'B3', 'top')).w, '1px', 'Không viền bỏ hết (còn đường lưới)');
+  expect.equal((await cellLine(page, 'B3', 'top')).color, (await cellLine(page, 'H20', 'top')).color, 'màu đường lưới');
   expect.ok(!(await css('C4', 'backgroundImage')).includes('linear-gradient'));
 
   step('Tô màu: màu nền + kiểu mẫu sọc chéo, mẫu xem trước; Bảo vệ: bỏ Khóa');
@@ -147,11 +148,11 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await txt('E1'), '0,25');
   await page.keyboard.press('ControlOrMeta+5');
   expect.ok((await css('E1', 'textDecorationLine')).includes('line-through'));
-  const grid = await css('H20', 'borderTopColor');
+  const grid = (await cellLine(page, 'H20', 'top')).color;
   await page.keyboard.press('ControlOrMeta+Shift+Digit7');
-  expect.equal(await css('E1', 'borderTopColor'), 'rgb(17, 17, 17)', 'viền ngoài màu tự động');
+  expect.equal((await cellLine(page, 'E1', 'top')).color, 'rgb(17, 17, 17)', 'viền ngoài màu tự động');
   await page.keyboard.press('ControlOrMeta+Shift+Minus');
-  expect.equal(await css('E1', 'borderTopColor'), grid, 'bỏ viền → còn đường lưới');
+  expect.equal((await cellLine(page, 'E1', 'top')).color, grid, 'bỏ viền → còn đường lưới');
 
   step('nhập số kiểu Việt Nam như Excel: 1.234,5 → số có phân cách; 12,5% → phần trăm; 1.000 ₫ → tiền tệ; ô % gõ 10 → 10%; thanh công thức 0,25');
   const fx = page.locator('textarea.fx-input:visible').last();
@@ -172,8 +173,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const a = await td('E3').boundingBox(), b = await td('F4').boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 }); await page.mouse.up();
-  expect.equal(await css('E3', 'borderRightColor'), 'rgb(17, 17, 17)', 'lưới: cạnh trong');
-  expect.equal(await css('F4', 'borderBottomColor'), 'rgb(17, 17, 17)');
+  expect.equal((await cellLine(page, 'E3', 'right')).color, 'rgb(17, 17, 17)', 'lưới: cạnh trong');
+  expect.equal((await cellLine(page, 'F4', 'bottom')).color, 'rgb(17, 17, 17)');
   await page.keyboard.press('Escape');
   expect.equal(await page.locator('.grid.bd-draw').count(), 0, 'Esc thoát chế độ vẽ viền');
 };

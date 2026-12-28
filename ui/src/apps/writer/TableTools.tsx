@@ -92,8 +92,11 @@ export function setCellBorders(cells: HTMLTableCellElement[], kind: CellBorderKi
   if (!cells.length) return;
   if (kind === 'd' || kind === 'u') {
     const v = kind === 'd' ? 'down' : 'up';
-    const all = cells.every((c) => c.dataset.diag === v);
-    cells.forEach((c) => (all ? delete c.dataset.diag : (c.dataset.diag = v)));
+    const has = (c: HTMLElement) => c.dataset.diag === v || c.dataset.diag === 'both', other = v === 'down' ? 'up' : 'down', all = cells.every(has);
+    cells.forEach((c) => {
+      const o = c.dataset.diag === other || c.dataset.diag === 'both'; delete c.dataset.bd0; // bd0 còn thì khi lưu ghi lại viền gốc của tệp, mất nét chéo
+      if (all) { if (o) c.dataset.diag = other; else delete c.dataset.diag; } else c.dataset.diag = o ? 'both' : v;
+    });
     return;
   }
   const t = cells[0].closest('table') as HTMLTableElement;
@@ -282,7 +285,7 @@ export function mergeCells(cells: HTMLTableCellElement[]): boolean {
   const t = cells[0].closest('table')!;
   const first = cells[0];
   // như Word: ô trống không để lại đoạn trống; mỗi ô có chữ thành (các) đoạn riêng, không chèn dấu cách lạ giữa hai đoạn
-  const full = cells.filter((c) => (c.textContent ?? '').replace(/[\u200b\s]/g, '') || c.querySelector('img, svg, table, .eq, .kobj, .chart, .shape, .fld, .bm'));
+  const full = cells.filter((c) => (c.textContent ?? '').replace(/[\u200b\s]/g, '') || c.querySelector(FULL_CELL));
   const block = (c: Element) => !!c.querySelector(':scope > p, :scope > ul, :scope > ol, :scope > table, :scope > div, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6');
   const html = full.length < 2 ? full[0]?.innerHTML ?? first.innerHTML : full.map((c) => (block(c) ? c.innerHTML : `<p>${c.innerHTML.replace(/<br>$/, '')}</p>`)).join('');
   if (rows.length === 1) {
@@ -299,28 +302,66 @@ export function mergeCells(cells: HTMLTableCellElement[]): boolean {
   void t;
   return true;
 }
-/** Tách ô: ô đã gộp trở lại từng ô; ô thường tách thành hai cột bằng nhau (các ô khác của cột đó giữ nguyên bề rộng) */
-export function splitCell(c: HTMLTableCellElement): boolean {
-  const t = c.closest('table')!; const tag = c.tagName.toLowerCase();
-  const n = c.colSpan || 1, m = c.rowSpan || 1, b = gridOf(t).pos.get(c); if (!b) return false;
-  if (n < 2 && m < 2) {
-    const ws = gridWidths(t);
-    new Set(gridOf(t).grid.map((r) => r[b.c0])).forEach((x) => { if (x && x !== c) x.colSpan = (x.colSpan || 1) + 1; });
-    c.after(cellLike(c, tag));
-    const h = ws[b.c0] / 2; ws.splice(b.c0, 1, h, h);
-    setGrid(t, ws, pctW(t));
-    return true;
-  }
-  const ws = gridWidths(t), rows = rowsOf(t), { pos } = gridOf(t);
-  c.rowSpan = 1; c.colSpan = 1;
-  for (let i = 1; i < n; i++) c.after(cellLike(c, tag));
-  for (let r = b.r0 + 1; r <= b.r1; r++) {
-    const row = rows[r]; if (!row) break;
-    const ref = Array.from(row.cells).find((x) => (pos.get(x)?.c0 ?? 0) > b.c0) ?? null;
-    for (let i = 0; i < n; i++) row.insertBefore(cellLike(c, tag), ref);
-  }
-  setGrid(t, ws, pctW(t));
+const FULL_CELL = 'img, svg, table, .eq, .kobj, .chart, .shape, .fld, .bm';
+/** Các ô có xếp thành một khối chữ nhật kín không (mới gộp được) */
+export function isBlock(cells: HTMLTableCellElement[]): boolean {
+  const t = cells[0]?.closest('table'); if (!t || cells.some((c) => c.closest('table') !== t)) return false;
+  const { grid, pos } = gridOf(t), bs = cells.map((c) => pos.get(c)!), set = new Set(cells);
+  const r0 = Math.min(...bs.map((b) => b.r0)), r1 = Math.max(...bs.map((b) => b.r1)), c0 = Math.min(...bs.map((b) => b.c0)), c1 = Math.max(...bs.map((b) => b.c1));
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const x = grid[r]?.[c]; if (x && !set.has(x)) return false; }
   return true;
+}
+/** Tách một ô thành cols cột × rows hàng. Các ô khác của bảng giữ nguyên chỗ và bề rộng: cột lưới mới nằm trong ô khác thì ô đó rộng thêm một
+ *  cột lưới (colSpan), hàng mới thì các ô cùng hàng cao thêm (rowSpan) – như Word. Trả về các ô mới theo thứ tự đọc. */
+export function splitCell(c: HTMLTableCellElement, cols: number, rows: number): HTMLTableCellElement[] {
+  const t = c.closest('table')!, tag = c.tagName.toLowerCase(), keepW = pctW(t);
+  const p0 = gridOf(t).pos.get(c); if (!p0) return [c];
+  /* 1. cột: thêm đường lưới còn thiếu ở các vị trí chia đều */
+  const ws = gridWidths(t), w = ws.slice(p0.c0, p0.c1 + 1).reduce((a, b) => a + b, 0);
+  const cuts: number[] = [p0.c0]; // cột lưới bắt đầu của từng ô mới
+  for (let k = 1; k < cols; k++) {
+    const x = (w * k) / cols; let i = p0.c0, acc = 0;
+    while (acc + ws[i] < x - 0.75) acc += ws[i++];
+    if (Math.abs(acc + ws[i] - x) <= 0.75) { cuts.push(i + 1); continue; } // đã có đường lưới ở đó (ô gộp ngang)
+    new Set(gridOf(t).grid.map((r) => r[i])).forEach((q) => { if (q) q.colSpan = (q.colSpan || 1) + 1; });
+    ws.splice(i, 1, x - acc, ws[i] - (x - acc)); cuts.push(i + 1);
+  }
+  /* 2. hàng: ô đang chiếm m hàng; cần nhiều hơn thì thêm hàng ngay dưới hàng cuối của ô */
+  const m = p0.r1 - p0.r0 + 1;
+  for (let k = m; k < rows; k++) {
+    const { grid } = gridOf(t), all = rowsOf(t), src = all[p0.r1], tr = src.cloneNode(false) as HTMLTableRowElement; tr.removeAttribute('id');
+    new Set(grid[p0.r1]).forEach((q) => { if (q) q.rowSpan = (q.rowSpan || 1) + 1; });
+    src.after(tr);
+  }
+  /* 3. chia ô */
+  const { pos } = gridOf(t), all = rowsOf(t), b = pos.get(c)!, H = b.r1 - b.r0 + 1, out: HTMLTableCellElement[] = [];
+  const ends = [...cuts.slice(1), b.c1 + 1], base = Math.floor(H / rows), more = H % rows;
+  for (let i = 0, r = b.r0; i < rows; i++) {
+    const span = base + (i < more ? 1 : 0), row = all[r];
+    const ref = i ? Array.from(row.cells).find((x) => (pos.get(x)?.c0 ?? 0) > b.c0 && x !== c) ?? null : c.nextElementSibling;
+    cuts.forEach((c0, j) => {
+      let n = c;
+      if (i || j) { n = cellLike(c, tag) as HTMLTableCellElement; if (c.dataset.hdr) n.dataset.hdr = c.dataset.hdr; row.insertBefore(n, ref); }
+      n.colSpan = Math.max(1, ends[j] - c0); n.rowSpan = span; out.push(n);
+    });
+    r += span;
+  }
+  setGrid(t, ws, keepW);
+  return out;
+}
+/** Lệnh Tách ô: một ô hoặc nhiều ô đang chọn. merge: gộp các ô lại trước rồi mới chia (chữ của từng ô lần lượt vào các ô mới) */
+export function splitCells(cells: HTMLTableCellElement[], cols: number, rows: number, merge: boolean): HTMLTableCellElement[] {
+  if (merge && cells.length > 1 && isBlock(cells)) {
+    const texts = cells.filter((x) => (x.textContent ?? '').replace(/[\u200b\s]/g, '') || x.querySelector(FULL_CELL)).map((x) => x.innerHTML);
+    if (!mergeCells(cells)) return [];
+    const out = splitCell(cells[0], cols, rows);
+    if (texts.length > 1) {
+      const block = (h: string) => (/^\s*<(p|ul|ol|table|div|h[1-6])\b/i.test(h) ? h : `<p>${h.replace(/<br>$/, '')}</p>`);
+      const last = out.length - 1; out.forEach((x, i) => { const h = i < last ? texts.slice(i, i + 1) : texts.slice(last); if (h.length) x.innerHTML = h.length > 1 ? h.map(block).join('') : h[0]; });
+    }
+    return out;
+  }
+  return cells.flatMap((c) => splitCell(c, cols, rows));
 }
 /** Phân bố đều: mọi cột rộng bằng nhau, bề rộng bảng không đổi */
 export function distributeCols(t: HTMLTableElement) {
@@ -459,29 +500,76 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', up, true);
 }
-/** kéo nút bốn mũi tên: dời bảng sang trái/phải (thụt bảng, được tràn lề tới mép giấy). Trả về true nếu có dời. */
-export function beginTableMove(t: HTMLTableElement, x0: number, zf: number, o: { onEnd?: (moved: boolean) => void } = {}) {
-  const ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
-  const pb = pageBox(t), tr = t.getBoundingClientRect();
-  const roomL = pb ? Math.max(0, (tr.left - pb.left) / zf) : 1e5;
-  const roomR = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5;
-  const st0 = { ml: t.style.marginLeft, mr: t.style.marginRight };
-  let moved = false;
+/** Đặt bảng vào chỗ (x, y) trên màn hình như Word: bảng hẹp thì chữ chạy bên cạnh, bảng rộng thì xen giữa hai đoạn; chỗ giấy trắng thì đúng độ cao đã thả.
+    Vị trí ghi ở data-tpx, data-fy (twip, tính từ lề và từ đoạn neo) → w:tblpPr khi lưu. */
+export function placeTable(t: HTMLTableElement, x: number, y: number, zf: number) {
+  const box = t.parentElement!, before = t.getBoundingClientRect(), all = (Array.from(box.children) as HTMLElement[]).filter((e) => e !== t && !e.classList.contains('pg-gap') && getComputedStyle(e).position !== 'absolute' && getComputedStyle(e).display !== 'none');
+  const sheets = Array.from(document.querySelectorAll<HTMLElement>('.doc-host:not([hidden]) .sheet')).map((e) => e.getBoundingClientRect()), pageOf = (v: number) => { const i = sheets.findIndex((q) => v < q.bottom); return i < 0 ? sheets.length - 1 : i; };
+  const st = t.style, rects = () => all.map((e) => { const q = e.getBoundingClientRect(); return { e, top: q.top, bottom: q.bottom }; });
+  const old = rects(), wasPage = pageOf(before.top), pg = pageOf(y), page = sheets[pg];
+  // cùng trang: chữ phía sau dồn lên chỗ bảng vừa rời đi rồi mới tính chỗ thả; trang khác: các trang vẫn đứng chỗ cũ
+  let list = old; if (pg === wasPage) { const d = st.display; st.display = 'none'; list = rects(); st.display = d; }
+  const cb = getComputedStyle(box), bq = box.getBoundingClientRect(), cl = bq.left + (parseFloat(cb.paddingLeft) || 0) * zf, cr = bq.right - (parseFloat(cb.paddingRight) || 0) * zf;
+  if (page) x = Math.max(page.left + 2, Math.min(x, page.right - Math.min(before.width, page.width) - 2));
+  const L = (x - cl) / zf, w = before.width / zf, R = (cr - cl) / zf - L - w, side = Math.max(L, R) >= 96;
+  // trả bảng về dạng thường
+  if (t.dataset.push !== undefined) { delete t.dataset.push; delete t.dataset.omt; }
+  for (const k of ['float', 'margin', 'shape-outside']) st.removeProperty(k); for (const k of ['float', 'fx', 'fd', 'fy', 'tpx', 'indb']) delete t.dataset[k];
+  const px = (v: number) => (Math.abs(v) < 0.5 ? '' : `${+((v * 72) / 96).toFixed(2)}pt`), tw = (v: number) => String(Math.round(v * 15));
+  const on = list.filter((q) => pageOf((q.top + Math.min(q.bottom, q.top + 4)) / 2) <= pg), last = on[on.length - 1];
+  const setFloat = (fy: number) => { t.dataset.float = '1'; t.dataset.fx = 'left'; t.dataset.fd = '180,180,0,0'; t.dataset.tpx = tw(L); if (fy > 0.5) t.dataset.fy = tw(fy); };
+  if (side) {
+    const at = on.find((q) => q.bottom > y + 2) ?? last; if (at) box.insertBefore(t, at.e);
+    const fy = at ? Math.max(0, (y - at.top) / zf) : 0, left = R >= L;
+    st.float = left ? 'left' : 'right'; st.marginLeft = left ? px(L) : '9pt'; st.marginRight = left ? '9pt' : px(R); setFloat(fy);
+    if (fy > 0.5) { st.marginTop = px(fy); st.setProperty('shape-outside', `inset(${px(fy)} 0px 0px 0px) margin-box`); }
+    // lề của khối nổi cộng với khoảng cách của đoạn trước: đo lại rồi bù cho đúng chỗ thả
+    const off = at && t.isConnected ? (t.getBoundingClientRect().top - y) / zf : 0; if (at && pg === wasPage && Math.abs(off) > 0.5 && Math.abs(off) < 60 && fy - off > 0) { st.marginTop = px(fy - off); st.setProperty('shape-outside', `inset(${px(fy - off)} 0px 0px 0px) margin-box`); }
+    return;
+  }
+  st.marginLeft = px(L);
+  const next = on.find((q) => (q.top + q.bottom) / 2 > y);
+  // bảng rộng thả giữa danh sách dấu đầu dòng: tách danh sách tại mục gần nhất
+  const ul = on.find((q) => q.e.tagName === 'UL' && q.top < y && q.bottom > y);
+  if (ul) {
+    const li = (Array.from(ul.e.children) as HTMLElement[]).find((c) => { const q = c.getBoundingClientRect(); return (q.top + q.bottom) / 2 > y; });
+    if (li && li !== ul.e.firstElementChild) { const c = ul.e.cloneNode(false) as HTMLElement; c.removeAttribute('id'); while (li.nextSibling) c.appendChild(li.nextSibling); c.prepend(li); ul.e.after(t, c); return; }
+  }
+  if (next) { box.insertBefore(t, next.e); return; }
+  const brk = last && last.e.classList.contains('brk') ? last : null;
+  if (brk) box.insertBefore(t, brk.e); else if (last) last.e.after(t); else box.appendChild(t);
+  if (!t.nextElementSibling) { const p = document.createElement('p'); p.innerHTML = '<br>'; t.after(p); }
+  const end = brk ? list[list.indexOf(brk) - 1] ?? brk : last, fy = end ? (y - end.bottom) / zf : 0;
+  if (fy > 4) { st.marginTop = px(fy); setFloat(fy); t.dataset.fx = 'wide'; }
+}
+/** Nắm ô vuông góc bảng: kéo bảng tới chỗ bất kỳ trong trang (khung nét đứt đi theo chuột, tới mép màn hình thì tài liệu tự cuộn). Bảng nằm trong ô của
+    bảng khác chỉ dời ngang. Esc: bỏ. */
+export function beginTableMove(t: HTMLTableElement, x0: number, y0: number, zf: number, o: { host?: HTMLElement | null; onEnd?: (moved: boolean) => void } = {}) {
+  const tr = t.getBoundingClientRect(), pb = pageBox(t), nested = !!t.parentElement?.closest('td,th'), ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
+  const top0 = rowsOf(t).find((r) => r.getBoundingClientRect().height > 0)?.getBoundingClientRect().top ?? tr.top, host = o.host ?? null;
+  let ghost: HTMLElement | null = null, x = x0, y = y0, timer = 0;
+  const draw = () => { if (ghost) { ghost.style.left = tr.left + x - x0 + 'px'; ghost.style.top = (nested ? top0 : top0 + y - y0) + 'px'; } };
+  const roll = () => { if (!host || nested) return; const h = host.getBoundingClientRect(), d = y < h.top + 28 ? y - h.top - 28 : y > h.bottom - 28 ? y - h.bottom + 28 : 0; if (d) host.scrollTop += Math.max(-24, Math.min(24, d / 2)); };
   const mm = (ev: MouseEvent) => {
-    ev.preventDefault();
-    const dx = Math.max(-roomL, Math.min(roomR, (ev.clientX - x0) / zf));
-    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
-    moved = true;
-    t.style.marginLeft = Math.round((ml0 + dx) * 100) / 100 + 'px';
-    t.style.marginRight = '';
+    ev.preventDefault(); x = ev.clientX; y = ev.clientY;
+    if (!ghost) {
+      if (Math.abs(x - x0) < 3 && Math.abs(y - y0) < 3) return;
+      ghost = document.createElement('div'); ghost.className = 'tt-ghost'; ghost.style.width = tr.width + 'px'; ghost.style.height = Math.min(tr.height, innerHeight) + 'px'; document.body.appendChild(ghost); timer = window.setInterval(roll, 30);
+    }
+    draw();
   };
+  const stop = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); window.removeEventListener('keydown', key, true); clearInterval(timer); ghost?.remove(); };
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && ghost) { ev.preventDefault(); ev.stopPropagation(); stop(); ghost = null; o.onEnd?.(true); } };
   const up = () => {
-    window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true);
-    if (!moved) { t.style.marginLeft = st0.ml; t.style.marginRight = st0.mr; }
-    o.onEnd?.(moved);
+    const go = !!ghost; stop(); if (!go) { o.onEnd?.(false); return; }
+   
+    const keep = host?.scrollTop ?? 0;
+    if (nested) { const room = pb ? [(pb.left - tr.left) / zf, (pb.right - tr.right) / zf] : [-1e5, 1e5]; t.style.marginLeft = Math.round((ml0 + Math.max(room[0], Math.min(room[1], (x - x0) / zf))) * 100) / 100 + 'px'; t.style.marginRight = ''; }
+    else placeTable(t, tr.left + x - x0, top0 + y - y0, zf);
+    if (host) host.scrollTop = keep;
+    o.onEnd?.(true);
   };
-  window.addEventListener('mousemove', mm, true);
-  window.addEventListener('mouseup', up, true);
+  window.addEventListener('mousemove', mm, true); window.addEventListener('mouseup', up, true); window.addEventListener('keydown', key, true);
 }
 
 /* ---------- lớp phủ tương tác ---------- */
@@ -493,6 +581,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
   const anchor = useRef<{ kind: 'row' | 'col'; i: number } | null>(null);
 
   const lastY = useRef(0); // độ cao con trỏ: tay nắm cột đặt theo trang của hàng đang trỏ (lề đối xứng)
+  const lastX = useRef(0);
   const measure = (t: HTMLTableElement): Geo | null => {
     const host = p.host;
     if (!host) return null;
@@ -523,7 +612,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
           const d = rowShift(rowAt(rowsOf(t), e.clientY)) * (r.width / (t.offsetWidth || 1) || 1);
           return e.clientX >= r.left + d - 34 && e.clientX <= r.right + d + 16;
         });
-        lastY.current = e.clientY;
+        lastY.current = e.clientY; lastX.current = e.clientX;
         // xem nhiều trang: bảng vắt qua hai trang (nhiều mảnh) – công cụ theo khung bao không khớp chỗ nào → không hiện
         setG(hit && !(hit.closest('.mp-wrap.on') && hit.getClientRects().length > 1) ? measure(hit) : null);
       });
@@ -553,6 +642,15 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     requestAnimationFrame(() => setG(g.el.isConnected ? measure(g.el) : null));
   };
   const zf = p.zoom / 100;
+  /* chỉ hiện tay nắm ở chỗ có đường kẻ thật: trong lòng ô gộp (hoặc ô cạnh ô đã tách) thì để bấm đặt con trỏ như thường */
+  const hv = (() => {
+    if (drag.current) return null;
+    const { grid, pos } = gridOf(g.el), row = rowsOf(g.el).indexOf(rowAt(rowsOf(g.el), lastY.current)), line = grid[row]; if (!line) return null;
+    const cell = [...new Set(line)].find((c) => { const q = c?.getBoundingClientRect(); return !!q && lastX.current >= q.left && lastX.current <= q.right; });
+    return { grid, row, col: cell ? pos.get(cell)!.c0 : -1 };
+  })();
+  const colEdge = (k: number) => { if (!hv || k === 0 || k === g.cols.length - 1) return true; const l = hv.grid[hv.row]; for (let i = g.lo[k]; i <= g.hi[k]; i++) if (l[i - 1] !== l[i]) return true; return false; };
+  const rowEdge = (k: number) => !hv || hv.col < 0 || k >= hv.grid.length - 1 || hv.grid[k][hv.col] !== hv.grid[k + 1][hv.col];
 
   const startColDrag = (i: number, e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -583,8 +681,8 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     e.preventDefault();
     const t = g.el;
     drag.current = { kind: 'move', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
-    beginTableMove(t, e.clientX, zf, {
-      onEnd: (moved) => { drag.current = null; if (moved) refresh(); else selectTable(t); },
+    beginTableMove(t, e.clientX, e.clientY, zf, {
+      host: p.host, onEnd: (moved) => { drag.current = null; if (moved) refresh(); else selectTable(t); },
     });
   };
   const startSizeDrag = (e: React.MouseEvent) => {
@@ -631,7 +729,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
 
   return (
     <div className="tt-layer">
-      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Chọn cả bảng (kéo sang trái/phải để dời bảng)" onMouseDown={startMove}>
+      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Bấm để chọn cả bảng; giữ và kéo để đưa bảng tới chỗ khác trong trang" onMouseDown={startMove}>
         {/* mũi tên bốn hướng vẽ cân giữa ô 15×15 */}
         <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
           <path d="M6.5 2.2v8.6M2.2 6.5h8.6" stroke="currentColor" strokeWidth="1.1" />
@@ -662,11 +760,11 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
         </div>
       ))}
       {/* kéo đường kẻ hàng (chiều cao tối thiểu của hàng) */}
-      {g.rows.slice(1).map((y, k) => (
+      {g.rows.slice(1).map((y, k) => !rowEdge(k) ? null : (
         <div key={'rr' + k} className="tt-rowresize" style={{ left: g.x + 4, top: y - 3, width: Math.max(0, g.w - 8) }} title="Kéo để đổi chiều cao hàng" onMouseDown={(e) => startRowDrag(k, e)} />
       ))}
       {/* kéo đường kẻ cột và hai cạnh bảng (được tràn ra ngoài lề như Word; giữ Shift: chỉ đổi cột bên trái) */}
-      {g.cols.map((x, k) => (
+      {g.cols.map((x, k) => !colEdge(k) ? null : (
         <div key={'cr' + k} className={'tt-colresize' + (k === 0 ? ' edge-l' : k === g.cols.length - 1 ? ' edge-r' : '')} style={{ left: x - 3, top: g.y, height: g.h }} title={k === 0 ? 'Kéo cạnh trái bảng (được kéo ra ngoài lề)' : k === g.cols.length - 1 ? 'Kéo cạnh phải bảng (được kéo ra ngoài lề)' : 'Kéo để đổi độ rộng cột (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => startColDrag(k, e)} />
       ))}
     </div>

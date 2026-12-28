@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { cellsWithSep, detectCols, detectSep, rowCount, type FitKind, type Sep, type SepKind } from './convert-table';
+import { isBlock } from './TableTools';
 
 export type TextToTableOpts = { sep: Sep; cols: number; fit: FitKind; colCm?: number };
 
@@ -73,6 +74,39 @@ export function TableToTextDialog(p: { table: HTMLTableElement; hasNested: boole
           <label className="chk"><input type="checkbox" checked={nested} disabled={sep.kind !== 'para' || !p.hasNested} onChange={(e) => setNested(e.target.checked)} />Chuyển cả bảng lồng</label>
           {clash > 0 && <div className="err-text" role="alert">{clash} ô có sẵn ký tự này trong nội dung. Nếu sau này chuyển lại thành bảng, các ô đó sẽ bị tách thành nhiều cột.</div>}
         </fieldset>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Tách ô: chọn số cột, số hàng tùy ý cho một ô hoặc các ô đang chọn */
+export function SplitCellsDialog(p: { cells: HTMLTableCellElement[]; onClose: () => void; onOk: (cols: number, rows: number, merge: boolean) => void }) {
+  const one = p.cells.length === 1 ? p.cells[0] : null, block = useMemo(() => !one && isBlock(p.cells), [p.cells, one]);
+  const [init] = useState(() => {
+    if (one) return one.colSpan > 1 || one.rowSpan > 1 ? [one.colSpan, one.rowSpan] : [2, 1]; // ô đã gộp: sẵn số cột, số hàng trước khi gộp
+    const row = new Map<Element, number>(); p.cells.forEach((c) => row.set(c.parentElement!, (row.get(c.parentElement!) ?? 0) + (c.colSpan || 1)));
+    return [Math.max(...row.values()), row.size];
+  });
+  const [merge, setMerge0] = useState(block);
+  const [cols, setCols] = useState(String(block || one ? init[0] : 2)), [rows, setRows] = useState(String(block || one ? init[1] : 1));
+  const setMerge = (v: boolean) => { setMerge0(v); setCols(String(v ? init[0] : 2)); setRows(String(v ? init[1] : 1)); };
+  const C = Math.round(+cols), R = Math.round(+rows), good = C >= 1 && C <= 63 && R >= 1 && R <= 100 && (merge || C * R > 1);
+  const ok = () => { if (good) p.onOk(C, R, merge); };
+  const num = (label: string, v: string, set: (v: string) => void, max: number) => (
+    <label className="row gap">{label}: <input aria-label={label} type="number" min={1} max={max} value={v} autoFocus={label === 'Số cột'} onFocus={(e) => e.currentTarget.select()} style={{ width: 70, marginLeft: 'auto' }} onChange={(e) => set(e.target.value)} /></label>
+  );
+  const pc = Math.min(12, C || 1), pr = Math.min(8, R || 1);
+  return (
+    <Dialog title="Tách ô" onClose={p.onClose} width={320}
+      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" disabled={!good} onClick={ok}>Đồng ý</button></>}>
+      <div className="tbl-dlg" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); ok(); } }}>
+        <fieldset className="radio-col">
+          <legend>{one ? 'Chia ô này thành' : merge ? 'Chia vùng đang chọn thành' : 'Chia mỗi ô đang chọn thành'}</legend>
+          {num('Số cột', cols, setCols, 63)}
+          {num('Số hàng', rows, setRows, 100)}
+        </fieldset>
+        <div className="split-prev" aria-hidden style={{ gridTemplateColumns: `repeat(${pc}, 1fr)`, gridTemplateRows: `repeat(${pr}, 1fr)` }}>{Array.from({ length: pc * pr }, (_, i) => <i key={i} />)}</div>
+        {!one && <label className="chk"><input type="checkbox" checked={merge} disabled={!block} onChange={(e) => setMerge(e.target.checked)} />Gộp các ô trước khi tách</label>}
       </div>
     </Dialog>
   );

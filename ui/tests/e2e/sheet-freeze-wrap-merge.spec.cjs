@@ -44,7 +44,6 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector(`${scroller} td.frz`);
   expect.ok(await page.$eval(`${scroller} td[data-a="A2"]`, (e) => e.classList.contains('frz')), 'A2 thuộc vùng cố định');
   expect.ok(await page.$eval(`${scroller} td[data-a="B5"]`, (e) => e.classList.contains('frz')), 'B5 thuộc cột cố định');
-  expect.ok(await page.$eval(`${scroller} td[data-a="A2"]`, (e) => !!e.querySelector(':scope > i.fz')), 'ô cố định có lớp vẽ viền riêng');
 
   const edges = async () => {
     const r = await page.evaluate((sc) => {
@@ -79,13 +78,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   }
   await page.screenshot({ path: `${out}/sheet-freeze-1.png` });
   // tiêu đề hàng/cột (A, B…, 1, 2…) cũng giữ đường kẻ
-  const thLine = await page.evaluate((sc) => { const th = document.querySelector(`${sc} thead th:nth-child(2)`); return getComputedStyle(th, '::after').borderRightStyle; }, scroller);
-  expect.equal(thLine, 'solid', 'tiêu đề cột có đường kẻ riêng');
+  expect.equal((await page.$eval(`${scroller} thead th:nth-child(4)`, (e) => getComputedStyle(e).borderRightStyle)), 'solid', 'tiêu đề cột có đường kẻ');
   await page.evaluate((sc) => { const s = document.querySelector(sc); s.scrollLeft = 0; s.scrollTop = 0; }, scroller);
   await rbBtn('Cố định ngăn').click();
   await page.locator('.pop-menu button:has-text("Bỏ cố định ngăn")').first().click();
   await page.waitForFunction((sc) => !document.querySelector(`${sc} td.frz`), scroller);
-  expect.ok(!(await page.$(`${scroller} i.fz`)), 'Bỏ cố định ngăn: không còn lớp vẽ viền riêng');
 
   step('S29 – gõ một từ dài liền vào B8 rồi bật Xuống dòng: chữ ngắt thành nhiều dòng, hàng tự giãn, không còn dấu …');
   await tab('Trang đầu');

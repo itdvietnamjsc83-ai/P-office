@@ -1,3 +1,4 @@
+import { SYM_FONTS, symMap } from './dingbats';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { useMenu } from './Menu';
@@ -195,8 +196,15 @@ const SYMBOL_SETS: Record<string, string> = {
   'Tiền tệ': '₫$€£¥¢₩₹₽₺₿',
   'Hy Lạp': 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψω',
   'Hình và đánh dấu': '■□▪▫▲△▼▽◆◇○●◎★☆♠♣♥♦✓✔✗✘☐☑☒►◄',
+  'Hoa văn trang bìa': '🙞🙟🙜🙝🙚🙛🙘🙙🙖🙗🙔🙕🙒🙓🙐🙑🙠🙡🙢🙣🙤🙥🙦🙧🙨🙩🙪🙫🙬🙭🙮🙯❦❧☙❖✤✥✦✧❈❉❊❋✿❀❁❂❃❇❄❅❆✻✼✽✾🏵🎔⁂⁜※',
+  'Ngôi sao': '★☆✪✫✬✭✮✯✰✡✶✷✸✹✺🟀🟁🟂🟃🟄🟅🟆🟇🟈🟉🟊🟋🟌🟍🟎🟏🟐🟑🟒🟓🟔',
+  'Mũi tên đậm': '➙➛➜➝➞➟➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯➱➲➳➵➸➺➻➼➽➾⬅⬆⬇⬈⬉⬊⬋⬌⬍🡐🡒🡑🡓🡘🡙🢀🢂🢁🢃🢠🢡🢢🢣⮐⮑⮒⮓⮨⮩⮪⮫',
+  'Số trong vòng tròn': '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉➊➋➌➍➎➏➐➑➒➓⓿',
+  'Văn phòng, liên hệ': '☎☏✆🕿🖂🖃✉✍✎✏✐✒🖊🖋🖌🖍✂✁📎🖇🗀🗁🗂🗃🗄🗎🗏🗐🗋🗌🗍🗑🖫🖬🖨🖩🖥🖮🖰🖳🕮🗓🗒⌨⌂⌛⌚🔒🔓☞☜☝☟🖎🖐🖒🖓🖘🖙',
   'Chỉ số, phân số': '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉½⅓⅔¼¾⅛',
 };
+/** nhóm lấy theo mã của phông ký hiệu Office: chèn vào Writer thì giữ đúng phông + mã, mở bằng Word ra đúng hình của phông đó */
+const FONT_SETS = SYM_FONTS.map((f) => ({ font: f as string, chars: Array.from(symMap(f)!.entries()) }));
 const SPECIALS: [string, string, string][] = [
   ['—', 'Gạch ngang dài', 'Ctrl+Alt+Num -'],
   ['–', 'Gạch ngang ngắn', 'Ctrl+Num -'],
@@ -214,17 +222,19 @@ const SPECIALS: [string, string, string][] = [
   ['”', 'Ngoặc kép đóng', ''],
 ];
 
-export function SymbolDialog(props: { onInsert: (ch: string) => void; onClose: () => void }) {
+export function SymbolDialog(props: { onInsert: (ch: string, sym?: { font: string; code: number }) => void; onClose: () => void }) {
   const [tab, setTab] = useState<'sym' | 'spec'>('sym');
   const [set, setSet] = useState('Thường dùng');
   const [cur, setCur] = useState('©');
   const [code, setCode] = useState('');
-  const chars = Array.from(SYMBOL_SETS[set]);
+  const [fcode, setFcode] = useState(0); // mã trong phông ký hiệu (nhóm theo phông), 0 = ký tự Unicode thường
+  const fset = FONT_SETS.find((f) => f.font === set), chars: [string, number][] = fset ? fset.chars.map(([c, ch]) => [ch, c]) : Array.from(SYMBOL_SETS[set]).map((c) => [c, 0]);
+  const put = (c: string, k: number) => props.onInsert(c, fset && k ? { font: fset.font, code: k } : undefined);
   const hex = (c: string) => c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
   const fromCode = (v: string) => {
     setCode(v);
     const n = parseInt(v, 16);
-    if (!isNaN(n) && n > 31 && n < 0x10ffff) setCur(String.fromCodePoint(n));
+    if (!isNaN(n) && n > 31 && n < 0x10ffff) setFcode(0), setCur(String.fromCodePoint(n));
   };
   return (
     <Dialog
@@ -236,7 +246,7 @@ export function SymbolDialog(props: { onInsert: (ch: string) => void; onClose: (
           <button className="btn" onClick={props.onClose}>
             Đóng
           </button>
-          <button className="btn primary" onClick={() => props.onInsert(cur)}>
+          <button className="btn primary" onClick={() => put(cur, tab === 'sym' ? fcode : 0)}>
             Chèn
           </button>
         </>
@@ -254,27 +264,29 @@ export function SymbolDialog(props: { onInsert: (ch: string) => void; onClose: (
         <>
           <label className="field">
             Nhóm ký hiệu
-            <select value={set} onChange={(e) => setSet(e.target.value)}>
+            <select value={set} onChange={(e) => { setSet(e.target.value); setFcode(0); setCode(''); }}>
               {Object.keys(SYMBOL_SETS).map((k) => (
                 <option key={k}>{k}</option>
               ))}
+              <optgroup label="Phông ký hiệu">{FONT_SETS.map((f) => <option key={f.font}>{f.font}</option>)}</optgroup>
             </select>
           </label>
           <div className="sym-grid">
-            {chars.map((c, i) => (
+            {chars.map(([c, k], i) => (
               <button
                 key={i}
-                className={c === cur ? 'on' : ''}
-                onClick={() => setCur(c)}
-                onDoubleClick={() => props.onInsert(c)}
-                title={`U+${hex(c)}`}
+                className={c === cur && k === fcode ? 'on' : ''}
+                style={k ? { fontFamily: `"${set}"` } : undefined}
+                onClick={() => { setCur(c); setFcode(k); setCode(''); }}
+                onDoubleClick={() => put(c, k)}
+                title={k ? `${set}: ${k}` : `U+${hex(c)}`}
               >
                 {c}
               </button>
             ))}
           </div>
           <div className="sym-info">
-            <span className="sym-big">{cur}</span>
+            <span className="sym-big" style={fcode ? { fontFamily: `"${set}"` } : undefined}>{cur}</span>
             <label className="field inline">
               Mã ký tự (Unicode hex)
               <input value={code || hex(cur)} onChange={(e) => fromCode(e.target.value)} style={{ width: 90 }} />

@@ -41,13 +41,12 @@ function pieces(q: Box, masks: Box[]): Box[] {
 }
 const boxOf = (e: Element): Box => { const q = e.getBoundingClientRect(); return { l: q.left, t: q.top, r: q.right, b: q.bottom }; };
 
-let seq = 0;
 /** Gắn lớp vẽ vào vùng cuộn. near: các khối cấp cao quanh khoảng đang xem. Trả về hàm vẽ lại (gọi sau mỗi lần dàn trang) và hàm gỡ */
 export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: number, y1: number) => ArrayLike<Element>) {
-  const id = 'po-dots' + ++seq, NS = 'http://www.w3.org/2000/svg';
+  const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'grid-lines'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.innerHTML = `<defs><pattern id="${id}" width="2" height="2" patternUnits="userSpaceOnUse"><path d="M0 0h1v1H0zM1 1h1v1H1z"/></pattern></defs><g><path fill="url(#${id})"/></g>`;
+  svg.innerHTML = '<g><path fill="none" stroke="#000" stroke-width="1" stroke-dasharray="1 1"/></g>';
   const g = svg.querySelector('g')!, path = g.querySelector('path')!;
   host.appendChild(svg);
   let raf = 0, prev = '', at = 0;
@@ -113,8 +112,10 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
     const ox = n(hb.left), oy = n(hb.top); let d = '';
     // tọa độ theo góc vùng cuộn, tính bằng điểm ảnh màn hình; cộng chỗ cuộn hiện tại
     const sx = host.scrollLeft, sy = host.scrollTop, px = Math.round(sx * u), py = Math.round(sy * u);
-    for (const [y, l] of hs) for (const [a, b] of l) d += `M${a - ox + px} ${y - oy + py}h${b - a + 1}v1h${a - b - 1}z`;
-    for (const [x, l] of settle(V, tol)) for (const [a, b] of l) d += `M${x - ox + px} ${a - oy + py}v${b - a + 1}h1v${a - b - 1}z`;
+    // nét đứt một chấm, một hở; bắt đầu ở tọa độ chẵn để các đoạn nối nhau không lệch nhịp
+    const ev = (v: number) => v + (v & 1);
+    for (const [y, l] of hs) for (const [a, b] of l) d += `M${ev(a - ox + px)} ${y - oy + py + 0.5}H${b - ox + px + 1}`;
+    for (const [x, l] of settle(V, tol)) for (const [a, b] of l) d += `M${x - ox + px + 0.5} ${ev(a - oy + py)}V${b - oy + py + 1}`;
     const left = (ox - px) / u - hb.left + sx - host.clientLeft, top = (oy - py) / u - hb.top + sy - host.clientTop;
     const now = d && `${left.toFixed(3)}|${top.toFixed(3)}|${u}|${d}`;
     if (now === prev) return;

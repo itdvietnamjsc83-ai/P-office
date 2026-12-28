@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ColorField } from '../../shell/colors';
 import { Dialog } from '../../shell/ui';
 import { cssLenPt } from './docx-common';
 import { colCount, gridWidths, rowsOf, cellAt, colIndex } from './TableTools';
@@ -123,8 +124,6 @@ const MargFields = (p: { m: Marg; set: (m: Marg) => void; disabled?: boolean }) 
   </div>
 );
 
-export type BorderSetting = 'none' | 'box' | 'all' | 'grid';
-export type BorderSpec = { setting: BorderSetting; style: 'solid' | 'dashed' | 'dotted' | 'double'; color: string; width: number; scope: 'table' | 'cell'; fill: string | null };
 
 export function TablePropsDialog(p: {
   table: HTMLTableElement; cells: HTMLTableCellElement[]; tab?: TPTab;
@@ -168,7 +167,7 @@ export function TablePropsDialog(p: {
     // chỉ ghi lại vị trí khi có đổi: bấm OK mà không sửa gì thì bảng của tệp giữ nguyên (lề bảng nổi, độ lệch dọc, tblInd)
     const posOf = (v: TblV) => JSON.stringify([v.align, v.ind, v.around, v.pos, v.dist]);
     if (posOf(tv) !== posOf(tv0)) {
-    st.float = '';
+    st.float = ''; st.removeProperty('shape-outside'); delete t.dataset.tpx; delete t.dataset.fy;
     if (tv.align === 'center') { st.marginLeft = 'auto'; st.marginRight = 'auto'; }
     else if (tv.align === 'right') { st.marginLeft = 'auto'; st.marginRight = ''; }
     else { st.marginLeft = tv.ind ? `${r2(tv.ind * PT_CM)}pt` : ''; st.marginRight = ''; }
@@ -366,68 +365,4 @@ function SubCellOpt(p: { init: { same: boolean; m: Marg; wrap: boolean }; tableM
     </fieldset>
     <fieldset><legend>Tùy chọn</legend><label className="chk"><input type="checkbox" checked={o.wrap} onChange={(e) => up({ wrap: e.target.checked })} />Ngắt dòng chữ trong ô</label></fieldset>
   </>);
-}
-
-/* ---------- Viền và tô bóng (bảng/ô) ---------- */
-export function TableBorderDialog(p: { hasCellSel: boolean; init?: Partial<BorderSpec>; onClose: () => void; onApply: (b: BorderSpec) => void }) {
-  const [b, setB] = useState<BorderSpec>({ setting: 'all', style: 'solid', color: '#000000', width: 0.5, scope: p.hasCellSel ? 'cell' : 'table', fill: null, ...p.init });
-  const set = (o: Partial<BorderSpec>) => setB((x) => ({ ...x, ...o }));
-  const SET: [BorderSetting, string][] = [['none', 'Không viền'], ['box', 'Khung ngoài'], ['all', 'Tất cả'], ['grid', 'Lưới (khung đậm)']];
-  return (
-    <Dialog title="Viền và tô bóng" width={420} onClose={p.onClose} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(b)}>OK</button></>}>
-      <div className="tp-bd">
-        <div className="tp-bd-set" role="radiogroup" aria-label="Thiết đặt">
-          {SET.map(([k, l]) => (
-            <button key={k} type="button" role="radio" aria-checked={b.setting === k} className={b.setting === k ? 'on' : ''} onClick={() => set({ setting: k })}>
-              <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="4" y="4" width="22" height="22" fill="#fff" stroke={k === 'none' ? '#cbd5e1' : '#1e293b'} strokeWidth={k === 'grid' ? 2.2 : 1} strokeDasharray={k === 'none' ? '2 2' : undefined} />{(k === 'all' || k === 'grid') && <path d="M15 4V26M4 15H26" stroke="#1e293b" />}{(k === 'none' || k === 'box') && <path d="M15 4V26M4 15H26" stroke="#cbd5e1" strokeDasharray="2 2" />}</svg>
-              <span>{l}</span>
-            </button>
-          ))}
-        </div>
-        <div className="form-grid">
-          <label className="field">Kiểu nét<select value={b.style} onChange={(e) => set({ style: e.target.value as BorderSpec['style'] })}><option value="solid">Nét liền</option><option value="dashed">Nét gạch</option><option value="dotted">Nét chấm</option><option value="double">Nét đôi</option></select></label>
-          <label className="field">Độ dày<select value={b.width} onChange={(e) => set({ width: +e.target.value })}>{[0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((w) => <option key={w} value={w}>{fmt(w)} pt</option>)}</select></label>
-          <label className="field">Màu nét<input type="color" value={b.color} onChange={(e) => set({ color: e.target.value })} /></label>
-          <label className="field">Áp dụng cho<select value={b.scope} onChange={(e) => set({ scope: e.target.value as 'table' | 'cell' })}><option value="table">Bảng</option><option value="cell">Ô đang chọn</option></select></label>
-          <label className="field">Tô nền
-            <span className="tp-line"><label className="chk"><input type="checkbox" checked={b.fill !== null} onChange={(e) => set({ fill: e.target.checked ? '#ffff00' : null })} />Có tô</label>
-              <input type="color" disabled={b.fill === null} value={b.fill ?? '#ffffff'} onChange={(e) => set({ fill: e.target.value })} aria-label="Màu tô nền" /></span>
-          </label>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-/** áp viền/tô cho bảng hoặc các ô theo hộp Viền và tô bóng */
-export function applyTableBorders(t: HTMLTableElement, cellsSel: HTMLTableCellElement[], b: BorderSpec) {
-  const rows = rowsOf(t);
-  const all = rows.flatMap((r) => Array.from(r.cells));
-  const target = b.scope === 'table' || !cellsSel.length ? all : cellsSel;
-  // khung của vùng: theo lưới logic (có colSpan/rowSpan)
-  const box = new Map<HTMLTableCellElement, { r0: number; r1: number; c0: number; c1: number }>();
-  rows.forEach((r, ri) => Array.from(r.cells).forEach((c) => { const c0 = colIndex(c); box.set(c, { r0: ri, r1: ri + (c.rowSpan || 1) - 1, c0, c1: c0 + (c.colSpan || 1) - 1 }); }));
-  const bs = target.map((c) => box.get(c)!).filter(Boolean);
-  const R0 = Math.min(...bs.map((x) => x.r0)), R1 = Math.max(...bs.map((x) => x.r1)), C0 = Math.min(...bs.map((x) => x.c0)), C1 = Math.max(...bs.map((x) => x.c1));
-  const w = b.style === 'double' ? Math.max(b.width, 1.5) : b.width;
-  const line = `${w}pt ${b.style} ${b.color}`;
-  const outer = b.setting === 'grid' ? `${Math.max(w, 1.5)}pt ${b.style} ${b.color}` : line;
-  const neighbour = (c: HTMLTableCellElement, sd: 'top' | 'bottom' | 'left' | 'right') => {
-    const x = box.get(c)!;
-    const out: HTMLTableCellElement[] = [];
-    if (sd === 'top' || sd === 'bottom') { const ri = sd === 'top' ? x.r0 - 1 : x.r1 + 1; const r = rows[ri]; if (r) for (let k = x.c0; k <= x.c1; k++) { const n = cellAt(r, k); if (n && !out.includes(n)) out.push(n); } }
-    return out;
-  };
-  for (const c of target) {
-    const x = box.get(c); if (!x) continue;
-    const o = { top: x.r0 === R0, bottom: x.r1 === R1, left: x.c0 === C0, right: x.c1 === C1 };
-    for (const sd of ['top', 'bottom', 'left', 'right'] as const) {
-      const v = b.setting === 'none' ? 'none' : o[sd] ? outer : b.setting === 'box' ? 'none' : line;
-      c.style.setProperty('border-' + sd, v);
-      // bảng gộp viền: bỏ viền thì bỏ luôn cạnh đối diện của ô kề ngoài vùng (không thì nét của ô kề vẫn hiện)
-      if (v === 'none' && !o[sd]) neighbour(c, sd).forEach((n) => { if (!target.includes(n)) n.style.setProperty('border-' + ({ top: 'bottom', bottom: 'top' } as const)[sd as 'top' | 'bottom'], 'none'); });
-    }
-    if (b.fill) c.style.backgroundColor = b.fill; else if (b.fill === null && c.style.backgroundColor && b.scope === 'table') { /* giữ nền sẵn có khi không chọn tô */ }
-  }
-  if (b.scope === 'table') t.removeAttribute('data-nb');
 }
