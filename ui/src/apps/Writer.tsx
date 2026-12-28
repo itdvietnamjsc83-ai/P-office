@@ -55,7 +55,7 @@ import { askPassword, useFileProt } from '../shell/FileProtUi';
 import { checkModify } from '../shell/fileprot';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
-import type { DocxModel, FnOpts } from './writer/docx-common';
+import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, type ObjCtx } from './writer/obj-borders';
 import { HI_ZOOM, colZoomCss, hiZoomCss,
@@ -74,7 +74,7 @@ import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, fontVMetrics, lhCss, vmetricVars, fontTouched } from './writer/lineh';
 import { brkBorder } from './writer/pgborders';
 import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
-import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
+import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, setHfStyle, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
 import { DocHistory, cloneAway } from './writer/history';
 import { busyThen } from './writer/busy';
@@ -165,7 +165,6 @@ const DOC_TITLE = 'Kế hoạch triển khai P.OFFICE';
 type Comment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
 type View = 'print' | 'web' | 'read' | 'outline' | 'draft';
 type Slots = [string, string, string];
-type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
 type HFAll = { def: HF; first: HF; even: HF };
 type Variant = keyof HFAll;
 type Rev = { el: HTMLElement; /** các dấu của một thay đổi (chữ và dấu đoạn liền nhau) */ items: RevItem[]; root: HTMLElement; id: string; kind: 'ins' | 'del' | 'fmt' | 'cmt'; author: string; time: string; text: string };
@@ -287,7 +286,7 @@ const FTR_PRESETS: { name: string; s: Slots; st: HF['fs']; ic: Parameters<typeof
 ];
 
 /** Mẫu đầu/chân trang người dùng tự thiết kế (lưu trên máy) */
-type HfTpl = { name: string; part: 'hdr' | 'ftr'; s: Slots; st: HF['hs'] };
+type HfTpl = { name: string; part: 'hdr' | 'ftr'; s: Slots; st: HF['hs']; x?: HfDeco };
 /** Các khối cấp cao nằm quanh khoảng dọc y0–y1 (tọa độ màn hình): khối xếp từ trên xuống nên dò nhị phân, không đo cả nghìn khối mỗi lần gõ.
     Chừa biên 40 khối mỗi đầu cho khối nổi hoặc kéo lên chồng khối trước; khối ẩn không có vị trí thì lấy khối hiện kế tiếp. */
 const childrenNear = (ed: HTMLElement, y0: number, y1: number): HTMLElement[] => {
@@ -4282,7 +4281,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** Section đang làm việc: đang sửa đầu/chân trang thì section của trang đó, không thì section ở con trỏ */
   const curSec = () => (hfEdit ? secOfPage(hfEdit.k) : secOfPage(Math.max(0, curPage - 1)));
-  const applyHfPreset = (part: HfPart, sl: Slots, st: HF['hs']) => () => {
+  /** dải màu của mẫu lấy màu bộ màu đang dùng, ghi thẳng vào tệp để máy khác mở ra cũng thấy đúng màu đó */
+  const bandDeco = (st: HF['hs']): HfDeco | undefined => (st === 'band' ? { fill: pal.c[0], ink: '#FFFFFF' } : undefined);
+  const applyHfPreset = (part: HfPart, sl: Slots, st: HF['hs'], x = bandDeco(st)) => () => {
     const sec = curSec();
     const targets: Variant[] = hfEdit ? [variantOf(hfEdit.k)] : ['def', 'even'];
     const bySrc = new Map<number, number[]>();
@@ -4292,7 +4293,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     bySrc.forEach((slots, j) => updateSec(j, (d) => {
       targets.forEach((t) => {
         slots.forEach((x) => (d.hf[t][part][x] = sl[x]));
-        if (j === stSrc) { if (part === 'hdr') d.hf[t].hs = st; else d.hf[t].fs = st; }
+        if (j === stSrc) setHfStyle(d.hf[t], part, st, x);
       });
       return d;
     }));
@@ -4352,7 +4353,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         d.link[pp][x] = on;
       });
       // bỏ liên kết cả phần → giữ luôn kiểu trình bày đang hiện
-      (['hdr', 'ftr'] as const).forEach((pp) => { if (!on && cells.some(([q]) => q === pp)) (['def', 'first', 'even'] as Variant[]).forEach((v) => { if (pp === 'hdr') d.hf[v].hs = eff[v].hs; else d.hf[v].fs = eff[v].fs; }); });
+      (['hdr', 'ftr'] as const).forEach((pp) => { if (!on && cells.some(([q]) => q === pp)) (['def', 'first', 'even'] as Variant[]).forEach((v) => setHfStyle(d.hf[v], pp, pp === 'hdr' ? eff[v].hs : eff[v].fs, pp === 'hdr' ? eff[v].hx : eff[v].fx)); });
       return d;
     });
   };
@@ -4365,7 +4366,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const setPartStyle = (part: HfPart, st: HF['hs']) => {
     const sec = curSec();
     const targets: Variant[] = hfEdit ? [variantOf(hfEdit.k)] : ['def', 'first', 'even'];
-    updateSec(styleSrcOf(secs, sec, part), (d) => { targets.forEach((t) => { if (part === 'hdr') d.hf[t].hs = st; else d.hf[t].fs = st; }); return d; });
+    updateSec(styleSrcOf(secs, sec, part), (d) => { targets.forEach((t) => setHfStyle(d.hf[t], part, st, bandDeco(st))); return d; });
   };
   /** Lưu đầu/chân trang đang hiện (đã thiết kế) thành mẫu của tôi – dùng lại cho tài liệu khác */
   const saveHfTpl = async (part: HfPart) => {
@@ -4378,7 +4379,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     let name = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} của tôi ${hfTpls.filter((t) => t.part === part).length + 1}`;
     const ok = await askChoice(<label className="field">Tên mẫu<input defaultValue={name} autoFocus onChange={(e) => (name = e.target.value)} style={{ width: 300 }} /></label>, [{ id: 'ok', label: 'Lưu mẫu', primary: true }, { id: 'cancel', label: 'Hủy' }], `Lưu ${part === 'hdr' ? 'đầu trang' : 'chân trang'} thành mẫu`);
     if (ok !== 'ok' || !name.trim()) return;
-    const next = [...hfTpls.filter((t) => !(t.part === part && t.name === name.trim())), { name: name.trim(), part, s: slots, st: part === 'hdr' ? h.hs : h.fs }];
+    const next = [...hfTpls.filter((t) => !(t.part === part && t.name === name.trim())), { name: name.trim(), part, s: slots, st: part === 'hdr' ? h.hs : h.fs, x: part === 'hdr' ? h.hx : h.fx }];
     setHfTpls(next); saveHfTpls(next);
     notify(`Đã lưu mẫu "${name.trim()}". Mẫu nằm ở mục "Mẫu của tôi" trong menu ${part === 'hdr' ? 'Đầu trang' : 'Chân trang'}.`);
   };
@@ -4388,7 +4389,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const mine = hfTpls.filter((t) => t.part === part);
     return [
       ...(part === 'hdr' ? HDR_PRESETS : FTR_PRESETS).map((p) => ({ label: p.name, icon: hfIcon(part, p.ic), onClick: applyHfPreset(part, p.s, p.st) })),
-      ...(mine.length ? [{ header: true, label: 'Mẫu của tôi' } as MenuItem, ...mine.map((t) => ({ label: t.name, icon: hfIcon(part, t.st === 'band' ? 'band' : t.st === 'line' ? 'right-rule' : 'three'), onClick: applyHfPreset(part, t.s, t.st) }))] : []),
+      ...(mine.length ? [{ header: true, label: 'Mẫu của tôi' } as MenuItem, ...mine.map((t) => ({ label: t.name, icon: hfIcon(part, t.st === 'band' ? 'band' : t.st === 'line' ? 'right-rule' : 'three'), onClick: applyHfPreset(part, t.s, t.st, t.x ?? bandDeco(t.st)) }))] : []),
       { sep: true },
       { label: `Lưu ${part === 'hdr' ? 'đầu trang' : 'chân trang'} đang có thành mẫu…`, icon: lucideMenuIcon(Star), onClick: () => void saveHfTpl(part) },
       ...(mine.length ? [{ label: 'Xóa mẫu của tôi…', icon: lucideMenuIcon(Trash2), onClick: async () => {
@@ -6549,7 +6550,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return (
       <div
         className={`hf ${part} st-${st}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
-        style={{ ...(part === 'hdr' ? { top: pgPx(k).hd } : { bottom: pgPx(k).fd }), ...(mirror && pageNo(k) % 2 === 0 ? { left: pgPx(k).mr, right: pgPx(k).ml } : { left: pgPx(k).ml, right: pgPx(k).mr }), ['--bandc' as string]: pal.c[0] }}
+        style={{ ...(part === 'hdr' ? { top: pgPx(k).hd } : { bottom: pgPx(k).fd }), ...(mirror && pageNo(k) % 2 === 0 ? { left: pgPx(k).mr, right: pgPx(k).ml } : { left: pgPx(k).ml, right: pgPx(k).mr }), ['--bandc' as string]: pal.c[0], ...hfDecoCss(part === 'hdr' ? data.hx : data.fx, part === 'hdr') }}
         onDoubleClick={(e) => { if (editing) return; hfAt.current = { x: e.clientX, y: e.clientY }; setHfEdit({ k, part }); }}
         title={hfEdit ? undefined : 'Nhấp đúp để sửa ' + (part === 'hdr' ? 'đầu trang' : 'chân trang')}
       >

@@ -35,7 +35,7 @@ import { patchTheme } from './design-apply';
 import { themeXml } from '../sheet/theme';
 import { captionsOf, xrefDest, xrefInstr, type XrefWhat } from './xref';
 import {
-  type DocxModel, type HF, type Rel, type Slots,
+  type DocxModel, type HF, type HfDeco, inkOn, type Rel, type Slots,
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
@@ -1101,7 +1101,7 @@ function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[
 /** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
     Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
 export const HF_OWN_RSID = '00B0FF1C';
-function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = ''): string {
+function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = '', deco?: HfDeco): string {
   const title = c.m.title ?? 'Tài liệu';
   const saved = { rels: c.rels, nextRel: c.nextRel };
   const own: Rel[] = [];
@@ -1109,13 +1109,15 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   let body: string;
   const pStyle = `<w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>`;
   const bdrSide = isHeader ? 'bottom' : 'top';
-  const shd = style === 'band' ? '<w:shd w:val="clear" w:color="auto" w:fill="E7E6E6"/>' : '';
+  const shd = style === 'band' || deco?.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${(deco?.fill ?? '#E7E6E6').slice(1).toUpperCase()}"/>` : '';
+  const line = style === 'line' || !!deco?.bd, bdAttr = (sp: number) => (deco?.bd ? `w:val="${deco.bd[0]}" w:sz="${deco.bd[1]}" w:space="${sp ? deco.bd[2] : 0}" w:color="${deco.bd[3].slice(1).toUpperCase()}"` : `w:val="single" w:sz="6" w:space="${sp}" w:color="auto"`);
+  const ink = deco?.fill && deco.ink && deco.ink !== inkOn(deco.fill) ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
   try {
-    const cells = slots.map((sl) => slotLines(c, sl, title));
+    const cells = slots.map((sl) => slotLines(c, sl, title, ink));
     if (cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl))) {
-      const bdr = style === 'line' ? `<w:pBdr><w:${bdrSide} w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>` : '';
+      const bdr = line ? `<w:pBdr><w:${bdrSide} ${bdAttr(1)}/></w:pBdr>` : '';
       const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(c.textWidthTw / 2)}"/><w:tab w:val="right" w:pos="${c.textWidthTw}"/></w:tabs>`;
-      body = `<w:p><w:pPr>${pStyle}${tabs}${bdr}${shd}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
+      body = `<w:p><w:pPr>${pStyle}${bdr}${shd}${tabs}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
     } else {
       const used = cells.map((l) => l.some(Boolean));
       // độ rộng cột: ô trống hẹp lại để ô có nội dung đủ chỗ
@@ -1124,7 +1126,7 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
       const ws = wts.map((x) => Math.round((c.textWidthTw * x) / sum));
       const JC = ['left', 'center', 'right'];
       const none = '<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/>';
-      const tblB = style === 'line' ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} w:val="single" w:sz="6" w:space="0" w:color="auto"/>`) : none;
+      const tblB = line ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} ${bdAttr(0)}/>`) : none;
       const tc = (i: number) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/>${shd}<w:vAlign w:val="${isHeader ? 'bottom' : 'top'}"/></w:tcPr>${cells[i].map((ln) => `<w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${JC[i]}"/></w:pPr>${ln}</w:p>`).join('')}</w:tc>`;
       body = `<w:tbl><w:tblPr><w:tblW w:w="${c.textWidthTw}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${tblB}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr>${[0, 1, 2].map(tc).join('')}</w:tr></w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
     }
@@ -1451,7 +1453,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
       if (rid) { refs += `<w:${tag} w:type="${T}" r:id="${rid}"/>`; live[id] = keys[id]; continue; }
       const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
       const name = hfName(part);
-      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name);
+      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name, part === 'hdr' ? h.hx : h.fx);
       refs += `<w:${tag} w:type="${T}" r:id="${addRel(c, REL(part === 'hdr' ? 'header' : 'footer'), name)}"/>`;
       live[id] = keys[id];
     }

@@ -5,24 +5,84 @@
     "copyright": "© 2026 ITD Viet Nam",
     "fileAssociations": [
       {
-        "ext": ["docx"],
+        "ext": [
+          "docx"
+        ],
         "name": "Word Document",
         "description": "Word Document (P.Office Writer)",
         "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "role": "Editor"
       },
       {
-        "ext": ["xlsx"],
+        "ext": [
+          "docm"
+        ],
+        "name": "Word Document Macro-Enabled",
+        "description": "Word Document Macro-Enabled (P.Office Writer)",
+        "mimeType": "application/vnd.ms-word.document.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "doc"
+        ],
+        "name": "Word Document 97-2003",
+        "description": "Word Document 97-2003 (P.Office Writer)",
+        "mimeType": "application/msword",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xlsx"
+        ],
         "name": "Excel Workbook",
         "description": "Excel Workbook (P.Office Sheet)",
         "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "role": "Editor"
       },
       {
-        "ext": ["pptx"],
+        "ext": [
+          "xlsm"
+        ],
+        "name": "Excel Workbook Macro-Enabled",
+        "description": "Excel Workbook Macro-Enabled (P.Office Sheet)",
+        "mimeType": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xls"
+        ],
+        "name": "Excel Workbook 97-2003",
+        "description": "Excel Workbook 97-2003 (P.Office Sheet)",
+        "mimeType": "application/vnd.ms-excel",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptx"
+        ],
         "name": "PowerPoint Presentation",
         "description": "PowerPoint Presentation (P.Office Slide)",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptm"
+        ],
+        "name": "PowerPoint Presentation Macro-Enabled",
+        "description": "PowerPoint Presentation Macro-Enabled (P.Office Slide)",
+        "mimeType": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "ppt"
+        ],
+        "name": "PowerPoint Presentation 97-2003",
+        "description": "PowerPoint Presentation 97-2003 (P.Office Slide)",
+        "mimeType": "application/vnd.ms-powerpoint",
         "role": "Editor"
       }
     ]

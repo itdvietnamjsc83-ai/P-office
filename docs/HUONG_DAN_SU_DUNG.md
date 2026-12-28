@@ -40,7 +40,7 @@ Bộ cài do người phụ trách trong đơn vị gửi cho bạn.
 - P.Office tự kiểm tra lại giấy phép mỗi ngày khi có mạng. Không có mạng vẫn dùng được tối đa 14 ngày.
 - Khi kích hoạt, P.Office chỉ gửi tên máy và mã thiết bị, không gửi nội dung hay tên tệp.
 
-Sau khi cài, các tệp `.docx`, `.xlsx`, `.pptx` có thêm lựa chọn **Mở bằng › P.Office**. Muốn bấm đúp luôn mở bằng P.Office, đặt P.Office làm ứng dụng mặc định cho từng đuôi tệp trong Finder (Lấy thông tin › Mở bằng › Thay đổi tất cả) hoặc Windows (Cài đặt › Ứng dụng › Ứng dụng mặc định).
+Sau khi cài, các tệp `.docx`, `.xlsx`, `.pptx` và tệp kiểu cũ `.doc`, `.xls`, `.ppt` (từ bản 1.0.30) có thêm lựa chọn **Mở bằng › P.Office**. Muốn bấm đúp luôn mở bằng P.Office, đặt P.Office làm ứng dụng mặc định cho từng đuôi tệp trong Finder (Lấy thông tin › Mở bằng › Thay đổi tất cả) hoặc Windows (Cài đặt › Ứng dụng › Ứng dụng mặc định).
 
 ## 2. P.Office Center
 
@@ -80,6 +80,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 - Từ bản 1.0.3: **Chèn › Bảng › Chuyển văn bản thành bảng** (và Bố cục bảng › Chuyển thành văn bản), **Vẽ bảng** bằng bút, **Chèn › Phương trình**; **Thư tín** – Trộn thư từ tệp XLSX/CSV; **Tham chiếu › Chèn trích dẫn**, Quản lý nguồn, **Tài liệu tham khảo**; **Xem lại › So sánh** hai phiên bản hoặc Kết hợp bản rà soát; **Xem › Xem song song**; **Xem lại › Chặn tác giả**.
 - Từ bản 1.0.4: mở tệp Word giữ đúng **hình vẽ, đường kẻ, hộp văn bản** (đường kẻ dưới Quốc hiệu, Tiêu ngữ) và **phông gốc** của tệp; **xem nhiều trang cạnh nhau** khi màn hình rộng hoặc thu nhỏ (**Xem › Thu phóng › Một trang / Nhiều trang**); **bảng dài qua trang** ngắt theo dòng trong hàng, hàng tiêu đề chỉ lặp khi bật **Lặp lại hàng tiêu đề** như Word; **kéo cạnh, đường kẻ cột/hàng bảng** (kéo tràn ra ngoài lề được) và kéo dấu cột trên **thước**; thước có dấu thụt đầu dòng/thụt treo/thụt trái phải; hộp thoại kéo đi được; Thiết lập trang chọn đơn vị mm/cm; in chữ màu thành đen khi máy in đặt mực đen; tài liệu vài trăm trang gõ, đổi phông, Thay tất cả nhanh như Word.
 - Từ bản 1.0.5: tài liệu có **trang ngang xen trang dọc** (mỗi section một khổ giấy, hướng, lề – như phụ lục bảng rộng) hiện, chia trang, in/xuất PDF đúng khổ từng trang như Word; chữ và bảng của trang ngang dàn theo bề rộng trang ngang. **Bố cục › Lề / Hướng / Khổ giấy** tác động section chứa con trỏ; **Hướng › Trang ngang (dọc) từ đây trở đi** tự chèn ngắt section. **Thiết lập trang › Áp dụng cho**: Toàn bộ tài liệu / Section này / Từ điểm này trở đi / **Mọi trang dọc** / **Mọi trang ngang** (đặt khổ, lề một lần cho mọi trang cùng hướng). Đổi hướng giấy thì lề xoay theo trang như Word.
+- Từ bản 1.0.30: **kéo ô vuông ở góc trên trái của bảng** để đặt bảng vào bất kỳ chỗ nào trong trang; **Bố cục bảng › Tách ô** theo số hàng, số cột tùy ý; chọn cả bảng rồi **Cắt** là cắt cả bảng. Hộp **Viền và tô nền** dùng chung cho đoạn văn, ô, bảng và trang. **Thiết kế › Viền trang** có sẵn ô chọn Áp dụng cho, kiểu nét, độ dày, Đo từ, khoảng cách, màu, cùng các khung mẫu và họa tiết. **Chèn › Ký hiệu** có nhóm Hoa văn trang bìa, Ngôi sao, Mũi tên đậm và các phông Wingdings, Webdings, Symbol; tệp Word dùng các phông này hiện đúng hình dù máy không cài phông. **Xem › Ranh giới văn bản** chọn được cả vùng soạn thảo và từng đoạn.
 
 **Sheet** (tab Trang đầu, Chèn, Bố cục trang, Công thức, Dữ liệu, Vẽ, Xem lại, Xem)
 
@@ -92,6 +93,7 @@ Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lư
 
 - Từ bản 1.0.3: **Dữ liệu › Tổng phụ** và nút dàn ý 1-2-3; **Dữ liệu › Phân tích Giả định › Goal Seek**; **Xem lại › Bảo vệ sổ làm việc**, **Cho phép sửa vùng**; **Chèn › PivotTable** (ngăn Trường PivotTable, tab Phân tích/Thiết kế PivotTable, Slicer); **Chèn › Sparkline** (Đường, Cột, Thắng/Thua); **Xem › Dạng xem tùy chỉnh**; **Bố cục trang › Nền**; **Xem lại › Nhận xét mới** (Ctrl+Alt+M) – nhận xét dạng luồng có trả lời, Giải quyết, ngăn Nhận xét; ghi chú kiểu cũ ở **Xem lại › Ghi chú**.
 - Từ bản 1.0.4: viền ô đúng khi **Cố định ngăn**; **Xuống dòng** tự giãn cao hàng như Excel; nút **Gộp & căn giữa** hiện trạng thái bật khi chọn ô đã gộp (bấm lại để bỏ gộp); công thức **tham chiếu cả cột/cả hàng** như `=VLOOKUP(B2,'Danh mục'!$A:$D,4,FALSE)`, `=SUM(B:B)`, `=SUM(2:3)`; gõ ngay dưới **Bảng** thì bảng tự giãn và cột công thức tự điền; **Ô tên/Đi tới** một tên vùng ở trang khác chọn đúng ô đích; **SUBTOTAL** tính lại ngay khi lọc ở trang khác.
+- Từ bản 1.0.30: chép một ô hoặc một vùng rồi chọn nhiều ô để **dán vào tất cả các ô đã chọn**; công thức tự đổi tham chiếu theo từng ô; kéo ô vuông nhỏ ở góc vùng chọn để điền tiếp.
 
 **Slide** (tab Trang đầu, Chèn, Thiết kế, Chuyển tiếp, Hiệu ứng, Trình chiếu, Xem lại, Xem)
 

@@ -14,7 +14,7 @@
    ô liên kết lấy nội dung của section trước (lần ngược tới section có nội
    dung riêng). Sửa ô liên kết = sửa ô nguồn (như Word).
    ===================================================================== */
-import type { HF, HFAll, Slots } from './docx-common';
+import type { HF, HFAll, HfDeco, Slots } from './docx-common';
 import type { PageSetup, PnPos } from './layout';
 
 export type HfPart = 'hdr' | 'ftr';
@@ -38,7 +38,7 @@ export function readSecData(el: Element | null): SecData | null {
     const d = JSON.parse(raw) as Partial<SecData>;
     if (!d.hf?.def?.hdr || !d.hf.def.ftr) return null;
     const tri = (x: unknown, dv: boolean): Tri => (Array.isArray(x) && x.length === 3 ? (x.map(Boolean) as Tri) : [dv, dv, dv]);
-    const fix = (h: HF | undefined): HF => h?.hdr && h.ftr ? { hdr: [...h.hdr] as Slots, ftr: [...h.ftr] as Slots, hs: h.hs ?? 'plain', fs: h.fs ?? 'plain' } : { hdr: ['', '', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' };
+    const fix = (h: HF | undefined): HF => h?.hdr && h.ftr ? { hdr: [...h.hdr] as Slots, ftr: [...h.ftr] as Slots, hs: h.hs ?? 'plain', fs: h.fs ?? 'plain', ...(h.hx ? { hx: h.hx } : {}), ...(h.fx ? { fx: h.fx } : {}) } : { hdr: ['', '', ''], ftr: ['', '', ''], hs: 'plain', fs: 'plain' };
     return {
       hf: { def: fix(d.hf.def), first: fix(d.hf.first), even: fix(d.hf.even) },
       link: { hdr: tri(d.link?.hdr, true), ftr: tri(d.link?.ftr, true) },
@@ -83,7 +83,8 @@ export function effHF(secs: SecData[], i: number): HFAll {
   const out = {} as HFAll;
   for (const v of VARIANTS) {
     const slot = (part: HfPart) => [0, 1, 2].map((s) => secs[srcOf(secs, i, part, s)].hf[v][part][s] ?? '') as Slots;
-    out[v] = { hdr: slot('hdr'), ftr: slot('ftr'), hs: secs[styleSrcOf(secs, i, 'hdr')].hf[v].hs, fs: secs[styleSrcOf(secs, i, 'ftr')].hf[v].fs };
+    const a = secs[styleSrcOf(secs, i, 'hdr')].hf[v], b = secs[styleSrcOf(secs, i, 'ftr')].hf[v];
+    out[v] = { hdr: slot('hdr'), ftr: slot('ftr'), hs: a.hs, fs: b.fs, ...(a.hx ? { hx: a.hx } : {}), ...(b.fx ? { fx: b.fx } : {}) };
   }
   return out;
 }
@@ -100,7 +101,11 @@ export function pageNumbers(pages: { sec: number; first: boolean }[], secs: SecD
 }
 
 /** Khóa nội dung một phần (đầu hoặc chân trang) của một loại trang: 3 ô + kiểu trình bày */
-export const partKey = (h: HF, part: HfPart) => JSON.stringify([h[part], part === 'hdr' ? h.hs : h.fs]);
+export const partKey = (h: HF, part: HfPart) => { const x = part === 'hdr' ? h.hx : h.fx; return JSON.stringify([h[part], part === 'hdr' ? h.hs : h.fs, ...(x ? [x] : [])]); };
+/** đặt kiểu trình bày của một phần (kèm dải nền, đường kẻ riêng nếu có) */
+export function setHfStyle(h: HF, part: HfPart, st: HF['hs'], x?: HfDeco) {
+  if (part === 'hdr') { h.hs = st; if (x) h.hx = x; else delete h.hx; } else { h.fs = st; if (x) h.fx = x; else delete h.fx; }
+}
 export function secKeys(eff: HFAll, types: string[], pnPos?: PnPos | null): Record<string, string> {
   const k: Record<string, string> = {};
   for (const T of types) {

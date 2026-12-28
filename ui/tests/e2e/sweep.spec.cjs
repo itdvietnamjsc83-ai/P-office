@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { writeFileSync } = require('node:fs');
 const APPS = {
   writer: { file: 'sample1.docx', ready: '.body-ed h1.title', ctx: ['.body-ed p', '.body-ed td', '.body-ed img'] },
-  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: ['td[data-a="B2"]', '.sheet-tabs button', 'th:not(:empty)'] },
+  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: ['td[data-a="B2"]', '.sheet-tabs button', 'th:not(:empty):not(.hidc)'] },
   slide: { file: 'sample1.pptx', ready: '.thumb', ctx: ['.thumb', '.slide-stage'] },
 };
 const ALLOWED = /\(P[23]\)|bản cài đặt/;

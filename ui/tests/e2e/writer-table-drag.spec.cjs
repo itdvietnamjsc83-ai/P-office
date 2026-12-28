@@ -143,7 +143,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const ind = +(x.match(/<w:tblInd w:w="(-?\d+)"/) || [])[1];
   // tệp mẫu (python-docx) ở chế độ tương thích Word 2010 (14): tblInd đo tới chữ ô đầu = viền + lề trái ô 108 tw (7,2 px)
   expect.ok(/compatibilityMode" w:uri="[^"]+" w:val="14"/.test(await (await JSZip.loadAsync(readFileSync(saved))).file('word/settings.xml').async('string')), 'giữ chế độ tương thích 14');
-  near((ind - 108) / 20 * 96 / 72, parseFloat(before.ml), 1, 'tblInd − lề ô (px) = thụt bảng');
+  near((ind - 108) / 20 * 96 / 72, parseFloat(before.ml) * (/pt$/.test(before.ml) ? 96 / 72 : 1), 1, 'tblInd − lề ô (px) = thụt bảng');
   const grid = [...x.matchAll(/<w:gridCol w:w="(\d+)"/g)].map((m) => +m[1] / 20 * 96 / 72);
   expect.equal(grid.length, 3, '3 cột lưới');
   grid.forEach((w, i) => near(w, before.cols[i], 1.5, `cột ${i + 1} trong tệp`));

@@ -44,7 +44,8 @@ const ruleOf = (css: string): string => {
   const o = known.get(css); if (o) return o;
   const id = 'b' + (known.size + 1); known.set(css, id);
   if (!sheet || !sheet.isConnected) { sheet = document.createElement('style'); sheet.dataset.po = 'para-box'; document.head.appendChild(sheet); }
-  sheet.appendChild(document.createTextNode(`.ed [data-bxi="${id}"]{${css}}\n`));
+  // lặp [data-bxi] để thắng luật nét mảnh 1 px theo tỉ lệ phóng (.doc p[style*="border-…:1pt"])
+  sheet.appendChild(document.createTextNode(`.ed [data-bxi="${id}"][data-bxi]{${css}}\n`));
   return id;
 };
 
