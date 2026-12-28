@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
 import { showAbout } from './DevInfo';
 import { showGuide, showKeys } from './Guide';
@@ -6,6 +6,7 @@ import { openAppWindow, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
 import { getWinMode, oneWindow, setWinMode } from './docs';
+import { dragOut, dragOver, hostTabs } from './tab-move';
 import { notify, soon } from './ui';
 
 /** Toàn màn hình: bản cài đặt đổi cửa sổ, bản web dùng toàn màn hình của trình duyệt */
@@ -23,10 +24,48 @@ export function DocTabs(p: {
   openAny?: () => void;
   closeDoc: (id: number) => void; closeOthers: (id: number) => void; closeAll: () => void;
   detach: (id: number) => void; reorder: (from: number, to: number) => void;
+  /** thả tab ngoài cửa sổ này (tọa độ màn hình) */
+  moveOut: (id: number, at: { x: number; y: number }) => void;
+  /** nhận tab của cửa sổ khác */
+  takeDoc: (token: string, at?: number) => Promise<boolean>;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /* Kéo tab: trong thanh tab thì đổi thứ tự; ra ngoài cửa sổ rồi thả vào thanh tab của cửa sổ P.Office khác thì ghép sang đó (tab-move.ts) */
+  const bar = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const [ghost, setGhost] = useState<{ x: number; y: number; name: string } | null>(null);
+  const moved = useRef(false);
+  /** vị trí chèn theo tọa độ ngang: trước tab đầu tiên có nửa phải nằm bên phải con trỏ */
+  const slot = (x: number) => { const l = Array.from(bar.current?.querySelectorAll('.doc-tab:not(.home)') ?? [], (e) => e.getBoundingClientRect()); const i = l.findIndex((q) => x < q.left + q.width / 2); return i < 0 ? l.length : i; };
+  /** con trỏ trên thanh tab; tab của cửa sổ khác thả trúng thanh tiêu đề ngay phía trên cũng nhận */
+  const onBar = (q: { x: number; y: number }, above = 0) => { const b = bar.current?.getBoundingClientRect(); return !!b && q.x >= b.left && q.x <= b.right && q.y >= b.top - above && q.y <= b.bottom + 8; };
+  const hostRef = useRef({ indexAt: (_: { x: number; y: number }): number | null => null, hint: (_: number | null) => { /* gắn ở dưới */ }, take: p.takeDoc });
+  hostRef.current = { indexAt: (q) => (onBar(q, 40) ? slot(q.x) : null), hint: setOver, take: p.takeDoc };
+  useEffect(() => hostTabs(() => hostRef.current), []);
+  const beginDrag = (e: PointerEvent<HTMLButtonElement>, d: OpenDoc, i: number) => {
+    moved.current = false;
+    if (e.button !== 0 || e.pointerType === 'touch' || (e.target as HTMLElement).closest('.dt-x')) return;
+    const tab = e.currentTarget, x0 = e.clientX, y0 = e.clientY; let told = 0, away = false;
+    const inside = (ev: globalThis.PointerEvent) => ev.clientX >= 0 && ev.clientY >= 0 && ev.clientX < window.innerWidth && ev.clientY < window.innerHeight;
+    const mv = (ev: globalThis.PointerEvent) => {
+      if (!moved.current) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved.current = true; tab.setPointerCapture(ev.pointerId); setDrag(i); document.body.classList.add('tab-dragging'); }
+      const c = { x: ev.clientX, y: ev.clientY };
+      setGhost(inside(ev) ? { ...c, name: d.name } : null); setOver(onBar(c) ? slot(c.x) : null);
+      if (inside(ev)) { if (away) { away = false; dragOut(); } } else if (Date.now() - told > 60) { told = Date.now(); away = true; dragOver({ x: ev.screenX, y: ev.screenY }); }
+    };
+    const end = (ev: globalThis.PointerEvent | KeyboardEvent) => {
+      if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
+      tab.removeEventListener('pointermove', mv); tab.removeEventListener('pointerup', end); tab.removeEventListener('pointercancel', end); window.removeEventListener('keydown', end, true);
+      if (!moved.current) return;
+      document.body.classList.remove('tab-dragging'); setDrag(null); setOver(null); setGhost(null); if (away) dragOut();
+      if (ev instanceof KeyboardEvent) { ev.preventDefault(); ev.stopPropagation(); return; }
+      if (ev.type !== 'pointerup') return;
+      if (!inside(ev)) { p.moveOut(d.id, { x: ev.screenX, y: ev.screenY }); return; }
+      if (onBar({ x: ev.clientX, y: ev.clientY })) { const s = slot(ev.clientX), to = s > i ? s - 1 : s; if (to !== i) p.reorder(i, to); }
+    };
+    tab.addEventListener('pointermove', mv); tab.addEventListener('pointerup', end); tab.addEventListener('pointercancel', end); window.addEventListener('keydown', end, true);
+  };
   const [mode, setMode] = useState(getWinMode());
   const tabMenu = (e: MouseEvent, d: OpenDoc) => {
     e.preventDefault();
@@ -66,31 +105,27 @@ export function DocTabs(p: {
     ] });
   };
   return (
-    <div className="doc-tabs" role="tablist" aria-label="Tệp đang mở">
+    <div className="doc-tabs" ref={bar} role="tablist" aria-label="Tệp đang mở">
       <button role="tab" className={'doc-tab home' + (p.active === 'center' ? ' on' : '')} onClick={() => p.setActive('center')} title="P.Office Center">
         <Home size={14} /><span className="dt-name">Trang chủ</span>
       </button>
       {p.docs.map((d, i) => (
         <button
-          key={d.id} role="tab" draggable={document.documentElement.dataset.ff === 'desktop' || !document.documentElement.dataset.ff}
-          className={'doc-tab' + (p.active === d.id ? ' on' : '') + (over === i && drag !== null && drag !== i ? ' drag-over' : '')}
+          key={d.id} role="tab"
+          className={'doc-tab' + (p.active === d.id ? ' on' : '') + (over === i ? ' drag-over' : '') + (over === p.docs.length && i === p.docs.length - 1 ? ' drag-after' : '') + (drag === i ? ' dragging' : '')}
           style={{ ['--acc' as string]: APPS[d.app].accent }}
           title={`${d.name} – ${APPS[d.app].name}`}
-          onClick={() => p.setActive(d.id)}
+          onPointerDown={(e) => beginDrag(e, d, i)}
+          onClick={() => { if (moved.current) { moved.current = false; return; } p.setActive(d.id); }}
           onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); p.closeDoc(d.id); } }}
           onContextMenu={(e) => tabMenu(e, d)}
-          onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = 'move'; }}
-          onDragOver={(e) => { e.preventDefault(); setOver(i); }}
-          onDragLeave={() => setOver(null)}
-          onDrop={(e) => { e.preventDefault(); if (drag !== null && drag !== i) p.reorder(drag, i); setDrag(null); setOver(null); }}
-          onDragEnd={() => { setDrag(null); setOver(null); }}
         >
           <span className="dt-badge" style={{ background: APPS[d.app].accent }}>{APPS[d.app].short}</span>
           <span className="dt-name">{d.name}{d.dirty ? ' •' : ''}</span>
           <span className="dt-x" role="button" aria-label={`Đóng ${d.name}`} title="Đóng (Ctrl+W)" onClick={(e) => { e.stopPropagation(); p.closeDoc(d.id); }}><X size={12} /></span>
         </button>
       ))}
-      <button className="doc-add" title="Mở thêm tệp (tab mới)" onClick={addMenu}><Plus size={16} /></button>
+      <button className={'doc-add' + (over !== null && !p.docs.length ? ' drag-over' : '')} title="Mở thêm tệp (tab mới)" onClick={addMenu}><Plus size={16} /></button>
       <span className="spacer" />
       <span className="doc-mode" title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
       {/* lệnh riêng của thanh menu cũ (Cửa sổ, Xem › Toàn màn hình, Trợ giúp) – các lệnh trùng (Tệp, thu phóng) đã có ở thẻ Tệp, thanh trạng thái */}
@@ -101,6 +136,7 @@ export function DocTabs(p: {
       </span>
       {/* máy cảm ứng: Hoàn tác, Làm lại, Tìm (và Lưu) của tệp đang mở – Shell đưa vào đây; đứng yên khi vuốt các thẻ */}
       <span className="dt-touch" id="dt-touch" />
+      {ghost && <div className="tab-ghost" style={{ left: ghost.x + 12, top: ghost.y + 10 }}>{ghost.name}</div>}
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

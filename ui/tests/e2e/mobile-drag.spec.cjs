@@ -48,6 +48,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     await b.drag({ x: bar.x, y: c.y }, 24, 0); ok((await b.box(cell)).w - c.w, 24, who + ' rộng cột bảng');
     const t0 = await b.top('.writer-scroll'); await b.drag({ x: (await b.box('.tt-colresize', 1)).x, y: 500 }, 0, -100); expect.ok((await b.top('.writer-scroll')) - t0 > 60, who + ' vuốt dọc trên đường cột phải cuộn'); ok((await b.box(cell)).w - c.w, 24, who + ' vuốt dọc không đổi cột');
     await b.see('.body-ed table tr:nth-child(3)', 0, 260); c = await b.box(cell); await b.tap(c); c = await b.box(cell); await b.drag({ x: c.x, y: c.t + c.h }, 0, 40, 340); ok((await b.box(cell)).h - c.h, 40, who + ' cao hàng bảng');
+    c = await b.box(cell); await b.tap(c); c = await b.box(cell); await b.drag({ x: c.x, y: c.t + c.h }, 0, 30, 800); ok((await b.box(cell)).h - c.h, 30, who + ' giữ lâu rồi kéo vẫn đổi cao hàng'); expect.equal(await b.page.locator('[role="menu"]').count(), 0, who + ' giữ rồi kéo không bật menu');
     await b.ctx.close();
   }
   step('Slide: vuốt trái/phải chuyển trang khi trình chiếu; cầm bút thì ngón tay vẽ, không chuyển trang; trang chiếu vừa màn trong');

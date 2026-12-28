@@ -1081,27 +1081,6 @@ export function markHiddenMarks(root: ParentNode, roots?: HTMLElement[] | null) 
     if (z !== p.hasAttribute('data-hmz')) p.toggleAttribute('data-hmz', z);
   });
 }
-/** Đường lưới mờ (Xem › Đường lưới bảng) chỉ hiện ở cạnh THẬT SỰ không có viền: ô ghi "không viền" ở cạnh mà ô kề bên đã kẻ thì không
- *  vẽ lưới (data-nb) – không thì vạch chấm chạy sát mọi đường kẻ. */
-export function markCoveredEdges(root: ParentNode, roots?: HTMLElement[] | null) {
-  const tabs = new Set<HTMLTableElement>();
-  within(root, roots, 'td[style*="none"], th[style*="none"]').forEach((c) => { const t = c.closest('table'); if (t) tabs.add(t); });
-  for (const t of tabs) {
-    const g: HTMLTableCellElement[][] = [];
-    const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap'));
-    const pos = new Map<HTMLTableCellElement, [number, number]>();
-    rows.forEach((r, y) => { let x = 0; g[y] ??= []; for (const c of Array.from(r.cells)) { while (g[y][x]) x++; pos.set(c, [y, x]); for (let i = 0; i < c.rowSpan && y + i < rows.length; i++) { g[y + i] ??= []; for (let j = 0; j < c.colSpan; j++) g[y + i][x + j] = c; } x += c.colSpan; } });
-    const has = (c: HTMLElement | undefined, k: 'Top' | 'Right' | 'Bottom' | 'Left') => { const v = c?.style[`border${k}Style`]; return !!v && v !== 'none' && v !== 'hidden'; };
-    pos.forEach(([y, x], c) => {
-      if (!/none/.test(c.getAttribute('style') ?? '')) { if (c.dataset.nb !== undefined) delete c.dataset.nb; return; }
-      const y2 = y + c.rowSpan, x2 = x + c.colSpan;
-      const all = (n: number, f: (i: number) => boolean) => { for (let i = 0; i < n; i++) if (!f(i)) return false; return true; };
-      const ok = (has(c, 'Top') || all(c.colSpan, (i) => has(g[y - 1]?.[x + i], 'Bottom'))) && (has(c, 'Bottom') || all(c.colSpan, (i) => has(g[y2]?.[x + i], 'Top')))
-        && (has(c, 'Left') || all(c.rowSpan, (i) => has(g[y + i]?.[x - 1], 'Right'))) && (has(c, 'Right') || all(c.rowSpan, (i) => has(g[y + i]?.[x2], 'Left')));
-      if (ok) { if (c.dataset.nb === undefined) c.dataset.nb = ''; } else if (c.dataset.nb !== undefined) delete c.dataset.nb;
-    });
-  }
-}
 /** đoạn/đề mục đánh số đang rỗng: số (::before) thả nổi để con trỏ nháy SAU số như Word (WebKit đặt con trỏ trước nội dung ::before của dòng rỗng) */
 export function markBlankNumbered(root: ParentNode, roots?: HTMLElement[] | null) {
   within(root, roots, ':is(h1,h2,h3,h4,h5,h6,p,li)[data-sn], :is(h1,h2,h3,h4,h5,h6), [data-ps], [data-outline], li').forEach((el) => {
@@ -1925,7 +1904,6 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markSpaceRuns(ed, roots);
   markHiddenMarks(ed, roots);
   fitWideImages(ed, roots);
-  markCoveredEdges(ed, roots);
   markCtxNeighbors(ed, roots);
   markTbClear(ed);
   // đoạn có tab đang nới rộng theo lề đối xứng của lần chia trang trước: trả bề rộng thật rồi mới đo tab (đo ở bề rộng nới thì dòng mục lục

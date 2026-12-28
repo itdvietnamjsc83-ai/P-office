@@ -66,11 +66,13 @@ describe('chọn ô bảng', () => {
     pasteCells(clip(['x'], 'part'), [t.rows[0].cells[0], t.rows[0].cells[1], t.rows[1].cells[0], t.rows[1].cells[1]], null);
     expect(txt(t)).toEqual(['x x 3', 'x x 6']);
   });
-  it('chép từ chương trình khác: chỉ ghi đè ô trống; có chữ ngoài bảng thì không coi là vùng ô', () => {
+  it('chép từ chương trình khác: đủ chỗ thì thay dữ liệu từng ô; không đủ chỗ mà ô có chữ thì để dán như thường; có chữ ngoài bảng thì không coi là vùng ô', () => {
     const t = put(['1 . .', '4 . .']);
-    expect(pasteCells(clip(['a b']), [], t.rows[0].cells[0])).toBeNull();
     pasteCells(clip(['a b', 'c d']), [], t.rows[0].cells[1]);
     expect(txt(t)).toEqual(['1 a b', '4 c d']);
+    pasteCells(clip(['x y']), [], t.rows[0].cells[0]); // thay, không ghép (W134)
+    expect(txt(t)).toEqual(['x y b', '4 c d']);
+    expect(pasteCells(clip(['a b']), [], t.rows[0].cells[2])).toBeNull();
     expect(clipTable('<p>x</p>' + grid(['a']))).toBeNull();
   });
 });

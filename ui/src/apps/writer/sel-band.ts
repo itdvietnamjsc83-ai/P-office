@@ -63,6 +63,8 @@ export function selBands(root: HTMLElement, r: Range, y0: number, y1: number, to
       if (n.nodeType === 3) return (n as Text).length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       const e = n as HTMLElement;
       if (e.matches('.pg-gap, [data-rsel], .tsel, style, script, svg *')) return NodeFilter.FILTER_REJECT;
+      // đang kéo chọn ô: vùng bôi đen của trình duyệt đi theo thứ tự chữ nên phủ cả các ô khác cột; chỉ các ô được chọn (.tsel) mới tô
+      if (e.tagName === 'TABLE' && e.querySelector('.tsel')) return NodeFilter.FILTER_REJECT;
       if (BLOCK_TAG.test(e.tagName) && (!r.intersectsNode(e) || off(e))) return NodeFilter.FILTER_REJECT;
       return /^(BR|IMG|svg|CANVAS)$/.test(e.tagName) || e.classList.contains('tabst') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     };

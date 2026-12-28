@@ -64,38 +64,48 @@ async function changedOutside(ref: FileRef): Promise<boolean> {
 }
 
 /** Mở một tệp: trả về tên, dữ liệu và tham chiếu để lưu lại đúng chỗ. null nếu người dùng hủy. */
-export async function openFile(types: FileType[], defaultPath?: string): Promise<OpenedFile | null> {
+export const openFile = async (types: FileType[], defaultPath?: string): Promise<OpenedFile | null> => (await pickFiles(types, defaultPath, false))[0] ?? null;
+/** Lệnh Mở: chọn được nhiều tệp một lần (Ctrl, Shift hoặc Ctrl+A trong hộp chọn tệp) */
+export const openFiles = (types: FileType[], defaultPath?: string): Promise<OpenedFile[]> => pickFiles(types, defaultPath, true);
+/** Đọc các tệp đã chọn: một tệp không đọc được thì báo tên, các tệp còn lại vẫn mở */
+async function readEach<T>(list: T[], read: (x: T) => Promise<OpenedFile>, name: (x: T) => string): Promise<OpenedFile[]> {
+  const out: OpenedFile[] = [];
+  for (const x of list) try { out.push(await read(x)); } catch (e) { if (list.length < 2) throw e; (await import('./ui')).notify(`Không đọc được ${name(x)}: ${String((e as Error)?.message ?? e)}`); }
+  return out;
+}
+async function pickFiles(types: FileType[], defaultPath: string | undefined, multiple: boolean): Promise<OpenedFile[]> {
   const t = tauri();
   if (t) {
+    if (!isMobileApp()) {
+      const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
+      return readEach(!p ? [] : Array.isArray(p) ? p : [p], openPath, baseName);
+    }
+    // di động: hộp chọn tệp của hệ thống chọn từng tệp; hủy chọn là một lỗi của plugin; đọc tệp hỏng phải báo, không im lặng
     const ask = () => t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
-    if (!isMobileApp()) { const p = await ask(); return !p || Array.isArray(p) ? null : openPath(p); }
-    // di động: hủy chọn tệp là một lỗi của plugin; đọc tệp hỏng phải báo, không im lặng
     try {
       const a = await pickAndroid(), p = a === undefined ? await ask().catch((e: unknown) => { if (/cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; }) : a;
-      return !p || Array.isArray(p) ? null : await openPath(p);
-    } catch (e) { (await import('./ui')).notify(`Không mở được tệp: ${(e as Error)?.message ?? String(e)}`); return null; }
+      return !p || Array.isArray(p) ? [] : [await openPath(p)];
+    } catch (e) { (await import('./ui')).notify(`Không mở được tệp: ${(e as Error)?.message ?? String(e)}`); return []; }
   }
   const api = pickerApi();
   if (api.showOpenFilePicker) {
     try {
-      const [h] = await api.showOpenFilePicker({ multiple: false, types: pickerTypes(types) });
-      const f = await h.getFile();
-      const data = await f.arrayBuffer(); seenHandle.set(h, print(data));
-      return { name: f.name, handle: h, data };
+      const hs = await api.showOpenFilePicker({ multiple, types: pickerTypes(types) });
+      return await readEach(hs, async (h) => { const f = await h.getFile(), data = await f.arrayBuffer(); seenHandle.set(h, print(data)); return { name: f.name, handle: h, data }; }, (h) => h.name);
     } catch (e) {
-      if ((e as DOMException).name === 'AbortError') return null;
+      if ((e as DOMException).name === 'AbortError') return [];
       // rơi xuống cách cũ (ví dụ trong iframe không được phép)
     }
   }
   return new Promise((res) => {
     const inp = document.createElement('input');
-    inp.type = 'file';
+    inp.type = 'file'; inp.multiple = multiple;
     inp.accept = types.flatMap((x) => x.ext.map((e) => '.' + e)).join(',');
     inp.style.display = 'none';
     document.body.appendChild(inp);
     let done = false;
-    inp.onchange = async () => { done = true; const f = inp.files?.[0]; inp.remove(); res(f ? { name: f.name, data: await f.arrayBuffer() } : null); };
-    window.addEventListener('focus', () => setTimeout(() => { if (!done) { inp.remove(); res(null); } }, 800), { once: true });
+    inp.onchange = async () => { done = true; const fs = Array.from(inp.files ?? []); inp.remove(); res(await readEach(fs, fromDropped, (f) => f.name)); };
+    window.addEventListener('focus', () => setTimeout(() => { if (!done) { inp.remove(); res([]); } }, 800), { once: true });
     inp.click();
   });
 }

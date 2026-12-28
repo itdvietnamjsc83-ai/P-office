@@ -2,7 +2,7 @@
    Tô sáng khi đọc, Đặc biệt ▾, không chặn (vẫn sửa được văn bản phía sau, kéo tiêu đề để dời). */
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, notify } from '../../shell/ui';
-import { findShare, shareFind } from '../../shell/find-share';
+import { findCame, findShare, shareFind } from '../../shell/find-share';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
 import { GOTO_KINDS, LINE_MARK, PARA_MARK, buildIndex, findAll, hitRange, indexOf, replacement, type FindOpts, type GotoKind, type Hit, type TextIndex } from './find';
 import { markRanges, reveal } from './mirror';
@@ -109,9 +109,11 @@ export function FindReplaceDialog(p: {
   const [text, setText] = useState(init);
   const [rep, setRep] = useState(p.shared ? findShare.rep : '');
   useEffect(() => { shareFind({ text, rep, tab }); }, [text, rep, tab]);
-  const [more, setMore] = useState(false);
-  const [o, setO] = useState<Omit<FindOpts, 'text'>>({ matchCase: lastFind.opts.matchCase, wholeWord: lastFind.opts.wholeWord, wildcards: lastFind.opts.wildcards, prefix: lastFind.opts.prefix, suffix: lastFind.opts.suffix });
-  const [dir, setDir] = useState<FindDir>(lastFind.dir);
+  const kept = p.shared ? (findShare.opts as { o: Omit<FindOpts, 'text'>; dir: FindDir; more: boolean } | undefined) : undefined;
+  const [more, setMore] = useState(kept?.more ?? false);
+  const [o, setO] = useState<Omit<FindOpts, 'text'>>(kept?.o ?? { matchCase: lastFind.opts.matchCase, wholeWord: lastFind.opts.wholeWord, wildcards: lastFind.opts.wildcards, prefix: lastFind.opts.prefix, suffix: lastFind.opts.suffix });
+  const [dir, setDir] = useState<FindDir>(kept?.dir ?? lastFind.dir);
+  useEffect(() => { shareFind({ opts: { o, dir, more } }); }, [o, dir, more]);
   const [msg, setMsg] = useState('');
   const [gk, setGk] = useState<GotoKind>('page');
   const [gv, setGv] = useState('');
@@ -267,7 +269,7 @@ export function FindReplaceDialog(p: {
       </div>
       {tab !== 'goto' ? (
         <div className="fr-body">
-          <label className="field">Tìm<input ref={findRef} value={text} autoFocus onFocus={() => (lastFocus.current = 'f')} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} /></label>
+          <label className="field">Tìm<input ref={findRef} value={text} autoFocus={!(p.shared && findCame.quiet)} onFocus={() => (lastFocus.current = 'f')} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} /></label>
           {optLine && <div className="muted small">Tùy chọn: {optLine}</div>}
           {tab === 'replace' && <label className="field">Thay bằng<input ref={repRef} value={rep} onFocus={() => (lastFocus.current = 'r')} onChange={(e) => setRep(e.target.value)} onKeyDown={onKey} /></label>}
           {more && (

@@ -5,7 +5,8 @@ import { LicenseHost } from './shell/LicenseUi';
 import { useEffect, useRef, useState } from 'react';
 import Center from './apps/Center';
 import { templateById } from './apps/writer/templates';
-import { liveDoc, purgeOld, putHandoff, startHeartbeat, takeHandoff } from './shell/recovery';
+import { liveDoc, purgeOld, putHandoff, startHeartbeat, takeHandoff, removeSnapshot } from './shell/recovery';
+import { dropTab } from './shell/tab-move';
 import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
@@ -16,8 +17,8 @@ import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenedDocCtx, OpenCtx, getWinMode } from './shell/docs';
-import { fromDropped, noteDisk, openFile, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
-import { askConfirm, baseName, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
+import { fromDropped, noteDisk, openFile, openFiles, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
+import { askConfirm, baseName, closeWindow, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -91,7 +92,8 @@ export default function App() {
     setActive(d.id);
   };
   /** Mở tệp thật: chọn ứng dụng theo đuôi tệp, mỗi tệp một tab */
-  const openExternal = async (f: OpenedFile) => {
+  const openExternal = async (f: OpenedFile | OpenedFile[]) => {
+    if (Array.isArray(f)) { for (const x of f) await openExternal(x); return; } // lần lượt: tệp có mật khẩu thì hỏi xong mới tới tệp sau
     const app = appOfName(f.name);
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
     if (isMobileApp()) { notify(`Đang mở ${f.name}…`); await new Promise((r) => setTimeout(r, 60)); } // tệp lớn trên điện thoại mất vài giây: báo ngay, kẻo tưởng bị treo
@@ -108,7 +110,7 @@ export default function App() {
     }
     openDoc(app, f.name, f);
   };
-  const openAny = async () => { const f = await openFile(OPEN_TYPES); if (f) openExternal(f); };
+  const openAny = async () => openExternal(await openFiles(OPEN_TYPES));
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
@@ -123,7 +125,7 @@ export default function App() {
   // kéo thả tệp vào cửa sổ
   useEffect(() => {
     const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } };
-    const drop = async (e: DragEvent) => { const fs = Array.from(e.dataTransfer?.files ?? []); if (!fs.length) return; e.preventDefault(); for (const f of fs) openExternal(await fromDropped(f)); };
+    const drop = async (e: DragEvent) => { const fs = Array.from(e.dataTransfer?.files ?? []); if (!fs.length) return; e.preventDefault(); for (const f of fs) await openExternal(await fromDropped(f)); };
     window.addEventListener('dragover', over); window.addEventListener('drop', drop);
     // bản cài đặt: kéo thả từ hệ điều hành có đường dẫn thật → Lưu ghi đè đúng tệp
     const off = onFileDrop((paths) => { void openPaths(paths); });
@@ -134,7 +136,7 @@ export default function App() {
     for (const p of paths) {
       // Android: content://… có khi không có đuôi tệp – nhận loại theo nội dung khi đọc (docName)
       if (!/^content:/.test(p) && !appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
-      try { openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${isMobileApp() ? baseName(p) : p}: ${(e as Error)?.message ?? String(e)}`); }
+      try { await openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${isMobileApp() ? baseName(p) : p}: ${(e as Error)?.message ?? String(e)}`); }
     }
   };
   // vỏ ứng dụng máy tính: menu, tệp do hệ điều hành gửi tới, hỏi khi đóng cửa sổ
@@ -163,6 +165,8 @@ export default function App() {
   });
   const docsRef = useRef(docs);
   docsRef.current = docs;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   /** Lưu một tài liệu: chuyển tới tab đó, gửi lệnh Lưu (Ctrl+S) rồi chờ đến khi hết dấu "chưa lưu" (tối đa 3 phút – người dùng có thể đang chọn nơi lưu) */
   const saveDoc = async (id: number) => {
     setActive(id);
@@ -219,39 +223,60 @@ export default function App() {
   };
   const closeOthers = async (id: number) => { if (!(await confirmClose(docs.filter((d) => d.id !== id).map((d) => d.id)))) return; setDocs((x) => x.filter((d) => d.id === id)); setActive(id); };
   const closeAll = async () => { if (!(await confirmClose(docs.map((d) => d.id)))) return; setDocs([]); setActive('center'); };
-  /** Tách tab ra cửa sổ riêng: chuyển NỘI DUNG HIỆN TẠI (kể cả thay đổi chưa lưu, đường dẫn tệp) sang cửa sổ mới rồi đóng tab ở đây – không hỏi lưu */
-  const detach = async (id: number) => {
-    const d = docs.find((x) => x.id === id); if (!d) return;
-    const live = liveDoc(id);
-    let token: string | null = null;
-    if (live) {
-      try { token = await putHandoff({ app: d.app, name: d.name, bytes: await live.getBytes(), path: live.path ?? d.file?.path, dirty: !!d.dirty }); }
-      catch (e) { notify(`Không chuyển được nội dung “${d.name}” sang cửa sổ mới: ${String(e)}`); return; }
-      if (!token) { notify('Không chuyển được tài liệu sang cửa sổ mới (bộ nhớ tạm của trình duyệt bị chặn).'); return; }
-    }
-    if (!openAppWindow(urlFor(d) + (token ? ';h=' + token : ''), `${d.name} – ${APPS[d.app].name}`)) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
+  /** Ghi nội dung hiện tại của một tab (kể cả thay đổi chưa lưu) để cửa sổ khác nhận; trả về mã, null khi không ghi được (đã báo) */
+  const packDoc = async (d: OpenDoc): Promise<string | null> => {
+    const live = liveDoc(d.id); let token: string | null = null;
+    try { if (live) token = await putHandoff({ app: d.app, name: d.name, bytes: await live.getBytes(), path: live.path ?? d.file?.path, dirty: !!d.dirty }); }
+    catch (e) { notify(`Không chuyển được nội dung “${d.name}” sang cửa sổ khác: ${String(e)}`); return null; }
+    if (!token) notify('Không chuyển được tài liệu sang cửa sổ khác (bộ nhớ tạm của trình duyệt bị chặn).');
+    return token;
+  };
+  /** Bỏ tab đã chuyển sang cửa sổ khác – không hỏi lưu */
+  const dropDoc = (id: number) => {
+    void removeSnapshot(id);
     setDocs((x) => {
       const i = x.findIndex((y) => y.id === id);
       const rest = x.filter((y) => y.id !== id);
-      if (active === id) setActive(rest.length ? rest[Math.min(i, rest.length - 1)].id : 'center');
+      if (activeRef.current === id) setActive(rest.length ? rest[Math.min(i, rest.length - 1)].id : 'center');
       return rest;
     });
+  };
+  /** Kéo tab thả vào thanh tab của cửa sổ khác. Chuyển hết tab thì cửa sổ này đóng lại */
+  const moveOut = async (id: number, at: { x: number; y: number }) => {
+    const d = docsRef.current.find((x) => x.id === id); if (!d) return;
+    const r = await dropTab(at, () => packDoc(docsRef.current.find((x) => x.id === id) ?? d));
+    if (r === 'fail') { notify(`Chưa chuyển được “${d.name}”. Tệp vẫn ở cửa sổ này.`); return; }
+    if (r !== 'ok') return;
+    const left = docsRef.current.some((x) => x.id !== id);
+    dropDoc(id);
+    if (!left) closeWindow();
+  };
+  /** Tách tab ra cửa sổ riêng: chuyển NỘI DUNG HIỆN TẠI (kể cả thay đổi chưa lưu, đường dẫn tệp) sang cửa sổ mới rồi đóng tab ở đây – không hỏi lưu */
+  const detach = async (id: number) => {
+    const d = docs.find((x) => x.id === id); if (!d) return;
+    let token: string | null = null;
+    if (liveDoc(id) && !(token = await packDoc(d))) return;
+    if (!openAppWindow(urlFor(d) + (token ? ';h=' + token : ''), `${d.name} – ${APPS[d.app].name}`)) { notify('Trình duyệt chặn cửa sổ bật lên.'); return; }
+    dropDoc(id);
+  };
+  /** Mở tài liệu cửa sổ khác chuyển tới (at: vị trí trên thanh tab) */
+  const takeDoc = async (token: string, at?: number) => {
+    const hd = await takeHandoff(token); if (!hd) return false;
+    const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
+    const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
+    if (hd.path) void noteDisk(hd.path);
+    setDocs((x) => { const y = [...x]; y.splice(at ?? y.length, 0, d); return y; });
+    setActive(d.id);
+    return true;
   };
   // cửa sổ mở bằng mã chuyển giao: nạp nội dung tài liệu
   useEffect(() => {
     if (!init.handoff) return;
     const ho = init.handoff;
-    void takeHandoff(ho.token).then((hd) => {
-      if (!hd) {
-        notify(`Không còn nội dung chuyển giao của “${ho.name}”. Mở lại tệp từ máy nếu cần.`);
-        if (ho.name) openDoc(ho.app, ho.name);
-        return;
-      }
-      const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
-      const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
-      if (hd.path) void noteDisk(hd.path);
-      setDocs((x) => [...x, d]);
-      setActive(d.id);
+    void takeDoc(ho.token).then((ok) => {
+      if (ok) return;
+      notify(`Không còn nội dung chuyển giao của “${ho.name}”. Mở lại tệp từ máy nếu cần.`);
+      if (ho.name) openDoc(ho.app, ho.name);
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const reorder = (from: number, to: number) => setDocs((x) => { const y = [...x]; const [m] = y.splice(from, 1); y.splice(to, 0, m); return y; });
@@ -302,11 +327,11 @@ export default function App() {
       <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
     </div>
   );
-  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => { const f = await openFile(OPEN_TYPES, dir); if (f) openExternal(f); })() };
+  const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => openExternal(await openFiles(OPEN_TYPES, dir)))() };
   return (
     <OpenCtx.Provider value={openApi}>
     <div className={'frame' + (paneFrame ? ' pane-frame' : '')}>
-      {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} />}
+      {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} moveOut={moveOut} takeDoc={takeDoc} />}
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };

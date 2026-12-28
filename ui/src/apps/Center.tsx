@@ -3,7 +3,7 @@ import { FileText, Sheet as SheetIcon, Presentation, FolderOpen, Moon, Sun, Sear
 import type { AppId } from '../shell/types';
 import { APPS } from '../shell/types';
 import { loadRecent, saveRecent, SAMPLES, type Recent, placeOf } from '../shell/recent';
-import { openFile, OPEN_TYPES, type OpenedFile } from '../shell/files';
+import { openFiles, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
 import { DevInfo } from '../shell/DevInfo';
@@ -21,7 +21,7 @@ const TEMPLATES: { name: string; app: Exclude<AppId, 'center'>; tpl?: string }[]
 ];
 const ICON = { writer: FileText, sheet: SheetIcon, slide: Presentation };
 
-export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: string, file?: OpenedFile, template?: string) => void; openExternal?: (f: OpenedFile) => void; openRecent?: (r: Recent) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
+export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: string, file?: OpenedFile, template?: string) => void; openExternal?: (f: OpenedFile | OpenedFile[]) => void; openRecent?: (r: Recent) => void; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
   const [recent, setRecent] = useState<Recent[]>(loadRecent);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /* bản chụp tự lưu của phiên trước (đóng đột ngột) */
@@ -35,7 +35,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
   // đọc lại → ghi lại… vòng lặp vô tận sau mỗi lần mở/lưu tệp, làm cả ứng dụng chậm/treo (góp ý 1.0.2: mở sổ vài trang tính đã treo)
   const update = (f: (r: Recent[]) => Recent[]) => saveRecent(f(loadRecent()));
   useEffect(() => { const on = () => setRecent(loadRecent()); window.addEventListener('poffice-recent', on); return () => window.removeEventListener('poffice-recent', on); }, []);
-  const browse = async () => { const f = await openFile(OPEN_TYPES); if (f) p.openExternal?.(f); };
+  const browse = async () => { const fs = await openFiles(OPEN_TYPES); if (fs.length) p.openExternal?.(fs); };
 
   const remove = (name: string) => { update((r) => r.filter((x) => x.name !== name)); notify(`Đã bỏ “${name}” khỏi danh sách gần đây (tệp trên đĩa không bị xóa)`); };
   const togglePin = (name: string) => update((r) => r.map((x) => (x.name === name ? { ...x, pinned: !x.pinned } : x)));

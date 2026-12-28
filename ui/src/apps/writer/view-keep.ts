@@ -59,3 +59,49 @@ export const readCount = (sc: HTMLElement): number => {
   for (let e = ed?.lastElementChild as HTMLElement | null, n = 0; e && n < 6; e = e.previousElementSibling as HTMLElement | null, n++) for (const r of Array.from(e.getClientRects())) right = Math.max(right, r.right);
   return Math.max(1, Math.ceil((right - first.getBoundingClientRect().left - 3) / readStep(page)));
 };
+
+/** vùng chọn (hay con trỏ) không có phần nào trong khung nhìn thì cuộn cho đầu vùng chọn vào giữa khung */
+export function showSelection(sc: HTMLElement) {
+  const q = selectionBox(sc); if (!q || q.shown) return;
+  sc.scrollTop += (q.a.top + q.a.bottom) / 2 - (q.v.top + q.v.bottom) / 2;
+}
+/** con trỏ hoặc một phần vùng chọn đang nằm trong khung nhìn */
+export const selectionShown = (sc: HTMLElement) => !!selectionBox(sc)?.shown;
+function selectionBox(sc: HTMLElement) {
+  const s = window.getSelection(); if (!s?.rangeCount || !sc.contains(s.anchorNode)) return null;
+  const r = s.getRangeAt(0), el = (n: Node, o: number) => (n.nodeType === 1 ? (n.childNodes[Math.min(o, n.childNodes.length - 1)] ?? n) : n);
+  const box = (n: Node, o: number) => { const q = document.createRange(), e = el(n, o); if (e.nodeType === 3) { const t = e as Text, i = Math.min(e === n ? o : 0, Math.max(0, t.data.length - 1)); q.setStart(t, i); q.setEnd(t, Math.min(i + 1, t.data.length)); } else q.selectNode(e); const b = q.getBoundingClientRect(); return b.height || e.nodeType !== 3 ? b : e.parentElement!.getBoundingClientRect(); };
+  const a = box(r.startContainer, r.startOffset), z = box(r.endContainer, r.endOffset), v = sc.getBoundingClientRect();
+  return { a, v, shown: Math.min(a.top, z.top) < v.bottom - 8 && Math.max(a.bottom, z.bottom) > v.top + 8 };
+}
+
+/** Lệnh chạy xong thì trang đứng yên: nhớ khối đang thấy (có con trỏ, không thì khối ở phần trên khung) ngay trước khi bấm lệnh, dàn trang xong
+    đưa khối đó về đúng chỗ cũ trên màn hình. Lệnh dựng lại khối (danh sách, Hoàn tác) thì tìm theo thứ tự và nội dung. */
+const UNIT = 'p, h1, h2, h3, h4, h5, h6, li';
+export class ViewNote {
+  private n: { el: HTMLElement; i: number; text: string; y: number; top: number } | null = null;
+  /** lúc bấm lệnh, con trỏ hay một phần vùng chọn đang nằm trong khung nhìn */
+  seen = false;
+  /** có ghi nhớ cho lệnh đang chạy */
+  get on() { return !!this.n; }
+  clear() { this.n = null; }
+  take(sc: HTMLElement | null, ed: HTMLElement | null) {
+    this.n = null; if (!sc || !ed || sc.querySelector('.view-read')) return;
+    const v = sc.getBoundingClientRect(), s = window.getSelection(), an = s?.anchorNode && ed.contains(s.anchorNode) ? s.anchorNode : null;
+    const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > v.top + 8 && r.top < v.bottom - 8; };
+    let el = (an?.nodeType === 1 ? an as HTMLElement : an?.parentElement)?.closest<HTMLElement>(UNIT) ?? null;
+    this.seen = !!an && selectionShown(sc);
+    if (!el || !ed.contains(el) || !s!.isCollapsed || !vis(el)) {
+      el = null; const b = ed.getBoundingClientRect(), x = Math.min(v.right - 20, Math.max(v.left + 20, (b.left + b.right) / 2));
+      for (let k = 0.2; k < 1 && !el; k += 0.1) for (const h of document.elementsFromPoint(x, v.top + v.height * k)) { const u = h.closest<HTMLElement>(UNIT); if (u && ed.contains(u)) { el = u; break; } }
+    }
+    if (!el) return;
+    this.n = { el, i: Array.prototype.indexOf.call(ed.querySelectorAll(UNIT), el), text: el.textContent ?? '', y: el.getBoundingClientRect().top - v.top, top: sc.scrollTop };
+  }
+  restore(sc: HTMLElement, ed: HTMLElement) {
+    const n = this.n; if (!n) return;
+    let el: HTMLElement | null = n.el;
+    if (!ed.contains(el)) { el = ed.querySelectorAll<HTMLElement>(UNIT)[n.i] ?? null; if (el && (el.textContent ?? '').toLowerCase() !== n.text.toLowerCase()) el = null; }
+    if (el?.getClientRects().length) { const d = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - n.y; if (Math.abs(d) > 1) sc.scrollTop += d; } else sc.scrollTop = n.top;
+  }
+}

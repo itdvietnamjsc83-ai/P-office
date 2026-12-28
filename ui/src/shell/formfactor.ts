@@ -400,16 +400,16 @@ export function installTouchDrag() {
   const end = (e: TouchEvent) => {
     const t = touchOf(e); if (!st || !t) return;
     if (st.on) { if (e.cancelable) e.preventDefault(); fire('mouseup', at(t.clientX, t.clientY), t.clientX, t.clientY, 0); }
-    else if (st.desk && !st.text && e.type === 'touchend' && (st.menu || Date.now() - st.t > 600)) { // giữ mà không kéo: mở menu chuột phải lúc nhấc
+    else if ((st.desk || st.how === 'hold') && !st.text && e.type === 'touchend' && (st.menu || Date.now() - st.t > 600)) { // giữ mà không kéo: mở menu chuột phải lúc nhấc
       if (e.cancelable) e.preventDefault();
       const { el, x, y } = st; st = null; el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 2 }));
     }
     st = null;
   };
   // chạm giữ đủ lâu thì menu ngữ cảnh mở ra: không kéo nữa
-  // (DeX: giữ rồi mới kéo là cách chọn nhiều ô → hoãn menu tới khi nhấc tay)
+  // (DeX giữ rồi kéo để chọn ô, dải mảnh nằm ngang giữ rồi kéo để đổi cao hàng: hoãn menu tới khi nhấc tay, giữ lâu hơn nửa giây vẫn kéo được)
   const ctx = (e: MouseEvent) => {
-    if (st?.desk && !st.text) { if (!st.on) st.menu = true; e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (st && (st.desk || st.how === 'hold') && !st.text) { if (!st.on) st.menu = true; e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (st && !st.on) st = null;
   };
   window.addEventListener('contextmenu', ctx, true);

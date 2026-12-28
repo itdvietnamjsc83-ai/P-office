@@ -67,7 +67,7 @@ import { readPptx, type PptxFile } from './slide/pptx-read';
 import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
 import { writePptx } from './slide/pptx-write';
-import { openFile, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
+import { openFiles, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { addRecent } from '../shell/recent';
 
 /* ---------- định dạng chữ trên trang chiếu ---------- */
@@ -279,7 +279,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
-  const doOpen = async () => { const f = await openFile(OPEN_TYPES); if (!f) return; if (openExternal) openExternal(f); else void loadFile(f); };
+  const doOpen = async () => { const fs = await openFiles(OPEN_TYPES); if (!fs.length) return; if (openExternal) openExternal(fs); else void loadFile(fs[0]); };
 
   useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: docSt, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
@@ -709,7 +709,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
-  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
+  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.doc-host:not([hidden]) .slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
   const readStageSel = () => {

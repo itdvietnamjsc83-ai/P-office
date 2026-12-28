@@ -195,7 +195,8 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ruler-in span { position: absolute; top: 5px; transform: translateX(-50%); }
 .ruler-margin { position: absolute; top: 0; bottom: 0; left: 0; background: var(--line); }
 .ruler-margin.r { left: auto; right: 0; }
-.writer-scroll { flex: 1; overflow: auto; padding: 18px 0 40px; }
+/* tắt cuộn bù của Chromium: lúc chia trang lại các khoảng đẩy trang bị gỡ rồi đặt lại, trình duyệt cuộn bù theo nên trang nhảy đi nơi khác */
+.writer-scroll { flex: 1; overflow: auto; padding: 18px 0 40px; overflow-anchor: none; }
 .doc { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .page, .page-text { position: relative; background: var(--page); color: #000; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); font-family: var(--bfont, 'Times New Roman'), serif; font-size: var(--bsize, 13pt); line-height: calc(var(--lh, 1.25) * var(--lhf, 1.15)); }
 .page-frame { position: absolute; pointer-events: none; }
@@ -818,15 +819,13 @@ html[data-ff='phone'] .dlg-body .ch-types { display: grid; grid-template-columns
 .hf-mode .fld { background: #e2e8f0; }
 .wm { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; z-index: 0; }
 .ruled { position: absolute; pointer-events: none; --rule: rgba(100, 116, 139, 0.3); }
-.bounds { position: absolute; border: 1px dashed #94a3b8; pointer-events: none; }
-.bounds.area { border: 1px dotted #9ca3af; }
+.bounds { position: absolute; border: 1px solid transparent; pointer-events: none; } /* chỉ giữ vị trí; nét chấm do writer/grid-lines.ts vẽ */
 .cmt-icons { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .cmt-ic { position: absolute; pointer-events: auto; width: 24px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: #b45309; background: #fff7ed; border: 1px solid #fdba74; cursor: pointer; }
 .cmt-ic:hover { background: #ffedd5; }
 .markup-orig mark.cmt { background: none; border: 0; }
 .ruled-lines { position: absolute; top: 0; bottom: 0; pointer-events: none; }
 .ruled-lines i { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid rgba(100, 116, 139, 0.32); }
-.bounds.hfb { border-color: #cbd5e1; }
 .crop { position: absolute; width: 14px; height: 14px; pointer-events: none; border-color: #94a3b8; border-style: solid; border-width: 0; }
 .crop.tl { transform: translate(-100%, -100%); border-right-width: 1px; border-bottom-width: 1px; }
 .crop.tr { transform: translate(100%, -100%); border-left-width: 1px; border-bottom-width: 1px; }
@@ -1197,8 +1196,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* Ranh giới văn bản kiểu Word 2013+: khung chấm quanh từng đoạn, ô bảng */
 /* W34: khung từng đoạn = một vạch chấm ngang hết vùng chữ ở ranh giới giữa hai đoạn (lớp .bnd-ovl, Writer drawBounds) */
 .bnd-ovl { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-.bnd-ovl > i { position: absolute; height: 0; border-top: 1px dotted #9a9a9a; }
-.theme-dark .bnd-ovl > i { border-top-color: #6b7280; }
+.bnd-ovl > i { position: absolute; height: 1px; } /* chỉ giữ vị trí; nét chấm do grid-lines.ts vẽ */
 .doc:not(.show-bounds) .bnd-ovl, .pp-clone .bnd-ovl, .po-print .bnd-ovl, .pp-mode .bnd-ovl { display: none; }
 /* như Word: trong ô bảng chỉ hiện đường lưới ô, không khung từng đoạn */
 .show-bounds .ed :is(td, th) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .toc-row) { outline: none; }
@@ -1427,7 +1425,11 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .dt-x { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; opacity: 0; color: var(--muted); flex: none; }
 .doc-tab:hover .dt-x, .doc-tab.on .dt-x { opacity: 1; }
 .dt-x:hover { background: rgba(0,0,0,.1); color: var(--text); }
-.doc-tab.drag-over { box-shadow: inset 3px 0 0 var(--acc); }
+.doc-tab.drag-over, .doc-add.drag-over { box-shadow: inset 3px 0 0 var(--acc); }
+.doc-tab.drag-after { box-shadow: inset -3px 0 0 var(--acc); }
+.doc-tab.dragging { opacity: .55; }
+.tab-dragging, .tab-dragging * { cursor: grabbing !important; }
+.tab-ghost { position: fixed; z-index: 4000; pointer-events: none; max-width: 240px; padding: 5px 10px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-add { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); margin-bottom: 2px; }
 .doc-add:hover { background: rgba(255,255,255,.6); color: var(--text); }
 .doc-tabs .spacer { flex: 1; }
@@ -1803,14 +1805,11 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 .ed td[data-diag="up"], .ed th[data-diag="up"] { background-image: linear-gradient(to bottom right, transparent calc(50% - 0.6px), #000 calc(50% - 0.6px), #000 calc(50% + 0.6px), transparent calc(50% + 0.6px)); }
 /* Đường lưới bảng (Xem › Đường lưới bảng). Tên lớp riêng: lớp .tgrid là bảng chọn kích thước bảng (lưới 10 cột) –
    dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
-/* nét và màu như vạch chấm ranh giới văn bản (.bnd-ovl) – giống đường lưới của Word */
-.tbl-lines .ed :is(td, th)[style*="none"]:not([data-nb]) { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
-.theme-dark .tbl-lines { --gridc: #6b7280; }
-/* ô không có viền nào (bảng không viền mở từ Word: ô chỉ mang độ rộng) – hiện lưới mờ ngay khi mở như Word (Xem đường lưới bảng),
-   không cần đặt lại "Không viền" (góp ý 1.0.2). Kẻ bằng nét chấm mờ chỉ trên màn hình: không ghi vào tệp, không in.
-   Vẽ bằng outline (không chiếm chỗ): lưới của Word không làm hàng cao thêm – viền 1 px làm mỗi hàng cao hơn Word 1 px, bảng dài lệch trang */
-.tbl-lines:not(.pp-mode) .ed :is(td, th):not([style*="border"]) { outline: 1px dotted var(--gridc, #9a9a9a); outline-offset: -1px; }
-@media print { .tbl-lines .ed td, .tbl-lines .ed th { outline: none !important; } }
+/* Bảng không viền mở từ Word hiện lưới mờ ngay như Word (Xem đường lưới bảng). Nét chấm mảnh vẽ ở lớp riêng (writer/grid-lines.ts), chỉ trên
+   màn hình: không ghi vào tệp, không in, không chiếm chỗ nên hàng không cao thêm */
+.grid-lines { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; color: #000; fill: #000; }
+.pp-mode .grid-lines { display: none; }
+@media print { .grid-lines { display: none; } }
 .pm-ico > svg { width: 32px; height: 32px; }
 /* hộp thoại Viền trang: chọn độ dày, viền họa tiết, họa tiết góc bằng hình mẫu */
 .bd-widths, .bd-arts, .bd-corners { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -2827,7 +2826,6 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .pg-mbd { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
 .ed tr[data-mb] > td, .ed tr[data-mb] > th, .pg-ovl .pg-mask[data-mb] { border-color: transparent !important; }
 .pg-ovl .pg-mask.clear { background: none !important; }
-.tbl-lines .ed tr[data-mirk] > :is(td, th) { outline: none; } /* hàng vắt qua hai trang lệch nhau: khung lưới theo ô không đúng vị trí ở phần thứ hai */
 .ed td [data-mirw], .ed th [data-mirw] { max-width: none !important; margin-right: calc(var(--mirm, 0px) - var(--mird, 0px)) !important; } /* đoạn trong ô nới rộng thêm phần lệch lề (mirrorBlocks) */
 .a11y-pane .a11y-k { font-weight: 600; font-size: 12.5px; margin: 8px 0 4px; }
 .a11y-pane textarea { width: 100%; min-height: 48px; margin: 6px 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; box-sizing: border-box; resize: vertical; }
