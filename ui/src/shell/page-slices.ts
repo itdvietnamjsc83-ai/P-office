@@ -108,6 +108,9 @@ export interface Cut {
   /** khối, hàng bảng gốc → bản chép (chỉ những phần được chép nguyên) */
   map: Map<Node, Node>;
 }
+/** Tỉ lệ đang hiển thị của `sec`. Chia cho bề rộng ghi trong style chứ không dùng offsetWidth: offsetWidth làm tròn (1122,67 → 1123),
+    ở trang thứ 100 vị trí tính ra lệch hơn 30 px */
+export const scaleOf = (sec: HTMLElement) => sec.getBoundingClientRect().width / (parseFloat(sec.style.width) || sec.offsetWidth || 1) || 1;
 /** Đo bản đủ `sec` (`.body-sec`, đang nằm trong trang, hiển thị ở tỉ lệ z) → hàm cắt trang k. null: tài liệu không cắt được theo khối */
 export function pageCutter(sec: HTMLElement, boxes: PageBox[], z = 1): ((k: number) => Cut) | null {
   const ed = sec.querySelector<HTMLElement>(':scope > .body-flow > .body-ed'), flow = ed?.parentElement;

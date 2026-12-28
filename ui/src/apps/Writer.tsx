@@ -10,7 +10,7 @@ import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
 import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { hasMarks, liftMarks, markRanges, repaintMarks, reveal, type MirCell } from './writer/mirror';
-import { lazyPages, pageCutter, slicePages, type PageBox } from '../shell/page-slices';
+import { lazyPages, pageCutter, scaleOf, slicePages, type PageBox } from '../shell/page-slices';
 import { cleanPastedHtml, fitPastedTables, pastedBody, textToHtml, isOfficeHtml } from './writer/paste';
 import { installListGrip, listLevel } from './writer/list-grip';
 import { NavPages } from './writer/nav-pages';
@@ -121,6 +121,7 @@ import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDia
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 import { offline } from './writer/offline';
 import { clearNumMark, syncNumMark } from './writer/num-mark';
+import { SEL_EACH, selLayer } from './writer/sel-band';
 import { clearRange, rangeHasDeco, rangeHasScript, rangeIs, selState, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
@@ -540,6 +541,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, []);
   const flowRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const selLay = useRef<ReturnType<typeof selLayer> | null>(null); // lớp vẽ vùng bôi đen (writer/sel-band.ts)
   // điện thoại, màn ngoài máy gập: trang A4 (794 px) vừa bề rộng màn hình
   const [zoom, setZoom] = useState(() => fitZoom(794, 100));
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
@@ -1504,6 +1506,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     clearTimeout(bndLate.current);
     if (rg && !mpFlat.current && ed.children.length > BND_ALL) bndLate.current = window.setTimeout(() => drawBoundsRef.current(), 90);
     else drawBoundsRef.current();
+    selLay.current?.ask(); // vùng bôi đen theo vị trí dòng mới
     if (tocHov.current || flow.querySelector(':scope > .toc-fr') || ed.querySelector('.toc[data-tedit]')) drawTocRef.current();
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     const typingAt = isComposing() ? window.getSelection()?.focusNode ?? null : null;
@@ -2338,6 +2341,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const hb = host.getBoundingClientRect();
     setMultiRects(rs.flatMap((r) => Array.from(r.getClientRects()).filter((c) => c.width > 0.5).map((c) => ({ l: c.left - hb.left + host.scrollLeft, t: c.top - hb.top + host.scrollTop, w: c.width, h: c.height }))));
   };
+  const editorOfRef = useRef(editorOf); editorOfRef.current = editorOf;
+  useEffect(() => {
+    if (!scrollEl) return;
+    const HL = !!(window as unknown as { Highlight?: unknown }).Highlight;
+    const l = (selLay.current = selLayer(scrollEl, (n) => editorOfRef.current(n), () => (HL ? extraRanges.current : []), (root, y0, y1) => (root === bodyRef.current && !mpRef.current?.classList.contains('on') ? childrenNear(root, y0, y1) : root.children)));
+    return () => { l.stop(); selLay.current = null; };
+  }, [scrollEl]);
+  useEffect(() => { selLay.current?.ask(); }, [zoom, mpCols, view, multiN]);
   const clearExtras = () => { if (extraRanges.current.length) { extraRanges.current = []; paintExtras(); } };
   /* ---------- các ô bảng đang chọn (writer/cell-select.ts): lệnh định dạng áp lên trọn từng ô như Word ---------- */
   /** đang chạy lệnh cho từng ô / gộp nhiều lần thay đổi thành một bước Hoàn tác */
@@ -4571,7 +4582,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     type Cell = MirCell;
     let paintAt = 0; const paintLater = () => { if (!paintAt && hasMarks()) paintAt = requestAnimationFrame(() => { paintAt = 0; repaintMarks(); }); };
     // tỉ lệ đang hiển thị: đo lúc dùng, vì đổi mức thu phóng không dựng lại lưới (biến zoom của lượt này có thể đã cũ)
-    const zNow = () => sec.getBoundingClientRect().width / (sec.offsetWidth || 1) || 1;
+    const zNow = () => scaleOf(sec);
     // đo tài liệu một lần khi trang đầu tiên cần dựng, dùng chung cho mọi ô của lượt này
     let cutter: ReturnType<typeof pageCutter> | undefined;
     const cut = (k: number) => {
@@ -6910,7 +6921,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         </label>
       )}
       {navTab === 'page' ? (
-        <NavPages doc={() => docRef.current} pages={pagesN + (hasCover ? 1 : 0)} cur={Math.max(0, curPage - 1 + (hasCover ? 1 : 0))} ver={revTick * 1000 + pagesN}
+        <NavPages doc={() => docRef.current} pages={pagesN + (hasCover ? 1 : 0)} cur={Math.max(0, curPage - 1 + (hasCover ? 1 : 0))} ver={revTick * 1000 + pagesN} flat={withFlat}
+          boxes={() => Array.from({ length: pagesN }, (_, i) => ({ x: W_ALL > pgPx(i).w ? pageX(i) : 0, y: pageTopOf(i), w: pgPx(i).w, h: pgPx(i).h }))}
           onGo={(k) => { const ki = hasCover ? k - 1 : k; const el = ki < 0 ? docRef.current?.querySelector('.page.cover') : docRef.current?.querySelectorAll('.body-sec > .sheet')[ki]; reveal(el, { block: 'start' }); }} />
       ) : navTab === 'head' || !navQ ? (
         <div className="nav-list">
@@ -7246,7 +7258,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         requestTab={requestTab}
       >
         <div
-          className={'writer-scroll' + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '') + (mirN > 1 ? ' mir' : '')}
+          className={'writer-scroll' + (SEL_EACH ? ' sel-each' : '') + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '') + (mirN > 1 ? ' mir' : '')}
           ref={setScrollEl}
           style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}

@@ -1141,7 +1141,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .ed ol.ml-dec ol { padding-left: 48px; }
 .ed p[data-ctx="1"] + p[data-ctx="1"] { margin-top: 0; }
 .ed p[data-ctx="1"]:has(+ p[data-ctx="1"]) { margin-bottom: 0; }
-.hnum .body-ed h1::before, .hnum .body-ed h2::before, .hnum .body-ed h3::before { margin-right: 2px; }
+.hnum :is(.body-ed, .np-ed) :is(h1, h2, h3)::before { margin-right: 2px; }
 /* đề mục/đoạn đánh số còn rỗng: số thả nổi → con trỏ nháy ngay sau số (bấm chuột sau số cũng vào đúng chỗ) như Word */
 .ed [data-blank]::before { float: left; margin-left: var(--bti, 0px); }
 /* dòng căn đều Word 2013+ co khoảng trắng để giữ thêm một chữ (layout.ts fixJustify): đúng khúc chữ của dòng đó nằm trong span.jbk có
@@ -1887,7 +1887,15 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .cells td .cell-input { user-select: text; -webkit-user-select: text; }
 
 /* Writer: chọn nhiều vùng bằng Ctrl/⌘ – vùng đã chọn trước tô như vùng chọn */
-::highlight(po-multi) { background-color: rgba(60, 129, 181, 0.32); }
+::highlight(po-multi) { background-color: transparent; }
+/* Vùng bôi đen của Writer do sel-band.ts vẽ (mỗi dòng một dải đều), ẩn vùng chọn của trình duyệt */
+.writer-scroll .ed::selection, .writer-scroll .hf .slot[contenteditable="true"]::selection { background: transparent; }
+/* trình duyệt chưa cho ::selection thừa kế (Safari, Chromium cũ); Chromium mới tính luật này cho TỪNG phần tử mỗi lần dàn trang (gõ chậm 40 %) nên không bật ở đó */
+.writer-scroll.sel-each .ed :not(input, textarea)::selection, .writer-scroll.sel-each .hf .slot[contenteditable="true"] *::selection { background: transparent; }
+.sel-bands { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 5; }
+.sel-bands > i { position: absolute; background: rgba(37, 99, 235, 0.22); }
+.pp-mode .sel-bands { display: none; }
+@media print { .sel-bands { display: none; } }
 .multi-sel-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 5; }
 .multi-sel-layer > div { position: absolute; background: rgba(60, 129, 181, 0.32); mix-blend-mode: multiply; }
 
@@ -2953,3 +2961,7 @@ html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-
 .guide-body code, .guide-body pre { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; } .guide-body code { padding: 0 4px; overflow-wrap: anywhere; } .guide-body pre { padding: 8px 10px; margin: 6px 0; overflow: auto; }
 .guide-body table { width: 100%; border-collapse: collapse; margin: 8px 0; } .guide-body th, .guide-body td { border: 1px solid var(--line2); padding: 6px 9px; text-align: left; vertical-align: top; } .guide-body th { background: var(--panel2); font-weight: 600; } .guide-body table.keys th:first-child { width: 44%; }
 @media (max-width: 640px) { .guide { flex-direction: column; height: 66vh; } .guide nav { flex: none; flex-direction: row; } .guide nav button { white-space: nowrap; } }
+/* ảnh thu nhỏ ở ngăn Dẫn hướng › Trang: chỉ nội dung trang như khi in, không khung đầu/chân trang, dấu định dạng */
+.np-clone { zoom: var(--hz, 1) !important; }
+.np-clone .hf { outline: none !important; }
+.np-clone .bounds, .np-clone .hf-tag, .np-clone .cmt-icons, .np-clone .toc-fr { display: none !important; }
