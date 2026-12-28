@@ -4,7 +4,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   // rút ngắn chu kỳ chụp và ngưỡng “phiên đã chết” cho kiểm thử
   await page.goto(baseURL);
   await page.evaluate(() => { localStorage.setItem('poffice.rec.every', '600'); localStorage.setItem('poffice.rec.stale', '1500'); });
-  await page.goto(baseURL + '#writer'); await page.reload();
+  await page.goto('about:blank'); await page.goto(baseURL + '#writer'); // không dùng reload: Center vừa mở đang ghi lại #center, tải lại đúng lúc đó thì mất #writer
   await page.waitForSelector('.writer-scroll .body-ed');
   step('gõ chữ chưa lưu → sau ~1 giây có bản chụp trong IndexedDB');
   await page.click('.body-ed p');
