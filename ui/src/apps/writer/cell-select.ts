@@ -94,7 +94,7 @@ export function cellsToClip(cells: Cell[], cut = false): { html: string; text: s
   const DROP = /^(data-ox\w*|data-rsel|data-push|data-omt|data-zz|id)$/;
   for (const a of Array.from(t.attributes)) if (DROP.test(a.name)) t.removeAttribute(a.name);
   if (src.dataset.push) t.style.marginTop = src.dataset.omt ?? '';
-  if (!all) { for (const k of ['margin', 'float', 'width', 'table-layout']) t.style.removeProperty(k); delete t.dataset.float; delete t.dataset.indb; }
+  if (!all) { for (const k of ['margin', 'float', 'shape-outside', 'width', 'table-layout']) t.style.removeProperty(k); delete t.dataset.float; delete t.dataset.tpx; delete t.dataset.fy; delete t.dataset.indb; }
   const wl = wholeLines(cells); t.dataset.poCells = wl === 'row' ? 'rows' : wl === 'col' && cut ? 'cols' : 'part'; // cách dán vào bảng khác (pasteCells)
   // lưới cột: chép cả bảng thì y như bảng gốc; một phần thì theo bề rộng đang hiện
   const g0 = src.querySelector(':scope > colgroup'), wsAll = gridWidths(src), ps = gridOf(src).pos;

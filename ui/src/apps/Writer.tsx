@@ -55,7 +55,7 @@ import { checkModify } from '../shell/fileprot';
 import { readDocx } from './writer/docx-read';
 import { writeDocx } from './writer/docx-write';
 import type { DocxModel, FnOpts } from './writer/docx-common';
-import { BorderDialog, FRAME_PRESETS, FrameThumb, NO_BORDER, PageFrame, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
+import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, type ObjCtx } from './writer/obj-borders';
 import { HI_ZOOM, colZoomCss, hiZoomCss,
   BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, placeCaret, setComposing, isComposing, composingSplit,
@@ -849,7 +849,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [hfEdit, setHfEdit] = useState<null | { k: number; part: 'hdr' | 'ftr' }>(null);
   const [borders, setBorders] = useState<{ cover: PageBorder; body: PageBorder }>({ cover: { ...FRAME_PRESETS[1].b }, body: { ...NO_BORDER } });
   const bordersNow = useRef(borders); bordersNow.current = borders;
-  const [borderScope, setBorderScope] = useState<BorderScope>('cover');
+  const [borderScope, setBorderScope] = useState<BorderScope>('all');
   /* tab Thiết kế: phần nằm ngoài kiểu (màu trang, hình mờ, màu chủ đề, phông và đoạn mặc định) – một đối tượng để Hoàn tác được,
      đổi trạng thái ngay (designNow) để bước Hoàn tác chốt đúng giá trị mới */
   const [design, setDesignState] = useState<DesignState>(() => newDesign());
@@ -5787,16 +5787,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       blocks.forEach((b) => sides.forEach((sd) => set(b, sd, on, line)));
     };
     switch (kind) {
-      case 'none': bs.forEach((b) => ALL.forEach((sd) => set(b, sd, false))); break;
+      case 'none': bs.forEach((b) => { ALL.forEach((sd) => set(b, sd, false)); delete b.dataset.bxb; }); break;
       case 't': toggle(bs, ['top']); break;
       case 'b': toggle(bs, ['bottom']); break;
       case 'l': toggle(bs, ['left']); break;
       case 'r': toggle(bs, ['right']); break;
-      case 'all': case 'outside': toggle(bs, ALL); break;
+      // như Word: Viền ngoài đóng chung một khung quanh các đoạn, Tất cả viền có thêm đường kẻ giữa các đoạn
+      case 'outside': toggle(bs, ALL); break;
+      case 'all': { const on = bs.every((b) => ALL.every((sd) => has(b, sd)) && (bs.length < 2 || b.dataset.bxb)); bs.forEach((b) => { ALL.forEach((sd) => set(b, sd, !on)); if (on || bs.length < 2) delete b.dataset.bxb; else b.dataset.bxb = '0.75pt solid #000000,1'; }); break; }
       case 'dbl': toggle(bs, ALL, '3px double #000000'); break;
       case 'inside': case 'h':
         if (bs.length < 2) return notify('Chọn từ hai đoạn trở lên để kẻ viền giữa các đoạn.');
-        toggle(bs.slice(0, -1), ['bottom']); break;
+        { const on = bs.every((b) => b.dataset.bxb); bs.forEach((b) => { if (on) delete b.dataset.bxb; else b.dataset.bxb = '0.75pt solid #000000,1'; }); } break;
     }
     afterChange();
   };
@@ -5831,6 +5833,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** viền trang của section i (dấu ngắt kết thúc nó giữ viền; section cuối là viền phần nội dung chung) */
   const borderAt = (i: number): PageBorder => { const e = secBrkEls()[i]; return (e ? brkBorder(e) : borders.body) ?? NO_BORDER; };
   const curBorder = borderScope === 'cover' && hasCover ? borders.cover : (borderScope === 'all' || borderScope === 'body' ? borders.body : borderAt(borderScope === 'cover' ? 0 : caretSec()));
+  /** nhóm Viền trang ở tab Thiết kế: đổi từng thuộc tính của viền đang có trong phạm vi đã chọn (chưa có viền thì thành khung hộp) */
+  const editBorder = (o: Partial<PageBorder>) => applyBorder({ ...curBorder, ...o, setting: o.setting ?? (curBorder.setting === 'none' ? 'box' : curBorder.setting) }, borderScope);
+  const scopeOpts: [BorderScope, string][] = [['all', 'Toàn bộ tài liệu'], ['sec', 'Section này'], ['first', 'Section này – Chỉ trang đầu'], ['notFirst', 'Section này – Trừ trang đầu'], ...(hasCover ? [['cover', 'Trang bìa'], ['body', 'Mọi trang trừ trang bìa']] as [BorderScope, string][] : [])];
+  const pbOff = `${(+curBorder.offset.toFixed(1)).toLocaleString('vi-VN')} pt`, PB_OFFS = [0, 1, 4, 8, 12, 16, 20, 24, 28, 31].map((x) => x + ' pt');
   const applyBorder = (b: PageBorder, scope: BorderScope) => {
     setBorderScope(scope);
     const brks = secBrkEls(), n = brks.length, pages = (x: PageBorder, p: PageBorder['pages']): PageBorder => (x.setting === 'none' ? x : { ...x, pages: p });
@@ -5999,6 +6005,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             { label: 'Xóa hình mờ', disabled: !watermark, onClick: () => applyWatermark(null) },
           ] }),
           big({ id: 'pcolor', label: 'Màu trang', icon: PaintBucket, swatch: pageColor ?? '#ffffff', menuCols: 10, menu: () => colorItems((c) => { setDesign({ pageColor: !c || /^#fff(fff)?$/i.test(c) ? null : c.toUpperCase() }); }, { theme: pal.c, none: 'Không màu', current: pageColor ?? '#FFFFFF' }) }),
+        ] },
+        { id: 'pbd', label: 'Viền trang', items: [
           big({ id: 'pborder', label: 'Viền trang', icon: Frame, onClick: () => { setBorderScope((s) => (!hasCover && (s === 'cover' || s === 'body') ? 'all' : s)); openBorders('border')(); } }),
           big({ id: 'frames', label: 'Khung mẫu', icon: SquareDashed, menuCols: 4, menu: () => [
             { header: true, label: 'Áp dụng cho trang bìa' },
@@ -6009,6 +6017,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             { label: 'Bỏ viền phần nội dung', onClick: () => applyBorder({ ...NO_BORDER }, 'body') },
             { label: 'Bỏ toàn bộ viền trang', onClick: () => applyBorder({ ...NO_BORDER }, 'all') },
           ] }),
+          stack(
+            [sm({ id: 'pbscope', label: 'Áp dụng cho', options: scopeOpts.map(([, l]) => 'Cho: ' + l), value: 'Cho: ' + (scopeOpts.find(([k]) => k === borderScope) ?? scopeOpts[0])[1], width: 236, tip: 'Viền trang áp dụng cho toàn bộ tài liệu, section chứa con trỏ, trang đầu hay các trang còn lại', onChange: (t) => setBorderScope((scopeOpts.find(([, l]) => 'Cho: ' + l === t) ?? scopeOpts[0])[0]) })],
+            [sm({ id: 'pbline', label: 'Kiểu nét', options: ['Nét: Không viền', ...LINE_STYLES.map((x) => 'Nét: ' + x.label)], value: 'Nét: ' + (curBorder.setting === 'none' ? 'Không viền' : LINE_STYLES.find((x) => x.id === curBorder.line)?.label ?? 'Nét đơn'), width: 150, tip: 'Kiểu nét của viền trang', onChange: (t) => { const l = LINE_STYLES.find((x) => 'Nét: ' + x.label === t); editBorder(l ? { line: l.id, art: null } : { setting: 'none' }); } }),
+             sm({ id: 'pbw', label: 'Độ dày', options: WIDTHS.map((w) => `${w.toLocaleString('vi-VN')} pt`), value: `${WIDTHS.reduce((x, w) => (Math.abs(w - curBorder.width) < Math.abs(x - curBorder.width) ? w : x)).toLocaleString('vi-VN')} pt`, width: 74, tip: 'Độ dày nét viền trang', onChange: (t) => editBorder({ width: parseFloat(t.replace(',', '.')) }) })],
+            [sm({ id: 'pbfrom', label: 'Đo từ', options: ['Đo từ: Mép giấy', 'Đo từ: Chữ (lề)'], value: curBorder.measure === 'text' ? 'Đo từ: Chữ (lề)' : 'Đo từ: Mép giấy', width: 150, tip: 'Khoảng cách viền trang tính từ mép giấy hay từ vùng chữ', onChange: (t) => editBorder(t.includes('Chữ') ? { measure: 'text', offset: 4, offsets: undefined } : { measure: 'edge', offset: 24, offsets: undefined }) }),
+             sm({ id: 'pboff', label: 'Khoảng cách', edit: true, options: PB_OFFS.includes(pbOff) ? PB_OFFS : [pbOff, ...PB_OFFS], value: pbOff, width: 74, tip: 'Khoảng cách từ viền trang tới mép giấy hoặc tới chữ (0–31 pt)', onChange: (t) => { const v = parseFloat(t.replace(',', '.')); if (!(v >= 0 && v <= 31)) { notify('Hãy nhập khoảng cách từ 0 đến 31 pt.'); return; } editBorder({ offset: v, offsets: undefined }); } })],
+          ),
+          big({ id: 'pbcolor', label: 'Màu viền', icon: PenLine, swatch: curBorder.color, menuCols: 10, tip: 'Màu nét viền trang', menu: () => colorItems((c) => editBorder({ color: c || '#000000' }), { theme: pal.c, none: 'Tự động (đen)', current: curBorder.color }) }),
         ] },
       ],
     },

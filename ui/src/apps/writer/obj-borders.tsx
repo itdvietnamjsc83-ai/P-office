@@ -31,9 +31,11 @@ const same = (a: Line | null, b: Line | null) => (!a || !b ? a === b : a.style =
 function lineOf(el: HTMLElement, sd: Side): Line | null {
   const cs = getComputedStyle(el), style = cs.getPropertyValue(`border-${sd}-style`), w = el.style.getPropertyValue(`border-${sd}-width`) || cs.getPropertyValue(`border-${sd}-width`);
   if (!style || style === 'none' || style === 'hidden' || !parseFloat(w)) return null;
-  const pt = w.endsWith('pt') ? parseFloat(w) : w === '1px' ? 0.5 : (parseFloat(w) * 72) / 96;
+  const pt = (w.endsWith('pt') ? parseFloat(w) : w === '1px' ? 0.5 : (parseFloat(w) * 72) / 96) / (style === 'double' ? 3 : 1);
   return { style: STYLES.some(([k]) => k === style) ? (style as CssLine) : 'solid', color: hexOf(cs.getPropertyValue(`border-${sd}-color`)), width: WIDTHS.reduce((a, x) => (Math.abs(x - pt) < Math.abs(a - pt) ? x : a), WIDTHS[0]) };
 }
+/** đường kẻ giữa các đoạn cùng khung (data-bxb = "bề dày kiểu màu,khoảng cách") */
+const btwOf = (p: HTMLElement): Line | null => { const m = /^([\d.]+)pt (\w+) (#\w+)/.exec(p.dataset.bxb ?? ''); return m ? { style: m[2] as CssLine, color: m[3].toUpperCase(), width: +m[1] / (m[2] === 'double' ? 3 : 1) } : null; };
 export const cellsOf = (c: ObjCtx, scope: ObjScope) => (scope === 'table' && c.table ? [...gridOf(c.table).pos.keys()] : c.cells);
 
 /** gọi f cho từng cạnh của từng ô trong vùng */
@@ -62,7 +64,7 @@ function readEdges(c: ObjCtx, scope: ObjScope): Edges {
   const got = new Map<EdgeKey, Line | null | 'mix'>();
   const put = (k: EdgeKey, v: Line | null) => { const o = got.get(k); got.set(k, o === undefined ? v : o === 'mix' || !same(o, v) ? 'mix' : o); };
   if (scope === 'para') {
-    c.paras.forEach((p, i) => { put('t', lineOf(p, 'top')); if (i === c.paras.length - 1) put('b', lineOf(p, 'bottom')); else put('h', lineOf(p, 'bottom')); put('l', lineOf(p, 'left')); put('r', lineOf(p, 'right')); });
+    c.paras.forEach((p, i) => { if (!i) put('t', lineOf(p, 'top')); if (i === c.paras.length - 1) put('b', lineOf(p, 'bottom')); if (i) put('h', btwOf(p)); put('l', lineOf(p, 'left')); put('r', lineOf(p, 'right')); });
   } else if (c.table) {
     const cells = cellsOf(c, scope);
     eachSide(c.table, cells, (el, sd, k, near) => { let v = lineOf(el, sd); if (!v) for (const n of near) { v = lineOf(n.el, OPP[sd]); if (v) break; } put(k, v); });
@@ -107,14 +109,12 @@ function toggleEdge(s: ObjState, k: EdgeKey): ObjState {
 }
 
 export function applyObj(c: ObjCtx, s: ObjState) {
-  const css = (l: Line | null) => (l ? `${l.style === 'double' ? Math.max(l.width, 1.5) : l.width}pt ${l.style} ${l.color}` : 'none');
+  const css = (l: Line | null) => (l ? `${l.style === 'double' ? l.width * 3 : l.width}pt ${l.style} ${l.color}` : 'none');
   const val = (k: EdgeKey): Line | null | undefined => { const v = s.edges[k]; return s.touched[k] && v !== 'mix' ? v : undefined; };
   if (s.scope === 'para') {
-    const px = (l: Line | null) => (l ? `${+((l.style === 'double' ? Math.max(l.width, 1.5) : l.width) * (96 / 72)).toFixed(3)}px ${l.style} ${l.color}` : null);
-    c.paras.forEach((p, i) => (['t', 'b', 'l', 'r'] as const).forEach((k) => {
-      const v = val(k === 'b' && i < c.paras.length - 1 ? 'h' : k); if (v === undefined) return;
-      setSideBorder(p, SD[k], px(v));
-    }));
+    const px = (l: Line | null) => (l ? `${+((l.style === 'double' ? l.width * 3 : l.width) * (96 / 72)).toFixed(3)}px ${l.style} ${l.color}` : null);
+    // mọi đoạn cùng ghi một bộ viền: các đoạn liền nhau hiện thành một khung (para-box.ts); đường giữa các đoạn ghi riêng
+    c.paras.forEach((p) => { (['t', 'b', 'l', 'r'] as const).forEach((k) => { const v = val(k); if (v !== undefined) setSideBorder(p, SD[k], px(v)); }); const h = val('h'); if (h === null) delete p.dataset.bxb; else if (h) p.dataset.bxb = css(h) + ',1'; });
     if (s.fill !== null) c.paras.forEach((p) => { p.style.background = s.fill!; });
     return;
   }
@@ -140,7 +140,7 @@ export function applyObj(c: ObjCtx, s: ObjState) {
 }
 
 /* ---------- giao diện ---------- */
-const lineCss = (l: Line) => ({ borderTop: `${Math.max(1, Math.round((l.style === 'double' ? Math.max(l.width, 2.25) : l.width) * 1.333))}px ${l.style} ${l.color}` });
+const lineCss = (l: Line) => ({ borderTop: `${Math.max(1, Math.round(l.width * (l.style === 'double' ? 3 : 1) * 1.333))}px ${l.style} ${l.color}` });
 /** đường vẽ trong hình xem trước */
 function Seg({ l, x1, y1, x2, y2 }: { l: Line | 'mix'; x1: number; y1: number; x2: number; y2: number }) {
   const m = l === 'mix', w = m ? 1 : Math.max(1, Math.round(l.width * 1.333)), c = m ? '#94a3b8' : l.color, dash = m ? undefined : l.style === 'dotted' ? `${w} ${w}` : l.style === 'dashed' ? `${w * 3} ${w * 2}` : undefined;
@@ -201,7 +201,7 @@ export function ObjBorderPane({ c, s, set }: { c: ObjCtx; s: ObjState; set: (s: 
       <div className="bd-col mid">
         <div className="bd-lab">Kiểu nét</div>
         <div className="bd-styles ob-styles" role="radiogroup" aria-label="Kiểu nét">
-          {STYLES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={s.pen.style === k} title={l} aria-label={l} className={s.pen.style === k ? 'on' : ''} onClick={() => set(withPen(s, { style: k }, c))}><i style={lineCss({ style: k, color: s.pen.color, width: k === 'solid' ? 0.75 : k === 'dotted' || k === 'dashed' ? 1.5 : 2.25 })} /></button>)}
+          {STYLES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={s.pen.style === k} title={l} aria-label={l} className={s.pen.style === k ? 'on' : ''} onClick={() => set(withPen(s, { style: k }, c))}><i style={lineCss({ style: k, color: s.pen.color, width: k === 'solid' || k === 'double' ? 0.75 : k === 'dotted' || k === 'dashed' ? 1.5 : 2.25 })} /></button>)}
         </div>
         <div className="bd-row"><label className="field">Màu<ColorField label="Màu nét" none="Tự động (đen)" value={s.pen.color} onChange={(v) => set(withPen(s, { color: v || '#000000' }, c))} /></label></div>
         <div className="bd-lab">Độ dày</div>

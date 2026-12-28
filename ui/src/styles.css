@@ -2708,3 +2708,5 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
 .ob-svg { background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .ob-shade { display: grid; grid-template-columns: 200px 1fr; gap: 24px; }
 .bd-grid:has(.ob-prev) { grid-template-columns: 120px 1fr 226px; }
+/* khung bảng đi theo chuột khi kéo ô vuông góc bảng */
+.tt-ghost { position: fixed; z-index: 900; pointer-events: none; border: 1px dashed #000; background: rgba(37, 99, 235, .06); box-sizing: border-box; }

@@ -4,6 +4,8 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { flipPair, LINE_TO_WORD } from './pgborders';
+import { boxKind } from './para-box';
 import { coverInline, coverXml } from './cover';
 import { bibSig, newGuid, sourcesXml } from './biblio';
 import { eqSig, ommlOf } from './math';
@@ -427,8 +429,10 @@ function pPrXml(c: Ctx, el: HTMLElement | null, o: ParaOpts): string {
     const bd: string[] = [], cell = /^(TD|TH)$/.test(el.tagName); // chữ trần trong ô: viền, nền là của ô, không phải của đoạn
     if (!cell) for (const side of ['top', 'left', 'bottom', 'right'] as const) {
       const bs = st?.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st?.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st?.getPropertyValue(`border-${side}-color`));
-      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="${Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? (side === 'top' || side === 'bottom' ? 1 : 4))))}" w:color="${bc ?? '000000'}"/>`);
+      const bk = boxKind(el), kv = bk && (LINE_TO_WORD[bk.line] ?? 'single');
+      if (bs && bs !== 'none' && bs !== 'hidden') bd.push(`<w:${side} w:val="${kv ? (side === 'top' || side === 'left' ? flipPair(kv) : kv) : CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bk ? bk.sz : Math.max(2, Math.round(((bw ?? 0.75) * 8) / (bs === 'double' ? 3 : 1)))}" w:space="${Math.max(0, Math.min(31, Math.round(cssLenPt(st?.getPropertyValue(`padding-${side}`)) ?? (side === 'top' || side === 'bottom' ? 1 : 4))))}" w:color="${bc ?? '000000'}"/>`);
     }
+    { const m = cell ? null : /^([\d.]+)pt (\w+) #?(\w+)(?:,([\d.]+))?$/.exec(el.dataset.bxb ?? ''); if (m) bd.push(`<w:between w:val="${CSS_TO_BORDER_VAL[m[2]] ?? 'single'}" w:sz="${Math.max(2, Math.round((+m[1] * 8) / (m[2] === 'double' ? 3 : 1)))}" w:space="${Math.round(+(m[4] ?? 1))}" w:color="${m[3].toUpperCase()}"/>`); }
     if (bd.length) x += `<w:pBdr>${bd.join('')}</w:pBdr>`;
     const bg = cell ? null : cssColorHex(st?.backgroundColor); if (bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`;
     x += tabsXml(el.getAttribute('data-tabs'));
@@ -731,7 +735,7 @@ function cellBorders(st: CSSStyleDeclaration | undefined, tag: 'tcBorders' | 'tb
   for (const side of ['top', 'left', 'bottom', 'right'] as const) {
     const bs = st.getPropertyValue(`border-${side}-style`); const bw = cssLenPt(st.getPropertyValue(`border-${side}-width`)); const bc = cssColorHex(st.getPropertyValue(`border-${side}-color`));
     if (!bs) continue;
-    bd.push(bs === 'none' || bs === 'hidden' ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bw === 1.125 ? 8 : Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="0" w:color="${bc ?? '000000'}"/>`); // 1 pt đọc vào là 1,5 px (tròn nửa px)
+    bd.push(bs === 'none' || bs === 'hidden' ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bw === 1.125 ? 8 : Math.max(2, Math.round(((bw ?? 0.75) * 8) / (bs === 'double' ? 3 : 1)))}" w:space="0" w:color="${bc ?? '000000'}"/>`); // 1 pt đọc vào là 1,5 px (tròn nửa px)
   }
   // viền chéo của ô (Viền chéo xuống / lên)
   const dg = `w:val="single" w:sz="${Math.max(2, Math.round((parseFloat(st.getPropertyValue('--dgw')) || 0.5) * 8))}" w:space="0" w:color="${(st.getPropertyValue('--dgc').trim() || '#000000').slice(1).toUpperCase()}"/>`;
@@ -774,7 +778,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
   // Thuộc tính bảng: chữ bao quanh (bảng nổi w:tblpPr), khoảng cách giữa các ô, tự đổi kích thước, văn bản thay thế
   const fd = (tbl.dataset.fd ?? '').split(',').map(Number);
   const [fl, fr, ft, fb] = fd.length === 4 && fd.every((v) => isFinite(v)) ? fd : [180, 180, 0, 0];
-  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}" w:tblpY="${Math.max(1, Math.round(+(tbl.dataset.fy ?? 1)) || 1)}"/>` : '';
+  const tblpPr = tbl.dataset.float === '1' ? `<w:tblpPr w:leftFromText="${fl}" w:rightFromText="${fr}" w:topFromText="${ft}" w:bottomFromText="${fb}" w:vertAnchor="text" w:horzAnchor="margin" ${tbl.dataset.tpx !== undefined ? `w:tblpX="${Math.round(+tbl.dataset.tpx) || 1}"` : `w:tblpXSpec="${tbl.dataset.fx === 'right' ? 'right' : tbl.dataset.fx === 'center' ? 'center' : 'left'}"`} w:tblpY="${Math.max(1, Math.round(+(tbl.dataset.fy ?? 1)) || 1)}"/>` : '';
   const spPt = st.borderCollapse === 'separate' ? cssLenPt(st.borderSpacing?.split(' ')[0]) : undefined;
   const tblCellSpacing = spPt ? `<w:tblCellSpacing w:w="${Math.round(ptToTw(spPt) / 2)}" w:type="dxa"/>` : '';
   const altXml = (tbl.dataset.altTitle ? `<w:tblCaption w:val="${esc(tbl.dataset.altTitle)}"/>` : '') + (tbl.dataset.altDesc ? `<w:tblDescription w:val="${esc(tbl.dataset.altDesc)}"/>` : '');

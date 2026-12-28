@@ -167,7 +167,7 @@ export function TablePropsDialog(p: {
     // chỉ ghi lại vị trí khi có đổi: bấm OK mà không sửa gì thì bảng của tệp giữ nguyên (lề bảng nổi, độ lệch dọc, tblInd)
     const posOf = (v: TblV) => JSON.stringify([v.align, v.ind, v.around, v.pos, v.dist]);
     if (posOf(tv) !== posOf(tv0)) {
-    st.float = '';
+    st.float = ''; st.removeProperty('shape-outside'); delete t.dataset.tpx; delete t.dataset.fy;
     if (tv.align === 'center') { st.marginLeft = 'auto'; st.marginRight = 'auto'; }
     else if (tv.align === 'right') { st.marginLeft = 'auto'; st.marginRight = ''; }
     else { st.marginLeft = tv.ind ? `${r2(tv.ind * PT_CM)}pt` : ''; st.marginRight = ''; }

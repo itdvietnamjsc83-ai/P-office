@@ -500,29 +500,76 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', up, true);
 }
-/** kéo nút bốn mũi tên: dời bảng sang trái/phải (thụt bảng, được tràn lề tới mép giấy). Trả về true nếu có dời. */
-export function beginTableMove(t: HTMLTableElement, x0: number, zf: number, o: { onEnd?: (moved: boolean) => void } = {}) {
-  const ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
-  const pb = pageBox(t), tr = t.getBoundingClientRect();
-  const roomL = pb ? Math.max(0, (tr.left - pb.left) / zf) : 1e5;
-  const roomR = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5;
-  const st0 = { ml: t.style.marginLeft, mr: t.style.marginRight };
-  let moved = false;
+/** Đặt bảng vào chỗ (x, y) trên màn hình như Word: bảng hẹp thì chữ chạy bên cạnh, bảng rộng thì xen giữa hai đoạn; chỗ giấy trắng thì đúng độ cao đã thả.
+    Vị trí ghi ở data-tpx, data-fy (twip, tính từ lề và từ đoạn neo) → w:tblpPr khi lưu. */
+export function placeTable(t: HTMLTableElement, x: number, y: number, zf: number) {
+  const box = t.parentElement!, before = t.getBoundingClientRect(), all = (Array.from(box.children) as HTMLElement[]).filter((e) => e !== t && !e.classList.contains('pg-gap') && getComputedStyle(e).position !== 'absolute' && getComputedStyle(e).display !== 'none');
+  const sheets = Array.from(document.querySelectorAll<HTMLElement>('.doc-host:not([hidden]) .sheet')).map((e) => e.getBoundingClientRect()), pageOf = (v: number) => { const i = sheets.findIndex((q) => v < q.bottom); return i < 0 ? sheets.length - 1 : i; };
+  const st = t.style, rects = () => all.map((e) => { const q = e.getBoundingClientRect(); return { e, top: q.top, bottom: q.bottom }; });
+  const old = rects(), wasPage = pageOf(before.top), pg = pageOf(y), page = sheets[pg];
+  // cùng trang: chữ phía sau dồn lên chỗ bảng vừa rời đi rồi mới tính chỗ thả; trang khác: các trang vẫn đứng chỗ cũ
+  let list = old; if (pg === wasPage) { const d = st.display; st.display = 'none'; list = rects(); st.display = d; }
+  const cb = getComputedStyle(box), bq = box.getBoundingClientRect(), cl = bq.left + (parseFloat(cb.paddingLeft) || 0) * zf, cr = bq.right - (parseFloat(cb.paddingRight) || 0) * zf;
+  if (page) x = Math.max(page.left + 2, Math.min(x, page.right - Math.min(before.width, page.width) - 2));
+  const L = (x - cl) / zf, w = before.width / zf, R = (cr - cl) / zf - L - w, side = Math.max(L, R) >= 96;
+  // trả bảng về dạng thường
+  if (t.dataset.push !== undefined) { delete t.dataset.push; delete t.dataset.omt; }
+  for (const k of ['float', 'margin', 'shape-outside']) st.removeProperty(k); for (const k of ['float', 'fx', 'fd', 'fy', 'tpx', 'indb']) delete t.dataset[k];
+  const px = (v: number) => (Math.abs(v) < 0.5 ? '' : `${+((v * 72) / 96).toFixed(2)}pt`), tw = (v: number) => String(Math.round(v * 15));
+  const on = list.filter((q) => pageOf((q.top + Math.min(q.bottom, q.top + 4)) / 2) <= pg), last = on[on.length - 1];
+  const setFloat = (fy: number) => { t.dataset.float = '1'; t.dataset.fx = 'left'; t.dataset.fd = '180,180,0,0'; t.dataset.tpx = tw(L); if (fy > 0.5) t.dataset.fy = tw(fy); };
+  if (side) {
+    const at = on.find((q) => q.bottom > y + 2) ?? last; if (at) box.insertBefore(t, at.e);
+    const fy = at ? Math.max(0, (y - at.top) / zf) : 0, left = R >= L;
+    st.float = left ? 'left' : 'right'; st.marginLeft = left ? px(L) : '9pt'; st.marginRight = left ? '9pt' : px(R); setFloat(fy);
+    if (fy > 0.5) { st.marginTop = px(fy); st.setProperty('shape-outside', `inset(${px(fy)} 0px 0px 0px) margin-box`); }
+    // lề của khối nổi cộng với khoảng cách của đoạn trước: đo lại rồi bù cho đúng chỗ thả
+    const off = at && t.isConnected ? (t.getBoundingClientRect().top - y) / zf : 0; if (at && pg === wasPage && Math.abs(off) > 0.5 && Math.abs(off) < 60 && fy - off > 0) { st.marginTop = px(fy - off); st.setProperty('shape-outside', `inset(${px(fy - off)} 0px 0px 0px) margin-box`); }
+    return;
+  }
+  st.marginLeft = px(L);
+  const next = on.find((q) => (q.top + q.bottom) / 2 > y);
+  // bảng rộng thả giữa danh sách dấu đầu dòng: tách danh sách tại mục gần nhất
+  const ul = on.find((q) => q.e.tagName === 'UL' && q.top < y && q.bottom > y);
+  if (ul) {
+    const li = (Array.from(ul.e.children) as HTMLElement[]).find((c) => { const q = c.getBoundingClientRect(); return (q.top + q.bottom) / 2 > y; });
+    if (li && li !== ul.e.firstElementChild) { const c = ul.e.cloneNode(false) as HTMLElement; c.removeAttribute('id'); while (li.nextSibling) c.appendChild(li.nextSibling); c.prepend(li); ul.e.after(t, c); return; }
+  }
+  if (next) { box.insertBefore(t, next.e); return; }
+  const brk = last && last.e.classList.contains('brk') ? last : null;
+  if (brk) box.insertBefore(t, brk.e); else if (last) last.e.after(t); else box.appendChild(t);
+  if (!t.nextElementSibling) { const p = document.createElement('p'); p.innerHTML = '<br>'; t.after(p); }
+  const end = brk ? list[list.indexOf(brk) - 1] ?? brk : last, fy = end ? (y - end.bottom) / zf : 0;
+  if (fy > 4) { st.marginTop = px(fy); setFloat(fy); t.dataset.fx = 'wide'; }
+}
+/** Nắm ô vuông góc bảng: kéo bảng tới chỗ bất kỳ trong trang (khung nét đứt đi theo chuột, tới mép màn hình thì tài liệu tự cuộn). Bảng nằm trong ô của
+    bảng khác chỉ dời ngang. Esc: bỏ. */
+export function beginTableMove(t: HTMLTableElement, x0: number, y0: number, zf: number, o: { host?: HTMLElement | null; onEnd?: (moved: boolean) => void } = {}) {
+  const tr = t.getBoundingClientRect(), pb = pageBox(t), nested = !!t.parentElement?.closest('td,th'), ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
+  const top0 = rowsOf(t).find((r) => r.getBoundingClientRect().height > 0)?.getBoundingClientRect().top ?? tr.top, host = o.host ?? null;
+  let ghost: HTMLElement | null = null, x = x0, y = y0, timer = 0;
+  const draw = () => { if (ghost) { ghost.style.left = tr.left + x - x0 + 'px'; ghost.style.top = (nested ? top0 : top0 + y - y0) + 'px'; } };
+  const roll = () => { if (!host || nested) return; const h = host.getBoundingClientRect(), d = y < h.top + 28 ? y - h.top - 28 : y > h.bottom - 28 ? y - h.bottom + 28 : 0; if (d) host.scrollTop += Math.max(-24, Math.min(24, d / 2)); };
   const mm = (ev: MouseEvent) => {
-    ev.preventDefault();
-    const dx = Math.max(-roomL, Math.min(roomR, (ev.clientX - x0) / zf));
-    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
-    moved = true;
-    t.style.marginLeft = Math.round((ml0 + dx) * 100) / 100 + 'px';
-    t.style.marginRight = '';
+    ev.preventDefault(); x = ev.clientX; y = ev.clientY;
+    if (!ghost) {
+      if (Math.abs(x - x0) < 3 && Math.abs(y - y0) < 3) return;
+      ghost = document.createElement('div'); ghost.className = 'tt-ghost'; ghost.style.width = tr.width + 'px'; ghost.style.height = Math.min(tr.height, innerHeight) + 'px'; document.body.appendChild(ghost); timer = window.setInterval(roll, 30);
+    }
+    draw();
   };
+  const stop = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); window.removeEventListener('keydown', key, true); clearInterval(timer); ghost?.remove(); };
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && ghost) { ev.preventDefault(); ev.stopPropagation(); stop(); ghost = null; o.onEnd?.(true); } };
   const up = () => {
-    window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true);
-    if (!moved) { t.style.marginLeft = st0.ml; t.style.marginRight = st0.mr; }
-    o.onEnd?.(moved);
+    const go = !!ghost; stop(); if (!go) { o.onEnd?.(false); return; }
+   
+    const keep = host?.scrollTop ?? 0;
+    if (nested) { const room = pb ? [(pb.left - tr.left) / zf, (pb.right - tr.right) / zf] : [-1e5, 1e5]; t.style.marginLeft = Math.round((ml0 + Math.max(room[0], Math.min(room[1], (x - x0) / zf))) * 100) / 100 + 'px'; t.style.marginRight = ''; }
+    else placeTable(t, tr.left + x - x0, top0 + y - y0, zf);
+    if (host) host.scrollTop = keep;
+    o.onEnd?.(true);
   };
-  window.addEventListener('mousemove', mm, true);
-  window.addEventListener('mouseup', up, true);
+  window.addEventListener('mousemove', mm, true); window.addEventListener('mouseup', up, true); window.addEventListener('keydown', key, true);
 }
 
 /* ---------- lớp phủ tương tác ---------- */
@@ -634,8 +681,8 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     e.preventDefault();
     const t = g.el;
     drag.current = { kind: 'move', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
-    beginTableMove(t, e.clientX, zf, {
-      onEnd: (moved) => { drag.current = null; if (moved) refresh(); else selectTable(t); },
+    beginTableMove(t, e.clientX, e.clientY, zf, {
+      host: p.host, onEnd: (moved) => { drag.current = null; if (moved) refresh(); else selectTable(t); },
     });
   };
   const startSizeDrag = (e: React.MouseEvent) => {
@@ -682,7 +729,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
 
   return (
     <div className="tt-layer">
-      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Chọn cả bảng (kéo sang trái/phải để dời bảng)" onMouseDown={startMove}>
+      <button className="tt-handle" style={{ left: g.x - 18, top: g.y - 18 }} title="Bấm để chọn cả bảng; giữ và kéo để đưa bảng tới chỗ khác trong trang" onMouseDown={startMove}>
         {/* mũi tên bốn hướng vẽ cân giữa ô 15×15 */}
         <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
           <path d="M6.5 2.2v8.6M2.2 6.5h8.6" stroke="currentColor" strokeWidth="1.1" />

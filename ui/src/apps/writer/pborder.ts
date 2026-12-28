@@ -13,6 +13,10 @@ export function setIndent(b: HTMLElement, s: 'left' | 'right', px: number) {
   const m = px - borderOut(b, s); b.style.setProperty('margin-' + s, Math.abs(m) < 0.01 ? '0' : +(m / 96 * 2.54).toFixed(4) + 'cm');
 }
 export function setSideBorder(b: HTMLElement, sd: Side, line: string | null) {
+  if (b.dataset.bxk) { // đang là nét ghép của Word (para-box.ts): các cạnh còn lại về nét liền cùng bề dày nét đậm
+    const w = (+b.dataset.bxk.split('|')[1] || 4) / 8 + 'pt'; delete b.dataset.bxk;
+    for (const k of ['top', 'right', 'bottom', 'left']) if (b.style.getPropertyValue(`border-${k}-width`)) b.style.setProperty(`border-${k}-width`, w);
+  }
   if (sd === 'top' || sd === 'bottom') {
     if (line) { b.style.setProperty('border-' + sd, line); b.style.setProperty('padding-' + sd, '2pt'); } else { b.style.removeProperty('border-' + sd); b.style.removeProperty('padding-' + sd); }
     return;

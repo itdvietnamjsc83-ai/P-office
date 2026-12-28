@@ -36,7 +36,7 @@ const leaves = (els: Element[]) => els.flatMap((e) => [...(e.matches(LEAF) ? [e]
 const own = (e: Element | null | undefined, w: Who) => !!e && ((e as HTMLElement).dataset.author ?? '') === w.author;
 
 /* ---------- định dạng đoạn ---------- */
-const PATTR = ['data-ps', 'data-keep', 'data-pbb', 'data-wc', 'data-tabs', 'data-csp', 'data-outline', 'data-olp', 'data-nonum', 'data-nlvl', 'data-nrg', 'data-nstart', 'data-pnum', 'data-pilvl', 'data-lt', 'data-lh', 'data-asp', 'data-bxl', 'data-bxr', 'align'];
+const PATTR = ['data-ps', 'data-keep', 'data-pbb', 'data-wc', 'data-tabs', 'data-csp', 'data-outline', 'data-olp', 'data-nonum', 'data-nlvl', 'data-nrg', 'data-nstart', 'data-pnum', 'data-pilvl', 'data-lt', 'data-lh', 'data-asp', 'data-bxl', 'data-bxr', 'data-bxk', 'data-bxb', 'align'];
 const PCSS = /^(text-align|text-indent|margin|padding|line-height|border|background|break|page-break|--hang$|--hgap$)/;
 export type OldPara = { /** thẻ */ t: string; /** class */ c?: string; /** style */ s?: string; a?: Record<string, string>; /** khung danh sách bao quanh (ngoài → trong) */ l?: string[]; /** w:pPr gốc trong tệp */ x?: string };
 const lists = (b: Element) => { const o: Element[] = []; if (b.tagName === 'LI') for (let e = b.parentElement; e && !/^(TD|TH)$/.test(e.tagName); e = e.parentElement) if (/^(UL|OL)$/.test(e.tagName)) o.unshift(e); return o; };
