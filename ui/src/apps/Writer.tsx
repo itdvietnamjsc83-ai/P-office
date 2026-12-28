@@ -1729,6 +1729,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (ie.cancelable) setTimeout(() => { if (ie.defaultPrevented) histRef.current?.typed(); }, 0);
     };
     document.addEventListener('beforeinput', onBefore, true);
+    // Safari đã chốt chỗ chèn chữ trước khi báo beforeinput: phải cho đoạn ẩn cuối tệp hiện lại ngay từ lúc nhấn phím
+    const onTailKey = (e: KeyboardEvent) => { const b = bodyRef.current; if (b?.isContentEditable && b.contains(e.target as Node) && (e.ctrlKey || e.metaKey ? /^v$/i.test(e.key) : e.key.length === 1 || e.key === 'Enter' || e.isComposing || e.keyCode === 229)) showTailPara(b); };
+    document.addEventListener('keydown', onTailKey, true);
     const onInput = (e: Event) => {
       if ((e.target as HTMLElement)?.matches?.('input, select, textarea') && !inDoc(e.target)) return; // ô nhập của hộp thoại, thanh trượt thu phóng: không phải sửa tài liệu
       // xóa làm gộp hai đoạn: dấu cách không ngắt trình duyệt để lại ở chỗ nối trở về dấu cách thường (trước khi ghi bước Hoàn tác)
@@ -1762,7 +1765,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => {
       document.removeEventListener('selectionchange', onSel); if (selT) { clearTimeout(selT); requestAnimationFrame(refresh); }
       document.removeEventListener('input', onInput);
-      document.removeEventListener('beforeinput', onBefore, true);
+      document.removeEventListener('beforeinput', onBefore, true); document.removeEventListener('keydown', onTailKey, true);
       document.removeEventListener('compositionstart', cs); document.removeEventListener('compositionend', ce);
       window.removeEventListener('blur', ce); document.removeEventListener('visibilitychange', away); document.removeEventListener('input', plain);
     };
