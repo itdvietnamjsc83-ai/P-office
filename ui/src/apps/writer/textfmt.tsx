@@ -1,4 +1,5 @@
 import { DEFAULT_LHF, lhCss, lhWord } from './lineh';
+import { ColorField } from '../../shell/colors';
 import { borderOut, setIndent } from './pborder';
 import { useState, type CSSProperties } from 'react';
 import { Dialog, VisualSelect, notify } from '../../shell/ui';
@@ -99,9 +100,9 @@ export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => 
             <div className="fd-col sm"><label>Cỡ (pt)</label><input type="number" step={0.5} min={1} max={1638} value={f.size} onChange={(e) => u({ size: +e.target.value || f.size })} /><div className="fd-list">{SIZES.map((x) => <button key={x} className={x === f.size ? 'on' : ''} onClick={() => u({ size: x })}>{String(x).replace('.', ',')}</button>)}</div></div>
           </div>
           <div className="form-grid three">
-            <label className="field">Màu chữ<input type="color" value={f.color} onChange={(e) => u({ color: e.target.value })} /></label>
+            <label className="field">Màu chữ<ColorField label="Màu chữ" value={f.color} onChange={(c) => u({ color: c })} /></label>
             <label className="field">Kiểu gạch chân<VisualSelect value={f.ul} onChange={(v) => u({ ul: v })} options={([['none', '(không)'], ['single', 'Gạch đơn'], ['words', 'Chỉ gạch dưới từ'], ['double', 'Gạch đôi'], ['thick', 'Gạch đậm'], ['dotted', 'Chấm'], ['dashed', 'Nét đứt'], ['wavy', 'Gợn sóng']] as [FontSpec['ul'], string][]).map(([v, l]) => ({ value: v, label: l, icon: ulIcon(v) }))} /></label>
-            <label className="field">Màu gạch chân<input type="color" value={f.ulColor} disabled={f.ul === 'none'} onChange={(e) => u({ ulColor: e.target.value })} /></label>
+            <label className="field">Màu gạch chân<ColorField label="Màu gạch chân" value={f.ulColor} disabled={f.ul === 'none'} onChange={(c) => u({ ulColor: c })} /></label>
           </div>
           <div className="bd-lab">Hiệu ứng</div>
           <div className="form-grid three">
@@ -156,9 +157,9 @@ function TextEffectsDialog(p: { value: FontSpec['fx']; onClose: () => void; onAp
       <div className="form-grid">
         <label className="check"><input type="checkbox" checked={v.shadow} onChange={(e) => setV({ ...v, shadow: e.target.checked })} /> Đổ bóng</label><span />
         <label className="check"><input type="checkbox" checked={v.outline} onChange={(e) => setV({ ...v, outline: e.target.checked })} /> Viền chữ</label>
-        <label className="field">Màu viền<input type="color" value={v.outlineColor} onChange={(e) => setV({ ...v, outlineColor: e.target.value })} /></label>
+        <label className="field">Màu viền<ColorField label="Màu viền chữ" value={v.outlineColor} onChange={(c) => setV({ ...v, outlineColor: c })} /></label>
         <label className="check"><input type="checkbox" checked={v.glow} onChange={(e) => setV({ ...v, glow: e.target.checked })} /> Phát sáng</label>
-        <label className="field">Màu sáng<input type="color" value={v.glowColor} onChange={(e) => setV({ ...v, glowColor: e.target.value })} /></label>
+        <label className="field">Màu sáng<ColorField label="Màu sáng" value={v.glowColor} onChange={(c) => setV({ ...v, glowColor: c })} /></label>
         <label className="check"><input type="checkbox" checked={v.reflect} onChange={(e) => setV({ ...v, reflect: e.target.checked })} /> Phản chiếu</label>
       </div>
     </Dialog>
@@ -457,7 +458,7 @@ export function NumFormatDialog(p: { onClose: () => void; onApply: (f: NumFmt) =
         <label className="field">Chữ đứng trước số<input value={f.before} placeholder="vd: Điều , Câu " onChange={(e) => setF({ ...f, before: e.target.value })} /></label>
         <label className="field">Chữ đứng sau số<input value={f.after} placeholder="vd: . : )" onChange={(e) => setF({ ...f, after: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={f.bold} onChange={(e) => setF({ ...f, bold: e.target.checked })} /> Số in đậm</label>
-        <label className="field">Màu số<input type="color" value={f.color || '#000000'} onChange={(e) => setF({ ...f, color: e.target.value })} /></label>
+        <label className="field">Màu số<ColorField label="Màu số" value={f.color || '#000000'} onChange={(c) => setF({ ...f, color: c })} /></label>
         <label className="field">Căn số<select value={f.align} onChange={(e) => setF({ ...f, align: e.target.value as NumFmt['align'] })}><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select></label>
       </div>
       <div className="bd-lab">Xem trước</div>
@@ -834,7 +835,7 @@ export function TocDialog(p: { init: TocCfg; fonts: string[]; docLevels?: number
                 <td>{i + 1}</td>
                 <td><select value={v.font ?? ''} onChange={(e) => ul(i, { font: e.target.value })}><option value="">Theo mục lục</option>{p.fonts.map((f) => <option key={f}>{f}</option>)}</select></td>
                 <td><input type="number" step={0.5} value={v.size} onChange={(e) => ul(i, { size: +e.target.value })} /></td>
-                <td><input type="color" value={v.color || '#000000'} onChange={(e) => ul(i, { color: e.target.value })} /></td>
+                <td><ColorField label="Màu số của cấp" value={v.color || '#000000'} onChange={(c) => ul(i, { color: c })} /></td>
                 <td><input type="checkbox" checked={v.bold} onChange={(e) => ul(i, { bold: e.target.checked })} /></td>
                 <td><input type="checkbox" checked={v.italic} onChange={(e) => ul(i, { italic: e.target.checked })} /></td>
                 <td><input type="checkbox" checked={v.upper} onChange={(e) => ul(i, { upper: e.target.checked })} /></td>
@@ -905,7 +906,7 @@ export function BulletDialog(p: { init: { lv: string[]; color: string } | null; 
               <input value={lv[i]} onFocus={() => setCur(i)} onChange={(e) => set(i, e.target.value)} placeholder="gõ ký tự bất kỳ: + - * . » …" />
             </label>
           ))}
-          <label className="bu-lvl">Màu dấu<input type="color" value={color || '#000000'} onChange={(e) => setColor(e.target.value)} /><button className="link-btn" onClick={() => setColor('')}>Theo màu chữ</button></label>
+          <label className="bu-lvl">Màu dấu<ColorField label="Màu dấu" value={color || '#000000'} onChange={(c) => setColor(c)} /><button className="link-btn" onClick={() => setColor('')}>Theo màu chữ</button></label>
         </div>
         <div>
           <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Bấm để chọn cho {scope === 'level' ? 'ký hiệu' : `cấp ${cur + 1}`}</div>

@@ -1598,7 +1598,8 @@ function convertTableIn(c: Ctx, t: Element, b: Builder, tblPr: Element | null, s
         rowBw[ri] = Math.max(rowBw[ri] ?? 0, cssW('bottom') ? tw('bottom', wB) : 0);
         if (ri === 0) rowTw0 = Math.max(rowTw0, cssW('top') ? tw('top', wT) : 0); } // hàng đầu bảng: chiều cao tối thiểu cộng cả viền trên
       const dg = (k: string) => { const e = kid(cb, k); const v = e ? at(e, 'val') : null; return !!v && v !== 'nil' && v !== 'none'; };
-      const diag = cb ? (dg('tl2br') ? 'down' : dg('tr2bl') ? 'up' : '') : '';
+      const diag = cb ? (dg('tl2br') ? (dg('tr2bl') ? 'both' : 'down') : dg('tr2bl') ? 'up' : '') : '';
+      if (diag) { const e = kid(cb, dg('tl2br') ? 'tl2br' : 'tr2bl'), z = atn(e, 'sz') ?? 4, k = at(e, 'color') ?? ''; if (z !== 4) ccss['--dgw'] = z / 8 + 'pt'; if (/^[\da-f]{6}$/i.test(k) && !/^0{6}$/.test(k)) ccss['--dgc'] = '#' + k.toUpperCase(); }
       const mar = kid(tcPr, 'tcMar'); if (mar) { const p = (['top', 'right', 'bottom', 'left'] as const).map((k) => { const m = kid(mar, k) ?? kid(mar, k === 'left' ? 'start' : k === 'right' ? 'end' : k); return twToPt(m ? atn(m, 'w') ?? 0 : cm[k]) + 'pt'; }); ccss.padding = p.join(' '); }
       if (rhv) ccss.height = twToPt(rhv) + 'pt';
       const inner = new Builder(c);

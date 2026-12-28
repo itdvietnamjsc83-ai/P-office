@@ -1,3 +1,4 @@
+const cellLine = require('./lib/cell-line.cjs');
 /* Sheet – góp ý chạy thử 1.0.0: kéo độ rộng cột mượt, bấm đúp đường chia để tự vừa các cột/hàng đang chọn,
    Ctrl chọn nhiều vùng, chép định dạng cho cả cột/nhiều vùng, viền trên/trái không bị lưới che,
    nút phân cách hàng nghìn, tab trang tính tô kín màu */
@@ -15,8 +16,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Viền: tô "Tất cả viền" thì cạnh trên và cạnh trái vùng hiện đủ (không bị đường lưới ô kề che)');
   await page.click(td(5, 2)); await page.click(td(8, 4), { modifiers: ['Shift'] });
   await page.click('.ribbon button.rb-caret[title="Viền ô – tùy chọn"]'); await page.click('.pop-menu .pm-item:has-text("Tất cả viền")'); await page.waitForTimeout(100);
-  expect.equal(await page.$eval(td(4, 2), (e) => getComputedStyle(e).borderBottomColor), 'rgb(17, 17, 17)', 'cạnh trên (đáy ô B4)');
-  expect.equal(await page.$eval(td(5, 1), (e) => getComputedStyle(e).borderRightColor), 'rgb(17, 17, 17)', 'cạnh trái (phải ô A5)');
+  expect.equal((await cellLine(page, 'B5', 'top')).color, 'rgb(17, 17, 17)', 'cạnh trên (đáy ô B4)');
+  expect.equal((await cellLine(page, 'B5', 'left')).color, 'rgb(17, 17, 17)', 'cạnh trái (phải ô A5)');
 
   step('Kéo độ rộng cột: cột thu/giãn ngay khi kéo, vùng chọn không nhảy');
   await page.click(td(2, 2));
@@ -154,7 +155,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.click('td[data-a="A30"]');
   const thR = page.locator('.cells thead th').filter({ hasText: /^R$/ }).first();
   await thR.click({ button: 'right' }); await page.getByText('Chèn cột', { exact: true }).click(); await page.waitForTimeout(150);
-  const bd = (a) => page.$eval(`td[data-a="${a}"]`, (e) => e.style.borderLeft && e.style.borderTop ? 'viền' : 'trống');
+  const bd = (a) => Promise.all(['top', 'left', 'bottom', 'right'].map((k) => cellLine(page, a, k))).then((x) => (x.every((q) => q.color === 'rgb(17, 17, 17)') ? 'viền' : 'trống'));
   expect.equal(`${await bd('R5')}|${await bd('S5')}|${await bd('T5')}|${await bd('U5')}`, 'viền|viền|viền|trống', 'cột R mới có viền, vùng dời sang phải đúng 1 cột');
 
   step('Thiết lập trang › Trang tính: chọn hàng lặp lại bằng chuột; thứ tự trang có hình minh họa');

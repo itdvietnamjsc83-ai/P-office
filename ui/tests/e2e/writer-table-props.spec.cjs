@@ -1,5 +1,5 @@
 /* Góp ý 10:23 18/12/2026: hộp Thuộc tính bảng phải đủ như Word – thẻ Bảng (độ rộng ưu tiên, căn trái/giữa/phải, thụt trái,
-   chữ bao quanh, Viền và tô bóng…, Tùy chọn…), Hàng (chiều cao Ít nhất/Chính xác, ngắt qua trang, lặp tiêu đề, Hàng trước/sau),
+   chữ bao quanh, Viền và tô nền…, Tùy chọn…), Hàng (chiều cao Ít nhất/Chính xác, ngắt qua trang, lặp tiêu đề, Hàng trước/sau),
    Cột (độ rộng, Cột trước/sau), Ô (độ rộng, căn dọc, Tùy chọn… lề ô, ngắt dòng), Văn bản thay thế. Mở từ Bố cục bảng › Thuộc tính
    và menu chuột phải. 10:29: chọn CẢ bảng (nút góc trên trái) rồi bấm Căn giữa/trái/phải → căn cả bảng trên trang, chữ trong ô giữ nguyên.
    Lưu DOCX ghi đúng w:tblPr/w:trPr/w:tcPr, mở lại đọc đúng. */
@@ -105,15 +105,15 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('ControlOrMeta+y'); await W.settle(page);
   expect.equal((await tbl()).hrule, 'exact', 'làm lại');
 
-  step('Thiết kế bảng › Viền và tô bóng: Khung ngoài 1,5 pt đỏ cho cả bảng → viền ngoài đỏ, trong không viền');
+  step('Thiết kế bảng › Viền và tô nền: Hộp 1,5 pt đỏ cho cả bảng → viền ngoài đỏ, trong không viền');
   await page.click(`${H} .body-ed td:has-text("Aa")`);
   await page.click(`${H} nav.tabs button.tab:text-is("Thiết kế bảng")`);
-  await page.click(`${H} .ribbon .rb-btn:has(.rb-label:text-is("Viền và tô bóng"))`);
-  const B = '.dlg[aria-label="Viền và tô bóng"]';
-  await page.click(`${B} button[role=radio]:has-text("Khung ngoài")`);
-  await page.selectOption(`${B} label.field:has-text("Độ dày") select`, '1.5');
-  await page.fill(`${B} label.field:has-text("Màu nét") input`, '#ff0000');
+  await page.click(`${H} .ribbon .rb-btn:has(.rb-label:text-is("Viền và tô nền"))`);
+  const B = '.dlg[aria-label="Viền và tô nền"]';
   await page.selectOption(`${B} label.field:has-text("Áp dụng cho") select`, 'table');
+  await page.click(`${B} .bd-widths button[title="1,5 pt"]`);
+  await page.click(`${B} .color-field`); await page.click('.pm-sw[title^="Đỏ (#FF0000"]');
+  await page.click(`${B} .bd-set:has-text("Hộp")`);
   await page.click(`${B} .dlg-foot button:text-is("OK")`); await W.settle(page);
   r = await tbl();
   expect.ok(/^solid rgb\(255, 0, 0\) 2px/.test(r.bTop) && r.inner === 'none', `viền: ${r.bTop} / trong ${r.inner}`);

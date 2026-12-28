@@ -31,4 +31,11 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await page.evaluate((H) => { document.querySelector(H + '.writer-scroll').scrollTop += 2500; }, H); await W.settle(page, 300);
   expect.deepEqual((await scan(0)).v, [5]);
   await page.emulateMedia({ media: 'print' }); expect.equal(await page.$eval(H + '.grid-lines', (e) => getComputedStyle(e).display), 'none'); await page.emulateMedia({ media: null });
+
+  step('Lỡ tắt Xem đường lưới bảng: chọn Không viền thì đường lưới hiện lại; mở lại phần mềm cũng hiện');
+  const menu = async (name) => { await page.click(H + 'nav.tabs button.tab:text-is("Trang đầu")'); await page.locator(`${H}.ribbon .rb-btn[title^="Viền"], ${H}.ribbon .rb-caret[title^="Viền"]`).first().click(); await page.locator(`.pop-menu button:has-text("${name}")`).first().click(); await W.settle(page, 300); };
+  await show(); await page.click(`${H}#g1 td >> nth=0`); await menu('Xem đường lưới bảng');
+  const on = () => page.$eval(H + '.doc', (e) => e.classList.contains('tbl-lines')); expect.equal(await on(), false, 'đã tắt');
+  await menu('Không viền'); expect.equal(await on(), true, 'Không viền thì hiện lại'); expect.deepEqual((await scan(0)).v, [5]);
+  await menu('Xem đường lưới bảng'); await page.reload(); await page.waitForSelector(H + '.body-ed'); expect.equal(await on(), true, 'mở lại vẫn hiện');
 };

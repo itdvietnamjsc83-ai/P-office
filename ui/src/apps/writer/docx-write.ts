@@ -734,8 +734,9 @@ function cellBorders(st: CSSStyleDeclaration | undefined, tag: 'tcBorders' | 'tb
     bd.push(bs === 'none' || bs === 'hidden' ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="${CSS_TO_BORDER_VAL[bs] ?? 'single'}" w:sz="${bw === 1.125 ? 8 : Math.max(2, Math.round((bw ?? 0.75) * 8))}" w:space="0" w:color="${bc ?? '000000'}"/>`); // 1 pt đọc vào là 1,5 px (tròn nửa px)
   }
   // viền chéo của ô (Viền chéo xuống / lên)
-  if (diag === 'down') bd.push('<w:tl2br w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
-  if (diag === 'up') bd.push('<w:tr2bl w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+  const dg = `w:val="single" w:sz="${Math.max(2, Math.round((parseFloat(st.getPropertyValue('--dgw')) || 0.5) * 8))}" w:space="0" w:color="${(st.getPropertyValue('--dgc').trim() || '#000000').slice(1).toUpperCase()}"/>`;
+  if (diag === 'down' || diag === 'both') bd.push(`<w:tl2br ${dg}`);
+  if (diag === 'up' || diag === 'both') bd.push(`<w:tr2bl ${dg}`);
   return bd.length ? `<w:${tag}>${bd.join('')}</w:${tag}>` : '';
 }
 function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {

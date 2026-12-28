@@ -1,6 +1,8 @@
 import { artSig } from './pgborders';
+import { ColorField } from '../../shell/colors';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
+import { initObj, ObjBorderPane, ObjShadePane, type ObjCtx, type ObjState } from './obj-borders';
 
 /* =====================================================================
    Viền trang: kiểu nét, viền họa tiết, họa tiết góc, khung mẫu
@@ -61,7 +63,7 @@ export interface PageBorder {
 }
 
 export const NO_BORDER: PageBorder = {
-  setting: 'none', line: 'single', color: '#3C81B5', width: 1.5, art: null, artWidth: 16, corner: null,
+  setting: 'none', line: 'single', color: '#000000', width: 1.5, art: null, artWidth: 16, corner: null,
   sides: { t: true, r: true, b: true, l: true }, measure: 'edge', offset: 24,
 };
 
@@ -352,27 +354,33 @@ function LineSample({ style, color, width }: { style: LineStyle; color: string; 
 /** cover, body: trang bìa / phần nội dung; sec, first, notFirst: section chứa con trỏ (mọi trang / chỉ trang đầu / trừ trang đầu) */
 export type BorderScope = 'all' | 'cover' | 'body' | 'sec' | 'first' | 'notFirst';
 
-/* ---------- Hộp thoại Viền trang ---------- */
-export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCover: boolean; onClose: () => void; onApply: (b: PageBorder, scope: BorderScope) => void }) {
-  const [b, setB] = useState<PageBorder>(p.value.setting === 'none' ? { ...p.value } : p.value);
-  const [scope, setScope] = useState<BorderScope>(p.scope);
-  const [tab, setTab] = useState<'border' | 'gallery'>('border');
-  const [opts, setOpts] = useState(false);
+/* ---------- Hộp thoại Viền và tô nền ---------- */
+export type BorderTab = 'obj' | 'border' | 'gallery' | 'shade';
+/** obj: bảng, ô, đoạn văn đang chọn (thẻ Viền, Tô nền); chỉ phần người dùng đổi mới được áp */
+export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCover: boolean; tab: BorderTab; obj: ObjCtx | null; onClose: () => void; onApply: (page: { b: PageBorder; scope: BorderScope } | null, obj: ObjState | null) => void }) {
+  const [b, setB0] = useState<PageBorder>(p.value);
+  const [scope, setScope0] = useState<BorderScope>(p.scope);
+  const [tab, setTab] = useState<BorderTab>(p.obj ? p.tab : p.tab === 'gallery' ? 'gallery' : 'border');
+  const [obj, setObj] = useState<ObjState | null>(() => (p.obj ? initObj(p.obj) : null));
+  const dirty = useRef({ page: false, obj: false });
+  const setB: typeof setB0 = (v) => { dirty.current.page = true; setB0(v); };
+  const setScope = (v: BorderScope) => { dirty.current.page = true; setScope0(v); };
+  const putObj = (v: ObjState) => { dirty.current.obj = true; setObj(v); };
   const set = (patch: Partial<PageBorder>) => setB((x) => ({ ...x, ...patch, setting: patch.setting ?? (x.setting === 'none' ? 'box' : x.setting) }));
   const settings: [Setting, string][] = [['none', 'Không'], ['box', 'Hộp'], ['shadow', 'Bóng'], ['3d', '3-D'], ['custom', 'Tùy chỉnh']];
-  const toggleSide = (s: 't' | 'r' | 'b' | 'l') => setB((x) => ({ ...x, setting: 'custom', sides: { ...x.sides, [s]: !x.sides[s] } }));
+  const toggleSide = (s: 't' | 'r' | 'b' | 'l') => setB((x) => ({ ...x, setting: 'custom', sides: { ...x.sides, [s]: x.setting === 'none' || !x.sides[s] } }));
+  const tabs: [BorderTab, string][] = [...(p.obj ? [['obj', 'Viền'] as [BorderTab, string]] : []), ['border', 'Viền trang'], ['gallery', 'Khung mẫu'], ...(p.obj ? [['shade', 'Tô nền'] as [BorderTab, string]] : [])];
   return (
     <Dialog
-      title="Viền và tô nền – Viền trang"
+      title="Viền và tô nền"
       onClose={p.onClose}
       width={760}
-      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(b, scope)}>OK</button></>}
+      footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(dirty.current.page ? { b, scope } : null, dirty.current.obj ? obj : null)}>OK</button></>}
     >
-      <div className="seg">
-        <button className={tab === 'border' ? 'on' : ''} onClick={() => setTab('border')}>Viền trang</button>
-        <button className={tab === 'gallery' ? 'on' : ''} onClick={() => setTab('gallery')}>Khung mẫu</button>
+      <div className="seg" role="tablist">
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      {tab === 'gallery' ? (
+      {tab === 'obj' && p.obj && obj ? <ObjBorderPane c={p.obj} s={obj} set={putObj} /> : tab === 'shade' && p.obj && obj ? <ObjShadePane c={p.obj} s={obj} set={putObj} /> : tab === 'gallery' ? (
         <div className="frame-gallery">
           {FRAME_PRESETS.map((f) => (
             <button key={f.name} className={JSON.stringify(f.b) === JSON.stringify(b) ? 'on' : ''} onClick={() => { setB(f.b); setTab('border'); }}>
@@ -402,7 +410,7 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCove
               ))}
             </div>
             <div className="bd-row">
-              <label className="field">Màu<input type="color" value={b.color} onChange={(e) => set({ color: e.target.value })} /></label>
+              <label className="field">Màu<ColorField label="Màu viền" value={b.color} onChange={(c) => set({ color: c })} /></label>
             </div>
             <div className="bd-lab">Độ dày</div>
             <div className="bd-widths" role="radiogroup" aria-label="Độ dày">
@@ -460,8 +468,6 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCove
                 {p.hasCover && <option value="body">Nội dung (mọi trang trừ trang bìa)</option>}
               </select>
             </label>
-            <button className="link-btn" onClick={() => setOpts((v) => !v)}>Tùy chọn…</button>
-            {opts && (
               <div className="bd-opts">
                 <label className="field">Đo từ
                   <select value={b.measure} onChange={(e) => setB({ ...b, measure: e.target.value as PageBorder['measure'], offset: e.target.value === 'edge' ? 24 : 4, offsets: undefined })}>
@@ -471,7 +477,6 @@ export function BorderDialog(p: { value: PageBorder; scope: BorderScope; hasCove
                 </label>
                 <label className="field">Khoảng cách (pt)<input type="number" min={0} max={31} value={b.offset} onChange={(e) => setB({ ...b, offset: +e.target.value, offsets: undefined })} style={{ width: 70 }} /></label>
               </div>
-            )}
           </div>
         </div>
       )}

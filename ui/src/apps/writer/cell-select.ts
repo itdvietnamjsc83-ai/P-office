@@ -4,7 +4,7 @@
    - bấm dải mép trái bên trong ô → chọn ô đó; bấm đúp → chọn cả hàng
    - vùng bôi đen đi từ ngoài bảng vào bảng (hoặc phủ cả bảng) → tô trọn các hàng nó chạm tới (data-rsel, chỉ để hiển thị)
    ===================================================================== */
-import { gridWidths, clearCellSel, colCount, gridOf, insertColAt, insertRowAt, markCells, rowsOf, selectedCells } from './TableTools';
+import { gridWidths, clearCellSel, colCount, gridOf, deleteCols, deleteRows, insertColAt, insertRowAt, markCells, rowsOf, selectedCells } from './TableTools';
 
 type Cell = HTMLTableCellElement;
 const elOf = (n: Node | null) => (n ? (n.nodeType === 1 ? (n as HTMLElement) : n.parentElement) : null);
@@ -69,8 +69,25 @@ export function wholeLines(cells: Cell[]): 'row' | 'col' | null {
   return null;
 }
 
+/** Cắt các ô đang chọn như Word: trọn bảng thì mất cả bảng, trọn hàng/cột thì mất hàng/cột đó; một phần bảng thì chỉ mất nội dung (trả về null).
+ *  Trả về chỗ đặt con trỏ sau khi cắt. */
+export function cutLines(cells: Cell[]): HTMLElement | null {
+  const kind = wholeLines(cells); if (!kind) return null;
+  const t = tableOf(cells[0]), { pos } = gridOf(t), ps = cells.map((c) => pos.get(c)!);
+  if (rowsOf(t).every((r) => Array.from(r.cells).every((c) => cells.includes(c)))) {
+    let nx = t.nextElementSibling as HTMLElement | null;
+    if (!nx || !/^(P|H[1-6]|UL|OL)$/.test(nx.tagName)) { const p = document.createElement('p'); p.innerHTML = '<br>'; t.after(p); nx = p; } // sau bảng luôn có một đoạn để đặt con trỏ
+    t.remove(); return nx;
+  }
+  const lo = Math.min(...ps.map((p) => (kind === 'row' ? p.r0 : p.c0))), hi = Math.max(...ps.map((p) => (kind === 'row' ? p.r1 : p.c1)));
+  const idx = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).filter((i) => ps.some((p) => (kind === 'row' ? p.r0 <= i && p.r1 >= i : p.c0 <= i && p.c1 >= i)));
+  if (kind === 'row') deleteRows(t, idx); else deleteCols(t, idx);
+  if (!t.isConnected) return null;
+  const g = gridOf(t).grid, at = kind === 'row' ? g[Math.min(lo, g.length - 1)]?.find((c) => !!c) : g[0]?.[Math.min(lo, g[0].length - 1)];
+  return at ? at.querySelector<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li') ?? at : null;
+}
 /** Bảng chỉ gồm các ô đang chọn, để sao chép (HTML giữ định dạng ô; chữ thuần: cột cách bằng Tab, hàng xuống dòng) */
-export function cellsToClip(cells: Cell[]): { html: string; text: string } {
+export function cellsToClip(cells: Cell[], cut = false): { html: string; text: string } {
   const src = tableOf(cells[0]), all = rowsOf(src).every((r) => Array.from(r.cells).every((c) => cells.includes(c)));
   const t = src.cloneNode(false) as HTMLTableElement;
   // giữ mọi thuộc tính của bảng (lề ô, kiểu bảng, bảng nổi, văn bản thay thế…), trừ mã nối với XML gốc của chính bảng đó
@@ -78,7 +95,7 @@ export function cellsToClip(cells: Cell[]): { html: string; text: string } {
   for (const a of Array.from(t.attributes)) if (DROP.test(a.name)) t.removeAttribute(a.name);
   if (src.dataset.push) t.style.marginTop = src.dataset.omt ?? '';
   if (!all) { for (const k of ['margin', 'float', 'width', 'table-layout']) t.style.removeProperty(k); delete t.dataset.float; delete t.dataset.indb; }
-  t.dataset.poCells = wholeLines(cells) === 'row' ? 'rows' : 'part'; // cách dán vào bảng khác (pasteCells)
+  const wl = wholeLines(cells); t.dataset.poCells = wl === 'row' ? 'rows' : wl === 'col' && cut ? 'cols' : 'part'; // cách dán vào bảng khác (pasteCells)
   // lưới cột: chép cả bảng thì y như bảng gốc; một phần thì theo bề rộng đang hiện
   const g0 = src.querySelector(':scope > colgroup'), wsAll = gridWidths(src), ps = gridOf(src).pos;
   if (all && g0) t.appendChild(g0.cloneNode(true));
@@ -334,6 +351,15 @@ export function pasteCells(src: HTMLTableElement, sel: Cell[], caret: Cell | nul
           const tr = insertRowAt(t, from + i, from + i);
           Array.from(tr.cells).forEach((c, k) => { delete c.dataset.hdr; if (r[k]) fillCell(c, r[k]); else c.innerHTML = '<br>'; out.push(c); });
         });
+        return out;
+      }
+    }
+    // cột vừa cắt ra: chèn thành cột mới bên trái ô có con trỏ, như Word
+    if (own === 'cols' && sr === rowsOf(t).length) {
+      const c0 = gridOf(t).pos.get(at)!.c0, out: Cell[] = [];
+      if (gridOf(t).grid.every((g) => !g[c0] || g[c0] !== g[c0 - 1])) {
+        for (let k = 0; k < sc; k++) insertColAt(t, c0 + k, c0 + k);
+        const g = gridOf(t).grid; s.grid.forEach((r, i) => r.forEach((y, k) => { const x = g[i]?.[c0 + k]; if (x && !out.includes(x)) { fillCell(x, y); out.push(x); } }));
         return out;
       }
     }

@@ -1,5 +1,6 @@
 /* Hình mờ: lớp vẽ sau chữ trên từng trang và hộp thoại Hình mờ */
 import { useState } from 'react';
+import { ColorField } from '../../shell/colors';
 import { ImagePlus } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
 import { useFontList } from '../../shell/fonts';
@@ -79,7 +80,7 @@ export function WatermarkDialog(p: { value: Watermark | null; area: WmArea; page
               <label className="field">Phông<select value={w.font} onChange={(e) => upd({ font: e.target.value })}>{FONTS.map((f) => <option key={f}>{f}</option>)}</select></label>
               <label className="field">Cỡ chữ<input value={w.size ? String(w.size).replace('.', ',') : ''} placeholder="Tự động" list="wm-sizes" inputMode="decimal" onChange={(e) => { const v = parseFloat(e.target.value.replace(',', '.')); upd({ size: v > 0 ? Math.min(600, v) : undefined }); }} /></label>
               <datalist id="wm-sizes">{SIZES.map((s) => <option key={s} value={s} />)}</datalist>
-              <label className="field">Màu<input type="color" value={w.color} onChange={(e) => setW((x) => ({ ...x, color: e.target.value.toUpperCase() }))} /></label>
+              <label className="field">Màu<ColorField label="Màu chữ mờ" value={w.color} onChange={(c) => setW((x) => ({ ...x, color: c }))} /></label>
               <label className="field">Độ đậm: {Math.round(w.opacity * 100)}%<input type="range" min={0.05} max={1} step={0.05} value={w.opacity} onChange={(e) => setW((x) => ({ ...x, opacity: +e.target.value }))} /></label>
             </div>
           </> : <>

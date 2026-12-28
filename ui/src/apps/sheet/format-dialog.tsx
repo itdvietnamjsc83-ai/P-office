@@ -434,7 +434,7 @@ export function FormatCellsDialog(p: FormatCellsProps) {
               </div>
               <div className="fc-row">
                 <button type="button" className="btn sm" disabled title="Hiệu ứng tô chuyển màu (P2)">Hiệu ứng tô… (P2)</button>
-                <button type="button" className="btn sm" onClick={() => pickCustomColor((c) => set({ fill: c.toUpperCase() }), s.fill ?? '#FFFFFF')}>Màu khác…</button>
+                <button type="button" className="btn sm" onClick={() => pickCustomColor((c) => set({ fill: c }), s.fill ?? '#FFFFFF')}>Chọn thêm màu…</button>
               </div>
             </div>
             <div className="fc-col">

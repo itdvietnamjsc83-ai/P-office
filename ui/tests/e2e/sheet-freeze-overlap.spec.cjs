@@ -46,11 +46,11 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   step('Chữ dài ở ô B4 (ngăn cố định) hiện tiếp qua đường cố định như Excel; cuộn ngang thì phần đó chạy theo ngăn cuộn, chìm dưới ngăn cố định');
   const set = async (a, t) => { await page.fill('.namebox', a); await page.press('.namebox', 'Enter'); await page.keyboard.type(t); await page.keyboard.press('Enter'); await page.waitForTimeout(150); };
   await scroll(0, 0); await set('B4', 'Chữ dài ở ngăn cố định tràn qua cột C sang các cột D, E, F và G của ngăn cuộn'); await scroll(0, 0);
-  const pass = () => page.$eval(`${SC} td[data-a="B4"]`, (e) => { const w = e.querySelector('.ov-pass').getBoundingClientRect(), t = e.querySelector('.ov-pass .ov-span > span').getBoundingClientRect(), f = e.querySelector(':scope > .ov-span > span').getBoundingClientRect(); return { l: w.left, r: w.right, t: t.left, tr: t.right, f: f.left }; });
+  const pass = () => page.$eval(`${SC} td[data-a="B4"]`, (e) => { const n = e.nextElementSibling.nextElementSibling, w = n.querySelector('.ov-pass').getBoundingClientRect(), t = n.querySelector('.ov-pass .ov-span > span').getBoundingClientRect(), f = e.querySelector(':scope > .ov-span > span').getBoundingClientRect(); return { l: w.left, r: w.right, t: t.left, tr: t.right, f: f.left }; });
   const p0 = await pass(); expect.ok(Math.abs(p0.l - c2.r) <= 2 && p0.tr > c2.r + 40, `phần tràn bắt đầu ở đường cố định (${p0.l} ≈ ${c2.r}), chữ còn tiếp tới ${p0.tr}`); expect.ok(Math.abs(p0.t - p0.f) < 1, 'hai phần chữ khớp nhau');
-  await scroll(60, 0); const p1 = await pass(); expect.ok(Math.abs(p1.f - p0.f) < 1.5 && Math.abs(p0.t - p1.t - 60) < 1.5 && Math.abs(p1.l - p0.l) < 1.5, 'cuộn 60: phần cố định đứng yên, phần tràn dời 60: ' + JSON.stringify([p0, p1]));
+  await scroll(60, 0); const p1 = await pass(); expect.ok(Math.abs(p1.f - p0.f) < 1.5 && Math.abs(p0.t - p1.t - 60) < 1.5 && Math.abs(p0.l - p1.l - 60) < 1.5, 'cuộn 60: phần cố định đứng yên, phần tràn dời 60: ' + JSON.stringify([p0, p1]));
   await scroll(0, 500);
-  expect.equal(await page.locator(`${SC} td[data-a="B39"] .ov-pass`).count(), 0, 'D39 có số: chữ B39 dừng trước D39');
+  expect.equal(await page.locator(`${SC} td[data-a="D39"] .ov-pass`).count(), 0, 'D39 có số: chữ B39 dừng trước D39');
 
   step('Sửa một ô khi đang cuộn ngang: cột cố định không nhảy chỗ; chữ tràn và khung ô chọn của ngăn cuộn chìm dưới cột cố định');
   await scroll(0, 0); const a6 = await rect('A6');
@@ -67,12 +67,11 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await scroll(0, 0);
   const a1 = await rect('A1');
   await scroll(600, 0);
-  const areas = await page.$$eval(`${SC} .pb-q`, (qs) => qs.map((q) => { const a = q.querySelector('.pb-area'); if (!a) return null; const r = a.getBoundingClientRect(); return { l: r.left, r: r.right, clip: getComputedStyle(q).clipPath, tf: getComputedStyle(q).transform }; }));
-  const fixed = areas.filter((x) => x && x.tf !== 'none' && /matrix\(1, 0, 0, 1, [1-9]/.test(x.tf));
-  expect.ok(fixed.length >= 1, 'có lớp khung cho ngăn cố định: ' + JSON.stringify(areas));
-  expect.ok(fixed.every((x) => Math.abs(x.l - a1.l) <= 3), `mép trái khung vùng in ở ngăn cố định đúng cột A (${fixed.map((x) => x.l)} ≈ ${a1.l})`);
-  const scrolling = areas.find((x) => x && x.tf === 'none');
-  expect.ok(scrolling && /polygon\(/.test(scrolling.clip), 'lớp ngăn cuộn bị cắt tại đường cố định');
+  const areas = await page.$$eval(`${SC} .pb-pane`, (qs) => qs.map((q) => { const r = q.querySelector('.pb-area').getBoundingClientRect(), b = q.getBoundingClientRect(); return { l: r.left, pr: b.right, pos: getComputedStyle(q).position }; }));
+  const fixed = areas.filter((x) => Math.abs(x.l - a1.l) <= 3);
+  expect.ok(fixed.length >= 1 && fixed.every((x) => x.pos === 'sticky'), `mép trái khung vùng in ở ngăn cố định đúng cột A: ${JSON.stringify(areas)} ≈ ${a1.l}`);
+  const zs = await page.evaluate((SC) => { const S = document.querySelector(SC); return [+getComputedStyle(S.querySelector('.pb-q')).zIndex, +getComputedStyle(S.querySelector('td[data-a="A6"]')).zIndex]; }, SC);
+  expect.ok(zs[0] < zs[1], 'lớp khung của ngăn cuộn nằm dưới ô cố định: ' + zs);
 
   step('Cố định đến cột rồi đến hàng (và ngược lại): giữ cả hai; Bỏ cố định ngăn bỏ hết');
   await page.goto('about:blank'); await page.goto(baseURL + '#sheet'); await page.waitForSelector('td[data-a="A1"]'); await page.waitForTimeout(400);

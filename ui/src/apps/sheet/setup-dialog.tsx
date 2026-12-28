@@ -5,6 +5,7 @@
    co giãn theo tài liệu, căn theo lề trang), Trang tính (vùng in, tiêu đề in, lưới, đen trắng, nháp, tiêu đề hàng cột,
    ghi chú, ô lỗi, thứ tự trang). Nút In… và Xem trước khi in áp dụng thiết lập rồi mở Tệp › In. */
 import { useEffect, useRef, useState } from 'react';
+import { ColorField } from '../../shell/colors';
 import { CalendarDays, Check, Clock, Eye, FileSpreadsheet, FileText, Files, FolderOpen, Hash, ImagePlus, Printer, SquareDashedMousePointer, Type } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
 import { hfHtml, splitHf } from '../../shell/print';
@@ -392,7 +393,7 @@ export function CustomHfDialog(p: { kind: 'header' | 'footer'; s: Setup; sheetNa
           <label className="check"><input type="checkbox" checked={fmt.s} onChange={(e) => setFmt({ ...fmt, s: e.target.checked })} /> Gạch ngang</label>
           <label className="check"><input type="checkbox" checked={fmt.x} onChange={(e) => setFmt({ ...fmt, x: e.target.checked, y: false })} /> Chỉ số trên</label>
           <label className="check"><input type="checkbox" checked={fmt.y} onChange={(e) => setFmt({ ...fmt, y: e.target.checked, x: false })} /> Chỉ số dưới</label>
-          <label className="check"><input type="checkbox" checked={fmt.useColor} onChange={(e) => setFmt({ ...fmt, useColor: e.target.checked })} /> Màu <input type="color" value={fmt.color} onChange={(e) => setFmt({ ...fmt, color: e.target.value, useColor: true })} /></label>
+          <label className="check"><input type="checkbox" checked={fmt.useColor} onChange={(e) => setFmt({ ...fmt, useColor: e.target.checked })} /> Màu </label> <ColorField label="Màu chữ đầu trang" value={fmt.color} onChange={(c) => setFmt({ ...fmt, color: c, useColor: true })} />
           <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={applyFmt}>Áp dụng</button>
         </div>
       )}

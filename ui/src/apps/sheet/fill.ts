@@ -42,16 +42,39 @@ function dateAt(y: number[], x: number): number {
   return trend(y, x);
 }
 
+/** Cách điền (nút Tùy chọn điền): auto = tự đoán; copy = chép lại; series = luôn nối tiếp (một số cũng tăng 1);
+    wday, month, year = ngày tăng theo ngày làm việc, tháng, năm */
+export type SeriesMode = 'auto' | 'copy' | 'series' | 'wday' | 'month' | 'year';
+const addDate = (n: number, k: number, unit: 'wday' | 'month' | 'year'): number => {
+  if (unit === 'wday') {
+    let v = Math.floor(n); const st = k < 0 ? -1 : 1;
+    for (let i = Math.abs(k); i > 0;) { v += st; const d = fromSerial(v).getUTCDay(); if (d !== 0 && d !== 6) i--; }
+    return v + (n - Math.floor(n));
+  }
+  const d = fromSerial(n), m = d.getUTCFullYear() * 12 + d.getUTCMonth() + k * (unit === 'year' ? 12 : 1);
+  const last = new Date(Date.UTC(Math.floor(m / 12), (m % 12) + 1, 0)).getUTCDate();
+  return toSerial(Math.floor(m / 12), (m % 12) + 1, Math.min(d.getUTCDate(), last)) + (n - Math.floor(n));
+};
+/** vùng nguồn có gì để nối tiếp: series = có số, ngày, chữ kèm số; dates = có ngày; auto = tự đoán thì ra chuỗi (không phải chép lại) */
+export function fillKinds(src: string[], isDate: (i: number) => boolean = () => false): { series: boolean; dates: boolean; auto: boolean } {
+  const it = src.map((v, i) => read(v, isDate(i)));
+  return { series: it.some((x) => x.k !== 'copy'), dates: it.some((x) => x.k === 'date'), auto: it.some((x, i) => (x.k === 'num' ? it[i - 1]?.k === 'num' || it[i + 1]?.k === 'num' : x.k !== 'copy')) };
+}
+
 /** Các giá trị điền tiếp sau vùng nguồn `src`; back: điền ngược (lên trên, sang trái), phần tử đầu là ô sát vùng nguồn */
-export function fillSeries(src: string[], n: number, back = false, isDate: (i: number) => boolean = () => false): string[] {
+export function fillSeries(src: string[], n: number, back = false, isDate: (i: number) => boolean = () => false, mode: SeriesMode = 'auto'): string[] {
   const it = src.map((v, i) => read(v, isDate(i))), L = src.length, run: { at: number; len: number }[] = [];
   it.forEach((x, i) => { const p = i ? run[i - 1] : null; if (p && sameRun(it[i - 1], x) && x.k !== 'copy') { p.len++; run.push(p); } else run.push({ at: i, len: 1 }); });
   return Array.from({ length: n }, (_, k) => {
     const pos = back ? -1 - k : L + k, i = ((pos % L) + L) % L, rep = Math.floor(pos / L), x = it[i], q = run[i];
-    if (x.k === 'copy') return src[i];
+    if (x.k === 'copy' || mode === 'copy') return src[i];
     const at = rep * q.len + (i - q.at), grp = it.slice(q.at, q.at + q.len) as { n: number }[], ys = grp.map((g) => g.n);
-    if (x.k === 'num') return ys.length === 1 ? src[i] : String(trend(ys, at));
-    if (x.k === 'date') { const v = dateAt(ys, at); return x.txt ? dstr(v) : String(v); }
+    if (x.k === 'num') return ys.length > 1 ? String(trend(ys, at)) : mode === 'auto' ? src[i] : String(+(ys[0] + at).toPrecision(15));
+    if (x.k === 'date') {
+      const unit = mode === 'wday' || mode === 'month' || mode === 'year' ? mode : null;
+      const v = !unit ? dateAt(ys, at) : at < 0 ? addDate(ys[0], at, unit) : addDate(ys[ys.length - 1], at - ys.length + 1, unit);
+      return x.txt ? dstr(v) : String(v);
+    }
     const v = ys.length === 1 ? ys[0] + at : Math.round(trend(ys, at));
     if (x.k === 'list') { const l = LISTS[x.li]; return l[((v % l.length) + l.length) % l.length]; }
     return x.pre + pad(Math.abs(v), x.w) + x.suf;
