@@ -350,6 +350,7 @@ export function installTouchDrag() {
   const start = (e: TouchEvent) => {
     st = null;
     const desk = deskTouch();
+    if (document.documentElement.dataset.zen) return; // chế độ tập trung chỉ để đọc: không kéo hình
     if (e.touches.length !== 1 || (currentFormFactor() === 'desktop' && !desk)) return;
     const tg = e.target as Element | null, sel = desk && fromPad() ? TOUCH_DRAG_SEL + ', ' + PAD_SEL : TOUCH_DRAG_SEL;
     if (desk && tg && !tg.closest(sel) && !tg.closest('.doc-host[hidden], input, textarea, select, button, [role="menu"]')) {

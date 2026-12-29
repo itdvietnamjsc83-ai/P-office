@@ -19,7 +19,7 @@ import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFor
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { createPortal } from 'react-dom';
-import { FocusBars } from './focus-bars';
+import { FocusRead } from './focus-read';
 import { KbLock } from './kb-lock';
 import { ActiveDocCtx, OpenedDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
 import { loadRecent, saveRecent, type Recent, placeOf } from './recent';
@@ -49,7 +49,7 @@ export interface ShellProps {
   /** mức thu phóng vừa bề rộng màn hình do ứng dụng tự tính (Sheet: các cột có dữ liệu) */
   fitTo?: (width: number) => number;
   hideChrome?: boolean;
-  /** Chế độ tập trung: máy cảm ứng thu cả hàng thẻ tệp và thanh trạng thái thành hai nút (focus-bars.tsx) */
+  /** Chế độ tập trung: trên máy cảm ứng chỉ để đọc, bỏ cả hàng thẻ tệp và thanh trạng thái (focus-read.tsx) */
   zen?: boolean;
   printPreview: ReactNode;
   printSettings?: ReactNode;
@@ -654,7 +654,7 @@ export function Shell(p0: ShellProps) {
 
       <main className={`workspace ws-${p.meta.id}`} ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}{touch && (!p.hideChrome || p.zen) && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}{touch && p.zen && docActive && !backstage && <FocusBars app={appRef} light={p.theme !== 'dark'} />}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}{touch && p.zen && docActive && !backstage && <FocusRead app={appRef} light={p.theme !== 'dark'} />}</div>
         {!p.hideChrome && p.rightPane}
       </main>
       {!p.hideChrome && half && (

@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.29 (cập nhật 29/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.30 (cập nhật 29/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,7 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.30: chế độ tập trung trên máy cảm ứng chỉ để đọc, màn hình chỉ có trang và nút Thoát, phóng to thu nhỏ bằng hai ngón; thay cách hai nút của dự thảo 3.29 (Mục 7.10, yêu cầu 29/12/2026).',
  'Dự thảo 3.29: chế độ tập trung trên máy cảm ứng thu hàng thẻ tệp và thanh trạng thái thành hai nút, vùng giờ và pin của Android trong suốt để văn bản hiện hết màn hình (Mục 7.10, yêu cầu 29/12/2026).',
  'Dự thảo 3.28: cấp phép dùng thử bằng mã kích hoạt trực tuyến (Mục 7.12, yêu cầu 27/12/2026) – có giấy phép mới sửa và lưu được tệp; chưa có giấy phép vẫn mở, đọc, in được. Áp dụng cho bản Windows, macOS, Linux và Android.',
  'Dự thảo 3.27: bản di động có nút khóa bàn phím nổi ở góc dưới bên phải trang; mở tệp có sẵn thì bàn phím khóa sẵn để xem, chạm nút mới gõ (Mục 7.10, duyệt 27/12/2026). Gói phát hành của cả hai bản làm rối mã giao diện để chống dịch ngược: đổi tên biến, mã hóa câu chữ, không xáo trộn luồng chạy để giữ tốc độ.',
@@ -1112,14 +1113,14 @@ T(['Thành phần','Cách làm'],[
  ['Không bị khóa','Ô tìm kiếm, hộp tên ô, hộp thoại, ngăn nhận xét vẫn hiện bàn phím như thường. Bàn phím rời (Bluetooth) vẫn gõ được khi đang khóa.'],
 ],[2400,7392])
 P('Bản thiết kế đã duyệt (27/12/2026 17:05): https://claude.ai/artifact/1aR2gEWwGSbnSCXsCVxjhC.')
-P('Chế độ tập trung dùng hết màn hình (dự thảo 3.29)',b=True)
-P('Yêu cầu 29/12/2026: điện thoại dạng thanh xoay ngang thì vùng xem rất hẹp; ở chế độ tập trung cần nhường hết chỗ cho nội dung. Mức ưu tiên: P1. Áp dụng cho Writer ở mọi máy cảm ứng; cắm màn hình ngoài (DeX) giữ như bản máy tính.')
+P('Chế độ tập trung chỉ để đọc (dự thảo 3.30)',b=True)
+P('Yêu cầu 29/12/2026: chế độ tập trung về bản chất chỉ để đọc nên nhường hết màn hình cho nội dung, không cần các thanh chức năng. Mức ưu tiên: P1. Áp dụng cho Writer trên mọi màn hình cảm ứng: màn ngoài dọc và ngang, màn trong máy gập, máy tính bảng. Cắm màn hình ngoài (DeX) giữ như bản máy tính. Thay cho cách thu thành hai nút ở dự thảo 3.29.')
 T(['Thành phần','Cách làm'],[
- ['Hai nút thu gọn','Hàng thẻ tệp và thanh trạng thái ẩn đi, thay bằng hai nút tròn mờ ở mép phải, một trên một dưới. Màn hẹp dựng dọc vốn không có thanh trạng thái nên chỉ có nút trên.'],
- ['Mở thanh','Chạm nút nào thì thanh đó hiện, nút tương ứng ẩn đi. Thanh nằm đè lên trang nên chữ không bị đẩy. Nút Thoát hiện cùng hàng thẻ tệp.'],
- ['Thu lại','Chạm vào nội dung trang thì các thanh thu về thành hai nút.'],
+ ['Màn hình','Chỉ có trang tài liệu và nút Thoát ở góc trên bên phải. Không có hàng thẻ tệp, thanh lệnh, thanh trạng thái, nút bàn phím.'],
+ ['Thao tác được phép','Vuốt để cuộn; chụm hai ngón để phóng to, thu nhỏ trang.'],
+ ['Chạm vào trang','Không đặt con trỏ, không bôi đen, không mở menu, không gọi bàn phím.'],
  ['Vùng giờ, pin','Trong suốt, văn bản cuộn qua phía sau. Chữ giờ, pin tự đổi màu tối khi nền trang sáng. Đầu trang đầu tiên vẫn chừa chỗ để không bị che khi chưa cuộn.'],
- ['Bàn phím','Giữ trạng thái khóa như trước khi vào chế độ tập trung, chạm nội dung không gọi bàn phím. Nút bàn phím hiện khi đang mở một trong hai thanh.'],
+ ['Thoát','Chỉ chạm Thoát mới ra khỏi chế độ tập trung; các thanh trở lại như trước.'],
 ],[2400,7392])
 H2('7.11. Mật khẩu mở tệp và mật khẩu sửa như Office (dự thảo 3.23)')
 P('Yêu cầu 19/12/2026: P.Office chưa mở được tệp có đặt mật khẩu; cần đọc được tệp có mật khẩu và đặt được mật khẩu bảo vệ tệp tương tự Microsoft Office. Mức ưu tiên: P1 (làm ngay, đưa vào bản chạy thử kế tiếp khi người dùng báo build). Áp dụng chung cho Writer, Sheet, Slide; lõi mã hóa dùng chung ở bản máy tính và bản di động.')
