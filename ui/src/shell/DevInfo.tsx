@@ -1,3 +1,4 @@
+import { lang } from '../i18n/core';
 import { useEffect, useState } from 'react';
 import { Globe, Info, Mail, MessageCircle } from 'lucide-react';
 import logo from '../assets/itd-logo.png';
@@ -21,7 +22,7 @@ export function DevInfo({ bar, side }: { bar?: boolean; side?: boolean }) {
       <span className="dev-logo"><img src={logo} alt="ITD Vietnam" draggable={false} /></span>
       <div className="dev-text">
         <span className="dev-head">Nhà phát triển</span>
-        <b>{DEV.name.replace(DEV.short, '')}<span className="nowrap">{DEV.short}</span></b>
+        <b>{lang() === 'en' ? <><span className="nowrap">ITD Vietnam</span> Technology Joint Stock Company</> : <>{DEV.name.replace(DEV.short, '')}<span className="nowrap">{DEV.short}</span></>}</b>
         <div className="dev-links">
           {link(MessageCircle, `Zalo ${DEV.zalo}`, `https://zalo.me/${DEV.zalo}`, 'Nhắn Zalo cho nhà phát triển')}
           {link(Mail, DEV.email, `mailto:${DEV.email}`, 'Gửi thư cho nhà phát triển')}

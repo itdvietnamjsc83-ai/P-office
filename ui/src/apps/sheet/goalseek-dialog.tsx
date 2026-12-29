@@ -1,4 +1,5 @@
 /* Hộp thoại Tìm mục tiêu (Goal Seek) và Trạng thái tìm mục tiêu – như Excel cho Windows */
+import { raw } from '../../i18n/raw';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { PickBar, RefInput, refFromSel, type Pick } from './cf-dialogs';
@@ -28,8 +29,8 @@ export function GoalSeekStatus(p: { cell: string; ok: boolean; target: string; c
     <Dialog title="Trạng thái tìm mục tiêu" width={340} onClose={p.onCancel} footer={<><button className="btn" onClick={p.onCancel}>Hủy</button><button className="btn primary" autoFocus onClick={p.onOk}>OK</button></>}>
       <div className="tbl-dlg" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); p.onOk(); } }}>
         <div>Tìm mục tiêu với ô {p.cell} {p.ok ? 'đã tìm được lời giải.' : 'có thể chưa tìm được lời giải.'}</div>
-        <div className="row gap">Giá trị đích:<b style={{ marginLeft: 'auto' }} data-k="target">{p.target}</b></div>
-        <div className="row gap">Giá trị hiện tại:<b style={{ marginLeft: 'auto' }} data-k="current">{p.current}</b></div>
+        <div className="row gap">Giá trị đích:<b style={{ marginLeft: 'auto' }} data-k="target">{raw(p.target)}</b></div>
+        <div className="row gap">Giá trị hiện tại:<b style={{ marginLeft: 'auto' }} data-k="current">{raw(p.current)}</b></div>
       </div>
     </Dialog>
   );

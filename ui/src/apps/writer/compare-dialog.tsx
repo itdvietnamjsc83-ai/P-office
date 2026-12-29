@@ -1,4 +1,5 @@
 /* L9 (P2): hộp thoại So sánh tài liệu / Kết hợp tài liệu như Word */
+import { raw } from '../../i18n/raw';
 import { useState } from 'react';
 import { ArrowLeftRight, FolderOpen } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
@@ -31,8 +32,8 @@ export function CompareDialog(p: { mode: 'compare' | 'combine'; curName: string;
       <div className="cmp-src">
         <select aria-label={aria} value={s ? (s.kind === 'cur' ? 'cur' : 'file') : ''} onChange={(e) => { if (e.target.value === 'cur') set({ kind: 'cur' }); else if (e.target.value === 'browse') void browse(set); }}>
           {!s && <option value="">(chọn tài liệu)</option>}
-          <option value="cur">{p.curName} (tài liệu đang mở)</option>
-          {s?.kind === 'file' && <option value="file">{s.name}</option>}
+          <option value="cur">{raw(p.curName)} (tài liệu đang mở)</option>
+          {s?.kind === 'file' && <option value="file">{raw(s.name)}</option>}
           <option value="browse">Duyệt tìm…</option>
         </select>
         <button className="btn icon" title="Duyệt tìm tệp DOCX" aria-label={`Duyệt tìm ${aria.toLowerCase()}`} onClick={() => void browse(set)}><FolderOpen size={15} /></button>

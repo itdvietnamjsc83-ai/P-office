@@ -1,5 +1,6 @@
 /* Văn bản thành cột: tách theo ký tự phân cách (có dấu bao chuỗi) hoặc theo độ rộng cố định, chọn định dạng cho từng cột kết quả.
    Cột có mã bắt đầu bằng số 0 (điện thoại, mã số) được đặt sẵn định dạng Văn bản để không mất số 0. */
+import { raw } from '../../i18n/raw';
 import { useMemo, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { parseEntry, type Entry } from './entry';
@@ -72,7 +73,7 @@ export function TextColsDialog(p: { values: string[]; onClose: () => void; onApp
       </div> : <label className="field">Tách sau ký tự thứ (cách nhau bằng dấu phẩy, ví dụ 3, 8)<input aria-label="Vị trí tách" value={at} onChange={(e) => setAt(e.target.value)} /></label>}
       <div className="ttc-wrap"><table className="ttc-prev">
         <thead><tr>{Array.from({ length: n }, (_, i) => <th key={i}><select aria-label={`Định dạng cột ${i + 1}`} value={fmtOf(i)} onChange={(e) => setPicked({ ...picked, [i]: e.target.value as ColFmt })}>{FMTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{Array.from({ length: n }, (_, j) => <td key={j} className={fmtOf(j) === 'skip' ? 'skip' : ''}>{r[j]?.trim() ?? ''}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((r, i) => <tr key={i}>{Array.from({ length: n }, (_, j) => <td key={j} className={fmtOf(j) === 'skip' ? 'skip' : ''}>{raw(r[j]?.trim()) ?? ''}</td>)}</tr>)}</tbody>
       </table></div>
     </Dialog>
   );

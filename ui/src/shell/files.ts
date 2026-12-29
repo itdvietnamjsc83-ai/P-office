@@ -33,6 +33,7 @@ export const FT = {
 /** Mọi loại tệp mở được từ nút Mở */
 export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext: [...FT.docx.ext, ...FT.xlsx.ext, ...FT.pptx.ext, 'csv', 'txt'], mime: 'application/octet-stream' }, FT.docx, FT.xlsx, FT.pptx, FT.csv, FT.txt];
 
+import { t as t18 } from '../i18n/core';
 import { lockedNow } from './license';
 import { tauri, isDesktop, baseName, readPath, writePath } from './desktop';
 export { isDesktop };
@@ -76,7 +77,7 @@ async function readEach<T>(list: T[], read: (x: T) => Promise<OpenedFile>, name:
 async function pickFiles(types: FileType[], defaultPath: string | undefined, multiple: boolean): Promise<OpenedFile[]> {
   const t = tauri();
   if (t) {
-    const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
+    const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
     return readEach(!p ? [] : Array.isArray(p) ? p : [p], openPath, baseName);
   }
   const api = pickerApi();
@@ -160,7 +161,7 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   if (t) {
     let p = !forceDialog ? ref?.path : undefined;
     if (!p) {
-      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: x.desc, extensions: x.ext })) });
+      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
       if (!r) return null;
       p = r;
     }

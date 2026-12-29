@@ -1,3 +1,5 @@
+import { raw, rawA } from '../i18n/raw';
+import { pick, t as t18 } from '../i18n/core';
 import { ViewKeep, ViewNote, showSelection } from './writer/view-keep';
 import { pasteInTx, txOf } from './writer/box-clip';
 import { readClipboard } from '../shell/clipboard';
@@ -60,7 +62,7 @@ import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, type ObjCtx } from './writer/obj-borders';
 import { HI_ZOOM, colZoomCss, hiZoomCss,
-  BREAK_LABEL, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
+  brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { specOf, warmCharts } from '../shell/chart-clip';
@@ -738,7 +740,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => !h.closest('.toc') && blockText(h)).forEach((h) => { const num = blockNum(h), text = blockText(h); out.push({ kind: 'Đề mục', id: '', num, text, label: short((h.dataset.sn ?? h.dataset.hn ? (h.dataset.sn ?? h.dataset.hn) + ' ' : '') + text), el: h }); });
     Array.from(ed.querySelectorAll<HTMLElement>('p')).filter((c) => !c.closest('.toc') && (c.classList.contains('caption') || /^(Bảng|Hình|Biểu đồ|Sơ đồ)\s/.test(c.dataset.sn ?? ''))).forEach((c) => { const num = blockNum(c), text = blockText(c); if (!text && !num) return; out.push({ kind: num.split(/\s/)[0] && /\s/.test(num) ? num.replace(/\s+\S+$/, '') : 'Chú thích', id: '', num, text, label: short((c.dataset.sn ? c.dataset.sn + ' ' : '') + text), el: c }); });
     Array.from(ed.querySelectorAll<HTMLElement>('a.bm[id]')).filter((a) => !/^_(Toc|Ref|Hlk|GoBack)/.test(a.id)).forEach((a) => out.push({ kind: 'Dấu trang', id: a.id, num: '', text: a.id, label: a.id, el: a }));
-    Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')).forEach((f, i) => out.push({ kind: 'Chú thích cuối trang', id: f.id || `_fn${i + 1}`, num: (f.textContent ?? '').trim(), text: (f.textContent ?? '').trim(), label: 'Chú thích ' + (f.dataset.fl || (f.textContent ?? '').trim()), el: f }));
+    Array.from(ed.querySelectorAll<HTMLElement>('sup.fnref')).forEach((f, i) => out.push({ kind: 'Chú thích cuối trang', id: f.id || `_fn${i + 1}`, num: (f.textContent ?? '').trim(), text: (f.textContent ?? '').trim(), label: t18('Chú thích ' + (f.dataset.fl || (f.textContent ?? '').trim())), el: f }));
     return out;
   };
   const xrLoop = useRef(0);
@@ -2934,7 +2936,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const kind = kindOf(s);
     const base = s.base && allSt.some((x) => x.id === s.base) ? s.base : kind === 'char' ? '' : 'Normal';
     const baseName = allSt.find((x) => x.id === base)?.name ?? (kind === 'char' ? 'phông của đoạn' : 'Normal');
-    const ok = await askChoice(<>Xóa kiểu <b>{s.name}</b>?{n ? <> {n} chỗ đang dùng kiểu này sẽ chuyển về <b>{baseName}</b>.</> : null}</>, [{ id: 'del', label: 'Xóa kiểu', primary: true }, { id: 'cancel', label: 'Hủy' }], 'Xóa kiểu');
+    const ok = await askChoice(<>Xóa kiểu <b>{raw(s.name)}</b>?{n ? <> {n} chỗ đang dùng kiểu này sẽ chuyển về <b>{raw(baseName)}</b>.</> : null}</>, [{ id: 'del', label: 'Xóa kiểu', primary: true }, { id: 'cancel', label: 'Hủy' }], 'Xóa kiểu');
     if (ok !== 'del') return;
     // các kiểu dựa trên kiểu bị xóa chuyển sang dựa trên kiểu gốc của nó
     const next = userStyles.filter((x) => x.id !== id).map((x) => (parentOf(x) === id ? { ...x, base: x.up ? x.base : base || undefined, up: x.up ? s.up : undefined, mod: true } : x));
@@ -3501,7 +3503,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ed.insertBefore(box, tops[0]);
     tops.forEach((t) => box.appendChild(t));
     // vùng nhiều cột là một section riêng: thêm ngắt section Liên tục ở phía nào chưa có
-    const cont = (before: Element | null) => { const b = document.createElement('div'); b.className = 'brk'; b.dataset.brk = 'sec-cont'; b.contentEditable = 'false'; b.innerHTML = `<span>${BREAK_LABEL['sec-cont']}</span>`; ed.insertBefore(b, before); initSecBreak(b); };
+    const cont = (before: Element | null) => { const b = document.createElement('div'); b.className = 'brk'; b.dataset.brk = 'sec-cont'; b.contentEditable = 'false'; b.innerHTML = `<span>${brkLabel('sec-cont')}</span>`; ed.insertBefore(b, before); initSecBreak(b); };
     const real = (e: Element | null) => !!e && !e.matches('.footnotes, .obj-layer');
     if (!real(box.nextElementSibling)) { const p = document.createElement('p'); p.innerHTML = '<br>'; box.after(p); }
     if (!box.nextElementSibling!.matches('.brk[data-brk^="sec"]')) cont(box.nextElementSibling);
@@ -5922,7 +5924,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'styles', label: 'Kiểu', launcher: () => setStylesPane((v) => !v), items: [
           { type: 'gallery', width: 330, ...(([entries, extra]) => ({ entries, extra }))([(x: StyleDef) => !!x.quick, (x: StyleDef) => !!x.builtin && !x.quick && !x.mod].map((f) => allSt.filter(f).map((x) => ({
-            label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{x.name}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
+            label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{raw(x.name)}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
             onContext: (e: { clientX: number; clientY: number }) => setCtx({ x: e.clientX, y: e.clientY, items: styleMenu(x.id) }),
           })))) },
           stack([sm({ id: 'stHead', label: 'Đề mục khác', icon: Heading, menu: headMenu })]),
@@ -6018,7 +6020,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'pbg', label: 'Nền trang', items: [
           big({ id: 'wm', label: 'Hình mờ', icon: Stamp, menuCols: 3, menu: () => [
-            ...WATERMARKS.map((w) => ({ label: w.name, checked: watermark?.text === w.w.text && watermark.rot === w.w.rot, preview: <span className="wm-prev"><span style={{ color: w.w.color, transform: `rotate(${w.w.rot}deg)`, fontFamily: w.w.font }}>{w.w.text}</span></span>, onClick: () => applyWatermark(w.w) })),
+            ...WATERMARKS.map((w) => ({ label: w.name, checked: watermark?.text === w.w.text && watermark.rot === w.w.rot, preview: <span className="wm-prev"><span style={{ color: w.w.color, transform: `rotate(${w.w.rot}deg)`, fontFamily: w.w.font }}>{raw(w.w.text)}</span></span>, onClick: () => applyWatermark(w.w) })),
             { sep: true },
             { label: 'Hình mờ tùy chỉnh…', onClick: () => setDialog('wm') },
             { label: 'Xóa hình mờ', disabled: !watermark, onClick: () => applyWatermark(null) },
@@ -6572,7 +6574,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             className={'slot s' + i + (hfEdit && linked[i] ? ' linked' : '')}
             contentEditable={!!hfEdit}
             suppressContentEditableWarning
-            data-ph={hfEdit ? '[Nhập văn bản]' : ''}
+            data-ph={hfEdit ? t18('[Nhập văn bản]') : ''}
             title={hfEdit && linked[i] ? `Ô này đang giống ${secName(sec - 1)}: sửa ở đây là sửa cả ${secName(sec - 1)}. Bỏ "Liên kết với trước" để có nội dung riêng.` : undefined}
             onFocus={(e) => {
               lastSlot.current = { sec, v, part, i, el: e.currentTarget };
@@ -7006,9 +7008,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
       {navQ && <div className="nav-count muted small">{navRes.n ? `Kết quả ${navRes.cur + 1 > 0 ? navRes.cur + 1 + '/' : ''}${navRes.n.toLocaleString('vi-VN')}` : 'Không có kết quả'} · <button className="link-btn" onClick={() => openFind('find')}>Tìm nâng cao…</button> · <button className="link-btn" onClick={() => openFind('replace')}>Thay thế…</button></div>}
       <div className="seg nav-tabs">
-        <button className={navTab === 'head' ? 'on' : ''} onClick={() => setNavTab('head')}>Đề mục</button>
-        <button className={navTab === 'page' ? 'on' : ''} onClick={() => setNavTab('page')}>Trang</button>
-        <button className={navTab === 'res' ? 'on' : ''} disabled={!navQ} onClick={() => setNavTab('res')}>Kết quả</button>
+        <button className={navTab === 'head' ? 'on' : ''} onClick={() => setNavTab('head')}>{pick('Đề mục', 'Headings')}</button>
+        <button className={navTab === 'page' ? 'on' : ''} onClick={() => setNavTab('page')}>{pick('Trang', 'Pages')}</button>
+        <button className={navTab === 'res' ? 'on' : ''} disabled={!navQ} onClick={() => setNavTab('res')}>{pick('Kết quả', 'Results')}</button>
       </div>
       {navTab === 'head' && (
         <label className="nav-lv">Hiện
@@ -7035,7 +7037,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               if (folded) hideBelow = h.level;
               const drop = navDrop?.i === h.idx ? (navDrop.after ? ' drop-after' : ' drop-before') : '';
               rows.push(
-                <button key={h.idx} className={'lvl' + h.level + drop} data-i={h.idx} draggable title={h.text}
+                <button key={h.idx} className={'lvl' + h.level + drop} data-i={h.idx} draggable title={rawA(h.text)}
                   style={{ paddingLeft: 4 + (h.level - 1) * 9, fontFamily: h.font, fontStyle: h.italic ? 'italic' : undefined }}
                   onClick={() => goHeading(h.idx)}
                   onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, items: navMenu(h.idx) }); }}
@@ -7045,7 +7047,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
                   onDrop={(e) => { e.preventDefault(); const f = navDrag.current; navDrag.current = null; setNavDrop(null); if (f !== null && f !== h.idx) navMove(f, h.idx, !!navDrop?.after); }}
                   onDragEnd={() => { navDrag.current = null; setNavDrop(null); }}>
                   {kids ? <span className="nav-tw" role="button" aria-label={folded ? 'Mở rộng' : 'Thu gọn'} onClick={(e) => { e.stopPropagation(); setNavFold((f) => { const n = new Set(f); if (n.has(h.idx)) n.delete(h.idx); else n.add(h.idx); return n; }); }}>{folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span> : <span className="nav-tw" />}
-                  <span className="nav-t">{h.num && <span className="nav-num">{h.num}</span>}{h.caps ? h.text.toLocaleUpperCase('vi') : h.text}</span>
+                  <span className="nav-t">{h.num && <span className="nav-num">{raw(h.num)}</span>}{h.caps ? raw(h.text.toLocaleUpperCase('vi')) : raw(h.text)}</span>
                 </button>,
               );
             });
@@ -7055,7 +7057,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ) : (
         <div className="nav-list nav-res">
           {navRes.list.map((x, i) => (
-            <button key={i} className={i === navRes.cur ? 'on' : ''} onClick={() => navGo(i)}>{x.pre}<b>{x.hit}</b>{x.post}</button>
+            <button key={i} className={i === navRes.cur ? 'on' : ''} onClick={() => navGo(i)}>{raw(x.pre)}<b>{raw(x.hit)}</b>{raw(x.post)}</button>
           ))}
           {navRes.n > navRes.list.length && <div className="muted small">Còn {navRes.n - navRes.list.length} kết quả nữa – dùng mũi tên để đi tiếp.</div>}
         </div>
@@ -7090,8 +7092,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const commentCard = (c: Comment) => (
     <div key={c.id} className={'cmt-card' + (c.resolved ? ' resolved' : '') + (revs.find((r) => r.id === curRev)?.el.dataset.cid === c.id ? ' cur' : '')} onClick={() => focusRev(revs.find((r) => r.el.dataset.cid === c.id))}>
-      <button className={'cmt-author ' + auClass(c.author)} title="Đổi tên người nhận xét (nhận xét này, mọi nhận xét của người này hoặc toàn bộ)" onClick={(e) => { e.stopPropagation(); if (!lockedNow()) setAuthorDlg({ cid: c.id, author: c.author }); }}>{c.author}</button> <small className="muted">{fmtTime(c.time)}</small>
-      <div className="quote">“{c.quote}”</div>
+      <button className={'cmt-author ' + auClass(c.author)} title="Đổi tên người nhận xét (nhận xét này, mọi nhận xét của người này hoặc toàn bộ)" onClick={(e) => { e.stopPropagation(); if (!lockedNow()) setAuthorDlg({ cid: c.id, author: c.author }); }}>{raw(c.author)}</button> <small className="muted">{fmtTime(c.time)}</small>
+      <div className="quote">“{raw(c.quote)}”</div>
       <textarea placeholder="Nhập nhận xét…" value={c.text} onChange={(e) => setComments((cs) => cs.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)))} autoFocus={!c.text} />
       <div className="cmt-actions">
         <button onClick={() => setComments((cs) => cs.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x)))}>{c.resolved ? 'Mở lại' : 'Giải quyết'}</button>
@@ -7131,8 +7133,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         if (r.kind === 'cmt') { const c = comments.find((x) => x.id === r.el.dataset.cid); return c ? commentCard(c) : null; }
         return (
           <div key={r.id} className={'rv-item' + (r.id === curRev ? ' cur' : '')} onClick={() => focusRev(r)}>
-            <div><b className={auClass(r.author)}>{r.author}</b> <span className={'rv-kind ' + r.kind}>{r.kind === 'ins' ? 'Đã chèn' : r.kind === 'fmt' ? 'Đã định dạng' : 'Đã xóa'}</span> <small className="muted">{fmtTime(r.time)}</small></div>
-            <div className={'rv-text ' + r.kind}>{r.text || '(khoảng trắng)'}</div>
+            <div><b className={auClass(r.author)}>{raw(r.author)}</b> <span className={'rv-kind ' + r.kind}>{r.kind === 'ins' ? 'Đã chèn' : r.kind === 'fmt' ? 'Đã định dạng' : 'Đã xóa'}</span> <small className="muted">{fmtTime(r.time)}</small></div>
+            <div className={'rv-text ' + r.kind}>{raw(r.text) || '(khoảng trắng)'}</div>
             <div className="rv-act">
               <button title="Chấp nhận" onClick={(e) => { e.stopPropagation(); if (lockedNow()) return; resolveRev(r, true); afterChange(); }}><Check size={13} /> Chấp nhận</button>
               <button title="Từ chối" onClick={(e) => { e.stopPropagation(); if (lockedNow()) return; resolveRev(r, false); afterChange(); }}><XCircle size={13} /> Từ chối</button>
@@ -7160,9 +7162,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     <div className="change-bar">
       <b>{cur.kind === 'cmt' ? 'Nhận xét' : 'Thay đổi'} {curList.findIndex((r) => r.id === cur.id) + 1}/{curList.length}</b>
       <span className={'rv-kind ' + cur.kind}>{cur.kind === 'ins' ? 'Chèn' : cur.kind === 'del' ? 'Xóa' : cur.kind === 'fmt' ? 'Định dạng' : 'Nhận xét'}</span>
-      <span className={auClass(cur.author)}>{cur.author}</span>
+      <span className={auClass(cur.author)}>{raw(cur.author)}</span>
       <small className="muted">{fmtTime(cur.time)}</small>
-      <span className="cb-text">“{cur.text.slice(0, 40)}{cur.text.length > 40 ? '…' : ''}”</span>
+      <span className="cb-text">“{raw(cur.text.slice(0, 40))}{cur.text.length > 40 ? '…' : ''}”</span>
       {cur.kind !== 'cmt' && <><button onClick={resolveCurrent(true, true)}><Check size={13} /> Chấp nhận</button><button onClick={resolveCurrent(false, true)}><XCircle size={13} /> Từ chối</button></>}
       <button title="Trước" onClick={navRev(-1, cur.kind === 'cmt' ? ['cmt'] : ['ins', 'del', 'fmt'])}><ChevronUp size={14} /></button>
       <button title="Tiếp" onClick={navRev(1, cur.kind === 'cmt' ? ['cmt'] : ['ins', 'del', 'fmt'])}><ChevronDown size={14} /></button>
@@ -7425,7 +7427,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <div className="writer-sbs" style={{ width: sbsW + '%' }} role="region" aria-label={`Xem song song: ${sbs.name}`}>
             <div className="sbs-div" title="Kéo để đổi độ rộng" onMouseDown={sbsDrag} onDoubleClick={() => setSbsW(50)} />
             <div className="sbs-bar">
-              <FileText size={14} /><b title={sbs.name}>{sbs.name}</b>
+              <FileText size={14} /><b title={rawA(sbs.name)}>{raw(sbs.name)}</b>
               <span className="spacer" />
               <button className={'btn icon' + (sbsSync ? ' on' : '')} title="Cuộn đồng bộ" aria-pressed={sbsSync} onClick={() => setSbsSync((v) => !v)}><ArrowDownUp size={14} /></button>
               <button className="btn icon" title="Tắt Xem song song" aria-label="Tắt Xem song song" onClick={() => setSbs(null)}><X size={14} /></button>
@@ -7439,7 +7441,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               <>
                 <p className="small">So sánh song song với:</p>
                 <div className="bib-list" role="listbox" aria-label="Tài liệu đang mở">
-                  {otherWriters().map((w) => <button key={w.docId} role="option" aria-selected={false} onDoubleClick={() => startSbs(w.docId)} onClick={() => startSbs(w.docId)}><FileText size={14} /> {w.name()}</button>)}
+                  {otherWriters().map((w) => <button key={w.docId} role="option" aria-selected={false} onDoubleClick={() => startSbs(w.docId)} onClick={() => startSbs(w.docId)}><FileText size={14} /> {raw(w.name())}</button>)}
                 </div>
               </>
             ) : <p className="small">Chưa có tài liệu Writer nào khác đang mở. Hãy mở tài liệu cần so sánh.</p>}
@@ -7637,7 +7639,7 @@ function LinkDialog(p: { places: XrefTarget[]; initText: string; onClose: () => 
       <label className="field">Văn bản hiển thị<input value={text} placeholder={mode === 'doc' ? 'Để trống: dùng tên vị trí được chọn' : ''} onChange={(e) => setText(e.target.value)} /></label>
       {mode === 'web' ? <label className="field">Địa chỉ<input value={url} onChange={(e) => setUrl(e.target.value)} /></label>
         : !p.places.length ? <p className="muted">Tài liệu chưa có đề mục hay dấu trang. Đặt con trỏ ở nơi cần dẫn tới rồi dùng Chèn › Dấu trang để tạo vị trí.</p>
-          : <div className="xref-list">{p.places.map((t, i) => <button key={i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onPlace(t, text)}><span className="xref-kind">{t.kind}</span> {t.label}</button>)}</div>}
+          : <div className="xref-list">{p.places.map((t, i) => <button key={i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onPlace(t, text)}><span className="xref-kind">{t.kind}</span> {raw(t.label)}</button>)}</div>}
     </Dialog>
   );
 }
@@ -7849,7 +7851,7 @@ function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur
       {p.secs.length > 1 && (
         <label className="field">Áp dụng cho
           <select value={String(target)} onChange={(e) => pick(e.target.value === 'all' ? 'all' : +e.target.value)}>
-            {p.secs.map((x, i) => <option key={i} value={i}>{x.name}{x.pages ? ` (${x.pages})` : ''}</option>)}
+            {p.secs.map((x, i) => <option key={i} value={i}>{raw(x.name)}{x.pages ? ` (${x.pages})` : ''}</option>)}
             <option value="all">Cả tài liệu (đánh số liên tục)</option>
           </select>
         </label>
@@ -7903,7 +7905,7 @@ function XrefDialog(p: { targets: XrefT[]; onInsert: (t: XrefT, what: 'text' | '
             <label className="field">Loại tham chiếu<select value={kind} onChange={(e) => { setKind(e.target.value); setSel(0); }}>{kinds.map((k) => <option key={k}>{k}</option>)}</select></label>
             <label className="field">Chèn tham chiếu tới<select value={what} onChange={(e) => setWhat(e.target.value as typeof what)}><option value="text">Nội dung (tên đề mục, chú thích)</option><option value="num">Số (số đề mục, "Bảng 3", "Hình 2")</option><option value="page">Số trang</option></select></label>
           </div>
-          <div className="xref-list">{list.map((t, i) => <button key={t.id + i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onInsert(t, what)}>{t.label}</button>)}</div>
+          <div className="xref-list">{list.map((t, i) => <button key={t.id + i} className={'xref-item' + (i === sel ? ' on' : '')} onClick={() => setSel(i)} onDoubleClick={() => p.onInsert(t, what)}>{raw(t.label)}</button>)}</div>
           <p className="muted">Tham chiếu tự đổi theo khi số đề mục, tên đề mục hoặc số trang thay đổi. Ctrl+bấm vào tham chiếu để nhảy tới nơi được dẫn.</p>
         </>
       )}

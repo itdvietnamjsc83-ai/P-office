@@ -1,3 +1,5 @@
+import { raw, rawA } from '../../i18n/raw';
+import { t as t18 } from '../../i18n/core';
 import { bendAt, bendTo, hotAt, isConn, lineEnds, lineKind, targets, withEnd, type PhBoxes, type Pt, type Site } from './connect';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -44,7 +46,7 @@ export function RichText({ r, editable, onDone, onExit, onFocus, paraStyle, auto
           const text = p.runs.some((x) => x.t || x.br);
           return (
             <div key={i} data-pi={i} className="rt-p" data-bu={bus[i] ?? undefined} data-bi={bus[i] && p.indent >= 0 ? '1' : undefined} style={{ ...paraCss(r, p, i === 0, bus[i]), ...paraStyle?.(i) }}>
-              {text ? p.runs.map((x, j) => (x.br ? <br key={j} /> : <span key={j} data-ri={j} data-href={x.href} style={runCss(r, x)}>{x.t}</span>)) : <br />}
+              {text ? p.runs.map((x, j) => (x.br ? <br key={j} /> : <span key={j} data-ri={j} data-href={x.href} style={runCss(r, x)}>{raw(x.t)}</span>)) : <br />}
               {text && p.runs[p.runs.length - 1]?.br && <br />}
             </div>
           );
@@ -125,7 +127,7 @@ export function ShapeBody({ sh }: { sh: Shape }) {
       {sh.kids ? sh.kids.map((k) => (
         <div key={k.id} className="sl-kid" style={{ left: k.x, top: k.y, width: k.w, height: k.h, transform: k.rot ? `rotate(${k.rot}deg)` : undefined }}><ShapeBody sh={k} /></div>
       )) : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} />}
-      {r && sh.text ? <RichText r={r} /> : sh.text && !sh.kids ? <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{sh.text}</span> : null}
+      {r && sh.text ? <RichText r={r} /> : sh.text && !sh.kids ? <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{raw(sh.text)}</span> : null}
     </>
   );
 }
@@ -176,8 +178,8 @@ export function MasterDecor({ deck, layout, num, slideIsTitle, hf }: { deck: Dec
       {!layout.hideBg && m.showLogo && m.logo && <div className="sl-logo" style={{ color: m.accent, fontFamily: m.titleFont }}>{m.logo}</div>}
       {showHF && (
         <>
-          {h.date && <div className="sl-foot l" style={foot}>{h.dateAuto ? today() : h.dateFixed}</div>}
-          {h.footer && <div className="sl-foot c" style={foot}>{h.footerText}</div>}
+          {h.date && <div className="sl-foot l" style={foot}>{h.dateAuto ? today() : raw(h.dateFixed)}</div>}
+          {h.footer && <div className="sl-foot c" style={foot}>{raw(h.footerText)}</div>}
           {h.num && <div className="sl-foot r" style={foot}>{num ?? '‹#›'}</div>}
         </>
       )}
@@ -411,7 +413,7 @@ export function SlideView(p: {
     el.focus(); const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); }
   };
   /** lời nhắc ở chỗ giữ chỗ còn trống – chỉ hiện khi soạn, không trình chiếu, không in */
-  const prompt = (key: PhKey, val: string) => (p.editable && !val.trim() ? (key === 'title' ? 'Bấm để thêm tiêu đề' : key === 'body' && layout.kind === 'title' ? 'Bấm để thêm phụ đề' : 'Bấm để thêm nội dung') : undefined);
+  const prompt = (key: PhKey, val: string) => (p.editable && !val.trim() ? t18(key === 'title' ? 'Bấm để thêm tiêu đề' : key === 'body' && layout.kind === 'title' ? 'Bấm để thêm phụ đề' : 'Bấm để thêm nội dung') : undefined);
   const text = (ph: Ph) => {
     const key = ph.type as 'title' | 'body' | 'body2';
     const val = s[key];
@@ -443,7 +445,7 @@ export function SlideView(p: {
         onMouseDown={(e) => { if (p.editable) { e.stopPropagation(); p.onSelect?.(key); } }}
         onBlur={(e) => { const el = e.currentTarget; const b = el.querySelector<HTMLElement>('.fx-badge'); if (b) b.style.display = 'none'; const t = el.innerText.replace(/\n$/, ''); if (b) b.style.display = ''; if (t !== val) p.onEdit?.({ [key]: t } as Partial<SlideT>); }}
       >
-        {perPara ? lines.map((l, i) => <div key={i} style={st(`${key}#${i}`)}>{l || ' '}</div>) : val}
+        {perPara ? lines.map((l, i) => <div key={i} style={st(`${key}#${i}`)}>{l || ' '}</div>) : raw(val)}
         {badge(key)}
       </div>
     );
@@ -484,7 +486,7 @@ export function SlideView(p: {
                           return (
                           <td key={ci} colSpan={cf?.span?.[0] ?? sp?.[0]} rowSpan={cf?.span?.[1] ?? sp?.[1]} className={cf ? 'fmt' : undefined} style={{ borderColor: sh.stroke, ...cs }} contentEditable={p.editable} suppressContentEditableWarning
                             onMouseDown={(e) => { e.stopPropagation(); p.onSelect?.(sh.id); }} onFocus={() => p.onCellFocus?.(sh.id, ri, ci)}
-                            onBlur={(e) => { const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== cell) p.onCell?.(sh.id, ri, ci, t); }}>{same ? <RichText r={cf!.rich!} /> : cell}</td>
+                            onBlur={(e) => { const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== cell) p.onCell?.(sh.id, ri, ci, t); }}>{same ? <RichText r={cf!.rich!} /> : raw(cell)}</td>
                           );
                         })}
                       </tr>
@@ -507,7 +509,7 @@ export function SlideView(p: {
               if (sh.text || (ed && canText(sh))) return (
                 <span key={sh.text ?? ''} className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '') + (ed ? ' editing' : '')} style={shapeTextStyle(sh)} contentEditable={ed} suppressContentEditableWarning
                   ref={(el) => { if (el && ed && document.activeElement !== el) { el.focus(); const sel = window.getSelection(); if (sel) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } }}
-                  onBlur={(e) => { if (!ed) return; const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== (sh.text ?? '')) p.onShapeDrag?.(sh.id, { text: t || undefined }); setEditing(null); }}>{sh.text}</span>
+                  onBlur={(e) => { if (!ed) return; const t = e.currentTarget.innerText.replace(/\n$/, ''); if (t !== (sh.text ?? '')) p.onShapeDrag?.(sh.id, { text: t || undefined }); setEditing(null); }}>{raw(sh.text)}</span>
               );
               return null;
             })()}
@@ -523,7 +525,7 @@ export function SlideView(p: {
         {s.ink && s.ink.length > 0 && <InkLayer strokes={s.ink} size={size} />}
         {p.grid && <div className="sl-grid" />}
         {p.guides && <><div className="sl-guide v" style={{ left: size.w / 2 }} /><div className="sl-guide h" style={{ top: size.h / 2 }} /></>}
-        {p.showComments && s.comments?.map((cm, i) => <button key={cm.id} className="sl-cmt" style={{ left: cm.x, top: cm.y }} title={`${cm.author}: ${cm.text}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onCommentClick?.(cm.id)}><MessageSquare size={12} /> {i + 1}</button>)}
+        {p.showComments && s.comments?.map((cm, i) => <button key={cm.id} className="sl-cmt" style={{ left: cm.x, top: cm.y }} title={rawA(`${cm.author}: ${cm.text}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => p.onCommentClick?.(cm.id)}><MessageSquare size={12} /> {i + 1}</button>)}
         {lineLayer}
         {p.overlay}
       </div>

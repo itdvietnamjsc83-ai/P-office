@@ -1,5 +1,6 @@
 /* Hộp thoại Bảo vệ trang tính / Bỏ bảo vệ trang tính (như Excel; mật khẩu và nhập lại mật khẩu gom vào một hộp cho gọn)
    và Độ rộng chuẩn (Trang đầu › Định dạng › Độ rộng mặc định…). */
+import { raw } from '../../i18n/raw';
 import { useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { DEFAULT_ALLOW, PROT_ACTIONS, checkPassword, type ProtKey, type SheetProt } from './protect';
@@ -24,7 +25,7 @@ export function ProtectDialog(p: { name: string; onClose: () => void; onApply: (
   return (
     <Dialog title="Bảo vệ trang tính" width={400} onClose={p.onClose}
       footer={<><button className="btn primary" disabled={!on} onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
-      <label className="field inline"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />Bảo vệ trang tính “{p.name}” và nội dung của ô đã khóa</label>
+      <label className="field inline"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />Bảo vệ trang tính “{raw(p.name)}” và nội dung của ô đã khóa</label>
       <label className="field">Mật khẩu để bỏ bảo vệ (có thể để trống)
         <input type="password" autoFocus aria-label="Mật khẩu bảo vệ" value={pw} onChange={(e) => { setPw(e.target.value); setErr(''); }} onKeyDown={(e) => e.key === 'Enter' && ok()} />
       </label>

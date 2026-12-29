@@ -2,6 +2,7 @@
    đọc tệp (ảnh bìa = khung đầu, thời lượng), biểu tượng loa, phát/tạm dừng/tua có cắt và mờ dần, thanh điều khiển dưới hình
    đang chọn, phát trong trình chiếu (Tự động / Theo trình tự bấm / Khi bấm vào, toàn màn hình, ẩn khi không phát, lặp, tua lại),
    hộp thoại Cắt video/âm thanh. */
+import { raw } from '../../i18n/raw';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { Dialog, notify } from '../../shell/ui';
@@ -231,7 +232,7 @@ export function TrimDialog(p: { sh: Shape; onClose: () => void; onOk: (st: numbe
     <Dialog title={isVideo ? 'Cắt video' : 'Cắt âm thanh'} onClose={p.onClose} width={520}
       footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <div className="trim-wrap">
-        <div className="muted small">{m.file ?? p.sh.name ?? ''} · Thời lượng: {fmtSec(Math.max(0, en - st))} giây</div>
+        <div className="muted small">{raw(m.file) ?? raw(p.sh.name) ?? ''} · Thời lượng: {fmtSec(Math.max(0, en - st))} giây</div>
         {isVideo
           ? <video ref={ref} className="trim-v" src={url} preload="auto" playsInline onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd && !enTouched.current) { setEn(d); setEnTxt(fmtSec(d)); } } e.currentTarget.currentTime = st; }} />
           : <audio ref={ref as unknown as React.RefObject<HTMLAudioElement>} src={url} preload="auto" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) { setDur(d); if (!m.trimEnd && !enTouched.current) { setEn(d); setEnTxt(fmtSec(d)); } } }} />}

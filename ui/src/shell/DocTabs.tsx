@@ -1,3 +1,4 @@
+import { raw, rawA } from '../i18n/raw';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
 import { showAbout } from './DevInfo';
@@ -110,14 +111,14 @@ export function DocTabs(p: {
           key={d.id} role="tab"
           className={'doc-tab' + (p.active === d.id ? ' on' : '') + (over === i ? ' drag-over' : '') + (over === p.docs.length && i === p.docs.length - 1 ? ' drag-after' : '') + (drag === i ? ' dragging' : '')}
           style={{ ['--acc' as string]: APPS[d.app].accent }}
-          title={`${d.name} – ${APPS[d.app].name}`}
+          title={rawA(`${d.name} – ${APPS[d.app].name}`)}
           onPointerDown={(e) => beginDrag(e, d, i)}
           onClick={() => { if (moved.current) { moved.current = false; return; } p.setActive(d.id); }}
           onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); p.closeDoc(d.id); } }}
           onContextMenu={(e) => tabMenu(e, d)}
         >
           <span className="dt-badge" style={{ background: APPS[d.app].accent }}>{APPS[d.app].short}</span>
-          <span className="dt-name">{d.name}{d.dirty ? ' •' : ''}</span>
+          <span className="dt-name">{raw(d.name)}{d.dirty ? ' •' : ''}</span>
           <span className="dt-x" role="button" aria-label={`Đóng ${d.name}`} title="Đóng (Ctrl+W)" onClick={(e) => { e.stopPropagation(); p.closeDoc(d.id); }}><X size={12} /></span>
         </button>
       ))}
@@ -130,7 +131,7 @@ export function DocTabs(p: {
         <button title="Toàn màn hình (F11)" aria-label="Toàn màn hình" onClick={fullScreen}><Maximize2 size={15} /></button>
         <button title="Trợ giúp" aria-label="Trợ giúp" onClick={helpMenu}><CircleHelp size={15} /></button>
       </span>
-      {ghost && <div className="tab-ghost" style={{ left: ghost.x + 12, top: ghost.y + 10 }}>{ghost.name}</div>}
+      {ghost && <div className="tab-ghost" style={{ left: ghost.x + 12, top: ghost.y + 10 }}>{raw(ghost.name)}</div>}
       {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

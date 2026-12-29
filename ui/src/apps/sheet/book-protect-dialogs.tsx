@@ -1,4 +1,5 @@
 /* Bảo vệ sổ làm việc (cấu trúc) và Cho phép sửa vùng – như Excel cho Windows (Xem lại › Bảo vệ) */
+import { raw } from '../../i18n/raw';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { checkPassword, hashPassword, type EditRange } from './protect';
@@ -55,7 +56,7 @@ export function AllowRangesDialog(p: { ranges: EditRange[]; sel: string; onClose
             <tbody>
               {rs.map((x, i) => (
                 <tr key={i} aria-selected={i === cur} style={{ background: i === cur ? 'var(--soft)' : undefined, cursor: 'default' }} onClick={() => setCur(i)} onDoubleClick={() => setEdit({ i })}>
-                  <td style={{ padding: '3px 6px' }}>{x.title}{x.hash || x.pw ? ' (có mật khẩu)' : ''}</td><td style={{ padding: '3px 6px' }}>{rectsText(x.refs)}</td>
+                  <td style={{ padding: '3px 6px' }}>{raw(x.title)}{x.hash || x.pw ? ' (có mật khẩu)' : ''}</td><td style={{ padding: '3px 6px' }}>{rectsText(x.refs)}</td>
                 </tr>
               ))}
             </tbody>
@@ -119,7 +120,7 @@ export function UnlockRangeDialog(p: { title: string; check: { hash?: EditRange[
   return (
     <Dialog title="Mở khóa vùng" width={360} onClose={p.onClose}
       footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
-      <label className="field">Ô bạn đang muốn thay đổi thuộc vùng “{p.title}” được bảo vệ bằng mật khẩu. Nhập mật khẩu để thay đổi ô này:
+      <label className="field">Ô bạn đang muốn thay đổi thuộc vùng “{raw(p.title)}” được bảo vệ bằng mật khẩu. Nhập mật khẩu để thay đổi ô này:
         <input type="password" autoFocus aria-label="Mật khẩu mở khóa vùng" value={pw} onChange={(e) => { setPw(e.target.value); setErr(''); }} onKeyDown={(e) => e.key === 'Enter' && ok()} />
       </label>
       {err && <div className="err-text" role="alert">{err}</div>}

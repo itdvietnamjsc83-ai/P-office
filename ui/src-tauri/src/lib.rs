@@ -448,81 +448,93 @@ use xcap::image::ImageEncoder as _;
 /* ---------------- menu ứng dụng ---------------- */
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+fn build_menu<R: Runtime>(app: &AppHandle<R>, en: bool) -> tauri::Result<Menu<R>> {
+    let l = |vi: &'static str, eng: &'static str| if en { eng } else { vi };
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let sep = || PredefinedMenuItem::separator(app);
 
-    let file = SubmenuBuilder::new(app, "Tệp")
-        .item(&item("new-writer", "Văn bản mới (Writer)")?)
-        .item(&item("new-sheet", "Bảng tính mới (Sheet)")?)
-        .item(&item("new-slide", "Bản trình chiếu mới (Slide)")?)
+    let file = SubmenuBuilder::new(app, l("Tệp", "File"))
+        .item(&item("new-writer", l("Văn bản mới (Writer)", "New Document (Writer)"))?)
+        .item(&item("new-sheet", l("Bảng tính mới (Sheet)", "New Spreadsheet (Sheet)"))?)
+        .item(&item("new-slide", l("Bản trình chiếu mới (Slide)", "New Presentation (Slide)"))?)
         .item(&sep()?)
-        .item(&item("open", "Mở…")?)
+        .item(&item("open", l("Mở…", "Open…"))?)
         .item(&item("center", "P.Office Center")?)
         .item(&sep()?)
-        .item(&item("save", "Lưu")?)
-        .item(&item("save-as", "Lưu thành tệp mới…")?)
+        .item(&item("save", l("Lưu", "Save"))?)
+        .item(&item("save-as", l("Lưu thành tệp mới…", "Save As…"))?)
         .item(&sep()?)
-        .item(&item("print", "In…")?)
+        .item(&item("print", l("In…", "Print…"))?)
         .item(&sep()?)
-        .item(&item("close-window", "Đóng cửa sổ")?);
+        .item(&item("close-window", l("Đóng cửa sổ", "Close Window"))?);
     #[cfg(not(target_os = "macos"))]
-    let file = file.item(&sep()?).item(&item("quit", "Thoát")?);
+    let file = file.item(&sep()?).item(&item("quit", l("Thoát", "Exit"))?);
     let file: Submenu<R> = file.build()?;
 
-    let view = SubmenuBuilder::new(app, "Xem")
-        .item(&item("zoom-in", "Phóng to tài liệu")?)
-        .item(&item("zoom-out", "Thu nhỏ tài liệu")?)
-        .item(&item("zoom-reset", "Tài liệu 100%")?)
+    let view = SubmenuBuilder::new(app, l("Xem", "View"))
+        .item(&item("zoom-in", l("Phóng to tài liệu", "Zoom In"))?)
+        .item(&item("zoom-out", l("Thu nhỏ tài liệu", "Zoom Out"))?)
+        .item(&item("zoom-reset", l("Tài liệu 100%", "Zoom to 100%"))?)
         .item(&sep()?)
-        .item(&item("ui-zoom-in", "Cỡ giao diện lớn hơn")?)
-        .item(&item("ui-zoom-out", "Cỡ giao diện nhỏ hơn")?)
-        .item(&item("ui-zoom-reset", "Cỡ giao diện mặc định")?)
+        .item(&item("ui-zoom-in", l("Cỡ giao diện lớn hơn", "Larger Interface"))?)
+        .item(&item("ui-zoom-out", l("Cỡ giao diện nhỏ hơn", "Smaller Interface"))?)
+        .item(&item("ui-zoom-reset", l("Cỡ giao diện mặc định", "Default Interface Size"))?)
         .item(&sep()?)
-        .item(&item("fullscreen", "Toàn màn hình")?)
+        .item(&item("fullscreen", l("Toàn màn hình", "Full Screen"))?)
         .build()?;
 
-    let window = SubmenuBuilder::new(app, "Cửa sổ")
-        .item(&item("new-window", "Cửa sổ mới")?)
+    let window = SubmenuBuilder::new(app, l("Cửa sổ", "Window"))
+        .item(&item("new-window", l("Cửa sổ mới", "New Window"))?)
         .item(&sep()?)
-        .item(&item("minimize", "Thu xuống thanh tác vụ")?)
-        .item(&item("maximize", "Phóng cực đại / Khôi phục")?)
+        .item(&item("minimize", l("Thu xuống thanh tác vụ", "Minimize"))?)
+        .item(&item("maximize", l("Phóng cực đại / Khôi phục", "Zoom"))?)
         .build()?;
 
-    let help = SubmenuBuilder::new(app, "Trợ giúp")
-        .item(&item("help", "Hướng dẫn sử dụng")?)
-        .item(&item("keys", "Bảng phím tắt")?);
+    let help = SubmenuBuilder::new(app, l("Trợ giúp", "Help"))
+        .item(&item("help", l("Hướng dẫn sử dụng", "User Guide"))?)
+        .item(&item("keys", l("Bảng phím tắt", "Keyboard Shortcuts"))?);
     #[cfg(not(target_os = "macos"))]
-    let help = help.item(&sep()?).item(&item("about", "Thông tin phần mềm")?);
+    let help = help.item(&sep()?).item(&item("about", l("Thông tin phần mềm", "About P.Office"))?);
     let help = help.build()?;
 
     #[cfg(target_os = "macos")]
     {
         // macOS: menu ứng dụng + menu Sửa chuẩn (WKWebView cần các mục này để Cmd+C/V/X/A/Z hoạt động)
         let appm = SubmenuBuilder::new(app, "P.Office")
-            .item(&item("about", "Thông tin phần mềm")?)
+            .item(&item("about", l("Thông tin phần mềm", "About P.Office"))?)
             .item(&sep()?)
-            .item(&PredefinedMenuItem::services(app, Some("Dịch vụ"))?)
+            .item(&PredefinedMenuItem::services(app, Some(l("Dịch vụ", "Services")))?)
             .item(&sep()?)
-            .item(&PredefinedMenuItem::hide(app, Some("Ẩn P.Office"))?)
-            .item(&PredefinedMenuItem::hide_others(app, Some("Ẩn ứng dụng khác"))?)
-            .item(&PredefinedMenuItem::show_all(app, Some("Hiện tất cả"))?)
+            .item(&PredefinedMenuItem::hide(app, Some(l("Ẩn P.Office", "Hide P.Office")))?)
+            .item(&PredefinedMenuItem::hide_others(app, Some(l("Ẩn ứng dụng khác", "Hide Others")))?)
+            .item(&PredefinedMenuItem::show_all(app, Some(l("Hiện tất cả", "Show All")))?)
             .item(&sep()?)
-            .item(&MenuItemBuilder::with_id("quit", "Thoát P.Office").accelerator("CmdOrCtrl+Q").build(app)?)
+            .item(&MenuItemBuilder::with_id("quit", l("Thoát P.Office", "Quit P.Office")).accelerator("CmdOrCtrl+Q").build(app)?)
             .build()?;
-        let edit = SubmenuBuilder::new(app, "Sửa")
-            .item(&PredefinedMenuItem::undo(app, Some("Hoàn tác"))?)
-            .item(&PredefinedMenuItem::redo(app, Some("Làm lại"))?)
+        let edit = SubmenuBuilder::new(app, l("Sửa", "Edit"))
+            .item(&PredefinedMenuItem::undo(app, Some(l("Hoàn tác", "Undo")))?)
+            .item(&PredefinedMenuItem::redo(app, Some(l("Làm lại", "Redo")))?)
             .item(&sep()?)
-            .item(&PredefinedMenuItem::cut(app, Some("Cắt"))?)
-            .item(&PredefinedMenuItem::copy(app, Some("Sao chép"))?)
-            .item(&PredefinedMenuItem::paste(app, Some("Dán"))?)
-            .item(&PredefinedMenuItem::select_all(app, Some("Chọn tất cả"))?)
+            .item(&PredefinedMenuItem::cut(app, Some(l("Cắt", "Cut")))?)
+            .item(&PredefinedMenuItem::copy(app, Some(l("Sao chép", "Copy")))?)
+            .item(&PredefinedMenuItem::paste(app, Some(l("Dán", "Paste")))?)
+            .item(&PredefinedMenuItem::select_all(app, Some(l("Chọn tất cả", "Select All")))?)
             .build()?;
         return Menu::with_items(app, &[&appm, &file, &edit, &view, &window, &help]);
     }
     #[cfg(not(target_os = "macos"))]
     Menu::with_items(app, &[&file, &view, &window, &help])
+}
+
+/// Giao diện báo ngôn ngữ khi mở (Tệp › Tùy chọn): dựng lại menu của macOS theo ngôn ngữ đó
+#[tauri::command]
+fn ui_lang(app: tauri::AppHandle, en: bool) {
+    #[cfg(target_os = "macos")]
+    if let Ok(menu) = build_menu(&app, en) {
+        let _ = app.set_menu(menu);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, en);
 }
 
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
@@ -571,6 +583,7 @@ pub fn run() {
         .manage(PrintJobs::default())
         .manage(NativeJobs::default())
         .invoke_handler(tauri::generate_handler![
+            ui_lang,
             take_pending_files,
             read_file,
             write_file,
@@ -599,7 +612,7 @@ pub fn run() {
             // Cửa sổ mới, Toàn màn hình, Trợ giúp ở thanh tab tệp). macOS giữ menu hệ thống (nằm trên đỉnh màn hình, không chiếm chỗ cửa sổ)
             #[cfg(target_os = "macos")]
             {
-                let menu = build_menu(h)?;
+                let menu = build_menu(h, false)?;
                 app.set_menu(menu)?;
             }
             app.on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));

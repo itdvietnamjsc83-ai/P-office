@@ -4,6 +4,7 @@
    Đầu trang/Chân trang (khung xem trước, danh sách mẫu, hộp thoại tùy chỉnh trái/giữa/phải, chẵn lẻ khác, trang đầu khác,
    co giãn theo tài liệu, căn theo lề trang), Trang tính (vùng in, tiêu đề in, lưới, đen trắng, nháp, tiêu đề hàng cột,
    ghi chú, ô lỗi, thứ tự trang). Nút In… và Xem trước khi in áp dụng thiết lập rồi mở Tệp › In. */
+import { raw } from '../../i18n/raw';
 import { useEffect, useRef, useState } from 'react';
 import { ColorField } from '../../shell/colors';
 import { CalendarDays, Check, Clock, Eye, FileSpreadsheet, FileText, Files, FolderOpen, Hash, ImagePlus, Printer, SquareDashedMousePointer, Type } from 'lucide-react';
@@ -216,7 +217,7 @@ export function SetupDialog(p: {
         <button className="btn primary" onClick={apply}>OK</button>
         <button className="btn" onClick={p.onClose}>Hủy</button>
       </>}>
-        {p.count > 1 && <div className="group-note">Áp dụng cho {p.count} trang tính đang chọn: {p.names.join(', ')}</div>}
+        {p.count > 1 && <div className="group-note">Áp dụng cho {p.count} trang tính đang chọn: {raw(p.names.join(', '))}</div>}
         <div className="seg ps-tabs" role="tablist">
           {([['page', 'Trang'], ['margins', 'Lề'], ['hf', 'Đầu trang/Chân trang'], ['sheet', 'Trang tính']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         </div>

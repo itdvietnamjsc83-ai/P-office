@@ -1,4 +1,5 @@
 /* Hình mờ: lớp vẽ sau chữ trên từng trang và hộp thoại Hình mờ */
+import { raw } from '../../i18n/raw';
 import { useState } from 'react';
 import { ColorField } from '../../shell/colors';
 import { ImagePlus } from 'lucide-react';
@@ -22,7 +23,7 @@ export function WmLayer(p: { w: Watermark; area: WmArea; dx?: number; dy?: numbe
   return (
     <div className="wm" aria-hidden="true">
       <svg width={W} height={H} viewBox={`${-b.left} ${-b.asc} ${b.w} ${b.asc + b.desc}`} preserveAspectRatio="none" style={{ ...st, overflow: 'visible' }}>
-        <text x={0} y={0} fontSize={100} fontFamily={`'${w.font}', serif`} fill={w.color} fillOpacity={w.opacity} style={{ whiteSpace: 'pre' }}>{w.text}</text>
+        <text x={0} y={0} fontSize={100} fontFamily={`'${w.font}', serif`} fill={w.color} fillOpacity={w.opacity} style={{ whiteSpace: 'pre' }}>{raw(w.text)}</text>
       </svg>
     </div>
   );

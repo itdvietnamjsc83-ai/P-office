@@ -66,6 +66,8 @@ Center là màn hình đầu tiên khi mở ứng dụng.
 
 Cả ba dùng giao diện Ribbon quen thuộc: trang **Tệp** (Mới, Mở, Lưu, In, Xuất, Tùy chọn), thanh truy cập nhanh, ô **Tìm lệnh** (Alt+Q), thanh trạng thái có thu phóng. Bấm Alt để hiện phím tắt chữ cái cho từng tab. Ctrl+con lăn chuột để thu phóng vùng làm việc.
 
+**Đổi ngôn ngữ giao diện:** vào **Tệp › Tùy chọn › Ngôn ngữ giao diện**, chọn Tiếng Việt hoặc English, rồi đóng P.Office và mở lại. Chỉ nút lệnh, bảng chọn và thông báo đổi ngôn ngữ; nội dung tài liệu giữ nguyên.
+
 **Writer** (tab Trang đầu, Chèn, Thiết kế, Bố cục, Tham chiếu, Xem lại, Xem)
 
 - Văn bản được chia trang thật theo khổ giấy và lề (mm), như khi in.

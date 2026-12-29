@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n/core';
 /* Điểm nối giữa giao diện và vỏ ứng dụng máy tính (Tauri 2, ui/src-tauri).
    Bản web không có window.__TAURI__ → mọi hàm ở đây rơi về cách làm của trình duyệt,
    nên cùng một mã giao diện chạy được cả trên web (đã kiểm thử ở Đợt 5) lẫn bản cài đặt. */
@@ -64,6 +65,8 @@ export function setWindowTitle(title: string) {
   document.title = title;
   void tauri()?.window.getCurrentWindow().setTitle(title).catch(() => undefined);
 }
+/** Menu trên cùng của macOS do vỏ dựng: báo ngôn ngữ để dựng lại */
+export function setMenuLang(en: boolean) { void tauri()?.core.invoke('ui_lang', { en }).catch(() => undefined); }
 /** Mở liên kết ngoài (http, mailto) bằng trình duyệt/ứng dụng mặc định của hệ điều hành */
 export function openExternalUrl(url: string) {
   const t = tauri();
@@ -73,8 +76,8 @@ export function openExternalUrl(url: string) {
 /** Hỏi xác nhận: hộp thoại hệ điều hành ở bản cài đặt, confirm() trên web */
 export async function askConfirm(msg: string, okLabel = 'Đồng ý', cancelLabel = 'Hủy'): Promise<boolean> {
   const t = tauri();
-  if (!t) return window.confirm(msg);
-  return t.dialog.ask(msg, { title: 'P.Office', kind: 'warning', okLabel, cancelLabel });
+  if (!t) return window.confirm(tr(msg));
+  return t.dialog.ask(tr(msg), { title: 'P.Office', kind: 'warning', okLabel: tr(okLabel), cancelLabel: tr(cancelLabel) });
 }
 
 /* ---------- in ---------- */
@@ -112,7 +115,7 @@ export async function pickPdfPath(title: string): Promise<string | null> {
   const t = tauri();
   if (!t) return null;
   const name = (title.trim() || 'Tai_lieu').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
-  const p = await t.dialog.save({ title: 'Xuất PDF', defaultPath: name, filters: [{ name: 'Tài liệu PDF', extensions: ['pdf'] }] });
+  const p = await t.dialog.save({ title: tr('Xuất PDF'), defaultPath: name, filters: [{ name: tr('Tài liệu PDF'), extensions: ['pdf'] }] });
   if (!p) return null;
   return /\.pdf$/i.test(p) ? p : p + '.pdf';
 }
@@ -136,14 +139,14 @@ export async function runPrintWindow(spec: string) {
   const native = flags.includes('native');
   const invoke = t.core.invoke;
   const html = await invoke<string | null>('take_print', { id });
-  if (!html) { document.body.textContent = 'Tài liệu in không còn. Đóng cửa sổ này và in lại.'; return; }
+  if (!html) { document.body.textContent = tr('Tài liệu in không còn. Đóng cửa sổ này và in lại.'); return; }
   document.open(); document.write(html); document.close();
   const bar = document.createElement('div');
   bar.className = 'po-print-bar' + (native ? ' busy' : '');
-  const hint = 'Chọn máy in hoặc “Lưu thành PDF” trong hộp thoại in.';
-  bar.innerHTML = `<button data-a="print">In…</button><button data-a="close">${native ? 'Hủy' : 'Đóng'}</button><span class="msg"></span>`;
+  const hint = tr('Chọn máy in hoặc “Lưu thành PDF” trong hộp thoại in.');
+  bar.innerHTML = `<button data-a="print">${tr('In…')}</button><button data-a="close">${tr(native ? 'Hủy' : 'Đóng')}</button><span class="msg"></span>`;
   const msg = bar.querySelector('.msg') as HTMLElement;
-  msg.textContent = native ? 'Đang chuẩn bị tài liệu…' : hint;
+  msg.textContent = native ? tr('Đang chuẩn bị tài liệu…') : hint;
   const st = document.createElement('style');
   st.textContent = '.po-print-bar{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;padding:8px 16px;margin:-16px 0 16px;background:#1f2937;color:#fff;font:13px system-ui,sans-serif}.po-print-bar button{font:inherit;padding:4px 14px;border-radius:4px;border:1px solid #9ca3af;background:#374151;color:#fff;cursor:pointer}.po-print-bar span{opacity:.85}.po-print-bar.busy button[data-a=print]{display:none}.po-print-bar.fail{background:#7f1d1d}@media print{.po-print-bar{display:none!important}}';
   document.head.appendChild(st);
@@ -156,14 +159,14 @@ export async function runPrintWindow(spec: string) {
   });
   (window as unknown as { __poNativeFail?: (m: string) => void }).__poNativeFail = (m: string) => {
     bar.classList.remove('busy'); bar.classList.add('fail');
-    bar.querySelector('[data-a=close]')!.textContent = 'Đóng';
-    msg.textContent = `Không in/xuất trực tiếp được (${m}). Bấm “In…” để dùng hộp thoại in của hệ điều hành – ${hint}`;
+    bar.querySelector('[data-a=close]')!.textContent = tr('Đóng');
+    msg.textContent = tr(`Không in/xuất trực tiếp được (${tr(m)}). Bấm “In…” để dùng hộp thoại in của hệ điều hành – ${hint}`);
   };
   try { await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready; } catch { /* bỏ qua */ }
   await Promise.all(Array.from(document.images).filter((i) => !i.complete).map((i) => new Promise<void>((r) => { i.onload = i.onerror = () => r(); })));
   await new Promise((r) => setTimeout(r, 250));
   if (native) {
-    msg.textContent = 'Đang dựng tài liệu và gửi đi… Cửa sổ này tự đóng khi xong.';
+    msg.textContent = tr('Đang dựng tài liệu và gửi đi… Cửa sổ này tự đóng khi xong.');
     invoke('native_render', { id }).catch((e) => (window as unknown as { __poNativeFail: (m: string) => void }).__poNativeFail(String(e)));
     return;
   }

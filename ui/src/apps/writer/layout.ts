@@ -3,6 +3,7 @@
    ngắt trang/section, số trang, số dòng, đổi kiểu chữ
    ===================================================================== */
 
+import { t } from '../../i18n/core';
 import { markBoxes } from './para-box';
 import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
 
@@ -3145,6 +3146,8 @@ export const BREAK_LABEL: Record<string, string> = {
   'sec-even': 'Ngắt section (Trang chẵn)',
   'sec-odd': 'Ngắt section (Trang lẻ)',
 };
+/** nhãn dấu ngắt theo ngôn ngữ giao diện (chỉ hiện trên màn hình, tệp lưu dùng data-brk) */
+export const brkLabel = (kind: string) => t(BREAK_LABEL[kind] ?? 'Ngắt');
 /** Tách khối chứa con trỏ và chèn dấu ngắt vào giữa, luôn ở cấp cao nhất */
 /** Chèn dấu ngắt tại con trỏ; trả về phần tử dấu ngắt (false nếu không chèn được) */
 /** Danh sách vừa bị ngắt đôi (trước = a, sau = b): bỏ mục rỗng còn sót hai bên chỗ ngắt, phần sau đánh số tiếp phần trước ở mọi cấp.
@@ -3189,7 +3192,7 @@ export function insertBreak(ed: HTMLElement, kind: string): HTMLElement | false 
   brk.className = 'brk';
   brk.dataset.brk = kind;
   brk.contentEditable = 'false';
-  brk.innerHTML = `<span>${BREAK_LABEL[kind] ?? 'Ngắt'}</span>`;
+  brk.innerHTML = `<span>${brkLabel(kind)}</span>`;
   // ngắt cột nằm trong vùng nhiều cột, các ngắt khác ở cấp tài liệu
   const el = (node.nodeType === 1 ? node : node.parentElement) as HTMLElement;
   const container = (kind === 'col' ? el.closest('.cols') : null) ?? ed;

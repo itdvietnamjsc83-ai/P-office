@@ -1,3 +1,5 @@
+import { raw, rawA } from '../i18n/raw';
+import { lang, saveLang, savedLang } from '../i18n/core';
 import { DevInfo, showAbout } from './DevInfo';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSpellAsType } from './spellpref';
@@ -331,7 +333,7 @@ export function Shell(p0: ShellProps) {
   );
   const tbTitle = (
     <div className="doc-title">
-      {p.fileName}
+      {raw(p.fileName)}
       {p.fileProt?.readOnly && <b className="title-note"> (Chỉ đọc)</b>}
       {p.titleNote && <b className="title-note"> {p.titleNote}</b>}<span className="dt-app"> – {p.meta.name}</span>
       <span className="save-state">{(p.dirty !== undefined ? !p.dirty : saved) ? '· Đã lưu' : '· Chưa lưu'}</span>
@@ -502,7 +504,7 @@ export function Shell(p0: ShellProps) {
 
       <main className="workspace" ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {p.fileName}…</div>}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}</div>
         {!p.hideChrome && p.rightPane}
       </main>
 
@@ -590,9 +592,9 @@ function Backstage(props: {
         {list.map((r) => {
           const I = appIcon(r.app);
           return (
-            <tr key={r.app + r.name + r.path} onClick={() => openRecent(r)} style={{ cursor: 'pointer' }} title={isPath(r.path) ? r.path : r.name}>
-              <td><I size={15} className={'rc-ic rc-' + r.app} /> {r.name}</td>
-              <td className="muted">{isPath(r.path) ? dirOf(r.path) : r.path}</td>
+            <tr key={r.app + r.name + r.path} onClick={() => openRecent(r)} style={{ cursor: 'pointer' }} title={isPath(r.path) ? rawA(r.path) : rawA(r.name)}>
+              <td><I size={15} className={'rc-ic rc-' + r.app} /> {raw(r.name)}</td>
+              <td className="muted">{isPath(r.path) ? raw(dirOf(r.path)) : r.path}</td>
               <td className="muted">{r.when}</td>
               <td className="rc-pin"><button title={r.pinned ? 'Bỏ ghim' : 'Ghim lên đầu danh sách'} onClick={(e) => { e.stopPropagation(); togglePin(r); }}>{r.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button></td>
             </tr>
@@ -693,7 +695,7 @@ function Backstage(props: {
                         <table className="recent">
                           <tbody>
                             {folders.map((d) => (
-                              <tr key={d} onClick={() => browse(d)} style={{ cursor: 'pointer' }} title={'Mở tệp trong ' + d}><td><Folder size={15} className="rc-ic" /> {d.split(/[\\/]/).pop() || d}</td><td className="muted">{d}</td></tr>
+                              <tr key={d} onClick={() => browse(d)} style={{ cursor: 'pointer' }} title={'Mở tệp trong ' + d}><td><Folder size={15} className="rc-ic" /> {raw(d.split(/[\\/]/).pop()) || raw(d)}</td><td className="muted">{raw(d)}</td></tr>
                             ))}
                           </tbody>
                         </table>
@@ -767,7 +769,7 @@ function Backstage(props: {
             <WinModeOpt />
             <UiScaleOpt />
             <div className="opt-row"><span>Tên người dùng (ghi vào Tác giả, Người sửa cuối, nhận xét)</span><input defaultValue={userName()} onBlur={(e) => { setUserName(e.target.value.trim()); notify('Đã lưu tên người dùng'); }} style={{ width: 220 }} /></div>
-            <div className="opt-row"><span>Ngôn ngữ giao diện</span><span>Tiếng Việt</span></div>
+            <LangOpt />
             <RecEveryOpt />
             <SpellOpt />
           </>
@@ -825,7 +827,7 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
   return (
     <>
       <h1>Thông tin</h1>
-      <div className="info-path"><b>{p.fileName}</b>{info?.path && <span className="muted"> · {info.path}</span>}{p.dirty && <span className="muted"> · có thay đổi chưa lưu</span>}</div>
+      <div className="info-path"><b>{raw(p.fileName)}</b>{info?.path && <span className="muted"> · {raw(info.path)}</span>}{p.dirty && <span className="muted"> · có thay đổi chưa lưu</span>}</div>
       <div className="info-grid">
         <div>
           <div className="info-card">
@@ -847,7 +849,7 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
             <h3>Thuộc tính</h3>
             <dl className="props">
               <dt>Kích thước</dt><dd>{fmtSize(info.st.size)}</dd>
-              {info.stats.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+              {info.stats.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{raw(v)}</dd></Fragment>)}
               {field('title', 'Tiêu đề')}
               {field('keywords', 'Thẻ')}
               {field('description', 'Ghi chú')}
@@ -862,14 +864,14 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
             <h3>Người liên quan</h3>
             <dl className="props">
               {field('creator', 'Tác giả', 'Thêm tác giả')}
-              <dt>Người sửa cuối</dt><dd>{pr.lastModifiedBy || '—'} {pr.lastModifiedBy && !view && <button className="link-btn" onClick={() => set('lastModifiedBy', '')}>Xóa</button>}</dd>
+              <dt>Người sửa cuối</dt><dd>{raw(pr.lastModifiedBy) || '—'} {pr.lastModifiedBy && !view && <button className="link-btn" onClick={() => set('lastModifiedBy', '')}>Xóa</button>}</dd>
             </dl>
             <button className="link-btn" onClick={() => setAll((v) => !v)}>{all ? 'Ẩn bớt thuộc tính' : 'Hiện tất cả thuộc tính'}</button>
             <p className="muted small">Sửa xong bấm Lưu (Ctrl+S) để ghi thuộc tính vào tệp.</p>
           </div>
         ) : (
           <dl className="props">
-            <dt>Tên tệp</dt><dd>{p.fileName}</dd>
+            <dt>Tên tệp</dt><dd>{raw(p.fileName)}</dd>
             <dt>Ứng dụng</dt><dd>{p.meta.name}</dd>
           </dl>
         )}
@@ -879,6 +881,21 @@ function InfoPage(p: { fileName: string; meta: AppMeta; info?: DocInfo; dirty?: 
 }
 
 /** Tùy chọn: kiểm tra chính tả khi gõ (gạch đỏ của hệ điều hành) – mặc định tắt */
+/** Ngôn ngữ giao diện: có hiệu lực từ lần mở sau (như Office), tài liệu đang mở không bị dựng lại */
+function LangOpt() {
+  const [v, setV] = useState(savedLang());
+  return (
+    <div className="opt-row">
+      <span>Ngôn ngữ giao diện</span>
+      <div className="opt-lang">
+        <div className="seg" translate="no">
+          {([['vi', 'Tiếng Việt'], ['en', 'English']] as const).map(([l, n]) => <button key={l} className={v === l ? 'on' : ''} aria-pressed={v === l} onClick={() => { saveLang(l); setV(l); }}>{n}</button>)}
+        </div>
+        {v !== lang() && <span className="opt-note" role="status" translate="no">{v === 'en' ? 'Đóng P.Office rồi mở lại để dùng tiếng Anh. Close and reopen P.Office to use English.' : 'Close and reopen P.Office to use Vietnamese. Đóng P.Office rồi mở lại để dùng tiếng Việt.'}</span>}
+      </div>
+    </div>
+  );
+}
 function RecEveryOpt() {
   const [v, setV] = useState(recEvery());
   return (

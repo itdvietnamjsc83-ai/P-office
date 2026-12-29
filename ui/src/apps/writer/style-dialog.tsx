@@ -1,6 +1,8 @@
 /* Hộp thoại Tạo kiểu mới / Sửa kiểu: tính năng tương đương "Create New Style from Formatting" + menu Format của Word
    (Phông chữ, Đoạn văn, Tab, Viền, Ngôn ngữ, Đánh số, Phím tắt, Hiệu ứng chữ, Tự động cập nhật, Mẫu cho tài liệu mới)
    nhưng trình bày gọn hơn: một hộp thoại, các thẻ rõ ràng, xem trước ngay bên cạnh. */
+import { t as t18 } from '../../i18n/core';
+import { raw, rawA } from '../../i18n/raw';
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ColorField } from '../../shell/colors';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Italic, Plus, SearchCheck, Settings2, Strikethrough, Underline, X } from 'lucide-react';
@@ -112,7 +114,7 @@ export function StyleDialog(p: {
     if (e.key === 'Backspace' || e.key === 'Delete') { setS({ ...s, key: undefined }); setKeyMsg(''); return; }
     const k = keyCombo(e.nativeEvent);
     if (!k) { setKeyMsg('Dùng tổ hợp có Ctrl hoặc Alt, ví dụ Ctrl+Alt+K.'); return; }
-    if (RESERVED[k]) { setKeyMsg(`${k} đang dùng cho lệnh “${RESERVED[k]}”. Hãy chọn tổ hợp khác.`); return; }
+    if (RESERVED[k]) { setKeyMsg(`${k} đang dùng cho lệnh “${t18(RESERVED[k])}”. Hãy chọn tổ hợp khác.`); return; }
     const other = p.all.find((x) => x.key === k && x.id !== s.id);
     setS({ ...s, key: k });
     setKeyMsg(other ? `${k} đang gán cho kiểu “${other.name}” – sẽ chuyển sang kiểu này.` : `Đã gán ${k}.`);
@@ -322,8 +324,8 @@ export function StyleDialog(p: {
             <div className="sd-prev">
               <div className="sd-ghost">Đoạn văn phía trước. Đoạn văn phía trước. Đoạn văn phía trước.</div>
               {isChar
-                ? <div style={{ textAlign: 'justify' }}>Đoạn văn thường có <span style={prevStyle}>chữ dùng kiểu {s.name || 'mới'}</span> ở giữa câu để thấy khác biệt.</div>
-                : <><div style={prevStyle}>{numPrefix(1)}{sample}</div>{pa.num && <div style={prevStyle}>{numPrefix(2)}Đoạn thứ hai cùng kiểu.</div>}</>}
+                ? <div style={{ textAlign: 'justify' }}>Đoạn văn thường có <span style={prevStyle}>chữ dùng kiểu {raw(s.name) || 'mới'}</span> ở giữa câu để thấy khác biệt.</div>
+                : <><div style={prevStyle}>{numPrefix(1)}{raw(sample)}</div>{pa.num && <div style={prevStyle}>{numPrefix(2)}Đoạn thứ hai cùng kiểu.</div>}</>}
               <div className="sd-ghost">Đoạn văn phía sau. Đoạn văn phía sau. Đoạn văn phía sau.</div>
             </div>
             <div className="sd-desc">{describeStyle(s, tmpAll)}</div>
@@ -356,7 +358,7 @@ export function StylesPane(p: {
       <div className="st-list">
         {sorted.map((s) => (
           <div key={s.id} className={'st-item2' + (p.cur === s.id ? ' on' : '')}>
-            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={`${s.name}${parentOf(s) ? ` (dựa trên ${p.all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s)})` : ''} – ${p.count(s.id)} chỗ dùng`}>{preview && styleMarker(s.id, p.all) && <span className="gal-num">{styleMarker(s.id, p.all)}</span>}{s.name}</button>
+            <button className="st-name" style={look(s)} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onApply(s.id)} title={rawA(`${s.name}${parentOf(s) ? ` (${t18('dựa trên')} ${p.all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s)})` : ''} – ${t18(`${p.count(s.id)} chỗ dùng`)}`)}>{preview && styleMarker(s.id, p.all) && <span className="gal-num">{styleMarker(s.id, p.all)}</span>}{raw(s.name)}</button>
             <span className="st-kind muted" title={kindOf(s) === 'char' ? 'Kiểu ký tự' : kindOf(s) === 'linked' ? 'Kiểu liên kết (đoạn và ký tự)' : 'Kiểu đoạn'}>{kindOf(s) === 'char' ? 'a' : kindOf(s) === 'linked' ? '¶a' : '¶'}</span>
             <button className="st-more" onMouseDown={(e) => e.preventDefault()} onClick={() => setMenu(menu === s.id ? null : s.id)} title="Tùy chọn kiểu"><ChevronDown size={12} /></button>
             {menu === s.id && (
@@ -364,7 +366,7 @@ export function StylesPane(p: {
                 <button onClick={() => { setMenu(null); p.onEdit(s.id); }}>Sửa kiểu…</button>
                 <button onClick={() => { setMenu(null); p.onSelectAll(s.id); }}>Chọn tất cả {p.count(s.id)} chỗ dùng kiểu này</button>
                 <button onClick={() => { setMenu(null); p.onToggleQuick(s.id); }}>{s.quick ? 'Bỏ khỏi bộ sưu tập Kiểu' : 'Thêm vào bộ sưu tập Kiểu'}</button>
-                {!s.builtin && <button onClick={() => { setMenu(null); p.onDelete(s.id); }}>Xóa kiểu “{s.name}”…</button>}
+                {!s.builtin && <button onClick={() => { setMenu(null); p.onDelete(s.id); }}>Xóa kiểu “{raw(s.name)}”…</button>}
               </div>
             )}
           </div>
@@ -390,9 +392,9 @@ export function ManageStylesDialog(p: { all: StyleDef[]; count: (id: string) => 
         <tbody>
           {p.all.map((s) => (
             <tr key={s.id}>
-              <td>{s.name}{s.builtin && <small className="muted"> (dựng sẵn)</small>}</td>
+              <td>{raw(s.name)}{s.builtin && <small className="muted"> (dựng sẵn)</small>}</td>
               <td>{kindOf(s) === 'char' ? 'Ký tự' : kindOf(s) === 'linked' ? 'Liên kết' : 'Đoạn văn'}</td>
-              <td>{parentOf(s) ? p.all.find((x) => x.id === parentOf(s))?.name ?? parentOf(s) : '—'}</td>
+              <td>{parentOf(s) ? p.all.find((x) => x.id === parentOf(s))?.name ?? raw(parentOf(s)) : '—'}</td>
               <td>{p.count(s.id)}</td>
               <td>{s.key ?? ''}</td>
               <td><button className="link-btn" onClick={() => p.onEdit(s.id)}>Sửa</button>{!s.builtin && <button className="link-btn" onClick={() => p.onDelete(s.id)}>Xóa</button>}</td>
