@@ -1,5 +1,6 @@
 /* Giao diện bảo vệ tệp (Mục 7.11): hộp hỏi mật khẩu khi mở, Mã hóa bằng mật khẩu, Tùy chọn chung khi Lưu thành,
    chế độ Chỉ đọc. Dùng chung Writer / Sheet / Slide. */
+import { raw } from '../i18n/raw';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpenCheck, ChevronDown, KeyRound, Lock } from 'lucide-react';
 import { Dialog, askChoice, notify } from './ui';
@@ -38,8 +39,8 @@ export function PasswordHost() {
       </>}>
       <div className="pw-ask">
         {a.mode === 'open'
-          ? <p>{a.msg ?? 'Nhập mật khẩu để mở tệp'}<br /><b>{a.name}</b></p>
-          : <p><b>{a.name}</b> được {a.who ? <b>{a.who}</b> : 'tác giả'} bảo vệ.<br />Nhập mật khẩu để có quyền ghi, hoặc mở chỉ đọc.</p>}
+          ? <p>{a.msg ?? 'Nhập mật khẩu để mở tệp'}<br /><b>{raw(a.name)}</b></p>
+          : <p><b>{raw(a.name)}</b> được {a.who ? <b>{raw(a.who)}</b> : 'tác giả'} bảo vệ.<br />Nhập mật khẩu để có quyền ghi, hoặc mở chỉ đọc.</p>}
         <label className="field">Mật khẩu
           <input type="password" autoFocus aria-label={a.mode === 'open' ? 'Mật khẩu mở tệp' : 'Mật khẩu sửa tệp'} value={pw}
             onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(pw); } }} />
@@ -188,7 +189,7 @@ export async function unlockFile(f: OpenedFile, kind: ProtKind): Promise<{ file:
         err = WRONG;
       }
     } else if (r.readOnlyRec) {
-      const c = await askChoice(<>Tác giả muốn bạn mở <b>{f.name}</b> ở chế độ chỉ đọc, trừ khi cần lưu thay đổi. Mở ở chế độ chỉ đọc?</>,
+      const c = await askChoice(<>Tác giả muốn bạn mở <b>{raw(f.name)}</b> ở chế độ chỉ đọc, trừ khi cần lưu thay đổi. Mở ở chế độ chỉ đọc?</>,
         [{ id: 'yes', label: 'Có', primary: true }, { id: 'no', label: 'Không' }, { id: 'cancel', label: 'Hủy' }]);
       if (c === 'cancel') return null;
       readOnly = c === 'yes';

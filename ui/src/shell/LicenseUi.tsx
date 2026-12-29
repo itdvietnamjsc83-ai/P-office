@@ -1,4 +1,5 @@
 /* Hộp nhập mã kích hoạt, dải thông báo chế độ xem, dòng tên người được cấp (kế hoạch Mục 7.12) */
+import { raw } from '../i18n/raw';
 import { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { activate, dateOf, openActivation, recheck, useLicense, whyLocked } from './license';
@@ -13,7 +14,7 @@ export function LicenseLine() {
   return (
     <div className="lic-line">
       {l.state === 'ok'
-        ? <span>Bản thử nghiệm cấp cho <b>{l.name}</b>, hạn {dateOf(l.expires)}{left <= 5 ? ` (còn ${left} ngày)` : ''}</span>
+        ? <span>Bản thử nghiệm cấp cho <b>{raw(l.name)}</b>, hạn {dateOf(l.expires)}{left <= 5 ? ` (còn ${left} ngày)` : ''}</span>
         : <span>Chế độ xem: chưa có giấy phép sửa tệp</span>}
       <button className="link-btn" onClick={openActivation}>{l.state === 'ok' ? 'Giấy phép…' : 'Nhập mã kích hoạt'}</button>
     </div>
@@ -63,7 +64,7 @@ export function LicenseHost() {
         <button className="btn primary" disabled={!ready || !!busy} onClick={() => void submit()}>{busy === 'code' ? 'Đang kích hoạt…' : 'Kích hoạt'}</button>
       </>}>
       <form className="lic-form" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(); }}>
-        <p>{l.state === 'ok' ? <>Bản thử nghiệm cấp cho <b>{l.name}</b>, hạn {dateOf(l.expires)}.</> : whyLocked(l)}</p>
+        <p>{l.state === 'ok' ? <>Bản thử nghiệm cấp cho <b>{raw(l.name)}</b>, hạn {dateOf(l.expires)}.</> : whyLocked(l)}</p>
         <label>Mã kích hoạt
           <input aria-label="Mã kích hoạt" autoFocus spellCheck={false} autoComplete="off" autoCapitalize="characters" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" value={code} onChange={(e) => { setCode(formatCode(e.target.value)); setErr(''); }} />
         </label>

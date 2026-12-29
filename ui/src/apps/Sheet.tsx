@@ -1,3 +1,5 @@
+import { raw, rawA } from '../i18n/raw';
+import { lang, t as t18 } from '../i18n/core';
 import { useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, useFormFactor } from '../shell/formfactor';
 import { TouchHandles } from './sheet/touch-handles';
@@ -4979,9 +4981,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const clipWrap = (r: number, s: Style | undefined, mg: Rect | null | undefined, node: React.ReactNode): React.ReactNode =>
     s?.wrap && !s.rot && !mg && sheet.rowH?.[r] ? <span className="wrap-clip" style={{ maxHeight: Math.max(0, rowH(r) - 2) }}>{node}</span> : node;
   const cellText = (s: Style | undefined, d: { text: string; star?: number }, w: number): React.ReactNode => {
-    let t: React.ReactNode = d.text;
-    if (d.star !== undefined) t = <span className="nf-star"><span>{d.text.slice(0, d.star)}</span><span>{d.text.slice(d.star)}</span></span>;
-    else if (s?.align === 'fill' && d.text) { const tw = Math.max(1, textWidth(d.text, s)); t = d.text.repeat(Math.max(1, Math.floor((w - 8) / tw))); }
+    let t: React.ReactNode = raw(d.text);
+    if (d.star !== undefined) t = <span className="nf-star"><span>{raw(d.text.slice(0, d.star))}</span><span>{raw(d.text.slice(d.star))}</span></span>;
+    else if (s?.align === 'fill' && d.text) { const tw = Math.max(1, textWidth(d.text, s)); t = raw(d.text.repeat(Math.max(1, Math.floor((w - 8) / tw)))); }
     const inner = innerTextCss(s);
     return inner ? <span className="cell-in" style={inner}>{t}</span> : t;
   };
@@ -5255,7 +5257,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     rowSpan={mg ? mg.r1 - mg.r0 + 1 : undefined}
                     colSpan={mg ? mg.c1 - mg.c0 + 1 : undefined}
                     className={cls}
-                    title={cell?.note}
+                    title={rawA(cell?.note)}
                     data-a={a}
                     onMouseLeave={cell?.cmt ? () => cmtHover(a, false) : undefined}
                     style={ln.css}
@@ -5286,7 +5288,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                   >
                     {ln.extra}
                     {passOv && c === fr.c && (() => { const o = passOv!, { background: _b, backgroundImage: _i, ...tx } = cellStyle(o.s) as CSSProperties;
-                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={textDeco(o.s)}>{o.text}</span></span></span>; })()}
+                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={textDeco(o.s)}>{raw(o.text)}</span></span></span>; })()}
                     {crossFz && editing !== a && (() => {
                       // ô gộp vắt qua đường cố định cột (như Excel): ô chạy theo ngăn cuộn, phần nằm ở ngăn cố định là bản sao đứng yên
                       let fzW = 0, fullW = 0; for (let k = mg!.c0; k <= mg!.c1; k++) { fullW += colW(k); if (k < fr.c) fzW += colW(k); }
@@ -5322,12 +5324,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                         onKeyDown={(e) => editorKey(e, 'cell')}
                       />
                     </>) : caW ? (
-                      <span className="ca-span" style={{ width: caW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{d.text}</span></span>
+                      <span className="ca-span" style={{ width: caW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{raw(d.text)}</span></span>
                     ) : ovW ? (
                       // chữ qua đường cố định: phần trong ngăn cố định đứng yên ở đây, phần còn lại nằm ở ô đầu của ngăn cuộn (passOv)
-                      <span className="ov-span" style={{ width: ovFz || ovW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{d.text}</span></span>
+                      <span className="ov-span" style={{ width: ovFz || ovW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{raw(d.text)}</span></span>
                     ) : (
-                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{d.text}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
+                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{raw(d.text)}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
                     )}
                     {(() => { const sv = sparkView.get(a); if (!sv) return null; const w = mg ? 0 : colW(c), h = rowH(r); if (!w) return null; return (
                       <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={`Sparkline ${SPARK_TYPE_LABEL[sv.g.type]}`}>
@@ -5337,7 +5339,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                     {inClip && (r === clipV!.r0 || r === clipV!.r1 || c === clipV!.c0 || c === clipV!.c1) && <i className="ants" />}
                     {isTot && totT && <button className="vd-btn" title="Chọn hàm cho hàng tổng" aria-label="Hàm hàng tổng" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); const bx = e.currentTarget.getBoundingClientRect(); totalMenu(totT, c, { clientX: bx.left, clientY: bx.bottom + 2 }); }}>▾</button>}
                     {vd && !editing && (vd.type ?? 'list') === 'list' && !vd.noDrop && <button className="vd-btn" title="Chọn từ danh sách (Alt+↓)" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); openValid(validItems(vd, bookApi, active, r, c)); }}>▾</button>}
-                    {vd && !vd.noPrompt && (vd.prompt || vd.promptTitle) && <span className="vd-tip" role="note">{vd.promptTitle && <b>{vd.promptTitle}</b>}{vd.prompt}</span>}
+                    {vd && !vd.noPrompt && (vd.prompt || vd.promptTitle) && <span className="vd-tip" role="note">{vd.promptTitle && <b>{raw(vd.promptTitle)}</b>}{raw(vd.prompt)}</span>}
                     {isFilterHead && <button className="flt-btn" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setFpop({ x: b.left, y: b.bottom + 2, c }); }}>{f.hide[c]?.length ? '⏷' : '▾'}</button>}
                     {dgCls && <i className={dgCls} aria-hidden />}
                     {isCorner && !extra.length && <span className="fill-handle" title="Kéo để điền (giữ Ctrl để đổi giữa chép lại và nối tiếp; kéo bằng nút phải để chọn cách điền; bấm đúp để điền xuống hết dữ liệu)" onMouseDown={(e) => { if (e.button === 0 || e.button === 2) beginDrag('fill', e, r1, c1); }} onDoubleClick={(e) => { e.stopPropagation(); fillToEnd(); }} />}
@@ -5377,7 +5379,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             { label: p.raw ? `Xóa ${p.label ?? 'đối tượng'}` : 'Xóa ảnh', icon: MI.del, onClick: () => { setSheet((S) => (S.pics = S.pics?.filter((q) => q.id !== p.id)), false); setSelPic(null); } },
           ] }); }}
           title={p.raw ? `${p.label ?? 'Đối tượng'} – P.Office chưa chỉnh sửa được, giữ nguyên khi lưu` : `${p.name ?? 'Ảnh'} – kéo để di chuyển, kéo góc để đổi cỡ, Delete để xóa`}>
-          {p.src ? <img src={p.src} alt={p.name ?? ''} draggable={false} /> : <span className="keep-label">{p.label ?? 'Đối tượng'}</span>}
+          {p.src ? <img src={p.src} alt={rawA(p.name) ?? ''} draggable={false} /> : <span className="keep-label">{p.label ?? 'Đối tượng'}</span>}
           {selPic === p.id && <i className="handle" onMouseDown={(e) => dragPic(p.id, e, 'size')} />}
         </div>
       ))}
@@ -5446,7 +5448,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           ? <textarea key={i} ref={hfRef} className="sp-hf-ed" autoFocus value={hfDraft} aria-label="Sửa đầu/chân trang" onChange={(e) => setHfDraft(e.target.value)} onBlur={commitHf}
               onFocus={(e) => { const n = e.target.value.length; e.target.setSelectionRange(n, n); }}
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); setHfEdit(null); } }} />
-          : <div key={i} className="sp-hf-sec" data-ph={part === 'hdr' ? 'Thêm đầu trang' : 'Thêm chân trang'} title={`Bấm để sửa ${part === 'hdr' ? 'đầu trang' : 'chân trang'}${where} – phần ${['trái', 'giữa', 'phải'][i]}`}
+          : <div key={i} className="sp-hf-sec" data-ph={t18(part === 'hdr' ? 'Thêm đầu trang' : 'Thêm chân trang')} title={`Bấm để sửa ${part === 'hdr' ? 'đầu trang' : 'chân trang'}${where} – phần ${['trái', 'giữa', 'phải'][i]}`}
               onMouseDown={(e) => { e.preventDefault(); startHf(k, part, i, key); }} dangerouslySetInnerHTML={{ __html: hfHtml(t, v) }} />)}
         {where && <span className="sp-hf-tag">{(part === 'hdr' ? 'Đầu trang' : 'Chân trang') + where}</span>}
       </div>
@@ -5509,7 +5511,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const stNum = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 10 });
   const stItems: [keyof typeof stShow, string, string | null][] = [
     ['avg', 'Trung bình', stats.n ? stNum(stats.avg) : null], ['count', 'Đếm', stats.count ? String(stats.count) : null], ['ncount', 'Đếm số', stats.n ? String(stats.n) : null],
-    ['min', 'Nhỏ nhất', stats.n ? stNum(stats.min) : null], ['max', 'Lớn nhất', stats.n ? stNum(stats.max) : null], ['sum', 'Tổng', stats.n ? stNum(stats.sum) : null],
+    ['min', 'Nhỏ nhất', stats.n ? stNum(stats.min) : null], ['max', 'Lớn nhất', stats.n ? stNum(stats.max) : null], ['sum', lang() === 'en' ? 'Sum' : 'Tổng', stats.n ? stNum(stats.sum) : null],
   ];
   const statusMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -5634,7 +5636,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 onContextMenu={(e) => tabMenu(e, i)}
                 title={`${IS_MAC ? '⌘ hoặc Ctrl' : 'Ctrl'} + bấm: chọn thêm/bỏ từng trang tính · Shift + bấm: chọn liền dải · bấm đúp: đổi tên · chuột phải: lệnh`}
               >
-                {s.protected && <Lock size={11} />} {s.name}
+                {s.protected && <Lock size={11} />} {raw(s.name)}
               </button>
             ))}
             <button className="add" title={wbProt ? 'Sổ làm việc đang được bảo vệ cấu trúc' : 'Trang tính mới (Shift+F11)'} disabled={!!wbProt} onClick={() => insertSheet(book.length)}><Plus size={14} /></button>
@@ -5663,7 +5665,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {dialog === 'shmove' && <MoveSheetDialog book={book} active={active} onClose={() => setDialog(null)} onApply={moveSheet} />}
       {dialog === 'shunhide' && <Dialog title="Hiện trang tính" width={340} onClose={() => setDialog(null)}>
         <div className="muted">Chọn trang tính cần hiện:</div>
-        {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{x.name}</button> : null)}
+        {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{raw(x.name)}</button> : null)}
       </Dialog>}
       {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog kind={dialog} value={dialog === 'colw' ? colW(c0) / colK : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
       {styleDlg && <CellStyleDialog mode={styleDlg.mode} init={styleDlg.init} def={fontOfSheet(sheet)} onClose={() => setStyleDlg(null)} onApply={commitStyleDlg}
@@ -5683,7 +5685,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         renderFormat={(v, done) => <FormatCellsDialog mode="style" title="Tìm định dạng" value={v} defFont={fontOfSheet(sheet)} theme={fileTheme} onClose={() => done(null)} onApply={(x) => done(x.style)} />} />}
       <input ref={picInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) insertPicture(f); e.target.value = ''; }} />
       <input ref={bgInput} type="file" accept="image/png,image/jpeg,image/gif,image/bmp,image/webp,image/svg+xml" hidden aria-label="Chọn ảnh nền" onChange={(e) => { const f = e.target.files?.[0]; if (f) setBackground(f); e.target.value = ''; }} />
-      {dialog === 'spell' && <SpellDialog title={`Chính tả – ${sheet.name}`} onClose={() => setDialog(null)}
+      {dialog === 'spell' && <SpellDialog title={rawA(`${t18('Chính tả')} – ${sheet.name}`)!} onClose={() => setDialog(null)}
         segments={Object.entries(sheet.cells).filter(([, c]) => c.v && !c.v.startsWith('=') && /\p{L}/u.test(c.v)).sort(([a], [b]) => { const A = parseAddr(a)!, B = parseAddr(b)!; return A[0] - B[0] || A[1] - B[1]; }).map(([a, c]) => ({ id: a, text: c.v, label: 'Ô ' + a }))}
         onReplace={(id, m, to) => commit((b) => { const c = b[active].cells[id]; if (c) c.v = c.v.slice(0, m.start) + to + c.v.slice(m.end); return b; })} />}
       {dialog === 'sort' && <SortDialog cols={(() => { const x = dataRect(); return Array.from({ length: x.c1 - x.c0 + 1 }, (_, j) => ({ c: x.c0 + j, label: `Cột ${colName(x.c0 + j)}${hasHeader(x) && sheet.cells[addr(x.r0, x.c0 + j)]?.v ? ` (${sheet.cells[addr(x.r0, x.c0 + j)]!.v})` : ''}` })); })()} header={hasHeader(dataRect())} first={act[1]} onClose={() => setDialog(null)}
@@ -5703,7 +5705,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {tblDlg?.k === 'dedup' && <DedupDialog rect={tblDlg.rect} header={tblDlg.header} fixedHeader={!!tblDlg.t} headOf={(c) => display(bookApi, active, addr(tblDlg.rect.r0, c), sheet.cells[addr(tblDlg.rect.r0, c)]?.s?.fmt).text} onClose={() => setTblDlg(null)} onApply={(cols, h) => dedupe(h ? tblDlg.rect : { ...tblDlg.rect }, cols, h, tblDlg.t)} />}
       {tblDlg?.k === 'convert' && (
         <Dialog title="Chuyển thành vùng dữ liệu" width={400} onClose={() => setTblDlg(null)} footer={<><button className="btn primary" autoFocus onClick={() => { convertToRange(tblDlg.t); setTblDlg(null); }}>Có</button><button className="btn" onClick={() => setTblDlg(null)}>Không</button></>}>
-          <p>Bạn có muốn chuyển bảng “{tblDlg.t.name}” thành vùng dữ liệu thường không? Dữ liệu và màu của bảng được giữ, nút lọc và các tùy chọn bảng sẽ bỏ.</p>
+          <p>Bạn có muốn chuyển bảng “{raw(tblDlg.t.name)}” thành vùng dữ liệu thường không? Dữ liệu và màu của bảng được giữ, nút lọc và các tùy chọn bảng sẽ bỏ.</p>
         </Dialog>
       )}
       {cfDlg?.k === 'manage' && <CfManageDialog rules={sheet.cf ?? []} sel={selRect} onClose={() => setCfDlg(null)} onApply={(rules) => setSheet((s) => (s.cf = rules))} />}
@@ -5772,7 +5774,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           </div>
         );
         if (!fnTipDef || !fnTip) return null;
-        const sp = syntaxParts(fnTipDef[2]); const bi = paramIndex(sp.params, fnTip.arg);
+        const sp = syntaxParts(t18(fnTipDef[2])); const bi = paramIndex(sp.params, fnTip.arg);
         return (
           <div className="fn-tip" style={pos} onMouseDown={(e) => e.preventDefault()}>
             <b className="fn-tip-name" title={fnTipDef[3]}>{sp.name}</b>(
@@ -5911,8 +5913,8 @@ function NamesDialog(p: { defs: Record<string, string>; cur: string; sheets: str
         <tbody>
           {names.map((n) => (
             <tr key={n} className={sel === n ? 'on' : ''} onClick={() => setSel(n)}>
-              <td><b>{n.slice(n.lastIndexOf('!') + 1)}</b></td>
-              <td>{n.includes('!') ? n.slice(0, n.lastIndexOf('!')) : 'Sổ làm việc'}</td>
+              <td><b>{raw(n.slice(n.lastIndexOf('!') + 1))}</b></td>
+              <td>{n.includes('!') ? raw(n.slice(0, n.lastIndexOf('!'))) : 'Sổ làm việc'}</td>
               <td><input value={p.defs[n]} onChange={(e) => p.onChange({ ...p.defs, [n]: e.target.value })} /></td>
               <td className="nm-act"><button className="link-btn" onClick={() => p.onGo(n)}>Đi tới</button><button className="link-btn" onClick={() => { const d = { ...p.defs }; delete d[n]; p.onChange(d); }}>Xóa</button></td>
             </tr>
@@ -6012,7 +6014,7 @@ function MoveSheetDialog({ book, active, onClose, onApply }: { book: SheetData[]
     <Dialog title="Di chuyển hoặc sao chép" width={360} onClose={onClose} footer={<><button className="btn primary" onClick={() => onApply(to, copy)}>OK</button><button className="btn" onClick={onClose}>Hủy</button></>}>
       <div className="field">Đặt trước trang tính
         <div className="list-box">
-          {book.map((x, i) => <button key={x.name} className={'list-item' + (to === i ? ' on' : '')} disabled={i === active && !copy} onClick={() => setTo(i)}>{x.name}{i === active ? ' (hiện tại)' : ''}</button>)}
+          {book.map((x, i) => <button key={x.name} className={'list-item' + (to === i ? ' on' : '')} disabled={i === active && !copy} onClick={() => setTo(i)}>{raw(x.name)}{i === active ? ' (hiện tại)' : ''}</button>)}
           <button className={'list-item' + (to === book.length ? ' on' : '')} onClick={() => setTo(book.length)}>(chuyển đến cuối)</button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 /* Nhận xét luồng (Excel 365: Threaded Comments) – thẻ nhận xét nổi cạnh ô và ngăn Nhận xét.
    Một nhận xét = bài gốc + các trả lời; có thể Giải quyết / Mở lại. Ghi chú (Note) là thứ khác: ô có ghi chú thì không thêm nhận xét được (như Excel). */
+import { raw } from '../../i18n/raw';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, CircleCheck, Ellipsis, MessageSquarePlus, Pencil, RotateCcw, SendHorizontal, Trash2, X as XIcon } from 'lucide-react';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
@@ -17,7 +18,7 @@ export const fmtCmtTime = (t: string) => {
 };
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const hue = (n: string) => { let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
-const Avatar = ({ name }: { name: string }) => <span className="cmt-av" style={{ background: `hsl(${hue(name)} 45% 42%)` }} aria-hidden>{initials(name)}</span>;
+const Avatar = ({ name }: { name: string }) => <span className="cmt-av" style={{ background: `hsl(${hue(name)} 45% 42%)` }} aria-hidden>{raw(initials(name))}</span>;
 
 export type ThreadOps = {
   /** tạo nhận xét mới (ô chưa có) */
@@ -70,13 +71,13 @@ function Post(p: { post: CmtPost; root?: boolean; thread: Thread; ops: ThreadOps
     <div className={'cmt-post' + (p.root ? ' root' : '')} data-id={p.post.id}>
       <div className="cmt-head">
         <Avatar name={p.post.author} />
-        <div className="cmt-who"><b>{p.post.author}</b><span className="muted small">{fmtCmtTime(p.post.time)}</span></div>
+        <div className="cmt-who"><b>{raw(p.post.author)}</b><span className="muted small">{fmtCmtTime(p.post.time)}</span></div>
         <button className="icon-btn cmt-more" title={p.root ? 'Thao tác khác của luồng' : 'Thao tác khác của trả lời'} aria-label={p.root ? 'Thao tác luồng nhận xét' : 'Thao tác trả lời'}
           onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setMenu({ x: b.right - 200, y: b.bottom + 2 }); }}><Ellipsis size={15} /></button>
       </div>
       {p.editing
         ? <Composer placeholder="Sửa nhận xét" label="Sửa nhận xét" init={p.post.text} autoFocus sendLabel="Lưu" onSend={(t) => { p.ops.onEdit(p.post.id, t); p.setEditing(null); }} onCancel={() => p.setEditing(null)} />
-        : <div className="cmt-text">{p.post.text}</div>}
+        : <div className="cmt-text">{raw(p.post.text)}</div>}
       {menu && <PopupMenu x={menu.x} y={menu.y} minWidth={200} items={items} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -173,7 +174,7 @@ export function CommentsPane(p: { items: { a: string; t: Thread }[]; cur: string
         )}
         {p.items.map(({ a, t }) => (
           <div key={a} className={'cmt-item' + (a === p.cur ? ' on' : '') + (t.done ? ' done' : '')} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('textarea, button')) p.onGo(a); }}>
-            <div className="cmt-at">{a}</div>
+            <div className="cmt-at">{raw(a)}</div>
             <ThreadView thread={t} ops={p.opsOf(a)} />
           </div>
         ))}

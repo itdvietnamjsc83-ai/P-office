@@ -1,6 +1,7 @@
 /* Giao diện PivotTable và Slicer như Excel cho Windows: hộp Tạo PivotTable (cũng dùng cho Di chuyển, Đổi nguồn dữ liệu),
    ngăn Trường PivotTable (danh sách trường + bốn vùng kéo thả), Thiết đặt trường giá trị, Lọc và sắp xếp mục,
    Tùy chọn PivotTable, Chèn Slicer, khung Slicer trên trang tính. */
+import { raw, rawA } from '../../i18n/raw';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Filter, FilterX, ListChecks, Sigma, X } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
@@ -61,7 +62,7 @@ export function ValueFieldDialog(p: { v: PvVal; onClose: () => void; onOk: (v: P
   return (
     <Dialog title="Thiết đặt trường giá trị" width={420} onClose={p.onClose} footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <div className="tbl-dlg">
-        <div>Tên nguồn: <b>{p.v.f}</b></div>
+        <div>Tên nguồn: <b>{raw(p.v.f)}</b></div>
         <label className="row gap">Tên tùy chỉnh:<input aria-label="Tên tùy chỉnh" value={name} onChange={(e) => setName(e.target.value)} style={{ marginLeft: 'auto', width: 240 }} /></label>
         <div role="tablist" style={{ display: 'flex', gap: 4 }}>
           <button role="tab" aria-selected={tab === 'fn'} className={'btn' + (tab === 'fn' ? ' primary' : '')} onClick={() => setTab('fn')}>Tóm tắt giá trị theo</button>
@@ -146,7 +147,7 @@ export function GroupDialog(p: { pv: Pivot; f: string; onClose: () => void; onOk
   return (
     <Dialog title="Nhóm trường" width={330} onClose={p.onClose} footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <div className="tbl-dlg" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); ok(); } }}>
-        <div>Trường: <b>{f}</b></div>
+        <div>Trường: <b>{raw(f)}</b></div>
         <fieldset className="radio-col"><legend>Tự động</legend>
           {edge('Bắt đầu từ', a0, setA0, start, setStart, auto.start)}
           {edge('Kết thúc ở', a1, setA1, end, setEnd, auto.end)}
@@ -197,7 +198,7 @@ export function InsertSlicerDialog(p: { fields: string[]; onClose: () => void; o
   return (
     <Dialog title="Chèn Slicer" width={300} onClose={p.onClose} footer={<><button className="btn primary" disabled={!on.length} onClick={() => p.onOk(on)}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <div role="listbox" aria-label="Trường tạo slicer" style={{ border: '1px solid var(--line)', borderRadius: 4, maxHeight: 280, overflow: 'auto', padding: '4px 6px' }}>
-        {p.fields.map((f) => <label key={f} className="chk"><input type="checkbox" checked={on.includes(f)} onChange={() => setOn((a) => (a.includes(f) ? a.filter((x) => x !== f) : [...a, f]))} />{f}</label>)}
+        {p.fields.map((f) => <label key={f} className="chk"><input type="checkbox" checked={on.includes(f)} onChange={() => setOn((a) => (a.includes(f) ? a.filter((x) => x !== f) : [...a, f]))} />{raw(f)}</label>)}
       </div>
     </Dialog>
   );
@@ -258,7 +259,7 @@ export function PivotFieldPane(p: {
         <div className="pv-area-h"><Icon size={13} strokeWidth={1.5} /> {AREA_LABEL[area]}</div>
         {list.map((x, i) => (
           <div key={area + i + x.f} className="pv-chip" data-i={i} draggable onDragStart={(e) => start(e, { f: x.f, from: area, i })} onClick={(e) => chipMenu(e, area, i, x.f)} title="Bấm để xem tùy chọn, kéo để chuyển vùng">
-            <span>{x.text}</span><ChevronDown size={12} />
+            <span>{raw(x.text)}</span><ChevronDown size={12} />
           </div>
         ))}
         {area === 'cols' && pv.vals.length > 1 && <div className="pv-chip sigma" title="Các trường giá trị xếp thành cột"><Sigma size={12} /> Giá trị</div>}
@@ -275,7 +276,7 @@ export function PivotFieldPane(p: {
           const on = inUse(pv, f), flt = !!pv.hide?.[f]?.length;
           return (
             <div key={f} className="pv-field" draggable onDragStart={(e) => start(e, { f, from: null, i: -1 })}>
-              <label className="chk"><input type="checkbox" aria-label={f} checked={on} onChange={() => p.onEdit((x) => { if (inUse(x, f)) { x.rows = x.rows.filter((y) => y.f !== f); x.cols = x.cols.filter((y) => y.f !== f); x.filters = x.filters.filter((y) => y.f !== f); x.vals = x.vals.filter((y) => y.f !== f); } else if (defaultFn(x.cache, f) === 'sum') x.vals.push({ f, fn: 'sum' }); else { x.rows.push({ f }); autoGroup(x, f); } })} />{f}</label>
+              <label className="chk"><input type="checkbox" aria-label={rawA(f)} checked={on} onChange={() => p.onEdit((x) => { if (inUse(x, f)) { x.rows = x.rows.filter((y) => y.f !== f); x.cols = x.cols.filter((y) => y.f !== f); x.filters = x.filters.filter((y) => y.f !== f); x.vals = x.vals.filter((y) => y.f !== f); } else if (defaultFn(x.cache, f) === 'sum') x.vals.push({ f, fn: 'sum' }); else { x.rows.push({ f }); autoGroup(x, f); } })} />{raw(f)}</label>
               {flt && <Filter size={12} className="muted" aria-label="Đang lọc" />}
               <button className="icon-btn pv-fbtn" aria-label={`Tùy chọn trường ${f}`} onClick={(e) => {
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -310,7 +311,7 @@ export function SlicerBox(p: {
   return (
     <div className={'slicer' + (p.selected ? ' on' : '')} style={{ ...p.style, ['--sl' as string]: p.color }} role="group" aria-label={`Slicer ${p.cap}`} onContextMenu={p.onContext}>
       <div className="sl-h" onMouseDown={p.onMoveStart}>
-        <span>{p.cap}</span>
+        <span>{raw(p.cap)}</span>
         <button className={'icon-btn' + (p.multi ? ' on' : '')} aria-label="Chọn nhiều" title="Chọn nhiều (Alt+S)" aria-pressed={p.multi} onMouseDown={(e) => e.stopPropagation()} onClick={p.onMulti}><ListChecks size={14} /></button>
         <button className="icon-btn" aria-label="Xóa bộ lọc" title="Xóa bộ lọc (Alt+C)" disabled={!p.filtered} onMouseDown={(e) => e.stopPropagation()} onClick={p.onClear}><FilterX size={14} /></button>
       </div>

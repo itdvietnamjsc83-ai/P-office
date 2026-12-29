@@ -1,3 +1,4 @@
+import { raw } from '../../i18n/raw';
 import { inlineDeep } from '../../shell/blobs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2 } from 'lucide-react';
@@ -319,7 +320,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
             <div className="pv-nh"><span className="muted">Ghi chú</span><span className="sp" />
               <button title="Phóng to chữ ghi chú" onClick={(e) => { e.stopPropagation(); const v = Math.min(48, notesFs + 2); setNotesFs(v); localStorage.setItem('poffice.pvNotesFs', String(v)); }}>A<sup>+</sup></button>
               <button title="Thu nhỏ chữ ghi chú" onClick={(e) => { e.stopPropagation(); const v = Math.max(12, notesFs - 2); setNotesFs(v); localStorage.setItem('poffice.pvNotesFs', String(v)); }}>A<sup>−</sup></button></div>
-            <div className="pv-notes" style={{ fontSize: notesFs }}>{cur.s.notes || '(Không có ghi chú)'}</div>
+            <div className="pv-notes" style={{ fontSize: notesFs }}>{raw(cur.s.notes) || '(Không có ghi chú)'}</div>
           </div>
         </div>
       ) : (

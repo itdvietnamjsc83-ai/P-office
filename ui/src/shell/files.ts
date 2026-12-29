@@ -33,6 +33,7 @@ export const FT = {
 /** Mọi loại tệp mở được từ nút Mở */
 export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext: [...FT.docx.ext, ...FT.xlsx.ext, ...FT.pptx.ext, 'csv', 'txt'], mime: 'application/octet-stream' }, FT.docx, FT.xlsx, FT.pptx, FT.csv, FT.txt];
 
+import { t as t18 } from '../i18n/core';
 import { lockedNow } from './license';
 import { tauri, isDesktop, isMobileApp, androidBridge, pickAndroid, baseName, docName, readPath, writePath } from './desktop';
 export { isDesktop };
@@ -77,11 +78,11 @@ async function pickFiles(types: FileType[], defaultPath: string | undefined, mul
   const t = tauri();
   if (t) {
     if (!isMobileApp()) {
-      const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
+      const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
       return readEach(!p ? [] : Array.isArray(p) ? p : [p], openPath, baseName);
     }
     // di động: hộp chọn tệp của hệ thống chọn từng tệp; hủy chọn là một lỗi của plugin; đọc tệp hỏng phải báo, không im lặng
-    const ask = () => t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: x.desc, extensions: x.ext })) });
+    const ask = () => t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
     try {
       const a = await pickAndroid(), p = a === undefined ? await ask().catch((e: unknown) => { if (/cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; }) : a;
       return !p || Array.isArray(p) ? [] : [await openPath(p)];
@@ -169,7 +170,7 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   if (t) {
     let p = !forceDialog ? ref?.path : undefined;
     if (!p) {
-      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: x.desc, extensions: x.ext })) }).catch((e: unknown) => { if (isMobileApp() && /cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; });
+      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) }).catch((e: unknown) => { if (isMobileApp() && /cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; });
       if (!r) return null;
       p = r; androidBridge()?.keepAccess?.(p);
     }

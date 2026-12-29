@@ -643,6 +643,8 @@ html[data-ff='tablet'] .notes-split { height: 14px; } /* đủ lớn để kéo 
 .pp-slide .slide-box { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
 .opt-row { display: flex; align-items: center; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--line); max-width: 600px; }
 .opt-row > span { width: 220px; }
+.opt-lang { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.opt-note { font-size: 12px; max-width: 340px; }
 .link-btn { color: #2563eb; text-align: left; }
 
 /* ===== Hộp thoại, nút ===== */
@@ -1445,6 +1447,7 @@ html[data-ff='phone'] .doc-tabs .dt-tools, html[data-ff='tablet'] .doc-tabs .dt-
 /* đối tượng DOCX chưa hỗ trợ: giữ chỗ, giữ nguyên khi lưu */
 .ed .kobj { display: inline-block; min-width: 24px; min-height: 18px; padding: 2px 6px; border: 1px dashed #94a3b8; border-radius: 4px; background: #f8fafc; color: #475569; font-size: 12px; vertical-align: middle; box-sizing: border-box; overflow: hidden; }
 .ed .kobj:empty::after { content: 'Đối tượng'; }
+html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 /* đối tượng nhúng đã có ảnh hiển thị (hình Visio, biểu đồ dán dạng ảnh): hiện như ảnh, không khung giữ chỗ */
 .ed .kobj:has(> img) { border: 0; border-radius: 0; background: none; }
 .ed .kobj .kobj-txt { display: block; color: #000; font-size: 13px; white-space: pre-wrap; }
@@ -2319,6 +2322,7 @@ td.bd-drag { outline: 1px dashed #333; outline-offset: -1px; }
 .body-ed [data-blk] { box-shadow: -10px 0 0 -7px #0f766e; }
 .body-ed [data-blk][contenteditable="false"] { box-shadow: -10px 0 0 -7px #b45309; background: color-mix(in srgb, #b45309 5%, transparent); cursor: not-allowed; position: relative; }
 .body-ed [data-blk][contenteditable="false"]:hover::after { content: 'Đang bị chặn bởi ' attr(data-blk); position: absolute; left: 0; top: -20px; font: 11px/16px var(--ui-font, system-ui); color: #fff; background: #b45309; padding: 1px 6px; border-radius: 3px; white-space: nowrap; pointer-events: none; z-index: 3; }
+html[data-lang="en"] .body-ed [data-blk][contenteditable="false"]:hover::after { content: 'Blocked by ' attr(data-blk); }
 .show-print .body-ed [data-blk] { box-shadow: none; }
 /* L9: Ảnh mẫu có sẵn */
 .stk-top { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }

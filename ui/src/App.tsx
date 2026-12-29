@@ -1,3 +1,4 @@
+import { raw } from './i18n/raw';
 import { AboutHost, showAbout } from './shell/DevInfo';
 import { GuideHost, showGuide, showKeys } from './shell/Guide';
 import { needLicense, openActivation, viewOnly } from './shell/license';
@@ -191,7 +192,7 @@ export default function App() {
       return r === 'discard';
     }
     const ans = await askChoice(
-      one ? <>Bạn có muốn lưu các thay đổi của <b>“{dirty[0].name}”</b> không?</> : <>Các tệp sau có thay đổi chưa lưu:<ul>{dirty.map((d) => <li key={d.id}>{d.name}</li>)}</ul>Bạn có muốn lưu không?</>,
+      one ? <>Bạn có muốn lưu các thay đổi của <b>“{dirty[0].name}”</b> không?</> : <>Các tệp sau có thay đổi chưa lưu:<ul>{dirty.map((d) => <li key={d.id}>{raw(d.name)}</li>)}</ul>Bạn có muốn lưu không?</>,
       [{ id: 'save', label: one ? 'Lưu' : 'Lưu tất cả', primary: true }, { id: 'discard', label: 'Không lưu' }, { id: 'cancel', label: 'Hủy' }],
       'Đóng tệp',
     );

@@ -1,4 +1,5 @@
 /* Hộp Xác thực dữ liệu (Thiết đặt, Thông báo nhập, Cảnh báo lỗi) và hộp báo khi giá trị gõ vào không hợp lệ */
+import { raw } from '../../i18n/raw';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { PickBar, RefInput, refFromSel, type Pick } from './cf-dialogs';
@@ -83,7 +84,7 @@ export function ValidErrorDialog(p: { v: Valid; onRetry: () => void; onAccept: (
       ? <><button className="btn" onClick={p.onCancel}>Hủy</button><button className="btn primary" autoFocus onClick={p.onRetry}>Thử lại</button></>
       : st === 'warning' ? <><button className="btn" onClick={p.onCancel}>Hủy</button><button className="btn" onClick={p.onAccept}>Có</button><button className="btn primary" autoFocus onClick={p.onRetry}>Không</button></>
         : <><button className="btn" onClick={p.onCancel}>Hủy</button><button className="btn primary" autoFocus onClick={p.onAccept}>OK</button></>}>
-      <div role="alert" style={{ whiteSpace: 'pre-wrap' }}>{p.v.error || 'Giá trị này không khớp với điều kiện xác thực dữ liệu đã đặt cho ô.'}</div>
+      <div role="alert" style={{ whiteSpace: 'pre-wrap' }}>{raw(p.v.error) || 'Giá trị này không khớp với điều kiện xác thực dữ liệu đã đặt cho ô.'}</div>
       {st === 'warning' && <div>Tiếp tục?</div>}
     </Dialog>
   );

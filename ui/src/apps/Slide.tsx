@@ -1,3 +1,5 @@
+import { t as t18 } from '../i18n/core';
+import { raw } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom, fromPad } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
@@ -1163,7 +1165,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const list = add ? [...s.anims, a] : [...s.anims.filter((x) => x.target !== target), a];
     patch({ anims: list });
     setAnimSel(a.id);
-    notify(`${add ? 'Đã thêm' : 'Đã đặt'} hiệu ứng “${effect}” cho ${targetName(target)}`);
+    notify(`${add ? 'Đã thêm' : 'Đã đặt'} hiệu ứng “${t18(effect)}” cho ${targetName(target)}`);
   };
   const moveAnim = (d: -1 | 1) => {
     if (!curAnim) return;
@@ -1863,7 +1865,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     return (
       <div className={'sec-h' + (wide ? ' wide' : '') + (secStart === i ? ' on' : '')} onClick={() => select(i)} onDoubleClick={() => { setCur(i); setNameInput(x.section!); setDlg('secRename'); }} title="Bấm đúp để đổi tên phần">
         <button className="icon-btn" onClick={(e) => { e.stopPropagation(); const n = new Set(collapsed); if (col) n.delete(x.id); else n.add(x.id); setCollapsed(n); }}>{col ? <ChevronRight size={13} /> : <ChevronDown size={13} />}</button>
-        <span>{x.section}</span><small>({b - a})</small>
+        <span>{raw(x.section)}</span><small>({b - a})</small>
       </div>
     );
   };
@@ -1967,9 +1969,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       <NewComment key={cmtFocus === 'new' ? 'n' + (s.comments?.length ?? 0) : 'x'} autoFocus={cmtFocus === 'new'} onAdd={addComment} />
       {(s.comments ?? []).map((cm, i) => (
         <div key={cm.id} className={'cmt-item' + (cmtFocus === cm.id ? ' on' : '')} onClick={() => setCmtFocus(cm.id)}>
-          <div className="cmt-head"><b>{i + 1}. {cm.author}</b><small>{new Date(cm.time).toLocaleString('vi-VN')}</small><button className="icon-btn" title="Xóa" onClick={(e) => { e.stopPropagation(); patch({ comments: s.comments!.filter((x) => x.id !== cm.id) }); }}><Trash2 size={12} /></button></div>
-          <div className="cmt-text">{cm.text}</div>
-          {cm.replies?.map((r, k) => <div key={k} className="cmt-reply"><Reply size={11} /> <b>{r.author}</b>: {r.text}</div>)}
+          <div className="cmt-head"><b>{i + 1}. {raw(cm.author)}</b><small>{new Date(cm.time).toLocaleString('vi-VN')}</small><button className="icon-btn" title="Xóa" onClick={(e) => { e.stopPropagation(); patch({ comments: s.comments!.filter((x) => x.id !== cm.id) }); }}><Trash2 size={12} /></button></div>
+          <div className="cmt-text">{raw(cm.text)}</div>
+          {cm.replies?.map((r, k) => <div key={k} className="cmt-reply"><Reply size={11} /> <b>{raw(r.author)}</b>: {raw(r.text)}</div>)}
           {cmtFocus === cm.id && <NewComment placeholder="Trả lời…" onAdd={(t) => patch({ comments: s.comments!.map((x) => (x.id === cm.id ? { ...x, replies: [...(x.replies ?? []), { author: userName(), text: t, time: new Date().toISOString() }] } : x)) })} />}
         </div>
       ))}
@@ -2242,7 +2244,7 @@ function SizeDialog({ size, onClose, onApply }: { size: SlideSize; onClose: () =
   const ok = !custom || [parseCm(wcm), parseCm(hcm)].every((v) => v >= 2.54 && v <= 142.24);
   return (
     <Dialog title="Kích thước trang chiếu" width={440} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Hủy</button><button className="btn primary" disabled={!ok} onClick={() => onApply(target(), fit)}>OK</button></>}>
-      <label className="field">Trang chiếu định cỡ cho<select value={sel} onChange={(e) => setSel(e.target.value)}>{SIZE_PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}<option value="custom">Tùy chỉnh</option></select></label>
+      <label className="field">Trang chiếu định cỡ cho<select value={sel} onChange={(e) => setSel(e.target.value)}>{SIZE_PRESETS.map((p) => <option key={p.name} value={p.name}>{raw(p.name)}</option>)}<option value="custom">Tùy chỉnh</option></select></label>
       {custom && <div className="row" style={{ gap: 10 }}><label className="field">Rộng (cm)<input value={wcm} onChange={(e) => setWcm(e.target.value)} /></label><label className="field">Cao (cm)<input value={hcm} onChange={(e) => setHcm(e.target.value)} /></label></div>}
       <b>Khi đổi kích thước, nội dung hiện có</b>
       <label className="field inline"><input type="radio" checked={fit} onChange={() => setFit(true)} />Co giãn cho vừa trang mới</label>

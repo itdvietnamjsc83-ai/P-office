@@ -2,6 +2,7 @@
    Tìm và Thay thế là hộp không chặn (vẫn bấm vào trang tính được), hai thẻ Tìm / Thay thế, nút Tùy chọn >> mở thêm
    Trong (Trang tính/Sổ làm việc), Tìm theo (Theo hàng/Theo cột), Tìm trong (Công thức/Giá trị/Ghi chú), Khớp chữ hoa/thường,
    Khớp toàn bộ nội dung ô, Định dạng… cho cả chuỗi tìm và chuỗi thay; Tìm tất cả liệt kê ô tìm thấy (bấm để tới ô, Ctrl+A chọn hết). */
+import { raw } from '../../i18n/raw';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
 import { findCame } from '../../shell/find-share';
@@ -104,7 +105,7 @@ export function FindReplaceDialog(p: {
             <tbody>
               {rows.slice(0, 2000).map((h, i) => (
                 <tr key={h.si + h.a} className={i === cur ? 'on' : ''} role="option" aria-selected={i === cur} onClick={() => { setCur(i); p.onPick(h); }}>
-                  <td>{h.sheet}</td><td>{h.ref}</td><td>{h.value}</td><td>{h.formula}</td>
+                  <td>{raw(h.sheet)}</td><td>{h.ref}</td><td>{raw(h.value)}</td><td>{raw(h.formula)}</td>
                 </tr>
               ))}
             </tbody>

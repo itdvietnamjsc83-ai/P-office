@@ -1,5 +1,6 @@
 /* Hộp thoại và hình mẫu của Bảng (Định dạng như bảng) theo Excel: Tạo bảng, Đổi kích thước bảng, Xóa trùng lặp,
    hình mẫu nhỏ của từng kiểu bảng trong thư viện. */
+import { raw } from '../../i18n/raw';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { addr, colName } from '../formula';
@@ -121,7 +122,7 @@ export function DedupDialog(p: { rect: Rect; header: boolean; fixedHeader?: bool
           <label className="field inline" style={{ marginLeft: 'auto' }}><input type="checkbox" checked={head} disabled={p.fixedHeader} onChange={(e) => setHead(e.target.checked)} /> Dữ liệu có tiêu đề</label>
         </div>
         <div className="dedup-cols" role="group" aria-label="Các cột">
-          {on.map((v, k) => <label key={k} className="field inline"><input type="checkbox" checked={v} onChange={(e) => setOn((o) => o.map((x, j) => (j === k ? e.target.checked : x)))} /> {name(k)}</label>)}
+          {on.map((v, k) => <label key={k} className="field inline"><input type="checkbox" checked={v} onChange={(e) => setOn((o) => o.map((x, j) => (j === k ? e.target.checked : x)))} /> {raw(name(k))}</label>)}
         </div>
       </div>
     </Dialog>

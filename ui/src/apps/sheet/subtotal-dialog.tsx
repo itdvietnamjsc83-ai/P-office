@@ -1,4 +1,5 @@
 /* Hộp thoại Tổng phụ – bố cục như Excel cho Windows (Dữ liệu › Phân cấp › Tổng phụ) */
+import { raw } from '../../i18n/raw';
 import { useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { SUB_FNS, type SubOpts } from './subtotal';
@@ -17,7 +18,7 @@ export function SubtotalDialog(p: { heads: { c: number; name: string }[]; init: 
       <div className="sub-dlg" style={{ display: 'grid', gap: 8 }}>
         <label className="field">Tại mỗi thay đổi trong:
           <select aria-label="Tại mỗi thay đổi trong" value={o.by} onChange={(e) => set({ by: +e.target.value })}>
-            {p.heads.map((h) => <option key={h.c} value={h.c}>{h.name}</option>)}
+            {p.heads.map((h) => <option key={h.c} value={h.c}>{raw(h.name)}</option>)}
           </select>
         </label>
         <label className="field">Dùng hàm:
@@ -27,7 +28,7 @@ export function SubtotalDialog(p: { heads: { c: number; name: string }[]; init: 
         </label>
         <div className="field">Thêm tổng phụ vào:
           <div role="group" aria-label="Thêm tổng phụ vào" style={{ border: '1px solid var(--line)', borderRadius: 4, maxHeight: 132, overflowY: 'auto', padding: '4px 8px', display: 'grid', gap: 3 }}>
-            {p.heads.map((h) => <label key={h.c} className="chk"><input type="checkbox" checked={o.cols.includes(h.c)} onChange={() => toggleCol(h.c)} />{h.name}</label>)}
+            {p.heads.map((h) => <label key={h.c} className="chk"><input type="checkbox" checked={o.cols.includes(h.c)} onChange={() => toggleCol(h.c)} />{raw(h.name)}</label>)}
           </div>
         </div>
         <label className="chk"><input type="checkbox" checked={o.replace} onChange={(e) => set({ replace: e.target.checked })} />Thay tổng phụ hiện tại</label>

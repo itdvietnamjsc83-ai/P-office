@@ -1,3 +1,4 @@
+import { raw } from '../i18n/raw';
 import { useEffect, useState } from 'react';
 import { FileText, Sheet as SheetIcon, Presentation, FolderOpen, Moon, Sun, Search, Pin, PinOff, X } from 'lucide-react';
 import type { AppId } from '../shell/types';
@@ -85,7 +86,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
               <button className="link-btn" onClick={() => { recov.forEach((e) => void removeEntry(e.key)); setRecov([]); }}>Bỏ tất cả</button></div>
             <ul>
               {recov.map((e) => { const I = ICON[e.app]; return (
-                <li key={e.key}><I size={15} color={APPS[e.app].accent} /> <span className="recover-name">{e.name}</span> <span className="muted">tự lưu lúc {fmtTime(e.time)}</span>
+                <li key={e.key}><I size={15} color={APPS[e.app].accent} /> <span className="recover-name">{raw(e.name)}</span> <span className="muted">tự lưu lúc {fmtTime(e.time)}</span>
                   <button className="btn primary sm" onClick={() => restoreEntry(e)}>Mở</button><button className="btn sm" onClick={() => dropEntry(e)}>Bỏ</button></li>
               ); })}
             </ul>
@@ -122,7 +123,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
                 const I = ICON[r.app];
                 return (
                   <tr key={r.name} onClick={() => (p.openRecent ? p.openRecent(r) : p.open(r.app, r.name))} onContextMenu={(e) => ctx(e, r)}>
-                    <td><I size={16} color={APPS[r.app].accent} /> {r.name} {r.pinned && <Pin size={12} className="muted" />}</td>
+                    <td><I size={16} color={APPS[r.app].accent} /> {raw(r.name)} {r.pinned && <Pin size={12} className="muted" />}</td>
                     <td className="muted">{placeOf(r.path)}</td>
                     <td className="muted">{r.when}</td>
                     <td className="recent-act">

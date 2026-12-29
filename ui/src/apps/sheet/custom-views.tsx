@@ -1,5 +1,6 @@
 /* L10 (P2): Xem › Dạng xem tùy chỉnh như Excel – danh sách dạng xem (Hiện, Đóng, Thêm…, Xóa) và hộp Thêm dạng xem
    (Tên, Bao gồm: Thiết đặt in; Hàng, cột ẩn và thiết đặt lọc). */
+import { raw } from '../../i18n/raw';
 import { useState } from 'react';
 import { Dialog, askChoice } from '../../shell/ui';
 import type { CustomView } from './model';
@@ -24,7 +25,7 @@ export function CustomViewsDialog(p: { views: CustomView[]; onShow: (v: CustomVi
           <label className="small">Dạng xem:</label>
           <div className="bib-list cv-list" role="listbox" aria-label="Dạng xem" onKeyDown={(e) => { if (e.key === 'Enter' && cur) p.onShow(cur); }}>
             {p.views.map((v) => (
-              <button key={v.guid} role="option" aria-selected={v.guid === sel} className={v.guid === sel ? 'on' : ''} onClick={() => setSel(v.guid)} onDoubleClick={() => p.onShow(v)}>{v.name}</button>
+              <button key={v.guid} role="option" aria-selected={v.guid === sel} className={v.guid === sel ? 'on' : ''} onClick={() => setSel(v.guid)} onDoubleClick={() => p.onShow(v)}>{raw(v.name)}</button>
             ))}
             {!p.views.length && <p className="muted small" style={{ padding: 6 }}>Chưa có dạng xem nào. Bấm Thêm… để lưu cách hiển thị hiện tại.</p>}
           </div>
@@ -36,7 +37,7 @@ export function CustomViewsDialog(p: { views: CustomView[]; onShow: (v: CustomVi
           <button className="btn" disabled={!cur} onClick={() => void del()}>Xóa</button>
         </div>
       </div>
-      {cur && <p className="muted small">Gồm: thiết đặt hiển thị (thu phóng, cố định ngăn, vùng chọn, đường lưới){cur.print ? ', thiết đặt in' : ''}{cur.hidden ? ', hàng/cột ẩn và lọc' : ''}. Trang hiện hành: {cur.active}.</p>}
+      {cur && <p className="muted small">Gồm: thiết đặt hiển thị (thu phóng, cố định ngăn, vùng chọn, đường lưới){cur.print ? ', thiết đặt in' : ''}{cur.hidden ? ', hàng/cột ẩn và lọc' : ''}. Trang hiện hành: {raw(cur.active)}.</p>}
     </Dialog>
   );
 }

@@ -1,6 +1,7 @@
 /* Hộp thoại Trộn thư – bố cục theo Word cho Windows (Microsoft 365):
    Chọn bảng, Danh sách địa chỉ mới, Người nhận thư trộn, Lọc và sắp xếp, Chèn trường trộn, Dòng chào, Khối địa chỉ,
    Tìm mục, Trộn vào tài liệu mới / máy in. */
+import { raw } from '../../i18n/raw';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
@@ -20,14 +21,14 @@ export function SelectTableDialog(p: { file: string; tables: { name: string; gri
   return (
     <Dialog title="Chọn bảng" width={420} onClose={p.onClose}
       footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
-      <div className="muted" style={{ marginBottom: 6 }}>{p.file}</div>
+      <div className="muted" style={{ marginBottom: 6 }}>{raw(p.file)}</div>
       <div style={{ ...tblBox, maxHeight: 200 }}>
         <table className="mm-tbl" role="grid" aria-label="Các trang tính" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
           <thead><tr><th style={cellSt}>Tên</th><th style={cellSt}>Số hàng</th><th style={cellSt}>Số cột</th></tr></thead>
           <tbody>
             {p.tables.map((t, i) => (
               <tr key={i} aria-selected={i === cur} style={{ background: i === cur ? 'var(--soft)' : undefined, cursor: 'default' }} onClick={() => setCur(i)} onDoubleClick={() => p.onOk(i, header)}>
-                <td style={cellSt}>{t.name}$</td><td style={cellSt}>{t.grid.length}</td><td style={cellSt}>{Math.max(0, ...t.grid.map((r) => r.length))}</td>
+                <td style={cellSt}>{raw(t.name)}$</td><td style={cellSt}>{t.grid.length}</td><td style={cellSt}>{Math.max(0, ...t.grid.map((r) => r.length))}</td>
               </tr>
             ))}
           </tbody>
@@ -81,7 +82,7 @@ export function NewListDialog(p: { init?: MMData | null; onClose: () => void; on
         <button className="btn" disabled={rows.length < 2} onClick={() => { setRows((a) => a.filter((_, i) => i !== cur.r)); setCur((x) => ({ ...x, r: Math.max(0, Math.min(x.r, rows.length - 2)) })); }}>Xóa mục</button>
         <span style={{ width: 12 }} />
         <button className="btn" onClick={() => { setCols((a) => [...a, `Cột ${a.length + 1}`]); setRows((a) => a.map((r) => [...r, ''])); }}>Thêm cột</button>
-        <button className="btn" disabled={cols.length < 2} onClick={() => { const j = cur.c; setCols((a) => a.filter((_, k) => k !== j)); setRows((a) => a.map((r) => r.filter((_, k) => k !== j))); setCur((x) => ({ ...x, c: 0 })); }}>Xóa cột “{cols[cur.c] ?? ''}”</button>
+        <button className="btn" disabled={cols.length < 2} onClick={() => { const j = cur.c; setCols((a) => a.filter((_, k) => k !== j)); setRows((a) => a.map((r) => r.filter((_, k) => k !== j))); setCur((x) => ({ ...x, c: 0 })); }}>Xóa cột “{raw(cols[cur.c]) ?? ''}”</button>
         <span className="muted" style={{ marginLeft: 'auto', alignSelf: 'center' }}>{rows.length} mục</span>
       </div>
       {err && <div className="err-text" role="alert">{err}</div>}
@@ -117,7 +118,7 @@ export function FilterSortDialog(p: { fields: string[]; filter: MMCond[]; sort: 
                 </select>
               )}
               <select aria-label={`Trường lọc ${i + 1}`} value={c.field} disabled={i > 0 && !conds[i - 1].field} onChange={(e) => setC(i, { field: e.target.value })}>
-                <option value="">(không)</option>{p.fields.map((f) => <option key={f} value={f}>{f}</option>)}
+                <option value="">(không)</option>{p.fields.map((f) => <option key={f} value={f}>{raw(f)}</option>)}
               </select>
               <select aria-label={`So sánh ${i + 1}`} value={c.cmp} disabled={!c.field} onChange={(e) => setC(i, { cmp: e.target.value as MMCmp })}>
                 {MM_CMPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -132,7 +133,7 @@ export function FilterSortDialog(p: { fields: string[]; filter: MMCond[]; sort: 
             <FragmentRow key={i}>
               <span>{i === 0 ? 'Sắp xếp theo' : 'Rồi theo'}</span>
               <select aria-label={`Sắp xếp theo ${i + 1}`} value={s.field} disabled={i > 0 && !sorts[i - 1].field} onChange={(e) => setS(i, { field: e.target.value })}>
-                <option value="">(không)</option>{p.fields.map((f) => <option key={f} value={f}>{f}</option>)}
+                <option value="">(không)</option>{p.fields.map((f) => <option key={f} value={f}>{raw(f)}</option>)}
               </select>
               <label className="chk"><input type="radio" name={`mm-sort-${i}`} checked={!s.desc} disabled={!s.field} onChange={() => setS(i, { desc: false })} />Tăng dần</label>
               <label className="chk"><input type="radio" name={`mm-sort-${i}`} checked={s.desc} disabled={!s.field} onChange={() => setS(i, { desc: true })} />Giảm dần</label>
@@ -182,14 +183,14 @@ export function RecipientsDialog(p: { st: MMState; onClose: () => void; onOk: (x
           <thead><tr>
             <th style={cellSt}>Nguồn dữ liệu</th>
             <th style={cellSt}><input type="checkbox" aria-label="Chọn tất cả người nhận" checked={allOn} onChange={() => setOff((s) => { const n = new Set(s); view.forEach((i) => (allOn ? n.add(i) : n.delete(i))); return n; })} /></th>
-            {d.fields.map((f) => <th key={f} style={{ ...cellSt, cursor: 'pointer' }} onClick={() => headSort(f)} title="Bấm để sắp xếp">{f}{sort[0]?.field === f ? (sort[0].desc ? ' ▼' : ' ▲') : ''}</th>)}
+            {d.fields.map((f) => <th key={f} style={{ ...cellSt, cursor: 'pointer' }} onClick={() => headSort(f)} title="Bấm để sắp xếp">{raw(f)}{sort[0]?.field === f ? (sort[0].desc ? ' ▼' : ' ▲') : ''}</th>)}
           </tr></thead>
           <tbody>
             {view.map((i) => (
               <tr key={i} data-mmrow={i} aria-selected={i === hit} style={{ background: i === hit ? 'var(--soft)' : undefined, opacity: off.has(i) ? 0.55 : 1 }}>
-                <td style={cellSt}>{d.table ? `${d.src} (${d.table})` : d.src}</td>
+                <td style={cellSt}>{d.table ? `${d.src} (${d.table})` : raw(d.src)}</td>
                 <td style={cellSt}><input type="checkbox" aria-label={`Người nhận ${i + 1}`} checked={!off.has(i)} onChange={() => toggle(i)} /></td>
-                {d.fields.map((f, j) => <td key={f} style={cellSt}>{d.rows[i][j]}</td>)}
+                {d.fields.map((f, j) => <td key={f} style={cellSt}>{raw(d.rows[i][j])}</td>)}
               </tr>
             ))}
           </tbody>
@@ -199,7 +200,7 @@ export function RecipientsDialog(p: { st: MMState; onClose: () => void; onOk: (x
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
         <fieldset className="radio-col" style={{ alignContent: 'start' }}>
           <legend>Nguồn dữ liệu</legend>
-          <div>{d.src}{d.table ? ` – trang ${d.table}` : ''} · {d.fields.length} trường</div>
+          <div>{raw(d.src)}{d.table ? ` – trang ${d.table}` : ''} · {d.fields.length} trường</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <button className="btn" disabled={!d.typed} title={d.typed ? 'Sửa danh sách tự nhập' : 'Chỉ sửa được danh sách tạo bằng Nhập danh sách mới…'} onClick={p.onEditSource}>Sửa…</button>
             {p.onRefresh && <button className="btn" onClick={p.onRefresh}>Làm mới</button>}
@@ -234,7 +235,7 @@ export function InsertFieldDialog(p: { fields: string[]; onInsert: (f: string) =
       footer={<><button className="btn primary" disabled={!cur} onClick={ins}>Chèn</button><button className="btn" onClick={p.onClose}>{done ? 'Đóng' : 'Hủy'}</button></>}>
       <div className="field">Trường:</div>
       <select aria-label="Trường" size={Math.min(10, Math.max(4, p.fields.length))} style={{ width: '100%' }} value={cur} onChange={(e) => setCur(e.target.value)} onDoubleClick={ins}>
-        {p.fields.map((f) => <option key={f} value={f}>{f}</option>)}
+        {p.fields.map((f) => <option key={f} value={f}>{raw(f)}</option>)}
       </select>
     </Dialog>
   );
@@ -269,15 +270,15 @@ export function GreetingDialog(p: { data: MMData; rows: number[]; rec: number; o
       <fieldset className="radio-col">
         <legend>Định dạng dòng chào</legend>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <select aria-label="Lời chào" value={greet} onChange={(e) => setGreet(e.target.value)}>{GREETS.map((g) => <option key={g}>{g}</option>)}</select>
-          <select aria-label="Trường danh xưng" value={f1} onChange={(e) => setF1(e.target.value)}><option value="">(không)</option>{f.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-          <select aria-label="Trường tên" value={f2} onChange={(e) => setF2(e.target.value)}><option value="">(không)</option>{f.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-          <select aria-label="Dấu câu" value={punct} onChange={(e) => setPunct(e.target.value)}>{PUNCTS.map((g) => <option key={g}>{g}</option>)}</select>
+          <select aria-label="Lời chào" value={greet} onChange={(e) => setGreet(e.target.value)}>{GREETS.map((g) => <option translate="no" key={g}>{g}</option>)}</select>
+          <select aria-label="Trường danh xưng" value={f1} onChange={(e) => setF1(e.target.value)}><option value="">(không)</option>{f.map((x) => <option key={x} value={x}>{raw(x)}</option>)}</select>
+          <select aria-label="Trường tên" value={f2} onChange={(e) => setF2(e.target.value)}><option value="">(không)</option>{f.map((x) => <option key={x} value={x}>{raw(x)}</option>)}</select>
+          <select aria-label="Dấu câu" value={punct} onChange={(e) => setPunct(e.target.value)}>{PUNCTS.map((g) => <option translate="no" key={g}>{g}</option>)}</select>
         </div>
       </fieldset>
       <fieldset className="radio-col">
         <legend>Xem trước <RecNav n={p.rows.length} i={i} set={setI} /></legend>
-        <div className="mm-prev" aria-label="Xem trước dòng chào" style={{ border: '1px solid var(--line)', padding: 8, minHeight: 30 }}>{prev}</div>
+        <div className="mm-prev" aria-label="Xem trước dòng chào" style={{ border: '1px solid var(--line)', padding: 8, minHeight: 30 }}>{raw(prev)}</div>
       </fieldset>
     </Dialog>
   );
@@ -303,7 +304,7 @@ export function AddressBlockDialog(p: { data: MMData; rows: number[]; rec: numbe
             <div role="listbox" aria-label="Trường trong khối địa chỉ" style={{ ...tblBox, flex: 1, maxHeight: 200 }}>
               {list.map((x, k) => (
                 <label key={x.f} className="chk" style={{ padding: '2px 6px', background: k === cur ? 'var(--soft)' : undefined }} onClick={() => setCur(k)}>
-                  <input type="checkbox" checked={x.on} onChange={() => setList((a) => a.map((y, m) => (m === k ? { ...y, on: !y.on } : y)))} />{x.f}
+                  <input type="checkbox" checked={x.on} onChange={() => setList((a) => a.map((y, m) => (m === k ? { ...y, on: !y.on } : y)))} />{raw(x.f)}
                 </label>
               ))}
             </div>
@@ -338,7 +339,7 @@ export function FindRecipientDialog(p: { fields: string[]; onFind: (q: string, f
         <legend>Tìm trong</legend>
         <label className="chk"><input type="radio" name="mm-find" checked={all} onChange={() => setAll(true)} />Tất cả trường</label>
         <label className="chk"><input type="radio" name="mm-find" checked={!all} onChange={() => setAll(false)} />Trường này:
-          <select aria-label="Trường tìm" value={field} disabled={all} onChange={(e) => setField(e.target.value)} style={{ marginLeft: 6 }}>{p.fields.map((f) => <option key={f}>{f}</option>)}</select></label>
+          <select aria-label="Trường tìm" value={field} disabled={all} onChange={(e) => setField(e.target.value)} style={{ marginLeft: 6 }}>{p.fields.map((f) => <option translate="no" key={f}>{f}</option>)}</select></label>
       </fieldset>
       {msg && <div className="muted" role="status">{msg}</div>}
     </Dialog>

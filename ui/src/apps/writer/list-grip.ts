@@ -1,5 +1,6 @@
 /* Tay nắm ⋮⋮ trước dấu đầu dòng/số của mục danh sách: kéo ngang để đổi cấp.
    Dùng chung chuột (máy tính) và ngón tay (di động): mỗi nấc 1,27 cm = một cấp, có nhãn "Cấp n" báo trước. */
+import { t } from '../../i18n/core';
 import { liGeo } from './textfmt';
 
 export interface ListGripOpts {
@@ -22,7 +23,7 @@ export function listLevel(li: HTMLElement): number {
 export function installListGrip(o: ListGripOpts): () => void {
   const grip = document.createElement('div');
   grip.className = 'li-grip';
-  grip.title = 'Kéo sang phải để xuống cấp, sang trái để lên cấp';
+  grip.title = t('Kéo sang phải để xuống cấp, sang trái để lên cấp');
   grip.setAttribute('aria-hidden', 'true');
   grip.innerHTML = '<span>⋮⋮</span>';
   grip.style.display = 'none';
@@ -74,7 +75,7 @@ export function installListGrip(o: ListGripOpts): () => void {
   const showTip = (x: number, y: number) => {
     const li = caretLi();
     if (!li) return;
-    tip.textContent = 'Cấp ' + listLevel(li);
+    tip.textContent = t('Cấp ') + listLevel(li);
     tip.style.display = 'block';
     tip.style.left = Math.round(x + 14) + 'px';
     tip.style.top = Math.round(y - 30) + 'px';

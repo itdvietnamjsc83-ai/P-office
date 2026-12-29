@@ -1,3 +1,4 @@
+import { t as t18 } from '../i18n/core';
 import { SYM_FONTS, symMap } from './dingbats';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
@@ -10,7 +11,7 @@ let push: ((t: string) => void) | null = null;
 export function notify(text: string) {
   push?.(text);
 }
-export const soon = (name: string) => () => notify(`“${name}” sẽ có trong bản dựng sau.`);
+export const soon = (name: string) => () => notify(`“${t18(name)}” sẽ có trong bản dựng sau.`);
 
 export function ToastHost() {
   const [items, setItems] = useState<ToastMsg[]>([]);
