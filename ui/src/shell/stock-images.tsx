@@ -1,6 +1,7 @@
 /* L9 (P2): Chèn › Ảnh › Ảnh mẫu có sẵn… như "Stock Images" của Office, chạy ngoại tuyến:
    Biểu tượng (nét mảnh, chọn màu), Hình minh họa (vẽ sẵn bằng SVG), Nhãn dán (dấu mức độ mật/khẩn theo NĐ 30/2020, dấu xử lý văn bản).
    Chọn nhiều → Chèn (n); mỗi ảnh chuyển thành PNG (độ phân giải gấp đôi) để Word/LibreOffice hiển thị như ảnh thường. */
+import { t as t18 } from '../i18n/core';
 import { useMemo, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -120,7 +121,7 @@ export function StockImagesDialog(p: { onClose: () => void; onInsert: (items: St
   }), []);
   const all = [...tiles.icons, ...tiles.illus, ...tiles.stamps];
   const fq = fold(q.trim());
-  const shown = tiles[tab].filter((t) => !fq || fold(t.label + ' ' + t.kw).includes(fq));
+  const shown = tiles[tab].filter((t) => !fq || fold(t.label + ' ' + t18(t.label) + ' ' + t.kw).includes(fq));
   const toggle = (k: string) => setPicked((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]));
   const insert = async (keys: string[]) => {
     if (!keys.length) return;

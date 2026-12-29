@@ -587,7 +587,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>, en: bool) -> tauri::Result<Menu<R>
 
 /// Giao diện báo ngôn ngữ khi mở (Tệp › Tùy chọn): dựng lại menu của macOS theo ngôn ngữ đó
 #[tauri::command]
-fn ui_lang(app: AppHandle, en: bool) {
+fn ui_lang(app: tauri::AppHandle, en: bool) {
     #[cfg(target_os = "macos")]
     if let Ok(menu) = build_menu(&app, en) {
         let _ = app.set_menu(menu);

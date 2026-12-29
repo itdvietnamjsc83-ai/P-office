@@ -1,4 +1,4 @@
-import { t as t18 } from '../i18n/core';
+import { pick, t as t18 } from '../i18n/core';
 import { raw } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom, fromPad } from '../shell/formfactor';
@@ -1693,7 +1693,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'draw', label: 'Vẽ', items: [stack(
         [ic({ id: 'r', label: 'Hình chữ nhật', icon: RectangleHorizontal, onClick: addShape('rect') }), ic({ id: 'e', label: 'Hình elip', icon: Circle, onClick: addShape('ellipse') }), ic({ id: 't', label: 'Tam giác', icon: Triangle, onClick: addShape('triangle') })],
         [ic({ id: 'a', label: 'Mũi tên khối', icon: ArrowRight, onClick: addShape('arrow') }), ic({ id: 's', label: 'Ngôi sao', icon: Star, onClick: addShape('star') }), ic({ id: 'tb', label: 'Hộp văn bản', icon: Type, onClick: addShape('text') })],
-      ), stack([sm({ id: 'arr', label: 'Sắp xếp', icon: Layers, menu: arrangeMenu })], [sm({ id: 'qs', label: 'Kiểu nhanh', icon: Palette, menu: QUICK.map((q) => ({ label: q[0], icon: <i className="qs-sw" style={{ background: q[1], borderColor: q[2] }} />, onClick: () => quickStyle(q) })) })])] },
+      ), stack([sm({ id: 'arr', label: pick('Sắp xếp', 'Arrange'), icon: Layers, menu: arrangeMenu })], [sm({ id: 'qs', label: 'Kiểu nhanh', icon: Palette, menu: QUICK.map((q) => ({ label: q[0], icon: <i className="qs-sw" style={{ background: q[1], borderColor: q[2] }} />, onClick: () => quickStyle(q) })) })])] },
       { id: 'edit', label: 'Chỉnh sửa', items: [stack([sm({ id: 'find', label: 'Tìm', icon: Search, shortcut: 'Ctrl+F', onClick: () => setDlg('find') })], [sm({ id: 'rep', label: 'Thay thế', icon: Replace, shortcut: 'Ctrl+H', onClick: () => setDlg('find') })], [sm({ id: 'sel', label: 'Ngăn Chọn', icon: MousePointer2, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
     ] },
     { id: 'insert', label: 'Chèn', keytip: 'N', groups: [
@@ -1750,7 +1750,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         [sm({ id: 'down', label: 'Chuyển xuống sau', icon: ChevronDown, onClick: () => moveAnim(1) })],
       )] },
     ] },
-    { id: 'show', label: 'Trình chiếu', keytip: 'S', groups: [
+    { id: 'show', label: pick('Trình chiếu', 'Slide Show'), keytip: 'S', groups: [
       { id: 'start', label: 'Bắt đầu trình chiếu', items: [big({ id: 'begin', label: 'Từ đầu', icon: Play, shortcut: 'F5', onClick: () => setShow({ i: 0, presenter: false }) }), big({ id: 'cur', label: 'Từ trang hiện tại', icon: Presentation, shortcut: 'Shift+F5', onClick: () => setShow({ i: cur, presenter: false }) }), big({ id: 'custom', label: 'Trình chiếu tùy chỉnh (P2)', icon: Repeat, onClick: soon('Trình chiếu tùy chỉnh (P2)') })] },
       { id: 'setup', label: 'Thiết lập', items: [big({ id: 'setupdlg', label: 'Thiết lập trình chiếu', icon: Settings2, onClick: () => setDlg('setup') }), stack(
         [sm({ id: 'hide', label: s.hidden ? 'Hiện trang' : 'Ẩn trang', icon: Eye, active: !!s.hidden, onClick: () => { const v = !s.hidden; patchSel(() => ({ hidden: v })); } })],
@@ -1810,7 +1810,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         { label: 'Ảnh từ tệp…', icon: I16(ImagePlus), onClick: () => posterInput.current?.click() },
         { label: 'Đặt lại ảnh bìa', icon: I16(ImageMinus), onClick: () => void posterReset(shape) },
       ] })] }] : []),
-      { id: 'marrange', label: 'Sắp xếp', items: [stack([sm({ id: 'mfront', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'mback', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'mhide', label: shape.hidden ? 'Hiện hình' : 'Ẩn hình', icon: shape.hidden ? Eye : EyeOff, onClick: () => patchShape(shape.id, { hidden: !shape.hidden || undefined }) })])] },
+      { id: 'marrange', label: pick('Sắp xếp', 'Arrange'), items: [stack([sm({ id: 'mfront', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'mback', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'mhide', label: shape.hidden ? 'Hiện hình' : 'Ẩn hình', icon: shape.hidden ? Eye : EyeOff, onClick: () => patchShape(shape.id, { hidden: !shape.hidden || undefined }) })])] },
       { id: 'mdel', label: 'Xóa', items: [big({ id: 'mdelete', label: isV ? 'Xóa video' : 'Xóa âm thanh', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id), anims: s.anims.filter((a) => a.target !== shape.id) }); setObjSel(null); } })] },
     ] });
     tabs.push({ id: 'playback', label: 'Phát lại', keytip: 'JN', contextual: true, groups: [
@@ -1849,7 +1849,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'ins', label: 'Chèn hình', items: [stack([ic({ id: 'r2', label: 'Hình chữ nhật', icon: RectangleHorizontal, onClick: addShape('rect') }), ic({ id: 'e2', label: 'Elip', icon: Circle, onClick: addShape('ellipse') }), ic({ id: 'a2', label: 'Mũi tên', icon: ArrowRight, onClick: addShape('arrow') })])] },
       { id: 'styles', label: 'Kiểu hình', items: [{ type: 'gallery', width: 300, entries: [['#fbeaf1', '#9D174D'], ['#e3f0f9', '#3C81B5'], ['#e6f4f1', '#0F766E'], ['#fef3c7', '#b45309'], ['#1e293b', '#1e293b']].map(([f, st]) => ({ label: 'Abc', style: { background: f, color: st, border: `2px solid ${st}`, padding: '8px 6px', display: 'block' }, onClick: () => patchSelShapes({ fill: f, stroke: st }) })) }] },
       { id: 'fill', label: 'Tô và viền', items: [stack([sm({ id: 'fillc', label: 'Màu tô', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchSelShapes({ fill: c || 'transparent' }), shape.fill, 'Không tô màu'), menuCols: 10 })], [sm({ id: 'line', label: 'Đường viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchSelShapes({ stroke: c || 'transparent' }), shape.stroke, 'Không viền'), menuCols: 10 })])] },
-      { id: 'arrange', label: 'Sắp xếp', items: [stack([sm({ id: 'front', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'back', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'delshape', label: 'Xóa hình', icon: Trash2, onClick: delObjs })]),
+      { id: 'arrange', label: pick('Sắp xếp', 'Arrange'), items: [stack([sm({ id: 'front', label: 'Đưa lên trước', icon: BringToFront, onClick: () => arrange('front') })], [sm({ id: 'back', label: 'Đưa ra sau', icon: SendToBack, onClick: () => arrange('back') })], [sm({ id: 'delshape', label: 'Xóa hình', icon: Trash2, onClick: delObjs })]),
         stack([sm({ id: 'objalign', label: 'Căn', icon: AlignHorizontalJustifyStart, menu: alignMenu })], [sm({ id: 'objgroup', label: 'Nhóm', icon: Group, menu: () => arrangeMenu().slice(5, 7) })], [sm({ id: 'objrot', label: 'Xoay', icon: RotateCw, menu: rotMenu })])] },
       sizeGroup(shape),
     ] });
@@ -2041,7 +2041,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   }
 
-  const secLabel = secStart >= 0 ? ` · Phần: ${slides[secStart].section}` : '';
+  const secLabel = secStart >= 0 ? <> · Phần: {raw(slides[secStart].section)}</> : null;
   const ctxAll = !ctxMenu ? [] : ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items, ctxItems = viewLock ? viewItems(ctxAll) : ctxAll;
   return (
     <>
@@ -2080,7 +2080,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         requestTab={requestTab}
         leftPane={view === 'master' ? masterPane : view !== 'sorter' && <>{thumbs}<div className="pane-split" title="Kéo để đổi độ rộng ngăn trang chiếu (bấm đúp: mặc định)" onPointerDown={thumbsDrag} onDoubleClick={() => { setThumbsW(210); localStorage.removeItem('poffice.slideThumbsW'); }} /></>}
         rightPane={view === 'normal' && (selPane ? selectionPane : cmtPane ? commentPane : animPane && animList)}
-        statusLeft={<><span>{view === 'master' ? 'Slide Master' : `Trang chiếu ${cur + 1}/${slides.length}${secLabel}`}</span>{multi.size > 1 && <span>Đã chọn {multi.size} trang</span>}<span>Tiếng Việt</span></>}
+        statusLeft={<><span>{view === 'master' ? 'Slide Master' : <>{`Trang chiếu ${cur + 1}/${slides.length}`}{secLabel}</>}</span>{multi.size > 1 && <span>Đã chọn {multi.size} trang</span>}<span>Tiếng Việt</span></>}
         statusRight={<>
           <button className={'st-view st-wide' + (notesOn && view === 'normal' ? ' on' : '')} title="Ghi chú – hiện/ẩn ngăn ghi chú của người thuyết trình" onClick={() => { if (view !== 'normal') setView('normal'); setNotesOn((v) => (view !== 'normal' ? true : !v)); }}><StickyNote size={14} /><span>Ghi chú</span></button>
           <button className={'st-view st-wide' + (cmtPane ? ' on' : '')} title="Nhận xét – hiện/ẩn ngăn nhận xét" onClick={() => { setSelPane(false); setCmtPane((v) => !v); }}><MessageSquare size={14} /><span>Nhận xét</span></button>

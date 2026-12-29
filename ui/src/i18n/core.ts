@@ -12,6 +12,9 @@ export const savedLang = read;
 export const saveLang = (l: Lang) => { try { localStorage.setItem(KEY, l); } catch { /* không lưu được: giữ tiếng Việt */ } };
 
 const VI = /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+/* chữ tiếng Việt không dấu hay gặp trên giao diện, đứng cạnh số hoặc ký hiệu: "Trang 1 / 3", "2 trang", "Sau: 6 pt" */
+const PLAIN = /(^|[^\p{L}])([Tt]rang|[Cc]ho|[Ss]au|[Tt]rong|[Kk]hi|[Tt]heo|[Xx]em|[Kk]hung|[Nn]gang|[Tt]hanh|[Cc]hung|[Gg]hi|[Tt]hay)(?![\p{L}])/u;
+const needs = (s: string) => VI.test(s) || PLAIN.test(s);
 const HOLE = /\{(\d)\}/;
 type Pat = { re: RegExp; ids: number[]; out: string; w: number };
 type Shape = { lits: (string | null)[]; out: string };
@@ -52,7 +55,7 @@ const fill = (list: Pat[], s: string, deep: number) => {
     let ok = true;
     const r = p.out.replace(/(“|")?\{(\d)\}/g, (_, q: string | undefined, n: string) => {
       const v = m[p.ids.indexOf(+n) + 1] ?? ''; if (q) return q + v; // trong ngoặc kép là chữ của người dùng
-      const w = look(v, deep + 1); if (p.w < 10 && VI.test(w)) ok = false; // mẫu quá ngắn chỉ nhận khi phần còn lại cũng dịch được, tránh câu nửa Anh nửa Việt
+      const w = look(v, deep + 1); if (p.w < 10 && (VI.test(w) || v.includes(' · '))) ok = false; // mẫu quá ngắn chỉ nhận khi phần còn lại cũng dịch được, tránh câu nửa Anh nửa Việt
       return w;
     });
     if (ok) return r;
@@ -67,8 +70,8 @@ const parts = (s: string, deep: number) => {
     const l = s.split(sep); if (l.length < 3) continue;
     let ok = true;
     for (let i = 0; i < l.length && ok; i += 2) {
-      if (!VI.test(l[i]) || (/[“"]\s*$/.test(l[i - 1] ?? '') && /^\s*[”"]/.test(l[i + 1] ?? ''))) continue;
-      const r = look(l[i], deep + 1); if (r === l[i] || VI.test(r)) ok = false; else l[i] = r;
+      if (!needs(l[i]) || (/[“"]\s*$/.test(l[i - 1] ?? '') && /^\s*[”"]/.test(l[i + 1] ?? ''))) continue;
+      const r = look(l[i], deep + 1); if (r === l[i] || needs(r)) ok = false; else l[i] = r;
     }
     if (ok) return l.join('');
   }
@@ -76,7 +79,7 @@ const parts = (s: string, deep: number) => {
 };
 function look(s: string, deep: number): string {
   const hit = exact.get(s); if (hit !== undefined) return hit;
-  if (!VI.test(s)) return s;
+  if (!needs(s)) return s;
   const a = s.trimStart(), b = a.trimEnd();
   if (b.length !== s.length) { const r = look(b, deep); return r === b ? s : s.slice(0, s.length - a.length) + r + a.slice(b.length); }
   if (deep > 3) return s;
@@ -85,7 +88,7 @@ function look(s: string, deep: number): string {
   return (s.length < 600 ? parts(s, deep) : null) ?? fill(heads.get(s.slice(0, 2)) ?? [], s, deep) ?? fill(loose, s, deep) ?? s;
 }
 /** chữ này có thể bị dịch không: có dấu tiếng Việt, hoặc trùng một nhãn không dấu (Trang, Trong…) */
-export const maybe = (s: string) => VI.test(s) || exact.has(s);
+export const maybe = (s: string) => needs(s) || exact.has(s);
 /** dịch một câu của giao diện; không có bản dịch thì giữ nguyên */
 export function t(s: string): string {
   if (cur === 'vi' || !s) return s;
@@ -99,7 +102,7 @@ export function tKids(kids: unknown[]): unknown[] {
   for (let i = 0; i < kids.length; i++) {
     const k = kids[i]; if (typeof k !== 'string') continue;
     const sh = shapes.get(kids.length + '|' + i + '|' + k)?.find((c) => c.lits.every((l, n) => l === null || l === kids[n]));
-    if (!sh) continue;
+    if (!sh || !kids.some((x, n) => sh.lits[n] === null && x !== null && x !== undefined && x !== false && x !== '')) continue; // biến đều trống: chỉ là một nhãn
     const holes = kids.filter((_, n) => sh.lits[n] === null).map(one);
     return sh.out.split(/(\{\d\})/).filter((x) => x !== '').map((x) => { const m = /^\{(\d)\}$/.exec(x); return m ? holes[+m[1]] : x; });
   }
@@ -112,5 +115,7 @@ export async function startLang() {
   if (read() !== 'en') return;
   try { setDict((await import('./en.json')).default as Dict); cur = 'en'; document.documentElement.dataset.lang = 'en'; } catch { /* thiếu từ điển: giữ tiếng Việt */ }
 }
+/** nhãn tiếng Việt giống nhau nhưng tiếng Anh khác nhau theo chỗ dùng (Sắp xếp: Sort, Arrange) */
+export const pick = (vi: string, en: string) => (cur === 'en' ? en : vi);
 /** chỉ cho kiểm thử */
 export const forceLang = (l: Lang) => { cur = l; memo.clear(); };
