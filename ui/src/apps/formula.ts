@@ -1552,7 +1552,7 @@ export function display(book: Book, sheet: number, a: string, fmt?: string): Sho
       const x = formatTextCode(v, fmt.slice(2));
       return { text: x.text, num: false, err: false, ...(x.color ? { color: x.color } : {}), ...(x.star !== undefined ? { star: x.star } : {}) };
     }
-    return { text: v, num: false, err: false };
+    return { text: v, num: false, err: /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(v) && !book.raw(sheet, a).startsWith("'") }; // mã lỗi tệp đã lưu (hàm chưa tính được, ô ghi thẳng mã lỗi): căn giữa như lỗi tính ra
   } catch (e) {
     return { text: e instanceof FErr ? e.message : '#VALUE!', num: false, err: true };
   }

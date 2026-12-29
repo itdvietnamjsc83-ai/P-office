@@ -145,6 +145,31 @@ export function Shell(p0: ShellProps) {
     if (reqPage && reqN) setBackstage(reqPage);
   }, [reqPage, reqN]);
 
+  /* Rời Trang chủ, In, Xuất… về tài liệu: con trỏ trở lại đúng chỗ đang làm, để Ctrl+Z, phím mũi tên, gõ tiếp dùng được ngay không phải bấm chuột.
+     (Trước đây bấm nút In rồi quay lại thì bàn phím không vào đâu.) */
+  const work = useRef<{ el: HTMLElement; range?: Range } | null>(null);
+  useEffect(() => {
+    const keep = (e: FocusEvent) => {
+      const el = e.target as HTMLElement; if (!wsRef.current?.contains(el) || !el.closest('.work-center')) return;
+      const sl = window.getSelection(), r = el.isContentEditable && sl?.rangeCount && el.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : undefined;
+      work.current = { el, range: r ?? (work.current?.el === el ? work.current.range : undefined) };
+    };
+    document.addEventListener('focusin', keep); document.addEventListener('focusout', keep);
+    return () => { document.removeEventListener('focusin', keep); document.removeEventListener('focusout', keep); };
+  }, []);
+  const hadBs = useRef(false);
+  useEffect(() => {
+    if (backstage) { hadBs.current = true; return; }
+    if (!hadBs.current) return; hadBs.current = false;
+    const id = requestAnimationFrame(() => {
+      if (!activeRef.current) return; const now = document.activeElement; if (now && now !== document.body) return;
+      const w = work.current, el = w?.el.isConnected ? w.el : wsRef.current?.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid[tabindex]'); if (!el) return;
+      el.focus({ preventScroll: true });
+      if (w?.range && el.isContentEditable && el.contains(w.range.startContainer)) { const sl = window.getSelection()!; sl.removeAllRanges(); sl.addRange(w.range); }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [backstage]);
+
   const all = useMemo(() => flattenCommands(p.tabs), [p.tabs]);
   const results = query.trim()
     ? findCommands(all, query).filter((r) => !view || !r.cmd.disabled)

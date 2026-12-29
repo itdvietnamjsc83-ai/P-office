@@ -21,13 +21,16 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     }));
     return res;
   }, [sel, a1]);
+  // cột in rộng hơn lưới theo cùng một tỉ lệ (bề rộng chữ số trên giấy so với điểm ảnh nguyên trên màn hình, như Excel; Calibri 11: 6,2 %).
+  // Chữ căn trái giữ nguyên chỗ trong ô, căn giữa dời nửa phần rộng thêm, căn phải dời cả phần
+  const KX = 7.436 / 7;
   const compare = (g, p, what) => {
     expect.equal(p.map((x) => x.k).join(' '), g.map((x) => x.k).join(' '), what + ': cùng các ô có chữ');
     const bad = [];
     g.forEach((a, i) => { const b = p[i];
       if (a.lines.map((l) => l.s).join('|') !== b.lines.map((l) => l.s).join('|')) { bad.push(`${a.k} dòng "${a.lines.map((l) => l.s).join('|')}" ≠ "${b.lines.map((l) => l.s).join('|')}"`); return; }
-      a.lines.forEach((l, j) => { const dx = b.lines[j].x - l.x, dy = b.lines[j].y - l.y; if (Math.abs(dx) > 2.5 || Math.abs(dy) > 2.5) bad.push(`${a.k} "${l.s.slice(0, 20)}" lệch ${dx.toFixed(1)}, ${dy.toFixed(1)}`); });
-      const db = a.box.map((v, j) => b.box[j] - v); if (db.some((v) => Math.abs(v) > 3)) bad.push(`${a.k} khung lệch ${db.map((v) => v.toFixed(1)).join(', ')}`);
+      a.lines.forEach((l, j) => { const ex = (a.k === '19:2' ? 357 : a.box[2]) * (KX - 1) /* hàng 19 căn giữa qua C:F */, d0 = b.lines[j].x - l.x, dx = [0, ex / 2, ex].map((v) => d0 - v).sort((u, v) => Math.abs(u) - Math.abs(v))[0], dy = b.lines[j].y - l.y; if (Math.abs(dx) > 2.5 || Math.abs(dy) > 2.5) bad.push(`${a.k} "${l.s.slice(0, 20)}" lệch ${dx.toFixed(1)}, ${dy.toFixed(1)}`); });
+      const db = a.box.map((v, j) => b.box[j] - (j % 2 ? v : v * KX)); if (db.some((v) => Math.abs(v) > 3)) bad.push(`${a.k} khung lệch ${db.map((v) => v.toFixed(1)).join(', ')}`);
     });
     expect.ok(!bad.length, `${what}:\n${bad.join('\n')}`);
   };

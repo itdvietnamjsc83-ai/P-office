@@ -804,6 +804,8 @@
 "Xem ngắt trang: kéo đường viền xanh để đổi vùng in, kéo đường ngắt trang để dời; kéo đường ngắt thủ công ra ngoài vùng in để bỏ.":"Page Break Preview: drag the blue border to change the print area, drag a page break to move it; drag a manual break outside the print area to remove it.",
 "Vùng in: {0}":"Print area: {0}",
 "Đã bỏ ngắt trang":"Page break removed",
+"Đã chuyển Chiều cao sang Tự động để ngắt trang có hiệu lực":"Height set to Automatic so the page break takes effect",
+"Đã chuyển Chiều rộng sang Tự động để ngắt trang có hiệu lực":"Width set to Automatic so the page break takes effect",
 "Ngắt trang {0}{1}":"Page break {0}{1}",
 "trên hàng {0}":"above row {0}",
 "bên trái cột {0}":"left of column {0}",
