@@ -7387,6 +7387,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         fit={{ width: 794, def: 100 }}
         setZoom={setZoom}
         hideChrome={hideChrome}
+        zen={focusMode && view !== 'read'}
         printPreview={preview}
         printSettings={printSettings}
         onPrint={doPrint}

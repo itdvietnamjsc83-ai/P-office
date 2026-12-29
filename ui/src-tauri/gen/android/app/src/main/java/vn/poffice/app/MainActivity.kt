@@ -97,8 +97,38 @@ class MainActivity : TauriActivity() {
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
       val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
         WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.ime()) // tappableElement: thanh tác vụ của DeX, máy tính bảng
-      v.setPadding(b.left, b.top, b.right, b.bottom)
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      if (zen) v.setPadding(b.left, 0, b.right, ime) else v.setPadding(b.left, b.top, b.right, b.bottom)
+      covered(if (zen) b.top else -1, if (zen && ime == 0) b.bottom else 0)
       WindowInsetsCompat.CONSUMED
+    }
+  }
+
+  /** Chế độ tập trung (yêu cầu 29/12/2026): trang vẽ cả dưới vùng giờ, pin và thanh điều hướng; hai bên vẫn tránh tai thỏ */
+  private var zen = false
+  private var barsLight: Boolean? = null
+
+  /** Báo giao diện phần trang đang nằm dưới thanh hệ thống (điểm CSS); top < 0: không nằm dưới nữa */
+  private fun covered(top: Int, bottom: Int) {
+    val d = resources.displayMetrics.density
+    val js = if (top < 0) "s.removeProperty('--in-top');s.removeProperty('--in-bottom')"
+      else "s.setProperty('--in-top','${top / d}px');s.setProperty('--in-bottom','${bottom / d}px')"
+    appWebView?.evaluateJavascript("(function(){var s=document.documentElement.style;$js})()", null)
+  }
+
+  private fun immersive(on: Boolean, light: Boolean) {
+    val w = appWebView ?: return
+    val c = WindowInsetsControllerCompat(window, w)
+    if (on) {
+      if (barsLight == null) barsLight = c.isAppearanceLightStatusBars
+      c.isAppearanceLightStatusBars = light
+    } else {
+      barsLight?.let { c.isAppearanceLightStatusBars = it }
+      barsLight = null
+    }
+    if (zen != on) {
+      zen = on
+      ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
     }
   }
 
@@ -232,6 +262,10 @@ class MainActivity : TauriActivity() {
         if (show) { w.requestFocus(); c.show(WindowInsetsCompat.Type.ime()) } else c.hide(WindowInsetsCompat.Type.ime())
       }, 90)
     }
+
+    /** Chế độ tập trung: on = vẽ tràn dưới vùng giờ, pin; light = nền trang sáng nên chữ giờ, pin phải tối */
+    @JavascriptInterface
+    fun immersive(on: Boolean, light: Boolean) = runOnUiThread { this@MainActivity.immersive(on, light) }
 
     @JavascriptInterface
     fun fromPad(): Boolean = padTouch

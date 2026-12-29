@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.27 (cập nhật 27/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.29 (cập nhật 29/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,8 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.29: chế độ tập trung trên máy cảm ứng thu hàng thẻ tệp và thanh trạng thái thành hai nút, vùng giờ và pin của Android trong suốt để văn bản hiện hết màn hình (Mục 7.10, yêu cầu 29/12/2026).',
+ 'Dự thảo 3.28: cấp phép dùng thử bằng mã kích hoạt trực tuyến (Mục 7.12, yêu cầu 27/12/2026) – có giấy phép mới sửa và lưu được tệp; chưa có giấy phép vẫn mở, đọc, in được. Áp dụng cho bản Windows, macOS, Linux và Android.',
  'Dự thảo 3.27: bản di động có nút khóa bàn phím nổi ở góc dưới bên phải trang; mở tệp có sẵn thì bàn phím khóa sẵn để xem, chạm nút mới gõ (Mục 7.10, duyệt 27/12/2026). Gói phát hành của cả hai bản làm rối mã giao diện để chống dịch ngược: đổi tên biến, mã hóa câu chữ, không xáo trộn luồng chạy để giữ tốc độ.',
  'Dự thảo 3.26: bản di động bỏ thanh màu phía trên, dời các nút lên hàng thẻ tệp; cỡ trang và cỡ giao diện thành hai nút ở thanh dưới (Mục 7.10, duyệt 26/12/2026).',
  'Dự thảo 3.25: thao tác kéo bằng ngón tay trong cả ba ứng dụng bản di động (Mục 7.10, yêu cầu 26/12/2026) – kéo biểu đồ, ảnh, hình, bảng, hộp thoại; đổi rộng cột, cao hàng; vuốt chuyển trang khi trình chiếu; Cắt, Dán theo chữ đang chọn.',
@@ -1110,6 +1112,15 @@ T(['Thành phần','Cách làm'],[
  ['Không bị khóa','Ô tìm kiếm, hộp tên ô, hộp thoại, ngăn nhận xét vẫn hiện bàn phím như thường. Bàn phím rời (Bluetooth) vẫn gõ được khi đang khóa.'],
 ],[2400,7392])
 P('Bản thiết kế đã duyệt (27/12/2026 17:05): https://claude.ai/artifact/1aR2gEWwGSbnSCXsCVxjhC.')
+P('Chế độ tập trung dùng hết màn hình (dự thảo 3.29)',b=True)
+P('Yêu cầu 29/12/2026: điện thoại dạng thanh xoay ngang thì vùng xem rất hẹp; ở chế độ tập trung cần nhường hết chỗ cho nội dung. Mức ưu tiên: P1. Áp dụng cho Writer ở mọi máy cảm ứng; cắm màn hình ngoài (DeX) giữ như bản máy tính.')
+T(['Thành phần','Cách làm'],[
+ ['Hai nút thu gọn','Hàng thẻ tệp và thanh trạng thái ẩn đi, thay bằng hai nút tròn mờ ở mép phải, một trên một dưới. Màn hẹp dựng dọc vốn không có thanh trạng thái nên chỉ có nút trên.'],
+ ['Mở thanh','Chạm nút nào thì thanh đó hiện, nút tương ứng ẩn đi. Thanh nằm đè lên trang nên chữ không bị đẩy. Nút Thoát hiện cùng hàng thẻ tệp.'],
+ ['Thu lại','Chạm vào nội dung trang thì các thanh thu về thành hai nút.'],
+ ['Vùng giờ, pin','Trong suốt, văn bản cuộn qua phía sau. Chữ giờ, pin tự đổi màu tối khi nền trang sáng. Đầu trang đầu tiên vẫn chừa chỗ để không bị che khi chưa cuộn.'],
+ ['Bàn phím','Giữ trạng thái khóa như trước khi vào chế độ tập trung, chạm nội dung không gọi bàn phím. Nút bàn phím hiện khi đang mở một trong hai thanh.'],
+],[2400,7392])
 H2('7.11. Mật khẩu mở tệp và mật khẩu sửa như Office (dự thảo 3.23)')
 P('Yêu cầu 19/12/2026: P.Office chưa mở được tệp có đặt mật khẩu; cần đọc được tệp có mật khẩu và đặt được mật khẩu bảo vệ tệp tương tự Microsoft Office. Mức ưu tiên: P1 (làm ngay, đưa vào bản chạy thử kế tiếp khi người dùng báo build). Áp dụng chung cho Writer, Sheet, Slide; lõi mã hóa dùng chung ở bản máy tính và bản di động.')
 T(['Thành phần','Cách vận hành (theo Microsoft 365 bản Windows)'],[
@@ -1122,6 +1133,37 @@ T(['Thành phần','Cách vận hành (theo Microsoft 365 bản Windows)'],[
  ['Giữ nguyên khi lưu','Tệp mở bằng mật khẩu thì Lưu ghi lại đúng mật khẩu đó (mã hóa lại); mật khẩu sửa và khuyên chỉ đọc của tệp gốc được giữ. Tự lưu phục hồi không ghi bản rõ ra đĩa khi tài liệu có mật khẩu mở.'],
  ['Kiểm thử','Tệp mã hóa bởi công cụ chuẩn (msoffcrypto-tool) và tệp mẫu Office thật (Apache POI test-data) cho cả Agile, Standard, RC4; tệp do P.Office mã hóa được công cụ ngoài giải mã ra đúng nội dung; kịch bản giao diện: mở có mật khẩu, sai mật khẩu, Hủy, đặt – lưu – mở lại, gỡ mật khẩu, mật khẩu sửa và chế độ Chỉ đọc ở cả ba ứng dụng.'],
 ],[2400,7392])
+
+H2('7.12. Cấp phép dùng thử bằng mã kích hoạt trực tuyến (dự thảo 3.28)')
+P('Yêu cầu 27/12/2026: phát hành bản thử nghiệm cho nhân viên, không để phát tán rộng; có giấy phép thì được sửa tệp, chưa có thì vẫn mở và đọc được. Người dùng chọn cách cấp mã cá nhân kích hoạt trực tuyến.')
+P('Quy tắc cấp phép',b=True)
+BL([
+ 'Mã cá nhân: mỗi nhân viên một mã, gắn với họ tên; mỗi mã dùng trên tối đa 2 thiết bị.',
+ 'Thời hạn: 30 ngày kể từ ngày cấp, gia hạn được; người quản lý thu hồi mã hoặc gỡ một thiết bị bất cứ lúc nào.',
+ 'Kiểm tra lại: ứng dụng hỏi máy chủ mỗi ngày một lần khi có mạng, nên thu hồi có hiệu lực trong một ngày; ngoại tuyến tối đa 14 ngày, quá hạn thì chuyển về chế độ xem cho tới khi có mạng.',
+ 'Đang sửa dở mà giấy phép hết hạn: vẫn sửa và lưu được cho tới khi đóng ứng dụng, tối đa 24 giờ. Bị thu hồi thì cũng theo quy tắc này để không mất nội dung.',
+])
+P('Hai chế độ của ứng dụng',b=True)
+T(['Việc','Có giấy phép','Chế độ xem (chưa có, hết hạn, bị thu hồi)'],[
+ ['Mở tệp, cuộn, thu phóng, tìm, dẫn hướng','Được','Được'],
+ ['Trình chiếu, in, xuất PDF, sao chép chữ','Được','Được'],
+ ['Gõ, dán, định dạng, chèn, xóa','Được','Khóa; lệnh trên thanh lệnh mờ đi'],
+ ['Tạo tệp mới, dùng mẫu','Được','Khóa; hiện hộp nhập mã'],
+ ['Lưu, Lưu thành, Tự lưu','Được','Khóa'],
+],[4592,2100,3100])
+BL([
+ 'Dải thông báo: dưới thanh lệnh có dòng "Chế độ xem" và nút Nhập mã kích hoạt.',
+ 'Hộp nhập mã: nhập mã, bấm Kích hoạt; hiện tên người được cấp, ngày hết hạn, số thiết bị đã dùng. Lỗi ghi rõ: mã sai, hết hạn, đủ thiết bị, không có mạng.',
+ 'Tên người được cấp: hiện ở Trang chủ và hộp Giới thiệu, dạng "Bản thử nghiệm cấp cho …".',
+])
+P('Cách kiểm tra',b=True)
+BL([
+ 'Máy chủ cấp phép: chạy trên Cloudflare, có trang quản lý để tạo, gia hạn, thu hồi mã. Chỉ lưu tên, email (nếu nhập), mã băm thiết bị và lần dùng gần nhất; không nhận nội dung hay tên tệp.',
+ 'Giấy phép ký số: máy chủ ký bằng khóa riêng Ed25519; ứng dụng chỉ giữ khóa công khai nên không tự tạo được giấy phép. Giấy phép gắn với thiết bị, chép sang máy khác không dùng được.',
+ 'Ba lớp khóa: giao diện khóa thao tác sửa; lớp lưu tệp từ chối; phần lõi Rust từ chối ghi tệp. Bản di động khóa thêm đường ghi tệp qua hệ thống Android.',
+ 'Đồng hồ máy: vặn lùi giờ quá 1 ngày so với lần dùng trước thì phải kiểm tra lại qua mạng.',
+ 'Giới hạn: người có chuyên môn và mã nguồn vẫn có thể dựng bản bỏ kiểm tra, nên kho mã phải để riêng tư. Các bản đã phát hành trước đó không có phần cấp phép.',
+])
 
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')
