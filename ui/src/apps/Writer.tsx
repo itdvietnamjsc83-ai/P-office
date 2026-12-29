@@ -77,6 +77,7 @@ import { fontsInHtml, useFontList } from '../shell/fonts';
 import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, fontVMetrics, lhCss, vmetricVars, fontTouched } from './writer/lineh';
 import { brkBorder } from './writer/pgborders';
+import { cutShade } from './writer/shade-cut';
 import { exactZoom, fnPageMap, justifyNotes, layoutTabs, mirrorBlocks, pnPosSide, pageGeo, lastSecStarts, readSecGeo, geoOf, geoKeyOf, type PnPos, type SecGeo, type SecStart } from './writer/layout';
 import { buildSecs, cloneHF, effHF, linkAll, pageNumbers, readSecData, setHfStyle, srcOf, styleSrcOf, writeSecData, type HfPart, type SecData, type SecPn } from './writer/sections';
 import { applyCellFmt, applyObjFmt, applyParaFmt, blockOf, blocksIn, coversBlock, firstCharEl, readCellFmt, readCharFmt, readObjFmt, readParaFmt, stampChars, textBounds, type CharFmt, type PaintFmt } from './writer/painter';
@@ -1295,7 +1296,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     for (const r of recs) {
       if (d.all) return;
-      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|flc|lr|hi|rsel|rid|xv|mb|nb|mirk)$/.test(r.attributeName ?? '')) continue;
+      if (r.type === 'attributes' && /^data-(push|omt|pl|tsig|z0?|pgva|flc|lr|lx|cut|hi|rsel|rid|xv|mb|nb|mirk)$/.test(r.attributeName ?? '')) continue;
       if (r.type === 'attributes' && r.target === ed && r.attributeName === 'class') continue; // lsh-off lúc chia trang
       if (r.target === ed) { // thêm/bớt khối cấp cao: khối vừa thêm và hai khối kề chỗ thêm/xóa
         const near = [...Array.from(r.addedNodes), r.previousSibling, r.nextSibling].filter((x) => x?.parentNode === ed);
@@ -1500,7 +1501,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
     }
     syncBrkData(brkEls);
-    applyMirror();
+    applyMirror(); cutShade(flow, ed);
     placeShapes(ed, sgeoOf(flow, t0, true)); // hình vẽ/ảnh nổi đặt theo neo như Word (sau khi biết trang của đoạn neo)
     if (setup.lineNums !== 'none') {
       const tops = lineTops(flow, ed, false, zoomRef.current / 100);
@@ -4297,7 +4298,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   // độ dời trang chẵn theo lề của CHÍNH section chứa trang (Tập 8: section cuối nằm ngang lề trái = phải, các section dọc 2,5/2 cm)
   mirrorRef.current = { on: mirror, dx: (k) => pgPx(k).mr - pgPx(k).ml, at: (y) => pageAtY(y + edTop) };
   evenPageRef.current = (k: number) => pageNo(k) % 2 === 0;
-  useEffect(() => { if (mirror) withFlat(applyMirror); else applyMirror(); }, [pnums, mirror, ml, mr, PITCH, PG]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mirror) withFlat(() => { applyMirror(); if (flowRef.current && bodyRef.current) cutShade(flowRef.current, bodyRef.current); }); else applyMirror(); }, [pnums, mirror, ml, mr, PITCH, PG]); // eslint-disable-line react-hooks/exhaustive-deps
   const secName = (i: number) => `Section ${i + (hasCover ? 2 : 1)}`;
   const secPages = (i: number) => { const ks = pageSecs.map((p, k) => (p.sec === i ? k : -1)).filter((k) => k >= 0); return ks.length ? [ks[0], ks[ks.length - 1]] : i === 0 ? [0, pagesN - 1] : null; };
   const variantOf = (k: number): Variant => {
@@ -6954,7 +6955,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const lv = headLevelOf(h), out = [h];
     for (let n = h.nextElementSibling as HTMLElement | null; n; n = n.nextElementSibling as HTMLElement | null) {
       if (n.matches(HEAD_QUERY) && headLevelOf(n) <= lv) break;
-      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|bnd-ovl|toc-fr)\b/.test(n.className || '')) out.push(n);
+      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|pg-und|bnd-ovl|toc-fr)\b/.test(n.className || '')) out.push(n);
     }
     return out;
   };

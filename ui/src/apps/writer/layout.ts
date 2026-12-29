@@ -5,6 +5,7 @@
 
 import { t } from '../../i18n/core';
 import { markBoxes } from './para-box';
+import { clearShadeCut } from './shade-cut';
 import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
 
 export const MM = 96 / 25.4; // px trên 1 mm
@@ -391,7 +392,7 @@ function mirrorBorders(ed: HTMLElement, tables: HTMLTableElement[], shift: (k: n
 }
 const svgSrc = new WeakMap<SVGSVGElement, string>();
 export function clearPagination(ed: HTMLElement) {
-  clearMirror(ed);
+  clearMirror(ed); clearShadeCut(ed);
   ed.parentElement?.querySelectorAll(':scope > .pg-ovl').forEach((x) => x.remove()); // lớp phủ bảng chạy qua trang
   ed.querySelectorAll<HTMLElement>('[data-tbq]').forEach((b) => { untbq(b); });
   ed.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => {
@@ -1834,6 +1835,11 @@ export function markLineRule(root: ParentNode, roots?: HTMLElement[] | null) {
     const v = el.style.lineHeight;
     const r = !v || /--lhf|^[\d.]+$|normal/.test(v) ? '' : /max\(/.test(v) ? 'a' : 'x';
     if ((el.dataset.lr ?? '') !== r) { if (r) el.dataset.lr = r; else delete el.dataset.lr; }
+    // giãn dòng chính xác mà chữ trong đoạn khác cỡ, khác phông với đoạn: trình duyệt nới hộp dòng thêm 1–3 px mỗi dòng (hai đường chân chữ
+    // lệch nhau), Word giữ đúng số đã đặt → CSS [data-lx] bỏ hộp dòng riêng của các khúc chữ
+    const fs = el.style.fontSize, ff = el.style.fontFamily;
+    const lx = r === 'x' && Array.from(el.querySelectorAll<HTMLElement>('span[style*="font-"], sup, sub')).some((s) => !s.style.length || (s.style.fontSize && s.style.fontSize !== fs) || (s.style.fontFamily && s.style.fontFamily !== ff));
+    if (lx !== (el.dataset.lx !== undefined)) { if (lx) el.dataset.lx = ''; else delete el.dataset.lx; }
   });
 }
 /* Chia trang đo hộp dòng ở vị trí tự nhiên: độ dời chữ trong dòng chỉ là vị trí vẽ chữ như Word (phần giãn bội số nằm dưới chữ,
@@ -1907,6 +1913,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   markHiddenMarks(ed, roots);
   fitWideImages(ed, roots);
   markCtxNeighbors(ed, roots);
+  ed.querySelectorAll('[data-cut]').forEach((e) => e.removeAttribute('data-cut')); // đọc màu viền, nền thật; Writer gọi cutShade sau khi chia trang
   markBoxes(ed);
   markTbClear(ed);
   // đoạn có tab đang nới rộng theo lề đối xứng của lần chia trang trước: trả bề rộng thật rồi mới đo tab (đo ở bề rộng nới thì dòng mục lục

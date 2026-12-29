@@ -1,6 +1,6 @@
 /* Đếm từ, ký tự, đoạn như Word: không tính dấu đoạn, số thứ tự tự động, phần tử dựng cho màn hình (khối chia trang, hàng tiêu đề lặp). */
 export interface TextCount { words: number; chars: number; charsSp: number; paras: number }
-const SKIP = '.pg-gap, .pg-ovl, .ln-layer, .obj-layer, sup.fnref, svg, style, .brk';
+const SKIP = '.pg-gap, .pg-ovl, .pg-und, .ln-layer, .obj-layer, sup.fnref, svg, style, .brk';
 const BLK = 'p, h1, h2, h3, h4, h5, h6, li, td, th, .toc-row, .biblio-h, .biblio-e, .wsh-tx';
 export function countText(roots: (HTMLElement | null | undefined)[], notes: string[]): TextCount {
   const t: TextCount = { words: 0, chars: 0, charsSp: 0, paras: 0 };

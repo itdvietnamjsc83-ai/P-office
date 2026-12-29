@@ -1,6 +1,7 @@
 /* Kiểm tra trợ năng như Word: danh sách từng đối tượng có vấn đề, bấm để tới đúng chỗ, sửa ngay trong ngăn.
    Lỗi: ảnh/hình thiếu văn bản thay thế, bảng nhiều hàng thiếu hàng tiêu đề. Cảnh báo: chữ khó đọc trên nền, đề mục nhảy cấp.
    data-deco="1": hình trang trí (Word: adec:decorative) – không cần mô tả. */
+import { bgOf as rawBg } from './shade-cut';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { parseColor, contrast } from './a11y-color';
@@ -12,7 +13,7 @@ const short = (s: string, n = 46) => { const t = s.replace(/[\u200b\u00a0]/g, ' 
 
 export const isHeaderRow = (r: HTMLTableRowElement | undefined) => !!r && (r.parentElement?.tagName === 'THEAD' || (r.cells.length > 0 && Array.from(r.cells).every((x) => x.tagName === 'TH' || x.dataset.hdr === '1')));
 const bgOf = (e: HTMLElement | null, stop: Element): [number, number, number] => {
-  for (let x = e; x; x = x.parentElement) { const c = parseColor(getComputedStyle(x).backgroundColor); if (c && c[3] > 0.5) return [c[0], c[1], c[2]]; if (x === stop) break; }
+  for (let x = e; x; x = x.parentElement) { const c = parseColor(rawBg(x as HTMLElement)); if (c && c[3] > 0.5) return [c[0], c[1], c[2]]; if (x === stop) break; }
   return [255, 255, 255];
 };
 export function checkA11y(ed: HTMLElement | null): A11yIssue[] {

@@ -1095,8 +1095,10 @@ class Builder {
     const c = this.c, lv = c.nums.get(p.numId!)?.[p.ilvl];
     const pt = (v?: string) => (v && /pt$/.test(v) ? parseFloat(v) : 0);
     const L = pt(p.css['margin-left']), F = pt(p.css['text-indent']);
-    const fs = c.normal.size || 11, ms = L + F;
-    const mw = !lv || lv.fmt === 'bullet' ? 0.45 * fs : Math.max(1, this.label(p.numId!, p.ilvl).length) * 0.5 * fs;
+    // bề rộng số tính theo cỡ chữ của chính số (cỡ riêng của số, cỡ chữ của đoạn), không theo cỡ Normal: "10." cỡ 14 trong tệp Normal cỡ 11
+    const fs = pt(p.css['--nmz']) || pt(p.css['font-size']) || c.normal.size || 11, ms = L + F;
+    const chW = (s: string) => { let w = 0; for (const x of s) w += /[.,;:\/ ]/.test(x) ? 0.25 : /[()\[\]-]/.test(x) ? 0.333 : /\p{Lu}/u.test(x) ? 0.68 : /[ijltrI]/.test(x) ? 0.3 : 0.5; return w; };
+    const mw = !lv || lv.fmt === 'bullet' ? 0.45 * fs : Math.max(0.25, chW(this.label(p.numId!, p.ilvl))) * fs;
     // số căn phải kết thúc tại vị trí dòng đầu (số nằm bên trái vị trí đó), căn giữa: nửa số mỗi bên
     const me = lv?.jc === 'right' ? ms : lv?.jc === 'center' ? ms + mw / 2 : ms + mw;
     if (lv?.jc) p.attrs['data-nj'] = lv.jc[0];
@@ -1114,7 +1116,8 @@ class Builder {
     p.css['margin-left'] = +(L - parent).toFixed(2) + 'pt';
     p.css['text-indent'] = +F.toFixed(2) + 'pt';
     p.css['--wt'] = +Math.max(0, T - ms).toFixed(2) + 'pt';
-    p.attrs['data-wi'] = '1';
+    // sau số là dấu cách: số rộng bao nhiêu cũng cách chữ đúng một dấu cách (không theo bề rộng tối thiểu ước lượng)
+    p.attrs['data-wi'] = lv?.suff === 'space' ? 's' : '1';
   }
   /** phần số của chính cấp ilvl (từ %n của cấp đó tới hết) trong nhãn */
   ownPart(numId: string, ilvl: number): string {
@@ -1324,6 +1327,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
     // dấu đoạn sau ngắt trang cuối đoạn nằm cùng dòng với dấu ngắt (trang cũ), không thành dòng trống ở đầu trang sau – mọi chế độ
     // tương thích, trừ tệp cũ bật w:splitPgBreakAndParaMark (đo PDF Word tệp compat 14)
     if (i > 0 && i === parts.length - 1 && !inner.trim() && !c.splitPg) return;
+    let hold = false; // đoạn chỉ neo hình nổi, không chữ
     if (inner.includes(ANC0)) {
       // đoạn chỉ chứa hình nổi: Word vẫn hiện một dòng trống → giữ dòng bằng <br>
       const rest = inner.replace(/\u0001[\s\S]*?\u0002/g, '');
@@ -1344,7 +1348,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       });
       if (lead.length) inner = lead.join('') + inner;
       inner = inner.replace(/[\u0001\u0002]/g, '');
-      if (!rest.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() && !/<(img|br|span class="(kobj|eq|chart|tabst|fld))/.test(rest)) inner += HOLD_BR;
+      if (!rest.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() && !/<(img|br|span class="(kobj|eq|chart|tabst|fld))/.test(rest)) { inner += HOLD_BR; hold = true; }
     }
     // đoạn chỉ có ảnh nội dòng, không chữ: Word lấy chiều cao dòng đúng bằng ảnh (không cộng phần lửng dưới đường cơ sở của phông) →
     // đặt ảnh sát đáy hộp dòng; để nguyên khi có chữ (Word: đáy ảnh ở đường cơ sở, phần lửng của chữ nằm dưới)
@@ -1367,7 +1371,8 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       if (keep.length) info.attrs['data-mrpr'] = keep.map(ser).join('').replace(/ xmlns:w="[^"]*"/g, '');
       // đoạn trống có dấu đoạn ẩn (w:vanish): Word không hiện, không chiếm dòng – vẫn đếm số danh sách (thường dùng để nhảy số đề mục)
       if (blank && kid(mark, 'vanish') && onOff(kid(mark, 'vanish')) !== false) info.cls.push('hid');
-      if (blank) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
+      // đoạn chỉ neo hình nổi, không chữ: dòng cũng cao theo dấu đoạn
+      if (blank || hold) { const mc = runCss(c, info.style, undefined, mark, base); if (mc['font-size']) info.css['font-size'] = mc['font-size']; if (mc['font-family']) info.css['font-family'] = mc['font-family']; }
     }
     // Đoạn có chữ mà dấu đoạn ẩn (w:vanish): Word nối liền với đoạn sau trên cùng dòng, theo định dạng của đoạn sau. Chữ được giữ lại,
     // gắn vào đầu đoạn kế tiếp kèm dấu span.hpm (mang w:pPr gốc) để khi lưu tách lại thành hai đoạn như tệp gốc.

@@ -257,6 +257,9 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed :is(p, li):not([data-lr]) :is(img, .kobj):is([style*="vertical-align:bottom"], [style*="vertical-align: bottom"]) { margin-bottom: max(0px, calc(1lh - var(--lhf, 1.15) * 1em)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * 1lh - var(--lN)); }
 .ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
+/* giãn dòng chính xác, chữ khác cỡ/phông với đoạn (layout.ts markLineRule): mọi dòng cao đúng số đã đặt như Word */
+.ed [data-lx] :is(span, b, i, u, s, a, em, strong, strike, del, ins, mark, font, sup, sub):not(.shape, .shape *, .textbox, .textbox *, .tabst, .pg-gap, .pg-gap *, [contenteditable="false"], [data-lx] [contenteditable="false"] *) { line-height: 0; }
+.ed [data-lx] .tabst { line-height: 1; }
 .ed.lsh-off :is(p, h1, h2, h3, h4, h5, h6, li) { top: 0 !important; }
 .tbl { border-collapse: collapse; width: 100%; margin: 6px 0; }
 .tbl td, .tbl th { border: 1px solid #000; padding: 3px 6px; text-align: left; vertical-align: top; }
@@ -1806,7 +1809,8 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
    dùng chung tên làm cả trang tài liệu thành lưới 10 cột, trang lệch khỏi thước (góp ý 1.0.2) */
 /* Bảng không viền mở từ Word hiện lưới mờ ngay như Word (Xem đường lưới bảng). Nét chấm mảnh vẽ ở lớp riêng (writer/grid-lines.ts), chỉ trên
    màn hình: không ghi vào tệp, không in, không chiếm chỗ nên hàng không cao thêm */
-.grid-lines { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; color: #000; fill: #000; }
+/* nằm TRÊN chữ (vùng soạn z-index 2): đoạn, ô có màu nền (kể cả nền trắng ghi trong tệp) không che mất vạch, như Word; chỗ có hình nổi thì grid-lines.ts tự chừa */
+.grid-lines { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 3; color: #000; fill: #000; }
 .pp-mode .grid-lines > g > path { display: none; } /* xem trước khi in: chỉ giữ phần viền đôi mảnh */
 @media print { .grid-lines { display: none; } }
 .pm-ico > svg { width: 32px; height: 32px; }
@@ -2459,7 +2463,9 @@ html[data-lang="en"] .body-ed [data-blk][contenteditable="false"]:hover::after {
 /* hàng bị ngắt qua trang: ô căn giữa/dưới căn trong phần trang trên (khối đệm đầu ô do chia trang tính) */
 .ed td[data-pgva], .ed th[data-pgva] { vertical-align: top !important; }
 /* lớp phủ bảng chạy qua trang (hàng tiêu đề lặp lại, che viền ở chỗ ngắt hàng) */
-.pg-ovl, .pg-ovl * { user-select: none; }
+.pg-ovl, .pg-ovl *, .pg-und { user-select: none; }
+.pg-und { position: absolute; left: 0; top: 0; width: 100%; height: 0; min-height: 0; pointer-events: none; z-index: -1; }
+.ed [data-cut][data-cut] { background-color: transparent !important; border-color: transparent !important; border-image: none !important; }
 .pg-ovl table.pg-hdr { border-collapse: collapse; }
 
 /* W27: kéo cạnh bảng/đường kẻ hàng, con trỏ "Di chuyển cột bảng" trên thước (như Word) */
@@ -2785,6 +2791,7 @@ html[data-ff='phone'] .rb-glyph, html[data-ff='tablet'] .rb-glyph { font-size: 1
    rộng tới điểm dừng tab (--wt) */
 .ed.ed :is(ul, ol)[data-num]:has(> li[data-wi]) { padding-left: 0; list-style: none; }
 .ed.ed :is(ul, ol) > li[data-wi]::before { position: static !important; display: inline-block; min-width: var(--wt, 0); text-indent: 0; margin-top: 0 !important; white-space: pre; vertical-align: baseline; }
+.ed.ed :is(ul, ol) > li[data-wi="s"]::before { min-width: 0; margin-right: .25em; }
 .ed.ed :is(ul, ol) > li[data-wi][data-nj]::before { display: inline-flex; width: 0; min-width: 0; margin-right: var(--wt, 0); }
 .ed.ed ul > li[data-wi]::before { content: var(--bu, "•"); color: var(--buc, currentColor); font-weight: normal; font-style: normal; text-decoration: none; }
 

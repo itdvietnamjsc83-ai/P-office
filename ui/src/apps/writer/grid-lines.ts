@@ -124,13 +124,22 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
       }
     });
     hs.push(...settle(H, tol));
+    // lớp vạch nằm trên chữ và màu nền đoạn: chừa chỗ hình nổi (ảnh, hộp chữ) để vạch không gạch ngang hình; hình nằm sau chữ thì vạch vẫn đi qua
+    const pics: Box[] = [];
+    if (hs.length) for (const e of Array.from(host.querySelectorAll<HTMLElement>('.ed :is(img, .shape, .textbox, .chart)'))) {
+      if (e.closest('[data-wrap="behind"]') || e.closest('.mp-wrap.mirrored') || e.parentElement?.closest('.shape')) continue;
+      const q = e.getBoundingClientRect(); if (!q.height || !q.width || q.bottom < y0 || q.top > y1) continue;
+      const solid = e.tagName === 'IMG' || !!e.querySelector('image, path[fill^="#"], path[fill^="url"], rect[fill^="#"]') || !/^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(e).backgroundColor);
+      if (solid) pics.push({ l: n(q.left), t: n(q.top), r: n(q.right), b: n(q.bottom) });
+    }
+    const clear = (s: Seg[], v: boolean, at: number) => { const cut = pics.filter((q) => (v ? at > q.l && at < q.r : at > q.t && at < q.b)).map((q): Seg => (v ? [q.t, q.b] : [q.l, q.r])); return cut.length ? minus(s, union(cut)) : s; };
     const ox = n(hb.left), oy = n(hb.top); let d = '';
     // tọa độ theo góc vùng cuộn, tính bằng điểm ảnh màn hình; cộng chỗ cuộn hiện tại
     const sx = host.scrollLeft, sy = host.scrollTop, px = Math.round(sx * u), py = Math.round(sy * u);
     // nét đứt một chấm, một hở; bắt đầu ở tọa độ chẵn để các đoạn nối nhau không lệch nhịp
     const ev = (v: number) => v + (v & 1);
-    for (const [y, l] of hs) for (const [a, b] of l) d += `M${ev(a - ox + px)} ${y - oy + py + 0.5}H${b - ox + px + 1}`;
-    for (const [x, l] of settle(V, tol)) for (const [a, b] of l) d += `M${x - ox + px + 0.5} ${ev(a - oy + py)}V${b - oy + py + 1}`;
+    for (const [y, l] of hs) for (const [a, b] of clear(l, false, y)) d += `M${ev(a - ox + px)} ${y - oy + py + 0.5}H${b - ox + px + 1}`;
+    for (const [x, l] of settle(V, tol)) for (const [a, b] of clear(l, true, x)) d += `M${x - ox + px + 0.5} ${ev(a - oy + py)}V${b - oy + py + 1}`;
     const ink = new Map<string, string>(), gap = new Map<string, string>(), add = (m: Map<string, string>, c: string, p: string) => m.set(c, (m.get(c) ?? '') + p);
     for (const w of twin) for (const [a, b] of minus([[w.a, w.b]], union((w.v ? wide.V : wide.H).get(w.at) ?? []))) { // cạnh có nét liền dày hơn của ô bên cạnh thì nét đó thắng
       const c = w.v ? w.at - ox + px + 0.5 : w.at - oy + py + 0.5, o = w.v ? py - oy : px - ox;
