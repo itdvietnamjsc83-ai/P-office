@@ -4,11 +4,10 @@ name: Đóng gói ứng dụng di động
 # Chỉ chạy khi tạo nhãn mobile-v…, đẩy commit có ghi [build-mobile], hoặc bấm "Run workflow" – theo yêu cầu: dựng bản di động riêng, khi được yêu cầu.
 # Gói Android tải lên GitHub Release nhãn mobile-v<số bản>-chay-thu (bản phát hành trước – pre-release).
 #
-# Khóa ký Android (nên tạo một lần, giữ cố định để cài bản mới đè bản cũ):
+# Khóa ký Android (tạo một lần 29/12/2026, giữ cố định để cài bản mới đè bản cũ):
 #   ANDROID_KEYSTORE_B64   – tệp .jks mã hóa base64
 #   ANDROID_KEYSTORE_PASS  – mật khẩu kho khóa và khóa
-#   ANDROID_KEY_ALIAS      – tên khóa
-# Chưa có thì quy trình tự tạo khóa tạm cho lần dựng đó (cài thử được, nhưng bản sau phải gỡ bản cũ trước khi cài).
+# Thiếu hoặc sai khóa thì dừng, không dựng bằng khóa khác. Thử khóa mà không dựng: commit ghi [check-key].
 #
 # iOS: cần tài khoản Apple Developer. Chưa có (thiếu APPLE_DEVELOPMENT_TEAM) thì chỉ biên dịch kiểm tra, không ra gói.
 
