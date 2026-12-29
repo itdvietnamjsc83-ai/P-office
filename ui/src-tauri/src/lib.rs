@@ -115,15 +115,32 @@ fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
     std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Nội dung tệp giao diện gửi sang. Máy tính, iOS: nhị phân. Android: WebView không cho đọc thân yêu cầu nên Tauri gửi bằng JSON,
+/// nhị phân thành dãy số; giao diện gửi `{ b64 }` cho gọn, dãy số vẫn nhận (khi máy tính phải lùi về cách gửi đó).
+fn body_bytes(body: &tauri::ipc::InvokeBody) -> Option<std::borrow::Cow<'_, [u8]>> {
+    use base64::Engine;
+    use serde_json::Value;
+    match body {
+        tauri::ipc::InvokeBody::Raw(d) => Some(d.as_slice().into()),
+        tauri::ipc::InvokeBody::Json(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .map(Into::into),
+        tauri::ipc::InvokeBody::Json(v) => {
+            base64::engine::general_purpose::STANDARD.decode(v.get("b64")?.as_str()?).ok().map(Into::into)
+        }
+    }
+}
+
 /// Ghi tệp: thân lời gọi là dữ liệu nhị phân, đường dẫn nằm ở tiêu đề `x-path` (mã hóa phần trăm vì có tiếng Việt).
 #[tauri::command]
 fn write_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     if !license::can_write(&app) {
         return Err(license::DENIED.into());
     }
-    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
-        return Err("Thiếu dữ liệu tệp".into());
-    };
+    let data = body_bytes(request.body()).ok_or("Thiếu dữ liệu tệp")?;
+    let data: &[u8] = &data;
     let enc = request
         .headers()
         .get("x-path")
@@ -640,6 +657,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn body() {
+        use tauri::ipc::InvokeBody::{Json, Raw};
+        assert_eq!(body_bytes(&Raw(vec![80, 75])).unwrap().as_ref(), [80, 75]);
+        assert_eq!(body_bytes(&Json(serde_json::json!([80, 75, 0, 255]))).unwrap().as_ref(), [80, 75, 0, 255]);
+        assert_eq!(body_bytes(&Json(serde_json::json!({ "b64": "UEsA/w==" }))).unwrap().as_ref(), [80, 75, 0, 255]);
+        assert!(body_bytes(&Json(serde_json::json!([256]))).is_none());
+        assert!(body_bytes(&Json(serde_json::json!({}))).is_none());
+    }
     #[test]
     fn decode() {
         assert_eq!(percent_decode("%2Fhome%2Fd%C5%A9ng%2FB%C3%A1o%20c%C3%A1o.docx"), "/home/dũng/Báo cáo.docx");
