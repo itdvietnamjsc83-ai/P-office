@@ -1,3 +1,4 @@
+import { bgOf } from './shade-cut';
 import { useMemo } from 'react';
 import { ColorField } from '../../shell/colors';
 import { WIDTHS } from './borders';
@@ -221,7 +222,7 @@ export function ObjBorderPane({ c, s, set }: { c: ObjCtx; s: ObjState; set: (s: 
   );
 }
 export function ObjShadePane({ c, s, set }: { c: ObjCtx; s: ObjState; set: (s: ObjState) => void }) {
-  const now = useMemo(() => { const l = (s.scope === 'para' ? c.paras : cellsOf(c, s.scope)).map((e) => getComputedStyle(e).backgroundColor); return l.length && l.every((x) => x === l[0]) && l[0] !== 'rgba(0, 0, 0, 0)' ? hexOf(l[0]) : ''; }, [c, s.scope]);
+  const now = useMemo(() => { const l = (s.scope === 'para' ? c.paras : cellsOf(c, s.scope)).map(bgOf); return l.length && l.every((x) => x === l[0]) && l[0] !== 'rgba(0, 0, 0, 0)' ? hexOf(l[0]) : ''; }, [c, s.scope]);
   const v = s.fill ?? now;
   return (
     <div className="ob-shade">

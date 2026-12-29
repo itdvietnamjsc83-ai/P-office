@@ -61,9 +61,13 @@ const shd80 = (v: number) => { const f = v & 31, b = (v >> 5) & 31, p = (v >> 10
 const shd10 = (d: Uint8Array, o: number) => { const dv = new DataView(d.buffer, d.byteOffset + o, 10); return shdXml(cref(dv.getUint32(0, true)), cref(dv.getUint32(4, true)), dv.getUint16(8, true)); };
 
 /* ---------- thuộc tính ký tự / đoạn → XML ---------- */
-function rPrXml(sp: Sprm[], fonts: string[], st?: Map<number, string>): string {
+/** Các thuộc tính bật/tắt: mã sprm → tên. 0x81 = NGƯỢC với kiểu (kiểu đang nghiêng thì thành không nghiêng), không phải luôn bật */
+const TOGS: Record<number, string> = { 0x0835: 'b', 0x0836: 'i', 0x0837: 'strike', 0x0838: 'outline', 0x0839: 'shadow', 0x083a: 'smallCaps', 0x083b: 'caps', 0x083c: 'vanish', 0x0854: 'emboss', 0x0858: 'imprint' };
+/** onIn(k, istdChar): thuộc tính k có đang bật theo kiểu đoạn (và kiểu ký tự istdChar của khúc chữ) không */
+function rPrXml(sp: Sprm[], fonts: string[], st?: Map<number, string>, onIn?: (k: string, istdChar: number) => boolean): string {
   const o: Record<string, string> = {};
-  const tog = (k: string, v: number) => { if (v === 0) o[k] = `<w:${k} w:val="0"/>`; else if (v === 1 || v === 0x81) o[k] = `<w:${k}/>`; else if (v === 0x80) delete o[k]; };
+  const tog = (k: string, v: number) => { if (v === 0) o[k] = `<w:${k} w:val="0"/>`; else if (v === 1 || (v === 0x81 && !onIn?.(k, cIstd))) o[k] = `<w:${k}/>`; else if (v === 0x81) o[k] = `<w:${k} w:val="0"/>`; else if (v === 0x80) delete o[k]; };
+  let cIstd = -1; for (const s of sp) if (s.op === 0x4a30) cIstd = u16s(s);
   let fA = '', fE = '', fO = '';
   for (const s of sp) {
     switch (s.op) {
@@ -80,10 +84,10 @@ function rPrXml(sp: Sprm[], fonts: string[], st?: Map<number, string>): string {
       case 0x2a3e: o.u = s.d[0] ? `<w:u w:val="${UL[s.d[0]] ?? 'single'}"/>` : '<w:u w:val="none"/>'; break;
       case 0x4a43: o.sz = `<w:sz w:val="${u16s(s)}"/>`; break;
       case 0x4a61: o.szCs = `<w:szCs w:val="${u16s(s)}"/>`; break;
-      case 0x2a48: o.vertAlign = s.d[0] === 1 ? '<w:vertAlign w:val="superscript"/>' : s.d[0] === 2 ? '<w:vertAlign w:val="subscript"/>' : ''; break;
+      case 0x2a48: o.vertAlign = s.d[0] === 1 ? '<w:vertAlign w:val="superscript"/>' : s.d[0] === 2 ? '<w:vertAlign w:val="subscript"/>' : '<w:vertAlign w:val="baseline"/>'; break;
       case 0x2a42: if (!o.colorCv) o.color = `<w:color w:val="${s.d[0] && s.d[0] < ICO.length ? ICO[s.d[0]] : 'auto'}"/>`; break;
       case 0x6870: { const c = cref(s.dv.getUint32(0, true)); o.color = `<w:color w:val="${c || 'auto'}"/>`; o.colorCv = '1'; break; }
-      case 0x2a0c: o.highlight = s.d[0] && s.d[0] < HL.length ? `<w:highlight w:val="${HL[s.d[0]]}"/>` : ''; break;
+      case 0x2a0c: o.highlight = s.d[0] && s.d[0] < HL.length ? `<w:highlight w:val="${HL[s.d[0]]}"/>` : '<w:highlight w:val="none"/>'; break;
       case 0x4a4f: fA = fonts[u16s(s)] ?? ''; break;
       case 0x4a50: fE = fonts[u16s(s)] ?? ''; break;
       case 0x4a51: fO = fonts[u16s(s)] ?? ''; break;
@@ -109,12 +113,14 @@ function rPrXml(sp: Sprm[], fonts: string[], st?: Map<number, string>): string {
 }
 const LANG: Record<number, string> = { 0x042a: 'vi-VN', 0x0409: 'en-US', 0x0809: 'en-GB', 0x0804: 'zh-CN', 0x0411: 'ja-JP', 0x040c: 'fr-FR' };
 
+type Story = 'main' | 'note' | 'hdr' | 'box';
 type Pap = { istd: number; inTable: boolean; ttp: boolean; itap: number; ilfo: number; ilvl: number; xml: string; sp: Sprm[] };
 function papOf(istd: number, sp: Sprm[], styles: Map<number, string>): Pap {
   const p: Pap = { istd, inTable: false, ttp: false, itap: 0, ilfo: 0, ilvl: 0, xml: '', sp };
   const o: Record<string, string> = {};
   let left: number | undefined, right: number | undefined, first: number | undefined, before: number | undefined, after: number | undefined, line: string | undefined;
-  let beforeAuto = false, afterAuto = false;
+  let beforeAuto: boolean | undefined, afterAuto: boolean | undefined; // undefined = không đặt (theo kiểu); false = tắt khoảng cách Tự động của kiểu
+  const fr: Record<string, number> = {};
   const tabs: string[] = []; const bdr: Record<string, string> = {};
   for (const s of sp) {
     switch (s.op) {
@@ -141,20 +147,29 @@ function papOf(istd: number, sp: Sprm[], styles: Map<number, string>): Pap {
       case 0xa414: after = u16s(s); break;
       case 0x245b: beforeAuto = !!s.d[0]; break;
       case 0x245c: afterAuto = !!s.d[0]; break;
-      case 0x246d: o.contextualSpacing = s.d[0] ? '<w:contextualSpacing/>' : ''; break;
-      case 0x2640: if (s.d[0] < 9) o.outlineLvl = `<w:outlineLvl w:val="${s.d[0]}"/>`; break;
+      case 0x246d: o.contextualSpacing = s.d[0] ? '<w:contextualSpacing/>' : '<w:contextualSpacing w:val="0"/>'; break;
+      case 0x2640: if (s.d[0] <= 9) o.outlineLvl = `<w:outlineLvl w:val="${s.d[0]}"/>`; break;
+      case 0x8418: fr.x = s16(s); break; // khung (số trang, chữ hoa đầu đoạn)
+      case 0x8419: fr.y = s16(s); break;
+      case 0x841a: fr.w = s16(s); break;
+      case 0x261b: fr.pc = s.d[0]; break;
+      case 0x2423: fr.wr = s.d[0]; break;
+      case 0x442b: fr.h = u16s(s); break;
+      case 0x442c: fr.dcs = u16s(s); break;
+      case 0x842e: fr.vs = s16(s); break;
+      case 0x842f: fr.hs = s16(s); break;
       case 0x442d: o.shd = shd80(u16s(s)); break;
       case 0xc64d: o.shd = shd10(s.d, 0); break;
-      case 0x6424: bdr.top = brcXml('top', s.d, 0, false); break;
-      case 0x6425: bdr.left = brcXml('left', s.d, 0, false); break;
-      case 0x6426: bdr.bottom = brcXml('bottom', s.d, 0, false); break;
-      case 0x6427: bdr.right = brcXml('right', s.d, 0, false); break;
-      case 0x6428: bdr.between = brcXml('between', s.d, 0, false); break;
-      case 0xc64e: bdr.top = brcXml('top', s.d, 0, true); break;
-      case 0xc64f: bdr.left = brcXml('left', s.d, 0, true); break;
-      case 0xc650: bdr.bottom = brcXml('bottom', s.d, 0, true); break;
-      case 0xc651: bdr.right = brcXml('right', s.d, 0, true); break;
-      case 0xc652: bdr.between = brcXml('between', s.d, 0, true); break;
+      case 0x6424: bdr.top = brcXml('top', s.d, 0, false) || '<w:top w:val="nil"/>'; break;
+      case 0x6425: bdr.left = brcXml('left', s.d, 0, false) || '<w:left w:val="nil"/>'; break;
+      case 0x6426: bdr.bottom = brcXml('bottom', s.d, 0, false) || '<w:bottom w:val="nil"/>'; break;
+      case 0x6427: bdr.right = brcXml('right', s.d, 0, false) || '<w:right w:val="nil"/>'; break;
+      case 0x6428: bdr.between = brcXml('between', s.d, 0, false) || '<w:between w:val="nil"/>'; break;
+      case 0xc64e: bdr.top = brcXml('top', s.d, 0, true) || '<w:top w:val="nil"/>'; break;
+      case 0xc64f: bdr.left = brcXml('left', s.d, 0, true) || '<w:left w:val="nil"/>'; break;
+      case 0xc650: bdr.bottom = brcXml('bottom', s.d, 0, true) || '<w:bottom w:val="nil"/>'; break;
+      case 0xc651: bdr.right = brcXml('right', s.d, 0, true) || '<w:right w:val="nil"/>'; break;
+      case 0xc652: bdr.between = brcXml('between', s.d, 0, true) || '<w:between w:val="nil"/>'; break;
       case 0xc60d: case 0xc615: {
         const d = s.d; let q = 0;
         const nDel = d[q++]; for (let i = 0; i < nDel; i++) { const x = new DataView(d.buffer, d.byteOffset + q + i * 2, 2).getInt16(0, true); tabs.push(`<w:tab w:val="clear" w:pos="${x}"/>`); }
@@ -168,20 +183,25 @@ function papOf(istd: number, sp: Sprm[], styles: Map<number, string>): Pap {
   }
   if (styles.has(p.istd)) o.pStyle = `<w:pStyle w:val="${styles.get(p.istd)}"/>`;
   const ind = left !== undefined || right !== undefined || first !== undefined ? `<w:ind${left !== undefined ? ` w:left="${left}"` : ''}${right !== undefined ? ` w:right="${right}"` : ''}${first !== undefined ? (first < 0 ? ` w:hanging="${-first}"` : ` w:firstLine="${first}"`) : ''}/>` : '';
-  const spc = before !== undefined || after !== undefined || line || beforeAuto || afterAuto ? `<w:spacing${before !== undefined ? ` w:before="${before}"` : ''}${beforeAuto ? ' w:beforeAutospacing="1"' : ''}${after !== undefined ? ` w:after="${after}"` : ''}${afterAuto ? ' w:afterAutospacing="1"' : ''}${line ? ' ' + line : ''}/>` : '';
+  const spc = before !== undefined || after !== undefined || line || beforeAuto !== undefined || afterAuto !== undefined ? `<w:spacing${before !== undefined ? ` w:before="${before}"` : ''}${beforeAuto !== undefined ? ` w:beforeAutospacing="${beforeAuto ? 1 : 0}"` : ''}${after !== undefined ? ` w:after="${after}"` : ''}${afterAuto !== undefined ? ` w:afterAutospacing="${afterAuto ? 1 : 0}"` : ''}${line ? ' ' + line : ''}/>` : '';
   const pb = Object.keys(bdr).length ? `<w:pBdr>${['top', 'left', 'bottom', 'right', 'between'].map((k) => bdr[k] ?? '').join('')}</w:pBdr>` : '';
-  p.xml = (o.pStyle ?? '') + (o.keepNext ?? '') + (o.keepLines ?? '') + (o.pageBreakBefore ?? '') + (o.widowControl ?? '') + '%NUM%' + pb + (o.shd ?? '') + (tabs.length ? `<w:tabs>${tabs.join('')}</w:tabs>` : '') + spc + ind + (o.contextualSpacing ?? '') + (o.jc ?? '') + (o.outlineLvl ?? '');
+  let frame = '';
+  if (fr.x || fr.y || (fr.w ?? 0) > 0 || fr.wr || fr.dcs) {
+    const pc = fr.pc ?? 0, dc = (fr.dcs ?? 0) & 7, ax = (v: string, val: number | undefined, al: Record<number, string>) => (val === undefined ? '' : al[val] ? ` w:${v}Align="${al[val]}"` : ` w:${v}="${val}"`);
+    frame = `<w:framePr${dc ? ` w:dropCap="${dc === 2 ? 'margin' : 'drop'}" w:lines="${((fr.dcs ?? 0) >> 3) & 31 || 1}"` : ''}${fr.w ? ` w:w="${fr.w}"` : ''}${fr.h ? ` w:h="${fr.h & 0x7fff}" w:hRule="${fr.h & 0x8000 ? 'atLeast' : 'exact'}"` : ''}${fr.vs ? ` w:vSpace="${fr.vs}"` : ''}${fr.hs ? ` w:hSpace="${fr.hs}"` : ''} w:wrap="${['auto', 'notBeside', 'around', 'none', 'tight', 'through'][fr.wr ?? 0] ?? 'auto'}" w:vAnchor="${['margin', 'page', 'text'][(pc >> 4) & 3] ?? 'text'}" w:hAnchor="${['text', 'margin', 'page'][(pc >> 6) & 3] ?? 'text'}"${ax('x', fr.x, { [-4]: 'center', [-8]: 'right', [-12]: 'inside', [-16]: 'outside' })}${ax('y', fr.y, { [-4]: 'top', [-8]: 'center', [-12]: 'bottom', [-16]: 'inside', [-20]: 'outside' })}/>`;
+  }
+  p.xml = (o.pStyle ?? '') + (o.keepNext ?? '') + (o.keepLines ?? '') + (o.pageBreakBefore ?? '') + frame + (o.widowControl ?? '') + '%NUM%' + pb + (o.shd ?? '') + (tabs.length ? `<w:tabs>${tabs.join('')}</w:tabs>` : '') + spc + ind + (o.contextualSpacing ?? '') + (o.jc ?? '') + (o.outlineLvl ?? '');
   return p;
 }
 
 /* ---------- bảng ---------- */
-type Tap = { cols: number[]; tc: { merge: number; vmerge: number; valign: number; w: number; brc: string[] }[]; shd: string[]; borders: string; jc: string; left: number; height: number; header: boolean; cantSplit: boolean; width: string; gap: number };
+type Tap = { cols: number[]; tc: { merge: number; vmerge: number; valign: number; w: number; brc: string[] }[]; shd: string[]; borders: string; jc: string; left: number; height: number; header: boolean; cantSplit: boolean; width: string; gap: number; pad: (number | undefined)[]; cpad: Map<number, (number | undefined)[]> };
 function tapOf(sp: Sprm[]): Tap {
-  const t: Tap = { cols: [], tc: [], shd: [], borders: '', jc: '', left: 0, height: 0, header: false, cantSplit: false, width: '', gap: 0 };
+  const t: Tap = { cols: [], tc: [], shd: [], borders: '', jc: '', left: 0, height: 0, header: false, cantSplit: false, width: '', gap: -1, pad: [], cpad: new Map() };
   for (const s of sp) {
     switch (s.op) {
       case 0xd608: {
-        const d = s.d; const n = d[0]; const dv = s.dv;
+        const d = s.d; const n = d[0]; const dv = s.dv; t.cols = []; t.tc = [];
         for (let i = 0; i <= n; i++) t.cols.push(dv.getInt16(1 + i * 2, true));
         let q = 1 + (n + 1) * 2;
         for (let i = 0; i < n; i++) {
@@ -203,6 +223,12 @@ function tapOf(sp: Sprm[]): Tap {
       case 0x9407: t.height = s16(s); break;
       case 0x3404: t.header = !!s.d[0]; break;
       case 0x3403: case 0x3644: t.cantSplit = !!s.d[0]; break;
+      // lề ô: chung của bảng (d634), riêng từng ô (d632): ô đầu, ô cuối+1, cạnh (1 trên, 2 trái, 4 dưới, 8 phải), đơn vị, độ rộng
+      case 0xd634: case 0xd632: {
+        const a = s.d[0], b = s.d[1], m = s.d[2], w = s.d[3] === 3 ? u16s(s, 4) : s.d[3] === 0 ? undefined : 0;
+        for (let i = a; i < (s.op === 0xd634 ? a + 1 : b); i++) { const x = s.op === 0xd634 ? t.pad : t.cpad.get(i) ?? t.cpad.set(i, []).get(i)!; for (let k = 0; k < 4; k++) if (m & (1 << k)) x[k] = w; }
+        break;
+      }
       case 0xf614: { const fts = s.d[0], w = s.dv.getInt16(1, true); if (fts === 3) t.width = `<w:tblW w:w="${w}" w:type="dxa"/>`; else if (fts === 2) t.width = `<w:tblW w:w="${w}" w:type="pct"/>`; break; }
       case 0xd620: { // sprmTSetBrc80: itcFirst, itcLim, bordersToApply, brc80
         const a = s.d[0], b = s.d[1], m = s.d[2];
@@ -270,7 +296,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   const data = cfb.read('Data');
   const tdv = new DataView(tbl.buffer, tbl.byteOffset, tbl.byteLength);
   const lw = (i: number) => dv.getInt32(64 + i * 4, true);
-  const ccpText = lw(3), ccpFtn = lw(4), ccpHdd = lw(5), ccpAtn = lw(7), ccpEdn = lw(8), ccpTxbx = lw(9);
+  const ccpText = lw(3), ccpFtn = lw(4), ccpHdd = lw(5), ccpAtn = lw(7), ccpEdn = lw(8);
   const fcl = (i: number): [number, number] => { const o = 154 + i * 8; return o + 8 <= wd.length && i < dv.getUint16(152, true) ? [dv.getUint32(o, true), dv.getUint32(o + 4, true)] : [0, 0]; };
   const tslice = ([fc, lcb]: [number, number]) => (lcb && fc + lcb <= tbl.length ? tbl.subarray(fc, fc + lcb) : undefined);
   /** PLC: n+1 CP rồi n phần tử cỡ cb */
@@ -363,6 +389,15 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     return { ilfo: r.ilfo ?? b.ilfo, ilvl: r.ilvl ?? b.ilvl };
   };
   const stylesXml: string[] = [];
+  /** thuộc tính bật/tắt của từng kiểu (theo chuỗi kiểu gốc): istd → tên → bật; cần cho giá trị 0x81 "ngược với kiểu" */
+  const styleTogRaw = new Map<number, { base: number; g: Map<string, number> }>();
+  const styleTog = (istd: number, k: string, depth = 0): boolean => {
+    const r = styleTogRaw.get(istd); if (!r || depth > 20) return false;
+    const v = r.g.get(k), b = () => r.base !== 0xfff && r.base !== istd && styleTog(r.base, k, depth + 1);
+    return v === undefined || v === 0x80 ? b() : v === 0x81 ? !b() : v === 1;
+  };
+  /** khúc chữ trong đoạn kiểu istd: kiểu đoạn và kiểu ký tự cùng bật thì Word triệt tiêu */
+  const togIn = (istd: number) => (k: string, istdChar: number) => styleTog(istd, k) !== (istdChar >= 0 && styleTog(istdChar, k));
   let defFonts: number[] = [0, 0, 0];
   {
     const b = tslice(fcl(1));
@@ -384,6 +419,8 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
         else if (stk === 2) st.chpx = upx[0];
         else if (stk === 3) { st.tapx = upx[0]; st.papx = upx[1]?.subarray(2); st.chpx = upx[2]; }
         stds.push(st);
+        if (st.chpx && (stk === 1 || stk === 2)) styleTogRaw.set(istd, { base, g: new Map(parseGrpprl(st.chpx).filter((x) => TOGS[x.op]).map((x) => [TOGS[x.op], x.d[0]])) });
+        else if (stk === 1 || stk === 2) styleTogRaw.set(istd, { base, g: new Map() });
         if (stk === 1) { const g = st.papx ? parseGrpprl(st.papx) : []; const f = g.find((x) => x.op === 0x460b), l = g.find((x) => x.op === 0x260a); styleNumRaw.set(istd, { base, ilfo: f ? s16(f) : undefined, ilvl: l ? l.d[0] : undefined }); }
       }
       const BUILTIN: Record<number, [string, string]> = { 0: ['Normal', 'Normal'], 65: ['DefaultParagraphFont', 'Default Paragraph Font'], 105: ['TableNormal', 'Normal Table'], 107: ['NoList', 'No List'], 15: ['Caption', 'caption'], 62: ['Title', 'Title'], 74: ['Subtitle', 'Subtitle'], 29: ['FootnoteText', 'footnote text'], 38: ['FootnoteReference', 'footnote reference'], 31: ['Header', 'header'], 32: ['Footer', 'footer'], 47: ['ListBullet', 'List Bullet'], 49: ['ListNumber', 'List Number'], 85: ['Hyperlink', 'Hyperlink'], 153: ['TableGrid', 'Table Grid'], 179: ['ListParagraph', 'List Paragraph'] };
@@ -408,7 +445,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
         let numXml = '';
         if (pp) { const hasL = pp.sp.some((x) => x.op === 0x260a), hasF = pp.sp.some((x) => x.op === 0x460b); if (hasL || hasF) { const r = styleNum(s.istd); numXml = `<w:numPr><w:ilvl w:val="${r.ilvl}"/><w:numId w:val="${Math.max(0, r.ilfo)}"/></w:numPr>`; } }
         const pPr = pp ? pp.xml.replace('%NUM%', numXml) : '';
-        const rPr = s.chpx ? rPrXml(parseGrpprl(s.chpx), fonts, charStyleIds) : '';
+        const rPr = s.chpx ? rPrXml(parseGrpprl(s.chpx), fonts, charStyleIds, s.base !== 0xfff && s.base !== s.istd ? (k) => styleTog(s.base, k) : undefined) : '';
         stylesXml.push(`<w:style w:type="${type}"${s.istd === 0 || (s.sti === 65 && s.stk === 2) || (s.sti === 105 && s.stk === 3) ? ' w:default="1"' : ''}${s.sti === 0xffe ? ' w:customStyle="1"' : ''} w:styleId="${esc(id)}"><w:name w:val="${esc(nm)}"/>${baseId ? `<w:basedOn w:val="${esc(baseId)}"/>` : ''}${nextId ? `<w:next w:val="${esc(nextId)}"/>` : ''}<w:qFormat/>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}</w:style>`);
       }
     }
@@ -416,6 +453,21 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
 
   // ---------- danh sách (LST/LFO) ----------
   const absXml: string[] = [], numXml: string[] = [];
+  /** Một cấp (LVL) ở vị trí p của luồng b → w:lvl và vị trí kết thúc */
+  const lvlXml = (b: Uint8Array, v: DataView, p: number, k: number, styIdx?: number): { end: number; xml: string } => {
+      const start = v.getInt32(p, true), nfc = b[p + 4], fl = b[p + 5], follow = b[p + 15];
+      const cbC = b[p + 24], cbP = b[p + 25];
+      const lvlNoRestart = !!(fl & 8), legal = !!(fl & 4), jc = fl & 3;
+      let q = p + 28;
+      const gp = parseGrpprl(b.subarray(q, q + cbP)); q += cbP;
+      const gc = parseGrpprl(b.subarray(q, q + cbC)); q += cbC;
+      const cch = v.getUint16(q, true); q += 2; let t = ''; for (let i = 0; i < cch; i++) { const c = v.getUint16(q + i * 2, true); t += c < 9 ? '%' + (c + 1) : String.fromCharCode(c); } q += cch * 2;
+      const pp = papOf(0, gp, new Map()).xml.replace('%NUM%', '').replace(/<w:pStyle[^>]*\/>/, '');
+      const rp = rPrXml(gc, fonts);
+      const fmt = NFC[nfc] ?? 'decimal';
+      const pst = styIdx !== undefined && styIdx !== 0xfff ? styleIds.get(styIdx) : undefined;
+      return { end: q, xml: `<w:lvl w:ilvl="${k}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/>${lvlNoRestart ? '<w:lvlRestart w:val="0"/>' : ''}${pst ? `<w:pStyle w:val="${esc(pst)}"/>` : ''}${legal ? '<w:isLgl/>' : ''}<w:suff w:val="${['tab', 'space', 'nothing'][follow] ?? 'tab'}"/><w:lvlText w:val="${esc(t)}"/><w:lvlJc w:val="${['left', 'center', 'right'][jc] ?? 'left'}"/>${pp ? `<w:pPr>${pp}</w:pPr>` : ''}${rp ? `<w:rPr>${rp}</w:rPr>` : ''}</w:lvl>` };
+  };
   {
     // các LVL nằm ngay sau mảng LSTF trong luồng bảng (ngoài lcb của PlfLst)
     const [fcLst, lcbLst] = fcl(73);
@@ -429,19 +481,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
       lst.forEach((L, li) => {
         const lv: string[] = [];
         for (let k = 0; k < (L.simple ? 1 : 9) && p + 28 <= b.length; k++) {
-          const start = v.getInt32(p, true), nfc = b[p + 4], fl = b[p + 5], follow = b[p + 15];
-          const cbC = b[p + 24], cbP = b[p + 25];
-          const lvlNoRestart = !!(fl & 8), legal = !!(fl & 4), jc = fl & 3;
-          let q = p + 28;
-          const gp = parseGrpprl(b.subarray(q, q + cbP)); q += cbP;
-          const gc = parseGrpprl(b.subarray(q, q + cbC)); q += cbC;
-          const cch = v.getUint16(q, true); q += 2; let t = ''; for (let i = 0; i < cch; i++) { const c = v.getUint16(q + i * 2, true); t += c < 9 ? '%' + (c + 1) : String.fromCharCode(c); } q += cch * 2;
-          p = q;
-          const pp = papOf(0, gp, new Map()).xml.replace('%NUM%', '').replace(/<w:pStyle[^>]*\/>/, '');
-          const rp = rPrXml(gc, fonts);
-          const fmt = NFC[nfc] ?? 'decimal';
-          const pst = L.styles[k] !== 0xfff ? styleIds.get(L.styles[k]) : undefined;
-          lv.push(`<w:lvl w:ilvl="${k}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/>${lvlNoRestart ? '<w:lvlRestart w:val="0"/>' : ''}${pst ? `<w:pStyle w:val="${esc(pst)}"/>` : ''}${legal ? '<w:isLgl/>' : ''}<w:suff w:val="${['tab', 'space', 'nothing'][follow] ?? 'tab'}"/><w:lvlText w:val="${esc(t)}"/><w:lvlJc w:val="${['left', 'center', 'right'][jc] ?? 'left'}"/>${pp ? `<w:pPr>${pp}</w:pPr>` : ''}${rp ? `<w:rPr>${rp}</w:rPr>` : ''}</w:lvl>`);
+          const l = lvlXml(b, v, p, k, L.styles[k]); lv.push(l.xml); p = l.end;
         }
         absXml.push(`<w:abstractNum w:abstractNumId="${li}"><w:multiLevelType w:val="${L.simple ? 'singleLevel' : 'multilevel'}"/>${lv.join('')}</w:abstractNum>`);
         lsids.set(L.lsid, li);
@@ -451,7 +491,19 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     if (f && f.length >= 4) {
       const v = new DataView(f.buffer, f.byteOffset, f.byteLength);
       const n = v.getUint32(0, true);
-      for (let i = 0; i < n && 4 + i * 16 + 16 <= f.length; i++) { const lsid = v.getInt32(4 + i * 16, true); const a = lsids.get(lsid); if (a !== undefined) numXml.push(`<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${a}"/></w:num>`); }
+      // sau mảng LFO là phần ghi đè của từng LFO (Đánh số lại từ đầu, đổi định dạng một cấp): cp (4 byte) rồi các LFOLVL
+      let q = 4 + n * 16;
+      for (let i = 0; i < n && 4 + i * 16 + 16 <= f.length; i++) {
+        const lsid = v.getInt32(4 + i * 16, true), a = lsids.get(lsid), nOv = f[4 + i * 16 + 12]; let ov = '';
+        q += 4;
+        for (let j = 0; j < nOv && q + 8 <= f.length; j++) {
+          const st = v.getInt32(q, true), fl = v.getUint32(q + 4, true), k = fl & 15; q += 8; let x = fl & 16 ? `<w:startOverride w:val="${st}"/>` : '';
+          if (fl & 32) { if (q + 28 > f.length) break; const l = lvlXml(f, v, q, k); q = l.end; x += l.xml; }
+          if (x) ov += `<w:lvlOverride w:ilvl="${k}">${x}</w:lvlOverride>`;
+        }
+        // giữ chỗ cho LFO hỏng để số thứ tự (numId = vị trí LFO) không trượt
+        numXml.push(a === undefined ? '' : `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${a}"/>${ov}</w:num>`);
+      }
     }
   }
 
@@ -482,13 +534,28 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     const cx = Math.round(((dxa - cl - cr) * mx) / 1000 * 635), cy = Math.round(((dya - ct - cbt) * my) / 1000 * 635);
     return imgXml(blip, Math.max(cx, 6350), Math.max(cy, 6350));
   };
-  // ảnh nổi: PlcSpaMom (CP → FSPA) + OfficeArt trong luồng bảng
-  const spa = plc(tslice(fcl(40)), 26);
+  // hình nổi: PlcSpaMom (thân), PlcSpaHdr (đầu/chân trang): CP → FSPA (chỗ đặt) + OfficeArt trong luồng bảng (ảnh, nét, hộp chữ, nhóm)
+  const spa = plc(tslice(fcl(40)), 26), spaHdr = plc(tslice(fcl(41)), 26);
+  const txbxTxt = plc(tslice(fcl(56)), 22);
   const dgg = tslice(fcl(50));
-  const blipStore: Blip[] = []; const shapeBlip = new Map<number, number>();
+  type Art = { type: number; id: number; fl: number; props: Map<number, number>; box?: number[]; grp?: number[]; kids?: Art[] };
+  const blipStore: Blip[] = []; const arts = new Map<number, Art>();
   if (dgg) {
     const v = new DataView(dgg.buffer, dgg.byteOffset, dgg.byteLength);
-    const walk = (o: number, end: number, spid: number[]) => {
+    const readSp = (o: number, end: number): Art => {
+      const a: Art = { type: 0, id: 0, fl: 0, props: new Map() };
+      for (let q = o; q + 8 <= end;) {
+        const vi = v.getUint16(q, true), t2 = v.getUint16(q + 2, true), l2 = v.getUint32(q + 4, true), d = q + 8;
+        if (t2 === 0xf00a && l2 >= 8) { a.type = vi >> 4; a.id = v.getUint32(d, true); a.fl = v.getUint32(d + 4, true); }
+        else if ((t2 === 0xf00b || t2 === 0xf121 || t2 === 0xf122) && d + (vi >> 4) * 6 <= end) for (let i = 0; i < vi >> 4; i++) a.props.set(v.getUint16(d + i * 6, true) & 0x3fff, v.getUint32(d + i * 6 + 2, true));
+        else if (t2 === 0xf009 && l2 >= 16) a.grp = [0, 4, 8, 12].map((k) => v.getInt32(d + k, true));
+        else if (t2 === 0xf00f && l2 >= 16) a.box = [0, 4, 8, 12].map((k) => v.getInt32(d + k, true));
+        q = d + l2;
+      }
+      return a;
+    };
+    /** đọc các hình trong một khung chứa; nhóm: hình đầu là chính nhóm, còn lại là hình con */
+    const walk = (o: number, end: number, into?: Art[]) => {
       while (o + 8 <= end) {
         const vi = v.getUint16(o, true), type = v.getUint16(o + 2, true), len = v.getUint32(o + 4, true); const body = o + 8, lim = Math.min(end, body + len);
         if (type === 0xf001) { // BStore: các FBSE
@@ -498,30 +565,83 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
               if (!bl && wd && foDelay < wd.length) bl = blipOf(wd, foDelay, Math.min(wd.length, foDelay + size));
               blipStore.push(bl ?? { ext: '', data: new Uint8Array(0) }); }
             q += 8 + l2; }
-        } else if (type === 0xf004) { // SpContainer: lấy spid (FSP) và pib (OPT 0x0104)
-          let q = body, id = 0, pib = 0;
-          while (q + 8 <= lim) { const t2 = v.getUint16(q + 2, true), l2 = v.getUint32(q + 4, true);
-            if (t2 === 0xf00a) id = v.getUint32(q + 8, true);
-            if (t2 === 0xf00b || t2 === 0xf121 || t2 === 0xf122) { const np = v.getUint16(q, true) >> 4; for (let i = 0; i < np; i++) { const pid = v.getUint16(q + 8 + i * 6, true) & 0x3fff, val = v.getUint32(q + 8 + i * 6 + 2, true); if (pid === 0x0104) pib = val; } }
-            q += 8 + l2; }
-          if (id && pib) shapeBlip.set(id, pib);
-        } else if ((vi & 15) === 15) walk(body, lim, spid);
+        } else if (type === 0xf003) { // SpgrContainer
+          const list: Art[] = []; walk(body, lim, list);
+          const g = list.shift();
+          if (g) { g.kids = list; if (into && !(g.fl & 4)) into.push(g); else if (g.fl & 4) list.forEach((k) => arts.set(k.id, k)); if (!(g.fl & 4)) arts.set(g.id, g); }
+        } else if (type === 0xf004) { const a = readSp(body, lim); if (into) into.push(a); else arts.set(a.id, a); }
+        else if ((vi & 15) === 15) walk(body, lim, into);
         o = body + len;
       }
     };
-    walk(0, dgg.length, []);
+    // khung chung (BStore) rồi từng bản vẽ (thân, đầu trang), mỗi bản vẽ có 1 byte đánh dấu đứng trước
+    if (dgg.length >= 8) { let o = 8 + v.getUint32(4, true); walk(0, Math.min(o, dgg.length)); while (o + 9 <= dgg.length) { const e = o + 9 + v.getUint32(o + 5, true); walk(o + 1, Math.min(e, dgg.length)); o = e; } }
   }
-  const floatPic = (cp: number): string => {
-    const i = spa.cps.indexOf(cp); if (i < 0) { notes.add('hình vẽ'); return ''; }
-    const it = spa.items[i]; const v = new DataView(it.buffer, it.byteOffset, 26);
+  const pt = (tw: number) => `${Math.round(tw * 5) / 100}pt`;
+  /** một hình → VML (bộ đọc .docx vẽ và cho sửa như hình của tệp .docx cũ); '' = chưa đọc được */
+  const vml = (a: Art, pos: string, xy: number[] | null, top: boolean): string => {
+    const P = a.props, bool = (id: number, bit: number, def: boolean) => { const x = P.get(id); return x !== undefined && x & (bit << 16) ? !!(x & bit) : def; };
+    const col = (x: number | undefined) => (x === undefined || x >>> 24 ? '' : '#' + cref(x));
+    const flip = (a.fl & 0x40 ? 'x' : '') + (a.fl & 0x80 ? 'y' : ''), rot = (P.get(4) ?? 0) | 0;
+    const st = pos + (rot ? `;rotation:${Math.round((rot / 65536) * 100) / 100}` : '');
+    const isLine = a.type === 20 || a.type === 32;
+    if (a.kids) {
+      const g = a.grp ?? [0, 0, 1, 1];
+      const inner = a.kids.map((k) => { const b = k.box ?? [0, 0, 0, 0]; return vml(k, `position:absolute;left:${b[0]};top:${b[1]};width:${b[2] - b[0]};height:${b[3] - b[1]}`, b, false); }).join('');
+      return inner ? `<v:group style="${st}${flip ? `;flip:${flip}` : ''}" coordorigin="${g[0]},${g[1]}" coordsize="${g[2] - g[0]},${g[3] - g[1]}">${inner}%WRAP%</v:group>` : '';
+    }
+    const pib = P.get(0x0104), bl = pib ? blipStore[pib - 1] : undefined;
+    if (bl?.ext) { const name = `media/image${++imgN}.${bl.ext}`; zip.file('word/' + name, bl.data); return `<v:rect style="${st}" stroked="f" filled="f"><v:imagedata r:id="${addRel('image', name)}"/>${top ? '%WRAP%' : ''}</v:rect>`; }
+    const TAG: Record<number, string> = { 1: 'rect', 2: 'roundrect', 3: 'oval', 20: 'line', 32: 'line', 202: 'rect', 0: 'rect' };
+    const tag = TAG[a.type], txId = P.get(0x80);
+    if (!tag && !txId) return '';
+    const stroked = bool(0x1ff, 8, true), w = P.get(0x1cb) ?? 9525, dash = ['', 'shortdash', 'shortdot', 'shortdashdot', 'shortdashdotdot', 'dot', 'dash', 'longdash', 'dashdot', 'longdashdot', 'longdashdotdot'][P.get(0x1ce) ?? 0] ?? '', cp = ['', 'thinthin', 'thickthin', 'thinthick', 'thickbetweenthin'][P.get(0x1cd) ?? 0] ?? '';
+    const AR = ['', 'block', 'classic', 'diamond', 'oval', 'open'], a0 = AR[P.get(0x1d0) ?? 0] ?? '', a1 = AR[P.get(0x1d1) ?? 0] ?? '';
+    const line = stroked ? ` strokecolor="${col(P.get(0x1c0)) || '#000000'}" strokeweight="${Math.round((w / 12700) * 100) / 100}pt"` : ' stroked="f"';
+    const strk = stroked && (dash || cp || a0 || a1) ? `<v:stroke${dash ? ` dashstyle="${dash}"` : ''}${cp ? ` linestyle="${cp}"` : ''}${a0 ? ` startarrow="${a0}"` : ''}${a1 ? ` endarrow="${a1}"` : ''}/>` : '';
+    if (isLine && xy) {
+      const u = top ? pt : String, [x0, x1] = a.fl & 0x40 ? [xy[2], xy[0]] : [xy[0], xy[2]], [y0, y1] = a.fl & 0x80 ? [xy[3], xy[1]] : [xy[1], xy[3]];
+      return `<v:line style="${st}" from="${u(x0)},${u(y0)}" to="${u(x1)},${u(y1)}"${line}>${strk}${top ? '%WRAP%' : ''}</v:line>`;
+    }
+    const fill = bool(0x1bf, 0x10, true) ? ` fillcolor="${col(P.get(0x181)) || '#FFFFFF'}"` : ' filled="f"';
+    let tx = '';
+    if (txId) {
+      const i = (txId >>> 16) - 1, c0 = txbxTxt.cps[i], c1 = txbxTxt.cps[i + 1];
+      if (c0 !== undefined && c1 > c0) {
+        const keep: [boolean[], string, number] = [fieldStack, fsStory, fsEnd]; // trường của mạch chữ ngoài còn dang dở
+        const base = ccpText + ccpFtn + ccpHdd + ccpAtn + ccpEdn, ps = parasOf(base + c0, base + c1);
+        const ins = [0x81, 0x82, 0x83, 0x84].map((k, j) => `${Math.round(((P.get(k) ?? (j & 1 ? 45720 : 91440)) / 12700) * 100) / 100}pt`).join(',');
+        const va = ['', 'middle', 'bottom', '', 'middle', 'bottom'][P.get(0x87) ?? 0] ?? '';
+        // dấu đoạn cuối cùng là của Word thêm để ngăn các hộp
+        tx = `<v:textbox inset="${ins}"${va ? ` style="v-text-anchor:${va}"` : ''}><w:txbxContent>${bodyXml(ps.length > 1 && ps[ps.length - 1].cp1 === ps[ps.length - 1].cp0 ? ps.slice(0, -1) : ps, 'box') || '<w:p/>'}</w:txbxContent></v:textbox>`;
+        [fieldStack, fsStory, fsEnd] = keep;
+      }
+    }
+    if (!tag) notes.add('dáng hình vẽ (hiện khung chữ nhật)');
+    return `<v:${tag ?? 'rect'} style="${st}${flip ? `;flip:${flip}` : ''}"${fill}${line}>${strk}${tx}${top ? '%WRAP%' : ''}</v:${tag ?? 'rect'}>`;
+  };
+  const floatPic = (cp: number, hdr = false): string => {
+    const S = hdr ? spaHdr : spa, i = S.cps.indexOf(cp); if (i < 0 || !S.items[i]) { notes.add('hình vẽ'); return ''; }
+    const it = S.items[i]; const v = new DataView(it.buffer, it.byteOffset, 26);
     const spid = v.getUint32(0, true), l = v.getInt32(4, true), t = v.getInt32(8, true), r = v.getInt32(12, true), b = v.getInt32(16, true), fl = v.getUint16(20, true);
-    const pib = shapeBlip.get(spid); const bl = pib ? blipStore[pib - 1] : undefined;
-    if (!bl || !bl.ext) { notes.add('hình vẽ, hộp văn bản'); return ''; }
+    const art = arts.get(spid), pib = art?.props.get(0x0104); const bl = pib ? blipStore[pib - 1] : undefined;
     const relH = ['margin', 'page', 'column'][(fl >> 1) & 3] ?? 'column', relV = ['margin', 'page', 'paragraph'][(fl >> 3) & 3] ?? 'paragraph';
     const wr = (fl >> 5) & 15, behind = !!(fl & 0x4000);
-    const wrap = wr === 3 ? '<wp:wrapNone/>' : wr === 1 ? '<wp:wrapTopAndBottom/>' : '<wp:wrapSquare wrapText="bothSides"/>';
-    const anchor = `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${spid}" behindDoc="${behind ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${relH}"><wp:posOffset>${l * 635}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${relV}"><wp:posOffset>${t * 635}</wp:posOffset></wp:positionV>%EXT%${wrap}%DOC%<wp:cNvGraphicFramePr/>%G%</wp:anchor>`;
-    return imgXml(bl, Math.max(6350, (r - l) * 635), Math.max(6350, (b - t) * 635), anchor);
+    // căn theo lề/trang (Căn giữa, Căn phải…) ghi riêng trong thuộc tính hình
+    const aH = ['', 'left', 'center', 'right', 'inside', 'outside'][art?.props.get(0x38f) ?? 0] ?? '', aV = ['', 'top', 'center', 'bottom', 'inside', 'outside'][art?.props.get(0x391) ?? 0] ?? '';
+    const rH = ['margin', 'page', 'column', 'character'][art?.props.get(0x390) ?? -1] ?? relH, rV = ['margin', 'page', 'paragraph', 'line'][art?.props.get(0x392) ?? -1] ?? relV;
+    if (bl?.ext) {
+      const wrap = wr === 3 ? '<wp:wrapNone/>' : wr === 1 ? '<wp:wrapTopAndBottom/>' : '<wp:wrapSquare wrapText="bothSides"/>';
+      const anchor = `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${spid}" behindDoc="${behind ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${rH}">${aH ? `<wp:align>${aH}</wp:align>` : `<wp:posOffset>${l * 635}</wp:posOffset>`}</wp:positionH><wp:positionV relativeFrom="${rV}">${aV ? `<wp:align>${aV}</wp:align>` : `<wp:posOffset>${t * 635}</wp:posOffset>`}</wp:positionV>%EXT%${wrap}%DOC%<wp:cNvGraphicFramePr/>%G%</wp:anchor>`;
+      return imgXml(bl, Math.max(6350, (r - l) * 635), Math.max(6350, (b - t) * 635), anchor);
+    }
+    const rel = (x: string) => (x === 'column' || x === 'paragraph' ? 'text' : x === 'character' ? 'char' : x);
+    const line = art && !art.kids && (art.type === 20 || art.type === 32);
+    const pos = `position:absolute;${line ? '' : `margin-left:${pt(l)};margin-top:${pt(t)};width:${pt(r - l)};height:${pt(b - t)};`}z-index:${behind ? -1 : 1}${aH ? `;mso-position-horizontal:${aH}` : ''};mso-position-horizontal-relative:${rel(rH)}${aV ? `;mso-position-vertical:${aV}` : ''};mso-position-vertical-relative:${rel(rV)}`;
+    const x = art ? vml(art, pos, [l, t, r, b], true) : '';
+    if (!x) { notes.add('hình vẽ'); return ''; }
+    const wt = ['square', 'topAndBottom', 'square', '', 'tight', 'through'][wr] ?? 'square';
+    return `<w:r><w:pict>${x.replace('%WRAP%', wt ? `<w10:wrap type="${wt}"/>` : '')}</w:pict></w:r>`;
   };
 
   // ---------- chú thích cuối trang ----------
@@ -544,7 +664,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   // ---------- dựng XML một đoạn văn bản (khoảng CP) ----------
   // trường (TOC, HYPERLINK…) có thể trải qua nhiều đoạn: ngăn xếp giữ qua các đoạn liền nhau của cùng mạch văn bản
   let fieldStack: boolean[] = [], fsStory = '', fsEnd = -1;
-  const runsXml = (cp0: number, cp1: number, story: 'main' | 'note' | 'hdr'): string => {
+  const runsXml = (cp0: number, cp1: number, story: Story, istd = 0): string => {
     let out = '', buf = '', cur = '', instr = '';
     if (story !== fsStory || cp0 !== fsEnd + 1) fieldStack = [];
     fsStory = story; fsEnd = cp1;
@@ -559,7 +679,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
       if (run !== lastRun || pieceOf[cp] !== lastPiece) {
         lastRun = run; lastPiece = pieceOf[cp];
         const sp = [...(run ? parseGrpprl(run.g) : []), ...pieceSprms(pieceOf[cp])];
-        rpr = rPrXml(sp, fonts, charStyleIds);
+        rpr = rPrXml(sp, fonts, charStyleIds, togIn(istd));
         special = sp.some((s) => s.op === 0x0855 && s.d[0]);
         const pl = sp.find((s) => s.op === 0x6a03); picFc = pl ? pl.dv.getUint32(0, true) : -1;
         if (sp.some((s) => s.op === 0x080a && s.d[0])) special = true;
@@ -577,7 +697,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
       }
       if (special || code < 32) {
         if (code === 1 && picFc >= 0) { emit(inlinePic(picFc)); continue; }
-        if (code === 8 && story === 'main') { emit(floatPic(cp)); continue; }
+        if (code === 8 && story !== 'note' && story !== 'box') { emit(story === 'hdr' ? floatPic(cp - hdrBase, true) : floatPic(cp)); continue; }
         if (code === 2 && story === 'main') { if (fnIdx.has(cp)) { emit(`<w:r><w:rPr>${rpr}<w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${fnIdx.get(cp)! + 1}"/></w:r>`); continue; } if (enIdx.has(cp)) { emit(`<w:r><w:rPr>${rpr}<w:vertAlign w:val="superscript"/></w:rPr><w:endnoteReference w:id="${enIdx.get(cp)! + 1}"/></w:r>`); continue; } }
         if (code === 2 && story === 'note') { emit(`<w:r><w:rPr>${rpr}<w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>`); continue; }
         if (code === 9) { emit(`<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ''}<w:tab/></w:r>`); continue; }
@@ -597,6 +717,12 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   };
 
   /** Danh sách đoạn trong một khoảng CP (dấu kết thúc đoạn: \r, \x07, \x0c cuối section) */
+  /** Thuộc tính quá dài (bảng nhiều cột, nhiều điểm dừng tab) nằm ở luồng Data, PAPX chỉ giữ vị trí */
+  const hugePap = (sp: Sprm[]): Sprm[] => (sp.some((s) => s.op === 0x6645 || s.op === 0x6646 || s.op === 0x646b) ? sp.flatMap((s) => {
+    if (s.op !== 0x6645 && s.op !== 0x6646 && s.op !== 0x646b) return [s];
+    const o = s.dv.getUint32(0, true); if (!data || o + 2 > data.length) return [];
+    return parseGrpprl(data.subarray(o + 2, Math.min(data.length, o + 2 + (data[o] | (data[o + 1] << 8)))));
+  }) : sp);
   type Para = { cp0: number; cp1: number; mark: string; pap: Pap };
   const parasOf = (cp0: number, cp1: number): Para[] => {
     const out: Para[] = []; let s = cp0;
@@ -604,7 +730,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
       const c = text[cp];
       if (c === '\r' || c === '\x07' || (c === '\x0c' && secEnds.has(cp + 1))) {
         const run = findRun(papx, fcOfCp[cp]);
-        const sp = [...(run ? parseGrpprl(run.g) : []), ...pieceSprms(pieceOf[cp])];
+        const sp = [...(run ? hugePap(parseGrpprl(run.g)) : []), ...pieceSprms(pieceOf[cp])];
         out.push({ cp0: s, cp1: cp, mark: c, pap: papOf(run?.istd ?? 0, sp, styleIds) });
         s = cp + 1;
       }
@@ -612,19 +738,19 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     if (s < cp1) out.push({ cp0: s, cp1, mark: '', pap: papOf(0, [], styleIds) });
     return out;
   };
-  const paraXml = (p: Para, story: 'main' | 'note' | 'hdr', sectPr = '') => {
+  const paraXml = (p: Para, story: Story, sectPr = '') => {
     const hasL = p.pap.sp.some((s) => s.op === 0x260a), hasF = p.pap.sp.some((s) => s.op === 0x460b);
     // đánh số hiệu lực = trực tiếp, thiếu phần nào lấy theo kiểu – ghi đủ ilvl + numId (không dựa vào kế thừa)
     let num = '';
-    if (hasF || hasL) { const st = styleNum(p.pap.istd); const f = hasF ? p.pap.ilfo : st.ilfo, l = hasL ? p.pap.ilvl : st.ilvl; num = `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${f > 0 && f <= numXml.length ? f : 0}"/></w:numPr>`; }
+    if (hasF || hasL) { const st = styleNum(p.pap.istd); const f = hasF ? p.pap.ilfo : st.ilfo, l = hasL ? p.pap.ilvl : st.ilvl; num = `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${f > 0 && numXml[f - 1] ? f : 0}"/></w:numPr>`; }
 
     // dấu đoạn mang định dạng ký tự (cỡ chữ dòng trống)
-    const mr = findRun(chpx, fcOfCp[p.cp1] ?? 0); const markR = mr ? rPrXml(parseGrpprl(mr.g), fonts, charStyleIds) : '';
+    const mr = findRun(chpx, fcOfCp[p.cp1] ?? 0); const markR = mr ? rPrXml(parseGrpprl(mr.g), fonts, charStyleIds, togIn(p.pap.istd)) : '';
     const ppr = p.pap.xml.replace('%NUM%', num) + (markR ? `<w:rPr>${markR}</w:rPr>` : '') + sectPr;
-    return `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${runsXml(p.cp0, p.cp1, story)}</w:p>`;
+    return `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${runsXml(p.cp0, p.cp1, story, p.pap.istd)}</w:p>`;
   };
   /** Dựng thân (đoạn + bảng) */
-  const bodyXml = (paras: Para[], story: 'main' | 'note' | 'hdr', sectAt?: Map<number, string>, inCell = false) => {
+  const bodyXml = (paras: Para[], story: Story, sectAt?: Map<number, string>, inCell = false) => {
     let out = ''; let i = 0;
     while (i < paras.length) {
       const p = paras[i];
@@ -645,12 +771,15 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     }
     return out;
   };
-  const tableXml = (rows: { cells: Para[][]; tap: Tap }[], story: 'main' | 'note' | 'hdr') => {
+  const tableXml = (rows: { cells: Para[][]; tap: Tap }[], story: Story) => {
     const t0 = rows.find((r) => r.tap.cols.length)?.tap ?? rows[0].tap;
     // lưới cột: hợp mọi mốc cột của các hàng
     const edges = Array.from(new Set(rows.flatMap((r) => r.tap.cols))).sort((a, b) => a - b);
     const grid = edges.slice(1).map((e, k) => Math.max(1, e - edges[k]));
-    const tblPr = `<w:tblPr>${t0.width || '<w:tblW w:w="0" w:type="auto"/>'}${t0.jc ? `<w:jc w:val="${t0.jc}"/>` : ''}${t0.left ? `<w:tblInd w:w="${t0.left + t0.gap}" w:type="dxa"/>` : ''}${t0.borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${t0.gap || 108}" w:type="dxa"/><w:right w:w="${t0.gap || 108}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0"/></w:tblPr>`;
+    // mép trái viền bảng = mốc cột đầu; w:tblInd (chế độ tương thích cũ) đo tới chữ ô đầu nên cộng lề trái của ô
+    const gap = Math.max(0, t0.gap), mL = t0.pad[1] ?? gap, mR = t0.pad[3] ?? gap, x00 = t0.cols[0] ?? 0;
+    const mar = (p: (number | undefined)[]) => ['top', 'left', 'bottom', 'right'].map((k, i) => (p[i] === undefined ? '' : `<w:${k} w:w="${p[i]}" w:type="dxa"/>`)).join('');
+    const tblPr = `<w:tblPr>${t0.width || '<w:tblW w:w="0" w:type="auto"/>'}${t0.jc ? `<w:jc w:val="${t0.jc}"/>` : ''}${t0.cols.length ? `<w:tblInd w:w="${x00 + mL}" w:type="dxa"/>` : ''}${t0.borders}<w:tblLayout w:type="fixed"/><w:tblCellMar>${mar([t0.pad[0], mL, t0.pad[2], mR])}</w:tblCellMar><w:tblLook w:val="04A0"/></w:tblPr>`;
     let out = `<w:tbl>${tblPr}<w:tblGrid>${grid.map((g) => `<w:gridCol w:w="${g}"/>`).join('')}</w:tblGrid>`;
     for (const r of rows) {
       const tp = r.tap;
@@ -664,7 +793,7 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
         const brc = tc && tc.brc.some((x) => x) ? `<w:tcBorders>${tc.brc.join('')}</w:tcBorders>` : '';
         const shd = tp.shd[c] ?? '';
         const va = tc ? ['', '<w:vAlign w:val="center"/>', '<w:vAlign w:val="bottom"/>'][tc.valign] ?? '' : '';
-        out += `<w:tc><w:tcPr><w:tcW w:w="${Math.max(0, x1 - x0)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${vm}${brc}${shd}${va}</w:tcPr>${bodyXml(r.cells[c], story, undefined, true) || '<w:p/>'}</w:tc>`;
+        out += `<w:tc><w:tcPr><w:tcW w:w="${Math.max(0, x1 - x0)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${vm}${brc}${shd}${tp.cpad.get(c)?.some((x) => x !== undefined) ? `<w:tcMar>${mar(tp.cpad.get(c)!)}</w:tcMar>` : ''}${va}</w:tcPr>${bodyXml(r.cells[c], story, undefined, true) || '<w:p/>'}</w:tc>`;
       }
       out += '</w:tr>';
     }
@@ -697,7 +826,8 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
     const fcSepx = new DataView(it.buffer, it.byteOffset, 12).getInt32(2, true);
     let sp: Sprm[] = [];
     if (fcSepx >= 0 && fcSepx + 2 <= wd.length) { const cb = dv.getUint16(fcSepx, true); sp = parseGrpprl(wd.subarray(fcSepx + 2, fcSepx + 2 + cb)); }
-    let w = 12240, h = 15840, l = 1800, r = 1800, t = 1440, b = 1440, hd = 720, ft = 720, orient = '', bkc = 2, title = false, cols = 1, colSp = 720, pgStart = 0, restart = false, gutter = 0;
+    let w = 12240, h = 15840, l = 1800, r = 1800, t = 1440, b = 1440, hd = 720, ft = 720, orient = '', bkc = 2, title = false, cols = 1, colSp = 720, pgStart = 0, restart = false, gutter = 0, pgFmt = 0, vjc = 0, clm = 0, pitch = 0, bprop = 0;
+    const pgB: Record<string, string> = {};
     for (const s of sp) {
       switch (s.op) {
         case 0xb01f: w = u16s(s); break; case 0xb020: h = u16s(s); break;
@@ -712,6 +842,16 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
         case 0x501c: pgStart = u16s(s); break;
         case 0x3011: restart = !!s.d[0]; break;
         case 0xb025: gutter = u16s(s); break;
+        case 0x7044: pgStart = s.dv.getUint32(0, true); break;
+        case 0x300e: pgFmt = s.d[0]; break;
+        case 0x301a: vjc = s.d[0]; break;
+        case 0x5032: clm = u16s(s); break;
+        case 0x9031: pitch = u16s(s); break;
+        case 0x522f: bprop = u16s(s); break; // viền trang: trang áp dụng, tính từ chữ hay mép trang
+        case 0x702b: pgB.top = brcXml('top', s.d, 0, false); break; case 0x702c: pgB.left = brcXml('left', s.d, 0, false); break;
+        case 0x702d: pgB.bottom = brcXml('bottom', s.d, 0, false); break; case 0x702e: pgB.right = brcXml('right', s.d, 0, false); break;
+        case 0xd234: pgB.top = brcXml('top', s.d, 0, true); break; case 0xd235: pgB.left = brcXml('left', s.d, 0, true); break;
+        case 0xd236: pgB.bottom = brcXml('bottom', s.d, 0, true); break; case 0xd237: pgB.right = brcXml('right', s.d, 0, true); break;
       }
     }
     const refs: string[] = [];
@@ -719,8 +859,10 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
       const id = hfRef(si, k) ?? prevHF[k]; prevHF[k] = id;
       if (id) refs.push(`<w:${tag} w:type="${type}" r:id="${id}"/>`);
     }
+    const sides = ['top', 'left', 'bottom', 'right'].map((k) => (pgB[k] && !pgB[k].includes('"nil"') ? pgB[k] : '')).join('');
+    const pgBdr = sides ? `<w:pgBorders${['', ' w:display="firstPage"', ' w:display="notFirstPage"'][bprop & 7] ?? ''}${(bprop >> 3) & 3 ? ' w:zOrder="back"' : ''}${(bprop >> 5) & 7 ? ' w:offsetFrom="page"' : ''}>${sides}</w:pgBorders>` : '';
     const typ = ['continuous', 'nextColumn', 'nextPage', 'evenPage', 'oddPage'][bkc] ?? 'nextPage';
-    const x = `<w:sectPr>${refs.join('')}<w:type w:val="${typ}"/><w:pgSz w:w="${w}" w:h="${h}"${orient ? ` w:orient="${orient}"` : ''}/><w:pgMar w:top="${t}" w:right="${r}" w:bottom="${b}" w:left="${l}" w:header="${hd}" w:footer="${ft}" w:gutter="${gutter}"/>${restart ? `<w:pgNumType w:start="${pgStart || 1}"/>` : ''}<w:cols w:space="${colSp}"${cols > 1 ? ` w:num="${cols}"` : ''}/>${title ? '<w:titlePg/>' : ''}</w:sectPr>`;
+    const x = `<w:sectPr>${refs.join('')}<w:type w:val="${typ}"/><w:pgSz w:w="${w}" w:h="${h}"${orient ? ` w:orient="${orient}"` : ''}/><w:pgMar w:top="${t}" w:right="${r}" w:bottom="${b}" w:left="${l}" w:header="${hd}" w:footer="${ft}" w:gutter="${gutter}"/>${pgBdr}${restart || pgFmt ? `<w:pgNumType${pgFmt ? ` w:fmt="${NFC[pgFmt] ?? 'decimal'}"` : ''}${restart ? ` w:start="${pgStart}"` : ''}/>` : ''}<w:cols w:space="${colSp}"${cols > 1 ? ` w:num="${cols}"` : ''}/>${vjc ? `<w:vAlign w:val="${['top', 'center', 'both', 'bottom'][vjc] ?? 'top'}"/>` : ''}${title ? '<w:titlePg/>' : ''}${clm ? `<w:docGrid w:type="${['', 'linesAndChars', 'lines', 'snapToChars'][clm] ?? 'lines'}" w:linePitch="${pitch}"/>` : ''}</w:sectPr>`;
     if (si === sed.items.length - 1) lastSect = x; else sectAt.set(sed.cps[si + 1], x);
   });
   if (!lastSect) lastSect = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
@@ -739,7 +881,6 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   const fns = notesXml(fnTxt, ccpText, 'footnote');
   const ens = notesXml(enTxt, ccpText + ccpFtn + ccpHdd + ccpAtn, 'endnote');
   if (ccpAtn) notes.add('nhận xét');
-  if (ccpTxbx) notes.add('hộp văn bản');
 
   // ---------- gói DOCX ----------
   const fA = fonts[defFonts[0]] || 'Times New Roman', fE = fonts[defFonts[1]] || fA, fO = fonts[defFonts[2]] || fA;
@@ -748,8 +889,16 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   addRel('styles', 'styles.xml');
   if (fns.length) { zip.file('word/footnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes ${NS}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${fns.join('')}</w:footnotes>`); addRel('footnotes', 'footnotes.xml'); }
   if (ens.length) { zip.file('word/endnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:endnotes ${NS}><w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote><w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>${ens.join('')}</w:endnotes>`); addRel('endnotes', 'endnotes.xml'); }
-  zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings ${NS}><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="11"/></w:compat></w:settings>`);
+  // DOP: điểm dừng tab mặc định, đầu/chân trang chẵn lẻ khác nhau, lề đối xứng
+  const dop = tslice(fcl(31)); const dTab = dop && dop.length > 12 ? dop[10] | (dop[11] << 8) : 720;
+  const dopXml = `${dop && dop.length > 12 && dop[6] & 0x20 ? '<w:mirrorMargins/>' : ''}<w:defaultTabStop w:val="${dTab || 720}"/>${dop && dop[0] & 1 ? '<w:evenAndOddHeaders/>' : ''}`;
+  zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings ${NS}>${dopXml}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="11"/></w:compat></w:settings>`);
   addRel('settings', 'settings.xml');
+  // ảnh trong đầu/chân trang và chú thích: mỗi phần của .docx có bảng liên kết riêng
+  for (const f of Object.keys(zip.files).filter((n) => /^word\/(header|footer|footnotes|endnotes)\d*\.xml$/.test(n))) {
+    const ids = new Set(((await zip.file(f)!.async('string')).match(/r:(?:id|embed|link)="rIdX\d+"/g) ?? []).map((m) => /rIdX\d+/.exec(m)![0]));
+    if (ids.size) zip.file(f.replace('word/', 'word/_rels/') + '.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.filter((r) => ids.has(/Id="(\w+)"/.exec(r)![1])).join('')}</Relationships>`);
+  }
   zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${body}${lastSect}</w:body></w:document>`);
   zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
   const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="bmp" ContentType="image/bmp"/><Default Extension="tiff" ContentType="image/tiff"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Default Extension="pict" ContentType="image/pict"/>`
@@ -763,4 +912,4 @@ export async function docToDocx(buf: ArrayBuffer): Promise<{ docx: ArrayBuffer; 
   const out = await zip.generateAsync({ type: 'arraybuffer', compression: 'STORE' });
   return { docx: out, notes: Array.from(notes) };
 }
-const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';

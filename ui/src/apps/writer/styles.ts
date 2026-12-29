@@ -2,6 +2,7 @@
    dựa trên kiểu khác. Loại kiểu: đoạn văn, ký tự, liên kết. Mỗi kiểu gồm phông chữ, hiệu ứng chữ, bố cục đoạn (căn lề, thụt lề,
    thụt dòng đầu/treo, giãn cách, khoảng cách dòng, tab), viền và tô nền, đánh số/dấu đầu dòng, ngôn ngữ, phím tắt, tự động cập nhật.
    Kiểu đoạn gắn vào đoạn bằng data-ps="<id>", kiểu ký tự bằng span[data-cs="<id>"] (trùng styleId khi đọc/ghi DOCX). */
+import { bgOf } from './shade-cut';
 import { clearNumMark } from './num-mark';
 import { borderOut } from './pborder';
 import { lhCss, fontTouched, dropLineHeight } from './lineh';
@@ -470,7 +471,7 @@ export function directPara(b: HTMLElement): StylePara {
   if (st.marginTop) para.before = px2pt(cs.marginTop);
   if (st.marginBottom) para.after = px2pt(cs.marginBottom);
   if (st.lineHeight) { const m = st.lineHeight.match(/\*\s*([\d.]+)\)/); if (m) para.ls = +m[1]; else if (/pt$/.test(st.lineHeight)) para.exact = parseFloat(st.lineHeight); else if (/^[\d.]+$/.test(st.lineHeight)) para.ls = Math.round((+st.lineHeight / 1.15) * 100) / 100; }
-  if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)/.test(st.backgroundColor)) para.shade = rgbHex(cs.backgroundColor);
+  if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)/.test(st.backgroundColor)) para.shade = rgbHex(bgOf(b));
   if (b.dataset.tabs) { try { para.tabs = JSON.parse(b.dataset.tabs); } catch { /* bỏ qua */ } }
   if (b.dataset.keep) para.keepNext = b.dataset.keep === '1';
   return para;

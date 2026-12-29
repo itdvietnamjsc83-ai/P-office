@@ -607,6 +607,10 @@ function measure(ed: HTMLElement, els: HTMLElement[], g: SGeo): Meas[] {
     let anc: Anc; try { anc = JSON.parse(el.dataset.anc ?? ''); } catch { anc = { hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0 }; }
     const blkEl = el.parentElement?.closest<HTMLElement>(ANC_BLOCK);
     const blk = blkEl && ed.contains(blkEl) ? rel(box(blkEl)) : rel(el.getBoundingClientRect());
+    // "Đoạn văn" của Word tính từ đỉnh đoạn KỂ CẢ khoảng Trước (đo trên PDF Word: đường kẻ dưới Tiêu ngữ, đoạn Trước 3 pt), trừ phần đã gộp với khoảng Sau của đoạn trên
+    if (blkEl && blkEl.tagName !== 'TD' && blkEl.tagName !== 'TH' && (anc.vr ?? 'paragraph') === 'paragraph' && !anc.va && blkEl.dataset.push === undefined && blkEl.previousElementSibling) {
+      const up = parseFloat(getComputedStyle(blkEl).marginTop) || 0; if (up > 0) blk.y -= Math.max(0, up - Math.max(0, parseFloat(getComputedStyle(blkEl.previousElementSibling).marginBottom) || 0));
+    }
     const td = anc.cell ? el.parentElement?.closest<HTMLElement>('td, th') : null;
     let cell: Meas['cell'] = null;
     if (td && ed.contains(td)) { const r = rel(td.getBoundingClientRect()); const cs = getComputedStyle(td); const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0; const bl = parseFloat(cs.borderLeftWidth) || 0; cell = { x: r.x + bl + pl, w: r.w - pl - pr - bl }; }
