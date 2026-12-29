@@ -13,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const read = (sel, a1) => page.evaluate(([sel, a1]) => {
     const t = document.querySelector(sel), trs = [...t.querySelectorAll('tbody tr')].filter((x) => !x.classList.contains('v-spacer'));
     const base = (a1 ? t.querySelector('td[data-a="A1"]') : t).getBoundingClientRect(), z = a1 ? 1 : base.width / parseFloat(t.style.width), res = [];
-    trs.slice(0, 20).forEach((tr, r) => [...tr.querySelectorAll('td')].slice(0, 6).forEach((td, i) => {
+    trs.slice(0, 25).forEach((tr, r) => [...tr.querySelectorAll('td')].slice(0, 6).forEach((td, i) => {
       if (!td.textContent.trim()) return;
       const b = td.getBoundingClientRect(), w = document.createTreeWalker(td, 4), lines = [];
       while (w.nextNode()) { const n = w.currentNode; for (let k = 0; k < n.length; k++) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 1); const q = g.getClientRects()[0]; if (!q || !q.width) continue; const L = lines[lines.length - 1]; if (L && Math.abs(L.y - q.top) < 3 * z) { L.s += n.data[k]; L.r = q.right; } else lines.push({ y: q.top, x: q.left, r: q.right, s: n.data[k] }); } }
@@ -39,6 +39,13 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   await page.screenshot({ path: join(out, 'print-same-grid.png') }); await page.addStyleTag({ content: '.pp-scaled { zoom: 1 !important; }' }); /* đo ở cỡ thật, không theo bản thu nhỏ */ await page.keyboard.press('Control+p'); await page.waitForSelector(P); await page.waitForTimeout(600);
   await page.screenshot({ path: join(out, 'print-same.png') });
   compare(g, await read(P, false), 'bản in');
+  step('29/12 17:33: máy in vẽ chữ rộng hoặc hẹp hơn màn hình một chút thì chỗ xuống dòng vẫn đúng như lưới');
+  for (const v of ['0.25px', '-0.2px']) {
+    await page.addStyleTag({ content: `.po-grid td { letter-spacing: ${v}; }` }); await page.waitForTimeout(150);
+    const q = await read(P, false), L = (x) => x.filter((o) => o.lines.length > 1).map((o) => o.k + ' ' + o.lines.map((l) => l.s).join('|')).join('\n');
+    expect.equal(L(q), L(g), 'chữ giãn ' + v);
+  }
+  await page.addStyleTag({ content: '.po-grid td { letter-spacing: normal; }' });
   step('Viền ngoài cùng (trái, phải) sát phạm vi in đậm như viền bên trong, không bị cắt');
   const box = await page.$eval(P, (t) => { const b = t.closest('.po-sheet-body').getBoundingClientRect(), q = t.getBoundingClientRect(), z = q.width / parseFloat(t.style.width); return { l: (q.left - b.left) / z, r: (b.right - q.right) / z, z }; });
   expect.ok(box.l >= 1 && box.r >= 0.9, 'còn chỗ cho nửa nét viền: ' + JSON.stringify(box));

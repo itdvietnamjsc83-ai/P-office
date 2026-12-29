@@ -179,6 +179,8 @@ export type CustomView = { guid: string; name: string; active: string; print: bo
 export const DEF_FONT = { name: 'Arial', size: 11 };
 export const fontOfSheet = (s?: { defFont?: { name: string; size: number } }) => s?.defFont ?? DEF_FONT;
 /** Đơn vị của Excel: độ rộng cột tính bằng số ký tự (chữ số của phông chuẩn rộng 7 px + lề 5 px), chiều cao hàng tính bằng điểm (pt) */
+/** mức thụt lề có tác dụng: Excel chỉ tính khi căn trái, phải, phân bố (hoặc Chung); căn giữa, giữa qua vùng chọn, lặp đầy, căn đều thì bỏ qua số thụt còn ghi trong tệp */
+export const indentOf = (s?: Style): number => (s?.indent && (!s.align || s.align === 'left' || s.align === 'right' || s.align === 'dist') ? s.indent : 0);
 export type ColFmt = { c0: number; c1: number; s: Style };
 /** định dạng mặc định của cột c (không có thì undefined) */
 export const colStyleOf = (sd: { colFmt?: ColFmt[] } | undefined, c: number): Style | undefined => {
