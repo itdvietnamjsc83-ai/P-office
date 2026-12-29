@@ -11,7 +11,7 @@ import { lockedNow, useViewOnly, viewItems, viewOnly } from '../shell/license';
 import { findCame, findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
   ClipboardPaste, Scissors, Copy, Paintbrush, Bold, Italic, Underline, PaintBucket, Baseline, AlignLeft, AlignCenter,
-  AlignRight, WrapText, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, ImageOff, Omega,
+  AlignRight, IndentIncrease, IndentDecrease, WrapText, Percent, DollarSign, Sigma, ArrowDownAZ, ArrowUpZA, Filter, FunnelX, Table, ChartColumn, Image, ImageOff, Omega,
   Printer, FileStack, Grid3x3, Rows3, Scaling, RectangleHorizontal, Frame, Calculator, Eye, Snowflake, ZoomIn,
   Lock, LockOpen, MessageSquarePlus, SpellCheck, LayoutTemplate, ScanLine, FileText, Plus, Search, Columns2, Sparkles,
   BetweenHorizontalStart, BetweenVerticalStart, Trash2, Eraser, ArrowDownToLine, Heading, StickyNote, PaintRoller,
@@ -116,7 +116,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { BORDER_KS, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, indentOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -923,7 +923,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const seen = new Set<string>();
       areas.forEach((x) => { for (let r = x.r0; r <= x.r1; r++) if (!skip(r)) for (let c = x.c0; c <= x.c1; c++) { const a = addr(r, c); if (!seen.has(a)) { seen.add(a); fn(b[i], a, r, c, x); } } });
     });
-  const styleSel = (patch: Style | ((s: Style, r: number, c: number, area: Rect) => Style)) =>
+  const styleSel = (patch: Style | ((s: Style, r: number, c: number, area: Rect) => Style), after?: (s: SheetData) => void) =>
     commit((b) => {
       const grow = new Map<SheetData, Set<number>>();
       forSel(b, (s, a, r, c, area) => {
@@ -934,6 +934,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         if (cell.v && cell.s?.fmt !== fmt0) { let g = grow.get(s); if (!g) grow.set(s, (g = new Set())); g.add(c); }
       });
       growFmtCols(grow);
+      if (after) targets().forEach((k) => after(b[k]));
       return b;
     });
   /** đổi định dạng số (phân cách hàng nghìn, tiền tệ, số lẻ…): cột hẹp hơn số thì tự giãn ra như Excel, không thu hẹp */
@@ -948,6 +949,19 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         if (need > cur) s.colW = { ...(s.colW ?? {}), [p[1]]: Math.min(800, need) };
       }
     });
+  /** Tăng/Giảm thụt lề của ô như Excel: mỗi lần một bậc; ô căn Chung, giữa… chuyển sang căn trái, căn phải thụt từ bên phải vào; giảm hết thì thôi */
+  const indentSel = (d: 1 | -1) => () => styleSel((s) => {
+    if (d < 0 && !indentOf(s)) { if (!s.indent) return s; const { indent: _i, ...rest } = s; return rest; } // căn giữa còn dính mức thụt (tệp Excel): chỉ bỏ số thụt, vẫn căn giữa
+    const n = Math.max(0, Math.min(250, indentOf(s) + d)), o: Style = { ...s, align: s.align === 'right' || s.align === 'dist' ? s.align : 'left' };
+    if (n) o.indent = n; else delete o.indent; return o;
+  }, (s) => { // ô Xuống dòng hẹp lại hoặc rộng ra: hàng tự giãn tính lại chiều cao, hàng đặt tay giữ nguyên
+    if (!s.autoRows) return;
+    const rows = new Set<number>();
+    for (const a in s.cells) { if (!s.cells[a].s?.wrap) continue; const p = parseAddr(a); if (p && s.autoRows[p[0]] && inAreas(p[0], p[1]) && !merged(s, p[0], p[1])) rows.add(p[0]); }
+    rows.forEach((r) => refitRowsForIn(s, r));
+  });
+  /** căn giữa thì không còn thụt lề (Excel) */
+  const alignSel = (a: 'left' | 'center' | 'right') => () => styleSel((s) => { const o: Style = { ...s, align: a }; if (a === 'center') delete o.indent; return o; });
   const toggle = (k: 'b' | 'i' | 'u' | 'wrap') => () => { styleSel((s) => ({ ...s, [k]: !curCell?.s?.[k] })); if (k === 'wrap' && autoFit && !curCell?.s?.wrap) setTimeout(() => autofitRows(r0, r1), 0); };
   const setSheet = (patch: (s: SheetData) => void, all = true, need?: ProtKey | 'any') => commit((b) => { (all ? targets() : [active]).forEach((i) => patch(b[i])); return b; }, need);
   const setSetup = (patch: Partial<Setup>) => setSheet((s) => (s.setup = { ...s.setup, ...patch }));
@@ -3991,7 +4005,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )] },
       { id: 'align', label: 'Căn chỉnh', launcher: () => openFormat('align'), items: [stack(
         [ic({ id: 'vt', label: 'Căn trên', icon: ArrowDownToLine, active: curCell?.s?.valign === 'top', onClick: () => styleSel({ valign: 'top' }) }), ic({ id: 'vm', label: 'Căn giữa dọc', icon: AlignVerticalJustifyCenter, active: curCell?.s?.valign === 'middle', onClick: () => styleSel({ valign: 'middle' }) }),
-         ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: () => styleSel({ align: 'left' }) }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: () => styleSel({ align: 'center' }) }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: () => styleSel({ align: 'right' }) })],
+         ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: curCell?.s?.align === 'left', onClick: alignSel('left') }), ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: curCell?.s?.align === 'center', onClick: alignSel('center') }), ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: curCell?.s?.align === 'right', onClick: alignSel('right') }),
+         ic({ id: 'outdent', label: 'Giảm thụt lề', icon: IndentDecrease, disabled: !curCell?.s?.indent && r0 === r1 && c0 === c1, tip: 'Giảm thụt lề: đưa chữ trong ô ra gần mép một bậc', onClick: indentSel(-1) }), ic({ id: 'indent', label: 'Tăng thụt lề', icon: IndentIncrease, tip: 'Tăng thụt lề: đẩy chữ trong ô vào một bậc', onClick: indentSel(1) })],
         [sm({ id: 'wrap', label: 'Xuống dòng', icon: WrapText, active: !!curCell?.s?.wrap, onClick: toggle('wrap') }), sm({ id: 'merge', label: 'Gộp & căn giữa', icon: MergeCenterIcon, active: selInMerge, tip: selInMerge ? 'Ô đang gộp – bấm để bỏ gộp ô' : undefined, onClick: doMerge(selInMerge ? 'unmerge' : 'center'), menu: [{ label: 'Gộp và căn giữa', icon: MI.mergeCenter, onClick: doMerge('center') }, { label: 'Gộp theo hàng', icon: MI.mergeAcross, onClick: doMerge('across') }, { label: 'Gộp ô', icon: MI.merge, onClick: doMerge('merge') }, { label: 'Bỏ gộp ô', icon: MI.unmerge, onClick: doMerge('unmerge') }, { sep: true }, { label: 'Căn giữa qua vùng chọn (không gộp ô)', icon: MI.centerAcross, onClick: () => styleSel({ align: 'ca' }) }] })],
       )] },
       { id: 'num', label: 'Số', launcher: () => openFormat('num'), items: [stack(
@@ -4996,7 +5011,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const ta = a === 'ca' ? 'center' : a === 'fill' ? 'left' : a === 'dist' ? 'justify' : a ?? (d.num ? 'right' : d.err || d.text === 'TRUE' || d.text === 'FALSE' ? 'center' : 'left');
     const o: CSSProperties = { textAlign: ta as CSSProperties['textAlign'] };
     if (a === 'dist') o.textAlignLast = 'justify';
-    const ind = s?.indent ? 4 + s.indent * 10 : 0;
+    const ind = indentOf(s) ? 4 + indentOf(s) * 10 : 0;
     if (ind) { if (a === 'right') o.paddingRight = ind; else if (a === 'dist') { o.paddingLeft = ind; o.paddingRight = ind; } else o.paddingLeft = ind; }
     return o;
   };

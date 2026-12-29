@@ -32,6 +32,9 @@ put('B17', 'Chữ căn giữa dài hơn bề rộng của cột chứa nó', hor
 for c in 'CDEF': ws[f'{c}19'].alignment = Alignment(horizontal='centerContinuous')
 put('C19', 'Căn giữa qua vùng chọn', horizontal='centerContinuous')
 put('A20', True); put('B20', 'Chỉ một dòng, hàng cao'); ws.row_dimensions[20].height = 40
+ws.merge_cells('C22:F22'); put('C22', 'CÔNG TY CỔ PHẦN MẪU', F(b=True), horizontal='center', vertical='center', wrap_text=True, indent=6); put('C23', 'Giữa', horizontal='center', indent=3) # Excel bỏ qua mức thụt khi căn giữa
+ws.merge_cells('C24:F24'); put('C24', 'CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ PHÁT TRIỂN HẠ TẦNG VIỄN THÔNG MẪU', F(b=True), horizontal='center', vertical='center', wrap_text=True); ws.row_dimensions[24].height = 48 # tự xuống dòng
+put('B25', 'Đoạn căn đều hai bên của ô, chữ tự xuống dòng nhiều lần để so chỗ ngắt', horizontal='justify', vertical='top', wrap_text=True)
 ws.page_setup.paperSize = 9; ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 0; ws.sheet_properties.pageSetUpPr.fitToPage = True
 ws.page_margins.left = ws.page_margins.right = 0.5; ws.sheet_view.showGridLines = False
 if len(sys.argv) > 2: # hàng không ghi chiều cao

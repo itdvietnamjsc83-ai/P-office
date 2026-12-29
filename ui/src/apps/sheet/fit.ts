@@ -3,7 +3,7 @@
    của từng ô – thay cho ước lượng "số ký tự × 7,4 px" (góp ý chạy thử 1.0.0:
    chọn vùng/cả trang rồi bấm đúp đường chia cột/hàng → vừa khít dữ liệu).
    ===================================================================== */
-import type { SheetData, Style } from './model';
+import { indentOf, type SheetData, type Style } from './model';
 import { fontVMetrics } from '../writer/lineh';
 import { parseAddr } from '../formula';
 
@@ -50,12 +50,12 @@ export function textWidth(t: string, s?: Style): number {
 export function cellWidthNeed(t: string, s?: Style, extra = 0): number {
   // ô không xuống dòng hiển thị trên một dòng (ký tự xuống dòng thành khoảng trắng)
   const longest = Math.max(0, ...(s?.wrap ? t.split('\n') : [t.replace(/\n/g, ' ')]).map((ln) => textWidth(ln, s)));
-  return Math.ceil(longest + CELL_PAD_X + (s?.indent ?? 0) * 10 + extra);
+  return Math.ceil(longest + CELL_PAD_X + indentOf(s) * 10 + extra);
 }
 
 /** Số dòng khi xuống dòng trong độ rộng w (ngắt theo từ, từ quá dài thì ngắt theo ký tự) */
 export function wrapLines(t: string, s: Style | undefined, w: number): number {
-  const avail = Math.max(8, w - CELL_PAD_X - (s?.indent ?? 0) * 10);
+  const avail = Math.max(8, w - CELL_PAD_X - indentOf(s) * 10);
   let n = 0;
   for (const para of t.split('\n')) {
     const words = para.split(/(\s+)/).filter((x) => x.length);
@@ -150,4 +150,34 @@ export function lineBox(s: Style | undefined, def: { name: string; size: number 
   e.textContent = 'Ag'; document.body.appendChild(e); const h = e.getBoundingClientRect().height; e.remove();
   if (h > 0) { if (lhMemo.size > 500) lhMemo.clear(); lhMemo.set(k, h); }
   return h;
+}
+
+/** các dòng của ô Xuống dòng đúng như trình duyệt ngắt trên lưới ở 100 % (w = bề rộng chữ của ô). Bản in ghi thẳng từng dòng: khi in, chữ thu nhỏ và
+ *  vẽ theo máy in nên mỗi chữ rộng hẹp khác màn hình một chút, để trình in tự ngắt thì từ cuối dòng nhảy lên hoặc rớt xuống */
+const brMemo = new Map<string, string[]>();
+let brBox: HTMLDivElement | null = null;
+export function wrapBreaks(text: string, s: Style | undefined, w: number, def: { name: string; size: number } = DEF): string[] {
+  if (typeof document === 'undefined' || !document.body || w <= 0) return text.split('\n');
+  const out: string[] = [];
+  const fam = s?.font ? `'${s.font.replace(/'/g, '')}','PO Symbols'` : `'${def.name.replace(/'/g, '')}',Arial,'PO Symbols',sans-serif`, size = s?.size ?? def.size;
+  for (const para of text.split('\n')) {
+    if (textWidth(para, { ...s, font: s?.font ?? def.name, size }) < w * 0.9) { out.push(para); continue; }
+    const k = `${fam}|${size}|${s?.b ? 1 : 0}|${s?.i ? 1 : 0}|${w}|${para}`, hit = brMemo.get(k);
+    if (hit) { out.push(...hit); continue; }
+    if (!brBox?.isConnected) { brBox = document.createElement('div'); brBox.setAttribute('aria-hidden', 'true'); document.body.appendChild(brBox); }
+    brBox.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;padding:0;border:0;letter-spacing:normal;white-space:pre-wrap;overflow-wrap:anywhere;line-height:normal;text-align:left;width:${w}px;font-family:${fam};font-size:${size}pt;font-weight:${s?.b ? 700 : 400};font-style:${s?.i ? 'italic' : 'normal'}`;
+    brBox.textContent = para;
+    const n = brBox.firstChild as Text, g = document.createRange(), half = lineBox({ ...s, font: s?.font ?? def.name, size }) / 2 || 6;
+    const top = (i: number) => { g.setStart(n, i); g.setEnd(n, i + 1); const q = g.getClientRects(); return q.length ? q[q.length - 1].top : NaN; };
+    const lines: string[] = []; let a = 0;
+    while (a < para.length && lines.length < 2000) {
+      const t = top(a); let lo = a, hi = para.length - 1;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1, y = top(m); if (Number.isNaN(y) || y - t < half) lo = m; else hi = m - 1; }
+      lines.push(para.slice(a, lo + 1).replace(/ +$/, '')); a = lo + 1;
+    }
+    if (brMemo.size > 5000) brMemo.clear();
+    brMemo.set(k, lines); out.push(...lines);
+  }
+  if (brBox) brBox.textContent = '';
+  return out;
 }

@@ -1572,7 +1572,7 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .po-print .hf, .po-print .focus, .po-print .ed * { outline: none !important; } .po-print .tsel { background: none !important; }
 .po-print .hf:hover { outline: none !important; }
 .po-sheet { position: absolute; inset: 0; box-sizing: border-box; font: 11pt Arial, sans-serif; color: #000; }
-.po-sheet-body { height: calc(100% + 4px); box-sizing: border-box; margin: -2px; padding: 2px; display: flex; overflow: hidden; } /* chừa 2 px: nửa nét viền ngoài cùng của bảng nằm ngoài khung ô, không được cắt mất */
+.po-sheet-body { height: calc(100% + 8px); box-sizing: border-box; margin: -4px; padding: 4px; display: flex; overflow: hidden; } /* chừa 4 px: nửa nét viền ngoài cùng của bảng (nét dày, nét đôi 3 px) nằm ngoài khung ô, không được cắt mất */
 .po-grid-wrap { position: relative; }
 .po-grid { border-collapse: collapse; table-layout: fixed; }
 .po-grid td { padding: 0 4px 0 5px; white-space: nowrap; overflow: hidden; box-sizing: border-box; vertical-align: bottom; }

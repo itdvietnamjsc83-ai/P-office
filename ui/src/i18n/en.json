@@ -1841,6 +1841,8 @@
 "Vị trí dấu và chữ…":"Bullet and Text Position…",
 "Tiếp tục đánh số":"Continue Numbering",
 "Giảm thụt lề":"Decrease Indent",
+"Giảm thụt lề: đưa chữ trong ô ra gần mép một bậc":"Decrease Indent: move the text one step closer to the cell edge",
+"Tăng thụt lề: đẩy chữ trong ô vào một bậc":"Increase Indent: move the text one step away from the cell edge",
 "Tăng thụt lề":"Increase Indent",
 "Đánh số và dấu đầu dòng…":"Bullets and Numbering…",
 "Viết hoa đầu câu.":"Sentence case.",
