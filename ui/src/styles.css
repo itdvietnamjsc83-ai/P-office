@@ -376,7 +376,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 /* Con trỏ như Excel: mũi tên đen chỉ xuống ở tiêu đề cột, chỉ sang phải ở số hàng (bấm để chọn cả cột/hàng) */
 .cells thead th:not(.corner) { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M6 1h4v7h3.5L8 14.5 2.5 8H6z' fill='%23111' stroke='%23fff' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") 8 14, default; }
 .cells tbody th { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M1 6h7V2.5L14.5 8 8 13.5V10H1z' fill='%23111' stroke='%23fff' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") 14 8, default; }
-.cells td { border: solid var(--line); border-width: 0 1px 1px 0;  /* nét lưới: xem cellLines trong Sheet.tsx */ padding: 0 4px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 96px; position: relative; cursor: cell; }
+.cells td { vertical-align: bottom; border: solid var(--line); border-width: 0 1px 1px 0;  /* nét lưới: xem cellLines trong Sheet.tsx */ padding: 0 4px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 96px; position: relative; cursor: cell; }
 .nogrid .cells td { --line: transparent; }
 /* nét đứt, chấm, đôi và góc khung viền */
 .cells .ln { position: absolute; pointer-events: none; box-sizing: border-box; }
@@ -1563,7 +1563,7 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 /* In đen trắng (Word với máy in đặt mực đen): chữ mọi màu in đen; chữ trắng/rất nhạt (nằm trên nền sẫm) giữ trắng; ảnh, hình thang xám */
 .po-mono .po-page, .po-mono .po-page * { color: #000 !important; -webkit-text-fill-color: #000 !important; text-decoration-color: #000 !important; caret-color: #000 !important; }
 .po-mono .po-page .mono-keep { color: #fff !important; -webkit-text-fill-color: #fff !important; text-decoration-color: #fff !important; }
-.po-mono .po-page img, .po-mono .po-page video, .po-mono .po-page canvas, .po-mono .po-page svg { filter: grayscale(1); }
+.po-mono .po-page img, .po-mono .po-page video, .po-mono .po-page canvas, .po-mono .po-page svg:not(.mono-vec, .mono-vec *) { filter: grayscale(1); }
 .pp-scaled { margin: 0 auto 12px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
 .po-print .doc { display: block; zoom: var(--hz, 1) !important; transform: var(--hzt, none) !important; transform-origin: 0 0; }
 .po-print .page, .po-print .page-text, .po-print .body-sec, .po-print .body-sec.paged .sheet, .po-print .sheet { box-shadow: none !important; }
@@ -1572,10 +1572,10 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .po-print .hf, .po-print .focus, .po-print .ed * { outline: none !important; } .po-print .tsel { background: none !important; }
 .po-print .hf:hover { outline: none !important; }
 .po-sheet { position: absolute; inset: 0; box-sizing: border-box; font: 11pt Arial, sans-serif; color: #000; }
-.po-sheet-body { height: 100%; display: flex; overflow: hidden; }
+.po-sheet-body { height: calc(100% + 4px); box-sizing: border-box; margin: -2px; padding: 2px; display: flex; overflow: hidden; } /* chừa 2 px: nửa nét viền ngoài cùng của bảng nằm ngoài khung ô, không được cắt mất */
 .po-grid-wrap { position: relative; }
 .po-grid { border-collapse: collapse; table-layout: fixed; }
-.po-grid td { padding: 0 3px; white-space: nowrap; overflow: hidden; box-sizing: border-box; vertical-align: bottom; }
+.po-grid td { padding: 0 4px 0 5px; white-space: nowrap; overflow: hidden; box-sizing: border-box; vertical-align: bottom; }
 .po-grid.lines td { border: 1px solid #c0c0c0; }
 .po-grid th { background: #f1f5f9; border: 1px solid #c0c0c0; font-weight: 400; color: #000; font-size: 9pt; text-align: center; }
 .po-hf { position: absolute; left: var(--ml, 1.8cm); right: var(--mr, 1.8cm); display: grid; grid-template-columns: 1fr auto 1fr; font-size: 11pt; color: #000; white-space: pre-wrap; }

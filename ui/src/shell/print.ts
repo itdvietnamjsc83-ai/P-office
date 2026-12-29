@@ -116,6 +116,17 @@ export function monoPages(pages: string[]): string[] {
       if (s1 !== s0) { el.setAttribute('style', s1); hit = true; }
     });
     t.content.querySelectorAll('[bgcolor]').forEach((el) => { el.setAttribute('bgcolor', greyColors(el.getAttribute('bgcolor')!)); hit = true; });
+    // hình vẽ, biểu đồ (SVG): đổi thẳng màu sang thang xám và giữ là nét véc-tơ – bộ lọc CSS làm trình in dựng hình thành ảnh nên nét bị mờ, nhòe.
+    // Nét vẽ (đường thẳng, mũi tên, viền hình) không sáng thì in đen hẳn: nét mảnh màu xám bị máy in đen trắng rải chấm, trông đứt và mờ
+    t.content.querySelectorAll('svg').forEach((sv) => {
+      if (sv.parentElement?.closest('svg') || sv.querySelector('image, filter, foreignObject') || sv.getAttribute('filter')) return;
+      const line = !!sv.closest('.shape, .sl-shape');
+      for (const el of [sv, ...Array.from(sv.querySelectorAll('*'))]) {
+        for (const k of ['fill', 'stroke', 'stop-color', 'color'] as const) { const v = el.getAttribute(k); if (v && !/^(none|transparent|currentColor|inherit|url)/i.test(v)) el.setAttribute(k, k === 'stroke' && line && !isLightColor(v) ? '#000000' : greyColors(v)); }
+        const st = el.getAttribute('style'); if (st && /(fill|stroke|stop-color|color)\s*:/i.test(st)) el.setAttribute('style', st.replace(/(^|;)(\s*(fill|stroke|stop-color|color)\s*:)([^;]*)/gi, (m, a: string, p: string, k: string, v: string) => (/none|transparent|currentColor|url\(/i.test(v) ? m : a + p + (k.toLowerCase() === 'stroke' && line && !isLightColor(v.trim()) ? '#000000' : greyColors(v)))));
+      }
+      sv.classList.add('mono-vec'); hit = true;
+    });
     // trang chiếu nền tối: in đen trắng thì nền thành trắng, chữ và nét sáng thành đen (chữ nằm trong hình hoặc ô tô tối vẫn giữ trắng)
     t.content.querySelectorAll<HTMLElement>('.slide').forEach((sl) => { if (invertDark(sl)) hit = true; });
     // màu chữ thật của từng phần tử = màu ghi riêng hoặc kế thừa từ cha (trong phạm vi trang)
