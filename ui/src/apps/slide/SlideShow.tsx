@@ -237,9 +237,9 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   const onUp = () => { drawing.current = null; };
   /* màn cảm ứng: vuốt ngang chuyển trang (trái = tiếp, phải = trước) khi không cầm bút; chạm vẫn là bước tiếp theo */
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => { swipe.current = e.touches.length === 1 && tool === 'none' && !(e.target as HTMLElement).closest('.show-tools, .show-menu, video, audio, button') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; };
+  const onTouchStart = (e: React.TouchEvent) => { swipe.current = e.touches.length === 1 && tool === 'none' && !(e.target as HTMLElement).closest('.show-tools, .show-menu, .show-grid, .pv-side, video, audio, button') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; };
   const onTouchEnd = (e: React.TouchEvent) => {
-    const a = swipe.current, t = e.changedTouches[0]; swipe.current = null; if (!a || !t || audience || presenter) return;
+    const a = swipe.current, t = e.changedTouches[0]; swipe.current = null; if (!a || !t || audience) return;
     const dx = t.clientX - a.x, dy = t.clientY - a.y;
     if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
     if (dx < 0) { if (!ended) clickNext(); } else if (ended) setEnded(false); else prev();

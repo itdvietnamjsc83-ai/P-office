@@ -306,13 +306,17 @@ export function installTouchSelect() {
  *  Chrome chỉ tự sinh sự kiện chuột cho CHẠM (click), không cho KÉO; các mã này chỉ nghe mousedown/mousemove/mouseup → ngón tay kéo trên các
  *  phần tử này phát chuỗi chuột tương đương (mousedown tại chỗ đặt ngón khi đã kéo quá 6 px, mousemove theo ngón, mouseup khi nhấc).
  *  Chạm không kéo: không can thiệp, Chrome tự sinh click như cũ. Đang gõ chữ trong hình (contenteditable có tiêu điểm) hoặc hai ngón: bỏ qua. */
-const SLIDE_SEL = '.slide .sl-shape, .slide .sl-ph, .slide .handle, .slide .rot-h, .slide .ln-h, .slide .ln-draw, .slide .ph-edge, .slide .tcol-h, .slide .sl-move, .slide .mph';
+/** Chỉ trang chiếu đang soạn (.slide-stage): trang thu nhỏ, Sắp xếp trang, ngăn Trang chiếu cái, lưới chọn trang vẽ bằng cùng các lớp này nhưng ở đó
+ *  vuốt là lướt danh sách. Hình phải đang chọn mới kéo được (chạm chọn trước, như biểu đồ của Sheet); hình chưa chọn thì vuốt là cuộn, sang trang. */
+const SLIDE_SEL = ['.sl-shape.sel', '.sl-ph.sel', '.handle', '.rot-h', '.ln-h', '.ln-draw', '.ph-edge', '.tcol-h', '.sl-move', '.mph.sel'].map((q) => '.slide-stage .slide ' + q).join(', ');
 /** kéo theo mọi hướng. Biểu đồ/ảnh/Slicer trong Sheet: phải chạm chọn trước (chưa chọn thì kéo là cuộn trang tính) */
 const FREE_SEL = '.obj-box, .obj-box .obj-h.br, .obj-box .obj-rot, .tt-handle, .tt-size, .sh-chart.on, .sh-pic.on, .slicer.on .sl-h, .slicer .handle, .split-bar, .sbs-div, .rm, .rm-edge, .rm-tcol, .obj-pick-layer, .dlg-head, .fc-dial, .show-slide:is(.tool-pen, .tool-hl, .tool-eraser, .tool-laser)';
 /** dải mảnh nằm đè lên nội dung: chỉ nhận khi kéo NGANG, kéo dọc vẫn là cuộn */
 const X_SEL = '.tt-colresize, .tt-colsel, .pb-line.col, .pb-edge.l, .pb-edge.r';
 /** dải mảnh nằm ngang: kéo dọc trùng với cuộn → giữ ngón một nhịp rồi mới kéo */
 const HOLD_SEL = '.tt-rowresize, .tt-rowsel, .pb-line.row, .pb-edge.t, .pb-edge.b';
+/** bàn di chuột ở chế độ máy tính: như chuột, hình chưa chọn cũng kéo được ngay */
+const PAD_SEL = '.slide-stage .slide :is(.sl-shape, .sl-ph, .mph)';
 const TOUCH_DRAG_SEL = [SLIDE_SEL, FREE_SEL, X_SEL, HOLD_SEL].join(', ');
 const HOLD_MS = 280;
 /** Chế độ máy tính trên Android (DeX): bàn di chuột – kể cả điện thoại làm bàn di chuột – tới trang dưới dạng CHẠM, không phải chuột, nên kéo chỉ
@@ -320,7 +324,7 @@ const HOLD_MS = 280;
  *  ngay, chữ cũng bôi đen được; ngón tay trên màn hình → giữ một nhịp rồi kéo mới là chọn, vuốt vẫn cuộn. */
 const DESK_CELL = '.grid td, .grid th, .grid .fill-handle, .grid .col-rsz, .grid .row-rsz';
 const deskTouch = () => isMobileApp() && currentFormFactor() === 'desktop';
-const fromPad = () => { try { return !!androidBridge()?.fromPad?.(); } catch { return false; } };
+export const fromPad = () => { try { return !!androidBridge()?.fromPad?.(); } catch { return false; } };
 /** tay nắm nhỏ (8–14 px): ngón đặt gần (tính tới mép tay nắm) là bắt được, kể cả khi điểm chạm nằm ngoài đối tượng */
 const NEAR: [string, number][] = [['.obj-box .obj-h.br, .obj-box .obj-rot, .tt-size, .sh-pic.on .handle, .slicer .handle', 16], ['.rm, .rm-tcol, .rm-edge, .split-bar', 9]];
 export function installTouchDrag() {
@@ -333,6 +337,7 @@ export function installTouchDrag() {
     const host = tg?.closest?.('.doc-host'); if (!host || tg!.closest('.dlg, [role="menu"]')) return null;
     let best = Infinity, hit: Element | null = null;
     for (const [q, rad] of NEAR) for (const h of Array.from(host.querySelectorAll(q))) {
+      if (h.closest('.np-clone')) continue; // ảnh trang thu nhỏ chép cả khung hình đang chọn
       const r = h.getBoundingClientRect(); if (!r.width && !r.height) continue;
       const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
       // vật nhỏ (thu nhỏ trang còn 45 %): ngón ở trong khung thì thu hẹp tầm bắt tay nắm, còn chỗ mà kéo cả vật
@@ -346,8 +351,8 @@ export function installTouchDrag() {
     st = null;
     const desk = deskTouch();
     if (e.touches.length !== 1 || (currentFormFactor() === 'desktop' && !desk)) return;
-    const tg = e.target as Element | null;
-    if (desk && tg && !tg.closest(TOUCH_DRAG_SEL) && !tg.closest('.doc-host[hidden], input, textarea, select, button, [role="menu"]')) {
+    const tg = e.target as Element | null, sel = desk && fromPad() ? TOUCH_DRAG_SEL + ', ' + PAD_SEL : TOUCH_DRAG_SEL;
+    if (desk && tg && !tg.closest(sel) && !tg.closest('.doc-host[hidden], input, textarea, select, button, [role="menu"]')) {
       const t = e.touches[0], pad = fromPad(), base = { x: t.clientX, y: t.clientY, id: t.identifier, on: false, t: Date.now(), desk: true, over: tg };
       const cell = tg.closest(DESK_CELL), txt = cell || !pad ? null : tg.closest('[contenteditable="true"]');
       if (cell) st = { ...base, el: tg, how: pad ? 'free' : 'hold' };
@@ -355,7 +360,7 @@ export function installTouchDrag() {
       return;
     }
     const near = tg?.closest?.('.slide') ? null : nearHandle(tg, e.touches[0].clientX, e.touches[0].clientY);
-    const el = near ?? tg?.closest?.(TOUCH_DRAG_SEL);
+    const el = near ?? tg?.closest?.(sel);
     if (!el || el.closest('.doc-host[hidden]') || (el.matches('.dlg-head') && tg?.closest('button, input, select, textarea, a'))) return;
     const ed = tg?.closest?.('[contenteditable="true"]');
     if (ed && ed.contains(document.activeElement)) return; // đang soạn chữ trong hình: để trình duyệt chọn chữ

@@ -1,5 +1,5 @@
 import { useFontList } from '../shell/fonts';
-import { currentFormFactor, fitZoom } from '../shell/formfactor';
+import { currentFormFactor, fitZoom, fromPad } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
@@ -1309,6 +1309,25 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     select(j);
     el.scrollTop = down ? 0 : el.scrollHeight;
   };
+  // Màn cảm ứng: vuốt trên trang chiếu để sang trang (lên hoặc sang trái: trang sau; xuống hoặc sang phải: trang trước), khi hướng đó không còn chỗ cuộn.
+  // Ngón đặt trên hình đang chọn, tay nắm, chữ đang gõ là để kéo, bôi đen – không sang trang
+  const swipeRef = useRef<{ x: number; y: number; t: number; up: boolean; down: boolean; left: boolean; right: boolean } | null>(null);
+  const stageTouch = (e: React.TouchEvent<HTMLDivElement>) => {
+    const el = e.currentTarget, tg = e.target as HTMLElement, t = e.touches[0], ed = tg.closest('[contenteditable="true"]');
+    swipeRef.current = e.touches.length !== 1 || fromPad() || drawIt || painter || txtPainter || tg.closest('textarea, input, button, video, audio, .sl-shape.sel, .handle, .rot-h, .ln-h, .ph-edge, .tcol-h, .sl-move') || (ed && ed.contains(document.activeElement)) ? null
+      : { x: t.clientX, y: t.clientY, t: Date.now(), up: el.scrollTop <= 1, down: el.scrollTop + el.clientHeight >= el.scrollHeight - 1, left: el.scrollLeft <= 1, right: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 };
+  };
+  const stageSwipe = (e: React.TouchEvent<HTMLDivElement>) => {
+    const a = swipeRef.current, t = e.changedTouches[0]; swipeRef.current = null;
+    if (!a || !t || e.nativeEvent.defaultPrevented || Date.now() - a.t > 800) return;
+    const dx = t.clientX - a.x, dy = t.clientY - a.y, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (Math.max(ax, ay) < 48 || Math.max(ax, ay) < Math.min(ax, ay) * 1.5) return;
+    const next = ax > ay ? dx < 0 : dy < 0;
+    if (!(ax > ay ? (next ? a.right : a.left) : next ? a.down : a.up)) return;
+    const j = cur + (next ? 1 : -1); if (j < 0 || j >= slides.length) return;
+    const el = e.currentTarget; select(j);
+    if (ay > ax) el.scrollTop = next ? 0 : el.scrollHeight; else el.scrollLeft = next ? 0 : el.scrollWidth;
+  };
   const fmtClip = useRef<Partial<Shape> | null>(null);
   const objOrder = () => [
     ...lay.ph.filter((p) => p.type !== 'pic').map((p) => p.type as string),
@@ -1988,7 +2007,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     );
   } else {
     center = (
-      <div className={'slide-stage' + (painter || txtPainter ? ' painter' : '')} onMouseUp={txtPainter ? () => setTimeout(() => pasteTextRef.current(), 0) : undefined} onContextMenu={stageMenu} onWheel={stageWheel}
+      <div className={'slide-stage' + (painter || txtPainter ? ' painter' : '')} onMouseUp={txtPainter ? () => setTimeout(() => pasteTextRef.current(), 0) : undefined} onContextMenu={stageMenu} onWheel={stageWheel} onTouchStart={stageTouch} onTouchEnd={stageSwipe} onTouchCancel={() => { swipeRef.current = null; }}
         onMouseDownCapture={(e) => { paneRef.current = 'stage'; if (!(e.target as HTMLElement).closest('[contenteditable="true"]') && stageSel.current) { stageSel.current = null; setTf(null); } }}>
         {drawIt && <div className="note-float"><div className="master-note">Kéo từ hình này sang hình kia để nối, hoặc kéo ở chỗ trống để vẽ (Esc để hủy)</div></div>}
         {painter && <div className="note-float"><div className="master-note">Chép hiệu ứng: bấm vào đối tượng đích (Esc để hủy)</div></div>}
