@@ -7,7 +7,7 @@ const base = JSON.parse(fs.readFileSync(root + '/tauri.conf.json', 'utf8')), win
 const b = { ...base.bundle, ...win.bundle }, ns = base.bundle.windows.nsis;
 H.registerHelper('or', (a, c) => a || c); H.registerHelper('association-description', (d, e) => d || e.toUpperCase() + ' File'); H.registerHelper('no-escape', (s) => new H.SafeString(s));
 H.Utils.escapeExpression = (s) => (s == null ? '' : s.toHTML ? s.toHTML() : String(s).replace(/["$`\n]/g, (c) => ({ '"': '$\\"', $: '$$', '`': '$\\`', '\n': '$\\n' })[c]));
-// tệp kèm theo (biểu tượng tệp Pw, Ps, Pp)
+// tệp kèm theo (biểu tượng tệp Pw, Ps, Pl)
 const res = Object.entries(b.resources || {}), dirs = [...new Set(res.map(([, t]) => path.dirname(t)))];
 fs.mkdirSync(out, { recursive: true }); fs.cpSync(tpl + '/includes', out, { recursive: true });
 const bom = (f, s) => fs.writeFileSync(f, '\ufeff' + s);

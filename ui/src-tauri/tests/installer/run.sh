@@ -23,7 +23,7 @@ once new/setup.exe; ok 'máy chưa có P.Office: vẫn hỏi thư mục cài' "$
 wine "$OLD" /S; O=$(ver); [ -n "$O" ]; mkdir -p "$(dirname "$L")"; echo giay-phep > "$L"
 once new/setup.exe; ok "cài đè lên $O: bấm Next một lần là xong" "$V" 99.0.0; ok 'giấy phép còn nguyên' "$(cat "$L")" giay-phep
 ico() { wine reg query "HKCU\\Software\\Classes\\$1\\DefaultIcon" /ve 2>/dev/null | tr -d '\r' | grep -o 'icons.*' || true; }
-ok 'tệp Word, Excel, PowerPoint mang biểu tượng Pw, Ps, Pp' "$(ico 'Word Document') $(ico 'Excel Workbook 97-2003') $(ico 'PowerPoint Presentation Macro-Enabled')" 'icons\writer.ico,0 icons\sheet.ico,0 icons\slide.ico,0'
+ok 'tệp Word, Excel, PowerPoint mang biểu tượng Pw, Ps, Pl' "$(ico 'Word Document') $(ico 'Excel Workbook 97-2003') $(ico 'PowerPoint Presentation Macro-Enabled')" 'icons\writer.ico,0 icons\sheet.ico,0 icons\slide.ico,0'
 for i in writer sheet slide; do cmp "$D/../../icons/files/$i.ico" "$A/Local/P.Office/icons/$i.ico"; done
 rm "$A/Local/P.Office/poffice.exe"; once new/setup.exe; ok 'cài lại đúng bản đang có: không hỏi, chép lại tệp' "$(ls "$A/Local/P.Office" | tr '\n' ' ')$V" 'icons poffice.exe uninstall.exe 99.0.0'
 wine new/setup.exe /S; ok 'cài im lặng' "$(ver)$(cat "$L")" 99.0.0giay-phep

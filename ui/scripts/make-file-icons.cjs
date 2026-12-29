@@ -1,11 +1,11 @@
-/* Biểu tượng tệp Pw, Ps, Pp (hiện trên tệp khi P.Office là ứng dụng mặc định) → src-tauri/icons/files/{writer,sheet,slide}.{icns,ico}
+/* Biểu tượng tệp Pw, Ps, Pl (hiện trên tệp khi P.Office là ứng dụng mặc định) → src-tauri/icons/files/{writer,sheet,slide}.{icns,ico}
      node scripts/make-file-icons.cjs [A|B|C]      (cần phông Inter và Playwright)
    A = trang giấy + thẻ chữ, B = trang màu, C = dải màu ở chân. Cỡ tới 20 px và tới 40 px có bản vẽ riêng cho rõ chữ. */
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const A={w:{l:'Pw',c:'#3C81B5',d:'#2A618C',t:'#DCEAF5',m:'#9CC3E0'},s:{l:'Ps',c:'#0F766E',d:'#0A544E',t:'#D8EEEA',m:'#86C2BA'},p:{l:'Pp',c:'#9D174D',d:'#741038',t:'#F7DFE8',m:'#DB9AB5'}};
+const A={w:{l:'Pw',c:'#3C81B5',d:'#2A618C',t:'#DCEAF5',m:'#9CC3E0'},s:{l:'Ps',c:'#0F766E',d:'#0A544E',t:'#D8EEEA',m:'#86C2BA'},p:{l:'Pl',c:'#9D174D',d:'#741038',t:'#F7DFE8',m:'#DB9AB5'}};
 const PG='M232 64H620L840 284V888Q840 960 768 960H256Q184 960 184 888V136Q184 64 256 64Z';
-// "Pp": chữ p sau nhỏ hơn, chân ngang chân chữ P trước (người dùng dặn 29/12/2026); .2 = phần chân chữ p của phông Inter
-const PK=.78,T=(l,x,y,s,f='#fff')=>`<text x="${x}" y="${y}" font-family="Inter" font-weight="800" font-size="${s}" text-anchor="middle" letter-spacing="${-s*.03}" fill="${f}">${l==='Pp'?`P<tspan dx="${s*.03}" dy="${-s*PK*.2}" font-size="${s*PK}">p</tspan>`:l}</text>`;
+// "Pl" (Slide): chữ l nhỏ hơn một chút, chân ngang chân chữ P (người dùng dặn 29/12/2026)
+const LK=.84,T=(l,x,y,s,f='#fff')=>`<text x="${x}" y="${y}" font-family="Inter" font-weight="800" font-size="${s}" text-anchor="middle" letter-spacing="${-s*.03}" fill="${f}">${l==='Pl'?`P<tspan dx="${s*.04}" font-size="${s*LK}">l</tspan>`:l}</text>`;
 const R=(x,y,w,h,r,f,e='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${e}/>`;
 function motif(k,a,x,y,w,h,c1,c2){let o='';
  if(k==='w'){const g=h/4;for(let i=0;i<4;i++)o+=R(x,y+i*g+g*.2,i===3?w*.6:w,g*.42,g*.21,i===0?c1:c2);}
@@ -45,7 +45,8 @@ const argb = (px) => { const out = [Buffer.from('ARGB')]; for (const c of [3, 0,
 const icns = (parts) => { const ch = parts.map(([t, d]) => { const h = Buffer.alloc(8); h.write(t, 'latin1'); h.writeUInt32BE(d.length + 8, 4); return Buffer.concat([h, d]); }), b = Buffer.concat(ch), h = Buffer.alloc(8); h.write('icns'); h.writeUInt32BE(b.length + 8, 4); return Buffer.concat([h, b]); };
 const ico = (list) => { const h = Buffer.alloc(6 + 16 * list.length); h.writeUInt16LE(1, 2); h.writeUInt16LE(list.length, 4); let at = h.length; list.forEach(([z, d], i) => { const o = 6 + 16 * i; h[o] = h[o + 1] = z & 255; h.writeUInt16LE(1, o + 4); h.writeUInt16LE(32, o + 6); h.writeUInt32LE(d.length, o + 8); h.writeUInt32LE(at, o + 12); at += d.length; }); return Buffer.concat([h, ...list.map((x) => x[1])]); };
 
-(async () => {
+if (require.main !== module) module.exports = { draw };
+else (async () => {
   const st = process.argv[2] || 'A', out = path.resolve(__dirname, '../src-tauri/icons/files'), b = await chromium.launch(), p = await b.newPage();
   fs.mkdirSync(out, { recursive: true });
   // size: cỡ dùng để chọn bản vẽ; k: số điểm ảnh trên một đơn vị (màn hình Retina = 2)

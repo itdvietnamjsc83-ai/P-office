@@ -41,7 +41,7 @@
   ${EndIf}
 !macroend
 
-; Biểu tượng tệp Pw, Ps, Pp (người dùng dặn 29/12/2026): Tauri gán biểu tượng của ứng dụng cho mọi loại tệp, ở đây đổi sang biểu tượng riêng.
+; Biểu tượng tệp Pw, Ps, Pl (người dùng dặn 29/12/2026): Tauri gán biểu tượng của ứng dụng cho mọi loại tệp, ở đây đổi sang biểu tượng riêng.
 ; Tên loại tệp phải trùng "name" trong tauri.windows.conf.json. Trình gỡ của Tauri xóa cả khóa loại tệp nên không cần gỡ riêng.
 !macro PoFileIcon CLASS ICO
   WriteRegStr SHCTX "Software\Classes\${CLASS}\DefaultIcon" "" "$INSTDIR\icons\${ICO}.ico,0"
