@@ -110,6 +110,9 @@ class MainActivity : TauriActivity() {
       val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
       if (id.isNullOrBlank()) return
       File(applicationInfo.dataDir, "device-id").writeText("android-$id".padEnd(40, '0'))
+      // tên máy để người cấp mã nhận ra máy nào ở trang quản lý
+      val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+      File(applicationInfo.dataDir, "device-name").writeText(if (Build.MODEL.startsWith(maker, true)) Build.MODEL else "$maker ${Build.MODEL}")
     } catch (_: Exception) { /* không ghi được: license.rs tự tạo mã ngẫu nhiên */ }
   }
 
