@@ -82,7 +82,7 @@ import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
 import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type XlsxFile } from './sheet/xlsx';
 /** căn dọc của ô cho phần vẽ chồng (chữ tràn, bản sao ô gộp): ô chưa đặt căn dọc thì ô bảng canh giữa */
-const flexV = (s: CSSProperties) => (s.verticalAlign === 'top' ? 'flex-start' : s.verticalAlign === 'bottom' ? 'flex-end' : 'center');
+const flexV = (s: CSSProperties) => (s.verticalAlign === 'top' ? 'flex-start' : s.verticalAlign === 'middle' ? 'center' : 'flex-end');
 /** đang kéo: r0, c0 là ô lúc bắt đầu; moved = đã sang ô khác */
 type Drag = { kind: 'fill' | 'move'; r: number; c: number; r0: number; c0: number; x: number; y: number; copy: boolean; right: boolean; moved: boolean };
 type VRow = number | { pad: number; key: string };
@@ -110,6 +110,7 @@ import { catOf, DATE_TYPES } from './sheet/numcats';
 import { editText, parseEntry } from './sheet/entry';
 import { HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printRanges, sheetPrintPages } from './sheet/print';
 import { cellWidthNeed, cellHeightNeed, setFitFont, textWidth, fitNumber } from './sheet/fit';
+import { canSpill, spillOf } from './sheet/spill';
 import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
 import { SetupDialog, MARGIN_PRESETS, MarginPresetIcon, HF_PRESETS, escHfText, joinHf, presetLabel, type SetupTab } from './sheet/setup-dialog';
@@ -251,6 +252,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [showHead, setShowHead] = useState(true);
   /** cách xem của các trang tính đã rời đi (trang chưa mở lấy theo tệp) */
   const vws = useRef(new Map<string, SheetViewSt>());
+  /** cách xem vừa nạp khi chuyển trang (không phải người dùng đổi) */
+  const viewSet = useRef('');
+  const viewKey = (v?: SheetViewSt) => JSON.stringify([v?.zoom ?? 100, v?.gridlines !== false, v?.heads !== false, !!v?.formulas, v?.mode ?? 'normal']);
   const viewSnap = useRef<{ i: number; v: SheetViewSt } | null>(null);
   const viewReset = useRef(false);
   const viewOf = (sd: SheetData) => vws.current.get(sd.name) ?? sd.view;
@@ -470,7 +474,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     views.current.set(prev.name, { ...lastScroll.current, anchor: snap.anchor, focus: snap.focus });
     // mức thu phóng, chế độ xem, đường lưới… riêng từng trang tính như Excel
     if (!viewReset.current && viewSnap.current?.i === prev.i) vws.current.set(prev.name, viewSnap.current.v);
-    viewReset.current = false; applyView(viewOf(book[active]));
+    viewReset.current = false; { const v = viewOf(book[active]); viewSet.current = viewKey(v); applyView(v); }
     const v = views.current.get(name) ?? { top: 0, left: 0, anchor: [0, 0] as [number, number], focus: [0, 0] as [number, number] };
     const j = jumpSel.current; jumpSel.current = null;
     setExtraRows(0); setExtraCols(0);
@@ -481,7 +485,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   useLayoutEffect(() => {
     selSnap.current = { i: active, anchor, focus }; const nm = book[active]?.name ?? '', p = prevActive.current;
     if (p && p.i === active && p.name !== nm) prevActive.current = { i: active, name: nm }; // đổi tên trang đang mở
-    viewSnap.current = { i: active, v: curView() };
+    const now = curView(), was = viewSnap.current; viewSnap.current = { i: active, v: now };
+    // đang chọn nhóm trang tính: đổi đường lưới, tiêu đề hàng cột, thu phóng, chế độ xem thì mọi trang trong nhóm đổi theo (như Excel)
+    if (group.length > 1 && was?.i === active && viewKey(was.v) !== viewKey(now) && viewKey(now) !== viewSet.current) {
+      const ch = Object.fromEntries((['zoom', 'gridlines', 'heads', 'formulas', 'mode'] as const).filter((k) => was.v[k] !== now[k]).map((k) => [k, now[k]])) as Partial<SheetViewSt>;
+      for (const i of group) if (i !== active && book[i]) vws.current.set(book[i].name, { ...(viewOf(book[i]) ?? {}), ...ch } as SheetViewSt);
+    }
   });
   useEffect(() => {
     const el = gridRef.current?.parentElement;
@@ -949,6 +958,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const toggle = (k: 'b' | 'i' | 'u' | 'wrap') => () => { styleSel((s) => ({ ...s, [k]: !curCell?.s?.[k] })); if (k === 'wrap' && autoFit && !curCell?.s?.wrap) setTimeout(() => autofitRows(r0, r1), 0); };
   const setSheet = (patch: (s: SheetData) => void, all = true, need?: ProtKey | 'any') => commit((b) => { (all ? targets() : [active]).forEach((i) => patch(b[i])); return b; }, need);
   const setSetup = (patch: Partial<Setup>) => setSheet((s) => (s.setup = { ...s.setup, ...patch }));
+  /** hộp Thiết lập trang khi chọn nhóm trang tính: chỉ mục vừa đổi áp dụng cho cả nhóm (như Excel); vùng in, tiêu đề in… riêng của từng trang giữ nguyên */
+  const setupDiff = (s: Setup): Partial<Setup> => (!grouped ? s : Object.fromEntries([...new Set([...Object.keys(s), ...Object.keys(sheet.setup)])].filter((k) => JSON.stringify(s[k as keyof Setup]) !== JSON.stringify(sheet.setup[k as keyof Setup])).map((k) => [k, s[k as keyof Setup]])) as Partial<Setup>);
   const hfKeyOf = (part: 'hdr' | 'ftr', nth: number, pageNo: number): HfField => {
     const st = sheet.setup, H = part === 'hdr';
     if (st.hfFirst && nth === 1) return H ? 'firstHeader' : 'firstFooter';
@@ -2366,13 +2377,33 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const mergeOf = (r: number, c: number) => sheet.merges?.find((m) => inRect(r, c, m));
   /** Như Excel: vùng chọn nằm trong một ô gộp → nút Gộp & căn giữa sáng (đang bật), bấm lại là bỏ gộp */
   const selInMerge = (sheet.merges ?? []).some((m) => r0 >= m.r0 && r1 <= m.r1 && c0 >= m.c0 && c1 <= m.c1);
+  /* Gộp, bỏ gộp không đổi chiều cao hàng (Excel): ô Xuống dòng vừa tách ra nằm trong một cột hẹp, hàng chưa đặt chiều cao sẽ tự
+     cao vọt lên theo chữ và đẩy cả bảng. Giữ đúng chiều cao đang thấy; hàng vẫn là hàng tự giãn (autoRows) nên sửa chữ thì tính lại. */
+  const seenRowH = (ms: Rect[]): Map<number, number> => {
+    const out = new Map<number, number>(), z = zoom / 100;
+    for (const m of ms) for (let r = m.r0; r <= Math.min(m.r1, m.r0 + 2000); r++) {
+      if (out.has(r) || sheet.rowH?.[r] !== undefined || hiddenRows.has(r)) continue;
+      let grow = false; for (let c = m.c0; c <= Math.min(m.c1, m.c0 + 60) && !grow; c++) { const s = sheet.cells[addr(r, c)]?.s; grow = !!(s?.wrap || s?.rot || s?.align === 'justify' || s?.align === 'dist'); }
+      if (!grow) continue;
+      const tr = tableRef.current?.querySelector(`tr[data-r="${r}"]`);
+      out.set(r, tr ? Math.max(rowH(r), Math.round(tr.getBoundingClientRect().height / z)) : rowH(r));
+    }
+    return out;
+  };
+  const keepRowH = (s: SheetData, hs: Map<number, number>) => { if (!hs.size) return; s.rowH = { ...(s.rowH ?? {}) }; hs.forEach((h, r) => { if (s.rowH![r] === undefined) { s.rowH![r] = h; markAuto(s, r); } }); };
   const doMerge = (kind: 'center' | 'across' | 'merge' | 'unmerge') => () => {
-    if (kind === 'unmerge') return setSheet((s) => (s.merges = (s.merges ?? []).filter((m) => !(m.r0 >= r0 && m.r1 <= r1 && m.c0 >= c0 && m.c1 <= c1) && !inRect(act[0], act[1], m))));
+    if (kind === 'unmerge') {
+      const gone = (m: Rect) => (m.r0 >= r0 && m.r1 <= r1 && m.c0 >= c0 && m.c1 <= c1) || inRect(act[0], act[1], m);
+      const hs = seenRowH((sheet.merges ?? []).filter(gone));
+      return setSheet((s) => { keepRowH(s, hs); s.merges = (s.merges ?? []).filter((m) => !gone(m)); });
+    }
     if (r0 === r1 && c0 === c1) return notify('Chọn từ 2 ô trở lên để gộp.');
+    const hs = seenRowH([selRect]);
     const rects: Rect[] = kind === 'across' ? Array.from({ length: r1 - r0 + 1 }, (_, i) => ({ r0: r0 + i, r1: r0 + i, c0, c1 })) : [selRect];
     commit((b) => {
       targets().forEach((si) => {
         const S = b[si];
+        keepRowH(S, hs);
         S.merges = (S.merges ?? []).filter((m) => !rects.some((x) => !(m.r1 < x.r0 || m.r0 > x.r1 || m.c1 < x.c0 || m.c0 > x.c1)));
         rects.forEach((x) => {
           for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) if ((r !== x.r0 || c !== x.c0) && S.cells[addr(r, c)]) S.cells[addr(r, c)].v = '';
@@ -4554,7 +4585,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const a = Math.min(active, i), b = Math.max(active, i);
       setGroup(Array.from({ length: b - a + 1 }, (_, k) => a + k).filter((k) => !book[k].hidden));
     } else {
-      if (!group.includes(i) || !grouped) setGroup([i]);
+      // bấm sang trang tính khác (kể cả trang trong nhóm) là thoát chế độ nhóm, không phải bấm Bỏ nhóm; bấm lại trang đang mở thì giữ nhóm
+      if (i !== active || !grouped) setGroup([i]);
       setActive(i);
     }
   };
@@ -4979,7 +5011,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* Ô Xuống dòng trong hàng đã đặt chiều cao (kéo tay, hộp Chiều cao hàng, tệp Excel customHeight): chữ thừa bị cắt như Excel,
      hàng không tự cao lên khác với số đã lưu (S29) */
   const clipWrap = (r: number, s: Style | undefined, mg: Rect | null | undefined, node: React.ReactNode): React.ReactNode =>
-    s?.wrap && !s.rot && !mg && sheet.rowH?.[r] ? <span className="wrap-clip" style={{ maxHeight: Math.max(0, rowH(r) - 2) }}>{node}</span> : node;
+    s?.wrap && !s.rot && fixedH(r, mg) ? <span className="wrap-clip" style={{ maxHeight: Math.max(0, spanH(r, mg) - 2) }}>{node}</span> : node;
+  /** mọi hàng của ô (ô gộp: các hàng nó chiếm) đều đã có chiều cao → chữ thừa bị cắt, hàng đứng yên như Excel */
+  const fixedH = (r: number, mg: Rect | null | undefined) => { for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k) && !sheet.rowH?.[k]) return false; return true; };
+  const spanH = (r: number, mg: Rect | null | undefined) => { let h = 0; for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k)) h += rowH(k); return h; };
   const cellText = (s: Style | undefined, d: { text: string; star?: number }, w: number): React.ReactNode => {
     let t: React.ReactNode = raw(d.text);
     if (d.star !== undefined) t = <span className="nf-star"><span>{raw(d.text.slice(0, d.star))}</span><span>{raw(d.text.slice(d.star))}</span></span>;
@@ -5217,12 +5252,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 let caW = 0;
                 if (cell?.s?.align === 'ca' && d.text) { caW = colW(c); for (let k = c + 1; k < COLS && sheet.cells[addr(r, k)]?.s?.align === 'ca' && !sheet.cells[addr(r, k)]?.v; k++) caW += colW(k); }
                 // chữ dài, không Xuống dòng, căn trái: tràn sang các ô trống bên phải như Excel (dừng ở ô có nội dung)
-                let ovW = 0, ovFz = 0; // ovFz: ô ở ngăn cố định, bề rộng từ ô tới đường cố định khi chữ còn tràn qua đường đó
-                if (!caW && d.text && !d.num && !mg && !cell?.s?.wrap && !cell?.s?.shrink && (!cell?.s?.align || cell.s.align === 'left') && cell?.s?.fmt !== 'checkbox' && !cfCell(r, c)?.icon && !(editing === a)) {
-                  const fs = cell?.s?.size ?? dfont.size;
-                  // lọc nhanh bằng cận trên, rồi đo đúng bề rộng chữ (cùng cách đo với Tự vừa cột – chữ vừa ô thì không tràn)
-                  const need = d.text.length * fs * 1.4 + 10 > colW(c) ? cellWidthNeed(d.text, cell?.s) : 0;
-                  if (need > colW(c)) { ovW = colW(c); for (let k = c + 1; k < COLS && ovW < need && k < c + 60; k++) { const nb = sheet.cells[addr(r, k)]; if (nb?.v || mergeOf(r, k)) break; ovW += colW(k); } if (ovW <= colW(c)) ovW = 0; }
+                let ovW = 0, ovL = 0, ovM = 0, ovFz = 0; // ovFz: ô ở ngăn cố định, bề rộng từ ô tới đường cố định khi chữ còn tràn qua đường đó
+                if (!caW && d.text && !d.num && !d.err && !mg && canSpill(cell?.s) && !cfCell(r, c)?.icon && !(editing === a)) {
+                  const o = spillOf(d.text, cell?.s ?? (dfont.size !== 11 ? { size: dfont.size } : undefined), c, colW, (k) => !sheet.cells[addr(r, k)]?.v && !mergeOf(r, k), c < fr.c ? 0 : fr.c, cell?.s?.align && cell.s.align !== 'left' && c < fr.c ? fr.c : COLS);
+                  if (o) { ovW = o.w; ovL = o.l; ovM = o.m; }
                   if (ovW && c < fr.c) { for (let k = c; k < fr.c; k++) ovFz += colW(k); if (ovW <= ovFz) ovFz = 0; }
                   if (ovFz) passOv = { fz: ovFz, w: ovW, v: flexV(cellStyle(cell?.s) as CSSProperties), s: cell?.s, color: d.color, text: d.text };
                 }
@@ -5288,7 +5321,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                   >
                     {ln.extra}
                     {passOv && c === fr.c && (() => { const o = passOv!, { background: _b, backgroundImage: _i, ...tx } = cellStyle(o.s) as CSSProperties;
-                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={textDeco(o.s)}>{raw(o.text)}</span></span></span>; })()}
+                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={{ ...textDeco(o.s), ...(o.s?.indent ? { paddingLeft: o.s.indent * 10 } : null) }}>{raw(o.text)}</span></span></span>; })()}
                     {crossFz && editing !== a && (() => {
                       // ô gộp vắt qua đường cố định cột (như Excel): ô chạy theo ngăn cuộn, phần nằm ở ngăn cố định là bản sao đứng yên
                       let fzW = 0, fullW = 0; for (let k = mg!.c0; k <= mg!.c1; k++) { fullW += colW(k); if (k < fr.c) fzW += colW(k); }
@@ -5327,9 +5360,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       <span className="ca-span" style={{ width: caW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{raw(d.text)}</span></span>
                     ) : ovW ? (
                       // chữ qua đường cố định: phần trong ngăn cố định đứng yên ở đây, phần còn lại nằm ở ô đầu của ngăn cuộn (passOv)
-                      <span className="ov-span" style={{ width: ovFz || ovW, alignItems: ovV }}><span style={textDeco(cell?.s)}>{raw(d.text)}</span></span>
+                      <span className="ov-span" style={{ left: -ovL || undefined, width: ovFz || ovW, alignItems: ovV }}><span className={cell?.link && !cell.s?.color ? 'cell-link' : undefined} style={{ ...textDeco(cell?.s), ...(ovM ? { marginLeft: ovM } : null), ...(cell?.s?.indent && cell.s.align !== 'center' ? (cell.s.align === 'right' ? null : { paddingLeft: cell.s.indent * 10 }) : null) }}>{raw(d.text)}</span></span>
                     ) : (
-                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" title={`${cell.link} — Ctrl+bấm để mở`}>{raw(d.text)}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
+                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" style={cell.s?.color ? { color: 'inherit', textDecoration: 'inherit' } : undefined} title={`${cell.link} — Ctrl+bấm để mở`}>{raw(d.text)}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
                     )}
                     {(() => { const sv = sparkView.get(a); if (!sv) return null; const w = mg ? 0 : colW(c), h = rowH(r); if (!w) return null; return (
                       <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={`Sparkline ${SPARK_TYPE_LABEL[sv.g.type]}`}>
@@ -5655,8 +5688,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       })()}
       {filterPopup}
       {dialog === 'setup' && <SetupDialog value={sheet.setup} tab={setupTab} sheetName={sheet.name} file={displayName} count={group.length} names={group.map((i) => book[i].name)} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDialog(null)}
-        onApply={(s) => { setSetup(s); setDialog(null); notify(grouped ? `Đã áp dụng thiết lập trang cho ${group.length} trang tính` : 'Đã áp dụng thiết lập trang'); }}
-        onPreview={(s) => { setSetup(s); setDialog(null); setPrintReq((n) => n + 1); }} />}
+        onApply={(s) => { setSetup(setupDiff(s)); setDialog(null); notify(grouped ? `Đã áp dụng thiết lập trang cho ${group.length} trang tính` : 'Đã áp dụng thiết lập trang'); }}
+        onPreview={(s) => { setSetup(setupDiff(s)); setDialog(null); setPrintReq((n) => n + 1); }} />}
       {dialog === 'symbol' && <SymbolDialog onClose={() => setDialog(null)} onInsert={(ch) => { setCell(curAddr, (curCell?.v ?? '') + ch); setDialog(null); }} />}
       {(dialog === 'inscells' || dialog === 'delcells') && <ShiftDialog kind={dialog} tall={r1 - r0 > c1 - c0} onClose={() => setDialog(null)} onApply={(m) => { if (m === 'row') { if (dialog === 'inscells') insertRows(true); else deleteRows(); setDialog(null); } else if (m === 'col') { if (dialog === 'inscells') insertCols(true); else deleteCols(); setDialog(null); } else shiftPartial(m); }} />}
       {dialog === 'shrename' && <NameDialog title="Đổi tên trang tính" label="Tên trang tính" value={sheet.name} onClose={() => setDialog(null)} onApply={renameSheet} />}

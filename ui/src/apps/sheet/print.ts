@@ -9,8 +9,9 @@ import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Boo
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
-import { CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
-import { fitNumber } from './fit';
+import { fontOfSheet, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
+import { autofitLoadedRows, fitNumber, lineBox, setFitFont } from './fit';
+import { CELL_IN, canSpill, spillOf } from './spill';
 import { liveChartSpec } from './drawing';
 import { borderCss, cellBgImage, innerTextCss, textDeco, cssText as objCss } from './style-css';
 import { PX_PER_MM, hfHtml, splitHf } from '../../shell/print';
@@ -55,7 +56,14 @@ export function parseTitleRows(s: string): number[] {
 }
 
 const cw = (sd: SheetData, c: number) => sd.colW?.[c] ?? sd.defColW ?? CW;
-const rh = (sd: SheetData, r: number) => sd.rowH?.[r] ?? sd.defRowH ?? RH;
+/* Hàng chưa đặt chiều cao tự cao theo chữ trên lưới → bản in tính đúng như vậy (không thì chữ bị cắt, chia trang thiếu chỗ) */
+const AUTO_H = new WeakMap<SheetData, Record<number, number>>();
+const autoH = (sd: SheetData): Record<number, number> => {
+  let m = AUTO_H.get(sd);
+  if (!m) { const def = sd.defRowH ?? RH, t: SheetData = { ...sd, defFont: fontOfSheet(sd) }; autofitLoadedRows(t, def, (c) => cw(sd, c), true); m = t.rowH ?? {}; AUTO_H.set(sd, m); }
+  return m;
+};
+const rh = (sd: SheetData, r: number) => sd.rowH?.[r] ?? autoH(sd)[r] ?? sd.defRowH ?? RH;
 
 /** Vùng dữ liệu cần in: vùng in đã đặt hoặc vùng dùng (ô có nội dung, vùng trộn, biểu đồ, ảnh) */
 export function printRanges(sd: SheetData): PrintArea[] {
@@ -142,8 +150,9 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
 
 const bw = (k?: Style['bt'], col?: string) => borderCss(k, col) ?? '';
 const escH = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const wrapLike = (s: Style | undefined) => !!s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
 /** Kiểu ô → CSS nội tuyến (giống lưới trên màn hình) */
-export function styleCss(s: Style | undefined, numeric: boolean, err = false): string {
+export function styleCss(s: Style | undefined, numeric: boolean, err = false, fsize?: number): string {
   const out: string[] = [];
   if (s?.b) out.push('font-weight:700'); if (s?.i) out.push('font-style:italic');
   const deco = objCss(textDeco(s)); if (deco) out.push(deco);
@@ -153,10 +162,11 @@ export function styleCss(s: Style | undefined, numeric: boolean, err = false): s
   if (s?.valign) out.push(`vertical-align:${s.valign === 'justify' ? 'top' : s.valign === 'dist' ? 'middle' : s.valign}`);
   const a = s?.align;
   out.push(`text-align:${a === 'ca' ? 'center' : a === 'fill' ? 'left' : a === 'dist' ? 'justify;text-align-last:justify' : a ?? (numeric ? 'right' : err ? 'center' : 'left')}`);
-  if (s?.wrap || a === 'justify' || a === 'dist') out.push('white-space:normal;word-break:break-word');
-  if (s?.indent) out.push(`${a === 'right' ? 'padding-right' : 'padding-left'}:${2 + s.indent * 8}px`);
+  // giữ dấu xuống dòng (Alt+Enter) và ngắt từ dài đúng như lưới; số không bao giờ xuống dòng
+  if (!numeric && wrapLike(s)) out.push('white-space:pre-wrap;overflow-wrap:anywhere');
+  if (s?.indent) { const v = 4 + s.indent * 10; if (a === 'right' || a === 'dist') out.push(`padding-right:${v}px`); if (a !== 'right') out.push(`padding-left:${v}px`); }
   if (s?.dir) out.push(`direction:${s.dir}`);
-  if (s?.shrink) out.push('font-size:smaller');
+  if (fsize) out.push(`font-size:${fsize}pt`);
   if (s?.bt) out.push(`border-top:${bw(s.bt, s.btC)}`); if (s?.bb) out.push(`border-bottom:${bw(s.bb, s.bbC)}`); if (s?.bl) out.push(`border-left:${bw(s.bl, s.blC)}`); if (s?.br) out.push(`border-right:${bw(s.br, s.brC)}`);
   return out.join(';');
 }
@@ -178,6 +188,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const { book, si, sd, pg } = o;
   const st = sd.setup;
   const lay = layoutPages(sd, o.hidden);
+  const dfont = fontOfSheet(sd); setFitFont(dfont);
   const rows = [...pg.titleRows, ...pg.rowList];
   const cols = [...(pg.titleCols ?? []), ...pg.colList];
   const colSet = new Set(cols), rowSet = new Set(rows);
@@ -190,10 +201,32 @@ export function pageHtml(o: PageHtmlOpts): string {
   const cf = cfOf(book, si, sd);
   const hasTables = tablesOf(sd).length > 0;
   const colCell = (c: number): Cell | undefined => { const s = colStyleOf(sd, c); return s ? { v: '', s } : undefined; }; // ô trống: định dạng mặc định của cột
-  const body = rows.map((r) => {
-    const tds = cols.map((c) => {
+  // viền dùng chung hai ô: nét có thể ghi ở ô bên cạnh (kể cả ô ngoài trang in) hoặc ở ô con của vùng gộp – lấy như lưới
+  const side = (r: number, c: number, k: 'bt' | 'bb' | 'bl' | 'br') => { const q = r < 0 || c < 0 ? undefined : sd.cells[addr(r, c)]?.s ?? colStyleOf(sd, c); return borderCss(q?.[k], q?.[(k + 'C') as 'btC']); };
+  const edges = (r: number, c: number, mg?: { r1: number; c1: number }): { css: string; segs: string } => {
+    const r1 = mg?.r1 ?? r, c1 = mg?.c1 ?? c; let css = '', segs = '';
+    const run = (name: string, list: { v?: string; n: number }[]) => {
+      if (list.every((x) => x.v === list[0]?.v)) { if (list[0]?.v) css += `border-${name}:${list[0].v};`; return; }
+      css += `border-${name}:none;`;
+      const hor = name === 'top' || name === 'bottom'; let at = 0;
+      for (const x of list) { if (x.v) segs += `<i style="position:absolute;${name}:0;${hor ? 'left' : 'top'}:${at}px;${hor ? 'width' : 'height'}:${x.n}px;border-${name}:${x.v}"></i>`; at += x.n; }
+    };
+    const cl: number[] = [], rl: number[] = [];
+    for (let k = c; k <= c1; k++) if (colSet.has(k)) cl.push(k); for (let k = r; k <= r1; k++) if (rowSet.has(k)) rl.push(k);
+    run('top', cl.map((k) => ({ v: side(r, k, 'bt') ?? side(r - 1, k, 'bb'), n: cw(sd, k) }))); run('bottom', cl.map((k) => ({ v: side(r1, k, 'bb') ?? side(r1 + 1, k, 'bt'), n: cw(sd, k) })));
+    run('left', rl.map((k) => ({ v: side(k, c, 'bl') ?? side(k, c - 1, 'br'), n: rh(sd, k) }))); run('right', rl.map((k) => ({ v: side(k, c1, 'br') ?? side(k, c1 + 1, 'bl'), n: rh(sd, k) })));
+    return { css, segs };
+  };
+  const body = rows.map((R) => {
+    const tds = cols.map((c0) => {
+      let r = R, c = c0;
+      // ô gộp vắt qua hai trang in: mỗi trang vẽ phần ô của mình, chữ đặt theo cả ô gộp (Excel) – ô con không được bỏ trống làm các ô sau bị dồn cột
+      if (covered.has(addr(r, c))) {
+        const m = sd.merges!.find((x) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1)!;
+        if (rows.find((x) => x >= m.r0 && x <= m.r1) !== r || cols.find((x) => x >= m.c0 && x <= m.c1) !== c) return '';
+        r = m.r0; c = m.c0;
+      }
       const a = addr(r, c);
-      if (covered.has(a)) return '';
       const cell = sd.cells[a] ?? colCell(c);
       let d = display(book, si, a, cell?.s?.fmt);
       const mg = mergeAt(r, c);
@@ -204,13 +237,12 @@ export function pageHtml(o: PageHtmlOpts): string {
         let rs = 0, cs = 0; for (let rr = mg.r0; rr <= mg.r1; rr++) if (rowSet.has(rr)) rs++; for (let c2 = mg.c0; c2 <= mg.c1; c2++) if (colSet.has(c2)) cs++;
         span = `${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}`;
       }
-      const next = sd.cells[addr(r, c + 1)];
-      const spill = !d.num && !cell?.s?.wrap && d.text.length > 0 && !mg && (!next || !next.v) ? 'overflow:visible;position:relative;z-index:1' : 'overflow:hidden';
       const shown = d.err && st.errorsAs && st.errorsAs !== 'displayed' ? { blank: '', dash: '--', NA: '#N/A' }[st.errorsAs] : d.text;
       let txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(shown);
       // lấp đầy (*x của mã kế toán): phần trước căn trái, phần sau căn phải; Lặp đầy; xoay chữ, chỉ số trên/dưới
       if (shown === d.text && d.star !== undefined) txt = `<span class="nf-star"><span>${escH(d.text.slice(0, d.star))}</span><span>${escH(d.text.slice(d.star))}</span></span>`;
       else if (cell?.s?.align === 'fill' && d.text) txt = escH(d.text.repeat(Math.max(1, Math.floor((cw(sd, c) - 6) / Math.max(4, d.text.length * 7)))));
+      if (cell?.link && !cell.s?.color && d.text) txt = `<span style="color:#1d4ed8;text-decoration:underline">${txt}</span>`; // như lưới
       const inner = innerTextCss(cell?.s);
       if (inner) txt = `<span style="${objCss(inner)}">${txt}</span>`;
       const cx = cf ? cfAt(cf.prep, r, c, cf.ctx) : null;
@@ -218,11 +250,29 @@ export function pageHtml(o: PageHtmlOpts): string {
       const ts = hasTables ? sheetTableCell(sd, r, c) : null;
       const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill ?? ts?.fill)) : '';
       const ico = cx?.icon ? `<span class="cf-ico">${cx.icon}</span>` : '';
-      // ô xuống dòng: chữ nhiều hơn chiều cao hàng bị cắt như Excel (hàng in không giãn theo chữ)
-      if (cell?.s?.wrap && !cell.s.rot && !mg && d.text) txt = `<span class="wrap-clip" style="display:block;overflow:hidden;max-height:${Math.max(0, rh(sd, r) - 1)}px">${txt}</span>`;
-      return `<td${span} style="${ts ? tsCssText(ts) + ';' : ''}${styleCss(cell?.s, d.num, d.err)};${d.color ? `color:${d.color};` : ''}${spill}${cfS}">${ico}${cx?.hideValue ? '' : txt}</td>`;
+      const cs = cell?.s, ind = cs?.indent ? 4 + cs.indent * 10 - 5 : 0;
+      let W = 0, H = 0, part = false, dx = 0, dy = 0;
+      for (let k = c; k <= (mg ? mg.c1 : c); k++) { if (cw(sd, k) > 0 && !colSet.has(k)) { part = true; if (k < c0) dx += cw(sd, k); } W += cw(sd, k); }
+      for (let k = r; k <= (mg ? mg.r1 : r); k++) { if (o.hidden?.has(k)) continue; if (rh(sd, k) > 0 && !rowSet.has(k)) { part = true; if (k < R) dy += rh(sd, k); } H += rh(sd, k); }
+      // ô xuống dòng: chữ xuống dòng cùng chỗ như lưới (đúng bề rộng chữ của lưới), phần nhiều hơn chiều cao hàng bị cắt như Excel
+      const wl = !d.num && wrapLike(cs);
+      if (wl && !cs!.rot && d.text) txt = `<span class="wrap-clip" style="display:block;overflow:hidden;width:${Math.max(0, W - CELL_IN - ind)}px;max-height:${Math.max(0, H - 1)}px">${txt}</span>`;
+      // Căn giữa qua vùng chọn, chữ tràn sang ô trống: khung nằm trên các ô được tràn, như lưới
+      let over = false;
+      const layer = (l: number, w: number, m: number, mid: boolean) => { over = true; const v = cs?.valign === 'top' ? 'flex-start' : cs?.valign === 'middle' ? 'center' : 'flex-end', deco = objCss(textDeco(cs));
+        txt = `<span class="ov-span" style="position:absolute;left:${-l}px;top:0;bottom:0;width:${w}px;display:flex;align-items:${v};justify-content:${mid ? 'center' : 'flex-start'};padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-align:left"><span style="flex:none;margin-left:${m}px;${cs?.indent && (!cs.align || cs.align === 'left') ? `padding-left:${cs.indent * 10}px;` : ''}${deco}">${txt}</span></span>`; };
+      const empty = (k: number) => !sd.cells[addr(r, k)]?.v && !sd.merges?.some((m) => r >= m.r0 && r <= m.r1 && k >= m.c0 && k <= m.c1);
+      if (shown && cs?.align === 'ca') { let w = cw(sd, c); for (let k = c + 1; k < XL_COLS && sd.cells[addr(r, k)]?.s?.align === 'ca' && !sd.cells[addr(r, k)]?.v; k++) w += cw(sd, k); layer(0, w, 0, true); }
+      else if (shown && !d.num && !d.err && !mg && !cx?.icon && d.star === undefined && canSpill(cs)) { const q = spillOf(shown, cs, c, (k) => cw(sd, k), empty); if (q) layer(q.l, q.w, q.m, false); }
+      if (part && txt) { over = true; const v = cs?.valign === 'top' || cs?.valign === 'justify' ? 'flex-start' : cs?.valign === 'middle' || cs?.valign === 'dist' ? 'center' : 'flex-end';
+        txt = `<span class="mg-part" style="position:absolute;left:${-dx}px;top:${-dy}px;width:${W}px;height:${H}px;box-sizing:border-box;padding:inherit;display:flex;flex-direction:column;justify-content:${v}"><span style="display:block">${txt}</span></span>`; }
+      const fsize = cs?.shrink && d.text ? Math.max(6, Math.min(cs.size ?? 11, ((cs.size ?? 11) * (W - 8)) / Math.max(1, d.text.length * 7.2))) : undefined;
+      const lh = d.text && !cs?.rot ? lineBox(fsize ? { ...cs, size: fsize } : cs, dfont) : 0;
+      const mid = !cs?.align && !d.num && (d.text === 'TRUE' || d.text === 'FALSE') ? 'text-align:center;' : '';
+      const e = edges(r, c, mg);
+      return `<td${span} style="${ts ? tsCssText(ts) + ';' : ''}${styleCss(cs, d.num, d.err, fsize)};${mid}${e.css}${d.color ? `color:${d.color};` : ''}${lh ? `line-height:${lh}px;` : ''}${part ? 'overflow:hidden;position:relative' : over ? 'overflow:visible;position:relative;z-index:1' : e.segs ? 'overflow:hidden;position:relative' : 'overflow:hidden'}${cfS}">${ico}${cx?.hideValue ? '' : txt}${e.segs}</td>`;
     }).join('');
-    return `<tr style="height:${rh(sd, r)}px">${st.headings ? `<th>${r + 1}</th>` : ''}${tds}</tr>`;
+    return `<tr style="height:${rh(sd, R)}px">${st.headings ? `<th>${R + 1}</th>` : ''}${tds}</tr>`;
   }).join('');
   // đối tượng nổi: biểu đồ, ảnh – theo px lưới, cắt theo vùng trang
   let X0 = 0; for (let c = 0; c < (pg.colList[0] ?? 0); c++) X0 += cw(sd, c);

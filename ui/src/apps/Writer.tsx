@@ -5071,7 +5071,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const d = tb ? { prst: 'rect', w: 192, h: 72 } as const : SHAPE_DEF[name];
     if (!d) return;
     const line = d.prst === 'line' || d.prst.includes('Connector');
-    const ln: WLine = { c: tb ? '#000000' : line ? '#4472C4' : '#2F528F', w: tb ? 1 : line ? 2 / 3 : 4 / 3 };
+    const ln: WLine = { c: tb || line ? '#000000' : '#2F528F', w: tb || line ? 1 : 4 / 3 };
     if ('head' in d && d.head) ln.head = d.head;
     if ('tail' in d && d.tail) ln.tail = d.tail;
     const tx = { l: 9.6, t: 4.8, r: 9.6, b: 4.8 };

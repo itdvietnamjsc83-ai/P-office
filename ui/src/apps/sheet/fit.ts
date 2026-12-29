@@ -89,7 +89,7 @@ export function cellHeightNeed(t: string, s: Style | undefined, colWidth: number
 /** Khi mở tệp: hàng không ghi chiều cao được Excel tự tính theo ô cao nhất – ô xuống dòng/xoay (theo nội dung) hoặc phông cao hơn
  *  hàng mặc định (kể cả ô trống có định dạng); ô thuộc vùng gộp không tính. Kết quả ghi vào rowH và đánh dấu autoRows
  *  (khi lưu ghi ht không kèm customHeight như Excel). */
-export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number) => number): void {
+export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number) => number, /** tính cả ô gộp trong một hàng (bản in: lưới giãn hàng theo ô đó) */ mergedToo = false): void {
   const def = { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 };
   const out: Record<number, number> = {};
   for (const a in sd.cells) {
@@ -99,9 +99,11 @@ export function autofitLoadedRows(sd: SheetData, defPx: number, colW: (c: number
     const p = parseAddr(a); if (!p) continue;
     const [r, c] = p;
     if (sd.rowH?.[r] !== undefined) continue;
-    if (sd.merges?.some((m) => r >= m.r0 && r <= m.r1 && c >= m.c0 && c <= m.c1)) continue;
+    const mg = sd.merges?.find((m) => r >= m.r0 && r <= m.r1 && c >= m.c0 && c <= m.c1);
+    if (mg && !(mergedToo && mg.r0 === mg.r1 && mg.c0 === c)) continue;
+    let w = 0; for (let k = c; k <= (mg ? mg.c1 : c); k++) w += colW(k);
     const t = cell.v.startsWith('=') ? cell.cv ?? '' : cell.v;
-    const need = (s?.wrap || s?.rot) && t ? cellHeightNeed(t, s, colW(c), def) : lineHeight(s, def);
+    const need = (s?.wrap || s?.rot) && t ? cellHeightNeed(t, s, w, def) : lineHeight(s, def);
     if (need > defPx && need > (out[r] ?? 0)) out[r] = Math.min(546, Math.ceil(need));
   }
   const rows = Object.keys(out); if (!rows.length) return;
@@ -134,4 +136,18 @@ export function numTextWidth(t: string, s?: Style): number {
   const sl = Math.max(3, Math.floor(0.3 * em)); // dấu / và - của ngày tháng (Calibri 11: 4 px)
   for (const ch of t) w += ch === '.' || ch === ',' || ch === ':' ? pun : ch === '/' || ch === '-' ? sl : ch === ' ' || ch === '\u00a0' ? sp : /[%₫$€£]/.test(ch) ? sym : dig;
   return w;
+}
+
+/** chiều cao một dòng chữ trình duyệt vẽ ở 100 % (line-height: normal). Bản in thu nhỏ theo tỉ lệ nên trình duyệt làm tròn lại dòng theo cỡ đã thu
+ *  → dòng thấp hơn lưới; bản in đặt thẳng số này để dòng nằm đúng chỗ như trên lưới */
+const lhMemo = new Map<string, number>();
+export function lineBox(s: Style | undefined, def: { name: string; size: number } = DEF): number {
+  if (typeof document === 'undefined' || !document.body) return 0;
+  const fam = s?.font ? `'${s.font.replace(/'/g, '')}','PO Symbols'` : `'${def.name.replace(/'/g, '')}',Arial,'PO Symbols',sans-serif`, k = `${fam}|${s?.size ?? def.size}|${s?.b ? 1 : 0}|${s?.i ? 1 : 0}`;
+  const hit = lhMemo.get(k); if (hit !== undefined) return hit;
+  const e = document.createElement('div');
+  e.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;padding:0;border:0;white-space:nowrap;line-height:normal;font-family:${fam};font-size:${s?.size ?? def.size}pt;font-weight:${s?.b ? 700 : 400};font-style:${s?.i ? 'italic' : 'normal'}`;
+  e.textContent = 'Ag'; document.body.appendChild(e); const h = e.getBoundingClientRect().height; e.remove();
+  if (h > 0) { if (lhMemo.size > 500) lhMemo.clear(); lhMemo.set(k, h); }
+  return h;
 }
