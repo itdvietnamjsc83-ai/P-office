@@ -1301,7 +1301,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* Trình chiếu: thanh công cụ, bút, laser, lưới trang */
 .show-center { position: relative; }
 .show.windowed { background: #334155; }
-.show-slide { position: relative; overflow: hidden; }
+.show-slide { position: relative; overflow: hidden; touch-action: none; }
 .show-slide [data-href] { cursor: pointer; }
 .show-slide.tool-pen, .show-slide.tool-hl { cursor: crosshair; }
 .show-slide.tool-eraser { cursor: cell; }
