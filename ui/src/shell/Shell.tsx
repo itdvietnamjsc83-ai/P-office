@@ -546,9 +546,7 @@ export function Shell(p0: ShellProps) {
       {touch ? (
         docActive && touchSlot && createPortal(
           <>
-            {phone && (
-              <button title="Lưu (Ctrl+S)" aria-label="Lưu" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}><Save size={19} /></button>
-            )}
+            <button title="Lưu (Ctrl+S)" aria-label="Lưu" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (p.onSave) p.onSave(); else { setSaved(true); notify(`Đã lưu ${p.fileName}`); } }}><Save size={19} /></button>
             <button title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled={p.canUndo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onUndo}><Undo2 size={20} /></button>
             <button title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled={p.canRedo === false} onMouseDown={(e) => e.preventDefault()} onClick={p.onRedo}><Redo2 size={20} /></button>
             <button title="Tìm (Ctrl+F)" aria-label="Tìm" onClick={() => sendShortcut('f')}><Search size={19} /></button>

@@ -1,4 +1,5 @@
 {"s":{
+"Không ghi được vào tệp gốc, hãy chọn chỗ lưu mới.":"Could not write to the original file. Choose a new location.",
 "Chưa hỗ trợ định dạng của {0}":"The {0} format is not supported yet",
 "Đang mở {0}…":"Opening {0}…",
 "Không mở được {0}: {1}":"Couldn't open {0}: {1}",

@@ -174,7 +174,13 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
       if (!r) return null;
       p = r; androidBridge()?.keepAccess?.(p);
     }
-    await fit(baseName(p)); await writePath(p, data); seenPath.set(p, print(data));
+    await fit(baseName(p));
+    try { await writePath(p, data); } catch (e) {
+      // tệp mở từ Zalo, thư… chỉ cho đọc: hỏi chỗ lưu mới thay vì báo lỗi rồi thôi
+      if (!isMobileApp() || forceDialog || p !== ref?.path) throw e;
+      (await import('./ui')).notify('Không ghi được vào tệp gốc, hãy chọn chỗ lưu mới.'); return saveFile(data, suggested, types, ref, true);
+    }
+    seenPath.set(p, print(data));
     return { name: baseName(p), path: p };
   }
   const api = pickerApi();

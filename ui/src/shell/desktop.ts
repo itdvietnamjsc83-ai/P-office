@@ -86,11 +86,17 @@ export async function readPath(path: string): Promise<ArrayBuffer> {
   const u = r instanceof Uint8Array ? r : new Uint8Array(r);
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 }
+const toBase64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
+  const r = new FileReader(); r.onerror = () => no(r.error); r.onload = () => { const s = String(r.result); ok(s.slice(s.indexOf(',') + 1)); };
+  r.readAsDataURL(new Blob([d as unknown as BlobPart]));
+});
 export async function writePath(path: string, data: Uint8Array): Promise<void> {
   const t = tauri();
   if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
   // mọi bản đều ghi qua phần lõi (lib.rs write_file): phần lõi hỏi giấy phép trước khi ghi
-  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
+  // Android chỉ gửi được JSON: gửi base64 thay vì để Tauri đổi từng byte thành một con số (gấp bốn lần dung lượng)
+  const body = androidBridge() ? { b64: await toBase64(data) } : data;
+  await t.core.invoke('write_file', body, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
 }
 
 /* ---------- cửa sổ ---------- */
