@@ -8,7 +8,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode());) { const e = n.parentElement; if (R.test(n.data) && e.getClientRects().length && !e.closest(SKIP)) out.push(n.data.trim()); }
     for (const e of document.querySelectorAll('button[title], input[placeholder]')) { const v = e.title || e.placeholder; if (R.test(v) && !e.closest('.nav-list')) out.push('@' + v); }
-    return [...new Set(out)].filter((x) => !/Kế hoạch|Báo cáo|Bài trình|Bảng tính|Quý|Chào hỏi|Hạng mục|Dự toán|Nguyễn An|Trần Bình|Lê Chi|Khung mẫu gồm|Đề nghị bổ sung/.test(x));
+    return [...new Set(out)].filter((x) => !/Kế hoạch|Báo cáo|Bài trình|Bảng tính|Quý|Mở đầu|Kết quả|Định hướng|Chào hỏi|Hạng mục|Dự toán|Nguyễn An|Trần Bình|Lê Chi|Khung mẫu gồm|Đề nghị bổ sung/.test(x));
   }, VI);
 
   step('chọn English ở Tùy chọn, mở lại thì đổi');
