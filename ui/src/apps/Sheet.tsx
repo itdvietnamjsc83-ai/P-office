@@ -108,7 +108,7 @@ import { FormatCellsDialog, type FmtTab, type FormatResult, type BorderInit, typ
 import { BORDER_DASH, borderCss, cellBgImage, innerTextCss, textDeco } from './sheet/style-css';
 import { catOf, DATE_TYPES } from './sheet/numcats';
 import { editText, parseEntry } from './sheet/entry';
-import { HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printRanges, sheetPrintPages } from './sheet/print';
+import { breakIn, breaksOn, HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printK, printRanges, sheetPrintPages } from './sheet/print';
 import { cellWidthNeed, cellHeightNeed, setFitFont, textWidth, fitNumber } from './sheet/fit';
 import { canSpill, spillOf } from './sheet/spill';
 import type { PrintOpts } from '../shell/print-opts';
@@ -118,7 +118,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { BORDER_KS, indentOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, indentOf, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -3939,16 +3939,25 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const wholeRow = rc.c0 === 0 && rc.c1 === COLS - 1, wholeCol = rc.r0 === 0 && rc.r1 === ROWS - 1;
     return { row: wholeCol ? 0 : rc.r0, col: wholeRow ? 0 : rc.c0, kind: wholeRow ? 'row' : wholeCol ? 'col' : 'cell' } as const;
   };
+  /** Chiều đang đặt vừa n trang thì ngắt trang thủ công không có tác dụng: thiết lập mới với chiều đó về Tự động (chiều kia giữ nguyên); đã có tác dụng → null */
+  const breakSetup = (rows: boolean) => {
+    const st = sheet.setup, sc = scaleOf(st); if (sc.kind === 'pct' || breaksOn(st)[rows ? 'rows' : 'cols']) return null;
+    const w = rows ? sc.w : 0, h = rows ? 0 : sc.h;
+    return w || h ? { ...st, scale: 'fit' as const, fitW: w, fitH: h } : { ...st, scale: 'pct' as const, pct: Math.max(10, Math.floor(curPages.scale * 100)) };
+  };
   const insertPageBreak = (rc?: R4) => {
     const { row, col } = brkAt(rc);
     if (!row && !col) { notify('Ô A1 đã là đầu trang – chọn ô, hàng hoặc cột khác để chèn ngắt trang'); return; }
+    const on = breaksOn(sheet.setup), next = row > 0 ? breakSetup(true) : breakSetup(false);
     setSheet((s) => {
       const b = { rows: [...(s.breaks?.rows ?? [])], cols: [...(s.breaks?.cols ?? [])] };
       if (row > 0 && !b.rows.includes(row)) b.rows.push(row);
-      if (col > 0 && !b.cols.includes(col)) b.cols.push(col);
+      if (col > 0 && (on.cols || row === 0) && !b.cols.includes(col)) b.cols.push(col);
       b.rows.sort((x, y) => x - y); b.cols.sort((x, y) => x - y);
       s.breaks = b;
+      if (next) s.setup = next;
     });
+    if (next) notify(row > 0 ? 'Đã chuyển Chiều cao sang Tự động để ngắt trang có hiệu lực' : 'Đã chuyển Chiều rộng sang Tự động để ngắt trang có hiệu lực');
     if (view !== 'break') setView('break');
   };
   const hasManualBreak = (rc?: R4) => { const { row, col } = brkAt(rc); return (row > 0 && !!sheet.breaks?.rows.includes(row)) || (col > 0 && !!sheet.breaks?.cols.includes(col)); };
@@ -4470,25 +4479,26 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const inside = d.at > lo && d.at <= hi;
     if (!inside && !d.man) return; // đường ngắt tự động kéo ra ngoài vùng in: giữ nguyên
     // trang phía trên/bên trái đường ngắt rộng hơn khổ giấy → giảm tỉ lệ in cho vừa (Excel đổi "Điều chỉnh tới %")
-    let pct: number | null = null;
+    let pct: number | null = null; const next = inside ? breakSetup(horiz) : null, scale = next ? layoutPages({ ...sheet, setup: next }, hiddenRows).scale : curPages.scale;
     if (inside) {
       const lay = curPages.areas[d.ai] ?? curPages, chunks = horiz ? lay.rowChunks : lay.colChunks;
       const start = d.idx > 0 ? chunks[d.idx - 1]?.[0] ?? lo : lo;
       const titles = horiz ? parseTitleRows(sheet.setup.titleRows) : parseTitleCols(sheet.setup.titleCols);
       let size = 0;
-      for (let i = start; i < d.at; i++) if (!titles.includes(i) && !(horiz && hiddenRows.has(i))) size += horiz ? rowH(i) : colW(i);
+      for (let i = start; i < d.at; i++) if (!titles.includes(i) && !(horiz && hiddenRows.has(i))) size += horiz ? rowH(i) : colW(i) * printK(sheet);
       const D = curPages.dims;
       const need = (horiz ? D.usableH : D.usableW) / Math.max(1, size + (horiz ? D.headH + D.titleH : D.headW + D.titleW));
-      if (scaleOf(sheet.setup).kind === 'fit' || need < curPages.scale - 0.001) pct = Math.max(10, Math.floor(Math.min(curPages.scale, need) * 100));
+      if (need < scale - 0.001) pct = Math.max(10, Math.floor(Math.min(scale, need) * 100));
     }
     setSheet((s) => {
       const b = { rows: [...(s.breaks?.rows ?? [])], cols: [...(s.breaks?.cols ?? [])] };
       const k = horiz ? 'rows' : 'cols';
-      b[k] = b[k].filter((x) => x !== d.from);
+      const cks = horiz ? (curPages.areas[d.ai] ?? curPages).rowChunks : (curPages.areas[d.ai] ?? curPages).colChunks, before = cks[d.idx - 1], prev = before?.length ? before[before.length - 1] : d.from - 1; // ngắt có thể nằm ở hàng/cột ẩn ngay trước
+      b[k] = b[k].filter((x) => x <= prev || x > d.from);
       if (inside && !b[k].includes(d.at)) b[k].push(d.at);
       b[k].sort((x, y) => x - y);
       if (b.rows.length || b.cols.length) s.breaks = b; else delete s.breaks;
-      if (pct) s.setup = { ...s.setup, scale: 'pct', pct };
+      if (pct) s.setup = { ...s.setup, scale: 'pct', pct }; else if (next) s.setup = next;
     });
     notify(!inside ? 'Đã bỏ ngắt trang' : `Ngắt trang ${horiz ? `trên hàng ${d.at + 1}` : `bên trái cột ${colName(d.at)}`}${pct ? ` – tỉ lệ in giảm còn ${pct}% để vừa trang` : ''}`);
   };
@@ -4536,8 +4546,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const one = ({ rect: area, rowChunks, colChunks }: (typeof list)[number], ai: number) => {
     const L = px[area.c0], T = py[area.r0], R = px[area.c1 + 1], B = py[area.r1 + 1];
     const live = view === 'break';
-    const rowLines = rowChunks.slice(1).map((rr, i) => ({ at: rr[0], idx: i + 1, man: !!sheet.breaks?.rows.includes(rr[0]) })).filter((l) => l.at !== undefined);
-    const colLines = colChunks.slice(1).map((cc, i) => ({ at: cc[0], idx: i + 1, man: !!sheet.breaks?.cols.includes(cc[0]) })).filter((l) => l.at !== undefined);
+    const on = breaksOn(sheet.setup), last1 = (l: number[] | undefined) => (l?.length ? l[l.length - 1] : -1);
+    const rowLines = rowChunks.slice(1).map((rr, i) => ({ at: rr[0], idx: i + 1, man: on.rows && breakIn(sheet.breaks?.rows, last1(rowChunks[i]), rr[0]) })).filter((l) => l.at !== undefined);
+    const colLines = colChunks.slice(1).map((cc, i) => ({ at: cc[0], idx: i + 1, man: on.cols && breakIn(sheet.breaks?.cols, last1(colChunks[i]), cc[0]) })).filter((l) => l.at !== undefined);
     const firstR = rowChunks[0]?.[0], firstC = colChunks[0]?.[0];
     const tipLine = (man: boolean, h: boolean) => `${man ? 'Ngắt trang thủ công' : 'Ngắt trang tự động'} – kéo để dời${man ? '; kéo ra ngoài vùng in để bỏ' : ` (thành ngắt trang thủ công)`}${h ? '' : ''}`;
     return (
@@ -4750,7 +4761,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       w = Math.max(0, w0 + (ev.clientX - x0) / z);
       const px = Math.round(w) + 'px';
       cols.forEach((col) => (col.style.width = px)); th.style.width = px; tds.forEach((td) => (td.style.maxWidth = px));
-      setSizeHint(`Độ rộng: ${px2w(Math.round(w / colK)).toFixed(2)} (${Math.round(w / colK)} điểm ảnh)${all.length > 1 ? ` – ${all.length} cột` : ''}`);
+      setSizeHint(`Độ rộng: ${px2w(Math.round(w / colK), mdwOf(sheet)).toFixed(2)} (${Math.round(w / colK)} điểm ảnh)${all.length > 1 ? ` – ${all.length} cột` : ''}`);
     };
     const up = () => {
       window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up);
@@ -4869,7 +4880,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     }
   });
   const autofitRows = (a: number, b: number) => autofitRowList(Array.from({ length: Math.min(b, ROWS - 1) - a + 1 }, (_, k) => a + k));
-  const setColWidth = (w: number) => setSheet((s) => { s.colW = { ...(s.colW ?? {}) }; for (let c = c0; c <= c1; c++) s.colW[c] = Math.max(0, Math.min(w2px(255), w)); });
+  const setColWidth = (w: number) => setSheet((s) => { s.colW = { ...(s.colW ?? {}) }; for (let c = c0; c <= c1; c++) s.colW[c] = Math.max(0, Math.min(w2px(255, mdwOf(sheet)), w)); });
   const setRowHeight = (h: number) => setSheet((s) => { s.rowH = { ...(s.rowH ?? {}) }; for (let r = r0; r <= r1; r++) { s.rowH[r] = Math.max(0, Math.min(pt2px(409), h)); markAuto(s, r, false); } });
   /* Ẩn & Hiện (Trang đầu › Định dạng, Ctrl+9 / Ctrl+0, Ctrl+Shift+9 / Ctrl+Shift+0): hiện lại các hàng/cột ẩn trong vùng chọn
      (kể cả hàng/cột ẩn liền kề vùng chọn, để chọn một ô cạnh chỗ ẩn cũng hiện được) */
@@ -5715,13 +5726,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         <div className="muted">Chọn trang tính cần hiện:</div>
         {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{raw(x.name)}</button> : null)}
       </Dialog>}
-      {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog kind={dialog} value={dialog === 'colw' ? colW(c0) / colK : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
+      {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog mdw={mdwOf(sheet)} kind={dialog} value={dialog === 'colw' ? colW(c0) / colK : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
       {styleDlg && <CellStyleDialog mode={styleDlg.mode} init={styleDlg.init} def={fontOfSheet(sheet)} onClose={() => setStyleDlg(null)} onApply={commitStyleDlg}
         nameError={(n) => styleNameError(n, book, fileTheme, styleDlg.old)}
         renderFormat={(v, done) => <FormatCellsDialog mode="style" value={v} defFont={fontOfSheet(sheet)} theme={fileTheme} usedCodes={usedNumCodes()} onClose={() => done(null)} onApply={(x) => done(x.style)} />} />}
       {dialog === 'protect' && <ProtectDialog name={sheet.name} onClose={() => setDialog(null)} onApply={(allow, pw) => setProtection({ allow, ...(pw ? { hash: hashPassword(pw) } : {}) })} />}
       {dialog === 'unprotect' && protOf(sheet) && <UnprotectDialog prot={protOf(sheet)!} onClose={() => setDialog(null)} onApply={() => setProtection(null)} />}
-      {dialog === 'stdw' && <SizeDialog kind="stdw" value={sheet.defColW ?? CW} def={CW} count={0} onClose={() => setDialog(null)} onApply={(v) => { setSheet((s) => { if (v === CW) delete s.defColW; else s.defColW = v; }, true, 'formatColumns'); setDialog(null); }} />}
+      {dialog === 'stdw' && <SizeDialog mdw={mdwOf(sheet)} kind="stdw" value={sheet.defColW ?? CW} def={CW} count={0} onClose={() => setDialog(null)} onApply={(v) => { setSheet((s) => { if (v === CW) delete s.defColW; else s.defColW = v; }, true, 'formatColumns'); setDialog(null); }} />}
       {sizeHint && <div className="size-hint">{sizeHint}</div>}
       {dialog === 'format' && fmtInit && <FormatCellsDialog tab={fmtInit.tab} onTab={(t) => (lastFmtTab.current = t)} value={fmtInit.style} rows={r1 > r0} cols={c1 > c0} borders={fmtInit.borders} merged={fmtInit.merged}
         sample={fmtInit.sample} usedCodes={fmtInit.used} theme={fileTheme} defFont={fontOfSheet(sheet)} onDeleteCode={deleteNumCode}
@@ -6024,9 +6035,9 @@ function LinkDialog(p: { sheets: string[]; cur: string; text: string; link: stri
 
 
 /** Độ rộng cột (số ký tự, 0–255) / Chiều cao hàng (điểm, 0–409) / Độ rộng chuẩn – đơn vị như Excel; lưu ở dạng điểm ảnh */
-function SizeDialog({ kind, value, count, def, onClose, onApply }: { kind: 'colw' | 'rowh' | 'stdw'; value: number; count: number; def?: number; onClose: () => void; onApply: (px: number) => void }) {
+function SizeDialog({ kind, value, count, def, mdw = 7, onClose, onApply }: { mdw?: number; kind: 'colw' | 'rowh' | 'stdw'; value: number; count: number; def?: number; onClose: () => void; onApply: (px: number) => void }) {
   const row = kind === 'rowh';
-  const toU = (px: number) => (row ? px2pt(px) : px2w(px)), toPx = (u: number) => (row ? pt2px(u) : u > 0 ? w2px(u) : 0);
+  const toU = (px: number) => (row ? px2pt(px) : px2w(px, mdw)), toPx = (u: number) => (row ? pt2px(u) : u > 0 ? w2px(u, mdw) : 0);
   const [v, setV] = useState(String(toU(value)));
   const max = row ? 409 : 255;
   const n = Number(v.replace(',', '.'));

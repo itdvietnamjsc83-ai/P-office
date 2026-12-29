@@ -160,6 +160,8 @@ export type SheetData = {
   colFmt?: ColFmt[];
   /** độ rộng cột / chiều cao hàng mặc định của trang (px), nếu khác CW/RH */
   defColW?: number; defRowH?: number;
+  /** bề rộng chữ số (px) đơn vị độ rộng cột của tệp, chỉ ghi khi khác số tính từ phông chuẩn */
+  mdw?: number;
   /** thiết lập hiển thị lưu trong tệp */
   view?: SheetViewSt;
   /** quy tắc XLSX chưa ánh xạ được vào mô hình, giữ nguyên dạng XML để ghi lại */
@@ -190,8 +192,28 @@ export const colStyleOf = (sd: { colFmt?: ColFmt[] } | undefined, c: number): St
 };
 /** ô tại (a, cột c) để sửa: ô đã có, hoặc ô mới mang định dạng mặc định của cột */
 export const cellOrCol = (sd: SheetData, a: string, c: number): Cell => { const x = sd.cells[a]; if (x) return x; const s = colStyleOf(sd, c); return s ? { v: '', s: { ...s } } : { v: '' }; };
-export const px2w = (px: number) => Math.round(((px - 5) / 7) * 100) / 100;
-export const w2px = (w: number) => Math.round(w * 7 + 5);
+const DIGIT_EM: [RegExp, number][] = [[/calibri|carlito/i, 0.507], [/times|tinos|cambria|caladea|georgia|garamond/i, 0.5], [/tahoma|segoe/i, 0.546], [/verdana/i, 0.636], [/courier|cousine|consolas|mono/i, 0.6], [/arial|helvetica|arimo|liberation sans|dejavu/i, 0.556]];
+/** bề rộng chữ số của phông theo em */
+export const digitEm = (name: string) => DIGIT_EM.find(([re]) => re.test(name))?.[1] ?? 0.55;
+type MdwOf = { mdw?: number; defFont?: { name: string; size: number } };
+/** bề rộng một chữ số (px nguyên) của phông chuẩn của sổ – đơn vị đo độ rộng cột của Excel: Calibri 11, Arial 10 là 7; Times New Roman 12, Arial 11 là 8 */
+export const mdwOf = (s?: MdwOf): number => { if (s?.mdw) return s.mdw; const f = fontOfSheet(s); return Math.max(1, Math.round((digitEm(f.name) * f.size * 96) / 72)); };
+/** độ rộng hiện cho người dùng (số ký tự, không kể 5 px lề hai bên) ↔ điểm ảnh */
+export const px2w = (px: number, mdw = 7) => Math.round(((px - 5) / mdw) * 100) / 100;
+export const w2px = (w: number, mdw = 7) => Math.round(w * mdw + 5);
+/** thuộc tính width ghi trong tệp XLSX ĐÃ gồm 5 px lề (cột 64 px, hiện 8,43, ghi 9.140625) ↔ điểm ảnh – công thức của chuẩn OOXML 18.3.1.13 */
+export const fw2px = (w: number, mdw: number) => Math.trunc(((256 * w + Math.trunc(128 / mdw)) / 256) * mdw);
+export const px2fw = (px: number, mdw: number) => Math.trunc((px / mdw) * 256) / 256;
+/** độ rộng cột mặc định khi tệp không ghi: n ký tự + 5 px lề, làm tròn lên bội số của 8 (Calibri 11 → 64 px) */
+export const baseColPx = (mdw: number, n = 8) => Math.ceil((n * mdw + 5) / 8) * 8;
+/** Bề rộng chữ số thật khi Excel ghi tệp: mọi độ rộng Excel ghi đều là số điểm ảnh nguyên chia cho nó. Ước tính theo phông không khớp mà số lân cận khớp hết thì lấy số lân cận. */
+export const guessMdw = (est: number, widths: number[]): number => {
+  const ws = widths.filter((w) => w > 0); if (!ws.length) return est;
+  const fits = (m: number) => m > 3 && ws.every((w) => Math.abs(px2fw(Math.round(w * m), m) - w) < 0.0052);
+  // tệp do công cụ khác ghi số tròn (13,5; 12,25) thì không suy ra được gì
+  if (fits(est) || new Set(ws.filter((w) => w * 4 !== Math.trunc(w * 4))).size < 2) return est;
+  return [est - 1, est + 1, est - 2, est + 2].find(fits) ?? est;
+};
 export const pt2px = (pt: number) => Math.round((pt * 96) / 72);
 export const px2pt = (px: number) => Math.round(((px * 72) / 96) * 100) / 100;
 /** Kích thước lưới tối thiểu và mặc định (px) */

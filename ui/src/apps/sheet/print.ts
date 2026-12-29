@@ -9,7 +9,7 @@ import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Boo
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
-import { fontOfSheet, indentOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
+import { digitEm, fontOfSheet, indentOf, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
 import { autofitLoadedRows, fitNumber, lineBox, setFitFont, wrapBreaks } from './fit';
 import { CELL_IN, canSpill, spillOf } from './spill';
 import { liveChartSpec } from './drawing';
@@ -55,12 +55,18 @@ export function parseTitleRows(s: string): number[] {
   return out;
 }
 
-const cw = (sd: SheetData, c: number) => sd.colW?.[c] ?? sd.defColW ?? CW;
+/** độ rộng cột trên lưới (px) */
+const gw = (sd: SheetData, c: number) => sd.colW?.[c] ?? sd.defColW ?? CW;
+/** Khi in, Excel tính độ rộng cột theo bề rộng chữ số thật của phông chuẩn trên giấy, không theo số đã làm tròn về điểm ảnh của màn hình
+    (Calibri 11: 7,43 so với 7 px → cột in rộng hơn 6 %; Arial 11: 8,16 so với 8). Đã đối chiếu tỉ lệ in Excel ghi sẵn trong tệp thật.
+    Số cột mỗi trang và tỉ lệ Vừa n trang nhờ vậy giống Excel; chỗ xuống dòng, #### vẫn lấy theo lưới. */
+export const printK = (sd: SheetData) => { const f = fontOfSheet(sd); return Math.min(1.15, Math.max(0.9, (digitEm(f.name) * f.size * 96) / 72 / mdwOf(sd))); };
+const cw = (sd: SheetData, c: number) => gw(sd, c) * printK(sd);
 /* Hàng chưa đặt chiều cao tự cao theo chữ trên lưới → bản in tính đúng như vậy (không thì chữ bị cắt, chia trang thiếu chỗ) */
 const AUTO_H = new WeakMap<SheetData, Record<number, number>>();
 const autoH = (sd: SheetData): Record<number, number> => {
   let m = AUTO_H.get(sd);
-  if (!m) { const def = sd.defRowH ?? RH, t: SheetData = { ...sd, defFont: fontOfSheet(sd) }; autofitLoadedRows(t, def, (c) => cw(sd, c), true); m = t.rowH ?? {}; AUTO_H.set(sd, m); }
+  if (!m) { const def = sd.defRowH ?? RH, t: SheetData = { ...sd, defFont: fontOfSheet(sd) }; autofitLoadedRows(t, def, (c) => gw(sd, c), true); m = t.rowH ?? {}; AUTO_H.set(sd, m); }
   return m;
 };
 const rh = (sd: SheetData, r: number) => sd.rowH?.[r] ?? autoH(sd)[r] ?? sd.defRowH ?? RH;
@@ -77,7 +83,7 @@ function usedRange(sd: SheetData): PrintArea {
   let [mr, mc] = cellsExtent(sd.cells).ink;
   sd.merges?.forEach((m) => { mr = Math.max(mr, m.r1); mc = Math.max(mc, m.c1); });
   const extend = (x: number, y: number) => { // px lưới (không kể tiêu đề) → hàng/cột chứa điểm
-    let c = 0, acc = 0; while (c < 500 && acc + cw(sd, c) < x) { acc += cw(sd, c); c++; }
+    let c = 0, acc = 0; while (c < 500 && acc + gw(sd, c) < x) { acc += gw(sd, c); c++; }
     let r = 0, accY = 0; while (r < 5000 && accY + rh(sd, r) < y) { accY += rh(sd, r); r++; }
     mr = Math.max(mr, r); mc = Math.max(mc, c);
   };
@@ -86,6 +92,11 @@ function usedRange(sd: SheetData): PrintArea {
   if (mr < 0) { mr = 0; mc = 0; }
   return { r0: 0, c0: 0, r1: mr, c1: mc };
 }
+
+/** Ngắt trang thủ công còn hiệu lực theo chiều nào: chiều đặt số trang cụ thể thì bỏ qua, chiều Tự động (hoặc theo tỉ lệ %) thì giữ (như Excel) */
+export function breaksOn(st: SheetData['setup']): { rows: boolean; cols: boolean } { const sc = scaleOf(st); return sc.kind === 'pct' ? { rows: true, cols: true } : { rows: !sc.h, cols: !sc.w }; }
+/** có ngắt trang thủ công trước hàng/cột i không, kể cả ngắt nằm ở các hàng/cột đang ẩn ngay trước nó (prev = hàng/cột hiện liền trước) */
+export const breakIn = (breaks: number[] | undefined, prev: number, i: number): boolean => !!breaks?.some((b) => b > prev && b <= i);
 
 /** Chia trang: xuống dưới rồi sang phải (như Excel). hidden: hàng đang ẩn do lọc/nhóm. */
 export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): SheetLayout {
@@ -107,31 +118,31 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
   // Co giãn như Excel: tỉ lệ % cố định, hoặc vừa w trang rộng × h trang cao (không phóng to quá 100%); mọi vùng in cùng một tỉ lệ
   const sc = scaleOf(st);
   let scale = sc.kind === 'pct' ? sc.pct / 100 : Math.min(1, sc.w ? (usableW * sc.w) / totalW : 1, sc.h ? (usableH * sc.h) / totalH : 1);
-  scale = Math.max(0.1, Math.round(scale * 1000) / 1000);
+  // vừa n trang: tỉ lệ là số nguyên phần trăm, làm tròn xuống (như Excel)
+  scale = Math.max(0.1, sc.kind === 'pct' ? Math.round(scale * 1000) / 1000 : Math.floor(scale * 100 + 1e-6) / 100);
   const chunk = (list: number[], size: (i: number) => number, lim: number, breaks: number[] | undefined, limFirst = lim): number[][] => {
-    const out: number[][] = []; let cur: number[] = []; let acc = 0;
+    const out: number[][] = []; let cur: number[] = []; let acc = 0, prev = -1;
     for (const i of list) {
-      const s = size(i);
-      if (cur.length && (acc + s > (out.length ? lim : limFirst) + 0.5 || breaks?.includes(i))) { out.push(cur); cur = []; acc = 0; }
+      const s = size(i), brk = !!breaks && breakIn(breaks, prev, i); prev = i;
+      if (cur.length && (acc + s > (out.length ? lim : limFirst) + 0.5 || brk)) { out.push(cur); cur = []; acc = 0; }
       cur.push(i); acc += s;
     }
     if (cur.length) out.push(cur);
     return out.length ? out : [[]];
   };
-  for (let it = 0; it < 40; it++) {
+  for (let it = 0; it < 95; it++) {
     for (const p of parts) {
       const { cols, rows, titleRows, titleCols, titleW, titleH } = p;
       const limW = usableW / scale - headW - titleW, limH = usableH / scale - headH - titleH;
-      // chế độ Vừa n × m trang bỏ qua ngắt trang thủ công (như Excel)
       // trang/cột đầu đã chứa sẵn hàng/cột tiêu đề thì không phải chừa chỗ lặp
       const firstHasT = rows.length > 0 && titleRows.length > 0 && rows[0] <= titleRows[titleRows.length - 1];
       const firstHasTc = cols.length > 0 && titleCols.length > 0 && cols[0] <= titleCols[titleCols.length - 1];
-      p.colChunks = chunk(cols, (c) => cw(sd, c), limW, sc.kind === 'fit' ? undefined : sd.breaks?.cols, firstHasTc ? limW + titleW : limW);
-      p.rowChunks = chunk(rows, (r) => rh(sd, r), limH, sc.kind === 'fit' ? undefined : sd.breaks?.rows, firstHasT ? limH + titleH : limH);
+      p.colChunks = chunk(cols, (c) => cw(sd, c), limW, breaksOn(st).cols ? sd.breaks?.cols : undefined, firstHasTc ? limW + titleW : limW);
+      p.rowChunks = chunk(rows, (r) => rh(sd, r), limH, breaksOn(st).rows ? sd.breaks?.rows : undefined, firstHasT ? limH + titleH : limH);
     }
     // vừa n trang: chỗ cắt theo ranh giới cột/hàng có thể sinh thêm trang → thu nhỏ dần tới khi vừa (như Excel)
     if (sc.kind !== 'fit' || ((!sc.w || parts.every((p) => p.colChunks.length <= sc.w)) && (!sc.h || parts.reduce((a, p) => a + p.rowChunks.length, 0) <= Math.max(sc.h, parts.length))) || scale <= 0.1) break;
-    scale = Math.max(0.1, Math.round(scale * 0.97 * 1000) / 1000);
+    scale = Math.max(0.1, Math.round(scale * 100 - 1) / 100);
   }
   const pages: SheetPage[] = [];
   parts.forEach(({ titleRows, titleCols, colChunks, rowChunks }, ai) => {
@@ -191,7 +202,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const dfont = fontOfSheet(sd); setFitFont(dfont);
   const rows = [...pg.titleRows, ...pg.rowList];
   const cols = [...(pg.titleCols ?? []), ...pg.colList];
-  const colSet = new Set(cols), rowSet = new Set(rows);
+  const colSet = new Set(cols), rowSet = new Set(rows), kw = printK(sd);
   const covered = new Set<string>();
   sd.merges?.forEach((m) => { for (let r = m.r0; r <= m.r1; r++) for (let c = m.c0; c <= m.c1; c++) if (r !== m.r0 || c !== m.c0) covered.add(addr(r, c)); });
   const mergeAt = (r: number, c: number) => sd.merges?.find((m) => m.r0 === r && m.c0 === c);
@@ -234,7 +245,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       let d = display(book, si, a, cell?.s?.fmt);
       const mg = mergeAt(r, c);
       // số/ngày có định dạng không vừa cột → #### như trên lưới (và như Excel in ra)
-      if (d.num && d.text && !mg && !cell?.s?.shrink) { const t = fitNumber(d.text, cw(sd, c), cell?.s); if (t !== d.text) d = { ...d, text: t }; }
+      if (d.num && d.text && !mg && !cell?.s?.shrink) { const t = fitNumber(d.text, gw(sd, c), cell?.s); if (t !== d.text) d = { ...d, text: t }; }
       let span = '';
       if (mg) {
         let rs = 0, cs = 0; for (let rr = mg.r0; rr <= mg.r1; rr++) if (rowSet.has(rr)) rs++; for (let c2 = mg.c0; c2 <= mg.c1; c2++) if (colSet.has(c2)) cs++;
@@ -244,7 +255,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       let txt = cell?.s?.fmt === 'checkbox' ? (d.text === 'TRUE' || d.text === '1' ? '☑' : '☐') : escH(shown);
       // lấp đầy (*x của mã kế toán): phần trước căn trái, phần sau căn phải; Lặp đầy; xoay chữ, chỉ số trên/dưới
       if (shown === d.text && d.star !== undefined) txt = `<span class="nf-star"><span>${escH(d.text.slice(0, d.star))}</span><span>${escH(d.text.slice(d.star))}</span></span>`;
-      else if (cell?.s?.align === 'fill' && d.text) txt = escH(d.text.repeat(Math.max(1, Math.floor((cw(sd, c) - 6) / Math.max(4, d.text.length * 7)))));
+      else if (cell?.s?.align === 'fill' && d.text) txt = escH(d.text.repeat(Math.max(1, Math.floor((gw(sd, c) - 6) / Math.max(4, d.text.length * 7)))));
       if (cell?.link && !cell.s?.color && d.text) txt = `<span style="color:#1d4ed8;text-decoration:underline">${txt}</span>`; // như lưới
       const inner = innerTextCss(cell?.s);
       if (inner) txt = `<span style="${objCss(inner)}">${txt}</span>`;
@@ -260,7 +271,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       // ô xuống dòng: chữ xuống dòng cùng chỗ như lưới (đúng bề rộng chữ của lưới), phần nhiều hơn chiều cao hàng bị cắt như Excel
       const wl = !d.num && wrapLike(cs);
       if (wl && !cs!.rot && d.text) {
-        const iw = Math.max(0, W - CELL_IN - ind);
+        const iw = Math.max(0, Math.round(W / kw) - CELL_IN - ind); // bề rộng ô trên lưới
         // chỗ xuống dòng lấy đúng như lưới, từng dòng không tự ngắt lại; căn đều: mọi dòng trừ dòng cuối đoạn giãn hết bề rộng
         if (shown === d.text && d.star === undefined && cs!.fmt !== 'checkbox' && !cs!.va) {
           const paras = d.text.split('\n').map((x) => wrapBreaks(x, cs, iw, dfont)), just = cs!.align === 'justify' || cs!.align === 'dist';
@@ -306,8 +317,8 @@ export function pageHtml(o: PageHtmlOpts): string {
       const a = addr(r, c);
       try { if (text) return display(book, i, a, undefined).text; const v = getValue(book, i, a); return typeof v === 'number' ? String(v) : ''; } catch { return ''; }
     }) : ch.spec);
-    sd.charts?.forEach((ch) => !ch.hidden && place(ch.x - HEAD_W, ch.y - HEAD_H, ch.spec.w, ch.spec.h, chartSvg(live(ch))));
-    sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
+    sd.charts?.forEach((ch) => !ch.hidden && place((ch.x - HEAD_W) * kw, ch.y - HEAD_H, ch.spec.w * kw, ch.spec.h, chartSvg({ ...live(ch), w: ch.spec.w * kw })));
+    sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x * kw, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
   }
   const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
   const hf = (s: string, cls: string) => { const [l, c, r] = splitHf(s).map((x) => hfHtml(x, hfV)); return `<div class="po-hf ${cls}" style="${hfPos(cls)}"><span>${l}</span><span>${c}</span><span>${r}</span></div>`; };

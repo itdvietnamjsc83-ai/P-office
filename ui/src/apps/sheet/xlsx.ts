@@ -6,7 +6,7 @@ import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Set
 import { newCmtId, RH, colStyleOf, type ColFmt } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { cfValue, fmtOfRule } from './cf';
-import { BORDER_KS, defaultSetup, px2pt, px2w, pt2px, scaleOf, w2px, type PatternK } from './model';
+import { BORDER_KS, baseColPx, defaultSetup, fw2px, guessMdw, mdwOf, px2fw, px2pt, pt2px, scaleOf, type PatternK } from './model';
 import { xlsxNumCode } from '../numfmt';
 import { DEFAULT_THEME, applyTint, themeXml } from './theme';
 import { filterRectOf, ownsFilter, tablesOf } from './table-style';
@@ -370,6 +370,8 @@ function scanRows(d: string, onRow: (at: (n: string) => string | undefined, cell
   }
 }
 
+/** tệp do P.Office tạo mới trước bản 1.0.35 */
+const OLD_OWN = /<Application>P\.Office Sheet<\/Application><AppVersion>1\.0000</;
 export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const zip = await JSZip.loadAsync(buf);
   const text = async (p?: string) => (p && zip.file(p) ? zip.file(p)!.async('string') : undefined);
@@ -383,6 +385,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const theme = readTheme(themeXmlText);
   const { xfs, dxfs, defFont, named } = readStyles(await text(partOf('styles')), theme);
   const sst = readSst(await text(partOf('sharedStrings')));
+  const oldOwn = OLD_OWN.test((await text('docProps/app.xml')) ?? '');
   const unsupported = new Set<string>();
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
   // PivotTable do Excel tạo: hiển thị giá trị đã lưu, giữ nguyên khi lưu; PivotTable do P.Office ghi (dấu refreshedBy) đọc lại từ poffice.json
@@ -464,15 +467,18 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (named?.length) sd.cellStyles = named.map((x) => ({ ...x, inc: [...x.inc], s: { ...x.s } }));
     // định dạng mặc định
     const fp = kid(ws, 'sheetFormatPr');
-    const defW = atn(fp, 'defaultColWidth') ?? (atn(fp, 'baseColWidth') !== undefined ? atn(fp, 'baseColWidth')! + 0.71 : undefined);
+    const defW = atn(fp, 'defaultColWidth'), colEls = kids(kid(ws, 'cols'), 'col');
+    const mdw = oldOwn ? 7 : guessMdw(mdwOf(sd), [...(defW !== undefined ? [defW] : []), ...colEls.map((c) => atn(c, 'width')).filter((w): w is number => w !== undefined)]);
+    if (!oldOwn && mdw !== mdwOf(sd)) sd.mdw = mdw;
+    const w2px = (w: number) => (oldOwn ? Math.round(w * 7 + 5) : fw2px(w, mdw)); // tệp P.Office tạo trước 1.0.35 ghi độ rộng chưa gồm lề: đọc theo cách cũ để cột không đổi
     if (defW !== undefined) sd.defColW = w2px(defW);
     // chiều cao hàng mặc định: Excel ghi giá trị đã tính theo phông Normal (Calibri 11 → 15 pt); không ghi thì tính từ phông
     const defH = atn(fp, 'defaultRowHeight'); sd.defRowH = defH !== undefined ? pt2px(defH) : lineHeight(undefined, { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 });
     // cột
     const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null; const colFmt: ColFmt[] = [];
     // Excel ghi độ rộng mặc định vào <col> không đặt tay (không customWidth): tệp không có defaultColWidth thì lấy từ đó
-    if (sd.defColW === undefined) { const nc = kids(kid(ws, 'cols'), 'col').find((c) => atn(c, 'width') !== undefined && !at(c, 'customWidth') && !at(c, 'hidden')); if (nc) sd.defColW = w2px(atn(nc, 'width')!); }
-    kids(kid(ws, 'cols'), 'col').forEach((c) => {
+    if (sd.defColW === undefined) { const nc = colEls.find((c) => atn(c, 'width') !== undefined && !at(c, 'customWidth') && !at(c, 'hidden')); sd.defColW = nc ? w2px(atn(nc, 'width')!) : baseColPx(mdw, atn(fp, 'baseColWidth')); }
+    colEls.forEach((c) => {
       const cs = xfs[atn(c, 'style') ?? 0]?.style;
       if (cs && Object.keys(cs).length) { const m0 = (atn(c, 'min') ?? 1) - 1, m1 = (atn(c, 'max') ?? 1) - 1; const lf = colFmt[colFmt.length - 1]; if (lf && lf.c1 === m0 - 1 && JSON.stringify(lf.s) === JSON.stringify(cs)) lf.c1 = m1; else colFmt.push({ c0: m0, c1: m1, s: { ...cs } }); }
       const min = (atn(c, 'min') ?? 1) - 1, max = Math.min((atn(c, 'max') ?? 1) - 1, min + 2000);
@@ -1043,7 +1049,7 @@ class StyleTable {
   private fillId(s: Style) {
     // mẫu tô: fgColor = màu mẫu (tự động = đen), bgColor = màu nền (không màu = trắng)
     if (s.pat) return this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="${s.pat}">${s.patC ? `<fgColor rgb="${argb(s.patC)}"/>` : '<fgColor indexed="64"/>'}${s.fill ? `<bgColor rgb="${argb(s.fill)}"/>` : '<bgColor indexed="65"/>'}</patternFill></fill>`);
-    return s.fill && s.fill.toLowerCase() !== '#ffffff' ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    return s.fill ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
   }
   private borderId(s: Style) {
     const side = (n: string, k?: BorderK, c?: string) => (k ? `<${n} style="${k}">${c ? `<color rgb="${argb(c)}"/>` : '<color auto="1"/>'}</${n}>` : `<${n}/>`);
@@ -1355,7 +1361,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       pane = `<pane${sd.split.c ? ` xSplit="${Math.round((xs + 40) * 15)}"` : ''}${sd.split.r ? ` ySplit="${Math.round((ys + 24) * 15)}"` : ''} topLeftCell="${addr(sd.split.r, sd.split.c)}" activePane="${sd.split.r && sd.split.c ? 'bottomRight' : sd.split.r ? 'bottomLeft' : 'topRight'}" state="split"/>`;
     }
     parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${viewAttrs(sd.view)} workbookViewId="0">${pane}</sheetView></sheetViews>`;
-    const defW = px2w(sd.defColW ?? 96), defH = px2pt(sd.defRowH ?? 24);
+    const mdw = mdwOf(sd), defW = px2fw(sd.defColW ?? 96, mdw), defH = px2pt(sd.defRowH ?? 24);
     parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
     // --- cols
     const colLines: string[] = [];
@@ -1368,7 +1374,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = sd.colGroups?.some((g) => c >= g.r0 && c <= g.r1) ? 1 : 0;
       const cs = colStyleOf(sd, c); const sx = cs ? styles.xfFor(cs) : 0;
       if (!keyed && !sx) { lastSeg = null; continue; }
-      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed) attrs.push(`width="${px2w(w ?? sd.defColW ?? 96)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
+      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
       if (sx) attrs.push(`style="${sx}"`);
       if (lvl) attrs.push(`outlineLevel="${lvl}"`);
       const as = attrs.join(' ');
@@ -1716,9 +1722,10 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   // --- gói mới: rels gốc + docProps
   if (!opts.keep) {
     put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL('officeDocument')}" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${REL('extended-properties')}" Target="docProps/app.xml"/></Relationships>`);
-    put('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>P.Office Sheet</Application><AppVersion>1.0000</AppVersion></Properties>`);
+    put('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>P.Office Sheet</Application><AppVersion>1.0035</AppVersion></Properties>`);
     ensureOverride('docProps/app.xml', CT.app);
   }
+  else { const app = await text('docProps/app.xml'); if (app && OLD_OWN.test(app)) put('docProps/app.xml', app.replace('<AppVersion>1.0000<', '<AppVersion>1.0035<')); }
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const core = await text('docProps/core.xml');
   put('docProps/core.xml', core ? core.replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${now}$2`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(opts.title ?? '')}</dc:title><dc:creator>P.Office</dc:creator><cp:lastModifiedBy>P.Office</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);

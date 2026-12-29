@@ -62,7 +62,8 @@ describe('XLSX đọc', () => {
     expect(s.cells.C11.link).toBe('https://example.com/x');
     expect(s.cells.D11.link).toBe("#'Tổng hợp'!A1");
     expect(s.cells.A1.note).toContain('ghi chú đầu bảng');
-    expect(s.colW?.[0]).toBe(173); expect(s.colW?.[6]).toBe(0);
+    expect(s.colW?.[0]).toBe(168); // width=24 trong tệp = 24 × 7 px như Excel
+    expect(s.colW?.[6]).toBe(0);
     expect(s.rowH?.[0]).toBe(40); expect(s.rowH?.[11]).toBe(0);
     expect(s.freeze).toEqual({ r: 1, c: 1 });
     expect(s.filter).toMatchObject({ r0: 0, c0: 0, r1: 4, c1: 6 });
@@ -152,7 +153,8 @@ describe('XLSX ghi', () => {
     expect(info.sheets).toEqual(['Báo cáo', 'Bảng']);
     expect(info.merged).toEqual(['A10:D10']); expect(info.freeze).toBe('A2'); expect(info.filter).toBe('A1:D6');
     expect(info.A1fill).toBe('FF1F4E79'); expect(info.A1font).toMatchObject({ b: true, color: 'FFFFFFFF' });
-    expect(info.colA).toBeCloseTo(27.86, 1); expect(info.row1).toBe(27);
+    expect(info.colA).toBeCloseTo(25, 1); // 200 px, sổ mới Arial 11 (chữ số 8 px)
+    expect(info.row1).toBe(27);
     expect(info.cf).toBe(2); expect(info.dv).toBe(1); expect(info.A1note).toContain('Ghi chú thử');
     expect(info.names).toContain('Vung_tien'); expect(info.orient).toBe('landscape');
     expect(Object.keys(info.tables)).toEqual(['Bảng']);

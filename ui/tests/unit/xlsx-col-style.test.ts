@@ -42,7 +42,7 @@ describe('XLSX: định dạng mặc định của cột', () => {
     const out = await writeXlsx(f.book, { names: f.names, active: f.active, keep: f.keep });
     const cols = await colsOf(out);
     expect((cols.match(/<col /g) ?? []).length).toBeLessThanOrEqual(4);
-    expect(cols).toMatch(/<col min="1" max="1" width="7\.14" customWidth="1" style="\d+"\/>/);
+    expect(cols).toMatch(/<col min="1" max="1" width="7\.140625" customWidth="1" style="\d+"\/>/);
     expect(cols).toMatch(/<col min="7" max="16384" width="[\d.]+" style="\d+"\/>/);
     const g = (await readXlsx(toBuf(out))).book[0];
     expect(g.colFmt?.map((x) => [x.c0, x.c1])).toEqual([[0, 2], [6, 16383]]);

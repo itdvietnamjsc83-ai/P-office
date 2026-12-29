@@ -163,7 +163,8 @@ ${job.css ?? ''}`;
   const szCls = (i: number) => { const z = job.sizes?.[i]; return z && (Math.abs(z[0] - job.wMm) > 0.1 || Math.abs(z[1] - job.hMm) > 0.1) ? `sz-${Math.round(z[0] * 10)}x${Math.round(z[1] * 10)}` : ''; };
   const named = new Map<string, [number, number]>();
   job.pages.forEach((_p, i) => { const c = szCls(i); if (c) named.set(c, job.sizes![i]!); });
-  const szCss = Array.from(named).map(([c, [zw, zh]]) => `@page ${c} { size: ${fmt(zw)}mm ${fmt(zh)}mm; margin: 0; }\n.po-page.${c} { page: ${c}; width: ${fmt(zw)}mm; height: ${fmt(zh)}mm; }\n@media print { .po-page.${c} { height: calc(${fmt(zh)}mm - 1mm); } }`).join('\n');
+  // có trang khác khổ: thân tài liệu không ghim bề rộng, nếu không trang ngang đứng đầu làm trình in tưởng trang dọc bị tràn và thu nhỏ CẢ bản in còn 70 %
+  const szCss = (named.size ? '@media print { body { width: auto; } }\n' : '') + Array.from(named).map(([c, [zw, zh]]) => `@page ${c} { size: ${fmt(zw)}mm ${fmt(zh)}mm; margin: 0; }\n.po-page.${c} { page: ${c}; width: ${fmt(zw)}mm; height: ${fmt(zh)}mm; }\n@media print { .po-page.${c} { height: calc(${fmt(zh)}mm - 1mm); } }`).join('\n');
   return `<!DOCTYPE html>\n<html lang="vi" data-theme="light" class="po-print${mono ? ' po-mono' : ''}"><head><meta charset="utf-8"><title>${esc(job.title)}</title>${base}\n${appStyles()}\n<style>${css}\n${szCss}</style></head><body>${job.pages.map((p, i) => `<div class="po-page${szCls(i) ? ' ' + szCls(i) : ''}">${p}</div>`).join('\n')}</body></html>`;
 }
 

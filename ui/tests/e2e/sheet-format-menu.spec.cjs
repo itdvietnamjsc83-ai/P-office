@@ -13,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const item = (t) => page.locator(`.pop-menu button:has-text("${t}")`).first();
   const toast = (re) => page.waitForFunction((s) => Array.from(document.querySelectorAll('.toast')).some((t) => new RegExp(s).test(t.textContent)), re.source, { timeout: 5000 });
 
-  step('trang mới; Định dạng › Độ rộng cột… hiện số ký tự như Excel; đặt 20 → 145 điểm ảnh');
+  step('trang mới; Định dạng › Độ rộng cột… hiện số ký tự như Excel; đặt 20 → 165 điểm ảnh (phông chuẩn Arial 11: chữ số rộng 8 px)');
   await page.keyboard.press('Shift+F11');
   await go('A1'); await page.keyboard.type('Khóa'); await page.keyboard.press('Tab'); await page.keyboard.type('Nhập'); await page.keyboard.press('Tab'); await page.keyboard.type('C'); await page.keyboard.press('Enter');
   await go('A1');
@@ -21,9 +21,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.locator('.pop-menu .pm-head, .pop-menu [role=presentation]').count() >= 0, true);
   await item('Độ rộng cột…').click();
   const inp = page.locator('.dlg input[aria-label="Độ rộng cột"]');
-  expect.equal(await inp.inputValue(), '13', 'mặc định 96 px = 13 ký tự');
+  expect.equal(await inp.inputValue(), '11.38', 'mặc định 96 px = 11,38 ký tự');
   await inp.fill('20'); await inp.press('Enter');
-  expect.ok(Math.abs((await width('A1')) - 145) <= 2, 'cột A rộng 145 px');
+  expect.ok(Math.abs((await width('A1')) - 165) <= 2, 'cột A rộng 165 px');
   await fmtMenu(); await item('Chiều cao hàng…').click();
   expect.equal(await page.locator('.dlg input[aria-label="Chiều cao hàng"]').inputValue(), '18', '24 px = 18 điểm');
   await page.locator('.dlg button:text-is("Hủy")').click();
