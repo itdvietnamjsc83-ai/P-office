@@ -4,8 +4,12 @@
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
 const A={w:{l:'Pw',c:'#3C81B5',d:'#2A618C',t:'#DCEAF5',m:'#9CC3E0'},s:{l:'Ps',c:'#0F766E',d:'#0A544E',t:'#D8EEEA',m:'#86C2BA'},p:{l:'Pl',c:'#9D174D',d:'#741038',t:'#F7DFE8',m:'#DB9AB5'}};
 const PG='M232 64H620L840 284V888Q840 960 768 960H256Q184 960 184 888V136Q184 64 256 64Z';
-// "Pl" (Slide): chữ l nhỏ hơn một chút, chân ngang chân chữ P (người dùng dặn 29/12/2026)
-const LK=.84,T=(l,x,y,s,f='#fff')=>`<text x="${x}" y="${y}" font-family="Inter" font-weight="800" font-size="${s}" text-anchor="middle" letter-spacing="${-s*.03}" fill="${f}">${l==='Pl'?`P<tspan dx="${s*.04}" font-size="${s*LK}">l</tspan>`:l}</text>`;
+// "Pl" (Slide): chữ l nhỏ hơn một chút, chân ngang chân chữ P và có móc cong sang phải để không nhầm với chữ i (người dùng dặn 29/12/2026).
+// Chữ l vẽ bằng nét: cao .64, thân dày .155, móc rộng .28 (theo cỡ chữ)
+const T=(l,x,y,s,f='#fff')=>{const t=(a,x,c)=>`<text x="${x}" y="${y}" font-family="Inter" font-weight="800" font-size="${s}" text-anchor="${a}" letter-spacing="${-s*.03}" fill="${f}">${c}</text>`;
+ if(l!=='Pl')return t('middle',x,l);
+ const w=s*.155,x0=x-s*.54,q=x0+s*.72+w/2,b=y-w/2,r=s*.13; // P rộng khoảng .66
+ return t('start',x0,'P')+`<path d="M${q} ${y-s*.64}V${b-r}Q${q} ${b} ${q+r} ${b}H${q+s*.28}" fill="none" stroke="${f}" stroke-width="${w}"/>`;};
 const R=(x,y,w,h,r,f,e='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${e}/>`;
 function motif(k,a,x,y,w,h,c1,c2){let o='';
  if(k==='w'){const g=h/4;for(let i=0;i<4;i++)o+=R(x,y+i*g+g*.2,i===3?w*.6:w,g*.42,g*.21,i===0?c1:c2);}
