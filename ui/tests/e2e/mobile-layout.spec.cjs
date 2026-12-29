@@ -79,9 +79,9 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   await page.waitForTimeout(100);
   expect.equal(await page.locator('.m-sheet.t-more').count(), 0, 'bảng Thêm tự thu lại');
 
-  step('Không còn thanh màu phía trên; Hoàn tác, Làm lại, Tìm ở cuối hàng thẻ tệp (duyệt 26/12)');
+  step('Không còn thanh màu phía trên; Lưu (thêm 29/12: màn trong không có nút Lưu nào), Hoàn tác, Làm lại, Tìm ở cuối hàng thẻ tệp (duyệt 26/12)');
   expect.equal(await page.locator('.titlebar').count(), 0, 'bỏ thanh tiêu đề');
-  expect.equal(await page.locator('.dt-touch button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')).join()), 'Hoàn tác,Làm lại,Tìm');
+  expect.equal(await page.locator('.dt-touch button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')).join()), 'Lưu,Hoàn tác,Làm lại,Tìm');
   expect.ok(await page.locator('.doc-tabs').evaluate((e) => e.getBoundingClientRect().height) <= 36, 'chỉ một hàng thẻ tệp phía trên');
   const it0 = await page.locator('.body-ed').first().innerHTML();
   await page.locator('.dt-touch button[aria-label="Hoàn tác"]').click(); await page.waitForTimeout(200);
