@@ -1,5 +1,5 @@
 /* 29/12/2026 – tiếp mobile-swipe-pages: các chỗ khác dùng để lướt, sang trang bằng ngón tay (người dùng dặn rà hết).
-   Writer: đề mục và kết quả tìm ở ngăn Dẫn hướng, Chế độ đọc, xem trước khi in. Slide: trình chiếu, lưới mọi trang, chế độ người thuyết trình. Sheet: dải tên trang tính. */
+   Writer: đề mục và kết quả tìm ở ngăn Dẫn hướng, Chế độ đọc, Nhiều trang, xem trước khi in. Slide: ngăn Chọn, trình chiếu, lưới mọi trang, chế độ người thuyết trình. Sheet: dải tên trang tính, xem ngắt trang. */
 const { touch } = require('./lib/touch.cjs');
 module.exports = async ({ browser, baseURL, expect, step }) => {
   if (browser.browserType().name() !== 'chromium') { step('Cần CDP để phát chạm thật'); return; }
@@ -17,10 +17,20 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     await open('writer', '.body-ed'); await cmd('Xem', 'Chế độ đọc'); await p.waitForTimeout(600);
     const at = () => p.evaluate(() => document.querySelector('.read-at')?.textContent), a = await at(); await swipe(w * 0.75, h * 0.5, -w * 0.5, 0); await p.waitForTimeout(500); const b = await at();
     expect.ok(a && b && a !== b, `${who} › Chế độ đọc: vuốt ngang phải sang màn (${a} → ${b})`); step(`${who} › Chế độ đọc: vuốt ngang sang màn sau (${b})`);
+    await open('writer', '.body-ed'); if (!(await p.locator(H + '.nav-pane').count())) await cmd('Xem', 'Dẫn hướng');
+    await p.locator(H + '.nav-pane input').first().fill('a'); await p.waitForSelector(H + '.nav-res button'); await p.waitForTimeout(500);
+    await slides('Writer, Dẫn hướng › Kết quả', H + '.nav-res', 'button', () => document.querySelector('.doc-host:not([hidden]) .nav-res .on')?.textContent);
+    await open('writer', '.body-ed'); await cmd('Xem', 'Nhiều trang'); await p.waitForTimeout(800);
+    await slides('Writer, xem Nhiều trang', H + '.writer-scroll', '.sheet, .body-ed > *', null);
+    await open('sheet', '.sheet-tabs'); await cmd('Xem', 'Xem ngắt trang'); await p.waitForTimeout(600);
+    for (const ax of ['y', 'x']) await slides('Sheet, xem ngắt trang ' + (ax === 'y' ? 'dọc' : 'ngang'), await p.evaluate(() => { let e = document.querySelector('.doc-host:not([hidden]) .grid'); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; e.setAttribute('data-sg', '1'); return '[data-sg]'; }), 'td', null, ax);
     await open('sheet', '.sheet-tabs');
     for (let i = 0; i < 12; i++) { await p.locator(H + '.sheet-tabs .add').first().evaluate((e) => e.click()); await p.waitForTimeout(60); }
     await slides('Sheet, dải tên trang tính', H + '.sheet-tabs', 'button:not(.add)', () => document.querySelector('.doc-host:not([hidden]) .sheet-tabs button.on')?.textContent, 'x');
     await open('slide', '.thumbs .thumb'); for (let i = 0; i < 24; i++) { await p.locator(H + '.thumb-add').evaluate((e) => e.click()); await p.waitForTimeout(40); }
+    await p.evaluate((q) => [...document.querySelectorAll(q)].find((e) => e.querySelector('.sl-shape')).click(), H + '.thumbs .thumb'); await cmd('Xem', 'Ngăn Chọn'); await p.waitForSelector(H + '.sel-pane .sel-item');
+    await p.evaluate((q) => { const e = document.querySelector(q); e.style.height = '190px'; e.style.maxHeight = '190px'; e.style.bottom = 'auto'; e.style.flex = 'none'; }, H + '.sel-pane');
+    await slides('Slide, ngăn Vùng chọn', H + '.sel-pane', '.sel-item', () => document.querySelectorAll('.doc-host:not([hidden]) .sel-item.on').length); await cmd('Xem', 'Ngăn Chọn');
     await cmd('Trình chiếu', 'Từ đầu'); await p.waitForSelector('.show'); await p.waitForTimeout(800);
     const n = () => p.evaluate(() => (document.querySelector('.show .sl-foot.r')?.textContent ?? '') + '|' + document.querySelector('.show .slide').textContent.slice(0, 60)), pv = await p.locator('.show.presenter').count();
     const s0 = await n(); await swipe(w * 0.7, pv ? 200 : h * 0.5, -w * 0.45, 0); const s1 = await n(); expect.ok(s1 !== s0, `${who} › trình chiếu${pv ? ' (người thuyết trình)' : ''}: vuốt trái phải sang trang sau: ${s0} → ${s1}`);
