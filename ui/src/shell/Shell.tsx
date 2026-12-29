@@ -260,6 +260,7 @@ export function Shell(p0: ShellProps) {
   useEffect(() => {
     if (backstage) { hadBs.current = true; return; }
     if (!hadBs.current) return; hadBs.current = false;
+    if (touch) return; // màn cảm ứng: đưa con trỏ vào trang là bàn phím ảo tự bật lên
     const id = requestAnimationFrame(() => {
       if (!activeRef.current) return; const now = document.activeElement; if (now && now !== document.body) return;
       const w = work.current, el = w?.el.isConnected ? w.el : wsRef.current?.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid[tabindex]'); if (!el) return;

@@ -41,6 +41,10 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Ô tìm kiếm không bị khóa');
   await fab.tap(); await p.locator('#dt-touch button[aria-label="Tìm"]').tap(); await p.waitForTimeout(500);
   s = await p.evaluate(() => [document.activeElement.tagName, document.activeElement.getAttribute('inputmode')]); expect.deepEqual(s, ['INPUT', null]);
+  step('Đang mở khóa, vào Tệp rồi quay lại: con trỏ không tự vào trang nên bàn phím không tự bật lên');
+  await open('phone', 'd08_cong_van_nd30.docx'); await p.locator('.body-ed p', { hasText: 'Kính gửi' }).first().tap(); await fab.tap(); await p.waitForTimeout(200); s = await st(); expect.ok(s.edit && s.mode === null, JSON.stringify(s)); const nk = s.kb.length;
+  await p.locator('.m-bar button:visible', { hasText: /^Tệp$/ }).first().tap(); await p.waitForSelector('.backstage'); await p.waitForTimeout(200); await p.evaluate(() => document.activeElement.blur?.());
+  await p.keyboard.press('Escape'); await p.waitForSelector('.backstage', { state: 'detached' }); await p.waitForTimeout(400); s = await st(); expect.deepEqual([s.edit, s.kb.length], [false, nk], JSON.stringify(s));
   step('Sheet: chạm hai lần vào ô khi khóa không gọi bàn phím; chạm nút thì sửa ngay ô đang chọn');
   await open('phone', 'x02_dinh_dang.xlsx'); s = await st(); expect.ok(s.name === 'Mở bàn phím' && s.gapB === 16 && s.gapR === 16, JSON.stringify(s));
   await fab.tap(); await p.waitForTimeout(400); s = await st(); expect.deepEqual([s.edit, s.mode, s.kb.at(-1)], [true, null, true], JSON.stringify(s));

@@ -1,6 +1,7 @@
 /* 27/12/2026 – In trên Android: trang in nằm ở WebView riêng, không đọc được tệp phông và ảnh blob: của ứng dụng, và một chuỗi quá dài làm đứng máy.
    Tài liệu phải tới vỏ từng phần, mang theo phông. Kèm nút Tìm trên thanh cảm ứng (bộ phím tắt từng bỏ qua sự kiện của nút này). */
-module.exports = async ({ browser, baseURL, expect, step }) => {
+const { join } = require('node:path'); const { writeFileSync } = require('node:fs'); const { execFileSync } = require('node:child_process');
+module.exports = async ({ browser, baseURL, expect, step, out }) => {
   const ctx = await browser.newContext({ viewport: { width: 712, height: 829 }, hasTouch: true, isMobile: true });
   await ctx.addInitScript(() => {
     window.__pr = { begin: 0, parts: [], end: null, old: 0 };
@@ -34,6 +35,25 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   expect.ok(f.ok.includes('Times New Roman'), 'phông trong tài liệu in: ' + [...new Set(f.ok)].join());
   expect.ok(f.pages > 1); expect.equal(f.bad, 0, 'ảnh hỏng');
   await c2.close();
+
+  step('Sổ có trang ngang đứng trước trang dọc: tài liệu chuyển sang vỏ giữ đúng khổ từng trang, không bị thu nhỏ (C18, 29/12)');
+  const xl = join(out, 'khac-kho.xlsx'); execFileSync('python3', ['-I', '-c', `import sys
+from openpyxl import Workbook
+w=Workbook()
+for i,(n,o) in enumerate((('Ngang','landscape'),('Doc','portrait'),('Doc2','portrait'))):
+    s=w.active if i==0 else w.create_sheet(); s.title=n; s.page_setup.orientation=o; s.page_setup.paperSize=9
+    for c in 'ABCDE': s[c+'1']=c+'1'; s.column_dimensions[c].width=12
+w.save(sys.argv[1])`, xl]);
+  await p.evaluate(() => { window.__pr.end = null; }); const c4 = await ctx.newPage(); await c4.goto(baseURL + '?ff=tablet&compatFonts=1');
+  const [ch] = await Promise.all([c4.waitForEvent('filechooser'), c4.locator('button.launch.open:visible').first().click()]); await ch.setFiles(xl); await c4.waitForSelector('td[data-a="A1"]'); await c4.waitForTimeout(500);
+  await c4.keyboard.press('ControlOrMeta+p'); await c4.locator('label.field:has-text("Nội dung in") select').selectOption('book'); await c4.waitForTimeout(400); await c4.locator('.print-page .big-print').click(); await c4.waitForFunction(() => !!window.__pr.end, null, { timeout: 20000 });
+  const mx = await c4.evaluate(() => ({ end: window.__pr.end, html: window.__pr.parts.join('') })); await c4.close();
+  expect.ok(Math.abs(mx.end[1] - 210) < 0.5 && Math.abs(mx.end[2] - 297) < 0.5, 'khổ chọn sẵn theo đa số trang: ' + mx.end);
+  if (browser.browserType().name() === 'chromium') {
+    const c5 = await browser.newContext(), g5 = await c5.newPage(); await g5.setContent(mx.html, { waitUntil: 'load' }); const pdf = join(out, 'khac-kho.pdf'); writeFileSync(pdf, await g5.pdf({ preferCSSPageSize: true, printBackground: true })); await c5.close();
+    const bb = execFileSync('pdftotext', ['-bbox', pdf, '-']).toString().split('<page ').slice(1).map((t) => ({ w: +/width="([\d.]+)"/.exec(t)[1], d: +/xMin="([\d.]+)"[^>]*>E1</.exec(t)[1] - +/xMin="([\d.]+)"[^>]*>A1</.exec(t)[1] }));
+    expect.deepEqual(bb.map((b) => Math.round(b.w)), [842, 595, 595], JSON.stringify(bb)); expect.ok(bb.every((b) => Math.abs(b.d - bb[0].d) < 0.5), 'cột rộng bằng nhau ở mọi trang ' + JSON.stringify(bb));
+  }
 
   step('Nút Tìm trên thanh cảm ứng mở ô tìm kiếm');
   await p.locator('.dt-touch button[aria-label="Tìm"]').tap();
