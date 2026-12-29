@@ -1,6 +1,17 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "bundle": {
+    "resources": {
+      "icons/files/writer.ico": "icons/writer.ico",
+      "icons/files/sheet.ico": "icons/sheet.ico",
+      "icons/files/slide.ico": "icons/slide.ico"
+    },
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["windows/file-icons.wxs"],
+        "componentRefs": ["PoFileIcons"]
+      }
+    },
     "publisher": "Cong ty co phan Cong nghe ITD Viet Nam",
     "copyright": "© 2026 ITD Viet Nam",
     "fileAssociations": [

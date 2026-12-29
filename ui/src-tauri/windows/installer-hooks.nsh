@@ -40,3 +40,22 @@
     StrCpy $PassiveMode 0
   ${EndIf}
 !macroend
+
+; Biểu tượng tệp Pw, Ps, Pp (người dùng dặn 29/12/2026): Tauri gán biểu tượng của ứng dụng cho mọi loại tệp, ở đây đổi sang biểu tượng riêng.
+; Tên loại tệp phải trùng "name" trong tauri.windows.conf.json. Trình gỡ của Tauri xóa cả khóa loại tệp nên không cần gỡ riêng.
+!macro PoFileIcon CLASS ICO
+  WriteRegStr SHCTX "Software\Classes\${CLASS}\DefaultIcon" "" "$INSTDIR\icons\${ICO}.ico,0"
+!macroend
+!macro NSIS_HOOK_POSTINSTALL
+  !insertmacro PoFileIcon "Word Document" writer
+  !insertmacro PoFileIcon "Word Document Macro-Enabled" writer
+  !insertmacro PoFileIcon "Word Document 97-2003" writer
+  !insertmacro PoFileIcon "Excel Workbook" sheet
+  !insertmacro PoFileIcon "Excel Workbook Macro-Enabled" sheet
+  !insertmacro PoFileIcon "Excel Workbook 97-2003" sheet
+  !insertmacro PoFileIcon "PowerPoint Presentation" slide
+  !insertmacro PoFileIcon "PowerPoint Presentation Macro-Enabled" slide
+  !insertmacro PoFileIcon "PowerPoint Presentation 97-2003" slide
+  ; báo Windows vẽ lại biểu tượng, không phải đăng xuất
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
