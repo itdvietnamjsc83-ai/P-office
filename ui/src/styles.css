@@ -243,20 +243,20 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .ed :is(p, li, h1, h2, h3, h4, h5, h6)[data-stf] { font-size: var(--stf) !important; } /* cỡ khung dòng khi dàn trang trên Android – layout.ts markStrut */
 /* Vị trí chữ TRONG hộp dòng như Word (đo trên PDF Word): giãn bội số – phần giãn nằm dưới chữ (chân chữ như dòng đơn); chính xác –
    chân chữ ở 80 % chiều cao dòng; tối thiểu – phần giãn nằm trên chữ. Trình duyệt chia đều nửa trên/nửa dưới → dời cả khối (không đổi
-   bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng. Khối có hình neo ĐỊNH VỊ TUYỆT ĐỐI (trước/sau chữ – khối định vị
+   bố cục). Dòng đơn = var(--lhf) × cỡ chữ; 1lh = chiều cao dòng (--l1: bù lỗi của vài đời WebKit, layout.ts lhZoomCss). Khối có hình neo ĐỊNH VỊ TUYỆT ĐỐI (trước/sau chữ – khối định vị
    tương đối sẽ thành gốc tọa độ của hình) và mục danh sách chứa danh sách con thì không dời; khối có ảnh/hình bao chữ (float) vẫn dời
    như mọi đoạn (tệp BCĐXCT trang 10: đoạn chứa ảnh thấp hơn đoạn khác 1,6 px → lệch chia trang). Chia trang đo ở vị trí tự nhiên (.lsh-off). */
 .ed :is(p, h1, h2, h3, h4, h5, h6, li:not(:has(> ul, > ol))):not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) {
   --lA: round(nearest, calc(var(--lfa, 0.8911) * 1em), 1px); --lD: round(nearest, calc(var(--lfd, 0.2163) * 1em), 1px);
-  --lN: calc((1lh - var(--lA) - var(--lD)) / 2 + var(--lA)); /* chân chữ trình duyệt đặt: nửa khoảng dư trên + ascent */
+  --lN: calc((var(--l1, 1lh) - var(--lA) - var(--lD)) / 2 + var(--lA)); /* chân chữ trình duyệt đặt: nửa khoảng dư trên + ascent */
   position: relative; top: calc(var(--lwa, 0.9336) * 1em - var(--lN));
 }
 /* Đoạn chỉ có ảnh nội dòng (docx-read đặt vertical-align:bottom), giãn dòng bội số: dòng của Word = chiều cao ảnh + phần giãn thêm của
    bội số tính theo chữ ((bội số − 1) × dòng đơn), ảnh nằm phía trên. Đo trên PDF Word: BC KTKT bội số 1,15 cỡ 13 dư 3,0 px (3 ảnh),
    BCĐXCT bội số 1,2 cỡ 13 dư 4,1 px; giãn dòng đơn thì dòng đúng bằng ảnh */
 .ed :is(p, li):not([data-lr]) :is(img, .kobj):is([style*="vertical-align:bottom"], [style*="vertical-align: bottom"]) { margin-bottom: max(0px, calc(1lh - var(--lhf, 1.15) * 1em)); }
-.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * 1lh - var(--lN)); }
-.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, 1lh - var(--lhf, 1.15) * 1em) - var(--lN)); }
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="x"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(0.8 * var(--l1, 1lh) - var(--lN)); }
+.ed :is(p, h1, h2, h3, h4, h5, h6, li)[data-lr="a"]:not(:has([data-anc][data-wrap="front"], [data-anc][data-wrap="behind"])) { top: calc(var(--lwa, 0.9336) * 1em + max(0px, var(--l1, 1lh) - var(--lhf, 1.15) * 1em) - var(--lN)); }
 /* giãn dòng chính xác, chữ khác cỡ/phông với đoạn (layout.ts markLineRule): mọi dòng cao đúng số đã đặt như Word */
 .ed [data-lx] :is(span, b, i, u, s, a, em, strong, strike, del, ins, mark, font, sup, sub):not(.shape, .shape *, .textbox, .textbox *, .tabst, .pg-gap, .pg-gap *, [contenteditable="false"], [data-lx] [contenteditable="false"] *) { line-height: 0; }
 .ed [data-lx] .tabst { line-height: 1; }

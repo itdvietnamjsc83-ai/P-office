@@ -62,7 +62,7 @@ import { writeDocx } from './writer/docx-write';
 import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, type ObjCtx } from './writer/obj-borders';
-import { HI_ZOOM, colZoomCss, hiZoomCss,
+import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss,
   brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
@@ -6764,7 +6764,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     <div className="doc-zoom" style={zoom !== 100 || HI_ZOOM > 1 ? { width: docBox.w * zoom / 100, height: docBox.h * zoom / 100 } : undefined}>
     <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
       {/* luật CSS có hiệu lực toàn trang: tài liệu ở thẻ khác đang mở có kiểu trùng tên thì không được dính sang nhau */}
-      {hiZoomCss && <style>{hiZoomCss + '\n' + colZoomCss()}</style>}
+      {hiZoomCss && <style>{hiZoomCss + '\n' + colZoomCss() + '\n' + lhZoomCss()}</style>}
       {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
       {readWide && <style media={docActive ? 'all' : 'not all'}>{readWide}</style>}
       <style media={docActive ? 'all' : 'not all'}>{docCss}</style>

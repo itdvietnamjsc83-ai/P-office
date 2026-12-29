@@ -1391,6 +1391,21 @@ export function colZoomCss(): string {
   return (colFix = `${auto} > colgroup > col { zoom: ${1 / HI_ZOOM}; }
 ${auto}:not(:has(> * > tr > :is(td, th):not(${own}))) > colgroup { display: none; }`);
 }
+/** WebKit của một số đời hệ điều hành (WebKitGTK 2.52…) tính 1lh theo chiều cao dòng đã nhân cỡ phóng khi giãn dòng ghi bằng số tuyệt đối (pt, max(…pt)): ở HI_ZOOM lớn gấp
+    16 lần, đoạn giãn dòng Chính xác/Tối thiểu tụt xuống hơn 100 px, chữ rơi ra ngoài trang → đo thử, gặp lỗi thì chia lại qua biến --l1 (styles.css) */
+let lhFix: string | null = null;
+export function lhZoomCss(): string {
+  if (lhFix !== null) return lhFix;
+  if (HI_ZOOM === 1 || typeof document === 'undefined' || !document.body) return '';
+  const d = document.createElement('div');
+  d.style.cssText = `position:absolute;left:0;top:0;width:100px;visibility:hidden;contain:strict;zoom:${HI_ZOOM}`;
+  d.innerHTML = '<div style="font-size:16px;line-height:24px;height:1lh"></div><div style="font-size:16px;line-height:max(24px, 1em);height:1lh"></div>';
+  document.body.appendChild(d);
+  const bad = Array.from(d.children).map((e) => parseFloat(getComputedStyle(e).height) > 48); d.remove();
+  return (lhFix = lhCssFor(bad[0], bad[1]));
+}
+export const lhCssFor = (x: boolean, a: boolean) => { const on = [x && '[data-lr="x"]', a && '[data-lr="a"]'].filter(Boolean).join(', '), B = '.doc .ed :is(p, h1, h2, h3, h4, h5, h6, li)', one = `calc(1lh / ${HI_ZOOM})`;
+  return !on ? '' : `${B} { --l1: 1lh; }\n${B}:is(${on}) { --l1: ${one}; }\n.doc .hf .slot .hl:not(:empty) { min-height: 0; }\n.doc .hf .slot .hl:empty[style*="line-height"]:not([style*="--lhf"]) { min-height: ${one}; }`; };
 /** phần dư (px) để chữ được giữ chắc chắn vừa dòng. WebKit xếp mỗi khúc định dạng rộng hơn tổng theo phông một chút nên cần dư nhiều hơn;
     dòng căn đều lại giãn ra đủ bề rộng nên không thấy khác */
 const FIT_ROOM = ROUND_RECT ? 1.6 : 0.1;
