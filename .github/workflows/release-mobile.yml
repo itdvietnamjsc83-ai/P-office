@@ -119,6 +119,7 @@ jobs:
           echo "VER=$VER" >> "$GITHUB_ENV"
 
       - name: Lưu gói làm artifact
+        continue-on-error: true # kho artifact có thể đầy; gói vẫn được đăng ở Release bước sau
         uses: actions/upload-artifact@v4
         with:
           name: poffice-android
