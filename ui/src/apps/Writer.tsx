@@ -1,5 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
-import { t as t18 } from '../i18n/core';
+import { pick, t as t18 } from '../i18n/core';
 import { ViewKeep, ViewNote, showSelection } from './writer/view-keep';
 import { pasteInTx, txOf } from './writer/box-clip';
 import { readClipboard } from '../shell/clipboard';
@@ -7052,9 +7052,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       </div>
       {navQ && <div className="nav-count muted small">{navRes.n ? `Kết quả ${navRes.cur + 1 > 0 ? navRes.cur + 1 + '/' : ''}${navRes.n.toLocaleString('vi-VN')}` : 'Không có kết quả'} · <button className="link-btn" onClick={() => openFind('find')}>Tìm nâng cao…</button> · <button className="link-btn" onClick={() => openFind('replace')}>Thay thế…</button></div>}
       <div className="seg nav-tabs">
-        <button className={navTab === 'head' ? 'on' : ''} onClick={() => setNavTab('head')}>Đề mục</button>
-        <button className={navTab === 'page' ? 'on' : ''} onClick={() => setNavTab('page')}>Trang</button>
-        <button className={navTab === 'res' ? 'on' : ''} disabled={!navQ} onClick={() => setNavTab('res')}>Kết quả</button>
+        <button className={navTab === 'head' ? 'on' : ''} onClick={() => setNavTab('head')}>{pick('Đề mục', 'Headings')}</button>
+        <button className={navTab === 'page' ? 'on' : ''} onClick={() => setNavTab('page')}>{pick('Trang', 'Pages')}</button>
+        <button className={navTab === 'res' ? 'on' : ''} disabled={!navQ} onClick={() => setNavTab('res')}>{pick('Kết quả', 'Results')}</button>
       </div>
       {navTab === 'head' && (
         <label className="nav-lv">Hiện

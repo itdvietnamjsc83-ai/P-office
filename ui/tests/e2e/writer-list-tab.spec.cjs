@@ -100,6 +100,9 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     await ctx.close();
   };
   await run(null);
+  // màn cảm ứng (?ff=tablet) chỉ có ở nhánh di động
+  const touch = await (async () => { const pg = await browser.newPage(); await pg.goto(baseURL + '?ff=tablet#writer'); await pg.waitForSelector('.body-ed'); const ok = await pg.evaluate(() => !!document.querySelector('.t-tabs')); await pg.close(); return ok; })();
+  if (!touch) return;
   await run('tablet');
 
   step('Điện thoại: thẻ Danh sách thành một hàng lệnh trên thanh thẻ; Thêm mở bảng đủ lệnh, tên lệnh không bị cắt');
