@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Biểu tượng tệp Pw, Ps, Pl cho gói .msi (gói .exe: installer-hooks.nsh). ProgId của gói .msi là P.Office.<đuôi tệp>. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="PoFileIcons" Guid="7B0F5C1E-6B0A-4C52-9D0B-3E0C5C8E2A41">
+        <RegistryValue Root="HKMU" Key="Software\ITD\P.Office" Name="FileIcons" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.docx\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\writer.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.docm\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\writer.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.doc\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\writer.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.xlsx\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\sheet.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.xlsm\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\sheet.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.xls\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\sheet.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.pptx\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\slide.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.pptm\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\slide.ico,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\P.Office.ppt\DefaultIcon" Type="string" Value="[INSTALLDIR]icons\slide.ico,0" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

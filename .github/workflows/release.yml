@@ -77,7 +77,7 @@ jobs:
             Gói cài đặt P.Office (Writer, Sheet, Slide, Center) – bản chạy thử nội bộ, chưa ký số. Chưa nhập mã kích hoạt thì chỉ mở và đọc được tệp.
 
             - macOS (Apple Silicon và Intel): tải tệp .dmg, kéo P.Office vào Applications. Lần đầu mở: chuột phải › Mở, hoặc Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Vẫn mở.
-            - Windows: tải tệp .msi (hoặc _x64-setup.exe) rồi cài. Nếu SmartScreen cảnh báo: Thông tin thêm › Vẫn chạy.
+            - Windows: tải tệp _x64-setup.exe rồi cài; máy đã có P.Office thì cài đè, không cần gỡ bản cũ. Nếu SmartScreen cảnh báo: Thông tin thêm › Vẫn chạy.
             - Linux: tệp .AppImage (cấp quyền chạy rồi mở) hoặc .deb (sudo apt install ./tệp.deb).
 
             Hướng dẫn sử dụng và bảng phím tắt: docs/HUONG_DAN_SU_DUNG.md
