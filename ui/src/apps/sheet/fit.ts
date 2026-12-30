@@ -139,10 +139,12 @@ export function numTextWidth(t: string, s?: Style): number {
 
 /** chiều cao một dòng chữ trình duyệt vẽ ở 100 % (line-height: normal). Bản in thu nhỏ theo tỉ lệ nên trình duyệt làm tròn lại dòng theo cỡ đã thu
  *  → dòng thấp hơn lưới; bản in đặt thẳng số này để dòng nằm đúng chỗ như trên lưới */
+/** chuỗi phông của ô, như lưới và bản in */
+export const famOf = (s: Style | undefined, def: { name: string; size: number } = DEF) => (s?.font ? `'${s.font.replace(/'/g, '')}','PO Symbols'` : `'${def.name.replace(/'/g, '')}',Arial,'PO Symbols',sans-serif`);
 const lhMemo = new Map<string, number>();
 export function lineBox(s: Style | undefined, def: { name: string; size: number } = DEF): number {
   if (typeof document === 'undefined' || !document.body) return 0;
-  const fam = s?.font ? `'${s.font.replace(/'/g, '')}','PO Symbols'` : `'${def.name.replace(/'/g, '')}',Arial,'PO Symbols',sans-serif`, k = `${fam}|${s?.size ?? def.size}|${s?.b ? 1 : 0}|${s?.i ? 1 : 0}`;
+  const fam = famOf(s, def), k = `${fam}|${s?.size ?? def.size}|${s?.b ? 1 : 0}|${s?.i ? 1 : 0}`;
   const hit = lhMemo.get(k); if (hit !== undefined) return hit;
   const e = document.createElement('div');
   e.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;padding:0;border:0;white-space:nowrap;line-height:normal;font-family:${fam};font-size:${s?.size ?? def.size}pt;font-weight:${s?.b ? 700 : 400};font-style:${s?.i ? 'italic' : 'normal'}`;
@@ -158,7 +160,7 @@ let brBox: HTMLDivElement | null = null;
 export function wrapBreaks(text: string, s: Style | undefined, w: number, def: { name: string; size: number } = DEF): string[] {
   if (typeof document === 'undefined' || !document.body || w <= 0) return text.split('\n');
   const out: string[] = [];
-  const fam = s?.font ? `'${s.font.replace(/'/g, '')}','PO Symbols'` : `'${def.name.replace(/'/g, '')}',Arial,'PO Symbols',sans-serif`, size = s?.size ?? def.size;
+  const fam = famOf(s, def), size = s?.size ?? def.size;
   for (const para of text.split('\n')) {
     if (textWidth(para, { ...s, font: s?.font ?? def.name, size }) < w * 0.9) { out.push(para); continue; }
     const k = `${fam}|${size}|${s?.b ? 1 : 0}|${s?.i ? 1 : 0}|${w}|${para}`, hit = brMemo.get(k);

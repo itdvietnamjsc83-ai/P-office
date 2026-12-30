@@ -1,0 +1,30 @@
+/* 30/12/2026 09:39 (C20): phóng to, thu nhỏ trang trong bản xem trước khi in; chỉ đổi cách nhìn, không đổi trang in. */
+const { join } = require('node:path'); const { execFileSync } = require('node:child_process');
+module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
+  const f = join(out, 'pv-zoom.xlsx'); execFileSync('python3', ['-I', join(fixtures, 'make_break_flow.py'), f]);
+  await page.setViewportSize({ width: 1500, height: 900 }); await page.goto(baseURL);
+  const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]); await ch.setFiles(f);
+  await page.waitForSelector('.sheet-scroll td[data-a="A1"]'); await page.waitForTimeout(400);
+  const zDoc = () => page.evaluate(() => document.querySelector('.sheet-scroll .grid').style.zoom), z0 = await zDoc();
+  await page.keyboard.press('Control+p'); await page.waitForSelector('.pv-zoom'); await page.waitForTimeout(500);
+  const W = () => page.evaluate(() => { const r = document.querySelector('.pp-pages .po-page').getBoundingClientRect(), b = document.querySelector('.print-preview'); return { w: r.width, h: r.height, pct: document.querySelector('.pv-pct').textContent, over: b.scrollWidth - b.clientWidth, left: r.left - b.getBoundingClientRect().left + b.scrollLeft, bw: b.clientWidth, bh: b.clientHeight, n: document.querySelectorAll('.pp-pages .po-page').length, html: document.querySelector('.pp-pages .po-page').innerHTML }; });
+  const a = await W(); expect.ok(Math.abs(a.w - 420) < 2, 'lúc mở: trang vừa khung nhỏ như trước ' + a.w);
+  step('Nút Phóng to, Thu nhỏ, bấm phần trăm về cỡ thật');
+  await page.click('.pv-zoom button[title="Phóng to trang xem trước"]'); expect.equal((await W()).pct, '60%'); await page.click('.pv-zoom button[title="Phóng to trang xem trước"]'); expect.equal((await W()).pct, '70%');
+  await page.click('.pv-zoom button[title="Thu nhỏ trang xem trước"]'); expect.equal((await W()).pct, '60%');
+  await page.click('.pv-pct'); let q = await W(); expect.ok(Math.abs(q.w - (210 * 96) / 25.4) < 1.5, 'cỡ thật A4 ' + q.w); expect.equal(q.html, a.html, 'nội dung trang không đổi');
+  step('Vừa bề rộng, Cả trang; phóng 300 % cuộn ngang thấy trọn mép trái');
+  await page.click('.pv-zoom button:has-text("Vừa bề rộng")'); q = await W(); expect.ok(q.w > q.bw - 60 && q.w <= q.bw && q.over <= 1, `vừa bề rộng ${q.w}/${q.bw}`);
+  await page.click('.pv-zoom button:has-text("Cả trang")'); q = await W(); expect.ok(q.h <= q.bh && q.h > q.bh * 0.7, `cả trang ${q.h}/${q.bh}`);
+  await page.locator('.pv-zoom input').fill('300'); await page.waitForTimeout(150); q = await W(); expect.equal(q.pct, '300%'); expect.ok(q.left >= 0 && q.over > 300, 'cuộn ngang được, mép trái không mất');
+  step('Ctrl + lăn chuột phóng trang xem trước, điểm dưới con trỏ đứng yên; tài liệu phía sau không đổi mức phóng');
+  await page.locator('.pv-zoom input').fill('100'); await page.waitForTimeout(150);
+  await page.evaluate(() => { document.querySelector('.print-preview').scrollTop = 1500; }); const b = await page.locator('.print-preview').boundingBox(), mx = b.x + b.width / 2, my = b.y + 300; await page.mouse.move(mx, my); await page.waitForTimeout(400);
+  const under = () => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y)?.closest('.po-page'); if (!e) return null; const r = e.getBoundingClientRect(); return [[...document.querySelectorAll('.pp-pages .po-page')].indexOf(e), (y - r.top) / r.height, (x - r.left) / r.width]; }, [mx, my]);
+  const u0 = await under(); await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await page.waitForTimeout(300); q = await W(); const u1 = await under();
+  expect.equal(q.pct, '120%'); expect.ok(u0 && u1 && u0[0] === u1[0] && Math.abs(u0[1] - u1[1]) < 0.03 && Math.abs(u0[2] - u1[2]) < 0.03, `giữ chỗ dưới con trỏ ${u0} → ${u1}`);
+  await page.evaluate(() => { window.__poPrint = undefined; }); await page.click('.big-print'); await page.waitForFunction(() => !!window.__poPrint);
+  expect.equal(await page.evaluate(() => (window.__poPrint.html.match(/class="po-page/g) || []).length), a.n, 'số trang in không đổi'); await page.waitForSelector('.backstage', { state: 'detached' }); expect.equal(await zDoc(), z0, 'mức phóng của trang tính giữ nguyên');
+  await page.keyboard.press('Control+p'); await page.waitForSelector('.pv-zoom'); await page.waitForTimeout(300); expect.ok(Math.abs((await W()).w - 420) < 2, 'mở lại: về mức mặc định');
+  await page.screenshot({ path: join(out, 'pv-zoom.png') });
+};

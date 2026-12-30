@@ -1,8 +1,10 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { lazyPages } from './page-slices';
 import { monoPages, PX_PER_MM } from './print';
+import { needsTransform } from './min-font';
 import { arrange, sideHtml, type PageMeta, type PageSizes } from './print-opts';
 import { PrintOptsCtx } from './PrintPanel';
+import { PreviewZoomCtx } from './PreviewZoom';
 
 /** Trang trong bản xem trước: chưa cuộn tới thì chỉ là tờ giấy trắng đúng cỡ, tới gần mới dựng nội dung – tài liệu vài trăm trang mở bảng In ngay */
 const PageView = memo(function PageView(p: { at: number; first: number; style: CSSProperties; html: () => string; dep: unknown }) {
@@ -18,7 +20,10 @@ const PageView = memo(function PageView(p: { at: number; first: number; style: C
     return () => { io.disconnect(); clearTimeout(t); };
   }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = useMemo(() => (on ? p.html() : ''), [on, p.dep]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={el} className="po-page pp-scaled" style={p.style} dangerouslySetInnerHTML={{ __html: h }} />;
+  // chữ nhỏ tới mức trình duyệt nâng cỡ (Safari: dưới 9 px) thì thu trang bằng transform, không thì chữ to hơn ô và bị cắt khác bản in (S80)
+  const z = +(p.style.zoom ?? 1), tf = useMemo(() => !!h && needsTransform(h, z), [h, z]);
+  const inner = <div ref={el} className={'po-page' + (tf ? '' : ' pp-scaled')} style={tf ? { ...p.style, zoom: undefined, transform: `scale(${z})`, transformOrigin: '0 0' } : p.style} dangerouslySetInnerHTML={{ __html: h }} />;
+  return <div className={tf ? 'pp-scaled pp-tf' : 'pp-w'} style={tf ? { width: `calc(${p.style.width} * ${z})`, height: `calc(${p.style.height} * ${z})` } : undefined}>{inner}</div>;
 }, (a, b) => a.dep === b.dep && a.at === b.at && JSON.stringify(a.style) === JSON.stringify(b.style));
 const FIRST = 6;
 
@@ -30,9 +35,12 @@ export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph
   // in đen trắng: xem trước chữ đen, ảnh thang xám như sẽ in
   const d = useMemo(() => (o?.mono ? { ...d0, pages: lazyPages(d0.pages.length, (i) => monoPages([d0.pages[i]])[0]) } : d0), [d0, o?.mono]);
   const a = useMemo(() => (o ? arrange(d.meta ?? Array.from({ length: d.pages.length }, (_x, i) => ({ n: i + 1 })), d.pw, d.ph, { ...o, copies: 1 }) : null), [d, o]);
-  const width = p.width ?? 420;
+  const width = p.width ?? 420, pv = useContext(PreviewZoomCtx);
+  const duplex = !!o && o.duplex !== 'one', pageW = (a ? Math.max(a.wMm, ...(a.cols * a.rows === 1 ? (d.sizes ?? []).map((x) => x?.[0] ?? 0) : [])) : Math.max(d.pw, ...(d.sizes ?? []).map((x) => x?.[0] ?? 0))) * PX_PER_MM;
+  // mức mặc định: trang rộng nhất vừa khung nhỏ; người dùng phóng to, thu nhỏ thì theo mức đã chọn
+  const fit = (duplex ? (width - 12) / 2 : width) / pageW, z = pv?.z ?? fit, pageH = (a ? a.hMm : d.ph) * PX_PER_MM;
+  useEffect(() => { pv?.report({ w: duplex ? pageW * 2 + 12 : pageW, h: pageH, fit }); }, [pv, duplex, pageW, pageH, fit]);
   if (!a) {
-    const z = width / (Math.max(d.pw, ...(d.sizes ?? []).map((x) => x?.[0] ?? 0)) * PX_PER_MM); // cùng tỷ lệ, trang rộng nhất vừa khung
     return (
       <div className={'pp-pages po-print' + (o?.mono ? ' po-mono' : '')}>
         <div className="muted">{d.pages.length} trang{p.note ? ` · ${p.note}` : ''}</div>
@@ -42,10 +50,7 @@ export function PrintPreview(p: { build: () => { pages: string[]; pw: number; ph
       </div>
     );
   }
-  const duplex = o!.duplex !== 'one';
   const sheets = duplex ? Math.ceil(a.sides.length / 2) : a.sides.length;
-  const pw = duplex ? (width - 12) / 2 : width;
-  const z = pw / (Math.max(a.wMm, ...(a.cols * a.rows === 1 ? (d.sizes ?? []).map((x) => x?.[0] ?? 0) : [])) * PX_PER_MM);
   // một trang/tờ: mặt giấy mang khổ riêng của trang in trên đó (trang ngang xen trang dọc)
   const sideSz = (k: number) => (a.cols * a.rows === 1 && a.sides[k].pages[0] >= 0 ? d.sizes?.[a.sides[k].pages[0]] ?? null : null);
   const lab = (i: number) => { const m = d.meta?.[i]; return m?.label ?? String(m?.n ?? i + 1); };
