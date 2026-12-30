@@ -47,6 +47,8 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   const P = [[384, 832, 'Điện thoại dọc'], [360, 640, 'Điện thoại nhỏ']];
   const T = [[712, 829, 'Màn trong máy gập'], [829, 712, 'Màn trong, xoay ngang'], [816, 906, 'Màn trong'], [906, 816, 'Màn trong, xoay ngang'], [832, 384, 'Điện thoại ngang'], [1280, 800, 'Máy tính bảng'], [712, 415, 'Gập nửa']];
   const D = [[1920, 1040, 'Máy tính'], [2560, 1300, 'Màn lớn'], [1366, 700, 'Máy tính'], [1024, 700, 'Cửa sổ nhỏ, DeX'], [900, 600, 'Cửa sổ nhỏ, DeX'], [700, 900, 'Cửa sổ dọc']];
+  // nhánh máy tính không có bố cục di động: thử cả các cỡ đó như cửa sổ máy tính thu nhỏ
+  if (!require('fs').existsSync(path.join(__dirname, '../../src/shell/formfactor.ts'))) { await run('desktop', [...D, ...T, ...P]); await run('desktop', [...D, ...T], 'p06_4x3_nhieu_trang.pptx'); return; }
   await run('phone', P); await run('tablet', T); await run('desktop', D);
   await run('phone', P, 'p06_4x3_nhieu_trang.pptx'); await run('tablet', T, 'p06_4x3_nhieu_trang.pptx'); await run('desktop', D, 'p06_4x3_nhieu_trang.pptx');
 };

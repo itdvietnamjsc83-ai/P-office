@@ -122,7 +122,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { openAppWindow, openExternalUrl } from '../shell/desktop';
-import { BORDER_KS, indentOf, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, indentOf, indentPx, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -1380,7 +1380,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
         if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
         const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
-        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
+        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d, spanW(c, m)), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
         return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
       }) })), `'${dfont.name}'`, dfont.size);
       return { html, text };
@@ -5048,12 +5048,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     };
   };
   /** căn ngang của ô như Excel: Chung = số bên phải, chữ bên trái, lỗi và TRUE/FALSE ở giữa */
-  const hAlign = (s: Style | undefined, d: { num: boolean; err: boolean; text: string }): CSSProperties => {
+  const hAlign = (s: Style | undefined, d: { num: boolean; err: boolean; text: string }, w = Infinity): CSSProperties => {
     const a = s?.align;
     const ta = a === 'ca' ? 'center' : a === 'fill' ? 'left' : a === 'dist' ? 'justify' : a ?? (d.num ? 'right' : d.err || d.text === 'TRUE' || d.text === 'FALSE' ? 'center' : 'left');
     const o: CSSProperties = { textAlign: ta as CSSProperties['textAlign'] };
     if (a === 'dist') o.textAlignLast = 'justify';
-    const ind = indentOf(s) ? 4 + indentOf(s) * 10 : 0;
+    const ip = indentPx(s, d.num ? Infinity : w), ind = ip ? 4 + ip : 0;
     if (ind) { if (a === 'right') o.paddingRight = ind; else if (a === 'dist') { o.paddingLeft = ind; o.paddingRight = ind; } else o.paddingLeft = ind; }
     return o;
   };
@@ -5064,6 +5064,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     s?.wrap && !s.rot && fixedH(r, mg) ? <span className="wrap-clip" style={{ maxHeight: Math.max(0, spanH(r, mg) - 2) }}>{node}</span> : node;
   /** mọi hàng của ô (ô gộp: các hàng nó chiếm) đều đã có chiều cao → chữ thừa bị cắt, hàng đứng yên như Excel */
   const fixedH = (r: number, mg: Rect | null | undefined) => { for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k) && !sheet.rowH?.[k]) return false; return true; };
+  const spanW = (c: number, mg: Rect | null | undefined) => { let w = 0; for (let k = c; k <= (mg ? mg.c1 : c); k++) w += colW(k); return w; };
   const spanH = (r: number, mg: Rect | null | undefined) => { let h = 0; for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k)) h += rowH(k); return h; };
   /* Phóng khác 100 %: trình duyệt làm tròn cỡ chữ và dòng theo mức phóng nên chữ rộng hẹp khác đi, từ cuối dòng nhảy lên xuống, hàng cao thêm.
      Lưới giữ đúng chỗ xuống dòng và chiều cao dòng của mức 100 % (cũng là của bản in): chỉ xem thì trang tính không được đổi (S79) */
@@ -5078,7 +5079,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const zLines = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, c: number, mg: Rect | null | undefined): string[][] | null => {
     if (zoom === 100 || !d.text || d.num || d.star !== undefined || !wrapLike(s) || s!.rot || s!.va) return null;
     let W = 0; for (let k = c; k <= (mg ? mg.c1 : c); k++) W += colW(k);
-    const ind = indentOf(s) ? 4 + indentOf(s) * 10 - 5 : 0, iw = Math.max(0, W - CELL_IN - ind);
+    const ip = indentPx(s, W), ind = ip ? ip - 1 : 0, iw = Math.max(0, W - CELL_IN - ind);
     return iw ? d.text.split('\n').map((x) => wrapBreaks(x, s, iw, dfont)) : null;
   };
   const zCount = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, c: number, mg: Rect | null | undefined) => zLines(s, d, c, mg)?.reduce((a, l) => a + l.length, 0) || 1;
@@ -5356,7 +5357,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const sb = inMain ? [r === r0 ? 'sb-t' : '', endR ? 'sb-b' : '', c === c0 ? 'sb-l' : '', endC ? 'sb-r' : ''].filter(Boolean).join(' ') : '';
                 const crossFz = !!mg && fr.c > 0 && mg.c0 < fr.c && mg.c1 >= fr.c;
                 const cls = [crossFz ? 'mg-cross' : '', colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? (multi ? 'focus in-rng' : 'focus') : '', sb, d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' + (r === clipV!.r0 ? ' ca-t' : '') + (r === clipV!.r1 ? ' ca-b' : '') + (c === clipV!.c0 ? ' ca-l' : '') + (c === clipV!.c1 ? ' ca-r' : '') : '', cell?.note ? 'has-note' : '', cell?.cmt ? (cell.cmt.done ? 'has-cmt cmt-done' : 'has-cmt') : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', ovW || (passOv && c === fr.c) ? 'ov-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', spkGrp?.has(a) ? 'spk-grp' : ''].join(' ');
-                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(d.text ? zLine(cell?.s, shrinkPt, zoom < 100 ? zCount(cell?.s, d, c, mg) : 1) : null), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
+                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d, spanW(c, mg)), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(d.text ? zLine(cell?.s, shrinkPt, zoom < 100 ? zCount(cell?.s, d, c, mg) : 1) : null), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
                 return (
                   <td
                     key={c}

@@ -3,7 +3,7 @@
    của từng ô – thay cho ước lượng "số ký tự × 7,4 px" (góp ý chạy thử 1.0.0:
    chọn vùng/cả trang rồi bấm đúp đường chia cột/hàng → vừa khít dữ liệu).
    ===================================================================== */
-import { digitEm, indentOf, type SheetData, type Style } from './model';
+import { digitEm, indentOf, indentPx, type SheetData, type Style } from './model';
 import { fontVMetrics } from '../writer/lineh';
 import { parseAddr } from '../formula';
 
@@ -55,7 +55,7 @@ export function cellWidthNeed(t: string, s?: Style, extra = 0): number {
 
 /** Số dòng khi xuống dòng trong độ rộng w (ngắt theo từ, từ quá dài thì ngắt theo ký tự) */
 export function wrapLines(t: string, s: Style | undefined, w: number): number {
-  const avail = Math.max(8, w - CELL_PAD_X - indentOf(s) * 10);
+  const avail = Math.max(8, w - CELL_PAD_X - indentPx(s, w));
   let n = 0;
   for (const para of t.split('\n')) {
     const words = para.split(/(\s+)/).filter((x) => x.length);
