@@ -10,10 +10,17 @@ import type { PageBorder } from './borders';
 import type { Watermark } from './design';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
+import type { HfLn, HfShape, HfTbl } from './hf-design';
 
 export type Slots = [string, string, string];
 /** Dải nền và đường kẻ của đầu/chân trang đúng như tệp ghi: nền, màu chữ mặc định trên nền, đường kẻ [w:val, w:sz (1/8 pt), w:space (pt), màu] */
-export type HfDeco = { fill?: string; ink?: string; bd?: [string, number, number, string] };
+export type HfDeco = {
+  fill?: string; ink?: string; bd?: [string, number, number, string];
+  /** thiết kế tự do trong P.Office (hf-design.tsx): v = dựng theo thiết kế, pad = chừa trên dưới (pt), wide = dải màu hết bề ngang giấy, cols = số cột chữ (0 = chỉ có bảng) */
+  v?: 1; ln?: HfLn; pad?: number; wide?: 1; cols?: 0 | 1 | 2 | 3; tb?: HfTbl;
+  /** hình vẽ của phần này (có thể đi kèm kiểu của tệp, không cần v) */
+  sh?: HfShape[];
+};
 export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band'; hx?: HfDeco; fx?: HfDeco };
 /** màu chữ Tự động trên nền: nền đậm chữ trắng, nền nhạt chữ đen – như Word */
 export const inkOn = (fill: string): string => { const n = parseInt(fill.replace('#', ''), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 96 ? '#FFFFFF' : '#000000'; };
@@ -94,7 +101,7 @@ export interface FnOpts { size: number; fmt: string; restart: 'page' | 'sect' | 
 
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
-  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; /** co cặp chữ theo mặc định tài liệu (w:kern) */ kern?: boolean };
+  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; /** co cặp chữ theo mặc định tài liệu (w:kern) */ kern?: boolean; /** cỡ chữ của kiểu Header khi mọi đầu/chân trang do P.Office dựng */ hfSize?: number };
   hasCover: boolean;
   numFmts: NumFmt[];
   fnOpts?: FnOpts;

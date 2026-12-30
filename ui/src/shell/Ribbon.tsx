@@ -205,7 +205,7 @@ function ItemView({ it }: { it: GroupItem }) {
 
 function GroupView({ g }: { g: Group }) {
   return (
-    <div className={'rb-group' + (g.items.some((it) => it.type === 'gallery') ? ' grow' : '')}>
+    <div className={'rb-group' + (g.items.some((it) => it.type === 'gallery') ? ' grow' : '')} data-g={g.id}>
       <div className="rb-gbody">
         {g.items.map((it, i) => (
           <ItemView key={i} it={it} />
@@ -230,7 +230,8 @@ function GroupView({ g }: { g: Group }) {
 
 export function RibbonBody({ tab }: { tab: Tab }) {
   return (
-    <div className="ribbon" role="toolbar" aria-label={tab.label}>
+    <div className="ribbon" role="toolbar" aria-label={tab.label}
+      onWheel={(e) => { const r = e.currentTarget; if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && r.scrollWidth > r.clientWidth) r.scrollLeft += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY; /* cửa sổ hẹp: lăn chuột để tới các nhóm bên phải */ }}>
       {tab.groups.map((g) => (
         <GroupView key={g.id} g={g} />
       ))}

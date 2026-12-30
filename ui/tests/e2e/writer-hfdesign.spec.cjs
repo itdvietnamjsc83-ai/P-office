@@ -32,25 +32,25 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   await page.keyboard.type('Số: 12/BC');
-  step('Ảnh / Logo vào ô trái, Đường kẻ › Dải màu');
+  step('Ảnh / Logo vào ô trái, Màu dải');
   await slot(0).click();
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ribbon button:has-text("Ảnh / Logo")')]);
   await fc.setFiles(join(__dirname, '..', 'fixtures', 'dot.png'));
   await page.waitForSelector('.hf.hdr.editing .slot.s0 img');
-  await page.click('.ribbon button:has-text("Đường kẻ")');
-  await page.click('.pop-menu .pm-item:has-text("Dải màu")');
-  await page.waitForSelector('.hf.hdr.st-band');
+  await page.click('.ribbon button:has-text("Màu dải")');
+  await page.locator('.pop-menu .pm-sw[aria-label*="#0F766E"]').last().click();
+  await page.waitForSelector('.hf.hdr.st-x');
   const html = await slot(1).innerHTML();
   expect.match(html, /<(b|strong)>|font-weight/);
   expect.match(html, /<i>|<em>|font-style/);
-  expect.ok((await page.$$eval('.hf.hdr.st-band', (e) => e.length)) >= 2, 'mọi trang của section có đầu trang dải màu');
+  expect.ok((await page.$$eval('.hf.hdr.st-x', (e) => e.length)) >= 2, 'mọi trang của section có đầu trang dải màu');
   step('Lưu thành mẫu: "Đầu trang công ty"');
-  await page.click('.ribbon button:has-text("Lưu thành mẫu")');
+  await page.click('.ribbon button:has-text("Lưu mẫu")');
   await page.waitForSelector('.dlg:has-text("Tên mẫu")');
   await page.locator('.dlg input').fill('Đầu trang công ty');
   await page.click('.dlg button:has-text("Lưu mẫu")');
   const tpl = await page.evaluate(() => JSON.parse(localStorage.getItem('poffice.writer.hfTemplates') || '[]'));
-  expect.ok(tpl.length === 1 && tpl[0].name === 'Đầu trang công ty' && /img/.test(tpl[0].s[0]) && tpl[0].st === 'band', 'mẫu đã lưu: ' + JSON.stringify(tpl).slice(0, 200));
+  expect.ok(tpl.length === 1 && tpl[0].name === 'Đầu trang công ty' && /img/.test(tpl[0].s[0]) && /^#/.test(tpl[0].x?.fill ?? ''), 'mẫu đã lưu: ' + JSON.stringify(tpl).slice(0, 200));
   await page.screenshot({ path: join(out, 'writer-hfdesign.png') });
   await page.keyboard.press('Escape');
 
@@ -84,7 +84,7 @@ print(json.dumps(res))`, saved]).toString());
   expect.match(re, /font-weight:\s*bold/);
   expect.match(re, /<br>/);
   expect.match(re, /CÔNG TY A &amp; B/);
-  expect.ok(await page.$(host + ' .hf.hdr.st-band'), 'dải màu giữ nguyên');
+  expect.ok(await page.$(host + ' .hf.hdr.st-x'), 'dải màu giữ nguyên');
 
   step('Đầu trang › Xóa (section có con trỏ), rồi áp lại từ "Mẫu của tôi"');
   await page.click(host + ' .body-ed p:has-text("Trang hai")'); // trang bìa cũ thành section 1 khi mở lại → đặt con trỏ vào section có đầu trang

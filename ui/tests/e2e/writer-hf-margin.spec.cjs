@@ -89,10 +89,11 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.ok(await page.locator('.dlg .dlg-foot button:text-is("OK")').isDisabled(), 'OK bị chặn');
   await page.click('.dlg .dlg-foot button:text-is("Hủy")');
 
-  step('Tab Đầu trang & Chân trang: chọn "Đầu trang: 15 mm" (lớn hơn lề trên 12 mm) → thông báo chữ tự đẩy xuống');
+  step('Tab Đầu trang & Chân trang: chọn Cách mép 15 mm (lớn hơn lề trên 12 mm) → thông báo chữ tự đẩy xuống');
   await page.dblclick('.sheet-ov >> nth=0 >> .hf.hdr');
   await page.waitForSelector('.hf.hdr.hf-mode');
-  await page.locator('.ribbon select').filter({ has: page.locator('option:text-is("Đầu trang: 15 mm")') }).first().selectOption('Đầu trang: 15 mm');
+  await page.locator('.ribbon button:has-text("Cách mép")').first().click();
+  await page.click('.pop-menu .pm-item:has-text("15 mm")');
   await page.waitForSelector('.toast:has-text("chữ trong trang tự đẩy xuống")');
   await page.waitForTimeout(400);
   o = await overlaps();

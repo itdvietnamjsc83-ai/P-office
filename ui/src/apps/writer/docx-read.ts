@@ -34,6 +34,7 @@ import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../sh
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
 import type { Watermark } from './design';
 import { mfFromInstr, mfTok } from './mailmerge';
+import { shapeFrom, stOf, styleOfVal, type HfCell, type HfLineStyle, type HfPage, type HfPos, type HfShape } from './hf-design';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type HfDeco, inkOn, type Rel, type Slots,
@@ -72,6 +73,7 @@ type Ctx = {
   comments: Map<string, DocComment>; openCmts: Set<string>; cmtQuote: Map<string, string>;
   authors: Map<string, number>;
   objs: Record<string, string>; unsupported: Map<string, number>;
+  hfOwn?: boolean; hfForeign?: boolean; // đầu/chân trang do P.Office dựng, do phần mềm khác dựng
   numFmts: Map<string, NumFmt>;
   images: Map<string, string>; // rId → data URL (ảnh lớn: blob URL)
   objN: number; // số mục đã cấp trong objs
@@ -1986,8 +1988,9 @@ function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: num
         const src = blip ? imgs?.get(at(blip, 'embed') ?? '') : undefined;
         const ext = n.getElementsByTagNameNS('*', 'extent')[0];
         if (src && ext) put(`<img src="${src}" style="height:${Math.round(emuToPx(atn(ext, 'cy') ?? 0))}px">`);
-        else unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
+        else if (!n.hasAttribute('data-hfs')) unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
       }
+      else if (ln === 'Fallback' && n.parentElement?.querySelector('[data-hfs]')) { /* bản dự phòng của hình đã đọc */ }
       else if (ln === 'pict') unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
       else walk(n);
     }
@@ -2011,7 +2014,52 @@ async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> 
   }
   return m;
 }
-function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<string, string>): { slots: Slots; st: HF['hs']; pn?: PnFrame; x?: HfDeco } {
+const isDesign = (t: Element, v = 'P.Office') => at(kid(kid(t, 'tblPr'), 'tblCaption'), 'val') === v;
+/** Bảng khung do P.Office ghi (hf-design.tsx designXml): viền, nền, bảng lồng đọc từ thuộc tính thật của bảng, nên sửa bằng Word vẫn giữ */
+function hfDesignRead(c: Ctx, t: Element, isHeader: boolean, imgs?: Map<string, string>): { slots: Slots; x: HfDeco } {
+  const pr = kid(t, 'tblPr'), slots: Slots = ['', '', ''], x: HfDeco = { v: 1 };
+  let meta: { cols?: number; pad?: number; ink?: string; wide?: number; p?: HfPos; s?: HfLineStyle } = {}; try { meta = JSON.parse(at(kid(pr, 'tblDescription'), 'val') ?? '{}'); } catch { /* phần mô tả bị sửa: theo thuộc tính của bảng */ }
+  const ink = /^#[0-9a-f]{6}$/i.test(meta.ink ?? '') ? meta.ink!.toUpperCase() : undefined;
+  // màu chữ chung của thiết kế không ghi lặp trong từng đoạn chữ
+  const noInk = (h: string) => (ink ? h.replace(new RegExp(`(<span style="(?:[^"]*;)?)color:${ink};?`, 'gi'), '$1').replace(/;"/g, '"').replace(/<span style="">((?:(?!<\/?span\b)[\s\S])*)<\/span>/g, '$1') : h);
+  const html = (ps: Element[]) => noInk(ps.map((p) => hfChunks(c, p, imgs).filter(Boolean).join(' ')).join('<br>').replace(/(<br>)+$/, ''));
+  const col = (v?: string) => (v && /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toUpperCase() : undefined);
+  const bds = kid(pr, 'tblBorders'), bd = (n: string) => { const b = kid(bds, n), v = at(b, 'val'); return b && v && v !== 'nil' && v !== 'none' ? { s: styleOfVal(v), w: (atn(b, 'sz') ?? 4) / 8, c: col(at(b, 'color')) ?? '#000000' } : null; };
+  const T = bd('top'), B = bd('bottom'), L = bd('left'), R = bd('right'), first = T ?? L ?? B ?? R;
+  const n = [T, B, L, R].filter(Boolean).length;
+  const pos: HfPos = n >= 3 ? 'box' : T && B ? 'tb' : L && R ? 'lr' : L ? 'left' : R ? 'right' : isHeader === !!B ? 'near' : 'edge';
+  if (first) x.ln = { ...first, p: meta.wide && meta.p && n ? meta.p : pos };
+  const rows = kids(t, 'tr'), nestOf = (tc?: Element) => (tc ? kids(tc, 'tbl')[0] : undefined), all = rows.map((r) => kids(r, 'tc'));
+  const nest = all.flat().map(nestOf).find(Boolean), textRow = all.find((tcs) => tcs.length && !tcs.some(nestOf));
+  const fill = col(at(kid(kid(all[0]?.[0] ?? null, 'tcPr'), 'shd'), 'fill')); if (fill) x.fill = fill;
+  if (ink) x.ink = ink;
+  if (typeof meta.pad === 'number') x.pad = Math.max(0, Math.min(30, meta.pad));
+  if (meta.wide && x.fill) x.wide = 1;
+  const cols = textRow ? (textRow.length === 1 ? (meta.cols === 1 ? 1 : meta.cols === 2 ? 2 : 3) : textRow.length === 2 ? 2 : 3) : 0;
+  if (cols !== 3) x.cols = cols;
+  if (textRow) {
+    const ps = (tc: Element) => kids(tc, 'p');
+    if (textRow.length === 1 && cols !== 1) hfChunks(c, ps(textRow[0])[0] ?? textRow[0], imgs).forEach((h, i) => { const k = Math.min(i, 2); slots[k] += noInk(h); });
+    else if (textRow.length === 1) slots[1] = html(ps(textRow[0]));
+    else textRow.forEach((tc, i) => { const k = i === 0 ? 0 : i === textRow.length - 1 ? 2 : 1; slots[k] += html(ps(tc)); });
+  }
+  if (nest) {
+    const nb = kid(kid(nest, 'tblPr'), 'tblBorders'), b0 = kid(nb, 'top') ?? kid(nb, 'insideH'), v = at(b0, 'val') ?? 'single', none = v === 'nil' || v === 'none';
+    const grid = kids(kid(nest, 'tblGrid'), 'gridCol').map((g) => atn(g, 'w') ?? 0), trs = kids(nest, 'tr').map((r) => kids(r, 'tc')), nc = Math.max(1, ...trs.map((r) => r.length));
+    const on = (e: Element | null) => !!e && !['nil', 'none'].includes(at(e, 'val') ?? '');
+    let dg: Element | null = null;
+    const cells = trs.map((r) => Array.from({ length: nc }, (_v, i): HfCell => {
+      const tc = r[i]; if (!tc) return { t: '' };
+      const tp = kid(tc, 'tcPr'), tb = kid(tp, 'tcBorders'), d1 = kid(tb, 'tl2br'), d2 = kid(tb, 'tr2bl'), d = (on(d1) ? 1 : 0) + (on(d2) ? 2 : 0), f = col(at(kid(tp, 'shd'), 'fill')), jc = at(kid(kid(kids(tc, 'p')[0] ?? null, 'pPr'), 'jc'), 'val');
+      if (d) dg ??= on(d1) ? d1 : d2;
+      return { t: html(kids(tc, 'p')), ...(f ? { f } : {}), ...(d ? { d } : {}), ...(jc === 'center' ? { a: 'c' as const } : jc === 'right' || jc === 'end' ? { a: 'r' as const } : {}) };
+    }));
+    const from = none ? dg : b0;
+    if (cells.length) x.tb = { t: cells, ws: Array.from({ length: nc }, (_v, i) => grid[i] || 1), ln: { s: none ? 'none' : styleOfVal(v), w: from ? (atn(from, 'sz') ?? 6) / 8 : 0.75, c: (from && col(at(from, 'color'))) || '#000000' } };
+  }
+  return { slots, x };
+}
+function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<string, string>, page?: HfPage): { slots: Slots; st: HF['hs']; pn?: PnFrame; x?: HfDeco } {
   const slots: Slots = ['', '', ''];
   if (!xml) return { slots, st: 'plain' };
   const d = parseXml(xml);
@@ -2080,12 +2128,25 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
   };
   const hl = (css: string, h: string) => `<div class="hl"${css ? ` style="${css}"` : ''}>${h || '<br>'}</div>`;
   const all = flat(Array.from(d.documentElement.children));
+  // hình vẽ đơn (đường kẻ, khung, nét bút…) neo theo trang: hiện và sửa được như hình vẽ của P.Office. Hộp chữ, nhóm hình, ảnh: như cũ
+  const sh: HfShape[] = [];
+  if (page) {
+    const p1 = all.find((e) => e.localName === 'p');
+    for (const dr of Array.from(d.getElementsByTagNameNS('*', 'drawing'))) {
+      if (!dr.getElementsByTagNameNS('*', 'wsp').length || dr.parentElement?.closest('Fallback') || dr.getElementsByTagNameNS('*', 'txbxContent').length) continue;
+      const r = readDml(dr, shapeCtx(c)), s = r && shapeFrom(r, dr, page, isHeader, !!p1?.contains(dr)); if (!s) continue;
+      sh.push(s); dr.setAttribute('data-hfs', '1');
+    }
+  }
   const isPnPara = (p: Element) => (!!kid(kid(p, 'pPr'), 'framePr') && hasPageField(p)) || (!!p.getElementsByTagNameNS('*', 'txbxContent')[0] && !!p.getElementsByTagNameNS('*', 'anchor')[0]);
+  const dt = all.find((e) => e.localName === 'tbl' && isDesign(e)), design = dt ? hfDesignRead(c, dt, isHeader, imgs) : null;
+  if (design) all.splice(0, all.length, ...all.filter((e) => e.localName === 'p' && isPnPara(e))); // bảng khung đã đọc trọn, chỉ còn khung số trang ở vị trí tùy chỉnh
   const scan = (pp: Element) => { const m = pMetric(pp); const seen: number[] = []; const ch = hfChunks(c, pp, undefined, { psz: m.psz, seen, emit: false }); const has = ch.some(Boolean) || !!pp.getElementsByTagNameNS('*', 'drawing')[0] || !!pp.getElementsByTagNameNS('*', 'pict')[0]; return { has, plain: m.before <= 0 && m.after <= 0 && m.rule === 'auto' && m.line === 240 && seen.every((x) => x === baseHp) && m.mark <= baseHp && !m.fl && !m.l && !m.r }; };
   const topPs = all.filter((e) => e.localName === 'p' && !isPnPara(e)).map(scan);
   const cellPs = all.filter((e) => e.localName === 'tbl').flatMap((t) => Array.from(t.getElementsByTagNameNS('*', 'p'))).map(scan).filter((x) => x.has);
   const anyText = topPs.some((x) => x.has) || cellPs.length > 0;
   const own = Array.from(d.getElementsByTagNameNS('*', 'p')).some((e) => at(e, 'rsidR') === '00B0FF1C'); // do P.Office dựng (docx-write HF_OWN_RSID)
+  if (own || dt) c.hfOwn = true; else if (anyText) c.hfForeign = true;
   const block = !own && !!baseHp && (anyText ? topPs.some((x) => !x.has || !x.plain) || cellPs.some((x) => !x.plain) : topPs.length >= 2);
   // chế độ dòng riêng: gom theo thứ tự, cuối cùng mới ghép vào ô (đoạn chỉ có chữ ở một ô vẫn giữ hàng ở các ô đang dùng khác)
   const seq: ({ row: (string | null)[]; css: string; ind: string; tb: string } | { slot: number; html: string; css: string })[] = [];
@@ -2198,7 +2259,9 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
       else slots[x.slot] += hl(x.css, x.html);
     }
   }
-  return { slots, st: slots.some(Boolean) ? st : 'plain', pn, ...(slots.some(Boolean) && deco ? { x: deco } : {}) };
+  if (design) { if (sh.length) design.x.sh = sh; return { slots: design.slots, st: stOf(design.x), pn, x: design.x }; }
+  const x0: HfDeco = { ...(slots.some(Boolean) ? deco : undefined), ...(sh.length ? { sh } : {}) };
+  return { slots, st: slots.some(Boolean) ? st : 'plain', pn, ...(Object.keys(x0).length ? { x: x0 } : {}) };
 }
 /** Khung số trang (trang lẻ, trang chẵn) → vị trí tùy chỉnh của P.Office */
 function pnPosFrom(odd: PnFrame, even: PnFrame | undefined, pw: number, ph: number): PnPos {
@@ -2401,6 +2464,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   type PartRd = { slots: Slots; st: HF['hs']; pn?: PnFrame; x?: HfDeco };
   const EMPTY: PartRd = { slots: ['', '', ''], st: 'plain' };
   const partCache = new Map<string, PartRd>();
+  const hfPage: HfPage = (() => { const [w, h] = pageSize(setup), K = 96 / 25.4, m = setup.m; return { w: w * K, h: h * K, ml: m.l * K, mr: m.r * K, mt: m.t * K, mb: m.b * K, hd: setup.hdrDist * K }; })();
   let watermark: Watermark | null = null; // hình mờ nằm trong đầu trang, tách khỏi nội dung đầu trang
   const relTo = new Map(rels.map((r) => [r.id, r.target] as const).reverse()); // tài liệu trộn thư có hàng nghìn section: tra theo bảng
   const readRef = async (ref: Element, isHeader: boolean): Promise<PartRd> => {
@@ -2411,7 +2475,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     if (!partCache.has(key)) {
       let x = await text(partPath);
       if (isHeader && x) { const im = await imgsOfPart(zip, partPath); const w = readWatermark(x, (id) => im.get(id)); if (w) { watermark ??= w; x = stripWatermark(x); } }
-      partCache.set(key, hfRead(c, x, isHeader, await hfImages(c, partPath)));
+      partCache.set(key, hfRead(c, x, isHeader, await hfImages(c, partPath), hfPage));
     }
     return partCache.get(key)!;
   };
@@ -2445,7 +2509,8 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
       for (const part of ['hdr', 'ftr'] as const) {
         for (let k = 0; k < 3; k++) link[part][k] = VARIANTS.every((v) => eff[v][part][k] === pv[v][part][k]);
         const stKey = part === 'hdr' ? 'hs' : 'fs';
-        if (link[part].every(Boolean) && VARIANTS.some((v) => eff[v][stKey] !== pv[v][stKey])) link[part] = [false, false, false];
+        const xKey = part === 'hdr' ? 'hx' : 'fx'; // cùng chữ nhưng khác đường kẻ, dải màu, hình vẽ thì là phần riêng
+        if (link[part].every(Boolean) && VARIANTS.some((v) => eff[v][stKey] !== pv[v][stKey] || JSON.stringify(eff[v][xKey]) !== JSON.stringify(pv[v][xKey]))) link[part] = [false, false, false];
       }
     }
     const pnEl = kid(sp, 'pgNumType');
@@ -2500,7 +2565,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     ...((p) => ({ protect: p.mode, protectOrig: p.xml }))(readProtect(settingsXml)), html, setup, hf, comments, footnotes: c.fnOrder, numFmts: Array.from(c.numFmts.values()), track, title, headNum: c.headNum ?? null, compat: c.compat ?? 0, wcOff: chain(c, defaultParaStyle(c)).reduce((v, s) => { const wc = kid(s.pPr, 'widowControl'); return wc ? onOff(wc) === false : v; }, false), fe: !!c.fe, defTab: c.defTab ?? 720, styles: [...builtinStylesOf(c), ...userStylesOf(c, html)],
     fileStyles: Object.fromEntries(Array.from(c.styles.values(), (s) => [s.id, s.name ?? s.id])),
     keep: bytes, src: c.ox ? { bytes, html, headNum: c.headNum ?? null, headNumId: c.headNumId } : undefined, objs: c.objs, hfOrig: JSON.parse(JSON.stringify(hf)), hfRefs, hfSig0: sigs[nS - 1], lastSect: sect ? ser(sect) : undefined, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...c.fnOrder], cmtOrig: JSON.parse(JSON.stringify(comments)),
-    unsupported, defaults: c.normal, hasCover: !!cov, ...(cov ? { cover, coverBorder: readPgBorders(kid(cov.sect, 'pgBorders')) } : {}),
+    unsupported, defaults: { ...c.normal, ...(c.hfOwn && !c.hfForeign ? { hfSize: chain(c, 'Header').map((s) => atn(kid(s.rPr, 'sz'), 'val')).filter(Boolean).map((v) => v! / 2).pop() } : {}) }, hasCover: !!cov, ...(cov ? { cover, coverBorder: readPgBorders(kid(cov.sect, 'pgBorders')) } : {}),
     watermark: watermark as Watermark | null, wmOrig: watermark as Watermark | null, pageColor,
     ...(themeXml ? { accents: accentsOf(c.dc!.theme.colors), accentsOrig: accentsOf(c.dc!.theme.colors) } : {}),
     pageBorder, pageBorderOrig: pageBorder ? JSON.parse(JSON.stringify(pageBorder)) : null,
