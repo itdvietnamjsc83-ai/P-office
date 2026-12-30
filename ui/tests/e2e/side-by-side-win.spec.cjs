@@ -27,7 +27,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await p2.bringToFront(); await view(p2); await p3.bringToFront(); await view(p3); expect.ok((await lit(p1)) && (await lit(p2)) && (await lit(p3)), 'nút sáng ở cả ba cửa sổ');
 
   step('Cuộn một cửa sổ: các cửa sổ kia cuộn cùng lượng; tắt Cuộn đồng bộ có hiệu lực ở mọi cửa sổ');
-  const W = `${A} .writer-scroll`, S = `${A} .sheet-scroll:not(.pane)`; const top = (p, s) => p.$eval(s, (e) => e.scrollTop); await p1.waitForTimeout(500);
+  const W = `${A} .writer-scroll`, S = `${A} .sheet-scroll:not(.idle)`; const top = (p, s) => p.$eval(s, (e) => e.scrollTop); await p1.waitForTimeout(500);
   await p1.bringToFront(); await p1.$eval(W, (e) => { e.scrollTop += 400; }); await p1.waitForTimeout(400); expect.equal(await top(p2, W), 400); expect.equal(await top(p3, S), 400);
   await p2.bringToFront(); await p2.$eval(W, (e) => { e.scrollTop -= 150; }); await p2.waitForTimeout(400); expect.equal(await top(p1, W), 250); expect.equal(await top(p2, W), 250);
   await p2.click(btn('Cuộn đồng bộ')); await p2.$eval(W, (e) => { e.scrollTop += 100; }); await p2.waitForTimeout(300); expect.equal(await top(p1, W), 250); await p1.bringToFront(); await p1.$eval(W, (e) => { e.scrollTop += 50; }); await p1.waitForTimeout(300); expect.equal(await top(p2, W), 350);

@@ -26,7 +26,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.screenshot({ path: join(out, 'sbs-sheet.png') });
 
   step('Cuộn đồng bộ hai chiều; tắt thì cuộn riêng; bật lại cuộn cùng lượng');
-  const L = '.doc-host.sbs-l .sheet-scroll:not(.pane)', R = '.doc-host.sbs-r .sheet-scroll:not(.pane)';
+  const L = '.doc-host.sbs-l .sheet-scroll:not(.idle)', R = '.doc-host.sbs-r .sheet-scroll:not(.idle)';
   const top = (s) => page.$eval(s, (e) => [e.scrollTop, e.scrollLeft]); const by = async (s, y, x = 0) => { await page.$eval(s, (e, [y, x]) => { e.scrollTop += y; e.scrollLeft += x; }, [y, x]); await page.waitForTimeout(250); };
   await page.waitForTimeout(300);
   await by(L, 300, 120); expect.deepEqual(await top(R), await top(L)); expect.ok((await top(L))[0] >= 290);

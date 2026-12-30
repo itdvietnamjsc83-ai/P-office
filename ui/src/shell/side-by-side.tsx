@@ -116,7 +116,7 @@ function unplace() {
 }
 
 /* ---------- cuộn đồng bộ ---------- */
-const MAIN = '.writer-scroll, .sheet-scroll:not(.pane)';
+const MAIN = '.writer-scroll, .sheet-scroll:not(.idle)';
 /** Vùng cuộn chính của các tài liệu đang hiện trong cửa sổ này (Slide không cuộn trang chiếu nên không tham gia) */
 const mains = () => Array.from(document.querySelectorAll<HTMLElement>('.doc-host.act, .doc-host.vis')).map((h) => h.querySelector<HTMLElement>(MAIN)).filter((x): x is HTMLElement => !!x);
 const kind = (e: HTMLElement) => (e.classList.contains('sheet-scroll') ? 'sheet' : 'writer');
@@ -259,7 +259,8 @@ export function useSideBySide(h: SbsHost) {
     };
     document.addEventListener('scroll', on, true);
     return () => { cancelAnimationFrame(raf); document.removeEventListener('scroll', on, true); };
-  }, [pairOn, group, h.active]); // eslint-disable-line react-hooks/exhaustive-deps
+    // không phụ thuộc tài liệu đang làm: chạm sang vùng kia rồi vuốt ngay mà đặt lại từ đầu thì đoạn vuốt đầu bị bỏ, hai vùng lệch nhau
+  }, [pairOn, pair?.l, pair?.r, group]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const retile = (d: SbsDir) => { const g = gr.current; if (!g) return; const n = { ...g, dir: d }; gr.current = n; setGroup(n); void area4().catch(screenArea).then((area) => { send({ t: 'tile', id: n.id, dir: d, area }); place(n, area, true); }); };
   const on = pairOn || !!group;

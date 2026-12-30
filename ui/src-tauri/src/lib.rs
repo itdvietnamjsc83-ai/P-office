@@ -54,12 +54,14 @@ type NativeSlot = (native_print::NativeJob, Option<tokio::sync::oneshot::Sender<
 #[derive(Default)]
 struct NativeJobs(Mutex<HashMap<String, NativeSlot>>);
 
+#[cfg(desktop)]
 /// Vị trí, cỡ của cửa sổ trước khi xếp cạnh nhau (Xem song song) để thoát thì trả lại.
 struct Placed {
     pos: tauri::PhysicalPosition<i32>,
     size: tauri::PhysicalSize<u32>,
     maximized: bool,
 }
+#[cfg(desktop)]
 #[derive(Default)]
 struct Tiled(Mutex<HashMap<String, Placed>>);
 
@@ -268,6 +270,7 @@ async fn open_window(app: AppHandle, hash: String, title: Option<String>, width:
         .map_err(|e| e.to_string())
 }
 
+#[cfg(desktop)]
 /// Xem song song: vùng trống (trừ thanh tác vụ) của màn hình đang có cửa sổ gọi, đơn vị điểm ảnh thật.
 #[tauri::command]
 async fn tile_area(window: WebviewWindow) -> Result<[i32; 4], String> {
@@ -280,6 +283,7 @@ async fn tile_area(window: WebviewWindow) -> Result<[i32; 4], String> {
     Ok([a.position.x, a.position.y, a.size.width as i32, a.size.height as i32])
 }
 
+#[cfg(desktop)]
 /// Xem song song: cửa sổ gọi tự dời vào ô của mình. Mỗi cửa sổ tự làm vì trên Windows, bấm đúp hai tệp là hai tiến trình
 /// riêng, tiến trình này không dời được cửa sổ của tiến trình kia. `lead`: cửa sổ người dùng đang bấm, giữ bàn phím.
 #[tauri::command]
@@ -327,6 +331,7 @@ async fn place_window(window: WebviewWindow, st: tauri::State<'_, Tiled>, x: i32
     Ok(())
 }
 
+#[cfg(desktop)]
 /// Thoát Xem song song: cửa sổ gọi trở về vị trí, cỡ trước khi xếp.
 #[tauri::command]
 async fn unplace_window(window: WebviewWindow, st: tauri::State<'_, Tiled>) -> Result<(), String> {

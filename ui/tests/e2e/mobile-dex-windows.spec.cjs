@@ -10,6 +10,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
       openWindow: (hash, title, w, h) => { window.__log.push([hash, title]); return !!window.open(location.pathname + location.search + '#' + hash, '_blank', `popup=yes,width=${w},height=${h}`); },
       closeWindow: () => { window.__log.push('close'); if (!first) window.close(); }, focusWindow: () => window.__log.push('focus'), windowTitle: (t) => { window.__title = t; },
       // hai cửa sổ cạnh nhau trên màn hình 2 điểm ảnh cho mỗi điểm CSS
+      tileArea: () => '0,40,2720,1500', placeWindow: (x, y, w, h) => { window.__log.push(['place', x, y, w, h]); window.__b = [x, y, w, h].join(); }, unplaceWindow: () => { window.__log.push('unplace'); }, windowBounds: () => window.__b || '',
       windowPos: () => (first ? `0,0,${innerWidth * 2}` : `4000,100,${innerWidth * 2}`),
     };
   });
@@ -50,6 +51,20 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   await s2.locator(H + '.namebox').fill('B30'); await s2.keyboard.press('Enter'); await s2.keyboard.type('987654'); await s2.keyboard.press('Enter');
   await p.locator(H + '.namebox').fill('B30'); await p.keyboard.press('Enter');
   await p.waitForFunction((H) => /987\.?654/.test(document.querySelector(H + '.cells').textContent), H); await s2.close();
+
+  step('Chia màn hình với cửa sổ khác: hai cửa sổ thật tự xếp trái phải rồi trên dưới, cuộn cùng nhau, tắt thì về chỗ cũ');
+  const D = '.dlg[aria-label="Chia màn hình"]', view = (q) => q.click(H + '.tabs button:text-is("Xem")'), rb = (q, l) => q.locator(H + '.ribbon button', { hasText: new RegExp('^' + l + '$') }).first().click();
+  await p.click('.doc-tab.home'); const k2 = await two(() => p.click('.dt-tools button[title="Cửa sổ mới"]')); await k2.click('.launch-sheet'); await k2.waitForSelector(H + '.cells'); await k2.waitForTimeout(400);
+  await p.click('.launch-sheet'); await p.waitForSelector(H + '.cells'); await p.waitForTimeout(400); const placed = (q) => q.evaluate(() => window.__log.filter((x) => x[0] === 'place').map((x) => x.slice(1).join()));
+  await p.evaluate(() => { localStorage.setItem('poffice.splitDir', 'side'); }); await view(p); await rb(p, 'Xem song song'); const wd = p.locator(`${D} section[aria-label^="Cửa sổ "] .sbs-doc`).first(); await wd.waitFor();
+  await p.locator(`${D} .sbs-kind`, { hasText: 'Chia dọc' }).click(); await wd.click(); await p.click(`${D} .btn.primary`); await p.waitForTimeout(700);
+  expect.deepEqual([await placed(p), await placed(k2)], [['0,40,1360,1500'], ['1360,40,1360,1500']]);
+  const SC = H + '.sheet-scroll', st = (q) => q.$eval(SC, (e) => e.scrollTop); await p.waitForTimeout(400); await p.$eval(SC, (e) => { e.scrollTop += 300; }); await p.waitForTimeout(400); expect.equal(await st(k2), 300);
+  await k2.$eval(SC, (e) => { e.scrollTop -= 100; }); await k2.waitForTimeout(400); expect.equal(await st(p), 200);
+  await rb(p, 'Đặt lại vị trí cửa sổ'); await p.waitForTimeout(700); expect.equal((await placed(p)).length, 2);
+  await view(k2); await rb(k2, 'Xem song song'); await k2.waitForTimeout(300); for (const q of [p, k2]) expect.ok((await q.evaluate(() => window.__log)).includes('unplace'), 'về chỗ cũ');
+  await rb(p, 'Xem song song'); await wd.waitFor(); await p.locator(`${D} .sbs-kind`, { hasText: 'Chia ngang' }).click(); await wd.click(); await p.click(`${D} .btn.primary`); await p.waitForTimeout(700);
+  expect.deepEqual([(await placed(p)).pop(), (await placed(k2)).pop()], ['0,40,2720,750', '0,790,2720,750']); await k2.close(); await p.waitForTimeout(400);
 
   step('chọn Mỗi tệp một cửa sổ riêng: tệp mới mở thành cửa sổ');
   await p.click('.doc-add'); await p.click('.pop-menu .pm-item:has-text("Mỗi tệp một cửa sổ riêng")'); await p.click('.doc-add');

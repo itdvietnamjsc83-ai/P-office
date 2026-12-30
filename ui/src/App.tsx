@@ -323,7 +323,7 @@ export default function App() {
     const go = () => {
       const now = document.activeElement; if (now && now !== document.body && !now.closest('.doc-tabs, .center')) return;
       const host = document.querySelector<HTMLElement>(`.doc-host[data-doc="${active}"]`), p = place.current.get(String(active));
-      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid[tabindex="0"]');
+      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.idle) .grid[tabindex="0"]');
       // sổ vừa mở (tệp, tab, cửa sổ mới) chưa dựng xong lưới: chờ, để phím mũi tên, Ctrl+V dùng được ngay không phải bấm vào ô trước
       if (!el && isSheet && n++ < 100) { id = window.setTimeout(go, 100); return; }
       if (!el) { (now as HTMLElement | null)?.blur?.(); return; }
