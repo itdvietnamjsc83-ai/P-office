@@ -12,6 +12,14 @@ import { closeAudience, openAudience, showLink, syncAudience, type ShowKey, type
 type Tool = 'none' | 'pen' | 'hl' | 'laser' | 'eraser';
 const PEN_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#facc15', '#000000', '#ffffff'];
 
+/** chia màn hình người thuyết trình: bề rộng, bề cao dành cho trang đang chiếu và trang tiếp theo (px) */
+function pvFrame(w: number, h: number) {
+  const tight = w < 700 || h < 500, pad = tight ? 10 : 20, gap = tight ? 12 : 20, stack = w / h < 1.25, chrome = tight ? 84 : 100; // hàng đồng hồ và hàng nút
+  const mainW = stack ? w - 2 * pad : w * 0.6, row = stack && w >= 600;
+  const sideW = stack ? (row ? (w - 2 * pad - gap) * 0.42 : (w - 2 * pad) * 0.5) : w - 2 * pad - gap - mainW;
+  return { stack, row, tight, mainW, mainH: stack ? h * 0.5 : h - chrome - 2 * pad, sideW, nextH: stack ? h * 0.3 : h * 0.4 };
+}
+
 export function SlideShow({ slides, deck, start, presenter: presenter0, setup, onExit, audience }: {
   slides: SlideT[]; deck: Deck; start: number; presenter: boolean; setup: ShowSetup;
   onExit: (i: number, ink: Record<string, Stroke[]> | null) => void;
@@ -205,7 +213,12 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   useEffect(() => { if (!presenter) return; const t = setInterval(() => setClock(new Date()), 15000); return () => clearInterval(t); }, [presenter]);
 
   const SW = sizeOf(deck).w, SH = sizeOf(deck).h;
-  const scale = presenter ? Math.min((w * 0.6) / SW, (h - 140) / SH) : setup.mode === 'window' ? Math.min((w * 0.8) / SW, (h * 0.8) / SH) : Math.min(w / SW, h / SH);
+  /* Chế độ người thuyết trình vừa mọi cỡ cửa sổ (góp ý 30/12/2026: màn trong máy gập mất nửa phải của trang tiếp theo và ghi chú).
+     Rộng hơn cao rõ rệt: trang đang chiếu bên trái, trang tiếp theo và ghi chú bên phải. Còn lại (điện thoại dựng dọc, màn trong máy gập):
+     trang đang chiếu ở trên, phần dưới là trang tiếp theo và ghi chú, xếp cạnh nhau khi đủ rộng. Trang tiếp theo co theo cột, không cố định */
+  const pvIn = presenter ? pvFrame(w, h) : null, pvStack = !!pvIn?.stack;
+  const pvNext = pvIn ? Math.min(0.32, pvIn.sideW / SW, pvIn.nextH / SH) : 0.32;
+  const scale = pvIn ? Math.max(0.1, Math.min(pvIn.mainW / SW, pvIn.mainH / SH)) : setup.mode === 'window' ? Math.min((w * 0.8) / SW, (h * 0.8) / SH) : Math.min(w / SW, h / SH);
   const mm = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
   const tr = cur.s.transition;
   const trName = { 'Mờ dần': 'tr-fade', 'Đẩy': 'tr-push-' + tr.dir, 'Quét': 'tr-wipe-' + tr.dir, 'Tách': 'tr-split', 'Che': 'tr-cover-' + tr.dir, 'Hiện ra': 'tr-reveal', 'Thu phóng': 'tr-zoom' }[tr.type];
@@ -308,19 +321,20 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   return (
     <div className={'show' + (presenter ? ' presenter' : '') + (setup.mode === 'window' && !presenter ? ' windowed' : '')} onClick={() => setMenu('')} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       {presenter ? (
-        <div className="pv">
+        <div className={'pv' + (pvStack ? ' stack' : '') + (pvIn!.row ? ' row' : '') + (pvIn!.tight ? ' tight' : '')}>
           <div className="pv-main">
             <div className="pv-top"><Timer size={14} /> {mm} · Trang {cur.i + 1}/{slides.length} · Hiệu ứng {played}/{tl.groups}<span className="sp" />{dual && <span className="pv-dual" title="Khán giả đang xem trang chiếu trên màn hình thứ hai">Màn hình khán giả: đang chiếu</span>}<span className="pv-clock">{clock.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div>
             <div className="pv-stage">{main}{screen && <div className={'pv-screen ' + screen} style={{ width: SW * scale, height: SH * scale }} onClick={(e) => { e.stopPropagation(); setScreen(''); }}>{screen === 'black' ? 'Khán giả đang thấy màn hình đen' : 'Khán giả đang thấy màn hình trắng'} · bấm để hiện lại</div>}</div>
             {toolbar}
           </div>
           <div className="pv-side">
-            <div className="muted">Tiếp theo</div>
-            {played < tl.groups ? <div className="pv-end">Còn {tl.groups - played} hiệu ứng trên trang này</div> : nextSlide ? <SlideView s={nextSlide.s} deck={deck} scale={0.32} num={nextSlide.i + 1} /> : <div className="pv-end">Kết thúc trình chiếu</div>}
+            <div className="pv-next"><div className="muted">Tiếp theo</div>
+            {played < tl.groups ? <div className="pv-end" style={{ width: SW * pvNext, height: SH * pvNext }}>Còn {tl.groups - played} hiệu ứng trên trang này</div> : nextSlide ? <SlideView s={nextSlide.s} deck={deck} scale={pvNext} num={nextSlide.i + 1} /> : <div className="pv-end" style={{ width: SW * pvNext, height: SH * pvNext }}>Kết thúc trình chiếu</div>}</div>
+            <div className="pv-note">
             <div className="pv-nh"><span className="muted">Ghi chú</span><span className="sp" />
               <button title="Phóng to chữ ghi chú" onClick={(e) => { e.stopPropagation(); const v = Math.min(48, notesFs + 2); setNotesFs(v); localStorage.setItem('poffice.pvNotesFs', String(v)); }}>A<sup>+</sup></button>
               <button title="Thu nhỏ chữ ghi chú" onClick={(e) => { e.stopPropagation(); const v = Math.max(12, notesFs - 2); setNotesFs(v); localStorage.setItem('poffice.pvNotesFs', String(v)); }}>A<sup>−</sup></button></div>
-            <div className="pv-notes" style={{ fontSize: notesFs }}>{raw(cur.s.notes) || '(Không có ghi chú)'}</div>
+            <div className="pv-notes" style={{ fontSize: notesFs }}>{raw(cur.s.notes) || '(Không có ghi chú)'}</div></div>
           </div>
         </div>
       ) : (

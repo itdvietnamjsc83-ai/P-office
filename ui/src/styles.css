@@ -576,20 +576,30 @@ html[data-ff='tablet'] .notes-split { height: 14px; } /* đủ lớn để kéo 
 @keyframes push { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .show.presenter { background: #111827; color: #e5e7eb; }
-.pv { flex: 1; display: flex; gap: 20px; padding: 20px; }
-.pv-main { display: flex; flex-direction: column; gap: 10px; }
-.pv-top { display: flex; gap: 6px; align-items: center; font-size: 16px; }
+.pv { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; }
+.pv.tight { gap: 12px; padding: 10px; }
+.pv.stack { flex-direction: column; }
+.show.presenter .muted { color: #cbd5e1; }
+.pv-next, .pv-note { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.pv-next { flex: none; }
+.pv-note { flex: 1; }
+.pv.row .pv-side { flex-direction: row; gap: 20px; }
+.pv.stack .pv-stage { align-self: center; }
+.pv-main { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pv.tight .pv-main, .pv.tight .pv-side, .pv.tight .pv-next, .pv.tight .pv-note { gap: 6px; }
+.pv-top { display: flex; gap: 6px; align-items: center; font-size: 16px; white-space: nowrap; }
+.pv.tight .pv-top { font-size: 14px; }
 .pv-ctl { display: flex; gap: 8px; }
 .pv-ctl button { background: #1f2937; border-radius: 6px; padding: 6px 12px; }
-.pv-side { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.pv-side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .pv-top .sp, .pv-nh .sp { flex: 1; }
 .pv-clock { font-variant-numeric: tabular-nums; }
 .pv-dual { font-size: 12px; color: #86efac; margin-right: 12px; }
 .pv-nh { display: flex; align-items: center; gap: 6px; }
 .pv-nh button { background: #1f2937; border-radius: 6px; padding: 2px 10px; color: inherit; font-size: 15px; }
 .audience-wait { background: #000; }
-.pv-notes { overflow: auto; background: #1f2937; border-radius: 8px; padding: 12px; font-size: 18px; line-height: 1.5; flex: 1; white-space: pre-wrap; }
-.pv-end { height: 172px; display: grid; place-items: center; border: 1px dashed #475569; }
+.pv-notes { overflow: auto; background: #1f2937; border-radius: 8px; padding: 12px; font-size: 18px; line-height: 1.5; flex: 1; min-height: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-end { box-sizing: border-box; text-align: center; padding: 4px; display: grid; place-items: center; border: 1px dashed #475569; }
 
 /* ===== Trang Tệp ===== */
 .backstage { position: fixed; inset: 0; z-index: 40; display: flex; background: var(--panel); }
@@ -1356,7 +1366,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .laser { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: radial-gradient(circle, #ff4d4d 0 35%, rgba(255, 0, 0, 0.35) 60%, transparent 70%); pointer-events: none; }
 .show-tools { position: fixed; left: 18px; bottom: 18px; display: flex; gap: 4px; opacity: 0.25; transition: opacity 0.2s; z-index: 3; }
 .show-tools:hover { opacity: 1; }
-.show-tools.pv-tools { position: static; opacity: 1; }
+.show-tools.pv-tools { position: relative; left: auto; bottom: auto; opacity: 1; }
+.pv.tight .st-wrap { position: static; }
 .show-tools button { width: 32px; height: 32px; border-radius: 50%; background: rgba(30, 41, 59, 0.85); color: #fff; display: grid; place-items: center; }
 .show-tools button.on { background: #9D174D; }
 .st-wrap { position: relative; }
