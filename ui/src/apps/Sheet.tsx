@@ -110,7 +110,10 @@ import { BORDER_DASH, borderCss, cellBgImage, innerTextCss, textDeco } from './s
 import { catOf, DATE_TYPES } from './sheet/numcats';
 import { editText, parseEntry } from './sheet/entry';
 import { breakIn, breaksOn, HEAD_H, HEAD_W, layoutPages, pageHtml, parseTitleCols, parseTitleRows, printK, printRanges, sheetPrintPages } from './sheet/print';
-import { cellWidthNeed, cellHeightNeed, setFitFont, textWidth, fitNumber } from './sheet/fit';
+import { cellWidthNeed, cellHeightNeed, famOf, setFitFont, textWidth, fitNumber, lineBox, wrapBreaks } from './sheet/fit';
+import { fsAdjust } from '../shell/min-font';
+import { CELL_IN } from './sheet/spill';
+import { wrapLike } from './sheet/print';
 import { canSpill, spillOf } from './sheet/spill';
 import type { PrintOpts } from '../shell/print-opts';
 import { PrintPreview } from '../shell/PrintPreview';
@@ -543,9 +546,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const m = realH.current.m, top = el.scrollTop / (zoom / 100); let d = 0, n = 0;
     for (const tr of t.tBodies[0].rows) {
       const k = tr.dataset.r; if (k === undefined) continue;
-      const r = +k, was = m.get(r) ?? rowH(r), h = tr.offsetHeight;
-      if (Math.abs(h - was) < 1) continue;
-      n++; if (Math.abs(h - rowH(r)) < 1) m.delete(r); else m.set(r, h);
+      const r = +k, was = m.get(r) ?? rowH(r), h = zoom === 100 ? tr.offsetHeight : tr.getBoundingClientRect().height / (zoom / 100); // phóng khác 100 %: hàng cao theo điểm ảnh màn hình, phần lẻ cộng dồn qua nhiều hàng làm khung vùng in lệch (S79)
+      if (Math.abs(h - was) < (zoom === 100 ? 1 : 0.05)) continue;
+      n++; if (Math.abs(h - rowH(r)) < (zoom === 100 ? 1 : 0.05)) m.delete(r); else m.set(r, h);
       if (r >= fr.r && tr.offsetTop + h <= top) d += h - was;
     }
     if (d && lastScroll.current.top > 0) el.scrollTop += d * (zoom / 100);
@@ -2417,6 +2420,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       let grow = false; for (let c = m.c0; c <= Math.min(m.c1, m.c0 + 60) && !grow; c++) { const s = sheet.cells[addr(r, c)]?.s; grow = !!(s?.wrap || s?.rot || s?.align === 'justify' || s?.align === 'dist'); }
       if (!grow) continue;
       const tr = tableRef.current?.querySelector(`tr[data-r="${r}"]`);
+      // đang phóng khác 100 %: chiều cao trên màn hình tròn theo điểm ảnh của mức phóng, ghi vào tệp thì hàng đổi thật → tính theo số dòng ở 100 %
+      if (z !== 1) { let h = rowH(r); for (let c = 0; c < COLS && c < 400; c++) { const a = addr(r, c), q = sheet.cells[a], mg = mergeOf(r, c); if (!q?.v || (mg && (mg.r0 !== r || mg.c0 !== c || mg.r1 !== r))) continue; const d = show(active, a, q.s?.fmt); if (d.text) h = Math.max(h, q.s?.rot ? 0 : Math.ceil(zCount(q.s, d, c, mg) * lineBox(q.s, dfont) + 1)); } out.set(r, h); continue; }
       out.set(r, tr ? Math.max(rowH(r), Math.round(tr.getBoundingClientRect().height / z)) : rowH(r));
     }
     return out;
@@ -3151,8 +3156,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /* chia trang in theo thiết lập trang thật (sheet/print.ts) */
   const curPages = useMemo(() => layoutPages(sheet, hiddenRows), [sheet, hiddenRows]);
   /* dạng xem Bố cục trang: mỗi trang vẽ đúng như khi in (độ rộng cột, định dạng, gộp ô, tỉ lệ) – chỉ tính khi đang ở dạng xem này */
-  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : lazyPages(curPages.pages.length, (k) => pageHtml({ book: bookApi, si: active, sd: sheet, pg: curPages.pages[k], pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true }))),
-    [view, curPages, bookApi, sheet, active, hiddenRows, displayName]);
+  const zx = view === 'layout' && zoom < 100 ? zoom / 100 : 1; // dạng xem Bố cục trang thu nhỏ bằng zoom: chữ phải thu cùng (xem shell/min-font.ts)
+  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : lazyPages(curPages.pages.length, (k) => pageHtml({ book: bookApi, si: active, sd: sheet, pg: curPages.pages[k], pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true, zx: zx }))),
+    [view, curPages, bookApi, sheet, active, hiddenRows, displayName, zx]);
   const curPct = Math.round(curSc.kind === 'pct' ? curSc.pct : curPages.scale * 100);
 
   /* ---------- Bảng (Định dạng như bảng) như Excel: nhiều bảng mỗi trang, kiểu bảng là lớp hiển thị (sheet/table-style.ts) ---------- */
@@ -5059,11 +5065,34 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** mọi hàng của ô (ô gộp: các hàng nó chiếm) đều đã có chiều cao → chữ thừa bị cắt, hàng đứng yên như Excel */
   const fixedH = (r: number, mg: Rect | null | undefined) => { for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k) && !sheet.rowH?.[k]) return false; return true; };
   const spanH = (r: number, mg: Rect | null | undefined) => { let h = 0; for (let k = r; k <= (mg ? mg.r1 : r); k++) if (!hiddenRows.has(k)) h += rowH(k); return h; };
-  const cellText = (s: Style | undefined, d: { text: string; star?: number }, w: number): React.ReactNode => {
-    let t: React.ReactNode = raw(d.text);
+  /* Phóng khác 100 %: trình duyệt làm tròn cỡ chữ và dòng theo mức phóng nên chữ rộng hẹp khác đi, từ cuối dòng nhảy lên xuống, hàng cao thêm.
+     Lưới giữ đúng chỗ xuống dòng và chiều cao dòng của mức 100 % (cũng là của bản in): chỉ xem thì trang tính không được đổi (S79) */
+  const zLine = (s: Style | undefined, size?: number, n = 1): CSSProperties | null => {
+    if (zoom === 100) return null;
+    const f = size ? { ...s, size } : s, h0 = s?.rot ? 0 : lineBox(f, dfont),
+      h = h0 && zoom < 100 ? h0 - (100 / zoom - 1) / n : h0, // nét kẻ ô không mảnh hơn 1 điểm ảnh màn hình: thu nhỏ thì phần dày thêm lấy ở dòng chữ, hàng không cao lên
+      a = zoom < 100 ? fsAdjust(famOf(f, dfont), f?.size ?? dfont.size, !!f?.b, !!f?.i, zoom / 100) : null;
+    return { ...(h ? { lineHeight: `${h}px` } : null), ...(zoom < 100 ? { fontSizeAdjust: a ?? 'none' } : null) } as CSSProperties;
+  };
+  /** các dòng của ô Xuống dòng ở mức 100 %; null: ô một dòng, hoặc để trình duyệt tự ngắt */
+  const zLines = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, c: number, mg: Rect | null | undefined): string[][] | null => {
+    if (zoom === 100 || !d.text || d.num || d.star !== undefined || !wrapLike(s) || s!.rot || s!.va) return null;
+    let W = 0; for (let k = c; k <= (mg ? mg.c1 : c); k++) W += colW(k);
+    const ind = indentOf(s) ? 4 + indentOf(s) * 10 - 5 : 0, iw = Math.max(0, W - CELL_IN - ind);
+    return iw ? d.text.split('\n').map((x) => wrapBreaks(x, s, iw, dfont)) : null;
+  };
+  const zCount = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, c: number, mg: Rect | null | undefined) => zLines(s, d, c, mg)?.reduce((a, l) => a + l.length, 0) || 1;
+  const zWrap = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, c: number, mg: Rect | null | undefined): React.ReactNode | null => {
+    const ps = zLines(s, d, c, mg); if (!ps) return null;
+    if (s!.align !== 'justify' && s!.align !== 'dist') return <span className="z-ln">{raw(ps.map((l) => l.join('\n')).join('\n'))}</span>;
+    return ps.map((ls, k) => ls.map((l, i) => <span key={`${k}.${i}`} className={'z-ln b' + (i < ls.length - 1 || s!.align === 'dist' ? ' j' : '')}>{l ? raw(l) : '\u200b'}</span>));
+  };
+  const cellText = (s: Style | undefined, d: { text: string; num?: boolean; star?: number }, w: number, at?: { c: number; mg: Rect | null | undefined }): React.ReactNode => {
+    let t: React.ReactNode = (at && zWrap(s, d, at.c, at.mg)) ?? raw(d.text);
     if (d.star !== undefined) t = <span className="nf-star"><span>{raw(d.text.slice(0, d.star))}</span><span>{raw(d.text.slice(d.star))}</span></span>;
     else if (s?.align === 'fill' && d.text) { const tw = Math.max(1, textWidth(d.text, s)); t = raw(d.text.repeat(Math.max(1, Math.floor((w - 8) / tw)))); }
     const inner = innerTextCss(s);
+    if (inner && s?.va && zoom < 100) inner.fontSizeAdjust = fsAdjust(famOf(s, dfont), s.size ?? dfont.size, !!s.b, !!s.i, zoom / 100, 0.7) ?? 'none';
     return inner ? <span className="cell-in" style={inner}>{t}</span> : t;
   };
   /** kiểu bảng nằm DƯỚI định dạng trực tiếp của ô (như Excel): chỉ điền phần ô chưa tự định dạng */
@@ -5232,7 +5261,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   let passOv: { fz: number; w: number; v: string; s?: Style; color?: string; text: string } | null = null;
   const renderGrid = (main: boolean) => (
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${drag ? (drag.kind === 'fill' ? ' filling' : drag.copy ? ' moving copy' : ' moving') : ''}${drawTool ? ' drawing' : ''}${painter ? ' painting' : ''}${drawBd ? ' bd-draw bd-' + drawBd : ''}`} ref={main ? gridRef : undefined} tabIndex={main ? 0 : -1} onKeyDown={onGridKey} onContextMenuCapture={(e) => { if (dragAt.current || Date.now() < noCtx.current) { e.preventDefault(); e.stopPropagation(); } }} style={{ zoom: zoom / 100, ...(sheet.bg && view !== 'break' ? { backgroundImage: `url("${sheet.bg.src}")`, backgroundRepeat: 'repeat', backgroundSize: `${sheet.bg.w}px ${sheet.bg.h}px`, backgroundPosition: showHead ? `${HW}px 24px` : '0 0' } : {}) }}>
-      <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt` }}>
+      <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt`, ...(zoom < 100 ? { '--thl': '8px', fontSizeAdjust: fsAdjust(famOf(undefined, dfont), dfont.size, false, false, zoom / 100) ?? undefined } : null) } as CSSProperties}>
         <colgroup>
           <col style={{ width: HW, display: showHead ? undefined : 'none' }} />{/* ẩn tiêu đề thì cột này phải rút hẳn, không thì bề rộng mọi cột lệch đi một cột */}
           {Array.from({ length: RC }, (_, c) => <col key={c} style={{ width: colW(c) }} />)}
@@ -5327,7 +5356,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const sb = inMain ? [r === r0 ? 'sb-t' : '', endR ? 'sb-b' : '', c === c0 ? 'sb-l' : '', endC ? 'sb-r' : ''].filter(Boolean).join(' ') : '';
                 const crossFz = !!mg && fr.c > 0 && mg.c0 < fr.c && mg.c1 >= fr.c;
                 const cls = [crossFz ? 'mg-cross' : '', colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? (multi ? 'focus in-rng' : 'focus') : '', sb, d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' + (r === clipV!.r0 ? ' ca-t' : '') + (r === clipV!.r1 ? ' ca-b' : '') + (c === clipV!.c0 ? ' ca-l' : '') + (c === clipV!.c1 ? ' ca-r' : '') : '', cell?.note ? 'has-note' : '', cell?.cmt ? (cell.cmt.done ? 'has-cmt cmt-done' : 'has-cmt') : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', ovW || (passOv && c === fr.c) ? 'ov-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', spkGrp?.has(a) ? 'spk-grp' : ''].join(' ');
-                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
+                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(d.text ? zLine(cell?.s, shrinkPt, zoom < 100 ? zCount(cell?.s, d, c, mg) : 1) : null), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
                 return (
                   <td
                     key={c}
@@ -5365,14 +5394,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                   >
                     {ln.extra}
                     {passOv && c === fr.c && (() => { const o = passOv!, { background: _b, backgroundImage: _i, ...tx } = cellStyle(o.s) as CSSProperties;
-                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={{ ...textDeco(o.s), ...(o.s?.indent ? { paddingLeft: o.s.indent * 10 } : null) }}>{raw(o.text)}</span></span></span>; })()}
+                      return <span className="ov-pass" aria-hidden style={{ ...tx, ...zLine(o.s), ...(o.color ? { color: o.color } : {}), left: 0, width: o.w - o.fz }}><span className="ov-span" style={{ left: -o.fz, width: o.w, alignItems: o.v }}><span style={{ ...textDeco(o.s), ...(o.s?.indent ? { paddingLeft: o.s.indent * 10 } : null) }}>{raw(o.text)}</span></span></span>; })()}
                     {crossFz && editing !== a && (() => {
                       // ô gộp vắt qua đường cố định cột (như Excel): ô chạy theo ngăn cuộn, phần nằm ở ngăn cố định là bản sao đứng yên
                       let fzW = 0, fullW = 0; for (let k = mg!.c0; k <= mg!.c1; k++) { fullW += colW(k); if (k < fr.c) fzW += colW(k); }
                       const cs = cellStyle(cell?.s) as CSSProperties, ha = hAlign(cell?.s, d) as CSSProperties;
                       const va = flexV(cs);
                       const bg = cfx?.fill ?? cell?.s?.fill ?? tsx?.fill ?? 'var(--panel, #fff)'; // cùng màu nền với ô gốc (cfCss, cellStyle)
-                      return <div className="mg-fzw" aria-hidden style={{ width: Math.max(fullW, gridW - colsW(0, mg!.c0)) }}><div className="mg-fz" style={{ left: (showHead ? HW : 0) + colsW(0, mg!.c0) - (offs.sx ?? 0), width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0))}</div></div></div>;
+                      return <div className="mg-fzw" aria-hidden style={{ width: Math.max(fullW, gridW - colsW(0, mg!.c0)) }}><div className="mg-fz" style={{ left: (showHead ? HW : 0) + colsW(0, mg!.c0) - (offs.sx ?? 0), width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0, { c: mg!.c0, mg }))}</div></div></div>;
                     })()}
                     {editing === a && active === editSheet ? (<>
                       {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft, 'cell')}</div>}
@@ -5406,7 +5435,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       // chữ qua đường cố định: phần trong ngăn cố định đứng yên ở đây, phần còn lại nằm ở ô đầu của ngăn cuộn (passOv)
                       <span className="ov-span" style={{ left: -ovL || undefined, width: ovFz || ovW, alignItems: ovV }}><span className={cell?.link && !cell.s?.color ? 'cell-link' : undefined} style={{ ...textDeco(cell?.s), ...(ovM ? { marginLeft: ovM } : null), ...(cell?.s?.indent && cell.s.align !== 'center' ? (cell.s.align === 'right' ? null : { paddingLeft: cell.s.indent * 10 }) : null) }}>{raw(d.text)}</span></span>
                     ) : (
-                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" style={cell.s?.color ? { color: 'inherit', textDecoration: 'inherit' } : undefined} title={`${cell.link} — Ctrl+bấm để mở`}>{raw(d.text)}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c)))}</>
+                      <>{cfx?.icon && <span className="cf-ico" dangerouslySetInnerHTML={{ __html: cfx.icon }} />}{cfx?.hideValue ? null : cell?.s?.fmt === 'checkbox' ? <span className={'cb' + (cell.v.toUpperCase() === 'TRUE' ? ' on' : '')} role="checkbox" aria-checked={cell.v.toUpperCase() === 'TRUE'} onClick={(e) => { e.stopPropagation(); toggleCheck(r, c); }} onDoubleClick={(e) => e.stopPropagation()}>{cell.v.toUpperCase() === 'TRUE' ? '☑' : '☐'}</span> : cell?.link ? <span className="cell-link" style={cell.s?.color ? { color: 'inherit', textDecoration: 'inherit' } : undefined} title={`${cell.link} — Ctrl+bấm để mở`}>{raw(d.text)}</span> : clipWrap(r, cell?.s, mg, cellText(cell?.s, d, mg ? 0 : colW(c), { c, mg }))}</>
                     )}
                     {(() => { const sv = sparkView.get(a); if (!sv) return null; const w = mg ? 0 : colW(c), h = rowH(r); if (!w) return null; return (
                       <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={`Sparkline ${SPARK_TYPE_LABEL[sv.g.type]}`}>

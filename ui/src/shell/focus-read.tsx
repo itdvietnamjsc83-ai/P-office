@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { androidBridge } from './desktop';
 
@@ -33,12 +33,20 @@ export function FocusRead({ app, light, onExit, onKey }: { app: RefObject<HTMLEl
 }
 
 /** Nút Thoát của chế độ tập trung. Vừa vuốt xong mà chạm ngay thì trình duyệt coi là chạm để dừng đà trượt, không phát click → nhận luôn lúc nhấc ngón. */
-export function FocusExit({ onExit, hint, low }: { onExit: () => void; hint?: string; low?: boolean }) {
+/** nút của thanh nhỏ: vừa vuốt xong mà chạm ngay thì trình duyệt không phát click (lần chạm đó để dừng đà trượt) → nhận luôn lúc nhấc ngón */
+function BarBtn({ run, children, className }: { run: () => void; children: ReactNode; className?: string }) {
+  return (
+    <button className={className} onClick={run} onTouchEnd={(e) => {
+      const t = e.changedTouches[0], b = e.currentTarget.getBoundingClientRect(); if (!t || e.touches.length) return;
+      e.preventDefault(); if (t.clientX >= b.left - 8 && t.clientX <= b.right + 8 && t.clientY >= b.top - 8 && t.clientY <= b.bottom + 8) run();
+    }}>{children}</button>
+  );
+}
+/** notes: Slide – nút Ẩn ghi chú / Hiện ghi chú đứng cạnh nút Thoát (30/12/2026) */
+export function FocusExit({ onExit, hint, low, notes }: { onExit: () => void; hint?: string; low?: boolean; notes?: { on: boolean; toggle: () => void } }) {
   return (
     <div className={'read-bar focus-bar' + (low ? ' low' : '')}><b>Chế độ tập trung</b>{hint && <span className="muted">{hint}</span>}
-      <button onClick={onExit} onTouchEnd={(e) => {
-        const t = e.changedTouches[0], b = e.currentTarget.getBoundingClientRect(); if (!t || e.touches.length) return;
-        e.preventDefault(); if (t.clientX >= b.left - 8 && t.clientX <= b.right + 8 && t.clientY >= b.top - 8 && t.clientY <= b.bottom + 8) onExit();
-      }}><X size={14} /> Thoát</button></div>
+      {notes && <BarBtn className="fb-notes" run={notes.toggle}>{notes.on ? 'Ẩn ghi chú' : 'Hiện ghi chú'}</BarBtn>}
+      <BarBtn run={onExit}><X size={14} /> Thoát</BarBtn></div>
   );
 }

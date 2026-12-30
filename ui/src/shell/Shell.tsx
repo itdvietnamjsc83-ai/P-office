@@ -17,6 +17,7 @@ import { attachShortcuts } from './shortcuts';
 import { canUiScale, isDesktop, listPrinters, sendShortcut, setUiScale, stepUiScale, uiScale, UI_SCALES } from './desktop';
 import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
+import { PreviewZoom } from './PreviewZoom';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { createPortal } from 'react-dom';
 import { FocusRead } from './focus-read';
@@ -292,7 +293,7 @@ export function Shell(p0: ShellProps) {
   const zoomSentAt = useRef(0);
   if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (performance.now() - zoomSentAt.current > 300) zoomRef.current = p.zoom; }
   useEffect(() => {
-    const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]'); };
+    const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]') && !document.querySelector('.print-preview'); }; // đang ở bản xem trước khi in: thu phóng trang xem trước (PreviewZoom)
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
     // Gộp mọi lần đổi trong một khung hình (rAF): bàn di chuột Mac gửi 60–120 sự kiện/giây, vẽ lại mỗi sự kiện gây giật.
     let want = 0, raf = 0, sentT = 0;
@@ -922,7 +923,7 @@ function Backstage(props: {
               {props.printSettings && <div className="po-sect">Trang và bố cục</div>}
               {props.printSettings}
             </div>
-            <PrintOptsCtx.Provider value={{ ...popts, mono: monoEff }}><div className="print-preview">{props.printPreview}</div></PrintOptsCtx.Provider>
+            <PrintOptsCtx.Provider value={{ ...popts, mono: monoEff }}><PreviewZoom>{props.printPreview}</PreviewZoom></PrintOptsCtx.Provider>
           </div>
         )}
         {props.page === 'export' && (

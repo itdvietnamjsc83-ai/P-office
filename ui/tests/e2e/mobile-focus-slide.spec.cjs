@@ -27,7 +27,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
       await p.keyboard.press('PageUp'); await p.waitForTimeout(350); expect.ok((await cur()).txt !== z0.txt, 'bút trình chiếu: PageUp'); await p.keyboard.press('PageDown'); await p.waitForTimeout(350); expect.equal((await cur()).txt, z0.txt);
       await p.keyboard.press('Delete'); await p.keyboard.press('Control+d'); await p.keyboard.type('zq'); await p.waitForTimeout(150);
     }
-    await p.locator('.slide-focus .focus-bar button').tap(); await p.waitForTimeout(400);
+    await p.locator('.slide-focus .focus-bar button').last().tap(); await p.waitForTimeout(400);
     expect.equal(await p.locator('.slide-focus').count(), 0); expect.equal(await p.evaluate(() => document.documentElement.dataset.zen ?? ''), ''); expect.equal(await p.locator(H + '.thumbs .thumb').count(), n);
     expect.equal(await p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent).join('|'), H + '.thumbs .thumb'), html0, name + ': nội dung không đổi');
     expect.ok(await p.evaluate(([s, k]) => document.querySelectorAll(s)[k - 1].classList.contains('on'), [H + '.thumbs .thumb', n]), name + ': vùng soạn đứng ở trang vừa xem');
@@ -42,11 +42,19 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     const nx = (a.n.l + a.n.r) / 2, ny = (a.n.t + a.n.b) / 2; await pinch(nx, ny, 30, 75); const b = await f(); expect.ok(parseFloat(b.fs) > parseFloat(a.fs) * 1.6 && Math.abs(b.s.w - a.s.w) < 1, `${name}: chụm đổi cỡ chữ ghi chú ${a.fs} → ${b.fs}, trang chiếu giữ nguyên`);
     expect.ok(b.more > 20); await drag(nx, a.n.b - 15, nx, a.n.t + 15); const c = await f(); expect.ok(c.top > 10 && c.txt === a.txt, name + ': ghi chú cuộn riêng');
     await drag(a.n.r - 60, ny, a.n.l + 20, ny); expect.ok(!/trang 1\./.test((await f()).txt), name + ': sang trang thì đổi ghi chú'); await p.evaluate(() => localStorage.removeItem('poffice.pvNotesFs'));
-    await drag(a.s.l + a.s.w * 0.3, a.s.t + 40, a.s.l + a.s.w * 0.8, a.s.t + 40); await p.locator('.slide-focus .focus-bar button').tap(); await p.waitForTimeout(250); expect.equal(await p.locator('.slide-focus').count(), 0, name + ': vuốt xong chạm Thoát ngay vẫn ăn');
+    { // 30/12/2026 10:26: ẩn, hiện ghi chú ngay trong chế độ tập trung
+      expect.deepEqual(await btns(), ['Ẩn ghi chú', 'Thoát'], name); const nb = p.locator('.slide-focus .fb-notes'), ex = p.locator('.slide-focus .focus-bar button').last(), e0 = await ex.boundingBox(); expect.ok((await nb.boundingBox()).x < e0.x && e0.x + e0.width > w - 14, name + ': Thoát ở góc ngoài cùng');
+      await nb.tap(); await p.waitForTimeout(250); expect.equal(await p.locator('.sf-page.cur .sf-notes').count(), 0, name + ': ẩn ghi chú'); await shot('slide-an-ghi-chu-' + name);
+      const z = await cur(), e1 = await ex.boundingBox(); expect.ok(Math.abs(Math.min(w / z.w, h / z.h) - 1) < 0.01 && Math.abs(z.x + z.w / 2 - w / 2) < 2, `${name}: ẩn thì trang chiếu vừa khít màn hình ${JSON.stringify(z)}`); expect.ok(Math.abs(e0.x - e1.x) < 1 && Math.abs(e0.y - e1.y) < 1, 'nút Thoát đứng yên');
+      await drag(w * 0.3, h / 2, w * 0.8, h / 2); expect.equal(await p.locator('.sf-page.cur .sf-notes').count(), 0, name + ': sang trang khác vẫn ẩn');
+      await ex.tap(); await p.waitForTimeout(300); await enter(w); expect.deepEqual(await btns(), ['Hiện ghi chú', 'Thoát'], name + ': vào lại vẫn nhớ');
+      await drag(w * 0.3, h / 2, w * 0.8, h / 2); await nb.tap(); await p.waitForTimeout(250); const k = await f(); expect.ok(!hit(k.s, k.n) && !hit(k.n, k.x) && k.n.h > 100, name + ': hiện lại ghi chú');
+    }
+    await drag(a.s.l + a.s.w * 0.3, a.s.t + 40, a.s.l + a.s.w * 0.8, a.s.t + 40); await p.locator('.slide-focus .focus-bar button').last().tap(); await p.waitForTimeout(250); expect.equal(await p.locator('.slide-focus').count(), 0, name + ': vuốt xong chạm Thoát ngay vẫn ăn');
   }
   step('Slide: bỏ qua trang đang ẩn');
   await open(384, 832, '', 'p05_ghi_chu_trang_an.pptx'); const vis = await p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => !e.matches('.hid, .hidden') && !e.querySelector('.hid, .hid-n')), H + '.thumbs .thumb');
   await enter(384); const seen = []; for (let i = 0; i < vis.length + 1; i++) { seen.push(await p.evaluate(() => document.querySelector('.pg-thumb').getAttribute('aria-valuetext'))); await drag(300, 200, 60, 200); }
-  expect.ok(new Set(seen).size < vis.length && seen[0] === `Trang 1 / ${vis.length}`, 'có trang ẩn thì không hiện: ' + seen.join(', ')); await p.locator('.slide-focus .focus-bar button').tap();
+  expect.ok(new Set(seen).size < vis.length && seen[0] === `Trang 1 / ${vis.length}`, 'có trang ẩn thì không hiện: ' + seen.join(', ')); await p.locator('.slide-focus .focus-bar button').last().tap();
   expect.equal(errs.join('|'), ''); await cx.close();
 };

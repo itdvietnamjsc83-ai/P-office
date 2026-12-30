@@ -28,7 +28,7 @@ async function startServer() {
   const specs = readdirSync(dir).filter((f) => f.endsWith('.spec.cjs') && (!only.length || only.some((o) => f.includes(o)))).sort();
   const srv = await startServer();
   // PW_CHROMIUM: đường dẫn Chromium có sẵn khi phiên bản playwright trong node_modules chưa tải trình duyệt riêng
-  const browser = await engine.launch(process.env.PW_CHROMIUM && engine === pw.chromium ? { executablePath: process.env.PW_CHROMIUM } : {});
+  const browser = await engine.launch(process.env.PW_CHROMIUM && engine === pw.chromium ? { executablePath: process.env.PW_CHROMIUM, ...(process.env.PW_ARGS ? { args: process.env.PW_ARGS.split(' ') } : {}) } : {}); // PW_ARGS=--blink-settings=minimumFontSize=9: luật cỡ chữ tối thiểu của Safari
   if (engine !== pw.chromium) console.log(`Trình duyệt: ${process.env.PW_BROWSER} ${browser.version()}`);
   let failed = 0, passed = 0;
   for (const spec of specs) {

@@ -5,7 +5,7 @@ import { PageSlider } from '../../shell/page-slider';
 import { FocusExit } from '../../shell/focus-read';
 import { raw } from '../../i18n/raw';
 
-/* Chế độ tập trung của Slide trên máy cảm ứng (kế hoạch 3.31, yêu cầu 30/12/2026): chỉ để xem khi trình bày. Trang chiếu và ghi chú của trang để đọc, chỉ có nút Thoát;
+/* Chế độ tập trung của Slide trên máy cảm ứng (kế hoạch 3.31, yêu cầu 30/12/2026): chỉ để xem khi trình bày. Trang chiếu và ghi chú của trang để đọc, chỉ có nút Thoát và nút ẩn, hiện ghi chú;
    trang không có ghi chú thì trang chiếu vừa khít màn hình. Vuốt sang trái: trang sau, sang phải: trang trước; chụm hai ngón để phóng, đang phóng thì kéo để xem phần khác, chạm đúp để về vừa màn hình.
    Ghi chú dài cuộn riêng trong ô, chụm hai ngón trên ghi chú để đổi cỡ chữ (dùng chung với chế độ người thuyết trình). Bỏ qua trang ẩn (như trình chiếu). Không có đường nào sửa được nội dung. */
 const MAX_Z = 6;
@@ -25,10 +25,11 @@ export function SlideFocus({ slides, deck, start, onExit, keys }: {
   const list = useMemo(() => slides.map((s, i) => ({ s, i })).filter((x) => !x.s.hidden || x.i === start), [slides, start]);
   const [pos, setPos] = useState(() => Math.max(0, list.findIndex((x) => x.i === start)));
   const [box, setBox] = useState({ w: window.innerWidth, h: window.innerHeight, t: 0, b: 0 }), [fs, setFs] = useState(() => +(localStorage.getItem('poffice.pvNotesFs') ?? 0) || 20), [tick, setTick] = useState(0);
+  const hasNotes = useMemo(() => list.some((x) => x.s.notes.trim()), [list]), [showN, setShowN] = useState(() => localStorage.getItem('poffice.focusNotes') !== '0'); // người dùng ẩn hay hiện ghi chú, nhớ cho lần sau
   const root = useRef<HTMLDivElement>(null), safe = useRef<HTMLDivElement>(null), track = useRef<HTMLDivElement>(null), posR = useRef(pos); posR.current = pos;
   const view = useRef({ z: 1, x: 0, y: 0 }), anim = useRef(0);
   const { w: SW, h: SH } = sizeOf(deck);
-  const frame = (k: number) => { const f = frameOf(box.w, box.h, box.t, box.b, SW / SH, !!list[k]?.s.notes.trim()); return { ...f, fit: Math.min(f.a.w / SW, f.a.h / SH) }; };
+  const frame = (k: number) => { const f = frameOf(box.w, box.h, box.t, box.b, SW / SH, showN && !!list[k]?.s.notes.trim()); return { ...f, fit: Math.min(f.a.w / SW, f.a.h / SH) }; };
   const { a: A, fit } = frame(pos), CX = A.x + A.w / 2, CY = A.y + A.h / 2; // tâm vùng trang chiếu
   useLayoutEffect(() => {
     const el = root.current!, sf = safe.current!, read = () => setBox((o) => { const n = { w: el.clientWidth, h: el.clientHeight, t: sf.offsetTop, b: Math.max(0, el.clientHeight - sf.offsetTop - sf.offsetHeight) }; return JSON.stringify(n) === JSON.stringify(o) ? o : n; });
@@ -110,7 +111,7 @@ export function SlideFocus({ slides, deck, start, onExit, keys }: {
         ); })}
       </div>
       <div className="sf-safe" ref={safe} />
-      <FocusExit onExit={() => onExit(cur.i)} />
+      <FocusExit onExit={() => onExit(cur.i)} notes={hasNotes ? { on: showN, toggle: () => { const v = !showN; setShowN(v); try { localStorage.setItem('poffice.focusNotes', v ? '1' : '0'); } catch { /* bỏ qua */ } } } : undefined} />
       {list.length > 1 && <PageSlider at={pos / (list.length - 1)} label={`Trang ${cur.i + 1} / ${slides.length}`} poke={`${pos}|${tick}`}
         onMove={(f) => setPos(Math.round(f * (list.length - 1)))} onDrop={(f) => setPos(Math.round(f * (list.length - 1)))} />}
     </div>

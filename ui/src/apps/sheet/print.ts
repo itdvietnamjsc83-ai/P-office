@@ -10,7 +10,8 @@ import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { digitEm, fontOfSheet, indentOf, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
-import { autofitLoadedRows, fitNumber, lineBox, setFitFont, wrapBreaks } from './fit';
+import { fsAdjust } from '../../shell/min-font';
+import { autofitLoadedRows, famOf, fitNumber, lineBox, setFitFont, wrapBreaks } from './fit';
 import { CELL_IN, canSpill, spillOf } from './spill';
 import { liveChartSpec } from './drawing';
 import { borderCss, cellBgImage, innerTextCss, textDeco, cssText as objCss } from './style-css';
@@ -161,7 +162,7 @@ export function layoutPages(sd: SheetData, hidden: Set<number> = new Set()): She
 
 const bw = (k?: Style['bt'], col?: string) => borderCss(k, col) ?? '';
 const escH = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const wrapLike = (s: Style | undefined) => !!s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
+export const wrapLike = (s: Style | undefined) => !!s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
 /** Kiểu ô → CSS nội tuyến (giống lưới trên màn hình) */
 export function styleCss(s: Style | undefined, numeric: boolean, err = false, fsize?: number): string {
   const out: string[] = [];
@@ -193,13 +194,14 @@ function cfOf(book: Book, si: number, sd: SheetData) {
   CF_CACHE.set(sd, v);
   return v;
 }
-export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean }
+export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean; /** mức thu nhỏ của màn hình đang xem trang (dạng xem Bố cục trang) */ zx?: number }
 /** HTML một trang in (đặt trong .po-page có kích thước pw×ph mm) */
 export function pageHtml(o: PageHtmlOpts): string {
   const { book, si, sd, pg } = o;
   const st = sd.setup;
   const lay = layoutPages(sd, o.hidden);
   const dfont = fontOfSheet(sd); setFitFont(dfont);
+  const kz = lay.scale * (o.zx ?? 1), thA = kz < 1 ? fsAdjust(famOf(undefined, sd.defFont ? { name: sd.defFont.name ?? 'Arial', size: 9 } : { name: 'Arial', size: 9 }), 9, false, false, kz) : null, th = thA ? `<th style="font-size-adjust:${thA}">` : '<th>';
   const rows = [...pg.titleRows, ...pg.rowList];
   const cols = [...(pg.titleCols ?? []), ...pg.colList];
   const colSet = new Set(cols), rowSet = new Set(rows), kw = printK(sd);
@@ -208,7 +210,7 @@ export function pageHtml(o: PageHtmlOpts): string {
   const mergeAt = (r: number, c: number) => sd.merges?.find((m) => m.r0 === r && m.c0 === c);
   const widthOf = cols.reduce((a, c) => a + cw(sd, c), 0) + (st.headings ? HEAD_W : 0);
   const colgroup = `<colgroup>${st.headings ? `<col style="width:${HEAD_W}px">` : ''}${cols.map((c) => `<col style="width:${cw(sd, c)}px">`).join('')}</colgroup>`;
-  const head = st.headings ? `<tr style="height:${HEAD_H}px"><th></th>${cols.map((c) => `<th>${colName(c)}</th>`).join('')}</tr>` : '';
+  const head = st.headings ? `<tr style="height:${HEAD_H}px"><th></th>${cols.map((c) => `${th}${colName(c)}</th>`).join('')}</tr>` : '';
   const cf = cfOf(book, si, sd);
   const hasTables = tablesOf(sd).length > 0;
   const colCell = (c: number): Cell | undefined => { const s = colStyleOf(sd, c); return s ? { v: '', s } : undefined; }; // ô trống: định dạng mặc định của cột
@@ -258,6 +260,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       else if (cell?.s?.align === 'fill' && d.text) txt = escH(d.text.repeat(Math.max(1, Math.floor((gw(sd, c) - 6) / Math.max(4, d.text.length * 7)))));
       if (cell?.link && !cell.s?.color && d.text) txt = `<span style="color:#1d4ed8;text-decoration:underline">${txt}</span>`; // như lưới
       const inner = innerTextCss(cell?.s);
+      if (inner && cell?.s?.va && kz < 1) inner.fontSizeAdjust = fsAdjust(famOf(cell.s, dfont), cell.s.size ?? dfont.size, !!cell.s.b, !!cell.s.i, kz, 0.7) ?? 'none';
       if (inner) txt = `<span style="${objCss(inner)}">${txt}</span>`;
       const cx = cf ? cfAt(cf.prep, r, c, cf.ctx) : null;
       // kiểu bảng nằm dưới định dạng trực tiếp của ô (khai báo sau đè khai báo trước), định dạng có điều kiện nằm trên cùng
@@ -291,11 +294,12 @@ export function pageHtml(o: PageHtmlOpts): string {
         txt = `<span class="mg-part" style="position:absolute;left:${-dx}px;top:${-dy}px;width:${W}px;height:${H}px;box-sizing:border-box;padding:inherit;display:flex;flex-direction:column;justify-content:${v}"><span style="display:block">${txt}</span></span>`; }
       const fsize = cs?.shrink && d.text ? Math.max(6, Math.min(cs.size ?? 11, ((cs.size ?? 11) * (W - 8)) / Math.max(1, d.text.length * 7.2))) : undefined;
       const lh = d.text && !cs?.rot ? lineBox(fsize ? { ...cs, size: fsize } : cs, dfont) : 0;
+      const f1 = fsize ? { ...cs, size: fsize } : cs, adj = d.text && kz < 1 ? fsAdjust(famOf(f1, dfont), f1?.size ?? dfont.size, !!f1?.b, !!f1?.i, kz) ?? 'none' : '';
       const mid = !cs?.align && !d.num && (d.text === 'TRUE' || d.text === 'FALSE') ? 'text-align:center;' : '';
       const e = edges(r, c, mg);
-      return `<td${span} style="${bz(`${ts ? tsCssText(ts) + ';' : ''}${styleCss(cs, d.num, d.err, fsize)};${mid}${e.css}${d.color ? `color:${d.color};` : ''}${lh ? `line-height:${lh}px;` : ''}${part ? 'overflow:hidden;position:relative' : over ? 'overflow:visible;position:relative;z-index:1' : e.segs ? 'overflow:hidden;position:relative' : 'overflow:hidden'}${cfS}`)}">${ico}${cx?.hideValue ? '' : txt}${e.segs}</td>`;
+      return `<td${span} style="${bz(`${ts ? tsCssText(ts) + ';' : ''}${styleCss(cs, d.num, d.err, fsize)};${mid}${e.css}${d.color ? `color:${d.color};` : ''}${lh ? `line-height:${lh}px;` : ''}${adj ? `font-size-adjust:${adj};` : ''}${part ? 'overflow:hidden;position:relative' : over ? 'overflow:visible;position:relative;z-index:1' : e.segs ? 'overflow:hidden;position:relative' : 'overflow:hidden'}${cfS}`)}">${ico}${cx?.hideValue ? '' : txt}${e.segs}</td>`;
     }).join('');
-    return `<tr style="height:${rh(sd, R)}px">${st.headings ? `<th>${R + 1}</th>` : ''}${tds}</tr>`;
+    return `<tr style="height:${rh(sd, R)}px">${st.headings ? `${th}${R + 1}</th>` : ''}${tds}</tr>`;
   }).join('');
   // đối tượng nổi: biểu đồ, ảnh – theo px lưới, cắt theo vùng trang
   let X0 = 0; for (let c = 0; c < (pg.colList[0] ?? 0); c++) X0 += cw(sd, c);

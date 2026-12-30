@@ -364,10 +364,10 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .sheet-area { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sheet-scroll { flex: 1; overflow: auto; overflow-anchor: none; /* trình duyệt tự bù cuộn làm lưới nhảy khi hàng vào/ra đoạn đang vẽ */ background: var(--panel); }
 .grid { outline: none; position: relative; display: inline-block; min-width: 100%; }
-.cells { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; font-family: Arial, sans-serif; font-size: 11pt; }
+.cells { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 0; font-family: Arial, sans-serif; font-size: 11pt; } /* width 0 + table-layout fixed: bảng rộng đúng bằng tổng <col>. Không dùng max-content: Safari 27 nhân cỡ phóng hai lần vào <col>, cột phình ra khi phóng to (S79) */
 .cells th { background: var(--panel2); color: var(--text); font-weight: 400; border: solid var(--line); border-width: 0 1px 1px 0; height: 24px; padding: 0 1px; position: sticky; z-index: 5;  }
 .cells thead th { top: 0; }
-.cells tbody th { left: 0; width: 40px; height: auto; padding-top: 0; padding-bottom: 0; line-height: 1; } /* số hàng không được đẩy hàng cao hơn số đã đặt */
+.cells tbody th { left: 0; width: 40px; height: auto; padding-top: 0; padding-bottom: 0; line-height: var(--thl, 1); } /* số hàng không được đẩy hàng cao hơn số đã đặt */
 .cells th.corner { width: 40px; left: 0; z-index: 8; }
 .cells th.hl { background: var(--soft); color: var(--acc-tx, var(--acc)); font-weight: 700; }
 /* tiêu đề cột/hàng của vùng chọn: thêm vạch màu như Excel để thấy rõ vị trí ô */
@@ -377,6 +377,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .cells thead th:not(.corner) { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M6 1h4v7h3.5L8 14.5 2.5 8H6z' fill='%23111' stroke='%23fff' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") 8 14, default; }
 .cells tbody th { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M1 6h7V2.5L14.5 8 8 13.5V10H1z' fill='%23111' stroke='%23fff' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") 14 8, default; }
 .cells td { vertical-align: bottom; border: solid var(--line); border-width: 0 1px 1px 0;  /* nét lưới: xem cellLines trong Sheet.tsx */ padding: 0 4px 0 5px; white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 96px; position: relative; cursor: cell; }
+.cells .z-ln { white-space: pre; } .cells .z-ln.b { display: block; white-space: nowrap; } .cells .z-ln.j { text-align-last: justify; }
 .nogrid .cells td { --line: transparent; }
 /* nét đứt, chấm, đôi và góc khung viền */
 .cells .ln { position: absolute; pointer-events: none; box-sizing: border-box; }
@@ -644,6 +645,13 @@ html[data-ff='tablet'] .notes-split { height: 14px; } /* đủ lớn để kéo 
 .print-page { display: flex; gap: 24px; height: 100%; }
 .print-settings { width: 300px; flex: none; display: flex; flex-direction: column; gap: 10px; }
 .print-preview { flex: 1; background: var(--work); border-radius: 8px; overflow: auto; padding: 20px; }
+.pv-wrap { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.pv-wrap > .print-preview { min-height: 0; }
+.pv-wrap .pp-pages { width: max-content; min-width: 100%; }
+.pv-zoom { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; color: var(--text); }
+.pv-zoom button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border-radius: 4px; white-space: nowrap; font-size: 13px; color: inherit; }
+.pv-zoom button:hover:not(:disabled) { background: var(--hover); } .pv-zoom button:disabled { opacity: .4; }
+.pv-zoom input { width: 150px; accent-color: var(--acc); } .pv-pct { min-width: 52px; justify-content: center; }
 .big-print { width: 90px; height: 60px; justify-content: center; }
 .pp-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .pp-page { position: relative; width: 360px; background: #fff; color: #000; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); overflow: hidden; padding: 7% 9%; }
@@ -1620,6 +1628,7 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .po-mono .po-page, .po-mono .po-page * { color: #000 !important; -webkit-text-fill-color: #000 !important; text-decoration-color: #000 !important; caret-color: #000 !important; }
 .po-mono .po-page .mono-keep { color: #fff !important; -webkit-text-fill-color: #fff !important; text-decoration-color: #fff !important; }
 .po-mono .po-page img, .po-mono .po-page video, .po-mono .po-page canvas, .po-mono .po-page svg:not(.mono-vec, .mono-vec *) { filter: grayscale(1); }
+.pp-w { display: contents; } .pp-tf { position: relative; overflow: hidden; flex: none; } .pp-tf > .po-page { position: absolute !important; left: 0; top: 0; }
 .pp-scaled { margin: 0 auto 12px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
 .po-print .doc { display: block; zoom: var(--hz, 1) !important; transform: var(--hzt, none) !important; transform-origin: 0 0; }
 .po-print .page, .po-print .page-text, .po-print .body-sec, .po-print .body-sec.paged .sheet, .po-print .sheet { box-shadow: none !important; }
@@ -2635,6 +2644,8 @@ html[data-zen] .cells td.sel:not(.focus)[style*="background"]::before { content:
 .sf-notes { position: absolute; box-sizing: border-box; padding: 14px 16px; border-radius: 12px; background: #1f2937; color: #f1f5f9; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 .sf-safe { position: absolute; left: 0; right: 0; top: var(--in-top); bottom: var(--in-bottom); visibility: hidden; pointer-events: none; }
 .sf-zoom { transform-origin: 50% 50%; pointer-events: none; }
+html[data-ff] .read-bar.focus-bar > button.fb-notes { min-width: 108px; border-right: 1px solid #475569; border-radius: 10px 0 0 10px; justify-content: center; white-space: nowrap; }
+html[data-ff] .read-bar.focus-bar > button.fb-notes:not(:last-child) { order: 0; } /* nút Thoát luôn ở góc ngoài cùng, đứng yên khi đổi chữ */
 .slide-focus .read-bar.focus-bar { background: rgba(30, 41, 59, 0.88); border-color: #475569; color: #f8fafc; }
 
 /* thanh trượt chọn trang ở chế độ tập trung (shell/page-slider.tsx): hiện khi vuốt, tự ẩn */

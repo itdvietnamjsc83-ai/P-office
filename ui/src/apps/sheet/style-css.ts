@@ -84,7 +84,7 @@ export function textDeco(s?: Style): { textDecorationLine?: string; textDecorati
 export function innerTextCss(s?: Style): Record<string, string> | null {
   if (!s) return null;
   const o: Record<string, string> = {};
-  if (s.va) { o.verticalAlign = s.va === 'sup' ? 'super' : 'sub'; o.fontSize = '0.7em'; }
+  if (s.va) { o.verticalAlign = s.va === 'sup' ? 'super' : 'sub'; o.fontSize = '0.7em'; o.lineHeight = '0'; } // lineHeight 0: chỉ số không đẩy hàng cao lên (lưới, bản in cùng chiều cao ở mọi mức phóng)
   if (s.rot === 255) { o.writingMode = 'vertical-lr'; o.textOrientation = 'upright'; o.display = 'inline-block'; o.whiteSpace = 'pre'; }
   else if (s.rot) { o.display = 'inline-block'; o.transform = `rotate(${-s.rot}deg)`; o.whiteSpace = 'pre'; }
   return Object.keys(o).length ? o : null;
