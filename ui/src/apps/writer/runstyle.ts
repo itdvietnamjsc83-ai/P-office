@@ -248,10 +248,33 @@ export const rangeHasDeco = (range: Range, kind: DecoKind): boolean => {
   const texts = textNodesIn(range, host, true).filter((t) => /\S/.test(t.data)); if (!texts.length) return false;
   const has = decoTest(kind); return texts.every((t) => has(t.parentElement!));
 };
+export const rangeAnyDeco = (range: Range, kind: DecoKind): boolean => { const host = hostOf(range.commonAncestorContainer) ?? hostOf(range.startContainer); if (!host) return false; const has = decoTest(kind); return textNodesIn(range, host, true).some((t) => /\S/.test(t.data) && has(t.parentElement!)); };
+/** Đường gạch do KIỂU của đoạn (đề mục gạch ngang) vẽ từ thẻ đoạn xuống, chữ bên trong không tự tắt được: tắt ở thẻ đoạn,
+ *  chữ ngoài vùng chọn của đoạn đó mang đường gạch riêng để vẫn còn (W166) */
+function freeBlockDeco(c: Cut, kind: DecoKind) {
+  const inSel = new Set(c.texts), done = new Set<Element>(), other = kind === 'underline' ? 'line-through' : 'underline';
+  for (const t of c.texts) for (let e = t.parentElement; e && e !== c.host; e = e.parentElement) {
+    if (INLINE.has(e.tagName) || done.has(e)) continue; done.add(e);
+    const l = getComputedStyle(e).textDecorationLine; if (!l.includes(kind)) continue;
+    const both = l.includes(other), block = e as HTMLElement;
+    const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), rest: Text[] = [];
+    for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (n.data && !n.parentElement?.closest('.pg-gap, .fnref') && (both || !inSel.has(n))) rest.push(n);
+    block.style.textDecorationLine = 'none';
+    for (const n of rest) { const own = [inSel.has(n) ? '' : kind, both ? other : ''].filter(Boolean), sp = wrapOf(n), cur = getComputedStyle(sp).textDecorationLine; sp.style.textDecorationLine = ['underline', 'line-through'].filter((k) => own.includes(k as DecoKind) || cur.includes(k)).join(' '); }
+  }
+}
 /** Gạch chân / Gạch ngang như Word: chưa gạch hết → gạch cả vùng; đã gạch hết → bỏ. Mỗi khúc chữ mang đường gạch riêng để đường gạch theo màu, cỡ của khúc đó */
+/** Đặt gạch chân / gạch ngang từ hộp Phông chữ: gỡ sạch đường cũ của cả vùng (thẻ, kiểu, đường gạch bọc ngoài) rồi đặt đường mới; loại gạch kia giữ nguyên */
+export function setDeco(range: Range, kind: DecoKind, css: Record<string, string> | null, cls?: string): StyleResult {
+  let res = toggleDeco(range, kind, false); if (!css) return res;
+  if (res.range) res = toggleDeco(res.range, kind, true);
+  for (const el of res.targets) { for (const [k, v] of Object.entries(css)) if (v) el.style.setProperty(kebab(k), v); if (cls) el.classList.add(cls); }
+  return res;
+}
 export function toggleDeco(range: Range, kind: DecoKind, to?: boolean): StyleResult {
   const on = to ?? !rangeHasDeco(range, kind);
   const c = cutOut(range); if (!c) return { targets: [], range: null };
+  if (!on) freeBlockDeco(c, kind);
   const other = kind === 'underline' ? 'line-through' : 'underline', targets: HTMLElement[] = [];
   if (on) {
     const has = decoTest(kind);
@@ -277,6 +300,17 @@ export function toggleDeco(range: Range, kind: DecoKind, to?: boolean): StyleRes
   return doneCut(c, targets);
 }
 
+/** gỡ chỉ số trên/dưới, chữ nâng/hạ của cả vùng ở đúng thẻ mang nó (thẻ bọc ngoài vẫn đẩy chữ lên dù chữ bên trong đặt lại đường chân) */
+export const clearRise = (range: Range): StyleResult => strip(range, (el) => { el.style.removeProperty('vertical-align'); return el.matches('sub, sup'); });
+/** gỡ tỉ lệ ngang (chữ kéo giãn) của cả vùng */
+export const clearScale = (range: Range): StyleResult => strip(range, (el) => { if (el.style.transform.includes('scaleX')) for (const k of ['transform', 'transform-origin', 'display']) el.style.removeProperty(k); return false; });
+/** bỏ thuộc tính Ẩn của cả vùng */
+export const clearHidden = (range: Range): StyleResult => strip(range, (el) => { el.classList.remove('hid'); return false; });
+function strip(range: Range, fn: (el: HTMLElement) => boolean): StyleResult {
+  const c = cutOut(range); if (!c) return { targets: [], range: null };
+  for (const el of c.inl) { if (el.matches('.fnref')) continue; if (fn(el)) { const p = plainTag(el); if (p) tidy(p); } else tidy(el); }
+  return doneCut(c, []);
+}
 const isScript = (e: Element, k: 'sub' | 'super') => e.matches(k === 'sub' ? 'sub' : 'sup') || (e as HTMLElement).style.verticalAlign === k;
 const scriptTest = (k: 'sub' | 'super') => {
   const has = (e: Element | null): boolean => { for (; e && INLINE.has(e.tagName); e = e.parentElement) { if (isScript(e, k)) return true; if ((e as HTMLElement).style.verticalAlign || e.matches('sub, sup')) return false; } return false; };

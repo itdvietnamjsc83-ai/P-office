@@ -701,7 +701,8 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     e.preventDefault();
     e.stopPropagation();
     const right = e.button === 2;
-    if (right && selectedCells(g.el).length) return; // chuột phải trên vùng đã chọn: giữ vùng chọn cho menu
+    const own = right ? new Set((kind === 'row' ? gridOf(g.el).grid[i] : gridOf(g.el).grid.map((x) => x[g.lo[i]])) ?? []) : null;
+    if (right && selectedCells(g.el).some((c) => own!.has(c))) return; // chuột phải trên vùng đã chọn: giữ vùng chọn cho menu; bấm ở hàng, cột khác thì chọn hàng, cột đó
     const a = e.shiftKey && anchor.current?.kind === kind ? anchor.current.i : i;
     if (!e.shiftKey) anchor.current = { kind, i };
     const pick = (b: number) => (kind === 'col' ? selectCol(g.el, g.hi[Math.min(a, b)], g.lo[Math.max(a, b) + 1] - 1) : selectRow(g.el, a, b));

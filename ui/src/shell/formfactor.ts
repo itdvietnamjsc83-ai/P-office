@@ -169,7 +169,9 @@ export function installTouchSelect() {
     sel.removeAllRanges(); sel.addRange(r);
     const m = sel.modify?.bind(sel);
     if (!m) return true;
-    if (unit === 'word') { m('move', 'backward', 'word'); m('extend', 'forward', 'word'); }
+    // chạm vào nửa trái chữ cái đầu: con trỏ đã ở đầu từ, lùi một từ sẽ sang từ trước (đầu đoạn thì sang đoạn trên) → tiến một từ rồi mới lùi
+    const n0 = r.startContainer, on = n0.nodeType === 3 && /[^\s\u200b]/.test((n0 as Text).data.charAt(r.startOffset));
+    if (unit === 'word') { if (on) m('move', 'forward', 'word'); m('move', 'backward', 'word'); m('extend', 'forward', 'word'); }
     else { m('move', 'backward', 'paragraphboundary'); m('extend', 'forward', 'paragraphboundary'); }
     // bỏ khoảng trắng cuối từ như Word
     const txt = sel.toString();
@@ -217,8 +219,11 @@ export function installTouchSelect() {
     const mv = (ev: PointerEvent) => {
       ev.preventDefault();
       const lh = parseFloat(h.style.getPropertyValue('--lh')) || 16;
-      const c = caretAt(ev.clientX, ev.clientY - 14 - lh / 2); // ngón tay ở dưới dòng chữ
-      if (!c || (ed && !ed.contains(c.startContainer))) return;
+      const y = ev.clientY - 14 - lh / 2; // ngón tay ở dưới dòng chữ
+      hS.style.visibility = hE.style.visibility = 'hidden'; // tay cầm đang ở chỗ cũ che mất chữ khi kéo nhanh: tìm chữ bên dưới nó
+      const c = [0, -8, 8].map((d) => caretAt(ev.clientX + d, y)).find((q) => q && (!ed || ed.contains(q.startContainer))); // đè lên thanh kéo ở cạnh cột bảng: lấy chữ ngay cạnh
+      hS.style.visibility = hE.style.visibility = '';
+      if (!c) return;
       s.setBaseAndExtent(fixed.n, fixed.o, c.startContainer, c.startOffset);
       const r = s.getRangeAt(0);
       if (r.collapsed) return;

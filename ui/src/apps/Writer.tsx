@@ -71,7 +71,7 @@ import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss,
 import { specOf, warmCharts } from '../shell/chart-clip';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, canUngroup, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
 import { captureScreen, openAppWindow } from '../shell/desktop';
@@ -94,7 +94,7 @@ import { newDesign, paletteOf, type DesignState, type DocFont } from './writer/d
 import { SpacingDialog } from './writer/spacing-dialog';
 import { FONT_PAIRS, PAGE_COLORS, PALETTES, SPACINGS, STYLE_SETS, THEMES, WATERMARKS, type Watermark } from './writer/design';
 import {
-  TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, insertColAt, insertRowAt, markCells, mergeCells,
+  TableTools, autofit, cellAt, clearCellSel, colIndex, deleteCols, deleteRows, distributeCols, gridOf, insertColAt, insertRowAt, markCells, mergeCells,
   rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCells, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
@@ -131,7 +131,7 @@ import { offline } from './writer/offline';
 import { clearNumMark, syncNumMark } from './writer/num-mark';
 import { SEL_EACH, selLayer } from './writer/sel-band';
 import { gridLayer } from './writer/grid-lines';
-import { clearRange, rangeHasDeco, rangeHasScript, rangeIs, selState, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
+import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -2658,7 +2658,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const alignBlocks = (cmd: string): boolean => {
     const want = ({ justifyLeft: 'left', justifyCenter: 'center', justifyRight: 'right', justifyFull: 'justify' } as Record<string, string>)[cmd];
     if (!want) return false;
-    const bs = selBlocks();
+    const bs = selParas();
     if (!bs.length) return false;
     const cur = (b: HTMLElement) => { const a = getComputedStyle(b).textAlign; return a === 'start' ? 'left' : a === 'end' ? 'right' : a; };
     const on = want !== 'left' && bs.every((b) => cur(b) === want);
@@ -2774,19 +2774,42 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
   };
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
-  const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
-    repeatRef.current = () => styleSelection(css, cls);
-    if (extraRanges.current.length || selCells().length) { forRanges(() => styleSelection1(css, cls)); if (css.verticalAlign) edRoots().forEach(scriptTags); refresh(); afterChange(); return; }
-    styleSelection1(css, cls);
+  const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string, deco?: DecoSet) => {
+    repeatRef.current = () => styleSelection(css, cls, deco);
+    if (extraRanges.current.length || selCells().length) { forRanges(() => styleSelection1(css, cls, deco)); if (css.verticalAlign) edRoots().forEach(scriptTags); refresh(); afterChange(); return; }
+    styleSelection1(css, cls, deco);
     if (css.verticalAlign) scriptTags(editorOf(window.getSelection()?.anchorNode ?? null));
     refresh();
     afterChange();
   };
-  const styleSelection1 = (css: Partial<CSSStyleDeclaration>, cls?: string) => {
+  /** vùng chọn chỗ có gạch ngang, chỗ không: ô Gạch ngang của hộp Phông chữ hiện dấu lưng chừng như Word */
+  const mixedStrike = (): boolean => {
+    const cells = selCells(), rs = cells.length ? cells.map((c) => { const r = document.createRange(); r.selectNodeContents(c); return r; }) : [window.getSelection()?.rangeCount && editorOf(window.getSelection()!.anchorNode) ? window.getSelection()!.getRangeAt(0) : savedRange.current].filter((r): r is Range => !!r && !r.collapsed);
+    const st = rs.filter((r) => r.toString().trim()).map((r) => [rangeHasDeco(r, 'line-through'), rangeAnyDeco(r, 'line-through')]);
+    return st.some((x) => x[1]) && !st.every((x) => x[0]);
+  };
+  const fontAtSel = () => {
+    const c = selCells()[0], r = c ? null : window.getSelection()?.rangeCount && editorOf(window.getSelection()!.anchorNode) ? window.getSelection()!.getRangeAt(0) : savedRange.current;
+    let n: Node | null = c ?? r?.startContainer ?? null; if (!n || !editorOf(n)) return {};
+    if (r && n.nodeType === 3 && !r.collapsed && r.startOffset >= (n as Text).length || n.nodeType === 1) { const w = document.createTreeWalker(c ?? editorOf(n)!, NodeFilter.SHOW_TEXT); w.currentNode = n; let x = w.nextNode(); while (x && (!(x as Text).data.trim() || x.parentElement?.closest('.pg-gap'))) x = w.nextNode(); if (x && (c || !r || r.intersectsNode(x))) n = x; }
+    const e = n.nodeType === 1 ? n as Element : n.parentElement; return e ? { ...(r && !r.collapsed && r.toString().trim() && rangeHasDeco(r, 'line-through') ? { strike: true } : null), ...readFontSpec(e) } : {}; // vùng chọn bắt đầu ở cuối đoạn trên (Shift+mũi tên): trạng thái là của chữ được chọn
+  };
+  const styleSelection1 = (css: Partial<CSSStyleDeclaration>, cls?: string, deco?: DecoSet) => {
     restore();
     const root = editorOf(window.getSelection()?.anchorNode ?? null);
     if (!root) return notify('Hãy chọn đoạn chữ.');
     const s0 = window.getSelection()!;
+    if (s0.rangeCount && !s0.isCollapsed) {
+      if (css.verticalAlign) reselect(clearRise(s0.getRangeAt(0)));
+      if ('transform' in css) reselect(clearScale(s0.getRangeAt(0)));
+      if (deco?.hidden === false) { reselect(clearHidden(s0.getRangeAt(0))); if (!Object.keys(css).length) return; }
+    }
+    if (s0.rangeCount && !s0.isCollapsed && deco && (deco.ul !== undefined || deco.strike !== undefined)) { // gạch chân, gạch ngang: đường gạch vẽ từ thẻ bọc ngoài nên phải gỡ ở đúng thẻ mang nó, không chỉ đặt lên chữ (W166)
+      css = Object.fromEntries(Object.entries(css).filter(([k]) => !k.startsWith('textDecoration'))) as Partial<CSSStyleDeclaration>;
+      if (deco.ul !== undefined) reselect(setDeco(s0.getRangeAt(0), 'underline', deco.ul, deco.ulWords ? 'ulw' : undefined));
+      if (deco.strike !== undefined && s0.rangeCount) reselect(setDeco(s0.getRangeAt(0), 'line-through', deco.strike));
+      if (!Object.keys(css).length && !cls) return;
+    }
     if (s0.rangeCount && !s0.isCollapsed) { reselect(styleRange(s0.getRangeAt(0), css as Record<string, string>, cls), Object.keys(css).map((k) => k.replace(/[A-Z]/g, (x) => '-' + x.toLowerCase()))); return; }
     document.execCommand('fontName', false, 'pofmark');
     root.querySelectorAll<HTMLElement>('[style*="pofmark"], font[face="pofmark"]').forEach((el) => {
@@ -2843,7 +2866,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         if (bl.length === 1 && !coversBlock(r0, bl[0])) { applyCharStyle(id); return; }
       }
     }
-    const blocks = selBlocks();
+    const blocks = selParas();
     if (!blocks.length) { notify('Đặt con trỏ vào đoạn cần áp dụng kiểu.'); return; }
     const s = window.getSelection()!;
     const keep = s.rangeCount ? textBounds(s.getRangeAt(0)) : null;
@@ -3207,10 +3230,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, [selObjs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Các khối đoạn văn trong vùng chọn */
+  /** như selBlocks nhưng kể cả mục cấp con của danh sách đang chọn: mỗi mục là một đoạn riêng, có căn lề, giãn dòng, kiểu riêng nên lệnh
+   *  phải đặt lên từng mục, đặt ở mục cha thì mục con tự ghi sẵn căn lề sẽ không đổi (W168) */
+  const selParas = (): HTMLElement[] => {
+    const bs = selBlocks(), s = window.getSelection(), r = !selCells().length && s?.rangeCount ? s.getRangeAt(0) : null;
+    return bs.flatMap((b) => (b.tagName === 'LI' ? [b, ...Array.from(b.querySelectorAll<HTMLElement>('li')).filter((x) => (!r || r.intersectsNode(x)) && !bs.includes(x) && !x.closest('.pg-gap'))] : [b]));
+  };
   const selBlocks = (): HTMLElement[] => {
     const cells = selCells();
     if (cells.length) {
-      const bs = cells.flatMap((c) => Array.from(c.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,li,blockquote')).filter((b) => !b.closest('.pg-gap')));
+      const bs = cells.flatMap((c) => Array.from(c.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote')).filter((b) => !b.closest('.pg-gap')));
       return bs.filter((b, i) => bs.indexOf(b) === i && !(bs[i + 1] && b !== bs[i + 1] && b.contains(bs[i + 1])));
     }
     restore();
@@ -3219,7 +3248,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const r = s.getRangeAt(0);
     const root = editorOf(r.startContainer);
     if (!root) return [];
-    const all = Array.from(root.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,li,blockquote'));
+    const all = Array.from(root.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote'));
     // mục danh sách chỉ bị chạm vì chứa danh sách con đang chọn (không chạm chữ của chính nó) thì không tính
     const subOnly = (b: HTMLElement) => b.tagName === 'LI' && !!b.querySelector('ul, ol') && !Array.from(b.childNodes).some((k) => !/^(UL|OL)$/.test(k.nodeName) && r.intersectsNode(k));
     const hit = all.filter((b) => r.intersectsNode(b) && !subOnly(b));
@@ -3263,7 +3292,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const blockStyle = (css: Partial<CSSStyleDeclaration>) => () => {
     wrapBareCells();
-    const bs = selBlocks();
+    const bs = css.marginLeft !== undefined ? selBlocks() : selParas(); // thụt trái của mục cha đã kéo theo mục con
     if (!bs.length) return notify('Đặt con trỏ vào đoạn văn.');
     bs.forEach((b) => { if (css.marginTop !== undefined && b.dataset.push !== undefined) { delete b.dataset.push; delete b.dataset.omt; } Object.assign(b.style, css); if (css.marginLeft !== undefined && borderOut(b, 'left')) setIndent(b, 'left', parseFloat(getComputedStyle(b).marginLeft) || 0); });
     repeatRef.current = blockStyle(css);
@@ -3344,7 +3373,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     });
     refresh(); afterChange();
   });
-  const paraCmd = (fn: (b: HTMLElement) => void) => parasCmd((bs) => bs.forEach(fn));
+  const paraCmd = (fn: (b: HTMLElement) => void) => parasCmd(() => selParas().forEach(fn));
   const parasCmd = (fn: (bs: HTMLElement[]) => void) => remember(() => {
     wrapBareCells();
     const bs = selBlocks();
@@ -3588,7 +3617,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!c) return notify('Đặt con trỏ trong bảng.');
     const t = c.closest('table')!;
     const cells = selC.length ? selC : [c];
-    const rIdx = cells.map((x) => (x.parentElement as HTMLTableRowElement).rowIndex);
+    const rows0 = rowsOf(t), rIdx = cells.map((x) => rows0.indexOf(x.parentElement as HTMLTableRowElement)).filter((i) => i >= 0); // không dùng rowIndex: số đó đếm cả hàng khoảng sang trang, lệnh rơi xuống hàng dưới (W165)
     const cStart = cells.map(colIndex);
     const cEnd = cells.map((x) => colIndex(x) + (x.colSpan || 1) - 1);
     const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
@@ -3597,7 +3626,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       case 'rowBelow': insertRowAt(t, Math.max(...rIdx) + 1, Math.max(...rIdx)); break;
       case 'colLeft': insertColAt(t, Math.min(...cStart), Math.min(...cStart)); break;
       case 'colRight': insertColAt(t, Math.max(...cEnd) + 1, Math.max(...cEnd)); break;
-      case 'delRow': if (trackRef.current) trackRows(rowsOf(t).filter((r) => rIdx.includes(r.rowIndex)), editorOf(t) as HTMLElement, whoRef.current()); else deleteRows(t, rIdx); break;
+      case 'delRow': if (trackRef.current) trackRows(rows0.filter((_, i) => rIdx.includes(i)), editorOf(t) as HTMLElement, whoRef.current()); else deleteRows(t, rIdx); break;
       case 'delCol': deleteCols(t, range(Math.min(...cStart), Math.max(...cEnd))); break;
       case 'delTable': if (trackRef.current) trackRows(rowsOf(t), editorOf(t) as HTMLElement, whoRef.current()); else t.remove(); break;
       case 'clear': wipeCells(cells); break;
@@ -3629,6 +3658,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }
     }
     clearCellSel();
+    // như Word: xóa hàng (cột) xong con trỏ nằm ở hàng (cột) vừa thế chỗ, bấm Xóa tiếp thì xóa đúng hàng đó; không để vùng chọn rơi ra ngoài ô (W165)
+    if ((kind === 'delRow' || kind === 'delCol') && !trackRef.current && t.isConnected) {
+      const { grid } = gridOf(t), line = grid[Math.min(Math.min(...rIdx), grid.length - 1)] ?? [], to = line[Math.min(selC.length && kind === 'delRow' ? 0 : Math.min(...cStart), line.length - 1)];
+      if (to) { const r = document.createRange(); r.selectNodeContents(to.querySelector('p, h1, h2, h3, h4, h5, h6, li') ?? to); r.collapse(true); editorOf(t)?.focus({ preventScroll: true }); const q = window.getSelection(); q?.removeAllRanges(); q?.addRange(r); }
+    }
     afterChange();
   };
   const [splitDlg, setSplitDlg] = useState<HTMLTableCellElement[] | null>(null);
@@ -5584,6 +5618,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const onTableEdge = !!t.closest('.tt-layer'); // chuột phải lên mũi tên chọn cột/hàng ở mép bảng
     if (!t.closest('.ed') && !onTableEdge) return;
     e.preventDefault();
+    if (!onTableEdge && !t.closest('td.tsel, th.tsel') && selectedCells().length) clearCellSel(); // chạm giữ ở ô khác không phát mousedown: bỏ vùng ô chọn cũ, không thì lệnh của menu ăn vào ô cũ
     if (locked) { // hạn chế chỉnh sửa: chỉ còn chép, tìm, mở liên kết, nhận xét (Chỉ nhận xét)
       const a = t.closest('a[href]') as HTMLAnchorElement | null, sl = window.getSelection();
       if (sl?.rangeCount) savedRange.current = sl.getRangeAt(0).cloneRange();
@@ -7596,11 +7631,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           setLastBu(o.lv[0]); setRecentBu((r) => [o.lv[0], ...r.filter((x) => x !== o.lv[0])].slice(0, 6)); afterChange(); refresh(); }} />}
       {headDlg && <HeadNumDialog init={headNum} onClose={() => setHeadDlg(false)} onApply={(sp) => { setHeadDlg(false); toggleHeadNum(sp); }} />}
       {authorDlg && <AuthorDialog init={authorDlg} me={meName} authors={[...new Set([meName, ...comments.map((c) => c.author), ...revs.filter((r) => r.kind !== 'cmt').map((r) => r.author)])]} count={(a) => comments.filter((c) => c.author === a).length} total={comments.length} onClose={() => setAuthorDlg(null)} onApply={renameAuthor} />}
-      {dialog === 'font' && <FontDialog fonts={FONTS} init={{ ...defaultFontSpec(fmt.font, +fmt.size.replace(',', '.') || 13), style: fmt.b && fmt.i ? 'bi' : fmt.b ? 'b' : fmt.i ? 'i' : 'r', sup: fmt.sup, sub: fmt.sub, strike: fmt.s, ul: fmt.u ? 'single' : 'none' }}
+      {dialog === 'font' && <FontDialog fonts={FONTS} init={{ ...defaultFontSpec(fmt.font, +fmt.size.replace(',', '.') || 13), style: fmt.b && fmt.i ? 'bi' : fmt.b ? 'b' : fmt.i ? 'i' : 'r', sup: fmt.sup, sub: fmt.sub, strike: fmt.s, ul: fmt.u ? 'single' : 'none', ...fontAtSel() }}
         onClose={() => setDialog(null)}
-        onApply={(f, css) => { setDialog(null); if (Object.keys(css).length || f.hidden) styleSelection(css as Partial<CSSStyleDeclaration>, f.hidden ? 'hid' : undefined); }}
+        mixStrike={mixedStrike()}
+        onApply={(f, css, deco) => { setDialog(null); if (Object.keys(css).length || deco?.hidden !== undefined) styleSelection(css as Partial<CSSStyleDeclaration>, deco?.hidden ? 'hid' : undefined, deco); }}
         onDefault={(f, scope) => { const v = { family: f.family, size: f.size }; setDocFont((p) => ({ ...v, ...(p?.kern ? { kern: true } : {}) })); touchFonts(); if (scope === 'all') { try { localStorage.setItem('poffice.writer.font', JSON.stringify(v)); } catch { /* bỏ qua */ } } notify(`Phông mặc định: ${f.family}, ${String(f.size).replace('.', ',')} pt${scope === 'all' ? ' (mọi tài liệu mới)' : ' (tài liệu này)'}.`); }} />}
-      {dialog === 'para' && <ParaDialog blocks={selBlocks()} MM={MM} onClose={() => setDialog(null)} onDone={() => { setDialog(null); afterChange(); }} onTabs={() => setTabsDlg(true)}
+      {dialog === 'para' && <ParaDialog blocks={selBlocks()} subs={(() => { const b = selBlocks(); return selParas().filter((x) => !b.includes(x)); })()} MM={MM} onClose={() => setDialog(null)} onDone={() => { setDialog(null); afterChange(); }} onTabs={() => setTabsDlg(true)}
         onDefault={(st, scope) => { setParaDef(st); if (scope === 'all') { try { localStorage.setItem('poffice.writer.para', JSON.stringify(st)); } catch { /* bỏ qua */ } } notify('Đã đặt thụt lề và giãn cách mặc định cho đoạn văn thường.'); }} />}
       {numPos && (
         <Dialog title="Vị trí dấu đầu dòng/số và chữ" onClose={() => setNumPos(null)} width={520}

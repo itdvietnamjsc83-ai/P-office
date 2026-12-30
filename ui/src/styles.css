@@ -302,7 +302,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-bar button { font: inherit; padding: 2px 10px; border: 1px solid #9fbcd6; border-radius: 4px; background: #fff; color: inherit; cursor: pointer; }
 .toc-bar button[data-act="done"] { background: var(--accent, #3C81B5); border-color: transparent; color: #fff; }
 @media print { .toc-bar { display: none; } }
-.caption { text-align: center !important; font-style: italic; font-size: 11pt; }
+.caption { font-style: italic; font-size: 11pt; } .caption:not([style*="text-align"]) { text-align: center !important; } /* người dùng căn lại tên hình, tên bảng thì theo người dùng */
 .footnotes { border-top: 1px solid #000; width: 40%; margin-top: 10mm; padding-top: 4px; font-size: 10pt; }
 .footnotes div { outline: none; }
 .shape { display: inline-block; vertical-align: middle; }
