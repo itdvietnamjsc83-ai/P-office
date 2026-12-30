@@ -107,7 +107,7 @@ print(json.dumps(r))`, join(out, 'hf-free-more')]).toString());
   const cdp = await cx.newCDPSession(p), T = async (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const drag = async (x, y, dx, dy) => { await T('touchStart', x, y); for (let i = 1; i <= 6; i++) { await T('touchMove', x + (dx * i) / 6, y + (dy * i) / 6); await p.waitForTimeout(16); } await T('touchEnd'); await p.waitForTimeout(250); };
   await p.dblclick(H + '.sheet-ov >> nth=0 >> .hf.hdr'); await p.waitForSelector(H + '.hf.hdr.editing'); await p.waitForTimeout(200);
-  await p.locator(H + '.ribbon button').filter({ hasText: /^Chữ nhật$/ }).tap();
+  await p.locator(`:is(${H}.ribbon, .t-bar) button:visible`).filter({ hasText: /^Chữ nhật$/ }).first().tap();
   const scr = () => p.$eval(H + '.canvas, ' + H + '.stage', (e) => e.scrollTop).catch(() => 0), s0 = await scr();
   const box = await p.locator(H + '.hf.hdr.editing').boundingBox(); await drag(box.x + 60, box.y + 40, 90, 50);
   const R = () => p.$eval(H + '.sheet-ov .hf-shapes [data-hs] rect, ' + H + '.sheet .hf-shapes [data-hs] rect', (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
