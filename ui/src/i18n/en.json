@@ -1,4 +1,8 @@
 {"s":{
+"Chia cửa sổ thành hai vùng để xem, sửa hai trang chiếu của cùng bài. Mũi tên: chia dọc hoặc chia ngang":"Split the window into two panes to view and edit two slides of the same presentation. Arrow: split vertically or horizontally",
+"Sang trang ở vùng này thì vùng kia sang theo. Bấm lần nữa để xem riêng":"Changing slides in one pane changes the other too. Click again to view separately",
+"Không xếp được cửa sổ trên máy này":"Windows can't be arranged on this device",
+"Hệ thống không cho dời cửa sổ":"The system does not allow moving the window",
 "Chia cửa sổ thành hai vùng để xem hai chỗ của cùng tài liệu. Mũi tên: chia dọc hoặc chia ngang":"Split the window into two panes to view two places in the same document. Arrow: split vertically or horizontally",
 "Chia ngang (trên, dưới)":"Split horizontally (top, bottom)",
 "Chia dọc (trái, phải)":"Split vertically (left, right)",

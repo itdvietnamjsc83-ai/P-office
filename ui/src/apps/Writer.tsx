@@ -48,7 +48,7 @@ import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems, FontColorIcon } from '../shell/colors';
 import { ScopeCtx, ShownDocCtx, useActiveRef } from '../shell/docs';
 import { useTwin } from '../shell/twin';
-import { sbsRibbon, useSbs, useSelfSplit } from '../shell/side-by-side';
+import { sbsRibbon, splitCmd, useSbs, useSelfSplit } from '../shell/side-by-side';
 import { scopeCss } from '../shell/scope-css';
 import { lockedNow, useViewOnly } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
@@ -538,7 +538,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const paneMode = !!pane;
   const chanRef = useRef<BroadcastChannel | null>(null);
   const fromPeer = useRef(false);
-  const pendingDoc = useRef<DocSync | null>(null);
+  const pendingDoc = useRef<DocSync | null>(null), sentSig = useRef('');
   // bản sao (cửa sổ mới, ngăn chia đôi/xem song song): chờ nhận nội dung từ bản chính rồi mới phát thay đổi của mình
   const helloSent = useRef(false);
   const gotDoc = useRef(!syncId);
@@ -2334,7 +2334,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (syncId && !helloSent.current) { helloSent.current = true; ch.postMessage({ t: 'hello' }); }
     return () => ch.removeEventListener('message', onMsg);
   }, [syncId, changeTick, metaJson, chanOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; return; } pendingDoc.current = null; /* vừa sửa ở đây: bản đang chờ đã cũ, áp vào sẽ mất phần vừa gõ */ chanRef.current.postMessage(snapshot()); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; sentSig.current = ''; return; }
+    // dàn trang lại mà nội dung không đổi thì không gửi; sửa thật ở đây thì bản đang chờ đã cũ, áp vào sẽ mất phần vừa gõ
+    const m = snapshot(), sig = m.html + '\u0001' + (m.cover ?? '') + '\u0001' + metaJson; if (sig === sentSig.current) return; sentSig.current = sig;
+    pendingDoc.current = null; chanRef.current.postMessage(m); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({
     html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverLast.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, protect: protect0, protectOrig, title: docTitle, ...docKeep,
@@ -6408,9 +6411,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, active: mpCols <= 1 && mpOne === zoom, tip: 'Thu phóng vừa một trang, mỗi hàng một trang', onClick: viewOnePage })], [sm({ id: 'multipage', label: 'Nhiều trang', icon: Files, active: mpCols > 1, tip: 'Xếp các trang cạnh nhau vừa khung nhìn (tự xếp khi thu nhỏ hoặc màn hình rộng)', onClick: viewMultiPage })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
-        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split || pane ? 'Bỏ chia' : 'Chia đôi', icon: splitDir === 'side' ? Columns2 : Rows3, active: !!split || !!pane, tip: split || pane ? 'Về một vùng xem' : 'Xem hai chỗ của cùng một tệp, hoặc chọn tệp khác để xem cạnh nhau', onClick: () => (split || pane ? toggleSplit() : sbs.openSelf()), menu: () => [
-            { label: 'Chia ngang', icon: <Rows2 size={16} />, checked: savedSplitDir() === 'stack', onClick: () => sbs.splitSelf('tb') }, { label: 'Chia dọc', icon: <Columns2 size={16} />, checked: savedSplitDir() === 'side', onClick: () => sbs.splitSelf('lr') },
-            ...(split || pane ? [{ sep: true } as MenuItem, { label: 'Bỏ chia', onClick: toggleSplit }] : [])] })], sbsRibbon(sbs)[0]), stack(...sbsRibbon(split || pane ? { ...sbs, self: split ?? pane } : sbs).slice(1))] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [splitCmd(sbs, split ?? pane, splitDir, toggleSplit)], sbsRibbon(sbs)[0]), stack(...sbsRibbon(split || pane ? { ...sbs, self: split ?? pane } : sbs).slice(1))] },
       ],
     },
   ];

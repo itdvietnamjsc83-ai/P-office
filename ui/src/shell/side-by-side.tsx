@@ -9,7 +9,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { AppWindow, ArrowDownUp, Columns2, Copy, FolderOpen, PanelsLeftRight, Rows2, X } from 'lucide-react';
 import { raw, rawA } from '../i18n/raw';
 import { isMobileApp, manyWindows, placeWindow, tauri, tileArea, unplaceWindow } from './desktop';
-import { keepSplitDir, savedSplitDir } from './split-dir';
+import { keepSplitDir, savedSplitDir, type SplitDir } from './split-dir';
 import type { DocApp, OpenDoc } from './DocTabs';
 import { SESSION_ID } from './recovery';
 import { APPS, sm, type Cmd } from './types';
@@ -39,6 +39,16 @@ export const sbsRibbon = (s: SbsApi): Cmd[][] => [
   [sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: s.self ? s.self.sync : s.on && s.sync, disabled: !s.on && !s.self, tip: 'Cuộn các vùng đang xem cùng lúc. Bấm lần nữa để cuộn riêng', onClick: () => (s.self ?? s).toggleSync() })],
   [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !s.on, tip: 'Chia đều các tài liệu đang xem song song', onClick: s.reset })],
 ];
+
+/** Nút Chia đôi của Writer, Slide: bấm mở bảng Chia màn hình với Cùng tệp này chọn sẵn, mũi tên chia ngay; đang chia thì bấm để bỏ */
+export const splitCmd = (s: SbsApi, link: object | null | undefined, dir: SplitDir, toggle: () => void): Cmd => sm({
+  id: 'split', label: link ? 'Bỏ chia' : 'Chia đôi', icon: dir === 'side' ? Columns2 : Rows2, active: !!link, tip: link ? 'Về một vùng xem' : 'Xem hai chỗ của cùng một tệp, hoặc chọn tệp khác để xem cạnh nhau',
+  onClick: () => (link ? toggle() : s.openSelf()), menu: () => [
+    { label: 'Chia ngang', icon: <Rows2 size={16} />, checked: dir === 'stack', onClick: () => s.splitSelf('tb') },
+    { label: 'Chia dọc', icon: <Columns2 size={16} />, checked: dir === 'side', onClick: () => s.splitSelf('lr') },
+    ...(link ? [{ sep: true }, { label: 'Bỏ chia', icon: <X size={16} />, onClick: toggle }] : []),
+  ],
+});
 
 type DocInfo = { id: number; name: string; app: DocApp; dirty: boolean; active: boolean };
 type WinInfo = { win: string; born: number; docs: DocInfo[] };

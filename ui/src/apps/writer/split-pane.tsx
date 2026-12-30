@@ -8,11 +8,18 @@ import { type SplitDir } from '../../shell/split-dir';
 export { keepSplitDir, savedSplitDir, type SplitDir } from '../../shell/split-dir';
 
 /** phần của khung chung theo vùng đang dùng */
-export type PaneChrome = Pick<ShellProps, 'tabs' | 'statusLeft' | 'statusRight' | 'zoom' | 'setZoom' | 'onUndo' | 'onRedo' | 'canUndo' | 'canRedo' | 'requestTab' | 'leftPane' | 'rightPane'>;
+export type PaneChrome = Pick<ShellProps, 'tabs' | 'statusLeft' | 'statusRight' | 'zoom' | 'setZoom' | 'onUndo' | 'onRedo' | 'canUndo' | 'canRedo' | 'requestTab' | 'leftPane' | 'rightPane'> & Partial<Pick<ShellProps, 'tabAction' | 'onComments' | 'printPreview' | 'printSettings' | 'onPrint'>>;
 /** cửa nối vùng dưới với tài liệu chính */
 export class SplitHost {
   /** vùng dưới đang được dùng */
   low = false; chrome: PaneChrome | null = null; private n = 0; private subs = new Set<() => void>();
+  /** own: khung chung lấy trọn phần của vùng đang dùng (Slide: ngăn trang chiếu, xem trước khi in của riêng vùng đó) */
+  own = false;
+  /** Slide: hai vùng chung một nội dung và một dãy bước Hoàn tác, mỗi vùng giữ trang đang xem của mình */
+  hist?: unknown; doc: Record<string, unknown> | null = null; readonly step: { top?: (d: number) => void; low?: (d: number) => void } = {};
+  private takers = new Set<(d: never) => void>();
+  onDoc(f: (d: never) => void) { this.takers.add(f); return () => { this.takers.delete(f); }; }
+  shareDoc(d: object, from: (d: never) => void) { const v = d as Record<string, unknown>; if (this.doc && Object.keys(v).every((k) => v[k] === this.doc![k])) return; this.doc = v; this.takers.forEach((f) => { if (f !== from) f(d as never); }); }
   constructor(readonly id: string, readonly act: () => SplitActs, readonly zoom0: number, readonly top0: number) {}
   sub = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   rev = () => this.n;
@@ -25,7 +32,7 @@ export class SplitHost {
   use(low: boolean) { if (this.low !== low) { this.low = low; this.bump(); } }
   put(c: PaneChrome) { this.chrome = c; if (this.low) this.bump(); }
 }
-export interface SplitActs { save: (as: boolean) => void; close: () => void; focus: () => void; unfocus: () => void; newWindow: () => void; read: () => void; preview: () => void; dir: (d: SplitDir) => void; print: ShellProps['onPrint'] }
+export interface SplitActs { /** Slide: mở chế độ tập trung, trình chiếu tại trang của vùng dưới */ focusAt?: (i: number) => void; save: (as: boolean) => void; close: () => void; focus: () => void; unfocus: () => void; newWindow: () => void; read: () => void; preview: () => void; dir: (d: SplitDir) => void; print: ShellProps['onPrint'] }
 
 const none = () => () => undefined, zero = () => 0;
 /** Khung chung của tài liệu: đang dùng vùng dưới thì lệnh, trạng thái, thu phóng lấy từ vùng đó. Vùng trên không phải vẽ lại. */
@@ -34,12 +41,12 @@ export function SplitShell({ host, ...p }: ShellProps & { host: SplitHost | null
   const c = host?.low ? host.chrome : null;
   const at = useRef(host); at.current = host; // Shell giữ hàm của lần dựng đầu
   const zoomAt = useRef((el: Element) => { const h = at.current; if (h) flushSync(() => h.use(!!el.closest('.writer-split'))); });
-  return <Shell {...p} zoomKey={c ? 'low' : 'top'} onZoomAt={zoomAt.current} {...(c ? { ...c, leftPane: c.leftPane || p.leftPane, rightPane: c.rightPane || p.rightPane } : {})} />;
+  return <Shell {...p} zoomKey={c ? 'low' : 'top'} onZoomAt={zoomAt.current} {...(c ? { ...c, ...(host!.own ? {} : { leftPane: c.leftPane || p.leftPane, rightPane: c.rightPane || p.rightPane }) } : {})} />;
 }
 /** Khung của vùng dưới: chỉ có trang, phần còn lại gửi lên khung chung */
 export function PaneShell({ host, children, ...p }: ShellProps & { host: SplitHost }) {
   const { tabs, statusLeft, statusRight, zoom, setZoom, onUndo, onRedo, canUndo, canRedo, requestTab, leftPane, rightPane } = p;
-  const c: PaneChrome = { tabs, statusLeft, statusRight, zoom, setZoom, onUndo, onRedo, canUndo, canRedo, requestTab, leftPane, rightPane };
+  const c: PaneChrome = { tabs, statusLeft, statusRight, zoom, setZoom, onUndo, onRedo, canUndo, canRedo, requestTab, leftPane, rightPane, ...(host.own ? { tabAction: p.tabAction, onComments: p.onComments, printPreview: p.printPreview, printSettings: p.printSettings, onPrint: p.onPrint } : {}) };
   return <><PanePut host={host} c={c} />{children}</>;
 }
 function PanePut({ host, c }: { host: SplitHost; c: PaneChrome }) {
@@ -69,6 +76,12 @@ export function SplitView({ pct, setPct, host, dir = 'stack', children }: { pct:
       o.scrollTop = to; own.set(o, o.scrollTop); last.set(o, [o.scrollTop, o.scrollHeight]);
     };
     w.addEventListener('scroll', on, { capture: true, passive: true }); return () => w.removeEventListener('scroll', on, true);
+  }, [host]);
+  // Slide: chạm chỗ nào của vùng trên cũng là dùng vùng trên (Writer tự báo từ trang)
+  useEffect(() => {
+    if (!host.own) return; const w = bar.current!.parentElement!;
+    const on = (e: Event) => { if (!(e.target as Element).closest('.writer-split, .writer-split-bar, .show')) host.use(false); };
+    w.addEventListener('pointerdown', on, true); w.addEventListener('focusin', on, true); return () => { w.removeEventListener('pointerdown', on, true); w.removeEventListener('focusin', on, true); };
   }, [host]);
   const drag = (e: React.PointerEvent) => {
     if (e.button) return;
