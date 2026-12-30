@@ -100,10 +100,43 @@ export async function writePath(path: string, data: Uint8Array): Promise<void> {
 }
 
 /* ---------- cửa sổ ---------- */
+/** Mở được nhiều cửa sổ P.Office hay không: máy tính, trình duyệt, Samsung DeX (vỏ Android mở WindowActivity); điện thoại, máy tính bảng thì không */
+export const manyWindows = (): boolean => {
+  if (!isMobileApp()) return true;
+  try { const b = androidBridge(); return !!b?.openWindow && !!b.isDesktopMode?.(); } catch { return false; }
+};
+export type WinRect = { x: number; y: number; w: number; h: number };
+const nums = (s?: string) => (s ? s.split(',').map(Number) : []);
+/** Vùng trống của màn hình để xếp các cửa sổ (điểm ảnh thật) */
+export async function tileArea(): Promise<number[]> {
+  if (isMobileApp()) { const a = nums(androidBridge()?.tileArea?.()); if (a.length !== 4) throw new Error('Không xếp được cửa sổ trên máy này'); return a; }
+  return tauri()!.core.invoke<number[]>('tile_area');
+}
+/** Dời cửa sổ này vào một ô của màn hình. Hệ thống không cho dời thì báo lỗi */
+export async function placeWindow(r: WinRect, lead: boolean): Promise<void> {
+  if (!isMobileApp()) { await tauri()!.core.invoke('place_window', { ...r, lead }); return; }
+  const b = androidBridge(); if (!manyWindows() || !b?.placeWindow) throw new Error('Không xếp được cửa sổ trên máy này');
+  const v = [r.x, r.y, r.w, r.h].map(Math.round); b.placeWindow(v[0], v[1], v[2], v[3]);
+  if (!b.windowBounds?.()) return; // Android 10 trở về trước không cho hỏi lại
+  for (let i = 0; i < 12; i++) { await new Promise((ok) => setTimeout(ok, 100)); const now = nums(b.windowBounds()); if (now.length === 4 && now.every((n, k) => Math.abs(n - v[k]) < 40)) return; }
+  throw new Error('Hệ thống không cho dời cửa sổ');
+}
+export async function unplaceWindow(): Promise<void> {
+  if (isMobileApp()) { androidBridge()?.unplaceWindow?.(); return; }
+  await tauri()!.core.invoke('unplace_window');
+}
+/** Đưa cửa sổ này lên trên các cửa sổ khác */
+export function focusWindow() {
+  if (isMobileApp()) { try { androidBridge()?.focusWindow?.(); } catch { /* vỏ cũ */ } return; }
+  void (tauri()?.window.getCurrentWindow() as unknown as { setFocus?: () => Promise<void> } | undefined)?.setFocus?.().catch(() => undefined);
+}
 /** Mở một cửa sổ mới của P.Office theo địa chỉ trong ứng dụng (vd. "#writer:Ten.docx;sync=ab12").
     Web: window.open; bản cài đặt: cửa sổ hệ điều hành thật. Trả về false nếu bị chặn. */
 export function openAppWindow(url: string, title = 'P.Office', width = 1280, height = 820): boolean {
-  if (isMobileApp()) { void import('./ui').then((m) => m.notify('Điện thoại, máy tính bảng và Samsung DeX chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ.')); return false; }
+  if (isMobileApp()) {
+    if (manyWindows() && androidBridge()?.openWindow?.(url.includes('#') ? url.slice(url.indexOf('#') + 1) : 'center', title, width, height)) return true;
+    void import('./ui').then((m) => m.notify('Điện thoại, máy tính bảng chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ. Mở được nhiều cửa sổ khi dùng Samsung DeX.')); return false;
+  }
   const t = tauri();
   if (!t) return !!window.open(url, '_blank', `popup=yes,width=${width},height=${height}`);
   const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : 'center';
@@ -111,10 +144,11 @@ export function openAppWindow(url: string, title = 'P.Office', width = 1280, hei
   return true;
 }
 /** Đóng cửa sổ này (bản web: chỉ đóng được cửa sổ do phần mềm mở) */
-export function closeWindow() { const t = tauri(); if (t) void t.window.getCurrentWindow().close().catch(() => undefined); else if (window.opener) window.close(); }
+export function closeWindow() { if (isMobileApp()) { androidBridge()?.closeWindow?.(); return; } const t = tauri(); if (t) void t.window.getCurrentWindow().close().catch(() => undefined); else if (window.opener) window.close(); }
 /** Đặt tiêu đề cửa sổ (bản cài đặt không tự theo document.title) */
 export function setWindowTitle(title: string) {
   document.title = title;
+  if (isMobileApp()) { try { androidBridge()?.windowTitle?.(title); } catch { /* vỏ cũ */ } return; }
   void tauri()?.window.getCurrentWindow().setTitle(title).catch(() => undefined);
 }
 /** Menu trên cùng của macOS do vỏ dựng: báo ngôn ngữ để dựng lại */
@@ -364,7 +398,7 @@ export function onFileDrop(cb: (paths: string[]) => void) {
 }
 
 /* ---------- Android (gen/android … MainActivity.kt) ---------- */
-type PoAndroid = AndroidPrinter & { /** kính lúp của hệ thống tại một điểm của trang (0–1 theo bề rộng, chiều cao), zoom: độ phóng */ magnify?: (x: number, y: number, zoom: number) => void; magnifyEnd?: () => void; /** chia sẻ tệp: gửi nội dung từng phần (base64) rồi mở bảng chọn ứng dụng của hệ thống */ shareBegin?: () => void; shareChunk?: (b64: string) => void; shareEnd?: (name: string, mime: string) => void; /** chế độ tập trung: trang vẽ cả dưới vùng giờ, pin; light: nền trang sáng thì chữ giờ, pin màu tối */ immersive?: (on: boolean, light: boolean) => void; /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** hãng và kiểu máy, hiện ở trang quản lý giấy phép */ deviceName?: () => string; /** hiện/ẩn bàn phím ảo (nút khóa bàn phím) */ keyboard?: (show: boolean) => void; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** tên hiển thị của tệp theo địa chỉ content://; rỗng: không biết */ fileName?: (uri: string) => string; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+type PoAndroid = AndroidPrinter & { /** cửa sổ thứ hai trở đi trên Samsung DeX (WindowActivity) */ windowHash?: () => string; windowCount?: () => number; openWindow?: (hash: string, title: string, w: number, h: number) => boolean; closeWindow?: () => void; focusWindow?: () => void; windowTitle?: (t: string) => void; /** xếp cửa sổ, điểm ảnh "x,y,rộng,cao" */ tileArea?: () => string; placeWindow?: (x: number, y: number, w: number, h: number) => void; unplaceWindow?: () => void; windowBounds?: () => string; /** "x,y,rộng" của trang trên màn hình, điểm ảnh */ windowPos?: () => string; /** kính lúp của hệ thống tại một điểm của trang (0–1 theo bề rộng, chiều cao), zoom: độ phóng */ magnify?: (x: number, y: number, zoom: number) => void; magnifyEnd?: () => void; /** chia sẻ tệp: gửi nội dung từng phần (base64) rồi mở bảng chọn ứng dụng của hệ thống */ shareBegin?: () => void; shareChunk?: (b64: string) => void; shareEnd?: (name: string, mime: string) => void; /** chế độ tập trung: trang vẽ cả dưới vùng giờ, pin; light: nền trang sáng thì chữ giờ, pin màu tối */ immersive?: (on: boolean, light: boolean) => void; /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** hãng và kiểu máy, hiện ở trang quản lý giấy phép */ deviceName?: () => string; /** hiện/ẩn bàn phím ảo (nút khóa bàn phím) */ keyboard?: (show: boolean) => void; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** tên hiển thị của tệp theo địa chỉ content://; rỗng: không biết */ fileName?: (uri: string) => string; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
 /** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
 export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
 

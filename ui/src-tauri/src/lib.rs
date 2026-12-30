@@ -732,6 +732,10 @@ pub fn run() {
     run_mobile();
 }
 
+/// Chạy trước giao diện ở mọi cửa sổ di động: nhận biết vỏ di động; cửa sổ mở thêm trên DeX lấy địa chỉ của mình (#writer:Ten.docx…) từ Android.
+#[cfg(mobile)]
+const MOBILE_INIT: &str = "window.__poMobile=true;(function(){try{if(window.top!==window||location.hash.length>1)return;var h=window.PoAndroid&&window.PoAndroid.windowHash&&window.PoAndroid.windowHash();if(h)history.replaceState(null,'',location.pathname+location.search+'#'+h);}catch(e){}})();";
+
 /// Bản di động (Android, iOS – Mục 7.10 kế hoạch 3.19): một cửa sổ toàn màn hình, không menu ứng dụng,
 /// không cửa sổ in riêng; tệp mở/lưu qua trình chọn tệp của hệ điều hành (plugin dialog + fs, đọc được content:// của Android).
 /// Gập/mở máy gập chỉ đổi kích thước WebView – giao diện tự chuyển bố cục điện thoại ↔ máy tính bảng, không tải lại.
@@ -752,14 +756,28 @@ fn run_mobile() {
             license::license_clear
         ])
         .setup(|app| {
-            let init = "window.__poMobile=true;";
             WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
-                .initialization_script(init)
+                .initialization_script(MOBILE_INIT)
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Không khởi động được P.Office");
+        .build(tauri::generate_context!())
+        .expect("Không khởi động được P.Office")
+        .run(|_app, _ev| {
+            // Samsung DeX: WindowActivity (hoặc cửa sổ chính mở lại khi còn cửa sổ khác) vừa hiện ra, gắn giao diện vào đó
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::ActivityRequested { activity_id, .. } = _ev {
+                static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+                let label = format!("w{}", SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+                if let Err(e) = WebviewWindowBuilder::new(_app, label, WebviewUrl::App("index.html".into()))
+                    .activity_id(activity_id)
+                    .initialization_script(MOBILE_INIT)
+                    .build()
+                {
+                    eprintln!("P.Office: không mở được cửa sổ mới: {e}");
+                }
+            }
+        });
 }
 
 #[cfg(desktop)]

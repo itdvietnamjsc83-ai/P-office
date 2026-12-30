@@ -1,7 +1,7 @@
 import { createContext, useContext, useRef, useState } from 'react';
 import { AppWindow, Columns2 } from 'lucide-react';
 import type { Recent } from './recent';
-import { isMobileApp } from './desktop';
+import { manyWindows } from './desktop';
 import { HOLD_CHOICES, HOLD_KEY, holdMs, isTouchApp } from './formfactor';
 import { pick } from '../i18n/core';
 
@@ -27,8 +27,8 @@ export function useActiveRef() {
 /** Cách mở tệp: 'tabs' = nhiều tệp trong một cửa sổ (theo tab); 'windows' = mỗi tệp một cửa sổ riêng. */
 export type WinMode = 'tabs' | 'windows';
 const KEY = 'poffice.winMode';
-/** Android/iOS chỉ có một cửa sổ: luôn mở thành tab. Bật "Mỗi tệp một cửa sổ" ở đó từng làm mọi tệp mở thêm không hiện ra, kể cả sau khi khởi động lại */
-export const oneWindow = () => isMobileApp();
+/** Điện thoại, máy tính bảng chỉ có một cửa sổ (Samsung DeX thì mở được nhiều): luôn mở thành tab. Bật "Mỗi tệp một cửa sổ" ở đó từng làm mọi tệp mở thêm không hiện ra, kể cả sau khi khởi động lại */
+export const oneWindow = () => !manyWindows();
 export const getWinMode = (): WinMode => { if (oneWindow()) return 'tabs'; try { return localStorage.getItem(KEY) === 'windows' ? 'windows' : 'tabs'; } catch { return 'tabs'; } };
 export const setWinMode = (m: WinMode) => { try { localStorage.setItem(KEY, m); } catch { /* bỏ qua */ } window.dispatchEvent(new Event('poffice-winmode')); };
 

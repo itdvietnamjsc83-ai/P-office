@@ -7,7 +7,7 @@ import { openAppWindow, toggleFullscreen, isDesktop } from './desktop';
 import { PopupMenu, type MenuItem } from './Menu';
 import { APPS, type AppId } from './types';
 import { getWinMode, oneWindow, setWinMode } from './docs';
-import { dragOut, dragOver, hostTabs } from './tab-move';
+import { dragOut, dragOver, hostTabs, screenAt } from './tab-move';
 import { notify, soon } from './ui';
 
 /** Toàn màn hình: bản cài đặt đổi cửa sổ, bản web dùng toàn màn hình của trình duyệt */
@@ -53,7 +53,7 @@ export function DocTabs(p: {
       if (!moved.current) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved.current = true; tab.setPointerCapture(ev.pointerId); setDrag(i); document.body.classList.add('tab-dragging'); }
       const c = { x: ev.clientX, y: ev.clientY };
       setGhost(inside(ev) ? { ...c, name: d.name } : null); setOver(onBar(c) ? slot(c.x) : null);
-      if (inside(ev)) { if (away) { away = false; dragOut(); } } else if (Date.now() - told > 60) { told = Date.now(); away = true; dragOver({ x: ev.screenX, y: ev.screenY }); }
+      if (inside(ev)) { if (away) { away = false; dragOut(); } } else if (Date.now() - told > 60) { told = Date.now(); away = true; dragOver(screenAt(ev)); }
     };
     const end = (ev: globalThis.PointerEvent | KeyboardEvent) => {
       if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
@@ -62,7 +62,7 @@ export function DocTabs(p: {
       document.body.classList.remove('tab-dragging'); setDrag(null); setOver(null); setGhost(null); if (away) dragOut();
       if (ev instanceof KeyboardEvent) { ev.preventDefault(); ev.stopPropagation(); return; }
       if (ev.type !== 'pointerup') return;
-      if (!inside(ev)) { p.moveOut(d.id, { x: ev.screenX, y: ev.screenY }); return; }
+      if (!inside(ev)) { p.moveOut(d.id, screenAt(ev)); return; }
       if (onBar({ x: ev.clientX, y: ev.clientY })) { const s = slot(ev.clientX), to = s > i ? s - 1 : s; if (to !== i) p.reorder(i, to); }
     };
     tab.addEventListener('pointermove', mv); tab.addEventListener('pointerup', end); tab.addEventListener('pointercancel', end); window.addEventListener('keydown', end, true);

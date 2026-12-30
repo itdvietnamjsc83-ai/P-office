@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- xếp các cửa sổ P.Office cạnh nhau trên DeX -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- AndroidTV support -->
@@ -84,6 +86,15 @@
             
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
         </activity>
+
+        <!-- cửa sổ thứ hai trở đi trên Samsung DeX, màn hình ngoài (MainActivity.openWindow) -->
+        <activity
+            android:name=".WindowActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|touchscreen|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density"
+            android:label="@string/main_activity_title"
+            android:taskAffinity="vn.poffice.window"
+            android:resizeableActivity="true"
+            android:exported="false" />
 
         <!-- khởi động lại sạch khi tiến trình cũ còn chạy ngầm mà cửa sổ đã đóng (MainActivity.restartClean) -->
         <activity

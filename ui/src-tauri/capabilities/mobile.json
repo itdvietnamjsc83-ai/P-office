@@ -1,9 +1,9 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Quyền của bản di động (Android, iOS): một cửa sổ chính, chọn tệp, đọc tệp người dùng đã chọn (ghi tệp chỉ qua lệnh write_file của phần lõi, có hỏi giấy phép)",
+  "description": "Quyền của bản di động (Android, iOS): cửa sổ chính và các cửa sổ mở thêm trên Samsung DeX (w*), chọn tệp, đọc tệp người dùng đã chọn (ghi tệp chỉ qua lệnh write_file của phần lõi, có hỏi giấy phép)",
   "platforms": ["android", "iOS"],
-  "windows": ["main"],
+  "windows": ["main", "w*"],
   "permissions": [
     "core:default",
     "dialog:default",
