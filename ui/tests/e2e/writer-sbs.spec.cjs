@@ -69,5 +69,5 @@ for f, name, size, color, n, sp in ((sys.argv[1], 'A', 18, 0xC00000, 120, 2), (s
   await page.locator('.doc-tab:not(.home)').nth(1).locator('.dt-x').click(); await page.click('.dlg button:has-text("Không lưu")');
   await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Đã tắt Xem song song')));
   expect.equal(await page.locator(V).count(), 0); await page.waitForTimeout(300); expect.deepEqual(await look('A'), lookA);
-  await tab('Xem'); await page.click(btn('Xem song song')); await page.waitForSelector(D); expect.equal(await page.evaluate(() => localStorage.getItem('poffice.sbs.dir')), 'tb');
+  await tab('Xem'); await page.click(btn('Xem song song')); await page.waitForSelector(D); expect.equal(await page.evaluate(() => localStorage.getItem('poffice.splitDir')), 'stack');
 };

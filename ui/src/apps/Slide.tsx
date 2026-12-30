@@ -4,6 +4,7 @@ import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom, fromPad, useFormFactor } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
+import { lastShared, newClipId, onShared, putShared } from '../shell/clip-share';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -58,7 +59,7 @@ import { cloneShapes, followAll, isConn, lineKind, rerouted, shortest, targets, 
 import { CornerDownRight, Minus, Route, Spline, Unlink } from 'lucide-react';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { dropBlobs, srcData } from '../shell/blobs';
-import { useRecovery } from '../shell/recovery';
+import { SESSION_ID, useRecovery } from '../shell/recovery';
 import { heightForText, shrinkToFit } from './slide/autofit';
 import { shapesFromHtml, shapesToHtml } from './slide/clip-html';
 import { writeClip } from './sheet/clip';
@@ -103,9 +104,13 @@ function domFmt(sl: Selection, root: HTMLElement, k: number): TextFmt {
 type DocKeep = Pick<PptxFile, 'keep' | 'objs' | 'layoutParts' | 'masterPart' | 'size' | 'scale' | 'offX' | 'offY'> & { masterO: Master; layoutsO: Layout[]; hO: number };
 /** toàn bộ phần sửa được của bài (một bước Hoàn tác = một bộ này) */
 type DocSt = { slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; slideSize: SlideSize };
-type ClipData = { kind: 'shapes'; items: Shape[]; doc: number | undefined; from: string } | { kind: 'slides'; items: SlideT[]; doc: number | undefined; layouts: Layout[]; ptPx: number };
+type ClipData = { kind: 'shapes'; items: Shape[]; doc: string; from: string } | { kind: 'slides'; items: SlideT[]; doc: string; layouts: Layout[]; ptPx: number };
 /** bộ nhớ tạm dùng chung giữa các bài trình chiếu đang mở; mark = chữ đã đưa vào bộ nhớ tạm của máy cùng lúc (null: không đưa được) */
 const CLIP: { data: ClipData | null; mark: string | null } = { data: null, mark: null };
+// bản chép ở cửa sổ khác; chép ở Sheet thì bản hình, trang chiếu cũ hết hiệu lực
+onShared((s) => { if (s.app === 'slide') { if (s.data !== CLIP.data) { CLIP.data = s.data as ClipData; CLIP.mark = s.text; } } else { CLIP.data = null; CLIP.mark = null; } });
+{ const s = lastShared<ClipData>('slide'); if (s) { CLIP.data = s.data; CLIP.mark = s.text; } }
+const giveClip = (d: ClipData) => { if (CLIP.data === d) putShared({ app: 'slide', id: newClipId(), text: CLIP.mark, data: d }); };
 const blankDeck = (): SlideT[] => [{ id: uid(), layout: 'title', title: '', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition() }];
 
 const S = (p: Partial<SlideT> & { title: string }): SlideT => ({ id: uid(), layout: 'content', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition(), ...p });
@@ -527,10 +532,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   /* ---------- bộ nhớ tạm, chép định dạng, dấu đầu dòng, sắp xếp, bảng, biểu đồ, liên kết, kích thước, nhận xét ---------- */
   const curShape = () => s.shapes.find((x) => x.id === objSel);
+  const docKey = `${SESSION_ID}:${docId}`;
   const setClip = (d: ClipData, text: string, html: string | Promise<string> = '') => {
     CLIP.data = d; CLIP.mark = null; setClipN((n) => n + 1);
-    if (html) { void Promise.resolve(html).then((h) => (CLIP.data === d ? writeClip(h, text) : false)).then((ok) => { if (ok && CLIP.data === d) CLIP.mark = text; }); return; }
-    void navigator.clipboard?.writeText(text).then(() => { if (CLIP.data === d) CLIP.mark = text; }).catch(() => undefined);
+    if (html) { void Promise.resolve(html).then((h) => (CLIP.data === d ? writeClip(h, text) : false)).then((ok) => { if (ok && CLIP.data === d) CLIP.mark = text; giveClip(d); }); return; }
+    void (async () => { try { await navigator.clipboard?.writeText(text); if (CLIP.data === d) CLIP.mark = text; } catch { /* dán bằng bản trong P.Office */ } giveClip(d); })();
   };
   /** HTML của các hình; có biểu đồ thì kèm ảnh vẽ sẵn cho phần mềm khác */
   const clipOf = (items: Shape[]): string | Promise<string> => {
@@ -552,12 +558,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const copy = () => {
     if (textCmd('copy')) return;
     if (selShapes.length) {
-      setClip({ kind: 'shapes', items: selShapes, doc: docId, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'), clipOf(selShapes));
+      setClip({ kind: 'shapes', items: selShapes, doc: docKey, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'), clipOf(selShapes));
       notify(multiObj ? `Đã sao chép ${selShapes.length} đối tượng` : `Đã sao chép ${selShapes[0].name ?? 'đối tượng'}`); return;
     }
     const set = multi.size > 1 ? multi : new Set([cur]);
     const items = slides.filter((_, i) => set.has(i));
-    setClip({ kind: 'slides', items, doc: docId, layouts, ptPx: ptPxNow() }, items.map((x) => [x.title, x.body, x.body2].filter(Boolean).join('\n')).join('\n\n')); notify(`Đã sao chép ${items.length} trang chiếu`);
+    setClip({ kind: 'slides', items, doc: docKey, layouts, ptPx: ptPxNow() }, items.map((x) => [x.title, x.body, x.body2].filter(Boolean).join('\n')).join('\n\n')); notify(`Đã sao chép ${items.length} trang chiếu`);
   };
   const cut = () => { if (textCmd('cut')) return; if (selShapes.length) { copy(); delObjs(); } else { copy(); del(); } };
   /** hình mang sang bài khác: bỏ phần gắn với tệp cũ; đối tượng chỉ có XML gốc (SmartArt…) không mang theo được */
@@ -568,14 +574,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const pasteClip = () => {
     const c = CLIP.data; if (!c) return;
-    const other = c.doc !== docId;
+    const other = c.doc !== docKey;
     if (c.kind === 'shapes') {
       const d = c.from === s.id ? 20 : 0;
       const from = (other ? foreign(c.items) : c.items);
       const added = cloneShapes(from, uid, d);
       if (!added.length) return;
       patch({ shapes: [...s.shapes, ...added] }); pickObjs(added.map((x) => x.id));
-      CLIP.data = { ...c, items: added, from: s.id, doc: docId };
+      CLIP.data = { ...c, items: added, from: s.id, doc: docKey };
       return;
     }
     const k = c.ptPx / ptPxNow();

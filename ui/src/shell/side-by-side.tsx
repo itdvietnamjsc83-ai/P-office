@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppWindow, ArrowDownUp, Columns2, Copy, FolderOpen, PanelsLeftRight, Rows2, X } from 'lucide-react';
 import { raw, rawA } from '../i18n/raw';
-import { tauri } from './desktop';
+import { isMobileApp, manyWindows, placeWindow, tauri, tileArea, unplaceWindow } from './desktop';
 import { keepSplitDir, savedSplitDir } from './split-dir';
 import type { DocApp, OpenDoc } from './DocTabs';
 import { SESSION_ID } from './recovery';
@@ -67,7 +67,7 @@ const Badge = ({ app }: { app: DocApp }) => <span className="dt-badge" style={{ 
 
 /** Hỏi mọi cửa sổ P.Office khác đang mở tài liệu nào */
 async function askWindows(): Promise<WinInfo[]> {
-  if (!chan) return [];
+  if (!chan || !manyWindows()) return [];
   const got = new Map<string, WinInfo>();
   const on = (e: MessageEvent<Msg>) => { const m = e.data; if (m.t === 'here' && m.to === SESSION_ID) got.set(m.win, m); };
   chan.addEventListener('message', on);
@@ -85,24 +85,23 @@ export function slot(i: number, n: number, a: Area, dir: SbsDir): Area {
   return { x: a.x + (i % cols) * w, y: a.y + Math.floor(i / cols) * h, w, h };
 }
 const screenArea = (): Area => { const s = window.screen as Screen & { availLeft?: number; availTop?: number }; return { x: s.availLeft ?? 0, y: s.availTop ?? 0, w: s.availWidth, h: s.availHeight }; };
+/** bản web: trình duyệt chỉ cho dời cửa sổ do phần mềm mở */
+const isWeb = () => !tauri() && !isMobileApp();
 /** vùng xếp: bản cài đặt hỏi vỏ (điểm ảnh thật của màn hình đang dùng), bản web theo màn hình của trình duyệt */
-const tileArea = async (): Promise<Area> => {
-  const t = tauri(); if (!t) return screenArea();
-  const [x, y, w, h] = await t.core.invoke<[number, number, number, number]>('tile_area'); return { x, y, w, h };
-};
+const area4 = async (): Promise<Area> => { if (isWeb()) return screenArea(); const [x, y, w, h] = await tileArea(); return { x, y, w, h }; };
 let before: Area | null = null;
-/** Cửa sổ này tự dời vào ô của mình (mỗi cửa sổ tự làm: hai cửa sổ có thể thuộc hai tiến trình). Trình duyệt chỉ cho dời cửa sổ do phần mềm mở */
+/** Cửa sổ này tự dời vào ô của mình (mỗi cửa sổ tự làm: hai cửa sổ có thể thuộc hai tiến trình) */
 function place(g: Group, area: Area, lead: boolean) {
   const i = g.members.findIndex((m) => m.win === SESSION_ID); if (i < 0) return;
-  const s = slot(i, g.members.length, area, g.dir), t = tauri();
+  const s = slot(i, g.members.length, area, g.dir);
   // cửa sổ đang bấm dời sau cùng để vẫn nằm trên và giữ bàn phím
-  if (t) { setTimeout(() => void t.core.invoke('place_window', { ...s, lead }).catch((e) => { console.error(e); notify('Chưa xếp được cửa sổ này. Chọn “Đưa vào cửa sổ này” để xem song song.'); }), lead ? 350 : 0); return; }
+  if (!isWeb()) { setTimeout(() => void placeWindow(s, lead).catch((e) => { console.error(e); notify('Chưa xếp được cửa sổ này. Chọn “Đưa vào cửa sổ này” để xem song song.'); }), lead ? 350 : 0); return; }
   before ??= { x: window.screenX, y: window.screenY, w: window.outerWidth, h: window.outerHeight };
   try { window.moveTo(s.x, s.y); window.resizeTo(s.w, s.h); } catch { /* trình duyệt không cho */ }
 }
 function unplace() {
-  const t = tauri(), b = before; before = null;
-  if (t) { void t.core.invoke('unplace_window').catch((e) => console.error(e)); return; }
+  const b = before; before = null;
+  if (!isWeb()) { void unplaceWindow().catch((e) => console.error(e)); return; }
   if (b) try { window.resizeTo(b.w, b.h); window.moveTo(b.x, b.y); } catch { /* trình duyệt không cho */ }
 }
 
@@ -150,7 +149,7 @@ export function useSideBySide(h: SbsHost) {
     SELF.get(a)?.stop(); SELF.get(b)?.stop(); setPair({ l: a, r: b }); setSync(sync); hr.current.setActive(a);
   };
   const startGroup = async (others: Member[], dir: SbsDir, sync: boolean) => {
-    const area = await tileArea().catch(screenArea);
+    const area = await area4().catch(screenArea);
     const d = hr.current.docs.find((k) => k.id === hr.current.active); if (!d) return;
     const g: Group = { id: SESSION_ID + Date.now().toString(36), dir, members: [{ win: SESSION_ID, doc: d.id, name: d.name }, ...others] };
     gr.current = g; setGroup(g); setSync(sync);
@@ -252,7 +251,7 @@ export function useSideBySide(h: SbsHost) {
     return () => { cancelAnimationFrame(raf); document.removeEventListener('scroll', on, true); };
   }, [pairOn, group, h.active]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const retile = (d: SbsDir) => { const g = gr.current; if (!g) return; const n = { ...g, dir: d }; gr.current = n; setGroup(n); void tileArea().catch(screenArea).then((area) => { send({ t: 'tile', id: n.id, dir: d, area }); place(n, area, true); }); };
+  const retile = (d: SbsDir) => { const g = gr.current; if (!g) return; const n = { ...g, dir: d }; gr.current = n; setGroup(n); void area4().catch(screenArea).then((area) => { send({ t: 'tile', id: n.id, dir: d, area }); place(n, area, true); }); };
   const on = pairOn || !!group;
   const names = () => [...(pair ? [pair.l === h.active ? pair.r : pair.l].map((i) => h.docs.find((d) => d.id === i)?.name ?? '') : []), ...(group?.members.filter((m) => m.win !== SESSION_ID).map((m) => m.name) ?? [])].filter(Boolean).map((n) => `“${n}”`).join(', ');
   const api: SbsApi = {
@@ -338,7 +337,7 @@ function Board(p: { cur: number; docs: OpenDoc[]; self: SelfSplit | null; first:
           {!mine.length && <p className="muted small">Chưa có tài liệu nào khác đang mở.</p>}</section>
         {(wins ?? []).map((w, i) => <section key={w.win} aria-label={`Cửa sổ ${i + 2}`}><h4><AppWindow size={14} /> {`Cửa sổ ${i + 2}`}</h4>
           {w.docs.map((d) => row(w.win + d.id, d.app, d.name, pick[w.win] === d.id, () => setWinTo(w.win, d.id), () => go({ wins: [{ win: w.win, doc: d.id, name: d.name }] }), d.dirty ? 'Chưa lưu' : undefined))}</section>)}
-        {!wins ? <p className="muted small">Đang tìm các cửa sổ khác…</p> : !wins.length && <section aria-label="Cửa sổ khác"><h4><AppWindow size={14} /> Cửa sổ khác</h4><p className="muted small">Chưa có cửa sổ nào khác đang mở.</p></section>}
+        {!manyWindows() ? null : !wins ? <p className="muted small">Đang tìm các cửa sổ khác…</p> : !wins.length && <section aria-label="Cửa sổ khác"><h4><AppWindow size={14} /> Cửa sổ khác</h4><p className="muted small">Chưa có cửa sổ nào khác đang mở.</p></section>}
       </div>
       {(wins?.length ?? 0) > 0 && (
         <div className="opt-row sbs-how"><span>Cửa sổ khác</span><div className="seg">

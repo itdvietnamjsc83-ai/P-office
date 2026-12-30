@@ -10,6 +10,20 @@ export type Clip = {
   rect: Rect; sheet: number; /** tên trang nguồn: chèn, xóa, dời trang tính sau khi chép vẫn lấy đúng trang */ name: string; cut: boolean;
   cells: (Cell | undefined)[][]; /** hàng nguồn của từng hàng đã chép (bỏ hàng ẩn vì lọc) */ rows: number[]; /** cột nguồn của từng cột đã chép */ cols: number[];
   merges: Rect[]; valid: Valid[]; cf?: CF[]; /** còn đường viền chạy, Enter dán được: từ lúc chép tới lần sửa kế tiếp */ live?: boolean;
+  /** chép ở sổ khác (tab khác, cửa sổ khác): giá trị đã tính, độ rộng cột đi kèm vì không có sổ nguồn để hỏi */ far?: Far;
+};
+export type Far = { id: string; /** sổ nguồn; các cửa sổ của cùng một sổ có cùng mã */ book: string; vals: unknown[][]; colW: (number | undefined)[]; font: { name: string; size: number } };
+/** Bản chép mang sang sổ khác: công thức chỉ trỏ trong chính trang đó thì giữ; công thức trỏ sang trang khác, tên vùng, bảng của sổ nguồn thì đổi thành giá trị */
+export function toFar(c: Clip, f: Omit<Far, 'vals'>, val: (i: number, j: number) => unknown, names: string[]): Clip {
+  const nm = names.length ? new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/^.*!/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.(])', 'i') : null;
+  const out = (v: string) => { const t = v.replace(/"(?:[^"]|"")*"/g, '""'); return /[![]/.test(t) || !!nm?.test(t); };
+  const vals = c.cells.map((r, i) => r.map((x, j) => (x?.v ? (x.v.startsWith('=') ? val(i, j) : x.v) : '')));
+  return { ...c, sheet: -1, name: '\u0000', far: { ...f, vals }, cells: c.cells.map((r, i) => r.map((x, j) => (x?.v.startsWith('=') && out(x.v) ? { ...x, v: asText(vals[i][j]), cv: undefined, arr: undefined } : x))) };
+}
+/** phông mặc định của sổ nguồn khác sổ này: ghi phông vào ô để chữ hiện như ở nguồn */
+export const farFont = (c: Clip, here: { name: string; size: number }): Clip => {
+  const f = c.far!.font; if (f.name === here.name && f.size === here.size) return c;
+  return { ...c, cells: c.cells.map((r) => r.map((x) => (x?.v ? { ...x, s: { ...x.s, font: x.s?.font ?? f.name, size: x.s?.size ?? f.size } } : x))) };
 };
 /** fnum, vnum: công thức / giá trị kèm định dạng số; vfmt: giá trị kèm định dạng nguồn; noborder: tất cả trừ viền; keepw: tất cả kèm độ rộng cột; link: công thức trỏ về ô nguồn */
 export type PasteWhat = 'all' | 'formulas' | 'fnum' | 'values' | 'vnum' | 'vfmt' | 'formats' | 'noborder' | 'keepw' | 'notes' | 'valid' | 'widths' | 'link';
