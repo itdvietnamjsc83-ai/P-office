@@ -12,6 +12,7 @@ import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { brkBorder, pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import { HF_TOK, mfInstr, mfOfTok } from './mailmerge';
+import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
 import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
 import { baseOf, docRoot, extra, fixBookmarks, mark, RawDoc, resolveKeep, stripMarks, tocRowXml } from './docx-keep';
@@ -1101,7 +1102,7 @@ function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[
 /** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
     Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
 export const HF_OWN_RSID = '00B0FF1C';
-function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = '', deco?: HfDeco): string {
+function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = '', deco?: HfDeco, geo?: HfGeo): string {
   const title = c.m.title ?? 'Tài liệu';
   const saved = { rels: c.rels, nextRel: c.nextRel };
   const own: Rel[] = [];
@@ -1111,12 +1112,14 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   const bdrSide = isHeader ? 'bottom' : 'top';
   const shd = style === 'band' || deco?.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${(deco?.fill ?? '#E7E6E6').slice(1).toUpperCase()}"/>` : '';
   const line = style === 'line' || !!deco?.bd, bdAttr = (sp: number) => (deco?.bd ? `w:val="${deco.bd[0]}" w:sz="${deco.bd[1]}" w:space="${sp ? deco.bd[2] : 0}" w:color="${deco.bd[3].slice(1).toUpperCase()}"` : `w:val="single" w:sz="6" w:space="${sp}" w:color="auto"`);
-  const ink = deco?.fill && deco.ink && deco.ink !== inkOn(deco.fill) ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
+  const ink = deco?.ink && deco.ink !== (deco.fill ? inkOn(deco.fill) : '#000000') ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
   try {
     const cells = slots.map((sl) => slotLines(c, sl, title, ink));
-    if (cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl))) {
+    const one = cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl));
+    if (deco?.v) body = designXml(deco, isHeader, geo ?? { tw: c.textWidthTw, ml: 1440, mr: 1440, compat: 15 }, pStyle, cells, one, (t, own) => slotLines(c, t, title, own ? {} : ink));
+    else if (one) {
       const bdr = line ? `<w:pBdr><w:${bdrSide} ${bdAttr(1)}/></w:pBdr>` : '';
-      const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(c.textWidthTw / 2)}"/><w:tab w:val="right" w:pos="${c.textWidthTw}"/></w:tabs>`;
+      const tabs = hfTabs(Math.round(c.textWidthTw / 2), c.textWidthTw);
       body = `<w:p><w:pPr>${pStyle}${bdr}${shd}${tabs}</w:pPr>${cells[0][0] ?? ''}<w:r><w:tab/></w:r>${cells[1][0] ?? ''}<w:r><w:tab/></w:r>${cells[2][0] ?? ''}</w:p>`;
     } else {
       const used = cells.map((l) => l.some(Boolean));
@@ -1128,7 +1131,7 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
       const none = '<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/>';
       const tblB = line ? none.replace(`<w:${bdrSide} w:val="nil"/>`, `<w:${bdrSide} ${bdAttr(0)}/>`) : none;
       const tc = (i: number) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/>${shd}<w:vAlign w:val="${isHeader ? 'bottom' : 'top'}"/></w:tcPr>${cells[i].map((ln) => `<w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${JC[i]}"/></w:pPr>${ln}</w:p>`).join('')}</w:tc>`;
-      body = `<w:tbl><w:tblPr><w:tblW w:w="${c.textWidthTw}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${tblB}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr>${[0, 1, 2].map(tc).join('')}</w:tr></w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
+      body = `<w:tbl><w:tblPr><w:tblW w:w="${c.textWidthTw}" w:type="dxa"/><w:tblBorders>${tblB}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr>${[0, 1, 2].map(tc).join('')}</w:tr></w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
     }
   } finally {
     c.rels = saved.rels; c.nextRel = saved.nextRel;
@@ -1136,10 +1139,14 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   if (own.length && partName) c.parts[relsPath('word/' + partName)] = writeRels(own.map((r) => ({ ...r, target: r.target })));
   const tag = isHeader ? 'hdr' : 'ftr';
   // dấu "đầu/chân trang do P.Office dựng" (HF_OWN_RSID): khi đọc lại giữ cách ghi ô gọn (chữ + mã trường), không dựng từng dòng theo số đo Word
+  // hình vẽ: neo theo trang giấy, đặt ở đoạn cấp ngoài cùng (đoạn sau bảng, hoặc chính dòng chữ)
+  if (deco?.sh?.length) { const i = body.lastIndexOf('<w:p><w:pPr>'), j = body.indexOf('</w:pPr>', i) + 8; body = body.slice(0, j) + shapesXml(deco.sh) + body.slice(j); }
   body = body.replace(/<w:p>(?=<w:pPr><w:pStyle )/g, `<w:p w:rsidR="${HF_OWN_RSID}">`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}>${extra}${body}</w:${tag}>`;
 }
 /** Số trang ở vị trí tùy chỉnh: khung (framePr) theo mép giấy; cạnh bên → hộp văn bản chữ xoay (trang ngang đóng quyển) */
+/** bề rộng vùng chữ, lề trái, phải (twip) của section – cho dải màu hết bề ngang giấy */
+const hfGeoOf = (c: Ctx, s: PageSetup): HfGeo => { const [w] = pageSize(s), ml = mmToTw(s.m.l), mr = mmToTw(s.m.r); return { tw: mmToTw(w) - ml - mr, ml, mr, compat: c.compat ?? 15 }; };
 let pnShapeId = 9000;
 function pnPosXml(c: Ctx, p: PnPos, odd: boolean): string {
   const [pw, ph] = pageSize(c.m.setup);
@@ -1311,8 +1318,8 @@ ${H(1, 15)}${H(2, 13.5)}${H(3, 13, '<w:i/><w:iCs/>')}${H(4, 13, '<w:i/><w:iCs/>'
 <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:ind w:left="720" w:firstLine="0"/><w:contextualSpacing/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Heading1"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style>
 ${TOC(1)}${TOC(2)}${TOC(3)}${TOC(4)}${TOC(5)}${TOC(6)}
-<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="${sz - 4}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs><w:spacing w:before="0" w:after="0"/><w:ind w:firstLine="0"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="CommentText"><w:name w:val="annotation text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
@@ -1453,7 +1460,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
       if (rid) { refs += `<w:${tag} w:type="${T}" r:id="${rid}"/>`; live[id] = keys[id]; continue; }
       const h = T === 'first' ? eff.first : T === 'even' ? eff.even : eff.def;
       const name = hfName(part);
-      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name, part === 'hdr' ? h.hx : h.fx);
+      c.parts['word/' + name] = hfPartXml(c, h[part], part === 'hdr' ? h.hs : h.fs, part === 'hdr', part === 'hdr' && m.setup.pnPos ? pnPosXml(c, m.setup.pnPos, T !== 'even') : '', name, part === 'hdr' ? h.hx : h.fx, hfGeoOf(c, last ? m.setup : { ...m.setup, ...(readSecGeo(brkEls[i]) ?? {}) }));
       refs += `<w:${tag} w:type="${T}" r:id="${addRel(c, REL(part === 'hdr' ? 'header' : 'footer'), name)}"/>`;
       live[id] = keys[id];
     }

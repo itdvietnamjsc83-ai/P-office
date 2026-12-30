@@ -467,7 +467,7 @@ const EXACT: Record<string, ReactNode> = {
   // bảng
   'Chèn bảng…': L(Table), 'Bảng nhanh: Dự toán (STT, Nội dung, ĐVT, SL, Đơn giá, Thành tiền)': tableIcon(4, 4, 'head'), 'Bảng nhanh: Lịch tháng': L(Calendar),
   'Vẽ bảng': tableIcon(3, 3, 'draw'), 'Chuyển văn bản thành bảng…': textToTableIcon,
-  'Chèn cột bên trái': L(BetweenVerticalStart), 'Chèn cột bên phải': L(BetweenVerticalEnd), 'Chèn hàng phía trên': L(BetweenHorizontalStart), 'Chèn hàng phía dưới': L(BetweenHorizontalEnd),
+  'Chèn cột bên trái': L(BetweenVerticalStart), 'Chèn cột bên phải': L(BetweenVerticalEnd), 'Chèn hàng phía trên': L(BetweenHorizontalStart), 'Chèn hàng phía dưới': L(BetweenHorizontalEnd), 'Thêm hàng bên dưới': L(BetweenHorizontalEnd), 'Thêm cột bên phải': L(BetweenVerticalEnd),
   'Xóa hàng': tableIcon(3, 3, 'delRow'), 'Xóa cột': tableIcon(3, 3, 'delCol'), 'Xóa nội dung ô': L(Eraser), 'Xóa bảng': tableIcon(3, 3, 'del'),
   'Chọn ô': tableIcon(3, 3, 'cell'), 'Chọn hàng': tableIcon(3, 3, 'row'), 'Chọn cột': tableIcon(3, 3, 'col'), 'Chọn bảng': tableIcon(3, 3, 'all'),
   'Gộp ô': L(TableCellsMerge), 'Tách ô': L(TableCellsSplit), 'Tách ô…': L(TableCellsSplit), 'Phân phối đều các cột': tableIcon(3, 2, 'dist'), 'Tự vừa nội dung': tableIcon(3, 2, 'fit'),

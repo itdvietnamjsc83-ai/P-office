@@ -121,6 +121,10 @@ import { sheetPaste } from './writer/paste-excel';
 import { fnrefBeside, leaveFnref, selectFnref, selectedFnref } from './writer/fnref-caret';
 import { tableLook, wordTable, type TableLook } from './writer/new-table';
 import { buildTable, replaceBlocks, tableToText, rememberSep, type Sep } from './writer/convert-table';
+import { inkOn } from './writer/docx-common';
+import { designOf, hfFrame, HfShapes, stOf, tidy, type HfCell, type HfPen, type HfShape, type HfTool } from './writer/hf-design';
+import { hfDesignGroups } from './writer/hf-ribbon';
+import { HfDrawLayer } from './writer/hf-draw';
 import { HF_TOK, MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, hfFields, mergeHf, mergedHtml, mfHtml, mfOfTok, mfTok, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
@@ -305,6 +309,8 @@ const childrenNear = (ed: HTMLElement, y0: number, y1: number): HTMLElement[] =>
 };
 /** số khối cấp cao từ đó trở lên thì vạch khung đoạn chỉ kẻ quanh vùng đang xem (drawBounds) */
 const BND_ALL = 400;
+/** mã ô bảng trong đầu/chân trang (lastSlot.i) bắt đầu từ đây; chưa có hình thì dùng chung một danh sách rỗng */
+const HF_CELL = 100, NO_SH: HfShape[] = [];
 const HF_TPL_KEY = 'poffice.writer.hfTemplates';
 const loadHfTpls = (): HfTpl[] => { try { const a = JSON.parse(localStorage.getItem(HF_TPL_KEY) ?? '[]'); return Array.isArray(a) ? a.filter((x) => x && x.name && Array.isArray(x.s)) : []; } catch { return []; } };
 const saveHfTpls = (a: HfTpl[]) => { try { localStorage.setItem(HF_TPL_KEY, JSON.stringify(a)); } catch { notify('Không lưu được mẫu (bộ nhớ trình duyệt đầy?)'); } };
@@ -936,7 +942,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const compatRef = useRef(15); compatRef.current = compat;
   const wcOffRef = useRef(false); // Normal của tệp tắt kiểm soát dòng mồ côi/góa
   const [feLay, setFeLay] = useState(false); // tệp ghi w:useFELayout
-  const [hfWord, setHfWord] = useState(false); // tệp Word: chữ đầu/chân trang theo kiểu Header/Footer (dựa Normal) – cỡ chữ Normal, màu đen
+  const [hfWord, setHfWord] = useState<boolean | number>(false); // số: cỡ chữ của kiểu Header khi đầu/chân trang do P.Office dựng. tệp Word: chữ đầu/chân trang theo kiểu Header/Footer (dựa Normal) – cỡ chữ Normal, màu đen
   const [defTab, setDefTab] = useState(720); // w:defaultTabStop (twip) – layout.ts layoutTabs đọc biến --dtab
   const headNumRef = useRef(headNum); headNumRef.current = headNum;
   const [headDlg, setHeadDlg] = useState(false);
@@ -958,6 +964,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [multiN, setMultiN] = useState(0);
   const [multiRects, setMultiRects] = useState<{ l: number; t: number; w: number; h: number }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  /** vẽ hình trong đầu/chân trang: công cụ, nét bút, hình đang chọn */
+  const [hfTool, setHfTool] = useState<HfTool>('sel'), [hfPen, setHfPen] = useState<HfPen>({ s: 'single', lw: 1, c: '#000000', f: '' }), [hfSel, setHfSel] = useState<null | { part: 'hdr' | 'ftr'; i: number }>(null);
+  /** i: ô chữ 0–2; từ 100 trở lên là ô bảng: 100 + hàng × 20 + cột (HF_CELL) */
+  const [hfCell, setHfCell] = useState<string | null>(null);
+  const hfIdle = useRef<(ae: HTMLElement) => boolean>(() => false);
   const lastSlot = useRef<null | { sec: number; v: Variant; part: 'hdr' | 'ftr'; i: number; el: HTMLElement }>(null);
   const [hfTpls, setHfTpls] = useState<HfTpl[]>(loadHfTpls);
   const logoInput = useRef<HTMLInputElement | null>(null);
@@ -1038,7 +1049,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     while (n) {
       if (n === bodyRef.current || n === coverRef.current) return n as HTMLElement;
       // ô đầu/chân trang đang sửa: định dạng chữ (đậm, phông, cỡ, màu…) dùng chung các lệnh của tab Trang đầu
-      if (n instanceof HTMLElement && n.classList.contains('slot') && n.isContentEditable && n.parentElement?.classList.contains('hf')) return n;
+      if (n instanceof HTMLElement && n.classList.contains('slot') && n.isContentEditable && n.closest('.hf')) return n;
       n = n.parentNode;
     }
     return null;
@@ -1192,7 +1203,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const r = ov.getBoundingClientRect(); const z = exactZoom(r.height / (ov.offsetHeight || ph) || 1, zoomRef.current / 100);
       const h = ov.querySelector<HTMLElement>(':scope > .hf.hdr'), f = ov.querySelector<HTMLElement>(':scope > .hf.ftr');
       // đầu/chân trang trống (tệp không có đầu/chân trang) không đẩy lề như Word – khung trống vẫn cao tối thiểu để nhấp đúp
-      const live = (x?: HTMLElement | null) => !!x && (!!x.textContent?.trim() || /\bst-(line|band)\b/.test(x.className) || !!x.querySelector('img, svg, table, canvas, .hl'));
+      const live = (x?: HTMLElement | null) => !!x && (!!x.textContent?.trim() || /\bst-(line|band|x)\b/.test(x.className) || !!x.querySelector('img, svg, table, canvas, .hl'));
       const hr = live(h) ? h!.getBoundingClientRect() : undefined, fr = live(f) ? f!.getBoundingClientRect() : undefined;
       return { t: hr && hr.height > 0 ? Math.ceil((hr.bottom - r.top) / z) : 0, b: fr && fr.height > 0 ? Math.ceil((r.bottom - fr.top) / z) : 0 };
     });
@@ -2146,7 +2157,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       setHasCover(!!d.hasCover);
       setSetup(d.setup); setHf(d.hf); setComments0(d.comments); setFootnotes(d.footnotes); setTrack(!!d.track); setProtect(d.protect ?? 'none'); setProtectOrig(d.protectOrig); setA11yOn(false);
       setNumFmts((p) => [...p.filter((n) => !d.numFmts.some((x) => x.id === n.id)), ...d.numFmts]);
-      setDocFont({ family: d.defaults.font, size: d.defaults.size, ...(d.defaults.kern ? { kern: true } : {}) }); setHfWord(true);
+      setDocFont({ family: d.defaults.font, size: d.defaults.size, ...(d.defaults.kern ? { kern: true } : {}) }); setHfWord(d.defaults.hfSize ?? true);
       setDocFonts([...new Set([d.defaults.font, ...fontsInHtml(d.html)].filter(Boolean))]);
       { const ti = d.defaults.ti ?? 0; setParaDef({ ...readPara(undefined, MM), before: d.defaults.before, after: d.defaults.after, ls: 'multiple', at: d.defaults.lh, special: ti > 0.5 ? 'first' : 'none', by: ti > 0.5 ? +((ti / 72) * 2.54).toFixed(2) : 1.27, align: d.defaults.align ?? 'left' }); }
       setDocKeep({ fileStyles: d.fileStyles, bibPart: d.bibPart, keep: d.keep, src: d.src, objs: d.objs, hfOrig: d.hfOrig, hfRefs: d.hfRefs, hfSig0: d.hfSig0, lastSect: d.lastSect, setupOrig: d.setupOrig, fnOrig: d.fnOrig, cmtOrig: d.cmtOrig, pageBorderOrig: d.pageBorderOrig ?? null, wmOrig: d.wmOrig, accentsOrig: d.accentsOrig });
@@ -2921,7 +2932,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const applyFonts = (head: string, body: string) => {
     putStyles(fontPatches(stylesNow.current, head, body)); clearDirectFonts(edRoots());
     const slot = (x: string) => { if (!/font-family/i.test(x)) return x; const t = document.createElement('div'); t.innerHTML = x; return clearDirectFonts([t]) ? t.innerHTML : x; };
-    const h = hfNow.current, mp = (v: HF): HF => ({ ...v, hdr: v.hdr.map(slot) as HF['hdr'], ftr: v.ftr.map(slot) as HF['ftr'] }), nh: HFAll = { def: mp(h.def), first: mp(h.first), even: mp(h.even) };
+    const h = hfNow.current, tb = (x?: HfDeco) => (x?.tb ? { ...x, tb: { ...x.tb, t: x.tb.t.map((q) => q.map((e) => ({ ...e, t: slot(e.t) }))) } } : x), mp = (v: HF): HF => ({ ...v, hdr: v.hdr.map(slot) as HF['hdr'], ftr: v.ftr.map(slot) as HF['ftr'], ...(v.hx ? { hx: tb(v.hx) } : {}), ...(v.fx ? { fx: tb(v.fx) } : {}) }), nh: HFAll = { def: mp(h.def), first: mp(h.first), even: mp(h.even) };
     if (JSON.stringify(nh) !== JSON.stringify(h)) setHf(nh);
     setDesign((d) => ({ docFont: { size: 13, ...d.docFont, family: body }, themeFonts: { head, body } }));
     setDocFonts((l) => [...new Set([body, head, ...l])]);
@@ -4317,9 +4328,23 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     syncBrkData();
     bumpChange();
   };
+  /** Ô đầu/chân trang đang có con trỏ mà chưa gõ gì mới: Hoàn tác là của tài liệu (nét kẻ, hình vẽ, bảng vừa đổi); đang gõ dở thì hoàn tác chữ trong ô */
+  hfIdle.current = (ae) => {
+    const ls = lastSlot.current; if (!hfEdit || !ls || ls.el !== ae) return false;
+    const cur = ls.i >= HF_CELL ? (ls.part === 'hdr' ? secs[styleSrcOf(secs, ls.sec, 'hdr')].hf[ls.v].hx : secs[styleSrcOf(secs, ls.sec, 'ftr')].hf[ls.v].fx)?.tb?.t[Math.floor((ls.i - HF_CELL) / 20)]?.[(ls.i - HF_CELL) % 20]?.t ?? '' : secs[srcOf(secs, ls.sec, ls.part, ls.i)].hf[ls.v][ls.part][ls.i];
+    const d = document.createElement('div'); d.innerHTML = slotHtml(cur, '#', '#', docTitle);
+    return slotText(ae).replace(/#/g, '') === slotText(d).replace(/#/g, '');
+  };
   /** Ghi nội dung một ô vào section nguồn (ô đang "Liên kết với trước" thì sửa ở section trước, như Word) */
   const saveSlot = (sec: number, v: Variant, part: HfPart, i: number, el: HTMLElement) => {
     const text = slotText(el);
+    if (i >= HF_CELL) {
+      const r = Math.floor((i - HF_CELL) / 20), c = (i - HF_CELL) % 20, j = styleSrcOf(secs, sec, part), old = (part === 'hdr' ? secs[j].hf[v].hx : secs[j].hf[v].fx)?.tb?.t[r]?.[c];
+      if (!old || old.t === text) return;
+      { const d = document.createElement('div'); d.innerHTML = slotHtml(old.t, '#', '#', docTitle); if (slotText(d).replace(/#/g, '') === text.replace(/#/g, '')) return; }
+      updateSec(j, (d) => { const q = (part === 'hdr' ? d.hf[v].hx : d.hf[v].fx)?.tb?.t[r]?.[c]; if (q) q.t = text; return d; });
+      return;
+    }
     const src = srcOf(secs, sec, part, i);
     const cur = secs[src].hf[v][part][i];
     if (cur === text) return;
@@ -4375,7 +4400,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         put.push([v, part, x, slotText(box)]);
         if (v === 'def' || (v === 'first' ? sd.first : setup.diffOddEven)) n += k;
       })));
-      if (put.length) updateSec(j, (d) => { put.forEach(([v, part, x, t]) => { d.hf[v][part][x] = t; }); return d; });
+      // ô của bảng trong đầu/chân trang
+      const cells: [Variant, HfPart, number, number, string][] = [];
+      (['def', 'first', 'even'] as Variant[]).forEach((v) => (['hdr', 'ftr'] as const).forEach((part) => { if (styleSrcOf(secs, j, part) === j) (part === 'hdr' ? sd.hf[v].hx : sd.hf[v].fx)?.tb?.t.forEach((q, r) => q.forEach((e, c) => {
+        if (!e.t) return; const box = document.createElement('div'); box.innerHTML = slotHtml(e.t, '#', '#', docTitle); const k = edit(box); if (!k) return;
+        cells.push([v, part, r, c, slotText(box)]); if (v === 'def' || (v === 'first' ? sd.first : setup.diffOddEven)) n += k;
+      })); }));
+      if (cells.length) updateSec(j, (d) => { cells.forEach(([v, part, r, c, t]) => { (part === 'hdr' ? d.hf[v].hx : d.hf[v].fx)!.tb!.t[r][c].t = t; }); put.forEach(([v, part, x, t]) => { d.hf[v][part][x] = t; }); return d; });
+      else if (put.length) updateSec(j, (d) => { put.forEach(([v, part, x, t]) => { d.hf[v][part][x] = t; }); return d; });
     });
     return n;
   };
@@ -4411,11 +4443,33 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (target === 'all') { for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => ({ ...d, pn: i === 0 ? { ...pn, restart: true } : { restart: false, start: 1, fmt: pn.fmt } })); return; }
     updateSec(target, (d) => ({ ...d, pn: target === 0 ? { ...pn, restart: true } : pn }));
   };
-  /** Đường kẻ / dải màu của phần đang sửa (section hiện tại, loại trang đang sửa) */
-  const setPartStyle = (part: HfPart, st: HF['hs']) => {
-    const sec = curSec();
-    const targets: Variant[] = hfEdit ? [variantOf(hfEdit.k)] : ['def', 'first', 'even'];
-    updateSec(styleSrcOf(secs, sec, part), (d) => { targets.forEach((t) => setHfStyle(d.hf[t], part, st, bandDeco(st))); return d; });
+  /** Sửa thiết kế (đường kẻ, dải màu, bảng, cột) của một phần: section nguồn của kiểu, loại trang đang sửa */
+  const editDesign = (part: HfPart, f: (x: HfDeco, h: HF) => HfDeco | void) => {
+    const v: Variant = hfEdit ? variantOf(hfEdit.k) : 'def';
+    updateSec(styleSrcOf(secs, curSec(), part), (d) => { const h = d.hf[v], x0 = designOf(h, part), x = tidy(f(x0, h) ?? x0); setHfStyle(h, part, x ? stOf(x) : 'plain', x); return d; });
+  };
+  /** Sửa danh sách hình vẽ; đường kẻ, dải màu đang có (kể cả của tệp Word) giữ nguyên */
+  const editHfShapes = (part: HfPart, f: (l: HfShape[]) => void) => {
+    const v: Variant = hfEdit ? variantOf(hfEdit.k) : 'def';
+    updateSec(styleSrcOf(secs, curSec(), part), (d) => { const h = d.hf[v], x: HfDeco = { ...((part === 'hdr' ? h.hx : h.fx) ?? {}) }, l = (x.sh ?? []).map((s) => ({ ...s })); f(l); x.sh = l; setHfStyle(h, part, part === 'hdr' ? h.hs : h.fs, tidy(x)); return d; });
+  };
+  /** Chia cột: cột bị bỏ thì chữ chuyển sang cột còn lại, không mất */
+  const setHfCols = (part: HfPart, n: 0 | 1 | 2 | 3) => {
+    const own = [0, 1, 2].every((i) => srcOf(secs, curSec(), part, i) === styleSrcOf(secs, curSec(), part));
+    editDesign(part, (x, h) => {
+      if (n === 3) delete x.cols; else x.cols = n;
+      const s = h[part], join = (...a: string[]) => a.filter(Boolean).join('&nbsp; ');
+      if (own && n === 1) h[part] = ['', join(s[0], s[1], s[2]), ''];
+      else if (own && n === 2 && s[1]) h[part] = !s[0] ? [s[1], '', s[2]] : !s[2] ? [s[0], '', s[1]] : [join(s[0], s[1]), '', s[2]];
+    });
+  };
+  const askNum = async (title: string, unit: string, val: number, max: number, ok: (v: number) => void) => {
+    let t = String(val).replace('.', ',');
+    const r = await askChoice(<label className="field">{title} ({raw(unit)})<input defaultValue={t} autoFocus inputMode="decimal" onChange={(e) => (t = e.target.value)} style={{ width: 120 }} /></label>, [{ id: 'ok', label: 'Đồng ý', primary: true }, { id: 'cancel', label: 'Hủy' }], title);
+    if (r !== 'ok') return;
+    const n = parseFloat(t.replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > max || (unit === 'pt' && title === 'Độ dày nét' && n < 0.25)) return notify(`Nhập một số từ 0 đến ${max}.`);
+    ok(Math.round(n * 100) / 100);
   };
   /** Lưu đầu/chân trang đang hiện (đã thiết kế) thành mẫu của tôi – dùng lại cho tài liệu khác */
   const saveHfTpl = async (part: HfPart) => {
@@ -4424,11 +4478,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const sec = curSec();
     const h = effHF(secs, sec)[hfEdit ? variantOf(hfEdit.k) : 'def'];
     const slots = [0, 1, 2].map((x) => (ls && ls.part === part && ls.i === x ? slotText(ls.el) : h[part][x])) as Slots;
-    if (slots.every((x) => !x)) return notify(`${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} đang trống – chưa có gì để lưu.`);
+    const st0 = part === 'hdr' ? h.hs : h.fs, x0 = part === 'hdr' ? h.hx : h.fx;
+    if (slots.every((x) => !x) && st0 === 'plain' && !x0) return notify(`${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} đang trống – chưa có gì để lưu.`);
     let name = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} của tôi ${hfTpls.filter((t) => t.part === part).length + 1}`;
     const ok = await askChoice(<label className="field">Tên mẫu<input defaultValue={name} autoFocus onChange={(e) => (name = e.target.value)} style={{ width: 300 }} /></label>, [{ id: 'ok', label: 'Lưu mẫu', primary: true }, { id: 'cancel', label: 'Hủy' }], `Lưu ${part === 'hdr' ? 'đầu trang' : 'chân trang'} thành mẫu`);
     if (ok !== 'ok' || !name.trim()) return;
-    const next = [...hfTpls.filter((t) => !(t.part === part && t.name === name.trim())), { name: name.trim(), part, s: slots, st: part === 'hdr' ? h.hs : h.fs, x: part === 'hdr' ? h.hx : h.fx }];
+    const next = [...hfTpls.filter((t) => !(t.part === part && t.name === name.trim())), { name: name.trim(), part, s: slots, st: st0, x: x0 }];
     setHfTpls(next); saveHfTpls(next);
     notify(`Đã lưu mẫu "${name.trim()}". Mẫu nằm ở mục "Mẫu của tôi" trong menu ${part === 'hdr' ? 'Đầu trang' : 'Chân trang'}.`);
   };
@@ -4471,6 +4526,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   hfActs.current.first = ((i: number) => updateSec(i, (d) => ({ ...d, first: !d.first }))) as never;
   hfActs.current.oe = () => setSetup((s) => ({ ...s, diffOddEven: !s.diffOddEven }));
   hfActs.current.link = ((i: number, cells: [HfPart, number][], on: boolean) => setLink(i, cells, on)) as never;
+  hfActs.current.design = editDesign as never; hfActs.current.shapes = editHfShapes as never; hfActs.current.cols = setHfCols as never;
   hfActs.current.goto = ((d: -1 | 1) => gotoSec(d)) as never;
   /** Chuyển tới đầu/chân trang của section trước/sau */
   const gotoSec = (d: -1 | 1): void => {
@@ -4494,6 +4550,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const closeHf = () => {
     const a = document.activeElement as HTMLElement | null;
     if (a?.closest('.hf .slot')) a.blur();
+    setHfTool('sel'); setHfSel(null);
     setHfEdit(null);
   };
   // mở đầu/chân trang (nhấp đúp, menu): con trỏ vào ngay ô ở chỗ vừa nhấp để gõ được luôn
@@ -4503,7 +4560,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const at = hfAt.current; hfAt.current = null;
     const box = flowRef.current?.closest('.doc')?.querySelector<HTMLElement>('.sheet-ov .hf.editing');
     if (!box || box.contains(document.activeElement)) return;
-    const slots = Array.from(box.querySelectorAll<HTMLElement>('.slot')), r = box.getBoundingClientRect();
+    const slots = Array.from(box.querySelectorAll<HTMLElement>('.slot')).filter((x) => x.offsetWidth), r = box.getBoundingClientRect();
     if (!slots.length) return;
     const hit = at && slots.find((x) => { const q = x.getBoundingClientRect(); return (x.textContent ?? '').replace(/\u200b/g, '') && at.x >= q.left - 4 && at.x <= q.right + 4; });
     const el = hit || (at ? slots[Math.min(slots.length - 1, Math.max(0, Math.floor(((at.x - r.left) / Math.max(1, r.width)) * slots.length)))] : slots.find((x) => (x.textContent ?? '').replace(/\u200b/g, '') || x.querySelector('img')) ?? slots[0]);
@@ -4515,7 +4572,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!hfEdit) return;
     const down = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('.hf') || t.closest('.ribbon-wrap, .ribbon, .tabs, .pop-menu, .dlg')) return;
+      if (t.closest('.hf, .hf-draw') || t.closest('.ribbon-wrap, .ribbon, .tabs, .pop-menu, .dlg')) return;
       if (t.closest('.body-flow, .writer-scroll')) closeHf();
     };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeHf(); };
@@ -5283,7 +5340,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const h = histRef.current;
     // đang sửa đầu/chân trang (vùng soạn thảo riêng) → hoàn tác có sẵn của trình duyệt; nút trên thanh truy cập nhanh luôn hoàn tác tài liệu
     const ae = document.activeElement as HTMLElement | null;
-    if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
+    if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae) && !hfIdle.current(ae)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
     const sc = scrollEl, top = sc?.scrollTop ?? 0, left = sc?.scrollLeft ?? 0;
     if (!h || !(redo ? h.redo() : h.undo())) return; // như Word: hết bước thì nút mờ, phím không làm gì
     // chỗ vừa hoàn tác đang thấy thì trang đứng yên; ở ngoài khung nhìn thì đưa vào giữa khung
@@ -5321,7 +5378,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const k = e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : e.key.toLowerCase();
       if (mod && (k === 'z' || k === 'y')) {
         const ae = document.activeElement as HTMLElement | null;
-        if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae)) return; // đầu/chân trang, hộp chữ riêng
+        if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae) && !hfIdle.current(ae)) return; // đầu/chân trang, hộp chữ riêng
         e.preventDefault(); e.stopImmediatePropagation();
         undoRedoRef.current(k === 'y' || (k === 'z' && e.shiftKey));
         return;
@@ -6512,23 +6569,28 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ...HCELLS.map(([pp, x]) => ({ label: `Đầu trang – ô ${SLOT_NAME[x]}`, checked: lk(pp, x), icon: hfIcon('hdr', x === 0 ? 'two' : x === 1 ? 'center' : 'right-rule'), onClick: () => hfRun('link', sec, [[pp, x]], !lk(pp, x)) })),
       ...FCELLS.map(([pp, x]) => ({ label: `Chân trang – ô ${SLOT_NAME[x]}`, checked: lk(pp, x), icon: hfIcon('ftr', x === 0 ? 'two' : x === 1 ? 'center' : 'right-rule'), onClick: () => hfRun('link', sec, [[pp, x]], !lk(pp, x)) })),
       { sep: true },
-      ...(ls ? [{ label: `Ô đang chọn (${ls.part === 'hdr' ? 'đầu' : 'chân'} trang – ${SLOT_NAME[ls.i]}): ${lk(ls.part, ls.i) ? 'tách riêng' : 'liên kết'}`, icon: lucideMenuIcon(lk(ls.part, ls.i) ? Link2Off : Link2), onClick: () => hfRun('link', sec, [[ls.part, ls.i]], !lk(ls.part, ls.i)) }] : []),
+      ...(ls && ls.i < 3 ? [{ label: `Ô đang chọn (${ls.part === 'hdr' ? 'đầu' : 'chân'} trang – ${SLOT_NAME[ls.i]}): ${lk(ls.part, ls.i) ? 'tách riêng' : 'liên kết'}`, icon: lucideMenuIcon(lk(ls.part, ls.i) ? Link2Off : Link2), onClick: () => hfRun('link', sec, [[ls.part, ls.i]], !lk(ls.part, ls.i)) }] : []),
       { label: 'Độc lập hoàn toàn (bỏ mọi liên kết)', icon: lucideMenuIcon(Link2Off), onClick: () => hfRun('link', sec, ALL_CELLS, false) },
     ];
-    const partCells = part === 'hdr' ? HCELLS : FCELLS;
+    const partCells = part === 'hdr' ? HCELLS : FCELLS, designNowOf = designOf(effHF(secs, sec)[v], part);
     tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, groups: [
       { id: 'hfg', label: 'Đầu & chân trang', items: [
         big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: () => hfGallery('hdr') }),
         big({ id: 'ftrp', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr') }),
         big({ id: 'pn2', label: 'Số trang', icon: Hash, menu: pnumMenu }),
       ] },
-      { id: 'hfdesign', label: 'Thiết kế', items: [
+      { id: 'hflogog', label: 'Ảnh', items: [
         big({ id: 'hflogo', label: 'Ảnh / Logo', tip: 'Chèn ảnh hoặc logo vào ô đang chọn. Định dạng chữ (phông, cỡ, đậm, màu) dùng các nút ở tab Trang đầu; Enter để xuống dòng.', icon: Image, onClick: () => logoInput.current?.click() }),
-        stack(
-          [sm({ id: 'hfline', label: 'Đường kẻ', icon: SeparatorHorizontal, menu: () => ([['plain', 'Không kẻ', 'blank'], ['line', 'Kẻ một nét', 'right-rule'], ['band', 'Dải màu', 'band']] as const).map(([st, l, ic]) => ({ label: l, icon: hfIcon(part, ic), checked: (part === 'hdr' ? effHF(secs, sec)[v].hs : effHF(secs, sec)[v].fs) === st, onClick: () => setPartStyle(part, st) })) })],
-          [sm({ id: 'hfsave', label: 'Lưu thành mẫu', tip: `Lưu ${partName} đang thiết kế để dùng lại (menu ${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} › Mẫu của tôi)`, icon: Star, onClick: () => void saveHfTpl(part) })],
-        ),
       ] },
+      ...hfDesignGroups({
+        part, x: designNowOf, accent: pal.c[0], tool: hfTool, pen: hfPen, shape: hfSel ? (hfSel.part === 'hdr' ? effHF(secs, sec)[v].hx : effHF(secs, sec)[v].fx)?.sh?.[hfSel.i] : undefined,
+        cell: ls && ls.part === part && ls.i >= HF_CELL ? [Math.floor((ls.i - HF_CELL) / 20), (ls.i - HF_CELL) % 20] : null,
+        setTool: (t) => { const a = document.activeElement as HTMLElement | null; if (t !== 'sel' && a?.closest('.hf .slot')) flushSync(() => a.blur()); setHfTool(t); if (t !== 'sel') setHfSel(null); },
+        setPen: (d) => setHfPen((o) => ({ ...o, ...d })), edit: (f) => hfRun('design', part, f), apply: (x) => hfRun('design', part, (o: HfDeco) => ({ ...(o.sh ? { sh: o.sh } : {}), ...(o.tb ? { tb: o.tb } : {}), ...(o.cols !== undefined ? { cols: o.cols } : {}), ...x, v: 1 })),
+        editShape: (f) => { if (hfSel) hfRun('shapes', hfSel.part, (l: HfShape[]) => { if (l[hfSel.i]) f(l[hfSel.i]); }); }, delShape: () => { if (!hfSel) return; const q = hfSel; setHfSel(null); hfRun('shapes', q.part, (l: HfShape[]) => { l.splice(q.i, 1); }); },
+        setCols: (n) => hfRun('cols', part, n), save: () => void saveHfTpl(part), mine: hfTpls.some((t) => t.part === part) ? [{ header: true, label: 'Mẫu của tôi' }, ...hfTpls.filter((t) => t.part === part).map((t) => ({ label: t.name, icon: hfIcon(part, t.st === 'band' ? 'band' : t.st === 'line' ? 'right-rule' : 'three'), onClick: applyHfPreset(part, t.s, t.st, t.x ?? bandDeco(t.st)) }))] : [],
+        pickMm: (a, u, val, max, ok) => void askNum(a, u, val, max, ok), color: colorMenu, dist: part === 'hdr' ? setup.hdrDist : setup.ftrDist, setDist: (d) => setHfDist(part === 'hdr' ? 'hdrDist' : 'ftrDist', d),
+      }),
       { id: 'hfins', label: 'Chèn', items: [stack([sm({ id: 'fpage', label: 'Số trang tại con trỏ', icon: Hash, onClick: insertField('PAGE') })], [sm({ id: 'fpages', label: 'Tổng số trang', icon: Hash, onClick: insertField('PAGES') })], [sm({ id: 'fdate', label: 'Ngày', icon: CalendarDays, onClick: insertField('DATE') }), sm({ id: 'ftitle', label: 'Tên tài liệu', icon: FileText, onClick: insertField('TITLE') })])] },
       { id: 'hfnav', label: 'Dẫn hướng', items: [
         stack([sm({ id: 'secprev', label: 'Section trước', icon: ChevronUp, disabled: sec === 0, onClick: () => hfRun('goto', -1) })], [sm({ id: 'secnext', label: 'Section sau', icon: ChevronDown, disabled: sec >= lastSec, onClick: () => hfRun('goto', 1) })], [sm({ id: 'seclab', label: `${secName(sec)} (${sec + 1}/${lastSec + 1})`, icon: FileStack, disabled: true })]),
@@ -6538,10 +6600,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         [sm({ id: 'dfirst', label: 'Trang đầu khác', tip: `Trang đầu của ${secName(sec)} có đầu/chân trang riêng`, icon: sd.first ? SquareCheck : Square, active: sd.first, onClick: () => hfRun('first', sec) })],
         [sm({ id: 'doe', label: 'Trang chẵn và lẻ khác', tip: 'Áp dụng cho cả tài liệu', icon: setup.diffOddEven ? SquareCheck : Square, active: setup.diffOddEven, onClick: () => hfRun('oe') })],
         [sm({ id: 'vlab', label: `Đang sửa: ${lastSec ? secName(sec) + ' · ' : ''}${v === 'first' ? 'trang đầu' : v === 'even' ? 'trang chẵn' : setup.diffOddEven ? 'trang lẻ' : 'mọi trang'}`, icon: Eye, disabled: true })],
-      )] },
-      { id: 'hfpos', label: 'Cách mép giấy', items: [stack(
-        [sel({ id: 'hd', label: 'Đầu trang cách mép trên', options: ['Đầu trang: 5 mm', 'Đầu trang: 8 mm', 'Đầu trang: 10 mm', 'Đầu trang: 12,5 mm', 'Đầu trang: 15 mm'], value: `Đầu trang: ${String(setup.hdrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setHfDist('hdrDist', parseFloat(x.split(': ')[1].replace(',', '.'))) })],
-        [sel({ id: 'fd', label: 'Chân trang cách mép dưới', options: ['Chân trang: 5 mm', 'Chân trang: 8 mm', 'Chân trang: 10 mm', 'Chân trang: 12,5 mm', 'Chân trang: 15 mm'], value: `Chân trang: ${String(setup.ftrDist).replace('.', ',')} mm`, width: 140, onChange: (x) => setHfDist('ftrDist', parseFloat(x.split(': ')[1].replace(',', '.'))) })],
       )] },
       { id: 'hfclose', label: 'Đóng', items: [big({ id: 'hfx', label: 'Đóng', tip: 'Đóng đầu trang và chân trang (Esc)', icon: X, onClick: closeHf })] },
     ] });
@@ -6595,11 +6653,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const st = part === 'hdr' ? data.hs : data.fs;
     const linked = sec > 0 ? secs[sec].link[part] : [false, false, false];
     const label = `${part === 'hdr' ? 'Đầu trang' : 'Chân trang'} – ${secName(sec)}${v === 'first' ? ' (trang đầu)' : v === 'even' ? ' (trang chẵn)' : setup.diffOddEven ? ' (trang lẻ)' : ''}`;
-    const num = pageLabel(k);
+    const num = pageLabel(k), x = part === 'hdr' ? data.hx : data.fx, even = mirror && pageNo(k) % 2 === 0, ml = even ? pgPx(k).mr : pgPx(k).ml, mr = even ? pgPx(k).ml : pgPx(k).mr;
+    const frame = x?.v ? hfFrame(x, part === 'hdr', ml, mr) : null, pagesS = String(pagesN + (hasCover ? 1 : 0));
     return (
       <div
-        className={`hf ${part} st-${st}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
-        style={{ ...(part === 'hdr' ? { top: pgPx(k).hd } : { bottom: pgPx(k).fd }), ...(mirror && pageNo(k) % 2 === 0 ? { left: pgPx(k).mr, right: pgPx(k).ml } : { left: pgPx(k).ml, right: pgPx(k).mr }), ['--bandc' as string]: pal.c[0], ...hfDecoCss(part === 'hdr' ? data.hx : data.fx, part === 'hdr') }}
+        className={`hf ${part} st-${st}${frame ? ` st-x cols${x!.cols ?? 3}` : ''}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
+        style={{ ...(part === 'hdr' ? { top: pgPx(k).hd } : { bottom: pgPx(k).fd }), left: ml, right: mr, ['--bandc' as string]: pal.c[0], ...(frame ? frame.css : hfDecoCss(x, part === 'hdr')) }}
         onDoubleClick={(e) => { if (editing) return; hfAt.current = { x: e.clientX, y: e.clientY }; setHfEdit({ k, part }); }}
         title={hfEdit ? undefined : 'Nhấp đúp để sửa ' + (part === 'hdr' ? 'đầu trang' : 'chân trang')}
       >
@@ -6615,6 +6674,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               lastSlot.current = { sec, v, part, i, el: e.currentTarget };
               // đang sửa chân trang mà bấm sang ô đầu trang (hoặc sang trang khác): lệnh trên Ribbon theo ô vừa bấm
               if (hfEdit && !editing) setHfEdit({ k, part });
+              if (hfSel) setHfSel(null);
+              setHfCell(null);
             }}
             onMouseUp={slotCaretFix}
             onKeyDown={(e) => {
@@ -6626,10 +6687,31 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             dangerouslySetInnerHTML={{ __html: slotHtml(t, num, String(pagesN + (hasCover ? 1 : 0)), docTitle) }}
           />
         ))}
+        {frame?.dec}
+        {/* bảng dựng bằng khối, không bằng <table>: các lệnh bảng của thân văn bản không được đụng vào */}
+        {x?.v && x.tb && (() => { const tb = x.tb, S = tb.ws.reduce((a, b) => a + b, 0) || 1, b = tb.ln, bw = Math.max(1, Math.round((b.w * 96) / 72)) * (b.s === 'double' ? 3 : 1), css = b.s === 'none' ? undefined : `${bw}px ${b.s === 'double' ? 'double' : b.s === 'dash' ? 'dashed' : b.s === 'dot' ? 'dotted' : 'solid'} ${b.c}`; return (
+          <div className="hf-tb">{tb.t.map((row, r) => <div key={r} className="hf-tr">{row.map((q: HfCell, c) => { const id = HF_CELL + r * 20 + c; return (
+            <div key={c} className={'hf-td' + (hfEdit && hfCell === `${part}${id}` ? ' cur' : '')} style={{ width: `${(tb.ws[c] / S) * 100}%`, border: css, background: q.f, color: q.f ? inkOn(q.f) : undefined, textAlign: q.a === 'c' ? 'center' : q.a === 'r' ? 'right' : 'left' }} onMouseDown={(e) => { const s = e.currentTarget.querySelector<HTMLElement>('.slot'); if (hfEdit && s && e.target !== s && !s.contains(e.target as Node)) { e.preventDefault(); s.focus({ preventScroll: true }); } }}>
+              {q.d ? <svg className="hf-dg" aria-hidden="true">{q.d & 1 ? <line x1="0" y1="0" x2="100%" y2="100%" stroke={b.c} strokeWidth={Math.max(1, (b.w * 96) / 72)} /> : null}{q.d & 2 ? <line x1="0" y1="100%" x2="100%" y2="0" stroke={b.c} strokeWidth={Math.max(1, (b.w * 96) / 72)} /> : null}</svg> : null}
+              <div className="slot cell" contentEditable={!!hfEdit} suppressContentEditableWarning onFocus={(e) => { lastSlot.current = { sec, v, part, i: id, el: e.currentTarget }; if (hfEdit && !editing) setHfEdit({ k, part }); if (hfSel) setHfSel(null); setHfCell(part + id); }} onMouseUp={slotCaretFix}
+                onKeyDown={(e) => {
+                  if (e.key === 'Tab') { e.preventDefault(); const l = Array.from(e.currentTarget.closest('.hf-tb')!.querySelectorAll<HTMLElement>('.slot')); l[(l.indexOf(e.currentTarget) + (e.shiftKey ? l.length - 1 : 1)) % l.length].focus(); return; }
+                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); getSelection()?.selectAllChildren(e.currentTarget); return; }
+                  slotCaretFix();
+                }}
+                onBlur={(e) => saveSlot(sec, v, part, id, e.currentTarget)} dangerouslySetInnerHTML={{ __html: slotHtml(q.t, num, pagesS, docTitle) }} />
+            </div>); })}</div>)}</div>); })()}
         {hfEdit && <span className="hf-tag">{label}</span>}
         {hfEdit && linked.some(Boolean) && <span className="hf-tag link">{linked.every(Boolean) ? 'Giống phần trước' : 'Giống phần trước (một số ô)'}</span>}
       </div>
     );
+  };
+  /** Hình vẽ của đầu và chân trang trên trang k; back: hình nằm sau chữ (vẽ ở lớp giấy) */
+  const hfShapesAt = (k: number, back: boolean) => { const h = effHF(secs, secOfPage(k))[variantOf(k)]; return h.hx?.sh || h.fx?.sh ? <><HfShapes list={h.hx?.sh} part="hdr" back={back} /><HfShapes list={h.fx?.sh} part="ftr" back={back} /></> : null; };
+  const hfDrawAt = (k: number) => {
+    const h = effHF(secs, secOfPage(k))[variantOf(k)];
+    return <HfDrawLayer k={k} w={pgPx(k).w} h={pgPx(k).h} lists={{ hdr: h.hx?.sh ?? NO_SH, ftr: h.fx?.sh ?? NO_SH }} band={{ hdr: h.hs === 'band', ftr: h.fs === 'band' }} part={hfEdit!.part} tool={hfTool} pen={hfPen} sel={hfSel} onTool={setHfTool}
+      onSel={(s) => { setHfSel(s); if (s && s.part !== hfEdit!.part) setHfEdit({ k, part: s.part }); }} onEdit={(part, f) => hfRun('shapes', part, f)} />;
   };
   /** Số trang ở vị trí tùy chỉnh trên trang k (đo từ mép giấy) */
   const pnPosEl = (k: number) => {
@@ -6666,21 +6748,24 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
      vài trăm trang không vẽ lại cả trăm trang (deps = mọi dữ liệu các hàm bên dưới đọc; secs gồm hf, brkData, setup) */
   const pageLayers = useMemo(() => ({
     sheets: paged ? Array.from({ length: pagesN }, (_, k) => (
-      <div key={'s' + k} className="sheet" style={{ top: pageTopOf(k), ...(mixed ? { left: pageX(k) } : {}), width: pgPx(k).w, height: pgPx(k).h, background: pageColor ?? '#ffffff' }}>
+      <div key={'s' + k} data-hk={k} className="sheet" style={{ top: pageTopOf(k), ...(mixed ? { left: pageX(k) } : {}), width: pgPx(k).w, height: pgPx(k).h, background: pageColor ?? '#ffffff' }}>
         {sheetDecor(false, k)}
+        {hfShapesAt(k, true)}
       </div>
     )) : null,
     overlays: paged ? Array.from({ length: pagesN }, (_, k) => (
-      <div key={'o' + k} className="sheet-ov" style={{ top: pageTopOf(k), ...(mixed ? { left: pageX(k) } : {}), width: pgPx(k).w, height: pgPx(k).h }}>
+      <div key={'o' + k} data-hk={k} className="sheet-ov" style={{ top: pageTopOf(k), ...(mixed ? { left: pageX(k) } : {}), width: pgPx(k).w, height: pgPx(k).h }}>
         <PageFrame b={pageBorderAt(k)} margins={mixed ? { t: pgPx(k).mt, r: pgPx(k).mr, b: pgPx(k).mb, l: pgPx(k).ml } : marginsPx} />
         {hfBlock(k, 'hdr')}
         {hfBlock(k, 'ftr')}
+        {hfShapesAt(k, false)}
         {fnByPage.get(k) && fnArea(k, fnByPage.get(k)!)}
         {setup.pnPos && pnPosEl(k)}
+        {hfEdit?.k === k && hfDrawAt(k)}
         <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
       </div>
     )) : null,
-  }), [paged, pagesN, PITCH, pw, ph, pageColor, wmArea, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL, fnByPage, footnotes, fnOpts, fnSepPx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [paged, pagesN, PITCH, pw, ph, pageColor, wmArea, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, hfTool, hfPen, hfSel, hfCell, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL, fnByPage, footnotes, fnOpts, fnSepPx]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
   const docRef = useRef<HTMLDivElement | null>(null);
   /* tay nắm ⋮⋮ kéo ngang đổi cấp mục danh sách (chuột và ngón tay) */
@@ -6746,7 +6831,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     '--lhf': String(lhf), '--pb': (paraDef ? paraDef.before : sp.before) + 'pt', '--pa': (paraDef ? paraDef.after : sp.after) + 'pt', '--lh': String(docLh),
     ...(paraDef ? { '--ti': paraDef.special === 'first' ? paraDef.by + 'cm' : '0', '--palign': paraDef.align } : {}),
     ...(docFont ? { '--bfont': `'${docFont.family}'`, '--bsize': docFont.size + 'pt', ...(docFont.kern ? { '--kern': 'normal' } : {}) } : {}),
-    ...(hfWord && docFont ? { '--hfsz': docFont.size + 'pt', '--hfc': '#000' } : {}),
+    ...(hfWord && docFont ? { '--hfsz': (typeof hfWord === 'number' ? hfWord : docFont.size) + 'pt', '--hfc': '#000' } : {}),
   } as React.CSSProperties;
   const hiddenAuthorCss = hiddenAuthors.map((a) => `.doc ins.tc[data-author="${a}"]{color:inherit;text-decoration:none;border:0}.doc del.tc[data-author="${a}"]{display:none}.doc mark.cmt[data-author="${a}"]{background:none;border:0}.doc .fc[data-author="${a}"]{background:none}.doc [data-pfa="${a}"]{box-shadow:none}`).join('');
 

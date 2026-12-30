@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "poffice"
-version = "1.0.36"
+version = "1.0.37"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
