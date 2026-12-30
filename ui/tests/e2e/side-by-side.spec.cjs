@@ -78,4 +78,16 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const no = page.locator('.dlg button:has-text("Không lưu")'); await page.waitForTimeout(300); if (await no.count()) await no.click();
   await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Đã tắt Xem song song')));
   expect.equal(await page.locator(V).count(), 0); expect.equal(await page.locator('.sbs-frame').count(), 0);
+
+  step('Sheet, Cùng tệp này: chia dọc rồi chia ngang từ bảng, ngăn cuộn riêng, bấm Chia để bỏ');
+  await tabOf(0); await page.waitForSelector(`${A} .sheet-scroll`);
+  for (const [kind, bar, gone] of [['Chia dọc', 'v', 'h'], ['Chia ngang', 'h', 'v']]) {
+    await tab('Xem'); await page.click(btn('Xem song song')); await page.waitForSelector(D);
+    await page.click(`${D} .sbs-kind:has-text("${kind}")`); const me = page.locator(`${D} section[aria-label="Cùng tệp này"] input`); if (!(await me.isChecked())) await me.click();
+    await page.click(`${D} .btn.primary`); await page.waitForSelector(`${A} .split-bar.${bar}`); await page.waitForTimeout(300);
+    expect.equal(await page.locator(`${A} .split-bar.${gone}`).count(), 0, kind); expect.equal(await page.locator(`${A} .sp-cell`).count(), 2);
+    const c = await page.$$eval(`${A} .sp-cell`, (e) => e.map((x) => { const r = x.getBoundingClientRect(); return [r.width, r.height]; })), k = bar === 'v' ? 0 : 1; expect.ok(Math.abs(c[0][k] - c[1][k]) < 120, `${kind}: hai ngăn gần bằng nhau ${JSON.stringify(c)}`);
+    await page.screenshot({ path: join(out, `sbs-sheet-cung-tep-${bar}.png`) });
+    await page.click(btn('Chia')); await page.waitForSelector(`${A} .split-wrap`, { state: 'detached' });
+  }
 };

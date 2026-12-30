@@ -459,7 +459,9 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       if (pane && (at(pane, 'state') === 'frozen' || at(pane, 'state') === 'frozenSplit')) { const r = atn(pane, 'ySplit') ?? 0, c = atn(pane, 'xSplit') ?? 0; if (r || c) sd.freeze = { r, c }; }
       else if (pane && at(pane, 'state') === 'split') {
         const tl = parseAddr(at(pane, 'topLeftCell') ?? '');
-        if (tl && (tl[0] || tl[1])) sd.split = { r: atn(pane, 'ySplit') ? tl[0] : 0, c: atn(pane, 'xSplit') ? tl[1] : 0 }; // ô trên-trái của ngăn dưới-phải là vị trí chia
+        // cỡ ngăn tính bằng 1/20 pt từ mép cửa sổ, kể cả tiêu đề 40×24 px; ô trên trái của trang là chỗ đang xem ở ngăn trên, ngăn trái
+        const xs = Math.max(0, (atn(pane, 'xSplit') ?? 0) / 15 - 40), ys = Math.max(0, (atn(pane, 'ySplit') ?? 0) / 15 - 24), at0 = parseAddr(at(sv, 'topLeftCell') ?? '') ?? [0, 0];
+        if (tl && (tl[0] || tl[1]) && (xs || ys)) sd.split = { r: ys ? tl[0] : 0, c: xs ? tl[1] : 0, y: ys, x: xs, t: at0[0], l: at0[1] };
         else splitRaw = { xs: (atn(pane, 'xSplit') ?? 0) / 15 - 40, ys: (atn(pane, 'ySplit') ?? 0) / 15 - 24 }; // 1/20 pt từ mép cửa sổ, kể cả tiêu đề 40×24 px
       }
     }
@@ -750,7 +752,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     }
     // thành phần chưa hỗ trợ của trang
     const extra: string[] = [];
-    if (splitRaw && (splitRaw.xs > 0 || splitRaw.ys > 0)) { const a = geomOf(sd).toAnchor(Math.max(0, splitRaw.xs), Math.max(0, splitRaw.ys)); sd.split = { r: splitRaw.ys > 0 ? a.row : 0, c: splitRaw.xs > 0 ? a.col : 0 }; }
+    if (splitRaw && (splitRaw.xs > 0 || splitRaw.ys > 0)) { const a = geomOf(sd).toAnchor(Math.max(0, splitRaw.xs), Math.max(0, splitRaw.ys)); sd.split = { r: splitRaw.ys > 0 ? a.row : 0, c: splitRaw.xs > 0 ? a.col : 0, y: Math.max(0, splitRaw.ys), x: Math.max(0, splitRaw.xs) }; }
     const drEl = kid(ws, 'drawing');
     if (drEl) {
       const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
@@ -1356,11 +1358,15 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     // --- sheetViews
     const fr = sd.freeze ?? { r: 0, c: 0 };
     let pane = fr.r || fr.c ? `<pane${fr.c ? ` xSplit="${fr.c}"` : ''}${fr.r ? ` ySplit="${fr.r}"` : ''} topLeftCell="${addr(fr.r, fr.c)}" activePane="${fr.r && fr.c ? 'bottomRight' : fr.r ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
-    if (!pane && sd.split && (sd.split.r || sd.split.c)) {
-      const g = geomOf(sd); let xs = 0, ys = 0; for (let c = 0; c < sd.split.c; c++) xs += g.cw(c); for (let r = 0; r < sd.split.r; r++) ys += g.rh(r);
-      pane = `<pane${sd.split.c ? ` xSplit="${Math.round((xs + 40) * 15)}"` : ''}${sd.split.r ? ` ySplit="${Math.round((ys + 24) * 15)}"` : ''} topLeftCell="${addr(sd.split.r, sd.split.c)}" activePane="${sd.split.r && sd.split.c ? 'bottomRight' : sd.split.r ? 'bottomLeft' : 'topRight'}" state="split"/>`;
+    let tlc = '';
+    if (!pane && sd.split) {
+      const g = geomOf(sd), sp = sd.split; let xs = sp.x, ys = sp.y;
+      if (xs === undefined) { xs = 0; for (let c = 0; c < sp.c; c++) xs += g.cw(c); }
+      if (ys === undefined) { ys = 0; for (let r = 0; r < sp.r; r++) ys += g.rh(r); }
+      if (sp.t || sp.l) tlc = ` topLeftCell="${addr(sp.t ?? 0, sp.l ?? 0)}"`;
+      if (xs > 0 || ys > 0) pane = `<pane${xs > 0 ? ` xSplit="${Math.round((xs + 40) * 15)}"` : ''}${ys > 0 ? ` ySplit="${Math.round((ys + 24) * 15)}"` : ''} topLeftCell="${addr(ys > 0 ? sp.r : sp.t ?? 0, xs > 0 ? sp.c : sp.l ?? 0)}" activePane="${xs > 0 && ys > 0 ? 'bottomRight' : ys > 0 ? 'bottomLeft' : 'topRight'}" state="split"/>`;
     }
-    parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${viewAttrs(sd.view)} workbookViewId="0">${pane}</sheetView></sheetViews>`;
+    parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${viewAttrs(sd.view)}${tlc} workbookViewId="0">${pane}</sheetView></sheetViews>`;
     const mdw = mdwOf(sd), defW = px2fw(sd.defColW ?? 96, mdw), defH = px2pt(sd.defRowH ?? 24);
     parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
     // --- cols

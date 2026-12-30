@@ -39,7 +39,7 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
     // Đợt 4d: biểu đồ Excel đọc thành biểu đồ P.Office sửa được (giữ XML gốc để ghi lại nguyên vẹn khi chưa sửa)
     const chart = s.charts![0]; expect(chart.spec.type).toBe('col'); expect(chart.raw).toContain('graphicFrame'); expect(chart.spec.series[0].values.length).toBeGreaterThan(1);
     expect(f.unsupported).not.toContain('Biểu đồ');
-    expect(s.split).toEqual({ r: 2, c: 2 });
+    expect(s.split).toMatchObject({ r: 2, c: 2 });
     expect(s.colGroups).toEqual([{ r0: 1, r1: 2, collapsed: false }]);
     expect(s.cells.F2.v).toBe('TRUE'); expect(s.cells.F3.v).toBe('FALSE');
   });
@@ -71,6 +71,6 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
     expect(t.pics!.find((p) => p.name === 'cham.png')?.src).toBe(DOT);
     expect(Math.abs(t.charts![0].x - chart.x)).toBeLessThan(2); expect(t.charts![0].raw).toBeTruthy();
     expect(t.ink).toHaveLength(1); expect(t.cells.G2.s?.fmt).toBe('checkbox'); expect(t.cells.G3.v).toBe('FALSE');
-    expect(t.split).toEqual({ r: 3, c: 1 });
+    expect(t.split).toMatchObject({ r: 3, c: 1 });
   });
 });

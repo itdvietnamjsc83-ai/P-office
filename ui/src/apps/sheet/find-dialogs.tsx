@@ -157,7 +157,7 @@ export function GoSpecialDialog(p: { onClose: () => void; onGo: (k: GsKind, o: G
           {T('num', 'Số')}{T('text', 'Chữ')}{T('logical', 'Logic')}{T('err', 'Lỗi')}
           {R('blanks', 'Ô trống')}
           {R('region', 'Vùng hiện hành')}
-          {R('array', 'Mảng hiện hành (P2)', true)}
+          {R('array', 'Mảng hiện hành')}
           {R('objects', 'Đối tượng')}
         </fieldset>
         <fieldset><legend>&nbsp;</legend>

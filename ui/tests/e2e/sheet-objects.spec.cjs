@@ -13,11 +13,11 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   expect.equal(await page.$$eval('.split-wrap .sheet-scroll', (els) => els.length), 4);
   expect.equal(await page.$eval('.sheet-scroll.main thead .ol-btn.col', (b) => b.textContent), '−');
   step('thu gọn nhóm cột → cột B, C rộng 0; mở lại');
-  await page.click('.sheet-scroll.main thead .ol-btn.col');
-  const wB = await page.$eval('.sheet-scroll.main thead th:nth-of-type(3)', (th) => th.getBoundingClientRect().width);
+  await page.click('.sp-cell[data-pane=tr] thead .ol-btn.col');
+  const wB = await page.$eval('.sp-cell[data-pane=tl] thead th:nth-of-type(3)', (th) => th.getBoundingClientRect().width);
   expect.ok(wB < 4, 'cột B chưa ẩn: ' + wB);
-  await page.click('.sheet-scroll.main thead .ol-btn.col');
-  expect.ok((await page.$eval('.sheet-scroll.main thead th:nth-of-type(3)', (th) => th.getBoundingClientRect().width)) > 50, 'cột B chưa hiện lại');
+  await page.click('.sp-cell[data-pane=tr] thead .ol-btn.col');
+  expect.ok((await page.$eval('.sp-cell[data-pane=tl] thead th:nth-of-type(3)', (th) => th.getBoundingClientRect().width)) > 50, 'cột B chưa hiện lại');
   step('bỏ chia cửa sổ bằng Xem › Chia');
   await page.click('.tabs button:text-is("Xem")');
   await page.click('.ribbon button:has-text("Chia")');
