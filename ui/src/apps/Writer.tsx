@@ -5,7 +5,7 @@ import { pasteInTx, txOf } from './writer/box-clip';
 import { readClipboard } from '../shell/clipboard';
 import { ReadPager } from './writer/read-pager';
 import { setUserName, useDocProps, userName } from '../shell/docprops';
-import { currentFormFactor, fitZoom } from '../shell/formfactor';
+import { currentFormFactor, fitZoom, useFormFactor } from '../shell/formfactor';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
 import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
@@ -32,6 +32,8 @@ import {
   BookUser, IdCard, MessageSquareQuote, Braces, ScanEye, ChevronFirst, ChevronLast, UserSearch, FileCheck2, MailCheck, FilePen, UserPlus, FolderOpen,
   PenLine, MoveRight,
 } from 'lucide-react';
+import { ScrollPages } from '../shell/page-slider';
+import { FocusExit } from '../shell/focus-read';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { symSpan } from '../shell/dingbats';
@@ -616,7 +618,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ro.observe(body); ro.observe(sc); sc.addEventListener('scroll', onScroll, { passive: true });
     return () => { ro.disconnect(); cancelAnimationFrame(raf); sc.removeEventListener('scroll', onScroll); };
   }, [scrollEl, view]);
-  const [focusMode, setFocusMode] = useState(false);
+  const [focusMode, setFocusMode] = useState(false), touchUi = useFormFactor().ff !== 'desktop';
   const [ppMode, setPpMode] = useState(false); // chế độ Xem trước khi in toàn màn hình (Ctrl+F2)
   const [showRuler, setShowRuler] = useState(() => currentFormFactor() === 'desktop');
   /** Con trỏ thụt lề trên thước của đoạn đang đặt con trỏ (px tính từ mép trái trang, chưa thu phóng) như Word:
@@ -4590,6 +4592,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const step = (ph + GAP) * (zoom / 100);
     scrollEl.scrollTo({ top: Math.max(0, Math.round(scrollEl.scrollTop / step + d) * step), behavior: 'smooth' });
   };
+  /** thanh trượt của chế độ tập trung: số trang, trang đang xem, mép trên của trang k (tọa độ màn hình) */
+  const zenPages = () => {
+    const none = { n: 0, at: 0, top: () => 0 }, flow = flowRef.current; if (!paged || !flow || !scrollEl) return none;
+    const cov = hasCover ? 1 : 0, vb = scrollEl.getBoundingClientRect(), y = vb.top + vb.height * 0.3, fr = flow.getBoundingClientRect(), z = fr.height / (flow.offsetHeight || 1) || 1;
+    const cr = cov ? coverRef.current?.getBoundingClientRect() : undefined, many = mpRef.current?.classList.contains('on') ? Array.from(flow.parentElement!.querySelectorAll<HTMLElement>(':scope > .sheet')) : null;
+    const top = (k: number) => (cr && k === 0 ? cr.top : many ? many[k - cov]?.getBoundingClientRect().top ?? fr.top : fr.top + pageTopOf(k - cov) * z);
+    let at = 0;
+    if (cr && y < cr.bottom && (!many || cr.top > vb.top - cr.height)) at = 0;
+    else if (many) { const i = many.findIndex((s) => s.getBoundingClientRect().bottom >= y); at = (i < 0 ? many.length - 1 : i) + cov; }
+    else at = Math.max(0, pageAtY((y - fr.top) / z)) + cov;
+    return { n: pagesN + cov, at: Math.min(at, pagesN + cov - 1), top };
+  };
   const fitOne = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; setZoom(Math.max(30, Math.min(200, Math.floor((h / ph) * 100)))); };
   /** Xem › Một trang (như Word): vừa một trang theo chiều cao, mỗi hàng một trang */
   const viewOnePage = () => { const h = (scrollEl?.clientHeight ?? 700) - 40; const z = Math.max(25, Math.min(200, Math.floor((h / ph) * 100))); setZoom(z); setMpOne(z); };
@@ -7388,6 +7402,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         setZoom={setZoom}
         hideChrome={hideChrome}
         zen={focusMode && view !== 'read'}
+        onZenExit={() => setFocusMode(false)}
         printPreview={preview}
         printSettings={printSettings}
         onPrint={doPrint}
@@ -7511,8 +7526,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           </div>
         )}
         {focusMode && view !== 'read' && (
-          <div className="read-bar focus-bar"><b>Chế độ tập trung</b><span className="muted">Chỉ còn trang soạn thảo</span><button onClick={() => setFocusMode(false)}><X size={14} /> Thoát</button></div>
+          <FocusExit hint="Chỉ còn trang soạn thảo" onExit={() => setFocusMode(false)} />
         )}
+        {focusMode && view !== 'read' && touchUi && scrollEl && <ScrollPages scroller={scrollEl} pages={zenPages} />}
       </Shell>
       {fprot.dialogs}
       {ctx && <PopupMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}

@@ -1037,6 +1037,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .flt-list label { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12.5px; }
 .flt-foot { display: flex; justify-content: flex-end; gap: 6px; }
 .nohead .cells thead, .nohead .cells tbody th { display: none; }
+.nohead > :is(.sh-chart, .sh-pic, .slicer, .ink-layer) { margin: -24px 0 0 -40px; } /* vị trí đối tượng tính cả hàng, cột tiêu đề */
 .fmt-num { display: grid; grid-template-columns: 150px 1fr; gap: 12px; min-height: 220px; }
 .fmt-cats { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; overflow: auto; }
 .fmt-cats button { text-align: left; padding: 5px 8px; border: 0; background: none; color: var(--text); cursor: pointer; }
@@ -2618,6 +2619,30 @@ html { --in-top: env(safe-area-inset-top, 0px); --in-bottom: env(safe-area-inset
 html[data-zen] .doc-tabs, html[data-zen] .statusbar { display: none; }
 html[data-zen] .read-bar.focus-bar { top: calc(6px + var(--in-top)); opacity: 0.8; }
 html[data-zen] .writer-scroll { padding-top: calc(18px + var(--in-top)); padding-bottom: calc(40px + var(--in-bottom)); }
+html[data-zen] .sheet-tabs, html[data-zen] .flt-btn, html[data-zen] .vd-btn, html[data-zen] .sheet-scroll .sel-h { display: none; }
+html[data-zen] .sheet-area { padding-top: var(--in-top); background: var(--panel); } /* hàng cố định nằm sát ngay dưới vùng giờ, pin */
+html[data-zen] .sheet-scroll { padding-bottom: var(--in-bottom); }
+html[data-zen] .read-bar.focus-bar.low { top: auto; bottom: calc(14px + var(--in-bottom)); right: 12px; } /* không che hàng tiêu đề cố định */
+html[data-zen] .cells td.focus { outline: none; }
+html[data-zen] .cells td.sel { background-color: transparent; }
+html[data-zen] .cells td.sel:not(.focus)[style*="background"]::before { content: none; }
+
+/* Slide ở chế độ tập trung (slide/SlideFocus.tsx) */
+.slide-focus { position: fixed; inset: 0; z-index: 90; background: #0b0f19; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sf-track { position: absolute; inset: 0; }
+.sf-page { position: absolute; top: 0; width: 100%; height: 100%; }
+.sf-area { position: absolute; display: grid; place-items: center; overflow: hidden; }
+.sf-notes { position: absolute; box-sizing: border-box; padding: 14px 16px; border-radius: 12px; background: #1f2937; color: #f1f5f9; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.sf-safe { position: absolute; left: 0; right: 0; top: var(--in-top); bottom: var(--in-bottom); visibility: hidden; pointer-events: none; }
+.sf-zoom { transform-origin: 50% 50%; pointer-events: none; }
+.slide-focus .read-bar.focus-bar { background: rgba(30, 41, 59, 0.88); border-color: #475569; color: #f8fafc; }
+
+/* thanh trượt chọn trang ở chế độ tập trung (shell/page-slider.tsx): hiện khi vuốt, tự ẩn */
+.pg-slider { position: absolute; right: 0; top: calc(56px + var(--in-top)); bottom: calc(16px + var(--in-bottom)); width: 46px; z-index: 9; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.25s, visibility 0s 0.25s; }
+.pg-slider.on { opacity: 1; visibility: visible; transition: opacity 0.12s; }
+.pg-thumb { position: absolute; right: 4px; width: 34px; height: 52px; box-sizing: border-box; border-radius: 12px; border: 2px solid #fff; background: var(--acc); color: #fff; display: grid; place-items: center; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4); pointer-events: auto; touch-action: none; }
+.pg-thumb::before { content: ''; position: absolute; inset: -6px -6px -6px -10px; }
+.pg-lab { position: absolute; right: 48px; top: 50%; transform: translateY(-50%); padding: 7px 14px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 16px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 
 /* nút khóa bàn phím nổi trên trang (shell/kb-lock.tsx) */
 .kb-fab { position: absolute; right: 16px; z-index: 20; display: flex; align-items: center; gap: 12px; pointer-events: none; }

@@ -51,6 +51,10 @@ export interface ShellProps {
   hideChrome?: boolean;
   /** Chế độ tập trung: trên máy cảm ứng chỉ để đọc, bỏ cả hàng thẻ tệp và thanh trạng thái (focus-read.tsx) */
   zen?: boolean;
+  /** thoát chế độ tập trung bằng Esc; phím khác của bàn phím rời (Slide: chuyển trang); nền tối thì chữ giờ, pin phải sáng */
+  onZenExit?: () => void;
+  onZenKey?: (e: KeyboardEvent) => void;
+  zenDark?: boolean;
   printPreview: ReactNode;
   printSettings?: ReactNode;
   theme: 'light' | 'dark';
@@ -333,7 +337,7 @@ export function Shell(p0: ShellProps) {
     // màn hình cảm ứng (bản di động): chụm/mở hai ngón CHỈ thu phóng tài liệu, giao diện giữ nguyên (cỡ giao diện chỉnh bằng nút riêng)
     let pinch: { d: number; z: number } | null = null;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const tStart = (e: TouchEvent) => { if (e.touches.length === 2 && shown()) pinch = { d: dist(e.touches), z: zoomRef.current }; };
+    const tStart = (e: TouchEvent) => { if (e.touches.length === 2 && shown() && !(e.target instanceof Element && e.target.closest('[data-own-pinch]'))) pinch = { d: dist(e.touches), z: zoomRef.current }; };
     const tMove = (e: TouchEvent) => {
       // hai ngón ở BẤT KỲ đâu (kể cả trang chủ, lúc đang chuyển tab) không bao giờ để WebView phóng cả giao diện
       if (e.touches.length >= 2 && e.cancelable) e.preventDefault();
@@ -680,7 +684,7 @@ export function Shell(p0: ShellProps) {
 
       <main className={`workspace ws-${p.meta.id}`} ref={wsRef}>
         {!p.hideChrome && p.leftPane}
-        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}{touch && p.zen && docActive && !backstage && <FocusRead app={appRef} light={p.theme !== 'dark'} />}</div>
+        <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}{touch && p.zen && docActive && !backstage && <FocusRead app={appRef} light={p.theme !== 'dark' && !p.zenDark} onExit={p.onZenExit} onKey={p.onZenKey} />}</div>
         {!p.hideChrome && p.rightPane}
       </main>
       {!p.hideChrome && half && (

@@ -1,7 +1,7 @@
 import { pick, t as t18 } from '../i18n/core';
 import { raw } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
-import { currentFormFactor, fitZoom, fromPad } from '../shell/formfactor';
+import { currentFormFactor, fitZoom, fromPad, useFormFactor } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
@@ -9,7 +9,7 @@ import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
+  ClipboardPaste, Focus, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
   Type, Omega, Monitor, MonitorSpeaker, Play, Presentation, PanelLeft, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
   Grid2x2, StickyNote, BookOpen, Search, Replace, MousePointer2, Film, Music, MessageSquarePlus, SpellCheck, Eye,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell } from '../shell/Shell';
+import { SlideFocus } from './slide/SlideFocus';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems, FontColorIcon } from '../shell/colors';
@@ -150,6 +151,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** mọi thao tác trên trang đi qua đây: hình dời, đổi cỡ, xoay hoặc bị xóa thì đường nối đang dính tự cập nhật */
   const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[]), load?: boolean) => { if (load || !lockedNow()) setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)); }, []);
   const [cur, setCur] = useState(0);
+  /** chế độ tập trung trên máy cảm ứng: chỉ xem trang chiếu (slide/SlideFocus.tsx) */
+  const touchUi = useFormFactor().ff !== 'desktop', [zen, setZen] = useState(false), zenKeys = useRef<((e: KeyboardEvent) => void) | null>(null);
   /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
      kéo chuột liên tục (di chuyển/đổi cỡ) gộp thành một bước */
   const [multi, setMulti] = useState<Set<number>>(new Set());
@@ -1772,6 +1775,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         big({ id: 'notesv', label: 'Trang ghi chú', icon: StickyNote, active: view === 'notes', onClick: () => setView('notes') }),
         big({ id: 'reading', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); } }),
       ] },
+      ...(touchUi ? [{ id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, tip: 'Chỉ còn trang chiếu để xem và trình bày: vuốt để chuyển trang, chụm hai ngón để phóng', disabled: view === 'master', onClick: () => setZen(true) })] }] : []),
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
       { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })]), stack([sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
     ] },
@@ -2087,8 +2091,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường – soạn trang chiếu" onClick={() => setView('normal')}><PanelLeft size={14} /></button>
           <button className={'st-view' + (view === 'sorter' ? ' on' : '')} title="Sắp xếp trang" onClick={() => setView('sorter')}><Grid2x2 size={14} /></button>
           <button className="st-view" title="Chế độ đọc" onClick={() => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); }}><BookOpen size={14} /></button>
+          {touchUi && <button className="st-view" title="Tập trung" disabled={view === 'master'} onClick={() => setZen(true)}><Focus size={14} /></button>}
           <button className="st-view st-wide st-show" title="Trình chiếu từ trang hiện tại (Shift+F5)" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span>Trình chiếu</span></button>
         </>}
+        hideChrome={zen}
+        zen={zen}
+        zenDark
+        onZenExit={() => document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-focus .focus-bar button')?.click()}
+        onZenKey={(e) => zenKeys.current?.(e)}
         zoom={zoom}
         fit={{ width: 960, def: 72 }}
         setZoom={setZoom}
@@ -2104,6 +2114,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onRedo={() => undoRedo(true)}
       >
         {center}
+        {zen && <SlideFocus slides={slides} deck={deck} start={cur} keys={zenKeys} onExit={(i) => { setZen(false); select(i); }} />}
       </Shell>
       {fprot.dialogs}
       <input ref={picInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); if (f.length) void insertPictures(f, picPh.current ?? freePicPh()); picPh.current = null; e.target.value = ''; }} />

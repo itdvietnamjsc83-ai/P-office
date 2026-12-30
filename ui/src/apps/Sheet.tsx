@@ -2,6 +2,7 @@ import { raw, rawA } from '../i18n/raw';
 import { lang, t as t18 } from '../i18n/core';
 import { useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, useFormFactor } from '../shell/formfactor';
+import { FocusExit } from '../shell/focus-read';
 import { TouchHandles } from './sheet/touch-handles';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
@@ -28,7 +29,7 @@ import type { Pic, Stroke, CustomView, CvSnap, SheetViewSt } from './sheet/model
 import { CustomViewsDialog } from './sheet/custom-views';
 import { CommentsPane, ThreadCard, nowStamp, type ThreadOps } from './sheet/comments';
 import { newCmtId, type Thread } from './sheet/model';
-import { ChevronLeft, ChevronRight, MessageSquareReply, MessageSquareShare, MessageSquareX, MessagesSquare } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Focus, MessageSquareReply, MessageSquareShare, MessageSquareX, MessagesSquare } from 'lucide-react';
 import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
 import { liveChartSpec } from './sheet/drawing';
@@ -249,7 +250,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   const [view, setView] = useState<View>('normal');
   const [showGrid, setShowGrid] = useState(true);
-  const [showHead, setShowHead] = useState(true);
+  const [showHead0, setShowHead] = useState(true);
+  /* Chế độ tập trung trên máy cảm ứng (kế hoạch 3.31): chỉ còn nội dung trang tính đang mở, chỉ để xem. Tiêu đề hàng cột ẩn tạm, mức phóng khi xem
+     cũng là tạm: thoát ra trở lại như trước, ghi tệp lúc đang xem vẫn theo thiết lập cũ (nguyên tắc: chỉ xem thì không đổi trang tính). */
+  const [zen, setZenOn] = useState<{ zoom: number; top: number; left: number } | null>(null);
+  const showHead = showHead0 && !zen;
   /** cách xem của các trang tính đã rời đi (trang chưa mở lấy theo tệp) */
   const vws = useRef(new Map<string, SheetViewSt>());
   /** cách xem vừa nạp khi chuyển trang (không phải người dùng đổi) */
@@ -345,7 +350,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** thời điểm còn phải chặn menu chuột phải của ô (vừa thả kéo bằng nút phải) */
   const noCtx = useRef(0);
   const [askMove, setAskMove] = useState<null | (() => void)>(null);
-  const [offs, setOffs] = useState<{ top: number[]; left: number[] }>({ top: [], left: [] });
+  const [offs, setOffs] = useState<{ top: number[]; left: number[]; sx?: number }>({ top: [], left: [] });
   const gridRef = useRef<HTMLDivElement>(null);
   /** Chép định dạng như Excel: mẫu định dạng của vùng nguồn (lặp lại theo vùng đích); sticky = bấm đúp, chép hàng loạt */
   /** Chép định dạng: st = kiểu từng ô nguồn; merges = ô gộp trong vùng nguồn (tọa độ tương đối);
@@ -457,8 +462,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
      trang chưa xem mở ở A1 – trước đây giữ vị trí cuộn của trang trước (Ctrl+End ở trang 20.000 hàng rồi sang trang
      50 hàng thì thấy trang trắng). */
   const views = useRef(new Map<string, { top: number; left: number; anchor: [number, number]; focus: [number, number] }>());
-  const curView = (): SheetViewSt => ({ ...(book[active]?.view?.raw ? { raw: book[active].view!.raw } : {}), zoom, gridlines: showGrid, heads: showHead, formulas: showFormulas, mode: view });
+  const curView = (): SheetViewSt => ({ ...(book[active]?.view?.raw ? { raw: book[active].view!.raw } : {}), zoom: zen?.zoom ?? zoom, gridlines: showGrid, heads: showHead0, formulas: showFormulas, mode: view });
   const applyView = (v?: SheetViewSt) => { setZoom(Math.max(25, Math.min(400, v?.zoom ?? 100))); setShowGrid(v?.gridlines !== false); setShowHead(v?.heads !== false); setShowFormulas(!!v?.formulas); setView(v?.mode ?? 'normal'); };
+  const setZen = (on: boolean) => {
+    const el = () => gridRef.current?.parentElement;
+    if (on) { const e = el(); setFpop(null); setMenu(null); setZenOn({ zoom, top: e?.scrollTop ?? 0, left: e?.scrollLeft ?? 0 }); return; }
+    if (!zen) return;
+    const k = zen; setZoom(k.zoom); setZenOn(null);
+    const put = () => { const e = el(); if (e) { e.scrollTop = k.top; e.scrollLeft = k.left; } }; requestAnimationFrame(() => { put(); requestAnimationFrame(put); });
+  };
   /** sổ để ghi ra tệp: kèm cách xem hiện tại của từng trang */
   const bookOut = () => book.map((sd, i) => { const v = i === active ? curView() : vws.current.get(sd.name); return v ? { ...sd, view: v } : sd; });
   const prevActive = useRef<{ i: number; name: string } | null>(null);
@@ -1083,13 +1095,17 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const moved = lastScroll.current.left > 0 ? hd.map((h) => [h?.style.position ?? '', h?.style.left ?? '']) : null;
     if (moved) hd.forEach((h) => { if (h) { h.style.position = 'relative'; h.style.left = 'auto'; } });
     const left = hd.map((h) => h?.offsetLeft ?? 0);
+    if (!showHead) { let q = 0; for (let c = 0; c < fr.c; c++) { left[c] = q; q += colW(c); } } // tiêu đề cột đang ẩn: không đo được, mọi cột cố định dồn về mép trái
     if (moved) hd.forEach((h, i) => { if (h) [h.style.position, h.style.left] = moved[i]; });
     // hàng/cột đúng kích thước đã đặt thì lấy tổng kích thước (offsetTop/offsetLeft làm tròn, ngăn cố định lệch một điểm so với lúc chưa cuộn)
     let y = showHead ? HEAD_H : 0, x = showHead ? HW : 0;
     for (let r = 0; r < fr.r; r++) { if (Math.abs(top[r] - y) < 1) top[r] = y; if (!hiddenRows.has(r)) y += rowH(r); }
     for (let c = 0; c < fr.c; c++) { if (Math.abs(left[c] - x) < 1) left[c] = x; x += colW(c); }
-    setOffs({ top, left });
-  }, [fr.r, fr.c, sheet.colW, sheet.rowH, showHead, active, view, book]);
+    // chế độ tập trung trên điện thoại: vùng cố định rộng (cao) quá 60 % màn hình thì phần dư trôi theo tay trước, phần còn lại mới đứng yên – xem được hết cả vùng cố định lẫn dữ liệu
+    const z = zoom / 100, sx = zen ? Math.max(0, x - (vp.w / z) * 0.6) : 0, sy = zen ? Math.max(0, y - (vp.h / z) * 0.6) : 0;
+    if (sx) left.forEach((v, c) => { left[c] = v - sx; }); if (sy) top.forEach((v, r) => { top[r] = v - sy; });
+    setOffs({ top, left, ...(sx ? { sx } : {}) });
+  }, [fr.r, fr.c, sheet.colW, sheet.rowH, showHead, active, view, book, !!zen, ...(zen ? [zoom, vp.w, vp.h] : [0, 0, 0])]);
 
   /* ---------- chèn / xóa hàng, cột, ô như Excel (S18, S19): công thức mọi trang, tên vùng, vùng in, biểu đồ… tự điều chỉnh ---------- */
   // tên vùng không nằm trong lịch sử Hoàn tác của sổ → nhớ tên vùng ứng với từng trạng thái sổ do chèn/xóa tạo ra
@@ -2067,8 +2083,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     e.preventDefault(); const z = zoom / 100; const wrap = (e.currentTarget as HTMLElement).parentElement!; const box = wrap.getBoundingClientRect();
     const up = (ev: MouseEvent) => {
       window.removeEventListener('mouseup', up);
-      if (axis === 'r') { const px = (ev.clientY - box.top) / z - 24; let r = 0, acc = 0; while (r < ROWS && acc + rowH(r) < px) { acc += rowH(r); r++; } setSheet((S) => { if (S.split) S.split = { ...S.split, r: Math.max(0, r) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
-      else { const px = (ev.clientX - box.left) / z - HW; let c = 0, acc = 0; while (c < COLS && acc + colW(c) < px) { acc += colW(c); c++; } setSheet((S) => { if (S.split) S.split = { ...S.split, c: Math.max(0, c) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
+      if (axis === 'r') { const px = (ev.clientY - box.top) / z - (showHead ? 24 : 0); let r = 0, acc = 0; while (r < ROWS && acc + rowH(r) < px) { acc += rowH(r); r++; } setSheet((S) => { if (S.split) S.split = { ...S.split, r: Math.max(0, r) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
+      else { const px = (ev.clientX - box.left) / z - (showHead ? HW : 0); let c = 0, acc = 0; while (c < COLS && acc + colW(c) < px) { acc += colW(c); c++; } setSheet((S) => { if (S.split) S.split = { ...S.split, c: Math.max(0, c) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
     };
     window.addEventListener('mouseup', up);
   };
@@ -2272,8 +2288,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   /** khung chữ nhật của đối tượng theo tọa độ lưới (gồm tiêu đề hàng/cột) */
   const objRect = (key: string) => {
-    if (key[0] === 'c') { const ch = sheet.charts?.[+key.slice(1)]; return ch ? { x: ch.x + olW, y: ch.y, w: ch.spec.w, h: ch.spec.h } : null; }
-    const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p ? { x: HW + p.x, y: 24 + p.y, w: p.w, h: p.h } : null;
+    const ox = showHead ? 0 : HW, oy = showHead ? 0 : 24; // ẩn tiêu đề hàng cột: đối tượng dời theo ô (.nohead trong styles.css)
+    if (key[0] === 'c') { const ch = sheet.charts?.[+key.slice(1)]; return ch ? { x: ch.x + olW - ox, y: ch.y - oy, w: ch.spec.w, h: ch.spec.h } : null; }
+    const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p ? { x: HW + p.x - ox, y: 24 + p.y - oy, w: p.w, h: p.h } : null;
   };
   /** Chọn đối tượng: kéo khung chọn mọi đối tượng chạm khung (như con trỏ chọn đối tượng của Excel) */
   const pickStart = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -4232,6 +4249,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'layout', label: 'Bố cục trang', icon: LayoutTemplate, active: view === 'layout', onClick: () => setView('layout') }),
         stack([sm({ id: 'custom', label: 'Dạng xem tùy chỉnh', icon: FileStack, disabled: book.some((x) => tablesOf(x).length > 0), tip: book.some((x) => tablesOf(x).length > 0) ? 'Không dùng được Dạng xem tùy chỉnh khi sổ có bảng (Định dạng như bảng)' : 'Lưu cách hiển thị và thiết đặt in hiện tại để chuyển lại nhanh', onClick: () => setCvDlg(true) })]),
       ] },
+      ...(touchFf ? [{ id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, tip: 'Chỉ còn nội dung trang tính đang mở để xem và trình bày: kéo để di chuyển, chụm hai ngón để phóng', onClick: () => setZen(true) })] }] : []),
       { id: 'show', label: 'Hiển thị', items: [stack(
         [sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: showGrid, onClick: () => { setShowGrid((v) => !v); setForceDirty(true); } })],
         [sm({ id: 'fbar', label: 'Thanh công thức', icon: FileText, active: showFbar, onClick: () => setShowFbar((v) => !v) })],
@@ -5216,7 +5234,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${drag ? (drag.kind === 'fill' ? ' filling' : drag.copy ? ' moving copy' : ' moving') : ''}${drawTool ? ' drawing' : ''}${painter ? ' painting' : ''}${drawBd ? ' bd-draw bd-' + drawBd : ''}`} ref={main ? gridRef : undefined} tabIndex={main ? 0 : -1} onKeyDown={onGridKey} onContextMenuCapture={(e) => { if (dragAt.current || Date.now() < noCtx.current) { e.preventDefault(); e.stopPropagation(); } }} style={{ zoom: zoom / 100, ...(sheet.bg && view !== 'break' ? { backgroundImage: `url("${sheet.bg.src}")`, backgroundRepeat: 'repeat', backgroundSize: `${sheet.bg.w}px ${sheet.bg.h}px`, backgroundPosition: showHead ? `${HW}px 24px` : '0 0' } : {}) }}>
       <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt` }}>
         <colgroup>
-          <col style={{ width: HW }} />
+          <col style={{ width: HW, display: showHead ? undefined : 'none' }} />{/* ẩn tiêu đề thì cột này phải rút hẳn, không thì bề rộng mọi cột lệch đi một cột */}
           {Array.from({ length: RC }, (_, c) => <col key={c} style={{ width: colW(c) }} />)}
         </colgroup>
         <thead>
@@ -5354,7 +5372,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       const cs = cellStyle(cell?.s) as CSSProperties, ha = hAlign(cell?.s, d) as CSSProperties;
                       const va = flexV(cs);
                       const bg = cfx?.fill ?? cell?.s?.fill ?? tsx?.fill ?? 'var(--panel, #fff)'; // cùng màu nền với ô gốc (cfCss, cellStyle)
-                      return <div className="mg-fzw" aria-hidden style={{ width: Math.max(fullW, gridW - colsW(0, mg!.c0)) }}><div className="mg-fz" style={{ left: (showHead ? HW : 0) + colsW(0, mg!.c0), width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0))}</div></div></div>;
+                      return <div className="mg-fzw" aria-hidden style={{ width: Math.max(fullW, gridW - colsW(0, mg!.c0)) }}><div className="mg-fz" style={{ left: (showHead ? HW : 0) + colsW(0, mg!.c0) - (offs.sx ?? 0), width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0))}</div></div></div>;
                     })()}
                     {editing === a && active === editSheet ? (<>
                       {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft, 'cell')}</div>}
@@ -5459,7 +5477,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           {sheet.ink?.map((st, i) => <polyline key={i} points={st.pts.map((q) => q.join(',')).join(' ')} fill="none" stroke={st.color} strokeWidth={st.width ?? (st.tool === 'hl' ? 18 : 3)} strokeOpacity={st.tool === 'hl' ? 0.4 : 1} strokeLinecap="round" strokeLinejoin="round" />)}
         </svg>
       ) : null}
-      {main && touchFf && !drawTool && !drawBd && !painter && !pickObj && selChart === null && selPic === null && (() => {
+      {main && touchFf && !zen && !drawTool && !drawBd && !painter && !pickObj && selChart === null && selPic === null && (() => {
         const pt = editing ? point : null;
         if (editing && !pt) return null;
         const q: Rect = pt ? { r0: Math.min(pt.anchor[0], pt.cur[0]), c0: Math.min(pt.anchor[1], pt.cur[1]), r1: Math.max(pt.anchor[0], pt.cur[0]), c1: Math.max(pt.anchor[1], pt.cur[1]) } : selRect;
@@ -5478,7 +5496,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const grid = renderGrid(true);
   const splitPx = (() => {
     if (!sheet.split) return null; const z = zoom / 100;
-    let top = 24; for (let r = 0; r < sheet.split.r; r++) top += rowH(r); let left = HW; for (let c = 0; c < sheet.split.c; c++) left += colW(c);
+    let top = showHead ? 24 : 0; for (let r = 0; r < sheet.split.r; r++) top += rowH(r); let left = showHead ? HW : 0; for (let c = 0; c < sheet.split.c; c++) left += colW(c);
     return { top: sheet.split.r ? top * z : 0, left: sheet.split.c ? left * z : 0 };
   })();
   const splitView = splitPx && (
@@ -5583,6 +5601,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường" onClick={() => setView('normal')}><Table size={14} /></button>
       <button className={'st-view' + (view === 'layout' ? ' on' : '')} title="Bố cục trang" onClick={() => setView('layout')}><LayoutTemplate size={14} /></button>
       <button className={'st-view' + (view === 'break' ? ' on' : '')} title="Xem ngắt trang" onClick={() => setView('break')}><ScanLine size={14} /></button>
+      {touchFf && <button className="st-view" title="Tập trung" onClick={() => setZen(true)}><Focus size={14} /></button>}
     </>
   );
 
@@ -5673,6 +5692,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         onStatusMenu={statusMenu}
         zoom={zoom}
         setZoom={setZoom}
+        hideChrome={!!zen}
+        zen={!!zen}
+        onZenExit={() => setZen(false)}
         printPreview={preview}
         printSettings={printSettings}
         onPrint={doPrint}
@@ -5682,6 +5704,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         onUndo={undo}
         onRedo={redo}
       >
+        {zen && <FocusExit low onExit={() => setZen(false)} />}
         <div className="sheet-area">
           {view !== 'layout' && splitView ? splitView : <div className="sheet-scroll">{view === 'layout' ? pageLayout : grid}</div>}
           <div className="sheet-tabs">
