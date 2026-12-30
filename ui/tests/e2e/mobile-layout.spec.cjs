@@ -10,13 +10,13 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const url = baseURL + '?ff=phone';
-  // chạm giữ 700 ms: Chromium qua CDP; WebKit phát contextmenu (việc installLongPress làm trên iPhone/iPad)
+  // chạm giữ 1,7 giây: Chromium qua CDP; WebKit phát contextmenu (việc installLongPress làm trên iPhone/iPad)
   const isChromium = browser.browserType().name() === 'chromium';
   const longPress = async (x, y) => {
     if (isChromium) {
       const cdp = await ctx.newCDPSession(page);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(1700);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await cdp.detach();
       return;

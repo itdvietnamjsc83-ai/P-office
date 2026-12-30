@@ -36,7 +36,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
     await tap('B6'); await drag(await dot('e'), await cell('A3')); expect.equal(await sel(), 'A3:B6 8', who);
 
     step(who + ': chạm giữ trong vùng → menu, vùng giữ nguyên; kéo ngón tay ngoài chấm → không đổi vùng');
-    const m = await cell('A4'); await T('touchStart', [m]); await page.waitForTimeout(750); await T('touchEnd', []); await page.waitForTimeout(250);
+    const m = await cell('A4'); await T('touchStart', [m]); await page.waitForTimeout(1700); await T('touchEnd', []); await page.waitForTimeout(250);
     expect.equal(await sel(), 'A3:B6 8', who + ': menu giữ vùng'); await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     await drag(await cell('B14'), await cell('B9')); expect.equal(await sel(), 'A3:B6 8', who + ': kéo cuộn không đổi vùng');
 

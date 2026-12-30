@@ -41,7 +41,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Chạm, chạm đúp, chạm giữ vào chữ: không con trỏ, không bôi đen, không menu, không thanh nào hiện lại');
   const text0 = await p.locator('.body-ed').first().innerText();
   await p.touchscreen.tap(400, 220); await p.waitForTimeout(500); await p.touchscreen.tap(400, 220); await p.touchscreen.tap(400, 220); await p.waitForTimeout(300);
-  await touch('touchStart', [[380, 200]]); await p.waitForTimeout(900); await touch('touchEnd', []); await p.waitForTimeout(200);
+  await touch('touchStart', [[380, 200]]); await p.waitForTimeout(1700); await touch('touchEnd', []); await p.waitForTimeout(200);
   await p.mouse.click(400, 200, { button: 'right' }); await p.keyboard.type('zq'); await p.waitForTimeout(200);
   const r = await p.evaluate(() => ({ edit: document.activeElement.isContentEditable, sel: String(getSelection()), menu: !!document.querySelector('.pop-menu, .ctx-menu, [role="menu"]'), h: [...document.querySelectorAll('.sel-h')].some((x) => x.offsetWidth) }));
   expect.deepEqual(r, { edit: false, sel: '', menu: false, h: false }); expect.equal(await p.locator('.body-ed').first().innerText(), text0);

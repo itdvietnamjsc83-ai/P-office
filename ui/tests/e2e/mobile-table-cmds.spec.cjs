@@ -13,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.locator('button.launch.open:visible').first().click()]); await fc.setFiles(f); await p.waitForSelector(H + '.body-ed table'); await p.waitForTimeout(1200);
   };
   const cell = (i) => p.locator(H + '.body-ed td').filter({ hasText: new RegExp(`^hàng ${i}$`) }).first();
-  const hold = async (x, y) => { await T('touchStart', [[x, y]]); await p.waitForTimeout(750); await T('touchEnd', []); await p.waitForTimeout(350); };
+  const hold = async (x, y) => { await T('touchStart', [[x, y]]); await p.waitForTimeout(1700); await T('touchEnd', []); await p.waitForTimeout(350); };
   const menu = async (n) => { await p.locator('.pop-menu [role="menuitem"]:visible').filter({ hasText: n }).first().tap(); await p.waitForTimeout(400); };
   const holdRow = async (i) => { await cell(i).evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250); const b = await cell(i).boundingBox(); await hold(b.x + 14, b.y + b.height / 2); };
   const undo = async () => { await p.locator('button[title^="Hoàn tác"]:visible, button[aria-label^="Hoàn tác"]:visible').first().tap(); await p.waitForTimeout(400); };

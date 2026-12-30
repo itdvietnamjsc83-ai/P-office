@@ -1,4 +1,7 @@
 {"s":{
+"Chạm giữ để mở bảng lệnh":"Touch and hold to open the command menu",
+"Giữ yên ngón tay bấy lâu thì bảng lệnh hiện ra; chạm đúp chỉ chọn chữ":"Hold your finger still this long to show the command menu; double-tap only selects text",
+"{0} giây":"{0} s",
 "Ẩn ghi chú":"Hide notes",
 "Hiện ghi chú":"Show notes",
 "Không ghi được vào tệp gốc, hãy chọn chỗ lưu mới.":"Could not write to the original file. Choose a new location.",

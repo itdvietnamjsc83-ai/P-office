@@ -32,7 +32,7 @@ module.exports = async ({ browser, baseURL, expect, step }) => {
   step('Chạm giữ › Dán ở Writer, Sheet, Slide');
   const cdp = await ctx.newCDPSession(p);
   const hold = async (x, y) => {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.waitForTimeout(750);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.waitForTimeout(1700);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(300);
     await p.locator('.pop-menu [role=menuitem]').filter({ hasText: /^\s*Dán\s*(Ctrl\+V)?\s*$/ }).first().tap({ timeout: 4000 }); await p.waitForTimeout(700);
   };

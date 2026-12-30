@@ -2,6 +2,8 @@ import { createContext, useContext, useRef, useState } from 'react';
 import { AppWindow, Columns2 } from 'lucide-react';
 import type { Recent } from './recent';
 import { isMobileApp } from './desktop';
+import { HOLD_CHOICES, HOLD_KEY, holdMs, isTouchApp } from './formfactor';
+import { pick } from '../i18n/core';
 
 /** Mở tệp dùng chung cho trang Tệp › Mở của cả ba ứng dụng (mở tệp gần đây, duyệt trong một thư mục) */
 export type OpenApi = { openRecent: (r: Recent) => void; openIn: (dir?: string) => void };
@@ -37,6 +39,20 @@ export function WinModeOpt() {
       <div className="seg">
         <button className={m === 'tabs' ? 'on' : ''} onClick={() => pick('tabs')} title="Mỗi tệp là một tab trên thanh tab tệp, giống phần mềm chỉnh sửa PDF"><Columns2 size={14} /> Nhiều tệp trong một cửa sổ</button>
         <button className={m === 'windows' ? 'on' : ''} onClick={() => pick('windows')} title="Mỗi tệp mở ra một cửa sổ riêng"><AppWindow size={14} /> Mỗi tệp một cửa sổ riêng</button>
+      </div>
+    </div>
+  );
+}
+
+/** Dòng tùy chọn "Chạm giữ để mở bảng lệnh" (chỉ trên máy cảm ứng) */
+export function HoldOpt() {
+  const [v, setV] = useState(holdMs());
+  if (!isTouchApp()) return null;
+  return (
+    <div className="opt-row">
+      <span>Chạm giữ để mở bảng lệnh</span>
+      <div className="seg">
+        {HOLD_CHOICES.map((c) => <button key={c} className={v === c ? 'on' : ''} title="Giữ yên ngón tay bấy lâu thì bảng lệnh hiện ra; chạm đúp chỉ chọn chữ" onClick={() => { try { localStorage.setItem(HOLD_KEY, String(c)); } catch { /* bỏ qua */ } setV(c); }}>{`${pick(String(c / 1000).replace('.', ','), String(c / 1000))} giây`}</button>)}
       </div>
     </div>
   );

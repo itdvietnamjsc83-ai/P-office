@@ -22,7 +22,7 @@ import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
 import { createPortal } from 'react-dom';
 import { FocusRead } from './focus-read';
 import { KbLock } from './kb-lock';
-import { ActiveDocCtx, OpenedDocCtx, OpenCtx, useActiveRef, WinModeOpt } from './docs';
+import { ActiveDocCtx, OpenedDocCtx, OpenCtx, useActiveRef, WinModeOpt, HoldOpt } from './docs';
 import { loadRecent, saveRecent, type Recent, placeOf } from './recent';
 import { ProtectCard, type FileProtApi } from './FileProtUi';
 import { recEvery, setRecEvery } from './recovery';
@@ -970,6 +970,7 @@ function Backstage(props: {
               </div>
             </div>
             <WinModeOpt />
+            <HoldOpt />
             <UiScaleOpt />
             <div className="opt-row"><span>Tên người dùng (ghi vào Tác giả, Người sửa cuối, nhận xét)</span><input defaultValue={userName()} onBlur={(e) => { setUserName(e.target.value.trim()); notify('Đã lưu tên người dùng'); }} style={{ width: 220 }} /></div>
             <LangOpt />
