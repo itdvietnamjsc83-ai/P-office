@@ -121,7 +121,7 @@ import { SetupDialog, MARGIN_PRESETS, MarginPresetIcon, HF_PRESETS, escHfText, j
 import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
-import { openAppWindow, openExternalUrl } from '../shell/desktop';
+import { isMobileApp, openAppWindow, openExternalUrl } from '../shell/desktop';
 import { BORDER_KS, indentOf, indentPx, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
@@ -2097,7 +2097,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (!chanRef.current) { chanRef.current = new BroadcastChannel('poffice-sheet-' + id); setChanOn((x) => x + 1); }
     const url = `${location.pathname}${location.search}#sheet:${encodeURIComponent(displayName)};sync=${id}`;
     const w = openAppWindow(url, displayName + ' – P.Office Sheet', 1200, 800);
-    if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
+    if (!w) return isMobileApp() ? undefined : notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của sổ này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
   const [chanOn, setChanOn] = useState(0);
@@ -5681,6 +5681,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
+        share={{ ext: 'xlsx', bytes: async () => fprot.seal(await dprops.apply(await writeXlsx(bookOut(), { names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }))) }}
         exports={[{ label: 'Xuất CSV', hint: 'Ghi giá trị đang hiển thị của trang tính hiện tại ra tệp CSV (UTF-8, dấu phẩy). Công thức và định dạng không được ghi.', run: () => void exportCsv() }]}
         onNew={newDoc}
         dirty={dirty}

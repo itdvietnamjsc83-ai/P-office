@@ -15,7 +15,8 @@ import { needLicense, useViewOnly, viewTabs } from './license';
 import { LicenseBanner } from './LicenseUi';
 import { attachShortcuts } from './shortcuts';
 import { canUiScale, isDesktop, listPrinters, sendShortcut, setUiScale, stepUiScale, uiScale, UI_SCALES } from './desktop';
-import { fitZoom, installLongPress, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
+import { SharePage, shareFile, sharePdf, type ShareSrc } from './share';
+import { fitZoom, installLongPress, isTouchApp, installTouchDrag, installTouchSelect, useFormFactor } from './formfactor';
 import { PrintOptsCtx, PrintPanel, type PrinterInfo } from './PrintPanel';
 import { PreviewZoom } from './PreviewZoom';
 import { loadPrintOpts, savePrintOpts, type PrintOpts } from './print-opts';
@@ -45,6 +46,9 @@ export interface ShellProps {
   onStatusMenu?: (e: React.MouseEvent) => void;
   zoom: number;
   setZoom: (z: number) => void;
+  /** vùng xem đang nhận thu phóng (Chia đôi); onZoomAt: Ctrl + con lăn bắt đầu ở đâu */
+  zoomKey?: string;
+  onZoomAt?: (at: Element) => void;
   /** bề rộng tự nhiên của trang (px ở 100%) và mức thu phóng mặc định: gập/mở máy gập, xoay màn hình thì thu phóng lại cho vừa */
   fit?: { width: number; def: number };
   /** mức thu phóng vừa bề rộng màn hình do ứng dụng tự tính (Sheet: các cột có dữ liệu) */
@@ -78,6 +82,8 @@ export interface ShellProps {
   onOpenRecent?: (r: Recent) => void;
   onSave?: () => void;
   onSaveAs?: () => void;
+  /** Tệp › Chia sẻ: nội dung tệp như khi Lưu */
+  share?: ShareSrc;
   dirty?: boolean;
   /** công tắc Tự lưu trên thanh truy cập nhanh */
   autoSave?: { on: boolean; toggle: () => void; ready: boolean };
@@ -99,6 +105,7 @@ export type DocInfo = { st: DocPropsState; stats: [string, string][]; path?: str
 /** một mục Kiểm tra tài liệu tìm thấy; run: xử lý ngay (Xóa, Chấp nhận, Hiện lại) */
 export type InspectItem = { label: string; act?: string; run?: () => void };
 
+const withoutExt = (n: string) => n.replace(/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|csv|txt)$/i, '');
 export type BsPage = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'print' | 'export' | 'share' | 'options';
 
 const ask = () => { needLicense(); };
@@ -290,8 +297,10 @@ export function Shell(p0: ShellProps) {
   const zoomProp = useRef(p.zoom);
   // Đang thu phóng liên tục (vừa gửi mức mới < 300 ms): các lần vẽ lại mang mức cũ về muộn (WebKit chậm) không được kéo lùi.
   // Ngừng thao tác 350 ms thì đồng bộ lại theo mức thật của tài liệu.
-  const zoomSentAt = useRef(0);
+  const zoomSentAt = useRef(0), zoomKey = useRef(p.zoomKey);
   if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (performance.now() - zoomSentAt.current > 300) zoomRef.current = p.zoom; }
+  // Chia đôi: chuyển sang vùng xem khác thì thu phóng áp cho vùng đó
+  const setZoomTo = useRef(p.setZoom); if (setZoomTo.current !== p.setZoom && p.zoomKey !== zoomKey.current) { zoomRef.current = zoomProp.current = p.zoom; zoomSentAt.current = 0; } setZoomTo.current = p.setZoom; zoomKey.current = p.zoomKey;
   useEffect(() => {
     const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]') && !document.querySelector('.print-preview'); }; // đang ở bản xem trước khi in: thu phóng trang xem trước (PreviewZoom)
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
@@ -299,13 +308,14 @@ export function Shell(p0: ShellProps) {
     let want = 0, raf = 0, sentT = 0;
     const apply = (z: number) => {
       want = clamp(z); zoomRef.current = want;
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; zoomSentAt.current = performance.now(); p.setZoom(want);
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; zoomSentAt.current = performance.now(); setZoomTo.current(want);
         clearTimeout(sentT); sentT = window.setTimeout(() => { zoomRef.current = zoomProp.current; }, 350); });
     };
     let acc = 0, gesturing = false, zf = NaN;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      if (shown()) p.onZoomAt?.(e.target as Element);
       if (!shown()) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
       e.stopImmediatePropagation();
       if (gesturing) return; // WebKit đang gửi gesture* cho cùng thao tác chụm → tránh phóng hai lần
@@ -344,7 +354,7 @@ export function Shell(p0: ShellProps) {
       if (e.touches.length >= 2 && e.cancelable) e.preventDefault();
       if (!pinch || e.touches.length !== 2) return;
       const z = clamp(Math.round((pinch.z * dist(e.touches)) / pinch.d / 5) * 5);
-      if (z !== zoomRef.current) p.setZoom(z);
+      if (z !== zoomRef.current) setZoomTo.current(z);
     };
     const tEnd = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
     const opt = { capture: true, passive: false } as AddEventListenerOptions;
@@ -731,6 +741,7 @@ export function Shell(p0: ShellProps) {
           printPreview={p.printPreview}
           printSettings={p.printSettings}
           onPrint={p.onPrint}
+          share={p.share}
           printCur={p.printCur}
           templates={p.templates}
           exports={p.exports}
@@ -762,6 +773,7 @@ function Backstage(props: {
   onOpen?: () => void;
   onOpenRecent?: (r: Recent) => void;
   onSaveAs?: () => void;
+  share?: ShareSrc;
   onPrint?: (mode: 'print' | 'pdf', opts?: PrintOpts) => void | Promise<unknown>;
   printCur?: boolean;
   templates?: { id: string; name: string }[];
@@ -954,10 +966,7 @@ function Backstage(props: {
           </>
         )}
         {props.page === 'share' && (
-          <>
-            <h1>Chia sẻ</h1>
-            <p>Gửi tệp qua ứng dụng thư mặc định dưới dạng tệp đính kèm hoặc PDF (P2).</p>
-          </>
+          props.share && <SharePage mobile={!!isTouchApp()} doc={{ name: withoutExt(props.fileName), ext: props.share.ext, file: () => shareFile(withoutExt(props.fileName), props.share!), pdf: props.onPrint && (async () => { props.close(); await sharePdf(() => props.onPrint!('pdf')); }) }} />
         )}
         {props.page === 'options' && (
           <>

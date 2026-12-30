@@ -2072,6 +2072,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
+        share={{ ext: 'pptx', bytes: async () => fprot.seal(await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }))) }}
         onNew={newDoc}
         dirty={dirty}
         autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}

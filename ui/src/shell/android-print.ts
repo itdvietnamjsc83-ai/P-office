@@ -12,7 +12,11 @@ export interface AndroidPrinter {
   printChunk?: (part: string) => void;
   /** wMm, hMm: khổ giấy chọn sẵn trong hộp in */
   printEnd?: (title: string, wMm: number, hMm: number) => void;
+  sharePdf?: (title: string, wMm: number, hMm: number) => void;
 }
+
+/** Chia sẻ bản PDF: vỏ dựng PDF từ tài liệu in rồi mở bảng chọn ứng dụng thay cho hộp in */
+export const pdfTo = { share: false };
 
 const CHUNK = 512 * 1024;
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -63,7 +67,8 @@ export function mainSize(job: { wMm: number; hMm: number; pages: unknown[]; size
 
 /** Mở hộp in của Android (chọn máy in hoặc “Lưu thành PDF”). Trả về false khi không chuyển được tài liệu sang vỏ. */
 export async function androidPrint(b: AndroidPrinter, html: string, job: { title: string; wMm: number; hMm: number; pages: unknown[]; sizes?: PageSizes }): Promise<boolean> {
-  notify(`Đang chuẩn bị in ${job.pages.length} trang…`);
+  const share = pdfTo.share && !!b.sharePdf;
+  notify(share ? `Đang dựng PDF ${job.pages.length} trang…` : `Đang chuẩn bị in ${job.pages.length} trang…`);
   await tick();
   (window as unknown as { __poPrintFail?: () => void }).__poPrintFail = () => notify('Chưa mở được hộp in của Android. Bạn thử in ít trang hơn hoặc xuất từng phần.');
   try {
@@ -77,7 +82,7 @@ export async function androidPrint(b: AndroidPrinter, html: string, job: { title
       b.printChunk(doc.slice(i, e)); i = e;
       await tick();
     }
-    b.printEnd(job.title, ...mainSize(job));
+    if (share) b.sharePdf!(job.title, ...mainSize(job)); else b.printEnd(job.title, ...mainSize(job));
     return true;
   } catch (e) {
     notify(`Chưa in được: ${e instanceof Error ? e.message : String(e)}.`);

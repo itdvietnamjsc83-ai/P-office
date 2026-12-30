@@ -1,6 +1,7 @@
 package vn.poffice.app
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
@@ -11,6 +12,7 @@ import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.os.Bundle
+import android.print.PoPdf
 import android.print.PrintAttributes
 import android.provider.OpenableColumns
 import android.view.ActionMode
@@ -22,9 +24,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Magnifier
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -32,6 +36,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.OutputStream
 import java.io.Writer
 import kotlin.math.abs
 
@@ -41,6 +46,8 @@ import kotlin.math.abs
  *  - print(html, title): in / Lưu thành PDF qua hộp in của Android (PrintManager) từ đúng tài liệu in đã sắp trang;
  *  - density(): mật độ màn hình hiện tại, để giao diện vừa màn hình khi cắm/rút DeX;
  *  - readClipboard(): chữ, HTML, ảnh trong bộ nhớ tạm cho nút Dán (WebView không cho trang tự đọc bộ nhớ tạm);
+ *  - magnify(x, y, zoom), magnifyEnd(): kính lúp của Android khi kéo con trỏ, kéo hai đầu vùng chọn;
+ *  - shareBegin/shareChunk/shareEnd, sharePdf: Tệp › Chia sẻ, mở bảng chọn ứng dụng của Android;
  *  - takeIntentUri(): tệp mở bằng "Mở bằng P.Office" / Chia sẻ từ ứng dụng khác (content://…).
  * Gập/mở máy gập không khởi động lại activity (android:configChanges trong AndroidManifest.xml).
  */
@@ -270,6 +277,49 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun immersive(on: Boolean, light: Boolean) = runOnUiThread { this@MainActivity.immersive(on, light) }
 
+    /** Kính lúp tại điểm (x, y tính theo phần của bề rộng, chiều cao trang) */
+    @JavascriptInterface
+    fun magnify(x: Double, y: Double, zoom: Double) = runOnUiThread { loupe(x, y, zoom.toFloat()) }
+
+    @JavascriptInterface
+    fun magnifyEnd() = runOnUiThread { loupeOff() }
+
+    /** Tệp chia sẻ tới từng phần (base64), ghi vào vùng tạm; tệp gốc của người dùng không bị đụng tới */
+    @JavascriptInterface
+    fun shareBegin() {
+      synchronized(printLock) {
+        shareOut?.close()
+        shareDir().listFiles()?.forEach { it.delete() }
+        shareOut = File(shareDir(), "part").outputStream()
+      }
+    }
+
+    @JavascriptInterface
+    fun shareChunk(b64: String) {
+      synchronized(printLock) { shareOut?.write(Base64.decode(b64, Base64.DEFAULT)) }
+    }
+
+    @JavascriptInterface
+    fun shareEnd(name: String, mime: String) {
+      val f = synchronized(printLock) {
+        shareOut?.close()
+        shareOut = null
+        val to = shareFile(name)
+        if (File(shareDir(), "part").renameTo(to)) to else null
+      }
+      runOnUiThread { if (f != null) send(f, mime) else shareFail() }
+    }
+
+    /** Sau printBegin/printChunk: dựng PDF từ tài liệu in rồi mở bảng chọn ứng dụng */
+    @JavascriptInterface
+    fun sharePdf(title: String, wMm: Double, hMm: Double) {
+      synchronized(printLock) {
+        printOut?.close()
+        printOut = null
+      }
+      runOnUiThread { openPrint(title.ifBlank { "P.Office" }, wMm, hMm, true) }
+    }
+
     @JavascriptInterface
     fun fromPad(): Boolean = padTouch
 
@@ -343,6 +393,51 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private var glass: Magnifier? = null
+  private var glassZoom = 0f
+
+  private fun loupe(x: Double, y: Double, zoom: Float) {
+    if (Build.VERSION.SDK_INT < 28) return
+    val w = appWebView ?: return
+    try {
+      if (glass == null || abs(glassZoom - zoom) > 0.05f) {
+        glass?.dismiss()
+        val d = resources.displayMetrics.density
+        glass = if (Build.VERSION.SDK_INT >= 29) {
+          Magnifier.Builder(w).setInitialZoom(zoom).setSize((170 * d).toInt(), (60 * d).toInt()).setCornerRadius(30 * d).build()
+        } else {
+          @Suppress("DEPRECATION")
+          Magnifier(w)
+        }
+        glassZoom = zoom
+      }
+      glass?.show((x * w.width).toFloat(), (y * w.height).toFloat())
+    } catch (_: Exception) { /* máy không hỗ trợ: kéo vẫn chạy bình thường */ }
+  }
+
+  private fun loupeOff() {
+    if (Build.VERSION.SDK_INT >= 28) glass?.dismiss()
+    glass = null
+  }
+
+  private var shareOut: OutputStream? = null
+  private fun shareDir() = File(cacheDir, "share").apply { mkdirs() }
+  private fun shareFile(name: String) = File(shareDir(), name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').takeLast(120).ifBlank { "P.Office" })
+
+  private fun send(f: File, mime: String) {
+    try {
+      val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+      val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_TITLE, f.name)
+        .putExtra(Intent.EXTRA_SUBJECT, f.name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      i.clipData = ClipData.newRawUri(f.name, u)
+      startActivity(Intent.createChooser(i, f.name))
+    } catch (_: Exception) { shareFail() }
+  }
+
+  private fun shareFail() {
+    appWebView?.evaluateJavascript("window.__poShareFail&&window.__poShareFail()", null)
+  }
+
   private val printLock = Any()
   private var printOut: Writer? = null
   private fun printFile() = File(cacheDir, "po-print.html")
@@ -365,7 +460,7 @@ class MainActivity : TauriActivity() {
     return PrintAttributes.MediaSize("po-${w}x$h", "P.Office", maxOf(w, 1), maxOf(h, 1))
   }
 
-  private fun openPrint(name: String, wMm: Double, hMm: Double) {
+  private fun openPrint(name: String, wMm: Double, hMm: Double, share: Boolean = false) {
     printView?.destroy()
     val wv = WebView(this)
     printView = wv
@@ -395,7 +490,7 @@ class MainActivity : TauriActivity() {
         view.evaluateJavascript(
           "document.fonts.forEach(function(f){f.load().catch(function(){})});" +
             "document.querySelectorAll('img[loading=lazy]').forEach(function(i){i.loading='eager'})", null)
-        whenReady(view, 0) { startPrint(view, name, wMm, hMm) }
+        whenReady(view, 0) { if (share) pdfOut(view, name, wMm, hMm) else startPrint(view, name, wMm, hMm) }
       }
     }
     wv.loadUrl(url)
@@ -408,6 +503,21 @@ class MainActivity : TauriActivity() {
       if (r == "true" || n >= 100) done()
       else v.postDelayed({ whenReady(v, n + 1, done) }, 200)
     }
+  }
+
+  /** Bản PDF để chia sẻ; máy không cho dựng thẳng thì mở hộp in để người dùng chọn Lưu thành PDF */
+  private fun pdfOut(v: WebView, name: String, wMm: Double, hMm: Double) {
+    var ended = false
+    val fallback = { if (!ended) { ended = true; startPrint(v, name, wMm, hMm) } }
+    try {
+      shareDir().listFiles()?.forEach { it.delete() }
+      val f = shareFile(name.replace(Regex("\\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|csv|txt|pdf)$", RegexOption.IGNORE_CASE), "") + ".pdf")
+      val attrs = PrintAttributes.Builder().setMediaSize(mediaSize(wMm, hMm)).setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+        .setResolution(PrintAttributes.Resolution("pdf", "pdf", 600, 600)).setColorMode(PrintAttributes.COLOR_MODE_COLOR).build()
+      PoPdf.write(v.createPrintDocumentAdapter(name), attrs, f) { e ->
+        runOnUiThread { if (e == null && f.length() > 0) { if (!ended) { ended = true; send(f, "application/pdf") } } else fallback() }
+      }
+    } catch (_: Throwable) { fallback() }
   }
 
   private fun startPrint(v: WebView, name: String, wMm: Double, hMm: Double) {

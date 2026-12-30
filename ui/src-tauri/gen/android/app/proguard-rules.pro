@@ -19,3 +19,5 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Dựng PDF để chia sẻ: lớp phải ở lại đúng gói android.print
+-keep class android.print.** { *; }

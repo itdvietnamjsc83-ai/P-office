@@ -8,6 +8,8 @@
    Gập/mở máy gập chỉ đổi kích thước cửa sổ: hook đổi kiểu ngay, giữ nguyên tài liệu, con trỏ, vùng chọn.
    Thử trên trình duyệt: thêm ?ff=phone | ?ff=tablet vào địa chỉ. */
 import { useEffect, useState } from 'react';
+import { t as t18 } from '../i18n/core';
+import { notify } from './ui';
 import { androidBridge, applyUiScale, isMobileApp } from './desktop';
 
 export type FormFactor = 'phone' | 'tablet' | 'desktop';
@@ -113,11 +115,12 @@ export const installLongPress = shared(() => {
   if (!isTouchApp()) return () => undefined;
   const isIOS = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
   const mine = () => (isIOS || currentFormFactor() !== 'desktop') && !document.documentElement.dataset.zen; // DeX: giữ rồi kéo là chọn (installTouchDrag)
+  let dragUp = 0, moving = false; // đang kéo dời phần đã chọn: không phải chạm giữ để mở bảng lệnh (31/12/2026)
   let t1 = 0, t2 = 0, x = 0, y = 0, target: Element | null = null, fired = false, down = false, native = false, multi = false, upT = 0, upX = 0, upY = 0;
   const clear = () => { clearTimeout(t1); clearTimeout(t2); t1 = t2 = 0; };
   const pick = () => { if (!multi) target?.dispatchEvent(new CustomEvent('po-hold', { bubbles: true, detail: { x, y } })); };
   const start = (e: TouchEvent) => {
-    clear(); fired = native = false; down = true;
+    clear(); fired = native = moving = false; down = true;
     if (e.touches.length !== 1 || !mine()) { target = null; return; }
     const t = e.touches[0]; x = t.clientX; y = t.clientY; target = e.target as Element;
     multi = Date.now() - upT < 350 && Math.hypot(x - upX, y - upY) < 24;
@@ -133,10 +136,13 @@ export const installLongPress = shared(() => {
   // trình duyệt tự coi là chạm giữ rồi thôi báo ngón tay: vẫn đếm tiếp; còn lại (cuộn trang) thì thôi
   const cancel = () => { if (!native) clear(); down = false; upT = Date.now(); };
   const ctx = (e: MouseEvent) => { // không xét pointerType: chạm nhẹ lên vùng đang bôi đen thì Chrome phát contextmenu ghi là 'mouse'
-    if (!e.isTrusted || !(down || Date.now() - upT < 800) || !mine()) return;
+    if (!e.isTrusted || !(down || moving || Date.now() - Math.max(upT, dragUp) < 800) || !mine()) return;
     e.preventDefault(); e.stopImmediatePropagation(); native = true;
+    if (moving || Date.now() - dragUp < 800) return;
     if (down && !t1 && !fired) pick();
   };
+  const dragOn = () => { moving = true; clear(); }, dragOff = () => { moving = false; dragUp = Date.now(); clear(); };
+  document.addEventListener('dragstart', dragOn, true); document.addEventListener('dragend', dragOff, true); document.addEventListener('drop', dragOff, true);
   window.addEventListener('contextmenu', ctx, true);
   document.addEventListener('touchstart', start, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: true, capture: true });
@@ -144,6 +150,7 @@ export const installLongPress = shared(() => {
   document.addEventListener('touchcancel', cancel, { passive: true, capture: true });
   return () => {
     clear(); window.removeEventListener('contextmenu', ctx, true);
+    document.removeEventListener('dragstart', dragOn, true); document.removeEventListener('dragend', dragOff, true); document.removeEventListener('drop', dragOff, true);
     document.removeEventListener('touchstart', start, true); document.removeEventListener('touchmove', move, true);
     document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', cancel, true);
   };
@@ -168,6 +175,17 @@ type Doc2 = Document & { caretRangeFromPoint?: (x: number, y: number) => Range |
 type Sel2 = Selection & { modify?: (a: string, d: string, g: string) => void };
 const caretAt = (x: number, y: number) => (document as Doc2).caretRangeFromPoint?.(x, y) ?? null;
 const touchUi = () => ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
+
+/** Kính lúp của Android (android.widget.Magnifier, vỏ vẽ): soi chỗ con trỏ hay đầu vùng chọn khi kéo, ngón tay che mất chữ (31/12/2026) */
+const loupe = (x: number, top: number, h: number) => { try { androidBridge()?.magnify?.(x / window.innerWidth, (top + h / 2) / window.innerHeight, Math.max(1.5, Math.min(3, 30 / Math.max(8, h)))); } catch { /* vỏ cũ */ } };
+const loupeOff = () => { try { androidBridge()?.magnifyEnd?.(); } catch { /* vỏ cũ */ } };
+/** khung con trỏ tại một điểm trong văn bản (đoạn trống không có khung chữ: lấy dòng của đoạn) */
+const caretBox = (n: Node, o: number): DOMRect | null => {
+  const r = document.createRange(); try { r.setStart(n, o); } catch { return null; }
+  const q = r.getClientRects(); if (q.length) return q[q.length - 1];
+  const el = (n.nodeType === 1 ? (n.childNodes[o] ?? n) : n.parentElement) as Element | null, e = el?.nodeType === 1 ? el : el?.parentElement, b = e?.getBoundingClientRect();
+  return b ? new DOMRect(b.left, b.top, 0, Math.min(b.height, 28)) : null;
+};
 
 export const installTouchSelect = shared(() => {
   if (!isTouchApp()) return () => undefined;
@@ -210,6 +228,50 @@ export const installTouchSelect = shared(() => {
   };
   const hS = mk('s'); const hE = mk('e');
   let dragging: 's' | 'e' | null = null;
+  /* ---- dòng lệnh nhỏ ngay trên chữ vừa chọn: Chép, Chọn tất cả, Thêm (31/12/2026). Thêm mở đúng bảng lệnh của chạm giữ ---- */
+  const bar = document.createElement('div'); bar.className = 'sel-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', t18('Lệnh cho phần đang chọn')); bar.style.display = 'none';
+  const cmds: [string, string, () => void][] = [
+    ['copy', 'Chép', () => { if (document.execCommand('copy')) notify('Đã chép phần đang chọn.'); }],
+    ['all', 'Chọn tất cả', () => {
+      const ed = editable(window.getSelection()?.anchorNode ?? null); if (!ed) return;
+      // Writer tự chọn cả thân bài (kể cả bảng, ảnh) qua Ctrl+A; chỗ khác để trình duyệt chọn
+      if (ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true, cancelable: true }))) document.execCommand('selectAll');
+      schedule();
+    }],
+    ['more', 'Thêm', () => {
+      const q = seen(); if (!q) return; const r = q.list.find((k) => k.bottom > q.top && k.top < q.bottom) ?? q.list[0], el = (document.elementFromPoint(r.left + Math.min(6, r.width / 2), Math.max(q.top + 1, r.top + r.height / 2)) ?? q.ed);
+      saved = window.getSelection()!.getRangeAt(0).cloneRange(); offBar();
+      const ev: TouchMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: r.left + Math.min(6, r.width / 2), clientY: Math.max(q.top + 1, r.top + r.height / 2), button: 2 }); ev.poTouch = true; el.dispatchEvent(ev);
+    }],
+  ];
+  for (const [id, label, run] of cmds) {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.k = id; b.textContent = t18(label); bar.appendChild(b);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); }); b.addEventListener('mousedown', (e) => e.preventDefault()); b.addEventListener('click', (e) => { e.stopPropagation(); run(); });
+  }
+  document.body.appendChild(bar);
+  let barT = 0, finger = false, dropT = 0, lifted = false; // lifted: đang kéo dời phần đã chọn
+  const offBar = () => { clearTimeout(barT); barT = 0; bar.style.display = 'none'; };
+  /** vùng chọn và khung nhìn thấy của phần chứa nó (vùng xem trên hoặc dưới khi chia đôi) */
+  const seen = () => {
+    const s = window.getSelection(); if (!s?.rangeCount || s.isCollapsed) return null;
+    const ed = editable(s.anchorNode); if (!ed) return null;
+    const list = [...s.getRangeAt(0).getClientRects()].filter((q) => q.width > 0 || q.height > 0); if (!list.length) return null;
+    const b = (ed.closest('.writer-scroll, .slide-stage, .notes-pane, .dlg') ?? document.documentElement).getBoundingClientRect();
+    return { ed, list, top: Math.max(0, b.top), bottom: Math.min(window.innerHeight, b.bottom), left: Math.max(0, b.left), right: Math.min(window.innerWidth, b.right) };
+  };
+  const showBar = () => {
+    barT = 0; const q = seen(), zen = document.documentElement.dataset.zen;
+    if (!q || lifted || Date.now() - dropT < 1200 || !touchUi() || zen || (finger && bar.style.display === 'none') || dragging || document.querySelector('.pop-menu, .dlg, .backstage, .m-sheet:not(.docked)')) { bar.style.display = 'none'; return; }
+    const a = q.list[0], z = q.list[q.list.length - 1]; if (z.bottom < q.top || a.top > q.bottom) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    const w = bar.offsetWidth, h = bar.offsetHeight, up = a.top - h - 6, dn = z.bottom + 28; // dưới: chừa chỗ hai tay cầm
+    const y = up >= q.top + 2 ? up : dn + h <= q.bottom ? dn : q.top + 8;
+    const mid = (Math.max(q.left, a.left) + Math.min(q.right, a.right)) / 2;
+    bar.style.left = Math.max(q.left + 6, Math.min(q.right - w - 6, mid - w / 2)) + 'px'; bar.style.top = y + 'px';
+  };
+  // còn bôi đen thì dòng lệnh còn hiện và chạy theo vùng chọn (31/12/2026 05:23); chỉ tạm ẩn khi đang kéo tay cầm, kéo dời chữ hoặc bảng lệnh đang mở
+  const barSoon = () => { if (bar.style.display !== 'none') { showBar(); return; } clearTimeout(barT); barT = window.setTimeout(showBar, 180); };
+  const barLive = window.setInterval(() => { if (!touchUi() || barT) return; const s = window.getSelection(); if (bar.style.display !== 'none' || (s?.rangeCount && !s.isCollapsed)) showBar(); }, 300);
   const hide = () => { hS.style.display = hE.style.display = 'none'; };
   const place = () => {
     if (dragging) return;
@@ -218,12 +280,14 @@ export const installTouchSelect = shared(() => {
     const rects = [...s.getRangeAt(0).getClientRects()].filter((q) => q.width > 0 || q.height > 0);
     if (!rects.length) { hide(); return; }
     const a = rects[0]; const b = rects[rects.length - 1];
-    hS.style.display = hE.style.display = 'block';
+    // đầu vùng chọn nằm ngoài phần đang nhìn thấy (cuộn đi, ở vùng xem kia khi chia đôi) thì không vẽ tay cầm
+    const w = seen(), vis = (y: number, x: number) => (!w || (y >= w.top - 1 && y <= w.bottom + 1 && x >= w.left - 1 && x <= w.right + 1) ? 'block' : 'none');
+    hS.style.display = vis(a.bottom, a.left); hE.style.display = vis(b.bottom, b.right);
     hS.style.left = a.left + 'px'; hS.style.top = a.bottom + 'px'; hS.style.setProperty('--lh', a.height + 'px');
     hE.style.left = b.right + 'px'; hE.style.top = b.bottom + 'px'; hE.style.setProperty('--lh', b.height + 'px');
   };
   let raf = 0;
-  const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+  const schedule = () => { barSoon(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
   const drag = (k: 's' | 'e') => (e: PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
     const s = window.getSelection(); if (!s || !s.rangeCount) return;
@@ -231,7 +295,7 @@ export const installTouchSelect = shared(() => {
     // đầu cố định là đầu KHÔNG kéo
     let fixed = k === 's' ? { n: r0.endContainer, o: r0.endOffset } : { n: r0.startContainer, o: r0.startOffset };
     const ed = editable(r0.commonAncestorContainer);
-    dragging = k;
+    dragging = k; offBar();
     const h = k === 's' ? hS : hE;
     h.setPointerCapture(e.pointerId);
     const mv = (ev: PointerEvent) => {
@@ -246,11 +310,11 @@ export const installTouchSelect = shared(() => {
       const r = s.getRangeAt(0);
       if (r.collapsed) return;
       const q = [...r.getClientRects()]; const tip = k === 's' ? q[0] : q[q.length - 1];
-      if (tip) { h.style.left = (k === 's' ? tip.left : tip.right) + 'px'; h.style.top = tip.bottom + 'px'; }
+      if (tip) { h.style.left = (k === 's' ? tip.left : tip.right) + 'px'; h.style.top = tip.bottom + 'px'; loupe(k === 's' ? tip.left : tip.right, tip.top, tip.height); }
     };
     const up = () => {
       h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
-      dragging = null;
+      dragging = null; loupeOff();
       // đưa vùng chọn về đúng thứ tự (đầu < cuối) để tay cầm đầu/cuối không đổi vai
       const r = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
       if (r) { s.removeAllRanges(); s.addRange(r); }
@@ -266,15 +330,44 @@ export const installTouchSelect = shared(() => {
   hS.addEventListener('pointerdown', dS); hE.addEventListener('pointerdown', dE);
 
   let sx = 0, sy = 0;
+  /* ---- kéo con trỏ: đặt ngón lên con trỏ (hoặc ngay dưới nó) rồi kéo thì con trỏ đi theo, có kính lúp ---- */
+  let grab: { dx: number; dy: number; ed: Element; on: boolean } | null = null, lastIn = 0, native = 0, nativeT = 0;
+  const caretGrab = (x: number, y: number) => {
+    const s = window.getSelection(), ed = s?.isCollapsed && s.anchorNode ? editable(s.anchorNode) : null; if (!ed || !touchUi() || !ed.contains(document.activeElement) && document.activeElement !== ed) return null;
+    const b = caretBox(s!.anchorNode!, s!.anchorOffset); if (!b || Math.abs(x - b.left) > 18 || y < b.top - 6 || y > b.bottom + 30) return null;
+    return { dx: x - b.left, dy: y - (b.top + b.height / 2), ed, on: false };
+  };
+  const moveCaret = (e: TouchEvent) => {
+    const t = e.touches[0]; if (!grab || !t) return;
+    if (e.touches.length !== 1) { if (grab.on) loupeOff(); grab = null; return; }
+    if (!grab.on) { if (Math.hypot(t.clientX - sx, t.clientY - sy) < 6) return; grab.on = true; }
+    if (e.cancelable) e.preventDefault(); e.stopPropagation();
+    const c = caretAt(t.clientX - grab.dx, t.clientY - grab.dy); if (!c || !grab.ed.contains(c.startContainer)) return;
+    window.getSelection()!.collapse(c.startContainer, c.startOffset);
+    const b = caretBox(c.startContainer, c.startOffset); if (b) loupe(b.left, b.top, b.height);
+  };
+  // tay nắm con trỏ do Android tự vẽ: kéo nó thì trang không nhận chạm, chỉ thấy vùng chọn đổi liên tục mà không có phím, không có ngón tay
+  const byNative = () => {
+    if (!touchUi() || finger || dragging || Date.now() - lastIn < 600) { native = 0; return; }
+    const s = window.getSelection(); if (!s?.focusNode || !editable(s.focusNode)) return;
+    clearTimeout(nativeT); nativeT = window.setTimeout(() => { native = 0; loupeOff(); }, 500);
+    if (++native < 2) return;
+    const b = caretBox(s.focusNode, s.focusOffset); if (b) loupe(b.left, b.top, b.height);
+  };
+  const typed = () => { lastIn = Date.now(); };
   const start = (e: TouchEvent) => {
-    touchT = Date.now();
+    touchT = lastIn = Date.now(); finger = true; lifted = false;
+    grab = e.touches.length === 1 ? caretGrab(e.touches[0].clientX, e.touches[0].clientY) : null;
     if (e.touches.length !== 1) { taps = 0; return; }
     const s = window.getSelection(), t = e.touches[0]; sx = t.clientX; sy = t.clientY;
     saved = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0).cloneRange() : null;
     taps = touchT - upT < 350 && Math.hypot(sx - lastX, sy - lastY) < 24 ? taps + 1 : 1; // tính từ lúc nhấc tới lúc chạm lại: lần chạm sau giữ hơi lâu vẫn là chạm đúp
   };
   const end = (e: TouchEvent) => {
-    if (!e.touches.length) upT = Date.now();
+    if (e.target instanceof Element && e.target.closest('.sel-bar')) { finger = false; return; }
+    if (!e.touches.length) { upT = lastIn = Date.now(); finger = false; barSoon(); }
+    if (grab?.on) { grab = null; loupeOff(); taps = 0; if (e.cancelable) e.preventDefault(); document.dispatchEvent(new Event('selectionchange')); return; }
+    grab = null;
     const t = e.changedTouches[0];
     if (!t || e.touches.length || (e.target instanceof Element && e.target.closest('.sel-h'))) return;
     const ed = editable(e.target);
@@ -304,6 +397,11 @@ export const installTouchSelect = shared(() => {
   };
   const ctx = (e: MouseEvent) => { if (touchUi() && ((e as TouchMenu).poTouch || (e as PointerEvent).pointerType === 'touch')) pickAt(e.clientX, e.clientY, e.target); }; // chuột phải thật giữ nguyên
   const onHold = (e: Event) => { const d = (e as CustomEvent<{ x: number; y: number }>).detail; if (touchUi()) pickAt(d.x, d.y, e.target); };
+  const dropped = (e: Event) => { lifted = e.type === 'dragstart'; dropT = Date.now(); offBar(); };
+  document.addEventListener('dragstart', dropped, true); document.addEventListener('dragend', dropped, true); document.addEventListener('drop', dropped, true);
+  const gone = () => { finger = false; if (grab?.on) loupeOff(); grab = null; };
+  document.addEventListener('touchmove', moveCaret, { passive: false, capture: true }); document.addEventListener('touchcancel', gone, true);
+  document.addEventListener('selectionchange', byNative); for (const n of ['keydown', 'beforeinput', 'input', 'mousedown']) document.addEventListener(n, typed, true);
   document.addEventListener('po-hold', onHold);
   document.addEventListener('touchstart', start, { passive: true, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
@@ -318,6 +416,10 @@ export const installTouchSelect = shared(() => {
     document.removeEventListener('selectionchange', schedule);
     window.removeEventListener('scroll', schedule, true);
     window.removeEventListener('resize', schedule);
+    document.removeEventListener('touchmove', moveCaret, true); document.removeEventListener('touchcancel', gone, true);
+    document.removeEventListener('selectionchange', byNative); for (const n of ['keydown', 'beforeinput', 'input', 'mousedown']) document.removeEventListener(n, typed, true);
+    for (const n of ['dragstart', 'dragend', 'drop']) document.removeEventListener(n, dropped, true);
+    offBar(); clearInterval(barLive); clearTimeout(nativeT); bar.remove();
     hS.remove(); hE.remove();
   };
 });

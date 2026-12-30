@@ -34,7 +34,8 @@ import {
 } from 'lucide-react';
 import { ScrollPages } from '../shell/page-slider';
 import { FocusExit } from '../shell/focus-read';
-import { Shell } from '../shell/Shell';
+import type { ShellProps } from '../shell/Shell';
+import { PaneShell, SplitHost, SplitShell, SplitView, keepSplitDir, savedSplitDir, type SplitActs, type SplitDir } from './writer/split-pane';
 import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { symSpan } from '../shell/dingbats';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
@@ -74,7 +75,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, canUngroup, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo } from './writer/objects';
-import { captureScreen, openAppWindow } from '../shell/desktop';
+import { captureScreen, isMobileApp, openAppWindow } from '../shell/desktop';
 import { fontsInHtml, useFontList } from '../shell/fonts';
 import { IS_MAC } from '../shell/shortcuts';
 import { fontLineFactor, fontVMetrics, lhCss, vmetricVars, fontTouched } from './writer/lineh';
@@ -160,6 +161,8 @@ export interface AppProps {
   docId?: number;
   /** tài liệu mẫu có nội dung minh họa; không có = tài liệu mới trang trắng (như Word) */
   sample?: boolean;
+  /** đây là vùng dưới của Chia đôi: cùng tài liệu với Writer đang chứa nó, không có khung riêng */
+  pane?: SplitHost;
 }
 
 const SIZES = ['8', '9', '10', '11', '12', '13', '14', '16', '18', '20', '24', '28', '36', '48', '72'];
@@ -370,7 +373,7 @@ const fnEsc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').repl
 /** Một chú thích ở chân trang: số (không sửa được) + nội dung */
 /* chú thích ghi "(số)": trong tệp dấu ngoặc nằm hai bên số tự động, chữ chú thích bắt đầu bằng "()" → số đặt vào giữa hai ngoặc */
 const fnNoteHtml = (label: string, text: string) => { const par = text.startsWith('()'); return `<div class="fn-note"><sup contenteditable="false"${par ? ' data-par="1"' : ''}>${par ? `(${fnEsc(label)})` : fnEsc(label)}</sup>${par ? '' : ' '}${fnEsc(par ? text.slice(2) : text)}${text.endsWith('\n') ? '\u200b' : ''}</div>`; }; // dấu xuống dòng cuối: thêm ký tự rỗng để dòng trống đó hiện ra
-interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string; blobs?: SharedBlob[] }
+interface DocSync { t: 'doc'; html: string; cover?: string; setup: PageSetup; hf: HFAll; comments: Comment[]; footnotes: string[]; track: boolean; title: string; blobs?: SharedBlob[]; /** kiểu, phông, viền trang, chế độ tương thích…: thiếu thì hai vùng chia trang khác nhau */ env?: Record<string, unknown> }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 /* Dựng sẵn bộ định dạng ngày: slotHtml chạy cho mọi ô đầu/chân trang của mọi trang ở mỗi lần vẽ lại,
    tạo Intl mới mỗi lần (toLocaleDateString) làm gõ phím ở văn bản 100 trang chậm thêm ~70 ms */
@@ -526,19 +529,23 @@ const DECO_CMD: Record<string, DecoKind> = { underline: 'underline', strikeThrou
 const SCRIPT_CMD: Record<string, 'sub' | 'super'> = { subscript: 'sub', superscript: 'super' };
 const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
 
-export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
-  const activeRef = useActiveRef(), docActive = useContext(ActiveDocCtx);
+export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty, pane }: AppProps) {
+  const splitRef = useRef<SplitHost | null>(null), tabRef = useActiveRef();
+  // Chia đôi: phím tắt, vùng chọn chỉ vùng đang dùng xử lý
+  const activeRef = useMemo(() => ({ get current() { return tabRef.current && (pane ? pane.low : !splitRef.current?.low); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const docActive = useContext(ActiveDocCtx);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /* cửa sổ mới / chia đôi: cùng tài liệu, đồng bộ qua BroadcastChannel (#writer:Ten;sync=id[;pane=1]) */
-  const syncId = useMemo(() => /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []);
-  const paneMode = useMemo(() => /[;&]pane=1/.test(location.hash), []);
+  const syncId = useMemo(() => pane?.id ?? /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const paneMode = useMemo(() => !!pane || /[;&]pane=1/.test(location.hash), []); // eslint-disable-line react-hooks/exhaustive-deps
   const chanRef = useRef<BroadcastChannel | null>(null);
   const fromPeer = useRef(false);
   const pendingDoc = useRef<DocSync | null>(null);
   // bản sao (cửa sổ mới, ngăn chia đôi/xem song song): chờ nhận nội dung từ bản chính rồi mới phát thay đổi của mình
   const helloSent = useRef(false);
   const gotDoc = useRef(!syncId);
-  const [split, setSplit] = useState<string | null>(null);
+  const [split, setSplit0] = useState<SplitHost | null>(null), [splitPct, setSplitPct] = useState(50), [splitDir, setSplitDir0] = useState<SplitDir>(savedSplitDir);
+  const setSplit = (h: SplitHost | null) => { splitRef.current = h; setSplit0(h); };
   const chanIdRef = useRef<string | null>(syncId);
   const [chanOn, setChanOn] = useState<string | null>(null);
   const [sbs, setSbs] = useState<null | { id: number; url: string; name: string }>(null);
@@ -558,7 +565,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const selLay = useRef<ReturnType<typeof selLayer> | null>(null); // lớp vẽ vùng bôi đen (writer/sel-band.ts)
   const gridLay = useRef<ReturnType<typeof gridLayer> | null>(null); // đường lưới bảng, ranh giới đoạn (writer/grid-lines.ts)
   // điện thoại, màn ngoài máy gập: trang A4 (794 px) vừa bề rộng màn hình
-  const [zoom, setZoom] = useState(() => fitZoom(794, 100));
+  const [zoom, setZoom] = useState(() => pane?.zoom0 ?? fitZoom(794, 100));
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   /* Xem nhiều trang (W18) như Word: thu nhỏ hoặc màn hình rộng đủ chỗ thì các trang xếp cạnh nhau thành lưới (cột CSS có
      column-wrap, vẫn soạn thảo được). mpOne = mức thu phóng người dùng chọn "Một trang" (ép một trang mỗi hàng ở đúng mức đó). */
@@ -593,7 +600,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const [view, setViewRaw] = useState<View>('print');
   const viewKeep = useRef(new ViewKeep());
-  const setView = (v: View) => { if (v !== view) viewKeep.current.take(scrollEl, bodyRef.current); setViewRaw(v); };
+  const setView = (v: View) => { if (v === 'read') { if (pane) { pane.act().read(); return; } setSplit(null); } if (v !== view) viewKeep.current.take(scrollEl, bodyRef.current); setViewRaw(v); };
   // màn cảm ứng: điện thoại đang thu nhỏ trang (~45 %) cho vừa bề rộng → vào Chế độ đọc chữ quá nhỏ; đọc ở 100 % (cột chữ rộng bằng màn,
   // như Word di động dàn lại chữ), thoát thì trả lại độ thu phóng cũ. Máy tính, màn trong (đã 100 %) không đổi.
   const readZoomBack = useRef<number | null>(null);
@@ -696,6 +703,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [words, setWords] = useState(0);
   const [pagesN, setPagesN] = useState(2);
   const [curPage, setCurPage] = useState(1);
+  /** trang đang nhìn thấy khi con trỏ không nằm trong khung nhìn (cuộn đi, chỉ xem): dải trạng thái theo chỗ đang xem như Word; null: theo con trỏ */
+  const [viewPage, setViewPage] = useState<number | null>(null);
+  useEffect(() => {
+    if (!scrollEl) return; let t = 0;
+    const upd = () => {
+      t = 0; const v = scrollEl.getBoundingClientRect(), a = window.getSelection(), n = a?.rangeCount ? a.focusNode : null; if (!v.height) return;
+      if (n && scrollEl.contains(n) && (bodyRef.current?.contains(n) || coverRef.current?.contains(n))) { const r = (n.nodeType === 1 ? (n as Element) : n.parentElement)!.getBoundingClientRect(); if (r.bottom > v.top && r.top < v.bottom) { setViewPage(null); return; } }
+      const sh = scrollEl.querySelectorAll('.body-sec > .sheet'), mid = v.top + v.height / 2; let lo = 0, hi = sh.length - 1, k = -1;
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (sh[m].getBoundingClientRect().top <= mid) { k = m; lo = m + 1; } else hi = m - 1; }
+      if (sh.length) setViewPage(k < 0 && !coverRef.current?.isConnected ? 1 : k + 1);
+    };
+    const go = () => { if (!t) t = window.setTimeout(upd, 120); };
+    scrollEl.addEventListener('scroll', go, { passive: true }); document.addEventListener('selectionchange', go);
+    return () => { clearTimeout(t); scrollEl.removeEventListener('scroll', go); document.removeEventListener('selectionchange', go); };
+  }, [scrollEl]);
   const [lineNos, setLineNos] = useState<{ y: number; n: number }[]>([]);
   // mỗi trang thuộc section nào: viền trang của section (null = section cuối → viền tài liệu), có phải trang đầu section
   const [pageSecs, setPageSecs] = useState<{ b: PageBorder | null | 'final'; first: boolean; sec: number }[]>([]);
@@ -2230,11 +2252,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setLoadStamp((x) => x + 1);
     requestAnimationFrame(() => { relayoutRef.current(); analyse(); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const snapshot = (): DocSync => { const html = cleanHtml(bodyRef.current), cover = hasCover ? cleanHtml(coverLast.current) : undefined; return { t: 'doc', html, cover, setup, hf, comments, footnotes, track, title: docTitle, blobs: blobsIn([html, cover ?? '', JSON.stringify(hf)].join('\n'), blobsSent.current) }; };
+  const snapshot = (): DocSync => { const html = cleanHtml(bodyRef.current), cover = hasCover ? cleanHtml(coverLast.current) : undefined; return { t: 'doc', html, cover, setup, hf, comments, footnotes, track, title: docTitle, env: { docFont, hfWord, docFonts, paraDef, numFmts, userStyles, design, borders, headNum, compat, wcOff: wcOffRef.current, feLay, defTab, fnOpts, protect: protect0, bib: bibRef.current }, blobs: blobsIn([html, cover ?? '', JSON.stringify(hf)].join('\n'), blobsSent.current) }; };
+  const peerSeen = useRef(false);
   const applyPeer = (m: DocSync) => {
     fromPeer.current = true;
     if (bodyRef.current) bodyRef.current.innerHTML = m.html;
     putCover(m.cover ?? '<p><br></p>'); setHasCover(!!m.cover); setSetup(m.setup); setHf(m.hf); setComments0(m.comments); setFootnotes(m.footnotes); setTrack(m.track); setDocTitle(m.title);
+    const v = m.env as { docFont: typeof docFont; hfWord: typeof hfWord; docFonts: string[]; paraDef: typeof paraDef; numFmts: typeof numFmts; userStyles: typeof userStyles; design: typeof design; borders: typeof borders; headNum: typeof headNum; compat: number; wcOff: boolean; feLay: boolean; defTab: number; fnOpts: typeof fnOpts; protect: Protect; bib: typeof bib } | undefined;
+    if (v) {
+      setDocFont(v.docFont); setHfWord(v.hfWord); setDocFonts(v.docFonts); setParaDef(v.paraDef); setNumFmts(v.numFmts); setUserStyles(v.userStyles); setDesign(v.design); setBorders(v.borders); setHeadNum(v.headNum);
+      setCompat(v.compat); wcOffRef.current = v.wcOff; setFeLay(v.feLay); setDefTab(v.defTab); setFnOpts(v.fnOpts); setProtect(v.protect); bibRef.current = v.bib; setBib(v.bib);
+    }
+    if (!peerSeen.current) { peerSeen.current = true; setLoadStamp((x) => x + 1); requestAnimationFrame(() => { relayoutRef.current(true); analyse(); if (pane && scrollEl) requestAnimationFrame(() => { scrollEl.scrollTop = pane.top0; }); }); } // Hoàn tác không được lùi về trước lúc nhận tài liệu
     afterChange();
   };
   const syncUrl = (id: string, pane: boolean) => `${location.pathname}${location.search}#writer:${encodeURIComponent(displayName)};sync=${id}${pane ? ';pane=1' : ''}`;
@@ -2245,12 +2274,34 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return chanIdRef.current;
   };
   const openNewWindow = () => {
+    if (pane) { pane.act().newWindow(); return; }
     const id = ensureChan();
     const w = openAppWindow(syncUrl(id, false), displayName + ' – P.Office Writer', 1200, 800);
-    if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
+    if (!w) return isMobileApp() ? undefined : notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của tài liệu này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
-  const toggleSplit = () => { if (split) { setSplit(null); return; } setSbs(null); setSplit(ensureChan()); };
+  const splitActs = useRef<SplitActs>(null!);
+  splitActs.current = {
+    save: (as) => void doSave(as), close: () => setSplit(null), focus: () => setFocusMode((v) => !v), unfocus: () => setFocusMode(false), newWindow: openNewWindow, sbs: () => toggleSbs(), dir: (d) => splitAs(d),
+    read: () => setView('read'), preview: () => openPp(), print: (m, o) => doPrint(m, o),
+  };
+  /** chia theo kiểu đã chọn; đang chia sẵn thì chỉ đổi kiểu, hai vùng giữ chỗ đang xem */
+  /** chia dọc: vùng hẹp hơn trang thì thu cho vừa bề ngang (chỉ đổi cách xem); bỏ chia thì về mức phóng cũ */
+  const splitFit = useRef<{ from: number; to: number } | null>(null);
+  const fitPane = () => { const w = (scrollEl?.clientWidth ?? 900) - 24, sheet = scrollEl?.querySelector<HTMLElement>('.body-sec > .sheet')?.getBoundingClientRect().width ?? 0; if (!sheet || sheet <= w) return; const to = Math.max(20, Math.floor((zoom * w) / sheet)); splitFit.current = { from: splitFit.current?.from ?? zoom, to }; setZoom(to); };
+  const fitRef = useRef(fitPane); fitRef.current = fitPane;
+  useEffect(() => { if (!pane) return; pane.fitLow = () => fitRef.current(); if (splitDir === 'side') setTimeout(() => fitRef.current(), 60); return () => { pane.fitLow = undefined; }; }, [pane]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (pane) return; const f = splitFit.current;
+    if (!split) { if (f && zoom === f.to) setZoom(f.from); splitFit.current = null; return; }
+    if (splitDir === 'side') { const t = setTimeout(() => { fitRef.current(); split.fitLow?.(); }, 60); return () => clearTimeout(t); }
+  }, [split, splitDir]); // eslint-disable-line react-hooks/exhaustive-deps
+  const splitAs = (d: SplitDir) => { if (pane) { pane.act().dir(d); return; } keepSplitDir(d); setSplitDir0(d); setSplitPct(50); if (!split) toggleSplit(); };
+  const toggleSplit = () => {
+    if (pane) { pane.act().close(); return; }
+    if (split) { setSplit(null); return; }
+    setSbs(null); setSplitPct(50); setSplit(new SplitHost(ensureChan(), () => splitActs.current, zoom, scrollEl?.scrollTop ?? 0));
+  };
   /* Xem song song: tài liệu kia hiện ở ngăn phải (cùng nội dung, sửa được, đồng bộ qua BroadcastChannel như Cửa sổ mới) */
   const nameRef = useRef(displayName); nameRef.current = displayName;
   const paneUrlRef = useRef<() => string>(() => ''); paneUrlRef.current = () => syncUrl(ensureChan(), true);
@@ -2262,6 +2313,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const startSbsRef = useRef(startSbs); startSbsRef.current = startSbs;
   const otherWriters = () => [...OPEN_WRITERS.values()].filter((w) => w.docId !== docId);
   const toggleSbs = () => {
+    if (pane) { pane.act().sbs(); return; }
     if (sbs) { setSbs(null); return; }
     const others = otherWriters();
     if (others.length === 1) startSbs(others[0].docId); else setSbsDlg(true);
@@ -2352,6 +2404,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     watermark, pageColor, accents, themeFonts: design.themeFonts,
   });
   const doSave = async (forceDialog = false) => {
+    if (pane) { pane.act().save(forceDialog); return; }
     try {
       const wout: { lastSect?: string; hfSig0?: string; objs?: Record<string, string> } = {};
       syncShapes(); // hình vừa dời bằng phím mũi tên: cập nhật neo trước khi ghi
@@ -4629,7 +4682,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { if (hfEdit) setRequestTab({ id: 'hftab', n: Date.now() }); }, [hfEdit]);
 
   /* ---------- chế độ Xem trước khi in (giống Word: xem đúng trang in, vẫn nhận xét và duyệt thay đổi) ---------- */
-  const openPp = () => { setView('print'); setFocusMode(false); closeHf(); setPpMode(true); setTimeout(() => setRequestTab({ id: 'ppv', n: Date.now() }), 0); };
+  const openPp = () => { if (pane) { pane.act().preview(); return; } setSplit(null); setView('print'); setFocusMode(false); closeHf(); setPpMode(true); setTimeout(() => setRequestTab({ id: 'ppv', n: Date.now() }), 0); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!activeRef.current) return;
@@ -4639,7 +4692,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       else if (e.key === 'Escape' && !document.querySelector('.dlg, .pop-menu')) {
         if (ppMode) setPpMode(false);
         else if (view === 'read') { e.preventDefault(); setView('print'); } // thanh Chế độ đọc ghi "Thoát (Esc)"
-        else if (focusMode && !e.defaultPrevented) setFocusMode(false);
+        else if ((focusMode || pane) && !e.defaultPrevented) { if (pane) pane.act().unfocus(); else setFocusMode(false); }
       }
     };
     window.addEventListener('keydown', k);
@@ -6386,7 +6439,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           stack([sm({ id: 'outline', label: 'Dàn ý', icon: ListTree, active: view === 'outline', onClick: () => setView('outline') })], [sm({ id: 'draft', label: 'Bản nháp', icon: FileText, active: view === 'draft', onClick: () => setView('draft') })]),
         ] },
         { id: 'ppg', label: 'Xem trước', items: [big({ id: 'ppmode', label: 'Xem trước khi in', icon: FileSearch, shortcut: 'Ctrl+F2', active: ppMode, onClick: () => openPp() })] },
-        { id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, onClick: () => { setView('print'); setFocusMode(true); } })] },
+        { id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, onClick: () => { setView('print'); if (pane) pane.act().focus(); else setFocusMode(true); } })] },
         { id: 'show', label: 'Hiển thị', items: [
           stack(
             [sm({ id: 'ruler', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
@@ -6414,7 +6467,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, active: mpCols <= 1 && mpOne === zoom, tip: 'Thu phóng vừa một trang, mỗi hàng một trang', onClick: viewOnePage })], [sm({ id: 'multipage', label: 'Nhiều trang', icon: Files, active: mpCols > 1, tip: 'Xếp các trang cạnh nhau vừa khung nhìn (tự xếp khi thu nhỏ hoặc màn hình rộng)', onClick: viewMultiPage })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
-        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, active: !!sbs, tip: sbs ? `Đang xem song song với “${sbs.name}” – bấm để tắt` : 'Xem hai tài liệu cạnh nhau để so sánh', onClick: toggleSbs })]), stack([sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: !!sbs && sbsSync, disabled: !sbs, tip: 'Cuộn hai tài liệu cùng lúc (chỉ dùng khi Xem song song)', onClick: () => setSbsSync((v) => !v) })], [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !sbs, tip: 'Chia đều hai tài liệu đang xem song song', onClick: () => setSbsW(50) })])] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split || pane ? 'Bỏ chia' : 'Chia đôi', icon: splitDir === 'side' ? Columns2 : Rows3, active: !!split || !!pane, tip: 'Chia cửa sổ thành hai vùng để xem hai chỗ của cùng tài liệu. Mũi tên: chia dọc hoặc chia ngang', onClick: toggleSplit, menu: () => [
+            { label: 'Chia ngang (trên, dưới)', icon: <Rows3 size={16} />, checked: savedSplitDir() === 'stack', onClick: () => splitAs('stack') }, { label: 'Chia dọc (trái, phải)', icon: <Columns2 size={16} />, checked: savedSplitDir() === 'side', onClick: () => splitAs('side') },
+            ...(split || pane ? [{ sep: true } as MenuItem, { label: 'Bỏ chia', onClick: toggleSplit }] : [])] })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, active: !!sbs, tip: sbs ? `Đang xem song song với “${sbs.name}” – bấm để tắt` : 'Xem hai tài liệu cạnh nhau để so sánh', onClick: toggleSbs })]), stack([sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: split || pane ? (split ?? pane)!.sync : !!sbs && sbsSync, disabled: !sbs && !split && !pane, tip: 'Cuộn hai vùng hoặc hai tài liệu cùng lúc. Bấm lần nữa để cuộn riêng', onClick: () => { const h = split ?? pane; if (h) h.toggleSync(); else setSbsSync((v) => !v); } })], [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !sbs, tip: 'Chia đều hai tài liệu đang xem song song', onClick: () => setSbsW(50) })])] },
       ],
     },
   ];
@@ -7453,11 +7508,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     ] },
   ];
 
+  const toggleFocus = () => { if (pane) pane.act().focus(); else setFocusMode((v) => !v); };
   const hideChrome = view === 'read' || focusMode || paneMode;
+  const seePage = viewPage ?? curPage;
   const status = (
     <>
-      <span>{curPage > 0 ? `${lastSec ? secName(secOfPage(curPage - 1)) + ' · ' : ''}Trang ${pageLabel(curPage - 1)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
-      <span>{curPage > 0 ? secName(secOfPage(curPage - 1)) : 'Section 1'}</span>
+      <span>{seePage > 0 ? `${lastSec ? secName(secOfPage(seePage - 1)) + ' · ' : ''}Trang ${pageLabel(seePage - 1)} / ${pagesN}` : hasCover ? 'Trang bìa' : `Trang 1 / ${pagesN}`} (tổng {pagesN + (hasCover ? 1 : 0)})</span>
+      <span>{seePage > 0 ? secName(secOfPage(seePage - 1)) : 'Section 1'}</span>
       <span>{words.toLocaleString('vi-VN')} từ</span>
       <span>Tiếng Việt</span>
       {ppMode && <span className="st-badge">Xem trước khi in<span className="st-esc"> · Esc để đóng</span></span>}
@@ -7473,13 +7530,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       <button className={'st-view' + (view === 'print' ? ' on' : '')} title="Bố cục in" onClick={() => setView('print')}><Printer size={14} /></button>
       <button className={'st-view' + (view === 'web' ? ' on' : '')} title="Bố cục web" onClick={() => setView('web')}><Globe size={14} /></button>
       <button className={'st-view' + (ppMode ? ' on' : '')} title="Xem trước khi in (Ctrl+F2)" onClick={() => (ppMode ? setPpMode(false) : openPp())}><FileSearch size={14} /></button>
-      <button className={'st-view' + (focusMode ? ' on' : '')} title="Tập trung" onClick={() => setFocusMode((v) => !v)}><Focus size={14} /></button>
+      <button className={'st-view' + (focusMode ? ' on' : '')} title="Tập trung" onClick={toggleFocus}><Focus size={14} /></button>
     </>
   );
 
+  // vùng dưới của Chia đôi mượn khung chung
+  const Outer = (pane ? PaneShell : SplitShell) as (p: ShellProps & { host: SplitHost | null }) => ReactNode;
   return (
     <>
-      <Shell
+      <Outer
+        host={pane ?? split}
         meta={APPS.writer}
         loading={loading}
         fileName={displayName}
@@ -7500,6 +7560,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
+        share={{ ext: 'docx', bytes: async () => { syncShapes(); return fprot.seal(await dprops.apply(await writeDocx(buildModel(), {}), { title: docTitle })); } }}
         exports={[{ label: 'Xuất TXT', hint: 'Ghi phần chữ của tài liệu ra tệp văn bản thuần (UTF-8). Định dạng, hình ảnh không được ghi.', run: () => void exportTxt() }]}
         onNew={newDoc ? () => newDoc() : undefined}
         templates={TEMPLATES.map((t) => ({ id: t.id, name: t.name }))}
@@ -7542,6 +7603,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           className={'writer-scroll' + (SEL_EACH ? ' sel-each' : '') + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '') + (mirN > 1 ? ' mir' : '')}
           ref={setScrollEl}
           style={sbs ? { marginRight: sbsW + '%' } : undefined}
+          onPointerDownCapture={split ? () => split.use(false) : undefined} onFocusCapture={split ? () => split.use(false) : undefined}
           onContextMenu={onContext}
           onClick={(e) => {
             const te = (e.target as Element).closest('.toc[data-tedit]') as HTMLElement | null;
@@ -7629,7 +7691,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             ) : <p className="small">Chưa có tài liệu Writer nào khác đang mở. Hãy mở tài liệu cần so sánh.</p>}
           </Dialog>
         )}
-        {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
+        {split && <SplitView pct={splitPct} setPct={setSplitPct} host={split} dir={splitDir}><Writer theme={theme} setTheme={setTheme} onHome={onHome} fileName={displayName} openExternal={openExternal} pane={split} /></SplitView>}
         {changeBar}
         {view === 'read' && (
           <div className="read-bar">
@@ -7649,7 +7711,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           <FocusExit hint="Chỉ còn trang soạn thảo" onExit={() => setFocusMode(false)} />
         )}
         {focusMode && view !== 'read' && touchUi && scrollEl && <ScrollPages scroller={scrollEl} pages={zenPages} />}
-      </Shell>
+      </Outer>
       {fprot.dialogs}
       {ctx && <PopupMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
       <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => {
