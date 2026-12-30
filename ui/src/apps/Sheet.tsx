@@ -7,6 +7,7 @@ import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { lazyPages } from '../shell/page-slices';
 import { ActiveDocCtx } from '../shell/docs';
+import { sbsRibbon, useSbs, useSelfSplit } from '../shell/side-by-side';
 import { lockedNow, useViewOnly, viewItems, viewOnly } from '../shell/license';
 import { findCame, findShare, shareFind, useDocActivation } from '../shell/find-share';
 import {
@@ -2023,7 +2024,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     e.stopPropagation(); e.preventDefault(); setSelPic(id); setSelChart(null);
     const z = zoom / 100, x0 = e.clientX, y0 = e.clientY; const p = sheet.pics!.find((q) => q.id === id)!;
     let nx = p.x, ny = p.y, nw = p.w, nh = p.h;
-    const mm = (ev: MouseEvent) => { const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z; if (mode === 'move') { nx = Math.max(0, p.x + dx); ny = Math.max(0, p.y + dy); } else { nw = Math.max(12, p.w + dx); nh = ev.shiftKey ? Math.max(12, p.h + dy) : Math.max(12, (nw * p.h) / p.w); } const el = document.querySelector<HTMLElement>(`.doc-host:not([hidden]) [data-pic="${id}"]`); if (el) { el.style.left = nx + 'px'; el.style.top = ny + 'px'; el.style.width = nw + 'px'; el.style.height = nh + 'px'; } };
+    const mm = (ev: MouseEvent) => { const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z; if (mode === 'move') { nx = Math.max(0, p.x + dx); ny = Math.max(0, p.y + dy); } else { nw = Math.max(12, p.w + dx); nh = ev.shiftKey ? Math.max(12, p.h + dy) : Math.max(12, (nw * p.h) / p.w); } const el = document.querySelector<HTMLElement>(`.doc-host.act [data-pic="${id}"]`); if (el) { el.style.left = nx + 'px'; el.style.top = ny + 'px'; el.style.width = nw + 'px'; el.style.height = nh + 'px'; } };
     const up = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', up); if (nx !== p.x || ny !== p.y || nw !== p.w || nh !== p.h) setSheet((S) => { S.pics = S.pics!.map((q) => (q.id === id ? { ...q, x: Math.round(nx), y: Math.round(ny), w: Math.round(nw), h: Math.round(nh) } : q)); }, false); gridRef.current?.focus(); };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
   };
@@ -2054,6 +2055,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     setSheet((S) => (S.split = { r, c }), false);
     notify(`Đã chia cửa sổ tại ô ${addr(r, c)}. Các ngăn cuộn độc lập; bấm đúp thanh chia hoặc bấm Chia lần nữa để bỏ.`);
   };
+  // bảng Chia màn hình › Cùng tệp này: chia đôi vùng đang nhìn theo chiều dọc hoặc ngang
+  useSelfSplit(docId, { stop: () => { if (sheet.split) setSheet((S) => delete S.split, false); }, start: (d) => {
+    const main = gridRef.current?.parentElement; if (!main) return;
+    const z = zoom / 100, half = (d === 'lr' ? main.clientWidth : main.clientHeight) / 2 / z; let n = 0, acc = d === 'lr' ? HW : 24;
+    while (acc < half) acc += d === 'lr' ? colW(n++) : rowH(n++);
+    setSheet((S) => (S.split = d === 'lr' ? { r: 0, c: Math.max(1, n) } : { r: Math.max(1, n), c: 0 }), false);
+  } });
   useEffect(() => {
     const main = gridRef.current?.parentElement; if (!main || !sheet.split) return;
     const on = () => { if (paneTR.current) paneTR.current.scrollLeft = main.scrollLeft; if (paneBL.current) paneBL.current.scrollTop = main.scrollTop; };
@@ -2129,7 +2137,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (k < 0 || !a || !b2) return notify('Tên tham chiếu tới vùng không hợp lệ hoặc nhiều trang tính.');
     if (k !== active) jumpSel.current = { anchor: a, focus: b2 };
     setActive(k); setGroup([k]); setExtra([]); setMarks(null); setAnchor(a); setFocus(b2);
-    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
+    setTimeout(() => document.querySelector('.doc-host.act .cells td.focus')?.scrollIntoView({ block: 'center' }), 40);
   };
   const followLink = (link: string) => {
     if (/^(https?:|mailto:)/i.test(link)) { openExternalUrl(link); return; }
@@ -2161,7 +2169,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const jumpTo = (si: number, r: number, c: number) => {
     if (si !== active) { jumpSel.current = { anchor: [r, c], focus: [r, c] }; setActive(si); setGroup([si]); }
     reveal.current = true; setMarks(null); setExtra([]); setAnchor([r, c]); setFocus([r, c]);
-    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
+    setTimeout(() => document.querySelector('.doc-host.act .cells td.focus')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 40);
   };
   const findCtx = (): FindCtx => ({
     book,
@@ -2222,7 +2230,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const openFind = (t: 'find' | 'replace') => { findCame.quiet = false; findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; shareFind({ open: true, tab: t }); setFindDlg(t); };
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp (chuyển sang sổ này thì hộp mở lại với cùng chữ tìm/thay)
-  const isActiveDoc = useContext(ActiveDocCtx);
+  const isActiveDoc = useContext(ActiveDocCtx), sbsAll = useSbs();
   useDocActivation((act) => {
     if (!act) { if (findDlg) setFindDlg(null); return; }
     if (findShare.open && !findDlg) { findScopeRef.current = null; setFindOpts((o) => ({ ...o, what: findShare.text })); setReplText(findShare.rep); setFindDlg(findShare.tab === 'replace' ? 'replace' : 'find'); }
@@ -2247,7 +2255,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     // ô hiện hành ở góc trên trái của vùng như Excel
     setAnchor([first.r0, first.c0]); setFocus([first.r1, first.c1]);
     setDialog(null);
-    setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 40);
+    setTimeout(() => document.querySelector('.doc-host.act .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'nearest' }), 40);
     gridRef.current?.focus();
     return true;
   };
@@ -2736,7 +2744,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const recalc = () => { if (calcMode === 'manual') { setFrozen(book); notify('Đã tính lại toàn bộ sổ làm việc (F9).'); } else notify('Đang ở chế độ tính tự động: kết quả luôn được cập nhật.'); };
   const openValid = (list: string[]) => {
-    const td = document.querySelector('.doc-host:not([hidden]) .cells td.focus') as HTMLElement | null;
+    const td = document.querySelector('.doc-host.act .cells td.focus') as HTMLElement | null;
     const b = td?.getBoundingClientRect();
     setVpop({ x: b ? b.left : 200, y: b ? b.bottom : 200, list });
   };
@@ -4243,11 +4251,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         let w = HW; for (let c = c0; c <= c1; c++) w += colW(c);
         const h = 24 + (r1 - r0 + 1) * RH;
         setZoom(Math.max(25, Math.min(400, Math.floor(Math.min(el.clientWidth / w, el.clientHeight / h) * 100))));
-        setTimeout(() => document.querySelector('.doc-host:not([hidden]) .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }), 50);
+        setTimeout(() => document.querySelector('.doc-host.act .cells td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }), 50);
       } })] },
       { id: 'win', label: 'Cửa sổ', items: [
         big({ id: 'freeze', label: 'Cố định ngăn', icon: Snowflake, active: !!(fr.r || fr.c), menu: () => freezeMenu }),
         stack([sm({ id: 'split', label: 'Chia', icon: SquareSplitVertical, active: !!sheet.split, onClick: toggleSplit })], [sm({ id: 'neww', label: 'Cửa sổ mới', icon: AppWindow, onClick: openNewWindow })]),
+        stack(...sbsRibbon(sbsAll)),
       ] },
     ] },
   ];
@@ -5807,7 +5816,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         const nm = area.r0 === area.r1 && area.c0 === area.c1 ? addr(area.r0, area.c0) : `${addr(area.r0, area.c0)}:${addr(area.r1, area.c1)}`;
         notify(v ? `Đã đặt xác thực dữ liệu cho ${nm}.` : `Đã xóa xác thực dữ liệu của ${nm}.`);
       }} />}
-      {vErr && <ValidErrorDialog v={vErr.v} onRetry={() => { setVErr(null); requestAnimationFrame(() => (document.querySelector('.doc-host:not([hidden]) .cell-edit, .doc-host:not([hidden]) textarea.fx-input') as HTMLTextAreaElement | null)?.select()); }}
+      {vErr && <ValidErrorDialog v={vErr.v} onRetry={() => { setVErr(null); requestAnimationFrame(() => (document.querySelector('.doc-host.act .cell-edit, .doc-host.act textarea.fx-input') as HTMLTextAreaElement | null)?.select()); }}
         onAccept={() => { const g = vErr; setVErr(null); validSkip.current = true; finishEdit(...g.args); validSkip.current = false; }}
         onCancel={() => { setVErr(null); setEditing(null); setPoint(null); gridRef.current?.focus(); }} />}
       {dialog === 'link' && <LinkDialog sheets={book.map((x) => x.name)} cur={sheet.name} text={curCell?.v && !curCell.v.startsWith('=') ? curCell.v : ''} link={curCell?.link ?? ''} onClose={() => setDialog(null)} onApply={(text, link) => {

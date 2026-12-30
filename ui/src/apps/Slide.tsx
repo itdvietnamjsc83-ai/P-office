@@ -25,6 +25,7 @@ import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems, FontColorIcon } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
+import { sbsRibbon, useSbs } from '../shell/side-by-side';
 import { lockedNow, useViewOnly, viewItems } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
@@ -141,7 +142,7 @@ function layIcon(l: { kind: string; name: string }) {
 }
 
 export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
-  const activeRef = useActiveRef();
+  const activeRef = useActiveRef(), sbsAll = useSbs();
   /* ô chọn phông: mọi phông đã cài trên máy + phông của bản trình chiếu */
   const fontList = useFontList();
   const [slides, setSlides0] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
@@ -587,7 +588,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** chữ, bảng, ảnh chép từ phần mềm khác */
   const pasteOutside = (files: File[], text: string, html = '') => {
     // có định dạng: hộp văn bản, bảng (ô gộp, tô, viền), ảnh; ảnh chụp kèm theo của Excel/Word thì bỏ qua
-    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    const stage = document.querySelector<HTMLElement>('.doc-host.act .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
     if (/<(table|p|li|span|b|strong|h\d|div)\b|data-po-chart/i.test(html) && stage) {
       const cnt: Record<string, number> = {};
       const made = shapesFromHtml(html, { font: master.bodyFont, color: master.textColor, accent: master.accent, ptPx: ptPxNow(), size: slideSize }, (k) => { cnt[k] ??= s.shapes.length; return `${k} ${++cnt[k]}`; }, (q, w) => heightForText(stage, q, w));
@@ -710,7 +711,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
-  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.doc-host:not([hidden]) .slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
+  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.doc-host.act .slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
   const readStageSel = () => {
@@ -940,7 +941,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const fitPrev = useRef<{ s: SlideT; lay: Layout; size: SlideSize } | null>(null);
   const fitPend = useRef(new Set<string>());
   const runFit = () => {
-    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    const stage = document.querySelector<HTMLElement>('.doc-host.act .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
     if (!activeRef.current || view !== 'normal' || show || !stage || !fitPend.current.size || hist.current.gesture) return;
     const phs: Partial<SlideT> = {}; let phRich = s.phRich; const shs: Record<string, Partial<Shape>> = {};
     for (const id of [...fitPend.current]) {
@@ -1771,6 +1772,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       ] },
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
       { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })]), stack([sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
+      { id: 'win', label: 'Cửa sổ', items: [stack(...sbsRibbon(sbsAll))] },
     ] },
   );
   if (shape?.kind === 'table' && view !== 'master') {

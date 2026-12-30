@@ -156,9 +156,9 @@ function gate(e: Event) {
   // ngoài tài liệu (Trang chủ, thẻ tệp, hộp thoại, trang Tệp, ô tìm lệnh, trình chiếu): dùng bình thường
   if (t.closest('.dlg, .pop-menu, .doc-tabs, .cmd-search, .statusbar, .backstage, .show, [data-doc="center"]') || document.querySelector('.show-slide, .show-end')) return;
   if (t instanceof HTMLInputElement && !t.closest('.work-center .slide-stage')) return; // ô tìm trong ngăn, Hộp tên: phần sửa bằng ô nhập đã bị khóa ở nơi ghi
-  if (!document.querySelector('.doc-host:not([hidden]):not([data-doc="center"])')) return;
+  if (!document.querySelector('.doc-host.act:not([data-doc="center"])')) return;
   if (e.type === 'drop' && (e as DragEvent).dataTransfer?.types.includes('Files')) return; // thả tệp vào cửa sổ để mở
-  if (e.type === 'keydown' && isViewKey(e as KeyboardEvent, !!document.querySelector('.doc-host:not([hidden]) .sheet-scroll'))) return;
+  if (e.type === 'keydown' && isViewKey(e as KeyboardEvent, !!document.querySelector('.doc-host.act .sheet-scroll'))) return;
   e.preventDefault(); e.stopImmediatePropagation(); lockedNow();
 }
 if (typeof window !== 'undefined') for (const ty of ['keydown', 'beforeinput', 'paste', 'cut', 'drop']) window.addEventListener(ty, gate, { capture: true });

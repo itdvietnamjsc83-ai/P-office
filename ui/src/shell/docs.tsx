@@ -8,6 +8,10 @@ export const OpenCtx = createContext<OpenApi | null>(null);
 
 /** Tài liệu này có đang là tab hiện hành không (các tab khác vẫn được giữ trong bộ nhớ nhưng bỏ qua phím tắt toàn cục). */
 export const ActiveDocCtx = createContext(true);
+/** Tài liệu này có đang hiện trên màn hình không: tab hiện hành, hoặc tài liệu kia khi Xem song song (kiểu chữ, dàn trang phải còn hiệu lực) */
+export const ShownDocCtx = createContext(true);
+/** Phạm vi cho kiểu chữ của tài liệu khi hai tài liệu Writer cùng hiện (scope-css.ts); rỗng: không cần */
+export const ScopeCtx = createContext('');
 export function useActiveRef() {
   const a = useContext(ActiveDocCtx);
   const r = useRef(a);

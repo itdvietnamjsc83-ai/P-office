@@ -8,6 +8,7 @@
    Tài liệu in cuối cùng được giữ ở window.__poPrint để kiểm thử tự động
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
+import { unscope } from './scope-css';
 import { inlineBlobs } from './blobs';
 import { askChoice, notify } from './ui';
 import { baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
@@ -40,10 +41,10 @@ const absUrls = (css: string, base: string | null) => css.replace(/url\((["']?)(
 function appStyles(): string {
   const out: string[] = [];
   for (const sh of Array.from(document.styleSheets)) {
-    if (sh.media.mediaText === 'not all') continue; // kiểu của tài liệu ở thẻ khác, đang tắt
+    if (sh.media.mediaText === 'not all' || (sh.ownerNode as Element | null)?.closest?.('.doc-host.vis')) continue; // kiểu của tài liệu ở thẻ khác, đang tắt
     try {
       // chép nguyên các quy tắc (không phụ thuộc CORS/đường dẫn của <link>)
-      out.push('<style>' + Array.from(sh.cssRules).map((r) => (r instanceof CSSFontFaceRule ? absUrls(r.cssText, sh.href) : r.cssText)).join('\n') + '</style>');
+      out.push('<style>' + Array.from(sh.cssRules).map((r) => (r instanceof CSSFontFaceRule ? absUrls(r.cssText, sh.href) : unscope(r.cssText))).join('\n') + '</style>');
     } catch {
       const el = sh.ownerNode as Element | null;
       if (el) out.push(el.outerHTML.replace(/\s+crossorigin(="[^"]*")?/g, ''));

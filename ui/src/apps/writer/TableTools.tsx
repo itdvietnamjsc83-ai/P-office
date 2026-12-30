@@ -504,7 +504,7 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
     Vị trí ghi ở data-tpx, data-fy (twip, tính từ lề và từ đoạn neo) → w:tblpPr khi lưu. */
 export function placeTable(t: HTMLTableElement, x: number, y: number, zf: number) {
   const box = t.parentElement!, before = t.getBoundingClientRect(), all = (Array.from(box.children) as HTMLElement[]).filter((e) => e !== t && !e.classList.contains('pg-gap') && getComputedStyle(e).position !== 'absolute' && getComputedStyle(e).display !== 'none');
-  const sheets = Array.from(document.querySelectorAll<HTMLElement>('.doc-host:not([hidden]) .sheet')).map((e) => e.getBoundingClientRect()), pageOf = (v: number) => { const i = sheets.findIndex((q) => v < q.bottom); return i < 0 ? sheets.length - 1 : i; };
+  const sheets = Array.from(document.querySelectorAll<HTMLElement>('.doc-host.act .sheet')).map((e) => e.getBoundingClientRect()), pageOf = (v: number) => { const i = sheets.findIndex((q) => v < q.bottom); return i < 0 ? sheets.length - 1 : i; };
   const st = t.style, rects = () => all.map((e) => { const q = e.getBoundingClientRect(); return { e, top: q.top, bottom: q.bottom }; });
   const old = rects(), wasPage = pageOf(before.top), pg = pageOf(y), page = sheets[pg];
   // cùng trang: chữ phía sau dồn lên chỗ bảng vừa rời đi rồi mới tính chỗ thả; trang khác: các trang vẫn đứng chỗ cũ

@@ -1,111 +1,73 @@
-/* L9 (P2): Xem › Cửa sổ › Xem song song như Word: chọn tài liệu (hộp So sánh song song / mở tài liệu khác), tài liệu kia hiện
-   ở ngăn phải sửa được (đồng bộ với tab của nó), Cuộn đồng bộ, Đặt lại vị trí cửa sổ, kéo đổi độ rộng, tắt; đóng tài liệu kia thì tự tắt. */
+/* L9, C22: Xem › Cửa sổ › Xem song song hai tệp Writer trong cùng cửa sổ. Một Ribbon, một thanh trạng thái theo tài liệu vừa bấm (số trang, section, số từ);
+   mỗi tệp giữ kiểu chữ riêng (cùng tên kiểu, khác định dạng), số trang không đổi; trái và phải, trên và dưới; cuộn đồng bộ, kéo đường chia, đóng thì tự tắt. */
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
-  const H = '.doc-host:not([hidden])';
-  const fileB = join(out, 'sbs-ban-b.docx');
+  const A = '.doc-host.act', V = '.doc-host.vis', D = '.dlg[aria-label="Chia màn hình"]';
+  const files = ['a', 'b'].map((n) => join(out, `sbs-ban-${n}.docx`));
   execFileSync('python3', ['-I', '-c', `
 import sys, docx
-d = docx.Document()
-for i in range(1, 121): d.add_paragraph(f'Bản B – dòng {i}: nội dung để cuộn so sánh.')
-d.save(sys.argv[1])`, fileB]);
-
-  await page.goto(baseURL + '#writer');
-  await page.waitForSelector(`${H} .body-ed`);
-  await page.evaluate(() => {
-    const ed = document.querySelector('.doc-host:not([hidden]) .body-ed');
-    ed.innerHTML = Array.from({ length: 120 }, (_, i) => `<p>Bản A – dòng ${i + 1}: nội dung gốc.</p>`).join('');
-    ed.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await page.waitForTimeout(400);
-  const nameA = (await page.$eval('.doc-tab.on .dt-name', (e) => e.textContent)).replace(/ •$/, '');
-  const tab = (name) => page.click(`${H} nav.tabs button.tab:text-is("${name}")`);
-  const btn = (label) => `${H} .ribbon button:has(.rb-label:text-is("${label}"))`;
+from docx.shared import Pt, RGBColor
+for f, name, size, color, n, sp in ((sys.argv[1], 'A', 18, 0xC00000, 120, 2), (sys.argv[2], 'B', 26, 0x0070C0, 260, 14)):
+    d = docx.Document(); h = d.styles['Heading 1']; h.font.size = Pt(size); h.font.color.rgb = RGBColor(color >> 16, color >> 8 & 255, color & 255); h.paragraph_format.space_before = Pt(sp)
+    d.styles['Normal'].font.size = Pt(11 if name == 'A' else 14)
+    d.add_heading(f'Đề mục bản {name}', 1)
+    for i in range(1, n + 1): d.add_paragraph(f'Bản {name} – dòng {i}: nội dung để cuộn so sánh.', style='List Number' if i < 4 else None)
+    d.save(f)`, ...files]);
+  const tab = (name) => page.click(`${A} nav.tabs button.tab:text-is("${name}")`);
+  const btn = (label) => `${A} .ribbon button:has(.rb-label:text-is("${label}"))`;
   const disabled = (label) => page.$eval(btn(label), (b) => b.disabled);
-  const pressed = (label) => page.$eval(btn(label), (b) => b.classList.contains('on') || b.classList.contains('active') || b.getAttribute('aria-pressed') === 'true');
+  const rect = (s) => page.$eval(s, (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; });
 
-  step('Xem › Cửa sổ: Cuộn đồng bộ, Đặt lại vị trí cửa sổ mờ khi chưa xem song song; chỉ có một tài liệu → hộp So sánh song song báo chưa có tài liệu khác');
-  await tab('Xem');
-  expect.ok(await disabled('Cuộn đồng bộ') && await disabled('Đặt lại vị trí cửa sổ'));
-  await page.click(btn('Xem song song'));
-  const D = '.dlg[aria-label="So sánh song song"]';
-  await page.waitForSelector(D);
-  expect.ok((await page.$eval(D, (d) => d.textContent)).includes('Chưa có tài liệu Writer nào khác'));
+  step('Chỉ có một tài liệu: bảng báo chưa có tài liệu khác; Cuộn đồng bộ, Đặt lại vị trí cửa sổ mờ');
+  await page.goto(baseURL); { const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('button.launch.open')]); await ch.setFiles(files[0]); }
+  await page.waitForFunction(() => document.querySelector('.doc-host.act .body-ed')?.textContent.includes('Bản A – dòng 120'), null, { timeout: 15000 });
+  await tab('Xem'); expect.ok(await disabled('Cuộn đồng bộ') && await disabled('Đặt lại vị trí cửa sổ'));
+  await page.click(btn('Xem song song')); await page.waitForSelector(`${D}:has-text("Chưa có tài liệu nào khác")`);
+  const look = (n) => page.evaluate((n) => { const ed = [...document.querySelectorAll('.doc-host .body-ed')].find((e) => e.textContent.includes('Bản ' + n + ' –')), g = (e) => { const c = getComputedStyle(e), b = getComputedStyle(e, '::before'); return [c.fontSize, c.color, c.marginTop, c.fontFamily, c.paddingLeft, b.content, e.offsetHeight]; }; return [g(ed.querySelector('h1')), g(ed.querySelector('li, p')), [...ed.querySelectorAll('li, p')].slice(0, 9).map(g), ed.scrollHeight]; }, n);
+  const pages = () => page.$eval(`${A} .statusbar .st-left`, (e) => e.textContent);
+  await page.waitForTimeout(800); const lookA = await look('A'), pgA = await pages();
 
-  step('Mở tài liệu khác… (DOCX) → tab mới, tài liệu gốc hiện ở ngăn phải và sửa được');
-  const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${D} button:has-text("Mở tài liệu khác…")`)]);
-  await ch.setFiles(fileB);
-  await page.waitForSelector('.doc-tab.on:has-text("sbs-ban-b.docx")', { timeout: 10000 });
-  await page.waitForSelector(`${H} .writer-sbs[aria-label="Xem song song: ${nameA}"] iframe.writer-sbs-pane`, { timeout: 10000 });
-  const frame = await (await page.$(`${H} iframe.writer-sbs-pane`)).contentFrame();
-  await frame.waitForFunction(() => document.querySelector('.body-ed')?.textContent.includes('Bản A – dòng 120'), null, { timeout: 15000 });
-  expect.ok(!(await frame.$('.ribbon')), 'ngăn phải chỉ hiện tài liệu (không Ribbon)');
-  await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) .body-ed')?.textContent.includes('Bản B – dòng 120'), null, { timeout: 10000 });
-  await tab('Xem');
-  expect.ok(await pressed('Xem song song'), 'nút Xem song song sáng');
-  expect.ok(!(await disabled('Cuộn đồng bộ')) && await pressed('Cuộn đồng bộ'), 'Cuộn đồng bộ bật sẵn');
-  const box = await page.$eval(`${H} .writer-scroll`, (e) => e.getBoundingClientRect().width);
-  const boxR = await page.$eval(`${H} .writer-sbs`, (e) => e.getBoundingClientRect().width);
-  expect.ok(Math.abs(box - boxR) < 30, `hai ngăn bằng nhau ${box}/${boxR}`);
+  step('Mở tài liệu khác… → tab mới, hai tài liệu cạnh nhau, tệp cũ bên trái');
+  { const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${D} button:has-text("Mở tài liệu khác…")`)]); await ch.setFiles(files[1]); }
+  await page.waitForSelector('.doc-host.vis.sbs-r .body-ed'); await page.waitForFunction(() => document.querySelector('.doc-host.vis .body-ed')?.textContent.includes('Bản B – dòng 260'), null, { timeout: 15000 });
+  await page.waitForTimeout(1200);
+  expect.equal(await page.locator('.doc-host:not([hidden]) .ribbon:visible').count(), 1); expect.equal(await page.locator('.doc-host:not([hidden]) .statusbar:visible').count(), 1, 'chỉ một thanh trạng thái');
+  const wa = await rect(`${A} .workspace`), wv = await rect(`${V} .workspace`); expect.ok(Math.abs(wa.w - wv.w) < 3 && wa.y === wv.y && wa.h === wv.h, 'hai bên bằng nhau');
 
-  step('Cuộn đồng bộ: cuộn tài liệu trái → phải cuộn cùng lượng; cuộn phải → trái theo');
-  const sA = () => page.$eval(`${H} .writer-scroll`, (e) => e.scrollTop);
-  const sB = () => frame.$eval('.writer-scroll', (e) => e.scrollTop);
-  await frame.waitForFunction(() => document.querySelector('.writer-scroll').scrollHeight > 3000, null, { timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) .writer-scroll').scrollHeight > 3000);
-  const a0 = await sA(), b0 = await sB();
-  await page.$eval(`${H} .writer-scroll`, (e) => { e.scrollTop += 600; });
-  await page.waitForTimeout(500);
-  expect.ok(Math.abs((await sB()) - b0 - 600) < 4, `phải cuộn theo: ${b0} → ${await sB()}`);
-  await frame.$eval('.writer-scroll', (e) => { e.scrollTop += 300; });
-  await page.waitForTimeout(500);
-  expect.ok(Math.abs((await sA()) - a0 - 900) < 4, `trái cuộn theo: ${a0} → ${await sA()}`);
+  step('Mỗi tệp giữ kiểu chữ riêng dù cùng tên kiểu; bấm qua lại không đổi');
+  expect.deepEqual(await look('A'), lookA, 'bản A như khi xem một mình');
+  const lookB = await look('B'); expect.ok(lookB[0][0] !== lookA[0][0] && lookB[0][1] !== lookA[0][1], 'đề mục hai bản khác nhau');
+  const pickB = () => page.click('.sbs-frame .sbs-bar.r b'), pickA = () => page.click('.sbs-frame .sbs-bar.l b');
+  await pickB(); await page.waitForSelector('.doc-host.act.sbs-r'); await page.waitForTimeout(500);
+  expect.deepEqual(await look('B'), lookB); expect.deepEqual(await look('A'), lookA);
 
-  step('Tắt Cuộn đồng bộ → cuộn riêng từng bên');
-  await page.click(btn('Cuộn đồng bộ'));
-  const b1 = await sB();
-  await page.$eval(`${H} .writer-scroll`, (e) => { e.scrollTop += 500; });
-  await page.waitForTimeout(400);
-  expect.equal(await sB(), b1);
-  await page.click(btn('Cuộn đồng bộ'));
-
-  step('Kéo đường chia đổi độ rộng → Đặt lại vị trí cửa sổ chia đều lại');
-  const div = await page.$(`${H} .writer-sbs .sbs-div`);
-  const r = await div.boundingBox();
-  await page.mouse.move(r.x + 3, r.y + 200); await page.mouse.down(); await page.mouse.move(r.x - 200, r.y + 200, { steps: 5 }); await page.mouse.up();
-  const w1 = await page.$eval(`${H} .writer-sbs`, (e) => parseFloat(e.style.width));
-  expect.ok(w1 > 55, `ngăn phải rộng ra: ${w1}%`);
-  await page.click(btn('Đặt lại vị trí cửa sổ'));
-  expect.equal(await page.$eval(`${H} .writer-sbs`, (e) => e.style.width), '50%');
-
-  step('Sửa ở ngăn phải → tab của tài liệu đó cập nhật');
-  await frame.click('.body-ed p');
-  await frame.evaluate(() => { const p = document.querySelector('.body-ed p'); const r = document.createRange(); r.selectNodeContents(p); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
-  await page.keyboard.type('SỬA SONG SONG ');
-  await page.waitForTimeout(300);
-  await page.click(`${H} .body-ed p`); // rời ngăn phải
-  await page.waitForTimeout(500);
-
-  step('Tắt Xem song song (nút ✕ trên ngăn); ở tài liệu gốc bấm Xem song song → chỉ một tài liệu khác nên mở ngay');
-  await page.click(`${H} .writer-sbs button[aria-label="Tắt Xem song song"]`);
-  await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) .writer-sbs'));
-  expect.equal(await page.$eval(`${H} .writer-scroll`, (e) => e.style.marginRight), '');
-  await page.click(`.doc-tab:has-text("${nameA}")`);
-  await page.waitForFunction(() => document.querySelector('.doc-host:not([hidden]) .body-ed')?.textContent.includes('SỬA SONG SONG Bản A – dòng 1'), null, { timeout: 10000 });
-  await tab('Xem');
-  await page.click(btn('Xem song song'));
-  await page.waitForSelector(`${H} .writer-sbs[aria-label="Xem song song: sbs-ban-b.docx"]`, { timeout: 5000 });
-  expect.ok(!(await page.$(D)), 'không cần hộp chọn khi chỉ có một tài liệu khác');
-  const f2 = await (await page.$(`${H} iframe.writer-sbs-pane`)).contentFrame();
-  await f2.waitForFunction(() => document.querySelector('.body-ed')?.textContent.includes('Bản B – dòng 1'), null, { timeout: 15000 });
+  step('Thanh trạng thái theo tài liệu vừa bấm: số trang, số từ');
+  const pgB = await pages(); await pickA(); await page.waitForTimeout(300); expect.equal(await pages(), pgA); expect.ok(pgA !== pgB, `${pgA} | ${pgB}`);
   await page.screenshot({ path: join(out, 'writer-sbs.png') });
 
-  step('Đóng tài liệu kia → Xem song song tự tắt và báo');
-  await page.click('.doc-tab:has-text("sbs-ban-b.docx") .dt-x');
-  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Đã tắt Xem song song')) || document.querySelector('.dlg button'), null, { timeout: 5000 });
-  const ask = await page.$('.dlg button:has-text("Không lưu")');
-  if (ask) { await ask.click(); await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Đã tắt Xem song song')), null, { timeout: 5000 }); }
-  await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) .writer-sbs'), null, { timeout: 5000 });
-  expect.equal(await page.$eval(`${H} .writer-scroll`, (e) => e.style.marginRight), '');
+  step('Cuộn đồng bộ hai chiều, tắt thì cuộn riêng');
+  const L = '.doc-host.sbs-l .writer-scroll', R = '.doc-host.sbs-r .writer-scroll', top = (s) => page.$eval(s, (e) => Math.round(e.scrollTop)), by = async (s, d) => { await page.$eval(s, (e, d) => { e.scrollTop += d; }, d); await page.waitForTimeout(350); };
+  let r0 = await top(R); await by(L, 600); expect.equal((await top(R)) - r0, 600); let l0 = await top(L); await by(R, 900); expect.equal((await top(L)) - l0, 900);
+  await tab('Xem'); await page.click(btn('Cuộn đồng bộ')); r0 = await top(R); await by(L, 500); expect.equal(await top(R), r0); await page.click(btn('Cuộn đồng bộ'));
+
+  step('Kéo đường chia; đổi sang Trên và dưới; Đặt lại vị trí cửa sổ');
+  const drag = async (dx, dy) => { const s = await rect('.sbs-split'); const x = s.x + s.w / 2, y = s.y + s.h / 2; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(200); };
+  await drag(-200, 0); expect.ok(Math.abs((await rect(`${A} .workspace`)).w - (wa.w - 200)) < 4, 'trái hẹp lại'); expect.deepEqual(await look('A'), lookA, 'đổi bề rộng không đổi dàn trang'); await page.click(btn('Đặt lại vị trí cửa sổ')); expect.ok(Math.abs((await rect(`${A} .workspace`)).w - wa.w) < 3);
+  await page.click(`${A} .ribbon .rb-caret[title^="Xem song song"]`); await page.click('.pop-menu button:has-text("Chia ngang")');
+  await page.waitForTimeout(300); const ta = await rect(`${A} .workspace`), tv = await rect(`${V} .workspace`);
+  expect.ok(ta.w === tv.w && ta.w > wa.w * 1.9 && Math.abs(ta.h - tv.h) < 3 && Math.abs(ta.y + ta.h - tv.y) < 3, 'trên và dưới bằng nhau ' + JSON.stringify([ta, tv]));
+  await page.screenshot({ path: join(out, 'writer-sbs-tb.png') });
+  await drag(0, 80); expect.ok(Math.abs((await rect(`${A} .workspace`)).h - ta.h - 80) < 4, 'trên cao thêm'); await page.click('.sbs-frame .sbs-bar.r b'); await page.waitForSelector('.doc-host.act.sbs-r'); expect.ok(Math.abs((await rect(`${A} .workspace`)).h - ta.h + 80) < 4 && Math.abs((await rect(`${V} .workspace`)).h - ta.h - 80) < 4, 'bấm sang bên dưới: đường chia đứng yên');
+
+  step('Lệnh Ribbon và chữ gõ vào đúng tài liệu vừa bấm');
+  await page.click(`${A} .body-ed p`); await page.keyboard.press('Home'); await page.keyboard.type('SỬA B '); await page.waitForTimeout(300);
+  expect.ok((await page.$eval('.doc-host.sbs-r .body-ed', (e) => e.textContent)).includes('SỬA B') && !(await page.$eval('.doc-host.sbs-l .body-ed', (e) => e.textContent)).includes('SỬA B'));
+  expect.deepEqual(await page.$$eval('.doc-tab:not(.home) .dt-name', (e) => e.map((x) => x.textContent.includes('•'))), [false, true]);
+
+  step('Đóng tài liệu kia → tự tắt và báo; lần sau nhớ kiểu xếp trên và dưới');
+  await page.locator('.doc-tab:not(.home)').nth(1).locator('.dt-x').click(); await page.click('.dlg button:has-text("Không lưu")');
+  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Đã tắt Xem song song')));
+  expect.equal(await page.locator(V).count(), 0); await page.waitForTimeout(300); expect.deepEqual(await look('A'), lookA);
+  await tab('Xem'); await page.click(btn('Xem song song')); await page.waitForSelector(D); expect.equal(await page.evaluate(() => localStorage.getItem('poffice.sbs.dir')), 'tb');
 };

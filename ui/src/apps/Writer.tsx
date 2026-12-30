@@ -42,7 +42,9 @@ import { useSpellAsType } from '../shell/spellpref';
 import type { Miss } from '../shell/spell';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems, FontColorIcon } from '../shell/colors';
-import { ActiveDocCtx, useActiveRef } from '../shell/docs';
+import { ScopeCtx, ShownDocCtx, useActiveRef } from '../shell/docs';
+import { sbsRibbon, useSbs, useSelfSplit } from '../shell/side-by-side';
+import { scopeCss } from '../shell/scope-css';
 import { lockedNow, useViewOnly } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { adoptBlobs, blobsIn, breathe, dropBlobs, inlineBlobs, type SharedBlob } from '../shell/blobs';
@@ -326,11 +328,6 @@ function slotCaretFix() {
   sl.removeAllRanges(); sl.addRange(r);
 }
 /** số thứ tự tài liệu kết quả trộn thư (Word: Letters1, Letters2…) */
-/* Xem song song (Xem › Cửa sổ) như Word: sổ các tài liệu Writer đang mở trong cửa sổ này */
-type OpenWriter = { docId: number; name: () => string; paneUrl: () => string; startSbs: (other: number) => void };
-const OPEN_WRITERS = new Map<number, OpenWriter>();
-const openListeners = new Set<() => void>();
-let sbsPending: { from: number; at: number } | null = null;
 let mmSeq = 0;
 let cmpSeq = 0;
 /** React lưu/khôi phục vùng chọn quanh MỖI lần cập nhật giao diện khi phần tử đang focus có contentEditable === 'true': nó duyệt
@@ -524,7 +521,7 @@ const SCRIPT_CMD: Record<string, 'sub' | 'super'> = { subscript: 'sub', superscr
 const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
 
 export default function Writer({ theme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, template, docId, sample, startDirty }: AppProps) {
-  const activeRef = useActiveRef(), docActive = useContext(ActiveDocCtx);
+  const activeRef = useActiveRef(), docActive = useContext(ShownDocCtx); // hiện trên màn hình, kể cả khi là tài liệu kia của Xem song song
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /* cửa sổ mới / chia đôi: cùng tài liệu, đồng bộ qua BroadcastChannel (#writer:Ten;sync=id[;pane=1]) */
   const syncId = useMemo(() => /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []);
@@ -538,11 +535,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [split, setSplit] = useState<string | null>(null);
   const chanIdRef = useRef<string | null>(syncId);
   const [chanOn, setChanOn] = useState<string | null>(null);
-  const [sbs, setSbs] = useState<null | { id: number; url: string; name: string }>(null);
-  const [sbsSync, setSbsSync] = useState(true);
-  const [sbsW, setSbsW] = useState(50);
-  const [sbsDlg, setSbsDlg] = useState(false);
-  const sbsFrame = useRef<HTMLIFrameElement | null>(null);
+
   const coverRef = useRef<HTMLDivElement | null>(null);
   /** Vùng soạn trang bìa gần nhất: dạng xem Bố cục web, Dàn ý, Bản nháp không hiện trang bìa (vùng soạn bị gỡ) – giữ nội dung để lưu và hiện lại */
   const coverLast = useRef<HTMLDivElement | null>(null);
@@ -601,7 +594,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [rulCol, setRulCol] = useState(0); // xem nhiều trang: cột (trong hàng trang) của trang có con trỏ – thước đặt trên trang đó
   const [rulDrag, setRulDrag] = useState<null | { x: number; y: number; label: string }>(null);
   const [rulT, setRulT] = useState<number[] | null>(null); // mép các cột của bảng chứa con trỏ (con trỏ Di chuyển cột bảng trên thước)
-  const [showNav, setShowNav] = useState(true);
+  const [navWant, setNavWant] = useState(true);
+  // Chia màn hình: vùng của tài liệu hẹp thì tạm cất ngăn Dẫn hướng cho trang đủ chỗ, thoát ra thì hiện lại; bấm nút vẫn mở được
+  const sbs = useSbs(), [navNarrow, setNavNarrow] = useState(false), [navForce, setNavForce] = useState(false);
+  const navTuck = sbs.on && navNarrow && !navForce, showNav = navWant && !navTuck;
+  const toggleNav = () => { if (navWant && navTuck) setNavForce(true); else { setNavWant(!showNav); setNavForce(false); } };
   // Bề rộng ngăn Dẫn hướng: kéo cạnh phải để đổi, bấm đúp về mặc định (lưu cho lần sau)
   const [navW, setNavW] = useState(() => Math.max(180, Math.min(600, +(localStorage.getItem('poffice.writerNavW') ?? 0) || 240)));
   const navDragW = (e: React.PointerEvent) => {
@@ -612,6 +609,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); localStorage.setItem('poffice.writerNavW', String(Math.round(w))); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
+  useEffect(() => {
+    setNavForce(false); const ws = sbs.on && scrollEl?.closest('.workspace'); if (!ws) return;
+    const ro = new ResizeObserver(() => setNavNarrow(ws.clientWidth < 760)); ro.observe(ws); setNavNarrow(ws.clientWidth < 760);
+    return () => ro.disconnect();
+  }, [sbs.on, scrollEl]);
   const showNavRef = useRef(showNav); showNavRef.current = showNav;
   const [findTab, setFindTab] = useState<FindTab>('find');
   const findSharedOpen = useRef(false);
@@ -936,7 +938,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [tabsDlg, setTabsDlg] = useState(false);
   const [tocDlg, setTocDlg] = useState<HTMLElement | 'new' | null>(null);
   const [headNum, setHeadNum] = useState<HeadNumSpec | null>(null);
+  // Xem song song hai tệp Writer: mỗi tệp giữ kiểu chữ riêng trong khung của nó
+  const scope = useContext(ScopeCtx), scoped = (css: string) => (scope ? scopeCss(css, scope) : css);
   const docCss = useMemo(() => numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles), [numFmts, headNum, userStyles]); // tệp nhiều kiểu: dựng lại mỗi lần vẽ mất 70 ms
+  const docCssIn = useMemo(() => (scope ? scopeCss(docCss, scope) : docCss), [docCss, scope]);
   /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
   const [compat, setCompat] = useState(15);
   const compatRef = useRef(15); compatRef.current = compat;
@@ -2217,82 +2222,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!w) return notify('Trình duyệt chặn cửa sổ bật lên. Cho phép cửa sổ bật lên rồi thử lại.');
     notify('Đã mở cửa sổ thứ hai của tài liệu này. Thay đổi ở cửa sổ nào cũng hiện ở cửa sổ kia.');
   };
-  const toggleSplit = () => { if (split) { setSplit(null); return; } setSbs(null); setSplit(ensureChan()); };
-  /* Xem song song: tài liệu kia hiện ở ngăn phải (cùng nội dung, sửa được, đồng bộ qua BroadcastChannel như Cửa sổ mới) */
-  const nameRef = useRef(displayName); nameRef.current = displayName;
-  const paneUrlRef = useRef<() => string>(() => ''); paneUrlRef.current = () => syncUrl(ensureChan(), true);
-  const startSbs = (other: number) => {
-    const o = OPEN_WRITERS.get(other); if (!o || other === docId) return;
-    setSplit(null); setSbsDlg(false); setSbsW(50);
-    setSbs({ id: other, url: o.paneUrl(), name: o.name() });
-  };
-  const startSbsRef = useRef(startSbs); startSbsRef.current = startSbs;
-  const otherWriters = () => [...OPEN_WRITERS.values()].filter((w) => w.docId !== docId);
-  const toggleSbs = () => {
-    if (sbs) { setSbs(null); return; }
-    const others = otherWriters();
-    if (others.length === 1) startSbs(others[0].docId); else setSbsDlg(true);
-  };
-  const sbsOpenFile = async () => {
-    const f = await openFile([FT.docx]); if (!f) return;
-    setSbsDlg(false);
-    if (!openExternal || !docId) { notify('Hãy mở tài liệu đó ở một tab khác rồi chọn Xem song song.'); return; }
-    sbsPending = { from: docId, at: Date.now() };
-    openExternal(f);
-  };
-  useEffect(() => {
-    if (paneMode || !docId) return;
-    OPEN_WRITERS.set(docId, { docId, name: () => nameRef.current, paneUrl: () => paneUrlRef.current(), startSbs: (o) => startSbsRef.current(o) });
-    // mở tài liệu từ hộp Xem song song: tài liệu mới hiện song song với tài liệu đã yêu cầu
-    if (sbsPending && sbsPending.from !== docId && Date.now() - sbsPending.at < 20000 && OPEN_WRITERS.has(sbsPending.from)) { const from = sbsPending.from; sbsPending = null; setTimeout(() => startSbsRef.current(from), 0); }
-    openListeners.forEach((f) => f());
-    return () => { OPEN_WRITERS.delete(docId); openListeners.forEach((f) => f()); };
-  }, [docId, paneMode]);
-  useEffect(() => {
-    if (!sbs) return;
-    const chk = () => { if (!OPEN_WRITERS.has(sbs.id)) { setSbs(null); notify(`Đã tắt Xem song song vì “${sbs.name}” đã đóng.`); } else { const n = OPEN_WRITERS.get(sbs.id)!.name(); if (n !== sbs.name) setSbs({ ...sbs, name: n }); } };
-    openListeners.add(chk);
-    return () => { openListeners.delete(chk); };
-  }, [sbs]);
-  /* Cuộn đồng bộ: cuộn bên nào bên kia cuộn cùng một lượng (như Word) */
-  useEffect(() => {
-    const a = scrollEl;
-    if (!sbs || !sbsSync || !a) return;
-    let b: HTMLElement | null = null, lastA = a.scrollTop, lastB = 0, expA: number | null = null, expB: number | null = null;
-    const onB = () => {
-      if (!b) return;
-      const d = b.scrollTop - lastB; lastB = b.scrollTop;
-      if (expB !== null && Math.abs(b.scrollTop - expB) < 2) { expB = null; return; }
-      expB = null;
-      if (d) { a.scrollTop += d; expA = a.scrollTop; lastA = a.scrollTop; }
-    };
-    const find = () => {
-      if (b?.isConnected) return b;
-      b?.removeEventListener('scroll', onB);
-      b = (sbsFrame.current?.contentDocument?.querySelector('.writer-scroll') as HTMLElement | null) ?? null;
-      if (b) { lastB = b.scrollTop; b.addEventListener('scroll', onB); }
-      return b;
-    };
-    const onA = () => {
-      const d = a.scrollTop - lastA; lastA = a.scrollTop;
-      if (expA !== null && Math.abs(a.scrollTop - expA) < 2) { expA = null; return; }
-      expA = null;
-      const o = find(); if (!o || !d) return;
-      o.scrollTop += d; expB = o.scrollTop; lastB = o.scrollTop;
-    };
-    a.addEventListener('scroll', onA);
-    const t = window.setInterval(find, 400); find();
-    return () => { a.removeEventListener('scroll', onA); b?.removeEventListener('scroll', onB); clearInterval(t); };
-  }, [sbs, sbsSync, scrollEl]);
-  const sbsDrag = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const host = (e.currentTarget as HTMLElement).closest('.work-center') as HTMLElement | null; if (!host) return;
-    const r = host.getBoundingClientRect();
-    const frame = sbsFrame.current; if (frame) frame.style.pointerEvents = 'none';
-    const mv = (ev: MouseEvent) => setSbsW(Math.max(20, Math.min(80, ((r.right - ev.clientX) / r.width) * 100)));
-    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); if (frame) frame.style.pointerEvents = ''; };
-    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
-  };
+  useSelfSplit(docId, { start: () => setSplit(ensureChan()), stop: () => setSplit(null) });
   useEffect(() => {
     if (!syncId && !chanRef.current) return;
     const ch = chanRef.current ?? (chanRef.current = new BroadcastChannel('poffice-writer-' + syncId));
@@ -5290,7 +5220,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** Ctrl+F: ngăn Dẫn hướng, ô tìm kiếm (lấy chữ đang bôi đen làm từ khóa như Word) */
   const navFind = () => {
     const t = window.getSelection()?.toString() ?? '';
-    setShowNav(true);
+    setNavWant(true); setNavForce(true);
     if (t && t.length < 256 && !/[\r\n]/.test(t)) { setNavQ(t); runNav(t); }
     setTimeout(() => { navInput.current?.focus(); navInput.current?.select(); }, 30);
   };
@@ -6339,7 +6269,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               { label: '5 mm', checked: grid.pitch === '5', onClick: () => setGrid({ ...grid, on: true, pitch: '5' }) },
               { label: '1 cm', checked: grid.pitch === '10', onClick: () => setGrid({ ...grid, on: true, pitch: '10' }) },
             ] })],
-            [sm({ id: 'nav', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: () => setShowNav((v) => !v) })],
+            [sm({ id: 'nav', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: toggleNav })],
           ),
           stack(
             [sm({ id: 'bounds', label: 'Ranh giới văn bản', icon: SquareDashed, active: showBounds, onClick: () => setBounds((b) => ({ ...b, on: !b.on })), menu: () => [
@@ -6355,7 +6285,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'z100', label: '100%', icon: Search, shortcut: 'Ctrl+0', onClick: () => setZoom(100) }),
           stack([sm({ id: 'onepage', label: 'Một trang', icon: FileText, active: mpCols <= 1 && mpOne === zoom, tip: 'Thu phóng vừa một trang, mỗi hàng một trang', onClick: viewOnePage })], [sm({ id: 'multipage', label: 'Nhiều trang', icon: Files, active: mpCols > 1, tip: 'Xếp các trang cạnh nhau vừa khung nhìn (tự xếp khi thu nhỏ hoặc màn hình rộng)', onClick: viewMultiPage })], [sm({ id: 'pw', label: 'Độ rộng trang', icon: Columns2, onClick: () => { const w = (scrollEl?.clientWidth ?? 900) - 60; setZoom(Math.max(30, Math.min(200, Math.floor((w / pw) * 100)))); } })]),
         ] },
-        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, onClick: toggleSplit })], [sm({ id: 'sbs', label: 'Xem song song', icon: Columns2, active: !!sbs, tip: sbs ? `Đang xem song song với “${sbs.name}” – bấm để tắt` : 'Xem hai tài liệu cạnh nhau để so sánh', onClick: toggleSbs })]), stack([sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: !!sbs && sbsSync, disabled: !sbs, tip: 'Cuộn hai tài liệu cùng lúc (chỉ dùng khi Xem song song)', onClick: () => setSbsSync((v) => !v) })], [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !sbs, tip: 'Chia đều hai tài liệu đang xem song song', onClick: () => setSbsW(50) })])] },
+        { id: 'win', label: 'Cửa sổ', items: [stack([sm({ id: 'neww', label: 'Cửa sổ mới', icon: FileStack, onClick: openNewWindow })], [sm({ id: 'split', label: split ? 'Bỏ chia' : 'Chia đôi', icon: Rows3, active: !!split, tip: split ? undefined : 'Xem hai chỗ của cùng một tệp, hoặc chọn tệp khác để xem cạnh nhau', onClick: () => (split ? setSplit(null) : sbs.openSelf()) })], sbsRibbon(sbs)[0]), stack(...sbsRibbon(sbs).slice(1))] },
       ],
     },
   ];
@@ -6840,9 +6770,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     <div className={docClass + (mirN > 1 ? ' has-mir' : '')} style={docVars} ref={docRef}>
       {/* luật CSS có hiệu lực toàn trang: tài liệu ở thẻ khác đang mở có kiểu trùng tên thì không được dính sang nhau */}
       {hiZoomCss && <style>{hiZoomCss + '\n' + colZoomCss() + '\n' + lhZoomCss()}</style>}
-      {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{hiddenAuthorCss}</style>}
-      {readWide && <style media={docActive ? 'all' : 'not all'}>{readWide}</style>}
-      <style media={docActive ? 'all' : 'not all'}>{docCss}</style>
+      {hiddenAuthorCss && <style media={docActive ? 'all' : 'not all'}>{scoped(hiddenAuthorCss)}</style>}
+      {readWide && <style media={docActive ? 'all' : 'not all'}>{scoped(readWide)}</style>}
+      <style media={docActive ? 'all' : 'not all'}>{docCssIn}</style>
       {mirN > 1 && <div className="mp-mirror" ref={mirRef} onMouseDown={(e) => e.preventDefault()} onClick={onMirrorClick} title="Bấm vào trang để soạn thảo tại chỗ đó"
         style={{ width: Math.max(W_ALL, mirW), columnGap: MPG, rowGap: GAP }} />}
       <div className={'mp-wrap' + (mpCols > 1 ? ' on' : '') + (mirN > 1 ? ' mirrored' : '')} ref={mpRef} style={mpCols > 1 ? { width: mpCols * W_ALL + (mpCols - 1) * MPG, ['--mp-n' as string]: mpCols, ['--mp-g' as string]: MPG + 'px', ['--mp-h' as string]: (mixed ? PG.top(1) : PITCH) + 'px', ['--mp-cg' as string]: (mixed ? PG.top(1) : PITCH) - ph + 'px' } : undefined}>
@@ -7118,7 +7048,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const navPane = showNav && (<>
     <aside className="pane left nav-pane" style={{ width: navW }}>
-      <div className="pane-h nav-h">Dẫn hướng<button className="nav-x" title="Đóng ngăn Dẫn hướng" aria-label="Đóng ngăn Dẫn hướng" onClick={() => { setShowNav(false); bodyRef.current?.focus({ preventScroll: true }); }}><X size={15} strokeWidth={1.6} /></button></div>
+      <div className="pane-h nav-h">Dẫn hướng<button className="nav-x" title="Đóng ngăn Dẫn hướng" aria-label="Đóng ngăn Dẫn hướng" onClick={() => { setNavWant(false); bodyRef.current?.focus({ preventScroll: true }); }}><X size={15} strokeWidth={1.6} /></button></div>
       <div className="nav-search">
         <input ref={navInput} className="pane-search" placeholder="Tìm trong tài liệu" value={navQ} aria-label="Tìm trong tài liệu"
           onChange={(e) => { const q = e.target.value; setNavQ(q); clearTimeout(navWait.current); if (q) navWait.current = window.setTimeout(() => runNav(q), 180); else runNav(q); }}
@@ -7301,7 +7231,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   }, []);
   // đổi Hướng, Khổ giấy, Đánh dấu ngay ở trang In: bản xem trước cập nhật theo sau khi dàn trang xong
   useEffect(() => {
-    if (!document.querySelector('.doc-host:not([hidden]) .print-preview')) return;
+    if (!document.querySelector('.doc-host.act .print-preview')) return;
     const t = setTimeout(() => setPpKey((k) => k + 1), 350);
     return () => clearTimeout(t);
   }, [markup, setup, showInsDel, showFmtMarks, showCmtMarks, pagesN]);
@@ -7383,7 +7313,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ] },
       { id: 'ppshow2', label: 'Hiển thị', items: [stack(
         [sm({ id: 'ppruler2', label: 'Thước', icon: Ruler, active: showRuler, onClick: () => setShowRuler((v) => !v) })],
-        [sm({ id: 'ppnav2', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: () => setShowNav((v) => !v) })],
+        [sm({ id: 'ppnav2', label: 'Ngăn Dẫn hướng', icon: PanelLeft, active: showNav, onClick: toggleNav })],
         [sm({ id: 'ppcm2', label: 'Ngăn Nhận xét', icon: MessageSquarePlus, active: cmtShown, onClick: toggleCmtPane })],
       )] },
       { id: 'ppzoom2', label: 'Thu phóng', items: [
@@ -7479,7 +7409,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         <div
           className={'writer-scroll' + (SEL_EACH ? ' sel-each' : '') + (ppMode ? ' pp-mode' : '') + (mpCols > 1 ? ' mp' : '') + (mirN > 1 ? ' mir' : '')}
           ref={setScrollEl}
-          style={sbs ? { marginRight: sbsW + '%' } : undefined}
           onContextMenu={onContext}
           onClick={(e) => {
             const te = (e.target as Element).closest('.toc[data-tedit]') as HTMLElement | null;
@@ -7543,30 +7472,6 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {stockDlg && <StockImagesDialog onClose={() => setStockDlg(false)} onInsert={insertStock} />}
         {cmpDlg && <CompareDialog mode={cmpDlg} curName={displayName} me={meName} notify={notify} onClose={() => setCmpDlg(null)} onOk={(ch) => void runCompare(cmpDlg, ch)} />}
         {eqSaveDlg && <EqSaveDialog lin={eqSaveDlg.dataset.lin ?? ''} disp={eqSaveDlg.classList.contains('disp')} onClose={() => setEqSaveDlg(null)} onSave={(name) => { const v = [...myEqs.filter((q) => q.name !== name), { name, lin: eqSaveDlg.dataset.lin ?? '', disp: eqSaveDlg.classList.contains('disp') }]; setMyEqs(v); saveMyEqs(v); setEqSaveDlg(null); notify(`Đã lưu phương trình "${name}" vào Chèn › Phương trình › Phương trình của tôi.`); }} />}
-        {sbs && (
-          <div className="writer-sbs" style={{ width: sbsW + '%' }} role="region" aria-label={`Xem song song: ${sbs.name}`}>
-            <div className="sbs-div" title="Kéo để đổi độ rộng" onMouseDown={sbsDrag} onDoubleClick={() => setSbsW(50)} />
-            <div className="sbs-bar">
-              <FileText size={14} /><b title={rawA(sbs.name)}>{raw(sbs.name)}</b>
-              <span className="spacer" />
-              <button className={'btn icon' + (sbsSync ? ' on' : '')} title="Cuộn đồng bộ" aria-pressed={sbsSync} onClick={() => setSbsSync((v) => !v)}><ArrowDownUp size={14} /></button>
-              <button className="btn icon" title="Tắt Xem song song" aria-label="Tắt Xem song song" onClick={() => setSbs(null)}><X size={14} /></button>
-            </div>
-            <iframe ref={sbsFrame} className="writer-sbs-pane" title={`Tài liệu xem song song: ${sbs.name}`} src={sbs.url} />
-          </div>
-        )}
-        {sbsDlg && (
-          <Dialog title="So sánh song song" onClose={() => setSbsDlg(false)} width={420} footer={<><button className="btn" onClick={() => void sbsOpenFile()}><FolderOpen size={14} /> Mở tài liệu khác…</button><span className="spacer" /><button className="btn" onClick={() => setSbsDlg(false)}>Hủy</button></>}>
-            {otherWriters().length ? (
-              <>
-                <p className="small">So sánh song song với:</p>
-                <div className="bib-list" role="listbox" aria-label="Tài liệu đang mở">
-                  {otherWriters().map((w) => <button key={w.docId} role="option" aria-selected={false} onDoubleClick={() => startSbs(w.docId)} onClick={() => startSbs(w.docId)}><FileText size={14} /> {raw(w.name())}</button>)}
-                </div>
-              </>
-            ) : <p className="small">Chưa có tài liệu Writer nào khác đang mở. Hãy mở tài liệu cần so sánh.</p>}
-          </Dialog>
-        )}
         {split && <iframe className="writer-split-pane" title="Ngăn thứ hai của tài liệu" src={syncUrl(split, true)} />}
         {changeBar}
         {view === 'read' && (

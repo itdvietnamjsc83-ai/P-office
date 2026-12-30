@@ -189,7 +189,7 @@ export function Shell(p0: ShellProps) {
   const zoomSentAt = useRef(0);
   if (zoomProp.current !== p.zoom) { zoomProp.current = p.zoom; if (performance.now() - zoomSentAt.current > 300) zoomRef.current = p.zoom; }
   useEffect(() => {
-    const shown = () => { const el = wsRef.current; return !!el && el.getClientRects().length > 0 && !el.closest('[hidden]') && !document.querySelector('.print-preview'); }; // đang ở bản xem trước khi in: thu phóng trang xem trước (PreviewZoom)
+    const shown = (e?: Event) => { const el = wsRef.current; if (!el || !el.getClientRects().length || el.closest('[hidden]') || document.querySelector('.print-preview')) return false; const h = el.closest('.doc-host'), t = (e?.target as Element | null)?.closest?.('.doc-host.vis'); return t ? t === h : !h?.classList.contains('vis'); /* Xem song song: thu phóng đúng tài liệu dưới con trỏ */ }; // đang ở bản xem trước khi in: thu phóng trang xem trước (PreviewZoom)
     const clamp = (z: number) => Math.max(25, Math.min(300, Math.round(z)));
     // Gộp mọi lần đổi trong một khung hình (rAF): bàn di chuột Mac gửi 60–120 sự kiện/giây, vẽ lại mỗi sự kiện gây giật.
     let want = 0, raf = 0, sentT = 0;
@@ -202,7 +202,7 @@ export function Shell(p0: ShellProps) {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      if (!shown()) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
+      if (!shown(e)) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
       e.stopImmediatePropagation();
       if (gesturing) return; // WebKit đang gửi gesture* cho cùng thao tác chụm → tránh phóng hai lần
       const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -220,11 +220,11 @@ export function Shell(p0: ShellProps) {
       const step = acc < 0 ? 10 : -10; acc = 0;
       apply(Math.round((zoomRef.current + step) / 10) * 10);
     };
-    const block = (e: Event) => { e.preventDefault(); if (shown()) e.stopImmediatePropagation(); };
+    const block = (e: Event) => { e.preventDefault(); if (shown(e)) e.stopImmediatePropagation(); };
     const blockMw = (e: Event) => { if ((e as WheelEvent).ctrlKey || (e as WheelEvent).metaKey) block(e); };
     let base = 100;
     const gStart = (e: Event) => { block(e); base = zoomRef.current; gesturing = true; };
-    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown() && sc) apply(base * sc); };
+    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown(e) && sc) apply(base * sc); };
     const gEnd = (e: Event) => { block(e); gesturing = false; };
     const onCmd = (e: Event) => {
       if (!shown()) return;

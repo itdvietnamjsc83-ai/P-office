@@ -15,7 +15,9 @@ import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
 import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
-import { ActiveDocCtx, OpenCtx, getWinMode } from './shell/docs';
+import { ActiveDocCtx, OpenCtx, ScopeCtx, ShownDocCtx, getWinMode } from './shell/docs';
+import { scopeOf } from './shell/scope-css';
+import { SbsCtx, SbsFrame, useSideBySide } from './shell/side-by-side';
 import { fromDropped, noteDisk, openFile, openFiles, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
 import { askConfirm, closeWindow, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
@@ -255,14 +257,15 @@ export default function App() {
     dropDoc(id);
   };
   /** Mở tài liệu cửa sổ khác chuyển tới (at: vị trí trên thanh tab) */
-  const takeDoc = async (token: string, at?: number) => {
-    const hd = await takeHandoff(token); if (!hd) return false;
+  const takeDoc = async (token: string, at?: number) => (await takeDocId(token, at)) !== null;
+  const takeDocId = async (token: string, at?: number): Promise<number | null> => {
+    const hd = await takeHandoff(token); if (!hd) return null;
     const data = hd.bytes.buffer.slice(hd.bytes.byteOffset, hd.bytes.byteOffset + hd.bytes.byteLength) as ArrayBuffer;
     const d: OpenDoc = { id: newId(), app: hd.app, name: hd.name, file: { name: hd.name, data, path: hd.path }, startDirty: hd.dirty };
     if (hd.path) void noteDisk(hd.path);
     setDocs((x) => { const y = [...x]; y.splice(at ?? y.length, 0, d); return y; });
     setActive(d.id);
-    return true;
+    return d.id;
   };
   // cửa sổ mở bằng mã chuyển giao: nạp nội dung tài liệu
   useEffect(() => {
@@ -316,22 +319,42 @@ export default function App() {
     });
     return () => cancelAnimationFrame(id);
   }, [active]);
+  /* Xem song song: tab trong cửa sổ này hoặc các cửa sổ khác */
+  const sbs = useSideBySide({
+    docs, active, setActive, off: paneFrame, take: (t) => takeDocId(t),
+    pack: async (id) => { const d = docsRef.current.find((x) => x.id === id); return d ? packDoc(d) : null; },
+    drop: (id) => { const left = docsRef.current.some((x) => x.id !== id); dropDoc(id); if (!left) closeWindow(); },
+    openOther: async () => {
+      const was = activeRef.current, fs = await openFiles(OPEN_TYPES); if (!fs.length) return null;
+      await openExternal(fs);
+      for (let i = 0; i < 20 && activeRef.current === was; i++) await new Promise((r) => setTimeout(r, 50));
+      const now = activeRef.current; return typeof now === 'number' && now !== was ? now : null;
+    },
+  });
+  const pair = sbs.pair, twoWriters = !!pair && [pair.l, pair.r].every((i) => docs.find((d) => d.id === i)?.app === 'writer');
   const common = { theme, setTheme, onHome: () => setActive('center') };
-  const host = (id: number | 'center', node: React.ReactNode) => (
-    <div key={String(id)} className="doc-host" data-doc={String(id)} hidden={active !== id} {...({ inert: active !== id ? '' : undefined } as object)}>
-      <ActiveDocCtx.Provider value={active === id}>{node}</ActiveDocCtx.Provider>
-    </div>
-  );
+  const host = (id: number | 'center', node: React.ReactNode) => {
+    const act = active === id, side = !pair ? '' : pair.l === id ? ' sbs-l' : pair.r === id ? ' sbs-r' : '', vis = !act && !!side;
+    return (
+      <div key={String(id)} className={'doc-host' + (act ? ' act' : '') + (vis ? ' vis' : '') + side} data-doc={String(id)} hidden={!act && !vis} {...({ inert: act || vis ? undefined : '' } as object)}
+        onPointerDownCapture={vis ? () => setActive(id) : undefined} onKeyDownCapture={vis ? () => setActive(id) : undefined}>
+        <ActiveDocCtx.Provider value={act}><ShownDocCtx.Provider value={act || vis}><ScopeCtx.Provider value={side && twoWriters ? scopeOf(id) : ''}>{node}</ScopeCtx.Provider></ShownDocCtx.Provider></ActiveDocCtx.Provider>
+      </div>
+    );
+  };
   const openApi = { openRecent: (r: Recent) => void openRecent(r), openIn: (dir?: string) => void (async () => openExternal(await openFiles(OPEN_TYPES, dir)))() };
   return (
     <OpenCtx.Provider value={openApi}>
-    <div className={'frame' + (paneFrame ? ' pane-frame' : '')}>
+    <SbsCtx.Provider value={sbs.api}>
+    <div className={'frame' + (paneFrame ? ' pane-frame' : '') + (pair ? ' sbs-on ' + sbs.api.dir : '')} style={pair ? { '--sbs-p': sbs.ratio / 100 } as React.CSSProperties : undefined}>
       {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} moveOut={moveOut} takeDoc={takeDoc} />}
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };
         return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
       })}
+      {pair && <SbsFrame pair={pair} dir={sbs.api.dir} active={active} docs={docs} sync={sbs.api.sync} setRatio={sbs.setRatio} onSync={sbs.api.toggleSync} onClose={sbs.endPair} setActive={setActive} />}
+      {sbs.dialog}
       <ToastHost />
       <ChoiceHost />
       <PasswordHost />
@@ -339,6 +362,7 @@ export default function App() {
       <GuideHost />
       <LicenseHost />
     </div>
+    </SbsCtx.Provider>
     </OpenCtx.Provider>
   );
 }

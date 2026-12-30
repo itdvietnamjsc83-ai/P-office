@@ -40,6 +40,15 @@ type NativeSlot = (native_print::NativeJob, Option<tokio::sync::oneshot::Sender<
 #[derive(Default)]
 struct NativeJobs(Mutex<HashMap<String, NativeSlot>>);
 
+/// Vị trí, cỡ của cửa sổ trước khi xếp cạnh nhau (Xem song song) để thoát thì trả lại.
+struct Placed {
+    pos: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    maximized: bool,
+}
+#[derive(Default)]
+struct Tiled(Mutex<HashMap<String, Placed>>);
+
 static SEQ: AtomicU32 = AtomicU32::new(1);
 
 fn is_doc(p: &str) -> bool {
@@ -215,6 +224,78 @@ async fn open_window(app: AppHandle, hash: String, title: Option<String>, width:
     make_window(&app, &label, &hash, title.as_deref().unwrap_or("P.Office"), width.unwrap_or(1280.0), height.unwrap_or(820.0))
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Xem song song: vùng trống (trừ thanh tác vụ) của màn hình đang có cửa sổ gọi, đơn vị điểm ảnh thật.
+#[tauri::command]
+async fn tile_area(window: WebviewWindow) -> Result<[i32; 4], String> {
+    let mon = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .or(window.primary_monitor().map_err(|e| e.to_string())?)
+        .ok_or("no monitor")?;
+    let a = mon.work_area();
+    Ok([a.position.x, a.position.y, a.size.width as i32, a.size.height as i32])
+}
+
+/// Xem song song: cửa sổ gọi tự dời vào ô của mình. Mỗi cửa sổ tự làm vì trên Windows, bấm đúp hai tệp là hai tiến trình
+/// riêng, tiến trình này không dời được cửa sổ của tiến trình kia. `lead`: cửa sổ người dùng đang bấm, giữ bàn phím.
+#[tauri::command]
+async fn place_window(window: WebviewWindow, st: tauri::State<'_, Tiled>, x: i32, y: i32, w: i32, h: i32, lead: bool) -> Result<(), String> {
+    let e = |e: tauri::Error| e.to_string();
+    let _ = window.unminimize();
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        let _ = window.unmaximize();
+        // hệ điều hành thu cửa sổ về cỡ thường sau một nhịp; đọc vị trí ngay thì vẫn ra cỡ phóng to
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    {
+        let mut old = st.0.lock().unwrap();
+        if !old.contains_key(window.label()) {
+            if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                old.insert(window.label().to_string(), Placed { pos, size, maximized });
+            }
+        }
+    }
+    // cỡ nhỏ nhất thường ngày rộng hơn một ô khi màn hình nhỏ hoặc xếp ba cửa sổ
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(360.0, 320.0)));
+    let (ow, oh) = match (window.outer_size(), window.inner_size()) {
+        (Ok(o), Ok(n)) => (o.width.saturating_sub(n.width) as i32, o.height.saturating_sub(n.height) as i32),
+        _ => (0, 0),
+    };
+    // Linux: cỡ ngoài không tính khung cửa sổ, suy từ vị trí vùng trong so với khung
+    let (fx, fy) = match (window.outer_position(), window.inner_position()) {
+        (Ok(o), Ok(n)) => ((n.x - o.x).clamp(0, 200), (n.y - o.y).clamp(0, 200)),
+        _ => (0, 0),
+    };
+    let (ow, oh) = (ow.max(2 * fx), oh.max(fy + fx));
+    window.set_position(tauri::PhysicalPosition::new(x, y)).map_err(e)?;
+    window.set_size(tauri::PhysicalSize::new((w - ow).max(200) as u32, (h - oh).max(200) as u32)).map_err(e)?;
+    if lead {
+        let _ = window.set_focus();
+    } else {
+        // đưa lên trước các phần mềm khác mà không giành bàn phím của cửa sổ đang làm
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
+    Ok(())
+}
+
+/// Thoát Xem song song: cửa sổ gọi trở về vị trí, cỡ trước khi xếp.
+#[tauri::command]
+async fn unplace_window(window: WebviewWindow, st: tauri::State<'_, Tiled>) -> Result<(), String> {
+    let Some(p) = st.0.lock().unwrap().remove(window.label()) else { return Ok(()) };
+    let _ = window.set_position(p.pos);
+    let _ = window.set_size(p.size);
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(720.0, 480.0)));
+    if p.maximized {
+        let _ = window.maximize();
+    }
+    Ok(())
 }
 
 /// Trình chiếu hai màn hình: mở cửa sổ khán giả toàn màn hình trên màn hình KHÁC màn hình đang có cửa sổ gọi.
@@ -599,8 +680,12 @@ pub fn run() {
         .manage(Pending { files: Mutex::new(args), ready: AtomicBool::new(false) })
         .manage(PrintJobs::default())
         .manage(NativeJobs::default())
+        .manage(Tiled::default())
         .invoke_handler(tauri::generate_handler![
             ui_lang,
+            tile_area,
+            place_window,
+            unplace_window,
             take_pending_files,
             read_file,
             write_file,
