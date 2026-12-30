@@ -1123,6 +1123,8 @@ function SpellOpt() {
     chạm lệnh xong (hoặc chạm ra ngoài, chạm lại tab) thì bảng tự thu lại. */
 function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => void; onTab: (id: string) => void; close: () => void; /** hai nút chỉnh cỡ, đứng yên ở cuối thanh */ tail?: ReactNode }) {
   const { tabs, tab, open, close } = props;
+  // Đóng đầu trang, chân trang: đặt ở dòng tên thẻ, luôn thấy mà không chiếm chỗ của hàng lệnh
+  const quit = tab.groups.find((g) => g.id === 'hfclose')?.items.flatMap((i) => (i.type === 'big' ? [i.cmd] : []))[0];
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -1140,8 +1142,9 @@ function PhoneBar(props: { tabs: Tab[]; tab: Tab; open: boolean; onFile: () => v
       {/* thẻ ngữ cảnh tự mở (vd. Danh sách): một hàng lệnh ngay trên thanh thẻ, Thêm mở bảng đủ lệnh */}
       {!open && tab.autoOpen && (
         <div className="m-quick">
-          <span className="m-quick-l">{tab.label}</span>
-          <TouchRow tab={tab} onMore={() => props.onTab(tab.id)} moreOn={false} />
+          <div className="m-quick-h"><span className="m-quick-l">{tab.label}</span>
+            {quit && <button type="button" className="m-quick-x" onMouseDown={(e) => e.preventDefault()} onClick={() => quit.onClick?.()}><X size={16} />{quit.label}</button>}</div>
+          <TouchRow tab={quit ? { ...tab, groups: tab.groups.filter((g) => g.id !== 'hfclose') } : tab} onMore={() => props.onTab(tab.id)} moreOn={false} />
         </div>
       )}
       <div className="m-row">

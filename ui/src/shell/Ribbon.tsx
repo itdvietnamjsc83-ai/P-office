@@ -251,7 +251,7 @@ export function TouchRow({ tab, onMore, moreOn }: { tab: Tab; onMore: () => void
           const cmds = g.items.flatMap((it) => (it.type === 'big' ? [it.cmd] : it.type === 'stack' ? it.rows.flat() : []));
           if (!cmds.length) return null;
           return (
-            <div className="t-grp" key={g.id} title={g.label}>
+            <div className="t-grp" data-g={g.id} key={g.id} title={g.label}>
               {cmds.map((c) => <CmdView key={c.id} c={c.size === 'big' ? { ...c, size: 'small' } : c} />)}
             </div>
           );

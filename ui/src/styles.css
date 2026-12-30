@@ -3111,3 +3111,7 @@ html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-
 .hf-thumb > span { position: relative; display: flex; justify-content: space-between; } .hf-thumb i { font-style: normal; } .hf-thumb .hf-ln { font-size: 0; }
 .hf-pick { display: block; width: 22px; height: 18px; border: 1px solid #94a3b8; background: #fff; } .hf-pick.on { background: #bcd6e9; border-color: var(--acc); }
 .pop-menu:has(.hf-pick) .pm-item.compact { padding: 1px; border: 0; }
+/* hàng lệnh cảm ứng: nút Đóng đầu trang, chân trang luôn ở mép phải, không phải cuộn hết hàng mới thấy */
+.t-grp[data-g="hfclose"] { position: sticky; right: -8px; z-index: 2; margin-right: 0; background: var(--panel); border-left: 1px solid var(--line); }
+.m-quick-h { display: flex; align-items: center; justify-content: space-between; } .m-quick-h:has(.m-quick-x) .m-quick-l { padding-top: 0; }
+.m-quick-x { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 14px; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--ink, #000); }

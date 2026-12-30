@@ -6632,7 +6632,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { label: 'Độc lập hoàn toàn (bỏ mọi liên kết)', icon: lucideMenuIcon(Link2Off), onClick: () => hfRun('link', sec, ALL_CELLS, false) },
     ];
     const partCells = part === 'hdr' ? HCELLS : FCELLS, designNowOf = designOf(effHF(secs, sec)[v], part);
-    tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, groups: [
+    tabs.push({ id: 'hftab', label: 'Đầu trang & Chân trang', keytip: 'JH', contextual: true, autoOpen: true, groups: [
       { id: 'hfg', label: 'Đầu & chân trang', items: [
         big({ id: 'hdrp', label: 'Đầu trang', icon: PanelTop, menu: () => hfGallery('hdr') }),
         big({ id: 'ftrp', label: 'Chân trang', icon: PanelBottom, menu: () => hfGallery('ftr') }),

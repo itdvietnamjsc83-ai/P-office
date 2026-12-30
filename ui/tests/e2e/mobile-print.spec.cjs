@@ -30,9 +30,10 @@ module.exports = async ({ browser, baseURL, expect, step, out }) => {
   await q.goto('https://tauri.localhost/__po-print.html');
   const f = await q.evaluate(async () => {
     const l = await Promise.all([...document.fonts].map((x) => x.load().then(() => x, () => null)));
-    return { ok: l.filter(Boolean).map((x) => x.family.replace(/"/g, '')), pages: document.querySelectorAll('.po-page').length, bad: [...document.images].filter((i) => !i.naturalWidth).length };
+    return { ok: l.filter(Boolean).map((x) => x.family.replace(/"/g, '')), pages: document.querySelectorAll('.po-page').length, hf: (() => { const h = [...document.querySelectorAll('.hf')].find((x) => x.textContent.trim()), c = h && getComputedStyle(h); return c ? c.fontFamily + ' ' + c.fontSize : ''; })(), bad: [...document.images].filter((i) => !i.naturalWidth).length };
   });
   expect.ok(f.ok.includes('Times New Roman'), 'phông trong tài liệu in: ' + [...new Set(f.ok)].join());
+  expect.ok(/^"?Times New Roman.* 13\.3/.test(f.hf), 'đầu trang in đúng phông: ' + f.hf);
   expect.ok(f.pages > 1); expect.equal(f.bad, 0, 'ảnh hỏng');
   await c2.close();
 

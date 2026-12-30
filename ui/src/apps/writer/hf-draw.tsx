@@ -21,6 +21,7 @@ export function HfDrawLayer(p: {
   /** hình đang kéo: ẩn bản vẽ sẵn trên trang */
   const hide = (s: Sel, on: boolean) => { const sec = svg.current?.closest('.body-sec'); sec?.querySelectorAll<SVGElement>(`[data-hk="${p.k}"] [data-hs="${s.part}${s.i}"]`).forEach((g) => { g.style.visibility = on ? 'hidden' : ''; }); };
   const cancel = () => { const g = drag.current; if (g && g.m !== 'new') hide(g, false); drag.current = null; setDraft(null); };
+  const stop = useRef(cancel); stop.current = cancel;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const q = live.current, a = document.activeElement as HTMLElement | null, typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
@@ -35,9 +36,11 @@ export function HfDrawLayer(p: {
 
   // ngón tay: touch-action trên hình SVG bên trong không chặn được cuộn trang, phải chặn từ touchstart (React gắn sự kiện này ở dạng passive)
   useEffect(() => { const el = svg.current!, f = (e: TouchEvent) => { if (e.touches.length === 1 && e.cancelable) e.preventDefault(); }; el.addEventListener('touchstart', f, { passive: false }); return () => el.removeEventListener('touchstart', f); }, []);
+  // đặt thêm ngón, kể cả ngoài lớp vẽ, là chụm phóng: bỏ nét đang vẽ
+  useEffect(() => { const f = (e: TouchEvent) => { if (e.touches.length > 1 && drag.current) stop.current(); }; window.addEventListener('touchstart', f, { capture: true, passive: true }); return () => window.removeEventListener('touchstart', f, true); }, []);
   const start = (e: React.PointerEvent, g: Drag) => { e.preventDefault(); e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur?.(); try { svg.current!.setPointerCapture(e.pointerId); } catch { /* con trỏ đã nhả */ } drag.current = g; };
   const down = (e: React.PointerEvent) => {
-    if (e.button || drag.current) return;
+    if (e.button || drag.current || !e.isPrimary) return;
     const q = at(e), t = e.target as SVGElement;
     if (draw) { const o: HfShape = { k: p.tool as HfShape['k'], x: q[0], y: q[1], w: 0, h: 0, ...penStyle(p.pen, p.band[p.part]) }; if (o.k === 'line' || o.k === 'arrow') { delete o.f; delete o.b; } p.onSel(null); start(e, { m: 'new', a: q, pts: [q], o, part: p.part, i: -1, moved: false }); return; }
     const h = t.dataset.h, id = t.dataset.s;
@@ -52,7 +55,7 @@ export function HfDrawLayer(p: {
     p.onSel({ part, i }); start(e, { m: 'mv', a: q, pts: [], o: { ...o }, part, i, moved: false });
   };
   const move = (e: React.PointerEvent) => {
-    const g = drag.current; if (!g) return;
+    const g = drag.current; if (!g || !e.isPrimary) return;
     const q = at(e), dx = q[0] - g.a[0], dy = q[1] - g.a[1], k = scale(), o = g.o;
     if (!g.moved && Math.hypot(dx, dy) * k < 3) return;
     if (!g.moved) { g.moved = true; if (g.m !== 'new') hide(g, true); }
