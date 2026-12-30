@@ -58,6 +58,7 @@ print(json.dumps([s['Normal'].font.size.pt,s['Normal'].font.name,s['Heading 1'].
   await page.addInitScript(() => { delete window.showSaveFilePicker; }); page.on('dialog', (d) => d.accept().catch(() => 0)); await open(page, x, '.cells');
   const go = async (p, a) => { const n = p.locator(H + 'input.namebox').first(); await n.click(); await n.fill(a); await n.press('Enter'); };
   const s2 = await twin(page, '.cells'); expect.equal(await mark(s2), 0);
+  await s2.bringToFront(); await s2.keyboard.press('ArrowDown'); await s2.waitForTimeout(150); expect.equal(await s2.locator(H + 'input.namebox').first().inputValue(), 'A2', 'cửa sổ vừa mở: phím mũi tên dùng được ngay, không phải bấm vào ô trước');
   await go(s2, 'B2'); await s2.keyboard.type('100'); await s2.keyboard.press('Enter'); await s2.waitForTimeout(500);
   const fx = async (p, a) => { await go(p, a); await p.waitForTimeout(120); return p.evaluate((H) => { const t = document.querySelector(H + '.cells td.focus'); return t?.innerText.trim(); }, H); };
   expect.equal(await fx(page, 'B1'), '170'); expect.equal(await mark(page), 1); expect.equal(await mark(s2), 1);

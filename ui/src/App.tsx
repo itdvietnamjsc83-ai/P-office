@@ -18,6 +18,7 @@ import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
 import { ActiveDocCtx, OpenedDocCtx, OpenCtx, ScopeCtx, ShownDocCtx, getWinMode } from './shell/docs';
+import { noReload } from './shell/no-reload';
 import { scopeOf } from './shell/scope-css';
 import { twinHolds, twinStay } from './shell/twin';
 import { SbsCtx, SbsFrame, useSideBySide } from './shell/side-by-side';
@@ -210,6 +211,7 @@ export default function App() {
   useEffect(() => onCloseRequested(() => confirmRef.current(docsRef.current.map((d) => d.id))), []);
   useEffect(() => { void takePendingFiles().then((p) => { if (p.length) void openPaths(p); }); }, []);
   useEffect(() => { if (init.path) void openPaths([init.path]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (isDesktop() ? noReload(window) : undefined), []);
   // nhắc khi đóng thẻ trình duyệt còn tệp chưa lưu (chỉ bản web: ở bản cài đặt, beforeunload làm WebView không đóng được cửa sổ)
   useEffect(() => {
     if (isDesktop()) return;
@@ -317,15 +319,19 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (active === 'center') return;
-    const id = requestAnimationFrame(() => {
-      const now = document.activeElement; if (now && now !== document.body && !now.closest('.doc-tabs')) return;
+    let n = 0, id = 0;
+    const go = () => {
+      const now = document.activeElement; if (now && now !== document.body && !now.closest('.doc-tabs, .center')) return;
       const host = document.querySelector<HTMLElement>(`.doc-host[data-doc="${active}"]`), p = place.current.get(String(active));
-      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.pane)');
+      const el = p?.el.isConnected ? p.el : host?.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid[tabindex="0"]');
+      // sổ vừa mở (tệp, tab, cửa sổ mới) chưa dựng xong lưới: chờ, để phím mũi tên, Ctrl+V dùng được ngay không phải bấm vào ô trước
+      if (!el && isSheet && n++ < 100) { id = window.setTimeout(go, 100); return; }
       if (!el) { (now as HTMLElement | null)?.blur?.(); return; }
       el.focus({ preventScroll: true });
       if (p?.range && el.isContentEditable && el.contains(p.range.startContainer)) { const sl = window.getSelection()!; sl.removeAllRanges(); sl.addRange(p.range); }
-    });
-    return () => cancelAnimationFrame(id);
+    };
+    const isSheet = docsRef.current.find((d) => d.id === active)?.app === 'sheet'; id = window.setTimeout(go, 16);
+    return () => clearTimeout(id);
   }, [active]);
   /* Xem song song: tab trong cửa sổ này hoặc các cửa sổ khác */
   const sbs = useSideBySide({
