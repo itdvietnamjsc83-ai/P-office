@@ -73,6 +73,7 @@ export function findShortcut(tabs: Tab[], e: KeyboardEvent): (() => void) | null
 /** Gắn bộ phím tắt chung cho một cửa sổ ứng dụng; trả về hàm gỡ */
 export function attachShortcuts(getTabs: () => Tab[], isActive: () => boolean): () => void {
   const onKey = (e: KeyboardEvent) => {
+    if (document.documentElement.dataset.zen) return; // chế độ tập trung trên máy cảm ứng chỉ để đọc (focus-read.tsx)
     // sự kiện giả chỉ nhận từ nút trên thanh cảm ứng (sendShortcut): nút Tìm của điện thoại, máy tính bảng
     if (!(e.isTrusted || (e as KeyboardEvent & { poCmd?: boolean }).poCmd) || !isActive() || e.repeat && !(e.ctrlKey || e.metaKey)) return;
     if (!(e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key))) return;

@@ -1,4 +1,6 @@
 import { t as tr } from '../i18n/core';
+import type { AndroidPrinter } from './android-print';
+import { isCfb, readCfb } from '../apps/ooxml/cfb';
 /* Điểm nối giữa giao diện và vỏ ứng dụng máy tính (Tauri 2, ui/src-tauri).
    Bản web không có window.__TAURI__ → mọi hàm ở đây rơi về cách làm của trình duyệt,
    nên cùng một mã giao diện chạy được cả trên web (đã kiểm thử ở Đợt 5) lẫn bản cài đặt. */
@@ -28,8 +30,47 @@ export type TauriGlobal = {
 };
 
 export const tauri = (): TauriGlobal | null => ((window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__ ?? null);
-export const isDesktop = () => !!tauri();
-export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+/** Bản di động (Android, iOS – vỏ Tauri 2 mobile đặt window.__poMobile): một cửa sổ, không cửa sổ in riêng, không menu ứng dụng */
+export const isMobileApp = () => !!(window as unknown as { __poMobile?: boolean }).__poMobile;
+/** Bản cài đặt trên máy tính (macOS, Windows, Linux) */
+export const isDesktop = () => !!tauri() && !isMobileApp();
+/** tên thật theo địa chỉ content:// (hỏi vỏ một lần cho mỗi địa chỉ) */
+const realNames = new Map<string, string>();
+/** Android: mục Tải xuống, Gần đây, Drive, Zalo… đưa địa chỉ chỉ có mã số (…/document/msf%3A1000012345) → hỏi hệ thống tên hiển thị của tệp */
+export function contentName(p: string): string {
+  if (!/^content:/i.test(p)) return '';
+  let n = realNames.get(p);
+  if (n === undefined) {
+    try { n = (androidBridge()?.fileName?.(p) ?? '').split(/[\\/]/).pop()!.trim(); } catch { n = ''; }
+    if (n) realNames.set(p, n);
+  }
+  return n;
+}
+export const baseName = (p: string) => {
+  const real = contentName(p); if (real) return real;
+  const last = p.split(/[\\/]/).pop() ?? p;
+  if (!/^(content|file):/i.test(p)) return last;
+  // Android trả về content://…/document/primary%3ADownload%2FBao_cao.docx → lấy phần cuối sau khi giải mã
+  try { return decodeURIComponent(last).split(/[\\/:]/).pop() || last; } catch { return last; }
+};
+/** Tên tệp có đuôi đúng loại: trình chọn tệp của Android có khi trả về địa chỉ không có tên (…/document/1000) →
+    nhận loại theo nội dung gói Office (word/, xl/, ppt/) như Office di động */
+export function docName(path: string, data: ArrayBuffer): string {
+  const n = baseName(path);
+  if (/\.(docx|xlsx|xlsm|pptx|xls|doc|ppt)$/i.test(n)) return n;
+  // tệp Office 97–2003 (tệp ghép CFB) từ content:// không có đuôi: nhận theo tên luồng bên trong
+  const u8 = new Uint8Array(data);
+  if (isCfb(u8)) {
+    try {
+      const names = readCfb(u8).entries.map((e) => e.name);
+      const ext = names.includes('Workbook') || names.includes('Book') ? 'xls' : names.includes('WordDocument') ? 'doc' : names.includes('PowerPoint Document') ? 'ppt' : '';
+      if (ext) return `${n.replace(/\.(bin|tmp|dat|zip|download)$/i, '') || 'Tai_lieu'}.${ext}`;
+    } catch { /* không đọc được: giữ tên */ }
+  }
+  const head = new TextDecoder('latin1').decode(new Uint8Array(data, Math.max(0, data.byteLength - 65536)));
+  const ext = head.includes('word/') ? 'docx' : head.includes('xl/') ? 'xlsx' : head.includes('ppt/') ? 'pptx' : '';
+  return ext ? `${n.replace(/\.(bin|tmp|dat|zip|download)$/i, '') || 'Tai_lieu'}.${ext}` : n;
+}
 
 /* ---------- tệp theo đường dẫn ---------- */
 /** vỏ ứng dụng báo lỗi bằng một chuỗi: đổi thành Error để nơi gọi đọc được e.message */
@@ -37,21 +78,32 @@ const asError = (e: unknown): never => { throw e instanceof Error ? e : new Erro
 export async function readPath(path: string): Promise<ArrayBuffer> {
   const t = tauri();
   if (!t) throw new Error('Chỉ đọc theo đường dẫn ở bản cài đặt');
-  const r = await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path }).catch(asError);
+  // di động: plugin fs đọc được cả content:// (Android) và tệp ngoài hộp cát được cấp quyền (iOS)
+  const r = isMobileApp()
+    ? await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('plugin:fs|read_file', { path, options: {} }).catch(asError)
+    : await t.core.invoke<ArrayBuffer | number[] | Uint8Array>('read_file', { path }).catch(asError);
   if (r instanceof ArrayBuffer) return r;
   const u = r instanceof Uint8Array ? r : new Uint8Array(r);
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 }
+const toBase64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
+  const r = new FileReader(); r.onerror = () => no(r.error); r.onload = () => { const s = String(r.result); ok(s.slice(s.indexOf(',') + 1)); };
+  r.readAsDataURL(new Blob([d as unknown as BlobPart]));
+});
 export async function writePath(path: string, data: Uint8Array): Promise<void> {
   const t = tauri();
   if (!t) throw new Error('Chỉ ghi theo đường dẫn ở bản cài đặt');
-  await t.core.invoke('write_file', data, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
+  // mọi bản đều ghi qua phần lõi (lib.rs write_file): phần lõi hỏi giấy phép trước khi ghi
+  // Android chỉ gửi được JSON: gửi base64 thay vì để Tauri đổi từng byte thành một con số (gấp bốn lần dung lượng)
+  const body = androidBridge() ? { b64: await toBase64(data) } : data;
+  await t.core.invoke('write_file', body, { headers: { 'x-path': encodeURIComponent(path) } }).catch(asError);
 }
 
 /* ---------- cửa sổ ---------- */
 /** Mở một cửa sổ mới của P.Office theo địa chỉ trong ứng dụng (vd. "#writer:Ten.docx;sync=ab12").
     Web: window.open; bản cài đặt: cửa sổ hệ điều hành thật. Trả về false nếu bị chặn. */
 export function openAppWindow(url: string, title = 'P.Office', width = 1280, height = 820): boolean {
+  if (isMobileApp()) { void import('./ui').then((m) => m.notify('Điện thoại, máy tính bảng và Samsung DeX chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ.')); return false; }
   const t = tauri();
   if (!t) return !!window.open(url, '_blank', `popup=yes,width=${width},height=${height}`);
   const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : 'center';
@@ -70,7 +122,11 @@ export function setMenuLang(en: boolean) { void tauri()?.core.invoke('ui_lang', 
 /** Mở liên kết ngoài (http, mailto) bằng trình duyệt/ứng dụng mặc định của hệ điều hành */
 export function openExternalUrl(url: string) {
   const t = tauri();
-  if (t?.opener) { void t.opener.openUrl(url).catch(() => window.open(url, '_blank', 'noopener')); return; }
+  if (t?.opener) { void t.opener.openUrl(url).catch(() => {
+    // Android/iOS: máy không có ứng dụng nhận liên kết (vd. chưa cài ứng dụng thư). Mở trong WebView sẽ thay luôn giao diện, mất tài liệu đang mở
+    if (isMobileApp()) void import('./ui').then((m) => m.notify(`Máy chưa có ứng dụng để mở ${url.replace(/^(mailto:|https?:\/\/)/, '')}.`));
+    else window.open(url, '_blank', 'noopener');
+  }); return; }
   window.open(url, '_blank', 'noopener');
 }
 /** Hỏi xác nhận: hộp thoại hệ điều hành ở bản cài đặt, confirm() trên web */
@@ -212,7 +268,11 @@ export const setOpenPathsHandler = (h: ((paths: string[]) => void) | undefined) 
 export async function takePendingFiles(): Promise<string[]> {
   const t = tauri();
   if (!t) return [];
-  try { return await t.core.invoke<string[]>('take_pending_files'); } catch { return []; }
+  let files: string[] = [];
+  try { files = await t.core.invoke<string[]>('take_pending_files'); } catch { /* bỏ qua */ }
+  // Android: tệp mở bằng "Mở bằng P.Office" / Chia sẻ (content://…) do MainActivity giữ lại
+  const u = androidBridge()?.takeIntentUri();
+  return u ? [...files, u] : files;
 }
 /** Gửi tổ hợp phím giả tới giao diện – dùng để mục menu ứng dụng chạy đúng như phím tắt đã kiểm thử */
 export function sendShortcut(key: string, opt: { shift?: boolean } = {}) {
@@ -229,10 +289,30 @@ export function uiScale(): number {
   const v = Number(localStorage.getItem(UI_KEY) ?? 100);
   return UI_SCALES.includes(v) ? v : 100;
 }
-/** bản cài đặt mới đặt được cỡ giao diện (bản web dùng thu phóng của trình duyệt) */
-export const canUiScale = () => !!tauri();
+/** bản cài đặt mới đặt được cỡ giao diện (bản web dùng thu phóng của trình duyệt); điện thoại, máy tính bảng
+    dùng biến CSS --ui trên khung app (Shell.tsx) – chỉ phóng thanh lệnh, không phóng tài liệu */
+const touchUi = () => isMobileApp() || ['phone', 'tablet'].includes(document.documentElement.dataset.ff ?? '');
+export const canUiScale = () => !!tauri() || touchUi();
+/** Bản di động: đặt tỉ lệ của cả khung nhìn bằng thẻ viewport (không dùng CSS zoom: 100vh bị thu theo nên thanh trạng thái nằm lửng, menu lệch chỗ).
+    - DeX / màn hình ngoài: cỡ giao diện phóng cả cửa sổ như bản Windows/Mac; cảm ứng dùng --ui (Shell.tsx).
+    - Cắm/rút màn hình ngoài khi đang mở tệp: WebView giữ mật độ điểm ảnh của màn hình cũ (vd. 2,6 của điện thoại trên màn DeX mật độ 1)
+      → giao diện phình to. Vỏ báo mật độ đúng (PoAndroid.density), bù phần lệch so với devicePixelRatio; tài liệu không phải mở lại. */
+let viewport0: string | null = null;
+function applyViewport() {
+  const m = document.querySelector<HTMLMetaElement>('meta[name="viewport"]'); if (!m) return;
+  viewport0 ??= m.content;
+  let d = 0; try { d = androidBridge()?.density?.() ?? 0; } catch { /* vỏ cũ */ }
+  const fix = d > 0 ? d / window.devicePixelRatio : 1, ui = document.documentElement.dataset.ff === 'desktop' ? uiScale() / 100 : 1, k = Math.round(fix * ui * 10000) / 10000;
+  const c = Math.abs(k - 1) < 0.01 ? viewport0 : `initial-scale=${k}, minimum-scale=${k}, maximum-scale=${k}, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content`;
+  if (m.content !== c) m.content = c;
+}
 export function applyUiScale() {
-  const t = tauri(); if (!t) return;
+  const t = tauri();
+  if (isMobileApp()) {
+    applyViewport();
+    return;
+  }
+  if (!t) return;
   void t.webview.getCurrentWebview().setZoom(uiScale() / 100).catch(() => undefined);
 }
 export function setUiScale(pct: number) {
@@ -281,4 +361,24 @@ export function onFileDrop(cb: (paths: string[]) => void) {
   void t.webview.getCurrentWebview().onDragDropEvent((e) => { if (e.payload.type === 'drop' && e.payload.paths?.length) cb(e.payload.paths); })
     .then((u) => { if (off) u(); else un = u; }).catch(() => undefined);
   return () => { off = true; un?.(); };
+}
+
+/* ---------- Android (gen/android … MainActivity.kt) ---------- */
+type PoAndroid = AndroidPrinter & { /** kính lúp của hệ thống tại một điểm của trang (0–1 theo bề rộng, chiều cao), zoom: độ phóng */ magnify?: (x: number, y: number, zoom: number) => void; magnifyEnd?: () => void; /** chia sẻ tệp: gửi nội dung từng phần (base64) rồi mở bảng chọn ứng dụng của hệ thống */ shareBegin?: () => void; shareChunk?: (b64: string) => void; shareEnd?: (name: string, mime: string) => void; /** chế độ tập trung: trang vẽ cả dưới vùng giờ, pin; light: nền trang sáng thì chữ giờ, pin màu tối */ immersive?: (on: boolean, light: boolean) => void; /** cú chạm vừa rồi đến từ bàn di chuột (không phải ngón tay trên màn hình) */ fromPad?: () => boolean; /** mật độ điểm ảnh của màn hình đang hiện ứng dụng (điện thoại ~2,6; DeX ~1) */ density?: () => number; /** hãng và kiểu máy, hiện ở trang quản lý giấy phép */ deviceName?: () => string; /** hiện/ẩn bàn phím ảo (nút khóa bàn phím) */ keyboard?: (show: boolean) => void; /** bộ nhớ tạm cho nút Dán: JSON {html, text, img, mime} hoặc chuỗi rỗng */ readClipboard?: () => string; takeIntentUri: () => string | null; /** tên hiển thị của tệp theo địa chỉ content://; rỗng: không biết */ fileName?: (uri: string) => string; /** trình chọn tệp của hệ thống, quyền đọc/ghi giữ được sau khi khởi động lại; kết quả về window.__poPicked(id, uri) – "!" là không mở được trình chọn */ pickFile?: (id: string) => void; /** xin giữ quyền với tệp vừa tạo bằng Lưu thành */ keepAccess?: (uri: string) => void; /** Samsung DeX, màn hình ngoài, chế độ máy tính của Android */ isDesktopMode?: () => boolean };
+/** Cầu nối Android: in / Lưu thành PDF qua hộp in của Android, tệp mở từ ứng dụng khác. Không phải Android: null. */
+export const androidBridge = (): PoAndroid | null => (window as unknown as { PoAndroid?: PoAndroid }).PoAndroid ?? null;
+
+/** Chọn tệp trên Android bằng trình chọn của hệ thống. Trình chọn của plugin (GET_CONTENT) chỉ cho quyền tới khi app đóng: mở lại từ Gần đây
+    báo không tìm thấy với mọi tệp. undefined: vỏ không có trình chọn này; null: người dùng bấm Hủy. */
+const picking = new Map<string, (u: string | null) => void>();
+export async function pickAndroid(): Promise<string | null | undefined> {
+  const b = androidBridge(); if (!b?.pickFile) return undefined;
+  (window as unknown as { __poPicked?: (id: string, u: string | null) => void }).__poPicked = (id, u) => {
+    const f = picking.get(id); picking.delete(id);
+    if (f) f(u); else if (u && u !== '!') (window as unknown as PoWin).__poOpenPaths?.([u]); // app vừa dựng lại trong lúc chọn tệp
+  };
+  picking.forEach((f) => f(null)); picking.clear(); // lần chọn trước chưa trả lời: bỏ, không để treo
+  const id = String(Date.now());
+  const u = await new Promise<string | null>((res) => { picking.set(id, res); b.pickFile!(id); });
+  return u === '!' ? undefined : u;
 }

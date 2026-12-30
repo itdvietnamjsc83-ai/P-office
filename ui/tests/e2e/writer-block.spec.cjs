@@ -73,6 +73,7 @@ with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as o:
   await page.waitForFunction(() => !document.querySelector('.doc-host:not([hidden]) .work-loading')); // đang mở tệp thì phím bị khóa
   const st = await page.$$eval(`${H} .body-ed [data-blk]`, (els) => els.map((e) => [e.textContent, e.dataset.blk, e.getAttribute('contenteditable')]));
   expect.deepEqual(st, [['Bảng Số liệu doanh thu quý.', 'An', 'false'], ['Kết luận của phòng.', 'Dũng', null]]);
+  await page.waitForTimeout(1200); // chờ mở tệp xong hẳn: ngay sau khi mở, phần mềm còn đặt lại con trỏ nên vùng chọn của kịch bản bị mất
   const before = await page.$eval(`${H} .body-ed`, (e) => e.textContent);
   // xóa lan: chọn từ đoạn 1 sang đoạn bị chặn rồi Delete
   await page.evaluate(() => {

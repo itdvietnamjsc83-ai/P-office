@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { AppWindow, ArrowDownUp, Columns2, Copy, FolderOpen, PanelsLeftRight, Rows2, X } from 'lucide-react';
 import { raw, rawA } from '../i18n/raw';
 import { tauri } from './desktop';
+import { keepSplitDir, savedSplitDir } from './split-dir';
 import type { DocApp, OpenDoc } from './DocTabs';
 import { SESSION_ID } from './recovery';
 import { APPS, sm, type Cmd } from './types';
@@ -17,12 +18,11 @@ import { Dialog, notify } from './ui';
 /** Trạng thái cho nút trên Ribbon của ba ứng dụng */
 /** Kiểu xếp: lr = trái và phải, tb = trên và dưới (nhớ lựa chọn lần trước) */
 export type SbsDir = 'lr' | 'tb';
-const DIR = 'poffice.sbs.dir';
-const savedDir = (): SbsDir => { try { return localStorage.getItem(DIR) === 'tb' ? 'tb' : 'lr'; } catch { return 'lr'; } };
-export type SbsApi = { on: boolean; sync: boolean; tip: string; /** mở bảng với mục Cùng tệp này chọn sẵn */ openSelf: () => void; dir: SbsDir; setDir: (d: SbsDir) => void; toggle: () => void; toggleSync: () => void; reset: () => void };
-export const SbsCtx = createContext<SbsApi>({ on: false, sync: true, tip: '', openSelf: () => undefined, dir: 'lr', setDir: () => undefined, toggle: () => undefined, toggleSync: () => undefined, reset: () => undefined });
+const savedDir = (): SbsDir => (savedSplitDir() === 'side' ? 'lr' : 'tb');
+export type SbsApi = { on: boolean; sync: boolean; tip: string; /** mở bảng với mục Cùng tệp này chọn sẵn */ openSelf: () => void; /** chia ngay tệp đang làm theo kiểu này, không qua bảng */ splitSelf: (d: SbsDir) => void; /** đang chia trong một tệp: Cuộn đồng bộ áp cho hai vùng đó */ self?: { sync: boolean; toggleSync: () => void } | null; dir: SbsDir; setDir: (d: SbsDir) => void; toggle: () => void; toggleSync: () => void; reset: () => void };
+export const SbsCtx = createContext<SbsApi>({ on: false, sync: true, tip: '', openSelf: () => undefined, splitSelf: () => undefined, dir: 'lr', setDir: () => undefined, toggle: () => undefined, toggleSync: () => undefined, reset: () => undefined });
 /** Chia trong cùng một tệp: từng ứng dụng đăng ký cách của mình, bảng Chia màn hình gọi */
-export type SelfSplit = { start: (dir: SbsDir, sync: boolean) => void; stop: () => void };
+export type SelfSplit = { start: (dir: SbsDir, sync?: boolean) => void; stop: () => void };
 const SELF = new Map<number, SelfSplit>();
 export function useSelfSplit(docId: number | undefined, s: SelfSplit) {
   const r = useRef(s); r.current = s;
@@ -36,7 +36,7 @@ export const sbsRibbon = (s: SbsApi): Cmd[][] => [
     { label: 'Chia dọc', icon: <Columns2 size={16} />, checked: s.dir === 'lr', onClick: () => s.setDir('lr') },
     { label: 'Chia ngang', icon: <Rows2 size={16} />, checked: s.dir === 'tb', onClick: () => s.setDir('tb') },
   ] })],
-  [sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: s.on && s.sync, disabled: !s.on, tip: 'Cuộn các tài liệu cùng lúc (chỉ dùng khi Xem song song)', onClick: s.toggleSync })],
+  [sm({ id: 'sbssync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: s.self ? s.self.sync : s.on && s.sync, disabled: !s.on && !s.self, tip: 'Cuộn các vùng đang xem cùng lúc. Bấm lần nữa để cuộn riêng', onClick: () => (s.self ?? s).toggleSync() })],
   [sm({ id: 'sbsreset', label: 'Đặt lại vị trí cửa sổ', icon: PanelsLeftRight, disabled: !s.on, tip: 'Chia đều các tài liệu đang xem song song', onClick: s.reset })],
 ];
 
@@ -134,7 +134,7 @@ export function useSideBySide(h: SbsHost) {
   const [group, setGroup] = useState<Group | null>(null);
   const [sync, setSync] = useState(true);
   const [dir, setDirSt] = useState<SbsDir>(savedDir);
-  const keepDir = (d: SbsDir) => { setDirSt(d); try { localStorage.setItem(DIR, d); } catch { /* bỏ qua */ } };
+  const keepDir = (d: SbsDir) => { setDirSt(d); keepSplitDir(d === 'lr' ? 'side' : 'stack'); };
   const gr = useRef(group); gr.current = group;
   const pr = useRef(pair); pr.current = pair;
   const quiet = useRef(0);
@@ -147,7 +147,7 @@ export function useSideBySide(h: SbsHost) {
   const startPair = (a: number, b: number, sync = true) => {
     const d = hr.current.docs, x = d.find((k) => k.id === a), y = d.find((k) => k.id === b); if (!x || !y) return;
     setRatio(50);
-    SELF.get(a)?.stop(); setPair({ l: a, r: b }); setSync(sync); hr.current.setActive(a);
+    SELF.get(a)?.stop(); SELF.get(b)?.stop(); setPair({ l: a, r: b }); setSync(sync); hr.current.setActive(a);
   };
   const startGroup = async (others: Member[], dir: SbsDir, sync: boolean) => {
     const area = await tileArea().catch(screenArea);
@@ -260,6 +260,7 @@ export function useSideBySide(h: SbsHost) {
     tip: on ? `Đang xem song song với ${names()} – bấm để tắt` : 'Chọn các tệp đang mở, kể cả ở cửa sổ khác, để xem cạnh nhau',
     toggle: () => (on ? exit() : setBoard('other')),
     openSelf: () => setBoard('self'),
+    splitSelf: (d) => { const me = hr.current.active; if (typeof me !== 'number') return; keepDir(d); setPair(null); SELF.get(me)?.start(d); },
     toggleSync: () => { const v = !sync; setSync(v); if (group) send({ t: 'sync', id: group.id, on: v }); },
     reset: () => { setRatio(50); retile(dir); },
     dir, setDir: (d) => { keepDir(d); if (d !== dir) { setRatio(50); retile(d); } },

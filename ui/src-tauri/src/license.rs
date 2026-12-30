@@ -200,7 +200,11 @@ fn device<R: Runtime>(app: &AppHandle<R>) -> String {
         .clone()
 }
 
-fn device_name() -> String {
+fn device_name<R: Runtime>(app: &AppHandle<R>) -> String {
+    // Android: tên hãng và đời máy do MainActivity ghi (keepDeviceId)
+    if cfg!(target_os = "android") {
+        return file(app, "device-name").and_then(|f| std::fs::read_to_string(f).ok()).map(|s| s.trim().to_owned()).unwrap_or_default();
+    }
     let n = std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok());
     #[cfg(target_os = "macos")]
     let n = n.or_else(|| {
@@ -247,7 +251,7 @@ fn status<R: Runtime>(app: &AppHandle<R>) -> Status {
         expires: p.as_ref().map_or(0, |p| p.exp),
         name: p.map(|p| p.name).unwrap_or_default(),
         device: if need { device(app) } else { String::new() },
-        device_name: if need { device_name() } else { String::new() },
+        device_name: if need { device_name(app) } else { String::new() },
         platform: std::env::consts::OS,
         url: URL.unwrap_or_default(),
         token: st.token,

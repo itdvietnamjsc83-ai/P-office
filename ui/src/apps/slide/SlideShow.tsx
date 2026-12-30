@@ -377,7 +377,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
         </div>
       )}
       {paused && !audience && cur.s.transition.after != null && setup.useTimings && <div className="show-paused">Đã dừng tự chuyển trang · S để tiếp tục</div>}
-      {hint && !presenter && !ended && !audience && <div className="show-hint">← → chuyển · G lưới trang · Ctrl+P bút · Ctrl+L laser · B/W màn hình · S dừng tự chuyển · số + Enter · Esc thoát</div>}
+      {hint && !presenter && !ended && !audience && <div className="show-hint">{document.documentElement.dataset.ff !== 'desktop' && document.documentElement.dataset.ff ? 'Vuốt trái, phải để chuyển trang · chạm để sang bước tiếp' : '← → chuyển · G lưới trang · Ctrl+P bút · Ctrl+L laser · B/W màn hình · S dừng tự chuyển · số + Enter · Esc thoát'}</div>}
     </div>
   );
 }

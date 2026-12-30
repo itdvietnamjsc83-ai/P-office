@@ -18,7 +18,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   expect.equal(await page.evaluate(() => localStorage.getItem('poffice.lang')), 'en', 'nhớ lựa chọn');
   await page.evaluate(() => localStorage.removeItem('poffice.lang'));
 
-  for (const [ff, w, h] of [['desktop', 1500, 900], ['desktop', 1100, 760]]) { // điện thoại, màn trong canh ở nhánh di động
+  for (const [ff, w, h] of [['desktop', 1500, 900], ['phone', 384, 832], ['tablet', 816, 906]]) {
     const cx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: ff !== 'desktop' }), p = await cx.newPage(), errs = [];
     p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript((m) => { localStorage.setItem('poffice.lang', 'en'); if (m) window.__poMobile = true; }, ff !== 'desktop');
     for (const app of ['writer', 'sheet', 'slide']) {

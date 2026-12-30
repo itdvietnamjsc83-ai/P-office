@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { FileText, Sheet as SheetIcon, Presentation, FolderOpen, Moon, Sun, Search, Pin, PinOff, X } from 'lucide-react';
 import type { AppId } from '../shell/types';
 import { APPS } from '../shell/types';
-import { loadRecent, saveRecent, SAMPLES, type Recent } from '../shell/recent';
+import { loadRecent, saveRecent, SAMPLES, type Recent, placeOf } from '../shell/recent';
 import { openFiles, OPEN_TYPES, type OpenedFile } from '../shell/files';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { notify } from '../shell/ui';
@@ -46,7 +46,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
     setMenu({ x: e.clientX, y: e.clientY, items: [
       { label: 'Mở', onClick: () => (p.openRecent ? p.openRecent(r) : p.open(r.app, r.name)) },
       { label: r.pinned ? 'Bỏ ghim' : 'Ghim vào danh sách', onClick: () => togglePin(r.name) },
-      { label: 'Sao chép đường dẫn', onClick: () => { navigator.clipboard?.writeText(r.path + '\\' + r.name).catch(() => undefined); notify('Đã sao chép đường dẫn'); } },
+      ...(/^content:/i.test(r.path) ? [] : [{ label: 'Sao chép đường dẫn', onClick: () => { navigator.clipboard?.writeText(r.path + '\\' + r.name).catch(() => undefined); notify('Đã sao chép đường dẫn'); } }]),
       { sep: true },
       { label: 'Xóa khỏi danh sách', onClick: () => remove(r.name) },
       { label: 'Xóa toàn bộ mục chưa ghim', onClick: clearAll },
@@ -124,7 +124,7 @@ export default function Center(p: { open: (a: Exclude<AppId, 'center'>, name?: s
                 return (
                   <tr key={r.name} onClick={() => (p.openRecent ? p.openRecent(r) : p.open(r.app, r.name))} onContextMenu={(e) => ctx(e, r)}>
                     <td><I size={16} color={APPS[r.app].accent} /> {raw(r.name)} {r.pinned && <Pin size={12} className="muted" />}</td>
-                    <td className="muted">{/[\\/]/.test(r.path) ? raw(r.path) : r.path}</td>
+                    <td className="muted">{placeOf(r.path)}</td>
                     <td className="muted">{r.when}</td>
                     <td className="recent-act">
                       <button className="icon-btn" title={r.pinned ? 'Bỏ ghim' : 'Ghim'} onClick={(e) => { e.stopPropagation(); togglePin(r.name); }}>{r.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>

@@ -12,14 +12,17 @@ import Writer from './apps/Writer';
 import Sheet from './apps/Sheet';
 import Slide from './apps/Slide';
 import { ChoiceHost, ToastHost, askChoice } from './shell/ui';
+import { useFormFactor } from './shell/formfactor';
+import { FieldMenu } from './shell/FieldMenu';
 import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
-import { ActiveDocCtx, OpenCtx, ScopeCtx, ShownDocCtx, getWinMode } from './shell/docs';
+import { ActiveDocCtx, OpenedDocCtx, OpenCtx, ScopeCtx, ShownDocCtx, getWinMode } from './shell/docs';
 import { scopeOf } from './shell/scope-css';
+import { twinHolds, twinStay } from './shell/twin';
 import { SbsCtx, SbsFrame, useSideBySide } from './shell/side-by-side';
 import { fromDropped, noteDisk, openFile, openFiles, openPath, OPEN_TYPES, type OpenedFile } from './shell/files';
-import { askConfirm, closeWindow, isDesktop, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
+import { askConfirm, baseName, closeWindow, isDesktop, isMobileApp, onCloseRequested, onFileDrop, openAppWindow, sendShortcut, setMenuHandler, setOpenPathsHandler, setWindowTitle, takePendingFiles, toggleFullscreen, stepUiScale } from './shell/desktop';
 import { appOfName, isSampleName, type Recent } from './shell/recent';
 import { notify } from './shell/ui';
 import { APPS } from './shell/types';
@@ -50,9 +53,9 @@ function fromHash(): { docs: OpenDoc[]; active: number | 'center'; handoff?: { t
 const urlFor = (d: OpenDoc) => `${location.pathname}${location.search}#${d.app}:${encodeURIComponent(d.name)}`;
 
 export default function App() {
+  // kiểu màn hình (điện thoại / máy tính bảng, màn ngoài / màn trong máy gập) – đặt html[data-ff] cho cả Center
+  useFormFactor();
   const [init] = useState(fromHash);
-  // ngăn Chia đôi / Xem song song của Writer: chỉ hiện tài liệu (không thanh tab tệp, không thanh tiêu đề)
-  const [paneFrame] = useState(() => /[;&]pane=1/.test(location.hash));
   const [docs, setDocs] = useState<OpenDoc[]>(init.docs);
   const [active, setActive] = useState<number | 'center'>(init.active);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return (localStorage.getItem('po-theme') as 'light' | 'dark') || 'light'; } catch { return 'light'; } });
@@ -63,7 +66,7 @@ export default function App() {
   }, [theme]);
   const cur = docs.find((d) => d.id === active);
   useEffect(() => {
-    if (!paneFrame) location.hash = cur ? cur.app : 'center';
+    location.hash = cur ? cur.app : 'center';
     setWindowTitle(cur ? `${cur.name} – ${APPS[cur.app].name}` : 'P.Office Center');
   }, [cur]);
 
@@ -76,7 +79,7 @@ export default function App() {
   const openDoc = (app: DocApp, name?: string, file?: OpenedFile, template?: string) => {
     const existing = name && !file && docs.find((d) => d.app === app && d.name === name);
     // tệp trên đĩa khi đã có tài liệu đang mở và chọn "Mỗi tệp một cửa sổ": mở cửa sổ riêng như Word (không đè lên cửa sổ đang soạn)
-    if (file?.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame) {
+    if (file?.path && getWinMode() === 'windows' && docs.length > 0) {
       const same = docs.find((d) => d.file?.path === file.path); if (same) { setActive(same.id); return; }
       openAppWindow(`${location.pathname}${location.search}#${app}:${encodeURIComponent(file.name)};p=${encodeURIComponent(file.path)}`, `${file.name} – ${APPS[app].name}`);
       return;
@@ -95,9 +98,10 @@ export default function App() {
     if (Array.isArray(f)) { for (const x of f) await openExternal(x); return; } // lần lượt: tệp có mật khẩu thì hỏi xong mới tới tệp sau
     const app = appOfName(f.name);
     if (!app) { notify(`Chưa hỗ trợ định dạng của ${f.name}`); return; }
+    if (isMobileApp()) { notify(`Đang mở ${f.name}…`); await new Promise((r) => setTimeout(r, 60)); } // tệp lớn trên điện thoại mất vài giây: báo ngay, kẻo tưởng bị treo
     // tệp có mật khẩu (mở, sửa, khuyên chỉ đọc): hỏi TRƯỚC khi mở tab – bấm Hủy thì không mở gì, như Office
     // (chế độ mỗi tệp một cửa sổ: cửa sổ mới tự đọc tệp và hỏi)
-    if (!f.unlocked && !(f.path && getWinMode() === 'windows' && docs.length > 0 && !paneFrame)) {
+    if (!f.unlocked && !(f.path && getWinMode() === 'windows' && docs.length > 0)) {
       try {
         const r = await unlockFile(f, app);
         if (!r) return;
@@ -112,8 +116,8 @@ export default function App() {
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }
     if (r.path === 'Tài liệu mẫu') { openDoc(r.app, r.name); return; }
-    if (isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) {
-      try { openExternal(await openPath(r.path)); return; } catch { notify(`Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
+    if ((isDesktop() && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(r.path)) || (isMobileApp() && /^(content:|file:|\/)/.test(r.path))) {
+      try { openExternal(await openPath(r.path)); return; } catch { notify(isMobileApp() ? `Android không còn cho P.Office đọc ${r.name} (tệp đã dời, đã xóa hoặc do ứng dụng khác gửi). Chọn lại tệp.` : `Không tìm thấy ${r.path} – tệp có thể đã bị đổi tên hoặc xóa. Chọn lại tệp.`); }
     } else
     notify(`Chọn lại tệp ${r.name} trong hộp thoại mở (trình duyệt không lưu đường dẫn tệp).`);
     const f = await openFile(OPEN_TYPES); if (f) openExternal(f);
@@ -132,8 +136,9 @@ export default function App() {
   /** Mở các tệp theo đường dẫn (bản cài đặt): kéo thả, bấm đúp tệp trong Finder/Explorer */
   const openPaths = async (paths: string[]) => {
     for (const p of paths) {
-      if (!appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
-      try { await openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${p}: ${String(e)}`); }
+      // Android: content://… có khi không có đuôi tệp – nhận loại theo nội dung khi đọc (docName)
+      if (!/^content:/.test(p) && !appOfName(p)) { notify(`Chưa hỗ trợ định dạng của ${p}`); continue; }
+      try { await openExternal(await openPath(p)); } catch (e) { notify(`Không mở được ${isMobileApp() ? baseName(p) : p}: ${(e as Error)?.message ?? String(e)}`); }
     }
   };
   // vỏ ứng dụng máy tính: menu, tệp do hệ điều hành gửi tới, hỏi khi đóng cửa sổ
@@ -178,13 +183,16 @@ export default function App() {
   };
   /** Hỏi trước khi đóng các tệp chưa lưu (như Word): Lưu / Không lưu / Hủy. Trả về true nếu được phép đóng. */
   const confirmClose = async (ids: number[]) => {
-    const dirty = docsRef.current.filter((d) => ids.includes(d.id) && d.dirty);
+    const dirty: OpenDoc[] = [];
+    // cửa sổ khác còn mở cùng tài liệu này (Xem › Cửa sổ mới) thì phần chưa lưu vẫn còn ở đó, không hỏi
+    for (const d of docsRef.current.filter((d) => ids.includes(d.id) && d.dirty)) if (!(await twinHolds(d.id))) dirty.push(d);
     if (!dirty.length) return true;
     const one = dirty.length === 1;
     // chế độ xem (vd. mở bản phục hồi): không lưu được, chỉ hỏi có đóng hay không
     if (viewOnly()) {
       const r = await askChoice('Có thay đổi chưa lưu. Cần mã kích hoạt để lưu.', [{ id: 'key', label: 'Nhập mã kích hoạt', primary: true }, { id: 'discard', label: 'Đóng, không lưu' }, { id: 'cancel', label: 'Hủy' }], 'Đóng tệp');
       if (r === 'key') openActivation();
+      if (r !== 'discard') twinStay(ids);
       return r === 'discard';
     }
     const ans = await askChoice(
@@ -192,9 +200,9 @@ export default function App() {
       [{ id: 'save', label: one ? 'Lưu' : 'Lưu tất cả', primary: true }, { id: 'discard', label: 'Không lưu' }, { id: 'cancel', label: 'Hủy' }],
       'Đóng tệp',
     );
-    if (ans === 'cancel') return false;
+    if (ans === 'cancel') { twinStay(ids); return false; }
     if (ans === 'discard') return true;
-    for (const d of dirty) if (!(await saveDoc(d.id))) { notify(`“${d.name}” chưa được lưu – chưa đóng.`); return false; }
+    for (const d of dirty) if (!(await saveDoc(d.id))) { notify(`“${d.name}” chưa được lưu – chưa đóng.`); twinStay(ids); return false; }
     return true;
   };
   const confirmRef = useRef(confirmClose);
@@ -321,7 +329,7 @@ export default function App() {
   }, [active]);
   /* Xem song song: tab trong cửa sổ này hoặc các cửa sổ khác */
   const sbs = useSideBySide({
-    docs, active, setActive, off: paneFrame, take: (t) => takeDocId(t),
+    docs, active, setActive, take: (t) => takeDocId(t),
     pack: async (id) => { const d = docsRef.current.find((x) => x.id === id); return d ? packDoc(d) : null; },
     drop: (id) => { const left = docsRef.current.some((x) => x.id !== id); dropDoc(id); if (!left) closeWindow(); },
     openOther: async () => {
@@ -346,16 +354,17 @@ export default function App() {
   return (
     <OpenCtx.Provider value={openApi}>
     <SbsCtx.Provider value={sbs.api}>
-    <div className={'frame' + (paneFrame ? ' pane-frame' : '') + (pair ? ' sbs-on ' + sbs.api.dir : '')} style={pair ? { '--sbs-p': sbs.ratio / 100 } as React.CSSProperties : undefined}>
-      {!paneFrame && <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} moveOut={moveOut} takeDoc={takeDoc} />}
+    <div className={'frame' + (pair ? ' sbs-on ' + sbs.api.dir : '')} style={pair ? { '--sbs-p': sbs.ratio / 100 } as React.CSSProperties : undefined}>
+      <DocTabs docs={docs} active={active} setActive={setActive} openDoc={openDoc} openAny={() => void openAny()} closeDoc={closeDoc} closeOthers={closeOthers} closeAll={closeAll} detach={detach} reorder={reorder} moveOut={moveOut} takeDoc={takeDoc} />
       {host('center', <Center open={openDoc} openExternal={openExternal} openRecent={(r) => void openRecent(r)} theme={theme} setTheme={setTheme} />)}
       {docs.map((d) => {
         const props = { ...common, fileName: d.name, initialFile: d.file, onFileName: (n: string) => renameDoc(d.id, n), onDirty: (v: boolean) => setDirty(d.id, v), openExternal, newDoc: (t?: string) => openDoc(d.app, undefined, undefined, t), template: d.template, docId: d.id, sample: !!d.sample, startDirty: d.startDirty };
-        return host(d.id, d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />);
+        return host(d.id, <OpenedDocCtx.Provider value={!!d.file}>{d.app === 'writer' ? <Writer {...props} /> : d.app === 'sheet' ? <Sheet {...props} /> : <Slide {...props} />}</OpenedDocCtx.Provider>);
       })}
       {pair && <SbsFrame pair={pair} dir={sbs.api.dir} active={active} docs={docs} sync={sbs.api.sync} setRatio={sbs.setRatio} onSync={sbs.api.toggleSync} onClose={sbs.endPair} setActive={setActive} />}
       {sbs.dialog}
       <ToastHost />
+      <FieldMenu />
       <ChoiceHost />
       <PasswordHost />
       <AboutHost />

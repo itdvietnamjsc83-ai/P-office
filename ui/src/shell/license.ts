@@ -6,7 +6,7 @@
    thì không đòi giấy phép.
    ===================================================================== */
 import { useSyncExternalStore } from 'react';
-import { tauri } from './desktop';
+import { androidBridge, tauri } from './desktop';
 import type { MenuItem } from './Menu';
 import type { Cmd, GroupItem, Tab } from './types';
 import { notify } from './ui';
@@ -63,7 +63,7 @@ const tell = () => channel?.postMessage('changed');
 
 /** Kích hoạt bằng mã; lỗi → ném Error có câu báo tiếng Việt */
 export async function activate(code: string): Promise<{ devices: number; maxDevices: number }> {
-  const r = await ask('/api/activate', { code, device: cur.device, deviceName: cur.deviceName, platform: cur.platform, version: __APP_VERSION__ });
+  const r = await ask('/api/activate', { code, device: cur.device, deviceName: cur.deviceName || androidBridge()?.deviceName?.() || '', platform: cur.platform, version: __APP_VERSION__ });
   try { await invoke('license_install', { token: r.token }); } catch (e) { throw new Error(typeof e === 'string' ? e : 'Không cất được giấy phép.'); }
   setReason(''); tell();
   return { devices: r.devices, maxDevices: r.maxDevices };

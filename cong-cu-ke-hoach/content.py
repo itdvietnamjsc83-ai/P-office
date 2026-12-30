@@ -6,7 +6,7 @@ P('P.OFFICE – PERSONAL OFFICE',jc='center',b=True,color='3C81B5',sz=56)
 P('Bộ phần mềm văn phòng thương hiệu cá nhân',jc='center',color='475569',sz=28)
 IMG('rId9','personal_office_architecture.png',3188880)
 CAP('Hình 1. Kiến trúc tổng thể định hướng')
-P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.18 (cập nhật 17/12/2026)',jc='center',i=True)
+P('Tài liệu kế hoạch và phạm vi chức năng – phiên bản dự thảo 3.30 (cập nhật 29/12/2026)',jc='center',i=True)
 P('Bổ sung các chức năng văn phòng thông dụng tương đương Microsoft Office và bố cục lại giao diện theo mô hình Ribbon',jc='center',i=True,color='64748B',sz=20)
 PB()
 
@@ -28,6 +28,18 @@ BL([
  'Dự thảo 2.6: viền trang và khung mẫu đa dạng (đậm ngoài mảnh trong, họa tiết góc, khung dựng sẵn), đổi chữ hoa/thường đủ chiều, bố cục trang đầy đủ, tab Xem lại duyệt và chấp nhận/từ chối từng thay đổi, tab Xem hiện ranh giới văn bản và đường lưới dòng, thao tác bảng bằng chuột, ngắt trang và section như Word, tab Thiết kế đầy đủ (Mục 4.16–4.23); Sheet cố định ngăn tại hàng/cột/ô và các chức năng Excel thông dụng (Mục 5.11–5.12).',
  'Dự thảo 2.7: Xem trước khi in toàn màn hình kèm tab Xem lại và Xem; tab Chèn đầy đủ (trang bìa mẫu, biểu đồ, sơ đồ, biểu tượng, hình dạng); nhóm Sắp xếp đối tượng; hộp thoại Phông chữ, Đoạn văn, Thiết lập trang chi tiết; đánh số và đánh số đề mục đơn giản; mục lục tự cập nhật do người dùng tự chỉnh mẫu; nguyên tắc mở tệp Word ở chế độ tương thích (Mục 4.24–4.31).',
  'Dự thảo 2.8: rà soát danh sách tính năng Microsoft Excel theo tài liệu người dùng gửi, phân loại Làm trong 1.0 / Để sau / Bỏ qua (Mục 5.13); đưa nhóm hàm tài chính, Name Box đặt tên, Căn giữa qua vùng chọn, Co cho vừa ô, định dạng số tùy chỉnh, Đi tới đặc biệt, Dán đặc biệt có chuyển vị, Bảng (Ctrl+T) có hàng tổng, nhóm hàng/cột lên P1; Power Query, Macro/VBA, Add-in, OneDrive/SharePoint không làm.',
+ 'Dự thảo 3.30: chế độ tập trung trên máy cảm ứng chỉ để đọc, màn hình chỉ có trang và nút Thoát, phóng to thu nhỏ bằng hai ngón; thay cách hai nút của dự thảo 3.29 (Mục 7.10, yêu cầu 29/12/2026).',
+ 'Dự thảo 3.29: chế độ tập trung trên máy cảm ứng thu hàng thẻ tệp và thanh trạng thái thành hai nút, vùng giờ và pin của Android trong suốt để văn bản hiện hết màn hình (Mục 7.10, yêu cầu 29/12/2026).',
+ 'Dự thảo 3.28: cấp phép dùng thử bằng mã kích hoạt trực tuyến (Mục 7.12, yêu cầu 27/12/2026) – có giấy phép mới sửa và lưu được tệp; chưa có giấy phép vẫn mở, đọc, in được. Áp dụng cho bản Windows, macOS, Linux và Android.',
+ 'Dự thảo 3.27: bản di động có nút khóa bàn phím nổi ở góc dưới bên phải trang; mở tệp có sẵn thì bàn phím khóa sẵn để xem, chạm nút mới gõ (Mục 7.10, duyệt 27/12/2026). Gói phát hành của cả hai bản làm rối mã giao diện để chống dịch ngược: đổi tên biến, mã hóa câu chữ, không xáo trộn luồng chạy để giữ tốc độ.',
+ 'Dự thảo 3.26: bản di động bỏ thanh màu phía trên, dời các nút lên hàng thẻ tệp; cỡ trang và cỡ giao diện thành hai nút ở thanh dưới (Mục 7.10, duyệt 26/12/2026).',
+ 'Dự thảo 3.25: thao tác kéo bằng ngón tay trong cả ba ứng dụng bản di động (Mục 7.10, yêu cầu 26/12/2026) – kéo biểu đồ, ảnh, hình, bảng, hộp thoại; đổi rộng cột, cao hàng; vuốt chuyển trang khi trình chiếu; Cắt, Dán theo chữ đang chọn.',
+ 'Dự thảo 3.24: bôi đen nhiều ô bằng ngón tay trong Sheet bản di động (Mục 7.10, yêu cầu 26/12/2026) – hai chấm tròn ở góc vùng chọn, tự cuộn ở mép lưới, chọn nhiều cột/hàng và vùng trong công thức.',
+ 'Dự thảo 3.23: mật khẩu bảo vệ tệp như Office (Mục 7.11, yêu cầu 19/12/2026) – mở được tệp Word/Excel/PowerPoint có mật khẩu (hộp hỏi mật khẩu khi mở; mã hóa Agile của Office 2010 trở đi, Standard của Office 2007, RC4 của tệp .doc/.xls/.ppt 97–2003); đặt và gỡ mật khẩu mở tệp ở Tệp › Thông tin › Bảo vệ tài liệu › Mã hóa bằng mật khẩu và ở Lưu thành › Tùy chọn chung (mật khẩu mở, mật khẩu sửa, khuyên mở chỉ đọc); tệp có mật khẩu sửa mở ở chế độ Chỉ đọc khi không nhập mật khẩu.',
+ 'Dự thảo 3.22: thẻ ngữ cảnh Danh sách dùng chung bản máy tính và bản di động (Mục 7.10, góp ý 19/12/2026, người dùng đã duyệt bản thiết kế) – đặt con trỏ vào danh sách thì hiện thẻ Danh sách: kiểu dấu và kiểu số bày sẵn, Lên cấp/Xuống cấp, Đánh số lại từ 1/Tiếp tục/Bắt đầu từ, thụt lề bằng nút − / + (bước 0,25 cm), Bỏ danh sách; tay nắm ⋮⋮ trước dấu đầu dòng kéo ngang để đổi cấp bằng chuột hoặc ngón tay. Bản di động: chạm đúp bôi đen kèm hai tay cầm đầu/cuối, chạm giữ mở lệnh đúng chỗ chạm, khóa phóng cả giao diện.',
+ 'Dự thảo 3.21: bản di động khi cắm màn hình ngoài (Samsung DeX, chế độ máy tính của Android qua Type-C) dùng nguyên giao diện bản Windows/Mac – Ribbon đầy đủ, thanh trạng thái, thu phóng, cỡ giao diện, ngăn bên như bản máy tính; rút màn hình ngoài tự về giao diện cảm ứng, tài liệu giữ nguyên (Mục 7.10). Cùng một tệp hiển thị giống hệt nhau ở bản máy tính và bản di động (cùng chia trang, ngắt dòng) như Word.',
+ 'Dự thảo 3.20: thiết kế lại giao diện màn trong máy gập và máy tính bảng (Mục 7.10, góp ý bản APK 1.0.5 ngày 18/12/2026, người dùng đã duyệt bản thiết kế) – không bê Ribbon máy tính vào: thanh tiêu đề gọn, một hàng thẻ và MỘT hàng lệnh lớn cho mỗi thẻ kèm nút Thêm mở đủ lệnh; nút thu phóng nổi chỉ phóng nội dung (có nhãn Tài liệu/Trang tính/Trang chiếu), chụm hai ngón cũng chỉ phóng nội dung; cỡ giao diện chỉnh bằng nút A−/A+ riêng; Sheet hàng ô lớn dễ chạm; Slide dải hình thu nhỏ dọc; gập nửa máy thì nửa dưới là bảng lệnh; bản di động nhận đủ các sửa của bản máy tính sau 1.0.5.',
+ 'Dự thảo 3.19: bản P.Office cho thiết bị di động (Mục 7.10) theo yêu cầu 17/12/2026 – người dùng chốt làm cả Android và iOS, Android chạy thử trước; dùng chung lõi với bản máy tính qua Tauri 2 mobile; giao diện cảm ứng theo cách vận hành của Office trên điện thoại và máy tính bảng, chạy trên điện thoại dạng thanh, máy tính bảng và máy gập Galaxy Z Fold 6/7/8, iPhone Duo (màn ngoài bố cục điện thoại, màn trong bố cục máy tính bảng, gập/mở không mất trạng thái); đợt đầu mở, xem, sửa vừa phải, lưu, chia sẻ, xuất PDF.',
  'Dự thảo 3.18: làm W29 trang ngang xen trang dọc theo section như Word (hiện, chia trang, in, lưu đúng khổ từng section; Lề/Hướng/Khổ giấy theo section chứa con trỏ; Từ điểm này trở đi) và W30 theo góp ý 16:03 17/12/2026 – Thiết lập trang › Áp dụng cho thêm lựa chọn riêng Mọi trang dọc / Mọi trang ngang (Mục 7.9).',
  'Dự thảo 3.17: kết quả chạy thử trên tài liệu lớn trước khi dựng bản 1.0.4 (Mục 7.9) – Writer tài liệu 293 trang đủ ngữ cảnh (W28), Sheet sổ 5.000 giao dịch đủ ngữ cảnh (S31), các lỗi tìm ra đã sửa; dựng bản chạy thử 1.0.4; kế hoạch trang ngang xen trang dọc theo section như Word (W29).',
  'Dự thảo 3.16: tiếp góp ý chạy thử bản 1.0.3 (Mục 7.9) – đã làm hình vẽ của Word (W13); giữ đúng phông của tệp gốc theo phông chủ đề và ngôn ngữ (W25); đổi phông, cỡ chữ, đậm/nghiêng cả tài liệu dài tức thì (W26); bảng dài nhiều trang ngắt hàng theo dòng, lặp hàng tiêu đề khi bật Lặp lại hàng tiêu đề như Word (W24); kéo cạnh, đường kẻ cột/hàng của bảng tràn ra ngoài lề và kéo cột trên thước như Word (W27); xem nhiều trang cạnh nhau khi thu nhỏ hoặc màn hình rộng, vẫn soạn thảo được (W18).',
@@ -1017,6 +1029,143 @@ BL([
  'Kiểm thử: kịch bản e2e writer-orient-sections 10 bước – mở tệp dọc/ngang/dọc đối chiếu LibreOffice (7 trang: 2 dọc, 3 ngang, 2 dọc, dòng đầu từng trang trùng), thước trang ngang, in PDF đúng khổ từng trang, gõ và Hoàn tác, lưu (LibreOffice mở ra đúng 7 trang), Mọi trang dọc, Mọi trang ngang, Hướng của một section và Hoàn tác, Từ điểm này trở đi, mở lại tệp đã lưu. Còn lệch nhỏ: hàng bảng cao hơn LibreOffice khoảng 2 pt vì P.Office tính cỡ dấu đoạn ở dòng cuối ô như Word.',
 ])
 
+H2('7.10. Bản di động Android và iOS (dự thảo 3.19)')
+P('Yêu cầu 17/12/2026: phát triển thêm bản P.Office trên thiết bị di động. Người dùng chốt (thẻ quyết định 13:43 UTC): làm cả Android và iOS từ cùng một mã, Android dựng chạy thử trước (gói .apk tải từ GitHub cài thẳng), iOS phát hành qua TestFlight khi có tài khoản Apple Developer. Phạm vi đợt đầu tạm theo đề xuất: mở, xem và sửa ở mức vừa phải như Office di động; người dùng có thể thêm, bớt.')
+P('Kiến trúc: dùng lại nguyên lõi của bản máy tính (đọc/ghi DOCX/XLSX/PPTX, bộ tính công thức, chia trang, chính tả, biểu đồ) và vỏ Tauri 2.13 – Tauri 2 dựng được Android (Kotlin + WebView hệ thống) và iOS (Swift + WKWebView). Mã riêng của máy tính (in qua NSPrintOperation/WebView2/WebKitGTK, danh sách phông, xcap, nhiều cửa sổ) được tách theo cfg(desktop); bản di động có lớp shell/mobile.ts riêng.')
+T(['Hạng mục','Cách làm trên di động (theo Office cho Android/iOS)','Đợt'],[
+ ['Bố cục điện thoại (máy dạng thanh và màn ngoài máy gập, yêu cầu 20:44 17/12/2026)','Áp dụng cho điện thoại dạng thanh thông thường (iPhone, Galaxy S/A…, dọc và ngang) và màn ngoài máy gập. Thanh tiêu đề gọn (Quay lại, tên tệp, Hoàn tác, Lưu/Chia sẻ, Thêm); chế độ Xem mặc định, nút bút chì để sửa; thanh lệnh dưới đáy (biểu tượng A định dạng, danh sách chèn) mở ra bảng lệnh trượt lên theo tab Trang đầu, Chèn, Bố cục… thay cho Ribbon','Đợt đầu'],
+ ['Máy gập (yêu cầu 20:44 17/12/2026)','Giao diện theo Galaxy Z Fold 6, 7, 8 và iPhone Duo (iPhone gập): màn hình ngoài dùng bố cục điện thoại; mở máy ra màn hình trong (7,6–8 inch, gần vuông) tự chuyển sang bố cục máy tính bảng – Ribbon gọn, ngăn bên, Slide có ngăn hình thu nhỏ dọc, Writer thêm ngăn Dẫn hướng; gập/mở giữa chừng giữ nguyên tệp, con trỏ, vùng chọn, vị trí cuộn và trạng thái chưa lưu (không tải lại trang); tư thế gập nửa (Flex Mode) thì nửa trên là tài liệu, nửa dưới là thanh lệnh/bàn phím, Slide trình chiếu nửa trên; nội dung tránh đường bản lề','Đợt đầu'],
+ ['Bố cục máy tính bảng','Ribbon thu gọn một hàng biểu tượng lớn (≥ 44 pt), menu thả xuống; ngăn bên đóng mở được','Đợt đầu'],
+ ['Cảm ứng','Chạm để đặt con trỏ, chạm đúp chọn từ, tay cầm kéo vùng chọn; chạm giữ = menu ngữ cảnh (Cắt, Sao chép, Dán, Xóa, Định dạng…); chụm hai ngón thu phóng; kéo hai ngón cuộn','Đợt đầu'],
+ ['Bàn phím ảo','Vùng soạn thảo tự cuộn để con trỏ không bị bàn phím che; Sheet có thanh công thức nổi trên bàn phím, phím Enter/Tab sang ô kế','Đợt đầu'],
+ ['Tệp','Mở/lưu qua trình chọn tệp của hệ điều hành (Tệp/iCloud Drive, Storage Access Framework, Google Drive); Mở bằng P.Office từ ứng dụng khác; Chia sẻ tệp hoặc PDF; danh sách Gần đây và tự lưu, phục hồi như bản máy tính','Đợt đầu'],
+ ['Writer','Đọc chế độ Xem trên thiết bị di động (dàn lại chữ theo bề rộng màn hình) và Bố cục in; sửa chữ, phông, cỡ, đậm/nghiêng/gạch chân, màu, căn lề, danh sách, kiểu đề mục; chèn ảnh, bảng; tìm/thay thế; nhận xét','Đợt đầu'],
+ ['Sheet','Chạm chọn ô, kéo tay cầm chọn vùng; nhập số, chữ, công thức (bàn phím công thức, gợi ý hàm); định dạng số, ô; sắp xếp, lọc; cố định ngăn; chèn/xóa hàng cột; biểu đồ xem được','Đợt đầu'],
+ ['Slide','Ngăn hình thu nhỏ ngang (điện thoại) hoặc dọc (máy tính bảng); sửa chữ trong hộp, di chuyển/co giãn hình bằng tay cầm; thêm, nhân bản, xóa, sắp xếp trang chiếu; trình chiếu toàn màn hình, vuốt chuyển trang','Đợt đầu'],
+ ['In, PDF','Xuất PDF rồi Chia sẻ; In qua hộp in của hệ điều hành (UIPrintInteractionController, Android PrintManager)','Đợt đầu'],
+ ['Để đợt sau','Các hộp thoại nâng cao (PivotTable, Trộn thư, Slide Master, Định dạng có điều kiện đầy đủ, So sánh tài liệu…) hiện ở dạng xem được, giữ nguyên khi lưu; bản máy tính bảng mở dần đủ Ribbon','P2'],
+],[2000,6292,1500])
+P('Kích thước màn hình máy gập tham chiếu (theo nhà sản xuất, tra 17/12/2026): Galaxy Z Fold8 – ngoài 5,5 inch tỷ lệ 10:16, trong 7,6 inch tỷ lệ 4:3; Galaxy Z Fold7 – ngoài 6,5 inch dài hẹp, trong 8,0 inch; Galaxy Z Fold6 – ngoài 6,3 inch hẹp, trong 7,6 inch; iPhone Duo (iPhone gập, bán từ 23/10/2026) – ngoài 5,4 inch 1398×2034, trong 7,6 inch 1878×2670 ngang hơn dọc. Giao diện không viết riêng cho từng máy mà chia theo bề rộng cửa sổ như hướng dẫn Android/iOS: hẹp dưới 600 điểm (màn ngoài, điện thoại) dùng bố cục điện thoại; vừa 600–840 và rộng từ 840 điểm (màn trong, máy tính bảng, xoay ngang) dùng bố cục máy tính bảng; nhờ vậy đời máy gập sau vẫn đúng. Android khai báo tự xử lý đổi kích thước (configChanges) để gập/mở không khởi động lại ứng dụng; tư thế gập nửa và vị trí bản lề lấy từ Jetpack WindowManager (Android) và API đoạn khung nhìn của WebView khi có.')
+P('Phát hành: thêm vào release.yml job Android (ubuntu, Android SDK/NDK, ký bằng khóa riêng lưu ở GitHub Secrets, ra .apk và .aab) và job iOS (macOS, cần chứng chỉ Apple Developer; khi chưa có tài khoản chỉ kiểm tra biên dịch). Vẫn chỉ dựng gói khi người dùng báo “build”; số bản di động đi cùng số bản máy tính (1.0.6 trở đi).')
+P('Kiểm thử: chạy toàn bộ Vitest và Playwright như bản máy tính, thêm kịch bản e2e khung nhìn điện thoại (390×844, chạm) và máy tính bảng (820×1180) cho ba ứng dụng: mở tệp mẫu, sửa, lưu, mở lại đối chiếu; khung nhìn điện thoại dạng thanh (iPhone 390×844, Android 412×915, dọc và ngang); khung nhìn máy gập – màn ngoài Fold6/Fold7/Fold8/iPhone Duo, màn trong dọc và ngang, đổi kích thước giữa chừng (gập ↔ mở) giữ nguyên nội dung và con trỏ, gập nửa; chạy thử .apk trên trình giả lập Android trước khi giao.')
+P('Thứ tự làm: (1) kế hoạch dự thảo 3.19; (2) thêm Android/iOS vào vỏ Tauri, tách mã máy tính, dựng thử Android; (3) giao diện cảm ứng điện thoại và máy tính bảng cho Center, Writer, Sheet, Slide; (4) kiểm thử; (5) job phát hành, chờ người dùng báo “build”.')
+P('Thiết kế lại giao diện màn trong (dự thảo 3.20)',b=True)
+P('Góp ý bản APK 1.0.5 (18/12/2026 05:26): màn trong máy gập và máy tính bảng đang hiện nguyên giao diện máy tính nên chữ, nút nhỏ và nhiều lệnh không hiện đủ; các sửa của bản máy tính hôm trước (đường chia trang, thu phóng chỉ nội dung) chưa có ở bản di động; chụm hai ngón đang phóng cả giao diện app. Người dùng duyệt bản thiết kế mới lúc 05:39 18/12/2026.')
+T(['Thành phần','Thiết kế màn trong (bề rộng từ 600 điểm)'],[
+ ['Thanh tiêu đề','Một dòng cao 52 điểm màu nhấn của ứng dụng: Quay lại, tên tệp, Hoàn tác, Làm lại, Tìm, Chia sẻ, nút ba chấm (Lưu, Lưu thành, In, Xuất PDF). Bỏ thanh truy cập nhanh, ô tìm lệnh, nút cửa sổ của bản máy tính.'],
+ ['Thẻ và hàng lệnh','Một hàng thẻ (Trang đầu, Chèn, Bố cục, Xem lại, Xem…) và DƯỚI ĐÓ CHỈ MỘT hàng lệnh lớn (nút 44 điểm, biểu tượng kèm chữ) gồm các lệnh dùng nhiều nhất của thẻ; cuối hàng có nút Thêm mở bảng đủ lệnh của thẻ (các nhóm Ribbon xếp dọc, cuộn được). Hàng lệnh vuốt ngang được khi màn hẹp.'],
+ ['Thu phóng nội dung','Nút nổi góc dưới phải “Tài liệu − 100% +” (Sheet: Trang tính, Slide: Trang chiếu) và chụm hai ngón CHỈ thu phóng nội dung; giao diện app đứng yên.'],
+ ['Cỡ giao diện','Nút A− / A+ riêng ở thanh dưới cùng (90–150%), lưu theo máy; không đổi bằng thao tác chạm.'],
+ ['Writer','Trang giữa màn, trang sau cách trang trước một khoảng xám như Word (đường chia trang); thước, ngăn Dẫn hướng, Nhận xét ẩn mặc định, mở bằng thẻ Xem.'],
+ ['Sheet','Thanh công thức lớn, hàng/ô cao hơn để chạm; thẻ trang tính ở đáy; chạm giữ ô = menu ngữ cảnh.'],
+ ['Slide','Dải hình thu nhỏ dọc bên trái, trang chiếu giữa màn, ghi chú thu gọn ở đáy, nút Trình chiếu trên thanh tiêu đề.'],
+ ['Màn hình ngoài (Samsung DeX, dự thảo 3.21)','Cắm điện thoại/máy tính bảng vào màn hình rời qua Type-C ở chế độ DeX hoặc chế độ máy tính của Android: dùng NGUYÊN giao diện bản Windows/Mac (Ribbon, Tệp, thanh trạng thái, thu phóng, cỡ giao diện, ngăn Dẫn hướng/Nhận xét, chuột phải, phím tắt). Nhận biết bằng cấu hình DeX của Samsung, chế độ bàn (UI_MODE_TYPE_DESK) hoặc màn hình không phải màn chính; dự phòng: con trỏ chính là chuột và cửa sổ rộng từ 1024 điểm. Rút màn hình ngoài tự về giao diện cảm ứng, tài liệu giữ nguyên.'],
+ ['Gập nửa máy (Flex Mode)','Nửa trên là tài liệu, nửa dưới là bảng lệnh của thẻ đang chọn (phông, cỡ chữ, lưới nút lớn, kiểu, thu phóng và cỡ giao diện).'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt: https://claude.ai/artifact/A54nTiNb25ZZrsbVBiZi8G. Màn ngoài và máy dạng thanh giữ bố cục điện thoại (thanh thẻ dưới đáy, bảng lệnh trượt lên). Chỉ sửa mã và đẩy nhánh; dựng gói di động 1.0.6 khi người dùng báo build bản di động.')
+P('Danh sách, đánh số, thụt lề và chọn chữ bằng chạm (dự thảo 3.22)',b=True)
+P('Góp ý 19/12/2026: chạm đúp chỉ chọn đúng một chỗ, không có điểm đầu/cuối để kéo; chạm giữ hiện lệnh không đúng ngữ cảnh; sau khi chuyển tệp vuốt thanh lệnh lại thành phóng cả giao diện; đầu dòng, đánh số, kéo thụt lề khó và rối. Người dùng yêu cầu thao tác đơn giản, rõ ràng và GIỐNG NHAU giữa bản máy tính và bản di động.')
+T(['Thành phần','Cách làm'],[
+ ['Chọn chữ bằng chạm','Chạm đúp chọn một từ, chạm ba lần chọn cả đoạn, kèm HAI tay cầm đầu/cuối (giọt nước màu nhấn) để kéo mở rộng/thu hẹp vùng chọn; chạm nhẹ lên vùng đang bôi đen không mở menu.'],
+ ['Chạm giữ','Giữ trên vùng đang bôi đen: giữ nguyên vùng và mở lệnh cho vùng đó; giữ trên từ khác: chọn từ đó rồi mới mở lệnh; giữ ở chỗ trống: đặt con trỏ tại đó.'],
+ ['Khóa phóng giao diện','Hai ngón ở bất kỳ đâu (kể cả trang chủ, lúc chuyển tệp) không bao giờ phóng cả giao diện; WebView tắt thu phóng riêng, cỡ chữ hệ thống không làm tài liệu khác bản máy tính.'],
+ ['Thẻ Danh sách','Thẻ ngữ cảnh (như thẻ Bảng) hiện khi con trỏ trong danh sách, ở cả Ribbon máy tính lẫn hàng lệnh di động, cùng lệnh, cùng thứ tự: Kiểu dấu (• ◦ ▪ – ✓ ➤), Kiểu số (1. 1) a. a) i. I.), Lên cấp/Xuống cấp (Tab/Shift+Tab), Đánh số lại từ 1, Tiếp tục số phía trên, Bắt đầu từ − n +, Vị trí dấu và Chữ cách dấu − / + bước 0,25 cm (áp dụng cho cả danh sách), Bỏ danh sách.'],
+ ['Tay nắm kéo cấp','Tay nắm ⋮⋮ trước dấu đầu dòng của mục đang đứng; kéo ngang mỗi nấc 1,27 cm = một cấp, có vạch và chữ “Cấp n” báo trước; nhiều mục bôi đen thì đổi cấp cả nhóm. Dùng chung chuột và ngón tay.'],
+ ['Điện thoại','Hàng lệnh dưới đáy giữ 4 lệnh hay dùng (Đầu dòng, Đánh số, Lên cấp, Xuống cấp) và nút Thêm mở bảng trượt đủ lệnh của thẻ Danh sách.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (19/12/2026 12:01): https://claude.ai/artifact/NYVMnCDQAGPD8iRxQByUvS.')
+P('Bôi đen nhiều ô bằng ngón tay trong Sheet (dự thảo 3.24)',b=True)
+P('Yêu cầu 26/12/2026: bản di động chỉ chọn được từng ô; cần chọn nhiều ô như Excel trên điện thoại – đặt ngón vào góc dưới phải của ô đang chọn rồi kéo. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Hai chấm tròn','Chạm một ô: chấm tròn hiện ở góc trên trái và góc dưới phải của vùng chọn. Kéo một chấm thì góc đối diện đứng yên, vùng nới hoặc thu theo ngón; chạm vào ô gộp thì lấy trọn ô gộp. Cỡ chấm không đổi theo mức thu phóng trang tính.'],
+ ['Tự cuộn','Kéo chấm tới sát mép lưới thì lưới tự cuộn, càng sát mép càng nhanh; thả ngón thì ô cuối hiện trọn. Kéo ngón ở chỗ khác vẫn là cuộn trang như cũ.'],
+ ['Cả cột, cả hàng','Chạm tiêu đề cột hoặc số hàng: hai chấm nằm trên tiêu đề, kéo để chọn thêm cột/hàng liền kề.'],
+ ['Trong công thức','Đang gõ công thức: chạm ô rồi kéo chấm để đưa cả vùng vào công thức, ví dụ =SUM(C2:C6).'],
+ ['Thao tác khác giữ nguyên','Chạm giữ trong vùng mở menu cho cả vùng; chạm hai lần vào ô để sửa. Ô vuông điền chuỗi của bản máy tính không hiện trên màn cảm ứng, dùng lệnh Điền trên thẻ Trang đầu.'],
+],[2400,7392])
+
+P('Thao tác kéo bằng ngón tay trong cả ba ứng dụng (dự thảo 3.25)',b=True)
+P('Yêu cầu 26/12/2026: vận hành thử các thao tác trên bản di động, có lỗi thì rà lại cả bản máy tính. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Writer','Kéo để dời, đổi cỡ, xoay ảnh và hình; kéo vạch cột của bảng. Vạch hàng cần giữ ngón khoảng 0,3 giây rồi kéo để không lẫn với cuộn trang. Kéo xong màn hình đứng yên.'],
+ ['Sheet','Chọn cột hoặc hàng thì có thêm vạch đôi trên tiêu đề: kéo để đổi rộng cột, cao hàng; chạm hai lần để tự vừa nội dung. Biểu đồ, ảnh, bộ lọc trực quan kéo dời được.'],
+ ['Slide','Trang chiếu vừa màn hình khi có dải trang thu nhỏ. Khi trình chiếu, vuốt ngang để chuyển trang. Menu của trang thu nhỏ có Dời lên trước, Dời ra sau.'],
+ ['Hộp thoại','Kéo thanh tiêu đề để dời hộp. Trên màn hẹp, hộp nhiều cột dàn lại thành một cột, không phải cuộn ngang.'],
+ ['Cắt, Sao chép, Dán (cả bản máy tính)','Đang chọn chữ thì lệnh trên thanh lệnh và menu tác động lên chữ, giống Ctrl+X, Ctrl+C, Ctrl+V; không cắt cả trang chiếu, không sinh khung mới.'],
+],[2400,7392])
+P('Bỏ thanh màu phía trên, hai nút chỉnh cỡ ở thanh dưới (dự thảo 3.26)',b=True)
+P('Yêu cầu 26/12/2026: nút chỉnh cỡ trang che ô ghi chú của Slide; thanh màu phía trên có nhiều nút trùng chức năng. Mức ưu tiên: P1.')
+T(['Thành phần','Cách làm'],[
+ ['Hàng thẻ tệp','Hoàn tác, Làm lại, Tìm nằm bên phải, luôn đứng yên khi vuốt các thẻ tệp. Màn ngoài có thêm nút Lưu, nút Trang chủ chỉ còn biểu tượng.'],
+ ['Nút đã bỏ','Ba chấm và Chia sẻ (có trong Tệp), mũi tên quay về (có Trang chủ), dòng Đã lưu. Tệp chưa lưu có dấu chấm cạnh tên trên thẻ tệp.'],
+ ['Nút cỡ trang','Ghi phần trăm hiện tại ở thanh dưới. Chạm vào mở bảng: trừ, cộng, Vừa màn hình, 100%, 150%. Chụm hai ngón vẫn phóng trang như cũ.'],
+ ['Nút cỡ giao diện','Ghi Aa và phần trăm, cạnh nút cỡ trang. Bảng có A−, A+, Mặc định, 110%, 125%; cỡ vượt màn hình bị khóa. Màn ngoài nay cũng chỉnh được cỡ giao diện.'],
+ ['Đóng bảng','Chạm ra ngoài hoặc chạm lại nút. Khi đóng không nút nào nằm đè lên trang, ghi chú, thẻ trang tính.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (26/12/2026 19:03): https://claude.ai/artifact/WVZM4aSKhQvcdZWmQ5nzTq.')
+P('Nút khóa bàn phím trên trang (dự thảo 3.27)',b=True)
+P('Yêu cầu 27/12/2026: trên điện thoại chủ yếu để xem tệp, nhưng chạm vào chữ là bàn phím hiện lên. Cần khóa bàn phím, lúc nào gõ mới mở. Mức ưu tiên: P1. Áp dụng cho Writer, Sheet, Slide ở điện thoại, màn trong máy gập và máy tính bảng; cắm màn hình ngoài (DeX) dùng bàn phím rời nên không có nút này.')
+T(['Thành phần','Cách làm'],[
+ ['Nút nổi','Nút tròn ở góc dưới bên phải trang, biểu tượng bàn phím kèm ổ khóa. Ở Sheet nằm trên hàng thẻ trang tính; ở Slide nằm trên ô ghi chú và dải trang thu nhỏ.'],
+ ['Đang khóa','Nền trắng, ổ khóa đóng. Chạm vào chữ chỉ đặt con trỏ, bàn phím không hiện. Vẫn cuộn, bôi đen, sao chép, dùng lệnh trên thanh lệnh. Vài lần chạm đầu có dòng nhắc “Chạm nút này để gõ chữ”.'],
+ ['Đang mở','Nền tô màu ứng dụng, ổ khóa mở. Bàn phím hiện ngay tại con trỏ, nút nằm ngay phía trên bàn phím. Ở Sheet mở luôn ô đang chọn để sửa. Chạm lần nữa thì bàn phím ẩn và khóa lại.'],
+ ['Trạng thái ban đầu','Mở tệp có sẵn: khóa. Tạo tệp mới: mở, gõ được ngay. Mỗi tệp đang mở giữ trạng thái riêng.'],
+ ['Không bị khóa','Ô tìm kiếm, hộp tên ô, hộp thoại, ngăn nhận xét vẫn hiện bàn phím như thường. Bàn phím rời (Bluetooth) vẫn gõ được khi đang khóa.'],
+],[2400,7392])
+P('Bản thiết kế đã duyệt (27/12/2026 17:05): https://claude.ai/artifact/1aR2gEWwGSbnSCXsCVxjhC.')
+P('Chế độ tập trung chỉ để đọc (dự thảo 3.30)',b=True)
+P('Yêu cầu 29/12/2026: chế độ tập trung về bản chất chỉ để đọc nên nhường hết màn hình cho nội dung, không cần các thanh chức năng. Mức ưu tiên: P1. Áp dụng cho Writer trên mọi màn hình cảm ứng: màn ngoài dọc và ngang, màn trong máy gập, máy tính bảng. Cắm màn hình ngoài (DeX) giữ như bản máy tính. Thay cho cách thu thành hai nút ở dự thảo 3.29.')
+T(['Thành phần','Cách làm'],[
+ ['Màn hình','Chỉ có trang tài liệu và nút Thoát ở góc trên bên phải. Không có hàng thẻ tệp, thanh lệnh, thanh trạng thái, nút bàn phím.'],
+ ['Thao tác được phép','Vuốt để cuộn; chụm hai ngón để phóng to, thu nhỏ trang.'],
+ ['Chạm vào trang','Không đặt con trỏ, không bôi đen, không mở menu, không gọi bàn phím.'],
+ ['Vùng giờ, pin','Trong suốt, văn bản cuộn qua phía sau. Chữ giờ, pin tự đổi màu tối khi nền trang sáng. Đầu trang đầu tiên vẫn chừa chỗ để không bị che khi chưa cuộn.'],
+ ['Thoát','Chỉ chạm Thoát mới ra khỏi chế độ tập trung; các thanh trở lại như trước.'],
+],[2400,7392])
+H2('7.11. Mật khẩu mở tệp và mật khẩu sửa như Office (dự thảo 3.23)')
+P('Yêu cầu 19/12/2026: P.Office chưa mở được tệp có đặt mật khẩu; cần đọc được tệp có mật khẩu và đặt được mật khẩu bảo vệ tệp tương tự Microsoft Office. Mức ưu tiên: P1 (làm ngay, đưa vào bản chạy thử kế tiếp khi người dùng báo build). Áp dụng chung cho Writer, Sheet, Slide; lõi mã hóa dùng chung ở bản máy tính và bản di động.')
+T(['Thành phần','Cách vận hành (theo Microsoft 365 bản Windows)'],[
+ ['Mở tệp có mật khẩu','Tệp .docx/.xlsx/.pptx có mật khẩu là tệp ghép chứa EncryptionInfo và EncryptedPackage. Khi mở hiện hộp “Mật khẩu” (“Nhập mật khẩu để mở tệp ‹tên›”, ô mật khẩu che ký tự, OK/Hủy); sai mật khẩu báo “Mật khẩu bạn cung cấp không đúng” và hỏi lại; Hủy thì không mở. Đọc được cả ba kiểu mã hóa của Office: Agile (Office 2010 trở đi, AES-256, SHA-512 lặp 100.000 lần), Standard (Office 2007, AES-128) và RC4 CryptoAPI; kiểm tra tính toàn vẹn (HMAC) như Office.'],
+ ['Tệp 97–2003 có mật khẩu','.doc (RC4, RC4 CryptoAPI), .xls (RC4, RC4 CryptoAPI – kể cả mật khẩu mặc định VelvetSweatshop của sổ chỉ bảo vệ cấu trúc), .ppt (RC4 CryptoAPI): giải mã rồi mở như tệp 97–2003 thường; khi lưu ghi ra tệp mới .docx/.xlsx/.pptx giữ mật khẩu mở.'],
+ ['Mã hóa bằng mật khẩu','Tệp › Thông tin › Bảo vệ tài liệu (Writer) / Bảo vệ sổ làm việc (Sheet) / Bảo vệ bản trình bày (Slide) › Mã hóa bằng mật khẩu: hộp “Mã hóa tài liệu” – nhập mật khẩu, rồi “Xác nhận mật khẩu” nhập lại; lời nhắc mất mật khẩu thì không khôi phục được. Thẻ Bảo vệ ở trang Thông tin tô vàng “Cần có mật khẩu để mở tài liệu này”. Ghi theo mã hóa Agile như Office 2016–365 (AES-256-CBC, SHA-512, muối ngẫu nhiên, khối 4096 byte, HMAC toàn vẹn) – Office, LibreOffice và P.Office đều mở được.'],
+ ['Gỡ mật khẩu','Như Office: mở lại hộp Mã hóa bằng mật khẩu, xóa trống ô mật khẩu, OK rồi Lưu – tệp trở lại thành tệp thường. Lưu thành › Tùy chọn chung xóa trống cũng gỡ.'],
+ ['Tùy chọn chung khi Lưu thành','Trang Lưu thành tệp mới có nút “Công cụ › Tùy chọn chung…”: Mật khẩu để mở, Mật khẩu để sửa, ô “Khuyên mở ở chế độ chỉ đọc”; OK hỏi xác nhận lại từng mật khẩu như Office. Mật khẩu sửa không mã hóa tệp: Writer ghi w:writeProtection (băm SHA-512 theo cách của Word), Sheet ghi fileSharing (SHA-512, 100.000 lần), Slide ghi p:modifyVerifier.'],
+ ['Mở tệp có mật khẩu sửa','Hộp “Mật khẩu” thứ hai: “‹tên› được ‹tác giả› bảo vệ. Nhập mật khẩu để có quyền ghi, hoặc mở chỉ đọc” – nút Chỉ đọc, OK, Hủy. Chỉ đọc: thanh tiêu đề ghi “(Chỉ đọc)”, vẫn sửa được nhưng Lưu buộc lưu thành tệp mới (không ghi đè) như Word/Excel. Tệp “Khuyên mở chỉ đọc” thì hỏi Có (mở chỉ đọc) / Không.'],
+ ['Giữ nguyên khi lưu','Tệp mở bằng mật khẩu thì Lưu ghi lại đúng mật khẩu đó (mã hóa lại); mật khẩu sửa và khuyên chỉ đọc của tệp gốc được giữ. Tự lưu phục hồi không ghi bản rõ ra đĩa khi tài liệu có mật khẩu mở.'],
+ ['Kiểm thử','Tệp mã hóa bởi công cụ chuẩn (msoffcrypto-tool) và tệp mẫu Office thật (Apache POI test-data) cho cả Agile, Standard, RC4; tệp do P.Office mã hóa được công cụ ngoài giải mã ra đúng nội dung; kịch bản giao diện: mở có mật khẩu, sai mật khẩu, Hủy, đặt – lưu – mở lại, gỡ mật khẩu, mật khẩu sửa và chế độ Chỉ đọc ở cả ba ứng dụng.'],
+],[2400,7392])
+
+H2('7.12. Cấp phép dùng thử bằng mã kích hoạt trực tuyến (dự thảo 3.28)')
+P('Yêu cầu 27/12/2026: phát hành bản thử nghiệm cho nhân viên, không để phát tán rộng; có giấy phép thì được sửa tệp, chưa có thì vẫn mở và đọc được. Người dùng chọn cách cấp mã cá nhân kích hoạt trực tuyến.')
+P('Quy tắc cấp phép',b=True)
+BL([
+ 'Mã cá nhân: mỗi nhân viên một mã, gắn với họ tên; mỗi mã dùng trên tối đa 2 thiết bị.',
+ 'Thời hạn: 30 ngày kể từ ngày cấp, gia hạn được; người quản lý thu hồi mã hoặc gỡ một thiết bị bất cứ lúc nào.',
+ 'Kiểm tra lại: ứng dụng hỏi máy chủ mỗi ngày một lần khi có mạng, nên thu hồi có hiệu lực trong một ngày; ngoại tuyến tối đa 14 ngày, quá hạn thì chuyển về chế độ xem cho tới khi có mạng.',
+ 'Đang sửa dở mà giấy phép hết hạn: vẫn sửa và lưu được cho tới khi đóng ứng dụng, tối đa 24 giờ. Bị thu hồi thì cũng theo quy tắc này để không mất nội dung.',
+])
+P('Hai chế độ của ứng dụng',b=True)
+T(['Việc','Có giấy phép','Chế độ xem (chưa có, hết hạn, bị thu hồi)'],[
+ ['Mở tệp, cuộn, thu phóng, tìm, dẫn hướng','Được','Được'],
+ ['Trình chiếu, in, xuất PDF, sao chép chữ','Được','Được'],
+ ['Gõ, dán, định dạng, chèn, xóa','Được','Khóa; lệnh trên thanh lệnh mờ đi'],
+ ['Tạo tệp mới, dùng mẫu','Được','Khóa; hiện hộp nhập mã'],
+ ['Lưu, Lưu thành, Tự lưu','Được','Khóa'],
+],[4592,2100,3100])
+BL([
+ 'Dải thông báo: dưới thanh lệnh có dòng "Chế độ xem" và nút Nhập mã kích hoạt.',
+ 'Hộp nhập mã: nhập mã, bấm Kích hoạt; hiện tên người được cấp, ngày hết hạn, số thiết bị đã dùng. Lỗi ghi rõ: mã sai, hết hạn, đủ thiết bị, không có mạng.',
+ 'Tên người được cấp: hiện ở Trang chủ và hộp Giới thiệu, dạng "Bản thử nghiệm cấp cho …".',
+])
+P('Cách kiểm tra',b=True)
+BL([
+ 'Máy chủ cấp phép: chạy trên Cloudflare, có trang quản lý để tạo, gia hạn, thu hồi mã. Chỉ lưu tên, email (nếu nhập), mã băm thiết bị và lần dùng gần nhất; không nhận nội dung hay tên tệp.',
+ 'Giấy phép ký số: máy chủ ký bằng khóa riêng Ed25519; ứng dụng chỉ giữ khóa công khai nên không tự tạo được giấy phép. Giấy phép gắn với thiết bị, chép sang máy khác không dùng được.',
+ 'Ba lớp khóa: giao diện khóa thao tác sửa; lớp lưu tệp từ chối; phần lõi Rust từ chối ghi tệp. Bản di động khóa thêm đường ghi tệp qua hệ thống Android.',
+ 'Đồng hồ máy: vặn lùi giờ quá 1 ngày so với lần dùng trước thì phải kiểm tra lại qua mạng.',
+ 'Giới hạn: người có chuyên môn và mã nguồn vẫn có thể dựng bản bỏ kiểm tra, nên kho mã phải để riêng tư. Các bản đã phát hành trước đó không có phần cấp phép.',
+])
+
 # ---------------- 8 KIẾN TRÚC ----------------
 H1('8. Kiến trúc và công nghệ định hướng')
 IMG('rId9','personal_office_architecture.png',3188880)
@@ -1033,6 +1182,7 @@ T(['Lớp','Công nghệ/giải pháp định hướng','Ghi chú'],[
  ['Slide','React + SVG/Canvas + bộ đọc/ghi PPTX riêng (JSZip + XML)','Đã làm (3.6): Mục 6.14.'],
  ['Lớp tệp dùng chung','files.ts: hộp thoại mở/lưu của hệ điều hành (Tauri dialog + fs khi đóng gói; File System Access API hoặc tải xuống khi chạy trên trình duyệt), danh sách Gần đây, kéo thả tệp','Đã làm ở Đợt 1 (3.4); Writer/Slide nối vào ở Đợt 2–3.'],
  ['Kiểm thử tự động','Vitest (đơn vị, jsdom) + Playwright (giao diện, Chromium); kiểm tra tệp ghi ra bằng openpyxl/python-docx/python-pptx và LibreOffice; chạy trong GitHub Actions mỗi lần đẩy mã','Đã làm ở Đợt 1 (3.4); mọi đợt sau phải kèm kiểm thử trước khi đánh dấu xong.'],
+ ['Di động','Tauri 2 mobile (Android: Kotlin + WebView; iOS: Swift + WKWebView) dùng chung lõi ui/','Dự thảo 3.20: đang làm – Mục 7.10, giao diện màn trong thiết kế lại; Android chạy thử trước, iOS qua TestFlight.'],
  ['Biểu đồ dùng chung','Bộ máy biểu đồ chung cho ba ứng dụng (writer/chart + ooxml/chart-xml)','Đã làm (3.10): đọc/ghi DrawingML Chart trong XLSX (liên kết vùng nguồn), DOCX, PPTX; giữ nguyên phần gốc khi không sửa (Mục 7.3).'],
  ['Chính tả','Đã chọn (3.8): bộ kiểm tra riêng theo luật cấu tạo âm tiết tiếng Việt + từ điển người dùng (Mục 7.1); Hunspell cho tiếng Anh để P2.','Không phụ thuộc từ điển ngoài, không vướng giấy phép.'],
  ['PDF','Lõi in dùng chung (shell/print.ts) + bộ máy in của WebView','Đã làm (3.10): trang in dựng từ bố cục thật, @page đúng khổ; trên web chọn “Lưu thành PDF” trong hộp thoại in, bản cài đặt xuất PDF một bước không qua hộp thoại in (3.13, Mục 7.8); dấu trang PDF theo đề mục để P2 (Mục 7.2, 7.7).'],
@@ -1083,6 +1233,7 @@ T(['Đợt','Nội dung chính','Trạng thái (15/12/2026)'],[
  ['4. Các mục P1 còn lại','Sheet: chia cửa sổ, nhóm cột, tab Vẽ, AutoSave, sắp xếp nhiều cấp; Writer: trộn thư, chính tả tiếng Việt, các lệnh còn báo "sẽ có trong bản dựng sau"; Slide: người thuyết trình, xuất PDF; dùng chung: in/xuất PDF thật, biểu đồ, mẫu NĐ 30/2020, tự lưu và phục hồi.','Xong (3.10): 4a Sheet (3.7), 4b Writer (3.8), 4c Slide (3.9), 4d dùng chung (3.10: in/xuất PDF thật, biểu đồ ghi XLSX/DOCX, mẫu NĐ 30/2020, tự lưu phục hồi). Tổng 34 kiểm thử đơn vị + 11 kịch bản giao diện đạt. Trộn thư là P2 (Mục 4.8), không thuộc đợt này.'],
  ['5. Kiểm thử toàn bộ','Playwright đi qua mọi lệnh Ribbon, menu chuột phải, hộp thoại của ba ứng dụng; bộ 30+ tệp tương thích; hiệu năng theo Mục 9.','Xong (3.11): 1.686 lượt bấm không lỗi; 42/42 tệp tương thích; hiệu năng đạt Mục 9; sửa 7 lỗi tệp và thuật toán chia trang (Mục 7.6)'],
  ['6. Đóng gói và bàn giao','Tauri 2 (cửa sổ thật, menu, liên kết đuôi tệp, nhiều cửa sổ); GitHub Actions dựng gói macOS, Windows, Linux; hướng dẫn sử dụng; cấp phép bản quyền chỉ khi chốt bản cuối.','Xong (3.12): vỏ Tauri 2, release.yml dựng ba hệ điều hành, hướng dẫn sử dụng + phím tắt; bản 1.0.0 chạy thử (Mục 7.7). Cấp phép bản quyền và ký số: khi chốt bản cuối.'],
+ ['7. Bản di động Android, iOS','Tauri 2 mobile; giao diện cảm ứng điện thoại và máy tính bảng; mở, xem, sửa vừa phải, lưu, chia sẻ, xuất PDF; job phát hành .apk/.aab và iOS (Mục 7.10).','Đang làm (3.19): Android chạy thử trước'],
 ],[2200,5192,2400])
 
 # ---------------- 11 KIỂM THỬ ----------------
@@ -1134,6 +1285,7 @@ T(['STT','Sản phẩm','Nội dung'],[
 H1('13. Các quyết định cần chốt trước khi lập SRS chi tiết')
 BL([
  'Nền tảng phát hành: Windows và macOS đồng thời, hay ưu tiên một nền tảng trước; có hỗ trợ Linux không. (Dự thảo 3.12: gói chạy thử dựng cho cả ba nền tảng; người dùng chốt nền tảng phát hành chính thức khi chạy thử xong.)',
+ 'Bản di động (dự thảo 3.19): đã chốt Android và iOS, Android chạy thử trước; cần tài khoản Apple Developer để cài thử iOS qua TestFlight và khóa ký Android riêng của chủ sản phẩm trước khi phát hành lên cửa hàng.',
  'Mức tương thích Microsoft Office: ưu tiên bảo toàn bố cục cao hay hỗ trợ các nội dung văn phòng thông dụng.',
  'Logo chính thức của P.OFFICE. (Đã chốt ở dự thảo 2.9: tên ứng dụng con P.Office Writer, P.Office Sheet, P.Office Slide thay cho Personal Word, Personal Sheet, Personal Slide; màu nhấn 1F4E79, 0F766E, 9D174D.)',
  'Danh sách chức năng P1 cuối cùng cho bản 1.0, đặc biệt: chế độ người thuyết trình, theo dõi thay đổi đầy đủ, XLOOKUP và các hàm mới.',

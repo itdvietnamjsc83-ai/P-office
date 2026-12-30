@@ -9,9 +9,10 @@
    dựng PDF và đối chiếu số trang/nội dung.
    ===================================================================== */
 import { unscope } from './scope-css';
+import { androidPrint } from './android-print';
 import { inlineBlobs } from './blobs';
 import { askChoice, notify } from './ui';
-import { baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
+import { androidBridge, baseName, isDesktop, nativePrint, NATIVE_CANCELLED, pickPdfPath, printInWindow } from './desktop';
 import { arrange, manualPasses, sideHtml, sideSizes, type PageMeta, type PageSizes, type PrintOpts, type Side } from './print-opts';
 
 export const PX_PER_MM = 96 / 25.4;
@@ -258,6 +259,9 @@ async function printNow(job: PrintJob, mode: PrintMode, d: Dest = {}): Promise<n
     await printInWindow(html, job.title, true);
     return job.pages.length;
   }
+  // Android: hộp in của hệ điều hành (chọn máy in hoặc “Lưu thành PDF”) – WebView Android không có window.print()
+  const and = androidBridge();
+  if (and) return (await androidPrint(and, html, job)) ? job.pages.length : 0;
   if (current) { current.remove(); current = null; }
   const f = document.createElement('iframe');
   f.setAttribute('aria-hidden', 'true'); f.title = 'In: ' + job.title;

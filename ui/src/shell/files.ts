@@ -35,7 +35,7 @@ export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext:
 
 import { t as t18 } from '../i18n/core';
 import { lockedNow } from './license';
-import { tauri, isDesktop, baseName, readPath, writePath } from './desktop';
+import { tauri, isDesktop, isMobileApp, androidBridge, pickAndroid, baseName, docName, readPath, writePath } from './desktop';
 export { isDesktop };
 
 type Picker = { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]>; showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
@@ -77,8 +77,16 @@ async function readEach<T>(list: T[], read: (x: T) => Promise<OpenedFile>, name:
 async function pickFiles(types: FileType[], defaultPath: string | undefined, multiple: boolean): Promise<OpenedFile[]> {
   const t = tauri();
   if (t) {
-    const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
-    return readEach(!p ? [] : Array.isArray(p) ? p : [p], openPath, baseName);
+    if (!isMobileApp()) {
+      const p = await t.dialog.open({ multiple, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
+      return readEach(!p ? [] : Array.isArray(p) ? p : [p], openPath, baseName);
+    }
+    // di động: hộp chọn tệp của hệ thống chọn từng tệp; hủy chọn là một lỗi của plugin; đọc tệp hỏng phải báo, không im lặng
+    const ask = () => t.dialog.open({ multiple: false, defaultPath, filters: types.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
+    try {
+      const a = await pickAndroid(), p = a === undefined ? await ask().catch((e: unknown) => { if (/cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; }) : a;
+      return !p || Array.isArray(p) ? [] : [await openPath(p)];
+    } catch (e) { (await import('./ui')).notify(`Không mở được tệp: ${(e as Error)?.message ?? String(e)}`); return []; }
   }
   const api = pickerApi();
   if (api.showOpenFilePicker) {
@@ -107,7 +115,8 @@ async function pickFiles(types: FileType[], defaultPath: string | undefined, mul
 export const fromDropped = async (f: File): Promise<OpenedFile> => ({ name: f.name, data: await f.arrayBuffer() });
 
 /** Bản cài đặt: mở tệp theo đường dẫn (bấm đúp tệp, kéo thả từ hệ điều hành, Gần đây) */
-export const openPath = async (path: string): Promise<OpenedFile> => { const data = await readPath(path); seenPath.set(path, print(data)); return { name: baseName(path), path, data }; };
+// tên tệp: di động lấy từ content:// (docName), máy tính = tên trong đường dẫn
+export const openPath = async (path: string): Promise<OpenedFile> => { const data = await readPath(path); seenPath.set(path, print(data)); return { name: docName(path, data), path, data }; };
 
 /* ---------- macro (VBA) ----------
    Gói có macro phải mang đuôi .docm/.xlsm/.pptm, gói không có macro phải mang .docx/.xlsx/.pptx: đuôi và nội dung không khớp thì
@@ -161,11 +170,17 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   if (t) {
     let p = !forceDialog ? ref?.path : undefined;
     if (!p) {
-      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) });
+      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) }).catch((e: unknown) => { if (isMobileApp() && /cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; });
       if (!r) return null;
-      p = r;
+      p = r; androidBridge()?.keepAccess?.(p);
     }
-    await fit(p); await writePath(p, data); seenPath.set(p, print(data));
+    await fit(baseName(p));
+    try { await writePath(p, data); } catch (e) {
+      // tệp mở từ Zalo, thư… chỉ cho đọc: hỏi chỗ lưu mới thay vì báo lỗi rồi thôi
+      if (!isMobileApp() || forceDialog || p !== ref?.path) throw e;
+      (await import('./ui')).notify('Không ghi được vào tệp gốc, hãy chọn chỗ lưu mới.'); return saveFile(data, suggested, types, ref, true);
+    }
+    seenPath.set(p, print(data));
     return { name: baseName(p), path: p };
   }
   const api = pickerApi();

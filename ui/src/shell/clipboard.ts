@@ -1,6 +1,6 @@
 /* Đọc bộ nhớ tạm của máy cho nút Dán trên thanh lệnh, menu (Ctrl+V không đi đường này). Bản cài đặt macOS: WKWebView không cho trang tự đọc
    nên hỏi vỏ (src-tauri/src/clipboard.rs); nơi khác dùng navigator.clipboard. Lỗi thì ném ra để nơi gọi nhắc nhấn Ctrl+V. */
-import { tauri } from './desktop';
+import { androidBridge, tauri } from './desktop';
 
 export interface ClipData { html: string; text: string; files: File[] }
 const pic = (b: Blob, type = b.type) => new File([b], 'Ảnh dán.png', { type });
@@ -19,6 +19,15 @@ export async function readClipboard(): Promise<ClipData> {
     const r = await t.core.invoke<{ html: string; text: string; png: boolean }>('clipboard_text');
     out.html = r.html && safeHtml(r.html); out.text = r.text;
     if (r.png) out.files.push(pic(new Blob([new Uint8Array(await t.core.invoke<ArrayBuffer | number[]>('clipboard_png'))]), 'image/png'));
+    return out;
+  }
+  const andr = androidBridge();
+  if (andr?.readClipboard) { // Android: WebView không cho trang đọc bộ nhớ tạm → hỏi vỏ (MainActivity.kt)
+    const j = andr.readClipboard();
+    if (!j) return out;
+    const r = JSON.parse(j) as { html?: string; text?: string; img?: string; mime?: string };
+    out.html = r.html ? safeHtml(r.html) : ''; out.text = r.text ?? '';
+    if (r.img) out.files.push(pic(new Blob([Uint8Array.from(atob(r.img), (c) => c.charCodeAt(0))], { type: r.mime }), r.mime));
     return out;
   }
   if (!navigator.clipboard?.read) { out.text = await navigator.clipboard.readText(); return out; }

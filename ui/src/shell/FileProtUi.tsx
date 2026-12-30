@@ -238,7 +238,9 @@ export function useFileProt(kind: ProtKind, onChange?: () => void) {
     : dlg?.k === 'opt'
       ? <GeneralOptionsDialog kind={kind} prot={prot} onClose={() => setDlg(null)} onApply={(n) => { const then = dlg.then; setDlg(null); setProt(n); then?.(); }} />
       : null;
-  return { api, unlock, seal, reset, readOnly, setReadOnly, dialogs };
+  /** nhận trạng thái từ cửa sổ khác của cùng tệp */
+  const adopt = (p: FileProt, ro: boolean) => { setProtS(p); setReadOnly(ro); };
+  return { api, unlock, seal, reset, adopt, readOnly, setReadOnly, dialogs };
 }
 
 /* ---------- thẻ Bảo vệ ở Tệp › Thông tin ---------- */

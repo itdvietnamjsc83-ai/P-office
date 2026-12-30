@@ -1,6 +1,7 @@
 import { pick, t as t18 } from '../i18n/core';
 import { raw } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
+import { currentFormFactor, fitZoom, fromPad, useFormFactor } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
@@ -8,7 +9,7 @@ import { useDocProps } from '../shell/docprops';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ClipboardPaste, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
+  ClipboardPaste, Focus, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
   Type, Omega, Monitor, MonitorSpeaker, Play, Presentation, PanelLeft, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
   Grid2x2, StickyNote, BookOpen, Search, Replace, MousePointer2, Film, Music, MessageSquarePlus, SpellCheck, Eye,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell } from '../shell/Shell';
+import { SlideFocus } from './slide/SlideFocus';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
 import { colorItems, FontColorIcon } from '../shell/colors';
@@ -150,6 +152,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** mọi thao tác trên trang đi qua đây: hình dời, đổi cỡ, xoay hoặc bị xóa thì đường nối đang dính tự cập nhật */
   const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[]), load?: boolean) => { if (load || !lockedNow()) setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)); }, []);
   const [cur, setCur] = useState(0);
+  /** chế độ tập trung trên máy cảm ứng: chỉ xem trang chiếu (slide/SlideFocus.tsx) */
+  const touchUi = useFormFactor().ff !== 'desktop', [zen, setZen] = useState(false), zenKeys = useRef<((e: KeyboardEvent) => void) | null>(null);
   /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
      kéo chuột liên tục (di chuyển/đổi cỡ) gộp thành một bước */
   const [multi, setMulti] = useState<Set<number>>(new Set());
@@ -162,7 +166,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [master, setMaster0] = useState<Master>(defaultMaster);
   const [layoutsSt, setLayouts0] = useState<Layout[]>(makeLayouts);
   const [hf, setHf0] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
-  const [zoom, setZoom] = useState(72);
+  const [zoom, setZoom] = useState(() => fitZoom(960, 72, currentFormFactor(), Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210))));
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
   const [phSel, setPhSel] = useState<number | null>(null);
@@ -210,7 +214,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [cmtFocus, setCmtFocus] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
-  const [animPane, setAnimPane] = useState(false);
+  const [animPane, setAnimPane] = useState(false); // đóng sẵn ở mọi loại máy (máy tính đổi theo 686f411; di động vốn đóng)
   const [animSel, setAnimSel] = useState<string | null>(null);
   const [painter, setPainter] = useState<Anim[] | null>(null);
   const [preview, setPreview] = useState<{ key: number; from: number } | null>(null);
@@ -688,7 +692,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [tf, setTf] = useState<TextFmt | null>(null);
   const [editReq, setEditReq] = useState<{ id: string; n: number }>();
   const [lastFc, setLastFc] = useState('#C00000');
-  const [notesOn, setNotesOnRaw] = useState(() => localStorage.getItem('poffice.slideNotes') !== '0');
+  const [notesOn, setNotesOnRaw] = useState(() => currentFormFactor() !== 'phone' && localStorage.getItem('poffice.slideNotes') !== '0'); // điện thoại: ghi chú đóng sẵn
   const setNotesOn = (v: boolean | ((x: boolean) => boolean)) => setNotesOnRaw((x) => { const n = typeof v === 'function' ? v(x) : v; localStorage.setItem('poffice.slideNotes', n ? '1' : '0'); return n; });
   const [notesH, setNotesH] = useState(() => Math.max(48, +(localStorage.getItem('poffice.slideNotesH') ?? 0) || 90));
   const notesDrag = (e: React.PointerEvent) => {
@@ -1316,7 +1320,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const swipeRef = useRef<{ x: number; y: number; t: number; up: boolean; down: boolean; left: boolean; right: boolean } | null>(null);
   const stageTouch = (e: React.TouchEvent<HTMLDivElement>) => {
     const el = e.currentTarget, tg = e.target as HTMLElement, t = e.touches[0], ed = tg.closest('[contenteditable="true"]');
-    swipeRef.current = e.touches.length !== 1 || drawIt || painter || txtPainter || tg.closest('textarea, input, button, video, audio, .sl-shape.sel, .handle, .rot-h, .ln-h, .ph-edge, .tcol-h, .sl-move') || (ed && ed.contains(document.activeElement)) ? null
+    swipeRef.current = e.touches.length !== 1 || fromPad() || drawIt || painter || txtPainter || tg.closest('textarea, input, button, video, audio, .sl-shape.sel, .handle, .rot-h, .ln-h, .ph-edge, .tcol-h, .sl-move') || (ed && ed.contains(document.activeElement)) ? null
       : { x: t.clientX, y: t.clientY, t: Date.now(), up: el.scrollTop <= 1, down: el.scrollTop + el.clientHeight >= el.scrollHeight - 1, left: el.scrollLeft <= 1, right: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 };
   };
   const stageSwipe = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -1522,7 +1526,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   ];
   const stageMenu = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('textarea, input, [contenteditable="true"]') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
+    if (t.closest('textarea, input') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
+    // Android tắt menu nổi của hệ thống, chạm giữ luôn chọn sẵn một từ → trên cảm ứng vẫn mở menu này để có Cắt, Sao chép, Dán
+    if (t.closest('[contenteditable="true"]') && window.getSelection()?.toString() && currentFormFactor() === 'desktop') return;
     e.preventDefault();
     const sh = s.shapes.find((x) => x.id === objSel);
     const ph = isPh(objSel) ? objSel : null;
@@ -1770,6 +1776,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         big({ id: 'notesv', label: 'Trang ghi chú', icon: StickyNote, active: view === 'notes', onClick: () => setView('notes') }),
         big({ id: 'reading', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); } }),
       ] },
+      ...(touchUi ? [{ id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, tip: 'Chỉ còn trang chiếu để xem và trình bày: vuốt để chuyển trang, chụm hai ngón để phóng', disabled: view === 'master', onClick: () => setZen(true) })] }] : []),
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
       { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })]), stack([sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
       { id: 'win', label: 'Cửa sổ', items: [stack(...sbsRibbon(sbsAll))] },
@@ -2067,6 +2074,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
+        share={{ ext: 'pptx', bytes: async () => fprot.seal(await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }))) }}
         onNew={newDoc}
         dirty={dirty}
         autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}
@@ -2086,9 +2094,16 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường – soạn trang chiếu" onClick={() => setView('normal')}><PanelLeft size={14} /></button>
           <button className={'st-view' + (view === 'sorter' ? ' on' : '')} title="Sắp xếp trang" onClick={() => setView('sorter')}><Grid2x2 size={14} /></button>
           <button className="st-view" title="Chế độ đọc" onClick={() => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); }}><BookOpen size={14} /></button>
+          {touchUi && <button className="st-view" title="Tập trung" disabled={view === 'master'} onClick={() => setZen(true)}><Focus size={14} /></button>}
           <button className="st-view st-wide st-show" title="Trình chiếu từ trang hiện tại (Shift+F5)" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span>Trình chiếu</span></button>
         </>}
+        hideChrome={zen}
+        zen={zen}
+        zenDark
+        onZenExit={() => document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-focus .focus-bar button')?.click()}
+        onZenKey={(e) => zenKeys.current?.(e)}
         zoom={zoom}
+        fit={{ width: 960, def: 72 }}
         setZoom={setZoom}
         printPreview={printPreview}
         printSettings={printSettings}
@@ -2102,6 +2117,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onRedo={() => undoRedo(true)}
       >
         {center}
+        {zen && <SlideFocus slides={slides} deck={deck} start={cur} keys={zenKeys} onExit={(i) => { setZen(false); select(i); }} />}
       </Shell>
       {fprot.dialogs}
       <input ref={picInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); if (f.length) void insertPictures(f, picPh.current ?? freePicPh()); picPh.current = null; e.target.value = ''; }} />

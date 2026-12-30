@@ -1,0 +1,28 @@
+name: Kiểm tra khóa ký Android
+# Chỉ kiểm hai mục bí mật có đúng khóa cố định không, KHÔNG dựng gói. Chạy khi commit có ghi [check-key] hoặc bấm "Run workflow".
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  key:
+    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[check-key]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ANDROID_CERT_SHA256: a571bff96fdd14d650bbe326ae8672ac75404912c0feeddd99450404bc86408e
+    steps:
+      - name: Kiểm tra khóa ký
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          [ -n "$KS_B64" ] || { echo "::error::Thiếu ANDROID_KEYSTORE_B64"; exit 1; }
+          [ -n "$KS_PASS" ] || { echo "::error::Thiếu ANDROID_KEYSTORE_PASS"; exit 1; }
+          printf %s "$KS_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/k.jks" || { echo "::error::ANDROID_KEYSTORE_B64 không đọc được"; exit 1; }
+          KS_PASS=$(printf %s "$KS_PASS" | tr -d '[:space:]')
+          FP=$(keytool -list -v -keystore "$RUNNER_TEMP/k.jks" -storepass "$KS_PASS" -alias poffice 2>/dev/null | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          [ "$FP" = "$ANDROID_CERT_SHA256" ] || { echo "::error::Khóa ký hoặc mật khẩu không đúng khóa cố định"; exit 1; }
+          echo "Khóa ký đúng."
