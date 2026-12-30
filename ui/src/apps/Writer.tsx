@@ -2746,7 +2746,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const c = selCells()[0], r = c ? null : window.getSelection()?.rangeCount && editorOf(window.getSelection()!.anchorNode) ? window.getSelection()!.getRangeAt(0) : savedRange.current;
     let n: Node | null = c ?? r?.startContainer ?? null; if (!n || !editorOf(n)) return {};
     if (r && n.nodeType === 3 && !r.collapsed && r.startOffset >= (n as Text).length || n.nodeType === 1) { const w = document.createTreeWalker(c ?? editorOf(n)!, NodeFilter.SHOW_TEXT); w.currentNode = n; let x = w.nextNode(); while (x && (!(x as Text).data.trim() || x.parentElement?.closest('.pg-gap'))) x = w.nextNode(); if (x && (c || !r || r.intersectsNode(x))) n = x; }
-    const e = n.nodeType === 1 ? n as Element : n.parentElement; return e ? readFontSpec(e) : {};
+    const e = n.nodeType === 1 ? n as Element : n.parentElement; return e ? { ...(r && !r.collapsed && r.toString().trim() && rangeHasDeco(r, 'line-through') ? { strike: true } : null), ...readFontSpec(e) } : {}; // vùng chọn bắt đầu ở cuối đoạn trên (Shift+mũi tên): trạng thái là của chữ được chọn
   };
   const styleSelection1 = (css: Partial<CSSStyleDeclaration>, cls?: string, deco?: DecoSet) => {
     restore();

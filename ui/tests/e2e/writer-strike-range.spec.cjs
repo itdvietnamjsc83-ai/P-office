@@ -26,6 +26,10 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     await drag(a, b); await btn(); await check(n + ', nút', false, skip); await btn(); await check(n + ', bấm nút lần nữa', true, skip);
     await dlg(() => box('Gạch ngang đôi').check()); await check(n + ', gạch đôi', true, skip); await btn(); await check(n + ', bỏ gạch đôi', false, skip);
   }
+  step('Vùng chọn bắt đầu ở cuối đoạn trên (Shift+mũi tên): ô Gạch ngang vẫn có dấu, bỏ được');
+  await open(f); await page.evaluate(([H, a, b]) => { const tw = document.createTreeWalker(document.querySelector(H + '.body-ed'), 4); let x, y; for (let n; (n = tw.nextNode());) { if (n.data.includes(a)) x = n; if (n.data.includes(b)) y = n; } const e = x.parentElement.closest('p'); getSelection().setBaseAndExtent(e, e.childNodes.length, y, y.length); }, [H, OUT[0], T]);
+  await dlg(async () => { if (!await box('Gạch ngang').isChecked()) bad.push('chọn từ cuối đoạn trên: ô Gạch ngang không có dấu'); await box('Gạch ngang').uncheck(); });
+  if ((await look())[T]) bad.push('chọn từ cuối đoạn trên: đề mục còn gạch');
   step('Vùng chọn chỗ gạch chỗ không: ô Gạch ngang lưng chừng, không đụng tới thì giữ nguyên từng chữ; gạch chân không làm mất gạch ngang');
   await open(f); await page.locator(H + '.body-ed p').first().click(); await page.keyboard.press('Control+a');
   await dlg(async () => { if (!await box('Gạch ngang').evaluate((e) => e.indeterminate)) bad.push('vùng lẫn lộn: ô Gạch ngang phải lưng chừng'); await page.locator('.dlg .fd-list button:text-is("Đậm nghiêng")').click(); });
