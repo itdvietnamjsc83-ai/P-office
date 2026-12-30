@@ -1541,12 +1541,20 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .ink-layer { position: absolute; right: 0; bottom: 0; width: calc(100% - 40px); height: calc(100% - 24px); z-index: 7; pointer-events: none; overflow: visible; }
 .ink-layer.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .grid.drawing .cells { user-select: none; }
-.split-wrap { flex: 1; display: grid; min-height: 0; background: var(--line); }
-.split-wrap .sheet-scroll { flex: none; min-width: 0; min-height: 0; }
-.split-wrap .sheet-scroll.pane { overflow: auto; scrollbar-width: thin; }
-.split-bar { background: #94a3b8; }
-.split-bar.h { cursor: row-resize; }
-.split-bar.v { cursor: col-resize; }
+.split-wrap { --sp-bar: 6px; flex: 1; display: grid; min-height: 0; min-width: 0; background: var(--panel); overflow: hidden; }
+.sp-cell { overflow: hidden; min-width: 0; min-height: 0; position: relative; }
+.split-wrap .sheet-scroll { flex: none; }
+/* như Excel: thanh cuộn ngang chỉ ở ngăn dưới, thanh cuộn dọc chỉ ở ngăn phải */
+.split-wrap .no-hb::-webkit-scrollbar:horizontal { height: 0; } .split-wrap .no-vb::-webkit-scrollbar:vertical { width: 0; }
+.split-wrap .no-hb.no-vb { scrollbar-width: none; }
+.split-bar { background: #cbd5e1; border: 0 solid #94a3b8; position: relative; z-index: 12; touch-action: none; }
+.split-bar::after { content: ''; position: absolute; inset: 0; }
+.split-bar:is(:hover, :active) { background: var(--acc); }
+.split-bar.h { cursor: row-resize; border-width: 1px 0; } .split-bar.h::after { inset: -3px 0; }
+.split-bar.v { cursor: col-resize; border-width: 0 1px; } .split-bar.v::after { inset: 0 -3px; }
+.split-bar.x { cursor: move; z-index: 13; border-width: 0; } .split-bar.x::after { inset: -4px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .split-wrap { --sp-bar: 10px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.h::after { inset: -10px 0; } html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.v::after { inset: 0 -10px; } html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.x::after { inset: -12px; }
 .cells td .cb { display: inline-block; font-size: 15px; line-height: 1; cursor: pointer; color: #64748b; }
 .cells td .cb.on { color: var(--acc-tx, var(--acc)); }
 .ol-btn.col { left: auto; right: 14px; top: 2px; transform: none; }

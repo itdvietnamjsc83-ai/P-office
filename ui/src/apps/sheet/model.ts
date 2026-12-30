@@ -151,7 +151,7 @@ export type SheetData = {
   sparks?: import('./sparkline').SparkGroup[];
   slicers?: Slicer[];
   /** ảnh và đối tượng vẽ; nét vẽ tay; chia cửa sổ tại ô (hàng, cột) */
-  pics?: Pic[]; ink?: Stroke[]; split?: { r: number; c: number };
+  pics?: Pic[]; ink?: Stroke[]; /** chia cửa sổ: r, c là ô trên trái của ngăn dưới phải; y, x cỡ ngăn trên, ngăn trái không kể tiêu đề (điểm ảnh ở 100 %); t, l hàng, cột đầu của ngăn trên, ngăn trái */ split?: { r: number; c: number; y?: number; x?: number; t?: number; l?: number };
   /** ngắt trang thủ công (chỉ số hàng/cột bắt đầu trang mới) */
   breaks?: { rows: number[]; cols: number[] };
   /** phông mặc định của sổ (kiểu Normal của tệp Excel: Calibri 11, Aptos Narrow 11, Times New Roman 12…) – hiển thị, in và ghi theo đúng phông này */

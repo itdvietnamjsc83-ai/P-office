@@ -90,6 +90,7 @@ type VRow = number | { pad: number; key: string };
 type GridWin = { top: number; left: number; h: number; w: number };
 /** Thân lưới: chỉ vẽ các hàng quanh khung nhìn. Cuộn dọc thì riêng phần này vẽ lại, hàng đã có dùng lại nguyên phần tử cũ
     (không dựng lại cả trang tính, không so lại hàng nghìn ô); mọi thay đổi khác vẽ lại Sheet → hàm row mới → bỏ các hàng đã nhớ. */
+type PaneKey = 'tl' | 'tr' | 'bl' | 'br';
 function VRows({ rows, row, span, subs, onDraw }: { rows: () => VRow[]; row: (r: number) => ReactElement; span: number; subs: Set<() => void>; onDraw: () => void }) {
   const [, tick] = useState(0);
   const seen = useRef<{ row: typeof row; m: Map<number, ReactElement> }>({ row, m: new Map() });
@@ -426,13 +427,25 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     rd.readAsDataURL(f);
   };
   const deleteBackground = () => { if (commit((b) => { delete b[active].bg; return b; }, 'any')) notify('Đã xóa ảnh nền trang tính.'); };
-  const paneTL = useRef<HTMLDivElement>(null), paneTR = useRef<HTMLDivElement>(null), paneBL = useRef<HTMLDivElement>(null);
+  /* Chia cửa sổ như Excel: tối đa bốn ngăn tl, tr, bl, br; hai ngăn cạnh nhau cuộn dọc cùng nhau, hai ngăn trên dưới cuộn ngang cùng nhau.
+     Ngăn đang làm việc (chạm vào là đổi) giữ gridRef, tableRef: phím, kéo, tay cầm, cuộn theo ô đều theo ngăn đó. */
+  const [paneSt, setActPane] = useState<PaneKey>('br');
+  const paneEls = useRef<Partial<Record<PaneKey, HTMLDivElement | null>>>({});
+  /** chỗ đang cuộn của từng trang tính đang chia: t, b là hàng ngăn trên, dưới; l, r là cột ngăn trái, phải (điểm ảnh màn hình) */
+  const paneAt = useRef(new Map<string, { t: number; b: number; l: number; r: number }>());
+  /** khung nhìn của hàng ngăn không làm việc và bộ báo vẽ lại của nó; bề rộng xa nhất ngăn khác đang xem tới */
+  const vpOther = useRef<GridWin>({ top: 0, left: 0, h: 800, w: 1200 }), otherSubs = useRef(new Set<() => void>());
+  const [otherFar, setOtherFar] = useState({ right: 0, bottom: 0 });
+  const [splitDrag, setSplitDrag] = useState<{ x?: number; y?: number } | null>(null);
   const [autoSave, setAutoSave] = useState(false);
   const syncId = useMemo(() => /[;&]sync=([\w-]+)/.exec(location.hash)?.[1] ?? null, []);
   const chanRef = useRef<BroadcastChannel | null>(null);
   const fromPeer = useRef(false);
 
   const sheet = book[active];
+  const hasR = !!sheet.split && (sheet.split.y !== undefined ? sheet.split.y > 0 : sheet.split.r > 0), hasC = !!sheet.split && (sheet.split.x !== undefined ? sheet.split.x > 0 : sheet.split.c > 0);
+  /** ngăn đang làm việc; trang không có vạch nào thì chỉ còn ngăn br */
+  const actPane = ((hasR ? paneSt[0] : 'b') + (hasC ? paneSt[1] : 'r')) as PaneKey;
   /** phông mặc định của sổ (kiểu Normal của tệp) – lưới, tự vừa, thanh công cụ dùng chung */
   const dfont = fontOfSheet(sheet);
   setFitFont(dfont);
@@ -475,7 +488,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const put = () => { const e = el(); if (e) { e.scrollTop = k.top; e.scrollLeft = k.left; } }; requestAnimationFrame(() => { put(); requestAnimationFrame(put); });
   };
   /** sổ để ghi ra tệp: kèm cách xem hiện tại của từng trang */
-  const bookOut = () => book.map((sd, i) => { const v = i === active ? curView() : vws.current.get(sd.name); return v ? { ...sd, view: v } : sd; });
+  const bookOut = () => book.map((sd0, i) => { const sd = i === active ? splitOut(sd0) : sd0, v = i === active ? curView() : vws.current.get(sd.name); return v ? { ...sd, view: v } : sd; });
   const prevActive = useRef<{ i: number; name: string } | null>(null);
   /** vùng chọn của lần vẽ trước (để nhớ đúng vùng chọn của trang vừa rời) và vùng chọn đích khi nhảy sang trang khác
       (Ô tên/Đi tới tên vùng, Tìm, siêu liên kết) – không thì vùng chọn cũ của trang đích đè lên đích nhảy tới */
@@ -528,7 +541,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     el.addEventListener('pointerdown', hold); (['pointerup', 'pointercancel', 'pointermove'] as const).forEach((k) => window.addEventListener(k, free, true));
     const ro = new ResizeObserver(on); ro.observe(el);
     return () => { barHeld.current = false; el.removeEventListener('pointerdown', hold); (['pointerup', 'pointercancel', 'pointermove'] as const).forEach((k) => window.removeEventListener(k, free, true)); cancelAnimationFrame(raf); clearTimeout(late); el.removeEventListener('scroll', on); ro.disconnect(); };
-  }, [!!sheet.split, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!sheet.split, view, actPane]); // eslint-disable-line react-hooks/exhaustive-deps
   /** nút tùy chọn dán/điền: còn hiện khi thao tác đó vẫn là bước sửa mới nhất */
   const afterOn = !!after && after.si === active && !future.length && history[history.length - 1] === after.base && !viewLock;
   const afterRef = useRef<HTMLButtonElement>(null);
@@ -1086,7 +1099,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
 
   /* ---------- cố định ngăn ---------- */
   const freezeAt = (r: number, c: number) => {
-    setSheet((s) => (s.freeze = r || c ? { r, c } : undefined), false);
+    setSheet((s) => { s.freeze = r || c ? { r, c } : undefined; if (r || c) delete s.split; }, false); if (sheet.split && (r || c)) setActPane('br');
     if (r || c) notify(`Đã cố định ${r ? `${r} hàng trên` : ''}${r && c ? ' và ' : ''}${c ? `${c} cột trái` : ''}. Cuộn để thấy hiệu quả.`);
   };
   useLayoutEffect(() => {
@@ -2069,27 +2082,103 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     svg.addEventListener('pointermove', mv); svg.addEventListener('pointerup', up);
   };
   /* ---------- chia cửa sổ ---------- */
-  const toggleSplit = () => {
-    if (sheet.split) { setSheet((S) => delete S.split, false); return notify('Đã bỏ chia cửa sổ.'); }
-    const r = act[0], c = act[1];
-    if (!r && !c) return notify('Chọn ô bên dưới/bên phải vị trí cần chia rồi bấm Chia (ô A1 không chia được).');
-    setSheet((S) => (S.split = { r, c }), false);
-    notify(`Đã chia cửa sổ tại ô ${addr(r, c)}. Các ngăn cuộn độc lập; bấm đúp thanh chia hoặc bấm Chia lần nữa để bỏ.`);
+  const headPx = { h: showHead ? HEAD_H : 0, w: showHead ? HW : 0 };
+  const realRowH = (r: number) => (hiddenRows.has(r) ? 0 : realH.current.m.get(r) ?? rowH(r));
+  /** khoảng từ đầu lưới tới hàng (cột) đó, ở mức 100 % */
+  const topOf = (r: number) => { let x = 0; for (let i = 0; i < r; i++) x += realRowH(i); return x; }, leftOf = (c: number) => { let x = 0; for (let i = 0; i < c; i++) x += colW(i); return x; };
+  /** hàng (cột) đầu tiên nằm trọn từ vị trí cuộn đó trở đi */
+  const rowAt = (px: number) => { let r = 0, x = 0; while (r < ROWS - 1 && x < px - 1) x += realRowH(r++); return r; }, colAt = (px: number) => { let c = 0, x = 0; while (c < COLS - 1 && x < px - 1) x += colW(c++); return c; };
+  const splitOut = (sd: SheetData): SheetData => {
+    const m = paneAt.current.get(sd.name), z = zoom / 100; if (!sd.split || !m) return sd;
+    return { ...sd, split: { ...sd.split, r: hasR ? rowAt(m.b / z) : 0, c: hasC ? colAt(m.r / z) : 0, t: rowAt(m.t / z), l: colAt(m.l / z) } };
   };
-  useEffect(() => {
-    const main = gridRef.current?.parentElement; if (!main || !sheet.split) return;
-    const on = () => { if (paneTR.current) paneTR.current.scrollLeft = main.scrollLeft; if (paneBL.current) paneBL.current.scrollTop = main.scrollTop; };
-    on(); main.addEventListener('scroll', on, { passive: true });
-    return () => main.removeEventListener('scroll', on);
-  }, [sheet.split, view]);
-  const dragSplit = (axis: 'r' | 'c', e: React.MouseEvent) => {
-    e.preventDefault(); const z = zoom / 100; const wrap = (e.currentTarget as HTMLElement).parentElement!; const box = wrap.getBoundingClientRect();
-    const up = (ev: MouseEvent) => {
-      window.removeEventListener('mouseup', up);
-      if (axis === 'r') { const px = (ev.clientY - box.top) / z - (showHead ? 24 : 0); let r = 0, acc = 0; while (r < ROWS && acc + rowH(r) < px) { acc += rowH(r); r++; } setSheet((S) => { if (S.split) S.split = { ...S.split, r: Math.max(0, r) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
-      else { const px = (ev.clientX - box.left) / z - (showHead ? HW : 0); let c = 0, acc = 0; while (c < COLS && acc + colW(c) < px) { acc += colW(c); c++; } setSheet((S) => { if (S.split) S.split = { ...S.split, c: Math.max(0, c) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
+  /** bỏ vạch ngang (r), vạch dọc (c) hoặc cả hai; giữ chỗ đang xem của ngăn trên, ngăn trái như Excel */
+  const unsplit = (rowBar: boolean, colBar: boolean) => {
+    const m = paneAt.current.get(sheet.name); if (m) { if (rowBar && hasR) m.b = m.t; if (colBar && hasC) m.r = m.l; }
+    const keepR = hasR && !rowBar, keepC = hasC && !colBar;
+    setActPane((k) => ((keepR ? k[0] : 'b') + (keepC ? k[1] : 'r')) as PaneKey);
+    setSheet((S) => { if (!S.split || (!keepR && !keepC)) delete S.split; else S.split = { ...S.split, ...(keepR ? null : { r: 0, y: 0, t: 0 }), ...(keepC ? null : { c: 0, x: 0, l: 0 }) }; }, false);
+  };
+  /** dir: chỉ chia dọc (lr) hoặc chia ngang (tb) ở giữa cửa sổ, dùng cho bảng Chia màn hình; bỏ trống thì chia theo ô đang chọn như nút Chia của Excel */
+  const startSplit = (dir?: 'lr' | 'tb') => {
+    if (view === 'layout') return notify('Không chia được cửa sổ ở cách xem Bố cục trang. Chuyển sang Thường rồi bấm Chia.');
+    const el = gridRef.current?.parentElement; if (!el) return;
+    /* như Excel: vạch chia nằm ngay trên và bên trái ô đang chọn, tính theo phần đang nhìn thấy; ô ở góc trên trái hoặc ngoài tầm nhìn thì chia giữa cửa sổ */
+    const z = zoom / 100, t0 = fr.r ? 0 : el.scrollTop / z, l0 = fr.c ? 0 : el.scrollLeft / z, H = el.clientHeight / z - headPx.h, W = el.clientWidth / z - headPx.w;
+    let r = act[0], c = act[1], y = topOf(r) - t0, x = leftOf(c) - l0;
+    const out = y < -1 || x < -1 || y > H - 40 || x > W - 40, small = (n: number) => n < 8;
+    if (dir || out || (small(y) && small(x))) { r = rowAt(t0 + H / 2); c = colAt(l0 + W / 2); y = topOf(r) - t0; x = leftOf(c) - l0; }
+    if (small(y) || dir === 'lr') { y = 0; r = 0; } if (small(x) || dir === 'tb') { x = 0; c = 0; }
+    paneAt.current.set(sheet.name, { t: t0 * z, l: l0 * z, b: y ? topOf(r) * z : t0 * z, r: x ? leftOf(c) * z : l0 * z });
+    setActPane('br');
+    setSheet((S) => { delete S.freeze; S.split = { r, c, y, x, t: rowAt(t0), l: colAt(l0) }; }, false);
+    notify('Đã chia cửa sổ. Chạm ngăn nào thì cuộn và làm việc ở ngăn đó; kéo vạch để đổi cỡ, bấm đúp vạch hoặc bấm Chia lần nữa để bỏ.');
+  };
+  const toggleSplit = () => { if (sheet.split) { unsplit(true, true); notify('Đã bỏ chia cửa sổ.'); } else startSplit(); };
+  const winOf = (el: HTMLElement): GridWin => ({ top: el.scrollTop, left: el.scrollLeft, h: el.clientHeight, w: el.clientWidth });
+  const pickPane = (k: PaneKey) => {
+    const el = paneEls.current[k]; if (k === actPane || editing || dragAt.current || !el) return;
+    if (k[0] !== actPane[0]) vpOther.current = { ...vpNow.current };
+    setVp(winOf(el)); setActPane(k);
+  };
+  useLayoutEffect(() => {
+    if (view === 'layout') return;
+    const mem = paneAt.current, z = zoom / 100, one = !sheet.split;
+    let m = mem.get(sheet.name);
+    if (one) {
+      if (!m) return; mem.delete(sheet.name);
+      const el = gridRef.current?.parentElement; if (el) { el.scrollTop = m.t; el.scrollLeft = m.l; lastScroll.current = { top: m.t, left: m.l }; }
+      return;
+    }
+    const sp = sheet.split!;
+    if (!m) { m = { t: topOf(sp.t ?? 0) * z, l: leftOf(sp.l ?? 0) * z, b: topOf(hasR ? sp.r : sp.t ?? 0) * z, r: leftOf(hasC ? sp.c : sp.l ?? 0) * z }; mem.set(sheet.name, m); }
+    const at = m, els = (Object.entries(paneEls.current) as [PaneKey, HTMLDivElement | null][]).filter((x): x is [PaneKey, HTMLDivElement] => !!x[1]);
+    const actEl = () => gridRef.current?.parentElement;
+    /* chỗ cuộn do chính mã này đặt: sự kiện cuộn trễ của ngăn bạn không được kéo ngược ngăn đang cuộn */
+    const put = new Map<HTMLElement, { top: number; left: number }>();
+    const set = (k: PaneKey, el: HTMLElement) => {
+      const top = at[k[0] as 't' | 'b'], left = at[k[1] as 'l' | 'r'];
+      if (Math.abs(el.scrollTop - top) > 0.5) el.scrollTop = top; if (Math.abs(el.scrollLeft - left) > 0.5) el.scrollLeft = left;
+      put.set(el, { top: el.scrollTop, left: el.scrollLeft });
     };
-    window.addEventListener('mouseup', up);
+    const place = () => els.forEach(([k, el]) => set(k, el));
+    const others = () => {
+      const a = actEl(); let right = 0, bottom = 0;
+      for (const [k, el] of els) { if (el === a) continue; if (k[0] !== actPane[0]) { vpOther.current = winOf(el); bottom = (el.scrollTop + el.clientHeight) / z; } right = Math.max(right, (el.scrollLeft + el.clientWidth) / z); }
+      otherSubs.current.forEach((f) => f());
+      right = Math.ceil(right / 300) * 300; bottom = Math.ceil(bottom / 300) * 300;
+      setOtherFar((o) => (o.right === right && o.bottom === bottom ? o : { right, bottom }));
+    };
+    let raf = 0;
+    const on = (e: Event) => {
+      const el = e.currentTarget as HTMLElement, me = els.find((x) => x[1] === el); if (!me) return;
+      const k = me[0], was = put.get(el) ?? { top: -1, left: -1 };
+      const dv = Math.abs(el.scrollTop - was.top) > 0.6, dh = Math.abs(el.scrollLeft - was.left) > 0.6; if (!dv && !dh) return;
+      put.set(el, { top: el.scrollTop, left: el.scrollLeft });
+      if (dv) at[k[0] as 't' | 'b'] = el.scrollTop; if (dh) at[k[1] as 'l' | 'r'] = el.scrollLeft;
+      for (const [q, o] of els) if (o !== el && ((dv && q[0] === k[0]) || (dh && q[1] === k[1]))) set(q, o);
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(others);
+    };
+    place(); others(); const r2 = requestAnimationFrame(() => { place(); others(); });
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(others); });
+    els.forEach(([, el]) => { el.addEventListener('scroll', on, { passive: true }); ro.observe(el); });
+    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(r2); ro.disconnect(); els.forEach(([, el]) => el.removeEventListener('scroll', on)); };
+  }, [active, hasR, hasC, view, actPane, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dragSplit = (rowBar: boolean, colBar: boolean, e: React.PointerEvent) => {
+    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation();
+    const bar = e.currentTarget as HTMLElement, box = bar.parentElement!.getBoundingClientRect(), z = zoom / 100; bar.setPointerCapture(e.pointerId);
+    const at = (ev: PointerEvent) => ({ ...(rowBar ? { y: Math.max(0, Math.min(box.height, ev.clientY - box.top)) } : {}), ...(colBar ? { x: Math.max(0, Math.min(box.width, ev.clientX - box.left)) } : {}) });
+    let last: { x?: number; y?: number } | null = null;
+    const mv = (ev: PointerEvent) => { if (!last && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return; last = at(ev); setSplitDrag(last); };
+    const end = () => { bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', end); setSplitDrag(null); };
+    const up = () => {
+      end(); if (!last) return;
+      // kéo vạch ra sát mép là bỏ vạch đó như Excel
+      const dropR = last.y !== undefined && (last.y < headPx.h * z + 12 || last.y > box.height - 30), dropC = last.x !== undefined && (last.x < headPx.w * z + 12 || last.x > box.width - 30);
+      const q = last; setSheet((S) => { if (S.split) S.split = { ...S.split, ...(q.y !== undefined && !dropR ? { y: q.y / z - headPx.h } : {}), ...(q.x !== undefined && !dropC ? { x: q.x / z - headPx.w } : {}) }; }, false);
+      if (dropR || dropC) unsplit(dropR, dropC);
+    };
+    bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', end);
   };
   /* ---------- cửa sổ mới: cùng sổ làm việc, đồng bộ hai chiều qua BroadcastChannel ---------- */
   const openNewWindow = () => {
@@ -2370,7 +2459,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (kind === 'region') return selectRect(currentRegion(act[0], act[1]));
     if (kind === 'last') { const x = cellsExtent(sheet.cells).all; const p: [number, number] = [Math.max(0, x[0]), Math.max(0, x[1])]; reveal.current = true; setMarks(null); setExtra([]); setAnchor(p); setFocus(p); return; }
     if (kind === 'objects') { const keys = objKeys(); if (!keys.length) return notify('Không tìm thấy đối tượng nào.'); selectObjs(keys); return notify(`Đã chọn ${keys.length} đối tượng. Delete để xóa, Esc để bỏ chọn.`); }
-    if (kind === 'array') return notify('Mảng hiện hành: P.Office chưa có công thức mảng động (P2).');
+    if (kind === 'array') {
+      // công thức mảng {=…} chứa ô đang chọn: chọn trọn vùng kết quả như Ctrl+/ của Excel
+      for (const a in sheet.cells) { const m = sheet.cells[a].arr, q = m && parseAddr(a); if (m && q && act[0] >= q[0] && act[0] < q[0] + m.r && act[1] >= q[1] && act[1] < q[1] + m.c) { setExtra([]); return selectRect({ r0: q[0], c0: q[1], r1: q[0] + m.r - 1, c1: q[1] + m.c - 1 }); } }
+      return notify('Không tìm thấy ô nào.');
+    }
     const multi = r1 > r0 || c1 > c0 || extra.length > 0;
     const usedR: Rect = { r0: 0, c0: 0, r1: Math.max(0, used.rows - 1), c1: Math.max(0, used.cols - 1) };
     let scope: Rect = multi ? { r0: selRect.r0, c0: selRect.c0, r1: Math.min(selRect.r1, usedR.r1), c1: Math.min(selRect.c1, usedR.c1) } : usedR;
@@ -2663,6 +2756,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const gal = (label: string, preview: JSX.Element, rule: Partial<CF> & { type: CF['type'] }): MenuItem => ({ label, compact: true, preview, hover: (on) => previewCf(on ? rule : null), onClick: () => addCfRule(rule) });
     const touchSel = (sheet.cf ?? []).some((x) => ruleTouches(x, selRect));
     const tbl = tableOver(sheet, selRect);
+    const pvBox = sheet.pivots?.find((q) => q.out && act[0] >= q.out.r0 && act[0] <= q.out.r1 && act[1] >= q.out.c0 && act[1] <= q.out.c1)?.out;
     return [
       { label: 'Quy tắc tô sáng ô', icon: MI.cfGt, sub: () => [
         { label: 'Lớn hơn…', icon: MI.cfGt, onClick: () => openCfQuick('gt') },
@@ -2710,7 +2804,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         { label: 'Xóa quy tắc khỏi ô đã chọn', icon: MI.cfClear, disabled: !touchSel, onClick: () => setSheet((s) => (s.cf = cfClearRect(s.cf ?? [], selRect))) },
         { label: 'Xóa quy tắc khỏi toàn bộ trang tính', icon: MI.cfClear, disabled: !sheet.cf?.length, onClick: () => setSheet((s) => (s.cf = [])) },
         { label: 'Xóa quy tắc khỏi bảng này', icon: MI.cfClear, disabled: !tbl || !(sheet.cf ?? []).some((x) => ruleTouches(x, tbl)), onClick: () => tbl && setSheet((s) => (s.cf = cfClearRect(s.cf ?? [], tbl))) },
-        { label: 'Xóa quy tắc khỏi PivotTable này (P2)', icon: MI.cfClear, disabled: true },
+        { label: 'Xóa quy tắc khỏi PivotTable này', icon: MI.cfClear, disabled: !pvBox || !(sheet.cf ?? []).some((x) => ruleTouches(x, pvBox)), onClick: () => pvBox && setSheet((s) => (s.cf = cfClearRect(s.cf ?? [], pvBox))) },
       ] },
       { label: 'Quản lý quy tắc…', icon: MI.cfManage, onClick: () => setCfDlg({ k: 'manage' }) },
     ];
@@ -3050,7 +3144,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const ctrlKeys: Record<string, () => void> = {
         b: toggle('b'), i: toggle('i'), u: toggle('u'), z: undo, y: redo, c: () => copySel(false), x: () => copySel(true), v: awaitPaste,
         d: fillDown, r: fillRight, '1': () => openFormat(), f: () => openFind('find'), g: () => setDialog('goto'), h: () => openFind('replace'),
-        ';': () => setCell(curAddr, new Date().toLocaleDateString('vi-VN')), '`': () => setShowFormulas((v) => !v),
+        ';': () => setCell(curAddr, new Date().toLocaleDateString('vi-VN')), '`': () => setShowFormulas((v) => !v), '/': () => goSpecial('array'),
         // Ctrl+A như Excel: trong vùng dữ liệu thì chọn vùng hiện hành trước, nhấn lần nữa (hoặc ô trống) mới chọn cả trang
         a: () => { const x = currentRegion(act[0], act[1]); const one = x.r0 === x.r1 && x.c0 === x.c1 && !has(x.r0, x.c0); if (one || (x.r0 === r0 && x.r1 === r1 && x.c0 === c0 && x.c1 === c1)) selectRect({ r0: 0, c0: 0, r1: ROWS - 1, c1: COLS - 1 }); else { const a0: [number, number] = [x.r0, x.c0], f0: [number, number] = [x.r1, x.c1]; setExtra([]); setAnchor(a0); setFocus(f0); setActIn({ a: a0, f: f0, s: active, p: act }); } },
         ' ': () => selectRect({ r0: 0, c0, r1: ROWS - 1, c1 }),
@@ -5184,20 +5278,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   }, [clip0, hiddenRows, sheet.colW]);
   const visibleRows = Array.from({ length: ROWS }, (_, r) => r).filter((r) => !hiddenRows.has(r));
   /* Ảo hóa hàng: chỉ vẽ hàng cố định và các hàng trong tầm nhìn (± đệm); khoảng bỏ qua thay bằng một hàng đệm có chiều cao tương ứng (mã hóa: số âm = -px·1e6) */
-  const vrows = () => {
-    const v = vpNow.current, z = zoom / 100, top = v.top / z, bottom = (v.top + v.h) / z, pad = 800 / Math.min(1, z);
+  const vrows = (v = vpNow.current, own = true) => {
+    const z = zoom / 100, top = v.top / z, bottom = (v.top + v.h) / z, pad = 800 / Math.min(1, z);
     if (realH.current.key !== sheet) realH.current = { key: sheet, m: realH.current.m.size && (realH.current.key as SheetData | null)?.name === sheet.name ? new Map([...realH.current.m].filter(([r]) => sheet.rowH?.[r] === (realH.current.key as SheetData).rowH?.[r])) : new Map() };
     const real = realH.current.m;
     const out: VRow[] = []; let cum = 24 /* tiêu đề cột */, skipped = 0, from = 0;
     const flush = () => { if (skipped > 0) { out.push({ pad: skipped, key: `p${from}` }); skipped = 0; } };
     for (const r of visibleRows) {
       const h = real.get(r) ?? rowH(r);
-      const show = r < Math.max(fr.r, sheet.split?.r ?? 0) || (cum + h >= top - pad && cum <= bottom + pad);
+      const show = r < fr.r || (cum + h >= top - pad && cum <= bottom + pad);
       if (show) { flush(); out.push(r); } else { if (!skipped) from = r; skipped += h; }
       cum += h;
     }
     flush();
-    gridEnd.current = cum;
+    if (own) gridEnd.current = cum;
     return out;
   };
   /* Giữ ô hiện hành trong tầm nhìn như Excel: phím mũi tên, Ctrl+mũi tên, Ctrl+End, PageDown, Đi tới… cuộn theo ô
@@ -5238,29 +5332,29 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (barHeld.current) return;
     const z = zoom / 100;
     const total = visibleRows.reduce((a, r) => a + rowH(r), 24);
-    if ((vp.top + vp.h) / z > total - 300) setExtraRows(ROWS + 100);
+    if (Math.max((vp.top + vp.h) / z, otherFar.bottom) > total - 300) setExtraRows(ROWS + 100);
     let w = HW; for (let c = 0; c < COLS; c++) w += colW(c);
-    if ((vp.left + vp.w) / z > w - 300) setExtraCols(COLS + 10);
-  }, [vp]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (Math.max((vp.left + vp.w) / z, otherFar.right) > w - 300) setExtraCols(COLS + 10);
+  }, [vp, otherFar]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Ảo hóa cột (một phần): chỉ vẽ tới cột cuối trong tầm nhìn + đệm – trang có dữ liệu rộng hàng trăm cột không phải vẽ hết mỗi hàng;
      cuộn sang phải thì vp đổi → vẽ thêm. */
   const RC = useMemo(() => {
-    const z = zoom / 100, right = (vp.left + vp.w) / z + 800;
+    const z = zoom / 100, right = Math.max((vp.left + vp.w) / z, otherFar.right) + 800;
     let x = HW, c = 0;
-    while (c < COLS && (x <= right || c < fr.c || c < (sheet.split?.c ?? 0))) { x += colW(c); c++; }
+    while (c < COLS && (x <= right || c < fr.c)) { x += colW(c); c++; }
     return Math.min(COLS, Math.max(c + 5, MIN_COLS));
-  }, [vp.left, vp.w, zoom, COLS, sheet.colW, sheet.defColW, fr.c, sheet.split?.c]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vp.left, vp.w, zoom, COLS, sheet.colW, sheet.defColW, fr.c, otherFar.right]); // eslint-disable-line react-hooks/exhaustive-deps
   /* số cột có vẽ ô: cột ở xa bên phải chỉ giữ chỗ bằng <col> và tiêu đề, cuộn ngang tới mới vẽ ô */
   const CC = useMemo(() => {
-    const right = (vp.left + vp.w) / (zoom / 100) + 500;
-    let x = HW, c = 0; while (c < RC && (x <= right || c < fr.c || c < (sheet.split?.c ?? 0))) { x += colW(c); c++; }
+    const right = Math.max((vp.left + vp.w) / (zoom / 100), otherFar.right) + 500;
+    let x = HW, c = 0; while (c < RC && (x <= right || c < fr.c)) { x += colW(c); c++; }
     return Math.min(RC, c + 1);
-  }, [vp.left, vp.w, zoom, RC, HW, sheet.colW, sheet.defColW, fr.c, sheet.split?.c]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vp.left, vp.w, zoom, RC, HW, sheet.colW, sheet.defColW, fr.c, otherFar.right]); // eslint-disable-line react-hooks/exhaustive-deps
   const dragPlan = drag?.kind === 'fill' && drag.moved ? planOf(drag) : null, dragBox = dragPlan ? dragPlan.all : drag?.kind === 'move' && drag.moved ? moveBox(drag) : null, tip = drag ? dragTip() : '';
   /** chữ của ô ở ngăn cố định tràn qua đường cố định, vẽ nhờ ở ô đầu tiên của ngăn cuộn cùng hàng → tự chạy theo ngăn cuộn, không phải dời bằng mã khi cuộn */
   const colsW = (a: number, b: number) => { let x = 0; for (let k = a; k < b; k++) x += colW(k); return x; }, gridW = colsW(0, RC);
   let passOv: { fz: number; w: number; v: string; s?: Style; color?: string; text: string } | null = null;
-  const renderGrid = (main: boolean) => (
+  const renderGrid = (main: boolean, sameRows = true) => (
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${drag ? (drag.kind === 'fill' ? ' filling' : drag.copy ? ' moving copy' : ' moving') : ''}${drawTool ? ' drawing' : ''}${painter ? ' painting' : ''}${drawBd ? ' bd-draw bd-' + drawBd : ''}`} ref={main ? gridRef : undefined} tabIndex={main ? 0 : -1} onKeyDown={onGridKey} onContextMenuCapture={(e) => { if (dragAt.current || Date.now() < noCtx.current) { e.preventDefault(); e.stopPropagation(); } }} style={{ zoom: zoom / 100, ...(sheet.bg && view !== 'break' ? { backgroundImage: `url("${sheet.bg.src}")`, backgroundRepeat: 'repeat', backgroundSize: `${sheet.bg.w}px ${sheet.bg.h}px`, backgroundPosition: showHead ? `${HW}px 24px` : '0 0' } : {}) }}>
       <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt`, ...(zoom < 100 ? { '--thl': '8px', fontSizeAdjust: fsAdjust(famOf(undefined, dfont), dfont.size, false, false, zoom / 100) ?? undefined } : null) } as CSSProperties}>
         <colgroup>
@@ -5296,7 +5390,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             ))}
           </tr>
         </thead>
-        <VRows rows={vrows} span={RC + 1} subs={rowSubs.current} onDraw={main ? () => { placeAfter(); measureRows(); } : placeAfter} row={(r) => (
+        <VRows rows={sameRows ? vrows : () => vrows(vpOther.current, false)} span={RC + 1} subs={sameRows ? rowSubs.current : otherSubs.current} onDraw={main ? () => { placeAfter(); measureRows(); } : placeAfter} row={(r) => (
             <tr key={r} data-r={r} style={{ height: rowH(r) }}>
               <th
                 className={(areas.some((x) => r >= x.r0 && r <= x.r1) ? 'hl' : '') + (r === fr.r - 1 ? ' frz-b' : '') + (olW ? ' ol-th' : '') + (r > 0 && sheet.rowH?.[r - 1] === 0 ? ' hidr-above' : '')}
@@ -5404,7 +5498,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                       const bg = cfx?.fill ?? cell?.s?.fill ?? tsx?.fill ?? 'var(--panel, #fff)'; // cùng màu nền với ô gốc (cfCss, cellStyle)
                       return <div className="mg-fzw" aria-hidden style={{ width: Math.max(fullW, gridW - colsW(0, mg!.c0)) }}><div className="mg-fz" style={{ left: (showHead ? HW : 0) + colsW(0, mg!.c0) - (offs.sx ?? 0), width: fzW, backgroundColor: bg }}><div className="mg-fz-in" style={{ width: fullW, justifyContent: va, textAlign: ha.textAlign, whiteSpace: cs.whiteSpace }}>{clipWrap(r, cell?.s, mg, cellText(cell?.s, d, 0, { c: mg!.c0, mg }))}</div></div></div>;
                     })()}
-                    {editing === a && active === editSheet ? (<>
+                    {editing === a && active === editSheet && main ? (<>
                       {draft.startsWith('=') && <div className="cell-input cell-input-hl" aria-hidden style={editBoxStyle(r, c, cell?.s, mg)}>{coloredFormula(draft, 'cell')}</div>}
                       <textarea
                         className={'cell-input' + (draft.startsWith('=') ? ' ed-colored' : '')}
@@ -5523,23 +5617,28 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       })()}
     </div>
   );
-  const grid = renderGrid(true);
-  const splitPx = (() => {
-    if (!sheet.split) return null; const z = zoom / 100;
-    let top = showHead ? 24 : 0; for (let r = 0; r < sheet.split.r; r++) top += rowH(r); let left = showHead ? HW : 0; for (let c = 0; c < sheet.split.c; c++) left += colW(c);
-    return { top: sheet.split.r ? top * z : 0, left: sheet.split.c ? left * z : 0 };
+  const grid = sheet.split && view !== 'layout' ? null : renderGrid(true);
+  const splitView = sheet.split && view !== 'layout' && (() => {
+    const z = zoom / 100, H = headPx.h * z, W = headPx.w * z, sp = sheet.split!;
+    const y = splitDrag?.y ?? (hasR ? ((sp.y ?? topOf(sp.r)) + headPx.h) * z : 0), x = splitDrag?.x ?? (hasC ? ((sp.x ?? leftOf(sp.c)) + headPx.w) * z : 0);
+    const tr = (on: boolean, n: number) => (on ? `min(${n}px, calc(100% - 48px)) var(--sp-bar) minmax(0, 1fr)` : 'minmax(0, 1fr)');
+    /* ngăn dưới, ngăn phải không lặp tiêu đề: khung cuộn dời lên (sang trái) đúng bề dày tiêu đề rồi khung ngoài cắt đi, nên mọi phép tính vị trí trong lưới giữ nguyên */
+    const pane = (k: PaneKey) => (
+      <div key={k} className={'sp-cell' + (k === actPane ? ' on' : '')} data-pane={k} style={{ gridRow: k[0] === 't' || !hasR ? 1 : 3, gridColumn: k[1] === 'l' || !hasC ? 1 : 3 }} onPointerDownCapture={() => pickPane(k)} onPointerUp={() => pickPane(k)}>
+        <div className={'sheet-scroll ' + (k === actPane ? 'main' : 'idle') + (hasR && k[0] === 't' ? ' no-hb' : '') + (hasC && k[1] === 'l' ? ' no-vb' : '')} ref={(el) => { paneEls.current[k] = el; }}
+          style={{ ...(hasR && k[0] === 'b' ? { marginTop: -H, height: `calc(100% + ${H}px)` } : { height: '100%' }), ...(hasC && k[1] === 'r' ? { marginLeft: -W, width: `calc(100% + ${W}px)` } : { width: '100%' }) }}>
+          {renderGrid(k === actPane, k[0] === actPane[0])}
+        </div>
+      </div>);
+    const tip = 'Kéo để dời, bấm đúp để bỏ chia';
+    return (
+      <div className="split-wrap" style={{ gridTemplateRows: tr(hasR, y), gridTemplateColumns: tr(hasC, x) }}>
+        {hasR && hasC && pane('tl')}{hasR && pane('tr')}{hasC && pane('bl')}{pane('br')}
+        {hasR && <div className="split-bar h" style={{ gridRow: 2, gridColumn: '1 / -1' }} title={tip} onPointerDown={(e) => dragSplit(true, false, e)} onDoubleClick={() => unsplit(true, false)} />}
+        {hasC && <div className="split-bar v" style={{ gridColumn: 2, gridRow: '1 / -1' }} title={tip} onPointerDown={(e) => dragSplit(false, true, e)} onDoubleClick={() => unsplit(false, true)} />}
+        {hasR && hasC && <div className="split-bar x" style={{ gridRow: 2, gridColumn: 2 }} title={tip} onPointerDown={(e) => dragSplit(true, true, e)} onDoubleClick={() => unsplit(true, true)} />}
+      </div>);
   })();
-  const splitView = splitPx && (
-    <div className="split-wrap" style={{ gridTemplateRows: splitPx.top ? `${splitPx.top}px 5px 1fr` : '1fr', gridTemplateColumns: splitPx.left ? `${splitPx.left}px 5px 1fr` : '1fr' }}>
-      {splitPx.top > 0 && splitPx.left > 0 && <div className="sheet-scroll pane" ref={paneTL}>{renderGrid(false)}</div>}
-      {splitPx.top > 0 && splitPx.left > 0 && <div className="split-bar v" onMouseDown={(e) => dragSplit('c', e)} onDoubleClick={toggleSplit} />}
-      {splitPx.top > 0 && <div className="sheet-scroll pane" ref={paneTR}>{renderGrid(false)}</div>}
-      {splitPx.top > 0 && <div className="split-bar h" style={{ gridColumn: '1 / -1' }} onMouseDown={(e) => dragSplit('r', e)} onDoubleClick={toggleSplit} title="Kéo để dời, bấm đúp để bỏ chia" />}
-      {splitPx.left > 0 && <div className="sheet-scroll pane" ref={paneBL}>{renderGrid(false)}</div>}
-      {splitPx.left > 0 && <div className="split-bar v" onMouseDown={(e) => dragSplit('c', e)} onDoubleClick={toggleSplit} title="Kéo để dời, bấm đúp để bỏ chia" />}
-      <div className="sheet-scroll main">{grid}</div>
-    </div>
-  );
 
   const hfPart = (k: number, part: 'hdr' | 'ftr') => {
     const pageNo = (Number(sheet.setup.firstPage) || 1) + k;

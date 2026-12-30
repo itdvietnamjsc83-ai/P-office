@@ -92,7 +92,7 @@ export function KbLock({ app, active, opened, view }: { app: RefObject<HTMLEleme
       return;
     }
     if (!now && area) {
-      const grid = area.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid');
+      const grid = area.querySelector<HTMLElement>('.sheet-scroll:not(.idle) .grid');
       if (grid) { grid.focus({ preventScroll: true }); grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', code: 'F2', bubbles: true, cancelable: true })); } // sửa ô đang chọn
       else if (!caretInView(area)) { notify('Chạm vào chỗ cần gõ.'); return; }
     }

@@ -275,7 +275,7 @@ export function Shell(p0: ShellProps) {
     if (touch) return; // màn cảm ứng: đưa con trỏ vào trang là bàn phím ảo tự bật lên
     const id = requestAnimationFrame(() => {
       if (!activeRef.current) return; const now = document.activeElement; if (now && now !== document.body) return;
-      const w = work.current, el = w?.el.isConnected ? w.el : wsRef.current?.querySelector<HTMLElement>('.sheet-scroll:not(.pane) .grid[tabindex]'); if (!el) return;
+      const w = work.current, el = w?.el.isConnected ? w.el : wsRef.current?.querySelector<HTMLElement>('.sheet-scroll:not(.idle) .grid[tabindex]'); if (!el) return;
       el.focus({ preventScroll: true });
       if (w?.range && el.isContentEditable && el.contains(w.range.startContainer)) { const sl = window.getSelection()!; sl.removeAllRanges(); sl.addRange(w.range); }
     });
