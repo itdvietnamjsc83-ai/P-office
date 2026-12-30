@@ -5051,7 +5051,7 @@
 "lỗi không rõ":"unknown error",
 "Chỉ đọc theo đường dẫn ở bản cài đặt":"Reading by path works only in the installed version",
 "Chỉ ghi theo đường dẫn ở bản cài đặt":"Writing by path works only in the installed version",
-"Điện thoại, máy tính bảng và Samsung DeX chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ.":"Phones, tablets and Samsung DeX have a single P.Office window: files open as tabs.",
+"Điện thoại, máy tính bảng chỉ có một cửa sổ P.Office: các tệp mở thành từng thẻ. Mở được nhiều cửa sổ khi dùng Samsung DeX.":"Phones and tablets have a single P.Office window: files open as tabs. Use Samsung DeX to open several windows.",
 "Máy chưa có ứng dụng để mở {0}.":"This device has no app to open {0}.",
 "Đã đóng cửa sổ in trước khi xong":"The print window was closed before finishing",
 "Chỉ có ở bản cài đặt":"Available only in the installed version",

@@ -1,10 +1,14 @@
 package vn.poffice.app
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
@@ -39,6 +43,7 @@ import java.io.FileInputStream
 import java.io.OutputStream
 import java.io.Writer
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
  * Bản Android của P.Office (kế hoạch 3.19, Mục 7.10).
@@ -48,10 +53,11 @@ import kotlin.math.abs
  *  - readClipboard(): chữ, HTML, ảnh trong bộ nhớ tạm cho nút Dán (WebView không cho trang tự đọc bộ nhớ tạm);
  *  - magnify(x, y, zoom), magnifyEnd(): kính lúp của Android khi kéo con trỏ, kéo hai đầu vùng chọn;
  *  - shareBegin/shareChunk/shareEnd, sharePdf: Tệp › Chia sẻ, mở bảng chọn ứng dụng của Android;
+ *  - openWindow, closeWindow, focusWindow, placeWindow, windowPos…: nhiều cửa sổ thật trên Samsung DeX (WindowActivity);
  *  - takeIntentUri(): tệp mở bằng "Mở bằng P.Office" / Chia sẻ từ ứng dụng khác (content://…).
  * Gập/mở máy gập không khởi động lại activity (android:configChanges trong AndroidManifest.xml).
  */
-class MainActivity : TauriActivity() {
+open class MainActivity : TauriActivity() {
   private var appWebView: WebView? = null
   private var printView: WebView? = null
   @Volatile private var pendingUri: String? = null
@@ -79,8 +85,12 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
-    /** tiến trình này đã dựng một cửa sổ: lõi ứng dụng chỉ tạo giao diện một lần cho mỗi tiến trình */
+    /** tiến trình này đã dựng một cửa sổ: lõi ứng dụng chỉ chạy một lần cho mỗi tiến trình */
     private var used = false
+    /** các cửa sổ đang mở trong tiến trình này (nhiều hơn một: Samsung DeX, xem WindowActivity) */
+    private val live = LinkedHashSet<MainActivity>()
+    const val HASH = "vn.poffice.hash"
+    const val TITLE = "vn.poffice.title"
   }
 
   /** Cửa sổ thứ hai trong cùng tiến trình (cửa sổ trước đã đóng nhưng tiến trình còn chạy ngầm) sẽ không có giao diện: màn hình đen,
@@ -92,8 +102,9 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    if (used) restartClean()
+    if (used && live.isEmpty()) restartClean()
     used = true
+    live.add(this)
     enableEdgeToEdge()
     pendingUri = uriOf(intent)
     keepDeviceId()
@@ -212,7 +223,9 @@ class MainActivity : TauriActivity() {
   /** Đóng app từ danh sách ứng dụng mà tiến trình còn sống: lần mở sau nhận cửa sổ mới trên lõi cũ. Kết thúc hẳn để lần sau khởi động sạch. */
   override fun onDestroy() {
     super.onDestroy()
-    if (isFinishing) android.os.Process.killProcess(android.os.Process.myPid())
+    live.remove(this)
+    printFile().delete()
+    if (isFinishing && live.isEmpty()) android.os.Process.killProcess(android.os.Process.myPid())
   }
 
   private fun uriOf(i: Intent?): String? {
@@ -227,7 +240,102 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** Mở một cửa sổ P.Office nữa cạnh cửa sổ này (Samsung DeX, màn hình ngoài): tác vụ riêng, kéo, xếp, đóng độc lập.
+      Lõi (src/lib.rs run_mobile, RunEvent::ActivityRequested) gắn giao diện vào cửa sổ vừa tạo. */
+  private fun openWindow(hash: String, title: String, w: Int, h: Int) {
+    val i = Intent(this, WindowActivity::class.java).putExtra(HASH, hash).putExtra(TITLE, title)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+    val o = ActivityOptions.makeBasic()
+    val area = workArea()
+    val d = resources.displayMetrics.density
+    val ww = min((w * d).toInt(), area.width() * 9 / 10)
+    val hh = min((h * d).toInt(), area.height() * 9 / 10)
+    // mỗi cửa sổ mới lệch xuống một nấc để không che kín cửa sổ trước
+    val step = (28 * d).toInt() * (live.size % 6)
+    val x = min(area.left + (area.width() - ww) / 2 + step, area.right - ww)
+    val y = min(area.top + (area.height() - hh) / 2 + step, area.bottom - hh)
+    o.launchBounds = Rect(x, y, x + ww, y + hh)
+    startActivity(i, o.toBundle())
+  }
+
+  /** Vùng đặt được cửa sổ trên màn hình đang dùng (trừ thanh tác vụ), tính theo điểm ảnh */
+  private fun workArea(): Rect {
+    if (Build.VERSION.SDK_INT >= 30) {
+      val m = windowManager.maximumWindowMetrics
+      val b = m.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars())
+      return Rect(m.bounds.left + b.left, m.bounds.top + b.top, m.bounds.right - b.right, m.bounds.bottom - b.bottom)
+    }
+    val p = Point()
+    @Suppress("DEPRECATION")
+    windowManager.defaultDisplay.getSize(p)
+    return Rect(0, 0, p.x, p.y)
+  }
+
+  private var placedFrom: Rect? = null
+  private fun bounds(): Rect? = if (Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds else null
+
+  /** Đưa cửa sổ này lên trên; có vùng thì đặt luôn vào vùng đó (xếp cạnh nhau) */
+  private fun raise(at: Rect?) {
+    val o = ActivityOptions.makeBasic()
+    if (at != null) o.launchBounds = at
+    try { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).moveTaskToFront(taskId, 0, o.toBundle()) } catch (_: Exception) { /* máy không cho: cửa sổ ở nguyên chỗ */ }
+  }
+
   inner class Bridge {
+    /** Địa chỉ trong ứng dụng của cửa sổ này (rỗng: cửa sổ chính) – lõi đặt vào trang trước khi giao diện chạy */
+    @JavascriptInterface
+    fun windowHash(): String = intent?.getStringExtra(HASH) ?: ""
+
+    @JavascriptInterface
+    fun windowCount(): Int = live.size
+
+    /** false: không ở chế độ nhiều cửa sổ hoặc Android không cho mở */
+    @JavascriptInterface
+    fun openWindow(hash: String, title: String, w: Int, h: Int): Boolean {
+      if (!deskMode()) return false
+      return try { this@MainActivity.openWindow(hash, title, w, h); true } catch (_: Exception) { false }
+    }
+
+    /** Đóng cửa sổ này; cửa sổ cuối cùng thì ở lại (màn hình chính của P.Office) */
+    @JavascriptInterface
+    fun closeWindow() = runOnUiThread { if (live.size > 1) finishAndRemoveTask() }
+
+    @JavascriptInterface
+    fun focusWindow() = runOnUiThread { raise(null) }
+
+    @JavascriptInterface
+    fun windowTitle(t: String) = runOnUiThread {
+      title = t
+      @Suppress("DEPRECATION")
+      setTaskDescription(ActivityManager.TaskDescription(t))
+    }
+
+    /** Vùng đặt được cửa sổ "x,y,rộng,cao" (điểm ảnh) */
+    @JavascriptInterface
+    fun tileArea(): String = workArea().let { "${it.left},${it.top},${it.width()},${it.height()}" }
+
+    /** Dời cửa sổ này vào ô đã chia (điểm ảnh), nhớ chỗ cũ để unplaceWindow trả lại. Android có thể không cho dời: giao diện đối chiếu lại bằng windowBounds */
+    @JavascriptInterface
+    fun placeWindow(x: Int, y: Int, w: Int, h: Int) = runOnUiThread {
+      if (placedFrom == null) placedFrom = bounds()
+      raise(Rect(x, y, x + w, y + h))
+    }
+
+    @JavascriptInterface
+    fun unplaceWindow() = runOnUiThread { placedFrom?.let { raise(it) }; placedFrom = null }
+
+    @JavascriptInterface
+    fun windowBounds(): String = bounds()?.let { "${it.left},${it.top},${it.width()},${it.height()}" } ?: ""
+
+    /** Góc trên bên trái và bề rộng của trang trên màn hình "x,y,rộng" (điểm ảnh): kéo thẻ tệp sang cửa sổ khác */
+    @JavascriptInterface
+    fun windowPos(): String {
+      val v = appWebView ?: return ""
+      val p = IntArray(2)
+      v.getLocationOnScreen(p)
+      return "${p[0]},${p[1]},${v.width}"
+    }
+
     @JavascriptInterface
     fun isDesktopMode(): Boolean = deskMode()
 
@@ -440,7 +548,7 @@ class MainActivity : TauriActivity() {
 
   private val printLock = Any()
   private var printOut: Writer? = null
-  private fun printFile() = File(cacheDir, "po-print.html")
+  private fun printFile() = File(cacheDir, if (id == 0) "po-print.html" else "po-print-$id.html")
 
   private fun printFail() {
     appWebView?.evaluateJavascript("window.__poPrintFail&&window.__poPrintFail()", null)

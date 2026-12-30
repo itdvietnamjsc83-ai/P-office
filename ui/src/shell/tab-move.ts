@@ -2,7 +2,7 @@
    Không dùng kéo thả HTML5: vỏ bản Mac và Linux giữ kéo thả để nhận tệp từ hệ điều hành nên trang không nhận được. Cửa sổ đang kéo theo dõi
    con trỏ (cả khi đã ra ngoài cửa sổ) và báo qua BroadcastChannel; từng cửa sổ tự tính con trỏ có nằm trên thanh tab của mình không.
    Nội dung (kể cả phần chưa lưu) chuyển qua IndexedDB như lệnh Mở trong cửa sổ riêng; tab cũ chỉ đóng khi cửa sổ kia báo đã nhận. */
-import { tauri } from './desktop';
+import { androidBridge, focusWindow, tauri } from './desktop';
 import { SESSION_ID } from './recovery';
 
 type At = { x: number; y: number };
@@ -27,10 +27,23 @@ const waits = new Map<string, (m: Msg) => void>();
 let focused = 0, seq = 0;
 if (typeof window !== 'undefined') { if (document.hasFocus()) focused = Date.now(); window.addEventListener('focus', () => { focused = Date.now(); }); }
 
+/** Samsung DeX: WebView không biết cửa sổ nằm đâu trên màn hình (screenX luôn tính trong cửa sổ) → hỏi vỏ. k: điểm ảnh trên một đơn vị của trang */
+function dexPos(): (At & { k: number }) | null {
+  let s = ''; try { s = androidBridge()?.windowPos?.() ?? ''; } catch { return null; }
+  const [x, y, w] = s.split(',').map(Number);
+  return w ? { x, y, k: w / window.innerWidth || 1 } : null;
+}
+/** Tọa độ màn hình của con trỏ, gửi cho các cửa sổ khác */
+export function screenAt(e: { clientX: number; clientY: number; screenX: number; screenY: number }): At {
+  const a = dexPos();
+  return a ? { x: a.x + e.clientX * a.k, y: a.y + e.clientY * a.k } : { x: e.screenX, y: e.screenY };
+}
+
 type Phys = { x: number; y: number };
-type Win = { innerPosition: () => Promise<Phys>; innerSize: () => Promise<{ width: number }>; setFocus: () => Promise<void> };
+type Win = { innerPosition: () => Promise<Phys>; innerSize: () => Promise<{ width: number }> };
 /** Con trỏ đang ở đâu trong trang này. Bản cài đặt hỏi vỏ (đúng cả khi các màn hình có tỉ lệ khác nhau), bản web suy từ tọa độ màn hình */
 async function here(p: At): Promise<At> {
+  const a = dexPos(); if (a) return { x: (p.x - a.x) / a.k, y: (p.y - a.y) / a.k };
   const w = tauri()?.window as unknown as { getCurrentWindow: () => Win; cursorPosition?: () => Promise<Phys> } | undefined;
   if (w?.cursorPosition) {
     const [c, o, s] = await Promise.all([w.cursorPosition(), w.getCurrentWindow().innerPosition(), w.getCurrentWindow().innerSize()]);
@@ -53,7 +66,7 @@ export function hostTabs(h: () => TabMoveHost): () => void {
     if (m.t === 'give') {
       const ok = await h().take(m.token, m.index).catch(() => false);
       send({ t: 'got', to: m.from, seq: m.seq, ok });
-      if (ok) void (tauri()?.window.getCurrentWindow() as unknown as Win | undefined)?.setFocus().catch(() => undefined);
+      if (ok) focusWindow();
       return;
     }
     waits.get(m.t + m.seq)?.(m);
