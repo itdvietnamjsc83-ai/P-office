@@ -9,7 +9,7 @@ import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Boo
 import { chartSvg } from '../writer/chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
-import { digitEm, fontOfSheet, indentOf, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
+import { digitEm, fontOfSheet, indentPx, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
 import { fsAdjust } from '../../shell/min-font';
 import { autofitLoadedRows, famOf, fitNumber, lineBox, setFitFont, wrapBreaks } from './fit';
 import { CELL_IN, canSpill, spillOf } from './spill';
@@ -164,7 +164,7 @@ const bw = (k?: Style['bt'], col?: string) => borderCss(k, col) ?? '';
 const escH = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const wrapLike = (s: Style | undefined) => !!s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
 /** Kiểu ô → CSS nội tuyến (giống lưới trên màn hình) */
-export function styleCss(s: Style | undefined, numeric: boolean, err = false, fsize?: number): string {
+export function styleCss(s: Style | undefined, numeric: boolean, err = false, fsize?: number, w = Infinity): string {
   const out: string[] = [];
   if (s?.b) out.push('font-weight:700'); if (s?.i) out.push('font-style:italic');
   const deco = objCss(textDeco(s)); if (deco) out.push(deco);
@@ -176,7 +176,7 @@ export function styleCss(s: Style | undefined, numeric: boolean, err = false, fs
   out.push(`text-align:${a === 'ca' ? 'center' : a === 'fill' ? 'left' : a === 'dist' ? 'justify;text-align-last:justify' : a ?? (numeric ? 'right' : err ? 'center' : 'left')}`);
   // giữ dấu xuống dòng (Alt+Enter) và ngắt từ dài đúng như lưới; số không bao giờ xuống dòng
   if (!numeric && wrapLike(s)) out.push('white-space:pre-wrap;overflow-wrap:anywhere');
-  if (indentOf(s)) { const v = 4 + indentOf(s) * 10; if (a === 'right' || a === 'dist') out.push(`padding-right:${v}px`); if (a !== 'right') out.push(`padding-left:${v}px`); }
+  const ind = indentPx(s, numeric ? Infinity : w); if (ind) { const v = 4 + ind; if (a === 'right' || a === 'dist') out.push(`padding-right:${v}px`); if (a !== 'right') out.push(`padding-left:${v}px`); }
   if (s?.dir) out.push(`direction:${s.dir}`);
   if (fsize) out.push(`font-size:${fsize}pt`);
   if (s?.bt) out.push(`border-top:${bw(s.bt, s.btC)}`); if (s?.bb) out.push(`border-bottom:${bw(s.bb, s.bbC)}`); if (s?.bl) out.push(`border-left:${bw(s.bl, s.blC)}`); if (s?.br) out.push(`border-right:${bw(s.br, s.brC)}`);
@@ -267,10 +267,10 @@ export function pageHtml(o: PageHtmlOpts): string {
       const ts = hasTables ? sheetTableCell(sd, r, c) : null;
       const cfS = cx ? ';' + cssText(cfCss(cx, cell?.s?.fill ?? ts?.fill)) : '';
       const ico = cx?.icon ? `<span class="cf-ico">${cx.icon}</span>` : '';
-      const cs = cell?.s, ind = indentOf(cs) ? 4 + indentOf(cs) * 10 - 5 : 0;
-      let W = 0, H = 0, part = false, dx = 0, dy = 0;
+            let W = 0, H = 0, part = false, dx = 0, dy = 0;
       for (let k = c; k <= (mg ? mg.c1 : c); k++) { if (cw(sd, k) > 0 && !colSet.has(k)) { part = true; if (k < c0) dx += cw(sd, k); } W += cw(sd, k); }
       for (let k = r; k <= (mg ? mg.r1 : r); k++) { if (o.hidden?.has(k)) continue; if (rh(sd, k) > 0 && !rowSet.has(k)) { part = true; if (k < R) dy += rh(sd, k); } H += rh(sd, k); }
+      const cs = cell?.s, indW = Math.round(W / kw), ip = indentPx(cs, d.num ? Infinity : indW), ind = ip ? ip - 1 : 0;
       // ô xuống dòng: chữ xuống dòng cùng chỗ như lưới (đúng bề rộng chữ của lưới), phần nhiều hơn chiều cao hàng bị cắt như Excel
       const wl = !d.num && wrapLike(cs);
       if (wl && !cs!.rot && d.text) {
@@ -297,7 +297,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       const f1 = fsize ? { ...cs, size: fsize } : cs, adj = d.text && kz < 1 ? fsAdjust(famOf(f1, dfont), f1?.size ?? dfont.size, !!f1?.b, !!f1?.i, kz) ?? 'none' : '';
       const mid = !cs?.align && !d.num && (d.text === 'TRUE' || d.text === 'FALSE') ? 'text-align:center;' : '';
       const e = edges(r, c, mg);
-      return `<td${span} style="${bz(`${ts ? tsCssText(ts) + ';' : ''}${styleCss(cs, d.num, d.err, fsize)};${mid}${e.css}${d.color ? `color:${d.color};` : ''}${lh ? `line-height:${lh}px;` : ''}${adj ? `font-size-adjust:${adj};` : ''}${part ? 'overflow:hidden;position:relative' : over ? 'overflow:visible;position:relative;z-index:1' : e.segs ? 'overflow:hidden;position:relative' : 'overflow:hidden'}${cfS}`)}">${ico}${cx?.hideValue ? '' : txt}${e.segs}</td>`;
+      return `<td${span} style="${bz(`${ts ? tsCssText(ts) + ';' : ''}${styleCss(cs, d.num, d.err, fsize, indW)};${mid}${e.css}${d.color ? `color:${d.color};` : ''}${lh ? `line-height:${lh}px;` : ''}${adj ? `font-size-adjust:${adj};` : ''}${part ? 'overflow:hidden;position:relative' : over ? 'overflow:visible;position:relative;z-index:1' : e.segs ? 'overflow:hidden;position:relative' : 'overflow:hidden'}${cfS}`)}">${ico}${cx?.hideValue ? '' : txt}${e.segs}</td>`;
     }).join('');
     return `<tr style="height:${rh(sd, R)}px">${st.headings ? `${th}${R + 1}</th>` : ''}${tds}</tr>`;
   }).join('');
