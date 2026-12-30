@@ -158,6 +158,9 @@ class MainActivity : TauriActivity() {
     webView.settings.displayZoomControls = false
     // cỡ chữ hệ thống của máy không được làm tài liệu hiện khác bản máy tính (cỡ giao diện chỉnh bằng A−/A+)
     webView.settings.textZoom = 100
+    // WebView mặc định không vẽ chữ nhỏ hơn 8 px: thu nhỏ trang tính thì chữ to hơn ô, đổi chỗ xuống dòng, đẩy cao hàng (30/12/2026: thu phóng không được đổi trang)
+    webView.settings.minimumFontSize = 1
+    webView.settings.minimumLogicalFontSize = 1
     webView.addJavascriptInterface(Bridge(), "PoAndroid")
   }
 
