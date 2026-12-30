@@ -1,0 +1,20 @@
+"""Đề mục, tên bảng, bảng đều bị gạch ngang (trực tiếp, theo kiểu, theo kiểu ký tự) để thử bỏ gạch cả vùng (W166)."""
+import sys, zipfile
+R = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>%s<w:strike/><w:color w:val="FF0000"/><w:sz w:val="26"/></w:rPr>'
+def p(t, x='', ppr=''): return f'<w:p><w:pPr>{ppr}{R % x}</w:pPr><w:r>{R % x}<w:t xml:space="preserve">{t}</w:t></w:r></w:p>'
+def tc(ps, w=1500): return f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{"".join(ps)}</w:tc>'
+B = '<w:tblBorders>' + ''.join(f'<w:{s} w:val="single" w:sz="4" w:color="000000"/>' for s in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')) + '</w:tblBorders>'
+def tbl(rows): return f'<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/>{B}</w:tblPr><w:tblGrid>{"".join("<w:gridCol w:w=" + chr(34) + "1500" + chr(34) + "/>" for _ in range(6))}</w:tblGrid>{"".join("<w:tr>" + "".join(r) + "</w:tr>" for r in rows)}</w:tbl>'
+J = '<w:jc w:val="center"/>'
+hd = [tc([p(t, '<w:b/>', J)]) for t in ('STT', 'Nội dung công việc', 'Mục tiêu', 'Quy mô, khối lượng', 'Yêu cầu kỹ thuật', 'Yêu cầu chất lượng')]
+r1 = [tc(x) for x in ([p('1', '', J)], [p('Tư vấn quản lý dự án')], [p('Hỗ trợ chủ đầu tư quản lý thực hiện dự án')], [p('- 01 gói cho toàn dự án')], [p('- Quản lý tiến độ, chất lượng;'), p('- Hỗ trợ quản lý hợp đồng;'), p('- Không gồm chi phí giám sát.')], [p('- Báo cáo quản lý dự án hằng tháng;'), p('- Hồ sơ quản lý dự án đầy đủ.')])]
+half = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t xml:space="preserve">Nửa đầu gạch </w:t></w:r><w:r><w:rPr><w:strike w:val="0"/></w:rPr><w:t>nửa sau không gạch</w:t></w:r></w:p>'
+body = half + p('Đoạn mở đầu không nằm trong vùng chọn').replace('<w:strike/>', '') + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>MÔ TẢ DỊCH VỤ TƯ VẤN, DỊCH VỤ KHÁC</w:t></w:r></w:p>' + p('Bảng: Mô tả dịch vụ tư vấn, dịch vụ khác', '<w:i/>', J) + tbl([hd, r1]) + p('Đoạn sau bảng cũng gạch ngang') + p('Đoạn kết không nằm trong vùng chọn').replace('<w:strike/>', '')
+W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+styles = f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="26"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:strike/><w:color w:val="FF0000"/></w:rPr></w:style></w:styles>'
+with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
+    z.writestr('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    z.writestr('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+    z.writestr('word/document.xml', f'<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701"/></w:sectPr></w:body></w:document>')
+    z.writestr('word/styles.xml', styles)

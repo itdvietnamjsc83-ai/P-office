@@ -1296,6 +1296,11 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
       delete pRun['font-family']; // khung bọc phông kiểu đoạn cũng tạo hộp dòng riêng → run phông khác ghi thẳng phông
     }
   }
+  // kiểu đoạn có gạch ngang (gạch chân) mà có chữ tự bỏ gạch: đường gạch của thẻ đoạn vẽ đè lên mọi chữ, chữ không tự tắt được →
+  // tắt ở thẻ đoạn, chữ còn gạch ghi đường gạch riêng (W166)
+  if ((['text-decoration-s', 'text-decoration-u'] as const).some((k) => base[k] && base[k] !== 'none' && kids(p, 'r').some((r) => { const e = kid(kid(r, 'rPr'), k.endsWith('s') ? 'strike' : 'u'); return !!e && (k.endsWith('s') ? !onOff(e) : at(e, 'val') === 'none'); }))) {
+    info.css['text-decoration-line'] = 'none'; runBase = { ...runBase }; delete runBase['text-decoration-s']; delete runBase['text-decoration-u'];
+  }
   if (pc && css0) {
     // định dạng cũ: dựng từ w:pPr cũ như đoạn thường, thêm phần bộ đọc đặt theo chữ của đoạn (cỡ, số đo phông)
     const seen = c.numSeen; c.numSeen = new Set(seen); const o = paraInfo(c, kid(pc, 'pPr')); c.numSeen = seen;

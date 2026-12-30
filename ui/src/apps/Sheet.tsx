@@ -1079,6 +1079,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const moved = lastScroll.current.left > 0 ? hd.map((h) => [h?.style.position ?? '', h?.style.left ?? '']) : null;
     if (moved) hd.forEach((h) => { if (h) { h.style.position = 'relative'; h.style.left = 'auto'; } });
     const left = hd.map((h) => h?.offsetLeft ?? 0);
+    if (!showHead) { let q = 0; for (let c = 0; c < fr.c; c++) { left[c] = q; q += colW(c); } } // tiêu đề cột đang ẩn: không đo được, mọi cột cố định dồn về mép trái
     if (moved) hd.forEach((h, i) => { if (h) [h.style.position, h.style.left] = moved[i]; });
     // hàng/cột đúng kích thước đã đặt thì lấy tổng kích thước (offsetTop/offsetLeft làm tròn, ngăn cố định lệch một điểm so với lúc chưa cuộn)
     let y = showHead ? HEAD_H : 0, x = showHead ? HW : 0;
@@ -2063,8 +2064,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     e.preventDefault(); const z = zoom / 100; const wrap = (e.currentTarget as HTMLElement).parentElement!; const box = wrap.getBoundingClientRect();
     const up = (ev: MouseEvent) => {
       window.removeEventListener('mouseup', up);
-      if (axis === 'r') { const px = (ev.clientY - box.top) / z - 24; let r = 0, acc = 0; while (r < ROWS && acc + rowH(r) < px) { acc += rowH(r); r++; } setSheet((S) => { if (S.split) S.split = { ...S.split, r: Math.max(0, r) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
-      else { const px = (ev.clientX - box.left) / z - HW; let c = 0, acc = 0; while (c < COLS && acc + colW(c) < px) { acc += colW(c); c++; } setSheet((S) => { if (S.split) S.split = { ...S.split, c: Math.max(0, c) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
+      if (axis === 'r') { const px = (ev.clientY - box.top) / z - (showHead ? 24 : 0); let r = 0, acc = 0; while (r < ROWS && acc + rowH(r) < px) { acc += rowH(r); r++; } setSheet((S) => { if (S.split) S.split = { ...S.split, r: Math.max(0, r) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
+      else { const px = (ev.clientX - box.left) / z - (showHead ? HW : 0); let c = 0, acc = 0; while (c < COLS && acc + colW(c) < px) { acc += colW(c); c++; } setSheet((S) => { if (S.split) S.split = { ...S.split, c: Math.max(0, c) }; if (S.split && !S.split.r && !S.split.c) delete S.split; }, false); }
     };
     window.addEventListener('mouseup', up);
   };
@@ -2268,8 +2269,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   /** khung chữ nhật của đối tượng theo tọa độ lưới (gồm tiêu đề hàng/cột) */
   const objRect = (key: string) => {
-    if (key[0] === 'c') { const ch = sheet.charts?.[+key.slice(1)]; return ch ? { x: ch.x + olW, y: ch.y, w: ch.spec.w, h: ch.spec.h } : null; }
-    const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p ? { x: HW + p.x, y: 24 + p.y, w: p.w, h: p.h } : null;
+    const ox = showHead ? 0 : HW, oy = showHead ? 0 : 24; // ẩn tiêu đề hàng cột: đối tượng dời theo ô (.nohead trong styles.css)
+    if (key[0] === 'c') { const ch = sheet.charts?.[+key.slice(1)]; return ch ? { x: ch.x + olW - ox, y: ch.y - oy, w: ch.spec.w, h: ch.spec.h } : null; }
+    const p = sheet.pics?.find((q) => q.id === key.slice(1)); return p ? { x: HW + p.x - ox, y: 24 + p.y - oy, w: p.w, h: p.h } : null;
   };
   /** Chọn đối tượng: kéo khung chọn mọi đối tượng chạm khung (như con trỏ chọn đối tượng của Excel) */
   const pickStart = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -5239,7 +5241,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     <div className={`grid view-${view}${showGrid ? '' : ' nogrid'}${showHead ? '' : ' nohead'}${drag ? (drag.kind === 'fill' ? ' filling' : drag.copy ? ' moving copy' : ' moving') : ''}${drawTool ? ' drawing' : ''}${painter ? ' painting' : ''}${drawBd ? ' bd-draw bd-' + drawBd : ''}`} ref={main ? gridRef : undefined} tabIndex={main ? 0 : -1} onKeyDown={onGridKey} onContextMenuCapture={(e) => { if (dragAt.current || Date.now() < noCtx.current) { e.preventDefault(); e.stopPropagation(); } }} style={{ zoom: zoom / 100, ...(sheet.bg && view !== 'break' ? { backgroundImage: `url("${sheet.bg.src}")`, backgroundRepeat: 'repeat', backgroundSize: `${sheet.bg.w}px ${sheet.bg.h}px`, backgroundPosition: showHead ? `${HW}px 24px` : '0 0' } : {}) }}>
       <table className={'cells' + (fr.c ? ' fz-c' : '')} ref={main ? tableRef : undefined} style={{ fontFamily: `"${dfont.name}", Arial, ${POF_SYM}, sans-serif`, fontSize: `${dfont.size}pt`, ...(zoom < 100 ? { '--thl': '8px', fontSizeAdjust: fsAdjust(famOf(undefined, dfont), dfont.size, false, false, zoom / 100) ?? undefined } : null) } as CSSProperties}>
         <colgroup>
-          <col style={{ width: HW }} />
+          <col style={{ width: HW, display: showHead ? undefined : 'none' }} />{/* ẩn tiêu đề thì cột này phải rút hẳn, không thì bề rộng mọi cột lệch đi một cột */}
           {Array.from({ length: RC }, (_, c) => <col key={c} style={{ width: colW(c) }} />)}
         </colgroup>
         <thead>
@@ -5484,7 +5486,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const grid = renderGrid(true);
   const splitPx = (() => {
     if (!sheet.split) return null; const z = zoom / 100;
-    let top = 24; for (let r = 0; r < sheet.split.r; r++) top += rowH(r); let left = HW; for (let c = 0; c < sheet.split.c; c++) left += colW(c);
+    let top = showHead ? 24 : 0; for (let r = 0; r < sheet.split.r; r++) top += rowH(r); let left = showHead ? HW : 0; for (let c = 0; c < sheet.split.c; c++) left += colW(c);
     return { top: sheet.split.r ? top * z : 0, left: sheet.split.c ? left * z : 0 };
   })();
   const splitView = splitPx && (

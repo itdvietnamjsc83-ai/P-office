@@ -302,7 +302,7 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-bar button { font: inherit; padding: 2px 10px; border: 1px solid #9fbcd6; border-radius: 4px; background: #fff; color: inherit; cursor: pointer; }
 .toc-bar button[data-act="done"] { background: var(--accent, #3C81B5); border-color: transparent; color: #fff; }
 @media print { .toc-bar { display: none; } }
-.caption { text-align: center !important; font-style: italic; font-size: 11pt; }
+.caption { font-style: italic; font-size: 11pt; } .caption:not([style*="text-align"]) { text-align: center !important; } /* người dùng căn lại tên hình, tên bảng thì theo người dùng */
 .footnotes { border-top: 1px solid #000; width: 40%; margin-top: 10mm; padding-top: 4px; font-size: 10pt; }
 .footnotes div { outline: none; }
 .shape { display: inline-block; vertical-align: middle; }
@@ -1003,6 +1003,7 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .flt-list label { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12.5px; }
 .flt-foot { display: flex; justify-content: flex-end; gap: 6px; }
 .nohead .cells thead, .nohead .cells tbody th { display: none; }
+.nohead > :is(.sh-chart, .sh-pic, .slicer, .ink-layer) { margin: -24px 0 0 -40px; } /* vị trí đối tượng tính cả hàng, cột tiêu đề */
 .fmt-num { display: grid; grid-template-columns: 150px 1fr; gap: 12px; min-height: 220px; }
 .fmt-cats { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; overflow: auto; }
 .fmt-cats button { text-align: left; padding: 5px 8px; border: 0; background: none; color: var(--text); cursor: pointer; }

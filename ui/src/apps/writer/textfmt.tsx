@@ -71,23 +71,47 @@ export function fontCssOf(f: FontSpec, keys: Iterable<keyof FontSpec>): CSSPrope
   return out as CSSProperties;
 }
 
+/** đường gạch cần đặt khi người dùng đổi mục gạch chân, gạch ngang: null = bỏ, không có = giữ nguyên của từng chữ */
+export type DecoSet = { ul?: Record<string, string> | null; ulWords?: boolean; strike?: Record<string, string> | null; hidden?: boolean };
+export function decoOf(f: FontSpec, keys: Set<keyof FontSpec>): DecoSet {
+  const o: DecoSet = {}, all = fontCss(f) as Record<string, string>;
+  if (keys.has('ul') || keys.has('ulColor')) { o.ul = f.ul === 'none' ? null : { textDecorationStyle: all.textDecorationStyle === 'solid' ? '' : all.textDecorationStyle, textDecorationColor: f.ulColor === '#000000' ? '' : f.ulColor, textDecorationThickness: all.textDecorationThickness ?? '' }; o.ulWords = f.ul === 'words'; }
+  if (keys.has('strike') || keys.has('dstrike')) o.strike = f.strike || f.dstrike ? { textDecorationStyle: f.dstrike ? 'double' : '' } : null;
+  if (keys.has('hidden')) o.hidden = f.hidden;
+  return o;
+}
+/** thông số đang có của chữ đầu vùng chọn, để hộp Phông chữ mở ra hiện đúng (màu, chữ hoa, giãn cách, nâng hạ, kiểu gạch…) */
+export function readFontSpec(e: Element): Partial<FontSpec> {
+  const cs = getComputedStyle(e), o: Partial<FontSpec> = {}, pt = (v: string) => Math.round(parseFloat(v) * 7.5) / 10, hex = (v: string) => { const m = v.match(/^rgba?\((\d+), (\d+), (\d+)/); return m ? '#' + m.slice(1, 4).map((x) => (+x).toString(16).padStart(2, '0')).join('') : '#000000'; };
+  o.color = hex(cs.color); o.smallCaps = cs.fontVariantCaps === 'small-caps'; o.allCaps = cs.textTransform === 'uppercase'; o.hidden = !!e.closest('.hid');
+  const ls = parseFloat(cs.letterSpacing); if (ls) { o.spacing = ls > 0 ? 'expanded' : 'condensed'; o.spacingBy = Math.abs(pt(cs.letterSpacing)); }
+  for (let x: Element | null = e; x && !/^(P|H[1-6]|LI|TD|TH|DIV)$/.test(x.tagName); x = x.parentElement) {
+    const sx = (x as HTMLElement).style.transform.match(/scaleX\(([\d.]+)\)/); if (sx && !o.scale) o.scale = Math.round(+sx[1] * 100);
+    const s = getComputedStyle(x), va = parseFloat(s.verticalAlign), st = s.textDecorationStyle;
+    if (va && !o.position) { o.position = va > 0 ? 'raised' : 'lowered'; o.positionBy = Math.abs(pt(s.verticalAlign)); }
+    if (s.textDecorationLine.includes('underline') && !o.ul) { o.ul = x.classList.contains('ulw') ? 'words' : st !== 'solid' ? st as FontSpec['ul'] : parseFloat(s.textDecorationThickness) >= 2 ? 'thick' : 'single'; o.ulColor = hex(s.textDecorationColor); }
+    if (s.textDecorationLine.includes('line-through') && st === 'double' && !s.textDecorationLine.includes('underline')) { o.dstrike = true; o.strike = false; }
+  }
+  return o;
+}
+
 const STYLES: [FontSpec['style'], string][] = [['r', 'Thường'], ['i', 'Nghiêng'], ['b', 'Đậm'], ['bi', 'Đậm nghiêng']];
 const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 13.5, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
-export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => void; onApply: (f: FontSpec, css: CSSProperties) => void; onDefault: (f: FontSpec, scope: 'doc' | 'all') => void }) {
+export function FontDialog(p: { fonts: string[]; init: FontSpec; onClose: () => void; onApply: (f: FontSpec, css: CSSProperties, deco?: DecoSet) => void; /** vùng chọn có chỗ gạch ngang, có chỗ không */ mixStrike?: boolean; onDefault: (f: FontSpec, scope: 'doc' | 'all') => void }) {
   const [f, setF] = useState<FontSpec>(p.init);
   const [keys] = useState(() => new Set<keyof FontSpec>());
   const [tab, setTab] = useState<'f' | 'a'>('f');
   const [fx, setFx] = useState(false);
   const [def, setDef] = useState(false);
   const u = (patch: Partial<FontSpec>) => { (Object.keys(patch) as (keyof FontSpec)[]).forEach((k) => keys.add(k)); setF((o) => ({ ...o, ...patch })); };
-  const ck = (k: keyof FontSpec, label: string, extra?: Partial<FontSpec>) => <label className="check"><input type="checkbox" checked={!!f[k]} onChange={(e) => u({ [k]: e.target.checked, ...(e.target.checked ? extra : {}) } as Partial<FontSpec>)} /> {label}</label>;
+  const ck = (k: keyof FontSpec, label: string, extra?: Partial<FontSpec>) => <label className="check"><input type="checkbox" ref={(e) => { if (e) e.indeterminate = k === 'strike' && !!p.mixStrike && !keys.has('strike') && !keys.has('dstrike'); }} checked={!!f[k]} onChange={(e) => u({ [k]: e.target.checked, ...(e.target.checked ? extra : {}) } as Partial<FontSpec>)} /> {label}</label>;
   return (
     <Dialog title="Phông chữ" onClose={p.onClose} width={600} footer={<>
       <button className="btn" onClick={() => setDef(true)}>Đặt làm mặc định</button>
       <button className="btn" onClick={() => setFx(true)}>Hiệu ứng văn bản…</button>
       <span style={{ flex: 1 }} />
-      <button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f, fontCssOf(f, keys))}>OK</button></>}>
+      <button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(f, fontCssOf(f, keys), decoOf(f, keys))}>OK</button></>}>
       <div className="seg">
         <button className={tab === 'f' ? 'on' : ''} onClick={() => setTab('f')}>Phông</button>
         <button className={tab === 'a' ? 'on' : ''} onClick={() => setTab('a')}>Nâng cao</button>
@@ -311,7 +335,7 @@ function mixedOf(blocks: HTMLElement[], first: ParaSpec, MM: number): Set<keyof 
 }
 const LS: [ParaSpec['ls'], string][] = [['single', 'Một dòng'], ['1.5', '1,5 dòng'], ['double', 'Hai dòng'], ['atleast', 'Ít nhất'], ['exact', 'Chính xác'], ['multiple', 'Bội số']];
 
-export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () => void; onDone: () => void; onDefault: (st: ParaSpec, scope: 'doc' | 'all') => void; onTabs: () => void }) {
+export function ParaDialog(p: { blocks: HTMLElement[]; /** mục con của danh sách đang chọn: nhận mọi mục trừ thụt lề (thụt của mục cha đã kéo theo) */ subs?: HTMLElement[]; MM: number; onClose: () => void; onDone: () => void; onDefault: (st: ParaSpec, scope: 'doc' | 'all') => void; onTabs: () => void }) {
   const [st, setSt] = useState<ParaSpec>(() => readPara(p.blocks[0], p.MM));
   const [tab, setTab] = useState<'i' | 'b'>('i');
   const [def, setDef] = useState(false);
@@ -332,7 +356,7 @@ export function ParaDialog(p: { blocks: HTMLElement[]; MM: number; onClose: () =
       <button className="btn" onClick={() => setDef(true)}>Đặt làm mặc định</button>
       <span style={{ flex: 1 }} />
       <button className="btn" onClick={p.onClose}>Hủy</button>
-      <button className="btn primary" onClick={() => { applyParas(p.blocks, st, p.MM, keys); p.onDone(); }}>OK</button></>}>
+      <button className="btn primary" onClick={() => { applyParas(p.blocks, st, p.MM, keys); if (p.subs?.length) applyParas(p.subs, st, p.MM, new Set([...keys].filter((k) => !['left', 'right', 'special', 'by', 'mirror'].includes(k)))); p.onDone(); }}>OK</button></>}>
       {!p.blocks.length && <div className="group-note">Đặt con trỏ vào đoạn văn trước khi mở hộp thoại.</div>}
       <div className="seg">
         <button className={tab === 'i' ? 'on' : ''} onClick={() => setTab('i')}>Thụt lề và giãn cách</button>
