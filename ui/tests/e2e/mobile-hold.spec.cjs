@@ -35,6 +35,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Đổi thời gian trong Tệp › Tùy chọn: 3 giây');
   await p.evaluate(() => localStorage.setItem('poffice.holdMs', '3000')); { const w = await word(); await T('touchStart', [[w.x, w.y]]); await p.waitForTimeout(2400); expect.equal(await menu(), 0, '3 giây: 2,4 giây chưa mở'); await p.waitForTimeout(900); expect.equal(await menu(), 1, '3 giây: mở'); await T('touchEnd', []); await p.keyboard.press('Escape'); }
   await p.waitForTimeout(300); await p.locator('nav.tabs button.file:visible, .t-tabs button:visible').filter({ hasText: /^Tệp$/ }).first().tap(); await p.waitForTimeout(400); await p.locator('.bs-nav button', { hasText: 'Tùy chọn' }).tap();
+  expect.equal(await p.evaluate(() => [...document.querySelectorAll('.sel-h i')].some((i) => { const b = i.getBoundingClientRect(); return b.width && !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('.sel-h'); })), false, 'tay cầm chọn chữ không đè lên trang Tệp');
   const seg = p.locator('.opt-row', { hasText: 'Chạm giữ để mở bảng lệnh' }); expect.equal((await seg.locator('button.on').innerText()).trim(), '3 giây'); await seg.locator('button', { hasText: '1,5 giây' }).tap(); expect.equal(await p.evaluate(() => localStorage.getItem('poffice.holdMs')), '1500'); if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/hold-opt.png' });
   expect.equal(errs.join('|'), ''); await cx.close();
 };

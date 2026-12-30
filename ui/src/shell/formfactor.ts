@@ -102,7 +102,7 @@ const shared = (install: () => () => void) => { let n = 0, off: (() => void) | n
 
 /** Thời gian chạm giữ (30/12/2026 22:24: chạm đúp chọn chữ mà bảng lệnh hiện ngay là sai, phải giữ lâu mới hiện).
     Android báo "chạm giữ" từ khoảng 0,4–0,5 giây, ngắn đến mức cú chạm thứ hai hơi lâu của chạm đúp cũng thành chạm giữ. Ở đây tách hai nấc như Word:
-    0,5 giây chọn từ dưới ngón tay (thấy ngay là máy đã nhận), giữ tiếp đủ holdMs() mới mở bảng lệnh. Chạm đúp, chạm ba lần thì không bao giờ mở. */
+    0,5 giây chọn từ dưới ngón tay (thấy ngay là máy đã nhận), giữ tiếp đủ holdMs() mới mở bảng lệnh. Chạm đúp, chạm ba lần chỉ chọn; vừa chọn xong mà giữ tiếp đủ lâu thì vẫn mở. */
 export const PICK_MS = 500, HOLD_CHOICES = [1000, 1500, 2000, 3000], HOLD_KEY = 'poffice.holdMs';
 export const holdMs = () => { let v = 0; try { v = +(localStorage.getItem(HOLD_KEY) ?? 0); } catch { /* bỏ qua */ } return HOLD_CHOICES.includes(v) ? v : 1500; };
 export const isTouchApp = () => isMobileApp() || forced();
@@ -113,16 +113,14 @@ export const installLongPress = shared(() => {
   if (!isTouchApp()) return () => undefined;
   const isIOS = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
   const mine = () => (isIOS || currentFormFactor() !== 'desktop') && !document.documentElement.dataset.zen; // DeX: giữ rồi kéo là chọn (installTouchDrag)
-  const field = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select');
   let t1 = 0, t2 = 0, x = 0, y = 0, target: Element | null = null, fired = false, down = false, native = false, multi = false, upT = 0, upX = 0, upY = 0;
   const clear = () => { clearTimeout(t1); clearTimeout(t2); t1 = t2 = 0; };
   const pick = () => { if (!multi) target?.dispatchEvent(new CustomEvent('po-hold', { bubbles: true, detail: { x, y } })); };
   const start = (e: TouchEvent) => {
     clear(); fired = native = false; down = true;
-    if (e.touches.length !== 1 || !mine() || field(e.target)) { target = null; return; }
+    if (e.touches.length !== 1 || !mine()) { target = null; return; }
     const t = e.touches[0]; x = t.clientX; y = t.clientY; target = e.target as Element;
     multi = Date.now() - upT < 350 && Math.hypot(x - upX, y - upY) < 24;
-    if (multi) return;
     t1 = window.setTimeout(pick, PICK_MS);
     t2 = window.setTimeout(() => {
       clear(); fired = true; const el = target?.isConnected ? target : document.elementFromPoint(x, y); if (!el) return;
@@ -135,7 +133,7 @@ export const installLongPress = shared(() => {
   // trình duyệt tự coi là chạm giữ rồi thôi báo ngón tay: vẫn đếm tiếp; còn lại (cuộn trang) thì thôi
   const cancel = () => { if (!native) clear(); down = false; upT = Date.now(); };
   const ctx = (e: MouseEvent) => { // không xét pointerType: chạm nhẹ lên vùng đang bôi đen thì Chrome phát contextmenu ghi là 'mouse'
-    if (!e.isTrusted || !(down || Date.now() - upT < 800) || !mine() || field(e.target)) return;
+    if (!e.isTrusted || !(down || Date.now() - upT < 800) || !mine()) return;
     e.preventDefault(); e.stopImmediatePropagation(); native = true;
     if (down && !t1 && !fired) pick();
   };

@@ -2772,7 +2772,8 @@ html[data-ff='phone'] .bs-main { padding: 12px; }
 .cells td.mg-cross > .mg-fzw > .mg-fz > .mg-fz-in { height: 100%; display: flex; flex-direction: column; padding: 0 4px; box-sizing: border-box; }
 
 /* ---- Chọn chữ bằng chạm (bản di động, 19/12/2026): hai tay cầm đầu/cuối vùng chọn, kéo để chọn rộng/hẹp ---- */
-.sel-h { position: fixed; z-index: 9000; width: 0; height: 0; touch-action: none; }
+/* dưới thanh lệnh, trang Tệp, menu, hộp thoại: từng đè lên các phần đó khi chữ vẫn đang được chọn (30/12/2026) */
+.sel-h { position: fixed; z-index: 34; width: 0; height: 0; touch-action: none; }
 .sel-h i { position: absolute; top: 0; width: 22px; height: 22px; background: var(--acc, #3c81b5); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
 .sel-h::before { content: ''; position: absolute; bottom: 0; left: -1px; width: 2px; height: var(--lh, 18px); background: var(--acc, #3c81b5); }
 /* giọt nước: đầu chỉ lên đúng mép chữ, vùng chạm rộng 44px */
