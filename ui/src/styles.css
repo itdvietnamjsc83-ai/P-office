@@ -1682,15 +1682,15 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar { height: 18px; } html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar::after { top: -12px; bottom: -12px; }
 html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar i { width: 56px; height: 5px; }
 .writer-split { flex: none; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--work); }
-.work-center:has(> .writer-split) > .writer-scroll { min-height: 0; }
+.work-center:has(> .writer-split) > :is(.writer-scroll, .sl-center, .slide-stage, .sorter) { min-height: 0; } .writer-split > :is(.sl-center, .slide-stage, .sorter) { min-height: 0; }
 /* trái và phải */
-.work-center.split-side > :is(.writer-scroll, .ruler, .hruler, .change-bar) { margin-right: calc(var(--split) + 6px); }
+.work-center.split-side > :is(.writer-scroll, .ruler, .hruler, .change-bar, .sl-center, .slide-stage, .sorter) { margin-right: calc(var(--split) + 6px); }
 .work-center.split-side > .writer-split { position: absolute; right: 0; top: 0; bottom: 0; width: calc(var(--split) - 6px); }
 .work-center.split-side > .writer-split-bar { position: absolute; right: calc(var(--split) - 6px); top: 0; bottom: 0; width: 12px; height: auto; border-width: 0 1px; cursor: col-resize; }
 .work-center.split-side > .writer-split-bar::after { inset: 0 -2px; } .work-center.split-side > .writer-split-bar i { width: 4px; height: 44px; }
 html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > .writer-split-bar { width: 18px; right: calc(var(--split) - 9px); height: auto; } html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > .writer-split-bar::after { inset: 0 -12px; }
 html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > .writer-split-bar i { width: 5px; height: 56px; } html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > .writer-split { width: calc(var(--split) - 9px); }
-html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > .writer-scroll { margin-right: calc(var(--split) + 9px); }
+html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > :is(.writer-scroll, .sl-center, .slide-stage, .sorter) { margin-right: calc(var(--split) + 9px); }
 
 /* ---- Tệp › Mở, Thông tin (1.0.1) ---- */
 .bs-open-main { flex: 1; min-width: 0; }

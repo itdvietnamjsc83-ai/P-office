@@ -6,7 +6,7 @@ import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { readClipboard } from '../shell/clipboard';
 import { fxStar, slideLayoutIcon, tableIcon } from '../shell/menu-icons';
 import { useDocProps } from '../shell/docprops';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ClipboardPaste, Focus, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
@@ -21,7 +21,7 @@ import {
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from 'lucide-react';
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
-import { Shell } from '../shell/Shell';
+import { Shell, type ShellProps } from '../shell/Shell';
 import { SlideFocus } from './slide/SlideFocus';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
@@ -32,6 +32,7 @@ import { findShare, shareFind, useDocActivation } from '../shell/find-share';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
 import type { AppProps } from './Writer';
+import { PaneShell, SplitHost, SplitShell, SplitView, keepSplitDir, savedSplitDir, type SplitActs, type SplitDir } from './writer/split-pane';
 import {
   CLS_COLOR, CLS_LABEL, DIRS, EFFECTS, FONTS, LAYOUT_PRESETS, START_LABEL, THEMES, TRANSITIONS, animStyle, defaultMaster, expand,
   makeLayouts, newAnim, newTransition, timeline, uid, type Anim, type AnimClass, type HF, type Layout, type Master, type Ph,
@@ -54,7 +55,7 @@ import { TrimDialog, frameAt, frameOf, mediaApi, probeMedia } from './slide/medi
 import { START_LABEL as MEDIA_START, VOL_LEVELS, mediaExt, parseSec, volLabel } from './slide/media';
 import type { Bullet, Media, MediaStart } from './slide/model';
 import { cloneShapes, followAll, isConn, lineKind, rerouted, shortest, targets, type PhBoxes } from './slide/connect';
-import { CornerDownRight, Minus, Route, Spline, Unlink } from 'lucide-react';
+import { ArrowDownUp, Columns2, CornerDownRight, Minus, Route, Spline, Unlink } from 'lucide-react';
 import { CheckSquare, Square, Volume2, VolumeX, ImagePlus, ImageMinus, Clapperboard, Download, Pause, AudioLines } from 'lucide-react';
 import { dropBlobs, srcData } from '../shell/blobs';
 import { useRecovery } from '../shell/recovery';
@@ -142,15 +143,22 @@ function layIcon(l: { kind: string; name: string }) {
   return slideLayoutIcon(k);
 }
 
-export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty }: AppProps) {
-  const activeRef = useActiveRef();
+export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, initialFile, onFileName, onDirty, openExternal, newDoc, docId, sample, startDirty, pane }: AppProps) {
+  /* Chia đôi (31/12/2026, như Writer): vùng thứ hai là một Slide nữa của cùng bài (pane), chung nội dung và Hoàn tác, riêng trang đang xem, thu phóng, ngăn */
+  const splitRef = useRef<SplitHost | null>(null), tabRef = useActiveRef();
+  /** chỉ vùng vừa chạm nhận phím tắt, dán, định dạng */
+  const activeRef = useMemo(() => ({ get current() { return tabRef.current && (pane ? pane.low : !splitRef.current?.low); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [split, setSplit0] = useState<SplitHost | null>(null), [splitPct, setSplitPct] = useState(50), [splitDir, setSplitDir0] = useState<SplitDir>(savedSplitDir);
+  const setSplit = (h: SplitHost | null) => { splitRef.current = h; setSplit0(h); };
+  const first = pane?.doc as unknown as DocSt | undefined;
+  const STAGE = '.doc-host:not([hidden]) ' + (pane ? '.writer-split .slide-stage' : '.slide-stage:not(.writer-split *)');
   /* ô chọn phông: mọi phông đã cài trên máy + phông của bản trình chiếu */
   const fontList = useFontList();
-  const [slides, setSlides0] = useState<SlideT[]>(() => (initialFile || !sample ? blankDeck() : initial()));
+  const [slides, setSlides0] = useState<SlideT[]>(() => first ? first.slides : (initialFile || !sample ? blankDeck() : initial()));
   const phBoxRef = useRef<(x: SlideT) => PhBoxes>(() => ({}));
   /** mọi thao tác trên trang đi qua đây: hình dời, đổi cỡ, xoay hoặc bị xóa thì đường nối đang dính tự cập nhật */
   const setSlides = useCallback((u: SlideT[] | ((ss: SlideT[]) => SlideT[]), load?: boolean) => { if (load || !lockedNow()) setSlides0((ss) => (typeof u === 'function' ? followAll(ss, u(ss), phBoxRef.current) : u)); }, []);
-  const [cur, setCur] = useState(0);
+  const [cur, setCur] = useState(pane?.top0 ?? 0);
   /** chế độ tập trung trên máy cảm ứng: chỉ xem trang chiếu (slide/SlideFocus.tsx) */
   const touchUi = useFormFactor().ff !== 'desktop', [zen, setZen] = useState(false), zenKeys = useRef<((e: KeyboardEvent) => void) | null>(null);
   /* Hoàn tác/Làm lại như PowerPoint: mọi thao tác trên trang chiếu (di chuyển, xóa, định dạng, dấu đầu dòng, sửa chữ…);
@@ -162,10 +170,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** thumb: menu chuột phải của trang chiếu – dựng lại sau khi đã chọn trang vừa bấm (lệnh tác động đúng trang đó) */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[]; thumb?: number } | null>(null);
   const viewLock = useViewOnly();
-  const [master, setMaster0] = useState<Master>(defaultMaster);
-  const [layoutsSt, setLayouts0] = useState<Layout[]>(makeLayouts);
-  const [hf, setHf0] = useState<HF>({ date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
-  const [zoom, setZoom] = useState(() => fitZoom(960, 72, currentFormFactor(), Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210))));
+  const [master, setMaster0] = useState<Master>(first?.master ?? defaultMaster);
+  const [layoutsSt, setLayouts0] = useState<Layout[]>(first?.layouts ?? makeLayouts);
+  const [hf, setHf0] = useState<HF>(first?.hf ?? { date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
+  const [zoom, setZoom] = useState(() => pane?.zoom0 ?? fitZoom(960, 72, currentFormFactor(), Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210))));
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
   const [phSel, setPhSel] = useState<number | null>(null);
@@ -175,11 +183,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table' | 'numStart'>(null);
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp
   useDocActivation((act) => {
+    if (act && (pane ? !pane.low : splitRef.current?.low)) return;
     if (act) setClipN((n) => n + 1);
     if (!act) { if (dlg === 'find') setDlg(null); return; }
     if (findShare.open && dlg === null) setDlg('find');
   });
-  const [slideSize, setSlideSize0] = useState<SlideSize>(DEFAULT_SIZE);
+  const [slideSize, setSlideSize0] = useState<SlideSize>(first?.slideSize ?? DEFAULT_SIZE);
   /** mọi thay đổi do người dùng đi qua đây; chế độ xem thì không đổi được gì */
   const guard = <T,>(set: (v: T) => void) => (v: T) => { if (!lockedNow()) set(v); };
   const setMaster = guard(setMaster0), setLayouts = guard(setLayouts0), setHf = guard(setHf0), setSlideSize = guard(setSlideSize0);
@@ -187,17 +196,39 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const docSt = useMemo<DocSt>(() => ({ slides, master, layouts: layoutsSt, hf, slideSize }), [slides, master, layoutsSt, hf, slideSize]);
   /** bố cục kèm chữ mẫu theo Slide Master hiện hành */
   const layouts = useMemo(() => layoutsSt.map((l) => withTemplates(l, master, ptPxOf(slideSize))), [layoutsSt, master, slideSize]);
-  const hist = useRef<{ past: { st: DocSt; cur: number }[]; future: { st: DocSt; cur: number }[]; last: DocSt | null; lastCur: number; skip: boolean; gesture: number }>({ past: [], future: [], last: null, lastCur: 0, skip: false, gesture: 0 });
+  const ownHist = useRef<{ past: { st: DocSt; cur: number }[]; future: { st: DocSt; cur: number }[]; last: DocSt | null; skip: boolean; gesture: number }>({ past: [], future: [], last: null, skip: false, gesture: 0 });
+  const hist = (pane?.hist as typeof ownHist | undefined) ?? ownHist, curWas = useRef(cur);
+  const sameSt = (a: DocSt, b: DocSt) => (Object.keys(a) as (keyof DocSt)[]).every((k) => a[k] === b[k]);
   useEffect(() => {
     const h = hist.current;
-    if (h.last && h.last !== docSt && !h.skip) {
-      if (h.gesture !== 2) { h.past.push({ st: h.last, cur: h.lastCur }); if (h.past.length > 100) h.past.shift(); }
+    if (h.last && !sameSt(h.last, docSt) && !h.skip) {
+      if (h.gesture !== 2) { h.past.push({ st: h.last, cur: curWas.current }); if (h.past.length > 100) h.past.shift(); }
       if (h.gesture === 1) h.gesture = 2;
       h.future = [];
     }
-    h.skip = false; h.last = docSt; h.lastCur = cur;
+    h.skip = false; h.last = docSt; curWas.current = cur;
   }, [docSt]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { hist.current.lastCur = cur; }, [cur]);
+  /* vùng kia vừa sửa: nhận nội dung, giữ nguyên trang đang xem ở vùng này (kể cả khi vùng kia thêm, xóa, dời trang) */
+  const link = pane ?? split, mine = useRef({ slides, cur }); mine.current = { slides, cur };
+  const take = useCallback((d: DocSt) => {
+    const id = mine.current.slides[mine.current.cur]?.id, at = d.slides.findIndex((x) => x.id === id);
+    setSlides0(d.slides); setMaster0(d.master); setLayouts0(d.layouts); setHf0(d.hf); setSlideSize0(d.slideSize);
+    const to = at >= 0 ? at : Math.min(mine.current.cur, d.slides.length - 1); curKeep.current = to; setCur(to); setMulti(new Set());
+  }, []);
+  const curKeep = useRef(-1);
+  useEffect(() => { if (link) return link.onDoc(take); }, [link, take]);
+  useEffect(() => { link?.shareDoc(docSt, take); }, [link, docSt, take]);
+  /* cuộn đồng bộ: sang trang ở vùng đang dùng thì vùng kia sang theo bấy nhiêu trang */
+  useEffect(() => {
+    if (!link) return; const k = pane ? 'low' : 'top';
+    link.step[k] = (d) => setCur((c) => { const n = Math.max(0, Math.min(mine.current.slides.length - 1, c + d)); curKeep.current = n; return n; });
+    return () => { link.step[k] = undefined; };
+  }, [link, pane]);
+  useEffect(() => {
+    const d = cur - curWas.current; curWas.current = cur;
+    if (curKeep.current === cur) { curKeep.current = -1; return; } curKeep.current = -1;
+    if (d && link?.sync && activeRef.current) link.step[pane ? 'top' : 'low']?.(d);
+  }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const [, setClipN] = useState(0);
   const [fmtPainter, setFmtPainter] = useState<Partial<Shape> | null>(null);
   /** Chép định dạng của chữ (bôi đen chữ nguồn → bôi đen chữ đích) */
@@ -260,7 +291,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       void dprops.load(f.data);
       const x = await readPptx(f.data, blobs.current);
       setSlides(x.slides, true); setMaster0(x.master); setLayouts0(x.layouts); setHf0(x.hf); setSlideSize0(x.canvas);
-      hist.current = { past: [], future: [], last: null, lastCur: 0, skip: true, gesture: 0 };
+      hist.current = { past: [], future: [], last: null, skip: true, gesture: 0 };
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
       setDocKeep({ keep: x.keep, objs: x.objs, layoutParts: x.layoutParts, masterPart: x.masterPart, size: x.size, scale: x.scale, offX: x.offX, offY: x.offY, masterO: x.master, layoutsO: x.layouts, hO: x.canvas.h });
       setUnsupported(x.unsupported); setDocTitle(x.title);
@@ -272,6 +303,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doSave = async (forceDialog = false) => {
+    if (pane) { pane.act().save(forceDialog); return; }
     try {
       const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như PowerPoint
@@ -357,6 +389,31 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     pickObjs(added.map((x) => x.id));
   };
 
+  /* ---------- Chia đôi: hai vùng xem của cùng bài ---------- */
+  const goZen = () => { if (pane) { pane.act().focusAt?.(cur); return; } setZen(true); };
+  /** thu trang chiếu cho vừa vùng xem (chỉ đổi cách xem); người dùng tự phóng thì thôi; bỏ chia thì về mức cũ */
+  const splitFit = useRef<{ from: number; to: number } | null>(null);
+  const fitPane = () => {
+    const box = document.querySelector<HTMLElement>(STAGE), was = splitFit.current; if (!box || view !== 'normal' || (was && zoom !== was.to)) return;
+    const from = was?.from ?? zoom, to = Math.max(10, Math.min(from, Math.floor(100 * Math.min((box.clientWidth - 44) / (slideSize.w * 0.9), (box.clientHeight - 44) / (slideSize.h * 0.9)))));
+    splitFit.current = { from, to }; if (to !== zoom) setZoom(to);
+  };
+  const fitRef = useRef(fitPane); fitRef.current = fitPane;
+  useEffect(() => { if (!pane) return; pane.fitLow = () => fitRef.current(); const t = setTimeout(() => fitRef.current(), 60); return () => { clearTimeout(t); pane.fitLow = undefined; }; }, [pane]);
+  useEffect(() => {
+    if (pane) return; const f = splitFit.current;
+    if (!split) { if (f && zoom === f.to) setZoom(f.from); splitFit.current = null; return; }
+    const t = setTimeout(() => { fitRef.current(); split.fitLow?.(); }, 90); return () => clearTimeout(t);
+  }, [split, splitDir, splitPct]); // eslint-disable-line react-hooks/exhaustive-deps
+  const splitActs = useRef<SplitActs>(null!);
+  splitActs.current = { save: (as) => void doSave(as), close: () => setSplit(null), focus: () => setZen(true), focusAt: (i) => { setCur(i); setZen(true); }, unfocus: () => setZen(false), newWindow: () => undefined, sbs: () => undefined, dir: (d) => splitAs(d), read: () => undefined, preview: () => undefined, print: () => undefined };
+  const toggleSplit = () => {
+    if (pane) { pane.act().close(); return; }
+    if (split) { setSplit(null); return; }
+    const h = new SplitHost('slide', () => splitActs.current, zoom, cur); h.own = true; h.hist = hist; h.doc = docSt as unknown as Record<string, unknown>;
+    setSplitPct(50); setSplit(h);
+  };
+  const splitAs = (d: SplitDir) => { if (pane) { pane.act().dir(d); return; } keepSplitDir(d); setSplitDir0(d); setSplitPct(50); if (!split) toggleSplit(); };
   const deck: Deck = { master, layouts, hf, size: slideSize };
   /* ---------- in: toàn trang, ghi chú, dàn ý, phát tay ---------- */
   const [printLayout, setPrintLayout] = useState<SlidePrintLayout>('full');
@@ -591,7 +648,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** chữ, bảng, ảnh chép từ phần mềm khác */
   const pasteOutside = (files: File[], text: string, html = '') => {
     // có định dạng: hộp văn bản, bảng (ô gộp, tô, viền), ảnh; ảnh chụp kèm theo của Excel/Word thì bỏ qua
-    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    const stage = document.querySelector<HTMLElement>(STAGE + ' .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
     if (/<(table|p|li|span|b|strong|h\d|div)\b|data-po-chart/i.test(html) && stage) {
       const cnt: Record<string, number> = {};
       const made = shapesFromHtml(html, { font: master.bodyFont, color: master.textColor, accent: master.accent, ptPx: ptPxNow(), size: slideSize }, (k) => { cnt[k] ??= s.shapes.length; return `${k} ${++cnt[k]}`; }, (q, w) => heightForText(stage, q, w));
@@ -714,7 +771,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
-  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`.doc-host:not([hidden]) .slide-stage .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
+  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`${STAGE} .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
   const readStageSel = () => {
@@ -944,7 +1001,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const fitPrev = useRef<{ s: SlideT; lay: Layout; size: SlideSize } | null>(null);
   const fitPend = useRef(new Set<string>());
   const runFit = () => {
-    const stage = document.querySelector<HTMLElement>('.doc-host:not([hidden]) .slide-stage .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
+    const stage = document.querySelector<HTMLElement>(STAGE + ' .slide') ?? document.querySelector<HTMLElement>('.slide-stage .slide');
     if (!activeRef.current || view !== 'normal' || show || !stage || !fitPend.current.size || hist.current.gesture) return;
     const phs: Partial<SlideT> = {}; let phRich = s.phRich; const shs: Record<string, Partial<Shape>> = {};
     for (const id of [...fitPend.current]) {
@@ -1775,7 +1832,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         big({ id: 'notesv', label: 'Trang ghi chú', icon: StickyNote, active: view === 'notes', onClick: () => setView('notes') }),
         big({ id: 'reading', label: 'Chế độ đọc', icon: BookOpen, onClick: () => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); } }),
       ] },
-      ...(touchUi ? [{ id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, tip: 'Chỉ còn trang chiếu để xem và trình bày: vuốt để chuyển trang, chụm hai ngón để phóng', disabled: view === 'master', onClick: () => setZen(true) })] }] : []),
+      ...(touchUi ? [{ id: 'imm', label: 'Đắm chìm', items: [big({ id: 'focus', label: 'Tập trung', icon: Focus, tip: 'Chỉ còn trang chiếu để xem và trình bày: vuốt để chuyển trang, chụm hai ngón để phóng', disabled: view === 'master', onClick: goZen })] }] : []),
+      { id: 'win', label: 'Cửa sổ', items: [big({ id: 'split', label: link ? 'Bỏ chia' : 'Chia đôi', icon: splitDir === 'side' ? Columns2 : Rows3, active: !!link, tip: 'Chia cửa sổ thành hai vùng để xem, sửa hai trang chiếu của cùng bài. Mũi tên: chia dọc hoặc chia ngang', onClick: toggleSplit, menu: () => [
+        { label: 'Chia ngang (trên, dưới)', icon: <Rows3 size={16} />, checked: savedSplitDir() === 'stack', onClick: () => splitAs('stack') }, { label: 'Chia dọc (trái, phải)', icon: <Columns2 size={16} />, checked: savedSplitDir() === 'side', onClick: () => splitAs('side') },
+        ...(link ? [{ sep: true } as MenuItem, { label: 'Bỏ chia', onClick: toggleSplit }] : [])] }),
+        stack([sm({ id: 'splitsync', label: 'Cuộn đồng bộ', icon: ArrowDownUp, active: !!link?.sync, disabled: !link, tip: 'Sang trang ở vùng này thì vùng kia sang theo. Bấm lần nữa để xem riêng', onClick: () => link?.toggleSync() })])] },
       { id: 'master', label: 'Chế độ xem mẫu', items: [big({ id: 'sm', label: 'Slide Master', icon: LayoutTemplate, active: view === 'master', onClick: () => (view === 'master' ? closeMaster() : enterMaster()) })] },
       { id: 'showg', label: 'Hiển thị', items: [stack([sm({ id: 'grid', label: 'Đường lưới', icon: Grid3x3, active: grid, onClick: () => setGrid((v) => !v) })], [sm({ id: 'guides', label: 'Đường căn', icon: Crosshair, active: guides, onClick: () => setGuides((v) => !v) })]), stack([sm({ id: 'notesp', label: 'Ghi chú', icon: StickyNote, active: notesOn && view === 'normal', onClick: () => { if (view !== 'normal') { setView('normal'); setNotesOn(true); } else setNotesOn((v) => !v); } })], [sm({ id: 'selp', label: 'Ngăn Chọn', icon: Layers, active: selPane, onClick: () => { setCmtPane(false); setSelPane((v) => !v); } })])] },
     ] },
@@ -2047,9 +2108,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
 
   const secLabel = secStart >= 0 ? <> · Phần: {raw(slides[secStart].section)}</> : null;
   const ctxAll = !ctxMenu ? [] : ctxMenu.thumb !== undefined ? thumbMenuItems(ctxMenu.thumb) : ctxMenu.items, ctxItems = viewLock ? viewItems(ctxAll) : ctxAll;
+  const Outer = (pane ? PaneShell : SplitShell) as (p: ShellProps & { host: SplitHost | null }) => ReactNode;
   return (
     <>
-      <Shell
+      <Outer
+        host={pane ?? split}
         onComments={() => { setCmtPane(!cmtPane || selPane); setSelPane(false); }}
         tabAction={<button className="pill pill-show" title="Trình chiếu từ trang hiện tại (Shift+F5). Từ đầu: F5" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span className="pill-l">Trình chiếu</span></button>}
         meta={APPS.slide}
@@ -2092,7 +2155,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           <button className={'st-view' + (view === 'normal' ? ' on' : '')} title="Thường – soạn trang chiếu" onClick={() => setView('normal')}><PanelLeft size={14} /></button>
           <button className={'st-view' + (view === 'sorter' ? ' on' : '')} title="Sắp xếp trang" onClick={() => setView('sorter')}><Grid2x2 size={14} /></button>
           <button className="st-view" title="Chế độ đọc" onClick={() => { setSetup({ ...setup, mode: 'window' }); setShow({ i: cur, presenter: false }); }}><BookOpen size={14} /></button>
-          {touchUi && <button className="st-view" title="Tập trung" disabled={view === 'master'} onClick={() => setZen(true)}><Focus size={14} /></button>}
+          {touchUi && <button className="st-view" title="Tập trung" disabled={view === 'master'} onClick={goZen}><Focus size={14} /></button>}
           <button className="st-view st-wide st-show" title="Trình chiếu từ trang hiện tại (Shift+F5)" onClick={() => setShow({ i: cur, presenter: false })}><Presentation size={14} /><span>Trình chiếu</span></button>
         </>}
         hideChrome={zen}
@@ -2115,8 +2178,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onRedo={() => undoRedo(true)}
       >
         {center}
+        {split && <SplitView pct={splitPct} setPct={setSplitPct} host={split} dir={splitDir}><Slide theme={uiTheme} setTheme={setTheme} onHome={onHome} fileName={displayName} openExternal={openExternal} pane={split} /></SplitView>}
         {zen && <SlideFocus slides={slides} deck={deck} start={cur} keys={zenKeys} onExit={(i) => { setZen(false); select(i); }} />}
-      </Shell>
+      </Outer>
       {fprot.dialogs}
       <input ref={picInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); if (f.length) void insertPictures(f, picPh.current ?? freePicPh()); picPh.current = null; e.target.value = ''; }} />
       <input ref={videoInput} type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv,.wmv,.avi,.mkv" hidden aria-label="Chọn video" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickMedia(f, 'video'); e.target.value = ''; }} />
