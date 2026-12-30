@@ -62,7 +62,7 @@ export const SPLIT_MIN = 15;
 export function SplitView({ pct, setPct, host, dir = 'stack', children }: { pct: number; setPct: (v: number) => void; host: SplitHost; dir?: SplitDir; children: ReactNode }) {
   const bar = useRef<HTMLDivElement>(null), side = dir === 'side', fit = (v: number) => Math.max(SPLIT_MIN, Math.min(100 - SPLIT_MIN, v));
   // trái và phải: vùng thứ hai đặt sát mép phải, phần có sẵn (thước, trang) chừa lề phải tương ứng
-  useLayoutEffect(() => { const w = bar.current!.parentElement!; w.classList.toggle('split-side', side); w.style.setProperty('--split', pct + '%'); return () => { w.classList.remove('split-side'); w.style.removeProperty('--split'); }; }, [side, pct]);
+  useLayoutEffect(() => { const w = bar.current!.parentElement!; w.classList.add('split-on'); w.classList.toggle('split-side', side); w.style.setProperty('--split', pct + '%'); return () => { w.classList.remove('split-on', 'split-side'); w.style.removeProperty('--split'); }; }, [side, pct]);
   // cuộn đồng bộ: vùng đang cuộn đi bao nhiêu thì vùng kia đi bấy nhiêu, giữ khoảng cách hai chỗ đang xem
   useEffect(() => {
     const w = bar.current!.parentElement!, two = () => [w.querySelector<HTMLElement>(':scope > .writer-scroll'), w.querySelector<HTMLElement>(':scope > .writer-split .writer-scroll')] as const;

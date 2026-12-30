@@ -1690,7 +1690,7 @@ html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.h::after { inset: -10p
 html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar { height: 18px; } html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar::after { top: -12px; bottom: -12px; }
 html:is([data-ff='phone'], [data-ff='tablet']) .writer-split-bar i { width: 56px; height: 5px; }
 .writer-split { flex: none; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--work); }
-.work-center:has(> .writer-split) > :is(.writer-scroll, .sl-center, .slide-stage, .sorter) { min-height: 0; } .writer-split > :is(.sl-center, .slide-stage, .sorter) { min-height: 0; }
+.work-center.split-on > :is(.writer-scroll, .sl-center, .slide-stage, .sorter) { min-height: 0; } .writer-split > :is(.sl-center, .slide-stage, .sorter) { min-height: 0; }
 /* trái và phải */
 .work-center.split-side > :is(.writer-scroll, .ruler, .hruler, .change-bar, .sl-center, .slide-stage, .sorter) { margin-right: calc(var(--split) + 6px); }
 .work-center.split-side > .writer-split { position: absolute; right: 0; top: 0; bottom: 0; width: calc(var(--split) - 6px); }
@@ -3181,7 +3181,7 @@ html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-
 .m-quick-h { display: flex; align-items: center; justify-content: space-between; } .m-quick-h:has(.m-quick-x) .m-quick-l { padding-top: 0; }
 .m-quick-x { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 14px; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--ink, #000); }
 /* tập trung khi chia đôi: chỉ vùng trên nằm dưới vùng giờ, pin; chỉ vùng dưới nằm trên thanh điều hướng */
-html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen] .work-center:has(> .writer-split) > .writer-scroll { padding-bottom: 40px; }
+html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen] .work-center.split-on > .writer-scroll { padding-bottom: 40px; }
 /* dòng lệnh nhỏ trên chữ vừa chọn bằng ngón tay */
 .sel-bar { position: fixed; z-index: 34; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.24); }
 /* vùng chạm rộng hơn phần nhìn thấy để bấm bằng ngón tay vẫn trúng */
