@@ -734,7 +734,13 @@ export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: num
   /** dòng người dùng bỏ khỏi mục lục (Sửa mục lục): khóa "cấp|chữ đề mục" – giữ qua mỗi lần mục lục tự cập nhật */
   skip?: string[];
   /** danh mục hình, bảng: nhãn chú thích gom vào (Hình, Bảng…) */
-  tof?: string };
+  tof?: string;
+  /** sửa tay trong mục lục (nội dung bên dưới giữ nguyên), khóa như skip: t = chữ (n: vẫn giữ số tự động phía trước), l = cấp, p = số trang */
+  ov?: Record<string, TocOv>;
+  /** dòng tự thêm: đứng sau dòng có khóa đầu tiên còn trong mục lục ('' = trên cùng) */
+  add?: TocAdd[] };
+export type TocOv = { t?: string; n?: 1; l?: number; p?: string };
+export type TocAdd = { id: string; after: string[]; l: number; t: string; p: string };
 /** Khóa một dòng mục lục để ghi nhớ dòng đã bỏ: cấp + chữ đề mục (bỏ khoảng trắng thừa) */
 export const tocKey = (l: number, text: string) => `${l}|${text.replace(/\s+/g, ' ').trim()}`;
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
@@ -752,16 +758,40 @@ const escH = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Dựng HTML mục lục từ cấu hình và danh sách đề mục; mọi định dạng nằm ngay trong mục lục. */
 /** dấu dẫn tới số trang: một dấu tab như Word (layoutTabs tính bề rộng tới lề phải); số trang ngay sau chữ thì chỉ cách một khoảng */
 const tocLeader = (cfg: TocCfg) => (cfg.rightPages ? `<span class="tabst toc-d ${cfg.leader}" contenteditable="false">&nbsp;</span>` : `<span class="toc-d ${cfg.leader}"></span>`);
-type TocRow = { l: number; num: string; text: string; page: string; i: number };
+export type TocRow = { l: number; num: string; text: string; page: string; /** thứ tự đề mục; dòng tự thêm thì không có */ i?: number };
+export type TocOut = TocRow & { k: string; off?: boolean; man?: boolean; /** số trang gõ tay */ mp?: boolean };
+/** Các dòng mục lục thật sự hiện: dòng tự động theo đề mục, rồi chồng phần sửa tay (bỏ, đổi chữ, cấp, số trang, dòng thêm). edit: giữ cả dòng đã bỏ */
+export function tocRows(cfg: TocCfg, rows: TocRow[], edit = false): TocOut[] {
+  const skip = new Set(cfg.skip ?? []), seen = new Map<string, number>(), out: TocOut[] = [];
+  for (const r of rows) {
+    if (r.l > cfg.levels) continue;
+    // hai đề mục trùng cấp, trùng chữ: từ dòng thứ hai thêm số thứ tự để sửa riêng từng dòng
+    const b = tocKey(r.l, r.text), n = (seen.get(b) ?? 0) + 1; seen.set(b, n);
+    const k = n > 1 ? `${b}\u00b6${n}` : b, o = cfg.ov?.[k];
+    out.push({ ...r, k, ...(o ? { man: true, l: o.l ?? r.l, page: o.p ?? r.page, ...(o.p !== undefined ? { mp: true } : {}), ...(o.t !== undefined ? { text: o.t, num: o.n ? r.num : '' } : {}) } : {}), ...(skip.has(k) ? { off: true } : {}) });
+  }
+  const back = new Map<string, number>(); // nhiều dòng thêm sau cùng một dòng: giữ thứ tự đã thêm
+  for (const a of cfg.add ?? []) {
+    const at = a.after.find((k) => k === '' || out.some((x) => x.k === k)), i = at === undefined ? out.length - 1 : at === '' ? -1 : out.findIndex((x) => x.k === at);
+    const row = { l: a.l, num: '', text: a.t, page: a.p, k: a.id, man: true, mp: true }, n = back.get(at ?? '\u0000') ?? 0; back.set(at ?? '\u0000', n + 1);
+    out.splice(i + 1 + n, 0, row);
+  }
+  return edit ? out : out.filter((r) => !r.off);
+}
 /** Đổi số trang của một dòng mục lục, giữ định dạng của số cũ (nghiêng, đậm, cỡ chữ) */
 export const setTocPage = (p: HTMLElement, text: string) => {
   const tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let last: Text | null = null;
   for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) if (n.data) { if (last) last.data = ''; last = n; }
   if (last) last.data = text; else if (p.lastElementChild) { let e: Element = p.lastElementChild; while (e.lastElementChild) e = e.lastElementChild; e.textContent = text; } else p.textContent = text;
 };
+/** Đổi kiểu nét nối tới số trang của một dòng; data-ld báo cho lúc lưu sửa điểm dừng tab của dòng đọc từ tệp Word */
+export const setRowLeader = (r: HTMLElement, v: TocCfg['leader']) => {
+  const d = r.querySelector('.toc-d'); if (!d) return; d.classList.remove('dots', 'dash', 'line', 'none'); d.classList.add(v); if (!r.classList.contains('ps')) return; r.dataset.ld = v;
+  try { const l = JSON.parse(r.dataset.tabs ?? '[]') as TabStop[], x = l.filter((t) => t.align === 'right').pop(); if (x) { x.leader = v; r.dataset.tabs = JSON.stringify(l); } } catch { /* không có */ }
+};
 /** Dòng mục lục theo mẫu các dòng đọc từ tệp Word (tpl): mục còn nguyên chữ → chính dòng gốc (data-ox), chỉ thay số trang; mục mới/đổi
     chữ → chép dòng gốc cùng cấp (kiểu đoạn, tab, định dạng chữ), thay chữ và số trang (data-oxt = dòng mẫu để ghi DOCX) */
-function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums: boolean): HTMLElement | null {
+export function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums: boolean): HTMLElement | null {
   const key = (x: string) => x.replace(/[\s\u00a0]+/g, ''), num = nums ? r.num : '';
   const same = tpl.find((e) => e.dataset.ox && !used.has(e) && e.dataset.l === String(r.l) && key(e.querySelector('.toc-t')?.textContent ?? '') === key(num + r.text));
   const src = same ?? tpl.find((e) => e.dataset.l === String(r.l) && !!e.querySelector('.toc-t .tabst') === !!num) ?? tpl.find((e) => e.dataset.l === String(r.l));
@@ -781,28 +811,28 @@ function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums:
     t.replaceChildren(...parts);
   }
   const p = el.querySelector<HTMLElement>('.toc-p'); if (p && p.textContent !== r.page) setTocPage(p, r.page);
+  if (r.i === undefined) delete el.dataset.hi; else el.dataset.hi = String(r.i);
   return el;
 }
 export function tocHtml(cfg: TocCfg, rows: TocRow[], edit = false, tpl: HTMLElement[] = []) {
   const head = cfg.title ? `<div class="toc-h" style="text-align:${cfg.titleAlign}">${escH(cfg.title)}</div>` : '';
   // Sửa mục lục: dòng đã bỏ vẫn hiện (mờ, gạch ngang) để khôi phục được; thoát chế độ sửa thì ẩn hẳn
-  const skip = new Set(cfg.skip ?? []);
   const bar = edit ? `<div class="toc-bar"><span>Bấm vào dòng để bỏ hoặc khôi phục (Shift+bấm: cả loạt dòng liền nhau)</span><button type="button" data-act="all">Khôi phục tất cả</button><button type="button" data-act="done">Xong</button></div>` : '';
-  const used = new Set<HTMLElement>();
-  const body = rows.filter((r) => r.l <= cfg.levels).filter((r) => edit || !skip.has(tocKey(r.l, r.text))).map((r) => {
-    const k = tocKey(r.l, r.text);
-    const ex = edit ? `${skip.has(k) ? ' off' : ''}" data-k="${escH(k).replace(/"/g, '&quot;')}` : '';
+  const used = new Set<HTMLElement>(); tpl = tpl.filter((e) => e.querySelector('.toc-p'));
+  const body = tocRows(cfg, rows, edit).map((r) => {
+    const k = r.k, hi = r.i === undefined ? '' : ` data-hi="${r.i}"`;
+    const ex = edit ? `${r.off ? ' off' : ''}" data-k="${escH(k).replace(/"/g, '&quot;')}` : '';
     const v = tocLevel(cfg, r.l);
     const ps = cfg.ps?.length ? cfg.ps[Math.min(r.l, cfg.ps.length) - 1] : undefined;
     const fr = ps !== undefined && cfg.pages && tpl.length ? tocRowFrom(tpl, used, r, cfg.nums) : null;
-    if (fr) { fr.dataset.hi = String(r.i); if (edit) { fr.dataset.k = k; if (skip.has(k)) fr.classList.add('off'); } else delete fr.dataset.k; return fr.outerHTML; }
+    if (fr) { if (edit) { fr.dataset.k = k; if (r.off) fr.classList.add('off'); } else delete fr.dataset.k; return fr.outerHTML; }
     if (ps !== undefined) {
       const page = cfg.pages ? `${tocLeader(cfg)}<span class="toc-p">${r.page}</span>` : '';
-      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}${ex}"${hi} data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
     }
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `${tocLeader(cfg)}<span class="toc-p">${r.page}</span>` : '';
-    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}"${hi} data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
   }).join('');
   return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${bar}${head}${body || `<div class="muted">${cfg.tof ? `Chưa có chú thích ${escH(cfg.tof)} nào. Thêm bằng Tham chiếu › Chèn chú thích.` : 'Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).'}</div>`}</div>`;
 }

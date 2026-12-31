@@ -277,6 +277,10 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .mk-hl { position: absolute; inset: 0; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
 .mk-hl > i { position: absolute; background: #dcdcdc; }
 .mk-hl > i.me { background: #a6a6a6; }
+/* gõ sửa ngay trên một dòng mục lục */
+.toc-inp { position: absolute; z-index: 6; box-sizing: border-box; margin: 0; padding: 1px 3px; border: 1px solid #3C81B5; border-radius: 2px; background: #fff; outline: 0; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.toc-pick, .toc-pick .ed :is(p, h1, h2, h3, h4, h5, h6, li) { cursor: copy; }
+.toc-pick .ed :is(p, h1, h2, h3, h4, h5, h6):hover { background: rgba(60, 129, 181, .15); }
 .pm-bar { display: flex; gap: 2px; padding: 3px 8px; }
 .pm-bar > button { min-width: 32px; height: 28px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--fg, #000); font-size: 14px; cursor: pointer; }
 .pm-bar > button:hover { background: var(--hover); border-color: var(--line); }

@@ -96,7 +96,7 @@ type Ctx = {
   fe?: boolean; // settings có w:useFELayout
   headNumId?: string; // numId của danh sách đã cho headNum
   /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
-  tocSkips?: string[][];
+  tocSkips?: unknown[]; tofEdits?: unknown[]; tofN?: number;
   /** w:num có startOverride: numId → cấp → số bắt đầu; numSeen: w:num đã gặp ở đoạn trước */
   numOv?: Map<string, Map<number, number>>;
   numSeen?: Set<string>;
@@ -1860,14 +1860,25 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
   const tm = /\\t\s+"([^"]+)"/.exec(instr);
   const tsty: { id: string; l: number }[] = [];
   if (tm) { const parts = tm[1].split(/[,;]/); for (let k = 0; k < parts.length; k += 2) { const nm = parts[k].trim(); const l = Math.max(1, Math.min(9, +(parts[k + 1] ?? 1) || 1)); const st = Array.from(c.styles.values()).find((x) => x.id === nm || (x.name ?? '') === nm); if (st) tsty.push({ id: st.id, l }); } }
-  const skip = /\\c\b/.test(instr) ? undefined : c.tocSkips?.[(c.tocN = (c.tocN ?? 0) + 1) - 1];
-  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}), ...(skip?.length ? { skip } : {}) };
+  const man = /\\c\b/.test(instr) ? c.tofEdits?.[(c.tofN = (c.tofN ?? 0) + 1) - 1] : c.tocSkips?.[(c.tocN = (c.tocN ?? 0) + 1) - 1];
+  const { skip, ov, add } = tocMan(man);
+  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}), ...(skip?.length ? { skip } : {}), ...(ov ? { ov } : {}), ...(add ? { add } : {}) };
   const tof = /\\c\s+"?([^"\\]+?)"?\s*(?:\\|$)/.exec(instr)?.[1]; // danh mục hình/bảng theo chú thích (\c "Hình")
   // danh mục hình/bảng: mọi dòng theo kiểu đoạn của các mục trong tệp (Table of Figures)
   if (tof || (tsty.length && !o)) { const id = entries.map((p) => at(kid(kid(p, 'pPr'), 'pStyle'), 'val')).find(Boolean); if (id && !lvOfStyle(id)) cfg.ps = [id]; if (tof) cfg.levels = 1; }
   const rows = pre0(entries) ? [] : entries.map((p) => tocRowHtml(c, p, lvOfStyle(at(kid(kid(p, 'pPr'), 'pStyle'), 'val')) || 1));
   const cached = rows.length > 0 && rows.every(Boolean) && rows.some((r) => r!.includes('class="toc-p"'));
   return { html: `<div class="toc${tof ? ' tof' : ''}" contenteditable="false" data-toc="${levels}"${tof ? ` data-tof="${escHtml(tof)}"` : ''}${cached ? ' data-tc="1"' : ''} data-instr="${escHtml(instr)}" data-tocps="${escHtml([...new Set([...ps, ...(cfg.ps ?? [])])].filter(Boolean).join(' '))}" data-cfg="${escHtml(JSON.stringify(cfg))}">${cached ? `<div class="toc-in">${rows.join('')}</div>` : ''}</div>`, last, end };
+}
+/** Phần sửa tay của mục lục ghi trong biến tài liệu; giá trị lạ thì bỏ (tệp có thể do phần mềm khác ghi) */
+function tocMan(v: unknown): { skip?: string[]; ov?: Record<string, { t?: string; n?: 1; l?: number; p?: string }>; add?: { id: string; after: string[]; l: number; t: string; p: string }[] } {
+  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : []), lvl = (x: unknown) => (typeof x === 'number' && x >= 1 && x <= 9 ? Math.round(x) : undefined);
+  if (Array.isArray(v)) { const k = strs(v); return k.length ? { skip: k } : {}; }
+  if (!v || typeof v !== 'object') return {};
+  const g = v as { s?: unknown; o?: unknown; a?: unknown }, skip = strs(g.s), ov: Record<string, { t?: string; n?: 1; l?: number; p?: string }> = {};
+  if (g.o && typeof g.o === 'object') for (const [k, x] of Object.entries(g.o as Record<string, { t?: unknown; n?: unknown; l?: unknown; p?: unknown } | null>)) { if (!x) continue; const l = lvl(x.l); const e = { ...(typeof x.t === 'string' ? { t: x.t } : {}), ...(x.n ? { n: 1 as const } : {}), ...(l ? { l } : {}), ...(typeof x.p === 'string' ? { p: x.p } : {}) }; if (Object.keys(e).length) ov[k] = e; }
+  const add = (Array.isArray(g.a) ? g.a as Record<string, unknown>[] : []).filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id as string, after: strs(x.after), l: lvl(x.l) ?? 1, t: typeof x.t === 'string' ? x.t : '', p: typeof x.p === 'string' ? x.p : '' }));
+  return { ...(skip.length ? { skip } : {}), ...(Object.keys(ov).length ? { ov } : {}), ...(add.length ? { add } : {}) };
 }
 /** from, until: đọc tiếp từ khối from và dừng khi quá mốc giờ until (tài liệu dài nhường nhịp cho giao diện); trả về khối kế tiếp phải đọc */
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder, from = 0, until = Infinity): number {
@@ -2433,7 +2444,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; c.fe = !!settings?.getElementsByTagNameNS('*', 'useFELayout').length;
     const sp = settings?.getElementsByTagNameNS('*', 'splitPgBreakAndParaMark')[0]; c.splitPg = c.compat < 15 && !!sp && onOff(sp) !== false; }
   { const dt = settings ? Array.from(settings.getElementsByTagNameNS('*', 'defaultTabStop'))[0] : undefined; const v = dt ? atn(dt, 'val') : undefined; if (v) c.defTab = v; }
-  { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === 'POfficeTocSkip') : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) c.tocSkips = v; } catch { /* hỏng thì bỏ qua */ } }
+  for (const [name, put] of [['POfficeTocSkip', (v: unknown[]) => { c.tocSkips = v; }], ['POfficeTofEdit', (v: unknown[]) => { c.tofEdits = v; }]] as const) { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === name) : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) put(v); } catch { /* hỏng thì bỏ qua */ } }
   // ảnh → data URL
   await eachPar(rels, async (r) => {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); return; }

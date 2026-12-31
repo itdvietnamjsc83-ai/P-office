@@ -75,7 +75,7 @@ import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss,
 import { specOf, warmCharts } from '../shell/chart-clip';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, extendSpec, splitOlAt, type HeadLevel, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, setRowLeader, tocLevel, tocHtml, tocRows, tocRowFrom, type TocAdd, type TocOv, type TocRow, DEFAULT_TOC, extendSpec, splitOlAt, type HeadLevel, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { addText as addShapeText, fillColorOf, fillToGrad, gradPresets, hitsText, isLineShape, removeText as removeShapeText, setFillColor, setGrad, setHAlign as setShapeHAlign, setTextColor as setShapeTextColor, setTransparency, setVAlign as setShapeVAlign, shapeTitle, transparency, txOf as shpTx } from './writer/shape-ops';
 import { FillEffectsDialog } from './sheet/gradient-dialog';
@@ -132,7 +132,7 @@ import { fnrefBeside, leaveFnref, selectFnref, selectedFnref } from './writer/fn
 import { tableLook, wordTable, type TableLook } from './writer/new-table';
 import { buildTable, replaceBlocks, tableToText, rememberSep, type Sep } from './writer/convert-table';
 import { inkOn } from './writer/docx-common';
-import { Contrast, Minus } from 'lucide-react';
+import { Contrast, Minus, RotateCcw } from 'lucide-react';
 import { parseColor, withAlpha } from '../shell/color-alpha';
 import { fadeText, hfPicEl, HfPicBox, type HfPicSel, type HfRect } from './writer/hf-pic';
 import { designOf, faded, hfFrame, HfShapes, inkFor, mixOn, stOf, tidy, type HfCell, type HfPen, type HfShape, type HfTool } from './writer/hf-design';
@@ -143,6 +143,7 @@ import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDia
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 import { offline } from './writer/offline';
 import { clearNumMark, syncNumMark } from './writer/num-mark';
+import { tocMenu } from './writer/toc-menu';
 import { isolate, markAt, markBox, markOf, sameLevel, setLiKind, setLiSuff, setMarkFmt, type Mark } from './writer/mark';
 import { markMenu, type MarkKindChange, type MarkScope } from './writer/mark-menu';
 import { SEL_EACH, selLayer } from './writer/sel-band';
@@ -1004,7 +1005,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   useEffect(() => { if (setupLoad.current !== loadStamp) { setupLoad.current = loadStamp; return; } histRef.current?.commitAux(); }, [setup, borders, design, loadStamp]);
   const changeTickRef = useRef(0);
   const savedMeta = useRef('');
-  const tocFileRef = useRef(new Map<string, { sg: string; map: number[]; rows: Map<string, { pg0: string; pf: string }> }>()); // mốc mục lục của tệp (fillToc)
+  const tocFileRef = useRef(new Map<string, { sgs: Map<string, number[]>; rows: Map<string, { pg0: string; pf: string }> }>()); // mốc mục lục của tệp (fillToc)
   const loadTick = useRef(-1); // changeTick lúc vừa mở tệp: chưa soạn thảo gì thì mục lục giữ đúng như trong tệp
   const bumpAt = useRef(0), bumpT = useRef(0);
   /** báo tài liệu vừa đổi. Gõ liền tay: lần đầu vẽ ngay (dấu chưa lưu), các phím sau gom lại – vẽ lại cả khung mỗi phím làm chữ hiện chậm */
@@ -5297,6 +5298,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   ];
   /** mục lục đọc từ tệp Word: đề mục/số trang lúc mở, mục thứ mấy ứng với dòng nào */
   const tocFile = tocFileRef.current;
+  /** khóa của từng dòng mục lục đang hiện ('' = dòng của tệp không ứng với đề mục nào) và hàm tính các dòng tự động */
+  const tocRowKey = useRef(new WeakMap<HTMLElement, string>());
+  const tocSource = useRef<((t: HTMLElement, cfg: TocCfg) => TocRow[]) | null>(null);
+  /** số trang (đúng kiểu số) của một khối trong bài */
+  const tocLabel = useRef<((e: HTMLElement) => string) | null>(null);
   /** Mục lục tự động: tự cập nhật đề mục và số trang mỗi khi tài liệu thay đổi. */
   const fillToc = (force = false, pagesNow = true) => {
     const ed = bodyRef.current;
@@ -5316,10 +5322,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const pn = pageNumbers(pgs, secs);
     const labelAt = (k: number) => chapPre(k, pn[k]?.chap) + fmtNum(pn[k]?.n ?? k + setup.start, pn[k]?.fmt ?? setup.numFmt);
     let changed = false;
-    tocs.forEach((t) => {
-      const cfg = readTocCfg(t);
+    const source = (t: HTMLElement, cfg: TocCfg): TocRow[] => {
       const tof = t.dataset.tof;
-      const rows = tof
+      const rows: (TocRow & { i: number })[] = tof
         ? captionsOf(ed, tof).map((c, i) => ({ l: 1, num: '', text: blockText(c), page: paged ? labelAt(pageAtY(c.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }))
         : cfg.tsty?.length ? (() => { // mục lục theo kiểu (\t): đoạn mang các kiểu đó (+ đề mục nếu có \o), theo thứ tự trong tài liệu
           const want = new Map(cfg.tsty!.map((x) => [x.id, x.l]));
@@ -5330,33 +5335,40 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         : hs.map((h, i) => ({ l: lv(h), num: nums[i], text: headText(h), page: paged ? labelAt(pageAtY(h.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt), i }));
       // đề mục không có chữ (dòng trống mang kiểu đề mục) không vào mục lục như Word; bỏ khoảng trắng thừa hai đầu
       for (let k = rows.length - 1; k >= 0; k--) { rows[k].text = rows[k].text.replace(/[\u200b]/g, '').replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, ''); if (!rows[k].text) rows.splice(k, 1); }
+      return rows;
+    };
+    tocSource.current = source; tocLabel.current = (e) => (paged ? labelAt(pageAtY(e.offsetTop + edTop)) : fmtNum(setup.start, setup.numFmt));
+    tocs.forEach((t) => {
+      const cfg = readTocCfg(t), rows = source(t, cfg);
       // mục lục đọc từ tệp Word: giữ đúng dòng và số trang ghi trong tệp (Word mở tệp cũng không tự tính lại); đề mục không đổi thì chỉ
       // sửa số trang của mục đã sang trang khác sau khi soạn thảo; đề mục đổi hoặc bấm Cập nhật → dựng lại theo mẫu từng dòng gốc
       if (t.dataset.tc && !t.dataset.tedit && !force) {
-        const list = rows.filter((r) => r.l <= cfg.levels), sg = JSON.stringify(list.map((r) => [r.l, r.num, r.text]));
+        const list = tocRows(cfg, rows), sg = JSON.stringify(list.map((r) => [r.l, r.num, r.text]));
         const els = Array.from(t.querySelectorAll<HTMLElement>('.toc-row'));
         const key = (x: string) => x.replace(/[\s\u00a0]+/g, ''), byText = new Map(list.map((r, k) => [key(`${r.num}${r.text}`), k]));
         const bmHi = (r: HTMLElement) => { const b = r.dataset.bm ? document.getElementById(r.dataset.bm) : null; const h = b && ed.contains(b) ? hs.findIndex((x) => x.contains(b) || (b.nextElementSibling === x)) : -1; return h >= 0 ? list.findIndex((x) => x.i === h) : -1; };
-        const id = els[0]?.dataset.ox ?? '';
+        const id = t.dataset.oid ?? els[0]?.dataset.ox ?? ''; if (id && !t.dataset.oid) t.dataset.oid = id;
         let st = tocFile.get(id);
         // mốc lúc mở tệp (chưa soạn thảo gì): trang P.Office tính cho từng dòng + số trang ghi trong tệp. Mốc theo số hiệu dòng gốc (data-ox)
         // nên còn nguyên khi Hoàn tác dựng lại khối mục lục
         if (!st || changeTickRef.current === loadTick.current) {
           const map = els.map((r) => { const k = byText.get(key(r.querySelector('.toc-t')?.textContent ?? '')); return k ?? bmHi(r); });
-          if (!paged) { els.forEach((r, k) => { const w = map[k]; const v = w >= 0 ? String(list[w].i) : ''; if ((r.dataset.hi ?? '') !== v) { if (v) r.dataset.hi = v; else delete r.dataset.hi; } }); return; } // không chia trang: chưa có số trang để làm mốc
-          st = { sg, map, rows: new Map(els.map((r, k) => [r.dataset.ox ?? `#${k}`, { pg0: map[k] >= 0 ? list[map[k]].page : '', pf: r.querySelector('.toc-p')?.textContent ?? '' }])) };
-          els.forEach((r, k) => { const w = st!.map[k]; const v = w >= 0 ? String(list[w].i) : ''; if ((r.dataset.hi ?? '') !== v) { if (v) r.dataset.hi = v; else delete r.dataset.hi; } });
+          if (!paged) { els.forEach((r, k) => { const w = map[k]; const v = w >= 0 ? String(list[w].i ?? '') : ''; if ((r.dataset.hi ?? '') !== v) { if (v) r.dataset.hi = v; else delete r.dataset.hi; } }); return; } // không chia trang: chưa có số trang để làm mốc
+          st = { sgs: new Map([[sg, map]]), rows: new Map(els.map((r, k) => [r.dataset.ox ?? `#${k}`, { pg0: map[k] >= 0 ? list[map[k]].page : '', pf: r.querySelector('.toc-p')?.textContent ?? '' }])) };
+          els.forEach((r, k) => { const w = map[k]; const v = w >= 0 ? String(list[w].i ?? '') : ''; tocRowKey.current.set(r, w >= 0 ? list[w].k : ''); if ((r.dataset.hi ?? '') !== v) { if (v) r.dataset.hi = v; else delete r.dataset.hi; } });
           tocFile.set(id, st);
           return;
         }
-        if (st.sg === sg && st.map.length === els.length) {
+        const map = st.sgs.get(sg);
+        if (map && map.length === els.length) {
+          els.forEach((r, k) => tocRowKey.current.set(r, map[k] >= 0 ? list[map[k]].k : ''));
           if (!paged || !pagesNow) return;
           // đề mục còn ở trang lúc mở → số trang của tệp; đã sang trang khác → số trang hiện tại
           const touched: HTMLElement[] = []; const h0 = t.offsetHeight;
           els.forEach((r, k) => {
-            const w = st!.map[k], b = st!.rows.get(r.dataset.ox ?? `#${k}`); if (w < 0 || !b) return;
-            const v = String(list[w].i); if ((r.dataset.hi ?? '') !== v) r.dataset.hi = v;
-            const want = list[w].page === b.pg0 ? b.pf : list[w].page, p = r.querySelector<HTMLElement>('.toc-p');
+            const w = map[k], b = st!.rows.get(r.dataset.ox ?? r.dataset.tk ?? `#${k}`); if (w < 0 || (!b && !list[w].mp)) return;
+            const v = String(list[w].i ?? ''); if (v && (r.dataset.hi ?? '') !== v) r.dataset.hi = v;
+            const want = list[w].mp ? list[w].page : list[w].page === b!.pg0 ? b!.pf : list[w].page, p = r.querySelector<HTMLElement>('.toc-p');
             if (p && (p.textContent ?? '') !== want) { setTocPage(p, want); touched.push(r); }
           });
           if (touched.length) { layoutTabs(ed, (blk) => touched.includes(blk), [t]); if (t.offsetHeight !== h0) changed = true; }
@@ -5367,11 +5379,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       // chỉ số trang đổi (đề mục, cấp, định dạng như cũ) → sửa tại chỗ số trang: giữ nguyên các dòng mục lục và khoảng chia trang
       // trong đó, không phải chia trang lại cả tài liệu lần nữa (mục lục vài trăm dòng)
       const edit = !!t.dataset.tedit;
-      const skip = new Set(edit ? [] : cfg.skip ?? []);
-      const sig = (edit ? 'E' : '') + JSON.stringify(cfg) + '\u0001' + rows.filter((r) => r.l <= cfg.levels).map((r) => `${r.l}|${r.num}|${r.text}`).join('\u0002');
+      const fin = tocRows(cfg, rows, edit), keyed = () => Array.from(t.querySelectorAll<HTMLElement>('.toc-row')).forEach((r, k) => { if (fin[k]) tocRowKey.current.set(r, fin[k].k); });
+      const sig = (edit ? 'E' : '') + JSON.stringify(cfg) + '\u0001' + fin.map((r) => `${r.l}|${r.num}|${r.text}`).join('\u0002');
       const cur = Array.from(t.querySelectorAll<HTMLElement>('.toc-row .toc-p'));
-      const want = rows.filter((r) => r.l <= cfg.levels && !skip.has(tocKey(r.l, r.text)));
+      const want = fin;
       if (t.dataset.tsig === sig && cfg.pages && cur.length === want.length) {
+        keyed();
         if (!pagesNow) return;
         const touched: HTMLElement[] = []; const h0 = t.offsetHeight;
         cur.forEach((p, k) => { if (p.textContent !== want[k].page) { setTocPage(p, want[k].page); const r = p.closest<HTMLElement>('.toc-row'); if (r) touched.push(r); } });
@@ -5381,12 +5394,163 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const html = tocHtml(cfg, rows, edit, Array.from(t.querySelectorAll<HTMLElement>('.toc-row[data-ox], .toc-row[data-oxt]')));
       t.dataset.tsig = sig;
       if (t.innerHTML !== html) { t.innerHTML = html; changed = true; }
+      keyed();
     });
     return changed;
   };
 
   fillTocRef.current = (force, pages) => withFlat(() => fillToc(force, pages));
   /** Sửa mục lục (chỉ vào được từ menu chuột phải, tránh sửa nhầm): dòng hiện kèm dấu để bỏ/khôi phục; bấm ra ngoài, Esc hoặc Xong thì thoát */
+  /* ---------- sửa thẳng từng dòng mục lục (góp ý 10:49 31/12/2026): chỉ đổi trong mục lục, nội dung bên dưới giữ nguyên ---------- */
+  type TocOp = { t?: string; p?: string; l?: number; del?: true; reset?: true; ins?: 'above' | 'below'; row?: { l: number; t: string } };
+  /** 'toc': chỉ mục lục; 'body': đổi cả đề mục trong bài */
+  const tocBoth = useRef(false);
+  const tocNum = (r: TocRow) => (r.num ? r.num + ' ' : '');
+  const tocText = (row: HTMLElement) => { const e = row.querySelector('.toc-t')?.cloneNode(true) as HTMLElement | undefined; e?.querySelectorAll('.tabst').forEach((x) => x.replaceWith(' ')); return (e?.textContent ?? '').replace(/[\s\u00a0]+/g, ' ').trim(); };
+  const tocHeadOf = (row: HTMLElement): HTMLElement | null => { const v = row.dataset.hi; if (!v) return null; const ed = bodyRef.current; if (!ed) return null; const tof = row.closest<HTMLElement>('.toc')?.dataset.tof; return (tof ? captionsOf(ed, tof)[+v] as HTMLElement : +v < 0 ? Array.from(ed.querySelectorAll<HTMLElement>('[data-ps]')).filter((x) => !x.closest('.toc'))[-1 - +v] : ed.querySelectorAll<HTMLElement>(HEAD_QUERY)[+v]) ?? null; };
+  /** một thao tác trên dòng row của mục lục tc; trả về dòng sau khi đổi (dòng mới khi chèn) */
+  const tocOp = (tc: HTMLElement, row: HTMLElement | null, op: TocOp): HTMLElement | null => {
+    const cfg = readTocCfg(tc), src = tocSource.current?.(tc, cfg); if (!src) return null;
+    const els = Array.from(tc.querySelectorAll<HTMLElement>('.toc-row')), at = row ? els.indexOf(row) : -1, keyOf = (e?: HTMLElement) => (e ? tocRowKey.current.get(e) ?? '' : '');
+    const next: TocCfg = { ...cfg, skip: [...(cfg.skip ?? [])], ov: { ...(cfg.ov ?? {}) }, add: (cfg.add ?? []).map((a) => ({ ...a })) };
+    const add = next.add!, ov = next.ov!, newId = () => `+${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+    const above = (i: number) => { const o: string[] = []; for (let k = i; k >= 0 && o.length < 4; k--) { const x = keyOf(els[k]); if (x) o.push(x); } if (o.length < 4) o.push(''); return o; };
+    let k = keyOf(row ?? undefined);
+    // dòng của tệp không ứng với đề mục nào: từ nay coi là dòng tự thêm để Cập nhật không làm mất
+    if (row && !k && !op.del && !op.ins) { k = newId(); add.push({ id: k, after: above(at - 1), l: +(row.dataset.l ?? 1), t: tocText(row), p: row.querySelector('.toc-p')?.textContent ?? '' }); }
+    const mine = add.find((a) => a.id === k), auto = tocRows({ ...cfg, ov: undefined, skip: undefined, add: undefined }, src).find((r) => r.k === k);
+    let show = k;
+    if (op.ins) {
+      show = newId(); const ref = op.ins === 'above' ? at - 1 : at, chain = above(ref), l = op.row?.l ?? +(row?.dataset.l ?? 1);
+      const a: TocAdd = { id: show, after: chain, l, t: op.row?.t ?? '', p: row?.querySelector('.toc-p')?.textContent ?? '' };
+      // đứng ngay sau dòng neo: trước các dòng đã thêm sau cùng dòng ấy
+      const j = add.findIndex((x) => x.after[0] === chain[0]); if (j < 0) add.push(a); else add.splice(j, 0, a);
+    } else if (op.del) {
+      if (mine) { add.splice(add.indexOf(mine), 1); add.forEach((a) => { a.after = a.after.filter((x) => x !== k); if (!a.after.length) a.after = ['']; }); } else if (k) next.skip!.push(k);
+    } else if (op.reset) { delete ov[k]; next.skip = next.skip!.filter((x) => x !== k); }
+    else if (mine) { if (op.t !== undefined) mine.t = op.t; if (op.p !== undefined) mine.p = op.p; if (op.l) mine.l = op.l; }
+    else if (auto) {
+      const o: TocOv = { ...(ov[k] ?? {}) };
+      if (op.t !== undefined) { const n = tocNum(auto), keep = !!auto.num && op.t.startsWith(auto.num); const t = keep ? op.t.slice(auto.num.length).trim() : op.t; if (op.t === (n + auto.text).trim()) { delete o.t; delete o.n; } else { o.t = t; if (keep) o.n = 1; else delete o.n; } }
+      if (op.p !== undefined) { if (op.p === auto.page && !tc.dataset.tc) delete o.p; else o.p = op.p; }
+      if (op.l) { if (op.l === auto.l) delete o.l; else o.l = op.l; }
+      if (Object.keys(o).length) ov[k] = o; else delete ov[k];
+    }
+    if (!next.skip!.length) delete next.skip; if (!Object.keys(ov).length) delete next.ov; if (!add.length) delete next.add;
+    tc.dataset.cfg = JSON.stringify(next);
+    const st = tc.dataset.tc ? tocFile.get(tc.dataset.oid ?? '') : undefined;
+    if (!st) { fillTocRef.current(true); afterChange(); return Array.from(tc.querySelectorAll<HTMLElement>('.toc-row')).find((e) => keyOf(e) === show) ?? null; }
+    // mục lục đang giữ nguyên các dòng của tệp Word: chỉ đổi đúng dòng này, dòng khác và số trang của tệp giữ nguyên
+    const after = tocRows(next, src), want = after.find((r) => r.k === show); let done: HTMLElement | null = row;
+    if (op.del) row?.remove();
+    else if (want) {
+      const file = row && !op.ins ? st.rows.get(row.dataset.ox ?? row.dataset.tk ?? '') : undefined;
+      const page = want.mp || !file ? want.page : want.page === file.pg0 ? file.pf : want.page, made = tocRowFrom(els, new Set(), { ...want, page }, cfg.nums);
+      if (made) {
+        if (row && !op.ins) { const ox = row.dataset.ox ?? row.dataset.tk; if (made.dataset.ox && made.dataset.ox !== ox) { made.dataset.oxt = made.dataset.ox; delete made.dataset.ox; } if (ox && !made.dataset.ox) made.dataset.tk = ox; }
+        else { delete made.dataset.tk; if (made.dataset.ox) { made.dataset.oxt = made.dataset.ox; delete made.dataset.ox; } }
+        if (!op.ins) row!.replaceWith(made); else if (op.ins === 'above') row!.before(made); else row!.after(made);
+        tocRowKey.current.set(made, show); done = made;
+      }
+    }
+    const ix = new Map(after.map((r, i) => [r.k, i]));
+    st.sgs.set(JSON.stringify(after.map((r) => [r.l, r.num, r.text])), Array.from(tc.querySelectorAll<HTMLElement>('.toc-row')).map((e) => ix.get(keyOf(e)) ?? -1));
+    if (done?.isConnected && bodyRef.current) layoutTabs(bodyRef.current, (b) => b === done, [tc]);
+    relayoutRef.current(); afterChange(); return done;
+  };
+  /** Bỏ mọi chỗ sửa tay (chữ, cấp, số trang, dòng thêm, dòng đã xóa) */
+  const tocResetAll = (tc: HTMLElement) => { const c = readTocCfg(tc); delete c.ov; delete c.add; delete c.skip; tc.dataset.cfg = JSON.stringify(c); fillTocRef.current(true); afterChange(); };
+  const tocSet = (tc: HTMLElement, f: (c: TocCfg) => TocCfg) => { const c = f(readTocCfg(tc)); tc.dataset.cfg = JSON.stringify(c); if (!tc.dataset.tof) tc.dataset.toc = String(c.levels); fillTocRef.current(true); relayoutRef.current(); afterChange(); };
+  const tocLevelOp = (tc: HTMLElement, row: HTMLElement, l: number): HTMLElement | null => {
+    const h = tocBoth.current ? tocHeadOf(row) : null; if (h && h.matches(HEAD_QUERY)) { const n = row.dataset.hi; mkCaret(h); applyStyleId('Heading' + l); fillTocRef.current(true); return tc.querySelector<HTMLElement>(`.toc-row[data-hi="${n}"]`); }
+    return tocOp(tc, row, { l });
+  };
+  const tocTextOp = (tc: HTMLElement, row: HTMLElement, t: string): HTMLElement | null => {
+    const h = tocBoth.current ? tocHeadOf(row) : null;
+    if (h) { // sửa cả đề mục trong bài: chữ mới mang định dạng của chữ đầu đề mục
+      const num = h.dataset.hn ?? h.dataset.sn ?? '', txt = num && t.startsWith(num) ? t.slice(num.length).trim() : t, n = row.dataset.hi, w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let first: Text | null = null;
+      for (let x = w.nextNode() as Text | null; x; x = w.nextNode() as Text | null) { if (x.parentElement?.closest('.fnref, .fld, .hid, .pg-gap')) continue; if (!first && x.data.trim()) first = x; else if (first) x.data = ''; }
+      if (first) first.data = txt; else h.textContent = txt;
+      fillTocRef.current(true); afterChange(); return tc.querySelector<HTMLElement>(`.toc-row[data-hi="${n}"]`);
+    }
+    return tocOp(tc, row, { t });
+  };
+  /** Ô gõ đặt đúng chỗ chữ (hoặc số trang) của dòng: Enter chèn dòng dưới, Tab/Shift+Tab đổi cấp, mũi tên lên/xuống sang dòng khác, Esc bỏ */
+  const tocInput = useRef<{ close: (keep: boolean) => HTMLElement | null } | null>(null);
+  const tocType = (tc: HTMLElement, row0: HTMLElement, part: 't' | 'p' = 't', x?: number) => {
+    tocInput.current?.close(true);
+    const host = flowRef.current, row = row0.isConnected ? row0 : null, box = row?.querySelector<HTMLElement>(part === 't' ? '.toc-t' : '.toc-p'); if (!host || !row || !box) return;
+    const hr = host.getBoundingClientRect(), z = hr.width / (host.offsetWidth || 1) || 1, rr = row.getBoundingClientRect(), br = box.getBoundingClientRect(), pr = row.querySelector('.toc-p')?.getBoundingClientRect();
+    const deep = (() => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let n = w.nextNode() as Text | null; while (n && !n.data.trim()) n = w.nextNode() as Text | null; return n?.parentElement ?? box; })(), cs = getComputedStyle(deep), rs = getComputedStyle(row);
+    const a = document.createElement('textarea'), old = part === 't' ? tocText(row) : (box.textContent ?? '').trim(), lh = parseFloat(rs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
+    const left = part === 't' ? (br.width ? br.left : rr.left + (parseFloat(rs.paddingLeft) || 0) * z) : Math.min(br.left, rr.right - 44 * z), right = part === 't' ? Math.max(left + 120 * z, (pr?.width ? pr.left : rr.right) - 6 * z) : rr.right + 4 * z;
+    a.className = 'toc-inp'; a.rows = 1; a.value = old; a.spellcheck = false; a.setAttribute('aria-label', part === 't' ? t18('Chữ của dòng mục lục') : t18('Số trang của dòng mục lục'));
+    a.style.cssText = `left:${((left - hr.left) / z - 3).toFixed(1)}px;top:${((rr.top - hr.top) / z - 1).toFixed(1)}px;width:${((right - left) / z + 3).toFixed(1)}px;font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily};line-height:${lh}px;color:${cs.color};text-align:${part === 'p' ? 'right' : 'left'};text-transform:${cs.textTransform}`;
+    host.appendChild(a);
+    const grow = () => { a.style.height = 'auto'; a.style.height = Math.max(lh + 2, a.scrollHeight) + 'px'; }; grow();
+    let over = false; const key0 = tocRowKey.current.get(row) ?? '';
+    const close = (keep: boolean): HTMLElement | null => {
+      if (over) return row.isConnected ? row : null; over = true; tocInput.current = null; const v = a.value.replace(/\s+/g, ' ').trim(); a.remove();
+      if (!row.isConnected) return null;
+      if (keep && v !== old && (v || part === 'p')) return part === 't' ? tocTextOp(tc, row, v) : tocOp(tc, row, { p: v });
+      if (!v && part === 't' && key0.startsWith('+') || !keep && !old && key0.startsWith('+')) { tocOp(tc, row, { del: true }); return null; } // dòng vừa chèn mà để trống: bỏ
+      if (keep && !v && part === 't') return tocOp(tc, row, { reset: true });
+      return row;
+    };
+    tocInput.current = { close };
+    const stop = (e: Event) => e.stopPropagation();
+    for (const n of ['keyup', 'keypress', 'beforeinput', 'copy', 'cut', 'paste', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'pointerdown', 'compositionstart', 'compositionupdate', 'compositionend']) a.addEventListener(n, stop);
+    a.addEventListener('input', (e) => { e.stopPropagation(); if (/\n/.test(a.value)) a.value = a.value.replace(/\s*\n\s*/g, ' '); grow(); });
+    a.addEventListener('blur', () => setTimeout(() => { if (!over) close(true); }));
+    a.addEventListener('keydown', (e) => {
+      e.stopPropagation(); if (e.isComposing) return;
+      const go = (r: HTMLElement | null, p: 't' | 'p' = 't') => { if (r) tocType(tc, r, p); else bodyRef.current?.focus({ preventScroll: true }); };
+      const rows = () => Array.from(tc.querySelectorAll<HTMLElement>('.toc-row'));
+      if (e.key === 'Escape') { e.preventDefault(); close(false); bodyRef.current?.focus({ preventScroll: true }); }
+      else if (e.key === 'Enter') { e.preventDefault(); const r = close(true); if (part === 't' && r) go(tocOp(tc, r, { ins: 'below' })); }
+      else if (e.key === 'Tab' && part === 't' && !tc.dataset.tof) { e.preventDefault(); const r = close(true); if (r) go(tocLevelOp(tc, r, Math.max(1, Math.min(9, +(r.dataset.l ?? 1) + (e.shiftKey ? -1 : 1)))) ?? r); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const line = a.offsetHeight > lh * 1.6; if (line) return; e.preventDefault(); const i = rows().indexOf(row), r = close(true), l = rows(), j = (r ? l.indexOf(r) : i) + (e.key === 'ArrowUp' ? -1 : 1); if (l[j]) go(l[j], part); else if (r) go(r, part); }
+      else if ((e.key === 'Backspace' || e.key === 'Delete') && !a.value && part === 't') { e.preventDefault(); const l = rows(), i = l.indexOf(row), nb = l[i - 1] ?? l[i + 1] ?? null, nk = nb ? tocRowKey.current.get(nb) : ''; over = true; tocInput.current = null; a.remove(); tocOp(tc, row, { del: true }); go(rows().find((r) => tocRowKey.current.get(r) === nk) ?? null); }
+    });
+    a.focus({ preventScroll: true });
+    if (x !== undefined && part === 't') { // con trỏ đúng chỗ vừa bấm
+      const c = document.createElement('canvas').getContext('2d'); let i = old.length; if (c) { c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; for (i = 0; i < old.length && c.measureText(old.slice(0, i + 1)).width * z < x - left + 3; i++); }
+      a.setSelectionRange(i, i);
+    } else if (part === 'p' || !old) a.select(); else a.setSelectionRange(old.length, old.length);
+  };
+  /** Chọn một đoạn trong bài để thêm vào mục lục: đoạn đó nhận cấp dàn ý (chữ và kiểu của đoạn giữ nguyên) nên có số trang tự chạy */
+  const tocPick = useRef<{ tc: HTMLElement; l: number } | null>(null);
+  const setTocPick = (l: { tc: HTMLElement; l: number } | null) => { tocPick.current = l; flowRef.current?.classList.toggle('toc-pick', l !== null); if (l !== null) notify('Bấm vào đoạn cần thêm vào mục lục. Nhấn Esc để thôi.'); };
+  const tocPicked = (t: Element) => {
+    const p = tocPick.current, b = t.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li'); setTocPick(null); if (!p || !b || !bodyRef.current?.contains(b) || b.closest('.toc') || !blockText(b)) return;
+    const cfg = readTocCfg(p.tc), src = tocSource.current?.(p.tc, cfg) ?? [], all = Array.from(bodyRef.current.querySelectorAll<HTMLElement>(HEAD_QUERY)), i = all.indexOf(b);
+    if (i >= 0) { const r = tocRows({ ...cfg, levels: 9 }, src, true).find((x) => x.i === i); if (r?.off) tocSkip(p.tc, [r.k], false); else notify('Đoạn này đã có trong mục lục.'); return; }
+    if (cfg.tsty?.length && !cfg.outline || b.tagName === 'LI') { // mục lục lấy theo kiểu riêng: thêm thành dòng gõ tay, đúng thứ tự trong bài
+      const rows = Array.from(p.tc.querySelectorAll<HTMLElement>('.toc-row')), at = rows.filter((r) => { const h = tocHeadOf(r); return h && !!(h.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }).pop() ?? null;
+      const n = tocOp(p.tc, at ?? rows[0] ?? null, { ins: at ? 'below' : 'above', row: { l: p.l, t: headText(b) } }); if (n) tocOp(p.tc, n, { p: tocLabel.current?.(b) ?? '' }); return;
+    }
+    b.dataset.outline = String(p.l); b.dataset.olp = '1'; fillTocRef.current(true); relayoutRef.current(); afterChange();
+  };
+  const tocItems = (tc: HTMLElement, row: HTMLElement | null, x: number, y: number, n: number): MenuItem[] => {
+    const cfg = readTocCfg(tc), k = row ? tocRowKey.current.get(row) ?? '' : '', l = +(row?.dataset.l ?? 1), ps = row?.dataset.ps, def = ps ? allStRef.current.find((s) => s.id === ps) : undefined;
+    const again = () => { if (tc.isConnected) setCtx({ x, y, n, items: tocItems(tc, row?.isConnected ? row : null, x, y, n) }); };
+    const upd = (f: (i: string) => string) => { if (tc.dataset.instr) tc.dataset.instr = f(tc.dataset.instr); };
+    return tocMenu({
+      tof: tc.dataset.tof, cfg, anyEdit: !!(cfg.ov || cfg.add || cfg.skip?.length), skipped: cfg.skip?.length ?? 0, both: tocBoth.current, setBoth: (b) => { tocBoth.current = b; again(); },
+      ...(row ? { row: { level: l, edited: !!cfg.ov?.[k] || k.startsWith('+'), added: k.startsWith('+'), hasHead: !!tocHeadOf(row) } } : {}),
+      type: () => tocType(tc, row!), page: () => tocType(tc, row!, 'p'), level: (to) => tocLevelOp(tc, row!, to), insert: (w) => { const r = tocOp(tc, row!, { ins: w }); if (r) tocType(tc, r); },
+      pick: () => setTocPick({ tc, l }), del: () => tocOp(tc, row!, { del: true }), reset: () => tocOp(tc, row!, { reset: true }), resetAll: () => tocResetAll(tc),
+      update: () => { fillTocRef.current(true); if (bodyRef.current) refreshXrefs(bodyRef.current, xrefPage.current, true); afterChange(); },
+      go: () => { const h = row ? tocHeadOf(row) : null; if (h) { if (view !== 'read') { bodyRef.current?.focus({ preventScroll: true }); placeCaret(h); } reveal(h, { block: 'start' }); } },
+      font: def ? () => setStyleDlg({ init: def, isNew: false }) : ps || tc.dataset.tof ? undefined : () => setTocDlg(tc),
+      color: def ? (c) => saveStyle({ ...def, font: { ...def.font, color: c } }, false) : ps ? undefined : (c) => tocSet(tc, (g) => { const lv = Array.from({ length: Math.max(g.lv.length, l) }, (_, i) => ({ ...tocLevel(g, i + 1) })); lv[l - 1].color = c; return { ...g, lv }; }),
+      colorNow: def ? def.font.color : cfg.lv[l - 1]?.color,
+      levels: (v) => { upd((i) => (/\\o\s+"\d-\d"/.test(i) ? i.replace(/(\\o\s+"\d-)\d"/, `$1${v}"`) : i)); tocSet(tc, (g) => ({ ...g, levels: v, ...(g.ps ? { ps: Array.from({ length: v }, (_, i) => g.ps![i] ?? allStRef.current.find((s) => s.name.toLowerCase().replace(/\s+/g, '') === 'toc' + (i + 1))?.id ?? '') } : {}) })); },
+      leader: (v) => { tc.querySelectorAll<HTMLElement>('.toc-row').forEach((r) => setRowLeader(r, v)); tocSet(tc, (g) => ({ ...g, leader: v })); },
+      pages: (on) => { upd((i) => (on ? i.replace(/\s*\\n(\s+"[^"]*"|\s+\d-\d)?(?=\s|$)/, '') : i.trim() + ' \\n')); tocSet(tc, (g) => ({ ...g, pages: on, ...(on ? { rightPages: true } : {}) })); },
+      many: () => tocEdit(tc, true), restore: () => tocSkip(tc, null), custom: () => setTocDlg(tc), drop: () => { tc.remove(); afterChange(); },
+    });
+  };
   const tocLast = useRef(-1);
   const tocEdit = (tc: HTMLElement | null, on: boolean) => {
     bodyRef.current?.querySelectorAll<HTMLElement>('.toc[data-tedit]').forEach((x) => { if (x !== tc || !on) delete x.dataset.tedit; });
@@ -5405,7 +5569,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     fillTocRef.current(true); afterChange(); // người dùng sửa mục lục: dựng lại cả khi mục lục đang giữ nguyên các dòng của tệp Word
   };
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && bodyRef.current?.querySelector('.toc[data-tedit]')) { e.preventDefault(); tocEdit(null, false); } };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && tocPick.current) { e.preventDefault(); setTocPick(null); return; } if (e.key === 'Escape' && bodyRef.current?.querySelector('.toc[data-tedit]')) { e.preventDefault(); tocEdit(null, false); } };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -6048,27 +6212,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const snEl = t.closest<HTMLElement>('[data-ps]:not(li)');
     const snInfo = snEl && editorOf(snEl) ? styleNumOf(snEl, allStRef.current) : null;
     const tc = t.closest('.toc[data-toc]') as HTMLElement | null;
-    if (tc?.dataset.tof) {
-      items.push({ header: true, label: `Danh mục ${tc.dataset.tof === 'Bảng' ? 'bảng' : 'hình'}` });
-      items.push({ label: 'Cập nhật danh mục', onClick: () => { fillTocRef.current(true); afterChange(); } });
-      items.push({ label: `Xóa danh mục ${tc.dataset.tof === 'Bảng' ? 'bảng' : 'hình'}`, onClick: () => { tc.remove(); afterChange(); } });
-      items.push({ sep: true });
-    } else if (tc) {
+    if (tc && !tc.dataset.tedit) { setCtx({ x: e.clientX, y: e.clientY, n: (ctx?.n ?? 0) + 1, items: tocItems(tc, t.closest<HTMLElement>('.toc-row'), e.clientX, e.clientY, (ctx?.n ?? 0) + 1) }); return; } // mục lục: chỉ các lệnh của mục lục
+    if (tc) { // đang bỏ bớt dòng
       items.push({ header: true, label: 'Mục lục' });
       const row = t.closest('.toc-row[data-k]') as HTMLElement | null;
-      if (tc.dataset.tedit) {
-        if (row) items.push(row.classList.contains('off')
-          ? { label: 'Khôi phục dòng này vào mục lục', onClick: () => tocSkip(tc, [row.dataset.k!], false) }
-          : { label: 'Bỏ dòng này khỏi mục lục', onClick: () => tocSkip(tc, [row.dataset.k!]) });
-        items.push({ label: 'Xong sửa mục lục', onClick: () => tocEdit(tc, false) });
-      } else items.push({ label: 'Sửa mục lục (bỏ bớt dòng)', onClick: () => tocEdit(tc, true) });
-      const nSkip = readTocCfg(tc).skip?.length ?? 0;
-      if (nSkip) items.push({ label: 'Khôi phục mọi dòng đã bỏ', onClick: () => tocSkip(tc, null) });
-      items.push({ label: 'Cập nhật mục lục', onClick: () => { fillTocRef.current(true); if (bodyRef.current) refreshXrefs(bodyRef.current, xrefPage.current, true); afterChange(); } });
-      items.push({ label: 'Tùy chỉnh mục lục…', onClick: () => setTocDlg(tc) });
-      items.push({ label: 'Đi tới đề mục này', onClick: () => { const r = t.closest('[data-hi]') as HTMLElement | null; if (r) bodyRef.current?.querySelectorAll(HEAD_QUERY)[+(r.dataset.hi ?? 0)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
-      items.push({ label: 'Xóa mục lục', onClick: () => { tc.remove(); afterChange(); } });
-      items.push({ sep: true });
+      if (row) items.push(row.classList.contains('off')
+        ? { label: 'Khôi phục dòng này vào mục lục', icon: lucideMenuIcon(RotateCcw), onClick: () => tocSkip(tc, [row.dataset.k!], false) }
+        : { label: 'Bỏ dòng này khỏi mục lục', icon: lucideMenuIcon(X), onClick: () => tocSkip(tc, [row.dataset.k!]) });
+      if (readTocCfg(tc).skip?.length) items.push({ label: 'Khôi phục mọi dòng đã bỏ', icon: lucideMenuIcon(RotateCcw), onClick: () => tocSkip(tc, null) });
+      items.push({ label: 'Xong sửa mục lục', icon: lucideMenuIcon(Check), onClick: () => tocEdit(tc, false) });
+      setCtx({ x: e.clientX, y: e.clientY, items }); return;
     }
     const ctEl = t.closest('.fld.cite[data-instr]') as HTMLElement | null;
     if (ctEl && (bodyRef.current?.contains(ctEl) || coverRef.current?.contains(ctEl))) items.push({ header: true, label: 'Trích dẫn' }, ...citeCtx(ctEl), { sep: true });
@@ -7896,6 +8049,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           onContextMenu={onContext}
           onClick={(e) => {
             const te = (e.target as Element).closest('.toc[data-tedit]') as HTMLElement | null;
+            // bấm thẳng vào chữ của một dòng mục lục: gõ sửa ngay tại chỗ (chỉ đổi trong mục lục)
+            if (!te && !locked && !ppMode && view !== 'read' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.detail < 2) {
+              const cell = (e.target as Element).closest<HTMLElement>('.toc[data-toc] :is(.toc-t, .toc-p)'), rw = cell?.closest<HTMLElement>('.toc-row'), ow = cell?.closest<HTMLElement>('.toc'), sl = window.getSelection();
+              if (cell && rw && ow && bodyRef.current?.contains(ow) && (!sl || sl.isCollapsed)) { e.preventDefault(); tocType(ow, rw, cell.classList.contains('toc-p') ? 'p' : 't', e.clientX); return; }
+            }
             if (te) { // đang Sửa mục lục: bấm dòng = bỏ/khôi phục, Shift+bấm = cả đoạn từ dòng bấm trước
               e.preventDefault();
               const act = (e.target as Element).closest('[data-act]')?.getAttribute('data-act');
@@ -7923,6 +8081,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
             { const te = bodyRef.current?.querySelector<HTMLElement>('.toc[data-tedit]'); if (te && !te.contains(t) && e.button === 0) tocEdit(null, false); }
+            if (tocPick.current && e.button === 0) { e.preventDefault(); tocPicked(t); return; }
             if (t.closest('.toc[data-tedit]')) { if (e.button === 0) e.preventDefault(); return; }
             if (!e.shiftKey && !e.defaultPrevented && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;

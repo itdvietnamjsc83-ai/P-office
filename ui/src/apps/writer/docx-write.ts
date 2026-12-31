@@ -50,7 +50,7 @@ type Ctx = {
   /** đề mục chưa có dấu trang _Toc → tên dấu trang mục lục tạo khi lưu (liên kết + PAGEREF của dòng mục lục như Word) */
   tocBm?: Map<Element, string>;
   /** dòng bỏ khỏi từng mục lục (theo thứ tự mục lục trong thân) – ghi w:docVar để mở lại vẫn giữ */
-  tocSkips?: string[][];
+  tocSkips?: TocMan[]; tofEdits?: TocMan[];
   /** nhóm Đánh số lại của đoạn đánh số theo kiểu: kiểu, cấp, số bắt đầu */
   nrg?: Map<string, { style: string; lvl: number; start: number }>;
   /** <br> giữ chỗ cuối đoạn (trình duyệt cần để dòng trống có chiều cao) – không ghi thành w:br */
@@ -910,6 +910,11 @@ function resolveRestarts(c: Ctx, styleNums: Record<string, number>, numOrig?: st
 }
 /** Tên biến tài liệu (w:docVar) giữ các dòng người dùng bỏ khỏi mục lục – Word giữ nguyên biến này khi lưu lại */
 export const TOC_SKIP_VAR = 'POfficeTocSkip';
+/** như trên, cho danh mục hình, bảng */
+export const TOF_EDIT_VAR = 'POfficeTofEdit';
+/** phần sửa tay của một mục lục: dòng đã bỏ (s), chỗ đổi chữ, cấp, số trang (o), dòng tự thêm (a); chỉ có dòng bỏ thì ghi gọn thành mảng như trước */
+export type TocMan = string[] | { s?: string[]; o?: Record<string, unknown>; a?: unknown[] };
+const hasMan = (x: TocMan) => !Array.isArray(x) || x.length > 0;
 /** Đặt/xóa một w:docVar trong settings.xml, đúng thứ tự lược đồ (docVars đứng sau w:compat) */
 export function putDocVar(s: string, name: string, val: string | null): string {
   s = s.replace(new RegExp(`<w:docVar w:name="${name}"[^>]*/>`, 'g'), '').replace(/<w:docVars>\s*<\/w:docVars>|<w:docVars\/>/, '');
@@ -936,7 +941,7 @@ const tocEndOf = (toc: Element) => { const n = toc.nextElementSibling; return n?
 function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
   if (c.basing) return; // mục lục có cách giữ riêng theo từng dòng
   const instr = toc.getAttribute('data-instr') ?? `TOC \\o "1-${toc.getAttribute('data-toc') ?? 3}" \\h \\z \\u`;
-  if (!toc.hasAttribute('data-tof') && !/\\c\b/.test(instr)) { let sk: string[] = []; try { sk = JSON.parse(toc.getAttribute('data-cfg') ?? '{}').skip ?? []; } catch { /* không có */ } (c.tocSkips ??= []).push(sk); }
+  { let sk: TocMan = []; try { const g = JSON.parse(toc.getAttribute('data-cfg') ?? '{}'); sk = g.ov || g.add ? { ...(g.skip ? { s: g.skip } : {}), ...(g.ov ? { o: g.ov } : {}), ...(g.add ? { a: g.add } : {}) } : g.skip ?? []; } catch { /* không có */ } if (toc.hasAttribute('data-tof') || /\\c\b/.test(instr)) (c.tofEdits ??= []).push(sk); else (c.tocSkips ??= []).push(sk); }
   const rows = Array.from(toc.querySelectorAll('.toc-row:not(.off)')) as HTMLElement[]; // đang Sửa mục lục: dòng đã bỏ không ghi
   const head = toc.querySelector('.toc-h');
   if (head) out.push(`<w:p><w:pPr><w:pStyle w:val="TOCHeading"/>${(head as HTMLElement).style.textAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr>${runXml(head.textContent ?? '', { b: true })}</w:p>`);
@@ -962,16 +967,29 @@ function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
   const target = (r: HTMLElement) => { const v = r.dataset.hi; return v === undefined || v === '' ? undefined : +v < 0 ? psEls[-1 - +v] : heads[+v]; };
   const textOf = (r: HTMLElement, sel: string) => { const e = r.querySelector(sel)?.cloneNode(true) as HTMLElement | undefined; e?.querySelectorAll('.tabst').forEach((t) => t.replaceWith('\t')); return (e?.textContent ?? '').replace(/\u00a0/g, ' '); };
   const HEAD_P = /^<w:p(?:\s[^>]*)?>(?:<w:pPr\s*\/>|<w:pPr[\s>][\s\S]*?<\/w:pPr>)?/;
+  // nét nối tới số trang người dùng đã đổi: sửa điểm dừng tab phải của dòng gốc
+  const lead = (v?: string) => (v === 'none' ? '' : ` w:leader="${v === 'dash' ? 'hyphen' : v === 'line' ? 'underscore' : 'dot'}"`);
+  const relead = (x: string, r: HTMLElement) => {
+    const v = r.dataset.ld; if (!v) return x; const tabs = /<w:tabs>[\s\S]*?<\/w:tabs>/.exec(x), own = tabs ? Array.from(tabs[0].matchAll(/<w:tab\b[^>]*w:val="(?:right|end)"[^>]*\/>/g)).pop() : undefined;
+    if (tabs && own) return x.replace(tabs[0], tabs[0].replace(own[0], own[0].replace(/ w:leader="[^"]*"/, '').replace('<w:tab', '<w:tab' + lead(v))));
+    let pos = tabPos; try { const s = (JSON.parse(r.dataset.tabs ?? '[]') as { pos: number; align: string }[]).filter((t) => t.align === 'right').pop(); if (s) pos = Math.round(s.pos * 566.929); } catch { /* lề phải */ }
+    const tab = `<w:tab w:val="right"${lead(v)} w:pos="${pos}"/>`; if (tabs) return x.replace('</w:tabs>', tab + '</w:tabs>');
+    const pp = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(x); if (!pp) return x.replace(/^<w:p(?:\s[^>]*)?>/, (m) => `${m}<w:pPr><w:tabs>${tab}</w:tabs></w:pPr>`);
+    // đúng thứ tự lược đồ: w:tabs đứng sau các thẻ này
+    const head = /^<w:pPr>(?:<w:(?:pStyle|keepNext|keepLines|pageBreakBefore|widowControl|suppressLineNumbers|shd)\b[^>]*\/>|<w:(framePr|numPr|pBdr)\b[\s\S]*?(?:<\/w:\1>|\/>))*/.exec(pp[0])![0];
+    return x.replace(head, `${head}<w:tabs>${tab}</w:tabs>`);
+  };
+  const ldOf = (r: HTMLElement) => Array.from(r.querySelector('.toc-d')?.classList ?? []).find((x) => /^(dots|dash|line|none)$/.test(x));
   rows.forEach((r, i) => {
     // dòng đọc từ tệp Word: XML gốc của dòng đó (chỉ thay số trang); dòng thêm khi cập nhật (data-oxt): theo mẫu một dòng gốc cùng cấp
     const isLast = i === rows.length - 1, ox = r.dataset.ox ?? r.dataset.oxt, src = ox && c.raw ? c.raw.at('p', +ox) : undefined;
     if (src) {
       const x0 = tocRowXml(src, {}), x = r.dataset.ox ? tocRowXml(src, { ...(r.querySelector('.toc-t') ? { text: textOf(r, '.toc-t') } : {}), ...(r.querySelector('.toc-p') ? { page: textOf(r, '.toc-p') } : {}) }) : tocRowXml(src, { text: textOf(r, '.toc-t'), page: textOf(r, '.toc-p'), bm: bmOf(target(r)) });
-      if (x && x === x0) { // không đổi: nguyên văn nếu mã trường TOC của dòng gốc đúng chỗ (begin ở dòng đầu, end ở dòng cuối)
+      if (x && x === x0 && !r.dataset.ld) { // không đổi: nguyên văn nếu mã trường TOC của dòng gốc đúng chỗ (begin ở dòng đầu, end ở dòng cuối)
         const n = (k: string) => src.split(`w:fldCharType="${k}"`).length - 1, hasBegin = /<w:instrText[^>]*>[^<]*\bTOC\b/.test(src), hasEnd = hasBegin ? n('end') === n('begin') : n('end') > n('begin');
         if (hasBegin === (i === 0) && hasEnd === (isLast && !!end)) { out.push(src); return; }
       }
-      if (x) { const h = i === 0 ? x.replace(HEAD_P, (m) => m + begin) : x; out.push(isLast && end ? h.replace(/<\/w:p>$/, end + '</w:p>') : h); return; }
+      if (x) { const h0 = relead(x, r), h = i === 0 ? h0.replace(HEAD_P, (m) => m + begin) : h0; out.push(isLast && end ? h.replace(/<\/w:p>$/, end + '</w:p>') : h); return; }
     }
     const l = Math.max(1, Math.min(9, +(r.getAttribute('data-l') ?? 1)));
     const text = r.querySelector('.toc-t')?.textContent ?? r.textContent ?? '';
@@ -981,7 +999,7 @@ function tocXml(c: Ctx, toc: HTMLElement, out: string[]) {
     const nm = bmOf(target(r));
     const pg = page ? (nm ? `<w:r>${rPrXml(f)}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rPrXml(f)}<w:instrText xml:space="preserve"> PAGEREF ${esc(nm)} \\h </w:instrText></w:r><w:r>${rPrXml(f)}<w:fldChar w:fldCharType="separate"/></w:r>${runXml(page, f)}<w:r>${rPrXml(f)}<w:fldChar w:fldCharType="end"/></w:r>` : runXml(page, f)) : '';
     const body = `${runXml(text, f)}${page ? `<w:r>${rPrXml(f)}<w:tab/></w:r>${pg}` : ''}`;
-    out.push(`<w:p><w:pPr><w:pStyle w:val="${ps ? esc(ps) : `TOC${l}`}"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${tabPos}"/></w:tabs></w:pPr>${i === 0 ? begin : ''}${nm && link ? `<w:hyperlink w:anchor="${esc(nm)}" w:history="1">${body}</w:hyperlink>` : body}${i === rows.length - 1 ? end : ''}</w:p>`);
+    out.push(`<w:p><w:pPr><w:pStyle w:val="${ps ? esc(ps) : `TOC${l}`}"/><w:tabs><w:tab w:val="right"${lead(ldOf(r))} w:pos="${tabPos}"/></w:tabs></w:pPr>${i === 0 ? begin : ''}${nm && link ? `<w:hyperlink w:anchor="${esc(nm)}" w:history="1">${body}</w:hyperlink>` : body}${i === rows.length - 1 ? end : ''}</w:p>`);
   });
 }
 /** Tài liệu tham khảo: khối w:sdt (Bibliographies) gồm tiêu đề Heading 1 + trường BIBLIOGRAPHY, mỗi mục một đoạn kiểu Bibliography;
@@ -1510,7 +1528,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     const fnSame = !!m.fnOrig && JSON.stringify(m.footnotes) === JSON.stringify(m.fnOrig) && !!zip.file('word/footnotes.xml');
     if (!src.base) {
       const o: string[] = [];
-      bodyXml({ ...c, m: { ...m, html: src.html, headNum: src.headNum }, rels: c.rels.map((r) => ({ ...r })), media: [], parts: {}, nums: [], absNums: [], cmts: [], cmtLeft: undefined, basing: true, secXml: undefined, secSame: undefined, usedK: undefined, skipBr: undefined, tocBm: undefined, tocSkips: undefined, nrg: undefined, headNumId: undefined }, src.html, o);
+      bodyXml({ ...c, m: { ...m, html: src.html, headNum: src.headNum }, rels: c.rels.map((r) => ({ ...r })), media: [], parts: {}, nums: [], absNums: [], cmts: [], cmtLeft: undefined, basing: true, secXml: undefined, secSame: undefined, usedK: undefined, skipBr: undefined, tocBm: undefined, tocSkips: undefined, tofEdits: undefined, nrg: undefined, headNumId: undefined }, src.html, o);
       src.base = baseOf(o.join('')); src.html = '';
     }
     const raw = (c.raw = new RawDoc(srcXml, (id) => c.rels.some((r) => r.id === id), fnSame));
@@ -1607,7 +1625,8 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     const has = c.rels.some((r) => r.type.endsWith('/' + part)) && (!!c.parts[`word/${part}.xml`] || !!zip.file(`word/${part}.xml`));
     if (!has) c.parts['word/settings.xml'] = c.parts['word/settings.xml'].replace(new RegExp(`<w:${k}Pr>[\\s\\S]*?</w:${k}Pr>|<w:${k}Pr/>`, 'g'), '');
   }
-  c.parts['word/settings.xml'] = putDocVar(c.parts['word/settings.xml'], TOC_SKIP_VAR, c.tocSkips?.some((x) => x.length) ? JSON.stringify(c.tocSkips) : null);
+  c.parts['word/settings.xml'] = putDocVar(c.parts['word/settings.xml'], TOC_SKIP_VAR, c.tocSkips?.some(hasMan) ? JSON.stringify(c.tocSkips) : null);
+  c.parts['word/settings.xml'] = putDocVar(c.parts['word/settings.xml'], TOF_EDIT_VAR, c.tofEdits?.some(hasMan) ? JSON.stringify(c.tofEdits) : null);
   if (!zip.file('word/fontTable.xml')) c.parts['word/fontTable.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:fonts ${NS_DECL}><w:font w:name="Times New Roman"><w:panose1 w:val="02020603050405020304"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Calibri"><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font></w:fonts>`;
   // footnotes.xml mới cần quan hệ ngay cả khi giữ nguyên
   // --- docProps ---
