@@ -21,7 +21,7 @@ export type HfPart = 'hdr' | 'ftr';
 export type HfVariant = keyof HFAll;
 export type Tri = [boolean, boolean, boolean];
 export type SecLink = { hdr: Tri; ftr: Tri };
-export type SecPn = { restart: boolean; start: number; fmt: PageSetup['numFmt'] };
+export type SecPn = { restart: boolean; start: number; fmt: PageSetup['numFmt']; /** kèm số chương: cấp đề mục, dấu phân cách */ chap?: { l: number; s: string } };
 export type SecData = { hf: HFAll; link: SecLink; pn: SecPn; first: boolean };
 
 export const VARIANTS: HfVariant[] = ['def', 'first', 'even'];
@@ -42,7 +42,7 @@ export function readSecData(el: Element | null): SecData | null {
     return {
       hf: { def: fix(d.hf.def), first: fix(d.hf.first), even: fix(d.hf.even) },
       link: { hdr: tri(d.link?.hdr, true), ftr: tri(d.link?.ftr, true) },
-      pn: { restart: !!d.pn?.restart, start: Number.isFinite(d.pn?.start) ? Math.max(0, Math.round(d.pn!.start)) : 1, fmt: FMTS.includes(d.pn?.fmt as string) ? d.pn!.fmt : '1' },
+      pn: { restart: !!d.pn?.restart, start: Number.isFinite(d.pn?.start) ? Math.max(0, Math.round(d.pn!.start)) : 1, fmt: FMTS.includes(d.pn?.fmt as string) ? d.pn!.fmt : '1', ...(d.pn?.chap?.l ? { chap: { l: +d.pn.chap.l, s: String(d.pn.chap.s ?? '-') } } : {}) },
       first: !!d.first,
     };
   } catch { return null; }
@@ -56,7 +56,7 @@ export function buildSecs(brk: (SecData | null)[], hf: HFAll, setup: PageSetup):
   // dấu ngắt chưa có dữ liệu (tài liệu cũ): theo đầu/chân trang chung, liên kết với trước
   const secs: SecData[] = brk.map((d) => d ?? { hf: cloneHF(hf), link: linkAll(), pn: { ...cont }, first: setup.diffFirst });
   secs.push({ hf, link: n ? setup.hfLink ?? linkAll() : linkNone(), pn: n ? setup.pnLast ?? { ...cont } : { ...cont }, first: setup.diffFirst });
-  secs[0] = { ...secs[0], link: linkNone(), pn: { restart: true, start: setup.start, fmt: setup.numFmt } };
+  secs[0] = { ...secs[0], link: linkNone(), pn: { restart: true, start: setup.start, fmt: setup.numFmt, ...(setup.pnChap ? { chap: setup.pnChap } : {}) } };
   return secs;
 }
 
@@ -90,13 +90,13 @@ export function effHF(secs: SecData[], i: number): HFAll {
 }
 
 /** Số trang của từng trang (theo section: tiếp nối hoặc bắt đầu lại) */
-export function pageNumbers(pages: { sec: number; first: boolean }[], secs: SecData[]): { n: number; fmt: PageSetup['numFmt'] }[] {
+export function pageNumbers(pages: { sec: number; first: boolean }[], secs: SecData[]): { n: number; fmt: PageSetup['numFmt']; chap?: SecPn['chap'] }[] {
   let prev = 0;
   return pages.map((p, k) => {
     const sd = secs[Math.min(p.sec, secs.length - 1)] ?? secs[0];
     const n = k === 0 ? sd.pn.start : p.first && (p.sec === 0 || sd.pn.restart) ? sd.pn.start : prev + 1;
     prev = n;
-    return { n, fmt: sd.pn.fmt };
+    return { n, fmt: sd.pn.fmt, chap: sd.pn.chap };
   });
 }
 

@@ -1180,7 +1180,8 @@ function pnPosXml(c: Ctx, p: PnPos, odd: boolean): string {
 /* ---------- sectPr ---------- */
 const secType = (kind: string) => kind === 'sec-cont' ? 'continuous' : kind === 'sec-even' ? 'evenPage' : kind === 'sec-odd' ? 'oddPage' : 'nextPage';
 const PN_FMT: Record<string, string> = { '1': 'decimal', i: 'lowerRoman', I: 'upperRoman', a: 'lowerLetter', A: 'upperLetter' };
-const pgNumXml = (pn: SecPn) => `<w:pgNumType w:fmt="${PN_FMT[pn.fmt] ?? 'decimal'}"${pn.restart ? ` w:start="${pn.start}"` : ''}/>`;
+const pgNumXml = (pn: SecPn) => `<w:pgNumType w:fmt="${PN_FMT[pn.fmt] ?? 'decimal'}"${pn.restart ? ` w:start="${pn.start}"` : ''}${pn.chap ? ` w:chapStyle="${pn.chap.l}" w:chapSep="${CHAP_SEP[pn.chap.s] ?? 'hyphen'}"` : ''}/>`;
+const CHAP_SEP: Record<string, string> = { '-': 'hyphen', '.': 'period', ':': 'colon', '\u2013': 'enDash', '\u2014': 'emDash' };
 type SectOpts = { final?: boolean; refs?: string; pgb?: string; pn?: SecPn; first?: boolean; vAlign?: string };
 function sectBody(c: Ctx, s: PageSetup, o: SectOpts): string {
   const [w, h] = pageSize(s);
@@ -1289,7 +1290,7 @@ function sameRawGeo(raw: string, s: PageSetup): boolean {
 }
 const withNs = (raw: string) => raw.replace(/^<w:sectPr[^>]*>/, (m) => m.includes('xmlns:w=') ? m : m.replace('<w:sectPr', `<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`));
 /** Thiết lập trang không kể phần đầu/chân trang và số trang (các phần đó vá riêng trong sectPr gốc) */
-const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, numFmt: undefined, pnPos: undefined }) : '');
+const geoKey = (s: PageSetup | undefined) => (s ? JSON.stringify({ ...s, hfLink: undefined, pnLast: undefined, diffFirst: undefined, start: undefined, pnChap: undefined, numFmt: undefined, pnPos: undefined }) : '');
 
 /* ---------- gói ---------- */
 const CT_OVR: Record<string, string> = {

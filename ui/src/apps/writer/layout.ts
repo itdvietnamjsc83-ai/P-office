@@ -45,7 +45,8 @@ export interface PageSetup {
   vAlignBody?: 'top' | 'center' | 'justify' | 'bottom';
   /** Section cuối (khi tài liệu có nhiều section): ô nào "Liên kết với trước", đánh số trang riêng */
   hfLink?: { hdr: [boolean, boolean, boolean]; ftr: [boolean, boolean, boolean] };
-  pnLast?: { restart: boolean; start: number; fmt: '1' | 'i' | 'I' | 'a' | 'A' };
+  pnLast?: { restart: boolean; start: number; fmt: '1' | 'i' | 'I' | 'a' | 'A'; chap?: { l: number; s: string } };
+  /** số trang section đầu kèm số chương */ pnChap?: { l: number; s: string };
   /** Số trang đặt ở vị trí tùy chỉnh (cách mép giấy theo mm, trong/ngoài theo trang chẵn lẻ, cạnh bên xoay chữ) – cả tài liệu */
   pnPos?: PnPos | null;
 }

@@ -5,7 +5,7 @@
 export type XrefWhat = 'text' | 'num' | 'page' | 'keep';
 export type XrefTarget = { kind: string; id: string; num: string; text: string; label: string; el: HTMLElement };
 const BLOCK = 'p,h1,h2,h3,h4,h5,h6,li';
-const CAP_RE = /^((?:Bảng|Hình|Biểu đồ|Sơ đồ|Biểu|Table|Figure)\s+[\dIVXLC][\dIVXLC.\-]*)/i;
+const CAP_RE = /^((?:Bảng|Hình|Biểu đồ|Sơ đồ|Biểu|Table|Figure)\s+[\dIVXLC][\dIVXLC.:\u2013\u2014-]*)/i;
 /** số của đoạn như Word ghi trong tham chiếu: bỏ dấu chấm, hai chấm, ngoặc ở cuối ("1.2." → "1.2", "Bảng 3:" → "Bảng 3") */
 export const cleanNum = (s: string) => s.replace(/[\s.:)\u2013-]+$/u, '').trim();
 /** chữ của khối, bỏ phần không thuộc nội dung (khoảng ngắt trang, số chú thích, chữ đã xóa đang theo dõi, tham số ẩn) */
@@ -40,6 +40,12 @@ export function xrefValue(root: ParentNode, id: string, what: XrefWhat, pageOf: 
   if (!d.block) return null;
   if (what === 'num') return blockNum(d.block) || null;
   return d.whole ? blockText(d.block) || null : null;
+}
+/** số của đề mục để ghép vào chú thích, số trang: "Chương II." → "II", "2.1." → "2.1"; đề mục gõ số bằng tay cũng nhận; '' = không có số */
+export function headNumeral(h: HTMLElement): string {
+  const auto = h.dataset.sn ?? h.dataset.hn ?? '';
+  if (auto) return /([\dIVXLCivxlc]+(?:\.\d+)*)[\s.:)\u2013-]*$/.exec(auto)?.[1] ?? /([A-Za-z])[\s.)]*$/.exec(auto)?.[1] ?? '';
+  return /^(?:(?:chương|phần|mục|bài)\s+)?([IVXLC]+|\d+(?:\.\d+)*)(?=[\s.:)\u2013-]|$)/i.exec(blockText(h))?.[1] ?? '';
 }
 let seq = 0;
 /** dấu trang bao trọn khối để tham chiếu tới (dùng lại dấu trang bao trọn đã có, kể cả _Toc của mục lục); tạo mới thì tên _Ref + 9 số */
@@ -112,21 +118,41 @@ export function parseXrefInstr(instr: string): { name: string; what: XrefWhat } 
 }
 
 /* ---------- Số của chú thích Hình, Bảng: trường SEQ của Word ---------- */
+const STY_RE = /^\s*STYLEREF\s+(?:([1-9])|"?(?:heading|đề mục)\s*([1-9])"?)(?=\s).*\\s\b/i;
 const SEQ_RE = /^\s*SEQ\s+("?)([^\s"\\]+)\1/i;
 const SEQ_FMT: Record<string, string> = { ROMAN: 'upper-roman', roman: 'lower-roman', ALPHABETIC: 'upper-alpha', alphabetic: 'lower-alpha' };
-export const seqInstr = (label: string) => `SEQ ${label} \\* ARABIC`;
-export const seqHtml = (label: string, n: number | string) => `<span class="fld" data-instr="${seqInstr(label)}" data-qv="${n}" contenteditable="false">${n}</span>`;
+/** Đánh số chú thích: kiểu số; kèm số chương thì l = cấp đề mục, sep = dấu phân cách ("Hình 2-1") */
+export type CapNum = { f: string; l?: number; sep?: string };
+export const CAP_SEPS: [string, string][] = [['-', '- (gạch nối)'], ['.', '. (dấu chấm)'], [':', ': (hai chấm)'], ['\u2013', '\u2013 (gạch ngang)'], ['\u2014', '\u2014 (gạch dài)']];
+export const CAP_FMTS: [string, string][] = [['ARABIC', '1, 2, 3, …'], ['alphabetic', 'a, b, c, …'], ['ALPHABETIC', 'A, B, C, …'], ['roman', 'i, ii, iii, …'], ['ROMAN', 'I, II, III, …']];
+export const seqInstr = (label: string, c?: CapNum) => `SEQ ${label} \\* ${c?.f ?? 'ARABIC'}${c?.l ? ` \\s ${c.l}` : ''}`;
+const fldHtml = (ins: string, v: number | string) => `<span class="fld" data-instr="${ins}" data-qv="${v}" contenteditable="false">${v}</span>`;
+export const seqHtml = (label: string, n: number | string, c?: CapNum) => (c?.l ? fldHtml(`STYLEREF ${c.l} \\s`, '0') + c.sep : '') + fldHtml(seqInstr(label, c), n);
+const seqOf = (p: HTMLElement) => Array.from(p.querySelectorAll<HTMLElement>('.fld[data-instr]')).find((f) => SEQ_RE.test(f.dataset.instr!));
+/** trường số chương đứng ngay trước số chú thích, và chữ phân cách giữa hai trường */
+const chapOf = (f: HTMLElement) => { const t = f.previousSibling, s = t?.nodeType === 3 ? t.previousSibling : t; return s instanceof HTMLElement && s.matches('.fld[data-instr]') && STY_RE.test(s.dataset.instr!) ? { s, t: t?.nodeType === 3 ? (t as Text) : null } : null; };
+/** cách đánh số của chú thích đang có */
+export function capNumOf(p: HTMLElement): CapNum | null {
+  const f = seqOf(p); if (!f) return null; const c = chapOf(f), m = c && STY_RE.exec(c.s.dataset.instr!);
+  return { f: /\\\*\s*(\w+)/.exec(f.dataset.instr!)?.[1] ?? 'ARABIC', ...(m ? { l: +(m[1] ?? m[2]), sep: c!.t?.data ?? '' } : {}) };
+}
+/** đổi cách đánh số của một chú thích đang có */
+export function setCapNum(p: HTMLElement, label: string, n: CapNum) {
+  const f = seqOf(p); if (!f) return; const c = chapOf(f); if (c) { c.t?.remove(); c.s.remove(); }
+  f.dataset.instr = seqInstr(label, n); f.dataset.qv ??= ''; if (n.l) f.before(document.createRange().createContextualFragment(fldHtml(`STYLEREF ${n.l} \\s`, '0') + n.sep));
+}
 /** Đánh lại số các trường SEQ theo thứ tự trong tài liệu (\r đặt số, \c lặp số trước, \s bắt đầu lại sau đề mục cấp n). Như tham chiếu chéo:
  *  số trong tệp Word chưa cập nhật thì để nguyên tới khi có lệnh cập nhật (force); số đang đúng thì từ đó theo dõi và tự chạy. */
 export function refreshSeq(root: ParentNode, fmt: (n: number, f: string) => string, levelOf: (h: HTMLElement) => number, headSel: string, force = false): number {
-  const fs = Array.from(root.querySelectorAll<HTMLElement>('.fld[data-instr]')).filter((f) => SEQ_RE.test(f.dataset.instr!) && !f.closest('.toc, del.tc, .pg-ovl'));
+  const fs = Array.from(root.querySelectorAll<HTMLElement>('.fld[data-instr]')).filter((f) => (SEQ_RE.test(f.dataset.instr!) || STY_RE.test(f.dataset.instr!)) && !f.closest('.toc, del.tc, .pg-ovl'));
   if (!fs.length) return 0;
-  const needHead = fs.some((f) => /\\s\s*\d/i.test(f.dataset.instr!));
+  const needHead = fs.some((f) => /\\s\s*\d/i.test(f.dataset.instr!) || STY_RE.test(f.dataset.instr!)), chap: string[] = [];
   const all = needHead ? Array.from(root.querySelectorAll<HTMLElement>(`.fld[data-instr], ${headSel}`)).filter((e) => fs.includes(e) || (e.matches(headSel) && !e.closest('.toc'))) : fs;
   const cnt = new Map<string, number>(), lastHead = new Map<string, number>(); const heads: number[] = []; let n = 0;
   const want: [HTMLElement, string, string][] = [];
   for (const e of all) {
-    if (!fs.includes(e)) { heads.push(levelOf(e)); continue; }
+    if (!fs.includes(e)) { const l = levelOf(e); heads.push(l); chap.length = Math.min(chap.length, l); chap[l] = headNumeral(e); continue; }
+    const sr = STY_RE.exec(e.dataset.instr!); if (sr) { want.push([e, chap[+(sr[1] ?? sr[2])] || '0', 'styleref']); continue; }
     const ins = e.dataset.instr!, id = SEQ_RE.exec(ins)![2].toLowerCase();
     const s = /\\s\s*(\d)/i.exec(ins), r = /\\r\s*(\d+)/i.exec(ins);
     let v = cnt.get(id) ?? 0;

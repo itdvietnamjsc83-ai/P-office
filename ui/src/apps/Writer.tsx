@@ -112,7 +112,7 @@ import { altOf, setAlt } from './writer/alt';
 import { isEditKey, lockTabs, lockedIntact, protectHash, readProtect, type Protect } from './writer/protect';
 import { countText } from './writer/count';
 import { WordsDialog } from './writer/words-dialog';
-import { LOST, blockNum, blockText, captionsOf, dropAnchorsIn, ensureAnchor, refreshSeq, refreshXrefs, seqHtml, xrefDest, xrefValue, type XrefTarget, type XrefWhat } from './writer/xref';
+import { LOST, blockNum, blockText, captionsOf, dropAnchorsIn, ensureAnchor, refreshSeq, refreshXrefs, seqHtml, headNumeral, capNumOf, setCapNum, CAP_FMTS, CAP_SEPS, type CapNum, xrefDest, xrefValue, type XrefTarget, type XrefWhat } from './writer/xref';
 import { EQ_STRUCTS, EqEditor, EqIcons, EqSaveDialog, MathPrev, eqHtml, eqSigOf, loadMyEqs, renderEq, saveMyEqs, structMenu, symMenu, EQ_SYMBOLS, type EqApi, type EqJc, type MyEq } from './writer/equation';
 import { BUILTIN_EQ } from './writer/math';
 import { BIB_STYLES, BIB_TITLES, bibEntries, biblioHtml, citeInstr, citeOrder, citeText, isPlaceholder, loadMaster, parseCite, saveMaster, sourceLabel, type BibSource, type BibStyle, type CiteRef } from './writer/biblio';
@@ -864,12 +864,20 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!quiet) notify(!n && !toc ? 'Không có trường nào phải cập nhật.' : `Đã cập nhật${toc ? ' mục lục, danh mục' : ''}${toc && n ? ' và' : ''}${n ? ` ${n} trường` : ''}.`);
   };
   /** Chú thích Hình/Bảng như Word: đoạn riêng kiểu Caption, số là trường SEQ tự chạy theo thứ tự. Bảng: phía trên bảng; hình: phía dưới đoạn chứa hình */
+  const capNum = useRef<CapNum | null>(null);
+  /** cách đánh số chú thích đang dùng: vừa đặt, hoặc theo chú thích gần nhất trong tài liệu */
+  const capNow = (label?: string): CapNum => { const ed = bodyRef.current, l = ed ? (label ? [label] : ['Hình', 'Bảng']).flatMap((x) => captionsOf(ed, x)) : []; return (l.length ? capNumOf(l[l.length - 1]) : null) ?? capNum.current ?? { f: 'ARABIC' }; };
+  const applyCapNum = (n: CapNum) => {
+    capNum.current = n; const ed = bodyRef.current; if (!ed) return;
+    oneChange(() => { for (const l of ['Hình', 'Bảng']) captionsOf(ed, l).forEach((p) => { if (!p.closest('.toc')) setCapNum(p, l, n); }); refreshSeq(ed, fmtNumber, headLevelOf, HEAD_QUERY); refreshXrefs(ed, xrefPage.current, false, 'other'); fillTocRef.current?.(); });
+  };
   const insertCaption = (label: 'Bảng' | 'Hình') => {
     const ed = bodyRef.current; if (!ed) return;
     const obj = selObjs.find((o) => ed.contains(o));
     if (!obj) restore();
     const s = window.getSelection(), an = obj ?? s?.anchorNode ?? null;
     if (!an || !ed.contains(an)) return notify('Đặt con trỏ vào chỗ cần chú thích.');
+    const capFmt = capNow(captionsOf(ed, label).length ? label : undefined);
     oneChange(() => {
       // chú thích của bản cũ ghi số bằng chữ thường → đổi thành số tự chạy để đánh chung một dãy
       ed.querySelectorAll<HTMLElement>('p.caption').forEach((c) => {
@@ -892,7 +900,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         else if (!obj && at === blk && blockText(blk) && !pre.toString().replace(/\u200b/g, '')) blk.before(p);
         else at.after(p);
       } else ed.appendChild(p);
-      p.innerHTML = `${label} ${seqHtml(label, '0')}. Mô tả`;
+      p.innerHTML = `${label} ${seqHtml(label, '0', capFmt)}. Mô tả`;
       p = (applyStyle([p], 'Caption', allStRef.current)[0] ?? p) as HTMLParagraphElement;
       refreshSeq(ed, fmtNumber, headLevelOf, HEAD_QUERY);
       const t = p.lastChild as Text, i = t.data.indexOf('Mô tả');
@@ -923,7 +931,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   // Thuộc tính bảng / Viền và tô bóng: bảng và ô đích lấy lúc mở hộp thoại
   const [bdlg, setBdlg] = useState<null | { tab: BorderTab; obj: ObjCtx | null }>(null);
   const [tprops, setTprops] = useState<null | { t: HTMLTableElement; cells: HTMLTableCellElement[]; tab: TPTab }>(null);
-  const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'pnpos' | 'wm' | 'pspace'>(null);
+  const [dialog, setDialog] = useState<null | 'spell' | 'xref' | 'bm' | 'symbol' | 'find' | 'table' | 'border' | 'link' | 'words' | 'font' | 'para' | 'setup' | 'pnum' | 'capnum' | 'pnpos' | 'wm' | 'pspace'>(null);
   const [setup, setSetupState] = useState<PageSetup>(() => { try { const v = localStorage.getItem('poffice.writer.setup'); if (v) return { ...DEFAULT_SETUP, ...JSON.parse(v) }; } catch { /* bỏ qua */ } return DEFAULT_SETUP; });
   const [hf, setHfState] = useState<HFAll>(sample ? DEFAULT_HF : BLANK_HF);
   // thiết lập trang (khổ, hướng, lề, số trang) nằm trong bước Hoàn tác như Word: giữ bản mới nhất ngay lúc đặt, không chờ vẽ lại
@@ -4353,7 +4361,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const pnums = useMemo(() => pageNumbers(pageSecs.length ? pageSecs : Array.from({ length: pagesN }, (_, k) => ({ sec: 0, first: k === 0 })), secs), [pageSecs, secs, pagesN]);
   const secOfPage = (k: number) => Math.min(pageSecs[k]?.sec ?? 0, lastSec);
   const pageNo = (k: number) => pnums[k]?.n ?? k + setup.start;
-  const pageLabel = (k: number) => fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
+  /** số chương của từng trang (đề mục cấp l gần nhất từ trang đó trở về trước) khi số trang kèm số chương */
+  const chapMarks = useMemo(() => {
+    const ed = bodyRef.current, ls = new Set(secs.flatMap((x) => (x.pn.chap ? [x.pn.chap.l] : []))); if (!ls.size || !ed || !paged) return null;
+    const R = ed.getBoundingClientRect(), z = R.width / (ed.offsetWidth || 1) || 1;
+    return Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => !h.closest('.toc') && ls.has(headLevelOf(h))).map((h) => ({ l: headLevelOf(h), k: pageAtY((h.getBoundingClientRect().top - R.top) / z + edTop + 1), n: headNumeral(h) })).filter((x) => x.n);
+  }, [secs, pageSecs, pagesN, heads, paged, revTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chapPre = (k: number, c?: SecPn['chap'], marks = chapMarks) => { if (!c || !marks) return ''; let n = ''; for (const m of marks) { if (m.k > k) break; if (m.l === c.l) n = m.n; } return n ? n + c.s : ''; };
+  const pageLabel = (k: number) => chapPre(k, pnums[k]?.chap) + fmtNum(pageNo(k), pnums[k]?.fmt ?? setup.numFmt);
   xrefPage.current = (el) => { const ed = bodyRef.current; if (!ed || !paged) return fmtNum(setup.start, setup.numFmt); const z = ed.getBoundingClientRect().width / (ed.offsetWidth || 1) || 1; return pageLabel(Math.max(0, pageAtY((el.getBoundingClientRect().top - ed.getBoundingClientRect().top) / z + edTop + 1))); };
   // độ dời trang chẵn theo lề của CHÍNH section chứa trang (Tập 8: section cuối nằm ngang lề trái = phải, các section dọc 2,5/2 cm)
   mirrorRef.current = { on: mirror, dx: (k) => pgPx(k).mr - pgPx(k).ml, at: (y) => pageAtY(y + edTop) };
@@ -4373,7 +4388,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const n = fn(cur);
       setHf(n.hf);
       setSetup((s) => (lastSec === 0
-        ? { ...s, diffFirst: n.first, start: n.pn.start, numFmt: n.pn.fmt }
+        ? { ...s, diffFirst: n.first, start: n.pn.start, numFmt: n.pn.fmt, pnChap: n.pn.chap }
         : { ...s, diffFirst: n.first, hfLink: n.link, pnLast: n.pn }));
       return;
     }
@@ -4382,7 +4397,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const cur = secs[i];
     const n = fn({ hf: cloneHF(cur.hf), link: JSON.parse(JSON.stringify(cur.link)), pn: { ...cur.pn }, first: cur.first });
     // section đầu: số trang nằm ở thiết lập chung (ô "Bắt đầu từ")
-    if (i === 0) { setSetup((s) => (s.start === n.pn.start && s.numFmt === n.pn.fmt ? s : { ...s, start: n.pn.start, numFmt: n.pn.fmt })); n.link = { hdr: [false, false, false], ftr: [false, false, false] }; }
+    if (i === 0) { setSetup((s) => (s.start === n.pn.start && s.numFmt === n.pn.fmt && JSON.stringify(s.pnChap) === JSON.stringify(n.pn.chap) ? s : { ...s, start: n.pn.start, numFmt: n.pn.fmt, pnChap: n.pn.chap })); n.link = { hdr: [false, false, false], ftr: [false, false, false] }; }
     writeSecData(el, n);
     syncBrkData();
     bumpChange();
@@ -4499,7 +4514,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** Đánh số trang: một section hoặc cả tài liệu (section đầu bắt đầu từ N, các section sau đánh tiếp) */
   const applyPn = (target: number | 'all', pn: SecPn) => {
-    if (target === 'all') { for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => ({ ...d, pn: i === 0 ? { ...pn, restart: true } : { restart: false, start: 1, fmt: pn.fmt } })); return; }
+    if (target === 'all') { for (let i = 0; i <= lastSec; i++) updateSec(i, (d) => ({ ...d, pn: i === 0 ? { ...pn, restart: true } : { restart: false, start: 1, fmt: pn.fmt, ...(pn.chap ? { chap: pn.chap } : {}) } })); return; }
     updateSec(target, (d) => ({ ...d, pn: target === 0 ? { ...pn, restart: true } : pn }));
   };
   /** Sửa thiết kế (đường kẻ, dải màu, bảng, cột) của một phần: section nguồn của kiểu, loại trang đang sửa */
@@ -5184,7 +5199,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     let prevSec = -1;
     const pgs = Array.from({ length: Math.max(1, pageAtY(ed.offsetHeight + edTop) + 2) }, (_, k) => { const sec = LG.sec(k); const first = sec !== prevSec; prevSec = sec; return { sec, first }; });
     const pn = pageNumbers(pgs, secs);
-    const labelAt = (k: number) => fmtNum(pn[k]?.n ?? k + setup.start, pn[k]?.fmt ?? setup.numFmt);
+    const labelAt = (k: number) => chapPre(k, pn[k]?.chap) + fmtNum(pn[k]?.n ?? k + setup.start, pn[k]?.fmt ?? setup.numFmt);
     let changed = false;
     tocs.forEach((t) => {
       const cfg = readTocCfg(t);
@@ -6438,7 +6453,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           { label: 'Mục lục tự cập nhật khi sửa đề mục hoặc khi số trang thay đổi', disabled: true },
         ] })] },
         { id: 'fn', label: 'Chú thích', items: [big({ id: 'fn', label: 'Chú thích cuối trang', icon: Superscript, shortcut: 'Ctrl+Alt+F', onClick: insertFootnote })] },
-        { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, tip: 'Thêm dòng chú thích có số tự chạy cho bảng (phía trên) hoặc hình (phía dưới)', menu: [{ label: 'Chú thích bảng', onClick: () => insertCaption('Bảng') }, { label: 'Chú thích hình', onClick: () => insertCaption('Hình') }], onClick: () => insertCaption(selObjs.length && !curCell() ? 'Hình' : 'Bảng') })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { updateFields(true); notify('Đã cập nhật danh mục.'); } }, { label: 'Xóa danh mục hình, bảng', onClick: () => { const l = bodyRef.current?.querySelectorAll('.toc[data-tof]'); if (!l?.length) return notify('Tài liệu chưa có danh mục hình, bảng.'); l.forEach((t) => t.remove()); afterChange(); } }] })])] },
+        { id: 'cap', label: 'Chú thích hình, bảng', items: [stack([sm({ id: 'caption', label: 'Chèn chú thích', icon: Type, tip: 'Thêm dòng chú thích có số tự chạy cho bảng (phía trên) hoặc hình (phía dưới)', menu: [{ label: 'Chú thích bảng', onClick: () => insertCaption('Bảng') }, { label: 'Chú thích hình', onClick: () => insertCaption('Hình') }, { sep: true }, { label: 'Đánh số chú thích…', onClick: () => setDialog('capnum') }], onClick: () => insertCaption(selObjs.length && !curCell() ? 'Hình' : 'Bảng') })], [sm({ id: 'tof', label: 'Danh mục hình, bảng', icon: List, menu: [{ label: 'Danh mục bảng', onClick: () => insertTof('Bảng') }, { label: 'Danh mục hình', onClick: () => insertTof('Hình') }, { label: 'Cập nhật danh mục', onClick: () => { updateFields(true); notify('Đã cập nhật danh mục.'); } }, { label: 'Xóa danh mục hình, bảng', onClick: () => { const l = bodyRef.current?.querySelectorAll('.toc[data-tof]'); if (!l?.length) return notify('Tài liệu chưa có danh mục hình, bảng.'); l.forEach((t) => t.remove()); afterChange(); } }] })])] },
         { id: 'cite', label: 'Trích dẫn và Tài liệu tham khảo', items: [
           big({ id: 'cite', label: 'Chèn trích dẫn', icon: Quote, tip: 'Trích dẫn một nguồn (sách, bài báo, trang web…) tại con trỏ; thêm nguồn mới hoặc chỗ giữ chỗ', menu: citeMenu }),
           stack(
@@ -7894,6 +7909,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           }} onBorders={openBorders('border')} />;
       })()}
       {dialog === 'pnpos' && <PnPosDialog value={setup.pnPos ?? null} pw={pwMm} ph={phMm} oddEven={setup.diffOddEven} onClose={() => setDialog(null)} onApply={(p) => { applyPnPos(p); setDialog(null); }} />}
+      {dialog === 'capnum' && <CapNumDialog init={capNow()} chapters={(l) => { const hs = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY) ?? []).filter((h) => !h.closest('.toc') && headLevelOf(h) === l); return hs.some((h) => headNumeral(h)); }} onClose={() => setDialog(null)} onApply={(n) => { applyCapNum(n); setDialog(null); }} />}
       {dialog === 'pnum' && <PnumDialog secs={secs.map((d, i) => { const r = secPages(i); return { name: secName(i), pages: r ? `trang ${pageLabel(r[0])}–${pageLabel(r[1])}` : '', pn: d.pn }; })} cur={curSec()} hasCover={hasCover} onClose={() => setDialog(null)} onApply={(target, pn) => { applyPn(target, pn); setDialog(null); }} />}
       {pasteUi && scrollEl && <PasteOptions key={pasteUi.key} at={pasteUi.at} x={pasteUi.x} host={scrollEl} mode={pasteUi.mode} onPick={repaste} onClose={() => setPasteUi(null)} />}
       {dialog === 'wm' && <WatermarkDialog value={watermark} area={wmArea} page={{ w: pw * 0.75, h: ph * 0.75 }} onClose={() => setDialog(null)} onApply={(w) => { applyWatermark(w); setDialog(null); }} />}
@@ -8212,16 +8228,37 @@ function PnPosDialog(p: { value: PnPos | null; pw: number; ph: number; oddEven: 
   );
 }
 const PN_FMTS: [PageSetup['numFmt'], string][] = [['1', '1, 2, 3'], ['i', 'i, ii, iii'], ['I', 'I, II, III'], ['a', 'a, b, c'], ['A', 'A, B, C']];
+/** Chương bắt đầu bằng kiểu nào, dấu phân cách – dùng chung cho số trang và số chú thích */
+function ChapFields(p: { l?: number; s?: string; onChange: (l: number, s: string) => void }) {
+  return (
+    <div className="chap-f">
+      <label className="field">Chương bắt đầu bằng kiểu<select disabled={!p.l} value={p.l ?? 1} onChange={(e) => p.onChange(+e.target.value, p.s ?? '-')}>{[1, 2, 3, 4, 5, 6].map((l) => <option key={l} value={l}>Đề mục {l}</option>)}</select></label>
+      <label className="field">Dấu phân cách<select disabled={!p.l} value={p.s ?? '-'} onChange={(e) => p.onChange(p.l ?? 1, e.target.value)}>{CAP_SEPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+    </div>);
+}
+/** Đánh số chú thích Hình, Bảng */
+function CapNumDialog(p: { init: CapNum; chapters: (l: number) => boolean; onClose: () => void; onApply: (n: CapNum) => void }) {
+  const [n, setN] = useState<CapNum>(p.init);
+  const ex = (c: number, i: number) => (n.l ? c + (n.l > 1 ? '.1'.repeat(n.l - 1) : '') + n.sep : '') + fmtNumber(i, ({ ROMAN: 'upper-roman', roman: 'lower-roman', ALPHABETIC: 'upper-alpha', alphabetic: 'lower-alpha' } as Record<string, string>)[n.f] ?? 'decimal');
+  return (
+    <Dialog title="Đánh số chú thích" width={400} onClose={p.onClose} footer={<><button className="btn primary" onClick={() => p.onApply(n)}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
+      <label className="field">Định dạng<select value={n.f} onChange={(e) => setN({ ...n, f: e.target.value })}>{CAP_FMTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label className="check"><input type="checkbox" checked={!!n.l} onChange={(e) => setN(e.target.checked ? { f: n.f, l: 1, sep: '-' } : { f: n.f })} /> Kèm số chương</label>
+      <ChapFields l={n.l} s={n.sep} onChange={(l, sep) => setN({ ...n, l, sep })} />
+      <div className="muted small">Ví dụ: Hình {ex(2, 1)}, Bảng {ex(1, 3)}</div>
+      {!!n.l && !p.chapters(n.l) && <div className="cap-warn">Tài liệu chưa có đề mục cấp {n.l} được đánh số, nên số chương sẽ là 0. Hãy đánh số đề mục trước.</div>}
+    </Dialog>);
+}
 function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur: number; hasCover: boolean; onClose: () => void; onApply: (target: number | 'all', pn: SecPn) => void }) {
   const [target, setTarget] = useState<number | 'all'>(p.secs.length > 1 ? p.cur : 0);
   const base = p.secs[target === 'all' ? 0 : target]?.pn ?? { restart: true, start: 1, fmt: '1' as const };
   const [f, setF] = useState(base.fmt);
   const [restart, setRestart] = useState(target === 0 || target === 'all' ? true : base.restart);
-  const [st, setSt] = useState(base.start);
-  const pick = (t: number | 'all') => { const b = p.secs[t === 'all' ? 0 : t].pn; setTarget(t); setF(b.fmt); setRestart(t === 0 || t === 'all' ? true : b.restart); setSt(b.start); };
+  const [st, setSt] = useState(base.start), [chap, setChap] = useState(base.chap);
+  const pick = (t: number | 'all') => { const b = p.secs[t === 'all' ? 0 : t].pn; setTarget(t); setF(b.fmt); setRestart(t === 0 || t === 'all' ? true : b.restart); setSt(b.start); setChap(b.chap); };
   const first = target === 0 || target === 'all';
   return (
-    <Dialog title="Định dạng số trang" onClose={p.onClose} width={440} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(target, { restart: first || restart, start: st, fmt: f })}>OK</button></>}>
+    <Dialog title="Định dạng số trang" onClose={p.onClose} width={440} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onApply(target, { restart: first || restart, start: st, fmt: f, ...(chap ? { chap } : {}) })}>OK</button></>}>
       {p.secs.length > 1 && (
         <label className="field">Áp dụng cho
           <select value={String(target)} onChange={(e) => pick(e.target.value === 'all' ? 'all' : +e.target.value)}>
@@ -8239,7 +8276,8 @@ function PnumDialog(p: { secs: { name: string; pages: string; pn: SecPn }[]; cur
         <label className="check"><input type="radio" name="pnr" disabled={first} checked={!first && !restart} onChange={() => setRestart(false)} /> Tiếp theo section trước{first ? ' (không có section trước)' : ''}</label>
         <label className="check"><input type="radio" name="pnr" checked={first || restart} onChange={() => setRestart(true)} /> Bắt đầu từ <input type="number" min={0} value={st} onChange={(e) => { setSt(Math.max(0, +e.target.value || 0)); setRestart(true); }} style={{ width: 70 }} /></label>
       </div>
-      <label className="check"><input type="checkbox" disabled /> Kèm số chương (P2)</label>
+      <label className="check"><input type="checkbox" checked={!!chap} onChange={(e) => setChap(e.target.checked ? { l: 1, s: '-' } : undefined)} /> Kèm số chương</label>
+      <ChapFields l={chap?.l} s={chap?.s} onChange={(l, s) => setChap({ l, s })} />
       <div className="muted small">{target === 'all' ? 'Mọi section dùng cùng kiểu số, đánh liên tục từ section đầu.' : `Chỉ áp dụng cho ${p.secs[target]?.name}.`}{p.hasCover ? ' Trang bìa không đánh số.' : ''}</div>
     </Dialog>
   );

@@ -2333,7 +2333,7 @@ function setupFrom(sect: Element | null, settings: Element | null): PageSetup {
   }
   if (kid(sect, 'titlePg') && onOff(kid(sect, 'titlePg'))) s.diffFirst = true;
   const pn = kid(sect, 'pgNumType');
-  if (pn) { const st = atn(pn, 'start'); if (st !== undefined) s.start = st; const f = at(pn, 'fmt'); s.numFmt = f === 'lowerRoman' ? 'i' : f === 'upperRoman' ? 'I' : f === 'lowerLetter' ? 'a' : f === 'upperLetter' ? 'A' : '1'; }
+  if (pn) { const st = atn(pn, 'start'); if (st !== undefined) s.start = st; const f = at(pn, 'fmt'); s.numFmt = f === 'lowerRoman' ? 'i' : f === 'upperRoman' ? 'I' : f === 'lowerLetter' ? 'a' : f === 'upperLetter' ? 'A' : '1'; const ch = chapFrom(pn); if (ch) s.pnChap = ch; }
   const ln = kid(sect, 'lnNumType');
   if (ln) { const r = at(ln, 'restart'); s.lineNums = r === 'newPage' ? 'page' : r === 'newSection' ? 'section' : 'continuous'; }
   const va = at(kid(sect, 'vAlign'), 'val'); if (va) s.vAlignBody = va === 'both' ? 'justify' : (va as PageSetup['vAlignBody']);
@@ -2384,6 +2384,8 @@ function loadComments(xml: string | undefined, ext: string | undefined): Map<str
 
 /* ---------- điểm vào ---------- */
 /** own: nhận danh sách blob URL của ảnh lớn (nơi gọi gỡ khi đóng tài liệu); không có thì mọi ảnh là data URL */
+/** số trang kèm số chương (w:pgNumType chapStyle, chapSep) */
+const chapFrom = (pn: Element | null | undefined) => { const l = pn ? atn(pn, 'chapStyle') : undefined; return l ? { l, s: ({ period: '.', colon: ':', enDash: '\u2013', emDash: '\u2014' } as Record<string, string>)[at(pn!, 'chapSep') ?? ''] ?? '-' } : undefined; };
 export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<DocxFile> {
   await symFontsReady();
   const zip = await readZip(buf);
@@ -2533,7 +2535,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     }
     const pnEl = kid(sp, 'pgNumType');
     const st = atn(pnEl, 'start');
-    secData.push({ hf: eff, link, pn: { restart: st !== undefined, start: st ?? 1, fmt: fmtOf(at(pnEl, 'fmt')) }, first });
+    secData.push({ hf: eff, link, pn: { restart: st !== undefined, start: st ?? 1, fmt: fmtOf(at(pnEl, 'fmt')), ...(chapFrom(pnEl) ? { chap: chapFrom(pnEl) } : {}) }, first });
   }
   const nS = secData.length;
   // số trang vị trí tùy chỉnh (khung trong đầu trang của section đầu có khung)
