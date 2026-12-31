@@ -12,7 +12,7 @@ import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { brkBorder, pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import { HF_TOK, mfInstr, mfOfTok } from './mailmerge';
-import { designXml, hfTabs, mixOn, shapesXml, type HfGeo } from './hf-design';
+import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
 import { parseColor } from '../../shell/color-alpha';
 import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
@@ -95,7 +95,7 @@ function rPrXml(f: RunFmt): string {
   on(f.b, 'b'); on(f.b, 'bCs'); on(f.i, 'i'); on(f.i, 'iCs'); on(f.caps, 'caps'); on(f.sc, 'smallCaps'); on(f.s, 'strike');
   if (f.hidden) x += '<w:vanish/>';
   if (f.ls !== undefined) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`; // 0 = đặt lại độ co/giãn của kiểu
-  if (f.color) x += `<w:color w:val="${f.al ? mixOn('#' + f.color.replace('#', ''), f.al).slice(1) : f.color}"/>`;
+  if (f.color) x += `<w:color w:val="${f.color}"/>`;
   if (f.kern !== undefined) x += `<w:kern w:val="${f.kern ? 2 : 0}"/>`;
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
@@ -103,7 +103,7 @@ function rPrXml(f: RunFmt): string {
   if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`; else if (f.u === false) x += '<w:u w:val="none"/>';
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
-  // chữ nhạt: Word dùng w14:textFill (màu gốc + độ trong suốt), phần mềm khác dùng w:color đã pha
+  // chữ nhạt: Word ghi w14:textFill kèm độ trong suốt, w:color vẫn là màu gốc (LibreOffice lấy màu đó rồi áp độ trong suốt)
   if (f.color && f.al) x += `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${f.color.replace('#', '')}"><w14:alpha w14:val="${Math.round((1 - f.al) * 100000)}"/></w14:srgbClr></w14:solidFill></w14:textFill>`;
   if (f.chg) x += f.chg.replace('@@CHG@@', () => String(500000 + ++chgSeq));
   return x ? `<w:rPr>${x}</w:rPr>` : '';
