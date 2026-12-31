@@ -1,5 +1,6 @@
 /* Ghi định nghĩa kiểu (Style) người dùng tạo/sửa trong P.Office vào word/styles.xml.
    Kiểu đọc từ tệp mà chưa sửa thì giữ nguyên XML gốc; kiểu dựng sẵn đã sửa chỉ vá các thuộc tính người dùng đặt. */
+import { frameAttrs } from './frame';
 import type { StyleDef, StylePara, StyleFont } from './styles';
 import { kindOf } from './styles';
 import type { TabStop } from './textfmt';
@@ -36,6 +37,7 @@ function patchPPr(doc: Document, st: Element, p: StylePara, full: boolean, numId
   if (!has) return;
   const pPr = ensure(doc, st, 'pPr', STYLE_ORDER);
   if (p.keepNext !== undefined || full) put(doc, pPr, 'keepNext', PPR_ORDER, p.keepNext ? {} : null);
+  if (p.frame !== undefined) put(doc, pPr, 'framePr', PPR_ORDER, p.frame ? frameAttrs(p.frame) : null);
   // đánh số theo kiểu: numPr trỏ tới danh sách một cấp tạo riêng cho kiểu; null = tắt đánh số của kiểu gốc
   if (p.num !== undefined) put(doc, pPr, 'numPr', PPR_ORDER, p.num === null || numId !== undefined ? {} : null, (el) => {
     const id = doc.createElementNS(W, 'w:numId'); id.setAttributeNS(W, 'w:val', String(p.num === null ? 0 : numId));

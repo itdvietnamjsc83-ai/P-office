@@ -39,7 +39,8 @@ import { PaneShell, SplitHost, SplitShell, SplitView, keepSplitDir, savedSplitDi
 import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { symSpan } from '../shell/dingbats';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
+import { placeFrames } from './writer/frame';
+import { allStyles, applyStyle, frameStyles, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -1019,6 +1020,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   // Xem song song hai tệp Writer: mỗi tệp giữ kiểu chữ riêng trong khung của nó
   const scope = useContext(ScopeCtx), scoped = (css: string) => (scope ? scopeCss(css, scope) : css);
   const docCss = useMemo(() => numCss([...NUM_LIB, ...numFmts]) + headNumCss(headNum) + styleCss(userStyles), [numFmts, headNum, userStyles]); // tệp nhiều kiểu: dựng lại mỗi lần vẽ mất 70 ms
+  const framesRef = useRef<ReturnType<typeof frameStyles>>([]); framesRef.current = useMemo(() => frameStyles(userStyles), [userStyles]);
   const docCssIn = useMemo(() => (scope ? scopeCss(docCss, scope) : docCss), [docCss, scope]);
   /** chế độ tương thích Word của tệp đang mở (tài liệu mới của P.Office ghi 15 như Word 2013+) */
   const [compat, setCompat] = useState(15);
@@ -1503,7 +1505,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const po = { pageH: ph, top: mt, bottom: mb, startNum: setup.start, topAt, bottomAt, zoom: zoomRef.current / 100, secs: mix ? sp.map((g) => ({ h: g.h, t: g.mt, b: g.mb })) : undefined, slot,
       compat15: compatRef.current >= 15, wcOff: wcOffRef.current, fn: fnApi,
       mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
+    const frs = framesRef.current, fsel = frs.map((x) => x.sel).join(',');
+    if (fsel) ed.dataset.frsel = fsel; else delete ed.dataset.frsel;
     let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
+    // khung tính vị trí từ lề, mép trang: đặt theo trang vừa chia rồi chia lại vì chữ chạy quanh đổi theo
+    if (fsel || ed.querySelector('[data-fry]')) for (let k = 0; k < 3; k++) {
+      const G0 = pageGeo(po, lastSecStarts(ed)), z0 = (ed.getBoundingClientRect().top - flow.getBoundingClientRect().top) / (zoomRef.current / 100);
+      if (!placeFrames(ed, frs, { zoom: zoomRef.current / 100, at: (y) => G0.at(y + z0), pg: (i) => { const s = mix ? sp[Math.min(G0.sec(i), sp.length - 1)] : null; return { top: G0.top(i) - z0, h: G0.h(i), t: topAt(i, G0.sec(i)), b: bottomAt(i, G0.sec(i)), ml: s ? s.ml : ml, mr: s ? s.mr : mr }; } })) break;
+      n = paginate(flow, ed, po);
+    }
     // mục lục dài ra/ngắn lại làm đề mục sang trang khác → tính lại số trang tới khi mục lục không đổi nữa (Tập 6: số trang từng thừa 1)
     // (lượt trên đã chia xong cả tài liệu nên chỉ cần chia lại từ mục lục đầu tới mục lục/danh mục cuối, phía sau dời theo)
     for (let k = 0; k < 3 && fillTocRef.current(); k++) { const tocs = ed.querySelectorAll<HTMLElement>(':scope > .toc'); n = paginate(flow, ed, { ...po, from: tocs[0] ?? null, to: tocs[tocs.length - 1] ?? null }); }

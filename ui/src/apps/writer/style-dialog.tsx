@@ -8,6 +8,7 @@ import { ColorField } from '../../shell/colors';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Italic, Plus, SearchCheck, Settings2, Strikethrough, Underline, X } from 'lucide-react';
 import { Dialog, VisualSelect } from '../../shell/ui';
 import { leaderIcon, lineStyleIcon, lineWidthIcon, tabAlignIcon } from '../../shell/menu-icons';
+import { DEF_FRAME, type StyleFrame } from './frame';
 import { BULLETS, type TabStop } from './textfmt';
 import {
   BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numLevels, numSample, rootOf, styleMarker,
@@ -48,6 +49,39 @@ const buildLv = (before: string, after: string, upper: boolean, k: number) =>
 /** Chữ của số tại cấp k khi các cấp trên đều là số thứ nhất (xem trước) */
 const lvSample = (lv: ReturnType<typeof numLevels>, k: number, i = 1) =>
   lv[k].fmt === 'bullet' ? lv[k].sym ?? '•' : lv[k].text.replace(/%(\d)/g, (_, d: string) => { const j = +d - 1; return numSample({ kind: 'number', fmt: lv[j]?.fmt, before: '', after: '', start: (lv[j]?.start ?? 1) + (j === k ? i - 1 : 0) }, 1); });
+/** Khung cho kiểu đoạn: bề rộng, chiều cao, vị trí trên trang và chữ chạy quanh */
+export function FrameDialog(p: { init?: StyleFrame; onClose: () => void; onApply: (f: StyleFrame | null) => void }) {
+  const [f, setF] = useState<StyleFrame>(() => ({ ...DEF_FRAME, ...p.init, ...(p.init ? { w: p.init.w } : {}) }));
+  const [xt, setXt] = useState(typeof f.x === 'number' ? vn(f.x) : '0'), [yt, setYt] = useState(typeof f.y === 'number' ? vn(f.y) : '0');
+  const [wt, setWt] = useState(vn(f.w ?? 5)), [ht, setHt] = useState(vn(f.h));
+  const v = (s: string) => { const x = num(s); return x !== undefined && Number.isFinite(x) ? x : undefined; };
+  const bad = (f.w !== undefined && !(v(wt)! > 0.2 && v(wt)! <= 55)) || (ht.trim() !== '' && !(v(ht)! > 0 && v(ht)! <= 55)) || (typeof f.x === 'number' && v(xt) === undefined) || (typeof f.y === 'number' && v(yt) === undefined);
+  const ok = () => p.onApply({ ...f, w: f.w === undefined ? undefined : v(wt), h: v(ht), exact: ht.trim() && f.exact ? true : undefined, x: typeof f.x === 'number' ? v(xt)! : f.x, y: typeof f.y === 'number' ? v(yt)! : f.y });
+  const cm = (l: string, t: string, set: (s: string) => void, dis = false) => <label className="field">{l}<input inputMode="decimal" value={t} disabled={dis} onChange={(e) => set(e.target.value)} /></label>;
+  return (
+    <Dialog title="Khung" onClose={p.onClose} width={520} footer={<>
+      <button className="btn" disabled={!p.init} onClick={() => p.onApply(null)}>Bỏ khung</button><span style={{ flex: 1 }} />
+      <button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" disabled={bad} onClick={ok}>OK</button></>}>
+      <div className="frm-dlg">
+        <label className="field">Chữ chạy quanh<select value={f.wrap ? '1' : '0'} onChange={(e) => setF({ ...f, wrap: e.target.value === '1' })}><option value="1">Có</option><option value="0">Không</option></select></label>
+        <label className="field">Chiều rộng<select value={f.w === undefined ? 'auto' : 'w'} onChange={(e) => setF({ ...f, w: e.target.value === 'w' ? 5 : undefined })}><option value="w">Đúng bằng</option><option value="auto">Tự động</option></select></label>
+        {cm('Rộng (cm)', wt, setWt, f.w === undefined)}{cm(f.exact ? 'Cao đúng bằng (cm)' : 'Cao tối thiểu (cm)', ht, setHt)}
+        <b>Vị trí ngang</b>
+        <label className="field">Vị trí<select value={typeof f.x === 'number' ? 'n' : f.x} onChange={(e) => setF({ ...f, x: e.target.value === 'n' ? 0 : e.target.value as 'left' })}><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option><option value="n">Cách một khoảng</option></select></label>
+        <label className="field">So với<select value={f.hRef} onChange={(e) => setF({ ...f, hRef: e.target.value as 'text' })}><option value="text">Cột</option><option value="margin">Lề</option><option value="page">Trang</option></select></label>
+        {typeof f.x === 'number' && cm('Khoảng cách ngang (cm)', xt, setXt)}
+        <b>Vị trí dọc</b>
+        <label className="field">Vị trí<select value={typeof f.y === 'number' ? 'n' : f.y} onChange={(e) => { const y = e.target.value; setF({ ...f, y: y === 'n' ? 0 : y as 'top', vRef: y !== 'n' && f.vRef === 'text' ? 'margin' : f.vRef }); }}><option value="n">Cách một khoảng</option><option value="top">Trên cùng</option><option value="center">Giữa</option><option value="bottom">Dưới cùng</option></select></label>
+        <label className="field">So với<select value={f.vRef} onChange={(e) => { const r = e.target.value as 'text'; setF({ ...f, vRef: r, y: r === 'text' ? (typeof f.y === 'number' ? f.y : 0) : f.y }); }}><option value="text">Đoạn</option><option value="margin">Lề</option><option value="page">Trang</option></select></label>
+        {typeof f.y === 'number' && cm('Khoảng cách dọc (cm)', yt, setYt)}
+        <b />
+        <label className="chk"><input type="checkbox" checked={f.vRef === 'text'} onChange={(e) => setF({ ...f, vRef: e.target.checked ? 'text' : 'page', y: e.target.checked && typeof f.y !== 'number' ? 0 : f.y })} /> Di chuyển cùng chữ</label>
+        <label className="chk"><input type="checkbox" checked={!!f.lock} onChange={(e) => setF({ ...f, lock: e.target.checked || undefined })} /> Khóa neo</label>
+      </div>
+    </Dialog>
+  );
+}
+
 export function StyleDialog(p: {
   init: StyleDef; isNew: boolean; all: StyleDef[]; fonts: string[]; doc: { family: string; size: number }; accent: string;
   /** mở sẵn thẻ (vd. Đánh số từ chuột phải › Đánh số và dấu đầu dòng…) và cấp đang sửa */
@@ -57,7 +91,7 @@ export function StyleDialog(p: {
   const [s, setS] = useState<StyleDef>(() => structuredClone(p.init));
   const [tab, setTab] = useState<Tab>(p.tab ?? 'font');
   const [lvSel, setLvSel] = useState<number>(p.lvl ?? p.init.para.num?.lvl ?? 0);
-  const [template, setTemplate] = useState(false);
+  const [template, setTemplate] = useState(false), [frameDlg, setFrameDlg] = useState(false);
   const kind: StyleKind = kindOf(s);
   const isChar = kind === 'char';
   const setF = (x: Partial<StyleFont>) => setS((o) => ({ ...o, font: { ...o.font, ...x } }));
@@ -285,7 +319,8 @@ export function StyleDialog(p: {
         <label className="sd-f">Ngôn ngữ soát chính tả<select value={s.lang ?? ''} onChange={(e) => setS({ ...s, lang: e.target.value || undefined })}><option value="">Theo kiểu gốc</option><option value="vi-VN">Tiếng Việt</option><option value="en-US">Tiếng Anh</option><option value="none">Không soát chính tả</option></select></label>
         <label className="sd-f">Phím tắt áp dụng kiểu<span className="sd-u"><input ref={keyRef} readOnly value={s.key ?? ''} placeholder="Bấm vào đây rồi nhấn phím…" onKeyDown={onKey} style={{ width: 170 }} />{s.key && <button type="button" className="icon-btn" title="Bỏ phím tắt" onClick={() => { setS({ ...s, key: undefined }); setKeyMsg(''); }}><X size={13} /></button>}</span>{keyMsg && <small className={/đang dùng cho|Dùng tổ hợp/.test(keyMsg) ? 'err' : 'muted'}>{keyMsg}</small>}</label>
         <label className="chk wide"><input type="checkbox" checked={!!s.auto} disabled={isChar} onChange={(e) => setS({ ...s, auto: e.target.checked })} /> Tự động cập nhật: khi sửa định dạng một đoạn dùng kiểu này, kiểu và mọi đoạn khác cùng thay đổi</label>
-        <p className="sd-hint wide">Khung văn bản cho kiểu (Frame) sẽ có ở bản 1.x (P2).</p>
+        <div className="sd-f wide">Khung chứa đoạn<div className="sd-row"><button type="button" className="btn" disabled={isChar || s.id === 'Normal'} onClick={() => setFrameDlg(true)}>Khung…</button><span className="muted">{pa.frame ? <>Rộng {pa.frame.w ? `${vn(pa.frame.w)} cm` : 'tự động'}{pa.frame.wrap ? ', chữ chạy quanh' : ', đứng riêng'}</> : 'Không có khung'}</span></div></div>
+        {frameDlg && <FrameDialog init={pa.frame ?? undefined} onClose={() => setFrameDlg(false)} onApply={(f) => { setP({ frame: f ?? (inhPara.frame ? null : undefined) }); setFrameDlg(false); }} />}
       </div>
     ),
   };

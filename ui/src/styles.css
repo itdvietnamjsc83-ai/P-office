@@ -3248,3 +3248,6 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .hf-pic > i:is([data-c="10"], [data-c="01"]) { cursor: nesw-resize; }
 .hf-pic > i::after { content: ''; position: absolute; inset: -9px; }
 :is(.pp-clone, .np-clone, .pp-mode, .po-print) .hf-pic { display: none; }
+.frm-dlg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.frm-dlg > b { grid-column: 1 / -1; font-size: 13px; }
+.frm-dlg > b:empty { display: none; }

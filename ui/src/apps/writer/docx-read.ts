@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { readFrame, type StyleFrame } from './frame';
 import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
 import { flipPair, LINE_FROM_WORD } from './pgborders';
 import { kindWidth } from './para-box';
@@ -267,7 +268,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
 };
 
 /* ---------- pPr → CSS ---------- */
-type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null };
+type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null; frame?: StyleFrame | null };
 /** Điểm dừng tab của một w:pPr CỘNG DỒN vào danh sách đã thừa kế (Word: kiểu con thêm điểm dừng, w:val="clear" gỡ điểm dừng của kiểu cha;
     trước đây danh sách của kiểu con thay hẳn danh sách của kiểu cha) */
 /** Vị trí tab (twip → cm) đúng tới 1 twip; lệch dưới nửa twip so với số tròn 0,01 cm thì lấy số tròn (4.535 twip = 8 cm) */
@@ -314,6 +315,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';
   }
   // w:keepNext w:val="0" tại đoạn bỏ "giữ với đoạn sau" thừa hưởng từ kiểu (vd. Body Text)
+  { const fr = kid(pPr, 'framePr'); if (fr) p.frame = readFrame(fr); }
   { const kn = kid(pPr, 'keepNext'); if (kn) { p.attrs['data-keep'] = onOff(kn) ? '1' : '0'; } }
   // "Không thêm khoảng cách giữa các đoạn cùng kiểu" (w:contextualSpacing) – thường có ở List Paragraph / List Bullet
   const csp = kid(pPr, 'contextualSpacing'); if (csp) { if (onOff(csp) !== false) p.attrs['data-csp'] = '1'; else delete p.attrs['data-csp']; }
@@ -523,6 +525,7 @@ function styleParaOf(p: ParaInfo): StylePara {
   if (p.attrs['data-tabs']) { try { o.tabs = JSON.parse(p.attrs['data-tabs']); } catch { /* bỏ qua */ } }
   const bd = parseBorder(css); if (bd) o.border = bd;
   if (css['background-color']) o.shade = css['background-color'];
+  if (p.frame) o.frame = p.frame;
   return o;
 }
 function styleFontOf(r: RunCss): StyleFont {
