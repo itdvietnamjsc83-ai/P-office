@@ -17,7 +17,7 @@ import { HF_TOK, mfInstr, mfOfTok } from './mailmerge';
 import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
 import { parseColor } from '../../shell/color-alpha';
 import { fxOf as textFxOf, fxW14, type TextFx } from '../slide/text-fx';
-import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
+import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, smartToGroup, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
 import { fxOf, patchFx } from './pic-ops';
 import { baseOf, docRoot, extra, fixBookmarks, mark, RawDoc, resolveKeep, stripMarks, tocRowXml } from './docx-keep';
@@ -384,6 +384,8 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       // hình vẽ Word (đường thẳng, hình khối, hộp văn bản, nhóm): chưa sửa → XML gốc; sửa → vá; mới → wps
       const k = el.getAttribute('data-kobj') ?? '';
       const dup = !!k && (c.usedK ??= new Set()).has(k); if (k) c.usedK!.add(k);
+      const sg = smartToGroup(el, k ? c.m.objs?.[k] : undefined, { nextId: () => (c.shapeId = (c.shapeId ?? 9000) + 1), txXml: () => '' }, (q) => { const o: Inline = { xml: [], hasText: false }; inlineXml(c, [q], { ...f, href: undefined }, o, rev); return stripMarks(o.xml.join('')); });
+      if (sg) { out.xml.push(`<w:r>${rPrXml({ ...f, href: undefined })}${putAlt(sg, el)}</w:r>`); out.hasText = true; continue; }
       const x = shapeXml(el, { addImg: (src) => imgRel(c, src), orig: k ? c.m.objs?.[k] : undefined, dup, nextId: () => (c.shapeId = (c.shapeId ?? 9000) + 1), txXml: (h) => { const o: string[] = []; bodyXml(c, h, o); return stripMarks(o.join('')); } /* chữ trong hình: XML của hình tự giữ bản gốc, không mang dấu giữ nguyên văn (ký tự điều khiển làm hỏng XML khi vá vào hình gốc) */ });
       if (x) { out.xml.push(`<w:r>${rPrXml({ ...f, href: undefined })}${putAlt(x, el)}</w:r>`); out.hasText = true; }
       continue;

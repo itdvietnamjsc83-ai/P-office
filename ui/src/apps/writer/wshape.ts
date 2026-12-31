@@ -11,7 +11,7 @@
    ===================================================================== */
 import type { DCtx, Fill, Line } from '../slide/dml';
 import { adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
-import { at, atn, escHtml, kid, parseXml, ser } from './docx-common';
+import { NS_DECL, at, atn, escHtml, kid, parseXml, ser } from './docx-common';
 
 /* ---------- kiểu dữ liệu ---------- */
 export type WLine = Line & { dn?: string };
@@ -931,6 +931,18 @@ export function groupXml(g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => s
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(g.dataset.name || `Nhóm ${id}`)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPG}">${ser(body)}</a:graphicData></a:graphic>` };
   return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${anchorXml(anc, emu(boxW(g)), emu(boxH(g)), parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
 }
+/** SmartArt của tệp vừa đổi cỡ, xoay hay sửa chữ → nhóm hình thường (khung SmartArt không mang được các sửa này). Chỉ dời chỗ hoặc chưa sửa → null, ghi theo XML gốc */
+export function smartToGroup(el: HTMLElement, orig: string | undefined, w: WCtx, kidXml: (k: HTMLElement) => string): string | null {
+  if (!orig || !/graphicData\b[^>]*\/diagram"/.test(orig)) return null;
+  foldShape(el); const ws = wsOf0(el), ext = /<wp:extent\b[^>]*?\bcx="(\d+)"[^>]*?\bcy="(\d+)"/.exec(orig); if (!ws || !ext) return null;
+  const tx = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wsh-tx')).some((t) => t.dataset.txh && t.dataset.txh !== '?' && hash(t.innerHTML) !== t.dataset.txh);
+  if (!tx && !ws.rot && !ws.fh && !ws.fv && Math.abs(emu(ws.w) - +ext[1]) < 2 * EMU && Math.abs(emu(ws.h) - +ext[2]) < 2 * EMU) return null;
+  const copy = el.cloneNode(true) as HTMLElement, holder = el.ownerDocument.createElement('div'); holder.appendChild(copy);
+  const g = wshToGroup(copy), x = g ? groupXml(g, w, kidXml) : null; if (!x || (el.dataset.wrap && el.dataset.wrap !== 'inline')) return x;
+  const root = parseXml(`<x ${NS_DECL}>${x}</x>`).documentElement, box = root.getElementsByTagNameNS('*', 'anchor')[0]; // SmartArt nằm cùng dòng chữ thì nhóm cũng nằm cùng dòng
+  return box ? `<mc:AlternateContent><mc:Choice Requires="wpg">${rewrap(box, null, emu(ws.w), emu(ws.h))}</mc:Choice></mc:AlternateContent>` : x;
+}
+const wsOf0 = (el: HTMLElement): WS | null => { try { return JSON.parse(el.dataset.ws ?? ''); } catch { return null; } };
 /** Nhóm mở từ tệp (một hình vẽ nhiều con) → nhóm gồm từng đối tượng riêng, để Bỏ nhóm được như Word */
 export function wshToGroup(el: HTMLElement): HTMLElement | null {
   let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return null; }

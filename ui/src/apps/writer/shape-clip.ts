@@ -5,7 +5,7 @@ import { plainOf } from '../slide/rich';
 import { PT96, packShapes, unpackShapes } from '../slide/shape-carry';
 import { patchFill, patchLine, fillNow, lineNow } from '../slide/shape-style';
 import { isLineShape } from './shape-ops';
-import { DN_OF, shapeHtml, withImg, type Anc, type Tx, type WS } from './wshape';
+import { DN_OF, shapeHtml, withImg, type Anc, type ReadShape, type Tx, type WS } from './wshape';
 
 const hex = (c: string) => { const m = /rgba?\((\d+), ?(\d+), ?(\d+)/.exec(c); return m ? '#' + [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, '0')).join('').toUpperCase() : c; };
 
@@ -69,6 +69,15 @@ const wsOf = (s: Shape): { ws: WS; tx: { html: string; box: null; tx: Tx }[] } =
     tx: tx ? [{ html: richHtml(r!), box: null, tx }] : [],
   };
 };
+/** nhóm hình (một cấp) → hình nhóm của Writer: một phần tử, chữ của từng hình con vẫn là chữ thật */
+export function grpOfShape(s: Shape, anc: Anc | null): ReadShape {
+  const tx: ReadShape['tx'] = [], flat = (l: Shape[], dx: number, dy: number): WS[] => l.flatMap((k) => {
+    if (k.kids) return flat(k.kids, dx + k.x, dy + k.y);
+    const at = { x: k.x + dx, y: k.y + dy }; if (k.kind === 'image') return k.src ? [{ k: 'pic' as const, w: k.w, h: k.h, ...at, src: k.src, ...(k.rot ? { rot: k.rot } : {}) }] : [];
+    const o = wsOf(k); for (const t of o.tx) tx.push({ ...t, box: [at.x / s.w, at.y / s.h, k.w / s.w, k.h / s.h] }); return [{ ...o.ws, ...at }];
+  });
+  return { ws: { k: 'grp', w: s.w, h: s.h, cw: s.w, ch: s.h, kids: flat(s.kids ?? [], 0, 0) }, anc, tx };
+}
 /** hình chép từ Sheet, Slide → phần tử hình của Writer, giữ khoảng cách giữa các hình */
 export function shapesInto(html: string): HTMLElement[] {
   const l = unpackShapes(html, PT96); if (!l.length) return [];

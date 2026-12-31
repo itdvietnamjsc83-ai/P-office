@@ -3,6 +3,7 @@
    (bảng, biểu đồ, SmartArt, nhóm hình, đối tượng nhúng…) hiển thị ô giữ chỗ
    và giữ nguyên XML khi lưu lại.
    ===================================================================== */
+import { smartGroup, smartParts, smartRid, type SmartPart } from '../ooxml/smart-view';
 import JSZip from 'jszip';
 import { mediaSrc, readZip, zipBytes } from '../../shell/blobs';
 import { MIME, REL, at, atn, joinPath, kid, kids, parseXml, readRels, relsPath, ser } from '../writer/docx-common';
@@ -39,6 +40,7 @@ type Ctx = {
   mediaFiles: Map<string, Map<string, { src: string; mime: string; file: string }>>;
   shapeIds: Map<string, string>; // slide part → map spid → shape id
   charts: Map<string, Map<string, string>>; // part → (rId → XML biểu đồ)
+  smart?: Map<string, Map<string, SmartPart>>; // part → (rId dữ liệu SmartArt → bản vẽ)
   /** DrawingML: chủ đề đủ (kiểu tô/đường), bản đồ màu; kiểu chữ master; chỗ giữ chỗ của master; 1 pt = ptPx px */
   d: DCtx; ts: TxStyles; masterPhs: PhEl[]; ptPx: number;
   /** quan hệ của phần đang đọc – để chữ có liên kết biết đích */
@@ -273,6 +275,16 @@ function readGeomInner(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box,
     ...(al ? { textAlign: al === 'ctr' ? 'center' as const : al === 'r' ? 'right' as const : 'left' as const } : {}),
   };
 }
+/** SmartArt của tệp Office → nhóm hình theo bản vẽ có sẵn trong tệp */
+function smartShape(c: Ctx, sp: SmartPart, frame: Element, box: Box, name: string): Shape | null {
+  const ext = kid(kid(frame, 'xfrm'), 'ext'), g = smartGroup(sp.xml, atn(ext, 'cx') ?? 0, atn(ext, 'cy') ?? 0, name); if (!g) return null;
+  try { const sh = readGeom(c, sp.part, g, () => box), alt = at(frame.getElementsByTagNameNS('*', 'cNvPr')[0], 'descr'); if (sh && alt) sh.alt = alt; if (sh) { sh.sp = at(frame.getElementsByTagNameNS('*', 'cNvPr')[0], 'id'); sh.kids?.forEach((k) => { delete k.sp; }); } return sh?.kids?.length ? sh : null; } catch { return null; }
+}
+/** SmartArt đặt trên trang tính, trong văn bản: ext là cỡ khung theo EMU, w × h px là khung trên trang */
+export function readSmart(sp: SmartPart, o: { theme: Theme; ext: [number, number]; w: number; h: number; name: string; imgs?: Map<string, string> }): Shape | null {
+  const g = smartGroup(sp.xml, o.ext[0], o.ext[1], o.name); if (!g) return null;
+  try { const sh = readSheetShape(g, { theme: o.theme, w: o.w, h: o.h, imgs: o.imgs ?? new Map() }); return sh?.kids?.length ? sh : null; } catch { return null; }
+}
 /** hình vẽ của bảng tính (xdr:sp, cxnSp, grpSp): dùng chung bộ đọc hình của trang chiếu; khung w × h px lấy theo neo ô */
 export function readSheetShape(n: Element, o: { theme: Theme; w: number; h: number; imgs: Map<string, string> }): Shape | null {
   const def = parseXml('<a:lstStyle xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:lvl1pPr><a:defRPr sz="1100"/></a:lvl1pPr></a:lstStyle>').documentElement;
@@ -376,6 +388,10 @@ function readShapes(c: Ctx, part: string, spTree: Element, layoutPh: PhDef[], re
       }
     }
     let label = 'Đối tượng';
+    if (ln === 'graphicFrame' && g) {
+      const sp = c.smart?.get(part)?.get(smartRid(n) ?? ''), sh = sp ? smartShape(c, sp, n, toCanvas(c, g), name) : null;
+      if (sh) { sh.kobj = k; sh.kpart = part; sh.orig = shapePrint(sh); s.shapes.push(sh); idMap.set(spid, sh.id); continue; }
+    }
     if (ln === 'graphicFrame') {
       const uri = n.getElementsByTagNameNS('*', 'graphicData')[0]?.getAttribute('uri') ?? '';
       if (uri.endsWith('/table')) { label = 'Bảng'; const rows = Array.from(n.getElementsByTagNameNS('*', 'tr')).map((tr) => Array.from(tr.getElementsByTagNameNS('*', 'tc')).map((tc) => tc.textContent?.trim() ?? '').join(' | ')); label = 'Bảng\n' + rows.join('\n'); unsup(c, 'Bảng (hiển thị chữ, giữ nguyên khi lưu)'); }
@@ -546,6 +562,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     const m = new Map<string, string>();
     for (const r of rels) { if (r.type !== REL('chart')) continue; const x = await text(joinPath(part, r.target)); if (x) m.set(r.id, x); }
     c.charts.set(part, m);
+    const sm = await smartParts(part, rels, text); if (sm.size) { (c.smart ??= new Map()).set(part, sm); for (const v of sm.values()) await loadImages(v.part, readRels(await text(relsPath(v.part)))); }
   };
   // tác giả nhận xét (kiểu cũ p:cmAuthorLst và kiểu mới p188:authorLst)
   const authors = new Map<string, string>();

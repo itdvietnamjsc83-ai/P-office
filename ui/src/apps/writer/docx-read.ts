@@ -3,6 +3,9 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { smartParts, smartRid, type SmartPart } from '../ooxml/smart-view';
+import { readSmart } from '../slide/pptx-read';
+import { grpOfShape } from './shape-clip';
 import { fxAttrs, fxCss, fxOfXml } from './pic-ops';
 import { readFrame, type StyleFrame } from './frame';
 import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
@@ -86,6 +89,7 @@ type Ctx = {
   buPics?: Map<string, string>;
   imgSrc: (path: string, mime: string, f: JSZip.JSZipObject) => Promise<string>; // cùng một tệp ảnh → cùng một địa chỉ
   charts: Map<string, string>; // rId → XML phần biểu đồ
+  smart?: Map<string, SmartPart & { imgs: Map<string, string> }>; // rId dữ liệu SmartArt → bản vẽ và ảnh của bản vẽ
   normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; kern?: boolean };
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number; list?: string }>;
@@ -1005,7 +1009,13 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     }
     return keepObj(c, d, 'Biểu đồ', 'Biểu đồ', style);
   }
-  if (uri.includes('/diagram')) return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
+  if (uri.includes('/diagram')) {
+    // SmartArt: hiện theo bản vẽ có sẵn trong tệp; chưa sửa thì ghi lại nguyên XML gốc
+    const box = kid(d, 'inline') ?? kid(d, 'anchor'), ext = kid(box, 'extent'), sp = c.smart?.get(smartRid(d) ?? ''), cx = atn(ext, 'cx') ?? 0, cy = atn(ext, 'cy') ?? 0;
+    const sh = sp && c.dc ? readSmart(sp, { theme: c.dc.theme, ext: [cx, cy], w: Math.round(cx / 95.25) / 100, h: Math.round(cy / 95.25) / 100, name: 'SmartArt', imgs: sp.imgs }) : null;
+    if (sh) { const id = nextObj(c); c.objs[id] = ser(d); const rs = grpOfShape(sh, box!.localName === 'anchor' ? readAnc(box!) : null); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
+    return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
+  }
   if (uri.includes('wordprocessingShape') || uri.includes('wordprocessingGroup') || uri.includes('wordprocessingCanvas')) {
     const rs = readDml(d, shapeCtx(c));
     if (rs) { const id = nextObj(c); c.objs[id] = keepXml ?? ser(d); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
@@ -2484,6 +2494,10 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     if (!mime || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') return;
     c.images.set(r.id, await c.imgSrc(p, mime, f));
   });
+  for (const [id, v] of await smartParts(docPart, rels, text)) {
+    const imgs = new Map<string, string>(); for (const r of readRels(await text(relsPath(v.part)))) { const p = joinPath(v.part, r.target), mime = MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()], f = r.type === REL('image') && r.mode !== 'External' ? zip.file(p) : null; if (f && mime && !/emf|wmf|tif/.test(p.slice(-4))) imgs.set(r.id, await c.imgSrc(p, mime, f)); }
+    (c.smart ??= new Map()).set(id, { ...v, imgs });
+  }
   // mặc định tài liệu (Normal)
   const base: RunCss = {}; applyRPr(c.defRPr, base, c); for (const s of chain(c, defaultParaStyle(c))) applyRPr(s.rPr, base, c);
   const np: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 }; applyPPr(c.defPPr, np); for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, np);

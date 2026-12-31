@@ -9,7 +9,8 @@ import type { ChartSpec } from '../writer/chart';
 import { CHART_REL, CHART_URI, chartXml, readChartX, type ChartRefs } from '../ooxml/chart-xml';
 import { CW, RH } from './model';
 import { loadTheme } from '../slide/dml';
-import { readSheetShape, shapePrint } from '../slide/pptx-read';
+import { smartParts, smartRid } from '../ooxml/smart-view';
+import { readSheetShape, readSmart, shapePrint } from '../slide/pptx-read';
 import { sheetShapeXml } from '../slide/pptx-write';
 import { scaleKids } from '../slide/ops';
 import { srcData } from '../../shell/blobs';
@@ -61,7 +62,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
   const g = geomOf(sd);
   const dml = loadTheme(themeXml ? parseXml(themeXml) : null), imgs = new Map<string, string>();
   for (const r of rels) if (r.type === REL('image')) { const p = joinPath(drawingPath, r.target), e = p.slice(p.lastIndexOf('.') + 1).toLowerCase(), z = zip.file(p); if (z && MIME_EXT[e] && !/emf|wmf|tif/.test(e) && Array.from(doc.getElementsByTagNameNS('*', 'blip')).some((b) => (b.getAttributeNS(R, 'embed') ?? b.getAttribute('r:embed')) === r.id && b.parentElement?.parentElement?.parentElement?.localName !== 'twoCellAnchor')) imgs.set(r.id, `data:${MIME_EXT[e]};base64,${bytesToB64(await zipBytes(z))}`); }
-  let n = 0;
+  let n = 0, smarts: Awaited<ReturnType<typeof smartParts>> | undefined;
   for (const anc of Array.from(doc.children)) {
     const kind = anc.localName; // twoCellAnchor | oneCellAnchor | absoluteAnchor
     if (!/Anchor$/.test(kind)) continue;
@@ -104,6 +105,12 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       let shape = null as ReturnType<typeof readSheetShape>;
       try { shape = readSheetShape(one, { theme: dml, w: box.w, h: box.h, imgs }); } catch { shape = null; }
       if (shape) { pics.push({ ...base, ...box, ...hid, name: at(cnv, 'name'), raw: ser(anc), shape }); continue; }
+    }
+    const dm = gf ? smartRid(gf) : undefined, spart = dm ? (smarts ??= await smartParts(drawingPath, rels, async (p) => zip.file(p)?.async('string'))).get(dm) : undefined;
+    if (spart) {
+      const sr = readRels(await zip.file(relsPath(spart.part))?.async('string')), im = new Map<string, string>(); for (const r of sr) { const p = joinPath(spart.part, r.target), e = p.slice(p.lastIndexOf('.') + 1).toLowerCase(), z = r.type === REL('image') ? zip.file(p) : null; if (z && MIME_EXT[e] && !/emf|wmf|tif/.test(e)) im.set(r.id, `data:${MIME_EXT[e]};base64,${bytesToB64(await zipBytes(z))}`); }
+      const shape = readSmart(spart, { theme: dml, ext: [Math.round(w * EMU_PX), Math.round(h * EMU_PX)], w: base.w, h: base.h, name: at(cnv, 'name') ?? 'SmartArt', imgs: im });
+      if (shape) { pics.push({ ...base, ...hid, name: at(cnv, 'name'), raw: ser(anc), shape }); continue; }
     }
     let label = 'Đối tượng vẽ';
     if (gf && /chart$/.test(at(kid(kid(gf, 'graphic'), 'graphicData'), 'uri') ?? '')) {
