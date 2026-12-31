@@ -434,7 +434,7 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 /* Nét báo trang in mảnh, nằm đúng vạch ô ở mọi tỷ lệ màn hình và mức phóng: tính bằng điểm ảnh màn hình (--pd = 1 điểm ảnh, --pw = độ dày),
    bắt đầu từ chính điểm ảnh của vạch ô. 0,02px: bù phần lẻ trình duyệt cắt bớt, để làm tròn cùng chiều với mép ô */
 .pb-l { --pd: calc(1px / var(--dpr, 1) / var(--gz, 1)); --pw: calc(var(--dpn, 2) * var(--pd)); --pc: #1428c8; display: contents; }
-.pb-area { position: absolute; box-sizing: border-box; border: calc(var(--pw) + 0.02px) solid var(--pc); margin: calc(0.02px - var(--pd)) 0 0 calc(0.02px - var(--pd)); pointer-events: none; z-index: 3; }
+.pb-area { position: absolute; box-sizing: border-box; --pt: calc(var(--pw) + 0.02px); /* nền chứ không dùng border: WebKit làm tròn border xuống trước khi phóng, khung mất một điểm ảnh */ background: linear-gradient(var(--pc) 0 0) 0 0 / 100% var(--pt), linear-gradient(var(--pc) 0 0) 0 100% / 100% var(--pt), linear-gradient(var(--pc) 0 0) 0 0 / var(--pt) 100%, linear-gradient(var(--pc) 0 0) 100% 0 / var(--pt) 100%; background-repeat: no-repeat; margin: calc(0.02px - var(--pd)) 0 0 calc(0.02px - var(--pd)); pointer-events: none; z-index: 3; }
 .pb-line { position: absolute; z-index: 4; }
 .pb-line.row { height: 7px; cursor: ns-resize; }
 .pb-line.col { width: 7px; cursor: ew-resize; }

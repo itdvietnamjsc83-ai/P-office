@@ -18,7 +18,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   const look = () => page.evaluate((H) => {
     const q = (s) => document.querySelector(H + s), R = (e) => e.getBoundingClientRect(), z = parseFloat(getComputedStyle(q('.pb-l')).getPropertyValue('--gz')), out = [];
     const chk = (n, a, b, edge) => { const r = Math.round; /* trình duyệt vẽ theo điểm ảnh đã làm tròn; vạch ô là điểm ảnh ngay trước mép ô */ if (r(a) > r(edge) - 1 || r(b) < r(edge) || b - a > 2.2) out.push(`${n}: ${a.toFixed(2)}–${b.toFixed(2)} / ${edge.toFixed(2)}`); };
-    const A = R(q('.pb-area')), bw = parseFloat(getComputedStyle(q('.pb-area')).borderRightWidth) * (window.CSS.supports('zoom', '1') ? z : 1), o = R(q('td[data-a="O15"]'));
+    const A = R(q('.pb-area')), bw = 2 / devicePixelRatio, o = R(q('td[data-a="O15"]'));
     chk('phải', A.right - bw, A.right, o.right); chk('dưới', A.bottom - bw, A.bottom, o.bottom);
     document.querySelectorAll(H + '.pb-line').forEach((l) => {
       const row = l.classList.contains('row'), s = getComputedStyle(l, '::before'), b = R(l), at = (row ? b.top : b.left) + parseFloat(row ? s.top : s.left) * z, t = parseFloat(row ? s.height : s.width) * z;
@@ -27,8 +27,19 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
     });
     return { out, n: document.querySelectorAll(H + '.pb-line').length, man: getComputedStyle(q('.pb-line.man'), '::before').backgroundImage, au: getComputedStyle(q('.pb-line.col:not(.man)'), '::before').backgroundImage, wm: getComputedStyle(q('.page-wm')).borderTopWidth };
   }, H);
+  /* đếm điểm ảnh thật ở góc khung: WebKit từng làm tròn border thành 1 điểm ảnh, nằm cạnh vạch ô đen chứ không phủ lên */
+  const corner = async () => {
+    const c = page.locator(H + 'td[data-a="O15"]'); await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(100); const b = await c.boundingBox();
+    const png = (await page.screenshot({ clip: { x: Math.round(b.x + b.width) - 20, y: Math.round(b.y + b.height) - 20, width: 30, height: 30 } })).toString('base64');
+    return page.evaluate(async (png) => {
+      const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+      const run = (x, y, w, h) => { const d = g.getImageData(x, y, w, h).data, r = []; for (let k = 0; k < d.length; k += 4) r.push(d[k + 2] - d[k] > 100 ? 'X' : d[k] < 60 ? 'd' : '.'); return r.join('').replace(/^\.+|\.+$/g, ''); };
+      return run(15, 8, 15, 1) + '|' + run(8, 15, 1, 15);
+    }, png);
+  };
   for (const t of ['', 'Thu nhỏ', 'Thu nhỏ', 'Phóng to', 'Phóng to', 'Phóng to', 'Phóng to']) {
     if (t) { await page.locator(`button[title*="${t}"]:visible`).first().click(); await page.waitForTimeout(150); }
+    expect.equal(await corner(), 'XX|XX', 'khung vùng in dày đúng 2 điểm ảnh, không lộ vạch ô bên cạnh, sau ' + t);
     const v = await look(); expect.equal(v.out.join('; '), '', 'nét lệch vạch ô sau ' + t); expect.ok(v.n >= 2, 'có đường ngắt');
     expect.equal(v.man, 'none', 'ngắt tay nét liền'); expect.ok(/gradient/.test(v.au), 'ngắt tự động nét đứt'); expect.equal(v.wm, '0px', 'không vẽ chồng khung từng trang');
   }
