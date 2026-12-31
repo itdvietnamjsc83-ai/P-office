@@ -51,7 +51,7 @@ para(d, 'Sau bảng mười hai.')
 # 6. KB-018: bảng ba cột trái, giữa, phải, mỗi cột 4 ô
 t = d.add_table(4, 3, style='Table Grid')
 for r in range(4):
-    for c, al in enumerate((AL.LEFT, AL.CENTER, AL.RIGHT)): fill(t.cell(r, c), f'Cột {c + 1} ô {r + 1}', al=al)
+    for c, al in enumerate((AL.LEFT, AL.CENTER, AL.RIGHT)): fill(t.cell(r, c), f'Cột {c + 1} ô {r + 1}', al=al).paragraph_format.line_spacing = 1.15
 para(d, 'Sau bảng ba cột.')
 # 7. KB-005, KB-006: chữ đen cạnh chữ vàng; ô hẹp có H₂O và m²
 p = d.add_paragraph(); p.add_run('Chữ đen liền '); y = p.add_run('chữ vàng'); y.font.color.rgb = RGBColor(0xFF, 0xC0, 0x00); p.add_run(' rồi đen tiếp.')

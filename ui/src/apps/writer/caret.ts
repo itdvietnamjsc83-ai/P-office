@@ -1,6 +1,6 @@
 /* Con trỏ gõ chữ của Writer (31/12/2026 20:30, W178): nét đen đậm dày 2 điểm ảnh, chớp tắt dứt khoát. Con trỏ của trình duyệt trên Mac chỉ dày một điểm ảnh
    và mờ dần khi nhấp nháy nên khó thấy, nhất là trong ô trống. Con trỏ gốc được giấu bằng CSS (.own-caret), nét ở đây chỉ để nhìn: nằm ngoài vùng soạn thảo,
-   không vào tệp, không vào bản in. Chữ sáng màu trên nền tối thì con trỏ theo màu chữ. Bản di động dùng con trỏ và tay cầm của hệ thống. */
+   không vào tệp, không vào bản in. Chữ sáng màu trên nền tối thì con trỏ theo màu chữ; chữ vàng, chữ sáng trên nền trắng vẫn dùng nét đen (KB-005). Bản di động dùng con trỏ và tay cầm của hệ thống. */
 import { isTouchApp } from '../../shell/formfactor';
 
 const EDIT = '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]';
@@ -28,7 +28,8 @@ function places(n: Node, o: number): Box[] {
   if (n.nodeType === 3) {
     const t = n as Text, bf = before(t, o), nz = after(t, o), af = nz && !(bf && nz.sp && !nz.q.width) ? nz.q : undefined;
     const B = bf && { x: bf.right, y: bf.top, h: bf.height }, A = af && { x: af.left, y: af.top, h: af.height };
-    if (B && A && Math.abs(B.y - A.y) > Math.min(B.h, A.h) / 2) return [B, A];
+    // chỗ xuống dòng tự động: chữ sau nằm dòng dưới VÀ lùi về bên trái; chỉ số trên, dưới (H₂O, m²) lệch cao thấp nhưng vẫn liền bên phải thì không phải
+    if (B && A && Math.abs(B.y - A.y) > Math.min(B.h, A.h) / 2 && A.x < B.x - 1) return [B, A];
     const c = rng(t, o, t, o).pop(); if (c) return c.width > c.height ? [{ x: c.left, y: c.top, h: c.height, flat: c.width }] : [{ x: c.left, y: c.top, h: c.height }];
     if (A || B) return [(A ?? B)!];
   } else {
@@ -45,6 +46,8 @@ function places(n: Node, o: number): Box[] {
   const e = elOf(n); if (!e) return []; const b = e.getBoundingClientRect(), s = getComputedStyle(e), l = b.left + (parseFloat(s.paddingLeft) || 0), r = b.right - (parseFloat(s.paddingRight) || 0), h = Math.min(b.height, (parseFloat(s.fontSize) || 16) * 1.25);
   return h > 0 ? [{ x: s.textAlign === 'center' ? (l + r) / 2 : s.textAlign === 'right' || s.textAlign === 'end' ? r : l, y: b.top + (parseFloat(s.paddingTop) || 0), h }] : [];
 }
+/** nền thật phía sau chữ (bỏ qua lớp trong suốt), dùng để chọn màu con trỏ */
+const bgOf = (e: Element | null): string => { for (let x = e; x; x = x.parentElement) { const b = getComputedStyle(x).backgroundColor; if (b && !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(b)) return b; } return 'rgb(255, 255, 255)'; };
 const lum = (c: string) => { const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0]; return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255; };
 
 let users = 0, stop: (() => void) | null = null;
@@ -68,7 +71,7 @@ function start(): () => void {
       if (l.length > 1) picked = hint.k === 'end' ? 0 : hint.k === 'mouse' ? (hint.y < l[1].y ? 0 : 1) : hint.k === 'vert' && last ? (Math.abs(l[0].x - last.x) < Math.abs(l[1].x - last.x) ? 0 : 1) : 1;
     }
     const b = l[Math.min(picked, l.length - 1)], hr = host.getBoundingClientRect(), x = b.x - hr.left - host.clientLeft + host.scrollLeft, y = b.y - hr.top - host.clientTop + host.scrollTop;
-    const col = getComputedStyle(elOf(n)!).color, c = lum(col) > 0.72 ? col : '#000', k = [x.toFixed(1), y.toFixed(1), b.h.toFixed(1), b.flat ?? '', c].join();
+    const col = getComputedStyle(elOf(n)!).color, c = lum(col) > 0.72 && lum(bgOf(elOf(n))) < 0.45 ? col : '#000', k = [x.toFixed(1), y.toFixed(1), b.h.toFixed(1), b.flat ?? '', c].join();
     last = b; if (bar.parentElement !== host) host.appendChild(bar);
     if (k === key) return; key = k;
     bar.style.cssText = `left:${(x - (b.flat ? 0 : 1)).toFixed(2)}px;top:${y.toFixed(2)}px;width:${b.flat ? b.flat.toFixed(1) : 2}px;height:${b.flat ? 2 : b.h.toFixed(2)}px;background:${c}`;
