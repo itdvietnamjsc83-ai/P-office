@@ -538,6 +538,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const paneMode = !!pane;
   const chanRef = useRef<BroadcastChannel | null>(null);
   const fromPeer = useRef(false);
+  /** đã gõ ở cửa sổ này sau khi nhận nội dung của cửa sổ kia: lần báo đổi gộp cả hai thì vẫn phải gửi đi, không thì chữ vừa gõ không sang cửa sổ kia */
+  const typedSince = useRef(false);
   const pendingDoc = useRef<DocSync | null>(null), sentSig = useRef('');
   // bản sao (cửa sổ mới, ngăn chia đôi/xem song song): chờ nhận nội dung từ bản chính rồi mới phát thay đổi của mình
   const helloSent = useRef(false);
@@ -2269,7 +2271,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (f.dirty) setForceDirty(true); else setClean((x) => x + 1);
   } });
   const applyPeer = (m: DocSync) => {
-    fromPeer.current = true;
+    fromPeer.current = true; typedSince.current = false;
     if (bodyRef.current) bodyRef.current.innerHTML = m.html;
     putCover(m.cover ?? '<p><br></p>'); setHasCover(!!m.cover); setSetup(m.setup); setHf(m.hf); setComments0(m.comments); setFootnotes(m.footnotes); setTrack(m.track); setDocTitle(m.title);
     const v = m.env as { docFont: typeof docFont; hfWord: typeof hfWord; docFonts: string[]; paraDef: typeof paraDef; numFmts: typeof numFmts; userStyles: typeof userStyles; design: typeof design; borders: typeof borders; headNum: typeof headNum; compat: number; wcOff: boolean; feLay: boolean; defTab: number; fnOpts: typeof fnOpts; protect: Protect; bib: typeof bib } | undefined;
@@ -2334,10 +2336,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (syncId && !helloSent.current) { helloSent.current = true; ch.postMessage({ t: 'hello' }); }
     return () => ch.removeEventListener('message', onMsg);
   }, [syncId, changeTick, metaJson, chanOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; sentSig.current = ''; return; }
+  useEffect(() => { if (!chanRef.current || !gotDoc.current) return; if (fromPeer.current) { fromPeer.current = false; sentSig.current = ''; if (!typedSince.current) return; }
     // dàn trang lại mà nội dung không đổi thì không gửi; sửa thật ở đây thì bản đang chờ đã cũ, áp vào sẽ mất phần vừa gõ
     const m = snapshot(), sig = m.html + '\u0001' + (m.cover ?? '') + '\u0001' + metaJson; if (sig === sentSig.current) return; sentSig.current = sig;
     pendingDoc.current = null; chanRef.current.postMessage(m); }, [changeTick, metaJson]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const el = bodyRef.current; if (!el) return; const on = () => { typedSince.current = true; }; el.addEventListener('input', on); return () => el.removeEventListener('input', on); }); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const onBlur = () => { const m = pendingDoc.current; if (m) { pendingDoc.current = null; applyPeer(m); } }; window.addEventListener('blur', onBlur); return () => window.removeEventListener('blur', onBlur); }); // eslint-disable-line react-hooks/exhaustive-deps
   const buildModel = (): DocxModel => ({
     html: cleanHtml(bodyRef.current), cover: hasCover ? cleanHtml(coverLast.current) : undefined, setup, hf, comments, footnotes, numFmts: [...NUM_LIB, ...numFmts], track, protect: protect0, protectOrig, title: docTitle, ...docKeep,
