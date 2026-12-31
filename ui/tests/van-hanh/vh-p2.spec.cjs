@@ -52,7 +52,7 @@ for n,w,h,c in [('ngang',1600,500,(200,60,60)),('doc',400,1200,(60,160,60)),('vu
     let S = await p.sh(); t.ok(S.length === 3, 'chèn 3 ảnh một lần', S); const ra = S.map((x) => +(x.w / x.h).toFixed(2)); t.ok(Math.abs(ra[0] - 3.2) < .03 && Math.abs(ra[1] - .333) < .02 && Math.abs(ra[2] - 1) < .02, 'ảnh giữ tỷ lệ', ra);
     await p.empty(); await t.btn('Hình khối'); await page.waitForTimeout(150); await t.shot('-thu-vien'); t.ok(await page.locator('.pop-menu .shape-ic').count() > 40, 'thư viện Hình khối'); await page.keyboard.press('Escape');
     await t.tab('Trang đầu'); await p.empty();
-    for (const s of ['Hình chữ nhật', 'Hình elip', 'Hình chữ nhật']) { await t.btn(s); await page.waitForTimeout(120); }
+    for (const s of ['Hình chữ nhật', 'Hình elip', 'Hình chữ nhật']) { await t.btn(s); await page.keyboard.press('Enter'); await page.waitForTimeout(120); }
     S = await p.sh(); t.ok(S.length === 6, 'chèn 3 hình', S.length); const [n1, n2, n3] = S.slice(3).map((x) => x.id);
     // đặt vị trí bằng kéo
     const dragTo = async (id, x, y) => { const s = (await p.sh()).find((k) => k.id === id); const b = await page.locator(p.ST).boundingBox(), k = b.width / 960; const [cx, cy] = await p.c(id); await p.empty(); await p.drag(cx, cy, (x - s.x) * k, (y - s.y) * k, 'Alt'); };

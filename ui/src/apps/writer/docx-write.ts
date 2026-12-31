@@ -45,7 +45,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean; /** hiệu ứng chữ nghệ thuật */ fx?: TextFx };
+export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  /** bỏ tô nền đặt ở kiểu */ nobg?: boolean; b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean; /** hiệu ứng chữ nghệ thuật */ fx?: TextFx };
 type Ctx = {
   /** Normal không căn trái / có thụt dòng đầu (chữ đặt thẳng trong ô bảng không theo) */
   /** dấu hiệu từng cấp của các định nghĩa đánh số vừa tạo */
@@ -105,7 +105,9 @@ function rPrXml(f: RunFmt): string {
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
   else if (f.bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${f.bg}"/>`;
+  else if (f.nobg) x += '<w:highlight w:val="none"/>'; // bỏ tô mà kiểu của chữ có tô: phải ghi rõ
   if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`; else if (f.u === false) x += '<w:u w:val="none"/>';
+  if (f.nobg && !f.hl && !f.bg) x += '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>';
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
   // chữ nhạt: Word ghi w14:textFill kèm độ trong suốt, w:color vẫn là màu gốc (LibreOffice lấy màu đó rồi áp độ trong suốt)
@@ -141,7 +143,7 @@ export function fmtFromEl(el: Element, f: RunFmt): RunFmt {
     const sz = cssLenPt(st.fontSize, o.size ?? 13); if (sz) o.size = Math.round(sz * 2) / 2;
     const col = cssColorHex(st.color); if (col) { o.color = col; const a = /^rgba/.test(st.color) ? parseColor(st.color).a : 1; o.al = a > 0.001 && a < 0.999 ? a : undefined; }
     // nền của đoạn và của ô bảng ghi ở w:pPr / w:tcPr, không ghi thêm vào từng khúc chữ
-    const bg = BG_OWN.test(el.tagName) ? null : cssColorHex(st.backgroundColor); if (bg) { o.bg = bg; o.hl = undefined; } else if (st.backgroundColor === 'transparent') o.bg = undefined;
+    const bg = BG_OWN.test(el.tagName) ? null : cssColorHex(st.backgroundColor); if (bg) { o.bg = bg; o.hl = undefined; delete o.nobg; } else if (st.backgroundColor === 'transparent') { o.bg = o.hl = undefined; if (el.closest('[data-cs], [data-ps]')) o.nobg = true; }
     const va = st.verticalAlign; if (va === 'super') o.sup = true; if (va === 'sub') o.sub = true;
     const tt = st.textTransform; if (tt === 'uppercase') o.caps = true; if (tt === 'none') o.caps = false;
     const fv = st.fontVariant || st.fontVariantCaps; if (fv && fv.includes('small-caps')) o.sc = true; else if (fv === 'normal') o.sc = false;
@@ -323,7 +325,9 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
     if (cls.contains('fld')) {
       const instr = el.getAttribute('data-instr') ?? ({ PAGE: 'PAGE', PAGES: 'NUMPAGES', DATE: 'DATE \\@ "dd/MM/yyyy"', TITLE: 'TITLE' } as Record<string, string>)[el.getAttribute('data-f') ?? ''] ?? '';
       const txt = el.textContent ?? '';
-      if (instr) out.xml.push(`<w:fldSimple w:instr="${esc(instr)}">${runXml(txt, f) || '<w:r><w:t/></w:r>'}</w:fldSimple>`); else out.xml.push(runXml(txt, f));
+      const sub: Inline = { xml: [], hasText: false }; if (el.firstElementChild) inlineXml(c, Array.from(el.childNodes), f, sub, rev); // chữ trong trường mang định dạng riêng (đậm, màu, tô)
+      const body = sub.xml.join('') || runXml(txt, f);
+      if (instr) out.xml.push(`<w:fldSimple w:instr="${esc(instr)}">${body || '<w:r><w:t/></w:r>'}</w:fldSimple>`); else out.xml.push(body);
       out.hasText = true; continue;
     }
     if (cls.contains('cmt') && el.getAttribute('data-cid')) {

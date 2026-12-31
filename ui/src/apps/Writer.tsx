@@ -5749,8 +5749,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const putSmart = (sh: DShape) => {
     const o = smart?.el; const was = smart?.sh; setSmart(null); const W0 = pw - ml - mr, k = was ? 1 : Math.min(1, W0 / sh.w), e = elOfShape(scaleKids(sh, was ? was.w : sh.w * k, was ? was.h : sh.h * k)); if (!e) return;
-    if (!o?.isConnected) { restore(); putShapes(e, null); return; }
-    histRef.current?.flush(); for (const a of ['anc', 'z', 'z0', 'pl', 'wrap', 'rot'] as const) if (o.dataset[a] !== undefined) e.dataset[a] = o.dataset[a]; Object.assign(e.style, { left: o.style.left, top: o.style.top, zIndex: o.style.zIndex, transform: o.style.transform });
+    if (!o?.isConnected) { // chèn mới: cùng dòng với chữ tại con trỏ, không đè lên chữ
+      restore(); const g = window.getSelection(), r = g?.rangeCount ? g.getRangeAt(0).cloneRange() : null, elAt = r && (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement);
+      let out: Element | null = null; for (let q = elAt?.closest('[contenteditable="false"]'); q && bodyRef.current?.contains(q); q = q.parentElement?.closest('[contenteditable="false"]')) out = q; // con trỏ đang ở trong chữ của hình khác: đặt sau hình đó
+      if (!r || !elAt || !bodyRef.current?.contains(elAt) || !(out ?? elAt).closest('p,h1,h2,h3,h4,h5,h6,li,td,th')) { putShapes(e, null); return; }
+      if (out) r.setStartAfter(out);
+      histRef.current?.flush(); r.collapse(false); for (const a of ['anc', 'wrap', 'pl', 'z', 'z0'] as const) delete e.dataset[a]; for (const a of ['left', 'top', 'position', 'zIndex'] as const) e.style[a] = '';
+      r.insertNode(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) { syncShapes(); setSelObjs([e]); setRequestTab({ id: 'objfmt', n: Date.now() }); } }); return;
+    }
+    histRef.current?.flush(); for (const a of ['anc', 'z', 'z0', 'pl', 'wrap', 'rot'] as const) if (o.dataset[a] !== undefined) e.dataset[a] = o.dataset[a]; else delete e.dataset[a]; Object.assign(e.style, { position: wrapOf(o) === 'inline' ? '' : 'absolute', left: o.style.left, top: o.style.top, zIndex: o.style.zIndex, transform: o.style.transform });
     o.replaceWith(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) setSelObjs([e]); });
   };
   /** sửa kiểu (tô, viền, mũi tên) của các hình vẽ đang chọn */
@@ -6263,7 +6270,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const all = (f: (o: HTMLElement) => void) => () => { els.forEach(f); objChanged(); }, z = zoom / 100;
     const wrapM = { label: `Chữ quanh ${noun}`, icon: lucideMenuIcon(TextWrap), sub: () => WRAPS.map((w, i) => ({ label: ws ? OBJ_WRAPS.h[i] : img ? w.label : OBJ_WRAPS.o[i], icon: wrapIcon(w.id), checked: wrapOf(ob) === w.id, onClick: all((o) => setWrap(o, w.id, z)) })) };
     const h = shapeHost(els); if (h) return shapeCtx(h, [wrapM, ...(els.length === 1 ? [{ label: 'Văn bản thay thế…', onClick: () => setAltDlg(ob) }] : [])]);
-    const title = els.length > 1 ? 'Các hình đã chọn' : ws ? shapeTitle(ob, ws) : chEl ? 'Biểu đồ' : dg ? 'Sơ đồ' : ob.dataset.m3 ? 'Mô hình 3D' : img ? (ob.dataset.svg ? 'Biểu tượng' : 'Ảnh') : 'Đối tượng';
+    const title = els.length > 1 ? 'Các hình đã chọn' : smartOfEl(ob) ? 'Sơ đồ SmartArt' : ws ? shapeTitle(ob, ws) : chEl ? 'Biểu đồ' : dg ? 'Sơ đồ' : ob.dataset.m3 ? 'Mô hình 3D' : img ? (ob.dataset.svg ? 'Biểu tượng' : 'Ảnh') : 'Đối tượng';
     const pic = img ? picMenu({
       crop: els.length === 1 && !ob.dataset.svg && !ob.dataset.m3 ? () => setCropEl(ob as HTMLImageElement) : undefined, cropped: cropOf(ob).some((v) => v > 0), uncrop: all((o) => { if (o.tagName === 'IMG') setCrop(o, [0, 0, 0, 0]); }),
       swap: els.length === 1 && !ob.dataset.svg && !ob.dataset.m3 ? () => { swapEl.current = ob as HTMLImageElement; swapInput.current?.click(); } : undefined, caption: () => insertCaption('Hình'),
@@ -6276,6 +6283,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       { header: true, label: title }, ...(pic?.top ?? []),
       ...(chEl ? [{ label: 'Sửa dữ liệu và kiểu biểu đồ…', onClick: () => { const sp = decodeSpec(chEl.dataset.chart ?? ''); if (sp) setChartEdit({ el: chEl, spec: sp }); } }] : []),
       ...(dg ? [{ label: 'Sửa sơ đồ…', icon: lucideMenuIcon(Workflow), onClick: () => setDiagram({ el: ob }) }] : []),
+      ...(els.length === 1 && smartOfEl(ob) ? [{ label: 'Sửa sơ đồ…', icon: lucideMenuIcon(Workflow), onClick: () => setSmart({ el: ob, sh: smartOfEl(ob)! }) }, { sep: true as const }] : []), // sơ đồ mở lại từ tệp
       ...(img && ob.dataset.svg ? [{ label: 'Đổi màu', icon: lucideMenuIcon(Palette), subCols: 10, sub: () => colorItems(gfxColor, { none: 'Đen' }) }] : []),
       ...(ob.dataset.m3 ? [{ label: 'Góc nhìn', icon: lucideMenuIcon(Box), sub: () => modelViews(els.filter((o) => o.dataset.m3)) }] : []),
       ...(chEl || (img && ob.dataset.svg) || ob.dataset.m3 ? [{ sep: true as const }] : []),
@@ -7154,6 +7162,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         big({ id: 'ogclr', label: 'Màu hình', icon: Palette, tip: 'Đổi màu biểu tượng hoặc sơ đồ đang chọn', menu: () => colorItems(gfxColor, { none: 'Đen' }), menuCols: 10 }),
       ] }] : []),
       ...(selObjs.some((o) => o.dataset.m3) ? [{ id: 'om3', label: 'Mô hình 3D', items: [big({ id: 'om3v', label: 'Góc nhìn', icon: Box, tip: 'Đặt mô hình nhìn từ trước, sau, trên, dưới, hai bên hoặc chếch', menu: () => modelViews(selObjs.filter((o) => o.dataset.m3)) })] }] : []),
+      ...(selObjs.length === 1 && smartOfEl(selObjs[0]) ? [{ id: 'osmart', label: 'Sơ đồ', items: [big({ id: 'osm', label: 'Sửa sơ đồ', icon: Workflow, tip: 'Thêm, bớt nhánh, sửa chữ và đổi loại sơ đồ', onClick: () => setSmart({ el: selObjs[0], sh: smartOfEl(selObjs[0])! }) })] }] : []),
       arrangeGroup,
       { id: 'osize', label: 'Kích thước', launcher: () => selObjs[0] && setObjDlg(selObjs[0]), items: [
         big({ id: 'olayout', label: 'Bố trí', icon: Scaling, onClick: () => selObjs[0] && setObjDlg(selObjs[0]) }),
@@ -8268,6 +8277,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             const t = e.target as HTMLElement;
             { const te = bodyRef.current?.querySelector<HTMLElement>('.toc[data-tedit]'); if (te && !te.contains(t) && e.button === 0) tocEdit(null, false); }
             if (tocPick.current && e.button === 0) { e.preventDefault(); tocPicked(t); return; }
+            // trường (ngày, số trang…) là khối không gõ vào được, trình duyệt không bôi đen khi bấm đúp, bấm ba: đúp chọn cả trường, ba chọn cả đoạn
+            { const fd = e.button === 0 && e.detail >= 2 && !e.shiftKey ? t.closest<HTMLElement>('.fld:not(.cite)') : null, sl = window.getSelection(), pr = fd?.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, td, th');
+              if (fd && sl && bodyRef.current?.contains(fd)) { const r = document.createRange(); if (e.detail > 2 && pr) r.selectNodeContents(pr); else r.selectNode(fd); e.preventDefault(); sl.removeAllRanges(); sl.addRange(r); return; } }
             if (t.closest('.toc[data-tedit]')) { if (e.button === 0) e.preventDefault(); return; }
             if (!e.shiftKey && !e.defaultPrevented && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;

@@ -869,6 +869,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
   // CSS của kiểu ký tự thắng và chữ hiện sai phông, sai cỡ (E-HSMT trang 105)
   if (csId) {
     const st = runCss(c, undefined, rStyle, null, {}), full = runCss(c, pStyle, rStyle, rPr, {});
+    if (st['background-color'] && !('background-color' in css)) css['background-color'] = st['background-color']; // kiểu ký tự có tô nền
     for (const [k, v] of Object.entries(st)) if (k[0] !== '-' && !(k in css) && full[k] !== undefined && full[k] !== v) css[k] = full[k];
   }
   const h0 = runCssToHtml(css);
@@ -1236,7 +1237,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
   const pPr = kid(p, 'pPr');
   const info = paraInfo(c, pPr);
   const pc = kid(pPr, 'pPrChange'), css0 = pc ? { ...info.css } : null; // đổi định dạng đoạn có theo dõi
-  const base = paraBaseCss(c, info.style, c.tblSt);
+  const base = paraBaseCss(c, info.style, c.tblSt); delete base['background-color']; // màu nền không thừa kế: ghi thẳng ở từng khúc chữ để khúc đã bỏ tô không bị khung ngoài che màu
   // thuộc tính run của kiểu đoạn → đưa lên thẻ đoạn (khác với Normal)
   const normBase = paraBaseCss(c, undefined);
   const pRun: RunCss = {};

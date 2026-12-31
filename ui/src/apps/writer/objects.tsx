@@ -36,7 +36,7 @@ export const objOf = (t: EventTarget | null): HTMLElement | null => {
   return grp ?? el;
 };
 export const wrapOf = (el: HTMLElement): Wrap => (el.dataset.wrap as Wrap) || 'inline';
-export const isFloating = (el: HTMLElement) => ['behind', 'front'].includes(wrapOf(el)) || el.classList.contains('obj-group');
+export const isFloating = (el: HTMLElement) => ['behind', 'front'].includes(wrapOf(el));
 const edOf = (el: HTMLElement) => el.closest('.ed') as HTMLElement;
 
 export function objName(el: HTMLElement, i: number) {

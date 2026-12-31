@@ -935,7 +935,8 @@ export function groupXml(g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => s
   const body = groupBody(doc, g, w, kidXml, true); if (!body) return null;
   const id = w.nextId();
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(g.dataset.name || `Nhóm ${id}`)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPG}">${ser(body)}</a:graphicData></a:graphic>` };
-  return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${anchorXml(anc, emu(boxW(g)), emu(boxH(g)), parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
+  const cx = emu(boxW(g)), cy = emu(boxH(g)), inl = (g.dataset.wrap ?? 'inline') === 'inline'; // sơ đồ, nhóm đặt cùng dòng với chữ
+  return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${inl ? inlineXmlOf(cx, cy, parts) : anchorXml(anc, cx, cy, parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
 }
 /** SmartArt của tệp vừa đổi cỡ, xoay hay sửa chữ → nhóm hình thường (khung SmartArt không mang được các sửa này). Chỉ dời chỗ hoặc chưa sửa → null, ghi theo XML gốc */
 export function smartToGroup(el: HTMLElement, orig: string | undefined, w: WCtx, kidXml: (k: HTMLElement) => string): string | null {
