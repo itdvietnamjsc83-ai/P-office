@@ -2616,7 +2616,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const z = zoom / 100, t0 = fr.r ? 0 : el.scrollTop / z, l0 = fr.c ? 0 : el.scrollLeft / z, H = el.clientHeight / z - headPx.h, W = el.clientWidth / z - headPx.w;
     let r = act[0], c = act[1], y = topOf(r) - t0, x = leftOf(c) - l0;
     const out = y < -1 || x < -1 || y > H - 40 || x > W - 40, small = (n: number) => n < 8;
-    if (dir || out || (small(y) && small(x))) { r = rowAt(t0 + H / 2); c = colAt(l0 + W / 2); y = topOf(r) - t0; x = leftOf(c) - l0; }
+    /* chia giữa: lấy vạch hàng, vạch cột gần giữa nhất (cột rộng thì vạch kế tiếp có thể lệch gần trọn một cột) */
+    const near = (px: number, at: (p: number) => number, of: (i: number) => number) => { const i = at(px); return i > 0 && px - of(i - 1) < of(i) - px ? i - 1 : i; };
+    if (dir || out || (small(y) && small(x))) { r = near(t0 + H / 2, rowAt, topOf); c = near(l0 + W / 2, colAt, leftOf); y = topOf(r) - t0; x = leftOf(c) - l0; }
     if (small(y) || dir === 'lr') { y = 0; r = 0; } if (small(x) || dir === 'tb') { x = 0; c = 0; }
     paneAt.current.set(sheet.name, { t: t0 * z, l: l0 * z, b: y ? topOf(r) * z : t0 * z, r: x ? leftOf(c) * z : l0 * z });
     setActPane('br');
