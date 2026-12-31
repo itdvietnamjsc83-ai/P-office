@@ -1,0 +1,34 @@
+/* W171: bấm vào đường kẻ bảng thì tô đậm đường đó; chuột phải đổi nét, độ dày, màu, áp dụng cho cạnh, đường, mọi đường; bỏ đường. Kéo đường vẫn đổi cỡ như trước. */
+const { join } = require('path');
+const W = require('./lib/wedit.cjs');
+module.exports = async ({ page, baseURL, expect, step, out }) => {
+  page.setDefaultTimeout(6000); const H = '.doc-host:not([hidden])', M = require('./lib/omenu.cjs')(page), errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.goto(baseURL); await page.click('button.launch.launch-writer'); await page.waitForSelector('.body-ed'); await page.waitForTimeout(400);
+  const row = (a) => `<tr>${a.split('').map((x) => `<td style="width:180px;border:1px solid #000"><p>${x}</p></td>`).join('')}</tr>`;
+  await M.set(`<p>dau</p><table style="border-collapse:collapse;width:540px"><tbody>${row('ABC')}${row('DEF')}${row('GHI')}</tbody></table><p>cuoi</p>`);
+  const box = (i) => page.locator(`${H} .body-ed td`).nth(i).boundingBox();
+  /** đường dưới (h) hoặc phải (v) của ô i */
+  const at = async (i, ax, button) => { const b = await box(i); const x = ax === 'h' ? b.x + b.width / 2 : b.x + b.width, y = ax === 'h' ? b.y + b.height : b.y + b.height / 2; await page.mouse.move(x, y); await page.waitForTimeout(60); await page.mouse.click(x, y, { button }); await page.waitForTimeout(150); };
+  const hl = () => page.$$eval(`${H} .tl-hl i`, (x) => x.length);
+  const side = (i, s) => page.locator(`${H} .body-ed td`).nth(i).evaluate((e, s) => { const c = getComputedStyle(e); return c['border' + s + 'Style'] + ' ' + c['border' + s + 'Color'] + ' ' + (Math.round(parseFloat(c['border' + s + 'Width']) * 10) / 10); }, s);
+
+  step('Bấm trái vào đường ngang giữa: tô đậm; bấm chỗ khác: hết tô');
+  const w0 = (await box(0)).width; await at(1, 'h', 'left'); expect.ok((await hl()) > 0, 'đường được tô'); await page.screenshot({ path: join(out, 'tl-1.png') });
+  await page.locator(`${H} .body-ed td`).nth(4).click(); expect.equal(await hl(), 0);
+  step('Chuột phải: màu đỏ, nét đứt cho cả đường; đường khác giữ nguyên; Hoàn tác');
+  const keep = await side(3, 'Bottom');
+  await at(1, 'h', 'right'); expect.equal(await M.head(), 'Đường kẻ ngang của bảng'); await page.screenshot({ path: join(out, 'tl-2.png') }); await M.cmd('Kiểu nét', 'Nét đứt');
+  for (const i of [0, 1, 2]) expect.match(await side(i, 'Bottom'), /^dashed/); expect.equal(await side(3, 'Bottom'), keep);
+  await M.undo(); expect.doesNotMatch(await side(1, 'Bottom'), /dashed/); await M.redo(); expect.match(await side(1, 'Bottom'), /^dashed/);
+  await at(1, 'h', 'right'); await page.locator('.pop-menu').first().locator('[role="menuitem"]:has-text("Màu")').click(); await page.waitForTimeout(150); await page.locator('.pop-menu').last().locator('[title*="#FF0000"]').first().click(); await W.settle(page); expect.match(await side(0, 'Bottom'), /dashed rgb\(255, 0, 0\)/);
+  step('Áp dụng cho chỉ cạnh ô này rồi bỏ; mọi đường dọc dày 3 pt');
+  await at(4, 'v', 'right'); expect.equal(await M.head(), 'Đường kẻ dọc của bảng'); await page.locator('.pop-menu [role="menuitem"]:has-text("Áp dụng cho")').click(); await page.waitForTimeout(150); await page.locator('.pop-menu').last().locator('[role="menuitem"]:has-text("Chỉ cạnh")').click(); await page.waitForTimeout(200); expect.equal(await hl(), 1);
+  if (!(await page.locator('.pop-menu').count())) throw new Error('chọn phạm vi xong menu phải còn mở'); await M.cmd('Bỏ đường này'); expect.match(await side(4, 'Right'), /^(none|hidden)/); expect.doesNotMatch(await side(1, 'Right'), /^(none|hidden)/);
+  await at(1, 'v', 'right'); await page.locator('.pop-menu [role="menuitem"]:has-text("Áp dụng cho")').click(); await page.waitForTimeout(150); await page.locator('.pop-menu').last().locator('[role="menuitem"]:has-text("Mọi đường dọc")').click(); await page.waitForTimeout(200); await M.cmd('Độ dày', '3 pt'); for (const i of [0, 1, 2, 6, 7]) expect.match(await side(i, 'Right'), / (4|3)(\.\d)?$/);
+  step('Lưu, mở lại giữ nguyên từng đường');
+  const all = async () => { const r = []; for (let i = 0; i < 9; i++) for (const s of ['Right', 'Bottom']) r.push((await side(i, s)).replace(/^(none|hidden).*/, '-')); return r.join('/'); };
+  const b = await all(), f = join(out, 'table-line.docx'); await W.saveDocx(page, f); await W.openDocx(page, baseURL, f, /cuoi/); expect.equal(await all(), b); await page.screenshot({ path: join(out, 'tl-3.png') });
+  step('Kéo đường dọc vẫn đổi độ rộng cột');
+  const q = await box(0), w1 = q.width; await page.mouse.move(q.x + q.width, q.y + q.height / 2); await page.waitForTimeout(80); await page.mouse.down(); await page.mouse.move(q.x + q.width + 40, q.y + q.height / 2, { steps: 5 }); await page.mouse.up(); await W.settle(page); expect.ok((await box(0)).width > w1 + 20, 'cột rộng ra'); void w0;
+  expect.equal(errs.join('; '), '');
+};

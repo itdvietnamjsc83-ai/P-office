@@ -46,7 +46,7 @@ export function paraOf(b: HTMLElement): OldPara {
   return { t: b.tagName.toLowerCase(), c: b.className || undefined, s: b.getAttribute('style') || undefined, a: Object.keys(a).length ? a : undefined, l: l.length ? l : undefined };
 }
 const mk = (o: OldPara) => { const e = document.createElement(o.t); if (o.c) e.className = o.c; if (o.s) e.setAttribute('style', o.s); for (const [k, v] of Object.entries(o.a ?? {})) e.setAttribute(k, v); return e; };
-const listSig = (h: string) => { const e = unshell(h)[0]; return [e.tagName, e.className, ...['data-nf', 'data-bu', 'data-bu1', 'data-bu2', 'data-bu3', 'data-buc', 'type'].map((k) => e.getAttribute(k)), e.style.listStyleType]; };
+const listSig = (h: string) => { const e = unshell(h)[0]; return [e.tagName, e.className, ...['data-nf', 'data-bu', 'data-bu1', 'data-bu2', 'data-bu3', 'data-bup', 'data-buc', 'type'].map((k) => e.getAttribute(k)), e.style.listStyleType]; };
 /** phần định dạng đoạn dùng để so (bỏ cỡ/phông chữ và số đo phông mà bộ dựng tự đặt ở thẻ đoạn) */
 function paraKey(o: OldPara): string {
   const e = mk(o), css: string[] = [];

@@ -125,7 +125,9 @@ const SEQ_FMT: Record<string, string> = { ROMAN: 'upper-roman', roman: 'lower-ro
 export type CapNum = { f: string; l?: number; sep?: string };
 export const CAP_SEPS: [string, string][] = [['-', '- (gạch nối)'], ['.', '. (dấu chấm)'], [':', ': (hai chấm)'], ['\u2013', '\u2013 (gạch ngang)'], ['\u2014', '\u2014 (gạch dài)']];
 export const CAP_FMTS: [string, string][] = [['ARABIC', '1, 2, 3, …'], ['alphabetic', 'a, b, c, …'], ['ALPHABETIC', 'A, B, C, …'], ['roman', 'i, ii, iii, …'], ['ROMAN', 'I, II, III, …']];
-export const seqInstr = (label: string, c?: CapNum) => `SEQ ${label} \\* ${c?.f ?? 'ARABIC'}${c?.l ? ` \\s ${c.l}` : ''}`;
+/** nhãn chú thích; nhãn hai chữ ghi trong mã trường bằng dấu gạch dưới như Word (SEQ Sơ_đồ) */
+export const CAP_LABELS = ['Hình', 'Bảng', 'Sơ đồ', 'Biểu đồ'];
+export const seqInstr = (label: string, c?: CapNum) => `SEQ ${label.replace(/\s+/g, '_')} \\* ${c?.f ?? 'ARABIC'}${c?.l ? ` \\s ${c.l}` : ''}`;
 const fldHtml = (ins: string, v: number | string) => `<span class="fld" data-instr="${ins}" data-qv="${v}" contenteditable="false">${v}</span>`;
 export const seqHtml = (label: string, n: number | string, c?: CapNum) => (c?.l ? fldHtml(`STYLEREF ${c.l} \\s`, '0') + c.sep : '') + fldHtml(seqInstr(label, c), n);
 const seqOf = (p: HTMLElement) => Array.from(p.querySelectorAll<HTMLElement>('.fld[data-instr]')).find((f) => SEQ_RE.test(f.dataset.instr!));
@@ -135,6 +137,17 @@ const chapOf = (f: HTMLElement) => { const t = f.previousSibling, s = t?.nodeTyp
 export function capNumOf(p: HTMLElement): CapNum | null {
   const f = seqOf(p); if (!f) return null; const c = chapOf(f), m = c && STY_RE.exec(c.s.dataset.instr!);
   return { f: /\\\*\s*(\w+)/.exec(f.dataset.instr!)?.[1] ?? 'ARABIC', ...(m ? { l: +(m[1] ?? m[2]), sep: c!.t?.data ?? '' } : {}) };
+}
+/** nhãn (Hình, Bảng…) của một đoạn chú thích; không phải chú thích thì null */
+export function capLabelOf(p: HTMLElement): string | null {
+  const f = seqOf(p), l = f && SEQ_RE.exec(f.dataset.instr!)?.[2].replace(/_/g, ' '); if (l) return l;
+  return p.matches('p.caption') ? CAP_LABELS.find((x) => (p.textContent ?? '').trim().startsWith(x)) ?? null : null;
+}
+/** đổi nhãn: chữ đứng trước số và mã trường */
+export function setCapLabel(p: HTMLElement, label: string) {
+  const f = seqOf(p), old = capLabelOf(p); if (!old) return; const c = capNumOf(p), w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) { const i = n.data.toLowerCase().indexOf(old.toLowerCase()); if (i >= 0 && !n.parentElement?.closest('.fld')) { const up = n.data.slice(i, i + old.length); n.replaceData(i, old.length, up.length > 1 && up === up.toUpperCase() ? label.toUpperCase() : label); break; } }
+  if (f) { f.dataset.instr = seqInstr(label, c ?? undefined); f.dataset.qv ??= ''; }
 }
 /** đổi cách đánh số của một chú thích đang có */
 export function setCapNum(p: HTMLElement, label: string, n: CapNum) {
@@ -175,7 +188,7 @@ export function refreshSeq(root: ParentNode, fmt: (n: number, f: string) => stri
 }
 /** Các đoạn chú thích có nhãn cho trước, theo thứ tự: đoạn kiểu Caption bắt đầu bằng nhãn, hoặc đoạn bất kỳ có số tự chạy (SEQ) của nhãn đó như Word */
 export function captionsOf(root: ParentNode, label: string): HTMLElement[] {
-  const id = label.toLowerCase();
+  const id = label.toLowerCase().replace(/\s+/g, '_');
   return Array.from(root.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li')).filter((c) => {
     if (c.closest('.toc, .pg-ovl') || !(c.matches('p.caption') || c.querySelector('.fld[data-instr]'))) return false;
     if (Array.from(c.querySelectorAll<HTMLElement>('.fld[data-instr]')).some((f) => SEQ_RE.exec(f.dataset.instr!)?.[2].toLowerCase() === id && f.closest(BLOCK) === c)) return true;

@@ -923,8 +923,15 @@ export function markListEdit(u: HTMLElement) {
   let top = u; for (let p = top.parentElement?.closest('ul, ol'); p && p.closest('.ed'); p = p.parentElement?.closest('ul, ol')) top = p as HTMLElement;
   top.dataset.buEdit = '1';
 }
+/** ảnh làm dấu đầu dòng của danh sách (data-bup: mã nhận dạng ảnh, --bup: địa chỉ ảnh); null = bỏ ảnh */
+export function setUlPic(u: HTMLElement, src: string | null) {
+  if (!src) { delete u.dataset.bup; u.style.removeProperty('--bup'); return; }
+  let h = 0; for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+  u.dataset.bup = (h >>> 0).toString(36); u.style.setProperty('--bup', `url("${src}")`);
+}
+export const ulPicSrc = (u?: Element | null) => (u?.hasAttribute('data-bup') ? /^url\(["']?(.*?)["']?\)$/.exec((u as HTMLElement).style.getPropertyValue('--bup').trim())?.[1] : undefined);
 export function setUlBullet(u: HTMLElement, sym: string, color?: string) {
-  u.dataset.bu = sym; u.style.setProperty('--bu', q(sym));
+  u.dataset.bu = sym; u.style.setProperty('--bu', q(sym)); setUlPic(u, null);
   markListEdit(u);
   if (color) { u.dataset.buc = color; u.style.setProperty('--buc', color); }
 }

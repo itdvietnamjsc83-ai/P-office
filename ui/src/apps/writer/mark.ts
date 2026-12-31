@@ -1,6 +1,6 @@
 /* Số và ký tự đầu dòng như một đối tượng bấm được (góp ý 31/12/2026): tìm số/dấu dưới con trỏ chuột, tìm các số cùng cấp để tô đậm,
    đổi kiểu số, ký tự, định dạng riêng của số. Số/dấu là ::before của mục danh sách, đoạn đánh số theo kiểu (data-sn), đề mục (data-hn). */
-import { liGeo, markListEdit, fmtNumber, headLevelOf, setLiGeo, setUlBullet, type NumFmt } from './textfmt';
+import { liGeo, markListEdit, fmtNumber, headLevelOf, setLiGeo, setUlBullet, setUlPic, type NumFmt } from './textfmt';
 import { listLevel } from './list-grip';
 import { setMark } from './num-mark';
 
@@ -40,6 +40,7 @@ export function markBox(el: HTMLElement): { x: number; y: number; w: number; h: 
   const z = el.offsetWidth ? er.width / el.offsetWidth : 1, cs = before(el), t = markText(el);
   cv ??= document.createElement('canvas').getContext('2d');
   let w = 8; if (cv) { cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; w = cv.measureText(t.trimEnd() || '•').width; }
+  if (el.parentElement?.hasAttribute('data-bup')) w = (parseFloat(cs.fontSize) || 16) * 0.95; // ảnh làm dấu
   const tx = firstText(el); let line: DOMRect | null = null;
   if (tx) { const r = document.createRange(); r.setStart(tx, 0); r.setEnd(tx, 1); line = r.getClientRects()[0] ?? null; }
   const own = getComputedStyle(el), y = line && line.height ? line.top : er.top + (parseFloat(own.paddingTop) || 0) * z;
@@ -132,10 +133,11 @@ function retag(l: HTMLElement, tag: 'ul' | 'ol'): HTMLElement {
   l.replaceWith(n); return n;
 }
 /** Đổi ký tự (sym) hoặc kiểu số (f) cho các mục li */
-export function setLiKind(lis: HTMLElement[], k: { sym: string } | { f: NumFmt } | { multi: true }) {
+export function setLiKind(lis: HTMLElement[], k: { sym: string } | { pic: string } | { f: NumFmt } | { multi: true }) {
   for (const l0 of new Set(lis.map((x) => x.parentElement as HTMLElement))) {
     if ('multi' in k) { const t = topList(retag(l0, 'ol')); t.classList.add('ml-dec'); for (const x of [t, ...Array.from(t.querySelectorAll<HTMLElement>('ol'))]) delete x.dataset.nf; markListEdit(t); continue; }
-    const l = retag(l0, 'sym' in k ? 'ul' : 'ol');
+    const l = retag(l0, 'sym' in k || 'pic' in k ? 'ul' : 'ol');
+    if ('pic' in k) { delete l.dataset.buf; setUlBullet(l, '•'); setUlPic(l, k.pic); continue; } setUlPic(l, null);
     if ('sym' in k) { delete l.dataset.buf; setUlBullet(l, k.sym); }
     else { l.dataset.nf = k.f.id; l.classList.remove('ml-dec'); markListEdit(l); }
   }

@@ -272,11 +272,25 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-fr { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .toc-fr > i { position: absolute; box-sizing: border-box; border: 1px dashed #94a3b8; }
 .toc-fr.edit > i { border: 1.5px dashed var(--accent, #3C81B5); }
-:is(.pp-clone, .po-print, .pp-mode, .mp-mirror) :is(.toc-fr, .mk-hl) { display: none; }
+:is(.pp-clone, .po-print, .pp-mode, .mp-mirror) :is(.toc-fr, .mk-hl, .tl-hl, .crop-box) { display: none; }
 /* số, ký tự đầu dòng đang bấm: xám đậm; các số cùng cấp: xám nhạt (Writer drawMarks) */
 .mk-hl { position: absolute; inset: 0; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
 .mk-hl > i { position: absolute; background: #dcdcdc; }
 .mk-hl > i.me { background: #a6a6a6; }
+/* đường kẻ bảng đang chọn */
+.tl-hl { position: absolute; inset: 0; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
+.tl-hl > i { position: absolute; background: #9ec5ea; }
+/* cắt xén ảnh ngay trên trang */
+.crop-box { position: absolute; z-index: 30; touch-action: none; user-select: none; }
+.crop-box > img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.35; }
+.crop-in { position: absolute; overflow: visible; outline: 1px solid #000; cursor: move; touch-action: none; }
+.crop-in > img { position: absolute; max-width: none; pointer-events: none; }
+.crop-in::before { content: ''; position: absolute; inset: 0; }
+.crop-h { position: absolute; width: 22px; height: 22px; box-sizing: border-box; margin: -11px; touch-action: none; border: 7px solid transparent; background: #000 padding-box; }
+.crop-h.nw { left: 0; top: 0; cursor: nwse-resize; } .crop-h.n { left: 50%; top: 0; cursor: ns-resize; } .crop-h.ne { left: 100%; top: 0; cursor: nesw-resize; } .crop-h.e { left: 100%; top: 50%; cursor: ew-resize; }
+.crop-h.se { left: 100%; top: 100%; cursor: nwse-resize; } .crop-h.s { left: 50%; top: 100%; cursor: ns-resize; } .crop-h.sw { left: 0; top: 100%; cursor: nesw-resize; } .crop-h.w { left: 0; top: 50%; cursor: ew-resize; }
+.ca-prev { display: inline-flex; width: 26px; height: 20px; padding: 2px; border: 1px solid #555; box-sizing: border-box; }
+.ca-prev > i { width: 10px; height: 5px; border: solid #000; border-width: 1px 0; }
 /* gõ sửa ngay trên một dòng mục lục */
 .toc-inp { position: absolute; z-index: 6; box-sizing: border-box; margin: 0; padding: 1px 3px; border: 1px solid #3C81B5; border-radius: 2px; background: #fff; outline: 0; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .toc-pick, .toc-pick .ed :is(p, h1, h2, h3, h4, h5, h6, li) { cursor: copy; }
@@ -1770,6 +1784,8 @@ html:is([data-ff='phone'], [data-ff='tablet']) .work-center.split-side > :is(.wr
 .ed ul.bu-lv ul ul > li::before { content: var(--bu3, "▪"); }
 .ed ul[data-bu] > li::before { content: var(--bu, "•") !important; }
 .ed ul[data-bu] > li::before, .ed ul.bu-lv li::before { position: absolute; right: 100%; min-width: 24px; top: 0; color: var(--buc, currentColor); white-space: pre; font-weight: normal; font-style: normal; text-decoration: none; }
+/* ảnh làm dấu đầu dòng: cao gần bằng chữ, đứng đúng chỗ của dấu */
+.ed ul[data-bup] > li::before { content: "\2003" !important; background: var(--bup) left center / auto .85em no-repeat; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .bu-prev { font-size: 18px; line-height: 1; display: inline-grid; place-items: center; width: 26px; height: 26px; }
 .bu-dlg { display: grid; grid-template-columns: 1fr 1.1fr; gap: 14px; }
 .bu-lvl { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12.5px; }
@@ -3069,7 +3085,7 @@ html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-
 /* ảnh thu nhỏ ở ngăn Dẫn hướng › Trang: chỉ nội dung trang như khi in, không khung đầu/chân trang, dấu định dạng */
 .np-clone { zoom: var(--hz, 1) !important; }
 .np-clone .hf { outline: none !important; }
-.np-clone .bounds, .np-clone .hf-tag, .np-clone .cmt-icons, .np-clone .toc-fr, .np-clone .mk-hl { display: none !important; }
+.np-clone .bounds, .np-clone .hf-tag, .np-clone .cmt-icons, .np-clone .toc-fr, .np-clone :is(.mk-hl, .tl-hl, .crop-box) { display: none !important; }
 
 /* Tách ô: hình xem trước số cột, số hàng */
 .split-prev { display: grid; height: 72px; margin: 10px 0; border: solid #000; border-width: 1px 0 0 1px; background: #fff; }

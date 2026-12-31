@@ -8,7 +8,7 @@ import { NUM_LIB, numLabel, type NumFmt } from './textfmt';
 import { liSuff, markFmt, markText, type Mark, type MarkFmt } from './mark';
 
 export type MarkScope = 'all' | 'one';
-export type MarkKindChange = { sym: string } | { f: NumFmt } | { multi: true };
+export type MarkKindChange = { pic: string } | { sym: string } | { f: NumFmt } | { multi: true };
 export type MarkApi = {
   scope: MarkScope; setScope: (s: MarkScope) => void;
   /** số mục cùng cấp sẽ đổi theo */

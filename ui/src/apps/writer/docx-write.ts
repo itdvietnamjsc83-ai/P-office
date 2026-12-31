@@ -16,6 +16,7 @@ import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
 import { parseColor } from '../../shell/color-alpha';
 import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
+import { fxOf, patchFx } from './pic-ops';
 import { baseOf, docRoot, extra, fixBookmarks, mark, RawDoc, resolveKeep, stripMarks, tocRowXml } from './docx-keep';
 import JSZip from 'jszip';
 import { removeStyles, upsertStyles } from './docx-styles';
@@ -25,7 +26,7 @@ import { pageSize, pnPosSide, readSecGeo, type PnPos } from './layout';
 import { buildSecs, effHF, hfTypes, readSecData, secKeys, secPn, secSig, partKey, parseSig, type SecPn } from './sections';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
-import { extendSpec } from './textfmt';
+import { extendSpec, ulPicSrc } from './textfmt';
 import { CHART_CT, CHART_REL, CHART_URI, chartXml } from '../ooxml/chart-xml';
 import { decodeSpec } from './chart';
 import { putAlt } from './alt';
@@ -60,6 +61,7 @@ type Ctx = {
   rels: Rel[]; nextRel: number;
   media: { path: string; data: Uint8Array }[];
   parts: Record<string, string>; // phần mới/ghi lại: đường dẫn → XML
+  buPics?: { base: number; l: { src: string; path: string; k: number }[] };
   nums: string[]; absNums: string[]; nextNum: number; nextAbs: number; headNumId?: number; inCover?: boolean;
   existingNums: Set<string>;
   fnUsed: number; cmts: { id: number; key: string }[]; /** số dấu còn lại của từng nhận xét (dấu cuối mới đóng vùng) */ cmtLeft?: Map<string, number>; revId: number;
@@ -182,6 +184,7 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
     const xo = /<a:xfrm\b([^>]*)>/.exec(xml), xn = xfAttrs(img);
     if (xo) { const g = (n: string) => new RegExp(`\\b${n}="([^"]*)"`).exec(xo[1])?.[1] ?? ''; const on = (v: string) => v === '1' || v === 'true'; const cur = `${+g('rot') ? ` rot="${+g('rot')}"` : ''}${on(g('flipH')) ? ' flipH="1"' : ''}${on(g('flipV')) ? ' flipV="1"' : ''}`; if (img.hasAttribute('data-rot') || img.hasAttribute('data-fh') || img.hasAttribute('data-fv') ? cur !== xn : false) xml = xml.replace(/<a:xfrm\b[^>]*>/, `<a:xfrm${xn}>`); }
     if (img.getAttribute('data-anc') || dup || /<wp:anchor\b/.test(xml)) xml = patchPicDrawing(xml, img as HTMLElement, pxToEmu(nw || ow), pxToEmu(nh || oh), dup ? (c.shapeId = (c.shapeId ?? 9000) + 1) : undefined);
+    xml = patchFx(xml, fxOf(img as HTMLElement));
     return `<w:r>${rPrXml({ ...f, href: undefined })}${putAlt(xml, img)}</w:r>`;
   }
   const dt = srcData(src);
@@ -208,14 +211,14 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
   }
   const id = c.mediaN + 100;
   const cx = pxToEmu(w! * 96 / 72), cy = pxToEmu(h! * 96 / 72);
-  const alt = img.getAttribute('alt') ?? '', op = parseFloat(st?.opacity ?? ''), fade = op > 0 && op < 0.999 ? `<a:alphaModFix amt="${Math.round(op * 100000)}"/>` : '';
+  const alt = img.getAttribute('alt') ?? '';
   const float = st?.float;
   const anchor = float === 'left' || float === 'right';
   // ảnh P.Office đặt Sau chữ / Trước chữ (neo theo đoạn, vị trí do placeShapes tính) → wp:anchor như Word
   const wrapA = img.getAttribute('data-wrap') ?? '';
   let fanc: ShapeAnc | null = null;
   if (img.getAttribute('data-anc') && wrapA && wrapA !== 'inline') { foldShape(img as HTMLElement); try { fanc = JSON.parse(img.getAttribute('data-anc')!); } catch { fanc = null; } }
-  const inner = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Hình ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blipExt || fade ? `<a:blip r:embed="${rid}">${fade}${blipExt}</a:blip>` : `<a:blip r:embed="${rid}"/>`}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfAttrs(img)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  const inner = patchFx(`<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Hình ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blipExt ? `<a:blip r:embed="${rid}">${blipExt}</a:blip>` : `<a:blip r:embed="${rid}"/>`}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfAttrs(img)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`, fxOf(img as HTMLElement));
   const drawing = fanc
     ? anchorXml(fanc, cx, cy, { eff: '<wp:effectExtent l="0" t="0" r="0" b="0"/>', docPr: `<wp:docPr id="${id}" name="Hình ${id}"${alt ? ` descr="${esc(alt)}"` : ''}/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: inner })
     : anchor
@@ -584,9 +587,16 @@ function ulBullets(top: HTMLElement): (string | undefined)[] {
   return out;
 }
 /** Dấu hiệu định dạng của một danh sách ở cấp d (khác nhau thì phải là hai định nghĩa đánh số) */
-const listSigAt = (l: Element, d: number) => (l.tagName === 'UL' ? `u|${l.getAttribute('data-bu') ?? ''}|${l.getAttribute('data-buc') ?? ''}` : `o|${l.closest('ol.ml-dec') ? 'm' : l.getAttribute('data-nf') ?? 'c' + (d % 3)}`);
+const listSigAt = (l: Element, d: number) => (l.tagName === 'UL' ? `u|${l.getAttribute('data-bu') ?? ''}|${l.getAttribute('data-buc') ?? ''}|${l.getAttribute('data-bup') ?? ''}` : `o|${l.closest('ol.ml-dec') ? 'm' : l.getAttribute('data-nf') ?? 'c' + (d % 3)}`);
 /** sau số là dấu cách / không có gì (w:suff) của cấp, lấy theo mục đầu của danh sách */
 const suffXml = (l?: Element) => { const li = l?.querySelector(':scope > li'), v = li?.getAttribute('data-suff') || (li?.getAttribute('data-wi') === 's' ? 'space' : ''); return v ? `<w:suff w:val="${v}"/>` : ''; };
+/** ảnh làm dấu đầu dòng: ghi vào word/media, trả về số hiệu w:numPicBullet */
+function buPicId(c: Ctx, src?: string): number | undefined {
+  if (!src || c.basing) return undefined; const b = (c.buPics ??= { base: 0, l: [] }), i = b.l.findIndex((x) => x.src === src); if (i >= 0) return b.base + i;
+  const dt = srcData(src); if (!dt || !/^image\/(png|jpeg|gif|svg\+xml|bmp|webp)$/.test(dt.mime)) return undefined;
+  const ext = dt.mime.slice(6).replace('svg+xml', 'svg'); let path = `media/image${++c.mediaN}.${ext}`; while (c.m.keep && c.parts['word/' + path] !== undefined) path = `media/image${++c.mediaN}.${ext}`;
+  c.media.push({ path: 'word/' + path, data: dt.bytes }); c.ctDefaults.add(ext); const [w, h] = imageSize(dt.bytes) ?? [1, 1]; b.l.push({ src, path, k: w / h || 1 }); return b.base + b.l.length - 1;
+}
 /** base: cấp của list trong cả danh sách (danh sách con khác kiểu với anh em cùng cấp được tách ra định nghĩa riêng) */
 function numIdFor(c: Ctx, list: HTMLElement, base = 0): number {
   const keepId = list.getAttribute('data-num');
@@ -611,14 +621,16 @@ function numIdFor(c: Ctx, list: HTMLElement, base = 0): number {
     const buCol = cssColorHex(l?.getAttribute('data-buc') ?? list.getAttribute('data-buc') ?? '');
     const fmt = !isUl && at[i] ? (c.m.numFmts ?? []).find((x) => x.id === at[i]!.getAttribute('data-nf')) : undefined;
     let numFmt = 'decimal', text = `%${i + 1}.`, rpr = '';
+    const picId = isUl ? buPicId(c, ulPicSrc(at[i])) : undefined;
     const bu = isUl ? (at[i]?.getAttribute('data-bu') || buLv[i - base]) : undefined;
-    if (bu) { numFmt = 'bullet'; text = bu; rpr = buCol ? `<w:rPr><w:color w:val="${buCol}"/></w:rPr>` : ''; }
+    if (picId !== undefined) { numFmt = 'bullet'; text = '\uf0b7'; rpr = '<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:hint="default"/><w:color w:val="auto"/></w:rPr>'; }
+    else if (bu) { numFmt = 'bullet'; text = bu; rpr = buCol ? `<w:rPr><w:color w:val="${buCol}"/></w:rPr>` : ''; }
     else if (isUl) { numFmt = 'bullet'; const b = [['\uf0b7', 'Symbol'], ['o', 'Courier New'], ['\uf0a7', 'Wingdings']][i % 3]; text = b[0]; rpr = `<w:rPr><w:rFonts w:ascii="${b[1]}" w:hAnsi="${b[1]}" w:hint="default"/>${buCol ? `<w:color w:val="${buCol}"/>` : ''}</w:rPr>`; }
     else if (multi) text = Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.') + '.';
     else if (fmt) { numFmt = CSS_TO_NUMFMT[fmt.style] ?? 'decimal'; text = `${fmt.before.replace(/%/g, '')}%${i + 1}${fmt.after.replace(/%/g, '')}`; if (fmt.bold || fmt.color) rpr = `<w:rPr>${fmt.bold ? '<w:b/>' : ''}${fmt.color ? `<w:color w:val="${cssColorHex(fmt.color) ?? '000000'}"/>` : ''}</w:rPr>`; }
     else numFmt = ['decimal', 'lowerLetter', 'lowerRoman'][i % 3];
     const left = 720 * (i + 1) + (multi ? 180 * i : 0);
-    lvls.push(`<w:lvl w:ilvl="${i}"><w:start w:val="${i === base ? start : subStart[i] ?? 1}"/><w:numFmt w:val="${numFmt}"/>${suffXml(at[i])}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${fmt?.align === 'right' ? 'right' : 'left'}"/><w:pPr><w:ind w:left="${left}" w:hanging="${multi ? 540 : 360}"/></w:pPr>${rpr}</w:lvl>`);
+    lvls.push(`<w:lvl w:ilvl="${i}"><w:start w:val="${i === base ? start : subStart[i] ?? 1}"/><w:numFmt w:val="${numFmt}"/>${suffXml(at[i])}<w:lvlText w:val="${esc(text)}"/>${picId !== undefined ? `<w:lvlPicBulletId w:val="${picId}"/>` : ''}<w:lvlJc w:val="${fmt?.align === 'right' ? 'right' : 'left'}"/><w:pPr><w:ind w:left="${left}" w:hanging="${multi ? 540 : 360}"/></w:pPr>${rpr}</w:lvl>`);
   }
   c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="${list.classList.contains('ml-dec') ? 'multilevel' : 'hybridMultilevel'}"/>${lvls.join('')}</w:abstractNum>`);
   const numId = c.nextNum++;
@@ -1403,7 +1415,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   let mediaN = 0;
   zip.forEach((p) => { const mm = p.match(/^word\/media\/image(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); });
   charStyleIds = new Map((m.styles ?? []).filter((x) => kindOf(x) === 'linked').map((x) => [x.id, x.id + 'Char']));
-  const c: Ctx = { m, lhf: fontLineFactor((m as unknown as { defaults?: { font?: string } }).defaults?.font), rels, nextRel: rels.length + 1, media: [], parts: {}, nums: [], absNums: [], nextNum, nextAbs, existingNums, fnUsed: 0, cmts: [], revId: 1000, textWidthTw, mediaN, ctDefaults: new Set(), bookmarkId: 100, rsidSeed: '' };
+  const c: Ctx = { m, lhf: fontLineFactor((m as unknown as { defaults?: { font?: string } }).defaults?.font), rels, nextRel: rels.length + 1, media: [], parts: {}, nums: [], absNums: [], nextNum, nextAbs, existingNums, fnUsed: 0, cmts: [], revId: 1000, textWidthTw, mediaN, ctDefaults: new Set(), bookmarkId: 100, rsidSeed: '', buPics: { base: Math.max(-1, ...Array.from((numberingXml ?? '').matchAll(/w:numPicBulletId="(\d+)"/g), (q) => +q[1])) + 1, l: [] } };
   { const d = (m as unknown as { defaults?: { align?: string; ti?: number } }).defaults; c.normalJc = !!d?.align && !/^(left|start)$/.test(d.align); c.normalTi = !!d?.ti; }
   if (!m.keep) rels.push({ id: 'rId1', type: REL('styles'), target: 'styles.xml' }, { id: 'rId2', type: REL('settings'), target: 'settings.xml' }, { id: 'rId3', type: REL('fontTable'), target: 'fontTable.xml' });
   { const so = await text('word/settings.xml'); const mm = so?.match(/w:name="compatibilityMode"[^>]*?w:val="(\d+)"/) ?? so?.match(/w:val="(\d+)"[^>]*?w:name="compatibilityMode"/); c.compat = so ? (mm ? +mm[1] : 0) : 15; }
@@ -1606,6 +1618,12 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
       c.parts['word/numbering.xml'] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:numbering ${NS_DECL}>${c.absNums.join('')}${c.nums.join('')}</w:numbering>`;
       addRel(c, REL('numbering'), 'numbering.xml');
     }
+  }
+  if (c.buPics?.l.length && c.parts['word/numbering.xml']) { // ảnh làm dấu đầu dòng: w:numPicBullet đứng đầu tệp, ảnh nối qua numbering.xml.rels
+    const rp = 'word/_rels/numbering.xml.rels', old = c.parts[rp] ?? (await text(rp)) ?? '', add = c.buPics.l.map((p, i) => `<Relationship Id="rIdPoBu${c.buPics!.base + i}" Type="${REL('image')}" Target="${p.path}"/>`).join('');
+    c.parts[rp] = /<\/Relationships>/.test(old) ? old.replace('</Relationships>', add + '</Relationships>') : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${add}</Relationships>`;
+    const px = c.buPics.l.map((p, i) => { const n = c.buPics!.base + i; return `<w:numPicBullet w:numPicBulletId="${n}"><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" id="_x0000_i${1200 + n}" style="width:${(9 * p.k).toFixed(1)}pt;height:9pt" o:bullet="t"><v:imagedata xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdPoBu${n}" o:title=""/></v:shape></w:pict></w:numPicBullet>`; }).join('');
+    c.parts['word/numbering.xml'] = c.parts['word/numbering.xml'].replace(/(<w:numbering\b[^>]*>(?:\s*<w:numPicBullet\b[\s\S]*?<\/w:numPicBullet>)*)/, (z) => z + px);
   }
   // --- styles, settings, fontTable ---
   // Word bản địa hóa: mã kiểu dựng sẵn của tệp khác mã chuẩn (tiếng Việt "Binhthng", "u1"…) – dựng ở mã chuẩn rồi đổi ngược về mã của tệp
