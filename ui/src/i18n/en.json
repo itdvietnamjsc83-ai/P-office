@@ -6931,4 +6931,7 @@
 "Tháng 1\n\tKhởi động\nTháng 3\n\tThiết kế\nTháng 6\n\tTriển khai":"January\n\tStart\nMarch\n\tDesign\nJune\n\tImplement",
 "Họ và tên\n\tChức vụ\nHọ và tên\n\tChức vụ\nHọ và tên\n\tChức vụ":"Full name\n\tTitle\nFull name\n\tTitle\nFull name\n\tTitle",
 "Họ và tên\n\tChức vụ\nHọ và tên\n\tChức vụ\nHọ và tên\n\tChức vụ\nHọ và tên\n\tChức vụ":"Full name\n\tTitle\nFull name\n\tTitle\nFull name\n\tTitle\nFull name\n\tTitle",
-"Thông điệp chính\nÝ thứ nhất\nÝ thứ hai\nÝ thứ ba":"Key message\nFirst item\nSecond item\nThird item"}}
+"Thông điệp chính\nÝ thứ nhất\nÝ thứ hai\nÝ thứ ba":"Key message\nFirst item\nSecond item\nThird item",
+"Hàng đang ẩn do Lọc: vào Dữ liệu › Lọc, bỏ bộ lọc để hiện lại.":"These rows are hidden by a filter: go to Data › Filter and clear the filter to show them.",
+"Có cột ẩn ở đây: bấm đúp để hiện lại":"Hidden columns here: double-click to show them",
+"Có hàng ẩn ở đây: bấm đúp để hiện lại":"Hidden rows here: double-click to show them"}}

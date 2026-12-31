@@ -3753,10 +3753,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     else if ((k === 'Delete' || k === 'Backspace') && selPic !== null) { e.preventDefault(); setSheet((S) => (S.pics = S.pics?.filter((q) => q.id !== selPic)), false); setSelPic(null); }
     else if ((k === 'Delete' || k === 'Backspace') && selChart !== null) { e.preventDefault(); setSheet((S) => S.charts?.splice(selChart, 1), false); setSelChart(null); }
     // như Excel: Delete xóa nội dung cả vùng chọn; Backspace xóa ô hiện hành và vào chế độ sửa (Esc trả lại);
-    // Shift+Backspace thu vùng chọn về ô hiện hành
+    // Shift+Backspace thu vùng chọn về ô hiện hành. Bàn phím Mac: phím "delete" chính là Backspace → xóa nội dung cả vùng như Excel cho Mac
     else if (k === 'Backspace' && e.shiftKey) { e.preventDefault(); selectRect({ r0: act[0], c0: act[1], r1: act[0], c1: act[1] }); }
-    else if (k === 'Backspace') { e.preventDefault(); startEdit(''); }
-    else if (k === 'Delete') { e.preventDefault(); clearSel('content'); }
+    else if (k === 'Backspace' && !IS_MAC) { e.preventDefault(); startEdit(''); }
+    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); clearSel('content'); }
     else if (k.length === 1) { e.preventDefault(); startEdit(withComplete(k, act[0], act[1])); }
   };
 
@@ -5411,10 +5411,13 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (kind === 'row') items.push({ label: r1 > r0 ? `Chèn ${r1 - r0 + 1} hàng` : 'Chèn hàng', icon: MI.insRow, shortcut: 'Ctrl++', onClick: () => insertRows(true) }, { label: r1 > r0 ? `Xóa ${r1 - r0 + 1} hàng` : 'Xóa hàng', icon: MI.delRow, shortcut: 'Ctrl+-', onClick: deleteRows });
     if (kind === 'col') items.push({ label: c1 > c0 ? `Chèn ${c1 - c0 + 1} cột` : 'Chèn cột', icon: MI.insCol, shortcut: 'Ctrl++', onClick: () => insertCols(true) }, { label: c1 > c0 ? `Xóa ${c1 - c0 + 1} cột` : 'Xóa cột', icon: MI.delCol, shortcut: 'Ctrl+-', onClick: deleteCols });
     items.push({ label: 'Xóa nội dung', icon: MI.clearContent, shortcut: 'Delete', onClick: () => clearSel('content') }, { sep: true });
+    // đặt ở nửa trên: bảng lệnh dài hơn màn hình máy xách tay, để cuối thì khuất, phải cuộn mới thấy
+    if (kind === 'row') items.push({ label: 'Ẩn hàng', icon: MI.hideRow, shortcut: 'Ctrl+9', onClick: hideRowsSel }, { label: 'Hiện hàng', icon: MI.showRow, shortcut: 'Ctrl+Shift+9', onClick: unhideRowsSel }, { sep: true });
+    if (kind === 'col') items.push({ label: 'Ẩn cột', icon: MI.hideCol, shortcut: 'Ctrl+0', onClick: hideColsSel }, { label: 'Hiện cột', icon: MI.showCol, shortcut: 'Ctrl+Shift+0', onClick: unhideColsSel }, { sep: true });
     if (kind === 'col') items.push({ label: 'Độ rộng cột…', icon: MI.colW, onClick: () => setDialog('colw') }, { label: 'Chiều cao hàng…', icon: MI.rowH, onClick: () => setDialog('rowh') }, { label: 'Rộng thêm 10 điểm ảnh', icon: MI.colW, onClick: () => stepCols(10) }, { label: 'Hẹp bớt 10 điểm ảnh', icon: MI.colW, onClick: () => stepCols(-10) }, { label: 'Vừa đủ nội dung', icon: MI.colFit, onClick: () => autofit(c0, c1) }, { sep: true }, { header: true, label: 'Khi kéo' }, ...dragSwitches(), { sep: true },
-      { label: 'Ẩn cột', icon: MI.hide, shortcut: 'Ctrl+0', onClick: hideColsSel }, { label: 'Hiện cột', icon: MI.show, shortcut: 'Ctrl+Shift+0', onClick: unhideColsSel }, { label: 'Cố định đến cột này', icon: MI.freeze, onClick: () => freezeAt(fr.r, c1 + 1) });
+      { label: 'Cố định đến cột này', icon: MI.freeze, onClick: () => freezeAt(fr.r, c1 + 1) });
     if (kind === 'row') items.push({ label: 'Chiều cao hàng…', icon: MI.rowH, onClick: () => setDialog('rowh') }, { label: 'Độ rộng cột…', icon: MI.colW, onClick: () => setDialog('colw') }, ...[3, 6, 12].map((n): MenuItem => ({ label: `Giãn thêm ${n} pt`, icon: MI.rowH, onClick: () => stepRows(n) })), { label: 'Vừa đủ nội dung', icon: MI.rowFit, onClick: () => autofitRows(r0, r1) }, { sep: true }, { header: true, label: 'Khi kéo' }, ...dragSwitches(), { sep: true },
-      { label: 'Ẩn hàng', icon: MI.hide, shortcut: 'Ctrl+9', onClick: hideRowsSel }, { label: 'Hiện hàng', icon: MI.show, shortcut: 'Ctrl+Shift+9', onClick: unhideRowsSel }, { label: 'Cố định đến hàng này', icon: MI.freeze, onClick: () => freezeAt(r1 + 1, fr.c) });
+      { label: 'Cố định đến hàng này', icon: MI.freeze, onClick: () => freezeAt(r1 + 1, fr.c) });
     if (kind === 'cell') items.push(
       { label: 'Lọc', icon: MI.filter, sub: ([
         { label: 'Lọc theo giá trị ô này', icon: MI.filterValue, onClick: () => { const x = sheet.filter ?? { ...dataRect(), hide: {} }; const val = display(bookApi, active, curAddr, curCell?.s?.fmt).text; const vals = new Set<string>(); for (let r = x.r0 + 1; r <= x.r1; r++) vals.add(display(bookApi, active, addr(r, focus[1]), sheet.cells[addr(r, focus[1])]?.s?.fmt).text); setSheet((s) => (s.filter = { ...x, hide: { ...x.hide, [focus[1]]: [...vals].filter((v) => v !== val) } }), false); } },
@@ -5636,8 +5639,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
      (kể cả hàng/cột ẩn liền kề vùng chọn, để chọn một ô cạnh chỗ ẩn cũng hiện được) */
   const hideRowsSel = () => setRowHeight(0);
   const hideColsSel = () => setColWidth(0);
-  const unhideRowsSel = () => setSheet((s) => { if (!s.rowH) return; for (const k of Object.keys(s.rowH)) { const r = +k; if (s.rowH[r] === 0 && r >= r0 - 1 && r <= r1 + 1) delete s.rowH[r]; } });
-  const unhideColsSel = () => setSheet((s) => { if (!s.colW) return; for (const k of Object.keys(s.colW)) { const c = +k; if (s.colW[c] === 0 && c >= c0 - 1 && c <= c1 + 1) delete s.colW[c]; } });
+  /** hàng/cột ẩn nằm trong vùng chọn; vùng chọn không ôm chỗ ẩn nào thì lấy chỗ ẩn sát cạnh. Nhóm đang thu gọn trong vùng chọn cũng mở ra */
+  const unhideSel = (ax: 'row' | 'col') => {
+    const row = ax === 'row', sz = row ? sheet.rowH : sheet.colW, gs = row ? sheet.groups : sheet.colGroups;
+    const spans = areas.map((x): [number, number] => (row ? [x.r0, x.r1] : [x.c0, x.c1])), hits = (a: number, b: number, d: number) => spans.some(([p, q]) => b >= p - d && a <= q + d);
+    const zero = Object.keys(sz ?? {}).map(Number).filter((k) => sz![k] === 0), find = (d: number) => ({ ks: zero.filter((k) => hits(k, k, d)), g: (gs ?? []).flatMap((g, i) => (g.collapsed && hits(g.r0, g.r1, d) ? [i] : [])) });
+    let f = find(0); if (!f.ks.length && !f.g.length) f = find(1);
+    if (row && [...filterHidden].some((k) => hits(k, k, f.ks.length || f.g.length ? 0 : 1))) notify('Hàng đang ẩn do Lọc: vào Dữ liệu › Lọc, bỏ bộ lọc để hiện lại.');
+    if (!f.ks.length && !f.g.length) return;
+    setSheet((S) => { const w = row ? S.rowH : S.colW, G = row ? S.groups : S.colGroups; f.ks.forEach((k) => { if (w) delete w[k]; }); f.g.forEach((i) => { if (G?.[i]) G[i].collapsed = false; }); });
+  };
+  const unhideRowsSel = () => unhideSel('row');
+  const unhideColsSel = () => unhideSel('col');
+  /** bấm đúp vào vạch đôi ở tiêu đề: hiện dải hàng/cột ẩn ngay sau hàng/cột k như Excel */
+  const hidAfter = (ax: 'row' | 'col', k: number) => (ax === 'row' ? sheet.rowH : sheet.colW)?.[k + 1] === 0;
+  const showAfter = (ax: 'row' | 'col', k: number) => setSheet((S) => { const w = ax === 'row' ? S.rowH : S.colW; for (let i = k + 1; w && w[i] === 0; i++) delete w[i]; });
   /** Khóa ô (bật/tắt theo ô hiện hành như Excel) – chỉ có tác dụng khi trang được bảo vệ */
   /* ---------- Kiểu ô (Trang đầu › Kiểu › Kiểu ô) ---------- */
   const fileTheme = sheet.theme;
@@ -6038,7 +6054,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                   if (c === summaryRow(g, sheet.olLeft)) return <button key={i} className="ol-btn col" style={{ top: T }} title={g.collapsed ? 'Hiện chi tiết' : 'Ẩn chi tiết'} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); toggleColGroup(i); }}>{g.collapsed ? '+' : '−'}</button>;
                   return c >= g.r0 && c <= g.r1 ? <span key={i} className={'ol-bar col' + (c === (sheet.olLeft ? g.r1 : g.r0) ? (sheet.olLeft ? ' end r' : ' end') : '')} style={{ top: T + 5 }} /> : null;
                 })}
-                <span className="col-rsz" onMouseDown={(e) => startResize(c, e)} onDoubleClick={(e) => { e.stopPropagation(); autofitCols(fitTargets('col', c)); }} title="Kéo để đổi độ rộng; bấm đúp để tự vừa khít dữ liệu (cột này nằm trong vùng chọn → mọi cột đang chọn)" />
+                <span className="col-rsz" onMouseDown={(e) => startResize(c, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('col', c)) showAfter('col', c); else autofitCols(fitTargets('col', c)); }} title={hidAfter('col', c) ? 'Có cột ẩn ở đây: bấm đúp để hiện lại' : 'Kéo để đổi độ rộng; bấm đúp để tự vừa khít dữ liệu (cột này nằm trong vùng chọn → mọi cột đang chọn)'} />
               </th>
             ))}
           </tr>
@@ -6056,7 +6072,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const L = 1 + (lvl - 1) * 12;
                 if (r === summaryRow(g, sheet.olAbove)) return <button key={i} className="ol-btn" style={{ left: L }} title={g.collapsed ? 'Hiện chi tiết' : 'Ẩn chi tiết'} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); toggleGroup(i); }}>{g.collapsed ? '+' : '−'}</button>;
                 return r >= g.r0 && r <= g.r1 ? <span key={i} className={'ol-bar' + (r === (sheet.olAbove ? g.r1 : g.r0) ? (sheet.olAbove ? ' end b' : ' end') : '')} style={{ left: L + 6 }} /> : null;
-              })}<span className="row-rsz" onMouseDown={(e) => startResizeRow(r, e)} onDoubleClick={(e) => { e.stopPropagation(); autofitRowList(fitTargets('row', r)); }} title="Kéo để đổi chiều cao; bấm đúp để tự vừa khít dữ liệu (hàng này nằm trong vùng chọn → mọi hàng đang chọn)" /></th>
+              })}<span className="row-rsz" onMouseDown={(e) => startResizeRow(r, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('row', r)) showAfter('row', r); else autofitRowList(fitTargets('row', r)); }} title={hidAfter('row', r) ? 'Có hàng ẩn ở đây: bấm đúp để hiện lại' : 'Kéo để đổi chiều cao; bấm đúp để tự vừa khít dữ liệu (hàng này nằm trong vùng chọn → mọi hàng đang chọn)'} /></th>
               {Array.from({ length: CC }, (_, c) => {
                 if (!c) passOv = null;
                 const mg = mergeOf(r, c);
