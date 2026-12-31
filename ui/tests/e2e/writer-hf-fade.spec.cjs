@@ -11,7 +11,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const menu = () => page.$$eval('.pop-menu .pm-label', (e) => e.map((x) => x.textContent));
   const st = () => page.evaluate((hf) => { const h = document.querySelector(hf), im = h.querySelector('.slot img'), sh = document.querySelectorAll(hf.replace('.hf.hdr', '.hf-shapes [data-hs] > g[opacity]')); return { txt: getComputedStyle(h.querySelector('.s0 span') ?? h.querySelector('.s0')).color, img: im && [im.style.opacity, im.offsetHeight], band: h.querySelector('.hf-dec')?.style.background, ln: h.querySelector('.hf-ln') && getComputedStyle(h.querySelector('.hf-ln')).backgroundColor, ink: h.style.color, td: h.querySelector('.hf-td')?.style.borderTopColor, sh: Array.from(sh).map((g) => g.getAttribute('opacity')) }; }, hf);
   const edit = async () => { await page.click(H + '.tabs button:has-text("Chèn")'); await page.click(`${H}.ribbon button:has-text("Đầu trang")`); await page.click('.pop-menu .pm-item:has-text("Sửa đầu trang")'); await page.waitForSelector(hf + '.editing'); };
-  await page.goto(baseURL + '#writer'); await page.waitForSelector('.body-ed'); await page.click('.body-ed'); await page.keyboard.type('Thân bài');
+  await page.goto(baseURL + '#writer'); await page.waitForSelector('.body-ed p'); await page.locator(H + '.body-ed p').first().click(); /* trang đầu: bấm giữa thân bài thì trang nào tùy lúc chia trang xong */ await page.keyboard.type('Thân bài');
 
   step('chữ: chọn một phần rồi làm nhạt 50%; không chọn thì đổi cả đầu trang');
   await edit(); await page.locator(hf + ' > .slot.s0').click(); await page.keyboard.type('CÔNG TY MẪU');
