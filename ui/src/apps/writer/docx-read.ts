@@ -4,6 +4,7 @@
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
 import { fxAttrs, fxCss, fxOfXml } from './pic-ops';
+import { readFrame, type StyleFrame } from './frame';
 import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
 import { flipPair, LINE_FROM_WORD } from './pgborders';
 import { kindWidth } from './para-box';
@@ -32,6 +33,7 @@ import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { M3_NS, M3_REL } from './model3d-xml';
 import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../shell/blobs';
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
 import type { Watermark } from './design';
@@ -270,7 +272,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
 };
 
 /* ---------- pPr → CSS ---------- */
-type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null };
+type ParaInfo = { css: Record<string, string>; tag: string; cls: string[]; attrs: Record<string, string>; numId?: string; ilvl: number; style?: string; sect?: Element | null; frame?: StyleFrame | null };
 /** Điểm dừng tab của một w:pPr CỘNG DỒN vào danh sách đã thừa kế (Word: kiểu con thêm điểm dừng, w:val="clear" gỡ điểm dừng của kiểu cha;
     trước đây danh sách của kiểu con thay hẳn danh sách của kiểu cha) */
 /** Vị trí tab (twip → cm) đúng tới 1 twip; lệch dưới nửa twip so với số tròn 0,01 cm thì lấy số tròn (4.535 twip = 8 cm) */
@@ -317,6 +319,7 @@ function applyPPr(pPr: Element | null, p: ParaInfo) {
     if (ln !== undefined) p.css['line-height'] = rule === 'auto' ? lhCss(ln / 240) : rule === 'atLeast' ? `max(1.2em, ${twToPt(ln)}pt)` : twToPt(ln) + 'pt';
   }
   // w:keepNext w:val="0" tại đoạn bỏ "giữ với đoạn sau" thừa hưởng từ kiểu (vd. Body Text)
+  { const fr = kid(pPr, 'framePr'); if (fr) p.frame = readFrame(fr); }
   { const kn = kid(pPr, 'keepNext'); if (kn) { p.attrs['data-keep'] = onOff(kn) ? '1' : '0'; } }
   // "Không thêm khoảng cách giữa các đoạn cùng kiểu" (w:contextualSpacing) – thường có ở List Paragraph / List Bullet
   const csp = kid(pPr, 'contextualSpacing'); if (csp) { if (onOff(csp) !== false) p.attrs['data-csp'] = '1'; else delete p.attrs['data-csp']; }
@@ -526,6 +529,7 @@ function styleParaOf(p: ParaInfo): StylePara {
   if (p.attrs['data-tabs']) { try { o.tabs = JSON.parse(p.attrs['data-tabs']); } catch { /* bỏ qua */ } }
   const bd = parseBorder(css); if (bd) o.border = bd;
   if (css['background-color']) o.shade = css['background-color'];
+  if (p.frame) o.frame = p.frame;
   return o;
 }
 function styleFontOf(r: RunCss): StyleFont {
@@ -1014,6 +1018,16 @@ function altContentHtml(c: Ctx, ac: Element): string {
     const gd = d.getElementsByTagNameNS('*', 'graphicData')[0];
     const uri = gd?.getAttribute('uri') ?? '';
     if (uri.endsWith('/picture')) return drawingHtml(c, d);
+    // mô hình 3D: hiện ảnh dự phòng của tệp, kèm nội dung GLB và góc nhìn để xoay tiếp; chưa xoay thì giữ nguyên XML gốc khi lưu
+    if (uri === M3_NS) {
+      const fd = kid(ac, 'Fallback')?.getElementsByTagNameNS('*', 'drawing')[0], m = gd!.getElementsByTagNameNS('*', 'model3d')[0], glb = m ? c.images.get(at(m, 'embed') ?? '') : undefined;
+      if (fd) {
+        const h = altHtml(fd, drawingHtml(c, fd, ser(ac))); if (!glb || !h.includes('<img ')) return h;
+        const rot = m.getElementsByTagNameNS('*', 'rot')[0], ang = (k: string) => (rot ? atn(rot, k) ?? 0 : 0) / 60000, ex = kid(kid(d, 'inline') ?? kid(d, 'anchor'), 'extent'), side = Math.min(atn(ex, 'cx') ?? 0, atn(ex, 'cy') ?? 0);
+        const vs = atn(m.getElementsByTagNameNS('*', 'objViewport')[0] ?? null, 'viewportSz') ?? side, v = [ang('ax'), ang('ay'), ang('az'), side && vs ? +(vs / side).toFixed(4) : 1].join(',');
+        return h.replace('<img ', `<img data-m3="${glb}" data-m3v="${v}" data-m3o="${v}" data-m3r="${Math.round(emuToPx(atn(ex, 'cx') ?? 0))},${Math.round(emuToPx(atn(ex, 'cy') ?? 0))}" `);
+      }
+    }
     // hình vẽ Word 2010+ (wps/wpg/wpc trong mc:Choice): vẽ từ DrawingML, giữ nguyên cả khối AlternateContent khi lưu
     const rs = readDml(d, shapeCtx(c));
     if (rs) { const id = nextObj(c); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + altHtml(d, shapeHtml(rs, id)) + (rs.anc ? ANC1 : ''); }
@@ -2017,7 +2031,7 @@ async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> 
   const f = c.zip.file(relsPath(partPath));
   if (!f) return m;
   for (const r of readRels(await f.async('string'))) {
-    if (r.type !== REL('image') || r.mode === 'External') continue;
+    if ((r.type !== REL('image') && r.type !== M3_REL) || r.mode === 'External') continue;
     const p = joinPath(partPath, r.target);
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
     const mime = MIME[ext]; const z = c.zip.file(p);
@@ -2458,7 +2472,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   // ảnh → data URL
   await eachPar(rels, async (r) => {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); return; }
-    if (r.type !== REL('image') || r.mode === 'External') return;
+    if ((r.type !== REL('image') && r.type !== M3_REL) || r.mode === 'External') return;
     const p = joinPath(docPart, r.target);
     const f = zip.file(p); if (!f) return;
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();

@@ -2006,7 +2006,8 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   const lastShown = (): HTMLElement | undefined => { let k = blocks.length - 1; while (k > 0 && !blocks[k].getClientRects().length) k--; return blocks[k]; };
   const isHeading = (el: HTMLElement) => /^H[1-6]$/.test(el.tagName) || el.dataset.keep === '1' || isHidden(el);
   /** bảng bao chữ còn chỗ cho chữ bên cạnh */
-  const isSideFloat = (el: HTMLElement) => el.tagName === 'TABLE' && /^(left|right)$/.test(el.style.float) && el.offsetWidth < (el.parentElement?.clientWidth ?? 0) - 48;
+  const frSel = ed.dataset.frsel, isFrame = (el: HTMLElement) => !!frSel && el.matches(frSel); // đoạn trong khung của kiểu (frame.ts)
+  const isSideFloat = (el: HTMLElement) => isFrame(el) || el.tagName === 'TABLE' && /^(left|right)$/.test(el.style.float) && el.offsetWidth < (el.parentElement?.clientWidth ?? 0) - 48;
   const oldStart = new Map<HTMLElement, number>(); // khối bắt đầu trang ở lần chia trước (phía sau chỗ sửa) → số trang
   const prevRun = LAST.get(ed);
   const oldN = prevRun?.n ?? 1;
@@ -2078,7 +2079,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     if (isCand(i)) { clearOwn(blocks[i]); return; } // khối có thể hội tụ: chỉ gỡ lề đẩy của nó, phần sau chưa động tới
     for (let j = i; j < blocks.length && !isCand(j); j++) { clearOwn(blocks[j]); clearInner(blocks[j]); }
   };
-  const splittable = (el: HTMLElement) => !composingIn(el) && !(el.tagName === 'TABLE' || el.classList.contains('cols') || el.classList.contains('brk') || el.classList.contains('chart') || el.querySelector('table'));
+  const splittable = (el: HTMLElement) => !composingIn(el) && !isFrame(el) && !(el.tagName === 'TABLE' || el.classList.contains('cols') || el.classList.contains('brk') || el.classList.contains('chart') || el.querySelector('table'));
 
   /* ---- pha 1: đo và lập kế hoạch ---- */
   const ops: PlanOp[] = [];
@@ -2755,6 +2756,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     }
     const y = Y0(el) + shift;
     vTop[i] = y;
+    if (el.dataset.fry === 'v' && isFrame(el)) { vTop[i] = y - (parseFloat(el.style.getPropertyValue('--fy')) || 0); continue; } // khung đặt theo lề, mép trang: đứng yên trên trang của đoạn neo
     const pg = G.at(y);
     const pageTop = G.top(pg);
     const limit = pageTop + G.h(pg) - B(pg);

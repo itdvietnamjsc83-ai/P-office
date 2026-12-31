@@ -5,6 +5,8 @@
    đầu/chân trang có mã, đường lưới, tiêu đề hàng/cột, biểu đồ và ảnh.
    Dùng chung cho bản xem trước (Tệp › In) và tài liệu in/PDF.
    ===================================================================== */
+import { outerBox } from '../slide/ops';
+import { shapeHtml } from './shape-view';
 import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Book } from '../formula';
 import { sheetChartSvg } from './pivot-chart';
 import { hfPicLayer, type HfField } from './hf-pic';
@@ -90,7 +92,7 @@ function usedRange(sd: SheetData): PrintArea {
     mr = Math.max(mr, r); mc = Math.max(mc, c);
   };
   sd.charts?.forEach((ch) => { if (!ch.hidden) extend(ch.x - HEAD_W + ch.spec.w, ch.y - HEAD_H + ch.spec.h); });
-  sd.pics?.forEach((p) => { if (p.src && !p.hidden) extend(p.x + p.w, p.y + p.h); });
+  sd.pics?.forEach((p) => { if ((p.src || p.shape) && !p.hidden) { const b = outerBox({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.shape?.rot }); extend(b.x + b.w, b.y + b.h); } });
   if (mr < 0) { mr = 0; mc = 0; }
   return { r0: 0, c0: 0, r1: mr, c1: mc };
 }
@@ -309,8 +311,15 @@ export function pageHtml(o: PageHtmlOpts): string {
   const pageW = widthOf - (st.headings ? HEAD_W : 0) - titleW, pageH = rows.reduce((a, r) => a + rh(sd, r), 0);
   const offX = (st.headings ? HEAD_W : 0) + titleW, offY = (st.headings ? HEAD_H : 0) + pg.titleRows.reduce((a, r) => a + rh(sd, r), 0);
   const objs: string[] = [];
-  const place = (x: number, y: number, w: number, h: number, inner: string) => {
+  const place = (x: number, y: number, w: number, h: number, inner: string, rot?: number) => {
     const lx = x - X0, ly = y - Y0;
+    if (rot !== undefined) {
+      // hình vẽ: xoay, bóng và nét viền vượt ra ngoài khung vẫn in đủ, chỉ cắt ở mép vùng ô của trang
+      const b = outerBox({ x: lx, y: ly, w, h, rot }), m = 24;
+      if (b.x + b.w + m <= 0 || b.y + b.h + m <= 0 || b.x - m >= pageW || b.y - m >= pageH) return;
+      objs.push(`<div class="po-obj" style="position:absolute;left:${offX}px;top:${offY}px;width:${pageW}px;height:${pageH}px;overflow:hidden;pointer-events:none"><div style="position:absolute;left:${lx}px;top:${ly}px;width:${w}px;height:${h}px${rot ? `;transform:rotate(${rot}deg)` : ''}">${inner}</div></div>`);
+      return;
+    }
     if (lx + w <= 0 || ly + h <= 0 || lx >= pageW || ly >= pageH) return;
     objs.push(`<div class="po-obj" style="position:absolute;left:${lx + offX}px;top:${ly + offY}px;width:${w}px;height:${h}px;overflow:hidden">${inner}</div>`);
   };
@@ -323,7 +332,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       try { if (text) return display(book, i, a, undefined).text; const v = getValue(book, i, a); return typeof v === 'number' ? String(v) : ''; } catch { return ''; }
     }) : ch.spec);
     sd.charts?.forEach((ch) => !ch.hidden && place((ch.x - HEAD_W) * kw, ch.y - HEAD_H, ch.spec.w * kw, ch.spec.h, sheetChartSvg(o.sheets ?? [sd], ch, { ...live(ch), w: ch.spec.w * kw })));
-    sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x * kw, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
+    sd.pics?.forEach((p) => { if (p.shape && !p.hidden) { place(p.x * kw, p.y, p.w * kw, p.h, shapeHtml({ ...p, w: p.w * kw }), p.shape.rot ?? 0); return; } if (p.src && !p.hidden) place(p.x * kw, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
   }
   const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
   const hf = (s: string, cls: string) => { const [l, c, r] = splitHf(s).map((x) => hfHtml(x, hfV)); return `<div class="po-hf ${cls}" style="${hfPos(cls)}"><span>${l}</span><span>${c}</span><span>${r}</span></div>`; };

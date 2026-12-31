@@ -158,9 +158,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('menu chuột phải của hình và của trang theo PowerPoint, mục nào cũng có biểu tượng');
   await page.click(shp, { button: 'right' });
   const m1 = await page.$$eval('.pop-menu .pm-item', (els) => els.map((e) => [e.querySelector('.pm-label')?.textContent ?? e.textContent, !!e.querySelector('.pm-check svg, .pm-check i')]));
-  for (const want of ['Cắt', 'Sao chép', 'Dán', 'Sửa văn bản', 'Đưa lên trước', 'Đưa ra sau', 'Liên kết…', 'Ẩn hình', 'Xóa hình', 'Nhận xét mới']) expect.ok(m1.some(([l]) => l === want), 'menu hình thiếu ' + want);
+  for (const want of ['Cắt', 'Sao chép', 'Sửa chữ trong hình', 'Thứ tự lớp', 'Đổi hình', 'Bóng đổ', 'Liên kết…', 'Ẩn hình', 'Xóa hình', 'Nhận xét mới']) expect.ok(m1.some(([l]) => l === want), 'menu hình thiếu ' + want);
   expect.ok(m1.every(([, ic]) => ic), 'mục thiếu biểu tượng: ' + m1.filter(([, ic]) => !ic).map(([l]) => l).join(', '));
-  await page.hover('.pop-menu .pm-item:has-text("Đưa lên trước")');
+  await page.hover('.pop-menu .pm-item:has-text("Thứ tự lớp")');
   await page.waitForSelector('.pop-menu .pm-item:has-text("Đưa lên một lớp")');
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   const box = await page.locator(st).boundingBox();

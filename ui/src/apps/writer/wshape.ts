@@ -10,7 +10,7 @@
    - Ghi DOCX: chưa sửa → XML gốc; sửa vị trí/cỡ/màu/chữ → vá XML gốc; hình mới → wps trong mc:AlternateContent.
    ===================================================================== */
 import type { DCtx, Fill, Line } from '../slide/dml';
-import { adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath } from '../slide/dml';
+import { adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
 import { at, atn, escHtml, kid, parseXml, ser } from './docx-common';
 
 /* ---------- kiểu dữ liệu ---------- */
@@ -24,7 +24,8 @@ export type WS = {
   d?: string; nf?: 1;
   w: number; h: number; x?: number; y?: number;
   rot?: number; fh?: 1; fv?: 1;
-  fill?: Fill; ln?: WLine | null;
+  /** n: ảnh tô người dùng vừa chọn (ảnh của tệp thì không có); sh: bóng đổ (CSS drop-shadow) */
+  fill?: Fill & { n?: number }; ln?: WLine | null; sh?: string;
   tx?: Tx;
   cw?: number; ch?: number; kids?: WS[];
   src?: string;
@@ -89,6 +90,8 @@ function readSp(sp: Element, c: RC, map: Map4 | null): WS {
   const base = st ? lineOfRef(kid(st, 'lnRef'), dc) : undefined;
   const ln = lineOfEl(kid(spPr, 'ln'), dc, undefined, base ?? undefined);
   ws.ln = ln ?? null;
+  const ef = kid(spPr, 'effectLst'), sh = ef ? shadowOf(ef, dc) : st ? shadowOfRef(kid(st, 'effectRef'), dc) : undefined;
+  if (sh) ws.sh = sh;
   const txbx = kid(sp, 'txbx'); const tc = kid(txbx, 'txbxContent');
   if (tc) {
     const t = bodyTx(kid(sp, 'bodyPr'));
@@ -437,6 +440,7 @@ function fillAttr(f: Fill | undefined, id: string, w: number, h: number, defs: s
     defs.push(f.path ? `<radialGradient id="${id}f" cx="50%" cy="50%" r="70%">${stops}</radialGradient>` : `<linearGradient id="${id}f" gradientTransform="rotate(${r2(f.ang)}, 0.5, 0.5)">${stops}</linearGradient>`);
     return `url(#${id}f)`;
   }
+  if (!f.src) return 'none';
   defs.push(`<pattern id="${id}f" patternUnits="userSpaceOnUse" width="${w}" height="${h}"><image href="${ATTR(f.src)}" width="${w}" height="${h}" preserveAspectRatio="none"/></pattern>`);
   return `url(#${id}f)`;
 }
@@ -469,13 +473,13 @@ function spSvg(ws: WS, kid: boolean): string {
     if (ln.tail) { defs.push(marker(id + 't', ln.tail, ln.c)); stroke += ` marker-end="url(#${id}t)"`; }
   }
   const hit = geo.open || h < 4 || w < 4 ? `<path class="wsh-hit" d="${geo.d}"${pT} fill="none" stroke="transparent" stroke-width="9" vector-effect="non-scaling-stroke"/>` : '';
-  return `<g${T}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}<path d="${geo.d}"${pT} fill="${fill}"${stroke}/>${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
+  return `<g${T}${kid && ws.sh ? ` style="filter:${ws.sh}"` : ''}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}<path d="${geo.d}"${pT} fill="${fill}"${stroke}/>${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
 }
 /** SVG của hình ở cấp ngoài cùng (vừa khung phần tử) */
 export function shapeSvg(ws: WS): string {
   const w = Math.max(0, ws.w), h = Math.max(0, ws.h);
   // SVG cao/rộng 0 không được vẽ (đường nằm ngang/dọc) → khung tối thiểu 1px, nét vẽ tràn ra ngoài (overflow visible)
-  return `<svg class="wsh-g" xmlns="http://www.w3.org/2000/svg" width="${Math.max(1, w)}" height="${Math.max(1, h)}" overflow="visible" style="position:absolute;left:0;top:0;overflow:visible">${spSvg({ ...ws, rot: undefined, x: 0, y: 0 }, false)}</svg>`;
+  return `<svg class="wsh-g" xmlns="http://www.w3.org/2000/svg" width="${Math.max(1, w)}" height="${Math.max(1, h)}" overflow="visible" style="position:absolute;left:0;top:0;overflow:visible${ws.sh && ws.k === 'sp' ? `;filter:${ws.sh}` : ''}">${spSvg({ ...ws, rot: undefined, x: 0, y: 0 }, false)}</svg>`;
 }
 function txDiv(t: TxOut, i: number): string {
   const pos = t.box ? `left:${r2(t.box[0] * 100)}%;top:${r2(t.box[1] * 100)}%;width:${r2(t.box[2] * 100)}%;height:${r2(t.box[3] * 100)}%` : 'left:0;top:0;width:100%;height:100%';
@@ -522,7 +526,16 @@ function boxCss(ws: WS, anc: Anc | null): string {
 /** băm ngắn (FNV-1a) – chữ ký so sánh "đã sửa chưa" */
 export function hash(s: string): string { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
 const wsJson = (ws: WS) => JSON.stringify(ws, (k, v) => (k === 'src' ? undefined : v));
-export const styleSig = (ws: WS) => hash(JSON.stringify([ws.fill ?? null, ws.ln ?? null, ws.prst ?? '', ws.adj ?? null]));
+const noSrc = (k: string, v: unknown) => (k === 'src' ? undefined : v);
+export const styleSig = (ws: WS) => hash(JSON.stringify([ws.fill ?? null, ws.ln ?? null, ws.prst ?? '', ws.adj ?? null, ...(ws.sh ? [ws.sh] : [])], noSrc));
+const geoKey = (ws: WS) => (ws.d ? 'd' : ws.prst ?? 'rect');
+/** ảnh tô không nằm trong data-ws (nặng, nhân đôi mỗi bước Hoàn tác): lấy lại từ hình đang vẽ */
+export function withImg(el: HTMLElement, ws: WS): WS {
+  if (ws.fill?.kind !== 'img' || ws.fill.src) return ws;
+  return { ...ws, fill: { ...ws.fill, src: el.querySelector(':scope > svg.wsh-g pattern image')?.getAttribute('href') ?? '' } };
+}
+/** ghi mô tả hình (không kèm ảnh tô) rồi vẽ lại */
+export function putWs(el: HTMLElement, ws: WS) { const full = withImg(el, ws); el.dataset.ws = wsJson(full); rerender(el, full); }
 /** chữ ký hiện tại của phần tử (hình + neo + ngắt chữ + xoay/lật) */
 export function sigOf(el: HTMLElement): string {
   const d = el.dataset;
@@ -535,12 +548,12 @@ export function shapeHtml(r: ReadShape, kobj?: string, extra = ''): string {
   const wrap = wrapAttr(anc);
   const rot = ws.rot ? String(ws.rot) : '';
   const sig = hash([wsS, ancS, wrap, +(rot || 0), '', ''].join('|'));
-  const attrs = [`class="shape wsh${ws.tx || r.tx.length ? ' wsh-text' : ''}"`, 'contenteditable="false"', `data-ws="${escHtml(wsS)}"`, anc ? `data-anc="${escHtml(ancS)}"` : '', wrap ? `data-wrap="${wrap}"` : '', anc && anc.wrap !== 'none' && (anc.ha === 'right' || anc.ha === 'outside') ? 'data-side="right"' : '', rot ? `data-rot="${rot}"` : '', kobj ? `data-kobj="${kobj}"` : '', `data-sig="${sig}"`, `data-st0="${styleSig(ws)}"`, r.vml ? 'data-vml="1"' : '', extra, `style="${boxCss(ws, anc)}"`].filter(Boolean).join(' ');
+  const attrs = [`class="shape wsh${ws.tx || r.tx.length ? ' wsh-text' : ''}"`, 'contenteditable="false"', `data-ws="${escHtml(wsS)}"`, anc ? `data-anc="${escHtml(ancS)}"` : '', wrap ? `data-wrap="${wrap}"` : '', anc && anc.wrap !== 'none' && (anc.ha === 'right' || anc.ha === 'outside') ? 'data-side="right"' : '', rot ? `data-rot="${rot}"` : '', kobj ? `data-kobj="${kobj}"` : '', `data-sig="${sig}"`, `data-st0="${styleSig(ws)}"`, `data-g0="${geoKey(ws)}"`, ws.sh ? `data-sh0="${escHtml(ws.sh)}"` : '', r.vml ? 'data-vml="1"' : '', extra, `style="${boxCss(ws, anc)}"`].filter(Boolean).join(' ');
   return `<span ${attrs}>${shapeSvg(ws)}${r.tx.map(txDiv).join('')}</span>`;
 }
 /** vẽ lại SVG sau khi đổi cỡ/màu (giữ nguyên phần chữ) */
-export function rerender(el: HTMLElement) {
-  let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return; }
+export function rerender(el: HTMLElement, full?: WS) {
+  let ws: WS; try { ws = full ?? withImg(el, JSON.parse(el.dataset.ws ?? '')); } catch { return; }
   const old = el.querySelector(':scope > svg.wsh-g');
   if (ws.k === 'grp' || ws.k === 'pic') {
     // nhóm/ảnh: giữ SVG gốc (có ảnh), co giãn theo khung
@@ -693,7 +706,7 @@ export function placeShapes(ed: HTMLElement, g: SGeo): void {
 }
 
 /* ---------- ghi DOCX ---------- */
-export type WCtx = { orig?: string; txXml: (html: string) => string; nextId: () => number; geo?: { pw: number; cw: number }; /** bản sao (dán) của hình gốc đã ghi → đổi docPr id */ dup?: boolean };
+export type WCtx = { orig?: string; txXml: (html: string) => string; nextId: () => number; geo?: { pw: number; cw: number }; /** bản sao (dán) của hình gốc đã ghi → đổi docPr id */ dup?: boolean; /** ảnh tô hình → rId trong phần đang ghi */ addImg?: (src: string) => string };
 const COL = (c: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(c); if (m) return { hex: m[1].toUpperCase(), a: 1 };
   const r = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c);
@@ -701,13 +714,14 @@ const COL = (c: string) => {
   return { hex: '000000', a: 1 };
 };
 const clrXml = (c: string) => { const { hex, a } = COL(c); return `<a:srgbClr val="${hex}">${a < 0.999 ? `<a:alpha val="${Math.round(a * 100000)}"/>` : ''}</a:srgbClr>`; };
-export function fillXml(f?: Fill): string {
+export function fillXml(f?: Fill, addImg?: (src: string) => string): string {
   if (!f || f.kind === 'none') return '<a:noFill/>';
   if (f.kind === 'solid') return `<a:solidFill>${clrXml(f.c)}</a:solidFill>`;
   if (f.kind === 'grad') return `<a:gradFill rotWithShape="1"><a:gsLst>${f.stops.map(([p, c]) => `<a:gs pos="${Math.round(p * 100000)}">${clrXml(c)}</a:gs>`).join('')}</a:gsLst>${f.path ? '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>' : `<a:lin ang="${Math.round(f.ang * 60000)}" scaled="0"/>`}</a:gradFill>`;
-  return '<a:noFill/>';
+  const rid = f.src ? addImg?.(f.src) : '';
+  return rid ? `<a:blipFill dpi="0" rotWithShape="1"><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${rid}"/><a:srcRect/>${f.tile ? '<a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/>' : '<a:stretch><a:fillRect/></a:stretch>'}</a:blipFill>` : '<a:noFill/>';
 }
-const DN_OF = (ln: WLine) => ln.dn ?? (ln.dash ? (() => { const a = ln.dash!.split(' ').map((v) => +v / (ln.w || 1)); return a.length === 2 ? (a[0] < 2 ? 'sysDot' : a[0] > 6 ? 'lgDash' : 'dash') : 'dashDot'; })() : undefined);
+export const DN_OF = (ln: WLine) => ln.dn ?? (ln.dash ? (() => { const a = ln.dash!.split(' ').map((v) => +v / (ln.w || 1)); return a.length === 2 ? (a[0] < 2 ? 'sysDot' : a[0] > 6 ? 'lgDash' : 'dash') : 'dashDot'; })() : undefined);
 export function lnXml(ln: WLine | null | undefined): string {
   if (!ln) return '<a:ln><a:noFill/></a:ln>';
   const dn = DN_OF(ln);
@@ -779,14 +793,16 @@ function patchTxBody(doc: Document, sp: Element, ws: WS, n: number) {
   const a = at(bp, 'anchor') ?? 't', want = ws.tx?.va ?? 't';
   if ((a === 'ctr' || a === 'b' ? a : 't') !== want) bp.setAttribute('anchor', want);
 }
-/** vá phần tử a:ln/tô của spPr theo hình hiện tại */
-function patchSpStyle(doc: Document, spPr: Element, ws: WS) {
+const geomXml = (ws: WS) => (ws.d ? `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000"${ws.nf ? ' fill="none"' : ''}>${dToDml(ws.d)}</a:path></a:pathLst></a:custGeom>` : `<a:prstGeom prst="${ws.prst ?? 'rect'}"><a:avLst>${(ws.adj ?? []).map((v, i) => `<a:gd name="adj${ws.adj!.length > 1 ? i + 1 : ''}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst></a:prstGeom>`);
+/** vá phần tử a:ln/tô/dạng hình/bóng của spPr theo hình hiện tại */
+function patchSpStyle(doc: Document, spPr: Element, ws: WS, ch: { geo: boolean; sh: boolean }, addImg?: (src: string) => string) {
   const FILLS = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
   const wrapA = (xml: string) => { const d = parseXml(`<x xmlns:a="${A_NS}">${xml}</x>`); return doc.importNode(d.documentElement.firstElementChild!, true); };
-  if (!isLineGeom(ws) && !ws.nf && ws.fill?.kind !== 'img') { // tô bằng ảnh: người dùng chưa đổi nền thì giữ nguyên ảnh của tệp
+  const geomOf = () => Array.from(spPr.children).find((k) => k.localName === 'prstGeom' || k.localName === 'custGeom');
+  if (ch.geo) geomOf()?.replaceWith(wrapA(geomXml(ws)));
+  if (!isLineGeom(ws) && !ws.nf && (ws.fill?.kind !== 'img' || ws.fill.n)) { // tô bằng ảnh: người dùng chưa đổi nền thì giữ nguyên ảnh của tệp
     Array.from(spPr.children).filter((k) => FILLS.includes(k.localName)).forEach((k) => k.remove());
-    const geom = Array.from(spPr.children).find((k) => k.localName === 'prstGeom' || k.localName === 'custGeom');
-    const nf = wrapA(fillXml(ws.fill));
+    const geom = geomOf(), nf = wrapA(fillXml(ws.fill, addImg));
     if (geom) geom.after(nf); else spPr.appendChild(nf);
   }
   const old = kid(spPr, 'ln');
@@ -798,6 +814,11 @@ function patchSpStyle(doc: Document, spPr: Element, ws: WS) {
   } else {
     const after = Array.from(spPr.children).filter((k) => FILLS.includes(k.localName) || k.localName === 'prstGeom' || k.localName === 'custGeom' || k.localName === 'xfrm').pop();
     if (after) after.after(nl); else spPr.appendChild(nl);
+  }
+  if (ch.sh) {
+    // bóng: thay danh sách hiệu ứng; bỏ bóng thì ghi danh sách trống để không theo kiểu hình
+    Array.from(spPr.children).filter((k) => k.localName === 'effectLst' || k.localName === 'effectDag').forEach((k) => k.remove());
+    kid(spPr, 'ln')!.after(wrapA(shadowXml(ws.sh, emu)));
   }
 }
 function patchXfrm(x: Element | null, ws: WS, setRot: boolean) {
@@ -812,7 +833,7 @@ function patchXfrm(x: Element | null, ws: WS, setRot: boolean) {
 /** XML (w:drawing trong mc:AlternateContent / w:pict) của một phần tử hình hiện tại */
 export function shapeXml(el: HTMLElement, w: WCtx): string {
   foldShape(el);
-  let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return ''; }
+  let ws: WS; try { ws = withImg(el, JSON.parse(el.dataset.ws ?? '')); } catch { return ''; }
   let anc: Anc | null = null; try { anc = el.dataset.anc ? JSON.parse(el.dataset.anc) : null; } catch { anc = null; }
   const inline = !el.dataset.wrap || el.dataset.wrap === 'inline';
   if (inline) anc = null;
@@ -824,12 +845,13 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
   const sameSig = el.dataset.sig === sigOf(el) && !!el.dataset.anc === !!anc;
   if (orig && sameSig && !txChanged) return w.dup ? orig.replace(/(<wp:docPr\b[^>]*?\bid=")\d+/, `$1${w.nextId()}`) : orig;
   const styleChanged = el.dataset.st0 !== styleSig(ws);
+  const ch = { geo: el.dataset.g0 !== undefined && el.dataset.g0 !== geoKey(ws), sh: (el.dataset.sh0 ?? '') !== (ws.sh ?? '') };
   const cx = emu(ws.w), cy = emu(ws.h);
   if (orig) {
     const doc = parseXml(orig);
     const root = doc.documentElement;
     // hình VML mà tô chuyển màu, trong suốt hoặc vừa có thêm/bỏ chữ: ghi thành hình DrawingML mới (VML không đủ các thuộc tính này)
-    const vmlNew = root.localName === 'pict' && ws.k === 'sp' && ((styleChanged && (ws.fill?.kind === 'grad' || (ws.fill?.kind === 'solid' && COL(ws.fill.c).a < 0.999))) || root.getElementsByTagNameNS(W_NS, 'txbxContent').length !== txEls.length);
+    const vmlNew = root.localName === 'pict' && ws.k === 'sp' && ((styleChanged && (ch.geo || ch.sh || (ws.fill?.kind === 'img' && !!ws.fill.n) || ws.fill?.kind === 'grad' || (ws.fill?.kind === 'solid' && COL(ws.fill.c).a < 0.999))) || root.getElementsByTagNameNS(W_NS, 'txbxContent').length !== txEls.length);
     if (root.localName === 'pict' && !vmlNew) return patchVml(doc, ws, anc, txs, styleChanged);
     const drawing = root.localName === 'drawing' ? root : (root.getElementsByTagNameNS(W_NS, 'drawing')[0] ?? null);
     const box = drawing ? (kid(drawing, 'anchor') ?? kid(drawing, 'inline')) : null;
@@ -838,7 +860,7 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
       const top = gd?.firstElementChild ?? null;
       const sp = top ? (kid(top, 'spPr') ?? kid(top, 'grpSpPr')) : null;
       patchXfrm(kid(sp, 'xfrm'), ws, true);
-      if (styleChanged && top?.localName === 'wsp' && sp) patchSpStyle(doc, sp, ws);
+      if (styleChanged && top?.localName === 'wsp' && sp) patchSpStyle(doc, sp, ws, ch, w.addImg);
       if (top?.localName === 'wsp') patchTxBody(doc, top, ws, txEls.length);
       if (txChanged) setTxbx(doc, Array.from(box.getElementsByTagNameNS(W_NS, 'txbxContent')), txs);
       const dr = rewrap(box, anc, cx, cy, w.dup ? w.nextId() : undefined, w.geo);
@@ -853,12 +875,11 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
   if (ws.k !== 'sp') return orig ?? '';
   const id = w.nextId();
   const line = isLineGeom(ws) || !!ws.nf;
-  const geom = ws.d ? `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000"${ws.nf ? ' fill="none"' : ''}>${dToDml(ws.d)}</a:path></a:pathLst></a:custGeom>` : `<a:prstGeom prst="${ws.prst ?? 'rect'}"><a:avLst>${(ws.adj ?? []).map((v, i) => `<a:gd name="adj${ws.adj!.length > 1 ? i + 1 : ''}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst></a:prstGeom>`;
   const xf = `<a:xfrm${ws.rot ? ` rot="${Math.round(ws.rot * 60000)}"` : ''}${ws.fh ? ' flipH="1"' : ''}${ws.fv ? ' flipV="1"' : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
   const tx = txEls.length ? `<wps:txbx><w:txbxContent>${w.txXml(unspanBlocks(txEls[0].innerHTML)) || '<w:p/>'}</w:txbxContent></wps:txbx>` : '';
   const t = ws.tx ?? { l: 9.6, t: 4.8, r: 9.6, b: 4.8 };
   const body = `<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="${emu(t.l)}" tIns="${emu(t.t)}" rIns="${emu(t.r)}" bIns="${emu(t.b)}" anchor="${t.va ?? 't'}" anchorCtr="0" upright="1"><a:noAutofit/></wps:bodyPr>`;
-  const graphic = `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPS}"><wps:wsp>${line ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr/>'}<wps:spPr>${xf}${geom}${line ? '' : fillXml(ws.fill)}${lnXml(ws.ln)}</wps:spPr>${tx}${body}</wps:wsp></a:graphicData></a:graphic>`;
+  const graphic = `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPS}"><wps:wsp>${line ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr/>'}<wps:spPr>${xf}${geomXml(ws)}${line ? '' : fillXml(ws.fill, w.addImg)}${lnXml(ws.ln)}${ws.sh ? shadowXml(ws.sh, emu) : ''}</wps:spPr>${tx}${body}</wps:wsp></a:graphicData></a:graphic>`;
   const name = el.dataset.name || (txEls.length ? `Hộp văn bản ${id}` : `Hình ${id}`);
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(name)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic };
   const geo = anc ? anchorXml(anc, cx, cy, parts, w.geo) : inlineXmlOf(cx, cy, parts);
@@ -912,7 +933,7 @@ export function groupXml(g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => s
 export function wshToGroup(el: HTMLElement): HTMLElement | null {
   let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return null; }
   if (ws.k !== 'grp' || !ws.kids?.length) return null;
-  const imgs = Array.from(el.querySelectorAll<SVGImageElement>(':scope > svg image')).filter((i) => !i.closest('pattern')), txs = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wsh-tx'));
+  const imgs = Array.from(el.querySelectorAll<SVGImageElement>(':scope > svg image')).filter((i) => !i.closest('pattern')), pats = Array.from(el.querySelectorAll<SVGImageElement>(':scope > svg pattern image')), txs = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wsh-tx'));
   const d = el.ownerDocument; let z = 0;
   const NW: Anc = { hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1 };
   const put = (e: HTMLElement, w: WS, x: number, y: number, fx: number, fy: number) => {
@@ -927,7 +948,7 @@ export function wshToGroup(el: HTMLElement): HTMLElement | null {
       if (k.k === 'pic') { const src = imgs.shift()?.getAttribute('href'); if (!src) continue; const i = d.createElement('img'); i.src = src; i.style.maxWidth = 'none'; e = i; turn(e, k); }
       else if (k.k === 'grp') { e = d.createElement('span'); e.className = 'obj-group'; e.contentEditable = 'false'; fill(e, k, sx, sy); turn(e, k); }
       else {
-        const one: WS = { ...k, w: r2(k.w * sx), h: r2(k.h * sy) }; delete one.x; delete one.y;
+        const one: WS = { ...k, w: r2(k.w * sx), h: r2(k.h * sy) }; delete one.x; delete one.y; if (one.fill?.kind === 'img') one.fill = { ...one.fill, src: pats.shift()?.getAttribute('href') ?? '' };
         const t = k.tx ? txs.shift() : undefined, tmp = d.createElement('div');
         tmp.innerHTML = shapeHtml({ ws: one, anc: NW, tx: t && k.tx ? [{ html: unspanBlocks(t.innerHTML), box: null, tx: k.tx }] : [] });
         e = tmp.firstElementChild as HTMLElement;

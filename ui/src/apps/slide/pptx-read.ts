@@ -183,7 +183,9 @@ function bgCssOf(c: Ctx, part: string, cSld: Element | null): string | undefined
   const ref = kid(bg, 'bgRef'); return ref ? fillCss(fillOfRef(ref, d)) : undefined;
 }
 /** dấu vân tay để biết hình gốc có bị sửa không (không sửa → ghi lại nguyên XML) */
-export const shapePrint = (sh: Shape) => JSON.stringify([sh.x, sh.y, sh.w, sh.h, sh.rot ?? 0, sh.fill, sh.stroke, sh.text ?? '', sh.rich ? richPrint(sh.rich) : '', !!sh.flipH, !!sh.flipV, sh.src ? sh.src.length : 0]);
+export const shapePrint = (sh: Shape) => JSON.stringify([sh.x, sh.y, sh.w, sh.h, sh.rot ?? 0, sh.fill, sh.stroke, sh.text ?? '', sh.rich ? richPrint(sh.rich) : '', !!sh.flipH, !!sh.flipV, sh.src ? sh.src.length : 0, ...stylePrint(sh)]);
+/** phần kiểu của hình: tô, viền, bóng, dạng hình */
+export const stylePrint = (sh: Shape): string[] => [sh.fillX?.kind === 'img' ? 'img' + sh.fillX.src.length : JSON.stringify(sh.fillX ?? null), JSON.stringify(sh.lineX ?? null), sh.shadow ?? '', (sh.path ? 'custom' : sh.prst ?? '') + '|' + (sh.adj ?? []).map((v) => Math.round(v)).join(','), sh.rich?.anchor ?? ''];
 /** hình (sp), đường nối (cxnSp), ảnh (pic), nhóm (grpSp) → Shape; toBox: khung EMU → px (tuyệt đối hoặc trong nhóm) */
 /** p:pic có a:videoFile / a:audioFile: tệp từ p14:media r:embed (nằm trong gói) hoặc r:link; cắt, mờ dần trong p14:media */
 function mediaOfPic(c: Ctx, part: string, n: Element): Pick<Shape, 'media' | 'lost'> | undefined {
@@ -270,6 +272,16 @@ function readGeomInner(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box,
     ...(r0 ? { textColor: r0.color, textSize: r0.sz, font: r0.font, ...(r0.b ? { bold: true } : {}), ...(r0.i ? { italic: true } : {}) } : {}),
     ...(al ? { textAlign: al === 'ctr' ? 'center' as const : al === 'r' ? 'right' as const : 'left' as const } : {}),
   };
+}
+/** hình vẽ của bảng tính (xdr:sp, cxnSp, grpSp): dùng chung bộ đọc hình của trang chiếu; khung w × h px lấy theo neo ô */
+export function readSheetShape(n: Element, o: { theme: Theme; w: number; h: number; imgs: Map<string, string> }): Shape | null {
+  const def = parseXml('<a:lstStyle xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:lvl1pPr><a:defRPr sz="1100"/></a:lvl1pPr></a:lstStyle>').documentElement;
+  const c: Ctx = { zip: null as unknown as JSZip, theme: o.theme, scale: 1 / 9525, offX: 0, offY: 0, objs: {}, unsupported: new Map(), images: new Map([['d', o.imgs]]), mediaFiles: new Map(), shapeIds: new Map(), charts: new Map(),
+    d: { theme: o.theme, scale: 1 / 9525 }, ts: { title: null, body: null, other: null, def }, masterPhs: [], ptPx: 4 / 3 };
+  const sh = readGeom(c, 'd', n, () => ({ x: 0, y: 0, w: o.w, h: o.h })); if (!sh) return null;
+  const clean = (x: Shape, top = true) => { if (!top) { delete x.kobj; delete x.kpart; delete x.orig; } delete x.cx; delete x.sp; x.kids?.forEach((k) => clean(k, false)); };
+  clean(sh); sh.orig = shapePrint(sh);
+  return sh;
 }
 /** hình trang trí của master/bố cục (không phải chỗ giữ chỗ) */
 function readDeco(c: Ctx, part: string, tree: Element | null, own?: (name: string, sp: Element) => boolean): Shape[] {

@@ -1573,6 +1573,19 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .sh-pic img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
 .sh-pic.on { outline: 2px solid var(--acc); outline-offset: 1px; }
 .sh-pic.keep { border: 1.5px dashed #94a3b8; background: rgba(241, 245, 249, 0.7); display: grid; place-items: center; font-size: 12px; color: #475569; }
+.obj-drag .cells :is(td, th) { pointer-events: none; }
+/* hình vẽ trên trang tính: tay nắm tám hướng, nút xoay, hai đầu đường kẻ */
+.sh-pic.shp.line { pointer-events: none; } .sh-pic.shp.line .ln-hit { pointer-events: stroke; cursor: move; }
+.sh-pic.shp.on { outline: 1.5px solid #2563eb; outline-offset: 0; } .sh-pic.shp.line.on { outline: none; }
+.sh-pic.shp.editing { cursor: text; user-select: text; } .sh-pic.shp .rt { cursor: inherit; } .sh-pic.shp.editing .rt { user-select: text; cursor: text; }
+.shp-h, .shp-end { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-sizing: border-box; background: #fff; border: 1.5px solid #2563eb; pointer-events: auto; z-index: 2; }
+.shp-h:is(.nw, .se) { cursor: nwse-resize; } .shp-h:is(.ne, .sw) { cursor: nesw-resize; } .shp-h:is(.n, .s) { cursor: ns-resize; } .shp-h:is(.e, .w) { cursor: ew-resize; } .shp-end { cursor: crosshair; }
+.shp-rot { position: absolute; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; box-sizing: border-box; background: #fff; border: 1.5px solid #2563eb; cursor: grab; pointer-events: auto; z-index: 2; }
+.shp-rot::after { content: ''; position: absolute; left: 4.5px; top: 12px; height: 13px; border-left: 1.5px solid #2563eb; }
+html:is([data-ff='phone'], [data-ff='tablet']) :is(.shp-h, .shp-end, .shp-rot) { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+html:is([data-ff='phone'], [data-ff='tablet']) .shp-rot::after { left: 5.5px; top: 14px; }
+.shp-shadow { display: inline-block; width: 14px; height: 14px; background: #fff; border: 1px solid #475569; border-radius: 2px; }
+.shp-size { display: flex; gap: 12px; } .shp-size input { width: 90px; }
 .sh-pic .handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #fff; border: 2px solid var(--acc); border-radius: 2px; cursor: nwse-resize; }
 .ink-layer { position: absolute; right: 0; bottom: 0; width: calc(100% - 40px); height: calc(100% - 24px); z-index: 7; pointer-events: none; overflow: visible; }
 .ink-layer.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
@@ -3280,3 +3293,25 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .hf-pic > i:is([data-c="10"], [data-c="01"]) { cursor: nesw-resize; }
 .hf-pic > i::after { content: ''; position: absolute; inset: -9px; }
 :is(.pp-clone, .np-clone, .pp-mode, .po-print) .hf-pic { display: none; }
+.frm-dlg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.frm-dlg > b { grid-column: 1 / -1; font-size: 13px; }
+.frm-dlg > b:empty { display: none; }
+
+/* ngăn Từ đồng nghĩa */
+.pane.right.thes-pane { width: 290px; }
+.thes-pane .th-m { margin: 8px 0 2px; font-size: 12.5px; }
+.thes-pane .th-row { display: flex; align-items: center; border-radius: 6px; min-height: 28px; }
+.thes-pane .th-row:hover, .thes-pane .th-row:focus-within { background: var(--soft); }
+.thes-pane .th-row button { border: 0; background: none; font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 4px 6px; }
+.thes-pane .th-w { flex: 1; min-width: 0; text-align: left; padding-left: 10px !important; }
+.thes-pane .th-a { color: var(--acc) !important; font-weight: 600 !important; }
+.thes-pane .th-a:hover { text-decoration: underline; }
+.thes-pane .th-n { font-size: 12px; margin: 10px 0 0; }
+:is(.ff-phone, .ff-tablet) .thes-pane .th-row { min-height: 42px; }
+html[data-ff='phone'] :is(.sel-h, .sel-bar) { z-index: 29; } /* ngăn trượt ra trên điện thoại che được núm chọn, dòng lệnh nhỏ của chữ nằm dưới nó */
+.thes-pane .pane-h { display: flex; justify-content: space-between; align-items: center; }
+
+/* mô hình 3D: ảnh xoay trực tiếp và nút tròn ở giữa khung chọn */
+.m3-live { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
+.m3-knob { position: absolute; left: 50%; top: 50%; width: min(40px, 45%); aspect-ratio: 1; transform: translate(-50%, -50%); padding: 0; border-radius: 50%; background: rgba(255, 255, 255, .9); border: 1.5px solid var(--acc); color: #111; display: grid; place-items: center; cursor: grab; pointer-events: auto; touch-action: none; }
+.m3-knob:active { cursor: grabbing; }

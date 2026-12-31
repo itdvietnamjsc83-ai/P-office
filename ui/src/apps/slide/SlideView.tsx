@@ -12,7 +12,7 @@ import { cellSource } from './table-xml';
 import { chartSvg } from '../writer/chart';
 import { Link2, MessageSquare } from 'lucide-react';
 import { MediaEl } from './media-ui';
-import { outerBox, resizeBox, scaleKids, unionBox, type Box } from './ops';
+import { mirrored, outerBox, resizeBox, scaleKids, unionBox, type Box } from './ops';
 
 export type Deck = { master: Master; layouts: Layout[]; hf: HF; size?: SlideSize };
 export const sizeOf = (d: Deck) => d.size ?? DEFAULT_SIZE;
@@ -61,7 +61,7 @@ const tint = (hex: string, f: number) => { const m = /^#?([0-9a-f]{6})$/i.exec(h
 const ORIG_ROWS = new WeakMap<Shape, string[][] | null>();
 const origRows = (sh: Shape): string[][] | null => { if (!ORIG_ROWS.has(sh)) { let r: string[][] | null = null; try { r = sh.orig ? (JSON.parse(sh.orig).rows ?? null) : null; } catch { r = null; } ORIG_ROWS.set(sh, r); } return ORIG_ROWS.get(sh)!; };
 /** tô/viền đang dùng: giữ kiểu gốc (chuyển sắc, ảnh, nét đứt…) khi người dùng chưa đổi màu */
-const effFill = (sh: Shape): Fill | undefined => (sh.fillX && fillColor(sh.fillX) === sh.fill ? sh.fillX : !sh.fill || sh.fill === 'transparent' ? undefined : { kind: 'solid', c: sh.fill });
+const effFill = (sh: Shape): Fill | undefined => (sh.fillX && (fillColor(sh.fillX) ?? 'transparent') === (sh.fill || 'transparent') ? sh.fillX : !sh.fill || sh.fill === 'transparent' ? undefined : { kind: 'solid', c: sh.fill });
 const effLine = (sh: Shape): Line | null => (sh.lineX !== undefined && (sh.lineX ? sh.lineX.c : 'transparent') === sh.stroke ? sh.lineX : sh.stroke && sh.stroke !== 'transparent' ? { c: sh.stroke, w: sh.lineX?.w ?? 2 } : null);
 /** hình đọc từ PowerPoint (hình dạng có sẵn, hình tự vẽ, ảnh cắt, đường có mũi tên) */
 const KIND_GEOM: Partial<Record<Shape['kind'], string>> = { rect: 'rect', ellipse: 'ellipse', arrow: 'rightArrow', star: 'star5', triangle: 'triangle', line: 'line' };
@@ -124,7 +124,7 @@ export function ShapeBody({ sh }: { sh: Shape }) {
   const r = shapeRichOf(sh);
   return (
     <>
-      {sh.kids ? sh.kids.map((k) => (
+      {sh.kids ? mirrored(sh).kids!.map((k) => (
         <div key={k.id} className="sl-kid" style={{ left: k.x, top: k.y, width: k.w, height: k.h, transform: k.rot ? `rotate(${k.rot}deg)` : undefined }}><ShapeBody sh={k} /></div>
       )) : isFileGeom(sh) ? <GeomSvg sh={sh} /> : <ShapeSvg sh={sh} />}
       {r && sh.text ? <RichText r={r} /> : sh.text && !sh.kids ? <span className={'sl-shape-text' + (sh.kind === 'text' ? ' free' : '')} style={shapeTextStyle(sh)}>{raw(sh.text)}</span> : null}

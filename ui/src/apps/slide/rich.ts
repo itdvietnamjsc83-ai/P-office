@@ -190,6 +190,11 @@ export function richFromPlain(r: Rich, text: string): Rich {
 }
 
 /** áp định dạng chữ cho mọi đoạn chữ (Kiểu nhanh, Chép định dạng của hình) */
+/** đổi vị trí chữ theo chiều dọc, ghi cả vào thuộc tính khung chữ của tệp */
+export function withAnchor(r: Rich, anchor: Rich['anchor']): Rich {
+  const b = r.bRaw ?? '<a:bodyPr wrap="square" rtlCol="0"/>';
+  return { ...r, anchor, bRaw: /^<[^>]*\sanchor="/.test(b) ? b.replace(/\sanchor="[^"]*"/, ` anchor="${anchor}"`) : b.replace(/^<(?:\w+:)?bodyPr/, (m) => `${m} anchor="${anchor}"`) };
+}
 export function restyleRich(r: Rich, st: { color?: string; sz?: number; b?: boolean; i?: boolean; font?: string }): Rich {
   const f = <T extends Run | Para>(x: T): T => ({ ...x, ...(st.color !== undefined ? { color: st.color } : {}), ...(st.sz !== undefined ? { sz: st.sz } : {}), ...(st.b !== undefined ? { b: st.b || undefined } : {}), ...(st.i !== undefined ? { i: st.i || undefined } : {}), ...(st.font !== undefined ? { font: st.font } : {}) });
   return { ...r, paras: r.paras.map((p) => ({ ...p, runs: p.runs.map(f) })) };

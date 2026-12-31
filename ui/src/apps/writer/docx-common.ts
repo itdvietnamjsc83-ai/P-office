@@ -232,7 +232,7 @@ export function imageSize(bytes: Uint8Array): [number, number] | undefined {
   return undefined;
 }
 export { b64ToBytes, bytesToB64 } from '../../shell/blobs';
-export const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
+export const MIME: Record<string, string> = { glb: 'model/gltf.binary', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
 
 /** Bỏ các khai báo xmlns trong đoạn XML gốc TRÙNG với khai báo ở gốc tài liệu đích (decl); giữ lại các khai báo khác
  * (vd. tiền tố riêng của LibreOffice hoặc tiền tố ns1 do XMLSerializer sinh) để XML vẫn hợp lệ. */

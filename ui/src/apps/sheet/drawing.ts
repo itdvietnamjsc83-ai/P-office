@@ -8,6 +8,11 @@ import type { Pic, Place, SChart, SheetData, Stroke } from './model';
 import type { ChartSpec } from '../writer/chart';
 import { CHART_REL, CHART_URI, chartXml, readChartX, type ChartRefs } from '../ooxml/chart-xml';
 import { CW, RH } from './model';
+import { loadTheme } from '../slide/dml';
+import { readSheetShape, shapePrint } from '../slide/pptx-read';
+import { sheetShapeXml } from '../slide/pptx-write';
+import { scaleKids } from '../slide/ops';
+import { srcData } from '../../shell/blobs';
 import { SLE, slicerFrame, type SlOut } from './slicer-xlsx';
 import { addr, parseAddr } from '../formula';
 
@@ -40,15 +45,22 @@ export const geomOf = (sd: SheetData) => {
 
 const markerOf = (el: Element | null) => ({ col: atn(el, 'col') ?? +(kid(el, 'col')?.textContent ?? 0), colOff: +(kid(el, 'colOff')?.textContent ?? 0), row: atn(el, 'row') ?? +(kid(el, 'row')?.textContent ?? 0), rowOff: +(kid(el, 'rowOff')?.textContent ?? 0) });
 
+/** hình xoay gần 90° hoặc 270°: neo ô của Excel ghi khung đã đổi chỗ rộng, cao quanh tâm hình */
+const turned = (rot?: number) => { const a = (((rot ?? 0) % 180) + 180) % 180; return a >= 45 && a < 135; };
+const swapBox = <T extends Rect4>(p: T): T => ({ ...p, x: p.x + (p.w - p.h) / 2, y: p.y + (p.h - p.w) / 2, w: p.h, h: p.w });
+/** hình đang hiện: khung theo Pic, hình con của nhóm co giãn theo */
+export const shapeOfPic = (p: Pic) => scaleKids({ ...p.shape!, x: 0, y: 0 }, p.w, p.h);
 /** Đọc phần vẽ của một trang tính → ảnh + đối tượng giữ nguyên; kèm danh sách nhãn chưa hỗ trợ */
 /** theme: bảng màu chủ đề (12 màu theo thứ tự lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink) – màu chuỗi biểu đồ không ghi riêng */
-export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData, theme?: string[], mySlicers?: { has(name: string): boolean }): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[]; slicers: (Rect4 & { name: string })[] }> {
+export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData, theme?: string[], mySlicers?: { has(name: string): boolean }, themeXml?: string): Promise<{ pics: Pic[]; charts: SChart[]; unsupported: string[]; slicers: (Rect4 & { name: string })[] }> {
   const slicers: (Rect4 & { name: string })[] = [];
   const pics: Pic[] = []; const charts: SChart[] = []; const unsupported: string[] = [];
   const f = zip.file(drawingPath); if (!f) return { pics, charts, unsupported, slicers };
   const doc = parseXml(await f.async('string')).documentElement;
   const rels = readRels(await zip.file(relsPath(drawingPath))?.async('string'));
   const g = geomOf(sd);
+  const dml = loadTheme(themeXml ? parseXml(themeXml) : null), imgs = new Map<string, string>();
+  for (const r of rels) if (r.type === REL('image')) { const p = joinPath(drawingPath, r.target), e = p.slice(p.lastIndexOf('.') + 1).toLowerCase(), z = zip.file(p); if (z && MIME_EXT[e] && !/emf|wmf|tif/.test(e) && Array.from(doc.getElementsByTagNameNS('*', 'blip')).some((b) => (b.getAttributeNS(R, 'embed') ?? b.getAttribute('r:embed')) === r.id && b.parentElement?.parentElement?.parentElement?.localName !== 'twoCellAnchor')) imgs.set(r.id, `data:${MIME_EXT[e]};base64,${bytesToB64(await zipBytes(z))}`); }
   let n = 0;
   for (const anc of Array.from(doc.children)) {
     const kind = anc.localName; // twoCellAnchor | oneCellAnchor | absoluteAnchor
@@ -84,6 +96,15 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       continue;
     }
     const gf = kid(anc, 'graphicFrame'); const sp = kid(anc, 'sp'); const grp = kid(anc, 'grpSp'); const cxn = kid(anc, 'cxnSp'); const alt = kid(anc, 'AlternateContent') ?? kid(anc, 'contentPart');
+    const one = sp ?? cxn ?? grp;
+    if (one) {
+      const rot = (atn(one.getElementsByTagNameNS('*', 'xfrm')[0], 'rot') ?? 0) / 60000, line = !!cxn || /<(?:\w+:)?prstGeom[^>]*prst="line"/.test(ser(one));
+      let q: Rect4 = { x, y, w: line ? Math.max(0, w) : Math.max(4, w), h: line ? Math.max(0, h) : Math.max(4, h) }; if (kind !== 'absoluteAnchor' && turned(rot)) q = swapBox(q);
+      const rd = (v: number) => Math.round(v * 100) / 100, box = { x: rd(q.x), y: rd(q.y), w: rd(q.w), h: rd(q.h) };
+      let shape = null as ReturnType<typeof readSheetShape>;
+      try { shape = readSheetShape(one, { theme: dml, w: box.w, h: box.h, imgs }); } catch { shape = null; }
+      if (shape) { pics.push({ ...base, ...box, ...hid, name: at(cnv, 'name'), raw: ser(anc), shape }); continue; }
+    }
     let label = 'Đối tượng vẽ';
     if (gf && /chart$/.test(at(kid(kid(gf, 'graphic'), 'graphicData'), 'uri') ?? '')) {
       // biểu đồ Excel → biểu đồ P.Office sửa được; giữ XML gốc để ghi lại nguyên vẹn khi không sửa
@@ -147,7 +168,7 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   const editAs = (p?: Place) => (p === 'two' ? '' : ` editAs="${p === 'abs' ? 'absolute' : 'oneCell'}"`);
   const picXml = (p: { x: number; y: number; w: number; h: number; name?: string; hidden?: boolean; place?: Place }, rid: string) => `<xdr:twoCellAnchor${editAs(p.place)}>${anchorXml(p)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${++id}" name="${esc(p.name ?? 'Ảnh ' + id)}"${p.hidden ? ' hidden="1"' : ''}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(p.x * EMU_PX)}" y="${Math.round(p.y * EMU_PX)}"/><a:ext cx="${Math.round(p.w * EMU_PX)}" cy="${Math.round(p.h * EMU_PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   const addMedia = (src: string) => {
-    const m = src.match(/^data:(image\/[a-z+.-]+);base64,(.*)$/s); if (!m) return null;
+    const m = src.match(/^data:(image\/[a-z+.-]+);base64,(.*)$/s) ?? (() => { const d = srcData(src); return d ? ['', d.mime, bytesToB64(d.bytes)] : null; })(); if (!m) return null;
     const ext = m[1] === 'image/jpeg' ? 'jpeg' : m[1] === 'image/gif' ? 'gif' : m[1] === 'image/svg+xml' ? 'svg' : m[1] === 'image/webp' ? 'webp' : 'png';
     const path = nextMedia(ext); media.push({ path, data: b64ToBytes(m[2]) });
     const rid = nextRel(); rels.push({ id: rid, type: REL('image'), target: '../media/' + path.slice(path.lastIndexOf('/') + 1) });
@@ -169,6 +190,14 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
     return `<${tag}${a}${o.hidden ? ' hidden="1"' : ''}${sl}>`;
   });
   for (const p of sd.pics ?? []) {
+    if (p.shape) {
+      // hình vẽ: chưa sửa kiểu, chữ, cỡ thì giữ nguyên XML gốc; đã sửa thì chỉ vá phần đó; hình mới thì ghi đủ
+      const sh = shapeOfPic(p), box = turned(sh.rot) ? swapBox(p) : p, name = p.name ?? sh.name ?? `Hình ${id + 1}`;
+      if (p.raw && sh.orig === shapePrint(sh)) { parts.push(rawProps(rawWithAnchor(p.raw, box), { hidden: p.hidden, name: p.name })); continue; }
+      const el = p.raw ? Array.from(parseXml(p.raw).documentElement.children).find((k) => ['sp', 'cxnSp', 'grpSp'].includes(k.localName)) : undefined;
+      const x = sheetShapeXml(sh, { name, raw: el ? ser(el) : undefined, rels, nextId: () => ++id, nextRel, addImg: (src) => addMedia(src) ?? undefined });
+      if (x) { parts.push(rawProps(`<xdr:twoCellAnchor${editAs(p.place)}>${anchorXml(box)}${x}<xdr:clientData/></xdr:twoCellAnchor>`, { hidden: p.hidden, name })); continue; }
+    }
     if (p.raw) { parts.push(rawProps(rawWithAnchor(p.raw, p), { hidden: p.hidden, name: p.name })); continue; }
     if (!p.src) continue;
     const rid = p.rid && origRels.some((r) => r.id === p.rid) ? p.rid : addMedia(p.src);

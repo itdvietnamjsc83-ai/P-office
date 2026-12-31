@@ -28,6 +28,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Lưu, mở lại giữ nguyên từng đường');
   const all = async () => { const r = []; for (let i = 0; i < 9; i++) for (const s of ['Right', 'Bottom']) r.push((await side(i, s)).replace(/^(none|hidden).*/, '-')); return r.join('/'); };
   const b = await all(), f = join(out, 'table-line.docx'); await W.saveDocx(page, f); await W.openDocx(page, baseURL, f, /cuoi/); expect.equal(await all(), b); await page.screenshot({ path: join(out, 'tl-3.png') });
+  step('Ảnh nằm đè lên đường kẻ: bấm là chọn ảnh, không chọn đường');
+  await page.evaluate(() => { const c = document.querySelectorAll('.doc-host:not([hidden]) .body-ed td')[4]; c.querySelector('p').innerHTML = '<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2260%22/%3E" style="width:80px;height:60px;position:relative;top:30px">'; });
+  { const b = await page.locator(`${H} .body-ed td img`).boundingBox(), c = await box(4); await page.mouse.click(b.x + 40, c.y + c.height); await page.waitForTimeout(150); expect.equal(await hl(), 0); await page.mouse.click(b.x + 40, c.y + c.height, { button: 'right' }); await page.waitForSelector('.pop-menu'); expect.equal(await M.head(), 'Ảnh'); await M.close(); await page.evaluate(() => document.querySelector('.doc-host:not([hidden]) .body-ed td img').remove()); await page.locator(`${H} .body-ed td`).nth(8).click(); }
   step('Kéo đường dọc vẫn đổi độ rộng cột');
   const q = await box(0), w1 = q.width; await page.mouse.move(q.x + q.width, q.y + q.height / 2); await page.waitForTimeout(80); await page.mouse.down(); await page.mouse.move(q.x + q.width + 40, q.y + q.height / 2, { steps: 5 }); await page.mouse.up(); await W.settle(page); expect.ok((await box(0)).width > w1 + 20, 'cột rộng ra'); void w0;
   expect.equal(errs.join('; '), '');

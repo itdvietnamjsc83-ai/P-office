@@ -797,7 +797,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (drEl) {
       const drid = drEl.getAttributeNS(R_NS, 'id') ?? at(drEl, 'r:id') ?? '';
       const drRel = sRels[drid];
-      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined, slPkg?.mine.get(path)); dr.slicers.forEach(({ name, ...pos }) => (sd.slicers ??= []).push({ ...slPkg!.mine.get(path)!.get(name)!, ...pos })); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
+      if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined, slPkg?.mine.get(path), themeXmlText); dr.slicers.forEach(({ name, ...pos }) => (sd.slicers ??= []).push({ ...slPkg!.mine.get(path)!.get(name)!, ...pos })); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
     // ảnh trong đầu, chân trang (legacyDrawingHF → VML → ảnh trong xl/media)
     { const le = kid(ws, 'legacyDrawingHF'), rel = le ? sRels[le.getAttributeNS(R_NS, 'id') ?? at(le, 'r:id') ?? ''] : undefined, vp = rel ? joinPath(path, rel.target) : '', vf = vp ? zip.file(vp) : null;

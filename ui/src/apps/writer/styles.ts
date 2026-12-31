@@ -2,6 +2,7 @@
    dựa trên kiểu khác. Loại kiểu: đoạn văn, ký tự, liên kết. Mỗi kiểu gồm phông chữ, hiệu ứng chữ, bố cục đoạn (căn lề, thụt lề,
    thụt dòng đầu/treo, giãn cách, khoảng cách dòng, tab), viền và tô nền, đánh số/dấu đầu dòng, ngôn ngữ, phím tắt, tự động cập nhật.
    Kiểu đoạn gắn vào đoạn bằng data-ps="<id>", kiểu ký tự bằng span[data-cs="<id>"] (trùng styleId khi đọc/ghi DOCX). */
+import { frameDecl, type StyleFrame } from './frame';
 import { bgOf } from './shade-cut';
 import { clearNumMark } from './num-mark';
 import { borderOut } from './pborder';
@@ -38,6 +39,8 @@ export type NumLv = { fmt: string; start: number; text?: string; sym?: string; l
 export type StylePara = {
   align?: string; left?: number; right?: number; first?: number; before?: number; after?: number; ls?: number; exact?: number; keepNext?: boolean; tabs?: TabStop[];
   border?: StyleBorder | null; shade?: string | null; num?: StyleNum | null;
+  /** khung chứa đoạn (null = bỏ khung của kiểu gốc) */
+  frame?: StyleFrame | null;
   /** cấp đề mục 1–9 (vào mục lục, ngăn Dẫn hướng, đánh số đề mục); 0 = văn bản thường */
   outline?: number;
 };
@@ -147,6 +150,7 @@ export const paraDecl = (p: StylePara): string[] => {
     if (sides.includes('right')) d.push('padding-right:4pt');
   }
   if (p.shade === null) d.push('background-color:transparent'); else if (p.shade) d.push(`background-color:${p.shade}`);
+  if (p.frame) d.push(...frameDecl(p.frame, p, !!box));
   return d;
 };
 const LV_FMT = ['decimal', 'lower-alpha', 'lower-roman'];
@@ -211,6 +215,12 @@ export function styleMarker(id: string, all: StyleDef[]): string {
   return n ? numSample(n) : '';
 }
 const R = ':root .ed.ed';
+/** Các kiểu đoạn có khung: bộ chọn phần tử và khung */
+export function frameStyles(user: StyleDef[]): { sel: string; f: StyleFrame }[] {
+  if (!user.some((s) => s.para.frame)) return [];
+  const all = allStyles(user);
+  return all.flatMap((s) => { const f = kindOf(s) === 'char' ? null : effective(s.id, all)?.para.frame; return f ? [{ sel: s.builtin ? SEL[s.id] : `[data-ps="${s.id.replace(/["\\]/g, '')}"]`, f }] : []; });
+}
 /** CSS của các kiểu: kiểu dựng sẵn đã sửa theo thẻ; kiểu đoạn người dùng theo data-ps; kiểu ký tự theo data-cs */
 export function styleCss(user: StyleDef[]): string {
   const all = allStyles(user);
@@ -269,6 +279,8 @@ export function styleCss(user: StyleDef[]): string {
     if (d.length) out.push(`${R} [data-ps="${sid}"]{${d.join(';')}}`);
     numRule(`[data-ps="${sid}"]`, s.id, e.para, true);
   }
+  // các đoạn liền nhau cùng kiểu có khung là một khung: xếp chồng, đoạn sau không lùi xuống lần nữa
+  for (const { sel, f } of frameStyles(user)) out.push(`${R} ${sel}+${sel}{${f.wrap ? 'clear:both;' : ''}margin-top:0;min-height:0}`);
   if (counters.length) out.unshift(`body,.po-print-doc{counter-reset:${counters.join(' ')}}`);
   return out.join('\n');
 }
@@ -505,7 +517,7 @@ export function defFromBlock(b: HTMLElement, all: StyleDef[]): StyleDef {
 }
 const KEY_CSS: Record<string, string[]> = {
   align: ['text-align'], left: ['margin-left', '--hang', '--hgap'], right: ['margin-right'], first: ['text-indent', 'padding-left', '--hang', '--hgap'],  before: ['margin-top'], after: ['margin-bottom'], ls: ['line-height'], exact: ['line-height'],
-  outline: [],
+  outline: [], frame: [],
   border: ['border-top', 'border-right', 'border-bottom', 'border-left', 'padding-top', 'padding-bottom', 'padding-right', 'padding-left'], shade: ['background-color'], num: [],
   family: ['font-family'], size: ['font-size'], bold: ['font-weight'], italic: ['font-style'], underline: ['text-decoration', 'text-decoration-line'], strike: ['text-decoration', 'text-decoration-line'],
   color: ['color'], caps: ['text-transform'], smallCaps: ['font-variant-caps', 'font-variant'], shadow: ['text-shadow'], spacing: ['letter-spacing'],
@@ -619,6 +631,7 @@ export function describeStyle(s: StyleDef, all: StyleDef[]): string {
   if (p.border) out.push(`Viền ${{ box: 'khung', top: 'trên', bottom: 'dưới', topbottom: 'trên và dưới', left: 'trái' }[p.border.sides]}`);
   if (p.shade) out.push(`Tô nền ${p.shade}`);
   if (p.num) out.push(p.num.kind === 'bullet' ? `Dấu đầu dòng ${p.num.sym ?? '•'}` : `Đánh số ${numSample(p.num)}`);
+  if (p.frame) out.push(`Khung ${p.frame.w ? n(p.frame.w) + ' cm' : 'tự động'}${p.frame.wrap ? ', chữ chạy quanh' : ''}`);
   if (p.outline) out.push(`Cấp đề mục ${p.outline}`);
   if (s.lang) out.push(s.lang === 'none' ? 'Không soát chính tả' : `Ngôn ngữ ${s.lang === 'vi-VN' ? 'Tiếng Việt' : 'Tiếng Anh'}`);
   const meta: string[] = [];
