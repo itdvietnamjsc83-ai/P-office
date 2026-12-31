@@ -785,6 +785,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** cách viết tên trong công thức ở trang hiện hành: tên riêng của trang khác phải kèm tên trang */
   const defUse = (k: string) => { const i = k.lastIndexOf('!'); return i < 0 ? k : k.slice(0, i) === book[active]?.name ? k.slice(i + 1) : `${qName(k.slice(0, i))}!${k.slice(i + 1)}`; };
   const cellValue = (i: number, a: string) => { try { const v = getValue(bookApi, i, a); return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined; } catch (e) { return { err: (e as Error).message }; } };
+  /** Lưu theo lệnh của người dùng: ô (hoặc đầu/chân trang) đang gõ dở được nhận trước rồi mới ghi, như Excel; công thức sai thì báo và chưa lưu */
+  const flushRef = useRef<() => boolean>(() => true);
+  const doSaveRef = useRef<(f?: boolean) => Promise<void>>(async () => undefined);
+  const userSave = (forceDialog = false) => { let ok = true; flushSync(() => { ok = flushRef.current(); }); return ok ? doSaveRef.current(forceDialog) : Promise.resolve(); };
   const doSave = async (forceDialog = false) => {
     try {
       const bytes = await dprops.apply(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })));
@@ -3445,6 +3449,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (k.k === 'esc') { setEditing(null); setPoint(null); } else finishRef.current();
     window.dispatchEvent(new CustomEvent('po-show-doc', { detail: docId })); if (!document.hasFocus()) focusWindow();
   };
+  doSaveRef.current = doSave;
+  flushRef.current = () => { if (hfEdit) commitHf(); return !editing || finishEdit(0, 0); };
+  useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent<number[]>).detail.includes(docId ?? -1)) flushSync(() => { flushRef.current(); }); }; window.addEventListener('po-commit-typing', f); return () => window.removeEventListener('po-commit-typing', f); }, [docId]);
   const finishRef = useRef(() => { /* gán ở dưới */ }); finishRef.current = () => { finishEdit(1, 0); };
   const remoteAt = useRef<Point | null>(null);
   useEffect(() => {
@@ -6484,8 +6491,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         tabs={sheet.protected ? protectTabs(tabs) : tabs}
         rightPane={pvPane ?? commentsPane ?? selectionPane}
         onOpen={doOpen}
-        onSave={() => void doSave(false)}
-        onSaveAs={() => void doSave(true)}
+        onSave={() => void userSave(false)}
+        onSaveAs={() => void userSave(true)}
         share={{ ext: 'xlsx', bytes: async () => fprot.seal(await dprops.apply(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })))) }}
         exports={[{ label: 'Xuất CSV', hint: 'Ghi giá trị đang hiển thị của trang tính hiện tại ra tệp CSV (UTF-8, dấu phẩy). Công thức và định dạng không được ghi.', run: () => void exportCsv() }]}
         onNew={newDoc}

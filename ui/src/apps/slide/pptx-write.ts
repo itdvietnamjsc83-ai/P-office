@@ -84,6 +84,12 @@ function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w'
   if (textCh) {
     const x = txBody();
     if (x) { const nb = richEl(doc, x); const old = kid(root, 'txBody'); if (old) root.replaceChild(nb, old); else root.insertBefore(nb, kid(root, 'extLst')); }
+    else {
+      // chữ đã xóa hoặc cắt hết: giữ khung chữ, một đoạn rỗng (trước đây giữ nguyên XML gốc nên chữ cũ còn trong tệp)
+      const old = kid(root, 'txBody'), ps = old ? Array.from(old.children).filter((c) => c.localName === 'p') : [];
+      ps.slice(1).forEach((p) => p.remove());
+      if (ps[0]) Array.from(ps[0].children).forEach((c) => { if (c.localName !== 'pPr') c.remove(); });
+    }
   }
   if (hidCh) { const nv = first(root, 'cNvPr'); if (sh.hidden) nv?.setAttribute('hidden', '1'); else nv?.removeAttribute('hidden'); }
   return new XMLSerializer().serializeToString(root);

@@ -198,6 +198,8 @@ export default function App() {
   /** Hỏi trước khi đóng các tệp chưa lưu (như Word): Lưu / Không lưu / Hủy. Trả về true nếu được phép đóng. */
   const confirmClose = async (ids: number[]) => {
     const dirty: OpenDoc[] = [];
+    // chữ, ô đang gõ dở phải được tính là thay đổi: báo từng tài liệu nhận vào rồi mới xét
+    window.dispatchEvent(new CustomEvent('po-commit-typing', { detail: ids })); await new Promise((r) => setTimeout(r, 30));
     // cửa sổ khác còn mở cùng tài liệu này (Xem › Cửa sổ mới) thì phần chưa lưu vẫn còn ở đó, không hỏi
     for (const d of docsRef.current.filter((d) => ids.includes(d.id) && d.dirty)) if (!(await twinHolds(d.id))) dirty.push(d);
     if (!dirty.length) return true;
@@ -232,8 +234,7 @@ export default function App() {
     window.addEventListener('beforeunload', bu); return () => window.removeEventListener('beforeunload', bu);
   }, [docs]);
   const closeDoc = async (id: number) => {
-    const d = docs.find((x) => x.id === id);
-    if (d?.dirty && !(await confirmClose([id]))) return;
+    if (!(await confirmClose([id]))) return;
     setDocs((x) => {
       const i = x.findIndex((d) => d.id === id);
       const rest = x.filter((d) => d.id !== id);
@@ -246,6 +247,7 @@ export default function App() {
   /** Ghi nội dung hiện tại của một tab (kể cả thay đổi chưa lưu) để cửa sổ khác nhận; trả về mã, null khi không ghi được (đã báo) */
   const packDoc = async (d: OpenDoc): Promise<string | null> => {
     const live = liveDoc(d.id); let token: string | null = null;
+    window.dispatchEvent(new CustomEvent('po-commit-typing', { detail: [d.id] })); await new Promise((r) => setTimeout(r, 30));
     try { if (live) token = await putHandoff({ app: d.app, name: d.name, bytes: await live.getBytes(), path: live.path ?? d.file?.path, dirty: !!d.dirty }); }
     catch (e) { notify(`Không chuyển được nội dung “${d.name}” sang cửa sổ khác: ${String(e)}`); return null; }
     if (!token) notify('Không chuyển được tài liệu sang cửa sổ khác (bộ nhớ tạm của trình duyệt bị chặn).');

@@ -204,6 +204,9 @@ export const installTouchSelect = shared(() => {
     const sel = window.getSelection() as Sel2 | null;
     if (!r || !sel || !ed.contains(r.startContainer)) return false;
     if (document.activeElement !== ed) (ed as HTMLElement).focus({ preventScroll: true });
+    // trường (ngày, số trang…) là khối không gõ vào được: đúp chọn cả trường, chạm ba chọn cả đoạn, như bấm chuột
+    const fd = document.elementFromPoint(x, y)?.closest('.fld:not(.cite)'), pr = fd?.closest('p, h1, h2, h3, h4, h5, h6, li, td, th');
+    if (fd && ed.contains(fd)) { const q = document.createRange(); if (unit === 'para' && pr) q.selectNodeContents(pr); else q.selectNode(fd); sel.removeAllRanges(); sel.addRange(q); document.dispatchEvent(new Event('selectionchange')); return true; }
     sel.removeAllRanges(); sel.addRange(r);
     const m = sel.modify?.bind(sel);
     if (!m) return true;
