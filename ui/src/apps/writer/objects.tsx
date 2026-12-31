@@ -268,15 +268,17 @@ export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'a
 export type AlignRel = 'sel' | 'margin' | 'page';
 export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b' | 'dh' | 'dv', rel: AlignRel, g: Geo) {
   if (!els.length) return;
-  if (els.length === 1 && els[0].tagName === 'IMG' && !isFloating(els[0]) && wraps(wrapOf(els[0])) && how !== 'dh' && how !== 'dv') {
+  if (els.length === 1 && (els[0].tagName === 'IMG' || els[0].classList.contains('wsh')) && !isFloating(els[0]) && wraps(wrapOf(els[0])) && how !== 'dh' && how !== 'dv') {
     const e = els[0], b = boxOf(e, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(e).clientWidth);
     if (how === 'l' || how === 'c' || how === 'r') placeWrapped(e, how, g);
     else placeWrapped(e, wrapOf(e) === 'topBottom' ? 'c' : e.dataset.side === 'right' ? 'r' : 'l', g, a.y + (how === 't' ? 0 : how === 'm' ? (a.H - b.h) / 2 : a.H - b.h));
     return;
   }
-  els.forEach((e) => ensureFloating(e, g.zoom));
+  // hình xoay: hộp thấy được khác hộp left/top của hình – đặt chỗ theo hộp thấy được, chuyển sang nổi không được làm hình nhảy (KB-007 sổ kịch bản)
+  const b0 = els.map((e) => boxOf(e, g.zoom));
+  els.forEach((e, i) => { ensureFloating(e, g.zoom); const q = boxOf(e, g.zoom), dx = b0[i].x - q.x, dy = b0[i].y - q.y; if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) { e.style.left = (parseFloat(e.style.left) || 0) + dx + 'px'; e.style.top = (parseFloat(e.style.top) || 0) + dy + 'px'; } });
   const ed = edOf(els[0]);
-  const bx = els.map((e) => ({ e, ...boxOf(e, g.zoom) }));
+  const bx = els.map((e) => { const q = boxOf(e, g.zoom); return { e, ...q, ox: q.x - (parseFloat(e.style.left) || 0), oy: q.y - (parseFloat(e.style.top) || 0) }; });
   const a = areaOf(g, pageAt(g, bx[0].y), ed.clientWidth);
   let ref: { x: number; y: number; w: number; h: number };
   if (rel === 'sel' && els.length > 1) {
@@ -291,16 +293,16 @@ export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b'
     const span = hz ? ref.w : ref.h;
     const gap = s.length > 1 ? (span - total) / (s.length - 1) : 0;
     let pos = hz ? ref.x : ref.y;
-    s.forEach((b) => { if (hz) b.e.style.left = pos + 'px'; else b.e.style.top = pos + 'px'; pos += (hz ? b.w : b.h) + gap; });
+    s.forEach((b) => { if (hz) b.e.style.left = pos - b.ox + 'px'; else b.e.style.top = pos - b.oy + 'px'; pos += (hz ? b.w : b.h) + gap; });
     return;
   }
   bx.forEach((b) => {
-    if (how === 'l') b.e.style.left = ref.x + 'px';
-    if (how === 'c') b.e.style.left = ref.x + (ref.w - b.w) / 2 + 'px';
-    if (how === 'r') b.e.style.left = ref.x + ref.w - b.w + 'px';
-    if (how === 't') b.e.style.top = ref.y + 'px';
-    if (how === 'm') b.e.style.top = ref.y + (ref.h - b.h) / 2 + 'px';
-    if (how === 'b') b.e.style.top = ref.y + ref.h - b.h + 'px';
+    if (how === 'l') b.e.style.left = ref.x - b.ox + 'px';
+    if (how === 'c') b.e.style.left = ref.x + (ref.w - b.w) / 2 - b.ox + 'px';
+    if (how === 'r') b.e.style.left = ref.x + ref.w - b.w - b.ox + 'px';
+    if (how === 't') b.e.style.top = ref.y - b.oy + 'px';
+    if (how === 'm') b.e.style.top = ref.y + (ref.h - b.h) / 2 - b.oy + 'px';
+    if (how === 'b') b.e.style.top = ref.y + ref.h - b.h - b.oy + 'px';
   });
 }
 
@@ -405,7 +407,7 @@ export function setSize(el: HTMLElement, w: number, h: number) {
 }
 
 /** Khung chọn, tay cầm đổi cỡ, tay cầm xoay; kéo để di chuyển đối tượng nổi. */
-export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void }) {
+export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void; /** bấm viền hình đang sửa chữ: thôi sửa chữ, chọn cả hình */ onWhole?: (el: HTMLElement) => void }) {
   const [boxes, setBoxes] = useState<{ el: HTMLElement; x: number; y: number; w: number; h: number; r: number }[]>([]);
   const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; mx: number; my: number; raf?: number }>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; w: number; h: number; caret: { x: number; y: number; h: number } | null } | null>(null);
@@ -489,6 +491,7 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
   const start = (kind: 'move' | 'size' | 'rot', e: React.MouseEvent, target: HTMLElement) => {
     if (e.button !== 0) return; // chuột phải: menu của đối tượng
     e.preventDefault(); e.stopPropagation();
+    if (kind === 'move' && document.activeElement?.closest('.wsh-tx') && target.contains(document.activeElement)) p.onWhole?.(target);
     const els = kind === 'move' ? p.sel.filter((x) => x.isConnected) : [target];
     const flow = kind === 'move' && !isFloating(target);
     if (kind === 'move' && !flow && !els.every(isFloating)) return;

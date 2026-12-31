@@ -6037,13 +6037,17 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const ae = document.activeElement as HTMLElement | null;
     if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae) && !hfIdle.current(ae)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
     const sc = scrollEl, top = sc?.scrollTop ?? 0, left = sc?.scrollLeft ?? 0;
+    // đang chọn hình: Hoàn tác xong vẫn chọn đúng hình đó (theo thứ tự trong tài liệu), trang không trôi về chỗ con trỏ neo hình (KB-008 sổ kịch bản)
+    const objList = () => Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('.wsh, img, .obj-group') ?? []).filter((x) => !x.parentElement?.closest('.wsh, .obj-group')), keepObj = selObjs.map((o) => objList().indexOf(o)).filter((i) => i >= 0);
     if (!h || !(redo ? h.redo() : h.undo())) return; // như Word: hết bước thì nút mờ, phím không làm gì
+    const again = () => { const l = objList(); return keepObj.map((i) => l[i]).filter(Boolean); };
     // chỗ vừa hoàn tác đang thấy thì trang đứng yên; ở ngoài khung nhìn thì đưa vào giữa khung
-    const nt = viewNote.current, stay = () => { if (!sc) return; if (nt.on && bodyRef.current) nt.restore(sc, bodyRef.current); else sc.scrollTop = top; sc.scrollLeft = left; showSelection(sc); };
+    const nt = viewNote.current, stay = () => { if (!sc) return; if (nt.on && bodyRef.current) nt.restore(sc, bodyRef.current); else sc.scrollTop = top; sc.scrollLeft = left;
+      const os = keepObj.length ? again() : []; if (!os.length) { showSelection(sc); return; } const v = sc.getBoundingClientRect(), b = os[0].getBoundingClientRect(); if (b.bottom < v.top || b.top > v.bottom) sc.scrollTop += (b.top + b.bottom) / 2 - (v.top + v.bottom) / 2; };
     stay();
-    setSelObjs([]);
+    setSelObjs(keepObj.length ? again() : []);
     bumpChange();
-    nextLayout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); stay(); });
+    nextLayout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); stay(); if (keepObj.length) setSelObjs(again()); });
   };
   const undoRedoRef = useRef(undoRedo); undoRedoRef.current = undoRedo;
   const docScroll = useRef(scrollEl); docScroll.current = scrollEl;
@@ -8349,7 +8353,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               setSelObjs((cur) => (e.button === 2 && cur.includes(o) ? cur : add ? (cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o]) : [o]));
               if (!selObjs.length) setRequestTab({ id: 'objfmt', n: Date.now() });
               // chọn CẢ hình: ảnh, đường kẻ, sơ đồ, nhóm hình (bấm lần đầu). Chữ trong sơ đồ, nhóm thì bấm lần nữa mới đặt con trỏ, như Word
-              const tx = t.closest('.wsh-tx'), whole = !tx || (!selObjs.includes(o) && !isTextBox(o));
+              const tx = t.closest('.wsh-tx'), ob = o.getBoundingClientRect(), rim = Math.min(e.clientX - ob.left, ob.right - e.clientX, e.clientY - ob.top, ob.bottom - e.clientY) <= 4; // bấm sát viền: chọn cả hình như Word, kể cả khi đang sửa chữ trong hình
+              const whole = !tx || rim || (!selObjs.includes(o) && !isTextBox(o));
               if (e.button === 0 && !add && whole && o.classList.contains('wsh')) { e.preventDefault(); bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }
             } else if (selObjs.length) setSelObjs([]);
           }}
@@ -8357,7 +8362,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {ruler}
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
-          {selObjs.length > 0 && !cropEl && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} />}
+          {selObjs.length > 0 && !cropEl && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} onWhole={(o) => { bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onLine={(x, y) => { const l = tlineAt(x, y, 6); if (l) pickTline(l); }} onChange={() => { afterChange(); revealRef.current = false; }} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={() => { viewNote.current.clear(); afterChange(); /* bảng nằm đúng chỗ vừa vẽ, trang không trượt theo đoạn phía dưới */ }} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
