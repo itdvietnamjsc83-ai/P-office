@@ -32,7 +32,8 @@ import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
-import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { accentsOf, colorIn, loadTheme, type DCtx } from '../slide/dml';
+import { fxDecl, readFx } from '../slide/text-fx';
 import { M3_NS, M3_REL } from './model3d-xml';
 import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../shell/blobs';
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
@@ -213,6 +214,8 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   // co cặp chữ: giữ ngưỡng w:kern (nửa pt), bật hay tắt xét ở kernOn khi đã biết cỡ chữ cuối cùng
   const kn = kid(rPr, 'kern'); if (kn) css['-kn'] = String(atn(kn, 'val') ?? 0);
   const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
+  // hiệu ứng chữ (w14): viền chữ, chuyển sắc, bóng, phản chiếu
+  if (c.dc && ['textOutline', 'textFill', 'shadow', 'reflection'].some((t) => kid(rPr, t)?.namespaceURI?.includes('/word/2010/'))) { const fx = readFx(rPr, css.color || '#000000', (e) => colorIn(e, c.dc!), true); css['-fx'] = fx ? fxDecl(fx) : ''; }
 }
 /** Word co cặp chữ (kerning) khi w:kern > 0 và cỡ chữ ≥ ngưỡng đó. Mặc định của tài liệu nằm ở biến --kern (styles.css), kiểu và khúc chữ khác
     mặc định ghi font-kerning riêng. Word mới ghi sẵn w:kern = 2 ở w:docDefaults: bỏ qua thì dòng căn đều sát ngưỡng xuống dòng khác Word */
@@ -249,7 +252,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   delete m['text-decoration-u']; delete m['text-decoration-s'];
   const ulv = css['text-decoration-u'] === 'underline' ? css['-ulv'] ?? '' : '';
   const cls = [css['-hid'] ? 'hid' : '', ulv === 'words' ? 'ulw' : ''].filter(Boolean);
-  delete m['-ulv']; delete m['-hid']; delete m['-ac'];
+  delete m['-ulv']; delete m['-hid']; delete m['-ac']; delete m['-fx'];
   if (dec.length) m['text-decoration'] = dec.join(' ');
   // kiểu gạch chân của Word (w:u w:val): đôi, chấm, nét đứt, gợn sóng, đậm
   const UL_STYLE: Record<string, string> = { double: 'double', dotted: 'dotted', dottedHeavy: 'dotted', dash: 'dashed', dashedHeavy: 'dashed', dashLong: 'dashed', dashLongHeavy: 'dashed', dotDash: 'dashed', dotDotDash: 'dashed', wave: 'wavy', wavyHeavy: 'wavy', wavyDouble: 'wavy' };
@@ -265,7 +268,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   if (m['text-decoration'] === 'underline' && !ulStyled) { open += '<u>'; close = '</u>' + close; delete m['text-decoration']; }
   if (m['text-decoration'] === 'line-through') { open += '<s>'; close = '</s>' + close; delete m['text-decoration']; }
   if (m['font-size']) m['font-size'] = m['font-size'];
-  const s = styleCss(m);
+  const s = [styleCss(m), css['-fx']].filter(Boolean).join(';');
   if (s || cls.length) { open += `<span${cls.length ? ` class="${cls.join(' ')}"` : ''}${s ? ` style="${escHtml(s)}"` : ''}>`; close = '</span>' + close; }
   if (vAlign) { open += `<${vAlign}>`; close = `</${vAlign}>` + close; }
   return { open, close };

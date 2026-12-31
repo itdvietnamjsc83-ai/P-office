@@ -1,11 +1,13 @@
 /* Thẻ "Định dạng hình" và bảng lệnh chuột phải của hình vẽ, dùng chung cho Writer, Sheet, Slide.
    Mỗi phần mềm đưa vào một ShapeHost: trạng thái của hình đang chọn và các hàm sửa. */
-import { AlignCenterHorizontal, AlignHorizontalJustifyStart, Anchor, Baseline, BringToFront, Copy, Droplet, Frame, Group, Image as ImageIcon, Layers, MoveRight, PaintBucket, Palette, PenLine, RemoveFormatting, RotateCw, Scaling, Scissors, SendToBack, Shapes, Square, SquareStack, Repeat2, TextCursor, Trash2, Type, type LucideIcon } from 'lucide-react';
+import { AlignCenterHorizontal, AlignHorizontalJustifyStart, Anchor, Baseline, BringToFront, Copy, Droplet, Frame, Group, Image as ImageIcon, Layers, MoveRight, PaintBucket, Palette, PenLine, RemoveFormatting, RotateCw, Scaling, Scissors, SendToBack, Shapes, Square, SquareStack, Repeat2, TextCursor, Trash2, Type, Workflow, type LucideIcon } from 'lucide-react';
 import { colorItems } from './colors';
 import type { MenuItem } from './Menu';
 import { big, sm, stack, type Tab } from './types';
 import type { Fill, Line } from '../apps/slide/dml';
-import { SHAPE_LIB, shapeThumb, type LibShape } from '../apps/slide/shape-lib';
+import { TEXT_BOX } from '../apps/slide/new-shape';
+import { fxStyle, wordArts } from '../apps/slide/text-fx';
+import { SHAPE_LIB, recentShapes, shapeThumb, type LibShape } from '../apps/slide/shape-lib';
 import { DASHES, SHADOWS, baseColor, fillAlpha, fillNow, fillWith, gradPresets, gradWith, lineNow, lineWith, patchFill, patchLine, patchPrst, shadowOfPreset, transparency } from '../apps/slide/shape-style';
 import { gradImage } from '../apps/sheet/gradient';
 import { useState } from 'react';
@@ -19,7 +21,7 @@ export interface ShapeHost {
   line: boolean; group: boolean;
   fill?: Fill; ln: Line | null; shadow?: string; prst?: string;
   text: { has: boolean; va?: 't' | 'ctr' | 'b'; ha?: string; color?: string };
-  many: boolean; /** đang chọn cả nhóm hình */ grp?: boolean; /** nơi chưa chép được nhiều đối tượng một lần */ noClip?: boolean; theme?: string[];
+  many: boolean; /** nhóm hình là sơ đồ SmartArt: mở hộp sửa sơ đồ */ smart?: () => void; /** đang chọn cả nhóm hình */ grp?: boolean; /** nơi chưa chép được nhiều đối tượng một lần */ noClip?: boolean; theme?: string[];
   setFill(f: (cur: Fill | undefined) => Fill): void; setLine(p: Partial<Line> | null): void; setShadow(s: string | undefined): void; setPrst(it: LibShape): void;
   editText(): void; dropText(): void; textColor(c: string): void; textV(v: 't' | 'ctr' | 'b'): void; textH(a: 'left' | 'center' | 'right' | 'justify'): void;
   insert(it: LibShape): void; textBox(): void;
@@ -33,10 +35,17 @@ export interface ShapeHost {
 const I = (X: LucideIcon) => <X size={16} strokeWidth={1.5} />;
 
 /** bảng Hình khối (chèn mới hoặc đổi hình) */
-export const shapeGallery = (go: (it: LibShape) => void, noLine = false, cur?: string): MenuItem[] => SHAPE_LIB.flatMap((g) => {
-  const l = noLine ? g.items.filter((it) => it.kind !== 'line') : g.items;
+export const shapeGallery = (go: (it: LibShape) => void, noLine = false, cur?: string): MenuItem[] => [...(noLine ? [] : [{ name: 'Đã dùng gần đây', items: recentShapes() }]), ...SHAPE_LIB].flatMap((g) => {
+  const l = noLine ? g.items.filter((it) => it.kind !== 'line' && !it.free && !it.text) : g.items;
   return l.length ? [{ header: true, label: g.name }, ...l.map((it) => ({ label: it.name, compact: true, checked: cur !== undefined && cur === it.prst || undefined, preview: <span className="shape-ic" dangerouslySetInnerHTML={{ __html: shapeThumb(it) }} />, onClick: () => go(it) }))] : [];
 });
+/** 20 kiểu chữ nghệ thuật, 5 kiểu một hàng */
+export const wordArtMenu = (go: (i: number) => void, accents?: string[]) => (): MenuItem[] => wordArts(accents).map((w, i) => ({ label: w.name, compact: true, preview: <span className="wa-a" style={{ color: w.fx.c, ...fxStyle(w.fx, 0.75) }}>A</span>, onClick: () => go(i) }));
+/** nút Hộp văn bản (ngang, dọc) */
+export const textBoxMenu = (go: (it: LibShape) => void): MenuItem[] => [
+  { label: 'Hộp văn bản ngang', icon: I(Type), onClick: () => go(TEXT_BOX) }, { label: 'Hộp văn bản dọc (chữ xoay 90°)', icon: <TypeV />, onClick: () => go({ ...TEXT_BOX, name: 'Hộp văn bản dọc', w: 60, h: 200, text: 'v' }) },
+];
+const TypeV = () => <span style={{ display: 'inline-flex', transform: 'rotate(90deg)' }}>{I(Type)}</span>;
 const fillM = (h: ShapeHost) => (): MenuItem[] => colorItems((c) => h.setFill((f) => fillWith(f, c)), { none: 'Không tô màu', theme: h.theme, current: h.fill?.kind === 'none' ? '' : baseColor(h.fill) });
 const gradM = (h: ShapeHost) => (): MenuItem[] => [
   ...gradPresets(baseColor(h.fill)).map(([label, g]) => ({ label, icon: <i className="shp-grad" style={{ backgroundImage: gradImage(g) }} />, onClick: () => h.setFill((f) => gradWith(f, g)) })),
@@ -79,7 +88,7 @@ export function shapeTab(h: ShapeHost, o: { arrangeHead?: Tab['groups'][number][
   return { id: 'shapefmt', label: 'Định dạng hình', keytip: 'JD', contextual: true, groups: [
     { id: 'sins', label: 'Chèn hình', items: [
       big({ id: 'sshape', label: 'Hình khối', icon: Shapes, tip: 'Chèn thêm một hình có sẵn: hình cơ bản, mũi tên, sơ đồ, chú thích, đường nối', menu: () => shapeGallery(h.insert), menuCols: 8 }),
-      stack([sm({ id: 'stbox', label: 'Hộp văn bản', icon: Type, tip: 'Chèn một hộp để gõ chữ, đặt được ở bất kỳ chỗ nào', onClick: h.textBox })], [sm({ id: 'schange', label: 'Đổi hình', icon: Repeat2, disabled: !body, tip: 'Đổi hình đang chọn sang dạng khác, giữ nguyên chỗ, cỡ, màu và chữ', menu: () => shapeGallery(h.setPrst, true, h.prst), menuCols: 8 })]),
+      stack([sm({ id: 'stbox', label: 'Hộp văn bản', icon: Type, tip: 'Chèn một hộp để gõ chữ, đặt được ở bất kỳ chỗ nào', onClick: h.textBox })], ...(h.smart ? [[sm({ id: 'ssmart', label: 'Sửa sơ đồ', icon: Workflow, tip: 'Sửa nội dung, bố cục và màu của sơ đồ SmartArt đang chọn', onClick: h.smart })]] : []), [sm({ id: 'schange', label: 'Đổi hình', icon: Repeat2, disabled: !body, tip: 'Đổi hình đang chọn sang dạng khác, giữ nguyên chỗ, cỡ, màu và chữ', menu: () => shapeGallery(h.setPrst, true, h.prst), menuCols: 8 })]),
     ] },
     ...(h.group ? [] : [{ id: 'sstyle', label: 'Kiểu hình', items: [
       ...(body ? [big({ id: 'sfill', label: 'Tô màu hình', icon: PaintBucket, swatch: baseColor(h.fill) || undefined, tip: 'Màu tô bên trong hình đang chọn, hoặc không tô màu', menu: fillM(h), menuCols: 10 }),
@@ -131,7 +140,7 @@ export function shapeStyleItems(h: ShapeHost): MenuItem[] {
 export function shapeCtx(h: ShapeHost, extra: MenuItem[] = []): MenuItem[] {
   const st = shapeStyleItems(h);
   return [
-    { header: true, label: h.name }, ...st, ...(st.length && h.line ? [{ sep: true as const }] : []),
+    { header: true, label: h.smart ? 'Sơ đồ SmartArt' : h.name }, ...(h.smart ? [{ label: 'Sửa sơ đồ…', icon: I(Workflow), onClick: h.smart }, { sep: true as const }] : []), ...st, ...(st.length && h.line ? [{ sep: true as const }] : []),
     ...(h.noClip ? [] : [{ label: 'Cắt', icon: I(Scissors), shortcut: 'Ctrl+X', onClick: h.cut }, { label: 'Sao chép', icon: I(Copy), shortcut: 'Ctrl+C', onClick: h.copy }]),
     { sep: true },
     { label: 'Thứ tự lớp', icon: I(Layers), sub: () => [...frontM(h)(), ...backM(h)()] },

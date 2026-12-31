@@ -233,7 +233,7 @@ function readGeomInner(c: Ctx, part: string, n: Element, toBox: (g: Box) => Box,
       // giữ XML gốc của từng hình con: bỏ nhóm rồi lưu vẫn đủ định dạng (vị trí luôn ghi lại vì hệ tọa độ đổi)
       if (sh && !deco) { const key = newKey(c); c.objs[key] = ser(k); sh.kobj = key; sh.kpart = part; const o = JSON.parse(shapePrint(sh)); o[0] = o[1] = o[2] = o[3] = null; sh.orig = JSON.stringify(o); }
       return sh ? [sh] : []; });
-    return { id: uid(), kind: 'keep', ...box, rot: g.rot, fill: 'transparent', stroke: 'transparent', label: '', name, kids: kidsArr, ...flips(xf), ...(deco ? { deco } : {}) };
+    return { id: uid(), kind: 'keep', ...box, rot: g.rot, fill: 'transparent', stroke: 'transparent', label: '', name, ...(at(cNvPr, 'descr') ? { alt: at(cNvPr, 'descr') } : {}), kids: kidsArr, ...flips(xf), ...(deco ? { deco } : {}) };
   }
   const spPr = kid(n, 'spPr'); const g = xfrmOf(spPr); if (!g) return null;
   const box = toBox(g);

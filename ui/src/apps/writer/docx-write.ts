@@ -16,6 +16,7 @@ import { brkBorder, pgBordersXml, sameBorder, withPgBorders } from './pgborders'
 import { HF_TOK, mfInstr, mfOfTok } from './mailmerge';
 import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
 import { parseColor } from '../../shell/color-alpha';
+import { fxOf as textFxOf, fxW14, type TextFx } from '../slide/text-fx';
 import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
 import { fxOf, patchFx } from './pic-ops';
@@ -44,7 +45,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean };
+export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean; /** hiệu ứng chữ nghệ thuật */ fx?: TextFx };
 type Ctx = {
   /** Normal không căn trái / có thụt dòng đầu (chữ đặt thẳng trong ô bảng không theo) */
   /** dấu hiệu từng cấp của các định nghĩa đánh số vừa tạo */
@@ -108,7 +109,8 @@ function rPrXml(f: RunFmt): string {
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
   // chữ nhạt: Word ghi w14:textFill kèm độ trong suốt, w:color vẫn là màu gốc (LibreOffice lấy màu đó rồi áp độ trong suốt)
-  if (f.color && f.al) x += `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${f.color.replace('#', '')}"><w14:alpha w14:val="${Math.round((1 - f.al) * 100000)}"/></w14:srgbClr></w14:solidFill></w14:textFill>`;
+  if (f.color && f.al && !f.fx) x += `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${f.color.replace('#', '')}"><w14:alpha w14:val="${Math.round((1 - f.al) * 100000)}"/></w14:srgbClr></w14:solidFill></w14:textFill>`;
+  if (f.fx) x += fxW14(f.fx, f.color ? '#' + f.color.replace('#', '') : f.fx.c);
   if (f.chg) x += f.chg.replace('@@CHG@@', () => String(500000 + ++chgSeq));
   return x ? `<w:rPr>${x}</w:rPr>` : '';
 }
@@ -144,6 +146,7 @@ export function fmtFromEl(el: Element, f: RunFmt): RunFmt {
     const tt = st.textTransform; if (tt === 'uppercase') o.caps = true; if (tt === 'none') o.caps = false;
     const fv = st.fontVariant || st.fontVariantCaps; if (fv && fv.includes('small-caps')) o.sc = true; else if (fv === 'normal') o.sc = false;
     if (st.display === 'none') o.hidden = true;
+    const fx = textFxOf(st.getPropertyValue('--tfx')); if (fx) o.fx = fx;
     const kn = st.fontKerning; if (kn === 'normal' || kn === 'none') o.kern = kn === 'normal';
     const lsp = st.letterSpacing; if (lsp) { if (lsp === 'normal') o.ls = undefined; else { const v = cssLenPt(lsp); if (v !== undefined) o.ls = v; } }
   }

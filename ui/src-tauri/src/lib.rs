@@ -605,6 +605,126 @@ async fn capture_screen() -> Result<tauri::ipc::Response, String> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use xcap::image::ImageEncoder as _;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn png_of(img: &xcap::image::RgbaImage) -> Result<Vec<u8>, String> {
+    let mut png: Vec<u8> = Vec::new();
+    xcap::image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(img.as_raw(), img.width(), img.height(), xcap::image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
+}
+
+/// Một cửa sổ đang mở của máy, kèm ảnh nhỏ (PNG base64) để người dùng chọn.
+#[cfg(desktop)]
+#[derive(serde::Serialize)]
+struct ShotWindow {
+    id: u32,
+    title: String,
+    app: String,
+    thumb: String,
+}
+
+/// Chèn › Chụp màn hình: các cửa sổ đang mở (trừ cửa sổ đang làm việc và cửa sổ đã thu nhỏ).
+#[cfg(desktop)]
+#[tauri::command]
+async fn shot_windows(window: tauri::WebviewWindow) -> Result<Vec<ShotWindow>, String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        use base64::Engine as _;
+        let own = window.title().unwrap_or_default();
+        let me = std::process::id();
+        let mut out = Vec::new();
+        for w in xcap::Window::all().map_err(|e| e.to_string())? {
+            let title = w.title().unwrap_or_default();
+            let (ww, wh) = (w.width().unwrap_or(0), w.height().unwrap_or(0));
+            if title.trim().is_empty() || ww < 120 || wh < 80 || w.is_minimized().unwrap_or(false) {
+                continue;
+            }
+            let app = w.app_name().unwrap_or_default();
+            if (w.pid().unwrap_or(0) == me && title == own)
+                || matches!(app.as_str(), "Dock" | "Window Server" | "WindowServer" | "Control Center" | "Notification Center" | "SystemUIServer")
+                || matches!(title.as_str(), "Program Manager" | "Windows Input Experience")
+            {
+                continue;
+            }
+            let Ok(img) = w.capture_image() else { continue };
+            if img.width() == 0 || img.height() == 0 {
+                continue;
+            }
+            let k = (240.0 / img.width() as f32).min(150.0 / img.height() as f32).min(1.0);
+            let small = xcap::image::imageops::thumbnail(
+                &img,
+                ((img.width() as f32 * k) as u32).max(1),
+                ((img.height() as f32 * k) as u32).max(1),
+            );
+            let thumb = base64::engine::general_purpose::STANDARD.encode(png_of(&small)?);
+            out.push(ShotWindow { id: w.id().unwrap_or(0), title, app, thumb });
+            if out.len() >= 24 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = window;
+        Err("Không liệt kê được cửa sổ trên hệ điều hành này.".into())
+    }
+}
+
+/// Ảnh PNG của một cửa sổ đã chọn.
+#[cfg(desktop)]
+#[tauri::command]
+async fn shot_window(id: u32) -> Result<tauri::ipc::Response, String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let all = xcap::Window::all().map_err(|e| e.to_string())?;
+        let w = all.iter().find(|w| w.id().unwrap_or(0) == id).ok_or("Cửa sổ này đã đóng.")?;
+        let img = w.capture_image().map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(png_of(&img)?))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = id;
+        Err("Không chụp được cửa sổ trên hệ điều hành này.".into())
+    }
+}
+
+/// Cắt một vùng màn hình: ẩn cửa sổ đang làm việc, chụp màn hình chứa nó rồi hiện lại; người dùng chọn vùng ngay trong ứng dụng.
+#[cfg(desktop)]
+#[tauri::command]
+async fn shot_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let center = match (window.outer_position(), window.outer_size()) {
+            (Ok(p), Ok(s)) => Some((p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)),
+            _ => None,
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let _ = window.hide();
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        let shot = (|| -> Result<Vec<u8>, String> {
+            let mons = xcap::Monitor::all().map_err(|e| e.to_string())?;
+            // macOS tính tọa độ màn hình theo điểm, Windows theo điểm ảnh
+            let at = center.map(|(x, y)| if cfg!(target_os = "macos") { ((x as f64 / scale) as i32, (y as f64 / scale) as i32) } else { (x, y) });
+            let mon = at
+                .and_then(|(x, y)| xcap::Monitor::from_point(x, y).ok())
+                .or_else(|| mons.iter().find(|m| m.is_primary().unwrap_or(false)).cloned())
+                .or_else(|| mons.first().cloned())
+                .ok_or("Không tìm thấy màn hình")?;
+            png_of(&mon.capture_image().map_err(|e| e.to_string())?)
+        })();
+        let _ = window.show();
+        let _ = window.set_focus();
+        Ok(tauri::ipc::Response::new(shot?))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = window;
+        Err("Không chụp được màn hình trên hệ điều hành này.".into())
+    }
+}
+
 /* ---------------- menu ứng dụng ---------------- */
 
 #[cfg(desktop)]
@@ -825,6 +945,9 @@ fn run_desktop() {
             native_render,
             quit_app,
             capture_screen,
+            shot_windows,
+            shot_window,
+            shot_screen,
             clipboard_text,
             clipboard_png
         ])

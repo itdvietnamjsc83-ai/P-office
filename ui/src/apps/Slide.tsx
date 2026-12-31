@@ -20,8 +20,7 @@ import {
   Link2, EyeOff, Grid3x3, Crosshair, BringToFront, SendToBack, ArrowUp, ArrowDown, Rows3, Columns3, MessageSquare, Reply,
   AArrowUp, AArrowDown, Strikethrough, RemoveFormatting, Baseline, AlignJustify, ListIndentIncrease, ListIndentDecrease, ArrowUpDown,
   AlignVerticalJustifyCenter, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, TextCursor, RotateCw, RotateCcwSquare, ClipboardCopy, Group, Ungroup, FlipHorizontal2, FlipVertical2,
-  AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
-} from 'lucide-react';
+  AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Workflow, Camera, WandSparkles } from 'lucide-react';
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell, type ShellProps } from '../shell/Shell';
 import { SlideFocus } from './slide/SlideFocus';
@@ -69,8 +68,13 @@ import { shapesFromHtml, shapesToHtml } from './slide/clip-html';
 import { writeClip } from './sheet/clip';
 import { chartClip } from '../shell/chart-clip';
 import { followLayouts, retemplate, withTemplates } from './slide/template';
-import type { LibShape } from './slide/shape-lib';
-import { ShapeSizeDialog, askNumber, hostOf, readImage, shapeCtx, shapeGallery, shapeTab, type ShapeHost } from '../shell/shape-fmt';
+import { SHAPE_LIB, isDrawnLine, usedShape, type LibShape } from './slide/shape-lib';
+import { TEXT_BOX, newRich, shapeOfLib, wordArt, type Look } from './slide/new-shape';
+import { smartOf } from './slide/smart-art';
+import { SmartDialog } from '../shell/smart-dialog';
+import { ScreenshotPanel, underButton } from '../shell/screenshot';
+import { drawByMouse, drawShape, type Drawn } from '../shell/draw-shape';
+import { ShapeSizeDialog, askNumber, hostOf, readImage, shapeCtx, shapeGallery, shapeTab, textBoxMenu, wordArtMenu, type ShapeHost } from '../shell/shape-fmt';
 import { FillEffectsDialog as ShapeGradDialog } from './sheet/gradient-dialog';
 import { baseColor, fillNow, fillToGrad, gradWith, patchFill } from './slide/shape-style';
 import { unpackShapes } from './slide/shape-carry';
@@ -588,18 +592,38 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     ];
   };
   /** hình trong thư viện Hình khối */
-  const addPrst = (it: LibShape) => {
-    if (it.kind === 'line') return startLine(it);
-    const sh: Shape = { id: uid(), kind: 'rect', x: Math.round(480 - it.w / 2), y: Math.round(slideSize.h / 2 - it.h / 2), w: it.w, h: it.h, fill: '#fbeaf1', stroke: '#000000', name: `${it.name} ${s.shapes.length + 1}`, prst: it.prst };
-    patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
+  const slideLook = (): Look => ({ accent: '#fbeaf1', edge: '#000000', font: master.bodyFont, sz: 18 / ptPxNow(), ptPx: ptPxNow() });
+  /** đặt hình mới lên trang chiếu: theo khung vừa kéo, chỗ vừa bấm hoặc giữa trang */
+  const putShape = (sh: Shape, d: Drawn | null, edit = false) => {
+    const el = document.querySelector<HTMLElement>(STAGE + ' .slide'), r = el?.getBoundingClientRect(), z = r && r.width ? r.width / slideSize.w : 1; let { w, h } = sh;
+    if (d && !d.click) { w = Math.max(sh.kind === 'line' ? 0 : 4, d.w / z); h = Math.max(sh.kind === 'line' ? 0 : 4, d.h / z); }
+    const at = d && !d.home && r, x = at ? (d.x - r.left) / z : (slideSize.w - w) / 2, y = at ? (d.y - r.top) / z : (slideSize.h - h) / 2, R = Math.round;
+    const n: Shape = { ...sh, x: R(x), y: R(y), w: R(w), h: R(h), name: `${sh.name ?? 'Hình'} ${s.shapes.length + 1}` };
+    patch({ shapes: [...s.shapes, n] }); setObjSel(n.id);
+    if (edit) { setEditReq({ id: n.id, n: Date.now() }); setTimeout(() => { const ed = document.activeElement as HTMLElement | null; if (ed?.isContentEditable && ed.closest(STAGE)) window.getSelection()?.selectAllChildren(ed); }, 60); }
   };
+  const putShapeRef = useRef(putShape); putShapeRef.current = putShape;
+  const addPrst = async (it: LibShape) => {
+    if (isDrawnLine(it)) { usedShape(it); return startLine(it); }
+    let d: Drawn | null = null; if (drawByMouse() || it.free) { if (view !== 'normal') setView('normal'); setObjSel(null); d = await drawShape(() => document.querySelector<HTMLElement>(STAGE), it); if (!d) return; } else usedShape(it);
+    const own = it.free || it.kind === 'line' || it.text === 'v';
+    const sh: Shape = own ? { ...shapeOfLib(it, slideLook(), d), ...(it.text ? { rich: newRich('Hộp văn bản', slideLook(), '#000000', true, 'vert'), text: 'Hộp văn bản', fill: 'transparent', stroke: 'transparent', fillX: { kind: 'none' as const }, lineX: null } : {}) }
+      : it.text ? { id: uid(), kind: 'text', x: 0, y: 0, w: 220, h: 40, fill: 'transparent', stroke: 'transparent', text: 'Hộp văn bản', name: it.name }
+      : { id: uid(), kind: 'rect', x: 0, y: 0, w: it.w, h: it.h, fill: '#fbeaf1', stroke: '#000000', name: it.name, prst: it.prst };
+    putShapeRef.current(sh, d, !!it.text && !!d && !d.home);
+  };
+  const slideAcc = (): string[] => chartTheme(master);
+  const insertWordArt = (i: number) => { if (view !== 'normal') setView('normal'); putShape(wordArt(i, { ...slideLook(), accents: slideAcc() }, t18('Nhập chữ ở đây')), null, true); };
+  const [smart, setSmart] = useState<null | { sh?: Shape }>(null), [shot, setShot] = useState<{ x: number; y: number } | null>(null);
+  const putSmart = (sh: Shape) => {
+    const o = smart?.sh; setSmart(null); if (!o) return putShape(sh, null);
+    const n: Shape = { ...scaleKids(sh, o.w, o.h), id: o.id, x: o.x, y: o.y, rot: o.rot, name: `${sh.name} ${/\d+$/.exec(o.name ?? '')?.[0] ?? 1}` }; patch({ shapes: s.shapes.map((x) => (x.id === o.id ? n : x)) }); setObjSel(n.id);
+  };
+  const insertShot = async (url: string, name: string) => { const b = await (await fetch(url)).blob(); void insertPictures([new File([b], name + '.png', { type: 'image/png' })], null); };
   const shapeMenu = (): MenuItem[] => shapeGallery(addPrst);
-  const addShape = (kind: Shape['kind']) => () => {
-    const n = s.shapes.length + 1;
-    const sh: Shape = { id: uid(), kind, x: 380, y: 220, w: kind === 'arrow' ? 200 : 160, h: kind === 'arrow' ? 80 : 120, fill: kind === 'text' ? 'transparent' : '#fbeaf1', stroke: kind === 'text' ? 'transparent' : '#000000', text: kind === 'text' ? 'Hộp văn bản' : undefined, ...(kind === 'text' ? { w: 220, h: 40 } : {}), name: (kind === 'text' ? 'Hộp văn bản ' : 'Hình ') + n };
-    patch({ shapes: [...s.shapes, sh] });
-    setObjSel(sh.id);
-  };
+  /** nút hình có sẵn trên Ribbon */
+  const KIND_NAME: Partial<Record<Shape['kind'], string>> = { rect: 'Hình chữ nhật', ellipse: 'Hình elip', triangle: 'Tam giác', arrow: 'Mũi tên phải', star: 'Sao 5 cánh' };
+  const addShape = (kind: Shape['kind']) => () => void addPrst(kind === 'text' ? TEXT_BOX : SHAPE_LIB.flatMap((g) => g.items).find((x) => x.name === KIND_NAME[kind])!);
   /* ---------- bộ nhớ tạm, chép định dạng, dấu đầu dòng, sắp xếp, bảng, biểu đồ, liên kết, kích thước, nhận xét ---------- */
   const curShape = () => s.shapes.find((x) => x.id === objSel);
   const docKey = `${SESSION_ID}:${docId}`;
@@ -1621,6 +1645,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       w: cmOf(a.w), h: cmOf(a.h),
       editText: () => editObjText(a.id), dropText: () => patchDrawn((x) => { const r = !x.kids && richOf(x); return r ? { text: undefined, rich: { ...r, paras: r.paras.slice(0, 1).map((k) => ({ ...k, runs: [] })) } } : null; }),
       textColor: setFontColor, textV: anchorText, textH: (v) => alignPara(H2P[v]),
+      smart: selShapes.length === 1 && selShapes[0].kids && smartOf(selShapes[0].name) ? () => setSmart({ sh: selShapes[0] }) : undefined,
       insert: addPrst, textBox: addShape('text'), order: arrange, list: () => { setCmtPane(false); setSelPane(true); }, align: alignMenu, groups: () => arrangeMenu().slice(5, 7), rot: rotMenu,
       setCm, sizeDlg: () => setShpDlg('size'), del: delObjs, cut, copy,
       askPct: (cur, ok) => void askNumber('Độ trong suốt', '%', cur, 100, ok), gradDlg: () => setShpDlg('grad'), pickImage: () => shpImg.current?.click(),
@@ -1820,9 +1845,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'sl', label: 'Trang chiếu', items: [big({ id: 'new2', label: 'Trang mới', icon: Plus, onClick: () => newSlide(), menu: newMenu })] },
       { id: 'tables', label: 'Bảng', items: [big({ id: 'table', label: 'Bảng', icon: Table, onClick: () => setDlg('table'), menu: [{ header: true, label: 'Chèn nhanh' }, ...[[2, 3], [3, 3], [3, 4], [4, 4], [5, 4], [6, 5]].map(([r, c]) => ({ label: `Bảng ${r} × ${c}`, icon: tableIcon(c, r), onClick: () => insertTable(r, c) })), { sep: true }, { label: 'Chèn bảng…', onClick: () => setDlg('table') }] })] },
       { id: 'img', label: 'Hình ảnh', items: [big({ id: 'pic', label: 'Ảnh', icon: Image, onClick: () => { picPh.current = null; picInput.current?.click(); } })] },
-      { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, tip: 'Chèn hình có sẵn: hình cơ bản, mũi tên, sơ đồ, chú thích, đường kẻ', menuCols: 8, menu: shapeMenu })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => setChartEdit({}) })])] },
+      { id: 'ill', label: 'Minh họa', items: [stack([sm({ id: 'shapes', label: 'Hình khối', icon: RectangleHorizontal, tip: 'Chèn hình có sẵn: hình cơ bản, mũi tên, sơ đồ, chú thích, đường kẻ', menuCols: 8, menu: shapeMenu })], [sm({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => setChartEdit({}) })]), big({ id: 'smart', label: 'SmartArt', icon: Workflow, tip: 'Chèn sơ đồ dựng sẵn: danh sách, quy trình, chu trình, sơ đồ tổ chức, ma trận, dòng thời gian', onClick: () => setSmart({}) }), big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, tip: 'Chèn ảnh của một cửa sổ đang mở hoặc một vùng màn hình', onClick: () => setShot(underButton()) })] },
       { id: 'links', label: 'Liên kết', items: [big({ id: 'link', label: 'Liên kết', icon: Link2, shortcut: 'Ctrl+K', onClick: () => (curShape() ? setDlg('link') : notify('Chọn một hình hoặc ảnh để gắn liên kết.')) })] },
-      { id: 'txt', label: 'Văn bản', items: [big({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: addShape('text') }), stack(
+      { id: 'txt', label: 'Văn bản', items: [big({ id: 'tbox', label: 'Hộp văn bản', icon: Type, onClick: addShape('text'), menu: () => textBoxMenu(addPrst) }), big({ id: 'wordart', label: 'Chữ nghệ thuật', icon: WandSparkles, tip: 'Chèn chữ trang trí: viền chữ, tô chuyển sắc, bóng', menuCols: 5, menu: () => wordArtMenu(insertWordArt, slideAcc())() }), stack(
         [sm({ id: 'hf', label: 'Đầu trang và chân trang', icon: Frame, onClick: () => setDlg('hf') })],
         [sm({ id: 'dt', label: 'Ngày và giờ', icon: Calendar, onClick: () => setDlg('hf') })],
         [sm({ id: 'sn', label: 'Số trang chiếu', icon: Hash, onClick: () => setDlg('hf') })],
@@ -2260,6 +2285,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
           setSlides((ss) => ss.map((x, k) => k !== i ? x : kind === 'shape' ? { ...x, shapes: x.shapes.map((sh) => (sh.id === shId ? { ...sh, text: fix(sh.text ?? '') } : sh)) } : { ...x, [kind]: fix(x[kind as 'title' | 'body' | 'body2' | 'notes']) })); }} />}
       {dlg === 'find' && <FindDialog items={findAll} onGo={(i, target) => { setCur(i); setMulti(new Set()); setObjSel(target.split('@')[0] === 'notes' ? null : target.split('@')[0]); }} onReplace={replaceIn} onClose={() => { shareFind({ open: false }); setDlg(null); }} />}
       {dlg === 'size' && <SizeDialog size={slideSize} onClose={() => setDlg(null)} onApply={applySize} />}
+      {smart && <SmartDialog look={{ ...slideLook(), accent: slideAcc()[0], accents: slideAcc() }} edit={smart.sh} onClose={() => setSmart(null)} onOk={putSmart} />}
+      {shot && <ScreenshotPanel at={shot} onClose={() => setShot(null)} onShot={(u, n) => void insertShot(u, n)} />}
       {dlg === 'table' && <TableDialog onClose={() => setDlg(null)} onInsert={insertTable} />}
       {dlg === 'link' && curShape() && <LinkDialog href={curShape()!.href ?? ''} count={slides.length} onClose={() => setDlg(null)} onApply={(h) => { patchSelShapes({ href: h || undefined }); setDlg(null); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} edit={!!chartEdit.id} theme={chartTheme(master)} onClose={() => setChartEdit(null)} onDone={(spec) => { if (chartEdit.id) patchShape(chartEdit.id, { chart: spec }); else insertChart(spec); setChartEdit(null); }} />}

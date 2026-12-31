@@ -229,21 +229,26 @@ export function shadowXml(css: string | undefined, emu: (px: number) => number):
 }
 
 /* ---------- hình dạng có sẵn → đường SVG ---------- */
+import { MORE_ADJ, morePath, type Geo } from './presets';
 const DEF_ADJ: Record<string, number[]> = {
   roundRect: [16667], snip1Rect: [16667], snip2SameRect: [16667, 0], snipRoundRect: [16667, 16667], round1Rect: [16667], round2SameRect: [16667, 0], round2DiagRect: [16667, 0], snip2DiagRect: [0, 16667],
   triangle: [50000], parallelogram: [25000], trapezoid: [25000], hexagon: [25000], octagon: [29289], plus: [25000], homePlate: [50000], chevron: [50000],
   rightArrow: [50000, 50000], leftArrow: [50000, 50000], upArrow: [50000, 50000], downArrow: [50000, 50000], leftRightArrow: [50000, 50000], upDownArrow: [50000, 50000], notchedRightArrow: [50000, 50000],
   star4: [12500], star5: [19098], star6: [28868], star7: [34601], star8: [38268], star10: [42533], star12: [37500], star16: [37500], star24: [37500], star32: [37500],
-  donut: [25000], noSmoking: [18750], can: [25000], cube: [25000], frame: [12500], halfFrame: [33333, 33333], corner: [50000, 50000], foldedCorner: [16667], bevel: [12500],
+  donut: [25000], can: [25000], cube: [25000], frame: [12500], halfFrame: [33333, 33333], corner: [50000, 50000], foldedCorner: [16667], bevel: [12500],
   wedgeRectCallout: [-20833, 62500], wedgeRoundRectCallout: [-20833, 62500, 16667], wedgeEllipseCallout: [-20833, 62500], cloudCallout: [-20833, 62500],
-  flowChartPunchedTape: [], leftBracket: [8333], rightBracket: [8333], leftBrace: [8333, 50000], rightBrace: [8333, 50000], bracketPair: [16667], bracePair: [8333],
-  diagStripe: [50000], pie: [0, 16200000], arc: [16200000, 0], blockArc: [10800000, 0, 25000], moon: [50000], smileyFace: [4653], sun: [25000], teardrop: [100000], plaque: [16667], ribbon2: [16667, 50000],
+  leftBracket: [8333], rightBracket: [8333], leftBrace: [8333, 50000], rightBrace: [8333, 50000], bracketPair: [16667],
+  diagStripe: [50000], pie: [0, 16200000], arc: [16200000, 0], blockArc: [10800000, 0, 25000], moon: [50000], smileyFace: [4653], teardrop: [100000], plaque: [16667], ...MORE_ADJ,
 };
 const f = (n: number) => +n.toFixed(2);
 const poly = (pts: [number, number][]) => 'M' + pts.map(([x, y]) => `${f(x)},${f(y)}`).join(' L') + ' Z';
 const ell = (cx: number, cy: number, rx: number, ry: number) => `M${f(cx - rx)},${f(cy)} A${f(rx)},${f(ry)} 0 1 0 ${f(cx + rx)},${f(cy)} A${f(rx)},${f(ry)} 0 1 0 ${f(cx - rx)},${f(cy)} Z`;
+/** lỗ thủng: vẽ ngược chiều để phần trong không bị tô */
+const hole = (cx: number, cy: number, rx: number, ry: number) => ell(cx, cy, rx, ry).replace(/0 1 0/g, '0 1 1');
 const rrect = (w: number, h: number, r: number) => (r <= 0 ? poly([[0, 0], [w, 0], [w, h], [0, h]]) : `M${f(r)},0 H${f(w - r)} A${f(r)},${f(r)} 0 0 1 ${f(w)},${f(r)} V${f(h - r)} A${f(r)},${f(r)} 0 0 1 ${f(w - r)},${f(h)} H${f(r)} A${f(r)},${f(r)} 0 0 1 0,${f(h - r)} V${f(r)} A${f(r)},${f(r)} 0 0 1 ${f(r)},0 Z`);
-const regular = (n: number, w: number, h: number, rot = -90) => poly(Array.from({ length: n }, (_, i) => { const a = ((rot + (360 / n) * i) * Math.PI) / 180; return [w / 2 + (w / 2) * Math.cos(a), h / 2 + (h / 2) * Math.sin(a)] as [number, number]; }));
+/** đa giác, ngôi sao: kéo vừa khít khung như Office */
+const fitted = (p: [number, number][], w: number, h: number) => { const X = p.map((q) => q[0]), Y = p.map((q) => q[1]), x0 = Math.min(...X), y0 = Math.min(...Y), kx = w / (Math.max(...X) - x0 || 1), ky = h / (Math.max(...Y) - y0 || 1); return poly(p.map(([x, y]) => [(x - x0) * kx, (y - y0) * ky])); };
+const regular = (n: number, w: number, h: number, rot = -90) => fitted(Array.from({ length: n }, (_, i) => { const a = ((rot + (360 / n) * i) * Math.PI) / 180; return [w / 2 + (w / 2) * Math.cos(a), h / 2 + (h / 2) * Math.sin(a)] as [number, number]; }), w, h);
 const star = (n: number, w: number, h: number, inner: number) => poly(Array.from({ length: n * 2 }, (_, i) => { const a = -Math.PI / 2 + (Math.PI / n) * i; const r = i % 2 ? inner : 1; return [w / 2 + (w / 2) * r * Math.cos(a), h / 2 + (h / 2) * r * Math.sin(a)] as [number, number]; }));
 
 /** đám mây: chuỗi cung như hình mẫu PPTX [bán kính ngang, dọc, góc đầu, góc quét] trên lưới 43200 */
@@ -281,7 +286,7 @@ function calloutPath(prst: string, w: number, h: number, dx: number, dy: number)
     + `${vert && dy > 0 ? ` L${f(x2)},${f(h)} ${tip} L${f(x1)},${f(h)}` : ''} L${f(r)},${f(h)}${arc(0, h - r)}${!vert && dx < 0 ? ` L0,${f(y2)} ${tip} L0,${f(y1)}` : ''} L0,${f(r)}${arc(r, 0)} Z`;
 }
 /** prstGeom → đường SVG (d) trong hộp w×h; adj theo thứ tự adj/adj1, adj2… (đơn vị 1/100000) */
-export function prstPath(prst: string, w: number, h: number, adj: number[] = []): { d: string; open?: boolean; inner?: string } {
+export function prstPath(prst: string, w: number, h: number, adj: number[] = []): Geo {
   const A = (i: number) => adj[i] ?? DEF_ADJ[prst]?.[i] ?? 0;
   const ss = Math.min(w, h);
   switch (prst) {
@@ -295,7 +300,7 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     case 'snip2SameRect': { const s = (ss * A(0)) / 100000, s2 = (ss * A(1)) / 100000; return { d: poly([[s, 0], [w - s, 0], [w, s], [w, h - s2], [w - s2, h], [s2, h], [0, h - s2], [0, s]]) }; }
     case 'snip2DiagRect': { const s = (ss * A(1)) / 100000; return { d: poly([[0, 0], [w - s, 0], [w, s], [w, h], [s, h], [0, h - s]]) }; }
     case 'snipRoundRect': { const r = (ss * A(0)) / 100000, s = (ss * A(1)) / 100000; return { d: `M${f(r)},0 H${f(w - s)} L${w},${f(s)} V${h} H0 V${f(r)} A${f(r)},${f(r)} 0 0 1 ${f(r)},0 Z` }; }
-    case 'ellipse': case 'flowChartConnector': case 'flowChartOr': case 'flowChartSummingJunction': return { d: ell(w / 2, h / 2, w / 2, h / 2) };
+    case 'ellipse': case 'flowChartConnector': return { d: ell(w / 2, h / 2, w / 2, h / 2) };
     case 'triangle': case 'flowChartExtract': case 'flowChartMerge': { const x = prst === 'triangle' ? (w * A(0)) / 100000 : w / 2; return prst === 'flowChartMerge' ? { d: poly([[0, 0], [w, 0], [w / 2, h]]) } : { d: poly([[x, 0], [w, h], [0, h]]) }; }
     case 'rtTriangle': return { d: poly([[0, 0], [w, h], [0, h]]) };
     case 'parallelogram': case 'flowChartInputOutput': { const x = prst === 'parallelogram' ? (ss * A(0)) / 100000 : w / 5; return { d: poly([[x, 0], [w, 0], [w - x, h], [0, h]]) }; }
@@ -306,7 +311,7 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     case 'heptagon': return { d: regular(7, w, h) };
     case 'octagon': { const x = (ss * A(0)) / 100000; return { d: poly([[x, 0], [w - x, 0], [w, x], [w, h - x], [w - x, h], [x, h], [0, h - x], [0, x]]) }; }
     case 'decagon': return { d: regular(10, w, h, 0) };
-    case 'dodecagon': return { d: regular(12, w, h, 0) };
+    case 'dodecagon': return { d: regular(12, w, h, 15) };
     case 'homePlate': case 'flowChartOffpageConnector': { const x = prst === 'homePlate' ? w - (ss * A(0)) / 100000 : w; return prst === 'homePlate' ? { d: poly([[0, 0], [x, 0], [w, h / 2], [x, h], [0, h]]) } : { d: poly([[0, 0], [w, 0], [w, h * 0.8], [w / 2, h], [0, h * 0.8]]) }; }
     case 'chevron': { const x = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w - x, 0], [w, h / 2], [w - x, h], [0, h], [x, h / 2]]) }; }
     case 'rightArrow': case 'leftArrow': case 'upArrow': case 'downArrow': case 'notchedRightArrow': {
@@ -333,14 +338,13 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
       const x = (ss * A(0)) / 100000; return { d: poly([[x, 0], [w - x, 0], [w - x, x], [w, x], [w, h - x], [w - x, h - x], [w - x, h], [x, h], [x, h - x], [0, h - x], [0, x], [x, x]]) };
     }
     case 'flowChartTerminator': return { d: rrect(w, h, Math.min(w, h) / 2) };
-    case 'flowChartDocument': return { d: `M0,0 H${w} V${f(h * 0.83)} C${f(w * 0.7)},${f(h * 0.65)} ${f(w * 0.3)},${f(h * 1.05)} 0,${f(h * 0.88)} Z` };
     case 'flowChartManualInput': return { d: poly([[0, h * 0.2], [w, 0], [w, h], [0, h]]) };
     case 'flowChartPreparation': return { d: poly([[w * 0.2, 0], [w * 0.8, 0], [w, h / 2], [w * 0.8, h], [w * 0.2, h], [0, h / 2]]) };
     case 'flowChartPunchedCard': return { d: poly([[w * 0.2, 0], [w, 0], [w, h], [0, h], [0, h * 0.2]]) };
     case 'flowChartMagneticDisk': case 'can': { const ry = prst === 'can' ? (ss * A(0)) / 200000 : h / 6; return { d: `M0,${f(ry)} A${f(w / 2)},${f(ry)} 0 0 1 ${w},${f(ry)} V${f(h - ry)} A${f(w / 2)},${f(ry)} 0 0 1 0,${f(h - ry)} Z`, inner: `M0,${f(ry)} A${f(w / 2)},${f(ry)} 0 0 0 ${w},${f(ry)}` }; }
     case 'cube': { const d = (ss * A(0)) / 100000; return { d: poly([[0, d], [d, 0], [w, 0], [w, h - d], [w - d, h], [0, h]]), inner: `M0,${f(d)} H${f(w - d)} L${w},0 M${f(w - d)},${f(d)} V${h}` }; }
     case 'frame': { const t = (ss * A(0)) / 100000; return { d: `${poly([[0, 0], [w, 0], [w, h], [0, h]])} ${poly([[t, t], [t, h - t], [w - t, h - t], [w - t, t]])}` }; }
-    case 'donut': { const t = (ss * A(0)) / 100000; return { d: `${ell(w / 2, h / 2, w / 2, h / 2)} ${ell(w / 2, h / 2, Math.max(1, w / 2 - t), Math.max(1, h / 2 - t))}` }; }
+    case 'donut': { const t = (ss * A(0)) / 100000; return { d: `${ell(w / 2, h / 2, w / 2, h / 2)} ${hole(w / 2, h / 2, Math.max(1, w / 2 - t), Math.max(1, h / 2 - t))}` }; }
     case 'bevel': { const t = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w, 0], [w, h], [0, h]]), inner: `M${t},${t} H${w - t} V${h - t} H${t} Z M0,0 L${t},${t} M${w},0 L${w - t},${t} M${w},${h} L${w - t},${h - t} M0,${h} L${t},${h - t}` }; }
     case 'foldedCorner': { const t = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w, 0], [w, h - t], [w - t, h], [0, h]]), inner: `M${w - t},${h} L${w - t * 0.8},${h - t * 0.8} L${w},${h - t}` }; }
     case 'wedgeRectCallout': case 'wedgeRoundRectCallout': case 'wedgeEllipseCallout': case 'cloudCallout': return { d: calloutPath(prst, w, h, (w * A(0)) / 100000, (h * A(1)) / 100000) };
@@ -348,8 +352,8 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     case 'heart': return { d: `M${w / 2},${f(h * 0.25)} C${f(w * 0.5)},0 0,0 0,${f(h * 0.3)} C0,${f(h * 0.6)} ${f(w * 0.4)},${f(h * 0.75)} ${w / 2},${h} C${f(w * 0.6)},${f(h * 0.75)} ${w},${f(h * 0.6)} ${w},${f(h * 0.3)} C${w},0 ${f(w * 0.5)},0 ${w / 2},${f(h * 0.25)} Z` };
     case 'lightningBolt': return { d: poly([[0.39, 0], [0.62, 0.32], [0.53, 0.36], [0.82, 0.63], [0.73, 0.67], [1, 1], [0.45, 0.72], [0.56, 0.68], [0.17, 0.43], [0.29, 0.38], [0, 0.18]].map(([x, y]) => [x * w, y * h])) };
     case 'moon': { const t = (w * A(0)) / 100000; return { d: `M${w},0 A${w},${h / 2} 0 0 0 ${w},${h} A${f(w - t)},${h / 2} 0 0 1 ${w},0 Z` }; }
-    case 'teardrop': return { d: `M0,${h / 2} A${w / 2},${h / 2} 0 1 0 ${w / 2},0 H${w} V${h / 2} A${w / 2},${h / 2} 0 0 1 0,${h / 2} Z` };
-    case 'pie': case 'chord': case 'blockArc': case 'arc': {
+    case 'teardrop': { const k = Math.max(0, A(0)) / 100000, x = w / 2 + (w / 2) * k, y = h / 2 - (h / 2) * k, a = `A${f(w / 2)},${f(h / 2)} 0 0 1 `; return { d: `M0,${f(h / 2)} ${a}${f(w / 2)},0 Q${f((w / 2 + x) / 2)},0 ${f(x)},${f(y)} Q${f(w)},${f((h / 2 + y) / 2)} ${f(w)},${f(h / 2)} ${a}${f(w / 2)},${f(h)} ${a}0,${f(h / 2)} Z` }; }
+    case 'pie': case 'blockArc': case 'arc': {
       const a1 = ((A(0) / 60000) * Math.PI) / 180, a2 = ((A(1) / 60000) * Math.PI) / 180;
       const p = (a: number, k = 1): [number, number] => [w / 2 + (w / 2) * k * Math.cos(a), h / 2 + (h / 2) * k * Math.sin(a)];
       let sweep = a2 - a1; if (sweep <= 0) sweep += Math.PI * 2;
@@ -381,13 +385,11 @@ export function prstPath(prst: string, w: number, h: number, adj: number[] = [])
     case 'corner': { const x = (ss * A(1)) / 100000, y = (ss * A(0)) / 100000; return { d: poly([[0, 0], [x, 0], [x, h - y], [w, h - y], [w, h], [0, h]]) }; }
     case 'halfFrame': { const t = (ss * A(0)) / 100000; return { d: poly([[0, 0], [w, 0], [w - t, t], [t, t], [t, h - t], [0, h]]) }; }
     case 'smileyFace': return { d: ell(w / 2, h / 2, w / 2, h / 2), inner: `${ell(w * 0.35, h * 0.38, w * 0.05, h * 0.05)} ${ell(w * 0.65, h * 0.38, w * 0.05, h * 0.05)} M${w * 0.28},${h * 0.65} Q${w / 2},${h * 0.85} ${w * 0.72},${h * 0.65}` };
-    case 'sun': return { d: `${ell(w / 2, h / 2, w * 0.28, h * 0.28)} ${star(8, w, h, 0.62)}` };
-    case 'noSmoking': { const t = (ss * A(0)) / 100000; return { d: `${ell(w / 2, h / 2, w / 2, h / 2)} ${ell(w / 2, h / 2, w / 2 - t, h / 2 - t)}`, inner: `M${f(w * 0.2)},${f(h * 0.2)} L${f(w * 0.8)},${f(h * 0.8)}` }; }
-    default: return { d: poly([[0, 0], [w, 0], [w, h], [0, h]]) };
+    default: return morePath(prst, w, h, adj) ?? { d: poly([[0, 0], [w, 0], [w, h], [0, h]]) };
   }
 }
 /** các hình đã vẽ đúng hình dạng (không cần nhãn "hiển thị gần đúng") */
-export const isKnownPrst = (prst: string) => prst === 'rect' || prstPath(prst, 100, 100).d !== prstPath('rect', 100, 100).d || prst === 'flowChartProcess' || prst === 'actionButtonBlank';
+export const isKnownPrst = (prst: string) => prst === 'rect' || prstPath(prst, 100, 100).d !== prstPath('rect', 100, 100).d || prst === 'flowChartProcess' || prst === 'actionButtonBlank' || !!morePath(prst, 100, 100, []);
 
 /** đọc a:avLst → [adj, adj2…] */
 export function adjOf(prstGeom: Element | null | undefined): number[] {

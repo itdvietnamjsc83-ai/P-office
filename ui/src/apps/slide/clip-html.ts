@@ -4,6 +4,7 @@ import { inlineBlobs } from '../../shell/blobs';
 import { parseFlow, type FlowItem, type FlowRun } from '../../shell/clip-flow';
 import { fitNowrap, type ClipGrid, type Side } from '../../shell/clip-table';
 import { autoNumText, plainOf } from './rich';
+import { fxDecl } from './text-fx';
 import { packShapes } from './shape-carry';
 import { uid, type CellFmt, type Para, type Rich, type Run, type Shape, type SlideSize } from './model';
 
@@ -76,7 +77,7 @@ export function richHtml(r: Rich): string {
   let num = 0;
   return r.paras.map((p) => {
     num = p.bu?.auto ? (num ? num + 1 : p.bu.start ?? 1) : 0;
-    const spans = p.runs.map((x) => (x.br ? '<br>' : `<span style="font-family:'${esc(x.font)}';font-size:${x.sz}pt;color:${x.color}${x.b ? ';font-weight:bold' : ''}${x.i ? ';font-style:italic' : ''}${x.u || x.strike ? `;text-decoration:${[x.u && 'underline', x.strike && 'line-through'].filter(Boolean).join(' ')}` : ''}${x.base ? `;vertical-align:${x.base > 0 ? 'super' : 'sub'}` : ''}">${esc(x.t)}</span>`)).join('');
+    const spans = p.runs.map((x) => (x.br ? '<br>' : `<span style="font-family:'${esc(x.font)}';font-size:${x.sz}pt;color:${x.color}${x.b ? ';font-weight:bold' : ''}${x.i ? ';font-style:italic' : ''}${x.u || x.strike ? `;text-decoration:${[x.u && 'underline', x.strike && 'line-through'].filter(Boolean).join(' ')}` : ''}${x.base ? `;vertical-align:${x.base > 0 ? 'super' : 'sub'}` : ''}${x.fx ? ';' + fxDecl(x.fx) : ''}">${esc(x.t)}</span>`)).join('');
     const mark = p.bu ? `<span style="font-family:'${esc(p.font)}';font-size:${p.sz}pt">${esc(p.bu.auto ? autoNumText(p.bu.auto, num) : p.bu.ch && p.bu.ch < '\ue000' ? p.bu.ch : '•')} </span>` : '';
     return `<p style="margin:0;text-align:${TA[p.algn]}${p.marL ? `;margin-left:${pt(p.marL, r.ptPx)}pt;text-indent:${pt(p.indent, r.ptPx)}pt` : ''}">${mark}${spans || '&nbsp;'}</p>`;
   }).join('');

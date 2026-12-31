@@ -249,7 +249,7 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     // nhóm hình tạo trong P.Office (hoặc nhóm dán từ tệp khác): tọa độ hình con tính từ góc nhóm
     const kidsXml = sh.kids.map((k) => shapeXml(c, k, id, slideRels, nextRel)).join('');
     c.isRaw = false;
-    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm.replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm>`)}</p:grpSpPr>${kidsXml}</p:grpSp>`;
+    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"${sh.alt ? ` descr="${esc(sh.alt).replace(/\n/g, '&#10;')}"` : ''}/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm.replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm>`)}</p:grpSpPr>${kidsXml}</p:grpSp>`;
   }
   if (sh.kind === 'keep' && raw0) return '';
   if (sh.kind === 'table' && sh.rows) return tableXml(c, sh, id, name, x, y, w, h);

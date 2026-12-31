@@ -102,7 +102,7 @@ function anchorWrap(el: HTMLElement, blk: HTMLElement | null, side: 'left' | 'ri
   if (blk) moveTo(el, blk, blk.firstChild);
 }
 /** Dời đối tượng tới trước nút before của khối blk; đoạn cũ thành trống vẫn giữ một dòng */
-function moveTo(el: HTMLElement, blk: Node, before: Node | null) {
+export function moveTo(el: HTMLElement, blk: Node, before: Node | null) {
   let b = before; while (b && (b === el || (b.nodeType === 1 && (b as Element).matches('.pg-gap, img[data-anc], .wsh[data-anc]')))) b = b.nextSibling;
   if (el.parentNode === blk && el.nextSibling === b) return;
   const from = el.closest<HTMLElement>(BLK);
@@ -152,6 +152,18 @@ export function reanchor(el: HTMLElement, g: Geo) {
   moveTo(el, t.blk, t.blk.firstChild);
   try { el.dataset.anc = JSON.stringify({ ...JSON.parse(el.dataset.anc), nw: 1 }); } catch { /* neo hỏng: giữ nguyên */ }
   delete el.dataset.pl;
+}
+/** Đoạn để neo hình vừa vẽ tại điểm (x, y) của màn hình: đoạn ngay dưới con trỏ, không có thì đoạn gần nhất phía trên cùng cột trang */
+export function blockUnder(ed: HTMLElement, x: number, y: number): HTMLElement | null {
+  const ok = (b: Element | null | undefined): b is HTMLElement => !!b && ed.contains(b) && b !== ed && !b.closest('.wsh, .obj-group, .pg-gap, .toc, .brk, [contenteditable="false"]');
+  const hit = document.elementsFromPoint(x, y).map((e) => e.closest(BLK)).find(ok); if (hit) return hit;
+  const cell = document.elementsFromPoint(x, y).map((e) => e.closest('td, th')).find((c) => c && ed.contains(c)); if (cell) { const b = Array.from(cell.querySelectorAll(BLK)).filter(ok); if (b.length) return b[b.length - 1]; }
+  let best: HTMLElement | null = null, bd = 1e9;
+  for (const b of Array.from(ed.querySelectorAll<HTMLElement>(BLK))) {
+    if (b.closest('td, th') || !ok(b)) continue; const r = b.getBoundingClientRect(); if (!r.height || r.right < 0 || r.bottom < -400) continue; if (r.top > innerHeight + 400) { if (best) break; continue; }
+    const dy = r.top <= y ? Math.max(0, y - r.bottom) : (r.top - y) * 1.5, dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, d = dy + dx * 2; if (d < bd) { bd = d; best = b; }
+  }
+  return best;
 }
 /** Vị trí con chữ dưới con trỏ chuột để thả đối tượng cùng dòng */
 export function dropRange(el: HTMLElement, cx: number, cy: number): Range | null {
