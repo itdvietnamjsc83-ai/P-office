@@ -3231,3 +3231,11 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .fr-hist > input { flex: 1; min-width: 0; width: 100%; padding-right: 30px; }
 .fr-hist-b { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 28px; display: grid; place-items: center; border: 0; background: none; color: #000; border-radius: 0 4px 4px 0; cursor: pointer; }
 .fr-hist-b:hover { background: var(--hover, #eef2f7); }
+
+/* ảnh đang chọn trong đầu, chân trang */
+.hf-pic { position: absolute; pointer-events: auto; z-index: 4; outline: 1px solid #2563eb; cursor: move; touch-action: none; }
+.hf-pic > img { width: 100%; height: 100%; opacity: .6; pointer-events: none; display: block; }
+.hf-pic > i { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border: 1.5px solid #2563eb; border-radius: 50%; background: #fff; cursor: nwse-resize; touch-action: none; }
+.hf-pic > i:is([data-c="10"], [data-c="01"]) { cursor: nesw-resize; }
+.hf-pic > i::after { content: ''; position: absolute; inset: -9px; }
+:is(.pp-clone, .np-clone, .pp-mode, .po-print) .hf-pic { display: none; }

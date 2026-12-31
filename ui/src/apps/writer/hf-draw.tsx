@@ -11,7 +11,7 @@ const straight = (w: number, h: number): [number, number] => (Math.abs(h) < Math
 
 export function HfDrawLayer(p: {
   k: number; w: number; h: number; lists: Record<HfPartKey, HfShape[]>; band: Record<HfPartKey, boolean>; part: HfPartKey; tool: HfTool; pen: HfPen; sel: Sel | null;
-  onSel: (s: Sel | null) => void; onTool: (t: HfTool) => void; onEdit: (part: HfPartKey, f: (l: HfShape[]) => void) => void;
+  onSel: (s: Sel | null) => void; onTool: (t: HfTool) => void; onEdit: (part: HfPartKey, f: (l: HfShape[]) => void) => void; onMenu?: (e: React.MouseEvent, s: Sel) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null), drag = useRef<Drag | null>(null);
   const [draft, setDraft] = useState<HfShape | null>(null);
@@ -68,6 +68,9 @@ export function HfDrawLayer(p: {
     else if (g.m === 'p0') { const [w, h] = straight(o.w - dx, o.h - dy); setDraft({ ...o, x: o.x + o.w - w, y: o.y + o.h - h, w, h }); }
     else {
       const b = boxOf(o), fx = g.cx ? b.x : b.x + b.w, fy = g.cy ? b.y : b.y + b.h, X = (g.cx ? b.x + b.w : b.x) + dx, Y = (g.cy ? b.y + b.h : b.y) + dy;
+      if (o.k === 'pic' && !e.shiftKey) { // ảnh giữ tỉ lệ, giữ Shift thì kéo tự do
+        const r = Math.max(8 / b.h, Math.abs(X - fx) / b.w, Math.abs(Y - fy) / b.h), w = b.w * r, h = b.h * r; setDraft({ ...o, x: g.cx ? b.x : b.x + b.w - w, y: g.cy ? b.y : b.y + b.h - h, w, h }); return;
+      }
       setDraft({ ...o, x: Math.min(fx, X), y: Math.min(fy, Y), w: Math.max(1, Math.abs(X - fx)), h: Math.max(1, Math.abs(Y - fy)) });
     }
   };
@@ -86,12 +89,13 @@ export function HfDrawLayer(p: {
   };
   const hit = (s: HfShape, part: HfPartKey, i: number) => {
     const b = boxOf(s), d = s.k === 'pen' ? penPath(s) : s.k === 'line' || s.k === 'arrow' ? `M${s.x} ${s.y}L${s.x + s.w} ${s.y + s.h}` : `M${b.x} ${b.y}h${b.w}v${b.h}h${-b.w}z`, id = part + i;
-    return <g key={id} transform={s.rot ? `rotate(${s.rot} ${b.x + b.w / 2} ${b.y + b.h / 2})` : undefined}>{s.f && <path className="hit f" data-s={id} data-fill="1" d={d} />}<path className="hit" data-s={id} d={d} strokeWidth={shapeTotal(s) + 12} /></g>;
+    return <g key={id} transform={s.rot ? `rotate(${s.rot} ${b.x + b.w / 2} ${b.y + b.h / 2})` : undefined}>{(s.f || s.k === 'pic') && <path className="hit f" data-s={id} data-fill="1" d={d} />}<path className="hit" data-s={id} d={d} strokeWidth={shapeTotal(s) + 12} /></g>;
   };
   const shown = draft ?? cur, line = shown && (shown.k === 'line' || shown.k === 'arrow'), z = 1 / scale(), box = shown && boxOf(shown);
   const pts: [string, number, number][] = !shown || draw ? [] : line ? [['p0', shown.x, shown.y], ['p1', shown.x + shown.w, shown.y + shown.h]] : [['c00', box!.x, box!.y], ['c10', box!.x + box!.w, box!.y], ['c01', box!.x, box!.y + box!.h], ['c11', box!.x + box!.w, box!.y + box!.h]];
   return (
-    <svg ref={svg} className={'hf-draw' + (draw ? ' on' : '')} viewBox={`0 0 ${p.w} ${p.h}`} width={p.w} height={p.h} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onDoubleClick={(e) => e.stopPropagation()}>
+    <svg ref={svg} className={'hf-draw' + (draw ? ' on' : '')} viewBox={`0 0 ${p.w} ${p.h}`} width={p.w} height={p.h} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => { const id = (e.target as SVGElement).dataset.s, s = id ? { part: id.slice(0, 3) as HfPartKey, i: +id.slice(3) } : (e.target as SVGElement).dataset.h ? p.sel : null; if (!s) return; e.preventDefault(); e.stopPropagation(); cancel(); p.onSel(s); p.onMenu?.(e, s); }}>
       {!draw && (['hdr', 'ftr'] as const).map((part) => p.lists[part].map((s, i) => hit(s, part, i)))}
       {draft && <ShapeG s={draft} />}
       {shown && !draw && !line && <rect className="hf-selbox" x={box!.x} y={box!.y} width={box!.w} height={box!.h} strokeWidth={z} strokeDasharray={`${4 * z} ${3 * z}`} />}

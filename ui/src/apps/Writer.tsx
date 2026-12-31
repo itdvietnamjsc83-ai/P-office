@@ -132,8 +132,11 @@ import { fnrefBeside, leaveFnref, selectFnref, selectedFnref } from './writer/fn
 import { tableLook, wordTable, type TableLook } from './writer/new-table';
 import { buildTable, replaceBlocks, tableToText, rememberSep, type Sep } from './writer/convert-table';
 import { inkOn } from './writer/docx-common';
-import { designOf, hfFrame, HfShapes, stOf, tidy, type HfCell, type HfPen, type HfShape, type HfTool } from './writer/hf-design';
-import { hfDesignGroups } from './writer/hf-ribbon';
+import { Contrast, Minus } from 'lucide-react';
+import { parseColor, withAlpha } from '../shell/color-alpha';
+import { fadeText, hfPicEl, HfPicBox, type HfPicSel, type HfRect } from './writer/hf-pic';
+import { designOf, faded, hfFrame, HfShapes, inkFor, mixOn, stOf, tidy, type HfCell, type HfPen, type HfShape, type HfTool } from './writer/hf-design';
+import { fadeGroup, fadeMenu, hfDesignGroups, type FadeRow } from './writer/hf-ribbon';
 import { HfDrawLayer } from './writer/hf-draw';
 import { HF_TOK, MM_EMPTY, activeRows, applyPreview, dataFromGrid, decodeText, docFields, hfFields, mergeHf, mergedHtml, mfHtml, mfOfTok, mfTok, parseCsv, toCsv, valueOf, xlsxTables, type MMData, type MMState, type MMType } from './writer/mailmerge';
 import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDialog, MergeRangeDialog, NewListDialog, RecipientsDialog, SelectTableDialog } from './writer/mailmerge-dialogs';
@@ -493,7 +496,7 @@ function slotSer(el: Node): string {
     const t = n.tagName;
     if (n.classList.contains('fld')) s += n.dataset.mf ? mfTok(n.dataset.mf) : `{${n.dataset.f}}`;
     else if (t === 'BR') s += '<br>';
-    else if (t === 'IMG') { const src = n.getAttribute('src') ?? ''; if (/^(data:image\/|blob:)/.test(src)) s += `<img src="${src}" style="height:${Math.round(parseFloat(n.style.height) || +(n.getAttribute('height') ?? 0) || 40)}px">`; }
+    else if (t === 'IMG') { const src = n.getAttribute('src') ?? ''; if (/^(data:image\/|blob:)/.test(src)) s += `<img src="${src}" style="height:${Math.round(parseFloat(n.style.height) || +(n.getAttribute('height') ?? 0) || 40)}px${n.style.opacity && +n.style.opacity < 1 ? `;opacity:${+n.style.opacity}` : ''}">`; }
     else if (t === 'DIV' && n.classList.contains('hl')) { const st = n.getAttribute('style'); s += `<div class="hl"${st ? ` style="${st.replace(/"/g, "'")}"` : ''}>${slotSer(n) || '<br>'}</div>`; } // dòng có số đo riêng của tệp Word: giữ nguyên
     else if (t === 'DIV' || t === 'P') s += (idx > 0 && !/(<br>|<\/div>)$/.test(s) ? '<br>' : '') + slotSer(n);
     else if (SLOT_TAGS.has(t)) { const tag = t === 'STRONG' ? 'b' : t === 'EM' ? 'i' : t === 'STRIKE' ? 's' : t.toLowerCase(); const inner = slotSer(n); if (inner) s += `<${tag}>${inner}</${tag}>`; }
@@ -1037,6 +1040,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [multiRects, setMultiRects] = useState<{ l: number; t: number; w: number; h: number }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   /** vẽ hình trong đầu/chân trang: công cụ, nét bút, hình đang chọn */
+  const [hfPic, setHfPic] = useState<HfPicSel | null>(null);
   const [hfTool, setHfTool] = useState<HfTool>('sel'), [hfPen, setHfPen] = useState<HfPen>({ s: 'single', lw: 1, c: '#000000', f: '' }), [hfSel, setHfSel] = useState<null | { part: 'hdr' | 'ftr'; i: number }>(null);
   /** i: ô chữ 0–2; từ 100 trở lên là ô bảng: 100 + hàng × 20 + cột (HF_CELL) */
   const [hfCell, setHfCell] = useState<string | null>(null);
@@ -4601,11 +4605,113 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     insertHtmlCmd(slotHtml(`{${f}}`, '#', '#', docTitle) + '&nbsp;');
     saveSlot(ls.sec, ls.v, ls.part, ls.i, ls.el);
   };
+  /* ---------- đậm nhạt, ảnh trong đầu/chân trang ---------- */
+  const hfV = () => (hfEdit ? variantOf(hfEdit.k) : 'def'), hfOf = (part: HfPart) => { const h = effHF(secs, curSec())[hfV()]; return part === 'hdr' ? h.hx : h.fx; };
+  const hfTbCols = (part: HfPart) => hfOf(part)?.tb?.ws.length ?? 1;
+  const hfSelShape = () => (hfSel ? hfOf(hfSel.part)?.sh?.[hfSel.i] : undefined);
+  const hfPageEl = () => (hfEdit ? docRef.current?.querySelector<HTMLElement>(`.sheet-ov[data-hk="${hfEdit.k}"]`) ?? null : null);
+  const hfPickPct = (ok: (v: number) => void, now: number) => void askNum('Độ đậm', '%', now, 100, ok);
+  const hfDelShape = (s: { part: HfPart; i: number }) => { setHfSel(null); hfRun('shapes', s.part, (l: HfShape[]) => { l.splice(s.i, 1); }); };
+  const hfEditAt = (s: { part: HfPart; i: number }, f: (q: HfShape) => void) => hfRun('shapes', s.part, (l: HfShape[]) => { if (l[s.i]) f(l[s.i]); });
+  const setOp = (q: HfShape, a: number) => { if (a >= 0.999) delete q.o; else q.o = Math.round(a * 100) / 100; };
+  /** sửa ảnh đang chọn trong ô rồi ghi ô */
+  const hfPicEdit = (f: (im: HTMLImageElement) => void) => {
+    const s = hfPic; if (!s) return; const im = hfPicEl(hfPageEl(), s, hfTbCols(s.part), HF_CELL), sl = im?.closest<HTMLElement>('.slot'); if (!im || !sl) return;
+    f(im); saveSlot(curSec(), hfV(), s.part, s.i, sl);
+  };
+  const hfPicDel = () => { hfPicEdit((im) => im.remove()); setHfPic(null); };
+  /** ảnh trong dòng → ảnh đặt tự do ở r (px của trang); không có r: giữ đúng chỗ đang đứng */
+  const hfPicFree = (r0?: HfRect) => {
+    const s = hfPic, ov = hfPageEl(), im = s && hfPicEl(ov, s, hfTbCols(s.part), HF_CELL); if (!s || !im || !ov) return;
+    const a = ov.getBoundingClientRect(), b = im.getBoundingClientRect(), z = a.width / pgPx(s.k).w || 1, r = r0 ?? { x: (b.left - a.left) / z, y: (b.top - a.top) / z, w: b.width / z, h: b.height / z }, src = im.src, o = im.style.opacity ? +im.style.opacity : 1, q = (v: number) => Math.round(v * 100) / 100, n = hfOf(s.part)?.sh?.length ?? 0;
+    flushSync(() => { hfPicEdit((x) => x.remove()); setHfPic(null); });
+    hfRun('shapes', s.part, (l: HfShape[]) => { l.push({ k: 'pic', x: q(r.x), y: q(r.y), w: q(r.w), h: q(r.h), s: 'single', lw: 0, c: '#000000', src, ...(o < 1 ? { o } : {}) }); });
+    setHfSel({ part: s.part, i: n });
+  };
+  /** ảnh đặt tự do → trở lại ô chữ gần nhất theo chiều ngang */
+  hfActs.current.inline = ((part: HfPart, i: number) => {
+    const v = hfV(), pg = pgPx(hfEdit!.k), cols = hfOf(part)?.cols ?? 3;
+    updateSec(styleSrcOf(secs, curSec(), part), (d) => {
+      const h = d.hf[v], x: HfDeco = { ...((part === 'hdr' ? h.hx : h.fx) ?? {}) }, l = [...(x.sh ?? [])], [q] = l.splice(i, 1); if (!q) return d;
+      const f = (q.x + q.w / 2 - pg.ml) / (pg.w - pg.ml - pg.mr), at = cols === 1 ? 1 : cols === 2 ? (f < 0.5 ? 0 : 2) : f < 0.34 ? 0 : f < 0.67 ? 1 : 2;
+      h[part][at] += `<img src="${q.src}" style="height:${Math.round(q.h)}px${q.o ? `;opacity:${q.o}` : ''}">`; x.sh = l; setHfStyle(h, part, part === 'hdr' ? h.hs : h.fs, tidy(x)); return d;
+    });
+  }) as never;
+  const hfSizes = (cur: number, set: (px: number) => void): MenuItem[] => [...[8, 10, 12, 15, 18, 20, 25, 30, 40].map((mm) => ({ label: `Cao ${mm} mm`, icon: null, checked: Math.round(cur / MM) === mm, onClick: () => set(mm * MM) })), { sep: true }, { label: 'Nhập số khác…', icon: null, onClick: () => void askNum('Chiều cao ảnh', 'mm', Math.round((cur / MM) * 10) / 10, 200, (v) => set(Math.max(1, v) * MM)) }];
+  const hfPicMenu = (): MenuItem[] => {
+    const im = hfPic && hfPicEl(hfPageEl(), hfPic, hfTbCols(hfPic.part), HF_CELL); if (!im) return [];
+    return [
+      { label: 'Độ đậm nhạt', icon: lucideMenuIcon(Contrast), sub: () => fadeMenu(im.style.opacity ? +im.style.opacity : 1, (a) => hfPicEdit((x) => { x.style.opacity = a < 0.999 ? String(a) : ''; }), hfPickPct) },
+      { label: 'Cỡ ảnh', icon: lucideMenuIcon(Scaling), sub: hfSizes(parseFloat(im.style.height) || im.offsetHeight, (px) => hfPicEdit((x) => { x.style.height = Math.round(px) + 'px'; })) },
+      { label: 'Đặt tự do trên trang', icon: lucideMenuIcon(Move), onClick: () => hfPicFree() },
+      { sep: true }, { label: 'Xóa ảnh', icon: lucideMenuIcon(Trash2), onClick: hfPicDel },
+    ];
+  };
+  /** menu chuột phải của một hình vẽ hoặc ảnh đặt tự do trong đầu/chân trang */
+  const hfShapeMenu = (s: { part: HfPart; i: number }): MenuItem[] => {
+    const q = hfOf(s.part)?.sh?.[s.i]; if (!q) return [];
+    const pic = q.k === 'pic', flat = q.k === 'line' || q.k === 'arrow', E = (f: (x: HfShape) => void) => hfEditAt(s, f);
+    return [
+      { label: 'Độ đậm nhạt', icon: lucideMenuIcon(Contrast), sub: () => fadeMenu(q.o ?? 1, (a) => E((x) => setOp(x, a)), hfPickPct) },
+      ...(pic ? [
+        { label: 'Cỡ ảnh', icon: lucideMenuIcon(Scaling), sub: hfSizes(q.h, (px) => E((x) => { x.w = Math.round((x.w * px * 100) / x.h) / 100; x.h = Math.round(px * 100) / 100; })) },
+        { label: 'Đưa vào dòng chữ', icon: lucideMenuIcon(Move), onClick: () => { setHfSel(null); hfRun('inline', s.part, s.i); } },
+      ] : [
+        ...(flat ? [] : [{ label: 'Tô nền', icon: lucideMenuIcon(PaintBucket), subCols: 10, sub: () => colorMenu((c) => E((x) => { if (c) { if (!x.f) x.b = 1; x.f = c; } else { delete x.f; delete x.b; } }), 'Không tô nền', q.f ?? '') }]),
+        { label: 'Màu nét', icon: lucideMenuIcon(PenLine), subCols: 10, sub: () => colorMenu((c) => E((x) => { x.c = c || '#000000'; }), undefined, q.c) },
+        { label: 'Độ dày nét', icon: lucideMenuIcon(Minus), sub: [0.5, 1, 1.5, 2.25, 3, 4.5, 6].map((w) => ({ label: String(w).replace('.', ',') + ' pt', icon: null, checked: q.lw === w, onClick: () => E((x) => { x.lw = w; }) })) },
+      ] as MenuItem[]),
+      { label: q.b ? 'Đưa ra trước chữ' : 'Đưa ra sau chữ', icon: lucideMenuIcon(Layers), onClick: () => E((x) => { if (x.b) delete x.b; else x.b = 1; }) },
+      { sep: true }, { label: pic ? 'Xóa ảnh' : 'Xóa hình', icon: lucideMenuIcon(Trash2), onClick: () => hfDelShape(s) },
+    ];
+  };
+  /** đổi đậm nhạt của chữ: phần đang chọn trong ô, không chọn gì thì cả đầu trang (chân trang) */
+  const hfFadeText = (part: HfPart, a: number) => {
+    const ls = lastSlot.current, sl = getSelection(), rg = sl?.rangeCount ? sl.getRangeAt(0) : null, one = ls && rg && !rg.collapsed && ls.el.isConnected && ls.el.contains(rg.commonAncestorContainer) ? rg.cloneRange() : null;
+    if (one) { fadeText(ls!.el, a, one, withAlpha); saveSlot(ls!.sec, ls!.v, ls!.part, ls!.i, ls!.el); return; }
+    const hf = hfPageEl()?.querySelector(`.hf.${part}`), cols = hfTbCols(part); let c = 0;
+    hf?.querySelectorAll<HTMLElement>('.slot').forEach((el) => { const m = /\bs([012])\b/.exec(el.className), i = m ? +m[1] : HF_CELL + Math.floor(c / cols) * 20 + (c++ % cols); fadeText(el, a, null, withAlpha); saveSlot(curSec(), hfV(), part, i, el); });
+  };
+  const hfFadeRows = (): FadeRow[] => {
+    const part = hfEdit!.part, x = designOf(effHF(secs, curSec())[hfV()], part), rows: FadeRow[] = [], hf = hfPageEl()?.querySelector(`.hf.${part}`);
+    const sl = getSelection(), ls = lastSlot.current, some = !!sl && !sl.isCollapsed && !!ls?.el.contains(sl.anchorNode), im = hfPic && hfPicEl(hfPageEl(), hfPic, hfTbCols(hfPic.part), HF_CELL), sh = hfSelShape();
+    const at = some ? sl!.getRangeAt(0).startContainer : Array.from(hf?.querySelectorAll('.slot') ?? []).map((e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n: Node | null; while ((n = w.nextNode())) if ((n.textContent ?? '').replace(/\u200b/g, '')) return n; return null; }).find(Boolean) ?? null;
+    const tc = at ? getComputedStyle((at.nodeType === 1 ? at : at.parentElement) as Element).color : '';
+    if (im) rows.push({ label: 'Ảnh đang chọn', cur: im.style.opacity ? +im.style.opacity : 1, set: (a) => hfPicEdit((q) => { q.style.opacity = a < 0.999 ? String(a) : ''; }) });
+    if (sh) rows.push({ label: sh.k === 'pic' ? 'Ảnh đang chọn' : 'Hình đang chọn', cur: sh.o ?? 1, set: (a) => hfEditAt(hfSel!, (q) => setOp(q, a)) });
+    rows.push({ label: some ? 'Chữ đang chọn' : part === 'hdr' ? 'Chữ của đầu trang' : 'Chữ của chân trang', cur: tc ? parseColor(tc).a : 1, off: !at, set: (a) => hfFadeText(part, a) });
+    if (!im && hf?.querySelector('.slot img')) rows.push({ label: 'Mọi ảnh trong ô chữ', set: (a) => { const cols = hfTbCols(part); let c = 0; hf.querySelectorAll<HTMLElement>('.slot').forEach((el) => { const m = /\bs([012])\b/.exec(el.className), i = m ? +m[1] : HF_CELL + Math.floor(c / cols) * 20 + (c++ % cols), l = el.querySelectorAll('img'); if (!l.length) return; l.forEach((q) => { q.style.opacity = a < 0.999 ? String(a) : ''; }); saveSlot(curSec(), hfV(), part, i, el); }); } });
+    if (!sh && x.sh?.length) rows.push({ label: 'Mọi hình vẽ', cur: x.sh.every((q) => (q.o ?? 1) === (x.sh![0].o ?? 1)) ? x.sh[0].o ?? 1 : undefined, set: (a) => hfRun('shapes', part, (l: HfShape[]) => l.forEach((q) => setOp(q, a))) });
+    const op = (k: 'f' | 'l' | 'b') => (a: number) => hfRun('design', part, (d: HfDeco) => { const was = d.fill && inkFor(mixOn(d.fill, d.op?.f)); d.op = { ...d.op, [k]: a }; if (k === 'f' && d.fill && (!d.ink || d.ink === was)) d.ink = inkFor(mixOn(d.fill, a)); }); // chữ tự đổi đen, trắng theo dải màu mới
+    if (x.fill) rows.push({ label: 'Dải màu', cur: x.op?.f ?? 1, set: op('f') });
+    if (x.ln) rows.push({ label: 'Đường kẻ, khung', cur: x.op?.l ?? 1, set: op('l') });
+    if (x.tb) rows.push({ label: 'Bảng', cur: x.op?.b ?? 1, set: op('b') });
+    return rows;
+  };
+  /** chuột phải trong đầu/chân trang đang sửa: ảnh có lệnh của ảnh, chữ có lệnh của chữ */
+  const hfContext = (e: React.MouseEvent, k: number, part: HfPart) => {
+    if (!hfEdit || locked) return; const t = e.target as HTMLElement, sl = t.closest<HTMLElement>('.slot'); if (!sl) return;
+    e.preventDefault(); e.stopPropagation(); const pos = { x: e.clientX, y: e.clientY };
+    if (t.tagName === 'IMG' && lastSlot.current) {
+      const m = /\bs([012])\b/.exec(sl.className), cs = Array.from(sl.closest('.hf')!.querySelectorAll('.slot.cell')).indexOf(sl), cols = hfTbCols(part), s = { k, part, i: m ? +m[1] : HF_CELL + Math.floor(cs / cols) * 20 + (cs % cols), n: Array.from(sl.querySelectorAll('img')).indexOf(t as HTMLImageElement) };
+      (document.activeElement as HTMLElement | null)?.blur?.(); flushSync(() => { setHfSel(null); setHfPic(s); }); hfMenuAt.current = pos; setHfMenuN((n) => n + 1); return;
+    }
+    const sel = getSelection(), none = !sel || sel.isCollapsed, run = (c: string, v?: string) => () => { runCmd(c, v); const l = lastSlot.current; if (l && c !== 'copy') saveSlot(l.sec, l.v, l.part, l.i, l.el); };
+    const fr = hfFadeRows().find((r) => r.label.startsWith('Chữ'))!;
+    setCtx({ ...pos, items: [
+      { label: 'Cắt', shortcut: 'Ctrl+X', disabled: none, onClick: run('cut') }, { label: 'Sao chép', shortcut: 'Ctrl+C', disabled: none, onClick: run('copy') }, { label: 'Dán', shortcut: 'Ctrl+V', onClick: () => void pasteFromClipboard(null) },
+      { sep: true }, { label: 'Độ đậm nhạt', icon: lucideMenuIcon(Contrast), disabled: fr.off, sub: () => fadeMenu(fr.cur, fr.set, hfPickPct) },
+      { label: 'Màu chữ', icon: lucideMenuIcon(Baseline), disabled: none, subCols: 10, sub: () => colorMenu((c) => run('foreColor', c || '#000000')()) },
+      { sep: true }, { label: 'Đóng đầu trang, chân trang', icon: lucideMenuIcon(X), onClick: closeHf },
+    ] });
+  };
+  const hfMenuAt = useRef({ x: 0, y: 0 }), [hfMenuN, setHfMenuN] = useState(0);
+  useEffect(() => { if (hfMenuN) setCtx({ ...hfMenuAt.current, items: hfPicMenu() }); }, [hfMenuN]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Đóng đầu/chân trang: ghi ô đang gõ trước (rời ô → onBlur). Đóng thẳng thì ô thôi sửa được mà không phát blur – chữ vừa gõ mất */
   const closeHf = () => {
     const a = document.activeElement as HTMLElement | null;
     if (a?.closest('.hf .slot')) a.blur();
-    setHfTool('sel'); setHfSel(null);
+    setHfTool('sel'); setHfSel(null); setHfPic(null);
     setHfEdit(null);
   };
   // mở đầu/chân trang (nhấp đúp, menu): con trỏ vào ngay ô ở chỗ vừa nhấp để gõ được luôn
@@ -4627,7 +4733,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!hfEdit) return;
     const down = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('.hf, .hf-draw') || t.closest('.ribbon-wrap, .ribbon, .tabs, .pop-menu, .dlg')) return;
+      if (t.closest('.hf, .hf-draw, .hf-pic') || t.closest('.ribbon-wrap, .ribbon, .tabs, .pop-menu, .dlg')) return;
       if (t.closest('.body-flow, .writer-scroll')) closeHf();
     };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeHf(); };
@@ -6731,7 +6837,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ] },
       { id: 'hflogog', label: 'Ảnh', items: [
         big({ id: 'hflogo', label: 'Ảnh / Logo', tip: 'Chèn ảnh hoặc logo vào ô đang chọn. Định dạng chữ (phông, cỡ, đậm, màu) dùng các nút ở tab Trang đầu; Enter để xuống dòng.', icon: Image, onClick: () => logoInput.current?.click() }),
+        ...(hfPic || hfSelShape()?.k === 'pic' ? [stack([sm({ id: 'hfpsz', label: 'Cỡ ảnh', icon: Scaling, tip: 'Đổi chiều cao của ảnh đang chọn, giữ tỉ lệ', menu: () => (hfPic ? hfPicMenu() : hfShapeMenu(hfSel!)).find((m) => m.label === 'Cỡ ảnh')!.sub as MenuItem[] })], [sm({ id: 'hfpfr', label: hfPic ? 'Đặt tự do' : 'Đưa vào dòng', icon: Move, tip: hfPic ? 'Tách ảnh khỏi dòng chữ để kéo tới chỗ bất kỳ trên trang' : 'Đưa ảnh trở lại ô chữ gần nhất', onClick: () => { const m = (hfPic ? hfPicMenu() : hfShapeMenu(hfSel!)).find((x) => /^Đặt tự do|^Đưa vào dòng/.test(x.label ?? '')); m?.onClick?.(); } })], [sm({ id: 'hfpdx', label: 'Xóa ảnh', icon: Trash2, onClick: () => (hfPic ? hfPicDel() : hfDelShape(hfSel!)) })])] : []),
       ] },
+      fadeGroup(hfFadeRows, hfPickPct),
       ...hfDesignGroups({
         part, x: designNowOf, accent: pal.c[0], tool: hfTool, pen: hfPen, shape: hfSel ? (hfSel.part === 'hdr' ? effHF(secs, sec)[v].hx : effHF(secs, sec)[v].fx)?.sh?.[hfSel.i] : undefined,
         cell: ls && ls.part === part && ls.i >= HF_CELL ? [Math.floor((ls.i - HF_CELL) / 20), (ls.i - HF_CELL) % 20] : null,
@@ -6809,6 +6917,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       <div
         className={`hf ${part} st-${st}${frame ? ` st-x cols${x!.cols ?? 3}` : ''}${hfEdit ? ' hf-mode' : ''}${editing ? ' editing' : ''}`}
         style={{ ...(part === 'hdr' ? { top: pgPx(k).hd } : { bottom: pgPx(k).fd }), left: ml, right: mr, ['--bandc' as string]: pal.c[0], ...(frame ? frame.css : hfDecoCss(x, part === 'hdr')) }}
+        onClick={(e) => { // bấm vào ảnh trong ô: chọn ảnh (kéo đổi cỡ, đặt tự do, đậm nhạt); bấm chỗ khác: bỏ chọn
+          const im = hfEdit && !locked && (e.target as HTMLElement).tagName === 'IMG' ? e.target as HTMLElement : null, sl = im?.closest<HTMLElement>('.slot'), ls = lastSlot.current;
+          if (!im || !sl || !ls || ls.el !== sl) { if (hfPic) setHfPic(null); return; }
+          const n = Array.from(sl.querySelectorAll('img')).indexOf(im as HTMLImageElement), i = ls.i; sl.blur(); setHfSel(null); setHfPic({ k, part, i, n });
+        }}
+        onContextMenu={(e) => hfContext(e, k, part)}
         onDoubleClick={(e) => { if (editing) return; hfAt.current = { x: e.clientX, y: e.clientY }; setHfEdit({ k, part }); }}
         title={hfEdit ? undefined : 'Nhấp đúp để sửa ' + (part === 'hdr' ? 'đầu trang' : 'chân trang')}
       >
@@ -6824,7 +6938,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               lastSlot.current = { sec, v, part, i, el: e.currentTarget };
               // đang sửa chân trang mà bấm sang ô đầu trang (hoặc sang trang khác): lệnh trên Ribbon theo ô vừa bấm
               if (hfEdit && !editing) setHfEdit({ k, part });
-              if (hfSel) setHfSel(null);
+              if (hfSel) setHfSel(null); if (hfPic) setHfPic(null);
               setHfCell(null);
             }}
             onMouseUp={slotCaretFix}
@@ -6839,11 +6953,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ))}
         {frame?.dec}
         {/* bảng dựng bằng khối, không bằng <table>: các lệnh bảng của thân văn bản không được đụng vào */}
-        {x?.v && x.tb && (() => { const tb = x.tb, S = tb.ws.reduce((a, b) => a + b, 0) || 1, b = tb.ln, bw = Math.max(1, Math.round((b.w * 96) / 72)) * (b.s === 'double' ? 3 : 1), css = b.s === 'none' ? undefined : `${bw}px ${b.s === 'double' ? 'double' : b.s === 'dash' ? 'dashed' : b.s === 'dot' ? 'dotted' : 'solid'} ${b.c}`; return (
+        {x?.v && x.tb && (() => { const tb = faded(x).tb!, S = tb.ws.reduce((a, b) => a + b, 0) || 1, b = tb.ln, bw = Math.max(1, Math.round((b.w * 96) / 72)) * (b.s === 'double' ? 3 : 1), css = b.s === 'none' ? undefined : `${bw}px ${b.s === 'double' ? 'double' : b.s === 'dash' ? 'dashed' : b.s === 'dot' ? 'dotted' : 'solid'} ${b.c}`; return (
           <div className="hf-tb">{tb.t.map((row, r) => <div key={r} className="hf-tr">{row.map((q: HfCell, c) => { const id = HF_CELL + r * 20 + c; return (
             <div key={c} className={'hf-td' + (hfEdit && hfCell === `${part}${id}` ? ' cur' : '')} style={{ width: `${(tb.ws[c] / S) * 100}%`, border: css, background: q.f, color: q.f ? inkOn(q.f) : undefined, textAlign: q.a === 'c' ? 'center' : q.a === 'r' ? 'right' : 'left' }} onMouseDown={(e) => { const s = e.currentTarget.querySelector<HTMLElement>('.slot'); if (hfEdit && s && e.target !== s && !s.contains(e.target as Node)) { e.preventDefault(); s.focus({ preventScroll: true }); } }}>
               {q.d ? <svg className="hf-dg" aria-hidden="true">{q.d & 1 ? <line x1="0" y1="0" x2="100%" y2="100%" stroke={b.c} strokeWidth={Math.max(1, (b.w * 96) / 72)} /> : null}{q.d & 2 ? <line x1="0" y1="100%" x2="100%" y2="0" stroke={b.c} strokeWidth={Math.max(1, (b.w * 96) / 72)} /> : null}</svg> : null}
-              <div className="slot cell" contentEditable={!!hfEdit} suppressContentEditableWarning onFocus={(e) => { lastSlot.current = { sec, v, part, i: id, el: e.currentTarget }; if (hfEdit && !editing) setHfEdit({ k, part }); if (hfSel) setHfSel(null); setHfCell(part + id); }} onMouseUp={slotCaretFix}
+              <div className="slot cell" contentEditable={!!hfEdit} suppressContentEditableWarning onFocus={(e) => { lastSlot.current = { sec, v, part, i: id, el: e.currentTarget }; if (hfEdit && !editing) setHfEdit({ k, part }); if (hfSel) setHfSel(null); if (hfPic) setHfPic(null); setHfCell(part + id); }} onMouseUp={slotCaretFix}
                 onKeyDown={(e) => {
                   if (e.key === 'Tab') { e.preventDefault(); const l = Array.from(e.currentTarget.closest('.hf-tb')!.querySelectorAll<HTMLElement>('.slot')); l[(l.indexOf(e.currentTarget) + (e.shiftKey ? l.length - 1 : 1)) % l.length].focus(); return; }
                   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); getSelection()?.selectAllChildren(e.currentTarget); return; }
@@ -6861,7 +6975,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const hfDrawAt = (k: number) => {
     const h = effHF(secs, secOfPage(k))[variantOf(k)];
     return <HfDrawLayer k={k} w={pgPx(k).w} h={pgPx(k).h} lists={{ hdr: h.hx?.sh ?? NO_SH, ftr: h.fx?.sh ?? NO_SH }} band={{ hdr: h.hs === 'band', ftr: h.fs === 'band' }} part={hfEdit!.part} tool={hfTool} pen={hfPen} sel={hfSel} onTool={setHfTool}
-      onSel={(s) => { setHfSel(s); if (s && s.part !== hfEdit!.part) setHfEdit({ k, part: s.part }); }} onEdit={(part, f) => hfRun('shapes', part, f)} />;
+      onSel={(s) => { setHfSel(s); if (s) setHfPic(null); if (s && s.part !== hfEdit!.part) setHfEdit({ k, part: s.part }); }} onEdit={(part, f) => hfRun('shapes', part, f)} onMenu={(e, s) => setCtx({ x: e.clientX, y: e.clientY, items: hfShapeMenu(s) })} />;
   };
   /** Số trang ở vị trí tùy chỉnh trên trang k (đo từ mép giấy) */
   const pnPosEl = (k: number) => {
@@ -6912,10 +7026,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {fnByPage.get(k) && fnArea(k, fnByPage.get(k)!)}
         {setup.pnPos && pnPosEl(k)}
         {hfEdit?.k === k && hfDrawAt(k)}
+        {hfPic?.k === k && hfEdit && <HfPicBox key={`${hfPic.part}${hfPic.i}-${hfPic.n}`} sel={hfPic} w={pgPx(k).w} find={(b) => hfPicEl(b, hfPic, hfTbCols(hfPic.part), HF_CELL)} onSize={(h) => hfPicEdit((im) => { im.style.height = h + 'px'; })} onFree={hfPicFree} onDel={hfPicDel} onClose={() => setHfPic(null)} onMenu={(e) => { e.preventDefault(); e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, items: hfPicMenu() }); }} />}
         <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
       </div>
     )) : null,
-  }), [paged, pagesN, PITCH, pw, ph, pageColor, wmArea, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, hfTool, hfPen, hfSel, hfCell, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL, fnByPage, footnotes, fnOpts, fnSepPx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [paged, pagesN, PITCH, pw, ph, pageColor, wmArea, mt, mb, ml, mr, effM, textLines, linePx, grid, showBounds, bounds, watermark, showCrop, setup, secs, hf, brkData, pageSecs, pnums, lastSec, hfEdit, hfTool, hfPen, hfSel, hfPic, hfCell, pal, mirror, docTitle, borders, hasCover, PG, mixed, W_ALL, fnByPage, footnotes, fnOpts, fnSepPx]); // eslint-disable-line react-hooks/exhaustive-deps
   /* W32: khung bọc .doc mang kích thước đã thu phóng (transform không đổi chỗ chiếm trong khung cuộn) */
   const docRef = useRef<HTMLDivElement | null>(null);
   /* tay nắm ⋮⋮ kéo ngang đổi cấp mục danh sách (chuột và ngón tay) */

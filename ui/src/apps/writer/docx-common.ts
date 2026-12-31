@@ -20,6 +20,8 @@ export type HfDeco = {
   v?: 1; ln?: HfLn; pad?: number; wide?: 1; cols?: 0 | 1 | 2 | 3; tb?: HfTbl;
   /** hình vẽ của phần này (có thể đi kèm kiểu của tệp, không cần v) */
   sh?: HfShape[];
+  /** độ đậm nhạt 0–1: f = dải màu, l = đường kẻ và khung, b = bảng */
+  op?: { f?: number; l?: number; b?: number };
 };
 export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band'; hx?: HfDeco; fx?: HfDeco };
 /** màu chữ Tự động trên nền: nền đậm chữ trắng, nền nhạt chữ đen – như Word */

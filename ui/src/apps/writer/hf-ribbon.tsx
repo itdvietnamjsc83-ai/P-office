@@ -4,6 +4,7 @@ import {
   AlignCenter, AlignLeft, AlignRight, ArrowRight, Baseline, Circle, Columns2, Grid2x2Plus, LayoutTemplate, Minus, MousePointer2, MoveVertical, PaintBucket, Palette, PanelBottom, PanelTop, PenLine, Pencil, RectangleHorizontal, SeparatorHorizontal, SquareDashed,
   SendToBack, SquareRoundCorner, Star, TableProperties, Trash2,
 } from 'lucide-react';
+import { Contrast } from 'lucide-react';
 import type { MenuItem } from '../../shell/Menu';
 import { big, sm, stack, type Group } from '../../shell/types';
 import { HF_DESIGNS, HF_LINES, HF_POS, HF_WIDTHS, hfFrame, inkFor, lineDemo, padOf, sidesOf, type HfCell, type HfPartKey, type HfPen, type HfPos, type HfShape, type HfTool } from './hf-design';
@@ -18,6 +19,16 @@ export type HfRibbon = {
 const vn = (n: number) => String(n).replace('.', ',');
 const glyph = (d: string, c = '#000', dash?: string) => <svg className="hf-demo" viewBox="0 0 34 18" width={34} height={18}><path d={d} stroke={c} strokeDasharray={dash} fill="none" /></svg>;
 const posIcon = (p: HfPos, hdr: boolean) => { const s = sidesOf(p, hdr); return <svg className="hf-demo" viewBox="0 0 34 18" width={34} height={18}><path d="M9 7h16M9 11h16" stroke="#94a3b8" fill="none" /><path d={`${s.t ? 'M3 3H31' : ''}${s.b ? 'M3 15H31' : ''}${s.l ? 'M3 3V15' : ''}${s.r ? 'M31 3V15' : ''}`} stroke="#000" strokeWidth={1.5} fill="none" /></svg>; };
+const FADES = [1, 0.85, 0.7, 0.5, 0.35, 0.2, 0.1];
+const fadeIcon = (a: number) => <svg viewBox="0 0 26 14" width={26} height={14}><rect x={0.5} y={0.5} width={25} height={13} fill="#fff" stroke="#94a3b8" /><rect x={3} y={3} width={20} height={8} fill="#1e3a8a" fillOpacity={a} /></svg>;
+/** các mức đậm nhạt; pick mở ô nhập số */
+export const fadeMenu = (cur: number | undefined, set: (a: number) => void, pick: (ok: (v: number) => void, now: number) => void): MenuItem[] => {
+  const now = cur === undefined ? undefined : Math.round(cur * 100);
+  return [...FADES.map((a) => ({ label: `${Math.round(a * 100)}%${a === 1 ? ' (đậm đủ)' : ''}`, icon: fadeIcon(a), checked: now === Math.round(a * 100), onClick: () => set(a) })), { sep: true }, { label: 'Nhập số khác…', icon: null, onClick: () => pick((v) => set(Math.max(1, Math.min(100, v)) / 100), now ?? 100) }];
+};
+/** nút Đậm nhạt của thẻ: mỗi thứ đang có trong phần một mục con */
+export type FadeRow = { label: string; cur?: number; set: (a: number) => void; off?: boolean };
+export const fadeGroup = (rows: () => FadeRow[], pick: Parameters<typeof fadeMenu>[2]): Group => ({ id: 'hfopg', label: 'Độ đậm nhạt', items: [big({ id: 'hfop', label: 'Đậm nhạt', tip: 'Làm đậm hoặc nhạt chữ, ảnh, hình vẽ, dải màu, đường kẻ, bảng', icon: Contrast, menu: () => rows().map((r) => ({ label: r.label, icon: fadeIcon(r.cur ?? 1), disabled: r.off, sub: () => fadeMenu(r.cur, r.set, pick) })) })] });
 /** hình thu nhỏ của một thiết kế */
 export const designThumb = (x: HfDeco, part: HfPartKey) => { const f = hfFrame(x, part === 'hdr', 12, 12); return <span className="hf-thumb"><span style={{ ...f.css }}>{f.dec}<i>Aa</i><i>1</i></span></span>; };
 

@@ -34,7 +34,8 @@ import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../sh
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
 import type { Watermark } from './design';
 import { mfFromInstr, mfTok } from './mailmerge';
-import { shapeFrom, stOf, styleOfVal, type HfCell, type HfLineStyle, type HfPage, type HfPos, type HfShape } from './hf-design';
+import { withAlpha } from '../../shell/color-alpha';
+import { faded, PIC_NAME, shapeFrom, stOf, styleOfVal, type HfCell, type HfLineStyle, type HfPage, type HfPos, type HfShape } from './hf-design';
 import { imgSig, readAnc, readDml, readVml, shapeHtml, wrapAttr, type ReadCtx } from './wshape';
 import {
   type DocComment, type DocxFile, type FnOpts, type HF, type HFAll, type HfDeco, inkOn, type Rel, type Slots,
@@ -1916,7 +1917,7 @@ function hfRunCss(rPr: Element | null): string {
   if (onOff(kid(rPr, 'i'))) css.push('font-style:italic');
   const u = kid(rPr, 'u'); const st = onOff(kid(rPr, 'strike'));
   if ((u && at(u, 'val') !== 'none') || st) css.push(`text-decoration:${[u && at(u, 'val') !== 'none' ? 'underline' : '', st ? 'line-through' : ''].filter(Boolean).join(' ')}`);
-  const col = at(kid(rPr, 'color'), 'val'); if (col && /^[0-9A-Fa-f]{6}$/.test(col)) css.push(`color:#${col}`); // Tự động: theo màu mặc định của dải (đen, trắng trên nền đậm)
+  const col = at(kid(rPr, 'color'), 'val'); if (col && /^[0-9A-Fa-f]{6}$/.test(col)) { const tf = kid(kid(kid(rPr, 'textFill'), 'solidFill'), 'srgbClr'), al = atn(kid(tf, 'alpha'), 'val'), h = at(tf, 'val'); css.push(tf && al && h && /^[0-9a-f]{6}$/i.test(h) ? `color:${withAlpha('#' + h, 1 - al / 100000)}` : `color:#${col}`); } // Tự động: theo màu mặc định của dải (đen, trắng trên nền đậm)
   const sz = atn(kid(rPr, 'sz'), 'val'); if (sz) css.push(`font-size:${sz / 2}pt`);
   const rf = kid(rPr, 'rFonts'); const f = at(rf, 'ascii') ?? at(rf, 'hAnsi'); if (f) css.push(`font-family:${f.replace(/["<>]/g, '')}`);
   return css.join(';');
@@ -1987,7 +1988,8 @@ function hfChunks(c: Ctx, p: Element, imgs?: Map<string, string>, m?: { psz: num
         const blip = n.getElementsByTagNameNS('*', 'blip')[0];
         const src = blip ? imgs?.get(at(blip, 'embed') ?? '') : undefined;
         const ext = n.getElementsByTagNameNS('*', 'extent')[0];
-        if (src && ext) put(`<img src="${src}" style="height:${Math.round(emuToPx(atn(ext, 'cy') ?? 0))}px">`);
+        if (n.hasAttribute('data-hfs')) { /* hình, ảnh đặt tự do đã đọc riêng */ }
+        else if (src && ext) { const am = atn(kid(blip, 'alphaModFix'), 'amt'); put(`<img src="${src}" style="height:${Math.round(emuToPx(atn(ext, 'cy') ?? 0))}px${am !== undefined && am < 100000 ? `;opacity:${+(am / 100000).toFixed(2)}` : ''}">`); }
         else if (!n.hasAttribute('data-hfs')) unsup(c, 'Ảnh/hình vẽ trong đầu/chân trang (giữ nguyên nếu không sửa đầu/chân trang)');
       }
       else if (ln === 'Fallback' && n.parentElement?.querySelector('[data-hfs]')) { /* bản dự phòng của hình đã đọc */ }
@@ -2018,7 +2020,7 @@ const isDesign = (t: Element, v = 'P.Office') => at(kid(kid(t, 'tblPr'), 'tblCap
 /** Bảng khung do P.Office ghi (hf-design.tsx designXml): viền, nền, bảng lồng đọc từ thuộc tính thật của bảng, nên sửa bằng Word vẫn giữ */
 function hfDesignRead(c: Ctx, t: Element, isHeader: boolean, imgs?: Map<string, string>): { slots: Slots; x: HfDeco } {
   const pr = kid(t, 'tblPr'), slots: Slots = ['', '', ''], x: HfDeco = { v: 1 };
-  let meta: { cols?: number; pad?: number; ink?: string; wide?: number; p?: HfPos; s?: HfLineStyle } = {}; try { meta = JSON.parse(at(kid(pr, 'tblDescription'), 'val') ?? '{}'); } catch { /* phần mô tả bị sửa: theo thuộc tính của bảng */ }
+  let meta: { cols?: number; pad?: number; ink?: string; wide?: number; p?: HfPos; s?: HfLineStyle; op?: HfDeco['op']; of?: string; ol?: string; ob?: [string, ...string[][]] } = {}; try { meta = JSON.parse(at(kid(pr, 'tblDescription'), 'val') ?? '{}'); } catch { /* phần mô tả bị sửa: theo thuộc tính của bảng */ }
   const ink = /^#[0-9a-f]{6}$/i.test(meta.ink ?? '') ? meta.ink!.toUpperCase() : undefined;
   // màu chữ chung của thiết kế không ghi lặp trong từng đoạn chữ
   const noInk = (h: string) => (ink ? h.replace(new RegExp(`(<span style="(?:[^"]*;)?)color:${ink};?`, 'gi'), '$1').replace(/;"/g, '"').replace(/<span style="">((?:(?!<\/?span\b)[\s\S])*)<\/span>/g, '$1') : h);
@@ -2056,6 +2058,13 @@ function hfDesignRead(c: Ctx, t: Element, isHeader: boolean, imgs?: Map<string, 
     }));
     const from = none ? dg : b0;
     if (cells.length) x.tb = { t: cells, ws: Array.from({ length: nc }, (_v, i) => grid[i] || 1), ln: { s: none ? 'none' : styleOfVal(v), w: from ? (atn(from, 'sz') ?? 6) / 8 : 0.75, c: (from && col(at(from, 'color'))) || '#000000' } };
+  }
+  // độ đậm nhạt: màu trong tệp đúng bằng màu đã pha thì trả lại màu gốc và mức đậm nhạt
+  if (meta.op) {
+    const x1: HfDeco = { ...x, op: meta.op, ...(meta.of && x.fill ? { fill: meta.of } : {}), ...(meta.ol && x.ln ? { ln: { ...x.ln, c: meta.ol } } : {}) };
+    if (meta.ob && x.tb) x1.tb = { ...x.tb, ln: { ...x.tb.ln, c: meta.ob[0] }, t: x.tb.t.map((r, i) => r.map((q, j) => { const f = (meta.ob![i + 1] as string[] | undefined)?.[j]; return q.f && f ? { ...q, f } : q; })) };
+    const a = faded(x1), same = (p?: string, q?: string) => (p ?? '').toUpperCase() === (q ?? '').toUpperCase();
+    if (same(a.fill, x.fill) && same(a.ln?.c, x.ln?.c) && same(a.tb?.ln.c, x.tb?.ln.c)) return { slots, x: x1 };
   }
   return { slots, x };
 }
@@ -2129,14 +2138,23 @@ function hfRead(c: Ctx, xml: string | undefined, isHeader: boolean, imgs?: Map<s
   const hl = (css: string, h: string) => `<div class="hl"${css ? ` style="${css}"` : ''}>${h || '<br>'}</div>`;
   const all = flat(Array.from(d.documentElement.children));
   // hình vẽ đơn (đường kẻ, khung, nét bút…) neo theo trang: hiện và sửa được như hình vẽ của P.Office. Hộp chữ, nhóm hình, ảnh: như cũ
-  const sh: HfShape[] = [];
+  const sh: HfShape[] = [], zOf = new Map<HfShape, number>(), putSh = (s: HfShape, dr: Element) => { sh.push(s); zOf.set(s, atn(kid(dr, 'anchor'), 'relativeHeight') ?? 0); };
   if (page) {
+    for (const dr of Array.from(d.getElementsByTagNameNS('*', 'drawing'))) {
+      const an = kid(dr, 'anchor'), nm = at(kid(an, 'docPr'), 'name') ?? ''; if (!an || !nm.startsWith(PIC_NAME)) continue;
+      const blip = dr.getElementsByTagNameNS('*', 'blip')[0], src = blip && imgs?.get(at(blip, 'embed') ?? ''), off = (t: string) => { const q = kid(an, t); return at(q, 'relativeFrom') === 'page' ? Number(kid(q, 'posOffset')?.textContent ?? NaN) : NaN; }, x = off('positionH'), y = off('positionV'), ex = kid(an, 'extent');
+      if (!src || isNaN(x) || isNaN(y) || !ex) continue;
+      const am = atn(kid(blip, 'alphaModFix'), 'amt'), rot = atn(dr.getElementsByTagNameNS('*', 'xfrm')[0] ?? null, 'rot'), px = (v: number) => Math.round((v / 9525) * 100) / 100;
+      putSh({ k: 'pic', x: px(x), y: px(y), w: px(atn(ex, 'cx') ?? 0), h: px(atn(ex, 'cy') ?? 0), s: 'single', lw: 0, c: '#000000', src, ...(at(an, 'behindDoc') === '1' ? { b: 1 as const } : {}), ...(rot ? { rot: rot / 60000 } : {}), ...(am !== undefined && am < 100000 ? { o: +(am / 100000).toFixed(2) } : {}) }, dr);
+      dr.setAttribute('data-hfs', '1');
+    }
     const p1 = all.find((e) => e.localName === 'p');
     for (const dr of Array.from(d.getElementsByTagNameNS('*', 'drawing'))) {
       if (!dr.getElementsByTagNameNS('*', 'wsp').length || dr.parentElement?.closest('Fallback') || dr.getElementsByTagNameNS('*', 'txbxContent').length) continue;
       const r = readDml(dr, shapeCtx(c)), s = r && shapeFrom(r, dr, page, isHeader, !!p1?.contains(dr)); if (!s) continue;
-      sh.push(s); dr.setAttribute('data-hfs', '1');
+      putSh(s, dr); dr.setAttribute('data-hfs', '1');
     }
+    if (sh.some((s) => s.k === 'pic')) sh.sort((a, b) => zOf.get(a)! - zOf.get(b)!); // ảnh và hình đọc hai lượt: trả lại thứ tự lớp
   }
   const isPnPara = (p: Element) => (!!kid(kid(p, 'pPr'), 'framePr') && hasPageField(p)) || (!!p.getElementsByTagNameNS('*', 'txbxContent')[0] && !!p.getElementsByTagNameNS('*', 'anchor')[0]);
   const dt = all.find((e) => e.localName === 'tbl' && isDesign(e)), design = dt ? hfDesignRead(c, dt, isHeader, imgs) : null;

@@ -5,6 +5,7 @@
    - DOCX: bảng khung một hàng (tblCaption "P.Office") mang viền, nền, lề ô thật; bảng của người dùng là bảng lồng ở hàng hai; hình vẽ là
      wps neo theo trang giấy. Đọc lại từ chính các thuộc tính đó nên sửa bằng Word rồi mở lại vẫn đúng.
    ===================================================================== */
+import { parseColor, withAlpha } from '../../shell/color-alpha';
 import type { CSSProperties, ReactNode } from 'react';
 import { inkOn, type HF, type HfDeco } from './docx-common';
 import { custGeomXml } from '../slide/dml';
@@ -16,7 +17,7 @@ export type HfPos = 'near' | 'edge' | 'tb' | 'left' | 'right' | 'lr' | 'box';
 export type HfLn = { s: HfLineStyle; w: number; c: string; p: HfPos };
 /** Hình vẽ: tọa độ px đo từ góc trên trái trang giấy. line, arrow: điểm đầu (x, y), điểm cuối (x + w, y + h), w và h có thể âm.
     d: nét bút trong ô 1000×1000. b: nằm sau chữ */
-export type HfShape = { k: 'line' | 'arrow' | 'rect' | 'round' | 'oval' | 'pen'; x: number; y: number; w: number; h: number; s: HfLineStyle; lw: number; c: string; f?: string; d?: string; rot?: number; b?: 1 };
+export type HfShape = { k: 'line' | 'arrow' | 'rect' | 'round' | 'oval' | 'pen' | 'pic'; x: number; y: number; w: number; h: number; s: HfLineStyle; lw: number; c: string; f?: string; d?: string; rot?: number; b?: 1; /** độ đậm 0–1 (vắng = đậm đủ) */ o?: number; /** ảnh đặt tự do */ src?: string };
 /** t: chữ trong ô (cùng cách ghi với ba ô của đầu trang), f: nền, d: kẻ chéo (1 xuống, 2 lên, 3 cả hai), a: căn */
 export type HfCell = { t: string; f?: string; d?: number; a?: 'c' | 'r' };
 export type HfTbl = { t: HfCell[][]; ws: number[]; ln: { s: HfLineStyle | 'none'; w: number; c: string } };
@@ -55,8 +56,19 @@ function paint(s: HfLineStyle, w: number, c: string, vert: boolean): CSSProperti
   }
   return { background: c };
 }
+const n6 = (c: string) => { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+/** màu c pha nhạt còn a trên nền bg (giấy trắng): Word không có độ trong suốt cho viền, nền ô nên ghi màu đã pha */
+export const mixOn = (c: string, a: number | undefined, bg = '#FFFFFF') => { if (a === undefined || a >= 0.999 || !/^#[0-9a-f]{6}$/i.test(c)) return c; const x = n6(c), y = n6(bg); return '#' + x.map((v, i) => Math.round(v * a + y[i] * (1 - a)).toString(16).padStart(2, '0')).join('').toUpperCase(); };
+/** Thiết kế với màu đã pha theo độ đậm nhạt của dải màu (f), đường kẻ (l), bảng (b) – dùng để vẽ và để ghi tệp */
+export const faded = (x: HfDeco): HfDeco => {
+  const o = x.op; if (!o) return x;
+  const fill = x.fill && mixOn(x.fill, o.f);
+  return { ...x, ...(fill ? { fill } : {}), ...(x.ln ? { ln: { ...x.ln, c: mixOn(x.ln.c, o.l) } } : {}),
+    ...(x.tb ? { tb: { ...x.tb, ln: { ...x.tb.ln, c: mixOn(x.tb.ln.c, o.b, fill) }, t: x.tb.t.map((r) => r.map((q) => (q.f ? { ...q, f: mixOn(q.f, o.b, fill) } : q))) } } : {}) };
+};
 /** Khung chừa chỗ (padding) của đầu/chân trang có thiết kế và lớp trang trí nằm sau chữ */
-export function hfFrame(x: HfDeco, hdr: boolean, ml: number, mr: number): { css: CSSProperties; dec: ReactNode } {
+export function hfFrame(x0: HfDeco, hdr: boolean, ml: number, mr: number): { css: CSSProperties; dec: ReactNode } {
+  const x = faded(x0);
   const ln = x.ln, sd = ln ? sidesOf(ln.p, hdr) : { t: false, b: false, l: false, r: false };
   const st = ln ? strokes(ln.s, ln.w) : { list: [], total: 0 }, T = st.total, pv = padOf(x) * PX, ph = insetOf(x) * PX, wide = !!(x.wide && x.fill);
   const css: CSSProperties = { padding: `${r2(pv + (sd.t ? T : 0))}px ${r2(ph + (sd.r && !wide ? T : 0))}px ${r2(pv + (sd.b ? T : 0))}px ${r2(ph + (sd.l && !wide ? T : 0))}px`, color: x.ink ?? (x.fill ? inkOn(x.fill) : undefined), background: 'none', border: 0, borderRadius: 0, isolation: 'isolate' };
@@ -86,6 +98,7 @@ export const stOf = (x: HfDeco): HF['hs'] => (x.fill ? 'band' : x.ln ? 'line' : 
 export const tidy = (x: HfDeco): HfDeco | undefined => {
   if (x.sh && !x.sh.length) delete x.sh;
   if (!x.fill) delete x.wide;
+  if (x.op) { if (!x.fill) delete x.op.f; if (!x.ln) delete x.op.l; if (!x.tb) delete x.op.b; for (const k of ['f', 'l', 'b'] as const) if (x.op[k] === undefined || x.op[k]! >= 0.999) delete x.op[k]; if (!Object.keys(x.op).length) delete x.op; }
   if (x.v && !x.ln && !x.fill && !x.tb && !x.ink && (x.cols ?? 3) === 3) { delete x.v; delete x.pad; delete x.cols; }
   return Object.keys(x).length ? x : undefined;
 };
@@ -110,6 +123,8 @@ const comp = (s: HfLineStyle, W: number): { n: [number, number][]; T: number } =
 };
 export const shapeTotal = (s: HfShape) => comp(s.s, Math.max(1, s.lw * PX)).T;
 export function ShapeG({ s }: { s: HfShape }) {
+  if (s.o !== undefined && s.o < 0.999) return <g opacity={s.o}><ShapeG s={{ ...s, o: undefined }} /></g>;
+  if (s.k === 'pic') { const b = boxOf(s); return <image href={s.src} x={b.x} y={b.y} width={b.w} height={b.h} preserveAspectRatio="none" transform={s.rot ? `rotate(${s.rot} ${b.x + b.w / 2} ${b.y + b.h / 2})` : undefined} />; }
   const W = Math.max(1, s.lw * PX), c = comp(s.s, W), b = boxOf(s), dash = dashOf(s.s, W), base = { stroke: s.c, strokeDasharray: dash, fill: 'none' };
   const rot = s.rot ? `rotate(${s.rot} ${b.x + b.w / 2} ${b.y + b.h / 2})` : undefined;
   if (s.k === 'line' || s.k === 'arrow') {
@@ -153,8 +168,8 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 /** Điểm dừng tab giữa, phải của dòng chữ. Bỏ hai điểm dừng 4680, 9360 của kiểu Header/Footer: còn chúng thì dấu tab thứ hai dừng ở giữa trang, chữ ô phải nằm sai chỗ trong Word */
 export const hfTabs = (mid: number, right: number) => `<w:tabs>${[[mid, 'center'], [right, 'right'], ...[4680, 9360].filter((v) => v !== mid && v !== right).map((v) => [v, 'clear'])].sort((a, b) => +a[0] - +b[0]).map(([p, v]) => `<w:tab w:val="${v}" w:pos="${p}"/>`).join('')}</w:tabs>`;
 /** Bảng khung của phần có thiết kế. lines: XML các dòng chữ của ba ô, one: mỗi ô một dòng, không ảnh → một đoạn dùng điểm dừng tab như thường */
-export function designXml(x: HfDeco, hdr: boolean, g: HfGeo, pStyle: string, lines: string[][], one: boolean, cellLines: (t: string, dark: boolean) => string[]): string {
-  const wide = !!(x.wide && x.fill), W = wide ? g.tw + g.ml + g.mr : g.tw, ip = tw(insetOf(x)), L = wide ? g.ml : ip, R = wide ? g.mr : ip, pv = tw(padOf(x)), cols = x.cols ?? 3, tb = x.tb;
+export function designXml(x0: HfDeco, hdr: boolean, g: HfGeo, pStyle: string, lines: string[][], one: boolean, cellLines: (t: string, dark: boolean) => string[]): string {
+  const x = faded(x0), wide = !!(x.wide && x.fill), W = wide ? g.tw + g.ml + g.mr : g.tw, ip = tw(insetOf(x)), L = wide ? g.ml : ip, R = wide ? g.mr : ip, pv = tw(padOf(x)), cols = x.cols ?? 3, tb = x.tb;
   const sd = x.ln ? sidesOf(x.ln.p, hdr) : null, ln = x.ln;
   // chế độ tương thích < 15: tblInd tính tới mép chữ của ô đầu, không phải mép bảng
   const ind = (wide ? -g.ml : 0) + (g.compat < 15 ? L : 0);
@@ -179,21 +194,32 @@ export function designXml(x: HfDeco, hdr: boolean, g: HfGeo, pStyle: string, lin
     const nested = `<w:tbl><w:tblPr><w:tblW w:w="${inner}" w:type="dxa"/>${g.compat < 15 ? '<w:tblInd w:w="80" w:type="dxa"/>' : ''}<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((t) => bdXml(t, b)).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/>${mar('tblCellMar', 20, 80, 20, 80)}${LOOK}<w:tblCaption w:val="P.Office bảng"/></w:tblPr><w:tblGrid>${cw.map((v) => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
     row2 = `<w:tr><w:tc><w:tcPr><w:tcW w:w="${W}" w:type="dxa"/>${ws.length > 1 ? `<w:gridSpan w:val="${ws.length}"/>` : ''}${shd}${mar('tcMar', cols === 0 ? pv : 40, L, pv, R)}</w:tcPr>${nested}<w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr>`;
   }
-  const meta: Record<string, unknown> = { cols, pad: x.pad, ink: x.ink, wide: wide ? 1 : undefined, p: ln?.p, s: ln?.s };
+  const meta: Record<string, unknown> = { cols, pad: x.pad, ink: x.ink, wide: wide ? 1 : undefined, p: ln?.p, s: ln?.s,
+    // độ đậm nhạt: tệp ghi màu đã pha, màu gốc để ở đây; sửa bằng Word (màu trong tệp khác màu đã pha) thì theo tệp
+    ...(x0.op ? { op: x0.op, of: x0.op.f ? x0.fill : undefined, ol: x0.op.l ? x0.ln?.c : undefined, ob: x0.op.b && x0.tb ? [x0.tb.ln.c, ...x0.tb.t.map((r) => r.map((q) => q.f ?? ''))] : undefined } : {}) };
   return `<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/>${ind ? `<w:tblInd w:w="${ind}" w:type="dxa"/>` : ''}<w:tblBorders>${bdXml('top', sideLn(false), !!sd?.t)}${bdXml('left', sideLn(false), !!sd?.l && !wide)}${bdXml('bottom', sideLn(true), !!sd?.b)}${bdXml('right', sideLn(true), !!sd?.r && !wide)}<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/>${mar('tblCellMar', 0, 0, 0, 0)}${LOOK}<w:tblCaption w:val="P.Office"/><w:tblDescription w:val="${esc(JSON.stringify(meta))}"/></w:tblPr><w:tblGrid>${ws.map((v) => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${tcs.length ? `<w:tr>${tcs.join('')}</w:tr>` : ''}${row2}</w:tbl><w:p><w:pPr>${pStyle}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`;
 }
 let shapeId = 9500;
+/** tên ảnh đặt tự do trong tệp: dấu để đọc lại đúng loại này */
+export const PIC_NAME = 'Ảnh đầu chân trang';
 /** Các hình vẽ → run neo theo trang giấy (đặt trong một đoạn bất kỳ của phần) */
-export function shapesXml(list?: HfShape[]): string {
+export function shapesXml(list?: HfShape[], picRid?: (src: string) => string): string {
   return (list ?? []).map((s, i) => {
+    const al = s.o !== undefined && s.o < 0.999 ? Math.round(s.o * 100000) : 0;
+    if (s.k === 'pic') {
+      const rid = s.src ? picRid?.(s.src) : ''; if (!rid) return '';
+      const b = boxOf(s), E = (v: number) => Math.round(v * EMU), id = shapeId++, nm = `${PIC_NAME} ${i + 1}`;
+      return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251670000 + i * 1024}" behindDoc="${s.b ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${E(b.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${E(b.y)}</wp:posOffset></wp:positionV><wp:extent cx="${E(b.w)}" cy="${E(b.h)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="${nm}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${nm}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}">${al ? `<a:alphaModFix amt="${al}"/>` : ''}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${s.rot ? ` rot="${Math.round(s.rot * 60000)}"` : ''}><a:off x="0" y="0"/><a:ext cx="${E(b.w)}" cy="${E(b.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+    }
     const b = boxOf(s), E = (v: number) => Math.round(v * EMU), cx = E(b.w), cy = E(b.h), line = s.k === 'line' || s.k === 'arrow', W = Math.max(1, s.lw * PX);
     const cm = s.k === 'pen' ? '' : s.s === 'double' ? 'dbl' : s.s === 'triple' ? 'tri' : s.s === 'thickthin' ? 'thickThin' : s.s === 'thinthick' ? 'thinThick' : '';
     const lw = cm ? comp(s.s, W).T : s.lw * PX, pd = s.s === 'dash' ? 'dash' : s.s === 'dot' ? 'sysDot' : s.s === 'dashdot' ? 'dashDot' : '';
-    const prst = { line: 'line', arrow: 'straightConnector1', rect: 'rect', round: 'roundRect', oval: 'ellipse', pen: '' }[s.k];
+    const clr = (c: string) => `<a:srgbClr val="${hex(c)}"${al ? `><a:alpha val="${al}"/></a:srgbClr>` : '/>'}`;
+    const prst = { line: 'line', arrow: 'straightConnector1', rect: 'rect', round: 'roundRect', oval: 'ellipse', pen: '', pic: '' }[s.k];
     const geom = s.k === 'pen' ? custGeomXml(s.d ?? '') : `<a:prstGeom prst="${prst}"><a:avLst>${s.k === 'round' ? '<a:gd name="adj" fmla="val 25000"/>' : ''}</a:avLst></a:prstGeom>`;
     const xf = `<a:xfrm${s.rot ? ` rot="${Math.round(s.rot * 60000)}"` : ''}${line && s.w < 0 ? ' flipH="1"' : ''}${line && s.h < 0 ? ' flipV="1"' : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
     const id = shapeId++;
-    return `<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251670000 + i * 1024}" behindDoc="${s.b ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${E(b.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${E(b.y)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Hình đầu chân trang ${i + 1}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>${line ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr/>'}<wps:spPr>${xf}${geom}${s.f && !line ? `<a:solidFill><a:srgbClr val="${hex(s.f)}"/></a:solidFill>` : '<a:noFill/>'}<a:ln w="${E(lw)}"${s.k === 'pen' ? ' cap="rnd"' : ''}${cm ? ` cmpd="${cm}"` : ''}><a:solidFill><a:srgbClr val="${hex(s.c)}"/></a:solidFill>${pd ? `<a:prstDash val="${pd}"/>` : ''}${s.k === 'pen' ? '<a:round/>' : s.k === 'rect' ? '<a:miter lim="800000"/>' : ''}${s.k === 'arrow' ? '<a:tailEnd type="arrow"/>' : ''}</a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>`;
+    return `<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251670000 + i * 1024}" behindDoc="${s.b ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${E(b.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${E(b.y)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Hình đầu chân trang ${i + 1}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>${line ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr/>'}<wps:spPr>${xf}${geom}${s.f && !line ? `<a:solidFill>${clr(s.f)}</a:solidFill>` : '<a:noFill/>'}<a:ln w="${E(lw)}"${s.k === 'pen' ? ' cap="rnd"' : ''}${cm ? ` cmpd="${cm}"` : ''}><a:solidFill>${clr(s.c)}</a:solidFill>${pd ? `<a:prstDash val="${pd}"/>` : ''}${s.k === 'pen' ? '<a:round/>' : s.k === 'rect' ? '<a:miter lim="800000"/>' : ''}${s.k === 'arrow' ? '<a:tailEnd type="arrow"/>' : ''}</a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>`;
   }).join('');
 }
 
@@ -209,12 +235,15 @@ export function shapeFrom(r: ReadShape, dr: Element, g: HfPage, hdr: boolean, fi
   const V: Record<string, [number, number]> = { page: [0, g.h], margin: [g.mt, g.h - g.mt - g.mb], topMargin: [0, g.mt], bottomMargin: [g.h - g.mb, g.mb], ...(hdr && firstP ? { paragraph: [g.hd, 0], line: [g.hd, 0] } : {}) };
   const a = H[anc.hr], b = V[anc.vr]; if (!a || !b || anc.px !== undefined || anc.py !== undefined) return null;
   const x = r2(base(0, a[0], a[1], anc.x, anc.ha, ws.w)), y = r2(base(0, b[0], b[1], anc.y, anc.va, ws.h));
-  const f = ws.fill?.kind === 'solid' && HEX6.test(ws.fill.c) ? ws.fill.c.toUpperCase() : undefined; if (ws.fill?.kind === 'solid' && !f) return null;
-  const ln = ws.ln; if (!ln && !f) return null; if (ln && !HEX6.test(ln.c)) return null;
+  // độ trong suốt chung của nền và nét → độ đậm nhạt của hình; hai mức khác nhau thì để như hình của tệp
+  const op = [ws.fill?.kind === 'solid' ? parseColor(ws.fill.c).a : null, ws.ln ? parseColor(ws.ln.c).a : null].filter((v): v is number => v !== null), o = op[0] ?? 1; if (op.some((v) => Math.abs(v - o) > 0.01)) return null;
+  const solid = (c: string) => (o < 0.999 ? withAlpha(c, 1) : c);
+  const f = ws.fill?.kind === 'solid' && HEX6.test(solid(ws.fill.c)) ? solid(ws.fill.c).toUpperCase() : undefined; if (ws.fill?.kind === 'solid' && !f) return null;
+  const ln = ws.ln && { ...ws.ln, c: solid(ws.ln.c) }; if (!ln && !f) return null; if (ln && !HEX6.test(ln.c)) return null;
   const le = Array.from(dr.getElementsByTagNameNS('*', 'ln'))[0], cm = le?.getAttribute('cmpd') ?? '', pd = ln?.dn ?? ln?.pd ?? '';
   const s: HfLineStyle = cm === 'dbl' ? 'double' : cm === 'tri' ? 'triple' : cm === 'thickThin' ? 'thickthin' : cm === 'thinThick' ? 'thinthick' : /DashDot|dashDot/.test(pd) ? 'dashdot' : /ash/.test(pd) ? 'dash' : /ot$/.test(pd) ? 'dot' : 'single';
   const T = ln ? ln.w : 0, Wx = s === 'double' ? T / 3 : s === 'triple' ? T / 5 : s === 'thickthin' || s === 'thinthick' ? Math.max(T - 2, (T * 3) / 5) : T;
-  const st = { s, lw: r2(Wx / PX), c: ln ? ln.c.toUpperCase() : f!, ...(f ? { f } : {}), ...(anc.behind ? { b: 1 as const } : {}), ...(ws.rot ? { rot: ws.rot } : {}) };
+  const st = { s, lw: r2(Wx / PX), c: ln ? ln.c.toUpperCase() : f!, ...(f ? { f } : {}), ...(anc.behind ? { b: 1 as const } : {}), ...(ws.rot ? { rot: ws.rot } : {}), ...(o < 0.999 ? { o: Math.round(o * 100) / 100 } : {}) };
   if (ws.d) return ws.fh || ws.fv ? null : { k: 'pen', x, y, w: Math.max(1, ws.w), h: Math.max(1, ws.h), d: ws.d, ...st };
   const p = ws.prst ?? '';
   if (p === 'line' || p === 'straightConnector1') {

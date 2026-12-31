@@ -12,7 +12,8 @@ import { eqSig, ommlOf } from './math';
 import { fontLineFactor, lhWord } from './lineh';
 import { brkBorder, pgBordersXml, sameBorder, withPgBorders } from './pgborders';
 import { HF_TOK, mfInstr, mfOfTok } from './mailmerge';
-import { designXml, hfTabs, shapesXml, type HfGeo } from './hf-design';
+import { designXml, hfTabs, mixOn, shapesXml, type HfGeo } from './hf-design';
+import { parseColor } from '../../shell/color-alpha';
 import { anchorXml, foldShape, groupXml, patchPicDrawing, shapeXml, type Anc as ShapeAnc } from './wshape';
 import { styleAliases, stylesOfXml, canonStyleRefs, localizeStyleRefs } from './style-ids';
 import { baseOf, docRoot, extra, fixBookmarks, mark, RawDoc, resolveKeep, stripMarks, tocRowXml } from './docx-keep';
@@ -40,7 +41,7 @@ import {
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
-export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean };
+export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean };
 type Ctx = {
   /** Normal không căn trái / có thụt dòng đầu (chữ đặt thẳng trong ô bảng không theo) */
   /** dấu hiệu từng cấp của các định nghĩa đánh số vừa tạo */
@@ -94,7 +95,7 @@ function rPrXml(f: RunFmt): string {
   on(f.b, 'b'); on(f.b, 'bCs'); on(f.i, 'i'); on(f.i, 'iCs'); on(f.caps, 'caps'); on(f.sc, 'smallCaps'); on(f.s, 'strike');
   if (f.hidden) x += '<w:vanish/>';
   if (f.ls !== undefined) x += `<w:spacing w:val="${Math.round(f.ls * 20)}"/>`; // 0 = đặt lại độ co/giãn của kiểu
-  if (f.color) x += `<w:color w:val="${f.color}"/>`;
+  if (f.color) x += `<w:color w:val="${f.al ? mixOn('#' + f.color.replace('#', ''), f.al).slice(1) : f.color}"/>`;
   if (f.kern !== undefined) x += `<w:kern w:val="${f.kern ? 2 : 0}"/>`;
   if (f.size) x += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
   if (f.hl) x += `<w:highlight w:val="${f.hl}"/>`;
@@ -102,6 +103,8 @@ function rPrXml(f: RunFmt): string {
   if (f.u) x += `<w:u w:val="${f.uv ?? 'single'}"/>`; else if (f.u === false) x += '<w:u w:val="none"/>';
   if (f.sub) x += '<w:vertAlign w:val="subscript"/>';
   if (f.sup) x += '<w:vertAlign w:val="superscript"/>';
+  // chữ nhạt: Word dùng w14:textFill (màu gốc + độ trong suốt), phần mềm khác dùng w:color đã pha
+  if (f.color && f.al) x += `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${f.color.replace('#', '')}"><w14:alpha w14:val="${Math.round((1 - f.al) * 100000)}"/></w14:srgbClr></w14:solidFill></w14:textFill>`;
   if (f.chg) x += f.chg.replace('@@CHG@@', () => String(500000 + ++chgSeq));
   return x ? `<w:rPr>${x}</w:rPr>` : '';
 }
@@ -130,7 +133,7 @@ export function fmtFromEl(el: Element, f: RunFmt): RunFmt {
     if (o.u) { const ds = st.textDecorationStyle; const v = ({ double: 'double', dotted: 'dotted', dashed: 'dash', wavy: 'wave' } as Record<string, string>)[ds]; if (v) o.uv = v; else if (parseFloat(st.textDecorationThickness) >= 2) o.uv = 'thick'; }
     const ff = st.fontFamily; if (ff) o.font = ff.split(',')[0].replace(/["']/g, '').trim();
     const sz = cssLenPt(st.fontSize, o.size ?? 13); if (sz) o.size = Math.round(sz * 2) / 2;
-    const col = cssColorHex(st.color); if (col) o.color = col;
+    const col = cssColorHex(st.color); if (col) { o.color = col; const a = /^rgba/.test(st.color) ? parseColor(st.color).a : 1; o.al = a > 0.001 && a < 0.999 ? a : undefined; }
     // nền của đoạn và của ô bảng ghi ở w:pPr / w:tcPr, không ghi thêm vào từng khúc chữ
     const bg = BG_OWN.test(el.tagName) ? null : cssColorHex(st.backgroundColor); if (bg) { o.bg = bg; o.hl = undefined; } else if (st.backgroundColor === 'transparent') o.bg = undefined;
     const va = st.verticalAlign; if (va === 'super') o.sup = true; if (va === 'sub') o.sub = true;
@@ -205,14 +208,14 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
   }
   const id = c.mediaN + 100;
   const cx = pxToEmu(w! * 96 / 72), cy = pxToEmu(h! * 96 / 72);
-  const alt = img.getAttribute('alt') ?? '';
+  const alt = img.getAttribute('alt') ?? '', op = parseFloat(st?.opacity ?? ''), fade = op > 0 && op < 0.999 ? `<a:alphaModFix amt="${Math.round(op * 100000)}"/>` : '';
   const float = st?.float;
   const anchor = float === 'left' || float === 'right';
   // ảnh P.Office đặt Sau chữ / Trước chữ (neo theo đoạn, vị trí do placeShapes tính) → wp:anchor như Word
   const wrapA = img.getAttribute('data-wrap') ?? '';
   let fanc: ShapeAnc | null = null;
   if (img.getAttribute('data-anc') && wrapA && wrapA !== 'inline') { foldShape(img as HTMLElement); try { fanc = JSON.parse(img.getAttribute('data-anc')!); } catch { fanc = null; } }
-  const inner = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Hình ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blipExt ? `<a:blip r:embed="${rid}">${blipExt}</a:blip>` : `<a:blip r:embed="${rid}"/>`}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfAttrs(img)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  const inner = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Hình ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blipExt || fade ? `<a:blip r:embed="${rid}">${fade}${blipExt}</a:blip>` : `<a:blip r:embed="${rid}"/>`}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfAttrs(img)}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
   const drawing = fanc
     ? anchorXml(fanc, cx, cy, { eff: '<wp:effectExtent l="0" t="0" r="0" b="0"/>', docPr: `<wp:docPr id="${id}" name="Hình ${id}"${alt ? ` descr="${esc(alt)}"` : ''}/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: inner })
     : anchor
@@ -1107,13 +1110,20 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   const saved = { rels: c.rels, nextRel: c.nextRel };
   const own: Rel[] = [];
   c.rels = own; c.nextRel = 1;
-  let body: string;
+  let body: string, shX = '';
   const pStyle = `<w:pStyle w:val="${isHeader ? 'Header' : 'Footer'}"/>`;
   const bdrSide = isHeader ? 'bottom' : 'top';
   const shd = style === 'band' || deco?.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${(deco?.fill ?? '#E7E6E6').slice(1).toUpperCase()}"/>` : '';
   const line = style === 'line' || !!deco?.bd, bdAttr = (sp: number) => (deco?.bd ? `w:val="${deco.bd[0]}" w:sz="${deco.bd[1]}" w:space="${sp ? deco.bd[2] : 0}" w:color="${deco.bd[3].slice(1).toUpperCase()}"` : `w:val="single" w:sz="6" w:space="${sp}" w:color="auto"`);
   const ink = deco?.ink && deco.ink !== (deco.fill ? inkOn(deco.fill) : '#000000') ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
   try {
+    if (deco?.sh?.length) shX = shapesXml(deco.sh, (src) => {
+      const d = srcData(src); if (!d || !/^image\//.test(d.mime)) return '';
+      const ext = ({ 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/webp': 'webp' } as Record<string, string>)[d.mime] ?? 'png';
+      let path = `media/image${++c.mediaN}.${ext}`; while (c.m.keep && c.parts['word/' + path] !== undefined) path = `media/image${++c.mediaN}.${ext}`;
+      c.media.push({ path: 'word/' + path, data: d.bytes }); c.ctDefaults.add(ext);
+      return addRel(c, REL('image'), path);
+    });
     const cells = slots.map((sl) => slotLines(c, sl, title, ink));
     const one = cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl));
     if (deco?.v) body = designXml(deco, isHeader, geo ?? { tw: c.textWidthTw, ml: 1440, mr: 1440, compat: 15 }, pStyle, cells, one, (t, own) => slotLines(c, t, title, own ? {} : ink));
@@ -1140,7 +1150,7 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   const tag = isHeader ? 'hdr' : 'ftr';
   // dấu "đầu/chân trang do P.Office dựng" (HF_OWN_RSID): khi đọc lại giữ cách ghi ô gọn (chữ + mã trường), không dựng từng dòng theo số đo Word
   // hình vẽ: neo theo trang giấy, đặt ở đoạn cấp ngoài cùng (đoạn sau bảng, hoặc chính dòng chữ)
-  if (deco?.sh?.length) { const i = body.lastIndexOf('<w:p><w:pPr>'), j = body.indexOf('</w:pPr>', i) + 8; body = body.slice(0, j) + shapesXml(deco.sh) + body.slice(j); }
+  if (shX) { const i = body.lastIndexOf('<w:p><w:pPr>'), j = body.indexOf('</w:pPr>', i) + 8; body = body.slice(0, j) + shX + body.slice(j); }
   body = body.replace(/<w:p>(?=<w:pPr><w:pStyle )/g, `<w:p w:rsidR="${HF_OWN_RSID}">`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS_DECL}>${extra}${body}</w:${tag}>`;
 }
