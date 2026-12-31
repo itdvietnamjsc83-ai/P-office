@@ -11,6 +11,10 @@ if (!fs.existsSync('/tmp/kb/d')) {
   if (!fs.existsSync(DATA)) throw new Error('Thiếu tệp mẫu vận hành thử: ' + DATA);
   cp.execFileSync('tar', ['-xzf', DATA, '-C', '/tmp/kb']);
 }
+// năm tệp lớn không có trong gói nén (27–31/12: thiếu chúng nên năm kịch bản dừng ngay lúc mở tệp, tưởng phần mềm hỏng): chép từ thư mục chung, không có thì tự dựng bản tương đương
+const MORE = { d: ['perf350.docx', 'perf120.pptx'], h: ['w02.docx', 'w06.xlsx', 'w06b.xlsx'] };
+for (const [k, l] of Object.entries(MORE)) for (const f of l) { const to = `/tmp/kb/${k}/${f}`, from = '/mnt/project-files/poffice/kiem-thu/bo-sung-van-hanh/' + f; if (fs.existsSync(to) || !fs.existsSync(from)) continue; fs.copyFileSync(from, `${to}.${process.pid}`); fs.renameSync(`${to}.${process.pid}`, to); }
+if (Object.entries(MORE).some(([k, l]) => l.some((f) => !fs.existsSync(`/tmp/kb/${k}/${f}`)))) cp.execFileSync('python3', ['-I', require('node:path').join(__dirname, '../../fixtures/van-hanh/make_thieu.py'), '/tmp/kb']);
 module.exports = (defs) => async ({ browser, baseURL, fixtures }) => {
   const hong = [];
   const want = (process.env.D || '').split('+').filter(Boolean);

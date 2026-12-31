@@ -1505,13 +1505,15 @@ function exactWord(q: JWord, z: number): number {
   }
   return Math.abs(sum - q.w / z) > 1 ? q.w / z : sum; // lệch nhiều: có phần trình bày không tính tới
 }
+/** Con trực tiếp theo tên thẻ. Không dùng querySelectorAll(':scope > …'): trình duyệt dò cả tài liệu cho mỗi bảng, 3.000 bảng mất nửa giây */
+const kidsOf = (l: Element[], tag: string): HTMLElement[] => l.flatMap((e) => Array.from(e.children).filter((c) => c.tagName === tag)) as HTMLElement[];
 /** Phần chênh giữa bề rộng vùng chữ của ô theo Word (bề rộng cột trong tệp trừ lề ô) và bề rộng trình duyệt chia được – viền gộp và làm tròn
     cột làm ô hẹp hơn 0,2–1,6 px. Chỉ dùng để XÉT giữ hay đưa chữ xuống; chữ vẫn xếp trong ô đang vẽ */
 function cellSlack(el: HTMLElement, z: number, memo: Map<Element, number>): number {
   const td = el.closest<HTMLTableCellElement>('td, th'); if (!td) return 0;
   const had = memo.get(td); if (had !== undefined) return had;
   let out = 0;
-  const tb = td.closest('table')!, cols = Array.from(tb.querySelectorAll<HTMLElement>(':scope > colgroup > col'), (c) => (/pt$/.test(c.style.width) ? parseFloat(c.style.width) / 0.75 : NaN));
+  const tb = td.closest('table')!, cols = kidsOf(kidsOf([tb], 'COLGROUP'), 'COL').map((c) => (/pt$/.test(c.style.width) ? parseFloat(c.style.width) / 0.75 : NaN));
   const cm = tb.dataset.cm?.split(',').map(Number), cs = getComputedStyle(td), inl = td.style.padding && /pt/.test(td.style.padding);
   if (cols.length && !cols.some(isNaN) && cm?.length === 4) {
     // viền gộp: getComputedStyle báo 0 px ở cạnh do ô bên cạnh vẽ, nên lấy bề rộng thật từ chính đoạn nằm ngay trong ô
@@ -1771,9 +1773,10 @@ export function fixJustify(els: HTMLElement[]) {
   const all = els.map((el) => {
     // khoảng trống ngắt trang còn lại từ lần chia trước nằm giữa đoạn: ẩn trong lúc đo, không thì chữ đầu trang dưới bị coi là vừa dòng trên
     // và mất chỗ xuống dòng (sửa phía trên xong đoạn này lệch một dòng cho tới khi mở lại tệp)
-    const gaps = Array.from(el.querySelectorAll<HTMLElement>('span.pg-gap'));
+    // (đoạn chỉ có chữ thì khỏi tìm: tài liệu trộn mấy nghìn trang có hàng chục nghìn đoạn như vậy)
+    const kids = !!el.firstElementChild, gaps = kids ? Array.from(el.querySelectorAll<HTMLElement>('span.pg-gap')) : [];
     // mục danh sách có danh sách con: chỉ xét phần chữ của chính mục đó, các mục con tự tính riêng
-    const nest = el.tagName === 'LI' && !!el.querySelector(NESTED);
+    const nest = kids && el.tagName === 'LI' && !!el.querySelector(NESTED);
     const own = () => (nest ? Array.from(el.childNodes, (n) => (n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as HTMLElement).matches(NESTED) ? (n as HTMLElement).outerHTML : '')).join('\u0001') : el.innerHTML);
     // chữ ký: phông/cỡ/khoảng cách thừa hưởng, thụt dòng đầu, số/dấu đầu dòng (::before, kiểu nạp sau) đổi cũng phải tính lại
     const sig = () => { const c = getComputedStyle(el), bf = getComputedStyle(el, '::before'); return `${jbEpoch}|${c.getPropertyValue('--jfe').trim()}|${el.clientWidth}|${c.fontFamily}|${c.fontSize}|${c.wordSpacing}|${c.letterSpacing}|${c.textIndent}|${c.textAlign}|${bf.content}|${bf.width}|${bf.fontSize}|${gaps.length ? own().replace(/<span class="pg-gap\b[^>]*><\/span>/g, '') : own()}`; };
@@ -1781,12 +1784,12 @@ export function fixJustify(els: HTMLElement[]) {
     const disp = gaps.map((g) => g.style.display), w0 = el.dataset.mirw !== undefined ? el.style.width : null, mird0 = el.style.getPropertyValue('--mird');
     // dấu dẫn của dòng mục lục đang rộng theo chỗ xuống dòng CŨ: đẩy số trang xuống dòng dưới, dòng cuối bị coi là dòng giữa và mất thêm một chữ
     // (dòng mục lục ba dòng sau khi Hoàn tác) – đo với bề rộng 0, layoutTabs tính lại sau
-    const lead = Array.from(el.querySelectorAll<HTMLElement>('.tabst.toc-d')), leadW = lead.map((t) => t.style.width);
+    const lead = kids ? Array.from(el.querySelectorAll<HTMLElement>('.tabst.toc-d')) : [], leadW = lead.map((t) => t.style.width);
     const open = () => { gaps.forEach((g) => { g.style.display = 'none'; }); if (w0 !== null) { el.style.width = ''; if (mird0) el.style.setProperty('--mird', '0px'); } }; // trong ô bảng phần nới nằm ở --mird
     const back = () => { gaps.forEach((g, i) => { g.style.display = disp[i]; }); lead.forEach((t, i) => { t.style.width = leadW[i]; }); if (w0 !== null) { el.style.width = w0; if (mird0) el.style.setProperty('--mird', mird0); } };
     const strip = () => {
       if (nest) Array.from(el.children).forEach((c) => { if (c.matches('span.jbk')) { c.replaceWith(...Array.from(c.childNodes)); el.normalize(); } else if (!c.matches(NESTED)) unwrapJbk(c); });
-      else if (el.querySelector('span.jbk')) unwrapJbk(el);
+      else if (kids && el.querySelector('span.jbk')) unwrapJbk(el);
     };
     return { el, sig, open, back, strip, lead };
   });
