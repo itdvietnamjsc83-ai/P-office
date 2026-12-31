@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ColorField } from '../../shell/colors';
 import { Dialog } from '../../shell/ui';
-import { cssLenPt } from './docx-common';
-import { colCount, gridWidths, rowsOf, cellAt, colIndex } from './TableTools';
+import { cssLenPt, rowLenPt } from './docx-common';
+import { colCount, gridWidths, rowsOf, cellAt, colIndex, setRowMin, clearRowMin } from './TableTools';
 
 /* =====================================================================
    Thuộc tính bảng như Word (Table Properties): thẻ Bảng, Hàng, Cột, Ô, Văn bản thay thế.
@@ -42,7 +42,7 @@ function tableMargins(t: HTMLTableElement): Marg {
 const colWidthsPx = (t: HTMLTableElement): number[] => gridWidths(t);
 function readRow(r: HTMLTableRowElement): RowV {
   const cells = Array.from(r.cells).filter((c) => (c.rowSpan || 1) === 1);
-  const h = Math.max(0, ...[r, ...cells].map((x) => cssLenPt(x.style.height) ?? 0));
+  const h = Math.max(0, ...[r, ...cells].map((x) => rowLenPt(x)));
   return { hOn: h > 0, h: r2(h / PT_CM), exact: r.dataset.hrule === 'exact', split: r.dataset.nosplit !== '1', hdr: Array.from(r.cells).some((c) => c.dataset.hdr === '1') || r.parentElement?.tagName === 'THEAD' };
 }
 function readTable(t: HTMLTableElement): TblV {
@@ -194,9 +194,9 @@ export function TablePropsDialog(p: {
       if (JSON.stringify(a) === JSON.stringify(b)) return;
       const cs = Array.from(r.cells).filter((c) => (c.rowSpan || 1) === 1);
       if (a.hOn !== b.hOn || a.h !== b.h || a.exact !== b.exact) {
-        const h = a.hOn && a.h > 0 ? `${r2(a.h * PT_CM)}pt` : '';
-        r.style.height = h; cs.forEach((c) => (c.style.height = h));
-        if (a.hOn && a.exact) r.dataset.hrule = 'exact'; else delete r.dataset.hrule;
+        const on = a.hOn && a.h > 0, h = on ? `${r2(a.h * PT_CM)}pt` : '';
+        if (on && a.exact) { clearRowMin(r); r.dataset.hrule = 'exact'; r.style.height = h; } else { delete r.dataset.hrule; if (on) setRowMin(r, r2(a.h * PT_CM), true); else clearRowMin(r); }
+        cs.forEach((c) => (c.style.height = on && a.exact ? h : ''));
       }
       if (a.split) delete r.dataset.nosplit; else r.dataset.nosplit = '1';
       if (a.hdr !== b.hdr) Array.from(r.cells).forEach((c) => { if (a.hdr) c.dataset.hdr = '1'; else delete c.dataset.hdr; });

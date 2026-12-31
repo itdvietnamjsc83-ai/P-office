@@ -40,9 +40,10 @@ import { imgsOfPart, putBackground, putBgFlag, putWatermark, sameWm } from './wa
 import { patchTheme } from './design-apply';
 import { themeXml } from '../sheet/theme';
 import { captionsOf, xrefDest, xrefInstr, type XrefWhat } from './xref';
+import { noDirs } from '../../shell/zip-clean';
 import {
   type DocxModel, type HF, type HfDeco, inkOn, type Rel, type Slots,
-  CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
+  CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, rowLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
 } from './docx-common';
 
 export type RunFmt = { /** dấu đổi định dạng: phần đầu w:rPrChange và định dạng cũ */ chg?: string;  /** bỏ tô nền đặt ở kiểu */ nobg?: boolean; b?: boolean; i?: boolean; u?: boolean; uv?: string; s?: boolean; sub?: boolean; sup?: boolean; font?: string; size?: number; color?: string; /** độ đậm của chữ (rgba) */ al?: number; bg?: string; hl?: string; caps?: boolean; sc?: boolean; href?: string; rStyle?: string; hidden?: boolean; /** giãn/co ký tự (pt) */ ls?: number; /** co cặp chữ */ kern?: boolean; /** hiệu ứng chữ nghệ thuật */ fx?: TextFx };
@@ -884,7 +885,7 @@ function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
     const isHdr = hdrRun;
     const noSplit = tr.getAttribute('data-nosplit') === '1';
     // chiều cao hàng (ít nhất): từ hàng hoặc ô có chiều cao riêng (bảng vẽ bằng bút, tệp gốc)
-    const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => cssLenPt(x.style.height) ?? 0));
+    const hPt = Math.max(0, ...[tr, ...cells.filter((x) => +(x.getAttribute('rowspan') ?? 1) === 1)].map((x) => rowLenPt(x)));
     const rowHid = tr.classList.contains('hidr'); // hàng ẩn (w:hidden)
     // hàng thêm/xóa có theo dõi (data-rv – fmt-track.ts)
     const rv = tr.dataset.rv === 'ins' || tr.dataset.rv === 'del' ? `<w:${tr.dataset.rv} w:id="${++c.revId}" w:author="${esc(tr.dataset.rva || 'P.Office')}" w:date="${esc((tr.dataset.rvt || new Date().toISOString().slice(0, 16)) + ':00Z')}"/>` : '';
@@ -1759,6 +1760,6 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`, NF);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // mục thư mục trong gói: có dịch vụ mở Word từ chối
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 export { P_ };

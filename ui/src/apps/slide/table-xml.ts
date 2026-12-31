@@ -2,7 +2,7 @@
    giữ nguyên định dạng từng ô. */
 import { at, atn, kid, kids, parseXml, ser } from '../writer/docx-common';
 import type { CellFmt, Shape } from './model';
-import { restyleRich, richPrint, richXml } from './rich';
+import { plainOf, restyleRich, richFromPlain, richPrint, richXml } from './rich';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main', P = 'http://schemas.openxmlformats.org/presentationml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
@@ -116,16 +116,23 @@ export function patchTable(raw: string, sh: Shape, emu: (px: number) => number):
   };
   const hdrFill = sh.fill !== o.fill ? sh.fill : undefined, line = sh.stroke !== o.stroke ? sh.stroke : undefined;
   const txt = (['textSize', 'textColor', 'font', 'bold', 'italic'] as const).filter((k) => (o[k] ?? null) !== (sh[k] ?? null));
-  const setPr = (tc: Element, f: CellFmt | null | undefined, ri: number) => {
-    let tp = kid(tc, 'tcPr'); const need = (hdrFill && ri === 0 && sh.hdr) || line; if (!need) return;
+  const setPr = (tc: Element, f: CellFmt | null | undefined, f0: CellFmt | null | undefined, ri: number) => {
+    let tp = kid(tc, 'tcPr'); const own = !!f && f !== f0, fillCh = own && (f.fill ?? '') !== (f0?.fill ?? ''), bdCh = own && JSON.stringify(f.bd ?? []) !== JSON.stringify(f0?.bd ?? []), anCh = own && (f.anchor ?? '') !== (f0?.anchor ?? '');
+    const need = (hdrFill && ri === 0 && sh.hdr) || line || fillCh || bdCh || anCh; if (!need) return;
     if (!tp) { tp = el('tcPr'); tc.insertBefore(tp, kid(tc, 'extLst')); }
+    if (anCh) { if (f.anchor && f.anchor !== 't') tp.setAttribute('anchor', f.anchor); else tp.removeAttribute('anchor'); }
+    // viền riêng từng cạnh của ô (đúng thứ tự lnL, lnR, lnT, lnB)
+    if (bdCh && !line) {
+      const at4 = { lnL: 3, lnR: 1, lnT: 0, lnB: 2 } as const, order = ['lnL', 'lnR', 'lnT', 'lnB'] as const;
+      order.forEach((k) => { const v = f.bd?.[at4[k]]; if (v === f0?.bd?.[at4[k]]) return; kid(tp, k)?.remove(); if (!v) return; const q = /^([\d.]+)px \w+ (.+)$/.exec(v), l = el(k, { w: String(q ? emu(+q[1]) : 12700) }); l.appendChild(q ? solid(q[2]) : el('noFill')); const later = order.slice(order.indexOf(k) + 1).map((n) => kid(tp, n)).find(Boolean); tp.insertBefore(l, later ?? Array.from(tp.children).find((c) => !order.includes(c.localName as 'lnL')) ?? null); });
+    }
     if (line) {
       ['lnL', 'lnR', 'lnT', 'lnB'].forEach((k) => kid(tp, k)?.remove());
       const first = tp.firstChild; for (const k of ['lnL', 'lnR', 'lnT', 'lnB']) { const l = el(k, { w: '12700' }); l.appendChild(solid(line)); tp.insertBefore(l, first); }
     }
-    if (hdrFill && ri === 0 && sh.hdr) {
+    if (fillCh || (hdrFill && ri === 0 && sh.hdr)) {
       Array.from(tp.children).filter((c) => ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'].includes(c.localName)).forEach((c) => c.remove());
-      tp.insertBefore(solid(f?.fill ?? hdrFill), Array.from(tp.children).find((c) => ['headers', 'extLst'].includes(c.localName)) ?? null);
+      const fc = f?.fill ?? hdrFill; if (fc) tp.insertBefore(solid(fc), Array.from(tp.children).find((c) => ['headers', 'extLst'].includes(c.localName)) ?? null);
     }
   };
   const setRun = (tc: Element) => {
@@ -148,12 +155,13 @@ export function patchTable(raw: string, sh: Shape, emu: (px: number) => number):
       const [, sc, fresh] = cellSource(sh, ri, ci); const src = tcs[sr][sc]; const tc = src.cloneNode(true) as Element;
       if (fresh) for (const k of ['gridSpan', 'rowSpan', 'hMerge', 'vMerge']) tc.removeAttribute(k);
       const f = sh.cellFmt?.[ri]?.[ci]; const f0 = sh.cellFmt0?.[sr]?.[sc];
-      if (fresh || text !== o.rows![sr][sc]) setText(tc, text);
-      else if (f?.rich && f0?.rich && f !== f0 && richPrint(f.rich) !== richPrint(f0.rich) && !txt.length) {
-        const nb = doc.importNode(parseXml(richXml(f.rich, 'a:txBody').replace(/^<a:txBody/, `<a:txBody xmlns:a="${A}" xmlns:p="${P}" xmlns:r="${R}"`)).documentElement, true); const old = kid(tc, 'txBody'); if (old) tc.replaceChild(nb, old);
-      }
-      if (txt.length) setRun(tc);
-      setPr(tc, f, ri); tr.appendChild(tc);
+      // ô mang định dạng riêng: ghi đúng từng đoạn chữ đang hiện; ô không đổi giữ XML gốc
+      const own = f?.rich && f !== f0 ? (plainOf(f.rich) === text ? f.rich : richFromPlain(f.rich, text)) : undefined;
+      if (own && (fresh || !f0?.rich || richPrint(own) !== richPrint(f0.rich))) {
+        const nb = doc.importNode(parseXml(richXml(own, 'a:txBody').replace(/^<a:txBody/, `<a:txBody xmlns:a="${A}" xmlns:p="${P}" xmlns:r="${R}"`)).documentElement, true); const old = kid(tc, 'txBody'); if (old) tc.replaceChild(nb, old); else tc.insertBefore(nb, tc.firstChild);
+      } else if (fresh || text !== o.rows![sr][sc]) setText(tc, text);
+      if (txt.length && !own) setRun(tc);
+      setPr(tc, f, fresh ? undefined : f0, ri); tr.appendChild(tc);
     });
     if (!isNew) Array.from(before).filter((c) => c.localName !== 'tc').forEach((c) => tr.appendChild(c.cloneNode(true)));
     return tr;

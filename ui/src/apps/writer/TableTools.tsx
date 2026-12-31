@@ -1,4 +1,5 @@
 
+import { useFollow } from './follow';
 import { drawLines, endLater, foldTable, perFrame, type Fold } from './table-fold';import { useEffect, useRef, useState } from 'react';
 
 /* =====================================================================
@@ -403,13 +404,38 @@ export function colLines(t: HTMLTableElement, at?: HTMLElement | null): { xs: nu
 export const colEdges = (t: HTMLTableElement, at?: HTMLElement | null): number[] => colLines(t, at).xs;
 /** khung trang giấy chứa bảng – giới hạn kéo tràn lề */
 const pageBox = (t: HTMLElement) => t.closest<HTMLElement>('.body-sec, .page')?.getBoundingClientRect();
-/** độ cao phân trang thêm vào hàng (khoảng sang trang, đoạn bị đẩy) – để tính chiều cao thật của hàng */
-const pageExtra = (row: HTMLTableRowElement) => Math.max(0, ...Array.from(row.cells).map((c) => {
+/** Hàng vắt qua trang: đỉnh (tọa độ màn hình) của phần nằm ở trang cuối, tức ngay dưới lề trên hoặc hàng tiêu đề lặp lại; null: hàng nằm gọn một trang */
+export function lastPieceTop(row: HTMLTableRowElement): number | null {
+  const q = row.getBoundingClientRect(), t = row.closest('table')!, sec = row.closest('.body-sec'), fl = sec?.querySelector<HTMLElement>('.body-flow');
+  if (!sec || !fl || t.parentElement?.closest('table') || !(q.height > 0)) return null;
+  const sh = Array.from(sec.querySelectorAll<HTMLElement>(':scope > .sheet')), bx = (i: number) => sh[i].getBoundingClientRect();
+  const at = (y: number) => { let a = 0, b = sh.length - 1; while (a < b) { const m = (a + b) >> 1; if (y <= bx(m).bottom) b = m; else a = m + 1; } return a; };
+  if (!sh.length) return null; const k = at(q.bottom - 1); if (k === at(q.top + 1)) return null;
+  const s = bx(k), z = s.height / (sh[k].offsetHeight || s.height); let m = 0; try { m = JSON.parse(fl.dataset.margins || '{}').t?.[k] ?? 0; } catch { /* chưa chia trang */ }
+  let y = s.top + m * z;
+  fl.querySelectorAll<HTMLElement>(':scope > .pg-ovl > table.pg-hdr').forEach((h) => { if ((h as HTMLElement & { __t?: HTMLElement }).__t !== t) return; const r = h.getBoundingClientRect(); if (r.top >= s.top && r.bottom <= s.bottom) y = Math.max(y, r.bottom); });
+  return y < q.bottom ? y : null;
+}
+/** độ cao phân trang thêm vào hàng vắt trang (khoảng sang trang, đoạn bị đẩy) – để tính chiều cao thật của hàng */
+const pageExtra = (row: HTMLTableRowElement) => lastPieceTop(row) === null ? 0 : Math.max(0, ...Array.from(row.cells).filter((c) => c.rowSpan === 1).map((c) => {
   let s = 0;
   c.querySelectorAll<HTMLElement>('.pg-gap').forEach((g) => (s += g.getBoundingClientRect().height));
   c.querySelectorAll<HTMLElement>('[data-push]').forEach((b) => (s += Math.max(0, (parseFloat(b.style.marginTop) || 0) - (parseFloat(b.dataset.omt ?? '') || 0))));
   return s;
 }));
+const ROW_MAX = 2112; // 55,87 cm: chiều cao hàng lớn nhất của Word
+/** Chiều cao hàng (px tài liệu, cả đường kẻ dưới) như Word ghi: ít nhất, hoặc chính xác nếu hàng đang đặt chính xác. Ghi đúng dạng lúc mở tệp để lưu rồi mở lại
+    vẫn cao như cũ và chia trang như cũ. */
+export function setRowMin(row: HTMLTableRowElement, h: number, /** h là số pt người dùng nhập, chưa gồm đường kẻ */ asPt = false) {
+  const v = Math.max(asPt ? 1 : 8, Math.min(ROW_MAX, h));
+  if (row.dataset.hrule === 'exact') { row.style.height = Math.round(v * 4) / 4 + 'px'; return; }
+  let bw = parseFloat(row.dataset.hbw ?? '');
+  if (!(bw >= 0)) { bw = Math.max(0, ...Array.from(row.cells).map((c) => parseFloat(getComputedStyle(c).borderBottomWidth) || 0)); if (bw && bw <= 1) bw = 2 / 3; }
+  const pt = asPt ? v : Math.max(1, Math.round((v - bw) * 15) / 20);
+  row.style.height = `calc(${pt}pt + ${bw.toFixed(3)}px)`; row.dataset.hmin = ((pt * 4) / 3 + bw).toFixed(2); row.dataset.hbw = bw.toFixed(2);
+}
+/** bỏ chiều cao riêng của hàng */
+export const clearRowMin = (row: HTMLTableRowElement) => { row.style.height = ''; delete row.dataset.hmin; delete row.dataset.hbw; };
 export type ColDragInfo = { widths: number[]; i: number; dx: number; /** các đường kẻ cột lúc này (tọa độ màn hình) – chỉ có khi bảng dài đang gấp */ xs?: number[] };
 /** Bắt đầu kéo mép cột i (0 = cạnh trái bảng, n = cạnh phải). Trả về hàm hủy. */
 export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: number, o: { shift?: boolean; onMove?: (d: ColDragInfo) => void; onEnd?: (changed: boolean) => void } = {}) {
@@ -469,24 +495,38 @@ export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: num
   window.addEventListener('mouseup', up, true);
   return up;
 }
+/** khối đệm cuối ô mà phần chia trang thêm để giữ chiều cao tối thiểu */
+const tails = (row: HTMLTableRowElement) => Array.from(row.cells).map((c) => c.lastElementChild as HTMLElement | null).filter((g): g is HTMLElement => !!g?.classList.contains('pg-gap'));
 /** kéo đường kẻ dưới của hàng: đặt chiều cao tối thiểu (Word: Chiều cao hàng – Ít nhất) */
 export function beginRowDrag(row: HTMLTableRowElement, y0: number, zf: number, o: { onMove?: (h: number, /** mép dưới của hàng khi bảng dài đang gấp */ y?: number) => void; onEnd?: (changed: boolean) => void } = {}) {
-  const h0 = (row.getBoundingClientRect().height - pageExtra(row)) / zf;
+  /* Hàng vắt sang trang sau (31/12/2026, KB-003 sổ kịch bản): kéo đáy ở trang sau thì cả hàng cao thêm đúng đoạn kéo, không tính khe giữa hai trang
+     (kéo xuống 10 mm rồi lên 5 mm: hàng cao ròng thêm 5 mm). Trong lúc kéo hộp hàng cao cả khoảng giữa hai trang để đường kẻ đi theo chuột; thả chuột mới ghi số thật rồi dàn trang. */
+  const q0 = row.getBoundingClientRect(), ex = pageExtra(row) / zf, pt0 = lastPieceTop(row);
+  // hàng cao quá mức Word cho phép (55,87 cm, hàng dài nhiều trang): chiều cao đặt chỉ giữ được phần ở trang cuối – kéo đổi phần đó
+  const big = pt0 !== null && q0.height / zf - ex + 40 > ROW_MAX, h0 = big ? (q0.bottom - pt0!) / zf : q0.height / zf - ex, over = q0.height / zf - h0;
+  const cells = Array.from(row.cells).filter((c) => c.style.height && c.rowSpan === 1); let hh = h0;
   let changed = false, fold: Fold | null = null;
   const t = row.closest('table')!;
   const step = perFrame((cy: number) => {
     const dy = (cy - y0) / zf;
     if (!changed && Math.abs(dy) < 1) return;
-    if (!changed) fold = foldTable(t, zf, () => gridWidths(t));
+    if (!changed) { fold = foldTable(t, zf, () => gridWidths(t)); if (over > 0.5) tails(row).forEach((g) => (g.style.display = 'none')); }
     changed = true;
-    const h = Math.max(8, Math.round((h0 + dy) * 4) / 4);
-    row.style.height = h + 'px';
+    const h = hh = Math.max(8, Math.min(ROW_MAX, h0 + dy));
+    cells.forEach((c) => (c.style.height = '')); // chiều cao đặt riêng ở ô (bảng vẽ, bảng dán) không được giữ hàng lại
+    if (over > 0.5) row.style.height = h + over + 'px'; else setRowMin(row, h);
     fold?.sync();
     o.onMove?.(h, fold ? row.getBoundingClientRect().bottom : undefined);
     drawLines(t);
   });
+  /* Thả chuột: ghi chiều cao thật. Thu quá chữ thì hàng cao theo chữ, không giữ số đo thừa (số đó không thấy được mà còn cấm hàng ngắt qua trang) */
+  const rest = () => {
+    if (row.dataset.hrule === 'exact') { setRowMin(row, hh); return; }
+    const st = row.style.height; row.style.height = ''; const own = row.getBoundingClientRect().height / zf - over; row.style.height = st;
+    if (hh < own - 0.5) clearRowMin(row); else setRowMin(row, hh);
+  };
   const mm = (ev: MouseEvent) => { ev.preventDefault(); step.put(ev.clientY); };
-  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush(); if (changed) endLater(fold); else fold?.end(); fold = null; o.onEnd?.(changed); };
+  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush(); if (changed) rest(); if (changed) endLater(fold); else fold?.end(); fold = null; o.onEnd?.(changed); };
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', up, true);
 }
@@ -494,9 +534,9 @@ export function beginRowDrag(row: HTMLTableRowElement, y0: number, zf: number, o
     không đổi, kéo dọc thì bề rộng cột không đổi */
 export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: number, o: { onMove?: (folded: boolean) => void; onEnd?: (changed: boolean) => void } = {}) {
   const ws = gridWidths(t), tw = ws.reduce((a, b) => a + b, 0), pb = pageBox(t), room = pb ? Math.max(0, (pb.right - t.getBoundingClientRect().right) / zf) : 1e5;
-  const rows = rowsOf(t).map((r) => ({ r, h: (r.getBoundingClientRect().height - pageExtra(r)) / zf, own: r.style.height })), th = rows.reduce((a, x) => a + x.h, 0);
+  const rows = rowsOf(t).map((r) => { const over = pageExtra(r) / zf; return { r, over, h: r.getBoundingClientRect().height / zf - over, own: r.style.height }; }), th = rows.reduce((a, x) => a + x.h, 0);
   let wide = false, tall = false, fold: Fold | null = null, near = rows, kw = 1, kh = 1;
-  const tallen = (list: typeof rows) => list.forEach((x) => { x.r.style.height = kh < 1 && !x.own ? '' : Math.max(8, Math.round(x.h * kh * 4) / 4) + 'px'; });
+  const tallen = (list: typeof rows, live = true) => list.forEach((x) => { if (kh < 1 && !x.own) x.r.style.height = ''; else if (live && x.over > 0.5) x.r.style.height = x.h * kh + x.over + 'px'; else setRowMin(x.r, x.h * kh); });
   const step = perFrame((q: { x: number; y: number }) => {
     const dx = Math.min(room, (q.x - x0) / zf), dy = (q.y - y0) / zf, on = wide || tall;
     wide ||= Math.abs(dx) >= 4; tall ||= Math.abs(dy) >= 4;
@@ -514,7 +554,7 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
   const mm = (ev: MouseEvent) => { ev.preventDefault(); step.put({ x: ev.clientX, y: ev.clientY }); };
   const up = () => {
     window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush();
-    if (fold) { fold.end(); fold = null; if (wide) setGrid(t, ws.map((w) => w * kw)); if (tall) tallen(rows); }
+    if (fold) { fold.end(); fold = null; if (wide) setGrid(t, ws.map((w) => w * kw)); if (tall) tallen(rows, false); } else if (tall) tallen(rows.filter((x) => x.over > 0.5), false);
     o.onEnd?.(wide || tall);
   };
   window.addEventListener('mousemove', mm, true);
@@ -593,7 +633,7 @@ export function beginTableMove(t: HTMLTableElement, x0: number, y0: number, zf: 
 }
 
 /* ---------- lớp phủ tương tác ---------- */
-type Geo = { el: HTMLTableElement; x: number; y: number; w: number; h: number; cols: number[]; lo: number[]; hi: number[]; rows: number[] };
+type Geo = { el: HTMLTableElement; x: number; y: number; w: number; h: number; cols: number[]; lo: number[]; hi: number[]; rows: number[]; /** mép dưới của từng hàng: hàng cuối trang có đáy ở trang này, đỉnh hàng kế ở trang sau */ ends: number[] };
 
 export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange: () => void; disabled?: boolean; /** bấm (không kéo) vào đường kẻ */ onLine?: (x: number, y: number) => void }) {
   const [g, setG] = useState<Geo | null>(null);
@@ -610,11 +650,12 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     const r = t.getBoundingClientRect();
     const all = rowsOf(t);
     if (!all.length || !all[0].cells.length) return null;
-    const tops = all.map((row) => row.getBoundingClientRect().top), at = rowAt(all, lastY.current);
+    const boxes = all.map((row) => row.getBoundingClientRect()), tops = boxes.map((q) => q.top), at = rowAt(all, lastY.current);
     const ln = colLines(t, at), cols = ln.xs.map((x) => x - ox);
     const rows = tops.map((y) => y - oy);
     rows.push(r.bottom - oy);
-    return { el: t, x: r.left - ox + rowShift(at) * (r.width / (t.offsetWidth || 1) || 1), y: r.top - oy, w: r.width, h: r.height, cols, lo: ln.lo, hi: ln.hi, rows };
+    const ends = boxes.map((q, i) => (i < all.length - 1 && Math.abs(q.bottom - boxes[i + 1].top) < 3 ? rows[i + 1] : q.bottom - oy));
+    return { el: t, x: r.left - ox + rowShift(at) * (r.width / (t.offsetWidth || 1) || 1), y: r.top - oy, w: r.width, h: r.height, cols, lo: ln.lo, hi: ln.hi, rows, ends };
   };
 
   useEffect(() => {
@@ -656,6 +697,8 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     return () => ro.disconnect();
   }, [gEl]);
 
+  useFollow(p.host, () => [gEl], () => { if (!drag.current && gEl && !gEl.classList.contains('po-drag')) setG((v) => (v && v.el === gEl && gEl.isConnected ? measure(gEl) : v)); }, !!gEl);
+
   // bảng cả nghìn hàng: chỉ dựng tay nắm của các hàng quanh vùng đang xem, cuộn đi xa thì dựng tiếp
   const [win, setWin] = useState(0);
   useEffect(() => {
@@ -692,7 +735,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     drag.current = { kind: 'col', i, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
     beginColDrag(t, i, e.clientX, zf, {
       shift: e.shiftKey,
-      onMove: (d) => setG((v) => { if (!v || !d.xs) return measure(t); const ox = p.host!.getBoundingClientRect().left - p.host!.scrollLeft, cols = d.xs.map((x) => x - ox); return { ...v, x: cols[0], w: cols[cols.length - 1] - cols[0], cols, rows: [] }; }),
+      onMove: (d) => setG((v) => { if (!v || !d.xs) return measure(t); const ox = p.host!.getBoundingClientRect().left - p.host!.scrollLeft, cols = d.xs.map((x) => x - ox); return { ...v, x: cols[0], w: cols[cols.length - 1] - cols[0], cols, rows: [], ends: [] }; }),
       onEnd: (ch) => { drag.current = null; if (ch) refresh(); else { setG(measure(t)); p.onLine?.(e.clientX, e.clientY); } },
     });
   };
@@ -704,7 +747,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     if (!row) return;
     drag.current = { kind: 'row', i: k, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
     beginRowDrag(row, e.clientY, zf, {
-      onMove: (_h, y) => setG((v) => { if (!v || y === undefined) return measure(t); const rows = v.rows.map(() => NaN); rows[k + 1] = y - p.host!.getBoundingClientRect().top + p.host!.scrollTop; return { ...v, rows }; }),
+      onMove: (_h, y) => setG((v) => { if (!v || y === undefined) return measure(t); const ends = v.ends.map(() => NaN); ends[k] = y - p.host!.getBoundingClientRect().top + p.host!.scrollTop; return { ...v, rows: v.rows.map(() => NaN), ends }; }),
       onEnd: (ch) => { drag.current = null; if (ch) refresh(); else { setG(measure(t)); p.onLine?.(e.clientX, e.clientY); } },
     });
   };
@@ -723,7 +766,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     const t = g.el;
     drag.current = { kind: 'size', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
     beginSizeDrag(t, e.clientX, e.clientY, zf, {
-      onMove: (folded) => setG((v) => { if (!v || !folded) return measure(t); const q = t.getBoundingClientRect(), h = p.host!.getBoundingClientRect(), x = q.left - h.left + p.host!.scrollLeft; return { ...v, x, y: q.top - h.top + p.host!.scrollTop, w: q.width, h: q.height, cols: v.cols.map((c) => x + ((c - v.x) * q.width) / v.w), rows: [] }; }),
+      onMove: (folded) => setG((v) => { if (!v || !folded) return measure(t); const q = t.getBoundingClientRect(), h = p.host!.getBoundingClientRect(), x = q.left - h.left + p.host!.scrollLeft; return { ...v, x, y: q.top - h.top + p.host!.scrollTop, w: q.width, h: q.height, cols: v.cols.map((c) => x + ((c - v.x) * q.width) / v.w), rows: [], ends: [] }; }),
       onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
     });
   };
@@ -793,7 +836,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
         </div>
       ))}
       {/* kéo đường kẻ hàng (chiều cao tối thiểu của hàng) */}
-      {g.rows.slice(1).map((y, k) => !seen(y) || !rowEdge(k) ? null : (
+      {g.ends.map((y, k) => !seen(y) || !rowEdge(k) ? null : (
         <div key={'rr' + k} className="tt-rowresize" style={{ left: g.x + 4, top: y - 3, width: Math.max(0, g.w - 8) }} title="Kéo để đổi chiều cao hàng" onMouseDown={(e) => startRowDrag(k, e)} />
       ))}
       {/* kéo đường kẻ cột và hai cạnh bảng (được tràn ra ngoài lề như Word; giữ Shift: chỉ đổi cột bên trái) */}

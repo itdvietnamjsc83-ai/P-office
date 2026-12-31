@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { iterHash, utf16le, b64, unb64, randomBytes } from './crypto/hash';
 import { encryptOoxml } from '../apps/ooxml/office-crypto';
 import { legacyHash } from '../apps/sheet/protect';
+import { noDirs } from './zip-clean';
 
 export type ProtKind = 'writer' | 'sheet' | 'slide';
 /** giá trị băm của mật khẩu sửa (giữ nguyên từ tệp gốc hoặc tạo mới khi đặt) */
@@ -124,7 +125,7 @@ export async function sealFile(zip: Uint8Array, kind: ProtKind, p: FileProt): Pr
         if (at > 0) nx = nx.slice(0, at) + tag + nx.slice(at);
       }
     }
-    if (nx !== xml) { z.file(PART[kind], nx); out = await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }); }
+    if (nx !== xml) { z.file(PART[kind], nx); out = await noDirs(z).generateAsync({ type: 'uint8array', compression: 'DEFLATE' }); }
   }
   return p.open ? encryptOoxml(out, p.open) : out;
 }

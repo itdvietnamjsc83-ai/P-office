@@ -35,6 +35,7 @@ import type { Pivot } from './pivot';
 import { PV_MARK, pivotXml } from './pivot-xlsx';
 import { CT_SLICER, CT_SLICER_CACHE, REL_SLICER, REL_SLICER_CACHE, dropMine, dropTabs, isSlicerName, planSlicers, pvCacheXml, scanSlicers, slicerExt, slicersXml, tblCacheXml } from './slicer-xlsx';
 import { SPARK_EXT_URI, readSparkGroups, sparkExtXml } from './sparkline';
+import { noDirs } from '../../shell/zip-clean';
 
 /* ---------- tiện ích XML ---------- */
 const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
@@ -57,7 +58,7 @@ const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** siêu dữ liệu riêng P.Office theo trang tính (poffice.json) */
-type SheetMeta = { /** PivotChart: [thứ tự biểu đồ, PivotTable, ẩn nút trường] */ pch?: [number, string, 0 | 1][]; ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[]; /** cỡ hàng, cột (S86): công tắc đã tắt, cột và hàng giữ cỡ */ sz?: { off?: ('fitRows' | 'fitCols' | 'full')[]; c?: number[]; r?: number[] } };
+type SheetMeta = { /** PivotChart: [thứ tự biểu đồ, PivotTable, ẩn nút trường] */ pch?: [number, string, 0 | 1][]; ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[]; /** cỡ hàng, cột (S86, S99): công tắc đang bật (on), tắt hẳn (off, tệp cũ), cột và hàng giữ cỡ */ sz?: { on?: ('fitRows' | 'fitCols' | 'full')[]; off?: ('fitRows' | 'fitCols' | 'full')[]; c?: number[]; r?: number[] } };
 /** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
 const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
 const REL_TC = 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment';
@@ -541,7 +542,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       // "từ cột này đến cột cuối" với độ rộng không đặt tay = độ rộng mặc định của trang, không phải 2.000 cột đặt riêng
       if ((atn(c, 'max') ?? 1) >= 16384 && !hidden && !lvl && !(at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true')) { if (w !== undefined && sd.defColW === undefined) sd.defColW = w2px(w); return; }
       for (let k = min; k <= max; k++) {
-        if (hidden) colW[k] = 0; else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
+        if (hidden) { colW[k] = 0; if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true') && w2px(w) !== sd.defColW) (sd.hidW ??= {})[k] = w2px(w); } else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
         if (lvl > 0) colLv.set(k, Math.min(7, lvl)); if (/^(1|true)$/.test(at(c, 'collapsed') ?? '')) colCol.add(k);
       }
     });
@@ -558,7 +559,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const onRow = (at: (n: string) => string | undefined, cells: Iterable<RawCell>) => {
       const atn = (n: string) => { const v = at(n); return v === undefined || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v); };
       const r = (atn('r') ?? 0) - 1;
-      if (at('hidden') === '1' || at('hidden') === 'true') rowH[r] = 0;
+      if (at('hidden') === '1' || at('hidden') === 'true') { rowH[r] = 0; if (atn('ht') !== undefined && (at('customHeight') === '1' || at('customHeight') === 'true')) (sd.hidH ??= {})[r] = pt2px(atn('ht')!); }
       // ht không kèm customHeight = chiều cao Excel đã tự tính (hàng xuống dòng…): vẫn dùng, nhưng nhớ là hàng tự giãn
       else if (atn('ht') !== undefined) { rowH[r] = pt2px(atn('ht')!); if (!(at('customHeight') === '1' || at('customHeight') === 'true')) autoRows[r] = 1; }
       const lvl = atn('outlineLevel') ?? 0;
@@ -855,7 +856,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     try {
       const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta>; views?: CustomView[] };
       poMetaViews = meta.views;
-      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; m.sz?.off?.forEach((k) => { if (k === 'fitRows' || k === 'fitCols' || k === 'full') sd[k] = false; }); if (m.sz?.c?.length) sd.lockC = Object.fromEntries(m.sz.c.map((k) => [k, 1])); if (m.sz?.r?.length) sd.lockR = Object.fromEntries(m.sz.r.map((k) => [k, 1])); if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; m.pch?.forEach(([i, n, b]) => { const c = sd.charts?.[i]; if (c) { c.pivot = n; delete c.refs; if (b) c.noBtn = true; } }); if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
+      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.sz?.off?.includes('full')) sd.full = false; m.sz?.on?.forEach((k) => { if (k === 'fitRows' || k === 'fitCols' || k === 'full') sd[k] = true; }); if (m.sz?.c?.length) sd.lockC = Object.fromEntries(m.sz.c.map((k) => [k, 1])); if (m.sz?.r?.length) sd.lockR = Object.fromEntries(m.sz.r.map((k) => [k, 1])); if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; m.pch?.forEach(([i, n, b]) => { const c = sd.charts?.[i]; if (c) { c.pivot = n; delete c.refs; if (b) c.noBtn = true; } }); if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
   // slicer đọc từ phần chuẩn mà PivotTable không còn mô hình (thiếu poffice.json): không vận hành được
@@ -1468,7 +1469,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = colLv.get(c) ?? 0;
       const cs = colStyleOf(sd, c); const sx = cs ? styles.xfFor(cs) : 0;
       if (!keyed && !sx) { lastSeg = null; continue; }
-      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed && (w !== undefined || lvl)) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
+      if (w === 0) { const hw = sd.hidW?.[c]; attrs.push(hw ? `width="${px2fw(hw, mdw)}"` : `width="${defW}"`, 'hidden="1"'); if (hw) attrs.push('customWidth="1"'); } else if (keyed && (w !== undefined || lvl)) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
       if (sx) attrs.push(`style="${sx}"`);
       if (lvl) attrs.push(`outlineLevel="${lvl}"`); if (colSum.has(c)) attrs.push('collapsed="1"');
       const as = attrs.join(' ');
@@ -1494,7 +1495,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
-      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); if (h) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"'); } else if (h !== undefined) { attrs.push(`ht="${px2pt(h)}"`); if (!sd.autoRows?.[r]) attrs.push('customHeight="1"'); }
+      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); const hh = h || sd.hidH?.[r]; if (hh) attrs.push(`ht="${px2pt(hh)}"`, 'customHeight="1"'); } else if (h !== undefined) { attrs.push(`ht="${px2pt(h)}"`); if (!sd.autoRows?.[r]) attrs.push('customHeight="1"'); }
       const lv = olLv.get(r); if (lv) attrs.push(`outlineLevel="${Math.min(7, lv)}"`);
       if (olSum.has(r)) attrs.push('collapsed="1"');
       const cellsXml = (rows.get(r) ?? []).sort((a, b) => a[0] - b[0]).map(([c, cell]) => {
@@ -1783,7 +1784,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   for (const sd of book) {
     const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a);
     const pch = (sd.charts ?? []).flatMap((c, i): [number, string, 0 | 1][] => (c.pivot && pivotOf(book, c) ? [[i, c.pivot, c.noBtn ? 1 : 0]] : []));
-    const off = (['fitRows', 'fitCols', 'full'] as const).filter((k) => sd[k] === false), kc = Object.keys(sd.lockC ?? {}).map(Number), kr = Object.keys(sd.lockR ?? {}).map(Number), sz = off.length || kc.length || kr.length ? { ...(off.length ? { off } : {}), ...(kc.length ? { c: kc } : {}), ...(kr.length ? { r: kr } : {}) } : null;
+    const off = (['full'] as const).filter((k) => sd[k] === false), on = (['fitRows', 'fitCols', 'full'] as const).filter((k) => sd[k] === true), kc = Object.keys(sd.lockC ?? {}).map(Number), kr = Object.keys(sd.lockR ?? {}).map(Number), sz = on.length || off.length || kc.length || kr.length ? { ...(on.length ? { on } : {}), ...(off.length ? { off } : {}), ...(kc.length ? { c: kc } : {}), ...(kr.length ? { r: kr } : {}) } : null;
     if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length || pch.length || sz) metaSheets[sd.name] = { ...(sz ? { sz } : {}), ...(pch.length ? { pch } : {}), ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
   }
   const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
@@ -1882,7 +1883,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   }
   put('[Content_Types].xml', ctXml);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 const absRef = (ref: string) => ref.split(':').map((a) => a.replace(/^([A-Za-z]+)(\d+)$/, '$$$1$$$2')).join(':');

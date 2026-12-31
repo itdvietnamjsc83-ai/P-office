@@ -17,10 +17,12 @@ import { CANVAS_H, CANVAS_W, stylePrint } from './pptx-read';
 import { chartXml } from '../ooxml/chart-xml';
 import { BAR_NAME, LOGO_NAME, syncMaster } from './pptx-master';
 import { patchTable, tablePrint } from './table-xml';
+import { ownRich } from './cell-ops';
 import { custGeomXml, fillColor, shadowXml } from './dml';
 import { levelsXml, phBodyPr, phListXml, titleStyleXml } from './template';
 import { richFromPlain, richPrint, richXml } from './rich';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, mediaExt, mediaNodeXml, mediaPartPrint, mediaTimingSig, p14MediaXml, playDur, playFromXml, toggleSeqXml } from './media';
+import { noDirs } from '../../shell/zip-clean';
 
 const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main', A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main', R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** a:txBody/p:txBody sinh từ Rich → phần tử DOM để thay vào XML gốc */
@@ -327,17 +329,18 @@ function tableXml(c: Ctx, sh: Shape, id: number, name: string, x: number, y: num
       const tcA = sp ? `${sp[0] > 1 ? ` gridSpan="${sp[0]}"` : ''}${sp[1] > 1 ? ` rowSpan="${sp[1]}"` : ''}` : cv === 'h' ? ' hMerge="1"' : cv === 'v' ? ' vMerge="1"' : '';
       // ô có định dạng riêng (dán từ Word/Excel, chép từ bài khác): chữ nhiều định dạng, tô, viền từng cạnh, neo, lề
       const cf = sh.cellFmt?.[ri]?.[ci];
-      if (cf?.rich || cf?.bd || cf?.fill) {
+      if (cf?.rich || cf?.bd || cf?.fill || cf?.anchor) {
         const E1 = 12700 / c.ptPx, m = cf.mar;
         const ln = (k: string, v: string | undefined) => { const q = /^([\d.]+)px \w+ (.+)$/.exec(v ?? ''); return q ? `<a:${k} w="${Math.max(3175, Math.round(+q[1] * E1))}">${solid(q[2])}</a:${k}>` : v === 'none' ? `<a:${k}><a:noFill/></a:${k}>` : hasBd ? `<a:${k} w="12700">${solid(sh.stroke)}</a:${k}>` : ''; };
-        const txt = cf.rich ? { ...cf.rich, bRaw: undefined, lRaw: undefined } : undefined;
-        const p0 = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r><a:rPr lang="vi-VN" sz="${sz}" dirty="0">${solid(sh.textColor ?? '#000000')}</a:rPr><a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
-        const f = cf.fill ?? (hdr && !cf.rich ? sh.fill : undefined);
-        return `<a:tc${tcA}>${txt ? richXml(txt, 'a:txBody') : `<a:txBody><a:bodyPr/><a:lstStyle/>${p0}</a:txBody>`}<a:tcPr${m ? ` marL="${Math.round(m[0] * E1)}" marR="${Math.round(m[2] * E1)}" marT="${Math.round(m[1] * E1)}" marB="${Math.round(m[3] * E1)}"` : ''}${cf.anchor && cf.anchor !== 't' ? ` anchor="${cf.anchor}"` : ''}>${ln('lnL', cf.bd?.[3])}${ln('lnR', cf.bd?.[1])}${ln('lnT', cf.bd?.[0])}${ln('lnB', cf.bd?.[2])}${!f ? '' : f === 'transparent' ? '<a:noFill/>' : /^(#|rgb)/.test(f) ? solid(f) : ''}</a:tcPr></a:tc>`;
+        const own = ownRich(sh, ri, ci), txt = own ? { ...own, bRaw: undefined, lRaw: undefined } : undefined;
+        const hd = hdr && !!sh.over, rp = (t: string) => `<a:${t} lang="vi-VN" sz="${sz}"${hd || sh.bold ? ' b="1"' : ''}${sh.italic ? ' i="1"' : ''} dirty="0">${solid(hd ? '#FFFFFF' : sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:${t}>`;
+        const p0 = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rp('rPr')}<a:t>${escT(l)}</a:t></a:r>` : rp('endParaRPr')}</a:p>`).join('');
+        const f = cf.fill ?? (hdr && (sh.over || !cf.rich) ? sh.fill : undefined), an = cf.anchor ?? (sh.over ? 'ctr' : undefined);
+        return `<a:tc${tcA}>${txt ? richXml(txt, 'a:txBody') : `<a:txBody><a:bodyPr/><a:lstStyle/>${p0}</a:txBody>`}<a:tcPr${m ? ` marL="${Math.round(m[0] * E1)}" marR="${Math.round(m[2] * E1)}" marT="${Math.round(m[1] * E1)}" marB="${Math.round(m[3] * E1)}"` : ''}${an && an !== 't' ? ` anchor="${an}"` : ''}>${ln('lnL', cf.bd?.[3])}${ln('lnR', cf.bd?.[1])}${ln('lnT', cf.bd?.[0])}${ln('lnB', cf.bd?.[2])}${!f ? '' : f === 'transparent' ? '<a:noFill/>' : /^(#|rgb)/.test(f) ? solid(f) : ''}</a:tcPr></a:tc>`;
       }
-      const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr ? ' b="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
+      const rPr = `<a:rPr lang="vi-VN" sz="${sz}"${hdr || sh.bold ? ' b="1"' : ''}${sh.italic ? ' i="1"' : ''} dirty="0">${hdr ? solid('#FFFFFF') : solid(sh.textColor ?? '#000000')}${sh.font ? `<a:latin typeface="${esc(sh.font)}"/>` : ''}</a:rPr>`;
       const ps = (cell || '').split('\n').map((l) => `<a:p>${l ? `<a:r>${rPr}<a:t>${escT(l)}</a:t></a:r>` : `<a:endParaRPr lang="vi-VN" sz="${sz}"/>`}</a:p>`).join('');
-      return `<a:tc${tcA}><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr>${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
+      return `<a:tc${tcA}><a:txBody><a:bodyPr/><a:lstStyle/>${ps}</a:txBody><a:tcPr anchor="ctr">${border}${hdr ? solid(sh.fill) : ''}</a:tcPr></a:tc>`;
     }).join('');
     return `<a:tr h="${sh.rowH?.length === rows.length && sh.rowH.every((v) => v > 0) ? Math.max(1, Math.round((h * sh.rowH[ri]) / sh.rowH.reduce((a, b) => a + b, 0))) : rh}">${tcs}</a:tr>`;
   }).join('');
@@ -853,6 +856,6 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 }
 export { kid, kids };

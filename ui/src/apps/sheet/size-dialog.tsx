@@ -16,7 +16,7 @@ export function SizeRcDialog({ axis, sheet, mdw, picked, used, nameOf, can, txt,
   const [t, setT] = useState<SizeAxis>(axis), [all, setAll] = useState(false), [u, setU] = useState<SizeUnit>(loadUnit), [lock, setLock] = useState(true), [typed, setTyped] = useState<string | null>(null);
   const col = t === 'c', l = all ? used[t] : picked[t], cur = sameSize(sheet, t, l), shown = cur === null ? '' : fmtUnit(toUnit(cur, t, u, mdw), u), v = typed ?? shown;
   const NU = u === 'xl' ? (col ? 'ký tự' : 'điểm') : u === 'px' ? 'điểm ảnh' : u, max = fromUnit(col ? 255 : 409, t, 'xl', mdw), n = num(v), px = fromUnit(n, t, u, mdw), empty = v.trim() === '', bad = !empty && (!(n >= 0) || px > max + 1);
-  const need = !empty && !bad && px > 0 && sheet.full !== false ? Math.max(0, ...(col ? minCols(sheet, l, txt) : rowNeeds(sheet, l, txt)).values()) : 0, f = (p: number, k: SizeUnit) => fmtUnit(toUnit(p, t, k, mdw), k);
+  const need = !empty && !bad && px > 0 && sheet.full === true ? Math.max(0, ...(col ? minCols(sheet, l, txt) : rowNeeds(sheet, l, txt)).values()) : 0, f = (p: number, k: SizeUnit) => fmtUnit(toUnit(p, t, k, mdw), k);
   const total = col ? used.c.reduce((a, c) => a + (l.includes(c) && px > 0 ? px : wOf(sheet, c)), 0) : 0;
   const ok = () => { if (bad) return; if (!empty) { if (typed !== null && v.trim() !== shown) ops.set(t, l, px, lock); else ops.lock(t, l, lock); } onOk(); };
   const quick = (fn: () => void) => () => { setTyped(null); fn(); };

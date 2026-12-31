@@ -161,6 +161,12 @@ export const ptToPx = (pt: number) => (pt * 96) / 72;
 export const emuToPx = (emu: number) => emu / 9525;
 export const pxToEmu = (px: number) => Math.round(px * 9525);
 /** Độ dài CSS (px/pt/cm/mm/in/em) → pt */
+/** chiều cao đặt cho hàng, ô bảng (pt); hàng của tệp ghi dạng calc(số pt + bề dày đường kẻ), trình duyệt có thể đã cộng lại thành calc(số px) */
+export const rowLenPt = (el: HTMLElement): number => {
+  const v = el.style.height; if (!v.startsWith('calc(')) return cssLenPt(v) ?? 0;
+  const pt = /([\d.]+)pt/.exec(v), px = /([\d.]+)px/.exec(v);
+  return pt ? +pt[1] : px ? Math.max(0, Math.round((+px[1] - (parseFloat(el.dataset.hbw ?? '') || 0)) * 15) / 20) : 0;
+};
 export function cssLenPt(v: string | null | undefined, basePt = 13): number | undefined {
   if (!v) return undefined;
   const m = v.trim().match(/^(-?[\d.]+)\s*(px|pt|cm|mm|in|em|rem|%)?$/);

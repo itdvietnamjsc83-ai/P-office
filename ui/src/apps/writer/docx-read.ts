@@ -679,7 +679,7 @@ function userStylesOf(c: Ctx, html: string): UserStyle[] {
     const num = numOf(c, sn); if (num) para.num = num;
     const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
     if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
-    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: { ...styleFontOf(r), ...kern }, para, quick: !!s.quick, auto: s.auto || undefined, ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
+    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: { ...styleFontOf(r), ...kern }, para, quick: !!s.quick, auto: s.auto || undefined, ...(used.has(s.id) && !s.quick ? { inDoc: true } : {}), ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
   });
 }
 
@@ -2516,7 +2516,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   const body = kid(doc.documentElement, 'body');
   tocHeadSplit(doc);
   if (/<w:document[\s>]/.test(docXml)) { const ox = (c.ox = new Map<Element, number>()); for (const t of ['p', 'tbl', 'tr', 'tc']) Array.from(doc.getElementsByTagNameNS(W_NS, t)).forEach((e, i) => ox.set(e, i)); }
-  const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)header_cover\.xml$/.test(r.target)));
+  const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)(header|footer)_cover\.xml$/.test(r.target)));
   let cover: string | undefined;
   if (cov) { const cb = new Builder(c); convertBlocks(c, cov.blocks, cb); cover = coverFromHtml(cb.html() || '<p><br></p>', c.normal.align || 'left'); }
   const b = new Builder(c);

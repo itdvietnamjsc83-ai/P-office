@@ -1235,7 +1235,8 @@ function CmdSheet({ tab, close, docked, cls }: { tab: Tab; close?: () => void; d
       onClick={(e) => {
         if (docked || !close) return;
         const t = e.target as HTMLElement;
-        if (t.closest('select, input, textarea, .has-menu, .rb-caret, .rb-gal-more, .m-sheet-head')) return;
+        // mục bật/tắt giữ menu mở (tích nhiều mục liền) thì bảng lệnh cũng không thu lại
+        if (t.closest('select, input, textarea, .has-menu, .rb-caret, .rb-gal-more, .m-sheet-head, [data-keep]')) return;
         if (t.closest('button')) setTimeout(close, 0);
       }}
       onChange={() => { if (!docked && close) setTimeout(close, 0); }}

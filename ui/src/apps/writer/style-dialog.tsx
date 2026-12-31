@@ -14,6 +14,7 @@ import {
   BASE_LOOK, describeStyle, effective, headingLevel, keyCombo, kindOf, mergeDef, numLevels, numSample, rootOf, styleMarker,
   type NumLv, type StyleBorder, type StyleDef, type StyleFont, type StyleKind, type StyleNum, type StylePara,
   parentOf,
+  autoLive,
 } from './styles';
 
 type Tab = 'font' | 'para' | 'tabs' | 'border' | 'num' | 'more';
@@ -318,7 +319,7 @@ export function StyleDialog(p: {
       <div className="sd-grid">
         <label className="sd-f">Ngôn ngữ soát chính tả<select value={s.lang ?? ''} onChange={(e) => setS({ ...s, lang: e.target.value || undefined })}><option value="">Theo kiểu gốc</option><option value="vi-VN">Tiếng Việt</option><option value="en-US">Tiếng Anh</option><option value="none">Không soát chính tả</option></select></label>
         <label className="sd-f">Phím tắt áp dụng kiểu<span className="sd-u"><input ref={keyRef} readOnly value={s.key ?? ''} placeholder="Bấm vào đây rồi nhấn phím…" onKeyDown={onKey} style={{ width: 170 }} />{s.key && <button type="button" className="icon-btn" title="Bỏ phím tắt" onClick={() => { setS({ ...s, key: undefined }); setKeyMsg(''); }}><X size={13} /></button>}</span>{keyMsg && <small className={/đang dùng cho|Dùng tổ hợp/.test(keyMsg) ? 'err' : 'muted'}>{keyMsg}</small>}</label>
-        <label className="chk wide"><input type="checkbox" checked={!!s.auto} disabled={isChar} onChange={(e) => setS({ ...s, auto: e.target.checked })} /> Tự động cập nhật: khi sửa định dạng một đoạn dùng kiểu này, kiểu và mọi đoạn khác cùng thay đổi</label>
+        <label className="chk wide"><input type="checkbox" checked={autoLive(s)} disabled={isChar} onChange={(e) => setS({ ...s, auto: e.target.checked, autoOn: e.target.checked || undefined })} /> Tự động cập nhật: khi sửa định dạng một đoạn dùng kiểu này, kiểu và mọi đoạn khác cùng thay đổi</label>
         <div className="sd-f wide">Khung chứa đoạn<div className="sd-row"><button type="button" className="btn" disabled={isChar || s.id === 'Normal'} onClick={() => setFrameDlg(true)}>Khung…</button><span className="muted">{pa.frame ? <>Rộng {pa.frame.w ? `${vn(pa.frame.w)} cm` : 'tự động'}{pa.frame.wrap ? ', chữ chạy quanh' : ', đứng riêng'}</> : 'Không có khung'}</span></div></div>
         {frameDlg && <FrameDialog init={pa.frame ?? undefined} onClose={() => setFrameDlg(false)} onApply={(f) => { setP({ frame: f ?? (inhPara.frame ? null : undefined) }); setFrameDlg(false); }} />}
       </div>

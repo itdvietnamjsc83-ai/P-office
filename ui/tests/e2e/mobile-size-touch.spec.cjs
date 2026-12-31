@@ -1,4 +1,4 @@
-/* 31/12/2026 (S86, W174 bằng ngón tay): cột có số kéo hẹp vẫn đủ số; giữ ngón trên tên cột, tên hàng → Độ rộng cột…, Chiều cao hàng… mở hộp vừa màn hình;
+/* 31/12/2026 (S86, W174 bằng ngón tay): kéo hẹp cột chỉ cột đó đổi (S99); giữ ngón trên tên cột, tên hàng → Độ rộng cột…, Chiều cao hàng… mở hộp vừa màn hình;
    Writer: kéo đường kẻ bảng trăm trang bằng ngón tay đi đúng theo ngón, thả ra không sót dấu tạm, trang vẫn đủ. */
 const { execFileSync } = require('node:child_process'); const { join } = require('node:path'); const { kit } = require('./lib/focus.cjs');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
@@ -11,10 +11,10 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const hold = async (q) => { await T('touchStart', [[q.x, q.y]]); await p.waitForTimeout(1700); await T('touchEnd', []); await p.waitForTimeout(400); };
   const near = (a, b, tol, m) => expect.ok(Math.abs(a - b) <= tol, `${m}: ${a} ≈ ${b}`);
   for (const [who, w, h] of [['Điện thoại', 384, 832], ['Màn trong', 712, 829]]) {
-    await step(`${who}: kéo hẹp cột có số bằng ngón tay, số vẫn đủ`, async () => {
+    await step(`${who}: kéo hẹp cột bằng ngón tay: cột theo đúng ngón, cột khác giữ nguyên`, async () => {
       await p.goto('about:blank'); await open(w, h, '', x); await p.waitForSelector(H + 'td[data-a="A1"]');
-      await tap(await mid('thead th', 1)); const q = await mid('.tsel-h.rsz i'); await drag(q.x, q.y, q.x - 45, q.y); await p.waitForTimeout(300);
-      expect.equal((await p.locator(H + 'td[data-a="A1"]').first().innerText()).trim(), '123456789'); await shot('hep-' + w); const n = (await mid('thead th', 1)).w; expect.ok(n > 40, 'cột dừng ở mức vừa đủ ' + n);
+      await tap(await mid('thead th', 1)); const q = await mid('.tsel-h.rsz i'), w1 = (await mid('thead th', 1)).w, w2 = (await mid('thead th', 2)).w; await drag(q.x, q.y, q.x - 45, q.y); await p.waitForTimeout(300);
+      await shot('hep-' + w); near((await mid('thead th', 1)).w, w1 - 45, 4, 'cột A theo ngón tay'); near((await mid('thead th', 2)).w, w2, 1, 'cột B giữ nguyên');
     });
     for (const [head, item, val, get] of [['thead th', 'Độ rộng cột', 'Độ rộng cột', async () => (await mid('thead th', 2)).w], ['tr[data-r="1"] > th', 'Chiều cao hàng', 'Chiều cao hàng', async () => (await mid('tr[data-r="1"] > th')).h]]) {
       await step(`${who}: giữ ngón trên tên → ${item}…: hộp vừa màn hình, đặt 3 cm, Hủy trả lại, OK giữ`, async () => {

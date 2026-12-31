@@ -1602,10 +1602,11 @@ const NO_INHERIT = /^=\s*(COUNT|COUNTA|COUNTBLANK|COUNTIF|COUNTIFS|YEAR|MONTH|DA
 const NO_INHERIT_IN = new RegExp('(?<![\\wÀ-ỹ.])' + NO_INHERIT.source.replace(/^\^=\\s\*/, '').replace(/\\\($/, '') + '\\([^()]*\\)', 'i');
 const inheritable = (fmt: string | undefined): boolean => {
   if (!fmt) return false;
-  if (fmt === 'date' || /^(currency|percent)\d?$/.test(fmt)) return true;
+  if (fmt === 'date' || fmt === 'int' || /^(currency|percent|number)\d?$/.test(fmt)) return true; // int, number: #,##0, #,##0.00 có dấu phân cách hàng nghìn
   if (!fmt.startsWith('c:')) return false;
   const code = fmt.slice(2).replace(/"[^"]*"|\\./g, '');
-  return /[dmyhs]/i.test(code.replace(/\[[^\]]*\]/g, '')) || /[%₫$€£¥]/.test(fmt);
+  // số có dấu phân cách hàng nghìn (gõ 1.234,5 thành #,##0.00): =A1*2 hiện 2.469,00 như Excel, không ra 2469 (KB-125)
+  return /[dmyhs]/i.test(code.replace(/\[[^\]]*\]/g, '')) || /[%₫$€£¥]/.test(fmt) || /#,##0/.test(code);
 };
 /** Định dạng thực của một ô (đặt rõ, hoặc ngầm hiểu: nhập 14/10/2026, =TODAY(), =NOW()) */
 export function effectiveFmt(raw: string, fmt?: string): string | undefined {

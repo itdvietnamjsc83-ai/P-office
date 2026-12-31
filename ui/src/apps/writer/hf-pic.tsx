@@ -1,5 +1,6 @@
 /* Ảnh, logo nằm trong ô chữ của đầu/chân trang: bấm để chọn, kéo nút góc đổi cỡ (giữ tỉ lệ), kéo ảnh ra chỗ khác thì thành ảnh đặt tự do
    (hình 'pic' của hf-design), Delete xóa. Vị trí khung đo từ ảnh thật trên trang. */
+import { useFollow } from './follow';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** ảnh đang chọn: ô (part, i như lastSlot.i, cột của bảng) và thứ tự ảnh trong ô */
@@ -10,7 +11,7 @@ export const hfPicEl = (box: Element | null | undefined, s: HfPicSel, cols: numb
   const slot = s.i < cell0 ? hf.querySelector(`:scope > .slot.s${s.i}`) : hf.querySelectorAll('.slot.cell')[Math.floor((s.i - cell0) / 20) * cols + ((s.i - cell0) % 20)];
   return slot?.querySelectorAll('img')[s.n] ?? null;
 };
-export function HfPicBox(p: { sel: HfPicSel; w: number; find: (box: Element | null) => HTMLImageElement | null; onSize: (h: number) => void; onFree: (r: HfRect) => void; onDel: () => void; onClose: () => void; onMenu: (e: React.MouseEvent) => void }) {
+export function HfPicBox(p: { host: HTMLElement | null; sel: HfPicSel; w: number; find: (box: Element | null) => HTMLImageElement | null; onSize: (h: number) => void; onFree: (r: HfRect) => void; onDel: () => void; onClose: () => void; onMenu: (e: React.MouseEvent) => void }) {
   const ref = useRef<HTMLDivElement>(null), [r, setR] = useState<HfRect | null>(null), g = useRef<{ m: 'mv' | 'sz'; cx: number; cy: number; x: number; y: number; o: HfRect; moved: boolean } | null>(null), live = useRef(p); live.current = p;
   const [d, setD] = useState<HfRect | null>(null);
   const page = () => ref.current?.parentElement ?? null;
@@ -21,6 +22,7 @@ export function HfPicBox(p: { sel: HfPicSel; w: number; find: (box: Element | nu
     if (!im.complete) im.addEventListener('load', () => live.current && setR(null), { once: true });
   };
   useLayoutEffect(measure);
+  useFollow(p.host, () => [p.find(page())], measure, !!p.host);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.pop-menu, .dlg')) return;

@@ -7,6 +7,12 @@ import { spanBlocks, type WS } from './wshape';
 export const fillColorOf = (ws: WS): string => (ws.fill?.kind === 'solid' ? withAlpha(ws.fill.c, 1) : ws.fill?.kind === 'grad' ? withAlpha(ws.fill.stops[ws.fill.stops.length - 1][1], 1) : '');
 export const isLineShape = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector') || !!ws.nf;
 export const txOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .wsh-tx');
+/** hộp văn bản (khung chữ nhật không nền hoặc nền trắng): bấm vào là gõ chữ. Hình khác, sơ đồ, nhóm: bấm lần đầu chọn CẢ hình, bấm nữa mới vào chữ */
+export function isTextBox(el: HTMLElement): boolean {
+  let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return true; }
+  if (ws.k !== 'sp' || (ws.prst && ws.prst !== 'rect')) return false;
+  const c = fillColorOf(ws); if (!c || transparency(ws.fill) > 60) return true; const p = parseColor(c); return Math.min(p.r, p.g, p.b) > 245;
+}
 /** màu chữ mặc định trong hình: trắng trên nền đậm, đen trên nền nhạt hoặc không nền */
 export function textColorFor(ws: WS): string {
   const c = fillColorOf(ws); if (!c || transparency(ws.fill) > 60) return '#000000';

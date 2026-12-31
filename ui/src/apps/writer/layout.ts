@@ -4,6 +4,7 @@
    ===================================================================== */
 
 import { t } from '../../i18n/core';
+import { rowLenPt } from './docx-common';
 import { markBoxes } from './para-box';
 import { clearShadeCut } from './shade-cut';
 import { DEFAULT_LHF, fontLineFactor, fontVMetrics, vmetricVars, fontTouched, LH_OWN } from './lineh';
@@ -2343,7 +2344,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
         const wcOn = !!o.compat15 && ow !== cell && ow.dataset.wc !== '0';
         let seg0 = 0; // dòng đầu của phần đoạn nằm trên trang đang xét
         let acc: [number, number, number, number][] = []; // [dòng, trang, đáy] chờ ghi nhận
-        const commit = (upTo: number) => { for (const [jj, pg, b, ld] of acc) if (jj < upTo) { if (pg === pg0) { anyFit = true; cellFit = true; cellBot = Math.max(cellBot, b + ld); } newMax = Math.max(newMax, b); } acc = []; };
+        const commit = (upTo: number) => { for (const [jj, pg, b, ld] of acc) if (jj < upTo) { if (pg === pg0) { anyFit = true; cellFit = true; cellBot = Math.max(cellBot, b + ld); } newMax = Math.max(newMax, b); if (cellMax.has(cell)) cellMax.set(cell, Math.max(cellMax.get(cell)!, b)); } acc = []; }; // ô cao nhất tính tới dòng CUỐI của ô (chọn nhầm ô thì đệm chiều cao tối thiểu không đẩy được đáy hàng)
         cellLines += ls.length;
         for (let j = 0; j < ls.length; j++) {
           let L = ls[j];
@@ -2430,7 +2431,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     // Word căn giữa/căn dưới trong phần hàng THẬT SỰ ở lại trang (cao theo dòng cuối còn ở lại của ô bị ngắt), không theo cả khoảng trống
     // tới lề dưới: hàng để lại một dòng thì số thứ tự nằm ngang dòng đó (Tập 6 trang 24, hàng 19)
     // hàng có chiều cao tối thiểu: phần ở lại cũng cao ít nhất bằng đó (Tập 6 trang 45: 740 twip, hai dòng nằm giữa 49 px)
-    if (isFinite(pieceB) && +(row.dataset.hmin ?? 0) > 0) pieceB = Math.max(pieceB, rowB0 - Hh(row) + +row.dataset.hmin!);
+    if (isFinite(pieceB) && hminOf(row) > 0) pieceB = Math.max(pieceB, rowB0 - Hh(row) + hminOf(row));
     if (!whole && isFinite(pieceB)) for (const v of vaFit) {
       const room = Math.max(0, pieceB - v.top - v.ch), off = v.mid ? room / 2 : room;
       if (off + v.m1 < v.op.height) v.op.height = off > 0.3 ? off + v.m1 : 0;
@@ -2448,7 +2449,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
     shift += Math.max(0, newMax - oldMax); // hàng cao thêm theo ô dời nhiều nhất
     // Word: phần nối của hàng có chiều cao tối thiểu (trHeight atLeast) cao ít nhất bằng chiều cao đó (đo PDF Word Tập 3/6:
     // phần nối một dòng cao đúng 390 twip tính từ viền hàng tiêu đề) – phần nối thấp hơn thì đệm thêm cuối ô cao nhất
-    const hmin = +(row.dataset.hmin ?? 0) - +(row.dataset.hbw ?? 0);
+    const hmin = hminOf(row) - +(row.dataset.hbw ?? 0);
     if (hmin > 0 && pages.size && cellMax.size) {
       const pgN = Math.max(...pages) + 1;
       const contTop = G.top(pgN) + T(pgN) + hdrH;
@@ -2464,7 +2465,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   };
   /** Word: hàng có chiều cao tối thiểu (w:trHeight atLeast) không ngắt khi phần trang còn lại thấp hơn chiều cao đó – cả hàng sang trang sau
       (đo trên PDF Word Tập 7: hàng cao tối thiểu 37 pt ở cuối trang còn ~36 pt, dòng đầu vừa mà Word vẫn đẩy cả hàng) */
-  const minHNoSplit = (r: HTMLTableRowElement, room: number) => !!r.dataset.hmin && room < +r.dataset.hmin;
+  const minHNoSplit = (r: HTMLTableRowElement, room: number) => room < hminOf(r);
   const splitTable = (t: HTMLTableElement): boolean => {
     // hàng ẩn (tr.hidr, display:none) không có hộp: tọa độ 0 – không tham gia chia trang
     const rows = Array.from(t.rows).filter((r) => !r.classList.contains('pg-gap') && !((r.classList.contains('hidr') || r.dataset.rv) && !r.getClientRects().length));
@@ -3472,3 +3473,9 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
 }
 /** phần tử lớp phủ bảng (mặt nạ chỗ ngắt, hàng tiêu đề lặp) nhớ bảng của nó – chia trang từng phần giữ/dời/dựng lại theo bảng */
 type OvlEl = HTMLElement & { __t?: HTMLTableElement };
+/** chiều cao tối thiểu đang đặt cho hàng (px, cả đường kẻ dưới); 0: không đặt hoặc đặt chính xác */
+const hminOf = (r: HTMLTableRowElement): number => {
+  if (r.dataset.hrule === 'exact') return 0;
+  const h = r.style.height; if (r.dataset.hmin && h.startsWith('calc(')) return +r.dataset.hmin;
+  return Math.max(0, ...[r, ...Array.from(r.cells).filter((c) => c.rowSpan === 1)].map((x) => (rowLenPt(x) * 4) / 3));
+};

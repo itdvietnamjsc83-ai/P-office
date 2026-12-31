@@ -140,7 +140,7 @@ export type TableDef = Rect & { name?: string; style?: string; total?: boolean; 
 export interface SheetViewSt { gridlines?: boolean; zoom?: number; heads?: boolean; formulas?: boolean; mode?: 'normal' | 'layout' | 'break'; raw?: Record<string, string> }
 
 export type SheetData = {
-  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; /** ba công tắc khi kéo (S86), thiếu = đang bật: hàng tự co theo cột, cột tự co theo hàng, luôn hiện đủ nội dung */ fitRows?: boolean; fitCols?: boolean; full?: boolean; /** cột, hàng giữ cỡ đã đặt */ lockC?: Record<number, number>; lockR?: Record<number, number>; /** ảnh đầu, chân trang lúc mở tệp, để biết có phải ghi lại không */ hfSig?: string;
+  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; /** ba công tắc khi kéo (S86), chỉ chạy khi = true (S99): hàng tự co theo cột, cột tự co theo hàng, luôn hiện đủ nội dung */ fitRows?: boolean; fitCols?: boolean; full?: boolean; /** cột, hàng giữ cỡ đã đặt */ lockC?: Record<number, number>; lockR?: Record<number, number>; /** ảnh đầu, chân trang lúc mở tệp, để biết có phải ghi lại không */ hfSig?: string;
   /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
   prot?: SheetProt;
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */
@@ -149,7 +149,7 @@ export type SheetData = {
   tstyles?: TsDef[]; defTs?: string; defPvs?: string;
   /** kịch bản (Phân tích giả định); shown = kịch bản hiện gần nhất, ref = các ô kết quả của bản tóm tắt */
   scen?: Scenario[]; scenAt?: { shown?: number; ref?: string };
-  freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
+  freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; /** cỡ (điểm ảnh) của cột, hàng lúc bị ẩn: hiện lại thì trả đúng cỡ cũ như Excel (KB-014); chỉ có khi cỡ cũ khác mặc định */ hidW?: Record<number, number>; hidH?: Record<number, number>; merges?: Rect[];
   /** hàng có chiều cao do tự tính (Excel: ht không kèm customHeight) – đặt tay thì bỏ dấu */ autoRows?: Record<number, 1>;
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
   /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */
@@ -211,6 +211,16 @@ export const colStyleOf = (sd: { colFmt?: ColFmt[] } | undefined, c: number): St
   for (let i = 0; i < l.length; i++) if (c >= l[i].c0 && c <= l[i].c1) return l[i].s;
   return undefined;
 };
+/** đặt định dạng mặc định cho các cột c0..c1 (chọn cả cột rồi định dạng như Excel): f nhận định dạng cũ của cột, trả định dạng mới; cột liền nhau cùng định dạng gộp một đoạn */
+export function setColStyles(sd: SheetData, c0: number, c1: number, f: (old: Style, c: number) => Style) {
+  const out: ColFmt[] = [];
+  for (const x of sd.colFmt ?? []) { if (x.c1 < c0 || x.c0 > c1) { out.push(x); continue; } if (x.c0 < c0) out.push({ ...x, c1: c0 - 1 }); if (x.c1 > c1) out.push({ ...x, c0: c1 + 1 }); }
+  for (let c = c0; c <= c1; c++) {
+    const st = f({ ...(colStyleOf(sd, c) ?? {}) }, c), keep = Object.fromEntries(Object.entries(st).filter(([, v]) => v !== undefined)) as Style; if (!Object.keys(keep).length) continue;
+    const last = out.find((x) => x.c1 === c - 1 && JSON.stringify(x.s) === JSON.stringify(keep)); if (last) last.c1 = c; else out.push({ c0: c, c1: c, s: keep });
+  }
+  out.sort((a, b) => a.c0 - b.c0); if (out.length) sd.colFmt = out; else delete sd.colFmt;
+}
 /** ô tại (a, cột c) để sửa: ô đã có, hoặc ô mới mang định dạng mặc định của cột */
 export const cellOrCol = (sd: SheetData, a: string, c: number): Cell => { const x = sd.cells[a]; if (x) return x; const s = colStyleOf(sd, c); return s ? { v: '', s: { ...s } } : { v: '' }; };
 const DIGIT_EM: [RegExp, number][] = [[/calibri|carlito/i, 0.507], [/times|tinos|cambria|caladea|georgia|garamond/i, 0.5], [/tahoma|segoe/i, 0.546], [/verdana/i, 0.636], [/courier|cousine|consolas|mono/i, 0.6], [/arial|helvetica|arimo|liberation sans|dejavu/i, 0.556]];
