@@ -434,7 +434,7 @@ export const installTouchSelect = shared(() => {
  *  vuốt là lướt danh sách. Hình phải đang chọn mới kéo được (chạm chọn trước, như biểu đồ của Sheet); hình chưa chọn thì vuốt là cuộn, sang trang. */
 const SLIDE_SEL = ['.sl-shape.sel', '.sl-ph.sel', '.handle', '.rot-h', '.ln-h', '.ln-draw', '.ph-edge', '.tcol-h', '.sl-move', '.mph.sel'].map((q) => '.slide-stage .slide ' + q).join(', ');
 /** kéo theo mọi hướng. Biểu đồ/ảnh/Slicer trong Sheet: phải chạm chọn trước (chưa chọn thì kéo là cuộn trang tính) */
-const FREE_SEL = '.shp-h, .shp-rot, .shp-end, .obj-box, .obj-box .obj-h.br, .obj-box .obj-rot, .tt-handle, .tt-size, .sh-chart.on, .sh-pic.on, .slicer.on .sl-h, .slicer .handle, .split-bar, .sbs-div, .rm, .rm-edge, .rm-tcol, .obj-pick-layer, .dlg-head, .fc-dial, .show-slide:is(.tool-pen, .tool-hl, .tool-eraser, .tool-laser)';
+const FREE_SEL = '.m3-knob, .shp-h, .shp-rot, .shp-end, .obj-box, .obj-box .obj-h.br, .obj-box .obj-rot, .tt-handle, .tt-size, .sh-chart.on, .sh-pic.on, .slicer.on .sl-h, .slicer .handle, .split-bar, .sbs-div, .rm, .rm-edge, .rm-tcol, .obj-pick-layer, .dlg-head, .fc-dial, .show-slide:is(.tool-pen, .tool-hl, .tool-eraser, .tool-laser)';
 /** dải mảnh nằm đè lên nội dung: chỉ nhận khi kéo NGANG, kéo dọc vẫn là cuộn */
 const X_SEL = '.tt-colresize, .tt-colsel, .pb-line.col, .pb-edge.l, .pb-edge.r';
 /** dải mảnh nằm ngang: kéo dọc trùng với cuộn → giữ ngón một nhịp rồi mới kéo */

@@ -31,6 +31,7 @@ import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
 import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { M3_NS, M3_REL } from './model3d-xml';
 import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../shell/blobs';
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
 import type { Watermark } from './design';
@@ -1019,6 +1020,16 @@ function altContentHtml(c: Ctx, ac: Element): string {
     const gd = d.getElementsByTagNameNS('*', 'graphicData')[0];
     const uri = gd?.getAttribute('uri') ?? '';
     if (uri.endsWith('/picture')) return drawingHtml(c, d);
+    // mô hình 3D: hiện ảnh dự phòng của tệp, kèm nội dung GLB và góc nhìn để xoay tiếp; chưa xoay thì giữ nguyên XML gốc khi lưu
+    if (uri === M3_NS) {
+      const fd = kid(ac, 'Fallback')?.getElementsByTagNameNS('*', 'drawing')[0], m = gd!.getElementsByTagNameNS('*', 'model3d')[0], glb = m ? c.images.get(at(m, 'embed') ?? '') : undefined;
+      if (fd) {
+        const h = altHtml(fd, drawingHtml(c, fd, ser(ac))); if (!glb || !h.includes('<img ')) return h;
+        const rot = m.getElementsByTagNameNS('*', 'rot')[0], ang = (k: string) => (rot ? atn(rot, k) ?? 0 : 0) / 60000, ex = kid(kid(d, 'inline') ?? kid(d, 'anchor'), 'extent'), side = Math.min(atn(ex, 'cx') ?? 0, atn(ex, 'cy') ?? 0);
+        const vs = atn(m.getElementsByTagNameNS('*', 'objViewport')[0] ?? null, 'viewportSz') ?? side, v = [ang('ax'), ang('ay'), ang('az'), side && vs ? +(vs / side).toFixed(4) : 1].join(',');
+        return h.replace('<img ', `<img data-m3="${glb}" data-m3v="${v}" data-m3o="${v}" data-m3r="${Math.round(emuToPx(atn(ex, 'cx') ?? 0))},${Math.round(emuToPx(atn(ex, 'cy') ?? 0))}" `);
+      }
+    }
     // hình vẽ Word 2010+ (wps/wpg/wpc trong mc:Choice): vẽ từ DrawingML, giữ nguyên cả khối AlternateContent khi lưu
     const rs = readDml(d, shapeCtx(c));
     if (rs) { const id = nextObj(c); c.objs[id] = ser(ac); return (rs.anc ? ANC0 : '') + altHtml(d, shapeHtml(rs, id)) + (rs.anc ? ANC1 : ''); }
@@ -2009,7 +2020,7 @@ async function hfImages(c: Ctx, partPath: string): Promise<Map<string, string>> 
   const f = c.zip.file(relsPath(partPath));
   if (!f) return m;
   for (const r of readRels(await f.async('string'))) {
-    if (r.type !== REL('image') || r.mode === 'External') continue;
+    if ((r.type !== REL('image') && r.type !== M3_REL) || r.mode === 'External') continue;
     const p = joinPath(partPath, r.target);
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();
     const mime = MIME[ext]; const z = c.zip.file(p);
@@ -2440,7 +2451,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   // ảnh → data URL
   await eachPar(rels, async (r) => {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); return; }
-    if (r.type !== REL('image') || r.mode === 'External') return;
+    if ((r.type !== REL('image') && r.type !== M3_REL) || r.mode === 'External') return;
     const p = joinPath(docPart, r.target);
     const f = zip.file(p); if (!f) return;
     const ext = p.slice(p.lastIndexOf('.') + 1).toLowerCase();

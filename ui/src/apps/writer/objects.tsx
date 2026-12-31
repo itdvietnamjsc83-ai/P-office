@@ -1,3 +1,4 @@
+import { ModelKnob } from './model3d';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { rotMargin } from './rot-box';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
@@ -467,6 +468,7 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
           <i className="obj-rot" title="Kéo để xoay (giữ Shift: bước 15°)" onMouseDown={(e) => start('rot', e, b.el)} />
           <i className="obj-h br" title="Kéo để đổi cỡ (giữ Shift: giữ tỉ lệ)" onMouseDown={(e) => start('size', e, b.el)} />
           <i className="obj-h tl" /><i className="obj-h tr" /><i className="obj-h bl" />
+          {b.el.dataset.m3 && <ModelKnob el={b.el} onDone={p.onChange} />}
         </div>
       ))}
     </div>

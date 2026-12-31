@@ -4,6 +4,8 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { M3_MIME, M3_REL, modelAlt, modelGraphic } from './model3d-xml';
+import { parseView } from '../../shell/model3d';
 import { flipPair, LINE_TO_WORD } from './pgborders';
 import { boxKind } from './para-box';
 import { coverInline, coverXml } from './cover';
@@ -66,13 +68,13 @@ type Ctx = {
   textWidthTw: number;
   /** chế độ tương thích của tệp đích (< 15: w:tblInd tính tới chữ ô đầu) */
   compat?: number;
-  mediaN: number; ctDefaults: Set<string>;
+  mediaN: number; modelN: number; ctDefaults: Set<string>;
   bookmarkId: number;
   /** thẻ kết thúc của các dấu trang bao trọn đoạn đang mở (ghi ở cuối đoạn) */ bmEnds?: string[];
   rsidSeed: string;
   secXml?: string[]; secSame?: boolean[]; secI?: number; // sectPr đã dựng sẵn cho từng dấu ngắt section (theo thứ tự)
   /** hình vẽ/ảnh: id docPr cho hình mới, các đối tượng gốc đã ghi (phát hiện bản sao dán) */
-  shapeId?: number; usedK?: Set<string>;
+  shapeId?: number; usedK?: Set<string>; m3?: Map<string, string>;
   /** đang dựng bảng mốc (HTML lúc vừa mở) – docx-keep.ts */
   basing?: boolean;
   /** định dạng chữ của thẻ đoạn đang ghi (nền của định dạng cũ trong w:rPrChange) */
@@ -170,6 +172,8 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
   if (kobj && c.m.objs?.[kobj]) {
     // ảnh gốc: giữ XML, chỉ cập nhật kích thước nếu người dùng đổi
     let xml = c.m.objs[kobj];
+    // mô hình 3D của tệp: các bước vá dưới đây làm trên ảnh dự phòng, phần 3D dựng lại theo ảnh đó khi có thay đổi
+    const orig3 = xml, fall3 = img.getAttribute('data-m3') ? /<(?:\w+:)?Fallback\b[^>]*>\s*([\s\S]*)<\/(?:\w+:)?Fallback>/.exec(xml)?.[1] ?? '' : '', m3 = !!fall3; if (m3) xml = fall3;
     const ow = +(img.getAttribute('data-w') ?? 0), oh = +(img.getAttribute('data-h') ?? 0);
     const nw = w !== undefined ? Math.round(w * 96 / 72) : ow, nh = h !== undefined ? Math.round(h * 96 / 72) : oh;
     if (ow && oh && (Math.abs(nw - ow) > 1 || Math.abs(nh - oh) > 1)) {
@@ -182,7 +186,7 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
     const xo = /<a:xfrm\b([^>]*)>/.exec(xml), xn = xfAttrs(img);
     if (xo) { const g = (n: string) => new RegExp(`\\b${n}="([^"]*)"`).exec(xo[1])?.[1] ?? ''; const on = (v: string) => v === '1' || v === 'true'; const cur = `${+g('rot') ? ` rot="${+g('rot')}"` : ''}${on(g('flipH')) ? ' flipH="1"' : ''}${on(g('flipV')) ? ' flipV="1"' : ''}`; if (img.hasAttribute('data-rot') || img.hasAttribute('data-fh') || img.hasAttribute('data-fv') ? cur !== xn : false) xml = xml.replace(/<a:xfrm\b[^>]*>/, `<a:xfrm${xn}>`); }
     if (img.getAttribute('data-anc') || dup || /<wp:anchor\b/.test(xml)) xml = patchPicDrawing(xml, img as HTMLElement, pxToEmu(nw || ow), pxToEmu(nh || oh), dup ? (c.shapeId = (c.shapeId ?? 9000) + 1) : undefined);
-    return `<w:r>${rPrXml({ ...f, href: undefined })}${putAlt(xml, img)}</w:r>`;
+    return `<w:r>${rPrXml({ ...f, href: undefined })}${m3 ? modelOf(c, img, orig3, fall3, putAlt(xml, img)) : putAlt(xml, img)}</w:r>`;
   }
   const dt = srcData(src);
   if (!dt || !/^image\//.test(dt.mime)) return '';
@@ -221,7 +225,28 @@ function imageXml(c: Ctx, img: Element, f: RunFmt): string {
     : anchor
     ? `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>${float}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="${id}" name="Hình ${id}"${alt ? ` descr="${esc(alt)}"` : ''}/><wp:cNvGraphicFramePr/>${inner}</wp:anchor>`
     : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Hình ${id}"${alt ? ` descr="${esc(alt)}"` : ''}/><wp:cNvGraphicFramePr/>${inner}</wp:inline>`;
-  return `<w:r>${rPrXml({ ...f, href: undefined })}<w:drawing>${putAlt(drawing, img)}</w:drawing></w:r>`;
+  const dx = `<w:drawing>${putAlt(drawing, img)}</w:drawing>`, gx = img.getAttribute('data-m3') ? modelXml(c, img, rid, cx, cy) : '';
+  return `<w:r>${rPrXml({ ...f, href: undefined })}${gx ? modelAlt(dx, gx) : dx}</w:r>`;
+}
+/** phần 3D: nội dung GLB ghi một lần cho mỗi mô hình */
+function modelXml(c: Ctx, img: Element, ridImg: string, cx: number, cy: number, ridOld?: string): string {
+  const g = (img.getAttribute('data-m3g') ?? '').split(',').map(Number); if (g.length !== 5 || !g.every(Number.isFinite) || !g[3]) return '';
+  let rid = ridOld;
+  if (!rid) {
+    const key = img.getAttribute('data-m3')!, d = srcData(key); if (!d) return '';
+    let path = (c.m3 ??= new Map()).get(key);
+    if (!path) { path = `media/model3d${++c.modelN}.glb`; c.m3.set(key, path); c.media.push({ path: 'word/' + path, data: d.bytes }); c.ctDefaults.add('glb'); }
+    rid = addRel(c, M3_REL, path);
+  }
+  return modelGraphic(rid, ridImg, parseView(img.getAttribute('data-m3v')), g, cx, cy);
+}
+/** mô hình mở từ tệp: chưa đổi gì → XML gốc; xoay → dựng lại phần 3D và ảnh; chỉ đổi cỡ, vị trí → giữ phần 3D gốc, đổi vỏ và cỡ */
+function modelOf(c: Ctx, img: Element, orig: string, fall: string, d: string): string {
+  if (img.getAttribute('data-m3v') === img.getAttribute('data-m3o') && d === fall) return orig;
+  const ex = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(d); if (!ex) return orig;
+  const old = /\bmodel3d\b[^>]*?\bembed="([^"]+)"/.exec(orig)?.[1], rid = img.getAttribute('data-m3g') ? imgRel(c, img.getAttribute('src') ?? '') : '', g = rid ? modelXml(c, img, rid, +ex[1], +ex[2], old) : '';
+  if (g) return modelAlt(d.replace(/(\bblip\b[^>]*?\bembed=")[^"]+"/, `$1${rid}"`), g);
+  const g0 = /<a:graphic\b[\s\S]*?<\/a:graphic>/.exec(orig)?.[0]; return g0 ? modelAlt(d, g0.replace(/(<a:xfrm[^>]*>(?:<a:off[^>]*\/>)?)<a:ext cx="\d+" cy="\d+"\/>/, `$1<a:ext cx="${ex[1]}" cy="${ex[2]}"/>`)) : orig;
 }
 
 /* ---------- biểu đồ P.Office → phần chart (c:chartSpace) + w:drawing nội dòng; chưa sửa → giữ XML gốc ---------- */
@@ -1309,7 +1334,7 @@ const CT_OVR: Record<string, string> = {
   core: 'application/vnd.openxmlformats-package.core-properties+xml',
   app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
 };
-const CT_DEF: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', xml: 'application/xml', rels: 'application/vnd.openxmlformats-package.relationships+xml' };
+const CT_DEF: Record<string, string> = { glb: M3_MIME, png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', webp: 'image/webp', xml: 'application/xml', rels: 'application/vnd.openxmlformats-package.relationships+xml' };
 
 function stylesXml(c: Ctx): string {
   const d = c.m.html ? undefined : undefined; void d;
@@ -1382,9 +1407,10 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   let nextNum = 1, nextAbs = 0;
   if (numberingXml) { for (const mm of numberingXml.matchAll(/w:numId="(\d+)"/g)) nextNum = Math.max(nextNum, +mm[1] + 1); for (const mm of numberingXml.matchAll(/w:abstractNumId="(\d+)"/g)) nextAbs = Math.max(nextAbs, +mm[1] + 1); }
   let mediaN = 0;
-  zip.forEach((p) => { const mm = p.match(/^word\/media\/image(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); });
+  let modelN = 0; // tệp GLB đã có trong tệp gốc: mô hình mới lấy số kế tiếp, không ghi đè
+  zip.forEach((p) => { const mm = p.match(/^word\/media\/image(\d+)\./); if (mm) mediaN = Math.max(mediaN, +mm[1]); const m3 = p.match(/^word\/media\/model3d(\d+)\./i); if (m3) modelN = Math.max(modelN, +m3[1]); });
   charStyleIds = new Map((m.styles ?? []).filter((x) => kindOf(x) === 'linked').map((x) => [x.id, x.id + 'Char']));
-  const c: Ctx = { m, lhf: fontLineFactor((m as unknown as { defaults?: { font?: string } }).defaults?.font), rels, nextRel: rels.length + 1, media: [], parts: {}, nums: [], absNums: [], nextNum, nextAbs, existingNums, fnUsed: 0, cmts: [], revId: 1000, textWidthTw, mediaN, ctDefaults: new Set(), bookmarkId: 100, rsidSeed: '' };
+  const c: Ctx = { m, modelN, lhf: fontLineFactor((m as unknown as { defaults?: { font?: string } }).defaults?.font), rels, nextRel: rels.length + 1, media: [], parts: {}, nums: [], absNums: [], nextNum, nextAbs, existingNums, fnUsed: 0, cmts: [], revId: 1000, textWidthTw, mediaN, ctDefaults: new Set(), bookmarkId: 100, rsidSeed: '' };
   { const d = (m as unknown as { defaults?: { align?: string; ti?: number } }).defaults; c.normalJc = !!d?.align && !/^(left|start)$/.test(d.align); c.normalTi = !!d?.ti; }
   if (!m.keep) rels.push({ id: 'rId1', type: REL('styles'), target: 'styles.xml' }, { id: 'rId2', type: REL('settings'), target: 'settings.xml' }, { id: 'rId3', type: REL('fontTable'), target: 'fontTable.xml' });
   { const so = await text('word/settings.xml'); const mm = so?.match(/w:name="compatibilityMode"[^>]*?w:val="(\d+)"/) ?? so?.match(/w:val="(\d+)"[^>]*?w:name="compatibilityMode"/); c.compat = so ? (mm ? +mm[1] : 0) : 15; }

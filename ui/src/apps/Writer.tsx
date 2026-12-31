@@ -53,7 +53,7 @@ import { sbsRibbon, splitCmd, useSbs, useSelfSplit } from '../shell/side-by-side
 import { scopeCss } from '../shell/scope-css';
 import { lockedNow, useViewOnly } from '../shell/license';
 import { findShare, shareFind, useDocActivation } from '../shell/find-share';
-import { adoptBlobs, blobsIn, breathe, dropBlobs, inlineBlobs, type SharedBlob } from '../shell/blobs';
+import { adoptBlobs, blobsIn, breathe, dropBlobs, inlineBlobs, mediaSrc, type SharedBlob } from '../shell/blobs';
 import { FT, OPEN_TYPES, openFile, openFiles, saveFile, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { runPrint, type PrintJob } from '../shell/print';
 import type { PageMeta, PrintOpts } from '../shell/print-opts';
@@ -112,6 +112,9 @@ import { DrawTableLayer } from './writer/draw-table-layer';
 import { cellPair, cellRect, cellsToClip, clearCell, cutLines, clipTable, installCellSelect, pasteCells, pasteTableBlock, rowSelCells, sameContent, syncRowSel, textTable, wholeLines } from './writer/cell-select';
 import { TablePropsDialog, type TPTab } from './writer/table-props';
 import { A11yPane, checkA11y } from './writer/a11y';
+import { keepMesh, meshGeo, staleModel, viewModel } from './writer/model3d';
+import { DEF_VIEW, lookFrom, modelPng, openModel, parseView, viewStr } from '../shell/model3d';
+import { M3_MIME } from './writer/model3d-xml';
 import { ThesPane, loadThes, wordAt, likeCase } from './writer/thesaurus';
 import { altOf, setAlt } from './writer/alt';
 import { isEditKey, lockTabs, lockedIntact, protectHash, readProtect, type Protect } from './writer/protect';
@@ -2822,6 +2825,29 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     insertHTML(`<img src="${url}"${alt ? ` alt="${alt}"` : ''} style="width:${Math.round(w0 * k)}px;height:${Math.round(h0 * k)}px;max-width:100%" />`);
   };
   /** Biểu tượng, sơ đồ, ảnh SVG: chèn như ảnh (kéo cỡ, bao chữ, xoay như ảnh), kèm bản vector để đổi màu và sửa tiếp */
+  /** Chèn › Mô hình 3D: vẽ thành ảnh ngay trên trang, nội dung mô hình đi kèm để xoay tiếp và lưu vào tệp */
+  const m3Input = useRef<HTMLInputElement>(null);
+  const insertModel = async (f: File) => {
+    if (lockedNow()) return;
+    if (f.size > 60 * 1024 * 1024) return notify('Tệp mô hình quá lớn (trên 60 MB).');
+    try {
+      const { mesh, glb } = await openModel(f.name, new Uint8Array(await f.arrayBuffer())), key = mediaSrc(M3_MIME, glb, blobs.current);
+      keepMesh(key, mesh); restore();
+      const n = window.getSelection()?.anchorNode ?? null, blk = (n?.nodeType === 1 ? n as HTMLElement : n?.parentElement)?.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, td, th, .ed');
+      let mw = pw - ml - mr; if (blk) { const cs = getComputedStyle(blk); mw = blk.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || mw; }
+      const w = Math.max(60, Math.min(300, Math.floor(mw))), h = Math.round((w * 220) / 300), alt = `Mô hình 3D ${f.name.replace(/\.[^.]+$/, '')}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      insertHTML(`<img src="${modelPng(mesh, DEF_VIEW, w, h)}" data-m3="${key}" data-m3v="${viewStr(DEF_VIEW)}" data-m3g="${meshGeo(mesh)}" data-m3r="${w},${h}" data-m3n="1" alt="${alt}" style="width:${w}px;height:${h}px;max-width:100%" />`);
+      const el = bodyRef.current?.querySelector<HTMLElement>('img[data-m3n]') ?? document.querySelector<HTMLElement>('.doc-host:not([hidden]) img[data-m3n]'); el?.removeAttribute('data-m3n');
+      if (el) { setSelObjs([el]); setRequestTab({ id: 'objfmt', n: Date.now() }); }
+    } catch (e) { notify(t18(e instanceof Error && /[à-ỹ]/i.test(e.message) ? e.message : 'Không đọc được mô hình này.')); }
+  };
+  const modelViews = (els: HTMLElement[]): MenuItem[] => {
+    const to = (y: number, x: number) => () => { void Promise.all(els.map((o) => viewModel(o, lookFrom(y, x, parseView(o.dataset.m3v)[3])))).then(objChanged, () => notify('Không đọc được mô hình này.')); };
+    return [
+      { label: 'Từ phía trước', onClick: to(0, 0) }, { label: 'Từ phía sau', onClick: to(180, 0) }, { label: 'Từ bên trái', onClick: to(90, 0) }, { label: 'Từ bên phải', onClick: to(-90, 0) },
+      { label: 'Từ trên xuống', onClick: to(0, 90) }, { label: 'Từ dưới lên', onClick: to(0, -90) }, { label: 'Chếch bên trái, từ trên', onClick: to(40, 17.5) }, { label: 'Chếch bên phải, từ trên', onClick: to(-40, 17.5) },
+    ];
+  };
   const insertGfx = async (svg: string, alt: string): Promise<boolean> => {
     const f = fixSvg(svg); if (!f) return false;
     let png = ''; try { png = await gfxPng(f.svg, f.w, f.h); } catch { return false; }
@@ -5340,7 +5366,12 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /* ---------- đối tượng: Sắp xếp ---------- */
   /** hình vừa kéo/đổi cỡ/xoay/đổi ngắt chữ → cập nhật neo ngay (trước khi chụp trạng thái Hoàn tác) */
   const syncShapes = () => withFlat(() => { const flow = flowRef.current, ed = bodyRef.current; if (flow && ed) placeShapes(ed, sgeoOf(flow, edTop, paged)); });
-  const objChanged = () => { syncShapes(); setObjTick((t) => t + 1); afterChange(); };
+  const objChanged = () => {
+    const bad = selObjs.filter((o) => o.dataset.m3 && o.isConnected && staleModel(o)); // mô hình 3D vừa đổi cỡ: vẽ lại cho vừa khung
+    if (bad.length) { void Promise.all(bad.map((o) => viewModel(o, parseView(o.dataset.m3v)))).then(objDone, objDone); return; }
+    objDone();
+  };
+  const objDone = () => { syncShapes(); setObjTick((t) => t + 1); afterChange(); };
   const placeAtCaret = (els: HTMLElement[]): boolean => {
     // chèn thẳng vào đoạn tại con trỏ (insertHTML của trình duyệt coi phần tử định vị tuyệt đối là khối → tách đoạn)
     restore();
@@ -5461,6 +5492,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       const fn = s?.focusNode; const fe = fn ? (fn.nodeType === 1 ? fn as Element : fn.parentElement) : null;
       if (fe?.closest('.wsh-tx')) { if (e.key === 'Escape') { const sh = fe.closest<HTMLElement>('.wsh'); s?.removeAllRanges(); if (sh) setSelObjs([sh]); } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && (!s || s.isCollapsed)) { e.preventDefault(); selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[cx]$/i.test(e.key) && selObjs.length === 1 && (!s || s.isCollapsed)) { e.preventDefault(); clipObj(selObjs, /x/i.test(e.key)); } // chép, cắt đối tượng đang chọn, dù con trỏ chữ ở chỗ khác
       else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && selObjs.length === 1 && !locked && (!s || s.isCollapsed) && selShapes().length === 1 && !isLineShape(wsOf(selObjs[0])!)) typeInShape(selObjs[0]); // gõ chữ khi đang chọn hình: chữ vào trong hình
       else if (e.key.startsWith('Arrow') && selObjs.every(isFloating)) {
         e.preventDefault();
@@ -5889,17 +5921,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   const objMenu = (ob: HTMLElement, els: HTMLElement[]): MenuItem[] => {
     const ws = ob.classList.contains('wsh') ? wsOf(ob) : null, img = ob.tagName === 'IMG', chEl = ob.closest<HTMLElement>('.chart'), dg = img && ob.dataset.svg ? diagramOf(ob) : null;
-    const noun = ws ? 'hình' : chEl ? 'biểu đồ' : dg ? 'sơ đồ' : img ? (ob.dataset.svg ? 'biểu tượng' : 'ảnh') : 'đối tượng';
+    const noun = ws ? 'hình' : chEl ? 'biểu đồ' : dg ? 'sơ đồ' : ob.dataset.m3 ? 'mô hình 3D' : img ? (ob.dataset.svg ? 'biểu tượng' : 'ảnh') : 'đối tượng';
     const all = (f: (o: HTMLElement) => void) => () => { els.forEach(f); objChanged(); }, z = zoom / 100;
     const wrapM = { label: `Chữ quanh ${noun}`, icon: lucideMenuIcon(TextWrap), sub: () => WRAPS.map((w, i) => ({ label: ws ? OBJ_WRAPS.h[i] : img ? w.label : OBJ_WRAPS.o[i], icon: wrapIcon(w.id), checked: wrapOf(ob) === w.id, onClick: all((o) => setWrap(o, w.id, z)) })) };
     const h = shapeHost(els); if (h) return shapeCtx(h, [wrapM, ...(els.length === 1 ? [{ label: 'Văn bản thay thế…', onClick: () => setAltDlg(ob) }] : [])]);
-    const title = els.length > 1 ? 'Các hình đã chọn' : ws ? shapeTitle(ob, ws) : chEl ? 'Biểu đồ' : dg ? 'Sơ đồ' : img ? (ob.dataset.svg ? 'Biểu tượng' : 'Ảnh') : 'Đối tượng';
+    const title = els.length > 1 ? 'Các hình đã chọn' : ws ? shapeTitle(ob, ws) : chEl ? 'Biểu đồ' : dg ? 'Sơ đồ' : ob.dataset.m3 ? 'Mô hình 3D' : img ? (ob.dataset.svg ? 'Biểu tượng' : 'Ảnh') : 'Đối tượng';
     return [
       { header: true, label: title },
       ...(chEl ? [{ label: 'Sửa dữ liệu và kiểu biểu đồ…', onClick: () => { const sp = decodeSpec(chEl.dataset.chart ?? ''); if (sp) setChartEdit({ el: chEl, spec: sp }); } }] : []),
       ...(dg ? [{ label: 'Sửa sơ đồ…', icon: lucideMenuIcon(Workflow), onClick: () => setDiagram({ el: ob }) }] : []),
       ...(img && ob.dataset.svg ? [{ label: 'Đổi màu', icon: lucideMenuIcon(Palette), subCols: 10, sub: () => colorItems(gfxColor, { none: 'Đen' }) }] : []),
-      ...(chEl || (img && ob.dataset.svg) ? [{ sep: true as const }] : []),
+      ...(ob.dataset.m3 ? [{ label: 'Góc nhìn', icon: lucideMenuIcon(Box), sub: () => modelViews(els.filter((o) => o.dataset.m3)) }] : []),
+      ...(chEl || (img && ob.dataset.svg) || ob.dataset.m3 ? [{ sep: true as const }] : []),
       ...(els.length === 1 ? [{ label: 'Cắt', shortcut: 'Ctrl+X', onClick: () => clipObj(els, true) }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: () => clipObj(els, false) }, { sep: true as const }] : []),
       { label: 'Thứ tự lớp', icon: lucideMenuIcon(Layers), sub: () => [
         { label: 'Đưa lên trên cùng', onClick: all((o) => order(o, 'front', z)) }, { label: 'Đưa lên một lớp', onClick: all((o) => order(o, 'fwd', z)) },
@@ -6279,7 +6312,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       groups: [
         { id: 'clip', label: 'Bộ nhớ tạm', items: [
           big({ id: 'paste', label: 'Dán', icon: ClipboardPaste, shortcut: 'Ctrl+V', onClick: () => void pasteFromClipboard(null), menu: () => PASTE_MODES.map((m) => ({ label: m.label, onClick: () => void pasteFromClipboard(m.id) })) }),
-          stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: exec('cut') })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: exec('copy') })], [sm({ id: 'painter', label: 'Chép định dạng', icon: Paintbrush, active: !!painter, shortcut: 'Ctrl+Shift+C', tip: 'Chép định dạng chữ, đoạn, đề mục, đánh số, ô bảng, hình – bấm một lần: áp dụng một lần; bấm đúp: chép hàng loạt. Bấm lại nút, Esc hoặc phím bất kỳ để dừng. Ctrl+Shift+C / Ctrl+Shift+V: chép / dán định dạng', onClick: startPainter, onDoubleClick: stickyPainter })]),
+          stack([sm({ id: 'cut', label: 'Cắt', icon: Scissors, shortcut: 'Ctrl+X', onClick: () => { const sl = window.getSelection(); if (selObjs.length === 1 && (!sl || sl.isCollapsed)) clipObj(selObjs, true); else exec('cut')(); } })], [sm({ id: 'copy', label: 'Sao chép', icon: Copy, shortcut: 'Ctrl+C', onClick: () => { const sl = window.getSelection(); if (selObjs.length === 1 && (!sl || sl.isCollapsed)) clipObj(selObjs, false); else exec('copy')(); } })], [sm({ id: 'painter', label: 'Chép định dạng', icon: Paintbrush, active: !!painter, shortcut: 'Ctrl+Shift+C', tip: 'Chép định dạng chữ, đoạn, đề mục, đánh số, ô bảng, hình – bấm một lần: áp dụng một lần; bấm đúp: chép hàng loạt. Bấm lại nút, Esc hoặc phím bất kỳ để dừng. Ctrl+Shift+C / Ctrl+Shift+V: chép / dán định dạng', onClick: startPainter, onDoubleClick: stickyPainter })]),
         ] },
         { id: 'font', label: 'Phông chữ', launcher: () => setDialog('font'), items: [
           stack(
@@ -6369,7 +6402,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => fileInput.current?.click(), menu: [{ label: 'Từ thiết bị…', onClick: () => fileInput.current?.click() }, { label: 'Ảnh mẫu có sẵn…', onClick: () => setStockDlg(true) }] }),
           big({ id: 'shapes', label: 'Hình dạng', icon: Shapes, menuCols: 4, menu: () => SHAPES.map((sh) => ({ label: sh.name, preview: <span className="shape-prev" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 120 60" width="54" height="28">${sh.svg}</svg>` }} />, onClick: () => insertShape(sh.name) })) }),
           big({ id: 'icons', label: 'Biểu tượng', icon: Smile, menuCols: 6, menu: () => Object.entries(ICONS).map(([k, Ic]) => ({ label: k, preview: <Ic size={20} />, onClick: () => void insertGfx(renderToStaticMarkup(<Ic size={32} color={pal.c[0]} strokeWidth={1.75} />), k) })) }),
-          big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, onClick: soon('Mô hình 3D (P3)') }),
+          big({ id: 'model3d', label: 'Mô hình 3D', icon: Box, tip: 'Chèn mô hình 3D từ tệp .glb, .stl, .obj, xoay được ngay trên trang', onClick: () => m3Input.current?.click() }),
           big({ id: 'smart', label: 'Sơ đồ', icon: Workflow, onClick: () => setDiagram({ el: null }) }),
           big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit({ el: null }); } }),
           big({ id: 'shot', label: 'Chụp màn hình', icon: Camera, onClick: () => void insertScreenshot() }),
@@ -6728,6 +6761,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ...(selObjs.length === 1 && diagramOf(selObjs[0]) ? [big({ id: 'odg', label: 'Sửa sơ đồ', icon: Workflow, tip: 'Thêm, bớt nhánh, sửa chữ và đổi loại sơ đồ', onClick: () => setDiagram({ el: selObjs[0] }) })] : []),
         big({ id: 'ogclr', label: 'Màu hình', icon: Palette, tip: 'Đổi màu biểu tượng hoặc sơ đồ đang chọn', menu: () => colorItems(gfxColor, { none: 'Đen' }), menuCols: 10 }),
       ] }] : []),
+      ...(selObjs.some((o) => o.dataset.m3) ? [{ id: 'om3', label: 'Mô hình 3D', items: [big({ id: 'om3v', label: 'Góc nhìn', icon: Box, tip: 'Đặt mô hình nhìn từ trước, sau, trên, dưới, hai bên hoặc chếch', menu: () => modelViews(selObjs.filter((o) => o.dataset.m3)) })] }] : []),
       arrangeGroup,
       { id: 'osize', label: 'Kích thước', launcher: () => selObjs[0] && setObjDlg(selObjs[0]), items: [
         big({ id: 'olayout', label: 'Bố trí', icon: Scaling, onClick: () => selObjs[0] && setObjDlg(selObjs[0]) }),
@@ -7902,6 +7936,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         r.readAsDataURL(f);
         e.target.value = '';
       }} />
+      <input ref={m3Input} type="file" accept=".glb,.stl,.obj" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insertModel(f); }} />
       <input ref={shpImg} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0], to = shpImgTo.current.filter((o) => o.isConnected); e.target.value = ''; if (f && to.length) void readImage(f).then((src) => editShapes((w) => { w.fill = { kind: 'img', src, n: Date.now() }; }, to), () => notify('Không đọc được ảnh này.')); }} />
       <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/gif,image/svg+xml,image/webp" hidden onChange={(e) => {
         const f = e.target.files?.[0];
