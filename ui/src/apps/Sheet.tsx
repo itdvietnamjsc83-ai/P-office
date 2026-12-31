@@ -1,4 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
+import { zoomPoint } from '../shell/zoom-point';
 import { lang, t as t18 } from '../i18n/core';
 import { useDocProps, userName } from '../shell/docprops';
 import { currentFormFactor, useFormFactor } from '../shell/formfactor';
@@ -604,6 +605,18 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     el.style.display = ''; el.style.left = `${(a.right - b.left) / z + 4}px`; el.style.top = `${(a.bottom - b.top) / z + 4}px`;
   };
   useLayoutEffect(placeAfter);
+  /* KB-134 (S35): Ctrl + con lăn, chụm hai ngón trên bàn di chuột: ô dưới con trỏ đứng yên khi thu phóng (trước đây giữ góc trái trên nên ô đang chụm trôi khỏi vùng nhìn).
+     Thu phóng bằng thanh trượt, nút, phím vẫn giữ góc trái trên như cũ. */
+  const zPrev = useRef(zoom), zFloat = useRef<{ l: number; t: number } | null>(null);
+  useLayoutEffect(() => {
+    const z0 = zPrev.current; zPrev.current = zoom; const a = zoomPoint, el = gridRef.current?.parentElement;
+    if (z0 === zoom || !el || performance.now() - a.t > 400) return;
+    const b = el.getBoundingClientRect(); if (a.x < b.left || a.x > b.right || a.y < b.top || a.y > b.bottom) return;
+    // WebKit làm tròn vị trí cuộn về số nguyên: nhớ vị trí lẻ của lần trước để chụm liên tục không trôi dần
+    const k = zoom / z0, ox = a.x - b.left, oy = a.y - b.top, f = zFloat.current, near = (p: number, q: number) => Math.abs(p - q) < 1.5;
+    const L0 = f && near(f.l, el.scrollLeft) ? f.l : el.scrollLeft, T0 = f && near(f.t, el.scrollTop) ? f.t : el.scrollTop;
+    const l = Math.max(0, (L0 + ox) * k - ox), t = Math.max(0, (T0 + oy) * k - oy); el.scrollLeft = l; el.scrollTop = t; zFloat.current = { l, t };
+  }, [zoom]);
   /** sau mỗi lần vẽ thân lưới: nhớ chiều cao thật của hàng; hàng phía trên chỗ đang xem vừa hiện ra cao hơn dự tính thì bù vị trí cuộn */
   const measureRows = () => {
     const t = tableRef.current, el = gridRef.current?.parentElement; if (!t || !el) return;
