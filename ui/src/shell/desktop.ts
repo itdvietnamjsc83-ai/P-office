@@ -177,7 +177,7 @@ export interface PrinterInfo { name: string; label?: string; isDefault?: boolean
 export async function listPrinters(): Promise<PrinterInfo[]> {
   const t = tauri();
   if (!t) return [];
-  try { return await t.core.invoke<PrinterInfo[]>('list_printers'); } catch { return []; }
+  try { const r = await t.core.invoke<PrinterInfo[]>('list_printers'); return Array.isArray(r) ? r : []; } catch { return []; }
 }
 /** Lệnh in trực tiếp / xuất PDF không qua hộp thoại in (vỏ ứng dụng, ui/src-tauri/src/native_print.rs) */
 export interface NativeJob {
