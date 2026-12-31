@@ -1,4 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
+import { noteZoomPoint } from './zoom-point';
 import { lang, saveLang, savedLang } from '../i18n/core';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { DevInfo, showAbout } from './DevInfo';
@@ -316,7 +317,7 @@ export function Shell(p0: ShellProps) {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       if (!shown(e)) return; // cửa sổ tài liệu đang ẩn: để Shell đang hiện xử lý
-      p.onZoomAt?.(e.target as Element);
+      p.onZoomAt?.(e.target as Element); noteZoomPoint(e);
       e.stopImmediatePropagation();
       if (gesturing) return; // WebKit đang gửi gesture* cho cùng thao tác chụm → tránh phóng hai lần
       const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -337,8 +338,8 @@ export function Shell(p0: ShellProps) {
     const block = (e: Event) => { e.preventDefault(); if (shown(e)) e.stopImmediatePropagation(); };
     const blockMw = (e: Event) => { if ((e as WheelEvent).ctrlKey || (e as WheelEvent).metaKey) block(e); };
     let base = 100;
-    const gStart = (e: Event) => { block(e); base = zoomRef.current; gesturing = true; };
-    const gChange = (e: Event) => { block(e); const sc = (e as Event & { scale?: number }).scale; if (shown(e) && sc) apply(base * sc); };
+    const gStart = (e: Event) => { block(e); base = zoomRef.current; gesturing = true; noteZoomPoint(e); };
+    const gChange = (e: Event) => { block(e); noteZoomPoint(e); const sc = (e as Event & { scale?: number }).scale; if (shown(e) && sc) apply(base * sc); };
     const gEnd = (e: Event) => { block(e); gesturing = false; };
     const onCmd = (e: Event) => {
       if (!shown()) return;
