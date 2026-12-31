@@ -27,7 +27,7 @@ import {
   ListTree, DatabaseZap, Move, SquareMousePointer, LayoutPanelLeft, SquareSigma, Grid2x2, SlidersHorizontal, Settings2, Columns3, LayoutList,
   ChartLine, ChartColumnBig, PencilLine, CircleDot,
 } from 'lucide-react';
-import type { Pic, Stroke, CustomView, CvSnap, SheetViewSt } from './sheet/model';
+import type { HfPic, Pic, Stroke, CustomView, CvSnap, SheetViewSt } from './sheet/model';
 import { CustomViewsDialog } from './sheet/custom-views';
 import { CommentsPane, ThreadCard, nowStamp, type ThreadOps } from './sheet/comments';
 import { newCmtId, type Thread } from './sheet/model';
@@ -62,6 +62,7 @@ import { isDateCode, stepDecimals } from './numfmt';
 import { MAX_OL, collapsedRows, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
 import { SubtotalDialog } from './sheet/subtotal-dialog';
+import { HF_PIC, HfPicDialog, dropHfPic, hasHfPic, hfPicId, pageInner, pickHfPic } from './sheet/hf-pic';
 import { pivotOf, sheetChartSvg } from './sheet/pivot-chart';
 import { syncPivotCharts, BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvRender, type PvShow } from './sheet/pivot';
 import { splitSrc } from './sheet/pivot-xlsx';
@@ -1059,6 +1060,21 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const a = el.selectionStart, b = el.selectionEnd, nv = hfDraft.slice(0, a) + code + hfDraft.slice(b);
     setHfDraft(nv);
     requestAnimationFrame(() => { if (el.value === nv) { el.focus(); el.setSelectionRange(a + code.length, a + code.length); } });
+  };
+  /** Ảnh của phần đang sửa: chọn tệp (hộp chọn tệp làm ô nhập mất tiêu điểm nên giữ lại chỗ đang sửa trước) */
+  const [hfPicDlg, setHfPicDlg] = useState<{ key: HfField; sec: number } | null>(null);
+  const hfPicHere = hfEdit && hasHfPic(hfDraft) ? sheet.setup.hfPics?.[hfPicId(hfEdit.key, hfEdit.sec)] : undefined;
+  const hfAddPic = async () => {
+    const el = hfRef.current, e = hfEdit; if (!el || !e) { notify('Bấm vào một phần đầu trang hoặc chân trang trong dạng xem Bố cục trang trước'); return; }
+    const t = hfDraft, a = el.selectionStart, b = el.selectionEnd, q = await pickHfPic(pageInner(sheet.setup)); if (!q) return;
+    const nv = hasHfPic(t) ? t : t.slice(0, a) + HF_PIC + t.slice(b);
+    setSheet((s) => { const c = splitHf(s.setup[e.key] ?? ''); c[e.sec] = escHfText(nv); s.setup = { ...s.setup, [e.key]: joinHf(c), hfPics: { ...s.setup.hfPics, [hfPicId(e.key, e.sec)]: q } }; });
+    setHfEdit(e); setHfDraft(nv); setReqTab({ id: 'hfdesign', n: Date.now() });
+  };
+  const hfPicSet = (key: HfField, sec: number, q: HfPic | null) => {
+    const id = hfPicId(key, sec);
+    setSheet((s) => { const pics = { ...s.setup.hfPics }; if (q) pics[id] = q; else delete pics[id]; const c = splitHf(s.setup[key] ?? ''); if (!q) c[sec] = dropHfPic(c[sec]); s.setup = { ...s.setup, [key]: joinHf(c), hfPics: pics }; });
+    if (!q && hfEdit) setHfDraft(dropHfPic(hfDraft));
   };
   /** Chèn › Đầu trang & Chân trang: chuyển sang Bố cục trang và sửa phần giữa đầu trang trang 1 (như Excel) */
   const insertHf = () => { setView('layout'); startHf(0, 'hdr', 1, hfKeyOf('hdr', 1, Number(sheet.setup.firstPage) || 1)); };
@@ -4022,6 +4038,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   ) : null;
   const pvDialogs = (
     <>
+      {hfPicDlg && sheet.setup.hfPics?.[hfPicId(hfPicDlg.key, hfPicDlg.sec)] && <HfPicDialog pic={sheet.setup.hfPics[hfPicId(hfPicDlg.key, hfPicDlg.sec)]} onClose={() => setHfPicDlg(null)} onOk={(q) => { hfPicSet(hfPicDlg.key, hfPicDlg.sec, q); setHfPicDlg(null); }} onRemove={() => { hfPicSet(hfPicDlg.key, hfPicDlg.sec, null); setHfPicDlg(null); }} />}
       {pvDlg?.k === 'place' && <PivotPlaceDialog mode={pvDlg.mode} chart={pvDlg.chart} src={pvDlg.src} loc={pvDlg.loc} sel={`${r0},${c0},${r1},${c1}`} err={pvDlg.err} onClose={() => setPvDlg(null)} onOk={(a, w, l) => void placePivot(a, w, l)} />}
       {pvDlg?.k === 'val' && (() => { const f = pvFind(pvDlg.name); const v = f?.p.vals[pvDlg.i]; return v ? <ValueFieldDialog v={v} onClose={() => setPvDlg(null)} onOk={(nv) => { setPvDlg(null); void pvApply(f!.si, pvDlg.name, (p) => { p.vals[pvDlg.i] = nv; }); }} /> : null; })()}
       {pvDlg?.k === 'items' && (() => { const f = pvFind(pvDlg.name); if (!f) return null; const a = pvDlg.area; const fld = a && a !== 'vals' ? f.p[a].find((x) => x.f === pvDlg.f) : undefined; return (
@@ -4753,8 +4770,12 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'hfpg', label: 'Số trang', icon: HashIcon, onClick: () => hfInsert('&[Page]') }),
         big({ id: 'hfpgs', label: 'Tổng số trang', icon: Files, onClick: () => hfInsert('&[Pages]') }),
         stack([ins('hfdate', 'Ngày hiện tại', CalendarDays, '&[Date]')], [ins('hftime', 'Giờ hiện tại', Clock, '&[Time]')], [ins('hfpath', 'Đường dẫn tệp', FolderOpen, '&[Path]&[File]')]),
-        stack([ins('hffile', 'Tên tệp', FileText, '&[File]')], [ins('hftab', 'Tên trang tính', FileSpreadsheet, '&[Tab]')], [sm({ id: 'hfpic', label: 'Ảnh (P2)', icon: ImagePlus, onClick: soon('Ảnh trong đầu/chân trang (P2)') })]),
+        stack([ins('hffile', 'Tên tệp', FileText, '&[File]')], [ins('hftab', 'Tên trang tính', FileSpreadsheet, '&[Tab]')], [sm({ id: 'hfpic', label: 'Ảnh', icon: ImagePlus, onClick: () => void hfAddPic() })]),
       ] },
+      { id: 'hfpicg', label: 'Ảnh', items: [stack(
+        [sm({ id: 'hfpicf', label: 'Định dạng ảnh', icon: SlidersHorizontal, disabled: !hfPicHere, onClick: () => { if (hfEdit) { const { key, sec } = hfEdit; commitHf(); setHfPicDlg({ key, sec }); } } })],
+        [sm({ id: 'hfpicx', label: 'Bỏ ảnh', icon: Trash2, disabled: !hfPicHere, onClick: () => { if (hfEdit) hfPicSet(hfEdit.key, hfEdit.sec, null); } })],
+      )] },
       { id: 'hfnav', label: 'Di chuyển', items: [
         big({ id: 'hfgoh', label: 'Đi tới đầu trang', icon: PanelTop, disabled: hfEdit.part === 'hdr', onClick: goto('hdr') }),
         big({ id: 'hfgof', label: 'Đi tới chân trang', icon: PanelBottom, disabled: hfEdit.part === 'ftr', onClick: goto('ftr') }),

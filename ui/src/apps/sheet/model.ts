@@ -97,6 +97,8 @@ export type SChart = { place?: Place; spec: ChartSpec; x: number; y: number; ref
 export type Pic = { place?: Place; id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */
 export type Stroke = { tool: 'pen' | 'hl'; color: string; width?: number; pts: [number, number][] };
+/** Ảnh của một phần đầu, chân trang; cỡ tính bằng pt, op = đậm nhạt %, nw × nh = cỡ gốc */
+export type HfPic = { src: string; name?: string; w: number; h: number; nw: number; nh: number; op?: number; mode?: 'gray' | 'bw' };
 export type Setup = {
   orient: 'portrait' | 'landscape';
   paper: 'A4' | 'A3' | 'A5' | 'Letter';
@@ -115,6 +117,7 @@ export type Setup = {
   hfMargins?: [number, number];
   /** đầu/chân trang: trang chẵn lẻ khác nhau, trang đầu khác, co giãn theo tài liệu (mặc định bật), căn theo lề trang (mặc định bật) */
   hfOddEven?: boolean; hfFirst?: boolean; hfScale?: boolean; hfAlign?: boolean;
+  /** ảnh theo tên phần của Excel (LH, CH, RH, LF…, thêm EVEN, FIRST); chỉ hiện khi phần đó có mã &[Ảnh] */ hfPics?: Record<string, HfPic>;
   evenHeader?: string; evenFooter?: string; firstHeader?: string; firstFooter?: string;
   /** In đen trắng, chất lượng nháp, ghi chú (không in / cuối trang tính / như hiển thị) */
   blackWhite?: boolean; draft?: boolean; comments?: 'none' | 'end' | 'asDisplayed';
@@ -137,7 +140,7 @@ export type TableDef = Rect & { name?: string; style?: string; total?: boolean; 
 export interface SheetViewSt { gridlines?: boolean; zoom?: number; heads?: boolean; formulas?: boolean; mode?: 'normal' | 'layout' | 'break'; raw?: Record<string, string> }
 
 export type SheetData = {
-  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean;
+  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; autoFit?: boolean; /** ảnh đầu, chân trang lúc mở tệp, để biết có phải ghi lại không */ hfSig?: string;
   /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
   prot?: SheetProt;
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */

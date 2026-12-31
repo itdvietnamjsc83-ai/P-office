@@ -7,6 +7,7 @@
    ===================================================================== */
 import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Book } from '../formula';
 import { sheetChartSvg } from './pivot-chart';
+import { hfPicLayer, type HfField } from './hf-pic';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { digitEm, fontOfSheet, indentPx, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
@@ -329,10 +330,11 @@ export function pageHtml(o: PageHtmlOpts): string {
   // đầu/chân trang theo trang đầu khác / chẵn lẻ khác; vị trí theo Lề › Đầu trang, Chân trang; căn theo lề; co giãn theo tài liệu
   const [hdrTxt, ftrTxt] = pickHf(st, o.nth ?? 1, o.pageNo);
   const hm = st.hfMargins ?? [0.76, 0.76];
+  const wh = st.hfFirst && (o.nth ?? 1) === 1 ? 'first' : st.hfOddEven && o.pageNo % 2 === 0 ? 'even' : '', hk = wh ? wh + 'H' : 'h', fk = wh ? wh + 'F' : 'f';
   const hfPos = (cls: string) => [cls === 'hdr' ? `top:${hm[0]}cm` : `bottom:${hm[1]}cm`, st.hfAlign === false ? 'left:1.8cm;right:1.8cm' : '', `font-size:${Math.max(5, 11 * (st.hfScale !== false ? lay.scale : 1)).toFixed(1)}pt`, `font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, 'PO Symbols', sans-serif`].filter(Boolean).join(';');
   const pad = `${st.margins[0]}cm ${st.margins[1]}cm ${st.margins[2]}cm ${st.margins[3]}cm`;
   const cls = ['po-sheet', st.blackWhite ? 'bw' : '', st.draft ? 'draft' : ''].filter(Boolean).join(' ');
-  return `<div class="${cls}" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${hdrTxt && !o.noHf ? hf(hdrTxt, 'hdr') : ''}${ftrTxt && !o.noHf ? hf(ftrTxt, 'ftr') : ''}
+  return `<div class="${cls}" style="padding:${pad};--ml:${st.margins[3]}cm;--mr:${st.margins[1]}cm">${st.draft ? '' : hfPicLayer(st, hk + 'eader' as HfField, hfV.scale, hm[0]) + hfPicLayer(st, fk + 'ooter' as HfField, hfV.scale, hm[1])}${hdrTxt && !o.noHf ? hf(hdrTxt, 'hdr') : ''}${ftrTxt && !o.noHf ? hf(ftrTxt, 'ftr') : ''}
 <div class="po-sheet-body" style="justify-content:${st.centerH ? 'center' : 'flex-start'};align-items:${st.centerV ? 'center' : 'flex-start'}">
 <div class="po-grid-wrap" style="zoom:${lay.scale};width:${widthOf}px"><table class="po-grid${st.gridlines && !st.draft ? ' lines' : ''}" style="width:${widthOf}px;font-family:'${(sd.defFont?.name ?? 'Arial').replace(/'/g, '')}', Arial, 'PO Symbols', sans-serif;font-size:${sd.defFont?.size ?? 11}pt">${colgroup}<tbody>${head}${body}</tbody></table>${objs.join('')}</div></div></div>`;
 }

@@ -10,6 +10,7 @@ import { ColorField } from '../../shell/colors';
 import { CalendarDays, Check, Clock, Eye, FileSpreadsheet, FileText, Files, FolderOpen, Hash, ImagePlus, Printer, SquareDashedMousePointer, Type } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
 import { hfHtml, splitHf } from '../../shell/print';
+import { HF_PIC, HfPicDialog, dropHfPic, hasHfPic, hfPicId, hfPicThumb, pageInner, pickHfPic, usedHfPics } from './hf-pic';
 import { useFontList } from '../../shell/fonts';
 import { addr, colName } from '../formula';
 import { PAPER_MM, scaleOf, type Setup } from './model';
@@ -44,7 +45,7 @@ export function joinHf([l, c, r]: [string, string, string]): string {
 /** Chữ "&" người dùng gõ trong một phần (vd. R&D, A&C) ghi thành "&&" để không bị hiểu là mã trường/mã phần như Excel;
     giữ nguyên mã định dạng (&B, &"Phông", &12, &K…) và mã trường dạng &[Page]… */
 export function escHfText(s: string): string {
-  return s.replace(/&&|&\[\w+\]|&"[^"]*"|&\d+|&K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|&[BIUESXYOHG]|&/g, (m) => (m === '&' ? '&&' : m));
+  return s.replace(/&&|&\[[^\]]+\]|&"[^"]*"|&\d+|&K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|&[BIUESXYOHG]|&/g, (m) => (m === '&' ? '&&' : m));
 }
 /** Nhãn một mục trong danh sách mẫu: các phần nối bằng dấu phẩy, trường thay bằng giá trị mẫu (Trang 1 / ?) */
 export function presetLabel(s: string, tab: string, file: string): string {
@@ -53,18 +54,18 @@ export function presetLabel(s: string, tab: string, file: string): string {
   const date = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
   const f = (t: string) => t.replace(/&&/g, '\u0001').replace(/&\[Page\]/gi, '1').replace(/&\[Pages\]/gi, '?').replace(/&\[Tab\]/gi, tab).replace(/&\[File\]/gi, file).replace(/&\[Path\]/gi, '')
     .replace(/&\[Date\]/gi, date).replace(/&\[Time\]/gi, `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`)
-    .replace(/&"[^"]*"|&\d+|&K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|&[BIUESXYOHG]/g, '').replace(/\u0001/g, '&').trim();
+    .replace(/&\[(Ảnh|Picture)\]/gi, '').replace(/&"[^"]*"|&\d+|&K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|&[BIUESXYOHG]/g, '').replace(/\u0001/g, '&').trim();
   return splitHf(s).map(f).filter(Boolean).join(', ') || '(không có)';
 }
 
-function HfBox({ text, tab, file, label }: { text: string; tab: string; file: string; label: string }) {
+function HfBox({ text, tab, file, label, s, k }: { text: string; tab: string; file: string; label: string; s: Setup; k: 'header' | 'footer' }) {
   const v = { page: 1, pages: 1, tab, file };
   const [l, c, r] = splitHf(text);
   return (
     <div className="ps-hfbox" aria-label={label}>
-      <span dangerouslySetInnerHTML={{ __html: hfHtml(l, v) }} />
-      <span dangerouslySetInnerHTML={{ __html: hfHtml(c, v) }} />
-      <span dangerouslySetInnerHTML={{ __html: hfHtml(r, v) }} />
+      <span dangerouslySetInnerHTML={{ __html: hfHtml(l, { ...v, pic: hfPicThumb(s.hfPics?.[hfPicId(k, 0)]) }) }} />
+      <span dangerouslySetInnerHTML={{ __html: hfHtml(c, { ...v, pic: hfPicThumb(s.hfPics?.[hfPicId(k, 1)]) }) }} />
+      <span dangerouslySetInnerHTML={{ __html: hfHtml(r, { ...v, pic: hfPicThumb(s.hfPics?.[hfPicId(k, 2)]) }) }} />
     </div>
   );
 }
@@ -268,14 +269,14 @@ export function SetupDialog(p: {
         )}
         {tab === 'hf' && (
           <div className="ps-hf">
-            <HfBox text={s.header} tab={p.sheetName} file={p.file} label="Xem trước đầu trang" />
+            <HfBox text={s.header} tab={p.sheetName} file={p.file} label="Xem trước đầu trang" s={s} k="header" />
             {presetSel('header')}
             <div className="ps-hf-btns">
               <button className="btn" onClick={() => setCustom('header')}>Đầu trang tùy chỉnh…</button>
               <button className="btn" onClick={() => setCustom('footer')}>Chân trang tùy chỉnh…</button>
             </div>
             {presetSel('footer')}
-            <HfBox text={s.footer} tab={p.sheetName} file={p.file} label="Xem trước chân trang" />
+            <HfBox text={s.footer} tab={p.sheetName} file={p.file} label="Xem trước chân trang" s={s} k="footer" />
             <div className="ps-checks">
               <label className="check"><input type="checkbox" checked={!!s.hfOddEven} onChange={(e) => up({ hfOddEven: e.target.checked })} /> Trang chẵn và trang lẻ khác nhau</label>
               <label className="check"><input type="checkbox" checked={!!s.hfFirst} onChange={(e) => up({ hfFirst: e.target.checked })} /> Trang đầu tiên khác</label>
@@ -344,10 +345,19 @@ export function CustomHfDialog(p: { kind: 'header' | 'footer'; s: Setup; sheetNa
   const refs = [useRef<HTMLTextAreaElement>(null), useRef<HTMLTextAreaElement>(null), useRef<HTMLTextAreaElement>(null)];
   const last = useRef<{ i: number; a: number; b: number }>({ i: 0, a: 0, b: 0 });
   const [fmtOpen, setFmtOpen] = useState(false);
+  const [pics, setPics] = useState(p.s.hfPics ?? {});
+  const [picDlg, setPicDlg] = useState<{ k: HfKey; i: number } | null>(null);
+  const [sec, setSec] = useState(0);
+  const picHere = hasHfPic(vals[cur][sec]) && pics[hfPicId(cur, sec)] ? { k: cur, i: sec } : null;
+  const addPic = async () => {
+    const { i } = last.current, k = cur, q = await pickHfPic(pageInner(p.s)); if (!q) return;
+    setPics((m) => ({ ...m, [hfPicId(k, i)]: q })); setSec(i);
+    if (!hasHfPic(vals[k][i])) insert(HF_PIC);
+  };
   const fonts = useFontList();
   const [fmt, setFmt] = useState({ font: '', style: 'Regular', size: '', u: false, s: false, x: false, y: false, color: '#000000', useColor: false });
   const set = (i: number, v: string) => setVals((m) => ({ ...m, [cur]: m[cur].map((x, j) => (j === i ? v : x)) as [string, string, string] }));
-  const remember = (i: number) => { const t = refs[i].current; if (t) last.current = { i, a: t.selectionStart, b: t.selectionEnd }; };
+  const remember = (i: number) => { const t = refs[i].current; if (t) last.current = { i, a: t.selectionStart, b: t.selectionEnd }; setSec(i); };
   /** Chèn mã tại con trỏ (hoặc bao quanh vùng chữ đang chọn) của phần vừa nhập gần nhất, như các nút của Excel */
   const insert = (before: string, after = '') => {
     const { i, a, b } = last.current;
@@ -369,7 +379,7 @@ export function CustomHfDialog(p: { kind: 'header' | 'footer'; s: Setup; sheetNa
   const names = ['Phần bên trái', 'Phần ở giữa', 'Phần bên phải'];
   return (
     <Dialog title={H ? 'Đầu trang' : 'Chân trang'} width={640} onClose={p.onClose} footer={<>
-      <button className="btn primary" onClick={() => p.onApply(Object.fromEntries(keys.map(([k]) => [k, joinHf(vals[k].map(escHfText) as [string, string, string])])) as Partial<Setup>)}>OK</button>
+      <button className="btn primary" onClick={() => { const o = Object.fromEntries(keys.map(([k]) => [k, joinHf(vals[k].map(escHfText) as [string, string, string])])) as Partial<Setup>; const u = usedHfPics({ ...p.s, ...o, hfPics: pics }); p.onApply(Object.keys(u).length || p.s.hfPics ? { ...o, hfPics: u } : o); }}>OK</button>
       <button className="btn" onClick={p.onClose}>Hủy</button>
     </>}>
       {keys.length > 1 && (
@@ -383,7 +393,8 @@ export function CustomHfDialog(p: { kind: 'header' | 'footer'; s: Setup; sheetNa
       <div className="hfc-tools" role="toolbar" aria-label="Chèn vào đầu/chân trang">
         <button type="button" className="icon-btn" title="Định dạng chữ" aria-label="Định dạng chữ" onMouseDown={(e) => e.preventDefault()} onClick={() => setFmtOpen((o) => !o)}><Type size={16} strokeWidth={1.4} /></button>
         {INSERTS.map((x) => { const I = x.icon; return <button key={x.code} type="button" className="icon-btn" title={x.label} aria-label={x.label} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(x.code)}><I size={16} strokeWidth={1.4} /></button>; })}
-        <button type="button" className="icon-btn" disabled title="Chèn ảnh vào đầu/chân trang (P2)" aria-label="Chèn ảnh (P2)"><ImagePlus size={16} strokeWidth={1.4} /></button>
+        <button type="button" className="icon-btn" title="Chèn ảnh" aria-label="Chèn ảnh" onMouseDown={(e) => e.preventDefault()} onClick={() => void addPic()}><ImagePlus size={16} strokeWidth={1.4} /></button>
+        <button type="button" className="btn hfc-pf" disabled={!picHere} onMouseDown={(e) => e.preventDefault()} onClick={() => setPicDlg(picHere)}>Định dạng ảnh…</button>
       </div>
       {fmtOpen && (
         <div className="hfc-fmt" role="group" aria-label="Định dạng chữ">
@@ -403,10 +414,12 @@ export function CustomHfDialog(p: { kind: 'header' | 'footer'; s: Setup; sheetNa
           <label key={i} className="field">{n}
             <textarea ref={refs[i]} value={vals[cur][i]} aria-label={n} onChange={(e) => { set(i, e.target.value); last.current = { i, a: e.target.selectionStart, b: e.target.selectionEnd }; }}
               onSelect={() => remember(i)} onKeyUp={() => remember(i)} onMouseUp={() => remember(i)} onFocus={() => remember(i)} />
-            <div className="hfc-prev" dangerouslySetInnerHTML={{ __html: hfHtml(vals[cur][i], v) || '&nbsp;' }} />
+            <div className="hfc-prev" dangerouslySetInnerHTML={{ __html: hfHtml(vals[cur][i], { ...v, pic: hfPicThumb(pics[hfPicId(cur, i)]) }) || '&nbsp;' }} />
           </label>
         ))}
       </div>
+      {picDlg && <HfPicDialog pic={pics[hfPicId(picDlg.k, picDlg.i)]} onClose={() => setPicDlg(null)} onOk={(q) => { setPics((m) => ({ ...m, [hfPicId(picDlg.k, picDlg.i)]: q })); setPicDlg(null); }}
+        onRemove={() => { const { k, i } = picDlg; setVals((m) => ({ ...m, [k]: m[k].map((x, j) => (j === i ? dropHfPic(x) : x)) as [string, string, string] })); setPicDlg(null); }} />}
     </Dialog>
   );
 }

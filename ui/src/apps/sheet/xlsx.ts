@@ -2,6 +2,8 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import { pivotChartRefs, pivotOf } from './pivot-chart';
+import { hfPicSig, readHfVml, usedHfPics, writeHfVml } from './hf-pic';
+import type { HfPic } from './model';
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost, TsDef } from './model';
 import { dtBlocks, dtFormula, parseDt } from './data-table';
@@ -293,13 +295,13 @@ function readSst(xml?: string): string[] {
 }
 
 /* ---------- đầu/chân trang ---------- */
-const hfToP = (s: string) => s.replace(/&\[Tab\]/gi, '&A').replace(/&\[Page\]/gi, '&P').replace(/&\[Pages\]/gi, '&N').replace(/&\[Date\]/gi, '&D').replace(/&\[Time\]/gi, '&T').replace(/&\[File\]/gi, '&F').replace(/&\[Path\]/gi, '&Z');
+const hfToP = (s: string) => s.replace(/&\[Tab\]/gi, '&A').replace(/&\[Page\]/gi, '&P').replace(/&\[Pages\]/gi, '&N').replace(/&\[Date\]/gi, '&D').replace(/&\[Time\]/gi, '&T').replace(/&\[File\]/gi, '&F').replace(/&\[Path\]/gi, '&Z').replace(/&\[(Ảnh|Picture)\]/gi, '&G');
 /* Đầu/chân trang XLSX giữ nguyên ba phần trái/giữa/phải (&L &C &R) và mã phông chữ (&"Arial,Bold" &12 &B…) để mở/lưu
    không mất định dạng như Excel; mã trường đổi sang dạng dễ đọc (&P → &[Page]…). Chỉ có phần giữa thì bỏ &C. */
-const HF_FIELD: Record<string, string> = { '&&': '&&', '&A': '&[Tab]', '&P': '&[Page]', '&N': '&[Pages]', '&D': '&[Date]', '&T': '&[Time]', '&F': '&[File]', '&Z': '&[Path]' };
+const HF_FIELD: Record<string, string> = { '&&': '&&', '&A': '&[Tab]', '&P': '&[Page]', '&N': '&[Pages]', '&D': '&[Date]', '&T': '&[Time]', '&F': '&[File]', '&Z': '&[Path]', '&G': '&[Ảnh]' };
 const hfFromX = (s: string | undefined) => {
   if (!s) return '';
-  const conv = s.replace(/&"[^"]*"|&&|&[APNDTFZ]/g, (m) => HF_FIELD[m] ?? m);
+  const conv = s.replace(/&"[^"]*"|&&|&[APNDTFZG]/g, (m) => HF_FIELD[m] ?? m);
   const m = /^&C((?:(?!&[LCR]).)*)$/s.exec(conv);
   return m ? m[1] : conv;
 };
@@ -797,6 +799,18 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       const drRel = sRels[drid];
       if (drRel) { const dr = await readDrawing(zip, joinPath(path, drRel.target), sd, themeXmlText ? theme : undefined, slPkg?.mine.get(path)); dr.slicers.forEach(({ name, ...pos }) => (sd.slicers ??= []).push({ ...slPkg!.mine.get(path)!.get(name)!, ...pos })); if (dr.pics.length) sd.pics = dr.pics; if (dr.charts.length) sd.charts = dr.charts; dr.unsupported.forEach((u) => unsupported.add(u)); if (dr.unsupported.length) extra.push('Đối tượng vẽ: ' + Array.from(new Set(dr.unsupported)).join(', ')); }
     }
+    // ảnh trong đầu, chân trang (legacyDrawingHF → VML → ảnh trong xl/media)
+    { const le = kid(ws, 'legacyDrawingHF'), rel = le ? sRels[le.getAttributeNS(R_NS, 'id') ?? at(le, 'r:id') ?? ''] : undefined, vp = rel ? joinPath(path, rel.target) : '', vf = vp ? zip.file(vp) : null;
+      if (vf) {
+        const rl = readRels(await text(relsPath(vp))), pics: Record<string, HfPic> = {};
+        for (const { id, rid, ...q } of readHfVml(await vf.async('string'))) {
+          const t = rl[rid]?.target, f = t ? zip.file(joinPath(vp, t)) : null, ext = (t?.split('.').pop() ?? '').toLowerCase(); let src = '', nw = q.w, nh = q.h;
+          if (f && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) { const b = await f.async('uint8array'), z = imageSize(b); src = `data:${MIME_EXT[ext]};base64,${bytesToB64(b)}`; if (z) { nw = z[0] * 0.75; nh = z[1] * 0.75; } }
+          else unsupported.add('Ảnh trong đầu, chân trang');
+          pics[id] = { ...q, w: q.w || nw, h: q.h || nh, nw: nw || q.w, nh: nh || q.h, src };
+        }
+        if (Object.keys(pics).length) { sd.setup.hfPics = pics; sd.hfSig = hfPicSig(usedHfPics(sd.setup)); }
+      } }
     // ảnh nền trang tính (<picture r:id> → ảnh trong xl/media)
     { const pe = kid(ws, 'picture'); const rid = pe ? pe.getAttributeNS(R_NS, 'id') ?? at(pe, 'r:id') ?? '' : ''; const rel = rid ? sRels[rid] : undefined;
       const f = rel ? zip.file(joinPath(path, rel.target)) : null; const ext = (rel?.target.split('.').pop() ?? '').toLowerCase();
@@ -1570,6 +1584,27 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         }
       }
     }
+    // --- ảnh trong đầu, chân trang: không đổi thì giữ nguyên phần VML gốc
+    const hfRid = /:id="([^"]+)"/.exec(preserved.legacyDrawingHF?.[0] ?? '')?.[1];
+    {
+      const pics = usedHfPics(sd.setup);
+      if (!(hfRid && sRels[hfRid] && sd.hfSig === hfPicSig(pics))) {
+        if (hfRid && sRels[hfRid]) { const vp = joinPath(path, sRels[hfRid].target); for (const r of Object.values(readRels(await zip.file(relsPath(vp))?.async('string')))) dropMedia.add(joinPath(vp, r.target)); zip.remove(vp); zip.remove(relsPath(vp)); delete sRels[hfRid]; }
+        delete preserved.legacyDrawingHF;
+        const ok = Object.entries(pics).filter(([, q]) => q.src);
+        if (ok.length) {
+          const vp = freshPath(xlDir + 'drawings/', 'vmlDrawing', 'vml'), rl: { id: string; type: string; target: string }[] = [], ridOf = new Map<string, string>(), seen = new Map<string, string>();
+          for (const [k, q] of ok) {
+            let mp = seen.get(q.src);
+            if (!mp) { const m = /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(q.src); if (!m) continue; const ext = Object.entries(MIME_EXT).find(([, v]) => v === m[1])?.[0] ?? 'png'; mp = freshPath(xlDir + 'media/', 'image', ext); zip.file(mp, b64ToBytes(m[2])); ensureDefault(ext, m[1]); seen.set(q.src, mp); }
+            rl.push({ id: 'rId' + (rl.length + 1), type: REL('image'), target: relTarget(vp, mp) }); ridOf.set(k, 'rId' + rl.length);
+          }
+          put(vp, writeHfVml(Object.fromEntries(ok), (k) => ridOf.get(k) ?? '')); put(relsPath(vp), drawingRelsXml(rl));
+          ensureDefault('vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing');
+          const id = `rId${nextSRid++}`; sRels[id] = { type: REL('vmlDrawing'), target: relTarget(path, vp) }; preserved.legacyDrawingHF = [`<legacyDrawingHF r:id="${id}"/>`];
+        }
+      }
+    }
     // --- ghi chú (comments + vmlDrawing)
     // nhận xét luồng: phần threadedComments (Excel 365) + chú thích thay thế trong comments.xml (tác giả "tc={id}") cho Excel cũ, LibreOffice
     const threads = Object.entries(sd.cells).filter(([, c]) => c.cmt && !c.note).map(([a, c]) => [a, c.cmt!] as const);
@@ -1590,9 +1625,10 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         ensureOverride(tPath, 'application/vnd.ms-excel.threadedcomments+xml');
       } else if (tcRelId) { const tPath = joinPath(path, sRels[tcRelId].target); zip.remove(tPath); removeOverride(tPath); delete sRels[tcRelId]; }
     }
+    const hfNow = /r:id="([^"]+)"|:id="([^"]+)"/.exec(preserved.legacyDrawingHF?.[0] ?? '')?.slice(1).find(Boolean); // phần VML của đầu trang không phải của ghi chú
     const notes = Object.entries(sd.cells).filter(([, c]) => c.note).map(([a, c]) => [a, c.note!] as const);
     const cRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('comments'));
-    const vRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('vmlDrawing'));
+    const vRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('vmlDrawing') && k !== hfNow);
     if (notes.length || threads.length) {
       let cPath = cRelId ? joinPath(path, sRels[cRelId].target) : `${xlDir}comments${++commentsN}.xml`;
       let vPath = vRelId ? joinPath(path, sRels[vRelId].target) : freshPath(xlDir + 'drawings/', 'vmlDrawing', 'vml');
