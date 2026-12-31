@@ -47,7 +47,7 @@ import { colorItems, FontColorIcon } from '../shell/colors';
 import { chartClip, imgClip, specOf, wrapClip } from '../shell/chart-clip';
 import { clipHtml, clipText, cssText, readClip, sameText, writeClip } from './sheet/clip';
 import { parseDate, addr, carryMemo, defKey, colName, display, getValue, needsArray, inheritFmt, normalizeFormula, parseAddr, renameStructured, moveRefs, rangesOf, shiftFormula, shiftRefs, transposeFormula, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
-import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx } from './sheet/cf';
+import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx, type CfStyle } from './sheet/cf';
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
 import { cloneCell, cowEdit, diffCells, notedCells } from './sheet/cow';
 import { DEFAULT_TABLE_STYLE, TABLE_GROUPS, TABLE_STYLE_NAMES, TOTAL_FNS, autoExpand, bakeTableStyle, filterRectOf, nextTableName, ownsFilter, sheetTableCell, styleOf, tableAt, tableNameError, tableOver, tableStyleLabel, tablesOf, totalCodeOf, type TsCell } from './sheet/table-style';
@@ -71,7 +71,9 @@ import { GroupDialog, InsertSlicerDialog, ItemFilterDialog, PivotFieldPane, Pivo
 import { PROT_MSG, WB_PROT_MSG, allows, hasPassword, hashPassword, inEditRange, isLocked, protOf, protViolation, type EditRange, type ProtKey, type SheetProt } from './sheet/protect';
 import { AllowRangesDialog, ProtectBookDialog, UnlockRangeDialog } from './sheet/book-protect-dialogs';
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
-import { applyNamedStyle, builtinGroups, customStyles, findStyle, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
+import { MergeStylesDialog } from './sheet/gradient-dialog';
+import { setAsking, useOpenBook } from './sheet/open-books';
+import { applyNamedStyle, builtinGroups, builtinStyles, customStyles, findStyle, sameNs, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
 import { CellStyleDialog } from './sheet/cell-style-dialog';
 import { findAll, fmtMatches, nextHit, parseGoto, refLabel, replaceText, specialCells, wildRegex, type FindCtx, type FindOpts, type GsKind, type GsOpts } from './sheet/find';
 import { FindReplaceDialog, GoSpecialDialog, GotoDialog, type FindRow } from './sheet/find-dialogs';
@@ -977,7 +979,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       forSel(b, (s, a, r, c, area) => {
         const cell = cellOrCol(s, a, c);
         const fmt0 = cell.s?.fmt;
-        cell.s = typeof patch === 'function' ? patch(cell.s ?? {}, r, c, area) : { ...(cell.s ?? {}), ...patch };
+        cell.s = typeof patch === 'function' ? patch(cell.s ?? {}, r, c, area) : { ...(cell.s ?? {}), ...patch, ...('fill' in patch ? { pat: undefined, patC: undefined, grad: undefined } : {}) };
         s.cells[a] = cell;
         if (cell.v && cell.s?.fmt !== fmt0) { let g = grow.get(s); if (!g) grow.set(s, (g = new Set())); g.add(c); }
       });
@@ -1406,7 +1408,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         const m = mergeOf(r, c); const r2 = m ? Math.max(m.r0, R.r0) : r, c2 = m ? Math.max(m.c0, R.c0) : c;
         if (m && (rs.find((x) => x >= r2) !== r || cs.find((x) => x >= c2) !== c)) return null;
         const x = sheet.cells[addr(m ? m.r0 : r, m ? m.c0 : c)] ?? colCells?.get(c), d = txt(m ? m.r0 : r, m ? m.c0 : c), cf = cfCell(r, c), ts = hasTables ? sheetTableCell(sheet, r, c, undefined) : null;
-        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d, spanW(c, m)), ...(d.color ? { color: d.color } : null), ...(cf ? cfCss(cf, x?.s?.fill ?? ts?.fill) as CSSProperties : null) };
+        const { background, ...st } = { ...underTable(ts, { ...cellStyle(x?.s), ...sharedEdges(r, c, x?.s, m) }), ...hAlign(x?.s, d, spanW(c, m)), ...(d.color ? { color: d.color } : null), ...(cf ? cfOver(cf, x?.s, ts?.fill) : null) };
         return { text: d.text, css: cssText({ ...st, whiteSpace: st.whiteSpace ? 'normal' : 'nowrap', ...(background && !('backgroundColor' in st) ? { background } : {}) }), rs: m ? rs.filter((k) => k >= r && k <= m.r1 && k <= R.r1).length : 1, cs: m ? cs.filter((k) => k >= c && k <= m.c1 && k <= R.c1).length : 1, link: x?.link };
       }) })), `'${dfont.name}'`, dfont.size);
       return { html, text };
@@ -5097,6 +5099,19 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       notify(`Đã tạo kiểu "${ns.name}" – có trong mục Tùy chỉnh của Kiểu ô.`);
     }
   };
+  const [mergeSt, setMergeSt] = useState(false);
+  const bookId = useOpenBook(() => ({ name: displayName, styles: customStyles(book), sheets: book.map((x) => ({ name: x.name, scen: x.scen ?? [] })) }));
+  /** Gộp kiểu: kiểu mới thêm vào sổ; kiểu trùng tên chỉ thay khi người dùng chọn, ô đang dùng kiểu đó đổi theo */
+  const mergeStyles = (from: string, list: NamedStyle[], replace: boolean) => {
+    setMergeSt(false);
+    const has = new Map(customStyles(book).map((x) => [x.name.toLowerCase(), x])), swap = new Map<string, NamedStyle>(); let n = 0;
+    for (const x of list) { const k = x.name.toLowerCase(), old = has.get(k) ?? builtinStyles(fileTheme).find((b) => b.name.toLowerCase() === k); if (!old) { has.set(k, x); n++; } else if (replace && !sameNs(old, x)) { has.set(k, x); swap.set(k, x); n++; } }
+    if (!n) { notify('Không có kiểu nào cần gộp.'); return; }
+    const all = [...has.values()];
+    commit((b) => { b.forEach((sd) => { sd.cellStyles = all; if (swap.size) for (const c of Object.values(sd.cells)) { const to = c.s?.cs && swap.get(c.s.cs.toLowerCase()); if (to) c.s = applyNamedStyle(c.s, to); } }); return b; }, 'any');
+    notify(`Đã gộp ${n} kiểu từ “${from}”.`);
+  };
+  const styleClash = (list: NamedStyle[]) => list.filter((x) => { const old = findStyle(book, x.name, fileTheme); return !!old && !sameNs(old, x); }).map((x) => styleLabel(x.name));
   const deleteCellStyle = (ns: NamedStyle) => {
     saveStyles(customStyles(book).filter((x) => x.name.toLowerCase() !== ns.name.toLowerCase()), { from: ns.name, to: null, inc: ns.inc });
     notify(`Đã xóa kiểu "${styleLabel(ns.name)}".`);
@@ -5132,7 +5147,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ...builtinGroups(fileTheme).flatMap((g): MenuItem[] => [{ header: true, label: g.title }, ...g.items.map((x) => tile(styleDef(x.name) ?? x))]),
       { sep: true },
       { label: 'Kiểu ô mới…', icon: MI.newStyle, shortcut: "Alt+'", onClick: () => newCellStyle() },
-      { label: 'Gộp kiểu từ sổ khác… (P2)', icon: MI.mergeStyles, disabled: true },
+      { label: 'Gộp kiểu từ sổ khác…', icon: MI.mergeStyles, onClick: () => { setAsking(bookId); setMergeSt(true); } },
     ];
   };
   const toggleLockCell = () => { const lock = !isLocked(curCell); styleSel(lock ? (st) => { const { unlocked: _u, ...rest } = st; return rest; } : { unlocked: true }); notify(lock ? 'Đã khóa ô (có tác dụng khi bảo vệ trang tính).' : 'Đã bỏ khóa ô: ô sửa được cả khi trang tính được bảo vệ.'); };
@@ -5177,6 +5192,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (!s?.bl) { const v = sideOf(r, c - 1, 'br'); if (v) o.borderLeft = v; }
     return o;
   };
+  /** màu của định dạng có điều kiện thay hẳn mẫu tô, tô chuyển màu của ô (đường chéo vẫn giữ) */
+  const cfOver = (cf: CfStyle, s: Style | undefined, under?: string): CSSProperties => { const o = cfCss(cf, s?.fill ?? under) as CSSProperties; if (cf.fill && !cf.bar && (s?.pat || s?.grad)) o.backgroundImage = cellBgImage({ ...s, pat: undefined, grad: undefined }) ?? 'none'; return o; };
   const cellStyle = (s?: Style): CSSProperties => {
     const img = cellBgImage(s);
     const wrapLike = s?.wrap || s?.align === 'justify' || s?.align === 'dist' || s?.valign === 'justify' || s?.valign === 'dist';
@@ -5499,7 +5516,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const sb = inMain ? [r === r0 ? 'sb-t' : '', endR ? 'sb-b' : '', c === c0 ? 'sb-l' : '', endC ? 'sb-r' : ''].filter(Boolean).join(' ') : '';
                 const crossFz = !!mg && fr.c > 0 && mg.c0 < fr.c && mg.c1 >= fr.c;
                 const cls = [crossFz ? 'mg-cross' : '', colW(c) === 0 ? 'hidc' : '', inSel ? 'sel' : '', isFocus ? (multi ? 'focus in-rng' : 'focus') : '', sb, d.err ? 'err' : '', outside ? 'outside' : '', r === fr.r - 1 ? 'frz-b' : '', c === fr.c - 1 ? 'frz-r' : '', r < fr.r || c < fr.c ? 'frz' : '', inClip ? 'clip' + (r === clipV!.r0 ? ' ca-t' : '') + (r === clipV!.r1 ? ' ca-b' : '') + (c === clipV!.c0 ? ' ca-l' : '') + (c === clipV!.c1 ? ' ca-r' : '') : '', cell?.note ? 'has-note' : '', cell?.cmt ? (cell.cmt.done ? 'has-cmt cmt-done' : 'has-cmt') : '', marks?.has(a) ? 'gs-mark' : '', caW ? 'ca-cell' : '', ovW || (passOv && c === fr.c) ? 'ov-cell' : '', cell?.link ? 'has-link' : '', bdDrag && inRect(r, c, bdDrag) ? 'bd-drag' : '', spkGrp?.has(a) ? 'spk-grp' : ''].join(' ');
-                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d, spanW(c, mg)), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(d.text ? zLine(cell?.s, shrinkPt, zoom < 100 ? zCount(cell?.s, d, c, mg) : 1) : null), ...(cfx ? cfCss(cfx, cell?.s?.fill ?? tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
+                const ln = cellLines(r, c, mg, { ...underTable(tsx, { ...cellStyle(cell?.s), ...sharedEdges(r, c, cell?.s, mg) }), ...hAlign(cell?.s, d, spanW(c, mg)), ...(d.num && cell?.s?.wrap ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : null), ...(d.color ? { color: d.color } : null), maxWidth: mg ? undefined : colW(c), ...(shrinkPt ? { fontSize: `${shrinkPt}pt` } : {}), ...(d.text ? zLine(cell?.s, shrinkPt, zoom < 100 ? zCount(cell?.s, d, c, mg) : 1) : null), ...(cfx ? cfOver(cfx, cell?.s, tsx?.fill) : null), ...sticky(r, c, crossFz), ...(cell?.s?.rot && cell.s.rot !== 255 && !mg && d.text && sheet.rowH?.[r] === undefined ? { height: cellHeightNeed(d.text, cell.s, colW(c)) } : null), ...(ovW && (c < fr.c || r < fr.r) ? { zIndex: r < fr.r ? (c < fr.c ? 7 : 5) : 3 } : null), ...rfBox(r, c) });
                 return (
                   <td
                     key={c}
@@ -5928,6 +5945,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{raw(x.name)}</button> : null)}
       </Dialog>}
       {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog mdw={mdwOf(sheet)} kind={dialog} value={dialog === 'colw' ? colW(c0) / colK : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
+      {mergeSt && <MergeStylesDialog clash={styleClash} onClose={() => setMergeSt(false)} onOk={mergeStyles} />}
       {styleDlg && <CellStyleDialog mode={styleDlg.mode} init={styleDlg.init} def={fontOfSheet(sheet)} onClose={() => setStyleDlg(null)} onApply={commitStyleDlg}
         nameError={(n) => styleNameError(n, book, fileTheme, styleDlg.old)}
         renderFormat={(v, done) => <FormatCellsDialog mode="style" value={v} defFont={fontOfSheet(sheet)} theme={fileTheme} usedCodes={usedNumCodes()} onClose={() => done(null)} onApply={(x) => done(x.style)} />} />}

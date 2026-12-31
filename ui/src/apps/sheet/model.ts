@@ -23,6 +23,8 @@ export type Style = {
   fill?: string; color?: string; fmt?: string; wrap?: boolean; font?: string; size?: number;
   /** mẫu tô và màu mẫu (nền = fill) */
   pat?: PatternK; patC?: string;
+  /** tô chuyển màu (thay cho fill, pat) */
+  grad?: GradFill;
   bt?: BorderK; bb?: BorderK; bl?: BorderK; br?: BorderK;
   /** màu viền từng cạnh (bỏ trống = đen/tự động) */
   btC?: string; bbC?: string; blC?: string; brC?: string;
@@ -33,6 +35,10 @@ export type Style = {
   /** tên Kiểu ô đã áp (Good, Heading 1, kiểu tùy chỉnh…; bỏ trống = Normal) */
   cs?: string;
 };
+/** Tô chuyển màu của Excel: deg = góc của kiểu thẳng (0 = trái sang phải, 90 = trên xuống); box = [trái, phải, trên, dưới] của kiểu từ góc, từ tâm; st = các mốc màu 0..1 */
+export type GradFill = { deg?: number; box?: [number, number, number, number]; st: [number, string][] };
+/** Kịch bản (Scenario Manager): các ô thay đổi và giá trị thử; lưu ở trang tính như Excel */
+export type Scenario = { name: string; cells: { a: string; v: string }[]; note?: string; user?: string; locked?: boolean; hidden?: boolean };
 /** nhóm định dạng mà một Kiểu ô bao gồm (Số, Căn chỉnh, Phông, Viền, Tô màu, Bảo vệ) */
 export type StyleCat = 'num' | 'align' | 'font' | 'border' | 'fill' | 'prot';
 /** Kiểu ô có tên: builtin = builtinId của Excel (kiểu dựng sẵn); inc = các nhóm định dạng kiểu bao gồm; s = định dạng của kiểu */
@@ -133,6 +139,8 @@ export type SheetData = {
   prot?: SheetProt;
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */
   cellStyles?: NamedStyle[];
+  /** kịch bản (Phân tích giả định); shown = kịch bản hiện gần nhất, ref = các ô kết quả của bản tóm tắt */
+  scen?: Scenario[]; scenAt?: { shown?: number; ref?: string };
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
   /** hàng có chiều cao do tự tính (Excel: ht không kèm customHeight) – đặt tay thì bỏ dấu */ autoRows?: Record<number, 1>;
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];

@@ -160,6 +160,12 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
   const f0 = { name: fonts[0]?.name ?? 'Calibri', size: fonts[0]?.size ?? 11 };
   // tô: đặc (solid) → màu fgColor; mẫu (pattern) → nền = bgColor, màu mẫu = fgColor (như Excel)
   const fills = kids(kid(root, 'fills'), 'fill').map((f): Style | undefined => {
+    const gf = kid(f, 'gradientFill');
+    if (gf) {
+      const st = kids(gf, 'stop').map((x): [number, string] => [Math.max(0, Math.min(1, atn(x, 'position') ?? 0)), colorOf(kid(x, 'color'), theme) ?? '#000000']);
+      if (st.length < 2) return st.length ? { fill: st[0][1] } : undefined;
+      return { grad: at(gf, 'type') === 'path' ? { box: ['left', 'right', 'top', 'bottom'].map((k) => atn(gf, k) ?? 0) as [number, number, number, number], st } : { deg: atn(gf, 'degree') ?? 0, st } };
+    }
     const p = kid(f, 'patternFill'); const t = at(p, 'patternType');
     if (!p || !t || t === 'none') return undefined;
     if (t === 'solid') { const c = colorOf(kid(p, 'fgColor'), theme); return c ? { fill: c } : undefined; }
@@ -1050,6 +1056,10 @@ class StyleTable {
   }
   private fillId(s: Style) {
     // mẫu tô: fgColor = màu mẫu (tự động = đen), bgColor = màu nền (không màu = trắng)
+    if (s.grad) {
+      const g = s.grad, bx = g.box ? (['left', 'right', 'top', 'bottom'] as const).map((k, i) => (g.box![i] ? ` ${k}="${g.box![i]}"` : '')).join('') : '';
+      return this.add(this.fills, this.fillIdx, `<fill><gradientFill${g.box ? ` type="path"${bx}` : g.deg ? ` degree="${g.deg}"` : ''}>${g.st.map(([p, c]) => `<stop position="${p}"><color rgb="${argb(c)}"/></stop>`).join('')}</gradientFill></fill>`);
+    }
     if (s.pat) return this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="${s.pat}">${s.patC ? `<fgColor rgb="${argb(s.patC)}"/>` : '<fgColor indexed="64"/>'}${s.fill ? `<bgColor rgb="${argb(s.fill)}"/>` : '<bgColor indexed="65"/>'}</patternFill></fill>`);
     return s.fill ? this.add(this.fills, this.fillIdx, `<fill><patternFill patternType="solid"><fgColor rgb="${argb(s.fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
   }

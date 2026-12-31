@@ -3,6 +3,7 @@
    13 kiểu đường viền của Excel, đường chéo, mẫu tô (pattern), gạch chân/gạch ngang, chỉ số trên/dưới, xoay chữ.
    ===================================================================== */
 import type { BorderK, PatternK, Style } from './model';
+import { gradImage } from './gradient';
 
 /** độ dày + kiểu CSS gần nhất của từng kiểu viền Excel (CSS không có nét gạch-chấm → dùng nét đứt) */
 const BORDER_CSS: Record<BorderK, [number, string]> = {
@@ -61,13 +62,14 @@ function diagImage(k: BorderK, col: string, down: boolean): string {
   // "to top right": các đường màu song song với đường chéo trên trái → dưới phải (chéo xuống), và ngược lại
   return `linear-gradient(${down ? 'to top right' : 'to bottom right'}, transparent calc(50% - ${w}px), ${col} calc(50% - ${w}px), ${col} calc(50% + ${w}px), transparent calc(50% + ${w}px))`;
 }
-/** background-image của ô: đường chéo (trên) + mẫu tô (dưới) */
+/** background-image của ô: đường chéo (trên) + mẫu tô hoặc tô chuyển màu (dưới) */
 export function cellBgImage(s?: Style): string | undefined {
   if (!s) return undefined;
   const out: string[] = [];
   if (s.dgD) out.push(diagImage(s.dgD, s.dgC ?? '#111', true));
   if (s.dgU) out.push(diagImage(s.dgU, s.dgC ?? '#111', false));
-  if (s.pat) out.push(patternImage(s.pat, s.patC ?? '#000000'));
+  if (s.grad) out.push(gradImage(s.grad));
+  else if (s.pat) out.push(patternImage(s.pat, s.patC ?? '#000000'));
   return out.length ? out.join(',') : undefined;
 }
 /** text-decoration của ô: gạch chân (đơn/kép/kế toán) và gạch ngang */

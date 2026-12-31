@@ -23,7 +23,7 @@ export function catDesc(cat: StyleCat, s: Style, def: { name: string; size: numb
     case 'align': return [s.align ? H[s.align] : 'Chung', V[s.valign ?? 'bottom'], s.wrap ? 'Xuống dòng' : '', s.shrink ? 'Co vừa ô' : '', s.indent ? `Thụt lề ${s.indent}` : ''].filter(Boolean).join(', ');
     case 'font': return [`${s.font ?? def.name} ${s.size ?? def.size}`, s.b ? 'Đậm' : '', s.i ? 'Nghiêng' : '', s.u ? 'Gạch chân' : '', s.color ? `màu ${s.color.toUpperCase()}` : ''].filter(Boolean).join(', ');
     case 'border': { const sides = [s.bl && 'Trái', s.br && 'Phải', s.bt && 'Trên', s.bb && 'Dưới'].filter(Boolean); return sides.length ? `Viền ${sides.join(', ').toLowerCase()}` : 'Không viền'; }
-    case 'fill': return s.fill ? `Tô màu ${s.fill.toUpperCase()}` : 'Không tô';
+    case 'fill': return s.grad ? 'Tô chuyển màu' : s.fill ? `Tô màu ${s.fill.toUpperCase()}` : 'Không tô';
     case 'prot': return [s.unlocked ? 'Không khóa' : 'Đã khóa', s.fhide ? 'Ẩn công thức' : ''].filter(Boolean).join(', ');
   }
 }

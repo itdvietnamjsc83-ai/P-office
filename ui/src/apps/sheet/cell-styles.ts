@@ -14,7 +14,7 @@ export const STYLE_CATS: { k: StyleCat; label: string }[] = [
 ];
 export const CAT_KEYS: Record<StyleCat, (keyof Style)[]> = {
   num: ['fmt'], align: ['align', 'valign', 'wrap', 'shrink', 'indent', 'rot', 'dir'], font: ['b', 'i', 'u', 'ul', 'strike', 'va', 'font', 'size', 'color'],
-  border: ['bt', 'bb', 'bl', 'br', 'btC', 'bbC', 'blC', 'brC', 'dgU', 'dgD', 'dgC'], fill: ['fill', 'pat', 'patC'], prot: ['unlocked', 'fhide'],
+  border: ['bt', 'bb', 'bl', 'br', 'btC', 'bbC', 'blC', 'brC', 'dgU', 'dgD', 'dgC'], fill: ['fill', 'pat', 'patC', 'grad'], prot: ['unlocked', 'fhide'],
 };
 const ALL: StyleCat[] = ['num', 'align', 'font', 'border', 'fill', 'prot'];
 
@@ -79,6 +79,8 @@ export function findStyle(book: SheetData[], name: string, theme?: string[]): Na
   return customStyles(book).find((x) => x.name.toLowerCase() === k) ?? builtinStyles(theme).find((x) => x.name.toLowerCase() === k);
 }
 
+/** hai kiểu cùng định nghĩa (không kể thứ tự ghi) */
+export const sameNs = (a: NamedStyle, b: NamedStyle) => { const sig = (x: NamedStyle) => JSON.stringify([[...x.inc].sort(), Object.entries(x.s).filter(([, v]) => v !== undefined && v !== false).sort(([p], [q]) => (p < q ? -1 : 1))]); return sig(a) === sig(b); };
 /** áp kiểu lên định dạng hiện có của ô: các nhóm thuộc kiểu được thay hẳn, nhóm khác giữ nguyên (như Excel) */
 export function applyNamedStyle(cur: Style | undefined, ns: NamedStyle): Style {
   const out: Style = { ...(cur ?? {}) };

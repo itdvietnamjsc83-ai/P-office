@@ -168,7 +168,7 @@ export function styleCss(s: Style | undefined, numeric: boolean, err = false, fs
   const out: string[] = [];
   if (s?.b) out.push('font-weight:700'); if (s?.i) out.push('font-style:italic');
   const deco = objCss(textDeco(s)); if (deco) out.push(deco);
-  if (s?.fill) out.push(`background:${s.fill}`); const img = cellBgImage(s); if (img) out.push(`background-image:${img}`);
+  if (s?.fill) out.push(`background:${s.fill}`); const img = cellBgImage(s); if (img) out.push(`background-image:${img.replace(/"/g, '&quot;')}`);
   if (s?.color) out.push(`color:${s.color}`);
   if (s?.font) out.push(`font-family:'${s.font}','PO Symbols'`); if (s?.size) out.push(`font-size:${s.size}pt`);
   if (s?.valign) out.push(`vertical-align:${s.valign === 'justify' ? 'top' : s.valign === 'dist' ? 'middle' : s.valign}`);

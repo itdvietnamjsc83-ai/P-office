@@ -8,6 +8,8 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
 import { colorItems, pickCustomColor } from '../../shell/colors';
+import { ColorDrop } from './color-drop';
+import { FillEffectsDialog } from './gradient-dialog';
 import { useFontList } from '../../shell/fonts';
 import { formatNumber, formatTextCode } from '../numfmt';
 import { BORDER_KS, type BorderK, type PatternK, type Style } from './model';
@@ -68,20 +70,6 @@ function sampleOf(code: string, v: FormatCellsProps['sample']): { text: string; 
   if (typeof v === 'boolean') return { text: v ? 'TRUE' : 'FALSE' };
   if (typeof v === 'number') return code === '@' ? { text: String(v).replace('.', ',') } : formatNumber(v, code);
   return formatTextCode(v, code);
-}
-
-/** nút chọn màu thả xuống (Tự động + bảng màu dùng chung) */
-function ColorDrop(p: { value?: string; auto: string; theme?: string[]; onChange: (c: string | undefined) => void; label: string; disabled?: boolean }) {
-  const [m, setM] = useState<{ x: number; y: number } | null>(null);
-  const items: MenuItem[] = [{ label: p.auto, onClick: () => p.onChange(undefined), checked: !p.value }, { sep: true }, ...colorItems((c) => p.onChange(c || undefined), { theme: p.theme, current: p.value })];
-  return (
-    <>
-      <button type="button" className="fc-color" aria-label={p.label} disabled={p.disabled} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setM({ x: r.left, y: r.bottom + 2 }); }}>
-        <span className="fc-sw" style={{ background: p.value ?? '#000000' }} /><span className="fc-cl">{p.value ? p.value.toUpperCase() : p.auto}</span><span className="fc-dd">▾</span>
-      </button>
-      {m && <PopupMenu x={m.x} y={m.y} cols={10} items={items} onClose={() => setM(null)} />}
-    </>
-  );
 }
 
 /** danh sách chọn một (listbox như hộp thoại Excel) */
@@ -246,6 +234,7 @@ export function FormatCellsDialog(p: FormatCellsProps) {
   const [tab, setTab] = useState<FmtTab>(p.tab ?? 'num');
   const [s, setS] = useState<Style>({ ...v0 });
   const [dirty, setDirty] = useState<Set<keyof Style>>(new Set());
+  const [fx, setFx] = useState(false);
   const set = (patch: Partial<Style>) => {
     setS((o) => { const n: Style = { ...o }; for (const [k, v] of Object.entries(patch)) { if (v === undefined || v === false) delete (n as Record<string, unknown>)[k]; else (n as Record<string, unknown>)[k] = v; } return n; });
     setDirty((d) => { const n = new Set(d); Object.keys(patch).forEach((k) => n.add(k as keyof Style)); return n; });
@@ -426,27 +415,28 @@ export function FormatCellsDialog(p: FormatCellsProps) {
           <div className="fc-fill">
             <div className="fc-col">
               <div className="fc-lbl">Màu nền:</div>
-              <button type="button" className="btn sm" aria-pressed={!s.fill} onClick={() => set({ fill: undefined, pat: undefined, patC: undefined })}>Không màu</button>
+              <button type="button" className="btn sm" aria-pressed={!s.fill && !s.grad} onClick={() => set({ fill: undefined, pat: undefined, patC: undefined, grad: undefined })}>Không màu</button>
               <div className="fc-pal" role="listbox" aria-label="Màu nền">
-                {colorItems((c) => set({ fill: c || undefined }), { theme: p.theme, current: s.fill }).filter((it) => it.header || it.swatch).map((it, i) => it.header
+                {colorItems((c) => set({ fill: c || undefined, grad: undefined }), { theme: p.theme, current: s.fill }).filter((it) => it.header || it.swatch).map((it, i) => it.header
                   ? <div key={i} className="fc-pal-h">{it.label}</div>
                   : <button type="button" key={i} role="option" aria-selected={!!it.checked} title={it.label} className={it.checked ? 'on' : ''} style={{ background: it.swatch }} onClick={it.onClick} />)}
               </div>
               <div className="fc-row">
-                <button type="button" className="btn sm" disabled title="Hiệu ứng tô chuyển màu (P2)">Hiệu ứng tô… (P2)</button>
-                <button type="button" className="btn sm" onClick={() => pickCustomColor((c) => set({ fill: c }), s.fill ?? '#FFFFFF')}>Chọn thêm màu…</button>
+                <button type="button" className="btn sm" title="Tô ô bằng hai màu chuyển dần" onClick={() => setFx(true)}>Hiệu ứng tô…</button>
+                <button type="button" className="btn sm" onClick={() => pickCustomColor((c) => set({ fill: c, grad: undefined }), s.fill ?? '#FFFFFF')}>Chọn thêm màu…</button>
               </div>
             </div>
             <div className="fc-col">
               <div className="fc-lbl">Màu mẫu:</div>
-              <ColorDrop label="Màu mẫu" value={s.patC} auto="Tự động" theme={p.theme} onChange={(c) => set({ patC: c })} />
+              <ColorDrop label="Màu mẫu" value={s.patC} auto="Tự động" theme={p.theme} onChange={(c) => set({ patC: c, grad: undefined })} />
               <div className="fc-lbl">Kiểu mẫu:</div>
-              <PatternDrop value={s.pat} color={s.patC} onChange={(pat) => set({ pat })} />
-              <fieldset className="fc-fsample"><legend>Mẫu</legend><div aria-label="Mẫu tô" style={{ backgroundColor: s.fill ?? '#fff', backgroundImage: cellBgImage({ pat: s.pat, patC: s.patC }) }} /></fieldset>
+              <PatternDrop value={s.pat} color={s.patC} onChange={(pat) => set({ pat, grad: undefined })} />
+              <fieldset className="fc-fsample"><legend>Mẫu</legend><div aria-label="Mẫu tô" style={{ backgroundColor: s.fill ?? '#fff', backgroundImage: cellBgImage({ pat: s.pat, patC: s.patC, grad: s.grad }) }} /></fieldset>
             </div>
           </div>
         )}
 
+        {fx && <FillEffectsDialog init={s.grad} base={s.fill} theme={p.theme} onClose={() => setFx(false)} onOk={(grad) => { set({ grad, fill: undefined, pat: undefined, patC: undefined }); setFx(false); }} />}
         {tab === 'prot' && (
           <div className="fc-prot">
             <label className="check"><input type="checkbox" checked={!s.unlocked} onChange={(e) => set({ unlocked: !e.target.checked })} /> Khóa</label>
