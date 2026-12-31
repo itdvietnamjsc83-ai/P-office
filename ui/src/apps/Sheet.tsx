@@ -6112,7 +6112,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {bookDlg === 'ranges' && <AllowRangesDialog ranges={sheet.editRanges ?? []} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setBookDlg(null)} onApply={applyEditRanges} />}
       {unlockDlg && <UnlockRangeDialog title={unlockDlg.range.title} check={unlockDlg.range} onClose={() => setUnlockDlg(null)} onApply={() => { unlockedRanges.current.add((book[unlockDlg.si]?.name ?? '') + '\u0000' + unlockDlg.range.title); const then = unlockDlg.then; setUnlockDlg(null); then(); }} />}
       {dtDlg && <DataTableDialog err={dtDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDtDlg(null)} onOk={doDataTable} />}
-      {scOn && <ScenarioDialog list={sheet.scen ?? []} shown={sheet.scenAt?.shown} sel={`${r0},${c0},${r1},${c1}`} sheetName={sheet.name} bookName={displayName} user={userName()} result={scResult()} prot={!!sheet.protected && !allows(sheet, 'scenarios')}
+      {scOn && <ScenarioDialog list={sheet.scen ?? []} shown={sheet.scenAt?.shown} sel={`${r0},${c0},${r1},${c1}`} sheetName={sheet.name} bookId={bookId} user={userName()} result={scResult()} prot={!!sheet.protected && !allows(sheet, 'scenarios')}
         value={(a) => { const v = sheet.cells[a]?.v ?? ''; return v.replace(/^'/, ''); }} label={scLabel} hasFormula={(a) => (sheet.cells[a]?.v ?? '').startsWith('=')}
         parse={(t) => { const e = parseEntry(t.trim()).v; if (!e.startsWith('=')) return e; try { return String(getValue(whatIf(bookApi, new Map([[`${active}!XFD1048576`, e]])), active, 'XFD1048576')); } catch { return e; } }}
         onClose={() => setScOn(false)} onChange={scSave} onShow={scShow} onSummary={scSummary} />}

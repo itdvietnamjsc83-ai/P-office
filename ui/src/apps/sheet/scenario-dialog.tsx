@@ -9,7 +9,7 @@ import { MAX_CELLS, cellsOf, freeName, refOf } from './scenario';
 
 type View = { k: 'list' } | { k: 'edit'; old?: string; name: string; ref: string; note: string; locked: boolean; hidden: boolean; err?: string } | { k: 'values'; s: Scenario; old?: string; vals: string[]; more: boolean } | { k: 'merge' } | { k: 'sum'; ref: string; err?: string };
 export function ScenarioDialog(p: {
-  list: Scenario[]; shown?: number; sel: string; sheetName: string; bookName: string; user: string; result: string; prot: boolean;
+  list: Scenario[]; shown?: number; sel: string; sheetName: string; bookId: string; user: string; result: string; prot: boolean;
   /** giá trị đang có của ô, đúng như khi gõ */ value: (a: string) => string; label: (a: string) => string; parse: (t: string) => string; hasFormula: (a: string) => boolean;
   onClose: () => void; onChange: (l: Scenario[], shown?: number) => boolean; onShow: (s: Scenario, i: number) => void; onSummary: (cells: string[], ref: string) => string | null;
 }) {
@@ -68,7 +68,7 @@ export function ScenarioDialog(p: {
     );
   }
   if (v.k === 'merge') {
-    const all = books?.map((b) => ({ ...b, sheets: b.sheets.filter((s) => s.scen.length) })).filter((b) => b.sheets.length), b = all?.[bk], s = b?.sheets[sh];
+    const all = books?.map((b) => ({ ...b, sheets: b.sheets.filter((s) => s.scen.length && !(b.id === p.bookId && s.name === p.sheetName)) })).filter((b) => b.sheets.length), b = all?.[bk], s = b?.sheets[sh];
     const ok = () => { if (!s) return; let l = p.list; for (const x of s.scen) l = [...l, { ...x, name: freeName(l, x.name) }]; if (p.onChange(l, p.shown)) back(); };
     return (
       <Dialog title="Gộp kịch bản" width={400} onClose={back} footer={foot(ok, !s)}>
