@@ -102,9 +102,22 @@ function editHostOf(n: Node | null): { el: HTMLElement; t: TTarget; plain: boole
   if (el.tagName === 'TD') { const rt = el.querySelector<HTMLElement>('.rt'), q = el.dataset.rc?.split(',').map(Number); return q && sh ? { el: rt ?? el, t: { sh, cell: [q[0], q[1]] }, plain: !rt } : null; }
   return { el, t: sh ? { sh } : { ph: ph as PhKey }, plain: !el.classList.contains('rt') };
 }
-/** định dạng tại con trỏ (đọc kiểu tính toán của trình duyệt) */
+/** định dạng tại con trỏ; đang bôi nhiều chữ thì chỉ giữ phần giống nhau, lẫn lộn để trống */
 function domFmt(sl: Selection, root: HTMLElement, k: number): TextFmt {
-  const n = sl.focusNode; const el = ((n instanceof HTMLElement ? n : n?.parentElement) ?? root) as HTMLElement;
+  const one = nodeFmt(sl.focusNode, root, k); if (sl.isCollapsed || !sl.rangeCount) return one;
+  const g = sl.getRangeAt(0), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), seen = new Set<HTMLElement>(), l: TextFmt[] = [];
+  for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) {
+    if (!g.intersectsNode(n)) continue;
+    const a = n === g.startContainer ? g.startOffset : 0, b = n === g.endContainer ? g.endOffset : n.length;
+    if (b <= a || !n.data.slice(a, b).replace(/\u200b/g, '') || seen.has(n.parentElement!)) continue;
+    seen.add(n.parentElement!); l.push(nodeFmt(n, root, k));
+  }
+  if (!l.length) return one;
+  const all = <K extends keyof TextFmt>(q: K) => l.every((x) => x[q] === l[0][q]);
+  return { font: all('font') ? l[0].font : '', sz: all('sz') ? l[0].sz : NaN, b: l.every((x) => x.b), i: l.every((x) => x.i), u: l.every((x) => x.u), st: l.every((x) => x.st), al: all('al') ? l[0].al : '' };
+}
+function nodeFmt(n: Node | null, root: HTMLElement, k: number): TextFmt {
+  const el = ((n instanceof HTMLElement ? n : n?.parentElement) ?? root) as HTMLElement;
   const cs = getComputedStyle(el);
   let u = false, st = false;
   for (let x: HTMLElement | null = el; x && x !== root.parentElement; x = x.parentElement) { const d = getComputedStyle(x).textDecorationLine; if (d.includes('underline')) u = true; if (d.includes('line-through')) st = true; if (x === root) break; }
@@ -895,19 +908,23 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const cellsNow = (sh: Shape): [number, number][] | null => { const g = rngOf(sh); if (g) return cellsOf(sh, g); const c = cellHere(sh); return c && sh.rows?.[c[0]]?.[c[1]] !== undefined ? [c] : null; };
   const paraLen0 = (r: Rich) => r.paras.some((p) => paraLen(p) > 0);
   /** lõi định dạng chữ: kind = run (ký tự), para (đoạn văn), box (cả khung chữ) */
+  /** các hình có chữ nằm trong nhóm (kể cả nhóm lồng nhau) */
+  const leaves = (l: Shape[]): Shape[] => l.flatMap((k) => (k.kids ? leaves(k.kids) : k.text && !['table', 'image', 'chart', 'keep', 'line'].includes(k.kind) ? [k] : []));
   const textOp = (kind: 'run' | 'para' | 'box', apply: (r: Rich, a: TPos, f: TPos) => Rich | null, opt?: { table?: (sh: Shape) => Partial<Shape> | null; typing?: (r: Rich, a: TPos) => Run | null; /** định dạng cho đoạn trống (ô bảng chưa có chữ) */ empty?: (rs: Rich[]) => (x: Run, p: Para) => Run; all?: (rs: Rich[]) => (r: Rich, a: TPos, f: TPos) => Rich | null }) => {
     if (view !== 'normal') return;
-    if (multiObj && !textSelOn()) {
+    if ((multiObj || selShapes.some((x) => x.kids)) && !textSelOn()) {
       // nhiều đối tượng: định dạng toàn bộ chữ của mọi đối tượng có chữ, trong một bước
       const ts = selIds.flatMap((id) => {
         if (isPh(id)) { const r = phRichOf(s, id, lay) ?? richOfPlain(s[id], phBase(id)).rich; return [{ id, r }]; }
         const sh = s.shapes.find((x) => x.id === id);
+        if (sh?.kids) return leaves(sh.kids).map((k) => ({ id: k.id, r: shapeRichOf(k) ?? richOfPlain(k.text!, shBase(k)).rich })); // nhóm: chữ của mọi hình trong nhóm
         return !sh || ['table', 'image', 'chart', 'keep', 'line'].includes(sh.kind) || !sh.text ? [] : [{ id, r: shapeRichOf(sh) ?? richOfPlain(sh.text, shBase(sh)).rich }];
       });
+      if (!ts.length && !selShapes.some((x) => x.kind === 'table')) { notify('Đối tượng đang chọn không có chữ.'); return; }
       const fn = opt?.all?.(ts.map((x) => x.r)) ?? apply; const phs: Partial<SlideT> = {}; const sh: Record<string, Partial<Shape>> = {}; let phRich = s.phRich;
       for (const { id, r } of ts) { const n = fn(r, ...allRange(r)); if (!n) continue; if (isPh(id)) { phs[id] = plainOf(n); phRich = { ...phRich, [id]: n }; } else sh[id] = { rich: n, text: plainOf(n) || undefined }; }
       for (const t of selShapes.filter((x) => x.kind === 'table')) { const p = opt?.table?.(t); if (p) sh[t.id] = p; }
-      setSlides((ss) => ss.map((x, i) => (i === cur ? { ...x, ...phs, phRich, shapes: x.shapes.map((k) => (sh[k.id] ? applyTo(k, sh[k.id]) : k)) } : x)));
+      setSlides((ss) => ss.map((x, i) => (i === cur ? { ...x, ...phs, phRich, shapes: mapShapes(x.shapes, (k) => (sh[k.id] ? applyTo(k, sh[k.id]) : k)) } : x)));
       return;
     }
     const id = objSel;
@@ -1070,9 +1087,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const richOfObj = (id: string): Rich[] => {
     if (isPh(id)) return [phRichOf(s, id, lay) ?? richOfPlain(s[id], phBase(id)).rich];
-    const sh = s.shapes.find((x) => x.id === id); if (!sh || ['image', 'chart', 'keep', 'line'].includes(sh.kind)) return [];
+    const sh = s.shapes.find((x) => x.id === id); if (!sh) return [];
+    if (sh.kids) return leaves(sh.kids).map((k) => shapeRichOf(k) ?? richOfPlain(k.text!, shBase(k)).rich);
+    if (['image', 'chart', 'keep', 'line'].includes(sh.kind)) return [];
     if (sh.kind === 'table') return (cellsNow(sh) ?? cellsOf(sh)).map(([r, c]) => cellRich(sh, r, c, shBase(sh)));
-    if (sh.kids) return sh.kids.flatMap((k) => { const r = shapeRichOf(k) ?? (k.text ? richOfPlain(k.text, shBase(k)).rich : undefined); return r ? [r] : []; });
     return [shapeRichOf(sh) ?? richOfPlain(sh.text ?? '', shBase(sh)).rich];
   };
   const objFmt = (): TextFmt | null => (objSel ? fmtOfRich(selIds.flatMap(richOfObj)) : null);
@@ -1807,7 +1825,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const themeGallery = (width: number) => ({ type: 'gallery' as const, width, entries: THEMES.map((t) => ({ label: t.name, active: t.m.bg === master.bg && t.m.accent === master.accent, style: { background: t.m.bg, color: t.m.titleColor, fontFamily: t.m.titleFont, borderBottom: `4px solid ${t.m.accent}`, padding: '10px 6px', display: 'block' }, onClick: () => applyTheme(t.m) })) });
 
   /* ô phông/cỡ của Ribbon theo định dạng hiện hành; danh sách cỡ chữ như PowerPoint */
-  const fontVal = curFmt?.font ?? master.bodyFont;
+  const fontVal = curFmt?.font ?? (objSel ? '' : master.bodyFont);
   const fontOpts = fontList.includes(fontVal) ? fontList : [fontVal, ...fontList];
   const sizeVal = curFmt && curFmt.sz > 0 ? fmtSize(curFmt.sz) : '';
   const sizeOpts = [...(sizeVal && !PPT_SIZES.map(fmtSize).includes(sizeVal) ? [sizeVal] : !sizeVal ? [''] : []), ...PPT_SIZES.map(fmtSize)];
