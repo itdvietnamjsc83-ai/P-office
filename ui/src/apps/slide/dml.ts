@@ -4,6 +4,7 @@
    hình dạng có sẵn (prstGeom) → đường SVG. Mục tiêu: mở tệp PowerPoint trông như PowerPoint.
    ===================================================================== */
 import { at, atn, kid, kids } from '../writer/docx-common';
+import { parseColor } from '../../shell/color-alpha';
 
 export type Theme = { name?: string;
   colors: Record<string, string>; major: string; minor: string;
@@ -215,6 +216,16 @@ export function shadowOf(effectLst: Element | null | undefined, ctx: DCtx, phClr
 export function shadowOfRef(ref: Element | null | undefined, ctx: DCtx): string | undefined {
   if (!ref) return undefined; const idx = atn(ref, 'idx') ?? 0; if (!idx) return undefined;
   const st = ctx.theme.effects[idx - 1]; return st ? shadowOf(kid(st, 'effectLst'), ctx, colorIn(ref, ctx)) : undefined;
+}
+
+/** bóng đổ: lệch (px), độ nhòe (px) và màu → CSS drop-shadow, cùng dạng với shadowOf */
+export const shadowCss = (dx: number, dy: number, blur: number, c: string) => `drop-shadow(${dx.toFixed(1)}px ${dy.toFixed(1)}px ${(blur / 2).toFixed(1)}px ${c})`;
+/** CSS drop-shadow → a:effectLst; không có bóng thì ghi danh sách trống (bỏ cả bóng của kiểu hình) */
+export function shadowXml(css: string | undefined, emu: (px: number) => number): string {
+  const m = /^drop-shadow\((-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px (.+)\)$/.exec(css ?? ''); if (!m) return '<a:effectLst/>';
+  const dx = +m[1], dy = +m[2], p = parseColor(m[4]), dir = Math.round((((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360) * 60000);
+  const h = [p.r, p.g, p.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `<a:effectLst><a:outerShdw blurRad="${emu(+m[3] * 2)}" dist="${emu(Math.hypot(dx, dy))}" dir="${dir}" algn="${dx || dy ? 'tl' : 'ctr'}" rotWithShape="0"><a:srgbClr val="${h}"><a:alpha val="${Math.round(p.a * 100000)}"/></a:srgbClr></a:outerShdw></a:effectLst>`;
 }
 
 /* ---------- hình dạng có sẵn → đường SVG ---------- */

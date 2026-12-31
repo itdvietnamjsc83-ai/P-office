@@ -224,3 +224,13 @@ export function themeSwap(slides: SlideT[], layouts: Layout[], a: Master, b: Mas
     }),
   };
 }
+/** nhóm lật ngang, lật dọc → các hình con đã đổi chỗ, để vẽ và ghi như hình thường */
+export function mirrored(g: Shape): Shape {
+  if (!g.kids || (!g.flipH && !g.flipV)) return g;
+  return { ...g, flipH: undefined, flipV: undefined, kids: g.kids.map((k) => {
+    const n = { ...k }; let r = k.rot ?? 0;
+    if (g.flipH) { n.x = g.w - k.x - k.w; n.flipH = !k.flipH || undefined; r = -r; }
+    if (g.flipV) { n.y = g.h - k.y - k.h; n.flipV = !k.flipV || undefined; r = -r; }
+    n.rot = ((r % 360) + 360) % 360 || undefined; return n;
+  }) };
+}

@@ -12,11 +12,11 @@ import type { Rel } from '../writer/docx-common';
 import type { Anim, Comment, HF, Layout, Master, Ph, Shape, SlideT, Transition } from './model';
 import type { ChartSpec } from '../writer/chart';
 import { timeline } from './model';
-import { CANVAS_H, CANVAS_W } from './pptx-read';
+import { CANVAS_H, CANVAS_W, stylePrint } from './pptx-read';
 import { chartXml } from '../ooxml/chart-xml';
 import { BAR_NAME, LOGO_NAME, syncMaster } from './pptx-master';
 import { patchTable, tablePrint } from './table-xml';
-import { custGeomXml, fillColor } from './dml';
+import { custGeomXml, fillColor, shadowXml } from './dml';
 import { levelsXml, phBodyPr, phListXml, titleStyleXml } from './template';
 import { richFromPlain, richPrint, richXml } from './rich';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, mediaExt, mediaNodeXml, mediaPartPrint, mediaTimingSig, p14MediaXml, playDur, playFromXml, toggleSeqXml } from './media';
@@ -28,16 +28,17 @@ const richEl = (doc: Document, xml: string): Element => doc.importNode(parseXml(
 const geomKey = (prst: string, adj: number[] = []) => prst + '|' + adj.map((v) => Math.round(v)).join(',');
 /** hình dạng có sẵn kèm số chỉnh (adj1, adj2…) */
 const prstXml = (prst: string, adj: number[] = []) => `<a:prstGeom prst="${esc(prst)}">${adj.length ? `<a:avLst>${adj.map((v, i) => `<a:gd name="adj${i + 1}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst>` : '<a:avLst/>'}</a:prstGeom>`;
-function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w' | 'h') => number, resize: boolean, txBody: () => string | undefined): string {
+function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w' | 'h') => number, resize: boolean, txBody: () => string | undefined, fillOf: () => string): string {
   const o: unknown[] | undefined = sh.orig ? JSON.parse(sh.orig) : undefined;
   if (o && resize) o[0] = o[1] = o[2] = o[3] = null; // đổi khổ trang: 1 px ứng với số EMU khác, ghi lại toàn bộ khung
   const boxCh = !o || o[0] === null || o[0] !== sh.x || o[1] !== sh.y || o[2] !== sh.w || o[3] !== sh.h || (o[4] ?? 0) !== (sh.rot ?? 0) || o[9] !== !!sh.flipH || o[10] !== !!sh.flipV;
-  const fillCh = !!o && o[5] !== sh.fill, lineCh = !!o && o[6] !== sh.stroke;
-  const textCh = !!o && (o[7] !== (sh.text ?? '') || o[8] !== (sh.rich ? richPrint(richFromPlain(sh.rich, sh.text ?? '')) : ''));
+  const [fk, lk, sk, gk, vk] = stylePrint(sh), more = !!o && o.length > 12;
+  const fillCh = !!o && (o[5] !== sh.fill || (more && o[12] !== fk)), lineXCh = more && o![13] !== lk, lineCh = !!o && (o[6] !== sh.stroke || lineXCh), shadCh = more && o![14] !== sk;
+  const textCh = !!o && (o[7] !== (sh.text ?? '') || o[8] !== (sh.rich ? richPrint(richFromPlain(sh.rich, sh.text ?? '')) : '') || (o.length > 16 && o[16] !== vk));
   const hidCh = !!sh.hidden !== /<p:cNvPr\b[^>]*\shidden="(1|true)"/.test(raw);
   // đường nối đổi kiểu (thẳng, gấp khúc, cong) hoặc đổi chỗ gấp
-  const geomCh = sh.kind === 'line' && !sh.path && !!sh.prst && sh.prst !== 'custom' && geomKey(/<a:prstGeom\b[^>]*?\sprst="([^"]*)"/.exec(raw)?.[1] ?? '', Array.from(raw.matchAll(/<a:gd\b[^>]*?\sfmla="val (-?\d+)"/g)).map((m) => +m[1])) !== geomKey(sh.prst, sh.adj);
-  if (!boxCh && !fillCh && !lineCh && !textCh && !hidCh && !geomCh) return raw;
+  const geomCh = (more && !sh.kids && sh.kind !== 'line' && !sh.path && !!sh.prst && sh.prst !== 'custom' && o![15] !== gk) || sh.kind === 'line' && !sh.path && !!sh.prst && sh.prst !== 'custom' && geomKey(/<a:prstGeom\b[^>]*?\sprst="([^"]*)"/.exec(raw)?.[1] ?? '', Array.from(raw.matchAll(/<a:gd\b[^>]*?\sfmla="val (-?\d+)"/g)).map((m) => +m[1])) !== geomKey(sh.prst, sh.adj);
+  if (!boxCh && !fillCh && !lineCh && !textCh && !hidCh && !geomCh && !shadCh) return raw;
   const doc = parseXml(raw); const root = doc.documentElement;
   if (doc.getElementsByTagName('parsererror').length) return raw;
   const first = (el: Element | null, name: string) => (el ? Array.from(el.getElementsByTagNameNS('*', name))[0] ?? null : null);
@@ -59,17 +60,23 @@ function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w'
     if (old) spPr.replaceChild(g, old); else spPr.insertBefore(g, kid(spPr, 'xfrm')?.nextSibling ?? spPr.firstChild);
   }
   const FILL = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
+  const elOf = (x: string) => doc.importNode(parseXml(x.replace(/^<a:\w+/, (m) => `${m} xmlns:a="${A_NS}" xmlns:r="${R_NS}"`)).documentElement, true);
   const solidEl = (c: string) => { const p = /^rgba?/.test(c) ? parseColor(c) : null, h = p ? withAlpha(c, 1).slice(1) : hex(c); if (!h || c === 'transparent') return doc.createElementNS(A_NS, 'a:noFill'); const sf = doc.createElementNS(A_NS, 'a:solidFill'); const v = doc.createElementNS(A_NS, 'a:srgbClr'); v.setAttribute('val', h); if (p && p.a < 0.999) { const al = doc.createElementNS(A_NS, 'a:alpha'); al.setAttribute('val', String(Math.round(p.a * 100000))); v.appendChild(al); } sf.appendChild(v); return sf; };
   if (fillCh && spPr) {
     Array.from(spPr.children).filter((c) => FILL.includes(c.localName)).forEach((c) => c.remove());
     const after = Array.from(spPr.children).find((c) => ['ln', 'effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null;
-    spPr.insertBefore(solidEl(sh.fill), after);
+    spPr.insertBefore(elOf(fillOf()), after);
   }
-  if (lineCh && spPr) {
+  if (lineXCh && spPr) {
+    kid(spPr, 'ln')?.remove(); spPr.insertBefore(elOf(lnXml(sh, (v) => emu(v, 'w'))), Array.from(spPr.children).find((c) => ['effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null);
+  } else if (lineCh && spPr) {
     let ln = kid(spPr, 'ln');
     if (!ln) { ln = doc.createElementNS(A_NS, 'a:ln'); spPr.insertBefore(ln, Array.from(spPr.children).find((c) => ['effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null); }
     Array.from(ln.children).filter((c) => FILL.includes(c.localName)).forEach((c) => c.remove());
     ln.insertBefore(solidEl(sh.stroke), ln.firstChild);
+  }
+  if (shadCh && spPr) {
+    kid(spPr, 'effectLst')?.remove(); spPr.insertBefore(elOf(shadowXml(sh.shadow, (v) => emu(v, 'w'))), Array.from(spPr.children).find((c) => ['effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null);
   }
   if (textCh) {
     const x = txBody();
@@ -103,6 +110,7 @@ type Ctx = { m: PptxModel; zip: JSZip; emu: (px: number, axis: 'x' | 'y' | 'w' |
   isRaw: boolean;
   /** trang đang ghi có đường nối bám hình */ hasGlue?: boolean;
   resize: boolean; /** 1 pt = ptPx px */ ptPx: number;
+  /** ghi ảnh vào gói khác PPTX (bảng tính) → mã quan hệ */ addImg?: (src: string) => string | undefined;
   relsOf: Map<string, Rel[]>; clone: (path: string) => string; imgs: Map<string, string> };
 
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
@@ -121,8 +129,9 @@ function lnXml(sh: Shape, emu: (px: number) => number): string {
   return `<a:ln w="${Math.max(1, emu(l?.w ?? 2))}"${same && l.cap === 'round' ? ' cap="rnd"' : same && l.cap === 'square' ? ' cap="sq"' : ''}>${solid(sh.stroke)}${same && l.pd ? `<a:prstDash val="${l.pd}"/>` : ''}<a:round/>${l?.head ? `<a:headEnd type="${l.head}"/>` : ''}${l?.tail ? `<a:tailEnd type="${l.tail}"/>` : ''}</a:ln>`;
 }
 /** tô của hình không còn XML gốc: chuyển sắc giữ nguyên, còn lại tô một màu */
-function fillXml(sh: Shape): string {
+function fillXml(sh: Shape, img?: (src: string) => string | undefined): string {
   const f = sh.fillX;
+  if (f?.kind === 'img' && (!sh.fill || sh.fill === 'transparent')) { const rid = img?.(f.src); return rid ? `<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="${rid}"/>${f.tile ? '<a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/>' : '<a:stretch><a:fillRect/></a:stretch>'}</a:blipFill>` : '<a:noFill/>'; }
   if (f?.kind === 'grad' && fillColor(f) === sh.fill && f.stops.every((s) => srgb(s[1]))) return `<a:gradFill rotWithShape="1"><a:gsLst>${f.stops.map(([pos, c]) => `<a:gs pos="${Math.round(pos * 100000)}">${srgb(c)}</a:gs>`).join('')}</a:gsLst>${f.path ? '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>' : `<a:lin ang="${Math.round((((f.ang % 360) + 360) % 360) * 60000)}" scaled="0"/>`}</a:gradFill>`;
   return !sh.fill || sh.fill === 'transparent' ? '<a:noFill/>' : solid(sh.fill);
 }
@@ -189,6 +198,27 @@ function rawFor(c: Ctx, raw: string, from: string | undefined, slideRels: Rel[],
   }
   return raw.replace(relAttr(raw), (_m, a: string, id: string, z: string) => a + (map.get(id) ?? id) + z);
 }
+/** ảnh của hình → tệp trong gói (cùng một ảnh ghi một tệp) và quan hệ của trang */
+function imgRel(c: Ctx, src: string, slideRels: Rel[], nextRel: () => string): string | undefined {
+  if (c.addImg) return c.addImg(src);
+  const m = srcData(src); if (!m) return undefined;
+  const ext = m.mime === 'image/jpeg' ? 'jpeg' : m.mime === 'image/gif' ? 'gif' : m.mime === 'image/svg+xml' ? 'svg' : 'png';
+  let path = c.imgs.get(src);
+  if (!path) { path = `ppt/media/image${++c.mediaN}.${ext}`; c.imgs.set(src, path); c.media.push({ path, data: m.bytes }); c.ctDefaults.add(ext); }
+  const rid = nextRel();
+  slideRels.push({ id: rid, type: REL('image'), target: '../media/' + path.replace(/^.*\//, '') });
+  return rid;
+}
+/** hình vẽ của bảng tính → XML xdr:sp, xdr:cxnSp, xdr:grpSp. raw: XML gốc (tiền tố xdr) để chỉ vá phần đã sửa; hình mới thì bỏ trống */
+export function sheetShapeXml(sh0: Shape, o: { name: string; raw?: string; rels: Rel[]; nextId: () => number; nextRel: () => string; addImg: (src: string) => string | undefined }): string {
+  const X = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"', raw = o.raw && /^<xdr:/.test(o.raw) && sh0.orig ? o.raw.replace(/(<\/?)xdr:/g, '$1p:').replace(X, `xmlns:p="${P_NS}"`) : undefined;
+  const c = { m: { keep: raw ? new Uint8Array() : undefined, objs: { k: raw ?? '' } }, emu: (v: number) => Math.round(v * 9525), pt: (v: number) => v * 0.75, media: [], mediaN: 0, ctDefaults: new Set(), extra: {}, chartN: 0, cur: { part: 'd', kept: true, rels: o.rels }, isRaw: false, resize: false, ptPx: 4 / 3, relsOf: new Map([['d', o.rels]]), imgs: new Map(), addImg: o.addImg } as unknown as Ctx;
+  let xml = shapeXmlInner(c, { ...sh0, ...(raw ? { kobj: 'k', kpart: 'd' } : { kobj: undefined, orig: undefined }) }, 1, esc(o.name), o.rels, o.nextRel);
+  const fresh = !c.isRaw;
+  xml = xml.replace(/(<\/?)p:/g, '$1xdr:').replace(/\sxmlns:\w+="[^"]*"/g, (m) => (/xmlns:(p|xdr|a|r)=/.test(m) ? '' : m));
+  if (fresh) xml = xml.replace(/<xdr:nvPr\/>/g, '').replace(/<xdr:sp>/g, '<xdr:sp macro="" textlink="">').replace(/<xdr:cxnSp>/g, '<xdr:cxnSp macro="">').replace(/(<xdr:cNvPr id=")\d+"/g, (_m, a: string) => `${a}${o.nextId()}"`);
+  return xml;
+}
 function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: Rel[], nextRel: () => string): string {
   const x = c.emu(sh.x, 'x'), y = c.emu(sh.y, 'y'), w = c.emu(sh.w, 'w'), h = c.emu(sh.h, 'h');
   const xfrm = `<a:xfrm${sh.rot ? ` rot="${Math.round(sh.rot * 60000)}"` : ''}${sh.flipH ? ' flipH="1"' : ''}${sh.flipV ? ' flipV="1"' : ''}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
@@ -213,7 +243,7 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     c.isRaw = false;
   } else if (raw && sh.orig) {
     // hình/ảnh/nhóm đọc từ tệp: giữ XML gốc, chỉ vá phần đã sửa
-    return patchRaw(raw, sh, c.emu, c.resize, () => (sh.rich ? richXml(richFromPlain(sh.rich, sh.text ?? '')) : sh.text ? txBody(sh.text, { bullet: false }) : undefined));
+    return patchRaw(raw, sh, c.emu, c.resize, () => (sh.rich ? richXml(richFromPlain(sh.rich, sh.text ?? '')) : sh.text ? txBody(sh.text, { bullet: false }) : undefined), () => fillXml(sh, (src) => imgRel(c, src, slideRels, nextRel)));
   } else if (raw) return withXfrm(raw, boxOfRaw(raw));
   if (sh.kids) {
     // nhóm hình tạo trong P.Office (hoặc nhóm dán từ tệp khác): tọa độ hình con tính từ góc nhóm
@@ -247,23 +277,16 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"${sh.hidden ? ' hidden="1"' : ''}><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><a:${md.type}File r:link="${linkRid}"/>${p14MediaXml(md, embRid)}</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="${imgRid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
   }
   if (sh.kind === 'image' && sh.src) {
-    const m = srcData(sh.src);
-    if (!m) return '';
-    const ext = m.mime === 'image/jpeg' ? 'jpeg' : m.mime === 'image/gif' ? 'gif' : m.mime === 'image/svg+xml' ? 'svg' : 'png';
-    // cùng một ảnh trên nhiều trang: ghi một tệp dùng chung
-    let path = c.imgs.get(sh.src);
-    if (!path) { path = `ppt/media/image${++c.mediaN}.${ext}`; c.imgs.set(sh.src, path); c.media.push({ path, data: m.bytes }); c.ctDefaults.add(ext); }
-    const rid = nextRel();
-    slideRels.push({ id: rid, type: REL('image'), target: '../media/' + path.replace(/^.*\//, '') });
+    const rid = imgRel(c, sh.src, slideRels, nextRel); if (!rid) return '';
     const crop = sh.crop ? `<a:srcRect ${(['l', 't', 'r', 'b'] as const).map((k, i) => `${k}="${Math.round(sh.crop![i] * 100000)}"`).join(' ')}/>` : '';
     return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/>${crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm}<a:prstGeom prst="${esc(sh.prst && sh.prst !== 'custom' ? sh.prst : 'rect')}"><a:avLst/></a:prstGeom>${sh.stroke && sh.stroke !== 'transparent' ? lnXml(sh, (v) => c.emu(v, 'w')) : ''}</p:spPr></p:pic>`;
   }
-  if (sh.kind === 'line') return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm}${sh.path ? custGeomXml(sh.path) : prstXml(sh.prst && sh.prst !== 'custom' ? sh.prst : 'line', sh.adj)}${lnXml(sh, (v) => c.emu(v, 'w'))}</p:spPr></p:cxnSp>`;
+  if (sh.kind === 'line') return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm}${sh.path ? custGeomXml(sh.path) : prstXml(sh.prst && sh.prst !== 'custom' ? sh.prst : 'line', sh.adj)}${lnXml(sh, (v) => c.emu(v, 'w'))}${sh.shadow ? shadowXml(sh.shadow, (v) => c.emu(v, 'w')) : ''}</p:spPr></p:cxnSp>`;
   if (sh.kind === 'keep') return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:solidFill><a:srgbClr val="94A3B8"/></a:solidFill><a:prstDash val="dash"/></a:ln></p:spPr>${txBody(sh.label ?? 'Đối tượng', { size: 12, color: '#475569' })}</p:sp>`;
   const prst = sh.prst ?? KIND_PRST[sh.kind] ?? 'rect';
   const isText = sh.kind === 'text';
-  const fill = fillXml(sh);
-  const ln = lnXml(sh, (v) => c.emu(v, 'w'));
+  const fill = fillXml(sh, (src) => imgRel(c, src, slideRels, nextRel));
+  const ln = lnXml(sh, (v) => c.emu(v, 'w')) + (sh.shadow ? shadowXml(sh.shadow, (v) => c.emu(v, 'w')) : '');
   const avLst = sh.adj?.length ? `<a:avLst>${sh.adj.map((v, i) => `<a:gd name="adj${sh.adj!.length > 1 ? i + 1 : ''}" fmla="val ${Math.round(v)}"/>`).join('')}</a:avLst>` : '<a:avLst/>';
   const geom = sh.path ? custGeomXml(sh.path) : `<a:prstGeom prst="${esc(prst === 'custom' ? 'rect' : prst)}">${avLst}</a:prstGeom>`;
   if (sh.rich && sh.text) {

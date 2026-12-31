@@ -1,17 +1,11 @@
 /* Sửa hình vẽ của Writer theo ngữ cảnh hình (31/12/2026): thêm/bỏ chữ trong hình, trong suốt, tô chuyển màu, màu và vị trí chữ. */
 import type { GradFill } from '../sheet/model';
 import type { Fill } from '../slide/dml';
-import { hx, parseColor, withAlpha } from '../../shell/color-alpha';
+import { parseColor, withAlpha } from '../../shell/color-alpha';
+import { gradToFill, transparency } from '../slide/shape-style';
+export { fillToGrad, gradPresets, gradToFill, mix, transparency } from '../slide/shape-style';
 import { spanBlocks, type WS } from './wshape';
 
-/** pha với trắng (k > 0) hoặc đen (k < 0) */
-export const mix = (c: string, k: number) => { const p = parseColor(c), t = k > 0 ? 255 : 0, q = Math.abs(k); return `#${hx(p.r + (t - p.r) * q)}${hx(p.g + (t - p.g) * q)}${hx(p.b + (t - p.b) * q)}`; };
-
-/** độ trong suốt của phần tô (0–100 %) */
-export function transparency(f?: Fill): number {
-  const c = f?.kind === 'solid' ? f.c : f?.kind === 'grad' ? f.stops[0]?.[1] : undefined;
-  return c ? Math.round((1 - parseColor(c).a) * 100) : 0;
-}
 export function setTransparency(ws: WS, pct: number) {
   const a = 1 - pct / 100, f = ws.fill;
   if (f?.kind === 'solid') ws.fill = { ...f, c: withAlpha(f.c, a) };
@@ -23,19 +17,7 @@ export function setFillColor(ws: WS, c: string) {
   ws.fill = c ? { kind: 'solid', c: withAlpha(c, 1 - t / 100) } : { kind: 'none' };
 }
 export const fillColorOf = (ws: WS): string => (ws.fill?.kind === 'solid' ? withAlpha(ws.fill.c, 1) : ws.fill?.kind === 'grad' ? withAlpha(ws.fill.stops[ws.fill.stops.length - 1][1], 1) : '');
-export const gradToFill = (g: GradFill): Fill => (g.box ? { kind: 'grad', stops: g.st, ang: 0, path: 'circle' } : { kind: 'grad', stops: g.st, ang: g.deg ?? 0 });
-export const fillToGrad = (f?: Fill): GradFill | undefined => (f?.kind !== 'grad' ? undefined : { st: f.stops.map(([p, c]) => [p, withAlpha(c, 1)]), ...(f.path ? { box: [0.5, 0.5, 0.5, 0.5] as [number, number, number, number] } : { deg: Math.round(f.ang) }) });
 export function setGrad(ws: WS, g: GradFill) { const t = transparency(ws.fill); ws.fill = gradToFill(g); if (t) setTransparency(ws, t); }
-/** các mẫu chuyển màu dựng từ màu tô đang có */
-export function gradPresets(base: string): [string, GradFill][] {
-  const c = base || '#4472C4', l = mix(c, 0.75), d = mix(c, -0.4);
-  return [
-    ['Nhạt ở trên, đậm ở dưới', { deg: 90, st: [[0, l], [1, c]] }], ['Đậm ở trên, nhạt ở dưới', { deg: 270, st: [[0, l], [1, c]] }],
-    ['Nhạt bên trái, đậm bên phải', { deg: 0, st: [[0, l], [1, c]] }], ['Chéo từ góc trên trái', { deg: 45, st: [[0, l], [1, c]] }],
-    ['Tối dần xuống dưới', { deg: 90, st: [[0, c], [1, d]] }], ['Sáng ở giữa', { box: [0.5, 0.5, 0.5, 0.5], st: [[0, l], [1, c]] }],
-  ];
-}
-
 export const isLineShape = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector') || !!ws.nf;
 export const txOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .wsh-tx');
 /** màu chữ mặc định trong hình: trắng trên nền đậm, đen trên nền nhạt hoặc không nền */
