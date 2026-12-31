@@ -19,7 +19,7 @@ export type HistSel = { r: number; a: Pos; f: Pos } | null;
 type Snap = { roots: string[][]; sel: HistSel; aux: readonly unknown[] };
 
 const LAYER = (n: Node) => n.nodeType === 1 && /\b(pg-gap|obj-layer|ln-layer)\b/.test((n as Element).className || '');
-const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on'];
+const TRANSIENT_CLS = ['tsel', 'focus', 'mf-pv', 'eq-on', 'po-drag'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
 
 /** Bản sao để dọn: đặt ở một tài liệu tách rời. Gỡ nút khỏi bản sao cùng tài liệu buộc trình duyệt dò lại mọi Range còn sống của trang đang mở
@@ -283,6 +283,12 @@ export class DocHistory {
     this.kind = kind;
     this.commit();
     if (this.cur) this.cur.sel = this.getSel() ?? this.cur.sel;
+  }
+  /** Chạy việc dàn trang: chỉ thêm bớt những thứ không thuộc nội dung (khoảng sang trang, khoảng đẩy, tách nút chữ) nên bản chụp của các khối vẫn đúng.
+   *  Không thì sau mỗi lệnh cả bảng trăm trang phải chụp lại lần nữa (0,2 giây) */
+  quiet<T>(f: () => T): T {
+    this.dirty(this.mo.takeRecords());
+    try { return f(); } finally { this.mo.takeRecords(); }
   }
   /** Nhận trạng thái hiện tại làm mốc mà không thêm bước (sau khi hoàn tác xong và tài liệu tự cập nhật trường, mục lục) */
   adopt() {

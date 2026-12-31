@@ -1086,7 +1086,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const now = curCell?.s?.rot ?? 0, set = (d: number) => () => { styleSel((s) => { const { rot: _r, ...n } = s; return d && d !== now ? { ...n, rot: d } : n; }); if (autoFit) setTimeout(refitSel, 0); };
     return [
       ...([[45, 'Xoay chéo lên'], [-45, 'Xoay chéo xuống'], [255, 'Chữ xếp dọc'], [90, 'Xoay chữ lên'], [-90, 'Xoay chữ xuống']] as const).map(([d, label]) => ({ label, icon: rotIcon(d), checked: now === d, onClick: set(d) })),
-      { sep: true }, { label: 'Chữ nằm ngang', icon: rotIcon(0), disabled: !now, onClick: set(0) }, { label: 'Định dạng căn chỉnh ô…', icon: MI.format, onClick: () => openFormat('align') },
+      { sep: true }, { label: 'Chữ nằm ngang', icon: rotIcon(0), disabled: !now, onClick: set(0) }, { label: 'Định dạng căn chỉnh ô…', icon: MI.formatCells, onClick: () => openFormat('align') },
     ];
   };
   /** căn giữa thì không còn thụt lề (Excel) */

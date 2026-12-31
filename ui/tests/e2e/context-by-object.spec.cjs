@@ -37,6 +37,6 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Sheet: ô không có liên kết, ghi chú thì không hiện lệnh gỡ; ảnh, biểu đồ có menu riêng');
   await page.goto('about:blank'); await page.goto(baseURL + '#sheet'); await page.waitForSelector('td[data-a="B2"]');
   chk('ô trống', await items(page.locator('td[data-a="B2"]')), ['Cắt', 'Dán', 'Định dạng ô', 'Liên kết…'], /^(Mở liên kết|Bỏ liên kết|Xóa ghi chú|Xóa nhận xét|Bảng$|Sparkline)/);
-  chk('tiêu đề cột', await items(page.locator('.cells thead th, .cells th').nth(3)), ['Chèn cột', 'Độ rộng cột'], /^(Lọc|Liên kết|Nhận xét|Chiều cao)/);
+  chk('tiêu đề cột', await items(page.locator('.cells thead th, .cells th').nth(3)), ['Chèn cột', 'Độ rộng cột'], /^(Lọc|Liên kết|Nhận xét)/ /* Chiều cao hàng… có trong bản giao diện đã duyệt 31/12 (S86) */);
   expect.equal(bad.join('\n'), '');
 };

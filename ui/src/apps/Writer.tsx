@@ -69,7 +69,7 @@ import { writeDocx } from './writer/docx-write';
 import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, initObj, type ObjCtx } from './writer/obj-borders';
-import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss, splitThinBorders,
+import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss, splitThinBorders, preClear,
   brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
@@ -160,6 +160,7 @@ import { isolate, markAt, markBox, markOf, sameLevel, setLiKind, setLiSuff, setM
 import { markMenu, type MarkKindChange, type MarkScope } from './writer/mark-menu';
 import { SEL_EACH, selLayer } from './writer/sel-band';
 import { gridLayer } from './writer/grid-lines';
+import { unfold } from './writer/table-fold';
 import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
@@ -1416,6 +1417,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayDeps = [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos];
   /** soft: lượt kiểm lại sau khi mở tệp – nội dung, khổ trang, mép đầu/chân trang vẫn như lần chia vừa xong thì thôi */
   const relayout = useCallback((soft?: boolean) => {
+    unfold(); // bảng dài vừa kéo xong đang gấp phần ngoài màn hình (writer/table-fold.ts)
     const flow = flowRef.current, ed = bodyRef.current, began = performance.now();
     if (!flow || !ed) return;
     if (stylesShown.current !== stylesNow.current) { hiddenLayout.current = true; return; } // luật kiểu chưa có hiệu lực: chia trang ngay sau khi có
@@ -1454,6 +1456,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     // dời/giãn theo section vừa đặt lại cho nhiều khối (đổi khổ trang, mở tệp) → chia lại toàn bộ; chỉ vài khối (khối vừa dán, vừa
     // Hoàn tác dựng lại – đã nằm trong dải bị sửa vì MutationObserver ghi nhận) → chia trang từng phần như thường
     const dirty = colsChanged > 40 ? null : dirty0;
+    const quiet = <T,>(f: () => T): T => (histRef.current ? histRef.current.quiet(f) : f());
+    if (!clean) quiet(() => preClear(ed, dirty?.from ?? null, dirty?.to ?? null));
     const es = hfEdges();
     // Mép đầu/chân trang đo trên các trang ĐANG VẼ (theo lần chia trang trước). Thêm/bớt một trang thì các trang phía sau dời số thứ tự:
     // trang k nay có thể thuộc section khác (trang ngang xen trang dọc, chân trang cách mép khác nhau) → lấy mép theo SECTION của trang:
@@ -1522,16 +1526,16 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       mirror: setup.multi === 'mirror' || setup.multi === 'book', secRestart: (k: number) => { const d = secsRef.current?.[k]; return d?.pn.restart ? d.pn.start : null; } };
     const frs = framesRef.current, fsel = frs.map((x) => x.sel).join(',');
     if (fsel) ed.dataset.frsel = fsel; else delete ed.dataset.frsel;
-    let n = paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to });
+    let n = quiet(() => paginate(flow, ed, { ...po, from: rg?.from, to: rg?.to }));
     // khung tính vị trí từ lề, mép trang: đặt theo trang vừa chia rồi chia lại vì chữ chạy quanh đổi theo
     if (fsel || ed.querySelector('[data-fry]')) for (let k = 0; k < 3; k++) {
       const G0 = pageGeo(po, lastSecStarts(ed)), z0 = (ed.getBoundingClientRect().top - flow.getBoundingClientRect().top) / (zoomRef.current / 100);
       if (!placeFrames(ed, frs, { zoom: zoomRef.current / 100, at: (y) => G0.at(y + z0), pg: (i) => { const s = mix ? sp[Math.min(G0.sec(i), sp.length - 1)] : null; return { top: G0.top(i) - z0, h: G0.h(i), t: topAt(i, G0.sec(i)), b: bottomAt(i, G0.sec(i)), ml: s ? s.ml : ml, mr: s ? s.mr : mr }; } })) break;
-      n = paginate(flow, ed, po);
+      n = quiet(() => paginate(flow, ed, po));
     }
     // mục lục dài ra/ngắn lại làm đề mục sang trang khác → tính lại số trang tới khi mục lục không đổi nữa (Tập 6: số trang từng thừa 1)
     // (lượt trên đã chia xong cả tài liệu nên chỉ cần chia lại từ mục lục đầu tới mục lục/danh mục cuối, phía sau dời theo)
-    for (let k = 0; k < 3 && fillTocRef.current(); k++) { const tocs = ed.querySelectorAll<HTMLElement>(':scope > .toc'); n = paginate(flow, ed, { ...po, from: tocs[0] ?? null, to: tocs[tocs.length - 1] ?? null }); }
+    for (let k = 0; k < 3 && fillTocRef.current(); k++) { const tocs = ed.querySelectorAll<HTMLElement>(':scope > .toc'); n = quiet(() => paginate(flow, ed, { ...po, from: tocs[0] ?? null, to: tocs[tocs.length - 1] ?? null })); }
     setPagesN(n);
     // Tự kiểm: chữ dài hơn hẳn số trang vừa chia (đo hụt khi cửa sổ đang ẩn/đang vẽ dở – góp ý 18/12 trên Mac: nền trang mất,
     // chữ tràn ra ngoài trang) → chia lại toàn bộ ở khung hình sau, tối đa 3 lần liên tiếp.
@@ -7709,7 +7713,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       shift: e.shiftKey,
       onMove: (d) => {
         const k = i === 0 ? 0 : i - 1;
-        setRulDrag({ x: colEdges(t, el.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
+        setRulDrag({ x: d.xs?.[i] ?? colEdges(t, el.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
         const nt = rulerTable(el); if (nt) setRulT(nt);
         const nr = rulerOf(el); if (nr) setRul(nr);
       },

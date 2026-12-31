@@ -411,6 +411,26 @@ export function clearPagination(ed: HTMLElement) {
   }
 }
 
+/** gỡ khoảng chia trang nằm bên trong khối b; trả về có gỡ gì không */
+function clearInside(b: HTMLElement): boolean {
+  let mut = false;
+  b.querySelectorAll<HTMLElement>('[data-push]').forEach((x) => { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; mut = true; });
+  b.querySelectorAll<HTMLElement>('[data-tbq]').forEach((x) => { untbq(x); mut = true; });
+  b.querySelectorAll<HTMLElement>('[data-pgva]').forEach((x) => { delete x.dataset.pgva; mut = true; });
+  if (b.dataset.mirw !== undefined || b.querySelector('[data-mirw]')) { clearMirror(b); mut = true; } // bề rộng nới cho lề đối xứng: đo lại ở bề rộng thật
+  const gaps = b.querySelectorAll<HTMLElement>('.pg-gap');
+  if (gaps.length) { mut = true; const parents = new Set<Node>(); gaps.forEach((g) => { if (g.parentNode && !g.classList.contains('pg-gap-tr')) parents.add(g.parentNode); g.remove(); }); parents.forEach((p) => p.normalize()); }
+  return mut;
+}
+/** Phần sắp chia lại (khối cấp cao chứa from … to, hoặc cả tài liệu) gỡ khoảng chia trang cũ NGAY, trước lần đo đầu tiên: mỗi lần đo sau khi gỡ là một lần
+ *  trình duyệt dàn lại cả tài liệu (0,2–0,5 giây với bảng hơn trăm trang), gỡ trước thì đỡ được một, hai lần. */
+export function preClear(ed: HTMLElement, from: HTMLElement | null, to: HTMLElement | null) {
+  const top = (n: HTMLElement | null) => { let e = n && n !== ed && ed.contains(n) ? n : null; while (e && e.parentElement !== ed) e = e.parentElement; return e; };
+  const a = top(from), b = top(to), sel = saveSel(ed);
+  if (!a || !b) clearPagination(ed); else for (let e: Element | null = a; e; e = e.nextElementSibling) { clearInside(e as HTMLElement); if (e === b) break; }
+  restoreSel(ed, sel);
+}
+
 /** Section khác bề rộng (trang ngang xen trang dọc – W29): các khối cấp cao của section s dời ngang sx và giãn thêm sw (px) để
  *  dàn theo vùng chữ của trang mình (tw = bề rộng vùng chữ section đó). Dùng lề !important qua biến CSS (.ed > [data-sx]) –
  *  lề thụt của đoạn (style margin-left/right) giữ nguyên trong thuộc tính style: lưu, hộp Đoạn văn, thước đọc đúng.
@@ -1517,11 +1537,13 @@ function exactWord(q: JWord, z: number): number {
 }
 /** Phần chênh giữa bề rộng vùng chữ của ô theo Word (bề rộng cột trong tệp trừ lề ô) và bề rộng trình duyệt chia được – viền gộp và làm tròn
     cột làm ô hẹp hơn 0,2–1,6 px. Chỉ dùng để XÉT giữ hay đưa chữ xuống; chữ vẫn xếp trong ô đang vẽ */
-function cellSlack(el: HTMLElement, z: number, memo: Map<Element, number>): number {
+type SlackMemo = Map<Element, number> & { cols?: Map<Element, number[]> };
+function cellSlack(el: HTMLElement, z: number, memo: SlackMemo): number {
   const td = el.closest<HTMLTableCellElement>('td, th'); if (!td) return 0;
   const had = memo.get(td); if (had !== undefined) return had;
   let out = 0;
-  const tb = td.closest('table')!, cols = Array.from(tb.querySelectorAll<HTMLElement>(':scope > colgroup > col'), (c) => (/pt$/.test(c.style.width) ? parseFloat(c.style.width) / 0.75 : NaN));
+  const tb = td.closest('table')!; let cols = memo.cols?.get(tb); // cột của bảng: đọc một lần cho cả bảng (bảng trăm trang có hàng nghìn ô)
+  if (!cols) { cols = Array.from(tb.querySelectorAll<HTMLElement>(':scope > colgroup > col'), (c) => (/pt$/.test(c.style.width) ? parseFloat(c.style.width) / 0.75 : NaN)); (memo.cols ??= new Map()).set(tb, cols); }
   const cm = tb.dataset.cm?.split(',').map(Number), cs = getComputedStyle(td), inl = td.style.padding && /pt/.test(td.style.padding);
   if (cols.length && !cols.some(isNaN) && cm?.length === 4) {
     // viền gộp: getComputedStyle báo 0 px ở cạnh do ô bên cạnh vẽ, nên lấy bề rộng thật từ chính đoạn nằm ngay trong ô
@@ -1531,7 +1553,7 @@ function cellSlack(el: HTMLElement, z: number, memo: Map<Element, number>): numb
     let col: number | null = null;
     // các cột hơn kém nhau dưới 0,3 px (làm tròn trong tệp): chọn theo bề rộng ghi ở chính ô, không theo số đo trên màn hình (BC KTKT trang 26)
     const own = /pt$/.test(td.style.width) ? parseFloat(td.style.width) / 0.75 : NaN, far = (w: number) => { const d = Math.abs(w - bw); return d < 0.3 && !isNaN(own) ? Math.min(0.3, Math.abs(w - own)) : d; };
-    for (let i = 0; i + td.colSpan <= cols.length; i++) { const w = cols.slice(i, i + td.colSpan).reduce((a, b) => a + b, 0); if (col === null || far(w) < far(col)) col = w; }
+    for (let i = 0; i + td.colSpan <= cols.length; i++) { const w = cols!.slice(i, i + td.colSpan).reduce((a, b) => a + b, 0); if (col === null || far(w) < far(col)) col = w; }
     // lề ô bằng 0 mà có viền: Word chừa nửa bề dày viền mỗi bên cho chữ khỏi đè lên viền
     const pad = (own: string, tw: number, bd: string) => Math.max(inl ? parseFloat(own) || 0 : tw / 15, (parseFloat(bd) || 0) / 2);
     const pads = pad(cs.paddingLeft, cm[3], cs.borderLeftWidth) + pad(cs.paddingRight, cm[1], cs.borderRightWidth);
@@ -2061,13 +2083,7 @@ function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: 
   /** gỡ khoảng chia trang bên trong khối (khoảng trong đoạn, hàng trống của bảng, đoạn con bị đẩy) */
   const clearInner = (b: HTMLElement) => {
     if (inner.has(b)) return; inner.add(b);
-    b.querySelectorAll<HTMLElement>('[data-push]').forEach((x) => { x.style.marginTop = x.dataset.omt ?? ''; delete x.dataset.push; delete x.dataset.omt; mut = true; });
-    b.querySelectorAll<HTMLElement>('[data-tbq]').forEach((x) => { untbq(x); mut = true; });
-    b.querySelectorAll<HTMLElement>('[data-pgva]').forEach((x) => { delete x.dataset.pgva; mut = true; });
-    if (b.dataset.mirw !== undefined || b.querySelector('[data-mirw]')) { clearMirror(b); mut = true; } // bề rộng nới cho lề đối xứng: đo lại ở bề rộng thật
-    const gaps = b.querySelectorAll<HTMLElement>('.pg-gap');
-    if (gaps.length) {
-      mut = true; const parents = new Set<Node>(); gaps.forEach((g) => { if (g.parentNode && !g.classList.contains('pg-gap-tr')) parents.add(g.parentNode); g.remove(); }); parents.forEach((p) => p.normalize()); }
+    if (clearInside(b)) mut = true;
   };
   /** khối b (chưa gỡ khoảng bên trong) theo kế hoạch mới bắt đầu trang pg – như bố cục cũ thì phần sau giữ nguyên, dời d trang */
   let conv: { i: number; d: number; dy: number } | null = null;

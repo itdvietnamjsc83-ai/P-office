@@ -16,7 +16,7 @@ const root = join(__dirname, '..', '..');
 const out = join(__dirname, '..', 'out', 'e2e'); mkdirSync(out, { recursive: true });
 
 async function startServer() {
-  const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'ignore', detached: true });
+  const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', ...(process.env.E2E_DIST ? ['--outDir', process.env.E2E_DIST] : [])], { cwd: root, stdio: 'ignore', detached: true });
   // npx mở vite ở tiến trình con: dừng cả nhóm, không để máy chủ cũ chiếm cổng và phục vụ bản dựng cũ cho lượt sau
   srv.kill = () => { try { process.kill(-srv.pid, 'SIGTERM'); } catch { /* đã dừng */ } };
   for (let i = 0; i < 60; i++) { try { const r = await fetch(baseURL); if (r.ok) return srv; } catch { /* chờ */ } await new Promise((r) => setTimeout(r, 300)); }
