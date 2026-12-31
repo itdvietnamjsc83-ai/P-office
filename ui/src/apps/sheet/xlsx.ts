@@ -527,7 +527,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     // chiều cao hàng mặc định: Excel ghi giá trị đã tính theo phông Normal (Calibri 11 → 15 pt); không ghi thì tính từ phông
     const defH = atn(fp, 'defaultRowHeight'); sd.defRowH = defH !== undefined ? pt2px(defH) : lineHeight(undefined, { name: sd.defFont?.name ?? 'Calibri', size: sd.defFont?.size ?? 11 });
     // cột
-    const colW: Record<number, number> = {}; const colGroups: Outline[] = []; let cg: Outline | null = null; const colFmt: ColFmt[] = [];
+    const colW: Record<number, number> = {}; const colLv = new Map<number, number>(), colCol = new Set<number>(); const colFmt: ColFmt[] = [];
     // Excel ghi độ rộng mặc định vào <col> không đặt tay (không customWidth): tệp không có defaultColWidth thì lấy từ đó
     if (sd.defColW === undefined) { const nc = colEls.find((c) => atn(c, 'width') !== undefined && !at(c, 'customWidth') && !at(c, 'hidden')); sd.defColW = nc ? w2px(atn(nc, 'width')!) : baseColPx(mdw, atn(fp, 'baseColWidth')); }
     colEls.forEach((c) => {
@@ -540,12 +540,15 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       if ((atn(c, 'max') ?? 1) >= 16384 && !hidden && !lvl && !(at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true')) { if (w !== undefined && sd.defColW === undefined) sd.defColW = w2px(w); return; }
       for (let k = min; k <= max; k++) {
         if (hidden) colW[k] = 0; else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
-        if (lvl > 0) { if (cg && cg.r1 === k - 1) cg.r1 = k; else { cg = { r0: k, r1: k, collapsed: hidden }; colGroups.push(cg); } }
+        if (lvl > 0) colLv.set(k, Math.min(7, lvl)); if (/^(1|true)$/.test(at(c, 'collapsed') ?? '')) colCol.add(k);
       }
     });
     if (Object.keys(colW).length) sd.colW = colW;
     if (colFmt.length) sd.colFmt = colFmt;
-    if (colGroups.length) sd.colGroups = colGroups;
+    if (colLv.size) {
+      const left = /^(0|false)$/.test(at(kid(kid(ws, 'sheetPr'), 'outlinePr'), 'summaryRight') ?? ''), all = (g: Outline) => { for (let c = g.r0; c <= g.r1; c++) if (colW[c] !== 0) return false; return true; };
+      sd.colGroups = fromLevels(colLv, (g) => all(g) && (colCol.has(summaryRow(g, left)) || colW[summaryRow(g, left)] !== 0)); if (left) sd.olLeft = true;
+    }
     // ô
     const rowH: Record<number, number> = {}; const autoRows: Record<number, 1> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
     const arrs: string[] = [], dts: [string, string, string][] = [];
@@ -1425,7 +1428,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const oa: Record<string, string> = {};
       const o0 = origWs ? kid(kid(origWs, 'sheetPr'), 'outlinePr') : null;
       if (o0) Array.from(o0.attributes).forEach((a) => { if (a.name !== 'xmlns') oa[a.name] = a.value; });
-      if (sd.olAbove) oa.summaryBelow = '0'; else delete oa.summaryBelow;
+      if (sd.olAbove) oa.summaryBelow = '0'; else delete oa.summaryBelow; if (sd.olLeft) oa.summaryRight = '0'; else delete oa.summaryRight;
       if (Object.keys(oa).length) prChildren.push(`<outlinePr${Object.entries(oa).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}/>`);
     }
     if (scaleOf(sd.setup).kind === 'fit') prChildren.push('<pageSetUpPr fitToPage="1"/>');
@@ -1450,21 +1453,22 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     parts.sheetViews = `<sheetViews><sheetView${si === (opts.active ?? 0) ? ' tabSelected="1"' : ''}${viewAttrs(sd.view)}${tlc} workbookViewId="0">${pane}</sheetView></sheetViews>`;
     const mdw = mdwOf(sd), defW = px2fw(sd.defColW ?? 96, mdw), defH = px2pt(sd.defRowH ?? 24);
-    parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ' outlineLevelCol="1"' : ''}/>`;
+    parts.sheetFormatPr = `<sheetFormatPr defaultColWidth="${defW}" defaultRowHeight="${defH}" customHeight="1"${sd.groups?.length ? ` outlineLevelRow="${Math.min(7, maxLevel(sd.groups))}"` : ''}${sd.colGroups?.length ? ` outlineLevelCol="${Math.min(7, maxLevel(sd.colGroups))}"` : ''}/>`;
     // --- cols
     const colLines: string[] = [];
     const colKeys = new Set<number>(Object.keys(sd.colW ?? {}).map(Number)); sd.colGroups?.forEach((g) => { for (let c = g.r0; c <= g.r1; c++) colKeys.add(c); });
+    const colLv = toLevels(sd.colGroups), colSum = new Set((sd.colGroups ?? []).filter((g) => g.collapsed).map((g) => summaryRow(g, sd.olLeft)).filter((c) => c >= 0)); colSum.forEach((c) => colKeys.add(c));
     // chia thành các đoạn cột liền nhau cùng thuộc tính (Excel ghi một <col min max> cho cả đoạn; định dạng mặc định của cột có thể dài tới cột cuối)
     const cuts = new Set<number>(); colKeys.forEach((c) => { cuts.add(c); cuts.add(c + 1); }); sd.colFmt?.forEach((f) => { cuts.add(f.c0); cuts.add(f.c1 + 1); });
     const cl = Array.from(cuts).sort((a, b) => a - b); let lastSeg: { c1: number; attrs: string } | null = null; const segs: { c0: number; c1: number; attrs: string }[] = [];
     for (let i = 0; i + 1 < cl.length; i++) {
       const c = cl[i], cEnd = cl[i + 1] - 1; const attrs: string[] = [];
-      const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = sd.colGroups?.some((g) => c >= g.r0 && c <= g.r1) ? 1 : 0;
+      const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = colLv.get(c) ?? 0;
       const cs = colStyleOf(sd, c); const sx = cs ? styles.xfFor(cs) : 0;
       if (!keyed && !sx) { lastSeg = null; continue; }
-      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
+      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed && (w !== undefined || lvl)) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
       if (sx) attrs.push(`style="${sx}"`);
-      if (lvl) attrs.push(`outlineLevel="${lvl}"`);
+      if (lvl) attrs.push(`outlineLevel="${lvl}"`); if (colSum.has(c)) attrs.push('collapsed="1"');
       const as = attrs.join(' ');
       if (lastSeg && lastSeg.c1 === c - 1 && lastSeg.attrs === as) lastSeg.c1 = cEnd; else { lastSeg = { c0: c, c1: cEnd, attrs: as } as { c0: number; c1: number; attrs: string }; segs.push(lastSeg as { c0: number; c1: number; attrs: string }); }
     }

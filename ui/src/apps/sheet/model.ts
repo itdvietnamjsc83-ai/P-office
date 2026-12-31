@@ -158,7 +158,7 @@ export type SheetData = {
   theme?: string[];
   groups?: Outline[]; colGroups?: Outline[]; valid?: Valid[]; charts?: SChart[];
   /** phân cấp hàng: hàng tổng nằm TRÊN nhóm chi tiết (Excel outlinePr summaryBelow="0"); mặc định ở dưới */
-  olAbove?: boolean;
+  olAbove?: boolean; /** cột tổng nằm bên trái các cột chi tiết */ olLeft?: boolean;
   /** Cho phép sửa vùng (Xem lại › Bảo vệ) */
   editRanges?: EditRange[];
   /** PivotTable đặt trên trang này (sheet/pivot.ts) và Slicer (khung lọc nổi) */

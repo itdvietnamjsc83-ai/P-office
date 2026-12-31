@@ -103,11 +103,11 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Shift+Alt+→ nhóm hàng 2–3, nhóm lồng 2–2 (3 mức), Shift+Alt+← bỏ một mức; Bỏ nhóm › Xóa phân cấp');
   await go('A2:A3');
-  await page.keyboard.press('Shift+Alt+ArrowRight');
+  await page.keyboard.press('Shift+Alt+ArrowRight'); await page.keyboard.press('Enter'); await page.waitForTimeout(80); // chọn vùng ô thì hỏi theo hàng hay cột
   expect.equal(await lvlBtns(), 2);
-  await go('A2'); await page.keyboard.press('Shift+Alt+ArrowRight');
+  await go('A2'); await page.keyboard.press('Shift+Alt+ArrowRight'); await page.keyboard.press('Enter'); await page.waitForTimeout(80); // chọn vùng ô thì hỏi theo hàng hay cột
   expect.equal(await lvlBtns(), 3);
-  await page.keyboard.press('Shift+Alt+ArrowLeft');
+  await page.keyboard.press('Shift+Alt+ArrowLeft'); await page.keyboard.press('Enter'); await page.waitForTimeout(80);
   expect.equal(await lvlBtns(), 2);
   await page.click('.ribbon .rb-split:has(.rb-label:text-is("Bỏ nhóm")) .rb-caret');
   await page.click('.pop-menu button:has-text("Xóa phân cấp")');

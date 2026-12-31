@@ -1608,8 +1608,9 @@ html:is([data-ff='phone'], [data-ff='tablet']) .split-wrap { --sp-bar: 10px; }
 html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.h::after { inset: -10px 0; } html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.v::after { inset: 0 -10px; } html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.x::after { inset: -12px; }
 .cells td .cb { display: inline-block; font-size: 15px; line-height: 1; cursor: pointer; color: #64748b; }
 .cells td .cb.on { color: var(--acc-tx, var(--acc)); }
-.ol-btn.col { left: auto; right: 14px; top: 2px; transform: none; }
-.ol-bar.col { left: 2px; right: 2px; top: 2px; bottom: auto; border-left: 0; border-top: 2px solid #94a3b8; }
+.ol-btn.col { left: 50%; transform: translateX(-50%); z-index: 1; }
+.ol-bar.col { left: 0; right: 0; bottom: auto; border-left: 0; border-top: 2px solid #94a3b8; }
+.ol-bar.col.end { left: 5px; } .ol-bar.col.end.r { left: 0; right: 5px; } .ol-bar.col.end::before { left: 0; top: -2px; width: 0; height: 6px; border-top: 0; border-left: 2px solid #94a3b8; } .ol-bar.col.end.r::before { left: auto; right: 0; }
 .sort-levels { display: flex; flex-direction: column; gap: 8px; }
 .sort-row { display: grid; grid-template-columns: 90px 1fr 170px 28px; gap: 8px; align-items: center; }
 .qat .autosave { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11.5px; padding: 0 8px 0 4px; color: rgba(255, 255, 255, 0.85); }

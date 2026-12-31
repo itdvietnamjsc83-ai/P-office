@@ -1,7 +1,7 @@
 /* Phân cấp (Outline) nhiều mức như Excel: mỗi hàng có một mức (0–7), nhóm = dải hàng liền nhau cùng mức ≥ L.
  * Mô hình lưu là danh sách nhóm lồng nhau Outline[] (nhóm ngoài đứng trước nhóm trong khi trùng dải);
  * mức của nhóm = 1 + số nhóm chứa nó. Nút thu gọn nằm ở hàng tổng ngay dưới nhóm (hoặc ngay trên khi above). */
-import type { Outline } from './model';
+import type { Outline, SheetData } from './model';
 
 export const MAX_OL = 7;
 
@@ -80,3 +80,13 @@ export function showLevel(groups: Outline[] | undefined, n: number): Outline[] {
 
 /** Hàng tổng (nơi đặt nút +/−) của nhóm */
 export const summaryRow = (g: Outline, above?: boolean) => (above ? g.r0 - 1 : g.r1 + 1);
+
+/* ---------- phân cấp cột: thu gọn = độ rộng 0, độ rộng cũ nhớ trong nhóm (saved, -1 = độ rộng mặc định) ---------- */
+/** Đặt lại danh sách nhóm cột: cột vừa bị thu gọn thì nhớ độ rộng rồi ẩn, cột hết bị thu gọn thì trả độ rộng cũ */
+export function setColGroups(s: SheetData, groups: Outline[]) {
+  const was = collapsedRows(s.colGroups), now = collapsedRows(groups), mem: Record<number, number> = Object.assign({}, ...(s.colGroups ?? []).map((g) => g.saved ?? {})), w = { ...(s.colW ?? {}) };
+  was.forEach((c) => { if (now.has(c)) return; const v = mem[c]; if (v === undefined || v <= 0) delete w[c]; else w[c] = v; delete mem[c]; });
+  now.forEach((c) => { if (!was.has(c)) mem[c] = w[c] ?? -1; w[c] = 0; });
+  s.colGroups = groups.map(({ saved: _s, ...g }) => { const own: Record<number, number> = {}; let n = 0; if (g.collapsed) for (let c = g.r0; c <= g.r1; c++) if (mem[c] !== undefined) { own[c] = mem[c]; n++; } return n ? { ...g, saved: own } : g; });
+  if (!s.colGroups.length) delete s.colGroups; if (Object.keys(w).length) s.colW = w; else delete s.colW;
+}
