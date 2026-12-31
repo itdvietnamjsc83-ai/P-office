@@ -424,7 +424,7 @@ function NumIn(p: { value: number | null; onChange: (v: number | null) => void }
   }} />;
 }
 
-export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string[]; onClose: () => void; onDone: (s: ChartSpec) => void }) {
+export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; /** PivotChart: số liệu lấy từ PivotTable, không sửa ở đây */ pivot?: boolean; theme: string[]; onClose: () => void; onDone: (s: ChartSpec) => void }) {
   const editing = p.edit ?? !!p.init;
   const [s, setS] = useState<ChartSpec>(() => JSON.parse(JSON.stringify(p.init ?? DEFAULT_CHART)));
   const up = (f: (x: ChartSpec) => void) => setS((o) => { const n: ChartSpec = JSON.parse(JSON.stringify(o)); f(n); return n; });
@@ -435,7 +435,7 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
       footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={() => p.onDone(s)}>{editing ? 'Cập nhật' : 'Chèn'}</button></>}>
       <div className="ch-dlg">
         <div className="ch-types">
-          {CHART_TYPES.map((t) => (
+          {CHART_TYPES.filter((t) => !p.pivot || t.id !== 'scatter').map((t) => (
             <button key={t.id} className={s.type === t.id ? 'on' : ''} onClick={() => up((x) => { x.type = t.id; })}><t.icon size={18} /> {t.label}</button>
           ))}
         </div>
@@ -452,7 +452,7 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
             <label className="check"><input type="checkbox" checked={s.grid} onChange={(e) => up((x) => { x.grid = e.target.checked; })} /> Đường lưới</label>
           </div>
         </div>
-        <div className="ch-data">
+        {p.pivot ? <p className="muted small">Số liệu của biểu đồ lấy từ PivotTable. Đổi trường trong ngăn Trường PivotTable, lọc bằng nút trường trên biểu đồ.</p> : <div className="ch-data">
           <div className="ch-data-h"><b>Dữ liệu</b>{s.type === 'pie' && s.series.length > 1 && <span className="muted small"> · biểu đồ tròn vẽ chuỗi đầu tiên, các chuỗi khác vẫn được giữ</span>}
             <span className="sp" />
             <button className="btn" onClick={() => up((x) => { x.cats.push('Mục ' + (x.cats.length + 1)); x.series.forEach((r) => r.values.push(0)); })}><Plus size={13} /> Hàng</button>
@@ -474,7 +474,7 @@ export function ChartDialog(p: { init?: ChartSpec; edit?: boolean; theme: string
             </table>
           </div>
           <p className="muted small">Để trống một ô nếu không có số liệu. Bấm đúp vào biểu đồ để sửa lại.</p>
-        </div>
+        </div>}
       </div>
     </Dialog>
   );

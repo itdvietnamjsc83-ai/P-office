@@ -27,7 +27,7 @@ export function chartColor(spec: ChartSpec, i: number, accent: string) {
 }
 
 /** XML phần biểu đồ (chartN.xml). accent: màu nhấn chủ đề cho bảng màu 'theme'. */
-export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): string {
+export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs, /** PivotChart: [tệp.xlsx]Trang!PivotTable */ pivot?: string): string {
   const cats = spec.cats;
   const pie = spec.type === 'pie' || spec.type === 'donut';
   const lineLike = spec.type === 'line' || spec.type === 'scatter';
@@ -68,7 +68,7 @@ export function chartXml(spec: ChartSpec, accent: string, refs?: ChartRefs): str
     : `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${barT ? 'l' : 'b'}"/>${axTitle(xT, barT)}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` + valAx('222222222', '111111111', spec.type === 'bar' ? 'b' : 'l', 'between');
   const title = spec.title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="1400" b="1"/><a:t>${escT(spec.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>';
   const legend = spec.legend === 'none' ? '' : `<c:legend><c:legendPos val="${spec.legend === 'right' ? 'r' : spec.legend === 'top' ? 't' : 'b'}"/><c:overlay val="0"/></c:legend>`;
-  return `${XML}<c:chartSpace xmlns:c="${CHART_URI}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:lang val="vi-VN"/><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr></c:chartSpace>`;
+  return `${XML}<c:chartSpace xmlns:c="${CHART_URI}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:lang val="vi-VN"/><c:roundedCorners val="0"/>${pivot ? `<c:pivotSource><c:name>${escT(pivot)}</c:name><c:fmtId val="0"/></c:pivotSource>` : ''}<c:chart>${title}<c:plotArea><c:layout/>${plot}${axes}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr></c:chartSpace>`;
 }
 
 /** Đọc chartN.xml → ChartSpec (loại, tiêu đề, nhóm, chuỗi, chú giải, nhãn, lưới) và công thức vùng nguồn nếu có. */

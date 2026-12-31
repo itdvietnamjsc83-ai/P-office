@@ -133,7 +133,7 @@ export async function rasterInk(strokes: Stroke[]): Promise<{ png: Uint8Array; x
 export interface DrawingWrite { path: string; xml: string; rels: Rel[]; media: { path: string; data: Uint8Array }[]; charts: { path: string; xml: string }[]; /** phần biểu đồ gốc giữ nguyên nhưng vùng nguồn đã dời: tham chiếu cũ → mới */ reref: { path: string; map: Map<string, string> }[]; removeParts: string[] }
 
 /** Dựng XML phần vẽ từ ảnh/đối tượng của trang. origRels: quan hệ gốc của phần vẽ (giữ cho ảnh đã có và đối tượng raw). */
-export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string, nextChart: () => string = () => 'xl/charts/chart1.xml', slicers: SlOut[] = []): Promise<DrawingWrite | null> {
+export async function buildDrawing(sd: SheetData, drawingPath: string, origRels: Rel[], nextMedia: (ext: string) => string, nextChart: () => string = () => 'xl/charts/chart1.xml', slicers: SlOut[] = [], pivotOf?: (c: SChart) => { source: string; refs?: ChartRefs } | null): Promise<DrawingWrite | null> {
   const g = geomOf(sd);
   const rels: Rel[] = origRels.slice();
   const media: DrawingWrite['media'] = [];
@@ -178,7 +178,8 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   for (const ch of sd.charts ?? []) {
     const pos = { x: ch.x - 40, y: ch.y - 24, w: ch.spec.w, h: ch.spec.h };
     const o = ch.orig ? JSON.parse(ch.orig) as { w: number; h: number } : ch.spec; // chỉ đổi kích thước thì vẫn giữ phần biểu đồ gốc, kích thước nằm ở neo
-    const keep = ch.raw && ch.rid && ch.orig === JSON.stringify({ ...ch.spec, w: o.w, h: o.h }) && origRels.some((r) => r.id === ch.rid);
+    const pv = ch.pivot ? pivotOf?.(ch) : null;
+    const keep = !pv && ch.raw && ch.rid && ch.orig === JSON.stringify({ ...ch.spec, w: o.w, h: o.h }) && origRels.some((r) => r.id === ch.rid);
     if (keep) {
       const map = refMap(ch.refs0, ch.refs); if (map.size && ch.part) reref.push({ path: ch.part, map });
       parts.push(rawProps(rawWithAnchor(ch.raw!, pos), { hidden: ch.hidden, name: ch.name })); continue;
@@ -186,7 +187,7 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
     if (ch.rid && ch.part) { const k = rels.findIndex((r) => r.id === ch.rid); if (k >= 0) rels.splice(k, 1); removeParts.push(ch.part); }
     const path = nextChart();
     const rid = nextRel(); rels.push({ id: rid, type: CHART_REL, target: '../charts/' + path.slice(path.lastIndexOf('/') + 1) });
-    charts.push({ path, xml: chartXml(ch.spec, '#3C81B5', ch.refs) });
+    charts.push({ path, xml: pv ? chartXml(ch.spec, '#3C81B5', pv.refs?.ser.length === ch.spec.series.length ? pv.refs : undefined, pv.source) : chartXml(ch.spec, '#3C81B5', ch.refs) });
     parts.push(`<xdr:twoCellAnchor${editAs(ch.place ?? 'two')}>${anchorXml(pos)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${++id}" name="${esc(ch.name || ch.spec.title || 'Biểu đồ ' + id)}"${ch.hidden ? ' hidden="1"' : ''}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" xmlns:r="${R}" r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`);
   }
   for (const s of slicers) parts.push(`<xdr:twoCellAnchor editAs="oneCell">${anchorXml(s.q)}${slicerFrame(++id, s)}<xdr:clientData/></xdr:twoCellAnchor>`);

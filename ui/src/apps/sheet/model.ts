@@ -92,7 +92,7 @@ export type Valid = Rect & {
 /** Biểu đồ trên lưới (x, y px kể cả tiêu đề 40×24). refs: công thức vùng nguồn; raw/orig/rid/part: anchor XML, bản chụp spec và phần biểu đồ gốc trong XLSX (giữ nguyên khi chưa sửa) */
 /** đi theo ô: 'two' dời và co giãn, 'one' chỉ dời, 'abs' đứng yên (biểu đồ mặc định 'two', ảnh mặc định 'one') */
 export type Place = 'one' | 'two' | 'abs';
-export type SChart = { place?: Place; spec: ChartSpec; x: number; y: number; refs?: ChartRefs; /** vùng nguồn lúc mở tệp, để biết phần biểu đồ gốc cần đổi tham chiếu nào khi lưu */ refs0?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string; /** tên trong Ngăn Chọn */ name?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
+export type SChart = { place?: Place; spec: ChartSpec; x: number; y: number; refs?: ChartRefs; /** vùng nguồn lúc mở tệp, để biết phần biểu đồ gốc cần đổi tham chiếu nào khi lưu */ refs0?: ChartRefs; raw?: string; orig?: string; rid?: string; part?: string; /** tên trong Ngăn Chọn */ name?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean; /** PivotChart: tên PivotTable cấp số liệu */ pivot?: string; /** PivotChart: ẩn các nút trường */ noBtn?: boolean };
 /** Ảnh hoặc đối tượng vẽ nổi trên lưới (px theo lưới 100%). raw: XML anchor gốc của đối tượng P.Office chưa hiểu (biểu đồ Excel, hình vẽ…) */
 export type Pic = { place?: Place; id: string; x: number; y: number; w: number; h: number; src?: string; name?: string; rid?: string; raw?: string; label?: string; /** ẩn (Ngăn Chọn) – vẫn lưu vào tệp, không in */ hidden?: boolean };
 /** Nét vẽ tay (tab Vẽ) – tọa độ px theo lưới 100% */

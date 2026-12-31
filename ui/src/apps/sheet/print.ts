@@ -6,7 +6,7 @@
    Dùng chung cho bản xem trước (Tệp › In) và tài liệu in/PDF.
    ===================================================================== */
 import { addr, colName, display, getValue, parseAddr, XL_COLS, XL_ROWS, type Book } from '../formula';
-import { chartSvg } from '../writer/chart';
+import { sheetChartSvg } from './pivot-chart';
 import { cfAt, cfContext, cfCss, cssText, prepareCf, type CfCtx } from './cf';
 import { sheetTableCell, tablesOf, tsCssText } from './table-style';
 import { digitEm, fontOfSheet, indentPx, mdwOf, CW, PAPER_MM, RH, cellsExtent, scaleOf, type SheetData, type Style, type Cell, colStyleOf } from './model';
@@ -194,7 +194,7 @@ function cfOf(book: Book, si: number, sd: SheetData) {
   CF_CACHE.set(sd, v);
   return v;
 }
-export interface PageHtmlOpts { book: Book; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean; /** mức thu nhỏ của màn hình đang xem trang (dạng xem Bố cục trang) */ zx?: number }
+export interface PageHtmlOpts { book: Book; /** mọi trang tính của sổ (PivotChart lấy số liệu của báo cáo ở trang khác) */ sheets?: SheetData[]; si: number; sd: SheetData; pg: SheetPage; pageNo: number; pages: number; file?: string; hidden?: Set<number>; /** thứ tự trang trong trang tính (1 = trang đầu) */ nth?: number; /** không vẽ đầu/chân trang (dạng xem Bố cục trang tự vẽ phần sửa được) */ noHf?: boolean; /** mức thu nhỏ của màn hình đang xem trang (dạng xem Bố cục trang) */ zx?: number }
 /** HTML một trang in (đặt trong .po-page có kích thước pw×ph mm) */
 export function pageHtml(o: PageHtmlOpts): string {
   const { book, si, sd, pg } = o;
@@ -321,7 +321,7 @@ export function pageHtml(o: PageHtmlOpts): string {
       const a = addr(r, c);
       try { if (text) return display(book, i, a, undefined).text; const v = getValue(book, i, a); return typeof v === 'number' ? String(v) : ''; } catch { return ''; }
     }) : ch.spec);
-    sd.charts?.forEach((ch) => !ch.hidden && place((ch.x - HEAD_W) * kw, ch.y - HEAD_H, ch.spec.w * kw, ch.spec.h, chartSvg({ ...live(ch), w: ch.spec.w * kw })));
+    sd.charts?.forEach((ch) => !ch.hidden && place((ch.x - HEAD_W) * kw, ch.y - HEAD_H, ch.spec.w * kw, ch.spec.h, sheetChartSvg(o.sheets ?? [sd], ch, { ...live(ch), w: ch.spec.w * kw })));
     sd.pics?.forEach((p) => { if (p.src && !p.hidden) place(p.x * kw, p.y, p.w, p.h, `<img src="${p.src}" alt="${escH(p.name ?? '')}" style="width:100%;height:100%;object-fit:fill">`); });
   }
   const hfV = { page: o.pageNo, pages: o.pages, tab: sd.name, file: o.file, scale: st.hfScale !== false ? lay.scale : 1 };
@@ -366,7 +366,7 @@ export function sheetPrintPages(book: Book, sheets: SheetData[], indexes: number
   const pages = all.map((x) => {
     const fp = sheets[x.si].setup.firstPage;
     no = x.nth === 1 && fp && !isNaN(+fp) && fp.trim() !== '' ? +fp : no + 1;
-    return x.notes ?? pageHtml({ book, si: x.si, sd: sheets[x.si], pg: x.pg!, pageNo: no, pages: all.length, file, hidden: hiddenOf(x.si), nth: x.nth });
+    return x.notes ?? pageHtml({ book, sheets, si: x.si, sd: sheets[x.si], pg: x.pg!, pageNo: no, pages: all.length, file, hidden: hiddenOf(x.si), nth: x.nth });
   });
   // mỗi trang tính in theo khổ giấy, hướng của chính nó (như Excel in cả sổ): kích thước từng trang kèm theo
   return { pages, pw: first.pw, ph: first.ph, count: all.length, sizes: all.map((x) => [x.pw, x.ph] as [number, number]) };

@@ -32,9 +32,9 @@ import { CustomViewsDialog } from './sheet/custom-views';
 import { CommentsPane, ThreadCard, nowStamp, type ThreadOps } from './sheet/comments';
 import { newCmtId, type Thread } from './sheet/model';
 import { ChevronLeft, ChevronRight, Focus, MessageSquareReply, MessageSquareShare, MessageSquareX, MessagesSquare } from 'lucide-react';
-import { ChartDialog, chartSvg, type ChartSpec, DEFAULT_CHART } from './writer/chart';
+import { CHART_TYPES, ChartDialog, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
-import { liveChartSpec } from './sheet/drawing';
+import { geomOf, liveChartSpec } from './sheet/drawing';
 import { POF_SYM, symFf } from '../shell/dingbats';
 import { Shell } from '../shell/Shell';
 import { APPS, big, ic, inp, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
@@ -62,7 +62,8 @@ import { isDateCode, stepDecimals } from './numfmt';
 import { MAX_OL, collapsedRows, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
 import { SubtotalDialog } from './sheet/subtotal-dialog';
-import { BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvShow } from './sheet/pivot';
+import { pivotOf, sheetChartSvg } from './sheet/pivot-chart';
+import { syncPivotCharts, BLANK, PV_MSG, PV_FNS, PV_SHOWS, PV_STYLES, addrRC, fieldItems, itemId, newPivotName, pivotAt, pivotClash, pvStyleOf, removePivot, renderPivot, valName, writePivot, type Pivot, type PvCache, type PvFn, type PvRender, type PvShow } from './sheet/pivot';
 import { splitSrc } from './sheet/pivot-xlsx';
 import { SPARK_DEFAULT, SPARK_STYLES, SPARK_TYPE_LABEL, groupRange, groupRect, sparkAt, sparkShapes, splitData, type SparkGroup, type SparkPoint, type SparkType } from './sheet/sparkline';
 import { SparkAxisDialog, SparkDialog, SparkEmptyDialog } from './sheet/sparkline-dialogs';
@@ -3360,7 +3361,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const curPages = useMemo(() => layoutPages(sheet, hiddenRows), [sheet, hiddenRows]);
   /* dạng xem Bố cục trang: mỗi trang vẽ đúng như khi in (độ rộng cột, định dạng, gộp ô, tỉ lệ) – chỉ tính khi đang ở dạng xem này */
   const zx = view === 'layout' && zoom < 100 ? zoom / 100 : 1; // dạng xem Bố cục trang thu nhỏ bằng zoom: chữ phải thu cùng (xem shell/min-font.ts)
-  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : lazyPages(curPages.pages.length, (k) => pageHtml({ book: bookApi, si: active, sd: sheet, pg: curPages.pages[k], pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true, zx: zx }))),
+  const layoutHtml = useMemo(() => (view !== 'layout' ? [] : lazyPages(curPages.pages.length, (k) => pageHtml({ book: bookApi, sheets: book, si: active, sd: sheet, pg: curPages.pages[k], pageNo: (Number(sheet.setup.firstPage) || 1) + k, pages: curPages.pages.length, file: displayName, hidden: hiddenRows, nth: k + 1, noHf: true, zx: zx }))),
     [view, curPages, bookApi, sheet, active, hiddenRows, displayName, zx]);
   const curPct = Math.round(curSc.kind === 'pct' ? curSc.pct : curPages.scale * 100);
 
@@ -3767,7 +3768,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const tbl = tableAt(sheet, act[0], act[1]);
 
   /* ---------- PivotTable và Slicer như Excel (Chèn › PivotTable, Thiết kế bảng › Tổng hợp bằng PivotTable, tab Phân tích PivotTable / Thiết kế PivotTable) ---------- */
-  type PvDlg = null | { k: 'place'; mode: 'create' | 'move' | 'source'; src: string; loc: string; err?: string; si?: number; name?: string }
+  type PvDlg = null | { k: 'place'; mode: 'create' | 'move' | 'source'; src: string; loc: string; err?: string; si?: number; name?: string; /** tạo kèm PivotChart */ chart?: boolean }
     | { k: 'val'; si: number; name: string; i: number } | { k: 'items'; si: number; name: string; f: string; area: PvArea | null } | { k: 'opts'; si: number; name: string }
     | { k: 'group'; si: number; name: string; f: string }
     | { k: 'slicer'; si: number; name?: string; tbl?: string };
@@ -3776,7 +3777,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [selSl, setSelSl] = useState<string | null>(null);
   // chọn ô/trang tính khác thì bỏ chọn slicer (như Excel)
   useEffect(() => { setSelSl(null); }, [anchor, focus, active]);
-  const pvHere = pivotAt(sheet, act[0], act[1]) ?? null;
+  const selPv = selChart !== null ? sheet.charts?.[selChart]?.pivot : undefined;
+  // đang chọn PivotChart thì thẻ và ngăn trường là của PivotTable cấp số liệu cho nó
+  const pvHere = (selPv ? sheet.pivots?.find((q) => q.name === selPv) : undefined) ?? pivotAt(sheet, act[0], act[1]) ?? null;
   const pvFind = (name: string) => { for (let i = 0; i < book.length; i++) { const q = book[i].pivots?.find((x) => x.name === name); if (q) return { si: i, p: q }; } return null; };
   const measure = (t: string, b?: boolean) => textWidth(t, { ...(b ? { b: true } : {}), font: fontOfSheet(sheet).name, size: fontOfSheet(sheet).size });
   /** chữ hiển thị của mục (ngày, số theo định dạng ô nguồn) */
@@ -3836,17 +3839,40 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     pvBypass.current = true;
     // bỏ nhóm, đổi cách nhóm hoặc nguồn mất cột: slicer của trường không còn nữa thì gỡ theo
     const gone = (q: Slicer) => q.pv === name && !p.cache.fields.includes(q.f);
-    try { return commit((b) => { writePivot(b[si], p, rd, measure); b.forEach((S) => { if (S.slicers?.some(gone)) { S.slicers = S.slicers.filter((q) => !gone(q)); if (!S.slicers.length) delete S.slicers; } }); return b; }, book[si].protected ? 'pivotTables' : undefined); } finally { pvBypass.current = false; }
+    try { return commit((b) => { writePivot(b[si], p, rd, measure); syncPivotCharts(b, name, rd, p.name); b.forEach((S) => { if (S.slicers?.some(gone)) { S.slicers = S.slicers.filter((q) => !gone(q)); if (!S.slicers.length) delete S.slicers; } }); return b; }, book[si].protected ? 'pivotTables' : undefined); } finally { pvBypass.current = false; }
   };
   const pvApplyRef = useRef(pvApply); pvApplyRef.current = pvApply;
   const pvHereRef = useRef(pvHere); pvHereRef.current = pvHere;
   const pvEdit = (fn: (p: Pivot) => void) => { if (pvHere) void pvApply(active, pvHere.name, fn); };
-  const openCreatePivot = (fromTable?: TableDef | null) => {
+  /** PivotChart mới đặt bên phải báo cáo, số liệu theo báo cáo */
+  const newPvChart = (S: SheetData, p: Pivot, rd: PvRender): SChart => {
+    const o = rd.out, at = geomOf(S).toPx(o.c1 + 2, 0, o.r0, 0), x = at.x + HEAD_W, y = at.y + HEAD_H;
+    return { spec: { ...DEFAULT_CHART, type: 'col', title: '', legend: 'right', w: 520, h: 320, cats: rd.chart!.cats, series: rd.chart!.series }, x, y, pivot: p.name };
+  };
+  const insertPivotChart = () => {
+    const p = pvHere; if (!p) { openCreatePivot(null, true); return; }
+    const rd = renderPivot(p, fmtItemOf(p.cache), pvOwn), n = sheet.charts?.length ?? 0;
+    setSheet((S) => { S.charts = [...(S.charts ?? []), newPvChart(S, p, rd)]; }, false); setSelChart(n); setPvPaneOn(true);
+  };
+  /** menu chuột phải của PivotChart */
+  const pvChartMenu = (k: number): MenuItem[] => {
+    const ch = sheet.charts![k], p = pivotOf(book, ch); if (!p) return [];
+    const si = book.findIndex((S) => S.pivots?.includes(p)), put = (f: (c: SChart) => void) => setSheet((S) => { const c = { ...S.charts![k] }; f(c); S.charts![k] = c; }, false);
+    const fl = [...p.filters.map((x) => ['filters', x.f] as const), ...p.rows.map((x) => ['rows', x.f] as const), ...p.cols.map((x) => ['cols', x.f] as const)];
+    return [
+      { label: 'Kiểu biểu đồ', icon: MI.chart, sub: CHART_TYPES.filter((t) => t.id !== 'scatter').map((t) => ({ label: t.label, icon: <t.icon size={16} strokeWidth={1.4} />, checked: ch.spec.type === t.id, onClick: () => put((c) => { c.spec = { ...c.spec, type: t.id }; }) })) },
+      { label: 'Lọc mục', icon: MI.filter, disabled: !fl.length, sub: fl.map(([a, f]) => ({ label: rawA(f)!, icon: null, checked: !!p.hide?.[f]?.length, onClick: () => setPvDlg({ k: 'items', si, name: p.name, f, area: a }) })) },
+      { label: 'Làm mới số liệu', icon: <RefreshCw size={16} strokeWidth={1.4} />, onClick: () => void pvApply(si, p.name, () => undefined, true) },
+      { label: ch.noBtn ? 'Hiện các nút trường' : 'Ẩn các nút trường', icon: <ListTree size={16} strokeWidth={1.4} />, onClick: () => put((c) => { if (c.noBtn) delete c.noBtn; else c.noBtn = true; }) },
+      { sep: true },
+    ];
+  };
+  const openCreatePivot = (fromTable?: TableDef | null, chart?: boolean) => {
     const t = fromTable ?? tableAt(sheet, act[0], act[1]);
     let src = '';
     if (t?.name) src = t.name;
     else { const x = r1 > r0 || c1 > c0 ? selRect : currentRegion(act[0], act[1]); if (x.r1 > x.r0 || x.c1 > x.c0 || has(x.r0, x.c0)) src = srcText(active, x); }
-    setPvDlg({ k: 'place', mode: 'create', src, loc: '' });
+    setPvDlg({ k: 'place', mode: 'create', src, loc: '', ...(chart ? { chart } : {}) });
   };
   const resolveLoc = (loc: string): { si: number; r: number; c: number } | null => {
     const g = parseGoto(loc); if (!g || !g.rects.length) return null;
@@ -3875,11 +3901,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         commit((b) => {
           if (from) removePivot(b[from.si], base.name);
           b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}), ...sharedOf(b) });
-          writePivot(b[at], p, rd, measure); return b;
+          writePivot(b[at], p, rd, measure); if (d.mode === 'move') syncPivotCharts(b, base.name, rd); if (d.chart) b[at].charts = [newPvChart(b[at], p, rd)]; return b;
         });
       } finally { pvBypass.current = false; }
       setActive(at); setGroup([at]); setPvDlg(null); setPvPaneOn(true);
-      setTimeout(() => selectRect({ r0: 2, c0: 0, r1: 2, c1: 0 }), 0);
+      setTimeout(() => { selectRect({ r0: 2, c0: 0, r1: 2, c1: 0 }); if (d.chart) setTimeout(() => setSelChart(0), 0); }, 0);
       return;
     }
     const t = resolveLoc(loc); if (!t) return err('Tham chiếu đích không hợp lệ.');
@@ -3891,9 +3917,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (clash === 'pivot') return err('Báo cáo PivotTable không thể chồng lên một báo cáo PivotTable khác.');
     if (clash === 'data' && (await askChoice('Ở đây đã có dữ liệu. Bạn có muốn thay thế không?', [{ id: 'ok', label: 'OK', primary: true }, { id: 'cancel', label: 'Hủy' }], 'P.Office Sheet')) !== 'ok') return;
     pvBypass.current = true;
-    try { commit((b) => { if (from) removePivot(b[from.si], base.name); writePivot(b[t.si], p, rd, measure); return b; }); } finally { pvBypass.current = false; }
+    try { commit((b) => { if (from) removePivot(b[from.si], base.name); writePivot(b[t.si], p, rd, measure); if (d.chart) b[t.si].charts = [...(b[t.si].charts ?? []), newPvChart(b[t.si], p, rd)]; return b; }); } finally { pvBypass.current = false; }
     setActive(t.si); setGroup([t.si]); setPvDlg(null); setPvPaneOn(true);
-    setTimeout(() => selectRect({ r0: t.r, c0: t.c, r1: t.r, c1: t.c }), 0);
+    const nCh = book[t.si].charts?.length ?? 0; setTimeout(() => { selectRect({ r0: t.r, c0: t.c, r1: t.r, c1: t.c }); if (d.chart) setTimeout(() => setSelChart(nCh), 0); }, 0);
   };
   /** Chọn cả báo cáo rồi Delete = xóa PivotTable (như Excel); Delete trong một phần báo cáo bị chặn */
   const pvDeleteSel = (): boolean => {
@@ -3996,7 +4022,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   ) : null;
   const pvDialogs = (
     <>
-      {pvDlg?.k === 'place' && <PivotPlaceDialog mode={pvDlg.mode} src={pvDlg.src} loc={pvDlg.loc} sel={`${r0},${c0},${r1},${c1}`} err={pvDlg.err} onClose={() => setPvDlg(null)} onOk={(a, w, l) => void placePivot(a, w, l)} />}
+      {pvDlg?.k === 'place' && <PivotPlaceDialog mode={pvDlg.mode} chart={pvDlg.chart} src={pvDlg.src} loc={pvDlg.loc} sel={`${r0},${c0},${r1},${c1}`} err={pvDlg.err} onClose={() => setPvDlg(null)} onOk={(a, w, l) => void placePivot(a, w, l)} />}
       {pvDlg?.k === 'val' && (() => { const f = pvFind(pvDlg.name); const v = f?.p.vals[pvDlg.i]; return v ? <ValueFieldDialog v={v} onClose={() => setPvDlg(null)} onOk={(nv) => { setPvDlg(null); void pvApply(f!.si, pvDlg.name, (p) => { p.vals[pvDlg.i] = nv; }); }} /> : null; })()}
       {pvDlg?.k === 'items' && (() => { const f = pvFind(pvDlg.name); if (!f) return null; const a = pvDlg.area; const fld = a && a !== 'vals' ? f.p[a].find((x) => x.f === pvDlg.f) : undefined; return (
         <ItemFilterDialog pv={f.p} f={pvDlg.f} label={(v) => fmtItemOf(f.p.cache)(pvDlg.f, v)} sort={fld?.sort} canSort={a === 'rows' || a === 'cols'} onClose={() => setPvDlg(null)}
@@ -4390,7 +4416,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { id: 'tables', label: 'Bảng', items: [big({ id: 'pivot', label: 'PivotTable', icon: Table, tip: 'Chèn PivotTable: tổng hợp, phân tích dữ liệu theo hàng, cột, giá trị', onClick: () => openCreatePivot() }), big({ id: 'tbl', label: 'Bảng', icon: Rows3, shortcut: 'Ctrl+T', onClick: () => formatAsTable() })] },
       { id: 'illus', label: 'Minh họa', items: [big({ id: 'img', label: 'Ảnh', icon: Image, onClick: () => picInput.current?.click() })] },
       { id: 'ctrl', label: 'Điều khiển', items: [big({ id: 'chk', label: 'Hộp kiểm', icon: SquareCheck, tip: 'Chèn hộp kiểm vào các ô đang chọn; giá trị TRUE/FALSE dùng được trong công thức', onClick: insertCheckbox, menu: () => [{ label: 'Chèn hộp kiểm vào ô đang chọn', icon: MI.checkbox, onClick: insertCheckbox }, { label: 'Bỏ hộp kiểm khỏi ô đang chọn', icon: MI.del, onClick: () => stripCells('checkbox', { r0, c0, r1, c1 }) }] })] },
-      { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, onClick: soon('PivotChart (P3)') })])] },
+      { id: 'charts', label: 'Biểu đồ', items: [big({ id: 'chart', label: 'Biểu đồ', icon: ChartColumn, onClick: () => { setChartEdit(null); setDialog('chart'); } }), stack([sm({ id: 'pchart', label: 'PivotChart', icon: ChartColumn, tip: 'Biểu đồ đi theo PivotTable, lọc được bằng nút trường ngay trên biểu đồ', onClick: insertPivotChart })])] },
       { id: 'sparks', label: 'Sparkline', items: [
         big({ id: 'spkline', label: 'Đường', icon: ChartLine, tip: 'Sparkline đường: biểu đồ đường nhỏ trong một ô', onClick: () => openSpark('line') }),
         big({ id: 'spkcol', label: 'Cột', icon: ChartColumnBig, tip: 'Sparkline cột: biểu đồ cột nhỏ trong một ô', onClick: () => openSpark('column') }),
@@ -5740,16 +5766,20 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )}
       {sheet.charts?.map((ch, k) => ch.hidden ? null : (
         <div key={k} className={'sh-chart' + (selChart === k || objMulti?.includes('c' + k) ? ' on' : '')} style={{ left: ch.x + olW, top: ch.y, width: ch.spec.w, height: ch.spec.h }}
-          onMouseDown={(e) => { if ((e.ctrlKey || e.shiftKey) && (pickObj || objMulti || selChart !== null || selPic !== null)) { e.preventDefault(); e.stopPropagation(); toggleObj('c' + k); return; } setObjMulti(null); moveChart(k, e); }}
+          onMouseDown={(e) => { if ((e.ctrlKey || e.shiftKey) && (pickObj || objMulti || selChart !== null || selPic !== null)) { e.preventDefault(); e.stopPropagation(); toggleObj('c' + k); return; } setObjMulti(null);
+            const b = (e.target as Element).closest?.('[data-pf]'), p = b && e.button === 0 ? pivotOf(book, ch) : undefined;
+            if (b && p) { e.preventDefault(); e.stopPropagation(); setSelChart(k); setPvDlg({ k: 'items', si: book.findIndex((S) => S.pivots?.includes(p)), name: p.name, f: b.getAttribute('data-pf')!, area: b.getAttribute('data-pa') as PvArea }); return; }
+            moveChart(k, e); }}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelChart(k); setMenu({ x: e.clientX, y: e.clientY, items: [
             { label: 'Cắt', icon: MI.cut, shortcut: 'Ctrl+X', onClick: () => copyRef.current(true) },
             { label: 'Sao chép', icon: MI.copy, shortcut: 'Ctrl+C', onClick: () => copyRef.current(false) },
             { sep: true },
+            ...pvChartMenu(k),
             { label: 'Sửa biểu đồ…', icon: MI.chart, onClick: () => { setChartEdit(k); setDialog('chart'); } },
             { label: 'Xóa biểu đồ', icon: MI.del, onClick: () => { setSheet((S) => S.charts?.splice(k, 1), false); setSelChart(null); } },
           ] }); }}
-          onDoubleClick={() => { setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
-          dangerouslySetInnerHTML={{ __html: chartSvg(ch.refs ? liveSpec(ch.spec, ch.refs) : ch.spec) }} />
+          onDoubleClick={(e) => { if ((e.target as Element).closest?.('[data-pf]')) return; setChartEdit(k); setDialog('chart'); }} title="Kéo để di chuyển · bấm đúp để sửa · Delete để xóa"
+          dangerouslySetInnerHTML={{ __html: sheetChartSvg(book, ch, ch.refs ? liveSpec(ch.spec, ch.refs) : ch.spec) }} />
       ))}
       {sheet.pics?.map((p) => p.hidden ? null : (
         <div key={p.id} data-pic={p.id} className={'sh-pic' + (selPic === p.id || objMulti?.includes('p' + p.id) ? ' on' : '') + (p.raw ? ' keep' : '')} style={{ left: HW + p.x, top: 24 + p.y, width: p.w, height: p.h }}
@@ -6151,10 +6181,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         setDialog(null);
         commit((b) => { targets().forEach((si) => { const c = b[si].cells[curAddr] ?? { v: '' }; if (text) c.v = text; if (link) c.link = link; else delete c.link; b[si].cells[curAddr] = c; }); return b; });
       }} />}
-      {dialog === 'chart' && <ChartDialog init={chartEdit !== null ? sheet.charts?.[chartEdit]?.spec : (chartInit.current = specFromSel())} edit={chartEdit !== null} theme={[]} onClose={() => setDialog(null)} onDone={(spec) => {
+      {dialog === 'chart' && <ChartDialog init={chartEdit !== null ? sheet.charts?.[chartEdit]?.spec : (chartInit.current = specFromSel())} edit={chartEdit !== null} pivot={chartEdit !== null && !!pivotOf(book, sheet.charts![chartEdit])} theme={[]} onClose={() => setDialog(null)} onDone={(spec) => {
         setDialog(null);
         // sửa số liệu trong hộp thoại → bỏ liên kết vùng nguồn và XML gốc; chỉ đổi kiểu/tiêu đề → giữ liên kết
-        if (chartEdit !== null) setSheet((S) => { const old = S.charts![chartEdit]; S.charts![chartEdit] = { spec, x: old.x, y: old.y, refs: sameData(old.spec, spec) ? old.refs : undefined }; }, false);
+        if (chartEdit !== null) setSheet((S) => { const old = S.charts![chartEdit]; S.charts![chartEdit] = old.pivot ? { ...old, spec: { ...spec, cats: old.spec.cats, series: old.spec.series } } : { spec, x: old.x, y: old.y, refs: sameData(old.spec, spec) ? old.refs : undefined }; }, false);
         else { let x = 40; for (let c = 0; c <= c1 + 1; c++) x += colW(c); const refs = chartInit.current && sameData(chartInit.current, spec) ? selRefs.current : undefined; setSheet((S) => (S.charts = [...(S.charts ?? []), { spec, x, y: 24 + r0 * RH, refs }]), false); setSelChart(sheet.charts?.length ?? 0); notify('Đã chèn biểu đồ: kéo để di chuyển, bấm đúp để sửa, Delete để xóa.'); }
       }} />}
       {editing && (acList.length > 0 || fnTipDef) && (() => {

@@ -14,7 +14,7 @@ export const AREA_LABEL: Record<PvArea, string> = { filters: 'Bộ lọc', cols:
 
 /** Tạo PivotTable / Di chuyển PivotTable / Đổi nguồn dữ liệu */
 export function PivotPlaceDialog(p: {
-  mode: 'create' | 'move' | 'source'; src: string; loc: string; sel: string; err?: string;
+  mode: 'create' | 'move' | 'source'; src: string; loc: string; sel: string; err?: string; chart?: boolean;
   onClose: () => void; onOk: (src: string, where: 'new' | 'here', loc: string) => void;
 }) {
   const [src, setSrc] = useState(p.src);
@@ -23,7 +23,7 @@ export function PivotPlaceDialog(p: {
   const [pick, setPick] = useState<Pick>(null);
   useEffect(() => { if (pick && p.sel !== pick.start) (pick.field === 'src' ? setSrc : setLoc)(refFromSel(p.sel).slice(1)); }, [p.sel]); // eslint-disable-line react-hooks/exhaustive-deps
   if (pick) return <PickBar label={pick.field === 'src' ? 'Bảng/Dải ô' : 'Vị trí'} value={pick.field === 'src' ? src : loc} onChange={pick.field === 'src' ? setSrc : setLoc} onDone={() => setPick(null)} />;
-  const title = p.mode === 'create' ? 'Tạo PivotTable' : p.mode === 'move' ? 'Di chuyển PivotTable' : 'Đổi nguồn dữ liệu PivotTable';
+  const title = p.mode === 'create' ? (p.chart ? 'Tạo PivotChart' : 'Tạo PivotTable') : p.mode === 'move' ? 'Di chuyển PivotTable' : 'Đổi nguồn dữ liệu PivotTable';
   const ok = () => p.onOk(src.replace(/^=/, ''), where, loc.replace(/^=/, ''));
   return (
     <Dialog title={title} width={420} onClose={p.onClose} footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>

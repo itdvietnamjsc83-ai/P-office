@@ -111,7 +111,12 @@ const newNode = (id: string, v: string | number, path: string[]): Node => ({ id,
 
 /** m: ô thuộc trường nào (nhãn hàng/cột, bộ lọc) hoặc trường giá trị thứ vi – cho menu chuột phải, Trường hiện hoạt */
 export type PvCellOut = { r: number; c: number; v: string | number; s?: Style; m?: { f?: string; vi?: number; area?: 'rows' | 'cols' | 'filters' } };
-export type PvRender = { cells: PvCellOut[]; out: Rect; /** hàng đầu tiên của báo cáo (sau vùng bộ lọc) */ top: number };
+export type PvRender = { cells: PvCellOut[]; out: Rect; /** hàng đầu tiên của báo cáo (sau vùng bộ lọc) */ top: number; /** số liệu cho PivotChart: mục hàng lá × mục cột, không gồm tổng; at = ô của nhãn, giá trị (chỉ có khi các hàng liền nhau) */ chart?: PvChart };
+export type PvChart = { cats: string[]; series: { name: string; values: number[]; gaps?: number[] }[]; at?: { r0: number; r1: number; cat: number; cols: number[]; head: number } };
+/** Cập nhật mọi PivotChart của một PivotTable sau khi vẽ lại báo cáo (now = tên mới nếu vừa đổi tên) */
+export function syncPivotCharts(book: SheetData[], name: string, rd: PvRender, now = name) {
+  if (rd.chart) for (const S of book) if (S.charts?.some((c) => c.pivot === name)) S.charts = S.charts.map((c) => (c.pivot === name ? { ...c, pivot: now, spec: { ...c.spec, cats: rd.chart!.cats, series: rd.chart!.series } } : c));
+}
 
 /** Nhãn mục (ngày/số theo định dạng nguồn do bên gọi đổi sang chữ) */
 export type ItemFmt = (f: string, v: string | number) => string;
@@ -144,7 +149,7 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
     put(top, p.c, p.name, { b: true, color: '#595959' });
     put(top + 1, p.c, 'Chọn trường trong danh sách Trường PivotTable để dựng báo cáo', { i: true, color: '#7f7f7f' });
     const minR = nF ? top - nF - 1 : top;
-    return { cells, out: { r0: minR, c0: p.c, r1: top + 17, c1: p.c + 2 }, top };
+    return { cells, out: { r0: minR, c0: p.c, r1: top + 17, c1: p.c + 2 }, top, chart: { cats: [], series: [] } };
   }
   // --- cây hàng / cây cột và bảng tổng hợp theo mọi tiền tố đường dẫn (tổng phụ)
   const rRoot = newNode('', '', []), cRoot = newNode('', '', []);
@@ -281,7 +286,20 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
   }
   const minR = nF ? top - nF - 1 : top;
   const out: Rect = { r0: minR, c0: Math.min(c0, nF ? p.c : c0), r1: Math.max(top + hRows + lines.length - 1, top), c1: Math.max(dc + slots.length - 1, c0 + (nF ? 1 : 0)) };
-  return { cells, out, top };
+  // --- PivotChart: mỗi hàng lá một nhóm, mỗi cột lá (và mỗi giá trị) một chuỗi
+  const chart: PvChart = { cats: [], series: [] };
+  if (nV) {
+    const leaf = lines.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === 'item' && l.depth === nR - 1), use = leaf.length ? leaf : lines.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === 'grand').slice(0, 1);
+    const cs = slots.map((sl, k) => ({ sl, k })).filter(({ sl }) => (nC ? sl.kind === 'item' : true));
+    const names = (root: Node, fs: PvField[], path: string[]) => { let n: Node | undefined = root; return path.map((id, d) => { n = n?.map.get(id); return n ? label(fs[d].f, n.v) : id; }).join(' '); };
+    chart.cats = use.map(({ l }) => (l.path.length ? names(rRoot, rf, l.path) : nV === 1 ? valName(vf[0]) : 'Tổng'));
+    chart.series = cs.map(({ sl }) => {
+      const gaps: number[] = [], values = use.map(({ l }, i) => { const v = val(l.path, sl.path, sl.vi); if (typeof v !== 'number') { gaps.push(i); return 0; } return v; });
+      return { name: [nC ? names(cRoot, cf, sl.path) : '', !nC || multiV ? valName(vf[sl.vi]) : ''].filter(Boolean).join(' – '), values, ...(gaps.length && gaps.length < values.length ? { gaps } : {}) };
+    });
+    if (nR === 1 && nC <= 1 && !(nC && multiV) && use.length) chart.at = { r0: top + hRows + use[0].i, r1: top + hRows + use[use.length - 1].i, cat: c0, cols: cs.map(({ k }) => dc + k), head: nC ? top + 1 : top };
+  }
+  return { cells, out, top, chart };
 }
 
 const inR = (x: Rect, r: number, c: number) => r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1;
@@ -336,7 +354,7 @@ export function removePivot(S: SheetData, name: string) {
 
 /** Tên PivotTable mới không trùng trong sổ: PivotTable1, PivotTable2… */
 export function newPivotName(book: SheetData[]): string {
-  const used = new Set(book.flatMap((s) => (s.pivots ?? []).map((p) => p.name.toLowerCase())));
+  const used = new Set(book.flatMap((s) => [...(s.pivots ?? []).map((p) => p.name.toLowerCase()), ...(s.charts ?? []).flatMap((c) => (c.pivot ? [c.pivot.toLowerCase()] : []))])); // tên biểu đồ còn nhắc tới thì không dùng lại
   let n = 1; while (used.has(`pivottable${n}`)) n++;
   return `PivotTable${n}`;
 }

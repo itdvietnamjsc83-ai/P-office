@@ -1,6 +1,7 @@
 /* Bộ đọc/ghi XLSX (SpreadsheetML, ECMA-376) của P.Office Sheet – không dùng thư viện ngoài trừ JSZip.
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
+import { pivotChartRefs, pivotOf } from './pivot-chart';
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost, TsDef } from './model';
 import { dtBlocks, dtFormula, parseDt } from './data-table';
@@ -52,7 +53,7 @@ const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** siêu dữ liệu riêng P.Office theo trang tính (poffice.json) */
-type SheetMeta = { ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[] };
+type SheetMeta = { /** PivotChart: [thứ tự biểu đồ, PivotTable, ẩn nút trường] */ pch?: [number, string, 0 | 1][]; ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[] };
 /** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
 const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
 const REL_TC = 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment';
@@ -822,7 +823,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     try {
       const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta>; views?: CustomView[] };
       poMetaViews = meta.views;
-      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
+      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; m.pch?.forEach(([i, n, b]) => { const c = sd.charts?.[i]; if (c) { c.pivot = n; delete c.refs; if (b) c.noBtn = true; } }); if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
   // slicer đọc từ phần chuẩn mà PivotTable không còn mô hình (thiếu poffice.json): không vận hành được
@@ -1662,7 +1663,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const dRelId = Object.keys(sRels).find((k) => sRels[k].type === REL('drawing'));
     const dPath = dRelId ? joinPath(path, sRels[dRelId].target) : freshPath(xlDir + 'drawings/', 'drawing', 'xml');
     const dRelsOrig: Rel[] = dRelId ? Object.entries(readRels(await text(relsPath(dPath)))).map(([id, r]) => ({ id, type: r.type, target: r.target })) : [];
-    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext), () => freshPath(xlDir + 'charts/', 'chart', 'xml'), slPlan[si]);
+    const built = await buildDrawing(sd, dPath, dRelsOrig, (ext) => freshPath(xlDir + 'media/', 'image', ext), () => freshPath(xlDir + 'charts/', 'chart', 'xml'), slPlan[si], (c) => { const q = pivotChartRefs(book, c); return q && { ...q, source: `[${opts.title || 'P.Office'}.xlsx]${q.source}` }; });
     if (built) {
       put(dPath, built.xml); put(relsPath(dPath), drawingRelsXml(built.rels)); ensureOverride(dPath, CT.drawing);
       built.charts.forEach((c) => { put(c.path, c.xml); ensureOverride(c.path, CHART_CT); });
@@ -1726,7 +1727,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   const metaSheets: Record<string, SheetMeta> = {};
   for (const sd of book) {
     const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a);
-    if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length) metaSheets[sd.name] = { ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
+    const pch = (sd.charts ?? []).flatMap((c, i): [number, string, 0 | 1][] => (c.pivot && pivotOf(book, c) ? [[i, c.pivot, c.noBtn ? 1 : 0]] : []));
+    if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length || pch.length) metaSheets[sd.name] = { ...(pch.length ? { pch } : {}), ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
   }
   const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
   const metaPath = xlDir + 'poffice.json';
