@@ -679,7 +679,7 @@ function userStylesOf(c: Ctx, html: string): UserStyle[] {
     const num = numOf(c, sn); if (num) para.num = num;
     const ol = chain(c, s.id).reduce<number | undefined>((a, x) => (x.outline !== undefined ? x.outline : a), undefined);
     if (ol !== undefined) para.outline = ol >= 0 && ol <= 8 ? ol + 1 : 0;
-    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: { ...styleFontOf(r), ...kern }, para, quick: !!s.quick, auto: s.auto || undefined, ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
+    return { id: s.id, name: s.name ?? s.id, type: s.custom && s.custom && linkedChar(s) ? 'linked' : 'para', base: 'Normal', next: s.next && (s.next === s.id || ids.has(s.next) || BUILTIN_STYLE_IDS.has(s.next)) ? s.next : undefined, font: { ...styleFontOf(r), ...kern }, para, quick: !!s.quick, auto: s.auto || undefined, ...(used.has(s.id) && !s.quick ? { inDoc: true } : {}), ...(s.basedOn && s.basedOn !== norm && (ids.has(s.basedOn) || BUILTIN_DOC_IDS.includes(s.basedOn)) ? { up: s.basedOn, own: ownKeys(c, s.id) } : {}) };
   });
 }
 

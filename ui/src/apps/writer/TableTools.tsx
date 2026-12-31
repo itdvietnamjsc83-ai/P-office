@@ -499,9 +499,11 @@ export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: num
 const tails = (row: HTMLTableRowElement) => Array.from(row.cells).map((c) => c.lastElementChild as HTMLElement | null).filter((g): g is HTMLElement => !!g?.classList.contains('pg-gap'));
 /** kéo đường kẻ dưới của hàng: đặt chiều cao tối thiểu (Word: Chiều cao hàng – Ít nhất) */
 export function beginRowDrag(row: HTMLTableRowElement, y0: number, zf: number, o: { onMove?: (h: number, /** mép dưới của hàng khi bảng dài đang gấp */ y?: number) => void; onEnd?: (changed: boolean) => void } = {}) {
-  /* Hàng vắt sang trang sau: như Word, chiều cao đặt cho hàng là chiều cao của phần ở trang cuối (phần đang kéo). Trong lúc kéo hộp hàng phải cao cả
-     khoảng giữa hai trang thì đường kẻ mới đi theo chuột; thả chuột mới ghi số thật rồi dàn trang. */
-  const q0 = row.getBoundingClientRect(), pt0 = lastPieceTop(row), h0 = (pt0 === null ? q0.height : q0.bottom - pt0) / zf, over = q0.height / zf - h0;
+  /* Hàng vắt sang trang sau (31/12/2026, KB-003 sổ kịch bản): kéo đáy ở trang sau thì cả hàng cao thêm đúng đoạn kéo, không tính khe giữa hai trang
+     (kéo xuống 10 mm rồi lên 5 mm: hàng cao ròng thêm 5 mm). Trong lúc kéo hộp hàng cao cả khoảng giữa hai trang để đường kẻ đi theo chuột; thả chuột mới ghi số thật rồi dàn trang. */
+  const q0 = row.getBoundingClientRect(), ex = pageExtra(row) / zf, pt0 = lastPieceTop(row);
+  // hàng cao quá mức Word cho phép (55,87 cm, hàng dài nhiều trang): chiều cao đặt chỉ giữ được phần ở trang cuối – kéo đổi phần đó
+  const big = pt0 !== null && q0.height / zf - ex + 40 > ROW_MAX, h0 = big ? (q0.bottom - pt0!) / zf : q0.height / zf - ex, over = q0.height / zf - h0;
   const cells = Array.from(row.cells).filter((c) => c.style.height && c.rowSpan === 1); let hh = h0;
   let changed = false, fold: Fold | null = null;
   const t = row.closest('table')!;

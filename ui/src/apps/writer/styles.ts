@@ -49,7 +49,7 @@ export type StyleKind = 'para' | 'char' | 'linked';
     auto: tự động cập nhật kiểu khi định dạng trực tiếp đoạn dùng kiểu; key: phím tắt (vd "Ctrl+Alt+K"); lang: vi-VN | en-US | none */
 export type StyleDef = {
   id: string; name: string; type?: StyleKind; base?: string; next?: string; builtin?: boolean; font: StyleFont; para: StylePara;
-  quick?: boolean; mod?: boolean; /** cờ Tự động cập nhật của tệp, giữ khi lưu */ auto?: boolean; /** người dùng tự bật trong phiên này: xem autoLive */ autoOn?: boolean; key?: string; lang?: string;
+  quick?: boolean; /** kiểu riêng của tệp có đoạn đang dùng (không qFormat): vẫn hiện ở bộ sưu tập Kiểu để biết đoạn đang ở kiểu nào; không ghi vào tệp */ inDoc?: boolean; mod?: boolean; /** cờ Tự động cập nhật của tệp, giữ khi lưu */ auto?: boolean; /** người dùng tự bật trong phiên này: xem autoLive */ autoOn?: boolean; key?: string; lang?: string;
   /** kiểu đọc từ tệp: định nghĩa đã gộp đủ phần thừa hưởng (base để nguyên Normal) – up = kiểu nó dựa trên trong tệp,
       own = thuộc tính ghi ngay ở kiểu; còn lại đổi theo kiểu up (inheritChange) */
   up?: string; own?: string[];
