@@ -1,4 +1,4 @@
-const kb = require('./lib/kb.cjs'), ks = require('./lib/kbs.cjs'); const J = JSON.stringify, S = '.sheet-scroll:not(.pane)';
+const kb = require('./lib/kb.cjs'), ks = require('./lib/kbs.cjs'); const J = JSON.stringify, S = '.sheet-scroll:not(.idle)';
 module.exports = kb({
   // S-053 ghi chú nhiều trang; S-260 thanh trạng thái khi lọc; S-211 menu chuột phải
   s4: async (t) => { const { page, H } = t, s = ks(t); await t.open('/tmp/kb/d/lon20.xlsx', S, 800); t.note(await s.txt('G1')); for (const n of ['T1', 'T9', 'TH']) { await s.sheet(n); await s.go('E2'); await s.key('Shift+F2'); await t.wait(150); await page.keyboard.type('Ghi chú trang ' + n + ' ☑ ✓ →'); await s.ok(); } await s.sheet('T9'); await s.go('E2'); await s.key('Shift+F2'); await t.wait(150); await page.keyboard.press('End'); await page.keyboard.type(' (sửa)'); await s.ok();

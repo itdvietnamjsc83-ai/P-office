@@ -1,6 +1,6 @@
 // Trợ giúp Sheet
 module.exports = (t) => {
-  const { page, H } = t, G = H + ' .sheet-scroll:not(.pane)';
+  const { page, H } = t, G = H + ' .sheet-scroll:not(.idle)';
   const s = {
     G,
     docDu: false, // đọc đủ chữ số của số lớn trong cột hẹp
