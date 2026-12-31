@@ -81,7 +81,8 @@ module.exports = async ({ page, baseURL, expect, step, out, browser }) => {
     await sel(3); await page.keyboard.press('Control+x'); await W.settle(page, 400); expect.equal(await page.locator(M).count(), 3); await W.caretAt(page, /^Đoạn 1/, 'end'); await page.keyboard.press('Control+v'); await W.settle(page, 700); expect.equal(await page.locator(M).count(), 4);
     await page.locator('.m3-knob').waitFor({ state: 'detached' }).catch(() => {}); await sel(1); await spin(50, 20); await page.mouse.up(); await W.settle(page, 500); expect.ok((await look(page, 1)).h > 0.4);
   });
-  await step('Điện thoại: kéo nút bằng ngón tay', async () => {
+  // WebKit không có cổng CDP để giả ngón tay
+  if (page.context().browser().browserType().name() === 'chromium') await step('Điện thoại: kéo nút bằng ngón tay', async () => {
     await page.goto('about:blank'); await page.setViewportSize({ width: 390, height: 844 }); await W.openDocx(page, baseURL + '?ff=phone', f1, /Đoạn 5/);
     const b = await page.locator(M).boundingBox(), v0 = await v(); const cdp = await page.context().newCDPSession(page), t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     await t('touchStart', b.x + 8, b.y + 8); await t('touchEnd'); await page.locator('.m3-knob').waitFor(); await page.waitForTimeout(500); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-2.png' });

@@ -87,8 +87,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Escape');
   await W.caretAt(page, /^Theo đề nghị/, 'end');
   await page.locator('.tabs button:text-is("Chèn"):visible').first().click();
-  await page.click('button:has-text("Hình dạng")');
-  await page.locator('.pop-menu .pm-item:has-text("Hình chữ nhật")').first().click(); await W.settle(page, 500);
+  await page.click('button:has-text("Hình khối")');
+  await page.locator('.pop-menu .pm-item[title="Hình chữ nhật"]').first().click(); await page.keyboard.press('Enter'); await W.settle(page, 500);
   const ins = await page.evaluate(() => { const e = Array.from(document.querySelectorAll('.body-ed .wsh')).find((x) => !x.dataset.kobj); return e && { par: e.closest('p')?.textContent.slice(0, 20), anc: JSON.parse(e.dataset.anc) }; });
   expect.ok(ins && /^Theo đề nghị/.test(ins.par) && ins.anc.vr === 'paragraph', `hình neo vào đoạn có con trỏ (${JSON.stringify(ins)})`);
   expect.ok(await page.locator('.obj-box').count(), 'hình mới được chọn sẵn');
@@ -105,7 +105,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.keyboard.press('Escape');
   await W.caretAt(page, /^Căn cứ Luật/, 'end');
   await page.locator('.tabs button:text-is("Chèn"):visible').first().click();
-  await page.click('button:has-text("Hộp văn bản")'); await W.settle(page, 500);
+  await page.click('button:has-text("Hộp văn bản")'); await page.keyboard.press('Enter'); await W.settle(page, 500);
   await page.keyboard.type('Ghi chú mới'); await W.settle(page, 400);
   expect.ok(await page.evaluate(() => Array.from(document.querySelectorAll('.body-ed .wsh-tx')).some((x) => /Ghi chú mới/.test(x.textContent))), 'gõ chữ ngay vào hộp văn bản vừa chèn');
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');

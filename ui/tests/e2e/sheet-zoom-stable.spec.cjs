@@ -24,9 +24,9 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
       const rows = {}, wraps = {};
       for (const tr of document.querySelectorAll(G + 'tbody tr[data-r]')) rows[tr.dataset.r] = q(R(tr).height);
       for (const td of document.querySelectorAll(G + 'td[data-a]')) { const s = td.textContent; if (s.length < 12) continue; const w = document.createTreeWalker(td, 4), r = document.createRange(); let y = null, l = []; for (let n; (n = w.nextNode());) for (let i = 0; i < n.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getClientRects()[0]; if (!b || !b.width || /\s/.test(n.data[i])) continue; const m = b.top + b.height / 2; if (y === null || Math.abs(m - y) > b.height * 0.5) { l.push(''); y = m; } l[l.length - 1] += n.data[i]; } wraps[td.dataset.a] = l.join('/'); }
-      const a = document.querySelector(G + '.pb-area'), edges = th.map((t) => R(t).right);
-      const off = a ? Math.min(...edges.map((e) => Math.abs(e - R(a).right) / z)) : 0, wantR = a ? q(R(a).right - o.left) : 0;
-      const by = a ? Math.min(...[...document.querySelectorAll(G + 'tbody tr[data-r]')].map((t) => Math.abs(R(t).bottom - R(a).bottom) / z)) : 0;
+      const a = document.querySelector(G + '.pb-area'), edges = th.map((t) => R(t).right), aR = a && R(a).right - 1, aB = a && R(a).bottom - 1; /* nét 2 điểm ảnh màn hình ở mọi mức phóng: điểm ảnh ngoài nằm quá mép ô */
+      const off = a ? Math.min(...edges.map((e) => Math.abs(e - aR) / z)) : 0, wantR = a ? q(aR - o.left) : 0;
+      const by = a ? Math.min(...[...document.querySelectorAll(G + 'tbody tr[data-r]')].map((t) => Math.abs(R(t).bottom - aB) / z)) : 0;
       const lines = [...document.querySelectorAll(G + '.pb-line.col')].map((l) => Math.min(...edges.map((e) => Math.abs(e - R(l).left - 3 * z) / z))).filter((v) => v > 1.6).length;
       return { bad, rows, wraps, off, wantR, by, seenB: a && R(a).bottom < R(document.querySelector(G)).bottom, lines, fields: document.querySelectorAll(G + '.page-wm').length };
     }, G.trim ? G : G);

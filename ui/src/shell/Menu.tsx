@@ -34,7 +34,7 @@ export interface MenuItem {
   /** bấm mục không đóng menu (như menu Tùy chỉnh thanh trạng thái của Excel: bật/tắt nhiều mục liền) */
   keepOpen?: boolean;
   /** hàng nút nhỏ (Đậm, Nghiêng, cỡ chữ…): bấm không đóng menu */
-  bar?: { label: string; glyph: ReactNode; on?: boolean; onClick: () => void }[];
+  bar?: { label: string; glyph: ReactNode; on?: boolean; /** bấm xong thì đóng menu */ close?: boolean; onClick: () => void }[];
 }
 /** menu đang mở theo thứ tự (menu con sau cùng) – Esc chỉ đóng menu trên cùng */
 const MENU_STACK: object[] = [];
@@ -134,7 +134,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
         // mục không tự khai icon: tra biểu tượng mặc định theo nhãn (icon: null = không có biểu tượng)
         const it = it0.icon === undefined && !it0.preview && !it0.swatch && !it0.desc && !it0.header && !it0.sep && !it0.bar ? { ...it0, icon: autoIcon(it0.label) } : it0;
         if (it.sep) return <div key={i} className="pm-sep" />;
-        if (it.bar) return <div key={i} className="pm-bar" role="group">{it.bar.map((b) => <button key={b.label} type="button" title={b.label} aria-label={b.label} aria-pressed={!!b.on} className={b.on ? 'on' : ''} onClick={b.onClick}>{b.glyph}</button>)}</div>;
+        if (it.bar) return <div key={i} className="pm-bar" role="group">{it.bar.map((b) => <button key={b.label} type="button" title={b.label} aria-label={b.label} aria-pressed={!!b.on} className={b.on ? 'on' : ''} onClick={() => { if (b.close) pick(); b.onClick(); }}>{b.glyph}</button>)}</div>;
         if (it.header) return <div key={i} className="pm-head">{it.label}</div>;
         if (it.swatch) return (
           <button key={i} role="menuitem" className={'pm-sw' + (it.checked ? ' on' : '')} title={it.label} aria-label={it.label} style={{ background: it.swatch }}

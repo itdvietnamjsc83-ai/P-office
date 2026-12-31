@@ -3,6 +3,10 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { officeFontsReady } from '../../shell/compat-fonts';
+import { smartParts, smartRid, type SmartPart } from '../ooxml/smart-view';
+import { readSmart } from '../slide/pptx-read';
+import { grpOfShape } from './shape-clip';
 import { fxAttrs, fxCss, fxOfXml } from './pic-ops';
 import { readFrame, type StyleFrame } from './frame';
 import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
@@ -32,7 +36,8 @@ import type { PageSetup, PnPos } from './layout';
 import type { NumFmt } from './textfmt';
 import { CHART_REL, readChart } from '../ooxml/chart-xml';
 import { chartSvg, encodeSpec } from './chart';
-import { accentsOf, loadTheme, type DCtx } from '../slide/dml';
+import { accentsOf, colorIn, loadTheme, type DCtx } from '../slide/dml';
+import { fxDecl, readFx } from '../slide/text-fx';
 import { M3_NS, M3_REL } from './model3d-xml';
 import { breathe, eachPar, mediaSrc, readZip, srcData, zipBytes } from '../../shell/blobs';
 import { imgsOfPart, readBackground, readWatermark, stripWatermark } from './watermark';
@@ -85,6 +90,7 @@ type Ctx = {
   buPics?: Map<string, string>;
   imgSrc: (path: string, mime: string, f: JSZip.JSZipObject) => Promise<string>; // cùng một tệp ảnh → cùng một địa chỉ
   charts: Map<string, string>; // rId → XML phần biểu đồ
+  smart?: Map<string, SmartPart & { imgs: Map<string, string> }>; // rId dữ liệu SmartArt → bản vẽ và ảnh của bản vẽ
   normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; kern?: boolean };
   fnCounter: number;
   styleNums: Map<string, { numId: string; ilvl: number; list?: string }>;
@@ -213,6 +219,8 @@ function applyRPr(rPr: Element | null, css: RunCss, c: Ctx) {
   // co cặp chữ: giữ ngưỡng w:kern (nửa pt), bật hay tắt xét ở kernOn khi đã biết cỡ chữ cuối cùng
   const kn = kid(rPr, 'kern'); if (kn) css['-kn'] = String(atn(kn, 'val') ?? 0);
   const van = kid(rPr, 'vanish'); if (van) css['-hid'] = onOff(van) ? '1' : ''; // chữ ẩn: lớp hid (hiện khi bật ¶ như Word)
+  // hiệu ứng chữ (w14): viền chữ, chuyển sắc, bóng, phản chiếu
+  if (c.dc && ['textOutline', 'textFill', 'shadow', 'reflection'].some((t) => kid(rPr, t)?.namespaceURI?.includes('/word/2010/'))) { const fx = readFx(rPr, css.color || '#000000', (e) => colorIn(e, c.dc!), true); css['-fx'] = fx ? fxDecl(fx) : ''; }
 }
 /** Word co cặp chữ (kerning) khi w:kern > 0 và cỡ chữ ≥ ngưỡng đó. Mặc định của tài liệu nằm ở biến --kern (styles.css), kiểu và khúc chữ khác
     mặc định ghi font-kerning riêng. Word mới ghi sẵn w:kern = 2 ở w:docDefaults: bỏ qua thì dòng căn đều sát ngưỡng xuống dòng khác Word */
@@ -249,7 +257,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   delete m['text-decoration-u']; delete m['text-decoration-s'];
   const ulv = css['text-decoration-u'] === 'underline' ? css['-ulv'] ?? '' : '';
   const cls = [css['-hid'] ? 'hid' : '', ulv === 'words' ? 'ulw' : ''].filter(Boolean);
-  delete m['-ulv']; delete m['-hid']; delete m['-ac'];
+  delete m['-ulv']; delete m['-hid']; delete m['-ac']; delete m['-fx'];
   if (dec.length) m['text-decoration'] = dec.join(' ');
   // kiểu gạch chân của Word (w:u w:val): đôi, chấm, nét đứt, gợn sóng, đậm
   const UL_STYLE: Record<string, string> = { double: 'double', dotted: 'dotted', dottedHeavy: 'dotted', dash: 'dashed', dashedHeavy: 'dashed', dashLong: 'dashed', dashLongHeavy: 'dashed', dotDash: 'dashed', dotDotDash: 'dashed', wave: 'wavy', wavyHeavy: 'wavy', wavyDouble: 'wavy' };
@@ -265,7 +273,7 @@ const runCssToHtml = (css: RunCss): { open: string; close: string } => {
   if (m['text-decoration'] === 'underline' && !ulStyled) { open += '<u>'; close = '</u>' + close; delete m['text-decoration']; }
   if (m['text-decoration'] === 'line-through') { open += '<s>'; close = '</s>' + close; delete m['text-decoration']; }
   if (m['font-size']) m['font-size'] = m['font-size'];
-  const s = styleCss(m);
+  const s = [styleCss(m), css['-fx']].filter(Boolean).join(';');
   if (s || cls.length) { open += `<span${cls.length ? ` class="${cls.join(' ')}"` : ''}${s ? ` style="${escHtml(s)}"` : ''}>`; close = '</span>' + close; }
   if (vAlign) { open += `<${vAlign}>`; close = `</${vAlign}>` + close; }
   return { open, close };
@@ -861,6 +869,7 @@ function convertRun(c: Ctx, r: Element, pStyle: string | undefined, base: RunCss
   // CSS của kiểu ký tự thắng và chữ hiện sai phông, sai cỡ (E-HSMT trang 105)
   if (csId) {
     const st = runCss(c, undefined, rStyle, null, {}), full = runCss(c, pStyle, rStyle, rPr, {});
+    if (st['background-color'] && !('background-color' in css)) css['background-color'] = st['background-color']; // kiểu ký tự có tô nền
     for (const [k, v] of Object.entries(st)) if (k[0] !== '-' && !(k in css) && full[k] !== undefined && full[k] !== v) css[k] = full[k];
   }
   const h0 = runCssToHtml(css);
@@ -1002,7 +1011,13 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     }
     return keepObj(c, d, 'Biểu đồ', 'Biểu đồ', style);
   }
-  if (uri.includes('/diagram')) return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
+  if (uri.includes('/diagram')) {
+    // SmartArt: hiện theo bản vẽ có sẵn trong tệp; chưa sửa thì ghi lại nguyên XML gốc
+    const box = kid(d, 'inline') ?? kid(d, 'anchor'), ext = kid(box, 'extent'), sp = c.smart?.get(smartRid(d) ?? ''), cx = atn(ext, 'cx') ?? 0, cy = atn(ext, 'cy') ?? 0;
+    const sh = sp && c.dc ? readSmart(sp, { theme: c.dc.theme, ext: [cx, cy], w: Math.round(cx / 95.25) / 100, h: Math.round(cy / 95.25) / 100, name: 'SmartArt', imgs: sp.imgs }) : null;
+    if (sh) { const id = nextObj(c); c.objs[id] = ser(d); const rs = grpOfShape(sh, box!.localName === 'anchor' ? readAnc(box!) : null); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
+    return keepObj(c, d, 'Sơ đồ SmartArt', 'Sơ đồ', style);
+  }
   if (uri.includes('wordprocessingShape') || uri.includes('wordprocessingGroup') || uri.includes('wordprocessingCanvas')) {
     const rs = readDml(d, shapeCtx(c));
     if (rs) { const id = nextObj(c); c.objs[id] = keepXml ?? ser(d); return (rs.anc ? ANC0 : '') + shapeHtml(rs, id) + (rs.anc ? ANC1 : ''); }
@@ -1222,7 +1237,7 @@ function convertParagraphIn(c: Ctx, p: Element, b: Builder, piece?: () => string
   const pPr = kid(p, 'pPr');
   const info = paraInfo(c, pPr);
   const pc = kid(pPr, 'pPrChange'), css0 = pc ? { ...info.css } : null; // đổi định dạng đoạn có theo dõi
-  const base = paraBaseCss(c, info.style, c.tblSt);
+  const base = paraBaseCss(c, info.style, c.tblSt); delete base['background-color']; // màu nền không thừa kế: ghi thẳng ở từng khúc chữ để khúc đã bỏ tô không bị khung ngoài che màu
   // thuộc tính run của kiểu đoạn → đưa lên thẻ đoạn (khác với Normal)
   const normBase = paraBaseCss(c, undefined);
   const pRun: RunCss = {};
@@ -2412,7 +2427,7 @@ function loadComments(xml: string | undefined, ext: string | undefined): Map<str
 /** số trang kèm số chương (w:pgNumType chapStyle, chapSep) */
 const chapFrom = (pn: Element | null | undefined) => { const l = pn ? atn(pn, 'chapStyle') : undefined; return l ? { l, s: ({ period: '.', colon: ':', enDash: '\u2013', emDash: '\u2014' } as Record<string, string>)[at(pn!, 'chapSep') ?? ''] ?? '-' } : undefined; };
 export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<DocxFile> {
-  await symFontsReady();
+  await Promise.all([symFontsReady(), officeFontsReady()]);
   const zip = await readZip(buf);
   const srcs = new Map<string, Promise<string>>();
   const imgSrc: Ctx['imgSrc'] = (p, mime, f) => { let u = srcs.get(p); if (!u) srcs.set(p, (u = zipBytes(f).then((x) => mediaSrc(mime, x, own)))); return u; };
@@ -2481,6 +2496,10 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     if (!mime || ext === 'emf' || ext === 'wmf' || ext === 'tif' || ext === 'tiff') return;
     c.images.set(r.id, await c.imgSrc(p, mime, f));
   });
+  for (const [id, v] of await smartParts(docPart, rels, text)) {
+    const imgs = new Map<string, string>(); for (const r of readRels(await text(relsPath(v.part)))) { const p = joinPath(v.part, r.target), mime = MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()], f = r.type === REL('image') && r.mode !== 'External' ? zip.file(p) : null; if (f && mime && !/emf|wmf|tif/.test(p.slice(-4))) imgs.set(r.id, await c.imgSrc(p, mime, f)); }
+    (c.smart ??= new Map()).set(id, { ...v, imgs });
+  }
   // mặc định tài liệu (Normal)
   const base: RunCss = {}; applyRPr(c.defRPr, base, c); for (const s of chain(c, defaultParaStyle(c))) applyRPr(s.rPr, base, c);
   const np: ParaInfo = { css: {}, tag: 'p', cls: [], attrs: {}, ilvl: 0 }; applyPPr(c.defPPr, np); for (const s of chain(c, defaultParaStyle(c))) applyPPr(s.pPr, np);

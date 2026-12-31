@@ -8,12 +8,13 @@ import { installHairline } from './shell/hairline';
 import { installSelectOnFocus } from './shell/select-on-focus';
 import { startLicense } from './shell/license';
 import { applySpellPref } from './shell/spellpref';
-import { installCompatFonts } from './shell/compat-fonts';
+import { installCompatFonts, installOfficeFonts } from './shell/compat-fonts';
 import { setMenuLang } from './shell/desktop';
 import { savedLang, startLang, t } from './i18n/core';
 import './styles.css';
 
 fixRecentNames(); // Android: mục Gần đây lưu từ bản cũ mang mã số thay cho tên tệp
+installOfficeFonts(); // máy tính: phông Office mà máy thiếu (Aptos Narrow…) → phông cùng bề rộng chữ
 installCompatFonts(); // Android: phông cùng số đo với phông Windows – chia dòng/trang như Word
 
 // Bản cài đặt: cửa sổ in riêng (#__print:<mã>[;view]) chỉ hiển thị tài liệu in rồi gọi hộp thoại in

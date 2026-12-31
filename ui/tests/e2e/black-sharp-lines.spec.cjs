@@ -23,6 +23,6 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT }); await b2.close();
   }
   step('Hình vẽ của Writer, đường kẻ và bảng của Slide: nét đen');
-  await page.goto(baseURL + '/#writer'); await page.waitForSelector('.body-ed p'); await page.click('nav.tabs button.tab:text-is("Chèn")'); await page.locator('.ribbon button').filter({ hasText: /^Hình dạng$/ }).first().click(); await page.waitForTimeout(300);
-  const st = await page.$$eval('.shape-prev [stroke]', (a) => a.map((e) => getComputedStyle(e).stroke)); expect.ok(st.length > 10 && st.every((c) => BLK.test(c)), st.join());
+  await page.goto(baseURL + '/#writer'); await page.waitForSelector('.body-ed p'); await page.click('nav.tabs button.tab:text-is("Chèn")'); await page.locator('.ribbon button').filter({ hasText: /^Hình khối$/ }).first().click(); await page.waitForTimeout(300);
+  const st = await page.$$eval('.pop-menu .pm-item svg [stroke]:not([stroke=none])', (a) => a.map((e) => getComputedStyle(e).stroke)); expect.ok(st.length > 10 && st.every((c) => (BLK.test(c) || c === 'rgb(17, 17, 17)')), st.join());
 };

@@ -101,6 +101,21 @@ function targetsOf(r: Range, host: HTMLElement, texts: Text[]): HTMLElement[] {
 /** gỡ thẻ, giữ nội dung */
 const unwrap = (el: Element) => { const p = el.parentNode; if (!p) return; while (el.firstChild) p.insertBefore(el.firstChild, el); el.remove(); };
 
+/** Bỏ tô nền ở phần chữ el: màu nền không thừa kế, phần tử bọc ngoài (tô từ trước, kiểu ký tự) còn màu thì bỏ ở el không thấy gì.
+ *  Gỡ màu ở các phần tử bọc, chữ còn lại bên trong chúng nhận lại màu đó → chỉ đúng chỗ bôi đen hết màu */
+function clearBack(el: HTMLElement, host: HTMLElement) {
+  for (let on: HTMLElement = el, a = el.parentElement; a && a !== host && INLINE.has(a.tagName); on = a, a = a.parentElement) {
+    const rule = a.hasAttribute('data-cs') || (a.tagName === 'MARK' && !a.classList.contains('cmt')), c = a.style.backgroundColor || (rule ? getComputedStyle(a).backgroundColor : '');
+    if (!c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)') continue;
+    for (const k of Array.from(a.childNodes)) {
+      if (k === on) continue;
+      if (k.nodeType === 3) { if ((k as Text).length) { const s = document.createElement('span'); s.style.backgroundColor = c; k.before(s); s.appendChild(k); } }
+      else if (k.nodeType === 1 && INLINE.has((k as Element).tagName) && !(k as HTMLElement).style.backgroundColor) (k as HTMLElement).style.backgroundColor = c;
+    }
+    if (rule) a.style.backgroundColor = 'transparent'; else { a.style.removeProperty('background-color'); if (!a.getAttribute('style')) a.removeAttribute('style'); }
+  }
+}
+
 export type StyleResult = { targets: HTMLElement[]; range: Range | null };
 
 /**
@@ -129,6 +144,7 @@ export function styleRange(range: Range, css: Record<string, string | undefined>
     if (cls) el.classList.add(cls);
     if (!el.getAttribute('style')) el.removeAttribute('style');
   }
+  if (props.some(([k, v]) => k === 'background-color' && v === 'transparent')) targets.forEach((el) => clearBack(el, host));
   // span bọc không còn thuộc tính nào → gỡ
   for (const el of targets) if (el.tagName === 'SPAN' && !el.attributes.length) unwrap(el);
   const first = texts[0], last = texts[texts.length - 1];

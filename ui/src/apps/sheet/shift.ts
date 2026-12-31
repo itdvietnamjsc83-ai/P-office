@@ -57,7 +57,7 @@ export function mapDefs(defs: Record<string, string>, src: SheetData[], op: { ol
   }
   return out ?? defs;
 }
-function mapBookRefs(src: SheetData[], b: SheetData[], si: number, map: (f: string, home: string) => string, axis?: 'row' | 'col', memo?: Map<string, string>) {
+export function mapBookRefs(src: SheetData[], b: SheetData[], si: number, map: (f: string, home: string) => string, axis?: 'row' | 'col', memo?: Map<string, string>) {
   src.forEach((S0, k) => {
     const home = S0.name, local = k === si;
     let S: SheetData | null = null;

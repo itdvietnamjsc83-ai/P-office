@@ -4,6 +4,7 @@
    sinh lại từng slide (giữ chuyển tiếp/hiệu ứng gốc nếu không sửa).
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
+import { smartParts } from '../ooxml/smart-view';
 import { parseColor, withAlpha } from '../../shell/color-alpha';
 import JSZip from 'jszip';
 import { srcData } from '../../shell/blobs';
@@ -126,7 +127,7 @@ const solid = (c: string | undefined) => { const x = srgb(c); return x ? `<a:sol
 function lnXml(sh: Shape, emu: (px: number) => number): string {
   if (!sh.stroke || sh.stroke === 'transparent') return '<a:ln><a:noFill/></a:ln>';
   const l = sh.lineX; const same = l && l.c === sh.stroke;
-  return `<a:ln w="${Math.max(1, emu(l?.w ?? 2))}"${same && l.cap === 'round' ? ' cap="rnd"' : same && l.cap === 'square' ? ' cap="sq"' : ''}>${solid(sh.stroke)}${same && l.pd ? `<a:prstDash val="${l.pd}"/>` : ''}<a:round/>${l?.head ? `<a:headEnd type="${l.head}"/>` : ''}${l?.tail ? `<a:tailEnd type="${l.tail}"/>` : ''}</a:ln>`;
+  return `<a:ln w="${Math.max(1, emu(l?.w ?? 2))}"${same && l.cap === 'round' ? ' cap="rnd"' : same && l.cap === 'square' ? ' cap="sq"' : ''}${l?.cm ? ` cmpd="${l.cm}"` : ''}>${solid(sh.stroke)}${same && l.pd ? `<a:prstDash val="${l.pd}"/>` : ''}<a:round/>${l?.head ? `<a:headEnd type="${l.head}"/>` : ''}${l?.tail ? `<a:tailEnd type="${l.tail}"/>` : ''}</a:ln>`;
 }
 /** tô của hình không còn XML gốc: chuyển sắc giữ nguyên, còn lại tô một màu */
 function fillXml(sh: Shape, img?: (src: string) => string | undefined): string {
@@ -234,7 +235,9 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
   // XML gốc có quan hệ (ảnh, biểu đồ…) chỉ dùng lại trên đúng trang chiếu gốc còn giữ rels
   // video/âm thanh: XML gốc chỉ dùng khi tệp, cắt, mờ dần, ảnh bìa chưa đổi (phần đó nằm trong XML hình)
   const mediaSame = !sh.media || sh.media.orig === mediaPartPrint(sh.media, sh.src);
-  const raw = raw0 && mediaSame ? rawFor(c, raw0, sh.kpart, slideRels, nextRel) : undefined;
+  // SmartArt đã đổi cỡ, xoay, lật: ghi thành nhóm hình (khung SmartArt không mang được bản vẽ đã co giãn)
+  const smartCh = !!raw0 && !!sh.kids && !!sh.orig && /^<p:graphicFrame\b/.test(raw0) && (() => { const o = JSON.parse(sh.orig!); return c.resize || o[2] !== sh.w || o[3] !== sh.h || !!sh.rot || !!sh.flipH || !!sh.flipV; })();
+  const raw = raw0 && mediaSame && !smartCh ? rawFor(c, raw0, sh.kpart, slideRels, nextRel) : undefined;
   c.isRaw = !!raw;
   if (raw && (sh.kind === 'table' || sh.kind === 'chart')) {
     const unchanged = sh.kind === 'table' ? !sh.tmap && sh.cellFmt === sh.cellFmt0 && sh.orig === tablePrint({ ...sh, w: JSON.parse(sh.orig ?? '{}').w, h: JSON.parse(sh.orig ?? '{}').h }) : sh.orig === JSON.stringify(sh.chart);
@@ -249,7 +252,7 @@ function shapeXmlInner(c: Ctx, sh: Shape, id: number, name: string, slideRels: R
     // nhóm hình tạo trong P.Office (hoặc nhóm dán từ tệp khác): tọa độ hình con tính từ góc nhóm
     const kidsXml = sh.kids.map((k) => shapeXml(c, k, id, slideRels, nextRel)).join('');
     c.isRaw = false;
-    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm.replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm>`)}</p:grpSpPr>${kidsXml}</p:grpSp>`;
+    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"${sh.alt ? ` descr="${esc(sh.alt).replace(/\n/g, '&#10;')}"` : ''}/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm.replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${w}" cy="${h}"/></a:xfrm>`)}</p:grpSpPr>${kidsXml}</p:grpSp>`;
   }
   if (sh.kind === 'keep' && raw0) return '';
   if (sh.kind === 'table' && sh.rows) return tableXml(c, sh, id, name, x, y, w, h);
@@ -756,6 +759,8 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
     // bỏ quan hệ không còn dùng (ảnh, biểu đồ đã xóa hoặc đã ghi lại) để tệp không phình qua mỗi lần lưu
     const refs = new Set(Array.from(sx.matchAll(relAttr(sx))).map((x) => x[2]));
     const FREE = /\/(image|chart|hyperlink|slide|video|audio|media|diagram\w+|oleObject|package)$/;
+    // bản vẽ của SmartArt chỉ được nhắc tên trong phần dữ liệu, không có trong XML trang
+    if (rels.some((r) => /\/diagramDrawing$/.test(r.type))) for (const [id, v] of await smartParts(part, rels, text)) if (refs.has(id)) rels.forEach((r) => { if (/\/diagramDrawing$/.test(r.type) && joinPath(part, r.target) === v.part) refs.add(r.id); });
     const live = rels.filter((r) => !FREE.test(r.type) || refs.has(r.id));
     parts[part] = sx; parts[relsPath(part)] = writeRels(live);
   }

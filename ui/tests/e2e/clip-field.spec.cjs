@@ -36,7 +36,7 @@ module.exports = async ({ browser, baseURL, expect, step, mac }) => {
   const hf = () => p.evaluate(() => document.activeElement.innerText.trim());
   await cmd('Cắt'); expect.equal(await hf(), 'mot hai'); await cmd('Dán'); expect.equal(await hf(), 'mot hai ba');
 
-  const box = async () => { await open('#writer', '.body-ed p'); await tab('Chèn'); await p.click('button:has-text("Hộp văn bản")'); await p.waitForTimeout(600); await p.keyboard.type('mot hai ba'); await tab('Trang đầu'); };
+  const box = async () => { await open('#writer', '.body-ed p'); await tab('Chèn'); await p.click('button:has-text("Hộp văn bản")'); await p.keyboard.press('Enter'); await p.waitForTimeout(600); await p.keyboard.type('mot hai ba'); await tab('Trang đầu'); };
   const tx = () => p.evaluate(() => { const l = [...document.querySelectorAll('.body-ed .wsh-tx')]; return { n: l.length, t: [...l[0].querySelectorAll('[data-b]')].map((x) => x.textContent.replace(/[\u200b\u00a0]/g, (c) => (c === '\u200b' ? '' : ' '))) }; });
   const body = () => p.evaluate(() => [...document.querySelectorAll('.body-ed p')].map((x) => { const c = x.cloneNode(true); c.querySelectorAll('.wsh').forEach((e) => e.remove()); return c.textContent.replace(/\u200b/g, ''); }));
   for (const how of ['thanh lệnh', 'phím tắt']) {

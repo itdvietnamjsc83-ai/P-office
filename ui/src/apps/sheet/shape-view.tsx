@@ -8,7 +8,6 @@ import { richOfPlain } from '../slide/textfmt';
 import { resizeBox } from '../slide/ops';
 import { inkOn, fillNow } from '../slide/shape-style';
 import type { Rich, Shape } from '../slide/model';
-import type { LibShape } from '../slide/shape-lib';
 import type { Pic } from './model';
 import { shapeOfPic } from './drawing';
 
@@ -77,14 +76,6 @@ export function blankRich(sh: Shape, font = 'Calibri', sz = 11): Rich {
   const box = sh.kind === 'text', { rich } = richOfPlain('', { sz, font, color: box ? '#000000' : inkOn(fillNow(sh)), algn: box ? 'l' : 'ctr', ptPx: 4 / 3, anchor: box ? 't' : 'ctr', ins: [9.6, 4.8, 9.6, 4.8], fit: 'shape', bRaw: `<a:bodyPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" vertOverflow="overflow" horzOverflow="overflow" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="${box ? 't' : 'ctr'}"/>` });
   rich.paras.forEach((p) => { p.own = true; });
   return rich;
-}
-/** hình mới chèn vào trang tính, tô theo màu chủ đề của sổ */
-export function newShape(it: LibShape | 'text', accent: string, font?: string, sz?: number): Shape {
-  const b = { id: 's' + Date.now().toString(36), x: 0, y: 0 };
-  if (it === 'text') { const sh: Shape = { ...b, kind: 'text', w: 200, h: 60, fill: '#FFFFFF', stroke: '#7F7F7F', prst: 'rect', fillX: { kind: 'solid', c: '#FFFFFF' }, lineX: { c: '#7F7F7F', w: 1 } }; return { ...sh, rich: blankRich(sh, font, sz) }; }
-  if (it.kind === 'line') return { ...b, kind: 'line', w: it.w, h: it.h, fill: 'transparent', stroke: '#000000', prst: it.prst, adj: it.adj, fillX: { kind: 'none' }, lineX: { c: '#000000', w: 1.33, ...(it.head ? { head: it.head } : {}), ...(it.tail ? { tail: it.tail } : {}) } };
-  const sh: Shape = { ...b, kind: 'rect', w: it.w, h: it.h, fill: accent, stroke: '#1F3864', prst: it.prst, fillX: { kind: 'solid', c: accent }, lineX: { c: '#1F3864', w: 1.33 } };
-  return { ...sh, rich: blankRich(sh, font, sz) };
 }
 /** hình → HTML cho bản in */
 export const shapeHtml = (p: Pic): string => renderToStaticMarkup(<ShapeBody sh={shapeOfPic(p)} />);

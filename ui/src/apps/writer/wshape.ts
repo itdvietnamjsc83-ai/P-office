@@ -10,8 +10,8 @@
    - Ghi DOCX: chưa sửa → XML gốc; sửa vị trí/cỡ/màu/chữ → vá XML gốc; hình mới → wps trong mc:AlternateContent.
    ===================================================================== */
 import type { DCtx, Fill, Line } from '../slide/dml';
-import { adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
-import { at, atn, escHtml, kid, parseXml, ser } from './docx-common';
+import { cmCuts, adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
+import { NS_DECL, at, atn, escHtml, kid, parseXml, ser } from './docx-common';
 
 /* ---------- kiểu dữ liệu ---------- */
 export type WLine = Line & { dn?: string };
@@ -460,7 +460,7 @@ function spSvg(ws: WS, kid: boolean): string {
     return `<g${T}><g transform="scale(${r2(sx * 1e4) / 1e4} ${r2(sy * 1e4) / 1e4})">${inner}</g></g>`;
   }
   const defs: string[] = [];
-  const geo = ws.d ? { d: ws.d, open: !!ws.nf, inner: undefined as string | undefined } : prstPath(ws.prst ?? 'rect', w, h, ws.adj);
+  const geo = ws.d ? { d: ws.d, open: !!ws.nf, inner: undefined as string | undefined, nb: undefined as 0 | 1 | undefined } : prstPath(ws.prst ?? 'rect', w, h, ws.adj);
   const pT = ws.d ? ` transform="scale(${r2((w / 1000) * 1e5) / 1e5} ${r2((h / 1000) * 1e5) / 1e5})"` : '';
   const ln = ws.ln;
   const fill = geo.open ? 'none' : fillAttr(ws.fill, id, w, h, defs);
@@ -468,12 +468,18 @@ function spSvg(ws: WS, kid: boolean): string {
   if (ln) {
     // nét mảnh hơn 1px vẽ đủ 1px như Word trên màn hình (không bị mờ xám); đường ngang/dọc vẽ sắc nét
     const axis = !ws.d && (h < 0.5 || w < 0.5);
-    stroke = ` stroke="${ln.c}" stroke-width="${Math.max(1, ln.w)}"${axis ? ' shape-rendering="crispEdges"' : ''}${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} stroke-linecap="${ln.cap ?? 'butt'}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+    stroke = ` stroke="${ln.c}" stroke-width="${Math.max(ln.cm ? 3 : 1, ln.w)}"${axis ? ' shape-rendering="crispEdges"' : ''}${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} stroke-linecap="${ln.cap ?? 'butt'}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
     if (ln.head) { defs.push(marker(id + 'h', ln.head, ln.c)); stroke += ` marker-start="url(#${id}h)"`; }
     if (ln.tail) { defs.push(marker(id + 't', ln.tail, ln.c)); stroke += ` marker-end="url(#${id}t)"`; }
   }
+  let one = `<path d="${geo.d}"${pT} fill="${fill}"${geo.nb === 1 ? ' stroke="none"' : stroke}/>`;
+  if (ln?.cm && geo.nb !== 1) { // nét ghép: khoét khe giữa bằng mặt nạ
+    const box = `x="${-w - 99}" y="${-h - 99}" width="${3 * w + 198}" height="${3 * h + 198}"`, plain = stroke.replace(/ marker-(start|end)="[^"]*"/g, '');
+    defs.push(`<mask id="${id}c" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cmCuts(ln).map(([cw, c]) => `<path d="${geo.d}"${pT} fill="none"${plain.replace(/ stroke="[^"]*"/, ` stroke="${c}"`).replace(/ stroke-width="[^"]*"/, ` stroke-width="${cw}"`)}/>`).join('')}</mask>`);
+    one = `<path d="${geo.d}"${pT} fill="${fill}" stroke="none"/><g mask="url(#${id}c)"><path d="${geo.d}"${pT} fill="none"${stroke}/></g>`;
+  }
   const hit = geo.open || h < 4 || w < 4 ? `<path class="wsh-hit" d="${geo.d}"${pT} fill="none" stroke="transparent" stroke-width="9" vector-effect="non-scaling-stroke"/>` : '';
-  return `<g${T}${kid && ws.sh ? ` style="filter:${ws.sh}"` : ''}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}<path d="${geo.d}"${pT} fill="${fill}"${stroke}/>${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
+  return `<g${T}${kid && ws.sh ? ` style="filter:${ws.sh}"` : ''}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${one}${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
 }
 /** SVG của hình ở cấp ngoài cùng (vừa khung phần tử) */
 export function shapeSvg(ws: WS): string {
@@ -481,10 +487,12 @@ export function shapeSvg(ws: WS): string {
   // SVG cao/rộng 0 không được vẽ (đường nằm ngang/dọc) → khung tối thiểu 1px, nét vẽ tràn ra ngoài (overflow visible)
   return `<svg class="wsh-g" xmlns="http://www.w3.org/2000/svg" width="${Math.max(1, w)}" height="${Math.max(1, h)}" overflow="visible" style="position:absolute;left:0;top:0;overflow:visible${ws.sh && ws.k === 'sp' ? `;filter:${ws.sh}` : ''}">${spSvg({ ...ws, rot: undefined, x: 0, y: 0 }, false)}</svg>`;
 }
+/** hướng chữ trong hình: xoay 90° (vert), 270° (vert270) */
+export const vertCss = (v?: string) => (!v || v === 'horz' ? '' : ';writing-mode:vertical-rl' + (v === 'vert270' ? ';rotate:180deg' : ''));
 function txDiv(t: TxOut, i: number): string {
   const pos = t.box ? `left:${r2(t.box[0] * 100)}%;top:${r2(t.box[1] * 100)}%;width:${r2(t.box[2] * 100)}%;height:${r2(t.box[3] * 100)}%` : 'left:0;top:0;width:100%;height:100%';
   const jc = t.tx.va === 'ctr' ? 'center' : t.tx.va === 'b' ? 'flex-end' : 'flex-start';
-  return `<span class="wsh-tx" contenteditable="true" data-i="${i}" data-txh="?" style="${pos};padding:${t.tx.t}px ${t.tx.r}px ${t.tx.b}px ${t.tx.l}px;justify-content:${jc}">${spanBlocks(t.html) || '<span data-b="p"><br></span>'}</span>`;
+  return `<span class="wsh-tx" contenteditable="true" data-i="${i}" data-txh="?" style="${pos};padding:${t.tx.t}px ${t.tx.r}px ${t.tx.b}px ${t.tx.l}px;justify-content:${jc}${vertCss(t.tx.vert)}">${spanBlocks(t.html) || '<span data-b="p"><br></span>'}</span>`;
 }
 /* Chữ trong hình nằm trong đoạn neo (<p>): trình phân tích HTML không cho <p>/<div>/<table> lồng trong <p> (tự đóng đoạn ngoài),
    nên các khối của hộp văn bản được biểu diễn bằng <span data-b="p|h1|li|table|tr|td…"> (CSS hiển thị như khối) và đổi lại khi ghi DOCX. */
@@ -725,7 +733,7 @@ export const DN_OF = (ln: WLine) => ln.dn ?? (ln.dash ? (() => { const a = ln.da
 export function lnXml(ln: WLine | null | undefined): string {
   if (!ln) return '<a:ln><a:noFill/></a:ln>';
   const dn = DN_OF(ln);
-  return `<a:ln w="${emu(ln.w)}"${ln.cap === 'round' ? ' cap="rnd"' : ''}><a:solidFill>${clrXml(ln.c)}</a:solidFill>${dn && dn !== 'solid' ? `<a:prstDash val="${dn}"/>` : ''}${ln.head ? `<a:headEnd type="${ln.head}"/>` : ''}${ln.tail ? `<a:tailEnd type="${ln.tail}"/>` : ''}</a:ln>`;
+  return `<a:ln w="${emu(ln.w)}"${ln.cap === 'round' ? ' cap="rnd"' : ''}${ln.cm ? ` cmpd="${ln.cm}"` : ''}><a:solidFill>${clrXml(ln.c)}</a:solidFill>${dn && dn !== 'solid' ? `<a:prstDash val="${dn}"/>` : ''}${ln.head ? `<a:headEnd type="${ln.head}"/>` : ''}${ln.tail ? `<a:tailEnd type="${ln.tail}"/>` : ''}</a:ln>`;
 }
 const isLineGeom = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector');
 function wrapXml(anc: Anc): string {
@@ -878,7 +886,7 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
   const xf = `<a:xfrm${ws.rot ? ` rot="${Math.round(ws.rot * 60000)}"` : ''}${ws.fh ? ' flipH="1"' : ''}${ws.fv ? ' flipV="1"' : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
   const tx = txEls.length ? `<wps:txbx><w:txbxContent>${w.txXml(unspanBlocks(txEls[0].innerHTML)) || '<w:p/>'}</w:txbxContent></wps:txbx>` : '';
   const t = ws.tx ?? { l: 9.6, t: 4.8, r: 9.6, b: 4.8 };
-  const body = `<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="${emu(t.l)}" tIns="${emu(t.t)}" rIns="${emu(t.r)}" bIns="${emu(t.b)}" anchor="${t.va ?? 't'}" anchorCtr="0" upright="1"><a:noAutofit/></wps:bodyPr>`;
+  const body = `<wps:bodyPr rot="0" vert="${t.vert ?? 'horz'}" wrap="square" lIns="${emu(t.l)}" tIns="${emu(t.t)}" rIns="${emu(t.r)}" bIns="${emu(t.b)}" anchor="${t.va ?? 't'}" anchorCtr="0" upright="1"><a:noAutofit/></wps:bodyPr>`;
   const graphic = `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPS}"><wps:wsp>${line ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr/>'}<wps:spPr>${xf}${geomXml(ws)}${line ? '' : fillXml(ws.fill, w.addImg)}${lnXml(ws.ln)}${ws.sh ? shadowXml(ws.sh, emu) : ''}</wps:spPr>${tx}${body}</wps:wsp></a:graphicData></a:graphic>`;
   const name = el.dataset.name || (txEls.length ? `Hộp văn bản ${id}` : `Hình ${id}`);
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(name)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic };
@@ -927,8 +935,21 @@ export function groupXml(g: HTMLElement, w: WCtx, kidXml: (el: HTMLElement) => s
   const body = groupBody(doc, g, w, kidXml, true); if (!body) return null;
   const id = w.nextId();
   const parts = { eff: EFF0, docPr: `<wp:docPr id="${id}" name="${escHtml(g.dataset.name || `Nhóm ${id}`)}"/>`, cnv: '<wp:cNvGraphicFramePr/>', graphic: `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${WPG}">${ser(body)}</a:graphicData></a:graphic>` };
-  return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${anchorXml(anc, emu(boxW(g)), emu(boxH(g)), parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
+  const cx = emu(boxW(g)), cy = emu(boxH(g)), inl = (g.dataset.wrap ?? 'inline') === 'inline'; // sơ đồ, nhóm đặt cùng dòng với chữ
+  return `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing xmlns:wpg="${WPG}">${inl ? inlineXmlOf(cx, cy, parts) : anchorXml(anc, cx, cy, parts, w.geo)}</w:drawing></mc:Choice></mc:AlternateContent>`;
 }
+/** SmartArt của tệp vừa đổi cỡ, xoay hay sửa chữ → nhóm hình thường (khung SmartArt không mang được các sửa này). Chỉ dời chỗ hoặc chưa sửa → null, ghi theo XML gốc */
+export function smartToGroup(el: HTMLElement, orig: string | undefined, w: WCtx, kidXml: (k: HTMLElement) => string): string | null {
+  if (!orig || !/graphicData\b[^>]*\/diagram"/.test(orig)) return null;
+  foldShape(el); const ws = wsOf0(el), ext = /<wp:extent\b[^>]*?\bcx="(\d+)"[^>]*?\bcy="(\d+)"/.exec(orig); if (!ws || !ext) return null;
+  const tx = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wsh-tx')).some((t) => t.dataset.txh && t.dataset.txh !== '?' && hash(t.innerHTML) !== t.dataset.txh);
+  if (!tx && !ws.rot && !ws.fh && !ws.fv && Math.abs(emu(ws.w) - +ext[1]) < 2 * EMU && Math.abs(emu(ws.h) - +ext[2]) < 2 * EMU) return null;
+  const copy = el.cloneNode(true) as HTMLElement, holder = el.ownerDocument.createElement('div'); holder.appendChild(copy);
+  const g = wshToGroup(copy), x = g ? groupXml(g, w, kidXml) : null; if (!x || (el.dataset.wrap && el.dataset.wrap !== 'inline')) return x;
+  const root = parseXml(`<x ${NS_DECL}>${x}</x>`).documentElement, box = root.getElementsByTagNameNS('*', 'anchor')[0]; // SmartArt nằm cùng dòng chữ thì nhóm cũng nằm cùng dòng
+  return box ? `<mc:AlternateContent><mc:Choice Requires="wpg">${rewrap(box, null, emu(ws.w), emu(ws.h))}</mc:Choice></mc:AlternateContent>` : x;
+}
+const wsOf0 = (el: HTMLElement): WS | null => { try { return JSON.parse(el.dataset.ws ?? ''); } catch { return null; } };
 /** Nhóm mở từ tệp (một hình vẽ nhiều con) → nhóm gồm từng đối tượng riêng, để Bỏ nhóm được như Word */
 export function wshToGroup(el: HTMLElement): HTMLElement | null {
   let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return null; }
@@ -960,7 +981,7 @@ export function wshToGroup(el: HTMLElement): HTMLElement | null {
   fill(g, ws, 1, 1);
   if (!g.children.length) return null;
   g.dataset.wrap = el.dataset.wrap === 'behind' ? 'behind' : 'front';
-  for (const k of ['anc', 'z', 'z0', 'pl', 'name']) if (el.dataset[k] !== undefined) g.dataset[k] = el.dataset[k];
+  for (const k of ['anc', 'z', 'z0', 'pl', 'name', 'alt']) if (el.dataset[k] !== undefined) g.dataset[k] = el.dataset[k];
   Object.assign(g.style, { position: 'absolute', left: el.style.left, top: el.style.top, zIndex: el.style.zIndex, width: el.style.width, height: el.style.height });
   turn(g, ws);
   el.replaceWith(g);

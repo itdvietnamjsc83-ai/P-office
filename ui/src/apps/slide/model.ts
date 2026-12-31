@@ -36,6 +36,8 @@ export type Run = {
   raw?: string; o?: string;
   /** liên kết gắn vào chữ: URL, next/prev/first/last, part:<phần slide> */
   href?: string;
+  /** hiệu ứng chữ nghệ thuật: viền chữ, tô chuyển sắc, họa tiết, bóng */
+  fx?: import('./text-fx').TextFx;
 };
 export type Bullet = { ch?: string; auto?: string; start?: number; font?: string; color?: string; szPct?: number; szPts?: number };
 export type Spacing = { pct?: number; pts?: number };
@@ -68,7 +70,7 @@ export type CellFmt = { fill?: string; bd?: [string | undefined, string | undefi
 export type Glue = { id: string; idx: number; u?: number; v?: number };
 export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'star' | 'triangle' | 'text' | 'image' | 'line' | 'keep' | 'table' | 'chart';
 export type Shape = {
-  id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string;
+  id: string; kind: ShapeKind; x: number; y: number; w: number; h: number; fill: string; stroke: string; text?: string; name?: string; /** văn bản thay thế; nhóm sơ đồ: dàn ý của sơ đồ */ alt?: string;
   /** ảnh: data URL; keep: nhãn hiển thị; prst: tên hình PPTX gốc (giữ khi ghi lại); kobj: khóa XML gốc giữ nguyên; rot: góc xoay */
   src?: string; label?: string; prst?: string; kobj?: string; rot?: number; textColor?: string; textSize?: number; textAlign?: 'left' | 'center' | 'right';
   font?: string; bold?: boolean; italic?: boolean;

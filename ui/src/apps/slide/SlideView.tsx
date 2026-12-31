@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { flushSync } from 'react-dom';
 import { ImageIcon } from 'lucide-react';
 import type { Glue, HF, Layout, Master, Ph, Rich, Shape, SlideSize, SlideT, Stroke } from './model';
-import { fillColor, prstPath, type Fill, type Line } from './dml';
+import { cmCuts, fillColor, prstPath, type Fill, type Line } from './dml';
 import { bulletTexts, paraCss, plainOf, richFromDom, richFromPlain, richPrint, runCss } from './rich';
 import { DEFAULT_SIZE, ptPxOf, today } from './model';
 import { cellSource } from './table-xml';
@@ -81,9 +81,9 @@ export function GeomSvg({ sh, hit }: { sh: Shape; /** bề dày vùng bấm quan
   const line = effLine(sh);
   const flip = sh.flipH || sh.flipV ? `scale(${sh.flipH ? -1 : 1}, ${sh.flipV ? -1 : 1})` : undefined;
   const svgStyle: CSSProperties = { overflow: 'visible', transform: flip, filter: sh.shadow };
-  const geo = sh.path ? { d: sh.path, open: false as boolean | undefined, inner: undefined as string | undefined } : prstPath(sh.prst ?? KIND_GEOM[sh.kind] ?? 'rect', w, h, sh.adj);
+  const geo = sh.path ? { d: sh.path, open: false as boolean | undefined, inner: undefined as string | undefined, nb: undefined as 0 | 1 | undefined } : prstPath(sh.prst ?? KIND_GEOM[sh.kind] ?? 'rect', w, h, sh.adj);
   const pathT = sh.path ? `scale(${w / 1000} ${h / 1000})` : undefined;
-  const strokeProps = line ? { stroke: line.c, strokeWidth: line.w, strokeDasharray: line.dash, strokeLinecap: line.cap ?? 'butt', strokeLinejoin: 'round' as const, vectorEffect: sh.path ? 'non-scaling-stroke' as const : undefined } : { stroke: 'none' };
+  const strokeProps = line ? { stroke: line.c, strokeWidth: line.cm ? Math.max(3, line.w) : line.w, strokeDasharray: line.dash, strokeLinecap: line.cap ?? 'butt', strokeLinejoin: 'round' as const, vectorEffect: sh.path ? 'non-scaling-stroke' as const : undefined } : { stroke: 'none' };
   if (sh.kind === 'image' && sh.src) {
     const [l, t, r, b] = sh.crop ?? [0, 0, 0, 0];
     const W = w / (1 - l - r || 1), H = h / (1 - t - b || 1);
@@ -110,12 +110,17 @@ export function GeomSvg({ sh, hit }: { sh: Shape; /** bề dày vùng bấm quan
   }
   // đường kẻ nằm ngang/thẳng đứng có khung cao hoặc rộng bằng 0: vẽ theo cỡ thật
   const isLine = sh.kind === 'line' && !sh.path; if (isLine) geo.d = prstPath(sh.prst ?? 'line', sh.w, sh.h, sh.adj).d;
+  const main = <path d={geo.d} transform={pathT} fill={line?.cm ? 'none' : fillAttr} {...(geo.nb === 1 ? { stroke: 'none' } : strokeProps)} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} />;
   return (
     <svg {...(isLine ? { width: w, height: h } : { width: '100%', height: '100%' })} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={isLine ? { ...svgStyle, display: 'block', transformOrigin: `${sh.w / 2}px ${sh.h / 2}px` } : svgStyle}>
       {hit && isLine && <path className="ln-hit" d={geo.d} fill="none" stroke="transparent" strokeWidth={Math.max(hit, (line?.w ?? 0) + 4)} />}
       <defs>{def}{line?.head && <Marker id={gid + 'h'} type={line.head} c={line.c} />}{line?.tail && <Marker id={gid + 't'} type={line.tail} c={line.c} />}</defs>
-      <path d={geo.d} transform={pathT} fill={fillAttr} {...strokeProps} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} />
-      {geo.inner && <path d={geo.inner} fill="none" {...(line ? strokeProps : { stroke: 'rgba(0,0,0,.35)', strokeWidth: 1 })} />}
+      {line?.cm && <>
+        <mask id={gid + 'c'} maskUnits="userSpaceOnUse" x={-w - 99} y={-h - 99} width={3 * w + 198} height={3 * h + 198}><rect x={-w - 99} y={-h - 99} width={3 * w + 198} height={3 * h + 198} fill="#fff" />{cmCuts(line).map(([cw, c], i) => <path key={i} d={geo.d} transform={pathT} fill="none" {...strokeProps} stroke={c} strokeWidth={cw} />)}</mask>
+        <path d={geo.d} transform={pathT} fill={fillAttr} stroke="none" />
+      </>}
+      {line?.cm ? <g mask={`url(#${gid}c)`}>{main}</g> : main}
+      {geo.inner && (line || geo.nb === undefined) && <path d={geo.inner} fill="none" {...(line ? strokeProps : { stroke: 'rgba(0,0,0,.35)', strokeWidth: 1 })} />}
     </svg>
   );
 }

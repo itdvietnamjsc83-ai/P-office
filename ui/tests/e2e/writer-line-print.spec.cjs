@@ -5,8 +5,8 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
   await page.setViewportSize({ width: 1500, height: 950 }); await page.goto(baseURL + '#writer'); await page.waitForSelector('.ed'); await page.waitForTimeout(500);
   step('Chèn Đường thẳng, Mũi tên: nét đen như hình mẫu trong bảng chọn');
   for (const n of ['Đường thẳng', 'Mũi tên']) {
-    await page.click('.tabs button:text-is("Chèn")'); await page.locator('.ribbon button:has(.rb-label:text-is("Hình dạng")):visible').first().click();
-    await page.locator(`[role=menu] >> text="${n}"`).first().click(); await page.waitForTimeout(300);
+    await page.click('.tabs button:text-is("Chèn")'); await page.locator('.ribbon button:has(.rb-label:text-is("Hình khối")):visible').first().click();
+    await page.locator(`.pop-menu .pm-item[title="${n}"]`).first().click(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
   }
   const ln = await page.$$eval('.ed .shape.wsh', (x) => x.map((e) => { const p = e.querySelector('g > path[stroke]:not(.wsh-hit)'); return [p.getAttribute('stroke'), p.getAttribute('stroke-width'), JSON.parse(e.dataset.ws).ln.w].join(); }));
   expect.deepEqual(ln, ['#000000,1,1', '#000000,1,1']);

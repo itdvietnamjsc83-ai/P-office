@@ -293,6 +293,14 @@ export async function captureScreen(): Promise<string> {
   }
 }
 
+export type ShotWin = { id: number; title: string; app: string; thumb: string };
+/** bản cài đặt chụp được từng cửa sổ, từng vùng (macOS, Windows); null: nơi này chỉ có cách của trình duyệt */
+export async function shotWindows(): Promise<ShotWin[] | null> { try { return (await tauri()?.core.invoke<ShotWin[]>('shot_windows')) ?? null; } catch { return null; } }
+const pngUrl = async (cmd: string, a?: Record<string, unknown>): Promise<string> => { const r = await tauri()!.core.invoke<ArrayBuffer | number[]>(cmd, a), u = r instanceof ArrayBuffer ? new Uint8Array(r) : new Uint8Array(r); return new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = () => no(f.error); f.readAsDataURL(new Blob([u], { type: 'image/png' })); }); };
+export const shotWindow = (id: number) => pngUrl('shot_window', { id });
+/** ẩn cửa sổ P.Office rồi chụp cả màn hình; nơi không có lệnh này thì trình duyệt cho chọn màn hình, cửa sổ */
+export async function shotScreen(): Promise<string> { if (tauri()) { try { return await pngUrl('shot_screen'); } catch (e) { if (!navigator.mediaDevices?.getDisplayMedia) throw e; } } return captureScreen(); }
+
 /* ---------- vỏ gọi giao diện ---------- */
 export type MenuHandler = (id: string) => void;
 type PoWin = { __poMenu?: MenuHandler; __poOpenPaths?: (paths: string[]) => void };

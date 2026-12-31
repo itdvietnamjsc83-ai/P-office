@@ -78,7 +78,7 @@ describe('XLSX đọc', () => {
     expect(s.setup.gridlines).toBe(true); expect(s.setup.centerH).toBe(true);
     expect(s.setup.header).toBe('&[Tab]'); expect(s.setup.footer).toBe('Trang &[Page] / &[Pages]');
     expect(s.groups).toEqual([{ r0: 13, r1: 15 }]);
-    expect(s.colGroups).toEqual([{ r0: 7, r1: 8, collapsed: false }]);
+    expect(s.colGroups).toEqual([{ r0: 7, r1: 8 }]);
     expect(f.names.Don_gia).toBe("'Dữ liệu'!$C$2:$C$5");
     const t = f.book[1];
     expect(t.tables?.[0]).toMatchObject({ r0: 0, c0: 0, r1: 6, c1: 2, name: 'BangDoanhThu', banded: true });

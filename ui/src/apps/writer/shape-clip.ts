@@ -5,14 +5,8 @@ import { plainOf } from '../slide/rich';
 import { PT96, packShapes, unpackShapes } from '../slide/shape-carry';
 import { patchFill, patchLine, fillNow, lineNow } from '../slide/shape-style';
 import { isLineShape } from './shape-ops';
-import { DN_OF, shapeHtml, withImg, type Anc, type Tx, type WS } from './wshape';
+import { DN_OF, shapeHtml, withImg, type Anc, type ReadShape, type Tx, type WS } from './wshape';
 
-/** đường vẽ: M L C Q A Z tuyệt đối, co giãn theo hai chiều */
-const pathBy = (d: string, kx: number, ky: number) => d.replace(/([MLCQAZ])([^MLCQAZ]*)/gi, (_, c: string, a: string) => {
-  const n = (a.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) ?? []).map(Number), r = (v: number) => +v.toFixed(2);
-  if (c.toUpperCase() === 'A') { const o: number[] = []; for (let i = 0; i + 6 < n.length; i += 7) o.push(r(n[i] * kx), r(n[i + 1] * ky), n[i + 2], n[i + 3], n[i + 4], r(n[i + 5] * kx), r(n[i + 6] * ky)); return `${c}${o.join(' ')} `; }
-  return `${c}${n.map((v, i) => r(v * (i % 2 ? ky : kx))).join(' ')} `;
-}).trim();
 const hex = (c: string) => { const m = /rgba?\((\d+), ?(\d+), ?(\d+)/.exec(c); return m ? '#' + [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, '0')).join('').toUpperCase() : c; };
 
 /** chữ trong hình → Rich, theo định dạng đang hiện */
@@ -31,7 +25,7 @@ function richOfTx(t: HTMLElement, tx?: Tx): Rich {
     while (runs.length && runs[runs.length - 1].br) runs.pop();
     paras.push({ ...base, runs, lvl: 0, algn: al === 'center' ? 'ctr' : al === 'right' || al === 'end' ? 'r' : al === 'justify' ? 'just' : 'l', marL: 0, indent: 0, bu: null, own: true });
   }
-  return { paras, anchor: tx?.va ?? 't', ins: [tx?.l ?? 9.6, tx?.t ?? 4.8, tx?.r ?? 9.6, tx?.b ?? 4.8], wrap: true, ptPx: PT96 };
+  return { paras, anchor: tx?.va ?? 't', ins: [tx?.l ?? 9.6, tx?.t ?? 4.8, tx?.r ?? 9.6, tx?.b ?? 4.8], wrap: true, ptPx: PT96, ...(tx?.vert ? { vert: tx.vert } : {}) };
 }
 const num = (v: string | undefined) => parseFloat(v ?? '') || 0;
 let N = 0;
@@ -40,7 +34,7 @@ export function shapeOfEl(el: HTMLElement): Shape | null {
   const id = `w${Date.now().toString(36)}${N++}`, at = { id, x: num(el.style.left), y: num(el.style.top) };
   if (el.classList.contains('obj-group')) {
     const kids = (Array.from(el.children) as HTMLElement[]).sort((a, b) => num(a.dataset.z) - num(b.dataset.z)).map(shapeOfEl); if (!kids.length || kids.some((k) => !k)) return null;
-    return { ...at, kind: 'rect', w: num(el.style.width), h: num(el.style.height), fill: 'transparent', stroke: 'transparent', kids: kids as Shape[], ...(num(el.dataset.rot) ? { rot: num(el.dataset.rot) } : {}), name: el.dataset.name };
+    return { ...at, kind: 'rect', w: num(el.style.width), h: num(el.style.height), fill: 'transparent', stroke: 'transparent', kids: kids as Shape[], ...(num(el.dataset.rot) ? { rot: num(el.dataset.rot) } : {}), name: el.dataset.name, ...(el.dataset.alt ? { alt: el.dataset.alt } : {}) };
   }
   if (el.tagName === 'IMG') return { ...at, kind: 'image', w: num(el.style.width) || el.offsetWidth, h: num(el.style.height) || el.offsetHeight, fill: 'transparent', stroke: 'transparent', src: (el as HTMLImageElement).src, ...(num(el.dataset.rot) ? { rot: num(el.dataset.rot) } : {}) };
   if (!el.classList.contains('wsh')) return null;
@@ -50,7 +44,7 @@ export function shapeOfEl(el: HTMLElement): Shape | null {
   const fill = line || !ws.fill ? ({ kind: 'none' } as const) : ws.fill.kind === 'img' ? { kind: 'img' as const, src: ws.fill.src } : ws.fill;
   return {
     ...at, kind: line ? 'line' : 'rect', w: ws.w, h: ws.h, ...(ws.rot ? { rot: ws.rot } : {}), ...(ws.fh ? { flipH: true } : {}), ...(ws.fv ? { flipV: true } : {}),
-    ...(ws.d ? { path: pathBy(ws.d, ws.w / 1000, ws.h / 1000), prst: 'custom' } : { prst: ws.prst ?? 'rect', ...(ws.adj ? { adj: ws.adj } : {}) }),
+    ...(ws.d ? { path: ws.d, prst: 'custom' } : { prst: ws.prst ?? 'rect', ...(ws.adj ? { adj: ws.adj } : {}) }),
     ...(patchFill(fill) as { fill: string }), ...(patchLine(ln ? { c: ln.c, w: ln.w, ...(ln.dash ? { dash: ln.dash } : {}), ...(dn && dn !== 'solid' ? { pd: dn } : {}), ...(ln.head ? { head: ln.head } : {}), ...(ln.tail ? { tail: ln.tail } : {}), ...(ln.cap ? { cap: ln.cap } : {}) } : null) as { stroke: string }),
     ...(ws.sh ? { shadow: ws.sh } : {}), ...(rich ? { rich, text: plainOf(rich) || undefined } : {}), name: el.dataset.name,
   };
@@ -65,16 +59,25 @@ export function packRange(r: Range, root: HTMLElement): string {
 
 const wsOf = (s: Shape): { ws: WS; tx: { html: string; box: null; tx: Tx }[] } => {
   const line = s.kind === 'line', f = fillNow(s), l = lineNow(s), r = s.rich, has = !line && !!r?.paras.some((p) => p.runs.some((x) => x.t));
-  const tx: Tx | undefined = has ? { l: r!.ins[0], t: r!.ins[1], r: r!.ins[2], b: r!.ins[3], ...(r!.anchor !== 't' ? { va: r!.anchor } : {}) } : undefined;
+  const tx: Tx | undefined = has ? { l: r!.ins[0], t: r!.ins[1], r: r!.ins[2], b: r!.ins[3], ...(r!.anchor !== 't' ? { va: r!.anchor } : {}), ...(r!.vert ? { vert: r!.vert } : {}) } : undefined;
   const { pd, ...ln } = l ?? { c: '', w: 0 };
   return {
     ws: {
-      k: 'sp', w: s.w, h: s.h, ...(s.path ? { d: pathBy(s.path, 1000 / (s.w || 1), 1000 / (s.h || 1)), ...(f?.kind === 'none' && !/Z/i.test(s.path) ? { nf: 1 as const } : {}) } : { prst: s.prst ?? 'rect', ...(s.adj?.length ? { adj: s.adj } : {}) }),
+      k: 'sp', w: s.w, h: s.h, ...(s.path ? { d: s.path, ...(f?.kind === 'none' && !/Z/i.test(s.path) ? { nf: 1 as const } : {}) } : { prst: s.prst ?? 'rect', ...(s.adj?.length ? { adj: s.adj } : {}) }),
       ...(s.rot ? { rot: s.rot } : {}), ...(s.flipH ? { fh: 1 as const } : {}), ...(s.flipV ? { fv: 1 as const } : {}), ...(line ? {} : { fill: f?.kind === 'img' ? { ...f, n: Date.now() } : f }), ln: l ? { ...ln, ...(pd ? { dn: pd } : {}) } : null, ...(s.shadow ? { sh: s.shadow } : {}), ...(tx ? { tx } : {}),
     },
     tx: tx ? [{ html: richHtml(r!), box: null, tx }] : [],
   };
 };
+/** nhóm hình (một cấp) → hình nhóm của Writer: một phần tử, chữ của từng hình con vẫn là chữ thật */
+export function grpOfShape(s: Shape, anc: Anc | null): ReadShape {
+  const tx: ReadShape['tx'] = [], flat = (l: Shape[], dx: number, dy: number): WS[] => l.flatMap((k) => {
+    if (k.kids) return flat(k.kids, dx + k.x, dy + k.y);
+    const at = { x: k.x + dx, y: k.y + dy }; if (k.kind === 'image') return k.src ? [{ k: 'pic' as const, w: k.w, h: k.h, ...at, src: k.src, ...(k.rot ? { rot: k.rot } : {}) }] : [];
+    const o = wsOf(k); for (const t of o.tx) tx.push({ ...t, box: [at.x / s.w, at.y / s.h, k.w / s.w, k.h / s.h] }); return [{ ...o.ws, ...at }];
+  });
+  return { ws: { k: 'grp', w: s.w, h: s.h, cw: s.w, ch: s.h, kids: flat(s.kids ?? [], 0, 0) }, anc, tx };
+}
 /** hình chép từ Sheet, Slide → phần tử hình của Writer, giữ khoảng cách giữa các hình */
 export function shapesInto(html: string): HTMLElement[] {
   const l = unpackShapes(html, PT96); if (!l.length) return [];
@@ -85,7 +88,7 @@ export function shapesInto(html: string): HTMLElement[] {
       const g = document.createElement('span'); g.className = 'obj-group'; g.contentEditable = 'false';
       s.kids.forEach((k, i) => { const e = one(k, 0, 0, 0); if (!e) return; Object.assign(e.style, { position: 'absolute', left: k.x + 'px', top: k.y + 'px' }); e.dataset.wrap = 'front'; e.dataset.z = String(i + 1); g.appendChild(e); });
       if (!g.children.length) return null;
-      Object.assign(g.style, { position: 'absolute', width: s.w + 'px', height: s.h + 'px', left: x + 'px', top: y + 'px', ...(s.rot ? { transform: `rotate(${s.rot}deg)` } : {}) }); g.dataset.wrap = 'front'; g.dataset.anc = JSON.stringify(anc); if (s.rot) g.dataset.rot = String(s.rot);
+      Object.assign(g.style, { position: 'absolute', width: s.w + 'px', height: s.h + 'px', left: x + 'px', top: y + 'px', ...(s.rot ? { transform: `rotate(${s.rot}deg)` } : {}) }); g.dataset.wrap = 'front'; g.dataset.anc = JSON.stringify(anc); if (s.rot) g.dataset.rot = String(s.rot); if (s.name) g.dataset.name = s.name; if (s.alt) g.dataset.alt = s.alt;
       return g;
     }
     if (s.kind === 'image') {

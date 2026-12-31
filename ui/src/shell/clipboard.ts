@@ -38,3 +38,6 @@ export async function readClipboard(): Promise<ClipData> {
   }
   return out;
 }
+
+/** Vùng ô chép từ Excel kèm công thức (dạng XML Spreadsheet của bộ nhớ tạm); trình duyệt, di động không đọc được: chuỗi rỗng */
+export const clipSheetXml = async (): Promise<string> => { const t = tauri(); if (!t || androidBridge()) return ''; try { return await t.core.invoke<string>('clipboard_sheet'); } catch { return ''; } };

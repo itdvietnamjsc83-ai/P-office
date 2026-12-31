@@ -8,6 +8,7 @@ import { POF_SYM, symToUnicode } from '../../shell/dingbats';
 import type { CSSProperties } from 'react';
 import { at, atn, kid, kids, ser, esc, escT } from '../writer/docx-common';
 import { colorIn, type DCtx } from './dml';
+import { fxDml, fxStyle, readFx } from './text-fx';
 import type { Bullet, Para, Rich, Run, Spacing } from './model';
 
 const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -129,7 +130,7 @@ export function readRich(txBody: Element | null | undefined, o: RichOpts): Rich 
       const r: Run = { t: n.localName === 'br' ? '' : kid(n, 't')?.textContent ?? '', sz: rp.sz!, color: rp.color!, font: rp.font!, ...(rp.b ? { b: true } : {}), ...(rp.i ? { i: true } : {}), ...(rp.u ? { u: true } : {}), ...(rp.strike ? { strike: true } : {}), ...(rp.base ? { base: rp.base } : {}) };
       if (n.localName === 'br') r.br = true;
       if (n.localName === 'fld') r.fld = { id: at(n, 'id') ?? '{00000000-0000-0000-0000-000000000000}', type: at(n, 'type') ?? '' };
-      if (rPr) r.raw = ser(rPr);
+      if (rPr) { r.raw = ser(rPr); const fx = readFx(rPr, r.color, (e) => colorIn(e, ctx)); if (fx) r.fx = fx; }
       // chữ có liên kết: màu liên kết của chủ đề + gạch chân, trừ khi tệp ghi dùng màu chữ (hlinkClr val="tx")
       const hl = kid(rPr, 'hlinkClick');
       if (hl) {
@@ -264,7 +265,7 @@ export function runCss(r: Rich, x: Run): CSSProperties {
   return {
     fontSize: x.sz * k * r.ptPx * (x.base ? 0.65 : 1), color: x.color, fontFamily: cssFont(x.font),
     fontWeight: x.b ? 700 : 400, fontStyle: x.i ? 'italic' : 'normal', textDecoration: deco || 'none',
-    ...(x.base ? { verticalAlign: x.base > 0 ? 'super' : 'sub' } : {}),
+    ...(x.base ? { verticalAlign: x.base > 0 ? 'super' : 'sub' } : {}), ...(x.fx ? fxStyle(x.fx, k * r.ptPx, x.color) : {}),
   };
 }
 
@@ -303,9 +304,9 @@ export function richFromDom(el: HTMLElement, prev: Rich): Rich {
           ...(base?.base ? { base: base.base } : {}), ...(base?.fld ? { fld: base.fld } : {}),
         };
         if (base && sameColor(base.color, r.color)) r.color = base.color;
-        if (base) { r.raw = base.raw; r.o = base.o; }
+        if (base) { r.raw = base.raw; r.o = base.o; if (base.fx) r.fx = base.fx; }
         const prevRun = runs[runs.length - 1];
-        if (prevRun && !prevRun.br && !prevRun.fld && !r.fld && runStylePrint(prevRun) === runStylePrint(r) && prevRun.raw === r.raw) prevRun.t += t;
+        if (prevRun && !prevRun.br && !prevRun.fld && !r.fld && runStylePrint(prevRun) === runStylePrint(r) && prevRun.raw === r.raw && prevRun.fx === r.fx) prevRun.t += t;
         else runs.push(r);
         return;
       }
@@ -347,7 +348,7 @@ function rPrXml(r: Run, p0: Para, tag = 'rPr'): string {
   set('u', !!r.u !== !!p.u ? (r.u ? 'sng' : 'none') : undefined);
   set('strike', r.strike ? 'sngStrike' : undefined);
   if (r.base) set('baseline', String(Math.round(r.base * 1000)));
-  const fills = Array.from(el.children).filter((c) => ['solidFill', 'noFill', 'gradFill'].includes(c.localName));
+  const fills = Array.from(el.children).filter((c) => ['solidFill', 'noFill', 'gradFill', 'pattFill'].includes(c.localName));
   const old = r.o?.split('|');
   const colorChanged = !old || old[6] !== r.color;
   if (colorChanged) {
@@ -358,6 +359,10 @@ function rPrXml(r: Run, p0: Para, tag = 'rPr'): string {
       // thứ tự lược đồ: ln, (fill), effect…, latin – chèn trước phần tử đầu tiên không phải ln
       const after = Array.from(el.children).find((x) => x.localName !== 'ln'); el.insertBefore(sf, after ?? null);
     }
+  }
+  if (r.fx && !r.raw) { // chữ nghệ thuật chưa có XML gốc: ghi đủ viền, tô, bóng (đứng trước a:latin)
+    Array.from(el.children).filter((c) => ['ln', 'solidFill', 'effectLst'].includes(c.localName)).forEach((c) => c.remove());
+    const box = parseFrag(`<a:rPr>${fxDml(r.fx, r.color)}</a:rPr>`), first = el.firstChild; Array.from(box?.children ?? []).forEach((c) => el.insertBefore(doc.importNode(c, true), first));
   }
   const fontChanged = !old || old[7] !== r.font;
   if (fontChanged) {
