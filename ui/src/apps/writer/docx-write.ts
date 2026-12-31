@@ -353,7 +353,7 @@ function inlineXml(c: Ctx, nodes: Node[], f: RunFmt, out: Inline, rev: { del?: b
       // hình vẽ Word (đường thẳng, hình khối, hộp văn bản, nhóm): chưa sửa → XML gốc; sửa → vá; mới → wps
       const k = el.getAttribute('data-kobj') ?? '';
       const dup = !!k && (c.usedK ??= new Set()).has(k); if (k) c.usedK!.add(k);
-      const x = shapeXml(el, { orig: k ? c.m.objs?.[k] : undefined, dup, nextId: () => (c.shapeId = (c.shapeId ?? 9000) + 1), txXml: (h) => { const o: string[] = []; bodyXml(c, h, o); return stripMarks(o.join('')); } /* chữ trong hình: XML của hình tự giữ bản gốc, không mang dấu giữ nguyên văn (ký tự điều khiển làm hỏng XML khi vá vào hình gốc) */ });
+      const x = shapeXml(el, { addImg: (src) => imgRel(c, src), orig: k ? c.m.objs?.[k] : undefined, dup, nextId: () => (c.shapeId = (c.shapeId ?? 9000) + 1), txXml: (h) => { const o: string[] = []; bodyXml(c, h, o); return stripMarks(o.join('')); } /* chữ trong hình: XML của hình tự giữ bản gốc, không mang dấu giữ nguyên văn (ký tự điều khiển làm hỏng XML khi vá vào hình gốc) */ });
       if (x) { out.xml.push(`<w:r>${rPrXml({ ...f, href: undefined })}${putAlt(x, el)}</w:r>`); out.hasText = true; }
       continue;
     }
@@ -1105,6 +1105,14 @@ function slotLines(c: Ctx, html: string, title: string, f: RunFmt = {}): string[
 /** Phần đầu/chân trang: ba ô trái/giữa/phải. Một dòng → một đoạn dùng tab; nhiều dòng hoặc có logo → bảng 3 cột không viền.
     Ảnh trong đầu/chân trang có quan hệ riêng (word/_rels/headerN.xml.rels). */
 export const HF_OWN_RSID = '00B0FF1C';
+/** ảnh (tô hình, hình đầu trang) → tệp trong word/media và rId của phần đang ghi; không đọc được ảnh → rỗng */
+function imgRel(c: Ctx, src: string): string {
+  const d = srcData(src); if (!d || !/^image\//.test(d.mime)) return '';
+  const ext = ({ 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/webp': 'webp' } as Record<string, string>)[d.mime] ?? 'png';
+  let path = `media/image${++c.mediaN}.${ext}`; while (c.m.keep && c.parts['word/' + path] !== undefined) path = `media/image${++c.mediaN}.${ext}`;
+  c.media.push({ path: 'word/' + path, data: d.bytes }); c.ctDefaults.add(ext);
+  return addRel(c, REL('image'), path);
+}
 function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, extra = '', partName = '', deco?: HfDeco, geo?: HfGeo): string {
   const title = c.m.title ?? 'Tài liệu';
   const saved = { rels: c.rels, nextRel: c.nextRel };
@@ -1117,13 +1125,7 @@ function hfPartXml(c: Ctx, slots: Slots, style: HF['hs'], isHeader: boolean, ext
   const line = style === 'line' || !!deco?.bd, bdAttr = (sp: number) => (deco?.bd ? `w:val="${deco.bd[0]}" w:sz="${deco.bd[1]}" w:space="${sp ? deco.bd[2] : 0}" w:color="${deco.bd[3].slice(1).toUpperCase()}"` : `w:val="single" w:sz="6" w:space="${sp}" w:color="auto"`);
   const ink = deco?.ink && deco.ink !== (deco.fill ? inkOn(deco.fill) : '#000000') ? { color: deco.ink } : {}; // chữ Tự động trên nền này Word hiện màu khác → ghi màu
   try {
-    if (deco?.sh?.length) shX = shapesXml(deco.sh, (src) => {
-      const d = srcData(src); if (!d || !/^image\//.test(d.mime)) return '';
-      const ext = ({ 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/webp': 'webp' } as Record<string, string>)[d.mime] ?? 'png';
-      let path = `media/image${++c.mediaN}.${ext}`; while (c.m.keep && c.parts['word/' + path] !== undefined) path = `media/image${++c.mediaN}.${ext}`;
-      c.media.push({ path: 'word/' + path, data: d.bytes }); c.ctDefaults.add(ext);
-      return addRel(c, REL('image'), path);
-    });
+    if (deco?.sh?.length) shX = shapesXml(deco.sh, (src) => imgRel(c, src));
     const cells = slots.map((sl) => slotLines(c, sl, title, ink));
     const one = cells.every((l) => l.length <= 1) && !slots.some((sl) => /<img/i.test(sl));
     if (deco?.v) body = designXml(deco, isHeader, geo ?? { tw: c.textWidthTw, ml: 1440, mr: 1440, compat: 15 }, pStyle, cells, one, (t, own) => slotLines(c, t, title, own ? {} : ink));

@@ -1,23 +1,10 @@
 /* Sửa hình vẽ của Writer theo ngữ cảnh hình (31/12/2026): thêm/bỏ chữ trong hình, trong suốt, tô chuyển màu, màu và vị trí chữ. */
-import type { GradFill } from '../sheet/model';
-import type { Fill } from '../slide/dml';
 import { parseColor, withAlpha } from '../../shell/color-alpha';
-import { gradToFill, transparency } from '../slide/shape-style';
-export { fillToGrad, gradPresets, gradToFill, mix, transparency } from '../slide/shape-style';
+import { transparency } from '../slide/shape-style';
+export { fillToGrad } from '../slide/shape-style';
 import { spanBlocks, type WS } from './wshape';
 
-export function setTransparency(ws: WS, pct: number) {
-  const a = 1 - pct / 100, f = ws.fill;
-  if (f?.kind === 'solid') ws.fill = { ...f, c: withAlpha(f.c, a) };
-  else if (f?.kind === 'grad') ws.fill = { ...f, stops: f.stops.map(([p, c]) => [p, withAlpha(c, a)]) };
-}
-/** đổi màu tô, giữ độ trong suốt đang có; c rỗng = không tô */
-export function setFillColor(ws: WS, c: string) {
-  const t = transparency(ws.fill);
-  ws.fill = c ? { kind: 'solid', c: withAlpha(c, 1 - t / 100) } : { kind: 'none' };
-}
 export const fillColorOf = (ws: WS): string => (ws.fill?.kind === 'solid' ? withAlpha(ws.fill.c, 1) : ws.fill?.kind === 'grad' ? withAlpha(ws.fill.stops[ws.fill.stops.length - 1][1], 1) : '');
-export function setGrad(ws: WS, g: GradFill) { const t = transparency(ws.fill); ws.fill = gradToFill(g); if (t) setTransparency(ws, t); }
 export const isLineShape = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector') || !!ws.nf;
 export const txOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .wsh-tx');
 /** màu chữ mặc định trong hình: trắng trên nền đậm, đen trên nền nhạt hoặc không nền */

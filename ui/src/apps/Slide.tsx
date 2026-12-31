@@ -611,7 +611,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** HTML của các hình; có biểu đồ thì kèm ảnh vẽ sẵn cho phần mềm khác */
   const clipOf = (items: Shape[]): string | Promise<string> => {
     const ch: Shape[] = [], walk = (l: Shape[]) => l.forEach((x) => { if (x.chart) ch.push(x); if (x.kids) walk(x.kids); }); walk(items);
-    const k = ptPxNow(); if (!ch.length) return shapesToHtml(items, k);
+    const k = ptPxNow(); if (!ch.length) return shapesToHtml(items, k, undefined, mapShapes(items, (x) => (!x.rich && x.text && !['table', 'keep'].includes(x.kind) ? { ...x, rich: richOfPlain(x.text, shBase(x)).rich } : x)));
     return Promise.all(ch.map(async (x) => [x.id, await chartClip({ ...x.chart!, w: x.w, h: x.h }, chartTheme(master))] as const)).then((l) => shapesToHtml(items, k, new Map(l)));
   };
   /** đang gõ chữ trong khung/ô bảng trên trang chiếu: Cắt/Sao chép/Dán của thanh lệnh, menu tác động lên CHỮ đang chọn (trước đây lấy cả trang chiếu,

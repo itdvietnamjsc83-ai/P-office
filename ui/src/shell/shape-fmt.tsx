@@ -19,7 +19,7 @@ export interface ShapeHost {
   line: boolean; group: boolean;
   fill?: Fill; ln: Line | null; shadow?: string; prst?: string;
   text: { has: boolean; va?: 't' | 'ctr' | 'b'; ha?: string; color?: string };
-  many: boolean; /** đang chọn cả nhóm hình */ grp?: boolean; theme?: string[];
+  many: boolean; /** đang chọn cả nhóm hình */ grp?: boolean; /** nơi chưa chép được nhiều đối tượng một lần */ noClip?: boolean; theme?: string[];
   setFill(f: (cur: Fill | undefined) => Fill): void; setLine(p: Partial<Line> | null): void; setShadow(s: string | undefined): void; setPrst(it: LibShape): void;
   editText(): void; dropText(): void; textColor(c: string): void; textV(v: 't' | 'ctr' | 'b'): void; textH(a: 'left' | 'center' | 'right' | 'justify'): void;
   insert(it: LibShape): void; textBox(): void;
@@ -74,7 +74,7 @@ const placeM = (h: ShapeHost) => (): MenuItem[] => ([['two', 'Dời và co giãn
 const frontM = (h: ShapeHost) => (): MenuItem[] => [{ label: 'Đưa lên trên cùng', onClick: () => h.order('front') }, { label: 'Đưa lên một lớp', onClick: () => h.order('fwd') }];
 const backM = (h: ShapeHost) => (): MenuItem[] => [{ label: 'Đưa xuống dưới cùng', onClick: () => h.order('back') }, { label: 'Đưa xuống một lớp', onClick: () => h.order('bwd') }];
 
-export function shapeTab(h: ShapeHost, o: { arrange?: Tab['groups'][number]; sizeTail?: Tab['groups'][number]['items'] } = {}): Tab {
+export function shapeTab(h: ShapeHost, o: { arrangeHead?: Tab['groups'][number]['items'] } = {}): Tab {
   const body = !h.line && !h.group, sized = body || h.group;
   return { id: 'shapefmt', label: 'Định dạng hình', keytip: 'JD', contextual: true, groups: [
     { id: 'sins', label: 'Chèn hình', items: [
@@ -92,14 +92,14 @@ export function shapeTab(h: ShapeHost, o: { arrange?: Tab['groups'][number]; siz
       [sm({ id: 'stclr', label: 'Màu chữ', icon: Baseline, swatch: h.text.color, disabled: !h.text.has, tip: 'Màu của chữ trong hình', menu: colorM(h), menuCols: 10 })],
       [sm({ id: 'stpos', label: 'Vị trí chữ', icon: AlignCenterHorizontal, disabled: !h.text.has, tip: 'Đặt chữ ở trên, giữa, dưới; căn trái, giữa, phải trong hình', menu: posM(h) })],
     )] }] : []),
-    o.arrange ?? { id: 'sarr', label: 'Sắp xếp', items: [
+    { id: 'sarr', label: 'Sắp xếp', items: [
+      ...(o.arrangeHead ?? []),
       stack([sm({ id: 'sfront', label: 'Đưa lên trước', icon: BringToFront, tip: 'Đưa hình lên trên các hình khác', onClick: () => h.order('fwd'), menu: frontM(h) })], [sm({ id: 'sback', label: 'Đưa ra sau', icon: SendToBack, tip: 'Đưa hình xuống dưới các hình khác', onClick: () => h.order('bwd'), menu: backM(h) })], [sm({ id: 'slist', label: 'Danh sách hình', icon: Layers, tip: 'Mở ngăn liệt kê mọi hình để chọn, đổi tên, ẩn, hiện', onClick: h.list })]),
       stack([sm({ id: 'salign', label: 'Căn hình', icon: AlignHorizontalJustifyStart, tip: 'Căn các hình thẳng hàng hoặc cách đều nhau', menu: h.align })], [sm({ id: 'sgroup', label: 'Nhóm hình', icon: Group, tip: 'Gộp nhiều hình thành một nhóm hoặc tách nhóm', menu: h.groups })], [sm({ id: 'srot', label: 'Xoay, lật', icon: RotateCw, tip: 'Xoay hoặc lật hình đang chọn', menu: h.rot })]),
     ] },
     { id: 'size', label: 'Kích thước', items: [
       stack([{ id: 'h', label: 'Cao', size: 'input', width: 58, value: h.h, disabled: !sized && !h.line, tip: 'Chiều cao (cm)', onChange: (v) => h.setCm('h', v) }], [{ id: 'w', label: 'Rộng', size: 'input', width: 58, value: h.w, tip: 'Chiều rộng (cm)', onChange: (v) => h.setCm('w', v) }],
         ...(h.place ? [[sm({ id: 'splace', label: 'Bám theo ô', icon: Anchor, tip: 'Chọn cách hình đi theo khi chèn, xóa hoặc đổi cỡ hàng, cột', menu: placeM(h) })]] : [])),
-      ...(o.sizeTail ?? []),
       big({ id: 'sdel', label: 'Xóa', icon: Trash2, shortcut: 'Delete', tip: 'Xóa hình đang chọn', onClick: h.del }),
     ] },
   ] };
@@ -132,7 +132,7 @@ export function shapeCtx(h: ShapeHost, extra: MenuItem[] = []): MenuItem[] {
   const st = shapeStyleItems(h);
   return [
     { header: true, label: h.name }, ...st, ...(st.length && h.line ? [{ sep: true as const }] : []),
-    { label: 'Cắt', icon: I(Scissors), shortcut: 'Ctrl+X', onClick: h.cut }, { label: 'Sao chép', icon: I(Copy), shortcut: 'Ctrl+C', onClick: h.copy },
+    ...(h.noClip ? [] : [{ label: 'Cắt', icon: I(Scissors), shortcut: 'Ctrl+X', onClick: h.cut }, { label: 'Sao chép', icon: I(Copy), shortcut: 'Ctrl+C', onClick: h.copy }]),
     { sep: true },
     { label: 'Thứ tự lớp', icon: I(Layers), sub: () => [...frontM(h)(), ...backM(h)()] },
     { label: 'Xoay, lật', icon: I(RotateCw), sub: h.rot },

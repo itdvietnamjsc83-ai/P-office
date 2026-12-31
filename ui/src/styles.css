@@ -3264,3 +3264,17 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .frm-dlg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
 .frm-dlg > b { grid-column: 1 / -1; font-size: 13px; }
 .frm-dlg > b:empty { display: none; }
+
+/* ngăn Từ đồng nghĩa */
+.pane.right.thes-pane { width: 290px; }
+.thes-pane .th-m { margin: 8px 0 2px; font-size: 12.5px; }
+.thes-pane .th-row { display: flex; align-items: center; border-radius: 6px; min-height: 28px; }
+.thes-pane .th-row:hover, .thes-pane .th-row:focus-within { background: var(--soft); }
+.thes-pane .th-row button { border: 0; background: none; font: inherit; font-size: 13px; color: inherit; cursor: pointer; padding: 4px 6px; }
+.thes-pane .th-w { flex: 1; min-width: 0; text-align: left; padding-left: 10px !important; }
+.thes-pane .th-a { color: var(--acc) !important; font-weight: 600 !important; }
+.thes-pane .th-a:hover { text-decoration: underline; }
+.thes-pane .th-n { font-size: 12px; margin: 10px 0 0; }
+:is(.ff-phone, .ff-tablet) .thes-pane .th-row { min-height: 42px; }
+html[data-ff='phone'] :is(.sel-h, .sel-bar) { z-index: 29; } /* ngăn trượt ra trên điện thoại che được núm chọn, dòng lệnh nhỏ của chữ nằm dưới nó */
+.thes-pane .pane-h { display: flex; justify-content: space-between; align-items: center; }

@@ -72,7 +72,7 @@ export function shapesFromHtml(html: string, o: PasteBase, names: (kind: string)
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pt = (px: number, k: number) => Math.round((px / k) * 100) / 100;
 const TA: Record<string, string> = { ctr: 'center', r: 'right', just: 'justify', dist: 'justify', l: 'left' };
-function richHtml(r: Rich): string {
+export function richHtml(r: Rich): string {
   let num = 0;
   return r.paras.map((p) => {
     num = p.bu?.auto ? (num ? num + 1 : p.bu.start ?? 1) : 0;
@@ -83,7 +83,7 @@ function richHtml(r: Rich): string {
 }
 const plainHtml = (t: string, sh: Shape, k: number, b = false, color?: string) => t.split('\n').map((l) => `<p style="margin:0;text-align:${sh.textAlign ?? 'left'}"><span style="font-family:'${esc(sh.font ?? 'Arial')}';font-size:${sh.textSize ?? Math.round(18 / k)}pt;color:${color ?? sh.textColor ?? '#000000'}${b || sh.bold ? ';font-weight:bold' : ''}">${esc(l) || '&nbsp;'}</span></p>`).join('');
 /** hình, bảng, chữ → HTML cho Word, Excel, Writer, Sheet */
-export function shapesToHtml(items: Shape[], ptPx: number, charts?: Map<string, string>): string {
+export function shapesToHtml(items: Shape[], ptPx: number, charts?: Map<string, string>, vec = items): string {
   const one = (sh: Shape): string => {
     if (sh.kids) return sh.kids.map(one).join('');
     if (sh.kind === 'chart') return charts?.get(sh.id) ?? '';
@@ -99,6 +99,6 @@ export function shapesToHtml(items: Shape[], ptPx: number, charts?: Map<string, 
     return sh.rich ? richHtml(sh.rich) : sh.text ? plainHtml(sh.text, sh, ptPx) : '';
   };
   const b = [...items].sort((a, c) => a.y - c.y || a.x - c.x).map(one).join('');
-  const v = packShapes(items, ptPx);
+  const v = packShapes(vec, ptPx);
   return b || v ? `<html><body><!--StartFragment-->${v}${b}<!--EndFragment--></body></html>` : '';
 }
