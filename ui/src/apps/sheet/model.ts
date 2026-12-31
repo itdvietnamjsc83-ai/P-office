@@ -211,6 +211,16 @@ export const colStyleOf = (sd: { colFmt?: ColFmt[] } | undefined, c: number): St
   for (let i = 0; i < l.length; i++) if (c >= l[i].c0 && c <= l[i].c1) return l[i].s;
   return undefined;
 };
+/** đặt định dạng mặc định cho các cột c0..c1 (chọn cả cột rồi định dạng như Excel): f nhận định dạng cũ của cột, trả định dạng mới; cột liền nhau cùng định dạng gộp một đoạn */
+export function setColStyles(sd: SheetData, c0: number, c1: number, f: (old: Style, c: number) => Style) {
+  const out: ColFmt[] = [];
+  for (const x of sd.colFmt ?? []) { if (x.c1 < c0 || x.c0 > c1) { out.push(x); continue; } if (x.c0 < c0) out.push({ ...x, c1: c0 - 1 }); if (x.c1 > c1) out.push({ ...x, c0: c1 + 1 }); }
+  for (let c = c0; c <= c1; c++) {
+    const st = f({ ...(colStyleOf(sd, c) ?? {}) }, c), keep = Object.fromEntries(Object.entries(st).filter(([, v]) => v !== undefined)) as Style; if (!Object.keys(keep).length) continue;
+    const last = out.find((x) => x.c1 === c - 1 && JSON.stringify(x.s) === JSON.stringify(keep)); if (last) last.c1 = c; else out.push({ c0: c, c1: c, s: keep });
+  }
+  out.sort((a, b) => a.c0 - b.c0); if (out.length) sd.colFmt = out; else delete sd.colFmt;
+}
 /** ô tại (a, cột c) để sửa: ô đã có, hoặc ô mới mang định dạng mặc định của cột */
 export const cellOrCol = (sd: SheetData, a: string, c: number): Cell => { const x = sd.cells[a]; if (x) return x; const s = colStyleOf(sd, c); return s ? { v: '', s: { ...s } } : { v: '' }; };
 const DIGIT_EM: [RegExp, number][] = [[/calibri|carlito/i, 0.507], [/times|tinos|cambria|caladea|georgia|garamond/i, 0.5], [/tahoma|segoe/i, 0.546], [/verdana/i, 0.636], [/courier|cousine|consolas|mono/i, 0.6], [/arial|helvetica|arimo|liberation sans|dejavu/i, 0.556]];

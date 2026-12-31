@@ -159,7 +159,7 @@ import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { SESSION_ID, useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
 import { focusWindow, isDesktop, isMobileApp, openAppWindow, openExternalUrl, readPath } from '../shell/desktop';
-import { BORDER_KS, indentOf, indentPx, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
+import { BORDER_KS, indentOf, indentPx, mdwOf, cellOrCol, setColStyles, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
 const VI_SORT = new Intl.Collator('vi');
@@ -1099,7 +1099,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const styleSel = (patch: Style | ((s: Style, r: number, c: number, area: Rect) => Style), after?: (s: SheetData) => void) =>
     shpHere() ? styleShapes(typeof patch === 'function' ? patch(shpStyle() ?? {}, r0, c0, selRect) : { ...(shpStyle() ?? {}), ...patch }) : commit((b) => {
       const grow = new Map<SheetData, Set<number>>(), tall = new Map<SheetData, Set<number>>(), look = (x?: Style) => (x ? `${x.size}|${x.font}|${x.b}|${x.i}|${x.rot}|${x.indent}` : '');
-      forSel(b, (s, a, r, c, area) => {
+      const each = (s: SheetData, a: string, r: number, c: number, area: Rect) => {
         const cell = cellOrCol(s, a, c);
         const fmt0 = cell.s?.fmt, look0 = look(cell.s), wrap0 = !!cell.s?.wrap;
         cell.s = typeof patch === 'function' ? patch(cell.s ?? {}, r, c, area) : { ...(cell.s ?? {}), ...patch, ...('fill' in patch ? { pat: undefined, patC: undefined, grad: undefined } : {}) };
@@ -1108,7 +1108,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         if (cell.s?.fmt !== fmt0 || (bigger && s.full !== false)) mark(grow, c);
         // chữ to, đậm hơn hoặc vừa bật Xuống dòng: hàng đặt tay cũng cao thêm cho đủ chữ
         if (cell.s?.wrap && s.full !== false && (bigger || !wrap0)) mark(tall, r);
+      };
+      // chọn cả cột (bấm tên cột) rồi định dạng: như Excel, thành định dạng mặc định của cột (ô gõ sau này ở bất kỳ hàng nào cũng theo),
+      // chỉ sửa thêm các ô đang có; không tạo hàng trăm ô trống mang định dạng (KB-206)
+      const colMode = wholeColsSel && !wholeRowsSel && !extra.length && !marks?.size;
+      if (colMode) targets().forEach((i) => { const s = b[i];
+        for (const a of Object.keys(s.cells)) { const p = parseAddr(a); if (p && p[1] >= c0 && p[1] <= c1 && !(i === active && filterHidden.has(p[0]))) each(s, a, p[0], p[1], selRect); }
+        setColStyles(s, c0, c1, (old, c) => (typeof patch === 'function' ? patch(old, 0, c, selRect) : { ...old, ...patch, ...('fill' in patch ? { pat: undefined, patC: undefined, grad: undefined } : {}) }));
       });
+      else forSel(b, each);
       growFmtCols(grow); tall.forEach((rows, s) => fitRowsOf(s, rows, textAt, false));
       if (after) targets().forEach((k) => after(b[k]));
       return b;
