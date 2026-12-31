@@ -792,12 +792,12 @@ function cellBorders(st: CSSStyleDeclaration | undefined, tag: 'tcBorders' | 'tb
   return bd.length ? `<w:${tag}>${bd.join('')}</w:${tag}>` : '';
 }
 function tableXml(c: Ctx, tbl: HTMLTableElement, out: string[]) {
-  const rows = (Array.from(tbl.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tfoot > tr, :scope > tr')) as HTMLTableRowElement[]).filter((r) => !r.classList.contains('pg-gap'));
+  const rows = (Array.from(tbl.children).flatMap((x) => (x.tagName === 'TR' ? [x] : /^T(BODY|HEAD|FOOT)$/.test(x.tagName) ? Array.from(x.children).filter((r) => r.tagName === 'TR') : [])) as HTMLTableRowElement[]).filter((r) => !r.classList.contains('pg-gap'));
   if (!rows.length) return;
   // lưới cột
   let ncol = 0;
   for (const r of rows) { let n = 0; for (const td of Array.from(r.children)) n += +(td.getAttribute('colspan') ?? 1); ncol = Math.max(ncol, n); }
-  const cols = Array.from(tbl.querySelectorAll(':scope > colgroup > col')) as HTMLElement[];
+  const cols = Array.from(tbl.children).filter((x) => x.tagName === 'COLGROUP').flatMap((x) => Array.from(x.children).filter((c) => c.tagName === 'COL')) as HTMLElement[];
   const st = tbl.style;
   const wPct = st.width?.endsWith('%') ? parseFloat(st.width) : undefined;
   const wPt = cssLenPt(st.width);

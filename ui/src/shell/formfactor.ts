@@ -126,7 +126,9 @@ export const installLongPress = shared(() => {
     multi = Date.now() - upT < 350 && Math.hypot(x - upX, y - upY) < 24;
     t1 = window.setTimeout(pick, PICK_MS);
     t2 = window.setTimeout(() => {
-      clear(); fired = true; const el = target?.isConnected ? target : document.elementFromPoint(x, y); if (!el) return;
+      clear(); fired = true; const hit = target?.isConnected ? target : document.elementFromPoint(x, y);
+      // tay nắm chọn, vạch đổi cỡ của Sheet nằm đè lên tên hàng thấp: giữ yên là mở bảng lệnh của hàng, ô bên dưới
+      const el = hit?.closest('.tsel-h') ? document.elementsFromPoint(x, y).find((k) => !k.closest('.tsel-h')) : hit; if (!el) return;
       const ev: TouchMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 2 }); ev.poTouch = true; el.dispatchEvent(ev);
     }, holdMs());
   };

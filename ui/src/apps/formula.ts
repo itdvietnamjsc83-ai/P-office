@@ -274,6 +274,8 @@ export function carryMemo(prev: Book, next: Book, changed: string[]): void {
 }
 /** Mã từ tố (token) của công thức – dùng lại giữa các phiên bản sổ khi tên trang/tên vùng không đổi */
 const TOK_CACHE = new Map<string, Tok[]>();
+/** Không còn trang tính nào mở: bỏ công thức đã phân tích sẵn */
+export const dropFormulaCache = () => { TOK_CACHE.clear(); SIG_IDS.clear(); };
 /* Chữ ký (tên trang + tên vùng) đổi thành số ngắn: sổ có hàng chục nghìn tên vùng (tệp dự toán thường kéo theo 37.000 tên #REF!)
    từng làm khóa bộ đệm dài ~1 MB, ghép chuỗi mỗi lần đọc công thức → mở trang tính mất vài giây. */
 const SIG_IDS = new Map<string, string>();

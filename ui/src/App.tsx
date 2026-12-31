@@ -17,6 +17,8 @@ import { FieldMenu } from './shell/FieldMenu';
 import { PasswordHost, unlockFile } from './shell/FileProtUi';
 import { isCfb } from './apps/ooxml/cfb';
 import { DocTabs, type DocApp, type OpenDoc } from './shell/DocTabs';
+import { dropFormulaCache } from './apps/formula';
+import { KeepSel } from './shell/keep-sel';
 import { ActiveDocCtx, OpenedDocCtx, OpenCtx, ScopeCtx, ShownDocCtx, getWinMode } from './shell/docs';
 import { noReload } from './shell/no-reload';
 import { scopeOf } from './shell/scope-css';
@@ -170,6 +172,15 @@ export default function App() {
   });
   const docsRef = useRef(docs);
   docsRef.current = docs;
+  // tệp đã đóng thì bỏ nội dung gốc ngay: nút bấm của lần vẽ trước (danh sách Gần đây…) còn trỏ tới danh sách tab cũ, giữ cả tệp trong bộ nhớ
+  const opened = useRef(new Map<number, OpenedFile>());
+  useEffect(() => {
+    const had = opened.current, now = new Map<number, OpenedFile>(); for (const d of docs) if (d.file) now.set(d.id, d.file);
+    opened.current = now;
+    const gone = [...had].filter(([id]) => !now.has(id)).map(([, f]) => f);
+    const noSheet = !docs.some((d) => d.app === 'sheet');
+    if (gone.length) setTimeout(() => { for (const f of gone) if (!docsRef.current.some((d) => d.file === f)) f.data = new ArrayBuffer(0); if (noSheet && !docsRef.current.some((d) => d.app === 'sheet')) dropFormulaCache(); }, 1500);
+  }, [docs]);
   const activeRef = useRef(active);
   activeRef.current = active;
   /** Lưu một tài liệu: chuyển tới tab đó, gửi lệnh Lưu (Ctrl+S) rồi chờ đến khi hết dấu "chưa lưu" (tối đa 3 phút – người dùng có thể đang chọn nơi lưu) */
@@ -354,7 +365,7 @@ export default function App() {
     return (
       <div key={String(id)} className={'doc-host' + (act ? ' act' : '') + (vis ? ' vis' : '') + side} data-doc={String(id)} hidden={!act && !vis} {...({ inert: act || vis ? undefined : '' } as object)}
         onPointerDownCapture={vis ? () => setActive(id) : undefined} onKeyDownCapture={vis ? () => setActive(id) : undefined}>
-        <ActiveDocCtx.Provider value={act}><ShownDocCtx.Provider value={act || vis}><ScopeCtx.Provider value={side && twoWriters ? scopeOf(id) : ''}>{node}</ScopeCtx.Provider></ShownDocCtx.Provider></ActiveDocCtx.Provider>
+        <ActiveDocCtx.Provider value={act}><ShownDocCtx.Provider value={act || vis}><ScopeCtx.Provider value={side && twoWriters ? scopeOf(id) : ''}><KeepSel />{node}</ScopeCtx.Provider></ShownDocCtx.Provider></ActiveDocCtx.Provider>
       </div>
     );
   };
