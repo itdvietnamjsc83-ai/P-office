@@ -52,6 +52,13 @@ export function takeCover(body: Element | null | undefined, legacyRef: (id: stri
   const next = Array.from(body.getElementsByTagNameNS(W, 'sectPr')).find((s) => s !== sect); if (!next) return null;
   const geo = (s: Element) => ['pgSz', 'pgMar'].map((n) => Array.from(kid(s, n)?.attributes ?? []).map((a) => a.localName + a.value).sort().join()).join('|');
   if (geo(sect) !== geo(next)) return null;
+  // Word: section sau không ghi đầu, chân trang thì dùng của section trước (Liên kết với trước). Trang bìa là section đầu nên phần mặc định
+  // (vd. đầu trang mang hình mờ) có thể chỉ ghi ở dấu section của bìa: chuyển sang section kế trước khi bỏ bìa ra, kẻo mất hình mờ, đầu trang (KB-218)
+  const refs = (s: Element) => Array.from(s.children).filter((k) => k.localName === 'headerReference' || k.localName === 'footerReference');
+  const rid = (k: Element) => Array.from(k.attributes).find((a) => a.localName === 'id')?.value ?? '';
+  const kind = (k: Element) => k.localName + ':' + (k.getAttributeNS(W, 'type') ?? k.getAttribute('w:type') ?? 'default');
+  const have = new Set(refs(next).map(kind));
+  for (const k of refs(sect).reverse()) if (!have.has(kind(k)) && !legacyRef(rid(k))) next.insertBefore(k.cloneNode(true), next.firstChild);
   sect.remove(); host.forEach((h) => h.remove());
   const lastP = blocks[blocks.length - 1];
   if (blocks.length > 1 && lastP.localName === 'p' && !Array.from(lastP.children).some((k) => k.localName !== 'pPr')) blocks.pop(); // đoạn chỉ mang dấu section (bản trước)

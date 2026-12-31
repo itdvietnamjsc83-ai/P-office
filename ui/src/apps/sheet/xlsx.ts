@@ -35,6 +35,7 @@ import type { Pivot } from './pivot';
 import { PV_MARK, pivotXml } from './pivot-xlsx';
 import { CT_SLICER, CT_SLICER_CACHE, REL_SLICER, REL_SLICER_CACHE, dropMine, dropTabs, isSlicerName, planSlicers, pvCacheXml, scanSlicers, slicerExt, slicersXml, tblCacheXml } from './slicer-xlsx';
 import { SPARK_EXT_URI, readSparkGroups, sparkExtXml } from './sparkline';
+import { noDirs } from '../../shell/zip-clean';
 
 /* ---------- tiện ích XML ---------- */
 const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
@@ -1882,7 +1883,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   }
   put('[Content_Types].xml', ctXml);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 const absRef = (ref: string) => ref.split(':').map((a) => a.replace(/^([A-Za-z]+)(\d+)$/, '$$$1$$$2')).join(':');

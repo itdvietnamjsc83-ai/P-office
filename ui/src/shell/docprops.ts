@@ -7,6 +7,7 @@
 import { readZip } from './blobs';
 import { useCallback, useState, useRef } from 'react';
 import JSZip from 'jszip';
+import { noDirs } from './zip-clean';
 
 export interface DocProps {
   title: string; subject: string; creator: string; keywords: string; category: string; description: string;
@@ -91,7 +92,7 @@ export async function writeDocProps(bytes: Uint8Array, p: DocProps, anon = false
     }
     zip.file('docProps/app.xml', app);
   }
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
 /** Xóa thông tin cá nhân (Kiểm tra tài liệu): tác giả, người sửa cuối, công ty, quản lý */

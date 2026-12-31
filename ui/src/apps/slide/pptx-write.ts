@@ -22,6 +22,7 @@ import { custGeomXml, fillColor, shadowXml } from './dml';
 import { levelsXml, phBodyPr, phListXml, titleStyleXml } from './template';
 import { richFromPlain, richPrint, richXml } from './rich';
 import { MEDIA_MIME, REL_AUDIO, REL_MEDIA, REL_VIDEO, mediaExt, mediaNodeXml, mediaPartPrint, mediaTimingSig, p14MediaXml, playDur, playFromXml, toggleSeqXml } from './media';
+import { noDirs } from '../../shell/zip-clean';
 
 const P_NS = 'http://schemas.openxmlformats.org/presentationml/2006/main', A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main', R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** a:txBody/p:txBody sinh từ Rich → phần tử DOM để thay vào XML gốc */
@@ -849,6 +850,6 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 }
 export { kid, kids };

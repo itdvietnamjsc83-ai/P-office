@@ -36,6 +36,7 @@ export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext:
 import { t as t18 } from '../i18n/core';
 import { lockedNow } from './license';
 import { tauri, isDesktop, isMobileApp, androidBridge, pickAndroid, baseName, docName, readPath, writePath } from './desktop';
+import { noDirs } from './zip-clean';
 export { isDesktop };
 
 type Picker = { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]>; showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
@@ -148,7 +149,7 @@ export async function matchMacro(data: Uint8Array, name: string): Promise<{ data
   }
   if (want && x === ct) return { data, dropped: false };
   zip.file('[Content_Types].xml', x);
-  return { data: await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), dropped: !want };
+  return { data: await noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), dropped: !want };
 }
 
 /** Lưu dữ liệu. Nếu có tham chiếu (handle/path) và không ép hộp thoại thì ghi đè; ngược lại hỏi nơi lưu.

@@ -40,6 +40,7 @@ import { imgsOfPart, putBackground, putBgFlag, putWatermark, sameWm } from './wa
 import { patchTheme } from './design-apply';
 import { themeXml } from '../sheet/theme';
 import { captionsOf, xrefDest, xrefInstr, type XrefWhat } from './xref';
+import { noDirs } from '../../shell/zip-clean';
 import {
   type DocxModel, type HF, type HfDeco, inkOn, type Rel, type Slots,
   CSS_TO_BORDER_VAL, CSS_TO_NUMFMT, NS_DECL, REL, b64ToBytes, cssColorHex, cssLenPt, rowLenPt, dropNs, esc, escT, imageSize, mmToTw, nearestHighlight, parseXml, ptToTw, pxToEmu, pxToPt, readRels, relsPath, writeRels, xmlSpace,
@@ -1759,6 +1760,6 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`, NF);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // mục thư mục trong gói: có dịch vụ mở Word từ chối
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 export { P_ };

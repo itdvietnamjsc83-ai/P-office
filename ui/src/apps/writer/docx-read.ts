@@ -2516,7 +2516,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   const body = kid(doc.documentElement, 'body');
   tocHeadSplit(doc);
   if (/<w:document[\s>]/.test(docXml)) { const ox = (c.ox = new Map<Element, number>()); for (const t of ['p', 'tbl', 'tr', 'tc']) Array.from(doc.getElementsByTagNameNS(W_NS, t)).forEach((e, i) => ox.set(e, i)); }
-  const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)header_cover\.xml$/.test(r.target)));
+  const cov = takeCover(body, (id) => rels.some((r) => r.id === id && /(^|\/)(header|footer)_cover\.xml$/.test(r.target)));
   let cover: string | undefined;
   if (cov) { const cb = new Builder(c); convertBlocks(c, cov.blocks, cb); cover = coverFromHtml(cb.html() || '<p><br></p>', c.normal.align || 'left'); }
   const b = new Builder(c);
