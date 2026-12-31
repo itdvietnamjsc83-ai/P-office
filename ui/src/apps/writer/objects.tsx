@@ -1,3 +1,4 @@
+import { useFollow } from './follow';
 import { ModelKnob } from './model3d';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { rotMargin } from './rot-box';
@@ -303,6 +304,31 @@ export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b'
   });
 }
 
+/** kiểu căn ngang đang thấy của đối tượng: nằm trong dòng chữ thì theo đoạn chứa nó, đặt nổi thì theo chỗ đứng so với hai lề; '' = không theo kiểu nào */
+export function objAlignOf(el: HTMLElement, g: Geo): 'left' | 'center' | 'right' | 'justify' | '' {
+  if (wrapOf(el) === 'inline') { const b = el.closest<HTMLElement>(BLK), a = b ? getComputedStyle(b).textAlign : ''; return /center/.test(a) ? 'center' : /right|end/.test(a) ? 'right' : a === 'justify' ? 'justify' : 'left'; }
+  const b = boxOf(el, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(el).clientWidth), near = (v: number) => Math.abs(v) < 2;
+  return near(b.x - a.x) ? 'left' : near(b.x + b.w - a.x - a.W) ? 'right' : near(b.x + b.w / 2 - a.x - a.W / 2) ? 'center' : '';
+}
+/** các đoạn chữ TRONG hộp văn bản, hình đang có con trỏ hoặc vùng bôi đen; null: con trỏ không ở trong chữ của hình */
+export function shapeTextBlocks(sel: HTMLElement[]): HTMLElement[] | null {
+  const s = window.getSelection(); if (!s?.rangeCount) return null;
+  const r = s.getRangeAt(0), n = r.startContainer, tx = (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest<HTMLElement>('.wsh-tx'); if (!tx || !tx.contains(r.endContainer)) return null;
+  const w = tx.closest<HTMLElement>('.wsh'); if (!w || (sel.length && (sel.length > 1 || !sel[0].contains(tx)))) return null;
+  const bs = Array.from(tx.querySelectorAll<HTMLElement>('[data-b="p"], [data-b^="h"], [data-b="li"]')).filter((b) => r.intersectsNode(b)); return bs.length ? bs : null;
+}
+
+/** Chọn cả hình (không đặt con trỏ trong chữ): các vùng chữ có chữ của hình, sơ đồ, nhóm hình */
+export const shapeTexts = (sel: HTMLElement[]): HTMLElement[] => sel.flatMap((o) => (o.classList.contains('wsh') ? Array.from(o.querySelectorAll<HTMLElement>('.wsh-tx')).filter((t) => !!(t.textContent ?? '').replace(/\u200b/g, '').trim()) : []));
+/** định dạng chung của chữ trong các hình đang chọn: chỗ có chỗ không thì tắt, nhiều phông hay cỡ thì để trống */
+export function shapeTextFmt(txs: HTMLElement[]): { b: boolean; i: boolean; u: boolean; s: boolean; font: string; size: string } {
+  const els = txs.flatMap((t) => { const w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT), o: HTMLElement[] = []; for (let n; (n = w.nextNode() as Text | null);) if (n.data.trim() && n.parentElement) o.push(n.parentElement); return o; });
+  const cs = els.map((e) => getComputedStyle(e)), one = (f: (c: CSSStyleDeclaration) => string) => { const v = new Set(cs.map(f)); return v.size === 1 ? [...v][0] : ''; };
+  const deco = (e: HTMLElement, k: string) => { for (let x: HTMLElement | null = e; x && !x.classList.contains('wsh-tx'); x = x.parentElement) if (getComputedStyle(x).textDecorationLine.includes(k)) return true; return false; };
+  return { b: !!cs.length && cs.every((c) => +c.fontWeight >= 600), i: !!cs.length && cs.every((c) => c.fontStyle === 'italic'), u: !!els.length && els.every((e) => deco(e, 'underline')), s: !!els.length && els.every((e) => deco(e, 'line-through')),
+    font: one((c) => c.fontFamily.split(',')[0].replace(/["']/g, '')), size: one((c) => String(Math.round(parseFloat(c.fontSize) * 1.5) / 2).replace('.', ',')) };
+}
+
 /** Gom các đối tượng nổi thành một nhóm; trả về phần tử nhóm. */
 export function group(els: HTMLElement[], z: number): HTMLElement | null {
   if (els.length < 2) return null;
@@ -400,6 +426,7 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
     }));
   };
   useLayoutEffect(measure, [p.sel, p.tick, p.zoom, p.host]);
+  useFollow(p.host, () => p.sel, measure, p.sel.length > 0);
   useEffect(() => {
     const up = () => {
       const d = drag.current; if (!d) return;

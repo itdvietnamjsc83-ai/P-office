@@ -1,5 +1,7 @@
 /* Cỡ hàng, cột của Sheet (duyệt 31/12/2026, S86): đặt và kéo giãn tự do, chữ và số trong ô luôn hiện đủ.
-   Ba công tắc của từng trang tính: fitRows (hàng tự co theo cột), fitCols (cột tự co theo hàng), full (luôn hiện đủ nội dung); thiếu = đang bật.
+   Sửa 31/12 20:16 (S99): kéo, đặt cỡ cột hay hàng nào thì CHỈ cột, hàng đó đổi, tự do như Excel. Ba công tắc của từng trang tính chỉ chạy khi người dùng
+   bật (= true): fitRows (hàng tự co theo cột), fitCols (cột tự co theo hàng), full (không cho kéo hẹp, thấp hơn nội dung). full thiếu: kéo tự do,
+   riêng lúc gõ số, chữ thì cột, hàng vẫn nới cho đủ; full = false (tệp cũ): cả lúc gõ cũng không nới.
    lockC, lockR: cột, hàng giữ cỡ đã đặt, không tự co theo thứ khác; hàng giữ cỡ vẫn cao thêm khi chữ cần chỗ.
    Tệp mở ra giữ nguyên cỡ gốc: các hàm ở đây chỉ chạy khi người dùng kéo, đặt cỡ, gõ chữ hoặc bật công tắc. */
 import { cellHeightNeed, cellWidthNeed, fitNumber, numTextWidth } from './fit';
@@ -56,12 +58,12 @@ export function rowNeeds(s: SheetData, rows: Iterable<number>, txt: TextAt, just
   });
   return out;
 }
-/** hàng tính lại theo nội dung; hàng giữ cỡ (hoặc hard = false: đã tắt Hàng tự co) chỉ cao thêm khi thiếu chỗ */
-export function fitRowsOf(s: SheetData, rows: Iterable<number>, txt: TextAt, hard = s.fitRows !== false, keep?: Set<number>, just?: Set<string>) {
+/** hàng tính lại theo nội dung; hard = 'auto': chỉ hàng tự giãn, hàng có chiều cao đặt sẵn (và mọi hàng khi hard = false) chỉ cao thêm khi thiếu chỗ */
+export function fitRowsOf(s: SheetData, rows: Iterable<number>, txt: TextAt, hard: boolean | 'auto' = 'auto', keep?: Set<number>, just?: Set<string>) {
   const list = [...rows], need = rowNeeds(s, list, txt, just), def = s.defRowH ?? RH, H = { ...(s.rowH ?? {}) }, A = { ...(s.autoRows ?? {}) };
   for (const r of list) {
     if (H[r] === 0) continue; const n = need.get(r) ?? 0, had = H[r] !== undefined, free = !s.lockR?.[r] && !keep?.has(r);
-    if (hard && free) { if (!n && !had) continue; if (n <= def) delete H[r]; else H[r] = n; A[r] = 1; }
+    if (free && (hard === true || (hard === 'auto' && (!had || A[r])))) { if (!n && !had) continue; if (n <= def) delete H[r]; else H[r] = n; A[r] = 1; }
     else if (s.full !== false && n > (H[r] ?? def)) { if (!had && free) A[r] = 1; H[r] = n; }
   }
   s.rowH = H; if (s.autoRows || Object.keys(A).length) s.autoRows = A;
@@ -70,7 +72,7 @@ export function fitRowsOf(s: SheetData, rows: Iterable<number>, txt: TextAt, har
 export function fitTyped(s: SheetData, r: number, a: string, txt: TextAt) {
   const auto = !s.lockR?.[r] && (s.rowH?.[r] === undefined || !!s.autoRows?.[r]), mg = s.merges?.find((m) => { const p = parseAddr(a)!; return inRect(p[0], p[1], m); });
   if (mg) { const rows: number[] = []; for (let k = mg.r0; k <= mg.r1; k++) rows.push(k); fitRowsOf(s, rows, txt, false, undefined, new Set([a])); }
-  else if (auto && s.fitRows !== false) fitRowsOf(s, [r], txt, true); else fitRowsOf(s, [r], txt, false, undefined, new Set([a]));
+  else if (auto) fitRowsOf(s, [r], txt, true); else fitRowsOf(s, [r], txt, false, undefined, new Set([a]));
 }
 /** hàng có ô Xuống dòng ở các cột vừa đổi độ rộng */
 const wrapRows = (s: SheetData, cols: Set<number>) => {
@@ -80,26 +82,26 @@ const wrapRows = (s: SheetData, cols: Set<number>) => {
 };
 /** đặt độ rộng cột; ws: một số cho mọi cột hoặc riêng từng cột. 0 = ẩn */
 export function putCols(s: SheetData, cols: number[], ws: number | Map<number, number>, txt: TextAt, keepRows?: Set<number>) {
-  const min = s.full !== false ? minCols(s, cols, txt) : null, ch = new Set<number>(); s.colW = { ...(s.colW ?? {}) };
-  for (const c of cols) { const w0 = typeof ws === 'number' ? ws : ws.get(c); if (w0 === undefined) continue; const w = w0 <= 2 ? 0 : Math.round(Math.max(min?.get(c) ?? 0, Math.min(MAX_W, w0))); if (w !== s.colW[c]) { s.colW[c] = w; ch.add(c); } }
-  if (ch.size) fitRowsOf(s, wrapRows(s, ch), txt, undefined, keepRows);
+  const min = s.full === true ? minCols(s, cols, txt) : null, ch = new Set<number>(); s.colW = { ...(s.colW ?? {}) };
+  for (const c of cols) { const w0 = typeof ws === 'number' ? ws : ws.get(c); if (w0 === undefined) continue; const w = w0 <= 2 ? 0 : Math.round(Math.max(Math.min(min?.get(c) ?? 0, wOf(s, c)), Math.min(MAX_W, w0))); if (w !== s.colW[c]) { s.colW[c] = w; ch.add(c); } }
+  if (ch.size && (s.fitRows === true || s.full === true)) fitRowsOf(s, wrapRows(s, ch), txt, s.fitRows === true, keepRows);
 }
 /** đặt chiều cao hàng; drag: cột có ô Xuống dòng tự co theo chiều cao mới (công tắc Cột tự co theo hàng) */
 export function putRows(s: SheetData, rows: number[], hs: number | Map<number, number>, txt: TextAt, drag = false) {
   s.rowH = { ...(s.rowH ?? {}) }; if (s.autoRows) s.autoRows = { ...s.autoRows }; const on = new Set<number>();
   for (const r of rows) { const h = typeof hs === 'number' ? hs : hs.get(r); if (h === undefined) continue; s.rowH[r] = h <= 2 ? 0 : Math.round(Math.min(MAX_H, h)); if (s.autoRows) delete s.autoRows[r]; if (s.rowH[r]) on.add(r); }
-  if (drag && s.fitCols !== false) { const w = colsForRows(s, on, txt); if (w.size) putCols(s, [...w.keys()], w, txt, on); }
-  if (s.full !== false) { const need = rowNeeds(s, on, txt); on.forEach((r) => { const n = need.get(r) ?? 0; if (n > s.rowH![r]) s.rowH![r] = n; }); }
+  if (drag && s.fitCols === true) { const w = colsForRows(s, on, txt); if (w.size) putCols(s, [...w.keys()], w, txt, on); }
+  if (s.full === true) { const need = rowNeeds(s, on, txt); on.forEach((r) => { const n = need.get(r) ?? 0; if (n > s.rowH![r]) s.rowH![r] = n; }); }
 }
 /** cột có ô Xuống dòng ở các hàng vừa đổi chiều cao: độ rộng nhỏ nhất để mọi ô của cột nằm gọn trong chiều cao hàng */
 function colsForRows(s: SheetData, rows: Set<number>, txt: TextAt): Map<number, number> {
   const cols = new Set<number>(), ms = mergesOf(s), out = new Map<number, number>();
   for (const a in s.cells) { const p = parseAddr(a); if (p && rows.has(p[0]) && !s.lockC?.[p[1]] && s.colW?.[p[1]] !== 0 && s.cells[a].v && s.cells[a].s?.wrap && !mergeAt(ms, p[0], p[1])) cols.add(p[1]); }
   if (cols.size) scan(s, (r, c) => {
-    if (!cols.has(c) || s.rowH?.[r] === 0 || mergeAt(ms, r, c)) return; const x = txt(s, r, c); if (!x?.t) return; let w: number;
+    if (!cols.has(c) || s.rowH?.[r] === 0 || mergeAt(ms, r, c)) return; const x = txt(s, r, c); if (!x?.t || (!x.wrap && !x.num)) return; let w: number; // chữ một dòng tràn sang ô bên cạnh: không ép cột rộng theo
     if (x.wrap && !x.s?.rot) {
       // hàng khác còn tự co được thì không ép cột: chỉ hàng đang kéo quyết định
-      if (!rows.has(r) && s.fitRows !== false && !s.lockR?.[r]) return;
+      if (!rows.has(r) && !s.lockR?.[r]) return;
       const h = hOf(s, r); let lo = 20, hi = Math.max(20, Math.ceil(cellWidthNeed(x.t, x.s)));
       if (cellHeightNeed(x.t, x.s, hi) > h) w = hi; else { while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cellHeightNeed(x.t, x.s, m) <= h) hi = m; else lo = m; } w = hi; }
     } else w = x.num ? numNeed(x.t, x.s) : cellWidthNeed(x.t, x.s);

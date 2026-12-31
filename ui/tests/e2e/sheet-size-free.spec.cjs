@@ -1,5 +1,6 @@
 /* 31/12/2026 10:51, 10:55 (S86): kéo giãn hàng, cột tự do, tắt được tự co; chữ và số trong ô luôn hiện đủ, không bị cắt, không ra ####;
-   đặt cỡ theo số (cm, mm, đơn vị Excel, điểm ảnh). Tệp Excel mở ra giữ nguyên cỡ gốc. */
+   đặt cỡ theo số (cm, mm, đơn vị Excel, điểm ảnh). Tệp Excel mở ra giữ nguyên cỡ gốc.
+   31/12/2026 20:16 (S99): ba công tắc tự co mặc định TẮT, kéo gì chỉ đổi cái đó; bật lên mới tự co. */
 const { join } = require('node:path');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -14,7 +15,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const full = (a) => td(a).evaluate((d) => { const g = document.createRange(); g.selectNodeContents(d); const x = g.getBoundingClientRect(), q = d.getBoundingClientRect(); return x.height <= q.height + 1.5; });
   const sw = async (n) => { await page.locator('.ribbon button:has-text("Định dạng"):visible').last().click(); await page.locator('.pop-menu button', { hasText: n }).first().click(); await page.waitForTimeout(120); await page.keyboard.press('Escape'); };
 
-  step('Cột có số: kéo hẹp tối đa vẫn đủ số, không ra ####');
+  step('Mặc định: kéo cột, hàng tự do, không kéo theo gì khác');
+  await put('A1', '123456789'); await put('B1', 'Máy chủ cơ sở dữ liệu và thiết bị lưu trữ dự phòng'); await go('B1'); await page.locator('.ribbon button:has-text("Xuống dòng"):visible, .ribbon button[aria-label="Xuống dòng"]:visible').first().click(); await page.waitForTimeout(150);
+  { const w0 = await w('B1'), h0 = await h('A1'); await dragCol(0, -70); near(await w('A1'), 26, 2, 'cột A hẹp đúng theo chuột'); near(await w('B1'), w0, 1, 'cột B giữ nguyên'); near(await h('A1'), h0, 1, 'hàng 1 giữ nguyên');
+    await dragCol(1, 60); near(await h('A1'), h0, 1, 'kéo rộng cột B: hàng giữ nguyên'); await dragRow('A1', -(h0 - 24)); near(await h('A1'), 24, 2, 'hàng thấp đúng theo chuột'); near(await w('B1'), w0 + 60, 1, 'kéo hàng: cột giữ nguyên'); }
+  await page.keyboard.press('Shift+F11'); await page.waitForTimeout(200);
+
+  step('Bật Luôn hiện đủ nội dung và hai công tắc tự co. Cột có số: kéo hẹp tối đa vẫn đủ số, không ra ####');
+  for (const n of ['Luôn hiện đủ nội dung', 'Hàng tự co theo cột', 'Cột tự co theo hàng']) await sw(n);
   await put('A1', '123456789'); await put('B1', 'Máy chủ cơ sở dữ liệu và thiết bị lưu trữ dự phòng cho trung tâm'); await put('C1', 'x');
   await dragCol(0, -80);
   expect.equal((await td('A1').innerText()).trim(), '123456789'); const wA = await w('A1'); expect.ok(wA > 50 && wA < 96, `cột A dừng ở mức vừa đủ (${wA})`);

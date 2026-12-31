@@ -39,7 +39,8 @@ import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/type
 import { symSpan } from '../shell/dingbats';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
 import { placeFrames } from './writer/frame';
-import { allStyles, applyStyle, frameStyles, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef, type StyleNum } from './writer/styles';
+import { installCaret } from './writer/caret';
+import { allStyles, applyStyle, autoLive, frameStyles, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef, type StyleNum } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -77,9 +78,9 @@ import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpe
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, setRowLeader, tocLevel, tocHtml, tocKey, tocRows, tocRowFrom, type TocAdd, type TocOv, type TocRow, DEFAULT_TOC, extendSpec, splitOlAt, type HeadLevel, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { DN_OF, placeShapes, putWs, shapeHtml, type Anc as ShapeAnc, type SGeo, type Tx, type WLine, type WS } from './writer/wshape';
-import { addText as addShapeText, fillColorOf, fillToGrad, hitsText, isLineShape, removeText as removeShapeText, setHAlign as setShapeHAlign, setTextColor as setShapeTextColor, setVAlign as setShapeVAlign, shapeTitle, txOf as shpTx } from './writer/shape-ops';
+import { addText as addShapeText, fillColorOf, fillToGrad, hitsText, isLineShape, removeText as removeShapeText, setHAlign as setShapeHAlign, setTextColor as setShapeTextColor, setVAlign as setShapeVAlign, shapeTitle, txOf as shpTx, isTextBox } from './writer/shape-ops';
 import { FillEffectsDialog } from './sheet/gradient-dialog';
-import { blockUnder, moveTo as moveObj, ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, canUngroup, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo, setSize as setObjSize } from './writer/objects';
+import { blockUnder, moveTo as moveObj, ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, canUngroup, flip, group, isFloating, listObjects, objAlignOf, objOf, shapeTextBlocks, shapeTextFmt, shapeTexts, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo, setSize as setObjSize } from './writer/objects';
 import { usedShape, type LibShape } from './slide/shape-lib';
 import { TEXT_BOX, shapeOfLib, wordArt, type Look } from './slide/new-shape';
 import { fxRecolor } from './slide/text-fx';
@@ -169,7 +170,7 @@ import { markMenu, type MarkKindChange, type MarkScope } from './writer/mark-men
 import { SEL_EACH, selLayer } from './writer/sel-band';
 import { gridLayer } from './writer/grid-lines';
 import { unfold } from './writer/table-fold';
-import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
+import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, type SelState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
   theme: 'light' | 'dark';
@@ -568,6 +569,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     coverRef.current = el;
   }, []);
   const flowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => installCaret(), []);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null), scrollElRef = useRef(scrollEl); scrollElRef.current = scrollEl;
   const selLay = useRef<ReturnType<typeof selLayer> | null>(null); // lớp vẽ vùng bôi đen (writer/sel-band.ts)
   const gridLay = useRef<ReturnType<typeof gridLayer> | null>(null); // đường lưới bảng, ranh giới đoạn (writer/grid-lines.ts)
@@ -710,7 +712,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const tickBounds = (k: 'area' | 'para') => setBounds((b) => { const n = { ...b, [k]: !(b.on && b[k]) }; if (!b.on) n[k === 'area' ? 'para' : 'area'] = false; return { ...n, on: n.area || n.para, ...(n.area || n.para ? {} : { [k]: true }) }; });
   const [showCrop, setShowCrop] = useState(true);
   const [showComments, setShowComments] = useState(() => currentFormFactor() === 'desktop');
-  const [fmt, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', cs: '', ul: false, ol: false, indL: '0', spB: '0', spA: '6' });
+  const [fmtRaw, setFmt] = useState({ b: false, i: false, u: false, s: false, sub: false, sup: false, align: 'left', font: 'Times New Roman', size: '13', block: 'p', ps: 'Normal', psMix: false, cs: '', ul: false, ol: false, indL: '0', spB: '0', spA: '6' });
+  let fmt = fmtRaw; // đang chọn cả hình: các nút theo hình đó (gán lại ở dưới, sau objGeo), không theo chữ quanh con trỏ
   const [inTable, setInTable] = useState(false);
   /** mục danh sách có con trỏ → thẻ ngữ cảnh Danh sách (kiểu, cấp, đánh số, thụt lề) */
   const [listInfo, setListInfo] = useState<null | { kind: 'ul' | 'ol'; sym: string; nf: string; level: number; start: number; num: number; gap: number }>(null);
@@ -1209,8 +1212,18 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const el = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement) as HTMLElement;
     const cs = getComputedStyle(el);
     const block = el.closest('h1,h2,h3,h4,h5,h6,p,li,td,th')?.tagName.toLowerCase() ?? 'p';
-    const r0 = s.getRangeAt(0), anc = r0.commonAncestorContainer, host = editorOf(anc);
-    const many = !r0.collapsed && host && anc.nodeType === 1 && (anc === host || (anc as Element).matches('table, tbody, tr, ul, ol')) ? selState(r0, host) : null;
+    /* Bôi đen, chọn ô, hàng, cột, cả bảng: nút theo TOÀN BỘ phần đang chọn – cả vùng cùng định dạng thì sáng, lẫn lộn thì tắt, nhiều phông hay cỡ thì để trống. Chỉ con trỏ
+       đứng yên mới theo chữ tại con trỏ (kể cả kiểu vừa bấm chờ gõ, trình duyệt nhớ). */
+    const r0 = s.getRangeAt(0), host = editorOf(r0.commonAncestorContainer), cs0 = selCells(), pick = cs0.length ? cs0.map((c) => { const r = document.createRange(); r.selectNodeContents(c); return r; }) : [...extraRanges.current.filter((r) => !r.collapsed), ...(r0.collapsed ? [] : [r0])];
+    let many: SelState | null = null; for (const r of pick) { const h = editorOf(r.commonAncestorContainer) ?? host; if (h) many = selState(r, h, many); }
+    // đoạn văn của vùng chọn: kiểu, thụt lề, giãn đoạn khác nhau thì để trống
+    const PB = 'p,h1,h2,h3,h4,h5,h6,li,blockquote', pb = el.closest<HTMLElement>(PB), same = { ps: true, indL: true, spB: true, spA: true }, p0 = pick.length ? pick[0] : null;
+    const near = (r: Range) => { const x = r.commonAncestorContainer, e = (x.nodeType === 1 ? x : x.parentElement) as HTMLElement, own = e.closest<HTMLElement>(PB); return own ? [own] : Array.from(e.querySelectorAll<HTMLElement>(PB)); };
+    let first: HTMLElement | null = null, seen = 0;
+    if (p0) { let v0: ReturnType<typeof paraNow> | null = null, st0 = '';
+      out: for (const r of pick) for (const b of near(r)) { if (!r.intersectsNode(b) || b.closest('.pg-gap, .wsh, .obj-group')) continue; if (++seen > 400) break out;
+        const v = paraNow(b), st = styleOfEl(b); if (!first) { first = b; v0 = v; st0 = st; continue; } if (st !== st0) same.ps = false; for (const k of ['indL', 'spB', 'spA'] as const) if (v[k] !== v0![k]) same[k] = false; if (!same.ps && !same.indL && !same.spB && !same.spA) break out; } }
+    const pv = paraNow(first ?? pb);
     setFmt({
       ...(many ?? {
         b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: document.queryCommandState('underline'),
@@ -1218,11 +1231,11 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ul: document.queryCommandState('insertUnorderedList'), ol: document.queryCommandState('insertOrderedList'),
         align: document.queryCommandState('justifyCenter') ? 'center' : document.queryCommandState('justifyRight') ? 'right' : document.queryCommandState('justifyFull') ? 'justify' : 'left',
       }),
-      font: cs.fontFamily.split(',')[0].replace(/["']/g, ''),
-      size: String(Math.round((parseFloat(cs.fontSize) * 72) / 96 * 2) / 2).replace('.', ','),
-      ...paraNow(el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote')),
+      font: many ? many.font : cs.fontFamily.split(',')[0].replace(/["']/g, ''),
+      size: many ? many.size : String(Math.round((parseFloat(cs.fontSize) * 72) / 96 * 2) / 2).replace('.', ','),
+      indL: same.indL ? pv.indL : '', spB: same.spB ? pv.spB : '', spA: same.spA ? pv.spA : '',
       block: el.closest('h1.title') ? 'title' : block,
-      ps: styleOfEl(el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote')),
+      ps: styleOfEl(first ?? pb), psMix: !same.ps,
       cs: el.closest<HTMLElement>('[data-cs]')?.dataset.cs ?? '',
     });
     setInTable(!!el.closest('table'));
@@ -2686,7 +2699,42 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return all.length === sc.length && all.every((c) => c.classList.contains('tsel')) ? t : null;
   };
   const tableAlignOf = (t: HTMLTableElement) => (t.style.marginLeft === 'auto' ? (t.style.marginRight === 'auto' ? 'center' : 'right') : 'left');
+  /** Nút căn khi đang chọn hình: đúng một đối tượng được căn và nút sáng theo đúng nó. Con trỏ trong chữ của hộp văn bản → chữ trong hộp; chọn hình, ảnh, sơ đồ → hình đó */
+  const JUST = { justifyLeft: 'left', justifyCenter: 'center', justifyRight: 'right', justifyFull: 'justify' } as Record<string, string>;
+  const alignNow = (): string => {
+    const wt = wholeTableSel(); if (wt) return tableAlignOf(wt);
+    const os = selObjs.filter((o) => o.isConnected); if (!os.length || shapeTextBlocks(os)) return fmt.align;
+    const a = os.map((o) => objAlignOf(o, objGeo())); return a.every((x) => x === a[0]) ? a[0] : '';
+  };
+  /** Chọn cả hình, sơ đồ rồi bấm lệnh chữ: làm trên mọi chữ của hình (một lần Hoàn tác). on: chỗ nào đã có định dạng rồi thì chỉ bật những chỗ chưa có */
+  const viaObjText = (run: () => void, on?: (r: Range) => boolean): boolean => {
+    const os = selObjs.filter((o) => o.isConnected); if (!os.length || selCells().length || extraRanges.current.length || shapeTextBlocks(os)) return false;
+    let rs = shapeTexts(os).map((t) => { const r = document.createRange(); r.selectNodeContents(t); return r; }); if (!rs.length) return false;
+    if (on && !rs.every(on)) rs = rs.filter((r) => !on(r));
+    const s = window.getSelection()!, main = rs.pop()!; extraRanges.current = rs; s.removeAllRanges(); s.addRange(main); savedRange.current = main.cloneRange();
+    run(); extraRanges.current = []; caretAtObj(os[0]); refresh(); return true;
+  };
+  /** con trỏ chữ về đoạn chứa hình: lệnh đoạn văn, kiểu làm đúng đoạn đó, không làm chỗ con trỏ đứng trước đây */
+  const caretAtObj = (o: HTMLElement) => {
+    const g = o.parentElement?.closest<HTMLElement>('.obj-group, .wsh') ?? o; if (!g.parentNode || !editorOf(g)) return;
+    const r = document.createRange(); r.setStartBefore(g); r.collapse(true); const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); savedRange.current = r.cloneRange();
+  };
+  const alignSel = (cmd: string): boolean => {
+    const want = JUST[cmd]; if (!want || selCells().length) return false;
+    const os = selObjs.filter((o) => o.isConnected), tx = shapeTextBlocks(os);
+    if (tx) { const same = want !== 'left' && tx.every((b) => getComputedStyle(b).textAlign === want); tx.forEach((b) => { b.style.textAlign = same ? 'left' : want; }); refresh(); afterChange(); return true; }
+    if (!os.length) return false;
+    const inl = [...new Set(os.filter((o) => wrapOf(o) === 'inline').map((o) => o.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th')).filter((b): b is HTMLElement => !!b))], fl = os.filter((o) => wrapOf(o) !== 'inline');
+    const on = want !== 'left' && !fl.length && inl.every((b) => getComputedStyle(b).textAlign === want); inl.forEach((b) => { b.style.textAlign = on ? 'left' : want; });
+    if (want !== 'justify') fl.forEach((o) => align([o], want === 'left' ? 'l' : want === 'center' ? 'c' : 'r', 'margin', objGeo()));
+    objChanged(); return true;
+  };
   const exec = (cmd: string, val?: string) => () => {
+    if (cmd in JUST && alignSel(cmd)) return;
+    if (TYPING_CMDS.has(cmd) || cmd === 'removeFormat') {
+      const kind = cmd === 'bold' || cmd === 'italic' ? cmd : null, deco = DECO_CMD[cmd], scr = SCRIPT_CMD[cmd], is = (r: Range) => (kind ? rangeIs(r, kind) : deco ? rangeHasDeco(r, deco) : rangeHasScript(r, scr));
+      if (viaObjText(() => exec(cmd, val)(), kind || deco || scr ? is : undefined)) return;
+    }
     const wt = /^justify(Left|Center|Right)$/.test(cmd) ? wholeTableSel() : null;
     if (wt) {
       const st = wt.style;
@@ -2905,6 +2953,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const gfxColor = (c: string) => selObjs.filter((o) => o.dataset.svg).forEach((o) => { const d = diagramOf(o), col = c || '#000000'; void editGfx(o, d ? tagDiagram(diagramSvg(d.k, d.t, col), { ...d, c: col }) : tintSvg(svgOf(o), col)); });
   /** Áp dụng CSS lên vùng chọn qua một phông đánh dấu tạm */
   const styleSelection = (css: Partial<CSSStyleDeclaration>, cls?: string, deco?: DecoSet) => {
+    if (viaObjText(() => styleSelection(css, cls, deco))) return;
     repeatRef.current = () => styleSelection(css, cls, deco);
     if (extraRanges.current.length || selCells().length) { forRanges(() => styleSelection1(css, cls, deco)); if (css.verticalAlign) edRoots().forEach(scriptTags); refresh(); afterChange(); return; }
     styleSelection1(css, cls, deco);
@@ -3192,7 +3241,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const b = (a?.nodeType === 1 ? (a as Element) : a?.parentElement)?.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote');
     if (!b || !editorOf(b)) return;
     if (!force && autoSeen.current?.el === b) return;
-    autoSeen.current = { el: b, d: allStRef.current.find((x) => x.id === styleOfEl(b))?.auto ? directSeen(b) : null };
+    autoSeen.current = { el: b, d: autoLive(allStRef.current.find((x) => x.id === styleOfEl(b))) ? directSeen(b) : null };
   };
   const noteAutoSeenRef = useRef(noteAutoSeen); noteAutoSeenRef.current = noteAutoSeen;
   useEffect(() => { const on = () => noteAutoSeenRef.current(); document.addEventListener('selectionchange', on); return () => document.removeEventListener('selectionchange', on); }, []);
@@ -5822,6 +5871,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (paged && mixed) { g.at = (y) => pageAtY(y + edTop); g.pg = (k) => { const p = pgPx(k), t = effTop(k), b = effBot(k); return { x: pageX(k) - X_BASE - ml + p.ml, y: pageTopOf(k) + t - edTop, W: p.w - p.ml - p.mr, H: p.h - t - b, ml: p.ml, mr: p.mr, mt: t, mb: b }; }; }
     return g;
   };
+  { const os = selObjs.filter((o) => o.isConnected);
+    if (os.length && !shapeTextBlocks(os)) { const tx = shapeTexts(os); fmt = { ...fmtRaw, b: false, i: false, u: false, s: false, sub: false, sup: false, ...(tx.length ? shapeTextFmt(tx) : {}), align: alignNow() }; } }
   const onObjs = (f: (els: HTMLElement[]) => void) => () => { if (!selObjs.length) return notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'); f(selObjs); objChanged(); };
   useEffect(() => { if (hfEdit) setSelObjs((l) => (l.length ? [] : l)); }, [!!hfEdit]); // vào đầu trang, chân trang: bỏ chọn ảnh, hình của thân bài
   const objDlgOpen = () => (selObjs[0] ? setObjDlg(selObjs[0]) : notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'));
@@ -5833,7 +5884,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
       // con trỏ đang ở trong chữ của hộp văn bản/hình → phím dành cho chữ (Esc: thoát ra, chọn cả hình như Word)
       const fn = s?.focusNode; const fe = fn ? (fn.nodeType === 1 ? fn as Element : fn.parentElement) : null;
-      if (fe?.closest('.wsh-tx')) { if (e.key === 'Escape') { const sh = fe.closest<HTMLElement>('.wsh'); s?.removeAllRanges(); if (sh) setSelObjs([sh]); } return; }
+      if (fe?.closest('.wsh-tx')) { if (e.key === 'Escape') { const sh = fe.closest<HTMLElement>('.wsh'); if (sh) { e.preventDefault(); const top = objOf(sh) ?? sh; caretAtObj(top); setSelObjs([top]); } } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && (!s || s.isCollapsed)) { e.preventDefault(); selObjs.forEach((o) => o.remove()); setSelObjs([]); afterChange(); }
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[cx]$/i.test(e.key) && selObjs.length === 1 && (!s || s.isCollapsed)) { e.preventDefault(); clipObj(selObjs, /x/i.test(e.key)); } // chép, cắt đối tượng đang chọn, dù con trỏ chữ ở chỗ khác
       else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && selObjs.length === 1 && !locked && (!s || s.isCollapsed) && selShapes().length === 1 && !isLineShape(wsOf(selObjs[0])!)) typeInShape(selObjs[0]); // gõ chữ khi đang chọn hình: chữ vào trong hình
@@ -6118,12 +6169,13 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (byKey) { e.preventDefault(); applyStyleId(byKey.id); return; }
       if (wordShortcut(e)) { e.preventDefault(); e.stopPropagation(); return; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) { e.preventDefault(); selectAllDoc(); return; }
-      // các ô đang chọn: Delete xóa nội dung; Backspace xóa hàng/cột nếu chọn trọn, chọn một phần thì xóa nội dung
+      // các ô đang chọn: Delete xóa nội dung; Backspace xóa hàng/cột nếu chọn trọn, chọn một phần thì xóa nội dung.
+      // Bàn phím Mac chỉ có một phím xóa (Backspace): luôn xóa nội dung, bảng giữ nguyên; xóa hàng/cột bằng lệnh Xóa của bảng
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const cells = selCells();
         if (cells.length) {
           e.preventDefault(); e.stopPropagation();
-          const w = e.key === 'Backspace' ? wholeLines(cells) : null;
+          const w = e.key === 'Backspace' && !IS_MAC ? wholeLines(cells) : null;
           if (w) { tableAction(w === 'row' ? 'delRow' : 'delCol')(); return; }
           wipeCells(cells); markCells(cells); refresh(); afterChange();
           return;
@@ -6702,7 +6754,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /** ô Thụt trái, Giãn trước, Giãn sau: hiện giá trị của đoạn chứa con trỏ, chọn trong danh sách hoặc gõ số */
   const spin = (id: string, name: string, u: string, opts: string[], cur: string, put: (n: number) => void): Omit<Cmd, 'size'> => {
-    const txt = (x: string) => `${name}: ${x} ${u}`, o = opts.map(txt), v = txt(cur || '0');
+    const txt = (x: string) => `${name}: ${x} ${u}`, o = opts.map(txt), v = cur ? txt(cur) : `${name}:`; // nhiều đoạn khác nhau: để trống số
     return { id, label: name === 'Trước' ? 'Giãn trước' : name === 'Sau' ? 'Giãn sau' : name, edit: true, options: o.includes(v) ? o : [v, ...o], value: v, width: 120, tip: `${name === 'Thụt trái' ? 'Khoảng thụt lề trái' : `Khoảng cách ${name.toLowerCase()} đoạn`} – chọn hoặc gõ số rồi Enter`,
       onChange: (t) => { const m = /(-?\d+(?:[.,]\d+)?)\s*(?:cm|pt)?\s*$/.exec(t.trim()), n = m ? +m[1].replace(',', '.') : NaN; if (!(n >= (id === 'indL' ? -10 : 0) && n <= (id === 'indL' ? 40 : 1584))) { notify(`Hãy nhập số ${u}, ví dụ ${opts[1]}.`); return; } restore(); put(n); refresh(); } };
   };
@@ -6740,10 +6792,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
              ic({ id: 'outdent', label: 'Giảm thụt lề', icon: IndentDecrease, shortcut: 'Ctrl+Shift+M', onClick: () => indentPara(-1) }),
              ic({ id: 'indent', label: 'Tăng thụt lề', icon: IndentIncrease, shortcut: 'Ctrl+M', onClick: () => indentPara(1) }),
              ic({ id: 'marks', label: 'Hiện/ẩn ký tự định dạng ¶', icon: Pilcrow, active: showMarks, shortcut: 'Ctrl+*', onClick: () => setShowMarks((v) => !v) })],
-            [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: (wholeTableSel() ? tableAlignOf(wholeTableSel()!) : fmt.align) === 'left', shortcut: 'Ctrl+L', onClick: exec('justifyLeft') }),
-             ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: (wholeTableSel() ? tableAlignOf(wholeTableSel()!) : fmt.align) === 'center', shortcut: 'Ctrl+E', onClick: exec('justifyCenter') }),
-             ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: (wholeTableSel() ? tableAlignOf(wholeTableSel()!) : fmt.align) === 'right', shortcut: 'Ctrl+R', onClick: exec('justifyRight') }),
-             ic({ id: 'aj', label: 'Căn đều hai bên', icon: AlignJustify, active: fmt.align === 'justify', shortcut: 'Ctrl+J', onClick: exec('justifyFull') }),
+            [ic({ id: 'al', label: 'Căn trái', icon: AlignLeft, active: alignNow() === 'left', shortcut: 'Ctrl+L', onClick: exec('justifyLeft') }),
+             ic({ id: 'ac', label: 'Căn giữa', icon: AlignCenter, active: alignNow() === 'center', shortcut: 'Ctrl+E', onClick: exec('justifyCenter') }),
+             ic({ id: 'ar', label: 'Căn phải', icon: AlignRight, active: alignNow() === 'right', shortcut: 'Ctrl+R', onClick: exec('justifyRight') }),
+             ic({ id: 'aj', label: 'Căn đều hai bên', icon: AlignJustify, active: alignNow() === 'justify', shortcut: 'Ctrl+J', onClick: exec('justifyFull') }),
              ic({ id: 'lsp', label: 'Giãn dòng và đoạn', icon: ArrowUpDown, menu: lineSpacingMenu }),
              ic({ id: 'shade', label: 'Tô nền', tip: 'Tô màu nền cho các ô bảng đang chọn, hoặc cho đoạn văn', icon: PaintBucket, swatch: lastClr.bg, onClick: shade(lastClr.bg), menu: () => colorMenu((c) => { if (c) setLastClr((x) => ({ ...x, bg: c })); shade(c)(); }, 'Không màu', lastClr.bg), menuCols: 10 }),
              ic({ id: 'pborder', label: 'Viền đoạn', icon: Frame, menu: paraBorderMenu })],
@@ -6751,7 +6803,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ] },
         { id: 'styles', label: 'Kiểu', launcher: () => setStylesPane((v) => !v), items: [
           { type: 'gallery', width: 330, ...(([entries, extra]) => ({ entries, extra }))([(x: StyleDef) => !!x.quick, (x: StyleDef) => !!x.builtin && !x.quick && !x.mod].map((f) => allSt.filter(f).map((x) => ({
-            label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{raw(x.name)}</span> : undefined, active: (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
+            label: x.name, style: galleryLook(x), preview: galleryMarker(x) ? <span style={galleryLook(x)}><span className="gal-num">{galleryMarker(x)}</span>{raw(x.name)}</span> : undefined, active: !fmt.psMix && (fmt.cs || fmt.ps) === x.id, onClick: () => applyStyleId(x.id), title: `${x.name} – chuột phải để sửa, xóa`,
             onContext: (e: { clientX: number; clientY: number }) => setCtx({ x: e.clientX, y: e.clientY, items: styleMenu(x.id) }),
           })))) },
           stack([sm({ id: 'stHead', label: 'Đề mục khác', icon: Heading, menu: headMenu })]),
@@ -7511,7 +7563,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         {fnByPage.get(k) && fnArea(k, fnByPage.get(k)!)}
         {setup.pnPos && pnPosEl(k)}
         {hfEdit?.k === k && hfDrawAt(k)}
-        {hfPic?.k === k && hfEdit && <HfPicBox key={`${hfPic.part}${hfPic.i}-${hfPic.n}`} sel={hfPic} w={pgPx(k).w} find={(b) => hfPicEl(b, hfPic, hfTbCols(hfPic.part), HF_CELL)} onSize={(h) => hfPicEdit((im) => { im.style.height = h + 'px'; })} onFree={hfPicFree} onDel={hfPicDel} onClose={() => setHfPic(null)} onMenu={(e) => { e.preventDefault(); e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, items: hfPicMenu() }); }} />}
+        {hfPic?.k === k && hfEdit && <HfPicBox host={scrollEl} key={`${hfPic.part}${hfPic.i}-${hfPic.n}`} sel={hfPic} w={pgPx(k).w} find={(b) => hfPicEl(b, hfPic, hfTbCols(hfPic.part), HF_CELL)} onSize={(h) => hfPicEdit((im) => { im.style.height = h + 'px'; })} onFree={hfPicFree} onDel={hfPicDel} onClose={() => setHfPic(null)} onMenu={(e) => { e.preventDefault(); e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, items: hfPicMenu() }); }} />}
         <span className="sec-tag">{secName(secOfPage(k))} · Trang {pageLabel(k)}</span>
       </div>
     )) : null,
@@ -7989,7 +8041,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     <SelectionPane ed={bodyRef.current} sel={selObjs} tick={objTick} zoom={zoom} onClose={() => setSelPane(false)} onChange={objChanged}
       onSelect={(els, add) => { setSelObjs((cur) => (add ? [...cur.filter((x) => !els.includes(x)), ...els] : els)); reveal(els[0], { block: 'center', behavior: 'smooth' }); setRequestTab({ id: 'objfmt', n: Date.now() }); }} />
   ) : stylesPane && !ppMode ? (
-    <StylesPane all={allSt} cur={fmt.cs || fmt.ps} count={countStyle} pal={pal.c[0]} onApply={applyStyleId} onEdit={editStyle} onNew={newStyle} onDelete={(id) => void deleteStyle(id)}
+    <StylesPane all={allSt} cur={fmt.psMix ? '' : fmt.cs || fmt.ps} count={countStyle} pal={pal.c[0]} onApply={applyStyleId} onEdit={editStyle} onNew={newStyle} onDelete={(id) => void deleteStyle(id)}
       onSelectAll={selectStyled} onToggleQuick={toggleQuick} onClose={() => setStylesPane(false)} onManage={() => setManageSt(true)}
       onInspect={() => inspectBlock(selBlocks()[0] ?? null, allSt)}
       onClearDirect={() => { selBlocks().forEach((b) => { for (const k of ['text-align', 'margin-left', 'margin-right', 'text-indent', 'padding-left', 'margin-top', 'margin-bottom', 'line-height']) b.style.removeProperty(k); if (!b.getAttribute('style')) b.removeAttribute('style'); }); afterChange(); }} />
@@ -8296,6 +8348,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               const add = e.ctrlKey || e.metaKey || e.shiftKey;
               setSelObjs((cur) => (e.button === 2 && cur.includes(o) ? cur : add ? (cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o]) : [o]));
               if (!selObjs.length) setRequestTab({ id: 'objfmt', n: Date.now() });
+              // chọn CẢ hình: ảnh, đường kẻ, sơ đồ, nhóm hình (bấm lần đầu). Chữ trong sơ đồ, nhóm thì bấm lần nữa mới đặt con trỏ, như Word
+              const tx = t.closest('.wsh-tx'), whole = !tx || (!selObjs.includes(o) && !isTextBox(o));
+              if (e.button === 0 && !add && whole && o.classList.contains('wsh')) { e.preventDefault(); bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }
             } else if (selObjs.length) setSelObjs([]);
           }}
         >

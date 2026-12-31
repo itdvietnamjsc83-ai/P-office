@@ -384,10 +384,10 @@ export function clearRange(range: Range): StyleResult {
   return doneCut(c, targets);
 }
 
-export type SelState = { b: boolean; i: boolean; u: boolean; s: boolean; sub: boolean; sup: boolean; ul: boolean; ol: boolean; align: string };
+export type SelState = { b: boolean; i: boolean; u: boolean; s: boolean; sub: boolean; sup: boolean; ul: boolean; ol: boolean; /** '' = trong vùng có nhiều kiểu căn (font, size cũng vậy) */ align: string; font: string; size: string };
 /** Trạng thái nút B, I, U, căn lề, danh sách… của vùng chọn trải nhiều khối: nút sáng khi CẢ vùng có định dạng đó. Dừng ngay khi mọi mục đã
     khác nhau nên chọn cả tài liệu cũng chỉ xem vài chục nút; queryCommandState của trình duyệt duyệt cả vùng cho từng nút (260 trang: 1 giây mỗi lệnh) */
-export function selState(r: Range, host: HTMLElement): SelState | null {
+export function selState(r: Range, host: HTMLElement, /** cộng thêm vào kết quả của vùng trước (nhiều ô, nhiều vùng bôi đen) */ prev: SelState | null = null): SelState | null {
   const after = (n: Node): Node | null => { for (let x: Node | null = n; x && x !== host; x = x.parentNode) if (x.nextSibling) return x.nextSibling; return null; };
   const sc = r.startContainer, ec = r.endContainer;
   const stop = ec.nodeType === 3 ? (r.endOffset > 0 ? after(ec) : ec) : ec.childNodes[r.endOffset] ?? after(ec);
@@ -401,17 +401,18 @@ export function selState(r: Range, host: HTMLElement): SelState | null {
     const cs = getComputedStyle(e), blk = !INLINE.has(e.tagName) || e === host, up = !blk && e.parentElement ? at(e.parentElement) : null;
     const li = blk ? e.closest('ul, ol, .ed') : null, a = cs.textAlign, d = cs.textDecorationLine, va = cs.verticalAlign, w = parseInt(cs.fontWeight, 10);
     v = { b: w >= 600, i: cs.fontStyle !== 'normal', u: d.includes('underline') || !!up?.u, s: d.includes('line-through') || !!up?.s, sub: va === 'sub' || (!!up?.sub && va === 'baseline'), sup: va === 'super' || (!!up?.sup && va === 'baseline'),
-      ul: up ? up.ul : li?.tagName === 'UL', ol: up ? up.ol : li?.tagName === 'OL', align: up ? up.align : a === 'start' ? 'left' : a === 'end' ? 'right' : a };
+      ul: up ? up.ul : li?.tagName === 'UL', ol: up ? up.ol : li?.tagName === 'OL', align: up ? up.align : a === 'start' ? 'left' : a === 'end' ? 'right' : a,
+      font: cs.fontFamily.split(',')[0].replace(/["']/g, ''), size: String(Math.round(parseFloat(cs.fontSize) * 1.5) / 2).replace('.', ',') };
     memo.set(e, v); return v;
   };
-  let out: SelState | null = null;
+  let out = prev;
   while (n && n !== stop) {
     if (n.nodeType === 1) { if ((n as Element).matches(OBJ)) { n = after(n); if (n) tw.currentNode = n; continue; } } // bỏ qua cả đối tượng
     else if (/\S/.test((n as Text).data)) {
       const v = at(n.parentElement!);
       if (!out) out = { ...v };
-      else { for (const k of ['b', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol'] as const) if (!v[k]) out[k] = false; if (v.align !== out.align) out.align = 'left'; }
-      if (!(out.b || out.i || out.u || out.s || out.sub || out.sup || out.ul || out.ol) && out.align === 'left') break;
+      else { for (const k of ['b', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol'] as const) if (!v[k]) out[k] = false; for (const k of ['align', 'font', 'size'] as const) if (v[k] !== out[k]) out[k] = ''; }
+      if (!(out.b || out.i || out.u || out.s || out.sub || out.sup || out.ul || out.ol || out.align || out.font || out.size)) break;
     }
     n = tw.nextNode();
   }

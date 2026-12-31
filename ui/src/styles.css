@@ -1058,6 +1058,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .cells td.frz.sel { background-image: linear-gradient(rgba(15,118,110,.1), rgba(15,118,110,.1)); }
 .cells thead th { position: sticky; }
 .col-rsz { position: absolute; right: 0; top: 0; bottom: 0; width: 5px; cursor: col-resize; z-index: 4; }
+.col-rs2 { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; cursor: col-resize; z-index: 4; }
+.col-rs2:hover { background: var(--acc); opacity: .5; }
 .col-rsz:hover { background: var(--acc); opacity: .5; }
 .fill-handle { position: absolute; right: 0; bottom: 0; width: 7px; height: 7px; box-sizing: border-box; background: var(--sel-bd, #0b5d55); border: 1px solid #fff; border-right: 0; border-bottom: 0; cursor: crosshair; z-index: 3; }
 .fill-handle::after { content: ''; position: absolute; inset: -4px 0 0 -4px; }
@@ -1446,6 +1448,11 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .cells tbody td, .cells tbody th { height: auto; }
 .cells tbody th { position: sticky; left: 0; }
 .row-rsz { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; cursor: row-resize; z-index: 4; }
+.row-rs2 { position: absolute; left: 0; right: 0; top: 0; height: 3px; cursor: row-resize; z-index: 4; }
+.row-rs2:hover { background: var(--acc); opacity: .5; }
+/* hàng rất thấp: số hàng không được đẩy hàng cao hơn chiều cao đã đặt */
+.cells tbody th.thin { line-height: 0; font-size: 8px; }
+.cells tbody th.tiny { font-size: 0; }
 .row-rsz:hover { background: var(--acc); opacity: .5; }
 .size-hint { position: fixed; left: 50%; top: 120px; transform: translateX(-50%); background: #1e293b; color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 6px; z-index: 90; pointer-events: none; }
 /* Tab trang tính: menu chuột phải, bảo vệ, Di chuyển hoặc sao chép */
@@ -1622,7 +1629,7 @@ html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.h::after { inset: -10p
 .qat .autosave.on .sw { background: #22c55e; }
 .qat .autosave.on .sw i { left: 14px; }
 .cells th.hidc, .cells td.hidc { width: 0 !important; max-width: 0; padding: 0 !important; border-width: 0 !important; overflow: hidden; font-size: 0; }
-.cells th.hidc .col-rsz { display: none; }
+.cells th.hidc :is(.col-rsz, .col-rs2) { display: none; }
 /* Dấu hàng ẩn ở cột số hàng (như Excel: đường kép giữa hai số hàng liền kề còn hiện) */
 .cells tbody th.hidr-above::before { content: ''; position: absolute; left: 0; right: 0; top: -2px; height: 2px; border-top: 1px solid #7a7a7a; border-bottom: 1px solid #7a7a7a; pointer-events: none; z-index: 1; }
 .spell-ctx { padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; line-height: 1.5; }
@@ -2550,7 +2557,7 @@ html[data-lang="en"] .body-ed [data-blk][contenteditable="false"]:hover::after {
 .obj-box.txt { pointer-events: none; }
 .obj-box.txt > i, .obj-box.txt > b { pointer-events: auto; }
 .obj-box > b.obj-edge { position: absolute; cursor: move; }
-.obj-box > b.obj-edge.t { left: 0; right: 0; top: -4px; height: 7px; }
+.obj-box > b.obj-edge.t { left: 0; right: 0; top: -2px; height: 5px; }
 .obj-box > b.obj-edge.b { left: 0; right: 0; bottom: -4px; height: 7px; }
 .obj-box > b.obj-edge.l { top: 0; bottom: 0; left: -4px; width: 7px; }
 .obj-box > b.obj-edge.r { top: 0; bottom: 0; right: -4px; width: 7px; }
@@ -2873,7 +2880,7 @@ html:not([data-ff='phone']):not([data-ff='tablet']) .sel-h { display: none !impo
 .tsel-h.rsz.m-col i::after { inset: -6px -12px -2px; }
 .tsel-h.rsz.m-row i::after { inset: -8px -10px; }
 /* Chrome tự dời điểm chạm sang dải kéo cỡ sát đó → chạm số hàng không chọn được hàng */
-html:is([data-ff='phone'], [data-ff='tablet']) :is(.row-rsz, .col-rsz) { pointer-events: none; }
+html:is([data-ff='phone'], [data-ff='tablet']) :is(.row-rsz, .col-rsz, .row-rs2, .col-rs2) { pointer-events: none; }
 html:is([data-ff='phone'], [data-ff='tablet']) .fill-handle { display: none; } /* ô vuông 6 px trùng chỗ chấm tròn, ngón tay không bấm được */
 /* Khóa thu phóng CẢ giao diện bằng thao tác chạm (chỉ thu phóng nội dung qua Shell.tsx): tránh lỗi đổi tệp xong cả app bị phóng to */
 html[data-ff='phone'], html[data-ff='tablet'] { touch-action: pan-x pan-y; }
@@ -3362,3 +3369,10 @@ html.shape-draw :is(.sheet-scroll, .slide-stage, .grid, .body-ed) { touch-action
 .pm-bar svg { width: 18px; height: 18px; }
 /* Chữ nghệ thuật của Writer: phần chữ bên trong có màu riêng thì hiện đúng màu đó, không lấy phần tô chuyển sắc của chữ bao ngoài */
 .ed [style*="--tfx"] [style^="color"], .ed [style*="--tfx"] [style*="; color"] { -webkit-text-fill-color: currentColor; }
+
+/* Con trỏ gõ chữ đậm của Writer (writer/caret.ts); ô nhập nằm trong trang vẫn dùng con trỏ của trình duyệt */
+html.own-caret .writer-scroll :is([contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']) { caret-color: transparent; }
+html.own-caret .writer-scroll :is(input, textarea) { caret-color: auto; }
+.po-caret { position: absolute; z-index: 30; pointer-events: none; animation: po-caret 1.06s infinite; }
+@keyframes po-caret { 0%, 55% { opacity: 1; } 55.01%, 100% { opacity: 0; } }
+@media print { .po-caret { display: none !important; } }

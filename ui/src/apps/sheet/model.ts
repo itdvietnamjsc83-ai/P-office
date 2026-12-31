@@ -140,7 +140,7 @@ export type TableDef = Rect & { name?: string; style?: string; total?: boolean; 
 export interface SheetViewSt { gridlines?: boolean; zoom?: number; heads?: boolean; formulas?: boolean; mode?: 'normal' | 'layout' | 'break'; raw?: Record<string, string> }
 
 export type SheetData = {
-  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; /** ba công tắc khi kéo (S86), thiếu = đang bật: hàng tự co theo cột, cột tự co theo hàng, luôn hiện đủ nội dung */ fitRows?: boolean; fitCols?: boolean; full?: boolean; /** cột, hàng giữ cỡ đã đặt */ lockC?: Record<number, number>; lockR?: Record<number, number>; /** ảnh đầu, chân trang lúc mở tệp, để biết có phải ghi lại không */ hfSig?: string;
+  name: string; cells: Record<string, Cell>; setup: Setup; color?: string; hidden?: boolean; veryHidden?: boolean; protected?: boolean; /** ba công tắc khi kéo (S86), chỉ chạy khi = true (S99): hàng tự co theo cột, cột tự co theo hàng, luôn hiện đủ nội dung */ fitRows?: boolean; fitCols?: boolean; full?: boolean; /** cột, hàng giữ cỡ đã đặt */ lockC?: Record<number, number>; lockR?: Record<number, number>; /** ảnh đầu, chân trang lúc mở tệp, để biết có phải ghi lại không */ hfSig?: string;
   /** thiết lập Bảo vệ trang tính (khi protected): thao tác cho phép, mật khẩu đã băm */
   prot?: SheetProt;
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */

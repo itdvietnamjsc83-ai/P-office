@@ -49,7 +49,7 @@ export type StyleKind = 'para' | 'char' | 'linked';
     auto: tự động cập nhật kiểu khi định dạng trực tiếp đoạn dùng kiểu; key: phím tắt (vd "Ctrl+Alt+K"); lang: vi-VN | en-US | none */
 export type StyleDef = {
   id: string; name: string; type?: StyleKind; base?: string; next?: string; builtin?: boolean; font: StyleFont; para: StylePara;
-  quick?: boolean; mod?: boolean; auto?: boolean; key?: string; lang?: string;
+  quick?: boolean; mod?: boolean; /** cờ Tự động cập nhật của tệp, giữ khi lưu */ auto?: boolean; /** người dùng tự bật trong phiên này: xem autoLive */ autoOn?: boolean; key?: string; lang?: string;
   /** kiểu đọc từ tệp: định nghĩa đã gộp đủ phần thừa hưởng (base để nguyên Normal) – up = kiểu nó dựa trên trong tệp,
       own = thuộc tính ghi ngay ở kiểu; còn lại đổi theo kiểu up (inheritChange) */
   up?: string; own?: string[];
@@ -594,10 +594,13 @@ export function refreshStyled(roots: ParentNode[], id: string, changed: string[]
  *  cách… riêng ở từng đoạn của kiểu có bật Tự động cập nhật, gom hết thì một lệnh bôi đậm vài chữ cũng đổi cả loạt đoạn khác. */
 export type DirectSeen = { p: StylePara; f: StyleFont };
 export function directSeen(b: HTMLElement): DirectSeen { return { p: directPara(b), f: directFont(b, false) }; }
+/** Tự động cập nhật có đang chạy không. Tệp Word thường bật sẵn cờ này cho hàng trăm kiểu (cả kiểu chữ trong bảng): căn đều một bảng thì mọi bảng dùng
+ *  chung kiểu đổi theo (W177, 31/12 20:27). Sửa chỗ nào chỉ đổi đúng chỗ đó: chỉ chạy khi người dùng tự bật trong hộp Kiểu, riêng kiểu mục lục giữ như cũ. */
+export const autoLive = (s: StyleDef | undefined): boolean => !!s?.auto && (!!s.autoOn || /^toc\s?\d/i.test(s.id) || /^toc\s?\d/i.test(s.name));
 export function foldDirect(b: HTMLElement, all: StyleDef[], seen: DirectSeen | null): StyleDef | null {
   const id = styleOfEl(b);
   const s = all.find((x) => x.id === id);
-  if (!s?.auto || !seen) return null;
+  if (!s || !autoLive(s) || !seen) return null;
   const now = directSeen(b);
   const diff = (a: object, was: object) => Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify((was as Record<string, unknown>)[k])));
   const p = diff(now.p, seen.p) as StylePara, f = diff(now.f, seen.f) as StyleFont;
@@ -636,7 +639,7 @@ export function describeStyle(s: StyleDef, all: StyleDef[]): string {
   if (s.lang) out.push(s.lang === 'none' ? 'Không soát chính tả' : `Ngôn ngữ ${s.lang === 'vi-VN' ? 'Tiếng Việt' : 'Tiếng Anh'}`);
   const meta: string[] = [];
   if (s.quick) meta.push('Hiện trong bộ sưu tập Kiểu');
-  if (s.auto) meta.push('Tự động cập nhật');
+  if (autoLive(s)) meta.push('Tự động cập nhật');
   if (s.key) meta.push(`Phím tắt ${s.key}`);
   const up = parentOf(s), baseName = up ? all.find((x) => x.id === up)?.name ?? up : kindOf(s) === 'char' ? 'Phông đoạn mặc định' : '';
   const nextName = s.next ? all.find((x) => x.id === s.next)?.name ?? s.next : '';

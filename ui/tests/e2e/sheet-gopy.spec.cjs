@@ -70,8 +70,8 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const c0w = await thW(3);
   await page.click('.ribbon button[title^="Phân cách hàng nghìn"]'); await page.waitForTimeout(100);
   expect.equal(await page.$eval(td(3, 3), (e) => e.textContent), '2.000.000');
-  const [s1, c1] = await page.$eval(td(3, 3), (e) => [e.scrollWidth, e.clientWidth]);
-  expect.ok(s1 <= c1 && (await thW(3)) >= c0w, 'cột C giãn đủ cho 2.000.000');
+  const [s1, c1] = await page.$eval(td(3, 3), (e) => { const g = document.createRange(); g.selectNodeContents(e); const a = g.getBoundingClientRect(), b = e.getBoundingClientRect(); return [a.width, b.width]; }); // cột đã đặt độ rộng: số phải nằm trọn trong ô
+  expect.ok(s1 <= c1 - 1 && (await thW(3)) >= c0w, `cột C giãn đủ cho 2.000.000 (chữ ${s1}, ô ${c1})`);
   await page.click('.ribbon button[title^="Phân cách hàng nghìn"]'); await page.waitForTimeout(100);
   expect.equal(await page.$eval(td(3, 3), (e) => e.textContent), '2000000');
 
