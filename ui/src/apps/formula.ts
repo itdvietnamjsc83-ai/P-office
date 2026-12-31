@@ -245,6 +245,7 @@ const noteRange = (m: Memo, s1: number, s2: number, ra: number, rb: number, ca: 
 export function carryMemo(prev: Book, next: Book, changed: string[]): void {
   const m = MEMO.get(prev);
   if (!m || MEMO.has(next)) return;
+  const en = EXT_NAMES.get(prev); if (en) EXT_NAMES.set(next, en); // chỉ số trang sổ ngoài nằm trong khóa bộ nhớ
   MEMO.delete(prev);
   m.sig = undefined;
   const queue = changed.slice();

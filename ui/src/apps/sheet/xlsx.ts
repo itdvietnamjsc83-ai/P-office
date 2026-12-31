@@ -4,6 +4,7 @@
 import { pivotChartRefs, pivotOf } from './pivot-chart';
 import { hfPicSig, readHfVml, usedHfPics, writeHfVml } from './hf-pic';
 import type { HfPic } from './model';
+import { baseOf, vkey, type ExtBook, type ExtVals } from './ext-links';
 import JSZip from 'jszip';
 import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost, TsDef } from './model';
 import { dtBlocks, dtFormula, parseDt } from './data-table';
@@ -324,6 +325,7 @@ export interface XlsxFile {
   /** Giá trị lưu sẵn của sổ ngoài (xl/externalLinks): khóa '[n]tên trang' viết thường → ô → giá trị.
       Excel hiện các tham chiếu '[n]Trang'!A1 bằng giá trị này khi chưa mở sổ nguồn */
   ext?: Record<string, Record<string, ExtVal>>;
+  /** các sổ ngoài theo thứ tự [n] */ extBooks?: ExtBook[];
 }
 export type ExtVal = number | string | boolean | { err: string };
 
@@ -332,7 +334,7 @@ export type ExtVal = number | string | boolean | { err: string };
 const xmlUnesc = (t: string) => t.replace(/&(lt|gt|quot|apos|amp|#x([0-9a-f]+)|#(\d+));/gi, (_, n: string, h?: string, d?: string) =>
   h ? String.fromCodePoint(parseInt(h, 16)) : d ? String.fromCodePoint(+d) : ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[n.toLowerCase()]);
 /** Đọc giá trị lưu sẵn của một sổ ngoài (đọc bằng biểu thức chính quy – sổ dự toán có hàng trăm tệp liên kết) */
-function readExtLink(x: string, n: number, out: Record<string, Record<string, ExtVal>>) {
+function readExtLink(x: string, n: number, out: Record<string, Record<string, ExtVal>>): string[] {
   const names: string[] = [];
   const sn = x.match(/<(?:\w+:)?sheetNames>([\s\S]*?)<\/(?:\w+:)?sheetNames>/);
   if (sn) for (const m of sn[1].matchAll(/<(?:\w+:)?sheetName\s+val="([^"]*)"/g)) names.push(xmlUnesc(m[1]));
@@ -349,6 +351,16 @@ function readExtLink(x: string, n: number, out: Record<string, Record<string, Ex
     }
     out[`[${n}]${names[+id[1]]}`.toLowerCase()] = cells;
   }
+  return names;
+}
+const extVal = (v: ExtVal) => (typeof v === 'object' ? ` t="e"><v>${escT(v.err)}</v>` : typeof v === 'number' ? `><v>${v}</v>` : typeof v === 'boolean' ? ` t="b"><v>${v ? 1 : 0}</v>` : ` t="str"><v>${escT(v)}</v>`);
+/** giá trị lưu kèm của sổ ngoài số n */
+function extData(n: number, sheets: string[], vals: ExtVals): string {
+  const out = sheets.map((s, i) => {
+    const rows = new Map<number, [number, string][]>(); for (const [a, v] of Object.entries(vals[vkey(n, s)] ?? {})) { const p = parseAddr(a); if (!p) continue; let l = rows.get(p[0]); if (!l) rows.set(p[0], (l = [])); l.push([p[1], `<cell r="${a}"${extVal(v)}</cell>`]); }
+    return `<sheetData sheetId="${i}"${vals[vkey(n, s)] ? '' : ' refreshError="1"'}>${[...rows].sort((a, b) => a[0] - b[0]).map(([r, l]) => `<row r="${r + 1}">${l.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join('')}</row>`).join('')}</sheetData>`;
+  });
+  return `<sheetDataSet>${out.join('')}</sheetDataSet>`;
 }
 /** Một ô thô trong sheetData */
 const arrPart = (main: string, i: number, j: number) => `=INDEX(${main.slice(1)},${i + 1},${j + 1})`;
@@ -426,7 +438,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   if (zip.file('xl/vbaProject.bin')) unsupported.add('Macro VBA');
   // PivotTable do Excel tạo: hiển thị giá trị đã lưu, giữ nguyên khi lưu; PivotTable do P.Office ghi (dấu refreshedBy) đọc lại từ poffice.json
   for (const f of Object.keys(zip.files)) if (/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(f) && !((await text(f)) ?? '').includes(`refreshedBy="${PV_MARK}"`)) { unsupported.add('PivotTable'); break; }
-  if (Object.keys(zip.files).some((f) => /^xl\/externalLinks\//.test(f))) unsupported.add('Liên kết ngoài');
+  
   // người viết nhận xét luồng (xl/persons/person.xml)
   const persons = new Map<string, string>();
   { const pr = Object.values(wbRels).find((r) => r.type === REL_PERSON); const px = pr ? await text(joinPath(wbPath, pr.target)) : undefined;
@@ -434,12 +446,13 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
 
   const wb = parseXml(wbXml).documentElement;
   // sổ ngoài: thứ tự <externalReference> trong workbook.xml = số [n] trong công thức
-  const ext: Record<string, Record<string, ExtVal>> = {};
+  const ext: Record<string, Record<string, ExtVal>> = {}, extBooks: ExtBook[] = [];
   { const refs = kids(kid(wb, 'externalReferences'), 'externalReference');
     for (let i = 0; i < refs.length; i++) {
       const rid = refs[i].getAttributeNS(R_NS, 'id') ?? at(refs[i], 'r:id') ?? '';
       const rel = wbRels[rid]; const x = rel ? await text(joinPath(wbPath, rel.target)) : undefined;
-      if (x) readExtLink(x, i + 1, ext);
+      const tg = rel ? Object.values(readRels(await text(relsPath(joinPath(wbPath, rel.target))))).find((r) => /externalLinkPath/.test(r.type))?.target : undefined;
+      extBooks.push({ name: tg ? baseOf(tg) : `Sổ ngoài ${i + 1}`, ...(tg ? { target: tg } : {}), ...(rid ? { rid } : {}), sheets: x ? readExtLink(x, i + 1, ext) : [] });
     } }
   const sheetsEl = kids(kid(wb, 'sheets'), 'sheet');
   const active = atn(kid(kid(wb, 'bookViews'), 'workbookView'), 'activeTab') ?? 0;
@@ -859,7 +872,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   }
   resolveChartRefs(book);
   if (themeXmlText) book.forEach((sd) => (sd.theme = theme));
-  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}), ...(views ? { views } : {}), ...(Object.keys(ext).length ? { ext } : {}) };
+  return { book, names, active: Math.min(active, Math.max(0, book.length - 1)), unsupported: Array.from(unsupported), keep: buf, ...(wbProt ? { wbProt } : {}), ...(views ? { views } : {}), ...(extBooks.length ? { ext, extBooks } : {}) };
 }
 
 export function rectOf(ref: string): Rect | null {
@@ -1262,7 +1275,7 @@ function customSheetViewXml(v: CustomView, sd: SheetData): string {
 const SHEET_ORDER = ['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetCalcPr', 'sheetProtection', 'protectedRanges', 'scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'drawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
 const GENERATED = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData', 'sheetProtection', 'protectedRanges', 'autoFilter', 'mergeCells', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks']);
 
-export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguyên phần gốc) */ views?: CustomView[]; names?: Record<string, string>; active?: number; cellValue?: ValueOf; /** ô cần ghi thành công thức mảng (hỏi sau khi đã lấy giá trị ô đó) */ needsArray?: (si: number, a: string) => boolean; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null }
+export interface WriteOpts { /** Dạng xem tùy chỉnh (undefined = giữ nguyên phần gốc) */ views?: CustomView[]; names?: Record<string, string>; active?: number; cellValue?: ValueOf; /** ô cần ghi thành công thức mảng (hỏi sau khi đã lấy giá trị ô đó) */ needsArray?: (si: number, a: string) => boolean; keep?: ArrayBuffer; title?: string; /** Bảo vệ sổ làm việc (cấu trúc); null/không có = không bảo vệ */ wbProt?: SheetProt | null; /** sổ ngoài theo thứ tự [n] (undefined: giữ phần gốc) */ ext?: { list: ExtBook[]; vals: ExtVals } }
 
 /** Ghi sổ làm việc thành .xlsx. Nếu có `keep` (gói gốc) thì ghi đè lên gói đó, giữ nguyên phần chưa hỗ trợ. */
 /** điều kiện lọc (giá trị đang ẩn) → các filterColumn của autoFilter */
@@ -1777,6 +1790,24 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     put('xl/theme/theme1.xml', themeXml(book[0]?.theme ?? DEFAULT_THEME, book[0]?.defFont?.name ?? 'Calibri')); ensureOverride('xl/theme/theme1.xml', 'application/vnd.openxmlformats-officedocument.theme+xml');
     if (!Object.values(wbRels).some((r) => /\/theme$/.test(r.type))) wbRels[`rId${nextRid++}`] = { type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme', target: 'theme/theme1.xml' };
   }
+  // --- liên kết sang sổ khác: phần gốc giữ nguyên, chỉ thay giá trị lưu kèm khi đã nhận giá trị mới; sổ mới thì ghi thêm phần mới
+  let extRefs: string | undefined;
+  if (opts.ext) {
+    const T = REL('externalLink'), keepRid = new Set(opts.ext.list.map((x) => x.rid).filter(Boolean)), ids: string[] = [];
+    for (const id of Object.keys(wbRels)) if (wbRels[id].type === T && !keepRid.has(id)) { const f = joinPath(wbPath, wbRels[id].target); zip.remove(f); zip.remove(relsPath(f)); ctXml = ctXml.replace(new RegExp(`<Override[^>]*PartName="/${f.replace(/[.\\/]/g, '\\$&')}"[^>]*/>`), ''); delete wbRels[id]; }
+    for (let i = 0; i < opts.ext.list.length; i++) {
+      const x = opts.ext.list[i], old = x.rid && wbRels[x.rid] ? joinPath(wbPath, wbRels[x.rid].target) : undefined, xml0 = old ? await text(old) : undefined;
+      if (xml0 && !x.fresh) { ids.push(x.rid!); continue; }
+      const path = old ?? freshPath(`${xlDir}externalLinks/`, 'externalLink', 'xml'), data = extData(i + 1, x.sheets, opts.ext.vals), names = `<sheetNames>${x.sheets.map((s) => `<sheetName val="${esc(s)}"/>`).join('')}</sheetNames>`;
+      if (xml0 && /<sheetNames>/.test(xml0)) put(path, (/<sheetDataSet>/.test(xml0) ? xml0.replace(/<sheetDataSet>[\s\S]*?<\/sheetDataSet>/, () => data) : xml0.replace('</externalBook>', () => data + '</externalBook>')).replace(/<sheetNames>[\s\S]*?<\/sheetNames>/, () => names));
+      else put(path, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook xmlns:r="${R_NS}" r:id="rId1">${names}${data}</externalBook></externalLink>`);
+      const rf = relsPath(path), r0 = readRels(await text(rf)), k = Object.keys(r0).find((q) => /externalLinkPath/.test(r0[q].type)) ?? 'rId1';
+      r0[k] = { type: REL('externalLinkPath'), target: x.target ?? encodeURI(x.name), mode: 'External' }; put(rf, relsXml(r0));
+      ensureOverride(path, 'application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml');
+      let rid = x.rid && old ? x.rid : ''; if (!rid) { rid = `rId${nextRid++}`; wbRels[rid] = { type: T, target: relTarget(wbPath, path) }; } ids.push(rid);
+    }
+    extRefs = ids.length ? `<externalReferences>${ids.map((r) => `<externalReference r:id="${r}"/>`).join('')}</externalReferences>` : '';
+  }
   // --- workbook.xml
   Object.entries(wbRels).forEach(([id, r]) => { if (r.type !== REL('worksheet') && r.type !== REL('sharedStrings') && r.type !== REL('styles')) wbRelLines.push(`<Relationship Id="${id}" Type="${r.type}" Target="${esc(r.target)}"${r.mode ? ` TargetMode="${r.mode}"` : ''}/>`); });
   const stylesRid = Object.keys(wbRels).find((k) => wbRels[k].type === REL('styles')) ?? `rId${nextRid++}`;
@@ -1812,6 +1843,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     }
     else if (name === 'pivotCaches') { if (pivotCacheLines.length) wbParts.push(`<pivotCaches>${pivotCacheLines.join('')}</pivotCaches>`); }
     else if (name === 'customWorkbookViews' && opts.views) { if (opts.views.length) wbParts.push(`<customWorkbookViews>${opts.views.map((v) => `<customWorkbookView name="${esc(v.name)}" guid="${esc(v.guid)}"${v.print ? '' : ' includePrintSettings="0"'}${v.hidden ? '' : ' includeHiddenRowCol="0"'} maximized="1" windowWidth="1440" windowHeight="800" activeSheetId="${sheetIdByName.get(v.active) ?? sheetIdByName.values().next().value ?? 1}"/>`).join('')}</customWorkbookViews>`); }
+    else if (name === 'externalReferences' && extRefs !== undefined) { if (extRefs) wbParts.push(extRefs); }
     else if (name === 'extLst') { if (wbExt) wbParts.push(wbExt); }
     else if (name === 'workbookPr') wbParts.push(origWbKids.find((k) => k.localName === name) ? ser(origWbKids.find((k) => k.localName === name)!) : '<workbookPr defaultThemeVersion="166925"/>');
     else origWbKids.filter((k) => k.localName === name).forEach((k) => wbParts.push(ser(k)));

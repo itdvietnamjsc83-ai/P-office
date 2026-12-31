@@ -7,6 +7,8 @@ import { TouchHandles } from './sheet/touch-handles';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
 import { clipSheetXml, readClipboard, type ClipData } from '../shell/clipboard';
 import { withFormulas } from './sheet/xmlss';
+import { askVals, askWho, extHide, extRefText, extShow, fileUrl, joinLinks, sameBook, tellEdit, tellKey, tellName, tellPick, tellPoint, tellVals, urlPath, vkey, wantOf, WIN, type ExtBook, type ExtVals, type Key, type LinkEvents, type Point, type Rng, type Src, type SrcEdit } from './sheet/ext-links';
+import { ExtLinksDialog } from './sheet/ext-dialog';
 import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { lazyPages } from '../shell/page-slices';
@@ -66,7 +68,7 @@ import type { Rich, Shape as DShape } from './slide/model';
 import { FillEffectsDialog as ShapeGradDialog } from './sheet/gradient-dialog';
 import { chartClip, imgClip, specOf, wrapClip } from '../shell/chart-clip';
 import { clipHtml, clipText, cssText, readClip, sameText, writeClip } from './sheet/clip';
-import { parseDate, addr, carryMemo, defKey, colName, display, getValue, needsArray, inheritFmt, normalizeFormula, parseAddr, renameStructured, moveRefs, rangesOf, shiftFormula, shiftRefs, transposeFormula, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
+import { parseDate, mapSheetRefs, addr, carryMemo, defKey, colName, display, getValue, needsArray, inheritFmt, normalizeFormula, parseAddr, renameStructured, moveRefs, rangesOf, shiftFormula, shiftRefs, transposeFormula, XL_COLS, XL_ROWS, FN_CATALOG, FN_CATS, formatCode, ErrV, type Book, type TableRef } from './formula';
 import { BAR_COLORS, ICON_SETS, SCALES, cfAt, cfClearRect, cfContext, cfCss, cfPaste, cfSlice, prepareCf, ruleTouches, type CfCtx, type CfStyle } from './sheet/cf';
 import { BarPreview, CfManageDialog, CfQuickDialog, CfRuleDialog, IconsPreview, ScalePreview, type QuickKind } from './sheet/cf-dialogs';
 import { cloneCell, cowEdit, diffCells, notedCells } from './sheet/cow';
@@ -74,7 +76,7 @@ import { DEFAULT_TABLE_STYLE, TABLE_GROUPS, TABLE_STYLE_NAMES, TOTAL_FNS, autoEx
 import { DedupDialog, TableCreateDialog, TableResizeDialog, TableThumb, parseOneRect } from './sheet/table-dialogs';
 import { goalSeek } from './sheet/goalseek';
 import { GoalSeekDialog, GoalSeekStatus } from './sheet/goalseek-dialog';
-import { growTotals, deleteSheetRefs, mapDefs, renameSheetRefs, rowSteps, bandOp, bandProblem, pushesOff, shiftBand, moveBookRefs, moveDefs, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
+import { growTotals, deleteSheetRefs, mapDefs, renameSheetRefs, rowSteps, bandOp, bandProblem, pushesOff, shiftBand, mapBookRefs, moveBookRefs, moveDefs, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
 import { applyFill, fillPlan, sourceKinds, touches, type FillMode, type FillPlan } from './sheet/drag-fill';
 import { newClipId, lastShared, onMoved, onShared, putShared, tellMoved, type Shared } from '../shell/clip-share';
 import { destOf, farFont, pasteInto, spec, toFar, writesValue, type Clip, type PasteOp, type PasteWhat, type PSpec, outClip } from './sheet/paste';
@@ -114,7 +116,7 @@ import type { AppProps } from './Writer';
 import { openFiles, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type OpenedFile } from '../shell/files';
 import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
-import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type XlsxFile } from './sheet/xlsx';
+import { readXlsx, writeXlsx, codeFromFmt, fmtFromCode, type WriteOpts, type XlsxFile } from './sheet/xlsx';
 /** căn dọc của ô cho phần vẽ chồng (chữ tràn, bản sao ô gộp): ô chưa đặt căn dọc thì ô bảng canh giữa */
 const flexV = (s: CSSProperties) => (s.verticalAlign === 'top' ? 'flex-start' : s.verticalAlign === 'middle' ? 'center' : 'flex-end');
 /** đang kéo: r0, c0 là ô lúc bắt đầu; moved = đã sang ô khác */
@@ -155,7 +157,7 @@ import { SetupDialog, MARGIN_PRESETS, MarginPresetIcon, HF_PRESETS, escHfText, j
 import { hfHtml, runPrint, splitHf } from '../shell/print';
 import { SESSION_ID, useRecovery } from '../shell/recovery';
 import { addRecent } from '../shell/recent';
-import { isMobileApp, openAppWindow, openExternalUrl } from '../shell/desktop';
+import { focusWindow, isDesktop, isMobileApp, openAppWindow, openExternalUrl, readPath } from '../shell/desktop';
 import { BORDER_KS, indentOf, indentPx, mdwOf, cellOrCol, type BorderK, type Style, type Cell, type Rect, type NamedStyle, type CF, type Outline, type Valid, type SChart, type Slicer, type Setup, type SheetData, type TableDef, MIN_ROWS, MIN_COLS, CW, RH, PAPER_MM, defaultSetup, px2pt, px2w, pt2px, w2px, fontOfSheet, cellsExtent, scaleOf } from './sheet/model';
 /** bộ so sánh dùng chung khi sắp xếp (tạo Intl.Collator mỗi lần so sánh làm sắp xếp 20.000 hàng mất nhiều giây) */
 const SORT_COLL = new Intl.Collator('vi', { numeric: true });
@@ -241,7 +243,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
   const [keep, setKeep] = useState<ArrayBuffer | undefined>();
   /** giá trị lưu sẵn của sổ ngoài ('[n]Trang'!A1) đọc từ tệp */
-  const extRef = useRef<XlsxFile['ext']>();
+  const extRef = useRef<{ list: ExtBook[]; vals: ExtVals; ver: number }>({ list: [], vals: {}, ver: 0 });
+  const [extVer, setExtVer] = useState(0);
+  const setExt = (list: ExtBook[], vals?: ExtVals) => { extRef.current = { list, vals: vals ?? extRef.current.vals, ver: extRef.current.ver + 1 }; setExtVer(extRef.current.ver); };
   const [unsupported, setUnsupported] = useState<string[]>([]);
   const [loading, setLoading] = useState(!!initialFile);
   const [savedBook, setSavedBook] = useState<SheetData[] | null>(null);
@@ -334,7 +338,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [bdColor, setBdColor] = useState<string | undefined>(undefined);
   const [bdStyle, setBdStyle] = useState<BorderK>('thin');
   const [fmtInit, setFmtInit] = useState<{ tab: FmtTab; style: Style; borders: BorderInit; used: string[]; sample?: number | string | boolean; merged: boolean } | null>(null);
-  const [dialog, setDialog] = useState<null | 'sort' | 'spell' | 'setup' | 'symbol' | 'fn' | 'format' | 'goto' | 'find' | 'note' | 'pspecial' | 'insclip' | 'gspecial' | 'names' | 'defname' | 'ttc' | 'valid' | 'link' | 'chart' | 'colw' | 'rowh' | 'shrename' | 'shmove' | 'shunhide' | 'shdelete' | 'inscells' | 'delcells' | 'stdw' | 'protect' | 'unprotect'>(null);
+  const [dialog, setDialog] = useState<null | 'extlinks' | 'sort' | 'spell' | 'setup' | 'symbol' | 'fn' | 'format' | 'goto' | 'find' | 'note' | 'pspecial' | 'insclip' | 'gspecial' | 'names' | 'defname' | 'ttc' | 'valid' | 'link' | 'chart' | 'colw' | 'rowh' | 'shrename' | 'shmove' | 'shunhide' | 'shdelete' | 'inscells' | 'delcells' | 'stdw' | 'protect' | 'unprotect'>(null);
   const [defs, setDefs] = useState<Record<string, string>>({ Don_gia: "'Tháng 1'!$D$2:$D$13", Thanh_tien_Q1: "'Tháng 1:Tháng 3'!$E$14" });
   const [calcMode, setCalcMode] = useState<'auto' | 'manual'>('auto');
   const [frozen, setFrozen] = useState<SheetData[] | null>(null);
@@ -615,7 +619,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const grouped = group.length > 1;
   // Sổ cho bộ tính công thức. Khi chỉ đổi nội dung ô (cùng tên trang, cùng tên vùng), chuyển kết quả đã tính sang sổ mới
   // và chỉ tính lại các ô bị ảnh hưởng (như Excel) – không tính lại cả sổ hàng trăm nghìn công thức sau mỗi lần gõ.
-  const prevApi = useRef<{ book: SheetData[]; defs: typeof defs; api: Book; tsig: string } | null>(null);
+  const prevApi = useRef<{ book: SheetData[]; defs: typeof defs; api: Book; tsig: string; ext: number } | null>(null);
   const bookApi: Book = useMemo(() => {
     // bảng của sổ cho tham chiếu có cấu trúc (BangNhanSu[Lương], [@Lương]) – tên cột lấy từ hàng tiêu đề
     const tbls: TableRef[] = book.flatMap((s, si) => tablesOf(s).map((t) => ({ name: t.name ?? '', si, r0: t.r0, c0: t.c0, r1: t.r1, c1: t.c1, header: !t.noHeader, total: !!t.total,
@@ -640,11 +644,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       let col = closed.get(si); if (!col) closed.set(si, (col = collapsedRows(S.groups)));
       return col.has(r) ? 1 : 0;
     };
-    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, isArray: (s, a) => !!book[s]?.cells[a]?.arr, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}), ...(extRef.current ? { external: extLookup(extRef.current) } : {}) };
+    const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, isArray: (s, a) => !!book[s]?.cells[a]?.arr, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}), ...(extRef.current.list.length ? { external: extLookup(extRef.current.vals) } : {}) };
     api.dataTable = (s, a) => dtValue(api, s, a);
     const tsig = JSON.stringify(tbls);
     const prev = prevApi.current;
-    if (prev && prev.defs === defs && prev.tsig === tsig && prev.book.length === book.length && prev.book.every((s, i) => s.name === book[i].name)) {
+    if (prev && prev.ext === extVer && prev.defs === defs && prev.tsig === tsig && prev.book.length === book.length && prev.book.every((s, i) => s.name === book[i].name)) {
       const changed: string[] = [];
       let hid = false;
       book.forEach((s, i) => {
@@ -656,11 +660,70 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (hid) book.forEach((s, i) => { for (const a of formulaCells(s)) if (/(SUBTOTAL|AGGREGATE)\s*\(/i.test(s.cells[a]?.v ?? '')) changed.push(i + '!' + a); });
       carryMemo(prev.api, api, changed);
     }
-    prevApi.current = { book, defs, api, tsig };
+    prevApi.current = { book, defs, api, tsig, ext: extVer };
     return api;
-  }, [book, defs]);
+  }, [book, defs, extVer]);
   /* ---------- mở / lưu tệp XLSX ---------- */
   const displayName = fileRef?.name ?? fileName ?? 'Du_toan_2026.xlsx';
+  /* ---------- liên kết sang sổ khác (sheet/ext-links.ts) ---------- */
+  const linkId = useRef(''); if (!linkId.current) linkId.current = WIN + '-' + Math.random().toString(36).slice(2);
+  /** số [n] của sổ ngoài tên name; chưa có thì thêm; 0 = chính sổ này */
+  const extNo = (name: string, path?: string, live?: string): number => {
+    const l = extRef.current.list; if (!path && sameBook(name, displayName) && (!live || live === linkId.current)) return 0;
+    let i = l.findIndex((x) => !x.gone && sameBook(x.name, name)); if (i < 0 && /^\d+$/.test(name) && l[+name - 1]) i = +name - 1;
+    if (i < 0) { i = l.length; setExt([...l, { name, ...(path ? { target: fileUrl(path + name) } : {}), sheets: [], ...(live ? { live } : {}) }]); askWho(); }
+    return i + 1;
+  };
+  const showExt = (v: string) => extShow(v, extRef.current.list), hideExt = (v: string) => (v.startsWith('=') && v.includes('[') && v.includes('!') ? extHide(v, extNo) : v);
+  /** mọi công thức của sổ (kể cả tên vùng) có trỏ sang sổ khác, nhớ theo từng trang */
+  const extFs = useRef(new WeakMap<object, string[]>());
+  const extFormulas = (): string[] => [...book.flatMap((sd) => { let l = extFs.current.get(sd.cells); if (!l) extFs.current.set(sd.cells, (l = formulaCells(sd).map((a) => sd.cells[a].v).filter((v) => v.includes("'[")))); return l; }), ...Object.values(defs).filter((d) => d.includes("'["))];
+  /** giá trị các ô trong vùng được hỏi, theo tên trang chữ thường */
+  const readVals = (api: Book, bk: SheetData[], want: Record<string, Rng[]>): ExtVals => {
+    const out: ExtVals = {};
+    for (const [nm, rs] of Object.entries(want)) {
+      const si = bk.findIndex((x) => x.name.toLowerCase() === nm); if (si < 0) continue; const o: ExtVals[string] = (out[nm] = {}), sd = bk[si], [er, ec] = cellsExtent(sd.cells).all;
+      const put = (a: string) => { if (!sd.cells[a]?.v) return; try { const v = getValue(api, si, a); if (v !== '') o[a] = typeof v === 'number' || typeof v === 'boolean' ? v : String(v); } catch (e) { o[a] = { err: (e as Error).message }; } };
+      for (const [a0, b0, a1, b1] of rs) {
+        const R1 = Math.min(a1, er), C1 = Math.min(b1, ec);
+        if ((R1 - a0 + 1) * (C1 - b0 + 1) > 20000) { for (const a in sd.cells) { const p = parseAddr(a)!; if (p[0] >= a0 && p[0] <= R1 && p[1] >= b0 && p[1] <= C1) put(a); } }
+        else for (let r = a0; r <= R1; r++) for (let c = b0; c <= C1; c++) put(addr(r, c));
+      }
+    }
+    return out;
+  };
+  /** nhận giá trị của sổ ngoài số n */
+  const takeVals = (n: number, sheets: string[], got: ExtVals, more: Partial<ExtBook> = {}) => {
+    const cur = extRef.current, x = cur.list[n - 1]; if (!x) return; const want = wantOf(extFormulas()).get(n) ?? {}, vals = { ...cur.vals }; let diff = false;
+    for (const k of new Set([...Object.keys(want), ...Object.keys(got)])) { const key = `[${n}]${k}`, old = vals[key]; if (JSON.stringify(old) === JSON.stringify(got[k])) continue; diff = true; if (got[k]) vals[key] = got[k]; else delete vals[key]; }
+    const nx = { ...x, sheets, ...more }, meta = JSON.stringify(nx) !== JSON.stringify(x); if (!diff && !meta) return;
+    setExt(cur.list.map((q, i) => (i === n - 1 ? { ...nx, fresh: true } : q)), vals);
+  };
+  const extNos = (id: string) => extRef.current.list.flatMap((x, i) => (x.live === id ? [i + 1] : []));
+  const linkEv = useRef<LinkEvents>(null as unknown as LinkEvents), linkSrc = useRef<() => Src>(null as unknown as () => Src);
+  linkSrc.current = () => ({ name: displayName, path: fileRef?.path, sheets: book.map((x) => x.name), read: (w) => readVals(bookApi, book, w) });
+  useEffect(() => joinLinks(linkId.current, () => linkSrc.current(), () => linkEv.current), []);
+  useEffect(() => { tellName(linkId.current); }, [displayName, fileRef?.path]);
+  // ô đổi → gửi giá trị mới cho các sổ đang lấy
+  const toldVer = useRef(0);
+  useEffect(() => { const t = setTimeout(() => { tellVals(linkId.current, toldVer.current === extVer); toldVer.current = extVer; }, 60); return () => clearTimeout(t); }, [bookApi]); // eslint-disable-line react-hooks/exhaustive-deps
+  // công thức cần ô nào của sổ đang mở → đăng ký nhận
+  const asked = useRef(new Map<string, string>());
+  useEffect(() => {
+    const l = extRef.current.list; if (!l.length) return; const want = wantOf(extFormulas()), now = new Map<string, Record<string, Rng[]>>();
+    l.forEach((x, i) => { const w = want.get(i + 1); if (x.live && w) { const o = now.get(x.live) ?? {}; for (const k in w) o[k] = [...(o[k] ?? []), ...w[k]]; now.set(x.live, o); } });
+    asked.current.forEach((_, id) => { if (!now.has(id)) { askVals(linkId.current, id, null); asked.current.delete(id); } });
+    now.forEach((w, id) => { const sig = JSON.stringify(w); if (asked.current.get(id) !== sig) { asked.current.set(id, sig); askVals(linkId.current, id, w); } });
+  }, [book, defs, extVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** danh sách sổ ngoài lúc lưu: bỏ sổ không còn công thức nào dùng (sổ mới thêm, sổ đã ngắt), đánh lại số cho liền */
+  const packed = (o: WriteOpts): [SheetData[], WriteOpts] => {
+    const bk = bookOut(), { list, vals } = extRef.current; if (!list.length) return [bk, o];
+    const fs = extFormulas(), dir = fileRef?.path?.replace(/[^\\/]*$/, ''), map = new Map<number, number>(), out: ExtBook[] = [], nv: ExtVals = {};
+    list.forEach((x, i) => { if (!fs.some((f) => f.includes(`'[${i + 1}]`)) && (!x.rid || x.gone)) return; out.push(dir && x.target === fileUrl(dir + x.name) && !x.rid ? { ...x, target: undefined } : x); map.set(i + 1, out.length); for (const s of x.sheets) { const v = vals[vkey(i + 1, s)]; if (v) nv[vkey(out.length, s)] = v; } });
+    const same = [...map].every(([a, b]) => a === b); if (same) return [bk, { ...o, ext: { list: out, vals: nv } }];
+    const re = (f: string) => f.replace(/'\[(\d+)\]/g, (m, n: string) => (map.has(+n) ? `'[${map.get(+n)}]` : m));
+    return [bk.map((sd) => { const hit = formulaCells(sd).filter((a) => sd.cells[a].v.includes("'[")); if (!hit.length) return sd; const cells = { ...sd.cells }; hit.forEach((a) => { cells[a] = { ...cells[a], v: re(cells[a].v) }; }); return { ...sd, cells }; }), { ...o, names: Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, re(d)])), ext: { list: out.map((x, i) => ([...map].find((q) => q[1] === i + 1)![0] === i + 1 ? x : { ...x, fresh: true })), vals: nv } }];
+  };
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const dprops = useDocProps();
   const loadFile = async (f: OpenedFile) => {
@@ -680,7 +743,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const x: XlsxFile = csv ? { book: [(await import('./sheet/csv')).csvToSheet(f.data, f.name)], names: {}, active: 0, unsupported: [] } : await readXlsx(f.data);
       if (csv) f = { name: f.name.replace(/\.csv$/i, '') + '.xlsx', data: f.data }; else void dprops.load(f.data);
       const b = x.book.length ? x.book : [{ name: 'Trang 1', cells: {}, setup: defaultSetup() }];
-      extRef.current = x.ext; setBook(b); setSavedBook(b);
+      { const ls = x.extBooks ?? [], keepN = (n: string) => (/^\d+$/.test(n) ? +n : 0); // tệp ghi [1]Trang!A1 không nháy: đổi về một cách viết
+        if (ls.length) { for (const sd of b) for (const a in sd.cells) { const q = sd.cells[a]; if (q.v.startsWith('=') && q.v.includes('[') && q.v.includes('!')) q.v = extHide(q.v, keepN); } for (const k in x.names) if (x.names[k].includes('[')) x.names[k] = extHide('=' + x.names[k], keepN).slice(1); }
+        setExt(ls, x.ext ?? {}); if (ls.length) askWho(); }
+      setBook(b); setSavedBook(b);
       setDefs(x.names); setWbProt(x.wbProt ?? null); setCviews(x.views ?? []); unlockedRanges.current.clear(); setActive(Math.min(x.active, b.length - 1)); setGroup([Math.min(x.active, b.length - 1)]);
       setHistory([]); setFuture([]); setAnchor([0, 0]); setFocus([0, 0]);
       views.current.clear(); prevActive.current = null;
@@ -706,7 +772,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const cellValue = (i: number, a: string) => { try { const v = getValue(bookApi, i, a); return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined; } catch (e) { return { err: (e as Error).message }; } };
   const doSave = async (forceDialog = false) => {
     try {
-      const bytes = await dprops.apply(await writeXlsx(bookOut(), { names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }));
+      const bytes = await dprops.apply(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })));
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Excel
       const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog || fprot.readOnly);
       if (!ref) return;
@@ -727,7 +793,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     } catch (e) { notify(`Không xuất được CSV: ${(e as Error).message}`); }
   };
   const doOpen = async () => { const fs = await openFiles(OPEN_TYPES); if (!fs.length) return; if (openExternal) openExternal(fs); else void loadFile(fs[0]); };
-  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: async () => fprot.seal(await writeXlsx(bookOut(), { names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })), path: fileRef?.path });
+  useRecovery({ docId, app: 'sheet', name: displayName, dirty, tick: book, getBytes: async () => fprot.seal(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }))), path: fileRef?.path });
   const canAutoSave = !!(fileRef?.handle || fileRef?.path);
   useEffect(() => {
     if (!autoSave || !dirty || !canAutoSave || editing) return;
@@ -856,6 +922,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (/[:\\/?*[\]]/.test(n) || /^'|'$/.test(n) || n.length > 31) return notify('Tên trang tính không hợp lệ: tối đa 31 ký tự, không dùng : \\ / ? * [ ] và không bắt đầu hoặc kết thúc bằng dấu nháy đơn.');
     if (book.some((x, i) => i !== active && x.name.toLowerCase() === n.toLowerCase())) return notify('Đã có trang tính tên này.');
     if (n !== old) setClip((x) => (x?.name === old ? { ...x, name: n } : x));
+    if (n !== old) srcEdit([{ sheet: old, name: n }]);
     if (n !== old) editBook((b) => { renameSheetRefs(book, b, old, n); b[active].name = n; return b; }, mapDefs(defs, book, { old, name: n }));
   { const o = book[active].name; if (o !== n) setCviews((vs) => vs.map((v) => { const ren = <T,>(m?: Record<string, T>) => (m && o in m ? Object.fromEntries(Object.entries(m).map(([k, x]) => [k === o ? n : k, x])) : m); return { ...v, active: v.active === o ? n : v.active, sheets: ren(v.sheets)!, raw: ren(v.raw) }; })); }
   setDialog(null); };
@@ -1155,10 +1222,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const curFit = curSc.kind === 'fit' ? { w: curSc.w, h: curSc.h } : { w: 0, h: 0 };
   const scaleKey = curSc.kind === 'pct' ? (curSc.pct === 100 ? 'none' : 'custom') : curSc.w === 1 && curSc.h === 1 ? 'fitSheet' : curSc.w === 1 && curSc.h === 0 ? 'fitCols' : curSc.w === 0 && curSc.h === 1 ? 'fitRows' : 'custom';
   const setFit = (w: number, h: number) => setSetup(w || h ? { scale: 'fit', fitW: w, fitH: h } : { scale: 'pct', pct: 100 });
+  /** sổ khác đang lấy số liệu ở đây phải trỏ theo khi chèn, xóa hàng cột, đổi tên trang; Hoàn tác thì trỏ ngược lại */
+  const srcEdits = useRef(new WeakMap<object, SrcEdit[]>());
+  const srcEdit = (l: SrcEdit[]) => { srcEdits.current.set(book, l); l.forEach((e) => tellEdit(linkId.current, e)); };
+  const undoEdit = (e: SrcEdit): SrcEdit => { if ('name' in e) return { sheet: e.name, name: e.sheet }; const { del, ins, ...o } = e.op; return { sheet: e.sheet, op: { ...o, delta: -o.delta, ...(del ? { ins: del } : {}), ...(ins ? { del: ins } : {}) } }; };
   const undo = () => {
     if (!history.length || lockedNow()) return;
     const to = history[history.length - 1];
-    setFuture((f) => [book, ...f]);
+    setFuture((f) => [book, ...f]); [...(srcEdits.current.get(to) ?? [])].reverse().forEach((e) => tellEdit(linkId.current, undoEdit(e)));
     setBook(to);
     setHistory((h) => h.slice(0, -1));
     const d = defsAt.current.get(to); if (d && defsAt.current.has(book)) setDefs(d);
@@ -1166,7 +1237,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const redo = () => {
     if (!future.length || lockedNow()) return;
     const to = future[0];
-    setHistory((h) => [...h, book]);
+    setHistory((h) => [...h, book]); srcEdits.current.get(book)?.forEach((e) => tellEdit(linkId.current, e));
     setBook(to);
     setFuture((f) => f.slice(1));
     const d = defsAt.current.get(to); if (d) setDefs(d);
@@ -1250,6 +1321,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     steps.forEach(({ si, op }) => { nd = shiftDefs(nd, book[si].name, op); });
     const ok = commit((b) => { const memo = new Map<string, string>(); steps.forEach(({ si, op }) => shiftBookRefs(book, b, si, op, memo)); steps.forEach(({ si, move }) => move(b[si])); after?.(b); return b; }, need);
     if (ok && nd !== defs) { defsAt.current.set(book, defs); pendingDefs.current = nd; setDefs(nd); }
+    if (ok) srcEdit(steps.map(({ si, op }) => ({ sheet: book[si].name, op })));
     return ok;
   };
   const insertRows = (above: boolean) => {
@@ -1525,7 +1597,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (c.cells.length * c.cells[0].length > 300_000) return; // vùng quá lớn: dán qua bộ nhớ tạm của máy
     const id = newClipId(), val = (i: number, j: number) => { const a = addr(c.rows[i], c.cols[j]); try { return getValue(bookApi, c.sheet, a); } catch (e) { return (e as Error).message; } };
     shared.current = { id, c };
-    putShared({ app: 'sheet', id, text: sysCopy.current, data: { far: toFar(c, { id, book: bookKey, colW: c.cols.map((x) => sheet.colW?.[x]), font: dfont }, val, Object.keys(defs)), own: c } satisfies SheetShare });
+    putShared({ app: 'sheet', id, text: sysCopy.current, data: { far: toFar(c, { id, book: bookKey, link: { name: displayName, id: linkId.current, path: fileRef?.path, sheet: book[c.sheet].name }, colW: c.cols.map((x) => sheet.colW?.[x]), font: dfont }, val, Object.keys(defs)), own: c } satisfies SheetShare });
   };
   const gotShare = (s: Shared) => {
     if (s.id === shared.current?.id) return;
@@ -1630,7 +1702,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** Dán bản chép c vào các vùng đích theo kiểu o; mọi lệnh dán trong Sheet đều qua đây.
       base: đang đổi tùy chọn của lần dán vừa xong – làm lại từ sổ trước khi dán */
   const pasteTo = (c: Clip, o: PSpec, to: Rect[], opt: { base?: SheetData[]; val?: (i: number, j: number) => unknown; quiet?: boolean } = {}): boolean => {
-    if (c.far && o.what === 'link') { notify('Dán liên kết chỉ dùng trong cùng một sổ.'); return false; }
+    if (c.far && o.what === 'link') { // sang sổ khác: công thức trỏ về ô nguồn, sổ nguồn đổi thì ô này đổi theo
+      const k = c.far.link; if (!k) { notify('Vùng chép từ chương trình khác không dán liên kết được. Hãy mở tệp đó bằng P.Office rồi chép lại.'); return false; }
+      const n = extNo(k.name, k.path ? k.path.replace(/[^\\/]*$/, '') : undefined, k.id); c = { ...c, name: n ? `[${n}]${k.sheet}` : k.sheet }; if (n && !extRef.current.list[n - 1].live) setExt(extRef.current.list.map((x, i) => (i === n - 1 ? { ...x, live: k.id } : x)));
+    }
     const bk = opt.base ?? book, H = c.cells.length, Wd = c.cells[0].length, [h, w] = o.transpose ? [Wd, H] : [H, Wd];
     // Cắt: chuyển ô đi (chỉ khi dán thường, giá trị, định dạng); kiểu khác thì coi như chép
     const move = c.cut && !c.far && o.op === 'none' && !o.transpose && (o.what === 'all' || o.what === 'values' || o.what === 'formats');
@@ -1684,6 +1759,23 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const b = (label: string, glyph: React.ReactNode, onClick: () => void) => ({ label, glyph, close: true, onClick }), sp = (w: PasteWhat, transpose = false) => () => void pasteSpecial(spec(w, { transpose }));
     return [{ header: true, label: 'Tùy chọn dán' }, { label: 'Tùy chọn dán', bar: [b('Dán', MI.paste, () => void pasteBtn()), b('Dán giá trị', MI.pasteValues, sp('values')), b('Dán công thức', MI.pasteFormulas, sp('formulas')),
       b('Chuyển vị (hàng ↔ cột)', MI.transpose, sp('all', true)), b('Dán định dạng', MI.pasteFormats, sp('formats')), b('Dán liên kết', MI.link, sp('link'))] }];
+  };
+  /** Sửa liên kết: đọc lại giá trị từ tệp nguồn; pick: chọn tệp nguồn khác */
+  const extUpdate = async (n: number, pick = false) => {
+    const x = extRef.current.list[n - 1]; if (!x) return; if (x.live && !pick) { askVals(linkId.current, x.live, wantOf(extFormulas()).get(n) ?? {}); return notify(`${x.name} đang mở, giá trị luôn theo tệp đó.`); }
+    let f: OpenedFile | null = null; const path = !pick && x.target ? urlPath(x.target, fileRef?.path) : '';
+    if (path && isDesktop()) try { f = { name: x.name, data: await readPath(path), path }; } catch { /* tệp đã dời: hỏi */ }
+    if (!f) { if (!pick) notify(`Chọn tệp ${x.name} để đọc giá trị mới.`); f = (await openFiles(OPEN_TYPES))[0] ?? null; } if (!f) return;
+    try {
+      const data = /\.xls$/i.test(f.name) ? (await (await import('./sheet/xls')).xlsToXlsx(f.data)).xlsx : f.data, y = await readXlsx(data);
+      const api: Book = { names: y.book.map((s) => s.name), raw: (s, a) => y.book[s]?.cells[a]?.v ?? '', defs: y.names, cached: (s, a) => y.book[s]?.cells[a]?.cv, formulas: (s) => formulaCells(y.book[s]), extent: (s) => cellsExtent(y.book[s]?.cells ?? {}).val, ...(y.ext ? { external: extLookup(y.ext) } : {}) };
+      takeVals(n, y.book.map((s) => s.name), readVals(api, y.book, wantOf(extFormulas()).get(n) ?? {}), { name: f.name, live: undefined, ...(f.path ? { target: fileUrl(f.path) } : pick ? { target: encodeURI(f.name) } : {}) }); askWho(); notify(`Đã cập nhật giá trị từ ${f.name}.`);
+    } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); }
+  };
+  /** Ngắt liên kết: công thức trỏ sang sổ đó thành giá trị đang hiện */
+  const extBreak = (n: number) => {
+    const ok = commit((b) => { book.forEach((sd, si) => formulaCells(sd).forEach((a) => { if (!sd.cells[a].v.includes(`'[${n}]`)) return; const v = cellValue(si, a), q = b[si].cells[a]; q.v = v === undefined ? '' : typeof v === 'object' ? v.err : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : typeof v === 'number' ? String(v) : v !== '' && (!isNaN(Number(v)) || v.startsWith('=')) ? "'" + v : v; delete q.cv; delete q.arr; })); return b; });
+    if (ok) { setExt(extRef.current.list.map((x, i) => (i === n - 1 ? { ...x, gone: true } : x))); notify('Đã ngắt liên kết: các ô giữ giá trị đang hiện.'); }
   };
   /** Chèn ô đã chép: đẩy ô cũ đi rồi đặt vùng vừa chép vào chỗ trống; mode bỏ trống thì tự biết khi chép cả hàng, cả cột */
   const insertCopied = async (kind: 'cell' | 'row' | 'col', mode?: 'down' | 'right' | 'row' | 'col', got?: Clip) => {
@@ -3290,7 +3382,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       if (er && er !== 'free') { setUnlockDlg({ range: er, si: active, then: () => startEdit(initial, mode, caretPos) }); return; }
       notify(PROT_MSG); return;
     }
-    const v = initial ?? editText(curCell?.v ?? '', curCell?.s?.fmt);
+    const v = initial ?? showExt(editText(curCell?.v ?? '', curCell?.s?.fmt));
     setEditing(curAddr); setEditSheet(active); setDraft(v); setEditMode(mode); setPoint(null); setAcOff(false); setAcSel(0);
     caretInit.current = caretPos ?? null; setCaret(caretPos ?? v.length);
   };
@@ -3306,6 +3398,53 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     pendSel.current = pos;
     setDraft(nd); setPoint({ start, end: pos, anchor: a, cur: b }); setCaret(pos); setAcOff(true);
     requestAnimationFrame(() => { const el = edRef.current; if (el) { if (document.activeElement !== el) el.focus(); if (el.value === nd) el.setSelectionRange(pos, pos); } }); // đã gõ tiếp thì không kéo con trỏ về chỗ cũ
+  };
+  /* trỏ sang sổ khác: đang gõ công thức ở đây mà bấm ô ở cửa sổ, tab kia thì tham chiếu '[Tệp]Trang'!$A$1 vào công thức; bấm chỗ khác thì thay */
+  const [remote, setRemote] = useState<Point | null>(null);
+  const pointExt = (bk: string, sh: string, a: string, b: string) => {
+    if (editing === null || !draft.startsWith('=')) return; const start = point ? point.start : caret, end = point ? point.end : caret, own = sameBook(bk, displayName), ref = own ? extRefText(bk, sh, a, b).replace(`[${bk}]`, '').replace(/\$/g, '') : extRefText(bk, sh, a, b), pos = start + ref.length;
+    if (own && !chanId) return notify('Hai tệp đang mở trùng tên nên chưa liên kết được. Hãy lưu một tệp với tên khác rồi chọn lại ô.');
+    setDraft(draft.slice(0, start) + ref + draft.slice(end)); setCaret(pos); setAcOff(true); setPoint({ start, end: pos, anchor: act, cur: act }); if (document.hasFocus() && gridRef.current?.getClientRects().length) pendSel.current = pos;
+  };
+  const typed = useRef({ draft, caret }); typed.current = { draft, caret };
+  const farKey = (k: Key) => {
+    if (editing === null) return; const { draft, caret } = typed.current; // phím tới dồn dập, chưa kịp vẽ lại
+    if (k.k === 'type' || k.k === 'back') { const at = k.k === 'type' ? caret : Math.max(0, caret - 1), t = k.k === 'type' ? k.ch : ''; typed.current = { draft: draft.slice(0, at) + t + draft.slice(caret), caret: at + t.length }; flushSync(() => { setDraft(typed.current.draft); setCaret(typed.current.caret); setPoint(null); setAcOff(true); }); return; }
+    if (k.k === 'esc') { setEditing(null); setPoint(null); } else finishRef.current();
+    window.dispatchEvent(new CustomEvent('po-show-doc', { detail: docId })); if (!document.hasFocus()) focusWindow();
+  };
+  const finishRef = useRef(() => { /* gán ở dưới */ }); finishRef.current = () => { finishEdit(1, 0); };
+  const remoteAt = useRef<Point | null>(null);
+  useEffect(() => {
+    const p = editing !== null && draft.startsWith('=') ? { id: linkId.current, win: WIN, name: displayName, text: draft, ready: point !== null || canPoint(draft, caret) } : null;
+    if (p || remoteAt.current) tellPoint(linkId.current, p); remoteAt.current = p;
+  }, [editing, draft, caret, point]); // eslint-disable-line react-hooks/exhaustive-deps
+  // phía sổ được trỏ tới: chọn ô như thường, vùng chọn được gửi sang công thức; phím gõ chuyển sang công thức
+  const farTouch = useRef(false), [farTick, setFarTick] = useState(0);
+  const farOn = !!remote && editing === null;
+  useEffect(() => {
+    if (!farOn || !farTouch.current || !remote.ready) return;
+    const w = c0 === 0 && c1 >= COLS - 1 ? [String(r0 + 1), String(r1 + 1)] : r0 === 0 && r1 >= ROWS - 1 ? [colName(c0), colName(c1)] : [addr(r0, c0), addr(r1, c1)], mg = sheet.merges?.find((m) => m.r0 === r0 && m.c0 === c0 && m.r1 === r1 && m.c1 === c1);
+    tellPick(remote.id, displayName, sheet.name, w[0], mg ? w[0] : w[1]);
+  }, [farOn, farTick, r0, c0, r1, c1, active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    farTouch.current = false; if (!farOn) return; const id = remote.id, here = (t: EventTarget | null) => { const g = gridRef.current; return !!g?.getClientRects().length && t instanceof Node && (g.contains(t) || t === document.body); };
+    const down = (e: MouseEvent) => { if (e.button === 0 && here(e.target) && (e.target as Element).closest?.('td, th')) farTouch.current = true; }, up = () => { if (farTouch.current) setFarTick((n) => n + 1); };
+    const key = (e: KeyboardEvent) => {
+      if (!here(e.target) || !farTouch.current || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const k = e.key;
+      const m: Key | null = k === 'Enter' || k === 'Tab' ? { k: 'enter' } : k === 'Escape' ? { k: 'esc' } : k === 'Backspace' ? { k: 'back' } : k.length === 1 ? { k: 'type', ch: k } : null; if (!m) return;
+      e.preventDefault(); e.stopImmediatePropagation(); tellKey(id, m);
+    };
+    const dbl = (e: MouseEvent) => { if (here(e.target)) { e.preventDefault(); e.stopPropagation(); } };
+    window.addEventListener('mousedown', down, true); window.addEventListener('mouseup', up); window.addEventListener('keydown', key, true); window.addEventListener('dblclick', dbl, true);
+    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('mouseup', up); window.removeEventListener('keydown', key, true); window.removeEventListener('dblclick', dbl, true); };
+  }, [farOn, remote?.id]);
+  linkEv.current = {
+    open: (id, name, path, sheets) => { const l = extRef.current.list; if (!l.some((x) => (x.live ? x.live === id : sameBook(x.name, name)))) return; setExt(l.map((x) => (x.live === id || (!x.live && sameBook(x.name, name)) ? { ...x, live: id, name, sheets: sheets.length ? sheets : x.sheets, ...(path && !x.rid ? { target: fileUrl(path) } : {}), ...(x.live === id && x.name !== name && path ? { target: fileUrl(path), fresh: true } : {}) } : x))); },
+    gone: (id) => { asked.current.delete(id); if (remote?.id === id) setRemote(null); if (extNos(id).length) { setExt(extRef.current.list.map((x) => (x.live === id ? { ...x, live: undefined } : x))); askWho(); } },
+    vals: (id, name, path, sheets, vals) => extNos(id).forEach((n) => takeVals(n, sheets, vals, { name, ...(path ? { target: fileUrl(path) } : {}) })),
+    point: setRemote, pick: (...x) => flushSync(() => pointExt(...x)), key: farKey,
+    edit: (id, e) => { const ns = extNos(id).filter((n) => extFormulas().some((f) => f.includes(`'[${n}]`))); if (ns.length && !viewOnly()) commit((b) => { ns.forEach((n) => mapBookRefs(book, b, -1, (v, home) => ('name' in e ? mapSheetRefs(v, (q) => q.map((x) => (x.toLowerCase() === `[${n}]${e.sheet}`.toLowerCase() ? `[${n}]${e.name}` : x))) : shiftRefs(v, home, { ...e.op, sheet: `[${n}]${e.sheet}` })))); return b; }); },
   };
   useEffect(() => { const up = () => { pointDrag.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
   /* gợi ý hàm/tên vùng theo chữ đang gõ và chú thích cú pháp hàm đang nhập tham số */
@@ -3438,7 +3577,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** ghi nội dung đang gõ; trả về false khi giá trị bị xác thực dữ liệu chặn (vẫn ở chế độ sửa) */
   const finishEdit = (dr = 1, dc = 0, all = false): boolean => {
     if (editing !== null) {
-      const nd = acFull.current && draft.toLowerCase() === acFull.current.toLowerCase() ? acFull.current : normalizeFormula(balanceParens(draft).f); // thiếu/thừa ngoặc đóng: tự cân như Excel
+      const nd = acFull.current && draft.toLowerCase() === acFull.current.toLowerCase() ? acFull.current : normalizeFormula(hideExt(balanceParens(draft).f)); // thiếu/thừa ngoặc đóng: tự cân như Excel
       acFull.current = null;
       const p = parseAddr(editing)!;
       const vd = (book[editSheet]?.valid ?? []).find((x) => inRect(p[0], p[1], x));
@@ -4781,6 +4920,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'subt', label: 'Tổng phụ', icon: Sigma, tip: 'Tổng phụ: chèn hàng tổng cho từng nhóm giá trị và tạo phân cấp 1-2-3', onClick: openSubtotal }),
         stack([sm({ id: 'olshow', label: 'Hiện chi tiết', icon: Plus, onClick: () => olDetail(true) })], [sm({ id: 'olhide', label: 'Ẩn chi tiết', icon: Minus, onClick: () => olDetail(false) })]),
       ] },
+      { id: 'conn', label: 'Liên kết', items: [big({ id: 'extl', label: 'Sửa liên kết', icon: Link2, tip: 'Các tệp mà công thức của sổ này lấy số liệu: cập nhật giá trị, đổi tệp nguồn, ngắt liên kết', onClick: () => setDialog('extlinks') })] },
       { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Tìm mục tiêu (Goal Seek)…', icon: MI.goal, onClick: openGoalSeek }, { label: 'Trình quản lý kịch bản…', icon: MI.scenario, onClick: () => { if (grouped) return notify('Kịch bản chỉ dùng trên một trang tính, hãy bỏ nhóm trang tính trước.'); setAsking(''); setScOn(true); } }, { label: 'Bảng dữ liệu…', icon: MI.dataTable, onClick: openDataTable }] })] },
     ] },
     { id: 'draw', label: 'Vẽ', keytip: 'JI', groups: [
@@ -6283,7 +6423,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
-        share={{ ext: 'xlsx', bytes: async () => fprot.seal(await dprops.apply(await writeXlsx(bookOut(), { names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') }))) }}
+        share={{ ext: 'xlsx', bytes: async () => fprot.seal(await dprops.apply(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })))) }}
         exports={[{ label: 'Xuất CSV', hint: 'Ghi giá trị đang hiển thị của trang tính hiện tại ra tệp CSV (UTF-8, dấu phẩy). Công thức và định dạng không được ghi.', run: () => void exportCsv() }]}
         onNew={newDoc}
         dirty={dirty}
@@ -6301,13 +6441,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
             {nameList}
             <span className="fx">fx</span>
             <div className="fx-wrap">
+            {farOn && <div className="fx-far"><span className="muted">Đang chọn ô cho công thức của {raw(remote.name)}:</span><code>{raw(remote.text)}</code><button className="btn primary" onClick={() => tellKey(remote.id, { k: 'enter' })}>Xong</button><button className="btn" onClick={() => tellKey(remote.id, { k: 'esc' })}>Hủy</button></div>}
             {editing && draft.startsWith('=') && <div className="fx-input fx-hl" aria-hidden ref={fxHl}>{coloredFormula(draft, 'fx')}</div>}
             <textarea
               ref={fxRef}
               className={'fx-input' + (editing && draft.startsWith('=') ? ' ed-colored' : '')}
               rows={fxTall ? 4 : 1}
               spellCheck={false}
-              value={editing ? draft : sheet.protected && curCell?.s?.fhide ? '' : editText(curCell?.v ?? '', curCell?.s?.fmt)}
+              value={editing ? draft : sheet.protected && curCell?.s?.fhide ? '' : showExt(editText(curCell?.v ?? '', curCell?.s?.fmt))}
               onFocus={(e) => { edRef.current = e.currentTarget; if (!editing) startEdit(undefined, 'edit', e.currentTarget.selectionStart); }}
               onMouseDown={() => { if (editing) { setEditMode('edit'); setPoint(null); } }}
               onChange={(e) => { if (!editing) startEdit(undefined, 'edit'); setDraft(e.target.value); setPoint(null); setAcOff(false); setAcSel(0); setCaret(e.target.selectionStart); }}
@@ -6430,6 +6571,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )}
       {cfDlg?.k === 'manage' && <CfManageDialog rules={sheet.cf ?? []} sel={selRect} onClose={() => setCfDlg(null)} onApply={(rules) => setSheet((s) => (s.cf = rules))} />}
       {dialog === 'fn' && <FnDialog cat={fnCat} setCat={setFnCat} onClose={() => setDialog(null)} onPick={(f) => { setDialog(null); setEditing(curAddr); setDraft(`=${f}(`); }} />}
+      {dialog === 'extlinks' && <ExtLinksDialog list={extRef.current.list} used={(n) => extFormulas().filter((f) => f.includes(`'[${n}]`)).length} onClose={() => setDialog(null)} onUpdate={(n) => void extUpdate(n)} onChange={(n) => void extUpdate(n, true)} onBreak={extBreak} />}
       {dialog === 'pspecial' && <PasteSpecialDialog has onClose={() => setDialog(null)} onApply={(o) => { setDialog(null); void pasteSpecial(o); }} />}
       {dialog === 'insclip' && <ShiftDialog kind="inscells" only title="Chèn ô đã chép" onClose={() => setDialog(null)} onApply={(m) => void insertCopied('cell', m as 'down' | 'right', insClip.current)} />}
       {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k, o) => goSpecial(k, o)} />}

@@ -3351,3 +3351,8 @@ html.shape-draw :is(.sheet-scroll, .slide-stage, .grid, .body-ed) { touch-action
 .shot-grid span { height: 82px; display: grid; place-items: center; overflow: hidden; } .shot-grid img { max-width: 100%; max-height: 82px; } .shot-grid em { font-style: normal; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-clip { position: fixed; inset: 0; z-index: 200; background: #111; display: grid; place-items: center; cursor: crosshair; touch-action: none; user-select: none; } .shot-clip img { max-width: 100vw; max-height: 100vh; opacity: 0.72; }
 .shot-clip i { position: fixed; border: 2px solid #2f7bff; background: rgba(255, 255, 255, 0.22); } .shot-clip p { position: fixed; bottom: 18px; margin: 0; padding: 7px 14px; border-radius: 6px; background: #fff; color: #000; }
+/* liên kết giữa các sổ (S92) */
+.fx-far { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--hover, #eef6f3); color: #000; overflow: hidden; white-space: nowrap; }
+.fx-far code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; } .fx-far .btn { padding: 1px 10px; }
+.ext-links { display: flex; gap: 12px; } .ext-links table { flex: 1; border-collapse: collapse; align-self: flex-start; } .ext-links th, .ext-links td { text-align: left; padding: 5px 8px; border: 1px solid var(--line); } .ext-links tr.on td { background: var(--hover); } .ext-btns { display: flex; flex-direction: column; gap: 8px; }
+.pm-bar svg { width: 18px; height: 18px; }

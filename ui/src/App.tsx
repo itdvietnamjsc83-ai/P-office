@@ -113,6 +113,8 @@ export default function App() {
     }
     openDoc(app, f.name, f);
   };
+  // gõ xong công thức lấy ô ở tab khác: quay về tab đang gõ (sheet/ext-links.ts)
+  useEffect(() => { const f = (e: Event) => { const id = (e as CustomEvent<number>).detail; if (docs.some((d) => d.id === id)) setActive(id); }; window.addEventListener('po-show-doc', f); return () => window.removeEventListener('po-show-doc', f); }, [docs]);
   const openAny = async () => openExternal(await openFiles(OPEN_TYPES));
   const openRecent = async (r: Recent) => {
     const open = docs.find((d) => d.name === r.name && d.app === r.app); if (open) { setActive(open.id); return; }

@@ -14,7 +14,7 @@ export type Clip = {
   merges: Rect[]; valid: Valid[]; cf?: CF[]; /** còn đường viền chạy, Enter dán được: từ lúc chép tới lần sửa kế tiếp */ live?: boolean;
   /** chép ở sổ khác (tab khác, cửa sổ khác): giá trị đã tính, độ rộng cột đi kèm vì không có sổ nguồn để hỏi */ far?: Far;
 };
-export type Far = { id: string; /** sổ nguồn; các cửa sổ của cùng một sổ có cùng mã */ book: string; vals: unknown[][]; colW: (number | undefined)[]; font: { name: string; size: number } };
+export type Far = { id: string; /** sổ nguồn; các cửa sổ của cùng một sổ có cùng mã */ book: string; vals: unknown[][]; colW: (number | undefined)[]; font: { name: string; size: number }; /** sổ nguồn, để Dán liên kết */ link?: { name: string; id: string; path?: string; sheet: string } };
 /** Bản chép mang sang sổ khác: công thức chỉ trỏ trong chính trang đó thì giữ; công thức trỏ sang trang khác, tên vùng, bảng của sổ nguồn thì đổi thành giá trị */
 export function toFar(c: Clip, f: Omit<Far, 'vals'>, val: (i: number, j: number) => unknown, names: string[]): Clip {
   const nm = names.length ? new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/^.*!/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.(])', 'i') : null;
