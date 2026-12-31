@@ -916,6 +916,8 @@ function within<T extends HTMLElement = HTMLElement>(root: ParentNode, roots: HT
   for (const r of roots) { if (r.matches(sel)) out.push(r as T); r.querySelectorAll<T>(sel).forEach((e) => out.push(e)); }
   return out;
 }
+/** chia trang vừa ghi thật vào nội dung (cỡ chữ của thẻ đoạn, giãn dòng theo phông): bản chụp Hoàn tác phải lấy lại (history.quiet) */
+export const wrote = { on: false };
 /** Đoạn vừa sửa: dòng đơn theo phông của chính chữ trong đoạn như lúc đọc tệp (docx-read) – đổi phông, đặt kiểu có phông khác phông tài liệu
  *  thì chiều cao dòng đổi ngay, không đợi lưu rồi mở lại mới nhảy (đề mục Calibri Light trong tài liệu Times New Roman: thiếu 1,3 px) */
 export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOff = false) {
@@ -923,7 +925,7 @@ export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOf
   const ecs = getComputedStyle(ed), docF = parseFloat(ecs.getPropertyValue('--lhf')) || DEFAULT_LHF, dm = fontVMetrics(ecs.fontFamily);
   for (const el of within(ed, roots, 'p, li, h1, h2, h3, h4, h5, h6')) {
     if (el.closest('.toc, .kobj, .wsh, .pg-ovl') || el.querySelector('p, li')) continue;
-    if (wcOff && !el.dataset.wc && !el.dataset.ox) el.dataset.wc = '0';
+    if (wcOff && !el.dataset.wc && !el.dataset.ox) { el.dataset.wc = '0'; wrote.on = true; }
     let f = 0, fam = '', mn = Infinity;
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let t: Node | null; (t = w.nextNode());) {
@@ -940,13 +942,14 @@ export function syncFontLines(ed: HTMLElement, roots: HTMLElement[] | null, wcOf
       const kids = Array.from(el.childNodes).filter((k) => k.nodeType === 3 && (k.nodeValue ?? '').replace(/\u200b/g, ''));
       if (!kids.length) {
         const pt = Math.round(mn * 0.75 * 100) / 100, m = el.dataset.mrpr;
-        el.style.fontSize = pt + 'pt';
+        el.style.fontSize = pt + 'pt'; wrote.on = true;
         // cỡ dấu đoạn đi cùng (Word đổi cỡ trọn đoạn/trọn ô thì dấu đoạn đổi theo): hàng chèn theo mẫu đoạn này, dòng trống sau khi xóa chữ
         if (m) el.dataset.mrpr = m.replace(/(<w:sz(?:Cs)? [^>]*w:val=")(\d+)/g, (_, a, v) => a + Math.min(+v, Math.round(pt * 2)));
       }
     }
     const own = parseFloat(el.style.getPropertyValue('--lhf')) || docF;
     if (Math.abs(own - f) < 0.005) continue;
+    wrote.on = true;
     ['--lhf', '--lfa', '--lfd', '--lwa'].forEach((k) => el.style.removeProperty(k));
     if (Math.abs(f - docF) < 0.005) { if (el.style.lineHeight.replace(/\s/g, '') === LH_OWN.replace(/\s/g, '')) el.style.lineHeight = ''; }
     else {

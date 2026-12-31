@@ -109,7 +109,7 @@ import {
   rowsOf, selectCol, selectRow, selectTable, selectedCells, setCellBorders, splitCells, type CellBorderKind, beginColDrag, colEdges,
 } from './writer/TableTools';
 import { DrawTableLayer } from './writer/draw-table-layer';
-import { cellPair, cellRect, cellsToClip, clearCell, cutLines, clipTable, installCellSelect, pasteCells, pasteTableBlock, rowSelCells, sameContent, syncRowSel, textTable, wholeLines } from './writer/cell-select';
+import { cellPair, cellRect, cellRuns, cellsToClip, clearCell, cutLines, clipTable, installCellSelect, pasteCells, pasteTableBlock, rowSelCells, sameContent, syncRowSel, textTable, wholeLines } from './writer/cell-select';
 import { TablePropsDialog, type TPTab } from './writer/table-props';
 import { A11yPane, checkA11y } from './writer/a11y';
 import { keepMesh, meshGeo, staleModel, viewModel } from './writer/model3d';
@@ -545,6 +545,7 @@ const scriptTags = (root: Element | null) => root?.querySelectorAll<HTMLElement>
   e.style.verticalAlign = ''; const x = document.createElement(tag); x.append(...Array.from(e.childNodes)); e.append(x);
   if (k && root.contains(k[0]) && root.contains(k[2])) { const n = document.createRange(); try { n.setStart(k[0], k[1]); n.setEnd(k[2], k[3]); s!.removeAllRanges(); s!.addRange(n); } catch { /* giữ con trỏ trình duyệt đặt */ } }
 });
+const FAST_CSS: Record<string, (v: string) => Record<string, string>> = (() => { const bg = (v: string) => ({ 'background-color': /^(transparent|none)$/i.test(v) ? 'transparent' : v }); return { fontName: (v) => ({ 'font-family': v }), foreColor: (v) => ({ color: v }), hiliteColor: bg, backColor: bg }; })();
 const DECO_CMD: Record<string, DecoKind> = { underline: 'underline', strikeThrough: 'line-through' };
 const SCRIPT_CMD: Record<string, 'sub' | 'super'> = { subscript: 'sub', superscript: 'super' };
 const TYPING_CMDS = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'subscript', 'superscript', 'foreColor', 'hiliteColor', 'fontName', 'fontSize', 'backColor']);
@@ -2534,9 +2535,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     (cells[0].closest('[contenteditable="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
     inCells.current = true; applyingMulti.current = true;
     try {
-      for (const c of cells) {
-        if (!c.isConnected || (!empty && !c.textContent!.trim())) continue;
-        const r = document.createRange(); r.selectNodeContents(c);
+      // mỗi lần đặt vùng chọn trình duyệt dàn lại cả bảng: các ô liền nhau làm một vùng (chọn cả bảng 1500 hàng = một lần thay vì 7500 lần)
+      for (const r of empty ? cells.map((c) => { const x = document.createRange(); x.selectNodeContents(c); return x; }) : cellRuns(cells)) {
+        if (!r.startContainer.isConnected) continue;
         sel.removeAllRanges(); sel.addRange(r);
         fn();
       }
@@ -2727,14 +2728,20 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const kind = cmd === 'bold' || cmd === 'italic' ? cmd : null, deco = DECO_CMD[cmd], scr = SCRIPT_CMD[cmd];
         const flag = /^(underline|strikeThrough|subscript|superscript|insertUnorderedList|insertOrderedList)$/.test(cmd);
         let all = true;
-        const state = () => { const r = window.getSelection()!.getRangeAt(0); return kind ? rangeIs(r, kind) : deco ? rangeHasDeco(r, deco) : scr ? rangeHasScript(r, scr) : document.queryCommandState(cmd); };
-        if (kind || flag) eachCell(cells, () => { if (!state()) all = false; });
-        eachCell(cells, () => {
-          if (kind) reselect(toggleRange(window.getSelection()!.getRangeAt(0), kind, !all), [kind === 'bold' ? 'font-weight' : 'font-style']);
-          else if (deco || scr) { const r = window.getSelection()!.getRangeAt(0); if (!r.collapsed) reselect(deco ? toggleDeco(r, deco, !all) : toggleScript(r, scr, !all)); }
-          else if (flag) { if (state() === all) runCmd(cmd, val); }
-          else if (!fastRun(cmd, val)) runCmd(cmd, val);
-        }, flag && cmd.startsWith('insert'));
+        const state = () => document.queryCommandState(cmd), runs = cellRuns(cells);
+        // định dạng chữ: làm thẳng trên từng vùng, không đặt vùng chọn (chọn một cột 1500 hàng là 1500 lần dàn lại bảng)
+        if (kind || deco || scr) {
+          all = runs.every((r) => (kind ? rangeIs(r, kind) : deco ? rangeHasDeco(r, deco) : rangeHasScript(r, scr)));
+          runs.forEach((r) => { const x = kind ? toggleRange(r, kind, !all) : deco ? toggleDeco(r, deco, !all) : toggleScript(r, scr, !all); if (x?.range) syncNumMark(x.range, [kind === 'bold' ? 'font-weight' : kind ? 'font-style' : '']); });
+        } else if (FAST_CSS[cmd] && val) {
+          const css = FAST_CSS[cmd](val); runs.forEach((r) => { const x = styleRange(r, css); if (x?.range) syncNumMark(x.range, cmd === 'foreColor' ? ['color'] : ['']); });
+        } else {
+          if (flag) eachCell(cells, () => { if (!state()) all = false; });
+          eachCell(cells, () => {
+            if (flag) { if (state() === all) runCmd(cmd, val); }
+            else if (!fastRun(cmd, val)) runCmd(cmd, val);
+          }, flag && cmd.startsWith('insert'));
+        }
       }
       refresh(); afterChange();
       return;
@@ -2778,9 +2785,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!s?.rangeCount || s.isCollapsed) return false;
     const r = s.getRangeAt(0);
     let res: StyleResult | null = null;
-    if (cmd === 'fontName' && val) res = styleRange(r, { 'font-family': val });
-    else if (cmd === 'foreColor' && val) res = styleRange(r, { color: val });
-    else if ((cmd === 'hiliteColor' || cmd === 'backColor') && val) res = styleRange(r, { 'background-color': /^(transparent|none)$/i.test(val) ? 'transparent' : val });
+    if (FAST_CSS[cmd] && val) res = styleRange(r, FAST_CSS[cmd](val));
     else if (cmd === 'bold' || cmd === 'italic') res = toggleRange(r, cmd);
     else if (DECO_CMD[cmd]) res = toggleDeco(r, DECO_CMD[cmd]);
     else if (SCRIPT_CMD[cmd]) res = toggleScript(r, SCRIPT_CMD[cmd]);
@@ -3462,7 +3467,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const cells = selCells();
     if (cells.length) { // các ô đang chọn: gom chữ của mọi ô rồi áp một lần (bật/tắt theo cả vùng)
       const els: HTMLElement[] = [];
-      eachCell(cells, () => { els.push(...wrapText(window.getSelection()!.getRangeAt(0))); });
+      cellRuns(cells).forEach((r) => els.push(...wrapText(r)));
       if (els.length) { apply(els); refresh(); afterChange(); }
       return;
     }

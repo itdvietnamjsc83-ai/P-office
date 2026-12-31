@@ -392,3 +392,21 @@ export function pasteCells(src: HTMLTableElement, sel: Cell[], caret: Cell | nul
   }
   return [...done];
 }
+
+/** Các ô đang chọn thành từng vùng chữ: những ô nằm liền nhau trong tài liệu gộp một vùng (chọn cả bảng, trọn các hàng: một vùng; chọn một cột: mỗi ô
+    một vùng). Bỏ vùng không có chữ. */
+export function cellRuns(cells: HTMLTableCellElement[]): Range[] {
+  const next = (c: HTMLTableCellElement): Element | null => {
+    if (c.nextElementSibling) return c.nextElementSibling;
+    let r = c.parentElement!.nextElementSibling; while (r && (r.classList.contains('pg-gap') || !r.firstElementChild)) r = r.nextElementSibling;
+    return r?.firstElementChild ?? null;
+  };
+  const out: Range[] = [], live = cells.filter((c) => c.isConnected);
+  for (let i = 0; i < live.length;) {
+    let j = i, text = !!live[i].textContent!.trim();
+    while (j + 1 < live.length && next(live[j]) === live[j + 1]) { j++; text ||= !!live[j].textContent!.trim(); }
+    if (text) { const r = document.createRange(); r.setStart(live[i], 0); r.setEnd(live[j], live[j].childNodes.length); out.push(r); }
+    i = j + 1;
+  }
+  return out;
+}

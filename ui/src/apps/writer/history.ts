@@ -13,6 +13,7 @@
    ===================================================================== */
 
 import { offline } from './offline';
+import { wrote } from './layout';
 
 type Pos = { b: number; o: number };
 export type HistSel = { r: number; a: Pos; f: Pos } | null;
@@ -288,7 +289,7 @@ export class DocHistory {
    *  Không thì sau mỗi lệnh cả bảng trăm trang phải chụp lại lần nữa (0,2 giây) */
   quiet<T>(f: () => T): T {
     this.dirty(this.mo.takeRecords());
-    try { return f(); } finally { this.mo.takeRecords(); }
+    try { return f(); } finally { const recs = this.mo.takeRecords(); if (wrote.on) { wrote.on = false; this.dirty(recs); } }
   }
   /** Nhận trạng thái hiện tại làm mốc mà không thêm bước (sau khi hoàn tác xong và tài liệu tự cập nhật trường, mục lục) */
   adopt() {

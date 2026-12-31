@@ -82,4 +82,22 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.mouse.up(); await W.settle(page, 600);
   const s3 = await state(); expect.ok(!s3.folded && s3.shown === s3.all, 'đủ mọi hàng');
   near(s3.tops[c.i + 1] - s3.tops[c.i], s2.tops[c.i + 1] - s2.tops[c.i] + 42, 1.5, 'chiều cao hàng');
+
+  step('Chọn cả bảng bằng nút góc, chọn một cột: đổi phông, đậm cho mọi ô mà không đặt vùng chọn từng ô (bảng 142 trang từng treo máy)');
+  await page.evaluate(() => { const o = Selection.prototype.addRange; window.__ar = 0; Selection.prototype.addRange = function (r) { window.__ar++; return o.call(this, r); }; });
+  const calls = () => page.evaluate(() => { const n = window.__ar; window.__ar = 0; return n; });
+  const look = (k) => page.evaluate((key) => { const o = {}; document.querySelectorAll('.body-ed table tr:not(.pg-gap)').forEach((r, i) => { if (i) [...r.cells].forEach((c, j) => { const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim() ? 1 : 2) }), n = w.nextNode(); if (n) (o[j] ??= new Set()).add(getComputedStyle(n.parentElement)[key]); }); }); return Object.values(o).map((x) => [...x].join('|')); }, k);
+  const bold = () => page.locator('.doc-host:not([hidden]) .ribbon button[title^="Đậm"]').first().click();
+  await page.locator('.tab:text-is("Trang đầu"):visible').first().click();
+  await page.evaluate(() => { document.querySelector('.writer-scroll').scrollTop = 0; }); await W.settle(page, 300);
+  const top = await page.evaluate(() => { const q = document.querySelector('.body-ed table').rows[1].cells[1].getBoundingClientRect(); return { x: q.left + 20, y: q.top + 8 }; });
+  await page.mouse.move(top.x, top.y); await page.mouse.move(top.x + 3, top.y); await page.locator('.tt-handle').click(); await calls();
+  await page.locator('.doc-host:not([hidden]) .ribbon select[aria-label*="hông"]').first().selectOption({ label: 'Arial' }); await W.settle(page, 500);
+  expect.ok((await calls()) < 40, 'không đặt vùng chọn từng ô'); expect.ok((await look('fontFamily')).every((x) => /^"?Arial"?[^|]*$/.test(x)), 'mọi ô phông Arial');
+  await bold(); await W.settle(page, 500); expect.ok((await look('fontWeight')).every((x) => x === '700'), 'mọi ô đậm');
+  await bold(); await W.settle(page, 500); expect.ok((await look('fontWeight')).every((x) => x === '400'), 'bấm lại: bỏ đậm hết');
+  await page.mouse.move(top.x, top.y); await page.mouse.move(top.x + 2, top.y); const cs = await page.locator('.tt-colsel').nth(1).boundingBox(); await page.mouse.click(cs.x + cs.width / 2, cs.y + 4); await calls();
+  await bold(); await W.settle(page, 500); const wt = await look('fontWeight'); expect.ok((await calls()) < 40, 'chọn cột: không đặt vùng chọn từng ô');
+  expect.deepEqual(wt.map((x) => x === '700'), wt.map((_, j) => j === 1), 'chỉ cột đang chọn đậm');
+  await page.keyboard.press('Control+z'); await W.settle(page, 400); expect.ok((await look('fontWeight')).every((x) => x === '400'), 'Hoàn tác một bước');
 };
