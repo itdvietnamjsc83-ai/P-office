@@ -457,6 +457,28 @@ async fn clipboard_text(app: AppHandle) -> Result<clipboard::ClipText, String> {
     }
 }
 
+/// Vùng ô chép từ Excel kèm công thức (Sheet › Dán công thức); không có thì chuỗi rỗng.
+#[cfg(desktop)]
+#[tauri::command]
+async fn clipboard_sheet(app: AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || { let _ = tx.send(clipboard::sheet()); }).map_err(|e| e.to_string())?;
+        rx.await.map_err(|e| e.to_string())
+    }
+    #[cfg(windows)]
+    {
+        let _ = app;
+        Ok(clipboard::sheet())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = app;
+        Ok(String::new())
+    }
+}
+
 /// Ảnh PNG trong bộ nhớ tạm (macOS).
 #[cfg(desktop)]
 #[tauri::command]
@@ -949,6 +971,7 @@ fn run_desktop() {
             shot_window,
             shot_screen,
             clipboard_text,
+            clipboard_sheet,
             clipboard_png
         ])
         .setup(|app| {

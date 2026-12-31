@@ -5,6 +5,7 @@ import { cfPaste } from './cf';
 import { coveredCells, touches } from './drag-fill';
 import type { CF, Cell, Rect, SheetData, Style, Thread, Valid } from './model';
 import { validPaste } from './valid';
+import type { InClip } from './clip';
 
 const isNum = (v: string) => v.trim() !== '' && !isNaN(Number(v));
 export type Clip = {
@@ -18,8 +19,19 @@ export type Far = { id: string; /** sổ nguồn; các cửa sổ của cùng m�
 export function toFar(c: Clip, f: Omit<Far, 'vals'>, val: (i: number, j: number) => unknown, names: string[]): Clip {
   const nm = names.length ? new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/^.*!/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.(])', 'i') : null;
   const out = (v: string) => { const t = v.replace(/"(?:[^"]|"")*"/g, '""'); return /[![]/.test(t) || !!nm?.test(t); };
-  const vals = c.cells.map((r, i) => r.map((x, j) => (x?.v ? (x.v.startsWith('=') ? val(i, j) : x.v) : '')));
+  const vals = c.cells.map((r, i) => r.map((x, j) => (x?.v ? (x.v.startsWith('=') ? val(i, j) : typed(x)) : '')));
   return { ...c, sheet: -1, name: '\u0000', far: { ...f, vals }, cells: c.cells.map((r, i) => r.map((x, j) => (x?.v.startsWith('=') && out(x.v) ? { ...x, v: asText(vals[i][j]), cv: undefined, arr: undefined } : x))) };
+}
+/** nội dung gõ của ô không có công thức → giá trị: số là số, chữ bỏ dấu ' ở đầu */
+const typed = (x: Cell): unknown => (x.v.startsWith("'") ? x.v.slice(1) : x.s?.fmt !== 'text' && isNum(x.v) ? Number(x.v) : x.v);
+/** gốc giả của vùng chép từ chương trình khác: đủ xa mép để công thức tương đối trỏ lên trên, sang trái vẫn đúng */
+export const OUT_AT: [number, number] = [400000, 8000];
+/** Vùng ô chép từ chương trình khác (Excel, Google Sheets, bảng Word…) → bản chép, để dán được theo mọi kiểu như vùng chép trong Sheet */
+export function outClip(x: InClip, font: Far['font']): Clip {
+  const H = x.cells.length, W = x.cells[0]?.length ?? 0, [r, c] = OUT_AT;
+  return { rect: { r0: r, c0: c, r1: r + H - 1, c1: c + W - 1 }, sheet: -1, name: '\u0000', cut: false, cells: x.cells, rows: x.cells.map((_, i) => r + i), cols: Array.from({ length: W }, (_, j) => c + j),
+    merges: x.merges.map((m) => ({ r0: m.r0 + r, c0: m.c0 + c, r1: m.r1 + r, c1: m.c1 + c })), valid: [],
+    far: { id: 'out', book: '', vals: x.cells.map((q) => q.map((k) => (k?.v ? typed(k) : ''))), colW: x.colW ?? [], font } };
 }
 /** phông mặc định của sổ nguồn khác sổ này: ghi phông vào ô để chữ hiện như ở nguồn */
 export const farFont = (c: Clip, here: { name: string; size: number }): Clip => {

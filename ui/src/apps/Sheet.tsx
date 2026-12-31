@@ -5,7 +5,8 @@ import { currentFormFactor, useFormFactor } from '../shell/formfactor';
 import { FocusExit } from '../shell/focus-read';
 import { TouchHandles } from './sheet/touch-handles';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
-import { readClipboard } from '../shell/clipboard';
+import { clipSheetXml, readClipboard, type ClipData } from '../shell/clipboard';
+import { withFormulas } from './sheet/xmlss';
 import { useFontList } from '../shell/fonts';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { lazyPages } from '../shell/page-slices';
@@ -76,7 +77,7 @@ import { GoalSeekDialog, GoalSeekStatus } from './sheet/goalseek-dialog';
 import { growTotals, deleteSheetRefs, mapDefs, renameSheetRefs, rowSteps, bandOp, bandProblem, pushesOff, shiftBand, moveBookRefs, moveDefs, shiftBookRefs, shiftDefs, shiftSheet, type BandMode } from './sheet/shift';
 import { applyFill, fillPlan, sourceKinds, touches, type FillMode, type FillPlan } from './sheet/drag-fill';
 import { newClipId, lastShared, onMoved, onShared, putShared, tellMoved, type Shared } from '../shell/clip-share';
-import { destOf, farFont, pasteInto, spec, toFar, writesValue, type Clip, type PasteOp, type PasteWhat, type PSpec } from './sheet/paste';
+import { destOf, farFont, pasteInto, spec, toFar, writesValue, type Clip, type PasteOp, type PasteWhat, type PSpec, outClip } from './sheet/paste';
 import { isDateCode, stepDecimals } from './numfmt';
 import { MAX_OL, collapsedRows, groupAdd, groupRemove, maxLevel, showLevel, summaryRow, toLevels, withLevels } from './sheet/outline';
 import { clearListOutline, fillSubtotals, outlineFromFormulas, planSubtotal, subtotalRows, type SubOpts } from './sheet/subtotal';
@@ -333,7 +334,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const [bdColor, setBdColor] = useState<string | undefined>(undefined);
   const [bdStyle, setBdStyle] = useState<BorderK>('thin');
   const [fmtInit, setFmtInit] = useState<{ tab: FmtTab; style: Style; borders: BorderInit; used: string[]; sample?: number | string | boolean; merged: boolean } | null>(null);
-  const [dialog, setDialog] = useState<null | 'sort' | 'spell' | 'setup' | 'symbol' | 'fn' | 'format' | 'goto' | 'find' | 'note' | 'pspecial' | 'gspecial' | 'names' | 'defname' | 'ttc' | 'valid' | 'link' | 'chart' | 'colw' | 'rowh' | 'shrename' | 'shmove' | 'shunhide' | 'shdelete' | 'inscells' | 'delcells' | 'stdw' | 'protect' | 'unprotect'>(null);
+  const [dialog, setDialog] = useState<null | 'sort' | 'spell' | 'setup' | 'symbol' | 'fn' | 'format' | 'goto' | 'find' | 'note' | 'pspecial' | 'insclip' | 'gspecial' | 'names' | 'defname' | 'ttc' | 'valid' | 'link' | 'chart' | 'colw' | 'rowh' | 'shrename' | 'shmove' | 'shunhide' | 'shdelete' | 'inscells' | 'delcells' | 'stdw' | 'protect' | 'unprotect'>(null);
   const [defs, setDefs] = useState<Record<string, string>>({ Don_gia: "'Tháng 1'!$D$2:$D$13", Thanh_tien_Q1: "'Tháng 1:Tháng 3'!$E$14" });
   const [calcMode, setCalcMode] = useState<'auto' | 'manual'>('auto');
   const [frozen, setFrozen] = useState<SheetData[] | null>(null);
@@ -1582,9 +1583,26 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     });
     setTimeout(() => warnInvalid(bad), 30);
     setAnchor([r0, c0]); setFocus([box.r1, box.c1]);
+    // nút tùy chọn dán: đổi lần dán vừa xong sang chỉ số, chỉ định dạng, chuyển vị…
+    if (html) { const bk = book, c = outClip(x, dfont), to = areas; setAfter({ base: bk, si: active, box, kind: 'paste', items: () => pasteMenu((n) => void outRun(c, n, (k) => pasteTo(k, n, to, { base: bk, quiet: true })), spec('all'), true) }); }
+  };
+  /** Dán công thức của vùng chép từ Excel: hỏi vỏ ứng dụng phần công thức trong bộ nhớ tạm rồi mới dán */
+  const outRun = async (c: Clip, o: PSpec, go: (c: Clip) => unknown) => {
+    if (c.far?.id !== 'out' || (o.what !== 'formulas' && o.what !== 'fnum')) return go(c);
+    const f = withFormulas(c, await clipSheetXml());
+    if (go(f ?? c) && !f) notify('Nội dung vừa chép không kèm công thức nên đã dán giá trị.');
+  };
+  /** vùng đang chờ dán: bản chép trong Sheet, hoặc vùng ô chép từ chương trình khác đang ở bộ nhớ tạm của máy */
+  const grabClip = async (): Promise<Clip | null> => {
+    let d: ClipData; try { d = await readClipboard(); } catch { if (!clip) notify('Bấm vào ô đích rồi nhấn Ctrl+V để dán nội dung chép từ phần mềm khác, sau đó chọn kiểu dán ở nút cạnh vùng vừa dán.'); return clip; }
+    if (clip && (sysCopy.current === null || (!d.html && !d.text) || sameText(d.text, sysCopy.current))) return clip;
+    const x = d.html || d.text ? readClip(d.html, d.text, dfont) : null;
+    if (x?.cells[0]?.length) return outClip(x, dfont);
+    if (!clip) notify('Chưa có vùng sao chép. Chọn vùng rồi Ctrl+C trước.');
+    return clip;
   };
   const pasteEvRef = useRef(pasteEvent); pasteEvRef.current = pasteEvent;
-  const pasteWait = useRef(0);
+  const pasteWait = useRef(0), insClip = useRef<Clip>();
   useEffect(() => {
     const on = (e: ClipboardEvent) => {
       const g = gridRef.current, t = e.target as HTMLElement | null; if (!g || !g.getClientRects().length || e.defaultPrevented) return;
@@ -1649,7 +1667,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     return true;
   };
   /** các kiểu dán cho menu Dán, menu chuột phải và nút tùy chọn dán; cur: kiểu đang áp dụng */
-  const pasteMenu = (run: (o: PSpec) => void, cur?: PSpec): MenuItem[] => {
+  const pasteMenu = (run: (o: PSpec) => void, cur?: PSpec, out = false): MenuItem[] => {
     const it = (label: string, icon: React.ReactNode, what: PasteWhat, transpose = false): MenuItem => ({ label, icon, ...(cur ? { checked: cur.what === what && cur.transpose === transpose } : {}), onClick: () => run(spec(what, { transpose })) });
     return [
       ...(cur ? [{ header: true, label: 'Dán' }, it('Dán tất cả', MI.paste, 'all')] : []),
@@ -1658,15 +1676,39 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ...(cur ? [{ header: true, label: 'Dán giá trị' }] : [{ sep: true }]),
       it('Dán giá trị', MI.pasteValues, 'values'), it('Giá trị và định dạng số', MI.pasteVNum, 'vnum'), it('Giá trị và định dạng nguồn', MI.pasteVFmt, 'vfmt'),
       ...(cur ? [{ header: true, label: 'Tùy chọn dán khác' }] : [{ sep: true }]),
-      it('Dán định dạng', MI.pasteFormats, 'formats'), it('Dán liên kết', MI.link, 'link'),
+      it('Dán định dạng', MI.pasteFormats, 'formats'), ...(out ? [] : [it('Dán liên kết', MI.link, 'link')]),
     ];
+  };
+  /** hàng nút Tùy chọn dán ở đầu bảng chuột phải: dán, chỉ giá trị, chỉ công thức, chuyển vị, chỉ định dạng, liên kết */
+  const pasteBar = (): MenuItem[] => {
+    const b = (label: string, glyph: React.ReactNode, onClick: () => void) => ({ label, glyph, close: true, onClick }), sp = (w: PasteWhat, transpose = false) => () => void pasteSpecial(spec(w, { transpose }));
+    return [{ header: true, label: 'Tùy chọn dán' }, { label: 'Tùy chọn dán', bar: [b('Dán', MI.paste, () => void pasteBtn()), b('Dán giá trị', MI.pasteValues, sp('values')), b('Dán công thức', MI.pasteFormulas, sp('formulas')),
+      b('Chuyển vị (hàng ↔ cột)', MI.transpose, sp('all', true)), b('Dán định dạng', MI.pasteFormats, sp('formats')), b('Dán liên kết', MI.link, sp('link'))] }];
+  };
+  /** Chèn ô đã chép: đẩy ô cũ đi rồi đặt vùng vừa chép vào chỗ trống; mode bỏ trống thì tự biết khi chép cả hàng, cả cột */
+  const insertCopied = async (kind: 'cell' | 'row' | 'col', mode?: 'down' | 'right' | 'row' | 'col', got?: Clip) => {
+    const c = got ?? await grabClip(); if (!c) return;
+    if (c.cut) return notify('Vùng đang chờ dán là vùng đã Cắt. Hãy Sao chép rồi chèn.');
+    const H = c.cells.length, W = c.cells[0].length, fullR = !c.far && c.rect.c0 === 0 && c.rect.c1 >= COLS - 1, fullC = !c.far && c.rect.r0 === 0 && c.rect.r1 >= ROWS - 1;
+    const m = mode ?? (fullR || kind === 'row' ? 'row' : fullC || kind === 'col' ? 'col' : undefined); if (!m) { insClip.current = c; return setDialog('insclip'); }
+    setDialog(null);
+    const at: Rect = { r0: m === 'col' && fullC ? 0 : r0, c0: m === 'row' && fullR ? 0 : c0, r1: 0, c1: 0 }; at.r1 = at.r0 + H - 1; at.c1 = at.c0 + W - 1;
+    const val = (i: number, j: number) => { if (c.far) return c.far.vals[i][j]; try { return getValue(bookApi, c.sheet, addr(c.rows[i], c.cols[j])); } catch { return display(bookApi, c.sheet, addr(c.rows[i], c.cols[j])).text; } };
+    // ô nguồn ở cùng trang cũng bị đẩy đi: lấy lại nội dung ở chỗ mới để tham chiếu theo đúng
+    const moved = (r: number, k: number): [number, number] => (m === 'row' ? (r >= at.r0 ? [r + H, k] : [r, k]) : m === 'col' ? (k >= at.c0 ? [r, k + W] : [r, k]) : m === 'down' ? (r >= at.r0 && k >= at.c0 && k <= at.c1 ? [r + H, k] : [r, k]) : k >= at.c0 && r >= at.r0 && r <= at.r1 ? [r, k + W] : [r, k]);
+    const put = (b: SheetData[]) => targets().forEach((si) => {
+      let k = c; if (!c.far && targets().includes(c.sheet)) { const pos = c.rows.map((r) => c.cols.map((q) => moved(r, q))); if (pos.every((q, i) => q.every((z, j) => z[0] === pos[i][0][0] && z[1] === pos[0][j][1]))) k = { ...c, rows: pos.map((q) => q[0][0]), cols: pos[0].map((z) => z[1]), rect: { r0: pos[0][0][0], c0: pos[0][0][1], r1: pos[H - 1][0][0], c1: pos[0][W - 1][1] }, merges: c.merges.map((z) => { const p = moved(z.r0, z.c0); return { r0: p[0], c0: p[1], r1: p[0] + z.r1 - z.r0, c1: p[1] + z.c1 - z.c0 }; }), cells: pos.map((q) => q.map((z) => b[c.sheet].cells[addr(z[0], z[1])])) }; }
+      pasteInto(b[si], k, destOf({ ...at, r1: at.r0, c1: at.c0 }, H, W), spec('all'), { val, width: () => undefined, thread: freshThread });
+    });
+    const step = (axis: 'row' | 'col', p: number, n: number) => { if (targets().some((i) => pushesOff(book[i], axis, n))) { notify(OFF_SHEET); return false; } return structEdit(targets().map((si) => ({ si, op: { axis, at: p, delta: n }, move: (s) => shiftSheet(s, axis, p, n) })), put, axis === 'row' ? 'insertRows' : 'insertColumns'); };
+    if (m === 'row' ? step('row', at.r0, H) : m === 'col' ? step('col', at.c0, W) : shiftPartial(m, at, put)) selectRect(at);
   };
   const paste = (mode: 'all' | 'values' | 'formats' = 'all') => { if (!clip) return notify('Chưa có vùng sao chép.'); pasteTo(clip, spec(mode), areas); };
   /** Dán đặc biệt: chọn phần cần dán, phép tính, bỏ qua ô trống, chuyển vị hàng ↔ cột */
-  const pasteSpecial = (o: PSpec) => {
-    if (!clip) return notify('Chưa có vùng sao chép. Chọn vùng rồi Ctrl+C trước.');
-    if (!pasteTo(clip, o, areas)) return;
-    if (o.what === 'widths') return notify(`Đã dán độ rộng ${clip.cols.length} cột.`);
+  const pasteSpecial = async (o: PSpec) => {
+    const c = await grabClip(); if (!c) return;
+    let ok = false; await outRun(c, o, (k) => (ok = pasteTo(k, o, areas))); if (!ok) return;
+    if (o.what === 'widths') return notify(`Đã dán độ rộng ${c.cols.length} cột.`);
     notify(`Đã dán đặc biệt${o.transpose ? ' (chuyển vị hàng ↔ cột)' : ''}${o.op !== 'none' ? ' kèm phép tính' : ''}.`);
   };
   /* ---------- kéo ô vuông điền, kéo viền vùng chọn ---------- */
@@ -5192,12 +5234,14 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { label: 'Cắt', icon: MI.cut, shortcut: 'Ctrl+X', onClick: () => copySel(true) },
       { label: 'Sao chép', icon: MI.copy, shortcut: 'Ctrl+C', onClick: () => copySel(false) },
       { label: 'Dán', icon: MI.paste, shortcut: 'Ctrl+V', onClick: () => void pasteBtn() },
-      { label: 'Dán đặc biệt', icon: MI.pasteSpecial, disabled: !clip, sub: ([
-        ...pasteMenu(pasteSpecial),
+      ...pasteBar(),
+      { label: 'Dán đặc biệt', icon: MI.pasteSpecial, sub: ([
+        ...pasteMenu((o) => void pasteSpecial(o)),
         { sep: true },
         { label: 'Dán đặc biệt…', icon: MI.pasteSpecial, shortcut: 'Ctrl+Alt+V', onClick: () => setDialog('pspecial') },
       ]) },
       { sep: true },
+      { label: 'Chèn ô đã chép…', icon: MI.insCells, onClick: () => void insertCopied(kind) },
     ];
     // trong bảng: Chèn ▸ / Xóa ▸ hàng, cột của bảng (như Excel); ngoài bảng: hộp thoại Chèn… / Xóa…
     if (kind === 'cell' && tbl) items.push(
@@ -5557,8 +5601,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const m = mergeNear(r, c); if (!m || (k === 'bt' ? r !== m.r0 : k === 'bb' ? r !== m.r1 : k === 'bl' ? c !== m.c0 : c !== m.c1)) return undefined;
     const h = sheet.cells[addr(m.r0, m.c0)]?.s; return bw(h?.[k], h?.[`${k}C`]);
   };
-  const hLine = (r: number, c: number) => sideOf(r, c, 'bb') ?? sideOf(r + 1, c, 'bt'); // đường ngang ngay dưới ô (r, c)
-  const vLine = (r: number, c: number) => sideOf(r, c, 'br') ?? sideOf(r, c + 1, 'bl'); // đường dọc ngay bên phải ô (r, c)
+  /** nét do kiểu bảng (Định dạng như bảng) kẻ ở một cạnh ô; hai ô kề nhau cùng kẻ thì vẫn là MỘT đường, không được vẽ thành hai nét sát nhau */
+  const tsSide = (r: number, c: number, k: 'bt' | 'bb' | 'bl' | 'br') => (tables.length && r >= 0 && c >= 0 ? sheetTableCell(sheet, r, c, tsPreview)?.[k] : undefined);
+  const hLine = (r: number, c: number) => sideOf(r, c, 'bb') ?? sideOf(r + 1, c, 'bt') ?? tsSide(r, c, 'bb') ?? tsSide(r + 1, c, 'bt'); // đường ngang ngay dưới ô (r, c)
+  const vLine = (r: number, c: number) => sideOf(r, c, 'br') ?? sideOf(r, c + 1, 'bl') ?? tsSide(r, c, 'br') ?? tsSide(r, c + 1, 'bl'); // đường dọc ngay bên phải ô (r, c)
   /** đường dưới, đường phải của ô gộp theo từng cột, từng hàng */
   const mgLines = (m: Rect) => {
     const b: (string | undefined)[] = [], e: (string | undefined)[] = [];
@@ -5571,8 +5617,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const o: CSSProperties = {};
     if (mg) { const { b, e } = mgLines(mg); o.borderBottom = same(b) ? b[0] : undefined; o.borderRight = same(e) ? e[0] : undefined; }
     else {
-      if (!s?.bb) { const v = sideOf(r + 1, c, 'bt'); if (v) o.borderBottom = v; }
-      if (!s?.br) { const v = sideOf(r, c + 1, 'bl'); if (v) o.borderRight = v; }
+      if (!s?.bb) { const v = sideOf(r + 1, c, 'bt'); const w = v ?? (tsSide(r, c, 'bb') ? undefined : tsSide(r + 1, c, 'bt')); if (w) o.borderBottom = w; }
+      if (!s?.br) { const v = sideOf(r, c + 1, 'bl'); const w = v ?? (tsSide(r, c, 'br') ? undefined : tsSide(r, c + 1, 'bl')); if (w) o.borderRight = w; }
     }
     if (!s?.bt) { const v = sideOf(r - 1, c, 'bb'); if (v) o.borderTop = v; }
     if (!s?.bl) { const v = sideOf(r, c - 1, 'br'); if (v) o.borderLeft = v; }
@@ -6384,7 +6430,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       )}
       {cfDlg?.k === 'manage' && <CfManageDialog rules={sheet.cf ?? []} sel={selRect} onClose={() => setCfDlg(null)} onApply={(rules) => setSheet((s) => (s.cf = rules))} />}
       {dialog === 'fn' && <FnDialog cat={fnCat} setCat={setFnCat} onClose={() => setDialog(null)} onPick={(f) => { setDialog(null); setEditing(curAddr); setDraft(`=${f}(`); }} />}
-      {dialog === 'pspecial' && <PasteSpecialDialog has={!!clip} onClose={() => setDialog(null)} onApply={(o) => { setDialog(null); pasteSpecial(o); }} />}
+      {dialog === 'pspecial' && <PasteSpecialDialog has onClose={() => setDialog(null)} onApply={(o) => { setDialog(null); void pasteSpecial(o); }} />}
+      {dialog === 'insclip' && <ShiftDialog kind="inscells" only title="Chèn ô đã chép" onClose={() => setDialog(null)} onApply={(m) => void insertCopied('cell', m as 'down' | 'right', insClip.current)} />}
       {dialog === 'gspecial' && <GoSpecialDialog onClose={() => setDialog(null)} onGo={(k, o) => goSpecial(k, o)} />}
       {dialog === 'names' && <NamesDialog defs={defs} cur={selRef()} sheets={book.map((x) => x.name)} onClose={() => setDialog(null)} onChange={setDefs} onGo={(n) => { setDialog(null); goRef(defs[n]); }} />}
       {dialog === 'defname' && <DefNameDialog init={selRef()} sheets={book.map((x) => x.name)} defs={defs} onClose={() => setDialog(null)} onSave={(n, ref) => { setDefs((d) => ({ ...d, [n]: ref })); setDialog(null); notify(`Đã đặt tên “${defUse(n)}” = ${ref}`); }} />}
@@ -6705,14 +6752,15 @@ function MoveSheetDialog({ book, active, onClose, onApply }: { book: SheetData[]
 }
 
 /** Hộp thoại Chèn / Xóa (như Excel); mặc định dịch theo hình vùng chọn: vùng cao hơn rộng → dịch ngang, còn lại dịch dọc */
-function ShiftDialog({ kind, tall, onClose, onApply }: { kind: 'inscells' | 'delcells'; tall?: boolean; onClose: () => void; onApply: (m: 'down' | 'right' | 'up' | 'left' | 'row' | 'col') => void }) {
+function ShiftDialog({ kind, tall, only, title, onClose, onApply }: { kind: 'inscells' | 'delcells'; tall?: boolean; /** chỉ hỏi hướng dịch ô */ only?: boolean; title?: string; onClose: () => void; onApply: (m: 'down' | 'right' | 'up' | 'left' | 'row' | 'col') => void }) {
   const ins = kind === 'inscells';
   const [m, setM] = useState<'down' | 'right' | 'up' | 'left' | 'row' | 'col'>(ins ? (tall ? 'right' : 'down') : (tall ? 'left' : 'up'));
   const opts: [typeof m, string][] = ins
     ? [['right', 'Dịch ô sang phải'], ['down', 'Dịch ô xuống dưới'], ['row', 'Cả hàng'], ['col', 'Cả cột']]
     : [['left', 'Dịch ô sang trái'], ['up', 'Dịch ô lên trên'], ['row', 'Cả hàng'], ['col', 'Cả cột']];
+  if (only) opts.length = 2;
   return (
-    <Dialog title={ins ? 'Chèn' : 'Xóa'} width={300} onClose={onClose} footer={<><button className="btn primary" onClick={() => onApply(m)}>OK</button><button className="btn" onClick={onClose}>Hủy</button></>}>
+    <Dialog title={title ?? (ins ? 'Chèn' : 'Xóa')} width={300} onClose={onClose} footer={<><button className="btn primary" onClick={() => onApply(m)}>OK</button><button className="btn" onClick={onClose}>Hủy</button></>}>
       {opts.map(([k, l]) => <label key={k} className="field inline"><input type="radio" checked={m === k} onChange={() => setM(k)} />{l}</label>)}
     </Dialog>
   );

@@ -80,7 +80,7 @@ function styleOf(c: ClipCell, dfont: { name: string; size: number }, wrap: boole
   for (const [k, a, b] of [['t', 'bt', 'btC'], ['b', 'bb', 'bbC'], ['l', 'bl', 'blC'], ['r', 'br', 'brC']] as const) { const e = c.bd[k]; if (e) { s[a] = BK(e.w, e.s); if (e.c !== '#000000') s[b] = e.c; } }
   return s;
 }
-export interface InClip { cells: (Cell | undefined)[][]; merges: { r0: number; c0: number; r1: number; c1: number }[] }
+export interface InClip { cells: (Cell | undefined)[][]; merges: { r0: number; c0: number; r1: number; c1: number }[]; /** bề rộng cột nguồn (px), khi nơi chép có ghi */ colW?: (number | undefined)[] }
 /** Vùng ô từ chương trình khác → ô của Sheet: số, ngày, phần trăm hiểu như khi gõ vào ô (kiểu Việt Nam) */
 export function readClip(html: string, text: string, dfont: { name: string; size: number }): InClip | null {
   let g = /<t[dr]\b/i.test(html) ? parseClipGrid(html) : null;
@@ -115,7 +115,7 @@ export function readClip(html: string, text: string, dfont: { name: string; size
       for (let r = box.r0; r <= box.r1; r++) for (let k = box.c0; k <= box.c1; k++) cells[r][k] = r === c.r && k === c.c ? { v: e.v, ...(Object.keys(s).length ? { s } : {}), ...(href ? { link: href } : {}) } : { v: '', ...(Object.keys(s).length ? { s: { ...s } } : {}) };
       if (c.rs > 1 || c.cs > 1) merges.push(box);
     }
-    return { cells, merges };
+    return { cells, merges, ...(g.cols.some((w) => w > 0) ? { colW: g.cols.map((w) => (w > 0 ? Math.round(w * 4 / 3) : undefined)) } : {}) };
   }
   if (!text) return null;
   const rows = parseTsv(text), nc = Math.max(...rows.map((r) => r.length));
