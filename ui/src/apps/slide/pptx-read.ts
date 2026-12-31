@@ -3,6 +3,7 @@
    (bảng, biểu đồ, SmartArt, nhóm hình, đối tượng nhúng…) hiển thị ô giữ chỗ
    và giữ nguyên XML khi lưu lại.
    ===================================================================== */
+import { officeFontsReady } from '../../shell/compat-fonts';
 import { smartGroup, smartParts, smartRid, type SmartPart } from '../ooxml/smart-view';
 import JSZip from 'jszip';
 import { mediaSrc, readZip, zipBytes } from '../../shell/blobs';
@@ -536,6 +537,7 @@ function animsOf(sld: Element, idMap: Map<string, string>): { anims: Anim[]; raw
 /* ---------- điểm vào ---------- */
 /** own: nhận danh sách blob URL của ảnh, phương tiện lớn (nơi gọi gỡ khi đóng bài) */
 export async function readPptx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<PptxFile> {
+  await officeFontsReady();
   const zip = await readZip(buf);
   const text = async (p: string) => { const f = zip.file(p); return f ? await f.async('string') : undefined; };
   const pkgRels = readRels(await text('_rels/.rels'));

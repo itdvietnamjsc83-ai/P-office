@@ -1,6 +1,7 @@
 /* Bộ đọc/ghi XLSX (SpreadsheetML, ECMA-376) của P.Office Sheet – không dùng thư viện ngoài trừ JSZip.
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
+import { officeFontsReady } from '../../shell/compat-fonts';
 import { pivotChartRefs, pivotOf } from './pivot-chart';
 import { hfPicSig, readHfVml, usedHfPics, writeHfVml } from './hf-pic';
 import type { HfPic } from './model';
@@ -432,6 +433,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const themeXmlText = await text(partOf('theme'));
   const theme = readTheme(themeXmlText);
   const { xfs, dxfs, defFont, named, tstyles, defTs, defPvs } = readStyles(await text(partOf('styles')), theme);
+  await officeFontsReady([defFont?.name, ...xfs.map((x) => x.style.font)]); // phông thay thế có trước khi đo cỡ hàng, cột
   const sst = readSst(await text(partOf('sharedStrings')));
   const oldOwn = OLD_OWN.test((await text('docProps/app.xml')) ?? '');
   const unsupported = new Set<string>();

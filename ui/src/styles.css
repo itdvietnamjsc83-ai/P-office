@@ -431,22 +431,25 @@ del.tc { color: #b91c1c; text-decoration: line-through; }
 .pb-q { position: absolute; inset: 0; pointer-events: none; }
 .pb-q :is(.pb-line:not(.passive), .pb-edge) { pointer-events: auto; }
 .pb-pane { position: sticky; overflow: hidden; pointer-events: none; }
-.pb-area { position: absolute; box-sizing: border-box; border: 2px solid #2563eb; pointer-events: none; z-index: 3; }
+/* Nét báo trang in mảnh, nằm đúng vạch ô ở mọi tỷ lệ màn hình và mức phóng: tính bằng điểm ảnh màn hình (--pd = 1 điểm ảnh, --pw = độ dày),
+   bắt đầu từ chính điểm ảnh của vạch ô. 0,02px: bù phần lẻ trình duyệt cắt bớt, để làm tròn cùng chiều với mép ô */
+.pb-l { --pd: calc(1px / var(--dpr, 1) / var(--gz, 1)); --pw: calc(var(--dpn, 2) * var(--pd)); --pc: #1428c8; display: contents; }
+.pb-area { position: absolute; box-sizing: border-box; border: calc(var(--pw) + 0.02px) solid var(--pc); margin: calc(0.02px - var(--pd)) 0 0 calc(0.02px - var(--pd)); pointer-events: none; z-index: 3; }
 .pb-line { position: absolute; z-index: 4; }
 .pb-line.row { height: 7px; cursor: ns-resize; }
 .pb-line.col { width: 7px; cursor: ew-resize; }
-.pb-line.row::before { content: ''; position: absolute; left: 0; right: 0; top: 2px; border-top: 2px dashed #2563eb; }
-.pb-line.col::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; border-left: 2px dashed #2563eb; }
-.pb-line.man.row::before { border-top-style: solid; } .pb-line.man.col::before { border-left-style: solid; }
+.pb-line.row::before { content: ''; position: absolute; left: 0; right: 0; top: calc(3.02px - var(--pd)); height: var(--pw); background: repeating-linear-gradient(90deg, var(--pc) 0 calc(3 * var(--pw)), transparent 0 calc(4.5 * var(--pw))); }
+.pb-line.col::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(3.02px - var(--pd)); width: var(--pw); background: repeating-linear-gradient(180deg, var(--pc) 0 calc(3 * var(--pw)), transparent 0 calc(4.5 * var(--pw))); }
+.pb-line.man::before { background: var(--pc); }
 .pb-line.passive { pointer-events: none; }
-.pb-line.passive.row::before { border-top: 1px dashed #64748b; } .pb-line.passive.col::before { border-left: 1px dashed #64748b; }
+.pb-line.passive { --pw: var(--pd); --pc: #64748b; }
 .pb-edge { position: absolute; z-index: 5; }
 .pb-edge.t, .pb-edge.b { height: 8px; cursor: ns-resize; } .pb-edge.l, .pb-edge.r { width: 8px; cursor: ew-resize; }
 .pb-ghost { position: absolute; z-index: 6; pointer-events: none; background: #1d4ed8; opacity: 0.85; }
 .pb-ghost.row { height: 3px; } .pb-ghost.col { width: 3px; }
 body.pb-drag-ns, body.pb-drag-ns * { cursor: ns-resize !important; } body.pb-drag-ew, body.pb-drag-ew * { cursor: ew-resize !important; }
 body.pb-drag-ns .pb-line, body.pb-drag-ns .pb-edge, body.pb-drag-ew .pb-line, body.pb-drag-ew .pb-edge { pointer-events: none; }
-.page-wm { position: absolute; box-sizing: border-box; border: 2px solid #2563eb; display: grid; place-items: center; overflow: hidden; font-size: 34px; font-weight: 800; color: rgba(100, 116, 139, 0.2); pointer-events: none; }
+.page-wm { position: absolute; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; font-size: 34px; font-weight: 800; color: rgba(100, 116, 139, 0.2); pointer-events: none; }
 .page-wm > span { white-space: nowrap; }
 .sheet-pages { display: flex; flex-wrap: wrap; gap: 18px; padding: 18px; background: var(--work); justify-content: center; min-height: 100%; }
 .sheet-page { background: #fff; color: #000; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); }

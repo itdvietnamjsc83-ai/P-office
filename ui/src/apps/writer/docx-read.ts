@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { officeFontsReady } from '../../shell/compat-fonts';
 import { smartParts, smartRid, type SmartPart } from '../ooxml/smart-view';
 import { readSmart } from '../slide/pptx-read';
 import { grpOfShape } from './shape-clip';
@@ -2425,7 +2426,7 @@ function loadComments(xml: string | undefined, ext: string | undefined): Map<str
 /** số trang kèm số chương (w:pgNumType chapStyle, chapSep) */
 const chapFrom = (pn: Element | null | undefined) => { const l = pn ? atn(pn, 'chapStyle') : undefined; return l ? { l, s: ({ period: '.', colon: ':', enDash: '\u2013', emDash: '\u2014' } as Record<string, string>)[at(pn!, 'chapSep') ?? ''] ?? '-' } : undefined; };
 export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): Promise<DocxFile> {
-  await symFontsReady();
+  await Promise.all([symFontsReady(), officeFontsReady()]);
   const zip = await readZip(buf);
   const srcs = new Map<string, Promise<string>>();
   const imgSrc: Ctx['imgSrc'] = (p, mime, f) => { let u = srcs.get(p); if (!u) srcs.set(p, (u = zipBytes(f).then((x) => mediaSrc(mime, x, own)))); return u; };

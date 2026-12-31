@@ -5295,9 +5295,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const last = Math.max(maxR + 2, pbDrag ? pbDrag.at + 1 : 0), lastC = Math.max(maxC + 2, pbDrag ? pbDrag.at + 1 : 0);
     // vị trí theo kích thước hàng, cột trong mô hình (lưới vẽ đúng số đó; hàng cao hơn số đã đặt thì lấy chiều cao thật đã đo): không đo lại
     // trang mỗi lần cuộn, khung không giật
-    const real = realH.current.m;
-    const py: number[] = [hy]; for (let r = 0; r <= last; r++) py.push(py[r] + (hiddenRows.has(r) ? 0 : real.get(r) ?? rowH(r)));
-    const px: number[] = [hx]; for (let c = 0; c <= lastC; c++) px.push(px[c] + colW(c));
+    // trình duyệt giữ cỡ ô theo 1/64 điểm ảnh, phần cắt bớt dồn qua nhiều cột làm khung lệch một điểm ảnh
+    const real = realH.current.m, zk = (zoom / 100) * 64, snap = (v: number) => Math.floor(v * zk + 1e-3) / zk;
+    const py: number[] = [hy]; for (let r = 0; r <= last; r++) py.push(py[r] + (hiddenRows.has(r) ? 0 : snap(real.get(r) ?? rowH(r))));
+    const px: number[] = [hx]; for (let c = 0; c <= lastC; c++) px.push(px[c] + snap(colW(c)));
     const one = ({ rect: area, rowChunks, colChunks }: (typeof list)[number], ai: number) => {
     const L = px[area.c0], T = py[area.r0], R = px[area.c1 + 1], B = py[area.r1 + 1];
     const live = view === 'break';
@@ -5315,7 +5316,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
           const w = px[c1] - px[c0];
           return <div key={k} className="page-wm" style={{ left: px[c0], top: py[r0], width: w, height: py[r1] - py[r0], fontSize: Math.max(11, Math.min(34, w / 5)) }}><span>Trang {k + 1}</span></div>;
         })}
-        {live && <div className="pb-area" style={{ left: L - 1, top: T - 1, width: R - L + 1, height: B - T + 1 }} />}
+        {live && <div className="pb-area" style={{ left: L, top: T, width: `calc(${R - L}px + var(--pw))`, height: `calc(${B - T}px + var(--pw))` }} />}
         {rowLines.map((l) => <div key={'r' + l.at} className={'pb-line row' + (l.man ? ' man' : '') + (live ? '' : ' passive')} style={{ left: L, top: py[l.at] - 3, width: R - L }} title={live ? tipLine(l.man, true) : undefined} onMouseDown={live ? (e) => startPb(ai, e, 'row', l.at, l.idx, l.man) : undefined} />)}
         {colLines.map((l) => <div key={'c' + l.at} className={'pb-line col' + (l.man ? ' man' : '') + (live ? '' : ' passive')} style={{ left: px[l.at] - 3, top: T, height: B - T }} title={live ? tipLine(l.man, false) : undefined} onMouseDown={live ? (e) => startPb(ai, e, 'col', l.at, l.idx, l.man) : undefined} />)}
         {live && <>
@@ -5330,7 +5331,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       </Fragment>
     );
     };
-    const layer = <>{list.map(one)}</>;
+    const layer = <div className="pb-l" style={{ '--gz': zoom / 100 } as CSSProperties}>{list.map(one)}</div>;
     /* Cố định ngăn: như Excel, phần khung/đường ngắt nằm ở ngăn cố định đứng yên, phần ở ngăn cuộn chạy theo. Lớp của ngăn cuộn nằm dưới
        các ô cố định; mỗi ngăn cố định có một bản riêng, đứng yên nhờ position: sticky (trình duyệt giữ, không dời bằng mã nên không giật). */
     if (!fr.r && !fr.c) return layer;
