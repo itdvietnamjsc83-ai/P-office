@@ -42,7 +42,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const w2 = await two(() => p.locator(H + '.ribbon button', { hasText: 'Cửa sổ mới' }).first().click()); await w2.waitForSelector('.body-ed'); await text(w2, /Chữ chưa lưu trên DeX/);
   await w2.click(H + '.body-ed'); await w2.keyboard.press('Control+End'); await w2.keyboard.type(' SỬA BÊN HAI'); await text(p, /SỬA BÊN HAI/);
   await p.click(H + '.body-ed'); await p.keyboard.press('Control+Home'); await p.keyboard.type('SỬA BÊN MỘT ');
-  await w2.waitForTimeout(700); await w2.evaluate(() => window.dispatchEvent(new Event('blur'))); // Playwright giữ tiêu điểm ở mọi trang; máy thật thì cửa sổ hai mất tiêu điểm khi gõ ở cửa sổ một
+  for (let i = 0; i < 20 && !(await w2.evaluate((H) => document.querySelector(H + '.body-ed').textContent.includes('SỬA BÊN MỘT'), H)); i++) { await w2.waitForTimeout(400); await w2.evaluate(() => window.dispatchEvent(new Event('blur'))); } // Playwright giữ tiêu điểm ở mọi trang; máy thật thì cửa sổ hai mất tiêu điểm khi gõ ở cửa sổ một
   await text(w2, /SỬA BÊN MỘT/); await w2.close();
 
   step('Sheet › Xem › Cửa sổ mới: số nhập ở cửa sổ hai hiện ở cửa sổ một');
