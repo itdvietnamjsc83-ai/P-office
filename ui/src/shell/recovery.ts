@@ -97,21 +97,24 @@ export function useRecovery(o: { docId?: number; app: RecoveryEntry['app']; name
   useEffect(() => {
     if (o.docId === undefined) return;
     if (!o.dirty) { lastTick.current = null; void removeSnapshot(o.docId); return; }
-    const shot = async () => {
+    const shot = async (now0 = false) => {
       const cur = latest.current;
       if (busy.current || !cur.dirty || cur.docId === undefined || lastTick.current === cur.tick) return;
       busy.current = true;
       try {
-        await quiet();
+        if (!now0) await quiet();
         const now = latest.current, tick = now.tick; if (!now.dirty || now.docId === undefined) return; // vừa lưu trong lúc chờ
         const bytes = await now.getBytes(); await putSnapshot({ docId: now.docId, app: now.app, name: now.name, bytes }); lastTick.current = tick;
       }
       catch { /* bỏ qua lần này */ }
       finally { busy.current = false; }
     };
-    let id = setInterval(shot, recEvery());
-    const re = () => { clearInterval(id); id = setInterval(shot, recEvery()); };
+    let id = setInterval(() => void shot(), recEvery());
+    const re = () => { clearInterval(id); id = setInterval(() => void shot(), recEvery()); };
     window.addEventListener('po-rec-every', re);
-    return () => { clearInterval(id); window.removeEventListener('po-rec-every', re); };
+    // máy di động: ra màn hình chính là có thể bị hệ thống đóng, chụp ngay phần chưa lưu
+    const hide = () => { if (document.hidden && (window as unknown as { __poMobile?: boolean }).__poMobile) setTimeout(() => void shot(true), 0); };
+    document.addEventListener('visibilitychange', hide);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', hide); window.removeEventListener('po-rec-every', re); };
   }, [o.docId, o.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
 }

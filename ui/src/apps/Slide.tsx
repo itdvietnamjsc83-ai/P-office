@@ -323,6 +323,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     } catch (e) { notify(`Không đọc được tệp ${f.name}: ${(e as Error).message}`); } finally { setLoading(false); }
   };
   useEffect(() => { if (initialFile) void loadFile(initialFile); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Lưu theo lệnh của người dùng: đưa chữ đang gõ dở vào tài liệu trước rồi mới ghi (bấm Lưu, Ctrl+S, F12 khi con trỏ còn trong khung chữ) */
+  const flushRef = useRef<() => void>(() => undefined);
+  const doSaveRef = useRef<(f?: boolean) => Promise<void>>(async () => undefined);
+  const userSave = (forceDialog = false) => { if (!pane) flushRef.current(); return doSaveRef.current(forceDialog); };
   const doSave = async (forceDialog = false) => {
     if (pane) { pane.act().save(forceDialog); return; }
     try {
@@ -337,6 +341,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       notify(`Đã lưu ${ref.name}`);
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
+  doSaveRef.current = doSave;
   const doOpen = async () => { const fs = await openFiles(OPEN_TYPES); if (!fs.length) return; if (openExternal) openExternal(fs); else void loadFile(fs[0]); };
 
   useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: docSt, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
@@ -427,7 +432,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const t = setTimeout(() => { fitRef.current(); split.fitLow?.(); }, 90); return () => clearTimeout(t);
   }, [split, splitDir, splitPct]); // eslint-disable-line react-hooks/exhaustive-deps
   const splitActs = useRef<SplitActs>(null!);
-  splitActs.current = { save: (as) => void doSave(as), close: () => setSplit(null), focus: () => setZen(true), focusAt: (i) => { setCur(i); setZen(true); }, unfocus: () => setZen(false), newWindow: () => undefined, dir: (d) => splitAs(d), read: () => undefined, preview: () => undefined, print: () => undefined };
+  splitActs.current = { save: (as) => void userSave(as), close: () => setSplit(null), focus: () => setZen(true), focusAt: (i) => { setCur(i); setZen(true); }, unfocus: () => setZen(false), newWindow: () => undefined, dir: (d) => splitAs(d), read: () => undefined, preview: () => undefined, print: () => undefined };
   const toggleSplit = () => {
     if (pane) { pane.act().close(); return; }
     if (split) { setSplit(null); return; }
@@ -876,6 +881,18 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     };
     go();
   };
+  /** ghi chữ đang gõ trong khung vào tài liệu mà vẫn giữ con trỏ */
+  flushRef.current = () => {
+    const ae = document.activeElement as HTMLElement | null;
+    if (!activeRef.current || !ae?.isContentEditable || !ae.closest(`${STAGE} .slide`)) return;
+    const x = readStageSel(), sl = window.getSelection(), at = sl?.rangeCount ? [sl.anchorNode!, sl.anchorOffset, sl.focusNode!, sl.focusOffset] as const : null;
+    flushSync(() => ae.blur());
+    if (x) restoreSel(x.v.t, x.v.a, x.v.f);
+    else if (ae.isConnected) { ae.focus(); if (at && ae.contains(at[0]) && ae.contains(at[2])) try { sl!.setBaseAndExtent(...at); } catch { /* chữ vừa vẽ lại */ } }
+  };
+  // rời ứng dụng (máy di động có thể đóng ứng dụng bất cứ lúc nào): chữ đang gõ phải nằm trong tài liệu để bản phục hồi có đủ
+  useEffect(() => { const f = () => { if (document.hidden) flushRef.current(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
+  useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent<number[]>).detail.includes(docId ?? -1)) flushRef.current(); }; window.addEventListener('po-commit-typing', f); return () => window.removeEventListener('po-commit-typing', f); }, [docId]);
   const cssOfRun = (r: Rich, x: Run): Partial<CSSStyleDeclaration> => {
     const c = runCss(r, x);
     return { fontSize: `${c.fontSize}px`, color: String(c.color), fontFamily: String(c.fontFamily), fontWeight: String(c.fontWeight), fontStyle: String(c.fontStyle), textDecoration: String(c.textDecoration) };
@@ -2217,8 +2234,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         loading={loading}
         titleNote={view === 'master' ? 'Slide Master' : undefined}
         onOpen={doOpen}
-        onSave={() => void doSave(false)}
-        onSaveAs={() => void doSave(true)}
+        onSave={() => void userSave(false)}
+        onSaveAs={() => void userSave(true)}
         share={{ ext: 'pptx', bytes: async () => fprot.seal(await dprops.apply(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }))) }}
         onNew={newDoc}
         dirty={dirty}
