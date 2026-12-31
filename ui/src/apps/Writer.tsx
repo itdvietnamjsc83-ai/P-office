@@ -39,7 +39,7 @@ import { PaneShell, SplitHost, SplitShell, SplitView, keepSplitDir, savedSplitDi
 import { APPS, big, ic, sel, sm, stack, type Cmd, type Tab } from '../shell/types';
 import { symSpan } from '../shell/dingbats';
 import { Dialog, SymbolDialog, VisualSelect, askChoice, notify, soon } from '../shell/ui';
-import { allStyles, applyStyle, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef } from './writer/styles';
+import { allStyles, applyStyle, effective, isBuiltinId, stampSnTabs, stampStyleNums, styleNumStart, styleNumOf, setStyleNumLevel, blocksWithStyle, changedKeys, defFromBlock, directSeen, foldDirect, inheritChange, inspectBlock, freshName, keyCombo, kindOf, makeStyleId, parentOf, markCharStyle, refreshStyled, saveTemplateStyle, styleCss, styleMarker, styleOfEl, templateStyles, unwrapBare, type DirectSeen, type StyleDef, type StyleNum } from './writer/styles';
 import { ManageStylesDialog, NumPosFields, StyleDialog, StylesPane, type StyleDlgTab, type StyleSaveOpts } from './writer/style-dialog';
 import { SpellDialog } from '../shell/SpellDialog';
 import { useSpellAsType } from '../shell/spellpref';
@@ -75,7 +75,7 @@ import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss,
 import { specOf, warmCharts } from '../shell/chart-clip';
 import { ChartDialog, chartHtml, chartSvg, decodeSpec, encodeSpec, type ChartSpec } from './writer/chart';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
+import { DOM_WATCH, ownMarginTop, HEAD_QUERY, fmtNumber, headLevelOf, headText, FontDialog, HEAD_NUMS, NUM_LIB, NumFormatDialog, NumberPreview, numLabel, ParaDialog, SetValueDialog, TabsDialog, type DecoSet, readFontSpec, defaultFontSpec, readPara, fontCss, headNumCss, headNumbers, HeadNumDialog, setHang, BulletDialog, BULLETS, readBullets, setListBullets, setUlBullet, markListEdit, numCss, stripManualNumbers, TocDialog, readTocCfg, stampHeadNums, unwrapListsInP, renumberLists, restartNumbering, continueNumberingAt, enterOutOfOl, liGeo, setLiGeo, setTocPage, tocHtml, tocKey, DEFAULT_TOC, extendSpec, splitOlAt, type HeadLevel, type TocCfg, type HeadNumSpec, type NumFmt, type ParaSpec, type TabStop } from './writer/textfmt';
 import { placeShapes, rerender as rerenderShape, shapeHtml, type Anc as ShapeAnc, type SGeo, type WLine, type WS } from './writer/wshape';
 import { addText as addShapeText, fillColorOf, fillToGrad, gradPresets, hitsText, isLineShape, removeText as removeShapeText, setFillColor, setGrad, setHAlign as setShapeHAlign, setTextColor as setShapeTextColor, setTransparency, setVAlign as setShapeVAlign, shapeTitle, transparency, txOf as shpTx } from './writer/shape-ops';
 import { FillEffectsDialog } from './sheet/gradient-dialog';
@@ -143,6 +143,8 @@ import { AddressBlockDialog, FindRecipientDialog, GreetingDialog, InsertFieldDia
 import { tocIcon as tocMenuIcon, alignToIcon, wrapIcon, breakIcon, colsIcon, fontPairIcon, gutterIcon, marginsIcon, multiPageIcon, paperIcon, vAlignIcon, headIcon, hfIcon, hyphenIcon, lineNumIcon, lucideMenuIcon, orientIcon, pageNumIcon, paraSetIcon, pnPosIcon, reviewerIcon, ulIcon } from '../shell/menu-icons';
 import { offline } from './writer/offline';
 import { clearNumMark, syncNumMark } from './writer/num-mark';
+import { isolate, markAt, markBox, markOf, sameLevel, setLiKind, setLiSuff, setMarkFmt, type Mark } from './writer/mark';
+import { markMenu, type MarkKindChange, type MarkScope } from './writer/mark-menu';
 import { SEL_EACH, selLayer } from './writer/sel-band';
 import { gridLayer } from './writer/grid-lines';
 import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
@@ -1038,7 +1040,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const [selPane, setSelPane] = useState(false);
   const [objDlg, setObjDlg] = useState<HTMLElement | null>(null);
   const [alignRel, setAlignRel] = useState<AlignRel>('margin');
-  const [ctx, setCtx] = useState<null | { x: number; y: number; items: MenuItem[] }>(null);
+  const [ctx, setCtx] = useState<null | { x: number; y: number; items: MenuItem[]; n?: number }>(null);
   const savedRange = useRef<Range | null>(null);
   /* Chọn nhiều vùng như Word: giữ Ctrl (⌘ trên macOS) rồi bôi đen thêm – các vùng trước giữ ở đây, tô màu chọn,
      lệnh định dạng áp cho mọi vùng (trình duyệt chỉ cho một vùng chọn thật) */
@@ -1589,6 +1591,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (rg && !mpFlat.current && ed.children.length > BND_ALL) bndLate.current = window.setTimeout(() => drawBoundsRef.current(), 90);
     else drawBoundsRef.current();
     selLay.current?.ask(); gridLay.current?.ask(); // vùng bôi đen, đường lưới theo vị trí dòng mới
+    if (mkSel.current) drawMarksRef.current();
     if (tocHov.current || flow.querySelector(':scope > .toc-fr') || ed.querySelector('.toc[data-tedit]')) drawTocRef.current();
     if (mirRef.current) requestAnimationFrame(() => buildMirRef.current()); // lưới bản sao (WebKit) theo nội dung mới
     const typingAt = isComposing() ? window.getSelection()?.focusNode ?? null : null;
@@ -1710,6 +1713,37 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return () => { ro.disconnect(); document.removeEventListener('visibilitychange', onVis); };
   }, []);
   const drawBoundsRef = useRef(drawBounds); drawBoundsRef.current = drawBounds;
+  /* Số, ký tự đầu dòng đang được bấm: số ấy tô xám đậm, các số cùng cấp tô xám nhạt như Word – lớp phủ ngoài .ed, không ghi vào tài liệu */
+  const mkSel = useRef<Mark | null>(null);
+  const mkScope = useRef<MarkScope>('all');
+  const markLvl = (el: HTMLElement) => { const i = styleNumOf(el, allStRef.current); return i ? { lvl: i.lvl, bullet: i.levels[i.lvl].fmt === 'bullet' } : null; };
+  const markFrom = (el: HTMLElement | null) => markOf(el, markLvl);
+  const drawMarks = () => {
+    const host = flowRef.current, ed = bodyRef.current, m = mkSel.current; if (!host || !ed) return;
+    const old = host.querySelector<HTMLElement>(':scope > .mk-hl');
+    const own = m && m.el.isConnected ? editorOf(m.el) as HTMLElement | null : null;
+    if (!m || !own) { mkSel.current = null; old?.remove(); return; }
+    const hr = host.getBoundingClientRect(), z = hr.width / (host.offsetWidth || 1) || 1, sr = host.closest('.writer-scroll')?.getBoundingClientRect();
+    const a = (sr?.top ?? 0) - (sr?.height ?? 900) * 0.5, b = (sr?.bottom ?? 900) + (sr?.height ?? 900) * 0.5, html: string[] = [];
+    for (const e of mkScope.current === 'one' ? [m.el] : sameLevel(own, m, markFrom)) {
+      const r = e.getBoundingClientRect(); if (r.bottom < a || r.top > b) continue; // tài liệu dài: chỉ tô quanh vùng đang xem
+      const q = markBox(e); if (!q) continue;
+      html.push(`<i${e === m.el ? ' class="me"' : ''} style="left:${((q.x - hr.left) / z - 2).toFixed(1)}px;top:${((q.y - hr.top) / z).toFixed(1)}px;width:${(q.w / z + 4).toFixed(1)}px;height:${(q.h / z).toFixed(1)}px"></i>`);
+    }
+    const ov = old ?? document.createElement('div'); if (!old) { ov.className = 'mk-hl'; ov.setAttribute('aria-hidden', 'true'); host.appendChild(ov); }
+    ov.innerHTML = html.join('');
+  };
+  const drawMarksRef = useRef(drawMarks); drawMarksRef.current = drawMarks;
+  const pickMark = (m: Mark | null) => { if (!m && !mkSel.current) return; mkSel.current = m; mkScope.current = 'all'; drawMarksRef.current(); };
+  const pickMarkRef = useRef(pickMark); pickMarkRef.current = pickMark;
+  useEffect(() => {
+    let raf = 0;
+    const sc = (e: Event) => { if (mkSel.current && !raf && e.target instanceof Element && e.target.contains(flowRef.current)) raf = requestAnimationFrame(() => { raf = 0; drawMarksRef.current(); }); };
+    const key = (e: KeyboardEvent) => { if (mkSel.current && !/^(Tab|Shift|Control|Alt|Meta|AltGraph|CapsLock|Escape)$/.test(e.key) && !e.ctrlKey && !e.metaKey) pickMarkRef.current(null); };
+    const out = (e: Event) => { if (mkSel.current && e.target instanceof Element && !e.target.closest('.body-ed, .pop-menu, .ribbon, .t-bar, .modal, .dlg, .color-dlg-host, [role="dialog"]')) pickMarkRef.current(null); };
+    document.addEventListener('scroll', sc, true); document.addEventListener('keydown', key, true); document.addEventListener('mousedown', out, true);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('scroll', sc, true); document.removeEventListener('keydown', key, true); document.removeEventListener('mousedown', out, true); };
+  }, []);
   /** Khung mục lục (đang trỏ vào, hoặc đang ở chế độ sửa mục lục): mỗi trang một khung bao đúng phần mục lục nằm trên trang đó, theo lề của
       trang – khung CSS quanh cả khối thì lề phản chiếu (trang chẵn đổi lề) làm khung cắt vào chữ (góp ý 27/12). Lớp phủ ngoài .ed. */
   const tocHov = useRef<HTMLElement | null>(null);
@@ -5134,6 +5168,87 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     setRecentBu((r) => [sym, ...r.filter((x) => x !== sym)].slice(0, 6));
     afterChange(); refresh();
   };
+  /* ---------- lệnh trên chính số, ký tự đầu dòng (chuột phải tại chỗ) ---------- */
+  const mkAct = useRef<Mark | null>(null); // số đang chờ hộp thoại (kiểu số, ký tự, số bắt đầu) trả lời
+  const markSame = (m: Mark, scope = mkScope.current) => (scope === 'one' ? [m.el] : sameLevel(editorOf(m.el) as HTMLElement, m, markFrom));
+  const mkCaret = (el: HTMLElement) => { const r = document.createRange(); r.selectNodeContents(el); const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(); if (t) r.setStart(t, 0); r.collapse(true); (editorOf(el) as HTMLElement | null)?.focus({ preventScroll: true }); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); savedRange.current = r.cloneRange(); };
+  /** sau lệnh: khối có thể đã đổi thẻ (đoạn ↔ mục) → tìm lại số tại con trỏ để giữ vùng tô */
+  const markAgain = (el: HTMLElement) => { const n = window.getSelection()?.anchorNode, x = el.isConnected ? el : ((n?.nodeType === 1 ? n : n?.parentElement) as HTMLElement | null)?.closest<HTMLElement>('li, p, h1, h2, h3, [data-ps]') ?? null; mkSel.current = markFrom(x); drawMarksRef.current(); };
+  const markDone = (el: HTMLElement, lay = true) => { if (lay) relayoutRef.current(); refresh(); afterChange(); markAgain(el); };
+  const editNumStyle = (el: HTMLElement, f: (n: StyleNum, k: number) => StyleNum) => {
+    const i = styleNumOf(el, allStRef.current), d = allStRef.current.find((x) => x.id === el.dataset.ps); if (!i || !d) return;
+    saveStyle({ ...d, para: { ...d.para, num: f({ ...i.n, lv: i.n.lv ? i.n.lv.map((x) => (x ? { ...x } : x)) : undefined }, i.lvl) } }, false);
+  };
+  const editHead = (level: number, f: (l: HeadLevel) => HeadLevel) => { if (!headNum) return; const s = extendSpec(headNum); setHeadNum({ id: 'custom', name: 'Tùy chỉnh', lv: s.lv.map((l, i) => (i === level - 1 ? f({ ...l }) : l)) }); };
+  const markLevel = (m: Mark, to: number) => {
+    const d = to - m.level; if (!d) return; let el = m.el;
+    if (m.kind === 'li') {
+      const sel = selBlocks().filter((b) => b.tagName === 'LI'), lis = sel.length > 1 && sel.includes(el) ? sel : [el];
+      for (let k = 0; k < Math.abs(d); k++) { if (d > 0) indentLis(lis); else if (!outdentLis(lis)) break; }
+    } else if (m.kind === 'sn') setStyleNumLevel(el, allStRef.current, to - 1);
+    else { const n = Array.from(bodyRef.current?.querySelectorAll(HEAD_QUERY) ?? []).indexOf(el); mkCaret(el); applyStyleId('Heading' + to); el = bodyRef.current?.querySelectorAll<HTMLElement>(HEAD_QUERY)[n] ?? el; }
+    markDone(el);
+  };
+  const markKind = (m: Mark, k: MarkKindChange) => {
+    const up = (t: string, l: number) => ('multi' in k ? Array.from({ length: l }, (_, i) => `%${i + 1}`).join('.') + '.' : t);
+    if (m.kind === 'li') {
+      const lis = markSame(m); if (mkScope.current === 'one' && !('multi' in k)) isolate(m.el);
+      if ('f' in k && !allNumFmts.some((x) => x.id === k.f.id)) setNumFmts((x) => [...x, k.f]);
+      setLiKind(lis, k); markDone(m.el); return;
+    }
+    const sym = 'sym' in k ? k.sym : '', nf = 'f' in k ? k.f : null, text = (l: number) => (sym ? '' : up(nf ? `${nf.before.replace(/%/g, '')}%${l}${nf.after.replace(/%/g, '')}` : '', l));
+    if (m.kind === 'hn') { editHead(m.level, (l) => ({ ...l, fmt: nf?.style ?? 'decimal', text: sym || text(m.level) })); markDone(m.el); return; }
+    editNumStyle(m.el, (n, lv) => {
+      const base = n.lvl ?? 0;
+      if (lv === base) return sym ? { ...n, kind: 'bullet', sym, text: undefined } : { ...n, kind: 'number', sym: undefined, fmt: nf?.style ?? 'decimal', before: undefined, after: undefined, text: text(lv + 1) };
+      const all = Array.from({ length: 9 }, (_, i) => n.lv?.[i] ?? null) as NonNullable<StyleNum['lv']>;
+      all[lv] = { ...(all[lv] ?? { start: 1 }), ...(sym ? { fmt: 'bullet', sym } : { fmt: nf?.style ?? 'decimal', sym: undefined, text: text(lv + 1) }) }; return { ...n, lv: all };
+    });
+    markDone(m.el);
+  };
+  const openMark = (m: Mark, x: number, y: number) => {
+    const n = (ctx?.n ?? 0) + 1; setCtx({ x, y, n, items: markItems(m, x, y, n) });
+  };
+  const markItems = (m: Mark, x: number, y: number, n: number): MenuItem[] => {
+    const own = editorOf(m.el) as HTMLElement, one = mkScope.current === 'one', same = sameLevel(own, m, markFrom), top = m.kind === 'li' && !m.el.parentElement?.parentElement?.closest('ul, ol'), first = m.kind === 'li' && !m.el.previousElementSibling;
+    const again = () => { const q = mkSel.current; if (q) setCtx({ x, y, n, items: markItems(q, x, y, n) }); };
+    const st = m.kind === 'sn' ? styleNumOf(m.el, allStRef.current) : null, sdef = st ? allSt.find((s) => s.id === m.el.dataset.ps) : undefined;
+    const styleDlgNum = () => { if (sdef && st) setStyleDlg({ init: sdef, isNew: false, tab: 'num', lvl: st.lvl }); };
+    return markMenu(m, {
+      scope: mkScope.current, count: same.length, maxLevel: m.kind === 'sn' && !st ? m.level : 9,
+      setScope: (s) => { mkScope.current = s; drawMarksRef.current(); again(); },
+      level: (to) => markLevel(m, to), kind: (k) => markKind(m, k), canKind: m.kind === 'li' || (!one && (m.kind === 'hn' ? !!headNum : !!st)),
+      fmt: (f) => { markSame(m).forEach((e) => setMarkFmt(e, f)); markDone(m.el); again(); },
+      canSuff: m.kind === 'li' || (!one && (m.kind === 'hn' ? !!headNum : !!st && (st.n.lvl ?? 0) === st.lvl)),
+      suffNow: m.kind === 'hn' ? (() => { const l = headNum && extendSpec(headNum).lv[m.level - 1]; return l ? (l.tab || l.gap !== undefined ? 'tab' : l.suff ?? 'space') : undefined; })() : st ? st.n.suff ?? 'tab' : undefined,
+      suff: (s) => {
+        if (m.kind === 'li') { const l = markSame(m); l.forEach((e) => setLiSuff(e, s)); new Set(l.map((e) => e.parentElement!)).forEach(markListEdit); }
+        else if (m.kind === 'hn') editHead(m.level, (l) => { const o = { ...l }; delete o.tab; delete o.gap; delete o.suff; return s === 'tab' ? { ...o, gap: l.gap ?? Math.max(0.75, Math.ceil(((markBox(m.el)?.w ?? 20) / (zoomRef.current / 100) / 37.795) * 4 + 0.5) / 4) } : s === 'nothing' ? { ...o, suff: 'nothing' as const } : o; });
+        else editNumStyle(m.el, (k) => ({ ...k, suff: s === 'tab' ? undefined : s }));
+        markDone(m.el);
+      },
+      restart: m.bullet || m.kind === 'hn' || (m.kind === 'sn' && !st) ? undefined : () => { if (m.kind === 'sn') snRenum(m.el, styleNumStart(m.el, allStRef.current)); else restartNumbering(m.el); markDone(m.el); },
+      go: m.bullet || m.kind === 'hn' || (m.kind === 'li' ? !(top && first) : m.el.dataset.nstart === undefined) ? undefined : () => { if (m.kind === 'sn') snRenum(m.el, null); else continueNumberingAt(m.el); markDone(m.el); },
+      setValue: m.bullet || (m.kind === 'sn' && !st) ? undefined : () => { mkAct.current = m; setNumDlg('value'); },
+      custom: (w) => { if (m.kind === 'hn') { setHeadDlg(true); return; } if (m.kind === 'sn') { styleDlgNum(); return; } mkAct.current = m; if (w === 'num') setNumDlg('new'); else if (w === 'bullet') setBuDlg(true); else markImage(m); },
+      pos: m.kind === 'hn' ? () => setHeadDlg(true) : numPosTarget() ? openNumPos : undefined,
+      drop: (sc) => {
+        const l = markSame(m, sc);
+        if (m.kind === 'li') { dropList(l); mkSel.current = null; drawMarksRef.current(); refresh(); afterChange(); return; }
+        if (m.kind === 'hn' && sc === 'all') editHead(m.level, (h) => ({ ...h, text: '' })); else l.forEach((e) => { e.dataset.nonum = '1'; });
+        markDone(m.el);
+      },
+    });
+  };
+  const markImage = (m: Mark) => { void m; };
+  /** hộp thoại Kiểu số mới, Đặt số bắt đầu, Ký tự khác mở từ menu của một số: áp cho đúng số đó (và các số cùng cấp) */
+  const markValue = (m: Mark, mode: 'new' | 'continue', v: number) => {
+    if (m.kind === 'sn') snRenum(m.el, mode === 'new' ? v : null);
+    else if (m.kind === 'hn') editHead(m.level, (l) => ({ ...l, start: mode === 'new' ? v : 1 }));
+    else if (mode === 'continue') continueNumberingAt(m.el);
+    else { const ol = splitOlAt(m.el); delete ol.dataset.cont; ol.style.setProperty('--start', String(v - 1)); ol.setAttribute('start', String(v)); if (ol.dataset.num) markListEdit(ol); }
+    markDone(m.el);
+  };
   const bulletMenu = (): MenuItem[] => [
     ...(recentBu.length ? [{ header: true, label: 'Dấu dùng gần đây' }, ...recentBu.map((b) => ({ label: b, preview: <span className="bu-prev">{b}</span>, onClick: () => applyBullet(b) }))] : []),
     { header: true, label: 'Thư viện dấu đầu dòng' },
@@ -5191,7 +5306,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY));
     const lv = headLevelOf;
     // số của kiểu danh sách Word (data-sn) – đúng số đang hiện trên trang; đoạn chỉ đặt riêng cấp dàn ý (data-olp) không mang số đề mục
-    const numbered = hs.filter((h) => h.dataset.olp === undefined);
+    const numbered = hs.filter((h) => h.dataset.olp === undefined && h.dataset.nonum === undefined);
     const numOf = new Map(headNumbers(numbered.map(lv), headNum).map((n, i) => [numbered[i], n] as const));
     const nums = hs.map((h) => h.dataset.sn || numOf.get(h) || '');
     // số trang theo section, tính từ vị trí dấu ngắt hiện tại (không chờ lần vẽ sau)
@@ -5919,6 +6034,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         ...(protect === 'comments' ? [{ label: 'Nhận xét mới', onClick: addComment }] : []),
       ] });
       return;
+    }
+    // trúng số, ký tự đầu dòng: menu của chính số đó, tô đậm nó và các số cùng cấp
+    if (!onTableEdge && !ppMode) {
+      const m = markAt(t0, e.clientX, e.clientY, markFrom, currentFormFactor() === 'desktop' ? 2 : 8);
+      if (m && editorOf(m.el)) {
+        const s = window.getSelection(); if (!s?.rangeCount || s.isCollapsed || !s.getRangeAt(0).intersectsNode(m.el)) mkCaret(m.el); else savedRange.current = s.getRangeAt(0).cloneRange();
+        pickMark(m); openMark(m, e.clientX, e.clientY); return;
+      }
+      pickMark(null);
     }
     const items: MenuItem[] = [];
     const snEl = t.closest<HTMLElement>('[data-ps]:not(li)');
@@ -7310,7 +7434,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const lv = headLevelOf(h), out = [h];
     for (let n = h.nextElementSibling as HTMLElement | null; n; n = n.nextElementSibling as HTMLElement | null) {
       if (n.matches(HEAD_QUERY) && headLevelOf(n) <= lv) break;
-      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|pg-und|bnd-ovl|toc-fr)\b/.test(n.className || '')) out.push(n);
+      if (!/\b(pg-gap|obj-layer|ln-layer|pg-ovl|pg-und|bnd-ovl|toc-fr|mk-hl)\b/.test(n.className || '')) out.push(n);
     }
     return out;
   };
@@ -7802,6 +7926,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
             if (t.closest('.toc[data-tedit]')) { if (e.button === 0) e.preventDefault(); return; }
             if (!e.shiftKey && !e.defaultPrevented && !t.closest('.tt-layer') && !(e.button === 2 && t.closest('td.tsel, th.tsel'))) clearCellSel(); // chuột phải trên ô đã chọn: giữ vùng chọn cho menu
             if (t.closest('.obj-layer')) return;
+            // bấm vào số, ký tự đầu dòng: tô đậm số đó và các số cùng cấp, con trỏ về đầu mục (Tab, Shift+Tab đổi cấp được ngay)
+            if (e.button === 0 && !e.shiftKey && !ppMode && !locked) { const m = view === 'read' ? null : markAt(t, e.clientX, e.clientY, markFrom, currentFormFactor() === 'desktop' ? 2 : 6); if (m && editorOf(m.el)) { e.preventDefault(); mkCaret(m.el); pickMark(m); return; } pickMark(null); }
             const eqEl = t.closest('.eq') as HTMLElement | null;
             if (eqEl && !ppMode && (bodyRef.current?.contains(eqEl) || coverRef.current?.contains(eqEl))) {
               if (e.button === 0) { e.preventDefault(); openEq(eqEl); }
@@ -7856,7 +7982,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {fprot.dialogs}
       {shpGrad && <FillEffectsDialog kinds={['h', 'v', 'up', 'down', 'center']} init={fillToGrad(wsOf(shpGrad[0])?.fill)} base={fillColorOf(wsOf(shpGrad[0]) ?? { k: 'sp', w: 0, h: 0 }) || '#4472C4'} theme={pal.c} onClose={() => setShpGrad(null)}
         onOk={(g) => { const els = shpGrad; setShpGrad(null); editShapes((ws) => { if (!isLineShape(ws)) setGrad(ws, g); }, els); }} />}
-      {ctx && <PopupMenu x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
+      {ctx && <PopupMenu key={ctx.n ?? 0} x={ctx.x} y={ctx.y} items={ctx.items} onClose={() => setCtx(null)} />}
       <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => {
         const f = e.target.files?.[0];
         if (!f) return;
@@ -7916,8 +8042,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       {dialog === 'pspace' && <SpacingDialog init={{ before: paraDef ? paraDef.before : sp.before, after: paraDef ? paraDef.after : sp.after, ls: docLh }} onClose={() => setDialog(null)} onApply={(v) => { setDialog(null); oneChange(() => applySpacing(v, 'custom')); }} />}
       {altDlg && <AltDialog el={altDlg} onClose={() => setAltDlg(null)} onApply={(v, deco) => { setAlt(altDlg, v, deco); setAltDlg(null); afterChange(); }} />}
       {dialog === 'words' && <WordsDialog roots={[coverRef.current, bodyRef.current]} notes={footnotes} pages={pagesN + (hasCover ? 1 : 0)} range={savedRange.current} onClose={() => setDialog(null)} />}
-      {buDlg && <BulletDialog init={(() => { const u = curUls()[0]; return u ? readBullets(u) : null; })()} onClose={() => setBuDlg(false)}
-        onApply={(o) => { setBuDlg(false); restore(); let uls = curUls(); if (!uls.length) { if (!relistSel('ul')) document.execCommand('insertUnorderedList'); uls = curUls(); }
+      {buDlg && <BulletDialog init={(() => { const u = curUls()[0]; return u ? readBullets(u) : null; })()} onClose={() => { mkAct.current = null; setBuDlg(false); }}
+        onApply={(o) => { setBuDlg(false); const mk = mkAct.current; mkAct.current = null; if (mk && o.scope === 'level') { markKind(mk, { sym: o.lv[0] }); if (o.color) { markSame(mk).forEach((e) => setMarkFmt(e, { c: o.color })); markDone(mk.el); } return; } restore(); let uls = curUls(); if (!uls.length) { if (!relistSel('ul')) document.execCommand('insertUnorderedList'); uls = curUls(); }
           uls.forEach((u) => { if (o.scope === 'level') setUlBullet(u, o.lv[0], o.color); else setListBullets(u, o.lv, o.color); });
           setLastBu(o.lv[0]); setRecentBu((r) => [o.lv[0], ...r.filter((x) => x !== o.lv[0])].slice(0, 6)); afterChange(); refresh(); }} />}
       {headDlg && <HeadNumDialog init={headNum} onClose={() => setHeadDlg(false)} onApply={(sp) => { setHeadDlg(false); toggleHeadNum(sp); }} />}
@@ -7956,8 +8082,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         setTocDlg(null);
         setTimeout(() => relayoutRef.current(), 0);
       }} />}
-      {numDlg === 'new' && <NumFormatDialog onClose={() => setNumDlg(null)} onApply={(f) => { setNumDlg(null); setNumFmts((x) => [...x, f]); applyNum(f); }} />}
-      {numDlg === 'value' && <SetValueDialog onClose={() => setNumDlg(null)} onApply={(mode, v) => { setNumDlg(null); setNumValue(mode, v); }} />}
+      {numDlg === 'new' && <NumFormatDialog onClose={() => { mkAct.current = null; setNumDlg(null); }} onApply={(f) => { setNumDlg(null); setNumFmts((x) => [...x, f]); const m = mkAct.current; mkAct.current = null; if (m) markKind(m, { f }); else applyNum(f); }} />}
+      {numDlg === 'value' && <SetValueDialog onClose={() => { mkAct.current = null; setNumDlg(null); }} onApply={(mode, v) => { setNumDlg(null); const m = mkAct.current; mkAct.current = null; if (m) markValue(m, mode, v); else setNumValue(mode, v); }} />}
     </>
   );
 }

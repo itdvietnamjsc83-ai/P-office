@@ -272,7 +272,16 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .toc-fr { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .toc-fr > i { position: absolute; box-sizing: border-box; border: 1px dashed #94a3b8; }
 .toc-fr.edit > i { border: 1.5px dashed var(--accent, #3C81B5); }
-:is(.pp-clone, .po-print, .pp-mode, .mp-mirror) .toc-fr { display: none; }
+:is(.pp-clone, .po-print, .pp-mode, .mp-mirror) :is(.toc-fr, .mk-hl) { display: none; }
+/* số, ký tự đầu dòng đang bấm: xám đậm; các số cùng cấp: xám nhạt (Writer drawMarks) */
+.mk-hl { position: absolute; inset: 0; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
+.mk-hl > i { position: absolute; background: #dcdcdc; }
+.mk-hl > i.me { background: #a6a6a6; }
+.pm-bar { display: flex; gap: 2px; padding: 3px 8px; }
+.pm-bar > button { min-width: 32px; height: 28px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--fg, #000); font-size: 14px; cursor: pointer; }
+.pm-bar > button:hover { background: var(--hover); border-color: var(--line); }
+.pm-bar > button.on { background: var(--hover); border-color: var(--acc); }
+@media (pointer: coarse) { .pm-bar > button { min-width: 44px; height: 40px; } }
 .toc-h { font-weight: 700; font-size: 14pt; margin-bottom: 8px; }
 .toc-row { display: flex; align-items: baseline; }
 :where(.toc-row) { text-indent: 0; }
@@ -1492,6 +1501,9 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .ed ul, .ed ol { margin-top: var(--pb, 0); margin-bottom: var(--pa, 6pt); padding-left: 48px; }
 .ed li > :is(ul, ol), .ed :is(ul, ol) > :is(ul, ol) { margin-top: 0; margin-bottom: 0; }
 .ed :is(ul, ol)[data-num] { margin-top: 0; }
+/* hai danh sách sát nhau (một mục đổi riêng ký tự, đánh số lại từ đầu): không hở thêm, như các mục List Paragraph của Word */
+.ed :is(ul, ol):not([data-num]) + :is(ul, ol):not([data-num]) { margin-top: calc(-1 * var(--pa, 6pt)); }
+.ed li > :is(ul, ol) + :is(ul, ol), .ed :is(ul, ol) > :is(ul, ol) + :is(ul, ol) { margin-top: 0 !important; }
 .ed ul:not([data-bu], [data-num], .bu-lv, :is(ul, ol) ul) > li, .ed ul[data-bu="•"]:not([data-num], [data-buf]) > li { padding-top: 0.0675em; } .ed ul:not([data-bu], [data-num], .bu-lv, :is(ul, ol) ul) > li::before, .ed ul[data-bu="•"]:not([data-num], [data-buf]) > li::before { margin-top: 0.0675em; }
 /* danh sách chưa chọn mẫu số, mẫu dấu: mỗi cấp một kiểu, đúng như định nghĩa ghi vào tệp */
 .ed :is(ul:not([data-bu], .bu-lv, .bu-lv ul), ol:not([data-nf], .ml-dec, .ml-dec ol)):not([data-num]) { list-style: none; }
@@ -3053,7 +3065,7 @@ html[data-ff='phone'] .lic-bar .btn, html[data-ff='tablet'] .lic-bar .btn { min-
 /* ảnh thu nhỏ ở ngăn Dẫn hướng › Trang: chỉ nội dung trang như khi in, không khung đầu/chân trang, dấu định dạng */
 .np-clone { zoom: var(--hz, 1) !important; }
 .np-clone .hf { outline: none !important; }
-.np-clone .bounds, .np-clone .hf-tag, .np-clone .cmt-icons, .np-clone .toc-fr { display: none !important; }
+.np-clone .bounds, .np-clone .hf-tag, .np-clone .cmt-icons, .np-clone .toc-fr, .np-clone .mk-hl { display: none !important; }
 
 /* Tách ô: hình xem trước số cột, số hàng */
 .split-prev { display: grid; height: 72px; margin: 10px 0; border: solid #000; border-width: 1px 0 0 1px; background: #fff; }

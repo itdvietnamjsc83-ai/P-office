@@ -268,6 +268,8 @@ export function liGeo(li: HTMLElement) {
   const bs = getComputedStyle(li, '::before');
   const numW = bs.content && bs.content !== 'none' && bs.content !== 'normal' ? parseFloat(bs.width) || 0 : parseFloat(getComputedStyle(li).fontSize) * 0.8;
   const text = off + pad + ml;
+  // mục đọc từ tệp Word (data-wi): số nằm trong dòng đầu, chỗ đặt số do thụt dòng đầu
+  if (li.dataset.wi) return { pad, off, text, numW, num: Math.max(0, text + (parseFloat(getComputedStyle(li).textIndent) || 0)) };
   const nh = parseFloat(li.style.getPropertyValue('--nh'));
   return { pad, off, text, numW, num: Math.max(0, text - (isFinite(nh) ? nh : 6 + numW)) };
 }
@@ -278,6 +280,7 @@ export function setLiGeo(li: HTMLElement, numPx: number, textPx: number) {
   li.style.setProperty('--nh', +Math.max(0, textPx - numPx).toFixed(2) + 'px');
   // vị trí thật để lưu DOCX (w:ind của đoạn danh sách, twip)
   li.dataset.lt = String(Math.round(textPx * 15)); li.dataset.lh = String(Math.round(Math.max(0, textPx - numPx) * 15));
+  if (li.dataset.wi) { li.style.textIndent = +(numPx - textPx).toFixed(2) + 'px'; li.style.removeProperty('--nh'); li.style.setProperty('--wt', +Math.max(0, textPx - numPx).toFixed(2) + 'px'); return; }
   li.style.textIndent = '';
 }
 /** keys: những mục người dùng vừa đổi trong hộp Đoạn văn. Chỉ các mục đó được đặt lên đoạn, mục khác của từng đoạn giữ nguyên (chọn cả bảng có ô
@@ -452,6 +455,7 @@ export const NUM_LIB: NumFmt[] = [
   { id: 'n8', style: 'decimal-leading-zero', before: '', after: '.', bold: false, color: '', align: 'left' },
   { id: 'n9', style: 'decimal', before: 'Điều ', after: '.', bold: true, color: '', align: 'left' },
   { id: 'n10', style: 'decimal', before: 'Câu ', after: ':', bold: true, color: '', align: 'left' },
+  { id: 'n11', style: 'decimal', before: '(', after: ')', bold: false, color: '', align: 'left' },
 ];
 export const NUM_STYLES: [string, string][] = [['decimal', '1, 2, 3'], ['decimal-leading-zero', '01, 02, 03'], ['upper-roman', 'I, II, III'], ['lower-roman', 'i, ii, iii'], ['upper-alpha', 'A, B, C'], ['lower-alpha', 'a, b, c']];
 const sample = (style: string, n: number) => {
@@ -507,7 +511,7 @@ export function SetValueDialog(p: { onClose: () => void; onApply: (mode: 'new' |
 /** at: từ lề trái đến số (cm); gap: từ số đến chữ đề mục (cm, như "Text indent" của Word; không đặt = một khoảng trắng) */
 /** at: từ lề đến số (cm); gap: từ số đến chữ (thụt treo, cm); tab: sau số là dấu tab tới điểm dừng kế tiếp (không thụt treo) */
 /** sz: cỡ chữ riêng của số (pt, w:sz ở cấp đánh số của Word) */
-export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number; tab?: boolean; sz?: number };
+export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number; tab?: boolean; sz?: number; suff?: 'nothing' };
 export type HeadNumSpec = { id: string; name: string; lv: HeadLevel[] };
 const HL = (fmt: string, text: string, start = 1): HeadLevel => ({ fmt, text, start });
 export const HEAD_NUMS: HeadNumSpec[] = [
@@ -568,7 +572,7 @@ export function headNumCss(spec0: HeadNumSpec | null) {
     // số có cỡ chữ riêng: hộp số không tham gia chiều cao dòng (line-height 0) – phần Word nới dòng do số lớn hơn chữ nằm ở quy tắc `grow`
     const sz = spec.lv[L - 1].sz, fz = sz ? `;font-size:${sz}pt;line-height:0` : '', box = fz;
     if (spec.lv[L - 1].tab) return `content:attr(data-hn);display:inline-block;min-width:var(--hnt, 0px);margin-right:0;text-indent:0;white-space:pre${box}`;
-    return g === undefined ? `content:attr(data-hn) "\\00a0"${fz}` : `content:attr(data-hn);display:inline-block;min-width:var(--hnt, ${g}cm);box-sizing:border-box;padding-right:var(--hnp, .2em);margin-right:0;text-indent:0${box}`;
+    return g === undefined ? `content:attr(data-hn)${spec.lv[L - 1].suff === 'nothing' ? '' : ' "\\00a0"'}${fz}` : `content:attr(data-hn);display:inline-block;min-width:var(--hnt, ${g}cm);box-sizing:border-box;padding-right:var(--hnp, .2em);margin-right:0;text-indent:0${box}`;
   };
   // Số lớn hơn chữ đề mục: Word nới dòng lên phía TRÊN, phần dưới đường gốc vẫn theo chữ (BC KTKT đo trên PDF Word: số cỡ 14 trong đề mục
   // cỡ 13 → dòng cao thêm 0,95 pt, khoảng tới đoạn sau không đổi). 0,95 là số đo ở giãn dòng 1,15; chưa có mẫu ở giãn dòng khác
@@ -576,7 +580,7 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   void resets; void content;
   // số đề mục do stampHeadNums tính sẵn (data-hn) – bộ đếm CSS sai khi đề mục cấp dưới nằm sau đề mục cấp trên mới
   // (Chromium giữ phạm vi bộ đếm của anh em trước: II.2 thay vì II.1), và ngăn Dẫn hướng/mục lục dùng cùng một số
-  return levels.map((L) => `${headSel(L, S)}[data-hn]::before{${before(L)}}`).join('')
+  return levels.map((L) => `${headSel(L, S)}[data-hn]:not([data-hn=""])::before{${before(L)}}`).join('')
     + levels.map(pos).join('') + levels.map(grow).join('');
 }
 /** Trình duyệt bật danh sách trong đoạn có định dạng riêng tạo ra <p><ol>…</ol></p> (không hợp lệ): hộp Đoạn văn, thước, Thụt lề
@@ -612,7 +616,7 @@ export function unwrapListsInP(root: HTMLElement) {
 /** Ghi số đề mục (theo mẫu đang bật) vào data-hn của từng đề mục – CSS hiện số từ đây; tắt đánh số thì gỡ. */
 export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   // đoạn kiểu thường chỉ đặt riêng cấp dàn ý (data-olp) không phải đề mục của kiểu Heading → không mang số đề mục (Word đánh số theo kiểu)
-  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => { if (h.dataset.olp === undefined) return true; if (h.dataset.hn !== undefined) delete h.dataset.hn; return false; });
+  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => { if (h.dataset.olp === undefined && h.dataset.nonum === undefined) return true; if (h.dataset.hn !== undefined) delete h.dataset.hn; return false; });
   if (!spec) { hs.forEach((h) => { if (h.dataset.hn !== undefined) delete h.dataset.hn; }); return; }
   const nums = headNumbers(hs.map(headLevelOf), spec);
   // đề mục đã có số theo danh sách của kiểu Word (data-sn) → không chồng thêm số đề mục tự sinh

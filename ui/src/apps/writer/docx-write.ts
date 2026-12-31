@@ -585,6 +585,8 @@ function ulBullets(top: HTMLElement): (string | undefined)[] {
 }
 /** Dấu hiệu định dạng của một danh sách ở cấp d (khác nhau thì phải là hai định nghĩa đánh số) */
 const listSigAt = (l: Element, d: number) => (l.tagName === 'UL' ? `u|${l.getAttribute('data-bu') ?? ''}|${l.getAttribute('data-buc') ?? ''}` : `o|${l.closest('ol.ml-dec') ? 'm' : l.getAttribute('data-nf') ?? 'c' + (d % 3)}`);
+/** sau số là dấu cách / không có gì (w:suff) của cấp, lấy theo mục đầu của danh sách */
+const suffXml = (l?: Element) => { const li = l?.querySelector(':scope > li'), v = li?.getAttribute('data-suff') || (li?.getAttribute('data-wi') === 's' ? 'space' : ''); return v ? `<w:suff w:val="${v}"/>` : ''; };
 /** base: cấp của list trong cả danh sách (danh sách con khác kiểu với anh em cùng cấp được tách ra định nghĩa riêng) */
 function numIdFor(c: Ctx, list: HTMLElement, base = 0): number {
   const keepId = list.getAttribute('data-num');
@@ -616,7 +618,7 @@ function numIdFor(c: Ctx, list: HTMLElement, base = 0): number {
     else if (fmt) { numFmt = CSS_TO_NUMFMT[fmt.style] ?? 'decimal'; text = `${fmt.before.replace(/%/g, '')}%${i + 1}${fmt.after.replace(/%/g, '')}`; if (fmt.bold || fmt.color) rpr = `<w:rPr>${fmt.bold ? '<w:b/>' : ''}${fmt.color ? `<w:color w:val="${cssColorHex(fmt.color) ?? '000000'}"/>` : ''}</w:rPr>`; }
     else numFmt = ['decimal', 'lowerLetter', 'lowerRoman'][i % 3];
     const left = 720 * (i + 1) + (multi ? 180 * i : 0);
-    lvls.push(`<w:lvl w:ilvl="${i}"><w:start w:val="${i === base ? start : subStart[i] ?? 1}"/><w:numFmt w:val="${numFmt}"/><w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${fmt?.align === 'right' ? 'right' : 'left'}"/><w:pPr><w:ind w:left="${left}" w:hanging="${multi ? 540 : 360}"/></w:pPr>${rpr}</w:lvl>`);
+    lvls.push(`<w:lvl w:ilvl="${i}"><w:start w:val="${i === base ? start : subStart[i] ?? 1}"/><w:numFmt w:val="${numFmt}"/>${suffXml(at[i])}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${fmt?.align === 'right' ? 'right' : 'left'}"/><w:pPr><w:ind w:left="${left}" w:hanging="${multi ? 540 : 360}"/></w:pPr>${rpr}</w:lvl>`);
   }
   c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="${list.classList.contains('ml-dec') ? 'multilevel' : 'hybridMultilevel'}"/>${lvls.join('')}</w:abstractNum>`);
   const numId = c.nextNum++;
@@ -640,7 +642,7 @@ function headNumIdFor(c: Ctx): number | undefined {
     // khoảng từ số đến chữ: Word dùng ký tự tab + thụt treo (số ở lề trái − treo); không đặt → một khoảng trắng
     const tw = (cm: number) => Math.round(cm * 566.929);
     const g = l?.gap, a = l?.at ?? 0;
-    const suff = g === undefined && !l?.tab ? '<w:suff w:val="space"/>' : '';
+    const suff = g === undefined && !l?.tab ? `<w:suff w:val="${l?.suff ?? 'space'}"/>` : '';
     const ind = g === undefined ? `<w:ind w:left="${tw(a)}" w:firstLine="0"/>` : `<w:tabs><w:tab w:val="num" w:pos="${tw(a + g)}"/></w:tabs><w:ind w:left="${tw(a + g)}" w:hanging="${tw(g)}"/>`;
     return `<w:lvl w:ilvl="${i}"><w:start w:val="${l?.start ?? 1}"/><w:numFmt w:val="${fmt}"/><w:pStyle w:val="Heading${i + 1}"/>${suff}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="left"/><w:pPr>${ind}</w:pPr></w:lvl>`;
   });
@@ -651,18 +653,18 @@ function headNumIdFor(c: Ctx): number | undefined {
   return numId;
 }
 /** w:lvl của một cấp đánh số theo kiểu (pStyle chỉ ở cấp của chính kiểu) */
-function styleLvlXml(k: number, l: FullLv, styleId: string | null, jc?: string): string {
+function styleLvlXml(k: number, l: FullLv, styleId: string | null, jc?: string, suff?: string): string {
   const tw = (cm: number) => Math.round(cm * 566.929);
   const fmt = l.fmt === 'bullet' ? 'bullet' : CSS_TO_NUMFMT[l.fmt] ?? 'decimal';
   const text = l.fmt === 'bullet' ? l.sym || '•' : l.text;
-  return `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${fmt}"/>${styleId ? `<w:pStyle w:val="${esc(styleId)}"/>` : ''}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${jc === 'right' || jc === 'center' ? jc : 'left'}"/><w:pPr><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hang)}"/></w:pPr></w:lvl>`;
+  return `<w:lvl w:ilvl="${k}"><w:start w:val="${l.start}"/><w:numFmt w:val="${fmt}"/>${styleId ? `<w:pStyle w:val="${esc(styleId)}"/>` : ''}${suff ? `<w:suff w:val="${suff}"/>` : ''}<w:lvlText w:val="${esc(text)}"/><w:lvlJc w:val="${jc === 'right' || jc === 'center' ? jc : 'left'}"/><w:pPr><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hang)}"/></w:pPr></w:lvl>`;
 }
 /** Danh sách nhiều cấp cho kiểu có đánh số/dấu đầu dòng (cấp của kiểu + các cấp con khi đoạn Tăng thụt lề, như Word). Nhiều kiểu cùng
     một danh sách (Đề mục 1., 1.1., 1.1.1.) thì chung một w:abstractNum, mỗi kiểu nối đúng cấp của nó – tách riêng là mất số cấp trên */
 function styleNumIdFor(c: Ctx, sts: StyleDef[]): number {
   const absId = c.nextAbs++;
   const lvs = sts.map((s) => numLevels(s.para.num!, s.para)), at = (k: number) => sts.findIndex((s) => (s.para.num!.lvl ?? 0) === k);
-  const lv = lvs[0].map((l, k) => { const i = at(k); return i < 0 ? styleLvlXml(k, l, null) : styleLvlXml(k, lvs[i][k], sts[i].id, sts[i].para.num!.jc); });
+  const lv = lvs[0].map((l, k) => { const i = at(k); return i < 0 ? styleLvlXml(k, l, null) : styleLvlXml(k, lvs[i][k], sts[i].id, sts[i].para.num!.jc, sts[i].para.num!.suff); });
   c.absNums.push(`<w:abstractNum w:abstractNumId="${absId}"><w:multiLevelType w:val="multilevel"/>${lv.join('')}</w:abstractNum>`);
   const numId = c.nextNum++;
   c.nums.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="${absId}"/></w:num>`);
@@ -679,11 +681,12 @@ function patchStyleList(x: string, s: StyleDef, others: StyleDef[]): string | nu
   numLevels(n, s.para).forEach((l, k) => {
     if (k !== base && (linked.has(k) || !n.lv?.[k])) return;
     const re = new RegExp(`<w:lvl\\b[^>]*w:ilvl="${k}"[^>]*>[\\s\\S]*?</w:lvl>`), o = re.exec(a)?.[0]; if (!o) return;
-    const f = styleLvlXml(k, l, k === base ? s.id : null, k === base ? n.jc : undefined);
+    const f = styleLvlXml(k, l, k === base ? s.id : null, k === base ? n.jc : undefined, k === base ? n.suff : undefined);
     const tag = (y: string, t: string) => new RegExp(`<w:${t}\\b[^>]*/>`).exec(y)?.[0] ?? '';
-    if (['start', 'numFmt', 'lvlText', 'lvlJc'].every((t) => /w:val="([^"]*)"/.exec(tag(o, t))?.[1] === /w:val="([^"]*)"/.exec(tag(f, t))?.[1])) return;
+    const suffOf = (y: string) => /w:val="(space|nothing)"/.exec(tag(y, 'suff'))?.[1] ?? '', same = k !== base || suffOf(o) === (n.suff ?? '');
+    if (same && ['start', 'numFmt', 'lvlText', 'lvlJc'].every((t) => /w:val="([^"]*)"/.exec(tag(o, t))?.[1] === /w:val="([^"]*)"/.exec(tag(f, t))?.[1])) return;
     let y = f;
-    if (l.fmt !== 'bullet' && tag(o, 'numFmt') && !/w:val="bullet"/.test(tag(o, 'numFmt'))) { y = o; for (const t of ['start', 'numFmt', 'lvlText', 'lvlJc']) if (tag(y, t)) y = y.replace(tag(y, t), () => tag(f, t)); }
+    if (l.fmt !== 'bullet' && tag(o, 'numFmt') && !/w:val="bullet"/.test(tag(o, 'numFmt'))) { y = o; for (const t of ['start', 'numFmt', 'lvlText', 'lvlJc']) if (tag(y, t)) y = y.replace(tag(y, t), () => tag(f, t)); if (!same) { if (tag(y, 'suff')) y = y.replace(tag(y, 'suff'), ''); if (n.suff) y = y.replace(/<w:lvlText\b/, `<w:suff w:val="${n.suff}"/><w:lvlText`); } }
     a = a.replace(o, () => y);
   });
   return x.replace(m[0], () => a);
@@ -702,7 +705,7 @@ const headOpts = (c: Ctx, el: HTMLElement): { numId?: number; ilvl?: number } =>
   // đề mục đánh số theo danh sách riêng của tệp (numPr tại đoạn) → ghi lại đúng numPr gốc
   const pn = el.getAttribute('data-pnum');
   if (pn && c.existingNums.has(pn) && el.tagName !== 'LI') return { numId: +pn, ilvl: +(el.getAttribute('data-pilvl') ?? 0) };
-  if (!c.m.headNum || c.inCover || el.classList.contains('title')) return {};
+  if (!c.m.headNum || c.inCover || el.classList.contains('title') || el.hasAttribute('data-nonum')) return {};
   const ol = +(el.getAttribute('data-outline') ?? 0);
   const lvl = ol >= 1 && ol <= 9 ? ol : /^H[1-3]$/.test(el.tagName) ? +el.tagName[1] : 0;
   if (!lvl || el.tagName === 'LI') return {};

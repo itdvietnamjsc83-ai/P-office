@@ -105,7 +105,7 @@ export function unlist(items: HTMLElement[]) {
   for (const b of items) {
     if (b.tagName !== 'LI') continue;
     dropSub(b); outOfList(b);
-    const p = document.createElement('p'); for (const a of Array.from(b.attributes)) if (!/^(value|data-(lt|lh|wi|sn|num|ilvl))$/.test(a.name)) p.setAttribute(a.name, a.value);
+    const p = document.createElement('p'); for (const a of Array.from(b.attributes)) if (!/^(value|data-(lt|lh|wi|suff|sn|num|ilvl))$/.test(a.name)) p.setAttribute(a.name, a.value);
     for (const k of ['margin-left', 'text-indent', '--wt', '--hang', '--hgap']) p.style.removeProperty(k); if (!p.getAttribute('style')) p.removeAttribute('style');
     if (p.dataset.ps) p.dataset.nonum = '1';
     p.append(...Array.from(b.childNodes)); if (!p.firstChild) p.appendChild(document.createElement('br')); b.replaceWith(p); to.set(b, p);
@@ -178,7 +178,7 @@ export function relist(bs: HTMLElement[], tag: 'ul' | 'ol'): { made: HTMLElement
     }
     const n = document.createElement(tag);
     n.append(...Array.from(l.childNodes)); l.replaceWith(n); made.add(n);
-    for (const k of Array.from(n.children) as HTMLElement[]) if (k.tagName === 'LI') { for (const at of Array.from(k.attributes)) if (/^(value|data-(lt|lh|wi|sn|num|ilvl))$/.test(at.name)) k.removeAttribute(at.name); k.style.removeProperty('--wt'); if (!k.getAttribute('style')) k.removeAttribute('style'); }
+    for (const k of Array.from(n.children) as HTMLElement[]) if (k.tagName === 'LI') { for (const at of Array.from(k.attributes)) if (/^(value|data-(lt|lh|wi|suff|sn|num|ilvl))$/.test(at.name)) k.removeAttribute(at.name); k.style.removeProperty('--wt'); if (!k.getAttribute('style')) k.removeAttribute('style'); }
   }
   if (sp && s && sp[0].isConnected && sp[2].isConnected) s.setBaseAndExtent(sp[0], sp[1], sp[2], sp[3]);
   if (ps.length) {

@@ -27,7 +27,7 @@ export type StyleNum = { kind: 'bullet' | 'number'; sym?: string;
   nid?: string; sig?: string };
 /** Dấu của một định nghĩa đánh số (không tính nid, sig) */
 export function numKey(n: StyleNum): string {
-  const s = JSON.stringify([n.kind, n.sym, n.fmt, n.before, n.after, n.start, n.list, n.lvl ?? 0, n.text, n.lv?.map((l) => (l ? [l.fmt, l.start, l.text, l.sym] : 0)), n.jc]);
+  const s = JSON.stringify([n.kind, n.sym, n.fmt, n.before, n.after, n.start, n.list, n.lvl ?? 0, n.text, n.lv?.map((l) => (l ? [l.fmt, l.start, l.text, l.sym] : 0)), n.jc, ...(n.suff ? [n.suff] : [])]);
   let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0;
   return s.length.toString(36) + h.toString(36);
 }

@@ -47,8 +47,8 @@ type Lvl = { fmt: string; text: string; start: number; left: number; hanging: nu
   /** căn số (w:lvlJc): 'right' = số KẾT THÚC tại vị trí dòng đầu, 'center' = số nằm giữa vị trí đó; không ghi = trái */
   jc?: 'right' | 'center' };
 /** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
-const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?: number; tab?: boolean } => {
-  if (!l || l.suff !== 'tab') return {};
+const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?: number; tab?: boolean; suff?: 'nothing' } => {
+  if (!l || l.suff !== 'tab') return l?.suff === 'nothing' ? { suff: 'nothing' } : {};
   const cm = (tw: number) => Math.round((tw / 566.929) * 100) / 100;
   // kiểu đề mục tự ghi w:ind (cùng chỗ với w:numPr) thì thụt lề của kiểu thắng thụt lề của cấp đánh số
   const left = atn(ind, 'left') ?? atn(ind, 'start') ?? l.left;
@@ -440,7 +440,7 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
     if (hg !== undefined && hg > 0) { p.css['--hang'] = +(hg / 20).toFixed(2) + 'pt'; p.css['--hgap'] = '0px'; }
   }
   // đoạn đặt numId 0: tắt đánh số mà kiểu mang theo (vd. dòng ảnh dùng kiểu đề mục)
-  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && styleNum && styleNum !== '0') { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
+  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && (styleNum && styleNum !== '0' || headLvlOf(c, styleId) > 0)) { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
   // đoạn tự đặt numPr: thụt lề theo thứ tự của Word – kiểu < cấp danh sách < đoạn (từng thuộc tính)
   if (ownNum && ownNum !== '0' && p.numId === ownNum) { const lv = c.nums.get(ownNum)?.[p.ilvl]; if (lv?.ind) { applyInd(lv.ind, p); applyInd(kid(pPr, 'ind'), p); } }
   // kiểu KHÔNG dựa trên Normal (không có w:basedOn, vd. "table of figures" của Tập 3): Word lấy phần còn thiếu ở mặc định tài liệu –
@@ -1120,7 +1120,7 @@ class Builder {
     p.css['text-indent'] = +F.toFixed(2) + 'pt';
     p.css['--wt'] = +Math.max(0, T - ms).toFixed(2) + 'pt';
     // sau số là dấu cách: số rộng bao nhiêu cũng cách chữ đúng một dấu cách (không theo bề rộng tối thiểu ước lượng)
-    p.attrs['data-wi'] = lv?.suff === 'space' ? 's' : '1';
+    p.attrs['data-wi'] = lv?.suff === 'space' ? 's' : '1'; if (lv?.suff === 'nothing') p.attrs['data-suff'] = 'nothing';
   }
   /** phần số của chính cấp ilvl (từ %n của cấp đó tới hết) trong nhãn */
   ownPart(numId: string, ilvl: number): string {
