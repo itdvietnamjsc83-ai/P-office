@@ -38,8 +38,8 @@ async function startServer() {
     // WebKit hiện hộp "rời trang?" (beforeunload) khi nạp lại trang có tài liệu chưa lưu → đồng ý để page.reload chạy như Chromium
     page.on('dialog', (d) => { if (d.type() === 'beforeunload') void d.accept().catch(() => {}); });
     page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-    // Chromium báo ra console khi chặn hộp rời trang thứ hai của cùng một lần chuyển trang – không phải lỗi của ứng dụng
-    page.on('console', (m) => { if (m.type() === 'error' && !/multiple 'beforeunload'/.test(m.text())) errors.push('console: ' + m.text()); });
+    // Chromium báo ra console khi chặn hộp rời trang thứ hai của cùng một lần chuyển trang – không phải lỗi của ứng dụng WebKit báo khóa viewport chỉ Android dùng
+    page.on('console', (m) => { if (m.type() === 'error' && !/multiple 'beforeunload'|"interactive-widget" not recognized/.test(m.text())) errors.push('console: ' + m.text()); });
     const t0 = Date.now();
     try {
       await require(join(dir, spec))({ page, ctx, browser, baseURL, expect: assert, step: async (n, fn) => { process.stdout.write(`    · ${n}\n`); if (fn) await fn(); }, fixtures: join(__dirname, '..', 'fixtures'), out });
