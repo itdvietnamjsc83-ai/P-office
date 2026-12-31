@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import {
+import { ListOrdered,
   Scissors, Copy, ClipboardPaste, ClipboardPen, ClipboardCheck, ClipboardType, Type, Pilcrow, MessageSquarePlus, Link, Trash2, Eraser, BetweenVerticalStart, BetweenVerticalEnd,
   BetweenHorizontalStart, BetweenHorizontalEnd, TableCellsMerge, TableCellsSplit, Scaling, BringToFront, SendToBack, Group, Ungroup, ListTree,
   RotateCw, RotateCcw, FlipVertical2, FlipHorizontal2, Settings2, AlignStartVertical, AlignCenterVertical, AlignEndVertical,
@@ -500,7 +500,7 @@ const EXACT: Record<string, ReactNode> = {
   'Xóa mục lục': tocIcon(3, 'x'), 'Cập nhật mục lục': tocIcon(3, 'arrow'),
   'Sửa mục lục (bỏ bớt dòng)': L(PencilLine), 'Xong sửa mục lục': L(ListCheck), 'Bỏ dòng này khỏi mục lục': L(ListMinus), 'Khôi phục dòng này vào mục lục': L(ListPlus),
   'Khôi phục mọi dòng đã bỏ': L(ListRestart), 'Đi tới đề mục này': L(Crosshair),
-  'Chú thích bảng': tableIcon(3, 2, 'caption'), 'Chú thích hình': imageCaptionIcon, 'Danh mục bảng': listOfIcon('table'), 'Danh mục hình': listOfIcon('image'), 'Cập nhật danh mục': L(RefreshCw),
+  'Đánh số chú thích…': L(ListOrdered), 'Chú thích bảng': tableIcon(3, 2, 'caption'), 'Chú thích hình': imageCaptionIcon, 'Danh mục bảng': listOfIcon('table'), 'Danh mục hình': listOfIcon('image'), 'Cập nhật danh mục': L(RefreshCw),
   // xem lại
   'Xóa nhận xét đang chọn': L(MessageSquareX), 'Xóa tất cả nhận xét đang hiển thị': L(MessageSquareDashed), 'Xóa tất cả nhận xét trong tài liệu': L(MessagesSquare, RED),
   'Cho mọi người': L(Users), 'Chỉ của tôi': L(UserRound), 'Khóa theo dõi (không cho tắt)': L(Lock),

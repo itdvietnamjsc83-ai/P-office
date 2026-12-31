@@ -1,6 +1,6 @@
 /* Đồ dùng chung cho các kịch bản chế độ tập trung (mobile-focus-slide, mobile-focus-sheet, mobile-focus-pages). */
 const { join } = require('node:path');
-const F = (f) => join(__dirname, '../../fixtures/compat', f);
+const F = (f) => (f.startsWith('/') ? f : join(__dirname, '../../fixtures/compat', f));
 exports.SCR = [['ngoai-doc', 384, 832, ''], ['ngoai-ngang', 832, 384, ''], ['trong-doc', 712, 829, ''], ['trong-ngang', 906, 816, ''], ['gap-nua', 816, 906, '&posture=half']];
 exports.kit = async ({ page, baseURL }) => {
   const cx = await page.context().browser().newContext({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 832 } }), p = await cx.newPage(), errs = [];

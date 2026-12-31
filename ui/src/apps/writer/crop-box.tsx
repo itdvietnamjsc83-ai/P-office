@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cropOf, setCrop, type Crop } from './pic-ops';
 
-const H: [string, number, number][] = [['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['sw', -1, 1], ['w', -1, 0]];
+const H: [string, number, number][] = [['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['h-sw', -1, 1], ['w', -1, 0]];
 export function CropBox(p: { img: HTMLImageElement; host: HTMLElement; onDone: (changed: boolean) => void }) {
   const c0 = useRef(cropOf(p.img)), [c, setC] = useState<Crop>(c0.current), cur = useRef(c); cur.current = c;
   // hệ tọa độ của host (đã bỏ thu phóng); khung ảnh đo khi bỏ xoay
@@ -36,7 +36,7 @@ export function CropBox(p: { img: HTMLImageElement; host: HTMLElement; onDone: (
   };
   const [l, t, r, b] = c, w = q.fw * (1 - (l + r) / 100), h = q.fh * (1 - (t + b) / 100), x = (q.fw * l) / 100, y = (q.fh * t) / 100, [l0, t0, r0, b0] = c0.current;
   return (
-    <div ref={box} className="crop-box" style={{ left: q.x, top: q.y, width: q.fw, height: q.fh, transform: `rotate(${q.rot}deg) scale(${q.fh1}, ${q.fv})`, transformOrigin: `${(q.fw * (l0 + 100 - r0)) / 200}px ${(q.fh * (t0 + 100 - b0)) / 200}px` }} onDoubleClick={() => end.current(true)}>
+    <div ref={box} className="crop-box" style={{ ['--k' as string]: 1 / q.z, left: q.x, top: q.y, width: q.fw, height: q.fh, transform: `rotate(${q.rot}deg) scale(${q.fh1}, ${q.fv})`, transformOrigin: `${(q.fw * (l0 + 100 - r0)) / 200}px ${(q.fh * (t0 + 100 - b0)) / 200}px` }} onDoubleClick={() => end.current(true)}>
       <img src={p.img.src} alt="" draggable={false} />
       <div className="crop-in" style={{ left: x, top: y, width: w, height: h }} onPointerDown={(e) => start(e, 0, 0)}>
         <img src={p.img.src} alt="" draggable={false} style={{ left: -x, top: -y, width: q.fw, height: q.fh, clipPath: `inset(${t}% ${r}% ${b}% ${l}%)` }} />

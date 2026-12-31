@@ -286,9 +286,10 @@ html[data-ff='phone'] .st-esc, html[data-ff='tablet'] .st-esc { display: none; }
 .crop-in { position: absolute; overflow: visible; outline: 1px solid #000; cursor: move; touch-action: none; }
 .crop-in > img { position: absolute; max-width: none; pointer-events: none; }
 .crop-in::before { content: ''; position: absolute; inset: 0; }
-.crop-h { position: absolute; width: 22px; height: 22px; box-sizing: border-box; margin: -11px; touch-action: none; border: 7px solid transparent; background: #000 padding-box; }
+.crop-h { position: absolute; width: 22px; height: 22px; box-sizing: border-box; margin: -11px; touch-action: none; border: 7px solid transparent; background: #000 padding-box; transform: scale(var(--k, 1)); }
+html:is([data-ff='phone'], [data-ff='tablet']) .crop-h { transform: scale(calc(var(--k, 1) * 1.4)); } /* trang thu nhỏ còn 40 %: tay nắm vẫn đủ to cho ngón tay */
 .crop-h.nw { left: 0; top: 0; cursor: nwse-resize; } .crop-h.n { left: 50%; top: 0; cursor: ns-resize; } .crop-h.ne { left: 100%; top: 0; cursor: nesw-resize; } .crop-h.e { left: 100%; top: 50%; cursor: ew-resize; }
-.crop-h.se { left: 100%; top: 100%; cursor: nwse-resize; } .crop-h.s { left: 50%; top: 100%; cursor: ns-resize; } .crop-h.sw { left: 0; top: 100%; cursor: nesw-resize; } .crop-h.w { left: 0; top: 50%; cursor: ew-resize; }
+.crop-h.se { left: 100%; top: 100%; cursor: nwse-resize; } .crop-h.s { left: 50%; top: 100%; cursor: ns-resize; } .crop-h.h-sw { left: 0; top: 100%; cursor: nesw-resize; } .crop-h.w { left: 0; top: 50%; cursor: ew-resize; }
 .ca-prev { display: inline-flex; width: 26px; height: 20px; padding: 2px; border: 1px solid #555; box-sizing: border-box; }
 .ca-prev > i { width: 10px; height: 5px; border: solid #000; border-width: 1px 0; }
 /* gõ sửa ngay trên một dòng mục lục */
