@@ -2469,7 +2469,7 @@ function FindDialog(p: { items: () => FindItem[]; onGo: (i: number, target: stri
   const close = () => { if (rep) rememberFind(q, rep); else rememberFind(q); p.onClose(); };
   const replaceAll = () => { rememberFind(q, rep); const h = hits(); let n = 0; h.forEach((it) => p.onReplace(it.i, it.target, (t) => t.replace(rx(), () => { n++; return rep; }))); setMsg(`Đã thay ${n} chỗ trong ${h.length} đối tượng.`); setPos(-1); };
   return (
-    <Dialog title="Tìm và thay thế" width={460} onClose={close} footer={<><button className="btn" onClick={close}>Đóng</button><button className="btn" onClick={replaceOne} disabled={!q}>Thay thế</button><button className="btn" onClick={replaceAll} disabled={!q}>Thay tất cả</button><button className="btn primary" onClick={next} disabled={!q}>Tìm tiếp</button></>}>
+    <Dialog modeless title="Tìm và Thay thế" width={460} onClose={close} footer={<><button className="btn" onClick={close}>Đóng</button><button className="btn" onClick={replaceOne} disabled={!q}>Thay thế</button><button className="btn" onClick={replaceAll} disabled={!q}>Thay tất cả</button><button className="btn primary" onClick={next} disabled={!q}>Tìm tiếp</button></>}>
       <label className="field">Tìm gì<FindField kind="find" pair onPick={pickHist}><input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setPos(-1); }} onKeyDown={(e) => e.key === 'Enter' && next()} /></FindField></label>
       <label className="field">Thay bằng<FindField kind="replace" onPick={pickHist}><input value={rep} onChange={(e) => setRep(e.target.value)} /></FindField></label>
       <label className="field inline"><input type="checkbox" checked={mc} onChange={(e) => setMc(e.target.checked)} />Phân biệt chữ hoa/thường</label>
