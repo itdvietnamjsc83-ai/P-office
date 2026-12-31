@@ -78,6 +78,8 @@ export type Shape = {
   rows?: string[][]; colW?: number[]; hdr?: boolean; chart?: ChartSpec;
   /** bảng đọc từ PowerPoint: định dạng từng ô (tô, viền 4 cạnh, chữ nhiều định dạng, neo dọc, lề trong px) – hiển thị như tệp gốc */
   cellFmt?: (CellFmt | null)[][];
+  /** bảng vẽ theo kiểu bảng (hàng tiêu đề, dải màu); cellFmt chỉ ghi phần khác kiểu của từng ô */
+  over?: boolean;
   /** bảng của tệp sau khi chèn/xóa hàng, cột: hàng/cột đang hiện lấy từ hàng/cột nào của tệp (số âm -(i+1) = mới chèn, chép kiểu từ i); cellFmt0: định dạng ô lúc đọc */
   tmap?: { r: number[]; c: number[] }; cellFmt0?: (CellFmt | null)[][];
   /** chiều cao hàng bảng (px) đọc từ tệp; chỉ dùng khi số hàng không đổi */

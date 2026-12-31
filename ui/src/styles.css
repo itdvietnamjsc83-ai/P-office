@@ -1664,6 +1664,8 @@ html:is([data-ff='phone'], [data-ff='tablet']) .split-bar.h::after { inset: -10p
 .sl-tbl tr.hdr td { font-weight: 700; }
 .sl-tbl td.fmt .rt-box { position: static; inset: auto; }
 .sl-tbl tr.hdr td.fmt { font-weight: 400; }
+.sl-tbl.picking, .sl-tbl.picking * { user-select: none; -webkit-user-select: none; }
+.sl-tbl td.csel { box-shadow: inset 0 0 0 2px #2563eb, inset 0 0 0 9999px rgb(37 99 235 / .18); }
 .sl-chart { width: 100%; height: 100%; background: #fff; }
 .sl-chart svg { display: block; }
 .sl-shape.ghost { opacity: 0.35; }

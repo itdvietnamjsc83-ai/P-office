@@ -20,7 +20,7 @@ import {
   Link2, EyeOff, Grid3x3, Crosshair, BringToFront, SendToBack, ArrowUp, ArrowDown, Rows3, Columns3, MessageSquare, Reply,
   AArrowUp, AArrowDown, Strikethrough, RemoveFormatting, Baseline, AlignJustify, ListIndentIncrease, ListIndentDecrease, ArrowUpDown,
   AlignVerticalJustifyCenter, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, TextCursor, RotateCw, RotateCcwSquare, ClipboardCopy, Group, Ungroup, FlipHorizontal2, FlipVertical2,
-  AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Workflow, Camera, WandSparkles } from 'lucide-react';
+  AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Workflow, Camera, WandSparkles, Eraser } from 'lucide-react';
 import { CHART_TYPES, ChartDialog, type ChartSpec } from './writer/chart';
 import { Shell, type ShellProps } from '../shell/Shell';
 import { SlideFocus } from './slide/SlideFocus';
@@ -44,7 +44,8 @@ import {
 } from './slide/model';
 import { SlideView, chartTheme, hrefLabel, inkShape, phRichOf, shapeRichOf, type Deck, type PhKey } from './slide/SlideView';
 import { alignBoxes, canGroup, changeLayout, groupShapes, levelOf, mapShapes, moveSlides, outerBox, refollow, relink, removeSlides, repoint, resizeDeck, scaleKids, themeSwap, ungroupShape, type AlignHow } from './slide/ops';
-import { blankFmt, mapSplice, respan, restyleTable } from './slide/table-xml';
+import { restyleTable } from './slide/table-xml';
+import { cellRich, cellsOf, clearCells, emptyToo, growRng, lineCells, pasteCells, putCells, subTable, tableStep, type CellRng, type TblOp } from './slide/cell-ops';
 import { plainOf, restyleRich, paraText, richFromDom, richFromPlain, runCss } from './slide/rich';
 import {
   PPT_SIZES, allRange, collapsed as isCollapsed, fmtSize, lineCol, mapParas, mapRuns, order, paraLen, plainText, plainWithMarks, richOfPlain, rtPoint, rtPos, runAt, runsIn,
@@ -89,15 +90,16 @@ import { openFiles, saveFile, FT, OPEN_TYPES, withExt, type FileRef, type Opened
 import { addRecent } from '../shell/recent';
 
 /* ---------- định dạng chữ trên trang chiếu ---------- */
-type TTarget = { ph?: PhKey; sh?: string };
-type TextFmt = { font: string; sz: number; b: boolean; i: boolean; u: boolean; st: boolean; al: Para['algn']; bu?: 'ul' | 'ol' | '' };
+type TTarget = { ph?: PhKey; sh?: string; /** ô bảng [hàng, cột] */ cell?: [number, number] };
+type TextFmt = { font: string; sz: number; b: boolean; i: boolean; u: boolean; st: boolean; al: Para['algn'] | ''; bu?: 'ul' | 'ol' | '' };
 const isPh = (id: string | null | undefined): id is PhKey => id === 'title' || id === 'body' || id === 'body2';
-/** khung chữ đang sửa trên trang chiếu (chỗ giữ chỗ hoặc hình; bỏ qua ô bảng) */
+/** khung chữ đang sửa trên trang chiếu (chỗ giữ chỗ, hình, ô bảng) */
 function editHostOf(n: Node | null): { el: HTMLElement; t: TTarget; plain: boolean } | null {
   const el = (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>('[contenteditable="true"]');
-  if (!el || el.tagName === 'TD' || !el.closest('.slide-stage .slide')) return null;
+  if (!el || !el.closest('.slide-stage .slide')) return null;
   const sh = el.closest<HTMLElement>('[data-sh]')?.dataset.sh, ph = el.closest<HTMLElement>('[data-ph]')?.dataset.ph;
   if (!sh && !isPh(ph)) return null;
+  if (el.tagName === 'TD') { const rt = el.querySelector<HTMLElement>('.rt'), q = el.dataset.rc?.split(',').map(Number); return q && sh ? { el: rt ?? el, t: { sh, cell: [q[0], q[1]] }, plain: !rt } : null; }
   return { el, t: sh ? { sh } : { ph: ph as PhKey }, plain: !el.classList.contains('rt') };
 }
 /** định dạng tại con trỏ (đọc kiểu tính toán của trình duyệt) */
@@ -262,6 +264,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [guides, setGuides] = useState(false);
   const [chartEdit, setChartEdit] = useState<{ id?: string; spec?: ChartSpec } | null>(null);
   const [cellSel, setCellSel] = useState<{ id: string; r: number; c: number } | null>(null);
+  /** vùng ô đang chọn trong bảng: mọi lệnh định dạng, phím xóa, chép chỉ tác động các ô này */
+  const [cellRng, setCellRng] = useState<CellRng | null>(null);
   const [cmtFocus, setCmtFocus] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbol, setSymbol] = useState(false);
@@ -627,6 +631,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /* ---------- bộ nhớ tạm, chép định dạng, dấu đầu dòng, sắp xếp, bảng, biểu đồ, liên kết, kích thước, nhận xét ---------- */
   const curShape = () => s.shapes.find((x) => x.id === objSel);
   const docKey = `${SESSION_ID}:${docId}`;
+  useEffect(() => { setCellRng((g) => (g && g.id !== objSel ? null : g)); }, [objSel]);
+  useEffect(() => { setCellRng(null); }, [cur]);
   const setClip = (d: ClipData, text: string, html: string | Promise<string> = '') => {
     CLIP.data = d; CLIP.mark = null; setClipN((n) => n + 1);
     if (html) { void Promise.resolve(html).then((h) => (CLIP.data === d ? writeClip(h, text) : false)).then((ok) => { if (ok && CLIP.data === d) CLIP.mark = text; giveClip(d); }); return; }
@@ -651,6 +657,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const copy = () => {
     if (textCmd('copy')) return;
+    { const tb = curShape(), g = rngOf(tb); if (tb && g) { const x = subTable(tb, g); setClip({ kind: 'shapes', items: [x], doc: docKey, from: '' }, x.rows!.map((r) => r.join('\t')).join('\n'), clipOf([x])); notify(`Đã sao chép ${cellsOf(tb, g).length} ô`); return; } }
     if (selShapes.length) {
       setClip({ kind: 'shapes', items: selShapes, doc: docKey, from: s.id }, selShapes.map((sh) => sh.text ?? sh.rows?.map((r) => r.join('\t')).join('\n') ?? '').filter(Boolean).join('\n'), clipOf(selShapes));
       notify(multiObj ? `Đã sao chép ${selShapes.length} đối tượng` : `Đã sao chép ${selShapes[0].name ?? 'đối tượng'}`); return;
@@ -659,7 +666,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const items = slides.filter((_, i) => set.has(i));
     setClip({ kind: 'slides', items, doc: docKey, layouts, ptPx: ptPxNow() }, items.map((x) => [x.title, x.body, x.body2].filter(Boolean).join('\n')).join('\n\n')); notify(`Đã sao chép ${items.length} trang chiếu`);
   };
-  const cut = () => { if (textCmd('cut')) return; if (selShapes.length) { copy(); delObjs(); } else { copy(); del(); } };
+  const cut = () => { if (textCmd('cut')) return; { const tb = curShape(), g = rngOf(tb); if (tb && g) { copy(); patchShape(tb.id, clearCells(tb, cellsOf(tb, g))); return; } } if (selShapes.length) { copy(); delObjs(); } else { copy(); del(); } };
   /** hình mang sang bài khác: bỏ phần gắn với tệp cũ; đối tượng chỉ có XML gốc (SmartArt…) không mang theo được */
   const foreign = (l: Shape[]) => {
     const ok = l.filter((x) => !(x.kind === 'keep' && !x.kids));
@@ -668,6 +675,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const pasteClip = () => {
     const c = CLIP.data; if (!c) return;
+    { const tb = curShape(), g = rngOf(tb), src = c.kind === 'shapes' && c.items.length === 1 && c.items[0].rows ? c.items[0] : null; if (tb && g && src) { patchShape(tb.id, pasteCells(tb, src, g.r0, g.c0, shBase(tb))); return; } }
     const other = c.doc !== docKey;
     if (c.kind === 'shapes') {
       const d = c.from === s.id ? 20 : 0;
@@ -825,13 +833,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
-  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`${STAGE} .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]`}`);
+  const liveEl = (t: TTarget) => document.querySelector<HTMLElement>(`${STAGE} .slide ${t.ph ? `[data-ph="${t.ph}"]` : `[data-sh="${t.sh}"]${t.cell ? ` td[data-rc="${t.cell.join(',')}"]` : ''}`}`);
   const editableIn = (host: HTMLElement | null) => (!host ? null : host.matches('[contenteditable="true"]') ? host : host.querySelector<HTMLElement>('.rt[contenteditable="true"], .sl-shape-text[contenteditable="true"]'));
   /** đọc vùng chọn đang có trong khung chữ trên trang (tọa độ mô hình); null nếu không ở trong khung chữ đang sửa */
   const readStageSel = () => {
     const sl = window.getSelection(); if (!sl?.rangeCount) return null;
     const h = editHostOf(sl.anchorNode);
-    if (!h || !(h.el === document.activeElement || h.el.contains(document.activeElement))) return null;
+    if (!h || !(h.el === document.activeElement || h.el.contains(document.activeElement) || (h.t.cell && document.activeElement?.contains(h.el)))) return null;
     let a: TPos | null, f: TPos | null;
     if (h.plain) { const { text, at } = plainText(h.el, [[sl.anchorNode, sl.anchorOffset], [sl.focusNode, sl.focusOffset]]); a = at[0] < 0 ? null : lineCol(text, at[0]); f = at[1] < 0 ? null : lineCol(text, at[1]); }
     else { a = rtPos(h.el, sl.anchorNode, sl.anchorOffset); f = rtPos(h.el, sl.focusNode, sl.focusOffset); }
@@ -854,12 +862,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const textSelOn = () => { const t = stageSel.current?.t; return !!t && (t.ph ?? t.sh) === objSel; };
   /** đưa con trỏ/vùng bôi đen về khung chữ sau khi vẽ lại (định dạng xong vẫn gõ tiếp được như PowerPoint) */
   const restoreSel = (t: TTarget, a: TPos, f: TPos, typing?: Partial<CSSStyleDeclaration>) => {
-    if (t.sh) setEditReq({ id: t.sh, n: Date.now() });
+    if (t.sh && !t.cell) setEditReq({ id: t.sh, n: Date.now() });
     let tries = 0, done = false;
     const place = () => {
-      const rt = liveEl(t)?.querySelector<HTMLElement>('.rt[contenteditable="true"]');
-      if (!rt) return false;
-      if (document.activeElement !== rt) rt.focus();
+      const box = liveEl(t), rt = box?.querySelector<HTMLElement>(t.cell ? '.rt' : '.rt[contenteditable="true"]');
+      if (!rt) return false; const fo0 = t.cell ? box! : rt;
+      if (document.activeElement !== fo0) fo0.focus();
       const [an, ao] = rtPoint(rt, a), [fn, fo] = rtPoint(rt, f);
       try { window.getSelection()!.setBaseAndExtent(an, ao, fn, fo); } catch { /* bỏ qua */ }
       return true;
@@ -880,8 +888,14 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const c = runCss(r, x);
     return { fontSize: `${c.fontSize}px`, color: String(c.color), fontFamily: String(c.fontFamily), fontWeight: String(c.fontWeight), fontStyle: String(c.fontStyle), textDecoration: String(c.textDecoration) };
   };
+  const rngOf = (sh: Shape | undefined): CellRng | null => (sh?.rows && cellRng?.id === sh.id && cellRng.r1 < sh.rows.length && cellRng.c1 < sh.rows[0].length ? cellRng : null);
+  /** ô có con trỏ (kể cả khi vùng chọn chữ đứng ngoài chữ của ô) */
+  const cellHere = (sh: Shape): [number, number] | undefined => { const c = textSelOn() ? stageSel.current!.t.cell : undefined; if (c) return c; const q = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(`.slide-stage [data-sh="${sh.id}"] td[data-rc]`)?.dataset.rc?.split(',').map(Number); return q && [q[0], q[1]]; };
+  /** ô đang tác động: vùng ô đang chọn, hoặc ô chứa con trỏ; null = cả bảng */
+  const cellsNow = (sh: Shape): [number, number][] | null => { const g = rngOf(sh); if (g) return cellsOf(sh, g); const c = cellHere(sh); return c && sh.rows?.[c[0]]?.[c[1]] !== undefined ? [c] : null; };
+  const paraLen0 = (r: Rich) => r.paras.some((p) => paraLen(p) > 0);
   /** lõi định dạng chữ: kind = run (ký tự), para (đoạn văn), box (cả khung chữ) */
-  const textOp = (kind: 'run' | 'para' | 'box', apply: (r: Rich, a: TPos, f: TPos) => Rich | null, opt?: { table?: (sh: Shape) => Partial<Shape> | null; typing?: (r: Rich, a: TPos) => Run | null; all?: (rs: Rich[]) => (r: Rich, a: TPos, f: TPos) => Rich | null }) => {
+  const textOp = (kind: 'run' | 'para' | 'box', apply: (r: Rich, a: TPos, f: TPos) => Rich | null, opt?: { table?: (sh: Shape) => Partial<Shape> | null; typing?: (r: Rich, a: TPos) => Run | null; /** định dạng cho đoạn trống (ô bảng chưa có chữ) */ empty?: (rs: Rich[]) => (x: Run, p: Para) => Run; all?: (rs: Rich[]) => (r: Rich, a: TPos, f: TPos) => Rich | null }) => {
     if (view !== 'normal') return;
     if (multiObj && !textSelOn()) {
       // nhiều đối tượng: định dạng toàn bộ chữ của mọi đối tượng có chữ, trong một bước
@@ -901,18 +915,26 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const t: TTarget = isPh(id) ? { ph: id } : { sh: id };
     const sh = t.sh ? s.shapes.find((x) => x.id === t.sh) : undefined;
     if (t.sh && !sh) return;
-    if (sh?.kind === 'table') { const p = opt?.table?.(sh); if (p) patchShape(sh.id, p); else notify('Lệnh này chưa áp dụng cho bảng.'); return; }
+    const cellAt = sh?.kind === 'table' ? cellHere(sh) : undefined;
+    if (sh?.kind === 'table' && (!cellAt || rngOf(sh))) {
+      // vùng ô đang chọn (hoặc cả bảng): mọi chữ trong các ô đó, một bước Hoàn tác
+      const g = rngOf(sh); if (!g && !sh.cellFmt) { const p = opt?.table?.(sh); if (p) { patchShape(sh.id, p); return; } }
+      const l = cellsOf(sh, g), rs = l.map(([r, c]) => cellRich(sh, r, c, shBase(sh))), some = rs.filter((r) => paraLen0(r)), fn = opt?.all?.(some.length ? some : rs) ?? apply, one = opt?.empty?.(some.length ? some : rs);
+      let k = 0; patchShape(sh.id, putCells(sh, l, (f) => { const r = rs[k++], n = fn(r, ...allRange(r)) ?? r; return { ...f, rich: one ? emptyToo(one)(n) : n }; })); return;
+    }
+    if (sh?.kind === 'table') t.cell = cellAt;
     if (sh && (['image', 'chart', 'keep', 'line'].includes(sh.kind) || sh.kids)) { notify('Đối tượng đang chọn không có chữ.'); return; }
-    const host = liveEl(t); const ed = editableIn(host); const focused = !!ed && document.activeElement === ed;
+    const host = liveEl(t); const ed0 = editableIn(host), ed = t.cell ? host?.querySelector<HTMLElement>('.rt') ?? ed0 : ed0; const focused = !!ed0 && document.activeElement === ed0;
     // đang gõ trong khung: đọc vùng chọn ngay lúc này (sự kiện selectionchange có thể chưa kịp tới khi bấm phím nhanh)
     if (focused) { const x = readStageSel(); if (x && (x.v.t.ph ?? x.v.t.sh) === id) stageSel.current = x.v; }
     const ss = textSelOn() ? stageSel.current : null;
-    const r0 = t.ph ? phRichOf(s, t.ph, lay) : shapeRichOf(sh!);
+    const r0 = t.ph ? phRichOf(s, t.ph, lay) : t.cell ? (ed?.classList.contains('rt') ? cellRich(sh!, ...t.cell, shBase(sh!)) : undefined) : shapeRichOf(sh!);
     let r: Rich; let cut: number[] | undefined;
     if (r0) r = focused && ed!.classList.contains('rt') ? richFromDom(ed!, r0) : r0;
     else {
-      const text = focused && !ed!.classList.contains('rt') ? plainText(ed!).text.replace(/\n$/, '') : t.ph ? s[t.ph] : sh!.text ?? '';
-      ({ rich: r, cut } = richOfPlain(text, t.ph ? phBase(t.ph) : shBase(sh!)));
+      const text = focused && !ed!.classList.contains('rt') ? plainText(ed!).text.replace(/\n$/, '') : t.ph ? s[t.ph] : t.cell ? sh!.rows![t.cell[0]][t.cell[1]] : sh!.text ?? '';
+      if (t.cell) { const [y, x] = t.cell; r = cellRich({ ...sh!, rows: sh!.rows!.map((q, i) => (i === y ? q.map((v, j) => (j === x ? text : v)) : q)) }, y, x, shBase(sh!)); }
+      else ({ rich: r, cut } = richOfPlain(text, t.ph ? phBase(t.ph) : shBase(sh!)));
     }
     let [a, f] = allRange(r);
     if (ss) {
@@ -934,8 +956,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     if (!nr) return;
     // vẽ lại ngay trong lượt này để phím gõ liền sau đó rơi đúng chỗ (gõ nhanh, bộ gõ tiếng Việt)
     flushSync(() => {
-      if (focused) ed!.blur();
+      if (focused) ed0!.blur();
       if (t.ph) patch({ [t.ph]: plainOf(nr), phRich: { ...s.phRich, [t.ph]: nr } } as Partial<SlideT>);
+      else if (t.cell) putCell(sh!, t.cell[0], t.cell[1], plainOf(nr), nr);
       else patchShape(t.sh!, { rich: nr, text: plainOf(nr) || undefined });
     });
     if (ss) restoreSel(t, keep[0], keep[1], typing);
@@ -943,7 +966,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /** định dạng ký tự: mk nhận các đoạn chữ trong vùng (để bật/tắt), trả về hàm đổi đoạn chữ */
   const fmtRun = (mk: (runs: Run[]) => (x: Run, p: Para) => Run, table?: (sh: Shape) => Partial<Shape> | null) =>
     textOp('run', (r, a, f) => { const runs = runsIn(r, a, f); return mapRuns(r, a, f, mk(runs.length ? runs : [runAt(r, a)!])); }, {
-      table, all: (rs) => { const fn = mk(rs.flatMap((r) => runsIn(r, ...allRange(r)))); return (r, a, f) => mapRuns(r, a, f, fn); }, typing: (r, a) => { const x = runAt(r, a); const p = r.paras[a[0]]; return x && p ? mk([x])(x, p) : null; },
+      table, all: (rs) => { const fn = mk(rs.flatMap((r) => runsIn(r, ...allRange(r)))); return (r, a, f) => mapRuns(r, a, f, fn); }, empty: (rs) => mk(rs.flatMap((r) => { const l = runsIn(r, ...allRange(r)); return l.length ? l : [runAt(r, [0, 0])!].filter(Boolean); })), typing: (r, a) => { const x = runAt(r, a); const p = r.paras[a[0]]; return x && p ? mk([x])(x, p) : null; },
     });
   const fmtPara = (mk: (paras: Para[], r: Rich) => (p: Para, i: number) => Para, table?: (sh: Shape) => Partial<Shape> | null) =>
     textOp('para', (r, a, f) => { const [s0, e0] = order(a, f); return mapParas(r, a, f, mk(r.paras.slice(s0[0], e0[0] + 1), r)); }, { table, all: (rs) => (r, a, f) => mapParas(r, a, f, mk(rs.flatMap((x) => x.paras), r)) });
@@ -953,8 +976,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const srcTextFmt = (): { run: Run; para: Para } | null => {
     const id = objSel; if (!id) return null;
     const sh = isPh(id) ? undefined : s.shapes.find((x) => x.id === id);
-    if (!isPh(id) && (!sh || !sh.text || ['table', 'image', 'chart', 'keep', 'line'].includes(sh.kind))) return null;
-    const r0 = isPh(id) ? phRichOf(s, id, lay) : shapeRichOf(sh!);
+    const cl = sh?.kind === 'table' ? cellsNow(sh)?.[0] : undefined;
+    if (!isPh(id) && !cl && (!sh || !sh.text || ['table', 'image', 'chart', 'keep', 'line'].includes(sh.kind))) return null;
+    const r0 = isPh(id) ? phRichOf(s, id, lay) : cl ? cellRich(sh!, ...cl, shBase(sh!)) : shapeRichOf(sh!);
     const { rich, cut } = r0 ? { rich: r0, cut: undefined } : richOfPlain(isPh(id) ? s[id] : sh!.text!, isPh(id) ? phBase(id) : shBase(sh!));
     const ss = textSelOn() ? stageSel.current : null;
     let [a] = ss ? order(ss.a, ss.f) : [[0, 0] as TPos];
@@ -989,7 +1013,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     return { ...p, lvl, marL: Math.max(0, p.marL + d * 36 * r.ptPx) };
   });
   const lineSpacing = (pct: number) => fmtPara(() => (p) => ({ ...p, ln: { pct } }));
-  const anchorText = (anchor: Rich['anchor']) => textOp('box', (r) => ({ ...r, anchor, bRaw: r.bRaw?.replace(/\sanchor="[^"]*"/, ` anchor="${anchor}"`) ?? r.bRaw }));
+  const anchorText = (anchor: Rich['anchor']) => { const tb = curShape(); if (tb?.kind === 'table') { patchShape(tb.id, putCells(tb, cellsNow(tb) ?? cellsOf(tb), (f) => ({ ...f, anchor }))); return; } anchorBox(anchor); };
+  const anchorBox = (anchor: Rich['anchor']) => textOp('box', (r) => ({ ...r, anchor, bRaw: r.bRaw?.replace(/\sanchor="[^"]*"/, ` anchor="${anchor}"`) ?? r.bRaw }));
   /** Dấu đầu dòng/Đánh số: bật cho các đoạn đang chọn; tất cả đã có thì tắt (như PowerPoint) */
   /** Dấu đầu dòng / đánh số cho các đoạn đang chọn. spec: dấu (ch) hoặc kiểu số (auto); null = bỏ. Bấm nút: bật/tắt theo dấu/kiểu dùng gần nhất. */
   const setBullet = (spec: { ch?: string; auto?: string } | null, toggle = false) => fmtPara((ps, r) => {
@@ -1036,19 +1061,21 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     return (p) => (p === first && p.bu ? { ...p, bu: n > 1 ? { ...p.bu, start: n } : (({ start: _s, ...rest }) => rest)(p.bu) } : p);
   });
   /** định dạng hiện hành cho Ribbon: theo con trỏ khi đang sửa chữ, theo hình khi chọn cả hình */
-  const objFmt = (): TextFmt | null => {
-    if (!objSel) return null;
-    if (isPh(objSel)) {
-      const r = phRichOf(s, objSel, lay); const b = phBase(objSel);
-      const p0 = r?.paras[0]; const x = r ? runAt(r, [0, 0]) : undefined;
-      return x && p0 ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: p0.algn, bu: !p0.bu ? '' : p0.bu.auto ? 'ol' : 'ul' } : { font: b.font, sz: b.sz, b: !!b.b, i: false, u: false, st: false, al: b.algn };
-    }
-    const sh = s.shapes.find((x) => x.id === objSel); if (!sh) return null;
-    if (sh.kind === 'table') return { font: sh.font ?? master.bodyFont, sz: sh.textSize ?? 18, b: !!sh.bold, i: !!sh.italic, u: false, st: false, al: 'l' };
-    const r = shapeRichOf(sh);
-    if (r) { const x = runAt(r, [0, 0]); const b0 = r.paras[0]?.bu; return x ? { font: x.font, sz: x.sz, b: !!x.b, i: !!x.i, u: !!x.u, st: !!x.strike, al: r.paras[0]?.algn ?? 'l', bu: !b0 ? '' : b0.auto ? 'ol' : 'ul' } : null; }
-    const b = shBase(sh); return { font: b.font, sz: b.sz, b: !!b.b, i: !!b.i, u: false, st: false, al: b.algn };
+  const fmtOfRich = (rs: Rich[]): TextFmt | null => {
+    // cả vùng cùng một kiểu thì hiện, lẫn lộn thì để trống
+    const ps = rs.flatMap((r) => r.paras.filter((p) => paraLen(p) > 0)), use = ps.length ? ps : rs.flatMap((r) => r.paras.slice(0, 1)); if (!use.length) return null;
+    const xs = use.flatMap((p) => { const l = p.runs.filter((x) => !x.br && x.t); return l.length ? l : [{ t: '', sz: p.sz, color: p.color, font: p.font, b: p.b, i: p.i, u: p.u } as Run]; }), all = <T,>(l: T[]): T | undefined => (l.every((v) => v === l[0]) ? l[0] : undefined);
+    const kind = all(use.map((p) => (!p.bu ? '' : p.bu.auto ? 'ol' : 'ul'))) as TextFmt['bu'];
+    return { font: all(xs.map((x) => x.font)) ?? '', sz: all(xs.map((x) => x.sz)) ?? NaN, b: xs.every((x) => !!x.b), i: xs.every((x) => !!x.i), u: xs.every((x) => !!x.u), st: xs.every((x) => !!x.strike), al: all(use.map((p) => (p.algn === 'dist' ? 'just' : p.algn))) ?? '', bu: kind ?? '' };
   };
+  const richOfObj = (id: string): Rich[] => {
+    if (isPh(id)) return [phRichOf(s, id, lay) ?? richOfPlain(s[id], phBase(id)).rich];
+    const sh = s.shapes.find((x) => x.id === id); if (!sh || ['image', 'chart', 'keep', 'line'].includes(sh.kind)) return [];
+    if (sh.kind === 'table') return (cellsNow(sh) ?? cellsOf(sh)).map(([r, c]) => cellRich(sh, r, c, shBase(sh)));
+    if (sh.kids) return sh.kids.flatMap((k) => { const r = shapeRichOf(k) ?? (k.text ? richOfPlain(k.text, shBase(k)).rich : undefined); return r ? [r] : []; });
+    return [shapeRichOf(sh) ?? richOfPlain(sh.text ?? '', shBase(sh)).rich];
+  };
+  const objFmt = (): TextFmt | null => (objSel ? fmtOfRich(selIds.flatMap(richOfObj)) : null);
   const curFmt = textSelOn() && tf ? tf : objFmt();
   /* Chữ không tràn khung: sau khi sửa chữ, cỡ chữ, khung hoặc bố cục thì co chữ cho vừa (hộp văn bản: khung cao theo chữ).
      Trang của tệp chưa sửa thì giữ nguyên mức co đã lưu. Gộp vào bước vừa làm, không thêm bước Hoàn tác. */
@@ -1160,27 +1187,30 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const sh: Shape = { id: uid(), kind: 'table', x: 80, y: 160, w: slideSize.w - 160, h, fill: master.accent, stroke: '#000000', rows, colW: Array(c).fill(1 / c), hdr: true, textSize: 18, name: `Bảng ${s.shapes.filter((x) => x.kind === 'table').length + 1}` };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id); setDlg(null);
   };
-  const tableOp = (op: 'rowAbove' | 'rowBelow' | 'colLeft' | 'colRight' | 'delRow' | 'delCol') => {
+  const tableOp = (op: TblOp) => {
     const sh = curShape(); if (!sh?.rows) return;
-    const r = cellSel?.id === sh.id ? cellSel.r : sh.rows.length - 1, c = cellSel?.id === sh.id ? cellSel.c : sh.rows[0].length - 1;
-    let rows = sh.rows.map((x) => [...x]); let colW = sh.colW ?? rows[0].map(() => 1 / rows[0].length);
-    const cols = rows[0].length;
-    if (op === 'rowAbove' || op === 'rowBelow') rows.splice(op === 'rowAbove' ? r : r + 1, 0, Array(cols).fill(''));
-    else if (op === 'delRow') { if (rows.length <= 1) return; rows.splice(r, 1); }
-    else if (op === 'colLeft' || op === 'colRight') { const at = op === 'colLeft' ? c : c + 1; rows = rows.map((x) => { const y = [...x]; y.splice(at, 0, ''); return y; }); colW = [...colW]; colW.splice(at, 0, 1 / cols); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
-    else { if (cols <= 1) return; rows = rows.map((x) => { const y = [...x]; y.splice(c, 1); return y; }); colW = [...colW]; colW.splice(c, 1); const t = colW.reduce((a, b) => a + b, 0); colW = colW.map((v) => v / t); }
-    // bảng đọc từ tệp: định dạng từng ô, chiều cao hàng và ánh xạ về ô gốc đi theo; hàng/cột mới chép kiểu của hàng/cột cạnh
-    const row = op === 'rowAbove' || op === 'rowBelow' || op === 'delRow', del = op.startsWith('del');
-    const at = op === 'rowBelow' ? r + 1 : op === 'colRight' ? c + 1 : row ? r : c, src = row ? r : c;
-    const cellFmt = sh.cellFmt && (row ? (del ? sh.cellFmt.filter((_, i) => i !== at) : [...sh.cellFmt.slice(0, at), sh.cellFmt[src].map(blankFmt), ...sh.cellFmt.slice(at)])
-      : sh.cellFmt.map((x) => (del ? x.filter((_, i) => i !== at) : [...x.slice(0, at), blankFmt(x[src]), ...x.slice(at)])));
-    const tmap = sh.kobj ? { r: row ? mapSplice(sh.tmap?.r, sh.rows.length, at, del, src) : sh.tmap?.r ?? sh.rows.map((_, i) => i), c: row ? sh.tmap?.c ?? sh.rows[0].map((_, i) => i) : mapSplice(sh.tmap?.c, cols, at, del, src) } : undefined;
-    const rowH = row && sh.rowH?.length === sh.rows.length ? (del ? sh.rowH.filter((_, i) => i !== at) : [...sh.rowH.slice(0, at), sh.rowH[src], ...sh.rowH.slice(at)]) : sh.rowH;
-    const h = op.startsWith('row') ? sh.h + Math.round(sh.h / sh.rows.length) : op === 'delRow' ? Math.max(30, sh.h - Math.round(sh.h / sh.rows.length)) : sh.h;
-    const n = respan(sh, rows, cellFmt, row, at, del);
-    patchShape(sh.id, { colW, h, rowH, rows: n.rows, span: n.span, ...(n.cellFmt ? { cellFmt: n.cellFmt } : {}), ...(tmap ? { tmap } : {}) });
+    const g = rngOf(sh), r = cellSel?.id === sh.id ? Math.min(cellSel.r, sh.rows.length - 1) : sh.rows.length - 1, c = cellSel?.id === sh.id ? Math.min(cellSel.c, sh.rows[0].length - 1) : sh.rows[0].length - 1;
+    // đang chọn vùng ô: xóa đúng các hàng/cột của vùng; chèn đúng bằng số hàng/cột của vùng
+    const row = op === 'rowAbove' || op === 'rowBelow' || op === 'delRow', n = g ? (row ? g.r1 - g.r0 : g.c1 - g.c0) + 1 : 1;
+    if (op === 'delRow' && n >= sh.rows.length || op === 'delCol' && n >= sh.rows[0].length) { if (g) { patch({ shapes: s.shapes.filter((x) => x.id !== sh.id) }); setObjSel(null); } return; }
+    let cur0 = sh; const far = op === 'rowBelow' || op === 'colRight'; // chèn dưới/phải: sau hàng/cột cuối vùng
+    for (let k = 0; k < n; k++) { const p = tableStep(cur0, op, g ? (far ? g.r1 : g.r0) : r, g ? (far ? g.c1 : g.c0) : c); if (!p) return; cur0 = { ...cur0, ...p }; }
+    setCellRng(null); patchShape(sh.id, { colW: cur0.colW, h: cur0.h, rowH: cur0.rowH, rows: cur0.rows, span: cur0.span, cellFmt: cur0.cellFmt, ...(cur0.tmap ? { tmap: cur0.tmap } : {}) });
   };
-  const setCell = (id: string, r: number, c: number, text: string) => { const sh = s.shapes.find((x) => x.id === id); if (!sh?.rows) return; const rows = sh.rows.map((x) => [...x]); rows[r][c] = text; patchShape(id, { rows }); };
+  const tableOpRef = useRef(tableOp); tableOpRef.current = tableOp;
+  const putCell = (sh: Shape, r: number, c: number, text: string, rich?: Rich) => { const rows = sh.rows!.map((x) => [...x]); rows[r][c] = text; patchShape(sh.id, { rows, ...(rich ? putCells(sh, [[r, c]], (f) => ({ ...f, rich })) : {}) }); };
+  const setCell = (id: string, r: number, c: number, text: string, rich?: Rich) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.rows?.[r]?.[c] !== undefined) putCell(sh, r, c, text, rich); };
+  const fillCells = (sh: Shape, c: string) => patchShape(sh.id, putCells(sh, cellsNow(sh) ?? cellsOf(sh), (f) => ({ ...f, fill: c || 'transparent' })));
+  const cellFillNow = (sh: Shape) => { const l = (cellsNow(sh) ?? cellsOf(sh)).map(([r, c]) => sh.cellFmt?.[r]?.[c]?.fill ?? ''); return l.every((v) => v === l[0]) ? l[0] : ''; };
+  const pickCells = (sh: Shape, how: 'cell' | 'row' | 'col' | 'all') => {
+    const g = rngOf(sh) ?? { id: sh.id, r0: cellSel?.id === sh.id ? cellSel.r : 0, c0: cellSel?.id === sh.id ? cellSel.c : 0, r1: cellSel?.id === sh.id ? cellSel.r : 0, c1: cellSel?.id === sh.id ? cellSel.c : 0 }, R = sh.rows!.length - 1, C = sh.rows![0].length - 1;
+    (document.activeElement as HTMLElement | null)?.blur?.(); window.getSelection()?.removeAllRanges(); stageSel.current = null; setTf(null);
+    setCellRng(growRng(sh, how === 'row' ? { ...g, c0: 0, c1: C } : how === 'col' ? { ...g, r0: 0, r1: R } : how === 'all' ? { id: sh.id, r0: 0, c0: 0, r1: R, c1: C } : g));
+  };
+  const pickMenu = (sh: Shape): MenuItem[] => [
+    { label: 'Chọn ô', icon: I16(Square), onClick: () => pickCells(sh, 'cell') }, { label: 'Chọn hàng', icon: I16(Rows3), onClick: () => pickCells(sh, 'row') },
+    { label: 'Chọn cột', icon: I16(Columns3), onClick: () => pickCells(sh, 'col') }, { label: 'Chọn mọi ô', icon: I16(Table), shortcut: 'Ctrl+A', onClick: () => pickCells(sh, 'all') },
+  ];
   const insertChart = (spec: ChartSpec) => {
     const sh: Shape = { id: uid(), kind: 'chart', x: 120, y: 130, w: slideSize.w - 240, h: Math.min(slideSize.h - 180, 380), fill: 'transparent', stroke: 'transparent', chart: spec, name: `Biểu đồ ${s.shapes.filter((x) => x.kind === 'chart').length + 1}` };
     patch({ shapes: [...s.shapes, sh] }); setObjSel(sh.id);
@@ -1388,7 +1418,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const buKindRef = useRef<(t: TTarget, pi: number) => 'ul' | 'ol' | ''>(() => '');
   buKindRef.current = (tt, pi) => {
     const sh = tt.sh ? s.shapes.find((x) => x.id === tt.sh) : undefined;
-    const r = tt.ph ? phRichOf(s, tt.ph, lay) : sh ? shapeRichOf(sh) : undefined;
+    const r = tt.ph ? phRichOf(s, tt.ph, lay) : sh && tt.cell ? (sh.rows?.[tt.cell[0]]?.[tt.cell[1]] !== undefined ? cellRich(sh, ...tt.cell, shBase(sh)) : undefined) : sh ? shapeRichOf(sh) : undefined;
     const bu = r?.paras[pi]?.bu;
     return !bu ? '' : bu.auto ? 'ol' : 'ul';
   };
@@ -1478,7 +1508,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       if (!activeRef.current || show || dlg || shpDlg) return;
       const tg = e.target as HTMLElement;
       const inText = tg.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tg.tagName);
-      const stageEd = inText && tg.isContentEditable && tg.tagName !== 'TD' && !!tg.closest('.slide-stage .slide');
+      const stageEd = inText && tg.isContentEditable && tg.tagName !== 'TD' && !!tg.closest('.slide-stage .slide'), cellEd = tg.tagName === 'TD' && tg.isContentEditable && !!tg.closest('.slide-stage .slide');
       const ctrl = e.ctrlKey || e.metaKey;
       const done = () => { e.preventDefault(); e.stopPropagation(); };
       if (fmtPainter && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph'].includes(e.key)) setFmtPainter(null);
@@ -1491,7 +1521,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       // Hoàn tác/Làm lại: đang gõ trên trang thì hoàn tác phần gõ trước, hết thì hoàn tác thao tác trên trang
       if (ctrl && !e.altKey && (!inText || stageEd || (tg.tagName === 'TD' && !!tg.closest('.slide-stage .slide'))) && (e.code === 'KeyZ' || e.code === 'KeyY')) { done(); undoRedo(e.code === 'KeyY' || e.shiftKey); return; }
       // định dạng chữ: khi đang sửa chữ trên trang hoặc đang chọn cả hình/chỗ giữ chỗ
-      if (view === 'normal' && (stageEd || (!inText && objSel))) {
+      if (view === 'normal' && (stageEd || cellEd || (!inText && objSel))) {
         if (ctrl && e.shiftKey && !e.altKey && (e.code === 'Period' || e.key === '>')) { done(); growFont(1); return; }
         if (ctrl && e.shiftKey && !e.altKey && (e.code === 'Comma' || e.key === '<')) { done(); growFont(-1); return; }
         if (ctrl && !e.shiftKey && !e.altKey) {
@@ -1515,8 +1545,21 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         return;
       }
       // Esc khi đang gõ trong ô bảng: thoát ô, chọn cả bảng (gõ dở vẫn được giữ)
-      if (e.key === 'Escape' && tg.tagName === 'TD' && tg.closest('.slide-stage .slide')) { done(); tg.blur(); window.getSelection()?.removeAllRanges(); const id = tg.closest<HTMLElement>('[data-sh]')?.dataset.sh; if (id) setObjSel(id); return; }
+      if (e.key === 'Escape' && tg.tagName === 'TD' && tg.closest('.slide-stage .slide')) { done(); tg.blur(); window.getSelection()?.removeAllRanges(); stageSel.current = null; setTf(null); setCellSel((c) => c && { ...c }); const id = tg.closest<HTMLElement>('[data-sh]')?.dataset.sh; if (id) setObjSel(id); return; }
       if (inText) return;
+      const tb = objSel && view === 'normal' && paneRef.current === 'stage' ? s.shapes.find((x) => x.id === objSel) : undefined, rg0 = rngOf(tb);
+      if (tb && rg0) {
+        // đang chọn vùng ô: phím xóa (cả phím delete của Mac = Backspace) xóa nội dung các ô, bảng và định dạng giữ nguyên
+        if (!ctrl && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) { done(); patchShape(tb.id, clearCells(tb, cellsOf(tb, rg0))); return; }
+        if (e.key === 'Escape') { done(); setCellRng(null); return; }
+        if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyA') { done(); pickCells(tb, 'all'); return; }
+        const ar = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key as 'ArrowLeft'];
+        if (ar && !ctrl && !e.altKey && e.shiftKey) { done(); const a = rg0, R = tb.rows!.length - 1, C = tb.rows![0].length - 1; setCellRng(growRng(tb, { ...a, r1: Math.max(a.r0, Math.min(R, a.r1 + ar[0])), c1: Math.max(a.c0, Math.min(C, a.c1 + ar[1])) })); return; }
+        const focusCell = (r: number, c: number) => { const td = liveEl({ sh: tb.id, cell: [r, c] }); if (!td) return; setCellRng(null); td.focus(); const k = document.createRange(); k.selectNodeContents(td.querySelector('.rt-p:last-child') ?? td); k.collapse(false); const l = window.getSelection(); l?.removeAllRanges(); l?.addRange(k); };
+        if (ar && !ctrl && !e.altKey) { done(); const [a, b] = [rg0.r0 + ar[0], rg0.c0 + ar[1]]; focusCell(Math.max(0, Math.min(tb.rows!.length - 1, a)), Math.max(0, Math.min(tb.rows![0].length - 1, b))); return; }
+        if (!ctrl && !e.altKey && (e.key === 'Enter' || e.key === 'F2')) { done(); focusCell(rg0.r0, rg0.c0); return; }
+        if (!ctrl && !e.altKey && (e.key.length === 1 || e.keyCode === 229)) { focusCell(rg0.r0, rg0.c0); return; } // gõ: chữ nối vào ô đầu vùng, không mất chữ cũ
+      }
       if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyC') { done(); copy(); return; }
       if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyX') { done(); cut(); return; }
       if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyV') { const t0 = Date.now(); setTimeout(() => { if (pasteAt.current < t0) void paste(); }, 150); return; }
@@ -1693,6 +1736,21 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       );
     }
     if (lineSel.length) items.push(...lineMenu(), { sep: true });
+    // chuột phải trong bảng: chỉ lệnh của ô, hàng, cột; bấm vào khung bảng: lệnh của cả bảng
+    if (sh?.kind === 'table' && (t.closest('.sl-tbl td') || rngOf(sh))) {
+      const at = t.closest<HTMLElement>('td[data-rc]')?.dataset.rc?.split(',').map(Number), n = rngOf(sh); if (at && !n) setCellSel({ id: sh.id, r: at[0], c: at[1] });
+      items.push(
+        ...(n ? [{ label: 'Xóa nội dung ô', icon: I16(Eraser), shortcut: 'Delete', onClick: () => patchShape(sh.id, clearCells(sh, cellsOf(sh, n))) }] : []),
+        { label: 'Tô nền ô', icon: I16(PaintBucket), sub: colorMenu((c) => fillCells(sh, c), cellFillNow(sh), 'Không tô màu'), subCols: 10 },
+        { label: 'Căn chữ theo chiều dọc', icon: I16(AlignVerticalJustifyCenter), sub: alignTextMenu },
+        { sep: true },
+        { label: 'Chèn', icon: I16(Rows3), sub: [{ label: 'Chèn hàng trên', icon: I16(Rows3), onClick: () => tableOpRef.current('rowAbove') }, { label: 'Chèn hàng dưới', icon: I16(Rows3), onClick: () => tableOpRef.current('rowBelow') }, { label: 'Chèn cột trái', icon: I16(Columns3), onClick: () => tableOpRef.current('colLeft') }, { label: 'Chèn cột phải', icon: I16(Columns3), onClick: () => tableOpRef.current('colRight') }] },
+        { label: 'Xóa hàng', icon: I16(Trash2), onClick: () => tableOpRef.current('delRow') }, { label: 'Xóa cột', icon: I16(Trash2), onClick: () => tableOpRef.current('delCol') },
+        { label: 'Chọn', icon: I16(MousePointer2), sub: () => pickMenu(sh) },
+        { sep: true }, { label: 'Xóa bảng', icon: I16(Trash2), onClick: delObjs }, comment,
+      );
+      return setCtxMenu({ x: e.clientX, y: e.clientY, items });
+    }
     if (sh) {
       items.push(
         ...(multiObj || sh.kids ? [{ label: 'Nhóm', icon: I16(Group), shortcut: 'Ctrl+G', disabled: selShapes.length < 2, onClick: groupObjs }, { label: 'Bỏ nhóm', icon: I16(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !selShapes.some((x) => x.kids), onClick: ungroupObjs }] : []),
@@ -1751,12 +1809,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   /* ô phông/cỡ của Ribbon theo định dạng hiện hành; danh sách cỡ chữ như PowerPoint */
   const fontVal = curFmt?.font ?? master.bodyFont;
   const fontOpts = fontList.includes(fontVal) ? fontList : [fontVal, ...fontList];
-  const sizeVal = curFmt ? fmtSize(curFmt.sz) : '';
+  const sizeVal = curFmt && curFmt.sz > 0 ? fmtSize(curFmt.sz) : '';
   const sizeOpts = [...(sizeVal && !PPT_SIZES.map(fmtSize).includes(sizeVal) ? [sizeVal] : !sizeVal ? [''] : []), ...PPT_SIZES.map(fmtSize)];
   const curPara = (): Para | undefined => {
     const id = objSel; if (!id) return undefined;
     const sh = isPh(id) ? undefined : s.shapes.find((x) => x.id === id);
-    const r = isPh(id) ? phRichOf(s, id, lay) : sh ? shapeRichOf(sh) : undefined;
+    const r = isPh(id) ? phRichOf(s, id, lay) : sh?.kind === 'table' ? richOfObj(id)[0] : sh ? shapeRichOf(sh) : undefined;
     return r?.paras[textSelOn() ? Math.min(stageSel.current!.a[0], r.paras.length - 1) : 0];
   };
   const lineSpacingMenu = (): MenuItem[] => {
@@ -1766,7 +1824,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const alignTextMenu = (): MenuItem[] => {
     const id = objSel; const sh = id && !isPh(id) ? s.shapes.find((x) => x.id === id) : undefined;
     const r = isPh(id) ? phRichOf(s, id, lay) : sh ? shapeRichOf(sh) : undefined;
-    const cur = r?.anchor ?? (sh ? (sh.kind === 'text' ? 't' : 'ctr') : 't');
+    const an = sh?.kind === 'table' ? (cellsNow(sh) ?? cellsOf(sh)).map(([y, x]) => sh.cellFmt?.[y]?.[x]?.anchor ?? (sh.cellFmt && !sh.over ? 't' : 'ctr')) : null;
+    const cur = an ? (an.every((v) => v === an[0]) ? an[0] : '') : r?.anchor ?? (sh ? (sh.kind === 'text' ? 't' : 'ctr') : 't');
     return [
       { label: 'Trên', icon: <AlignVerticalJustifyStart size={16} />, checked: cur === 't', onClick: () => anchorText('t') },
       { label: 'Giữa', icon: <AlignVerticalJustifyCenter size={16} />, checked: cur === 'ctr', onClick: () => anchorText('ctr') },
@@ -1928,11 +1987,11 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       { id: 'opt', label: 'Tùy chọn kiểu bảng', items: [stack([sm({ id: 'hdr', label: 'Hàng tiêu đề', icon: Rows3, active: !!shape.hdr, onClick: () => patchShape(shape.id, { hdr: !shape.hdr }) })], [sm({ id: 'tdel', label: 'Xóa bảng', icon: Trash2, onClick: () => { patch({ shapes: s.shapes.filter((x) => x.id !== shape.id) }); setObjSel(null); } })])] },
       { id: 'tstyles', label: 'Kiểu bảng', items: [{ type: 'gallery', width: 320, entries: QUICK.filter((q) => q[1] !== 'transparent').map((q) => ({ label: q[0], active: shape.fill === q[1], style: { background: q[1], color: q[3], border: `1px solid ${q[2]}`, padding: '4px 8px', fontSize: 12 }, onClick: () => patchShape(shape.id, { fill: q[1], stroke: q[2] === shape.stroke ? q[2] : q[2] }) })) }, stack(
         [sm({ id: 'tfill', label: 'Màu tiêu đề', icon: PaintBucket, swatch: shape.fill, menu: colorMenu((c) => patchShape(shape.id, { fill: c || 'transparent' }), shape.fill, 'Không tô màu'), menuCols: 10 })],
-        [sm({ id: 'tline', label: 'Màu viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => patchShape(shape.id, { stroke: c || 'transparent' }), shape.stroke, 'Không viền'), menuCols: 10 })],
-        [sel({ id: 'tsz', label: 'Cỡ chữ', options: ['10', '12', '14', '16', '18', '20', '24'], value: String(shape.textSize ?? 14), width: 60, onChange: (v) => patchShape(shape.id, { textSize: +v }) })],
-      )] },
+        [sm({ id: 'tline', label: 'Màu viền', icon: Frame, swatch: shape.stroke, menu: colorMenu((c) => { const l = cellsNow(shape); patchShape(shape.id, l ? lineCells(shape, l, c || 'transparent') : { stroke: c || 'transparent' }); }, shape.stroke, 'Không viền'), menuCols: 10 })],
+        [sm({ id: 'tcell', label: 'Tô nền ô', icon: PaintBucket, swatch: cellFillNow(shape), tip: 'Tô nền các ô đang chọn; không chọn ô nào thì tô cả bảng', menu: colorMenu((c) => fillCells(shape, c), cellFillNow(shape), 'Không tô màu'), menuCols: 10 })],
+      ), stack([sel({ id: 'tsz', label: 'Cỡ chữ', options: sizeOpts, value: sizeVal, width: 60, onChange: setFontSize })])] },
     ] }, { id: 'tlayout', label: 'Bố cục bảng', keytip: 'JL', contextual: true, groups: [
-      { id: 'rc', label: 'Hàng và cột', items: [big({ id: 'rabove', label: 'Chèn hàng trên', icon: Rows3, onClick: () => tableOp('rowAbove') }), big({ id: 'rbelow', label: 'Chèn hàng dưới', icon: Rows3, onClick: () => tableOp('rowBelow') }), big({ id: 'cleft', label: 'Chèn cột trái', icon: Columns3, onClick: () => tableOp('colLeft') }), big({ id: 'cright', label: 'Chèn cột phải', icon: Columns3, onClick: () => tableOp('colRight') }), stack([sm({ id: 'drow', label: 'Xóa hàng', icon: Trash2, onClick: () => tableOp('delRow') })], [sm({ id: 'dcol', label: 'Xóa cột', icon: Trash2, onClick: () => tableOp('delCol') })])] },
+      { id: 'rc', label: 'Hàng và cột', items: [big({ id: 'tpick', label: 'Chọn', icon: MousePointer2, tip: 'Chọn ô, hàng, cột hoặc mọi ô của bảng', menu: () => pickMenu(shape) }), big({ id: 'rabove', label: 'Chèn hàng trên', icon: Rows3, onClick: () => tableOp('rowAbove') }), big({ id: 'rbelow', label: 'Chèn hàng dưới', icon: Rows3, onClick: () => tableOp('rowBelow') }), big({ id: 'cleft', label: 'Chèn cột trái', icon: Columns3, onClick: () => tableOp('colLeft') }), big({ id: 'cright', label: 'Chèn cột phải', icon: Columns3, onClick: () => tableOp('colRight') }), stack([sm({ id: 'drow', label: 'Xóa hàng', icon: Trash2, onClick: () => tableOp('delRow') })], [sm({ id: 'dcol', label: 'Xóa cột', icon: Trash2, onClick: () => tableOp('delCol') })])] },
       sizeGroup(shape),
     ] });
   } else if (shape?.kind === 'chart' && view !== 'master') {
@@ -2167,7 +2226,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
             <SlideView key={preview.key} s={s} deck={deck} scale={scale} num={cur + 1} animOf={(t) => animStyle(previewTl.items, t, previewTl.groups, previewTl.groupLen, true)} />
           ) : (
             <SlideView s={s} deck={deck} scale={scale} num={cur + 1} editable={!viewLock} onRelink={relinkMedia} editReq={editReq} drawLine={drawIt} onDrawLine={endLine} onEdit={(p) => patch(p)} selected={objSel} onSelect={pickTarget} onShapeDrag={patchShape} multiSel={multiObj ? selIds : undefined} onMarquee={pickObjs} onBoxes={patchBoxes} onDragCopy={(l) => dupShapes(l, 0)} onPicPh={(ph) => { picPh.current = ph; picInput.current?.click(); }} onGesture={(on) => { hist.current.gesture = on ? 1 : 0; }} badges={animPane && !selPane && !cmtPane ? badges : undefined}
-              onCell={setCell} onCellFocus={(id, r, c) => setCellSel({ id, r, c })} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
+              onCell={setCell} cells={cellRng} onCells={(g) => { setCellRng(g); if (g) { setCellSel({ id: g.id, r: g.r0, c: g.c0 }); stageSel.current = null; setTf(null); } }} onCellFocus={(id, r, c) => { setCellSel({ id, r, c }); setCellRng(null); }} onShapeDblClick={(id) => { const sh = s.shapes.find((x) => x.id === id); if (sh?.kind === 'chart') setChartEdit({ id, spec: sh.chart }); }}
               showHidden={false} grid={grid} guides={guides} showComments={cmtPane} onCommentClick={(id) => { setCmtPane(true); setCmtFocus(id); }} />
           )}
         </div>

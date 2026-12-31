@@ -6934,4 +6934,9 @@
 "Thông điệp chính\nÝ thứ nhất\nÝ thứ hai\nÝ thứ ba":"Key message\nFirst item\nSecond item\nThird item",
 "Hàng đang ẩn do Lọc: vào Dữ liệu › Lọc, bỏ bộ lọc để hiện lại.":"These rows are hidden by a filter: go to Data › Filter and clear the filter to show them.",
 "Có cột ẩn ở đây: bấm đúp để hiện lại":"Hidden columns here: double-click to show them",
-"Có hàng ẩn ở đây: bấm đúp để hiện lại":"Hidden rows here: double-click to show them"}}
+"Có hàng ẩn ở đây: bấm đúp để hiện lại":"Hidden rows here: double-click to show them",
+"Đã sao chép {0} ô":"Copied {0} cells",
+"Chọn mọi ô":"Select all cells",
+"Căn chữ theo chiều dọc":"Vertical text alignment",
+"Tô nền các ô đang chọn; không chọn ô nào thì tô cả bảng":"Shade the selected cells; with no cell selected, shade the whole table",
+"Chọn ô, hàng, cột hoặc mọi ô của bảng":"Select a cell, row, column or all cells of the table"}}
