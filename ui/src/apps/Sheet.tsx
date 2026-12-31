@@ -33,7 +33,7 @@ import {
 import type { HfPic, Pic, Stroke, CustomView, CvSnap, SheetViewSt } from './sheet/model';
 import { CustomViewsDialog } from './sheet/custom-views';
 import { SizeRcDialog, type SizeAxis, type SizeOps } from './sheet/size-dialog';
-import { fitRowsOf, fitTyped, fmtUnit, fromUnit, loadUnit, minCols, numBad, numNeed, pageWidths, printWidth, putCols, putRows, rowNeeds, sameSize, saveUnit, setLock, showAll, toUnit, type SizeUnit, type TextAt } from './sheet/sizes';
+import { fitRowsOf, fitTyped, fmtUnit, fromUnit, loadUnit, minCols, numBad, numNeed, pageWidths, printWidth, putCols, putRows, unhideAt, rowNeeds, sameSize, saveUnit, setLock, showAll, toUnit, type SizeUnit, type TextAt } from './sheet/sizes';
 import { CommentsPane, ThreadCard, nowStamp, type ThreadOps } from './sheet/comments';
 import { newCmtId, type Thread } from './sheet/model';
 import { ChevronLeft, ChevronRight, Focus, MessageSquareReply, MessageSquareShare, MessageSquareX, MessagesSquare } from 'lucide-react';
@@ -5653,13 +5653,15 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     let f = find(0); if (!f.ks.length && !f.g.length) f = find(1);
     if (row && [...filterHidden].some((k) => hits(k, k, f.ks.length || f.g.length ? 0 : 1))) notify('Hàng đang ẩn do Lọc: vào Dữ liệu › Lọc, bỏ bộ lọc để hiện lại.');
     if (!f.ks.length && !f.g.length) return;
-    setSheet((S) => { const w = row ? S.rowH : S.colW, G = row ? S.groups : S.colGroups; f.ks.forEach((k) => { if (w) delete w[k]; }); f.g.forEach((i) => { if (G?.[i]) G[i].collapsed = false; }); });
+    setSheet((S) => { const w = row ? S.rowH : S.colW, G = row ? S.groups : S.colGroups; f.ks.forEach((k) => { if (w) unhideAt(S, row ? 'r' : 'c', k); }); f.g.forEach((i) => { if (G?.[i]) G[i].collapsed = false; }); });
   };
   const unhideRowsSel = () => unhideSel('row');
   const unhideColsSel = () => unhideSel('col');
   /** bấm đúp vào vạch đôi ở tiêu đề: hiện dải hàng/cột ẩn ngay sau hàng/cột k như Excel */
+  /** bấm đúp ở biên có hàng, cột ẩn ngay sau: đúng vạch đôi (2 điểm ảnh sát biên) thì hiện chỗ ẩn; lùi vào trong thì tự vừa hàng, cột này như Excel (KB-014) */
+  const onLine = (e: React.MouseEvent, ax: 'x' | 'y') => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); return ax === 'x' ? e.clientX > b.right - 2.3 : e.clientY > b.bottom - 2.3; };
   const hidAfter = (ax: 'row' | 'col', k: number) => (ax === 'row' ? sheet.rowH : sheet.colW)?.[k + 1] === 0;
-  const showAfter = (ax: 'row' | 'col', k: number) => setSheet((S) => { const w = ax === 'row' ? S.rowH : S.colW; for (let i = k + 1; w && w[i] === 0; i++) delete w[i]; });
+  const showAfter = (ax: 'row' | 'col', k: number) => setSheet((S) => { const w = ax === 'row' ? S.rowH : S.colW; for (let i = k + 1; w && w[i] === 0; i++) unhideAt(S, ax === 'row' ? 'r' : 'c', i); });
   /** Khóa ô (bật/tắt theo ô hiện hành như Excel) – chỉ có tác dụng khi trang được bảo vệ */
   /* ---------- Kiểu ô (Trang đầu › Kiểu › Kiểu ô) ---------- */
   const fileTheme = sheet.theme;
@@ -6062,7 +6064,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 })}
                 {/* dải kéo ăn sang hai bên vạch như Excel: phần nằm bên cột sau vẫn kéo cột trước */}
                 {c > 0 && <span className="col-rs2" onMouseDown={(e) => startResize(c - 1, e)} onDoubleClick={(e) => { e.stopPropagation(); if (colW(c - 1) === 0) { let k = c - 1; while (k > 0 && sheet.colW?.[k - 1] === 0) k--; showAfter('col', k - 1); } else autofitCols(fitTargets('col', c - 1)); }} title={colW(c - 1) === 0 ? 'Có cột ẩn ở đây: bấm đúp để hiện lại' : undefined} />}
-                <span className="col-rsz" onMouseDown={(e) => startResize(c, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('col', c)) showAfter('col', c); else autofitCols(fitTargets('col', c)); }} title={hidAfter('col', c) ? 'Có cột ẩn ở đây: bấm đúp để hiện lại' : 'Kéo để đổi độ rộng; bấm đúp để tự vừa khít dữ liệu (cột này nằm trong vùng chọn → mọi cột đang chọn)'} />
+                <span className="col-rsz" onMouseDown={(e) => startResize(c, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('col', c) && onLine(e, 'x')) showAfter('col', c); else autofitCols(fitTargets('col', c)); }} title={hidAfter('col', c) ? 'Bấm đúp đúng vạch đôi: hiện cột ẩn; bấm đúp sát bên trái vạch: tự vừa cột này' : 'Kéo để đổi độ rộng; bấm đúp để tự vừa khít dữ liệu (cột này nằm trong vùng chọn → mọi cột đang chọn)'} />
               </th>
             ))}
           </tr>
@@ -6080,7 +6082,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
                 const L = 1 + (lvl - 1) * 12;
                 if (r === summaryRow(g, sheet.olAbove)) return <button key={i} className="ol-btn" style={{ left: L }} title={g.collapsed ? 'Hiện chi tiết' : 'Ẩn chi tiết'} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); toggleGroup(i); }}>{g.collapsed ? '+' : '−'}</button>;
                 return r >= g.r0 && r <= g.r1 ? <span key={i} className={'ol-bar' + (r === (sheet.olAbove ? g.r1 : g.r0) ? (sheet.olAbove ? ' end b' : ' end') : '')} style={{ left: L + 6 }} /> : null;
-              })}{r > 0 && <span className="row-rs2" onMouseDown={(e) => startResizeRow(r - 1, e)} onDoubleClick={(e) => { e.stopPropagation(); if (sheet.rowH?.[r - 1] === 0) { let k = r - 1; while (k > 0 && sheet.rowH?.[k - 1] === 0) k--; showAfter('row', k - 1); } else autofitRowList(fitTargets('row', r - 1)); }} title={sheet.rowH?.[r - 1] === 0 ? 'Có hàng ẩn ở đây: bấm đúp để hiện lại' : undefined} />}<span className="row-rsz" onMouseDown={(e) => startResizeRow(r, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('row', r)) showAfter('row', r); else autofitRowList(fitTargets('row', r)); }} title={hidAfter('row', r) ? 'Có hàng ẩn ở đây: bấm đúp để hiện lại' : 'Kéo để đổi chiều cao; bấm đúp để tự vừa khít dữ liệu (hàng này nằm trong vùng chọn → mọi hàng đang chọn)'} /></th>
+              })}{r > 0 && <span className="row-rs2" onMouseDown={(e) => startResizeRow(r - 1, e)} onDoubleClick={(e) => { e.stopPropagation(); if (sheet.rowH?.[r - 1] === 0) { let k = r - 1; while (k > 0 && sheet.rowH?.[k - 1] === 0) k--; showAfter('row', k - 1); } else autofitRowList(fitTargets('row', r - 1)); }} title={sheet.rowH?.[r - 1] === 0 ? 'Có hàng ẩn ở đây: bấm đúp để hiện lại' : undefined} />}<span className="row-rsz" onMouseDown={(e) => startResizeRow(r, e)} onDoubleClick={(e) => { e.stopPropagation(); if (hidAfter('row', r) && onLine(e, 'y')) showAfter('row', r); else autofitRowList(fitTargets('row', r)); }} title={hidAfter('row', r) ? 'Bấm đúp đúng vạch đôi: hiện hàng ẩn; bấm đúp sát phía trên vạch: tự vừa hàng này' : 'Kéo để đổi chiều cao; bấm đúp để tự vừa khít dữ liệu (hàng này nằm trong vùng chọn → mọi hàng đang chọn)'} /></th>
               {Array.from({ length: CC }, (_, c) => {
                 if (!c) passOv = null;
                 const mg = mergeOf(r, c);

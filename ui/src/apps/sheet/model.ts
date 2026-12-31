@@ -149,7 +149,7 @@ export type SheetData = {
   tstyles?: TsDef[]; defTs?: string; defPvs?: string;
   /** kịch bản (Phân tích giả định); shown = kịch bản hiện gần nhất, ref = các ô kết quả của bản tóm tắt */
   scen?: Scenario[]; scenAt?: { shown?: number; ref?: string };
-  freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];
+  freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; /** cỡ (điểm ảnh) của cột, hàng lúc bị ẩn: hiện lại thì trả đúng cỡ cũ như Excel (KB-014); chỉ có khi cỡ cũ khác mặc định */ hidW?: Record<number, number>; hidH?: Record<number, number>; merges?: Rect[];
   /** hàng có chiều cao do tự tính (Excel: ht không kèm customHeight) – đặt tay thì bỏ dấu */ autoRows?: Record<number, 1>;
   filter?: Rect & { hide: Record<number, string[]> }; cf?: CF[];
   /** các bảng (Định dạng như bảng); tableStyle: dữ liệu cũ chỉ có một bảng – đọc qua tablesOf() */

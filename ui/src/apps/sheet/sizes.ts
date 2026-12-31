@@ -81,15 +81,26 @@ const wrapRows = (s: SheetData, cols: Set<number>) => {
   return out;
 };
 /** đặt độ rộng cột; ws: một số cho mọi cột hoặc riêng từng cột. 0 = ẩn */
+/** ẩn (cỡ 0): nhớ cỡ đang có để hiện lại đúng cỡ đó như Excel; đặt cỡ khác cho chỗ đang ẩn thì quên cỡ đã nhớ */
+function remember(s: SheetData, ax: 'c' | 'r', k: number, to: number) {
+  const cur = (ax === 'c' ? s.colW : s.rowH)?.[k], key = ax === 'c' ? 'hidW' : 'hidH';
+  if (to === 0) { if (cur === 0) return; const m = { ...(s[key] ?? {}) }; if (cur !== undefined) m[k] = cur; else delete m[k]; if (Object.keys(m).length) s[key] = m; else delete s[key]; return; }
+  if (s[key]?.[k] !== undefined) { const m = { ...s[key] }; delete m[k]; if (Object.keys(m).length) s[key] = m; else delete s[key]; }
+}
+/** hiện lại hàng, cột ẩn: trả cỡ đã nhớ lúc ẩn, không có thì về cỡ mặc định */
+export function unhideAt(s: SheetData, ax: 'c' | 'r', k: number) {
+  const w = ax === 'c' ? s.colW : s.rowH, key = ax === 'c' ? 'hidW' : 'hidH', was = s[key]?.[k]; if (!w) return;
+  if (was !== undefined) { w[k] = was; const m = { ...s[key] }; delete m[k]; if (Object.keys(m).length) s[key] = m; else delete s[key]; } else delete w[k];
+}
 export function putCols(s: SheetData, cols: number[], ws: number | Map<number, number>, txt: TextAt, keepRows?: Set<number>) {
   const min = s.full === true ? minCols(s, cols, txt) : null, ch = new Set<number>(); s.colW = { ...(s.colW ?? {}) };
-  for (const c of cols) { const w0 = typeof ws === 'number' ? ws : ws.get(c); if (w0 === undefined) continue; const w = w0 <= 2 ? 0 : Math.round(Math.max(Math.min(min?.get(c) ?? 0, wOf(s, c)), Math.min(MAX_W, w0))); if (w !== s.colW[c]) { s.colW[c] = w; ch.add(c); } }
+  for (const c of cols) { const w0 = typeof ws === 'number' ? ws : ws.get(c); if (w0 === undefined) continue; const w = w0 <= 2 ? 0 : Math.round(Math.max(Math.min(min?.get(c) ?? 0, wOf(s, c)), Math.min(MAX_W, w0))); if (w !== s.colW[c]) { remember(s, 'c', c, w); s.colW[c] = w; ch.add(c); } }
   if (ch.size && (s.fitRows === true || s.full === true)) fitRowsOf(s, wrapRows(s, ch), txt, s.fitRows === true, keepRows);
 }
 /** đặt chiều cao hàng; drag: cột có ô Xuống dòng tự co theo chiều cao mới (công tắc Cột tự co theo hàng) */
 export function putRows(s: SheetData, rows: number[], hs: number | Map<number, number>, txt: TextAt, drag = false) {
   s.rowH = { ...(s.rowH ?? {}) }; if (s.autoRows) s.autoRows = { ...s.autoRows }; const on = new Set<number>();
-  for (const r of rows) { const h = typeof hs === 'number' ? hs : hs.get(r); if (h === undefined) continue; s.rowH[r] = h <= 2 ? 0 : Math.round(Math.min(MAX_H, h)); if (s.autoRows) delete s.autoRows[r]; if (s.rowH[r]) on.add(r); }
+  for (const r of rows) { const h = typeof hs === 'number' ? hs : hs.get(r); if (h === undefined) continue; const h1 = h <= 2 ? 0 : Math.round(Math.min(MAX_H, h)); remember(s, 'r', r, h1); s.rowH[r] = h1; if (s.autoRows) delete s.autoRows[r]; if (s.rowH[r]) on.add(r); }
   if (drag && s.fitCols === true) { const w = colsForRows(s, on, txt); if (w.size) putCols(s, [...w.keys()], w, txt, on); }
   if (s.full === true) { const need = rowNeeds(s, on, txt); on.forEach((r) => { const n = need.get(r) ?? 0; if (n > s.rowH![r]) s.rowH![r] = n; }); }
 }

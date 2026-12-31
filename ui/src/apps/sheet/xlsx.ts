@@ -542,7 +542,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       // "từ cột này đến cột cuối" với độ rộng không đặt tay = độ rộng mặc định của trang, không phải 2.000 cột đặt riêng
       if ((atn(c, 'max') ?? 1) >= 16384 && !hidden && !lvl && !(at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true')) { if (w !== undefined && sd.defColW === undefined) sd.defColW = w2px(w); return; }
       for (let k = min; k <= max; k++) {
-        if (hidden) colW[k] = 0; else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
+        if (hidden) { colW[k] = 0; if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true') && w2px(w) !== sd.defColW) (sd.hidW ??= {})[k] = w2px(w); } else if (w !== undefined && (at(c, 'customWidth') === '1' || at(c, 'customWidth') === 'true' || sd.defColW === undefined || w2px(w) !== sd.defColW)) colW[k] = w2px(w);
         if (lvl > 0) colLv.set(k, Math.min(7, lvl)); if (/^(1|true)$/.test(at(c, 'collapsed') ?? '')) colCol.add(k);
       }
     });
@@ -559,7 +559,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const onRow = (at: (n: string) => string | undefined, cells: Iterable<RawCell>) => {
       const atn = (n: string) => { const v = at(n); return v === undefined || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v); };
       const r = (atn('r') ?? 0) - 1;
-      if (at('hidden') === '1' || at('hidden') === 'true') rowH[r] = 0;
+      if (at('hidden') === '1' || at('hidden') === 'true') { rowH[r] = 0; if (atn('ht') !== undefined && (at('customHeight') === '1' || at('customHeight') === 'true')) (sd.hidH ??= {})[r] = pt2px(atn('ht')!); }
       // ht không kèm customHeight = chiều cao Excel đã tự tính (hàng xuống dòng…): vẫn dùng, nhưng nhớ là hàng tự giãn
       else if (atn('ht') !== undefined) { rowH[r] = pt2px(atn('ht')!); if (!(at('customHeight') === '1' || at('customHeight') === 'true')) autoRows[r] = 1; }
       const lvl = atn('outlineLevel') ?? 0;
@@ -1469,7 +1469,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const w = sd.colW?.[c]; const keyed = colKeys.has(c); const lvl = colLv.get(c) ?? 0;
       const cs = colStyleOf(sd, c); const sx = cs ? styles.xfFor(cs) : 0;
       if (!keyed && !sx) { lastSeg = null; continue; }
-      if (w === 0) attrs.push(`width="${defW}"`, 'hidden="1"'); else if (keyed && (w !== undefined || lvl)) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
+      if (w === 0) { const hw = sd.hidW?.[c]; attrs.push(hw ? `width="${px2fw(hw, mdw)}"` : `width="${defW}"`, 'hidden="1"'); if (hw) attrs.push('customWidth="1"'); } else if (keyed && (w !== undefined || lvl)) attrs.push(`width="${px2fw(w ?? sd.defColW ?? 96, mdw)}"`, 'customWidth="1"'); else attrs.push(`width="${defW}"`);
       if (sx) attrs.push(`style="${sx}"`);
       if (lvl) attrs.push(`outlineLevel="${lvl}"`); if (colSum.has(c)) attrs.push('collapsed="1"');
       const as = attrs.join(' ');
@@ -1495,7 +1495,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
-      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); if (h) attrs.push(`ht="${px2pt(h)}"`, 'customHeight="1"'); } else if (h !== undefined) { attrs.push(`ht="${px2pt(h)}"`); if (!sd.autoRows?.[r]) attrs.push('customHeight="1"'); }
+      if (h === 0 || olHid.has(r)) { attrs.push('hidden="1"'); const hh = h || sd.hidH?.[r]; if (hh) attrs.push(`ht="${px2pt(hh)}"`, 'customHeight="1"'); } else if (h !== undefined) { attrs.push(`ht="${px2pt(h)}"`); if (!sd.autoRows?.[r]) attrs.push('customHeight="1"'); }
       const lv = olLv.get(r); if (lv) attrs.push(`outlineLevel="${Math.min(7, lv)}"`);
       if (olSum.has(r)) attrs.push('collapsed="1"');
       const cellsXml = (rows.get(r) ?? []).sort((a, b) => a[0] - b[0]).map(([c, cell]) => {

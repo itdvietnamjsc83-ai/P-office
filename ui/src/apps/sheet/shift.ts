@@ -135,11 +135,11 @@ export function shiftSheet(s: SheetData, axis: 'row' | 'col', at: number, delta:
     Object.entries(m).forEach(([c, v]) => { const n = to(+c); if (n >= 0) w[n] = v; });
     return w;
   };
-  if (axis === 'col') s.colW = shiftMap(s.colW);
+  if (axis === 'col') { s.colW = shiftMap(s.colW); if (s.hidW) s.hidW = shiftMap(s.hidW); }
   if (axis === 'col' && s.lockC) s.lockC = shiftMap(s.lockC); else if (axis === 'row' && s.lockR) s.lockR = shiftMap(s.lockR);
   // định dạng mặc định của cột: đoạn cột dời/giãn/co theo; cột chèn mới nằm trong đoạn thì cùng định dạng
   if (axis === 'col' && s.colFmt) { const l = s.colFmt.map((f) => { const sp = shiftSpan(f.c0, f.c1, at, delta, max, del, ins); return sp ? { ...f, c0: sp[0], c1: sp[1] } : null; }).filter((f): f is NonNullable<typeof f> => !!f); if (l.length) s.colFmt = l; else delete s.colFmt; }
-  if (axis === 'row') s.rowH = shiftMap(s.rowH);
+  if (axis === 'row') { s.rowH = shiftMap(s.rowH); if (s.hidH) s.hidH = shiftMap(s.hidH); }
   /* Vùng gắn với ô (gộp ô, định dạng có điều kiện, xác thực, bảng, lọc) giãn/co/dời theo như Excel:
      chèn ở giữa vùng → vùng dài thêm; xóa → vùng ngắn lại, xóa hết thì bỏ vùng */
   const [k0, k1] = axis === 'row' ? (['r0', 'r1'] as const) : (['c0', 'c1'] as const);
