@@ -40,7 +40,7 @@ describe('XLSX đối tượng (Đợt 4a)', () => {
     const chart = s.charts![0]; expect(chart.spec.type).toBe('col'); expect(chart.raw).toContain('graphicFrame'); expect(chart.spec.series[0].values.length).toBeGreaterThan(1);
     expect(f.unsupported).not.toContain('Biểu đồ');
     expect(s.split).toMatchObject({ r: 2, c: 2 });
-    expect(s.colGroups).toEqual([{ r0: 1, r1: 2, collapsed: false }]);
+    expect(s.colGroups).toEqual([{ r0: 1, r1: 2 }]);
     expect(s.cells.F2.v).toBe('TRUE'); expect(s.cells.F3.v).toBe('FALSE');
   });
   it('ghi lại: giữ biểu đồ và ảnh gốc, thêm ảnh mới, hộp kiểm, nét vẽ, chia cửa sổ; openpyxl + LibreOffice mở được; P.Office đọc lại đủ', async () => {

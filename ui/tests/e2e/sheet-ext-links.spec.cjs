@@ -2,7 +2,7 @@
    nguồn đổi thì đích đổi theo, chèn hàng ở nguồn thì công thức trỏ theo, Dán liên kết, lưu rồi mở lại, đóng nguồn, ngắt liên kết. */
 const { execFileSync } = require('node:child_process'), { join } = require('node:path');
 module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
-  const H = '.doc-host.act ', cx = page.context(), M = 'ControlOrMeta+'; await cx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }).catch(() => 0);
+  const H = '.doc-host.act ', cx = page.context(), M = 'ControlOrMeta+'; if (page.context().browser().browserType().name() === 'chromium') await cx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }).catch(() => 0);
   const fa = join(out, 'Don gia 2026.xlsx'), fb = join(out, 'Du toan A.xlsx'); execFileSync('python3', ['-I', join(fixtures, 'make_ext_books.py'), fa, fb]);
   const open = async (p, f) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click(H + 'button.launch.open, button.launch.open:visible')]); await c.setFiles(f); await p.waitForSelector(H + 'td[data-a="C1"]'); await p.waitForTimeout(250); };
   const win = async (f) => { const p = await cx.newPage(); p.on('pageerror', (e) => { throw e; }); await p.goto(baseURL); await open(p, f); return p; };

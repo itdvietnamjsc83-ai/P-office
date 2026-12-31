@@ -26,9 +26,10 @@ export function fxCss(fx: TextFx, k: number, color?: string): Record<string, str
 }
 const camel = (k: string) => k.replace(/^-webkit-/, 'Webkit-').replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 export const fxStyle = (fx: TextFx, k: number, color?: string) => Object.fromEntries(Object.entries(fxCss(fx, k, color)).map(([a, v]) => [camel(a), v]));
-/** thuộc tính style kèm hiệu ứng để Writer giữ và ghi lại: --tfx là toàn bộ hiệu ứng */
-export const fxDecl = (fx: TextFx, k = 4 / 3) => `--tfx:${encodeURIComponent(JSON.stringify(fx)).replace(/[()'*!]/g, (c) => '%' + c.charCodeAt(0).toString(16))};` + Object.entries(fxCss(fx, k)).map(([a, v]) => `${a}:${v}`).join(';');
-export function fxOf(v: string | null | undefined): TextFx | undefined { if (!v) return undefined; try { const o = JSON.parse(decodeURIComponent(v.trim())) as TextFx; return o && typeof o.c === 'string' ? o : undefined; } catch { return undefined; } }
+/** thuộc tính style kèm hiệu ứng để Writer giữ và ghi lại: --tfx là toàn bộ hiệu ứng, viết thành MỘT từ (x + mã hex): WebKit (bản Mac) ghi lại giá trị theo
+    từng mảnh, chèn chú thích vào giữa (0.5 thành 0, chú thích, .5) nên dạng có dấu chấm, phần trăm đọc lại không được */
+export const fxDecl = (fx: TextFx, k = 4 / 3) => `--tfx:x${Array.from(encodeURIComponent(JSON.stringify(fx)), (c) => c.charCodeAt(0).toString(16)).join('')};` + Object.entries(fxCss(fx, k)).map(([a, v]) => `${a}:${v}`).join(';');
+export function fxOf(v: string | null | undefined): TextFx | undefined { if (!v) return undefined; try { const t = v.trim(), o = JSON.parse(decodeURIComponent(/^x[0-9a-f]+$/.test(t) ? (t.slice(1).match(/../g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join('') : t.replace(/\/\*\*\//g, ''))) as TextFx; return o && typeof o.c === 'string' ? o : undefined; } catch { return undefined; } }
 
 const FX_KEYS = ['-webkit-text-stroke', 'paint-order', 'background-image', '-webkit-background-clip', 'background-clip', '-webkit-text-fill-color', 'filter', '-webkit-box-reflect'];
 /** Writer: vừa đổi màu chữ thì vẽ lại chữ nghệ thuật (màu mới thay phần tô chuyển sắc, họa tiết; viền và bóng còn nguyên) */

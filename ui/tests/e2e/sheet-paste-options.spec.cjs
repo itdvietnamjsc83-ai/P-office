@@ -1,7 +1,7 @@
 /* 31/12/2026 16:07 (S91): chuột phải vào ô, hàng, cột có hàng nút Tùy chọn dán (dán, giá trị, công thức, chuyển vị, định dạng, liên kết),
    dùng được cả với vùng ô chép từ Excel; Chèn ô đã chép đẩy ô cũ đi. */
 module.exports = async ({ page, baseURL, expect, step }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
+  if (page.context().browser().browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin }); // WebKit không có quyền này
   await page.goto(baseURL + '#sheet'); await page.waitForSelector('.cells td');
   const nb = page.locator('.namebox:visible').first(), fx = page.locator('textarea.fx-input:visible').last(), key = (k) => page.keyboard.press(k), nap = (n = 150) => page.waitForTimeout(n);
   const go = async (ref) => { await nb.fill(ref); await nb.press('Enter'); }, td = (a) => page.locator(`td[data-a="${a}"]`);
@@ -26,6 +26,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   step('Chèn ô đã chép: hỏi hướng dịch ô');
   await go('A1:B1'); await key('Control+c'); await go('A3'); await td('A3').click({ button: 'right' }); await page.getByText('Chèn ô đã chép…', { exact: true }).click(); await page.getByText('Dịch ô xuống dưới').click(); await page.locator('.dlg .btn.primary, .modal .btn.primary').last().click(); await nap(300);
   expect.deepEqual(await raws('A3', 'A4', 'C3'), ['5', '5', '35']);
+  if (page.context().browser().browserType().name() !== 'chromium') return; // WebKit không cho kịch bản ghi bảng tạm dạng HTML
   step('Chép từ Excel: chỉ giá trị, chỉ định dạng; dán thường xong đổi lại được ở nút cạnh vùng vừa dán');
   const excel = () => page.evaluate(async () => {
     const html = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table><col width=120 style="width:90pt"><col width=64 style="width:48pt"><tr><td style="background:#FFFF00;font-weight:700">Hang</td><td style="background:#FFFF00" align=right>1200</td></tr><tr><td>Tien</td><td align=right>35</td></tr></table></body></html>';

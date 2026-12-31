@@ -20,7 +20,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const drag = async (k, dx) => {
     const b = await page.locator(H + `#t1 tr:first-child td:nth-child(${k})`).boundingBox(), x = b.x + b.width, y = b.y + b.height / 2;
     await page.mouse.move(x - 12, y); await page.waitForTimeout(80); await page.mouse.move(x, y); await page.waitForTimeout(60); await page.mouse.down(); await page.mouse.move(x + dx / 2, y, { steps: 4 }); await page.mouse.move(x + dx, y, { steps: 4 });
-    const live = await cols(); await page.mouse.up(); await W.settle(page, 500); return live;
+    await page.waitForTimeout(60); /* kéo vẽ theo khung hình */ const live = await cols(); await page.mouse.up(); await W.settle(page, 500); return live;
   };
   const near = (a, b, m) => a.forEach((v, i) => expect.ok(Math.abs(v - b[i]) <= 2, `${m}: ${a} ≈ ${b}`));
   for (const [name, ws, spans, tot] of [
