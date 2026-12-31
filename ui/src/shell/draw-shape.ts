@@ -53,7 +53,7 @@ export function drawShape(area: () => HTMLElement | null, it: LibShape): Promise
     };
     const ghost = (cur?: Pt) => { const p = cur ? [...pts, cur] : pts; if (p.length) path.setAttribute('d', it.free === 'curve' ? smooth(p, false) : straight(p, false)); };
     const on = (ev: Event) => {
-      if (ev.type === 'keydown') { const k = (ev as KeyboardEvent).key; if (/^(Shift|Control|Alt|Meta)/.test(k)) return; const go = k === 'Enter' && !st; if (k === 'Escape' || go) { ev.preventDefault(); ev.stopPropagation(); } if (go && pts.length > 1) finish(); else end(go && !it.free ? { x: 0, y: 0, w: 0, h: 0, sx: 0, sy: 0, click: true, home: true } : null); return; }
+      if (ev.type === 'keydown') { const k = (ev as KeyboardEvent).key; if (/^(Shift|Control|Alt|Meta)/.test(k) || (ev as KeyboardEvent).repeat) return; const go = k === 'Enter' && !st; if (k === 'Escape' || go) { ev.preventDefault(); ev.stopPropagation(); } if (go && pts.length > 1) finish(); else end(go && !it.free ? { x: 0, y: 0, w: 0, h: 0, sx: 0, sy: 0, click: true, home: true } : null); return; }
       const e = ev as PointerEvent, busy = !!st || !!pts.length;
       if (/^touch/.test(e.type)) { if (busy || inside(e)) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } return; }
       if (!busy && !inside(e)) { if (e.type === 'pointerdown') end(null); return; } // bấm nút khác trên màn hình: thôi vẽ, nút vẫn chạy
@@ -76,7 +76,8 @@ export function drawShape(area: () => HTMLElement | null, it: LibShape): Promise
     // lần bấm chuột vừa vẽ xong không được rơi xuống tài liệu (đặt con trỏ, chọn ô khác)
     const swallow = () => { const s = (e: Event) => { e.preventDefault(); e.stopPropagation(); }, K = ['mousedown', 'mouseup', 'click', 'dblclick'] as const; K.forEach((k) => window.addEventListener(k, s, true)); setTimeout(() => K.forEach((k) => window.removeEventListener(k, s, true)), 0); };
     stop = () => end(null);
-    // chờ hết lượt bấm đang chọn hình trong bảng
+    // phím nghe ngay (Enter gõ liền sau khi chọn hình vẫn đặt được); chuột thì chờ hết lượt bấm đang chọn hình trong bảng
+    window.addEventListener('keydown', on, { capture: true });
     setTimeout(() => { if (stop) { EV.forEach((k) => window.addEventListener(k, on, { capture: true, passive: false })); window.addEventListener('blur', off); } }, 0);
   });
 }

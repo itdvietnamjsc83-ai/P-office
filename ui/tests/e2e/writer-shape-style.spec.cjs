@@ -19,7 +19,7 @@ open(sys.argv[2],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+ch(b'IHDR',struct.pack('>
   const pics = (n = 0) => page.locator(S).nth(n).locator('pattern image').count();
 
   step('Chèn từ thư viện hình; tô bằng ảnh, bóng đổ, nét đứt, đổi hình ngay trên thẻ Định dạng hình');
-  await W.caretAt(page, /^Đoạn 1/, 'end'); await tab('Chèn'); await rb('Hình dạng'); await it('Hình chữ nhật').click(); await tick(400); await tab('Định dạng hình'); await shot(1);
+  await W.caretAt(page, /^Đoạn 1/, 'end'); await tab('Chèn'); await rb('Hình khối'); await page.click('.pm-item[title="Hình chữ nhật"]'); await page.keyboard.press('Enter'); await tick(400); await tab('Định dạng hình'); await shot(1);
   const pick = async () => { const [c] = await Promise.all([page.waitForEvent('filechooser'), it('Chọn ảnh từ máy').click()]); await c.setFiles(png); await tick(400); };
   await rb('Tô bằng ảnh'); await pick(); expect.equal(await pics(), 1); expect.ok(!(await page.locator(S).first().getAttribute('data-ws')).includes('base64'), 'ảnh không được nằm lặp trong data-ws');
   await rb('Bóng đổ'); await it('Dưới bên phải').click(); await tick(); expect.match((await ws()).sh, /drop-shadow/); expect.match(await page.locator(S + ' svg.wsh-g').first().getAttribute('style'), /drop-shadow/);
@@ -46,7 +46,7 @@ open(sys.argv[2],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+ch(b'IHDR',struct.pack('>
   await ctx(0, 70, 30); await it('Tô màu hình').click(); await page.locator('.pop-menu [title*="#FFC000"]:visible').last().click(); await tick(); expect.equal(await pics(), 0); await page.keyboard.press('Control+z'); await tick(400); expect.equal(await pics(), 1);
 
   step('Hai hình, một đường: nhóm rồi tô, thêm bóng cả nhóm; đường có mũi tên');
-  await page.keyboard.press('Escape'); await W.caretAt(page, /^Đoạn 4/, 'end'); await tab('Chèn'); await rb('Hình dạng'); await it('Đường thẳng').click(); await tick(400); await tab('Định dạng hình');
+  await page.keyboard.press('Escape'); await W.caretAt(page, /^Đoạn 4/, 'end'); await tab('Chèn'); await rb('Hình khối'); await page.click('.pm-item[title="Đường thẳng"]'); await page.keyboard.press('Enter'); await tick(400); await tab('Định dạng hình');
   await rb('Mũi tên'); await it('Mũi tên hai đầu').click(); await tick(); let l = await ws(1); expect.equal(l.ln.head + l.ln.tail, 'triangletriangle'); await ctx(1, 40, 0); const lm = await labels(); expect.ok(lm.includes('Mũi tên') && !lm.includes('Tô màu hình') && !lm.some((x) => /chữ vào hình|Đổi hình/.test(x)), String(lm)); await page.keyboard.press('Escape');
   const d = await page.locator(S).nth(0).boundingBox(); await page.keyboard.down('Shift'); await page.mouse.click(d.x + 60, d.y + 12); await page.keyboard.up('Shift'); await tick(); await rb('Nhóm hình'); await it('Nhóm các ảnh').click(); await tick(300); expect.equal(await page.locator(`${H} .obj-group .wsh`).count(), 2);
   await rb('Tô màu hình'); await page.locator('.pop-menu [title*="#00B050"]:visible').last().click(); await tick(); await rb('Bóng đổ'); await it('Phía dưới').click(); await tick(); await shot(4); const g = [await ws(0), await ws(1)]; expect.ok(g.every((x) => /drop-shadow/.test(x.sh)) && g.some((x) => x.fill?.c === '#00B050'), JSON.stringify(g));

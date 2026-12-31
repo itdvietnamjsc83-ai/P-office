@@ -3357,3 +3357,5 @@ html.shape-draw :is(.sheet-scroll, .slide-stage, .grid, .body-ed) { touch-action
 .fx-far code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; } .fx-far .btn { padding: 1px 10px; }
 .ext-links { display: flex; gap: 12px; } .ext-links table { flex: 1; border-collapse: collapse; align-self: flex-start; } .ext-links th, .ext-links td { text-align: left; padding: 5px 8px; border: 1px solid var(--line); } .ext-links tr.on td { background: var(--hover); } .ext-btns { display: flex; flex-direction: column; gap: 8px; }
 .pm-bar svg { width: 18px; height: 18px; }
+/* Chữ nghệ thuật của Writer: phần chữ bên trong có màu riêng thì hiện đúng màu đó, không lấy phần tô chuyển sắc của chữ bao ngoài */
+.ed [style*="--tfx"] [style^="color"], .ed [style*="--tfx"] [style*="; color"] { -webkit-text-fill-color: currentColor; }

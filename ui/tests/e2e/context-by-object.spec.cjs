@@ -23,7 +23,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
 
   step('Slide: hình, ô tiêu đề, trang trống');
   await page.goto('about:blank'); await page.goto(baseURL + '#slide'); await page.waitForSelector('.slide-stage .slide');
-  await page.click('.tabs button:text-is("Chèn")'); await page.click('.ribbon button:has-text("Hình khối")'); await page.click('.pm-item[title="Hình chữ nhật"]'); await page.waitForTimeout(200);
+  await page.click('.tabs button:text-is("Chèn")'); await page.click('.ribbon button:has-text("Hình khối")'); await page.click('.pm-item[title="Hình chữ nhật"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
   const SLD = /^(Bố cục|Đặt lại trang chiếu|Trang mới|Nhân bản trang|Xóa trang|Định dạng nền|Lưới)/, sh = page.locator('.slide-stage .slide > .sl-shape').last();
   chk('hình Slide', await items(sh), ['Tô màu hình', 'Độ trong suốt', 'Đường viền hình', 'Xoay, lật', 'Xóa hình'], SLD);
   await sh.click({ button: 'right' }); await page.click('.pop-menu .pm-item:has-text("Độ trong suốt")'); await page.locator('.pop-menu').last().locator('.pm-item:has-text("50 %")').click(); await page.waitForTimeout(200);

@@ -6,7 +6,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.slide-stage .slide');
   const st = '.slide-stage .slide';
   await page.click('.slide-stage', { position: { x: 5, y: 5 } }); await page.keyboard.press('Control+m'); await page.waitForTimeout(150);
-  const lib = async (name) => { await page.click('.ribbon button:has-text("Hình khối")'); await page.click(`.pm-item[title="${name}"]`); await page.waitForTimeout(120); };
+  const lib = async (name) => { await page.click('.ribbon button:has-text("Hình khối")'); await page.click(`.pm-item[title="${name}"]`); await page.keyboard.press('Enter'); await page.waitForTimeout(120); };
   const tab = (t) => page.click(`.tabs button:text-is("${t}")`);
   /** khung trên màn hình của hình thứ i (không kể đường) */
   const shapes = `${st} > .sl-shape:not(.line)`;

@@ -30,6 +30,16 @@ export const fxStyle = (fx: TextFx, k: number, color?: string) => Object.fromEnt
 export const fxDecl = (fx: TextFx, k = 4 / 3) => `--tfx:${encodeURIComponent(JSON.stringify(fx)).replace(/[()'*!]/g, (c) => '%' + c.charCodeAt(0).toString(16))};` + Object.entries(fxCss(fx, k)).map(([a, v]) => `${a}:${v}`).join(';');
 export function fxOf(v: string | null | undefined): TextFx | undefined { if (!v) return undefined; try { const o = JSON.parse(decodeURIComponent(v.trim())) as TextFx; return o && typeof o.c === 'string' ? o : undefined; } catch { return undefined; } }
 
+const FX_KEYS = ['-webkit-text-stroke', 'paint-order', 'background-image', '-webkit-background-clip', 'background-clip', '-webkit-text-fill-color', 'filter', '-webkit-box-reflect'];
+/** Writer: vừa đổi màu chữ thì vẽ lại chữ nghệ thuật (màu mới thay phần tô chuyển sắc, họa tiết; viền và bóng còn nguyên) */
+export function fxRecolor(root: ParentNode | null | undefined): void {
+  root?.querySelectorAll<HTMLElement>('[style*="--tfx"]').forEach((e) => {
+    const fx = fxOf(e.style.getPropertyValue('--tfx')); if (!fx) return;
+    const css = fxCss(fx, 4 / 3, solid(e.style.color || fx.c)), had = e.style.getPropertyValue('background-image') !== ''; if (had === !!css['background-image']) return;
+    FX_KEYS.forEach((k) => e.style.removeProperty(k)); Object.entries(css).forEach(([k, v]) => e.style.setProperty(k, v));
+  });
+}
+
 /* ---------- XML ---------- */
 /** phần tử trong a:rPr hoặc w:rPr (w14) → hiệu ứng */
 export function readFx(rPr: Element | null | undefined, c: string, color: ColorOf, w14 = false): TextFx | undefined {

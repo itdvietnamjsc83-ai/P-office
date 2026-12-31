@@ -9,7 +9,7 @@ module.exports = async ({ page, browser, baseURL, expect, step, out }) => {
 z=zipfile.ZipFile(sys.argv[1]); print(z.read('xl/drawings/drawing1.xml').decode())`, f], { encoding: 'utf8' });
   const box = (n = 0) => page.locator(S).nth(n).boundingBox(), sub = async (a, b) => { await K.mi(a).click(); await page.waitForTimeout(150); await page.locator('.pop-menu button:visible', { hasText: b }).last().click(); await page.waitForTimeout(150); };
   const menuAt = async (n = 0) => { const b = await box(n); await page.mouse.click(b.x + b.width / 2, b.y + 6, { button: 'right' }); await page.waitForSelector('.pop-menu'); };
-  const insert = async (name) => { await K.tab('Chèn'); await K.rb('Hình khối'); await page.locator(`.pop-menu .pm-item[title="${name}"]`).click(); await page.waitForTimeout(200); };
+  const insert = async (name) => { await K.tab('Chèn'); await K.rb('Hình khối'); await page.locator(`.pop-menu .pm-item[title="${name}"]`).click(); await page.keyboard.press('Enter'); await page.waitForTimeout(200); };
   const drag = async (x, y, dx, dy) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y + dy / 2); await page.mouse.move(x + dx, y + dy); await page.mouse.up(); await page.waitForTimeout(150); };
   await page.goto(baseURL + '#sheet'); await page.waitForSelector('.cells td');
   const f = K.make('sp0.xlsx', `for r in range(1,40): s.append(['Hàng %d'%r, r, r*2])`);
@@ -60,7 +60,7 @@ open(sys.argv[1],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+ch(b'IHDR',struct.pack('>
   expect.equal(await page.locator(H + 'thead th.hl').count(), 1, 'vùng chọn ô bị kéo giãn');
 
   step('Hộp văn bản, đường nối có mũi tên: thẻ Định dạng hình chỉ bật lệnh dùng được');
-  await K.go('E16'); await K.tab('Chèn'); await K.rb('Hộp văn bản'); await page.waitForSelector(S + '.editing'); await page.keyboard.type('Ghi chú dự án'); await page.keyboard.press('Escape');
+  await K.go('E16'); await K.tab('Chèn'); await K.rb('Hộp văn bản'); await page.keyboard.press('Enter'); await page.waitForSelector(S + '.editing'); await page.keyboard.type('Ghi chú dự án'); await page.keyboard.press('Escape');
   await K.go('I8'); await insert('Đường nối gấp khúc có mũi tên'); expect.equal(await page.locator(S + '.line.on .shp-end').count(), 2);
   expect.equal(await page.locator(H + '.ribbon button:has(.rb-label:text-is("Tô màu hình"))').count(), 0); expect.ok(await page.locator(H + '.ribbon button:has(.rb-label:text-is("Đổi hình"))').first().isDisabled());
   const e1 = await page.locator(S + '.line .shp-end').nth(1).boundingBox(); await drag(e1.x + 6, e1.y + 6, 40, 50);

@@ -110,6 +110,7 @@ export function GeomSvg({ sh, hit }: { sh: Shape; /** bề dày vùng bấm quan
   }
   // đường kẻ nằm ngang/thẳng đứng có khung cao hoặc rộng bằng 0: vẽ theo cỡ thật
   const isLine = sh.kind === 'line' && !sh.path; if (isLine) geo.d = prstPath(sh.prst ?? 'line', sh.w, sh.h, sh.adj).d;
+  const main = <path d={geo.d} transform={pathT} fill={line?.cm ? 'none' : fillAttr} {...(geo.nb === 1 ? { stroke: 'none' } : strokeProps)} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} />;
   return (
     <svg {...(isLine ? { width: w, height: h } : { width: '100%', height: '100%' })} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={isLine ? { ...svgStyle, display: 'block', transformOrigin: `${sh.w / 2}px ${sh.h / 2}px` } : svgStyle}>
       {hit && isLine && <path className="ln-hit" d={geo.d} fill="none" stroke="transparent" strokeWidth={Math.max(hit, (line?.w ?? 0) + 4)} />}
@@ -118,7 +119,7 @@ export function GeomSvg({ sh, hit }: { sh: Shape; /** bề dày vùng bấm quan
         <mask id={gid + 'c'} maskUnits="userSpaceOnUse" x={-w - 99} y={-h - 99} width={3 * w + 198} height={3 * h + 198}><rect x={-w - 99} y={-h - 99} width={3 * w + 198} height={3 * h + 198} fill="#fff" />{cmCuts(line).map(([cw, c], i) => <path key={i} d={geo.d} transform={pathT} fill="none" {...strokeProps} stroke={c} strokeWidth={cw} />)}</mask>
         <path d={geo.d} transform={pathT} fill={fillAttr} stroke="none" />
       </>}
-      <g mask={line?.cm ? `url(#${gid}c)` : undefined}><path d={geo.d} transform={pathT} fill={line?.cm ? 'none' : fillAttr} {...(geo.nb === 1 ? { stroke: 'none' } : strokeProps)} markerStart={line?.head ? `url(#${gid}h)` : undefined} markerEnd={line?.tail ? `url(#${gid}t)` : undefined} /></g>
+      {line?.cm ? <g mask={`url(#${gid}c)`}>{main}</g> : main}
       {geo.inner && (line || geo.nb === undefined) && <path d={geo.inner} fill="none" {...(line ? strokeProps : { stroke: 'rgba(0,0,0,.35)', strokeWidth: 1 })} />}
     </svg>
   );

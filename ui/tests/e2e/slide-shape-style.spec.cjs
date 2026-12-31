@@ -8,7 +8,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const shot = async (n) => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${n}.png` }); };
   const tab = (t) => page.click(`${H}.tabs button:text-is("${t}")`), rb = async (l) => { await page.locator(`${H}.ribbon button`, { hasText: l }).first().click(); await page.waitForTimeout(120); };
   const it = (l) => page.locator('.pop-menu .pm-item:visible', { hasText: l }).last(), sh = (n) => page.locator(`${st} > .sl-shape`).nth(n), tick = () => page.waitForTimeout(150);
-  const lib = async (name) => { await tab('Chèn'); await rb('Hình khối'); await page.click(`.pm-item[title="${name}"]`); await tick(); };
+  const lib = async (name) => { await tab('Chèn'); await rb('Hình khối'); await page.click(`.pm-item[title="${name}"]`); await page.keyboard.press('Enter'); await tick(); };
   const col = (c) => page.locator(`.pop-menu [title*="${c}"]:visible`).last().click(), html = (n) => sh(n).innerHTML();
   const labels = () => page.locator('.pop-menu .pm-label').allInnerTexts();
   const save = async (f) => { const [d] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]); await d.saveAs(join(out, f)); return join(out, f); };

@@ -82,6 +82,7 @@ import { FillEffectsDialog } from './sheet/gradient-dialog';
 import { blockUnder, moveTo as moveObj, ObjLayoutDialog, ObjTools, POSITIONS, SelectionPane, WRAPS, align, canUngroup, flip, group, isFloating, listObjects, objOf, order, placeAt, rotate, setWrap, ungroup, wrapOf, type AlignRel, type Geo as ObjGeo, setSize as setObjSize } from './writer/objects';
 import { usedShape, type LibShape } from './slide/shape-lib';
 import { TEXT_BOX, shapeOfLib, wordArt, type Look } from './slide/new-shape';
+import { fxRecolor } from './slide/text-fx';
 import { smartOf } from './slide/smart-art';
 import { scaleKids } from './slide/ops';
 import { SmartDialog } from '../shell/smart-dialog';
@@ -2716,7 +2717,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           all = runs.every((r) => (kind ? rangeIs(r, kind) : deco ? rangeHasDeco(r, deco) : rangeHasScript(r, scr)));
           runs.forEach((r) => { const x = kind ? toggleRange(r, kind, !all) : deco ? toggleDeco(r, deco, !all) : toggleScript(r, scr, !all); if (x?.range) syncNumMark(x.range, [kind === 'bold' ? 'font-weight' : kind ? 'font-style' : '']); });
         } else if (FAST_CSS[cmd] && val) {
-          const css = FAST_CSS[cmd](val); runs.forEach((r) => { const x = styleRange(r, css); if (x?.range) syncNumMark(x.range, cmd === 'foreColor' ? ['color'] : ['']); });
+          const css = FAST_CSS[cmd](val); runs.forEach((r) => { const x = styleRange(r, css); if (x?.range) syncNumMark(x.range, cmd === 'foreColor' ? ['color'] : ['']); }); if (cmd === 'foreColor') fxRecolor(editorOf(runs[0]?.startContainer ?? null));
         } else {
           if (flag) eachCell(cells, () => { if (!state()) all = false; });
           eachCell(cells, () => {
@@ -2767,7 +2768,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (!s?.rangeCount || s.isCollapsed) return false;
     const r = s.getRangeAt(0);
     let res: StyleResult | null = null;
-    if (FAST_CSS[cmd] && val) res = styleRange(r, FAST_CSS[cmd](val));
+    if (FAST_CSS[cmd] && val) { res = styleRange(r, FAST_CSS[cmd](val)); if (cmd === 'foreColor') fxRecolor(editorOf(r.startContainer)); }
     else if (cmd === 'bold' || cmd === 'italic') res = toggleRange(r, cmd);
     else if (DECO_CMD[cmd]) res = toggleDeco(r, DECO_CMD[cmd]);
     else if (SCRIPT_CMD[cmd]) res = toggleScript(r, SCRIPT_CMD[cmd]);
