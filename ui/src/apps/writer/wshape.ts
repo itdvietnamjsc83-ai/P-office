@@ -10,7 +10,7 @@
    - Ghi DOCX: chưa sửa → XML gốc; sửa vị trí/cỡ/màu/chữ → vá XML gốc; hình mới → wps trong mc:AlternateContent.
    ===================================================================== */
 import type { DCtx, Fill, Line } from '../slide/dml';
-import { adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
+import { cmCuts, adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
 import { NS_DECL, at, atn, escHtml, kid, parseXml, ser } from './docx-common';
 
 /* ---------- kiểu dữ liệu ---------- */
@@ -468,12 +468,18 @@ function spSvg(ws: WS, kid: boolean): string {
   if (ln) {
     // nét mảnh hơn 1px vẽ đủ 1px như Word trên màn hình (không bị mờ xám); đường ngang/dọc vẽ sắc nét
     const axis = !ws.d && (h < 0.5 || w < 0.5);
-    stroke = ` stroke="${ln.c}" stroke-width="${Math.max(1, ln.w)}"${axis ? ' shape-rendering="crispEdges"' : ''}${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} stroke-linecap="${ln.cap ?? 'butt'}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+    stroke = ` stroke="${ln.c}" stroke-width="${Math.max(ln.cm ? 3 : 1, ln.w)}"${axis ? ' shape-rendering="crispEdges"' : ''}${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} stroke-linecap="${ln.cap ?? 'butt'}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
     if (ln.head) { defs.push(marker(id + 'h', ln.head, ln.c)); stroke += ` marker-start="url(#${id}h)"`; }
     if (ln.tail) { defs.push(marker(id + 't', ln.tail, ln.c)); stroke += ` marker-end="url(#${id}t)"`; }
   }
+  let one = `<path d="${geo.d}"${pT} fill="${fill}"${geo.nb === 1 ? ' stroke="none"' : stroke}/>`;
+  if (ln?.cm && geo.nb !== 1) { // nét ghép: khoét khe giữa bằng mặt nạ
+    const box = `x="${-w - 99}" y="${-h - 99}" width="${3 * w + 198}" height="${3 * h + 198}"`, plain = stroke.replace(/ marker-(start|end)="[^"]*"/g, '');
+    defs.push(`<mask id="${id}c" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cmCuts(ln).map(([cw, c]) => `<path d="${geo.d}"${pT} fill="none"${plain.replace(/ stroke="[^"]*"/, ` stroke="${c}"`).replace(/ stroke-width="[^"]*"/, ` stroke-width="${cw}"`)}/>`).join('')}</mask>`);
+    one = `<path d="${geo.d}"${pT} fill="${fill}" stroke="none"/><g mask="url(#${id}c)"><path d="${geo.d}"${pT} fill="none"${stroke}/></g>`;
+  }
   const hit = geo.open || h < 4 || w < 4 ? `<path class="wsh-hit" d="${geo.d}"${pT} fill="none" stroke="transparent" stroke-width="9" vector-effect="non-scaling-stroke"/>` : '';
-  return `<g${T}${kid && ws.sh ? ` style="filter:${ws.sh}"` : ''}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}<path d="${geo.d}"${pT} fill="${fill}"${geo.nb === 1 ? ' stroke="none"' : stroke}/>${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
+  return `<g${T}${kid && ws.sh ? ` style="filter:${ws.sh}"` : ''}>${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${one}${geo.inner && ln ? `<path d="${geo.inner}" fill="none"${stroke.replace(/ marker-(start|end)="[^"]*"/g, '')}/>` : ''}${hit}</g>`;
 }
 /** SVG của hình ở cấp ngoài cùng (vừa khung phần tử) */
 export function shapeSvg(ws: WS): string {
@@ -727,7 +733,7 @@ export const DN_OF = (ln: WLine) => ln.dn ?? (ln.dash ? (() => { const a = ln.da
 export function lnXml(ln: WLine | null | undefined): string {
   if (!ln) return '<a:ln><a:noFill/></a:ln>';
   const dn = DN_OF(ln);
-  return `<a:ln w="${emu(ln.w)}"${ln.cap === 'round' ? ' cap="rnd"' : ''}><a:solidFill>${clrXml(ln.c)}</a:solidFill>${dn && dn !== 'solid' ? `<a:prstDash val="${dn}"/>` : ''}${ln.head ? `<a:headEnd type="${ln.head}"/>` : ''}${ln.tail ? `<a:tailEnd type="${ln.tail}"/>` : ''}</a:ln>`;
+  return `<a:ln w="${emu(ln.w)}"${ln.cap === 'round' ? ' cap="rnd"' : ''}${ln.cm ? ` cmpd="${ln.cm}"` : ''}><a:solidFill>${clrXml(ln.c)}</a:solidFill>${dn && dn !== 'solid' ? `<a:prstDash val="${dn}"/>` : ''}${ln.head ? `<a:headEnd type="${ln.head}"/>` : ''}${ln.tail ? `<a:tailEnd type="${ln.tail}"/>` : ''}</a:ln>`;
 }
 const isLineGeom = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes('Connector');
 function wrapXml(anc: Anc): string {

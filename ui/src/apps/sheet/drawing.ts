@@ -63,7 +63,9 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
   const dml = loadTheme(themeXml ? parseXml(themeXml) : null), imgs = new Map<string, string>();
   for (const r of rels) if (r.type === REL('image')) { const p = joinPath(drawingPath, r.target), e = p.slice(p.lastIndexOf('.') + 1).toLowerCase(), z = zip.file(p); if (z && MIME_EXT[e] && !/emf|wmf|tif/.test(e) && Array.from(doc.getElementsByTagNameNS('*', 'blip')).some((b) => (b.getAttributeNS(R, 'embed') ?? b.getAttribute('r:embed')) === r.id && b.parentElement?.parentElement?.parentElement?.localName !== 'twoCellAnchor')) imgs.set(r.id, `data:${MIME_EXT[e]};base64,${bytesToB64(await zipBytes(z))}`); }
   let n = 0, smarts: Awaited<ReturnType<typeof smartParts>> | undefined;
-  for (const anc of Array.from(doc.children)) {
+  for (const top of Array.from(doc.children)) {
+    // Excel bọc hình có phương trình, nét bút… trong mc:AlternateContent: đọc phần Choice, giữ nguyên cả khối khi ghi lại
+    const anc = top.localName === 'AlternateContent' ? Array.from(kid(top, 'Choice')?.children ?? kid(top, 'Fallback')?.children ?? []).find((k) => /Anchor$/.test(k.localName)) : top; if (!anc) continue;
     const kind = anc.localName; // twoCellAnchor | oneCellAnchor | absoluteAnchor
     if (!/Anchor$/.test(kind)) continue;
     n++;
@@ -93,7 +95,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const mf = mediaPath ? zip.file(mediaPath) : null;
       const ext = mediaPath.slice(mediaPath.lastIndexOf('.') + 1).toLowerCase();
       if (mf && MIME_EXT[ext] && !/emf|wmf|tif/.test(ext)) pics.push({ ...base, ...hid, name, rid, src: `data:${MIME_EXT[ext]};base64,${bytesToB64(await zipBytes(mf))}` });
-      else { pics.push({ ...base, ...hid, name, raw: ser(anc), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
+      else { pics.push({ ...base, ...hid, name, raw: ser(top), label: 'Ảnh (' + (ext || 'không rõ') + ')' }); unsupported.push('Ảnh ' + ext.toUpperCase()); }
       continue;
     }
     const gf = kid(anc, 'graphicFrame'); const sp = kid(anc, 'sp'); const grp = kid(anc, 'grpSp'); const cxn = kid(anc, 'cxnSp'); const alt = kid(anc, 'AlternateContent') ?? kid(anc, 'contentPart');
@@ -104,13 +106,13 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const rd = (v: number) => Math.round(v * 100) / 100, box = { x: rd(q.x), y: rd(q.y), w: rd(q.w), h: rd(q.h) };
       let shape = null as ReturnType<typeof readSheetShape>;
       try { shape = readSheetShape(one, { theme: dml, w: box.w, h: box.h, imgs }); } catch { shape = null; }
-      if (shape) { pics.push({ ...base, ...box, ...hid, name: at(cnv, 'name'), raw: ser(anc), shape }); continue; }
+      if (shape) { pics.push({ ...base, ...box, ...hid, name: at(cnv, 'name'), raw: ser(top), shape }); continue; }
     }
     const dm = gf ? smartRid(gf) : undefined, spart = dm ? (smarts ??= await smartParts(drawingPath, rels, async (p) => zip.file(p)?.async('string'))).get(dm) : undefined;
     if (spart) {
       const sr = readRels(await zip.file(relsPath(spart.part))?.async('string')), im = new Map<string, string>(); for (const r of sr) { const p = joinPath(spart.part, r.target), e = p.slice(p.lastIndexOf('.') + 1).toLowerCase(), z = r.type === REL('image') ? zip.file(p) : null; if (z && MIME_EXT[e] && !/emf|wmf|tif/.test(e)) im.set(r.id, `data:${MIME_EXT[e]};base64,${bytesToB64(await zipBytes(z))}`); }
       const shape = readSmart(spart, { theme: dml, ext: [Math.round(w * EMU_PX), Math.round(h * EMU_PX)], w: base.w, h: base.h, name: at(cnv, 'name') ?? 'SmartArt', imgs: im });
-      if (shape) { pics.push({ ...base, ...hid, name: at(cnv, 'name'), raw: ser(anc), shape }); continue; }
+      if (shape) { pics.push({ ...base, ...hid, name: at(cnv, 'name'), raw: ser(top), shape }); continue; }
     }
     let label = 'Đối tượng vẽ';
     if (gf && /chart$/.test(at(kid(kid(gf, 'graphic'), 'graphicData'), 'uri') ?? '')) {
@@ -123,7 +125,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
       const rc = xml ? readChartX(xml, theme?.length ? theme.slice(4, 10).map((h) => (h.startsWith('#') ? h : '#' + h)) : undefined) : null;
       if (rc) {
         const cname = at(cnv, 'name');
-        charts.push({ place, spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, refs0: rc.refs, raw: ser(anc), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });
+        charts.push({ place, spec: { ...rc.spec, w: base.w, h: base.h }, x: base.x + 40, y: base.y + 24, refs: rc.refs, refs0: rc.refs, raw: ser(top), orig: JSON.stringify({ ...rc.spec, w: base.w, h: base.h }), rid, part: cPath, ...(cname ? { name: cname } : {}), ...hid });
         continue;
       }
     }
@@ -134,7 +136,7 @@ export async function readDrawing(zip: JSZip, drawingPath: string, sd: SheetData
     else if (slName !== undefined) label = `Slicer “${slName}”`;
     else if (alt) label = 'Nét vẽ / đối tượng mở rộng';
     const nm = at(anc.getElementsByTagNameNS('*', 'cNvPr')[0], 'name');
-    pics.push({ ...base, ...hid, name: nm, raw: ser(anc), label });
+    pics.push({ ...base, ...hid, name: nm, raw: ser(top), label });
     unsupported.push(slName !== undefined ? 'Slicer' : label);
   }
   return { pics, charts, unsupported, slicers };
@@ -183,10 +185,10 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
   };
   /** đối tượng giữ nguyên XML gốc – cập nhật vị trí/kích thước nếu đã di chuyển */
   const rawWithAnchor = (rawIn: string, p: { x: number; y: number; w: number; h: number }) => {
-    let raw = rawIn.replace(/\s+xmlns(:\w+)?="[^"]*"/g, (m) => (/xmlns:(xdr|a|r|mc|c|p14|a14|x14|cx|cx1|cx2|cx3|cx4|cx5|cx6|cx7|cx8|cx9)=/.test(m) ? '' : m));
+    let raw = rawIn.replace(/\s+xmlns(:\w+)?="[^"]*"/g, (m) => (/xmlns:(xdr|a|r|mc|c)=/.test(m) ? '' : m));
     const pre = /<(\w+:)?from>/.exec(raw)?.[1] ?? '';
     const ax = anchorXml(p).replace(/xdr:/g, pre);
-    if (new RegExp(`<${pre}to>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}to>`), ax);
+    if (new RegExp(`<${pre}to>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}to>`, 'g'), ax);
     else if (pre !== null && new RegExp(`<${pre}from>`).test(raw)) raw = raw.replace(new RegExp(`<${pre}from>[\\s\\S]*?</${pre}from>`), ax.slice(0, ax.indexOf(`<${pre}to>`)));
     return raw;
   };
@@ -201,7 +203,7 @@ export async function buildDrawing(sd: SheetData, drawingPath: string, origRels:
       // hình vẽ: chưa sửa kiểu, chữ, cỡ thì giữ nguyên XML gốc; đã sửa thì chỉ vá phần đó; hình mới thì ghi đủ
       const sh = shapeOfPic(p), box = turned(sh.rot) ? swapBox(p) : p, name = p.name ?? sh.name ?? `Hình ${id + 1}`;
       if (p.raw && sh.orig === shapePrint(sh)) { parts.push(rawProps(rawWithAnchor(p.raw, box), { hidden: p.hidden, name: p.name })); continue; }
-      const el = p.raw ? Array.from(parseXml(p.raw).documentElement.children).find((k) => ['sp', 'cxnSp', 'grpSp'].includes(k.localName)) : undefined;
+      const el = p.raw ? (() => { let e: Element | null = parseXml(p.raw!).documentElement; if (e.localName === 'AlternateContent') e = kid(e, 'Choice')?.firstElementChild ?? null; return Array.from(e?.children ?? []).find((k) => ['sp', 'cxnSp', 'grpSp'].includes(k.localName)); })() : undefined;
       const x = sheetShapeXml(sh, { name, raw: el ? ser(el) : undefined, rels, nextId: () => ++id, nextRel, addImg: (src) => addMedia(src) ?? undefined });
       if (x) { parts.push(rawProps(`<xdr:twoCellAnchor${editAs(p.place)}>${anchorXml(box)}${x}<xdr:clientData/></xdr:twoCellAnchor>`, { hidden: p.hidden, name })); continue; }
     }

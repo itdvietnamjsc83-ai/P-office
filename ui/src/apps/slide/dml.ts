@@ -158,7 +158,7 @@ export function fillCss(f?: Fill): string | undefined {
 }
 
 /* ---------- đường viền ---------- */
-export type Line = { c: string; w: number; dash?: string; /** tên kiểu nét đứt của DrawingML */ pd?: string; head?: string; tail?: string; cap?: 'round' | 'square' | 'butt' };
+export type Line = { c: string; w: number; /** nét ghép: hai, ba vạch song song */ cm?: 'dbl' | 'tri' | 'thickThin' | 'thinThick'; dash?: string; /** tên kiểu nét đứt của DrawingML */ pd?: string; head?: string; tail?: string; cap?: 'round' | 'square' | 'butt' };
 const DASH: Record<string, number[]> = { dash: [4, 3], dashDot: [4, 3, 1, 3], dot: [1, 3], lgDash: [8, 3], lgDashDot: [8, 3, 1, 3], lgDashDotDot: [8, 3, 1, 3, 1, 3], sysDash: [3, 1], sysDot: [1, 1], sysDashDot: [3, 1, 1, 1], sysDashDotDot: [3, 1, 1, 1, 1, 1] };
 /** đường SVG (ô 1000×1000, lệnh M L C Q A Z) → a:custGeom: ghi hình tự vẽ khi không còn XML gốc */
 export function custGeomXml(d: string): string {
@@ -195,9 +195,11 @@ export function lineOfEl(ln: Element | null | undefined, ctx: DCtx, phClr?: stri
   if (!c || c === 'transparent') return fe ? null : base;
   const d = at(kid(ln, 'prstDash'), 'val');
   const head = at(kid(ln, 'headEnd'), 'type'), tail = at(kid(ln, 'tailEnd'), 'type');
-  const cap = at(ln, 'cap');
-  return { c, w: wpx, ...(d && DASH[d] ? { dash: DASH[d].map((x) => +(x * wpx).toFixed(2)).join(' '), pd: d } : base?.dash ? { dash: base.dash, pd: base.pd } : {}), ...(head && head !== 'none' ? { head } : {}), ...(tail && tail !== 'none' ? { tail } : {}), ...(cap === 'rnd' ? { cap: 'round' as const } : cap === 'sq' ? { cap: 'square' as const } : {}) };
+  const cap = at(ln, 'cap'), cm = at(ln, 'cmpd') ?? (ln.hasAttribute('w') || fe ? undefined : base?.cm);
+  return { c, w: wpx, ...(cm === 'dbl' || cm === 'tri' || cm === 'thickThin' || cm === 'thinThick' ? { cm } : {}), ...(d && DASH[d] ? { dash: DASH[d].map((x) => +(x * wpx).toFixed(2)).join(' '), pd: d } : base?.dash ? { dash: base.dash, pd: base.pd } : {}), ...(head && head !== 'none' ? { head } : {}), ...(tail && tail !== 'none' ? { tail } : {}), ...(cap === 'rnd' ? { cap: 'round' as const } : cap === 'sq' ? { cap: 'square' as const } : {}) };
 }
+/** phần khoét của nét ghép [bề dày, có vẽ] theo thứ tự chồng lên nhau; nét mỏng vẫn chừa được khe 1 px */
+export const cmCuts = (l: Pick<Line, 'cm' | 'w'>): [number, string][] => { const w = Math.max(3, l.w); return l.cm === 'tri' ? [[w * 0.7, '#000'], [w * 0.36, '#fff']] : [[w / 3, '#000']]; };
 export function lineOfRef(ref: Element | null | undefined, ctx: DCtx): Line | null | undefined {
   if (!ref) return undefined;
   const idx = atn(ref, 'idx') ?? 0; if (!idx) return null;

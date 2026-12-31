@@ -127,7 +127,7 @@ const solid = (c: string | undefined) => { const x = srgb(c); return x ? `<a:sol
 function lnXml(sh: Shape, emu: (px: number) => number): string {
   if (!sh.stroke || sh.stroke === 'transparent') return '<a:ln><a:noFill/></a:ln>';
   const l = sh.lineX; const same = l && l.c === sh.stroke;
-  return `<a:ln w="${Math.max(1, emu(l?.w ?? 2))}"${same && l.cap === 'round' ? ' cap="rnd"' : same && l.cap === 'square' ? ' cap="sq"' : ''}>${solid(sh.stroke)}${same && l.pd ? `<a:prstDash val="${l.pd}"/>` : ''}<a:round/>${l?.head ? `<a:headEnd type="${l.head}"/>` : ''}${l?.tail ? `<a:tailEnd type="${l.tail}"/>` : ''}</a:ln>`;
+  return `<a:ln w="${Math.max(1, emu(l?.w ?? 2))}"${same && l.cap === 'round' ? ' cap="rnd"' : same && l.cap === 'square' ? ' cap="sq"' : ''}${l?.cm ? ` cmpd="${l.cm}"` : ''}>${solid(sh.stroke)}${same && l.pd ? `<a:prstDash val="${l.pd}"/>` : ''}<a:round/>${l?.head ? `<a:headEnd type="${l.head}"/>` : ''}${l?.tail ? `<a:tailEnd type="${l.tail}"/>` : ''}</a:ln>`;
 }
 /** tô của hình không còn XML gốc: chuyển sắc giữ nguyên, còn lại tô một màu */
 function fillXml(sh: Shape, img?: (src: string) => string | undefined): string {
