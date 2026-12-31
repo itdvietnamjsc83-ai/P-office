@@ -268,6 +268,8 @@ export function liGeo(li: HTMLElement) {
   const bs = getComputedStyle(li, '::before');
   const numW = bs.content && bs.content !== 'none' && bs.content !== 'normal' ? parseFloat(bs.width) || 0 : parseFloat(getComputedStyle(li).fontSize) * 0.8;
   const text = off + pad + ml;
+  // mục đọc từ tệp Word (data-wi): số nằm trong dòng đầu, chỗ đặt số do thụt dòng đầu
+  if (li.dataset.wi) return { pad, off, text, numW, num: Math.max(0, text + (parseFloat(getComputedStyle(li).textIndent) || 0)) };
   const nh = parseFloat(li.style.getPropertyValue('--nh'));
   return { pad, off, text, numW, num: Math.max(0, text - (isFinite(nh) ? nh : 6 + numW)) };
 }
@@ -278,6 +280,7 @@ export function setLiGeo(li: HTMLElement, numPx: number, textPx: number) {
   li.style.setProperty('--nh', +Math.max(0, textPx - numPx).toFixed(2) + 'px');
   // vị trí thật để lưu DOCX (w:ind của đoạn danh sách, twip)
   li.dataset.lt = String(Math.round(textPx * 15)); li.dataset.lh = String(Math.round(Math.max(0, textPx - numPx) * 15));
+  if (li.dataset.wi) { li.style.textIndent = +(numPx - textPx).toFixed(2) + 'px'; li.style.removeProperty('--nh'); li.style.setProperty('--wt', +Math.max(0, textPx - numPx).toFixed(2) + 'px'); return; }
   li.style.textIndent = '';
 }
 /** keys: những mục người dùng vừa đổi trong hộp Đoạn văn. Chỉ các mục đó được đặt lên đoạn, mục khác của từng đoạn giữ nguyên (chọn cả bảng có ô
@@ -452,6 +455,7 @@ export const NUM_LIB: NumFmt[] = [
   { id: 'n8', style: 'decimal-leading-zero', before: '', after: '.', bold: false, color: '', align: 'left' },
   { id: 'n9', style: 'decimal', before: 'Điều ', after: '.', bold: true, color: '', align: 'left' },
   { id: 'n10', style: 'decimal', before: 'Câu ', after: ':', bold: true, color: '', align: 'left' },
+  { id: 'n11', style: 'decimal', before: '(', after: ')', bold: false, color: '', align: 'left' },
 ];
 export const NUM_STYLES: [string, string][] = [['decimal', '1, 2, 3'], ['decimal-leading-zero', '01, 02, 03'], ['upper-roman', 'I, II, III'], ['lower-roman', 'i, ii, iii'], ['upper-alpha', 'A, B, C'], ['lower-alpha', 'a, b, c']];
 const sample = (style: string, n: number) => {
@@ -507,7 +511,7 @@ export function SetValueDialog(p: { onClose: () => void; onApply: (mode: 'new' |
 /** at: từ lề trái đến số (cm); gap: từ số đến chữ đề mục (cm, như "Text indent" của Word; không đặt = một khoảng trắng) */
 /** at: từ lề đến số (cm); gap: từ số đến chữ (thụt treo, cm); tab: sau số là dấu tab tới điểm dừng kế tiếp (không thụt treo) */
 /** sz: cỡ chữ riêng của số (pt, w:sz ở cấp đánh số của Word) */
-export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number; tab?: boolean; sz?: number };
+export type HeadLevel = { fmt: string; text: string; start: number; at?: number; gap?: number; tab?: boolean; sz?: number; suff?: 'nothing' };
 export type HeadNumSpec = { id: string; name: string; lv: HeadLevel[] };
 const HL = (fmt: string, text: string, start = 1): HeadLevel => ({ fmt, text, start });
 export const HEAD_NUMS: HeadNumSpec[] = [
@@ -569,7 +573,7 @@ export function headNumCss(spec0: HeadNumSpec | null) {
     // số có cỡ chữ riêng: hộp số không tham gia chiều cao dòng (line-height 0) – phần Word nới dòng do số lớn hơn chữ nằm ở quy tắc `grow`
     const sz = spec.lv[L - 1].sz, fz = sz ? `;font-size:${sz}pt;line-height:0` : '', box = fz;
     if (spec.lv[L - 1].tab) return `content:attr(data-hn);display:inline-block;min-width:var(--hnt, 0px);margin-right:0;text-indent:0;white-space:pre${box}`;
-    return g === undefined ? `content:attr(data-hn) "\\00a0"${fz}` : `content:attr(data-hn);display:inline-block;min-width:var(--hnt, ${g}cm);box-sizing:border-box;padding-right:var(--hnp, .2em);margin-right:0;text-indent:0${box}`;
+    return g === undefined ? `content:attr(data-hn)${spec.lv[L - 1].suff === 'nothing' ? '' : ' "\\00a0"'}${fz}` : `content:attr(data-hn);display:inline-block;min-width:var(--hnt, ${g}cm);box-sizing:border-box;padding-right:var(--hnp, .2em);margin-right:0;text-indent:0${box}`;
   };
   // Số lớn hơn chữ đề mục: Word nới dòng lên phía TRÊN, phần dưới đường gốc vẫn theo chữ (BC KTKT đo trên PDF Word: số cỡ 14 trong đề mục
   // cỡ 13 → dòng cao thêm 0,95 pt, khoảng tới đoạn sau không đổi). 0,95 là số đo ở giãn dòng 1,15; chưa có mẫu ở giãn dòng khác
@@ -577,7 +581,7 @@ export function headNumCss(spec0: HeadNumSpec | null) {
   void resets; void content;
   // số đề mục do stampHeadNums tính sẵn (data-hn) – bộ đếm CSS sai khi đề mục cấp dưới nằm sau đề mục cấp trên mới
   // (Chromium giữ phạm vi bộ đếm của anh em trước: II.2 thay vì II.1), và ngăn Dẫn hướng/mục lục dùng cùng một số
-  return levels.map((L) => `${headSel(L, S)}[data-hn]::before{${before(L)}}`).join('')
+  return levels.map((L) => `${headSel(L, S)}[data-hn]:not([data-hn=""])::before{${before(L)}}`).join('')
     + levels.map(pos).join('') + levels.map(grow).join('');
 }
 /** Trình duyệt bật danh sách trong đoạn có định dạng riêng tạo ra <p><ol>…</ol></p> (không hợp lệ): hộp Đoạn văn, thước, Thụt lề
@@ -613,7 +617,7 @@ export function unwrapListsInP(root: HTMLElement) {
 /** Ghi số đề mục (theo mẫu đang bật) vào data-hn của từng đề mục – CSS hiện số từ đây; tắt đánh số thì gỡ. */
 export function stampHeadNums(ed: HTMLElement, spec: HeadNumSpec | null) {
   // đoạn kiểu thường chỉ đặt riêng cấp dàn ý (data-olp) không phải đề mục của kiểu Heading → không mang số đề mục (Word đánh số theo kiểu)
-  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => { if (h.dataset.olp === undefined) return true; if (h.dataset.hn !== undefined) delete h.dataset.hn; return false; });
+  const hs = Array.from(ed.querySelectorAll<HTMLElement>(HEAD_QUERY)).filter((h) => { if (h.dataset.olp === undefined && h.dataset.nonum === undefined) return true; if (h.dataset.hn !== undefined) delete h.dataset.hn; return false; });
   if (!spec) { hs.forEach((h) => { if (h.dataset.hn !== undefined) delete h.dataset.hn; }); return; }
   const nums = headNumbers(hs.map(headLevelOf), spec);
   // đề mục đã có số theo danh sách của kiểu Word (data-sn) → không chồng thêm số đề mục tự sinh
@@ -731,7 +735,13 @@ export type TocCfg = { title: string; titleAlign: 'left' | 'center'; levels: num
   /** dòng người dùng bỏ khỏi mục lục (Sửa mục lục): khóa "cấp|chữ đề mục" – giữ qua mỗi lần mục lục tự cập nhật */
   skip?: string[];
   /** danh mục hình, bảng: nhãn chú thích gom vào (Hình, Bảng…) */
-  tof?: string };
+  tof?: string;
+  /** sửa tay trong mục lục (nội dung bên dưới giữ nguyên), khóa như skip: t = chữ (n: vẫn giữ số tự động phía trước), l = cấp, p = số trang */
+  ov?: Record<string, TocOv>;
+  /** dòng tự thêm: đứng sau dòng có khóa đầu tiên còn trong mục lục ('' = trên cùng) */
+  add?: TocAdd[] };
+export type TocOv = { t?: string; n?: 1; l?: number; p?: string };
+export type TocAdd = { id: string; after: string[]; l: number; t: string; p: string };
 /** Khóa một dòng mục lục để ghi nhớ dòng đã bỏ: cấp + chữ đề mục (bỏ khoảng trắng thừa) */
 export const tocKey = (l: number, text: string) => `${l}|${text.replace(/\s+/g, ' ').trim()}`;
 /** Định dạng mục lục của cấp l (cấp 4–9 suy từ cấp 3: thụt thêm 0,6 cm mỗi cấp) */
@@ -749,16 +759,40 @@ const escH = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Dựng HTML mục lục từ cấu hình và danh sách đề mục; mọi định dạng nằm ngay trong mục lục. */
 /** dấu dẫn tới số trang: một dấu tab như Word (layoutTabs tính bề rộng tới lề phải); số trang ngay sau chữ thì chỉ cách một khoảng */
 const tocLeader = (cfg: TocCfg) => (cfg.rightPages ? `<span class="tabst toc-d ${cfg.leader}" contenteditable="false">&nbsp;</span>` : `<span class="toc-d ${cfg.leader}"></span>`);
-type TocRow = { l: number; num: string; text: string; page: string; i: number };
+export type TocRow = { l: number; num: string; text: string; page: string; /** thứ tự đề mục; dòng tự thêm thì không có */ i?: number };
+export type TocOut = TocRow & { k: string; off?: boolean; man?: boolean; /** số trang gõ tay */ mp?: boolean };
+/** Các dòng mục lục thật sự hiện: dòng tự động theo đề mục, rồi chồng phần sửa tay (bỏ, đổi chữ, cấp, số trang, dòng thêm). edit: giữ cả dòng đã bỏ */
+export function tocRows(cfg: TocCfg, rows: TocRow[], edit = false): TocOut[] {
+  const skip = new Set(cfg.skip ?? []), seen = new Map<string, number>(), out: TocOut[] = [];
+  for (const r of rows) {
+    if (r.l > cfg.levels) continue;
+    // hai đề mục trùng cấp, trùng chữ: từ dòng thứ hai thêm số thứ tự để sửa riêng từng dòng
+    const b = tocKey(r.l, r.text), n = (seen.get(b) ?? 0) + 1; seen.set(b, n);
+    const k = n > 1 ? `${b}\u00b6${n}` : b, o = cfg.ov?.[k];
+    out.push({ ...r, k, ...(o ? { man: true, l: o.l ?? r.l, page: o.p ?? r.page, ...(o.p !== undefined ? { mp: true } : {}), ...(o.t !== undefined ? { text: o.t, num: o.n ? r.num : '' } : {}) } : {}), ...(skip.has(k) ? { off: true } : {}) });
+  }
+  const back = new Map<string, number>(); // nhiều dòng thêm sau cùng một dòng: giữ thứ tự đã thêm
+  for (const a of cfg.add ?? []) {
+    const at = a.after.find((k) => k === '' || out.some((x) => x.k === k)), i = at === undefined ? out.length - 1 : at === '' ? -1 : out.findIndex((x) => x.k === at);
+    const row = { l: a.l, num: '', text: a.t, page: a.p, k: a.id, man: true, mp: true }, n = back.get(at ?? '\u0000') ?? 0; back.set(at ?? '\u0000', n + 1);
+    out.splice(i + 1 + n, 0, row);
+  }
+  return edit ? out : out.filter((r) => !r.off);
+}
 /** Đổi số trang của một dòng mục lục, giữ định dạng của số cũ (nghiêng, đậm, cỡ chữ) */
 export const setTocPage = (p: HTMLElement, text: string) => {
   const tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let last: Text | null = null;
   for (let n = tw.nextNode() as Text | null; n; n = tw.nextNode() as Text | null) if (n.data) { if (last) last.data = ''; last = n; }
   if (last) last.data = text; else if (p.lastElementChild) { let e: Element = p.lastElementChild; while (e.lastElementChild) e = e.lastElementChild; e.textContent = text; } else p.textContent = text;
 };
+/** Đổi kiểu nét nối tới số trang của một dòng; data-ld báo cho lúc lưu sửa điểm dừng tab của dòng đọc từ tệp Word */
+export const setRowLeader = (r: HTMLElement, v: TocCfg['leader']) => {
+  const d = r.querySelector('.toc-d'); if (!d) return; d.classList.remove('dots', 'dash', 'line', 'none'); d.classList.add(v); if (!r.classList.contains('ps')) return; r.dataset.ld = v;
+  try { const l = JSON.parse(r.dataset.tabs ?? '[]') as TabStop[], x = l.filter((t) => t.align === 'right').pop(); if (x) { x.leader = v; r.dataset.tabs = JSON.stringify(l); } } catch { /* không có */ }
+};
 /** Dòng mục lục theo mẫu các dòng đọc từ tệp Word (tpl): mục còn nguyên chữ → chính dòng gốc (data-ox), chỉ thay số trang; mục mới/đổi
     chữ → chép dòng gốc cùng cấp (kiểu đoạn, tab, định dạng chữ), thay chữ và số trang (data-oxt = dòng mẫu để ghi DOCX) */
-function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums: boolean): HTMLElement | null {
+export function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums: boolean): HTMLElement | null {
   const key = (x: string) => x.replace(/[\s\u00a0]+/g, ''), num = nums ? r.num : '';
   const same = tpl.find((e) => e.dataset.ox && !used.has(e) && e.dataset.l === String(r.l) && key(e.querySelector('.toc-t')?.textContent ?? '') === key(num + r.text));
   const src = same ?? tpl.find((e) => e.dataset.l === String(r.l) && !!e.querySelector('.toc-t .tabst') === !!num) ?? tpl.find((e) => e.dataset.l === String(r.l));
@@ -778,28 +812,28 @@ function tocRowFrom(tpl: HTMLElement[], used: Set<HTMLElement>, r: TocRow, nums:
     t.replaceChildren(...parts);
   }
   const p = el.querySelector<HTMLElement>('.toc-p'); if (p && p.textContent !== r.page) setTocPage(p, r.page);
+  if (r.i === undefined) delete el.dataset.hi; else el.dataset.hi = String(r.i);
   return el;
 }
 export function tocHtml(cfg: TocCfg, rows: TocRow[], edit = false, tpl: HTMLElement[] = []) {
   const head = cfg.title ? `<div class="toc-h" style="text-align:${cfg.titleAlign}">${escH(cfg.title)}</div>` : '';
   // Sửa mục lục: dòng đã bỏ vẫn hiện (mờ, gạch ngang) để khôi phục được; thoát chế độ sửa thì ẩn hẳn
-  const skip = new Set(cfg.skip ?? []);
   const bar = edit ? `<div class="toc-bar"><span>Bấm vào dòng để bỏ hoặc khôi phục (Shift+bấm: cả loạt dòng liền nhau)</span><button type="button" data-act="all">Khôi phục tất cả</button><button type="button" data-act="done">Xong</button></div>` : '';
-  const used = new Set<HTMLElement>();
-  const body = rows.filter((r) => r.l <= cfg.levels).filter((r) => edit || !skip.has(tocKey(r.l, r.text))).map((r) => {
-    const k = tocKey(r.l, r.text);
-    const ex = edit ? `${skip.has(k) ? ' off' : ''}" data-k="${escH(k).replace(/"/g, '&quot;')}` : '';
+  const used = new Set<HTMLElement>(); tpl = tpl.filter((e) => e.querySelector('.toc-p'));
+  const body = tocRows(cfg, rows, edit).map((r) => {
+    const k = r.k, hi = r.i === undefined ? '' : ` data-hi="${r.i}"`;
+    const ex = edit ? `${r.off ? ' off' : ''}" data-k="${escH(k).replace(/"/g, '&quot;')}` : '';
     const v = tocLevel(cfg, r.l);
     const ps = cfg.ps?.length ? cfg.ps[Math.min(r.l, cfg.ps.length) - 1] : undefined;
     const fr = ps !== undefined && cfg.pages && tpl.length ? tocRowFrom(tpl, used, r, cfg.nums) : null;
-    if (fr) { fr.dataset.hi = String(r.i); if (edit) { fr.dataset.k = k; if (skip.has(k)) fr.classList.add('off'); } else delete fr.dataset.k; return fr.outerHTML; }
+    if (fr) { if (edit) { fr.dataset.k = k; if (r.off) fr.classList.add('off'); } else delete fr.dataset.k; return fr.outerHTML; }
     if (ps !== undefined) {
       const page = cfg.pages ? `${tocLeader(cfg)}<span class="toc-p">${r.page}</span>` : '';
-      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+      return `<div class="toc-row ps${cfg.rightPages ? '' : ' inline'}${ex}"${hi} data-l="${r.l}"${ps ? ` data-ps="${escH(ps).replace(/"/g, '&quot;')}"` : ''}><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
     }
     const st = `${v.font ? `font-family:'${v.font}';` : ''}${v.color ? `color:${v.color};` : ''}font-size:${v.size}pt;font-weight:${v.bold ? 700 : 400};font-style:${v.italic ? 'italic' : 'normal'};${v.upper ? 'text-transform:uppercase;' : ''}padding-left:${v.indent}cm;margin-top:${v.before}pt`;
     const page = cfg.pages ? `${tocLeader(cfg)}<span class="toc-p">${r.page}</span>` : '';
-    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}" data-hi="${r.i}" data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
+    return `<div class="toc-row${cfg.rightPages ? '' : ' inline'}${ex}"${hi} data-l="${r.l}" style="${st}"><span class="toc-t">${cfg.nums && r.num ? r.num + ' ' : ''}${escH(r.text)}</span>${page}</div>`;
   }).join('');
   return `<div class="toc-in"${cfg.font ? ` style="font-family:'${cfg.font}'"` : ''}>${bar}${head}${body || `<div class="muted">${cfg.tof ? `Chưa có chú thích ${escH(cfg.tof)} nào. Thêm bằng Tham chiếu › Chèn chú thích.` : 'Chưa có đề mục. Đặt cấp Đề mục 1/2/3 cho các dòng tiêu đề (Ctrl+Alt+1/2/3).'}</div>`}</div>`;
 }
@@ -890,8 +924,15 @@ export function markListEdit(u: HTMLElement) {
   let top = u; for (let p = top.parentElement?.closest('ul, ol'); p && p.closest('.ed'); p = p.parentElement?.closest('ul, ol')) top = p as HTMLElement;
   top.dataset.buEdit = '1';
 }
+/** ảnh làm dấu đầu dòng của danh sách (data-bup: mã nhận dạng ảnh, --bup: địa chỉ ảnh); null = bỏ ảnh */
+export function setUlPic(u: HTMLElement, src: string | null) {
+  if (!src) { delete u.dataset.bup; u.style.removeProperty('--bup'); return; }
+  let h = 0; for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+  u.dataset.bup = (h >>> 0).toString(36); u.style.setProperty('--bup', `url("${src}")`);
+}
+export const ulPicSrc = (u?: Element | null) => (u?.hasAttribute('data-bup') ? /^url\(["']?(.*?)["']?\)$/.exec((u as HTMLElement).style.getPropertyValue('--bup').trim())?.[1] : undefined);
 export function setUlBullet(u: HTMLElement, sym: string, color?: string) {
-  u.dataset.bu = sym; u.style.setProperty('--bu', q(sym));
+  u.dataset.bu = sym; u.style.setProperty('--bu', q(sym)); setUlPic(u, null);
   markListEdit(u);
   if (color) { u.dataset.buc = color; u.style.setProperty('--buc', color); }
 }

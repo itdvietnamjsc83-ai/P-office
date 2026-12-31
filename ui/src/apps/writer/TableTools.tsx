@@ -575,7 +575,7 @@ export function beginTableMove(t: HTMLTableElement, x0: number, y0: number, zf: 
 /* ---------- lớp phủ tương tác ---------- */
 type Geo = { el: HTMLTableElement; x: number; y: number; w: number; h: number; cols: number[]; lo: number[]; hi: number[]; rows: number[] };
 
-export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange: () => void; disabled?: boolean }) {
+export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange: () => void; disabled?: boolean; /** bấm (không kéo) vào đường kẻ */ onLine?: (x: number, y: number) => void }) {
   const [g, setG] = useState<Geo | null>(null);
   const drag = useRef<null | { kind: 'col' | 'row' | 'move' | 'size'; i: number; startX: number; startY: number; widths: number[]; tw: number; th: number }>(null);
   const anchor = useRef<{ kind: 'row' | 'col'; i: number } | null>(null);
@@ -661,7 +661,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     beginColDrag(t, i, e.clientX, zf, {
       shift: e.shiftKey,
       onMove: () => setG(measure(t)),
-      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
+      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else { setG(measure(t)); p.onLine?.(e.clientX, e.clientY); } },
     });
   };
   const startRowDrag = (k: number, e: React.MouseEvent) => {
@@ -673,7 +673,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     drag.current = { kind: 'row', i: k, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
     beginRowDrag(row, e.clientY, zf, {
       onMove: () => setG(measure(t)),
-      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
+      onEnd: (ch) => { drag.current = null; if (ch) refresh(); else { setG(measure(t)); p.onLine?.(e.clientX, e.clientY); } },
     });
   };
   const startMove = (e: React.MouseEvent) => {

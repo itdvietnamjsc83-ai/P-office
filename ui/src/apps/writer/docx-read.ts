@@ -3,6 +3,7 @@
    Nguyên tắc: thành phần chưa hỗ trợ vẫn hiển thị (giữ chỗ hoặc nội dung chữ),
    không báo lỗi, XML gốc được giữ để ghi lại nguyên vẹn.
    ===================================================================== */
+import { fxAttrs, fxCss, fxOfXml } from './pic-ops';
 import { readFrame, type StyleFrame } from './frame';
 import { RARE, symCode, symFontsReady, symMap } from '../../shell/dingbats';
 import { flipPair, LINE_FROM_WORD } from './pgborders';
@@ -18,6 +19,7 @@ import { parseXrefInstr } from './xref';
 import { emfDataUrl } from './emf';
 import { bibSig, parseCite, readSources, type BibSource, type BibStyle } from './biblio';
 import { eqHtml, eqSig, fromOmml, toLinear } from './math';
+import { setUlPic } from './textfmt';
 import type { HeadNumSpec } from './textfmt';
 import { numKey, numSample, type NumLv, type StyleDef as UserStyle, type StyleFont, type StylePara } from './styles';
 import { fontLineFactor, fontVMetrics, lhCss, lhWord, vmetricVars } from './lineh';
@@ -47,10 +49,10 @@ import {
 type StyleDef = { id: string; type: string; basedOn?: string; name?: string; pPr: Element | null; rPr: Element | null; tblPr?: Element | null; next?: string; outline?: number; custom?: boolean; quick?: boolean; link?: string; auto?: boolean; hidden?: boolean; isDefault?: boolean };
 type Lvl = { fmt: string; text: string; start: number; left: number; hanging: number; suff?: string; rPr: Element | null; ind?: Element | null;
   /** căn số (w:lvlJc): 'right' = số KẾT THÚC tại vị trí dòng đầu, 'center' = số nằm giữa vị trí đó; không ghi = trái */
-  jc?: 'right' | 'center' };
+  jc?: 'right' | 'center'; /** số hiệu ảnh làm dấu đầu dòng (w:lvlPicBulletId) */ pic?: string };
 /** Vị trí số – chữ của một cấp đề mục Word: số theo sau bằng tab có thụt treo → khoảng từ số đến chữ (cm) */
-const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?: number; tab?: boolean } => {
-  if (!l || l.suff !== 'tab') return {};
+const headPos = (l: Lvl | undefined, ind?: Element | null): { at?: number; gap?: number; tab?: boolean; suff?: 'nothing' } => {
+  if (!l || l.suff !== 'tab') return l?.suff === 'nothing' ? { suff: 'nothing' } : {};
   const cm = (tw: number) => Math.round((tw / 566.929) * 100) / 100;
   // kiểu đề mục tự ghi w:ind (cùng chỗ với w:numPr) thì thụt lề của kiểu thắng thụt lề của cấp đánh số
   const left = atn(ind, 'left') ?? atn(ind, 'start') ?? l.left;
@@ -80,6 +82,7 @@ type Ctx = {
   numFmts: Map<string, NumFmt>;
   images: Map<string, string>; // rId → data URL (ảnh lớn: blob URL)
   objN: number; // số mục đã cấp trong objs
+  buPics?: Map<string, string>;
   imgSrc: (path: string, mime: string, f: JSZip.JSZipObject) => Promise<string>; // cùng một tệp ảnh → cùng một địa chỉ
   charts: Map<string, string>; // rId → XML phần biểu đồ
   normal: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; kern?: boolean };
@@ -98,7 +101,7 @@ type Ctx = {
   fe?: boolean; // settings có w:useFELayout
   headNumId?: string; // numId của danh sách đã cho headNum
   /** w:docVar POfficeTocSkip: dòng người dùng đã bỏ khỏi từng mục lục */
-  tocSkips?: string[][];
+  tocSkips?: unknown[]; tofEdits?: unknown[]; tofN?: number;
   /** w:num có startOverride: numId → cấp → số bắt đầu; numSeen: w:num đã gặp ở đoạn trước */
   numOv?: Map<string, Map<number, number>>;
   numSeen?: Set<string>;
@@ -443,7 +446,7 @@ function paraInfo(c: Ctx, pPr: Element | null): ParaInfo {
     if (hg !== undefined && hg > 0) { p.css['--hang'] = +(hg / 20).toFixed(2) + 'pt'; p.css['--hgap'] = '0px'; }
   }
   // đoạn đặt numId 0: tắt đánh số mà kiểu mang theo (vd. dòng ảnh dùng kiểu đề mục)
-  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && styleNum && styleNum !== '0') { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
+  if (styleId && at(kid(kid(pPr, 'numPr'), 'numId'), 'val') === '0' && (styleNum && styleNum !== '0' || headLvlOf(c, styleId) > 0)) { p.numId = undefined; p.attrs['data-nonum'] = '1'; }
   // đoạn tự đặt numPr: thụt lề theo thứ tự của Word – kiểu < cấp danh sách < đoạn (từng thuộc tính)
   if (ownNum && ownNum !== '0' && p.numId === ownNum) { const lv = c.nums.get(ownNum)?.[p.ilvl]; if (lv?.ind) { applyInd(lv.ind, p); applyInd(kid(pPr, 'ind'), p); } }
   // kiểu KHÔNG dựa trên Normal (không có w:basedOn, vd. "table of figures" của Tập 3): Word lấy phần còn thiếu ở mặc định tài liệu –
@@ -682,7 +685,7 @@ function loadNumbering(xml: string | undefined, c: Ctx) {
     const lv: Lvl[] = [];
     for (const l of kids(a, 'lvl')) {
       const ind = kid(kid(l, 'pPr'), 'ind');
-      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, suff: at(kid(l, 'suff'), 'val') ?? 'tab', rPr: kid(l, 'rPr'), ind, jc: ((v) => (v === 'right' || v === 'end' ? 'right' : v === 'center' ? 'center' : undefined))(at(kid(l, 'lvlJc'), 'val')) };
+      lv[atn(l, 'ilvl') ?? 0] = { fmt: at(kid(l, 'numFmt'), 'val') ?? 'decimal', text: at(kid(l, 'lvlText'), 'val') ?? '', start: atn(kid(l, 'start'), 'val') ?? 1, left: atn(ind, 'left') ?? 720, hanging: atn(ind, 'hanging') ?? 360, suff: at(kid(l, 'suff'), 'val') ?? 'tab', rPr: kid(l, 'rPr'), ind, jc: ((v) => (v === 'right' || v === 'end' ? 'right' : v === 'center' ? 'center' : undefined))(at(kid(l, 'lvlJc'), 'val')), pic: at(kid(l, 'lvlPicBulletId'), 'val') };
     }
     abs.set(at(a, 'abstractNumId') ?? '', lv);
   }
@@ -967,13 +970,8 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
     const svgA = vd ? svgAttr(new TextDecoder().decode(vd.bytes)) : '';
     const id = nextObj(c);
     c.objs[id] = keepXml ?? ser(d);
-    // ảnh bị cắt xén trong Word (a:srcRect, phần nghìn của phần trăm mỗi cạnh): chỉ hiện vùng còn lại, phóng vừa khung. object-view-box
-    // (Chromium) cắt đúng mọi trường hợp; object-fit cover + object-position là phương án cho WebKit (đúng khi chỉ cắt một chiều)
-    const r3 = (v: number) => Math.round(v * 1000) / 1000;
-    const sr = gd!.getElementsByTagNameNS('*', 'srcRect')[0];
-    const [cl, ct, cr, cb] = ['l', 't', 'r', 'b'].map((k) => Math.max(0, (atn(sr ?? null, k) ?? 0) / 1000));
-    const cropCss = cl + ct + cr + cb > 0.01 && cl + cr < 99 && ct + cb < 99
-      ? `object-fit:cover;object-position:${cl + cr > 0 ? r3(100 * cl / (cl + cr)) : 50}% ${ct + cb > 0 ? r3(100 * ct / (ct + cb)) : 50}%;object-view-box:inset(${r3(ct)}% ${r3(cr)}% ${r3(cb)}% ${r3(cl)}%);` : '';
+    // cắt xén (a:srcRect), đường viền (a:ln), đậm nhạt (a:alphaModFix) của ảnh – pic-ops.ts
+    const fx = fxOfXml(c.objs[id]), cropCss = fxCss(fx), fxA = fxAttrs(fx);
     // xoay, lật (a:xfrm) – cả ảnh nổi lẫn ảnh cùng dòng
     const xf = box!.getElementsByTagNameNS('*', 'xfrm')[0] ?? null, rot = (atn(xf, 'rot') ?? 0) / 60000;
     const flip = (k: string) => /^(1|true)$/.test(at(xf, k) ?? ''), fh = flip('flipH'), fv = flip('flipV');
@@ -985,10 +983,10 @@ function drawingHtml(c: Ctx, d: Element, keepXml?: string): string {
       const abs = anc.wrap === 'none';
       const ancS = escHtml(JSON.stringify(anc));
       const css = abs ? `position:absolute;z-index:${anc.behind ? -90 : 20};` : floatCss;
-      return `${ANC0}<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
+      return `${ANC0}<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}" data-anc="${ancS}" data-wrap="${wrapAttr(anc)}"${xfD} data-sig="${imgSig(JSON.stringify(anc), wrapAttr(anc), rot ? String(rot) : '')}"${fxA} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${css}${abs ? 'max-width:none' : 'max-width:100%'}${xfCss}">${ANC1}`;
     }
     const rotM = rotMargin(Math.round(w), Math.round(h), rot); // xoay: chừa chỗ theo khung đã xoay, bề ngang trước khi xoay được rộng hơn vùng chữ
-    if (src) return `<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}${rotM ? `margin:${rotM};max-width:none` : 'max-width:100%'}${xfCss}">`;
+    if (src) return `<img src="${src}"${svgA} data-kobj="${id}" data-w="${Math.round(w)}" data-h="${Math.round(h)}"${xfD}${fxA} style="width:${Math.round(w)}px;height:${Math.round(h)}px;${cropCss}${floatCss}${rotM ? `margin:${rotM};max-width:none` : 'max-width:100%'}${xfCss}">`;
     unsup(c, 'Ảnh không đọc được');
     return `<span class="kobj" contenteditable="false" data-kobj="${id}" style="display:inline-block;width:${Math.round(w)}px;height:${Math.round(h)}px;${floatCss}">Ảnh</span>`;
   }
@@ -1072,10 +1070,12 @@ class Builder {
       const bu = lv ? bulletOf(lv.text, lv.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined) : null;
       const col = lv?.rPr ? at(kid(lv.rPr, 'color'), 'val') : undefined;
       const st = [bu ? `--bu:"${bu.replace(/"/g, '\\"')}"` : '', col && col !== 'auto' ? `--buc:#${col}` : ''].filter(Boolean).join(';');
-      if (st) ulAttrs = `${bu && !['•', '◦', '▪'].includes(bu) ? ` data-bu="${escHtml(bu)}"` : ''}${col && col !== 'auto' ? ` data-buc="#${col}"` : ''} style="${escHtml(st)}"`;
+      const pic = lv?.pic !== undefined ? this.c.buPics?.get(lv.pic) : undefined;
+      if (pic) { const e = document.createElement('ul'); setUlPic(e, pic); e.dataset.bu = '•'; e.style.setProperty('--bu', '"•"'); ulAttrs = ` data-bu="•" data-bup="${e.dataset.bup}" style="${escHtml(e.getAttribute('style') ?? '')}"`; }
+      else if (st) ulAttrs = `${bu && !['•', '◦', '▪'].includes(bu) ? ` data-bu="${escHtml(bu)}"` : ''}${col && col !== 'auto' ? ` data-buc="#${col}"` : ''} style="${escHtml(st)}"`;
       // dấu đầu dòng phông Symbol (mặc định của Word): phông này cao hơn Times nên dòng đầu mỗi mục của Word cao thêm (đo PDF Word: ~1,2 px ở cỡ 13)
       const bf = lv?.rPr ? at(kid(lv.rPr, 'rFonts'), 'ascii') : undefined;
-      if (bf && /^symbol$/i.test(bf)) ulAttrs += ' data-buf="symbol"';
+      if (pic) { /* ảnh: không theo phông ký hiệu */ } else if (bf && /^symbol$/i.test(bf)) ulAttrs += ' data-buf="symbol"';
       // dấu "-" phông Calibri trong đoạn Times New Roman: dòng đầu cao thêm 0,35 px (BC KTKT trang 58, 59: 18 mục lệch dồn 6 px)
       else if (bf && /^calibri$/i.test(bf) && Math.abs(fontLineFactor(this.c.normal?.font) - 1.149) < 0.01) ulAttrs += ' data-buf="calibri"';
     }
@@ -1134,7 +1134,7 @@ class Builder {
     p.css['text-indent'] = +F.toFixed(2) + 'pt';
     p.css['--wt'] = +Math.max(0, T - ms).toFixed(2) + 'pt';
     // sau số là dấu cách: số rộng bao nhiêu cũng cách chữ đúng một dấu cách (không theo bề rộng tối thiểu ước lượng)
-    p.attrs['data-wi'] = lv?.suff === 'space' ? 's' : '1';
+    p.attrs['data-wi'] = lv?.suff === 'space' ? 's' : '1'; if (lv?.suff === 'nothing') p.attrs['data-suff'] = 'nothing';
   }
   /** phần số của chính cấp ilvl (từ %n của cấp đó tới hết) trong nhãn */
   ownPart(numId: string, ilvl: number): string {
@@ -1874,14 +1874,25 @@ function tocBlock(c: Ctx, nodes: Element[], i: number): { html: string; last: nu
   const tm = /\\t\s+"([^"]+)"/.exec(instr);
   const tsty: { id: string; l: number }[] = [];
   if (tm) { const parts = tm[1].split(/[,;]/); for (let k = 0; k < parts.length; k += 2) { const nm = parts[k].trim(); const l = Math.max(1, Math.min(9, +(parts[k + 1] ?? 1) || 1)); const st = Array.from(c.styles.values()).find((x) => x.id === nm || (x.name ?? '') === nm); if (st) tsty.push({ id: st.id, l }); } }
-  const skip = /\\c\b/.test(instr) ? undefined : c.tocSkips?.[(c.tocN = (c.tocN ?? 0) + 1) - 1];
-  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}), ...(skip?.length ? { skip } : {}) };
+  const man = /\\c\b/.test(instr) ? c.tofEdits?.[(c.tofN = (c.tofN ?? 0) + 1) - 1] : c.tocSkips?.[(c.tocN = (c.tocN ?? 0) + 1) - 1];
+  const { skip, ov, add } = tocMan(man);
+  const cfg = { title: '', titleAlign: 'center', levels: tsty.length && !o ? Math.max(...tsty.map((x) => x.l)) : levels, nums: true, pages: !/\\n\b/.test(instr), rightPages: true, leader, font: '', lv, ps: ps.slice(0, levels), ...(tsty.length ? { tsty, outline: !!o } : {}), ...(skip?.length ? { skip } : {}), ...(ov ? { ov } : {}), ...(add ? { add } : {}) };
   const tof = /\\c\s+"?([^"\\]+?)"?\s*(?:\\|$)/.exec(instr)?.[1]; // danh mục hình/bảng theo chú thích (\c "Hình")
   // danh mục hình/bảng: mọi dòng theo kiểu đoạn của các mục trong tệp (Table of Figures)
   if (tof || (tsty.length && !o)) { const id = entries.map((p) => at(kid(kid(p, 'pPr'), 'pStyle'), 'val')).find(Boolean); if (id && !lvOfStyle(id)) cfg.ps = [id]; if (tof) cfg.levels = 1; }
   const rows = pre0(entries) ? [] : entries.map((p) => tocRowHtml(c, p, lvOfStyle(at(kid(kid(p, 'pPr'), 'pStyle'), 'val')) || 1));
   const cached = rows.length > 0 && rows.every(Boolean) && rows.some((r) => r!.includes('class="toc-p"'));
   return { html: `<div class="toc${tof ? ' tof' : ''}" contenteditable="false" data-toc="${levels}"${tof ? ` data-tof="${escHtml(tof)}"` : ''}${cached ? ' data-tc="1"' : ''} data-instr="${escHtml(instr)}" data-tocps="${escHtml([...new Set([...ps, ...(cfg.ps ?? [])])].filter(Boolean).join(' '))}" data-cfg="${escHtml(JSON.stringify(cfg))}">${cached ? `<div class="toc-in">${rows.join('')}</div>` : ''}</div>`, last, end };
+}
+/** Phần sửa tay của mục lục ghi trong biến tài liệu; giá trị lạ thì bỏ (tệp có thể do phần mềm khác ghi) */
+function tocMan(v: unknown): { skip?: string[]; ov?: Record<string, { t?: string; n?: 1; l?: number; p?: string }>; add?: { id: string; after: string[]; l: number; t: string; p: string }[] } {
+  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : []), lvl = (x: unknown) => (typeof x === 'number' && x >= 1 && x <= 9 ? Math.round(x) : undefined);
+  if (Array.isArray(v)) { const k = strs(v); return k.length ? { skip: k } : {}; }
+  if (!v || typeof v !== 'object') return {};
+  const g = v as { s?: unknown; o?: unknown; a?: unknown }, skip = strs(g.s), ov: Record<string, { t?: string; n?: 1; l?: number; p?: string }> = {};
+  if (g.o && typeof g.o === 'object') for (const [k, x] of Object.entries(g.o as Record<string, { t?: unknown; n?: unknown; l?: unknown; p?: unknown } | null>)) { if (!x) continue; const l = lvl(x.l); const e = { ...(typeof x.t === 'string' ? { t: x.t } : {}), ...(x.n ? { n: 1 as const } : {}), ...(l ? { l } : {}), ...(typeof x.p === 'string' ? { p: x.p } : {}) }; if (Object.keys(e).length) ov[k] = e; }
+  const add = (Array.isArray(g.a) ? g.a as Record<string, unknown>[] : []).filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id as string, after: strs(x.after), l: lvl(x.l) ?? 1, t: typeof x.t === 'string' ? x.t : '', p: typeof x.p === 'string' ? x.p : '' }));
+  return { ...(skip.length ? { skip } : {}), ...(Object.keys(ov).length ? { ov } : {}), ...(add.length ? { add } : {}) };
 }
 /** from, until: đọc tiếp từ khối from và dừng khi quá mốc giờ until (tài liệu dài nhường nhịp cho giao diện); trả về khối kế tiếp phải đọc */
 function convertBlocks(c: Ctx, nodes: Element[], b: Builder, from = 0, until = Infinity): number {
@@ -2438,6 +2449,16 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   }
   loadStyles(await text(findPart('styles') ?? ''), c);
   loadNumbering(await text(findPart('numbering') ?? ''), c);
+  { // ảnh làm dấu đầu dòng
+    const np = findPart('numbering'), nx = np ? await text(np) : undefined, i = np ? np.lastIndexOf('/') + 1 : 0;
+    if (np && nx && /<w:numPicBullet\b/.test(nx)) {
+      const rx = await text(np.slice(0, i) + '_rels/' + np.slice(i) + '.rels'), to = new Map(rx ? Array.from(parseXml(rx).getElementsByTagNameNS('*', 'Relationship')).map((r) => [r.getAttribute('Id') ?? '', r.getAttribute('Target') ?? '']) : []);
+      for (const b of kids(parseXml(nx).documentElement, 'numPicBullet')) {
+        const im = b.getElementsByTagNameNS('*', 'imagedata')[0] ?? b.getElementsByTagNameNS('*', 'blip')[0], t = to.get((im && (at(im, 'id') ?? at(im, 'embed'))) ?? ''), p = t && joinPath(np, t), f = p ? zip.file(p) : null, mime = p ? MIME[p.slice(p.lastIndexOf('.') + 1).toLowerCase()] : undefined;
+        if (p && f && mime && /png|jpe?g|gif|svg|bmp|webp/.test(mime)) (c.buPics ??= new Map()).set(at(b, 'numPicBulletId') ?? '', await c.imgSrc(p, mime, f));
+      }
+    }
+  }
   c.footnotes = loadNotes(await text(findPart('footnotes') ?? ''), 'footnote');
   c.endnotes = loadNotes(await text(findPart('endnotes') ?? ''), 'endnote');
   const cmExt = rels.find((x) => x.type.endsWith('/commentsExtended'));
@@ -2447,7 +2468,7 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   { const cm = settings ? Array.from(settings.getElementsByTagNameNS('*', 'compatSetting')).find((e) => at(e, 'name') === 'compatibilityMode') : undefined; c.compat = cm ? parseInt(at(cm, 'val') ?? '0', 10) || 0 : 0; c.fe = !!settings?.getElementsByTagNameNS('*', 'useFELayout').length;
     const sp = settings?.getElementsByTagNameNS('*', 'splitPgBreakAndParaMark')[0]; c.splitPg = c.compat < 15 && !!sp && onOff(sp) !== false; }
   { const dt = settings ? Array.from(settings.getElementsByTagNameNS('*', 'defaultTabStop'))[0] : undefined; const v = dt ? atn(dt, 'val') : undefined; if (v) c.defTab = v; }
-  { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === 'POfficeTocSkip') : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) c.tocSkips = v; } catch { /* hỏng thì bỏ qua */ } }
+  for (const [name, put] of [['POfficeTocSkip', (v: unknown[]) => { c.tocSkips = v; }], ['POfficeTofEdit', (v: unknown[]) => { c.tofEdits = v; }]] as const) { const dv = settings ? Array.from(settings.getElementsByTagNameNS('*', 'docVar')).find((e) => at(e, 'name') === name) : undefined; try { const v = dv ? JSON.parse(at(dv, 'val') ?? '') : null; if (Array.isArray(v)) put(v); } catch { /* hỏng thì bỏ qua */ } }
   // ảnh → data URL
   await eachPar(rels, async (r) => {
     if (r.type === CHART_REL) { const cf = zip.file(joinPath(docPart, r.target)); if (cf) c.charts.set(r.id, await cf.async('string')); return; }

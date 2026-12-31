@@ -82,8 +82,8 @@ describe('Quy tắc đọc DOCX từ BC KTKT', () => {
     expect(lv[2]).toMatchObject({ at: 0, tab: true, sz: 14 }); // kiểu Heading 3 ghi ind 0/0: thắng 1363/1080 của cấp
     expect(lv[2].gap).toBeUndefined();
     const css = headNumCss(d.headNum!);
-    expect(css).toMatch(/\[data-outline="3"\][^{]*\[data-hn\]::before\{[^}]*min-width:var\(--hnt, 0px\)[^}]*font-size:14pt;line-height:0/);
-    expect(css).toMatch(/\[data-outline="2"\][^{]*\[data-hn\]::before\{[^}]*min-width:var\(--hnt, 1\.27cm\)[^}]*margin-right:0/);
+    expect(css).toMatch(/\[data-outline="3"\][^{]*\[data-hn\][^{]*::before\{[^}]*min-width:var\(--hnt, 0px\)[^}]*font-size:14pt;line-height:0/);
+    expect(css).toMatch(/\[data-outline="2"\][^{]*\[data-hn\][^{]*::before\{[^}]*min-width:var\(--hnt, 1\.27cm\)[^}]*margin-right:0/);
     expect(css).toMatch(/\[data-hn\]\{padding-top:max\(0px, calc\(\(14pt - 1em\) \* \.95\)\)\}/); // dòng nới lên trên theo cỡ của số
   });
 
