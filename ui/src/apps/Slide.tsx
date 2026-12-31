@@ -1,5 +1,5 @@
 import { pick, t as t18 } from '../i18n/core';
-import { raw } from '../i18n/raw';
+import { raw, rawA } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom, fromPad, useFormFactor } from '../shell/formfactor';
 import { fieldClip, fieldPaste } from '../shell/field-clip';
@@ -72,6 +72,7 @@ import { followLayouts, retemplate, withTemplates } from './slide/template';
 import { SHAPE_LIB, shapeThumb, type LibShape } from './slide/shape-lib';
 import { MasterCanvas } from './slide/MasterView';
 import { SlideShow } from './slide/SlideShow';
+import { CustShowDialog, orderOf, type CustShow } from './slide/cust-show';
 import { readPptx, type PptxFile } from './slide/pptx-read';
 import { isCfb } from './ooxml/cfb';
 import { useFileProt } from '../shell/FileProtUi';
@@ -107,7 +108,8 @@ function domFmt(sl: Selection, root: HTMLElement, k: number): TextFmt {
 /** phần giữ lại của tệp đã mở để ghi lại không mất dữ liệu */
 type DocKeep = Pick<PptxFile, 'keep' | 'objs' | 'layoutParts' | 'masterPart' | 'size' | 'scale' | 'offX' | 'offY'> & { masterO: Master; layoutsO: Layout[]; hO: number };
 /** toàn bộ phần sửa được của bài (một bước Hoàn tác = một bộ này) */
-type DocSt = { slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; slideSize: SlideSize };
+type DocSt = { slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; slideSize: SlideSize; /** các bản trình chiếu tùy chỉnh */ shows: CustShow[] };
+const NO_SHOWS: CustShow[] = [];
 type ClipData = { kind: 'shapes'; items: Shape[]; doc: string; from: string } | { kind: 'slides'; items: SlideT[]; doc: string; layouts: Layout[]; ptPx: number };
 /** bộ nhớ tạm dùng chung giữa các bài trình chiếu đang mở; mark = chữ đã đưa vào bộ nhớ tạm của máy cùng lúc (null: không đưa được) */
 const CLIP: { data: ClipData | null; mark: string | null } = { data: null, mark: null };
@@ -182,14 +184,16 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [master, setMaster0] = useState<Master>(first?.master ?? defaultMaster);
   const [layoutsSt, setLayouts0] = useState<Layout[]>(first?.layouts ?? makeLayouts);
   const [hf, setHf0] = useState<HF>(first?.hf ?? { date: false, dateAuto: true, dateFixed: '15/12/2026', num: true, footer: true, footerText: sample ? 'P.OFFICE – Báo cáo tổng kết' : '', notOnTitle: true });
+  const [shows, setShows0] = useState<CustShow[]>(first?.shows ?? NO_SHOWS);
   const [zoom, setZoom] = useState(() => pane?.zoom0 ?? fitZoom(960, 72, currentFormFactor(), Math.max(140, Math.min(520, +(localStorage.getItem('poffice.slideThumbsW') ?? 0) || 210))));
   const [view, setView] = useState<'normal' | 'sorter' | 'notes' | 'master'>('normal');
   const [masterSel, setMasterSel] = useState<string>('master');
   const [phSel, setPhSel] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [show, setShow] = useState<null | { i: number; presenter: boolean }>(null);
+  const [show, setShow] = useState<null | { i: number; presenter: boolean; /** trình chiếu tùy chỉnh: thứ tự trang */ order?: number[]; /** diễn tập: đo thời gian từng trang */ rehearse?: boolean }>(null);
+  const playShow = (c: CustShow) => { const order = orderOf(c, slides); if (!order.length) { notify('Bản trình chiếu này không còn trang nào.'); return; } setDlg(null); setShow({ i: order[0], presenter: false, order }); };
   const [setup, setSetup] = useState<ShowSetup>({ loop: false, useTimings: true, showHidden: false, mode: 'full' });
-  const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table' | 'numStart'>(null);
+  const [dlg, setDlg] = useState<null | 'spell' | 'hf' | 'setup' | 'secAdd' | 'secRename' | 'layoutRename' | 'find' | 'size' | 'link' | 'table' | 'numStart' | 'custom'>(null);
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp
   useDocActivation((act) => {
     if (act && (pane ? !pane.low : splitRef.current?.low)) return;
@@ -200,9 +204,9 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const [slideSize, setSlideSize0] = useState<SlideSize>(first?.slideSize ?? DEFAULT_SIZE);
   /** mọi thay đổi do người dùng đi qua đây; chế độ xem thì không đổi được gì */
   const guard = <T,>(set: (v: T) => void) => (v: T) => { if (!lockedNow()) set(v); };
-  const setMaster = guard(setMaster0), setLayouts = guard(setLayouts0), setHf = guard(setHf0), setSlideSize = guard(setSlideSize0);
+  const setMaster = guard(setMaster0), setLayouts = guard(setLayouts0), setHf = guard(setHf0), setShows = guard(setShows0), setSlideSize = guard(setSlideSize0);
   /* Hoàn tác/Làm lại: gồm cả Slide Master, bố cục, chân trang và khổ trang */
-  const docSt = useMemo<DocSt>(() => ({ slides, master, layouts: layoutsSt, hf, slideSize }), [slides, master, layoutsSt, hf, slideSize]);
+  const docSt = useMemo<DocSt>(() => ({ slides, master, layouts: layoutsSt, hf, slideSize, shows }), [slides, master, layoutsSt, hf, slideSize, shows]);
   /** bố cục kèm chữ mẫu theo Slide Master hiện hành */
   const layouts = useMemo(() => layoutsSt.map((l) => withTemplates(l, master, ptPxOf(slideSize))), [layoutsSt, master, slideSize]);
   const ownHist = useRef<{ past: { st: DocSt; cur: number }[]; future: { st: DocSt; cur: number }[]; last: DocSt | null; skip: boolean; gesture: number }>({ past: [], future: [], last: null, skip: false, gesture: 0 });
@@ -221,7 +225,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const link = pane ?? split, mine = useRef({ slides, cur }); mine.current = { slides, cur };
   const take = useCallback((d: DocSt) => {
     const id = mine.current.slides[mine.current.cur]?.id, at = d.slides.findIndex((x) => x.id === id);
-    setSlides0(d.slides); setMaster0(d.master); setLayouts0(d.layouts); setHf0(d.hf); setSlideSize0(d.slideSize);
+    setSlides0(d.slides); setMaster0(d.master); setLayouts0(d.layouts); setHf0(d.hf); setSlideSize0(d.slideSize); setShows0(d.shows ?? NO_SHOWS);
     const to = at >= 0 ? at : Math.min(mine.current.cur, d.slides.length - 1); curKeep.current = to; setCur(to); setMulti(new Set());
   }, []);
   const curKeep = useRef(-1);
@@ -299,12 +303,12 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       }
       void dprops.load(f.data);
       const x = await readPptx(f.data, blobs.current);
-      setSlides(x.slides, true); setMaster0(x.master); setLayouts0(x.layouts); setHf0(x.hf); setSlideSize0(x.canvas);
+      setSlides(x.slides, true); setMaster0(x.master); setLayouts0(x.layouts); setHf0(x.hf); setSlideSize0(x.canvas); const xs = x.shows?.length ? x.shows : NO_SHOWS; setShows0(xs);
       hist.current = { past: [], future: [], last: null, skip: true, gesture: 0 };
       setCur(0); setMulti(new Set()); setObjSel(null); setAnimSel(null); setView('normal');
       setDocKeep({ keep: x.keep, objs: x.objs, layoutParts: x.layoutParts, masterPart: x.masterPart, size: x.size, scale: x.scale, offX: x.offX, offY: x.offY, masterO: x.master, layoutsO: x.layouts, hO: x.canvas.h });
       setUnsupported(x.unsupported); setDocTitle(x.title);
-      setSavedSt({ slides: x.slides, master: x.master, layouts: x.layouts, hf: x.hf, slideSize: x.canvas });
+      setSavedSt({ slides: x.slides, master: x.master, layouts: x.layouts, hf: x.hf, slideSize: x.canvas, shows: xs });
       const ref = { name: f.name, path: f.path, handle: f.handle }; setFileRef(ref); onFileName?.(f.name); addRecent(f.name, 'slide', f.path);
       if (legacy) { if (legacy.length) setUnsupported([...x.unsupported, `Tệp PowerPoint 97–2003 – chưa đọc: ${legacy.join(', ')}`]); notify(`Đã mở tệp PowerPoint 97–2003. Khi lưu sẽ ghi thành ${f.name}${legacy.length ? ` (chưa đọc được: ${legacy.join(', ')})` : ''}.`); }
       else if (x.unsupported.length) notify(`Đã mở ${f.name}. Có ${x.unsupported.length} loại thành phần P.Office chưa chỉnh sửa được, sẽ giữ nguyên khi lưu.`); else notify(`Đã mở ${f.name}`);
@@ -314,7 +318,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const doSave = async (forceDialog = false) => {
     if (pane) { pane.act().save(forceDialog); return; }
     try {
-      const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
+      const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như PowerPoint
       const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog || fprot.readOnly);
       if (!ref) return;
@@ -327,7 +331,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   };
   const doOpen = async () => { const fs = await openFiles(OPEN_TYPES); if (!fs.length) return; if (openExternal) openExternal(fs); else void loadFile(fs[0]); };
 
-  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: docSt, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
+  useRecovery({ docId, app: 'slide', name: displayName, dirty, tick: docSt, getBytes: async () => fprot.seal(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize })), path: fileRef?.path });
   /* ---------- tự lưu (AutoSave): chỉ ghi khi đã có tệp trên máy ---------- */
   const [autoSave, setAutoSave] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -461,7 +465,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     to.push({ st: docSt, cur });
     h.skip = true;
     const nc = Math.min(st.cur, st.st.slides.length - 1);
-    setSlides(st.st.slides); setMaster(st.st.master); setLayouts(st.st.layouts); setHf(st.st.hf); setSlideSize(st.st.slideSize); setCur(nc); setMulti(new Set());
+    setSlides(st.st.slides); setMaster(st.st.master); setLayouts(st.st.layouts); setHf(st.st.hf); setSlideSize(st.st.slideSize); setShows(st.st.shows); setCur(nc); setMulti(new Set());
     // như PowerPoint: đối tượng đang chọn vẫn được chọn nếu còn trên trang
     setObjSel((o) => (o && nc === cur && (isPh(o) || st.st.slides[nc]?.shapes.some((x) => x.id === o)) ? o : null));
   };
@@ -1836,10 +1840,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       )] },
     ] },
     { id: 'show', label: pick('Trình chiếu', 'Slide Show'), keytip: 'S', groups: [
-      { id: 'start', label: 'Bắt đầu trình chiếu', items: [big({ id: 'begin', label: 'Từ đầu', icon: Play, shortcut: 'F5', onClick: () => setShow({ i: 0, presenter: false }) }), big({ id: 'cur', label: 'Từ trang hiện tại', icon: Presentation, shortcut: 'Shift+F5', onClick: () => setShow({ i: cur, presenter: false }) }), big({ id: 'custom', label: 'Trình chiếu tùy chỉnh (P2)', icon: Repeat, onClick: soon('Trình chiếu tùy chỉnh (P2)') })] },
+      { id: 'start', label: 'Bắt đầu trình chiếu', items: [big({ id: 'begin', label: 'Từ đầu', icon: Play, shortcut: 'F5', onClick: () => setShow({ i: 0, presenter: false }) }), big({ id: 'cur', label: 'Từ trang hiện tại', icon: Presentation, shortcut: 'Shift+F5', onClick: () => setShow({ i: cur, presenter: false }) }), big({ id: 'custom', label: 'Trình chiếu tùy chỉnh', icon: Repeat, tip: 'Chiếu một số trang của bài theo thứ tự riêng, bài gốc giữ nguyên', onClick: () => setDlg('custom'), menu: () => [...shows.map((c) => ({ label: rawA(c.name)!, icon: null, disabled: !orderOf(c, slides).length, onClick: () => playShow(c) })), ...(shows.length ? [{ sep: true } as MenuItem] : []), { label: 'Quản lý các bản trình chiếu…', icon: I16(Repeat), onClick: () => setDlg('custom') }] })] },
       { id: 'setup', label: 'Thiết lập', items: [big({ id: 'setupdlg', label: 'Thiết lập trình chiếu', icon: Settings2, onClick: () => setDlg('setup') }), stack(
         [sm({ id: 'hide', label: s.hidden ? 'Hiện trang' : 'Ẩn trang', icon: Eye, active: !!s.hidden, onClick: () => { const v = !s.hidden; patchSel(() => ({ hidden: v })); } })],
-        [sm({ id: 'rehearse', label: 'Diễn tập thời gian (P2)', icon: Timer, onClick: soon('Diễn tập thời gian (P2)') })],
+        [sm({ id: 'rehearse', label: 'Diễn tập thời gian', icon: Timer, tip: 'Trình chiếu thử và đo thời gian từng trang, xong có thể lưu để tự chuyển trang', onClick: () => setShow({ i: 0, presenter: false, rehearse: true }) })],
         [sm({ id: 'timings', label: 'Dùng thời gian tự chuyển', icon: Clock, active: setup.useTimings, onClick: () => setSetup({ ...setup, useTimings: !setup.useTimings }) })],
       )] },
       { id: 'mon', label: 'Màn hình', items: [big({ id: 'presenter', label: 'Chế độ người thuyết trình', icon: Monitor, onClick: () => setShow({ i: cur, presenter: true }) }), stack(
@@ -2157,7 +2161,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         onOpen={doOpen}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
-        share={{ ext: 'pptx', bytes: async () => fprot.seal(await dprops.apply(await writePptx({ slides, master, layouts, hf, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }))) }}
+        share={{ ext: 'pptx', bytes: async () => fprot.seal(await dprops.apply(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }))) }}
         onNew={newDoc}
         dirty={dirty}
         autoSave={{ on: autoSave, toggle: toggleAutoSave, ready: canAutoSave }}
@@ -2223,6 +2227,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
       {dlg === 'table' && <TableDialog onClose={() => setDlg(null)} onInsert={insertTable} />}
       {dlg === 'link' && curShape() && <LinkDialog href={curShape()!.href ?? ''} count={slides.length} onClose={() => setDlg(null)} onApply={(h) => { patchSelShapes({ href: h || undefined }); setDlg(null); }} />}
       {chartEdit && <ChartDialog init={chartEdit.spec} edit={!!chartEdit.id} theme={chartTheme(master)} onClose={() => setChartEdit(null)} onDone={(spec) => { if (chartEdit.id) patchShape(chartEdit.id, { chart: spec }); else insertChart(spec); setChartEdit(null); }} />}
+      {dlg === 'custom' && <CustShowDialog shows={shows} slides={slides} onChange={setShows} onPlay={playShow} onClose={() => setDlg(null)} />}
       {dlg === 'hf' && <HFDialog hf={hf} onClose={() => setDlg(null)} onApply={(h) => { setHf(h); setDlg(null); }} />}
       {dlg === 'setup' && <SetupDialog setup={setup} onClose={() => setDlg(null)} onApply={(x) => { setSetup(x); setDlg(null); }} />}
       {dlg === 'numStart' && (
@@ -2246,7 +2251,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         </Dialog>
       )}
       {ctxMenu && (!viewLock || ctxItems.length > 0) && <PopupMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxItems} onClose={() => setCtxMenu(null)} />}
-      {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} onExit={(i, ink) => {
+      {show && <SlideShow slides={slides} deck={deck} start={show.i} presenter={show.presenter} setup={setup} order={show.order} rehearse={show.rehearse} onExit={(i, ink, times) => {
+        if (times) { setSlides((ss) => ss.map((x, k) => (times[k] ? { ...x, transition: { ...x.transition, after: times[k] } } : x))); setSetup((x) => ({ ...x, useTimings: true })); setView('sorter'); notify('Đã lưu thời gian từng trang. Trình chiếu sẽ tự chuyển trang theo thời gian này.'); }
         if (ink) setSlides((ss) => ss.map((x) => (ink[x.id]?.length ? { ...x, shapes: [...x.shapes, ...ink[x.id].map((k, j) => inkShape(k, uid(), x.shapes.length + j + 1))] } : x)));
         setShow(null); setCur(i); if (setup.mode === 'window') setSetup((x) => ({ ...x, mode: 'full' }));
       }} />}

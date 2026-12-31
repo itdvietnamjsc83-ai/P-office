@@ -9,7 +9,7 @@ export type ShowState = { pos: number; extra: number; played: number; mStep: num
 export type ShowKey = { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean };
 export type ShowMsg =
   | { t: 'hello' }
-  | { t: 'deck'; slides: SlideT[]; deck: Deck; setup: ShowSetup; start: number }
+  | { t: 'deck'; slides: SlideT[]; deck: Deck; setup: ShowSetup; start: number; order?: number[] }
   | { t: 'state'; st: ShowState }
   | { t: 'key'; k: ShowKey }
   | { t: 'click' }

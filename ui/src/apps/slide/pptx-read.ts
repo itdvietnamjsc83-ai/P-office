@@ -24,7 +24,7 @@ export interface PptxFile {
   scale: number; offX: number; offY: number; // EMU → px canvas
   keep: Uint8Array; objs: Record<string, string>; unsupported: string[]; title?: string; canvas: SlideSize;
   layoutParts: Record<string, string>; // id bố cục → đường dẫn phần
-  masterPart: string;
+  masterPart: string; shows?: { name: string; ids: string[] }[];
 }
 
 type Theme = DTheme;
@@ -664,7 +664,7 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
   // slides theo thứ tự sldIdLst
   const slides: SlideT[] = [];
   const sldIds = kids(kid(pres, 'sldIdLst'), 'sldId');
-  const idToSlide = new Map<string, SlideT>();
+  const idToSlide = new Map<string, SlideT>(), ridToSlide = new Map<string, SlideT>();
   const noteOf = async (part: string, rels: Rel[]) => {
     const nr = rels.find((r) => r.type === REL('notesSlide')); if (!nr) return '';
     const xml = await text(joinPath(part, nr.target)); if (!xml) return '';
@@ -703,19 +703,20 @@ export async function readPptx(buf: ArrayBuffer | Uint8Array, own?: string[]): P
     const bgS = kid(kid(el, 'cSld'), 'bg'); if (bgS) s.bgRaw = ser(bgS);
     s.notes = await noteOf(part, rels);
     const cms = await commentsOf(part, rels); if (cms.length) { s.comments = cms; s.cmtOrig = JSON.stringify(cms); }
-    slides.push(s); idToSlide.set(at(sid, 'id') ?? '', s);
+    slides.push(s); idToSlide.set(at(sid, 'id') ?? '', s); ridToSlide.set(rid, s);
   }
   // liên kết tới trang chiếu: đổi phần → số thứ tự
   for (const sl of slides) for (const sh of sl.shapes) if (sh.href?.startsWith('part:')) { const i = slides.findIndex((x) => x.part === sh.href!.slice(5)); sh.href = i >= 0 ? `slide:${i + 1}` : undefined; }
   // phần (section)
   const secLst = pres.getElementsByTagNameNS('*', 'sectionLst')[0];
   if (secLst) for (const sec of kids(secLst, 'section')) { const first = kids(kid(sec, 'sldIdLst'), 'sldId')[0]; const s = first ? idToSlide.get(at(first, 'id') ?? '') : undefined; if (s) s.section = at(sec, 'name') ?? 'Phần'; }
+  const shows = kids(kid(pres, 'custShowLst'), 'custShow').map((c) => ({ name: at(c, 'name') ?? '', ids: kids(kid(c, 'sldLst'), 'sld').flatMap((q) => { const s = ridToSlide.get(Array.from(q.attributes).find((a) => a.localName === 'id')?.value ?? ''); return s ? [s.id] : []; }) })).filter((c) => c.ids.length);
   // đầu/chân trang
   // chân trang chỉ hiện khi slide thật sự có khung đó (như PowerPoint)
   const hf: HF = { date: anyDt && at(masterHf, 'dt') !== '0', dateAuto, dateFixed: new Date().toLocaleDateString('vi-VN'), num: anyNum && at(masterHf, 'sldNum') !== '0', footer: anyFtr && !!footerText, footerText, notOnTitle: true };
   if (!slides.length) slides.push({ id: uid(), layout: layouts[0]?.id ?? 'content', title: '', body: '', body2: '', notes: '', shapes: [], anims: [], transition: newTransition() });
   const title = await text('docProps/core.xml').then((x) => (x ? parseXml(x).getElementsByTagNameNS('*', 'title')[0]?.textContent ?? undefined : undefined));
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  return { slides, master, layouts, hf, size: { cx, cy }, canvas, scale, offX, offY, keep: bytes, objs: c.objs, unsupported: Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k)), title, layoutParts, masterPart };
+  return { slides, master, layouts, hf, size: { cx, cy }, canvas, scale, offX, offY, keep: bytes, objs: c.objs, unsupported: Array.from(c.unsupported.entries()).map(([k, n]) => (n > 1 ? `${k} (${n})` : k)), title, layoutParts, masterPart, shows };
 }
 const LAYOUT_NAMES: Record<string, string> = { title: 'Trang tiêu đề', content: 'Tiêu đề và nội dung', section: 'Đầu mục phần', two: 'Hai nội dung', compare: 'So sánh', titleOnly: 'Chỉ tiêu đề', blank: 'Trống', picture: 'Ảnh có chú thích', custom: 'Bố cục' };

@@ -86,7 +86,7 @@ const relAttr = (xml: string) => {
 const hasRelRef = (xml: string) => relAttr(xml).test(xml);
 
 export interface PptxModel {
-  slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; title?: string;
+  slides: SlideT[]; master: Master; layouts: Layout[]; hf: HF; title?: string; /** trình chiếu tùy chỉnh: trang theo mã trang */ shows?: { name: string; ids: string[] }[];
   size?: { cx: number; cy: number }; scale?: number; offX?: number; offY?: number;
   /** kích thước canvas P.Office (px); khi khác tỷ lệ tệp gốc thì sldSz được ghi lại */
   canvas?: { w: number; h: number; cx?: number; cy?: number };
@@ -745,6 +745,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   const hasSections = m.slides.some((s) => s.section);
   const secXml = hasSections ? `<p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sections.map((sec, i) => `<p14:section name="${esc(sec.name)}" id="{A7B1C2D3-0000-4000-8000-${String(i + 1).padStart(12, '0')}}"><p14:sldIdLst>${sec.ids.map((id) => `<p14:sldId id="${id}"/>`).join('')}</p14:sldIdLst></p14:section>`).join('')}</p14:sectionLst></p:ext>` : '';
   const sldIdLst = `<p:sldIdLst>${sldIds.map((s) => `<p:sldId id="${s.id}" r:id="${s.rid}"/>`).join('')}</p:sldIdLst>`;
+  const custXml = (() => { const l = (m.shows ?? []).map((c) => ({ name: c.name, r: c.ids.map((id) => m.slides.findIndex((q) => q.id === id)).filter((i) => i >= 0).map((i) => sldIds[i].rid) })).filter((c) => c.r.length); return l.length ? `<p:custShowLst>${l.map((c, i) => `<p:custShow name="${esc(c.name)}" id="${i}"><p:sldLst>${c.r.map((r) => `<p:sld r:id="${r}"/>`).join('')}</p:sldLst></p:custShow>`).join('')}</p:custShowLst>` : ''; })();
   const presOrig = keep ? await text(presPart) : undefined;
   if (presOrig) {
     let x = presOrig.replace(/<p:sldIdLst>[\s\S]*?<\/p:sldIdLst>|<p:sldIdLst\/>/, sldIdLst);
@@ -756,11 +757,12 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
     x = x.replace(/<p:extLst>\s*<\/p:extLst>/, '');
     // trình chiếu tùy chỉnh của tệp: bỏ các trang đã xóa
     { const live = new Set(sldIds.map((y) => y.rid)); x = x.replace(/<p:custShowLst>[\s\S]*?<\/p:custShowLst>/, (cs) => { const y = cs.replace(/<p:sld r:id="([^"]+)"\s*\/>/g, (mm: string, id: string) => (live.has(id) ? mm : '')).replace(/<p:custShow\b[^>]*>\s*<p:sldLst>\s*<\/p:sldLst>[\s\S]*?<\/p:custShow>/g, ''); return /<p:custShow\b/.test(y) ? y : ''; }); }
+    if (m.shows) { x = x.replace(/<p:custShowLst>[\s\S]*?<\/p:custShowLst>|<p:custShowLst\s*\/>/, ''); if (custXml) x = x.replace(/<p:(?:photoAlbum|custDataLst|kinsoku|defaultTextStyle|modifyVerifier|extLst)\b|<\/p:presentation>/, (q) => custXml + q); }
     if (sizeChanged) x = x.replace(/<p:sldSz[^>]*\/>/, `<p:sldSz cx="${cx}" cy="${cy}"/>`);
     parts[presPart] = x;
   } else {
     const mRid = presRels.find((r) => r.type === REL('slideMaster'))!.id, nmRid = presRels.find((r) => r.type === REL('notesMaster'))!.id;
-    parts[presPart] = `${XML}<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="${mRid}"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="${nmRid}"/></p:notesMasterIdLst>${sldIdLst}<p:sldSz cx="${cx}" cy="${cy}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle>${secXml ? `<p:extLst>${secXml}</p:extLst>` : ''}</p:presentation>`;
+    parts[presPart] = `${XML}<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="${mRid}"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="${nmRid}"/></p:notesMasterIdLst>${sldIdLst}<p:sldSz cx="${cx}" cy="${cy}"/><p:notesSz cx="6858000" cy="9144000"/>${custXml}<p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle>${secXml ? `<p:extLst>${secXml}</p:extLst>` : ''}</p:presentation>`;
   }
   if (authorIds.size) {
     const exist = presRels.find((r) => r.type === REL('commentAuthors'));

@@ -1,7 +1,7 @@
 import { raw } from '../../i18n/raw';
 import { inlineDeep } from '../../shell/blobs';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pen, Grid3x3, MoreHorizontal, Timer, Highlighter, Eraser, Crosshair, Trash2, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { animStyle, autoFirst, expand, timeline, type ShowSetup, type SlideT, type Stroke } from './model';
 import { InkLayer, SlideView, sizeOf, type Deck } from './SlideView';
 import { enterShowFullscreen, openExternalUrl } from '../../shell/desktop';
@@ -20,9 +20,10 @@ function pvFrame(w: number, h: number) {
   return { stack, row, tight, mainW, mainH: stack ? h * 0.5 : h - chrome - 2 * pad, sideW, nextH: stack ? h * 0.3 : h * 0.4 };
 }
 
-export function SlideShow({ slides, deck, start, presenter: presenter0, setup, onExit, audience }: {
+export function SlideShow({ slides, deck, start, presenter: presenter0, setup, onExit, audience, order, rehearse }: {
   slides: SlideT[]; deck: Deck; start: number; presenter: boolean; setup: ShowSetup;
-  onExit: (i: number, ink: Record<string, Stroke[]> | null) => void;
+  onExit: (i: number, ink: Record<string, Stroke[]> | null, /** diễn tập: số giây của từng trang (theo số thứ tự) */ times?: Record<number, number>) => void;
+  /** trình chiếu tùy chỉnh: các trang và thứ tự */ order?: number[]; /** diễn tập thời gian */ rehearse?: boolean;
   /** cửa sổ khán giả (màn hình thứ hai): chỉ hiện trang chiếu, nhận trạng thái từ cửa sổ người thuyết trình */
   audience?: ShowLink;
 }) {
@@ -34,7 +35,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   const [clock, setClock] = useState(() => new Date());
   /** trang ẩn được mở qua liên kết: chen vào đúng chỗ của nó trong lượt trình chiếu */
   const [extra, setExtra] = useState(-1);
-  const listOf = (ex: number) => slides.map((s, i) => ({ s, i })).filter((x) => setup.showHidden || !x.s.hidden || x.i === start || x.i === ex);
+  const listOf = (ex: number) => order ? order.map((i) => ({ s: slides[i], i })).filter((x, k, a) => x.s && (setup.showHidden || !x.s.hidden || a.every((y) => !y.s || y.s.hidden))) : slides.map((s, i) => ({ s, i })).filter((x) => setup.showHidden || !x.s.hidden || x.i === start || x.i === ex);
   const visible = useMemo(() => listOf(extra), [slides, setup.showHidden, start, extra]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pos, setPos] = useState(Math.max(0, visible.findIndex((x) => x.i === start)));
   const [screen, setScreen] = useState<'' | 'black' | 'white'>('');
@@ -83,18 +84,32 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
 
   const go = (p0: number, list = visible) => { const p = Math.max(0, Math.min(list.length - 1, p0)); setPos(p); const a = expand(list[p].s); setPlayed(autoFirst(a) ? 1 : 0); setEnded(false); setMStep(0); };
   /** tới trang thứ n (kể cả trang ẩn: chen vào đúng chỗ của nó) */
-  const jump = (n: number) => { if (n < 0 || n >= slides.length) return; const list = visible.some((x) => x.i === n) ? visible : listOf(n); if (list !== visible) setExtra(n); go(list.findIndex((x) => x.i === n), list); };
-  const finish = () => {
+  const jump = (n: number) => { if (n < 0 || n >= slides.length) return; if (order && !visible.some((x) => x.i === n)) return; const list = visible.some((x) => x.i === n) ? visible : listOf(n); if (list !== visible) setExtra(n); go(list.findIndex((x) => x.i === n), list); };
+  /* diễn tập: đo riêng từng trang; tạm dừng thì không tính, đếm lại chỉ xóa phần của trang đang chiếu */
+  const spent = useRef<Record<number, number>>({}), [rehOff, setRehOff] = useState(false), [, tick] = useState(0), [askTime, setAskTime] = useState(false), keepTime = useRef<Record<number, number> | undefined>(undefined);
+  const rehLive = !!rehearse && !rehOff && !ended && !askTime && !askInk;
+  useEffect(() => {
+    if (!rehLive) return; let t0 = performance.now(); const i = cur.i;
+    const add = () => { const t = performance.now(); spent.current[i] = (spent.current[i] ?? 0) + (t - t0) / 1000; t0 = t; };
+    const t = setInterval(() => { add(); tick((x) => x + 1); }, 200);
+    return () => { clearInterval(t); add(); };
+  }, [rehLive, cur.i]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hms = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
+  const total = () => Object.values(spent.current).reduce((a, b) => a + b, 0);
+  const finish = (timed = false) => {
+    if (rehearse && !timed) { setAskTime(true); return; }
     const has = Object.values(ink).some((x) => x.length);
     if (has) setAskInk(true);
-    else onExit(cur.i, null);
+    else onExit(cur.i, null, keepTime.current);
   };
+  const doneTime = (save: boolean) => { keepTime.current = save ? Object.fromEntries(Object.entries(spent.current).map(([k, v]) => [k, Math.max(1, Math.round(v))])) : undefined; setAskTime(false); finish(true); };
   const next = () => {
     if (ended) return finish();
     if (played < tl.groups) setPlayed(played + 1);
     else if (mStep < seqMedia.length) { mediaApi('show', seqMedia[mStep].id)?.play(); setMStep(mStep + 1); }
     else if (pos < visible.length - 1) go(pos + 1);
     else if (setup.loop) go(0);
+    else if (rehearse) finish();
     else setEnded(true);
   };
   /** bấm chuột: chạy tiếp hiệu ứng; sang trang chỉ khi trang bật chuyển Khi bấm chuột (phím mũi tên vẫn chuyển được) */
@@ -119,7 +134,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   // Tự chuyển trang theo thời gian đặt ở Chuyển tiếp (nếu thiết lập dùng thời gian)
   useEffect(() => {
     const a = cur.s.transition.after;
-    if (!setup.useTimings || a == null || ended || audience || paused || screen || grid) return;
+    if (rehearse || !setup.useTimings || a == null || ended || audience || paused || screen || grid) return;
     const now = Date.now(); if (autoAt.current.pos !== pos) autoAt.current = { pos, t: now };
     const run = played ? tl.groupLen[played - 1] ?? 0 : 0; // hiệu ứng của lần bấm vừa rồi còn đang chạy
     const wait = Math.max(run, autoAt.current.t + a * 1000 - now);
@@ -131,7 +146,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos, played, ended, setup.useTimings, setup.loop, cur.s.transition.after, paused, screen, grid]);
   const onKey = (e: ShowKey & { preventDefault?: () => void }) => {
-      if (askInk) return;
+      if (askInk || askTime) return;
       e.preventDefault?.();
       if (screen && ['b', '.', 'w', ','].includes(e.key.toLowerCase())) { setScreen(''); return; }
       if (screen) setScreen('');
@@ -168,12 +183,12 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   const handlers = useRef({ onKey, next, st: null as ShowState | null, finish, follow: (_to: string) => undefined as void });
   handlers.current.onKey = onKey; handlers.current.next = clickNext; handlers.current.finish = finish;
   useEffect(() => {
-    if (audience || setup.mode === 'window' || localStorage.getItem('poffice.presenterView') === '0') return;
+    if (audience || rehearse || setup.mode === 'window' || localStorage.getItem('poffice.presenterView') === '0') return;
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const link = showLink(id); linkRef.current = { id, link };
     let alive = true;
     const off = link.on((m) => {
-      if (m.t === 'hello') { link.send(inlineDeep({ t: 'deck' as const, slides, deck, setup, start })); if (handlers.current.st) link.send({ t: 'state', st: handlers.current.st }); }
+      if (m.t === 'hello') { link.send(inlineDeep({ t: 'deck' as const, slides, deck, setup, start, order })); if (handlers.current.st) link.send({ t: 'state', st: handlers.current.st }); }
       else if (m.t === 'key') handlers.current.onKey(m.k);
       else if (m.t === 'click') handlers.current.next();
       else if (m.t === 'link') handlers.current.follow(m.to);
@@ -206,7 +221,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   useEffect(() => { SHOW_HOOK.silent = !!dual; SHOW_HOOK.mirror = dual ? (id, play, at) => dual.link.send({ t: 'media', id, play, at }) : undefined; return () => { SHOW_HOOK.silent = false; SHOW_HOOK.mirror = undefined; }; }, [dual]);
   // rút/cắm màn hình thứ hai giữa lúc chiếu: cửa sổ khán giả đóng/mở theo, cửa sổ này đổi giữa chiếu một màn hình và chế độ người thuyết trình
   useEffect(() => {
-    if (audience || setup.mode === 'window' || localStorage.getItem('poffice.presenterView') === '0') return;
+    if (audience || rehearse || setup.mode === 'window' || localStorage.getItem('poffice.presenterView') === '0') return;
     const t = setInterval(() => { const l = linkRef.current; if (l) void syncAudience(l.id).then((on) => { if (on !== null && linkRef.current === l) setDual((d) => (on === !!d ? d : on ? l : null)); }); }, 2000);
     return () => clearInterval(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -277,7 +292,7 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
   const main = ended ? (
     <div className="show-end" style={{ width: SW * scale, height: SH * scale }} onClick={() => (audience ? audience.send({ t: 'click' }) : finish())}>Kết thúc trình chiếu. Bấm để thoát.</div>
   ) : (
-    <div key={cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
+    <div key={order ? pos : cur.s.id} className={'show-slide' + (tool !== 'none' ? ' tool-' + tool : '')} style={trName ? { animation: `${trName} ${tr.dur}s ease both` } : undefined}
       onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onClick={onClick} onMouseLeave={() => setLaser(null)}>
       <SlideView s={cur.s} deck={deck} scale={scale} num={cur.i + 1} mediaShow onShapeClick={(sh) => follow(sh.href ?? '')} animOf={(t) => animStyle(tl.items, t, played, tl.groupLen)}
         overlay={<>
@@ -344,8 +359,8 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
         <div className="show-grid" onClick={(e) => e.stopPropagation()}>
           <div className="show-grid-h">Chọn trang chiếu để chuyển đến · Esc để quay lại</div>
           <div className="show-grid-list">
-            {slides.map((s, i) => ({ s, i })).map((x) => (
-              <div key={x.s.id} className={'sg-item' + (x.i === cur.i ? ' on' : '') + (x.s.hidden ? ' hid' : '')} title={x.s.hidden ? 'Trang chiếu đang ẩn' : undefined} onClick={() => { jump(x.i); setGrid(false); }}>
+            {(order ? visible : slides.map((s, i) => ({ s, i }))).map((x, k) => (
+              <div key={k} className={'sg-item' + ((order ? k === pos : x.i === cur.i) ? ' on' : '') + (x.s.hidden ? ' hid' : '')} title={x.s.hidden ? 'Trang chiếu đang ẩn' : undefined} onClick={() => { if (order) go(k); else jump(x.i); setGrid(false); }}>
                 <SlideView s={x.s} deck={deck} scale={0.22} num={x.i + 1} />
                 <span>{x.i + 1}{x.s.section ? ' · ' + x.s.section : ''}</span>
               </div>
@@ -364,14 +379,35 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
       ); })}
       {/* có màn hình khán giả hoặc chế độ người thuyết trình: chỉ che trang chiếu, ghi chú và đồng hồ vẫn thấy */}
       {screen && !presenter && <div className={'show-screen ' + screen} onClick={(e) => { e.stopPropagation(); setScreen(''); }} />}
+      {rehearse && !askTime && !askInk && (
+        <div className="reh-bar" role="toolbar" aria-label="Diễn tập" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
+          <b>Diễn tập</b>
+          <button title="Tiếp" aria-label="Tiếp" onClick={next}><Play size={14} /></button>
+          <button title={rehOff ? 'Đếm tiếp' : 'Tạm dừng đếm'} aria-label={rehOff ? 'Đếm tiếp' : 'Tạm dừng đếm'} className={rehOff ? 'on' : ''} onClick={() => setRehOff(!rehOff)}><Pause size={14} /></button>
+          <span className="reh-t" title="Thời gian của trang này">{hms(spent.current[cur.i] ?? 0)}</span>
+          <button title="Đếm lại trang này" aria-label="Đếm lại trang này" onClick={() => { spent.current[cur.i] = 0; tick((x) => x + 1); }}><RotateCcw size={14} /></button>
+          <span className="reh-sum">Tổng {hms(total())}</span>
+          <button title="Kết thúc diễn tập" aria-label="Kết thúc diễn tập" onClick={() => finish()}><X size={14} /></button>
+        </div>
+      )}
+      {askTime && (
+        <div className="show-ask" onClick={(e) => e.stopPropagation()}>
+          <div className="dlg" role="dialog" aria-label="Lưu thời gian diễn tập" style={{ width: 420 }}>
+            <div className="dlg-head">Lưu thời gian diễn tập</div>
+            <div className="dlg-body"><p>Tổng thời gian trình chiếu là <b>{hms(total())}</b>. Lưu thời gian của từng trang để dùng khi trình chiếu?</p>
+              <p className="muted small">Thời gian từng trang hiện dưới hình thu nhỏ ở Sắp xếp trang, sửa lại được ở thẻ Chuyển tiếp.</p></div>
+            <div className="dlg-foot"><button className="btn primary" autoFocus onClick={() => doneTime(true)}>Lưu</button><button className="btn" onClick={() => doneTime(false)}>Không lưu</button></div>
+          </div>
+        </div>
+      )}
       {askInk && (
         <div className="show-ask" onClick={(e) => e.stopPropagation()}>
           <div className="dlg" style={{ width: 380 }}>
             <div className="dlg-head">P.Office Slide</div>
             <div className="dlg-body">Bạn có muốn giữ các chú thích bằng bút trên trang chiếu không?</div>
             <div className="dlg-foot">
-              <button className="btn primary" onClick={() => onExit(cur.i, ink)}>Giữ</button>
-              <button className="btn" onClick={() => onExit(cur.i, null)}>Bỏ</button>
+              <button className="btn primary" onClick={() => onExit(cur.i, ink, keepTime.current)}>Giữ</button>
+              <button className="btn" onClick={() => onExit(cur.i, null, keepTime.current)}>Bỏ</button>
             </div>
           </div>
         </div>
@@ -385,10 +421,10 @@ export function SlideShow({ slides, deck, start, presenter: presenter0, setup, o
 /** Cửa sổ khán giả (#__show:<mã>): xin bản trình bày từ cửa sổ người thuyết trình rồi chiếu toàn màn hình theo trạng thái nhận được. */
 export function AudienceShow({ id }: { id: string }) {
   const link = useMemo(() => showLink(id), [id]);
-  const [data, setData] = useState<{ slides: SlideT[]; deck: Deck; setup: ShowSetup; start: number } | null>(null);
+  const [data, setData] = useState<{ slides: SlideT[]; deck: Deck; setup: ShowSetup; start: number; order?: number[] } | null>(null);
   useEffect(() => {
     const off = link.on((m) => {
-      if (m.t === 'deck') setData({ slides: m.slides, deck: m.deck, setup: { ...m.setup, mode: 'full' }, start: m.start });
+      if (m.t === 'deck') setData({ slides: m.slides, deck: m.deck, setup: { ...m.setup, mode: 'full' }, start: m.start, order: m.order });
       else if (m.t === 'end') { window.close(); setData(null); }
     });
     link.send({ t: 'hello' });
@@ -396,5 +432,5 @@ export function AudienceShow({ id }: { id: string }) {
     return () => { off(); clearInterval(again); };
   }, [link]);
   if (!data) return <div className="show audience-wait" />;
-  return <SlideShow slides={data.slides} deck={data.deck} start={data.start} presenter={false} setup={data.setup} audience={link} onExit={() => link.send({ t: 'end' })} />;
+  return <SlideShow slides={data.slides} deck={data.deck} start={data.start} presenter={false} setup={data.setup} audience={link} order={data.order} onExit={() => link.send({ t: 'end' })} />;
 }
