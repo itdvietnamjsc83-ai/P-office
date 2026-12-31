@@ -69,7 +69,7 @@ import { writeDocx } from './writer/docx-write';
 import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './writer/docx-common';
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, initObj, type ObjCtx } from './writer/obj-borders';
-import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss,
+import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss, splitThinBorders,
   brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
@@ -2184,6 +2184,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const oneChange = (fn: () => void) => { holdChange.current++; try { fn(); } finally { holdChange.current--; } afterChange(); };
   const afterChange = () => {
     if (holdChange.current) return;
+    splitThinBorders(bodyRef.current);
     syncFnRef.current();
     const at = histRef.current?.spot(); histRef.current?.commit(); movedRef.current = histRef.current?.spot() !== at && !!window.getSelection()?.isCollapsed;
     revealRef.current = 'cmd';

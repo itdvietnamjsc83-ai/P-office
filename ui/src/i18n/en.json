@@ -6572,4 +6572,14 @@
 "Gạch đứt":"Dashes",
 "Không nối":"None",
 "Hiện số trang":"Show Page Numbers",
-"Xóa cả mục lục":"Delete Table of Contents"}}
+"Xóa cả mục lục":"Delete Table of Contents",
+"Căn trên: đưa chữ lên sát mép trên của hàng":"Top Align: move text to the top edge of the row",
+"Căn giữa của hàng: đặt chữ vào giữa chiều cao hàng":"Middle Align: center text in the height of the row",
+"Căn dưới: đưa chữ xuống sát mép dưới của hàng":"Bottom Align: move text to the bottom edge of the row",
+"Hướng chữ: xoay chữ trong ô theo góc hoặc xếp dọc; chọn lại hướng đang dùng để về chữ ngang":"Orientation: rotate or stack the text in the cell; choose the current direction again to return to horizontal",
+"Xoay chéo lên":"Angle Counterclockwise",
+"Xoay chéo xuống":"Angle Clockwise",
+"Xoay chữ lên":"Rotate Text Up",
+"Xoay chữ xuống":"Rotate Text Down",
+"Chữ nằm ngang":"Horizontal Text",
+"Định dạng căn chỉnh ô…":"Format Cell Alignment…"}}

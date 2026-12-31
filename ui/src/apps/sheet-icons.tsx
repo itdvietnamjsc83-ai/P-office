@@ -235,3 +235,19 @@ export const WinLossIcon = ((p: { size?: number; strokeWidth?: number }) => {
     </svg>
   );
 }) as unknown as LucideIcon;
+/** Căn chữ theo chiều cao hàng (Trang đầu › Căn chỉnh): các dòng chữ nằm sát mép trên, ở giữa hoặc sát mép dưới */
+const vLines = (y0: number, d: string) => ((p: { size?: number; strokeWidth?: number }) => (
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth={p.strokeWidth ?? 1.5} strokeLinecap="round" data-va={d}>
+    <path d={`M3 ${y0}h18M6.5 ${y0 + 4.5}h11M3 ${y0 + 9}h18`} />
+  </svg>
+)) as unknown as LucideIcon;
+export const VTopIcon = vLines(3, 'top'), VMidIcon = vLines(7.5, 'middle'), VBotIcon = vLines(12, 'bottom');
+/** Hướng chữ: chữ ab xoay theo góc, mũi tên chỉ hướng; 255 = xếp dọc */
+const rotSvg = (deg: number) => (p: { size?: number; strokeWidth?: number }) => (
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth={p.strokeWidth ?? 1.5} strokeLinecap="round" strokeLinejoin="round">
+    {deg === 255 ? <><text x="8" y="10.5" fontSize="11" textAnchor="middle" fill="currentColor" stroke="none">a</text><text x="8" y="21.5" fontSize="11" textAnchor="middle" fill="currentColor" stroke="none">b</text><path d="M18 3v17M15 17l3 3 3-3" /></>
+      : <g transform={`rotate(${-deg} 12 12)`}><text x="12" y="11.5" fontSize="12" textAnchor="middle" fill="currentColor" stroke="none">ab</text><path d="M3 17.5h17M17 14.5l3 3-3 3" /></g>}
+  </svg>
+);
+export const TextRotIcon = rotSvg(45) as unknown as LucideIcon;
+export const rotIcon = (deg: number): ReactNode => { const I = rotSvg(deg); return <I size={16} />; };

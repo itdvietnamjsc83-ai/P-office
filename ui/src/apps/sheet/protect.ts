@@ -170,7 +170,7 @@ export function sha512(msg: Uint8Array): Uint8Array {
 /* ---------- kiểm tra thao tác trên trang được bảo vệ ---------- */
 /** thuộc tính trang không phải nội dung ô: thuộc tính nào cần quyền gì (không có trong bảng → không được sửa) */
 const PROP_NEED: Record<string, ProtKey | 'ok'> = {
-  setup: 'ok', freeze: 'ok', split: 'ok', view: 'ok', color: 'ok', autoFit: 'ok', name: 'ok', hidden: 'ok', veryHidden: 'ok', breaks: 'ok',
+  setup: 'ok', freeze: 'ok', split: 'ok', view: 'ok', color: 'ok', fitRows: 'ok', fitCols: 'ok', full: 'ok', lockC: 'formatColumns', lockR: 'formatRows', name: 'ok', hidden: 'ok', veryHidden: 'ok', breaks: 'ok',
   colW: 'formatColumns', rowH: 'formatRows', filter: 'autoFilter', charts: 'objects', pics: 'objects', ink: 'objects',
 };
 /** sửa đổi prev → next của một trang đang bảo vệ có được phép không; null = được, chuỗi = lời báo */

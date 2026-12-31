@@ -55,7 +55,7 @@ const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 /** siêu dữ liệu riêng P.Office theo trang tính (poffice.json) */
-type SheetMeta = { /** PivotChart: [thứ tự biểu đồ, PivotTable, ẩn nút trường] */ pch?: [number, string, 0 | 1][]; ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[] };
+type SheetMeta = { /** PivotChart: [thứ tự biểu đồ, PivotTable, ẩn nút trường] */ pch?: [number, string, 0 | 1][]; ink?: Stroke[]; checks?: string[]; pivots?: Pivot[]; slicers?: Slicer[]; /** cỡ hàng, cột (S86): công tắc đã tắt, cột và hàng giữ cỡ */ sz?: { off?: ('fitRows' | 'fitCols' | 'full')[]; c?: number[]; r?: number[] } };
 /** quan hệ tới phần siêu dữ liệu riêng của P.Office trong gói XLSX */
 const PO_REL = 'http://poffice.vn/2026/relationships/sheetMeta';
 const REL_TC = 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment';
@@ -837,7 +837,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     try {
       const meta = JSON.parse((await text(joinPath(wbPath, metaRel.target))) ?? '{}') as { sheets?: Record<string, SheetMeta>; views?: CustomView[] };
       poMetaViews = meta.views;
-      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; m.pch?.forEach(([i, n, b]) => { const c = sd.charts?.[i]; if (c) { c.pivot = n; delete c.refs; if (b) c.noBtn = true; } }); if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
+      for (const sd of book) { const m = meta.sheets?.[sd.name]; if (!m) continue; m.sz?.off?.forEach((k) => { if (k === 'fitRows' || k === 'fitCols' || k === 'full') sd[k] = false; }); if (m.sz?.c?.length) sd.lockC = Object.fromEntries(m.sz.c.map((k) => [k, 1])); if (m.sz?.r?.length) sd.lockR = Object.fromEntries(m.sz.r.map((k) => [k, 1])); if (m.pivots?.length) sd.pivots = m.pivots; if (m.slicers?.length) sd.slicers = m.slicers; m.pch?.forEach(([i, n, b]) => { const c = sd.charts?.[i]; if (c) { c.pivot = n; delete c.refs; if (b) c.noBtn = true; } }); if (m.ink?.length) { sd.ink = m.ink; sd.pics = (sd.pics ?? []).filter((p) => p.name !== 'P.Office Ink'); if (!sd.pics.length) delete sd.pics; } m.checks?.forEach((a) => { const c = sd.cells[a] ?? (sd.cells[a] = { v: 'FALSE' }); c.s = { ...(c.s ?? {}), fmt: 'checkbox' }; }); }
     } catch { /* bỏ qua */ }
   }
   // slicer đọc từ phần chuẩn mà PivotTable không còn mô hình (thiếu poffice.json): không vận hành được
@@ -1764,7 +1764,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   for (const sd of book) {
     const checks = Object.entries(sd.cells).filter(([, c]) => c.s?.fmt === 'checkbox').map(([a]) => a);
     const pch = (sd.charts ?? []).flatMap((c, i): [number, string, 0 | 1][] => (c.pivot && pivotOf(book, c) ? [[i, c.pivot, c.noBtn ? 1 : 0]] : []));
-    if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length || pch.length) metaSheets[sd.name] = { ...(pch.length ? { pch } : {}), ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
+    const off = (['fitRows', 'fitCols', 'full'] as const).filter((k) => sd[k] === false), kc = Object.keys(sd.lockC ?? {}).map(Number), kr = Object.keys(sd.lockR ?? {}).map(Number), sz = off.length || kc.length || kr.length ? { ...(off.length ? { off } : {}), ...(kc.length ? { c: kc } : {}), ...(kr.length ? { r: kr } : {}) } : null;
+    if (sd.ink?.length || checks.length || sd.pivots?.length || sd.slicers?.length || pch.length || sz) metaSheets[sd.name] = { ...(sz ? { sz } : {}), ...(pch.length ? { pch } : {}), ...(sd.ink?.length ? { ink: sd.ink } : {}), ...(checks.length ? { checks } : {}), ...(sd.pivots?.length ? { pivots: sd.pivots } : {}), ...(sd.slicers?.length ? { slicers: sd.slicers } : {}) };
   }
   const metaKey = Object.keys(wbRels).find((k) => wbRels[k].type === PO_REL);
   const metaPath = xlDir + 'poffice.json';

@@ -1371,9 +1371,19 @@ const LAYER_CSS = '@media screen { .doc-zoom, .pp-clone { will-change: transform
 /** Ở cỡ gấp HI_ZOOM lần, viền 0,5 pt dày đúng 0,67 px; Chromium vẽ tròn thành 1 px (cao hàng bảng theo số tròn đó, đã khớp với PDF Word)
     → ép viền ghi trong tệp về cùng số px tròn. Viền nằm trong thuộc tính style nên chọn theo chữ; chỉ các cỡ có phần lẻ hay gặp */
 export const hiZoomCss = HI_ZOOM === 1 ? '' : LAYER_CSS + [['0.25pt', 1], ['0.5pt', 1], ['1pt', 1]].flatMap(([w, px]) => {
-  const on = (keys: string[], prop: string) => `.doc :is(td, th, p):is(${keys.flatMap((k) => [`[style*="${k}:${w}"]`, `[style*="${k}: ${w}"]`]).join(', ')}) { ${prop}: ${px}px !important; }`;
+  const on = (keys: string[], prop: string) => `.doc :is(td, th, p):is(${keys.flatMap((k) => (k === 'border-width' ? [`[style*="${k}:${w};"]`, `[style*="${k}: ${w};"]`] : [`[style*="${k}:${w}"]`, `[style*="${k}: ${w}"]`])).join(', ')}) { ${prop}: ${px}px !important; }`;
   return [on(['border', 'border-width'], 'border-width'), ...['top', 'right', 'bottom', 'left'].map((q) => on([`border-${q}`, `border-${q}-width`], `border-${q}-width`))];
 }).join('\n');
+/** Ô vừa đổi nét từng cạnh: trình duyệt gom thành "border-width: 0.5pt 3pt 1px", luật ép viền ở trên không biết số nào của cạnh nào
+    → ghi rời bốn cạnh vào thuộc tính style (chỉ cần ở WebKit; cùng một ý nghĩa, đọc và lưu như cũ) */
+export function splitThinBorders(root: ParentNode | null | undefined) {
+  if (HI_ZOOM === 1 || !root) return;
+  root.querySelectorAll<HTMLElement>('td[style*="border-width:"], th[style*="border-width:"], p[style*="border-width:"]').forEach((e) => {
+    const t = e.getAttribute('style') ?? '', m = /(^|;)\s*border-width:\s*([^;]+?)\s*(?=;|$)/.exec(t), v = m?.[2].split(/\s+/) ?? []; if (!m || v.length < 2 || !v.some((x) => /^(0\.25|0\.5|1)pt$/.test(x))) return;
+    const [a, b, c, d] = [v[0], v[1], v[2] ?? v[0], v[3] ?? v[1]];
+    e.setAttribute('style', t.replace(m[0], `${m[1]} border-top-width: ${a}; border-right-width: ${b}; border-bottom-width: ${c}; border-left-width: ${d}`));
+  });
+}
 /** Safari 27.2 nhân cỡ phóng HAI lần vào bề rộng ghi ở <col> khi bảng tự co cột (các đời trước nhân một lần): ở HI_ZOOM cột rộng gấp 16 lần
     nên cột hẹp bị bóp, cột rộng phình ra → đo thử một bảng, gặp lỗi thì bù lại bằng zoom trên <col> */
 let colFix: string | null = null;
