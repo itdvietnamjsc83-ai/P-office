@@ -1,5 +1,6 @@
 /* 30/12/2026 11:04 (W165): bảng dài qua nhiều trang, chọn hàng rồi Xóa hàng thì mất hàng bên dưới. Mỗi khe sang trang trong bảng là một hàng ẩn,
    số hàng tính lẫn cả hàng ẩn nên lệch đúng bằng số trang bảng đã qua. Xóa, chèn, chọn hàng phải trúng hàng đang chọn ở mọi trang. */
+const { pick } = require('./lib/menu.cjs');
 module.exports = async ({ page, baseURL, expect, step }) => {
   const ED = '.doc-host:not([hidden]) .body-ed ', bad = []; await page.setViewportSize({ width: 1400, height: 900 });
   const build = async (hdr, span) => {
@@ -12,7 +13,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
   const cell = (i) => page.locator(ED + 'td').filter({ hasText: new RegExp(`^hàng ${i}$`) }).first();
   const list = () => page.evaluate(() => [...document.querySelector('.body-ed table').rows].filter((r) => !r.classList.contains('pg-gap')).map((r) => (r.dataset.rv || r.querySelector('del') ? '-' : '') + ([...r.cells].map((c) => c.textContent.trim()).find((x) => /^hàng \d/.test(x)) ?? '+').replace('hàng ', '')));
   const ribbon = async (n) => { await page.locator('.doc-host:not([hidden]) nav.tabs button').filter({ hasText: 'Bố cục bảng' }).first().click(); await page.locator('.ribbon button:visible').filter({ hasText: n }).first().click(); };
-  const menu = async (i, n) => { await cell(i).scrollIntoViewIfNeeded(); await cell(i).click({ button: 'right' }); await page.locator('.pop-menu [role="menuitem"]:visible').filter({ hasText: n }).first().click(); await page.waitForTimeout(350); };
+  const menu = async (i, n) => { await cell(i).scrollIntoViewIfNeeded(); await cell(i).click({ button: 'right' }); await pick(page, n); await page.waitForTimeout(350); };
   const drag = async (a, b) => { await cell(a).scrollIntoViewIfNeeded(); const p = await cell(a).boundingBox(), q = await cell(b).boundingBox(); await page.mouse.move(p.x + 8, p.y + p.height / 2); await page.mouse.down(); await page.mouse.move(p.x + 30, q.y + q.height / 2, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(100); };
   const want = async (what, exp) => { const l = await list(); if (l.join() !== exp.join()) { const i = exp.findIndex((x, k) => x !== l[k]); bad.push(`${what}: từ hàng ${i} đúng ra ${exp.slice(Math.max(0, i - 1), i + 4)} nhưng là ${l.slice(Math.max(0, i - 1), i + 4)}`); } };
   const all = Array.from({ length: 90 }, (_, i) => String(i)), no = (...x) => all.filter((v) => !x.includes(+v));
@@ -47,7 +48,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     await want('Hoàn tác ba lần', all);
     await edge(i); if (await seld() !== String(i)) bad.push(`mép trái hàng ${i} sau Hoàn tác: chọn ${await seld()}`);
     await edge(i + 4, { button: 'right' }); if (await seld() !== String(i + 4)) bad.push(`chuột phải ở mép trái hàng ${i + 4} khi đang chọn hàng ${i}: chọn ${await seld()}`);
-    await page.locator('.pop-menu [role="menuitem"]:visible').filter({ hasText: /^Xóa (hàng|các hàng đã chọn)$/ }).first().click(); await page.waitForTimeout(350); await want(`chuột phải ở mép trái, xóa ${i + 4}`, no(i + 4));
+    await pick(page, /^Xóa (hàng|các hàng đã chọn)$/); await page.waitForTimeout(350); await want(`chuột phải ở mép trái, xóa ${i + 4}`, no(i + 4));
     await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
   }
   expect.equal(bad.join('\n'), '', 'lệnh hàng trúng hàng đang chọn');

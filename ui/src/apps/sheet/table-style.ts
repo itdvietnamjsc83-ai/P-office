@@ -1,8 +1,9 @@
 /* Kiểu bảng (Định dạng như bảng) theo Excel: kiểu là một lớp hiển thị tính theo vị trí ô trong bảng và các tùy chọn
    (Hàng tiêu đề, Hàng tổng, Hàng dải màu, Cột đầu, Cột cuối, Cột dải màu) – không ghi màu vào ô. Định dạng trực tiếp của ô
    và định dạng có điều kiện đè lên kiểu bảng như Excel. Dùng chung cho lưới, bản in và hình mẫu thư viện. */
-import type { Rect, SheetData, TableDef } from './model';
+import type { Rect, SheetData, TableDef, TsDef } from './model';
 import { TABLE_STYLE_DATA, type TsColor, type TsDxf } from './table-styles-data';
+import { elsOf } from './ts-custom';
 import { themeHex } from './theme';
 import { addr, shiftFormula } from '../formula';
 
@@ -28,14 +29,14 @@ export const tableAt = (sd: SheetData, r: number, c: number) => tablesOf(sd).fin
 export const tableOver = (sd: SheetData, x: Rect) => tablesOf(sd).find((t) => x.r0 >= t.r0 && x.r1 <= t.r1 && x.c0 >= t.c0 && x.c1 <= t.c1) ?? null;
 
 /** kết quả cho một ô: màu/chữ và viền bốn cạnh dạng CSS */
-export type TsCell = { fill?: string; color?: string; b?: boolean; i?: boolean; bt?: string; bb?: string; bl?: string; br?: string };
+export type TsCell = { fill?: string; color?: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; bt?: string; bb?: string; bl?: string; br?: string };
 const col = (c: TsColor, theme?: string[]) => (typeof c === 'string' ? c : themeHex(c[0], c[1] ?? 0, theme));
 const W: Record<string, string> = { thin: '1px solid', hair: '1px solid', dotted: '1px dotted', dashed: '1px dashed', medium: '2px solid', mediumDashed: '2px dashed', thick: '3px solid', double: '3px double' };
 
 /** Kiểu bảng tại ô (r, c); null nếu ô ngoài bảng hoặc bảng không có kiểu */
-export function tableCellStyle(t: TableDef, r: number, c: number, theme?: string[], styleName?: string): TsCell | null {
+export function tableCellStyle(t: TableDef, r: number, c: number, theme?: string[], styleName?: string, defs?: TsDef[]): TsCell | null {
   if (r < t.r0 || r > t.r1 || c < t.c0 || c > t.c1) return null;
-  const st = TABLE_STYLE_DATA[styleName ?? styleOf(t)];
+  const st = elsOf(styleName ?? styleOf(t), defs);
   if (!st) return null;
   const header = !t.noHeader, hdr = header && r === t.r0, tot = !!t.total && r === t.r1;
   const b0 = header ? t.r0 + 1 : t.r0, b1 = t.total ? t.r1 - 1 : t.r1;
@@ -47,6 +48,7 @@ export function tableCellStyle(t: TableDef, r: number, c: number, theme?: string
     if (d.c) out.color = col(d.c, theme);
     if (d.b) out.b = true;
     if (d.i) out.i = true;
+    if (d.u) out.u = true; if (d.s) out.s = true;
     const bd = d.bd; if (!bd) return;
     const css = (k: keyof NonNullable<TsDxf['bd']>) => { const v = bd[k]; return v ? `${W[v[0]] ?? '1px solid'} ${col(v[1], theme)}` : undefined; };
     const top = r === reg.r0 ? css('t') : css('h'), bottom = r === reg.r1 ? css('b') : css('h');
@@ -80,13 +82,13 @@ export function tableCellStyle(t: TableDef, r: number, c: number, theme?: string
 export function sheetTableCell(sd: SheetData, r: number, c: number, preview?: { t: TableDef; style: string } | null): TsCell | null {
   const t = tableAt(sd, r, c);
   if (!t) return null;
-  return tableCellStyle(t, r, c, sd.theme, preview && preview.t.r0 === t.r0 && preview.t.c0 === t.c0 ? preview.style : undefined);
+  return tableCellStyle(t, r, c, sd.theme, preview && preview.t.r0 === t.r0 && preview.t.c0 === t.c0 ? preview.style : undefined, sd.tstyles);
 }
 /** CSS nội tuyến (bản in) */
 export function tsCssText(x: TsCell | null): string {
   if (!x) return '';
   const o: string[] = [];
-  if (x.fill) o.push(`background:${x.fill}`); if (x.color) o.push(`color:${x.color}`); if (x.b) o.push('font-weight:700'); if (x.i) o.push('font-style:italic');
+  if (x.fill) o.push(`background:${x.fill}`); if (x.color) o.push(`color:${x.color}`); if (x.b) o.push('font-weight:700'); if (x.i) o.push('font-style:italic'); if (x.u || x.s) o.push(`text-decoration:${[x.u ? 'underline' : '', x.s ? 'line-through' : ''].filter(Boolean).join(' ')}`);
   if (x.bt) o.push(`border-top:${x.bt}`); if (x.bb) o.push(`border-bottom:${x.bb}`); if (x.bl) o.push(`border-left:${x.bl}`); if (x.br) o.push(`border-right:${x.br}`);
   return o.join(';');
 }
@@ -126,7 +128,7 @@ export const totalCodeOf = (v: string | undefined) => { const m = /^=SUBTOTAL\((
     Chỉ điền phần ô chưa tự định dạng (nền, màu chữ, đậm/nghiêng, viền kèm màu). */
 export function bakeTableStyle(sd: SheetData, t: TableDef) {
   for (let r = t.r0; r <= t.r1; r++) for (let c = t.c0; c <= t.c1; c++) {
-    const x = tableCellStyle(t, r, c, sd.theme); if (!x) continue;
+    const x = tableCellStyle(t, r, c, sd.theme, undefined, sd.tstyles); if (!x) continue;
     const a = addr(r, c), cell = sd.cells[a] ?? { v: '' }, s = { ...(cell.s ?? {}) };
     if (x.fill && !s.fill) s.fill = x.fill;
     if (x.color && !s.color) s.color = x.color;

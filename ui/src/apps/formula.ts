@@ -28,6 +28,8 @@ export interface Book {
   extent?: (sheet: number) => [number, number];
   /** Hàng ẩn (cho SUBTOTAL như Excel): 0 = hiện, 1 = ẩn bằng lệnh Ẩn hoặc thu gọn nhóm, 2 = bị Lọc ẩn */
   rowHidden?: (sheet: number, r: number) => number;
+  /** Giá trị một ô của Bảng dữ liệu (công thức =TABLE(…)) */
+  dataTable?: (sheet: number, addr: string) => Val;
   /** Các bảng (Định dạng như bảng) của sổ – cho tham chiếu có cấu trúc như Excel: BangNhanSu[Lương], [@Lương], Bang1[#Totals] */
   tables?: TableRef[];
   /** Giá trị lưu sẵn của sổ ngoài: tên '[n]Trang' (như trong công thức) → giá trị ô; undefined khi tệp không có sổ đó */
@@ -1493,6 +1495,7 @@ function calcRaw(book: Book, sheet: number, a: string, visiting: Set<string>, ke
   if (visiting.has(key)) throw new FErr('#CIRC!');
   visiting.add(key);
   try {
+    if (book.dataTable && /^=TABLE\(/i.test(raw)) { m.volatile.add(key); return book.dataTable(sheet, a); }
     const b0 = BLANK_HITS;
     const v = evaluate(raw.slice(1), book, sheet, visiting, a);
     // Như Excel: công thức trả về một ô TRỐNG (=A1, =IF(…,$N8,…), tra cứu ra ô trống) cho 0, không phải chữ rỗng.

@@ -71,6 +71,12 @@ import { GroupDialog, InsertSlicerDialog, ItemFilterDialog, PivotFieldPane, Pivo
 import { PROT_MSG, WB_PROT_MSG, allows, hasPassword, hashPassword, inEditRange, isLocked, protOf, protViolation, type EditRange, type ProtKey, type SheetProt } from './sheet/protect';
 import { AllowRangesDialog, ProtectBookDialog, UnlockRangeDialog } from './sheet/book-protect-dialogs';
 import { ProtectDialog, UnprotectDialog } from './sheet/protect-dialogs';
+import { PivotThumb, TableStyleDialog } from './sheet/table-style-dialog';
+import type { Scenario, TsDef } from './sheet/model';
+import { elsOf, tsDefs, tsShared as sharedOf } from './sheet/ts-custom';
+import { DataTableDialog, ScenarioDialog } from './sheet/scenario-dialog';
+import { cellsOf, refOf as scRef, summarySheet, type SumRow } from './sheet/scenario';
+import { DT_PART, dtBroken, dtFormula, dtValue, isDt, whatIf } from './sheet/data-table';
 import { MergeStylesDialog } from './sheet/gradient-dialog';
 import { setAsking, useOpenBook } from './sheet/open-books';
 import { applyNamedStyle, builtinGroups, builtinStyles, customStyles, findStyle, sameNs, styleFromCell, styleLabel, styleNameError, styleTileCss } from './sheet/cell-styles';
@@ -610,6 +616,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       return col.has(r) ? 1 : 0;
     };
     const api: Book = { names: book.map((s) => s.name), raw: (s, a) => book[s]?.cells[a]?.v ?? '', defs, cached: (s, a) => book[s]?.cells[a]?.cv, isArray: (s, a) => !!book[s]?.cells[a]?.arr, formulas: (s) => formulaCells(book[s]), extent: (s) => cellsExtent(book[s]?.cells ?? {}).val, rowHidden, ...(tbls.length ? { tables: tbls } : {}), ...(extRef.current ? { external: extLookup(extRef.current) } : {}) };
+    api.dataTable = (s, a) => dtValue(api, s, a);
     const tsig = JSON.stringify(tbls);
     const prev = prevApi.current;
     if (prev && prev.defs === defs && prev.tsig === tsig && prev.book.length === book.length && prev.book.every((s, i) => s.name === book[i].name)) {
@@ -753,6 +760,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** đang ghi báo cáo PivotTable (bộ vẽ PivotTable được sửa ô trong vùng báo cáo) */
   const pvBypass = useRef(false);
   const pasting = useRef(false);
+  /** đang lập bảng dữ liệu; trang nào có bảng dữ liệu thì mỗi lần sửa phải kiểm tra không đổi một phần của bảng */
+  const dtBypass = useRef(false);
+  const dtSheets = useMemo(() => new Set(book.filter((s) => { for (const a in s.cells) if (isDt(s.cells[a].v)) return true; return false; }).map((s) => s.cells)), [book]);
   const commit = (mut: (b: SheetData[]) => SheetData[], need?: ProtKey | 'any'): boolean => {
     const from = redoFrom.current; redoFrom.current = null;
     if (lockedNow()) return false;
@@ -761,6 +771,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const commitOn = (book: SheetData[], again: boolean, mut: (b: SheetData[]) => SheetData[], need?: ProtKey | 'any'): boolean => {
     // sửa ô sau khi chép: thôi đường viền chạy và Enter để dán; Ctrl+V vẫn dán được
     const keep = () => { setHistory((h) => [...(h[h.length - 1] === book ? h.slice(0, -1) : h).slice(-50), book]); setFuture([]); if (clipRaw?.live && !clipRaw.cut && !pasting.current) setClip({ ...clipRaw, live: false }); };
+    if (!dtBypass.current) {
+      const at = (grouped ? group : [active]).filter((i) => dtSheets.has(book[i]?.cells));
+      if (at.length) { const next = cowEdit(book, mut); if (next.length === book.length && at.some((i) => next[i] && dtBroken(book[i], next[i]))) { notify(DT_PART); return false; } }
+    }
     // ô của báo cáo PivotTable chỉ đọc như Excel: "Không thể thay đổi phần này của báo cáo PivotTable."
     const pvIdx = pvBypass.current ? [] : (grouped ? group : [active]).filter((i) => book[i]?.pivots?.some((q) => q.out));
     if (pvIdx.length) {
@@ -795,7 +809,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const targets = () => (grouped ? group : [active]);
   /* ---------- thao tác trên tab trang tính (chuột phải) ---------- */
   const uniqueName = (b: SheetData[], base: string) => { let n = base, k = 2; while (b.some((x) => x.name === n)) n = `${base} (${k++})`; return n; };
-  const insertSheet = (at = active) => { if (!structOk()) return; commit((b) => { b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}) }); return b; }); setActive(at); setGroup([at]); };
+  const insertSheet = (at = active) => { if (!structOk()) return; commit((b) => { b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}), ...sharedOf(b) }); return b; }); setActive(at); setGroup([at]); };
   const deleteSheets = () => {
     if (!structOk()) return;
     const del = new Set(targets());
@@ -1926,6 +1940,52 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const fmt = sheet.cells[setA]?.s?.fmt;
     const show = (v: number) => (fmt ? display(apiAt(res.x), active, setA, fmt).text : v.toLocaleString('vi-VN', { maximumFractionDigits: 10 }));
     setGsRes({ cell: setA, ok: res.ok, target: target.toLocaleString('vi-VN', { maximumFractionDigits: 10 }), current: show(res.fx) });
+  };
+  /* ---------- Bảng dữ liệu (Phân tích giả định) ---------- */
+  const [dtDlg, setDtDlg] = useState<null | { err?: string; x: Rect }>(null);
+  const openDataTable = () => {
+    if (grouped) return notify('Bảng dữ liệu chỉ dùng trên một trang tính, hãy bỏ nhóm trang tính trước.');
+    const x = r1 > r0 && c1 > c0 ? selRect : currentRegion(act[0], act[1]);
+    if (x.r1 <= x.r0 || x.c1 <= x.c0) return notify('Hãy chọn vùng gồm công thức ở góc và các giá trị thử ở hàng trên cùng, cột đầu.');
+    selectRect(x); setDtDlg({ x });
+  };
+  const doDataTable = (rowRef: string, colRef: string) => {
+    const x = dtDlg!.x, fail = (err: string) => setDtDlg((d) => d && { ...d, err });
+    const one = (t: string) => { if (!t) return undefined; const q = parseOneRect(t.replace(/^=/, '')); return q && q.r0 === q.r1 && q.c0 === q.c1 && !/!/.test(t) && !(q.r0 >= x.r0 && q.r0 <= x.r1 && q.c0 >= x.c0 && q.c0 <= x.c1) ? addr(q.r0, q.c0) : null; };
+    const row = one(rowRef), col = one(colRef);
+    if (row === null || col === null) return fail('Ô nhập phải là một ô trên trang tính này và nằm ngoài vùng đang chọn.');
+    if (!row && !col) return fail('Hãy điền ít nhất một ô nhập.');
+    dtBypass.current = true;
+    try { if (!commit((b) => { const S = b[active]; for (let r = x.r0 + 1; r <= x.r1; r++) for (let c = x.c0 + 1; c <= x.c1; c++) { const a = addr(r, c), q = S.cells[a], n: Cell = { ...(q ?? {}), v: dtFormula(row, col) }; delete n.cv; delete n.arr; S.cells[a] = n; } return b; })) return; } finally { dtBypass.current = false; }
+    setDtDlg(null);
+  };
+  /* ---------- Trình quản lý kịch bản ---------- */
+  const [scOn, setScOn] = useState(false);
+  const scLabel = (a: string) => { const p = parseAddr(a)!, full = `${sheet.name}!${a}`.toLowerCase(), nm = Object.keys(defs).find((k) => defs[k].replace(/[$'=]/g, '').toLowerCase() === full), left = p[1] ? sheet.cells[addr(p[0], p[1] - 1)]?.v ?? '' : '', ab = scRef([a]); return nm ? defUse(nm) : left && !left.startsWith('=') && isNaN(Number(left)) ? `${left.replace(/^'/, '')} (${ab})` : ab; };
+  const scSave = (l: Scenario[], shown?: number) => commit((b) => { const S = b[active]; if (l.length) { S.scen = l; S.scenAt = { ...S.scenAt, ...(shown !== undefined ? { shown } : {}) }; } else { delete S.scen; delete S.scenAt; } return b; }, sheet.protected ? 'scenarios' : 'any');
+  const scShow = (s: Scenario, i: number) => { if (commit((b) => { const S = b[active]; for (const c of s.cells) { const n: Cell = { ...(S.cells[c.a] ?? {}), v: c.v }; delete n.cv; delete n.arr; S.cells[c.a] = n; } S.scenAt = { ...S.scenAt, shown: i }; return b; })) notify(`Đã hiện kịch bản “${s.name}”.`); };
+  /** ô kết quả gợi ý: ô công thức đổi giá trị theo các kịch bản mà không ô công thức nào khác dùng tới */
+  const scResult = () => {
+    if (sheet.scenAt?.ref) return sheet.scenAt.ref;
+    const l = sheet.scen ?? [], fs = formulaCells(sheet).filter((a) => !isDt(sheet.cells[a].v)).slice(0, 4000), hit: string[] = [], val = (b: Book, a: string) => { try { return getValue(b, active, a); } catch (e) { return (e as Error).message; } };
+    const bs = l.slice(0, 6).map((s) => whatIf(bookApi, new Map(s.cells.map((c) => [`${active}!${c.a}`, c.v]))));
+    for (const a of fs) { const v = val(bookApi, a), vs = bs.map((b) => val(b, a)); if (vs.some((q) => q !== v) || new Set(vs).size > 1) hit.push(a); }
+    const used = hit.filter((a) => !hit.some((q) => q !== a && new RegExp(`(?<![A-Z$])\\$?${a.replace(/\d+$/, '')}\\$?${a.replace(/^[A-Z]+/, '')}(?!\\d)`, 'i').test(sheet.cells[q].v)));
+    return scRef((used.length ? used : hit).slice(0, 8));
+  };
+  const scSummary = (res: string[], ref: string): string | null => {
+    const l = sheet.scen ?? []; if (!l.length) return 'Chưa có kịch bản nào.';
+    if (res.length > 50) return 'Bản tóm tắt nhận tối đa 50 ô kết quả.';
+    if (!structOk()) return ' ';
+    const ch = [...new Set(l.flatMap((s) => s.cells.map((c) => c.a)))], bs = l.map((s) => whatIf(bookApi, new Map(s.cells.map((c) => [`${active}!${c.a}`, c.v]))));
+    const val = (b: Book, a: string) => { try { const v = getValue(b, active, a); return typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : typeof v === 'number' ? String(v) : v === '' ? '' : `'${v}`; } catch (e) { return `'${(e as Error).message}`; } };
+    const line = (a: string): SumRow => ({ label: scLabel(a), now: val(bookApi, a), vals: bs.map((b) => val(b, a)), s: sheet.cells[a]?.s?.fmt ? { fmt: sheet.cells[a].s!.fmt } : undefined });
+    const change = ch.map((a) => ({ ...line(a), changed: l.map((s) => s.cells.some((c) => c.a === a)) }));
+    const name = uniqueName(book, 'Tóm tắt kịch bản'), at = active;
+    const S = summarySheet(name, { title: 'Tóm tắt kịch bản', now: 'Giá trị hiện tại', change: 'Ô thay đổi', result: 'Ô kết quả', note: 'Cột Giá trị hiện tại là giá trị các ô lúc lập bản tóm tắt. Ô thay đổi của từng kịch bản có nền xám.' }, l.map((s) => s.name), change, res.map(line));
+    if (!commit((b) => { b[at].scenAt = { ...b[at].scenAt, ref }; b.splice(at, 0, { ...S, ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}), ...(b[0]?.theme ? { theme: b[0].theme } : {}), ...sharedOf(b) }); return b; })) return ' ';
+    setScOn(false); setActive(at); setGroup([at]); setTimeout(() => selectRect({ r0: 1, c0: 1, r1: 1, c1: 1 }), 0);
+    return null;
   };
   /** Hủy ở Trạng thái tìm mục tiêu: trả ô về giá trị cũ, không để lại bước Làm lại (như Excel) */
   const revertLast = () => { if (!history.length) return; const to = history[history.length - 1]; setBook(to); setHistory((h) => h.slice(0, -1)); };
@@ -3340,7 +3400,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   /** Định dạng như bảng (Trang đầu › Kiểu), Chèn › Bảng, Ctrl+T/Ctrl+L như Excel: vùng chọn trong một bảng → thư viện đổi kiểu của
       bảng đó; ngoài bảng → hộp thoại Tạo bảng với vùng dữ liệu liền kề và tự nhận hàng tiêu đề */
-  const formatAsTable = (style = DEFAULT_TABLE_STYLE, gallery = false) => {
+  const formatAsTable = (style = sheet.defTs ?? DEFAULT_TABLE_STYLE, gallery = false) => {
     const t = tableOver(sheet, selRect) ?? tableAt(sheet, act[0], act[1]);
     if (t) { if (gallery) setTableStyle(t, style); else notify('Vùng chọn đang nằm trong một bảng – bảng không thể chồng lên bảng khác.'); return; }
     const x = dataRect();
@@ -3504,17 +3564,71 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const x = dataRect();
     setTblDlg({ k: 'dedup', rect: x, header: hasHeader(x) });
   };
+  /* ---------- kiểu bảng, kiểu PivotTable tự tạo ---------- */
+  const [tsDlg, setTsDlg] = useState<null | { mode: 'new' | 'edit'; pivot: boolean; init: TsDef; old?: string }>(null);
+  const tsNameErr = (n: string, old?: string) => (!n ? 'Hãy nhập tên kiểu.' : n.length > 255 ? 'Tên kiểu quá dài.' : n.toLowerCase() !== old?.toLowerCase() && (elsOf(n, sheet.tstyles) || PV_STYLES.some((x) => x.id === n)) ? 'Đã có kiểu tên này.' : '');
+  const newTs = (pivot: boolean, from?: TsDef) => {
+    let n = 1; const base = from ? from.name : pivot ? 'Kiểu PivotTable' : 'Kiểu bảng'; while (tsNameErr(`${base} ${n}`)) n++;
+    setTsDlg({ mode: 'new', pivot, init: { name: `${base} ${n}`, kind: pivot ? 'pivot' : 'table', el: from ? JSON.parse(JSON.stringify(from.el)) : {} } });
+  };
+  /** ghi danh sách kiểu tự tạo; đổi tên thì bảng, báo cáo đang dùng đổi theo; báo cáo PivotTable vẽ lại theo kiểu mới */
+  const saveTs = (list: TsDef[], old?: string, now?: string, def?: { pivot: boolean; name?: string }) => {
+    pvBypass.current = true;
+    try {
+      commit((b) => {
+        b.forEach((sd) => {
+          if (list.length) sd.tstyles = list; else delete sd.tstyles;
+          if (def) { const k = def.pivot ? 'defPvs' : 'defTs'; if (def.name) sd[k] = def.name; else delete sd[k]; }
+          if (old) {
+            for (const k of ['defTs', 'defPvs'] as const) if (sd[k] === old) { if (now) sd[k] = now; else delete sd[k]; }
+            if (tablesOf(sd).some((t) => t.style === old)) { sd.tables = tablesOf(sd).map((t) => (t.style === old ? { ...t, style: now ?? DEFAULT_TABLE_STYLE } : t)); delete sd.tableStyle; }
+          }
+          for (const p0 of sd.pivots ?? []) if (old && p0.style === old) { const p: Pivot = JSON.parse(JSON.stringify(p0)); if (now) p.style = now; else delete p.style; writePivot(sd, p, renderPivot(p, fmtItemOf(p.cache), { defs: list, theme: sd.theme }), measure); }
+        });
+        return b;
+      }, 'any');
+    } finally { pvBypass.current = false; }
+  };
+  const applyTs = (d: TsDef, asDef: boolean) => {
+    const dlg = tsDlg; setTsDlg(null); if (!dlg) return;
+    const list = tsDefs(book), { raw: _raw, ...clean } = d, was = dlg.pivot ? sheet.defPvs : sheet.defTs;
+    const next = dlg.mode === 'edit' ? list.map((x) => (x.name === dlg.old ? clean : x)) : [...list, clean];
+    saveTs(next, dlg.old, clean.name, asDef ? { pivot: dlg.pivot, name: clean.name } : was === (dlg.old ?? clean.name) ? { pivot: dlg.pivot } : undefined);
+    notify(dlg.mode === 'edit' ? `Đã sửa kiểu “${clean.name}”.` : `Đã tạo kiểu “${clean.name}”.`);
+  };
+  /** menu chuột phải trên kiểu trong thư viện */
+  const tsCtx = (style: string, pivot: boolean): MenuItem[] => {
+    const own = sheet.tstyles?.find((d) => d.name === style), isDef = (pivot ? sheet.defPvs ?? 'PivotStyleLight16' : sheet.defTs ?? DEFAULT_TABLE_STYLE) === style, el = elsOf(style, sheet.tstyles);
+    return [
+      ...(el ? [{ label: 'Nhân bản…', icon: MI.duplicate, onClick: () => newTs(pivot, { name: own ? style : tableStyleLabel(style), kind: 'table', el }) } as MenuItem] : []),
+      { label: 'Sửa…', icon: MI.modify, disabled: !own, onClick: () => own && setTsDlg({ mode: 'edit', pivot, init: { ...own, el: JSON.parse(JSON.stringify(own.el)) }, old: own.name }) },
+      { label: 'Xóa', icon: MI.del, disabled: !own, onClick: () => { saveTs(tsDefs(book).filter((x) => x.name !== style), style); notify(`Đã xóa kiểu "${style}".`); } },
+      { sep: true },
+      { label: 'Đặt làm mặc định', icon: MI.applyStyle, checked: isDef, onClick: () => saveTs(tsDefs(book), undefined, undefined, { pivot, name: isDef ? undefined : style }) },
+    ];
+  };
+  const pvThumb = (st: (typeof PV_STYLES)[number]) => <svg width={52} height={40} viewBox="0 0 52 40"><rect x="1" y="1" width="50" height="9" fill={st.head} />{[0, 1, 2].map((k) => <line key={k} x1="2" x2="50" y1={16 + k * 7} y2={16 + k * 7} stroke="#bfbfbf" strokeWidth="0.6" />)}<rect x="1" y="32" width="50" height="7" fill={st.head} /><rect x="1" y="1" width="50" height="38" fill="none" stroke={st.line} strokeWidth="0.8" /></svg>;
+  const pvGallery = (p: Pivot): MenuItem[] => {
+    const own = (sheet.tstyles ?? []).filter((d) => d.kind !== 'table'), pick = (id: string) => () => pvEdit((x) => { x.style = id; }), isOwn = !!own.find((d) => d.name === p.style);
+    return [
+      ...(own.length ? [{ header: true, label: 'Tùy chỉnh' } as MenuItem, ...own.map((d): MenuItem => ({ label: d.name, compact: true, checked: p.style === d.name, preview: <PivotThumb def={d} theme={sheet.theme} />, onClick: pick(d.name), ctx: () => tsCtx(d.name, true) }))] : []),
+      { header: true, label: 'Có sẵn' }, ...PV_STYLES.map((st): MenuItem => ({ label: st.label, compact: true, checked: !isOwn && pvStyleOf(p).id === st.id, preview: pvThumb(st), onClick: pick(st.id), ctx: () => tsCtx(st.id, true) })),
+      { sep: true }, { label: 'Kiểu PivotTable mới…', icon: MI.table, onClick: () => newTs(true) },
+    ];
+  };
   /** thư viện kiểu bảng (Nhạt / Trung bình / Đậm) dạng lưới như Excel; t: bảng đang chọn (thư viện ở Thiết kế bảng có "Không có", Xóa) */
   const tableGallery = (onPick: (style: string) => void, t?: TableDef | null): MenuItem[] => {
     const opts = t ? { noHeader: t.noHeader, total: t.total, banded: t.banded, firstCol: t.firstCol, lastCol: t.lastCol, bandCols: t.bandCols } : undefined;
     const cur = t ? styleOf(t) : undefined;
-    const thumb = (style: string): MenuItem => ({ label: style ? tableStyleLabel(style) : 'Không có', compact: true, checked: cur === style, preview: <TableThumb style={style} opts={opts} theme={sheet.theme} />, hover: t ? (on) => setTsPreview(on ? { t, style } : null) : undefined, onClick: () => onPick(style) });
+    const thumb = (style: string): MenuItem => ({ label: style ? tableStyleLabel(style) : 'Không có', compact: true, checked: cur === style, preview: <TableThumb style={style} opts={opts} theme={sheet.theme} defs={sheet.tstyles} />, ctx: style ? () => tsCtx(style, false) : undefined, hover: t ? (on) => setTsPreview(on ? { t, style } : null) : undefined, onClick: () => onPick(style) });
+    const own = (sheet.tstyles ?? []).filter((d) => d.kind !== 'pivot');
     return [
+      ...(own.length ? [{ header: true, label: 'Tùy chỉnh' } as MenuItem, ...own.map((d) => thumb(d.name))] : []),
       ...TABLE_GROUPS.flatMap((g): MenuItem[] => [{ header: true, label: g.label }, ...(t && g.id === 'Light' ? [thumb('')] : []), ...TABLE_STYLE_NAMES.filter((n) => n.startsWith('TableStyle' + g.id)).map(thumb)]),
       { sep: true },
       ...(t ? [{ label: 'Xóa', icon: MI.clearFormat, onClick: () => setTableStyle(t, '') } as MenuItem] : []),
-      { label: 'Kiểu bảng mới… (P2)', icon: MI.table, disabled: true },
-      { label: 'Kiểu PivotTable mới… (P2)', icon: MI.table, disabled: true },
+      { label: 'Kiểu bảng mới…', icon: MI.table, onClick: () => newTs(false) },
+      { label: 'Kiểu PivotTable mới…', icon: MI.table, onClick: () => newTs(true) },
     ];
   };
 
@@ -3704,6 +3818,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     }
     return { fields, recs, fmts };
   };
+  const pvOwn = { defs: sheet.tstyles, theme: sheet.theme };
   /** Sửa rồi vẽ lại PivotTable (refresh = Làm mới từ nguồn); hỏi khi đè dữ liệu, chặn khi chồng PivotTable khác */
   const pvApply = async (si: number, name: string, mut: (p: Pivot) => void, refresh = false): Promise<boolean> => {
     const p0 = book[si]?.pivots?.find((q) => q.name === name); if (!p0) return false;
@@ -3714,7 +3829,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       const ok = (f: string) => p.cache.fields.includes(f);
       p.rows = p.rows.filter((x) => ok(x.f)); p.cols = p.cols.filter((x) => ok(x.f)); p.filters = p.filters.filter((x) => ok(x.f)); p.vals = p.vals.filter((x) => ok(x.f));
     }
-    const rd = renderPivot(p, fmtItemOf(p.cache));
+    const rd = renderPivot(p, fmtItemOf(p.cache), pvOwn);
     const clash = pivotClash(book[si], p0, rd.out);
     if (clash === 'pivot') { notify('Báo cáo PivotTable không thể chồng lên một báo cáo PivotTable khác.'); return false; }
     if (clash === 'data' && (await askChoice('Ở đây đã có dữ liệu. Bạn có muốn thay thế không?', [{ id: 'ok', label: 'OK', primary: true }, { id: 'cancel', label: 'Hủy' }], 'P.Office Sheet')) !== 'ok') return false;
@@ -3749,17 +3864,17 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const cache = d.mode === 'move' ? pvFind(d.name!)?.p.cache : pivotCacheOf(src);
     if (!cache) return;
     if (typeof cache === 'string') return err(cache);
-    const base: Pivot = d.mode === 'move' ? JSON.parse(JSON.stringify(pvFind(d.name!)!.p)) : { name: newPivotName(book), src: src.trim(), r: 2, c: 0, rows: [], cols: [], vals: [], filters: [], cache };
+    const base: Pivot = d.mode === 'move' ? JSON.parse(JSON.stringify(pvFind(d.name!)!.p)) : { name: newPivotName(book), src: src.trim(), r: 2, c: 0, rows: [], cols: [], vals: [], filters: [], cache, ...(sheet.defPvs ? { style: sheet.defPvs } : {}) };
     if (where === 'new') {
       if (!structOk()) return;
       const at = active; const p = { ...base, r: 2, c: 0 }; delete p.out;
-      const rd = renderPivot(p, fmtItemOf(cache));
+      const rd = renderPivot(p, fmtItemOf(cache), pvOwn);
       const from = d.mode === 'move' ? pvFind(d.name!) : null;
       pvBypass.current = true;
       try {
         commit((b) => {
           if (from) removePivot(b[from.si], base.name);
-          b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}) });
+          b.splice(at, 0, { name: uniqueName(b, `Trang ${b.length + 1}`), cells: {}, setup: defaultSetup(), ...(b[0]?.defFont ? { defFont: { ...b[0].defFont } } : {}), ...sharedOf(b) });
           writePivot(b[at], p, rd, measure); return b;
         });
       } finally { pvBypass.current = false; }
@@ -3769,7 +3884,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     }
     const t = resolveLoc(loc); if (!t) return err('Tham chiếu đích không hợp lệ.');
     const p: Pivot = { ...base, r: t.r, c: t.c }; delete p.out;
-    const rd = renderPivot(p, fmtItemOf(cache));
+    const rd = renderPivot(p, fmtItemOf(cache), pvOwn);
     const from = d.mode === 'move' ? pvFind(d.name!) : null;
     const tmp = from && from.si === t.si ? { ...book[t.si], pivots: book[t.si].pivots?.filter((q) => q.name !== base.name), cells: Object.fromEntries(Object.entries(book[t.si].cells).filter(([a]) => { const o = from.p.out; const rc = parseAddr(a); return !(o && rc && rc[0] >= o.r0 && rc[0] <= o.r1 && rc[1] >= o.c0 && rc[1] <= o.c1); })) } : book[t.si];
     const clash = pivotClash(tmp, p, rd.out);
@@ -3792,7 +3907,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   };
   const clearSel0 = (b: SheetData[]) => forSel(b, (S, a) => { if (S.cells[a]) S.cells[a] = { ...S.cells[a], v: '' }; });
   /** ô báo cáo đang chọn thuộc trường nào (Trường hiện hoạt, menu chuột phải) */
-  const pvMeta = (p: Pivot, r: number, c: number) => renderPivot(p, fmtItemOf(p.cache)).cells.find((x) => x.r === r && x.c === c)?.m ?? null;
+  const pvMeta = (p: Pivot, r: number, c: number) => renderPivot(p, fmtItemOf(p.cache), pvOwn).cells.find((x) => x.r === r && x.c === c)?.m ?? null;
   const pvRefreshAll = () => { const names = book.flatMap((S, i) => (S.pivots ?? []).map((q) => [i, q.name] as const)); if (!names.length) return notify('Sổ làm việc chưa có PivotTable.'); void (async () => { for (const [i, n] of names) await pvApply(i, n, () => undefined, true); notify(`Đã làm mới ${names.length} PivotTable.`); })(); };
   const pvRefreshAllRef = useRef(pvRefreshAll); pvRefreshAllRef.current = pvRefreshAll;
   /* ---------- Slicer ---------- */
@@ -4355,7 +4470,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         big({ id: 'subt', label: 'Tổng phụ', icon: Sigma, tip: 'Tổng phụ: chèn hàng tổng cho từng nhóm giá trị và tạo phân cấp 1-2-3', onClick: openSubtotal }),
         stack([sm({ id: 'olshow', label: 'Hiện chi tiết', icon: Plus, onClick: () => olDetail(true) })], [sm({ id: 'olhide', label: 'Ẩn chi tiết', icon: Minus, onClick: () => olDetail(false) })]),
       ] },
-      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Tìm mục tiêu (Goal Seek)…', icon: MI.goal, onClick: openGoalSeek }, { label: 'Scenario Manager (P3)', icon: MI.scenario, disabled: true }, { label: 'Data Table (P3)', icon: MI.dataTable, disabled: true }] })] },
+      { id: 'whatif', label: 'Dự báo', items: [big({ id: 'goal', label: 'Phân tích What-If', icon: Sparkles, menu: [{ label: 'Tìm mục tiêu (Goal Seek)…', icon: MI.goal, onClick: openGoalSeek }, { label: 'Trình quản lý kịch bản…', icon: MI.scenario, onClick: () => { if (grouped) return notify('Kịch bản chỉ dùng trên một trang tính, hãy bỏ nhóm trang tính trước.'); setAsking(''); setScOn(true); } }, { label: 'Bảng dữ liệu…', icon: MI.dataTable, onClick: openDataTable }] })] },
     ] },
     { id: 'draw', label: 'Vẽ', keytip: 'JI', groups: [
       { id: 'dtools', label: 'Công cụ vẽ', items: [
@@ -4446,7 +4561,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ] },
       { id: 'tstyle', label: 'Kiểu bảng', items: [
         { type: 'gallery', cls: 'gal-thumbs', width: 6 * 58 + 12, moreCols: 7, more: () => tableGallery((st) => setTableStyle(tbl, st), tbl),
-          entries: ['', ...TABLE_STYLE_NAMES].map((st) => ({ label: st || 'Không có', title: st ? tableStyleLabel(st) : 'Không có', active: cur === st, preview: <TableThumb style={st} opts={thumbOpts} theme={sheet.theme} w={52} h={40} />, hover: (on: boolean) => setTsPreview(on ? { t: tbl, style: st } : null), onClick: () => setTableStyle(tbl, st) })) },
+          entries: ['', ...(sheet.tstyles ?? []).filter((d) => d.kind !== 'pivot').map((d) => d.name), ...TABLE_STYLE_NAMES].map((st) => ({ label: st || 'Không có', title: st ? tableStyleLabel(st) : 'Không có', active: cur === st, preview: <TableThumb style={st} opts={thumbOpts} theme={sheet.theme} defs={sheet.tstyles} w={52} h={40} />, hover: (on: boolean) => setTsPreview(on ? { t: tbl, style: st } : null), onContext: st ? (e: { clientX: number; clientY: number }) => setMenu({ x: e.clientX, y: e.clientY, items: tsCtx(st, false) }) : undefined, onClick: () => setTableStyle(tbl, st) })) },
         stack([sm({ id: 'tclear', label: 'Xóa kiểu bảng', icon: Eraser, disabled: cur === '', onClick: () => setTableStyle(tbl, '') })]),
       ] },
     ] });
@@ -4518,9 +4633,9 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         [chk('pvbandc', 'Cột xen kẽ', !!p.bandCols, () => pvEdit((x) => { x.bandCols = !x.bandCols; }))],
       )] },
       { id: 'pvstyles', label: 'Kiểu PivotTable', items: [
-        { type: 'gallery', cls: 'gal-thumbs', width: 4 * 58 + 12, entries: PV_STYLES.map((st) => ({ label: st.label, title: st.label, active: pvStyleOf(p).id === st.id,
-          preview: <svg width={52} height={40} viewBox="0 0 52 40"><rect x="1" y="1" width="50" height="9" fill={st.head} />{[0, 1, 2].map((k) => <line key={k} x1="2" x2="50" y1={16 + k * 7} y2={16 + k * 7} stroke="#bfbfbf" strokeWidth="0.6" />)}<rect x="1" y="32" width="50" height="7" fill={st.head} /><rect x="1" y="1" width="50" height="38" fill="none" stroke={st.line} strokeWidth="0.8" /></svg>,
-          onClick: () => pvEdit((x) => { x.style = st.id; }) })) },
+        { type: 'gallery', cls: 'gal-thumbs', width: 4 * 58 + 12, moreCols: 4, more: () => pvGallery(p), entries: [...(sheet.tstyles ?? []).filter((d) => d.kind !== 'table').map((d) => ({ label: d.name, title: d.name, active: p.style === d.name, preview: <PivotThumb def={d} theme={sheet.theme} />, onContext: (e: { clientX: number; clientY: number }) => setMenu({ x: e.clientX, y: e.clientY, items: tsCtx(d.name, true) }), onClick: () => pvEdit((x) => { x.style = d.name; }) })), ...PV_STYLES.map((st) => ({ label: st.label, title: st.label, active: !elsOf(p.style, sheet.tstyles) && pvStyleOf(p).id === st.id,
+          preview: pvThumb(st),
+          onClick: () => pvEdit((x) => { x.style = st.id; }) }))] },
       ] },
     ] });
   }
@@ -4843,8 +4958,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       ...(atCell?.cmt && !atCell.note ? [
         { label: 'Trả lời nhận xét', icon: <MessageSquareReply size={16} strokeWidth={1.4} />, shortcut: 'Ctrl+Alt+M', onClick: () => setCmtCard({ a: atA, pinned: true, reply: true }) },
         { label: 'Xóa nhận xét', icon: <MessageSquareX size={16} strokeWidth={1.4} />, onClick: () => commit((b) => { const c = b[active].cells[atA]; if (c) delete c.cmt; return b; }, 'objects') },
-      ] : [{ label: 'Nhận xét mới', icon: MI.comment, shortcut: 'Ctrl+Alt+M', disabled: !!atCell?.note, onClick: () => newComment(atA) }]),
-      { label: atCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note, shortcut: 'Shift+F2', disabled: !!atCell?.cmt && !atCell.note, onClick: () => setDialog('note') },
+      ] : atCell?.note ? [] : [{ label: 'Nhận xét mới', icon: MI.comment, shortcut: 'Ctrl+Alt+M', onClick: () => newComment(atA) }]),
+      ...(atCell?.cmt && !atCell.note ? [] : [{ label: atCell?.note ? 'Sửa ghi chú' : 'Ghi chú mới', icon: MI.note, shortcut: 'Shift+F2', onClick: () => setDialog('note') }]),
       ...(atCell?.note ? [{ label: 'Xóa ghi chú', icon: MI.clearNotes, onClick: () => stripCells('note', at) }] : []),
       { sep: true },
       ...(tbl ? [
@@ -4868,8 +4983,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       { label: 'Định nghĩa tên…', icon: MI.name, onClick: () => setDialog('defname') },
       { sep: true },
       { label: atCell?.link ? 'Sửa liên kết…' : 'Liên kết…', icon: MI.link,  shortcut: 'Ctrl+K', onClick: () => setDialog('link') },
-      { label: 'Mở liên kết', icon: MI.link, disabled: !atCell?.link, onClick: openLink },
-      { label: 'Bỏ liên kết', icon: MI.unlink, disabled: !atCell?.link, onClick: () => stripCells('link', at) },
+      ...(atCell?.link ? [{ label: 'Mở liên kết', icon: MI.link, onClick: openLink }, { label: 'Bỏ liên kết', icon: MI.unlink, onClick: () => stripCells('link', at) }] : []),
       ...(atCell?.s?.fmt === 'checkbox' ? [{ label: 'Bỏ hộp kiểm', icon: MI.del, onClick: () => stripCells('checkbox', at) }] : []),
       { sep: true },
       { label: 'Cố định ngăn tại ô này', icon: MI.freeze, onClick: () => freezeAt(focus[0], focus[1]) },
@@ -5945,6 +6059,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
         {book.map((x, i) => x.hidden ? <button key={x.name} className="btn" onClick={() => unhideSheet(i)}>{raw(x.name)}</button> : null)}
       </Dialog>}
       {(dialog === 'colw' || dialog === 'rowh') && <SizeDialog mdw={mdwOf(sheet)} kind={dialog} value={dialog === 'colw' ? colW(c0) / colK : rowH(r0)} def={dialog === 'colw' ? sheet.defColW ?? CW : sheet.defRowH ?? RH} count={dialog === 'colw' ? c1 - c0 + 1 : r1 - r0 + 1} onClose={() => setDialog(null)} onApply={(v) => { if (dialog === 'colw') setColWidth(v); else setRowHeight(v); setDialog(null); }} />}
+      {tsDlg && <TableStyleDialog mode={tsDlg.mode} pivot={tsDlg.pivot} init={tsDlg.init} isDef={tsDlg.mode === 'edit' && (tsDlg.pivot ? sheet.defPvs : sheet.defTs) === tsDlg.old} theme={sheet.theme} defFont={fontOfSheet(sheet)} nameError={(n) => tsNameErr(n, tsDlg.old)} onClose={() => setTsDlg(null)} onApply={applyTs} />}
       {mergeSt && <MergeStylesDialog clash={styleClash} onClose={() => setMergeSt(false)} onOk={mergeStyles} />}
       {styleDlg && <CellStyleDialog mode={styleDlg.mode} init={styleDlg.init} def={fontOfSheet(sheet)} onClose={() => setStyleDlg(null)} onApply={commitStyleDlg}
         nameError={(n) => styleNameError(n, book, fileTheme, styleDlg.old)}
@@ -5996,6 +6111,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
       {bookDlg === 'unprotect' && wbProt && <UnprotectDialog title="Bỏ bảo vệ sổ làm việc" prot={wbProt} onClose={() => setBookDlg(null)} onApply={() => { setBookDlg(null); setWbProt(null); setForceDirty(true); notify('Đã bỏ bảo vệ sổ làm việc.'); }} />}
       {bookDlg === 'ranges' && <AllowRangesDialog ranges={sheet.editRanges ?? []} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setBookDlg(null)} onApply={applyEditRanges} />}
       {unlockDlg && <UnlockRangeDialog title={unlockDlg.range.title} check={unlockDlg.range} onClose={() => setUnlockDlg(null)} onApply={() => { unlockedRanges.current.add((book[unlockDlg.si]?.name ?? '') + '\u0000' + unlockDlg.range.title); const then = unlockDlg.then; setUnlockDlg(null); then(); }} />}
+      {dtDlg && <DataTableDialog err={dtDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setDtDlg(null)} onOk={doDataTable} />}
+      {scOn && <ScenarioDialog list={sheet.scen ?? []} shown={sheet.scenAt?.shown} sel={`${r0},${c0},${r1},${c1}`} sheetName={sheet.name} bookName={displayName} user={userName()} result={scResult()} prot={!!sheet.protected && !allows(sheet, 'scenarios')}
+        value={(a) => { const v = sheet.cells[a]?.v ?? ''; return v.replace(/^'/, ''); }} label={scLabel} hasFormula={(a) => (sheet.cells[a]?.v ?? '').startsWith('=')}
+        parse={(t) => { const e = parseEntry(t.trim()).v; if (!e.startsWith('=')) return e; try { return String(getValue(whatIf(bookApi, new Map([[`${active}!XFD1048576`, e]])), active, 'XFD1048576')); } catch { return e; } }}
+        onClose={() => setScOn(false)} onChange={scSave} onShow={scShow} onSummary={scSummary} />}
       {gsDlg && <GoalSeekDialog init={gsDlg.init} err={gsDlg.err} sel={`${r0},${c0},${r1},${c1}`} onClose={() => setGsDlg(null)} onOk={doGoalSeek} />}
       {gsRes && <GoalSeekStatus {...gsRes} onOk={() => setGsRes(null)} onCancel={() => { setGsRes(null); revertLast(); }} />}
       {pvDialogs}

@@ -2,6 +2,7 @@
    phải trúng hàng đó ở mọi trang, xóa liên tiếp được; kéo tay cầm qua đề mục, tên bảng, bảng rồi bỏ Gạch ngang bằng nút hoặc hộp Phông chữ phải ăn cả vùng. */
 const { join } = require('node:path'); const { execFileSync } = require('node:child_process');
 const { kit } = require('./lib/focus.cjs');
+const { pick } = require('./lib/menu.cjs');
 module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   if (page.context().browser().browserType().name() !== 'chromium') { step('Cần CDP để phát chạm thật'); return; }
   const { cx, p, errs, H, T, drag } = await kit({ page, baseURL });
@@ -14,7 +15,7 @@ module.exports = async ({ page, baseURL, expect, step, out, fixtures }) => {
   };
   const cell = (i) => p.locator(H + '.body-ed td').filter({ hasText: new RegExp(`^hàng ${i}$`) }).first();
   const hold = async (x, y) => { await T('touchStart', [[x, y]]); await p.waitForTimeout(1700); await T('touchEnd', []); await p.waitForTimeout(350); };
-  const menu = async (n) => { await p.locator('.pop-menu [role="menuitem"]:visible').filter({ hasText: n }).first().tap(); await p.waitForTimeout(400); };
+  const menu = async (n) => { await pick(p, n, true); await p.waitForTimeout(400); };
   const holdRow = async (i) => { await cell(i).evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250); const b = await cell(i).boundingBox(); await hold(b.x + 14, b.y + b.height / 2); };
   const undo = async () => { await p.locator('button[title^="Hoàn tác"]:visible, button[aria-label^="Hoàn tác"]:visible').first().tap(); await p.waitForTimeout(400); };
   const list = () => p.evaluate((H) => [...document.querySelector(H + '.body-ed table').rows].filter((r) => !r.classList.contains('pg-gap')).map((r) => [...r.cells].map((c) => c.textContent.trim()).find((x) => /^hàng \d/.test(x))?.slice(5) ?? '+').join(), H);

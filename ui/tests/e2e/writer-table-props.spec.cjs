@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const W = require('./lib/wedit.cjs');
 
+const { pick } = require('./lib/menu.cjs');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
   const f = W.makeAdminDoc(out, 'tprops.docx', 6);
   await W.openDocx(page, baseURL, f);
@@ -121,7 +122,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   step('Chọn cả bảng (nút góc trên trái) → Căn phải ở Trang đầu căn CẢ BẢNG sang phải, chữ trong ô giữ nguyên');
   const ta0 = r.ta;
   await page.click(`${H} .body-ed td:has-text("Aa")`, { button: 'right' });
-  await page.click('.pop-menu button:has-text("Chọn bảng")');
+  await pick(page, 'Chọn bảng');
   await page.click(`${H} nav.tabs button.tab:text-is("Trang đầu")`);
   await page.click(`${H} .ribbon button[title^="Căn phải"]`); await W.settle(page);
   r = await tbl();

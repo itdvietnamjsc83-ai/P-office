@@ -4,7 +4,7 @@ import { raw } from '../../i18n/raw';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../shell/ui';
 import { addr, colName } from '../formula';
-import type { Rect, TableDef } from './model';
+import type { Rect, TableDef, TsDef } from './model';
 import { parseSqref } from './cf';
 import { PickBar, RefInput, refFromSel, type Pick } from './cf-dialogs';
 import { tableCellStyle } from './table-style';
@@ -18,7 +18,7 @@ export function parseOneRect(s: string): Rect | null {
 }
 
 /** Hình mẫu nhỏ của một kiểu bảng (thư viện Định dạng như bảng / Kiểu bảng): 5 cột × 5 hàng, vẽ đúng lớp kiểu như trên lưới */
-export function TableThumb(p: { style: string; opts?: Partial<TableDef>; theme?: string[]; w?: number; h?: number }) {
+export function TableThumb(p: { style: string; defs?: TsDef[]; opts?: Partial<TableDef>; theme?: string[]; w?: number; h?: number }) {
   const W = p.w ?? 61, H = p.h ?? 46, o = p.opts ?? {};
   const rows = 5 + (o.total ? 1 : 0), cols = 5;
   const t: TableDef = { r0: 0, c0: 0, r1: rows - 1, c1: cols - 1, ...o, style: p.style };
@@ -31,7 +31,7 @@ export function TableThumb(p: { style: string; opts?: Partial<TableDef>; theme?:
     lines.push(<line key={k} x1={x1} y1={y1} x2={x2} y2={y2} stroke={m ? m[3] : '#000'} strokeWidth={m?.[2] === 'double' ? 1.6 : w * 0.8} />);
   };
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const s = p.style ? tableCellStyle(t, r, c, p.theme) : null;
+    const s = p.style ? tableCellStyle(t, r, c, p.theme, undefined, p.defs) : null;
     const x = 1 + c * cw, y = 1 + r * rh;
     if (s?.fill) fills.push(<rect key={`f${r}-${c}`} x={x} y={y} width={cw + 0.05} height={rh + 0.05} fill={s.fill} />);
     // gạch chữ giả trong ô: màu chữ của kiểu (tiêu đề đậm hơn)

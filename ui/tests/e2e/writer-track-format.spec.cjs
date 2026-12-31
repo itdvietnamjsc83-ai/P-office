@@ -5,6 +5,7 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const W = require('./lib/wedit.cjs');
 const H = '.doc-host:not([hidden])';
+const { pick } = require('./lib/menu.cjs');
 module.exports = async ({ page, baseURL, expect, step }) => {
   const a = join(tmpdir(), 'po-theo-doi.docx'), out = join(tmpdir(), 'po-theo-doi-luu.docx');
   execFileSync('python3', [join(__dirname, '..', 'fixtures', 'make_track_fmt.py'), a]);
@@ -25,7 +26,7 @@ module.exports = async ({ page, baseURL, expect, step }) => {
     const i = sub ? b.textContent.indexOf(sub) : 0, j = sub ? i + sub.length : b.textContent.length; const at = (k, end) => { let p = 0; for (const t of ts) { if (end ? k <= p + t.length : k < p + t.length) return [t, k - p]; p += t.length; } };
     getSelection().setBaseAndExtent(...at(i, false), ...at(j, true));
   }, [H, re.source, sub ?? '']);
-  const ctx = async (cell, item) => { await page.locator(`${H} .body-ed td:has-text("${cell}")`).first().click({ button: 'right' }); await page.locator(`button:has-text("${item}")`).first().click(); await W.settle(page, 400); };
+  const ctx = async (cell, item) => { await page.locator(`${H} .body-ed td:has-text("${cell}")`).first().click({ button: 'right' }); await pick(page, item); await W.settle(page, 400); };
   const open = async (f) => { await W.openDocx(page, baseURL, f, /Đoạn một/); await W.settle(page); };
   const tab = (t) => page.click(`${H} nav.tabs button.tab:text-is("${t}")`);
   const all = async (t) => { await tab('Xem lại'); await page.locator(`${H} .ribbon .rb-split:has(.rb-label:text-is("${t}")) .rb-caret`).first().click(); await page.locator('.pop-menu button', { hasText: new RegExp(`^\\s*${t} tất cả thay đổi\\s*$`) }).first().click(); await W.settle(page, 500); };

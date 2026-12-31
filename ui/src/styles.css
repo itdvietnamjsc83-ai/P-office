@@ -3210,3 +3210,18 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .pl-empty { padding: 8px 10px; font-size: 13px; }
 .ms-names { margin: 6px 0 0; padding-left: 20px; max-height: 180px; overflow: auto; }
 @media (max-width: 520px) { .fe-dlg { grid-template-columns: 1fr; } }
+.tsd { display: grid; gap: 10px; }
+.tsd p { margin: 0; }
+.tsd-2 { display: grid; grid-template-columns: 1fr 230px; gap: 14px; font-size: 13px; }
+.tsd-l, .tsd-r { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.tsd-prev { border-collapse: collapse; width: 100%; background: #fff; color: #111; font-size: 11px; }
+.tsd-prev td { padding: 3px 5px; border: 1px solid #e5e7eb; white-space: pre; }
+.fc-fcol.dis { opacity: .5; }
+@media (max-width: 520px) { .tsd-2 { grid-template-columns: 1fr; } }
+.sc-top { display: flex; gap: 12px; align-items: flex-start; }
+.sc-btns { display: grid; gap: 6px; min-width: 120px; }
+.sc-btns .btn { justify-content: center; }
+.sc-vals { display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+.sc-vals label { display: grid; grid-template-columns: 1fr 150px; gap: 10px; align-items: center; }
+.sc-vals span { overflow-wrap: anywhere; }
+.shp-grad { display: inline-block; width: 18px; height: 18px; border: 1px solid #94a3b8; border-radius: 3px; }

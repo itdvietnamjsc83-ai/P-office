@@ -2,7 +2,11 @@
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
 import JSZip from 'jszip';
-import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost } from './model';
+import type { SheetData, Cell, Style, Rect, CF, CfFmt, CfVo, Valid, Outline, Setup, BorderK, TableDef, NamedStyle, StyleCat, SheetProt, CustomView, CvSnap, Thread, CmtPost, TsDef } from './model';
+import { dtBlocks, dtFormula, parseDt } from './data-table';
+import { readScen, scenXml } from './scenario';
+import { tsDefs } from './ts-custom';
+import type { TsColor, TsDxf } from './table-styles-data';
 import { newCmtId, RH, colStyleOf, type ColFmt } from './model';
 import { builtinStyles, customStyles, findStyle } from './cell-styles';
 import { cfValue, fmtOfRule } from './cf';
@@ -142,7 +146,9 @@ const builtinIdOf = (code: string): number | undefined => { for (const k in BUIL
 
 /* ---------- kiểu ô ---------- */
 interface XfInfo { style: Style; numFmt?: string }
-function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfs: CfFmt[]; defFont?: { name: string; size: number }; named?: NamedStyle[] } {
+const dtAttr = (g: (k: string) => string | null | undefined) => { const on = (k: string) => g(k) === '1' || g(k) === 'true', two = on('dt2D'), r1 = g('r1') ?? undefined, r2 = g('r2') ?? undefined; return two ? dtFormula(r1, r2) : on('dtr') ? dtFormula(r1) : dtFormula(undefined, r1); };
+const TS_SIDES: [string, 't' | 'b' | 'l' | 'r' | 'h' | 'v'][] = [['left', 'l'], ['right', 'r'], ['top', 't'], ['bottom', 'b'], ['vertical', 'v'], ['horizontal', 'h']];
+function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; dxfs: CfFmt[]; defFont?: { name: string; size: number }; named?: NamedStyle[]; tstyles?: TsDef[]; defTs?: string; defPvs?: string } {
   if (!xml) return { xfs: [{ style: {} }], dxfs: [] };
   const root = parseXml(xml).documentElement;
   const numFmts: Record<number, string> = { ...BUILTIN_FMT };
@@ -255,7 +261,28 @@ function readStyles(xml: string | undefined, theme: string[]): { xfs: XfInfo[]; 
     if (bd) { const side = ['left', 'right', 'top', 'bottom'].map((n) => kid(bd, n)).find((e) => e && at(e, 'style') && at(e, 'style') !== 'none'); if (side) o.border = colorOf(kid(side, 'color'), theme) ?? '#000000'; }
     return o;
   });
-  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfs, defFont: f0, named };
+  // kiểu bảng, kiểu PivotTable tự tạo (màu theo chủ đề giữ nguyên dạng [chỉ số, tint])
+  const tsColor = (e: Element | null): TsColor | undefined => { const th = atn(e, 'theme'); if (th !== undefined) { const t = atn(e, 'tint'); return t ? [th, t] : [th]; } return colorOf(e, theme); };
+  const tsEl = kid(root, 'tableStyles'), raws = [...(/<tableStyles[\s\S]*?<\/tableStyles>/.exec(xml)?.[0] ?? '').matchAll(/<tableStyle\b[^>]*?(?:\/>|>[\s\S]*?<\/tableStyle>)/g)].map((m) => m[0]);
+  const dx = kids(kid(root, 'dxfs'), 'dxf');
+  const tsDxf = (d?: Element): TsDxf => {
+    const o: TsDxf = {}; if (!d) return o;
+    const f = kid(d, 'font');
+    if (f) { const c = tsColor(kid(f, 'color')); if (c) o.c = c; if (on(kid(f, 'b')) || (kid(f, 'b') && !at(kid(f, 'b'), 'val'))) o.b = 1; if (kid(f, 'i') && at(kid(f, 'i'), 'val') !== '0') o.i = 1; if (kid(f, 'u') && at(kid(f, 'u'), 'val') !== 'none') o.u = 1; if (kid(f, 'strike') && at(kid(f, 'strike'), 'val') !== '0') o.s = 1; }
+    const pf = kid(kid(d, 'fill'), 'patternFill'), gf = kid(kid(d, 'fill'), 'gradientFill');
+    if (pf && at(pf, 'patternType') !== 'none') { const c = at(pf, 'patternType') === 'solid' ? tsColor(kid(pf, 'fgColor')) ?? tsColor(kid(pf, 'bgColor')) : tsColor(kid(pf, 'bgColor')) ?? tsColor(kid(pf, 'fgColor')); if (c) o.f = c; }
+    else if (gf) { const c = tsColor(kid(kid(gf, 'stop'), 'color')); if (c) o.f = c; }
+    const bd = kid(d, 'border');
+    if (bd) for (const [n, k] of TS_SIDES) { const e = kid(bd, n), st = at(e, 'style'); if (st && st !== 'none') (o.bd ??= {})[k] = [st, tsColor(kid(e, 'color')) ?? '#000000']; }
+    return o;
+  };
+  const tstyles = kids(tsEl, 'tableStyle').map((t, i): TsDef => {
+    const el: TsDef['el'] = {};
+    kids(t, 'tableStyleElement').forEach((e) => { const id = atn(e, 'dxfId'), n = atn(e, 'size'); el[at(e, 'type') ?? ''] = { ...(id !== undefined ? tsDxf(dx[id]) : {}), ...(n && n > 1 ? { n } : {}) }; });
+    const pv = at(t, 'pivot') !== '0', tb = at(t, 'table') !== '0';
+    return { name: at(t, 'name') ?? '', kind: pv && tb ? 'both' : pv ? 'pivot' : 'table', el, raw: raws[i] };
+  }).filter((t) => t.name);
+  return { xfs: xfs.length ? xfs : [{ style: {} }], dxfs, defFont: f0, named, tstyles, defTs: at(tsEl, 'defaultTableStyle') ?? undefined, defPvs: at(tsEl, 'defaultPivotStyle') ?? undefined };
 }
 
 /* ---------- chuỗi dùng chung ---------- */
@@ -322,7 +349,7 @@ function readExtLink(x: string, n: number, out: Record<string, Record<string, Ex
 }
 /** Một ô thô trong sheetData */
 const arrPart = (main: string, i: number, j: number) => `=INDEX(${main.slice(1)},${i + 1},${j + 1})`;
-interface RawCell { r: string; t?: string; s?: number; v: string; f?: { t?: string; si?: string; x: string; ref?: string }; is?: string }
+interface RawCell { r: string; t?: string; s?: number; v: string; f?: { t?: string; si?: string; x: string; ref?: string; dt?: string }; is?: string }
 const unXml = (t: string) => (t.includes('&') ? t.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (m, h, d, n) => (h ? String.fromCodePoint(parseInt(h, 16)) : d ? String.fromCodePoint(+d) : ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[String(n).toLowerCase()] ?? m)) : t).replace(/\r\n?/g, '\n');
 /** Thuộc tính của một thẻ, từ phần chữ giữa tên thẻ và dấu > */
 const attrOf = (s: string, n: string): string | undefined => {
@@ -366,7 +393,7 @@ function scanRows(d: string, onRow: (at: (n: string) => string | undefined, cell
         if (b.startsWith('<v>') && b.endsWith('</v>')) { out.v = unXml(b.slice(3, -4)); continue; }
         if (!b) continue;
         const f = F.exec(b);
-        if (f) { const fa = f[1] ?? '', fs = f.index + f[0].length; out.f = { t: attrOf(fa, 't'), si: attrOf(fa, 'si'), ref: attrOf(fa, 'ref'), x: fa.endsWith('/') ? '' : unXml(b.slice(fs, b.indexOf('</f>', fs))) }; }
+        if (f) { const fa = f[1] ?? '', fs = f.index + f[0].length; out.f = { t: attrOf(fa, 't'), si: attrOf(fa, 'si'), ref: attrOf(fa, 'ref'), ...(attrOf(fa, 't') === 'dataTable' ? { dt: dtAttr((k) => attrOf(fa, k)) } : {}), x: fa.endsWith('/') ? '' : unXml(b.slice(fs, b.indexOf('</f>', fs))) }; }
         const v = V.exec(b);
         if (v && !v[0].endsWith('/>')) { const vs = v.index + v[0].length; out.v = unXml(b.slice(vs, b.indexOf('</v>', vs))); }
         if (t === 'inlineStr') out.is = [...b.matchAll(T)].map((x) => unXml(x[2])).join('');
@@ -389,7 +416,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
   const partOf = (type: string) => { const r = Object.values(wbRels).find((x) => x.type === REL(type)); return r ? joinPath(wbPath, r.target) : undefined; };
   const themeXmlText = await text(partOf('theme'));
   const theme = readTheme(themeXmlText);
-  const { xfs, dxfs, defFont, named } = readStyles(await text(partOf('styles')), theme);
+  const { xfs, dxfs, defFont, named, tstyles, defTs, defPvs } = readStyles(await text(partOf('styles')), theme);
   const sst = readSst(await text(partOf('sharedStrings')));
   const oldOwn = OLD_OWN.test((await text('docProps/app.xml')) ?? '');
   const unsupported = new Set<string>();
@@ -472,6 +499,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
       }
     }
     if (defFont) sd.defFont = { ...defFont };
+    if (tstyles?.length) sd.tstyles = tstyles; if (defTs && defTs !== 'TableStyleMedium2') sd.defTs = defTs; if (defPvs && defPvs !== 'PivotStyleLight16') sd.defPvs = defPvs;
     if (named?.length) sd.cellStyles = named.map((x) => ({ ...x, inc: [...x.inc], s: { ...x.s } }));
     // định dạng mặc định
     const fp = kid(ws, 'sheetFormatPr');
@@ -504,7 +532,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (colGroups.length) sd.colGroups = colGroups;
     // ô
     const rowH: Record<number, number> = {}; const autoRows: Record<number, 1> = {}; const rowLv = new Map<number, number>(); const olCollapsed = new Set<number>();
-    const arrs: string[] = [];
+    const arrs: string[] = [], dts: [string, string, string][] = [];
     const shared: Record<string, { f: string; r: number; c: number }> = {};
     const onRow = (at: (n: string) => string | undefined, cells: Iterable<RawCell>) => {
       const atn = (n: string) => { const v = at(n); return v === undefined || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v); };
@@ -529,6 +557,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
             if (ftxt) { shared[si2] = { f: ftxt, r: p[0], c: p[1] }; formula = ftxt; }
             else if (shared[si2]) formula = shiftFormula('=' + shared[si2].f, p[0] - shared[si2].r, p[1] - shared[si2].c).slice(1); // công thức dùng chung: dời theo ô (shiftFormula cần dấu =)
           } else formula = ftxt;
+          if (ft === 'dataTable' && c.f.dt) dts.push([c.r, c.f.ref ?? c.r, c.f.dt]);
           if (ft === 'array' && ftxt) { const q = (c.f.ref ?? c.r).replace(/\$/g, '').split(':').map((x) => parseAddr(x)), z = q[1] ?? q[0]; cell.arr = q[0] && z ? { r: z[0] - q[0][0] + 1, c: z[1] - q[0][1] + 1 } : { r: 1, c: 1 }; if (cell.arr.r * cell.arr.c > 1) arrs.push(c.r); }
         }
         const vtxt = c.v;
@@ -548,10 +577,11 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     if (cut) scanRows(cut.data, onRow);
     else kids(kid(ws, 'sheetData'), 'row').forEach((row) => onRow((k) => at(row, k), kids(row, 'c').map((c): RawCell => {
       const f = kid(c, 'f');
-      return { r: at(c, 'r') ?? '', t: at(c, 't'), s: atn(c, 's'), v: kid(c, 'v')?.textContent ?? '', ...(f ? { f: { t: at(f, 't'), si: at(f, 'si'), ref: at(f, 'ref'), x: f.textContent ?? '' } } : {}),
+      return { r: at(c, 'r') ?? '', t: at(c, 't'), s: atn(c, 's'), v: kid(c, 'v')?.textContent ?? '', ...(f ? { f: { t: at(f, 't'), si: at(f, 'si'), ref: at(f, 'ref'), ...(at(f, 't') === 'dataTable' ? { dt: dtAttr((k) => at(f, k)) } : {}), x: f.textContent ?? '' } } : {}),
         is: at(c, 't') === 'inlineStr' ? Array.from(c.getElementsByTagNameNS('*', 't')).map((x) => x.textContent ?? '').join('') : undefined };
     })));
     // công thức mảng nhiều ô {=TRANSPOSE(…)}: tệp chỉ ghi công thức ở ô đầu; các ô còn lại lấy phần tử của mình để vẫn tính lại được
+    for (const [, ref, f] of dts) { const x = rectOf(ref); if (x) for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) { const k = addr(r, c), q = sd.cells[k]; sd.cells[k] = { ...(q ?? {}), v: f, ...(q?.v ? { cv: q.v.replace(/^'/, '') } : {}) }; } }
     for (const a of arrs) {
       const m = sd.cells[a], p = parseAddr(a); if (!m?.arr || !p) continue;
       const live = m.arr.r * m.arr.c <= 2000 && canCalc(m.v), vals: string[] = [];
@@ -582,6 +612,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<XlsxFile> {
     const spx = kid(ws, 'sheetProtection');
     if (spx && at(spx, 'sheet') !== '0' && at(spx, 'sheet') !== 'false') { sd.protected = true; sd.prot = readProt((n) => at(spx, n) ?? null); }
     // Cho phép sửa vùng
+    Object.assign(sd, readScen(kid(ws, 'scenarios')));
     const eranges = kids(kid(ws, 'protectedRanges'), 'protectedRange').map((pr) => {
       const refs = (at(pr, 'sqref') ?? '').split(/\s+/).map((x) => rectOf(x)).filter((x): x is Rect => !!x);
       const pp = readProt((n) => at(pr, n) ?? null);
@@ -1116,6 +1147,18 @@ class StyleTable {
     const xml = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="${xfId}"${numFmtId ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${al ? ' applyAlignment="1"' : ''}${pr ? ' applyProtection="1"' : ''}${kids ? `>${kids}</xf>` : '/>'}`;
     const id = this.xfs.length; this.xfs.push(xml); this.xfIdx.set(key, id); return id;
   }
+  /** kiểu bảng tự tạo: kiểu chưa sửa ghi lại đúng đoạn gốc; dxf trùng với dxf gốc thì dùng lại để tệp không phình qua mỗi lần lưu */
+  private ts = '';
+  tableStyles(defs: TsDef[], defTs?: string, defPvs?: string) {
+    const old = this.orig ? [...(/<dxfs[^>]*>([\s\S]*?)<\/dxfs>/.exec(this.orig.xml)?.[1] ?? '').matchAll(/<dxf\/>|<dxf>[\s\S]*?<\/dxf>/g)].map((m) => m[0]) : [];
+    const has = this.orig && /<tableStyles\b/.test(this.orig.xml);
+    if (!defs.length && !defTs && !defPvs && !has) return;
+    const c = (k: string, x: TsColor) => (typeof x === 'string' ? `<${k} rgb="${argb(x)}"/>` : `<${k} theme="${x[0]}"${x[1] ? ` tint="${x[1]}"` : ''}/>`);
+    const dxfOf = (d: TsDxf) => `<dxf>${d.b || d.i || d.s || d.u || d.c ? `<font>${d.b ? '<b/>' : ''}${d.i ? '<i/>' : ''}${d.s ? '<strike/>' : ''}${d.u ? '<u/>' : ''}${d.c ? c('color', d.c) : ''}</font>` : ''}${d.f ? `<fill><patternFill patternType="solid">${c('fgColor', d.f)}${c('bgColor', d.f)}</patternFill></fill>` : ''}${d.bd ? `<border>${TS_SIDES.filter(([, k]) => d.bd![k]).map(([n, k]) => `<${n} style="${d.bd![k]![0]}">${c('color', d.bd![k]![1])}</${n}>`).join('')}</border>` : ''}</dxf>`;
+    const id = (d: TsDxf) => { const x = dxfOf(d), i = old.indexOf(x); return i >= 0 ? i : this.dxf(x); };
+    const one = (t: TsDef) => { if (t.raw && this.orig) return t.raw; const es = Object.entries(t.el).filter(([, d]) => Object.keys(d).length); return `<tableStyle name="${esc(t.name)}"${t.kind === 'table' ? ' pivot="0"' : t.kind === 'pivot' ? ' table="0"' : ''} count="${es.length}">${es.map(([k, d]) => `<tableStyleElement type="${k}"${d.n && d.n > 1 ? ` size="${d.n}"` : ''}${Object.keys(d).some((q) => q !== 'n') ? ` dxfId="${id(d)}"` : ''}/>`).join('')}</tableStyle>`; };
+    this.ts = `<tableStyles count="${defs.length}" defaultTableStyle="${esc(defTs ?? 'TableStyleMedium2')}" defaultPivotStyle="${esc(defPvs ?? 'PivotStyleLight16')}">${defs.map(one).join('')}</tableStyles>`;
+  }
   dxf(xml: string) { const i = this.dxfs.length; this.dxfs.push(xml); return i; }
   toXml(): string {
     const nf = Array.from(this.numFmts.entries()).filter(([, id]) => id >= 164).map(([c, id]) => `<numFmt numFmtId="${id}" formatCode="${esc(c)}"/>`);
@@ -1147,10 +1190,11 @@ class StyleTable {
         xml = re.test(xml) ? xml.replace(re, () => body) : xml.replace(before, (m) => body + m);
       };
       section('cellStyleXfs', this.styleXfs, /<cellXfs/);
+      if (this.ts) { const re = /<tableStyles\b[^>]*?(?:\/>|>[\s\S]*?<\/tableStyles>)/; xml = re.test(xml) ? xml.replace(re, () => this.ts) : xml.replace(/<colors|<extLst|<\/styleSheet>/, (m) => this.ts + m); }
       section('cellStyles', this.cellStyles, /<dxfs|<tableStyles|<colors|<extLst|<\/styleSheet>/);
       return xml;
     }
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${nf.length ? `<numFmts count="${nf.length}">${nf.join('')}</numFmts>` : ''}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="${this.styleXfs.length}">${this.styleXfs.join('')}</cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="${this.cellStyles.length}">${this.cellStyles.join('')}</cellStyles><dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${nf.length ? `<numFmts count="${nf.length}">${nf.join('')}</numFmts>` : ''}<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="${this.styleXfs.length}">${this.styleXfs.join('')}</cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="${this.cellStyles.length}">${this.cellStyles.join('')}</cellStyles><dxfs count="${this.dxfs.length}">${this.dxfs.join('')}</dxfs>${this.ts || '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>'}</styleSheet>`;
   }
 }
 
@@ -1410,6 +1454,9 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       for (let i = 0; i < c.arr.r && ok; i++) for (let j = 0; j < c.arr.c; j++) { if (!i && !j) continue; const q = addr(p[0] + i, p[1] + j), v = sd.cells[q]?.v ?? ''; if (v !== (c.arr.vals ? c.arr.vals[k++] : arrPart(c.v, i, j))) { ok = false; break; } L.push(q); }
       arrRef.set(a, ok && L.length ? `${a}:${addr(p[0] + c.arr.r - 1, p[1] + c.arr.c - 1)}` : a); if (ok && !c.arr.vals) L.forEach((q) => arrIn.add(q));
     }
+    // bảng dữ liệu: công thức chỉ ghi ở ô đầu, các ô khác chỉ có giá trị
+    const dtMap = new Map<string, string>();
+    for (const { x, f } of dtBlocks(sd.cells)) { const d = parseDt(f); if (!d) continue; const a0 = addr(x.r0, x.c0); for (let r = x.r0; r <= x.r1; r++) for (let c = x.c0; c <= x.c1; c++) dtMap.set(addr(r, c), ''); dtMap.set(a0, `<f t="dataTable" ref="${a0}:${addr(x.r1, x.c1)}" dt2D="${d.row && d.col ? 1 : 0}" dtr="${d.row ? 1 : 0}" r1="${d.row ?? d.col}"${d.row && d.col ? ` r2="${d.col}"` : ''}/>`); }
     const rowXml: string[] = [];
     Array.from(rowKeys).sort((a, b) => a - b).forEach((r) => {
       const h = sd.rowH?.[r]; const attrs = [`r="${r + 1}"`];
@@ -1421,7 +1468,8 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
         const v = cell.v;
         if (v.startsWith('=')) {
           const val = opts.cellValue?.(si, a), ar = arrRef.get(a) ?? (opts.needsArray?.(si, a) ? a : ''), part = arrIn.has(a);
-          const f = part ? '' : `<f${ar ? ` t="array" ref="${ar}"` : ''}>${esc(toXlfn(v.slice(1)))}</f>`;
+          const dt = dtMap.get(a);
+          const f = part || dt === '' ? '' : dt ?? `<f${ar ? ` t="array" ref="${ar}"` : ''}>${esc(toXlfn(v.slice(1)))}</f>`;
           if (typeof val === 'number' && isFinite(val)) return `<c r="${a}"${sAttr}>${f}<v>${val}</v></c>`;
           if (typeof val === 'boolean') return `<c r="${a}"${sAttr} t="b">${f}<v>${val ? 1 : 0}</v></c>`;
           if (val && typeof val === 'object') return /^#(N\/A|VALUE!|REF!|DIV\/0!|NUM!|NAME\?|NULL!)$/.test(val.err) ? `<c r="${a}"${sAttr} t="e">${f}<v>${esc(val.err)}</v></c>` : `<c r="${a}"${sAttr}>${f}<v>0</v></c>`; // tham chiếu vòng: Excel ghi 0, mã lỗi riêng của ứng dụng làm Excel báo tệp hỏng
@@ -1449,7 +1497,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
       const pw = er.hash ? ` algorithmName="${er.hash.alg}" hashValue="${er.hash.value}" saltValue="${er.hash.salt}" spinCount="${er.hash.spin}"` : er.pw ? ` password="${er.pw}"` : '';
       return `<protectedRange name="${esc(er.title)}" sqref="${er.refs.map((x) => (x.r0 === x.r1 && x.c0 === x.c1 ? addr(x.r0, x.c0) : refOf(x))).join(' ')}"${pw}/>`;
     }).join('')}</protectedRanges>`;
-    delete preserved.protectedRanges;
+    delete preserved.protectedRanges; delete preserved.scenarios; { const x = scenXml(sd); if (x) parts.scenarios = x; }
     delete preserved.sheetProtection;
     // --- lọc
     if (sd.filter && !tablesOf(sd).some((t) => ownsFilter(t, sd.filter))) {
@@ -1733,6 +1781,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   put(wbPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook${/xmlns:r=/.test(wbNs) ? wbNs : wbNs + ` xmlns:r="${R_NS}"`}>${wbParts.join('')}</workbook>`);
   ensureOverride(wbPath, CT.wb);
   // --- styles, sst
+  styles.tableStyles(tsDefs(book), book[0]?.defTs, book[0]?.defPvs);
   put(stylesPath, styles.toXml()); ensureOverride(stylesPath, CT.styles);
   put(sstPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sst.length}" uniqueCount="${sst.length}">${sst.map((s) => `<si><t${xmlSpace(s)}>${escT(s)}</t></si>`).join('')}</sst>`); ensureOverride(sstPath, CT.sst);
   // --- gói mới: rels gốc + docProps

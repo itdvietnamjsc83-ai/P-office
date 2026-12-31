@@ -1,3 +1,4 @@
+import type { TsDxf } from './table-styles-data';
 import type { ChartSpec } from '../writer/chart';
 import type { ChartRefs } from '../ooxml/chart-xml';
 
@@ -37,6 +38,8 @@ export type Style = {
 };
 /** Tô chuyển màu của Excel: deg = góc của kiểu thẳng (0 = trái sang phải, 90 = trên xuống); box = [trái, phải, trên, dưới] của kiểu từ góc, từ tâm; st = các mốc màu 0..1 */
 export type GradFill = { deg?: number; box?: [number, number, number, number]; st: [number, string][] };
+/** Kiểu bảng hoặc kiểu PivotTable tự tạo; raw = đoạn <tableStyle> gốc khi chưa sửa */
+export type TsDef = { name: string; kind: 'table' | 'pivot' | 'both'; el: Record<string, TsDxf>; raw?: string };
 /** Kịch bản (Scenario Manager): các ô thay đổi và giá trị thử; lưu ở trang tính như Excel */
 export type Scenario = { name: string; cells: { a: string; v: string }[]; note?: string; user?: string; locked?: boolean; hidden?: boolean };
 /** nhóm định dạng mà một Kiểu ô bao gồm (Số, Căn chỉnh, Phông, Viền, Tô màu, Bảo vệ) */
@@ -139,6 +142,8 @@ export type SheetData = {
   prot?: SheetProt;
   /** kiểu ô tùy chỉnh của sổ (Kiểu ô mới…) – chép ở mọi trang tính, đọc qua customStyles(book) */
   cellStyles?: NamedStyle[];
+  /** kiểu bảng, kiểu PivotTable tự tạo và kiểu mặc định của sổ (lưu chung ở mọi trang tính) */
+  tstyles?: TsDef[]; defTs?: string; defPvs?: string;
   /** kịch bản (Phân tích giả định); shown = kịch bản hiện gần nhất, ref = các ô kết quả của bản tóm tắt */
   scen?: Scenario[]; scenAt?: { shown?: number; ref?: string };
   freeze?: { r: number; c: number }; colW?: Record<number, number>; rowH?: Record<number, number>; merges?: Rect[];

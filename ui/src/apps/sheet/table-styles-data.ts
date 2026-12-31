@@ -2,7 +2,7 @@
    Tự sinh từ presetTableStyles.xml của Apache POI (giấy phép Apache 2.0) bằng công cụ biên dịch; không sửa tay.
    Màu: [chỉ số màu chủ đề, tint] hoặc "#RRGGBB"; f nền, c chữ, b đậm, i nghiêng, bd viền {t,b,l,r,h,v: [kiểu, màu]}, n độ dày dải. */
 export type TsColor = [number, number?] | string;
-export type TsDxf = { f?: TsColor; c?: TsColor; b?: 1; i?: 1; bd?: Partial<Record<"t" | "b" | "l" | "r" | "h" | "v", [string, TsColor]>>; n?: number };
+export type TsDxf = { f?: TsColor; c?: TsColor; b?: 1; i?: 1; u?: 1; s?: 1; bd?: Partial<Record<"t" | "b" | "l" | "r" | "h" | "v", [string, TsColor]>>; n?: number };
 export const TABLE_STYLE_DATA: Record<string, Record<string, TsDxf>> = {
   TableStyleLight1: {"wholeTable":{"c":[1],"bd":{"t":["thin",[1]],"b":["thin",[1]]}},"headerRow":{"c":[1],"b":1,"bd":{"b":["thin",[1]]}},"totalRow":{"c":[1],"b":1,"bd":{"t":["thin",[1]]}},"firstColumn":{"c":[1],"b":1},"lastColumn":{"c":[1],"b":1},"firstRowStripe":{"f":[0,-0.15]},"firstColumnStripe":{"f":[0,-0.15]}},
   TableStyleLight2: {"wholeTable":{"c":[4,-0.25],"bd":{"t":["thin",[4]],"b":["thin",[4]]}},"headerRow":{"c":[4,-0.25],"b":1,"bd":{"b":["thin",[4]]}},"totalRow":{"c":[4,-0.25],"b":1,"bd":{"t":["thin",[4]]}},"firstColumn":{"c":[4,-0.25],"b":1},"lastColumn":{"c":[4,-0.25],"b":1},"firstRowStripe":{"f":[4,0.8]},"firstColumnStripe":{"f":[4,0.8]}},

@@ -56,6 +56,7 @@ const GEO = () => {
   };
 };
 
+const { pick } = require('./lib/menu.cjs');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   const src = join(out, 'kich-ban.docx'); await make(src);
@@ -73,7 +74,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   };
   const undoAll = async (n) => { for (let i = 0; i < n; i++) { await page.keyboard.press('ControlOrMeta+z'); await W.settle(page, 220); } };
   const tab = (t) => page.click(`${H} nav.tabs button.tab:text-is("${t}")`);
-  const menu = async (t, item) => { const c = page.locator(`${H} .ribbon .rb-split:has(.rb-label:text-is("${t}")) .rb-caret`); if (await c.count()) await c.first().click(); else await page.click(`${H} .ribbon .rb-btn:has(.rb-label:text-is("${t}"))`); await page.locator(`.pop-menu button:has-text("${item}")`).first().click(); };
+  const menu = async (t, item) => { const c = page.locator(`${H} .ribbon .rb-split:has(.rb-label:text-is("${t}")) .rb-caret`); if (await c.count()) await c.first().click(); else await page.click(`${H} .ribbon .rb-btn:has(.rb-label:text-is("${t}"))`); await pick(page, item); };
   /** con trỏ vào đoạn chứa chữ t */
   const caret = (t, off) => page.evaluate(([t, off]) => {
     const ed = document.querySelector('.doc-host:not([hidden]) .body-ed'), w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
@@ -115,7 +116,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await step('Bảng dài: chèn cột, gộp ô, xóa cột – không thêm dòng trống, lưu rồi mở lại như cũ', async () => {
     await open(src); const a = await geo();
     const td = (r, c) => page.locator(`${H} .body-ed table`).first().locator('tr:not(.pg-gap)').nth(r).locator('td').nth(c);
-    const cm = async (r, c, item) => { await td(r, c).scrollIntoViewIfNeeded(); await td(r, c).click({ position: { x: 6, y: 6 } }); await td(r, c).click({ button: 'right', position: { x: 6, y: 6 } }); await page.locator(`.pop-menu button:has-text("${item}")`).first().click(); await W.settle(page, 700); };
+    const cm = async (r, c, item) => { await td(r, c).scrollIntoViewIfNeeded(); await td(r, c).click({ position: { x: 6, y: 6 } }); await td(r, c).click({ button: 'right', position: { x: 6, y: 6 } }); await pick(page, item); await W.settle(page, 700); };
     await cm(3, 1, 'Chèn cột bên phải'); expect.equal(await page.locator(`${H} .body-ed table`).first().locator('tr:not(.pg-gap)').nth(30).locator('td').count(), 5, 'mọi hàng có 5 cột');
     // trang 2 (lề đối xứng: chữ dời ngang): tay nắm kéo cột, thước, khung vùng soạn thảo phải theo chỗ đang hiện
     await td(5, 1).evaluate((x) => x.scrollIntoView({ block: 'center' })); await td(5, 1).click({ position: { x: 30, y: 8 } }); await W.settle(page, 300);

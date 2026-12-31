@@ -767,11 +767,23 @@ function setTxbx(doc: Document, tcs: Element[], txs: (string | null)[]) {
     for (const n of blocksNodes(doc, x)) tc.appendChild(n);
   });
 }
+/** chữ trong hình gốc: thêm wps:txbx khi người dùng vừa thêm chữ, bỏ khi xóa chữ, và vị trí chữ trên/giữa/dưới */
+function patchTxBody(doc: Document, sp: Element, ws: WS, n: number) {
+  const had = kid(sp, 'txbx'); let bp = kid(sp, 'bodyPr');
+  if (!n) { had?.remove(); return; }
+  if (!bp) { bp = doc.createElementNS(WPS, 'wps:bodyPr'); sp.appendChild(bp); }
+  if (!had) {
+    const t = doc.createElementNS(WPS, 'wps:txbx'); t.appendChild(doc.createElementNS(W_NS, 'w:txbxContent')); bp.before(t);
+    const m = ws.tx; if (m) { bp.setAttribute('wrap', 'square'); bp.setAttribute('lIns', String(emu(m.l))); bp.setAttribute('tIns', String(emu(m.t))); bp.setAttribute('rIns', String(emu(m.r))); bp.setAttribute('bIns', String(emu(m.b))); }
+  }
+  const a = at(bp, 'anchor') ?? 't', want = ws.tx?.va ?? 't';
+  if ((a === 'ctr' || a === 'b' ? a : 't') !== want) bp.setAttribute('anchor', want);
+}
 /** vá phần tử a:ln/tô của spPr theo hình hiện tại */
 function patchSpStyle(doc: Document, spPr: Element, ws: WS) {
   const FILLS = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
   const wrapA = (xml: string) => { const d = parseXml(`<x xmlns:a="${A_NS}">${xml}</x>`); return doc.importNode(d.documentElement.firstElementChild!, true); };
-  if (!isLineGeom(ws) && !ws.nf) {
+  if (!isLineGeom(ws) && !ws.nf && ws.fill?.kind !== 'img') { // tô bằng ảnh: người dùng chưa đổi nền thì giữ nguyên ảnh của tệp
     Array.from(spPr.children).filter((k) => FILLS.includes(k.localName)).forEach((k) => k.remove());
     const geom = Array.from(spPr.children).find((k) => k.localName === 'prstGeom' || k.localName === 'custGeom');
     const nf = wrapA(fillXml(ws.fill));
@@ -816,7 +828,9 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
   if (orig) {
     const doc = parseXml(orig);
     const root = doc.documentElement;
-    if (root.localName === 'pict') return patchVml(doc, ws, anc, txs, styleChanged);
+    // hình VML mà tô chuyển màu, trong suốt hoặc vừa có thêm/bỏ chữ: ghi thành hình DrawingML mới (VML không đủ các thuộc tính này)
+    const vmlNew = root.localName === 'pict' && ws.k === 'sp' && ((styleChanged && (ws.fill?.kind === 'grad' || (ws.fill?.kind === 'solid' && COL(ws.fill.c).a < 0.999))) || root.getElementsByTagNameNS(W_NS, 'txbxContent').length !== txEls.length);
+    if (root.localName === 'pict' && !vmlNew) return patchVml(doc, ws, anc, txs, styleChanged);
     const drawing = root.localName === 'drawing' ? root : (root.getElementsByTagNameNS(W_NS, 'drawing')[0] ?? null);
     const box = drawing ? (kid(drawing, 'anchor') ?? kid(drawing, 'inline')) : null;
     if (drawing && box) {
@@ -825,6 +839,7 @@ export function shapeXml(el: HTMLElement, w: WCtx): string {
       const sp = top ? (kid(top, 'spPr') ?? kid(top, 'grpSpPr')) : null;
       patchXfrm(kid(sp, 'xfrm'), ws, true);
       if (styleChanged && top?.localName === 'wsp' && sp) patchSpStyle(doc, sp, ws);
+      if (top?.localName === 'wsp') patchTxBody(doc, top, ws, txEls.length);
       if (txChanged) setTxbx(doc, Array.from(box.getElementsByTagNameNS(W_NS, 'txbxContent')), txs);
       const dr = rewrap(box, anc, cx, cy, w.dup ? w.nextId() : undefined, w.geo);
       if (root.localName === 'AlternateContent') {

@@ -4,7 +4,8 @@
    - bố cục Thu gọn / Phác thảo / Dạng bảng, tổng phụ đầu/cuối nhóm/không hiện, tổng cuối hàng/cột, kiểu PivotTable;
    - lọc mục theo trường (Bộ lọc, nhãn hàng/cột, Slicer dùng chung `hide`), sắp xếp mục A→Z / Z→A;
    - vẽ ra ô của trang tính (báo cáo chỉ đọc) – vùng `out` là phần báo cáo chiếm. */
-import type { BorderK, Cell, Rect, SheetData, Style } from './model';
+import type { BorderK, Cell, Rect, SheetData, Style, TsDef } from './model';
+import { pivotElStyle, type PvGeo } from './ts-custom';
 import { groupKind, groupLabel, groupOf, type PvGroup } from './pivot-group';
 
 export type PvFn = 'sum' | 'count' | 'average' | 'max' | 'min' | 'product' | 'countNums' | 'stdDev' | 'stdDevp' | 'var' | 'varp';
@@ -116,8 +117,8 @@ export type PvRender = { cells: PvCellOut[]; out: Rect; /** hàng đầu tiên c
 export type ItemFmt = (f: string, v: string | number) => string;
 
 /** Tính và bố trí báo cáo. fmtItem: đổi giá trị mục sang chữ hiển thị (ngày theo định dạng nguồn…) */
-export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? BLANK : String(v))): PvRender {
-  const c = p.cache, st = pvStyleOf(p);
+export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? BLANK : String(v)), own?: { defs?: TsDef[]; theme?: string[] }): PvRender {
+  const c = p.cache, st = pvStyleOf(p), el = own?.defs?.find((d) => d.name === p.style)?.el;
   const fi = (f: string) => c.fields.indexOf(f);
   const nF = p.filters.length;
   const top = nF ? Math.max(p.r, nF + 1) : p.r;
@@ -270,6 +271,14 @@ export function renderPivot(p: Pivot, fmtItem: ItemFmt = (_f, v) => (v === '' ? 
       put(r, dc + k, v ?? '', Object.keys(sty).length ? sty : undefined, { vi: s.vi });
     });
   });
+  // kiểu tự tạo: màu, chữ, viền chỉ theo các thành phần của kiểu; căn lề, thụt lề, định dạng số giữ như trên
+  if (el) {
+    const g: PvGeo = { top, c0, heads: hRows, lines: lines.map((l) => (l.kind === 'item' && l.node && l.depth < nR - 1 ? 'head' : l.kind)), lc: labelCols, cols: labelCols + slots.length, grand: (k) => !!nC && slots[k]?.kind === 'grand', bandRows: p.bandRows, bandCols: p.bandCols };
+    for (const x of cells) {
+      const { fmt, align, indent } = x.s ?? {}, s: Style = { ...(fmt ? { fmt } : {}), ...(align ? { align } : {}), ...(indent ? { indent } : {}), ...pivotElStyle(el, g, x.r, x.c, own!.theme) };
+      if (Object.keys(s).length) x.s = s; else delete x.s;
+    }
+  }
   const minR = nF ? top - nF - 1 : top;
   const out: Rect = { r0: minR, c0: Math.min(c0, nF ? p.c : c0), r1: Math.max(top + hRows + lines.length - 1, top), c1: Math.max(dc + slots.length - 1, c0 + (nF ? 1 : 0)) };
   return { cells, out, top };

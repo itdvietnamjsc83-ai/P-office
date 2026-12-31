@@ -4,6 +4,7 @@
    sinh lại từng slide (giữ chuyển tiếp/hiệu ứng gốc nếu không sửa).
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
+import { parseColor, withAlpha } from '../../shell/color-alpha';
 import JSZip from 'jszip';
 import { srcData } from '../../shell/blobs';
 import { REL, at, atn, dropNs, esc, escT, joinPath, kid, kids, parseXml, readRels, relsPath, writeRels } from '../writer/docx-common';
@@ -58,7 +59,7 @@ function patchRaw(raw: string, sh: Shape, emu: (v: number, axis: 'x' | 'y' | 'w'
     if (old) spPr.replaceChild(g, old); else spPr.insertBefore(g, kid(spPr, 'xfrm')?.nextSibling ?? spPr.firstChild);
   }
   const FILL = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
-  const solidEl = (c: string) => { const h = hex(c); if (!h || c === 'transparent') return doc.createElementNS(A_NS, 'a:noFill'); const sf = doc.createElementNS(A_NS, 'a:solidFill'); const v = doc.createElementNS(A_NS, 'a:srgbClr'); v.setAttribute('val', h); sf.appendChild(v); return sf; };
+  const solidEl = (c: string) => { const p = /^rgba?/.test(c) ? parseColor(c) : null, h = p ? withAlpha(c, 1).slice(1) : hex(c); if (!h || c === 'transparent') return doc.createElementNS(A_NS, 'a:noFill'); const sf = doc.createElementNS(A_NS, 'a:solidFill'); const v = doc.createElementNS(A_NS, 'a:srgbClr'); v.setAttribute('val', h); if (p && p.a < 0.999) { const al = doc.createElementNS(A_NS, 'a:alpha'); al.setAttribute('val', String(Math.round(p.a * 100000))); v.appendChild(al); } sf.appendChild(v); return sf; };
   if (fillCh && spPr) {
     Array.from(spPr.children).filter((c) => FILL.includes(c.localName)).forEach((c) => c.remove());
     const after = Array.from(spPr.children).find((c) => ['ln', 'effectLst', 'effectDag', 'scene3d', 'sp3d', 'extLst'].includes(c.localName)) ?? null;

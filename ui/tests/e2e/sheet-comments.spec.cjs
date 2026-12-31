@@ -56,7 +56,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await ctx('B2');
   expect.ok(await menuItem('Trả lời nhận xét').count() && await menuItem('Xóa nhận xét').count(), 'menu theo ngữ cảnh');
   expect.equal(await page.locator('.pop-menu button:has-text("Nhận xét mới")').count(), 0);
-  expect.ok(await menuItem('Ghi chú mới').isDisabled(), 'Ghi chú mới mờ');
+  expect.equal(await menuItem('Ghi chú mới').count(), 0, 'ô có nhận xét: không hiện Ghi chú mới');
   await menuItem('Trả lời nhận xét').click();
   await card.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Trả lời nhận xét');

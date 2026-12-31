@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom';
 import {
   ClipboardPaste, Focus, Scissors, Copy, Paintbrush, Plus, LayoutTemplate, Bold, Italic, Underline, AlignLeft, AlignCenter,
   AlignRight, List, ListOrdered, RectangleHorizontal, Circle, ArrowRight, Star, Triangle, Table, Image, ChartColumn,
+  Droplet,
   Type, Omega, Monitor, MonitorSpeaker, Play, Presentation, PanelLeft, Timer, Sparkles, Trash2, CopyPlus, Layers, PaintBucket, Frame,
   Grid2x2, StickyNote, BookOpen, Search, Replace, MousePointer2, Film, Music, MessageSquarePlus, SpellCheck, Eye,
   FolderPlus, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Settings2, X, Calendar, Hash,
@@ -26,6 +27,7 @@ import { Shell, type ShellProps } from '../shell/Shell';
 import { SlideFocus } from './slide/SlideFocus';
 import { APPS, big, ic, sel, sm, stack, type Tab } from '../shell/types';
 import { PopupMenu, type MenuItem } from '../shell/Menu';
+import { parseColor, withAlpha } from '../shell/color-alpha';
 import { colorItems, FontColorIcon } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { sbsRibbon, splitCmd, useSbs, useSelfSplit } from '../shell/side-by-side';
@@ -1588,6 +1590,17 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     ...(lineSel.length ? [{ sep: true } as MenuItem, ...lineMenu()] : []),
     { sep: true }, { label: 'Ngăn Chọn…', icon: I16(Layers), onClick: () => { setCmtPane(false); setSelPane(true); } },
   ];
+  /** tô, trong suốt, đường viền của hình trong menu chuột phải */
+  const shapeStyleMenu = (sh: Shape): MenuItem[] => {
+    const none = !sh.fill || sh.fill === 'transparent' || (!!sh.fillX && sh.fillX.kind !== 'solid'), a = none ? 1 : parseColor(sh.fill).a, cur = Math.round((1 - a) * 100), line = sh.kind === 'line';
+    return [
+      ...(line ? [] : [
+        { label: 'Tô màu hình', icon: I16(PaintBucket), subCols: 10, sub: () => colorItems((c) => patchSelShapes({ fill: c ? withAlpha(c, a) : 'transparent' }), { current: none ? '' : withAlpha(sh.fill, 1), none: 'Không tô màu' }) },
+        { label: 'Độ trong suốt', icon: I16(Droplet), disabled: none, sub: () => [0, 15, 25, 40, 50, 65, 80, 100].map((v) => ({ label: v === 0 ? '0 % (đặc)' : v === 100 ? '100 % (nhìn xuyên hẳn)' : `${v} %`, checked: cur === v, onClick: () => patchSelShapes((x) => (x.fill && x.fill !== 'transparent' ? { fill: withAlpha(x.fill, 1 - v / 100) } : {})) })) },
+      ]),
+      { label: line ? 'Màu đường' : 'Đường viền hình', icon: I16(Frame), subCols: 10, sub: () => colorItems((c) => patchSelShapes({ stroke: c || 'transparent' }), { current: sh.stroke, none: line ? undefined : 'Không viền' }) },
+    ];
+  };
   const stageMenu = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
     if (t.closest('textarea, input') && window.getSelection()?.toString()) return; // giữ menu sửa chữ của hệ thống khi đang chọn chữ
@@ -1597,7 +1610,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     const sh = s.shapes.find((x) => x.id === objSel);
     const ph = isPh(objSel) ? objSel : null;
     const items: MenuItem[] = [
-      { label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }, { label: 'Dán', shortcut: 'Ctrl+V', onClick: () => void paste() },
+      ...(sh || ph ? [{ label: 'Cắt', shortcut: 'Ctrl+X', onClick: cut }, { label: 'Sao chép', shortcut: 'Ctrl+C', onClick: copy }] : []), { label: 'Dán', shortcut: 'Ctrl+V', onClick: () => void paste() },
       { sep: true },
     ];
     const comment = { label: 'Nhận xét mới', onClick: () => { setSelPane(false); setCmtPane(true); setCmtFocus('new'); } };
@@ -1615,8 +1628,10 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
     }
     if (lineSel.length) items.push(...lineMenu(), { sep: true });
     if (sh) {
+      const fillable = !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind) && !sh.kids && !sh.media;
       const canTxt = !['table', 'chart', 'image', 'keep', 'line'].includes(sh.kind) && !sh.kids;
       if (canTxt) items.push({ label: 'Sửa văn bản', icon: I16(TextCursor), shortcut: 'Enter', onClick: () => editObjText(sh.id) }, { sep: true });
+      if (fillable || sh.kind === 'line') items.push(...shapeStyleMenu(sh), { sep: true });
       items.push(
         ...(multiObj || sh.kids ? [{ label: 'Nhóm', icon: I16(Group), shortcut: 'Ctrl+G', disabled: selShapes.length < 2, onClick: groupObjs }, { label: 'Bỏ nhóm', icon: I16(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !selShapes.some((x) => x.kids), onClick: ungroupObjs }] : []),
         { label: 'Đưa lên trước', icon: I16(BringToFront), sub: [{ label: 'Đưa lên trên cùng', onClick: () => arrange('front') }, { label: 'Đưa lên một lớp', shortcut: 'Ctrl+Shift+]', onClick: () => arrange('fwd') }] },
@@ -1624,8 +1639,8 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         { sep: true },
         { label: sh.href ? 'Sửa liên kết…' : 'Liên kết…', icon: I16(Link2), shortcut: 'Ctrl+K', onClick: () => setDlg('link') },
         ...(sh.href ? [{ label: 'Bỏ liên kết', onClick: () => patchShape(sh.id, { href: undefined }) }] : []),
-        { label: 'Kiểu nhanh', icon: I16(Palette), sub: QUICK.map((q) => ({ label: q[0], icon: <i className="qs-sw" style={{ background: q[1], borderColor: q[2] }} />, onClick: () => quickStyle(q) })) },
-        { label: 'Xoay', icon: I16(RotateCw), sub: rotMenu },
+        ...(!fillable ? [] : [{ label: 'Kiểu nhanh', icon: I16(Palette), sub: QUICK.map((q) => ({ label: q[0], icon: <i className="qs-sw" style={{ background: q[1], borderColor: q[2] }} />, onClick: () => quickStyle(q) })) }]),
+        ...(sh.kind === 'table' || sh.kind === 'chart' ? [] : [{ label: 'Xoay', icon: I16(RotateCw), sub: rotMenu }]),
         { label: 'Căn', icon: I16(AlignHorizontalJustifyStart), sub: alignMenu },
         { sep: true },
         { label: sh.hidden ? 'Hiện hình' : 'Ẩn hình', icon: I16(sh.hidden ? Eye : EyeOff), onClick: () => patchSelShapes({ hidden: !sh.hidden || undefined }) },
@@ -1633,12 +1648,13 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         comment,
       );
     } else {
+      // ô chữ có sẵn của bố cục: chỉ lệnh của ô chữ; chỗ trống của trang: chỉ lệnh của trang
       if (ph) items.push(
         { label: 'Sửa văn bản', icon: I16(TextCursor), shortcut: 'Enter', onClick: () => editObjText(ph) },
         { label: 'Dấu đầu dòng', icon: I16(List), onClick: () => bullets('ul') }, { label: 'Đánh số', icon: I16(ListOrdered), onClick: () => bullets('ol') },
-        { sep: true },
+        { sep: true }, comment,
       );
-      items.push(
+      else items.push(
         { label: 'Bố cục', icon: I16(LayoutTemplate), sub: layoutMenu },
         { label: 'Đặt lại trang chiếu', icon: I16(RotateCcw), onClick: resetSlide },
         { sep: true },

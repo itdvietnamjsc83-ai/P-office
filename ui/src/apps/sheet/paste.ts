@@ -1,4 +1,5 @@
 /* Dán vùng đã chép trong Sheet: mọi kiểu dán (Dán đặc biệt) dùng chung một đường, lặp đầy vùng đích đã chọn như Excel. */
+import { isDt } from './data-table';
 import { addr, moveRefs, shiftFormula, transposeFormula, type MoveOp } from '../formula';
 import { cfPaste } from './cf';
 import { coveredCells, touches } from './drag-fill';
@@ -98,7 +99,7 @@ export function pasteInto(S: SheetData, clip: Clip, d: Dest, o: PSpec, ctx: Past
       const raw = cell?.v ?? '';
       if (o.op !== 'none') cur.v = combine(cur.v, raw ? Number(ctx.val(i, j)) : 0, !!raw, o.op);
       else if (what === 'link') cur.v = `=${home}${single ? addr(...at).replace(/([A-Z]+)(\d+)/, '$$$1$$$2') : addr(...at)}`;
-      else if (has(VALUE, what)) cur.v = raw ? asText(ctx.val(i, j)) : '';
+      else if (has(VALUE, what) || isDt(raw)) cur.v = raw ? asText(ctx.val(i, j)) : '';
       else cur.v = ctx.mv ? moveRefs(raw, ctx.mv.sheet, ctx.mv, ctx.mv.to) : o.transpose ? transposeFormula(raw, at, [r, c]) : shiftFormula(raw, r - at[0], c - at[1]);
       delete cur.cv; delete cur.arr;
     }

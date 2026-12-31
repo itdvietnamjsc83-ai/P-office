@@ -48,6 +48,10 @@ export interface FormatCellsProps {
   /** phông của kiểu Normal (hộp kiểm Phông thường) */
   defFont: { name: string; size: number };
   title?: string;
+  /** chỉ hiện các thẻ này */
+  tabs?: FmtTab[];
+  /** định dạng thành phần của kiểu bảng: không đổi được phông và cỡ chữ */
+  noFont?: boolean;
   onDeleteCode?: (code: string) => void;
   /** đổi thẻ (để lần mở sau bằng Ctrl+1 mở lại đúng thẻ dùng gần nhất như Excel) */
   onTab?: (t: FmtTab) => void;
@@ -231,7 +235,7 @@ const POS_LABEL: Record<BorderPos, string> = { top: 'Viền trên', insideH: 'Vi
 export function FormatCellsDialog(p: FormatCellsProps) {
   const cellsMode = (p.mode ?? 'cells') === 'cells';
   const v0 = p.value;
-  const [tab, setTab] = useState<FmtTab>(p.tab ?? 'num');
+  const [tab, setTab] = useState<FmtTab>(p.tab ?? p.tabs?.[0] ?? 'num');
   const [s, setS] = useState<Style>({ ...v0 });
   const [dirty, setDirty] = useState<Set<keyof Style>>(new Set());
   const [fx, setFx] = useState(false);
@@ -304,7 +308,7 @@ export function FormatCellsDialog(p: FormatCellsProps) {
     <Dialog title={p.title ?? 'Định dạng ô'} onClose={p.onClose} width={640}
       footer={<><button className="btn primary" onClick={ok}>OK</button><button className="btn" onClick={p.onClose}>Hủy</button></>}>
       <div className="seg fc-tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); p.onTab?.(k); }}>{l}</button>)}
+        {TABS.filter(([k]) => !p.tabs || p.tabs.includes(k)).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); p.onTab?.(k); }}>{l}</button>)}
       </div>
       <div className="fc-body">
         {tab === 'num' && <NumTab st={num} set={setNum} sample={p.sample} used={p.usedCodes ?? []} onDelete={p.onDeleteCode} onOk={ok} />}
@@ -343,7 +347,7 @@ export function FormatCellsDialog(p: FormatCellsProps) {
         {tab === 'font' && (
           <div className="fc-font">
             <div className="fc-font-top">
-              <div className="fc-fcol wide"><div className="fc-lbl">Phông chữ:</div>
+              <div className={'fc-fcol wide' + (p.noFont ? ' dis' : '')} {...(p.noFont ? { inert: '' } : null)}><div className="fc-lbl">Phông chữ:</div>
                 <input aria-label="Phông chữ" value={fontQ ?? fontName} onChange={(e) => { setFontQ(e.target.value); const hit = fontList.find((f) => f.toLowerCase() === e.target.value.toLowerCase()); if (hit) set({ font: hit === p.defFont.name ? undefined : hit }); }} onBlur={() => { if (fontQ && !fontList.some((f) => f.toLowerCase() === fontQ.toLowerCase())) set({ font: fontQ }); setFontQ(null); }} />
                 <ListBox label="Danh sách phông" height={110} value={fontName} onChange={(f) => { setFontQ(null); set({ font: f === p.defFont.name ? undefined : f }); }} items={fontList.map((f): [string, ReactNode] => [f, <span style={{ fontFamily: f }}>{f}</span>])} />
               </div>
@@ -351,7 +355,7 @@ export function FormatCellsDialog(p: FormatCellsProps) {
                 <input aria-label="Kiểu phông" readOnly value={FONT_STYLES.find(([k]) => k === fstyle)![1]} />
                 <ListBox label="Danh sách kiểu phông" height={110} value={fstyle} onChange={(k) => set({ b: k === 'b' || k === 'bi', i: k === 'i' || k === 'bi' })} items={FONT_STYLES.map(([k, l]): [string, ReactNode] => [k, <span style={{ fontWeight: k.includes('b') ? 700 : 400, fontStyle: k.includes('i') ? 'italic' : undefined }}>{l}</span>])} />
               </div>
-              <div className="fc-fcol narrow"><div className="fc-lbl">Cỡ:</div>
+              <div className={'fc-fcol narrow' + (p.noFont ? ' dis' : '')} {...(p.noFont ? { inert: '' } : null)}><div className="fc-lbl">Cỡ:</div>
                 <input aria-label="Cỡ chữ" value={sizeQ ?? String(fontSize)} onChange={(e) => { setSizeQ(e.target.value); const n = parseFloat(e.target.value.replace(',', '.')); if (n >= 1 && n <= 409) set({ size: n === p.defFont.size ? undefined : Math.round(n * 2) / 2 }); }} onBlur={() => setSizeQ(null)} />
                 <ListBox label="Danh sách cỡ chữ" height={110} value={fontSize} onChange={(n) => { setSizeQ(null); set({ size: n === p.defFont.size ? undefined : n }); }} items={SIZES.map((n): [number, ReactNode] => [n, String(n)])} />
               </div>

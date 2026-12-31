@@ -8,7 +8,7 @@ import { ColorDrop } from './color-drop';
 import { GRAD_KINDS, gradImage, makeGrad, readGrad, variants, type GradKind } from './gradient';
 import { askOpenBooks, type OpenBook } from './open-books';
 
-export function FillEffectsDialog(p: { init?: GradFill; base?: string; theme?: string[]; onClose: () => void; onOk: (g: GradFill) => void }) {
+export function FillEffectsDialog(p: { init?: GradFill; base?: string; theme?: string[]; kinds?: GradKind[]; onClose: () => void; onOk: (g: GradFill) => void }) {
   const was = useMemo(() => readGrad(p.init), [p.init]);
   const [c1, setC1] = useState(was?.c1 ?? '#FFFFFF'), [c2, setC2] = useState(was?.c2 ?? p.base ?? '#217346');
   const [k, setK] = useState<GradKind>(was?.k ?? 'h'), [v, setV] = useState(was?.v ?? 0);
@@ -18,9 +18,9 @@ export function FillEffectsDialog(p: { init?: GradFill; base?: string; theme?: s
       <div className="fe-dlg">
         <div className="fe-l">
           <b>Màu</b>
-          <div className="fe-two"><div className="field">Màu 1<ColorDrop label="Màu 1" value={c1} auto="Trắng" autoColor="#FFFFFF" theme={p.theme} onChange={(c) => setC1(c ?? '#FFFFFF')} /></div><div className="field">Màu 2<ColorDrop label="Màu 2" value={c2} auto="Trắng" autoColor="#FFFFFF" theme={p.theme} onChange={(c) => setC2(c ?? '#FFFFFF')} /></div></div>
+          <div className="fe-two"><div className="field"><span>Màu 1</span><ColorDrop label="Màu 1" value={c1} auto="Trắng" autoColor="#FFFFFF" theme={p.theme} onChange={(c) => setC1(c ?? '#FFFFFF')} /></div><div className="field"><span>Màu 2</span><ColorDrop label="Màu 2" value={c2} auto="Trắng" autoColor="#FFFFFF" theme={p.theme} onChange={(c) => setC2(c ?? '#FFFFFF')} /></div></div>
           <b>Kiểu tô</b>
-          {GRAD_KINDS.map(([id, l]) => <label key={id} className="check"><input type="radio" name="fe-k" checked={k === id} onChange={() => { setK(id); setV(0); }} /> {l}</label>)}
+          {GRAD_KINDS.filter(([id]) => !p.kinds || p.kinds.includes(id)).map(([id, l]) => <label key={id} className="check"><input type="radio" name="fe-k" checked={k === id} onChange={() => { setK(id); setV(0); }} /> {l}</label>)}
         </div>
         <div className="fe-r">
           <b>Biến thể</b>

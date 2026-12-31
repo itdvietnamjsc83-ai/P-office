@@ -37,6 +37,11 @@ export interface MenuItem {
 /** menu đang mở theo thứ tự (menu con sau cùng) – Esc chỉ đóng menu trên cùng */
 const MENU_STACK: object[] = [];
 
+/* chạm giữ mở menu ngay dưới ngón tay: Chromium phát kèm chuột giả lên mục nằm dưới ngón, không được tính là rê chuột để tự bung menu con */
+let fingerOn = false, fingerAt = 0;
+if (typeof window !== 'undefined') for (const ev of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(ev, (e) => { fingerOn = e.touches.length > 0; fingerAt = Date.now(); }, { capture: true, passive: true });
+const touching = () => fingerOn || Date.now() - fingerAt < 800;
+
 /** Menu nổi đặt tại tọa độ màn hình; tự đóng khi bấm ra ngoài hoặc Esc */
 /** bấm lại đúng nút đã mở menu thì chỉ đóng (như Office), không mở lại ngay */
 let toggled: { el: HTMLElement; at: number } | null = null;
@@ -134,7 +139,7 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
         );
         if (it.sub) return (
           <button key={i} role="menuitem" aria-haspopup="menu" aria-expanded={subOpen?.i === i} className={'pm-item has-sub' + (subOpen?.i === i ? ' open' : '')} disabled={it.disabled}
-            onMouseEnter={(e) => openSub(i, e.currentTarget)} onClick={(e) => openSub(i, e.currentTarget, true)}>
+            onPointerEnter={(e) => { if (e.pointerType !== 'touch' && !touching()) openSub(i, e.currentTarget); }} onClick={(e) => openSub(i, e.currentTarget, true)}>
             <span className={'pm-check' + (it.icon ? ' has-ico' : '')}>{it.icon}</span>
             <span className="pm-label">{it.label}</span>
             <span className="pm-sub-ar"><ChevronRight size={13} /></span>
