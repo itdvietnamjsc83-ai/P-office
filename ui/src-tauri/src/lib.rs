@@ -96,6 +96,13 @@ fn make_window<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &
     // Windows: bật bộ nhận kéo thả của vỏ sẽ tắt kéo thả HTML5 trong trang (sắp xếp tab, trang chiếu) → để trang tự xử lý
     #[cfg(target_os = "windows")]
     let b = b.disable_drag_drop_handler();
+    // C24 (người dùng duyệt 1/1/2027): bản Mac một hàng – bỏ thanh tiêu đề riêng (tên tệp lặp), ba nút cửa sổ nằm ở đầu dải tab như Safari;
+    // dải tab chừa chỗ (html.mac-tl, styles.css) và là vùng kéo cửa sổ (data-tauri-drag-region, DocTabs.tsx)
+    #[cfg(target_os = "macos")]
+    let b = b
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 13.0));
     b.build()
 }
 

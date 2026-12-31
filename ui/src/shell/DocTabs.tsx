@@ -1,4 +1,7 @@
 import { raw, rawA } from '../i18n/raw';
+import { IS_MAC } from './shortcuts';
+/** C24: bản Mac không có thanh tiêu đề riêng → chỗ trống của dải tab là nơi kéo dời cửa sổ, bấm đúp để phóng to (Windows, Linux giữ thanh tiêu đề của hệ thống) */
+const dragZone = IS_MAC && isDesktop() ? { 'data-tauri-drag-region': '' } : {};
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Home, Plus, X, AppWindow, FileText, Table, Presentation, FolderOpen, CopyPlus, Maximize2, CircleHelp, BookOpen, Keyboard, Info } from 'lucide-react';
 import { showAbout } from './DevInfo';
@@ -106,7 +109,7 @@ export function DocTabs(p: {
     ] });
   };
   return (
-    <div className="doc-tabs" ref={bar} role="tablist" aria-label="Tệp đang mở">
+    <div className="doc-tabs" ref={bar} role="tablist" aria-label="Tệp đang mở" {...dragZone}>
       <button role="tab" className={'doc-tab home' + (p.active === 'center' ? ' on' : '')} onClick={() => p.setActive('center')} title="P.Office Center">
         <Home size={14} /><span className="dt-name">Trang chủ</span>
       </button>
@@ -127,8 +130,8 @@ export function DocTabs(p: {
         </button>
       ))}
       <button className={'doc-add' + (over !== null && !p.docs.length ? ' drag-over' : '')} title="Mở thêm tệp (tab mới)" onClick={addMenu}><Plus size={16} /></button>
-      <span className="spacer" />
-      <span className="doc-mode" title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
+      <span className="spacer" {...dragZone} />
+      <span className="doc-mode" {...dragZone} title="Đổi trong Tệp › Tùy chọn hoặc menu +">{mode === 'windows' ? 'Mỗi tệp một cửa sổ' : `${p.docs.length} tệp trong cửa sổ này`}</span>
       {/* lệnh riêng của thanh menu cũ (Cửa sổ, Xem › Toàn màn hình, Trợ giúp) – các lệnh trùng (Tệp, thu phóng) đã có ở thẻ Tệp, thanh trạng thái */}
       <span className="dt-tools">
         {!oneWindow() && <button title="Cửa sổ mới" aria-label="Cửa sổ mới" onClick={() => openAppWindow(location.pathname + '#center')}><CopyPlus size={15} /></button>}

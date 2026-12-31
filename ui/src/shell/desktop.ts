@@ -424,3 +424,13 @@ export async function pickAndroid(): Promise<string | null | undefined> {
   const u = await new Promise<string | null>((res) => { picking.set(id, res); b.pickFile!(id); });
   return u === '!' ? undefined : u;
 }
+
+/** C24 – bản Mac một hàng: cửa sổ không có thanh tiêu đề riêng, ba nút cửa sổ của macOS nằm ở đầu dải tab (lib.rs make_window).
+    Dải tab chừa chỗ cho ba nút theo điểm thật của màn hình (cỡ giao diện phóng cả trang nên chia lại); toàn màn hình thì macOS giấu ba nút → bỏ chỗ chừa. */
+export function setupMacTitle() {
+  const t = tauri(); if (!t || isMobileApp() || !/Mac/i.test(navigator.platform)) return;
+  const de = document.documentElement; de.classList.add('mac-tl');
+  const size = () => de.style.setProperty('--mac-tl', `${Math.round(80 / (uiScale() / 100))}px`);
+  const fs = () => { void t.window.getCurrentWindow().isFullscreen().then((f) => de.classList.toggle('mac-fs', f)).catch(() => undefined); };
+  size(); fs(); window.addEventListener('po-ui-scale', size); window.addEventListener('resize', fs);
+}

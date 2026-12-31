@@ -1,7 +1,7 @@
 {
   "name": "p-office-ui",
   "private": true,
-  "version": "1.0.38",
+  "version": "1.0.39",
   "type": "module",
   "imports": {
     "#i18n/*": "./src/i18n/*.ts"

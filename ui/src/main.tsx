@@ -2,7 +2,7 @@ import { fixRecentNames } from './shell/recent';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { AudienceShow } from './apps/slide/SlideShow';
-import { applyUiScale, runPrintWindow } from './shell/desktop';
+import { applyUiScale, runPrintWindow, setupMacTitle } from './shell/desktop';
 import { installMacHomeEnd } from './shell/mac-keys';
 import { installHairline } from './shell/hairline';
 import { installSelectOnFocus } from './shell/select-on-focus';
@@ -25,6 +25,6 @@ const go = () => {
 if (pr) void runPrintWindow(pr[1]);
 // cửa sổ khán giả của trình chiếu hai màn hình
 else if (sh) { document.title = t('P.Office – Trình chiếu'); createRoot(document.getElementById('root')!).render(<AudienceShow id={sh[1]} />); }
-else { void startLicense(); applySpellPref(); applyUiScale(); installHairline(); installMacHomeEnd(); installSelectOnFocus(); window.addEventListener('storage', (e) => { if (e.key === 'poffice.uiScale') applyUiScale(); }); createRoot(document.getElementById('root')!).render(<App />); }
+else { void startLicense(); applySpellPref(); applyUiScale(); setupMacTitle(); installHairline(); installMacHomeEnd(); installSelectOnFocus(); window.addEventListener('storage', (e) => { if (e.key === 'poffice.uiScale') applyUiScale(); }); createRoot(document.getElementById('root')!).render(<App />); }
 };
 if (savedLang() === 'en') void startLang().then(() => { go(); if (!pr && !sh) setMenuLang(true); }); else go();
