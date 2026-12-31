@@ -2616,7 +2616,8 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     const z = zoom / 100, t0 = fr.r ? 0 : el.scrollTop / z, l0 = fr.c ? 0 : el.scrollLeft / z, H = el.clientHeight / z - headPx.h, W = el.clientWidth / z - headPx.w;
     let r = act[0], c = act[1], y = topOf(r) - t0, x = leftOf(c) - l0;
     const out = y < -1 || x < -1 || y > H - 40 || x > W - 40, small = (n: number) => n < 8;
-    if (dir || out || (small(y) && small(x))) { r = rowAt(t0 + H / 2); c = colAt(l0 + W / 2); y = topOf(r) - t0; x = leftOf(c) - l0; }
+    if (dir || out || (small(y) && small(x))) { // vạch giữa cửa sổ: lấy biên ô gần giữa nhất (đang cuộn lệch nửa ô thì hai ngăn vẫn gần bằng nhau)
+      const my = t0 + H / 2, mx = l0 + W / 2; r = rowAt(my); c = colAt(mx); /* rowAt, colAt trả biên đầu tiên từ điểm đó trở đi */ if (r > 0 && topOf(r) - my > realRowH(r - 1) / 2) r--; if (c > 0 && leftOf(c) - mx > colW(c - 1) / 2) c--; y = topOf(r) - t0; x = leftOf(c) - l0; }
     if (small(y) || dir === 'lr') { y = 0; r = 0; } if (small(x) || dir === 'tb') { x = 0; c = 0; }
     paneAt.current.set(sheet.name, { t: t0 * z, l: l0 * z, b: y ? topOf(r) * z : t0 * z, r: x ? leftOf(c) * z : l0 * z });
     setActPane('br');
