@@ -1795,7 +1795,7 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
         { label: 'Bố cục', icon: I16(LayoutTemplate), sub: layoutMenu },
         { label: 'Đặt lại trang chiếu', icon: I16(RotateCcw), onClick: resetSlide },
         { sep: true },
-        { label: 'Lưới và đường căn', icon: I16(Grid3x3), sub: () => [{ label: 'Lưới', checked: grid, onClick: () => setGrid((v) => !v) }, { label: 'Đường căn', checked: guides, onClick: () => setGuides((v) => !v) }] },
+        { label: 'Lưới và đường căn', icon: I16(Grid3x3), sub: () => [{ label: 'Lưới', checked: grid, keepOpen: true, onClick: () => setGrid((v) => !v) }, { label: 'Đường căn', checked: guides, keepOpen: true, onClick: () => setGuides((v) => !v) }] },
         { label: 'Định dạng nền', icon: I16(PaintBucket), sub: bgMenu, subCols: 10 },
         { sep: true },
         { label: 'Trang mới', shortcut: 'Ctrl+M', onClick: () => newSlide() }, { label: 'Nhân bản trang chiếu', shortcut: 'Ctrl+D', onClick: dup }, { label: 'Xóa trang chiếu', onClick: del },

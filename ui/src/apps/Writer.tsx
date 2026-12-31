@@ -7065,9 +7065,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           stack(
             [sel({ id: 'markup', label: 'Hiển thị đánh dấu', options: ['Tất cả đánh dấu', 'Đánh dấu đơn giản', 'Không đánh dấu', 'Bản gốc'], value: { all: 'Tất cả đánh dấu', simple: 'Đánh dấu đơn giản', none: 'Không đánh dấu', orig: 'Bản gốc' }[markup], width: 150, onChange: (v) => changeMarkup({ 'Tất cả đánh dấu': 'all', 'Đánh dấu đơn giản': 'simple', 'Không đánh dấu': 'none', 'Bản gốc': 'orig' }[v] ?? 'all') })],
             [sm({ id: 'showm', label: 'Hiện đánh dấu', icon: Eye, menu: () => [
-              { label: 'Chèn và xóa', checked: showInsDel, onClick: () => setShowInsDel((v) => !v) },
-              { label: 'Định dạng', checked: showFmtMarks, onClick: () => setShowFmtMarks((v) => !v) },
-              { label: 'Nhận xét', checked: showCmtMarks, onClick: () => setShowCmtMarks((v) => !v) },
+              { label: 'Chèn và xóa', checked: showInsDel, keepOpen: true, onClick: () => setShowInsDel((v) => !v) },
+              { label: 'Định dạng', checked: showFmtMarks, keepOpen: true, onClick: () => setShowFmtMarks((v) => !v) },
+              { label: 'Nhận xét', checked: showCmtMarks, keepOpen: true, onClick: () => setShowCmtMarks((v) => !v) },
               { header: true, label: 'Người rà soát' },
               { label: 'Tất cả người rà soát', checked: !hiddenAuthors.length, onClick: () => setHiddenAuthors([]) },
               ...authors.map((a) => ({ label: a, icon: <span className={auClass(a)} style={{ display: 'grid' }}>{reviewerIcon('currentColor')}</span>, checked: !hiddenAuthors.includes(a), onClick: () => setHiddenAuthors((h) => (h.includes(a) ? h.filter((x) => x !== a) : [...h, a])) })),

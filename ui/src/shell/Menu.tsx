@@ -68,6 +68,8 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
   const hoverOn = (i: number, it: MenuItem) => { if (hovered.current?.i === i) return; hovered.current?.fn(false); hovered.current = it.hover ? { i, fn: it.hover } : null; it.hover?.(true); };
   const hoverOff = (i: number) => { if (hovered.current?.i === i) { hovered.current.fn(false); hovered.current = null; } };
   const pick = p.onPick ?? p.onClose;
+  /** mục bật/tắt giữ menu mở: dấu tích đổi ngay tại chỗ, kể cả khi danh sách mục được dựng một lần lúc mở (Ribbon) */
+  const [flip, setFlip] = useState<Record<number, boolean>>({});
   const openSub = (i: number, el: HTMLElement, now = false) => {
     clearTimeout(subTimer.current);
     const go = () => { const r = el.getBoundingClientRect(); setSubOpen({ i, x: r.right - 3, y: r.top - 5, altX: r.left + 3 }); };
@@ -132,7 +134,8 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
     >
       {p.items.map((it0, i) => {
         // mục không tự khai icon: tra biểu tượng mặc định theo nhãn (icon: null = không có biểu tượng)
-        const it = it0.icon === undefined && !it0.preview && !it0.swatch && !it0.desc && !it0.header && !it0.sep && !it0.bar ? { ...it0, icon: autoIcon(it0.label) } : it0;
+        const itA = it0.keepOpen && it0.checked !== undefined && flip[i] !== undefined ? { ...it0, checked: flip[i] } : it0;
+        const it = itA.icon === undefined && !it0.preview && !it0.swatch && !it0.desc && !it0.header && !it0.sep && !it0.bar ? { ...itA, icon: autoIcon(it0.label) } : itA;
         if (it.sep) return <div key={i} className="pm-sep" />;
         if (it.bar) return <div key={i} className="pm-bar" role="group">{it.bar.map((b) => <button key={b.label} type="button" title={b.label} aria-label={b.label} aria-pressed={!!b.on} className={b.on ? 'on' : ''} onClick={() => { if (b.close) pick(); b.onClick(); }}>{b.glyph}</button>)}</div>;
         if (it.header) return <div key={i} className="pm-head">{it.label}</div>;
@@ -159,10 +162,12 @@ export function PopupMenu(p: { x: number; y: number; items: MenuItem[]; cols?: n
             title={it.compact ? it.label : undefined}
             aria-label={it.compact ? it.label : undefined}
             aria-checked={it.checked !== undefined ? !!it.checked : undefined}
+            data-keep={it0.keepOpen ? '' : undefined}
             onContextMenu={(e) => { e.preventDefault(); if (it0.ctx) { hoverOff(i); setSubOpen(null); setCtxOpen({ items: it0.ctx(), x: e.clientX, y: e.clientY }); } }}
             onClick={() => {
               hoverOff(i);
               if (!it0.keepOpen) pick();
+              else if (it0.checked !== undefined) setFlip((f) => ({ ...f, [i]: !it.checked }));
               it.onClick?.();
             }}
           >

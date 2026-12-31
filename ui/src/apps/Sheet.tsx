@@ -5630,10 +5630,11 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   /** Giãn thêm hàng để in thoáng: cộng vào từng hàng */
   const stepRows = (pt: number) => setSheet((s) => { const l = pickAx().r; putRows(s, l, new Map(l.filter((r) => s.rowH?.[r] !== 0).map((r) => [r, (s.rowH?.[r] ?? Math.max(s.defRowH ?? RH, rowNeeds(s, [r], textAt).get(r) ?? 0)) + (pt * 4) / 3])), textAt); }, true, 'formatRows');
   /** ba công tắc của trang tính; bật Luôn hiện đủ nội dung thì nới ngay chỗ đang thiếu */
+  /** ba công tắc độc lập: bấm chỉ bật, tắt mục đó, bảng lệnh vẫn mở để bấm tiếp (chỉ đóng khi bấm ra ngoài); đọc trạng thái lúc bấm, không theo lúc mở menu */
   const dragSwitches = (): MenuItem[] => [
-    { label: 'Hàng tự co theo cột', icon: MI.rowFit, checked: autoFit, onClick: () => setSheet((s) => { if (autoFit) delete s.fitRows; else s.fitRows = true; }) },
-    { label: 'Cột tự co theo hàng', icon: MI.colFit, checked: fitCols, onClick: () => setSheet((s) => { if (fitCols) delete s.fitCols; else s.fitCols = true; }) },
-    { label: 'Luôn hiện đủ nội dung', icon: MI.autoFit, checked: fullShow, onClick: () => setSheet((s) => { if (fullShow) delete s.full; else { s.full = true; showAll(s, textAt); } }) },
+    { label: 'Hàng tự co theo cột', icon: MI.rowFit, checked: autoFit, keepOpen: true, onClick: () => setSheet((s) => { if (s.fitRows) delete s.fitRows; else s.fitRows = true; }) },
+    { label: 'Cột tự co theo hàng', icon: MI.colFit, checked: fitCols, keepOpen: true, onClick: () => setSheet((s) => { if (s.fitCols) delete s.fitCols; else s.fitCols = true; }) },
+    { label: 'Luôn hiện đủ nội dung', icon: MI.autoFit, checked: fullShow, keepOpen: true, onClick: () => setSheet((s) => { if (s.full) delete s.full; else { s.full = true; showAll(s, textAt); } }) },
   ];
   const setColWidth = (w: number) => setSheet((s) => putCols(s, span(c0, c1), w, textAt));
   const setRowHeight = (h: number) => setSheet((s) => putRows(s, span(r0, r1), h, textAt));
