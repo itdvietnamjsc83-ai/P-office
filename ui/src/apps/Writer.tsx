@@ -5813,6 +5813,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     return g;
   };
   const onObjs = (f: (els: HTMLElement[]) => void) => () => { if (!selObjs.length) return notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'); f(selObjs); objChanged(); };
+  useEffect(() => { if (hfEdit) setSelObjs((l) => (l.length ? [] : l)); }, [!!hfEdit]); // vào đầu trang, chân trang: bỏ chọn ảnh, hình của thân bài
   const objDlgOpen = () => (selObjs[0] ? setObjDlg(selObjs[0]) : notify('Chọn một ảnh, hình, biểu đồ hoặc sơ đồ.'));
   useEffect(() => {
     if (!selObjs.length) return;
