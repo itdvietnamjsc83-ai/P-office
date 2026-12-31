@@ -1,5 +1,5 @@
 /* Menu chuột phải của số và ký tự đầu dòng (duyệt 31/12/2026): mọi lệnh làm ngay tại chỗ, không phải lên Ribbon. */
-import { ArrowDownFromLine, ArrowUpFromLine, CaseSensitive, Hash, Image, ListOrdered, ListRestart, List, ListEnd, ListX, Layers, MoveHorizontal, Palette, Pencil, RemoveFormatting, Space, WrapText } from 'lucide-react';
+import { ArrowDownFromLine, ArrowUpFromLine, CaseSensitive, Hash, Image, Minus, Rows3, ListOrdered, ListRestart, List, ListEnd, ListX, Layers, MoveHorizontal, Palette, Pencil, RemoveFormatting, Space, WrapText } from 'lucide-react';
 import type { MenuItem } from '../../shell/Menu';
 import { colorItems } from '../../shell/colors';
 import { lucideMenuIcon as ic } from '../../shell/menu-icons';
@@ -62,7 +62,7 @@ export function markMenu(m: Mark, a: MarkApi): MenuItem[] {
       ...(a.setValue ? [{ label: 'Đặt số bắt đầu…', icon: ic(Hash), onClick: a.setValue }] : [])] : []),
     { sep: true },
     { label: 'Áp dụng cho', icon: ic(Layers), sub: [
-      { label: `Mọi mục cùng cấp (${a.count})`, checked: a.scope === 'all', onClick: () => a.setScope('all') }, { label: 'Chỉ mục này', checked: a.scope === 'one', onClick: () => a.setScope('one') },
+      { label: `Mọi mục cùng cấp (${a.count})`,  icon: ic(Rows3), checked: a.scope === 'all', onClick: () => a.setScope('all') }, { label: 'Chỉ mục này', icon: ic(Minus), checked: a.scope === 'one', onClick: () => a.setScope('one') },
     ] },
     { label: num ? 'Sau số là' : 'Sau ký tự là', icon: ic(MoveHorizontal), disabled: !a.canSuff, sub: () => { const s = a.suffNow ?? liSuff(m.el); return [
       { label: 'Khoảng tab', icon: ic(MoveHorizontal), checked: s === 'tab', onClick: () => a.suff('tab') }, { label: 'Dấu cách', icon: ic(Space), checked: s === 'space', onClick: () => a.suff('space') }, { label: 'Không có gì', icon: ic(RemoveFormatting), checked: s === 'nothing', onClick: () => a.suff('nothing') },

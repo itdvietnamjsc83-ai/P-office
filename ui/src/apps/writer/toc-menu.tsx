@@ -1,5 +1,5 @@
 /* Menu chuột phải của mục lục và danh mục hình, bảng (duyệt 31/12/2026): sửa chữ, đổi cấp, chèn, xóa dòng ngay trong mục lục; nội dung bên dưới giữ nguyên. */
-import { ArrowDownFromLine, ArrowDownToLine, ArrowUpFromLine, ArrowUpToLine, BetweenHorizontalStart, CornerDownRight, Ellipsis, EyeOff, FileDigit, Hash, Layers, ListChecks, Minus, MousePointerClick, Palette, Pencil, RefreshCw, RotateCcw, Settings2, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
+import { ArrowDownFromLine, ArrowDownToLine, ArrowUpFromLine, ArrowUpToLine, BetweenHorizontalStart, CornerDownRight, Ellipsis, EyeOff, FileDigit, FileText, TableOfContents, Hash, Layers, ListChecks, Minus, MousePointerClick, Palette, Pencil, RefreshCw, RotateCcw, Settings2, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
 import type { MenuItem } from '../../shell/Menu';
 import { colorItems } from '../../shell/colors';
 import { lucideMenuIcon as ic } from '../../shell/menu-icons';
@@ -34,7 +34,7 @@ export function tocMenu(a: TocApi): MenuItem[] {
       ...(a.cfg.pages ? [{ label: 'Sửa số trang…', icon: ic(FileDigit), onClick: a.page }] : []),
       { label: 'Xóa dòng này', icon: ic(X), onClick: a.del },
       ...(r.hasHead ? [{ label: 'Thay đổi áp dụng cho', icon: ic(Layers), sub: [
-        { label: a.tof ? 'Chỉ danh mục' : 'Chỉ mục lục', checked: !a.both, onClick: () => a.setBoth(false) }, { label: a.tof ? 'Cả chú thích bên dưới' : 'Cả đề mục bên dưới', checked: a.both, onClick: () => a.setBoth(true) },
+        { label: a.tof ? 'Chỉ danh mục' : 'Chỉ mục lục', icon: ic(TableOfContents), checked: !a.both, onClick: () => a.setBoth(false) }, { label: a.tof ? 'Cả chú thích bên dưới' : 'Cả đề mục bên dưới', icon: ic(FileText), checked: a.both, onClick: () => a.setBoth(true) },
       ] }] : []),
       { sep: true as const },
       { label: 'Trả dòng này về như nội dung', icon: ic(Undo2), disabled: !r.edited || r.added, onClick: a.reset },

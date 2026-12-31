@@ -12,11 +12,14 @@ export type TLineScope = 'seg' | 'line' | 'axis' | 'all';
 /** Đường kẻ ở gần (x, y), cách không quá slop điểm ảnh màn hình; không có thì null */
 export function lineAt(cell: Cell, x: number, y: number, slop: number): TLine | null {
   const t = cell.closest('table') as HTMLTableElement | null; if (!t) return null;
+  // hàng thấp, cột hẹp (thu nhỏ trang trên điện thoại): vùng bấm của đường không lấn quá một phần năm ô; slop ≥ 6 = bấm đúng tay nắm kéo của đường
+  const rs = Array.from(cell.getClientRects()), sh = (r: DOMRect) => (slop >= 6 ? slop : Math.min(slop, r.height / 5)), sv = (r: DOMRect) => (slop >= 6 ? slop : Math.min(slop, r.width / 5));
+  if (!rs.some((r) => Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom)) <= sh(r) || Math.min(Math.abs(x - r.left), Math.abs(x - r.right)) <= sv(r))) return null;
   const { pos } = gridOf(t), b = pos.get(cell); if (!b) return null;
   let best: { d: number; l: TLine } | null = null;
-  for (const r of Array.from(cell.getClientRects())) {
+  for (const r of rs) {
     if (x < r.left - slop || x > r.right + slop || y < r.top - slop || y > r.bottom + slop) continue;
-    const put = (d: number, axis: 'h' | 'v', at: number, seg: [number, number]) => { if (d <= slop && (!best || d < best.d)) best = { d, l: { t, axis, at, seg } }; };
+    const put = (d: number, axis: 'h' | 'v', at: number, seg: [number, number]) => { if (d <= (axis === 'h' ? sh(r) : sv(r)) && (!best || d < best.d)) best = { d, l: { t, axis, at, seg } }; };
     put(Math.abs(y - r.top), 'h', b.r0, [b.c0, b.c1]); put(Math.abs(y - r.bottom), 'h', b.r1 + 1, [b.c0, b.c1]);
     put(Math.abs(x - r.left), 'v', b.c0, [b.r0, b.r1]); put(Math.abs(x - r.right), 'v', b.c1 + 1, [b.r0, b.r1]);
   }

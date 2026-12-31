@@ -1,7 +1,7 @@
 /* Các bảng lệnh chuột phải theo đối tượng (duyệt 31/12/2026): đề mục, đoạn văn, chú thích, ảnh, ô bảng, đường kẻ bảng, đầu và chân trang. Chỉ dựng danh sách lệnh; Writer.tsx làm việc. */
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDownFromLine, ArrowDownToLine, ArrowUpFromLine, ArrowUpToLine, BookOpen, CalendarDays, Captions, Contrast, Crop, FileText, Files, Grid2x2, Grid2x2X, Hash, Heading, Image, Layers, Link2, List, ListOrdered, ListX,
-  Minus, MoveHorizontal, MoveVertical, Palette, PanelTop, Pencil, PenLine, Pilcrow, Plus, RefreshCw, Replace, Rows3, Square, SquareDashed, Table, TextSelect, Trash2, Type, X,
+  AlignCenter, AlignLeft, AlignRight, ArrowDownFromLine, ArrowDownToLine, ArrowUpFromLine, ArrowUpToLine, BookOpen, CalendarDays, Captions, Columns3, Contrast, Crop, FileText, Files, Grid2x2, Grid2x2X, Hash, Heading, Image, Layers, Link2, List, ListOrdered, ListX,
+  Minus, MoveHorizontal, MoveVertical, Palette, PanelTop, Pencil, PenLine, Pilcrow, Plus, RefreshCw, Replace, Rows3, SeparatorVertical, Square, SquareDashed, Table, TextSelect, Trash2, Type, X,
 } from 'lucide-react';
 import type { MenuItem } from '../../shell/Menu';
 import { colorItems } from '../../shell/colors';
@@ -47,7 +47,7 @@ export function captionMenu(a: { label: string; labels: string[]; fmt: string; a
   return [
     { header: true, label: `Chú thích ${w}` },
     { label: 'Đổi nhãn', icon: ic(Captions), sub: a.labels.map((l) => ({ label: l, icon: ic(Type), checked: l === a.label, onClick: () => a.setLabel(l) })) },
-    { label: 'Kiểu số', icon: ic(ListOrdered), sub: [...CAP_FMTS.map(([f, l]) => ({ label: l, icon: ic(Hash), checked: a.fmt === f, onClick: () => a.setFmt(f) })), { sep: true }, { label: 'Đánh số chú thích…', onClick: a.fmtDlg }] },
+    { label: 'Kiểu số', icon: ic(ListOrdered), sub: [...CAP_FMTS.map(([f, l]) => ({ label: l, icon: ic(Hash), checked: a.fmt === f, onClick: () => a.setFmt(f) })), { sep: true }, { label: 'Đánh số chú thích…', icon: ic(ListOrdered), onClick: a.fmtDlg }] },
     { label: 'Vị trí', icon: ic(MoveVertical), disabled: a.above === null, sub: [{ label: `Trên ${w}`, icon: ic(ArrowUpToLine), checked: a.above === true, onClick: () => a.place(true) }, { label: `Dưới ${w}`, icon: ic(ArrowDownToLine), checked: a.above === false, onClick: () => a.place(false) }] },
     { label: 'Cập nhật số', icon: ic(RefreshCw), shortcut: 'F9', onClick: a.update },
     { sep: true }, ...a.clip, { sep: true }, a.font, a.para, { sep: true }, { label: 'Xóa chú thích', icon: ic(Trash2), onClick: a.del },
@@ -64,7 +64,7 @@ export function tableLineMenu(a: { axis: 'h' | 'v'; now: Line | null; scope: TLi
     { header: true, label: a.axis === 'h' ? 'Đường kẻ ngang của bảng' : 'Đường kẻ dọc của bảng' },
     ...penItems({ s: a.now?.style, w: a.now?.width, c: a.now?.color }, a.set),
     { sep: true },
-    { label: 'Áp dụng cho', icon: ic(Layers), sub: ([['seg', 'Chỉ cạnh của ô này'], ['line', 'Cả đường này'], ['axis', a.axis === 'h' ? 'Mọi đường ngang' : 'Mọi đường dọc'], ['all', 'Mọi đường của bảng']] as [TLineScope, string][]).map(([s, l]) => ({ label: l, checked: a.scope === s, onClick: () => a.setScope(s) })) },
+    { label: 'Áp dụng cho', icon: ic(Layers), sub: ([['seg', 'Chỉ cạnh của ô này'], ['line', 'Cả đường này'], ['axis', a.axis === 'h' ? 'Mọi đường ngang' : 'Mọi đường dọc'], ['all', 'Mọi đường của bảng']] as [TLineScope, string][]).map(([s, l]) => ({ label: l, icon: ic(s === 'seg' ? Square : s === 'line' ? (a.axis === 'h' ? Minus : SeparatorVertical) : s === 'axis' ? (a.axis === 'h' ? Rows3 : Columns3) : Grid2x2), checked: a.scope === s, onClick: () => a.setScope(s) })) },
     { label: a.scope === 'seg' || a.scope === 'line' ? 'Bỏ đường này' : 'Bỏ các đường này', icon: ic(X), disabled: !a.now, onClick: a.drop },
     { sep: true }, { label: 'Viền và tô nền…', onClick: a.dialog },
   ];
@@ -113,7 +113,7 @@ export function hfPartMenu(a: HfMenuApi): MenuItem[] {
     { sep: true },
     { label: 'Số trang', icon: ic(Hash), sub: [
       { label: 'Kiểu số', icon: ic(ListOrdered), sub: a.fmts.map((f) => ({ label: f.label, icon: ic(Hash), checked: f.on, onClick: f.set })) }, { label: 'Bắt đầu từ…', icon: ic(Hash), onClick: a.start },
-      { label: 'Vị trí', icon: ic(MoveHorizontal), sub: [...(['Trái', 'Giữa', 'Phải'] as const).map((l, i) => ({ label: l, icon: ic([AlignLeft, AlignCenter, AlignRight][i]), onClick: () => a.place(i as 0 | 1 | 2) })), { label: 'Vị trí số trang…', onClick: a.place2 }] },
+      { label: 'Vị trí', icon: ic(MoveHorizontal), sub: [...(['Trái', 'Giữa', 'Phải'] as const).map((l, i) => ({ label: l, icon: ic([AlignLeft, AlignCenter, AlignRight][i]), onClick: () => a.place(i as 0 | 1 | 2) })), { label: 'Vị trí số trang…', icon: ic(MoveHorizontal), onClick: a.place2 }] },
       { label: 'Xóa số trang', icon: ic(Trash2), onClick: a.noPage },
     ] },
     { label: 'Chèn tại đây', icon: ic(Plus), sub: [
