@@ -1,4 +1,12 @@
 {"s":{
+"Nội dung đã tìm":"Recent searches",
+"Nội dung đã thay":"Recent replacements",
+"Nội dung đã tìm (Alt+↓)":"Recent searches (Alt+↓)",
+"Nội dung đã thay (Alt+↓)":"Recent replacements (Alt+↓)",
+"Xóa danh sách đã nhớ":"Clear remembered list",
+"Chưa tìm nội dung nào":"Nothing searched yet",
+"Chưa thay nội dung nào":"Nothing replaced yet",
+"→ (xóa)":"→ (delete)",
 "Cho nhìn xuyên qua màu tô của hình đang chọn":"See through the fill of the selected shape",
 "Chữ trong hình":"Text in Shape",
 "Thêm, sửa, tô màu, căn hoặc xóa chữ trong hình đang chọn":"Add, edit, color, align or remove the text in the selected shape",

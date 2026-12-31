@@ -3225,3 +3225,9 @@ html[data-zen] .writer-split .writer-scroll { padding-top: 18px; } html[data-zen
 .sc-vals label { display: grid; grid-template-columns: 1fr 150px; gap: 10px; align-items: center; }
 .sc-vals span { overflow-wrap: anywhere; }
 .shp-grad { display: inline-block; width: 18px; height: 18px; border: 1px solid #94a3b8; border-radius: 3px; }
+
+/* ô Tìm, Thay bằng có nút ▾ mở danh sách đã nhớ */
+.fr-hist { position: relative; display: flex; min-width: 0; }
+.fr-hist > input { flex: 1; min-width: 0; width: 100%; padding-right: 30px; }
+.fr-hist-b { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 28px; display: grid; place-items: center; border: 0; background: none; color: #000; border-radius: 0 4px 4px 0; cursor: pointer; }
+.fr-hist-b:hover { background: var(--hover, #eef2f7); }

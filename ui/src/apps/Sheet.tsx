@@ -2440,7 +2440,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     if (hits.length > ok.length) notify(`Bỏ qua ${hits.length - ok.length} ô đã khóa trên trang tính được bảo vệ.`);
     return ok.length;
   };
-  const openFind = (t: 'find' | 'replace') => { findCame.quiet = false; findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; shareFind({ open: true, tab: t }); setFindDlg(t); };
+  const openFind = (t: 'find' | 'replace') => { findCame.quiet = false; findScopeRef.current = r1 > r0 || c1 > c0 ? selRect : null; setFindOpts((o) => ({ ...o, what: findShare.text })); setReplText(findShare.rep); shareFind({ open: true, tab: t }); setFindDlg(t); };
   // W54: hộp Tìm và Thay thế dùng chung giữa các tab tệp (chuyển sang sổ này thì hộp mở lại với cùng chữ tìm/thay)
   const isActiveDoc = useContext(ActiveDocCtx), sbsAll = useSbs();
   useDocActivation((act) => {

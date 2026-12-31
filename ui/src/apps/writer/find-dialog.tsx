@@ -2,7 +2,8 @@
    Tô sáng khi đọc, Đặc biệt ▾, không chặn (vẫn sửa được văn bản phía sau, kéo tiêu đề để dời). */
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, notify } from '../../shell/ui';
-import { findCame, findShare, shareFind } from '../../shell/find-share';
+import { findCame, findShare, onForget, rememberFind, shareFind } from '../../shell/find-share';
+import { FindField } from '../../shell/find-history';
 import { PopupMenu, type MenuItem } from '../../shell/Menu';
 import { GOTO_KINDS, LINE_MARK, PARA_MARK, buildIndex, findAll, hitRange, indexOf, replacement, type FindOpts, type GotoKind, type Hit, type TextIndex } from './find';
 import { markRanges, reveal } from './mirror';
@@ -11,6 +12,7 @@ export type FindTab = 'find' | 'replace' | 'goto';
 export type FindDir = 'all' | 'down' | 'up';
 /** Lần tìm gần nhất – dùng cho Shift+F4 (lặp lại Tìm) và ngăn Dẫn hướng */
 export const lastFind: { opts: FindOpts; dir: FindDir } = { opts: { text: '', matchCase: false, wholeWord: false, wildcards: false }, dir: 'all' };
+onForget.add(() => { lastFind.opts = { text: '', matchCase: false, wholeWord: false, wildcards: false }; lastFind.dir = 'all'; });
 
 export const clearMarks = () => { markRanges('find-all', []); markRanges('find-cur', []); };
 
@@ -105,9 +107,9 @@ export function FindReplaceDialog(p: {
 }) {
   const [tab, setTab] = useState<FindTab>(p.tab);
   useEffect(() => setTab(p.tab), [p.tab]);
-  const init = p.shared ? findShare.text : (() => { const t = window.getSelection()?.toString() ?? ''; return t && t.length < 256 && !/[\r\n]/.test(t) ? t : lastFind.opts.text; })();
+  const init = p.shared ? findShare.text : (() => { const t = window.getSelection()?.toString() ?? ''; return t && t.length < 256 && !/[\r\n]/.test(t) ? t : findShare.text || lastFind.opts.text; })();
   const [text, setText] = useState(init);
-  const [rep, setRep] = useState(p.shared ? findShare.rep : '');
+  const [rep, setRep] = useState(findShare.rep); // đóng hộp, mở lại hay sang tệp khác vẫn còn chữ thay
   useEffect(() => { shareFind({ text, rep, tab }); }, [text, rep, tab]);
   const kept = p.shared ? (findShare.opts as { o: Omit<FindOpts, 'text'>; dir: FindDir; more: boolean } | undefined) : undefined;
   const [more, setMore] = useState(kept?.more ?? false);
@@ -138,6 +140,7 @@ export function FindReplaceDialog(p: {
   const pick = (r: Range | null) => { curHit.current = r; if (r) p.onPick(r.cloneRange()); };
   /** Đóng: chữ tìm thấy được chọn trong tài liệu như Word */
   const close = () => {
+    if (tab === 'replace' && rep) rememberFind(text, rep); else rememberFind(text);
     const r = curHit.current;
     if (r && r.startContainer.isConnected) {
       const root = p.roots().find((x) => x.contains(r.startContainer));
@@ -147,7 +150,7 @@ export function FindReplaceDialog(p: {
     p.onClose();
   };
   const opts = (): FindOpts => ({ text, ...o });
-  const remember = () => { lastFind.opts = opts(); lastFind.dir = dir; };
+  const remember = (rp?: string) => { lastFind.opts = opts(); lastFind.dir = dir; rememberFind(text, rp); };
   const keepFocus = () => (lastFocus.current === 'r' ? repRef : findRef).current?.focus({ preventScroll: true });
 
   const findNext = (): boolean => {
@@ -166,7 +169,7 @@ export function FindReplaceDialog(p: {
     return true;
   };
   const replaceOne = () => {
-    remember();
+    remember(rep);
     const roots = p.roots();
     const idx = buildIndex(roots);
     const hits = findAll(idx, opts());
@@ -185,7 +188,7 @@ export function FindReplaceDialog(p: {
     findNext();
   };
   const replaceAll = () => {
-    remember();
+    remember(rep);
     if (!text) { setMsg('Nhập nội dung cần tìm.'); return; }
     const roots = p.roots();
     const idx = buildIndex(roots);
@@ -226,6 +229,7 @@ export function FindReplaceDialog(p: {
     markRanges('find-all', hits.map((h) => hitRange(idx, h)).filter((r): r is Range => !!r));
     setMsg(hits.length ? `Đã tô sáng ${hits.length} kết quả.` : `Không tìm thấy “${text}”.`);
   };
+  const pickHist = (f?: string, r?: string) => { if (f !== undefined) setText(f); if (r !== undefined) setRep(r); setMsg(''); };
   const doGoto = (d: 0 | 1 | -1) => { const e = p.goto(gk, gv, d); setMsg(e ?? ''); };
   const insertCode = (code: string) => {
     const tgt = lastFocus.current === 'r' && tab === 'replace' ? 'r' : 'f';
@@ -269,9 +273,9 @@ export function FindReplaceDialog(p: {
       </div>
       {tab !== 'goto' ? (
         <div className="fr-body">
-          <label className="field">Tìm<input ref={findRef} value={text} autoFocus={!(p.shared && findCame.quiet)} onFocus={() => (lastFocus.current = 'f')} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} /></label>
+          <label className="field">Tìm<FindField kind="find" pair={tab === 'replace'} onPick={pickHist}><input ref={findRef} value={text} autoFocus={!(p.shared && findCame.quiet)} onFocus={() => (lastFocus.current = 'f')} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} /></FindField></label>
           {optLine && <div className="muted small">Tùy chọn: {optLine}</div>}
-          {tab === 'replace' && <label className="field">Thay bằng<input ref={repRef} value={rep} onFocus={() => (lastFocus.current = 'r')} onChange={(e) => setRep(e.target.value)} onKeyDown={onKey} /></label>}
+          {tab === 'replace' && <label className="field">Thay bằng<FindField kind="replace" onPick={pickHist}><input ref={repRef} value={rep} onFocus={() => (lastFocus.current = 'r')} onChange={(e) => setRep(e.target.value)} onKeyDown={onKey} /></FindField></label>}
           {more && (
             <fieldset className="fr-more">
               <legend>Tùy chọn tìm</legend>

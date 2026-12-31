@@ -5,7 +5,8 @@
 import { raw } from '../../i18n/raw';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../shell/ui';
-import { findCame } from '../../shell/find-share';
+import { findCame, rememberFind } from '../../shell/find-share';
+import { FindField } from '../../shell/find-history';
 import { useMenu } from '../../shell/Menu';
 import type { Style } from './model';
 import type { FindOpts, GsKind, GsOpts, GsTypes, Hit } from './find';
@@ -56,17 +57,19 @@ export function FindReplaceDialog(p: {
   useEffect(() => { if (came.current) { came.current = false; return; } what.current?.focus(); what.current?.select(); }, [tab]);
   const o = p.opts;
   const set = (x: Partial<FindOpts>) => { p.onOpts({ ...o, ...x }); setRows(null); setMsg(''); };
-  const all = () => { const r = p.onAll(); setRows(r); setCur(-1); setMsg(r.length ? `${r.length} ô được tìm thấy` : ''); };
-  const next = (back: boolean) => { if (!p.onNext(back)) setMsg('Không tìm thấy nội dung bạn đang tìm.'); else setMsg(''); };
+  const pickHist = (f?: string, r?: string) => { if (f !== undefined) set({ what: f }); if (r !== undefined) p.onRepl(r); };
+  const all = () => { rememberFind(o.what); const r = p.onAll(); setRows(r); setCur(-1); setMsg(r.length ? `${r.length} ô được tìm thấy` : ''); };
+  const next = (back: boolean) => { rememberFind(o.what); if (!p.onNext(back)) setMsg('Không tìm thấy nội dung bạn đang tìm.'); else setMsg(''); };
   const replace = tab === 'replace';
+  const close = () => { if (replace && p.repl) rememberFind(o.what, p.repl); else rememberFind(o.what); p.onClose(); };
   return (
-    <Dialog modeless title="Tìm và Thay thế" onClose={p.onClose} width={more ? 600 : 520}
+    <Dialog modeless title="Tìm và Thay thế" onClose={close} width={more ? 600 : 520}
       footer={<>
-        {replace && <button className="btn" onClick={() => { const n = p.onReplaceAll(); setRows(null); setMsg(n ? `Đã xong. Đã thay ${n} ô.` : 'Không tìm thấy gì để thay.'); }}>Thay tất cả</button>}
-        {replace && <button className="btn" onClick={() => { p.onReplace(); setRows(null); }}>Thay thế</button>}
+        {replace && <button className="btn" onClick={() => { rememberFind(o.what, p.repl); const n = p.onReplaceAll(); setRows(null); setMsg(n ? `Đã xong. Đã thay ${n} ô.` : 'Không tìm thấy gì để thay.'); }}>Thay tất cả</button>}
+        {replace && <button className="btn" onClick={() => { rememberFind(o.what, p.repl); p.onReplace(); setRows(null); }}>Thay thế</button>}
         <button className="btn" onClick={all}>Tìm tất cả</button>
         <button className="btn primary" title="Shift+bấm: tìm ngược lên" onClick={(e) => next(e.shiftKey)}>Tìm tiếp</button>
-        <button className="btn" onClick={p.onClose}>Đóng</button>
+        <button className="btn" onClick={close}>Đóng</button>
       </>}>
       <div className="seg fr-tabs">
         <button className={tab === 'find' ? 'on' : ''} onClick={() => setTab('find')}>Tìm</button>
@@ -74,11 +77,11 @@ export function FindReplaceDialog(p: {
       </div>
       <div className="fr-grid">
         <label htmlFor="fr-what">Tìm gì:</label>
-        <input id="fr-what" ref={what} aria-label="Tìm gì" value={o.what} onChange={(e) => set({ what: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); next(e.shiftKey); } }} />
+        <FindField kind="find" pair={replace} onPick={pickHist}><input id="fr-what" ref={what} aria-label="Tìm gì" value={o.what} onChange={(e) => set({ what: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); next(e.shiftKey); } }} /></FindField>
         {more ? <div className="fr-fmt"><FmtPick fmt={o.fmt} label="Định dạng tìm" onSet={(f) => set({ fmt: f })} renderFormat={p.renderFormat} fromCell={p.fromCell} /></div> : <span />}
         {replace && <>
           <label htmlFor="fr-repl">Thay bằng:</label>
-          <input id="fr-repl" aria-label="Thay bằng" value={p.repl} onChange={(e) => p.onRepl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); p.onReplace(); } }} />
+          <FindField kind="replace" onPick={pickHist}><input id="fr-repl" aria-label="Thay bằng" value={p.repl} onChange={(e) => p.onRepl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rememberFind(o.what, p.repl); p.onReplace(); } }} /></FindField>
           {more ? <div className="fr-fmt"><FmtPick fmt={p.replFmt} label="Định dạng thay" onSet={p.onReplFmt} renderFormat={p.renderFormat} fromCell={p.fromCell} /></div> : <span />}
         </>}
       </div>

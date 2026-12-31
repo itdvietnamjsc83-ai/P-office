@@ -32,7 +32,8 @@ import { colorItems, FontColorIcon } from '../shell/colors';
 import { useActiveRef } from '../shell/docs';
 import { sbsRibbon, splitCmd, useSbs, useSelfSplit } from '../shell/side-by-side';
 import { lockedNow, useViewOnly, viewItems } from '../shell/license';
-import { findShare, shareFind, useDocActivation } from '../shell/find-share';
+import { findShare, rememberFind, shareFind, useDocActivation } from '../shell/find-share';
+import { FindField } from '../shell/find-history';
 import { Dialog, SymbolDialog, notify, soon } from '../shell/ui';
 import { SpellDialog } from '../shell/SpellDialog';
 import type { AppProps } from './Writer';
@@ -2307,8 +2308,8 @@ function NewComment({ onAdd, autoFocus, placeholder }: { onAdd: (t: string) => v
 
 type FindItem = { i: number; target: string; label: string; text: string };
 function FindDialog(p: { items: () => FindItem[]; onGo: (i: number, target: string) => void; onReplace: (i: number, target: string, fn: (t: string) => string) => void; onClose: () => void }) {
-  const [q, setQ] = useState(findShare.open ? findShare.text : '');
-  const [rep, setRep] = useState(findShare.open ? findShare.rep : '');
+  const [q, setQ] = useState(findShare.text);
+  const [rep, setRep] = useState(findShare.rep);
   useEffect(() => { shareFind({ open: true, text: q, rep }); }, [q, rep]);
   const [mc, setMc] = useState(false);
   const [pos, setPos] = useState(-1);
@@ -2316,13 +2317,15 @@ function FindDialog(p: { items: () => FindItem[]; onGo: (i: number, target: stri
   const hits = () => { if (!q) return []; const f = mc ? q : q.toLowerCase(); return p.items().filter((it) => (mc ? it.text : it.text.toLowerCase()).includes(f)); };
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rx = () => new RegExp(esc(q), mc ? 'g' : 'gi');
-  const next = () => { const h = hits(); if (!h.length) return setMsg('Không tìm thấy “' + q + '”.'); const n = (pos + 1) % h.length; setPos(n); p.onGo(h[n].i, h[n].target); setMsg(`${n + 1}/${h.length}: trang ${h[n].i + 1} · ${h[n].label}`); };
-  const replaceOne = () => { const h = hits(); if (!h.length) return setMsg('Không tìm thấy.'); const n = pos >= 0 && pos < h.length ? pos : 0; const it = h[n]; let done = false; p.onReplace(it.i, it.target, (t) => t.replace(rx(), (m) => { if (done) return m; done = true; return rep; })); setMsg(`Đã thay 1 chỗ ở trang ${it.i + 1} · ${it.label}`); setPos(n - 1); };
-  const replaceAll = () => { const h = hits(); let n = 0; h.forEach((it) => p.onReplace(it.i, it.target, (t) => t.replace(rx(), () => { n++; return rep; }))); setMsg(`Đã thay ${n} chỗ trong ${h.length} đối tượng.`); setPos(-1); };
+  const next = () => { rememberFind(q); const h = hits(); if (!h.length) return setMsg('Không tìm thấy “' + q + '”.'); const n = (pos + 1) % h.length; setPos(n); p.onGo(h[n].i, h[n].target); setMsg(`${n + 1}/${h.length}: trang ${h[n].i + 1} · ${h[n].label}`); };
+  const replaceOne = () => { rememberFind(q, rep); const h = hits(); if (!h.length) return setMsg('Không tìm thấy.'); const n = pos >= 0 && pos < h.length ? pos : 0; const it = h[n]; let done = false; p.onReplace(it.i, it.target, (t) => t.replace(rx(), (m) => { if (done) return m; done = true; return rep; })); setMsg(`Đã thay 1 chỗ ở trang ${it.i + 1} · ${it.label}`); setPos(n - 1); };
+  const pickHist = (f?: string, r?: string) => { if (f !== undefined) { setQ(f); setPos(-1); } if (r !== undefined) setRep(r); };
+  const close = () => { if (rep) rememberFind(q, rep); else rememberFind(q); p.onClose(); };
+  const replaceAll = () => { rememberFind(q, rep); const h = hits(); let n = 0; h.forEach((it) => p.onReplace(it.i, it.target, (t) => t.replace(rx(), () => { n++; return rep; }))); setMsg(`Đã thay ${n} chỗ trong ${h.length} đối tượng.`); setPos(-1); };
   return (
-    <Dialog title="Tìm và thay thế" width={460} onClose={p.onClose} footer={<><button className="btn" onClick={p.onClose}>Đóng</button><button className="btn" onClick={replaceOne} disabled={!q}>Thay thế</button><button className="btn" onClick={replaceAll} disabled={!q}>Thay tất cả</button><button className="btn primary" onClick={next} disabled={!q}>Tìm tiếp</button></>}>
-      <label className="field">Tìm gì<input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setPos(-1); }} onKeyDown={(e) => e.key === 'Enter' && next()} /></label>
-      <label className="field">Thay bằng<input value={rep} onChange={(e) => setRep(e.target.value)} /></label>
+    <Dialog title="Tìm và thay thế" width={460} onClose={close} footer={<><button className="btn" onClick={close}>Đóng</button><button className="btn" onClick={replaceOne} disabled={!q}>Thay thế</button><button className="btn" onClick={replaceAll} disabled={!q}>Thay tất cả</button><button className="btn primary" onClick={next} disabled={!q}>Tìm tiếp</button></>}>
+      <label className="field">Tìm gì<FindField kind="find" pair onPick={pickHist}><input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setPos(-1); }} onKeyDown={(e) => e.key === 'Enter' && next()} /></FindField></label>
+      <label className="field">Thay bằng<FindField kind="replace" onPick={pickHist}><input value={rep} onChange={(e) => setRep(e.target.value)} /></FindField></label>
       <label className="field inline"><input type="checkbox" checked={mc} onChange={(e) => setMc(e.target.checked)} />Phân biệt chữ hoa/thường</label>
       <div className="muted">{msg || 'Tìm trong tiêu đề, nội dung, hộp văn bản, ô bảng và ghi chú của mọi trang chiếu.'}</div>
     </Dialog>
