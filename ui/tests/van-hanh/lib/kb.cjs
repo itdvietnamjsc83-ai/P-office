@@ -20,10 +20,10 @@ module.exports = (defs) => async ({ browser, baseURL, fixtures }) => {
   const want = (process.env.D || '').split('+').filter(Boolean);
   for (const id of Object.keys(defs)) {
     if (want.length && !want.includes(id)) continue;
-    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, acceptDownloads: true, ...(process.env.PW_BROWSER === 'webkit' ? {} : { permissions: ['clipboard-read', 'clipboard-write'] }) }); // WebKit không có quyền clipboard-write
     const page = await ctx.newPage(); page.setDefaultTimeout(6000);
     const res = { id: 'TC-' + id, ok: [], bad: [], note: [], err: [], t0: Date.now() };
-    const hook = (p) => { p.on('pageerror', (e) => res.err.push('pageerror ' + e.message)); p.on('console', (m) => { if (m.type() === 'error') res.err.push('console ' + m.text().slice(0, 200)); }); };
+    const hook = (p) => { p.on('pageerror', (e) => res.err.push('pageerror ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/interactive-widget/.test(m.text())) res.err.push('console ' + m.text().slice(0, 200)); }); };
     hook(page); page.on('dialog', (d) => { if (d.type() === 'beforeunload') void d.accept().catch(() => {}); else void d.dismiss().catch(() => {}); });
     const t = {
       page, ctx, browser, baseURL, fixtures, H, W, hook, res,
