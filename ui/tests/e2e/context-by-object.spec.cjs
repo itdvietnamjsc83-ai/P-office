@@ -25,7 +25,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.goto('about:blank'); await page.goto(baseURL + '#slide'); await page.waitForSelector('.slide-stage .slide');
   await page.click('.tabs button:text-is("Chèn")'); await page.click('.ribbon button:has-text("Hình khối")'); await page.click('.pm-item[title="Hình chữ nhật"]'); await page.waitForTimeout(200);
   const SLD = /^(Bố cục|Đặt lại trang chiếu|Trang mới|Nhân bản trang|Xóa trang|Định dạng nền|Lưới)/, sh = page.locator('.slide-stage .slide > .sl-shape').last();
-  chk('hình Slide', await items(sh), ['Sửa văn bản', 'Tô màu hình', 'Độ trong suốt', 'Đường viền hình', 'Xoay', 'Xóa hình'], SLD);
+  chk('hình Slide', await items(sh), ['Tô màu hình', 'Độ trong suốt', 'Đường viền hình', 'Xoay, lật', 'Xóa hình'], SLD);
   await sh.click({ button: 'right' }); await page.click('.pop-menu .pm-item:has-text("Độ trong suốt")'); await page.locator('.pop-menu').last().locator('.pm-item:has-text("50 %")').click(); await page.waitForTimeout(200);
   expect.ok(/rgba\([^)]*0?\.5\)/.test(await sh.innerHTML()), 'hình Slide trong suốt 50 %');
   if (process.env.SHOT) { await sh.click({ button: 'right' }); await page.screenshot({ path: process.env.SHOT + '-slide.png' }); await page.keyboard.press('Escape'); }

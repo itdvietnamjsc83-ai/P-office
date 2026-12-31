@@ -19,7 +19,7 @@ export interface ShapeHost {
   line: boolean; group: boolean;
   fill?: Fill; ln: Line | null; shadow?: string; prst?: string;
   text: { has: boolean; va?: 't' | 'ctr' | 'b'; ha?: string; color?: string };
-  many: boolean; theme?: string[];
+  many: boolean; /** đang chọn cả nhóm hình */ grp?: boolean; theme?: string[];
   setFill(f: (cur: Fill | undefined) => Fill): void; setLine(p: Partial<Line> | null): void; setShadow(s: string | undefined): void; setPrst(it: LibShape): void;
   editText(): void; dropText(): void; textColor(c: string): void; textV(v: 't' | 'ctr' | 'b'): void; textH(a: 'left' | 'center' | 'right' | 'justify'): void;
   insert(it: LibShape): void; textBox(): void;
@@ -140,28 +140,33 @@ export function shapeCtx(h: ShapeHost, extra: MenuItem[] = []): MenuItem[] {
     ...(h.place ? [{ label: 'Bám theo ô', icon: I(Anchor), sub: placeM(h) }] : []),
     ...extra,
     { label: 'Kích thước…', icon: I(Scaling), onClick: h.sizeDlg },
-    { label: h.group ? 'Xóa nhóm hình' : 'Xóa hình', icon: I(Trash2), shortcut: 'Delete', onClick: h.del },
+    { label: h.grp && h.name === 'Nhóm hình' ? 'Xóa nhóm hình' : 'Xóa hình', icon: I(Trash2), shortcut: 'Delete', onClick: h.del },
   ];
 }
 
 /* ---------- dựng ShapeHost từ mô hình Shape (Sheet, Slide) ---------- */
-type Computed = 'name' | 'line' | 'group' | 'fill' | 'ln' | 'shadow' | 'prst' | 'text' | 'many' | 'setFill' | 'setLine' | 'setShadow' | 'setPrst';
-/** list: hình đang chọn (hình đầu đại diện); upd: vá từng hình; richOf: chữ đang hiện của hình */
+type Computed = 'name' | 'grp' | 'line' | 'group' | 'fill' | 'ln' | 'shadow' | 'prst' | 'text' | 'many' | 'setFill' | 'setLine' | 'setShadow' | 'setPrst';
+/** list: hình đang chọn (hình đầu đại diện); upd: vá từng hình; richOf: chữ đang hiện của hình. Nhóm hình: tô, viền, bóng áp cho mọi hình trong nhóm. */
 export function hostOf(list: Shape[], upd: (fn: (sh: Shape) => Partial<Shape> | null) => void, richOf: (sh: Shape) => Rich | undefined, x: Omit<ShapeHost, Computed>): ShapeHost {
-  const isLn = (s: Shape) => s.kind === 'line', bodyOf = (s: Shape) => !s.kids && s.kind !== 'line' && s.kind !== 'image';
-  const a = list.find(bodyOf) ?? list[0], r = bodyOf(a) && a.text ? richOf(a) : undefined, run = r?.paras.flatMap((p) => p.runs)[0], al = r?.paras[0]?.algn;
+  const isLn = (s: Shape) => s.kind === 'line', bodyOf = (s: Shape) => !s.kids && !['line', 'image', 'table', 'chart', 'keep'].includes(s.kind) && !s.media;
+  const flat = (l: Shape[]): Shape[] => l.flatMap((s) => (s.kids ? flat(s.kids) : bodyOf(s) || isLn(s) ? [s] : [])), all = flat(list), grp = list.some((s) => s.kids);
+  type Fn = (s: Shape) => Partial<Shape> | null;
+  const deep = (fn: Fn): Fn => (s) => (s.kids ? { kids: s.kids.map((k) => { const p = deep(fn)(k); return p ? { ...k, ...p } : k; }) } : fn(s));
+  const put = (fn: Fn) => upd(deep(fn));
+  const a = all.find(bodyOf) ?? all[0] ?? list[0], tx = list.find((s) => bodyOf(s) && s.text), r = tx && richOf(tx), run = r?.paras.flatMap((p) => p.runs)[0], al = r?.paras[0]?.algn;
   return {
-    ...x, many: list.length > 1, line: list.every(isLn), group: !list.some((s) => bodyOf(s) || isLn(s)), name: shapeName(a), prst: a.path ? undefined : a.prst, fill: fillNow(a), ln: lineNow(a), shadow: a.shadow,
-    text: { has: list.some((s) => bodyOf(s) && !!s.text), va: r?.anchor, ha: al === 'ctr' ? 'center' : al === 'r' ? 'right' : al === 'just' ? 'justify' : r ? 'left' : undefined, color: run?.color },
-    setFill: (f) => upd((s) => (bodyOf(s) ? patchFill(f(fillNow(s))) : null)),
-    setLine: (p) => upd((s) => (s.kids ? null : p === null ? patchLine(null) : 'head' in p || 'tail' in p ? (isLn(s) ? patchLine(lineWith(lineNow(s), p)) : null) : patchLine(lineWith(lineNow(s), p)))),
-    setShadow: (v) => upd((s) => (s.kids ? null : { shadow: v })),
-    setPrst: (it) => upd((s) => (bodyOf(s) ? { ...patchPrst(it), ...(s.kind === 'text' ? { fillX: fillNow(s) } : {}) } : null)),
+    ...x, grp, many: list.length > 1 || grp, line: all.length > 0 && all.every(isLn) && !grp, group: !all.length, name: list.length === 1 ? shapeName(list[0]) : 'Các hình đang chọn', prst: a.path ? undefined : a.prst, fill: fillNow(a), ln: lineNow(a), shadow: a.shadow,
+    text: { has: !!tx, va: r?.anchor, ha: al === 'ctr' ? 'center' : al === 'r' ? 'right' : al === 'just' ? 'justify' : r ? 'left' : undefined, color: run?.color },
+    setFill: (f) => put((s) => (bodyOf(s) ? patchFill(f(fillNow(s))) : null)),
+    setLine: (p) => put((s) => (!bodyOf(s) && !isLn(s) ? null : p === null ? patchLine(null) : 'head' in p || 'tail' in p ? (isLn(s) ? patchLine(lineWith(lineNow(s), p)) : null) : patchLine(lineWith(lineNow(s), p)))),
+    setShadow: (v) => put((s) => (bodyOf(s) || isLn(s) ? { shadow: v } : null)),
+    setPrst: (it) => put((s) => (bodyOf(s) ? { ...patchPrst(it), ...(s.kind === 'text' ? { fillX: fillNow(s) } : {}) } : null)),
   };
 }
+const KIND_NAMES: Partial<Record<Shape['kind'], string>> = { ellipse: 'Hình elip', arrow: 'Mũi tên', star: 'Ngôi sao', triangle: 'Tam giác', table: 'Bảng', chart: 'Biểu đồ' };
 const LIB_NAMES = new Map(SHAPE_LIB.flatMap((g) => g.items.map((i): [string, string] => [i.prst, i.name])));
 /** tên loại hình cho đầu bảng lệnh */
-export const shapeName = (s: Shape): string => (s.kids ? 'Nhóm hình' : s.kind === 'image' ? 'Ảnh' : s.kind === 'line' ? (s.prst && s.prst !== 'line' && !s.prst.startsWith('straight') ? 'Đường nối' : 'Đường kẻ') : s.kind === 'text' ? 'Hộp văn bản' : (!s.path && LIB_NAMES.get(s.prst ?? 'rect')) || 'Hình vẽ');
+export const shapeName = (s: Shape): string => (s.kids ? 'Nhóm hình' : s.kind === 'image' ? 'Ảnh' : s.kind === 'line' ? (s.prst && s.prst !== 'line' && !s.prst.startsWith('straight') ? 'Đường nối' : 'Đường kẻ') : s.kind === 'text' ? 'Hộp văn bản' : (!s.path && (LIB_NAMES.get(s.prst ?? '') ?? KIND_NAMES[s.kind] ?? (s.prst ? '' : LIB_NAMES.get('rect')))) || 'Hình vẽ');
 
 /** hộp nhập một số */
 export async function askNumber(title: string, unit: string, val: number, max: number, ok: (v: number) => void) {

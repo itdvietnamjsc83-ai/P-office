@@ -35,7 +35,6 @@ import { ChevronLeft, ChevronRight, Focus, MessageSquareReply, MessageSquareShar
 import { CHART_TYPES, ChartDialog, type ChartSpec, DEFAULT_CHART } from './writer/chart';
 import type { ChartRefs } from './ooxml/chart-xml';
 import { geomOf, liveChartSpec, shapeOfPic } from './sheet/drawing';
-import { escHtml as escAttr } from './writer/docx-common';
 import { Shapes, Type as TypeIcon } from 'lucide-react';
 import { POF_SYM, symFf } from '../shell/dingbats';
 import { Shell } from '../shell/Shell';
@@ -49,6 +48,7 @@ import { colorItems, FontColorIcon } from '../shell/colors';
 import { flushSync } from 'react-dom';
 import { ShapeSizeDialog, askNumber, hostOf, readImage, shapeCtx, shapeGallery, shapeName, shapeTab, type ShapeHost } from '../shell/shape-fmt';
 import { ShapeObj, blankRich, newShape, shapePng, type ShapeApi } from './sheet/shape-view';
+import { PT96, packShapes, unpackShapes } from './slide/shape-carry';
 import { baseColor, fillToGrad, fillNow, gradWith, patchFill } from './slide/shape-style';
 import { alignBoxes, groupShapes, ungroupShape, type AlignHow } from './slide/ops';
 import { shapeRichOf } from './slide/SlideView';
@@ -1416,7 +1416,7 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     void (async () => {
       const h = await Promise.all(charts.map((c) => chartClip(c.spec, []))); if (objClip.current?.mark !== mark) return;
       const sh = pics.filter((p) => p.shape), im = await Promise.all(pics.map(async (p) => (p.shape ? imgClip(await shapePng(p), p.w, p.h, p.name ?? '') : imgClip(p.src!, p.w, p.h, p.name ?? ''))));
-      await writeClip(wrapClip(`<span data-po-objs="${mark}"${sh.length ? ` data-po-shapes="${escAttr(JSON.stringify(sh.map((p) => ({ ...shapeOfPic(p), x: p.x, y: p.y, orig: undefined, name: p.name }))))}"` : ''}></span>` + h.join('') + im.join('')), sh.map((p) => p.shape!.text ?? '').filter(Boolean).join('\n'));
+      await writeClip(wrapClip(`<span data-po-objs="${mark}"></span>${sh.length ? packShapes(pics.map((p): DShape => ({ ...(p.shape ? shapeOfPic(p) : { id: p.id, kind: 'image', w: p.w, h: p.h, fill: 'transparent', stroke: 'transparent', src: p.src }), x: p.x, y: p.y, name: p.name })), PT96) : ''}` + h.join('') + im.join('')), sh.map((p) => p.shape!.text ?? '').filter(Boolean).join('\n'));
     })();
     if (cut) { setSheet((S) => { S.charts = S.charts?.filter((_, i) => !keys.includes('c' + i)); S.pics = S.pics?.filter((p) => !pics.some((q) => q.id === p.id)); }, false); setSelChart(null); setSelPic(null); setObjMulti(null); }
     notify(cut ? 'Đã cắt đối tượng. Chọn ô đích rồi Ctrl+V.' : 'Đã sao chép đối tượng. Dán được vào Sheet, Writer, Slide.');
@@ -1430,10 +1430,10 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
     let k = 0; const id = () => 'p' + Date.now().toString(36) + k++, off = () => 16 * k++;
     const specs = own ? [] : Array.from(box.querySelectorAll('[data-po-chart], [data-chart]')).flatMap((e) => specOf(e) ?? []);
     const charts: SChart[] = own ? own.charts.map((c) => ({ ...structuredClone(c), x: c.x - mx + x0, y: c.y - my + y0 })) : specs.map((spec) => { const d = off(); return { spec, x: 40 + x0 + d, y: 24 + y0 + d }; });
-    let shapes: DShape[] = []; if (!own) try { shapes = JSON.parse(box.querySelector<HTMLElement>('[data-po-shapes]')?.dataset.poShapes ?? '[]'); } catch { /* không phải hình của P.Office */ }
+    const shapes = own ? [] : unpackShapes(html, PT96);
     const sx = Math.min(...shapes.map((q) => q.x)), sy = Math.min(...shapes.map((q) => q.y));
     const pics: Pic[] = own ? own.pics.map((p) => ({ ...p, id: id(), x: p.x - mx + x0, y: p.y - my + y0, rid: undefined, ...(p.shape ? { raw: undefined, shape: { ...p.shape, orig: undefined } } : {}) }))
-      : shapes.length ? shapes.map((q) => ({ id: id(), x: q.x - sx + x0, y: q.y - sy + y0, w: q.w, h: q.h, place: 'two' as const, name: q.name || shapeName(q), shape: { ...q, x: 0, y: 0 } })) : Array.from(box.querySelectorAll<HTMLImageElement>('img[src^="data:image/"]:not([data-po-chart])')).map((im) => { const d = off(); return { id: id(), x: x0 + d, y: y0 + d, w: +(im.getAttribute('width') ?? 0) || 320, h: +(im.getAttribute('height') ?? 0) || 240, src: im.src, name: im.alt || 'Ảnh dán' }; });
+      : shapes.length ? shapes.map((q) => ({ id: id(), x: q.x - sx + x0, y: q.y - sy + y0, w: q.w, h: q.h, place: 'two' as const, name: q.name || shapeName(q), ...(q.kind === 'image' ? { src: q.src } : { shape: { ...q, x: 0, y: 0 } }) })) : Array.from(box.querySelectorAll<HTMLImageElement>('img[src^="data:image/"]:not([data-po-chart])')).map((im) => { const d = off(); return { id: id(), x: x0 + d, y: y0 + d, w: +(im.getAttribute('width') ?? 0) || 320, h: +(im.getAttribute('height') ?? 0) || 240, src: im.src, name: im.alt || 'Ảnh dán' }; });
     if (!charts.length && !pics.length) return false;
     const n0 = sheet.charts?.length ?? 0;
     setSheet((S) => { if (charts.length) S.charts = [...(S.charts ?? []), ...charts]; if (pics.length) S.pics = [...(S.pics ?? []), ...pics]; }, false);

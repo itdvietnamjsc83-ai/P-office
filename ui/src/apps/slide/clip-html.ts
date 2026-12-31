@@ -4,6 +4,7 @@ import { inlineBlobs } from '../../shell/blobs';
 import { parseFlow, type FlowItem, type FlowRun } from '../../shell/clip-flow';
 import { fitNowrap, type ClipGrid, type Side } from '../../shell/clip-table';
 import { autoNumText, plainOf } from './rich';
+import { packShapes } from './shape-carry';
 import { uid, type CellFmt, type Para, type Rich, type Run, type Shape, type SlideSize } from './model';
 
 export interface PasteBase { font: string; color: string; accent: string; ptPx: number; size: SlideSize }
@@ -98,5 +99,6 @@ export function shapesToHtml(items: Shape[], ptPx: number, charts?: Map<string, 
     return sh.rich ? richHtml(sh.rich) : sh.text ? plainHtml(sh.text, sh, ptPx) : '';
   };
   const b = [...items].sort((a, c) => a.y - c.y || a.x - c.x).map(one).join('');
-  return b ? `<html><body><!--StartFragment-->${b}<!--EndFragment--></body></html>` : '';
+  const v = packShapes(items, ptPx);
+  return b || v ? `<html><body><!--StartFragment-->${v}${b}<!--EndFragment--></body></html>` : '';
 }
