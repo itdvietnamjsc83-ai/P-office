@@ -21,7 +21,9 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   expect.equal(await page.locator('.pop-menu .pm-head, .pop-menu [role=presentation]').count() >= 0, true);
   await item('Độ rộng cột…').click();
   const inp = page.locator('.dlg input[aria-label="Độ rộng cột"]');
-  expect.equal(await inp.inputValue(), '11.38', 'mặc định 96 px = 11,38 ký tự');
+  expect.equal(await inp.inputValue(), '2,54', 'đơn vị ban đầu là cm: 96 px = 2,54 cm (S86)');
+  await page.locator('.dlg select[aria-label="Đơn vị"]').selectOption('xl');
+  expect.equal(await inp.inputValue(), '11,38', 'mặc định 96 px = 11,38 ký tự');
   await inp.fill('20'); await inp.press('Enter');
   expect.ok(Math.abs((await width('A1')) - 165) <= 2, 'cột A rộng 165 px');
   await fmtMenu(); await item('Chiều cao hàng…').click();

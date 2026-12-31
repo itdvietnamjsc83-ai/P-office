@@ -29,14 +29,19 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   const td = await page.$eval('.cells td[data-a="A4"]', (e) => getComputedStyle(e).textOverflow);
   expect.equal(td, 'clip', 'chữ dài bị cắt ở mép ô như Excel, không thêm "…"');
 
-  step('Thu hẹp cột G: số định dạng không vừa → ####; nới lại thì hiện số');
+  step('Thu hẹp cột G: số luôn hiện đủ; tắt Luôn hiện đủ nội dung thì số không vừa → ####, nới lại thì hiện số');
   await page.click('.cells td[data-a="G4"]');
   await page.click('.ribbon button:has(.rb-label:text-is("Định dạng"))');
   const colW = page.locator('.pop-menu button:has-text("Độ rộng cột")');
   {
     await colW.first().click();
-    const inp = page.locator('.dlg input').first(); await inp.fill('4'); await page.click('.dlg button.primary');
+    const inp = page.locator('.dlg input').first(); await inp.fill('0,8'); await page.click('.dlg button.primary');
     await page.waitForTimeout(300);
+    expect.equal(await cellText('G4'), '1.250.000', 'Luôn hiện đủ nội dung (S86): cột dừng ở mức vừa đủ số');
+    await page.keyboard.press('ControlOrMeta+KeyZ'); await page.waitForTimeout(200);
+    const menu = async (t) => { await page.click('.ribbon button:has(.rb-label:text-is("Định dạng"))'); await page.locator('.pop-menu button', { hasText: t }).first().click(); await page.waitForTimeout(200); };
+    await menu('Luôn hiện đủ nội dung'); await page.keyboard.press('Escape'); await menu('Độ rộng cột');
+    await inp.fill('0,8'); await page.click('.dlg button.primary'); await page.waitForTimeout(300);
     expect.match(await cellText('G4'), /^#+$/, 'cột hẹp: ####');
     await page.keyboard.press('ControlOrMeta+KeyZ'); await page.waitForTimeout(300);
     expect.equal(await cellText('G4'), '1.250.000', 'Hoàn tác: hiện lại số');

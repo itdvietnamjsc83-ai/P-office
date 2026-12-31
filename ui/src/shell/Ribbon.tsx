@@ -164,7 +164,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
     // nút tách: phần chính + mũi tên
     return (
       <span className={'rb-split ' + (c.size ?? 'small') + (c.active ? ' active' : '')}>
-        <button className={cls} title={title} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={c.onClick}>
+        <button className={cls} title={title} aria-label={c.size === 'icon' ? c.label : undefined} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={c.onClick}>
           {icon}
           {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
         </button>
@@ -177,7 +177,7 @@ function MenuCmd({ c, cls, title }: { c: Cmd; cls: string; title: string }) {
   }
   return (
     <>
-      <button className={cls + ' has-menu'} title={title} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={open}>
+      <button className={cls + ' has-menu'} title={title} aria-label={c.size === 'icon' ? c.label : undefined} disabled={c.disabled} onMouseDown={(e) => e.preventDefault()} onClick={open}>
         {icon}
         {c.size !== 'icon' && <span className="rb-label">{c.label}</span>}
         <ChevronDown size={11} className="rb-dd" />

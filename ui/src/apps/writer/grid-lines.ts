@@ -155,10 +155,12 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
   };
   const ask = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const onScroll = () => { if (Math.abs(host.scrollTop - at) > host.clientHeight * 0.3) ask(); };
-  const onMove = (e: PointerEvent) => { if (e.buttons && prev) ask(); }; // đang kéo cột, hàng, cạnh bảng
+  let live = 0;
+  const onLive = () => { live = performance.now(); paint(); }; // table-fold.ts báo ngay sau khi đổi cột, hàng: vẽ cùng khung hình, không trễ một nhịp
+  const onMove = (e: PointerEvent) => { if (e.buttons && prev && performance.now() - live > 200) ask(); }; // đang kéo cột, hàng, cạnh bảng
   // đổi cỡ cửa sổ, tài liệu cao thêm: vẽ ngay trong khung hình đó
   // (cả .doc: cửa sổ hẹp, rộng lại thì trang dời ngang mà vùng chữ không đổi cỡ)
   const ro = new ResizeObserver(paint); ro.observe(host); host.querySelectorAll('.doc').forEach((e) => ro.observe(e)); host.querySelectorAll('.ed').forEach((e) => ro.observe(e));
-  host.addEventListener('scroll', onScroll, { passive: true }); host.addEventListener('input', ask); document.addEventListener('pointermove', onMove, { passive: true });
-  return { ask, stop: () => { cancelAnimationFrame(raf); ro.disconnect(); host.removeEventListener('scroll', onScroll); host.removeEventListener('input', ask); document.removeEventListener('pointermove', onMove); svg.remove(); } };
+  host.addEventListener('scroll', onScroll, { passive: true }); host.addEventListener('input', ask); host.addEventListener('po-live', onLive); document.addEventListener('pointermove', onMove, { passive: true });
+  return { ask, stop: () => { cancelAnimationFrame(raf); ro.disconnect(); host.removeEventListener('scroll', onScroll); host.removeEventListener('input', ask); host.removeEventListener('po-live', onLive); document.removeEventListener('pointermove', onMove); svg.remove(); } };
 }
