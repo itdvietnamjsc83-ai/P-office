@@ -38,6 +38,8 @@ export type Anc = {
   vr: string; va?: string; y: number; py?: number;
   cell?: 1; wrap: Wrap; side?: string; behind?: 1; z: number;
   dist?: [number, number, number, number];
+  /** đường bao để chữ ôm theo (kiểu Khít, Xuyên qua): x0,y0,x1,y1… theo hộp hình chia 21600 phần như wrapPolygon của Word */
+  poly?: number[];
   /** hình vừa chèn: lần đặt đầu tiên quy đổi vị trí đang thấy ra cột/đoạn */
   nw?: 1;
 };
@@ -152,6 +154,10 @@ export function readAnc(a: Element): Anc {
   const wn = wr?.localName;
   anc.wrap = wn === 'wrapSquare' ? 'square' : wn === 'wrapTight' ? 'tight' : wn === 'wrapThrough' ? 'through' : wn === 'wrapTopAndBottom' ? 'topBottom' : 'none';
   const side = at(wr, 'wrapText'); if (side && side !== 'bothSides') anc.side = side;
+  if ((anc.wrap === 'tight' || anc.wrap === 'through') && wr) {
+    const pts = Array.from(wr.getElementsByTagNameNS('*', '*')).filter((k) => k.localName === 'start' || k.localName === 'lineTo').flatMap((k) => [Math.round(atn(k, 'x') ?? 0), Math.round(atn(k, 'y') ?? 0)]);
+    if (pts.length >= 6 && pts.some((v) => v > 300 && v < 21300)) anc.poly = pts; // đường bao chữ nhật thì để như Hình vuông
+  }
   anc.dist = [r2(px(atn(a, 'distT'))), r2(px(atn(a, 'distB'))), r2(px(atn(a, 'distL'))), r2(px(atn(a, 'distR')))];
   return anc;
 }
@@ -517,6 +523,37 @@ function convTags(html: string, toSpan: boolean): string {
 export const spanBlocks = (html: string) => convTags(html, true);
 export const unspanBlocks = (html: string) => convTags(html, false);
 export const wrapAttr = (anc: Anc | null) => (!anc ? '' : anc.wrap === 'none' ? (anc.behind ? 'behind' : 'front') : anc.wrap);
+/** chữ ôm theo đường bao của hình (shape-outside), cách đường bao bằng khoảng cách chữ của neo */
+export function hugCss(anc: Anc, w: number, h: number, right: boolean): string {
+  if (!anc.poly || (anc.wrap !== 'tight' && anc.wrap !== 'through')) return '';
+  const p: string[] = []; for (let i = 0; i + 1 < anc.poly.length; i += 2) p.push(`${r2((anc.poly[i] * w) / 21600)}px ${r2((anc.poly[i + 1] * h) / 21600)}px`);
+  return `shape-outside:polygon(${p.join(', ')}) border-box;shape-margin:${anc.dist?.[right ? 2 : 3] ?? 12}px`;
+}
+/** đường bao của hình, sơ đồ, nhóm hình: đo nét vẽ thật (kể cả xoay, hình con), chia dải ngang rồi lấy mép trái, mép phải từng dải */
+export function outlineOf(el: HTMLElement): number[] | undefined {
+  const r = el.getBoundingClientRect(), N = 24, lo = Array<number>(N + 1).fill(1e9), hi = Array<number>(N + 1).fill(-1e9); if (r.width < 4 || r.height < 4) return undefined;
+  const put = (x: number, y: number) => { const k = Math.max(0, Math.min(N, Math.round(((y - r.top) / r.height) * N))); lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); };
+  const seg = (a: DOMPoint, b: DOMPoint) => { const n = Math.max(1, Math.ceil((Math.abs(b.y - a.y) / r.height) * N * 2)); for (let i = 0; i <= n; i++) put(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n); };
+  el.querySelectorAll<SVGGeometryElement>('svg.wsh-g :is(path, rect, ellipse, circle, polygon, polyline, line):not(.wsh-hit, defs *)').forEach((g) => {
+    const m = g.getScreenCTM(); let len = 0; try { len = g.getTotalLength(); } catch { return; } if (!m || !len) return;
+    const n = 64; let a = g.getPointAtLength(0).matrixTransform(m); for (let i = 1; i <= n; i++) { const b = g.getPointAtLength((len * i) / n).matrixTransform(m); seg(a, b); a = b; }
+  });
+  el.querySelectorAll('img, .wsh-tx').forEach((t) => { if (t.tagName !== 'IMG' && (!t.textContent?.trim() || t.parentElement?.querySelector(':scope > svg.wsh-g path, :scope > svg.wsh-g rect'))) return; const q = t.getBoundingClientRect(); for (let i = 0; i <= N; i++) { const y = r.top + (r.height * i) / N; if (y >= q.top && y <= q.bottom) { put(q.left, y); put(q.right, y); } } });
+  const X = (x: number) => Math.max(0, Math.min(21600, Math.round(((x - r.left) / r.width) * 21600))), on = lo.map((_, k) => k).filter((k) => hi[k] >= lo[k]); if (on.length < 2) return undefined;
+  const L: number[] = [], R: number[] = []; for (const k of on) { const y = Math.round((k / N) * 21600); R.push(X(hi[k]), y); L.unshift(X(lo[k]), y); }
+  const p = [...R, ...L, R[0], R[1]]; return p.some((v, i) => i % 2 === 0 && v > 300 && v < 21300) ? p : undefined;
+}
+/** Word không xếp chữ vào khe hẹp hơn 1 inch cạnh hình: hình chiếm trọn bề ngang, chữ xuống dưới. Viết lại đường bao, lề theo cỡ hiện tại của hình */
+export function flowSide(el: HTMLElement): void {
+  if (!el.style.float || !/^(square|tight|through)$/.test(el.dataset.wrap ?? '') || !el.dataset.anc) return;
+  let anc: Anc; try { anc = JSON.parse(el.dataset.anc); } catch { return; }
+  const host = el.parentElement?.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, td, th'); if (!host) return;
+  const cs = getComputedStyle(host), W = host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), w = boxW(el), h = boxH(el), right = el.style.float === 'right', s = el.style; if (!(W > 0) || !(w > 0)) return;
+  const gap = anc.dist?.[right ? 2 : 3] ?? 12, used = w + (parseFloat(right ? s.marginRight : s.marginLeft) || 0), thin = W - used - gap < 96 && W - used > 0, k = right ? 'marginLeft' : 'marginRight', v = r2(thin ? W - used : gap) + 'px';
+  if (s[k] !== v) s[k] = v;
+  const hug = thin ? '' : hugCss(anc, w, h, right), m = /shape-outside:(.*);shape-margin:(.*)$/.exec(hug), y = anc.vr === 'paragraph' ? r2(Math.max(0, anc.y)) : 0, so = m ? m[1] : y > 0 ? `inset(${y}px 0px 0px)` : '';
+  if (el.dataset.hug !== hug + y) { el.dataset.hug = hug + y; s.shapeOutside = so; if (m) s.setProperty('shape-margin', m[2]); else s.removeProperty('shape-margin'); }
+}
 /** kiểu CSS ban đầu của phần tử hình theo neo (nổi → tuyệt đối; bao chữ → float gần đúng; nội dòng) */
 function boxCss(ws: WS, anc: Anc | null): string {
   const size = `width:${ws.w}px;height:${ws.h}px`;
@@ -524,11 +561,14 @@ function boxCss(ws: WS, anc: Anc | null): string {
   if (!anc) return `${size};position:relative;display:inline-block;vertical-align:baseline${rot}`;
   if (anc.wrap === 'none') return `${size};position:absolute;z-index:${anc.behind ? -90 : 20}${rot}`;
   const [dt, db, dl, dr] = anc.dist ?? [0, 0, 12, 12];
+  if (anc.wrap === 'topBottom' && (anc.ha === 'center' || anc.ha === 'right')) return `${size};display:block;position:relative;margin:${r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0) + dt)}px ${anc.ha === 'right' ? 0 : 'auto'} ${db}px auto${rot}`;
   if (anc.wrap === 'topBottom') return `${size};display:block;position:relative;margin:${r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0) + dt)}px 0 ${db}px ${r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0))}px${rot}`;
   const right = anc.ha === 'right' || anc.ha === 'outside' || anc.side === 'left';
   // hình bên phải: sát mép phải vùng chữ (distR không đẩy hình vào trong – Word chỉ cách chữ bên trái distL); bên trái: cách chữ distR.
   // Lệch dọc y so với đoạn: các dòng phía trên y chạy hết bề rộng (shape-outside thu vùng tránh chữ từ y xuống) như Word
   const y = r2(Math.max(0, anc.vr === 'paragraph' ? anc.y : 0));
+  const hug = hugCss(anc, ws.w, ws.h, right);
+  if (hug) return `${size};position:relative;float:${right ? 'right' : 'left'};margin:${r2(y + dt)}px ${right ? 0 : dr}px ${db}px ${right ? dl : r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0))}px;${hug}${rot}`;
   return `${size};position:relative;float:${right ? 'right' : 'left'};margin:${r2(y + dt)}px ${right ? 0 : dr}px ${db}px ${right ? dl : r2(Math.max(0, anc.hr === 'column' || anc.hr === 'margin' ? anc.x : 0) + 0)}px${y > 0 ? `;shape-outside:inset(${y}px 0 0 0)` : ''}${rot}`;
 }
 /** băm ngắn (FNV-1a) – chữ ký so sánh "đã sửa chưa" */
@@ -683,6 +723,7 @@ export function placeShapes(ed: HTMLElement, g: SGeo): void {
   const all = Array.from(ed.querySelectorAll<HTMLElement>('[data-anc]')).filter((e) => !e.parentElement?.closest('.wsh, .obj-group'));
   all.forEach(foldShape);
   ed.querySelectorAll<HTMLElement>('.obj-group .wsh').forEach(foldShape); // hình trong nhóm vừa đổi cỡ theo nhóm → vẽ lại
+  all.forEach((e) => { if (e.matches('.wsh, .obj-group')) flowSide(e); });
   const els = all.filter(isAbsShape);
   if (!els.length) return;
   // thứ tự lớp theo relativeHeight (hình mở từ tệp chưa có data-z)
@@ -740,7 +781,7 @@ function wrapXml(anc: Anc): string {
   const side = anc.side ?? 'bothSides';
   if (anc.wrap === 'square') return `<wp:wrapSquare wrapText="${side}"/>`;
   if (anc.wrap === 'topBottom') return '<wp:wrapTopAndBottom/>';
-  if (anc.wrap === 'tight' || anc.wrap === 'through') return `<wp:wrap${anc.wrap === 'tight' ? 'Tight' : 'Through'} wrapText="${side}"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrap${anc.wrap === 'tight' ? 'Tight' : 'Through'}>`;
+  if (anc.wrap === 'tight' || anc.wrap === 'through') return `<wp:wrap${anc.wrap === 'tight' ? 'Tight' : 'Through'} wrapText="${side}"><wp:wrapPolygon edited="0">${anc.poly ? anc.poly.flatMap((v, i, a) => (i % 2 ? [] : [`<wp:${i ? 'lineTo' : 'start'} x="${v}" y="${a[i + 1]}"/>`])).join('') : '<wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/>'}</wp:wrapPolygon></wp:wrap${anc.wrap === 'tight' ? 'Tight' : 'Through'}>`;
   return '<wp:wrapNone/>';
 }
 export function anchorXml(anc: Anc, cx: number, cy: number, p: { eff: string; docPr: string; cnv: string; graphic: string }, geo?: WCtx['geo']): string {

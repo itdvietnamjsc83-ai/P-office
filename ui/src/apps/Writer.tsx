@@ -5806,7 +5806,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       histRef.current?.flush(); r.collapse(false); for (const a of ['anc', 'wrap', 'pl', 'z', 'z0'] as const) delete e.dataset[a]; for (const a of ['left', 'top', 'position', 'zIndex'] as const) e.style[a] = '';
       r.insertNode(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) { syncShapes(); setSelObjs([e]); setRequestTab({ id: 'objfmt', n: Date.now() }); } }); return;
     }
-    histRef.current?.flush(); for (const a of ['anc', 'z', 'z0', 'pl', 'wrap', 'rot'] as const) if (o.dataset[a] !== undefined) e.dataset[a] = o.dataset[a]; else delete e.dataset[a]; Object.assign(e.style, { position: wrapOf(o) === 'inline' ? '' : 'absolute', left: o.style.left, top: o.style.top, zIndex: o.style.zIndex, transform: o.style.transform });
+    histRef.current?.flush(); for (const a of ['anc', 'z', 'z0', 'pl', 'wrap', 'rot', 'side', 'wc'] as const) if (o.dataset[a] !== undefined) e.dataset[a] = o.dataset[a]; else delete e.dataset[a]; Object.assign(e.style, { position: /^(front|behind)$/.test(wrapOf(o)) ? 'absolute' : '', float: o.style.float, display: o.style.display, clear: o.style.clear, margin: o.style.margin, shapeOutside: o.style.shapeOutside, left: o.style.left, top: o.style.top, zIndex: o.style.zIndex, transform: o.style.transform });
     o.replaceWith(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) setSelObjs([e]); });
   };
   /** sửa kiểu (tô, viền, mũi tên) của các hình vẽ đang chọn */
@@ -6510,7 +6510,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     }
     const ob = objOf(t), obTx = ob?.classList.contains('wsh') ? t0.closest<HTMLElement>('.wsh-tx') : null;
     // chuột phải lên một đối tượng: chỉ lệnh của đối tượng đó. Trúng chữ gõ trong hình: lệnh của chữ, lệnh của hình gom vào một mục
-    const inTx = !!obTx && hitsText(obTx, e.clientX, e.clientY);
+    const inTx = !!obTx && !(ob && currentFormFactor() !== 'desktop' && selObjs.includes(ob) && !shapeTextBlocks([ob])) && hitsText(obTx, e.clientX, e.clientY); // ngón tay giữ trên hình đang chọn cả: lệnh của hình
     if (ob && !inTx) {
       const els = selObjs.includes(ob) ? selObjs : [ob]; if (!selObjs.includes(ob)) setSelObjs(els);
       setCtx({ x: e.clientX, y: e.clientY, items: [...items, ...objMenu(ob, els)] });
@@ -8357,7 +8357,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               // chọn CẢ hình: ảnh, đường kẻ, sơ đồ, nhóm hình (bấm lần đầu). Chữ trong sơ đồ, nhóm thì bấm lần nữa mới đặt con trỏ, như Word
               const tx = t.closest('.wsh-tx'), ob = o.getBoundingClientRect(), rim = Math.min(e.clientX - ob.left, ob.right - e.clientX, e.clientY - ob.top, ob.bottom - e.clientY) <= 4; // bấm sát viền: chọn cả hình như Word, kể cả khi đang sửa chữ trong hình
               const whole = !tx || rim || (!selObjs.includes(o) && !isTextBox(o));
-              if (e.button === 0 && !add && whole && o.classList.contains('wsh')) { e.preventDefault(); bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }
+              if (e.button === 0 && !add && whole && o.matches('.wsh, .obj-group')) { e.preventDefault(); bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }
             } else if (selObjs.length) setSelObjs([]);
           }}
         >

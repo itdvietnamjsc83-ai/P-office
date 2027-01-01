@@ -113,6 +113,11 @@ export const selCellAt = (x: number, y: number) => {
   for (const k of document.elementsFromPoint(x, y)) { const c = k.closest<HTMLTableCellElement>('td.tsel, th.tsel'); if (c) return c; if (!k.closest('.tt-colresize, .tt-rowresize')) return null; }
   return null;
 };
+/** điểm chạm nằm trong hình, sơ đồ đang chọn CẢ hình (không phải đang sửa chữ bên trong) */
+export const onPickedObj = (x: number, y: number) => {
+  const n = window.getSelection()?.anchorNode, e = n?.nodeType === 1 ? n as Element : n?.parentElement; if (e?.closest('.wsh-tx')) return false;
+  return [...document.querySelectorAll('.obj-box')].some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+};
 /** menu do chạm giữ tự phát (phân biệt với chuột phải) */
 type TouchMenu = MouseEvent & { poTouch?: boolean };
 /** Chủ duy nhất của chạm giữ: bỏ contextmenu mà trình duyệt tự phát từ ngón tay, tự đếm giờ rồi phát lại. iOS vốn không phát nên cũng đi đường này */
@@ -373,13 +378,13 @@ export const installTouchSelect = shared(() => {
     if (e.touches.length !== 1) { taps = 0; return; }
     const s = window.getSelection(), t = e.touches[0]; sx = t.clientX; sy = t.clientY;
     saved = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0).cloneRange() : null;
-    cellSel = s?.rangeCount && selCellAt(sx, sy) ? s.getRangeAt(0).cloneRange() : null;
+    cellSel = s?.rangeCount && (selCellAt(sx, sy) || onPickedObj(sx, sy)) ? s.getRangeAt(0).cloneRange() : null;
     taps = touchT - upT < 350 && Math.hypot(sx - lastX, sy - lastY) < 24 ? taps + 1 : 1; // tính từ lúc nhấc tới lúc chạm lại: lần chạm sau giữ hơi lâu vẫn là chạm đúp
   };
   /** giữ ngón trên bảng đang bôi đen: Android tự bôi đen chữ dưới ngón tay, trả vùng chọn như cũ để lệnh vẫn nhắm vào bảng */
   let cellSel: Range | null = null;
   const keepCells = () => {
-    const s = window.getSelection(), c = cellSel; if (!c || !s || !document.querySelector('td.tsel, th.tsel')) return;
+    const s = window.getSelection(), c = cellSel; if (!c || !s || !document.querySelector('td.tsel, th.tsel, .obj-box')) return;
     const r = s.rangeCount ? s.getRangeAt(0) : null; if (r && r.startContainer === c.startContainer && r.startOffset === c.startOffset && r.endContainer === c.endContainer && r.endOffset === c.endOffset) return;
     s.removeAllRanges(); s.addRange(c.cloneRange());
   };
@@ -402,7 +407,7 @@ export const installTouchSelect = shared(() => {
   };
   // chạm giữ: chọn đúng chỗ chạm (trong vùng đã bôi đen → giữ vùng; ngoài → chọn từ tại chỗ chạm), ở nấc 0,5 giây và lần nữa khi menu mở
   const pickAt = (x: number, y: number, target: EventTarget | null) => {
-    if (cellSel && selCellAt(x, y)) { keepCells(); return; }
+    if (cellSel && (selCellAt(x, y) || onPickedObj(x, y))) { keepCells(); return; }
     const ed = editable(target);
     const s = window.getSelection();
     const inside = saved && [...saved.getClientRects()].some((q) => x >= q.left - 6 && x <= q.right + 6 && y >= q.top - 6 && y <= q.bottom + 6);
