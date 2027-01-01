@@ -64,7 +64,7 @@ export function gridLayer(host: HTMLElement, near: (root: HTMLElement, y0: numbe
     const twin: { v: boolean; at: number; a: number; b: number; ink: string; bg: string }[] = [], wide = { H: new Map<number, Seg[]>(), V: new Map<number, Seg[]>() };
     const grid = doc.classList.contains('tbl-lines') && !host.classList.contains('pp-mode');
     const table = (t: HTMLTableElement, masks: Box[], clip: Box | null) => {
-      if (t.closest('[style*="rotate"]')) return;
+      if (t.classList.contains('po-drag') || t.closest('[style*="rotate"]')) return;
       const lo = clip ? Math.max(y0, clip.t) : y0, hi = clip ? Math.min(y1, clip.b) : y1;
       const tq = t.getBoundingClientRect(); if (!tq.height || tq.bottom < lo || tq.top > hi) return;
       const z = (tq.width / (t.offsetWidth || 1) || 1) * dpr, col = getComputedStyle(t).borderCollapse === 'collapse';

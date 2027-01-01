@@ -1,6 +1,7 @@
 
 import { useFollow } from './follow';
-import { drawLines, endLater, foldTable, perFrame, type Fold } from './table-fold';import { useEffect, useRef, useState } from 'react';
+import { drawLines, endLater, foldTable, liveOf, perFrame, type Fold } from './table-fold';
+import { useEffect, useRef, useState } from 'react';
 
 /* =====================================================================
    Thao tác bảng bằng chuột như Word:
@@ -455,43 +456,49 @@ export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: num
   const room0 = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5, au = [t.style.marginLeft, t.style.marginRight].map((v) => v === 'auto');
   const roomR = au[0] ? (au[1] ? 2 * Math.min(roomL, room0) : roomL) : room0; // bảng căn giữa nở đều hai bên, căn phải nở sang trái
   let cols: HTMLElement[] | null = null, fold: Fold | null = null;
-  let changed = false;
+  let changed = false, T = t; // T: bảng đang thấy – bảng dài thì là bảng đóng thế (table-fold.ts), thả chuột mới ghi vào bảng thật
   const freeze = () => {
     // cố định độ rộng cột bằng colgroup (như Word khi kéo: bảng chuyển sang độ rộng cố định)
-    t.querySelector(':scope > colgroup')?.remove();
+    T.querySelector(':scope > colgroup')?.remove();
     const cg = document.createElement('colgroup');
     grid0.forEach((w) => { const c = document.createElement('col'); c.style.width = w + 'px'; cg.appendChild(c); });
-    t.prepend(cg);
-    t.style.tableLayout = 'fixed';
-    if (i === 0) { t.style.marginLeft = ml0 + 'px'; t.style.marginRight = ''; } // kéo cạnh trái: bảng thụt theo lề (bỏ căn giữa/phải)
+    T.prepend(cg);
+    T.style.tableLayout = 'fixed';
+    if (i === 0) { T.style.marginLeft = ml0 + 'px'; T.style.marginRight = ''; } // kéo cạnh trái: bảng thụt theo lề (bỏ căn giữa/phải)
     cols = Array.from(cg.children) as HTMLElement[];
     // viền ngoài (gộp viền) làm bảng rộng hơn tổng cột ~1px: trừ vào cột cuối để kéo nhiều lần bảng không nở dần
     const sum = grid0.reduce((a, b) => a + b, 0), m = grid0.length - 1;
-    t.style.width = sum + 'px';
-    const extra = t.getBoundingClientRect().width / zf - sum;
-    if (Math.abs(extra) > 0.2 && Math.abs(extra) < 6 && widths[n - 1] - extra > MINW && grid0[m] - extra > 1) { widths[n - 1] -= extra; grid0[m] -= extra; cols[m].style.width = grid0[m] + 'px'; t.style.width = sum - extra + 'px'; }
+    T.style.width = sum + 'px';
+    const extra = T.getBoundingClientRect().width / zf - sum;
+    if (Math.abs(extra) > 0.2 && Math.abs(extra) < 6 && widths[n - 1] - extra > MINW && grid0[m] - extra > 1) { widths[n - 1] -= extra; grid0[m] -= extra; cols[m].style.width = grid0[m] + 'px'; T.style.width = sum - extra + 'px'; }
   };
   const step = perFrame((cx: number) => {
     let dx = (cx - x0) / zf;
     if (!cols && Math.abs(dx) < 1) return;
-    if (!cols) { fold = foldTable(t, zf); freeze(); }
+    if (!cols) { fold = foldTable(t, zf); if (fold) T = fold.t; freeze(); }
     const w = widths.slice(), gw = grid0.slice();
-    if (i <= 0) { dx = Math.max(-roomL, Math.min(widths[0] - MINW, dx)); w[0] = widths[0] - dx; t.style.marginLeft = ml0 + dx + 'px'; }
+    if (i <= 0) { dx = Math.max(-roomL, Math.min(widths[0] - MINW, dx)); w[0] = widths[0] - dx; T.style.marginLeft = ml0 + dx + 'px'; }
     else if (i >= n) { dx = Math.max(MINW - widths[n - 1], Math.min(roomR, dx)); w[n - 1] = widths[n - 1] + dx; }
     else if (o.shift) { dx = Math.max(MINW - widths[i - 1], Math.min(roomR, dx)); w[i - 1] = widths[i - 1] + dx; }
     else { dx = Math.max(MINW - widths[i - 1], Math.min(widths[i] - MINW, dx)); w[i - 1] = widths[i - 1] + dx; w[i] = widths[i] - dx; }
     if (i > 0) grow(gw, Math.min(i, n) - 1, w[Math.min(i, n) - 1] - widths[Math.min(i, n) - 1], true);
     if (i < n && !(o.shift && i > 0)) grow(gw, Math.max(0, i), w[Math.max(0, i)] - widths[Math.max(0, i)], false);
     gw.forEach((v, k) => (cols![k].style.width = Math.round(v * 100) / 100 + 'px'));
-    t.style.width = Math.round(gw.reduce((a, b) => a + b, 0) * 100) / 100 + 'px';
+    T.style.width = Math.round(gw.reduce((a, b) => a + b, 0) * 100) / 100 + 'px';
     changed = Math.abs(dx) >= 0.5;
     fold?.sync(gw);
-    let x = t.getBoundingClientRect().left;
+    let x = T.getBoundingClientRect().left;
     o.onMove?.({ widths: w, i, dx, xs: fold ? [x, ...w.map((v) => (x += v * zf))] : undefined });
     drawLines(t);
   });
   const mm = (ev: MouseEvent) => { ev.preventDefault(); step.put(ev.clientX); };
-  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush(); if (changed) endLater(fold); else fold?.end(); fold = null; o.onEnd?.(changed); };
+  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush();
+    if (fold && changed) { // ghi vào bảng thật một lần, không đo gì: dàn trang ngay sau đây mới dàn cả bảng
+      t.querySelector(':scope > colgroup')?.remove(); t.prepend(T.querySelector(':scope > colgroup')!.cloneNode(true));
+      for (const k of ['tableLayout', 'width', 'marginLeft', 'marginRight'] as const) t.style[k] = T.style[k];
+      endLater(fold);
+    } else fold?.end();
+     fold = null; o.onEnd?.(changed); };
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', up, true);
   return up;
@@ -506,28 +513,28 @@ export function beginRowDrag(row: HTMLTableRowElement, y0: number, zf: number, o
   // hàng cao quá mức Word cho phép (55,87 cm, hàng dài nhiều trang): chiều cao đặt chỉ giữ được phần ở trang cuối – kéo đổi phần đó
   const big = pt0 !== null && q0.height / zf - ex + 40 > ROW_MAX, h0 = big ? (q0.bottom - pt0!) / zf : q0.height / zf - ex, over = q0.height / zf - h0;
   const cells = Array.from(row.cells).filter((c) => c.style.height && c.rowSpan === 1); let hh = h0;
-  let changed = false, fold: Fold | null = null;
+  let changed = false, fold: Fold | null = null, R = row, live = cells; // R, live: hàng, ô đang thấy (bảng dài: của bảng đóng thế)
   const t = row.closest('table')!;
   const step = perFrame((cy: number) => {
     const dy = (cy - y0) / zf;
     if (!changed && Math.abs(dy) < 1) return;
-    if (!changed) { fold = foldTable(t, zf, () => gridWidths(t)); if (over > 0.5) tails(row).forEach((g) => (g.style.display = 'none')); }
+    if (!changed) { fold = foldTable(t, zf, () => gridWidths(t)); if (fold) { R = fold.el(row) ?? row; live = cells.map((c) => fold!.el(c) ?? c); } if (over > 0.5) tails(R).forEach((g) => (g.style.display = 'none')); }
     changed = true;
     const h = hh = Math.max(8, Math.min(ROW_MAX, h0 + dy));
-    cells.forEach((c) => (c.style.height = '')); // chiều cao đặt riêng ở ô (bảng vẽ, bảng dán) không được giữ hàng lại
-    if (over > 0.5) row.style.height = h + over + 'px'; else setRowMin(row, h);
+    live.forEach((c) => (c.style.height = '')); // chiều cao đặt riêng ở ô (bảng vẽ, bảng dán) không được giữ hàng lại
+    if (over > 0.5) R.style.height = h + over + 'px'; else setRowMin(R, h);
     fold?.sync();
-    o.onMove?.(h, fold ? row.getBoundingClientRect().bottom : undefined);
+    o.onMove?.(h, fold ? R.getBoundingClientRect().bottom : undefined);
     drawLines(t);
   });
   /* Thả chuột: ghi chiều cao thật. Thu quá chữ thì hàng cao theo chữ, không giữ số đo thừa (số đó không thấy được mà còn cấm hàng ngắt qua trang) */
   const rest = () => {
     if (row.dataset.hrule === 'exact') { setRowMin(row, hh); return; }
-    const st = row.style.height; row.style.height = ''; const own = row.getBoundingClientRect().height / zf - over; row.style.height = st;
+    const st = R.style.height; R.style.height = ''; const own = R.getBoundingClientRect().height / zf - over; R.style.height = st;
     if (hh < own - 0.5) clearRowMin(row); else setRowMin(row, hh);
   };
   const mm = (ev: MouseEvent) => { ev.preventDefault(); step.put(ev.clientY); };
-  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush(); if (changed) rest(); if (changed) endLater(fold); else fold?.end(); fold = null; o.onEnd?.(changed); };
+  const up = () => { window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush(); if (changed) { if (fold) cells.forEach((c) => (c.style.height = '')); rest(); endLater(fold); } else fold?.end(); fold = null; o.onEnd?.(changed); };
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', up, true);
 }
@@ -542,10 +549,10 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
     const dx = Math.min(room, (q.x - x0) / zf), dy = (q.y - y0) / zf, on = wide || tall;
     wide ||= Math.abs(dx) >= 4; tall ||= Math.abs(dy) >= 4;
     if (!wide && !tall) return;
-    if (!on) { fold = foldTable(t, zf, () => ws); if (fold) near = rows.filter((x) => x.r.getClientRects().length > 0); }
+    if (!on) { fold = foldTable(t, zf, () => ws); if (fold) near = rows.flatMap((x) => { const r = fold!.el(x.r); return r ? [{ ...x, r }] : []; }); }
     if (wide) {
       kw = Math.max(MINW * ws.length, tw + dx) / tw; const g = ws.map((w) => w * kw);
-      if (fold) { t.querySelectorAll<HTMLElement>(':scope > colgroup > col').forEach((c, i) => { c.style.width = g[i] + 'px'; }); t.style.width = tw * kw + 'px'; } else setGrid(t, g);
+      if (fold) { const T = fold.t; T.querySelectorAll<HTMLElement>(':scope > colgroup > col').forEach((c, i) => { c.style.width = g[i] + 'px'; }); T.style.width = tw * kw + 'px'; } else setGrid(t, g);
     }
     if (tall) { kh = Math.max(8 * rows.length, th + dy) / th; tallen(near); fold?.scale(kh); }
     fold?.sync(ws.map((w) => w * kw));
@@ -555,7 +562,7 @@ export function beginSizeDrag(t: HTMLTableElement, x0: number, y0: number, zf: n
   const mm = (ev: MouseEvent) => { ev.preventDefault(); step.put({ x: ev.clientX, y: ev.clientY }); };
   const up = () => {
     window.removeEventListener('mousemove', mm, true); window.removeEventListener('mouseup', up, true); step.flush();
-    if (fold) { fold.end(); fold = null; if (wide) setGrid(t, ws.map((w) => w * kw)); if (tall) tallen(rows, false); } else if (tall) tallen(rows.filter((x) => x.over > 0.5), false);
+    if (fold) { if (wide) setGrid(t, ws.map((w) => w * kw)); if (tall) tallen(rows, false); endLater(fold); fold = null; } else if (tall) tallen(rows.filter((x) => x.over > 0.5), false);
     o.onEnd?.(wide || tall);
   };
   window.addEventListener('mousemove', mm, true);
@@ -667,6 +674,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
       if (drag.current) return;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
+        if (host.querySelector('.po-live')) return; // vừa kéo xong bảng dài, đang chờ dàn trang: đừng đo cả bảng
         const tables = Array.from(host.querySelectorAll<HTMLTableElement>('.ed table'));
         const hit = tables.find((t) => {
           const r = t.getBoundingClientRect();
@@ -693,7 +701,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
   const gEl = g?.el ?? null;
   useEffect(() => {
     if (!gEl || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => { if (!drag.current) setG((v) => (v && v.el === gEl && gEl.isConnected ? measure(gEl) : v)); });
+    const ro = new ResizeObserver(() => { if (!drag.current && !gEl.classList.contains('po-drag')) setG((v) => (v && v.el === gEl && gEl.isConnected ? measure(gEl) : v)); });
     ro.observe(gEl);
     return () => ro.disconnect();
   }, [gEl]);
@@ -767,7 +775,7 @@ export function TableTools(p: { host: HTMLElement | null; zoom: number; onChange
     const t = g.el;
     drag.current = { kind: 'size', i: 0, startX: e.clientX, startY: e.clientY, widths: [], tw: g.w / zf, th: g.h / zf };
     beginSizeDrag(t, e.clientX, e.clientY, zf, {
-      onMove: (folded) => setG((v) => { if (!v || !folded) return measure(t); const q = t.getBoundingClientRect(), h = p.host!.getBoundingClientRect(), x = q.left - h.left + p.host!.scrollLeft; return { ...v, x, y: q.top - h.top + p.host!.scrollTop, w: q.width, h: q.height, cols: v.cols.map((c) => x + ((c - v.x) * q.width) / v.w), rows: [], ends: [] }; }),
+      onMove: (folded) => setG((v) => { if (!v || !folded) return measure(t); const q = liveOf(t).getBoundingClientRect(), h = p.host!.getBoundingClientRect(), x = q.left - h.left + p.host!.scrollLeft; return { ...v, x, y: q.top - h.top + p.host!.scrollTop, w: q.width, h: q.height, cols: v.cols.map((c) => x + ((c - v.x) * q.width) / v.w), rows: [], ends: [] }; }),
       onEnd: (ch) => { drag.current = null; if (ch) refresh(); else setG(measure(t)); },
     });
   };

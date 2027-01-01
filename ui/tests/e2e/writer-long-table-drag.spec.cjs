@@ -1,5 +1,5 @@
 /* Bảng dài hơn trăm trang (W174, 31/12/2026): "kéo ra đến đâu thì cái chữ và các thanh nó phải giãn ra đến đấy", "quan trọng nhất là tốc độ dàn trang".
-   - trong lúc kéo chỉ dàn các hàng quanh vùng đang xem; đường kẻ, chữ, hàng tiêu đề lặp lại đi đúng theo chuột; chỗ sang trang đứng yên
+   - trong lúc kéo bảng thật đứng yên và ẩn đi, bảng đóng thế (.po-live) chỉ dàn các hàng quanh vùng đang xem; đường kẻ, chữ, hàng tiêu đề lặp lại đi đúng theo chuột; chỗ sang trang đứng yên
    - thả chuột: mọi hàng về đủ, chia trang giống hệt chia lại từ đầu, không sót dấu tạm; Hoàn tác trả đúng như cũ
    - luật ::selection riêng cho bảng làm trình duyệt tính lại kiểu mọi chữ mỗi lần dàn trang: không được có lại */
 const { execFileSync } = require('child_process');
@@ -13,14 +13,14 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await W.settle(page, 1200);
   const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const state = () => page.evaluate(() => {
-    const t = document.querySelector('.body-ed table'), rows = [...t.rows].filter((r) => !r.classList.contains('pg-gap')), host = document.querySelector('.writer-scroll').getBoundingClientRect();
+    const t0 = document.querySelector('.body-ed table'), live = document.querySelector('.po-live > table'), t = live ?? t0, rows = [...t.rows].filter((r) => !r.classList.contains('pg-gap')), nth = new Map([...t0.rows].filter((r) => !r.classList.contains('pg-gap')).map((r, i) => [r.dataset.ox, i])), host = document.querySelector('.writer-scroll').getBoundingClientRect();
     const see = rows.filter((r) => { const q = r.getBoundingClientRect(); return q.height && q.bottom > host.top + 40 && q.top < host.bottom; });
     const xs = (r) => [...r.cells].map((c) => c.getBoundingClientRect().right);
     const hdr = [...document.querySelectorAll('.pg-ovl table.pg-hdr')].filter((h) => { const q = h.getBoundingClientRect(); return q.bottom > host.top && q.top < host.bottom; });
     return {
-      shown: rows.filter((r) => r.getClientRects().length).length, all: rows.length, folded: t.classList.contains('po-drag'), gaps: t.querySelectorAll('.pg-gap-tr').length,
+      shown: rows.filter((r) => r.getClientRects().length).length, all: nth.size, folded: t0.classList.contains('po-drag') && !!live, seen: getComputedStyle(t0).clipPath === 'none', gaps: t.querySelectorAll('.pg-gap-tr').length,
       xs: xs(see[1]), hdr: hdr.map((h) => xs(h.rows[0])), over: see.some((r) => [...r.cells].some((c) => c.scrollWidth > c.clientWidth + 2)),
-      tops: Object.fromEntries(rows.map((r, i) => [i, r.getBoundingClientRect().top]).filter(([, y]) => y > host.top && y < host.bottom)), tidy: t.outerHTML.includes('po-drag'),
+      tops: Object.fromEntries(rows.map((r) => [nth.get(r.dataset.ox), r.getBoundingClientRect().top]).filter(([, y]) => y > host.top && y < host.bottom)), tidy: t0.outerHTML.includes('po-drag') || !!live,
       pages: document.querySelectorAll('.body-sec > .sheet').length, w: t.getBoundingClientRect().width,
     };
   });
@@ -54,7 +54,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   }
   await page.mouse.up(); await W.settle(page, 600);
   const s1 = await state();
-  expect.ok(!s1.folded && !s1.tidy, 'gỡ dấu tạm'); expect.equal(s1.shown, s1.all, 'đủ mọi hàng');
+  expect.ok(!s1.folded && !s1.tidy && s1.seen, 'gỡ dấu tạm'); expect.equal(s1.shown, s1.all, 'đủ mọi hàng');
   near(s1.xs[1], s0.xs[1] - 30, 1.5, 'thả ra giữ đúng chỗ'); near(s1.hdr[0][1], s1.xs[1], 1.5, 'hàng tiêu đề lặp sau khi thả');
   const cut = () => page.evaluate(() => { const fl = document.querySelector('.body-flow').getBoundingClientRect(); return [...document.querySelector('.body-ed table').rows].filter((r) => !r.classList.contains('pg-gap')).map((r) => Math.round(r.getBoundingClientRect().top - fl.top)); });
   const a = await cut();
@@ -80,8 +80,28 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
     near(s.tops[c.i + 1], s2.tops[c.i + 1] + d, 1.5, `đường kẻ ngang khi kéo ${d}`); near(s.tops[c.i], s2.tops[c.i], 1, 'hàng đang kéo đứng yên'); expect.ok(s.folded, 'đang gấp');
   }
   await page.mouse.up(); await W.settle(page, 600);
-  const s3 = await state(); expect.ok(!s3.folded && s3.shown === s3.all, 'đủ mọi hàng');
+  const s3 = await state(); expect.ok(!s3.folded && !s3.tidy && s3.shown === s3.all, 'đủ mọi hàng');
   near(s3.tops[c.i + 1] - s3.tops[c.i], s2.tops[c.i + 1] - s2.tops[c.i] + 42, 1.5, 'chiều cao hàng');
+
+  step('Kéo vạch cột trên thước (L42-01) ở bảng dài: cột giãn, cả bảng rộng theo ngay khi kéo, con trỏ trên thước đi theo');
+  c = await hover(); await page.mouse.click(c.x, c.y); await W.settle(page, 400); const s4 = await state();
+  expect.ok(await page.evaluate(() => [...document.querySelectorAll('.rm-tcol')].every((m) => { const q = m.getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2) === m; })), 'vạch cột trên thước không bị tay nắm của bảng che');
+  const mark = page.locator('.doc-host:not([hidden]) .rm-tcol').nth(2), mb = await mark.boundingBox(); await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2); await page.mouse.down();
+  for (const d of [10, 24]) {
+    await page.mouse.move(mb.x + mb.width / 2 + d, mb.y + mb.height / 2); await frame(); await frame(); const s = await state();
+    near(s.xs[1], s4.xs[1] + d, 2, `cột 2 giãn ${d}`); near(s.w, s4.w + d, 2, 'cả bảng rộng theo'); near(s.xs[3] - s.xs[2], s4.xs[3] - s4.xs[2], 1.5, 'cột khác giữ nguyên'); expect.ok(s.folded, 'đang gấp');
+    near((await mark.boundingBox()).x, mb.x + d, 2.5, 'vạch trên thước đi theo');
+  }
+  await page.mouse.up(); await W.settle(page, 600);
+  const s5 = await state(); expect.ok(!s5.tidy && s5.shown === s5.all, 'đủ mọi hàng'); near(s5.w, s4.w + 24, 2, 'bảng rộng thêm sau khi thả'); near(s5.hdr[0]?.[1] ?? s5.xs[1], s5.xs[1], 1.5, 'hàng tiêu đề lặp');
+  await page.keyboard.press('Control+z'); await W.settle(page, 600); near((await state()).w, s4.w, 1, 'Hoàn tác');
+
+  step('Hoàn tác, Làm lại sau khi sửa một ô: chỉ ô đó đổi (bản chụp từng hàng)');
+  const cellTxt = () => page.evaluate(() => [...document.querySelectorAll('.body-ed table tr:not(.pg-gap)')].map((x) => x.textContent).join('|')), t0 = await cellTxt();
+  c = await hover(); await page.mouse.click(c.x, c.y); await page.keyboard.press('End'); await page.keyboard.type(' moi'); await W.settle(page, 500);
+  const t1 = await cellTxt(); expect.ok(t1 !== t0 && t1.length === t0.length + 4, 'gõ vào một ô');
+  await page.keyboard.press('Control+z'); await W.settle(page, 500); expect.equal(await cellTxt(), t0, 'Hoàn tác'); await page.keyboard.press('Control+y'); await W.settle(page, 500); expect.equal(await cellTxt(), t1, 'Làm lại');
+  await page.keyboard.press('Control+z'); await W.settle(page, 500);
 
   step('Chọn cả bảng bằng nút góc, chọn một cột: đổi phông, đậm cho mọi ô mà không đặt vùng chọn từng ô (bảng 142 trang từng treo máy)');
   await page.evaluate(() => { const o = Selection.prototype.addRange; window.__ar = 0; Selection.prototype.addRange = function (r) { window.__ar++; return o.call(this, r); }; });

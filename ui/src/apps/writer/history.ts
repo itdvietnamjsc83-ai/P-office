@@ -42,6 +42,7 @@ export function cleanClone(el: Element): Element {
     if (x !== c && x.getAttribute?.('inputmode') === 'none') x.removeAttribute('inputmode'); // khung chữ đang khóa bàn phím (shell/kb-lock.tsx)
     if (x.hasAttribute?.('data-jw')) x.removeAttribute('data-jw');
     // mã tạm của ngăn Xem lại, gắn sau khi thao tác đã ghi thành bước: để lại thì mỗi lần Hoàn tác lại sinh thêm một bước, bấm mãi không lùi được
+    if (x.hasAttribute?.('data-zr')) x.removeAttribute('data-zr'); // đoạn trong bảng lề ô bằng 0 (layout.ts markRoom)
     if (x.hasAttribute?.('data-rid')) x.removeAttribute('data-rid');
     if (x.hasAttribute?.('data-rsel')) x.removeAttribute('data-rsel'); // hàng nằm trong vùng bôi đen (cell-select.ts)
     if (x.hasAttribute?.('data-tbc')) x.removeAttribute('data-tbc'); // đoạn trống bị ảnh "Trên và dưới" đẩy xuống (layout.ts markTbClear)
@@ -95,6 +96,8 @@ export class DocHistory {
   private future: Snap[] = [];
   private cur: Snap | null = null;
   private cache = new WeakMap<Element, string>();
+  /** chuỗi của từng hàng trong bảng dài: đổi một hàng hay bề rộng cột thì các hàng khác khỏi chép lại (bảng 500 trang: 0,7 giây mỗi lần chụp) */
+  private rowsC = new WeakMap<Element, string>();
   private mo: MutationObserver;
   private watched: (HTMLElement | null)[] = [];
   private pending = false;
@@ -141,6 +144,8 @@ export class DocHistory {
     const roots = this.watched;
     for (const rec of recs) {
       if (rec.attributeName === 'data-rsel' || rec.attributeName === 'data-rid') continue;
+      for (let e: Node | null = rec.target; e && !roots.includes(e as HTMLElement); e = e.parentNode) if (e.nodeName === 'TR') this.rowsC.delete(e as Element);
+      rec.addedNodes.forEach((x) => { if (x.nodeName === 'TR') this.rowsC.delete(x as Element); else if (x.nodeType === 1 && /^T(ABLE|BODY|HEAD|FOOT)$/.test(x.nodeName)) (x as Element).querySelectorAll('tr').forEach((q) => this.rowsC.delete(q)); });
       let n: Node | null = rec.target;
       while (n && n.parentNode && !roots.includes(n.parentNode as HTMLElement)) n = n.parentNode;
       if (n && n.nodeType === 1 && n.parentNode && roots.includes(n.parentNode as HTMLElement)) this.cache.delete(n as Element);
@@ -153,8 +158,26 @@ export class DocHistory {
     if (n.nodeType === 3) return esc((n as Text).data);
     const el = n as Element;
     let s = this.cache.get(el);
-    if (s === undefined) { s = cleanClone(el).outerHTML; this.cache.set(el, s); }
+    if (s === undefined) { s = (el.tagName === 'TABLE' && (el as HTMLTableElement).rows.length > 60 ? this.serTable(el) : null) ?? cleanClone(el).outerHTML; this.cache.set(el, s); }
     return s;
+  }
+  /** Như cleanClone(bảng).outerHTML, ghép từ chuỗi của từng hàng. null: bảng có cấu trúc lạ */
+  private serTable(t: Element): string | null {
+    const shell = (e: Element, inner: string) => { const h = cleanClone(e.cloneNode(false) as Element).outerHTML, k = h.lastIndexOf('</'); return h.slice(0, k) + inner + h.slice(k); };
+    const list = (e: Element): string | null => {
+      const out: string[] = [];
+      for (const c of Array.from(e.childNodes)) {
+        if (c.nodeType === 3) { if (!(c as Text).data.trim()) out.push((c as Text).data); else return null; continue; }
+        if (c.nodeType !== 1) return null;
+        const q = c as Element;
+        if (q.classList.contains('pg-gap')) continue;
+        if (q.tagName === 'TR') { let s = this.rowsC.get(q); if (s === undefined) { s = cleanClone(q).outerHTML; this.rowsC.set(q, s); } out.push(s); }
+        else if (e === t && /^T(BODY|HEAD|FOOT)$/.test(q.tagName)) { const s = list(q); if (s === null) return null; out.push(shell(q, s)); }
+        else out.push(cleanClone(q).outerHTML);
+      }
+      return out.join('');
+    };
+    const s = list(t); return s === null ? null : shell(t, s);
   }
   private snap(): Snap {
     const roots = this.getRoots();

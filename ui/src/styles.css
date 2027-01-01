@@ -1050,7 +1050,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 .pp-clone .doc { zoom: var(--hz, 1) !important; transform: var(--hzt, none) !important; transform-origin: 0 0; }
 .doc-zoom { display: contents; }
 .doc-zoom[style] { display: block; flex: none; }
-.ruler.sticky { position: sticky; top: -18px; z-index: 15; margin: -18px 0 14px; justify-content: center; border-bottom: 1px solid var(--line); }
+/* thước nằm trên các tay nắm của bảng (.tt-layer 20): cuộn giữa bảng dài, tay nắm kéo cột chạy dọc cả bảng không được đè lên vạch cột trên thước */
+.ruler.sticky { position: sticky; top: -18px; z-index: 21; margin: -18px 0 14px; justify-content: center; border-bottom: 1px solid var(--line); }
 .ruler.sticky .ruler-in { margin-left: 0; }
 /* Thước và trang luôn cùng trục: cả hai rộng ít nhất bằng vùng cuộn và nở theo trang khi cửa sổ hẹp hơn trang
    (trước đây trang tràn ra mép trái không cuộn tới được, còn thước co lại nên lệch khỏi trang) */
@@ -1573,9 +1574,12 @@ html[data-lang="en"] .ed .kobj:empty::after { content: 'Object'; }
 .ed table[data-cm] > tbody > tr > td, .ed table[data-cm] > tbody > tr > th { padding: var(--cm); box-sizing: border-box; }
 /* lề trên/dưới của hàng theo ô tiếp nối của ô gộp dọc (docx-read rowMar) */
 .ed tr[data-rm] > :is(td, th) { padding-top: var(--rmt) !important; padding-bottom: var(--rmb) !important; }
-.ed table[data-cm][data-wdx][style*="--cme"] > tbody > tr > :is(td, th):last-child { padding: var(--cme); }
-/* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; --mr0 = thụt phải của chính đoạn (layout.ts cellRoom) */
-.ed table[style*="--zr"] > tbody > tr > :is(td, th):not([style*="padding"]) > p:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }
+/* Đừng viết luật dạng [style*="…"] cho thẻ CHA (kể cả trong :not): Chromium coi mọi lần ghi style ở bất kỳ khối bao nào là phải tính lại kiểu của mọi ô, mọi đoạn
+   bên trong, bảng 500 trang mất 0,35 giây mỗi lần đổi chiều cao khung, cỡ phóng (L42-03) → dùng biến hoặc dấu đặt ở chính thẻ đó */
+.ed table { --cme: initial; }
+.ed table[data-cm][data-wdx] > tbody > tr > :is(td, th):last-child { padding: var(--cme, var(--cm)); }
+/* lề ô bằng 0: bù nửa viền mỗi bên bằng lề phải âm của đoạn; data-zr do layout.ts markRoom đặt, --mr0 = thụt phải của chính đoạn (cellRoom) */
+.ed p[data-zr]:not([data-mirw]) { margin-right: calc(var(--mr0, 0px) - var(--zr)) !important; }
 /* khoảng cách "Tự động" của Word (data-asp): đoạn đầu ô bảng không có khoảng trước, đoạn cuối ô không có khoảng sau (đo trên PDF Word, Tập 5 trang 96).
    Không viết bằng :has(~ …): Safari dò lại cả tài liệu mỗi lần thêm/bớt một khối (260 trang: 10 ms một khối, Hoàn tác đứng 7 giây – W129) */
 .ed :is(td, th) > p[data-asp*="b"][style*="14pt"]:first-of-type:not(:is(table, ul, ol) ~ p):not([data-push]) { margin-top: 0 !important; }
@@ -2577,7 +2581,8 @@ html[data-lang="en"] .body-ed [data-blk][contenteditable="false"]:hover::after {
 /* hàng bị ngắt qua trang: ô căn giữa/dưới căn trong phần trang trên (khối đệm đầu ô do chia trang tính) */
 .ed td[data-pgva], .ed th[data-pgva] { vertical-align: top !important; }
 /* lớp phủ bảng chạy qua trang (hàng tiêu đề lặp lại, che viền ở chỗ ngắt hàng) */
-.pg-ovl, .pg-ovl *, .pg-und { user-select: none; }
+.pg-ovl, .pg-ovl *, .pg-und, .po-live, .po-live * { user-select: none; }
+.ed > table.po-drag { clip-path: inset(100%); } /* đang kéo đường kẻ bảng dài: bảng đóng thế vẽ thay (table-fold.ts). Không dùng opacity, visibility, display: WebKit tính lại kiểu cả bảng, 500 trang mất 1,3 giây */
 .pg-und { position: absolute; left: 0; top: 0; width: 100%; height: 0; min-height: 0; pointer-events: none; z-index: -1; }
 .ed [data-cut][data-cut] { background-color: transparent !important; border-color: transparent !important; border-image: none !important; }
 .pg-ovl table.pg-hdr { border-collapse: collapse; }
@@ -3378,7 +3383,7 @@ html.shape-draw :is(.sheet-scroll, .slide-stage, .grid, .body-ed) { touch-action
 .ext-links { display: flex; gap: 12px; } .ext-links table { flex: 1; border-collapse: collapse; align-self: flex-start; } .ext-links th, .ext-links td { text-align: left; padding: 5px 8px; border: 1px solid var(--line); } .ext-links tr.on td { background: var(--hover); } .ext-btns { display: flex; flex-direction: column; gap: 8px; }
 .pm-bar svg { width: 18px; height: 18px; }
 /* Chữ nghệ thuật của Writer: phần chữ bên trong có màu riêng thì hiện đúng màu đó, không lấy phần tô chuyển sắc của chữ bao ngoài */
-.ed [style*="--tfx"] [style^="color"], .ed [style*="--tfx"] [style*="; color"] { -webkit-text-fill-color: currentColor; }
+.ed [style^="color"], .ed [style*="; color"] { -webkit-text-fill-color: currentColor; }
 
 /* Con trỏ gõ chữ đậm của Writer (writer/caret.ts); ô nhập nằm trong trang vẫn dùng con trỏ của trình duyệt */
 html.own-caret .writer-scroll :is([contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']) { caret-color: transparent; }

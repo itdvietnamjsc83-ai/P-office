@@ -71,7 +71,7 @@ import { hfDecoCss, type DocxModel, type FnOpts, type HF, type HfDeco } from './
 import { BorderDialog, FRAME_PRESETS, FrameThumb, LINE_STYLES, NO_BORDER, PageFrame, WIDTHS, type BorderScope, type BorderTab, type PageBorder } from './writer/borders';
 import { applyObj, initObj, type ObjCtx } from './writer/obj-borders';
 import { HI_ZOOM, colZoomCss, hiZoomCss, lhZoomCss, splitThinBorders, preClear,
-  brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
+  brkLabel, DEFAULT_SETUP_BASE, GAP, MARGIN_PRESETS, MM, PAPERS, applySecCols, stripSecCols, ownMargins, changeCaseInSelection, clearPagination, unwrapJbk, softenNbspAtCaret, fmtNum, insertBreak, dropGapsAtCaret, lineTops, padPushes, pageSize, markRoom, paginate, lastShownChild, placeCaret, showTailPara, setComposing, isComposing, composingSplit,
   type CaseMode, type Margins, type PageSetup,
 } from './writer/layout';
 import { specOf, warmCharts } from '../shell/chart-clip';
@@ -170,7 +170,7 @@ import { isolate, markAt, markBox, markOf, sameLevel, setLiKind, setLiSuff, setM
 import { markMenu, type MarkKindChange, type MarkScope } from './writer/mark-menu';
 import { SEL_EACH, selLayer } from './writer/sel-band';
 import { gridLayer } from './writer/grid-lines';
-import { unfold } from './writer/table-fold';
+import { liveEl, liveOf, unfold } from './writer/table-fold';
 import { clearRange, rangeAnyDeco, rangeHasDeco, rangeHasScript, rangeIs, clearRise, clearScale, clearHidden, selState, type SelState, setDeco, styleRange, toggleDeco, toggleRange, toggleScript, type DecoKind, type StyleResult } from './writer/runstyle';
 
 export interface AppProps {
@@ -1158,7 +1158,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** vị trí các con trỏ thụt lề của khối chứa el (theo mép trái trang) */
   const rulerOf = (el: HTMLElement) => {
     const blk = el.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,blockquote');
-    const root = blk && (bodyRef.current?.contains(blk) ? bodyRef.current : coverRef.current?.contains(blk) ? coverRef.current : null);
+    const root = blk && (bodyRef.current?.contains(blk) || blk.closest('.po-live') ? bodyRef.current : coverRef.current?.contains(blk) ? coverRef.current : null);
     if (!blk || !root || blk.closest('.wsp, .hf')) return null;
     const bb0 = blk.getBoundingClientRect();
     const pb = root === bodyRef.current ? bodyPageBox(bb0) : (() => { const pg = root.closest<HTMLElement>('.page'); if (!pg) return null; const r = pg.getBoundingClientRect(); return { left: r.left, z: r.width / (pg.offsetWidth || 1) || 1, g: null as (SecPx & { even?: boolean }) | null }; })();
@@ -1192,7 +1192,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const rulerTable = (el: HTMLElement): number[] | null => {
     const t = el.closest<HTMLElement>('td,th')?.closest<HTMLTableElement>('table');
     if (!t || t.closest('.wsp, .hf, .wsh, .pg-ovl')) return null;
-    const inBody = !!bodyRef.current?.contains(t);
+    const inBody = !!bodyRef.current?.contains(t) || !!t.closest('.po-live');
     if (!inBody && !coverRef.current?.contains(t)) return null;
     const a0 = (el.closest('td,th') ?? el).getBoundingClientRect();
     const pb = inBody ? bodyPageBox(a0) : (() => { const pg = t.closest<HTMLElement>('.page'); if (!pg) return null; const r = pg.getBoundingClientRect(); return { left: r.left, z: r.width / (pg.offsetWidth || 1) || 1 }; })();
@@ -1415,7 +1415,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   const relayDeps = [fnSepPx, paged, ph, pw, mt, mb, setup.start, setup.lineNums, PITCH, mirror, ml, mr, brkGeo, setup.hdrDist, setup.ftrDist, setup.paper, setup.landscape, JSON.stringify(setup.custom), JSON.stringify(setup.m), setup.gutterPos];
   /** soft: lượt kiểm lại sau khi mở tệp – nội dung, khổ trang, mép đầu/chân trang vẫn như lần chia vừa xong thì thôi */
   const relayout = useCallback((soft?: boolean) => {
-    unfold(); // bảng dài vừa kéo xong đang gấp phần ngoài màn hình (writer/table-fold.ts)
+    const dragged = unfold(); // bảng dài vừa kéo xong: bỏ bảng đóng thế (writer/table-fold.ts)
     const flow = flowRef.current, ed = bodyRef.current, began = performance.now();
     if (!flow || !ed) return;
     if (stylesShown.current !== stylesNow.current) { hiddenLayout.current = true; return; } // luật kiểu chưa có hiệu lực: chia trang ngay sau khi có
@@ -1425,7 +1425,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     stampHeadNums(ed, headNumRef.current); // số đề mục (data-hn) trước khi đo – cùng số ở trang, Dẫn hướng, mục lục
     // Tài liệu đang ẩn (tab tệp khác đang mở, cửa sổ thu nhỏ…): mọi phép đo trả 0 → chia trang sẽ gộp hết vào một trang ngắn,
     // nền trang mất, chữ tràn ra ngoài. Hoãn lại, chia trang lại toàn bộ khi tài liệu hiện ra (hiddenLayout + ResizeObserver).
-    if (!ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
+    // (vừa kéo chuột trên bảng thì tài liệu chắc chắn đang hiện; đo ở đây là dàn cả bảng dài thêm một lần với chỗ sang trang cũ)
+    if (dragged ? !ed.isConnected : !ed.getClientRects().length || !flow.offsetHeight) { hiddenLayout.current = true; return; }
     if (composingSplit(ed)) return; // gõ xong cụm (compositionend) sẽ chia trang
     if (hiddenLayout.current) { hiddenLayout.current = false; dirtyRef.current.all = true; } // lượt này chia lại toàn bộ, lượt đã hẹn khi còn ẩn không phải làm nữa
     if (!mpFlat.current && mpRef.current?.classList.contains('on')) { withFlat(() => relayoutRef.current(soft)); return; } // xem nhiều trang: đo ở bố cục một cột
@@ -1433,7 +1434,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (ed.querySelector('.fld[data-instr*="SEQ" i]')) refreshSeq(ed, fmtNumber, headLevelOf, HEAD_QUERY); // số chú thích Hình, Bảng – trước tham chiếu chéo
     if (ed.querySelector('a.xref')) refreshXrefs(ed, xrefPage.current, false, 'other'); // tham chiếu chéo theo số đề mục/tên đề mục hiện hành; số trang: sau khi chia trang xong
     if (!paged) {
-      clearPagination(ed); applySecCols(ed, null); // các chế độ không chia trang: chữ của trang ngang theo bề rộng chung, không dời/giãn
+      clearPagination(ed); applySecCols(ed, null); markRoom(ed); // các chế độ không chia trang: chữ của trang ngang theo bề rộng chung, không dời/giãn
       if (ed.querySelector('.tabst:not([style*="width"])')) layoutTabs(ed, (blk) => !!blk.querySelector('.tabst:not([style*="width"])'));
       placeShapes(ed, sgeoOf(flow, 0, false));
       setLineNos((p) => (p.length ? [] : p));
@@ -7814,10 +7815,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     beginColDrag(t, i, e.clientX, zoom / 100, {
       shift: true, // trên thước: cột bên trái vạch giãn ra, cả bảng rộng theo (kéo đường kẻ trong bảng mới là chia lại giữa hai cột)
       onMove: (d) => {
-        const k = i === 0 ? 0 : i - 1;
-        setRulDrag({ x: d.xs?.[i] ?? colEdges(t, el.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
-        const nt = rulerTable(el); if (nt) setRulT(nt);
-        const nr = rulerOf(el); if (nr) setRul(nr);
+        const k = i === 0 ? 0 : i - 1, lv = liveEl(el);
+        setRulDrag({ x: d.xs?.[i] ?? colEdges(liveOf(t), lv.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
+        const nt = rulerTable(lv); if (nt) setRulT(nt);
+        const nr = rulerOf(lv); if (nr) setRul(nr);
       },
       onEnd: (ch) => { setRulDrag(null); if (ch) afterChange(); },
     });

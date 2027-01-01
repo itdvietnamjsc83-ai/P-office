@@ -1327,10 +1327,21 @@ const jbSig = new WeakMap<HTMLElement, string>();
 let jbEpoch = 0;
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener?.('loadingdone', () => { jbEpoch++; });
 const spaceW = new Map<string, number>();
-const jbSpace = (cs: CSSStyleDeclaration) => {
-  const f = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+/** các thuộc tính phông của một kiểu, đọc một lần: mỗi lần đọc một thuộc tính của getComputedStyle là trình duyệt viết lại giá trị thành chữ, đoạn 30 chữ
+    đọc đi đọc lại vài trăm lần (bảng 500 trang: gần một giây trên Mac). Chỉ dùng trong một lượt tính, khi kiểu của đoạn đứng yên */
+type JFont = { size: number; plain: boolean; f: string; k: string; kern: string; ls: number; sp?: number };
+const JFONT = new WeakMap<CSSStyleDeclaration, JFont>();
+const jfontOf = (cs: CSSStyleDeclaration): JFont => {
+  let v = JFONT.get(cs); if (v) return v;
+  const a = `${cs.fontStyle} ${cs.fontWeight}`, fam = cs.fontFamily, size = cs.fontSize, kern = cs.fontKerning, f = `${a} 1000px ${fam}`;
+  v = { size: parseFloat(size), plain: cs.textTransform === 'none' && cs.fontVariantCaps === 'normal', f, k: `${jbEpoch}|${kern}|${f}|`, kern, ls: parseFloat(cs.letterSpacing) || 0 };
+  const own = `${a} ${size} ${fam}`; v.sp = spaceW.get(own) ?? spaceOf(own, v.size);
+  JFONT.set(cs, v); return v;
+};
+const jbSpace = (cs: CSSStyleDeclaration) => jfontOf(cs).sp!;
+const spaceOf = (f: string, size: number) => {
   let w = spaceW.get(f);
-  if (w === undefined) { const cv = document.createElement('canvas').getContext('2d'); if (cv) { cv.font = f; w = cv.measureText(' ').width; } else w = parseFloat(cs.fontSize) * 0.25; spaceW.set(f, w); }
+  if (w === undefined) { const cv = document.createElement('canvas').getContext('2d'); if (cv) { cv.font = f; w = cv.measureText(' ').width; } else w = size * 0.25; spaceW.set(f, w); }
   return w;
 };
 /* Bề rộng ĐÚNG của chữ theo phông (đo ở cỡ 1.000 px rồi quy về cỡ thật). Trình duyệt làm tròn từng chữ về 1/64 px: một dòng 15–20 chữ rộng dư
@@ -1344,20 +1355,20 @@ function glyphW(f: string, g: string): number {
   return w;
 }
 function exactRun(t: string, cs: CSSStyleDeclaration): number | null {
-  const size = parseFloat(cs.fontSize);
-  if (!(size > 0) || cs.textTransform !== 'none' || cs.fontVariantCaps !== 'normal') return null;
-  const f = `${cs.fontStyle} ${cs.fontWeight} 1000px ${cs.fontFamily}`, k = `${jbEpoch}|${cs.fontKerning}|${f}|${t}`;
+  const q = jfontOf(cs), { size, f } = q;
+  if (!(size > 0) || !q.plain) return null;
+  const k = q.k + t;
   let w = exactMemo.get(k);
   if (w === undefined) {
     exactCv ??= document.createElement('canvas').getContext('2d'); if (!exactCv) return null;
-    exactCv.font = f; if ('fontKerning' in exactCv) exactCv.fontKerning = cs.fontKerning as CanvasFontKerning;
+    exactCv.font = f; if ('fontKerning' in exactCv) exactCv.fontKerning = q.kern as CanvasFontKerning;
     // WebKit không cho tắt co cặp chữ (kerning) khi đo bằng canvas: cộng từng chữ cái, giữ các cụm phông ghép thành một nét (ff, fi, fl)
-    if (!('fontKerning' in exactCv) && cs.fontKerning === 'none') { w = 0; for (const g of t.match(/ff?[il]|ff|[\s\S]\p{M}*/gu) ?? []) w += glyphW(f, g); w /= 1000; }
+    if (!('fontKerning' in exactCv) && q.kern === 'none') { w = 0; for (const g of t.match(/ff?[il]|ff|[\s\S]\p{M}*/gu) ?? []) w += glyphW(f, g); w /= 1000; }
     else w = exactCv.measureText(t).width / 1000;
     if (exactMemo.size > 20000) exactMemo.clear();
     exactMemo.set(k, w);
   }
-  return w * size + (parseFloat(cs.letterSpacing) || 0) * t.length;
+  return w * size + q.ls * t.length;
 }
 
 /** Phần co cặp chữ giữa chữ cái và dấu cách bên cạnh ("Bộ Y tế": Y với hai dấu cách) – chỉ khi bật w:kern; Word tính cả phần này khi xét dòng */
@@ -1476,8 +1487,8 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
     if (!s) continue;
     const cs = getComputedStyle(t.parentElement!);
     const fnl = t.parentElement!.closest<HTMLElement>('sup.fnref[data-fl]');
-    if (t.parentElement!.classList.contains('jb0')) { const c0 = getComputedStyle(t.parentElement!.parentElement!); ns += s.length; sw += s.length * (jbSpace(c0) + (parseFloat(c0.letterSpacing) || 0)) * zm; continue; } // dấu cách thừa đang ẩn ở đầu dòng
-    const sp1 = (jbSpace(cs) + (parseFloat(cs.letterSpacing) || 0)) * zm; // co/giãn ký tự áp cả cho dấu cách như Word
+    if (t.parentElement!.classList.contains('jb0')) { const c0 = getComputedStyle(t.parentElement!.parentElement!); ns += s.length; sw += s.length * (jbSpace(c0) + jfontOf(c0).ls) * zm; continue; } // dấu cách thừa đang ẩn ở đầu dòng
+    const sp1 = (jbSpace(cs) + jfontOf(cs).ls) * zm; // co/giãn ký tự áp cả cho dấu cách như Word
     const pre = cs.whiteSpace.startsWith('pre'), re = pre ? /\n|[^ \n]+| +/g : /[^ ]+| +/g; let m: RegExpExecArray | null; // chú thích giữ dấu xuống dòng trong chữ
     while ((m = re.exec(s))) {
       if (m[0] === '\n') { br = true; prevSpace = true; cur = null; continue; }
@@ -1510,7 +1521,7 @@ function jbWords(el: HTMLElement, zm: number): JWord[] | null {
         const afterSp: boolean = prevSpace || !c;
         // hai dấu cách liền nhau của tệp Word được đọc thành " " + U+00A0: vẫn là dấu cách co giãn được, không thuộc bề rộng chữ
         if (afterSp && ns) for (let q = from; q < from + len - 1 && s[q] === '\u00a0'; q++) { ns++; sw += sp1; w0 -= sp1; }
-        if (afterSp && ns === 1 && out.length && cs.fontKerning !== 'none') sw += spaceKern(out[out.length - 1].ec, w[0], cs) * zm;
+        if (afterSp && ns === 1 && out.length && jfontOf(cs).kern !== 'none') sw += spaceKern(out[out.length - 1].ec, w[0], cs) * zm;
         cur = { l: a.left, r: z.right, w: w0, t: a.top, b: a.bottom, sp: afterSp ? lastSp : null, hy: afterSp ? null : { node: t, off: from }, cs, node: t, off: from, len, ec: w[k - 1], en: t, eo: from + len, br, tab, odd, ns, sw };
         br = false; tab = 0; odd = false; ns = 0; sw = 0;
         out.push(cur); prevSpace = false;
@@ -1593,7 +1604,7 @@ function pullUp(ws: JWord[], at: number, i: number, avail: number, z: number, ha
     let keep = ov0 + dl <= 0.25 * sn + capTol && ov / n <= (punct ? JB_HANG : JB_K) * give;
     const m = Math.min(0.25 * sn - ov0 - dl, (punct ? JB_HANG : JB_K) * give * n - ov) / z;
     if (m > -1.2 - slack && m < 0.8) { // sát ngưỡng: xét lại bằng bề rộng đúng
-      const c0 = ws[at].cs, s1 = exactRun(' ', c0), fs = (s1 ? s1 / (jbSpace(c0) + (parseFloat(c0.letterSpacing) || 0)) : 1) / z;
+      const c0 = ws[at].cs, s1 = exactRun(' ', c0), fs = (s1 ? s1 / (jbSpace(c0) + jfontOf(c0).ls) : 1) / z;
       let e = -avail / z - slack, wl = 0, es = 0;
       for (let k = at; k <= j; k++) { wl = exactWord(ws[k], z); e += wl; if (k > at) { e += ws[k].sw * fs; if (k > k0) es += ws[k].sw * fs; } }
       if (k0 > at) for (let k = at + 1; k <= k0; k++) e += ws[k].tab / z;
@@ -1693,7 +1704,7 @@ function planNatural(ws: JWord[], el: HTMLElement, cs: CSSStyleDeclaration, z: n
     while (!stop(i + 1) && sum + ws[i + 1].sw + tb(i + 1) + ws[i + 1].w <= avail + 0.02 * z) { i++; sum += ws[i].sw + tb(i) + ws[i].w; }
     let k0 = at; if (tabbed) for (let k = at + 1; k <= i + 1 && k < ws.length; k++) if (ws[k].tab) k0 = k;
     if (k0 > at && !sameLine(ws[at], ws[k0])) return null; // chỗ xuống dòng quanh dấu tab chưa ổn định
-    const c0 = ws[at].cs, s1 = exactRun(' ', c0), fs = (s1 ? s1 / (jbSpace(c0) + (parseFloat(c0.letterSpacing) || 0)) : 1) / z;
+    const c0 = ws[at].cs, s1 = exactRun(' ', c0), fs = (s1 ? s1 / (jbSpace(c0) + jfontOf(c0).ls) : 1) / z;
     const exact = (to: number) => { let e = (ws[k0].l - ws[at].l) / z; for (let k = k0; k <= to; k++) e += ew(k) + (k > k0 ? ws[k].sw * fs : 0); return e - avail / z - slack; };
     const next = stop(i + 1) ? null : ws[i + 1];
     if (i > at && ws[i].sp && avail - sum < NAT_EDGE * z && exact(i) > tol) { brks.push(i); i--; }
@@ -1795,6 +1806,16 @@ function naturalEdge(ed: HTMLElement, roots: HTMLElement[] | null | undefined): 
     return b.width > 0 && w * z - b.width < (60 + num) * z; // dòng dài nhất còn cách lề dưới một chữ
   });
 }
+/** Đoạn nằm ngay trong ô của bảng lề ô bằng 0 (--zr trên bảng, ô không đặt lề riêng): đánh dấu data-zr cho luật CSS nới đoạn (styles.css) */
+export function markRoom(ed: HTMLElement, roots?: HTMLElement[] | null) {
+  const on = !!ed.querySelector('table[style*="--zr"]'); if (!on && !ed.querySelector('p[data-zr]')) return;
+  const memo = new Map<Element, boolean>();
+  for (const p of within(ed, roots, on ? 'td > p, th > p' : 'p[data-zr]')) {
+    const c = p.parentElement!; let z = memo.get(c);
+    if (z === undefined) { const t = c.parentElement?.parentElement?.parentElement; memo.set(c, (z = /^T[DH]$/.test(c.tagName) && !!t && t.tagName === 'TABLE' && c.parentElement!.parentElement!.tagName === 'TBODY' && !!t.style.getPropertyValue('--zr') && !/padding/.test(c.getAttribute('style') ?? ''))); }
+    if (z !== p.hasAttribute('data-zr')) { if (z) p.setAttribute('data-zr', ''); else p.removeAttribute('data-zr'); }
+  }
+}
 /** Bảng lề ô bằng 0 (--zr): chép thụt phải của từng đoạn sang --mr0 để luật CSS nới đoạn vẫn giữ đúng thụt phải (styles.css) */
 function cellRoom(ed: HTMLElement, roots: HTMLElement[] | null | undefined) {
   if (!ed.querySelector('table[style*="--zr"]')) return;
@@ -1802,6 +1823,32 @@ function cellRoom(ed: HTMLElement, roots: HTMLElement[] | null | undefined) {
     const mr = p.style.marginRight; if (p.style.getPropertyValue('--mr0') === mr) continue;
     if (mr) p.style.setProperty('--mr0', mr); else p.style.removeProperty('--mr0');
   }
+}
+/** Đoạn chữ trơn trong ô bảng mà chỗ xuống dòng nào cũng rõ ràng: xếp thử bằng bề rộng chữ theo phông (nhớ sẵn theo từng chữ), mọi chỗ giữ hay đưa chữ
+    xuống đều cách ngưỡng hơn CLEAR px, tức planNatural chắc chắn không phải sửa gì → khỏi đo từng chữ trên màn hình (bảng 500 trang có hơn một vạn đoạn).
+    Không chắc (có thẻ định dạng, số tự động, chỗ ngắt giữa chữ, chữ dài hơn ô, hình nổi trong bảng…) thì trả false để đo như thường */
+const CLEAR = 3.5; // NAT_EDGE + phần chênh bề rộng ô (cellSlack, dưới 2 px), còn lại là làm tròn
+function clearLines(el: HTMLElement, cs: CSSStyleDeclaration, easy: Map<Element, boolean>, slacks: SlackMemo): boolean {
+  const t = el.firstChild as Text | null;
+  if (!t || t.nodeType !== 3 || t.nextSibling || el.hasAttribute('data-jw') || el.tagName === 'LI' || el.classList.contains('fn-note')) return false;
+  const tb = el.parentElement!.closest('td, th')?.closest('table'); if (!tb) return false;
+  let ok = easy.get(tb);
+  if (ok === undefined) easy.set(tb, (ok = !tb.querySelector('[data-wrap], [data-anc], [style*="float"]:not(.pg-gap)')));
+  const q = ok ? jfontOf(cs) : null;
+  if (!q || q.kern !== 'none' || !q.plain || !/^(0px|normal)$/.test(cs.wordSpacing) || cs.whiteSpace !== 'normal' || /[^\p{L}\p{M}\p{N} .,;:()%"“”]/u.test(t.data)) return false;
+  const px = (v: string) => parseFloat(v) || 0;
+  const W = px(cs.width) - (cs.boxSizing === 'border-box' ? px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth) : 0), ti = cs.textIndent, sp = exactRun(' ', cs); if (!(W > 0) || !/px$/.test(ti) || sp === null) return false;
+  let sum = parseFloat(ti), first = true, edge = 0;
+  const near = (d: number) => d < CLEAR && (d < NAT_EDGE + 0.5 || d < (edge ||= NAT_EDGE + 0.5 + Math.abs(cellSlack(el, zoomOf(el), slacks)))); // ở giữa: xét bằng đúng phần chênh của ô này
+  for (const w of t.data.split(' ')) {
+    if (!w) continue;
+    const x = exactRun(w, cs); if (x === null || x > W - CLEAR) return false;
+    const to = sum + (first ? 0 : sp) + x;
+    if (near(Math.abs(to - W)) || (first && to > W)) return false;
+    if (to > W) sum = x; else sum = to;
+    first = false;
+  }
+  return true;
 }
 /** Co khoảng trắng các dòng căn đều như Word. Làm theo lượt cho cả danh sách đoạn: đo hết rồi mới ghi, ghi hết rồi mới đo lại – xen kẽ
     đo và ghi thì mỗi dòng phải dàn lại cả bảng chứa nó (Tập 4: bảng vài trăm hàng, mở tệp mất hơn một phút) */
@@ -1813,9 +1860,10 @@ export function fixJustify(els: HTMLElement[]) {
     const kids = !!el.firstElementChild, gaps = kids ? Array.from(el.querySelectorAll<HTMLElement>('span.pg-gap')) : [];
     // mục danh sách có danh sách con: chỉ xét phần chữ của chính mục đó, các mục con tự tính riêng
     const nest = kids && el.tagName === 'LI' && !!el.querySelector(NESTED);
-    const own = () => (nest ? Array.from(el.childNodes, (n) => (n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as HTMLElement).matches(NESTED) ? (n as HTMLElement).outerHTML : '')).join('\u0001') : el.innerHTML);
+    const own = () => (nest ? Array.from(el.childNodes, (n) => (n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as HTMLElement).matches(NESTED) ? (n as HTMLElement).outerHTML : '')).join('\u0001') : el.firstElementChild ? el.innerHTML : '\u0002' + (el.textContent ?? ''));
     // chữ ký: phông/cỡ/khoảng cách thừa hưởng, thụt dòng đầu, số/dấu đầu dòng (::before, kiểu nạp sau) đổi cũng phải tính lại
-    const sig = () => { const c = getComputedStyle(el), bf = getComputedStyle(el, '::before'); return `${jbEpoch}|${c.getPropertyValue('--jfe').trim()}|${el.clientWidth}|${c.fontFamily}|${c.fontSize}|${c.wordSpacing}|${c.letterSpacing}|${c.textIndent}|${c.textAlign}|${bf.content}|${bf.width}|${bf.fontSize}|${gaps.length ? own().replace(/<span class="pg-gap\b[^>]*><\/span>/g, '') : own()}`; };
+    let num = true; // có số, dấu tự động đứng trước chữ
+    const sig = () => { const c = getComputedStyle(el), bf = getComputedStyle(el, '::before'), bc = bf.content, none = bc === 'none' || bc === 'normal'; num = !none; return `${jbEpoch}|${c.getPropertyValue('--jfe').trim()}|${el.clientWidth}|${c.fontFamily}|${c.fontSize}|${c.wordSpacing}|${c.letterSpacing}|${c.textIndent}|${c.textAlign}|${bc}|${none ? '' : `${bf.width}|${bf.fontSize}`}|${gaps.length ? own().replace(/<span class="pg-gap\b[^>]*><\/span>/g, '') : own()}`; };
     // (lề đối xứng: đoạn vắt trang đang được nới rộng, mirrorBlocks – cũng đo ở bề rộng thật)
     const disp = gaps.map((g) => g.style.display), w0 = el.dataset.mirw !== undefined ? el.style.width : null, mird0 = el.style.getPropertyValue('--mird');
     // dấu dẫn của dòng mục lục đang rộng theo chỗ xuống dòng CŨ: đẩy số trang xuống dòng dưới, dòng cuối bị coi là dòng giữa và mất thêm một chữ
@@ -1827,17 +1875,20 @@ export function fixJustify(els: HTMLElement[]) {
       if (nest) Array.from(el.children).forEach((c) => { if (c.matches('span.jbk')) { c.replaceWith(...Array.from(c.childNodes)); el.normalize(); } else if (!c.matches(NESTED)) unwrapJbk(c); });
       else if (kids && el.querySelector('span.jbk')) unwrapJbk(el);
     };
-    return { el, sig, open, back, strip, lead };
+    return { el, sig, open, back, strip, lead, num: () => num };
   });
   all.forEach((x) => x.open());
   // đang gõ bộ gõ trong đoạn: không gỡ/bọc nút chữ (làm đứt cụm đang gõ) – chia trang sau khi gõ xong sẽ tính lại
   const typing = composing ? window.getSelection()?.focusNode ?? null : null;
-  const todo = all.filter((x) => jbSig.get(x.el) !== x.sig() && !(typing && x.el.contains(typing)));
+  const was = new Map<HTMLElement, string>(); // chữ ký của các đoạn chỉ có chữ: tính xong mà vẫn không có thẻ nào bên trong thì giữ nguyên, khỏi đọc lại
+  const todo = all.filter((x) => { const g = x.sig(); if (!x.el.firstElementChild) was.set(x.el, g); return jbSig.get(x.el) !== g; }).filter((x) => !(typing && x.el.contains(typing)));
   todo.forEach((x) => { x.lead.forEach((t) => { t.style.width = '0px'; }); x.strip(); });
   hideLeadSpace(todo.map((x) => x.el));
-  const slacks = new Map<Element, number>();
+  const slacks = new Map<Element, number>(), easy = new Map<Element, boolean>();
   const plans = todo.map((x) => {
-    const z = zoomOf(x.el), cs = getComputedStyle(x.el);
+    const cs = getComputedStyle(x.el);
+    if (!x.num() && clearLines(x.el, cs, easy, slacks)) return { ...x, z: 1, right: 0, hangP: false, slack: 0, ws: null as JWord[] | null, nat: true, plan: { segs: [] as JSeg[], brks: [] as number[], starts: [] as number[] } };
+    const z = zoomOf(x.el);
     const hangP = !!cs.getPropertyValue('--jfe').trim() && !x.el.closest('td, th'); // dấu câu treo: chỉ tệp bố cục Đông Á, ngoài bảng
     const right = x.el.getBoundingClientRect().right - ((parseFloat(cs.paddingRight) || 0) + (parseFloat(cs.borderRightWidth) || 0)) * z; // mép phải vùng chữ
     const slack = cellSlack(x.el, z, slacks);
@@ -1881,7 +1932,7 @@ export function fixJustify(els: HTMLElement[]) {
   }
   slow.forEach((x) => x.strip());
   fixSlow(slow.filter((x) => !x.nat));
-  todo.forEach((x) => jbSig.set(x.el, x.sig()));
+  todo.forEach((x) => jbSig.set(x.el, (x.el.firstElementChild ? undefined : was.get(x.el)) ?? x.sig()));
   all.forEach((x) => x.back());
 }
 /** Kiểu giãn dòng của khối (data-lr): 'x' chính xác, 'a' tối thiểu, không có = bội số. CSS .ed dời chữ trong hộp dòng theo kiểu đó */
@@ -1958,6 +2009,7 @@ function markStrut(ed: HTMLElement, roots: HTMLElement[] | null) {
 }
 function paginateIn(flow: HTMLElement, ed: HTMLElement, o: PaginateOpts, roots: HTMLElement[] | null): number {
   within(ed, roots, '[data-stf]').forEach(clearStrut);
+  markRoom(ed, roots);
   syncFontLines(ed, roots, o.wcOff);
   if (fontTouched.size) { const l = [...fontTouched].filter((e) => ed.contains(e)); [...fontTouched].forEach((e) => { if (!e.isConnected || ed.contains(e)) fontTouched.delete(e); }); if (l.length) syncFontLines(ed, l); }
   markStrut(ed, roots);
@@ -3396,10 +3448,15 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
   let gapBg = '#e5e7eb';
   for (let e = flow.parentElement; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) { gapBg = c; break; } }
   const line = (w: string, st: string, c: string) => (parseFloat(w) > 0 && st !== 'none' && st !== 'hidden' ? `${w} ${st} ${c}` : 'none');
+  // việc đã làm theo từng hàng bị ngắt (bảng nghìn trang: nghìn mặt nạ, nghìn việc – dò hết cho mỗi mặt nạ thì mất hàng giây)
+  type Cut = Extract<PlanOp, { kind: 'gap' | 'push' | 'trgap' }>;
+  const byGrp = new Map<number, Cut[]>();
+  for (const op of ops) if ((op.kind === 'gap' || op.kind === 'push' || op.kind === 'trgap') && op.grp !== undefined) { const l = byGrp.get(op.grp); if (l) l.push(op); else byGrp.set(op.grp, [op]); }
+  const boxes = new Map<HTMLTableElement, DOMRect>(), boxOf = (t: HTMLTableElement) => { let q = boxes.get(t); if (!q) boxes.set(t, (q = t.getBoundingClientRect())); return q; };
   for (const b of bands) {
     let y1 = -Infinity;
-    for (const op of ops) {
-      if ((op.kind !== 'gap' && op.kind !== 'push' && op.kind !== 'trgap') || op.grp !== b.grp || op.pg !== b.pg) continue;
+    for (const op of byGrp.get(b.grp) ?? []) {
+      if (op.pg !== b.pg) continue;
       const y = op.kind !== 'push' ? (op.gap ? (natRect(op.gap, z).top - fr.top) / z : -Infinity)
         : (natRect(op.el, z).top - fr.top) / z - (parseFloat(op.el.style.marginTop) || 0) + (op.m0 ?? 0);
       y1 = Math.max(y1, y);
@@ -3414,7 +3471,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     y1 = Math.min(y1, limit);
     const y2 = G.top(b.pg + 1) + T(b.pg + 1);
     if (y2 - y1 < 1) continue;
-    const tr = b.table.getBoundingClientRect();
+    const tr = boxOf(b.table);
     const m = document.createElement('div');
     const a1 = G.top(b.pg) + G.h(b.pg) - y1, a2 = G.top(b.pg + 1) - y1;
     m.className = 'pg-mask';
@@ -3426,11 +3483,14 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
   }
   const done = new Set<string>();
   const parW = new Map<HTMLElement, number[]>(); // bề rộng thật các đoạn của hàng tiêu đề gốc
+  const nth = new Map<Element, number>(); ed.querySelectorAll('table').forEach((t, i) => nth.set(t, i));
+  const heads = new Map<HTMLTableElement, { hdr: HTMLTableRowElement[]; tb: HTMLTableElement }>(); // hàng tiêu đề đã dựng của từng bảng: các trang sau chép lại, chỉ khác độ cao
   for (const r of reps) {
-    const key = r.pg + '|' + Array.prototype.indexOf.call(ed.querySelectorAll('table'), r.table);
+    const key = r.pg + '|' + (nth.get(r.table) ?? -1);
     if (done.has(key) || !r.hdr.length) continue;
     done.add(key);
-    const y = G.top(r.pg) + T(r.pg);
+    const y = G.top(r.pg) + T(r.pg), had = heads.get(r.table);
+    if (had && had.hdr === r.hdr) { const c = had.tb.cloneNode(true) as HTMLTableElement; c.style.top = y - eTop + 'px'; (c as unknown as OvlEl).__t = r.table; add.push(c); continue; }
     const tb = r.table.cloneNode(false) as HTMLTableElement;
     tb.removeAttribute('id');
     if (tb.dataset.sx !== undefined) unSx(tb); // dời theo trang ngang (lề !important) không áp cho bản sao đặt tuyệt đối
@@ -3465,7 +3525,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
     tb.style.position = 'absolute'; tb.style.left = (tr.left - edR.left) / z - transX(r.table) + 'px'; tb.style.top = y - eTop + 'px';
     tb.style.width = tr.width / z + 'px'; tb.style.margin = '0'; tb.style.tableLayout = 'fixed'; tb.style.background = pageBg;
     tb.classList.add('pg-hdr');
-    (tb as unknown as OvlEl).__t = r.table;
+    (tb as unknown as OvlEl).__t = r.table; heads.set(r.table, { hdr: r.hdr, tb });
     add.push(tb);
   }
   if (add.length) ovl.append(...add);
