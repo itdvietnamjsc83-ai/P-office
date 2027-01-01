@@ -1,4 +1,7 @@
 {"s":{
+"Chọn nhiều ô":"Select multiple shapes",
+"Chạm vào từng ô để chọn thêm, chạm lại để bỏ chọn. Chạm ra ngoài để thôi.":"Tap each shape to add it, tap again to remove it. Tap outside to finish.",
+"Chạm hoặc bấm vào từng ô trong sơ đồ, nhóm hình để chọn nhiều ô rồi sửa cùng lúc. Trên máy tính có thể giữ Ctrl rồi bấm từng ô":"Tap or click each shape in the diagram or group to select several and edit them together. On a computer you can also hold Ctrl and click each one",
 "Cùng dòng với chữ":"In line with text",
 "Hình nằm trong dòng như một chữ cái lớn, đi theo chữ khi gõ thêm. Căn trái, giữa, phải theo đoạn chứa hình.":"The picture sits in the line like a large letter and moves with the text. It is aligned left, center or right with its paragraph.",
 "Hình bên trái, chữ bên phải":"Picture left, text right",

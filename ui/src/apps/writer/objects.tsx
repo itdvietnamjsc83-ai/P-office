@@ -455,9 +455,9 @@ export function setSize(el: HTMLElement, w: number, h: number) {
 /** kéo bằng viền, bấm vào trong thì tới chữ: hình có chữ, nhóm và sơ đồ nằm trong dòng chảy của chữ */
 const edged = (el: HTMLElement) => !!el.querySelector(':scope > .wsh-tx') || (el.classList.contains('obj-group') && !isFloating(el));
 /** Khung chọn, tay cầm đổi cỡ, tay cầm xoay; kéo để di chuyển đối tượng nổi. */
-export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void; /** bấm viền hình đang sửa chữ: thôi sửa chữ, chọn cả hình */ onWhole?: (el: HTMLElement) => void; /** chạm, không kéo, trong khung nhóm nổi: chọn hình con ở đó */ onTap?: (el: HTMLElement, x: number, y: number) => void }) {
+export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void; /** bấm viền hình đang sửa chữ: thôi sửa chữ, chọn cả hình */ onWhole?: (el: HTMLElement) => void; /** chạm, không kéo, trong khung nhóm nổi: chọn hình con ở đó */ onTap?: (el: HTMLElement, x: number, y: number, add: boolean) => void }) {
   const [boxes, setBoxes] = useState<{ el: HTMLElement; x: number; y: number; w: number; h: number; r: number }[]>([]);
-  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number; l0: string; t0: string }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; mx: number; my: number; raf?: number }>(null);
+  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number; l0: string; t0: string }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; tap?: HTMLElement; add?: boolean; mx: number; my: number; raf?: number }>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; w: number; h: number; caret: { x: number; y: number; h: number } | null } | null>(null);
   const applyRef = useRef<(shift: boolean) => void>(() => undefined);
   const z = p.zoom / 100;
@@ -481,7 +481,7 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
     const up = () => {
       const d = drag.current; if (!d) return;
       drag.current = null; if (d.raf) cancelAnimationFrame(d.raf);
-      if (d.kind === 'move' && !d.flow && d.items.length === 1 && Math.hypot(d.mx - d.sx, d.my - d.sy) < 4 && (isGroupObj(d.items[0].el) || isPart(d.items[0].el))) { const it = d.items[0]; it.el.style.left = it.l0; it.el.style.top = it.t0; p.onTap?.(it.el, d.mx, d.my); return; }
+      if (d.kind === 'move' && !d.flow && d.tap && Math.hypot(d.mx - d.sx, d.my - d.sy) < 4 && (isGroupObj(d.tap) || isPart(d.tap))) { d.items.forEach((it) => { it.el.style.left = it.l0; it.el.style.top = it.t0; }); p.onTap?.(d.tap, d.mx, d.my, !!d.add); return; }
       if (d.flow) {
         setGhost(null);
         if (!d.on) return; // chỉ bấm, chưa kéo
@@ -547,7 +547,7 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
     const r = target.getBoundingClientRect();
     const ed = target.closest('.ed') as HTMLElement;
     if (flow) { const b = boxOf(target, z); drag.current = { kind, flow, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: 0, cy: 0, items: ed ? [{ el: target, l: b.x, t: b.y, w: b.w, h: b.h, l0: '', t0: '' }] : [] }; return; }
-    drag.current = { kind, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z, l0: el.style.left, t0: el.style.top }; }) };
+    drag.current = { kind, tap: target, add: e.ctrlKey || e.metaKey || e.shiftKey, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z, l0: el.style.left, t0: el.style.top }; }) };
   };
   return (
     <div className={'obj-layer' + (ghost ? ' dragging' : '')}>

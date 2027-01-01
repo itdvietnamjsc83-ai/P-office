@@ -5738,8 +5738,14 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   /** xóa đối tượng; nhóm hết hình con thì bỏ luôn nhóm */
   const dropObjs = (els: HTMLElement[]) => els.forEach((o) => { let g = o.parentElement?.closest<HTMLElement>('.obj-group') ?? null; o.remove(); while (g && !g.children.length) { const u = g.parentElement?.closest<HTMLElement>('.obj-group') ?? null; g.remove(); g = u; } });
   /** chạm tiếp vào một ô của nhóm, sơ đồ đang chọn → hình con ở đó (chạm sát viền nhóm: vẫn là cả nhóm) */
-  const partUnder = (g: HTMLElement, x: number, y: number): HTMLElement | null => {
-    if (!isGroupObj(g) || !selObjs.some((q) => rootObj(q) === g)) return null; const b = g.getBoundingClientRect(); if (Math.min(x - b.left, b.right - x, y - b.top, b.bottom - y) <= 4) return null;
+  const [partMulti, setPartMulti] = useState(false); // đang ở chế độ Chọn nhiều ô: chạm ô nào thì thêm, chạm lại thì bỏ ô đó
+  useEffect(() => { if (partMulti && !selObjs.some((o) => isPart(o) || isGroupObj(o))) setPartMulti(false); }, [selObjs, partMulti]);
+  const togglePartMulti = () => { if (!partMulti) notify('Chạm vào từng ô để chọn thêm, chạm lại để bỏ chọn. Chạm ra ngoài để thôi.'); setPartMulti(!partMulti); };
+  const ungroupSel = () => { setPartMulti(false); setSelObjs([...new Set(selObjs.map(rootObj))].flatMap((o) => ungroup(o))); objChanged(); };
+  /** chọn hình con o của nhóm top; add: cộng thêm hay bỏ bớt (Ctrl, chế độ Chọn nhiều ô), bỏ hết thì về cả nhóm */
+  const pickPart = (o: HTMLElement, add: boolean) => setSelObjs((cur) => { if (!add) return [o]; const g = rootObj(o), l = cur.filter((x) => isPart(x) && rootObj(x) === g); const n = l.includes(o) ? l.filter((x) => x !== o) : [...l, o]; return n.length ? n : [g]; });
+  const partUnder = (g: HTMLElement, x: number, y: number, ctrl = false): HTMLElement | null => {
+    if (!isGroupObj(g) || !(selObjs.some((q) => rootObj(q) === g) || (ctrl && !selObjs.length))) return null; const b = g.getBoundingClientRect(); if (Math.min(x - b.left, b.right - x, y - b.top, b.bottom - y) <= 4) return null;
     const g1 = g.classList.contains('obj-group') ? g : openGroup(g); if (!g1) return null;
     if (g1 !== g) { syncShapes(); histRef.current?.adopt(); } return partAt(g1, x, y) ?? (g1 !== g ? g1 : null); // nhóm mở từ tệp: tách thành từng hình con, vẫn là một nhóm
   };
@@ -5819,8 +5825,21 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** sửa kiểu (tô, viền, mũi tên) của các hình vẽ đang chọn */
   const selShapes = () => selObjs.filter((o) => o.classList.contains('wsh') && (() => { try { return JSON.parse(o.dataset.ws ?? '').k === 'sp'; } catch { return false; } })());
+  /* Nhóm, sơ đồ mở từ tệp là một hình vẽ liền: đọc kiểu các hình con qua bản sao đã tách (viewLeaves); chỉ khi người dùng thật sự sửa mới tách bản trong tài liệu (liveLeaves) */
+  const grpViews = useRef(new WeakMap<HTMLElement, { ws: string; leaves: HTMLElement[] }>()), viewOf = useRef(new WeakMap<HTMLElement, { root: HTMLElement; i: number }>());
+  const spIn = (g: HTMLElement) => Array.from(g.querySelectorAll<HTMLElement>('.wsh')).filter((o) => wsOf(o)?.k === 'sp');
+  const viewLeaves = (o: HTMLElement): HTMLElement[] => {
+    const c = grpViews.current.get(o); if (c && c.ws === o.dataset.ws) return c.leaves;
+    const box = document.createElement('div'), k = o.cloneNode(true) as HTMLElement; box.appendChild(k); const g = openGroup(k), leaves = g ? spIn(g) : [];
+    leaves.forEach((e, i) => viewOf.current.set(e, { root: o, i })); grpViews.current.set(o, { ws: o.dataset.ws ?? '', leaves }); return leaves;
+  };
+  const liveLeaves = (l: HTMLElement[]): HTMLElement[] => {
+    const done = new Map<HTMLElement, { g: HTMLElement; kids: HTMLElement[] } | null>();
+    const out = l.flatMap((e) => { const v = viewOf.current.get(e); if (!v) return [e]; if (!done.has(v.root)) { const g = v.root.isConnected ? openGroup(v.root) : null; done.set(v.root, g && { g, kids: spIn(g) }); } const k = done.get(v.root)?.kids[v.i]; return k ? [k] : []; });
+    if (done.size) setSelObjs((cur) => cur.map((o) => done.get(o)?.g ?? o)); return out;
+  };
   const editShapes = (f: (ws: WS, el: HTMLElement) => void, list?: HTMLElement[]) => {
-    const els = list ?? selShapes();
+    const els = list ? liveLeaves(list) : selShapes();
     if (!els.length) { notify('Chọn một hình vẽ (đường thẳng, hình khối, hộp văn bản).'); return; }
     els.forEach((el) => { const ws: WS = JSON.parse(el.dataset.ws!); f(ws, el); putWs(el, ws); });
     objChanged();
@@ -5837,14 +5856,15 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   };
   /** hình vẽ đang chọn → thẻ Định dạng hình và bảng chuột phải dùng chung với Sheet, Slide. Nhóm hình: tô, viền, bóng áp cho mọi hình trong nhóm */
   const shpImg = useRef<HTMLInputElement>(null), shpImgTo = useRef<HTMLElement[]>([]);
-  const leafShapes = (els: HTMLElement[]) => els.flatMap((o) => (o.classList.contains('obj-group') ? Array.from(o.querySelectorAll<HTMLElement>('.wsh')) : [o])).filter((o) => o.classList.contains('wsh') && wsOf(o)?.k === 'sp');
+  const leafShapes = (els: HTMLElement[]) => els.flatMap((o) => (o.classList.contains('obj-group') ? Array.from(o.querySelectorAll<HTMLElement>('.wsh')) : isGroupObj(o) ? viewLeaves(o) : [o])).filter((o) => o.classList.contains('wsh') && wsOf(o)?.k === 'sp');
   const shapeHost = (els: HTMLElement[]): ShapeHost | null => {
     const list = leafShapes(els), one = els.length === 1 ? els[0] : null; if (!list.length || els.some((o) => !leafShapes([o]).length)) return null;
-    const grp = els.some((o) => o.classList.contains('obj-group')), solid = list.filter((o) => !isLineWs(wsOf(o)!)), top = els.filter((o) => solid.includes(o)), a = solid[0] ?? list[0], ws = wsOf(a)!, tx = top.find((o) => shpTx(o)), z = zoom / 100;
+    const grp = els.some(isGroupObj), solid = list.filter((o) => !isLineWs(wsOf(o)!)), top = els.filter((o) => solid.includes(o)), a = solid[0] ?? list[0], ws = wsOf(a)!, tx = top.find((o) => shpTx(o)), z = zoom / 100, hasTx = (o: HTMLElement) => !!shpTx(o)?.textContent?.trim();
     const CM = 96 / 2.54, cm = (v: number) => (v / CM).toFixed(2).replace('.', ','), bx = { w: parseFloat(els[0].style.width) || wsOf(els[0])?.w || 0, h: parseFloat(els[0].style.height) || wsOf(els[0])?.h || 0 };
     const fill = (f: (cur: WS['fill']) => WS['fill']) => editShapes((w) => { w.fill = f(w.fill); }, solid), txt = (f: (o: HTMLElement) => void) => { top.filter((o) => shpTx(o)).forEach(f); objChanged(); }, all = (f: (o: HTMLElement) => void) => { els.forEach(f); objChanged(); };
     const p0 = tx?.querySelector<HTMLElement>('.wsh-tx [data-b="p"], .wsh-tx [data-b^="h"]'), ha = p0 ? getComputedStyle(p0).textAlign : '';
     return {
+      parts: els.every((o) => isPart(o) || isGroupObj(o)) && new Set(els.map(rootObj)).size === 1 ? { on: partMulti, toggle: togglePartMulti } : undefined,
       name: els.length > 1 ? 'Các hình đang chọn' : grp ? 'Nhóm hình' : isLineWs(ws) ? 'Đường thẳng' : shapeTitle(a, ws) === 'Hộp văn bản' ? 'Hộp văn bản' : shapeName({ kind: 'rect', prst: ws.prst, path: ws.d } as Parameters<typeof shapeName>[0]),
       line: !solid.length, group: false, grp, many: els.length > 1 || grp, noClip: els.length > 1, theme: pal.c, fill: ws.fill ?? { kind: 'none' }, ln: ws.ln ? { ...ws.ln, pd: DN_OF(ws.ln) } : null, shadow: ws.sh, prst: ws.d ? undefined : ws.prst,
       text: { has: !!tx, va: tx ? wsOf(tx)?.tx?.va ?? 't' : undefined, ha: ha === 'start' ? 'left' : ha || undefined, color: p0?.style.color || undefined },
@@ -5854,7 +5874,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         const { dn: _d, ...l } = w.ln ?? { c: '#000000', w: 4 / 3 }, { pd, ...n } = lineWith({ ...l, pd: w.ln ? DN_OF(w.ln) : undefined }, p); w.ln = { ...n, ...(pd ? { dn: pd } : {}) };
       }, list),
       setShadow: (v) => editShapes((w) => { if (v) w.sh = v; else delete w.sh; }, list),
-      setPrst: (it) => editShapes((w) => { w.prst = it.prst; delete w.d; delete w.nf; if (it.adj) w.adj = [...it.adj]; else delete w.adj; }, solid),
+      setPrst: (it) => editShapes((w) => { w.prst = it.prst; delete w.d; delete w.nf; if (it.adj) w.adj = [...it.adj]; else delete w.adj; }, els.length === 1 && smartOf(els[0].dataset.name) && solid.some(hasTx) ? solid.filter(hasTx) : solid), // chọn cả sơ đồ: đổi các ô có chữ, mũi tên nối giữ nguyên
       editText: () => typeInShape(a), dropText: () => txt(removeShapeText), textColor: (c) => txt((o) => setShapeTextColor(o, c)), textV: (v) => txt((o) => setShapeVAlign(o, v)), textH: (v) => txt((o) => setShapeHAlign(o, v)),
       smart: els.length === 1 && smartOfEl(els[0]) ? () => setSmart({ el: els[0], sh: smartOfEl(els[0])! }) : undefined,
       insert: (it) => void insertShape(it), textBox: () => insertShape('Hộp văn bản'),
@@ -6363,7 +6383,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       ] },
       ...(pic?.look ?? []),
       ...(els.length > 1 ? [{ label: 'Nhóm lại', icon: lucideMenuIcon(Group), shortcut: 'Ctrl+G', onClick: () => { const g = group(els, z); if (g) { setSelObjs([g]); objChanged(); } } }] : []),
-      ...(els.some(canUngroup) ? [{ label: 'Bỏ nhóm', icon: lucideMenuIcon(Ungroup), onClick: () => { setSelObjs(els.flatMap((o) => ungroup(o))); objChanged(); } }] : []),
+      ...(els.some(canUngroup) ? [{ label: 'Bỏ nhóm', icon: lucideMenuIcon(Ungroup), onClick: ungroupSel }] : []),
       { sep: true },
       ...(els.length === 1 ? [{ label: 'Bố trí và kích thước…', onClick: () => setObjDlg(ob) }, { label: 'Văn bản thay thế…', onClick: () => setAltDlg(ob) }] : []),
       { label: els.length > 1 ? 'Xóa các hình đã chọn' : `Xóa ${noun}`, icon: lucideMenuIcon(Trash2), shortcut: 'Delete', onClick: () => { dropObjs(els); setSelObjs([]); afterChange(); } },
@@ -7172,8 +7192,8 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         { label: 'Căn các ảnh, hình đã chọn với nhau', icon: alignToIcon('selected'), checked: alignRel === 'sel', onClick: () => setAlignRel('sel') },
       ];
   const objGroupMenu = (): MenuItem[] => [
-        { label: 'Nhóm các ảnh, hình đã chọn', icon: lucideMenuIcon(Group), shortcut: 'Ctrl+G', disabled: selObjs.length < 2, onClick: () => { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } },
-        { label: 'Bỏ nhóm', disabled: !selObjs.some(canUngroup), onClick: () => { setSelObjs(selObjs.flatMap((o) => ungroup(o))); objChanged(); } },
+        { label: 'Nhóm các ảnh, hình đã chọn', icon: lucideMenuIcon(Group), shortcut: 'Ctrl+G', disabled: selObjs.length < 2 || selObjs.some(isPart), onClick: () => { const g = group(selObjs, zoom / 100); if (g) { setSelObjs([g]); objChanged(); } } },
+        { label: 'Bỏ nhóm', disabled: !selObjs.some((o) => canUngroup(o) || isPart(o)), onClick: ungroupSel },
       ];
   const objPosMenu = (): MenuItem[] => [
       ...POSITIONS.map((l, i) => ({ label: l, preview: <span className="pos-prev"><i style={{ left: ['8%', '38%', '68%'][i % 3], top: ['8%', '40%', '72%'][Math.floor(i / 3)] }} /></span>, onClick: onObjs((els) => els.forEach((o) => placeAt(o, i, objGeo()))) })),
@@ -8358,9 +8378,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
               return;
             }
             if (eqSel) closeEq('blur');
-            const top = ppMode || locked ? null : objOf(t), part = top && e.button === 0 ? partUnder(top, e.clientX, e.clientY) : top ? selObjs.find((q) => isPart(q) && q.contains(t)) ?? null : null, o = part ?? top;
+            const top = ppMode || locked ? null : objOf(t), part = top && e.button === 0 ? partUnder(top, e.clientX, e.clientY, e.ctrlKey || e.metaKey) : top ? selObjs.find((q) => isPart(q) && q.contains(t)) ?? null : null, o = part ?? top;
             if (o) {
-              const add = e.ctrlKey || e.metaKey || e.shiftKey;
+              const inMulti = partMulti && e.button === 0 && selObjs.some((q) => rootObj(q) === top || rootObj(q) === rootObj(o)), add = e.ctrlKey || e.metaKey || e.shiftKey || inMulti;
+              if (add && e.button === 0 && (part ? isPart(part) : inMulti)) { e.preventDefault(); bodyRef.current?.focus({ preventScroll: true }); if (!selObjs.length) setRequestTab({ id: 'objfmt', n: Date.now() }); if (part) { caretAtObj(part); pickPart(part, true); } refresh(); return; }
               setSelObjs((cur) => (e.button === 2 && cur.includes(o) ? cur : add ? (cur.includes(o) ? cur.filter((x) => x !== o) : [...cur.filter((x) => x !== top && (!part || isPart(x))), o]) : [o]));
               if (!selObjs.length) setRequestTab({ id: 'objfmt', n: Date.now() });
               // chọn CẢ hình: ảnh, đường kẻ, sơ đồ, nhóm hình (bấm lần đầu). Chữ trong sơ đồ, nhóm thì bấm lần nữa mới đặt con trỏ, như Word
@@ -8373,7 +8394,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
           {ruler}
           {docPages}
           {multiRects.length > 0 && <div className="multi-sel-layer" aria-hidden="true">{multiRects.map((r, i) => <div key={i} style={{ left: r.l, top: r.t, width: r.w, height: r.h }} />)}</div>}
-          {selObjs.length > 0 && !cropEl && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} onWhole={(o) => { bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }} onTap={(o, x, y) => { const k = partUnder(rootObj(o), x, y); if (!k) return; if (k === o) { if (shpTx(k)) typeInShape(k); return; } bodyRef.current?.focus({ preventScroll: true }); caretAtObj(k); setSelObjs([k]); refresh(); }} />}
+          {selObjs.length > 0 && !cropEl && !ppMode && <ObjTools host={scrollEl} sel={selObjs} zoom={zoom} tick={objTick} geo={objGeo} onChange={objChanged} onWhole={(o) => { bodyRef.current?.focus({ preventScroll: true }); caretAtObj(o); refresh(); }} onTap={(o, x, y, add0) => { const k = partUnder(rootObj(o), x, y), add = add0 || partMulti; if (!k) return; if (k === o && !add) { if (shpTx(k)) typeInShape(k); return; } bodyRef.current?.focus({ preventScroll: true }); caretAtObj(k); if (isPart(k)) pickPart(k, add); else setSelObjs([k]); refresh(); }} />}
           {view === 'print' && !ppMode && <TableTools host={scrollEl} zoom={zoom} onLine={(x, y) => { const l = tlineAt(x, y, 6); if (l) pickTline(l); }} onChange={() => { afterChange(); revealRef.current = false; }} disabled={protect === 'readonly' || protect === 'comments' || !!drawTbl} />}
           {drawTbl && <DrawTableLayer host={scrollEl} root={bodyRef.current} zoom={zoom} mode={drawTbl} onChange={() => { viewNote.current.clear(); afterChange(); /* bảng nằm đúng chỗ vừa vẽ, trang không trượt theo đoạn phía dưới */ }} onExit={() => setDrawTbl(null)} notify={notify} />}
         </div>
@@ -8426,7 +8447,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       }} />
       {cropEl?.isConnected && flowRef.current && createPortal(<CropBox key={cropEl.src.length} img={cropEl} host={flowRef.current} onDone={(ch) => { setCropEl(null); if (ch) objChanged(); else setObjTick((t) => t + 1); }} />, flowRef.current)}
       <input ref={m3Input} type="file" accept=".glb,.stl,.obj" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insertModel(f); }} />
-      <input ref={shpImg} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0], to = shpImgTo.current.filter((o) => o.isConnected); e.target.value = ''; if (f && to.length) void readImage(f).then((src) => editShapes((w) => { w.fill = { kind: 'img', src, n: Date.now() }; }, to), () => notify('Không đọc được ảnh này.')); }} />
+      <input ref={shpImg} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0], to = shpImgTo.current.filter((o) => o.isConnected || viewOf.current.get(o)?.root.isConnected); e.target.value = ''; if (f && to.length) void readImage(f).then((src) => editShapes((w) => { w.fill = { kind: 'img', src, n: Date.now() }; }, to), () => notify('Không đọc được ảnh này.')); }} />
       <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/gif,image/svg+xml,image/webp" hidden onChange={(e) => {
         const f = e.target.files?.[0];
         if (!f) return;

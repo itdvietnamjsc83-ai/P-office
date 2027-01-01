@@ -1,6 +1,6 @@
 /* Thẻ "Định dạng hình" và bảng lệnh chuột phải của hình vẽ, dùng chung cho Writer, Sheet, Slide.
    Mỗi phần mềm đưa vào một ShapeHost: trạng thái của hình đang chọn và các hàm sửa. */
-import { AlignCenterHorizontal, AlignHorizontalJustifyStart, Anchor, Baseline, BringToFront, Copy, Droplet, Frame, Group, Image as ImageIcon, Layers, MoveRight, PaintBucket, Palette, PenLine, RemoveFormatting, RotateCw, Scaling, Scissors, SendToBack, Shapes, Square, SquareStack, Repeat2, TextCursor, Trash2, Type, Workflow, type LucideIcon } from 'lucide-react';
+import { AlignCenterHorizontal, AlignHorizontalJustifyStart, Anchor, Baseline, BringToFront, Copy, CopyCheck, Droplet, Frame, Group, Image as ImageIcon, Layers, MoveRight, PaintBucket, Palette, PenLine, RemoveFormatting, RotateCw, Scaling, Scissors, SendToBack, Shapes, Square, SquareStack, Repeat2, TextCursor, Trash2, Type, Workflow, type LucideIcon } from 'lucide-react';
 import { colorItems } from './colors';
 import type { MenuItem } from './Menu';
 import { big, sm, stack, type Tab } from './types';
@@ -21,7 +21,7 @@ export interface ShapeHost {
   line: boolean; group: boolean;
   fill?: Fill; ln: Line | null; shadow?: string; prst?: string;
   text: { has: boolean; va?: 't' | 'ctr' | 'b'; ha?: string; color?: string };
-  many: boolean; /** nhóm hình là sơ đồ SmartArt: mở hộp sửa sơ đồ */ smart?: () => void; /** đang chọn cả nhóm hình */ grp?: boolean; /** nơi chưa chép được nhiều đối tượng một lần */ noClip?: boolean; theme?: string[];
+  many: boolean; /** nhóm hình là sơ đồ SmartArt: mở hộp sửa sơ đồ */ smart?: () => void; /** đang chọn cả nhóm hình */ grp?: boolean; /** nhóm hình hay ô trong nhóm: chế độ chọn nhiều ô */ parts?: { on: boolean; toggle: () => void }; /** nơi chưa chép được nhiều đối tượng một lần */ noClip?: boolean; theme?: string[];
   setFill(f: (cur: Fill | undefined) => Fill): void; setLine(p: Partial<Line> | null): void; setShadow(s: string | undefined): void; setPrst(it: LibShape): void;
   editText(): void; dropText(): void; textColor(c: string): void; textV(v: 't' | 'ctr' | 'b'): void; textH(a: 'left' | 'center' | 'right' | 'justify'): void;
   insert(it: LibShape): void; textBox(): void;
@@ -89,6 +89,7 @@ export function shapeTab(h: ShapeHost, o: { arrangeHead?: Tab['groups'][number][
     { id: 'sins', label: 'Chèn hình', items: [
       big({ id: 'sshape', label: 'Hình khối', icon: Shapes, tip: 'Chèn thêm một hình có sẵn: hình cơ bản, mũi tên, sơ đồ, chú thích, đường nối', menu: () => shapeGallery(h.insert), menuCols: 8 }),
       stack([sm({ id: 'stbox', label: 'Hộp văn bản', icon: Type, tip: 'Chèn một hộp để gõ chữ, đặt được ở bất kỳ chỗ nào', onClick: h.textBox })], ...(h.smart ? [[sm({ id: 'ssmart', label: 'Sửa sơ đồ', icon: Workflow, tip: 'Sửa nội dung, bố cục và màu của sơ đồ SmartArt đang chọn', onClick: h.smart })]] : []), [sm({ id: 'schange', label: 'Đổi hình', icon: Repeat2, disabled: !body, tip: 'Đổi hình đang chọn sang dạng khác, giữ nguyên chỗ, cỡ, màu và chữ', menu: () => shapeGallery(h.setPrst, true, h.prst), menuCols: 8 })]),
+      ...(h.parts ? [stack([sm({ id: 'sparts', label: 'Chọn nhiều ô', icon: CopyCheck, active: h.parts.on, tip: 'Chạm hoặc bấm vào từng ô trong sơ đồ, nhóm hình để chọn nhiều ô rồi sửa cùng lúc. Trên máy tính có thể giữ Ctrl rồi bấm từng ô', onClick: h.parts.toggle })])] : []),
     ] },
     ...(h.group ? [] : [{ id: 'sstyle', label: 'Kiểu hình', items: [
       ...(body ? [big({ id: 'sfill', label: 'Tô màu hình', icon: PaintBucket, swatch: baseColor(h.fill) || undefined, tip: 'Màu tô bên trong hình đang chọn, hoặc không tô màu', menu: fillM(h), menuCols: 10 }),
@@ -140,7 +141,7 @@ export function shapeStyleItems(h: ShapeHost): MenuItem[] {
 export function shapeCtx(h: ShapeHost, extra: MenuItem[] = []): MenuItem[] {
   const st = shapeStyleItems(h);
   return [
-    { header: true, label: h.smart ? 'Sơ đồ SmartArt' : h.name }, ...(h.smart ? [{ label: 'Sửa sơ đồ…', icon: I(Workflow), onClick: h.smart }, { sep: true as const }] : []), ...st, ...(st.length && h.line ? [{ sep: true as const }] : []),
+    { header: true, label: h.smart ? 'Sơ đồ SmartArt' : h.name }, ...(h.parts ? [{ label: 'Chọn nhiều ô', icon: I(CopyCheck), checked: h.parts.on, onClick: h.parts.toggle }] : []), ...(h.smart ? [{ label: 'Sửa sơ đồ…', icon: I(Workflow), onClick: h.smart }, { sep: true as const }] : []), ...st, ...(st.length && h.line ? [{ sep: true as const }] : []),
     ...(h.noClip ? [] : [{ label: 'Cắt', icon: I(Scissors), shortcut: 'Ctrl+X', onClick: h.cut }, { label: 'Sao chép', icon: I(Copy), shortcut: 'Ctrl+C', onClick: h.copy }]),
     { sep: true },
     { label: 'Thứ tự lớp', icon: I(Layers), sub: () => [...frontM(h)(), ...backM(h)()] },
