@@ -6422,9 +6422,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- menu chuột phải ---------- */
   const onContext = (e: React.MouseEvent) => {
-    // ngón tay giữ trên phần bảng đang bôi đen: nhắm vào chính vùng ô đó, không vào đường kẻ, số, chữ, trường nằm dưới ngón tay
-    const onSel = currentFormFactor() === 'desktop' ? null : selCellAt(e.clientX, e.clientY);
-    const t0: HTMLElement = onSel ?? (e.target as HTMLElement);
+    // bấm chuột phải, chạm giữ trên phần bảng đang bôi đen: nhắm vào chính vùng ô đó, không vào đường kẻ, số đầu dòng nằm dưới. Ngón tay che cả vùng nên
+    // bỏ qua luôn chữ, trường, hình bên dưới; chuột trỏ đúng hình, liên kết trong ô thì vẫn là hình, liên kết đó
+    const at = e.target as HTMLElement, onSel = selCellAt(e.clientX, e.clientY);
+    const t0: HTMLElement = onSel && (currentFormFactor() !== 'desktop' || at.closest('.tt-colresize, .tt-rowresize')) ? onSel : at;
     const t = t0.closest('.obj-layer') && selObjs[0] ? selObjs[0] : t0; // khung chọn phủ trên đối tượng đang chọn
     const onTableEdge = !!t.closest('.tt-layer'); // chuột phải lên mũi tên chọn cột/hàng ở mép bảng
     if (!t.closest('.ed') && !onTableEdge) return;
