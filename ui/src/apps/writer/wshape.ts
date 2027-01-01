@@ -9,6 +9,7 @@
      theo đúng mốc của neo).
    - Ghi DOCX: chưa sửa → XML gốc; sửa vị trí/cỡ/màu/chữ → vá XML gốc; hình mới → wps trong mc:AlternateContent.
    ===================================================================== */
+import { smartOf } from '../slide/smart-art';
 import type { DCtx, Fill, Line } from '../slide/dml';
 import { cmCuts, adjOf, custPath, fillElIn, fillOfEl, fillOfRef, lineOfEl, lineOfRef, prstPath, shadowOf, shadowOfRef, shadowXml } from '../slide/dml';
 import { NS_DECL, at, atn, escHtml, kid, parseXml, ser } from './docx-common';
@@ -993,7 +994,8 @@ export function smartToGroup(el: HTMLElement, orig: string | undefined, w: WCtx,
 const wsOf0 = (el: HTMLElement): WS | null => { try { return JSON.parse(el.dataset.ws ?? ''); } catch { return null; } };
 /** dòng chữ nhỏ trong ô của sơ đồ cao theo đúng cỡ chữ (như Word), không theo cỡ chữ của đoạn chứa sơ đồ */
 function strut(t: HTMLElement) {
-  if (!t.parentElement?.closest('[data-name^="Sơ đồ: "]')) return;
+  let g = t.parentElement; while (g && !(g.dataset.name && smartOf(g.dataset.name))) g = g.parentElement?.closest<HTMLElement>('.wsh, .obj-group') ?? null;
+  if (!g) return;
   t.querySelectorAll<HTMLElement>('[data-b="p"]').forEach((p) => {
     const l = Array.from(p.children).map((e) => /^([\d.]+)pt$/.exec((e as HTMLElement).style.fontSize)?.[1]); if (!l.length || l.some((v) => !v)) return;
     const v = Math.max(...l.map(Number)) + 'pt'; if (p.style.fontSize !== v) p.style.fontSize = v;
