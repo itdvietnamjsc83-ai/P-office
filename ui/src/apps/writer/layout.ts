@@ -440,8 +440,8 @@ export type SecCol = { sx: number; sw: number; tw: number };
 export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): number {
   let changed = 0;
   const kids = Array.from(ed.children) as HTMLElement[];
-  // bảng căn giữa rộng hơn vùng chữ: Word căn giữa theo lề – thò ra đều hai bên (lề auto của CSS chỉ cho tràn sang phải)
-  const wide = (b: HTMLElement, tw: number) => b.tagName === 'TABLE' && b.style.marginLeft === 'auto' && b.style.marginRight === 'auto' && b.offsetWidth > tw + 0.5;
+  // bảng căn giữa, căn phải rộng hơn vùng chữ: Word căn theo lề – thò ra đều hai bên, hoặc mép phải ở lề phải và thò sang trái (lề auto của CSS chỉ cho tràn sang phải)
+  const wide = (b: HTMLElement, tw: number) => b.tagName === 'TABLE' && b.style.marginLeft === 'auto' && b.offsetWidth > tw + 0.5;
   const autoTables: { b: HTMLElement; c: SecCol }[] = [];
   /* Đọc hết rồi mới ghi: đọc lề ngay sau khi ghi khối trước thì mỗi đoạn là một lần trình duyệt dàn lại cả tài liệu (tệp 152 trang có trang
      ngang: đổi Lề, Khổ giấy đứng thêm 6–8 giây trên bản Mac) */
@@ -490,7 +490,7 @@ export function applySecCols(ed: HTMLElement, cols: SecCol[] | null): number {
   for (let i = 0; i < autoTables.length; i++) {
     const { b, c } = autoTables[i], w = widths[i], right = b.style.marginRight !== 'auto';
     const off = right ? c.tw - w - (parseFloat(b.style.marginRight) || 0) : (c.tw - w) / 2;
-    const key = `a${c.sx.toFixed(1)},${c.sw.toFixed(1)},${c.tw.toFixed(1)},${Math.round(w)}`;
+    const key = `${right ? 'r' + b.style.marginRight : 'a'}${c.sx.toFixed(1)},${c.sw.toFixed(1)},${c.tw.toFixed(1)},${Math.round(w)}`;
     if (b.dataset.sx === key) continue;
     b.style.setProperty('--oml', off + 'px'); b.style.setProperty('--omr', '0px');
     b.style.setProperty('--sx', c.sx + 'px'); b.style.setProperty('--sw', c.sw + 'px');
@@ -3441,6 +3441,7 @@ function tableOverlay(flow: HTMLElement, ed: HTMLElement, fr: DOMRect, z: number
       c.querySelectorAll<HTMLElement>('[style*="translate"]').forEach((x) => { x.style.translate = ''; });
       c.querySelectorAll('.pg-gap').forEach((x) => x.remove());
       c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+      c.querySelectorAll('.tsel').forEach((x) => x.classList.remove('tsel')); // dấu chọn ô chỉ ở ô thật: bản sao mang theo thì lệnh tưởng chọn thừa ô, chọn cả bảng thành chọn lẻ (L40-01)
       // chữ trong bản sao xuống dòng đúng như hàng gốc: viền gộp ở bản sao làm ô rộng hơn 0,3 px, đủ giữ thêm một chữ (Tập 2 trang 59)
       let pw = parW.get(row); if (!pw) parW.set(row, pw = Array.from(row.querySelectorAll('p'), (p) => p.getBoundingClientRect().width / z));
       c.querySelectorAll('p').forEach((p, i) => { if (pw![i] > 0 && !p.style.width) { p.style.boxSizing = 'border-box'; p.style.width = pw![i].toFixed(3) + 'px'; } });
