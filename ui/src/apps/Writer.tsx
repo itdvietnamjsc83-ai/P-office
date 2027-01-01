@@ -5804,10 +5804,10 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       if (!r || !elAt || !bodyRef.current?.contains(elAt) || !(out ?? elAt).closest('p,h1,h2,h3,h4,h5,h6,li,td,th')) { putShapes(e, null); return; }
       if (out) r.setStartAfter(out);
       histRef.current?.flush(); r.collapse(false); for (const a of ['anc', 'wrap', 'pl', 'z', 'z0'] as const) delete e.dataset[a]; for (const a of ['left', 'top', 'position', 'zIndex'] as const) e.style[a] = '';
-      r.insertNode(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) { syncShapes(); setSelObjs([e]); setRequestTab({ id: 'objfmt', n: Date.now() }); } }); return;
+      r.insertNode(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) { syncShapes(); caretAtObj(e); /* nhân WebKit để con trỏ rơi vào chữ của ô đầu sơ đồ: lệnh căn chỉ ăn vào ô đó */ setSelObjs([e]); setRequestTab({ id: 'objfmt', n: Date.now() }); } }); return;
     }
     histRef.current?.flush(); for (const a of ['anc', 'z', 'z0', 'pl', 'wrap', 'rot', 'side', 'wc'] as const) if (o.dataset[a] !== undefined) e.dataset[a] = o.dataset[a]; else delete e.dataset[a]; Object.assign(e.style, { position: /^(front|behind)$/.test(wrapOf(o)) ? 'absolute' : '', float: o.style.float, display: o.style.display, clear: o.style.clear, margin: o.style.margin, shapeOutside: o.style.shapeOutside, left: o.style.left, top: o.style.top, zIndex: o.style.zIndex, transform: o.style.transform });
-    o.replaceWith(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) setSelObjs([e]); });
+    o.replaceWith(e); syncShapes(); afterChange(); requestAnimationFrame(() => { if (e.isConnected) { caretAtObj(e); setSelObjs([e]); } });
   };
   /** sửa kiểu (tô, viền, mũi tên) của các hình vẽ đang chọn */
   const selShapes = () => selObjs.filter((o) => o.classList.contains('wsh') && (() => { try { return JSON.parse(o.dataset.ws ?? '').k === 'sp'; } catch { return false; } })());
