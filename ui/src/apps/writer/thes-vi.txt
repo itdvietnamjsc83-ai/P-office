@@ -1,0 +1,436 @@
+đ;làm xong;hoàn thành,hoàn tất,kết thúc,làm xong,xong xuôi,hoàn thiện
+đ;đạt được;hoàn thành,đạt,đạt được,thực hiện được,thu được,giành được
+đ;bắt đầu làm;bắt đầu,khởi đầu,mở đầu,khởi sự,khởi động,triển khai,tiến hành
+đ;tổ chức làm;triển khai,thực hiện,tiến hành,thực thi,thi hành,tổ chức
+đ;làm theo quy định;thực hiện,thi hành,chấp hành,tuân thủ,tuân theo,chấp nhận,làm đúng
+đ;làm cho dừng lại;dừng,ngừng,đình chỉ,chấm dứt,tạm dừng,tạm ngừng,thôi
+đ;chưa làm ngay;hoãn,tạm hoãn,trì hoãn,lùi lại,dời lại,gác lại
+đ;làm kéo dài;kéo dài,gia hạn,nới dài,nối dài
+đ;làm nhanh hơn;đẩy nhanh,thúc đẩy,đẩy mạnh,tăng tốc,xúc tiến,tăng cường
+đ;làm mạnh hơn;tăng cường,củng cố,nâng cao,đẩy mạnh,gia cố
+đ;làm tốt hơn;cải thiện,cải tiến,nâng cao,nâng cấp,hoàn thiện,tối ưu
+đ;làm khác đi;thay đổi,đổi,biến đổi,chuyển đổi,điều chỉnh,cải biến
+đ;sửa cho đúng;sửa,sửa chữa,sửa đổi,chỉnh sửa,hiệu chỉnh,điều chỉnh,chữa,đính chính
+đ;dùng cái khác vào chỗ cũ;thay thế,thay,đổi,hoán đổi,thế chỗ
+đ;thêm vào;bổ sung,thêm,thêm vào,bổ trợ,bồi bổ,đưa thêm
+đ;làm nhiều lên;tăng,gia tăng,tăng lên,nâng lên,tăng thêm,phát triển
+đ;làm ít đi;giảm,giảm bớt,cắt giảm,hạ bớt,rút bớt,thu hẹp,hạ thấp,thuyên giảm
+đ;làm rộng ra;mở rộng,nới rộng,bành trướng,phát triển,khuếch trương
+đ;làm gọn lại;rút gọn,thu gọn,rút ngắn,tóm lược,cô đọng,giản lược,tinh gọn
+đ;bỏ đi;xóa,xóa bỏ,bỏ,loại bỏ,gạch bỏ,hủy bỏ,bãi bỏ,tẩy
+đ;làm mất hiệu lực;hủy,hủy bỏ,bãi bỏ,thu hồi,vô hiệu hóa,bác bỏ
+đ;đưa ra ý kiến;đề nghị,đề xuất,kiến nghị,đề đạt,gợi ý,nêu ý kiến
+đ;xin được làm;xin,xin phép,đề nghị,thỉnh cầu,yêu cầu
+đ;đòi phải làm;yêu cầu,đòi hỏi,đòi,buộc,bắt buộc
+đ;giao việc;giao,phân công,giao phó,ủy thác,ủy nhiệm,cắt cử,bàn giao
+đ;cho phép;cho phép,đồng ý,chấp thuận,chuẩn y,phê chuẩn,phê duyệt,chấp nhận
+đ;không cho làm;cấm,ngăn cấm,nghiêm cấm,không cho phép,ngăn chặn
+đ;không nhận;từ chối,khước từ,chối từ,bác bỏ,không chấp nhận
+đ;xem và duyệt;phê duyệt,duyệt,phê chuẩn,chuẩn y,thông qua,chấp thuận
+đ;xem xét kỹ;xem xét,cân nhắc,nghiên cứu,suy xét,xét,thẩm xét
+đ;xem lại cho đúng;kiểm tra,rà soát,soát xét,xem lại,kiểm soát,đối chiếu,thẩm tra
+đ;xem xét chuyên môn;thẩm định,thẩm tra,đánh giá,giám định,xem xét
+đ;nêu giá trị, mức độ;đánh giá,nhận xét,nhận định,bình giá,xếp loại,thẩm định
+đ;so hai bên;so sánh,đối chiếu,đối sánh,so,đọ
+đ;tìm hiểu kỹ;nghiên cứu,tìm hiểu,khảo cứu,khảo sát,khám phá,tìm tòi
+đ;xem tình hình thực tế;khảo sát,điều tra,thăm dò,tìm hiểu,thị sát
+đ;chia nhỏ để xem;phân tích,mổ xẻ,bóc tách,phân giải
+đ;gộp lại;tổng hợp,gộp,tập hợp,kết hợp,hợp nhất,gom,gộp chung
+đ;thu về một chỗ;thu thập,tập hợp,thu gom,sưu tầm,góp nhặt,gom góp
+đ;chia ra;chia,phân chia,phân bổ,chia sẻ,phân phối,chia đều
+đ;xếp theo loại;phân loại,xếp loại,phân nhóm,chia loại,sắp loại
+đ;xếp cho đúng chỗ;sắp xếp,bố trí,sắp đặt,xếp đặt,thu xếp,bài trí
+đ;tạo ra;tạo,tạo ra,làm ra,sáng tạo,tạo lập,chế tạo,sản sinh
+đ;dựng nên;xây dựng,thiết lập,tạo dựng,kiến tạo,gây dựng,dựng nên,thành lập
+đ;lập tổ chức;thành lập,sáng lập,thiết lập,lập,lập nên,khai sinh
+đ;viết văn bản;soạn thảo,soạn,biên soạn,viết,thảo,lập
+đ;ghi lại;ghi,ghi chép,ghi lại,ghi nhận,biên chép,ghi chú
+đ;đưa ra văn bản;ban hành,công bố,phát hành,ra
+đ;cho mọi người biết;công bố,thông báo,loan báo,công khai,tuyên bố,loan tin
+đ;báo tin;thông báo,báo,báo tin,báo cho biết,thông tin,nhắn
+đ;nói cho rõ;giải thích,giải trình,thuyết minh,cắt nghĩa,lý giải,làm rõ
+đ;trình bày;trình bày,nêu,diễn giải,trình,phát biểu,bày tỏ,thể hiện
+đ;chỉ ra;chỉ ra,nêu rõ,vạch ra,nêu ra,chỉ rõ
+đ;nhấn mạnh;nhấn mạnh,nêu bật,làm nổi bật,tô đậm
+đ;nói tắt lại;tóm tắt,tóm lược,tóm lại,khái quát,lược thuật
+đ;đưa ví dụ;minh họa,dẫn chứng,ví dụ,nêu ví dụ
+đ;chứng tỏ;chứng minh,chứng tỏ,minh chứng,chứng thực,cho thấy
+đ;xác nhận;xác nhận,chứng nhận,chứng thực,công nhận,thừa nhận,khẳng định
+đ;khẳng định;khẳng định,quả quyết,đoan chắc,cam đoan
+đ;hứa chắc;cam kết,cam đoan,hứa,hứa hẹn,bảo đảm
+đ;giữ cho chắc;bảo đảm,đảm bảo,bảo toàn,giữ vững
+đ;giữ gìn;bảo vệ,giữ gìn,gìn giữ,bảo quản,bảo tồn,che chở
+đ;chăm nom máy móc;bảo trì,bảo dưỡng,duy tu,tu bổ,chăm sóc
+đ;giữ như cũ;duy trì,giữ,giữ nguyên,giữ vững,bảo lưu
+đ;cất giữ;lưu trữ,lưu,lưu giữ,cất giữ,cất,bảo quản
+đ;giúp;giúp,giúp đỡ,hỗ trợ,trợ giúp,tương trợ,phụ giúp,đỡ đần
+đ;làm cùng nhau;hợp tác,phối hợp,cộng tác,liên kết,cùng làm,chung sức
+đ;gắn với nhau;kết nối,liên kết,nối,gắn kết,ghép nối,nối liền
+đ;tham gia;tham gia,tham dự,góp mặt,dự,góp phần
+đ;góp vào;đóng góp,góp,góp phần,cống hiến,góp sức
+đ;điều hành;quản lý,điều hành,điều khiển,quản trị,lãnh đạo,chỉ đạo,trông coi
+đ;dẫn dắt;lãnh đạo,chỉ đạo,dẫn dắt,dìu dắt,hướng dẫn,chỉ huy
+đ;chỉ cách làm;hướng dẫn,chỉ dẫn,chỉ bảo,dẫn dắt,bày vẽ
+đ;theo sát;theo dõi,giám sát,bám sát,theo sát,quan sát,trông chừng
+đ;nhìn;nhìn,xem,ngắm,trông,quan sát,ngó
+đ;giải quyết;giải quyết,xử lý,tháo gỡ,khắc phục,dàn xếp,thu xếp
+đ;sửa cái chưa được;khắc phục,sửa chữa,bù đắp,cải thiện,vượt qua
+đ;tránh trước;phòng ngừa,ngăn ngừa,đề phòng,phòng tránh,phòng chống
+đ;chặn lại;ngăn chặn,ngăn cản,cản trở,chặn,ngăn,cản
+đ;gây ra;gây ra,gây,gây nên,tạo ra,dẫn đến,làm phát sinh
+đ;kéo theo kết quả;dẫn đến,dẫn tới,đưa đến,kéo theo,gây ra
+đ;xuất hiện;xuất hiện,phát sinh,nảy sinh,nổi lên,hiện ra,ra đời
+đ;xảy ra;xảy ra,diễn ra,xảy đến,phát sinh
+đ;chọn;chọn,lựa chọn,chọn lựa,lựa,tuyển chọn,tuyển lựa
+đ;quyết;quyết định,định đoạt,quyết,phán quyết,ấn định
+đ;định ra;xác định,ấn định,quy định,định rõ,xác lập
+đ;định làm;dự định,dự kiến,định,có ý định,trù tính,dự tính
+đ;tính trước;dự tính,ước tính,dự toán,trù liệu,ước lượng,dự trù
+đ;đoán trước;dự báo,dự đoán,tiên đoán,phỏng đoán,đoán
+đ;tính;tính,tính toán,tính ra,cộng,đếm
+đ;dùng;sử dụng,dùng,áp dụng,vận dụng,xài,khai thác
+đ;đem vào dùng;áp dụng,ứng dụng,vận dụng,đưa vào sử dụng
+đ;khai thác nguồn lực;khai thác,tận dụng,tranh thủ,phát huy
+đ;chi tiền;chi,chi trả,chi tiêu,trả,thanh toán,trang trải
+đ;trả tiền;thanh toán,chi trả,trả,trả tiền,quyết toán
+đ;mua;mua,mua sắm,sắm,tậu,đặt mua,thu mua
+đ;bán;bán,bán ra,tiêu thụ,nhượng lại,bán lẻ
+đ;thuê;thuê,mướn,thuê mướn,thuê khoán
+đ;đưa cho;cung cấp,cấp,cấp phát,cung ứng,trao,đưa
+đ;trao tay;trao,bàn giao,chuyển giao,giao,đưa,trao tặng
+đ;nhận;nhận,tiếp nhận,thu nhận,đón nhận,lĩnh
+đ;gửi đi;gửi,chuyển,gửi đi,chuyển đến,gửi tới
+đ;chở;vận chuyển,chuyên chở,chở,chuyển,vận tải
+đ;có;có,sở hữu,nắm giữ,chiếm hữu
+đ;gồm có;bao gồm,gồm,gồm có,bao hàm,chứa
+đ;thuộc về;thuộc,thuộc về,nằm trong
+đ;cần;cần,cần thiết,cần phải,phải
+đ;muốn;muốn,mong muốn,mong,ước muốn,ao ước,mong mỏi
+đ;tin;tin,tin tưởng,tin cậy,tín nhiệm
+đ;nghĩ;nghĩ,suy nghĩ,nghĩ ngợi,suy tư,ngẫm nghĩ
+đ;hiểu;hiểu,hiểu biết,nắm được,thấu hiểu,lĩnh hội,nắm vững
+đ;biết;biết,hay,nhận biết,rõ,hiểu biết
+đ;học;học,học tập,học hỏi,rèn luyện,trau dồi
+đ;dạy;dạy,giảng dạy,dạy dỗ,đào tạo,huấn luyện,chỉ dạy
+đ;đào tạo;đào tạo,huấn luyện,bồi dưỡng,tập huấn,rèn luyện
+đ;nói;nói,phát biểu,trình bày,thưa,bày tỏ,kể
+đ;hỏi;hỏi,thắc mắc,chất vấn,hỏi han,đặt câu hỏi
+đ;trả lời;trả lời,giải đáp,phúc đáp,đáp,hồi âm,phản hồi
+đ;bàn;bàn,bàn bạc,thảo luận,trao đổi,bàn luận,hội ý
+đ;họp;họp,hội họp,nhóm họp,họp mặt
+đ;mời;mời,mời mọc,mời gọi,kính mời
+đ;gặp;gặp,gặp gỡ,gặp mặt,tiếp xúc
+đ;tới;đến,tới,đi đến,có mặt
+đ;đi;đi,đi lại,di chuyển,lên đường
+đ;rời;rời,rời khỏi,rời bỏ,ra đi
+đ;chuyển chỗ;di chuyển,chuyển,dời,di dời,chuyển dịch
+đ;mở;mở,mở ra,khai mở,bật
+đ;đóng;đóng,khép,đóng lại,khép lại
+đ;ký;ký,ký kết,ký tên,đặt bút ký
+đ;khen;khen,khen ngợi,tuyên dương,biểu dương,ca ngợi,tán dương
+đ;chê;chê,chê bai,chỉ trích,phê phán,phê bình
+đ;phạt;phạt,xử phạt,trừng phạt,kỷ luật
+đ;thưởng;thưởng,khen thưởng,tặng thưởng
+đ;cảm ơn;cảm ơn,cám ơn,tri ân,biết ơn,tạ ơn
+đ;xin lỗi;xin lỗi,cáo lỗi,tạ lỗi,xin thứ lỗi
+đ;chúc mừng;chúc mừng,mừng,chúc tụng
+đ;tôn trọng;tôn trọng,kính trọng,coi trọng,trân trọng,nể trọng
+đ;coi thường;coi thường,khinh thường,xem nhẹ,xem thường,coi nhẹ
+đ;chú ý;chú ý,lưu ý,để ý,quan tâm,chú tâm,chú trọng
+đ;nhắc;nhắc,nhắc nhở,đôn đốc,nhắc lại
+đ;thúc giục;đôn đốc,thúc giục,giục,hối thúc,thúc đẩy
+đ;khuyên;khuyên,khuyên bảo,khuyên nhủ,khuyến nghị,khuyến cáo
+đ;động viên;động viên,khích lệ,khuyến khích,cổ vũ,cổ động
+đ;ủng hộ;ủng hộ,tán thành,đồng tình,hưởng ứng,ủng hộ hết mình
+đ;phản đối;phản đối,chống đối,bác bỏ,phản bác,chống lại
+đ;đấu tranh;đấu tranh,tranh đấu,chiến đấu,chống
+đ;thắng;thắng,chiến thắng,thắng lợi,giành thắng lợi
+đ;thua;thua,thất bại,bại,thua cuộc
+đ;cạnh tranh;cạnh tranh,ganh đua,đua tranh,thi đua
+đ;phát triển;phát triển,tiến triển,lớn mạnh,tiến lên,mở mang
+đ;suy yếu;suy giảm,sa sút,giảm sút,đi xuống,xuống cấp
+đ;hư hỏng;hỏng,hư hỏng,hư,trục trặc,hỏng hóc
+đ;mất;mất,mất đi,thất lạc,đánh mất
+đ;tìm;tìm,tìm kiếm,kiếm,truy tìm,lùng
+đ;phát hiện;phát hiện,tìm ra,tìm thấy,nhận ra,khám phá
+đ;chịu;chịu,gánh chịu,chịu đựng,hứng chịu
+đ;gánh vác;đảm nhiệm,đảm đương,gánh vác,phụ trách,đảm nhận,chịu trách nhiệm
+đ;đại diện;đại diện,thay mặt,đại biểu,thay
+đ;ảnh hưởng;ảnh hưởng,tác động,chi phối
+đ;phụ thuộc;phụ thuộc,lệ thuộc,tùy thuộc
+đ;phù hợp với;phù hợp,thích hợp,hợp,tương thích,ăn khớp
+đ;đáp ứng;đáp ứng,thỏa mãn,bảo đảm,đáp
+đ;vượt;vượt,vượt qua,vượt quá,quá
+đ;thiếu;thiếu,thiếu hụt,hụt,không đủ
+đ;tiết kiệm;tiết kiệm,dành dụm,chắt chiu,tằn tiện
+đ;lãng phí;lãng phí,phí phạm,hoang phí,phung phí
+đ;che giấu;che giấu,giấu,giấu giếm,che đậy,ém nhẹm
+đ;lừa;lừa,lừa đảo,lừa gạt,lừa dối,gian lận
+đ;vi phạm;vi phạm,phạm,làm trái,xâm phạm
+đ;in;in,in ấn,ấn hành,xuất bản
+đ;sao;sao chép,sao,chép,nhân bản,chép lại
+đ;gắn vào;gắn,lắp đặt,lắp,lắp ráp,gắn vào
+đ;chạy máy;vận hành,hoạt động,chạy,điều khiển
+đ;thử;thử,thử nghiệm,kiểm thử,chạy thử,thí nghiệm
+đ;nhận công trình;nghiệm thu,bàn giao,tiếp nhận
+đ;tích hợp;tích hợp,kết hợp,lồng ghép,hợp nhất
+đ;đổi sang số;số hóa,chuyển đổi số,điện tử hóa
+đ;bảo mật;bảo mật,giữ kín,giữ bí mật
+đ;trợ cấp;trợ cấp,hỗ trợ,cấp dưỡng,phụ cấp
+đ;đầu tư;đầu tư,bỏ vốn,rót vốn
+đ;tuyển người;tuyển dụng,tuyển,thu nhận,chiêu mộ
+đ;thôi việc;thôi việc,nghỉ việc,từ chức,rời chức
+đ;đưa lên chức;bổ nhiệm,đề bạt,cất nhắc,tiến cử,thăng chức
+đ;cho thôi chức;miễn nhiệm,bãi nhiệm,cách chức
+đ;sinh sống;sống,sinh sống,cư trú,ở,cư ngụ
+đ;chết;chết,qua đời,mất,từ trần,tạ thế,hy sinh
+đ;sinh ra;sinh,đẻ,sinh ra,ra đời,chào đời
+đ;ăn;ăn,dùng bữa,xơi,thưởng thức
+đ;làm việc;làm việc,công tác,lao động,làm
+đ;nghỉ;nghỉ,nghỉ ngơi,giải lao,tạm nghỉ
+đ;yêu;yêu,yêu thương,thương yêu,yêu mến,yêu quý
+đ;ghét;ghét,căm ghét,thù ghét,không ưa
+đ;sợ;sợ,e sợ,lo sợ,sợ hãi,e ngại
+đ;lo;lo,lo lắng,lo âu,lo ngại,băn khoăn
+đ;vui lòng;hài lòng,vừa lòng,bằng lòng,mãn nguyện,vừa ý
+đ;buồn phiền;buồn,buồn bã,buồn rầu,phiền muộn,sầu não
+d;việc phải làm;nhiệm vụ,công việc,trách nhiệm,phận sự,bổn phận,nghĩa vụ
+d;việc;công việc,việc,công tác,việc làm
+d;trách nhiệm;trách nhiệm,bổn phận,nghĩa vụ,phận sự
+d;quyền;quyền,quyền hạn,quyền lực,thẩm quyền
+d;lợi ích;lợi ích,quyền lợi,ích lợi,lợi
+d;kết quả;kết quả,thành quả,thành tựu,kết cục,hiệu quả
+d;thành tích;thành tích,thành tựu,kết quả,công lao
+d;hậu quả;hậu quả,hệ quả,hệ lụy,tác hại
+d;nguyên do;nguyên nhân,lý do,căn nguyên,nguyên do,cớ
+d;đích;mục tiêu,mục đích,đích,chỉ tiêu
+d;kế hoạch;kế hoạch,phương án,dự định,chương trình
+d;cách làm;phương pháp,cách thức,cách,biện pháp,phương thức,cách làm
+d;biện pháp;biện pháp,giải pháp,phương sách,cách giải quyết
+d;cách giải quyết;giải pháp,biện pháp,phương án,lời giải
+d;quy tắc;quy tắc,nguyên tắc,quy định,luật lệ,phép tắc
+d;quy định;quy định,điều lệ,quy chế,nội quy,quy tắc
+d;pháp luật;pháp luật,luật pháp,luật,pháp chế
+d;tiêu chuẩn;tiêu chuẩn,tiêu chí,chuẩn mực,quy chuẩn,chuẩn
+d;điều kiện;điều kiện,yêu cầu,tiền đề
+d;cơ sở;cơ sở,căn cứ,nền tảng,nền móng,cơ sở lý luận
+d;bằng cứ;chứng cứ,bằng chứng,dẫn chứng,minh chứng,cứ liệu
+d;nội dung;nội dung,thực chất,cốt lõi
+d;phần chính;trọng tâm,trọng điểm,cốt lõi,điểm chính
+d;điểm mạnh;ưu điểm,điểm mạnh,thế mạnh,mặt mạnh,lợi thế
+d;điểm yếu;nhược điểm,khuyết điểm,điểm yếu,hạn chế,thiếu sót,mặt yếu
+d;sai sót;sai sót,lỗi,sai lầm,thiếu sót,nhầm lẫn,lỗi lầm
+d;khó khăn;khó khăn,trở ngại,vướng mắc,trắc trở,thách thức
+d;thuận lợi;thuận lợi,lợi thế,cơ hội
+d;dịp tốt;cơ hội,thời cơ,dịp,vận hội
+d;nguy hiểm có thể gặp;rủi ro,nguy cơ,hiểm họa,mối nguy
+d;vấn đề;vấn đề,chuyện,sự việc,câu chuyện
+d;tình hình;tình hình,tình trạng,hiện trạng,thực trạng,bối cảnh
+d;hoàn cảnh;hoàn cảnh,bối cảnh,tình huống,cảnh ngộ
+d;tài liệu;tài liệu,văn bản,hồ sơ,giấy tờ,tư liệu
+d;hồ sơ;hồ sơ,giấy tờ,tài liệu,văn kiện
+d;dữ liệu;dữ liệu,số liệu,thông tin,tư liệu
+d;tin;thông tin,tin tức,tin
+d;báo cáo;báo cáo,bản tường trình,tờ trình
+d;ý kiến;ý kiến,quan điểm,nhận xét,góp ý,chủ kiến
+d;quan điểm;quan điểm,quan niệm,lập trường,ý kiến
+d;đề nghị;đề nghị,đề xuất,kiến nghị,yêu cầu
+d;hợp đồng;hợp đồng,giao kèo,thỏa thuận,khế ước
+d;thỏa thuận;thỏa thuận,giao ước,cam kết,thỏa ước
+d;cơ quan;cơ quan,đơn vị,tổ chức,cơ sở
+d;công ty;công ty,doanh nghiệp,hãng,xí nghiệp
+d;người đứng đầu;lãnh đạo,người đứng đầu,thủ trưởng,cấp trên
+d;người làm;nhân viên,cán bộ,người lao động,nhân sự
+d;người cùng làm;đồng nghiệp,cộng sự,đồng sự,bạn đồng nghiệp
+d;khách;khách hàng,khách,người mua,người dùng
+d;người dùng;người dùng,người sử dụng
+d;bên cung cấp;nhà cung cấp,bên bán,nhà thầu,đối tác
+d;dân;nhân dân,người dân,dân chúng,quần chúng,đồng bào
+d;đất nước;đất nước,quốc gia,tổ quốc,non sông,nước nhà,giang sơn
+d;vùng;khu vực,vùng,địa bàn,miền,địa phương
+d;nơi;nơi,chỗ,địa điểm,vị trí
+d;tiền;tiền,tiền bạc,kinh phí,ngân quỹ,tài chính
+d;vốn;vốn,nguồn vốn,kinh phí,ngân sách
+d;chi phí;chi phí,phí tổn,kinh phí,phí
+d;giá;giá,giá cả,giá trị,mức giá
+d;giá trị;giá trị,trị giá,ý nghĩa
+d;hàng;hàng hóa,hàng,sản phẩm,mặt hàng
+d;đồ dùng;thiết bị,dụng cụ,đồ dùng,máy móc,trang bị
+d;dụng cụ;công cụ,dụng cụ,phương tiện,đồ nghề
+d;hệ thống;hệ thống,mạng lưới,cơ cấu
+d;cơ cấu;cơ cấu,cấu trúc,kết cấu,cấu tạo
+d;thời gian;thời gian,thời hạn,kỳ hạn,thời kỳ
+d;hạn;thời hạn,kỳ hạn,hạn,hạn định
+d;giai đoạn;giai đoạn,thời kỳ,chặng,bước,thời đoạn
+d;quá trình;quá trình,tiến trình,diễn biến,quy trình
+d;quy trình;quy trình,trình tự,các bước,thủ tục
+d;bước;bước,công đoạn,khâu,giai đoạn
+d;thứ tự;thứ tự,trình tự,trật tự
+d;mức độ;mức độ,mức,trình độ,chừng mực
+d;số lượng;số lượng,lượng,khối lượng
+d;chất lượng;chất lượng,phẩm chất
+d;khả năng;khả năng,năng lực,sức,tiềm năng
+d;năng lực;năng lực,khả năng,trình độ,tài năng
+d;kinh nghiệm;kinh nghiệm,vốn sống,từng trải
+d;kiến thức;kiến thức,tri thức,hiểu biết,học vấn
+d;đặc điểm;đặc điểm,đặc trưng,đặc tính,nét riêng
+d;tác dụng;tác dụng,công dụng,hiệu quả,chức năng
+d;vai trò;vai trò,vị trí,vị thế
+d;ảnh hưởng;ảnh hưởng,tác động,tác dụng
+d;xu hướng;xu hướng,xu thế,khuynh hướng,chiều hướng
+d;loại;loại,kiểu,dạng,thứ,hạng
+d;phần;phần,bộ phận,mảng,khâu
+d;danh sách;danh sách,danh mục,bảng kê
+d;ví dụ;ví dụ,thí dụ,dẫn chứng
+d;sáng kiến;sáng kiến,ý tưởng,phát kiến
+d;ý nghĩ;ý nghĩ,suy nghĩ,ý tưởng,tư tưởng
+d;bạn;bạn,bạn bè,bằng hữu,bè bạn
+d;gia đình;gia đình,nhà,tổ ấm,gia quyến
+d;trẻ con;trẻ em,thiếu nhi,trẻ con,nhi đồng,con trẻ
+d;người già;người già,người cao tuổi,người lớn tuổi,cụ già
+d;thầy cô;giáo viên,thầy cô,thầy giáo,cô giáo,nhà giáo
+d;học trò;học sinh,học trò,học viên
+d;bác sĩ;bác sĩ,thầy thuốc,lương y
+d;bệnh;bệnh,bệnh tật,ốm đau,căn bệnh
+d;nơi chữa bệnh;bệnh viện,nhà thương,cơ sở y tế
+d;hòa bình;hòa bình,yên ổn,thái bình,thanh bình
+t;tốt;tốt,hay,giỏi,tuyệt,ưu tú,tốt đẹp
+t;rất tốt;xuất sắc,ưu tú,tuyệt vời,nổi trội,vượt trội
+t;xấu, kém;xấu,kém,tồi,tệ,dở,yếu kém
+t;đẹp;đẹp,xinh,xinh đẹp,mỹ lệ,đẹp đẽ,tươi đẹp
+t;xấu xí;xấu,xấu xí,khó coi
+t;lớn;lớn,to,to lớn,khổng lồ,đồ sộ,rộng lớn
+t;nhỏ;nhỏ,bé,nhỏ bé,nhỏ nhắn,bé nhỏ,tí hon
+t;cao;cao,cao lớn,cao vút
+t;thấp;thấp,lùn,hạn chế
+t;dài;dài,lâu dài,dài dòng
+t;ngắn;ngắn,ngắn gọn,cụt,vắn tắt
+t;rộng;rộng,rộng rãi,rộng lớn,bao la,mênh mông
+t;hẹp;hẹp,chật hẹp,chật,eo hẹp
+t;nhanh;nhanh,nhanh chóng,mau,mau lẹ,chóng vánh,khẩn trương
+t;chậm;chậm,chậm chạp,chậm trễ,trì trệ,lề mề
+t;chậm so với hẹn;trễ,muộn,chậm trễ,quá hạn
+t;nhiều;nhiều,đông đảo,vô số,dồi dào,phong phú,đa dạng
+t;ít;ít,ít ỏi,hiếm,khan hiếm,thưa thớt
+t;đủ;đủ,đầy đủ,trọn vẹn,đủ đầy
+t;không đủ;thiếu,thiếu thốn,thiếu hụt
+t;quan trọng;quan trọng,trọng yếu,cốt yếu,chủ yếu,thiết yếu,then chốt
+t;cần;cần thiết,thiết yếu,cần,tất yếu
+t;chính;chính,chủ yếu,cơ bản,chủ đạo,căn bản
+t;phụ;phụ,thứ yếu,phụ trợ
+t;gấp;khẩn cấp,cấp bách,gấp,khẩn,cấp thiết,bức thiết
+t;dễ;dễ,dễ dàng,đơn giản,giản đơn
+t;khó;khó,khó khăn,phức tạp,gian nan,nan giải
+t;phức tạp;phức tạp,rắc rối,rối rắm,phiền phức
+t;đơn giản;đơn giản,giản dị,giản đơn,mộc mạc
+t;rõ;rõ ràng,rõ,minh bạch,rành mạch,tường minh,sáng tỏ
+t;không rõ;mơ hồ,mập mờ,không rõ ràng,lờ mờ
+t;đúng;đúng,chính xác,đúng đắn,chuẩn xác,chuẩn
+t;sai;sai,sai lầm,không đúng,nhầm,lệch lạc
+t;cụ thể;cụ thể,chi tiết,tỉ mỉ,rõ ràng
+t;chung;chung,tổng quát,khái quát,phổ quát
+t;riêng;riêng,cá biệt,riêng biệt,riêng lẻ
+t;chặt;chặt chẽ,khăng khít,gắn bó,nghiêm ngặt
+t;nghiêm;nghiêm túc,nghiêm chỉnh,đứng đắn,nghiêm ngặt
+t;hợp lý;hợp lý,phải chăng,thỏa đáng,xác đáng
+t;hợp pháp;hợp pháp,hợp lệ,đúng luật
+t;trái phép;trái phép,phi pháp,bất hợp pháp,trái luật
+t;phù hợp;phù hợp,thích hợp,thích đáng,tương thích
+t;giống;giống,giống nhau,tương tự,như nhau,tương đồng
+t;khác;khác,khác nhau,khác biệt,dị biệt
+t;đều nhau;đồng đều,đều,đều đặn,đồng nhất
+t;ổn định;ổn định,vững vàng,yên ổn,bền vững
+t;chắc;chắc chắn,vững chắc,bền chắc,kiên cố
+t;bền;bền vững,lâu bền,bền,bền bỉ,vững bền
+t;mới;mới,mới mẻ,tân tiến,hiện đại
+t;cũ;cũ,cũ kỹ,lỗi thời,lạc hậu,xưa cũ
+t;hiện đại;hiện đại,tân tiến,tiên tiến,tối tân
+t;an toàn;an toàn,yên ổn,bình yên
+t;nguy hiểm;nguy hiểm,hiểm nghèo,nguy nan,hiểm nguy
+t;có ích;có ích,hữu ích,bổ ích,hữu dụng
+t;vô ích;vô ích,vô dụng,uổng công
+t;hiệu quả;hiệu quả,hữu hiệu,hiệu nghiệm,có tác dụng
+t;chăm;chăm chỉ,cần cù,siêng năng,chuyên cần,chịu khó
+t;lười;lười,lười biếng,lười nhác,biếng nhác
+t;thông minh;thông minh,sáng dạ,lanh lợi,sáng suốt
+t;giỏi;giỏi,tài giỏi,cừ,thạo,xuất sắc
+t;thành thạo;thành thạo,thuần thục,thông thạo,lão luyện
+t;thật thà;thật thà,trung thực,thành thật,chân thật,ngay thẳng
+t;cẩn thận;cẩn thận,kỹ lưỡng,thận trọng,chu đáo,kỹ càng
+t;cẩu thả;cẩu thả,qua loa,đại khái,sơ sài
+t;tích cực;tích cực,hăng hái,nhiệt tình,năng nổ
+t;chủ động;chủ động,tự giác,tự chủ
+t;dũng cảm;dũng cảm,gan dạ,can đảm,quả cảm,anh dũng
+t;kiên trì;kiên trì,bền bỉ,nhẫn nại,kiên nhẫn
+t;thân thiện;thân thiện,thân mật,cởi mở,niềm nở
+t;lịch sự;lịch sự,nhã nhặn,lễ phép,lịch thiệp
+t;vui;vui,vui vẻ,vui mừng,phấn khởi,hân hoan
+t;buồn;buồn,buồn bã,buồn rầu,ủ rũ
+t;hạnh phúc;hạnh phúc,sung sướng,vui sướng
+t;giàu;giàu,giàu có,sung túc,khá giả
+t;nghèo;nghèo,nghèo khó,khó khăn,túng thiếu
+t;đắt;đắt,đắt đỏ,mắc
+t;rẻ;rẻ,rẻ tiền,phải chăng
+t;mạnh;mạnh,mạnh mẽ,khỏe,hùng mạnh
+t;yếu;yếu,yếu ớt,yếu đuối,kém
+t;khỏe;khỏe,khỏe mạnh,tráng kiện,mạnh khỏe
+t;mệt;mệt,mệt mỏi,mỏi mệt,uể oải
+t;sạch;sạch,sạch sẽ,tinh tươm
+t;bẩn;bẩn,dơ,bẩn thỉu,ô nhiễm
+t;yên;yên tĩnh,yên lặng,tĩnh lặng,im ắng
+t;ồn;ồn ào,ầm ĩ,huyên náo,náo nhiệt
+t;sáng;sáng,sáng sủa,sáng rực
+t;tối;tối,tối tăm,u ám
+t;nổi bật;nổi bật,nổi trội,đáng chú ý,tiêu biểu
+t;tiêu biểu;tiêu biểu,điển hình,đặc trưng
+t;nổi tiếng;nổi tiếng,có tiếng,lừng danh,trứ danh
+t;phổ biến;phổ biến,thông dụng,rộng rãi,thường gặp
+t;hiếm;hiếm,hiếm có,hãn hữu,ít gặp
+t;thường xuyên;thường xuyên,liên tục,đều đặn,thường kỳ
+t;tạm;tạm thời,nhất thời,tạm,trước mắt
+t;lâu dài;lâu dài,dài hạn,lâu bền,vĩnh viễn
+t;toàn bộ;toàn bộ,tất cả,toàn thể,hết thảy
+t;tự do;tự do,tự tại,không ràng buộc
+t;công bằng;công bằng,công tâm,vô tư,bình đẳng
+t;công khai;công khai,minh bạch,rõ ràng
+t;kín;bí mật,kín,kín đáo
+t;đặc biệt;đặc biệt,khác thường,riêng biệt,độc đáo
+t;bình thường;bình thường,thông thường,thường
+t;linh hoạt;linh hoạt,uyển chuyển,mềm dẻo,cơ động
+t;cứng nhắc;cứng nhắc,máy móc,rập khuôn
+t;đồng bộ;đồng bộ,nhất quán,thống nhất
+t;liên quan;liên quan,có liên quan,dính dáng
+t;kịp;kịp thời,đúng lúc,đúng hạn
+p;rất;rất,vô cùng,hết sức,cực kỳ,quá,lắm
+p;chỉ;chỉ,chỉ có,duy nhất,duy chỉ
+p;ngay;ngay,lập tức,ngay lập tức,tức khắc,tức thì
+p;thường;thường,thường hay,hay,thông thường
+p;luôn;luôn,luôn luôn,mãi,không ngừng,thường xuyên
+p;có thể;có thể,có lẽ,có khả năng,chắc
+p;chắc hẳn;chắc chắn,nhất định,hẳn,ắt hẳn
+p;hiện nay;hiện nay,hiện tại,bây giờ,lúc này,ngày nay
+p;trước đây;trước đây,trước kia,ngày trước,xưa kia
+p;sau này;sau này,về sau,mai sau,tương lai
+p;gần như;gần như,hầu như,suýt soát
+p;khoảng;khoảng,chừng,xấp xỉ,vào khoảng,ước chừng,độ
+p;cuối cùng;cuối cùng,sau cùng,rốt cuộc
+p;trước hết;trước hết,trước tiên,đầu tiên,đầu tiên là
+p;dần;dần dần,từ từ,dần,từng bước
+p;đột nhiên;đột nhiên,bất ngờ,bỗng nhiên,bất chợt,đột ngột
+p;cùng nhau;cùng nhau,cùng,chung
+p;theo từng việc;lần lượt,tuần tự,theo thứ tự
+l;vì;vì,bởi vì,do,tại vì,bởi,nhờ
+l;nên;vì vậy,do đó,vì thế,cho nên,bởi vậy,do vậy
+l;nhưng;nhưng,tuy nhiên,song,thế nhưng,nhưng mà
+l;mặc dù;mặc dù,dù,tuy,dẫu,cho dù
+l;và;và,cùng,với,cùng với
+l;hoặc;hoặc,hay,hoặc là,hay là
+l;nếu;nếu,nếu như,giả sử,trong trường hợp
+l;ngoài ra;ngoài ra,bên cạnh đó,thêm vào đó,hơn nữa,đồng thời
+l;để;để,nhằm,nhằm mục đích,để cho
+l;theo;theo,căn cứ,căn cứ vào,dựa theo,dựa vào,chiếu theo
+l;về;về,đối với,liên quan đến
+l;như;như,giống như,tựa như,tương tự như
+l;trong khi;trong khi,trong lúc,đang khi
+l;tóm lại;tóm lại,nói tóm lại,nhìn chung,tựu trung
+l;ví dụ;ví dụ,chẳng hạn,chẳng hạn như,thí dụ

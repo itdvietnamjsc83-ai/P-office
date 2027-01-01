@@ -32,8 +32,16 @@ def docx(path):
     from docx import Document
     d = Document(path)
     W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
-    def ptext(p):  # mọi w:t trong đoạn (kể cả trong fldSimple/hyperlink), bỏ w:delText
-        return ''.join(t.text or '' for t in p._p.iter(W + 't'))
+    def in_box(t, p):  # w:t nằm trong hộp văn bản (txbxContent) neo ở đoạn – là mạch chữ riêng
+        x = t.getparent()
+        while x is not None and x is not p._p:
+            if x.tag == W + 'txbxContent': return True
+            x = x.getparent()
+        return False
+    def ptext(p):  # mọi w:t trong đoạn (kể cả trong fldSimple/hyperlink), bỏ w:delText; chữ hộp văn bản tách riêng
+        return ''.join(t.text or '' for t in p._p.iter(W + 't') if not in_box(t, p))
+    def boxes(p):  # chữ các hộp văn bản neo ở đoạn: vị trí điểm neo trong đoạn không đổi hiển thị (Word), so như đoạn riêng
+        return [''.join(t.text or '' for t in b.iter(W + 't')) for b in p._p.iter(W + 'txbxContent')]
     def is_toc(p):  # đoạn chứa trường TOC (P.Office dựng lại mục lục nên không so sánh)
         return any('TOC' in (i.text or '') for i in p._p.iter(W + 'instrText')) or any('TOC' in (f.get(W + 'instr') or '') for f in p._p.iter(W + 'fldSimple'))
     paras = []
@@ -41,6 +49,7 @@ def docx(path):
         if is_toc(p): continue
         t = ptext(p)
         if t.strip(): paras.append(t)
+        paras.extend(sorted(x for x in dict.fromkeys(boxes(p)) if x.strip()))
     tables = []
     for t in d.tables:
         tables.append([[c.text for c in r.cells] for r in t.rows])

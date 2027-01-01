@@ -2,13 +2,13 @@
 const { join } = require('node:path');
 module.exports = async ({ page, baseURL, expect, step, out }) => {
   // rút ngắn chu kỳ chụp và ngưỡng “phiên đã chết” cho kiểm thử
-  await page.goto(baseURL);
+  await page.goto(baseURL); await page.waitForTimeout(400); // chờ trang chủ ghi xong địa chỉ
   await page.evaluate(() => { localStorage.setItem('poffice.rec.every', '600'); localStorage.setItem('poffice.rec.stale', '1500'); });
-  await page.goto(baseURL + '#writer'); await page.reload();
+  await page.goto('about:blank'); await page.goto(baseURL + '#writer'); // không dùng reload: Center vừa mở đang ghi lại #center, tải lại đúng lúc đó thì mất #writer
   await page.waitForSelector('.writer-scroll .body-ed');
   step('gõ chữ chưa lưu → sau ~1 giây có bản chụp trong IndexedDB');
   await page.click('.body-ed p');
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.type('PHUC_HOI_OK ');
   const count = () => page.evaluate(() => new Promise((res) => { const rq = indexedDB.open('poffice', 1); rq.onsuccess = () => { const db = rq.result; try { const t = db.transaction('recovery', 'readonly').objectStore('recovery').getAll(); t.onsuccess = () => { res(t.result.length); db.close(); }; t.onerror = () => res(-1); } catch { res(-1); } }; rq.onerror = () => res(-1); }));
   let n = 0; for (let i = 0; i < 30 && n <= 0; i++) { await page.waitForTimeout(500); n = await count(); }

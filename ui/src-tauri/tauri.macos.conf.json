@@ -1,0 +1,13 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "macOS": {
+      "infoPlist": "macos/Info.plist"
+    },
+    "resources": {
+      "icons/files/writer.icns": "tep-writer.icns",
+      "icons/files/sheet.icns": "tep-sheet.icns",
+      "icons/files/slide.icns": "tep-slide.icns"
+    }
+  }
+}

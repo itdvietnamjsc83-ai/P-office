@@ -1,0 +1,8 @@
+{
+  "identifier": "vn.poffice.app",
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    }
+  }
+}

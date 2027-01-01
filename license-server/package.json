@@ -1,0 +1,12 @@
+{
+  "name": "poffice-license-server",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --no-warnings --test test/server.test.mjs",
+    "keys": "node scripts/keys.mjs",
+    "deploy": "bash scripts/deploy.sh"
+  }
+}

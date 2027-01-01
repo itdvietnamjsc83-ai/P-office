@@ -18,7 +18,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.waitForSelector('.doc-tab.on:has-text("Quyet_dinh_1.docx")');
   await page.waitForFunction(() => Array.from(document.querySelectorAll('.doc-host:not([hidden]) .body-ed')).some((e) => e.textContent?.includes('QUYẾT ĐỊNH:')));
   step('Ctrl+S → tệp DOCX: lề 20/20/30/15 mm, có “Điều 1.”');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const p = join(out, 'Quyet_dinh_e2e.docx'); await dl.saveAs(p);
   const info = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json

@@ -2,10 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Quyền cho mọi cửa sổ P.Office (cửa sổ chính, cửa sổ tài liệu riêng, cửa sổ in)",
+  "platforms": [
+    "linux",
+    "macOS",
+    "windows"
+  ],
   "windows": [
     "main",
     "w*",
-    "print-*"
+    "print-*",
+    "show-*"
   ],
   "permissions": [
     "core:default",
@@ -15,6 +21,8 @@
     "core:window:allow-set-focus",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
     "core:window:allow-center",
     "core:window:allow-maximize",
     "core:window:allow-unmaximize",

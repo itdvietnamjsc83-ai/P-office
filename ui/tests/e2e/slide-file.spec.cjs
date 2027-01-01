@@ -20,9 +20,10 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   step('trang 2: hình khối, hộp văn bản, chuyển tiếp Đẩy; trang 3: ảnh + bảng sửa được');
   await page.click('.thumbs .thumb >> nth=1');
   await page.waitForFunction(() => /Trang chiếu 2\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
-  const kinds = await page.$$eval('.slide-stage .sl-shape svg > *', (els) => els.map((e) => e.tagName));
-  expect.ok(kinds.includes('ellipse') && kinds.includes('polygon') && kinds.includes('rect'), 'hình: ' + kinds.join(','));
-  expect.ok((await page.$$eval('.slide-stage .sl-shape-text', (els) => els.map((e) => e.textContent))).some((t) => /Hộp văn bản tự do/.test(t)), 'thiếu hộp văn bản');
+  // hình đọc từ tệp vẽ đúng hình dạng có sẵn của PowerPoint (đường SVG): elip có cung A, hình khác là đa giác
+  const paths = await page.$$eval('.slide-stage .sl-shape svg > path', (els) => els.map((e) => e.getAttribute('d') ?? ''));
+  expect.ok(paths.length >= 3 && paths.some((d) => / A/.test(d) || /^M[^A]*A/.test(d)) && paths.some((d) => !/A/.test(d)), 'hình: ' + paths.length);
+  expect.ok((await page.$$eval('.slide-stage .sl-shape .rt, .slide-stage .sl-shape-text', (els) => els.map((e) => e.textContent))).some((t) => /Hộp văn bản tự do/.test(t)), 'thiếu hộp văn bản');
   await page.click('.thumbs .thumb >> nth=2');
   await page.waitForFunction(() => /Trang chiếu 3\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
   expect.ok(await page.$('.slide-stage .sl-shape image'), 'thiếu ảnh');
@@ -30,11 +31,11 @@ module.exports = async ({ page, baseURL, expect, step, fixtures, out }) => {
   step('sửa tiêu đề trang 1 → Chưa lưu; Ctrl+S tải xuống; python-pptx đọc lại');
   await page.click('.thumbs .thumb >> nth=0');
   await page.waitForFunction(() => /Trang chiếu 1\//.test(document.querySelector('.statusbar')?.textContent ?? ''));
-  const title = await page.$('.slide-stage .sl-ph[contenteditable="true"]');
-  await title.click(); await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)'); await page.keyboard.press('Tab');
+  const title = await page.$('.slide-stage .sl-ph .rt[contenteditable="true"], .slide-stage .sl-ph[contenteditable="true"]');
+  await title.click(); await page.keyboard.press('End'); await page.keyboard.type(' (SỬA)'); await page.keyboard.press('Escape'); // như PowerPoint: Esc thoát sửa chữ (Tab trong khung chữ chèn ký tự tab)
   await page.waitForSelector('.doc-tab:has-text("•")');
   expect.match(await page.$eval('.save-state', (e) => e.textContent), /Chưa lưu/);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
   const saved = join(out, 'sample1-e2e.pptx'); await dl.saveAs(saved);
   const j = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys, json

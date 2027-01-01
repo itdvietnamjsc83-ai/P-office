@@ -1,8 +1,11 @@
 {
   "name": "p-office-ui",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.39",
   "type": "module",
+  "imports": {
+    "#i18n/*": "./src/i18n/*.ts"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -p . && vite build",
@@ -24,6 +27,7 @@
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
     "@vitest/coverage-v8": "^2.1.9",
+    "javascript-obfuscator": "^5.12.3",
     "jsdom": "^25.0.1",
     "playwright": "^1.63.0",
     "typescript": "^5.9.3",

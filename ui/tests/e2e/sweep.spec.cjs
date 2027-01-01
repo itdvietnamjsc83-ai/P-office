@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { writeFileSync } = require('node:fs');
 const APPS = {
   writer: { file: 'sample1.docx', ready: '.body-ed h1.title', ctx: ['.body-ed p', '.body-ed td', '.body-ed img'] },
-  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: ['td[data-a="B2"]', '.sheet-tabs button', 'th:not(:empty)'] },
+  sheet: { file: 'sample1.xlsx', ready: 'td[data-a="A1"]', ctx: ['td[data-a="B2"]', '.sheet-tabs button', 'th:not(:empty):not(.hidc)'] },
   slide: { file: 'sample1.pptx', ready: '.thumb', ctx: ['.thumb', '.slide-stage'] },
 };
 const ALLOWED = /\(P[23]\)|bản cài đặt/;
@@ -21,7 +21,7 @@ module.exports = async ({ page, ctx, baseURL, expect, step, fixtures, out }) => 
   let cur = '';
   const errors = [];
   page.on('pageerror', (e) => errors.push({ where: cur, msg: e.message }));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push({ where: cur, msg: m.text() }); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/multiple 'beforeunload' confirmation/.test(m.text())) errors.push({ where: cur, msg: m.text() }); });
   const report = { apps: {}, soon: [], stuck: [], clickFail: [], errors };
   const openApp = async (app) => {
     await page.goto(baseURL); await page.reload();

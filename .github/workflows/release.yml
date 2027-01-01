@@ -9,6 +9,14 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      only:
+        description: Gõ macos để chỉ dựng lại gói macOS (trống = cả ba hệ)
+        default: ''
+      protect:
+        description: Làm rối mã giao diện (chỉ dùng khi phát hành chính thức)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,19 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macos
-            platform: macos-latest
-            args: --target universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          - name: windows
-            platform: windows-latest
-            args: ''
-            rust-targets: ''
-          - name: linux
-            platform: ubuntu-22.04
-            args: ''
-            rust-targets: ''
+        # only = macos: chỉ dựng lại gói macOS trên máy Intel (khi GitHub thiếu máy Apple Silicon, lượt dựng bị hủy)
+        include: ${{ fromJSON(inputs.only == 'macos' && '[{"name":"macos","platform":"macos-15-intel","args":"--target universal-apple-darwin","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]' || '[{"name":"macos","platform":"macos-latest","args":"--target universal-apple-darwin","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"},{"name":"windows","platform":"windows-latest","args":"","rust-targets":""},{"name":"linux","platform":"ubuntu-22.04","args":"","rust-targets":""}]') }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -70,15 +67,17 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PO_PROTECT: ${{ inputs.protect && '1' || '' }} # bản thử nghiệm dựng thường (người dùng chốt 27/12/2026); phát hành chính thức thì bật protect
+          PO_LICENSE_BUILD: '1' # gói phát hành: đòi giấy phép mới sửa được tệp (ui/src-tauri/license.conf)
         with:
           projectPath: ui
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__-chay-thu' }}
           releaseName: P.Office __VERSION__ (bản chạy thử)
           releaseBody: |
-            Gói cài đặt P.Office (Writer, Sheet, Slide, Center) – bản chạy thử, chưa ký số và chưa cấp phép bản quyền.
+            Gói cài đặt P.Office (Writer, Sheet, Slide, Center) – bản chạy thử nội bộ, chưa ký số. Chưa nhập mã kích hoạt thì chỉ mở và đọc được tệp.
 
             - macOS (Apple Silicon và Intel): tải tệp .dmg, kéo P.Office vào Applications. Lần đầu mở: chuột phải › Mở, hoặc Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Vẫn mở.
-            - Windows: tải tệp .msi (hoặc _x64-setup.exe) rồi cài. Nếu SmartScreen cảnh báo: Thông tin thêm › Vẫn chạy.
+            - Windows: tải tệp _x64-setup.exe rồi cài; máy đã có P.Office thì cài đè, không cần gỡ bản cũ. Nếu SmartScreen cảnh báo: Thông tin thêm › Vẫn chạy.
             - Linux: tệp .AppImage (cấp quyền chạy rồi mở) hoặc .deb (sudo apt install ./tệp.deb).
 
             Hướng dẫn sử dụng và bảng phím tắt: docs/HUONG_DAN_SU_DUNG.md

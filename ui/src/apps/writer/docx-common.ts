@@ -2,15 +2,47 @@
    DOCX – phần dùng chung cho bộ đọc và bộ ghi: kiểu dữ liệu, tiện ích XML,
    đơn vị đo, bảng màu tô sáng, kiểu đánh số.
    ===================================================================== */
+import type { Protect } from './protect';
+import type { BibSource, BibStyle } from './biblio';
+import type { HeadNumSpec } from './textfmt';
+import type { StyleDef as UserStyle } from './styles';
+import type { PageBorder } from './borders';
+import type { Watermark } from './design';
 import type { PageSetup } from './layout';
 import type { NumFmt } from './textfmt';
+import type { HfLn, HfShape, HfTbl } from './hf-design';
 
 export type Slots = [string, string, string];
-export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band' };
+/** Dải nền và đường kẻ của đầu/chân trang đúng như tệp ghi: nền, màu chữ mặc định trên nền, đường kẻ [w:val, w:sz (1/8 pt), w:space (pt), màu] */
+export type HfDeco = {
+  fill?: string; ink?: string; bd?: [string, number, number, string];
+  /** thiết kế tự do trong P.Office (hf-design.tsx): v = dựng theo thiết kế, pad = chừa trên dưới (pt), wide = dải màu hết bề ngang giấy, cols = số cột chữ (0 = chỉ có bảng) */
+  v?: 1; ln?: HfLn; pad?: number; wide?: 1; cols?: 0 | 1 | 2 | 3; tb?: HfTbl;
+  /** hình vẽ của phần này (có thể đi kèm kiểu của tệp, không cần v) */
+  sh?: HfShape[];
+  /** độ đậm nhạt 0–1: f = dải màu, l = đường kẻ và khung, b = bảng */
+  op?: { f?: number; l?: number; b?: number };
+};
+export type HF = { hdr: Slots; ftr: Slots; hs: 'plain' | 'line' | 'band'; fs: 'plain' | 'line' | 'band'; hx?: HfDeco; fx?: HfDeco };
+/** màu chữ Tự động trên nền: nền đậm chữ trắng, nền nhạt chữ đen – như Word */
+export const inkOn = (fill: string): string => { const n = parseInt(fill.replace('#', ''), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 96 ? '#FFFFFF' : '#000000'; };
+/** kiểu CSS của dải nền, đường kẻ theo tệp (đè lớp st-line, st-band) */
+export function hfDecoCss(x: HfDeco | undefined, isHeader: boolean): Record<string, string> {
+  if (!x) return {};
+  const o: Record<string, string> = {};
+  if (x.fill) Object.assign(o, { background: x.fill, color: x.ink ?? inkOn(x.fill), padding: '0', borderRadius: '0' });
+  if (x.bd) {
+    const st = BORDER_VAL_TO_CSS[x.bd[0]] ?? 'solid', w = Math.max(1, Math.round((x.bd[1] / 8) * (96 / 72) * (st === 'double' ? 3 : 1)));
+    if (st !== 'none') o[isHeader ? 'borderBottom' : 'borderTop'] = `${w}px ${st} ${x.bd[3]}`;
+  }
+  return o;
+}
 export type HFAll = { def: HF; first: HF; even: HF };
 export type DocComment = { id: string; quote: string; text: string; resolved: boolean; author: string; time: string };
 
 /** Mô hình tài liệu trao đổi giữa Writer và bộ đọc/ghi DOCX */
+/** headNumId: numId của danh sách nhiều cấp trong tệp mà Đánh số đề mục (headNum) đọc ra – chưa đổi cách đánh số thì ghi lại đúng danh sách đó */
+export interface DocxSrc { bytes: Uint8Array; html: string; headNum: HeadNumSpec | null; headNumId?: string; base?: Map<string, number> }
 export interface DocxModel {
   html: string; // HTML thân tài liệu theo quy ước của Writer
   cover?: string; // HTML trang bìa (nếu có)
@@ -20,33 +52,72 @@ export interface DocxModel {
   footnotes: string[];
   numFmts?: NumFmt[]; // kiểu đánh số tùy chỉnh (data-nf)
   track?: boolean;
+  /** Hạn chế chỉnh sửa (w:documentProtection) + thẻ gốc lúc mở (giữ mã băm mật khẩu) – writer/protect.ts */
+  protect?: Protect; protectOrig?: string;
   title?: string;
   /** Phần giữ nguyên khi lưu lại tệp đã mở */
   keep?: Uint8Array;
+  /** Tệp lúc mở: gói gốc + HTML vừa đọc (base: bảng mốc đã tính) – phần không sửa ghi lại đúng XML gốc của Word (docx-keep.ts).
+      Khác keep: keep đổi thành tệp vừa lưu sau mỗi lần lưu, src giữ suốt phiên mở */
+  src?: DocxSrc;
   objs?: Record<string, string>; // XML gốc của đối tượng chưa hỗ trợ, khóa = data-kobj
+  xsrc?: Record<string, Uint8Array>; // đối tượng dán từ tài liệu khác: khóa → gói nguồn chứa phần mà XML trỏ tới (objs-carry.ts)
   hfOrig?: HFAll; // đầu/chân trang lúc đọc, để biết có cần ghi lại không
   hfRefs?: string; // XML các headerReference/footerReference gốc
+  hfSig0?: string; // chữ ký đầu/chân trang + số trang của section cuối lúc mở tệp (sections.ts › secSig)
   lastSect?: string; // sectPr cuối gốc (giữ nguyên nếu không đổi thiết lập trang)
   setupOrig?: PageSetup;
   fnOrig?: string[];
   cmtOrig?: DocComment[];
+  /** Viền trang section cuối (w:pgBorders) và viền trang bìa của P.Office */
+  pageBorder?: PageBorder | null;
+  coverBorder?: PageBorder | null;
+  /** Tab Thiết kế: hình mờ, màu trang (watermark.ts), sáu màu nhấn và cặp phông của chủ đề (design-apply.ts); …Orig = lúc mở tệp */
+  watermark?: Watermark | null; wmOrig?: Watermark | null; pageColor?: string | null; accents?: string[]; accentsOrig?: string[]; themeFonts?: { head: string; body: string };
+  pageBorderOrig?: PageBorder | null; // viền lúc đọc – không đổi thì ghi lại nguyên văn khối gốc
+  /** Đánh số đề mục tự động (Heading 1–3 nối với danh sách nhiều cấp của Word) */
+  headNum?: HeadNumSpec | null;
+  /** chế độ tương thích Word của tệp (compatibilityMode; 0 = không ghi). ≥ 15: dòng căn đều được co khoảng trắng như Word 2013+ */
+  compat?: number;
+  /** kiểu mặc định (Normal) của tệp tắt kiểm soát dòng mồ côi/góa → đoạn gõ thêm cũng tắt */
+  wcOff?: boolean;
+  /** tệp ghi w:useFELayout (bố cục Đông Á): dấu phẩy/dấu chấm cuối dòng căn đều được nới (dấu câu treo) – xem layout.ts fixJustify */
+  fe?: boolean;
+  /** w:defaultTabStop (twip) – điểm dừng tab mặc định */
+  defTab?: number;
+  /** Kiểu (Style) dùng trong tài liệu: kiểu dựng sẵn đã sửa + kiểu người dùng; mod = cần ghi vào styles.xml */
+  styles?: UserStyle[];
+  /** Mọi kiểu đoạn/ký tự có trong tệp (mã → tên), kể cả kiểu không hiện trong danh sách kiểu: dán từ tài liệu khác không được đè lên */
+  fileStyles?: Record<string, string>;
+  /** Kiểu người dùng đã xóa (bỏ khỏi styles.xml khi lưu) */
+  stylesDeleted?: string[];
+  /** Nguồn trích dẫn (b:Sources trong customXml như Word), kiểu trích dẫn, phần customXml gốc chứa nguồn */
+  sources?: BibSource[];
+  bibStyle?: BibStyle;
+  bibPart?: string;
 }
+
+/** Chú thích cuối trang của tệp: cỡ chữ kiểu Footnote Text (pt), kiểu số và chỗ đánh số lại – mặc định của tài liệu và riêng từng
+ *  section (theo thứ tự w:sectPr). restart: 'page' = mỗi trang đánh lại từ 1, 'sect' = mỗi section, 'cont' = liên tục */
+export interface FnOpts { size: number; fmt: string; restart: 'page' | 'sect' | 'cont'; secs: { fmt?: string; restart?: 'page' | 'sect' | 'cont' }[] }
 
 export interface DocxFile extends DocxModel {
   unsupported: string[]; // mô tả thành phần hiển thị thay thế, giữ nguyên khi lưu
-  defaults: { font: string; size: number; before: number; after: number; lh: number };
+  defaults: { font: string; size: number; before: number; after: number; lh: number; ti?: number; align?: string; /** co cặp chữ theo mặc định tài liệu (w:kern) */ kern?: boolean; /** cỡ chữ của kiểu Header khi mọi đầu/chân trang do P.Office dựng */ hfSize?: number };
   hasCover: boolean;
   numFmts: NumFmt[];
+  fnOpts?: FnOpts;
 }
 
 /* ---------- XML ---------- */
 export const parseXml = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
-export const kids = (el: Element | null | undefined, name: string): Element[] => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
-export const kid = (el: Element | null | undefined, name: string): Element | null => kids(el, name)[0] ?? null;
+// gọi hàng triệu lần khi mở tệp dài: đi thẳng theo anh em, không dựng mảng trung gian
+export const kids = (el: Element | null | undefined, name: string): Element[] => { const o: Element[] = []; for (let k = el?.firstElementChild ?? null; k; k = k.nextElementSibling) if (k.localName === name) o.push(k); return o; };
+export const kid = (el: Element | null | undefined, name: string): Element | null => { for (let k = el?.firstElementChild ?? null; k; k = k.nextElementSibling) if (k.localName === name) return k; return null; };
 export const at = (el: Element | null | undefined, name: string): string | undefined => {
   if (!el) return undefined;
   // thuộc tính có tiền tố (w:val, r:id…) – tìm theo tên cục bộ
-  for (const a of Array.from(el.attributes)) if (a.localName === name) return a.value;
+  const l = el.attributes; for (let i = 0; i < l.length; i++) if (l[i].localName === name) return l[i].value;
   return undefined;
 };
 export const atn = (el: Element | null | undefined, name: string): number | undefined => { const v = at(el, name); return v === undefined || v === '' || isNaN(+v) ? undefined : +v; };
@@ -90,6 +161,12 @@ export const ptToPx = (pt: number) => (pt * 96) / 72;
 export const emuToPx = (emu: number) => emu / 9525;
 export const pxToEmu = (px: number) => Math.round(px * 9525);
 /** Độ dài CSS (px/pt/cm/mm/in/em) → pt */
+/** chiều cao đặt cho hàng, ô bảng (pt); hàng của tệp ghi dạng calc(số pt + bề dày đường kẻ), trình duyệt có thể đã cộng lại thành calc(số px) */
+export const rowLenPt = (el: HTMLElement): number => {
+  const v = el.style.height; if (!v.startsWith('calc(')) return cssLenPt(v) ?? 0;
+  const pt = /([\d.]+)pt/.exec(v), px = /([\d.]+)px/.exec(v);
+  return pt ? +pt[1] : px ? Math.max(0, Math.round((+px[1] - (parseFloat(el.dataset.hbw ?? '') || 0)) * 15) / 20) : 0;
+};
 export function cssLenPt(v: string | null | undefined, basePt = 13): number | undefined {
   if (!v) return undefined;
   const m = v.trim().match(/^(-?[\d.]+)\s*(px|pt|cm|mm|in|em|rem|%)?$/);
@@ -139,8 +216,8 @@ export const nearestHighlight = (hex: string): string => {
 export const NUMFMT_TO_CSS: Record<string, string> = { decimal: 'decimal', lowerLetter: 'lower-alpha', upperLetter: 'upper-alpha', lowerRoman: 'lower-roman', upperRoman: 'upper-roman', decimalZero: 'decimal-leading-zero', bullet: 'disc', none: 'none' };
 export const CSS_TO_NUMFMT: Record<string, string> = { decimal: 'decimal', 'lower-alpha': 'lowerLetter', 'upper-alpha': 'upperLetter', 'lower-roman': 'lowerRoman', 'upper-roman': 'upperRoman', 'decimal-leading-zero': 'decimalZero' };
 
-export const BORDER_VAL_TO_CSS: Record<string, string> = { single: 'solid', thick: 'solid', double: 'double', dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', nil: 'none', none: 'none' };
-export const CSS_TO_BORDER_VAL: Record<string, string> = { solid: 'single', double: 'double', dashed: 'dashed', dotted: 'dotted', none: 'nil', hidden: 'nil' };
+export const BORDER_VAL_TO_CSS: Record<string, string> = { single: 'solid', thick: 'solid', double: 'double', dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', threeDEmboss: 'ridge', threeDEngrave: 'groove', outset: 'outset', inset: 'inset', nil: 'none', none: 'none' };
+export const CSS_TO_BORDER_VAL: Record<string, string> = { solid: 'single', double: 'double', dashed: 'dashed', dotted: 'dotted', ridge: 'threeDEmboss', groove: 'threeDEngrave', outset: 'outset', inset: 'inset', none: 'nil', hidden: 'nil' };
 
 export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 export const NS_DECL = `xmlns:w="${W_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" mc:Ignorable="w14 w15"`;
@@ -160,9 +237,8 @@ export function imageSize(bytes: Uint8Array): [number, number] | undefined {
   }
   return undefined;
 }
-export const b64ToBytes = (b64: string): Uint8Array => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
-export const bytesToB64 = (u: Uint8Array): string => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
-export const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
+export { b64ToBytes, bytesToB64 } from '../../shell/blobs';
+export const MIME: Record<string, string> = { glb: 'model/gltf.binary', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
 
 /** Bỏ các khai báo xmlns trong đoạn XML gốc TRÙNG với khai báo ở gốc tài liệu đích (decl); giữ lại các khai báo khác
  * (vd. tiền tố riêng của LibreOffice hoặc tiền tố ns1 do XMLSerializer sinh) để XML vẫn hợp lệ. */

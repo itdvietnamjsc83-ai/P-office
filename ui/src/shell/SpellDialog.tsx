@@ -1,5 +1,6 @@
 /* Hộp thoại Chính tả dùng chung cho Writer, Sheet, Slide.
    Ứng dụng cung cấp các đoạn văn bản (segments) và hàm thay thế; hộp thoại duyệt từng lỗi theo luật âm tiết tiếng Việt. */
+import { raw } from '../i18n/raw';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from './ui';
 import { findMisspellings, suggest, userDict, type Miss } from './spell';
@@ -23,7 +24,9 @@ export function SpellDialog(p: {
     return out;
   }, [p.segments, dict, ignored, skip]);
   const cur = items[0];
-  const sugg = useMemo(() => (cur ? suggest(cur.m.word) : []), [cur?.m.word]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** số lần mỗi từ xuất hiện trong tài liệu: gợi ý ưu tiên từ người viết đang dùng */
+  const freq = useMemo(() => { const m = new Map<string, number>(); for (const s of p.segments) for (const w of s.text.toLowerCase().match(/\p{L}+/gu) ?? []) m.set(w, (m.get(w) ?? 0) + 1); return m; }, [p.segments]);
+  const sugg = useMemo(() => (cur ? suggest(cur.m.word, 6, freq) : []), [cur?.m.word]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCustom(sugg[0] ?? ''); }, [sugg]);
   const replace = (to: string, all = false) => {
     if (!cur || !to) return;
@@ -41,12 +44,12 @@ export function SpellDialog(p: {
       ) : (
         <div className="spell">
           <div className="muted" style={{ marginBottom: 4 }}>Không có trong từ điển{cur.seg.label ? ` · ${cur.seg.label}` : ''} · còn {items.length} chỗ</div>
-          <div className="spell-ctx">…{ctx.slice(0, Math.min(40, cur.m.start))}<mark>{cur.m.word}</mark>{ctx.slice(Math.min(40, cur.m.start) + cur.m.word.length)}…</div>
+          <div className="spell-ctx">…{ctx.slice(0, Math.min(40, cur.m.start))}<mark>{raw(cur.m.word)}</mark>{ctx.slice(Math.min(40, cur.m.start) + cur.m.word.length)}…</div>
           <div className="spell-grid">
             <div>
               <label className="field">Gợi ý
                 <select size={6} value={custom} onChange={(e) => setCustom(e.target.value)} onDoubleClick={() => replace(custom)}>
-                  {sugg.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {sugg.map((s) => <option key={s} value={s}>{raw(s)}</option>)}
                   {!sugg.length && <option value="" disabled>(không có gợi ý)</option>}
                 </select>
               </label>
