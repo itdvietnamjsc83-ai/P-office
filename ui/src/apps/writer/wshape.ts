@@ -1001,7 +1001,7 @@ function strut(t: HTMLElement) {
     const v = Math.max(...l.map(Number)) + 'pt'; if (p.style.fontSize !== v) p.style.fontSize = v;
   });
 }
-type TxKeep = { w: number; h: number; k: number; fs: [HTMLElement, string, number, string][]; pads: [HTMLElement, number[]][]; ws: [HTMLElement, string][] };
+type TxKeep = { w: number; h: number; w1: number; h1: number; k: number; fs: [HTMLElement, string, number, string][]; pads: [HTMLElement, number[]][]; ws: [HTMLElement, string][] };
 const TXK = new WeakMap<HTMLElement, TxKeep>();
 const TXP = ['font-size', 'margin-left', 'text-indent', 'padding-left'];
 /** Sơ đồ SmartArt đổi cỡ: chữ và lề chữ trong các ô co giãn theo khung như Word, tính từ cỡ trước lần kéo đầu nên kéo đi kéo lại không sai dần.
@@ -1011,14 +1011,15 @@ export function fitSmartText(g: HTMLElement, w: number, h: number, w1: number, h
   const txs = () => Array.from(g.querySelectorAll<HTMLElement>('.wsh-tx'));
   let b = TXK.get(g);
   if (!b) txs().forEach(strut);
-  if (!b || b.fs.some(([e, n, , now]) => !g.contains(e) || e.style.getPropertyValue(n) !== now)) {
+  if (!b || Math.abs(b.w1 - w) > 1 || Math.abs(b.h1 - h) > 1 || b.fs.some(([e, n, , now]) => !g.contains(e) || e.style.getPropertyValue(n) !== now)) {
     const fs: TxKeep['fs'] = [], pads: TxKeep['pads'] = [];
     txs().forEach((t) => {
       pads.push([t, ['Top', 'Right', 'Bottom', 'Left'].map((d) => parseFloat(t.style['padding' + d as 'paddingTop']) || 0)]);
       t.querySelectorAll<HTMLElement>('[style]').forEach((e) => TXP.forEach((n) => { const v = e.style.getPropertyValue(n); if (/^-?[\d.]+(pt|px)$/.test(v) && parseFloat(v)) fs.push([e, n, parseFloat(v), v]); }));
     });
-    b = { w, h, k: 1, fs, pads, ws: [g, ...Array.from(g.querySelectorAll<HTMLElement>('.wsh'))].filter((e) => e.dataset.ws).map((e) => [e, e.dataset.ws!]) }; TXK.set(g, b);
+    b = { w, h, w1: w, h1: h, k: 1, fs, pads, ws: [g, ...Array.from(g.querySelectorAll<HTMLElement>('.wsh'))].filter((e) => e.dataset.ws).map((e) => [e, e.dataset.ws!]) }; TXK.set(g, b);
   }
+  b.w1 = w1; b.h1 = h1;
   const k = Math.min(w1 / b.w, h1 / b.h); if (!(k > 0) || Math.abs(k - b.k) < 1e-4) return; b.k = k;
   b.fs.forEach((f) => { const u = f[3].replace(/^-?[\d.]+/, ''), v = f[2] * k; f[0].style.setProperty(f[1], (f[1] === 'font-size' && u === 'pt' ? Math.max(1, Math.floor(v * 2 + 0.01) / 2) : r2(v)) + u); f[3] = f[0].style.getPropertyValue(f[1]); });
   b.pads.forEach(([t, q]) => { t.style.padding = q.map((v) => r2(v * k) + 'px').join(' '); });
@@ -1060,6 +1061,12 @@ export function wshToGroup(el: HTMLElement): HTMLElement | null {
   Object.assign(g.style, { position: 'absolute', left: el.style.left, top: el.style.top, zIndex: el.style.zIndex, width: el.style.width, height: el.style.height });
   turn(g, ws);
   el.replaceWith(g);
+  return g;
+}
+/** nhóm mở từ tệp → nhóm gồm từng hình con chọn được, giữ nguyên chỗ, kiểu chữ bao quanh */
+export function openGroup(el: HTMLElement): HTMLElement | null {
+  const css = el.style.cssText, d = { ...el.dataset }, g = wshToGroup(el); if (!g) return null;
+  g.style.cssText = css; for (const k of ['wrap', 'side', 'wc', 'rot', 'tbq', 'otb', 'hidden'] as const) if (d[k] !== undefined) g.dataset[k] = d[k]; else if (k === 'wrap') delete g.dataset.wrap;
   return g;
 }
 /** đường SVG (M/L/C/Q/Z tuyệt đối, đã chuẩn hóa 1000×1000) → a:path */

@@ -37,6 +37,27 @@ export const objOf = (t: EventTarget | null): HTMLElement | null => {
   let top = el; for (let g = el.parentElement?.closest<HTMLElement>('.obj-group'); g; g = g.parentElement?.closest<HTMLElement>('.obj-group')) top = g; // chọn cả nhóm, kể cả nhóm nằm trong nhóm
   return top;
 };
+/** hình con nằm trong nhóm, sơ đồ */
+export const isPart = (el: HTMLElement) => !!el.parentElement?.closest('.obj-group');
+/** nhóm ngoài cùng chứa hình con; không phải hình con thì chính nó */
+export const rootObj = (el: HTMLElement): HTMLElement => { let r = el; for (let g = el.parentElement?.closest<HTMLElement>('.obj-group'); g; g = g.parentElement?.closest<HTMLElement>('.obj-group')) r = g; return r; };
+export const isGroupObj = (el: HTMLElement) => el.classList.contains('obj-group') || (el.classList.contains('wsh') && /^\{"k":"grp"/.test(el.dataset.ws ?? ''));
+/** hình con tại điểm chạm trong nhóm, sơ đồ */
+export function partAt(g: HTMLElement, x: number, y: number): HTMLElement | null {
+  const hit = document.elementsFromPoint(x, y).map((e) => e.closest<HTMLElement>('.wsh, img')).find((e) => e && e !== g && g.contains(e)); return hit ?? null;
+}
+/** hình con vừa dời hay đổi cỡ ra ngoài khung nhóm: nới khung cho đủ, các hình khác đứng yên */
+export function growGroup(g: HTMLElement) {
+  if (+(g.dataset.rot ?? 0) || g.dataset.fh === '1' || g.dataset.fv === '1') return;
+  const W = parseFloat(g.style.width) || g.offsetWidth, H = parseFloat(g.style.height) || g.offsetHeight, ks = Array.from(g.children) as HTMLElement[], n = (v: string) => parseFloat(v) || 0;
+  const b = ks.map((k) => { const w = n(k.style.width) || k.offsetWidth, h = n(k.style.height) || k.offsetHeight, a = (+(k.dataset.rot ?? 0) * Math.PI) / 180, c = Math.abs(Math.cos(a)), d = Math.abs(Math.sin(a)), bw = w * c + h * d, bh = w * d + h * c, cx = n(k.style.left) + w / 2, cy = n(k.style.top) + h / 2; return [cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2]; });
+  const x0 = Math.min(0, ...b.map((q) => q[0])), y0 = Math.min(0, ...b.map((q) => q[1])), x1 = Math.max(W, ...b.map((q) => q[2])), y1 = Math.max(H, ...b.map((q) => q[3])); if (x0 > -0.5 && y0 > -0.5 && x1 < W + 0.5 && y1 < H + 0.5) return;
+  ks.forEach((k) => { k.style.left = n(k.style.left) - x0 + 'px'; k.style.top = n(k.style.top) - y0 + 'px'; });
+  g.style.width = x1 - x0 + 'px'; g.style.height = y1 - y0 + 'px';
+  if (isFloating(g) || isPart(g)) { g.style.left = n(g.style.left) + x0 + 'px'; g.style.top = n(g.style.top) + y0 + 'px'; }
+}
+/** chữ trong các hình con đang chọn: chọn một ô thì lệnh căn tác động chữ trong ô, như ô của bảng */
+export const partBlocks = (els: HTMLElement[]): HTMLElement[] | null => (els.length && els.every(isPart) ? els.flatMap((o) => Array.from(o.querySelectorAll<HTMLElement>('.wsh-tx :is([data-b="p"], [data-b^="h"], [data-b="li"])'))) : null);
 export const wrapOf = (el: HTMLElement): Wrap => (el.dataset.wrap as Wrap) || 'inline';
 export const isFloating = (el: HTMLElement) => ['behind', 'front'].includes(wrapOf(el));
 const edOf = (el: HTMLElement) => el.closest('.ed') as HTMLElement;
@@ -192,6 +213,7 @@ export function dropInline(el: HTMLElement, r: Range) {
 
 /** Đặt kiểu ngắt chữ; khi chuyển sang nổi (sau/trước văn bản) giữ nguyên vị trí đang thấy. */
 export function setWrap(el: HTMLElement, w: Wrap, z: number) {
+  el = rootObj(el); // chữ chạy quanh là của cả nhóm
   const ed = edOf(el);
   const box = boxOf(el, z);
   const wasFloat = isFloating(el);
@@ -250,6 +272,7 @@ function placeWrapped(el: HTMLElement, col: 'l' | 'c' | 'r', g: Geo, y?: number)
 
 /** Đặt nhanh vị trí theo lưới 3×3 trong vùng lề của trang đang chứa đối tượng. Ảnh: chữ bao quanh như thư viện Vị trí của Word */
 export function placeAt(el: HTMLElement, idx: number, g: Geo) {
+  el = rootObj(el);
   if (el.tagName === 'IMG' && !isFloating(el)) {
     const b = boxOf(el, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(el).clientWidth);
     placeWrapped(el, (['l', 'c', 'r'] as const)[idx % 3], g, a.y + [0, (a.H - b.h) / 2, a.H - b.h][Math.floor(idx / 3)]);
@@ -266,9 +289,9 @@ export function placeAt(el: HTMLElement, idx: number, g: Geo) {
 
 export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'aboveText' | 'belowText', z: number) {
   if (op === 'aboveText' || op === 'belowText') { setWrap(el, op === 'aboveText' ? 'front' : 'behind', z); return; }
-  ensureFloating(el, z);
+  const part = isPart(el); if (!part) ensureFloating(el, z);
   const ed = edOf(el);
-  const list = floats(ed).filter((x) => wrapOf(x) === wrapOf(el) || x.classList.contains('obj-group')).sort((a, b) => zOf(a) - zOf(b));
+  const list = (part ? (Array.from(el.parentElement!.children) as HTMLElement[]) : floats(ed).filter((x) => wrapOf(x) === wrapOf(el) || x.classList.contains('obj-group'))).sort((a, b) => zOf(a) - zOf(b));
   const i = list.indexOf(el);
   list.splice(i, 1);
   const ni = op === 'front' ? list.length : op === 'back' ? 0 : op === 'fwd' ? Math.min(list.length, i + 1) : Math.max(0, i - 1);
@@ -279,6 +302,11 @@ export function order(el: HTMLElement, op: 'front' | 'back' | 'fwd' | 'bwd' | 'a
 export type AlignRel = 'sel' | 'margin' | 'page';
 export function align(els: HTMLElement[], how: 'l' | 'c' | 'r' | 't' | 'm' | 'b' | 'dh' | 'dv', rel: AlignRel, g: Geo) {
   if (!els.length) return;
+  if (els.every(isPart) && (els.length === 1 || rel !== 'sel')) { // hình con: căn trong khung của nhóm
+    if (how === 'dh' || how === 'dv') return;
+    els.forEach((e) => { const p = e.parentElement!, w = parseFloat(e.style.width) || e.offsetWidth, h = parseFloat(e.style.height) || e.offsetHeight, k = { l: 0, c: 0.5, r: 1, t: 0, m: 0.5, b: 1 }[how]; if (how === 'l' || how === 'c' || how === 'r') e.style.left = (p.offsetWidth - w) * k + 'px'; else e.style.top = (p.offsetHeight - h) * k + 'px'; });
+    return;
+  }
   if (els.length === 1 && anchors(els[0]) && !isFloating(els[0]) && wraps(wrapOf(els[0])) && how !== 'dh' && how !== 'dv') {
     const e = els[0], b = boxOf(e, g.zoom), a = areaOf(g, pageAt(g, b.y + 1), edOf(e).clientWidth);
     if (how === 'l' || how === 'c' || how === 'r') placeWrapped(e, how, g);
@@ -363,12 +391,15 @@ export function group(els: HTMLElement[], z: number): HTMLElement | null {
   return g;
 }
 export const canUngroup = (e: HTMLElement) => e.classList.contains('obj-group') || (e.classList.contains('wsh') && /^\{"k":"grp"/.test(e.dataset.ws ?? ''));
+/** neo tính lại từ chỗ đang thấy (placeShapes) */
+const reneo = (k: HTMLElement) => { let a = {}; try { a = JSON.parse(k.dataset.anc ?? '{}'); } catch { /* neo hỏng: neo mới */ } k.dataset.anc = JSON.stringify({ ...a, hr: 'column', x: 0, vr: 'paragraph', y: 0, wrap: 'none', z: 0, cell: 1, nw: 1, ha: undefined, va: undefined, px: undefined, py: undefined }); delete k.dataset.pl; delete k.dataset.z0; };
 export function ungroup(g0: HTMLElement): HTMLElement[] {
   const g = g0.classList.contains('obj-group') ? g0 : canUngroup(g0) ? wshToGroup(g0) : null;
   if (!g) return [g0];
   const gx = parseFloat(g.style.left) || 0, gy = parseFloat(g.style.top) || 0, W = g.offsetWidth, H = g.offsetHeight;
   const rot = +(g.dataset.rot ?? 0) || 0, fh = g.dataset.fh === '1', fv = g.dataset.fv === '1', a = (rot * Math.PI) / 180;
-  const kids = Array.from(g.children) as HTMLElement[];
+  const kids = Array.from(g.children) as HTMLElement[], ed = edOf(g), er = ed.getBoundingClientRect(), zf = er.width / (ed.offsetWidth || 1) || 1;
+  const mid = (k: HTMLElement) => { const r = k.getBoundingClientRect(); return { x: (r.left + r.width / 2 - er.left) / zf, y: (r.top + r.height / 2 - er.top) / zf }; }, was = new Map(kids.map((k) => [k, mid(k)]));
   kids.forEach((k) => {
     // nhóm đã xoay, lật: từng đối tượng giữ đúng chỗ và hướng đang thấy
     const w = k.offsetWidth, h = k.offsetHeight, dx = ((parseFloat(k.style.left) || 0) + w / 2 - W / 2) * (fh ? -1 : 1), dy = ((parseFloat(k.style.top) || 0) + h / 2 - H / 2) * (fv ? -1 : 1);
@@ -385,6 +416,9 @@ export function ungroup(g0: HTMLElement): HTMLElement[] {
   });
   const z0 = zOf(g); kids.sort((x, y) => zOf(x) - zOf(y)).forEach((k, i) => setZ(k, z0 + i));
   g.remove();
+  // mỗi hình đứng đúng chỗ đang thấy: nhóm cùng dòng hay có chữ bao quanh không có tọa độ riêng, nên đo lại rồi bù
+  const e2 = ed.getBoundingClientRect();
+  Array.from(kids).forEach((k) => { k.style.position = 'absolute'; const q = was.get(k)!, r = k.getBoundingClientRect(); k.style.left = (parseFloat(k.style.left) || 0) + q.x - (r.left + r.width / 2 - e2.left) / zf + 'px'; k.style.top = (parseFloat(k.style.top) || 0) + q.y - (r.top + r.height / 2 - e2.top) / zf + 'px'; reneo(k); });
   return kids;
 }
 
@@ -421,9 +455,9 @@ export function setSize(el: HTMLElement, w: number, h: number) {
 /** kéo bằng viền, bấm vào trong thì tới chữ: hình có chữ, nhóm và sơ đồ nằm trong dòng chảy của chữ */
 const edged = (el: HTMLElement) => !!el.querySelector(':scope > .wsh-tx') || (el.classList.contains('obj-group') && !isFloating(el));
 /** Khung chọn, tay cầm đổi cỡ, tay cầm xoay; kéo để di chuyển đối tượng nổi. */
-export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void; /** bấm viền hình đang sửa chữ: thôi sửa chữ, chọn cả hình */ onWhole?: (el: HTMLElement) => void }) {
+export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom: number; tick: number; geo: () => Geo; onChange: () => void; /** bấm viền hình đang sửa chữ: thôi sửa chữ, chọn cả hình */ onWhole?: (el: HTMLElement) => void; /** chạm, không kéo, trong khung nhóm nổi: chọn hình con ở đó */ onTap?: (el: HTMLElement, x: number, y: number) => void }) {
   const [boxes, setBoxes] = useState<{ el: HTMLElement; x: number; y: number; w: number; h: number; r: number }[]>([]);
-  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; mx: number; my: number; raf?: number }>(null);
+  const drag = useRef<null | { kind: 'move' | 'size' | 'rot'; sx: number; sy: number; items: { el: HTMLElement; l: number; t: number; w: number; h: number; l0: string; t0: string }[]; cx: number; cy: number; st: number; sl: number; flow?: boolean; on?: boolean; mx: number; my: number; raf?: number }>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; w: number; h: number; caret: { x: number; y: number; h: number } | null } | null>(null);
   const applyRef = useRef<(shift: boolean) => void>(() => undefined);
   const z = p.zoom / 100;
@@ -447,12 +481,13 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
     const up = () => {
       const d = drag.current; if (!d) return;
       drag.current = null; if (d.raf) cancelAnimationFrame(d.raf);
+      if (d.kind === 'move' && !d.flow && d.items.length === 1 && Math.hypot(d.mx - d.sx, d.my - d.sy) < 4 && (isGroupObj(d.items[0].el) || isPart(d.items[0].el))) { const it = d.items[0]; it.el.style.left = it.l0; it.el.style.top = it.t0; p.onTap?.(it.el, d.mx, d.my); return; }
       if (d.flow) {
         setGhost(null);
         if (!d.on) return; // chỉ bấm, chưa kéo
         const el = d.items[0].el, dx = (d.mx - d.sx) / z, dy = (d.my - d.sy + (p.host?.scrollTop ?? 0) - d.st) / z;
         if (wrapOf(el) === 'inline') { const r = dropRange(el, d.mx, d.my); if (!r) return; dropInline(el, r); } else dropWrapped(el, d.items[0].l + dx, d.items[0].t + dy, p.geo());
-      } else if (d.kind === 'move') d.items.forEach((it) => reanchor(it.el, p.geo()));
+      } else if (d.kind === 'move') d.items.forEach((it) => { if (!isPart(it.el)) reanchor(it.el, p.geo()); });
       p.onChange();
     };
     const apply = (shift: boolean) => {
@@ -511,8 +546,8 @@ export function ObjTools(p: { host: HTMLElement | null; sel: HTMLElement[]; zoom
     if (kind === 'move' && !flow && !els.every(isFloating)) return;
     const r = target.getBoundingClientRect();
     const ed = target.closest('.ed') as HTMLElement;
-    if (flow) { const b = boxOf(target, z); drag.current = { kind, flow, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: 0, cy: 0, items: ed ? [{ el: target, l: b.x, t: b.y, w: b.w, h: b.h }] : [] }; return; }
-    drag.current = { kind, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z }; }) };
+    if (flow) { const b = boxOf(target, z); drag.current = { kind, flow, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: 0, cy: 0, items: ed ? [{ el: target, l: b.x, t: b.y, w: b.w, h: b.h, l0: '', t0: '' }] : [] }; return; }
+    drag.current = { kind, sx: e.clientX, sy: e.clientY, mx: e.clientX, my: e.clientY, st: p.host?.scrollTop ?? 0, sl: p.host?.scrollLeft ?? 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, items: els.map((el) => { const b = el.getBoundingClientRect(); return { el, l: parseFloat(el.style.left) || 0, t: parseFloat(el.style.top) || 0, w: b.width / z, h: b.height / z, l0: el.style.left, t0: el.style.top }; }) };
   };
   return (
     <div className={'obj-layer' + (ghost ? ' dragging' : '')}>
@@ -574,7 +609,7 @@ export function ObjLayoutDialog(p: { el: HTMLElement; zoom: number; onClose: () 
   const at = (): 'l' | 'c' | 'r' => { let ha = 'center'; try { ha = JSON.parse(p.el.dataset.anc ?? '{}').ha ?? 'left'; } catch { /* neo hỏng: coi như ở giữa */ } return ha === 'center' ? 'c' : ha === 'right' ? 'r' : 'l'; };
   const [st, setSt] = useState(() => ({ wrap: wrapOf(p.el) as Wrap, side: p.el.dataset.side ?? 'left', tb: wrapOf(p.el) === 'topBottom' ? at() : 'c' as 'l' | 'c' | 'r', w: mm(b.w), h: mm(b.h), lock: true, rot: +(p.el.dataset.rot ?? 0), x: mm(b.x), y: mm(b.y) }));
   const was = useRef(st).current;
-  const ratio = b.h / b.w;
+  const ratio = b.h / b.w, part = isPart(p.el); // hình con: chỉ vị trí, cỡ, xoay; chữ quanh hình là của cả nhóm
   // chỉ làm những gì vừa đổi trong hộp: mở hộp rồi bấm OK thì hình giữ nguyên chỗ, nguyên cỡ
   const apply = () => {
     const sized = st.w !== was.w || st.h !== was.h;
@@ -596,11 +631,11 @@ export function ObjLayoutDialog(p: { el: HTMLElement; zoom: number; onClose: () 
   const pick = (label: string, v: string, set: (v: string) => void, opts: [string, string][]) => <div className="wrap-side" role="group" aria-label={label}><span>{label}</span>{opts.map(([k, n]) => <button key={k} className={'btn sm' + (v === k ? ' primary' : '')} aria-pressed={v === k} onClick={() => set(k)}>{n}</button>)}</div>;
   return (
     <Dialog title="Bố trí hình trên trang" onClose={p.onClose} width={640} footer={<><button className="btn" onClick={p.onClose}>Hủy</button><button className="btn primary" onClick={apply}>OK</button></>}>
-      <div className="bd-lab">Hình nằm thế nào so với chữ</div>
+      {!part && <><div className="bd-lab">Hình nằm thế nào so với chữ</div>
       <div className="wrap-grid">
         {WRAP_CARDS.map((c) => <button key={c.key} className={'wrap-opt' + (on(c) ? ' on' : '')} aria-pressed={on(c)} onClick={() => setSt({ ...st, wrap: c.wrap as Wrap, side: c.side ?? st.side })}><WrapDemo k={c.key} /><span>{c.name}</span></button>)}
-      </div>
-      {card && <p className="wrap-tip">{card.tip}</p>}
+      </div></>}
+      {!part && card && <p className="wrap-tip">{card.tip}</p>}
       {(st.wrap === 'tight' || st.wrap === 'through') && pick('Đặt hình ở', st.side === 'right' ? 'right' : 'left', (v) => setSt({ ...st, side: v }), [['left', 'Bên trái'], ['right', 'Bên phải']])}
       {st.wrap === 'topBottom' && pick('Đặt hình ở', st.tb, (v) => setSt({ ...st, tb: v as 'l' | 'c' | 'r' }), [['l', 'Bên trái'], ['c', 'Ở giữa'], ['r', 'Bên phải']])}
       {fl && <><div className="bd-lab">Vị trí (mm, tính từ góc trên trái vùng chữ của trang 1)</div>
