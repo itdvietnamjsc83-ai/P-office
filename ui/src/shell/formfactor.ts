@@ -496,6 +496,8 @@ export const installTouchDrag = shared(() => {
       const inside = bx && x > bx.left && x < bx.right && y > bx.top && y < bx.bottom;
       if (d <= (inside ? Math.min(rad, Math.min(bx.width, bx.height) / 5) : rad) && d < best) { best = d; hit = h; }
     }
+    // thước khi con trỏ ở trong bảng: con trỏ thụt lề của ô nằm đè sát vạch cột, ngón ở ngay vạch (lệch tới 7 điểm) là kéo cột; thụt lề bắt từ phía xa vạch hơn
+    if (hit?.matches('.rm')) hit = Array.from(hit.parentElement!.querySelectorAll('.rm-tcol')).slice(1).find((h) => { const r = h.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - x) <= 7; }) ?? hit;
     return hit;
   };
   const start = (e: TouchEvent) => {
