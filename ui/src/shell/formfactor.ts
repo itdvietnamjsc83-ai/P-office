@@ -108,6 +108,11 @@ const shared = (install: () => () => void) => { let n = 0, off: (() => void) | n
 export const PICK_MS = 500, HOLD_CHOICES = [1000, 1500, 2000, 3000], HOLD_KEY = 'poffice.holdMs';
 export const holdMs = () => { let v = 0; try { v = +(localStorage.getItem(HOLD_KEY) ?? 0); } catch { /* bỏ qua */ } return HOLD_CHOICES.includes(v) ? v : 1500; };
 export const isTouchApp = () => isMobileApp() || forced();
+/** ô bảng đang bôi đen (chọn ô, hàng, cột, cả bảng) nằm dưới ngón tay, kể cả khi tay nắm đường kẻ đè lên. Giữ ngón ở đó là nhắm vào bảng, không phải chữ hay đường kẻ bên dưới */
+export const selCellAt = (x: number, y: number) => {
+  for (const k of document.elementsFromPoint(x, y)) { const c = k.closest<HTMLTableCellElement>('td.tsel, th.tsel'); if (c) return c; if (!k.closest('.tt-colresize, .tt-rowresize')) return null; }
+  return null;
+};
 /** menu do chạm giữ tự phát (phân biệt với chuột phải) */
 type TouchMenu = MouseEvent & { poTouch?: boolean };
 /** Chủ duy nhất của chạm giữ: bỏ contextmenu mà trình duyệt tự phát từ ngón tay, tự đếm giờ rồi phát lại. iOS vốn không phát nên cũng đi đường này */
@@ -123,6 +128,8 @@ export const installLongPress = shared(() => {
     clear(); fired = native = moving = false; down = true;
     if (e.touches.length !== 1 || !mine()) { target = null; return; }
     const t = e.touches[0]; x = t.clientX; y = t.clientY; target = e.target as Element;
+    // nút chọn bảng bị gỡ khỏi trang khi menu mở: lúc nhấc ngón sự kiện không tới document nữa, trình duyệt thành cú chạm vào giấy làm đóng menu và bỏ vùng chọn
+    const own = target; own.addEventListener('touchend', (q) => { if (!own.isConnected) end(q as TouchEvent); }, { once: true, passive: false });
     multi = Date.now() - upT < 350 && Math.hypot(x - upX, y - upY) < 24;
     t1 = window.setTimeout(pick, PICK_MS);
     t2 = window.setTimeout(() => {
@@ -366,9 +373,18 @@ export const installTouchSelect = shared(() => {
     if (e.touches.length !== 1) { taps = 0; return; }
     const s = window.getSelection(), t = e.touches[0]; sx = t.clientX; sy = t.clientY;
     saved = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0).cloneRange() : null;
+    cellSel = s?.rangeCount && selCellAt(sx, sy) ? s.getRangeAt(0).cloneRange() : null;
     taps = touchT - upT < 350 && Math.hypot(sx - lastX, sy - lastY) < 24 ? taps + 1 : 1; // tính từ lúc nhấc tới lúc chạm lại: lần chạm sau giữ hơi lâu vẫn là chạm đúp
   };
+  /** giữ ngón trên bảng đang bôi đen: Android tự bôi đen chữ dưới ngón tay, trả vùng chọn như cũ để lệnh vẫn nhắm vào bảng */
+  let cellSel: Range | null = null;
+  const keepCells = () => {
+    const s = window.getSelection(), c = cellSel; if (!c || !s || !document.querySelector('td.tsel, th.tsel')) return;
+    const r = s.rangeCount ? s.getRangeAt(0) : null; if (r && r.startContainer === c.startContainer && r.startOffset === c.startOffset && r.endContainer === c.endContainer && r.endOffset === c.endOffset) return;
+    s.removeAllRanges(); s.addRange(c.cloneRange());
+  };
   const end = (e: TouchEvent) => {
+    if (Date.now() - touchT > PICK_MS) keepCells();
     if (e.target instanceof Element && e.target.closest('.sel-bar')) { finger = false; return; }
     if (!e.touches.length) { upT = lastIn = Date.now(); finger = false; barSoon(); }
     if (grab?.on) { grab = null; loupeOff(); taps = 0; if (e.cancelable) e.preventDefault(); document.dispatchEvent(new Event('selectionchange')); return; }
@@ -386,6 +402,7 @@ export const installTouchSelect = shared(() => {
   };
   // chạm giữ: chọn đúng chỗ chạm (trong vùng đã bôi đen → giữ vùng; ngoài → chọn từ tại chỗ chạm), ở nấc 0,5 giây và lần nữa khi menu mở
   const pickAt = (x: number, y: number, target: EventTarget | null) => {
+    if (cellSel && selCellAt(x, y)) { keepCells(); return; }
     const ed = editable(target);
     const s = window.getSelection();
     const inside = saved && [...saved.getClientRects()].some((q) => x >= q.left - 6 && x <= q.right + 6 && y >= q.top - 6 && y <= q.bottom + 6);
@@ -404,7 +421,7 @@ export const installTouchSelect = shared(() => {
   const onHold = (e: Event) => { const d = (e as CustomEvent<{ x: number; y: number }>).detail; if (touchUi()) pickAt(d.x, d.y, e.target); };
   const dropped = (e: Event) => { lifted = e.type === 'dragstart'; dropT = Date.now(); offBar(); };
   document.addEventListener('dragstart', dropped, true); document.addEventListener('dragend', dropped, true); document.addEventListener('drop', dropped, true);
-  const gone = () => { finger = false; if (grab?.on) loupeOff(); grab = null; };
+  const gone = () => { keepCells(); finger = false; if (grab?.on) loupeOff(); grab = null; };
   document.addEventListener('touchmove', moveCaret, { passive: false, capture: true }); document.addEventListener('touchcancel', gone, true);
   document.addEventListener('selectionchange', byNative); for (const n of ['keydown', 'beforeinput', 'input', 'mousedown']) document.addEventListener(n, typed, true);
   document.addEventListener('po-hold', onHold);

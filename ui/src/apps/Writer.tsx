@@ -5,7 +5,7 @@ import { pasteInTx, txOf } from './writer/box-clip';
 import { readClipboard } from '../shell/clipboard';
 import { ReadPager } from './writer/read-pager';
 import { setUserName, useDocProps, userName } from '../shell/docprops';
-import { currentFormFactor, fitZoom, useFormFactor } from '../shell/formfactor';
+import { currentFormFactor, fitZoom, selCellAt, useFormFactor } from '../shell/formfactor';
 import { StockImagesDialog, type StockItem } from '../shell/stock-images';
 import { compareModels } from './writer/compare';
 import { CompareDialog, type CmpChoice } from './writer/compare-dialog';
@@ -6422,7 +6422,9 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
 
   /* ---------- menu chuột phải ---------- */
   const onContext = (e: React.MouseEvent) => {
-    const t0 = e.target as HTMLElement;
+    // ngón tay giữ trên phần bảng đang bôi đen: nhắm vào chính vùng ô đó, không vào đường kẻ, số, chữ, trường nằm dưới ngón tay
+    const onSel = currentFormFactor() === 'desktop' ? null : selCellAt(e.clientX, e.clientY);
+    const t0: HTMLElement = onSel ?? (e.target as HTMLElement);
     const t = t0.closest('.obj-layer') && selObjs[0] ? selObjs[0] : t0; // khung chọn phủ trên đối tượng đang chọn
     const onTableEdge = !!t.closest('.tt-layer'); // chuột phải lên mũi tên chọn cột/hàng ở mép bảng
     if (!t.closest('.ed') && !onTableEdge) return;
@@ -6439,7 +6441,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
       return;
     }
     // trúng số, ký tự đầu dòng: menu của chính số đó, tô đậm nó và các số cùng cấp
-    if (!ppMode && (!onTableEdge || t0.closest('.tt-colresize, .tt-rowresize'))) {
+    if (!ppMode && !onSel && (!onTableEdge || t0.closest('.tt-colresize, .tt-rowresize'))) {
       const m = onTableEdge ? null : markAt(t0, e.clientX, e.clientY, markFrom, currentFormFactor() === 'desktop' ? 2 : 8);
       const tl = m ? null : onTableEdge ? (t0.closest('.tt-colresize, .tt-rowresize') ? tlineAt(e.clientX, e.clientY, 6) : null) : t0.closest('td, th') ? tlineAt(e.clientX, e.clientY, currentFormFactor() === 'desktop' ? 2.5 : 5) : null;
       if (tl) { openTline(tl, e.clientX, e.clientY); return; }
