@@ -190,6 +190,11 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .save-bar i { flex: none; width: 180px; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.3); }
 .save-bar u { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transition: transform .15s linear; }
 .save-bar em { flex: none; font-style: normal; font-weight: 600; width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+/* cảm ứng: vạch phủ hết bề ngang (không cắt dở chữ trên thanh trạng thái); điện thoại không có thanh trạng thái nên nằm ngay trên thanh thẻ, nút bàn phím nhích lên khỏi vạch */
+:is(.ff-phone, .ff-tablet) .save-bar { left: 0; right: 0; transform: none; max-width: none; font-size: 13px; }
+:is(.ff-phone, .ff-tablet) .save-bar i { flex: 1; width: auto; min-width: 60px; } :is(.ff-phone, .ff-tablet) .save-bar b { flex: 0 1 auto; min-width: 0; }
+.workspace > .save-bar { top: auto; bottom: 0; height: 34px; z-index: 39; }
+.workspace:not(.ws-slide) > .save-bar ~ .work-center > .kb-fab { margin-bottom: 34px; }
 .pill.pill-show { background: var(--acc); color: #fff; border-color: var(--acc); }
 .pill.pill-show:hover { filter: brightness(1.1); color: #fff; }
 .st-left, .st-right { display: flex; align-items: center; gap: 16px; }
@@ -2706,7 +2711,6 @@ html[data-ff='phone'] .doc-tab.home .dt-name { display: none; }
 html[data-ff='phone'] .doc-tab.home { padding: 0 11px; }
 html[data-ff='phone'] .doc-mode, html[data-ff='tablet'] .doc-mode { display: none; }
 .ff-phone .statusbar { display: none; }
-.ff-phone .workspace { position: relative; }
 /* ngăn bên (Dẫn hướng, Nhận xét, Chọn…) nổi đè lên tài liệu, chiếm gần hết bề rộng */
 .ff-phone .pane { position: absolute; top: 0; bottom: 0; z-index: 30; width: min(86vw, 340px); box-shadow: 0 0 24px rgba(0, 0, 0, 0.25); }
 .ff-phone .pane.left { left: 0; }

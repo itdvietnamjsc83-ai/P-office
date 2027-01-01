@@ -697,6 +697,7 @@ export function Shell(p0: ShellProps) {
 
       <main className={`workspace ws-${p.meta.id}`} ref={wsRef}>
         {!p.hideChrome && p.leftPane}
+        {phone && !p.hideChrome && <SaveBar />}
         <div className="work-center">{p.children}{p.loading && <div className="work-loading" role="status"><span className="spin" aria-hidden="true" />Đang mở {raw(p.fileName)}…</div>}{touch && !p.hideChrome && !p.loading && <KbLock app={appRef} active={docActive} opened={docOpened} view={view} />}{touch && p.zen && docActive && !backstage && <FocusRead app={appRef} light={p.theme !== 'dark' && !p.zenDark} onExit={p.onZenExit} onKey={p.onZenKey} />}</div>
         {!p.hideChrome && p.rightPane}
       </main>
@@ -731,7 +732,7 @@ export function Shell(p0: ShellProps) {
             </>
           )}
         </div>
-        <SaveBar />
+        {!phone && <SaveBar />}
       </footer>
 
       {backstage && (
