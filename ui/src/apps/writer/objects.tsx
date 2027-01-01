@@ -5,7 +5,8 @@ import { rotMargin } from './rot-box';
 import { Eye, EyeOff, ChevronUp, ChevronDown, X } from 'lucide-react';
 import { Dialog } from '../../shell/ui';
 import { WRAP_CARDS, WrapDemo, type WrapCard } from './wrap-demo';
-import { flowSide, outlineOf, wshToGroup } from './wshape';
+import { smartOf } from '../slide/smart-art';
+import { fitSmartText, flowSide, outlineOf, wshToGroup } from './wshape';
 
 /* Đối tượng trong văn bản (ảnh, hình, biểu đồ, sơ đồ, hộp văn bản, nhóm) và các lệnh Sắp xếp như Word:
    Vị trí, Ngắt chữ, Đưa lên/xuống lớp, Ngăn Lựa chọn, Căn chỉnh, Nhóm, Xoay/Lật, Kích thước. */
@@ -398,6 +399,7 @@ export function setSize(el: HTMLElement, w: number, h: number) {
   const w0 = parseFloat(el.style.width) || w, h0 = parseFloat(el.style.height) || h;
   el.style.width = Math.max(12, w) + 'px';
   el.style.height = Math.max(12, h) + 'px';
+  if (el.dataset.name && smartOf(el.dataset.name)) fitSmartText(el, w0, h0, Math.max(12, w), Math.max(12, h)); // chữ trong sơ đồ co giãn theo khung
   if (el.classList.contains('obj-group')) { // cả nhóm co giãn theo khung như Word
     const fx = Math.max(12, w) / w0, fy = Math.max(12, h) / h0;
     (Array.from(el.children) as HTMLElement[]).forEach((k) => {

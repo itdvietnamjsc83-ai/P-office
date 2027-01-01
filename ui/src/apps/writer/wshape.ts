@@ -719,7 +719,7 @@ export function foldShape(el: HTMLElement): void {
 }
 /** Đặt mọi hình nổi theo neo (gọi sau mỗi lần chia trang). Hình người dùng vừa kéo → tính lại neo trước. */
 export function placeShapes(ed: HTMLElement, g: SGeo): void {
-  ed.querySelectorAll<HTMLElement>('.wsh-tx[data-txh="?"]').forEach((t) => { t.dataset.txh = hash(t.innerHTML); });
+  ed.querySelectorAll<HTMLElement>('.wsh-tx[data-txh="?"]').forEach((t) => { strut(t); t.dataset.txh = hash(t.innerHTML); });
   const all = Array.from(ed.querySelectorAll<HTMLElement>('[data-anc]')).filter((e) => !e.parentElement?.closest('.wsh, .obj-group'));
   all.forEach(foldShape);
   ed.querySelectorAll<HTMLElement>('.obj-group .wsh').forEach(foldShape); // hình trong nhóm vừa đổi cỡ theo nhóm → vẽ lại
@@ -991,6 +991,38 @@ export function smartToGroup(el: HTMLElement, orig: string | undefined, w: WCtx,
   return box ? `<mc:AlternateContent><mc:Choice Requires="wpg">${rewrap(box, null, emu(ws.w), emu(ws.h))}</mc:Choice></mc:AlternateContent>` : x;
 }
 const wsOf0 = (el: HTMLElement): WS | null => { try { return JSON.parse(el.dataset.ws ?? ''); } catch { return null; } };
+/** dòng chữ nhỏ trong ô của sơ đồ cao theo đúng cỡ chữ (như Word), không theo cỡ chữ của đoạn chứa sơ đồ */
+function strut(t: HTMLElement) {
+  if (!t.parentElement?.closest('[data-name^="Sơ đồ: "]')) return;
+  t.querySelectorAll<HTMLElement>('[data-b="p"]').forEach((p) => {
+    const l = Array.from(p.children).map((e) => /^([\d.]+)pt$/.exec((e as HTMLElement).style.fontSize)?.[1]); if (!l.length || l.some((v) => !v)) return;
+    const v = Math.max(...l.map(Number)) + 'pt'; if (p.style.fontSize !== v) p.style.fontSize = v;
+  });
+}
+type TxKeep = { w: number; h: number; k: number; fs: [HTMLElement, string, number, string][]; pads: [HTMLElement, number[]][]; ws: [HTMLElement, string][] };
+const TXK = new WeakMap<HTMLElement, TxKeep>();
+const TXP = ['font-size', 'margin-left', 'text-indent', 'padding-left'];
+/** Sơ đồ SmartArt đổi cỡ: chữ và lề chữ trong các ô co giãn theo khung như Word, tính từ cỡ trước lần kéo đầu nên kéo đi kéo lại không sai dần.
+    w, h: cỡ trước khi đổi; w1, h1: cỡ mới. Người dùng đổi cỡ chữ giữa chừng thì lấy cỡ đó làm gốc mới. */
+export function fitSmartText(g: HTMLElement, w: number, h: number, w1: number, h1: number) {
+  if (!w || !h) return;
+  const txs = () => Array.from(g.querySelectorAll<HTMLElement>('.wsh-tx'));
+  let b = TXK.get(g);
+  if (!b) txs().forEach(strut);
+  if (!b || b.fs.some(([e, n, , now]) => !g.contains(e) || e.style.getPropertyValue(n) !== now)) {
+    const fs: TxKeep['fs'] = [], pads: TxKeep['pads'] = [];
+    txs().forEach((t) => {
+      pads.push([t, ['Top', 'Right', 'Bottom', 'Left'].map((d) => parseFloat(t.style['padding' + d as 'paddingTop']) || 0)]);
+      t.querySelectorAll<HTMLElement>('[style]').forEach((e) => TXP.forEach((n) => { const v = e.style.getPropertyValue(n); if (/^-?[\d.]+(pt|px)$/.test(v) && parseFloat(v)) fs.push([e, n, parseFloat(v), v]); }));
+    });
+    b = { w, h, k: 1, fs, pads, ws: [g, ...Array.from(g.querySelectorAll<HTMLElement>('.wsh'))].filter((e) => e.dataset.ws).map((e) => [e, e.dataset.ws!]) }; TXK.set(g, b);
+  }
+  const k = Math.min(w1 / b.w, h1 / b.h); if (!(k > 0) || Math.abs(k - b.k) < 1e-4) return; b.k = k;
+  b.fs.forEach((f) => { const u = f[3].replace(/^-?[\d.]+/, ''), v = f[2] * k; f[0].style.setProperty(f[1], (f[1] === 'font-size' && u === 'pt' ? Math.max(1, Math.floor(v * 2 + 0.01) / 2) : r2(v)) + u); f[3] = f[0].style.getPropertyValue(f[1]); });
+  b.pads.forEach(([t, q]) => { t.style.padding = q.map((v) => r2(v * k) + 'px').join(' '); });
+  const ins = (x: WS, x0: WS) => { if (x.tx && x0.tx) (['l', 't', 'r', 'b'] as const).forEach((d) => { x.tx![d] = r2(x0.tx![d] * k); }); x.kids?.forEach((y, i) => { if (x0.kids?.[i]) ins(y, x0.kids[i]); }); };
+  b.ws.forEach(([e, j]) => { const x = wsOf0(e); if (x) { ins(x, JSON.parse(j)); e.dataset.ws = wsJson(x); } });
+}
 /** Nhóm mở từ tệp (một hình vẽ nhiều con) → nhóm gồm từng đối tượng riêng, để Bỏ nhóm được như Word */
 export function wshToGroup(el: HTMLElement): HTMLElement | null {
   let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return null; }

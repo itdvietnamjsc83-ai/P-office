@@ -1131,6 +1131,8 @@ td.tsel, th.tsel { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.22) !impor
 /* ===== Đối tượng: chọn, sắp xếp ===== */
 .body-ed { isolation: isolate; }
 .ed .obj-group { display: inline-block; } .ed :not(.obj-group) > :is(.obj-group, .wsh):not([data-wrap='front'], [data-wrap='behind']) { position: relative; } /* cùng dòng với chữ hoặc có chữ bao quanh: nét vẽ, chữ, hình con đặt theo chính hình đó */
+/* ảnh, hình có chữ chạy quanh: nhận chạm, bấm cả phần nằm cạnh đoạn sau (đoạn sau vẽ đè lên vùng ảnh) */
+.ed :not(.obj-group) > :is(img, .wsh, .obj-group)[data-wrap]:not([data-wrap='front'], [data-wrap='behind'], [data-wrap='inline']) { position: relative; z-index: 1; }
 .ed .obj-group > * { position: absolute; }
 .ed [data-hidden='1'] { visibility: hidden; }
 .obj-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 25; }

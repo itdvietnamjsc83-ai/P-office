@@ -9,6 +9,7 @@ export const isLineShape = (ws: WS) => ws.prst === 'line' || !!ws.prst?.includes
 export const txOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .wsh-tx');
 /** hộp văn bản (khung chữ nhật không nền hoặc nền trắng): bấm vào là gõ chữ. Hình khác, sơ đồ, nhóm: bấm lần đầu chọn CẢ hình, bấm nữa mới vào chữ */
 export function isTextBox(el: HTMLElement): boolean {
+  if (el.classList.contains('obj-group')) return false; // nhóm, sơ đồ không có data-ws
   let ws: WS; try { ws = JSON.parse(el.dataset.ws ?? ''); } catch { return true; }
   if (ws.k !== 'sp' || (ws.prst && ws.prst !== 'rect')) return false;
   const c = fillColorOf(ws); if (!c || transparency(ws.fill) > 60) return true; const p = parseColor(c); return Math.min(p.r, p.g, p.b) > 245;
