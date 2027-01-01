@@ -4,6 +4,7 @@
    chưa hỗ trợ), chỉ sinh lại document.xml và những phần đã thay đổi.
    Tệp mới: sinh gói tối thiểu (styles, settings, numbering, header/footer…).
    ===================================================================== */
+import { progStep, progZip } from '../../shell/save-progress';
 import { M3_MIME, M3_REL, modelAlt, modelGraphic } from './model3d-xml';
 import { parseView } from '../../shell/model3d';
 import { flipPair, LINE_TO_WORD } from './pgborders';
@@ -1467,6 +1468,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     if (o) { m.objs = o; if (out) out.objs = o; }
   }
 
+  await progStep(0.15);
   // --- thân ---
   const body: string[] = [];
   const coverHtml = m.cover?.trim();
@@ -1589,6 +1591,7 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
     content = fixBookmarks(resolveKeep(body.join(''), src.base, raw, (globalThis as { __keepStat?: Record<string, [number, number]> }).__keepStat, styleDirty));
   } else { bodyXml(c, m.html, body); content = stripMarks(body.join('')); }
   if (!content) content = '<w:p/>';
+  await progStep(0.55);
   content = joinNewBrk(content);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${root}${lead}<w:body>${content}${finalSect}</w:body></w:document>`;
   // phần đầu/chân trang không còn section nào tham chiếu (đã thay bằng phần mới) → bỏ khỏi gói
@@ -1760,6 +1763,6 @@ export async function writeDocx(m0: DocxModel, out?: { lastSect?: string; hfSig0
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`, NF);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // mục thư mục trong gói: có dịch vụ mở Word từ chối
-  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, progZip(0.6));
 }
 export { P_ };

@@ -1,6 +1,7 @@
 /* Bộ đọc/ghi XLSX (SpreadsheetML, ECMA-376) của P.Office Sheet – không dùng thư viện ngoài trừ JSZip.
    Ánh xạ theo Kế hoạch Mục 5.16. Nguyên tắc: không từ chối tệp; phần chưa hỗ trợ được giữ nguyên khi lưu lại
    (ghi đè lên gói gốc, chỉ thay các phần P.Office hiểu). */
+import { progStep, progZip } from '../../shell/save-progress';
 import { officeFontsReady } from '../../shell/compat-fonts';
 import { pivotChartRefs, pivotOf } from './pivot-chart';
 import { hfPicSig, readHfVml, usedHfPics, writeHfVml } from './hf-pic';
@@ -1408,7 +1409,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
     if (orig) { usedOrig.add(orig.rid); rid = orig.rid; sheetId = orig.sheetId; path = joinPath(wbPath, wbRels[rid].target); }
     else { rid = `rId${nextRid++}`; sheetId = nextSheetId++; path = freshPath(xlDir + 'worksheets/', 'sheet', 'xml'); }
     wbRelLines.push(`<Relationship Id="${rid}" Type="${REL('worksheet')}" Target="${path.startsWith(xlDir) ? path.slice(xlDir.length) : '/' + path}"/>`);
-    sheetIdByName.set(sd.name, sheetId);
+    sheetIdByName.set(sd.name, sheetId); await progStep(0.1 + (0.5 * sheetLines.length) / book.length);
     sheetLines.push(`<sheet name="${esc(sd.name)}" sheetId="${sheetId}" r:id="${rid}"${sd.veryHidden ? ' state="veryHidden"' : sd.hidden ? ' state="hidden"' : ''}/>`);
     ensureOverride(path, CT.sheet);
     // phần ô được ghi lại từ sổ nên không cần đọc lại: bỏ sheetData trước khi phân tích, trang vài trăm nghìn ô đỡ được phần lớn thời gian lưu
@@ -1883,7 +1884,7 @@ export async function writeXlsx(book: SheetData[], opts: WriteOpts = {}): Promis
   }
   put('[Content_Types].xml', ctXml);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, progZip(0.6));
 }
 
 const absRef = (ref: string) => ref.split(':').map((a) => a.replace(/^([A-Za-z]+)(\d+)$/, '$$$1$$$2')).join(':');

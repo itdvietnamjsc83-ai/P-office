@@ -1,4 +1,5 @@
 {"s":{
+"Đang lưu":"Saving",
 "Chọn nhiều ô":"Select multiple shapes",
 "Chạm vào từng ô để chọn thêm, chạm lại để bỏ chọn. Chạm ra ngoài để thôi.":"Tap each shape to add it, tap again to remove it. Tap outside to finish.",
 "Chạm hoặc bấm vào từng ô trong sơ đồ, nhóm hình để chọn nhiều ô rồi sửa cùng lúc. Trên máy tính có thể giữ Ctrl rồi bấm từng ô":"Tap or click each shape in the diagram or group to select several and edit them together. On a computer you can also hold Ctrl and click each one",
@@ -2824,7 +2825,7 @@
 "Lề phải – kéo để đổi":"Right margin – drag to change",
 "Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)":"Left table edge – drag to change (can go past the margin)",
 "Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)":"Right table edge – drag to change (can go past the margin)",
-"Di chuyển cột bảng (Shift: chỉ đổi cột bên trái)":"Move table column (Shift: change only the column on the left)",
+"Kéo để đổi độ rộng cột bên trái, cả bảng rộng hoặc hẹp theo":"Drag to change the column on the left; the whole table gets wider or narrower",
 "Đã xóa đề mục và nội dung của nó.":"Deleted the heading and its content.",
 "Đề mục mới":"New Heading",
 "Không thể đổi cấp: có đề mục con đã ở cấp ":"Can't change the level: a subheading is already at level ",

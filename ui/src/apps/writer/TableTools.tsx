@@ -452,7 +452,8 @@ export function beginColDrag(t: HTMLTableElement, i: number, x0: number, zf: num
   const ml0 = parseFloat(getComputedStyle(t).marginLeft) || 0;
   const pb = pageBox(t), tr = t.getBoundingClientRect();
   const roomL = pb ? Math.max(0, (tr.left - pb.left) / zf) : 1e5;
-  const roomR = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5;
+  const room0 = pb ? Math.max(0, (pb.right - tr.right) / zf) : 1e5, au = [t.style.marginLeft, t.style.marginRight].map((v) => v === 'auto');
+  const roomR = au[0] ? (au[1] ? 2 * Math.min(roomL, room0) : roomL) : room0; // bảng căn giữa nở đều hai bên, căn phải nở sang trái
   let cols: HTMLElement[] | null = null, fold: Fold | null = null;
   let changed = false;
   const freeze = () => {

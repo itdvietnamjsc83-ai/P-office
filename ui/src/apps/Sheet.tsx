@@ -1,4 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
+import { progPart, withProgress } from '../shell/save-progress';
 import { zoomPoint } from '../shell/zoom-point';
 import { lang, t as t18 } from '../i18n/core';
 import { useDocProps, userName } from '../shell/docprops';
@@ -790,24 +791,27 @@ export default function Sheet({ theme, setTheme, onHome, fileName, initialFile, 
   const doSaveRef = useRef<(f?: boolean) => Promise<void>>(async () => undefined);
   const userSave = (forceDialog = false) => { let ok = true; flushSync(() => { ok = flushRef.current(); }); return ok ? doSaveRef.current(forceDialog) : Promise.resolve(); };
   const doSave = async (forceDialog = false) => {
-    try {
-      const bytes = await dprops.apply(await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })));
+    try { await withProgress(displayName, async () => {
+      progPart(0.02, 0.7); const made = await writeXlsx(...packed({ names: defs, active, keep, cellValue, needsArray: isArrCell, wbProt, views: cviews, title: displayName.replace(/\.[^.]+$/, '') })); progPart(0.7, 0.86);
+      const bytes = await dprops.apply(made); progPart(0.86, 0.93);
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Excel
-      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog || fprot.readOnly);
-      if (!ref) return;
+      const sealed = await fprot.seal(bytes); progPart(0.93, 1);
+      const ref = await saveFile(sealed, withExt(displayName, 'xlsx'), [FT.xlsx], fileRef ?? undefined, forceDialog || fprot.readOnly);
+      if (!ref) return null;
       fprot.setReadOnly(false);
       setFileRef(ref); setSavedBook(book); setForceDirty(false);
       const kept = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer; setKeep(kept);
       twin.saved({ ...twinFile(), ref, name: ref.name, keep: { keep: kept, wbProt, cviews }, ro: false, dirty: false });
       onFileName?.(ref.name); addRecent(ref.name, 'sheet', ref.path);
-      notify(`Đã lưu ${ref.name}`);
+      notify(`Đã lưu ${ref.name}`); return ref;
+      });
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const exportCsv = async () => {
     try {
       const { gridToCsv } = await import('./sheet/csv'), [mr, mc] = cellsExtent(sheet.cells).val, rows: string[][] = [];
       for (let r = 0; r <= mr; r++) { const row: string[] = []; for (let c = 0; c <= mc; c++) { const a = addr(r, c), x = sheet.cells[a]; row.push(x?.v ? show(active, a, x.s?.fmt).text : ''); } rows.push(row); }
-      const ref = await saveFile(gridToCsv(rows), withExt(displayName, 'csv'), [FT.csv], undefined, true);
+      const ref = await withProgress(displayName, () => saveFile(gridToCsv(rows), withExt(displayName, 'csv'), [FT.csv], undefined, true));
       if (ref) notify(`Đã xuất trang “${sheet.name}” ra ${ref.name}.`);
     } catch (e) { notify(`Không xuất được CSV: ${(e as Error).message}`); }
   };

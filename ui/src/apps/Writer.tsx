@@ -1,4 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
+import { progPart, withProgress } from '../shell/save-progress';
 import { pick, t as t18 } from '../i18n/core';
 import { ViewKeep, ViewNote, showSelection } from './writer/view-keep';
 import { pasteInTx, txOf } from './writer/box-clip';
@@ -2443,27 +2444,30 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
   });
   const doSave = async (forceDialog = false) => {
     if (pane) { pane.act().save(forceDialog); return; }
-    try {
+    try { await withProgress(displayName, async () => {
       const wout: { lastSect?: string; hfSig0?: string; objs?: Record<string, string> } = {};
       syncShapes(); // hình vừa dời bằng phím mũi tên: cập nhật neo trước khi ghi
-      const bytes = await dprops.apply(await writeDocx(buildModel(), wout), { title: docTitle });
+      progPart(0.02, 0.7); const model = buildModel(), tick0 = changeTickRef.current, made = await writeDocx(model, wout); progPart(0.7, 0.86);
+      const bytes = await dprops.apply(made, { title: docTitle }); progPart(0.86, 0.93);
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như Word
-      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog || fprot.readOnly);
-      if (!ref) return;
+      const sealed = await fprot.seal(bytes); progPart(0.93, 1);
+      const ref = await saveFile(sealed, withExt(displayName, 'docx'), [FT.docx], fileRef ?? undefined, forceDialog || fprot.readOnly);
+      if (!ref) return null;
       fprot.setReadOnly(false);
       setFileRef(ref); onFileName?.(ref.name); addRecent(ref.name, 'writer', ref.path);
       // tệp vừa ghi trở thành bản gốc: media, kiểu, đối tượng giữ nguyên ở lần lưu sau
       const kept: Partial<DocxModel> = { fileStyles: docKeep.fileStyles, bibPart: docKeep.bibPart, keep: bytes, src: docKeep.src, objs: wout.objs ?? docKeep.objs, hfOrig: JSON.parse(JSON.stringify(hf)), lastSect: wout.lastSect || undefined, hfSig0: wout.hfSig0, setupOrig: JSON.parse(JSON.stringify(setup)), fnOrig: [...footnotes], cmtOrig: JSON.parse(JSON.stringify(comments)), pageBorderOrig: JSON.parse(JSON.stringify(borders.body)), wmOrig: watermark, accentsOrig: accents };
       setDocKeep(kept); twin.saved({ ...twinFile(), ref, name: ref.name, keep: { keep: kept, stylesDeleted, protectOrig }, ro: false, dirty: false });
-      savedMeta.current = metaJson; setSavedTick(changeTickRef.current); setForceDirty(false);
-      notify(`Đã lưu ${ref.name}`);
+      savedMeta.current = metaJson; setSavedTick(changeTickRef.current !== tick0 && cleanHtml(bodyRef.current) !== model.html ? tick0 : changeTickRef.current); setForceDirty(false); // gõ thêm trong lúc đang ghi: phần đó vẫn là chưa lưu
+      notify(`Đã lưu ${ref.name}`); return ref;
+      });
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   const exportTxt = async () => {
     try {
       const { docxToTxt } = await import('./writer/txt');
       syncShapes();
-      const ref = await saveFile(await docxToTxt(await writeDocx(buildModel(), {})), withExt(displayName, 'txt'), [FT.txt], undefined, true);
+      const ref = await withProgress(displayName, async () => { progPart(0.02, 0.9); const b = await docxToTxt(await writeDocx(buildModel(), {})); progPart(0.9, 1); return saveFile(b, withExt(displayName, 'txt'), [FT.txt], undefined, true); });
       if (ref) notify(`Đã xuất văn bản thuần ra ${ref.name}.`);
     } catch (e) { notify(`Không xuất được TXT: ${(e as Error).message}`); }
   };
@@ -7797,7 +7801,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     };
     window.addEventListener('mousemove', mm); window.addEventListener('mouseup', up);
   };
-  /** kéo con trỏ cột bảng trên thước = kéo đường kẻ cột (i = 0: cạnh trái bảng, cuối: cạnh phải; được tràn ra ngoài lề như Word) */
+  /** kéo con trỏ cột bảng trên thước: cột bên trái vạch rộng hay hẹp đi, các cột khác giữ nguyên, cả bảng rộng hẹp theo (L42-01; i = 0: cạnh trái bảng, cuối: cạnh phải; được tràn ra ngoài lề như Word) */
   const tcolDrag = (e: React.MouseEvent, i: number) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -7808,7 +7812,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     const gy = (e.currentTarget as HTMLElement).closest('.ruler')?.getBoundingClientRect().bottom ?? 0;
     const cm = (px: number) => `${(Math.round((px / MM / 10) * 100) / 100).toLocaleString('vi-VN')} cm`;
     beginColDrag(t, i, e.clientX, zoom / 100, {
-      shift: e.shiftKey,
+      shift: true, // trên thước: cột bên trái vạch giãn ra, cả bảng rộng theo (kéo đường kẻ trong bảng mới là chia lại giữa hai cột)
       onMove: (d) => {
         const k = i === 0 ? 0 : i - 1;
         setRulDrag({ x: d.xs?.[i] ?? colEdges(t, el.closest('tr'))[i] ?? e.clientX, y: gy, label: `Cột ${k + 1}: ${cm(d.widths[k])} · Bảng: ${cm(d.widths.reduce((x, y) => x + y, 0))}` });
@@ -7850,7 +7854,7 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
         })()}
         <div className="ruler-margin r" style={{ width: rmr * rz }}><b className="rm-edge" title="Lề phải – kéo để đổi" onMouseDown={(e) => rulerDrag(e, 'mr')} onDoubleClick={() => setDialog('setup')} /></div>
         {rulT && rulT.map((x, i) => (
-          <i key={'tc' + i} className={'rm-tcol' + (i === 0 || i === rulT.length - 1 ? ' edge' : '')} style={{ left: x * rz }} title={i === 0 ? 'Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)' : i === rulT.length - 1 ? 'Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)' : 'Di chuyển cột bảng (Shift: chỉ đổi cột bên trái)'} onMouseDown={(e) => tcolDrag(e, i)} />
+          <i key={'tc' + i} className={'rm-tcol' + (i === 0 || i === rulT.length - 1 ? ' edge' : '')} style={{ left: x * rz }} title={i === 0 ? 'Cạnh trái bảng – kéo để đổi (được kéo ra ngoài lề)' : i === rulT.length - 1 ? 'Cạnh phải bảng – kéo để đổi (được kéo ra ngoài lề)' : 'Kéo để đổi độ rộng cột bên trái, cả bảng rộng hoặc hẹp theo'} onMouseDown={(e) => tcolDrag(e, i)} />
         ))}
         {rul && RM('first', rul.first, 'Thụt dòng đầu')}
         {rul && RM('hang', rul.left, 'Thụt treo')}

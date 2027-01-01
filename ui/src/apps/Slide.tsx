@@ -1,4 +1,5 @@
 import { pick, t as t18 } from '../i18n/core';
+import { progPart, withProgress } from '../shell/save-progress';
 import { raw, rawA } from '../i18n/raw';
 import { useFontList } from '../shell/fonts';
 import { currentFormFactor, fitZoom, fromPad, useFormFactor } from '../shell/formfactor';
@@ -346,16 +347,19 @@ export default function Slide({ theme: uiTheme, setTheme, onHome, fileName, init
   const userSave = (forceDialog = false) => { if (!pane) flushRef.current(); return doSaveRef.current(forceDialog); };
   const doSave = async (forceDialog = false) => {
     if (pane) { pane.act().save(forceDialog); return; }
-    try {
-      const bytes = await dprops.apply(await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }));
+    try { await withProgress(displayName, async () => {
+      progPart(0.02, 0.7); const made = await writePptx({ slides, master, layouts, hf, shows, title: docTitle ?? displayName.replace(/\.[^.]+$/, ''), ...(docKeep ?? {}), canvas: slideSize }); progPart(0.7, 0.86);
+      const bytes = await dprops.apply(made); progPart(0.86, 0.93);
       // tệp mở Chỉ đọc: Lưu buộc lưu thành tệp mới như PowerPoint
-      const ref = await saveFile(await fprot.seal(bytes), withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog || fprot.readOnly);
-      if (!ref) return;
+      const sealed = await fprot.seal(bytes); progPart(0.93, 1);
+      const ref = await saveFile(sealed, withExt(displayName, 'pptx'), [FT.pptx], fileRef ?? undefined, forceDialog || fprot.readOnly);
+      if (!ref) return null;
       fprot.setReadOnly(false);
       // lần lưu sau vẫn vá trên gói đã mở ban đầu: mọi lần lưu cho cùng một kết quả, Hoàn tác qua mốc lưu vẫn đủ XML gốc
       setFileRef(ref); setSavedSt(docSt); setForceDirty(false);
       onFileName?.(ref.name); addRecent(ref.name, 'slide', ref.path);
-      notify(`Đã lưu ${ref.name}`);
+      notify(`Đã lưu ${ref.name}`); return ref;
+      });
     } catch (e) { notify(`Không lưu được: ${(e as Error).message}`); }
   };
   doSaveRef.current = doSave;

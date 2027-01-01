@@ -4,6 +4,7 @@
    sinh lại từng slide (giữ chuyển tiếp/hiệu ứng gốc nếu không sửa).
    Tệp mới: sinh gói tối thiểu (theme, master, layouts, slides, notes).
    ===================================================================== */
+import { progStep, progZip } from '../../shell/save-progress';
 import { smartParts } from '../ooxml/smart-view';
 import { parseColor, withAlpha } from '../../shell/color-alpha';
 import JSZip from 'jszip';
@@ -736,6 +737,7 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   if (keep) for (const p of Object.keys(zip.files)) if (/^ppt\/notesSlides\//.test(p)) zip.remove(p);
   for (let i = 0; i < m.slides.length; i++) {
     const s = m.slides[i];
+    await progStep(0.1 + (0.5 * i) / m.slides.length);
     const part = partFor[i];
     slideParts.push(part);
     const lp = layoutPart(s.layout);
@@ -856,6 +858,6 @@ export async function writePptx(m: PptxModel): Promise<Uint8Array> {
   for (const k of Array.from(overrides.keys())) if (!zip.file(k.slice(1))) overrides.delete(k);
   zip.file('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${Array.from(defaults).map(([e, t]) => `<Default Extension="${e}" ContentType="${t}"/>`).join('')}${Array.from(overrides).map(([p, t]) => `<Override PartName="${esc(p)}" ContentType="${t}"/>`).join('')}</Types>`);
   for (const k of Object.keys(zip.files)) if (zip.files[k].dir) delete zip.files[k]; // không ghi mục thư mục vào gói
-  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }, progZip(0.6));
 }
 export { kid, kids };

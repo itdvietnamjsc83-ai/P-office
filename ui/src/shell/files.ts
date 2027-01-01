@@ -33,6 +33,7 @@ export const FT = {
 /** Mọi loại tệp mở được từ nút Mở */
 export const OPEN_TYPES: FileType[] = [{ desc: 'Tài liệu mở được', ext: [...FT.docx.ext, ...FT.xlsx.ext, ...FT.pptx.ext, 'csv', 'txt'], mime: 'application/octet-stream' }, FT.docx, FT.xlsx, FT.pptx, FT.csv, FT.txt];
 
+import { progAside, progStep } from './save-progress';
 import { t as t18 } from '../i18n/core';
 import { lockedNow } from './license';
 import { tauri, isDesktop, isMobileApp, androidBridge, pickAndroid, baseName, docName, readPath, writePath } from './desktop';
@@ -158,8 +159,8 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   if (lockedNow()) return null; // chế độ xem: không ghi tệp (phần lõi cũng từ chối)
   if (ref && !forceDialog && (ref.path || ref.handle) && (await changedOutside(ref))) {
     const { askChoice } = await import('./ui');
-    const r = await askChoice(`Tệp “${ref.name}” trên máy đã được cửa sổ khác hoặc người khác lưu lại sau khi bạn mở. Nếu ghi đè, các thay đổi đó sẽ mất.`,
-      [{ id: 'as', label: 'Lưu thành tệp mới…', primary: true }, { id: 'over', label: 'Ghi đè' }, { id: 'cancel', label: 'Hủy' }]);
+    const r = await progAside(() => askChoice(`Tệp “${ref.name}” trên máy đã được cửa sổ khác hoặc người khác lưu lại sau khi bạn mở. Nếu ghi đè, các thay đổi đó sẽ mất.`,
+      [{ id: 'as', label: 'Lưu thành tệp mới…', primary: true }, { id: 'over', label: 'Ghi đè' }, { id: 'cancel', label: 'Hủy' }]));
     if (r === 'cancel') return null;
     if (r === 'as') { forceDialog = true; suggested = suggested.replace(/(\.[^.]+)$/, ' (bản của tôi)$1'); }
   }
@@ -171,11 +172,11 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   if (t) {
     let p = !forceDialog ? ref?.path : undefined;
     if (!p) {
-      const r = await t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) }).catch((e: unknown) => { if (isMobileApp() && /cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; });
+      const r = await progAside(() => t.dialog.save({ defaultPath: suggested, filters: saveTypes.map((x) => ({ name: t18(x.desc), extensions: x.ext })) }).catch((e: unknown) => { if (isMobileApp() && /cancel/i.test(String((e as Error)?.message ?? e))) return null; throw e; }));
       if (!r) return null;
       p = r; androidBridge()?.keepAccess?.(p);
     }
-    await fit(baseName(p));
+    await fit(baseName(p)); await progStep(0.3);
     try { await writePath(p, data); } catch (e) {
       // tệp mở từ Zalo, thư… chỉ cho đọc: hỏi chỗ lưu mới thay vì báo lỗi rồi thôi
       if (!isMobileApp() || forceDialog || p !== ref?.path) throw e;
@@ -188,14 +189,14 @@ export async function saveFile(data: Uint8Array, suggested: string, types: FileT
   let h = !forceDialog ? ref?.handle : undefined;
   if (!h && api.showSaveFilePicker) {
     try {
-      h = await api.showSaveFilePicker({ suggestedName: suggested, types: pickerTypes(saveTypes) });
+      h = await progAside(() => api.showSaveFilePicker!({ suggestedName: suggested, types: pickerTypes(saveTypes) }));
     } catch (e) {
       if ((e as DOMException).name === 'AbortError') return null;
       h = undefined;
     }
   }
   if (h) {
-    await fit(h.name); const w = await h.createWritable();
+    await fit(h.name); await progStep(0.3); const w = await h.createWritable();
     await w.write(data as unknown as BufferSource);
     await w.close(); seenHandle.set(h, print(data));
     return { name: h.name, handle: h };

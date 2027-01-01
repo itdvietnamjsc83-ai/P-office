@@ -4,6 +4,7 @@
    người sửa cuối, ngày tạo/sửa) và docProps/app.xml (công ty, quản lý).
    Đọc khi mở tệp; ghi đè vào gói sau khi bộ ghi của ứng dụng dựng xong.
    ===================================================================== */
+import { progZip } from './save-progress';
 import { readZip } from './blobs';
 import { useCallback, useState, useRef } from 'react';
 import JSZip from 'jszip';
@@ -92,7 +93,7 @@ export async function writeDocProps(bytes: Uint8Array, p: DocProps, anon = false
     }
     zip.file('docProps/app.xml', app);
   }
-  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return noDirs(zip).generateAsync({ type: 'uint8array', compression: 'DEFLATE' }, progZip());
 }
 
 /** Xóa thông tin cá nhân (Kiểm tra tài liệu): tác giả, người sửa cuối, công ty, quản lý */

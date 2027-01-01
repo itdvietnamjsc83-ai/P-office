@@ -1,5 +1,6 @@
 /* Bảo vệ tệp như Office (Mục 7.11): mật khẩu mở (mã hóa cả tệp), mật khẩu sửa (chỉ ghi giá trị băm vào tệp),
    khuyên mở chỉ đọc. Phần lõi không giao diện: đọc/ghi các phần XML và kiểm tra mật khẩu. */
+import { progZip } from './save-progress';
 import JSZip from 'jszip';
 import { iterHash, utf16le, b64, unb64, randomBytes } from './crypto/hash';
 import { encryptOoxml } from '../apps/ooxml/office-crypto';
@@ -125,7 +126,7 @@ export async function sealFile(zip: Uint8Array, kind: ProtKind, p: FileProt): Pr
         if (at > 0) nx = nx.slice(0, at) + tag + nx.slice(at);
       }
     }
-    if (nx !== xml) { z.file(PART[kind], nx); out = await noDirs(z).generateAsync({ type: 'uint8array', compression: 'DEFLATE' }); }
+    if (nx !== xml) { z.file(PART[kind], nx); out = await noDirs(z).generateAsync({ type: 'uint8array', compression: 'DEFLATE' }, progZip()); }
   }
   return p.open ? encryptOoxml(out, p.open) : out;
 }

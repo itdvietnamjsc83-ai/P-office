@@ -1,4 +1,5 @@
 import { raw, rawA } from '../i18n/raw';
+import { SaveBar } from './save-progress';
 import { noteZoomPoint } from './zoom-point';
 import { lang, saveLang, savedLang } from '../i18n/core';
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
@@ -730,6 +731,7 @@ export function Shell(p0: ShellProps) {
             </>
           )}
         </div>
+        <SaveBar />
       </footer>
 
       {backstage && (

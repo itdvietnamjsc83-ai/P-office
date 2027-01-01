@@ -183,6 +183,13 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--p
 .nav-list button:hover { background: var(--hover); }
 
 .statusbar { height: 26px; flex: none; background: var(--acc); color: rgba(255, 255, 255, 0.92); display: flex; align-items: center; padding: 0 10px; font-size: 12px; }
+.statusbar { position: relative; }
+/* vạch tiến độ khi lưu tệp: nằm đè giữa thanh, không đẩy các mục khác */
+.save-bar { position: absolute; left: 50%; top: 0; bottom: env(safe-area-inset-bottom, 0px); transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 8px; padding: 0 14px; max-width: 90%; box-sizing: border-box; background: var(--acc); color: #fff; white-space: nowrap; }
+.save-bar b { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.save-bar i { flex: none; width: 180px; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.3); }
+.save-bar u { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transition: transform .15s linear; }
+.save-bar em { flex: none; font-style: normal; font-weight: 600; width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .pill.pill-show { background: var(--acc); color: #fff; border-color: var(--acc); }
 .pill.pill-show:hover { filter: brightness(1.1); color: #fff; }
 .st-left, .st-right { display: flex; align-items: center; gap: 16px; }

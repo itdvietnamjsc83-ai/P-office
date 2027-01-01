@@ -4,6 +4,7 @@
    - kéo đường kẻ trong: hai cột kề nhau đổi, bảng giữ bề rộng; giữ Shift: chỉ cột trái đổi, bảng rộng/hẹp theo
    - kéo đường kẻ hàng: hàng cao thêm; nút bốn mũi tên: kéo = dời bảng, bấm = chọn cả bảng
    - thước: con trỏ "Di chuyển cột bảng" ở mỗi mép cột, kéo đổi độ rộng, hiện số đo
+   - từ 01/01/2027 (L42-01, người dùng yêu cầu): kéo vạch cột trên thước thì chỉ cột bên trái đổi, cả bảng rộng hẹp theo; chia lại giữa hai cột chỉ còn ở đường kẻ trong bảng
    - Hoàn tác; lưu DOCX: w:tblInd âm, lưới cột, chiều cao hàng; mở lại đúng vị trí */
 const { execFileSync } = require('child_process');
 const { join } = require('path');
@@ -89,7 +90,7 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   await page.mouse.up(); await page.keyboard.up('Shift');
   await W.settle(page);
   g = await geo();
-  near(g.cols[1], g1.cols[1] - 20, 2, 'cột 2 −20'); near(g.cols[2], g1.cols[2], 1, 'cột 3 giữ nguyên');
+  near(g.cols[1], g1.cols[1] - 20, 2, 'cột 2 −20'); near(g.cols[2], g1.cols[2], 1.5, 'cột 3 giữ nguyên');
   near(g.right, g1.right - 20, 2, 'cạnh phải lùi 20');
 
   step('Kéo quá mép giấy: cạnh phải dừng ở mép giấy');
@@ -131,7 +132,12 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const label = await drag('.ruler .rm-tcol >> nth=2', -25 * g0.z, 0, [], () => page.textContent('.rul-guide'));
   expect.ok(/Cột 2: [\d,]+ cm/.test(label || ''), `nhãn số đo: ${label}`);
   g = await geo();
-  near(g.cols[1], g1.cols[1] - 25, 2, 'cột 2 −25'); near(g.cols[2], g1.cols[2] + 25, 2, 'cột 3 +25');
+  near(g.cols[1], g1.cols[1] - 25, 2, 'cột 2 −25'); near(g.cols[0], g1.cols[0], 1, 'cột 1 giữ nguyên'); near(g.cols[2], g1.cols[2], 1.5, 'cột 3 giữ nguyên'); near(g.right, g1.right - 25, 2, 'cả bảng hẹp lại 25');
+  step('L42-01: kéo vạch cột trên thước sang phải thì cột đó giãn, cả bảng rộng ra, dừng ở mép giấy; Hoàn tác; bảng căn giữa, căn phải cũng vậy');
+  const room = g.pw - g.right; await drag('.ruler .rm-tcol >> nth=1', 20 * g0.z); g = await geo(); near(g.cols[0], g1.cols[0] + 20, 2, 'cột 1 +20'); near(g.cols[1], g1.cols[1] - 25, 2, 'cột 2 giữ nguyên'); near(g.cols[2], g1.cols[2], 1.5, 'cột 3 giữ nguyên'); near(g.right, g1.right - 5, 2, 'cạnh phải dời 20'); near(g.left, g1.left, 1, 'cạnh trái đứng yên');
+  await page.keyboard.press('ControlOrMeta+z'); await W.settle(page); near((await geo()).right, g1.right - 25, 2, 'Hoàn tác');
+  await drag('.ruler .rm-tcol >> nth=1', (room + 300) * g0.z); g = await geo(); near(g.right, g.pw, 2, 'dừng ở mép giấy'); near(g.cols[2], g1.cols[2], 1.5, 'mép giấy: cột 3 giữ nguyên'); await page.keyboard.press('ControlOrMeta+z'); await W.settle(page);
+  await W.caretAt(page, /^Ô 2\.2$/, 'end'); await page.waitForTimeout(300);
   expect.equal(await page.$$eval('.ruler .rm-tcol', (e) => e.length), 4, 'vẫn 4 con trỏ cột');
   await page.click('.body-ed p >> nth=0');
   await page.waitForFunction(() => !document.querySelector('.ruler .rm-tcol'));
@@ -152,4 +158,8 @@ module.exports = async ({ page, baseURL, expect, step, out }) => {
   const g2 = await geo();
   near(g2.left, before.left, 1.5, 'mở lại: cạnh trái'); near(g2.right, before.right, 1.5, 'mở lại: cạnh phải');
   near(g2.rowH[0], before.rowH[0], 1.5, 'mở lại: chiều cao hàng 1');
+
+  step('L42-01: bảng căn giữa, căn phải: kéo vạch trên thước, cột giãn, bảng vẫn căn như cũ');
+  await page.evaluate(() => { const t = document.querySelector('.body-ed table'); t.querySelectorAll('col').forEach((c) => (c.style.width = '100px')); t.style.width = '300px'; });
+  for (const al of ['giữa', 'phải']) { await page.evaluate((al) => { const t = document.querySelector('.body-ed table'); t.style.marginLeft = 'auto'; t.style.marginRight = al === 'giữa' ? 'auto' : ''; t.closest('.body-ed').dispatchEvent(new Event('input', { bubbles: true })); }, al); await W.settle(page); await W.caretAt(page, /^Ô 2\.2$/, 'end'); await page.waitForTimeout(300); const b = await geo(); await drag('.ruler .rm-tcol >> nth=2', 40 * g0.z); g = await geo(); near(g.cols[1], b.cols[1] + 40, 2, `căn ${al}: cột 2 +40`); near(g.cols[0], b.cols[0], 1, `căn ${al}: cột 1`); near(g.cols[2], b.cols[2], 1.5, `căn ${al}: cột 3`); if (al === 'giữa') near((g.left + g.right) / 2, (b.left + b.right) / 2, 2, 'vẫn căn giữa'); else near(g.right, b.right, 2, 'vẫn căn phải'); }
 };
