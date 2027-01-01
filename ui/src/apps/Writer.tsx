@@ -6066,16 +6066,19 @@ export default function Writer({ theme, setTheme, onHome, fileName, initialFile,
     if (ae && ae.isContentEditable && !bodyRef.current?.contains(ae) && !coverRef.current?.contains(ae) && !hfIdle.current(ae)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
     const sc = scrollEl, top = sc?.scrollTop ?? 0, left = sc?.scrollLeft ?? 0;
     // đang chọn hình: Hoàn tác xong vẫn chọn đúng hình đó (theo thứ tự trong tài liệu), trang không trôi về chỗ con trỏ neo hình (KB-008 sổ kịch bản)
-    const objList = () => Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('.wsh, img, .obj-group') ?? []).filter((x) => !x.parentElement?.closest('.wsh, .obj-group')), keepObj = selObjs.map((o) => objList().indexOf(o)).filter((i) => i >= 0);
+    const objList = () => Array.from(bodyRef.current?.querySelectorAll<HTMLElement>('.wsh, img, .obj-group') ?? []).filter((x) => !x.parentElement?.closest('.wsh, .obj-group')), partsOf = (g: HTMLElement) => Array.from(g.querySelectorAll<HTMLElement>('.wsh, img, .obj-group')),
+      keepObj = selObjs.map((o) => { const g = rootObj(o), k = partsOf(g); return { i: objList().indexOf(g), k: g === o ? -1 : k.indexOf(o), n: k.length }; }).filter((q) => q.i >= 0); // ô trong sơ đồ: nhớ cả thứ tự trong nhóm; số ô đổi (Hoàn tác xóa ô) thì về cả nhóm
+    const inTx = () => { const n = window.getSelection()?.anchorNode; return !!(n && (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.wsh-tx')); }, typing = inTx();
     if (!h || !(redo ? h.redo() : h.undo())) return; // như Word: hết bước thì nút mờ, phím không làm gì
-    const again = () => { const l = objList(); return keepObj.map((i) => l[i]).filter(Boolean); };
+    const again = () => { const l = objList(); return [...new Set(keepObj.map(({ i, k, n }) => { const g = l[i], ps = g && k >= 0 ? partsOf(g) : []; return ps.length === n && ps[k] ? ps[k] : g; }).filter(Boolean))]; };
     // chỗ vừa hoàn tác đang thấy thì trang đứng yên; ở ngoài khung nhìn thì đưa vào giữa khung
     const nt = viewNote.current, stay = () => { if (!sc) return; if (nt.on && bodyRef.current) nt.restore(sc, bodyRef.current); else sc.scrollTop = top; sc.scrollLeft = left;
       const os = keepObj.length ? again() : []; if (!os.length) { showSelection(sc); return; } const v = sc.getBoundingClientRect(), b = os[0].getBoundingClientRect(); if (b.bottom < v.top || b.top > v.bottom) sc.scrollTop += (b.top + b.bottom) / 2 - (v.top + v.bottom) / 2; };
     stay();
-    setSelObjs(keepObj.length ? again() : []);
+    const back = () => { const l = again(); setSelObjs(l); if (l.length && !typing && inTx()) caretAtObj(l[0]); }; // đang chọn hình, không gõ chữ: con trỏ đừng rơi vào chữ trong hình
+    if (keepObj.length) back(); else setSelObjs([]);
     bumpChange();
-    nextLayout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); stay(); if (keepObj.length) setSelObjs(again()); });
+    nextLayout(() => { syncFnRef.current(); relayoutRef.current(); analyse(); refresh(); histRef.current?.adopt(); stay(); if (keepObj.length) back(); });
   };
   const undoRedoRef = useRef(undoRedo); undoRedoRef.current = undoRedo;
   const docScroll = useRef(scrollEl); docScroll.current = scrollEl;
